@@ -6,20 +6,8 @@ use leleka_gateway_text::tool_output::{self, Options};
 use leleka_worker_protocol::Finish;
 use serde_json::Value;
 
-/// The generation cut into its reasoning and its answer.
-pub(super) struct Split {
-    /// The reasoning text and whether the model closed it; `None` when the output did not start in reasoning.
-    pub reasoning: Option<(String, bool)>,
-    pub answer: String,
-    /// The tokens the reasoning took.
-    pub tokens: u64,
-    /// The text ended on whole calls of declared tools although the reasoning never closed.
-    pub call_in_reasoning: bool,
-}
-
-/// What is known of a finished generation.
+/// What is known of the tokens of a finished generation.
 pub(super) struct Generation<'a> {
-    pub bytes: &'a [u8],
     /// With reasoning: the bytes the generation had produced after each token.
     pub ends: &'a [usize],
     pub tokens: u64,
@@ -32,7 +20,7 @@ pub(super) struct CallScan<'a> {
 }
 
 /// Which tokens of the generation the reasoning took, as a place in its bytes.
-enum Extent {
+pub(super) enum Extent {
     /// There is no reasoning.
     Nothing,
     /// The tokens up to the one that brought the text to this many bytes.
@@ -43,22 +31,25 @@ enum Extent {
     All,
 }
 
-/// The text cut in two, before its tokens are counted.
-struct Cut {
-    reasoning: Option<(String, bool)>,
-    answer: String,
-    extent: Extent,
-    call_in_reasoning: bool,
+/// The generation cut into its reasoning and its answer; the tokens the reasoning took are counted from `extent`.
+pub(super) struct CutGeneration {
+    /// The reasoning text and whether the model closed it; `None` when the output did not start in reasoning.
+    pub reasoning: Option<(String, bool)>,
+    pub answer: String,
+    pub extent: Extent,
+    /// The text ended on whole calls of declared tools although the reasoning never closed.
+    pub call_in_reasoning: bool,
 }
 
+/// The text of bytes that may be cut inside a character: an invalid run becomes one U+FFFD.
 pub(super) fn decode_lossy(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// The reasoning and the answer of the text of a generation that started inside a reasoning block, as the readers cut
 /// them; `finish` is how it ended and `tools` the declarations a call at the end of unclosed reasoning is checked
-/// against. The corpus tests use this, so they cut as the gateway does.
-pub fn split_reasoning(
+/// against. The tool corpus tests use this, so they cut as the gateway does.
+pub fn cut_reasoning_for_corpus(
     text: &str,
     finish: Finish,
     tools: &[Value],
@@ -74,14 +65,14 @@ pub fn split_reasoning(
 }
 
 /// Cut the bytes; `reasoning`: the output started inside a reasoning block.
-fn cut_text(
+pub(super) fn cut_text(
     bytes: &[u8],
     reasoning: bool,
     finish: Finish,
     scan: &CallScan<'_>,
-) -> Result<Cut, OutputError> {
+) -> Result<CutGeneration, OutputError> {
     if !reasoning {
-        return Ok(Cut {
+        return Ok(CutGeneration {
             reasoning: None,
             answer: decode_lossy(bytes),
             extent: Extent::Nothing,
@@ -95,9 +86,9 @@ fn cut_text(
 }
 
 /// The text has a `</think>` at byte `at`: the reasoning before it, the answer after it.
-fn cut_closed(bytes: &[u8], at: usize) -> Cut {
+fn cut_closed(bytes: &[u8], at: usize) -> CutGeneration {
     let end = at + think_marker::THINK_END.len();
-    Cut {
+    CutGeneration {
         reasoning: Some((decode_lossy(&bytes[..at]), true)),
         answer: decode_lossy(&bytes[end..])
             .trim_start_matches('\n')
@@ -107,17 +98,26 @@ fn cut_closed(bytes: &[u8], at: usize) -> Cut {
     }
 }
 
+/// The generation ended at the length limit inside its reasoning: all of it is reasoning, and it is not complete.
+fn cut_short(text: String) -> CutGeneration {
+    CutGeneration {
+        reasoning: Some((text, false)),
+        answer: String::new(),
+        extent: Extent::All,
+        call_in_reasoning: false,
+    }
+}
+
 /// The text has no `</think>`: at the length limit the reasoning is cut; after a natural stop the text must end on
 /// whole calls of declared tools, which are then the answer (the reasoning item ends before them).
-fn cut_unclosed(bytes: &[u8], finish: Finish, scan: &CallScan<'_>) -> Result<Cut, OutputError> {
+fn cut_unclosed(
+    bytes: &[u8],
+    finish: Finish,
+    scan: &CallScan<'_>,
+) -> Result<CutGeneration, OutputError> {
     let text = decode_lossy(bytes);
     if finish == Finish::Length {
-        return Ok(Cut {
-            reasoning: Some((text, false)),
-            answer: String::new(),
-            extent: Extent::All,
-            call_in_reasoning: false,
-        });
+        return Ok(cut_short(text));
     }
     let options = Options {
         natural_stop: true,
@@ -129,7 +129,7 @@ fn cut_unclosed(bytes: &[u8], finish: Finish, scan: &CallScan<'_>) -> Result<Cut
             "reasoning ended without </think>".into(),
         ));
     };
-    Ok(Cut {
+    Ok(CutGeneration {
         reasoning: Some((text[..at].to_owned(), true)),
         answer: text[at..].to_owned(),
         extent: Extent::Before(at),
@@ -138,23 +138,8 @@ fn cut_unclosed(bytes: &[u8], finish: Finish, scan: &CallScan<'_>) -> Result<Cut
 }
 
 impl Generation<'_> {
-    /// Cut the generation and count the tokens its reasoning took.
-    pub(super) fn split(
-        &self,
-        reasoning: bool,
-        finish: Finish,
-        scan: &CallScan<'_>,
-    ) -> Result<Split, OutputError> {
-        let cut = cut_text(self.bytes, reasoning, finish, scan)?;
-        Ok(Split {
-            reasoning: cut.reasoning,
-            answer: cut.answer,
-            tokens: self.count_tokens(&cut.extent),
-            call_in_reasoning: cut.call_in_reasoning,
-        })
-    }
-
-    fn count_tokens(&self, extent: &Extent) -> u64 {
+    /// The tokens the reasoning took.
+    pub(super) fn count_tokens(&self, extent: &Extent) -> u64 {
         match extent {
             Extent::Nothing => 0,
             Extent::Through(end) => self.count_tokens_through(*end),

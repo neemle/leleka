@@ -234,7 +234,7 @@ fn items_number_calls_by_their_place_in_the_answer() {
 fn the_reasoning_marker_and_characters_may_split_anywhere() {
     let input = "Коротка думка</think>\n\n4".as_bytes();
     for split in 0..=input.len() {
-        let mut stream = super::reasoning_split::ReasoningSplit::default();
+        let mut stream = super::reasoning_preview::ReasoningPreview::default();
         let shown = stream.push(&input[..split]) + &stream.push(&input[split..]);
         assert_eq!(shown, "Коротка думка", "split at {split}");
         assert!(stream.finish().is_empty());
@@ -249,4 +249,44 @@ fn utf8_waits_for_a_whole_character_and_replaces_what_stays_cut() {
     assert_eq!(drain_utf8(&mut pending, false), "\u{20ac}");
     pending.extend_from_slice(&[0xf0, 0x9f]);
     assert_eq!(drain_utf8(&mut pending, true), "\u{fffd}");
+}
+
+#[test]
+fn nobody_watching_still_counts_the_tokens_and_cuts_a_reasoning_at_the_length_limit() {
+    let plan = || AtEndPlan {
+        preview: false,
+        ..at_end_plan(true, None)
+    };
+    let (pushed, finished) = run_at_end("a long thought", plan(), Finish::Length);
+    assert_eq!(pushed, vec![]);
+    assert_eq!(
+        finished.unwrap(),
+        vec![reasoned("a long thought", false, 14)]
+    );
+}
+
+/// The ids of a script whose tokens hold several bytes each: the marker is split over two of them.
+fn tokens_of_a_split_marker() -> [&'static str; 4] {
+    ["r\u{e9}", "x</thi", "nk>y", "\n\nok"]
+}
+
+#[test]
+fn the_reasoning_tokens_do_not_depend_on_who_watches() {
+    let counts: Vec<_> = [true, false]
+        .into_iter()
+        .map(|preview| {
+            let plan = AtEndPlan {
+                preview,
+                ..at_end_plan(true, None)
+            };
+            let mut decoder = AtEndDecoder::scripted_tokens(&tokens_of_a_split_marker(), plan);
+            for id in 0..4 {
+                decoder.push(id).unwrap();
+            }
+            decoder.finish(Finish::Stop).unwrap()
+        })
+        .collect();
+    assert_eq!(counts[0], counts[1]);
+    assert_eq!(counts[0][0], reasoned("r\u{e9}x", true, 3));
+    assert_eq!(counts[0][1], text("y\n\nok"));
 }

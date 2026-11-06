@@ -74,7 +74,12 @@ fn split_reasoning(spec: &Specimen, recovery: bool) -> Result<(String, String), 
     } else {
         Finish::Stop
     };
-    leleka_gateway_domain::output::split_reasoning(&spec.text, finish, &spec.tools, recovery)
+    leleka_gateway_domain::output::cut_reasoning_for_corpus(
+        &spec.text,
+        finish,
+        &spec.tools,
+        recovery,
+    )
 }
 
 fn seen(reasoning: String, segments: Vec<Segment>) -> Seen {

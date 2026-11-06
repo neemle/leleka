@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::wire::Done;
-use leleka_gateway_domain::output::{AtEndDecoder, OutputEvent, output_items};
+use leleka_gateway_domain::output::{AtEndDecoder, GENERATION_ENDED, OutputEvent, output_items};
 
 /// What the stream is doing between the worker's events: the client connection, the numbering and the decoder.
 struct BufferedRun {
@@ -59,9 +59,6 @@ fn initial_trace(
     )
     .expect("validated structured request has a valid initial envelope")
 }
-
-/// What the response fails with when the generation is read again after it ended.
-const DECODER_GONE: &str = "the generation has already ended";
 
 /// The usage of a finished generation; the reasoning tokens counted from the output never exceed what was generated.
 fn usage_with_reasoning(done: &Done, reasoning_tokens: u64) -> Usage {
@@ -154,7 +151,7 @@ impl BufferedRun {
 
     /// Decode one token and stream the reasoning it completes. `Ok(false)`: the client is gone.
     async fn push_token(&mut self, token: u32) -> Result<bool, String> {
-        let decoder = self.decoder.as_mut().ok_or(DECODER_GONE)?;
+        let decoder = self.decoder.as_mut().ok_or(GENERATION_ENDED)?;
         let events = decoder.push(token).map_err(|error| error.to_string())?;
         Ok(self.send_previews(events).await.is_some())
     }
@@ -208,7 +205,7 @@ impl BufferedRun {
     /// End the generation and read the response out of it, off the async threads.
     async fn finish_events(&mut self, finish: Finish) -> Result<Vec<OutputEvent>, String> {
         let post_decode = crate::stage_trace::span("post_decode");
-        let mut decoder = self.decoder.take().ok_or(DECODER_GONE)?;
+        let mut decoder = self.decoder.take().ok_or(GENERATION_ENDED)?;
         let events = tokio::task::spawn_blocking(move || finish_generation(&mut decoder, finish))
             .await
             .map_err(|e| e.to_string())

@@ -3,14 +3,14 @@
 use super::utf8::drain_utf8;
 use crate::think_marker;
 
-/// Splits the reasoning off a byte stream: the text before `</think>`, which may arrive across pieces.
+/// Shows the reasoning of a byte stream as it arrives: the text before `</think>`, which may come across pieces.
 #[derive(Default)]
-pub(super) struct ReasoningSplit {
+pub(super) struct ReasoningPreview {
     pending: Vec<u8>,
     ended: bool,
 }
 
-impl ReasoningSplit {
+impl ReasoningPreview {
     /// The reasoning text that `bytes` complete; nothing once `</think>` was seen.
     pub(super) fn push(&mut self, bytes: &[u8]) -> String {
         if self.ended {

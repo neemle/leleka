@@ -103,10 +103,12 @@ pub use leleka_gateway_domain::responses::{
 };
 #[allow(unused_imports)]
 use leleka_gateway_domain::responses::{
-    drop_unsupported_samplers, flat_tools, is_structured, reasoning_effort, reasoning_enabled,
-    reject_remote_refs, render_request_with, text_part, tool_schema_accepted, unsupported_sampler,
-    validate_live_subset, validate_text_format,
+    flat_tools, is_structured, reasoning_effort, reasoning_enabled, reject_remote_refs,
+    render_request_with, text_part, tool_schema_accepted, validate_live_subset,
+    validate_text_format,
 };
+
+use leleka_gateway_domain::sampler_limit::{drop_unsupported_samplers, unsupported_sampler};
 
 #[cfg(test)]
 mod golden;

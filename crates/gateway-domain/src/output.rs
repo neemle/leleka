@@ -15,21 +15,21 @@
 //!   make up the response.
 
 mod at_end;
-mod bytes;
+mod cut;
 mod event;
 mod fold;
 mod harmony;
 mod live;
-mod reasoning_split;
-mod split;
+mod reasoning_preview;
+mod token_bytes;
 mod utf8;
 
 pub use at_end::{AtEndDecoder, AtEndPlan};
-pub use event::{OutputError, OutputEvent};
+pub use cut::cut_reasoning_for_corpus;
+pub use event::{GENERATION_ENDED, OutputError, OutputEvent};
 pub use fold::output_items;
 pub use harmony::HarmonyDecoder;
 pub use live::{LiveDecoder, LivePlan};
-pub use split::split_reasoning;
 
 #[cfg(test)]
 mod tests;

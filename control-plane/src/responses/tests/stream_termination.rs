@@ -93,11 +93,12 @@ async fn token_budget_terminates_live_stream_as_incomplete() {
 #[test]
 fn utf8_deltas_wait_for_complete_character_and_match_lossy_decode() {
     let (tokenizer, root) = test_tokenizer();
-    let mut decoder = tokenizer.live_decoder(LivePlan {
+    let plan = LivePlan {
         tools: None,
         recovery: false,
         keep_raw: false,
-    });
+    };
+    let mut decoder = tokenizer.live_decoder(plan).unwrap();
     let texts = |events: Vec<OutputEvent>| -> Vec<String> {
         events
             .into_iter()

@@ -1,8 +1,7 @@
 //! The live reading: text and whole tool calls as the bytes arrive.
 
-use super::bytes::{Bytes, ensure_open};
 use super::event::{OutputError, OutputEvent};
-use super::harmony::HarmonyDecoder;
+use super::token_bytes::{TokenBytes, ensure_open};
 use super::utf8::drain_utf8;
 use leleka_gateway_text::tool_output::{Incremental, Notes, Options, Segment};
 use leleka_worker_protocol::Finish;
@@ -20,7 +19,7 @@ pub struct LivePlan<'a> {
 
 /// The decoder of one generation read live: every event of `push` and `finish` is final.
 pub struct LiveDecoder<'a> {
-    bytes: Bytes,
+    bytes: TokenBytes,
     pending: Vec<u8>,
     parser: Option<Incremental<'a>>,
     raw: Option<String>,
@@ -35,21 +34,16 @@ fn convert_segments(segments: Vec<Segment>) -> Vec<OutputEvent> {
 impl<'a> LiveDecoder<'a> {
     /// The decoder of a Qwen3.5 generation.
     pub fn qwen(tokenizer: Arc<leleka_tokenizer::Tokenizer>, plan: LivePlan<'a>) -> Self {
-        Self::new(Bytes::Qwen(tokenizer), plan)
-    }
-
-    /// The decoder of a gpt-oss generation.
-    pub fn harmony(decoder: HarmonyDecoder, plan: LivePlan<'a>) -> Self {
-        Self::new(Bytes::Harmony(decoder), plan)
+        Self::new(TokenBytes::Qwen(tokenizer), plan)
     }
 
     /// A decoder whose id `n` is byte `n` of `script`.
     #[cfg(test)]
     pub(super) fn scripted(script: &str, plan: LivePlan<'a>) -> Self {
-        Self::new(Bytes::Script(script.as_bytes().to_vec()), plan)
+        Self::new(TokenBytes::script(script), plan)
     }
 
-    fn new(bytes: Bytes, plan: LivePlan<'a>) -> Self {
+    fn new(bytes: TokenBytes, plan: LivePlan<'a>) -> Self {
         let options = Options {
             natural_stop: false,
             recovery: plan.recovery,

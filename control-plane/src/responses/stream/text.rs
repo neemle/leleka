@@ -82,11 +82,14 @@ impl TextRun {
             return;
         };
         self.sequence = sent;
-        let mut decoder = self.tokenizer.live_decoder(LivePlan {
+        let plan = LivePlan {
             tools: None,
             recovery: false,
             keep_raw: false,
-        });
+        };
+        let Some(mut decoder) = self.tokenizer.live_decoder(plan) else {
+            return self.fail(Some(NO_LIVE_READING.to_owned())).await;
+        };
         let Some(collected) = self.collect(&mut decoder).await else {
             return;
         };

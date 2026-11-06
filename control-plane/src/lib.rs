@@ -25,7 +25,7 @@ macro_rules! wlog {
 /// The boxed error the command-line and offline-tool functions return.
 pub type BoxError = Box<dyn std::error::Error>;
 
-pub use leleka_gateway_domain::{codec, json_order, reasoning_budget, sampling};
+pub use leleka_gateway_domain::{codec, json_order, reasoning_budget, sampler_limit, sampling};
 
 pub mod adapters;
 pub mod app;

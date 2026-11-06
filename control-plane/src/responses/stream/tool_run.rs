@@ -72,7 +72,9 @@ impl ToolsRun {
             recovery: tool_call_recovery(),
             keep_raw: self.keep_raw,
         };
-        let mut decoder = self.tokenizer.live_decoder(plan);
+        let Some(mut decoder) = self.tokenizer.live_decoder(plan) else {
+            return self.fail(Some(NO_LIVE_READING.to_owned()), None).await;
+        };
         let Some(collected) = self.collect(&mut decoder).await else {
             return;
         };

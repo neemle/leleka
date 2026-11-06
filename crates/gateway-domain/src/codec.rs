@@ -5,6 +5,7 @@
 //! family. For gpt-oss the decoder reads Harmony channels and tool calls (see `harmony_family`).
 
 use crate::output::{AtEndDecoder, AtEndPlan, LiveDecoder, LivePlan};
+use crate::sampler_limit::SamplingLimit;
 use std::sync::Arc;
 
 /// Which prompt format and output grammar a served model uses.
@@ -16,44 +17,16 @@ pub enum Family {
     GptOss,
 }
 
-/// A sampler of a request that the worker of some models cannot carry.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Sampler {
-    TopK,
-    MinP,
-    RepetitionPenalty,
-    FrequencyPenalty,
-    PresencePenalty,
-}
-
-impl Sampler {
-    /// The name of the request field, as an error names it.
-    pub fn param(self) -> &'static str {
-        match self {
-            Self::TopK => "top_k",
-            Self::MinP => "min_p",
-            Self::RepetitionPenalty => "repetition_penalty",
-            Self::FrequencyPenalty => "frequency_penalty",
-            Self::PresencePenalty => "presence_penalty",
-        }
-    }
-}
-
-/// What a model's worker cannot sample: the samplers, in the order they are checked, and the words of the error a
-/// client gets for asking for one of them.
-#[derive(Clone, Copy, Debug)]
-pub struct SamplingLimit {
-    pub unsupported: &'static [Sampler],
-    pub message: &'static str,
-}
-
 /// Tokenizer and output decoding of one model family.
 pub trait TextCodec: Send + Sync {
     fn family(&self) -> Family;
     /// Token ids of `text`; `parse_special` turns special-token text (the template markers) into tokens.
     fn encode(&self, text: &str, parse_special: bool) -> Result<Vec<u32>, String>;
-    /// The decoder of one generation whose text and calls are published as they complete.
-    fn live_decoder<'a>(&self, plan: LivePlan<'a>) -> LiveDecoder<'a>;
+    /// The decoder of one generation whose text and calls are published as they complete; `None` for a model that
+    /// always reasons, whose output is read at its end.
+    fn live_decoder<'a>(&self, _plan: LivePlan<'a>) -> Option<LiveDecoder<'a>> {
+        None
+    }
     /// The decoder of one generation that is read once it has ended.
     fn at_end_decoder(&self, plan: AtEndPlan) -> AtEndDecoder;
     /// The model reasons whatever the request's effort says (gpt-oss always opens with its analysis channel).
@@ -118,8 +91,8 @@ impl TextCodec for QwenCodec {
             .map_err(|e| e.to_string())
     }
 
-    fn live_decoder<'a>(&self, plan: LivePlan<'a>) -> LiveDecoder<'a> {
-        LiveDecoder::qwen(self.0.clone(), plan)
+    fn live_decoder<'a>(&self, plan: LivePlan<'a>) -> Option<LiveDecoder<'a>> {
+        Some(LiveDecoder::qwen(self.0.clone(), plan))
     }
 
     fn at_end_decoder(&self, plan: AtEndPlan) -> AtEndDecoder {

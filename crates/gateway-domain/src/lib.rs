@@ -2,7 +2,7 @@
 //!
 //! * `sampling`: the sampling extensions a client may send and their validation, `EngineTune`.
 //! * `reasoning_budget`: the thinking budget driver (generic over the engine and the tokenizer).
-//! * `codec`: the model family (`TextCodec`, `Family`, `TokenDecoder`) as the Responses code sees it.
+//! * `codec`: the model family (`TextCodec`, `Family`) as the Responses code sees it.
 //! * `chat_completions`: a Chat Completions request as a Responses request, and the chat reply fields.
 //! * `responses`: the Responses request and its validation, the rendered prompt, output items, the response trace.
 //! * `messages`: the Anthropic Messages request as a Responses request, and the Messages reply fields.
@@ -19,6 +19,7 @@ pub mod messages;
 pub mod output;
 pub mod reasoning_budget;
 pub mod responses;
+pub mod sampler_limit;
 pub mod sampling;
 mod think_marker;
 

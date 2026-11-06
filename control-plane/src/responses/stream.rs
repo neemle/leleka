@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// What a stream fails with when its model has no live reading of its output (it always reasons).
+pub(super) const NO_LIVE_READING: &str = "the output of this model cannot be read live";
+
 mod buffered;
 mod text;
 mod tool_run;

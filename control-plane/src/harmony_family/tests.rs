@@ -241,3 +241,21 @@ fn terminal_ids_cover_the_generation_end_markers() {
     }
     assert_eq!(c.family(), Family::GptOss);
 }
+
+#[test]
+fn gptoss_reasons_whatever_the_effort_and_has_no_live_reading() {
+    use leleka_gateway_domain::output::LivePlan;
+    use leleka_gateway_domain::responses::{CreateRequest, reasoning_enabled};
+    let c = codec();
+    let request: CreateRequest = serde_json::from_value(
+        serde_json::json!({"model": "m", "input": "x", "reasoning": {"effort": "none"}}),
+    )
+    .unwrap();
+    assert!(reasoning_enabled(&request, &c));
+    let plan = LivePlan {
+        tools: None,
+        recovery: false,
+        keep_raw: false,
+    };
+    assert!(c.live_decoder(plan).is_none());
+}
