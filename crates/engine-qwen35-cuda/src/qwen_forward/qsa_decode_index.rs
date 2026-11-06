@@ -2,7 +2,7 @@
 //! Projection math is the existing bound scalar producer, never prompt GEMM.
 use super::{
     contract::{Error, LayerId, Result, TokenLayer},
-    dense_weight_cache::DenseWeightCache,
+    dense_weight_cache::{DenseWeightCache, QsaResident},
     gr::ResidualReady,
     qsa_index::{QsaPrior, driver_error, project, validate_values},
     session::QwenStepTxn,
@@ -41,6 +41,34 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
         owner: &'lease mut QsaPromptIndexWorkspace<'ctx>,
         workspace: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<Self> {
+        Self::admit_step(binding, txn, layer, input, prior)?;
+        let context = cache.retained_context(binding, txn.cuda_context()?)?;
+        let entry = Self::checked_entry(cache, binding, layer)?;
+        let txn_owner = txn.residual_handoff_owner()?;
+        let rows = DecodeRows::project(context, binding, entry, input, cache)?;
+        let gate = rows.gate()?;
+        let selected = Self::select(owner, workspace, (txn, prior), cache, entry, &rows)?;
+        let result = Self {
+            binding: binding.identity(),
+            context,
+            layer,
+            source: input,
+            prior: prior.clone(),
+            provider: entry.weights.clone(),
+            txn_owner,
+            gate,
+            selected,
+        };
+        result.checked(binding, cache, txn, layer, input)
+    }
+    /// The step, the residual and the prior describe the same attention layer.
+    fn admit_step(
+        binding: &ModelBinding,
+        txn: &QwenStepTxn<'_, '_>,
+        layer: LayerId,
+        input: &ResidualReady,
+        prior: &QsaPrior,
+    ) -> Result<()> {
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(input.identity().token(), input.identity().position())?;
         input.identity().validate(txn.token(), txn.position(), layer)?;
@@ -51,8 +79,13 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
         if !prior.has_native_kv() && prior.next_position() != 0 {
             return Err(Error::IdentityMismatch);
         }
-        validate_values(input.mixed(), 2560)?;
-        let context = cache.retained_context(binding, txn.cuda_context()?)?;
+        validate_values(input.mixed(), 2560)
+    }
+    fn checked_entry<'c>(
+        cache: &'c DenseWeightCache<'ctx>,
+        binding: &ModelBinding,
+        layer: LayerId,
+    ) -> Result<&'c QsaResident> {
         let entry = cache.qsa(binding, layer.get())?;
         if !entry.weights.matches(&binding.identity(), layer.get()) {
             return Err(Error::IdentityMismatch);
@@ -68,45 +101,37 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
                 return Err(Error::InvalidDimension);
             }
         }
-        let txn_owner = txn.residual_handoff_owner()?;
-        // Each result is from the actual closed scalar CUDA projection producer.
-        // No caller supplies bytes/floats as a completed role certificate.
-        let raw = project(context, binding, &entry.weights, QsaMatrixRole::IndexK, input.mixed(), Some(cache))?;
-        let k = project(context, binding, &entry.weights, QsaMatrixRole::K, input.mixed(), Some(cache))?;
-        let v = project(context, binding, &entry.weights, QsaMatrixRole::V, input.mixed(), Some(cache))?;
-        let qfull = project(context, binding, &entry.weights, QsaMatrixRole::Q, input.mixed(), Some(cache))?;
-        let iq = project(context, binding, &entry.weights, QsaMatrixRole::IndexQ, input.mixed(), Some(cache))?;
-        for (values, n) in [(&raw, 128), (&k, 512), (&v, 512), (&qfull, 12288), (&iq, 512)] {
-            validate_values(values, n)?;
-        }
-        let mut gate = Vec::new();
-        gate.try_reserve_exact(6144).map_err(|_| Error::InputAllocation)?;
-        for head in 0..24 {
-            gate.extend_from_slice(&qfull[head * 512 + 256..head * 512 + 512]);
-        }
-        validate_values(&gate, 6144)?;
+        Ok(entry)
+    }
+    /// The index append and the block selection of the step's position on the prompt index workspace.
+    fn select(
+        owner: &'lease mut QsaPromptIndexWorkspace<'ctx>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        (txn, prior): (&QwenStepTxn<'_, '_>, &QsaPrior),
+        cache: &DenseWeightCache<'ctx>,
+        entry: &QsaResident,
+        rows: &DecodeRows,
+    ) -> Result<QsaPromptSelection<'lease, 'ctx>> {
         let (pooled, tail, dead) = prior.native_index_image()?;
         let p = u32::try_from(txn.position().get()).map_err(|_| Error::InvalidPosition)?;
         let gamma = cache.qsa_norms(entry)?;
-        let selected = owner
-            .append_select_decode(p, &pooled, &tail, &dead, &raw, &k, &v, &qfull, &iq, gamma, workspace)
-            .map_err(driver)?;
-        let result = Self {
-            binding: binding.identity(),
-            context,
-            layer,
-            source: input,
-            prior: prior.clone(),
-            provider: entry.weights.clone(),
-            txn_owner,
-            gate: gate.into_boxed_slice(),
-            selected,
-        };
-        if let Err(primary) = result.validate(binding, cache, txn, layer, input) {
-            let _ = result.close();
+        let DecodeRows { raw, k, v, qfull, iq } = rows;
+        owner.append_select_decode(p, &pooled, &tail, &dead, raw, k, v, qfull, iq, gamma, workspace).map_err(driver)
+    }
+    /// The index is closed again when it does not validate against the step it was made for.
+    fn checked(
+        self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'_>,
+        txn: &QwenStepTxn<'_, '_>,
+        layer: LayerId,
+        input: &ResidualReady,
+    ) -> Result<Self> {
+        if let Err(primary) = self.validate(binding, cache, txn, layer, input) {
+            let _ = self.close();
             return Err(primary);
         }
-        Ok(result)
+        Ok(self)
     }
     pub(super) fn validate(
         &self,
@@ -121,6 +146,19 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
         input.identity().validate(txn.token(), txn.position(), layer)?;
         input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
         txn.validate_qsa_prior(&self.prior, layer)?;
+        self.check_current(binding, cache, txn, layer, input)?;
+        validate_values(input.mixed(), 2560)?;
+        validate_values(&self.gate, 6144)
+    }
+    /// The index was made for this binding, layer, residual and transaction, at the position it covers.
+    fn check_current(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'_>,
+        txn: &QwenStepTxn<'_, '_>,
+        layer: LayerId,
+        input: &ResidualReady,
+    ) -> Result<()> {
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
         let entry = cache.qsa(binding, layer.get())?;
         if !self.binding.matches(&binding.identity())
@@ -136,8 +174,7 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        validate_values(input.mixed(), 2560)?;
-        validate_values(&self.gate, 6144)
+        Ok(())
     }
     pub(super) fn source(&self) -> &'source ResidualReady {
         self.source
@@ -195,5 +232,46 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
     }
     pub(super) fn close(self) -> Result<()> {
         self.selected.close().map_err(driver)
+    }
+}
+
+/// The five projections of the step's residual through the layer's bound scalar producer.
+struct DecodeRows {
+    raw: Box<[f32]>,
+    k: Box<[f32]>,
+    v: Box<[f32]>,
+    qfull: Box<[f32]>,
+    iq: Box<[f32]>,
+}
+impl DecodeRows {
+    fn project(
+        context: &Context<'_>,
+        binding: &ModelBinding,
+        entry: &QsaResident,
+        input: &ResidualReady,
+        cache: &DenseWeightCache<'_>,
+    ) -> Result<Self> {
+        // Each result is from the actual closed scalar CUDA projection producer.
+        // No caller supplies bytes/floats as a completed role certificate.
+        let one = |role| project(context, binding, &entry.weights, role, input.mixed(), Some(cache));
+        let raw = one(QsaMatrixRole::IndexK)?;
+        let k = one(QsaMatrixRole::K)?;
+        let v = one(QsaMatrixRole::V)?;
+        let qfull = one(QsaMatrixRole::Q)?;
+        let iq = one(QsaMatrixRole::IndexQ)?;
+        for (values, n) in [(&raw, 128), (&k, 512), (&v, 512), (&qfull, 12288), (&iq, 512)] {
+            validate_values(values, n)?;
+        }
+        Ok(Self { raw, k, v, qfull, iq })
+    }
+    /// The gate half of every head of the full Q projection.
+    fn gate(&self) -> Result<Box<[f32]>> {
+        let mut gate = Vec::new();
+        gate.try_reserve_exact(6144).map_err(|_| Error::InputAllocation)?;
+        for head in 0..24 {
+            gate.extend_from_slice(&self.qfull[head * 512 + 256..head * 512 + 512]);
+        }
+        validate_values(&gate, 6144)?;
+        Ok(gate.into_boxed_slice())
     }
 }

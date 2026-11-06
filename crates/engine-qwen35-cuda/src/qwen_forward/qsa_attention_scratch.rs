@@ -63,6 +63,17 @@ impl<'ctx> QsaAttentionScratch<'ctx> {
 }
 impl<'ctx> ScratchBuffers<'ctx> {
     fn new(context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>) -> Result<Self> {
+        Self::admit(context, &failed)?;
+        let mut buffers = Self { context, failed, roles: std::array::from_fn(|_| None), attended: None, gated: None };
+        if let Err(primary) = buffers.allocate_roles() {
+            buffers.note(primary);
+            let _ = buffers.close();
+            return Err(primary);
+        }
+        Ok(buffers)
+    }
+    /// The context is healthy and has room for the scratch and the transient peak of a selection.
+    fn admit(context: &Context<'_>, failed: &Cell<bool>) -> Result<()> {
         if failed.get() || context.is_poisoned() {
             return Err(Error::CudaExecution);
         }
@@ -74,26 +85,21 @@ impl<'ctx> ScratchBuffers<'ctx> {
         if free < required {
             return Err(Error::InputAllocation);
         }
-        let mut buffers = Self { context, failed, roles: std::array::from_fn(|_| None), attended: None, gated: None };
-        let result: Result<()> = (|| {
-            for (index, size) in SIZES.into_iter().enumerate() {
-                buffers.roles[index] = Some(context.allocate(size).map_err(attention_driver_error)?);
-                let mut zero = Vec::new();
-                zero.try_reserve_exact(size).map_err(|_| Error::InputAllocation)?;
-                zero.resize(size, 0);
-                if let Err(error) = buffers.roles[index].as_mut().ok_or(Error::CudaExecution)?.copy_from(&zero) {
-                    buffers.failed.set(true);
-                    return Err(attention_driver_error(error));
-                }
+        Ok(())
+    }
+    /// One zeroed device buffer per role.
+    fn allocate_roles(&mut self) -> Result<()> {
+        for (index, size) in SIZES.into_iter().enumerate() {
+            self.roles[index] = Some(self.context.allocate(size).map_err(attention_driver_error)?);
+            let mut zero = Vec::new();
+            zero.try_reserve_exact(size).map_err(|_| Error::InputAllocation)?;
+            zero.resize(size, 0);
+            if let Err(error) = self.roles[index].as_mut().ok_or(Error::CudaExecution)?.copy_from(&zero) {
+                self.failed.set(true);
+                return Err(attention_driver_error(error));
             }
-            Ok(())
-        })();
-        if let Err(primary) = result {
-            buffers.note(primary);
-            let _ = buffers.close();
-            return Err(primary);
         }
-        Ok(buffers)
+        Ok(())
     }
     fn validate(&self) -> Result<()> {
         if self.failed.get() || self.context.is_poisoned() {
@@ -206,6 +212,24 @@ impl<'ctx> QsaAttentionLease<'_, '_, 'ctx> {
         let prepared = self.prepared;
         super::super::qsa_index::project_cached_out_scratch(context, binding, prepared.weights(), self, cache)
     }
+    /// Attend by the selected cache, gate, and project Out: each finite boundary is read back before the next step.
+    fn run(
+        &mut self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+        cache: &DenseWeightCache<'_>,
+        selected: &mut QsaSelectedCache<'_>,
+    ) -> Result<Box<[f32]>> {
+        let prepared = self.prepared;
+        self.slot
+            .buffers
+            .attend_by(prepared.q(), |q, y| selected.attend(&binding.identity(), context, prepared, q, y))?;
+        self.slot.buffers.gate(prepared.gate())?;
+        // Out source/cache acquisition is deliberately AFTER both finite boundaries.
+        let output = self.project_out(binding, context, cache)?;
+        validate_values(&output, 2560)?;
+        Ok(output)
+    }
     pub(in crate::qwen_forward) fn gated_parts<'a>(
         &'a mut self,
         binding: &ModelBinding,
@@ -252,21 +276,21 @@ impl QsaAttentionStage {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope =
             crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Qsa);
-        txn.validate_binding(&binding.identity())?;
-        prepared.validate_binding(&binding.identity())?;
-        prepared.validate_for(txn.token(), txn.position(), layer)?;
-        txn.validate_input(txn.token(), txn.position())?;
-        validate_values(prepared.q(), Q)?;
-        validate_values(prepared.gate(), Q)?;
-        let width = u32::try_from(prepared.ids().len()).map_err(|_| Error::Overflow)?;
-        if width == 0 || width > 2051 {
-            return Err(Error::InvalidDimension);
-        }
+        Self::admit_decode(binding, layer, &prepared, txn)?;
         let context = txn.cuda_context()?;
         admit_budget(context)?;
         let Some(mut selected) = cache.qsa_selected(binding, layer.get(), context)? else {
             return Self::decode(binding, layer, prepared, txn, Some(cache));
         };
+        Self::decode_scratch(binding, prepared, txn, (cache, scratch), (context, &mut selected))
+    }
+    fn decode_scratch(
+        binding: &ModelBinding,
+        prepared: QsaPrepared,
+        txn: &QwenStepTxn<'_, '_>,
+        (cache, scratch): (&DenseWeightCache<'_>, &RefCell<QsaAttentionScratch<'_>>),
+        (context, selected): (&Context<'_>, &mut QsaSelectedCache<'_>),
+    ) -> Result<QsaReady> {
         let context = cache.retained_context(binding, context)?;
         let failed = cache.transport_failure_flag(binding, context)?;
         let slot = scratch.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
@@ -274,13 +298,7 @@ impl QsaAttentionStage {
             return Err(Error::IdentityMismatch);
         }
         let mut loan = QsaAttentionScratch::lease(slot, binding, context, &prepared)?;
-        loan.slot
-            .buffers
-            .attend_by(prepared.q(), |q, y| selected.attend(&binding.identity(), context, &prepared, q, y))?;
-        loan.slot.buffers.gate(prepared.gate())?;
-        // Out source/cache acquisition is deliberately AFTER both finite boundaries.
-        let output = loan.project_out(binding, context, cache)?;
-        validate_values(&output, 2560)?;
+        let output = loan.run(binding, context, cache, selected)?;
         loan.validate(binding, context)?;
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(prepared.identity().token(), prepared.identity().position())?;

@@ -47,34 +47,8 @@ impl QsaPending {
         let old = prior.native_snapshot(kv)?;
         let pos = usize::try_from(prior.next_position()).map_err(|_| Error::Overflow)?;
         let end = pos.checked_add(1).ok_or(Error::Overflow)?;
-        if end > context()
-            || identity.layer() != prior.layer()
-            || identity.position().get() != pos as u64
-            || snapshot.next_position() != end
-            || index.end_position() as usize != end
-            || !old.owner_id().same_owner(&snapshot.owner_id())
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        kv.validate_snapshot(&snapshot).map_err(driver_error)?;
-        validate_values(index.pooled(), (end / 4) * 128)?;
-        validate_values(index.tail(), 384)?;
-        validate_values(index.dead(), 128)?;
-        if pos != 0 && index.dead().iter().zip(prior.0.dead.iter()).any(|(a, b)| a.to_bits() != b.to_bits()) {
-            return Err(Error::IdentityMismatch);
-        }
-        // Preserve the persistent predecessor directory. A completed block adds
-        // one genuine key; future batch keys are never inserted in this prefix.
-        let pooled = if end / 4 == prior.0.pooled.len() {
-            prior.0.pooled.clone()
-        } else if end / 4 == prior.0.pooled.len() + 1 {
-            let first = (end / 4 - 1) * 128;
-            prior.0.pooled.appended(Rc::new(
-                index.pooled()[first..first + 128].try_into().map_err(|_| Error::InvalidDimension)?,
-            ))?
-        } else {
-            return Err(Error::InvalidPosition);
-        };
+        Self::admit_completion(prior, identity, (&snapshot, &index), (old, pos, end), kv)?;
+        let pooled = Self::completed_pooled(prior, &index, end)?;
         let tail = index.tail().try_into().map_err(|_| Error::InvalidDimension)?;
         let dead = index.dead().try_into().map_err(|_| Error::InvalidDimension)?;
         let next = QsaPrior(Rc::new(State {
@@ -91,5 +65,50 @@ impl QsaPending {
         }));
         next.validate_extent()?;
         Ok(Self { prior: prior.clone(), next, identity })
+    }
+    /// The completion continues the prior by exactly one cell of the same owner, and its index prefix is finite.
+    fn admit_completion(
+        prior: &QsaPrior,
+        identity: TokenLayer,
+        (snapshot, index): (&QsaKvSnapshot, &QsaPromptIndexPrefix<'_>),
+        (old, pos, end): (&QsaKvSnapshot, usize, usize),
+        kv: &QsaPromptKv<'_>,
+    ) -> Result<()> {
+        if end > context()
+            || identity.layer() != prior.layer()
+            || identity.position().get() != pos as u64
+            || snapshot.next_position() != end
+            || index.end_position() as usize != end
+            || !old.owner_id().same_owner(&snapshot.owner_id())
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        kv.validate_snapshot(snapshot).map_err(driver_error)?;
+        validate_values(index.pooled(), (end / 4) * 128)?;
+        validate_values(index.tail(), 384)?;
+        validate_values(index.dead(), 128)?;
+        if pos != 0 && index.dead().iter().zip(prior.0.dead.iter()).any(|(a, b)| a.to_bits() != b.to_bits()) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    /// Preserve the persistent predecessor directory. A completed block adds
+    /// one genuine key; future batch keys are never inserted in this prefix.
+    fn completed_pooled(
+        prior: &QsaPrior,
+        index: &QsaPromptIndexPrefix<'_>,
+        end: usize,
+    ) -> Result<Directory<[f32; 128]>> {
+        if end / 4 == prior.0.pooled.len() {
+            Ok(prior.0.pooled.clone())
+        } else if end / 4 == prior.0.pooled.len() + 1 {
+            let first = (end / 4 - 1) * 128;
+            prior
+                .0
+                .pooled
+                .appended(Rc::new(index.pooled()[first..first + 128].try_into().map_err(|_| Error::InvalidDimension)?))
+        } else {
+            Err(Error::InvalidPosition)
+        }
     }
 }

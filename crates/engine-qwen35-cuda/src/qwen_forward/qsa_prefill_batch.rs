@@ -3,7 +3,7 @@
 #![allow(dead_code)]
 use super::{
     contract::{Error, LayerId, Result, Stage},
-    dense_weight_cache::DenseWeightCache,
+    dense_weight_cache::{DenseWeightCache, QsaResident},
     gr::ResidualReady,
     qsa_index::validate_values,
     session::{QwenStepTxn, TargetStepOrigin, chunk::QwenChunkTxn},
@@ -11,7 +11,7 @@ use super::{
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, GrRole, ModelBinding, QsaMatrixKind, QsaMatrixRole, QsaWeights,
 };
-use leleka_cuda_driver::{Context, NativeBatchWorkspace, QsaNativeBatchWorkspace, QsaNativeKind};
+use leleka_cuda_driver::{Context, DeviceBuffer, NativeBatchWorkspace, QsaNativeBatchWorkspace, QsaNativeKind};
 use std::rc::Rc;
 const ROLES: [QsaMatrixRole; 5] =
     [QsaMatrixRole::K, QsaMatrixRole::V, QsaMatrixRole::Q, QsaMatrixRole::IndexK, QsaMatrixRole::IndexQ];
@@ -161,6 +161,18 @@ pub(super) fn project<'source, 'ctx>(
     if t == 0 || t > owner.capacity() || t != chunk.micro_len()? {
         return Err(Error::InvalidDimension);
     }
+    check_inputs(binding, chunk, layer, inputs)?;
+    let entry = cache.qsa(binding, layer.get())?;
+    let batches = project_batches(cache, entry, inputs, owner, workspace)?;
+    split_rows((binding, context, &origin, layer), inputs, &entry.weights, &batches)
+}
+/// Every input is the chunk's own attention row, finite, distinct and in consecutive positions.
+fn check_inputs(
+    binding: &ModelBinding,
+    chunk: &QwenChunkTxn<'_, '_>,
+    layer: LayerId,
+    inputs: &[&ResidualReady],
+) -> Result<()> {
     for (local, input) in inputs.iter().enumerate() {
         let index = chunk.micro_row_index(local)?;
         chunk.validate_attention_input(index, layer, input)?;
@@ -175,13 +187,41 @@ pub(super) fn project<'source, 'ctx>(
             return Err(Error::InvalidPosition);
         }
     }
-    let entry = cache.qsa(binding, layer.get())?;
+    Ok(())
+}
+/// The five whole-batch projections of the rows, each checked finite.
+fn project_batches<'ctx>(
+    cache: &DenseWeightCache<'ctx>,
+    entry: &QsaResident,
+    inputs: &[&ResidualReady],
+    owner: &mut QsaNativeBatchWorkspace<'ctx>,
+    workspace: &mut NativeBatchWorkspace<'ctx>,
+) -> Result<[Box<[f32]>; 5]> {
+    let t = inputs.len();
     for (role, n) in ROLES.into_iter().zip(WIDTHS) {
         if entry.weights.shape(role) != (2560, n) {
             return Err(Error::InvalidDimension);
         }
     }
-    // All Original need() weights are genuine retained whole matrices.
+    let (weights, kinds) = retained_matrices(cache, entry)?;
+    let mut mixed = Vec::new();
+    mixed.try_reserve_exact(t * 2560).map_err(|_| Error::InputAllocation)?;
+    for input in inputs {
+        mixed.extend_from_slice(input.mixed());
+    }
+    let kinds = [native(kinds[0])?, native(kinds[1])?, native(kinds[2])?];
+    let output = owner.project_inputs(t, &mixed, weights, kinds, workspace).map_err(native_error)?;
+    let batches = [output.k, output.v, output.q, output.index_k, output.index_q];
+    for (values, n) in batches.iter().zip(WIDTHS) {
+        validate_values(values, t * n)?;
+    }
+    Ok(batches)
+}
+/// All Original need() weights are genuine retained whole matrices: (K V Q IndexK IndexQ, kinds of K V Q).
+fn retained_matrices<'c, 'ctx>(
+    cache: &'c DenseWeightCache<'ctx>,
+    entry: &QsaResident,
+) -> Result<([&'c DeviceBuffer<'ctx>; 5], [QsaMatrixKind; 3])> {
     let (k, kk) = cache.qsa_matrix(entry, QsaMatrixRole::K)?;
     let (v, vk) = cache.qsa_matrix(entry, QsaMatrixRole::V)?;
     let (q, qk) = cache.qsa_matrix(entry, QsaMatrixRole::Q)?;
@@ -190,41 +230,43 @@ pub(super) fn project<'source, 'ctx>(
     if ikk != QsaMatrixKind::Bf16 || iqk != QsaMatrixKind::Bf16 {
         return Err(Error::Unsupported(Stage::QsaIndex));
     }
-    let mut mixed = Vec::new();
-    mixed.try_reserve_exact(t * 2560).map_err(|_| Error::InputAllocation)?;
-    for input in inputs {
-        mixed.extend_from_slice(input.mixed());
-    }
-    let output = owner
-        .project_inputs(t, &mixed, [k, v, q, ik, iq], [native(kk)?, native(vk)?, native(qk)?], workspace)
-        .map_err(native_error)?;
-    let batches = [output.k, output.v, output.q, output.index_k, output.index_q];
-    for (values, n) in batches.iter().zip(WIDTHS) {
-        validate_values(values, t * n)?;
-    }
+    Ok(([k, v, q, ik, iq], [kk, vk, qk]))
+}
+/// The per-row capabilities, each carrying its own copy of the row of every batch.
+fn split_rows<'source, 'ctx>(
+    (binding, context, origin, layer): (&ModelBinding, &'ctx Context<'ctx>, &TargetStepOrigin, LayerId),
+    inputs: &[&'source ResidualReady],
+    provider: &Rc<QsaWeights>,
+    batches: &[Box<[f32]>; 5],
+) -> Result<Vec<NativeProjectionRow<'source, 'ctx>>> {
     // Full whole-batch finite checks precede every row capability allocation.
     let mut result = Vec::new();
-    result.try_reserve_exact(t).map_err(|_| Error::InputAllocation)?;
+    result.try_reserve_exact(inputs.len()).map_err(|_| Error::InputAllocation)?;
     for (local, source) in inputs.iter().enumerate() {
-        let mut values: [Option<Box<[f32]>>; 5] = std::array::from_fn(|_| None);
-        for i in 0..5 {
-            let n = WIDTHS[i];
-            let mut row = Vec::new();
-            row.try_reserve_exact(n).map_err(|_| Error::InputAllocation)?;
-            row.extend_from_slice(&batches[i][local * n..(local + 1) * n]);
-            values[i] = Some(row.into_boxed_slice());
-        }
+        let values = row_values(batches, local)?;
+        let provider = provider.clone();
         result.push(NativeProjectionRow {
             binding: binding.identity(),
             origin: origin.clone(),
             context,
             layer,
             source,
-            provider: entry.weights.clone(),
+            provider,
             values,
         });
     }
     Ok(result)
+}
+fn row_values(batches: &[Box<[f32]>; 5], local: usize) -> Result<[Option<Box<[f32]>>; 5]> {
+    let mut values: [Option<Box<[f32]>>; 5] = std::array::from_fn(|_| None);
+    for i in 0..5 {
+        let n = WIDTHS[i];
+        let mut row = Vec::new();
+        row.try_reserve_exact(n).map_err(|_| Error::InputAllocation)?;
+        row.extend_from_slice(&batches[i][local * n..(local + 1) * n]);
+        values[i] = Some(row.into_boxed_slice());
+    }
+    Ok(values)
 }
 pub(super) struct NativeOutRow<'ctx> {
     binding: BindingIdentity,
@@ -263,6 +305,24 @@ pub(super) fn project_out<'ctx>(
         return Err(Error::InvalidDimension);
     }
     let entry = cache.qsa(binding, layer.get())?;
+    let (attended, gates) = gather_rows(binding, cache, (chunk, layer), (rows, proofs), context)?;
+    if entry.weights.shape(QsaMatrixRole::Out) != (6144, 2560) {
+        return Err(Error::InvalidDimension);
+    }
+    let (weight, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
+    let output = owner.project_out(t, &attended, &gates, weight, native(kind)?, workspace).map_err(native_error)?;
+    validate_values(&output, t * 2560)?;
+    ready_rows(binding, cache, (chunk, layer), (rows, proofs), (context, &output))
+}
+/// The attended values and gates of every validated row, back to back.
+fn gather_rows<'ctx>(
+    binding: &ModelBinding,
+    cache: &DenseWeightCache<'ctx>,
+    (chunk, layer): (&QwenChunkTxn<'_, '_>, LayerId),
+    (rows, proofs): (&[super::qsa_attention::NativeAttended<'_, 'ctx>], &[super::session::chunk::PreparedLayerRow]),
+    context: &Context<'_>,
+) -> Result<(Vec<f32>, Vec<f32>)> {
+    let t = rows.len();
     let mut attended = Vec::new();
     let mut gates = Vec::new();
     attended.try_reserve_exact(t * 6144).map_err(|_| Error::InputAllocation)?;
@@ -272,12 +332,17 @@ pub(super) fn project_out<'ctx>(
         attended.extend_from_slice(row.values());
         gates.extend_from_slice(row.gate());
     }
-    if entry.weights.shape(QsaMatrixRole::Out) != (6144, 2560) {
-        return Err(Error::InvalidDimension);
-    }
-    let (weight, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
-    let output = owner.project_out(t, &attended, &gates, weight, native(kind)?, workspace).map_err(native_error)?;
-    validate_values(&output, t * 2560)?;
+    Ok((attended, gates))
+}
+/// Each row re-validated, then given back its own slice of the Out projection.
+fn ready_rows<'ctx>(
+    binding: &ModelBinding,
+    cache: &DenseWeightCache<'ctx>,
+    (chunk, layer): (&QwenChunkTxn<'_, '_>, LayerId),
+    (rows, proofs): (&[super::qsa_attention::NativeAttended<'_, 'ctx>], &[super::session::chunk::PreparedLayerRow]),
+    (context, output): (&'ctx Context<'ctx>, &[f32]),
+) -> Result<Vec<super::qsa_attention::QsaReady>> {
+    let t = rows.len();
     let mut ready = Vec::new();
     ready.try_reserve_exact(t).map_err(|_| Error::InputAllocation)?;
     for (local, row) in rows.iter().enumerate() {
@@ -285,15 +350,13 @@ pub(super) fn project_out<'ctx>(
         let mut values = Vec::new();
         values.try_reserve_exact(2560).map_err(|_| Error::InputAllocation)?;
         values.extend_from_slice(&output[local * 2560..(local + 1) * 2560]);
-        ready.push(row.ready(
-            binding,
-            NativeOutRow {
-                binding: binding.identity(),
-                identity: row.identity(),
-                context,
-                values: values.into_boxed_slice(),
-            },
-        )?);
+        let values = values.into_boxed_slice();
+        ready.push(
+            row.ready(
+                binding,
+                NativeOutRow { binding: binding.identity(), identity: row.identity(), context, values },
+            )?,
+        );
     }
     Ok(ready)
 }

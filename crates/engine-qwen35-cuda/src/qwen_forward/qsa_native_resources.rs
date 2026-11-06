@@ -61,7 +61,16 @@ impl<'ctx> NativeQsaResources<'ctx> {
         // remain independently charged: mapped storage is mutable, not a snapshot.
         let mapped = LAYERS * (sizes.payload + 1024);
         admit_host(mapped.checked_add(host_canonical_limit).ok_or(Error::Overflow)?)?;
-        let mut owner = Self {
+        let mut owner = Self::empty(context, failed, host_canonical_limit);
+        owner.kv.try_reserve_exact(LAYERS).map_err(|_| Error::InputAllocation)?;
+        if let Err(primary) = owner.allocate_owners(capacity, sizes.payload, mapped) {
+            let _ = owner.close();
+            return Err(primary);
+        }
+        Ok(owner)
+    }
+    fn empty(context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>, host_canonical_limit: usize) -> Self {
+        Self {
             context,
             failed,
             index: None,
@@ -72,48 +81,47 @@ impl<'ctx> NativeQsaResources<'ctx> {
             kv: Vec::new(),
             host_pinned_bytes: 0,
             host_canonical_limit,
-        };
-        owner.kv.try_reserve_exact(LAYERS).map_err(|_| Error::InputAllocation)?;
-        let operation = (|| {
-            owner.index = Some(
-                if capacity == 64 {
-                    context.qsa_prompt_index_workspace()
-                } else {
-                    context.qsa_prompt_index_workspace_for_capacity(capacity)
-                }
-                .map_err(driver_error)?,
-            );
-            owner.stage = Some(context.qsa_prompt_stage().map_err(driver_error)?);
-            owner.attention = Some(
-                if capacity == 64 {
-                    context.qsa_prompt_attention()
-                } else {
-                    context.qsa_prompt_attention_for_capacity(capacity)
-                }
-                .map_err(driver_error)?,
-            );
-            owner.decode = Some(context.qsa_native_decode().map_err(driver_error)?);
-            owner.gate = Some(context.qsa_native_gate().map_err(driver_error)?);
-            for _ in 0..LAYERS {
-                let kv = context.qsa_prompt_kv().map_err(driver_error)?;
-                let bytes = kv.pinned_host_bytes();
-                if bytes != sizes.payload + 1024 {
-                    let _ = kv.close();
-                    return Err(Error::InvalidDimension);
-                }
-                owner.host_pinned_bytes = owner.host_pinned_bytes.checked_add(bytes).ok_or(Error::Overflow)?;
-                owner.kv.push(kv);
+        }
+    }
+    /// The prompt index, stage, attention, native decode and gate, and one KV owner per layer.
+    fn allocate_owners(&mut self, capacity: usize, payload: usize, mapped: usize) -> Result<()> {
+        let context = self.context;
+        self.index = Some(
+            if capacity == 64 {
+                context.qsa_prompt_index_workspace()
+            } else {
+                context.qsa_prompt_index_workspace_for_capacity(capacity)
             }
-            if owner.host_pinned_bytes != mapped {
+            .map_err(driver_error)?,
+        );
+        self.stage = Some(context.qsa_prompt_stage().map_err(driver_error)?);
+        self.attention = Some(
+            if capacity == 64 {
+                context.qsa_prompt_attention()
+            } else {
+                context.qsa_prompt_attention_for_capacity(capacity)
+            }
+            .map_err(driver_error)?,
+        );
+        self.decode = Some(context.qsa_native_decode().map_err(driver_error)?);
+        self.gate = Some(context.qsa_native_gate().map_err(driver_error)?);
+        self.allocate_kv(payload, mapped)
+    }
+    fn allocate_kv(&mut self, payload: usize, mapped: usize) -> Result<()> {
+        for _ in 0..LAYERS {
+            let kv = self.context.qsa_prompt_kv().map_err(driver_error)?;
+            let bytes = kv.pinned_host_bytes();
+            if bytes != payload + 1024 {
+                let _ = kv.close();
                 return Err(Error::InvalidDimension);
             }
-            Ok(())
-        })();
-        if let Err(primary) = operation {
-            let _ = owner.close();
-            return Err(primary);
+            self.host_pinned_bytes = self.host_pinned_bytes.checked_add(bytes).ok_or(Error::Overflow)?;
+            self.kv.push(kv);
         }
-        Ok(owner)
+        if self.host_pinned_bytes != mapped {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(())
     }
     pub(super) fn validate(&self, context: &Context<'_>) -> Result<()> {
         if !std::ptr::eq(context, self.context) {
@@ -147,54 +155,37 @@ impl<'ctx> NativeQsaResources<'ctx> {
     pub(super) fn close(mut self) -> Result<()> {
         let mut result = self.failed.get().then_some(Error::CudaExecution);
         for kv in self.kv.drain(..) {
-            if let Err(e) = kv.close().map_err(driver_error) {
-                if result.is_none() {
-                    result = Some(e);
-                }
-                self.failed.set(true);
-            }
+            note_closed(&mut result, &self.failed, kv.close());
         }
         if let Some(x) = self.gate.take() {
-            if let Err(e) = x.close().map_err(driver_error) {
-                if result.is_none() {
-                    result = Some(e);
-                }
-                self.failed.set(true);
-            }
+            note_closed(&mut result, &self.failed, x.close());
         }
         if let Some(x) = self.decode.take() {
-            if let Err(e) = x.close().map_err(driver_error) {
-                if result.is_none() {
-                    result = Some(e);
-                }
-                self.failed.set(true);
-            }
+            note_closed(&mut result, &self.failed, x.close());
         }
         if let Some(x) = self.attention.take() {
-            if let Err(e) = x.close().map_err(driver_error) {
-                if result.is_none() {
-                    result = Some(e);
-                }
-                self.failed.set(true);
-            }
+            note_closed(&mut result, &self.failed, x.close());
         }
         if let Some(x) = self.stage.take() {
-            if let Err(e) = x.close().map_err(driver_error) {
-                if result.is_none() {
-                    result = Some(e);
-                }
-                self.failed.set(true);
-            }
+            note_closed(&mut result, &self.failed, x.close());
         }
         if let Some(x) = self.index.take() {
-            if let Err(e) = x.close().map_err(driver_error) {
-                if result.is_none() {
-                    result = Some(e);
-                }
-                self.failed.set(true);
-            }
+            note_closed(&mut result, &self.failed, x.close());
         }
         result.map_or(Ok(()), Err)
+    }
+}
+/// A failed close marks the resources failed; the first failure is the one reported.
+fn note_closed(
+    result: &mut Option<Error>,
+    failed: &Cell<bool>,
+    closed: std::result::Result<(), leleka_cuda_driver::Error>,
+) {
+    if let Err(e) = closed.map_err(driver_error) {
+        if result.is_none() {
+            *result = Some(e);
+        }
+        failed.set(true);
     }
 }
 // This physical snapshot is not a reservation against another process. The
@@ -203,22 +194,34 @@ impl<'ctx> NativeQsaResources<'ctx> {
 fn admit_host(bytes: usize) -> Result<()> {
     let needed =
         u64::try_from(bytes).map_err(|_| Error::Overflow)?.checked_add(FUTURE_HEADROOM).ok_or(Error::Overflow)?;
+    let text = read_meminfo()?;
+    if text.len() > 65536 {
+        return Err(Error::InputAllocation);
+    }
+    let (total, available) = meminfo_totals(&text)?;
+    if total == 0 || available > total || available < needed {
+        return Err(Error::InputAllocation);
+    }
+    Ok(())
+}
+#[cfg(not(target_os = "windows"))]
+fn read_meminfo() -> Result<String> {
     let mut text = String::new();
-    #[cfg(not(target_os = "windows"))]
     File::open("/proc/meminfo")
         .map_err(|_| Error::InputAllocation)?
         .take(65537)
         .read_to_string(&mut text)
         .map_err(|_| Error::InputAllocation)?;
-    // Windows: the same text, rendered from GlobalMemoryStatusEx by leleka-memory.
-    #[cfg(target_os = "windows")]
-    {
-        use leleka_memory::ProcSource;
-        text = leleka_memory::RealProc.read("/proc/meminfo").map_err(|_| Error::InputAllocation)?;
-    }
-    if text.len() > 65536 {
-        return Err(Error::InputAllocation);
-    }
+    Ok(text)
+}
+// Windows: the same text, rendered from GlobalMemoryStatusEx by leleka-memory.
+#[cfg(target_os = "windows")]
+fn read_meminfo() -> Result<String> {
+    use leleka_memory::ProcSource;
+    leleka_memory::RealProc.read("/proc/meminfo").map_err(|_| Error::InputAllocation)
+}
+/// `MemTotal` and `MemAvailable` in bytes; each must appear exactly once.
+fn meminfo_totals(text: &str) -> Result<(u64, u64)> {
     let (mut total, mut available) = (None, None);
     for line in text.lines() {
         let mut parts = line.split_ascii_whitespace();
@@ -231,16 +234,15 @@ fn admit_host(bytes: usize) -> Result<()> {
         if out.is_some() {
             return Err(Error::InputAllocation);
         }
-        let value = parts.next().ok_or(Error::InputAllocation)?.parse::<u64>().map_err(|_| Error::InputAllocation)?;
-        if parts.next() != Some("kB") || parts.next().is_some() {
-            return Err(Error::InputAllocation);
-        }
-        *out = Some(value.checked_mul(1024).ok_or(Error::Overflow)?);
+        *out = Some(meminfo_bytes(&mut parts)?);
     }
-    let total = total.ok_or(Error::InputAllocation)?;
-    let available = available.ok_or(Error::InputAllocation)?;
-    if total == 0 || available > total || available < needed {
+    Ok((total.ok_or(Error::InputAllocation)?, available.ok_or(Error::InputAllocation)?))
+}
+/// The `<value> kB` rest of a meminfo line, in bytes.
+fn meminfo_bytes<'a>(parts: &mut impl Iterator<Item = &'a str>) -> Result<u64> {
+    let value = parts.next().ok_or(Error::InputAllocation)?.parse::<u64>().map_err(|_| Error::InputAllocation)?;
+    if parts.next() != Some("kB") || parts.next().is_some() {
         return Err(Error::InputAllocation);
     }
-    Ok(())
+    value.checked_mul(1024).ok_or(Error::Overflow)
 }
