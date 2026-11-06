@@ -16,6 +16,37 @@ pub enum Family {
     GptOss,
 }
 
+/// A sampler of a request that the worker of some models cannot carry.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Sampler {
+    TopK,
+    MinP,
+    RepetitionPenalty,
+    FrequencyPenalty,
+    PresencePenalty,
+}
+
+impl Sampler {
+    /// The name of the request field, as an error names it.
+    pub fn param(self) -> &'static str {
+        match self {
+            Self::TopK => "top_k",
+            Self::MinP => "min_p",
+            Self::RepetitionPenalty => "repetition_penalty",
+            Self::FrequencyPenalty => "frequency_penalty",
+            Self::PresencePenalty => "presence_penalty",
+        }
+    }
+}
+
+/// What a model's worker cannot sample: the samplers, in the order they are checked, and the words of the error a
+/// client gets for asking for one of them.
+#[derive(Clone, Copy, Debug)]
+pub struct SamplingLimit {
+    pub unsupported: &'static [Sampler],
+    pub message: &'static str,
+}
+
 /// Tokenizer and output decoding of one model family.
 pub trait TextCodec: Send + Sync {
     fn family(&self) -> Family;
@@ -29,9 +60,8 @@ pub trait TextCodec: Send + Sync {
     fn always_reasons(&self) -> bool {
         false
     }
-    /// What the model's worker cannot sample, in the words of the error a client gets for asking for it; `None`: the
-    /// model takes every sampler of the request.
-    fn sampling_limit(&self) -> Option<&'static str> {
+    /// The samplers the model's worker cannot carry; `None`: it takes every sampler of the request.
+    fn sampling_limit(&self) -> Option<SamplingLimit> {
         None
     }
     /// Tokens that end the visible output of a generation (they are not part of the text).

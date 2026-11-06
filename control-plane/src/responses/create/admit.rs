@@ -63,13 +63,13 @@ pub(super) fn check_live_features(
     if let Some(limit) = tokenizer.sampling_limit() {
         // The worker of some families takes few samplers. An explicit request for one it does not have is a client
         // error; defaults from the config or the shared settings are dropped.
-        if let Some(param) = unsupported_gptoss_sampling(&request.sampling()) {
+        if let Some(param) = unsupported_sampler(&request.sampling(), &limit) {
             return Err(api_error(
                 StatusCode::BAD_REQUEST,
                 "invalid_request_error",
                 "unsupported_parameter",
                 Some(param),
-                limit,
+                limit.message,
             ));
         }
     }
@@ -86,13 +86,8 @@ pub(super) fn apply_sampling_defaults(
         &state.services.settings.merged(),
         &state.services.settings.shared(),
     );
-    if tokenizer.sampling_limit().is_some() {
-        request.top_k = None;
-        request.min_p = None;
-        request.repetition_penalty = None;
-        request.frequency_penalty = None;
-        request.presence_penalty = None;
-        request.penalty_last_n = None;
+    if let Some(limit) = tokenizer.sampling_limit() {
+        drop_unsupported_samplers(request, &limit);
     }
 }
 

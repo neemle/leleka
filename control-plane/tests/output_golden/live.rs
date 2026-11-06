@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use axum::{Json, body::Body, extract::State};
 use http_body_util::BodyExt;
+use serde_json::json;
 use strata_control::{
     responses::create,
     wire::{Event, Finish},
@@ -129,5 +130,43 @@ async fn a_client_that_leaves_closes_the_source_in_every_stream_mode() {
         "g-analysis-final",
     ] {
         assert_source_closed_after_disconnect(name).await;
+    }
+}
+
+/// The 400 a gpt-oss request gets when its body also carries `extra`.
+async fn refusal_for(extra: serde_json::Value, codecs: &Codecs) -> String {
+    let case = named("g-final-only");
+    let (state, _received) = ready_state(codecs, true).await;
+    let mut body = crate::capture::payload(&case, false);
+    body.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    crate::capture::capture(create(State(state), Ok(Json(body))).await).await
+}
+
+/// The first sampler of the request that the gpt-oss worker lacks is named in a 400 before any engine work.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sampler_the_gptoss_worker_lacks_is_refused_and_named() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let codecs = Codecs::new();
+    let refused = [
+        (json!({"top_k": 5}), "top_k"),
+        (json!({"min_p": 0.1}), "min_p"),
+        (json!({"repetition_penalty": 1.2}), "repetition_penalty"),
+        (json!({"frequency_penalty": 0.5}), "frequency_penalty"),
+        (json!({"presence_penalty": 0.5}), "presence_penalty"),
+        (json!({"min_p": 0.1, "top_k": 5}), "top_k"),
+    ];
+    for (extra, param) in refused {
+        let text = refusal_for(extra, &codecs).await;
+        assert!(text.starts_with("400 "), "{param}: {text}");
+        assert!(
+            text.contains(&format!("\"param\":\"{param}\"")),
+            "{param}: {text}"
+        );
+        assert!(
+            text.contains("supports temperature, top_p and seed only"),
+            "{param}: {text}"
+        );
     }
 }

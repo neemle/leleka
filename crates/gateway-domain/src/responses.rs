@@ -16,7 +16,9 @@ pub mod trace;
 mod trace_items;
 pub mod validate;
 
-pub use effort::{is_structured, reasoning_effort, reasoning_enabled, unsupported_gptoss_sampling};
+pub use effort::{
+    drop_unsupported_samplers, is_structured, reasoning_effort, reasoning_enabled, unsupported_sampler,
+};
 pub use harmony_render::{render_at, render_dated};
 pub use output::{OutputItem, Usage};
 pub use prompt_date::{PromptDate, civil_date};

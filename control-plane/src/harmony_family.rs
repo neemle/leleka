@@ -10,7 +10,7 @@ use leleka_gateway_domain::output::{
 use leleka_harmony::SENTINELS;
 use leleka_tokenizer::gguf_bpe::GgufBpe;
 
-use crate::codec::{Family, TextCodec};
+use crate::codec::{Family, Sampler, SamplingLimit, TextCodec};
 
 /// Tokens that end the visible output of a generation.
 const TERMINAL_MARKERS: [&str; 3] = ["<|return|>", "<|call|>", "<|endoftext|>"];
@@ -90,8 +90,17 @@ impl TextCodec for GptOssCodec {
     }
 
     /// The worker's `GEN` line takes temperature, top_p and seed only.
-    fn sampling_limit(&self) -> Option<&'static str> {
-        Some("the gpt-oss family supports temperature, top_p and seed only")
+    fn sampling_limit(&self) -> Option<SamplingLimit> {
+        Some(SamplingLimit {
+            unsupported: &[
+                Sampler::TopK,
+                Sampler::MinP,
+                Sampler::RepetitionPenalty,
+                Sampler::FrequencyPenalty,
+                Sampler::PresencePenalty,
+            ],
+            message: "the gpt-oss family supports temperature, top_p and seed only",
+        })
     }
 
     fn live_decoder<'a>(&self, plan: LivePlan<'a>) -> LiveDecoder<'a> {
