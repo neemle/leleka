@@ -118,16 +118,14 @@ impl Gpu {
             return Err(GpuError::Shape(format!("tile {tm}x{tn} is outside 1..=8")));
         }
         let moe_tile = moe_tile_from_env(tm, tn);
+        let moe_gemm = shaders::gemm(WeightKind::Mxfp4, moe_tile.0, moe_tile.1, true);
         let (device, queue, info) = open_device()?;
         let pipeline = |label: &str, source: String| compute_pipeline(&device, label, source);
         let no_bias = no_bias_buffer(&device);
         Ok(Self {
             gemm_q8: pipeline("gemm q8_0", shaders::gemm(WeightKind::Q8_0, tm, tn, false)),
             gemm_mxfp4: pipeline("gemm mxfp4", shaders::gemm(WeightKind::Mxfp4, tm, tn, false)),
-            gemm_moe: pipeline(
-                "gemm moe mxfp4",
-                shaders::gemm(WeightKind::Mxfp4, moe_tile.0, moe_tile.1, true),
-            ),
+            gemm_moe: pipeline("gemm moe mxfp4", moe_gemm),
             quantize: pipeline("quantize", shaders::with_helpers(shaders::QUANTIZE)),
             swiglu_quant: pipeline("swiglu quant", shaders::with_helpers(shaders::SWIGLU_QUANT)),
             router: pipeline("router", shaders::ROUTER.to_owned()),
