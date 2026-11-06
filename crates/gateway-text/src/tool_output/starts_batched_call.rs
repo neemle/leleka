@@ -24,7 +24,7 @@ pub(super) fn parse_call(
     bare: bool,
     notes: &mut Notes,
 ) -> Result<(Segment, usize, bool), String> {
-    let (name, mut offset) = read_opener(text, tools, options)?;
+    let (name, offset) = read_opener(text, tools, options)?;
     if name.is_empty() {
         return Err("tool call function name is empty".to_owned());
     }
@@ -44,31 +44,86 @@ pub(super) fn parse_call(
         // take that for the end of its turn). The client sees a failed response and retries.
         return Err(format!("undeclared function in tool call: {name}"));
     }
-    let mut arguments = Map::new();
-    let mut found = Notes::default();
-    let mut more = false;
-    loop {
-        offset += text[offset..].len() - text[offset..].trim_start().len();
-        let rest = &text[offset..];
+    let mut scan = CallScan {
+        text,
+        tools,
+        options,
+        closes_call,
+        bare,
+        offset,
+        arguments: Map::new(),
+        found: Notes::default(),
+        more: false,
+    };
+    while scan.step(tool)? {}
+    notes.absorb(&scan.found);
+    if let Some(shell) = &patch_shell {
+        let (name, arguments) = shell.rewrite(&scan.arguments);
+        return Ok((Segment::Call { name, arguments }, scan.offset, scan.more));
+    }
+    Ok((
+        Segment::Call {
+            name: name.to_owned(),
+            arguments: Value::Object(scan.arguments),
+        },
+        scan.offset,
+        scan.more,
+    ))
+}
+
+/// The state of one call being read: the text, how far it is consumed, and what was found so far.
+struct CallScan<'a> {
+    text: &'a str,
+    tools: &'a [Value],
+    options: Options,
+    closes_call: bool,
+    bare: bool,
+    offset: usize,
+    arguments: Map<String, Value>,
+    found: Notes,
+    more: bool,
+}
+
+impl<'a> CallScan<'a> {
+    fn skip_space(&mut self) {
+        let rest = &self.text[self.offset..];
+        self.offset += rest.len() - rest.trim_start().len();
+    }
+
+    /// Reads one parameter or the closing `</function>`; `Ok(false)` once the call is complete.
+    fn step(&mut self, tool: Option<&Value>) -> Result<bool, String> {
+        self.skip_space();
+        let text = self.text;
+        let rest = &text[self.offset..];
         if let Some(after) = rest.strip_prefix("</function>") {
-            offset += "</function>".len();
-            offset += after.len() - after.trim_start().len();
-            let tail = &text[offset..];
-            if tail.starts_with("</tool_call>") {
-                offset += "</tool_call>".len();
-            } else if bare {
-                // no wrapper: the call ends here
-            } else if options.recovery && starts_batched_call(tail, tools) {
-                more = true;
-            } else if starts_next_call(tail) || (options.natural_stop && tail.is_empty()) {
-                // The wrapper's closer was left out and the next call's opener, or the end of a generation that stopped by
-                // itself, shows that the call is whole.
-                found.closers_supplied += 1;
-            } else {
-                return Err("tool call is missing </tool_call>".to_owned());
-            }
-            break;
+            self.close_function(after)?;
+            return Ok(false);
         }
+        self.read_parameter(rest, tool)
+    }
+
+    fn close_function(&mut self, after: &str) -> Result<(), String> {
+        self.offset += "</function>".len();
+        self.offset += after.len() - after.trim_start().len();
+        let text = self.text;
+        let tail = &text[self.offset..];
+        if tail.starts_with("</tool_call>") {
+            self.offset += "</tool_call>".len();
+        } else if self.bare {
+            // no wrapper: the call ends here
+        } else if self.options.recovery && starts_batched_call(tail, self.tools) {
+            self.more = true;
+        } else if starts_next_call(tail) || (self.options.natural_stop && tail.is_empty()) {
+            // The wrapper's closer was left out and the next call's opener, or the end of a generation that stopped by
+            // itself, shows that the call is whole.
+            self.found.closers_supplied += 1;
+        } else {
+            return Err("tool call is missing </tool_call>".to_owned());
+        }
+        Ok(())
+    }
+
+    fn read_parameter(&mut self, rest: &str, tool: Option<&Value>) -> Result<bool, String> {
         let after = rest
             .strip_prefix("<parameter=")
             .ok_or("tool call has an invalid parameter or is incomplete")?;
@@ -77,10 +132,11 @@ pub(super) fn parse_call(
         if parameter.is_empty() {
             return Err("tool parameter name is empty".to_owned());
         }
-        offset += "<parameter=".len() + end + 1;
-        let (value_end, call_closed) = find_parameter_end(&text[offset..], closes_call && !bare)
+        self.offset += "<parameter=".len() + end + 1;
+        let text = self.text;
+        let (value_end, call_closed) = find_parameter_end(&text[self.offset..], self.closes_call && !self.bare)
             .ok_or("tool parameter is incomplete")?;
-        let mut value = &text[offset..offset + value_end];
+        let mut value = &text[self.offset..self.offset + value_end];
         value = value.strip_prefix('\n').unwrap_or(value);
         value = value.strip_suffix('\n').unwrap_or(value);
         let declared = tool
@@ -88,32 +144,19 @@ pub(super) fn parse_call(
             .and_then(|value| value.get("properties"))
             .and_then(|value| value.get(parameter))
             .and_then(|value| value.get("type"));
-        let parsed = parameter_value(value, declared, options.recovery, &mut found);
-        if arguments.insert(parameter.to_owned(), parsed).is_some() {
+        let parsed = parameter_value(value, declared, self.options.recovery, &mut self.found);
+        if self.arguments.insert(parameter.to_owned(), parsed).is_some() {
             return Err(format!("duplicate tool parameter: {parameter}"));
         }
-        offset += value_end + "</parameter>".len();
+        self.offset += value_end + "</parameter>".len();
         if call_closed {
             // `</parameter>` and then `</tool_call>`: the `</function>` was left out.
-            offset += text[offset..].len() - text[offset..].trim_start().len();
-            offset += "</tool_call>".len();
-            found.closers_supplied += 1;
-            break;
+            self.skip_space();
+            self.offset += "</tool_call>".len();
+            self.found.closers_supplied += 1;
         }
+        Ok(!call_closed)
     }
-    notes.absorb(&found);
-    if let Some(shell) = &patch_shell {
-        let (name, arguments) = shell.rewrite(&arguments);
-        return Ok((Segment::Call { name, arguments }, offset, more));
-    }
-    Ok((
-        Segment::Call {
-            name: name.to_owned(),
-            arguments: Value::Object(arguments),
-        },
-        offset,
-        more,
-    ))
 }
 
 /// Whether `tail` starts the next call: `<tool_call>` and then `<function=NAME>`.

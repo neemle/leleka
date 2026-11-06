@@ -17,50 +17,66 @@ pub(super) fn parameter_value(
     let kinds = Kinds::of(declared);
     let parsed = match serde_json::from_str::<Value>(raw) {
         Ok(parsed) => parsed,
-        Err(_) => {
-            // A slightly damaged array or object (a trailing comma, single quotes, Python's True/None) is read as written.
-            if kinds.structured()
-                && let Some(value) = repair_json(raw, lossy).filter(|value| kinds.fits(value))
-            {
-                found.repaired_arguments += 1;
-                return value;
-            }
-            text()
-        }
+        Err(_) => return repair_damaged(raw, &kinds, lossy, found).unwrap_or_else(text),
     };
+    if let Some(value) = repair_quoted(&parsed, &kinds, lossy, found) {
+        return value;
+    }
+    if string_union_keeps_text(declared, &parsed) {
+        return text();
+    }
+    parsed
+}
+
+/// A slightly damaged array or object (a trailing comma, single quotes, Python's True/None) is read as written.
+fn repair_damaged(raw: &str, kinds: &Kinds, lossy: bool, found: &mut Notes) -> Option<Value> {
     if kinds.structured()
-        && let Value::String(inner) = &parsed
+        && let Some(value) = repair_json(raw, lossy).filter(|value| kinds.fits(value))
+    {
+        found.repaired_arguments += 1;
+        return Some(value);
+    }
+    None
+}
+
+/// An array or object written as a JSON string of itself.
+fn repair_quoted(parsed: &Value, kinds: &Kinds, lossy: bool, found: &mut Notes) -> Option<Value> {
+    if kinds.structured()
+        && let Value::String(inner) = parsed
         && matches!(inner.trim_start().chars().next(), Some('[' | '{'))
     {
-        // An array or object written as a JSON string of itself.
         let value = serde_json::from_str::<Value>(inner)
             .ok()
             .or_else(|| repair_json(inner, lossy));
         if let Some(value) = value.filter(|value| kinds.fits(value)) {
             found.repaired_arguments += 1;
-            return value;
+            return Some(value);
         }
     }
-    if let Some(types) = declared.and_then(Value::as_array)
-        && types.iter().any(|kind| kind == "string")
-    {
-        // Qwen's string parameters are raw text, not JSON string literals.
-        // A union may opt into another JSON type, but must not turn a nullable
-        // string such as 123 into an undeclared number (or strip its quotes).
-        let declared_non_string = types.iter().any(|kind| match kind.as_str() {
-            Some("null") => parsed.is_null(),
-            Some("boolean") => parsed.is_boolean(),
-            Some("number") => parsed.is_number(),
-            Some("integer") => parsed.as_f64().is_some_and(|n| n.fract() == 0.0),
-            Some("object") => parsed.is_object(),
-            Some("array") => parsed.is_array(),
-            _ => false,
-        });
-        if !declared_non_string {
-            return text();
-        }
+    None
+}
+
+/// Qwen's string parameters are raw text, not JSON string literals.
+/// A union may opt into another JSON type, but must not turn a nullable
+/// string such as 123 into an undeclared number (or strip its quotes).
+fn string_union_keeps_text(declared: Option<&Value>, parsed: &Value) -> bool {
+    let Some(types) = declared.and_then(Value::as_array) else {
+        return false;
+    };
+    types.iter().any(|kind| kind == "string") && !types.iter().any(|kind| declares_kind(kind, parsed))
+}
+
+/// Whether the declared type `kind` is the JSON type of `parsed`.
+fn declares_kind(kind: &Value, parsed: &Value) -> bool {
+    match kind.as_str() {
+        Some("null") => parsed.is_null(),
+        Some("boolean") => parsed.is_boolean(),
+        Some("number") => parsed.is_number(),
+        Some("integer") => parsed.as_f64().is_some_and(|n| n.fract() == 0.0),
+        Some("object") => parsed.is_object(),
+        Some("array") => parsed.is_array(),
+        _ => false,
     }
-    parsed
 }
 
 /// A reader for the mechanical slips a model makes inside an array or object argument: a trailing or doubled comma, single
@@ -112,37 +128,43 @@ impl Lenient {
                 out.push(c);
                 continue;
             }
-            let escape = *self.chars.get(self.at).ok_or(())?;
-            self.at += 1;
-            out.push(match escape {
-                '"' | '\'' | '\\' | '/' => escape,
-                'b' => '\u{8}',
-                'f' => '\u{c}',
-                'n' => '\n',
-                'r' => '\r',
-                't' => '\t',
-                'u' => {
-                    let mut unit = self.hex4()?;
-                    if (0xd800..0xdc00).contains(&unit) {
-                        // a surrogate pair: 😀
-                        if self.chars.get(self.at) != Some(&'\\')
-                            || self.chars.get(self.at + 1) != Some(&'u')
-                        {
-                            return Err(());
-                        }
-                        self.at += 2;
-                        let low = self.hex4()?;
-                        if !(0xdc00..0xe000).contains(&low) {
-                            return Err(());
-                        }
-                        unit = 0x10000 + ((unit - 0xd800) << 10) + (low - 0xdc00);
-                    }
-                    char::from_u32(unit).ok_or(())?
-                }
-                _ => return Err(()),
-            });
+            out.push(self.escape()?);
         }
         Err(())
+    }
+
+    /// The character an escape stands for; the backslash is already read.
+    fn escape(&mut self) -> Result<char, ()> {
+        let escape = *self.chars.get(self.at).ok_or(())?;
+        self.at += 1;
+        Ok(match escape {
+            '"' | '\'' | '\\' | '/' => escape,
+            'b' => '\u{8}',
+            'f' => '\u{c}',
+            'n' => '\n',
+            'r' => '\r',
+            't' => '\t',
+            'u' => self.unicode_escape()?,
+            _ => return Err(()),
+        })
+    }
+
+    /// A `\u` escape (the `\u` is already read), joined with the low half when it is a high surrogate.
+    fn unicode_escape(&mut self) -> Result<char, ()> {
+        let mut unit = self.hex4()?;
+        if (0xd800..0xdc00).contains(&unit) {
+            // a surrogate pair: U+1F600
+            if self.chars.get(self.at) != Some(&'\\') || self.chars.get(self.at + 1) != Some(&'u') {
+                return Err(());
+            }
+            self.at += 2;
+            let low = self.hex4()?;
+            if !(0xdc00..0xe000).contains(&low) {
+                return Err(());
+            }
+            unit = 0x10000 + ((unit - 0xd800) << 10) + (low - 0xdc00);
+        }
+        char::from_u32(unit).ok_or(())
     }
 
     pub(super) fn hex4(&mut self) -> Result<u32, ()> {
@@ -164,26 +186,29 @@ impl Lenient {
             '{' => self.object(depth + 1),
             '[' => self.array(depth + 1),
             '"' | '\'' => self.string().map(Value::String),
-            _ => {
-                let start = self.at;
-                while self
-                    .chars
-                    .get(self.at)
-                    .is_some_and(|c| !c.is_whitespace() && !matches!(c, ',' | ']' | '}' | ':'))
-                {
-                    self.at += 1;
-                }
-                let word: String = self.chars[start..self.at].iter().collect();
-                match word.as_str() {
-                    "true" | "True" => Ok(Value::Bool(true)),
-                    "false" | "False" => Ok(Value::Bool(false)),
-                    "null" | "None" => Ok(Value::Null),
-                    _ => serde_json::from_str::<Value>(&word)
-                        .ok()
-                        .filter(Value::is_number)
-                        .ok_or(()),
-                }
-            }
+            _ => self.bare_word(),
+        }
+    }
+
+    /// `true`, `False`, `None`, a number ...: a word up to the next separator.
+    fn bare_word(&mut self) -> Result<Value, ()> {
+        let start = self.at;
+        while self
+            .chars
+            .get(self.at)
+            .is_some_and(|c| !c.is_whitespace() && !matches!(c, ',' | ']' | '}' | ':'))
+        {
+            self.at += 1;
+        }
+        let word: String = self.chars[start..self.at].iter().collect();
+        match word.as_str() {
+            "true" | "True" => Ok(Value::Bool(true)),
+            "false" | "False" => Ok(Value::Bool(false)),
+            "null" | "None" => Ok(Value::Null),
+            _ => serde_json::from_str::<Value>(&word)
+                .ok()
+                .filter(Value::is_number)
+                .ok_or(()),
         }
     }
 
@@ -204,18 +229,24 @@ impl Lenient {
                 Some('"' | '\'') => {}
                 _ => return Err(()),
             }
-            let key = self.string()?;
-            match self.peek() {
-                Some(':') => {
-                    self.at += 1;
-                    let value = self.value(depth)?;
-                    members.insert(key, value);
-                }
-                // a bare string where a member belongs is dropped
-                Some(',' | '}') | None if self.lossy => {}
-                _ => return Err(()),
-            }
+            self.member(&mut members, depth)?;
         }
+    }
+
+    /// `"key": value` (or, in `lossy` mode, a bare key that is dropped).
+    fn member(&mut self, members: &mut Map<String, Value>, depth: usize) -> Result<(), ()> {
+        let key = self.string()?;
+        match self.peek() {
+            Some(':') => {
+                self.at += 1;
+                let value = self.value(depth)?;
+                members.insert(key, value);
+            }
+            // a bare string where a member belongs is dropped
+            Some(',' | '}') | None if self.lossy => {}
+            _ => return Err(()),
+        }
+        Ok(())
     }
 
     pub(super) fn array(&mut self, depth: usize) -> Result<Value, ()> {

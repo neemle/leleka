@@ -67,38 +67,7 @@ impl Catalog {
         }
         let mut grammar = None;
         if custom {
-            let fields = tool.as_object().ok_or("custom tool must be an object")?;
-            if fields
-                .keys()
-                .any(|key| !matches!(key.as_str(), "type" | "name" | "description" | "format"))
-            {
-                return Err("unsupported custom tool field");
-            }
-            if tool
-                .get("description")
-                .is_some_and(|value| !value.is_string())
-            {
-                return Err("custom tool description must be text");
-            }
-            if let Some(format) = tool.get("format")
-                && format != &json!({"type":"text"})
-            {
-                let fields = format.as_object().ok_or("invalid custom tool format")?;
-                if fields.len() != 3 || format["type"] != "grammar" || format["syntax"] != "regex" {
-                    return Err(
-                        "custom tools support text or validated regex format; Lark is not implemented",
-                    );
-                }
-                let definition = format["definition"]
-                    .as_str()
-                    .ok_or("regex definition must be text")?;
-                if self.grammars.len() >= 32
-                    || self.grammar_bytes.saturating_add(definition.len()) > 64 * 1024
-                {
-                    return Err("request exceeds 32 regex tools or 64 KiB of regex definitions");
-                }
-                grammar = Some((definition, compile_regex(definition)?));
-            }
+            grammar = self.custom_grammar(tool)?;
         }
         let name = tool["name"].as_str().ok_or("function needs a name")?;
         let alias = alias(name, namespace)?;
@@ -114,18 +83,7 @@ impl Catalog {
         }
         let mut flat = tool.clone();
         if custom {
-            flat = json!({"type":"function", "name":name,
-                "description":tool["description"].as_str().unwrap_or(""),
-                "parameters":{"type":"object","properties":{"input":{"type":"string"}},
-                    "required":["input"],"additionalProperties":false}});
-            if let Some((definition, compiled)) = grammar {
-                flat["parameters"]["properties"]["input"]["description"] = json!(format!(
-                    "The complete input must match this Rust regex exactly: {}",
-                    serde_json::to_string(definition).expect("string serialization")
-                ));
-                self.grammar_bytes += definition.len();
-                self.grammars.insert(alias.clone(), compiled);
-            }
+            flat = self.custom_function(tool, name, &alias, grammar);
         }
         flat["name"] = Value::String(alias);
         if let Some(namespace) = namespace {
@@ -136,6 +94,76 @@ impl Catalog {
         }
         self.flat.push(flat);
         Ok(())
+    }
+
+    /// Validates the fields of a custom tool and compiles its regex grammar, if it declares one.
+    fn custom_grammar<'t>(
+        &self,
+        tool: &'t Value,
+    ) -> Result<Option<(&'t str, regex::Regex)>, &'static str> {
+        let fields = tool.as_object().ok_or("custom tool must be an object")?;
+        if fields
+            .keys()
+            .any(|key| !matches!(key.as_str(), "type" | "name" | "description" | "format"))
+        {
+            return Err("unsupported custom tool field");
+        }
+        if tool
+            .get("description")
+            .is_some_and(|value| !value.is_string())
+        {
+            return Err("custom tool description must be text");
+        }
+        match tool.get("format") {
+            Some(format) if format != &json!({"type":"text"}) => {
+                self.regex_format(format).map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    fn regex_format<'t>(
+        &self,
+        format: &'t Value,
+    ) -> Result<(&'t str, regex::Regex), &'static str> {
+        let fields = format.as_object().ok_or("invalid custom tool format")?;
+        if fields.len() != 3 || format["type"] != "grammar" || format["syntax"] != "regex" {
+            return Err(
+                "custom tools support text or validated regex format; Lark is not implemented",
+            );
+        }
+        let definition = format["definition"]
+            .as_str()
+            .ok_or("regex definition must be text")?;
+        if self.grammars.len() >= 32
+            || self.grammar_bytes.saturating_add(definition.len()) > 64 * 1024
+        {
+            return Err("request exceeds 32 regex tools or 64 KiB of regex definitions");
+        }
+        Ok((definition, compile_regex(definition)?))
+    }
+
+    /// The flat function that stands for a custom tool: one text `input` (matching its regex, when it has one).
+    fn custom_function(
+        &mut self,
+        tool: &Value,
+        name: &str,
+        alias: &str,
+        grammar: Option<(&str, regex::Regex)>,
+    ) -> Value {
+        let mut flat = json!({"type":"function", "name":name,
+            "description":tool["description"].as_str().unwrap_or(""),
+            "parameters":{"type":"object","properties":{"input":{"type":"string"}},
+                "required":["input"],"additionalProperties":false}});
+        if let Some((definition, compiled)) = grammar {
+            flat["parameters"]["properties"]["input"]["description"] = json!(format!(
+                "The complete input must match this Rust regex exactly: {}",
+                serde_json::to_string(definition).expect("string serialization")
+            ));
+            self.grammar_bytes += definition.len();
+            self.grammars.insert(alias.to_owned(), compiled);
+        }
+        flat
     }
 
     pub fn restore(&self, item: &mut Value) -> Result<(), String> {

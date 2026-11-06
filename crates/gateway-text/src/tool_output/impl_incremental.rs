@@ -106,68 +106,95 @@ impl<'a> Incremental<'a> {
         let mut out = Vec::new();
         loop {
             if self.after_call && !self.in_call {
-                let kept = self.buffer.trim_start_matches('\n').len();
-                let dropped = self.buffer.len() - kept;
-                if dropped > 0 {
-                    let text = self.buffer[..dropped].to_owned();
-                    self.track(&text);
-                    self.buffer.drain(..dropped);
-                }
-                if !self.buffer.is_empty() {
-                    self.after_call = false;
-                }
+                self.drop_leading_newlines();
             }
-            if self.in_call {
-                if self.buffer.len() > 16 * 1024 * 1024 {
-                    return Err("tool call exceeds the 16 MiB streaming buffer".into());
-                }
-                let found = if self.bare {
-                    self.complete_bare()
-                } else {
-                    self.complete_wrapped()
-                };
-                let Some((calls, used, found)) = found else {
-                    break;
-                };
-                out.extend(calls);
-                self.notes.absorb(&found);
-                self.buffer.drain(..used);
-                self.tried = 0;
-                self.in_call = false;
-                self.bare = false;
-                self.after_call = true;
-                continue;
-            }
-            let wrapped = self.buffer.find("<tool_call>");
-            let bare = if self.options.recovery {
-                find_bare(&self.buffer, &self.code, self.tools)
+            let more = if self.in_call {
+                self.feed_call(&mut out)?
             } else {
-                Bare::None
+                self.feed_text(&mut out)
             };
-            match (wrapped, bare) {
-                (wrapped, Bare::Found(at)) if wrapped.is_none_or(|w| at < w) => {
-                    self.begin(&mut out, at, 0, true)
-                }
-                (Some(at), _) => self.begin(&mut out, at, "<tool_call>".len(), false),
-                (None, bare) => {
-                    let mut safe = match bare {
-                        Bare::Pending(at) => at,
-                        _ => self.buffer.len() - held_tag_prefix(&self.buffer, "<tool_call>"),
-                    };
-                    while safe > 0 && self.buffer.as_bytes()[safe - 1] == b'\n' {
-                        safe -= 1;
-                    }
-                    if safe > 0 {
-                        let text = self.buffer[..safe].to_owned();
-                        self.track(&text);
-                        out.push(Segment::Text(text));
-                        self.buffer.drain(..safe);
-                    }
-                    break;
-                }
+            if !more {
+                break;
             }
         }
         Ok(out)
+    }
+
+    /// The newlines that follow a finished call are not text.
+    fn drop_leading_newlines(&mut self) {
+        let kept = self.buffer.trim_start_matches('\n').len();
+        let dropped = self.buffer.len() - kept;
+        if dropped > 0 {
+            let text = self.buffer[..dropped].to_owned();
+            self.track(&text);
+            self.buffer.drain(..dropped);
+        }
+        if !self.buffer.is_empty() {
+            self.after_call = false;
+        }
+    }
+
+    /// Looks for the end of the call being read; `Ok(false)` when more input is needed.
+    fn feed_call(&mut self, out: &mut Vec<Segment>) -> Result<bool, String> {
+        if self.buffer.len() > 16 * 1024 * 1024 {
+            return Err("tool call exceeds the 16 MiB streaming buffer".into());
+        }
+        let found = if self.bare {
+            self.complete_bare()
+        } else {
+            self.complete_wrapped()
+        };
+        let Some((calls, used, found)) = found else {
+            return Ok(false);
+        };
+        out.extend(calls);
+        self.notes.absorb(&found);
+        self.buffer.drain(..used);
+        self.tried = 0;
+        self.in_call = false;
+        self.bare = false;
+        self.after_call = true;
+        Ok(true)
+    }
+
+    /// Looks for the next call opener in the text; `false` when the rest of the buffer is plain text (or held back).
+    fn feed_text(&mut self, out: &mut Vec<Segment>) -> bool {
+        let wrapped = self.buffer.find("<tool_call>");
+        let bare = if self.options.recovery {
+            find_bare(&self.buffer, &self.code, self.tools)
+        } else {
+            Bare::None
+        };
+        match (wrapped, bare) {
+            (wrapped, Bare::Found(at)) if wrapped.is_none_or(|w| at < w) => {
+                self.begin(out, at, 0, true);
+                true
+            }
+            (Some(at), _) => {
+                self.begin(out, at, "<tool_call>".len(), false);
+                true
+            }
+            (None, bare) => {
+                self.emit_safe_text(out, bare);
+                false
+            }
+        }
+    }
+
+    fn emit_safe_text(&mut self, out: &mut Vec<Segment>, bare: Bare) {
+        let mut safe = match bare {
+            Bare::Pending(at) => at,
+            _ => self.buffer.len() - held_tag_prefix(&self.buffer, "<tool_call>"),
+        };
+        while safe > 0 && self.buffer.as_bytes()[safe - 1] == b'\n' {
+            safe -= 1;
+        }
+        if safe > 0 {
+            let text = self.buffer[..safe].to_owned();
+            self.track(&text);
+            out.push(Segment::Text(text));
+            self.buffer.drain(..safe);
+        }
     }
 
     /// End of the generation, which stopped at the token limit or was otherwise not a natural stop.
