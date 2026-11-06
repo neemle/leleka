@@ -1,4 +1,4 @@
-use crate::hardware::{Hardware, MemoryKind};
+use crate::hardware::{Accelerator, Hardware, MemoryKind};
 use serde::{Deserialize, Serialize};
 
 /// Runtime allocations supplied by a model/backend adapter, NOT archive size.
@@ -53,7 +53,8 @@ fn sum(values: &[u64]) -> Result<u64, String> {
     })
 }
 
-pub fn plan(h: &Hardware, r: &Requirements) -> Result<Plan, String> {
+/// Refuses unsupported schemas, empty requirements and memory figures that contradict themselves.
+fn validate(h: &Hardware, r: &Requirements) -> Result<(), String> {
     if h.schema_version != 1 || r.schema_version != 1 {
         return Err("unsupported schema version".into());
     }
@@ -71,59 +72,54 @@ pub fn plan(h: &Hardware, r: &Requirements) -> Result<Plan, String> {
             return Err("available memory exceeds total".into());
         }
     }
-    let kv = r
-        .kv_bytes_per_token_per_request
-        .checked_mul(r.context_tokens)
-        .and_then(|v| v.checked_mul(u64::from(r.concurrent_requests)))
-        .ok_or("KV size overflow")?;
-    let runtime = sum(&[kv, r.workspace_bytes, r.load_scratch_bytes])?;
-    let host_budget = h
-        .memory
-        .available_bytes
-        .map(|n| n.saturating_sub(r.host_reserve_bytes));
-    let cpu_peak = sum(&[r.weights_bytes, runtime, r.host_overhead_bytes])?;
-    let mut candidates = vec![candidate(
-        "cpu",
-        "host",
-        0,
-        cpu_peak,
-        0,
-        host_budget,
-        None,
-        false,
-    )];
-    for g in &h.accelerators {
-        let device_budget = g
-            .memory
-            .available_bytes
-            .map(|n| n.saturating_sub(r.device_reserve_bytes));
-        if g.memory_kind != MemoryKind::Dedicated {
-            // Shared weights/runtime are counted ONCE in host_peak; also enforce device ceiling.
-            let shared_peak = sum(&[
-                cpu_peak,
-                if r.retains_host_weights {
-                    r.weights_bytes
-                } else {
-                    0
-                },
-            ])?;
-            let mut c = candidate(
-                &g.id,
-                "shared",
-                100,
-                shared_peak,
-                sum(&[r.weights_bytes, runtime])?,
-                host_budget,
-                device_budget,
-                true,
-            );
-            if g.memory_kind == MemoryKind::Unknown {
-                c.fit = "unknown".into();
-                c.reasons.push("memory topology unknown".into());
-            }
-            candidates.push(c);
-            continue;
+    Ok(())
+}
+
+/// The sizes every placement of one requirement shares.
+struct Sizing<'a> {
+    r: &'a Requirements,
+    runtime: u64,
+    cpu_peak: u64,
+    host_budget: Option<u64>,
+}
+
+impl Sizing<'_> {
+    /// The device-side budget of `g` after the reserve.
+    fn device_budget(&self, g: &Accelerator) -> Option<u64> {
+        let reserve = self.r.device_reserve_bytes;
+        g.memory.available_bytes.map(|n| n.saturating_sub(reserve))
+    }
+
+    /// Memory the device shares with the host: weights and runtime are counted ONCE in the host peak, and the
+    /// device ceiling is enforced as well.
+    fn shared(&self, g: &Accelerator) -> Result<Candidate, String> {
+        let r = self.r;
+        let retained = if r.retains_host_weights {
+            r.weights_bytes
+        } else {
+            0
+        };
+        let shared_peak = sum(&[self.cpu_peak, retained])?;
+        let mut c = candidate(
+            &g.id,
+            "shared",
+            100,
+            shared_peak,
+            sum(&[r.weights_bytes, self.runtime])?,
+            self.host_budget,
+            self.device_budget(g),
+            true,
+        );
+        if g.memory_kind == MemoryKind::Unknown {
+            c.fit = "unknown".into();
+            c.reasons.push("memory topology unknown".into());
         }
+        Ok(c)
+    }
+
+    /// Dedicated device memory: the whole weights, or (when the backend allows it) a share of them, on the device.
+    fn dedicated(&self, g: &Accelerator, out: &mut Vec<Candidate>) -> Result<(), String> {
+        let r = self.r;
         let splits: &[u32] = if r.allow_weight_offload {
             &[100, 75, 50, 25]
         } else {
@@ -139,23 +135,76 @@ pub fn plan(h: &Hardware, r: &Requirements) -> Result<Plan, String> {
             };
             // Conservative: reserve scratch on host too for upload/decode staging.
             let host_peak = sum(&[host_weights, r.host_overhead_bytes, r.load_scratch_bytes])?;
-            let device_peak = sum(&[device_weights, runtime])?;
-            candidates.push(candidate(
+            let device_peak = sum(&[device_weights, self.runtime])?;
+            out.push(candidate(
                 &g.id,
                 if percent == 100 { "device" } else { "offload" },
                 percent,
                 host_peak,
                 device_peak,
-                host_budget,
-                device_budget,
+                self.host_budget,
+                self.device_budget(g),
                 true,
             ));
         }
+        Ok(())
     }
-    Ok(Plan {schema_version:1, model:r.model.clone(),context_tokens:r.context_tokens,
-        concurrent_requests:r.concurrent_requests,evidence:"estimated",execution_compatibility:"not_validated",
-        warnings: vec!["Memory fit does not establish model/backend compatibility, quality or speed.".into(),
-            "Requirements must describe runtime allocations; compressed file size is insufficient. Recheck available memory before load.".into()], candidates})
+}
+
+const PLAN_WARNINGS: [&str; 2] = [
+    "Memory fit does not establish model/backend compatibility, quality or speed.",
+    concat!(
+        "Requirements must describe runtime allocations; compressed file size is insufficient. ",
+        "Recheck available memory before load."
+    ),
+];
+
+pub fn plan(h: &Hardware, r: &Requirements) -> Result<Plan, String> {
+    validate(h, r)?;
+    let kv = r
+        .kv_bytes_per_token_per_request
+        .checked_mul(r.context_tokens)
+        .and_then(|v| v.checked_mul(u64::from(r.concurrent_requests)))
+        .ok_or("KV size overflow")?;
+    let runtime = sum(&[kv, r.workspace_bytes, r.load_scratch_bytes])?;
+    let host_budget = h
+        .memory
+        .available_bytes
+        .map(|n| n.saturating_sub(r.host_reserve_bytes));
+    let cpu_peak = sum(&[r.weights_bytes, runtime, r.host_overhead_bytes])?;
+    let sizing = Sizing {
+        r,
+        runtime,
+        cpu_peak,
+        host_budget,
+    };
+    let mut candidates = vec![candidate(
+        "cpu",
+        "host",
+        0,
+        cpu_peak,
+        0,
+        host_budget,
+        None,
+        false,
+    )];
+    for g in &h.accelerators {
+        if g.memory_kind != MemoryKind::Dedicated {
+            candidates.push(sizing.shared(g)?);
+        } else {
+            sizing.dedicated(g, &mut candidates)?;
+        }
+    }
+    Ok(Plan {
+        schema_version: 1,
+        model: r.model.clone(),
+        context_tokens: r.context_tokens,
+        concurrent_requests: r.concurrent_requests,
+        evidence: "estimated",
+        execution_compatibility: "not_validated",
+        warnings: PLAN_WARNINGS.iter().map(|w| w.to_string()).collect(),
+        candidates,
+    })
 }
 
 /// How a placement fits: too small beats unknown, which beats fitting the estimate.
@@ -209,7 +258,10 @@ fn candidate(
     needs_device: bool,
 ) -> Candidate {
     let (reasons, unknown, insufficient) = budget_findings(
-        [("host", host_peak, host_budget), ("device", device_peak, device_budget)],
+        [
+            ("host", host_peak, host_budget),
+            ("device", device_peak, device_budget),
+        ],
         needs_device,
     );
     Candidate {
