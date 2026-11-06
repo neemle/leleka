@@ -177,12 +177,18 @@ pub struct Summary {
     pub provenance_path: PathBuf,
 }
 
+mod shared;
+#[allow(unused_imports)]
+pub use shared::*;
 mod base_provenance;
 #[allow(unused_imports)]
 pub use base_provenance::*;
 mod resolve_verified;
 #[allow(unused_imports)]
 pub use resolve_verified::*;
+mod encode_overlay;
+#[allow(unused_imports)]
+pub use encode_overlay::*;
 mod prepare;
 #[allow(unused_imports)]
 pub use prepare::*;

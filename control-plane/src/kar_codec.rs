@@ -48,23 +48,20 @@ mod tests {
         }
     }
 
-    #[test]
-    fn calibrated_planes_follow_koference_word_order_and_write_kar() {
-        let weights = [-1.0, -0.25, 0.25, 1.0].repeat(8);
-        let encoded = encode_with_boundaries(&weights, 32, &[-0.5, 0.0, 0.5], 2).unwrap();
-        assert_eq!(encoded.scales, [0x3c00]);
-        assert_eq!(encoded.planes, [vec![0xcccc_cccc], vec![0xaaaa_aaaa]]);
-        assert_eq!(encoded.padded_elements, 32);
-        let book1 = [0xb800, 0x3800];
-        let book2 = [0xba00, 0xb400, 0x3400, 0x3a00];
-        let books: [&[u16]; 2] = [&book1, &book2];
-        let planes = encoded.planes.iter().map(Vec::as_slice).collect::<Vec<_>>();
+    const BOOK1: [u16; 2] = [0xb800, 0x3800];
+    const BOOK2: [u16; 4] = [0xba00, 0xb400, 0x3400, 0x3a00];
+
+    fn assert_planes_decode_in_koference_order(encoded: &EncodedPlanes, planes: &[&[u32]]) {
         let mut decoded = [0.0f32; 5];
-        decode_range(&encoded.scales, &book2, &planes, 32, 3, &mut decoded).unwrap();
+        decode_range(&encoded.scales, &BOOK2, planes, 32, 3, &mut decoded).unwrap();
         assert_eq!(decoded, [0.75, -0.75, -0.25, 0.25, 0.75]);
-        decode_range(&encoded.scales, &book1, &planes[..1], 32, 3, &mut decoded).unwrap();
+        decode_range(&encoded.scales, &BOOK1, &planes[..1], 32, 3, &mut decoded).unwrap();
         assert_eq!(decoded, [0.5, -0.5, -0.5, 0.5, 0.5]);
-        assert!(decode_range(&encoded.scales, &book2, &planes, 32, 31, &mut decoded).is_err());
+        assert!(decode_range(&encoded.scales, &BOOK2, planes, 32, 31, &mut decoded).is_err());
+    }
+
+    fn write_synthetic_archive(encoded: &EncodedPlanes, planes: &[&[u32]], path: &std::path::Path) {
+        let books: [&[u16]; 2] = [&BOOK1, &BOOK2];
         let source = kar_writer::SourceIdentity {
             name: "synthetic",
             architecture: "qwen35",
@@ -86,24 +83,39 @@ mod tests {
                 planes_max: 2,
                 scales: &encoded.scales,
                 books: &books,
-                planes: &planes,
+                planes,
             },
         }];
-        let path = std::env::temp_dir().join(format!("strata-codec-{}.kar", std::process::id()));
-        let _ = fs::remove_file(&path);
-        kar_writer::write_archive(&path, &source, &tensor).unwrap();
-        assert_eq!(kar::verify(&path).unwrap().tensor_count, 1);
-        let archived = kar::decode_preview_tensor(&path, "expert", 2).unwrap();
+        kar_writer::write_archive(path, &source, &tensor).unwrap();
+    }
+
+    fn assert_archive_previews_match(path: &std::path::Path) {
+        assert_eq!(kar::verify(path).unwrap().tensor_count, 1);
+        let archived = kar::decode_preview_tensor(path, "expert", 2).unwrap();
         assert_eq!(&archived[3..8], &[0.75, -0.75, -0.25, 0.25, 0.75]);
         assert_eq!(kar::f32_fnv1a64(&[1.0]), 0x4b72_477f_9c5c_2f98);
-        let coarse = kar::decode_preview_tensor(&path, "expert", 1).unwrap();
+        let coarse = kar::decode_preview_tensor(path, "expert", 1).unwrap();
         assert_eq!(&coarse[3..8], &[0.5, -0.5, -0.5, 0.5, 0.5]);
-        assert!(kar::decode_preview_tensor(&path, "expert", 3).is_err());
-        fs::remove_file(path).unwrap();
+        assert!(kar::decode_preview_tensor(path, "expert", 3).is_err());
     }
 
     #[test]
-    fn topdown_calibration_matches_pinned_koference_oracle() {
+    fn calibrated_planes_follow_koference_word_order_and_write_kar() {
+        let weights = [-1.0, -0.25, 0.25, 1.0].repeat(8);
+        let encoded = encode_with_boundaries(&weights, 32, &[-0.5, 0.0, 0.5], 2).unwrap();
+        assert_eq!(encoded.scales, [0x3c00]);
+        assert_eq!(encoded.planes, [vec![0xcccc_cccc], vec![0xaaaa_aaaa]]);
+        assert_eq!(encoded.padded_elements, 32);
+        let planes = encoded.planes.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        assert_planes_decode_in_koference_order(&encoded, &planes);
+        let path = std::env::temp_dir().join(format!("strata-codec-{}.kar", std::process::id()));
+        let _ = fs::remove_file(&path);
+        write_synthetic_archive(&encoded, &planes, &path);
+        assert_archive_previews_match(&path);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn assert_two_level_oracle() {
         // koference 806d2398, kar_codec.nested_books(sample, 2, "topdown").
         let sample = [-1.0, -0.75, -0.25, -0.1, 0.1, 0.25, 0.75, 1.0];
         let calibration = fit_topdown(&sample, 2).unwrap();
@@ -111,17 +123,21 @@ mod tests {
         assert_eq!(calibration.books[0], [0xb833, 0x3833]);
         assert_eq!(calibration.books[1], [0xbb00, 0xb19a, 0x319a, 0x3b00]);
         assert!(fit_topdown(&[0.0; 8], 2).is_err());
+    }
+
+    fn assert_three_level_oracle() {
         let varied = [
             -1.0, -0.93, -0.8, -0.65, -0.49, -0.3, -0.15, -0.05, 0.05, 0.14, 0.29, 0.43, 0.6, 0.77,
             0.91, 1.0,
         ];
         let calibration = fit_topdown(&varied, 3).unwrap();
+        let bits = calibration
+            .boundaries
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>();
         assert_eq!(
-            calibration
-                .boundaries
-                .iter()
-                .map(|v| v.to_bits())
-                .collect::<Vec<_>>(),
+            bits,
             [
                 0xbf5d_70a4,
                 0xbf11_eb85,
@@ -129,7 +145,7 @@ mod tests {
                 0,
                 0x3e5c_28f6,
                 0x3f03_d70a,
-                0x3f57_0a3e,
+                0x3f57_0a3e
             ]
         );
         assert_eq!(
@@ -138,5 +154,11 @@ mod tests {
                 0xbbb8, 0xb9cd, 0xb652, 0xae66, 0x2e14, 0x35c3, 0x397b, 0x3ba4
             ]
         );
+    }
+
+    #[test]
+    fn topdown_calibration_matches_pinned_koference_oracle() {
+        assert_two_level_oracle();
+        assert_three_level_oracle();
     }
 }
