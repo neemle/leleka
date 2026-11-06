@@ -55,17 +55,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         crate::bringup_trace!("PROBE group bank new: sms={sms} capacity={capacity}");
         let sizes = sizes(capacity, sms)?;
         let charge = if arena_only { sizes[TMP] } else { original_mmq_group_bank_bytes(capacity, sms)? };
-        if context
-            .allocated_bytes()
-            .checked_add(charge)
-            .and_then(|n| n.checked_add(128 * 1024 * 1024))
-            .is_none_or(|n| n > context.budget)
-        {
-            return Err(Error::BudgetExceeded);
-        }
-        if context.memory_info()?.0 < charge.checked_add(128 * 1024 * 1024).ok_or(Error::BudgetExceeded)? {
-            return Err(Error::BudgetExceeded);
-        }
+        Self::admit_charge(context, charge)?;
         let mut bank = Self {
             context,
             capacity,
@@ -79,90 +69,108 @@ impl<'ctx> OriginalGroupBank<'ctx> {
             fixups: [[None; 11]; 7],
             failed: false,
         };
-        let result = (|| {
-            let guard = context.enter()?;
-            crate::arch_ptx::latch_stream_k_policy();
-            let operation = (|| {
-                let limit = context.driver.api.mmq_original_group_shared_limit()?;
-                for k in 0..3 {
-                    bank.modules[k] = Some(context.driver.api.load_mmq_original_group(k as u32)?);
-                }
-                bank.swiglu = Some(context.driver.api.mmq_original_group_function(
-                    bank.modules[0].ok_or(Error::ContextPoisoned)?,
-                    0,
-                    0,
-                    false,
-                )?);
-                bank.gather = Some(context.driver.api.mmq_original_group_function(
-                    bank.modules[0].ok_or(Error::ContextPoisoned)?,
-                    1,
-                    0,
-                    false,
-                )?);
-                bank.gu_finite = Some(context.driver.api.mmq_original_group_function(
-                    bank.modules[0].ok_or(Error::ContextPoisoned)?,
-                    2,
-                    0,
-                    false,
-                )?);
-                for (i, format) in FORMATS.into_iter().enumerate() {
-                    for (j, width) in WIDTHS.into_iter().enumerate() {
-                        let shared = shared(format, width);
-                        if shared > limit {
-                            continue;
-                        }
-                        let kind = kind(format);
-                        crate::bringup_trace!(
-                            "PROBE group i={i} j={j} kind={kind} width={width} shared={shared} limit={limit}"
-                        );
-                        let f = context.driver.api.mmq_original_group_function(
-                            bank.modules[1].ok_or(Error::ContextPoisoned)?,
-                            kind,
-                            width,
-                            false,
-                        )?;
-                        context.driver.api.mmq_shared(f, shared)?;
-                        bank.functions[i][j] = Some(f);
-                        bank.fixups[i][j] = Some(context.driver.api.mmq_original_group_function(
-                            bank.modules[2].ok_or(Error::ContextPoisoned)?,
-                            kind,
-                            width,
-                            true,
-                        )?);
-                    }
-                    if bank.functions[i].iter().all(Option::is_none) {
-                        return Err(Error::UnsupportedProjection);
-                    }
-                }
-                Ok(())
-            })();
-            if let Err(e) = &operation {
-                crate::bringup_trace!("PROBE group operation err: {e:?}");
-            }
-            let pop = guard.finish();
-            if operation.is_err() || pop.is_err() {
-                context.poisoned.set(true);
-            }
-            combine(operation, pop)?;
-            // Module residency is not an invented typed charge. Requery actual physical
-            // room after the real loads before allocating this complete charged bank.
-            let required = charge.checked_add(128 * 1024 * 1024).ok_or(Error::BudgetExceeded)?;
-            if context.memory_info()?.0 < required
-                || context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
-            {
-                return Err(Error::BudgetExceeded);
-            }
-            for (i, bytes) in sizes.into_iter().enumerate() {
-                if !arena_only || i == TMP {
-                    bank.buffers[i] = Some(context.allocate(bytes)?);
-                }
-            }
-            Ok(())
-        })();
-        if let Err(e) = result {
+        if let Err(e) = bank.init(sizes, charge) {
             return combine(Err(e), bank.close());
         }
         Ok(bank)
+    }
+
+    /// The charge plus a 128 MiB reserve must fit the context budget and the physical free memory.
+    fn admit_charge(context: &'ctx Context<'ctx>, charge: usize) -> Result<()> {
+        if context
+            .allocated_bytes()
+            .checked_add(charge)
+            .and_then(|n| n.checked_add(128 * 1024 * 1024))
+            .is_none_or(|n| n > context.budget)
+        {
+            return Err(Error::BudgetExceeded);
+        }
+        if context.memory_info()?.0 < charge.checked_add(128 * 1024 * 1024).ok_or(Error::BudgetExceeded)? {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+
+    /// Loads the modules and functions under one context guard, then allocates the buffers.
+    fn init(&mut self, sizes: [usize; 12], charge: usize) -> Result<()> {
+        let context = self.context;
+        let guard = context.enter()?;
+        crate::arch_ptx::latch_stream_k_policy();
+        let operation = self.load_functions();
+        if let Err(e) = &operation {
+            crate::bringup_trace!("PROBE group operation err: {e:?}");
+        }
+        let pop = guard.finish();
+        if operation.is_err() || pop.is_err() {
+            context.poisoned.set(true);
+        }
+        combine(operation, pop)?;
+        // Module residency is not an invented typed charge. Requery actual physical
+        // room after the real loads before allocating this complete charged bank.
+        let required = charge.checked_add(128 * 1024 * 1024).ok_or(Error::BudgetExceeded)?;
+        if context.memory_info()?.0 < required
+            || context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
+        {
+            return Err(Error::BudgetExceeded);
+        }
+        for (i, bytes) in sizes.into_iter().enumerate() {
+            if !self.arena_only || i == TMP {
+                self.buffers[i] = Some(context.allocate(bytes)?);
+            }
+        }
+        Ok(())
+    }
+
+    /// Loads the three modules, the helper kernels and every format/width kernel that fits the shared capacity.
+    fn load_functions(&mut self) -> Result<()> {
+        let context = self.context;
+        let limit = context.driver.api.mmq_original_group_shared_limit()?;
+        for k in 0..3 {
+            self.modules[k] = Some(context.driver.api.load_mmq_original_group(k as u32)?);
+        }
+        let helpers = self.modules[0].ok_or(Error::ContextPoisoned)?;
+        self.swiglu = Some(context.driver.api.mmq_original_group_function(helpers, 0, 0, false)?);
+        self.gather = Some(context.driver.api.mmq_original_group_function(helpers, 1, 0, false)?);
+        self.gu_finite = Some(context.driver.api.mmq_original_group_function(helpers, 2, 0, false)?);
+        for (i, format) in FORMATS.into_iter().enumerate() {
+            for (j, width) in WIDTHS.into_iter().enumerate() {
+                self.load_format_function((i, j), (format, width), limit)?;
+            }
+            if self.functions[i].iter().all(Option::is_none) {
+                return Err(Error::UnsupportedProjection);
+            }
+        }
+        Ok(())
+    }
+
+    fn load_format_function(
+        &mut self,
+        (i, j): (usize, usize),
+        (format, width): (MmqFormat, u32),
+        limit: u32,
+    ) -> Result<()> {
+        let context = self.context;
+        let shared = shared(format, width);
+        if shared > limit {
+            return Ok(());
+        }
+        let kind = kind(format);
+        crate::bringup_trace!("PROBE group i={i} j={j} kind={kind} width={width} shared={shared} limit={limit}");
+        let f = context.driver.api.mmq_original_group_function(
+            self.modules[1].ok_or(Error::ContextPoisoned)?,
+            kind,
+            width,
+            false,
+        )?;
+        context.driver.api.mmq_shared(f, shared)?;
+        self.functions[i][j] = Some(f);
+        self.fixups[i][j] = Some(context.driver.api.mmq_original_group_function(
+            self.modules[2].ok_or(Error::ContextPoisoned)?,
+            kind,
+            width,
+            true,
+        )?);
+        Ok(())
     }
     pub(super) fn buffer(&self, index: usize) -> Result<&DeviceBuffer<'ctx>> {
         if self.failed || self.context.is_poisoned() {
