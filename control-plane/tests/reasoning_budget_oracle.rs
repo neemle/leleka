@@ -138,14 +138,18 @@ fn finish_name(finish: &Finish) -> &'static str {
     }
 }
 
-/// Plays one recorded run against the port and compares the engine calls, finish, tokens and text;
-/// true when the run wrapped up.
-fn replay_case(codec: &Codec, stops: &HashSet<u32>, case: &RunCase, index: usize) -> bool {
-    let budget = if case.thinking {
+fn budget_of(case: &RunCase) -> Option<u64> {
+    if case.thinking {
         reasoning_budget(Some(&case.sampling), &case.default).unwrap()
     } else {
         None
-    };
+    }
+}
+
+/// Plays one recorded run against the port and compares the engine calls, finish, tokens and text;
+/// true when the run wrapped up.
+fn replay_case(codec: &Codec, stops: &HashSet<u32>, case: &RunCase, index: usize) -> bool {
+    let budget = budget_of(case);
     let mut engine = Scripted {
         streams: case.streams.clone(),
         calls: Vec::new(),

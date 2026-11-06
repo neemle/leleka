@@ -4,17 +4,22 @@ use crate::harness::{Stack, body, usage};
 use leleka_backend_api::scripted::Script;
 use serde_json::{Value, json};
 
-/// The telemetry document an engine publishes (`leleka-memory`'s `telemetry.rs`), as the worker copies it into the view.
+/// The telemetry document an engine publishes (`leleka-memory`'s `telemetry.rs`), as the worker copies it into the
+/// view.
 fn engine_telemetry() -> String {
     json!({
         "version": 1, "phase": "idle", "request": null,
         "gpu": {"index": 0, "util_pct": 91, "mem_util_pct": 40, "vram_used_mib": 30000, "vram_total_mib": 32607,
                 "power_w": 480.5, "sm_clock_mhz": 2900, "temp_c": 61, "name": "NVIDIA GeForce RTX 5090"},
-        "ram": {"total_mib": 122880, "available_mib": 70000, "process_rss_mib": 55000, "process_pinned_mib": 3000, "swap_used_mib": 0},
+        "ram": {"total_mib": 122880, "available_mib": 70000, "process_rss_mib": 55000,
+                "process_pinned_mib": 3000, "swap_used_mib": 0},
         "cpu": {"cores": 32, "process_busy_cores": 7.4, "system_busy_pct": 31.0},
-        "throughput": {"decode_tok_s_last": 100.0, "decode_tok_s_avg": 100.0, "decode_tok_s_lifetime": 100.0, "decode_tok_s_live": null,
+        "throughput": {"decode_tok_s_last": 100.0, "decode_tok_s_avg": 100.0,
+                       "decode_tok_s_lifetime": 100.0, "decode_tok_s_live": null,
                        "prefill_tok_s_last": 5050.0, "prefill_tok_s_avg": 5050.0, "prefill_tok_s_lifetime": 5000.0},
-        "cache": {"requests": 2, "hit_requests": 1, "hit_ratio": 0.5, "prompt_tokens": 201000, "reused_tokens": 80000, "token_hit_ratio": 0.398, "last_prompt_tokens": 101000, "last_reused_tokens": 0},
+        "cache": {"requests": 2, "hit_requests": 1, "hit_ratio": 0.5, "prompt_tokens": 201000,
+                  "reused_tokens": 80000, "token_hit_ratio": 0.398, "last_prompt_tokens": 101000,
+                  "last_reused_tokens": 0},
         "context": {"live_tokens": 101200, "max_tokens": 262144, "used_pct": 38.6},
         "settings": {"context_tokens": 262144},
     })
@@ -151,7 +156,8 @@ async fn the_request_monitor_records_prompts_answers_and_usage_in_the_three_dial
     assert_eq!(listed["loaded"], true);
     let rows = listed["requests"].as_array().unwrap();
     assert_eq!(rows.len(), 5);
-    // newest first: the refusal, then the buffered Responses, the streamed Responses, the streamed Chat, the buffered Chat
+    // newest first: the refusal, then the buffered Responses, the streamed Responses, the streamed Chat, the buffered
+    // Chat
     assert_eq!(rows[0]["state"], "error");
     assert!(rows[0]["http_status"].as_u64().unwrap() >= 400);
     assert_completed_rows(&stack, &rows[1..]).await;
@@ -171,7 +177,8 @@ async fn the_request_monitor_is_off_by_default_and_keeps_nothing() {
     assert!(stack.state.services.monitor.summaries().is_empty());
     let metrics: Value = serde_json::from_str(&stack.get("/metrics").await.1).unwrap();
     assert_eq!(metrics["engine"]["api_monitor"], false);
-    // an engine that publishes no telemetry (yet): empty hardware blocks, no raw document, the rest of the document intact
+    // an engine that publishes no telemetry (yet): empty hardware blocks, no raw document, the rest of the document
+    // intact
     assert_eq!(metrics["hardware"], json!({}));
     assert_eq!(metrics["hardware_static"], json!({}));
     assert!(metrics["telemetry"].is_null());

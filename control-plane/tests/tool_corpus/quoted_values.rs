@@ -44,7 +44,11 @@ fn quoted_values() -> Vec<(&'static str, String)> {
 
 fn call_text(value: &str) -> String {
     format!(
-        "<tool_call>\n<function=write>\n<parameter=path>\nprobe.txt\n</parameter>\n<parameter=content>\n{value}\n</parameter>\n</function>\n</tool_call>"
+        concat!(
+            "<tool_call>\n<function=write>\n<parameter=path>\nprobe.txt\n</parameter>\n",
+            "<parameter=content>\n{value}\n</parameter>\n</function>\n</tool_call>"
+        ),
+        value = value
     )
 }
 

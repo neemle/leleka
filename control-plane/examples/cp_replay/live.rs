@@ -55,7 +55,8 @@ fn print_live_line((turn, round): (usize, usize), arm: &str, body_len: usize, re
         "LIVE {}",
         json!({
             "turn": turn, "round": round, "arm": arm, "status": reply.status, "terminal": reply.terminal,
-            "body_bytes": body_len, "sent_unix_ms": reply.sent_unix_ms as u64, "done_unix_ms": reply.done_unix_ms as u64,
+            "body_bytes": body_len, "sent_unix_ms": reply.sent_unix_ms as u64,
+            "done_unix_ms": reply.done_unix_ms as u64,
             "first_byte_ms": ms(reply.t_sent, reply.t_first_byte), "created_ms": ms(reply.t_sent, reply.t_created),
             "ttft_ms": ms(reply.t_sent, reply.t_first_delta), "total_ms": ms(reply.t_sent, reply.t_completed),
             "input_tokens": reply.usage.0, "cached_tokens": reply.usage.1,
@@ -63,9 +64,10 @@ fn print_live_line((turn, round): (usize, usize), arm: &str, body_len: usize, re
     );
 }
 
-/// `--live URL[,URL2]`: the same requests against servers that are already running (a real engine behind them), alternating between
-/// the URLs turn by turn so that both see the same conversation and the engine the same sequence of prompts. One JSON line per turn on
-/// stdout (`LIVE {...}`); the join with the servers' `STRATA_STAGE_TRACE=log` lines is done by scripts/cp/live_report.py.
+/// `--live URL[,URL2]`: the same requests against servers that are already running (a real engine behind them),
+/// alternating between the URLs turn by turn so that both see the same conversation and the engine the same sequence of
+/// prompts. One JSON line per turn on stdout (`LIVE {...}`); the join with the servers' `STRATA_STAGE_TRACE=log` lines
+/// is done by scripts/cp/live_report.py.
 ///
 /// `--key-file F --model M --size N | --first-round R --turns T --max-output-tokens K --names a,b`
 pub(super) async fn live(targets: &str, session: Session, args: &[String]) {

@@ -23,13 +23,17 @@ struct Args {
     count: usize,
 }
 
+fn word(args: &mut impl Iterator<Item = String>) -> Result<String, Failure> {
+    args.next().ok_or_else(|| USAGE.into())
+}
+
 fn parse_args() -> Result<Args, Failure> {
     let mut args = env::args().skip(1);
-    let source_path = args.next().ok_or(USAGE)?;
-    let archive_path = args.next().ok_or(USAGE)?;
-    let level: u8 = args.next().ok_or(USAGE)?.parse()?;
-    let start: usize = args.next().ok_or(USAGE)?.parse()?;
-    let count: usize = args.next().ok_or(USAGE)?.parse()?;
+    let source_path = word(&mut args)?;
+    let archive_path = word(&mut args)?;
+    let level: u8 = word(&mut args)?.parse()?;
+    let start: usize = word(&mut args)?.parse()?;
+    let count: usize = word(&mut args)?.parse()?;
     if args.next().is_some() || count == 0 || count > 1_000_000 {
         return Err(USAGE.into());
     }
@@ -130,6 +134,21 @@ fn first_block_offset(index: &gguf::TensorIndex, start: usize) -> Result<u64, Fa
         .ok_or("GGUF offset overflow")?)
 }
 
+fn report(tensor: &gguf::TensorInfo, (level, start, count): (u8, usize, usize), sums: &ErrorSums) {
+    println!(
+        concat!(
+            "{}: {} archived F32 values decoded at level {}, start {}; ",
+            "relative L2 {:.8}, maximum absolute error {:.8}"
+        ),
+        tensor.name,
+        count,
+        level,
+        start,
+        sums.relative_l2(),
+        sums.maximum_absolute_error
+    );
+}
+
 fn main() -> Result<(), Failure> {
     let args = parse_args()?;
     let (start, count, level) = (args.start, args.count, args.level);
@@ -147,17 +166,6 @@ fn main() -> Result<(), Failure> {
     let mut source = File::open(source_path)?;
     source.seek(SeekFrom::Start(absolute))?;
     let sums = compare_blocks(&mut source, tensor, (start, end), &reconstructed)?;
-    println!(
-        concat!(
-            "{}: {} archived F32 values decoded at level {}, start {}; ",
-            "relative L2 {:.8}, maximum absolute error {:.8}"
-        ),
-        tensor.name,
-        count,
-        level,
-        start,
-        sums.relative_l2(),
-        sums.maximum_absolute_error
-    );
+    report(tensor, (level, start, count), &sums);
     Ok(())
 }

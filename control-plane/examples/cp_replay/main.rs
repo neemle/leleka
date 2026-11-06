@@ -1,17 +1,16 @@
-//! Host-side latency replay (`docs/cp-latency.md`): Codex-shaped Responses requests with a growing history sent over real
-//! loopback HTTP to the real router, the real worker adapter and the real tokenizer, in front of an *instant* engine that
-//! returns a canned reply the moment it has the prompt. Everything this prints is therefore the cost of the control plane
-//! outside the engine, per stage; it says nothing about the engine.
+//! Host-side latency replay (`docs/cp-latency.md`): Codex-shaped Responses requests with a growing history sent over
+//! real loopback HTTP to the real router, the real worker adapter and the real tokenizer, in front of an *instant*
+//! engine that returns a canned reply the moment it has the prompt. Everything this prints is therefore the cost of the
+//! control plane outside the engine, per stage; it says nothing about the engine.
 //!
-//! ```text
-//! cargo run --release -p strata-control --example cp_replay -- TOKENIZER_DIR SESSION.json \
-//!     [--sizes 20000,60000,120000,180000] [--turns 24] [--out results.json] [--json-response] [--verify]
+//! ```text cargo run --release -p strata-control --example cp_replay -- TOKENIZER_DIR SESSION.json \ [--sizes
+//! 20000,60000,120000,180000] [--turns 24] [--out results.json] [--json-response] [--verify]
 //! ```
 //!
-//! SESSION.json comes from `scripts/cp/synth_session.py` (a captured Codex session inverted into Responses items).
-//! For every size the history is cut at the round whose rendered prompt is closest to the size, then `--turns` consecutive
-//! rounds are replayed on one keep-alive connection: turn 0 is cold (nothing cached), turns 1.. are the steady state of a real
-//! session (each request is the previous history plus a few new items). Per request it reports, in milliseconds:
+//! SESSION.json comes from `scripts/cp/synth_session.py` (a captured Codex session inverted into Responses items). For
+//! every size the history is cut at the round whose rendered prompt is closest to the size, then `--turns` consecutive
+//! rounds are replayed on one keep-alive connection: turn 0 is cold (nothing cached), turns 1.. are the steady state of
+//! a real session (each request is the previous history plus a few new items). Per request it reports, in milliseconds:
 //!
 //! * `pre_engine`: client finished sending -> the engine received the prompt (body read, parse, validation, template,
 //!   tokenization, queue, prompt text for the engine);
@@ -19,10 +18,10 @@
 //! * `tail`: engine's terminal event -> `response.completed` reached the client;
 //! * the stage table (`STRATA_STAGE_TRACE` spans, summed per request).
 //!
-//! `--verify` checks, for every request, that the prompt the engine received is byte-identical to the one produced by the
-//! reference path (`STRATA_REFERENCE_PROMPT=1` semantics are implemented in the library; here the harness compares the prompt
-//! text against `reference_prompt.json` when given and always records an FNV hash of every prompt and its token ids in the
-//! results so two runs of different builds can be diffed).
+//! `--verify` checks, for every request, that the prompt the engine received is byte-identical to the one produced by
+//! the reference path (`STRATA_REFERENCE_PROMPT=1` semantics are implemented in the library; here the harness compares
+//! the prompt text against `reference_prompt.json` when given and always records an FNV hash of every prompt and its
+//! token ids in the results so two runs of different builds can be diffed).
 
 mod instant_backend;
 pub use instant_backend::*;
@@ -128,8 +127,8 @@ fn exit_with_usage() -> ! {
     std::process::exit(2);
 }
 
-/// The replay with the engine `make` builds: the instant engine in process, or (desktop-core's `cp_replay_grpc`) the same engine
-/// behind the real gRPC runtime server and `GrpcBackend`.
+/// The replay with the engine `make` builds: the instant engine in process, or (desktop-core's `cp_replay_grpc`) the
+/// same engine behind the real gRPC runtime server and `GrpcBackend`.
 pub async fn run<F>(args: Vec<String>, make: F)
 where
     F: AsyncFn(Arc<EngineMarks>) -> Box<dyn Backend>,

@@ -156,10 +156,11 @@ async fn an_invalid_tool_call_never_becomes_a_successful_function_call() {
         &tool_markup("undeclared", &json!({"key": "v"})),
         9,
     );
+    let lookup = json!({"type": "function", "name": "lookup", "parameters": {"type": "object"}});
     let (status, text) = stack
         .post(
             "/v1/responses",
-            &body(json!({"stream": true, "tools": [{"type": "function", "name": "lookup", "parameters": {"type": "object"}}]})),
+            &body(json!({"stream": true, "tools": [lookup]})),
         )
         .await;
     assert_eq!(status, 200, "{text}");

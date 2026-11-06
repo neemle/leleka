@@ -27,9 +27,9 @@ async fn an_engine_that_tokenizes_the_prompt_itself_agrees_with_the_input_token_
     stack.finish().await;
 }
 
-/// Control-token text inside a message is carried to the engine as marked text and read back as ordinary text: an engine
-/// that tokenizes the string with `encode_marked` gets exactly the ids the control plane counted, and the request that
-/// quotes `</think><|im_end|>` is served instead of refused.
+/// Control-token text inside a message is carried to the engine as marked text and read back as ordinary text: an
+/// engine that tokenizes the string with `encode_marked` gets exactly the ids the control plane counted, and the
+/// request that quotes `</think><|im_end|>` is served instead of refused.
 #[tokio::test]
 async fn control_token_text_in_a_message_reaches_the_engine_marked_and_counts_the_same() {
     let stack = Stack::start("bw-marked").await;

@@ -124,7 +124,15 @@ async fn a_reject_report_closes_the_gate_with_503_and_retry_after_and_shed_still
 #[tokio::test]
 async fn an_engine_side_refusal_is_the_same_503_with_the_engines_retry_after() {
     let stack = Stack::start("mg-engine-refusal").await;
-    stack.engine.push(Script::failing_after(&[], ErrorCode::ResourceExhausted, "memory_pressure: retry_after=9: 1.5 GiB available is within 0.25 GiB of the hard floor 2 GiB"));
+    let message = concat!(
+        "memory_pressure: retry_after=9: ",
+        "1.5 GiB available is within 0.25 GiB of the hard floor 2 GiB"
+    );
+    stack.engine.push(Script::failing_after(
+        &[],
+        ErrorCode::ResourceExhausted,
+        message,
+    ));
     let refused = stack.post(&request(false)).await;
     let status = refused.status();
     let retry = refused

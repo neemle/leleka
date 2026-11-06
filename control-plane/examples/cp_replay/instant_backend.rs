@@ -22,12 +22,12 @@ pub struct EngineMarks {
 pub(super) static KEEP_PROMPT: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// How long the instant engine waits after taking the prompt before its first token (a real engine needs far longer; the
-/// wait lets the response's opening events leave first, as they do in production).
+/// How long the instant engine waits after taking the prompt before its first token (a real engine needs far longer;
+/// the wait lets the response's opening events leave first, as they do in production).
 pub(super) static ENGINE_DELAY_MS: AtomicU64 = AtomicU64::new(20);
 
-/// Pause between two text deltas (a real engine delivers a few tokens per round, tens of ms apart; with no pause the host
-/// pipeline would be measured while it drains a backlog).
+/// Pause between two text deltas (a real engine delivers a few tokens per round, tens of ms apart; with no pause the
+/// host pipeline would be measured while it drains a backlog).
 pub(super) static DELTA_GAP_US: AtomicU64 = AtomicU64::new(1000);
 
 pub(super) fn fnv(bytes: &[u8]) -> u64 {

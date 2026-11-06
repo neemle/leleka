@@ -154,8 +154,9 @@ async fn assert_text_requests_stay_gen(h: &Harness) {
 
 /// streaming Chat with a picture
 async fn assert_streaming_picture_reaches_the_engine(h: &Harness) {
-    let body = json!({"model": "strata-test", "max_tokens": 20, "stream": true, "messages": [{"role": "user", "content": [
-        {"type": "image_url", "image_url": {"url": data_url(1)}}]}]});
+    let image = json!({"type": "image_url", "image_url": {"url": data_url(1)}});
+    let body = json!({"model": "strata-test", "max_tokens": 20, "stream": true,
+                      "messages": [{"role": "user", "content": [image]}]});
     let response = h
         .client
         .post(format!("{}/v1/chat/completions", h.base))

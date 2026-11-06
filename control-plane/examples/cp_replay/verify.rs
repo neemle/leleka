@@ -2,7 +2,7 @@
 
 use super::*;
 
-//// The production ids against the original implementation, the counted tokens and the decoded text.
+/// The production ids against the original implementation, the counted tokens and the decoded text.
 fn check_prompt_ids(reference: &Tokenizer, round: usize, prompt: &str, counted: usize) -> Vec<u32> {
     let fast = reference.encode(prompt, true).unwrap();
     let slow = reference.encode_reference(prompt, true).unwrap();
@@ -91,10 +91,11 @@ async fn verify_round(
     true
 }
 
-/// Equivalence on real data. For every round of the session (`--verify-step n` takes every n-th) the prompt the engine received is
-/// tokenized by the production path and by the original implementation (`encode_reference`) and must give the same ids, the ids
-/// must decode back to the text, `/v1/responses/input_tokens` must count them, and the round whose history is exactly what the
-/// captured Codex request held must reproduce the captured prompt ids (the ids the real engine prefilled). Prints one
+/// Equivalence on real data. For every round of the session (`--verify-step n` takes every n-th) the prompt the engine
+/// received is tokenized by the production path and by the original implementation (`encode_reference`) and must give
+/// the same ids, the ids must decode back to the text, `/v1/responses/input_tokens` must count them, and the round
+/// whose history is exactly what the captured Codex request held must reproduce the captured prompt ids (the ids the
+/// real engine prefilled). Prints one
 /// `PROMPT round fnv ids_fnv` line per round so two builds can be diffed.
 pub(super) async fn verify<F>(tokenizer_dir: &Path, session: &Session, make: &F, args: &[String])
 where
