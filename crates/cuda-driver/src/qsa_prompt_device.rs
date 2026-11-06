@@ -53,9 +53,13 @@ use impl_context::common;
 use impl_context::native_block;
 #[allow(unused_imports)]
 use impl_context::native_entry;
+#[path = "qsa_prompt_device/device_phases.rs"]
+mod device_phases;
 #[path = "qsa_prompt_device/impl_originalqsapromptdevice.rs"]
 mod impl_originalqsapromptdevice;
 #[path = "qsa_prompt_device/impl_originalqsapromptdevice_2.rs"]
 mod impl_originalqsapromptdevice_2;
 #[path = "qsa_prompt_device/impl_originalqsapromptdevice_3.rs"]
 mod impl_originalqsapromptdevice_3;
+#[path = "qsa_prompt_device/project_phases.rs"]
+mod project_phases;
