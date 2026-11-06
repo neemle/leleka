@@ -52,10 +52,7 @@ fn write_sharded_preview(
     let builder = sharded_builder(levels);
     let source = kar_writer::SourceIdentity {
         name: "gguf-shards#derived-f32-le-v1",
-        architecture: encoding
-            .architecture
-            .as_deref()
-            .ok_or("GGUF shards have no architecture")?,
+        architecture: require_architecture(&encoding.architecture)?,
         builder: &builder,
         digest: identity.derived_sha256,
         total_elements: identity.derived_bytes / 4,

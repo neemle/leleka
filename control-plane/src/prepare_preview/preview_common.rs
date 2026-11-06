@@ -197,3 +197,10 @@ pub(super) fn write_sibling_provenance(
     }
     Ok(path)
 }
+
+pub(super) fn require_architecture(architecture: &Option<String>) -> Result<&str, String> {
+    let name = architecture
+        .as_deref()
+        .ok_or("GGUF shards have no architecture")?;
+    Ok(name)
+}
