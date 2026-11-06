@@ -120,7 +120,8 @@ fn find_linux_leleka(session: &Session) -> Result<String, String> {
     )
 }
 
-/// Run the Linux `leleka COMMAND` in the distribution, pass Ctrl-C on, and say how to reach a service that `up` started.
+/// Run the Linux `leleka COMMAND` in the distribution, pass Ctrl-C on, and say how to reach a service that `up`
+/// started.
 async fn run_in_wsl(session: &Session, command: &str, args: &[String], binary: &str) -> i32 {
     let json = session.forwarded.args.iter().any(|a| a == "--json");
     let ran = Ran::of(command, args, json);

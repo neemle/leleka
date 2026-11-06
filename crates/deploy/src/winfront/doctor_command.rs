@@ -92,7 +92,8 @@ fn print_windows_facts(facts: &Facts) {
     }
 }
 
-/// The WSL2 route: `.wslconfig`, the distributions and the Linux `leleka`. Returns whether `wsl.exe` was found and what the
+/// The WSL2 route: `.wslconfig`, the distributions and the Linux `leleka`. Returns whether `wsl.exe` was found and
+/// what the
 /// look for the Linux binary found (`None` when it was not looked for).
 fn print_wsl_route(home: Option<&Path>, facts: &Facts) -> (bool, Option<bool>) {
     println!("wsl2 (route A):");

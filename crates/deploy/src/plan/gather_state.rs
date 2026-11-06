@@ -242,7 +242,8 @@ fn service_ports(opts: &UpOptions) -> Vec<(String, u16)> {
     ]
 }
 
-/// With a usable profile: the resources the host leaves it, the engine environment, the configuration and the preflight report.
+/// With a usable profile: the resources the host leaves it, the engine environment, the configuration and the
+/// preflight report.
 fn configure_engine(
     opts: &UpOptions,
     facts: &Facts,

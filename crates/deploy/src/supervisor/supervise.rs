@@ -27,7 +27,8 @@ struct Running {
     gateway: Child,
     api: Child,
     ready_since: Instant,
-    // Gateway and API restarts in a row; like the engine ones they are forgotten after a stable period, so that a service that
+    // Gateway and API restarts in a row; like the engine ones they are forgotten after a stable period, so that a
+    // service that
     // runs for weeks is not ended by the sixth API crash of the month.
     gateway_restarts: u32,
     api_restarts: u32,
@@ -179,7 +180,8 @@ impl Supervisor {
         Ok(api)
     }
 
-    /// The loop proper. `Err` leaves without the drain (a child that cannot be respawned); `Ok(result)` is drained first.
+    /// The loop proper. `Err` leaves without the drain (a child that cannot be respawned); `Ok(result)` is drained
+    /// first.
     async fn supervise(&mut self, r: &mut Running) -> Result<Result<(), Flow>, Flow> {
         loop {
             if let Step::End(result) = self.next_step(r).await? {

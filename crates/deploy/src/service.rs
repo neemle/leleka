@@ -124,7 +124,8 @@ macro_rules! task_xml_template {
     };
 }
 
-/// The Task Scheduler XML (schema 1.4): at logon of `user`, interactive token, least privilege, no time limit, restart up to
+/// The Task Scheduler XML (schema 1.4): at logon of `user`, interactive token, least privilege, no time limit,
+/// restart up to
 /// three times a minute apart when it fails, one instance only, battery and idle do not matter.
 pub fn task_xml(spec: &TaskSpec) -> String {
     let e = xml_escape;

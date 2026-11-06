@@ -130,6 +130,10 @@ fn check_since_tail_and_request(dir: &Path) {
         recent.iter().all(|e| e.ts_ms.unwrap() >= since) && recent.len() == 3,
         "{recent:?}"
     );
+    check_tail_and_request(dir);
+}
+
+fn check_tail_and_request(dir: &Path) {
     let tail = collect(
         dir,
         &Filter {

@@ -93,7 +93,8 @@ impl Supervisor {
         }
     }
 
-    /// The first planning, without disturbing the service. True when the request was answered (refused or already in force).
+    /// The first planning, without disturbing the service. True when the request was answered (refused or already in
+    /// force).
     fn refused_before_stopping(&mut self, request: &reconfigure::Request, resident: bool) -> bool {
         let id = &request.id;
         match self.plan_on_optimistic_host(request, resident) {
@@ -175,7 +176,8 @@ impl Supervisor {
         Ok(verdict)
     }
 
-    /// Start the engine with the planned configuration. `None`: it runs and the request is answered; `Some`: why it did not.
+    /// Start the engine with the planned configuration. `None`: it runs and the request is answered; `Some`: why it
+    /// did not.
     async fn start_reconfigured(
         &mut self,
         planned: RunConfig,

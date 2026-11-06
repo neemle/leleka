@@ -100,7 +100,8 @@ fn shift_generations(path: &Path, keep: usize) -> io::Result<()> {
     Ok(())
 }
 
-/// The newest `limit` bytes of the live file, snapped to the start of a line (at most `limit` bytes in memory), as generation 1.
+/// The newest `limit` bytes of the live file, snapped to the start of a line (at most `limit` bytes in memory), as
+/// generation 1.
 fn copy_newest(live: &File, path: &Path, len: u64, limit: u64) -> io::Result<()> {
     let start = len - limit;
     let mut window = Vec::with_capacity(limit as usize);

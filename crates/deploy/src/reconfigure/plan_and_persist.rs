@@ -71,7 +71,8 @@ fn planned(
     }
 }
 
-/// The profile the request starts from: the recorded base (or the profile in force), with the settings and the budget applied.
+/// The profile the request starts from: the recorded base (or the profile in force), with the settings and the budget
+/// applied.
 fn requested_base(
     config: &RunConfig,
     request: &Request,
@@ -102,7 +103,8 @@ fn requested_base(
     Ok(base)
 }
 
-/// What the host leaves to the engine must hold the request: no problems, the budget asked for, the form of the archive.
+/// What the host leaves to the engine must hold the request: no problems, the budget asked for, the form of the
+/// archive.
 fn check_resources(
     resources: &ResourcePlan,
     request: &Request,

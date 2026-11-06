@@ -311,8 +311,10 @@ fn apply_mapped_form(profile: &mut Profile, resident: u32) {
         .min(MAPPED_MIN_AVAILABLE_BYTES);
 }
 
-/// The prompt chunk borrows its buffers from the expert cache, so a smaller VRAM budget (the workstation preset's, or `--gpu-budget-gib`)
-/// that cannot hold the profile's chunk would stop the engine from starting: lower the chunk (and the grid with it) to what the budget carries.
+/// The prompt chunk borrows its buffers from the expert cache, so a smaller VRAM budget (the workstation preset's, or
+/// `--gpu-budget-gib`)
+/// that cannot hold the profile's chunk would stop the engine from starting: lower the chunk (and the grid with it)
+/// to what the budget carries.
 fn fit_prefill_chunk(profile: &mut Profile) {
     let Some(chunk) = profile.prefill_capacity else {
         return;

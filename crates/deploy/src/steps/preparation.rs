@@ -49,7 +49,8 @@ fn step_runs(ctx: &Context, steps: &[Step], step: &Step) -> Result<bool, String>
     Ok(true)
 }
 
-/// The secrets file is written first; its failure ends the run as it is, the API key follows as an ordinary step result.
+/// The secrets file is written first; its failure ends the run as it is, the API key follows as an ordinary step
+/// result.
 async fn prepare_secrets(ctx: &Context) -> Result<Result<(), String>, String> {
     write_secrets_and_env(ctx)?;
     Ok(init_api_key(ctx).await)

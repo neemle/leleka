@@ -17,7 +17,8 @@ fn pct(value: &Value) -> String {
         .map_or("-".to_owned(), |v| format!("{:.0}%", v * 100.0))
 }
 
-/// The human view of the engine telemetry document (`machine` of `/v1/status`): GPU, CPU, RAM, throughput, cache, context.
+/// The human view of the engine telemetry document (`machine` of `/v1/status`): GPU, CPU, RAM, throughput, cache,
+/// context.
 pub fn render_machine(machine: &Value) -> String {
     let mut out = format!(
         "engine load ({}):\n",

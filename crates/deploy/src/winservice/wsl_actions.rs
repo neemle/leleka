@@ -22,16 +22,25 @@ fn unit_exists(bridge: &Bridge) -> bool {
         == "yes"
 }
 
+/// Where the task definition is written before `schtasks` reads it.
+fn task_xml_dir() -> std::path::PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(|d| std::path::PathBuf::from(d).join("leleka"))
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+}
+
 pub(super) fn install(bridge: &Bridge) -> i32 {
     let exe = std::env::current_exe()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|_| "leleka.exe".into());
-    let xml_dir = std::env::var_os("LOCALAPPDATA")
-        .map(|d| std::path::PathBuf::from(d).join("leleka"))
-        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let xml_dir = task_xml_dir();
     if !unit_exists(bridge) {
         note(&format!(
-            "the user unit leleka.service does not exist in {} yet: run `leleka up` once (with systemd enabled in the distribution) so that it installs the unit",
+            concat!(
+                "the user unit leleka.service does not exist in {} yet: run `leleka ",
+                "up` once (with systemd enabled in the distribution) so that it ",
+                "installs the unit"
+            ),
             bridge.distro
         ));
         return 1;
@@ -43,11 +52,7 @@ pub(super) fn install(bridge: &Bridge) -> i32 {
     let spec = wsl_task(&exe, &bridge.distro, &current_user());
     match register(&spec, &xml_dir) {
         Ok(()) => {
-            println!(
-                "enabled {WSL_UNIT} in {} and installed the scheduled task {WSL_TASK}: at logon of {} it starts the unit and keeps the WSL2 VM alive (no window)",
-                bridge.distro, spec.user
-            );
-            println!("start now: `leleka service start`; remove: `leleka service uninstall`");
+            say_installed(&bridge.distro, &spec.user);
             0
         }
         Err(message) => {
@@ -57,6 +62,17 @@ pub(super) fn install(bridge: &Bridge) -> i32 {
             1
         }
     }
+}
+
+fn say_installed(distro: &str, user: &str) {
+    println!(
+        concat!(
+            "enabled {} in {} and installed the scheduled task {}: at logon of {} it starts the unit ",
+            "and keeps the WSL2 VM alive (no window)"
+        ),
+        WSL_UNIT, distro, WSL_TASK, user
+    );
+    println!("start now: `leleka service start`; remove: `leleka service uninstall`");
 }
 
 pub(super) fn uninstall(bridge: &Bridge) -> i32 {

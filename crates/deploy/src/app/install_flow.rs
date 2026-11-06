@@ -254,8 +254,11 @@ fn archive_form(config: &crate::config::RunConfig) -> String {
             }
         ),
         crate::profile::KarSource::File => "a read-only file (page cache only)".to_owned(),
-        crate::profile::KarSource::None =>
-            "none (EXPERIMENTAL: no archive; the PLE rows are read from the GGUF shard, qwen4exp-native-mtp-v1)".to_owned(),
+        crate::profile::KarSource::None => concat!(
+            "none (EXPERIMENTAL: no archive; the PLE rows are read from the GGUF ",
+            "shard, qwen4exp-native-mtp-v1)"
+        )
+        .to_owned(),
     }
 }
 
@@ -271,7 +274,10 @@ fn host_lines(ctx: &Context, config: &crate::config::RunConfig) -> String {
     ));
     text.push_str(&format!("  service    {}\n", ctx.mode.label()));
     if ctx.mode == Mode::Systemd(UnitScopeTag::User) {
-        text.push_str("             a user unit runs while you have a session; `loginctl enable-linger $USER` starts it at boot\n");
+        text.push_str(concat!(
+            "             a user unit runs while you have a session; `loginctl ",
+            "enable-linger $USER` starts it at boot\n"
+        ));
     }
     text.push_str(&format!(
         "  logs       {}  (leleka.log, engine.log, gateway.log, api.log)\n",

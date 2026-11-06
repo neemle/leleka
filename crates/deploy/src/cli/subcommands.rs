@@ -31,7 +31,8 @@ struct ReconfigureParse {
 }
 
 impl ReconfigureParse {
-    /// The argument at `index` (and its value, which moves `index` on): a settings flag is kept, anything else is passed on.
+    /// The argument at `index` (and its value, which moves `index` on): a settings flag is kept, anything else is
+    /// passed on.
     fn take(&mut self, args: &[String], index: &mut usize) -> Result<(), String> {
         let arg = &args[*index];
         let (name, inline) = split_inline(arg);

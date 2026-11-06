@@ -56,7 +56,10 @@ impl Supervisor {
             Phase::Loading,
             "loading the model (verifies the shards and the archive)",
         );
-        self.log.line("loading the model: leleka-cli load-mtp (the engine verifies SHA-256 of shards and archive; this takes minutes)");
+        self.log.line(concat!(
+            "loading the model: leleka-cli load-mtp (the engine verifies SHA-256 ",
+            "of shards and archive; this takes minutes)"
+        ));
         match self.cli(&["load-mtp", id, self.config.mtp_profile()]).await {
             Ok((true, text)) => Ok(parse_operation(&text)),
             // The CLI never retries an uncertain command; neither do we.
@@ -91,19 +94,33 @@ impl Supervisor {
                 ));
                 return Ok(());
             }
-            self.check_load_not_failed(id, operation).await?;
-            self.check_load_deadline(started)?;
+            self.check_load_progress(id, operation, started).await?;
             if last_report.elapsed() >= Duration::from_secs(30) {
                 last_report = Instant::now();
-                self.log.line(&format!(
-                    "still loading ({:.0}s)",
-                    started.elapsed().as_secs_f32()
-                ));
+                self.say_still_loading(started);
             }
             if !self.pause(Duration::from_secs(3)).await {
                 return Err(Flow::Stopped);
             }
         }
+    }
+
+    /// The load has not been refused, and its time is not up.
+    async fn check_load_progress(
+        &self,
+        id: &str,
+        operation: Option<&Operation>,
+        started: Instant,
+    ) -> Result<(), Flow> {
+        self.check_load_not_failed(id, operation).await?;
+        self.check_load_deadline(started)
+    }
+
+    fn say_still_loading(&self, started: Instant) {
+        self.log.line(&format!(
+            "still loading ({:.0}s)",
+            started.elapsed().as_secs_f32()
+        ));
     }
 
     fn check_engine_loading(&self, engine: &mut Child) -> Result<(), Flow> {

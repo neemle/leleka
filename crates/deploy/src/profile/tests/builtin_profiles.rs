@@ -40,7 +40,8 @@ fn the_file_variant_of_the_server_profile_differs_only_where_the_archive_form_ma
     check_never_auto_selected(&file);
 }
 
-/// Same engine configuration: only the archive form, the RAM it needs and the cache budget (explicit, so that the RAM the memfd no longer
+/// Same engine configuration: only the archive form, the RAM it needs and the cache budget (explicit, so that the RAM
+/// the memfd no longer
 /// holds is not handed to the prefix cache) and the memfd-only lock/heal switches differ.
 fn check_same_engine_configuration(server: &Profile, file: &Profile) {
     assert_same!(server, file, gpu_budget_bytes);

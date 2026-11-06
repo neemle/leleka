@@ -30,7 +30,8 @@ impl Drop for Finished<'_> {
     }
 }
 
-/// Copy `ranges` of `source` to the same offsets of `memory`, reporting (copied, wanted) about every 4 GiB. The report of the
+/// Copy `ranges` of `source` to the same offsets of `memory`, reporting (copied, wanted) about every 4 GiB. The
+/// report of the
 /// read (`None` when the reader did not leave one) once every wanted byte is in.
 pub(super) fn copy_ranges(
     source: &File,

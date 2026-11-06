@@ -96,7 +96,7 @@ fn check_corrupt_request_and_outcome(paths: &Paths, asked: &Request) {
     // a corrupt request is reported, not retried forever
     std::fs::write(paths.reconfigure_request(), "{not json").unwrap();
     assert!(
-        take_request(&paths)
+        take_request(paths)
             .unwrap()
             .unwrap_err()
             .contains("invalid")

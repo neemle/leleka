@@ -151,7 +151,8 @@ pub fn run_report(opts: &UpOptions, args: &ReportArgs) -> i32 {
     }
 }
 
-/// Where the report goes: `-` is standard output, a path is a file, and the default is a stamped file in the state directory.
+/// Where the report goes: `-` is standard output, a path is a file, and the default is a stamped file in the state
+/// directory.
 fn report_destination(
     args: &ReportArgs,
     paths: &crate::layout::Paths,
@@ -217,7 +218,10 @@ fn write_and_say(path: &Path, text: &str) -> i32 {
     match write_report(path, text) {
         Ok(()) => {
             println!(
-                "leleka report: wrote {} ({} bytes). Attach that file to your feedback; review it first if you like, it is plain JSON.",
+                concat!(
+                    "leleka report: wrote {} ({} bytes). Attach that file to your ",
+                    "feedback; review it first if you like, it is plain JSON."
+                ),
                 path.display(),
                 text.len()
             );

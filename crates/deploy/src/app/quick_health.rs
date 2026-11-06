@@ -13,6 +13,10 @@ pub(super) struct Health {
 }
 
 impl Health {
+    fn problem(&mut self, text: String) {
+        self.problems.push(text);
+    }
+
     /// Print the notes and the verdict; the exit code (0 only when there is no problem).
     pub(super) fn conclude(&self) -> i32 {
         for note in &self.notes {
@@ -79,6 +83,11 @@ fn report_shard(paths: &Paths, stamps: &VerifyStamps, index: usize, health: &mut
     println!("  shard {index}: {state}  {}", path.display());
 }
 
+const ARCHIVE_NOT_STAMPED: &str = concat!(
+    "the archive is not stamped: the next start of the engine hashes the sealed copy ",
+    "(about a minute)"
+);
+
 fn archive_state(
     kar: &Path,
     config: &RunConfig,
@@ -90,16 +99,14 @@ fn archive_state(
             "not used (kar_source none)".to_owned()
         }
         None => {
-            health
-                .problems
-                .push(format!("the archive is missing: {}", kar.display()));
+            health.problem(format!("the archive is missing: {}", kar.display()));
             "MISSING".to_owned()
         }
         Some(id) if id.size != crate::profile::ARCHIVE_BYTES => {
-            health.problems.push(format!(
-                "the archive has {} bytes, the pinned archive {}",
-                id.size,
-                crate::profile::ARCHIVE_BYTES
+            let pinned = crate::profile::ARCHIVE_BYTES;
+            health.problem(format!(
+                "the archive has {} bytes, the pinned archive {pinned}",
+                id.size
             ));
             "WRONG SIZE".to_owned()
         }
@@ -107,7 +114,7 @@ fn archive_state(
             "stamped (verified in its present state)".to_owned()
         }
         Some(_) => {
-            health.notes.push("the archive is not stamped: the next start of the engine hashes the sealed copy (about a minute)".into());
+            health.notes.push(ARCHIVE_NOT_STAMPED.into());
             "not stamped".to_owned()
         }
     }
@@ -182,6 +189,9 @@ pub(super) fn report_logs_and_requests(paths: &Paths, config: &RunConfig, health
         .filter(|r| matches!(r["fin"].as_str(), Some("error" | "rejected")))
         .count();
     if recent.len() >= 10 && failed * 5 > recent.len() {
-        health.notes.push(format!("{failed} of the last {} requests failed or were rejected: see `leleka logs --level warn --since 1h`", recent.len()));
+        health.notes.push(format!(
+            "{failed} of the last {} requests failed or were rejected: see `leleka logs --level warn --since 1h`",
+            recent.len()
+        ));
     }
 }

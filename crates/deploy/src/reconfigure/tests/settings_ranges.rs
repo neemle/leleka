@@ -73,6 +73,10 @@ fn check_engine_flags(profile: Profile) {
         profile,
         BTreeMap::new(),
     );
+    check_flags_and_environment(&config);
+}
+
+fn check_flags_and_environment(config: &RunConfig) {
     let args = config.engine_args(crate::config::KarArg::Fd).join(" ");
     assert!(
         args.contains("--context-tokens 131072")

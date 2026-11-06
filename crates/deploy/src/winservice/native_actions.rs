@@ -44,14 +44,7 @@ pub(super) fn install(paths: &Paths, opts: &UpOptions) -> i32 {
     }
     match register(&spec, &opts.dirs.state) {
         Ok(()) => {
-            println!(
-                "installed the scheduled task {NATIVE_TASK}: `leleka.exe run --config {}` at logon of {}, restarted up to 3 times when it fails, no window",
-                paths.run_config().display(),
-                spec.user
-            );
-            println!(
-                "start it now with `leleka service start`; stop it with `leleka service stop`; remove it with `leleka service uninstall`"
-            );
+            say_installed(paths, &spec.user);
             0
         }
         Err(message) => {
@@ -59,6 +52,22 @@ pub(super) fn install(paths: &Paths, opts: &UpOptions) -> i32 {
             1
         }
     }
+}
+
+fn say_installed(paths: &Paths, user: &str) {
+    println!(
+        concat!(
+            "installed the scheduled task {}: `leleka.exe run --config {}` at logon of {}, ",
+            "restarted up to 3 times when it fails, no window"
+        ),
+        NATIVE_TASK,
+        paths.run_config().display(),
+        user
+    );
+    println!(concat!(
+        "start it now with `leleka service start`; stop it with `leleka service stop`; ",
+        "remove it with `leleka service uninstall`"
+    ));
 }
 
 pub(super) async fn uninstall(paths: &Paths) -> i32 {

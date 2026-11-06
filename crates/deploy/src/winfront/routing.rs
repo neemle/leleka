@@ -105,7 +105,8 @@ fn default_route(command: &str, have_wsl: bool) -> Route {
     if !have_wsl {
         return Route::Native;
     }
-    // A service is installed for the route that was prepared: the WSL bridge state, unless a native configuration exists.
+    // A service is installed for the route that was prepared: the WSL bridge state, unless a native configuration
+    // exists.
     if command == "service" {
         return if BridgeState::read(&local_app_data()).is_some() && !native_prepared() {
             Route::Wsl
@@ -186,7 +187,8 @@ fn print_service_dry_run() {
     );
 }
 
-/// What a service command does when the distribution cannot be reached: the task side of `status` and `uninstall` still works.
+/// What a service command does when the distribution cannot be reached: the task side of `status` and `uninstall`
+/// still works.
 fn service_without_session(action: crate::cli::ServiceAction, message: &str) -> i32 {
     use crate::cli::ServiceAction;
     match action {
@@ -232,7 +234,8 @@ fn requested_distro(args: &[String], saved: Option<&BridgeState>) -> Option<Stri
     requested
 }
 
-/// Choose the distribution, translate the arguments. `start` is false for read-only commands: they must not boot a stopped VM.
+/// Choose the distribution, translate the arguments. `start` is false for read-only commands: they must not boot a
+/// stopped VM.
 pub(super) fn open_session(args: &[String], start: bool) -> Result<Session, String> {
     let wsl = wsl_exe().ok_or("wsl.exe was not found")?;
     let saved = BridgeState::read(&local_app_data());

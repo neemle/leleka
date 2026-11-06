@@ -95,6 +95,12 @@ fn finished_host(gpu: Gpu) -> Facts {
         memfd_ok: true,
         ..Facts::default()
     };
+    add_libraries_tools_binaries_and_dirs(&mut facts);
+    facts
+}
+
+/// The three CUDA libraries, the tools, every binary, and the three directories with room.
+fn add_libraries_tools_binaries_and_dirs(facts: &mut Facts) {
     facts
         .libs
         .insert("libcublas.so.12".into(), Some("/x/libcublas.so.12".into()));
@@ -121,7 +127,6 @@ fn finished_host(gpu: Gpu) -> Facts {
             },
         );
     }
-    facts
 }
 
 /// A finished host by default: the pinned table is in place (tests of the other states set `needs.expert_profile`).

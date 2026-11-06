@@ -89,27 +89,30 @@ fn check_linux_and_relative_paths() {
     );
 }
 
+/// A command line with path flags, flags for this side and flags that go through.
+const FORWARDED_COMMAND_LINE: [&str; 14] = [
+    "--assets",
+    "\\\\wsl.localhost\\Ubuntu\\home\\para\\laptop",
+    "--state-dir=~/state",
+    "--gpu",
+    "0",
+    "--foreground",
+    "--wsl-distro",
+    "Ubuntu",
+    "--profile",
+    "rtx3080-16g",
+    "--api-port",
+    "9000",
+    "--cublas-dir",
+    "C:\\cuda\\bin",
+];
+
 #[test]
 fn forwarded_arguments_translate_only_the_path_flags() {
-    let args: Vec<String> = [
-        "--assets",
-        "\\\\wsl.localhost\\Ubuntu\\home\\para\\laptop",
-        "--state-dir=~/state",
-        "--gpu",
-        "0",
-        "--foreground",
-        "--wsl-distro",
-        "Ubuntu",
-        "--profile",
-        "rtx3080-16g",
-        "--api-port",
-        "9000",
-        "--cublas-dir",
-        "C:\\cuda\\bin",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
+    let args: Vec<String> = FORWARDED_COMMAND_LINE
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     let f = translate_args(&args, "Ubuntu", Some("/home/para")).unwrap();
     assert_eq!(f.distro.as_deref(), Some("Ubuntu"));
     assert_eq!(f.assets.as_deref(), Some("/home/para/laptop"));

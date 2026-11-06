@@ -117,7 +117,8 @@ pub fn to_wsl_path(path: &str, distro: &str, home: Option<&str>) -> Result<Strin
     ))
 }
 
-/// `\\wsl.localhost\Ubuntu\home\me\x` (`rest` is what follows the two slashes) in the distribution in use; any other share is refused.
+/// `\\wsl.localhost\Ubuntu\home\me\x` (`rest` is what follows the two slashes) in the distribution in use; any other
+/// share is refused.
 fn unc_to_wsl(path: &str, rest: &str, distro: &str) -> Result<String, String> {
     let mut parts = rest.splitn(3, '/');
     let (host, share, tail) = (

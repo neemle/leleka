@@ -101,7 +101,10 @@ fn show_request(entries: &[Entry], json: bool) -> i32 {
     match joined.as_slice() {
         [] if entries.is_empty() => {
             eprintln!(
-                "leleka: no line mentions that request id in the retained logs (rotation keeps the newest {} MiB per file)",
+                concat!(
+                    "leleka: no line mentions that request id in the retained logs ",
+                    "(rotation keeps the newest {} MiB per file)"
+                ),
                 crate::logs::DEFAULT_LIMIT_BYTES >> 20
             );
             return 1;

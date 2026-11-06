@@ -40,7 +40,8 @@ fn a_budget_change_is_planned_against_the_host_and_keeps_everything_else() {
 }
 
 /// The same budget again is a no-op, not a five-minute restart
-/// (the shipped 5090 budget is 31,299 MiB, which a whole-GiB request cannot restate: the no-op is checked on the 24 GiB just planned).
+/// (the shipped 5090 budget is 31,299 MiB, which a whole-GiB request cannot restate: the no-op is checked on the 24
+/// GiB just planned).
 fn check_same_budget_is_a_noop(planned: &RunConfig) {
     let same = plan(
         planned,

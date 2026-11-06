@@ -66,7 +66,8 @@ fn supervisor_status(bridge: &Bridge, state_dir: &str) -> Option<Value> {
         .and_then(|text| serde_json::from_str(&text).ok())
 }
 
-/// The table lives in the distribution: the digest is taken there (`sha256sum`), the report is the same as on a Linux host.
+/// The table lives in the distribution: the digest is taken there (`sha256sum`), the report is the same as on a Linux
+/// host.
 fn expert_tier_of(session: &Session, state_dir: &str) -> Option<crate::expert_profile::TierReport> {
     session
         .bridge
@@ -176,7 +177,8 @@ async fn interrupt_and_wait(bridge: &Bridge, pid: u64, pid_text: &str) -> i32 {
     wait_until_gone(bridge, pid_text).await
 }
 
-/// A systemd user unit inside the distribution? Stop it: the exit code of `down`, or `None` when there is no active unit.
+/// A systemd user unit inside the distribution? Stop it: the exit code of `down`, or `None` when there is no active
+/// unit.
 fn stop_user_unit(bridge: &Bridge) -> Option<i32> {
     let unit = bridge
         .capture("systemctl", &["--user", "is-active", "leleka.service"])

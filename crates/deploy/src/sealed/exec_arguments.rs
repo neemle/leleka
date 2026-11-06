@@ -26,7 +26,10 @@ pub fn archive_serve_extents(
         .map_err(|e| format!("cannot derive the sparse extents of {}: {e}", kar.display()))
 }
 
-const SEAL_EXEC_USAGE: &str = "usage: leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG... ({FD} marks the sealed descriptor)";
+const SEAL_EXEC_USAGE: &str = concat!(
+    "usage: leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] ",
+    "-- COMMAND ARG... ({FD} marks the sealed descriptor)"
+);
 
 /// `--file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG...`
 pub fn parse_seal_exec(args: &[String]) -> Result<SealExecPlan, String> {

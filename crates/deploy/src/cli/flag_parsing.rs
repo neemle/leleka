@@ -244,7 +244,11 @@ fn up_kar_fd(flags: &Flags, mode: ModeChoice) -> Result<Option<u32>, String> {
         return Err("--kar-fd must be an inherited descriptor number of 3 or higher".into());
     }
     if matches!(mode, ModeChoice::System | ModeChoice::User) {
-        return Err("--kar-fd belongs to a process that holds the descriptor; use it with --foreground or --mode none, not with a systemd unit".into());
+        return Err(concat!(
+            "--kar-fd belongs to a process that holds the descriptor; use it with ",
+            "--foreground or --mode none, not with a systemd unit"
+        )
+        .into());
     }
     Ok(Some(fd))
 }

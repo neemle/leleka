@@ -32,7 +32,10 @@ impl Supervisor {
                 ),
             ),
             (None, KarSource::None) => {
-                self.log.line("kar_source none: no KAR archive; the PLE rows are read from the GGUF shard (qwen4exp-native-mtp-v1)");
+                self.log.line(concat!(
+                    "kar_source none: no KAR archive; the PLE rows are read from the GGUF ",
+                    "shard (qwen4exp-native-mtp-v1)"
+                ));
                 Ok(None)
             }
             (Some(fd), _) => self.open_inherited_archive(fd).map(Some),
@@ -78,7 +81,10 @@ impl Supervisor {
                     "copying the archive extents the serve path reads into a sealed memfd",
                 );
                 self.log.line(&format!(
-                    "sealing {} extents ({:.2} GiB of {:.2} GiB) of {} into RAM; the rest of the memfd is a hole (once per service life)",
+                    concat!(
+                        "sealing {} extents ({:.2} GiB of {:.2} GiB) of {} into RAM; the rest ",
+                        "of the memfd is a hole (once per service life)"
+                    ),
                     list.len(),
                     leleka_model_format::kar::extents_bytes(list) as f64 / 1073741824.0,
                     ARCHIVE_BYTES as f64 / 1073741824.0,
@@ -170,6 +176,22 @@ impl Supervisor {
             read.strategy.as_str(),
             read.mb_per_s()
         ));
+        self.record_source_state(sparse, identity, source);
+        if self.archive_attested {
+            self.log.line(concat!(
+                "the archive file matches its verification stamp: ",
+                "the engine will not hash the copy again"
+            ));
+        }
+        Ok(file)
+    }
+
+    fn record_source_state(
+        &mut self,
+        sparse: Option<[u8; 32]>,
+        identity: Option<FileIdentity>,
+        source: &SourceState,
+    ) {
         if sparse.is_some() {
             // A sparse copy says nothing about the archive file as a whole: no identity, no stamp, no attestation.
             self.archive_sparse_pin = sparse;
@@ -179,9 +201,5 @@ impl Supervisor {
             self.source_identity = identity;
             self.archive_attested = source.stamped && identity == source.before;
         }
-        if self.archive_attested {
-            self.log.line("the archive file matches its verification stamp: the engine will not hash the copy again");
-        }
-        Ok(file)
     }
 }
