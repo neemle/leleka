@@ -106,3 +106,14 @@ async fn the_before_load_command_runs_on_reload_but_not_on_the_first_start() {
     worker.shutdown().await;
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[tokio::test]
+async fn a_failed_engine_spawn_marks_the_worker_failed() {
+    let mut config = fixture_config("lifecycle", 5);
+    config.executable = "/nonexistent/leleka/engine-that-cannot-be-spawned".into();
+    let status = RwLock::new(WorkerStatus::default());
+    let (_stop, shutdown) = watch::channel(false);
+    let exit = crate::worker::engine_io::spawn_engine(&config, &status, &shutdown).await;
+    assert!(matches!(exit, Err(SessionExit::StartupFailed)));
+    assert_eq!(status.read().await.state, WorkerState::Failed);
+}

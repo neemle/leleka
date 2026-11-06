@@ -43,10 +43,14 @@ pub(super) async fn spawn_engine(
         .stderr(Stdio::inherit())
         .kill_on_drop(true)
         .spawn();
-    spawned.map_err(|error| {
-        crate::elog!("failed to start Strata engine: {error}");
-        SessionExit::StartupFailed
-    })
+    match spawned {
+        Ok(child) => Ok(child),
+        Err(error) => {
+            crate::elog!("failed to start Strata engine: {error}");
+            update(status, WorkerState::Failed, None).await;
+            Err(SessionExit::StartupFailed)
+        }
+    }
 }
 
 /// Run one generation under the configured execution deadline; `true` when the deadline ended it.
