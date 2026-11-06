@@ -69,15 +69,8 @@ impl LruIndex {
                 return Err(Error::Overflow);
             }
             age = next_age;
-            let key_slot = slot(key)?;
-            for &(prior, _) in &updates[..index] {
-                if slot(prior)? == key_slot {
-                    return Err(Error::IdentityMismatch);
-                }
-            }
-            if self.position(key)?.is_none() {
-                additional += 1;
-            }
+            let is_new = self.admit_update(updates, index)?;
+            additional += usize::from(is_new);
             nodes[index] = Some(Node { key, age: next_age });
         }
         if self.heap.len().checked_add(additional).ok_or(Error::Overflow)? > self.limit {
@@ -90,6 +83,17 @@ impl LruIndex {
             nodes,
             len: updates.len(),
         })
+    }
+    /// Refuses a repeated key slot inside one batch; reports whether the key is not yet resident.
+    fn admit_update(&self, updates: &[(MoeWeightDescriptor, u64)], index: usize) -> Result<bool> {
+        let key = updates[index].0;
+        let key_slot = slot(key)?;
+        for &(prior, _) in &updates[..index] {
+            if slot(prior)? == key_slot {
+                return Err(Error::IdentityMismatch);
+            }
+        }
+        Ok(self.position(key)?.is_none())
     }
     pub(in super::super) fn commit_updates(&mut self, prepared: PreparedUpdates) -> Result<()> {
         if prepared.owner != self.positions.as_ptr() as usize
@@ -176,6 +180,34 @@ impl LruIndex {
     pub(in super::super) fn oldest(&self, protected: &[MoeWeightDescriptor]) -> Result<Option<MoeWeightDescriptor>> {
         self.search(protected).map(|(key, _)| key)
     }
+    fn frontier_minimum(&self, frontier: &[usize; MAX_PROTECTED + 1], len: usize) -> usize {
+        let mut minimum = 0;
+        for i in 1..len {
+            if self.heap[frontier[i]].age < self.heap[frontier[minimum]].age {
+                minimum = i;
+            }
+        }
+        minimum
+    }
+    fn expand_children(
+        &self,
+        frontier: &mut [usize; MAX_PROTECTED + 1],
+        mut len: usize,
+        position: usize,
+    ) -> Result<usize> {
+        for child in [position * 2 + 1, position * 2 + 2] {
+            if child < self.heap.len() {
+                // At most P protected nodes are expanded, so the frontier
+                // can contain at most P+1 nodes. No resident scan occurs.
+                if len == frontier.len() {
+                    return Err(Error::IdentityMismatch);
+                }
+                frontier[len] = child;
+                len += 1;
+            }
+        }
+        Ok(len)
+    }
     pub(super) fn search(&self, protected: &[MoeWeightDescriptor]) -> Result<(Option<MoeWeightDescriptor>, usize)> {
         if protected.len() > MAX_PROTECTED {
             return Err(Error::InvalidDimension);
@@ -190,12 +222,7 @@ impl LruIndex {
         let mut len = 1;
         let mut visits = 0;
         while len != 0 {
-            let mut minimum = 0;
-            for i in 1..len {
-                if self.heap[frontier[i]].age < self.heap[frontier[minimum]].age {
-                    minimum = i;
-                }
-            }
+            let minimum = self.frontier_minimum(&frontier, len);
             let position = frontier[minimum];
             len -= 1;
             frontier[minimum] = frontier[len];
@@ -204,17 +231,7 @@ impl LruIndex {
             if !protected.contains(&node.key) {
                 return Ok((Some(node.key), visits));
             }
-            for child in [position * 2 + 1, position * 2 + 2] {
-                if child < self.heap.len() {
-                    // At most P protected nodes are expanded, so the frontier
-                    // can contain at most P+1 nodes. No resident scan occurs.
-                    if len == frontier.len() {
-                        return Err(Error::IdentityMismatch);
-                    }
-                    frontier[len] = child;
-                    len += 1;
-                }
-            }
+            len = self.expand_children(&mut frontier, len, position)?;
         }
         Ok((None, visits))
     }

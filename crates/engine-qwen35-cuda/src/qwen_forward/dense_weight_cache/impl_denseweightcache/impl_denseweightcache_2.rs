@@ -74,56 +74,52 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
         let mut result = Self::new_qsa_selected_router_gr_batch_qk(binding, context)?;
         result.native_prompt_capacity = capacity;
-        match QsaAttentionScratch::new_experimental(binding, context, result.mirror_failed.clone()) {
-            Ok(slot) => {
-                if slot.allocated_bytes() != super::super::super::qsa_attention::attention_scratch::SCRATCH_BYTES {
-                    let _ = slot.close();
-                    let _ = result.close();
-                    return Err(Error::InvalidDimension);
-                }
-                result.qsa_attention_workspace = Some(RefCell::new(slot));
-            }
-            Err(primary) => {
-                let _ = result.close();
-                return Err(primary);
-            }
+        if let Err(primary) = result.attach_prompt_owners(binding, context, capacity) {
+            let _ = result.close();
+            return Err(primary);
         }
+        // Actual scratch, mapped/canonical KV ledger and exact64 banks are eager before routed PrefixPlan.
+        Ok(result)
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn attach_prompt_owners(
+        &mut self,
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        capacity: usize,
+    ) -> Result<()> {
+        let slot = QsaAttentionScratch::new_experimental(binding, context, self.mirror_failed.clone())?;
+        if slot.allocated_bytes() != super::super::super::qsa_attention::attention_scratch::SCRATCH_BYTES {
+            let _ = slot.close();
+            return Err(Error::InvalidDimension);
+        }
+        self.qsa_attention_workspace = Some(RefCell::new(slot));
+        self.attach_prompt_queues(context, capacity)?;
+        self.attach_prompt_resources(context, capacity)
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn attach_prompt_queues(&mut self, context: &'ctx Context<'ctx>, capacity: usize) -> Result<()> {
         // This selected actor eagerly owns the actual PLE queue before any
         // expert cache budget is admitted. Default actors retain their path.
-        match context.ple_closed_queue() {
-            Ok(queue) => result.ple_queue = Some(RefCell::new(queue)),
-            Err(error) => {
-                let primary = driver_error(error);
-                let _ = result.close();
-                return Err(primary);
-            }
-        }
+        self.ple_queue = Some(RefCell::new(context.ple_closed_queue().map_err(driver_error)?));
         // Literal prefill GEMM has one model-lifetime vendor handle, stream and
         // actual 32 MiB workspace. Each producer releases its exclusive loan
         // after completion; a row bank never carries it across attention.
-        match context.native_batch_workspace() {
-            Ok(workspace) => result.native_batch_workspace = Some(RefCell::new(workspace)),
-            Err(error) => {
-                let primary = driver_error(error);
-                let _ = result.close();
-                return Err(primary);
-            }
-        }
+        self.native_batch_workspace = Some(RefCell::new(context.native_batch_workspace().map_err(driver_error)?));
         // Original selected mode17 profile has STRATA_PREFILL_BF16X2 absent.
         // HighOnly is explicit. Hi+Lo is a separately qualified load profile.
-        match if capacity == 64 {
+        let queue = if capacity == 64 {
             context.ple_batch_queue(leleka_cuda_driver::PleBf16Mode::HighOnly)
         } else {
             context.ple_batch_queue_for_prompt(leleka_cuda_driver::PleBf16Mode::HighOnly, capacity)
-        } {
-            Ok(queue) => result.ple_batch_queue = Some(RefCell::new(queue)),
-            Err(error) => {
-                let primary = driver_error(error);
-                let _ = result.close();
-                return Err(primary);
-            }
         }
-        match if capacity == 64 {
+        .map_err(driver_error)?;
+        self.ple_batch_queue = Some(RefCell::new(queue));
+        Ok(())
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn attach_prompt_resources(&mut self, context: &'ctx Context<'ctx>, capacity: usize) -> Result<()> {
+        let resources = if capacity == 64 {
             super::super::super::gdn::prefill_batch::GdnBatchResources::new(
                 context,
                 super::super::super::gdn::prefill_batch::Bf16Profile::HighOnly,
@@ -134,52 +130,29 @@ impl<'ctx> DenseWeightCache<'ctx> {
                 super::super::super::gdn::prefill_batch::Bf16Profile::HighOnly,
                 capacity,
             )
-        } {
-            Ok(resources) => result.gdn_batch_resources = Some(RefCell::new(resources)),
-            Err(primary) => {
-                let _ = result.close();
-                return Err(primary);
-            }
-        }
-        match if capacity == 64 {
+        }?;
+        self.gdn_batch_resources = Some(RefCell::new(resources));
+        let owner = if capacity == 64 {
             context.qsa_native_batch_workspace(leleka_cuda_driver::QsaNativePacking::HighOnly)
         } else {
             context.qsa_native_batch_workspace_for_prompt(leleka_cuda_driver::QsaNativePacking::HighOnly, capacity)
-        } {
-            Ok(owner) => result.qsa_native_workspace = Some(RefCell::new(owner)),
-            Err(error) => {
-                let primary = driver_error(error);
-                let _ = result.close();
-                return Err(primary);
-            }
         }
-        match if capacity == 64 {
-            super::super::super::qsa_native_resources::NativeQsaResources::new(context, result.mirror_failed.clone())
+        .map_err(driver_error)?;
+        self.qsa_native_workspace = Some(RefCell::new(owner));
+        let owner = if capacity == 64 {
+            super::super::super::qsa_native_resources::NativeQsaResources::new(context, self.mirror_failed.clone())
         } else {
             super::super::super::qsa_native_resources::NativeQsaResources::new_for_prompt(
                 context,
-                result.mirror_failed.clone(),
+                self.mirror_failed.clone(),
                 capacity,
             )
-        } {
-            Ok(owner) => result.native_qsa = Some(RefCell::new(owner)),
-            Err(primary) => {
-                let _ = result.close();
-                return Err(primary);
-            }
-        }
+        }?;
+        self.native_qsa = Some(RefCell::new(owner));
         // The selected native target and verification journal share one actual
         // closed fused program owner, charged before any routed PrefixPlan.
-        match context.gdn_fused_t1() {
-            Ok(owner) => result.native_gdn_fused = Some(Rc::new(RefCell::new(owner))),
-            Err(error) => {
-                let primary = driver_error(error);
-                let _ = result.close();
-                return Err(primary);
-            }
-        }
-        // Actual scratch, mapped/canonical KV ledger and exact64 banks are eager before routed PrefixPlan.
-        Ok(result)
+        self.native_gdn_fused = Some(Rc::new(RefCell::new(context.gdn_fused_t1().map_err(driver_error)?)));
+        Ok(())
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in super::super::super) fn native_qsa(

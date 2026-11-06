@@ -130,6 +130,91 @@ fn descriptor(
     }
     Ok(())
 }
+fn check_qsa_topology(a: &Qwen4ExpArtifact) -> InputResult<()> {
+    let t = a.topology();
+    if (
+        t.block_count(),
+        t.embedding_length(),
+        t.attention_head_count(),
+        t.attention_head_count_kv(),
+        t.attention_key_length(),
+        t.attention_value_length(),
+        t.rope_dimension_count(),
+        t.indexer_head_count(),
+        t.indexer_key_length(),
+        t.indexer_top_k(),
+        t.context_length(),
+    ) != (48, 2560, 24, 2, 256, 256, 64, 4, 128, 2048, 262144)
+        || t.rope_frequency_base() != 10_000_000.0
+        || !t.rms_epsilon().is_finite()
+        || (t.rms_epsilon() - 1.0e-6).abs() > 1.0e-12
+    {
+        return Err(E::Metadata);
+    }
+    Ok(())
+}
+fn qsa_role(layer: u8, role: LayerRole) -> TensorRole {
+    TensorRole::Layer { layer, role }
+}
+fn admit_qsa_matrices(a: &mut Qwen4ExpArtifact, layer8: u8) -> InputResult<[Matrix; 6]> {
+    let definitions = [
+        (QsaMatrixRole::Q, LayerRole::AttnQ, 2560, 12288),
+        (QsaMatrixRole::K, LayerRole::AttnK, 2560, 512),
+        (QsaMatrixRole::V, LayerRole::AttnV, 2560, 512),
+        (QsaMatrixRole::IndexQ, LayerRole::IndexerQProj, 2560, 512),
+        (QsaMatrixRole::IndexK, LayerRole::IndexerKProj, 2560, 128),
+        (QsaMatrixRole::Out, LayerRole::AttnOutput, 6144, 2560),
+    ];
+    let mut matrices = [Matrix { role: qsa_role(layer8, LayerRole::AttnQ), kind: 0, columns: 0, rows: 0 }; 6];
+    for (r, l, c, n) in definitions {
+        let tensor = a.tensor(qsa_role(layer8, l)).map_err(|_| E::Geometry)?;
+        descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), r, c, n)?;
+        matrices[index(r)] = Matrix { role: qsa_role(layer8, l), kind: tensor.kind(), columns: c, rows: n };
+    }
+    Ok(matrices)
+}
+fn read_qsa_norms(a: &mut Qwen4ExpArtifact, layer8: u8) -> InputResult<[Box<[f32]>; 4]> {
+    let norms = [
+        (LayerRole::AttnQNorm, 256),
+        (LayerRole::AttnKNorm, 256),
+        (LayerRole::IndexerQNorm, 128),
+        (LayerRole::IndexerKNorm, 128),
+    ];
+    for (r, n) in norms {
+        let tensor = a.tensor(qsa_role(layer8, r)).map_err(|_| E::Geometry)?;
+        if tensor.kind() != 0 || tensor.dimensions() != [n as u64] || tensor.byte_length() != n as u64 * 4 {
+            return Err(E::Geometry);
+        }
+    }
+    let q = read_norm(a, qsa_role(layer8, norms[0].0), 256)?;
+    let k = read_norm(a, qsa_role(layer8, norms[1].0), 256)?;
+    let iq = read_norm(a, qsa_role(layer8, norms[2].0), 128)?;
+    let ik = read_norm(a, qsa_role(layer8, norms[3].0), 128)?;
+    Ok([q, k, iq, ik])
+}
+fn stream_qsa_rows(
+    a: &mut Qwen4ExpArtifact,
+    m: Matrix,
+    first: usize,
+    count: usize,
+    row: usize,
+) -> InputResult<Vec<u8>> {
+    let limit = row.checked_mul(count).ok_or(E::Geometry)?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
+    a.stream_rows(m.role, first as u64, count as u64, |chunk| {
+        if bytes.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        bytes.extend_from_slice(chunk);
+        Ok(())
+    })
+    .map_err(|_| E::Read)?;
+    if bytes.len() != limit {
+        return Err(E::Read);
+    }
+    Ok(bytes)
+}
 impl ModelBinding {
     pub(crate) fn qsa_weights(&self, layer: u32) -> InputResult<QsaWeights> {
         let bound = self.ordered_layers().get(layer as usize).ok_or(E::Range)?;
@@ -137,59 +222,11 @@ impl ModelBinding {
             return Err(E::Geometry);
         }
         let mut a = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
-        let t = a.topology();
-        if (
-            t.block_count(),
-            t.embedding_length(),
-            t.attention_head_count(),
-            t.attention_head_count_kv(),
-            t.attention_key_length(),
-            t.attention_value_length(),
-            t.rope_dimension_count(),
-            t.indexer_head_count(),
-            t.indexer_key_length(),
-            t.indexer_top_k(),
-            t.context_length(),
-        ) != (48, 2560, 24, 2, 256, 256, 64, 4, 128, 2048, 262144)
-            || t.rope_frequency_base() != 10_000_000.0
-            || !t.rms_epsilon().is_finite()
-            || (t.rms_epsilon() - 1.0e-6).abs() > 1.0e-12
-        {
-            return Err(E::Metadata);
-        }
+        check_qsa_topology(&a)?;
         let layer8 = u8::try_from(layer).map_err(|_| E::Range)?;
-        let role = |role| TensorRole::Layer { layer: layer8, role };
-        let definitions = [
-            (QsaMatrixRole::Q, LayerRole::AttnQ, 2560, 12288),
-            (QsaMatrixRole::K, LayerRole::AttnK, 2560, 512),
-            (QsaMatrixRole::V, LayerRole::AttnV, 2560, 512),
-            (QsaMatrixRole::IndexQ, LayerRole::IndexerQProj, 2560, 512),
-            (QsaMatrixRole::IndexK, LayerRole::IndexerKProj, 2560, 128),
-            (QsaMatrixRole::Out, LayerRole::AttnOutput, 6144, 2560),
-        ];
-        let mut matrices = [Matrix { role: role(LayerRole::AttnQ), kind: 0, columns: 0, rows: 0 }; 6];
-        for (r, l, c, n) in definitions {
-            let tensor = a.tensor(role(l)).map_err(|_| E::Geometry)?;
-            descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), r, c, n)?;
-            matrices[index(r)] = Matrix { role: role(l), kind: tensor.kind(), columns: c, rows: n };
-        }
-        let norms = [
-            (LayerRole::AttnQNorm, 256),
-            (LayerRole::AttnKNorm, 256),
-            (LayerRole::IndexerQNorm, 128),
-            (LayerRole::IndexerKNorm, 128),
-        ];
-        for (r, n) in norms {
-            let tensor = a.tensor(role(r)).map_err(|_| E::Geometry)?;
-            if tensor.kind() != 0 || tensor.dimensions() != [n as u64] || tensor.byte_length() != n as u64 * 4 {
-                return Err(E::Geometry);
-            }
-        }
-        let q = read_norm(&mut a, role(norms[0].0), 256)?;
-        let k = read_norm(&mut a, role(norms[1].0), 256)?;
-        let iq = read_norm(&mut a, role(norms[2].0), 128)?;
-        let ik = read_norm(&mut a, role(norms[3].0), 128)?;
-        Ok(QsaWeights { binding: self.identity(), layer, matrices, norms: [q, k, iq, ik] })
+        let matrices = admit_qsa_matrices(&mut a, layer8)?;
+        let norms = read_qsa_norms(&mut a, layer8)?;
+        Ok(QsaWeights { binding: self.identity(), layer, matrices, norms })
     }
     pub(crate) fn qsa_matrix_block(
         &self,
@@ -212,20 +249,7 @@ impl ModelBinding {
         }
         descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), role, m.columns, m.rows)?;
         let row = super::decode::row_bytes(m.kind, m.columns)?;
-        let limit = row.checked_mul(count).ok_or(E::Geometry)?;
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
-        a.stream_rows(m.role, first as u64, count as u64, |chunk| {
-            if bytes.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
-                return Err(std::io::ErrorKind::InvalidData.into());
-            }
-            bytes.extend_from_slice(chunk);
-            Ok(())
-        })
-        .map_err(|_| E::Read)?;
-        if bytes.len() != limit {
-            return Err(E::Read);
-        }
+        let bytes = stream_qsa_rows(&mut a, m, first, count, row)?;
         for packed in bytes.chunks_exact(row) {
             let _finite = super::decode::row(m.kind, packed, m.columns)?;
         }

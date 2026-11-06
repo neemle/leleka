@@ -91,39 +91,8 @@ impl ModelBinding {
             )?;
         }
 
-        let row_blocks =
-            OUTPUT_COLUMNS.checked_div(256).filter(|&blocks| blocks != 0).ok_or(InputBindingError::Geometry)?;
-        let row_bytes = row_blocks.checked_mul(210).ok_or(InputBindingError::Geometry)?;
-        if row_bytes != OUTPUT_ROW_BYTES
-            || row_bytes.checked_mul(OUTPUT_ROWS).filter(|&total| total == OUTPUT_WEIGHT_BYTES).is_none()
-        {
-            return Err(InputBindingError::Geometry);
-        }
-
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(OUTPUT_WEIGHT_BYTES).map_err(|_| InputBindingError::Allocation)?;
-        for row in 0..OUTPUT_ROWS {
-            let row_start = bytes.len();
-            artifact
-                .stream_row(TensorRole::Global(GlobalRole::Output), row as u64, |chunk| {
-                    let next = bytes
-                        .len()
-                        .checked_add(chunk.len())
-                        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
-                    if next > OUTPUT_WEIGHT_BYTES || next - row_start > row_bytes {
-                        return Err(io::Error::from(io::ErrorKind::InvalidData));
-                    }
-                    bytes.extend_from_slice(chunk);
-                    Ok(())
-                })
-                .map_err(|_| InputBindingError::Read)?;
-            if bytes.len() - row_start != row_bytes {
-                return Err(InputBindingError::Read);
-            }
-        }
-        if bytes.len() != OUTPUT_WEIGHT_BYTES {
-            return Err(InputBindingError::Read);
-        }
+        check_output_row_geometry()?;
+        let bytes = stream_output_rows(&mut artifact)?;
 
         Ok(OutputWeights {
             binding: self.identity(),
@@ -133,6 +102,45 @@ impl ModelBinding {
             bytes: bytes.into_boxed_slice(),
         })
     }
+}
+
+fn check_output_row_geometry() -> InputResult<()> {
+    let row_blocks =
+        OUTPUT_COLUMNS.checked_div(256).filter(|&blocks| blocks != 0).ok_or(InputBindingError::Geometry)?;
+    let row_bytes = row_blocks.checked_mul(210).ok_or(InputBindingError::Geometry)?;
+    if row_bytes != OUTPUT_ROW_BYTES
+        || row_bytes.checked_mul(OUTPUT_ROWS).filter(|&total| total == OUTPUT_WEIGHT_BYTES).is_none()
+    {
+        return Err(InputBindingError::Geometry);
+    }
+    Ok(())
+}
+
+fn stream_output_rows(artifact: &mut super::Qwen4ExpArtifact) -> InputResult<Vec<u8>> {
+    let row_bytes = OUTPUT_ROW_BYTES;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(OUTPUT_WEIGHT_BYTES).map_err(|_| InputBindingError::Allocation)?;
+    for row in 0..OUTPUT_ROWS {
+        let row_start = bytes.len();
+        artifact
+            .stream_row(TensorRole::Global(GlobalRole::Output), row as u64, |chunk| {
+                let next =
+                    bytes.len().checked_add(chunk.len()).ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
+                if next > OUTPUT_WEIGHT_BYTES || next - row_start > row_bytes {
+                    return Err(io::Error::from(io::ErrorKind::InvalidData));
+                }
+                bytes.extend_from_slice(chunk);
+                Ok(())
+            })
+            .map_err(|_| InputBindingError::Read)?;
+        if bytes.len() - row_start != row_bytes {
+            return Err(InputBindingError::Read);
+        }
+    }
+    if bytes.len() != OUTPUT_WEIGHT_BYTES {
+        return Err(InputBindingError::Read);
+    }
+    Ok(bytes)
 }
 
 #[cfg(test)]

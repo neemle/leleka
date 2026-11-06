@@ -138,6 +138,41 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
         gamma.try_into().map_err(|_| Error::InvalidDimension)
     }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn verify_gdn_projections<'a>(
+        &'a self,
+        binding: &ModelBinding,
+        layer: u32,
+    ) -> Result<OriginalVerifyGdnProjections<'a, 'ctx>> {
+        let resident = self.gdn(binding, layer)?;
+        let matrix = |role| -> Result<OriginalVerifyNativeMatrix<'a, 'ctx>> {
+            let (buffer, kind) = self.gdn_matrix(resident, role)?;
+            Ok(OriginalVerifyNativeMatrix { kind: gdn_native_type(kind)?, buffer })
+        };
+        Ok(OriginalVerifyGdnProjections {
+            qkv: matrix(GdnMatrixRole::Qkv)?,
+            gate: matrix(GdnMatrixRole::Z)?,
+            out: matrix(GdnMatrixRole::Out)?,
+        })
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn verify_qsa_projections<'a>(
+        &'a self,
+        binding: &ModelBinding,
+        layer: u32,
+    ) -> Result<OriginalVerifyQsaProjections<'a, 'ctx>> {
+        let resident = self.qsa(binding, layer)?;
+        let matrix = |role| -> Result<OriginalVerifyNativeMatrix<'a, 'ctx>> {
+            let (buffer, kind) = self.qsa_matrix(resident, role)?;
+            Ok(OriginalVerifyNativeMatrix { kind: qsa_native_type(kind)?, buffer })
+        };
+        Ok(OriginalVerifyQsaProjections {
+            k: matrix(QsaMatrixRole::K)?,
+            v: matrix(QsaMatrixRole::V)?,
+            q: matrix(QsaMatrixRole::Q)?,
+            out: matrix(QsaMatrixRole::Out)?,
+        })
+    }
     /// The native-format (GGUF block) MMVQ projection matrices of the 36 GDN and 12 QSA
     /// layers for the literal Verifier window: the cache's own allocations, borrowed.
     /// A matrix the cache holds as BF16 has no native MMVQ owner and is refused.
@@ -148,57 +183,14 @@ impl<'ctx> DenseWeightCache<'ctx> {
         geometry: &OriginalVerifyGeometry,
     ) -> Result<OriginalVerifyProjBinding<'a, 'ctx>> {
         self.check(binding)?;
-        let gdn_type = |kind: GdnMatrixKind| -> Result<u32> {
-            match kind {
-                GdnMatrixKind::Q8_0 => Ok(8),
-                GdnMatrixKind::Q4K => Ok(12),
-                GdnMatrixKind::Q5K => Ok(13),
-                GdnMatrixKind::Q6K => Ok(14),
-                GdnMatrixKind::Iq4Nl => Ok(20),
-                GdnMatrixKind::Iq4Xs => Ok(23),
-                GdnMatrixKind::Bf16 => Err(Error::Unsupported(super::super::super::contract::Stage::Gdn)),
-            }
-        };
-        let qsa_type = |kind: QsaMatrixKind| -> Result<u32> {
-            match kind {
-                QsaMatrixKind::Q4K => Ok(12),
-                QsaMatrixKind::Q5K => Ok(13),
-                QsaMatrixKind::Q6K => Ok(14),
-                QsaMatrixKind::Iq4Xs => Ok(23),
-                QsaMatrixKind::Bf16 => Err(Error::Unsupported(super::super::super::contract::Stage::QsaAttention)),
-            }
-        };
         let mut gdn = Vec::new();
         let mut qsa = Vec::new();
         gdn.try_reserve_exact(36).map_err(|_| Error::InputAllocation)?;
         qsa.try_reserve_exact(12).map_err(|_| Error::InputAllocation)?;
         for layer in binding.ordered_layers() {
             match layer.kind() {
-                BoundLayerKind::Gdn => {
-                    let resident = self.gdn(binding, layer.index())?;
-                    let mut matrix = |role| -> Result<OriginalVerifyNativeMatrix<'_, 'ctx>> {
-                        let (buffer, kind) = self.gdn_matrix(resident, role)?;
-                        Ok(OriginalVerifyNativeMatrix { kind: gdn_type(kind)?, buffer })
-                    };
-                    gdn.push(OriginalVerifyGdnProjections {
-                        qkv: matrix(GdnMatrixRole::Qkv)?,
-                        gate: matrix(GdnMatrixRole::Z)?,
-                        out: matrix(GdnMatrixRole::Out)?,
-                    });
-                }
-                BoundLayerKind::Qsa => {
-                    let resident = self.qsa(binding, layer.index())?;
-                    let mut matrix = |role| -> Result<OriginalVerifyNativeMatrix<'_, 'ctx>> {
-                        let (buffer, kind) = self.qsa_matrix(resident, role)?;
-                        Ok(OriginalVerifyNativeMatrix { kind: qsa_type(kind)?, buffer })
-                    };
-                    qsa.push(OriginalVerifyQsaProjections {
-                        k: matrix(QsaMatrixRole::K)?,
-                        v: matrix(QsaMatrixRole::V)?,
-                        q: matrix(QsaMatrixRole::Q)?,
-                        out: matrix(QsaMatrixRole::Out)?,
-                    });
-                }
+                BoundLayerKind::Gdn => gdn.push(self.verify_gdn_projections(binding, layer.index())?),
+                BoundLayerKind::Qsa => qsa.push(self.verify_qsa_projections(binding, layer.index())?),
             }
         }
         OriginalVerifyProjBinding::new(self.context, geometry, gdn, qsa).map_err(driver_error)
@@ -232,5 +224,29 @@ impl<'ctx> DenseWeightCache<'ctx> {
             self.buffer(entry.norms[2])?,
             self.buffer(entry.norms[3])?,
         ])
+    }
+}
+
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn gdn_native_type(kind: GdnMatrixKind) -> Result<u32> {
+    match kind {
+        GdnMatrixKind::Q8_0 => Ok(8),
+        GdnMatrixKind::Q4K => Ok(12),
+        GdnMatrixKind::Q5K => Ok(13),
+        GdnMatrixKind::Q6K => Ok(14),
+        GdnMatrixKind::Iq4Nl => Ok(20),
+        GdnMatrixKind::Iq4Xs => Ok(23),
+        GdnMatrixKind::Bf16 => Err(Error::Unsupported(super::super::super::contract::Stage::Gdn)),
+    }
+}
+
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn qsa_native_type(kind: QsaMatrixKind) -> Result<u32> {
+    match kind {
+        QsaMatrixKind::Q4K => Ok(12),
+        QsaMatrixKind::Q5K => Ok(13),
+        QsaMatrixKind::Q6K => Ok(14),
+        QsaMatrixKind::Iq4Xs => Ok(23),
+        QsaMatrixKind::Bf16 => Err(Error::Unsupported(super::super::super::contract::Stage::QsaAttention)),
     }
 }

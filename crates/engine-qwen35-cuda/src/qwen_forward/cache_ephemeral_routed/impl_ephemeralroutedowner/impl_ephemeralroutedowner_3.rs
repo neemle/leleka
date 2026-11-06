@@ -4,6 +4,30 @@
 use super::*;
 
 impl<'ctx> EphemeralRoutedOwner<'ctx> {
+    fn loan_completed(
+        &mut self,
+        slot: usize,
+        fresh: &[MoeWeightDescriptor; 3],
+    ) -> Result<([MoeWeightDescriptor; 3], Buffers<'ctx>)> {
+        let Slot::Completed { keys, .. } = &self.slots[slot] else {
+            return Err(Error::IdentityMismatch);
+        };
+        if keys != fresh {
+            return Err(Error::IdentityMismatch);
+        }
+        let previous = std::mem::replace(&mut self.slots[slot], Slot::InUse);
+        let Slot::Completed { keys, buffers } = previous else {
+            return Err(Error::IdentityMismatch);
+        };
+        Ok((keys, buffers))
+    }
+    pub(in super::super) fn borrow_triplet<'b>(buffers: &'b Buffers<'ctx>) -> Result<[&'b DeviceBuffer<'ctx>; 3]> {
+        Ok([
+            buffers[0].as_ref().ok_or(Error::IdentityMismatch)?,
+            buffers[1].as_ref().ok_or(Error::IdentityMismatch)?,
+            buffers[2].as_ref().ok_or(Error::IdentityMismatch)?,
+        ])
+    }
     pub(in super::super) fn with_triplet_inner<'source, 'group, T>(
         &mut self,
         slot: usize,
@@ -18,23 +42,9 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
     ) -> Result<T> {
         self.validate_slot(binding, slot)?;
         let fresh = Self::keys(binding, source, member)?;
-        let Slot::Completed { keys, .. } = &self.slots[slot] else {
-            return Err(Error::IdentityMismatch);
-        };
-        if *keys != fresh {
-            return Err(Error::IdentityMismatch);
-        }
-        let previous = std::mem::replace(&mut self.slots[slot], Slot::InUse);
-        let Slot::Completed { keys, buffers } = previous else {
-            return Err(Error::IdentityMismatch);
-        };
+        let (keys, buffers) = self.loan_completed(slot, &fresh)?;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let whole = [
-                buffers[0].as_ref().ok_or(Error::IdentityMismatch)?,
-                buffers[1].as_ref().ok_or(Error::IdentityMismatch)?,
-                buffers[2].as_ref().ok_or(Error::IdentityMismatch)?,
-            ];
-            consume(whole, keys, source)
+            consume(Self::borrow_triplet(&buffers)?, keys, source)
         }));
         // The caller explicitly finishes at its packet/current-row boundary.
         // The enclosing genuine with_moe_routed_source rejects success without
@@ -77,6 +87,23 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
             Err(primary) => self.fail(primary),
         }
     }
+    fn drain_pending(
+        &mut self,
+        index: usize,
+        keys: [MoeWeightDescriptor; 3],
+        copy: PendingOwnedCopy<'ctx>,
+    ) -> Result<()> {
+        let receipt = copy.wait().map_err(driver_error)?;
+        if receipt.len() != 3 {
+            return Err(Error::IdentityMismatch);
+        }
+        let (buffers, valid) = Self::unpack_pairs(receipt.into_pairs(), &keys);
+        self.slots[index] = Slot::Idle { layer: Some(keys[0].layer), buffers };
+        if !valid {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
     pub(in super::super) fn drain_inner(&mut self) -> Result<()> {
         if let Some(mapped) = &mut self.mapped {
             return mapped.drain();
@@ -87,27 +114,7 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
                 Slot::Idle { layer, buffers } => (layer, buffers),
                 Slot::Completed { keys, buffers } => (Some(keys[0].layer), buffers),
                 Slot::Pending { keys, copy, .. } => {
-                    let receipt = copy.wait().map_err(driver_error)?;
-                    if receipt.len() != 3 {
-                        return Err(Error::IdentityMismatch);
-                    }
-                    let mut pairs = receipt.into_pairs();
-                    let mut buffers = std::array::from_fn(|_| None);
-                    let mut valid = true;
-                    for (role, buffer) in buffers.iter_mut().enumerate() {
-                        if let Some((device, source)) = pairs[role].take() {
-                            valid &= device.len() == keys[role].bytes && source.len() == keys[role].bytes;
-                            *buffer = Some(device);
-                            drop(source);
-                        } else {
-                            valid = false;
-                        }
-                    }
-                    valid &= !pairs.iter().any(Option::is_some);
-                    self.slots[index] = Slot::Idle { layer: Some(keys[0].layer), buffers };
-                    if !valid {
-                        return Err(Error::IdentityMismatch);
-                    }
+                    self.drain_pending(index, keys, copy)?;
                     continue;
                 }
                 Slot::InUse => return Err(Error::IdentityMismatch),

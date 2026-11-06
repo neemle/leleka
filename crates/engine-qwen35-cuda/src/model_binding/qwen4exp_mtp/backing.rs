@@ -161,6 +161,15 @@ fn verify(file: &mut File, bytes: u64, pin: &str) -> InputResult<()> {
     buffer.try_reserve_exact(SCRATCH).map_err(|_| InputBindingError::Allocation)?;
     buffer.resize(SCRATCH, 0);
     file.seek(SeekFrom::Start(0)).map_err(|_| InputBindingError::Read)?;
+    let actual = hash_exact(file, bytes, &mut buffer)?;
+    let expected = decode_pin(pin)?;
+    if actual != expected {
+        return Err(InputBindingError::Metadata);
+    }
+    file.seek(SeekFrom::Start(0)).map_err(|_| InputBindingError::Read)?;
+    Ok(())
+}
+fn hash_exact(file: &mut File, bytes: u64, buffer: &mut [u8]) -> InputResult<[u8; 32]> {
     let mut hasher = Sha256::new();
     let mut remaining = bytes;
     while remaining != 0 {
@@ -172,7 +181,9 @@ fn verify(file: &mut File, bytes: u64, pin: &str) -> InputResult<()> {
     if file.read(&mut buffer[..1]).map_err(|_| InputBindingError::Read)? != 0 {
         return Err(InputBindingError::Range);
     }
-    let actual: [u8; 32] = hasher.finalize().into();
+    Ok(hasher.finalize().into())
+}
+fn decode_pin(pin: &str) -> InputResult<[u8; 32]> {
     let mut expected = [0u8; 32];
     if pin.len() != 64 {
         return Err(InputBindingError::Metadata);
@@ -180,11 +191,7 @@ fn verify(file: &mut File, bytes: u64, pin: &str) -> InputResult<()> {
     for (i, byte) in expected.iter_mut().enumerate() {
         *byte = u8::from_str_radix(&pin[i * 2..i * 2 + 2], 16).map_err(|_| InputBindingError::Metadata)?;
     }
-    if actual != expected {
-        return Err(InputBindingError::Metadata);
-    }
-    file.seek(SeekFrom::Start(0)).map_err(|_| InputBindingError::Read)?;
-    Ok(())
+    Ok(expected)
 }
 
 #[cfg(test)]

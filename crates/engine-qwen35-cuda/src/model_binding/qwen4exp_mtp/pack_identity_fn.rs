@@ -36,62 +36,94 @@ pub(crate) fn rt_dense_name(role: MtpRole) -> Option<&'static str> {
 pub(crate) fn rt_dense_shape(role: MtpRole) -> Option<(MtpKind, usize, usize)> {
     DESCRIPTORS.iter().find(|d| d.role == role).and_then(|d| d.dense).map(|d| (d.kind, d.rows, d.columns))
 }
+struct IndexLine<'a> {
+    name: &'a str,
+    kind: &'a str,
+    rows: u64,
+    columns: u64,
+    offset: u64,
+    bytes: u64,
+}
+
+fn parse_index_line(line: &str) -> InputResult<IndexLine<'_>> {
+    let mut fields = line.split_ascii_whitespace();
+    let name = fields.next().ok_or(InputBindingError::Metadata)?;
+    let kind = fields.next().ok_or(InputBindingError::Metadata)?;
+    let mut number = || -> InputResult<u64> {
+        let s = fields.next().ok_or(InputBindingError::Metadata)?;
+        if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(InputBindingError::Metadata);
+        }
+        s.parse().map_err(|_| InputBindingError::Range)
+    };
+    let rows = number()?;
+    let columns = number()?;
+    let offset = number()?;
+    let bytes = number()?;
+    if fields.next().is_some() {
+        return Err(InputBindingError::Metadata);
+    }
+    Ok(IndexLine { name, kind, rows, columns, offset, bytes })
+}
+
+fn index_kind_name(kind: MtpKind) -> InputResult<&'static str> {
+    match kind {
+        MtpKind::Q8_0 => Ok("q8_0"),
+        MtpKind::Bf16 => Ok("bf16"),
+        MtpKind::F32 => Ok("f32"),
+        MtpKind::Q2_0 => Err(InputBindingError::Metadata),
+    }
+}
+
+fn dense_line_matches(line: &IndexLine<'_>, dense: &Dense, expected_kind: &str) -> bool {
+    line.kind == expected_kind
+        && line.rows == dense.rows as u64
+        && line.columns == dense.columns as u64
+        && line.offset == dense.offset
+        && line.bytes == dense.bytes
+}
+
+struct IndexScan {
+    seen: [bool; 31],
+    spans: [(u64, u64); 29],
+    count: usize,
+}
+
+impl IndexScan {
+    fn accept(&mut self, line: &IndexLine<'_>) -> InputResult<()> {
+        let index = DESCRIPTORS.iter().position(|d| d.name == line.name).ok_or(InputBindingError::Metadata)?;
+        let dense = DESCRIPTORS[index].dense.ok_or(InputBindingError::Metadata)?;
+        let expected_kind = index_kind_name(dense.kind)?;
+        let end = line.offset.checked_add(line.bytes).ok_or(InputBindingError::Range)?;
+        if self.seen[index] || !dense_line_matches(line, &dense, expected_kind) || !self.fits(line.offset, end) {
+            return Err(InputBindingError::Metadata);
+        }
+        self.spans[self.count] = (line.offset, end);
+        self.count += 1;
+        self.seen[index] = true;
+        Ok(())
+    }
+    fn fits(&self, offset: u64, end: u64) -> bool {
+        offset % 256 == 0
+            && end <= DENSE_BYTES
+            && self.count != self.spans.len()
+            && !self.spans[..self.count].iter().any(|&(a, b)| offset < b && a < end)
+    }
+}
+
 impl MtpIndex {
     pub(super) fn inspect(bytes: &[u8]) -> InputResult<Self> {
         if bytes.is_empty() || bytes.len() > INDEX_LIMIT || !bytes.is_ascii() {
             return Err(InputBindingError::Metadata);
         }
         let text = std::str::from_utf8(bytes).map_err(|_| InputBindingError::Metadata)?;
-        let mut seen = [false; 31];
-        let mut spans = [(0u64, 0u64); 29];
-        let mut count = 0;
+        let mut scan = IndexScan { seen: [false; 31], spans: [(0u64, 0u64); 29], count: 0 };
         for line in text.lines() {
-            let mut fields = line.split_ascii_whitespace();
-            let name = fields.next().ok_or(InputBindingError::Metadata)?;
-            let kind = fields.next().ok_or(InputBindingError::Metadata)?;
-            let mut number = || -> InputResult<u64> {
-                let s = fields.next().ok_or(InputBindingError::Metadata)?;
-                if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(InputBindingError::Metadata);
-                }
-                s.parse().map_err(|_| InputBindingError::Range)
-            };
-            let rows = number()?;
-            let columns = number()?;
-            let offset = number()?;
-            let bytes = number()?;
-            if fields.next().is_some() {
-                return Err(InputBindingError::Metadata);
-            }
-            let index = DESCRIPTORS.iter().position(|d| d.name == name).ok_or(InputBindingError::Metadata)?;
-            let dense = DESCRIPTORS[index].dense.ok_or(InputBindingError::Metadata)?;
-            let expected_kind = match dense.kind {
-                MtpKind::Q8_0 => "q8_0",
-                MtpKind::Bf16 => "bf16",
-                MtpKind::F32 => "f32",
-                MtpKind::Q2_0 => return Err(InputBindingError::Metadata),
-            };
-            let end = offset.checked_add(bytes).ok_or(InputBindingError::Range)?;
-            if seen[index]
-                || kind != expected_kind
-                || rows != dense.rows as u64
-                || columns != dense.columns as u64
-                || offset != dense.offset
-                || bytes != dense.bytes
-                || offset % 256 != 0
-                || end > DENSE_BYTES
-                || count == spans.len()
-                || spans[..count].iter().any(|&(a, b)| offset < b && a < end)
-            {
-                return Err(InputBindingError::Metadata);
-            }
-            spans[count] = (offset, end);
-            count += 1;
-            seen[index] = true;
+            scan.accept(&parse_index_line(line)?)?;
         }
-        if count != 29
-            || DESCRIPTORS.iter().enumerate().any(|(i, d)| d.dense.is_some() != seen[i])
-            || spans.iter().map(|s| s.1).max() != Some(DENSE_BYTES)
+        if scan.count != 29
+            || DESCRIPTORS.iter().enumerate().any(|(i, d)| d.dense.is_some() != scan.seen[i])
+            || scan.spans.iter().map(|s| s.1).max() != Some(DENSE_BYTES)
         {
             return Err(InputBindingError::Metadata);
         }

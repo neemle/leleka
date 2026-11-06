@@ -3,6 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Host payloads taken out of the source blocks, with the pair vector reserved for the copy.
+struct DetachedPayloads<'ctx> {
+    pairs: Vec<(DeviceBuffer<'ctx>, Vec<u8>)>,
+    bytes: [Option<Vec<u8>>; 3],
+    host_bytes: usize,
+}
+
 impl<'ctx> EphemeralRoutedOwner<'ctx> {
     pub(in super::super) fn stage_inner(
         &mut self,
@@ -13,6 +20,23 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
     ) -> Result<()> {
         self.validate_slot(binding, slot)?;
         let keys = Self::keys(binding, source, member)?;
+        let pair_metadata = self.admit_stage(slot, &keys)?;
+        self.install_idle_buffers(slot, &keys)?;
+        let mut blocks = self.read_stage_blocks(source, member, &keys, pair_metadata)?;
+        let detached = Self::detach_payloads(&mut blocks)?;
+        if self.host_bytes()?.checked_add(detached.host_bytes).ok_or(Error::Overflow)? > HOST_LIMIT {
+            return Err(Error::InputAllocation);
+        }
+        self.enqueue_stage(slot, keys, detached)
+    }
+    fn fixed_preparation() -> usize {
+        std::mem::size_of::<[Option<MoeExpertBlock>; 3]>()
+            + std::mem::size_of::<[Option<Vec<u8>>; 3]>()
+            + std::mem::size_of::<Vec<(DeviceBuffer<'ctx>, Vec<u8>)>>()
+            + std::mem::size_of::<[MoeWeightDescriptor; 3]>()
+    }
+    /// Key extents, slot state and the host peak; returns the pair metadata bytes.
+    fn admit_stage(&self, slot: usize, keys: &[MoeWeightDescriptor; 3]) -> Result<usize> {
         for (key, &maximum) in keys.iter().zip(&self.maximum) {
             if key.bytes > maximum {
                 return Err(Error::InputAllocation);
@@ -24,13 +48,9 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
         let raw = keys.iter().try_fold(0usize, |n, k| n.checked_add(k.bytes).ok_or(Error::Overflow))?;
         // The complete current role Boxes, any transient read/copy and all old
         // pending Vec capacities coexist. No assumption that payload==capacity.
-        let fixed_preparation = std::mem::size_of::<[Option<MoeExpertBlock>; 3]>()
-            + std::mem::size_of::<[Option<Vec<u8>>; 3]>()
-            + std::mem::size_of::<Vec<(DeviceBuffer<'ctx>, Vec<u8>)>>()
-            + std::mem::size_of::<[MoeWeightDescriptor; 3]>();
         let pair_metadata = 3usize
             .checked_mul(std::mem::size_of::<(DeviceBuffer<'ctx>, Vec<u8>)>())
-            .and_then(|n| n.checked_add(fixed_preparation))
+            .and_then(|n| n.checked_add(Self::fixed_preparation()))
             .ok_or(Error::Overflow)?;
         let peak = self
             .host_bytes()?
@@ -40,26 +60,39 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
         if peak > HOST_LIMIT {
             return Err(Error::InputAllocation);
         }
+        Ok(pair_metadata)
+    }
+    /// Reuses exact-size whole owners, allocates the rest and reinstalls them as Idle.
+    fn install_idle_buffers(&mut self, slot: usize, keys: &[MoeWeightDescriptor; 3]) -> Result<()> {
         let previous = std::mem::replace(&mut self.slots[slot], Slot::InUse);
         let Slot::Idle { layer: _, mut buffers } = previous else {
             return Err(Error::IdentityMismatch);
         };
-        let exact = buffers.iter().zip(&keys).all(|(b, k)| b.as_ref().is_some_and(|b| b.len() == k.bytes));
+        let exact = buffers.iter().zip(keys).all(|(b, k)| b.as_ref().is_some_and(|b| b.len() == k.bytes));
         if !exact {
             close_buffers(&mut buffers)?;
         }
         // Exact-size whole owners may be reused after complete overwrite even across layers; never pass padded views.
-        let extra = buffers.iter().zip(&keys).try_fold(0usize, |n, (buffer, key)| {
+        let extra = buffers.iter().zip(keys).try_fold(0usize, |n, (buffer, key)| {
             n.checked_add(if buffer.is_none() { key.bytes } else { 0 }).ok_or(Error::Overflow)
         })?;
         Self::room(self.context, extra)?;
-        for (buffer, key) in buffers.iter_mut().zip(&keys) {
+        for (buffer, key) in buffers.iter_mut().zip(keys) {
             if buffer.is_none() {
                 *buffer = Some(self.context.allocate(key.bytes).map_err(driver_error)?);
             }
         }
         // Install actual owners so any subsequent refusal drains both slots.
         self.slots[slot] = Slot::Idle { layer: Some(keys[0].layer), buffers };
+        Ok(())
+    }
+    fn read_stage_blocks(
+        &self,
+        source: &mut MoeRoutedSourceScope<'_, '_>,
+        member: usize,
+        keys: &[MoeWeightDescriptor; 3],
+        pair_metadata: usize,
+    ) -> Result<[Option<MoeExpertBlock>; 3]> {
         let mut blocks = std::array::from_fn::<_, 3, _>(|_| None);
         let mut retained = self.host_bytes()?.checked_add(pair_metadata).ok_or(Error::Overflow)?;
         for (index, role) in ROLES.into_iter().enumerate() {
@@ -77,23 +110,32 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
             blocks[index] = Some(block);
         }
         source.finish().map_err(binding_error)?;
+        Ok(blocks)
+    }
+    fn detach_payloads(blocks: &mut [Option<MoeExpertBlock>; 3]) -> Result<DetachedPayloads<'ctx>> {
         let mut pairs = Vec::new();
         pairs.try_reserve_exact(3).map_err(|_| Error::InputAllocation)?;
         let actual_metadata = pairs
             .capacity()
             .checked_mul(std::mem::size_of::<(DeviceBuffer<'ctx>, Vec<u8>)>())
-            .and_then(|n| n.checked_add(fixed_preparation))
+            .and_then(|n| n.checked_add(Self::fixed_preparation()))
             .ok_or(Error::Overflow)?;
         let mut host_bytes = actual_metadata;
         let mut bytes: [Option<Vec<u8>>; 3] = std::array::from_fn(|_| None);
-        for (destination, block) in bytes.iter_mut().zip(&mut blocks) {
+        for (destination, block) in bytes.iter_mut().zip(blocks) {
             let payload = block.take().ok_or(Error::IdentityMismatch)?.into_bytes().into_vec();
             host_bytes = host_bytes.checked_add(payload.capacity()).ok_or(Error::Overflow)?;
             *destination = Some(payload);
         }
-        if self.host_bytes()?.checked_add(host_bytes).ok_or(Error::Overflow)? > HOST_LIMIT {
-            return Err(Error::InputAllocation);
-        }
+        Ok(DetachedPayloads { pairs, bytes, host_bytes })
+    }
+    fn enqueue_stage(
+        &mut self,
+        slot: usize,
+        keys: [MoeWeightDescriptor; 3],
+        detached: DetachedPayloads<'ctx>,
+    ) -> Result<()> {
+        let DetachedPayloads { mut pairs, mut bytes, host_bytes } = detached;
         let previous = std::mem::replace(&mut self.slots[slot], Slot::InUse);
         let Slot::Idle { mut buffers, .. } = previous else {
             return Err(Error::IdentityMismatch);
@@ -153,28 +195,34 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
                 if receipt.len() != 3 {
                     return Err(Error::IdentityMismatch);
                 }
-                let mut pairs = receipt.into_pairs();
-                let mut buffers = std::array::from_fn(|_| None);
-                let mut validation = Ok(());
-                for (index, destination) in buffers.iter_mut().enumerate() {
-                    if let Some((buffer, payload)) = pairs[index].take() {
-                        if buffer.len() != keys[index].bytes || payload.len() != keys[index].bytes {
-                            validation = Err(Error::IdentityMismatch);
-                        }
-                        *destination = Some(buffer);
-                        drop(payload); // Actual event + unregister completed.
-                    } else {
-                        validation = Err(Error::IdentityMismatch);
-                    }
-                }
-                if pairs.iter().any(Option::is_some) {
-                    validation = Err(Error::IdentityMismatch);
-                }
+                let (buffers, valid) = Self::unpack_pairs(receipt.into_pairs(), &keys);
                 self.slots[slot] = Slot::Completed { keys, buffers };
-                validation?;
+                if !valid {
+                    return Err(Error::IdentityMismatch);
+                }
             }
         }
         Ok(())
+    }
+
+    /// Takes the whole destination buffers out of a finished copy and drops the staging payloads.
+    pub(in super::super) fn unpack_pairs(
+        mut pairs: leleka_cuda_driver::OwnedCopyPairs<'ctx>,
+        keys: &[MoeWeightDescriptor; 3],
+    ) -> (Buffers<'ctx>, bool) {
+        let mut buffers = std::array::from_fn(|_| None);
+        let mut valid = true;
+        for (index, destination) in buffers.iter_mut().enumerate() {
+            if let Some((buffer, payload)) = pairs[index].take() {
+                valid &= buffer.len() == keys[index].bytes && payload.len() == keys[index].bytes;
+                *destination = Some(buffer);
+                drop(payload); // Actual event + unregister completed.
+            } else {
+                valid = false;
+            }
+        }
+        valid &= !pairs.iter().any(Option::is_some);
+        (buffers, valid)
     }
 
     /// Fresh source equality and explicit callback finish are required even though bytes completed.
@@ -202,6 +250,9 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
         if self.mapped.is_some() && result.is_ok() {
             self.completed_loans = self.completed_loans.checked_add(1).ok_or(Error::Overflow)?;
         }
+        self.settle_loan(result, cancel_observed)
+    }
+    fn settle_loan<T>(&mut self, result: Result<T>, cancel_observed: &Cell<bool>) -> Result<T> {
         match result {
             Ok(value) => Ok(value),
             // Healthy cancellation: the loaned slot is already back to Idle with its whole

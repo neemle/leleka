@@ -24,6 +24,19 @@ pub(in crate::qwen_forward) struct RoutedOutputBank<'ctx> {
 
 impl<'ctx> RoutedOutputBank<'ctx> {
     pub(in crate::qwen_forward) fn new(binding: BindingIdentity, context: &'ctx Context<'ctx>) -> Result<Self> {
+        Self::admit(context)?;
+        let mut bank = Self {
+            binding,
+            context,
+            slots: RefCell::new(std::array::from_fn(|_| None)),
+            failed: Cell::new(false),
+            completed: Cell::new(0),
+        };
+        bank.allocate_all()?;
+        Ok(bank)
+    }
+
+    fn admit(context: &Context<'_>) -> Result<()> {
         if context.is_poisoned() {
             return Err(Error::CudaExecution);
         }
@@ -38,37 +51,34 @@ impl<'ctx> RoutedOutputBank<'ctx> {
         if free < needed {
             return Err(Error::InputAllocation);
         }
-        let mut bank = Self {
-            binding,
-            context,
-            slots: RefCell::new(std::array::from_fn(|_| None)),
-            failed: Cell::new(false),
-            completed: Cell::new(0),
-        };
+        Ok(())
+    }
+
+    fn allocate_all(&mut self) -> Result<()> {
         let mut actual = 0usize;
         for columns in 1..=MAX_COLUMNS {
             for (role, per_column) in ROLE_BYTES.into_iter().enumerate() {
                 let bytes = per_column * columns;
-                match context.allocate(bytes) {
+                match self.context.allocate(bytes) {
                     Ok(buffer) => {
-                        bank.slots.get_mut()[(columns - 1) * ROLES + role] = Some(buffer);
+                        self.slots.get_mut()[(columns - 1) * ROLES + role] = Some(buffer);
                         actual += bytes;
                     }
                     Err(error) => {
                         let primary = driver_error(error);
                         // drain attempts every partial owner; its error never
                         // replaces the allocation that prevented publication.
-                        let _ = bank.drain();
+                        let _ = self.drain();
                         return Err(primary);
                     }
                 }
             }
         }
         if actual != ROUTED_OUTPUT_BANK_BYTES {
-            let _ = bank.drain();
+            let _ = self.drain();
             return Err(Error::IdentityMismatch);
         }
-        Ok(bank)
+        Ok(())
     }
 
     fn metadata_extent() -> usize {
@@ -109,6 +119,23 @@ impl<'ctx> RoutedOutputBank<'ctx> {
         columns: usize,
         execute: impl FnOnce([&mut DeviceBuffer<'ctx>; ROLES]) -> Result<R>,
     ) -> Result<R> {
+        let next = self.admit_loan(context, columns)?;
+        let mut loan = self.slots.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
+        let start = (columns - 1) * ROLES;
+        let roles: &mut [Option<DeviceBuffer<'ctx>>; ROLES] =
+            (&mut loan[start..start + ROLES]).try_into().map_err(|_| Error::IdentityMismatch)?;
+        self.check_role_extents(roles, columns)?;
+        let [gate, up, hidden, down] = roles;
+        let result = execute([
+            gate.as_mut().ok_or(Error::IdentityMismatch)?,
+            up.as_mut().ok_or(Error::IdentityMismatch)?,
+            hidden.as_mut().ok_or(Error::IdentityMismatch)?,
+            down.as_mut().ok_or(Error::IdentityMismatch)?,
+        ]);
+        self.settle_loan(context, result, next)
+    }
+
+    fn admit_loan(&self, context: &Context<'_>, columns: usize) -> Result<u64> {
         if !std::ptr::eq(self.context, context) {
             return Err(Error::IdentityMismatch);
         }
@@ -118,24 +145,20 @@ impl<'ctx> RoutedOutputBank<'ctx> {
         if !(1..=MAX_COLUMNS).contains(&columns) {
             return Err(Error::InvalidDimension);
         }
-        let next = self.completed.get().checked_add(1).ok_or(Error::Overflow)?;
-        let mut loan = self.slots.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
-        let start = (columns - 1) * ROLES;
-        let roles: &mut [Option<DeviceBuffer<'ctx>>; ROLES] =
-            (&mut loan[start..start + ROLES]).try_into().map_err(|_| Error::IdentityMismatch)?;
+        self.completed.get().checked_add(1).ok_or(Error::Overflow)
+    }
+
+    fn check_role_extents(&self, roles: &[Option<DeviceBuffer<'ctx>>; ROLES], columns: usize) -> Result<()> {
         for (slot, per_column) in roles.iter().zip(ROLE_BYTES) {
             if slot.as_ref().is_none_or(|buffer| buffer.len() != per_column * columns) {
                 self.failed.set(true);
                 return Err(Error::IdentityMismatch);
             }
         }
-        let [gate, up, hidden, down] = roles;
-        let result = execute([
-            gate.as_mut().ok_or(Error::IdentityMismatch)?,
-            up.as_mut().ok_or(Error::IdentityMismatch)?,
-            hidden.as_mut().ok_or(Error::IdentityMismatch)?,
-            down.as_mut().ok_or(Error::IdentityMismatch)?,
-        ]);
+        Ok(())
+    }
+
+    fn settle_loan<R>(&self, context: &Context<'_>, result: Result<R>, next: u64) -> Result<R> {
         if context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
             self.failed.set(true);
         }

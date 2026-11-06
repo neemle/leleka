@@ -3,6 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
+type CompletedLoan<'ctx> = ([MoeWeightDescriptor; 3], Buffers<'ctx>, Option<MappedExpertCopyScratch<'ctx>>);
+
 impl Drop for EphemeralRoutedOwner<'_> {
     fn drop(&mut self) {
         let _ = self.release_all();
@@ -67,11 +69,7 @@ impl<'ctx> MappedStage<'ctx> {
         maximum: [usize; 3],
         shape: MappedStageShape,
     ) -> Result<Self> {
-        for (bytes, ceiling) in maximum.into_iter().zip(CLOSED_MAXIMUM) {
-            if bytes == 0 || bytes > ceiling || !bytes.is_multiple_of(256) {
-                return Err(Error::InvalidDimension);
-            }
-        }
+        EphemeralRoutedOwner::validate_maximum(maximum)?;
         let count = shape.slots();
         let extra = maximum
             .into_iter()
@@ -83,26 +81,27 @@ impl<'ctx> MappedStage<'ctx> {
         let bank = Rc::new(context.mapped_expert_bank(lease, members).map_err(driver_error)?);
         let mut owner = Self { binding: binding.identity(), context, maximum, bank: Some(bank), slots: Vec::new() };
         owner.slots.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
-        let operation = (|| {
-            for _ in 0..count {
-                let mut buffers = std::array::from_fn(|_| None);
-                for (buffer, bytes) in buffers.iter_mut().zip(maximum) {
-                    *buffer = Some(context.allocate(bytes).map_err(driver_error)?);
-                }
-                let scratch = context.mapped_expert_copy_scratch().map_err(driver_error)?;
-                owner.slots.push(MappedSlot::Idle { buffers, scratch: Some(scratch) });
-            }
-            EphemeralRoutedOwner::room(context, 0)?;
-            if owner.metadata_bytes() > HOST_LIMIT {
-                return Err(Error::InputAllocation);
-            }
-            Ok(())
-        })();
-        if let Err(primary) = operation {
+        if let Err(primary) = owner.fill_slots(count) {
             let _ = owner.release_all();
             return Err(primary);
         }
         Ok(owner)
+    }
+    fn fill_slots(&mut self, count: usize) -> Result<()> {
+        let (context, maximum) = (self.context, self.maximum);
+        for _ in 0..count {
+            let mut buffers = std::array::from_fn(|_| None);
+            for (buffer, bytes) in buffers.iter_mut().zip(maximum) {
+                *buffer = Some(context.allocate(bytes).map_err(driver_error)?);
+            }
+            let scratch = context.mapped_expert_copy_scratch().map_err(driver_error)?;
+            self.slots.push(MappedSlot::Idle { buffers, scratch: Some(scratch) });
+        }
+        EphemeralRoutedOwner::room(context, 0)?;
+        if self.metadata_bytes() > HOST_LIMIT {
+            return Err(Error::InputAllocation);
+        }
+        Ok(())
     }
     pub(super) fn metadata_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
@@ -170,24 +169,35 @@ impl<'ctx> MappedStage<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         source.finish().map_err(binding_error)?;
-        let prior = std::mem::replace(&mut self.slots[slot], MappedSlot::InUse);
+        let (whole, scratch) = Self::prepare_whole(self.context, &mut self.slots[slot], &keys)?;
+        let copy = bank.copy_triplet(spans, whole, scratch).map_err(driver_error)?;
+        self.slots[slot] = MappedSlot::Pending { keys, copy };
+        Ok(())
+    }
+    /// Takes the Idle slot, resizes its whole buffers to the keys and hands them out for the copy.
+    fn prepare_whole(
+        context: &'ctx Context<'ctx>,
+        slot: &mut MappedSlot<'ctx>,
+        keys: &[MoeWeightDescriptor; 3],
+    ) -> Result<([DeviceBuffer<'ctx>; 3], MappedExpertCopyScratch<'ctx>)> {
+        let prior = std::mem::replace(slot, MappedSlot::InUse);
         let MappedSlot::Idle { mut buffers, mut scratch } = prior else {
             return Err(Error::IdentityMismatch);
         };
-        for (buffer, key) in buffers.iter_mut().zip(&keys) {
+        for (buffer, key) in buffers.iter_mut().zip(keys) {
             if buffer.as_ref().is_some_and(|b| b.len() != key.bytes) {
                 buffer.take().ok_or(Error::IdentityMismatch)?.release().map_err(driver_error)?;
             }
         }
         let extra = buffers
             .iter()
-            .zip(&keys)
+            .zip(keys)
             .filter(|(b, _)| b.is_none())
             .try_fold(0usize, |n, (_, key)| n.checked_add(key.bytes).ok_or(Error::Overflow))?;
-        EphemeralRoutedOwner::room(self.context, extra)?;
-        for (buffer, key) in buffers.iter_mut().zip(&keys) {
+        EphemeralRoutedOwner::room(context, extra)?;
+        for (buffer, key) in buffers.iter_mut().zip(keys) {
             if buffer.is_none() {
-                *buffer = Some(self.context.allocate(key.bytes).map_err(driver_error)?);
+                *buffer = Some(context.allocate(key.bytes).map_err(driver_error)?);
             }
         }
         let whole = [
@@ -195,10 +205,7 @@ impl<'ctx> MappedStage<'ctx> {
             buffers[1].take().ok_or(Error::IdentityMismatch)?,
             buffers[2].take().ok_or(Error::IdentityMismatch)?,
         ];
-        let copy =
-            bank.copy_triplet(spans, whole, scratch.take().ok_or(Error::IdentityMismatch)?).map_err(driver_error)?;
-        self.slots[slot] = MappedSlot::Pending { keys, copy };
-        Ok(())
+        Ok((whole, scratch.take().ok_or(Error::IdentityMismatch)?))
     }
     pub(super) fn wait(&mut self, slot: usize, binding: &ModelBinding) -> Result<()> {
         self.validate(binding, slot)?;
@@ -216,6 +223,19 @@ impl<'ctx> MappedStage<'ctx> {
         self.slots[slot] = MappedSlot::Completed { keys, buffers: whole.map(Some), scratch: Some(scratch) };
         Ok(())
     }
+    fn loan_completed(&mut self, slot: usize, fresh: &[MoeWeightDescriptor; 3]) -> Result<CompletedLoan<'ctx>> {
+        let MappedSlot::Completed { keys, .. } = &self.slots[slot] else {
+            return Err(Error::IdentityMismatch);
+        };
+        if keys != fresh {
+            return Err(Error::IdentityMismatch);
+        }
+        let prior = std::mem::replace(&mut self.slots[slot], MappedSlot::InUse);
+        let MappedSlot::Completed { keys, buffers, scratch } = prior else {
+            return Err(Error::IdentityMismatch);
+        };
+        Ok((keys, buffers, scratch))
+    }
     pub(super) fn with_triplet<'source, 'group, T>(
         &mut self,
         slot: usize,
@@ -230,26 +250,9 @@ impl<'ctx> MappedStage<'ctx> {
     ) -> Result<T> {
         self.validate(binding, slot)?;
         let fresh = EphemeralRoutedOwner::keys(binding, source, member)?;
-        let MappedSlot::Completed { keys, .. } = &self.slots[slot] else {
-            return Err(Error::IdentityMismatch);
-        };
-        if *keys != fresh {
-            return Err(Error::IdentityMismatch);
-        }
-        let prior = std::mem::replace(&mut self.slots[slot], MappedSlot::InUse);
-        let MappedSlot::Completed { keys, buffers, scratch } = prior else {
-            return Err(Error::IdentityMismatch);
-        };
+        let (keys, buffers, scratch) = self.loan_completed(slot, &fresh)?;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            consume(
-                [
-                    buffers[0].as_ref().ok_or(Error::IdentityMismatch)?,
-                    buffers[1].as_ref().ok_or(Error::IdentityMismatch)?,
-                    buffers[2].as_ref().ok_or(Error::IdentityMismatch)?,
-                ],
-                keys,
-                source,
-            )
+            consume(EphemeralRoutedOwner::borrow_triplet(&buffers)?, keys, source)
         }));
         self.slots[slot] = MappedSlot::Idle { buffers, scratch };
         match result {

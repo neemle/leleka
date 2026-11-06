@@ -28,41 +28,43 @@ pub(super) struct PlePolicy {
     pub direct: bool,
 }
 
+fn policy_number(
+    get: &impl Fn(&str) -> Option<String>,
+    key: &str,
+    default: u64,
+    min: u64,
+    max: u64,
+) -> InputResult<u64> {
+    match get(key) {
+        None => Ok(default),
+        Some(text) => {
+            let value = text.trim().parse::<u64>().map_err(|_| InputBindingError::Metadata)?;
+            if (min..=max).contains(&value) { Ok(value) } else { Err(InputBindingError::Metadata) }
+        }
+    }
+}
+
+fn policy_flag(get: &impl Fn(&str) -> Option<String>, key: &str, default: bool) -> InputResult<bool> {
+    match get(key).as_deref().map(str::trim) {
+        None => Ok(default),
+        Some("1") => Ok(true),
+        Some("0") => Ok(false),
+        Some(_) => Err(InputBindingError::Metadata),
+    }
+}
+
 impl PlePolicy {
     pub(super) fn from_values(get: impl Fn(&str) -> Option<String>) -> InputResult<Self> {
-        fn number(
-            get: &impl Fn(&str) -> Option<String>,
-            key: &str,
-            default: u64,
-            min: u64,
-            max: u64,
-        ) -> InputResult<u64> {
-            match get(key) {
-                None => Ok(default),
-                Some(text) => {
-                    let value = text.trim().parse::<u64>().map_err(|_| InputBindingError::Metadata)?;
-                    if (min..=max).contains(&value) { Ok(value) } else { Err(InputBindingError::Metadata) }
-                }
-            }
-        }
-        let flag = |key: &str, default: bool| -> InputResult<bool> {
-            match get(key).as_deref().map(str::trim) {
-                None => Ok(default),
-                Some("1") => Ok(true),
-                Some("0") => Ok(false),
-                Some(_) => Err(InputBindingError::Metadata),
-            }
-        };
-        let inline = flag("LELEKA_PLE_SYNC_SUBMIT", false)?;
-        let keepalive_ms = number(&get, "LELEKA_SSD_KEEPALIVE_MS", 100, 0, 10_000)?;
+        let inline = policy_flag(&get, "LELEKA_PLE_SYNC_SUBMIT", false)?;
+        let keepalive_ms = policy_number(&get, "LELEKA_SSD_KEEPALIVE_MS", 100, 0, 10_000)?;
         Ok(Self {
-            enabled: flag("LELEKA_PLE_READER", true)?,
-            cache_rows: number(&get, "LELEKA_PLE_ROW_CACHE", 1 << 20, 0, PLE_ROWS)?,
-            max_inflight: number(&get, "LELEKA_PLE_INFLIGHT", 64, 1, 1024)? as usize,
+            enabled: policy_flag(&get, "LELEKA_PLE_READER", true)?,
+            cache_rows: policy_number(&get, "LELEKA_PLE_ROW_CACHE", 1 << 20, 0, PLE_ROWS)?,
+            max_inflight: policy_number(&get, "LELEKA_PLE_INFLIGHT", 64, 1, 1024)? as usize,
             inline,
             keepalive: if inline { Duration::ZERO } else { Duration::from_millis(keepalive_ms) },
-            keepalive_window: Duration::from_secs(number(&get, "LELEKA_SSD_KEEPALIVE_WINDOW_S", 60, 1, 86_400)?),
-            direct: flag("LELEKA_PLE_DIRECT", cfg!(target_os = "linux"))?,
+            keepalive_window: Duration::from_secs(policy_number(&get, "LELEKA_SSD_KEEPALIVE_WINDOW_S", 60, 1, 86_400)?),
+            direct: policy_flag(&get, "LELEKA_PLE_DIRECT", cfg!(target_os = "linux"))?,
         })
     }
 

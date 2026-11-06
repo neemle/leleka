@@ -12,11 +12,7 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
         context: &'ctx Context<'ctx>,
         maximum: [usize; 3],
     ) -> Result<Self> {
-        for (bytes, ceiling) in maximum.into_iter().zip(CLOSED_MAXIMUM) {
-            if bytes == 0 || bytes > ceiling || !bytes.is_multiple_of(256) {
-                return Err(Error::InvalidDimension);
-            }
-        }
+        Self::validate_maximum(maximum)?;
         let total = maximum
             .into_iter()
             .try_fold(0usize, |n, b| n.checked_add(b).ok_or(Error::Overflow))?
@@ -33,21 +29,30 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
             #[cfg(test)]
             completed_loans: 0,
         };
-        let allocation = (|| -> Result<()> {
-            for slot in &mut owner.slots {
-                let Slot::Idle { buffers, .. } = slot else {
-                    return Err(Error::IdentityMismatch);
-                };
-                for (destination, &bytes) in buffers.iter_mut().zip(&maximum) {
-                    *destination = Some(context.allocate(bytes).map_err(driver_error)?);
-                }
-            }
-            Self::room(context, 0)
-        })();
-        match allocation {
+        match owner.allocate_idle() {
             Ok(()) => Ok(owner),
             Err(primary) => owner.fail(primary),
         }
+    }
+    pub(in super::super) fn validate_maximum(maximum: [usize; 3]) -> Result<()> {
+        for (bytes, ceiling) in maximum.into_iter().zip(CLOSED_MAXIMUM) {
+            if bytes == 0 || bytes > ceiling || !bytes.is_multiple_of(256) {
+                return Err(Error::InvalidDimension);
+            }
+        }
+        Ok(())
+    }
+    fn allocate_idle(&mut self) -> Result<()> {
+        let (context, maximum) = (self.context, self.maximum);
+        for slot in &mut self.slots {
+            let Slot::Idle { buffers, .. } = slot else {
+                return Err(Error::IdentityMismatch);
+            };
+            for (destination, &bytes) in buffers.iter_mut().zip(&maximum) {
+                *destination = Some(context.allocate(bytes).map_err(driver_error)?);
+            }
+        }
+        Self::room(context, 0)
     }
 
     pub(in super::super) fn room(context: &Context<'_>, extra: usize) -> Result<()> {

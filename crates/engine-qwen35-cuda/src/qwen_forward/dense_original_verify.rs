@@ -11,6 +11,44 @@ use leleka_cuda_driver::{
 };
 
 impl<'ctx> DenseWeightCache<'ctx> {
+    fn verify_gr_half<'a>(&'a self, binding: &ModelBinding, role: GrRole) -> Result<HcHalfBuffers<'a, 'ctx>> {
+        let entry = self.gr(binding, role)?;
+        let [norm, down, up, inject] = self.gr_buffers(entry)?;
+        Ok(HcHalfBuffers {
+            norm: norm.ok_or(Error::IdentityMismatch)?,
+            down: down.ok_or(Error::IdentityMismatch)?,
+            up: up.ok_or(Error::IdentityMismatch)?,
+            inject: inject.ok_or(Error::IdentityMismatch)?,
+        })
+    }
+    fn verify_gr_output<'a>(&'a self, binding: &ModelBinding) -> Result<HcOutputBuffers<'a, 'ctx>> {
+        let entry = self.gr(binding, GrRole::Final)?;
+        let [norm, down, up, _] = self.gr_buffers(entry)?;
+        Ok(HcOutputBuffers {
+            norm: norm.ok_or(Error::IdentityMismatch)?,
+            down: down.ok_or(Error::IdentityMismatch)?,
+            up: up.ok_or(Error::IdentityMismatch)?,
+        })
+    }
+    fn verify_ple_buffers<'a>(
+        &'a self,
+        binding: &ModelBinding,
+        ple_scratch: &'a DeviceBuffer<'ctx>,
+        ple_history: &'a DeviceBuffer<'ctx>,
+    ) -> Result<PleBuffers<'a, 'ctx>> {
+        let ple = self.ple(binding, self.context)?;
+        let [norm_key, norm_query, norm_conv, conv1d] = self.ple_aux(ple)?;
+        Ok(PleBuffers {
+            key: PleKeyBuffer::Bf16(self.ple_key(ple)?),
+            value: self.ple_value(ple)?,
+            norm_key,
+            norm_query,
+            norm_conv,
+            conv1d,
+            scratch: ple_scratch,
+            history: ple_history,
+        })
+    }
     /// `hc_*` weights of every layer half, the `output_hc_*` mixer and the PLE block. `ple_history` must be
     /// the buffer the verify journal snapshots; `ple_scratch` at least `PLE_SCRATCH_BYTES`.
     pub(in crate::qwen_forward) fn original_verify_gr<'a>(
@@ -20,45 +58,40 @@ impl<'ctx> DenseWeightCache<'ctx> {
         ple_history: &'a DeviceBuffer<'ctx>,
     ) -> Result<OriginalVerifyGrBinding<'a, 'ctx>> {
         self.check(binding)?;
-        let half = |role: GrRole| -> Result<HcHalfBuffers<'a, 'ctx>> {
-            let entry = self.gr(binding, role)?;
-            let [norm, down, up, inject] = self.gr_buffers(entry)?;
-            Ok(HcHalfBuffers {
-                norm: norm.ok_or(Error::IdentityMismatch)?,
-                down: down.ok_or(Error::IdentityMismatch)?,
-                up: up.ok_or(Error::IdentityMismatch)?,
-                inject: inject.ok_or(Error::IdentityMismatch)?,
-            })
-        };
         let mut layers = Vec::new();
         layers.try_reserve_exact(48).map_err(|_| Error::InputAllocation)?;
         for layer in 0..48u32 {
-            layers.push(HcLayerBuffers { attention: half(GrRole::Attention(layer))?, ffn: half(GrRole::Ffn(layer))? });
+            layers.push(HcLayerBuffers {
+                attention: self.verify_gr_half(binding, GrRole::Attention(layer))?,
+                ffn: self.verify_gr_half(binding, GrRole::Ffn(layer))?,
+            });
         }
-        let output = {
-            let entry = self.gr(binding, GrRole::Final)?;
-            let [norm, down, up, _] = self.gr_buffers(entry)?;
-            HcOutputBuffers {
-                norm: norm.ok_or(Error::IdentityMismatch)?,
-                down: down.ok_or(Error::IdentityMismatch)?,
-                up: up.ok_or(Error::IdentityMismatch)?,
-            }
-        };
-        let ple = self.ple(binding, self.context)?;
-        let [norm_key, norm_query, norm_conv, conv1d] = self.ple_aux(ple)?;
-        let ple = PleBuffers {
-            key: PleKeyBuffer::Bf16(self.ple_key(ple)?),
-            value: self.ple_value(ple)?,
-            norm_key,
-            norm_query,
-            norm_conv,
-            conv1d,
-            scratch: ple_scratch,
-            history: ple_history,
-        };
+        let output = self.verify_gr_output(binding)?;
+        let ple = self.verify_ple_buffers(binding, ple_scratch, ple_history)?;
         OriginalVerifyGrBinding::new(self.context, layers, output, Some(ple)).map_err(driver_error)
     }
 
+    fn verify_qsa_layer<'a>(
+        &'a self,
+        binding: &ModelBinding,
+        layer: u32,
+    ) -> Result<OriginalVerifyQsaLayerWeights<'a, 'ctx>> {
+        let entry = self.qsa(binding, layer)?;
+        // norms: [q, k, index q, index k]; the index-k gamma belongs to the journal
+        let norms = self.qsa_norms(entry)?;
+        let (index_k, kind_k) = self.qsa_matrix(entry, QsaMatrixRole::IndexK)?;
+        let (index_q, kind_q) = self.qsa_matrix(entry, QsaMatrixRole::IndexQ)?;
+        if kind_k != QsaMatrixKind::Bf16 || kind_q != QsaMatrixKind::Bf16 {
+            return Err(Error::Unsupported(crate::qwen_forward::contract::Stage::QsaIndex));
+        }
+        Ok(OriginalVerifyQsaLayerWeights {
+            attn_q_norm: norms[0],
+            attn_k_norm: norms[1],
+            index_q_norm: norms[2],
+            index_k_proj: index_k,
+            index_q_proj: index_q,
+        })
+    }
     /// The twelve QSA layers' Q/K norms, indexer Q norm and the BF16 indexer K/Q projections.
     pub(in crate::qwen_forward) fn original_verify_qsa<'a>(
         &'a self,
@@ -72,21 +105,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             if layer.kind() != BoundLayerKind::Qsa {
                 continue;
             }
-            let entry = self.qsa(binding, layer.index())?;
-            // norms: [q, k, index q, index k]; the index-k gamma belongs to the journal
-            let norms = self.qsa_norms(entry)?;
-            let (index_k, kind_k) = self.qsa_matrix(entry, QsaMatrixRole::IndexK)?;
-            let (index_q, kind_q) = self.qsa_matrix(entry, QsaMatrixRole::IndexQ)?;
-            if kind_k != QsaMatrixKind::Bf16 || kind_q != QsaMatrixKind::Bf16 {
-                return Err(Error::Unsupported(crate::qwen_forward::contract::Stage::QsaIndex));
-            }
-            layers.push(OriginalVerifyQsaLayerWeights {
-                attn_q_norm: norms[0],
-                attn_k_norm: norms[1],
-                index_q_norm: norms[2],
-                index_k_proj: index_k,
-                index_q_proj: index_q,
-            });
+            layers.push(self.verify_qsa_layer(binding, layer.index())?);
         }
         let layers: [OriginalVerifyQsaLayerWeights<'a, 'ctx>; 12] =
             layers.try_into().map_err(|_| Error::InvalidDimension)?;

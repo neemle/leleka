@@ -33,23 +33,38 @@ pub(super) fn admit_pool(binding: &ModelBinding, metadata: usize) -> Result<()> 
     }
     Ok(())
 }
-fn memory_available() -> Result<u64> {
-    let mut text = String::new();
+fn read_meminfo() -> Result<String> {
     #[cfg(not(target_os = "windows"))]
-    File::open("/proc/meminfo")
-        .map_err(|_| Error::InputAllocation)?
-        .take(65537)
-        .read_to_string(&mut text)
-        .map_err(|_| Error::InputAllocation)?;
+    {
+        let mut text = String::new();
+        File::open("/proc/meminfo")
+            .map_err(|_| Error::InputAllocation)?
+            .take(65537)
+            .read_to_string(&mut text)
+            .map_err(|_| Error::InputAllocation)?;
+        Ok(text)
+    }
     // Windows: the same text, rendered from GlobalMemoryStatusEx by leleka-memory.
     #[cfg(target_os = "windows")]
     {
         use leleka_memory::ProcSource;
-        text = leleka_memory::RealProc.read("/proc/meminfo").map_err(|_| Error::InputAllocation)?;
+        leleka_memory::RealProc.read("/proc/meminfo").map_err(|_| Error::InputAllocation)
     }
+}
+fn memory_available() -> Result<u64> {
+    let text = read_meminfo()?;
     if text.len() > 65536 {
         return Err(Error::InputAllocation);
     }
+    let (available, total) = meminfo_fields(&text)?;
+    let available = available.ok_or(Error::InputAllocation)?;
+    let total = total.ok_or(Error::InputAllocation)?;
+    if total == 0 || available > total {
+        return Err(Error::InputAllocation);
+    }
+    Ok(available)
+}
+fn meminfo_fields(text: &str) -> Result<(Option<u64>, Option<u64>)> {
     let mut available = None;
     let mut total = None;
     for line in text.lines() {
@@ -69,10 +84,5 @@ fn memory_available() -> Result<u64> {
         }
         *destination = Some(value.checked_mul(1024).ok_or(Error::Overflow)?);
     }
-    let available = available.ok_or(Error::InputAllocation)?;
-    let total = total.ok_or(Error::InputAllocation)?;
-    if total == 0 || available > total {
-        return Err(Error::InputAllocation);
-    }
-    Ok(available)
+    Ok((available, total))
 }

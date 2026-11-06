@@ -3,6 +3,21 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Roles the scalar prefill graphs retain, in the order the driver binds them.
+const SCALAR_PREFILL_ROLES: [(MtpRole, (MtpKind, usize, usize)); 11] = [
+    (MtpRole::EmbeddingNorm, (MtpKind::F32, 1, 2560)),
+    (MtpRole::FcEmbedding, (MtpKind::Q8_0, 2560, 2560)),
+    (MtpRole::HiddenNorm, (MtpKind::F32, 1, 10240)),
+    (MtpRole::FcHidden, (MtpKind::Q8_0, 2560, 2560)),
+    (MtpRole::AttentionNorm, (MtpKind::F32, 1, 10240)),
+    (MtpRole::AttentionDown, (MtpKind::Bf16, 320, 10240)),
+    (MtpRole::AttentionUp, (MtpKind::Bf16, 10240, 320)),
+    (MtpRole::KeyProjection, (MtpKind::Q8_0, 512, 2560)),
+    (MtpRole::ValueProjection, (MtpKind::Q8_0, 512, 2560)),
+    (MtpRole::KeyNorm, (MtpKind::F32, 1, 256)),
+    (MtpRole::AttentionInject, (MtpKind::Bf16, 4, 10240)),
+];
+
 impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
     /// Original `MtpDrafter::load` weights, taken from the loaded RT bank.
     /// Every role of the contract must be present with exactly the retained
@@ -15,6 +30,24 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
         bank: &leleka_cuda_driver::OriginalMtpRtBank<'ctx>,
     ) -> Result<Self> {
         bank.validate_context(context).map_err(driver_error)?;
+        let dense = Self::rt_dense(bank)?;
+        let experts = bank.experts();
+        if bank.expert_count() != 512 || experts.len() != 707_788_800 {
+            return Err(Error::InvalidDimension);
+        }
+        let extras = Self::rt_extras(bank, &dense)?;
+        Ok(Self {
+            binding: binding.identity(),
+            context,
+            dense,
+            experts,
+            source: WeightSource::RtDirectory,
+            dense_file_bytes: bank.dense_file_bytes(),
+            loaded_bytes: bank.vram_bytes(),
+            extras,
+        })
+    }
+    fn rt_dense(bank: &leleka_cuda_driver::OriginalMtpRtBank<'ctx>) -> Result<Vec<RetainedDense<'ctx>>> {
         let roles = rt_dense_roles();
         let mut dense = Vec::new();
         dense.try_reserve_exact(roles.len()).map_err(|_| Error::InputAllocation)?;
@@ -27,10 +60,12 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
             }
             dense.push(RetainedDense { role, kind, rows, columns, buffer: tensor.buffer() });
         }
-        let experts = bank.experts();
-        if bank.expert_count() != 512 || experts.len() != 707_788_800 {
-            return Err(Error::InvalidDimension);
-        }
+        Ok(dense)
+    }
+    fn rt_extras(
+        bank: &leleka_cuda_driver::OriginalMtpRtBank<'ctx>,
+        dense: &[RetainedDense<'ctx>],
+    ) -> Result<Vec<Rc<DeviceBuffer<'ctx>>>> {
         let mut extras = Vec::new();
         extras.try_reserve_exact(bank.tensors().len()).map_err(|_| Error::InputAllocation)?;
         for tensor in bank.tensors() {
@@ -39,16 +74,7 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
                 extras.push(buffer);
             }
         }
-        Ok(Self {
-            binding: binding.identity(),
-            context,
-            dense,
-            experts,
-            source: WeightSource::RtDirectory,
-            dense_file_bytes: bank.dense_file_bytes(),
-            loaded_bytes: bank.vram_bytes(),
-            extras,
-        })
+        Ok(extras)
     }
     pub(in crate::qwen_forward) fn dense_file_bytes(&self) -> u64 {
         self.dense_file_bytes
@@ -107,6 +133,32 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
         self.validate(binding, context)?;
         Ok(Rc::clone(&self.experts))
     }
+    fn acquire_matrix(
+        &self,
+        binding: &ModelBinding,
+        context: &Context<'ctx>,
+        role: MtpRole,
+        expected: (MtpKind, usize, usize),
+    ) -> Result<Rc<DeviceBuffer<'ctx>>> {
+        let (kind, rows, columns, owner) = self.matrix(binding, context, role)?;
+        if (kind, rows, columns) != expected {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(owner)
+    }
+    fn acquire_roles<const N: usize>(
+        &self,
+        binding: &ModelBinding,
+        context: &Context<'ctx>,
+        table: [(MtpRole, (MtpKind, usize, usize)); N],
+    ) -> Result<[Rc<DeviceBuffer<'ctx>>; N]> {
+        let mut acquired = Vec::new();
+        acquired.try_reserve_exact(N).map_err(|_| Error::InputAllocation)?;
+        for (role, expected) in table {
+            acquired.push(self.acquire_matrix(binding, context, role, expected)?);
+        }
+        acquired.try_into().map_err(|_| Error::InvalidDimension)
+    }
     /// The scalar prefill graphs retain these exact model allocations, including
     /// the genuine whole embedding table. Shape metadata cannot replace an Rc
     /// owner or permit a different allocation to be substituted during capture.
@@ -117,26 +169,7 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
         embedding: &super::super::super::executor::original_prompt::embedding::OriginalPromptEmbedding<'ctx>,
     ) -> Result<Rc<leleka_cuda_driver::OriginalMtpRetainedScalarWeights<'ctx>>> {
         self.validate(binding, context)?;
-        let acquire = |role, expected| -> Result<Rc<DeviceBuffer<'ctx>>> {
-            let (kind, rows, columns, owner) = self.matrix(binding, context, role)?;
-            if (kind, rows, columns) != expected {
-                return Err(Error::InvalidDimension);
-            }
-            Ok(owner)
-        };
-        let roles = [
-            acquire(MtpRole::EmbeddingNorm, (MtpKind::F32, 1, 2560))?,
-            acquire(MtpRole::FcEmbedding, (MtpKind::Q8_0, 2560, 2560))?,
-            acquire(MtpRole::HiddenNorm, (MtpKind::F32, 1, 10240))?,
-            acquire(MtpRole::FcHidden, (MtpKind::Q8_0, 2560, 2560))?,
-            acquire(MtpRole::AttentionNorm, (MtpKind::F32, 1, 10240))?,
-            acquire(MtpRole::AttentionDown, (MtpKind::Bf16, 320, 10240))?,
-            acquire(MtpRole::AttentionUp, (MtpKind::Bf16, 10240, 320))?,
-            acquire(MtpRole::KeyProjection, (MtpKind::Q8_0, 512, 2560))?,
-            acquire(MtpRole::ValueProjection, (MtpKind::Q8_0, 512, 2560))?,
-            acquire(MtpRole::KeyNorm, (MtpKind::F32, 1, 256))?,
-            acquire(MtpRole::AttentionInject, (MtpKind::Bf16, 4, 10240))?,
-        ];
+        let roles = self.acquire_roles(binding, context, SCALAR_PREFILL_ROLES)?;
         let (table, _, _, _) = embedding.retain(binding, context)?;
         let descriptor = embedding.borrow(binding, context)?;
         let bank =
@@ -162,20 +195,7 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
         if head.columns() != 2560 || id_vocab != head.vocabulary() {
             return Err(Error::InvalidDimension);
         }
-        let acquire = |role, expected| -> Result<Rc<DeviceBuffer<'ctx>>> {
-            let (kind, rows, columns, owner) = self.matrix(binding, context, role)?;
-            if (kind, rows, columns) != expected {
-                return Err(Error::InvalidDimension);
-            }
-            Ok(owner)
-        };
-        let roles = FULL_FORWARD_ROLES.map(|(role, expected)| acquire(role, expected));
-        let mut acquired = Vec::new();
-        acquired.try_reserve_exact(roles.len()).map_err(|_| Error::InputAllocation)?;
-        for role in roles {
-            acquired.push(role?);
-        }
-        let roles: [Rc<DeviceBuffer<'ctx>>; 15] = acquired.try_into().map_err(|_| Error::InvalidDimension)?;
+        let roles = self.acquire_roles(binding, context, FULL_FORWARD_ROLES)?;
         let experts = self.expert_bank(binding, context)?;
         // Literal bind: with a draft_vocab subset the draft head is the gathered
         // rows (`dhead_`, `n_dvocab_` of them), else the native head itself.

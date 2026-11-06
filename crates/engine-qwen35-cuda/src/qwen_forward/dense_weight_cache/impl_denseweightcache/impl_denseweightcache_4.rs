@@ -68,6 +68,17 @@ impl<'ctx> DenseWeightCache<'ctx> {
         self.gr.push(GrResident { owner: self.owner.clone(), weights, buffers });
         Ok(())
     }
+    fn ple_conv_bytes(weights: &PleWeights) -> Result<Vec<u8>> {
+        let mut conv = Vec::new();
+        conv.try_reserve_exact(weights.conv().len() * 2).map_err(|_| Error::InputAllocation)?;
+        for v in weights.conv() {
+            if !leleka_quant_core::f16_bits_to_f32(*v).is_finite() {
+                return Err(Error::NonFinite);
+            }
+            conv.extend_from_slice(&v.to_le_bytes());
+        }
+        Ok(conv)
+    }
     pub(in super::super) fn add_ple(&mut self, binding: &ModelBinding) -> Result<()> {
         let weights = Rc::new(binding.ple_weights().map_err(binding_error)?);
         // Key retains one complete immutable matrix with the same total byte
@@ -85,14 +96,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
         let value = self.add(value_matrix.bytes(), value_matrix.bytes().len())?;
         drop(value_matrix);
-        let mut conv = Vec::new();
-        conv.try_reserve_exact(weights.conv().len() * 2).map_err(|_| Error::InputAllocation)?;
-        for v in weights.conv() {
-            if !leleka_quant_core::f16_bits_to_f32(*v).is_finite() {
-                return Err(Error::NonFinite);
-            }
-            conv.extend_from_slice(&v.to_le_bytes());
-        }
+        let conv = Self::ple_conv_bytes(&weights)?;
         let aux = [
             self.add_f32(weights.norm_key())?,
             self.add_f32(weights.norm_query())?,

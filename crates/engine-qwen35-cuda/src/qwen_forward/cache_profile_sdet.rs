@@ -140,25 +140,37 @@ fn original_decoder_first_ranked_profile_prefix_spill_and_atomic_refusals() {
     let simple = sanitized_profile(false);
     assert_eq!(full.len(), 196_632);
     assert_eq!(simple.len(), 98_328);
-    // Every valid original decoded pair, including the last rank, is compared.
-    let original_full = original_decode(&full).unwrap();
-    let original_simple = original_decode(&simple).unwrap();
+    let (profile, pair_only, original_full) = parse_matches_original_decoder(&full, &simple);
+    profile_refusals(&full, &simple, &original_full);
+    let case = PlanCase::new(profile);
+    let (accepted, tiny, spill, work) = case.accepted_and_ceilings(&original_full);
+    case.rejections_leave_state_unchanged(&accepted, tiny, spill, work);
+    case.accepts_every_expert(&pair_only);
+}
+
+/// Every valid original decoded pair, including the last rank, is compared.
+fn parse_matches_original_decoder(full: &[u8], simple: &[u8]) -> (RankedProfile, RankedProfile, Vec<(u16, u16)>) {
+    let original_full = original_decode(full).unwrap();
+    let original_simple = original_decode(simple).unwrap();
     assert_eq!(original_full, original_simple);
-    let profile = RankedProfile::parse(&full, digest(&full)).unwrap();
-    let pair_only = RankedProfile::parse(&simple, digest(&simple)).unwrap();
+    let profile = RankedProfile::parse(full, digest(full)).unwrap();
+    let pair_only = RankedProfile::parse(simple, digest(simple)).unwrap();
     assert_eq!(profile.ordered_pairs(), original_full);
     assert_eq!(pair_only.ordered_pairs(), original_simple);
     assert_eq!(profile.ordered_pairs().len(), 24_576);
-    assert!(RankedProfile::parse(&full, [0; 32]).is_err());
+    assert!(RankedProfile::parse(full, [0; 32]).is_err());
+    (profile, pair_only, original_full)
+}
 
+fn profile_refusals(full: &[u8], simple: &[u8], original_full: &[(u16, u16)]) {
     for length in [0usize, 4, 23, BASE_BYTES - 1, BASE_BYTES + 1, full.len() - 1] {
         refused(&full[..length], Error::IdentityMismatch);
     }
-    let mut extra = full.clone();
+    let mut extra = full.to_vec();
     extra.push(0);
     refused(&extra, Error::IdentityMismatch);
     for field in 0..6 {
-        let mut bad = full.clone();
+        let mut bad = full.to_vec();
         if field == 0 {
             bad[0] = b'X';
         } else {
@@ -166,117 +178,156 @@ fn original_decoder_first_ranked_profile_prefix_spill_and_atomic_refusals() {
         }
         refused(&bad, Error::IdentityMismatch);
     }
-    let mut duplicate = simple.clone();
+    let mut duplicate = simple.to_vec();
     duplicate[BASE_BYTES - 4..].copy_from_slice(&simple[24..28]);
     assert!(original_decode(&duplicate).is_some()); // Original decoder is weaker.
     refused(&duplicate, Error::IdentityMismatch);
     for (offset, bound) in [(BASE_BYTES - 4, 48u16), (BASE_BYTES - 2, 512u16)] {
-        let mut bad = simple.clone();
+        let mut bad = simple.to_vec();
         bad[offset..offset + 2].copy_from_slice(&bound.to_le_bytes());
         refused(&bad, Error::InvalidDimension);
     }
+    table_refusals(full, original_full);
+}
+
+fn table_refusals(full: &[u8], original_full: &[(u16, u16)]) {
     let (last_layer, last_expert) = original_full[24_575];
     let table_cell = BASE_BYTES + (usize::from(last_layer) * 512 + usize::from(last_expert)) * 4;
     for incorrect in [-1i32, 0, 24_576, i32::MAX] {
-        let mut bad = full.clone();
+        let mut bad = full.to_vec();
         bad[table_cell..table_cell + 4].copy_from_slice(&incorrect.to_le_bytes());
         assert_eq!(original_decode(&bad).unwrap(), original_full);
         refused(&bad, Error::IdentityMismatch);
     }
-    let mut bad = full.clone();
+    let mut bad = full.to_vec();
     let penultimate = full[BASE_BYTES - 8..BASE_BYTES - 4].to_vec();
     let last = full[BASE_BYTES - 4..BASE_BYTES].to_vec();
     bad[BASE_BYTES - 8..BASE_BYTES - 4].copy_from_slice(&last);
     bad[BASE_BYTES - 4..BASE_BYTES].copy_from_slice(&penultimate);
     refused(&bad, Error::IdentityMismatch); // Unique pairs, inconsistent table.
+}
 
-    let charges = layer_charges();
-    let gib = 1024usize * 1024 * 1024;
-    let reserve = 128 * 1024 * 1024;
-    let window = 10_683_648;
-    let limits = ProfileLimits {
-        main_cap: 24 * gib,
-        allocated: 5 * gib,
-        device_budget: 28 * gib,
-        physical_free: 24 * gib,
-        working_reserve: reserve,
-        window_spill: window,
-    };
-    let accepted = compare_plan(&profile, &charges, limits);
-    assert!(accepted.prefix > 1 && accepted.prefix < 24_576);
-    assert_eq!(accepted.spill_reserve, window + 2_662_616);
-    let first_layer = usize::from(original_full[0].0);
-    let first: usize = charges[first_layer].iter().sum();
-    let spill = accepted.spill_reserve;
-    let work = spill + reserve;
-    let tiny = ProfileLimits {
-        main_cap: first + spill,
-        allocated: 12345,
-        device_budget: 12345 + first + work,
-        physical_free: first + work,
-        working_reserve: reserve,
-        window_spill: window,
-    };
-    assert_eq!(compare_plan(&profile, &charges, tiny).prefix, 1);
-    // Independently activate each ceiling at the same exact complete boundary.
-    for field in 0..3 {
-        let mut one = limits;
-        match field {
-            0 => one.main_cap = first + spill,
-            1 => one.device_budget = one.allocated + first + work,
-            _ => one.physical_free = first + work,
-        }
-        assert_eq!(compare_plan(&profile, &charges, one).prefix, 1);
+const GIB: usize = 1024 * 1024 * 1024;
+const RESERVE: usize = 128 * 1024 * 1024;
+const WINDOW: usize = 10_683_648;
+
+/// The ranked profile with the literal layer charges and the roomy limits the plan phases start from.
+struct PlanCase {
+    profile: RankedProfile,
+    charges: [[usize; 3]; 48],
+    limits: ProfileLimits,
+}
+
+type Rejection = ([[usize; 3]; 48], ProfileLimits, Error);
+
+impl PlanCase {
+    fn new(profile: RankedProfile) -> Self {
+        let limits = ProfileLimits {
+            main_cap: 24 * GIB,
+            allocated: 5 * GIB,
+            device_budget: 28 * GIB,
+            physical_free: 24 * GIB,
+            working_reserve: RESERVE,
+            window_spill: WINDOW,
+        };
+        Self { profile, charges: layer_charges(), limits }
     }
-    let snapshot = (profile.pairs.clone(), accepted.selected.clone(), accepted.prefix, accepted.charged_bytes);
-    let mut rejects = Vec::new();
-    for field in 0..3 {
-        let mut no = tiny;
-        match field {
-            0 => no.main_cap -= 1,
-            1 => no.device_budget -= 1,
-            _ => no.physical_free -= 1,
-        }
-        rejects.push((charges, no, Error::InputAllocation));
+    /// Returns the accepted plan, the one-expert limits, the spill reserve and the spill plus working reserve.
+    fn accepted_and_ceilings(&self, original_full: &[(u16, u16)]) -> (PrefixPlan, ProfileLimits, usize, usize) {
+        let accepted = compare_plan(&self.profile, &self.charges, self.limits);
+        assert!(accepted.prefix > 1 && accepted.prefix < 24_576);
+        assert_eq!(accepted.spill_reserve, WINDOW + 2_662_616);
+        let first_layer = usize::from(original_full[0].0);
+        let first: usize = self.charges[first_layer].iter().sum();
+        let spill = accepted.spill_reserve;
+        let work = spill + RESERVE;
+        let tiny = ProfileLimits {
+            main_cap: first + spill,
+            allocated: 12345,
+            device_budget: 12345 + first + work,
+            physical_free: first + work,
+            working_reserve: RESERVE,
+            window_spill: WINDOW,
+        };
+        assert_eq!(compare_plan(&self.profile, &self.charges, tiny).prefix, 1);
+        self.each_ceiling_at_the_boundary(first, spill, work);
+        (accepted, tiny, spill, work)
     }
-    let mut no = limits;
-    no.allocated = no.device_budget + 1;
-    rejects.push((charges, no, Error::InputAllocation));
-    let mut no = limits;
-    no.main_cap = spill - 1;
-    rejects.push((charges, no, Error::InputAllocation));
-    let mut no = limits;
-    no.physical_free = work - 1;
-    rejects.push((charges, no, Error::InputAllocation));
-    let mut bad_charges = charges;
-    bad_charges[47][2] = 0;
-    rejects.push((bad_charges, limits, Error::InvalidDimension));
-    bad_charges[47] = [usize::MAX, 1, 1];
-    rejects.push((bad_charges, limits, Error::Overflow));
-    let mut no = limits;
-    no.window_spill = usize::MAX;
-    rejects.push((charges, no, Error::Overflow));
-    let mut no = limits;
-    no.working_reserve = usize::MAX;
-    rejects.push((charges, no, Error::Overflow));
-    for (bad_charges, bad_limits, expected) in rejects {
-        assert!(matches!(PrefixPlan::new(&profile,&bad_charges,bad_limits),Err(error) if error == expected));
-        assert_eq!(
-            (profile.pairs.clone(), accepted.selected.clone(), accepted.prefix, accepted.charged_bytes),
-            snapshot
+    /// Independently activate each ceiling at the same exact complete boundary.
+    fn each_ceiling_at_the_boundary(&self, first: usize, spill: usize, work: usize) {
+        for field in 0..3 {
+            let mut one = self.limits;
+            match field {
+                0 => one.main_cap = first + spill,
+                1 => one.device_budget = one.allocated + first + work,
+                _ => one.physical_free = first + work,
+            }
+            assert_eq!(compare_plan(&self.profile, &self.charges, one).prefix, 1);
+        }
+    }
+    fn limit_rejections(&self, tiny: ProfileLimits, spill: usize, work: usize) -> Vec<Rejection> {
+        let mut rejects = Vec::new();
+        for field in 0..3 {
+            let mut no = tiny;
+            match field {
+                0 => no.main_cap -= 1,
+                1 => no.device_budget -= 1,
+                _ => no.physical_free -= 1,
+            }
+            rejects.push((self.charges, no, Error::InputAllocation));
+        }
+        let mut no = self.limits;
+        no.allocated = no.device_budget + 1;
+        rejects.push((self.charges, no, Error::InputAllocation));
+        let mut no = self.limits;
+        no.main_cap = spill - 1;
+        rejects.push((self.charges, no, Error::InputAllocation));
+        let mut no = self.limits;
+        no.physical_free = work - 1;
+        rejects.push((self.charges, no, Error::InputAllocation));
+        rejects
+    }
+    fn charge_rejections(&self) -> Vec<Rejection> {
+        let mut rejects = Vec::new();
+        let mut bad_charges = self.charges;
+        bad_charges[47][2] = 0;
+        rejects.push((bad_charges, self.limits, Error::InvalidDimension));
+        bad_charges[47] = [usize::MAX, 1, 1];
+        rejects.push((bad_charges, self.limits, Error::Overflow));
+        let mut no = self.limits;
+        no.window_spill = usize::MAX;
+        rejects.push((self.charges, no, Error::Overflow));
+        let mut no = self.limits;
+        no.working_reserve = usize::MAX;
+        rejects.push((self.charges, no, Error::Overflow));
+        rejects
+    }
+    fn rejections_leave_state_unchanged(&self, accepted: &PrefixPlan, tiny: ProfileLimits, spill: usize, work: usize) {
+        let snapshot = (self.profile.pairs.clone(), accepted.selected.clone(), accepted.prefix, accepted.charged_bytes);
+        let mut rejects = self.limit_rejections(tiny, spill, work);
+        rejects.extend(self.charge_rejections());
+        for (bad_charges, bad_limits, expected) in rejects {
+            assert!(matches!(PrefixPlan::new(&self.profile,&bad_charges,bad_limits),Err(error) if error == expected));
+            assert_eq!(
+                (self.profile.pairs.clone(), accepted.selected.clone(), accepted.prefix, accepted.charged_bytes),
+                snapshot
+            );
+        }
+    }
+    fn accepts_every_expert(&self, pair_only: &RankedProfile) {
+        let all_limits = ProfileLimits {
+            main_cap: 64 * GIB,
+            allocated: 0,
+            device_budget: 64 * GIB,
+            physical_free: 64 * GIB,
+            working_reserve: RESERVE,
+            window_spill: WINDOW,
+        };
+        assert_eq!(compare_plan(&self.profile, &self.charges, all_limits).prefix, 24_576);
+        assert_eq!(pair_only.ordered_pairs(), self.profile.ordered_pairs());
+        println!(
+            "RANKED_PROFILE_METADATA original_pairs=24576 optional_inverse_table=true full_domain_roles=73728 \
+             reserve_bytes={RESERVE} window_spill_bytes={WINDOW} no_model_or_device=true"
         );
     }
-    let all_limits = ProfileLimits {
-        main_cap: 64 * gib,
-        allocated: 0,
-        device_budget: 64 * gib,
-        physical_free: 64 * gib,
-        working_reserve: reserve,
-        window_spill: window,
-    };
-    assert_eq!(compare_plan(&profile, &charges, all_limits).prefix, 24_576);
-    assert_eq!(pair_only.ordered_pairs(), profile.ordered_pairs());
-    println!(
-        "RANKED_PROFILE_METADATA original_pairs=24576 optional_inverse_table=true full_domain_roles=73728 reserve_bytes={reserve} window_spill_bytes={window} no_model_or_device=true"
-    );
 }

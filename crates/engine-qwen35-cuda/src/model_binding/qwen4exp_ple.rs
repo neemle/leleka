@@ -78,44 +78,52 @@ fn range(first: usize, count: usize, rows: usize) -> InputResult<()> {
     }
     Ok(())
 }
+fn admit_ple(a: &mut Qwen4ExpArtifact) -> InputResult<()> {
+    let t = a.topology();
+    if t.ple_layers() != [1]
+        || t.hc_count() != 4
+        || t.embedding_length() != N as u32
+        || t.ple_conv_kernel() != 4
+        || t.ple_ngram_size() != 3
+    {
+        return Err(E::Metadata);
+    }
+    // Admit every descriptor before allocation or reading any payload.
+    for r in [PleMatrixRole::Key, PleMatrixRole::Value] {
+        let (r, rows) = matrix(r);
+        let d = a.tensor(r).map_err(|_| E::Geometry)?;
+        descriptor(d.kind(), d.dimensions(), d.byte_length(), 30, &[N as u64, rows as u64], N * rows * 2)?;
+    }
+    for r in [LayerRole::PleNormKey, LayerRole::PleNormQuery, LayerRole::PleNormConv] {
+        let d = a.tensor(role(r)).map_err(|_| E::Geometry)?;
+        descriptor(d.kind(), d.dimensions(), d.byte_length(), 0, &[HC as u64], HC * 4)?;
+    }
+    let d = a.tensor(role(LayerRole::PleConv1d)).map_err(|_| E::Geometry)?;
+    descriptor(d.kind(), d.dimensions(), d.byte_length(), 1, &[4, HC as u64], HC * 4 * 2)?;
+    Ok(())
+}
+fn read_conv(a: &mut Qwen4ExpArtifact) -> InputResult<Box<[u16]>> {
+    let mut conv = Vec::new();
+    conv.try_reserve_exact(HC * 4).map_err(|_| E::Allocation)?;
+    let bytes = read_rows(a, role(LayerRole::PleConv1d), 0, HC, HC * 8)?;
+    for bits in bytes.as_chunks::<2>().0 {
+        let h = u16::from_le_bytes(*bits);
+        if !leleka_quant_core::f16_bits_to_f32(h).is_finite() {
+            return Err(E::NonFinite);
+        }
+        conv.push(h);
+    }
+    Ok(conv.into_boxed_slice())
+}
 impl ModelBinding {
     pub(crate) fn ple_weights(&self) -> InputResult<PleWeights> {
         let mut a = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
-        let t = a.topology();
-        if t.ple_layers() != [1]
-            || t.hc_count() != 4
-            || t.embedding_length() != N as u32
-            || t.ple_conv_kernel() != 4
-            || t.ple_ngram_size() != 3
-        {
-            return Err(E::Metadata);
-        }
-        // Admit every descriptor before allocation or reading any payload.
-        for r in [PleMatrixRole::Key, PleMatrixRole::Value] {
-            let (r, rows) = matrix(r);
-            let d = a.tensor(r).map_err(|_| E::Geometry)?;
-            descriptor(d.kind(), d.dimensions(), d.byte_length(), 30, &[N as u64, rows as u64], N * rows * 2)?;
-        }
-        for r in [LayerRole::PleNormKey, LayerRole::PleNormQuery, LayerRole::PleNormConv] {
-            let d = a.tensor(role(r)).map_err(|_| E::Geometry)?;
-            descriptor(d.kind(), d.dimensions(), d.byte_length(), 0, &[HC as u64], HC * 4)?;
-        }
-        let d = a.tensor(role(LayerRole::PleConv1d)).map_err(|_| E::Geometry)?;
-        descriptor(d.kind(), d.dimensions(), d.byte_length(), 1, &[4, HC as u64], HC * 4 * 2)?;
+        admit_ple(&mut a)?;
         let norm_key = norm(&mut a, LayerRole::PleNormKey)?;
         let norm_query = norm(&mut a, LayerRole::PleNormQuery)?;
         let norm_conv = norm(&mut a, LayerRole::PleNormConv)?;
-        let mut conv = Vec::new();
-        conv.try_reserve_exact(HC * 4).map_err(|_| E::Allocation)?;
-        let bytes = read_rows(&mut a, role(LayerRole::PleConv1d), 0, HC, HC * 8)?;
-        for bits in bytes.as_chunks::<2>().0 {
-            let h = u16::from_le_bytes(*bits);
-            if !leleka_quant_core::f16_bits_to_f32(h).is_finite() {
-                return Err(E::NonFinite);
-            }
-            conv.push(h);
-        }
-        Ok(PleWeights { binding: self.identity(), norm_key, norm_query, norm_conv, conv: conv.into_boxed_slice() })
+        let conv = read_conv(&mut a)?;
+        Ok(PleWeights { binding: self.identity(), norm_key, norm_query, norm_conv, conv })
     }
     pub(crate) fn ple_matrix_block(
         &self,

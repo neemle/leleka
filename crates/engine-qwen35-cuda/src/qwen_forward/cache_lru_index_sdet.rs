@@ -81,25 +81,38 @@ fn original_min_first_bounded_lru_index_matches_scan_and_refuses_incoherence() {
     assert!(index.validate_coherence());
     compare_old_first(&index, &oracle, &[]);
     let keys = [descriptor(0), descriptor(1), descriptor(2), descriptor(3)];
-    update(&mut index, &mut oracle, &[(keys[0], 1), (keys[1], 2), (keys[2], 3)]);
-    update(&mut index, &mut oracle, &[(keys[3], 4)]);
+    basic_updates_and_removals(&mut index, &mut oracle, &keys);
+    descriptor_field_collisions_are_refused(&mut index, &keys);
+    let invalid = invalid_coordinates_are_refused(&index, &keys);
+    batch_refusals_are_atomic(&mut index, &mut oracle, &keys, invalid);
+    partial_triplet_states(&keys, invalid);
+    deterministic_long_churn();
+    let (mut full, mut full_oracle, capacities, age) = fill_every_domain_slot();
+    exercise_full_index(&mut full, &mut full_oracle, capacities, age);
+}
+
+fn basic_updates_and_removals(index: &mut LruIndex, oracle: &mut Oracle, keys: &[MoeWeightDescriptor; 4]) {
+    update(index, oracle, &[(keys[0], 1), (keys[1], 2), (keys[2], 3)]);
+    update(index, oracle, &[(keys[3], 4)]);
     for protected in [&keys[..0], &keys[..1], &keys[..3], &keys[..4]] {
-        compare_old_first(&index, &oracle, protected);
+        compare_old_first(index, oracle, protected);
     }
-    compare_old_first(&index, &oracle, &[descriptor(20), keys[0], keys[0]]);
-    let before = state(&index);
+    compare_old_first(index, oracle, &[descriptor(20), keys[0], keys[0]]);
+    let before = state(index);
     assert!(index.oldest(&[keys[0]; 5]).is_err());
-    assert_eq!(state(&index), before);
-    update(&mut index, &mut oracle, &[(keys[0], 5), (keys[2], 6)]);
-    compare_old_first(&index, &oracle, &[]);
+    assert_eq!(state(index), before);
+    update(index, oracle, &[(keys[0], 5), (keys[2], 6)]);
+    compare_old_first(index, oracle, &[]);
     index.remove(keys[1]).unwrap();
     oracle.remove(&keys[1]);
-    assert_live(&index, &oracle);
-    compare_old_first(&index, &oracle, &[]);
-    let before = state(&index);
+    assert_live(index, oracle);
+    compare_old_first(index, oracle, &[]);
+    let before = state(index);
     assert!(index.remove(keys[1]).is_err());
-    assert_eq!(state(&index), before);
+    assert_eq!(state(index), before);
+}
 
+fn descriptor_field_collisions_are_refused(index: &mut LruIndex, keys: &[MoeWeightDescriptor; 4]) {
     // Every full descriptor field remains associated with its logical matrix slot.
     for field in 0..4 {
         let mut collision = keys[0];
@@ -109,11 +122,14 @@ fn original_min_first_bounded_lru_index_matches_scan_and_refuses_incoherence() {
             2 => collision.columns += 1,
             _ => collision.bytes += 1,
         }
-        refused_prepare(&index, &[(collision, 7)]);
-        let before = state(&index);
+        refused_prepare(index, &[(collision, 7)]);
+        let before = state(index);
         assert!(index.remove(collision).is_err());
-        assert_eq!(state(&index), before);
+        assert_eq!(state(index), before);
     }
+}
+
+fn invalid_coordinates_are_refused(index: &LruIndex, keys: &[MoeWeightDescriptor; 4]) -> MoeWeightDescriptor {
     let mut invalid = keys[0];
     for field in 0..4 {
         match field {
@@ -131,24 +147,33 @@ fn original_min_first_bounded_lru_index_matches_scan_and_refuses_incoherence() {
                 invalid.role = 4;
             }
         }
-        refused_prepare(&index, &[(invalid, 7)]);
-        let before = state(&index);
+        refused_prepare(index, &[(invalid, 7)]);
+        let before = state(index);
         assert!(index.oldest(&[invalid]).is_err());
-        assert_eq!(state(&index), before);
+        assert_eq!(state(index), before);
     }
-    refused_prepare(&index, &[]);
-    refused_prepare(&index, &[(keys[0], 7); 4]);
-    refused_prepare(&index, &[(keys[0], 6)]);
-    refused_prepare(&index, &[(keys[0], 8), (keys[2], 7)]);
-    refused_prepare(&index, &[(keys[0], 7), (keys[0], 8)]);
+    invalid
+}
+
+fn batch_refusals_are_atomic(
+    index: &mut LruIndex,
+    oracle: &mut Oracle,
+    keys: &[MoeWeightDescriptor; 4],
+    invalid: MoeWeightDescriptor,
+) {
+    refused_prepare(index, &[]);
+    refused_prepare(index, &[(keys[0], 7); 4]);
+    refused_prepare(index, &[(keys[0], 6)]);
+    refused_prepare(index, &[(keys[0], 8), (keys[2], 7)]);
+    refused_prepare(index, &[(keys[0], 7), (keys[0], 8)]);
 
     // Metadata batch preflight must be atomic on a late bad key and a stale owner.
-    refused_prepare(&index, &[(keys[1], 7), (descriptor(4), 8), (invalid, 9)]);
+    refused_prepare(index, &[(keys[1], 7), (descriptor(4), 8), (invalid, 9)]);
     let stale = index.prepare_updates(&[(keys[1], 7)]).unwrap();
-    update(&mut index, &mut oracle, &[(keys[3], 8)]);
-    let before = state(&index);
+    update(index, oracle, &[(keys[3], 8)]);
+    let before = state(index);
     assert!(index.commit_updates(stale).is_err());
-    assert_eq!(state(&index), before);
+    assert_eq!(state(index), before);
     let foreign = index.prepare_updates(&[(keys[1], 9)]).unwrap();
     let mut other = LruIndex::new().unwrap();
     let other_before = state(&other);
@@ -158,11 +183,13 @@ fn original_min_first_bounded_lru_index_matches_scan_and_refuses_incoherence() {
     let stale_remove = index.prepare_updates(&[(keys[1], 9)]).unwrap();
     index.remove(keys[2]).unwrap();
     oracle.remove(&keys[2]);
-    let before = state(&index);
+    let before = state(index);
     assert!(index.commit_updates(stale_remove).is_err());
-    assert_eq!(state(&index), before);
-    assert_live(&index, &oracle);
+    assert_eq!(state(index), before);
+    assert_live(index, oracle);
+}
 
+fn partial_triplet_states(keys: &[MoeWeightDescriptor; 4], invalid: MoeWeightDescriptor) {
     // Partial triplet metadata states are permitted; no weight-upload success is inferred.
     let mut partial = LruIndex::with_capacity(3).unwrap();
     let mut partial_oracle = Oracle::new();
@@ -178,7 +205,9 @@ fn original_min_first_bounded_lru_index_matches_scan_and_refuses_incoherence() {
     assert!(partial.validate_coherence());
     assert!(LruIndex::with_capacity(0).is_err());
     assert!(LruIndex::with_capacity(MAX_KEYS + 1).is_err());
+}
 
+fn deterministic_long_churn() {
     // Deterministic long churn: all live entries checked, full map scan sampled.
     let mut churn = LruIndex::with_capacity(256).unwrap();
     let mut churn_oracle = Oracle::new();
@@ -203,7 +232,11 @@ fn original_min_first_bounded_lru_index_matches_scan_and_refuses_incoherence() {
         assert_eq!((churn.heap.capacity(), churn.positions.capacity()), capacities);
     }
     assert!(churn.validate_coherence());
+}
 
+type FullIndex = (LruIndex, Oracle, (usize, usize), u64);
+
+fn fill_every_domain_slot() -> FullIndex {
     // Cover every routed and shared domain slot, including the maximum valid key.
     let mut full = LruIndex::new().unwrap();
     let mut full_oracle = Oracle::new();
@@ -225,31 +258,36 @@ fn original_min_first_bounded_lru_index_matches_scan_and_refuses_incoherence() {
             compare_old_first(&full, &full_oracle, &[]);
         }
     }
+    (full, full_oracle, capacities, age)
+}
+
+fn exercise_full_index(full: &mut LruIndex, full_oracle: &mut Oracle, capacities: (usize, usize), age: u64) {
     assert_eq!(full.len(), 73920);
-    assert_live(&full, &full_oracle);
+    assert_live(full, full_oracle);
     assert!(full.validate_coherence());
     assert!(full.metadata_bytes().unwrap() <= HOST_LIMIT);
     for protected in [vec![], vec![descriptor(0)], (0..4).map(descriptor).collect()] {
-        compare_old_first(&full, &full_oracle, &protected);
+        compare_old_first(full, full_oracle, &protected);
     }
     let end = descriptor(MAX_KEYS - 1);
-    update(&mut full, &mut full_oracle, &[(end, age + 1), (descriptor(0), age + 2)]);
+    update(full, full_oracle, &[(end, age + 1), (descriptor(0), age + 2)]);
     full.remove(end).unwrap();
     full_oracle.remove(&end);
-    update(&mut full, &mut full_oracle, &[(end, age + 3)]);
-    compare_old_first(&full, &full_oracle, &[descriptor(1), descriptor(2), descriptor(3), descriptor(4)]);
+    update(full, full_oracle, &[(end, age + 3)]);
+    compare_old_first(full, full_oracle, &[descriptor(1), descriptor(2), descriptor(3), descriptor(4)]);
     assert_eq!((full.heap.capacity(), full.positions.capacity()), capacities);
     assert!(full.validate_coherence());
 
     // Existing caller age arithmetic cannot wrap into a valid metadata update.
-    update(&mut full, &mut full_oracle, &[(end, u64::MAX)]);
+    update(full, full_oracle, &[(end, u64::MAX)]);
     assert_eq!(full.last_age.checked_add(1), None);
-    refused_prepare(&full, &[(descriptor(0), 0)]);
-    refused_prepare(&full, &[(descriptor(0), u64::MAX)]);
-    compare_old_first(&full, &full_oracle, &[]);
+    refused_prepare(full, &[(descriptor(0), 0)]);
+    refused_prepare(full, &[(descriptor(0), u64::MAX)]);
+    compare_old_first(full, full_oracle, &[]);
     assert!(full.validate_coherence());
     println!(
-        "LRU_METADATA_COMPLETE keys=73920 churn=8192 protected_max=4 lookup_visit_bound=2P+1 metadata_bytes={} device_resources=0",
+        "LRU_METADATA_COMPLETE keys=73920 churn=8192 protected_max=4 lookup_visit_bound=2P+1 \
+         metadata_bytes={} device_resources=0",
         full.metadata_bytes().unwrap()
     );
 }

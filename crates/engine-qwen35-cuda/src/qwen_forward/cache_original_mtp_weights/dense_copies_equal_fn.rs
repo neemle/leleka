@@ -20,40 +20,65 @@ impl<'ctx> MoeWeightCache<'ctx> {
         }
         let mut report = MtpDenseShare::default();
         for entry in self.dense.iter_mut() {
-            let Some(rt) = retained.dense.iter().find(|r| r.role == entry.role) else {
-                report.kept += 1;
-                continue;
-            };
-            if Rc::ptr_eq(&rt.buffer, &entry.buffer) {
-                continue;
-            }
-            if (rt.kind, rt.rows, rt.columns) != (entry.kind, entry.rows, entry.columns)
-                || rt.buffer.len() != entry.buffer.len()
-            {
-                report.kept += 1;
-                continue;
-            }
-            let mine = entry.buffer.copy_to_owned(entry.buffer.len()).map_err(driver_error)?;
-            let theirs = rt.buffer.copy_to_owned(rt.buffer.len()).map_err(driver_error)?;
-            if !dense_copies_equal(
-                (entry.kind, entry.rows, entry.columns, &mine),
-                (rt.kind, rt.rows, rt.columns, &theirs),
-            ) {
-                report.kept += 1;
-                report.differing += 1;
-                continue;
-            }
-            let old = std::mem::replace(&mut entry.buffer, Rc::clone(&rt.buffer));
-            if let Ok(buffer) = Rc::try_unwrap(old) {
-                report.released_bytes += buffer.len();
-                if buffer.release().is_err() {
-                    self.failed.set(true);
-                    return Err(Error::CudaExecution);
-                }
-            }
-            report.shared += 1;
+            Self::share_entry(&self.failed, entry, retained, &mut report)?;
         }
         Ok(report)
+    }
+    fn share_entry(
+        failed: &Cell<bool>,
+        entry: &mut Dense<'ctx>,
+        retained: &RetainedOriginalMtpWeights<'ctx>,
+        report: &mut MtpDenseShare,
+    ) -> Result<()> {
+        let Some(rt) = retained.dense.iter().find(|r| r.role == entry.role) else {
+            report.kept += 1;
+            return Ok(());
+        };
+        if Rc::ptr_eq(&rt.buffer, &entry.buffer) {
+            return Ok(());
+        }
+        if (rt.kind, rt.rows, rt.columns) != (entry.kind, entry.rows, entry.columns)
+            || rt.buffer.len() != entry.buffer.len()
+        {
+            report.kept += 1;
+            return Ok(());
+        }
+        let mine = entry.buffer.copy_to_owned(entry.buffer.len()).map_err(driver_error)?;
+        let theirs = rt.buffer.copy_to_owned(rt.buffer.len()).map_err(driver_error)?;
+        if !dense_copies_equal((entry.kind, entry.rows, entry.columns, &mine), (rt.kind, rt.rows, rt.columns, &theirs))
+        {
+            report.kept += 1;
+            report.differing += 1;
+            return Ok(());
+        }
+        let old = std::mem::replace(&mut entry.buffer, Rc::clone(&rt.buffer));
+        if let Ok(buffer) = Rc::try_unwrap(old) {
+            report.released_bytes += buffer.len();
+            if buffer.release().is_err() {
+                failed.set(true);
+                return Err(Error::CudaExecution);
+            }
+        }
+        report.shared += 1;
+        Ok(())
+    }
+    fn retain_dense_roles(
+        &self,
+        binding: &ModelBinding,
+        context: &Context<'ctx>,
+        roles: Vec<MtpRole>,
+    ) -> Result<Vec<RetainedDense<'ctx>>> {
+        let mut dense = Vec::new();
+        dense.try_reserve_exact(roles.len()).map_err(|_| Error::InputAllocation)?;
+        for role in roles {
+            let (kind, rows, columns, _) = self.mtp_matrix(binding, context, role)?;
+            let entry = self.dense.iter().find(|entry| entry.role == role).ok_or(Error::IdentityMismatch)?;
+            if self.dense.iter().filter(|entry| entry.role == role).count() != 1 {
+                return Err(Error::IdentityMismatch);
+            }
+            dense.push(RetainedDense { role, kind, rows, columns, buffer: Rc::clone(&entry.buffer) });
+        }
+        Ok(dense)
     }
     pub(in crate::qwen_forward) fn retain_original_mtp_weights(
         &self,
@@ -66,16 +91,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if roles.len() != self.dense.len() {
             return Err(Error::IdentityMismatch);
         }
-        let mut dense = Vec::new();
-        dense.try_reserve_exact(roles.len()).map_err(|_| Error::InputAllocation)?;
-        for role in roles {
-            let (kind, rows, columns, _) = self.mtp_matrix(binding, context, role)?;
-            let entry = self.dense.iter().find(|entry| entry.role == role).ok_or(Error::IdentityMismatch)?;
-            if self.dense.iter().filter(|entry| entry.role == role).count() != 1 {
-                return Err(Error::IdentityMismatch);
-            }
-            dense.push(RetainedDense { role, kind, rows, columns, buffer: Rc::clone(&entry.buffer) });
-        }
+        let dense = self.retain_dense_roles(binding, context, roles)?;
         let experts = Rc::clone(self.bank.as_ref().ok_or(Error::IdentityMismatch)?);
         if experts.len() != 707_788_800 {
             return Err(Error::InvalidDimension);
