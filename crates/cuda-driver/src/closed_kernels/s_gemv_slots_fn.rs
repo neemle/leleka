@@ -7,38 +7,29 @@ use super::*;
 pub fn s_gemv_slots(plan: &Plan, form: &SForm, n_in: i64, n_out: i64, offset_present: bool) -> Vec<Slot> {
     let offset = if offset_present { Slot::Ptr(Role::Offset) } else { Slot::Null };
     let tpr = Slot::I32(plan.launch.block[0] as i32);
-    let head = |with_offset: bool| -> Vec<Slot> {
-        let mut v = vec![Slot::Ptr(Role::X), Slot::Ptr(Role::Codes), Slot::Ptr(Role::Scales)];
-        if with_offset {
-            v.push(offset);
-        }
-        v.push(Slot::Ptr(Role::Y));
-        v.extend([Slot::I64(n_in), Slot::I64(n_out)]);
-        v
-    };
+    let slots = |with_offset: bool, tail: &[Slot]| head_slots(offset, n_in, n_out, with_offset, tail);
     let (bias, codebook, has_offset) =
         (Slot::I32(form.code_bias), Slot::I32(form.codebook as i32), Slot::I32(i32::from(form.has_offset)));
+    let (group, shift) = (Slot::I32(form.group_elems), Slot::I32(plan.group_shift));
     match plan.kernel {
-        Kernel::SGemv(_) | Kernel::SGemvQ8k(_) => {
-            let mut v = head(true);
-            v.extend([bias, codebook, Slot::I32(form.group_elems), has_offset]);
-            v
-        }
-        Kernel::SGemvSplit(_) => {
-            let mut v = head(true);
-            v.extend([bias, codebook, Slot::I32(form.group_elems), Slot::I32(plan.group_shift), has_offset, tpr]);
-            v
-        }
-        Kernel::SGemvQ8kSplit(_) | Kernel::SGemvQ80Split(_) => {
-            let mut v = head(true);
-            v.extend([bias, codebook, Slot::I32(plan.group_shift), has_offset]);
-            v
-        }
-        Kernel::S2Gemv => head(false),
+        Kernel::SGemv(_) | Kernel::SGemvQ8k(_) => slots(true, &[bias, codebook, group, has_offset]),
+        Kernel::SGemvSplit(_) => slots(true, &[bias, codebook, group, shift, has_offset, tpr]),
+        Kernel::SGemvQ8kSplit(_) | Kernel::SGemvQ80Split(_) => slots(true, &[bias, codebook, shift, has_offset]),
+        Kernel::S2Gemv => slots(false, &[]),
         Kernel::S2GemvQuads | Kernel::S2GemvQ8 | Kernel::S2GemvFastStaged | Kernel::S2GemvFastUnstaged => {
-            let mut v = head(false);
-            v.push(tpr);
-            v
+            slots(false, &[tpr])
         }
     }
+}
+
+/// `x, codes, scales, [offset,] y, n_in, n_out`, then the kernel-specific `tail`.
+fn head_slots(offset: Slot, n_in: i64, n_out: i64, with_offset: bool, tail: &[Slot]) -> Vec<Slot> {
+    let mut v = vec![Slot::Ptr(Role::X), Slot::Ptr(Role::Codes), Slot::Ptr(Role::Scales)];
+    if with_offset {
+        v.push(offset);
+    }
+    v.push(Slot::Ptr(Role::Y));
+    v.extend([Slot::I64(n_in), Slot::I64(n_out)]);
+    v.extend(tail.iter().copied());
+    v
 }

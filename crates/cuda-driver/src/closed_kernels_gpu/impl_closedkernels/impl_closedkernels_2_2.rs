@@ -3,6 +3,90 @@
 #[allow(unused_imports)]
 use super::*;
 
+use crate::closed_kernels::FlashBytes;
+
+/// The buffers of one short FlashAttention step.
+struct FlashBuffers<'a, 'b> {
+    q: &'a DeviceBuffer<'b>,
+    k: &'a DeviceBuffer<'b>,
+    v: &'a DeviceBuffer<'b>,
+    step: &'a DeviceBuffer<'b>,
+    mask: Option<&'a DeviceBuffer<'b>>,
+    out: &'a DeviceBuffer<'b>,
+    status: &'a DeviceBuffer<'b>,
+}
+
+impl<'a, 'b> FlashBuffers<'a, 'b> {
+    /// `native_flash_attn::admit` over the buffers' device addresses; returns `(grid, block, dynamic_shared)`.
+    fn admit(&self, capacity: i64, idx_top_k: i64, max_context: i32) -> Result<([u32; 3], [u32; 3], u32)> {
+        let address = |b: &DeviceBuffer<'_>| -> Result<usize> {
+            let handle = b.handle.ok_or(Error::ContextPoisoned)?;
+            usize::try_from(handle.qwen_address()).or_else(|_| invalid("device address exceeds usize"))
+        };
+        let launch = flash::admit(&flash::Arguments {
+            n_head: flash::HEADS as i64,
+            n_head_kv: flash::KV_HEADS as i64,
+            head_dim: flash::HEAD_DIM as i64,
+            idx_block: 4,
+            idx_top_k,
+            capacity,
+            max_context,
+            stream_present: true,
+            q: address(self.q)?,
+            k: address(self.k)?,
+            v: address(self.v)?,
+            step: address(self.step)?,
+            output: address(self.out)?,
+            status: address(self.status)?,
+            mask: self.mask.map(address).transpose()?,
+        })
+        .map_err(|e| ExperimentalError::Invalid(e.message()))?;
+        Ok((launch.grid, launch.block, launch.dynamic_shared))
+    }
+
+    /// The operands of the step, each with the bytes its role must hold (the mask last, when there is one).
+    fn operands(&self, bytes: &FlashBytes) -> Vec<Operand<'a, 'b>> {
+        let mut operands = vec![
+            Operand { role: Role::Q, buffer: self.q, min: bytes.q, offset: 0, writes: false },
+            Operand { role: Role::K, buffer: self.k, min: bytes.kv, offset: 0, writes: false },
+            Operand { role: Role::V, buffer: self.v, min: bytes.kv, offset: 0, writes: false },
+            Operand { role: Role::Step, buffer: self.step, min: bytes.step, offset: 0, writes: false },
+            Operand { role: Role::Out, buffer: self.out, min: bytes.out, offset: 0, writes: true },
+            Operand { role: Role::Status, buffer: self.status, min: bytes.status, offset: 0, writes: true },
+        ];
+        if let Some(mask) = self.mask {
+            operands.push(Operand { role: Role::Mask, buffer: mask, min: bytes.mask, offset: 0, writes: false });
+        }
+        operands
+    }
+}
+
+/// The operands of an S-form GEMV: `x`, `codes`, `scales`, `y` and (when the form has one) the offset.
+fn s_gemv_operands<'a, 'b>(
+    plan: &Plan,
+    form: &SForm,
+    n_in: i64,
+    n_out: i64,
+    [x, codes, scales]: [&'a DeviceBuffer<'b>; 3],
+    offset: Option<&'a DeviceBuffer<'b>>,
+    y: &'a DeviceBuffer<'b>,
+) -> Result<Vec<Operand<'a, 'b>>> {
+    let bytes = s_operand_bytes(plan.kernel, form, n_in, n_out)?;
+    if bytes.offset.is_some() != offset.is_some() {
+        return invalid("the S-form has an offset exactly when an offset buffer is passed");
+    }
+    let mut operands = vec![
+        Operand { role: Role::X, buffer: x, min: bytes.x, offset: 0, writes: false },
+        Operand { role: Role::Codes, buffer: codes, min: bytes.codes, offset: 0, writes: false },
+        Operand { role: Role::Scales, buffer: scales, min: bytes.scales, offset: 0, writes: false },
+        Operand { role: Role::Y, buffer: y, min: bytes.y, offset: 0, writes: true },
+    ];
+    if let (Some(buffer), Some(min)) = (offset, bytes.offset) {
+        operands.push(Operand { role: Role::Offset, buffer, min, offset: 0, writes: false });
+    }
+    Ok(operands)
+}
+
 impl<'c> ClosedKernels<'c> {
     // --------------------------------------------------------------------------- short FlashAttention
 
@@ -27,41 +111,11 @@ impl<'c> ClosedKernels<'c> {
     ) -> Result<()> {
         self.expect(Program::NativeFlashAttn)?;
         let bytes = flash_bytes(capacity)?;
-        let address = |b: &DeviceBuffer<'_>| -> Result<usize> {
-            let handle = b.handle.ok_or(Error::ContextPoisoned)?;
-            usize::try_from(handle.qwen_address()).or_else(|_| invalid("device address exceeds usize"))
-        };
-        let launch = flash::admit(&flash::Arguments {
-            n_head: flash::HEADS as i64,
-            n_head_kv: flash::KV_HEADS as i64,
-            head_dim: flash::HEAD_DIM as i64,
-            idx_block: 4,
-            idx_top_k,
-            capacity,
-            max_context,
-            stream_present: true,
-            q: address(q)?,
-            k: address(k)?,
-            v: address(v)?,
-            step: address(step)?,
-            output: address(out)?,
-            status: address(status)?,
-            mask: mask.map(address).transpose()?,
-        })
-        .map_err(|e| ExperimentalError::Invalid(e.message()))?;
-        let mut operands = vec![
-            Operand { role: Role::Q, buffer: q, min: bytes.q, offset: 0, writes: false },
-            Operand { role: Role::K, buffer: k, min: bytes.kv, offset: 0, writes: false },
-            Operand { role: Role::V, buffer: v, min: bytes.kv, offset: 0, writes: false },
-            Operand { role: Role::Step, buffer: step, min: bytes.step, offset: 0, writes: false },
-            Operand { role: Role::Out, buffer: out, min: bytes.out, offset: 0, writes: true },
-            Operand { role: Role::Status, buffer: status, min: bytes.status, offset: 0, writes: true },
-        ];
-        if let Some(mask) = mask {
-            operands.push(Operand { role: Role::Mask, buffer: mask, min: bytes.mask, offset: 0, writes: false });
-        }
+        let buffers = FlashBuffers { q, k, v, step, mask, out, status };
+        let (grid, block, shared) = buffers.admit(capacity, idx_top_k, max_context)?;
+        let operands = buffers.operands(&bytes);
         let slots = flash_slots(max_context, mask.is_some());
-        let launch = self.build(FLASH_SHORT, launch.grid, launch.block, launch.dynamic_shared, &slots, &operands)?;
+        let launch = self.build(FLASH_SHORT, grid, block, shared, &slots, &operands)?;
         self.run(vec![launch])
     }
 
@@ -116,19 +170,7 @@ impl<'c> ClosedKernels<'c> {
         y: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
         self.expect(Program::SGemvLegacy)?;
-        let bytes = s_operand_bytes(plan.kernel, form, n_in, n_out)?;
-        if bytes.offset.is_some() != offset.is_some() {
-            return invalid("the S-form has an offset exactly when an offset buffer is passed");
-        }
-        let mut operands = vec![
-            Operand { role: Role::X, buffer: x, min: bytes.x, offset: 0, writes: false },
-            Operand { role: Role::Codes, buffer: codes, min: bytes.codes, offset: 0, writes: false },
-            Operand { role: Role::Scales, buffer: scales, min: bytes.scales, offset: 0, writes: false },
-            Operand { role: Role::Y, buffer: y, min: bytes.y, offset: 0, writes: true },
-        ];
-        if let (Some(buffer), Some(min)) = (offset, bytes.offset) {
-            operands.push(Operand { role: Role::Offset, buffer, min, offset: 0, writes: false });
-        }
+        let operands = s_gemv_operands(plan, form, n_in, n_out, [x, codes, scales], offset, y)?;
         let slots = s_gemv_slots(plan, form, n_in, n_out, offset.is_some());
         let launch = self.build(
             s_gemv_entry_index(plan.kernel),
