@@ -52,9 +52,7 @@ impl Tokenizer {
         check_type_count(&token_types, tokens.len())?;
         let ranks = ranks_of(&merges, &vocab)?;
         let types = token_types.unwrap_or_default();
-        let always = literal_matcher(&tokens, &types, false)?;
-        let special = literal_matcher(&tokens, &types, true)?;
-        let marks = marks_of(&tokens, &types)?;
+        let (always, special, marks) = literal_sets(&tokens, &types)?;
         let pattern = Regex::new(QWEN35_PATTERN)?;
         let (byte_chars, char_bytes) = byte_alphabet();
         Ok(Self {
@@ -179,6 +177,16 @@ fn ranks_of(merges: &[String], vocab: &HashMap<String, u32>) -> Result<HashMap<S
         }
     }
     Ok(ranks)
+}
+
+/// The matchers over the always-literal and the special tokens, and the marks for the literals.
+fn literal_sets(
+    tokens: &[String],
+    types: &[u32],
+) -> Result<(Option<LiteralMatcher>, Option<LiteralMatcher>, LiteralMarks)> {
+    let always = literal_matcher(tokens, types, false)?;
+    let special = literal_matcher(tokens, types, true)?;
+    Ok((always, special, marks_of(tokens, types)?))
 }
 
 fn marks_of(tokens: &[String], types: &[u32]) -> Result<LiteralMarks> {

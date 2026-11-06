@@ -2,10 +2,12 @@
 //! implementation kept in the crate as `encode_reference` / `pre_tokenize`.
 //!
 //! * the scanner splits every Unicode scalar value, in many contexts, exactly like the regex engine;
-//! * fuzzed text (white space of every kind, line breaks, contractions, marks, scripts, digits, emoji) splits identically;
-//! * `encode` equals `encode_reference` with and without special parsing, on a cold cache, a warm cache and a cache that is
-//!   too small to hold anything;
-//! * with real assets (`LELEKA_TOKENIZER_DIR`, `LELEKA_TOKENIZER_TEXTS`: a directory of UTF-8 files) the same holds on real prompts.
+//! * fuzzed text (white space of every kind, line breaks, contractions, marks, scripts, digits, emoji) splits
+//!   identically;
+//! * `encode` equals `encode_reference` with and without special parsing, on a cold cache, a warm cache and a cache
+//!   that is too small to hold anything;
+//! * with real assets (`LELEKA_TOKENIZER_DIR`, `LELEKA_TOKENIZER_TEXTS`: a directory of UTF-8 files) the same holds on
+//!   real prompts.
 use leleka_tokenizer::{Tokenizer, pre_tokenize, pre_tokenize_fast};
 use serde_json::Value;
 
@@ -227,62 +229,67 @@ fn scanner_splits_fuzzed_text_like_the_regex() {
     }
 }
 
+const CORNER_CASES: &[&str] = &[
+    "",
+    " ",
+    "  ",
+    "\n",
+    " \n",
+    "  \n  x",
+    "\n\n\n",
+    "a  b",
+    "a   \n  b",
+    "x \n\n y",
+    "don't stop",
+    "DON'T",
+    "it'S fine 'RE 'vE 'Ll 'D 'M",
+    "'",
+    "''s",
+    "'ss",
+    "$100.50!",
+    "-5",
+    " 5",
+    "  5",
+    "\u{a0}word",
+    "\t\tword",
+    "word\t",
+    "\u{301}\u{301}x",
+    "e\u{301}\u{301} combining",
+    "tail  ",
+    "tail\n  ",
+    "tail \r\n ",
+];
+
 #[test]
 fn scanner_handles_the_regex_corner_cases() {
-    for text in [
-        "",
-        " ",
-        "  ",
-        "\n",
-        " \n",
-        "  \n  x",
-        "\n\n\n",
-        "a  b",
-        "a   \n  b",
-        "x \n\n y",
-        "don't stop",
-        "DON'T",
-        "it'S fine 'RE 'vE 'Ll 'D 'M",
-        "'",
-        "''s",
-        "'ss",
-        "$100.50!",
-        "-5",
-        " 5",
-        "  5",
-        "\u{a0}word",
-        "\t\tword",
-        "word\t",
-        "\u{301}\u{301}x",
-        "e\u{301}\u{301} combining",
-        "tail  ",
-        "tail\n  ",
-        "tail \r\n ",
-    ] {
+    for text in CORNER_CASES {
         assert_same_split(text);
     }
 }
 
-#[test]
-fn encode_equals_the_reference_cold_warm_and_without_a_cache() {
-    let tokenizer = tokenizer();
-    assert!(tokenizer.has_fast_path());
-    let mut rng = Rng(0x1234_5678_9ABC_DEF1);
-    let golden = golden();
-    let mut texts: Vec<String> = golden["cases"]
+/// The oracle cases plus fuzzed texts long enough that segments reach the cache threshold.
+fn encode_texts(rng: &mut Rng) -> Vec<String> {
+    let mut texts: Vec<String> = golden()["cases"]
         .as_array()
         .unwrap()
         .iter()
         .map(|case| case["text"].as_str().unwrap().to_owned())
         .collect();
     for _ in 0..3000 {
-        // long enough that segments reach the cache threshold
         let mut text = String::new();
         for _ in 0..rng.below(60) {
-            text.push_str(&fuzz_text(&mut rng));
+            text.push_str(&fuzz_text(rng));
         }
         texts.push(text);
     }
+    texts
+}
+
+#[test]
+fn encode_equals_the_reference_cold_warm_and_without_a_cache() {
+    let tokenizer = tokenizer();
+    assert!(tokenizer.has_fast_path());
+    let texts = encode_texts(&mut Rng(0x1234_5678_9ABC_DEF1));
     for budget in [leleka_tokenizer::DEFAULT_SEGMENT_CACHE_BYTES, 4096, 0] {
         tokenizer.set_segment_cache_bytes(budget);
         for pass in 0..2 {
@@ -329,9 +336,9 @@ fn decode_helpers_agree() {
     assert!(tokenizer.decode_bytes(&[u32::MAX]).is_err());
 }
 
-/// Real vocabulary and real prompts: every file of `LELEKA_TOKENIZER_TEXTS` (and the whole directory joined) encodes to the
-/// reference ids, cold and warm, and each prefix cut at a message boundary encodes to a prefix of the full ids' tokens
-/// plus the tail (the cache never changes a boundary).
+/// Real vocabulary and real prompts: every file of `LELEKA_TOKENIZER_TEXTS` (and the whole directory joined) encodes to
+/// the reference ids, cold and warm, and each prefix cut at a message boundary encodes to a prefix of the full ids'
+/// tokens plus the tail (the cache never changes a boundary).
 #[test]
 fn real_assets_encode_like_the_reference() {
     let (Some(assets), Some(texts)) = (
@@ -351,35 +358,35 @@ fn real_assets_encode_like_the_reference() {
     files.sort();
     assert!(!files.is_empty());
     for path in files {
-        let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
-        let reference = tokenizer.encode_reference(&text, true).unwrap();
-        for pass in 0..2 {
-            assert_eq!(
-                tokenizer.encode(&text, true).unwrap(),
-                reference,
-                "{} pass {pass}",
-                path.display()
-            );
-        }
-        assert!(tokenizer.decodes_to(&reference, text.as_bytes()));
+        assert_real_file(&tokenizer, &path);
+    }
+}
+
+/// One real prompt file: cold and warm encodes equal the reference, the decode round-trips, the scanner agrees.
+fn assert_real_file(tokenizer: &Tokenizer, path: &std::path::Path) {
+    let text = String::from_utf8_lossy(&std::fs::read(path).unwrap()).into_owned();
+    let reference = tokenizer.encode_reference(&text, true).unwrap();
+    for pass in 0..2 {
         assert_eq!(
-            tokenizer.encode(&text, false).unwrap(),
-            tokenizer.encode_reference(&text, false).unwrap(),
-            "{} plain",
+            tokenizer.encode(&text, true).unwrap(),
+            reference,
+            "{} pass {pass}",
             path.display()
-        );
-        // the pre-tokenizer on the real text, piece for piece
-        assert_eq!(
-            pre_tokenize(&text).unwrap(),
-            pre_tokenize_fast(&text),
-            "{}",
-            path.display()
-        );
-        eprintln!(
-            "{}: {} bytes -> {} tokens ok",
-            path.display(),
-            text.len(),
-            reference.len()
         );
     }
+    assert!(tokenizer.decodes_to(&reference, text.as_bytes()));
+    assert_eq!(
+        tokenizer.encode(&text, false).unwrap(),
+        tokenizer.encode_reference(&text, false).unwrap(),
+        "{} plain",
+        path.display()
+    );
+    // the pre-tokenizer on the real text, piece for piece
+    assert_eq!(pre_tokenize(&text).unwrap(), pre_tokenize_fast(&text), "{}", path.display());
+    eprintln!(
+        "{}: {} bytes -> {} tokens ok",
+        path.display(),
+        text.len(),
+        reference.len()
+    );
 }

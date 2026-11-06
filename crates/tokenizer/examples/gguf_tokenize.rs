@@ -1,6 +1,7 @@
 //! Tokenize text with the vocabulary of a GGUF file and print the ids.
 //!
-//! Run: `cargo run --release -p leleka-tokenizer --example gguf_tokenize -- <model.gguf> [--special] [--json] [text...]`
+//! Run: `cargo run --release -p leleka-tokenizer --example gguf_tokenize -- <model.gguf> [--special] [--json]
+//! [text...]`
 //! With no text arguments, every line of standard input is tokenized. `--json` prints one JSON array of
 //! ids per line (for comparing with llama.cpp's `/tokenize`); `--special` parses special-token text.
 //! `--info` prints the special tokens of the vocabulary and exits.

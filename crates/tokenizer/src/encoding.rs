@@ -42,8 +42,8 @@ impl Tokenizer {
         Ok(ids)
     }
 
-    /// Token ids of `text`. Text between special tokens is looked up in the segment cache first; whatever the cache or the
-    /// fast path does, the ids are the ones [`Tokenizer::encode_reference`] returns.
+    /// Token ids of `text`. Text between special tokens is looked up in the segment cache first; whatever the cache or
+    /// the fast path does, the ids are the ones [`Tokenizer::encode_reference`] returns.
     pub fn encode(&self, text: &str, parse_special: bool) -> Result<Vec<u32>> {
         let mut ids = Vec::with_capacity(text.len() / 3 + 16);
         self.encode_into(text, parse_special, &mut ids)?;
@@ -94,7 +94,8 @@ impl Tokenizer {
         Ok(())
     }
 
-    /// The original implementation (regex pre-tokenizer, string BPE, no cache): the oracle the fast path is tested against.
+    /// The original implementation (regex pre-tokenizer, string BPE, no cache): the oracle the fast path is tested
+    /// against.
     #[doc(hidden)]
     pub fn encode_reference(&self, text: &str, parse_special: bool) -> Result<Vec<u32>> {
         let matcher = if parse_special { &self.special } else { &self.always };

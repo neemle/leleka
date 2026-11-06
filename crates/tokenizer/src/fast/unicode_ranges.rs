@@ -113,10 +113,13 @@ impl Classes {
     /// ```
     ///
     /// with leftmost-first alternation and backtracking quantifiers. Every scalar value falls in exactly one of
-    /// letter/mark, number, symbol (none of the three and not white space) or white space, so some alternative always matches.
+    /// letter/mark, number, symbol (none of the three and not white space) or white space, so some alternative always
+    /// matches.
     pub fn piece_end(&self, text: &str, i: usize) -> usize {
         let (flags, c, len) = self.at(text, i).expect("piece_end past the end");
-        if c == '\'' && let Some(end) = contraction_end(text.as_bytes(), i) {
+        if c == '\''
+            && let Some(end) = contraction_end(text.as_bytes(), i)
+        {
             return end;
         }
         if let Some(end) = self.prefixed_letters_end(text, i, (flags, c, len)) {

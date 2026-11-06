@@ -40,19 +40,24 @@ fn report(text: &str, reference: &[u32], ms: [f64; 7]) {
     );
 }
 
+fn load(dir: &str) -> Tokenizer {
+    let started = Instant::now();
+    let tokenizer = Tokenizer::from_assets(Path::new(dir)).expect("tokenizer assets");
+    eprintln!(
+        "load {:.0} ms, fast path {}",
+        started.elapsed().as_secs_f64() * 1e3,
+        tokenizer.has_fast_path()
+    );
+    tokenizer
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
         eprintln!("usage: bench_fast TOKENIZER_DIR TEXT_FILE [REPEAT]");
         return ExitCode::from(2);
     }
-    let started = Instant::now();
-    let tokenizer = Tokenizer::from_assets(Path::new(&args[1])).expect("tokenizer assets");
-    eprintln!(
-        "load {:.0} ms, fast path {}",
-        started.elapsed().as_secs_f64() * 1e3,
-        tokenizer.has_fast_path()
-    );
+    let tokenizer = load(&args[1]);
     let text = String::from_utf8_lossy(&fs::read(&args[2]).expect("text")).into_owned();
     let repeat: usize = args.get(3).and_then(|v| v.parse().ok()).unwrap_or(5);
     let (reference_ms, reference) =
