@@ -172,6 +172,7 @@ pub(in super::super) unsafe fn dot_multi256(t: i32, row: &[u8], ys: &[&[Q8K]], o
 /// The exact i32 accumulators of one weight block `b` against block `i` of every token's activation row.
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn sum_block256(t: i32, b: &[u8], ys: &[&[Q8K]], i: usize) -> [__m256i; 8] {
+    // SAFETY: this fn's target features cover the intrinsics and helpers below; the loads follow the Bounds note above.
     unsafe {
         let mut ai = [_mm256_setzero_si256(); 8];
         for j in 0..4 {
@@ -205,6 +206,7 @@ pub(in super::super) unsafe fn dot_multi512(t: i32, row: &[u8], ys: &[&[Q8K]], o
 /// `dot_multi512` of one format: the token count (1..=8) picks the monomorphised kernel.
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vbmi,avx512vnni,avx2,fma,f16c")]
 unsafe fn dot_multi512_by_tokens<const T: i32>(row: &[u8], ys: &[&[Q8K]], out: &mut [f32]) {
+    // SAFETY: this fn's target features cover the intrinsics and helpers below; the loads follow the Bounds note above.
     unsafe {
         match ys.len() {
             1 => dot_multi512_tn::<T, 1>(row, ys, out),

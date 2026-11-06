@@ -36,6 +36,7 @@ pub(super) unsafe fn dot_multi512_impl<const T: i32, const N: usize>(
 /// The exact i32 accumulators of one weight block `b` against block `i` of each of the `N` tokens' activation rows.
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vbmi,avx512vnni,avx2,fma,f16c")]
 unsafe fn sum_block512<const T: i32, const N: usize>(b: &[u8], ys: &[&[Q8K]], i: usize, fast: bool) -> [__m512i; 8] {
+    // SAFETY: this fn's target features cover the intrinsics and helpers below; the loads follow the Bounds note above.
     unsafe {
         let zero = _mm512_setzero_si512();
         let mut ai = [_mm512_setzero_si512(); 8];
@@ -54,6 +55,7 @@ unsafe fn sum_block512<const T: i32, const N: usize>(b: &[u8], ys: &[&[Q8K]], i:
 /// The 64 magnitude bytes, 32 16-bit scales and 64 sign bits of group `j` of block `b`.
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vbmi,avx512vnni,avx2,fma,f16c")]
 unsafe fn operands512<const T: i32>(b: &[u8], j: usize, fast: bool) -> (__m512i, __m512i, u64) {
+    // SAFETY: this fn's target features cover the intrinsics and helpers below; the loads follow the Bounds note above.
     unsafe {
         // IQ3 formats (`iq3_multi_fast`): both halves' grid words straight into the 512-bit register, lane order =
         // `decode`'s byte order
@@ -63,6 +65,7 @@ unsafe fn operands512<const T: i32>(b: &[u8], j: usize, fast: bool) -> (__m512i,
 }
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vbmi,avx512vnni,avx2,fma,f16c")]
 unsafe fn register_operands512<const T: i32>(b: &[u8], j: usize) -> (__m512i, __m512i, u64) {
+    // SAFETY: this fn's target features cover the intrinsics and helpers below; the loads follow the Bounds note above.
     unsafe {
         let (g0, s0, c0) = iq3_half::<T>(b, j, 0);
         let (g1, s1, c1) = iq3_half::<T>(b, j, 1);
@@ -75,6 +78,7 @@ unsafe fn register_operands512<const T: i32>(b: &[u8], j: usize) -> (__m512i, __
 }
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vbmi,avx512vnni,avx2,fma,f16c")]
 unsafe fn stack_operands512(t: i32, b: &[u8], j: usize) -> (__m512i, __m512i, u64) {
+    // SAFETY: this fn's target features cover the intrinsics and helpers below; the loads follow the Bounds note above.
     unsafe {
         let (g0, s0, sc0) = decode(t, b, j, 0);
         let (g1, s1, sc1) = decode(t, b, j, 1);
@@ -97,6 +101,7 @@ unsafe fn stack_operands512(t: i32, b: &[u8], j: usize) -> (__m512i, __m512i, u6
 /// The 64 grid bytes of an IQ3_XXS (18) / IQ3_S (21) group straight from the grid table (`idx` <= 255 / <= 511).
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vbmi,avx512vnni,avx2,fma,f16c")]
 unsafe fn gather_grid512(t: i32, b: &[u8], j: usize) -> __m512i {
+    // SAFETY: this fn's target features cover the intrinsics and helpers below; the loads follow the Bounds note above.
     unsafe {
         let q = &b[2 + 16 * j..];
         let mut idx = _mm512_cvtepu8_epi32(_mm_loadu_si128(q.as_ptr().cast()));
@@ -170,6 +175,7 @@ pub(super) unsafe fn dot_single_iq3<const T: i32>(row: &[u8], y: &[Q8K]) -> f32 
 /// The two exact i32 accumulators (one per half) of one IQ3 weight block `b` against the activation block `yi`.
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn sum_block_iq3<const T: i32>(b: &[u8], yi: &Q8K) -> [__m256i; 2] {
+    // SAFETY: this fn's target features cover the intrinsics and helpers below; the loads follow the Bounds note above.
     unsafe {
         let mut a = [_mm256_setzero_si256(); 2];
         for j in 0..4 {
@@ -205,6 +211,7 @@ pub(super) unsafe fn iq4xs(row: &[u8], y: &[Q8K]) -> f32 {
 /// The two exact i32 accumulators (one per half) of one IQ4_XS weight block `b` against the activation block `yi`.
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn sum_block_iq4xs(values: __m128i, m4: __m128i, b: &[u8], yi: &Q8K) -> [__m256i; 2] {
+    // SAFETY: this fn's target features cover the intrinsics and helpers below; the loads follow the Bounds note above.
     unsafe {
         let mut sh = u16(b, 2);
         let mut sums = [_mm256_setzero_si256(); 2];

@@ -150,6 +150,7 @@ unsafe fn q5k_mins_term(x: &[u8], y: &Q8K) -> f32 {
 #[target_feature(enable = "avx2")]
 #[inline]
 unsafe fn group_products(kind: i32, u: &Unpacked, y: &Q8K, at: usize) -> [__m256i; 4] {
+    // SAFETY: this fn's target features cover the intrinsics and helpers below; the loads follow the Bounds note above.
     unsafe {
         let mut p = [_mm256_setzero_si256(); 4];
         for j in 0..4 {
@@ -191,6 +192,7 @@ unsafe fn q6k_offset(y: &Q8K, sc: &[i16; 16]) -> __m256i {
 #[target_feature(enable = "avx2")]
 #[inline]
 unsafe fn sum_block(kind: i32, u: &Unpacked, y: &Q8K) -> __m256i {
+    // SAFETY: this fn's target features cover the intrinsics and helpers below; the loads follow the Bounds note above.
     unsafe {
         let mut sum = _mm256_setzero_si256();
         for group in 0..2 {
