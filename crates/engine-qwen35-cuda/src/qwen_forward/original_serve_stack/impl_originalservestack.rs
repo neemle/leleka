@@ -3,6 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
+mod decode_parts;
+use decode_parts::{
+    AssembleInputs, RefillOwners, assemble_decode, decode_pcie_mode, gpu_expert_pool, narrow_window_policy,
+    resolve_assembled, return_owners, settle_deferred_refill, teardown_decode,
+};
+mod serve_parts;
+use serve_parts::{ServeEnv, serve_over_host};
 mod impl_originalservestack_2;
 mod impl_originalservestack_2_2;
 mod impl_originalservestack_3;
