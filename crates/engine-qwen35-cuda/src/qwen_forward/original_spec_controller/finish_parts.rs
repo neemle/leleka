@@ -69,6 +69,9 @@ fn round_chain(plan: Option<DraftPlan>, config: &SpecConfig, min_p: f32, at: (i6
 
 /// The adaptive policy's trace line of a round (only when the spec trace is on).
 fn trace_adaptive(round: &RoundFacts, c: &Choice, ms: f64, drafts_after: usize, pol: &AdaptivePolicy) {
+    if !trace_enabled() {
+        return;
+    }
     let plan = pol.draft_plan();
     eprintln!(
         "DBG spec-trace r={} t={} src={:?} acc={} ms={:.2} E={:.2} rate={:.4} explored={} drafts={} next_plan={}/{:.2} bar={:.3} slope={:.2}",
@@ -90,6 +93,9 @@ fn trace_adaptive(round: &RoundFacts, c: &Choice, ms: f64, drafts_after: usize, 
 
 /// The fixed-width policy's trace line of a round (only when the spec trace is on).
 fn trace_fixed(round: &RoundFacts, ms: f64, drafts_after: usize) {
+    if !trace_enabled() {
+        return;
+    }
     eprintln!(
         "DBG spec-trace r={} t={} src={} acc={} ms={:.2} drafts={}",
         round.round_number,
