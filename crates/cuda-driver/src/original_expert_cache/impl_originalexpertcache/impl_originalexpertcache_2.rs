@@ -42,13 +42,26 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         {
             return Err(Error::BudgetExceeded);
         }
+        let mut cache = Self::unopened(context, table, bytes)?;
+        let guard = context.enter()?;
+        let operation = cache.load_and_zero(bytes);
+        let result = combine(operation, guard.finish());
+        if let Err(primary) = result {
+            if cache.attempted {
+                cache.poison();
+            }
+            return combine(Err(primary), cache.close_inner());
+        }
+        Ok(cache)
+    }
+    fn unopened(context: &'ctx Context<'ctx>, table: OriginalExpertSlots, bytes: usize) -> Result<Self> {
         let mut states = Vec::new();
         let mut owners = Vec::new();
         states.try_reserve_exact(table.slots()).map_err(|_| Error::HostAllocation)?;
         owners.try_reserve_exact(table.slots()).map_err(|_| Error::HostAllocation)?;
         states.resize(table.slots(), State::Empty);
         owners.resize(table.slots(), None);
-        let mut cache = Self {
+        Ok(Self {
             context,
             buffer: Some(context.allocate(bytes)?),
             table,
@@ -67,24 +80,15 @@ impl<'ctx> OriginalExpertCache<'ctx> {
             swap_sources: Vec::new(),
             swap_armed: false,
             swaps: 0,
-        };
-        let guard = context.enter()?;
-        let operation = (|| {
-            cache.api = Some(api::AsyncApi::load()?);
-            let handle = cache.buffer.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?;
-            handle.validate_extent(bytes)?;
-            cache.attempted = true;
-            cache.api.as_ref().ok_or(Error::ContextPoisoned)?.zero(handle.qwen_address(), bytes)?;
-            Ok(())
-        })();
-        let result = combine(operation, guard.finish());
-        if let Err(primary) = result {
-            if cache.attempted {
-                cache.poison();
-            }
-            return combine(Err(primary), cache.close_inner());
-        }
-        Ok(cache)
+        })
+    }
+    fn load_and_zero(&mut self, bytes: usize) -> Result<()> {
+        self.api = Some(api::AsyncApi::load()?);
+        let handle = self.buffer.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?;
+        handle.validate_extent(bytes)?;
+        self.attempted = true;
+        self.api.as_ref().ok_or(Error::ContextPoisoned)?.zero(handle.qwen_address(), bytes)?;
+        Ok(())
     }
     pub fn slots(&self) -> usize {
         self.table.slots()
@@ -163,56 +167,16 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         bank: Rc<MappedExpertBank<'ctx>>,
         spans: [ResidentExpertBankSpan; 3],
     ) -> Result<()> {
-        self.ensure_live()?;
-        if self.file_source_digest.is_some() || !bank.cache_context_matches(self.context) || !bank.eligible(&spans) {
-            return Err(Error::InvalidSize);
-        }
-        let layer = match spans[0].role() {
-            TensorRole::Layer { layer, .. } => usize::from(layer),
-            _ => return Err(Error::InvalidSize),
-        };
-        let to = (layer, spans[0].expert() as usize);
-        let from = self.owners.get(slot).copied().flatten().ok_or(Error::InvalidSize)?;
-        if !matches!(self.states.get(slot), Some(State::Filled) | Some(State::NeedsRefill)) || self.swap_armed {
-            return Err(Error::InvalidSize);
-        }
-        let (handle, capacity) = self.slot_handle(slot)?;
-        let mut total = 0usize;
-        for span in &spans {
-            bank.cache_source(span)?;
-            total = total.checked_add(span.bytes().len()).ok_or(Error::InvalidSize)?;
-        }
-        if total > capacity {
-            return Err(Error::ShapeMismatch { expected: capacity, actual: total });
-        }
+        let plan = self.plan_swap(slot, &bank, &spans)?;
         self.swapping.try_reserve(1).map_err(|_| Error::HostAllocation)?;
         self.swap_sources.try_reserve(1).map_err(|_| Error::HostAllocation)?;
-        self.table.reassign(slot, from, to)?;
-        self.owners[slot] = Some(to);
+        self.table.reassign(slot, plan.from, plan.to)?;
+        self.owners[slot] = Some(plan.to);
         // From here the slot holds neither expert until the copy is fenced.
         self.states[slot] = State::NeedsRefill;
         self.swap_sources.push(RetainedFill::Mapped { bank, spans });
         let guard = self.context.enter()?;
-        let operation = (|| {
-            let api = self.api.as_ref().ok_or(Error::ContextPoisoned)?;
-            if self.swap_stream.is_none() {
-                self.swap_stream = Some(api.create_stream()?);
-            }
-            let stream = self.swap_stream.ok_or(Error::ContextPoisoned)?;
-            let RetainedFill::Mapped { bank, spans } = self.swap_sources.last().ok_or(Error::ContextPoisoned)? else {
-                return Err(Error::InvalidSize);
-            };
-            let mut offset = 0usize;
-            for span in spans {
-                let source = bank.cache_source(span)?;
-                for (at, bytes) in bank.copy_pieces(source) {
-                    let destination = handle.checked_subspan(capacity, offset + at, bytes)?;
-                    api.copy(destination.qwen_address(), &source[at..at + bytes], stream)?;
-                }
-                offset += source.len();
-            }
-            Ok(())
-        })();
+        let operation = self.copy_swap_sources(plan.handle, plan.capacity);
         let result = combine(operation, guard.finish());
         if result.is_err() {
             self.poison();
@@ -224,4 +188,88 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         self.fills = self.fills.checked_add(1).ok_or(Error::InvalidSize)?;
         Ok(())
     }
+    fn plan_swap(
+        &self,
+        slot: usize,
+        bank: &Rc<MappedExpertBank<'ctx>>,
+        spans: &[ResidentExpertBankSpan; 3],
+    ) -> Result<SwapPlan> {
+        self.ensure_live()?;
+        if self.file_source_digest.is_some() || !bank.cache_context_matches(self.context) || !bank.eligible(spans) {
+            return Err(Error::InvalidSize);
+        }
+        let to = (span_layer(spans)?, spans[0].expert() as usize);
+        let from = self.owners.get(slot).copied().flatten().ok_or(Error::InvalidSize)?;
+        if self.swap_blocked(slot) {
+            return Err(Error::InvalidSize);
+        }
+        let (handle, capacity) = self.slot_handle(slot)?;
+        check_total(bank, spans, capacity)?;
+        Ok(SwapPlan { to, from, handle, capacity })
+    }
+    /// A slot can be swapped only while filled (or awaiting refill) and no batch is already armed.
+    fn swap_blocked(&self, slot: usize) -> bool {
+        !matches!(self.states.get(slot), Some(State::Filled) | Some(State::NeedsRefill)) || self.swap_armed
+    }
+    fn copy_swap_sources(&mut self, handle: ffi::BufferHandle, capacity: usize) -> Result<()> {
+        let api = self.api.as_ref().ok_or(Error::ContextPoisoned)?;
+        if self.swap_stream.is_none() {
+            self.swap_stream = Some(api.create_stream()?);
+        }
+        let stream = self.swap_stream.ok_or(Error::ContextPoisoned)?;
+        let RetainedFill::Mapped { bank, spans } = self.swap_sources.last().ok_or(Error::ContextPoisoned)? else {
+            return Err(Error::InvalidSize);
+        };
+        queue_span_copies(api, bank, spans, handle, capacity, stream)
+    }
+}
+/// Where a swap moves a slot: the expert it holds now, the expert it receives, and the slot's bytes.
+struct SwapPlan {
+    to: (usize, usize),
+    from: (usize, usize),
+    handle: ffi::BufferHandle,
+    capacity: usize,
+}
+/// The layer all three spans of one expert belong to.
+pub(super) fn span_layer(spans: &[ResidentExpertBankSpan; 3]) -> Result<usize> {
+    match spans[0].role() {
+        TensorRole::Layer { layer, .. } => Ok(usize::from(layer)),
+        _ => Err(Error::InvalidSize),
+    }
+}
+/// The three spans must be registered sources and fit the slot (`capacity` bytes) together.
+pub(super) fn check_total(
+    bank: &MappedExpertBank<'_>,
+    spans: &[ResidentExpertBankSpan; 3],
+    capacity: usize,
+) -> Result<()> {
+    let mut total = 0usize;
+    for span in spans {
+        bank.cache_source(span)?;
+        total = total.checked_add(span.bytes().len()).ok_or(Error::InvalidSize)?;
+    }
+    if total > capacity {
+        return Err(Error::ShapeMismatch { expected: capacity, actual: total });
+    }
+    Ok(())
+}
+/// Queues the copies of every span back to back into the slot on `stream`.
+fn queue_span_copies(
+    api: &api::AsyncApi,
+    bank: &MappedExpertBank<'_>,
+    spans: &[ResidentExpertBankSpan; 3],
+    handle: ffi::BufferHandle,
+    capacity: usize,
+    stream: api::Stream,
+) -> Result<()> {
+    let mut offset = 0usize;
+    for span in spans {
+        let source = bank.cache_source(span)?;
+        for (at, bytes) in bank.copy_pieces(source) {
+            let destination = handle.checked_subspan(capacity, offset + at, bytes)?;
+            api.copy(destination.qwen_address(), &source[at..at + bytes], stream)?;
+        }
+        offset += source.len();
+    }
+    Ok(())
 }

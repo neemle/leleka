@@ -3,6 +3,29 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The dlopen reference of a half-built `Api`; closed on every early return of `load`.
+struct Opening(Handle);
+impl Drop for Opening {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` is the live handle `dlopen` returned above; closed once, only on the early-return paths of
+        // `load`.
+        unsafe {
+            libc::dlclose(self.0);
+        }
+    }
+}
+fn symbol(l: Handle, n: &'static CStr) -> Result<Handle> {
+    // SAFETY: live dlopen handle and a NUL-terminated static symbol name.
+    let p = unsafe { libc::dlsym(l, n.as_ptr()) };
+    if p.is_null() { Err(Error::MissingSymbol(n.to_str().unwrap_or("Stager symbol"))) } else { Ok(p) }
+}
+macro_rules! sym {
+    ($l:expr, $n:literal, $t:ty) => {
+        // SAFETY: non-null address of the named CUDA Driver symbol; every `$t` is that symbol's exact Linux64 C
+        // signature.
+        unsafe { std::mem::transmute::<Handle, $t>(symbol($l, $n)?) }
+    };
+}
 impl Api {
     pub(crate) fn record(&self, event: usize, stream: usize) -> Result<()> {
         // SAFETY: C ABI call with plain handle values; the event/stream are live handles owned by the caller (never dereferenced here).
@@ -37,41 +60,21 @@ impl Api {
         if l.is_null() {
             return Err(Error::LibraryUnavailable);
         }
-        struct Opening(Handle);
-        impl Drop for Opening {
-            fn drop(&mut self) {
-                // SAFETY: `self.0` is the live handle `dlopen` returned above; closed once, only on the early-return paths of `load`.
-                unsafe {
-                    libc::dlclose(self.0);
-                }
-            }
-        }
         let opening = Opening(l);
-        fn symbol(l: Handle, n: &'static CStr) -> Result<Handle> {
-            // SAFETY: live dlopen handle and a NUL-terminated static symbol name.
-            let p = unsafe { libc::dlsym(l, n.as_ptr()) };
-            if p.is_null() { Err(Error::MissingSymbol(n.to_str().unwrap_or("Stager symbol"))) } else { Ok(p) }
-        }
-        macro_rules! sym {
-            ($n:literal,$t:ty) => {
-                // SAFETY: non-null address of the named CUDA Driver symbol; every `$t` is that symbol's exact Linux64 C signature.
-                unsafe { std::mem::transmute::<Handle, $t>(symbol(l, $n)?) }
-            };
-        }
         let result = Self {
             library: l as usize,
-            host_alloc: sym!(c"cuMemHostAlloc", HostAlloc),
-            host_free: sym!(c"cuMemFreeHost", HandleCall),
-            event_create: sym!(c"cuEventCreate", EventCreate),
-            event_destroy: sym!(c"cuEventDestroy_v2", HandleCall),
-            event_sync: sym!(c"cuEventSynchronize", HandleCall),
-            event_query: sym!(c"cuEventQuery", HandleCall),
-            event_record: sym!(c"cuEventRecord", EventRecord),
-            stream_wait: sym!(c"cuStreamWaitEvent", StreamWait),
-            copy: sym!(c"cuMemcpyHtoDAsync_v2", Copy),
-            push: sym!(c"cuCtxPushCurrent_v2", HandleCall),
-            pop: sym!(c"cuCtxPopCurrent_v2", Pop),
-            event_elapsed: sym!(c"cuEventElapsedTime", Elapsed),
+            host_alloc: sym!(l, c"cuMemHostAlloc", HostAlloc),
+            host_free: sym!(l, c"cuMemFreeHost", HandleCall),
+            event_create: sym!(l, c"cuEventCreate", EventCreate),
+            event_destroy: sym!(l, c"cuEventDestroy_v2", HandleCall),
+            event_sync: sym!(l, c"cuEventSynchronize", HandleCall),
+            event_query: sym!(l, c"cuEventQuery", HandleCall),
+            event_record: sym!(l, c"cuEventRecord", EventRecord),
+            stream_wait: sym!(l, c"cuStreamWaitEvent", StreamWait),
+            copy: sym!(l, c"cuMemcpyHtoDAsync_v2", Copy),
+            push: sym!(l, c"cuCtxPushCurrent_v2", HandleCall),
+            pop: sym!(l, c"cuCtxPopCurrent_v2", Pop),
+            event_elapsed: sym!(l, c"cuEventElapsedTime", Elapsed),
         };
         std::mem::forget(opening);
         Ok(result)

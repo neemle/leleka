@@ -38,23 +38,7 @@ impl<'ctx> OriginalNativeEmbed<'ctx> {
         id: i64,
         output: &'a mut DeviceBuffer<'ctx>,
     ) -> Result<NativeEmbedFlight<'a, 'ctx>> {
-        self.inner.validate(output.context)?;
-        stream.validate_context(self.inner.context)?;
-        if id < 0 || id as usize >= self.inner.vocab {
-            return Err(Error::InvalidQwenShape);
-        }
-        admit(self.inner.context, output, self.inner.n * 4)?;
-        if let Some(d) = &self.inner.device {
-            disjoint(d, output)?;
-        }
-        let input = self.inner.address()?.checked_add(id as u64 * self.inner.row as u64).ok_or(Error::InvalidSize)?;
-        let mut command = cmd(
-            "head_embed_one",
-            [(self.inner.n / 256) as u32, 1, 1],
-            [32, 1, 1],
-            vec![Arg::I32(self.inner.kind as i32), Arg::Address(input), Arg::Address(address(output)?)],
-        )?;
-        self.inner.kernels.as_ref().ok_or(Error::ContextPoisoned)?.admit(&command)?;
+        let mut command = self.gather_command(stream, id, output)?;
         let operation =
             stream.with_enqueue(|h| self.inner.kernels.as_ref().ok_or(Error::ContextPoisoned)?.launch(h, &mut command));
         if let Err(primary) = operation {
@@ -65,6 +49,35 @@ impl<'ctx> OriginalNativeEmbed<'ctx> {
             return combine(Err(primary), sync);
         }
         Ok(NativeEmbedFlight { embed: self, stream, _output: output, commands: Some(command), active: true })
+    }
+    fn gather_command(
+        &self,
+        stream: &OriginalGpuStream<'ctx>,
+        id: i64,
+        output: &DeviceBuffer<'ctx>,
+    ) -> Result<Command> {
+        self.check_gather(stream, id, output)?;
+        let input = self.inner.address()?.checked_add(id as u64 * self.inner.row as u64).ok_or(Error::InvalidSize)?;
+        let command = cmd(
+            "head_embed_one",
+            [(self.inner.n / 256) as u32, 1, 1],
+            [32, 1, 1],
+            vec![Arg::I32(self.inner.kind as i32), Arg::Address(input), Arg::Address(address(output)?)],
+        )?;
+        self.inner.kernels.as_ref().ok_or(Error::ContextPoisoned)?.admit(&command)?;
+        Ok(command)
+    }
+    fn check_gather(&self, stream: &OriginalGpuStream<'ctx>, id: i64, output: &DeviceBuffer<'ctx>) -> Result<()> {
+        self.inner.validate(output.context)?;
+        stream.validate_context(self.inner.context)?;
+        if id < 0 || id as usize >= self.inner.vocab {
+            return Err(Error::InvalidQwenShape);
+        }
+        admit(self.inner.context, output, self.inner.n * 4)?;
+        if let Some(d) = &self.inner.device {
+            disjoint(d, output)?;
+        }
+        Ok(())
     }
     pub fn rows(&self, t: usize) -> Result<OriginalNativeEmbedRows<'ctx>> {
         if t == 0 || t > i32::MAX as usize {
@@ -136,16 +149,23 @@ impl<'ctx> OriginalNativeEmbedRows<'ctx> {
     pub fn capture(&mut self, capture: &mut OriginalCapture<'_, 'ctx>) -> Result<()> {
         capture.validate_context(self.embed.context)?;
         self.validate_context(self.embed.context)?;
+        let mut c = self.rows_command()?;
+        self.commands.borrow_mut().try_reserve_exact(1).map_err(|_| Error::HostAllocation)?;
+        let module = self.embed.kernels.as_ref().ok_or(Error::ContextPoisoned)?;
+        module.admit(&c)?;
+        let result = module.launch(capture.stream_handle(self.embed.context)?, &mut c);
+        self.commands.borrow_mut().push(c);
+        if result.as_ref().err().is_some_and(transport) {
+            self.embed.failed.set(true);
+            self.embed.context.poison();
+        }
+        result
+    }
+    fn rows_command(&self) -> Result<Command> {
         let tokens = self.tokens.as_ref().ok_or(Error::ContextPoisoned)?;
         let output = self.output_device()?;
-        admit(self.embed.context, tokens, self.t * 4)?;
-        admit(self.embed.context, output, self.t * self.embed.n * 4)?;
-        disjoint(tokens, output)?;
-        if let Some(d) = &self.embed.device {
-            disjoint(d, output)?;
-            disjoint(d, tokens)?;
-        }
-        let mut c = cmd(
+        self.check_rows_buffers(tokens, output)?;
+        cmd(
             "head_embed_rows",
             [(self.embed.n / 256) as u32, self.t.try_into().map_err(|_| Error::InvalidSize)?, 1],
             [32, 1, 1],
@@ -157,17 +177,17 @@ impl<'ctx> OriginalNativeEmbedRows<'ctx> {
                 Arg::I64(self.embed.n as i64),
                 Arg::Address(address(output)?),
             ],
-        )?;
-        self.commands.borrow_mut().try_reserve_exact(1).map_err(|_| Error::HostAllocation)?;
-        let module = self.embed.kernels.as_ref().ok_or(Error::ContextPoisoned)?;
-        module.admit(&c)?;
-        let result = module.launch(capture.stream_handle(self.embed.context)?, &mut c);
-        self.commands.borrow_mut().push(c);
-        if result.as_ref().err().is_some_and(transport) {
-            self.embed.failed.set(true);
-            self.embed.context.poison();
+        )
+    }
+    fn check_rows_buffers(&self, tokens: &DeviceBuffer<'ctx>, output: &DeviceBuffer<'ctx>) -> Result<()> {
+        admit(self.embed.context, tokens, self.t * 4)?;
+        admit(self.embed.context, output, self.t * self.embed.n * 4)?;
+        disjoint(tokens, output)?;
+        if let Some(d) = &self.embed.device {
+            disjoint(d, output)?;
+            disjoint(d, tokens)?;
         }
-        result
+        Ok(())
     }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()

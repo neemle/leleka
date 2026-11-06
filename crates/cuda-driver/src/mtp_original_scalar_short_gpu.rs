@@ -2,6 +2,7 @@
 //! prefill reports `RegionTooSmall` (prompts under 64 rows). Weights are uninitialised stand-ins of the exact sizes; nothing is
 //! compared numerically. Enable with `LELEKA_MTP_SCALAR_SHORT_GPU=yes`.
 use super::*;
+use crate::original_prefill_arena::OriginalPrefillArena;
 use crate::{Driver, NativeHeadDispatch, PrefillKvStage, PrefillLayoutOptions};
 use std::rc::Rc;
 
@@ -31,63 +32,72 @@ fn options(capacity: usize) -> PrefillLayoutOptions {
     }
 }
 
-#[test]
-#[ignore = "Root-only: needs a CUDA device"]
-fn short_prompts_record_on_the_drafters_own_scalar_owner_not_on_a_standalone_one() {
-    assert_eq!(std::env::var(ENABLE).ok().as_deref(), Some("yes"));
-    let driver = Driver::load().expect("driver");
-    let device = driver.device(0).expect("device");
-    let context = device.create_context(6usize << 30).expect("context");
-    let (max_t, capacity, vocab) = (6usize, 1024usize, 248_320usize);
-    let alloc = |n: usize| context.allocate(n).map(Rc::new).expect("alloc");
+/// Role extents of the scalar prefix bank (eleven model owners).
+const SCALAR_EXTENTS: [usize; 11] = [
+    10240,
+    2560 * 80 * 34,
+    40960,
+    2560 * 80 * 34,
+    40960,
+    320 * 10240 * 2,
+    10240 * 320 * 2,
+    512 * 80 * 34,
+    512 * 80 * 34,
+    1024,
+    4 * 10240 * 2,
+];
 
-    // scalar prefix bank
-    let extents = [
-        10240,
-        2560 * 80 * 34,
-        40960,
-        2560 * 80 * 34,
-        40960,
-        320 * 10240 * 2,
-        10240 * 320 * 2,
-        512 * 80 * 34,
-        512 * 80 * 34,
-        1024,
-        4 * 10240 * 2,
-    ];
-    let roles: [Rc<DeviceBuffer>; 11] = extents.map(alloc);
-    let table = alloc(1100 * vocab);
+/// Role extents of the full bank (fifteen model owners).
+const FULL_EXTENTS: [usize; 15] = [
+    12288 * 80 * 34,
+    1024,
+    2560 * 192 * 34,
+    40960,
+    320 * 10240 * 2,
+    10240 * 320 * 2,
+    4 * 10240 * 2,
+    512 * 2560 * 2,
+    640 * 80 * 34,
+    640 * 80 * 34,
+    2560 * 20 * 34,
+    5120,
+    40960,
+    320 * 10240 * 2,
+    10240 * 320 * 2,
+];
+
+fn alloc<'c>(context: &'c Context<'c>, n: usize) -> Rc<DeviceBuffer<'c>> {
+    context.allocate(n).map(Rc::new).expect("alloc")
+}
+
+/// The scalar prefix bank and the prefix view the full bank is built on.
+fn scalar_prefix<'c>(
+    context: &'c Context<'c>,
+    vocab: usize,
+) -> (Rc<OriginalMtpRetainedScalarWeights<'c>>, Rc<OriginalMtpRetainedPrefix<'c>>) {
+    let roles: [Rc<DeviceBuffer>; 11] = SCALAR_EXTENTS.map(|n| alloc(context, n));
+    let table = alloc(context, 1100 * vocab);
     let descriptor = OriginalMtpEmbedding::native(&table, 21, 1100, vocab).expect("embedding");
     let scalar_bank = Rc::new(
-        OriginalMtpRetainedScalarWeights::retain(&context, roles, Rc::clone(&table), &descriptor).expect("scalar bank"),
+        OriginalMtpRetainedScalarWeights::retain(context, roles, Rc::clone(&table), &descriptor).expect("scalar bank"),
     );
     let prefix = Rc::new(OriginalMtpRetainedPrefix::from_scalar(Rc::clone(&scalar_bank)).expect("prefix"));
-    // full bank
-    let full_extents: [usize; 15] = [
-        12288 * 80 * 34,
-        1024,
-        2560 * 192 * 34,
-        40960,
-        320 * 10240 * 2,
-        10240 * 320 * 2,
-        4 * 10240 * 2,
-        512 * 2560 * 2,
-        640 * 80 * 34,
-        640 * 80 * 34,
-        2560 * 20 * 34,
-        5120,
-        40960,
-        320 * 10240 * 2,
-        10240 * 320 * 2,
-    ];
-    let full_roles: [Rc<DeviceBuffer>; 15] = full_extents.map(alloc);
-    let weights = Rc::new(
+    (scalar_bank, prefix)
+}
+
+fn full_weights<'c>(
+    context: &'c Context<'c>,
+    prefix: Rc<OriginalMtpRetainedPrefix<'c>>,
+    vocab: usize,
+) -> Rc<OriginalMtpRetainedFullWeights<'c>> {
+    let full_roles: [Rc<DeviceBuffer>; 15] = FULL_EXTENTS.map(|n| alloc(context, n));
+    Rc::new(
         OriginalMtpRetainedFullWeights::retain(
-            &context,
+            context,
             prefix,
             full_roles,
-            alloc(512 * 1_382_400),
-            alloc(1100 * vocab),
+            alloc(context, 512 * 1_382_400),
+            alloc(context, 1100 * vocab),
             21,
             vocab,
             vocab,
@@ -95,79 +105,123 @@ fn short_prompts_record_on_the_drafters_own_scalar_owner_not_on_a_standalone_one
             NativeHeadDispatch::default(),
         )
         .expect("full bank"),
-    );
-    let (mut ring, scalar_shared, full) = context
-        .original_mtp_shared_layout_with_ring(Rc::clone(&weights), max_t, capacity, false)
-        .expect("shared layout");
-    let mut drafter = OriginalMtpDrafter::new(full, scalar_shared).expect("drafter");
-    let mut standalone = context.original_mtp_scalar_prefill(max_t, capacity).expect("standalone scalar owner");
+    )
+}
 
-    let policy = OriginalMtpScalarPolicy {
-        gr: OriginalMtpGrVariant::Plain,
-        per_group_sync: false,
-        kv: DraftKvPolicy::original_int8(1e7f32.powf(-2.0 / 64.0)),
-    };
-    let mut workspace = context.native_batch_workspace().expect("workspace");
-    let mut arena = context.original_prefill_arena(options(capacity)).expect("arena");
+fn outcome_label(outcome: &DraftKvOutcome) -> &'static str {
+    match outcome {
+        DraftKvOutcome::Completed(_) => "completed",
+        DraftKvOutcome::Skipped => "skipped",
+        DraftKvOutcome::Cancelled => "cancelled",
+        DraftKvOutcome::Fallback(_) => "fallback",
+    }
+}
 
-    let mut standalone_refused = 0;
-    for n in [19usize, 56, 63, 2, 64] {
-        let tokens: Vec<i32> = (0..n as i32).map(|i| 1000 + i).collect();
+/// Everything the proof drives: the paired ring, the drafter with its own scalar owner, and a standalone one.
+struct Rig<'c> {
+    scalar_bank: Rc<OriginalMtpRetainedScalarWeights<'c>>,
+    _weights: Rc<OriginalMtpRetainedFullWeights<'c>>,
+    ring: MtpOriginalInt8<'c>,
+    drafter: OriginalMtpDrafter<'c>,
+    standalone: OriginalMtpScalarPrefill<'c>,
+    policy: OriginalMtpScalarPolicy,
+    workspace: NativeBatchWorkspace<'c>,
+    arena: OriginalPrefillArena<'c, 'c>,
+}
+
+impl<'c> Rig<'c> {
+    fn new(context: &'c Context<'c>) -> Self {
+        let (max_t, capacity, vocab) = (6usize, 1024usize, 248_320usize);
+        let (scalar_bank, prefix) = scalar_prefix(context, vocab);
+        let weights = full_weights(context, prefix, vocab);
+        let (ring, scalar_shared, full) = context
+            .original_mtp_shared_layout_with_ring(Rc::clone(&weights), max_t, capacity, false)
+            .expect("shared layout");
+        let drafter = OriginalMtpDrafter::new(full, scalar_shared).expect("drafter");
+        let standalone = context.original_mtp_scalar_prefill(max_t, capacity).expect("standalone scalar owner");
+        let policy = OriginalMtpScalarPolicy {
+            gr: OriginalMtpGrVariant::Plain,
+            per_group_sync: false,
+            kv: DraftKvPolicy::original_int8(1e7f32.powf(-2.0 / 64.0)),
+        };
+        let workspace = context.native_batch_workspace().expect("workspace");
+        let arena = context.original_prefill_arena(options(capacity)).expect("arena");
+        Self { scalar_bank, _weights: weights, ring, drafter, standalone, policy, workspace, arena }
+    }
+
+    /// The pre-fix wiring: a standalone owner against the paired ring. True when it is refused.
+    fn standalone_refused(&mut self, n: usize, tokens: &[i32]) -> bool {
         // both owners start from the empty ring each time
-        let prior = ring.empty_snapshot().expect("empty snapshot");
-        ring.restore(&mut workspace, &prior).expect("ring reset");
-        let rows = arena.begin_rows(n).expect("rows");
+        let prior = self.ring.empty_snapshot().expect("empty snapshot");
+        self.ring.restore(&mut self.workspace, &prior).expect("ring reset");
+        let rows = self.arena.begin_rows(n).expect("rows");
         let mut residual = OriginalDeviceResidual::for_probe(rows);
-        // the pre-fix wiring: a standalone owner against the paired ring
-        let old = standalone.record(
+        let old = self.standalone.record(
             &mut residual,
-            &mut workspace,
-            &mut ring,
+            &mut self.workspace,
+            &mut self.ring,
             &prior,
-            &tokens,
+            tokens,
             0,
             0,
-            Rc::clone(&scalar_bank),
-            &policy,
+            Rc::clone(&self.scalar_bank),
+            &self.policy,
             || false,
         );
         eprintln!("PREFLIGHT short n={n} standalone scalar owner: {:?}", old.as_ref().map(|_| "ok"));
-        if matches!(old, Err(Error::InvalidQwenShape)) {
-            standalone_refused += 1;
-        }
-        drop(residual);
-        let rows = arena.begin_rows(n).expect("rows");
+        matches!(old, Err(Error::InvalidQwenShape))
+    }
+
+    /// The fixed wiring: the drafter's own scalar owner must complete the prefill.
+    fn drafter_completes(&mut self, n: usize, tokens: &[i32]) {
+        let rows = self.arena.begin_rows(n).expect("rows");
         let mut residual = OriginalDeviceResidual::for_probe(rows);
-        let prior = ring.empty_snapshot().expect("empty snapshot");
-        ring.restore(&mut workspace, &prior).expect("ring reset");
-        let outcome = drafter
+        let prior = self.ring.empty_snapshot().expect("empty snapshot");
+        self.ring.restore(&mut self.workspace, &prior).expect("ring reset");
+        let outcome = self
+            .drafter
             .record_scalar_prefill(
                 &mut residual,
-                &mut workspace,
-                &mut ring,
+                &mut self.workspace,
+                &mut self.ring,
                 &prior,
-                &tokens,
+                tokens,
                 0,
                 0,
-                Rc::clone(&scalar_bank),
-                &policy,
+                Rc::clone(&self.scalar_bank),
+                &self.policy,
                 || false,
             )
             .unwrap_or_else(|e| panic!("n={n}: the drafter's own scalar owner refused: {e:?}"));
-        eprintln!(
-            "PREFLIGHT short n={n} drafter scalar owner: {}",
-            match outcome {
-                DraftKvOutcome::Completed(_) => "completed",
-                DraftKvOutcome::Skipped => "skipped",
-                DraftKvOutcome::Cancelled => "cancelled",
-                DraftKvOutcome::Fallback(_) => "fallback",
-            }
-        );
+        eprintln!("PREFLIGHT short n={n} drafter scalar owner: {}", outcome_label(&outcome));
         assert!(matches!(outcome, DraftKvOutcome::Completed(_)), "n={n}");
     }
+
+    fn finish(self) {
+        let Self { arena, standalone, drafter, ring, .. } = self;
+        drop(arena);
+        standalone.close().expect("standalone close");
+        drafter.close().expect("drafter close");
+        ring.close().expect("ring close");
+    }
+}
+
+#[test]
+#[ignore = "Root-only: needs a CUDA device"]
+fn short_prompts_record_on_the_drafters_own_scalar_owner_not_on_a_standalone_one() {
+    assert_eq!(std::env::var(ENABLE).ok().as_deref(), Some("yes"));
+    let driver = Driver::load().expect("driver");
+    let device = driver.device(0).expect("device");
+    let context = device.create_context(6usize << 30).expect("context");
+    let mut rig = Rig::new(&context);
+    let mut standalone_refused = 0;
+    for n in [19usize, 56, 63, 2, 64] {
+        let tokens: Vec<i32> = (0..n as i32).map(|i| 1000 + i).collect();
+        if rig.standalone_refused(n, &tokens) {
+            standalone_refused += 1;
+        }
+        rig.drafter_completes(n, &tokens);
+    }
     eprintln!("PREFLIGHT standalone owner refused {standalone_refused} of 5 prompts");
-    drop(arena);
-    standalone.close().expect("standalone close");
-    drafter.close().expect("drafter close");
-    ring.close().expect("ring close");
+    rig.finish();
 }

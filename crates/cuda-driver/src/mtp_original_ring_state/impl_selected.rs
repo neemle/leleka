@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl Selected, impl Drop_for_Selected.
 
+use super::cleanup_fns::{close_mapped, release_state};
 #[allow(unused_imports)]
 use super::*;
 
@@ -26,24 +27,8 @@ impl<'ctx> Selected<'ctx> {
         if let Err(e) = o.validate(c) {
             let mut o = o;
             let mut cleanup = Ok(());
-            if let Some(mut m) = mapped {
-                let r = if c.is_poisoned() {
-                    std::mem::forget(m);
-                    Err(Error::ContextPoisoned)
-                } else {
-                    match c.enter() {
-                        Ok(g) => combine(m.close(), g.finish()),
-                        Err(e) => {
-                            std::mem::forget(m);
-                            Err(e)
-                        }
-                    }
-                };
-                if r.is_err() {
-                    c.poison();
-                    c.retain_driver();
-                }
-                cleanup = combine(cleanup, r);
+            if let Some(m) = mapped {
+                cleanup = combine(cleanup, close_mapped(c, m));
             }
             return combine(Err(e), combine(cleanup, o.close()));
         }
@@ -56,24 +41,7 @@ impl<'ctx> Selected<'ctx> {
         if n == 0 {
             return Err(Error::InvalidSize);
         }
-        let (b, base, size) = match i {
-            0..=4 => (self.state.as_ref().ok_or(Error::ContextPoisoned)?, self.layout.offsets[i], self.layout.sizes[i]),
-            5..=9 | 12 | 13 => {
-                let k = match i {
-                    5 => 0,
-                    6 => 1,
-                    7 => 2,
-                    8 => 3,
-                    9 => 4,
-                    12 => 5,
-                    _ => 6,
-                };
-                let (o, s) = self.main_spans[k];
-                (&*self.main, o, s)
-            }
-            14 => (self.state.as_ref().ok_or(Error::ContextPoisoned)?, self.layout.offsets[9], self.layout.sizes[9]),
-            _ => return Err(Error::InvalidSize),
-        };
+        let (b, base, size) = self.locate(i)?;
         if offset.checked_add(n).is_none_or(|e| e > size) {
             return Err(Error::InvalidSize);
         }
@@ -82,6 +50,21 @@ impl<'ctx> Selected<'ctx> {
             base.checked_add(offset).ok_or(Error::InvalidSize)?,
             n,
         )
+    }
+    fn locate(&self, i: usize) -> Result<(&DeviceBuffer<'ctx>, usize, usize)> {
+        match i {
+            0..=4 => {
+                Ok((self.state.as_ref().ok_or(Error::ContextPoisoned)?, self.layout.offsets[i], self.layout.sizes[i]))
+            }
+            5..=9 | 12 | 13 => {
+                let (o, s) = self.main_spans[main_span_index(i)];
+                Ok((&*self.main, o, s))
+            }
+            14 => {
+                Ok((self.state.as_ref().ok_or(Error::ContextPoisoned)?, self.layout.offsets[9], self.layout.sizes[9]))
+            }
+            _ => Err(Error::InvalidSize),
+        }
     }
     pub(in super::super) fn validate(&self, c: &Context<'_>) -> Result<()> {
         if !std::ptr::eq(c, self.context) {
@@ -195,39 +178,14 @@ impl<'ctx> Selected<'ctx> {
         if self.context.is_poisoned() && !self.retained.replace(true) {
             std::mem::forget(Rc::clone(&self.main));
         }
+        let c = self.context;
         for p in &mut self.pinned {
-            if let Some(mut owner) = p.take() {
-                let r = if self.context.is_poisoned() {
-                    std::mem::forget(owner);
-                    Err(Error::ContextPoisoned)
-                } else {
-                    match self.context.enter() {
-                        Ok(g) => combine(owner.close(), g.finish()),
-                        Err(e) => {
-                            std::mem::forget(owner);
-                            Err(e)
-                        }
-                    }
-                };
-                if r.is_err() {
-                    self.context.poison();
-                    self.context.retain_driver();
-                }
-                result = combine(result, r);
+            if let Some(owner) = p.take() {
+                result = combine(result, close_mapped(c, owner));
             }
         }
         if let Some(b) = self.state.take() {
-            let r = if self.context.is_poisoned() {
-                std::mem::forget(b);
-                Err(Error::ContextPoisoned)
-            } else {
-                b.release()
-            };
-            if r.is_err() {
-                self.context.poison();
-                self.context.retain_driver();
-            }
-            result = combine(result, r);
+            result = combine(result, release_state(c, b));
         }
         result
     }
@@ -235,5 +193,14 @@ impl<'ctx> Selected<'ctx> {
 impl Drop for Selected<'_> {
     fn drop(&mut self) {
         let _ = self.close();
+    }
+}
+
+/// Index into `main_spans` of the main-bank roles 5..=9, 12 and 13.
+fn main_span_index(i: usize) -> usize {
+    match i {
+        5..=9 => i - 5,
+        12 => 5,
+        _ => 6,
     }
 }

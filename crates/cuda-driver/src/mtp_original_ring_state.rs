@@ -36,6 +36,8 @@ pub(super) struct PreparedState<'ctx> {
 mod a16_fn;
 #[allow(unused_imports)]
 use a16_fn::a16;
+#[path = "mtp_original_ring_state/cleanup_fns.rs"]
+mod cleanup_fns;
 #[path = "mtp_original_ring_state/impl_selected.rs"]
 mod impl_selected;
 #[path = "mtp_original_ring_state/pin_failure_fn.rs"]

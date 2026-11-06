@@ -3,7 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-impl State<'_> {
+impl<'ctx> State<'ctx> {
     pub(super) fn healthy(&self) -> BenchResult<()> {
         if self.failed.get() || self.context.is_poisoned() {
             Err("Original parity owner failed".into())
@@ -42,21 +42,10 @@ impl State<'_> {
         let stream = self.stream.get().ok_or("parity stream closed")?;
         // Reserve every retained argument before the first queued instruction.
         self.commands.borrow_mut().try_reserve_exact(commands.len()).map_err(|_| "parity command allocation")?;
-        for c in &commands {
-            if !self.entries.iter().any(|(n, _)| *n == c.name) {
-                return Err("unregistered parity kernel".into());
-            }
-        }
+        self.check_registered(&commands)?;
         let guard = message(self.context.enter())?;
-        let mut launch = Ok(());
         self.pending.set(true);
-        for c in &mut commands {
-            let f = self.entries.iter().find(|(n, _)| *n == c.name).ok_or("parity entry")?.1;
-            if let Err(e) = message(api.launch(f, stream, c)) {
-                launch = Err(e);
-                break;
-            }
-        }
+        let launch = self.launch_each(api, stream, &mut commands)?;
         self.commands.borrow_mut().extend(commands);
         let pop = message(guard.finish());
         if pop.is_err() {
@@ -66,6 +55,46 @@ impl State<'_> {
         if launch.is_err() {
             self.failed.set(true);
             return first(launch, self.drain());
+        }
+        Ok(())
+    }
+    fn check_registered(&self, commands: &[Command]) -> BenchResult<()> {
+        for c in commands {
+            if !self.entries.iter().any(|(n, _)| *n == c.name) {
+                return Err("unregistered parity kernel".into());
+            }
+        }
+        Ok(())
+    }
+    /// The outer error is an unregistered entry; the inner result is the first launch failure, if any.
+    fn launch_each(&self, api: &Api, stream: usize, commands: &mut [Command]) -> BenchResult<BenchResult<()>> {
+        for c in commands {
+            let f = self.entries.iter().find(|(n, _)| *n == c.name).ok_or("parity entry")?.1;
+            if let Err(e) = message(api.launch(f, stream, c)) {
+                return Ok(Err(e));
+            }
+        }
+        Ok(Ok(()))
+    }
+    pub(super) fn new(context: &'ctx Context<'ctx>, api: Api, stream: usize, module: usize) -> Self {
+        Self {
+            context,
+            api: Some(api),
+            stream: Cell::new(Some(stream)),
+            module: Cell::new(Some(module)),
+            pending: Cell::new(false),
+            failed: Cell::new(false),
+            active: Cell::new(false),
+            commands: RefCell::new(Vec::new()),
+            staging: RefCell::new(Vec::new()),
+            entries: Vec::new(),
+        }
+    }
+    pub(super) fn register_entries(&mut self, module: usize) -> BenchResult<()> {
+        self.entries.try_reserve_exact(ENTRIES.len()).map_err(|_| "parity function allocation")?;
+        for &name in ENTRIES {
+            let c = CString::new(name).map_err(|_| "parity entry NUL")?;
+            self.entries.push((name, message(self.api.as_ref().ok_or("parity ABI")?.function(module, &c))?));
         }
         Ok(())
     }

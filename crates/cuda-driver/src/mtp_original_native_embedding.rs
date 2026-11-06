@@ -35,6 +35,17 @@ impl<'ctx> OriginalMtpNativeEmbedding<'ctx> {
         t: usize,
     ) -> Result<OriginalMtpNativeGather<'ctx>> {
         self.owner.validate(c)?;
+        self.check_gather_ranges(tokens, output, t)?;
+        let command = self.gather_command(tokens, output, t)?;
+        self.owner.kernels.as_ref().ok_or(Error::ContextPoisoned)?.admit(&command)?;
+        Ok(OriginalMtpNativeGather { owner: Rc::clone(&self.owner), command })
+    }
+    fn check_gather_ranges(
+        &self,
+        tokens: crate::ffi::BufferHandle,
+        output: crate::ffi::BufferHandle,
+        t: usize,
+    ) -> Result<()> {
         if !(1..=8).contains(&t) || tokens.qwen_address() % 4 != 0 || output.qwen_address() % 4 != 0 {
             return Err(Error::InvalidProjectionShape);
         }
@@ -47,7 +58,15 @@ impl<'ctx> OriginalMtpNativeEmbedding<'ctx> {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        let command = cmd(
+        Ok(())
+    }
+    fn gather_command(
+        &self,
+        tokens: crate::ffi::BufferHandle,
+        output: crate::ffi::BufferHandle,
+        t: usize,
+    ) -> Result<Command> {
+        cmd(
             "head_embed_rows",
             [10, t as u32, 1],
             [32, 1, 1],
@@ -59,9 +78,7 @@ impl<'ctx> OriginalMtpNativeEmbedding<'ctx> {
                 Arg::I64(2560),
                 Arg::Address(output.qwen_address()),
             ],
-        )?;
-        self.owner.kernels.as_ref().ok_or(Error::ContextPoisoned)?.admit(&command)?;
-        Ok(OriginalMtpNativeGather { owner: Rc::clone(&self.owner), command })
+        )
     }
 }
 impl OriginalMtpNativeGather<'_> {

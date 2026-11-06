@@ -27,37 +27,42 @@ impl<'ctx> NativeBatchWorkspace<'ctx> {
             return Err(Error::BudgetExceeded);
         }
         let mut owner = Self { context, buffer: None, blas: None, failed: false };
-        let operation = (|| {
-            owner.buffer = Some(context.allocate(NATIVE_BATCH_WORKSPACE_BYTES)?);
-            let guard = context.enter()?;
-            let load = Blas::load(
-                owner.buffer.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?,
-                NATIVE_BATCH_WORKSPACE_BYTES,
-            );
-            let pop = guard.finish();
-            if pop.is_err() {
-                context.poisoned.set(true);
-            }
-            match load {
-                Ok(blas) => {
-                    owner.blas = Some(blas);
-                    pop?;
-                }
-                Err(error) => {
-                    context.poisoned.set(true);
-                    return combine(Err(error), pop);
-                }
-            }
-            owner.validate_context(context)?;
-            if context.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
-        if let Err(error) = operation {
+        if let Err(error) = owner.open() {
             return combine(Err(error), owner.close());
         }
         Ok(owner)
+    }
+    fn open(&mut self) -> Result<()> {
+        let context = self.context;
+        self.buffer = Some(context.allocate(NATIVE_BATCH_WORKSPACE_BYTES)?);
+        self.attach_blas()?;
+        self.validate_context(context)?;
+        if context.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+    fn attach_blas(&mut self) -> Result<()> {
+        let context = self.context;
+        let guard = context.enter()?;
+        let load = Blas::load(
+            self.buffer.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?,
+            NATIVE_BATCH_WORKSPACE_BYTES,
+        );
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poisoned.set(true);
+        }
+        match load {
+            Ok(blas) => {
+                self.blas = Some(blas);
+                pop
+            }
+            Err(error) => {
+                context.poisoned.set(true);
+                combine(Err(error), pop)
+            }
+        }
     }
     pub fn allocated_bytes(&self) -> usize {
         self.buffer.as_ref().map_or(0, DeviceBuffer::len)
@@ -105,45 +110,52 @@ impl<'ctx> NativeBatchWorkspace<'ctx> {
     }
     fn close_inner(&mut self) -> Result<()> {
         self.failed = true;
+        let context = self.context;
         let mut result = Ok(());
         if let Some(blas) = self.blas.take() {
-            let close = if self.context.is_poisoned() {
-                std::mem::forget(blas);
-                Err(Error::ContextPoisoned)
-            } else {
-                match self.context.enter() {
-                    Ok(g) => {
-                        let close = blas.close();
-                        let pop = g.finish();
-                        combine(close, pop)
-                    }
-                    Err(e) => {
-                        std::mem::forget(blas);
-                        Err(e)
-                    }
-                }
-            };
-            if close.is_err() {
-                self.context.poisoned.set(true);
-            }
-            result = combine(result, close);
+            result = combine(result, Self::close_blas(context, blas));
         }
         if let Some(buffer) = self.buffer.take() {
-            let close = if self.context.is_poisoned() {
-                std::mem::forget(buffer);
-                Err(Error::ContextPoisoned)
-            } else {
-                buffer.release()
-            };
-            if close.is_err() {
-                self.context.poisoned.set(true);
-            }
-            result = combine(result, close);
+            result = combine(result, Self::release_buffer(context, buffer));
         }
-        if self.context.is_poisoned() {
-            self.context.retain_driver();
+        if context.is_poisoned() {
+            context.retain_driver();
         }
         result
+    }
+    fn close_blas(context: &Context<'_>, blas: Blas) -> Result<()> {
+        let close = if context.is_poisoned() {
+            std::mem::forget(blas);
+            Err(Error::ContextPoisoned)
+        } else {
+            match context.enter() {
+                Ok(g) => {
+                    let close = blas.close();
+                    let pop = g.finish();
+                    combine(close, pop)
+                }
+                Err(e) => {
+                    std::mem::forget(blas);
+                    Err(e)
+                }
+            }
+        };
+        if close.is_err() {
+            context.poisoned.set(true);
+        }
+        close
+    }
+    fn release_buffer(context: &Context<'_>, buffer: DeviceBuffer<'ctx>) -> Result<()> {
+        let close = if context.is_poisoned() {
+            std::mem::forget(buffer);
+            Err(Error::ContextPoisoned)
+        } else {
+            buffer.release()
+        };
+        if close.is_err() {
+            context.poisoned.set(true);
+        }
+        close
     }
 }
 impl Drop for NativeBatchWorkspace<'_> {

@@ -12,15 +12,27 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         policy: &OriginalMtpScalarPolicy,
     ) -> Result<()> {
         let xn = self.address(7, t * 40960)?;
+        let plain = policy.gr == OriginalMtpGrVariant::Plain;
         Self::kernel(
             cmds,
             4,
-            if policy.gr == OriginalMtpGrVariant::Plain { 0 } else { 1 },
-            [t as u32, if policy.gr == OriginalMtpGrVariant::Plain { 1 } else { 4 }, 1],
+            if plain { 0 } else { 1 },
+            [t as u32, if plain { 1 } else { 4 }, 1],
             [256, 1, 1],
             0,
             vec![self.gr_args(0, t, wh, xn)?],
         )?;
+        self.gr_chunks(cmds, t, wh, policy, xn)?;
+        Self::kernel(cmds, 4, 3, [160, 1, 1], [256, 1, 1], 0, vec![self.gr_args(0, t, wh, xn)?])
+    }
+    fn gr_chunks(
+        &self,
+        cmds: &mut Vec<ScalarCommand>,
+        t: usize,
+        wh: &[BufferHandle; 11],
+        policy: &OriginalMtpScalarPolicy,
+        xn: u64,
+    ) -> Result<()> {
         let per_token = if policy.gr == OriginalMtpGrVariant::Staged { 2 * 1280 * 4 } else { self.plain_tile * 4 };
         let capacity = (self.shared_limit / per_token).clamp(1, 8);
         for c in (0..t).step_by(capacity) {
@@ -28,20 +40,23 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             Self::kernel(
                 cmds,
                 4,
-                if policy.gr == OriginalMtpGrVariant::Staged {
-                    2
-                } else if self.plain_tile == 1280 {
-                    4
-                } else {
-                    5
-                },
+                self.gr_chunk_kernel(policy),
                 [41, 1, 1],
                 [256, 1, 1],
                 (ct * per_token) as u32,
                 vec![self.gr_args(c, ct, wh, xn + (c * 40960) as u64)?],
             )?;
         }
-        Self::kernel(cmds, 4, 3, [160, 1, 1], [256, 1, 1], 0, vec![self.gr_args(0, t, wh, xn)?])
+        Ok(())
+    }
+    fn gr_chunk_kernel(&self, policy: &OriginalMtpScalarPolicy) -> usize {
+        if policy.gr == OriginalMtpGrVariant::Staged {
+            2
+        } else if self.plain_tile == 1280 {
+            4
+        } else {
+            5
+        }
     }
     #[allow(clippy::too_many_arguments)]
     pub fn record<'arena, 'loan>(
@@ -69,6 +84,14 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             policy,
             cancelled,
         );
+        self.drain_pending(result, residual, workspace)
+    }
+    fn drain_pending<T>(
+        &mut self,
+        result: Result<T>,
+        residual: &mut OriginalDeviceResidual<'_, '_, 'ctx>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+    ) -> Result<T> {
         if self.has_pending {
             let drained = self.drain_graphs(residual.lease_mut(), workspace);
             return combine(result, drained);

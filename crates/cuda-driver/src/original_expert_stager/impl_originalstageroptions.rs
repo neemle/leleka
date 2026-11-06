@@ -87,19 +87,28 @@ impl Source {
     }
     pub(super) fn validate(&self) -> Result<usize> {
         if let Some(f) = &self.file {
-            f.lease.validate_current().map_err(|_| Error::InvalidSize)?;
-            let mut maximum = 0;
-            for l in 0..48u8 {
-                let mut n = 0usize;
-                for r in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
-                    n = n
-                        .checked_add(f.lease.member(l, r).map_err(|_| Error::InvalidSize)?.expert_bytes())
-                        .ok_or(Error::InvalidSize)?;
-                }
-                maximum = maximum.max(n);
-            }
-            return Ok(maximum);
+            return Self::validate_file(f);
         }
+        self.validate_bank()
+    }
+    fn validate_file(f: &FileSource) -> Result<usize> {
+        f.lease.validate_current().map_err(|_| Error::InvalidSize)?;
+        let mut maximum = 0;
+        for l in 0..48u8 {
+            maximum = maximum.max(Self::file_layer_bytes(f, l)?);
+        }
+        Ok(maximum)
+    }
+    fn file_layer_bytes(f: &FileSource, l: u8) -> Result<usize> {
+        let mut n = 0usize;
+        for r in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
+            n = n
+                .checked_add(f.lease.member(l, r).map_err(|_| Error::InvalidSize)?.expert_bytes())
+                .ok_or(Error::InvalidSize)?;
+        }
+        Ok(n)
+    }
+    fn validate_bank(&self) -> Result<usize> {
         if self.lease.as_ref().ok_or(Error::InvalidSize)?.bank_count() != 144
             || self.members.len() != 144
             || self.members.capacity() > 144
@@ -108,46 +117,65 @@ impl Source {
         }
         let mut maximum = 0usize;
         for layer in 0..48u8 {
-            let mut bytes = 0usize;
-            for (index, role) in
-                [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts].into_iter().enumerate()
-            {
-                let m = &self.members[usize::from(layer) * 3 + index];
-                if m.role() != (TensorRole::Layer { layer, role })
-                    || !m.belongs_to_lease(self.lease.as_ref().ok_or(Error::InvalidSize)?)
-                    || m.bytes().is_empty()
-                    || m.bytes().len() % 512 != 0
-                {
-                    return Err(Error::InvalidQwenShape);
-                }
-                bytes = bytes.checked_add(m.bytes().len() / 512).ok_or(Error::InvalidSize)?;
-            }
-            maximum = maximum.max(bytes);
+            maximum = maximum.max(self.bank_layer_bytes(layer)?);
         }
         Ok(maximum)
+    }
+    fn bank_layer_bytes(&self, layer: u8) -> Result<usize> {
+        let mut bytes = 0usize;
+        for (index, role) in
+            [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts].into_iter().enumerate()
+        {
+            let m = &self.members[usize::from(layer) * 3 + index];
+            self.check_member(m, layer, role)?;
+            bytes = bytes.checked_add(m.bytes().len() / 512).ok_or(Error::InvalidSize)?;
+        }
+        Ok(bytes)
+    }
+    fn check_member(&self, m: &ResidentExpertBankMember, layer: u8, role: LayerRole) -> Result<()> {
+        if m.role() != (TensorRole::Layer { layer, role })
+            || !m.belongs_to_lease(self.lease.as_ref().ok_or(Error::InvalidSize)?)
+            || m.bytes().is_empty()
+            || m.bytes().len() % 512 != 0
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
     }
     pub(super) fn job(&self, j: &OriginalStagerJob, capacity: usize) -> Result<abi::CopyJob> {
         let layer = j.layer()?;
         let expert = j.expert();
         if let Some(file) = &self.file {
-            if j.file != Some((layer, expert)) || layer >= 48 || expert >= 512 {
-                return Err(Error::InvalidSize);
-            }
-            let roles = [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts];
-            let mut parts: [&[u8]; 3] = [&[]; 3];
-            for (i, r) in roles.into_iter().enumerate() {
-                let m = file.lease.member(layer, r).map_err(|_| Error::InvalidSize)?;
-                let absolute = m
-                    .absolute_start()
-                    .checked_add((expert as u64).checked_mul(m.expert_bytes() as u64).ok_or(Error::InvalidSize)?)
-                    .ok_or(Error::InvalidSize)?;
-                parts[i] = file.map.part(absolute, m.expert_bytes())?;
-            }
-            return abi::CopyJob::from_slices(parts, capacity);
+            return Self::file_copy_job(file, j, layer, expert, capacity);
         }
         if layer >= 48 || expert >= 512 {
             return Err(Error::InvalidQwenShape);
         }
+        self.bank_copy_job(j, layer, expert, capacity)
+    }
+    fn file_copy_job(
+        file: &FileSource,
+        j: &OriginalStagerJob,
+        layer: u8,
+        expert: u32,
+        capacity: usize,
+    ) -> Result<abi::CopyJob> {
+        if j.file != Some((layer, expert)) || layer >= 48 || expert >= 512 {
+            return Err(Error::InvalidSize);
+        }
+        let roles = [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts];
+        let mut parts: [&[u8]; 3] = [&[]; 3];
+        for (i, r) in roles.into_iter().enumerate() {
+            let m = file.lease.member(layer, r).map_err(|_| Error::InvalidSize)?;
+            let absolute = m
+                .absolute_start()
+                .checked_add((expert as u64).checked_mul(m.expert_bytes() as u64).ok_or(Error::InvalidSize)?)
+                .ok_or(Error::InvalidSize)?;
+            parts[i] = file.map.part(absolute, m.expert_bytes())?;
+        }
+        abi::CopyJob::from_slices(parts, capacity)
+    }
+    fn bank_copy_job(&self, j: &OriginalStagerJob, layer: u8, expert: u32, capacity: usize) -> Result<abi::CopyJob> {
         let spans = j.spans.as_ref().ok_or(Error::InvalidSize)?;
         for (i, span) in spans.iter().enumerate() {
             let member = &self.members[usize::from(layer) * 3 + i];

@@ -26,6 +26,177 @@ fn product(a: usize, b: usize) -> Result<usize> {
     a.checked_mul(b).ok_or(Error::InvalidSize)
 }
 
+/// The token-count products shared by the arena roles, in the order the roles are carved.
+#[derive(Clone, Copy)]
+struct Dims {
+    t: usize,
+    tn: usize,
+    thc: usize,
+}
+
+impl Dims {
+    fn new(t: usize) -> Result<Self> {
+        let tn = product(t, EMBED)?;
+        let thc = product(tn, HC)?;
+        Ok(Self { t, tn, thc })
+    }
+
+    /// All 48 role sizes, in the literal `Bump::take` order.
+    fn sizes(self) -> Result<[usize; 48]> {
+        let (head, state, attn_in, attn_out, moe, hits) =
+            (self.head()?, self.state()?, self.attn_in()?, self.attn_out()?, self.moe()?, self.hits()?);
+        let mut sizes = [0; 48];
+        let parts: [&[usize]; 6] = [&head, &state, &attn_in, &attn_out, &moe, &hits];
+        for (slot, size) in sizes.iter_mut().zip(parts.into_iter().flatten()) {
+            *slot = *size;
+        }
+        Ok(sizes)
+    }
+
+    /// Roles 0..=4: tok_, step_ (2*T rows, four i32s), pos_ (2*T rows), row_, ident_.
+    fn head(self) -> Result<[usize; 5]> {
+        let t = self.t;
+        Ok([product(t, 4)?, product(t, 32)?, product(t, HEADS * 8)?, 16, product(product(t, WINDOW)?, 4)?])
+    }
+
+    /// Roles 5..=19: Rin_, R_, emb_, en_, e2_, hn_, h2_, mixed_, inj_, inj2_, lo_, rs_, bo_, xn_, xq_.
+    fn state(self) -> Result<[usize; 15]> {
+        let (t, tn, thc) = (self.t, self.tn, self.thc);
+        let q8_rows = product(HEADS * HEAD_DIM / 32, MAX_T)?;
+        let q8 = product(q8_rows, 36)?; // eight 6144-wide rows
+        Ok([
+            thc * 4,
+            thc * 4,
+            tn * 4,
+            tn * 4,
+            tn * 4,
+            thc * 4,
+            thc * 4,
+            tn * 4,
+            product(t, HC * 4)?,
+            product(t, HC * 4)?,
+            product(t, 320 * 4)?,
+            product(t, HC * 4)?,
+            tn * 4,
+            thc * 4,
+            q8,
+        ])
+    }
+
+    /// Roles 20..=25: qfull_, qcur_, kcur_, vcur_, attn_, attn32_.
+    fn attn_in(self) -> Result<[usize; 6]> {
+        let t = self.t;
+        Ok([
+            product(t, HEADS * 2 * HEAD_DIM * 4)?,
+            product(t, HEADS * HEAD_DIM * 4)?,
+            product(t, KV_HEADS * HEAD_DIM * 4)?,
+            product(t, KV_HEADS * HEAD_DIM * 4)?,
+            product(t, HEADS * HEAD_DIM * 4)?,
+            product(t, HEADS * HEAD_DIM * 4)?,
+        ])
+    }
+
+    /// Roles 26..=29: attn_scratch_, logits_, w_, ids_.
+    fn attn_out(self) -> Result<[usize; 4]> {
+        let t = self.t;
+        Ok([
+            product(product(CHUNKS, HEADS)?, 258 * 4)?,
+            product(product(t, EXPERTS)?, 4)?,
+            product(product(t, TOP_K)?, 4)?,
+            product(product(t, TOP_K)?, 4)?,
+        ])
+    }
+
+    /// Roles 30..=37: shared_, parts_, y_, sample_, hit_slot_, hit_dst_, hit_count_, grp_ptr_.
+    fn moe(self) -> Result<[usize; 8]> {
+        let (t, tn) = (self.t, self.tn);
+        Ok([
+            tn * 4,
+            product(product(t, TOP_K)?, tn * 4)?,
+            tn * 4,
+            tn * 4,
+            product(product(t, TOP_K)?, 4)?,
+            product(product(t, TOP_K)?, 4)?,
+            16,
+            product(product(t, TOP_K)?, 8)?,
+        ])
+    }
+
+    /// Roles 38..=47: grp_start_, grp_counts_, hit_xq_, hit_xs_, hit_scratch_, sh_scratch_, x_bf16_, out_ids_,
+    /// probs_, dummy_inj_.
+    fn hits(self) -> Result<[usize; 10]> {
+        let t = self.t;
+        // `moe_hit_grouped_scratch_bytes(10, 2560, ...)` in the upstream
+        // full-row path.  The full path is explicitly one row at a time.
+        let hit_scratch = 10 * 1280 * 4 + aligned(10 * 20 * 34)? + 2 * aligned(10 * 20 * 4)? + 80 * 4;
+        Ok([
+            product(t * TOP_K + 1, 4)?,
+            16,
+            product(t, 80 * 34)?,
+            product(t, 80 * 4)?,
+            hit_scratch,
+            40960,
+            EMBED * 2,
+            product(t + 4, 4)?,
+            product(t + 4, 4)?,
+            HC * 4,
+        ])
+    }
+}
+
+/// TailLayout index -> (MtpDrafter role, byte offset); `None` where the tail has no carved span.
+const FULL_ROLES: [Option<(usize, usize)>; 36] = [
+    Some((20, 0)),
+    Some((21, 0)),
+    Some((24, 0)),
+    Some((25, 0)),
+    Some((17, 0)),
+    Some((27, 0)),
+    Some((28, 0)),
+    Some((29, 0)),
+    // 8 hit_dst, 9 parts, 10 hit_slot: the order `plan` hands moe_group
+    // (hit_dst, hit_slot) and moe_grouped_s2/combine (parts).
+    Some((35, 0)),
+    Some((31, 0)),
+    Some((34, 0)),
+    Some((30, 0)),
+    Some((37, 0)),
+    Some((38, 0)),
+    Some((39, 0)),
+    Some((40, 0)),
+    Some((41, 0)),
+    Some((42, 0)),
+    Some((43, 0)),
+    Some((43, 2560)),
+    Some((14, 0)),
+    Some((43, 5120)),
+    Some((43, 7680)),
+    Some((44, 0)),
+    Some((33, 0)),
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    Some((1, 0)),
+    Some((2, 0)),
+    Some((3, 0)),
+    Some((45, 0)),
+    Some((46, 0)),
+];
+
+/// Aligned offset of every role and the total bytes of the arena.
+fn place(sizes: &[usize; 48]) -> Result<([usize; 48], usize)> {
+    let mut offsets = [0; 48];
+    let mut bytes: usize = 0;
+    for (i, size) in sizes.iter().copied().enumerate() {
+        offsets[i] = bytes;
+        bytes = bytes.checked_add(aligned(size)?).ok_or(Error::InvalidSize)?;
+    }
+    Ok((offsets, bytes))
+}
+
 /// One owned device arena shared by the original prefix and full MTP paths.
 #[derive(Clone)]
 pub(super) struct Layout {
@@ -41,70 +212,8 @@ impl Layout {
         if !(1..=MAX_T).contains(&t) {
             return Err(Error::InvalidQwenShape);
         }
-        let tn = product(t, EMBED)?;
-        let thc = product(tn, HC)?;
-        let q8_rows = product(HEADS * HEAD_DIM / 32, MAX_T)?;
-        let q8 = product(q8_rows, 36)?;
-        let attention_scratch = product(product(CHUNKS, HEADS)?, 258 * 4)?;
-        // `moe_hit_grouped_scratch_bytes(10, 2560, ...)` in the upstream
-        // full-row path.  The full path is explicitly one row at a time.
-        let hit_scratch = 10 * 1280 * 4 + aligned(10 * 20 * 34)? + 2 * aligned(10 * 20 * 4)? + 80 * 4;
-        let sizes = [
-            product(t, 4)?,                        // tok_
-            product(t, 32)?,                       // step_ (2*T rows, four i32s)
-            product(t, HEADS * 8)?,                // pos_ (2*T rows)
-            16,                                    // row_
-            product(product(t, WINDOW)?, 4)?,      // ident_
-            thc * 4,                               // Rin_
-            thc * 4,                               // R_
-            tn * 4,                                // emb_
-            tn * 4,                                // en_
-            tn * 4,                                // e2_
-            thc * 4,                               // hn_
-            thc * 4,                               // h2_
-            tn * 4,                                // mixed_
-            product(t, HC * 4)?,                   // inj_
-            product(t, HC * 4)?,                   // inj2_
-            product(t, 320 * 4)?,                  // lo_
-            product(t, HC * 4)?,                   // rs_
-            tn * 4,                                // bo_
-            thc * 4,                               // xn_
-            q8,                                    // xq_, eight 6144-wide rows
-            product(t, HEADS * 2 * HEAD_DIM * 4)?, // qfull_
-            product(t, HEADS * HEAD_DIM * 4)?,     // qcur_
-            product(t, KV_HEADS * HEAD_DIM * 4)?,  // kcur_
-            product(t, KV_HEADS * HEAD_DIM * 4)?,  // vcur_
-            product(t, HEADS * HEAD_DIM * 4)?,     // attn_
-            product(t, HEADS * HEAD_DIM * 4)?,     // attn32_
-            attention_scratch,                     // attn_scratch_
-            product(product(t, EXPERTS)?, 4)?,     // logits_
-            product(product(t, TOP_K)?, 4)?,       // w_
-            product(product(t, TOP_K)?, 4)?,       // ids_
-            tn * 4,                                // shared_
-            product(product(t, TOP_K)?, tn * 4)?,  // parts_
-            tn * 4,                                // y_
-            tn * 4,                                // sample_
-            product(product(t, TOP_K)?, 4)?,       // hit_slot_
-            product(product(t, TOP_K)?, 4)?,       // hit_dst_
-            16,                                    // hit_count_
-            product(product(t, TOP_K)?, 8)?,       // grp_ptr_
-            product(t * TOP_K + 1, 4)?,            // grp_start_
-            16,                                    // grp_counts_
-            product(t, 80 * 34)?,                  // hit_xq_
-            product(t, 80 * 4)?,                   // hit_xs_
-            hit_scratch,                           // hit_scratch_
-            40960,                                 // sh_scratch_
-            EMBED * 2,                             // x_bf16_
-            product(t + 4, 4)?,                    // out_ids_
-            product(t + 4, 4)?,                    // probs_
-            HC * 4,                                // dummy_inj_
-        ];
-        let mut offsets = [0; 48];
-        let mut bytes: usize = 0;
-        for (i, size) in sizes.iter().copied().enumerate() {
-            offsets[i] = bytes;
-            bytes = bytes.checked_add(aligned(size)?).ok_or(Error::InvalidSize)?;
-        }
+        let sizes = Dims::new(t)?.sizes()?;
+        let (offsets, bytes) = place(&sizes)?;
         Ok(Self { t, cap: WINDOW, sizes, offsets, bytes })
     }
 
@@ -125,47 +234,7 @@ impl Layout {
 
     /// Maps TailLayout's legacy indices onto their literal MtpDrafter roles.
     pub(super) fn full_role(index: usize) -> Option<(usize, usize)> {
-        const ROLES: [Option<(usize, usize)>; 36] = [
-            Some((20, 0)),
-            Some((21, 0)),
-            Some((24, 0)),
-            Some((25, 0)),
-            Some((17, 0)),
-            Some((27, 0)),
-            Some((28, 0)),
-            Some((29, 0)),
-            // 8 hit_dst, 9 parts, 10 hit_slot: the order `plan` hands moe_group
-            // (hit_dst, hit_slot) and moe_grouped_s2/combine (parts).
-            Some((35, 0)),
-            Some((31, 0)),
-            Some((34, 0)),
-            Some((30, 0)),
-            Some((37, 0)),
-            Some((38, 0)),
-            Some((39, 0)),
-            Some((40, 0)),
-            Some((41, 0)),
-            Some((42, 0)),
-            Some((43, 0)),
-            Some((43, 2560)),
-            Some((14, 0)),
-            Some((43, 5120)),
-            Some((43, 7680)),
-            Some((44, 0)),
-            Some((33, 0)),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some((1, 0)),
-            Some((2, 0)),
-            Some((3, 0)),
-            Some((45, 0)),
-            Some((46, 0)),
-        ];
-        ROLES.get(index).copied().flatten()
+        FULL_ROLES.get(index).copied().flatten()
     }
 
     pub(super) fn scalar(&self) -> Scratch {

@@ -9,24 +9,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         primary: &[(i32, i32, usize)],
         additional: &[(i32, i32)],
     ) -> Result<(Vec<usize>, usize)> {
-        let mut omit = vec_filled(N, 0u8)?;
-        for &(l, e, _) in primary {
-            let i = key(l as usize, e as usize)?;
-            if omit[i] & 1 != 0 {
-                return Err(Error::InvalidSize);
-            }
-            omit[i] |= 1;
-        }
-        for &(l, e) in additional {
-            if l < 0 || e < 0 {
-                return Err(Error::InvalidSize);
-            }
-            let i = key(l as usize, e as usize)?;
-            if omit[i] != 0 {
-                return Err(Error::InvalidSize);
-            }
-            omit[i] |= 2;
-        }
+        let omit = omit_table(primary, additional)?;
         let mut offsets = vec_filled(N, NONE)?;
         let mut bytes = 0usize;
         for l in 0..LAYERS {
@@ -52,26 +35,13 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             s.used = seq;
             return Ok((v, false));
         }
-        let victim = self
-            .stage
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| !s.busy && (s.epoch.wrapping_add(3) <= self.epoch || s.used.wrapping_add(256) <= seq))
-            .min_by_key(|(_, s)| s.used)
-            .map(|(i, _)| i);
+        let victim = self.stage_victim(seq);
         self.stage_of.try_reserve(1).map_err(|_| Error::HostAllocation)?;
         let v = if let Some(v) = victim {
             self.stage_of.remove(&self.stage[v].key);
             v
         } else {
-            self.admit_extra(self.maximum + size_of::<Stage>())?;
-            self.stage.try_reserve(1).map_err(|_| Error::HostAllocation)?;
-            let mut data = Vec::new();
-            data.try_reserve_exact(self.maximum).map_err(|_| Error::HostAllocation)?;
-            data.resize(self.maximum, 0);
-            let v = self.stage.len();
-            self.stage.push(Stage { data: data.into_boxed_slice(), key: NONE, epoch: 0, used: 0, busy: false });
-            v
+            self.grow_stage()?
         };
         self.metadata_bytes()?;
         let s = &mut self.stage[v];
@@ -81,6 +51,26 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         s.busy = true;
         self.stage_of.insert(k, v);
         Ok((v, true))
+    }
+    /// The least recently used idle stage that is stale by epoch or by use count.
+    fn stage_victim(&self, seq: u64) -> Option<usize> {
+        self.stage
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| !s.busy && (s.epoch.wrapping_add(3) <= self.epoch || s.used.wrapping_add(256) <= seq))
+            .min_by_key(|(_, s)| s.used)
+            .map(|(i, _)| i)
+    }
+    /// Adds one zeroed stage of `maximum` bytes after the host charge admits it; returns its index.
+    fn grow_stage(&mut self) -> Result<usize> {
+        self.admit_extra(self.maximum + size_of::<Stage>())?;
+        self.stage.try_reserve(1).map_err(|_| Error::HostAllocation)?;
+        let mut data = Vec::new();
+        data.try_reserve_exact(self.maximum).map_err(|_| Error::HostAllocation)?;
+        data.resize(self.maximum, 0);
+        let v = self.stage.len();
+        self.stage.push(Stage { data: data.into_boxed_slice(), key: NONE, epoch: 0, used: 0, busy: false });
+        Ok(v)
     }
     pub(in super::super) fn fill_stage(&mut self, v: usize, k: usize) -> Result<()> {
         let t = Instant::now();
@@ -207,4 +197,27 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         }
         result
     }
+}
+
+/// Per expert: bit 0 = a primary (resident) member, bit 1 = an additional one; refuses duplicates.
+fn omit_table(primary: &[(i32, i32, usize)], additional: &[(i32, i32)]) -> Result<Vec<u8>> {
+    let mut omit = vec_filled(N, 0u8)?;
+    for &(l, e, _) in primary {
+        let i = key(l as usize, e as usize)?;
+        if omit[i] & 1 != 0 {
+            return Err(Error::InvalidSize);
+        }
+        omit[i] |= 1;
+    }
+    for &(l, e) in additional {
+        if l < 0 || e < 0 {
+            return Err(Error::InvalidSize);
+        }
+        let i = key(l as usize, e as usize)?;
+        if omit[i] != 0 {
+            return Err(Error::InvalidSize);
+        }
+        omit[i] |= 2;
+    }
+    Ok(omit)
 }
