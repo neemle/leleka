@@ -32,9 +32,17 @@ pub(super) fn half_round(x: f64) -> f64 {
     )))
 }
 
+/// The reference's half precision keys and values per layer, one entry per position.
+struct RefCache {
+    ks: Vec<Vec<Vec<f64>>>,
+    vs: Vec<Vec<Vec<f64>>>,
+}
+
 pub(super) fn reference_logits(w: &World, tokens: &[u32]) -> Vec<Vec<f64>> {
-    let mut ks: Vec<Vec<Vec<f64>>> = vec![Vec::new(); BLOCKS];
-    let mut vs: Vec<Vec<Vec<f64>>> = vec![Vec::new(); BLOCKS];
+    let mut cache = RefCache {
+        ks: vec![Vec::new(); BLOCKS],
+        vs: vec![Vec::new(); BLOCKS],
+    };
     let mut all = Vec::new();
     for (pos, tok) in tokens.iter().enumerate() {
         let mut x: Vec<f64> = w.embd[*tok as usize * E..(*tok as usize + 1) * E]
@@ -43,92 +51,12 @@ pub(super) fn reference_logits(w: &World, tokens: &[u32]) -> Vec<Vec<f64>> {
             .collect();
         for (l, layer) in w.layers.iter().enumerate() {
             let h = quant_roundtrip(&rms(&x, &layer.attn_norm));
-            let mut q = matvec(&layer.wq, E, &h, Some(&layer.bq));
-            let mut k = matvec(&layer.wk, E, &h, Some(&layer.bk));
-            let v = matvec(&layer.wv, E, &h, Some(&layer.bv));
-            for head in q.chunks_mut(HD) {
-                rope_ref(head, pos);
-            }
-            for head in k.chunks_mut(HD) {
-                rope_ref(head, pos);
-            }
-            // the decoder's cache holds half precision, so the reference does too
-            ks[l].push(k.iter().map(|x| half_round(*x)).collect());
-            vs[l].push(v.iter().map(|x| half_round(*x)).collect());
-            let mut attn = vec![0.0f64; QW];
-            let first = if l % 2 == 0 {
-                (pos + 1).saturating_sub(WINDOW)
-            } else {
-                0
-            };
-            for head in 0..HEADS {
-                let kvh = head / (HEADS / KV_HEADS);
-                let qh = &q[head * HD..(head + 1) * HD];
-                let mut logits: Vec<f64> = (first..=pos)
-                    .map(|p| (0..HD).map(|d| qh[d] * ks[l][p][kvh * HD + d]).sum::<f64>() / (HD as f64).sqrt())
-                    .collect();
-                let sink = f64::from(layer.sinks[head]);
-                let m = logits.iter().cloned().fold(sink, f64::max);
-                let z: f64 = logits.iter().map(|s| (s - m).exp()).sum::<f64>() + (sink - m).exp();
-                for s in &mut logits {
-                    *s = (*s - m).exp() / z;
-                }
-                for d in 0..HD {
-                    attn[head * HD + d] = (first..=pos).map(|p| logits[p - first] * vs[l][p][kvh * HD + d]).sum();
-                }
-            }
+            let attn = attention_ref(layer, &mut cache, l, pos, &h);
             let proj = matvec(&layer.wo, QW, &quant_roundtrip(&attn), Some(&layer.bo));
             for (xi, p) in x.iter_mut().zip(&proj) {
                 *xi += p;
             }
-
-            let h = rms(&x, &layer.post_norm);
-            let router: Vec<f64> = (0..NEXP)
-                .map(|e| {
-                    (0..E).map(|i| f64::from(layer.router_w[e * E + i]) * h[i]).sum::<f64>()
-                        + f64::from(layer.router_b[e])
-                })
-                .collect();
-            let mut order: Vec<usize> = (0..NEXP).collect();
-            order.sort_by(|a, b| router[*b].total_cmp(&router[*a]).then(a.cmp(b)));
-            order.truncate(USED);
-            let m = order.iter().map(|i| router[*i]).fold(f64::NEG_INFINITY, f64::max);
-            let z: f64 = order.iter().map(|i| (router[*i] - m).exp()).sum();
-            let hq = quant_roundtrip(&h);
-            let mut moe = vec![0.0f64; E];
-            for ex in &order {
-                let wgt = (router[*ex] - m).exp() / z;
-                let gate = matvec(
-                    &layer.gate[ex * FF * E..(ex + 1) * FF * E],
-                    E,
-                    &hq,
-                    Some(&layer.gate_b[ex * FF..(ex + 1) * FF]),
-                );
-                let up = matvec(
-                    &layer.up[ex * FF * E..(ex + 1) * FF * E],
-                    E,
-                    &hq,
-                    Some(&layer.up_b[ex * FF..(ex + 1) * FF]),
-                );
-                let act: Vec<f64> = gate
-                    .iter()
-                    .zip(&up)
-                    .map(|(g, u)| {
-                        let xg = g.min(7.0);
-                        let y = u.clamp(-7.0, 7.0);
-                        xg * (1.0 / (1.0 + (-1.702 * xg).exp())) * (y + 1.0)
-                    })
-                    .collect();
-                let down = matvec(
-                    &layer.down[ex * E * FF..(ex + 1) * E * FF],
-                    FF,
-                    &quant_roundtrip(&act),
-                    Some(&layer.down_b[ex * E..(ex + 1) * E]),
-                );
-                for (mo, dv) in moe.iter_mut().zip(&down) {
-                    *mo += wgt * dv;
-                }
-            }
+            let moe = moe_ref(layer, &rms(&x, &layer.post_norm));
             for (xi, mo) in x.iter_mut().zip(&moe) {
                 *xi += mo;
             }
@@ -137,6 +65,126 @@ pub(super) fn reference_logits(w: &World, tokens: &[u32]) -> Vec<Vec<f64>> {
         all.push(matvec(&w.output, E, &h, None));
     }
     all
+}
+
+/// The rotated query of layer `l` at `pos`; the position's rotated key and value go into the cache as half precision.
+fn project_qkv_ref(layer: &RefLayer, cache: &mut RefCache, l: usize, pos: usize, h: &[f64]) -> Vec<f64> {
+    let mut q = matvec(&layer.wq, E, h, Some(&layer.bq));
+    let mut k = matvec(&layer.wk, E, h, Some(&layer.bk));
+    let v = matvec(&layer.wv, E, h, Some(&layer.bv));
+    for head in q.chunks_mut(HD) {
+        rope_ref(head, pos);
+    }
+    for head in k.chunks_mut(HD) {
+        rope_ref(head, pos);
+    }
+    // the decoder's cache holds half precision, so the reference does too
+    cache.ks[l].push(k.iter().map(|x| half_round(*x)).collect());
+    cache.vs[l].push(v.iter().map(|x| half_round(*x)).collect());
+    q
+}
+
+/// Attention of layer `l` at `pos`: appends the position's half precision key and value to the cache.
+fn attention_ref(layer: &RefLayer, cache: &mut RefCache, l: usize, pos: usize, h: &[f64]) -> Vec<f64> {
+    let q = project_qkv_ref(layer, cache, l, pos, h);
+    let mut attn = vec![0.0f64; QW];
+    let first = if l.is_multiple_of(2) {
+        (pos + 1).saturating_sub(WINDOW)
+    } else {
+        0
+    };
+    for head in 0..HEADS {
+        let out = attend_head_ref(layer, cache, l, (first, pos), (&q, head));
+        attn[head * HD..(head + 1) * HD].copy_from_slice(&out);
+    }
+    attn
+}
+
+/// One query head over the cached positions `first..=pos` with its sink: the softmax-weighted values.
+fn attend_head_ref(
+    layer: &RefLayer,
+    cache: &RefCache,
+    l: usize,
+    (first, pos): (usize, usize),
+    (q, head): (&[f64], usize),
+) -> Vec<f64> {
+    let kvh = head / (HEADS / KV_HEADS);
+    let qh = &q[head * HD..(head + 1) * HD];
+    let mut logits: Vec<f64> = (first..=pos)
+        .map(|p| (0..HD).map(|d| qh[d] * cache.ks[l][p][kvh * HD + d]).sum::<f64>() / (HD as f64).sqrt())
+        .collect();
+    let sink = f64::from(layer.sinks[head]);
+    let m = logits.iter().cloned().fold(sink, f64::max);
+    let z: f64 = logits.iter().map(|s| (s - m).exp()).sum::<f64>() + (sink - m).exp();
+    for s in &mut logits {
+        *s = (*s - m).exp() / z;
+    }
+    (0..HD)
+        .map(|d| {
+            (first..=pos)
+                .map(|p| logits[p - first] * cache.vs[l][p][kvh * HD + d])
+                .sum()
+        })
+        .collect()
+}
+
+/// The experts a token is routed to, best first, and the softmax-normalised weight of each.
+fn route_ref(layer: &RefLayer, h: &[f64]) -> Vec<(usize, f64)> {
+    let router: Vec<f64> = (0..NEXP)
+        .map(|e| {
+            (0..E).map(|i| f64::from(layer.router_w[e * E + i]) * h[i]).sum::<f64>() + f64::from(layer.router_b[e])
+        })
+        .collect();
+    let mut order: Vec<usize> = (0..NEXP).collect();
+    order.sort_by(|a, b| router[*b].total_cmp(&router[*a]).then(a.cmp(b)));
+    order.truncate(USED);
+    let m = order.iter().map(|i| router[*i]).fold(f64::NEG_INFINITY, f64::max);
+    let z: f64 = order.iter().map(|i| (router[*i] - m).exp()).sum();
+    order.iter().map(|ex| (*ex, (router[*ex] - m).exp() / z)).collect()
+}
+
+/// The mixture-of-experts output for the normalised hidden state `h`.
+fn moe_ref(layer: &RefLayer, h: &[f64]) -> Vec<f64> {
+    let hq = quant_roundtrip(h);
+    let mut moe = vec![0.0f64; E];
+    for (ex, wgt) in route_ref(layer, h) {
+        let down = expert_ref(layer, ex, &hq);
+        for (mo, dv) in moe.iter_mut().zip(&down) {
+            *mo += wgt * dv;
+        }
+    }
+    moe
+}
+
+/// One expert: gate and up products, the clamped gated activation, the down projection.
+fn expert_ref(layer: &RefLayer, ex: usize, hq: &[f64]) -> Vec<f64> {
+    let gate = matvec(
+        &layer.gate[ex * FF * E..(ex + 1) * FF * E],
+        E,
+        hq,
+        Some(&layer.gate_b[ex * FF..(ex + 1) * FF]),
+    );
+    let up = matvec(
+        &layer.up[ex * FF * E..(ex + 1) * FF * E],
+        E,
+        hq,
+        Some(&layer.up_b[ex * FF..(ex + 1) * FF]),
+    );
+    let act: Vec<f64> = gate
+        .iter()
+        .zip(&up)
+        .map(|(g, u)| {
+            let xg = g.min(7.0);
+            let y = u.clamp(-7.0, 7.0);
+            xg * (1.0 / (1.0 + (-1.702 * xg).exp())) * (y + 1.0)
+        })
+        .collect();
+    matvec(
+        &layer.down[ex * E * FF..(ex + 1) * E * FF],
+        FF,
+        &quant_roundtrip(&act),
+        Some(&layer.down_b[ex * E..(ex + 1) * E]),
+    )
 }
 
 pub(super) fn quant_roundtrip(x: &[f64]) -> Vec<f64> {

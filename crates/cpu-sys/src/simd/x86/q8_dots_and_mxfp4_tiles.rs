@@ -18,28 +18,16 @@ pub unsafe fn dot_mxfp4_q8r4_avxvnni(x: &[u8], ys: &[f32], yq: &[i8]) -> f32 {
         let p1 = block_p32_vnni(mx_values(xb.add(17), table, low), q.add(32));
         let p2 = block_p32_vnni(mx_values(xb.add(34), table, low), q.add(64));
         let p3 = block_p32_vnni(mx_values(xb.add(51), table, low), q.add(96));
-        a0 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p0), _mm256_set1_ps(ys[ib] * e8m0_half(*xb)), a0);
-        a1 = _mm256_fmadd_ps(
-            _mm256_cvtepi32_ps(p1),
-            _mm256_set1_ps(ys[ib + 1] * e8m0_half(*xb.add(17))),
-            a1,
-        );
-        a2 = _mm256_fmadd_ps(
-            _mm256_cvtepi32_ps(p2),
-            _mm256_set1_ps(ys[ib + 2] * e8m0_half(*xb.add(34))),
-            a2,
-        );
-        a3 = _mm256_fmadd_ps(
-            _mm256_cvtepi32_ps(p3),
-            _mm256_set1_ps(ys[ib + 3] * e8m0_half(*xb.add(51))),
-            a3,
-        );
+        a0 = mxfp4_scaled_fma(p0, ys[ib], xb, a0);
+        a1 = mxfp4_scaled_fma(p1, ys[ib + 1], xb.add(17), a1);
+        a2 = mxfp4_scaled_fma(p2, ys[ib + 2], xb.add(34), a2);
+        a3 = mxfp4_scaled_fma(p3, ys[ib + 3], xb.add(51), a3);
         ib += 4;
     }
     while ib < nb {
         let xb = xp.add(ib * MXFP4_BYTES);
         let p = block_p32_vnni(mx_values(xb, table, low), qp.add(ib * 32));
-        a0 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), _mm256_set1_ps(ys[ib] * e8m0_half(*xb)), a0);
+        a0 = mxfp4_scaled_fma(p, ys[ib], xb, a0);
         ib += 1;
     }
     hsum_ps(_mm256_add_ps(_mm256_add_ps(a0, a1), _mm256_add_ps(a2, a3)))

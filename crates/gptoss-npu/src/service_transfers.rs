@@ -47,38 +47,60 @@ impl NpuPrefill {
         }
         self.timings.npu += started.elapsed();
         if let Some(mut shadow) = self.shadow.take() {
-            // debugging aid: the same product on a second device, compared
-            let x = self.client.get(input, rows * k).map_err(fail)?;
-            let ours = self.fetch(out, rows, n)?;
-            let sl = shadow.layout;
-            shadow.put(sl.input_a, &x).map_err(fail)?;
-            let their_shifts = shadow
-                .product(name, expert, rows, n, sl.input_a, sl.out[0])
-                .map_err(fail)?;
-            let halves = shadow.get(sl.out[0], rows * n).map_err(fail)?;
-            let mut theirs = vec![0.0f32; rows * n];
-            half::to_f32(&halves, &mut theirs);
-            if let Some(s) = their_shifts {
-                scale_columns(&mut theirs, n, &s);
-            }
-            let (mut num, mut den, mut bad) = (0f64, 0f64, 0usize);
-            for (a, b) in ours.iter().zip(&theirs) {
-                bad += usize::from(!a.is_finite());
-                let d = f64::from(*a) - f64::from(*b);
-                num += d * d;
-                den += f64::from(*b) * f64::from(*b);
-            }
-            let mut inputs = vec![0.0f32; x.len()];
-            half::to_f32(&x, &mut inputs);
-            let worst_in = inputs.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-            let rel = (num / den.max(1e-30)).sqrt();
-            if rel > 5e-3 || bad > 0 {
-                eprintln!(
-                    "shadow: {name} expert {expert:?} rows {rows}: relative rms {rel:.2e}, {bad} non-finite, max |input| {worst_in:.1}"
-                );
-            }
+            self.compare_with_shadow(&mut shadow, (name, expert), (rows, k, n), (input, out))?;
             self.shadow = Some(shadow);
         }
         Ok(())
     }
+
+    /// Debugging aid: the same product on a second device, compared with ours.
+    fn compare_with_shadow(
+        &mut self,
+        shadow: &mut Client,
+        (name, expert): (&str, Option<usize>),
+        (rows, k, n): (usize, usize, usize),
+        (input, out): (Region, Region),
+    ) -> Result<(), ModelError> {
+        let x = self.client.get(input, rows * k).map_err(fail)?;
+        let ours = self.fetch(out, rows, n)?;
+        let sl = shadow.layout;
+        shadow.put(sl.input_a, &x).map_err(fail)?;
+        let their_shifts = shadow
+            .product(name, expert, rows, n, sl.input_a, sl.out[0])
+            .map_err(fail)?;
+        let halves = shadow.get(sl.out[0], rows * n).map_err(fail)?;
+        let mut theirs = vec![0.0f32; rows * n];
+        half::to_f32(&halves, &mut theirs);
+        if let Some(s) = their_shifts {
+            scale_columns(&mut theirs, n, &s);
+        }
+        let (rel, bad) = relative_difference(&ours, &theirs);
+        let worst_in = largest_magnitude(&x);
+        if rel > 5e-3 || bad > 0 {
+            eprintln!(
+                "shadow: {name} expert {expert:?} rows {rows}: relative rms {rel:.2e}, \
+                 {bad} non-finite, max |input| {worst_in:.1}"
+            );
+        }
+        Ok(())
+    }
+}
+
+/// The relative rms difference of two results and how many of ours are not finite.
+fn relative_difference(ours: &[f32], theirs: &[f32]) -> (f64, usize) {
+    let (mut num, mut den, mut bad) = (0f64, 0f64, 0usize);
+    for (a, b) in ours.iter().zip(theirs) {
+        bad += usize::from(!a.is_finite());
+        let d = f64::from(*a) - f64::from(*b);
+        num += d * d;
+        den += f64::from(*b) * f64::from(*b);
+    }
+    ((num / den.max(1e-30)).sqrt(), bad)
+}
+
+/// The largest absolute value among half precision `bits`.
+fn largest_magnitude(bits: &[u16]) -> f32 {
+    let mut values = vec![0.0f32; bits.len()];
+    half::to_f32(bits, &mut values);
+    values.iter().fold(0.0f32, |m, v| m.max(v.abs()))
 }

@@ -16,41 +16,125 @@ pub struct Model {
     pub(super) multi_activation: bool,
 }
 
+type Biases = Arc<Vec<f32>>;
+/// The post-attention norm, router weights and router bias of a block.
+type RouterTensors = (Vec<f32>, Vec<f32>, Vec<f32>);
+
+/// The tensors of block `l`, read in the order the file is validated.
+fn load_layer(file: &SharedBytes, g: &Gguf, c: &Config, l: usize) -> Result<Layer, ModelError> {
+    let (attn_norm, [wq, wk, wv, wo]) = attention_matrices(file, g, c, l)?;
+    let ([bq, bk, bv, bo], sinks) = attention_vectors(file, g, c, l)?;
+    let (post_norm, router_w, router_b) = router_tensors(file, g, c, l)?;
+    let [gate, up, down] = expert_matrices(file, g, c, l)?;
+    let [gate_b, up_b, down_b] = expert_biases(file, g, c, l)?;
+    Ok(Layer {
+        attn_norm,
+        wq,
+        wk,
+        wv,
+        wo,
+        bq,
+        bk,
+        bv,
+        bo,
+        sinks,
+        post_norm,
+        router_w,
+        router_b,
+        gate,
+        up,
+        down,
+        gate_b,
+        up_b,
+        down_b,
+    })
+}
+
+fn attention_matrices(
+    file: &SharedBytes,
+    g: &Gguf,
+    c: &Config,
+    l: usize,
+) -> Result<(Vec<f32>, [QMatrix; 4]), ModelError> {
+    let (e, qw, kw) = (c.n_embd, c.q_width(), c.kv_width());
+    let n = |s: &str| format!("blk.{l}.{s}");
+    Ok((
+        f32_tensor(file.as_ref(), g, &n("attn_norm.weight"), &[e as u64])?,
+        [
+            q_tensor(file, g, &n("attn_q.weight"), Kind::Q8_0, e, qw)?,
+            q_tensor(file, g, &n("attn_k.weight"), Kind::Q8_0, e, kw)?,
+            q_tensor(file, g, &n("attn_v.weight"), Kind::Q8_0, e, kw)?,
+            q_tensor(file, g, &n("attn_output.weight"), Kind::Q8_0, qw, e)?,
+        ],
+    ))
+}
+
+fn attention_vectors(file: &SharedBytes, g: &Gguf, c: &Config, l: usize) -> Result<([Biases; 4], Biases), ModelError> {
+    let f = file.as_ref();
+    let (e, qw, kw) = (c.n_embd, c.q_width(), c.kv_width());
+    let n = |s: &str| format!("blk.{l}.{s}");
+    Ok((
+        [
+            Arc::new(f32_tensor(f, g, &n("attn_q.bias"), &[qw as u64])?),
+            Arc::new(f32_tensor(f, g, &n("attn_k.bias"), &[kw as u64])?),
+            Arc::new(f32_tensor(f, g, &n("attn_v.bias"), &[kw as u64])?),
+            Arc::new(f32_tensor(f, g, &n("attn_output.bias"), &[e as u64])?),
+        ],
+        Arc::new(f32_tensor(f, g, &n("attn_sinks.weight"), &[c.n_head as u64])?),
+    ))
+}
+
+fn router_tensors(
+    file: &SharedBytes,
+    g: &Gguf,
+    c: &Config,
+    l: usize,
+) -> Result<RouterTensors, ModelError> {
+    let f = file.as_ref();
+    let (e, ne) = (c.n_embd, c.n_expert);
+    let n = |s: &str| format!("blk.{l}.{s}");
+    Ok((
+        f32_tensor(f, g, &n("post_attention_norm.weight"), &[e as u64])?,
+        f32_tensor(f, g, &n("ffn_gate_inp.weight"), &[e as u64, ne as u64])?,
+        f32_tensor(f, g, &n("ffn_gate_inp.bias"), &[ne as u64])?,
+    ))
+}
+
+fn expert_matrices(file: &SharedBytes, g: &Gguf, c: &Config, l: usize) -> Result<[QMatrix; 3], ModelError> {
+    let (e, ff, ne) = (c.n_embd, c.n_ff, c.n_expert);
+    let n = |s: &str| format!("blk.{l}.{s}");
+    Ok([
+        q_tensor(file, g, &n("ffn_gate_exps.weight"), Kind::Mxfp4, e, ne * ff)?,
+        q_tensor(file, g, &n("ffn_up_exps.weight"), Kind::Mxfp4, e, ne * ff)?,
+        q_tensor(file, g, &n("ffn_down_exps.weight"), Kind::Mxfp4, ff, ne * e)?,
+    ])
+}
+
+fn expert_biases(file: &SharedBytes, g: &Gguf, c: &Config, l: usize) -> Result<[Biases; 3], ModelError> {
+    let f = file.as_ref();
+    let (e, ff, ne) = (c.n_embd, c.n_ff, c.n_expert);
+    let n = |s: &str| format!("blk.{l}.{s}");
+    Ok([
+        Arc::new(f32_tensor(f, g, &n("ffn_gate_exps.bias"), &[ff as u64, ne as u64])?),
+        Arc::new(f32_tensor(f, g, &n("ffn_up_exps.bias"), &[ff as u64, ne as u64])?),
+        Arc::new(f32_tensor(f, g, &n("ffn_down_exps.bias"), &[e as u64, ne as u64])?),
+    ])
+}
+
 impl Model {
     /// Build views over `file` (the whole GGUF) using the already validated `gguf` header, with a pool
     /// of `threads` participants.
     pub fn load(file: Arc<dyn ModelBytes>, g: &Gguf, dispatch: Dispatch, threads: usize) -> Result<Self, ModelError> {
         let c = Config::from_gguf(g)?;
-        let (e, qw, kw, ff, ne) = (c.n_embd, c.q_width(), c.kv_width(), c.n_ff, c.n_expert);
+        let (e, vocab) = (c.n_embd, c.vocab);
         let f = file.as_ref();
         let mut layers = Vec::with_capacity(c.blocks);
         for l in 0..c.blocks {
-            let n = |s: &str| format!("blk.{l}.{s}");
-            layers.push(Layer {
-                attn_norm: f32_tensor(f, g, &n("attn_norm.weight"), &[e as u64])?,
-                wq: q_tensor(&file, g, &n("attn_q.weight"), Kind::Q8_0, e, qw)?,
-                wk: q_tensor(&file, g, &n("attn_k.weight"), Kind::Q8_0, e, kw)?,
-                wv: q_tensor(&file, g, &n("attn_v.weight"), Kind::Q8_0, e, kw)?,
-                wo: q_tensor(&file, g, &n("attn_output.weight"), Kind::Q8_0, qw, e)?,
-                bq: Arc::new(f32_tensor(f, g, &n("attn_q.bias"), &[qw as u64])?),
-                bk: Arc::new(f32_tensor(f, g, &n("attn_k.bias"), &[kw as u64])?),
-                bv: Arc::new(f32_tensor(f, g, &n("attn_v.bias"), &[kw as u64])?),
-                bo: Arc::new(f32_tensor(f, g, &n("attn_output.bias"), &[e as u64])?),
-                sinks: Arc::new(f32_tensor(f, g, &n("attn_sinks.weight"), &[c.n_head as u64])?),
-                post_norm: f32_tensor(f, g, &n("post_attention_norm.weight"), &[e as u64])?,
-                router_w: f32_tensor(f, g, &n("ffn_gate_inp.weight"), &[e as u64, ne as u64])?,
-                router_b: f32_tensor(f, g, &n("ffn_gate_inp.bias"), &[ne as u64])?,
-                gate: q_tensor(&file, g, &n("ffn_gate_exps.weight"), Kind::Mxfp4, e, ne * ff)?,
-                up: q_tensor(&file, g, &n("ffn_up_exps.weight"), Kind::Mxfp4, e, ne * ff)?,
-                down: q_tensor(&file, g, &n("ffn_down_exps.weight"), Kind::Mxfp4, ff, ne * e)?,
-                gate_b: Arc::new(f32_tensor(f, g, &n("ffn_gate_exps.bias"), &[ff as u64, ne as u64])?),
-                up_b: Arc::new(f32_tensor(f, g, &n("ffn_up_exps.bias"), &[ff as u64, ne as u64])?),
-                down_b: Arc::new(f32_tensor(f, g, &n("ffn_down_exps.bias"), &[e as u64, ne as u64])?),
-            });
+            layers.push(load_layer(&file, g, &c, l)?);
         }
         Ok(Self {
-            embd: q_tensor(&file, g, "token_embd.weight", Kind::Q8_0, e, c.vocab)?,
-            output: q_tensor(&file, g, "output.weight", Kind::Q8_0, e, c.vocab)?,
+            embd: q_tensor(&file, g, "token_embd.weight", Kind::Q8_0, e, vocab)?,
+            output: q_tensor(&file, g, "output.weight", Kind::Q8_0, e, vocab)?,
             output_norm: f32_tensor(f, g, "output_norm.weight", &[e as u64])?,
             layers,
             config: c,

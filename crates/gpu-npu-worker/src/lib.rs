@@ -38,6 +38,15 @@ pub struct SplitTimings {
 }
 
 impl SplitTimings {
+    /// Timings of nothing yet for a prompt of `n` tokens cut after `npu_tokens` of them.
+    fn cut_at(npu_tokens: usize, n: usize) -> Self {
+        Self {
+            npu_tokens,
+            gpu_tokens: n - npu_tokens,
+            ..Self::default()
+        }
+    }
+
     pub fn report(&self) -> String {
         let s = |d: Duration| d.as_secs_f64();
         format!(
@@ -211,25 +220,14 @@ impl GpuNpuPrefill {
         cache: &dyn LayerCache,
         tokens: &[u32],
         pos0: usize,
-        progress: &mut dyn FnMut(f64) -> bool,
+        mut progress: &mut dyn FnMut(f64) -> bool,
         all_hidden: bool,
     ) -> Result<Option<Vec<f32>>, ModelError> {
         let started = Instant::now();
         let n = tokens.len();
         let s = self.npu_tokens(n);
-        self.timings = SplitTimings {
-            npu_tokens: s,
-            gpu_tokens: n - s,
-            ..SplitTimings::default()
-        };
-        if s == 0 {
-            let out = self
-                .gpu
-                .prefill_part(model, cache, tokens, pos0, progress, all_hidden);
-            self.timings.gpu = started.elapsed();
-            self.timings.total = self.timings.gpu;
-            return out;
-        }
+        self.timings = SplitTimings::cut_at(s, n);
+        let job = SplitJob::new(model, tokens, (s, pos0), all_hidden);
         let handoff = Handoff::default();
         let first = FirstPart {
             cache,
@@ -240,76 +238,49 @@ impl GpuNpuPrefill {
             handoff: &handoff,
             waited_ns: AtomicU64::new(0),
         };
-        let stop = AtomicBool::new(false);
-        // the NPU part's finished fraction, in millionths
-        let npu_done = AtomicU64::new(0);
-        let (npu, gpu) = (&mut self.npu, &mut self.gpu);
-        let (npu_result, npu_time, gpu_result, gpu_time) = std::thread::scope(|scope| {
-            let npu_job = scope.spawn(|| {
-                let t = Instant::now();
-                let result = npu.prefill_part(
-                    model,
-                    &first,
-                    &tokens[..s],
-                    pos0,
-                    &mut |fraction| {
-                        npu_done.store((fraction * 1e6) as u64, Ordering::Relaxed);
-                        !stop.load(Ordering::Relaxed)
-                    },
-                    all_hidden,
-                );
-                if !matches!(result, Ok(Some(_))) {
-                    handoff.abandon();
-                }
-                (result, t.elapsed())
-            });
-            let t = Instant::now();
-            let gpu_result = gpu.prefill_part(
-                model,
-                &second,
-                &tokens[s..],
-                pos0 + s,
-                &mut |fraction| {
-                    let npu_fraction = npu_done.load(Ordering::Relaxed) as f64 / 1e6;
-                    let go_on = progress(fraction.min(npu_fraction));
-                    if !go_on {
-                        stop.store(true, Ordering::Relaxed);
-                    }
-                    go_on
-                },
-                all_hidden,
-            );
-            let gpu_time = t.elapsed();
-            if !matches!(gpu_result, Ok(Some(_))) {
-                stop.store(true, Ordering::Relaxed);
-            }
-            let (npu_result, npu_time) = npu_job.join().unwrap_or_else(|_| {
-                (
-                    Err(ModelError::Invalid("the NPU part panicked".into())),
-                    Duration::ZERO,
-                )
-            });
-            (npu_result, npu_time, gpu_result, gpu_time)
-        });
+        if s == 0 {
+            return self.run_gpu_alone(&job, &second, &mut progress, started);
+        }
+        self.run_split(&job, (&first, &second), &mut progress, started)
+    }
+
+    /// A prompt too short to split: the GPU part takes every token.
+    fn run_gpu_alone(
+        &mut self,
+        job: &SplitJob<'_>,
+        second: &SecondPart<'_>,
+        progress: &mut impl FnMut(f64) -> bool,
+        started: Instant,
+    ) -> Result<Option<Vec<f32>>, ModelError> {
+        let out = self
+            .gpu
+            .prefill_part(job.model, second.cache, job.tokens, job.pos0, progress, job.all_hidden);
+        self.timings.gpu = started.elapsed();
+        self.timings.total = self.timings.gpu;
+        out
+    }
+
+    /// The NPU part and the GPU part at the same time, joined into the prompt's hidden state.
+    fn run_split(
+        &mut self,
+        job: &SplitJob<'_>,
+        (first, second): (&FirstPart<'_>, &SecondPart<'_>),
+        progress: &mut impl FnMut(f64) -> bool,
+        started: Instant,
+    ) -> Result<Option<Vec<f32>>, ModelError> {
+        let ((npu_result, npu_time), (gpu_result, gpu_time)) =
+            run_parts((&mut self.npu, &mut self.gpu), job, (first, second), progress);
         self.timings.npu = npu_time;
         self.timings.gpu = gpu_time;
         self.timings.gpu_wait = Duration::from_nanos(second.waited_ns.load(Ordering::Relaxed));
         self.timings.total = started.elapsed();
         // an NPU failure is the cause when the GPU part stopped waiting for it
-        let npu_hidden = npu_result?;
-        let gpu_hidden = gpu_result?;
-        let (Some(npu_hidden), Some(gpu_hidden)) = (npu_hidden, gpu_hidden) else {
-            return Ok(None);
-        };
-        Ok(Some(if all_hidden {
-            let mut all = npu_hidden;
-            all.extend(gpu_hidden);
-            all
-        } else {
-            gpu_hidden
-        }))
+        join_hidden(npu_result?, gpu_result?, job.all_hidden)
     }
 }
+
+mod split_run;
+use split_run::{SplitJob, join_hidden, run_parts};
 
 impl PrefillAccelerator for GpuNpuPrefill {
     fn prefill(

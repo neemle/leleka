@@ -9,6 +9,24 @@ pub struct Recorder<'g> {
     pub(super) encoder: wgpu::CommandEncoder,
 }
 
+/// The shapes of a product of the first `m` rows of `a` with `w` into `out` (with an optional bias).
+fn check_matmul(w: &GpuMatrix, a: &GpuActivations, m: usize, out: &Buf, bias: Option<&Buf>) -> Result<(), GpuError> {
+    if w.blocks != a.blocks || m > a.m {
+        return Err(GpuError::Shape(format!(
+            "weights have {} blocks per row, activations {}; {m} of {} rows",
+            w.blocks, a.blocks, a.m
+        )));
+    }
+    let n = w.rows;
+    if m == 0 || out.len < m * n || bias.is_some_and(|b| b.len < n) {
+        return Err(GpuError::Shape(format!(
+            "output of {} floats or bias too small for {m} x {n}",
+            out.len
+        )));
+    }
+    Ok(())
+}
+
 impl Recorder<'_> {
     pub(super) fn dispatch(
         &mut self,
@@ -59,19 +77,8 @@ impl Recorder<'_> {
         bias: Option<&Buf>,
         accumulate: bool,
     ) -> Result<(), GpuError> {
-        if w.blocks != a.blocks || m > a.m {
-            return Err(GpuError::Shape(format!(
-                "weights have {} blocks per row, activations {}; {m} of {} rows",
-                w.blocks, a.blocks, a.m
-            )));
-        }
+        check_matmul(w, a, m, out, bias)?;
         let n = w.rows;
-        if m == 0 || out.len < m * n || bias.is_some_and(|b| b.len < n) {
-            return Err(GpuError::Shape(format!(
-                "output of {} floats or bias too small for {m} x {n}",
-                out.len
-            )));
-        }
         let dims = Dims {
             m: m as u32,
             n: n as u32,

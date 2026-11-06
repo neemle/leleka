@@ -150,12 +150,15 @@ pub(super) fn check_tile(x: &[&[u8]], acts: &[ActRef], out: &[f32], block_bytes:
     }
     let blocks = x[0].len() / block_bytes;
     let ok = x.iter().all(|r| r.len() == blocks * block_bytes)
-        && acts.iter().all(|a| {
-            a.scales.len() == blocks
-                && a.scales_bcast.len() == blocks * 8
-                && a.quants.len() == blocks * BLOCK_ELEMS
-                && a.corr.len() == blocks * 8
-        })
+        && acts.iter().all(|a| activation_fits(a, blocks))
         && out.len() == rows * n_acts;
     if ok { Ok(()) } else { Err(KernelError::LengthMismatch) }
+}
+
+/// Whether an activation holds `blocks` blocks of scales, broadcast scales, quants and corrections.
+fn activation_fits(a: &ActRef, blocks: usize) -> bool {
+    a.scales.len() == blocks
+        && a.scales_bcast.len() == blocks * 8
+        && a.quants.len() == blocks * BLOCK_ELEMS
+        && a.corr.len() == blocks * 8
 }

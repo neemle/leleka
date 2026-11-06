@@ -19,8 +19,7 @@ pub const MAX_DRAFT: usize = 8;
 /// times the paired ratios of their pass times with and without them (0.976, 0.924, 0.903, 0.833, 0.805, 0.771, 0.785,
 /// 0.759); reference laptop, 14 threads, position 900, `examples/batch_cost.rs`, 2026-10-16. Used until the pass times
 /// have been observed.
-pub const MEASURED_COST: [f64; MAX_DRAFT + 1] =
-    [1.0, 1.58, 2.00, 2.42, 2.84, 3.27, 3.69, 4.11, 4.53];
+pub const MEASURED_COST: [f64; MAX_DRAFT + 1] = [1.0, 1.58, 2.00, 2.42, 2.84, 3.27, 3.69, 4.11, 4.53];
 /// Upper bounds of the matched-context lengths that share one acceptance estimate.
 const BUCKETS: [usize; 3] = [4, 8, 16];
 /// Observed passes of one size before their time replaces the measured ratio.
@@ -103,21 +102,10 @@ impl Drafter {
             return Vec::new();
         };
         let available = (history.len() - end).min(self.policy.max_draft);
-        let bucket = BUCKETS
-            .iter()
-            .position(|b| matched < *b)
-            .unwrap_or(BUCKETS.len());
+        let bucket = BUCKETS.iter().position(|b| matched < *b).unwrap_or(BUCKETS.len());
         let (accepted, rejected) = self.acceptance[bucket];
         let p = accepted / (accepted + rejected);
-        let (mut best, mut best_gain, mut tokens, mut power) = (0, 0.0, 1.0, 1.0);
-        for k in 1..=available {
-            power *= p;
-            tokens += power; // expected tokens of a pass drafting k: 1 + p + ... + p^k
-            let gain = tokens / self.relative_cost(k + 1);
-            if gain > best_gain {
-                (best, best_gain) = (k, gain);
-            }
-        }
+        let (best, best_gain) = self.best_draft_length(p, available);
         let take = if best_gain >= self.policy.min_gain {
             best
         } else if self.since_draft >= self.policy.probe_after {
@@ -128,6 +116,20 @@ impl Drafter {
         self.last_bucket = bucket;
         self.since_draft = 0;
         history[end..end + take].to_vec()
+    }
+
+    /// The draft length with the best expected tokens per unit cost, and that gain, for acceptance probability `p`.
+    fn best_draft_length(&self, p: f64, available: usize) -> (usize, f64) {
+        let (mut best, mut best_gain, mut tokens, mut power) = (0, 0.0, 1.0, 1.0);
+        for k in 1..=available {
+            power *= p;
+            tokens += power; // expected tokens of a pass drafting k: 1 + p + ... + p^k
+            let gain = tokens / self.relative_cost(k + 1);
+            if gain > best_gain {
+                (best, best_gain) = (k, gain);
+            }
+        }
+        (best, best_gain)
     }
 
     /// The latest earlier occurrence of the last `min_match` tokens, preferring among the 16 most recent the one
@@ -144,10 +146,7 @@ impl Drafter {
                 continue;
             }
             let mut len = n;
-            while len < 64
-                && end > len
-                && history[end - len - 1] == history[history.len() - len - 1]
-            {
+            while len < 64 && end > len && history[end - len - 1] == history[history.len() - len - 1] {
                 len += 1;
             }
             if best.is_none_or(|(_, l)| len > l) {
@@ -165,11 +164,7 @@ impl Drafter {
     fn relative_cost(&self, n: usize) -> f64 {
         let (single, singles) = self.pass_time[0];
         match self.pass_time.get(n - 1) {
-            Some(&(time, count))
-                if count >= MIN_OBSERVED && singles >= MIN_OBSERVED && single > 0.0 =>
-            {
-                time / single
-            }
+            Some(&(time, count)) if count >= MIN_OBSERVED && singles >= MIN_OBSERVED && single > 0.0 => time / single,
             _ => MEASURED_COST[n - 1],
         }
     }
@@ -198,72 +193,8 @@ impl Drafter {
     }
 }
 
-/// What [`replay`] counted.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Replay {
-    pub tokens: usize,
-    /// Decoder passes after the prompt (plain decoding makes `tokens - 1`).
-    pub passes: usize,
-    pub batches: usize,
-    pub drafted: usize,
-    pub accepted: usize,
-    /// Summed pass costs in single steps.
-    pub cost: f64,
-}
-
-impl Replay {
-    /// Plain decoding's cost divided by this one's.
-    pub fn speedup(&self) -> f64 {
-        self.tokens.saturating_sub(1) as f64 / self.cost.max(f64::MIN_POSITIVE)
-    }
-}
-
-/// Run `policy` over a known output the way the worker's loop does (it emits `output` after `prompt`, verifies each
-/// draft against it, and charges `cost[n - 1]` single steps for a pass over n tokens) without a model, to compare
-/// policies on recorded greedy outputs. `cost` needs `policy.max_draft + 1` entries.
-pub fn replay(policy: Policy, prompt: &[u32], output: &[u32], cost: &[f64]) -> Replay {
-    let mut drafter = Drafter::with_policy(policy);
-    let mut history = prompt.to_vec();
-    let mut r = Replay {
-        tokens: output.len(),
-        ..Replay::default()
-    };
-    let mut pending = std::collections::VecDeque::new();
-    let (mut round_drafted, mut round_accepted) = (0, 0);
-    for (i, &token) in output.iter().enumerate() {
-        if i + 1 == output.len() {
-            break; // the last token (a stop token or the budget) is never fed
-        }
-        history.push(token);
-        if pending.front() == Some(&token) {
-            pending.pop_front();
-            round_accepted += 1;
-            r.accepted += 1;
-            if pending.is_empty() {
-                drafter.record(round_drafted, round_accepted);
-            }
-            continue;
-        }
-        if !pending.is_empty() {
-            pending.clear();
-            drafter.record(round_drafted, round_accepted);
-        }
-        let mut drafts = drafter.draft(&history);
-        drafts.truncate(output.len() - i - 2);
-        let n = drafts.len() + 1;
-        r.cost += cost[n - 1];
-        r.passes += 1;
-        drafter.observe(n, cost[n - 1]);
-        if drafts.is_empty() {
-            continue;
-        }
-        r.batches += 1;
-        r.drafted += drafts.len();
-        (round_drafted, round_accepted) = (drafts.len(), 0);
-        pending = drafts.into();
-    }
-    r
-}
+mod policy_replay;
+pub use policy_replay::{Replay, replay};
 
 #[cfg(test)]
 mod tests {

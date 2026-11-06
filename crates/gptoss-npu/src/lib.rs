@@ -42,6 +42,14 @@ pub struct Timings {
 }
 
 impl Timings {
+    /// Nothing measured yet for a prefill of `tokens` tokens.
+    fn starting(tokens: usize) -> Self {
+        Self {
+            tokens,
+            ..Self::default()
+        }
+    }
+
     fn part(&mut self, i: usize, d: Duration) {
         self.other += d;
         self.parts[i] += d;
@@ -101,6 +109,7 @@ mod tests;
 
 mod construction_and_estimates;
 mod service_transfers;
+mod prefill_batch;
 mod prefill_part_pass;
 mod expert_pass;
 mod accelerator;

@@ -3,6 +3,63 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The blocks per row of a `rows` x `cols` matrix of `kind` stored in `len` bytes of ggml blocks.
+fn matrix_blocks(kind: WeightKind, rows: usize, cols: usize, len: usize) -> Result<usize, GpuError> {
+    let block_bytes = match kind {
+        WeightKind::Q8_0 => Q8_0_BYTES,
+        WeightKind::Mxfp4 => MXFP4_BYTES,
+    };
+    if cols == 0 || !cols.is_multiple_of(BLOCK) {
+        return Err(GpuError::Shape(format!("{cols} columns is not a multiple of 32")));
+    }
+    let blocks = cols / BLOCK;
+    if len != rows * blocks * block_bytes {
+        return Err(GpuError::Shape(format!("{len} bytes for {rows} x {cols} {kind:?}")));
+    }
+    Ok(blocks)
+}
+
+/// The tokens routed to each expert, in choice order.
+fn tokens_per_expert(chosen: &[u32], (used, experts): (usize, usize)) -> Vec<Vec<u32>> {
+    let mut per_expert: Vec<Vec<u32>> = vec![Vec::new(); experts];
+    for (i, expert) in chosen.iter().enumerate() {
+        per_expert[*expert as usize].push((i / used) as u32);
+    }
+    per_expert
+}
+
+/// The expert tiles (expert, first compact row, rows, 0), the compact row to token map and each choice's
+/// compact row, for choices grouped by expert in tiles of `rows_per_tile` rows.
+fn group_entries(
+    chosen: &[u32],
+    (used, experts): (usize, usize),
+    rows_per_tile: usize,
+) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+    let per_expert = tokens_per_expert(chosen, (used, experts));
+    let mut rowmap = Vec::with_capacity(chosen.len());
+    let mut tiles = Vec::new();
+    let mut first = vec![0usize; experts];
+    for (expert, list) in per_expert.iter().enumerate() {
+        first[expert] = rowmap.len();
+        for (c, chunk) in list.chunks(rows_per_tile).enumerate() {
+            tiles.extend([
+                expert as u32,
+                (first[expert] + c * rows_per_tile) as u32,
+                chunk.len() as u32,
+                0,
+            ]);
+        }
+        rowmap.extend_from_slice(list);
+    }
+    let mut next = first.clone();
+    let mut entry_of = vec![0u32; chosen.len()];
+    for (i, expert) in chosen.iter().enumerate() {
+        entry_of[i] = next[*expert as usize] as u32;
+        next[*expert as usize] += 1;
+    }
+    (tiles, rowmap, entry_of)
+}
+
 impl Gpu {
     // ---- weights and activations ----
 
@@ -14,20 +71,7 @@ impl Gpu {
         cols: usize,
         ggml: &[u8],
     ) -> Result<GpuMatrix, GpuError> {
-        let block_bytes = match kind {
-            WeightKind::Q8_0 => Q8_0_BYTES,
-            WeightKind::Mxfp4 => MXFP4_BYTES,
-        };
-        if cols == 0 || !cols.is_multiple_of(BLOCK) {
-            return Err(GpuError::Shape(format!("{cols} columns is not a multiple of 32")));
-        }
-        let blocks = cols / BLOCK;
-        if ggml.len() != rows * blocks * block_bytes {
-            return Err(GpuError::Shape(format!(
-                "{} bytes for {rows} x {cols} {kind:?}",
-                ggml.len()
-            )));
-        }
+        let blocks = matrix_blocks(kind, rows, cols, ggml.len())?;
         let (quants, scales) = match kind {
             WeightKind::Q8_0 => repack_q8_0(ggml),
             WeightKind::Mxfp4 => repack_mxfp4(ggml),
@@ -89,32 +133,8 @@ impl Gpu {
             )));
         }
         let tokens = chosen.len() / used;
-        let mut per_expert: Vec<Vec<u32>> = vec![Vec::new(); experts];
-        for (i, expert) in chosen.iter().enumerate() {
-            per_expert[*expert as usize].push((i / used) as u32);
-        }
         let rows_per_tile = 8 * self.moe_tile.0 as usize;
-        let mut rowmap = Vec::with_capacity(chosen.len());
-        let mut tiles = Vec::new();
-        let mut first = vec![0usize; experts];
-        for (expert, list) in per_expert.iter().enumerate() {
-            first[expert] = rowmap.len();
-            for (c, chunk) in list.chunks(rows_per_tile).enumerate() {
-                tiles.extend([
-                    expert as u32,
-                    (first[expert] + c * rows_per_tile) as u32,
-                    chunk.len() as u32,
-                    0,
-                ]);
-            }
-            rowmap.extend_from_slice(list);
-        }
-        let mut next = first.clone();
-        let mut entry_of = vec![0u32; chosen.len()];
-        for (i, expert) in chosen.iter().enumerate() {
-            entry_of[i] = next[*expert as usize] as u32;
-            next[*expert as usize] += 1;
-        }
+        let (tiles, rowmap, entry_of) = group_entries(chosen, (used, experts), rows_per_tile);
         Ok(MoePlan {
             tile_count: tiles.len() / 4,
             tiles: self.buf_u32(&tiles),

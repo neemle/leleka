@@ -55,42 +55,50 @@ pub fn open_read(path: &Path) -> io::Result<ReadMap> {
     if file == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
-    let result = (|| {
-        let mut size: i64 = 0;
-        // SAFETY: `file` is a valid handle and `size` is writable.
-        if unsafe { GetFileSizeEx(file, &mut size) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let len = usize::try_from(size).map_err(|_| io::Error::other("file too large"))?;
-        if len == 0 {
-            return Ok(ReadMap {
-                ptr: std::ptr::NonNull::dangling().as_ptr(),
-                len: 0,
-                imp: Handle { mapping: 0 },
-            });
-        }
-        // SAFETY: `file` is a valid handle; a null name creates an anonymous mapping object.
-        let mapping = unsafe { CreateFileMappingW(file, std::ptr::null_mut(), PAGE_READONLY, 0, 0, std::ptr::null()) };
-        if mapping == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: `mapping` is a valid mapping handle; length 0 maps the whole file.
-        let ptr = unsafe { MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0) };
-        if ptr.is_null() {
-            let e = io::Error::last_os_error();
-            // SAFETY: closing the handle created above.
-            unsafe { CloseHandle(mapping) };
-            return Err(e);
-        }
-        Ok(ReadMap {
-            ptr,
-            len,
-            imp: Handle { mapping },
-        })
-    })();
+    let result = map_read_only(file);
     // SAFETY: closing the handle created above; the mapping object keeps the file alive.
     unsafe { CloseHandle(file) };
     result
+}
+
+/// Map the whole file behind the open handle `file` read-only (an empty file maps nothing).
+fn map_read_only(file: isize) -> io::Result<ReadMap> {
+    let mut size: i64 = 0;
+    // SAFETY: `file` is a valid handle and `size` is writable.
+    if unsafe { GetFileSizeEx(file, &mut size) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let len = usize::try_from(size).map_err(|_| io::Error::other("file too large"))?;
+    if len == 0 {
+        return Ok(ReadMap {
+            ptr: std::ptr::NonNull::dangling().as_ptr(),
+            len: 0,
+            imp: Handle { mapping: 0 },
+        });
+    }
+    view_whole_file(file, len)
+}
+
+/// An anonymous read-only mapping object over `file` and a view of all `len` bytes of it.
+fn view_whole_file(file: isize, len: usize) -> io::Result<ReadMap> {
+    // SAFETY: `file` is a valid handle; a null name creates an anonymous mapping object.
+    let mapping = unsafe { CreateFileMappingW(file, std::ptr::null_mut(), PAGE_READONLY, 0, 0, std::ptr::null()) };
+    if mapping == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `mapping` is a valid mapping handle; length 0 maps the whole file.
+    let ptr = unsafe { MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0) };
+    if ptr.is_null() {
+        let e = io::Error::last_os_error();
+        // SAFETY: closing the handle created above.
+        unsafe { CloseHandle(mapping) };
+        return Err(e);
+    }
+    Ok(ReadMap {
+        ptr,
+        len,
+        imp: Handle { mapping },
+    })
 }
 
 pub fn map_shared(file: &File, len: usize) -> io::Result<Shared> {

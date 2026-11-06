@@ -68,21 +68,36 @@ pub fn fwht256_rows_in_place(data: &mut [f32]) {
     }
 }
 
+const WARP: usize = 32;
+/// Registers per lane.
+const EL_W: usize = N / WARP;
+
 /// One warp of the kernel: lane `l` holds elements `i * 32 + l` in register `i` (8 registers). The five
 /// low index bits are butterflied across lanes with `__shfl_xor_sync`, the three high bits across each
 /// lane's registers. Literal transcription of the CUDA control flow.
 pub fn fwht256_warp_model(src: &[f32; N]) -> [f32; N] {
-    const WARP: usize = 32;
-    const EL_W: usize = N / WARP;
     let mut reg = [[0.0f32; EL_W]; WARP];
     for (lane, regs) in reg.iter_mut().enumerate() {
         for (i, r) in regs.iter_mut().enumerate() {
             *r = src[i * WARP + lane] * SCALE;
         }
     }
+    butterfly_across_lanes(&mut reg);
+    butterfly_across_registers(&mut reg);
+    let mut out = [0.0; N];
+    for (lane, regs) in reg.iter().enumerate() {
+        for (i, r) in regs.iter().enumerate() {
+            out[i * WARP + lane] = *r;
+        }
+    }
+    out
+}
+
+/// The five low index bits: `__shfl_xor_sync` butterflies across the lanes.
+fn butterfly_across_lanes(reg: &mut [[f32; EL_W]; WARP]) {
     let mut h = 1;
     while h < WARP {
-        let before = reg;
+        let before = *reg;
         for lane in 0..WARP {
             for j in 0..EL_W {
                 let val = before[lane][j];
@@ -92,6 +107,10 @@ pub fn fwht256_warp_model(src: &[f32; N]) -> [f32; N] {
         }
         h *= 2;
     }
+}
+
+/// The three high index bits: butterflies across each lane's registers.
+fn butterfly_across_registers(reg: &mut [[f32; EL_W]; WARP]) {
     let mut h = WARP;
     while h < N {
         let step = h / WARP;
@@ -109,13 +128,6 @@ pub fn fwht256_warp_model(src: &[f32; N]) -> [f32; N] {
         }
         h *= 2;
     }
-    let mut out = [0.0; N];
-    for (lane, regs) in reg.iter().enumerate() {
-        for (i, r) in regs.iter().enumerate() {
-            out[i * WARP + lane] = *r;
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -144,10 +156,7 @@ mod tests {
             let x = sample(&mut seed);
             let mut a = [0.0; N];
             fwht256(&x, &mut a);
-            assert_eq!(
-                a.map(f32::to_bits),
-                fwht256_warp_model(&x).map(f32::to_bits)
-            );
+            assert_eq!(a.map(f32::to_bits), fwht256_warp_model(&x).map(f32::to_bits));
         }
     }
 
@@ -172,9 +181,8 @@ mod tests {
         let (mut hx, mut hy) = ([0.0; N], [0.0; N]);
         fwht256(&x, &mut hx);
         fwht256(&y, &mut hy);
-        let dot = |a: &[f32; N], b: &[f32; N]| -> f64 {
-            a.iter().zip(b).map(|(p, q)| f64::from(*p) * f64::from(*q)).sum()
-        };
+        let dot =
+            |a: &[f32; N], b: &[f32; N]| -> f64 { a.iter().zip(b).map(|(p, q)| f64::from(*p) * f64::from(*q)).sum() };
         assert!((dot(&x, &y) - dot(&hx, &hy)).abs() < 1e-3);
         let mut back = [0.0; N];
         fwht256(&hx, &mut back);

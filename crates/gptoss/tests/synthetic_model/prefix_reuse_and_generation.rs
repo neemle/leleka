@@ -3,18 +3,30 @@
 #[allow(unused_imports)]
 use super::*;
 
+fn logit_bits(s: &State) -> Vec<u32> {
+    s.logits.iter().map(|v| v.to_bits()).collect()
+}
+
+/// The logit bits and next token of a fresh state that prefilled `tokens`.
+fn fresh_prefill(model: &Model, tokens: &[u32]) -> (Vec<u32>, u32) {
+    let mut s = State::new(&model.config, 16);
+    let next = model.prefill(&mut s, tokens, 0).unwrap().unwrap();
+    (logit_bits(&s), next)
+}
+
+/// Prefill `prompt` into `st` with reuse: it reuses and computes the expected counts and matches a fresh prefill.
+fn assert_reuse_matches_fresh(model: &Model, st: &mut State, prompt: &[u32], expected: (usize, usize)) {
+    let r = model.prefill_reuse(st, prompt).unwrap();
+    assert_eq!((r.reused, r.computed), expected);
+    assert_eq!((logit_bits(st), r.next), fresh_prefill(model, prompt));
+}
+
 #[test]
 fn prefix_reuse_keeps_the_common_prefix_and_matches_a_fresh_prefill_bit_for_bit() {
     let w = build_world(12);
     let gguf = Gguf::read(&w.file[..], w.file.len() as u64).unwrap();
     let mut model = Model::load(std::sync::Arc::new(w.file.clone()), &gguf, Dispatch::best(), 2).unwrap();
     model.set_prefill_chunk(3);
-    let bits = |s: &State| s.logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
-    let fresh = |tokens: &[u32]| {
-        let mut s = State::new(&model.config, 16);
-        let next = model.prefill(&mut s, tokens, 0).unwrap().unwrap();
-        (bits(&s), next)
-    };
     let first = [4u32, 9, 22, 31, 6, 18];
     let mut st = State::new(&model.config, 16);
     let r = model.prefill_reuse(&mut st, &first).unwrap();
@@ -24,28 +36,16 @@ fn prefix_reuse_keeps_the_common_prefix_and_matches_a_fresh_prefill_bit_for_bit(
     assert_eq!(st.cached_tokens(), &[4, 9, 22, 31, 6, 18, 13]);
 
     // same prompt again: everything but the last token is reused
-    let r = model.prefill_reuse(&mut st, &first).unwrap();
-    assert_eq!((r.reused, r.computed), (5, 1));
-    assert_eq!((bits(&st), r.next), fresh(&first));
-
+    assert_reuse_matches_fresh(&model, &mut st, &first, (5, 1));
     // a longer prompt that extends the old one
-    let longer = [4u32, 9, 22, 31, 6, 18, 40, 2, 7];
-    let r = model.prefill_reuse(&mut st, &longer).unwrap();
-    assert_eq!((r.reused, r.computed), (6, 3));
-    assert_eq!((bits(&st), r.next), fresh(&longer));
-
+    assert_reuse_matches_fresh(&model, &mut st, &[4u32, 9, 22, 31, 6, 18, 40, 2, 7], (6, 3));
     // a prompt that diverges in the middle
-    let diverging = [4u32, 9, 22, 50, 6, 18, 40];
-    let r = model.prefill_reuse(&mut st, &diverging).unwrap();
-    assert_eq!((r.reused, r.computed), (3, 4));
-    assert_eq!((bits(&st), r.next), fresh(&diverging));
+    assert_reuse_matches_fresh(&model, &mut st, &[4u32, 9, 22, 50, 6, 18, 40], (3, 4));
 
     // a prompt that shares nothing, and one that is a strict prefix of the cache
     let r = model.prefill_reuse(&mut st, &[70, 1]).unwrap();
     assert_eq!((r.reused, r.computed), (0, 2));
-    let r = model.prefill_reuse(&mut st, &[70]).unwrap();
-    assert_eq!((r.reused, r.computed), (0, 1));
-    assert_eq!((bits(&st), r.next), fresh(&[70]));
+    assert_reuse_matches_fresh(&model, &mut st, &[70], (0, 1));
 
     assert!(model.prefill_reuse(&mut st, &[]).is_err());
     // feeding a position beyond the cached tokens is refused

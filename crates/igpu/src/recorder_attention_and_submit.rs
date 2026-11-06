@@ -3,6 +3,39 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Whether the attention geometry is one the kernel supports: head dimension 64, 8 query heads per KV head.
+fn attention_geometry_ok(shape: &AttentionShape) -> bool {
+    let AttentionShape {
+        m, kv_width, q_width, ..
+    } = *shape;
+    kv_width != 0 && kv_width.is_multiple_of(64) && q_width == kv_width / 64 * 8 * 64 && m != 0 && m <= 65535
+}
+
+/// The shapes of an attention call: the geometry and every buffer large enough.
+fn check_attention(
+    shape: AttentionShape,
+    (queries, keys, values): (&Buf, &Buf, &Buf),
+    (sinks, out): (&Buf, &Buf),
+) -> Result<(), GpuError> {
+    let AttentionShape {
+        m,
+        pos0,
+        kv_width,
+        q_width,
+        ..
+    } = shape;
+    let positions = pos0 + m;
+    let fits = queries.len >= m * q_width
+        && out.len >= m * q_width
+        && keys.len >= positions * kv_width / 2
+        && values.len >= positions * kv_width / 2
+        && sinks.len >= q_width / 64;
+    if !attention_geometry_ok(&shape) || !fits {
+        return Err(GpuError::Shape(format!("attention shape {shape:?}")));
+    }
+    Ok(())
+}
+
 impl Recorder<'_> {
     /// Launch a kernel whose bindings are one uniform block followed by storage buffers 1, 2, ...
     pub(super) fn run_simple<T: bytemuck::Pod>(
@@ -80,21 +113,8 @@ impl Recorder<'_> {
             q_width,
             scale,
         } = shape;
-        let (kv_heads, heads) = (kv_width / 64, q_width / 64);
-        let positions = pos0 + m;
-        if kv_width == 0
-            || !kv_width.is_multiple_of(64)
-            || q_width != kv_heads * 8 * 64
-            || queries.len < m * q_width
-            || out.len < m * q_width
-            || keys.len < positions * kv_width / 2
-            || values.len < positions * kv_width / 2
-            || sinks.len < heads
-            || m == 0
-            || m > 65535
-        {
-            return Err(GpuError::Shape(format!("attention shape {shape:?}")));
-        }
+        let kv_heads = kv_width / 64;
+        check_attention(shape, (queries, keys, values), (sinks, out))?;
         let gpu = self.gpu;
         self.run_simple(
             &gpu.attention,
