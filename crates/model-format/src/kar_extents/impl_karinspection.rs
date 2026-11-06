@@ -185,21 +185,7 @@ impl KarCensus {
 
     fn render_serve_reads(&self, out: &mut String) {
         let _ = writeln!(out, "\n# serve path reads (derived from the same geometry as read_rows_chunk)");
-        for p in &self.serve.parts {
-            let _ = writeln!(
-                out,
-                "part {}: rows={} scales=[{}, +{}) plane0=[{}, +{}) plane1=[{}, +{}) book=[{}, +8)",
-                p.name,
-                p.rows,
-                p.scales.offset,
-                p.scales.len,
-                p.planes[0].offset,
-                p.planes[0].len,
-                p.planes[1].offset,
-                p.planes[1].len,
-                p.book.offset
-            );
-        }
+        self.render_parts(out);
         let exact = self.serve.exact_bytes();
         let ext = self.serve.extent_bytes();
         let _ = writeln!(
@@ -215,6 +201,24 @@ impl KarCensus {
             pct(ext, self.archive_bytes),
             self.serve.extents.len()
         );
+    }
+
+    fn render_parts(&self, out: &mut String) {
+        for p in &self.serve.parts {
+            let _ = writeln!(
+                out,
+                "part {}: rows={} scales=[{}, +{}) plane0=[{}, +{}) plane1=[{}, +{}) book=[{}, +8)",
+                p.name,
+                p.rows,
+                p.scales.offset,
+                p.scales.len,
+                p.planes[0].offset,
+                p.planes[0].len,
+                p.planes[1].offset,
+                p.planes[1].len,
+                p.book.offset
+            );
+        }
     }
 
     fn render_unread(&self, out: &mut String) {

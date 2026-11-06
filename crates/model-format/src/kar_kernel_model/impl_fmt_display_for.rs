@@ -114,34 +114,17 @@ fn window_geometry(record: &KarNestedRecord, level: u8, start: u64, end: u64) ->
     let window_words = end.div_ceil(32) - first_word;
     let first_group = start / group;
     let window_groups = end.div_ceil(group) - first_group;
-    // Book for level L sits after the tables for levels 1..L-1: (2^L - 2) f16.
-    let book_skip = ((1u64 << level) - 2) * 2;
-    let book_len = (1u64 << level) * 2;
-    if book_skip + book_len > record.books_bytes {
-        return reject("KAR book range exceeds the record");
-    }
-    let scales_len = window_groups * 2;
-    if (first_group + window_groups) * 2 > record.scales_bytes {
-        return reject("KAR scale range exceeds the record");
-    }
-    let stride = u64::from(record.plane_stride_bytes);
-    if (first_word + window_words) * 4 > stride {
-        return reject("KAR plane word range exceeds the plane stride");
-    }
-    let planes_packet = round_up(BOOK_REGION_BYTES + scales_len, PACKET_ALIGN);
-    let plane_stride_words = round_up(window_words, 4);
-    let packet_bytes = planes_packet + u64::from(level) * plane_stride_words * 4;
-    if packet_bytes > u64::from(u32::MAX >> 1) {
-        return reject("KAR packet exceeds 2 GiB");
-    }
-    let (head32, head_group) = (start % 32, start % group);
+    let (book_skip, book_len) = check_book(record, level)?;
+    let scales_len = check_scales(record, first_group, window_groups)?;
+    let stride = check_plane_words(record, first_word, window_words)?;
+    let (planes_packet, plane_stride_words, packet_bytes) = packet_layout(level, window_words, scales_len)?;
     Ok(WindowGeometry {
         first_word,
         window_words,
         first_group,
         window_groups,
-        head32,
-        head_group,
+        head32: start % 32,
+        head_group: start % group,
         book_skip,
         book_len,
         scales_len,
@@ -150,6 +133,45 @@ fn window_geometry(record: &KarNestedRecord, level: u8, start: u64, end: u64) ->
         plane_stride_words,
         packet_bytes,
     })
+}
+
+/// (skip, length) of the book of `level` inside the record's books.
+fn check_book(record: &KarNestedRecord, level: u8) -> Result<(u64, u64)> {
+    // Book for level L sits after the tables for levels 1..L-1: (2^L - 2) f16.
+    let book_skip = ((1u64 << level) - 2) * 2;
+    let book_len = (1u64 << level) * 2;
+    if book_skip + book_len > record.books_bytes {
+        return reject("KAR book range exceeds the record");
+    }
+    Ok((book_skip, book_len))
+}
+
+/// Bytes of the scales of the window.
+fn check_scales(record: &KarNestedRecord, first_group: u64, window_groups: u64) -> Result<u64> {
+    if (first_group + window_groups) * 2 > record.scales_bytes {
+        return reject("KAR scale range exceeds the record");
+    }
+    Ok(window_groups * 2)
+}
+
+/// The plane stride of the record, after the window's words are known to fit it.
+fn check_plane_words(record: &KarNestedRecord, first_word: u64, window_words: u64) -> Result<u64> {
+    let stride = u64::from(record.plane_stride_bytes);
+    if (first_word + window_words) * 4 > stride {
+        return reject("KAR plane word range exceeds the plane stride");
+    }
+    Ok(stride)
+}
+
+/// (plane offset in the packet, plane stride in words, packet bytes) of a window.
+fn packet_layout(level: u8, window_words: u64, scales_len: u64) -> Result<(u64, u64, u64)> {
+    let planes_packet = round_up(BOOK_REGION_BYTES + scales_len, PACKET_ALIGN);
+    let plane_stride_words = round_up(window_words, 4);
+    let packet_bytes = planes_packet + u64::from(level) * plane_stride_words * 4;
+    if packet_bytes > u64::from(u32::MAX >> 1) {
+        return reject("KAR packet exceeds 2 GiB");
+    }
+    Ok((planes_packet, plane_stride_words, packet_bytes))
 }
 
 impl WindowGeometry {
