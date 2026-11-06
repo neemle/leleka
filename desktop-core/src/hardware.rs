@@ -144,6 +144,27 @@ fn cpu_features() -> Vec<String> {
     result
 }
 
+/// Reads at most 64 KiB of the probe's output, then waits for the probe to exit successfully.
+async fn read_probe_output(
+    stdout: tokio::process::ChildStdout,
+    data: &mut Vec<u8>,
+    child: &mut tokio::process::Child,
+) -> Result<(), &'static str> {
+    stdout
+        .take(65537)
+        .read_to_end(data)
+        .await
+        .map_err(|_| "probe read failed")?;
+    if data.len() > 65536 {
+        return Err("probe output too large");
+    }
+    let status = child.wait().await.map_err(|_| "probe wait failed")?;
+    if !status.success() {
+        return Err("probe exited unsuccessfully");
+    }
+    Ok(())
+}
+
 /// Fixed program/arguments from inventory only; no shell, prompts or process list.
 async fn probe(program: &str, args: &[&str], limit: Duration) -> Result<String, String> {
     let mut child = Command::new(program)
@@ -156,21 +177,7 @@ async fn probe(program: &str, args: &[&str], limit: Duration) -> Result<String, 
         .map_err(|_| "probe could not start".to_string())?;
     let stdout = child.stdout.take().ok_or("missing probe output")?;
     let mut data = Vec::new();
-    let read = async {
-        stdout
-            .take(65537)
-            .read_to_end(&mut data)
-            .await
-            .map_err(|_| "probe read failed")?;
-        if data.len() > 65536 {
-            return Err("probe output too large");
-        }
-        let status = child.wait().await.map_err(|_| "probe wait failed")?;
-        if !status.success() {
-            return Err("probe exited unsuccessfully");
-        }
-        Ok(())
-    };
+    let read = read_probe_output(stdout, &mut data, &mut child);
     match tokio::time::timeout(limit, read).await {
         Ok(Ok(())) => String::from_utf8(data).map_err(|_| "probe output is not UTF-8".into()),
         outcome => {
