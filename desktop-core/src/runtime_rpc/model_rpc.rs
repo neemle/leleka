@@ -46,29 +46,51 @@ fn backend_load(
     Ok((loaded, backend.capabilities()))
 }
 
-/// Applies the load result to the state; returns the operation's final phase, reason and loaded model.
-fn load_outcome(state: &mut State, result: LoadResult) -> Outcome {
+/// What a load result proves about the backend.
+enum LoadVerdict {
+    Accepted(Box<(api::LoadedModel, api::BackendCapabilities)>),
+    /// A proven nonacceptance: the state stays as it was.
+    Refused,
+    /// The load may have taken effect: the state forgets the model.
+    Uncertain,
+}
+
+fn judge_load(result: LoadResult) -> LoadVerdict {
     match result {
-        Ok((loaded, capabilities)) => {
-            state.loaded = Some(loaded.clone());
+        Ok(loaded) => LoadVerdict::Accepted(Box::new(loaded)),
+        Err(status) if proves_nonacceptance(&status) => LoadVerdict::Refused,
+        Err(_) => LoadVerdict::Uncertain,
+    }
+}
+
+/// The operation's final phase, reason and loaded model for a verdict.
+fn load_outcome(verdict: &LoadVerdict) -> Outcome {
+    match verdict {
+        LoadVerdict::Accepted(accepted) => (
+            proto::operation_result::State::Completed,
+            "completed",
+            Some(loaded_to_proto(&accepted.0)),
+        ),
+        LoadVerdict::Refused => (proto::operation_result::State::Failed, "load_failed", None),
+        LoadVerdict::Uncertain => (
+            proto::operation_result::State::Indeterminate,
+            "load_uncertain",
+            None,
+        ),
+    }
+}
+
+fn apply_load_verdict(state: &mut State, verdict: LoadVerdict) {
+    match verdict {
+        LoadVerdict::Accepted(accepted) => {
+            let (loaded, capabilities) = *accepted;
+            state.loaded = Some(loaded);
             state.capabilities = capabilities;
-            (
-                proto::operation_result::State::Completed,
-                "completed",
-                Some(loaded_to_proto(&loaded)),
-            )
         }
-        Err(status) if proves_nonacceptance(&status) => {
-            (proto::operation_result::State::Failed, "load_failed", None)
-        }
-        Err(_) => {
+        LoadVerdict::Refused => {}
+        LoadVerdict::Uncertain => {
             state.loaded = None;
             state.capabilities = api::BackendCapabilities::default();
-            (
-                proto::operation_result::State::Indeterminate,
-                "load_uncertain",
-                None,
-            )
         }
     }
 }
@@ -105,7 +127,9 @@ fn run_load(
     };
     let result = backend_load(&inner, &model, &config);
     if let Ok(mut state) = inner.state.lock() {
-        let outcome = load_outcome(&mut state, result);
+        let verdict = judge_load(result);
+        let outcome = load_outcome(&verdict);
+        apply_load_verdict(&mut state, verdict);
         finish_operation(&inner, &mut state, &mut guard, outcome);
     }
 }
