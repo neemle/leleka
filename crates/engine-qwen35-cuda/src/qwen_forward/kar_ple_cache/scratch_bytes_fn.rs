@@ -82,6 +82,22 @@ impl Residents {
     ) -> Result<(Vec<(u64, u32)>, usize)> {
         let mut out = Vec::<(u64, u32)>::new();
         out.try_reserve_exact(need.min(self.map.len())).map_err(|_| Error::InputAllocation)?;
+        let mut examined = self.oldest_from_queue(need, below, &skip, &mut out);
+        if out.len() < need {
+            examined += self.oldest_by_scan(need, below, &skip, &mut out)?;
+        }
+        #[cfg(test)]
+        self.examined.fetch_add(examined, std::sync::atomic::Ordering::Relaxed);
+        Ok((out, examined))
+    }
+    // Walk the age queue; returns how many items were examined.
+    fn oldest_from_queue(
+        &self,
+        need: usize,
+        below: u64,
+        skip: &impl Fn(u64) -> bool,
+        out: &mut Vec<(u64, u32)>,
+    ) -> usize {
         let mut examined = 0usize;
         for &(age, row) in &self.order {
             if out.len() == need || age >= below {
@@ -94,25 +110,30 @@ impl Residents {
                 }
             }
         }
-        if out.len() < need {
-            let mut all: Vec<(u64, u64, u32)> = Vec::new();
-            all.try_reserve_exact(self.map.len()).map_err(|_| Error::InputAllocation)?;
-            all.extend(self.map.iter().filter(|(r, e)| e.age < below && !skip(**r)).map(|(r, e)| (e.age, *r, e.slot)));
-            examined += self.map.len();
-            if all.len() > out.len() {
-                let take = need.min(all.len());
-                if take < all.len() {
-                    all.select_nth_unstable_by_key(take - 1, |c| (c.0, c.1));
-                    all.truncate(take);
-                }
-                all.sort_unstable_by_key(|c| (c.0, c.1));
-                out.clear();
-                out.extend(all.into_iter().map(|(_, r, s)| (r, s)));
+        examined
+    }
+    // The full scan, run only when the queue gave fewer rows than asked; returns how many items were examined.
+    fn oldest_by_scan(
+        &self,
+        need: usize,
+        below: u64,
+        skip: &impl Fn(u64) -> bool,
+        out: &mut Vec<(u64, u32)>,
+    ) -> Result<usize> {
+        let mut all: Vec<(u64, u64, u32)> = Vec::new();
+        all.try_reserve_exact(self.map.len()).map_err(|_| Error::InputAllocation)?;
+        all.extend(self.map.iter().filter(|(r, e)| e.age < below && !skip(**r)).map(|(r, e)| (e.age, *r, e.slot)));
+        if all.len() > out.len() {
+            let take = need.min(all.len());
+            if take < all.len() {
+                all.select_nth_unstable_by_key(take - 1, |c| (c.0, c.1));
+                all.truncate(take);
             }
+            all.sort_unstable_by_key(|c| (c.0, c.1));
+            out.clear();
+            out.extend(all.into_iter().map(|(_, r, s)| (r, s)));
         }
-        #[cfg(test)]
-        self.examined.fetch_add(examined, std::sync::atomic::Ordering::Relaxed);
-        Ok((out, examined))
+        Ok(self.map.len())
     }
 }
 impl KarPleStaged {
@@ -203,18 +224,26 @@ pub(super) fn plan_gather(
             selected[i] = miss.slot;
             continue;
         }
-        let (slot, victim) = if next_slot < capacity {
-            let slot = next_slot;
-            next_slot += 1;
-            (slot, None)
-        } else {
-            let (oldest, _) =
-                entries.oldest(1, u64::MAX, |r| rows.contains(&r) || misses.iter().any(|m| m.victim == Some(r)))?;
-            let &(victim, slot) = oldest.first().ok_or(Error::InvalidDimension)?;
-            (slot, Some(victim))
-        };
+        let (slot, victim) = place_miss(entries, &mut next_slot, capacity, (rows, &misses))?;
         selected[i] = slot;
         misses.push(PlannedMiss { at: i, row: *row, slot, victim });
     }
     Ok(GatherPlan { misses, selected, next_slot })
+}
+// A free slot, else the slot of the least recently used row that is neither one of the sixteen nor already a victim.
+fn place_miss(
+    entries: &Residents,
+    next_slot: &mut u32,
+    capacity: u32,
+    (rows, misses): (&[u64; 16], &[PlannedMiss]),
+) -> Result<(u32, Option<u64>)> {
+    if *next_slot < capacity {
+        let slot = *next_slot;
+        *next_slot += 1;
+        return Ok((slot, None));
+    }
+    let (oldest, _) =
+        entries.oldest(1, u64::MAX, |r| rows.contains(&r) || misses.iter().any(|m| m.victim == Some(r)))?;
+    let &(victim, slot) = oldest.first().ok_or(Error::InvalidDimension)?;
+    Ok((slot, Some(victim)))
 }
