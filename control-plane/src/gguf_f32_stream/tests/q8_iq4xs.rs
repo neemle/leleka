@@ -1,137 +1,99 @@
 //! Q8_0 and IQ4_XS streams, and one block of every target quant type.
 
 use super::super::*;
+use super::common::{PREFIX, Stream, check_block_matches_oracle, check_full_stream};
 use std::io::Cursor;
+
+/// A block with an edge-pattern half-precision scale followed by position-dependent bytes.
+fn scaled_block(_kind: u32, number: usize, bytes: usize) -> Vec<u8> {
+    let mut block = vec![0u8; bytes];
+    let scale: u16 = [0, 0x8000, 1, 0x83ff, 0x0400, 0x3800, 0xbc00, 0x7bff][number % 8];
+    block[..2].copy_from_slice(&scale.to_le_bytes());
+    for (position, byte) in block[2..].iter_mut().enumerate() {
+        *byte = (number * 17 + position * 29) as u8;
+    }
+    block
+}
+
+/// A size one byte short of the tensor is refused before any chunk is delivered.
+fn check_short_size_refused(stream: &Stream) {
+    let mut calls = 0;
+    let result = visit(
+        &mut Cursor::new(&stream.source),
+        PREFIX as u64,
+        stream.kind,
+        stream.requested() as u64 - 1,
+        |_, _| {
+            calls += 1;
+            Ok(())
+        },
+    );
+    assert!(result.is_err());
+    assert_eq!(calls, 0);
+}
+
+/// A source shorter than one block is refused before any chunk is delivered.
+fn check_short_source_refused(stream: &Stream) {
+    let mut calls = 0;
+    let mut truncated = Cursor::new(&stream.source[..PREFIX + stream.bytes - 1]);
+    let result = visit(
+        &mut truncated,
+        PREFIX as u64,
+        stream.kind,
+        stream.bytes as u64,
+        |_, _| {
+            calls += 1;
+            Ok(())
+        },
+    );
+    assert!(result.is_err());
+    assert_eq!(calls, 0);
+}
+
+/// An aborting callback stops the stream after the first chunk with its own error.
+fn check_first_chunk_abort(stream: &Stream) {
+    let mut calls = 0;
+    let mut cursor = Cursor::new(&stream.source);
+    let result = visit(
+        &mut cursor,
+        PREFIX as u64,
+        stream.kind,
+        stream.requested() as u64,
+        |_, _| {
+            calls += 1;
+            Err("owned callback abort".into())
+        },
+    );
+    assert_eq!(result.unwrap_err(), "owned callback abort");
+    assert_eq!(calls, 1);
+    assert_eq!(
+        cursor.position(),
+        (PREFIX + stream.per_chunk * stream.bytes) as u64
+    );
+}
 
 #[test]
 fn q8_and_iq4xs_streams_preserve_bounded_c_bytes_offsets_and_receipts() {
     for kind in [8, 23] {
-        let (elements, bytes) = gguf::block_geometry(kind).unwrap();
-        let bytes = bytes as usize;
-        let per_chunk = SOURCE_CHUNK_BYTES / bytes;
-        let blocks = per_chunk + 17;
-        let prefix = 11;
-        let mut source = vec![0xa5; prefix];
-        for number in 0..blocks {
-            let mut block = vec![0u8; bytes];
-            let scale: u16 = [0, 0x8000, 1, 0x83ff, 0x0400, 0x3800, 0xbc00, 0x7bff][number % 8];
-            block[..2].copy_from_slice(&scale.to_le_bytes());
-            for (position, byte) in block[2..].iter_mut().enumerate() {
-                *byte = (number * 17 + position * 29) as u8;
-            }
-            source.extend_from_slice(&block);
-        }
-        let source_bytes = blocks * bytes;
-        source.extend_from_slice(&[0x5a; 19]);
-        let mut cursor = Cursor::new(&source);
-        let mut consumed = 0;
-        let mut chunks = Vec::new();
-        let receipt = visit(
-            &mut cursor,
-            prefix as u64,
-            kind,
-            source_bytes as u64,
-            |raw, derived| {
-                assert!(raw.len() <= SOURCE_CHUNK_BYTES);
-                assert_eq!(
-                    raw,
-                    &source[prefix + consumed..prefix + consumed + raw.len()]
-                );
-                let mut oracle = vec![0.0; raw.len() / bytes * elements as usize];
-                ggml_bridge::decode_into(kind, raw, &mut oracle).unwrap();
-                let expected: Vec<u8> = oracle
-                    .iter()
-                    .flat_map(|value| value.to_le_bytes())
-                    .collect();
-                assert_eq!(derived, expected, "kind {kind}");
-                assert!(derived.len() <= per_chunk * elements as usize * 4);
-                chunks.push((raw.len(), derived.len()));
-                consumed += raw.len();
-                Ok(())
-            },
-        )
-        .unwrap();
-        assert_eq!(
-            chunks,
-            [
-                (per_chunk * bytes, per_chunk * elements as usize * 4),
-                (17 * bytes, 17 * elements as usize * 4)
-            ]
-        );
-        assert_eq!(consumed, source_bytes);
-        assert_eq!(receipt, blocks as u64 * elements * 4);
-        assert_eq!(cursor.position(), (prefix + source_bytes) as u64);
-        let mut calls = 0;
-        assert!(
-            visit(
-                &mut Cursor::new(&source),
-                prefix as u64,
-                kind,
-                source_bytes as u64 - 1,
-                |_, _| {
-                    calls += 1;
-                    Ok(())
-                }
-            )
-            .is_err()
-        );
-        assert_eq!(calls, 0);
-        let mut truncated = Cursor::new(&source[..prefix + bytes - 1]);
-        assert!(
-            visit(&mut truncated, prefix as u64, kind, bytes as u64, |_, _| {
-                calls += 1;
-                Ok(())
-            })
-            .is_err()
-        );
-        assert_eq!(calls, 0);
-        let mut cursor = Cursor::new(&source);
-        let error = visit(
-            &mut cursor,
-            prefix as u64,
-            kind,
-            source_bytes as u64,
-            |_, _| {
-                calls += 1;
-                Err("owned callback abort".into())
-            },
-        )
-        .unwrap_err();
-        assert_eq!(error, "owned callback abort");
-        assert_eq!(calls, 1);
-        assert_eq!(cursor.position(), (prefix + per_chunk * bytes) as u64);
+        let stream = Stream::new(kind, &scaled_block);
+        check_full_stream(&stream);
+        check_short_size_refused(&stream);
+        check_short_source_refused(&stream);
+        check_first_chunk_abort(&stream);
     }
 }
 
 #[test]
 fn q8_and_iq4xs_streams_preserve_nonfinite_classification_and_infinity_bits() {
     for kind in [8, 23] {
-        let (elements, bytes) = gguf::block_geometry(kind).unwrap();
+        let bytes = gguf::block_geometry(kind).unwrap().1;
         for scale in [0x7c00u16, 0xfc00, 0x7c01, 0xfc01, 0x7e00, 0xfe00] {
             let mut block = vec![0u8; bytes as usize];
             block[..2].copy_from_slice(&scale.to_le_bytes());
             for (position, byte) in block[2..].iter_mut().enumerate() {
                 *byte = (position * 29) as u8;
             }
-            let mut oracle = vec![0.0; elements as usize];
-            ggml_bridge::decode_into(kind, &block, &mut oracle).unwrap();
-            let mut calls = 0;
-            let receipt = visit(&mut Cursor::new(&block), 0, kind, bytes, |raw, derived| {
-                assert_eq!(raw, block);
-                for (actual, reference) in derived.as_chunks::<4>().0.iter().zip(&oracle) {
-                    let actual = f32::from_le_bytes(*actual);
-                    if reference.is_nan() {
-                        assert!(actual.is_nan());
-                    } else {
-                        assert_eq!(actual.to_bits(), reference.to_bits());
-                    }
-                }
-                calls += 1;
-                Ok(())
-            })
-            .unwrap();
-            assert_eq!(calls, 1);
-            assert_eq!(receipt, elements * 4);
+            check_block_matches_oracle(kind, &block);
         }
     }
 }

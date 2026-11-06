@@ -41,7 +41,11 @@ pub async fn check(_requirement: GpuRequirement) -> Result<String, crate::BoxErr
         None => probe().await?,
     };
     if version < MIN_DRIVER {
-        return Err(format!("NVIDIA driver {}.{}.{} is below the cuda-13.0-linux profile floor 580.65.06; upgrade the host driver", version.0, version.1, version.2).into());
+        return Err(format!(
+            "NVIDIA driver {}.{}.{} is below the cuda-13.0-linux profile floor 580.65.06; upgrade the host driver",
+            version.0, version.1, version.2
+        )
+        .into());
     }
     Ok(format!("{}.{}.{}", version.0, version.1, version.2))
 }
@@ -57,27 +61,7 @@ async fn probe() -> Result<DriverVersion, crate::BoxError> {
         .map_err(
             |_| "NVIDIA driver unavailable; install the host driver and make nvidia-smi accessible",
         )?;
-    let result = timeout(Duration::from_secs(5), async {
-        let mut bytes = Vec::new();
-        child
-            .stdout
-            .take()
-            .ok_or("driver probe stdout unavailable")?
-            .take(PROBE_LIMIT + 1)
-            .read_to_end(&mut bytes)
-            .await
-            .map_err(|_| "driver probe output read failed")?;
-        if bytes.len() as u64 > PROBE_LIMIT {
-            return Err("driver probe output exceeded 8 KiB; check nvidia-smi");
-        }
-        let status = child.wait().await.map_err(|_| "driver probe wait failed")?;
-        if !status.success() {
-            return Err("NVIDIA driver query failed; check driver installation and nvidia-smi");
-        }
-        let text = std::str::from_utf8(&bytes).map_err(|_| "driver probe output was not UTF-8")?;
-        parse_csv(text).ok_or("NVIDIA driver version was missing or malformed; check nvidia-smi")
-    })
-    .await;
+    let result = timeout(Duration::from_secs(5), read_probe(&mut child)).await;
     match result {
         Ok(Ok(version)) => Ok(version),
         error => {
@@ -89,6 +73,28 @@ async fn probe() -> Result<DriverVersion, crate::BoxError> {
             Err(message.into())
         }
     }
+}
+
+/// Reads and checks the `nvidia-smi` output: bounded size, a successful exit, UTF-8 and a parsable version.
+async fn read_probe(child: &mut tokio::process::Child) -> Result<DriverVersion, &'static str> {
+    let mut bytes = Vec::new();
+    child
+        .stdout
+        .take()
+        .ok_or("driver probe stdout unavailable")?
+        .take(PROBE_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|_| "driver probe output read failed")?;
+    if bytes.len() as u64 > PROBE_LIMIT {
+        return Err("driver probe output exceeded 8 KiB; check nvidia-smi");
+    }
+    let status = child.wait().await.map_err(|_| "driver probe wait failed")?;
+    if !status.success() {
+        return Err("NVIDIA driver query failed; check driver installation and nvidia-smi");
+    }
+    let text = std::str::from_utf8(&bytes).map_err(|_| "driver probe output was not UTF-8")?;
+    parse_csv(text).ok_or("NVIDIA driver version was missing or malformed; check nvidia-smi")
 }
 
 fn parse_csv(text: &str) -> Option<DriverVersion> {

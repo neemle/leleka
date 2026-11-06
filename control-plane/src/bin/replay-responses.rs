@@ -22,23 +22,25 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn run() -> Result<(), String> {
+const USAGE: &str = "usage: replay-responses [--sse] FIXTURE.json";
+
+/// The `--sse` flag and the fixture path from the command line.
+fn parse_args() -> Result<(bool, String), String> {
     let mut args = env::args().skip(1);
-    let first = args
-        .next()
-        .ok_or("usage: replay-responses [--sse] FIXTURE.json")?;
+    let first = args.next().ok_or(USAGE)?;
     let (sse, path) = if first == "--sse" {
-        (
-            true,
-            args.next()
-                .ok_or("usage: replay-responses [--sse] FIXTURE.json")?,
-        )
+        (true, args.next().ok_or(USAGE)?)
     } else {
         (false, first)
     };
     if args.next().is_some() {
-        return Err("usage: replay-responses [--sse] FIXTURE.json".to_owned());
+        return Err(USAGE.to_owned());
     }
+    Ok((sse, path))
+}
+
+fn run() -> Result<(), String> {
+    let (sse, path) = parse_args()?;
     let source = fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
     let fixture: Fixture = serde_json::from_str(&source)
         .map_err(|error| format!("invalid fixture {path}: {error}"))?;

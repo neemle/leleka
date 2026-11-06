@@ -1,6 +1,7 @@
 //! Q6_K and Q2_K bit parity with the pinned C reference.
 
 use super::super::*;
+use super::common::{assert_shape_refusals, with_source};
 
 // The field generator does not call either Rust decoder or its unpack helper.
 fn synthetic_q6_q2_block(kind: u32, bits: u16, pattern: u32) -> Vec<u8> {
@@ -119,6 +120,30 @@ fn pinned_ggml_q6_signed_subscale_quant_pairs_cover_every_output_position() {
     }
 }
 
+/// A block whose raw fields (from `start`) are a pattern-dependent permutation of all byte values.
+fn raw_field_block(kind: u32, bytes: usize, pattern: u8) -> Vec<u8> {
+    let fields = if kind == 14 { 208 } else { 16 };
+    let start = if kind == 14 { 0 } else { 2 };
+    let mut block = vec![0u8; bytes];
+    let header = if kind == 14 { 208 } else { 0 };
+    block[header..header + 2].copy_from_slice(&0x3555u16.to_le_bytes());
+    for field in 0..fields {
+        block[start + field] = pattern
+            .wrapping_mul((field * 2 + 1) as u8)
+            .rotate_left((field % 8) as u32)
+            .wrapping_add((field * 19) as u8);
+    }
+    block
+}
+
+/// Notes the 2-bit code of every one of the 64 positions of a Q2_K block.
+fn note_q2_codes(codes_seen: &mut [[bool; 4]], block: &[u8]) {
+    for (position, seen) in codes_seen.iter_mut().enumerate() {
+        let code = (block[2 + position / 4] >> ((position % 4) * 2)) & 3;
+        seen[usize::from(code)] = true;
+    }
+}
+
 #[test]
 fn pinned_ggml_q6_q2_raw_fields_cover_all_bytes_and_q2_consecutive_codes() {
     for kind in [14, 42] {
@@ -128,22 +153,12 @@ fn pinned_ggml_q6_q2_raw_fields_cover_all_bytes_and_q2_consecutive_codes() {
         let mut raw_seen = vec![[false; 256]; fields];
         let mut codes_seen = vec![[false; 4]; 64];
         for pattern in 0..=u8::MAX {
-            let mut block = vec![0u8; bytes as usize];
-            let header = if kind == 14 { 208 } else { 0 };
-            block[header..header + 2].copy_from_slice(&0x3555u16.to_le_bytes());
-            for field in 0..fields {
-                let byte = pattern
-                    .wrapping_mul((field * 2 + 1) as u8)
-                    .rotate_left((field % 8) as u32)
-                    .wrapping_add((field * 19) as u8);
-                block[start + field] = byte;
-                raw_seen[field][usize::from(byte)] = true;
+            let block = raw_field_block(kind, bytes as usize, pattern);
+            for (field, seen) in raw_seen.iter_mut().enumerate() {
+                seen[usize::from(block[start + field])] = true;
             }
             if kind == 42 {
-                for (position, seen) in codes_seen.iter_mut().enumerate() {
-                    let code = (block[2 + position / 4] >> ((position % 4) * 2)) & 3;
-                    seen[usize::from(code)] = true;
-                }
+                note_q2_codes(&mut codes_seen, &block);
             }
             assert_q6_q2_c_bits(kind, &block, true);
         }
@@ -183,6 +198,27 @@ fn pinned_ggml_q6_q2_all_nonfinite_headers_and_zero_factors_preserve_c_values() 
     assert_eq!(headers, 2048);
 }
 
+/// Decodes `edges.len()` blocks of edge scales in `source` and checks the shape refusals.
+fn check_q6_q2_bulk(kind: u32, edges: &[u16], source: &mut [u8]) {
+    let (elements, bytes) = gguf::block_geometry(kind).unwrap();
+    let bytes = bytes as usize;
+    for (number, bits) in edges.iter().enumerate() {
+        let block = synthetic_q6_q2_block(kind, *bits, number as u32 * 257);
+        source[number * bytes..(number + 1) * bytes].copy_from_slice(&block);
+    }
+    assert_q6_q2_c_bits(kind, source, true);
+    let outputs = edges.len() * elements as usize;
+    let cases = [
+        (0, outputs),
+        (source.len() - 1, outputs),
+        (source.len(), outputs - 1),
+        (source.len(), outputs + 1),
+    ];
+    assert_shape_refusals(kind, source, &cases, |input, output| {
+        rust_q6_q2_into(kind, input, output)
+    });
+}
+
 #[test]
 fn pinned_ggml_q6_q2_aligned_unaligned_bulk_and_shape_sentinels_match() {
     let edges = [
@@ -190,34 +226,11 @@ fn pinned_ggml_q6_q2_aligned_unaligned_bulk_and_shape_sentinels_match() {
         0xb800, 0x3c00, 0xbc00, 0x7bff, 0xfbff,
     ];
     for kind in [14, 42] {
-        let (elements, bytes) = gguf::block_geometry(kind).unwrap();
-        let bytes = bytes as usize;
+        let bytes = gguf::block_geometry(kind).unwrap().1 as usize;
         for unaligned in [false, true] {
-            let mut storage = vec![0; edges.len() * bytes + 16];
-            let start = storage.as_ptr().align_offset(16) + usize::from(unaligned);
-            let source = &mut storage[start..start + edges.len() * bytes];
-            assert_eq!(
-                source.as_ptr().align_offset(16),
-                if unaligned { 15 } else { 0 }
-            );
-            for (number, bits) in edges.into_iter().enumerate() {
-                source[number * bytes..(number + 1) * bytes]
-                    .copy_from_slice(&synthetic_q6_q2_block(kind, bits, number as u32 * 257));
-            }
-            assert_q6_q2_c_bits(kind, source, true);
-            let outputs = edges.len() * elements as usize;
-            for (input_len, output_len) in [
-                (0, outputs),
-                (source.len() - 1, outputs),
-                (source.len(), outputs - 1),
-                (source.len(), outputs + 1),
-            ] {
-                let mut output = vec![123.0; output_len];
-                assert!(rust_q6_q2_into(kind, &source[..input_len], &mut output).is_err());
-                assert!(output.iter().all(|value| *value == 123.0));
-                assert!(decode_into(kind, &source[..input_len], &mut output).is_err());
-                assert!(output.iter().all(|value| *value == 123.0));
-            }
+            with_source(edges.len() * bytes, unaligned, |source| {
+                check_q6_q2_bulk(kind, &edges, source)
+            });
         }
     }
 }

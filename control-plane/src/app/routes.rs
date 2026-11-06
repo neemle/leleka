@@ -2,14 +2,38 @@
 
 #[allow(unused_imports)]
 use super::*;
+use axum::routing::MethodRouter;
 
-pub fn router(state: AppState) -> Router {
-    let observe = crate::request_log::Observe {
-        model: state.model.name.clone(),
-        memory: state.model.memory.clone(),
-        clock: state.services.clock.clone(),
-    };
-    Router::new()
+type Routes = Router<AppState>;
+
+/// The handler behind the admission gate of the lifecycle (drain and the in-flight limit).
+fn admitted(state: &AppState, handler: MethodRouter<AppState>) -> MethodRouter<AppState> {
+    handler.layer(middleware::from_fn_with_state(
+        state.lifecycle.clone(),
+        crate::lifecycle::admit,
+    ))
+}
+
+/// The handler with its request captured for the monitor and recorded in the request log.
+fn recorded(
+    state: &AppState,
+    observe: &crate::request_log::Observe,
+    handler: MethodRouter<AppState>,
+) -> MethodRouter<AppState> {
+    handler
+        .layer(middleware::from_fn_with_state(
+            state.services.monitor.clone(),
+            crate::request_monitor::capture,
+        ))
+        .layer(middleware::from_fn_with_state(
+            observe.clone(),
+            crate::request_log::observe,
+        ))
+}
+
+/// Health, status, metrics, the llama.cpp style endpoints, settings and model loading.
+fn server_routes(router: Routes) -> Routes {
+    router
         .route("/health", get(health))
         .route("/ready", get(ready))
         .route("/status", get(status))
@@ -29,74 +53,51 @@ pub fn router(state: AppState) -> Router {
         .route("/unload", post(crate::server_api::unload_post))
         .route("/v1/load", post(crate::server_api::v1_load))
         .route("/v1/unload", post(crate::server_api::v1_unload))
+}
+
+fn model_routes(router: Routes) -> Routes {
+    router
         .route("/models", get(crate::models_api::list))
         .route("/v1/models", get(crate::models_api::list))
         .route("/v1/models/{id}", get(crate::models_api::retrieve))
-        .route(
-            "/v1/responses",
-            post(responses::create_route)
-                .layer(middleware::from_fn_with_state(
-                    state.lifecycle.clone(),
-                    crate::lifecycle::admit,
-                ))
-                .layer(middleware::from_fn_with_state(
-                    state.services.monitor.clone(),
-                    crate::request_monitor::capture,
-                ))
-                .layer(middleware::from_fn_with_state(
-                    observe.clone(),
-                    crate::request_log::observe,
-                )),
-        )
+}
+
+fn response_routes(
+    router: Routes,
+    state: &AppState,
+    observe: &crate::request_log::Observe,
+) -> Routes {
+    let create = admitted(state, post(responses::create_route));
+    router
+        .route("/v1/responses", recorded(state, observe, create))
         .route(
             "/v1/responses/input_tokens",
-            post(responses::count_input_tokens).layer(middleware::from_fn_with_state(
-                state.lifecycle.clone(),
-                crate::lifecycle::admit,
-            )),
+            admitted(state, post(responses::count_input_tokens)),
         )
-        .route(
-            "/v1/chat/completions",
-            post(crate::chat::create)
-                .layer(middleware::from_fn_with_state(
-                    state.lifecycle.clone(),
-                    crate::lifecycle::admit,
-                ))
-                .layer(middleware::from_fn_with_state(
-                    state.services.monitor.clone(),
-                    crate::request_monitor::capture,
-                ))
-                .layer(middleware::from_fn_with_state(
-                    observe.clone(),
-                    crate::request_log::observe,
-                )),
-        )
-        .route(
-            "/v1/messages/count_tokens",
-            post(crate::messages::count_tokens)
-                .layer(middleware::from_fn_with_state(
-                    state.lifecycle.clone(),
-                    crate::lifecycle::admit,
-                ))
-                .layer(middleware::from_fn(crate::messages::protocol)),
-        )
-        .route(
-            "/v1/messages",
-            post(crate::messages::create)
-                .layer(middleware::from_fn_with_state(
-                    state.lifecycle.clone(),
-                    crate::lifecycle::admit,
-                ))
-                .layer(middleware::from_fn(crate::messages::protocol))
-                .layer(middleware::from_fn_with_state(
-                    state.services.monitor.clone(),
-                    crate::request_monitor::capture,
-                ))
-                .layer(middleware::from_fn_with_state(
-                    observe.clone(),
-                    crate::request_log::observe,
-                )),
-        )
+}
+
+fn chat_routes(router: Routes, state: &AppState, observe: &crate::request_log::Observe) -> Routes {
+    let create = admitted(state, post(crate::chat::create));
+    router.route("/v1/chat/completions", recorded(state, observe, create))
+}
+
+fn message_routes(
+    router: Routes,
+    state: &AppState,
+    observe: &crate::request_log::Observe,
+) -> Routes {
+    let count = admitted(state, post(crate::messages::count_tokens))
+        .layer(middleware::from_fn(crate::messages::protocol));
+    let create = admitted(state, post(crate::messages::create))
+        .layer(middleware::from_fn(crate::messages::protocol));
+    router
+        .route("/v1/messages/count_tokens", count)
+        .route("/v1/messages", recorded(state, observe, create))
+}
+
+/// The request monitor, the lifecycle, the stored responses.
+fn admin_routes(router: Routes) -> Routes {
+    router
         .route("/api/requests", get(crate::server_api::api_requests))
         .route("/admin/lifecycle", get(lifecycle_status))
         .route(
@@ -109,6 +110,17 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/admin/drain", post(drain))
         .route("/admin/resume", post(resume))
+}
+
+pub fn router(state: AppState) -> Router {
+    let observe = crate::request_log::Observe {
+        model: state.model.name.clone(),
+        memory: state.model.memory.clone(),
+        clock: state.services.clock.clone(),
+    };
+    let routes = model_routes(server_routes(Router::new()));
+    let routes = chat_routes(response_routes(routes, &state, &observe), &state, &observe);
+    admin_routes(message_routes(routes, &state, &observe))
         .fallback(crate::server_api::not_found)
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(

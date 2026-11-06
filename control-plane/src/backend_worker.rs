@@ -107,6 +107,12 @@ struct Conclusion<'a> {
     tokenizer: &'a Tokenizer,
 }
 
+mod attach;
+#[allow(unused_imports)]
+pub use attach::*;
+mod generation_run;
+#[allow(unused_imports)]
+pub use generation_run::*;
 mod request_id;
 #[allow(unused_imports)]
 pub use request_id::*;

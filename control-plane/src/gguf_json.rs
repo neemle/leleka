@@ -20,25 +20,26 @@ fn float(value: f64) -> Value {
     )
 }
 
-pub fn metadata_json(entries: Vec<(String, MetadataValue)>) -> Value {
+fn metadata_value(value: MetadataValue) -> Value {
     use MetadataValue::*;
+    match value {
+        Unsigned(v) => v.into(),
+        Signed(v) => v.into(),
+        Boolean(v) => v.into(),
+        Float(v) => float(v),
+        Text(v) => v.into(),
+        BooleanArray(v) => v.into(),
+        UnsignedArray(v) => v.into(),
+        SignedArray(v) => v.into(),
+        FloatArray(v) => v.into_iter().map(float).collect::<Vec<_>>().into(),
+        TextArray(v) => v.into(),
+    }
+}
+
+pub fn metadata_json(entries: Vec<(String, MetadataValue)>) -> Value {
     let mut object = Map::new();
     for (key, value) in entries {
-        object.insert(
-            key,
-            match value {
-                Unsigned(v) => v.into(),
-                Signed(v) => v.into(),
-                Boolean(v) => v.into(),
-                Float(v) => float(v),
-                Text(v) => v.into(),
-                BooleanArray(v) => v.into(),
-                UnsignedArray(v) => v.into(),
-                SignedArray(v) => v.into(),
-                FloatArray(v) => v.into_iter().map(float).collect::<Vec<_>>().into(),
-                TextArray(v) => v.into(),
-            },
-        );
+        object.insert(key, metadata_value(value));
     }
     Value::Object(object)
 }

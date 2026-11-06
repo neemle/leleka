@@ -15,7 +15,9 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
-pub fn decode_into(kind: u32, source: &[u8], destination: &mut [f32]) -> Result<(), String> {
+/// Checks the GGUF reader and the pinned C decoder agree on the kind and that `source` and `destination` are whole,
+/// matching block runs; returns the element count for the C call.
+fn checked_elements(kind: u32, source: &[u8], destination_len: usize) -> Result<i64, String> {
     let (block_elements, block_bytes) =
         gguf::block_geometry(kind).ok_or_else(|| format!("unsupported GGUF source kind {kind}"))?;
     // The GGUF reader and the pinned C decoder must agree before the C code
@@ -25,11 +27,15 @@ pub fn decode_into(kind: u32, source: &[u8], destination: &mut [f32]) -> Result<
     }
     if source.is_empty()
         || !(source.len() as u64).is_multiple_of(block_bytes)
-        || source.len() as u64 / block_bytes * block_elements != destination.len() as u64
+        || source.len() as u64 / block_bytes * block_elements != destination_len as u64
     {
         return Err("GGUF dequantization block shape mismatch".into());
     }
-    let elements = i64::try_from(destination.len()).map_err(|_| "GGUF chunk is too large")?;
+    i64::try_from(destination_len).map_err(|_| "GGUF chunk is too large".to_string())
+}
+
+/// Calls `call` with a 16-byte aligned pointer to the bytes of `source`, copying them when `source` is not aligned.
+fn with_aligned_source<T>(source: &[u8], call: impl FnOnce(*const u8) -> T) -> T {
     // ggml block structs include f16 words; guarantee their pointer alignment
     // even when a caller supplies an arbitrary byte slice.
     let mut aligned = Vec::<u128>::new();
@@ -48,10 +54,17 @@ pub fn decode_into(kind: u32, source: &[u8], destination: &mut [f32]) -> Result<
         }
         aligned.as_ptr().cast::<u8>()
     };
+    call(pointer)
+}
+
+pub fn decode_into(kind: u32, source: &[u8], destination: &mut [f32]) -> Result<(), String> {
+    let elements = checked_elements(kind, source, destination.len())?;
+    let destination = destination.as_mut_ptr();
     // SAFETY: all lengths and alignment are checked above; the C switch calls
     // only the pinned ggml function for this kind and fills `destination`.
-    let status =
-        unsafe { strata_ggml_dequantize(kind, pointer, destination.as_mut_ptr(), elements) };
+    let status = with_aligned_source(source, |pointer| unsafe {
+        strata_ggml_dequantize(kind, pointer, destination, elements)
+    });
     if status != 0 {
         return Err(format!(
             "ggml dequantization does not support GGUF kind {kind}"

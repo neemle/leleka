@@ -51,16 +51,17 @@ pub(super) fn text_tokens(tokenizer: &Tokenizer, text: &str) -> Result<Vec<u32>,
     Ok(ids)
 }
 
-/// Map an HTTP-layer request onto the engine contract, or say what cannot be carried.
-pub(super) async fn prepare(
-    config: &BackendWorkerConfig,
-    request: &Generate,
-) -> Result<api::GenerationRequest, String> {
+/// What the text-level engine contract cannot carry is refused with a message instead of being dropped.
+fn refuse_unsupported(request: &Generate) -> Result<(), String> {
     if request.embeddings.is_some() {
         return Err("image input is not supported over the text-level engine contract".to_owned());
     }
     if request.reasoning.is_some() {
-        return Err("reasoning_budget_tokens needs token-level continuation, which the text-level engine contract does not provide".to_owned());
+        return Err(concat!(
+            "reasoning_budget_tokens needs token-level continuation, ",
+            "which the text-level engine contract does not provide"
+        )
+        .to_owned());
     }
     if request.tune.is_some() {
         return Err(
@@ -74,6 +75,11 @@ pub(super) async fn prepare(
                 .to_owned(),
         );
     }
+    Ok(())
+}
+
+/// The prompt and the output budget must fit the engine's context and the runtime's limit.
+fn check_budget(config: &BackendWorkerConfig, request: &Generate) -> Result<(), String> {
     let fits = usize::try_from(request.max_new)
         .ok()
         .and_then(|new| request.token_ids.len().checked_add(new))
@@ -91,12 +97,38 @@ pub(super) async fn prepare(
             request.max_new, config.max_output_tokens
         ));
     }
-    let fixed = leleka_serving_policy::fixed::to_fixed_point(&request.sampling)
-        .map_err(|error| format!("sampling: {error}"))?;
+    Ok(())
+}
+
+/// The prompt text of a request whose ids carry control-token marks, or the canonical decoding of its ids.
+async fn marked_or_decoded_prompt(
+    config: &BackendWorkerConfig,
+    request: &Generate,
+    marked: Option<std::sync::Arc<str>>,
+) -> Result<String, String> {
+    let tokenizer = Arc::clone(&config.tokenizer);
+    let ids = request.token_ids.clone();
+    tokio::task::spawn_blocking(move || match marked {
+        Some(text)
+            if tokenizer.marks().has_marks(&text)
+                && tokenizer
+                    .encode_marked(&text)
+                    .is_ok_and(|encoded| encoded == ids) =>
+        {
+            Ok(text.to_string())
+        }
+        _ => prompt_text(&tokenizer, &ids),
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// The text the engine is given for the ids the HTTP layer counted.
+async fn engine_prompt(config: &BackendWorkerConfig, request: &Generate) -> Result<String, String> {
     let prompt_span = crate::stage_trace::span("worker_prompt_text");
     let prompt = match &request.prompt_text {
-        // The HTTP layer produced the ids from this very text; the engine is given the text if the ids still decode to it
-        // (a table walk over the ids, well under a millisecond for a whole conversation).
+        // The HTTP layer produced the ids from this very text; the engine is given the text if the ids still
+        // decode to it (a table walk over the ids, well under a millisecond for a whole conversation).
         Some(text)
             if config
                 .tokenizer
@@ -107,26 +139,22 @@ pub(super) async fn prepare(
         // Control-token text inside a message travels marked (`LiteralMarks`), and the engine reads the marks
         // (`encode_marked`): the text is handed over if that encoding is exactly the ids that were counted.
         // Anything else is decoded and must be the canonical encoding of its own text, or it is refused.
-        other => {
-            let tokenizer = Arc::clone(&config.tokenizer);
-            let ids = request.token_ids.clone();
-            let marked = other.clone();
-            tokio::task::spawn_blocking(move || match marked {
-                Some(text)
-                    if tokenizer.marks().has_marks(&text)
-                        && tokenizer
-                            .encode_marked(&text)
-                            .is_ok_and(|encoded| encoded == ids) =>
-                {
-                    Ok(text.to_string())
-                }
-                _ => prompt_text(&tokenizer, &ids),
-            })
-            .await
-            .map_err(|error| error.to_string())??
-        }
+        other => marked_or_decoded_prompt(config, request, other.clone()).await?,
     };
     drop(prompt_span);
+    Ok(prompt)
+}
+
+/// Map an HTTP-layer request onto the engine contract, or say what cannot be carried.
+pub(super) async fn prepare(
+    config: &BackendWorkerConfig,
+    request: &Generate,
+) -> Result<api::GenerationRequest, String> {
+    refuse_unsupported(request)?;
+    check_budget(config, request)?;
+    let fixed = leleka_serving_policy::fixed::to_fixed_point(&request.sampling)
+        .map_err(|error| format!("sampling: {error}"))?;
+    let prompt = engine_prompt(config, request).await?;
     Ok(api::GenerationRequest {
         request_id: request.obs.id().unwrap_or_else(request_id),
         prompt,

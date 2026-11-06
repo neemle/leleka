@@ -29,11 +29,8 @@ fn iq3_stream_spans_chunks_with_bounded_buffers() {
     assert_truncated_iq3_source_is_refused(source);
 }
 
-#[test]
-fn iq4_stream_spans_chunks_with_exact_c_parity_and_source_offsets() {
-    let blocks_per_chunk = SOURCE_CHUNK_BYTES / iq4_nl::BLOCK_BYTES;
-    let blocks = blocks_per_chunk + 257;
-    let prefix = 13;
+/// `blocks` IQ4_NL blocks of edge-pattern scales behind `prefix` bytes and in front of a tail.
+fn iq4_edge_source(blocks: usize, prefix: usize) -> Vec<u8> {
     let mut source = vec![0xa5; prefix];
     for block_index in 0..blocks {
         let mut block = [0u8; iq4_nl::BLOCK_BYTES];
@@ -44,37 +41,22 @@ fn iq4_stream_spans_chunks_with_exact_c_parity_and_source_offsets() {
         }
         source.extend_from_slice(&block);
     }
-    let source_bytes = blocks * iq4_nl::BLOCK_BYTES;
     source.extend_from_slice(&[0x5a; 31]);
-    let mut cursor = Cursor::new(&source);
-    let mut consumed = 0;
-    let mut chunks = Vec::new();
-    let output_bytes = visit(
-        &mut cursor,
-        prefix as u64,
-        20,
-        source_bytes as u64,
-        |raw, derived| {
-            assert!(raw.len() <= SOURCE_CHUNK_BYTES);
-            assert!(raw.len().is_multiple_of(iq4_nl::BLOCK_BYTES));
-            assert!(derived.len() <= blocks_per_chunk * iq4_nl::BLOCK_ELEMENTS * 4);
-            assert_eq!(
-                raw,
-                &source[prefix + consumed..prefix + consumed + raw.len()]
-            );
-            let mut reference = vec![0.0; raw.len() / iq4_nl::BLOCK_BYTES * iq4_nl::BLOCK_ELEMENTS];
-            ggml_bridge::decode_into(20, raw, &mut reference).unwrap();
-            let reference_bytes: Vec<u8> = reference
-                .iter()
-                .flat_map(|value| value.to_le_bytes())
-                .collect();
-            assert_eq!(derived, reference_bytes);
-            consumed += raw.len();
-            chunks.push((raw.len(), derived.len()));
-            Ok(())
-        },
-    )
-    .unwrap();
+    source
+}
+
+/// The reference decoder's little-endian F32 bytes of whole IQ4_NL blocks.
+fn iq4_reference_bytes(raw: &[u8]) -> Vec<u8> {
+    let mut reference = vec![0.0; raw.len() / iq4_nl::BLOCK_BYTES * iq4_nl::BLOCK_ELEMENTS];
+    ggml_bridge::decode_into(20, raw, &mut reference).unwrap();
+    reference
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
+
+/// The stream delivers one full chunk and then the 257 remaining blocks.
+fn assert_iq4_chunk_shapes(chunks: &[(usize, usize)], blocks_per_chunk: usize) {
     assert_eq!(
         chunks,
         [
@@ -85,6 +67,42 @@ fn iq4_stream_spans_chunks_with_exact_c_parity_and_source_offsets() {
             (257 * iq4_nl::BLOCK_BYTES, 257 * iq4_nl::BLOCK_ELEMENTS * 4),
         ]
     );
+}
+
+/// A chunk is bounded, block-aligned, equals the file bytes at its offset and decodes like the C reference.
+fn assert_iq4_chunk(raw: &[u8], derived: &[u8], expected_raw: &[u8], blocks_per_chunk: usize) {
+    assert!(raw.len() <= SOURCE_CHUNK_BYTES);
+    assert!(raw.len().is_multiple_of(iq4_nl::BLOCK_BYTES));
+    assert!(derived.len() <= blocks_per_chunk * iq4_nl::BLOCK_ELEMENTS * 4);
+    assert_eq!(raw, expected_raw);
+    assert_eq!(derived, iq4_reference_bytes(raw));
+}
+
+#[test]
+fn iq4_stream_spans_chunks_with_exact_c_parity_and_source_offsets() {
+    let blocks_per_chunk = SOURCE_CHUNK_BYTES / iq4_nl::BLOCK_BYTES;
+    let blocks = blocks_per_chunk + 257;
+    let prefix = 13;
+    let source = iq4_edge_source(blocks, prefix);
+    let source_bytes = blocks * iq4_nl::BLOCK_BYTES;
+    let mut cursor = Cursor::new(&source);
+    let mut consumed = 0;
+    let mut chunks = Vec::new();
+    let output_bytes = visit(
+        &mut cursor,
+        prefix as u64,
+        20,
+        source_bytes as u64,
+        |raw, derived| {
+            let expected_raw = &source[prefix + consumed..prefix + consumed + raw.len()];
+            assert_iq4_chunk(raw, derived, expected_raw, blocks_per_chunk);
+            consumed += raw.len();
+            chunks.push((raw.len(), derived.len()));
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_iq4_chunk_shapes(&chunks, blocks_per_chunk);
     assert_eq!(consumed, source_bytes);
     assert_eq!(output_bytes, (blocks * iq4_nl::BLOCK_ELEMENTS * 4) as u64);
     assert_eq!(cursor.position(), (prefix + source_bytes) as u64);
@@ -140,6 +158,20 @@ fn iq4_stream_callback_failure_stops_without_reading_the_next_chunk() {
     }
 }
 
+/// A non-finite reference stays NaN; an infinite one keeps its sign bit.
+fn assert_iq4_words_match(derived: &[u8], reference: [f32; iq4_nl::BLOCK_ELEMENTS]) {
+    for (word, reference) in derived.as_chunks::<4>().0.iter().zip(reference) {
+        let actual = f32::from_le_bytes(*word);
+        if reference.is_nan() {
+            assert!(actual.is_nan());
+        } else {
+            assert!(reference.is_infinite());
+            assert_eq!(actual.to_bits(), reference.to_bits());
+        }
+    }
+    assert_eq!(derived.len(), iq4_nl::BLOCK_ELEMENTS * 4);
+}
+
 #[test]
 fn iq4_stream_preserves_existing_nonfinite_classification_and_infinity_signs() {
     for scale in [0x7c00u16, 0xfc00, 0x7c01, 0x7fff, 0xfc01, 0xffff] {
@@ -159,16 +191,7 @@ fn iq4_stream_preserves_existing_nonfinite_classification_and_infinity_signs() {
             iq4_nl::BLOCK_BYTES as u64,
             |_, derived| {
                 calls += 1;
-                for (word, reference) in derived.as_chunks::<4>().0.iter().zip(reference) {
-                    let actual = f32::from_le_bytes(*word);
-                    if reference.is_nan() {
-                        assert!(actual.is_nan());
-                    } else {
-                        assert!(reference.is_infinite());
-                        assert_eq!(actual.to_bits(), reference.to_bits());
-                    }
-                }
-                assert_eq!(derived.len(), iq4_nl::BLOCK_ELEMENTS * 4);
+                assert_iq4_words_match(derived, reference);
                 Ok(())
             },
         )

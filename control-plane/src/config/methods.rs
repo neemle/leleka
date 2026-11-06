@@ -4,6 +4,9 @@
 use super::*;
 
 mod load;
+mod load_checks;
+mod load_engine;
+mod load_parts;
 mod load_sections;
 mod load_with_path;
 mod provision;
