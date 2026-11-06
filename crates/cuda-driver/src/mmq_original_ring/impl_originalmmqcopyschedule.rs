@@ -60,15 +60,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         bytes_per_second: f64,
     ) -> Result<()> {
         use crate::ffi::original_stager::Api as StagerApi;
-        self.validate_context(self.context)?;
-        if self.stream.is_some()
-            || bank.pageable()
-            || !bank.cache_context_matches(self.context)
-            || first >= 48
-            || !read.context_matches(self.context)
-        {
-            return Err(Error::InvalidProjectionShape);
-        }
+        self.stream_admit(read, bank, first)?;
         let lease = read.lease();
         let ring = lease.copy_ring_slots()?;
         let mut targets = Vec::new();
@@ -76,111 +68,11 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         for index in 0..ring {
             targets.push(lease.copy_ring_span(index)?);
         }
-        let aligned_copy = crate::mapped_expert_bank::aligned_copy_enabled();
-        let mut entries = Vec::new();
-        entries.try_reserve_exact((48 - usize::from(first)) * 512).map_err(|_| Error::HostAllocation)?;
-        for layer in first..48 {
-            for expert in 0..512u32 {
-                if lease.cache_expert_span(usize::from(layer), expert as usize)?.is_some() {
-                    continue;
-                }
-                let exact = bank.expert_pieces(layer, expert)?;
-                let slot_bytes = targets.iter().map(|t| t.1).min().unwrap_or(0);
-                // page-aligned supersets side by side at page offsets when they fit the slot (claude/ledger), else the
-                // exact pieces back to back
-                let mut entry = None;
-                if aligned_copy {
-                    let sup = bank.expert_pieces_aligned(layer, expert)?;
-                    let mut dest = [0usize; 3];
-                    let mut at = [0usize; 3];
-                    let mut off = 0usize;
-                    for i in 0..3 {
-                        dest[i] = off;
-                        at[i] = off + sup[i].2;
-                        off += sup[i].1.div_ceil(4096) * 4096;
-                    }
-                    if off <= slot_bytes {
-                        entry = Some(StreamEntry {
-                            layer,
-                            expert,
-                            pieces: [(sup[0].0, sup[0].1), (sup[1].0, sup[1].1), (sup[2].0, sup[2].1)],
-                            exact,
-                            dest,
-                            at,
-                        });
-                    }
-                }
-                let entry = match entry {
-                    Some(e) => e,
-                    None => {
-                        let bytes: usize = exact.iter().map(|p| p.1).sum();
-                        if bytes > slot_bytes {
-                            return Err(Error::InvalidSize);
-                        }
-                        let dest = [0, exact[0].1, exact[0].1 + exact[1].1];
-                        StreamEntry { layer, expert, pieces: exact, exact, dest, at: dest }
-                    }
-                };
-                entries.push(entry);
-            }
-        }
+        let entries = Self::stream_entries(lease, bank, first, &targets)?;
         let api = StagerApi::load()?;
-        let guard = self.context.enter()?;
-        let mut events = Vec::new();
-        let stats = std::env::var_os("LELEKA_PREFILL_COPY_STATS").is_some_and(|v| v == "1");
-        let per_slot = if stats { 3 } else { 2 };
-        let created = (|| -> Result<()> {
-            events.try_reserve_exact(per_slot * ring).map_err(|_| Error::HostAllocation)?;
-            for i in 0..per_slot * ring {
-                // with the statistics on, `copied` (first block) and `start` (third block) carry timestamps
-                events.push(if stats && (i < ring || i >= 2 * ring) {
-                    api.event_create_timing()?
-                } else {
-                    api.event_create()?
-                });
-            }
-            Ok(())
-        })();
-        let pop = guard.finish();
-        if let Err(primary) = combine(created, pop) {
-            let guard = self.context.enter()?;
-            for e in &events {
-                let _ = api.event_destroy(*e);
-            }
-            let _ = guard.finish();
-            return Err(primary);
-        }
-        let (copied, used) = (events[..ring].to_vec(), events[ring..2 * ring].to_vec());
-        let starts = events[2 * ring..].to_vec();
-        let topup =
-            std::env::var("LELEKA_PREFILL_TOPUP").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(48);
+        let events = self.stream_make_events(&api, ring)?;
         let _ = bytes_per_second;
-        let copy = self.copy.as_mut().ok_or(Error::ContextPoisoned)?.with_enqueue(Ok)?;
-        // the copies must follow everything the compute path queued so far on its own streams
-        self.context.synchronize()?;
-        let context_token = StagerApi::context_token(self.context.handle.ok_or(Error::ContextPoisoned)?);
-        match ChunkStream::start(api, copy, first, entries, targets, copied, used, starts, topup, context_token) {
-            Ok(stream) => {
-                // from here the compute path's drains stop waiting for the copy stream (end_prompt_stream restores them)
-                crate::compute_drain::set_background(copy);
-                self.stream_started = Some(std::time::Instant::now());
-                self.stream = Some(stream);
-                self.stream_bank = Some(Rc::clone(bank));
-                self.stream_events = events;
-                Ok(())
-            }
-            Err(primary) => {
-                let guard = self.context.enter()?;
-                let loaded = StagerApi::load();
-                if let Ok(api) = loaded {
-                    for e in &events {
-                        let _ = api.event_destroy(*e);
-                    }
-                }
-                let _ = guard.finish();
-                Err(primary)
-            }
-        }
+        self.stream_launch(api, bank, (first, ring), (entries, targets), events)
     }
     /// End the chunk's expert stream: stop and join the issuer, drain the copy and compute streams, release the
     /// raw events. Idempotent; a failure poisons the schedule.
@@ -297,5 +189,171 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
             }
         }
         result
+    }
+}
+
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+impl<'ctx> OriginalMmqCopySchedule<'ctx> {
+    fn stream_admit(
+        &self,
+        read: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
+        bank: &Rc<crate::MappedExpertBank<'ctx>>,
+        first: u8,
+    ) -> Result<()> {
+        self.validate_context(self.context)?;
+        if self.stream.is_some()
+            || bank.pageable()
+            || !bank.cache_context_matches(self.context)
+            || first >= 48
+            || !read.context_matches(self.context)
+        {
+            return Err(Error::InvalidProjectionShape);
+        }
+        Ok(())
+    }
+
+    /// One stream entry per expert of layers `first..48` that the arena cache does not already hold.
+    fn stream_entries(
+        lease: &crate::OriginalPromptRows<'_, '_, 'ctx>,
+        bank: &Rc<crate::MappedExpertBank<'ctx>>,
+        first: u8,
+        targets: &[(ffi::BufferHandle, usize)],
+    ) -> Result<Vec<StreamEntry>> {
+        let aligned_copy = crate::mapped_expert_bank::aligned_copy_enabled();
+        let mut entries = Vec::new();
+        entries.try_reserve_exact((48 - usize::from(first)) * 512).map_err(|_| Error::HostAllocation)?;
+        for layer in first..48 {
+            for expert in 0..512u32 {
+                if lease.cache_expert_span(usize::from(layer), expert as usize)?.is_some() {
+                    continue;
+                }
+                let exact = bank.expert_pieces(layer, expert)?;
+                let slot_bytes = targets.iter().map(|t| t.1).min().unwrap_or(0);
+                // page-aligned supersets side by side at page offsets when they fit the slot (claude/ledger), else the
+                // exact pieces back to back
+                let mut entry = None;
+                if aligned_copy {
+                    entry = Self::aligned_entry(bank, (layer, expert), exact, slot_bytes)?;
+                }
+                let entry = match entry {
+                    Some(e) => e,
+                    None => Self::exact_entry((layer, expert), exact, slot_bytes)?,
+                };
+                entries.push(entry);
+            }
+        }
+        Ok(entries)
+    }
+
+    /// The expert's page-aligned supersets side by side, or none when they do not fit the slot.
+    fn aligned_entry(
+        bank: &Rc<crate::MappedExpertBank<'ctx>>,
+        (layer, expert): (u8, u32),
+        exact: [(usize, usize); 3],
+        slot_bytes: usize,
+    ) -> Result<Option<StreamEntry>> {
+        let sup = bank.expert_pieces_aligned(layer, expert)?;
+        let mut dest = [0usize; 3];
+        let mut at = [0usize; 3];
+        let mut off = 0usize;
+        for i in 0..3 {
+            dest[i] = off;
+            at[i] = off + sup[i].2;
+            off += sup[i].1.div_ceil(4096) * 4096;
+        }
+        if off <= slot_bytes {
+            return Ok(Some(StreamEntry {
+                layer,
+                expert,
+                pieces: [(sup[0].0, sup[0].1), (sup[1].0, sup[1].1), (sup[2].0, sup[2].1)],
+                exact,
+                dest,
+                at,
+            }));
+        }
+        Ok(None)
+    }
+
+    /// The expert's exact pieces back to back.
+    fn exact_entry((layer, expert): (u8, u32), exact: [(usize, usize); 3], slot_bytes: usize) -> Result<StreamEntry> {
+        let bytes: usize = exact.iter().map(|p| p.1).sum();
+        if bytes > slot_bytes {
+            return Err(Error::InvalidSize);
+        }
+        let dest = [0, exact[0].1, exact[0].1 + exact[1].1];
+        Ok(StreamEntry { layer, expert, pieces: exact, exact, dest, at: dest })
+    }
+
+    /// Starts the issuer thread on the copy stream; on failure destroys the events.
+    fn stream_launch(
+        &mut self,
+        api: crate::ffi::original_stager::Api,
+        bank: &Rc<crate::MappedExpertBank<'ctx>>,
+        (first, ring): (u8, usize),
+        (entries, targets): (Vec<StreamEntry>, Vec<(ffi::BufferHandle, usize)>),
+        events: Vec<usize>,
+    ) -> Result<()> {
+        use crate::ffi::original_stager::Api as StagerApi;
+        let (copied, used) = (events[..ring].to_vec(), events[ring..2 * ring].to_vec());
+        let starts = events[2 * ring..].to_vec();
+        let topup =
+            std::env::var("LELEKA_PREFILL_TOPUP").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(48);
+        let copy = self.copy.as_mut().ok_or(Error::ContextPoisoned)?.with_enqueue(Ok)?;
+        // the copies must follow everything the compute path queued so far on its own streams
+        self.context.synchronize()?;
+        let context_token = StagerApi::context_token(self.context.handle.ok_or(Error::ContextPoisoned)?);
+        match ChunkStream::start(api, copy, first, entries, targets, copied, used, starts, topup, context_token) {
+            Ok(stream) => {
+                // from here the compute path's drains stop waiting for the copy stream (end_prompt_stream restores them)
+                crate::compute_drain::set_background(copy);
+                self.stream_started = Some(std::time::Instant::now());
+                self.stream = Some(stream);
+                self.stream_bank = Some(Rc::clone(bank));
+                self.stream_events = events;
+                Ok(())
+            }
+            Err(primary) => {
+                let guard = self.context.enter()?;
+                let loaded = StagerApi::load();
+                if let Ok(api) = loaded {
+                    for e in &events {
+                        let _ = api.event_destroy(*e);
+                    }
+                }
+                let _ = guard.finish();
+                Err(primary)
+            }
+        }
+    }
+
+    /// Creates the `copied`, `used` and `start` event blocks (`ring` events each; timing events when the
+    /// statistics are on); on failure destroys the events already created.
+    fn stream_make_events(&self, api: &crate::ffi::original_stager::Api, ring: usize) -> Result<Vec<usize>> {
+        let guard = self.context.enter()?;
+        let mut events = Vec::new();
+        let stats = std::env::var_os("LELEKA_PREFILL_COPY_STATS").is_some_and(|v| v == "1");
+        let per_slot = if stats { 3 } else { 2 };
+        let created = (|| -> Result<()> {
+            events.try_reserve_exact(per_slot * ring).map_err(|_| Error::HostAllocation)?;
+            for i in 0..per_slot * ring {
+                // with the statistics on, `copied` (first block) and `start` (third block) carry timestamps
+                events.push(if stats && (i < ring || i >= 2 * ring) {
+                    api.event_create_timing()?
+                } else {
+                    api.event_create()?
+                });
+            }
+            Ok(())
+        })();
+        let pop = guard.finish();
+        if let Err(primary) = combine(created, pop) {
+            let guard = self.context.enter()?;
+            for e in &events {
+                let _ = api.event_destroy(*e);
+            }
+            let _ = guard.finish();
+            return Err(primary);
+        }
+        Ok(events)
     }
 }
