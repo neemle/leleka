@@ -59,6 +59,8 @@ pub(crate) use impl_originalverifygpuplan::encode_plan_block;
 use impl_originalverifygpuplan::span_layer;
 #[path = "original_verify_gpu_plan/impl_schedule_originalverifycpusink.rs"]
 mod impl_schedule_originalverifycpusink;
+#[path = "original_verify_gpu_plan/plan_phases.rs"]
+mod plan_phases;
 #[allow(unused_imports)]
 pub(crate) use impl_schedule_originalverifycpusink::dma_options;
 #[path = "original_verify_gpu_plan/dma_options_for_fn.rs"]
