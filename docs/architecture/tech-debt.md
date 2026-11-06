@@ -430,10 +430,10 @@ What changed in the move, apart from `pub(super)` becoming `pub`:
 
 ## OutputEvent and the output decoders (STRA-338 S23)
 
-`crates/gateway-domain/src/output/` is new (pure, L2): `event.rs` (`OutputEvent`, `OutputError`), `bytes.rs` (the family's bytes),
-`live.rs` (`LiveDecoder`) and `at_end.rs` (`AtEndDecoder`) with `split.rs` (the cut of a finished generation), `harmony.rs` (the
-gpt-oss decoder, moved from `control-plane/src/harmony_family.rs`), `reasoning_split.rs`, `utf8.rs`, `fold.rs` (`output_items`); the
-`</think>` marker is `think_marker.rs`. The four consumers in `strata-control` read events; `docs/architecture/output-event.md` has
+`crates/gateway-domain/src/output/` is new (pure, L2): `event.rs` (`OutputEvent`, `OutputError`), `token_bytes.rs` (the family's bytes),
+`live.rs` (`LiveDecoder`) and `at_end.rs` (`AtEndDecoder`) with `cut.rs` (the cut of a finished generation), `harmony.rs` (the
+gpt-oss decoder, moved from `control-plane/src/harmony_family.rs`), `reasoning_preview.rs`, `utf8.rs`, `fold.rs` (`output_items`); the
+`</think>` marker is `think_marker.rs`; the sampler limit of a worker is `sampler_limit.rs`. The four consumers in `strata-control` read events; `docs/architecture/output-event.md` has
 the flow analysis, the table of the sites that asked for the family, the identity proof, the behaviour changes and the list of what
 was kept on purpose. What it did not do:
 
