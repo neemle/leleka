@@ -304,8 +304,7 @@ mod tests {
         json!({"type":"custom","name":name,"format":{"type":"grammar","syntax":"regex","definition":definition}})
     }
 
-    #[test]
-    fn regex_whole_input_validation_preserves_unicode_and_namespaces() {
+    fn assert_regex_whole_input_cases() {
         let catalog = Catalog::new(&[
             json!({"type":"namespace","name":"code","tools":[tool("run", r"(?s)\n  Привіт 🌍\n")]}),
         ])
@@ -321,7 +320,8 @@ mod tests {
             ("Привіт 🌍", false),
             ("\n  Привіт 🌍\nextra", false),
         ] {
-            let mut item = json!({"name":alias("run",Some("code")).unwrap(),"status":"completed","arguments":json!({"input":input}).to_string()});
+            let arguments = json!({"input":input}).to_string();
+            let mut item = json!({"name":alias("run",Some("code")).unwrap(),"status":"completed","arguments":arguments});
             assert_eq!(catalog.restore(&mut item).is_ok(), valid);
             if valid {
                 assert_eq!(item["input"], input);
@@ -329,6 +329,11 @@ mod tests {
                 assert_eq!(item["name"], "run");
             }
         }
+    }
+
+    #[test]
+    fn regex_whole_input_validation_preserves_unicode_and_namespaces() {
+        assert_regex_whole_input_cases();
         let accepts_empty = compile_regex("a*").unwrap();
         assert!(accepts_empty.is_match(""));
         assert!(!compile_regex("a+").unwrap().is_match(""));

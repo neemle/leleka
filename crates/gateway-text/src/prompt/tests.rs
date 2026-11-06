@@ -45,6 +45,34 @@ fn all_ten_golden_cases_render_byte_for_byte() {
     }
 }
 
+fn golden_role(message: &Json) -> Role {
+    match message.get("role") {
+        Some(Json::String(role)) => match role.as_str() {
+            "system" => Role::System,
+            "developer" => Role::Developer,
+            "user" => Role::User,
+            "assistant" => Role::Assistant,
+            role => panic!("unsupported role: {role}"),
+        },
+        _ => panic!("role"),
+    }
+}
+
+fn golden_message(message: &Json) -> Message<'_> {
+    Message {
+        role: golden_role(message),
+        content: match message.get("content") {
+            Some(Json::String(text)) => text,
+            _ => panic!("content"),
+        },
+        reasoning: match message.get("reasoning_content") {
+            Some(Json::String(text)) => Some(text),
+            _ => None,
+        },
+        parts: None,
+    }
+}
+
 #[test]
 fn typed_text_prompts_match_the_golden_bytes() {
     let cases = golden();
@@ -59,34 +87,89 @@ fn typed_text_prompts_match_the_golden_bytes() {
         "thinking disabled",
     ] {
         let case = cases.iter().find(|case| case.name == name).unwrap();
-        let messages = case
-            .messages
-            .iter()
-            .map(|message| Message {
-                role: match message.get("role") {
-                    Some(Json::String(role)) => match role.as_str() {
-                        "system" => Role::System,
-                        "developer" => Role::Developer,
-                        "user" => Role::User,
-                        "assistant" => Role::Assistant,
-                        role => panic!("unsupported role: {role}"),
-                    },
-                    _ => panic!("role"),
-                },
-                content: match message.get("content") {
-                    Some(Json::String(text)) => text,
-                    _ => panic!("content"),
-                },
-                reasoning: match message.get("reasoning_content") {
-                    Some(Json::String(text)) => Some(text),
-                    _ => None,
-                },
-                parts: None,
-            })
-            .collect::<Vec<_>>();
+        let messages = case.messages.iter().map(golden_message).collect::<Vec<_>>();
         let effort = if name == "thinking disabled" { Effort::None } else { Effort::XHigh };
         assert_eq!(render(&messages, effort).unwrap(), case.rendered, "{name}");
     }
+}
+
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+}
+
+const ATOMS: &[&str] = &[
+    "", " ", "  ", "\n", "\n\n", "\t", "\r\n", "\u{a0}", "\u{2003}", "\u{1c}", "\u{85}", "\u{200b}", "word", "a b",
+    "{{ x }}", "{% if %}", "{# c #}", "<|im_start|>", "<|im_end|>", "<think>", "</think>", "<tool_call>",
+    "<tool_response>", "\u{fc}\u{4e2d}\u{6587}\u{1f600}", "\"quoted\"", "back\\slash", "0", "-1.5e10", "null",
+    "[1, 2]", "{\"a\": 1}",
+];
+
+fn tools_pool() -> [serde_json::Value; 3] {
+    [
+        json!({
+            "type": "function", "name": "exec", "description": "Run a command",
+            "parameters": {
+                "type": "object",
+                "properties": {"cmd": {"type": "string"}, "n": {"type": "number"}},
+                "required": ["cmd"]
+            }
+        }),
+        json!({
+            "type": "function", "name": "plan", "strict": false,
+            "parameters": {"type": "object", "properties": {"items": {
+                "type": "array",
+                "items": {"type": "object", "properties": {"step": {"type": "string"}}}
+            }}}
+        }),
+        json!({"type":"function","name":"bare"}),
+    ]
+}
+
+fn random_text(rng: &mut Rng) -> String {
+    (0..rng.below(5)).map(|_| ATOMS[rng.below(ATOMS.len())]).collect::<String>()
+}
+
+type Stored = (Role, String, Option<String>);
+
+fn random_storage(rng: &mut Rng) -> Vec<Stored> {
+    let mut storage: Vec<Stored> = Vec::new();
+    for _ in 0..rng.below(3) {
+        let role = if rng.below(2) == 0 { Role::System } else { Role::Developer };
+        storage.push((role, random_text(rng), None));
+    }
+    for _ in 0..rng.below(5) {
+        let role = if rng.below(2) == 0 { Role::User } else { Role::Assistant };
+        let reasoning = (rng.below(2) == 0).then(|| random_text(rng));
+        storage.push((role, random_text(rng), if role == Role::Assistant { reasoning } else { None }));
+    }
+    storage.push((Role::User, random_text(rng), None));
+    storage
+}
+
+fn check_native_case(case: usize, rng: &mut Rng, pool: &[serde_json::Value]) {
+    let storage = random_storage(rng);
+    let messages: Vec<Message<'_>> = storage
+        .iter()
+        .map(|(role, content, reasoning)| Message {
+            role: *role,
+            content,
+            reasoning: reasoning.as_deref(),
+            parts: None,
+        })
+        .collect();
+    let tools: Vec<Plain> = pool.iter().take(rng.below(4)).cloned().collect();
+    let effort = [Effort::None, Effort::Low, Effort::Medium, Effort::High, Effort::XHigh][rng.below(5)];
+    let reference = render_via_template(&messages, effort, &tools).map(|(prompt, _)| prompt);
+    let chat_tools = tools.iter().map(chat_tool).collect::<Result<Vec<_>, _>>().unwrap();
+    let native = render_native(&without_empty_turns(&messages), effort, &chat_tools);
+    assert_eq!(native, reference, "case {case}: {storage:?} {effort:?} tools {}", tools.len());
 }
 
 /// Random text-only conversations (white space of every kind at the edges of contents, empty contents and reasoning,
@@ -94,82 +177,10 @@ fn typed_text_prompts_match_the_golden_bytes() {
 /// the native renderer and the template produce the same bytes (or the same error).
 #[test]
 fn native_render_equals_the_template() {
-    struct Rng(u64);
-    impl Rng {
-        fn below(&mut self, n: usize) -> usize {
-            self.0 ^= self.0 << 13;
-            self.0 ^= self.0 >> 7;
-            self.0 ^= self.0 << 17;
-            (self.0 % n as u64) as usize
-        }
-    }
-    const ATOMS: &[&str] = &[
-        "",
-        " ",
-        "  ",
-        "\n",
-        "\n\n",
-        "\t",
-        "\r\n",
-        "\u{a0}",
-        "\u{2003}",
-        "\u{1c}",
-        "\u{85}",
-        "\u{200b}",
-        "word",
-        "a b",
-        "{{ x }}",
-        "{% if %}",
-        "{# c #}",
-        "<|im_start|>",
-        "<|im_end|>",
-        "<think>",
-        "</think>",
-        "<tool_call>",
-        "<tool_response>",
-        "\u{fc}\u{4e2d}\u{6587}\u{1f600}",
-        "\"quoted\"",
-        "back\\slash",
-        "0",
-        "-1.5e10",
-        "null",
-        "[1, 2]",
-        "{\"a\": 1}",
-    ];
-    let tools_pool = [
-        json!({"type":"function","name":"exec","description":"Run a command","parameters":{"type":"object","properties":{"cmd":{"type":"string"},"n":{"type":"number"}},"required":["cmd"]}}),
-        json!({"type":"function","name":"plan","parameters":{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"step":{"type":"string"}}}}}},"strict":false}),
-        json!({"type":"function","name":"bare"}),
-    ];
+    let pool = tools_pool();
     let mut rng = Rng(0x2545_F491_4F6C_DD1D);
-    let text = |rng: &mut Rng| (0..rng.below(5)).map(|_| ATOMS[rng.below(ATOMS.len())]).collect::<String>();
     for case in 0..4000 {
-        let mut storage: Vec<(Role, String, Option<String>)> = Vec::new();
-        for _ in 0..rng.below(3) {
-            let role = if rng.below(2) == 0 { Role::System } else { Role::Developer };
-            storage.push((role, text(&mut rng), None));
-        }
-        for _ in 0..rng.below(5) {
-            let role = if rng.below(2) == 0 { Role::User } else { Role::Assistant };
-            let reasoning = (rng.below(2) == 0).then(|| text(&mut rng));
-            storage.push((role, text(&mut rng), if role == Role::Assistant { reasoning } else { None }));
-        }
-        storage.push((Role::User, text(&mut rng), None));
-        let messages: Vec<Message<'_>> = storage
-            .iter()
-            .map(|(role, content, reasoning)| Message {
-                role: *role,
-                content,
-                reasoning: reasoning.as_deref(),
-                parts: None,
-            })
-            .collect();
-        let tools: Vec<Plain> = tools_pool.iter().take(rng.below(4)).cloned().collect();
-        let effort = [Effort::None, Effort::Low, Effort::Medium, Effort::High, Effort::XHigh][rng.below(5)];
-        let reference = render_via_template(&messages, effort, &tools).map(|(prompt, _)| prompt);
-        let chat_tools = tools.iter().map(chat_tool).collect::<Result<Vec<_>, _>>().unwrap();
-        let native = render_native(&without_empty_turns(&messages), effort, &chat_tools);
-        assert_eq!(native, reference, "case {case}: {storage:?} {effort:?} tools {}", tools.len());
+        check_native_case(case, &mut rng, &pool);
     }
 }
 
@@ -198,54 +209,73 @@ fn flattened_tool_continuation_matches_the_golden_bytes() {
     assert_eq!(render_with_tools(&messages, Effort::XHigh, &tools).unwrap(), case.rendered);
 }
 
+const EMPTY_TURN_HEAD: &str = concat!(
+    "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, ",
+    "validate key assumptions, consider plausible alternatives, and prioritize correctness, ",
+    "consistency, and clarity in the final answer.<|im_end|>\n"
+);
+
+fn json_user(content: Json) -> Json {
+    Json::object([("role", Json::str("user")), ("content", content)])
+}
+
+fn json_assistant(content: Json, extra: Vec<(&str, Json)>) -> Json {
+    let mut fields = vec![("role", Json::str("assistant")), ("content", content)];
+    fields.extend(extra);
+    Json::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+}
+
+fn render_xhigh(messages: &[Json]) -> String {
+    pinned()
+        .render(&ChatInput {
+            messages,
+            tools: None,
+            add_generation_prompt: false,
+            kwargs: vec![("reasoning_effort", Json::str("xhigh"))],
+        })
+        .unwrap()
+}
+
+/// null, empty, blank, text-less list content and a reasoning-only turn all vanish between the two user turns.
+fn assert_empty_turns_vanish(tail: &str) {
+    for dropped in [
+        json_assistant(Json::Null, vec![]),
+        json_assistant(Json::str(""), vec![]),
+        json_assistant(Json::str(" \n\u{3000}"), vec![]),
+        json_assistant(Json::Array(vec![]), vec![]),
+        json_assistant(Json::str(""), vec![("reasoning_content", Json::str("thought"))]),
+        json_assistant(Json::str(""), vec![("tool_calls", Json::Array(vec![]))]),
+    ] {
+        let got = render_xhigh(&[json_user(Json::str("hi")), dropped.clone(), json_user(Json::str("again"))]);
+        assert_eq!(got, tail, "{dropped:?}");
+    }
+}
+
+/// Kept: a tool call, a picture, and the final message.
+fn assert_turns_kept() {
+    let tool_calls = Json::Array(vec![Json::object([("name", Json::str("f"))])]);
+    let call = json_assistant(Json::str(""), vec![("tool_calls", tool_calls)]);
+    let got = render_xhigh(&[json_user(Json::str("hi")), call, json_user(Json::str("again"))]);
+    assert_eq!(got.matches("<|im_start|>assistant").count(), 1, "{got}");
+    let picture = json_assistant(Json::Array(vec![Json::object([("type", Json::str("image"))])]), vec![]);
+    let got = render_xhigh(&[json_user(Json::str("hi")), picture, json_user(Json::str("again"))]);
+    assert!(got.contains("<|vision_start|>"), "{got}");
+    let got = render_xhigh(&[json_user(Json::str("hi")), json_assistant(Json::Null, vec![])]);
+    assert_eq!(got.matches("<|im_start|>assistant").count(), 1, "{got}");
+}
+
 /// Strata 0.1.50 `ChatTemplate.render` (#843): completed empty assistant turns are not rendered, the final message is kept
 /// whatever it is, and a reasoning content does not keep a turn. The expectation is the unmodified `serve/frontend.py`'s
 /// (`scripts/offline/diff_chat_template.py` runs the same comparison over thousands of generated conversations).
 #[test]
 fn completed_empty_assistant_turns_are_not_rendered() {
-    let head = "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.<|im_end|>\n";
-    let user = |content| Json::object([("role", Json::str("user")), ("content", content)]);
-    let assistant = |content, extra: Vec<(&str, Json)>| {
-        let mut fields = vec![("role", Json::str("assistant")), ("content", content)];
-        fields.extend(extra);
-        Json::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
-    };
-    let render = |messages: &[Json]| {
-        pinned()
-            .render(&ChatInput {
-                messages,
-                tools: None,
-                add_generation_prompt: false,
-                kwargs: vec![("reasoning_effort", Json::str("xhigh"))],
-            })
-            .unwrap()
-    };
-    let tail = format!("{head}<|im_start|>user\nhi<|im_end|>\n<|im_start|>user\nagain<|im_end|>\n");
-    // null, empty, blank, text-less list content and a reasoning-only turn all vanish between the two user turns
-    for dropped in [
-        assistant(Json::Null, vec![]),
-        assistant(Json::str(""), vec![]),
-        assistant(Json::str(" \n\u{3000}"), vec![]),
-        assistant(Json::Array(vec![]), vec![]),
-        assistant(Json::str(""), vec![("reasoning_content", Json::str("thought"))]),
-        assistant(Json::str(""), vec![("tool_calls", Json::Array(vec![]))]),
-    ] {
-        let got = render(&[user(Json::str("hi")), dropped.clone(), user(Json::str("again"))]);
-        assert_eq!(got, tail, "{dropped:?}");
-    }
-    // kept: a tool call, a picture, and the final message
-    let call =
-        assistant(Json::str(""), vec![("tool_calls", Json::Array(vec![Json::object([("name", Json::str("f"))])]))]);
-    let got = render(&[user(Json::str("hi")), call, user(Json::str("again"))]);
-    assert_eq!(got.matches("<|im_start|>assistant").count(), 1, "{got}");
-    let picture = assistant(Json::Array(vec![Json::object([("type", Json::str("image"))])]), vec![]);
-    let got = render(&[user(Json::str("hi")), picture, user(Json::str("again"))]);
-    assert!(got.contains("<|vision_start|>"), "{got}");
-    let got = render(&[user(Json::str("hi")), assistant(Json::Null, vec![])]);
-    assert_eq!(got.matches("<|im_start|>assistant").count(), 1, "{got}");
+    let tail = format!("{EMPTY_TURN_HEAD}<|im_start|>user\nhi<|im_end|>\n<|im_start|>user\nagain<|im_end|>\n");
+    assert_empty_turns_vanish(&tail);
+    assert_turns_kept();
     // a content Python cannot iterate fails the render instead of being dropped
+    let bad = json_assistant(Json::Number(42.into()), vec![]);
     let error = pinned().render(&ChatInput {
-        messages: &[user(Json::str("hi")), assistant(Json::Number(42.into()), vec![]), user(Json::str("again"))],
+        messages: &[json_user(Json::str("hi")), bad, json_user(Json::str("again"))],
         tools: None,
         add_generation_prompt: false,
         kwargs: vec![],

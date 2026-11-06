@@ -3,18 +3,30 @@
 #[allow(unused_imports)]
 use super::*;
 
+fn todo_tools() -> [Value; 1] {
+    [json!({
+        "name": "todo",
+        "parameters": {"properties": {
+            "todos": {"type": "array"},
+            "note": {"type": "string"},
+            "any": {"type": ["string", "array"]}
+        }}
+    })]
+}
+
+/// The argument `parameter` of a `todo` call written with `value`, and the number of repairs made.
+fn read_todo_argument(tools: &[Value], value: &str, parameter: &str) -> (Value, usize) {
+    let text =
+        format!("<tool_call><function=todo><parameter={parameter}>\n{value}\n</parameter></function></tool_call>");
+    let parsed = parse_with(&text, tools, Options::default()).unwrap();
+    let repaired = parsed.notes.repaired_arguments;
+    (calls_of(parsed.segments).remove(0).1[parameter].clone(), repaired)
+}
+
 #[test]
 fn damaged_array_arguments_are_read_as_written_but_never_completed_or_pruned() {
-    let tools = [
-        json!({"name":"todo","parameters":{"properties":{"todos":{"type":"array"},"note":{"type":"string"},"any":{"type":["string","array"]}}}}),
-    ];
-    let read = |value: &str, parameter: &str| {
-        let text =
-            format!("<tool_call><function=todo><parameter={parameter}>\n{value}\n</parameter></function></tool_call>");
-        let parsed = parse_with(&text, &tools, Options::default()).unwrap();
-        let repaired = parsed.notes.repaired_arguments;
-        (calls_of(parsed.segments).remove(0).1[parameter].clone(), repaired)
-    };
+    let tools = todo_tools();
+    let read = |value: &str, parameter: &str| read_todo_argument(&tools, value, parameter);
     for (value, want) in [
         ("[{'a': 1, 'b': True},]", json!([{"a": 1, "b": true}])),
         ("[1,, 2,]", json!([1, 2])),
