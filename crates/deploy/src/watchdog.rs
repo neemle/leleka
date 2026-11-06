@@ -103,43 +103,52 @@ impl Watchdog {
 
     pub fn observe(&mut self, now: Instant, sample: &Sample) -> Verdict {
         match sample {
-            Sample::Unreachable(why) => {
-                self.not_ready_since = None;
-                let since = *self.unreachable_since.get_or_insert(now);
-                let down = now.saturating_duration_since(since);
-                let why = format!("the API does not answer: {why}");
-                if down >= self.limits.fail {
-                    Verdict::RestartApi(format!("{why} (for {} s)", down.as_secs()))
-                } else {
-                    Verdict::Suspect(why)
-                }
-            }
+            Sample::Unreachable(why) => self.observe_unreachable(now, why),
             Sample::Metrics {
                 worker_ready,
                 active_s,
-            } => {
-                self.unreachable_since = None;
-                if !worker_ready {
-                    let since = *self.not_ready_since.get_or_insert(now);
-                    let down = now.saturating_duration_since(since);
-                    let why = "the API has lost the engine (worker not ready)".to_owned();
-                    return if down >= self.limits.fail {
-                        Verdict::RestartEngine(format!("{why} for {} s", down.as_secs()))
-                    } else {
-                        Verdict::Suspect(why)
-                    };
-                }
-                self.not_ready_since = None;
-                match active_s {
-                    Some(seconds) if *seconds >= self.limits.max_request.as_secs_f64() => {
-                        Verdict::RestartEngine(format!(
-                            "a request has been active for {seconds:.0} s, beyond the longest allowed ({} s): the engine makes no progress",
-                            self.limits.max_request.as_secs()
-                        ))
-                    }
-                    _ => Verdict::Healthy,
-                }
+            } => self.observe_metrics(now, *worker_ready, *active_s),
+        }
+    }
+
+    fn observe_unreachable(&mut self, now: Instant, why: &str) -> Verdict {
+        self.not_ready_since = None;
+        let since = *self.unreachable_since.get_or_insert(now);
+        let down = now.saturating_duration_since(since);
+        let why = format!("the API does not answer: {why}");
+        if down >= self.limits.fail {
+            Verdict::RestartApi(format!("{why} (for {} s)", down.as_secs()))
+        } else {
+            Verdict::Suspect(why)
+        }
+    }
+
+    fn observe_metrics(
+        &mut self,
+        now: Instant,
+        worker_ready: bool,
+        active_s: Option<f64>,
+    ) -> Verdict {
+        self.unreachable_since = None;
+        if !worker_ready {
+            let since = *self.not_ready_since.get_or_insert(now);
+            let down = now.saturating_duration_since(since);
+            let why = "the API has lost the engine (worker not ready)".to_owned();
+            return if down >= self.limits.fail {
+                Verdict::RestartEngine(format!("{why} for {} s", down.as_secs()))
+            } else {
+                Verdict::Suspect(why)
+            };
+        }
+        self.not_ready_since = None;
+        match active_s {
+            Some(seconds) if seconds >= self.limits.max_request.as_secs_f64() => {
+                Verdict::RestartEngine(format!(
+                    "a request has been active for {seconds:.0} s, beyond the longest allowed ({} s): the engine makes no progress",
+                    self.limits.max_request.as_secs()
+                ))
             }
+            _ => Verdict::Healthy,
         }
     }
 }

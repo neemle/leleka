@@ -66,11 +66,9 @@ pub fn quote_arg(arg: &str) -> String {
     out
 }
 
-/// The Task Scheduler XML (schema 1.4): at logon of `user`, interactive token, least privilege, no time limit, restart up to
-/// three times a minute apart when it fails, one instance only, battery and idle do not matter.
-pub fn task_xml(spec: &TaskSpec) -> String {
-    let e = xml_escape;
-    format!(
+/// The text of the task definition; the `{name}` holes are filled by [`task_xml`].
+macro_rules! task_xml_template {
+    () => {
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
@@ -122,7 +120,16 @@ pub fn task_xml(spec: &TaskSpec) -> String {
     </Exec>
   </Actions>
 </Task>
-"#,
+"#
+    };
+}
+
+/// The Task Scheduler XML (schema 1.4): at logon of `user`, interactive token, least privilege, no time limit, restart up to
+/// three times a minute apart when it fails, one instance only, battery and idle do not matter.
+pub fn task_xml(spec: &TaskSpec) -> String {
+    let e = xml_escape;
+    format!(
+        task_xml_template!(),
         description = e(&spec.description),
         name = e(&spec.name),
         user = e(&spec.user),

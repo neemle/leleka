@@ -58,96 +58,177 @@ pub(super) async fn forward(command: &str, args: &[String]) -> i32 {
         }
     };
     let json = session.forwarded.args.iter().any(|a| a == "--json");
-    if let Some(assets) = &session.forwarded.assets
-        && is_drvfs(assets)
-    {
-        note(&format!(
-            "--assets {assets} is a Windows drive seen from WSL (9p): mapped and direct reads of the 140 GB model are far too slow there. Put the model volume on the WSL disk, e.g. --assets {}/leleka-assets (copy the files with `wsl -d {} cp` or from \\\\wsl.localhost\\{}\\...)",
-            session.home, session.bridge.distro, session.bridge.distro
-        ));
-        return 2;
+    if let Some(code) = refuse_drvfs_assets(&session) {
+        return code;
     }
     if !json && matches!(command, "up" | "preflight") {
-        match wslconfig_note(32) {
-            Some(advice) => note(&format!("note: {advice}")),
-            None => {
-                let have = std::env::var_os("USERPROFILE")
-                    .map(|home| PathBuf::from(home).join(".wslconfig"))
-                    .and_then(|path| std::fs::read_to_string(path).ok())
-                    .map(|text| {
-                        effective_wsl_memory(
-                            &parse_wslconfig(&text),
-                            probe(&ProbeRequest::default()).memory.total,
-                        )
-                    });
-                if let Some(have) = have {
-                    note(&format!(
-                        "WSL2 memory is {:.0} GiB (.wslconfig); fine for the laptop profile",
-                        have as f64 / (1u64 << 30) as f64
-                    ));
-                }
-            }
-        }
+        note_wsl_memory();
     }
-    let binary = match session.bridge.find_leleka(
-        session
-            .forwarded
-            .wsl_bin
-            .as_deref()
-            .or(session.saved.as_ref().map(|s| s.leleka_bin.as_str())),
-    ) {
+    let binary = match find_linux_leleka(&session) {
         Ok(binary) => binary,
         Err(message) => {
             note(&message);
             return 1;
         }
     };
+    run_in_wsl(&session, command, args, &binary).await
+}
+
+/// `--assets` on a Windows drive seen from WSL (9p) is refused: the exit code, or `None` when the path is fine.
+fn refuse_drvfs_assets(session: &Session) -> Option<i32> {
+    let assets = session.forwarded.assets.as_ref()?;
+    if !is_drvfs(assets) {
+        return None;
+    }
+    note(&format!(
+        "--assets {assets} is a Windows drive seen from WSL (9p): mapped and direct reads of the 140 GB model are far too slow there. Put the model volume on the WSL disk, e.g. --assets {}/leleka-assets (copy the files with `wsl -d {} cp` or from \\\\wsl.localhost\\{}\\...)",
+        session.home, session.bridge.distro, session.bridge.distro
+    ));
+    Some(2)
+}
+
+/// The advice about the memory of the WSL2 VM, or the figure when it is fine.
+fn note_wsl_memory() {
+    if let Some(advice) = wslconfig_note(32) {
+        note(&format!("note: {advice}"));
+        return;
+    }
+    let have = std::env::var_os("USERPROFILE")
+        .map(|home| PathBuf::from(home).join(".wslconfig"))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .map(|text| {
+            effective_wsl_memory(
+                &parse_wslconfig(&text),
+                probe(&ProbeRequest::default()).memory.total,
+            )
+        });
+    if let Some(have) = have {
+        note(&format!(
+            "WSL2 memory is {:.0} GiB (.wslconfig); fine for the laptop profile",
+            have as f64 / (1u64 << 30) as f64
+        ));
+    }
+}
+
+fn find_linux_leleka(session: &Session) -> Result<String, String> {
+    session.bridge.find_leleka(
+        session
+            .forwarded
+            .wsl_bin
+            .as_deref()
+            .or(session.saved.as_ref().map(|s| s.leleka_bin.as_str())),
+    )
+}
+
+/// Run the Linux `leleka COMMAND` in the distribution, pass Ctrl-C on, and say how to reach a service that `up` started.
+async fn run_in_wsl(session: &Session, command: &str, args: &[String], binary: &str) -> i32 {
+    let json = session.forwarded.args.iter().any(|a| a == "--json");
+    let dry_run = args.iter().any(|a| a == "--dry-run");
     let state_dir = session.state_dir();
     let api = format!("127.0.0.1:{}", session.forwarded.api_port.unwrap_or(8081));
-    if command == "up" && !args.iter().any(|a| a == "--dry-run") {
-        let state = BridgeState {
-            distro: session.bridge.distro.clone(),
-            leleka_bin: binary.clone(),
-            state_dir: state_dir.clone(),
-            api: api.clone(),
-        };
-        if let Err(message) = state.write(&local_app_data()) {
-            note(&format!("cannot remember the WSL settings: {message}"));
-        }
+    if command == "up" && !dry_run {
+        remember_bridge(session, binary, &state_dir, &api);
     }
     if !json {
-        note(&format!(
-            "running `{binary} {command}` in WSL2 ({}); the engine's output follows",
-            session.bridge.distro
-        ));
-        if command == "up" {
-            note(&format!(
-                "API endpoint will be http://{api} (WSL2 forwards loopback to Windows)"
-            ));
-            note(&format!(
-                "API key will be in {} (WSL path {state_dir}/api-key)",
-                session.key_unc(&state_dir)
-            ));
-        }
+        announce_run(session, command, binary, &state_dir, &api);
     }
+    let mut child = match spawn_linux(session, command, binary) {
+        Ok(child) => child,
+        Err(error) => {
+            note(&format!("cannot start wsl.exe: {error}"));
+            return 1;
+        }
+    };
+    let announce =
+        (command == "up" && !json && !dry_run).then(|| spawn_announcer(session, &state_dir, &api));
+    let status = wait_with_interrupts(&mut child).await;
+    if let Some(task) = announce {
+        task.abort();
+    }
+    report_exit(
+        status,
+        &Ran::of(command, args, json),
+        session,
+        (&state_dir, &api),
+    )
+}
+
+fn spawn_linux(
+    session: &Session,
+    command: &str,
+    binary: &str,
+) -> std::io::Result<tokio::process::Child> {
     let mut linux_args = vec![command.to_owned()];
     linux_args.extend(session.forwarded.args.clone());
-    let mut child =
-        match tokio::process::Command::from(session.bridge.command(&binary, &linux_args)).spawn() {
-            Ok(child) => child,
-            Err(error) => {
-                note(&format!("cannot start wsl.exe: {error}"));
-                return 1;
-            }
-        };
-    let announce =
-        (command == "up" && !json && !args.iter().any(|a| a == "--dry-run")).then(|| {
-            let bridge = session.bridge.clone();
-            let (state_dir, api) = (state_dir.clone(), api.clone());
-            tokio::spawn(async move { announce_when_ready(bridge, state_dir, api).await })
-        });
+    tokio::process::Command::from(session.bridge.command(binary, &linux_args)).spawn()
+}
+
+/// The task that prints the Windows view once the service answers.
+fn spawn_announcer(session: &Session, state_dir: &str, api: &str) -> tokio::task::JoinHandle<()> {
+    let bridge = session.bridge.clone();
+    let (state_dir, api) = (state_dir.to_owned(), api.to_owned());
+    tokio::spawn(async move { announce_when_ready(bridge, state_dir, api).await })
+}
+
+/// `--mode none` prepares everything and starts nothing.
+fn prepares_only(args: &[String]) -> bool {
+    args.windows(2).any(|w| w[0] == "--mode" && w[1] == "none")
+        || args.iter().any(|a| a == "--mode=none")
+}
+
+/// What was run, for the closing summary.
+struct Ran<'a> {
+    command: &'a str,
+    json: bool,
+    dry_run: bool,
+    prepare_only: bool,
+}
+
+impl<'a> Ran<'a> {
+    fn of(command: &'a str, args: &[String], json: bool) -> Self {
+        Ran {
+            command,
+            json,
+            dry_run: args.iter().any(|a| a == "--dry-run"),
+            prepare_only: prepares_only(args),
+        }
+    }
+}
+
+fn remember_bridge(session: &Session, binary: &str, state_dir: &str, api: &str) {
+    let state = BridgeState {
+        distro: session.bridge.distro.clone(),
+        leleka_bin: binary.to_owned(),
+        state_dir: state_dir.to_owned(),
+        api: api.to_owned(),
+    };
+    if let Err(message) = state.write(&local_app_data()) {
+        note(&format!("cannot remember the WSL settings: {message}"));
+    }
+}
+
+fn announce_run(session: &Session, command: &str, binary: &str, state_dir: &str, api: &str) {
+    note(&format!(
+        "running `{binary} {command}` in WSL2 ({}); the engine's output follows",
+        session.bridge.distro
+    ));
+    if command == "up" {
+        note(&format!(
+            "API endpoint will be http://{api} (WSL2 forwards loopback to Windows)"
+        ));
+        note(&format!(
+            "API key will be in {} (WSL path {state_dir}/api-key)",
+            session.key_unc(state_dir)
+        ));
+    }
+}
+
+/// Wait for the child; the first Ctrl-C lets the service drain, the second kills it.
+async fn wait_with_interrupts(
+    child: &mut tokio::process::Child,
+) -> std::io::Result<std::process::ExitStatus> {
     let mut interrupts = 0;
-    let status = loop {
+    loop {
         tokio::select! {
             status = child.wait() => break status,
             _ = tokio::signal::ctrl_c() => {
@@ -159,22 +240,25 @@ pub(super) async fn forward(command: &str, args: &[String]) -> i32 {
                 }
             }
         }
-    };
-    if let Some(task) = announce {
-        task.abort();
     }
+}
+
+fn report_exit(
+    status: std::io::Result<std::process::ExitStatus>,
+    ran: &Ran,
+    session: &Session,
+    (state_dir, api): (&str, &str),
+) -> i32 {
     match status {
         Ok(status) => {
-            let prepare_only = args.windows(2).any(|w| w[0] == "--mode" && w[1] == "none")
-                || args.iter().any(|a| a == "--mode=none");
-            if command == "up"
+            if ran.command == "up"
                 && status.success()
-                && !json
-                && !prepare_only
-                && !args.iter().any(|a| a == "--dry-run")
+                && !ran.json
+                && !ran.prepare_only
+                && !ran.dry_run
             {
                 // A service started under systemd keeps running after `up` returns: say how to reach it.
-                print_windows_summary(&session.bridge.distro, &state_dir, &api);
+                print_windows_summary(&session.bridge.distro, state_dir, api);
             }
             status.code().unwrap_or(1)
         }

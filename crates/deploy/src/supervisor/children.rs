@@ -36,7 +36,14 @@ impl Supervisor {
                 command.env(key, value);
             }
         }
-        #[cfg(windows)]
+        self.library_path_env(command);
+        for (key, value) in extra {
+            command.env(key, value);
+        }
+    }
+
+    #[cfg(windows)]
+    fn library_path_env(&self, command: &mut Command) {
         if let Some(extra_path) = self.env.get("LD_LIBRARY_PATH").filter(|p| !p.is_empty()) {
             // The loader flags of the engine search the application directory and System32 plus the directories named
             // here (`leleka-libc-shim` registers them), so the cuBLAS DLLs can stay where the operator keeps them.
@@ -44,7 +51,10 @@ impl Supervisor {
             let existing = std::env::var("PATH").unwrap_or_default();
             command.env("PATH", format!("{extra_path};{existing}"));
         }
-        #[cfg(not(windows))]
+    }
+
+    #[cfg(not(windows))]
+    fn library_path_env(&self, command: &mut Command) {
         if let Some(extra_path) = self.env.get("LD_LIBRARY_PATH") {
             let existing = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
             let joined = if existing.is_empty() {
@@ -53,9 +63,6 @@ impl Supervisor {
                 format!("{extra_path}:{existing}")
             };
             command.env("LD_LIBRARY_PATH", joined);
-        }
-        for (key, value) in extra {
-            command.env(key, value);
         }
     }
 
@@ -67,10 +74,7 @@ impl Supervisor {
         extra: &BTreeMap<String, String>,
         stdin: Option<File>,
     ) -> Result<Child, Flow> {
-        let log = private_append(&self.paths.logs().join(format!("{name}.log")))
-            .and_then(|f| f.try_clone().map(|g| (f, g)))
-            .map_err(|e| format!("cannot open the {name} log: {e}"));
-        let (out, err) = match log {
+        let (out, err) = match self.open_child_log(name) {
             Ok(pair) => pair,
             Err(message) => return fail(1, message),
         };
@@ -93,6 +97,13 @@ impl Supervisor {
                 format!("cannot start {name} ({}): {error}", program.display()),
             ),
         }
+    }
+
+    /// The log file of the child, opened twice: for its standard output and its standard error.
+    fn open_child_log(&self, name: &str) -> Result<(File, File), String> {
+        private_append(&self.paths.logs().join(format!("{name}.log")))
+            .and_then(|f| f.try_clone().map(|g| (f, g)))
+            .map_err(|e| format!("cannot open the {name} log: {e}"))
     }
 
     /// End a hung engine without ceremony: SIGKILL, and wait for the kernel to reap it (which frees the pinned memory

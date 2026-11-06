@@ -69,13 +69,32 @@ pub async fn main_native(mut args: Vec<String>) -> i32 {
         home: home_dir(),
         var: &var,
     };
-    let command = match parse(&args, &environment) {
-        Ok(command) => command,
+    match parse(&args, &environment) {
+        Ok(command) => run_command(command).await,
         Err(message) => {
             eprintln!("leleka: {message}");
-            return 2;
+            2
         }
-    };
+    }
+}
+
+/// The commands that work on the installation; the others are the small ones of [`run_local_command`].
+async fn run_command(command: Command) -> i32 {
+    match command {
+        Command::Preflight(opts) => preflight(opts).await,
+        Command::Up(opts) => up(opts).await,
+        Command::Status(opts) => status(opts).await,
+        Command::Down(opts) => down(opts).await,
+        Command::Reconfigure(opts, args) => reconfigure(opts, args).await,
+        Command::Verify(opts) => verify(opts).await,
+        Command::Logs(opts, args) => crate::logview::run_logs(&opts, &args),
+        Command::Report(opts, args) => crate::logview::run_report(&opts, &args),
+        Command::Service(action, opts) => crate::winservice::run_native(action, opts).await,
+        other => run_local_command(other).await,
+    }
+}
+
+async fn run_local_command(command: Command) -> i32 {
     match command {
         Command::Help => {
             print!("{USAGE}");
@@ -92,42 +111,46 @@ pub async fn main_native(mut args: Vec<String>) -> i32 {
             }
             0
         }
-        Command::Profiles(Some(name)) => match Profile::builtin(&name) {
-            Some(profile) => {
-                print!("{}", crate::config::to_file_text(&profile));
-                0
-            }
-            None => {
-                eprintln!("leleka: unknown profile {name:?}");
-                2
-            }
-        },
-        Command::Preflight(opts) => preflight(opts).await,
-        Command::Up(opts) => up(opts).await,
-        Command::Status(opts) => status(opts).await,
-        Command::Down(opts) => down(opts).await,
-        Command::Reconfigure(opts, args) => reconfigure(opts, args).await,
-        Command::Verify(opts) => verify(opts).await,
-        Command::Logs(opts, args) => crate::logview::run_logs(&opts, &args),
-        Command::Report(opts, args) => crate::logview::run_report(&opts, &args),
-        Command::Service(action, opts) => crate::winservice::run_native(action, opts).await,
+        Command::Profiles(Some(name)) => show_profile(&name),
         Command::Run { config, kar_fd } => {
             supervisor::run(supervisor::Options { config, kar_fd }).await
         }
         Command::SealProbe(file) => seal_probe(&file),
-        Command::ExecInherit(rest) => match crate::sealed::exec_inherit(&rest) {
-            Ok(never) => match never {},
-            Err(message) => {
-                eprintln!("leleka exec-inherit: {message}");
-                2
-            }
-        },
-        Command::SealExec(rest) => match crate::sealed::seal_exec(&rest) {
-            Ok(never) => match never {},
-            Err(message) => {
-                eprintln!("leleka seal-exec: {message}");
-                2
-            }
-        },
+        Command::ExecInherit(rest) => exec_inherit_command(&rest),
+        Command::SealExec(rest) => seal_exec_command(&rest),
+        _ => unreachable!("run_command takes the commands of the installation"),
+    }
+}
+
+fn show_profile(name: &str) -> i32 {
+    match Profile::builtin(name) {
+        Some(profile) => {
+            print!("{}", crate::config::to_file_text(&profile));
+            0
+        }
+        None => {
+            eprintln!("leleka: unknown profile {name:?}");
+            2
+        }
+    }
+}
+
+fn exec_inherit_command(rest: &[String]) -> i32 {
+    match crate::sealed::exec_inherit(rest) {
+        Ok(never) => match never {},
+        Err(message) => {
+            eprintln!("leleka exec-inherit: {message}");
+            2
+        }
+    }
+}
+
+fn seal_exec_command(rest: &[String]) -> i32 {
+    match crate::sealed::seal_exec(rest) {
+        Ok(never) => match never {},
+        Err(message) => {
+            eprintln!("leleka seal-exec: {message}");
+            2
+        }
     }
 }

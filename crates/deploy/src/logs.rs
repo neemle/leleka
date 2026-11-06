@@ -77,35 +77,44 @@ pub fn rotate_if_needed(path: &Path, policy: Policy) -> io::Result<bool> {
     if len <= policy.limit {
         return Ok(false);
     }
-    // Shift the older generations (the oldest falls off the end).
     if policy.keep > 0 {
-        let _ = std::fs::remove_file(generation(path, policy.keep));
-        for n in (1..policy.keep).rev() {
-            let from = generation(path, n);
-            if from.exists() {
-                std::fs::rename(&from, generation(path, n + 1))?;
-            }
-        }
-        // The newest `limit` bytes of the live file, snapped to the start of a line (at most `limit` bytes in memory).
-        let start = len - policy.limit;
-        let mut window = Vec::with_capacity(policy.limit as usize);
-        let mut live_read = live.try_clone()?;
-        live_read.seek(SeekFrom::Start(start))?;
-        live_read.take(policy.limit).read_to_end(&mut window)?;
-        let skip = if start > 0 {
-            window.iter().position(|&b| b == b'\n').map_or(0, |i| i + 1)
-        } else {
-            0
-        };
-        let mut copy = private_create(&generation(path, 1))?;
-        copy.write_all(&window[skip..])?;
-        copy.flush()?;
+        shift_generations(path, policy.keep)?;
+        copy_newest(&live, path, len, policy.limit)?;
     } else {
         let _ = std::fs::remove_file(generation(path, 1));
     }
     // Truncate in place; appenders continue at offset 0 of the same inode.
     live.set_len(0)?;
     Ok(true)
+}
+
+/// Shift the older generations (the oldest falls off the end).
+fn shift_generations(path: &Path, keep: usize) -> io::Result<()> {
+    let _ = std::fs::remove_file(generation(path, keep));
+    for n in (1..keep).rev() {
+        let from = generation(path, n);
+        if from.exists() {
+            std::fs::rename(&from, generation(path, n + 1))?;
+        }
+    }
+    Ok(())
+}
+
+/// The newest `limit` bytes of the live file, snapped to the start of a line (at most `limit` bytes in memory), as generation 1.
+fn copy_newest(live: &File, path: &Path, len: u64, limit: u64) -> io::Result<()> {
+    let start = len - limit;
+    let mut window = Vec::with_capacity(limit as usize);
+    let mut live_read = live.try_clone()?;
+    live_read.seek(SeekFrom::Start(start))?;
+    live_read.take(limit).read_to_end(&mut window)?;
+    let skip = if start > 0 {
+        window.iter().position(|&b| b == b'\n').map_or(0, |i| i + 1)
+    } else {
+        0
+    };
+    let mut copy = private_create(&generation(path, 1))?;
+    copy.write_all(&window[skip..])?;
+    copy.flush()
 }
 
 /// Apply the policy to every `*.log` in `dir`. Returns the paths that were rotated.

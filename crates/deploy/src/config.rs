@@ -176,13 +176,16 @@ pub enum KarArg {
     None,
 }
 
+/// The environment variables the engine is started with.
+type EngineEnv = BTreeMap<String, String>;
+
 impl RunConfig {
     pub fn new(
         dirs: &Dirs,
         ports: Ports,
         gpu: u32,
         profile: Profile,
-        engine_env: BTreeMap<String, String>,
+        engine_env: EngineEnv,
     ) -> Self {
         RunConfig {
             schema_version: SCHEMA_VERSION,

@@ -26,9 +26,11 @@ pub fn archive_serve_extents(
         .map_err(|e| format!("cannot derive the sparse extents of {}: {e}", kar.display()))
 }
 
+const SEAL_EXEC_USAGE: &str = "usage: leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG... ({FD} marks the sealed descriptor)";
+
 /// `--file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG...`
 pub fn parse_seal_exec(args: &[String]) -> Result<SealExecPlan, String> {
-    let usage = "usage: leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG... ({FD} marks the sealed descriptor)";
+    let usage = SEAL_EXEC_USAGE;
     let (mut file, mut expect_bytes, mut sparse_ple) = (None, None, false);
     let mut i = 0;
     while i < args.len() {
@@ -53,16 +55,22 @@ pub fn parse_seal_exec(args: &[String]) -> Result<SealExecPlan, String> {
         }
         i += 1;
     }
-    let command: Vec<String> = args.get(i + 1..).unwrap_or_default().to_vec();
-    if args.get(i).map(String::as_str) != Some("--") || command.is_empty() {
-        return Err(usage.into());
-    }
+    let command = seal_command(args, i)?;
     Ok(SealExecPlan {
         file: file.ok_or(usage)?,
         expect_bytes,
         sparse_ple,
         command,
     })
+}
+
+/// The command after the `--` at `args[i]`, which must be there and not empty.
+fn seal_command(args: &[String], i: usize) -> Result<Vec<String>, String> {
+    let command: Vec<String> = args.get(i + 1..).unwrap_or_default().to_vec();
+    if args.get(i).map(String::as_str) != Some("--") || command.is_empty() {
+        return Err(SEAL_EXEC_USAGE.into());
+    }
+    Ok(command)
 }
 
 /// Replace every `{FD}` in `args`.

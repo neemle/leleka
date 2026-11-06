@@ -45,17 +45,7 @@ impl Profile {
 pub fn resolve(spec: Option<&str>, gpu: Option<&Gpu>) -> Result<Profile, String> {
     let spec = spec.unwrap_or("auto");
     if spec != "auto" {
-        if let Some(profile) = Profile::builtin(spec) {
-            return Ok(profile);
-        }
-        if spec.contains('/') || spec.contains('\\') || spec.ends_with(".json") {
-            return Profile::from_file(Path::new(spec));
-        }
-        let names: Vec<_> = BUILTIN.iter().map(|(name, _)| *name).collect();
-        return Err(format!(
-            "unknown profile {spec:?}; built-in profiles: {}; or pass a JSON file (see `leleka profiles show NAME`)",
-            names.join(", ")
-        ));
+        return resolve_named(spec);
     }
     let gpu = gpu.ok_or(
         "no NVIDIA GPU was detected, so no profile can be selected automatically; pass --profile NAME|FILE",
@@ -79,4 +69,19 @@ pub fn resolve(spec: Option<&str>, gpu: Option<&Gpu>) -> Result<Profile, String>
         )),
         _ => Err("more than one built-in profile matches; pass --profile NAME".into()),
     }
+}
+
+/// A built-in profile by name, or a profile file.
+fn resolve_named(spec: &str) -> Result<Profile, String> {
+    if let Some(profile) = Profile::builtin(spec) {
+        return Ok(profile);
+    }
+    if spec.contains('/') || spec.contains('\\') || spec.ends_with(".json") {
+        return Profile::from_file(Path::new(spec));
+    }
+    let names: Vec<_> = BUILTIN.iter().map(|(name, _)| *name).collect();
+    Err(format!(
+        "unknown profile {spec:?}; built-in profiles: {}; or pass a JSON file (see `leleka profiles show NAME`)",
+        names.join(", ")
+    ))
 }

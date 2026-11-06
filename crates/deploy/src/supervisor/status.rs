@@ -16,13 +16,12 @@ impl Supervisor {
     }
 
     pub(super) fn write_status(&self) {
-        let (phase, message) = (self.phase, self.message.as_str());
         let endpoint = format!("http://{}", self.api_addr);
         let doc = StatusDoc {
             schema_version: 1,
-            phase,
-            ready: phase == Phase::Ready,
-            message,
+            phase: self.phase,
+            ready: self.phase == Phase::Ready,
+            message: &self.message,
             updated_unix: unix_now(),
             supervisor_pid: std::process::id(),
             engine_pid: self.pids[0],

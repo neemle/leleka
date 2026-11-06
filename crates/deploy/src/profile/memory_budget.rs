@@ -4,6 +4,26 @@ use super::*;
 
 impl MemoryBudget {
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_prefix_cache()?;
+        if let (Some(soft), Some(hard)) = (self.soft_floor_mib, self.hard_floor_mib)
+            && hard >= soft
+        {
+            return Err("memory.hard_floor_mib must be below memory.soft_floor_mib".into());
+        }
+        if let Some(percent) = self.cache_share_percent
+            && !(1..=100).contains(&percent)
+        {
+            return Err("memory.cache_share_percent must be 1..=100".into());
+        }
+        if let Some(lock) = &self.lock
+            && !matches!(lock.as_str(), "off" | "try" | "require")
+        {
+            return Err("memory.lock must be off, try or require".into());
+        }
+        Ok(())
+    }
+
+    fn validate_prefix_cache(&self) -> Result<(), String> {
         if let Some(value) = &self.prefix_cache_mib
             && value != "auto"
             && value.parse::<u64>().ok().is_none_or(|mib| mib > (1 << 30))
@@ -19,21 +39,6 @@ impl MemoryBudget {
             && (block % 256 != 0 || block > 8192)
         {
             return Err("memory.prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)".into());
-        }
-        if let (Some(soft), Some(hard)) = (self.soft_floor_mib, self.hard_floor_mib)
-            && hard >= soft
-        {
-            return Err("memory.hard_floor_mib must be below memory.soft_floor_mib".into());
-        }
-        if let Some(percent) = self.cache_share_percent
-            && !(1..=100).contains(&percent)
-        {
-            return Err("memory.cache_share_percent must be 1..=100".into());
-        }
-        if let Some(lock) = &self.lock
-            && !matches!(lock.as_str(), "off" | "try" | "require")
-        {
-            return Err("memory.lock must be off, try or require".into());
         }
         Ok(())
     }
@@ -75,27 +80,21 @@ impl MemoryBudget {
 
     /// The engine environment this section adds.
     pub fn env(&self) -> BTreeMap<String, String> {
+        fn text<T: ToString>(value: Option<T>) -> Option<String> {
+            value.map(|v| v.to_string())
+        }
         let mut env = BTreeMap::new();
         let mut put = |key: &str, value: Option<String>| {
             if let Some(value) = value {
                 env.insert(key.to_owned(), value);
             }
         };
-        put(
-            "LELEKA_MEMORY_SOFT_FLOOR_MIB",
-            self.soft_floor_mib.map(|v| v.to_string()),
-        );
-        put(
-            "LELEKA_MEMORY_HARD_FLOOR_MIB",
-            self.hard_floor_mib.map(|v| v.to_string()),
-        );
-        put(
-            "LELEKA_MEMORY_RESERVE_MIB",
-            self.reserve_mib.map(|v| v.to_string()),
-        );
+        put("LELEKA_MEMORY_SOFT_FLOOR_MIB", text(self.soft_floor_mib));
+        put("LELEKA_MEMORY_HARD_FLOOR_MIB", text(self.hard_floor_mib));
+        put("LELEKA_MEMORY_RESERVE_MIB", text(self.reserve_mib));
         put(
             "LELEKA_MEMORY_CACHE_SHARE_PERCENT",
-            self.cache_share_percent.map(|v| v.to_string()),
+            text(self.cache_share_percent),
         );
         put("LELEKA_MEMORY_LOCK", self.lock.clone());
         if self.prefix_cache_on() {
@@ -111,7 +110,7 @@ impl MemoryBudget {
         );
         put(
             "LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB",
-            self.resident_budget_gib.map(|v| v.to_string()),
+            text(self.resident_budget_gib),
         );
         env
     }

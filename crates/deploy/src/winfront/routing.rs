@@ -56,32 +56,16 @@ pub async fn dispatch(args: &[String]) -> Option<i32> {
         }
     };
     let command = args.first()?.clone();
-    match command.as_str() {
-        "doctor" => return Some(doctor(&args[1..]).await),
-        "up" | "preflight" | "verify" | "status" | "reconfigure" | "down" | "service" | "logs"
-        | "report" => {}
-        _ => return None,
+    if command == "doctor" {
+        return Some(doctor(&args[1..]).await);
+    }
+    if !is_routed_command(&command) {
+        return None;
     }
     let have_wsl = wsl_exe().is_some();
     let route = match explicit {
         Some(route) => route,
-        None if !have_wsl => Route::Native,
-        // A service is installed for the route that was prepared: the WSL bridge state, unless a native configuration exists.
-        None if command == "service" => {
-            if BridgeState::read(&local_app_data()).is_some() && !native_prepared() {
-                Route::Wsl
-            } else {
-                Route::Native
-            }
-        }
-        None if matches!(
-            command.as_str(),
-            "status" | "reconfigure" | "down" | "logs" | "report"
-        ) && native_service_alive() =>
-        {
-            Route::Native
-        }
-        None => Route::Wsl,
+        None => default_route(&command, have_wsl),
     };
     if route == Route::Native {
         // The ordinary command code, with the route flags removed.
@@ -96,6 +80,43 @@ pub async fn dispatch(args: &[String]) -> Option<i32> {
         return Some(service_wsl(&args[1..]).await);
     }
     Some(wsl_route(&command, &args[1..]).await)
+}
+
+fn is_routed_command(command: &str) -> bool {
+    matches!(
+        command,
+        "up" | "preflight"
+            | "verify"
+            | "status"
+            | "reconfigure"
+            | "down"
+            | "service"
+            | "logs"
+            | "report"
+    )
+}
+
+/// The route when no flag names one.
+fn default_route(command: &str, have_wsl: bool) -> Route {
+    if !have_wsl {
+        return Route::Native;
+    }
+    // A service is installed for the route that was prepared: the WSL bridge state, unless a native configuration exists.
+    if command == "service" {
+        return if BridgeState::read(&local_app_data()).is_some() && !native_prepared() {
+            Route::Wsl
+        } else {
+            Route::Native
+        };
+    }
+    if matches!(
+        command,
+        "status" | "reconfigure" | "down" | "logs" | "report"
+    ) && native_service_alive()
+    {
+        return Route::Native;
+    }
+    Route::Wsl
 }
 
 /// Has `leleka up --native` written a run configuration in the default state directory?
@@ -129,18 +150,7 @@ pub(super) async fn service_wsl(args: &[String]) -> i32 {
         .cloned()
         .collect();
     if action == ServiceAction::Install && args.iter().any(|a| a == "--dry-run") {
-        let exe = std::env::current_exe()
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|_| "leleka.exe".into());
-        let spec =
-            crate::service::wsl_task(&exe, "<distribution>", &crate::winservice::current_user());
-        println!(
-            "--dry-run: nothing is changed. In the distribution: `systemctl --user enable {}`; on Windows: `schtasks /Create /TN {} /XML <file> /F` with this task definition:
-{}",
-            crate::service::WSL_UNIT,
-            spec.name,
-            crate::service::task_xml(&spec)
-        );
+        print_service_dry_run();
         return 0;
     }
     let begin = matches!(
@@ -149,36 +159,49 @@ pub(super) async fn service_wsl(args: &[String]) -> i32 {
     );
     match open_session(&rest, begin) {
         Ok(session) => crate::winservice::run_wsl(action, &session.bridge, hidden).await,
-        Err(message) => match action {
-            ServiceAction::Status => {
-                println!("unit {}: {message}", crate::service::WSL_UNIT);
-                crate::winservice::print_task_state(crate::service::WSL_TASK);
-                1
-            }
-            ServiceAction::Uninstall => {
-                match crate::winservice::schtasks(&[
-                    "/Delete",
-                    "/TN",
-                    crate::service::WSL_TASK,
-                    "/F",
-                ]) {
-                    Ok(_) => println!("removed the task {}", crate::service::WSL_TASK),
-                    Err(why) => note(&format!("task not removed: {why}")),
-                }
-                0
-            }
-            _ => {
-                note(&message);
-                1
-            }
-        },
+        Err(message) => service_without_session(action, &message),
     }
 }
 
-/// Choose the distribution, translate the arguments. `start` is false for read-only commands: they must not boot a stopped VM.
-pub(super) fn open_session(args: &[String], start: bool) -> Result<Session, String> {
-    let wsl = wsl_exe().ok_or("wsl.exe was not found")?;
-    let saved = BridgeState::read(&local_app_data());
+fn print_service_dry_run() {
+    let exe = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| "leleka.exe".into());
+    let spec = crate::service::wsl_task(&exe, "<distribution>", &crate::winservice::current_user());
+    println!(
+        "--dry-run: nothing is changed. In the distribution: `systemctl --user enable {}`; on Windows: `schtasks /Create /TN {} /XML <file> /F` with this task definition:
+{}",
+        crate::service::WSL_UNIT,
+        spec.name,
+        crate::service::task_xml(&spec)
+    );
+}
+
+/// What a service command does when the distribution cannot be reached: the task side of `status` and `uninstall` still works.
+fn service_without_session(action: crate::cli::ServiceAction, message: &str) -> i32 {
+    use crate::cli::ServiceAction;
+    match action {
+        ServiceAction::Status => {
+            println!("unit {}: {message}", crate::service::WSL_UNIT);
+            crate::winservice::print_task_state(crate::service::WSL_TASK);
+            1
+        }
+        ServiceAction::Uninstall => {
+            match crate::winservice::schtasks(&["/Delete", "/TN", crate::service::WSL_TASK, "/F"]) {
+                Ok(_) => println!("removed the task {}", crate::service::WSL_TASK),
+                Err(why) => note(&format!("task not removed: {why}")),
+            }
+            0
+        }
+        _ => {
+            note(message);
+            1
+        }
+    }
+}
+
+/// The distribution named by the flags or the environment, else the one of the last `up`.
+fn requested_distro(args: &[String], saved: Option<&BridgeState>) -> Option<String> {
     // The distribution can be named before the other flags are translated (UNC paths name it too).
     let mut requested = std::env::var("LELEKA_WSL_DISTRO")
         .ok()
@@ -195,8 +218,16 @@ pub(super) fn open_session(args: &[String], start: bool) -> Result<Session, Stri
         }
     }
     if requested.is_none() {
-        requested = saved.as_ref().map(|s| s.distro.clone());
+        requested = saved.map(|s| s.distro.clone());
     }
+    requested
+}
+
+/// Choose the distribution, translate the arguments. `start` is false for read-only commands: they must not boot a stopped VM.
+pub(super) fn open_session(args: &[String], start: bool) -> Result<Session, String> {
+    let wsl = wsl_exe().ok_or("wsl.exe was not found")?;
+    let saved = BridgeState::read(&local_app_data());
+    let requested = requested_distro(args, saved.as_ref());
     let list = list_distros(&wsl)?;
     let distro = pick_distro(&list, requested.as_deref())?;
     let running = list

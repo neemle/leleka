@@ -21,33 +21,39 @@ pub fn render_plan(ctx: &Context, steps: &[Step]) -> String {
         }
     }
     if let Some(config) = &ctx.config {
-        let kar = match config.profile.kar_source {
-            KarSource::Memfd => KarArg::Fd,
-            KarSource::File => KarArg::File,
-            KarSource::None => KarArg::None,
-        };
+        out.push_str(&engine_command_text(ctx, config));
+    }
+    out
+}
+
+/// The engine command line and environment of the configuration, as the service will run them.
+fn engine_command_text(ctx: &Context, config: &RunConfig) -> String {
+    let kar = match config.profile.kar_source {
+        KarSource::Memfd => KarArg::Fd,
+        KarSource::File => KarArg::File,
+        KarSource::None => KarArg::None,
+    };
+    let mut out = format!(
+        "engine command the service runs:\n  {} {}\n",
+        ctx.paths.bin("leleka-inference").display(),
+        config.engine_args(kar).join(" ")
+    );
+    out.push_str(&format!(
+        "  (profile {}: budget {:.1} GiB, context {}, KAR {})\n",
+        config.profile.name,
+        config.profile.gpu_budget_bytes as f64 / (1u64 << 30) as f64,
+        config.profile.context_tokens,
+        config.profile.kar_source.as_str()
+    ));
+    let env = config.engine_environment();
+    if !env.is_empty() {
         out.push_str(&format!(
-            "engine command the service runs:\n  {} {}\n",
-            ctx.paths.bin("leleka-inference").display(),
-            config.engine_args(kar).join(" ")
+            "  engine environment: {}\n",
+            env.iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join(" ")
         ));
-        out.push_str(&format!(
-            "  (profile {}: budget {:.1} GiB, context {}, KAR {})\n",
-            config.profile.name,
-            config.profile.gpu_budget_bytes as f64 / (1u64 << 30) as f64,
-            config.profile.context_tokens,
-            config.profile.kar_source.as_str()
-        ));
-        let env = config.engine_environment();
-        if !env.is_empty() {
-            out.push_str(&format!(
-                "  engine environment: {}\n",
-                env.iter()
-                    .map(|(k, v)| format!("{k}={v}"))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            ));
-        }
     }
     out
 }

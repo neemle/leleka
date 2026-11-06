@@ -10,18 +10,47 @@ pub(super) fn alive(address: &str) -> bool {
 
 pub(super) fn engine(fake: &Path, args: &[String]) {
     if args.iter().any(|a| a == "--verify-only") {
-        // `--verify-only`: the load-time source verification, no listener, no model.
-        if fake.join("fail-verify").exists() {
-            eprintln!("fake engine: a file does not match its pinned digest");
-            std::process::exit(1);
-        }
-        eprintln!("leleka-load-time phase=all_sources_verified seconds=0.01 total=0.01");
+        verify_only(fake);
         return;
     }
     if fake.join("fail-engine").exists() {
         eprintln!("fake engine: failing on request");
         std::process::exit(7);
     }
+    check_environment(fake, args);
+    let listen = flag(args, "--listen").unwrap_or("127.0.0.1:0").to_owned();
+    check_archive(args);
+    let listener = TcpListener::bind(&listen).unwrap_or_else(|e| {
+        eprintln!("fake engine: cannot bind {listen}: {e}");
+        std::process::exit(6);
+    });
+    let _ = fs::remove_file(fake.join("loaded"));
+    let _ = fs::write(fake.join("engine.pid"), std::process::id().to_string());
+    eprintln!(
+        "fake engine: listening on {listen} pid {}",
+        std::process::id()
+    );
+    if fake.join("fail-load").exists() {
+        // The real engine reports a failed load on its own stderr and stays up.
+        eprintln!("leleka-load phase=OriginalStack class=BackendUnavailable");
+    }
+    crash_once_if_asked(fake);
+    for stream in listener.incoming() {
+        drop(stream);
+    }
+}
+
+/// `--verify-only`: the load-time source verification, no listener, no model.
+fn verify_only(fake: &Path) {
+    if fake.join("fail-verify").exists() {
+        eprintln!("fake engine: a file does not match its pinned digest");
+        std::process::exit(1);
+    }
+    eprintln!("leleka-load-time phase=all_sources_verified seconds=0.01 total=0.01");
+}
+
+/// The token must be there, the Hugging Face token must not, and a refused budget stops the start.
+fn check_environment(fake: &Path, args: &[String]) {
     let token = std::env::var("LELEKA_RUNTIME_TOKEN").unwrap_or_default();
     if token.len() < 32 {
         eprintln!("fake engine: LELEKA_RUNTIME_TOKEN missing");
@@ -41,7 +70,10 @@ pub(super) fn engine(fake: &Path, args: &[String]) {
         eprintln!("fake engine: refusing a budget of {budget} bytes");
         std::process::exit(9);
     }
-    let listen = flag(args, "--listen").unwrap_or("127.0.0.1:0").to_owned();
+}
+
+/// The archive argument: an inherited sealed descriptor or a file; one of them must be there.
+fn check_archive(args: &[String]) {
     if let Some(fd) = flag(args, "--kar-archive-fd") {
         // The shim must have moved the descriptor to >= 3 and the engine must find a sealed, unlinked memfd.
         let number: u32 = fd.parse().unwrap_or(0);
@@ -65,20 +97,9 @@ pub(super) fn engine(fake: &Path, args: &[String]) {
         eprintln!("fake engine: no archive argument");
         std::process::exit(5);
     }
-    let listener = TcpListener::bind(&listen).unwrap_or_else(|e| {
-        eprintln!("fake engine: cannot bind {listen}: {e}");
-        std::process::exit(6);
-    });
-    let _ = fs::remove_file(fake.join("loaded"));
-    let _ = fs::write(fake.join("engine.pid"), std::process::id().to_string());
-    eprintln!(
-        "fake engine: listening on {listen} pid {}",
-        std::process::id()
-    );
-    if fake.join("fail-load").exists() {
-        // The real engine reports a failed load on its own stderr and stays up.
-        eprintln!("leleka-load phase=OriginalStack class=BackendUnavailable");
-    }
+}
+
+fn crash_once_if_asked(fake: &Path) {
     if fake.join("crash-engine-once").exists() {
         let _ = fs::remove_file(fake.join("crash-engine-once"));
         std::thread::spawn(|| {
@@ -86,8 +107,5 @@ pub(super) fn engine(fake: &Path, args: &[String]) {
             eprintln!("fake engine: crashing on request");
             std::process::exit(9);
         });
-    }
-    for stream in listener.incoming() {
-        drop(stream);
     }
 }

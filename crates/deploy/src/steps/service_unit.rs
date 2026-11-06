@@ -153,29 +153,12 @@ pub async fn wait_ready(ctx: &Context, scope: Option<UnitScopeTag>) -> Result<()
             .and_then(|v| v.as_str())
             .unwrap_or("not started")
             .to_owned();
-        if phase == "failed" {
-            let message = status
-                .as_ref()
-                .and_then(|s| s.get("message"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            return Err(format!("the service failed: {message}\n{}", log_tail(ctx)));
-        }
+        check_not_failed(ctx, status.as_ref(), &phase)?;
         if let Some(scope) = scope {
-            let active = systemctl_query(scope, &["is-active", ctx.paths.unit_name()]).await;
-            if active == "failed" {
-                return Err(format!(
-                    "{} failed\n{}",
-                    ctx.paths.unit_name(),
-                    log_tail(ctx)
-                ));
-            }
+            check_unit_not_failed(ctx, scope).await?;
         }
         if phase != last_phase || last_print.elapsed() >= Duration::from_secs(30) {
-            say(&format!(
-                "waiting for ready: {phase} ({:.0}s)",
-                started.elapsed().as_secs_f32()
-            ));
+            say_waiting(&phase, started);
             last_phase = phase;
             last_print = Instant::now();
         }
@@ -188,6 +171,41 @@ pub async fn wait_ready(ctx: &Context, scope: Option<UnitScopeTag>) -> Result<()
         }
         tokio::time::sleep(Duration::from_secs(3)).await;
     }
+}
+
+/// The supervisor says it failed: end the wait with its message and the log tail.
+fn check_not_failed(
+    ctx: &Context,
+    status: Option<&serde_json::Value>,
+    phase: &str,
+) -> Result<(), String> {
+    if phase != "failed" {
+        return Ok(());
+    }
+    let message = status
+        .and_then(|s| s.get("message"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    Err(format!("the service failed: {message}\n{}", log_tail(ctx)))
+}
+
+async fn check_unit_not_failed(ctx: &Context, scope: UnitScopeTag) -> Result<(), String> {
+    let active = systemctl_query(scope, &["is-active", ctx.paths.unit_name()]).await;
+    if active == "failed" {
+        return Err(format!(
+            "{} failed\n{}",
+            ctx.paths.unit_name(),
+            log_tail(ctx)
+        ));
+    }
+    Ok(())
+}
+
+fn say_waiting(phase: &str, started: Instant) {
+    say(&format!(
+        "waiting for ready: {phase} ({:.0}s)",
+        started.elapsed().as_secs_f32()
+    ));
 }
 
 pub(super) fn log_tail(ctx: &Context) -> String {

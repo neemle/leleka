@@ -5,17 +5,9 @@ use super::*;
 /// `leleka seal-probe FILE`: the archive copy of `leleka run` on any file, and the proof that the memfd equals the file.
 #[cfg(unix)]
 pub(super) fn seal_probe(file: &std::path::Path) -> i32 {
-    use sha2::{Digest, Sha256};
-    use std::os::unix::fs::FileExt;
     let started = std::time::Instant::now();
     let (memfd, _identity, report) =
-        match crate::sealed::seal_file_report(file, None, &mut |done, total| {
-            eprintln!(
-                "sealing: {:.1} of {:.1} GiB",
-                done as f64 / 1073741824.0,
-                total as f64 / 1073741824.0
-            );
-        }) {
+        match crate::sealed::seal_file_report(file, None, &mut sealing_progress) {
             Ok(done) => done,
             Err(message) => {
                 eprintln!("leleka seal-probe: {message}");
@@ -24,7 +16,6 @@ pub(super) fn seal_probe(file: &std::path::Path) -> i32 {
         };
     let sealed_s = started.elapsed().as_secs_f64();
     let length = memfd.metadata().map_or(0, |m| m.len());
-    let (mut from_memfd, mut from_file) = (Sha256::new(), Sha256::new());
     let source = match std::fs::File::open(file) {
         Ok(f) => f,
         Err(error) => {
@@ -32,6 +23,36 @@ pub(super) fn seal_probe(file: &std::path::Path) -> i32 {
             return 1;
         }
     };
+    let (a, b) = match digests_of(&memfd, &source, length) {
+        Ok(pair) => pair,
+        Err(offset) => {
+            eprintln!("leleka seal-probe: read failed at {offset}");
+            return 1;
+        }
+    };
+    print_probe(file, length, (report.strategy.as_str(), sealed_s), (&a, &b));
+    i32::from(a != b)
+}
+
+#[cfg(unix)]
+fn sealing_progress(done: u64, total: u64) {
+    eprintln!(
+        "sealing: {:.1} of {:.1} GiB",
+        done as f64 / 1073741824.0,
+        total as f64 / 1073741824.0
+    );
+}
+
+/// The SHA-256 of the memfd and of the file, read side by side; `Err` is the offset where a read failed.
+#[cfg(unix)]
+fn digests_of(
+    memfd: &std::fs::File,
+    source: &std::fs::File,
+    length: u64,
+) -> Result<(String, String), u64> {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::FileExt;
+    let (mut from_memfd, mut from_file) = (Sha256::new(), Sha256::new());
     let mut block = vec![0u8; 8 << 20];
     let mut other = vec![0u8; 8 << 20];
     let mut offset = 0u64;
@@ -40,29 +61,37 @@ pub(super) fn seal_probe(file: &std::path::Path) -> i32 {
         if memfd.read_exact_at(&mut block[..n], offset).is_err()
             || source.read_exact_at(&mut other[..n], offset).is_err()
         {
-            eprintln!("leleka seal-probe: read failed at {offset}");
-            return 1;
+            return Err(offset);
         }
         from_memfd.update(&block[..n]);
         from_file.update(&other[..n]);
         offset += n as u64;
     }
-    let (a, b) = (
+    Ok((
         hex::encode(from_memfd.finalize()),
         hex::encode(from_file.finalize()),
-    );
+    ))
+}
+
+/// The one line of the probe: how the copy was read, how long it took and whether the two digests agree.
+#[cfg(unix)]
+fn print_probe(
+    file: &std::path::Path,
+    length: u64,
+    (strategy, sealed_s): (&str, f64),
+    (a, b): (&str, &str),
+) {
     println!(
         "seal-probe {} bytes {} read={} sealed in {:.1} s ({:.0} MB/s) sha256(memfd)={} sha256(file)={} {}",
         file.display(),
         length,
-        report.strategy.as_str(),
+        strategy,
         sealed_s,
         length as f64 / sealed_s.max(1e-9) / 1e6,
         a,
         b,
         if a == b { "IDENTICAL" } else { "DIFFERENT" }
     );
-    i32::from(a != b)
 }
 
 #[cfg(not(unix))]

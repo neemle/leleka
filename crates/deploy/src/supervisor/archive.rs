@@ -24,15 +24,13 @@ impl Supervisor {
         kar_fd: Option<u32>,
     ) -> Result<Option<File>, Flow> {
         match (kar_fd, self.config.profile.kar_source) {
-            (Some(fd), KarSource::None) => {
-                return fail(
-                    2,
-                    format!(
-                        "descriptor {fd} was inherited but profile {} has kar_source none (no archive is used)",
-                        self.config.profile.name
-                    ),
-                );
-            }
+            (Some(fd), KarSource::None) => fail(
+                2,
+                format!(
+                    "descriptor {fd} was inherited but profile {} has kar_source none (no archive is used)",
+                    self.config.profile.name
+                ),
+            ),
             (None, KarSource::None) => {
                 self.log.line("kar_source none: no KAR archive; the PLE rows are read from the GGUF shard (qwen4exp-native-mtp-v1)");
                 Ok(None)

@@ -31,21 +31,7 @@ pub(super) async fn status(opts: UpOptions) -> i32 {
     } else {
         None
     };
-    let unit = match installed_scope(&paths) {
-        Some(scope) => {
-            let mut command = tokio::process::Command::new("systemctl");
-            if scope == UnitScopeTag::User {
-                command.arg("--user");
-            }
-            command.args(["is-active", paths.unit_name()]);
-            command
-                .output()
-                .await
-                .ok()
-                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-        }
-        None => None,
-    };
+    let unit = unit_state(&paths).await;
     let requests = crate::logview::recent_requests_line(&paths.logs(), leleka_obs::now_ms());
     print_status(
         opts.json,
@@ -57,6 +43,21 @@ pub(super) async fn status(opts: UpOptions) -> i32 {
         &paths.run_dir().display().to_string(),
         requests.as_deref(),
     )
+}
+
+/// `systemctl is-active` of the installed unit, when there is one.
+async fn unit_state(paths: &crate::layout::Paths) -> Option<String> {
+    let scope = installed_scope(paths)?;
+    let mut command = tokio::process::Command::new("systemctl");
+    if scope == UnitScopeTag::User {
+        command.arg("--user");
+    }
+    command.args(["is-active", paths.unit_name()]);
+    command
+        .output()
+        .await
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
 }
 
 /// The `leleka status` output from the pieces gathered on this host or through the WSL bridge. Exit code 1 when not ready.
@@ -75,11 +76,13 @@ pub fn print_status(
         .map(|g| g["machine"].clone())
         .filter(Value::is_object);
     if json {
+        let unit_state = unit.as_ref().map(|(_, state)| state);
+        let prefix_cache = gateway.map(|g| g["prefix_cache"].clone());
         println!(
             "{}",
             serde_json::to_string_pretty(
-                &json!({"ready": ready, "unit": unit.as_ref().map(|(_, state)| state), "supervisor": supervisor, "machine": machine,
-                        "prefix_cache": gateway.map(|g| g["prefix_cache"].clone()), "expert_tier": expert_tier, "requests": requests})
+                &json!({"ready": ready, "unit": unit_state, "supervisor": supervisor, "machine": machine,
+                        "prefix_cache": prefix_cache, "expert_tier": expert_tier, "requests": requests})
             )
             .expect("serializable")
         );
@@ -88,16 +91,7 @@ pub fn print_status(
         if let Some((name, state)) = unit {
             println!("systemd unit {name}: {state}");
         }
-        match supervisor {
-            Some(s) => print!("{}", render_supervisor(&s, unix_now())),
-            None => println!("supervisor: no status file in {run_dir} (never started?)"),
-        }
-        if let Some(tier) = expert_tier {
-            println!("{}", tier.line());
-        }
-        if let Some(line) = requests {
-            println!("{line}");
-        }
+        print_status_text(supervisor, expert_tier, run_dir, requests);
         if let Some(machine) = &machine {
             print!("{}", render_machine(machine));
         } else if ready {
@@ -105,6 +99,25 @@ pub fn print_status(
         }
     }
     i32::from(!ready)
+}
+
+/// The supervisor document, the expert tier and the request line of the text form.
+fn print_status_text(
+    supervisor: Option<Value>,
+    expert_tier: Option<&crate::expert_profile::TierReport>,
+    run_dir: &str,
+    requests: Option<&str>,
+) {
+    match supervisor {
+        Some(s) => print!("{}", render_supervisor(&s, unix_now())),
+        None => println!("supervisor: no status file in {run_dir} (never started?)"),
+    }
+    if let Some(tier) = expert_tier {
+        println!("{}", tier.line());
+    }
+    if let Some(line) = requests {
+        println!("{line}");
+    }
 }
 
 pub(super) fn unix_now() -> u64 {
@@ -148,34 +161,36 @@ pub fn render_supervisor(s: &Value, now: u64) -> String {
             s["phase"].as_str().unwrap_or("?")
         ));
     }
-    if let Some(started) = s["started_unix"].as_u64() {
-        out.push_str(&format!(
-            "  up {}",
-            duration_text(now.saturating_sub(started))
-        ));
-        out.push_str(&format!(
-            ", engine restarts {} in total ({} in a row)",
-            s["restarts_total"].as_u64().unwrap_or(0),
-            s["engine_restarts"].as_u64().unwrap_or(0)
-        ));
-        if let (Some(at), Some(why)) = (
-            s["last_restart_unix"].as_u64(),
-            s["last_restart_reason"].as_str(),
-        ) {
-            out.push_str(&format!(
-                "\n  last restart {} ago: {why}",
-                duration_text(now.saturating_sub(at))
-            ));
-        }
-        out.push('\n');
-    } else {
-        out.push_str(&format!("  engine restarts {}\n", s["engine_restarts"]));
-    }
+    out.push_str(&uptime_lines(s, now));
     if let Some(health) = s["health"].as_str() {
         out.push_str(&format!(
             "  health: {health}; logs {} MiB\n",
             s["log_bytes"].as_u64().unwrap_or(0) >> 20
         ));
     }
+    out
+}
+
+/// How long the service has been up and what it restarted, or just the restart count of an older status file.
+fn uptime_lines(s: &Value, now: u64) -> String {
+    let Some(started) = s["started_unix"].as_u64() else {
+        return format!("  engine restarts {}\n", s["engine_restarts"]);
+    };
+    let mut out = format!("  up {}", duration_text(now.saturating_sub(started)));
+    out.push_str(&format!(
+        ", engine restarts {} in total ({} in a row)",
+        s["restarts_total"].as_u64().unwrap_or(0),
+        s["engine_restarts"].as_u64().unwrap_or(0)
+    ));
+    if let (Some(at), Some(why)) = (
+        s["last_restart_unix"].as_u64(),
+        s["last_restart_reason"].as_str(),
+    ) {
+        out.push_str(&format!(
+            "\n  last restart {} ago: {why}",
+            duration_text(now.saturating_sub(at))
+        ));
+    }
+    out.push('\n');
     out
 }
