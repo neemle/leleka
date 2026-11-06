@@ -30,28 +30,38 @@ pub(in crate::qwen_forward) fn plan_experts_where(
     jobs.try_reserve_exact(ids.len()).map_err(|_| Error::InputAllocation)?;
     let mut index = [usize::MAX; EXPERTS as usize];
     for row in 0..rows {
-        let mut seen = [false; EXPERTS as usize];
-        for slot in 0..TOP_K {
-            let expert = ids[row * TOP_K + slot];
-            if !(0..EXPERTS).contains(&expert) {
-                return Err(Error::InvalidExpert);
-            }
-            // top-k ids of one row are distinct; a repeat is a corrupt plan, never silently merged
-            if std::mem::replace(&mut seen[expert as usize], true) {
-                return Err(Error::InvalidExpert);
-            }
-            if include.is_some_and(|m| !m[row * TOP_K + slot]) {
-                continue;
-            }
-            let at = &mut index[expert as usize];
-            if *at == usize::MAX {
-                *at = jobs.len();
-                jobs.push(ExpertJob { expert, pairs: Vec::new() });
-            }
-            jobs[*at].pairs.push((row, slot));
-        }
+        plan_row(&mut jobs, &mut index, (row, ids), include)?;
     }
     Ok(jobs)
+}
+/// One router row's entries appended to the per-expert jobs (`index` maps an expert to its job).
+fn plan_row(
+    jobs: &mut Vec<ExpertJob>,
+    index: &mut [usize; EXPERTS as usize],
+    (row, ids): (usize, &[i32]),
+    include: Option<&[bool]>,
+) -> Result<()> {
+    let mut seen = [false; EXPERTS as usize];
+    for slot in 0..TOP_K {
+        let expert = ids[row * TOP_K + slot];
+        if !(0..EXPERTS).contains(&expert) {
+            return Err(Error::InvalidExpert);
+        }
+        // top-k ids of one row are distinct; a repeat is a corrupt plan, never silently merged
+        if std::mem::replace(&mut seen[expert as usize], true) {
+            return Err(Error::InvalidExpert);
+        }
+        if include.is_some_and(|m| !m[row * TOP_K + slot]) {
+            continue;
+        }
+        let at = &mut index[expert as usize];
+        if *at == usize::MAX {
+            *at = jobs.len();
+            jobs.push(ExpertJob { expert, pairs: Vec::new() });
+        }
+        jobs[*at].pairs.push((row, slot));
+    }
+    Ok(())
 }
 
 /// Offset of slot `(row, slot)` in the group's output, in floats.
