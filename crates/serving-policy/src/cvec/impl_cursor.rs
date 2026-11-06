@@ -45,19 +45,29 @@ pub(super) fn value(cursor: &mut Cursor<'_>, kind: u32) -> Result<Option<String>
         4..=6 => fixed(4, cursor),
         10..=12 => fixed(8, cursor),
         8 => cursor.string().map(Some),
-        9 => {
-            let element = cursor.u32()?;
-            let count = cursor.u64()?;
-            if count > 1 << 28 {
-                return Err("GGUF array is too long".into());
-            }
-            for _ in 0..count {
-                value(cursor, element)?;
-            }
-            Ok(None)
-        }
+        9 => skip_array(cursor).map(|()| None),
         other => Err(format!("unknown GGUF metadata type {other}")),
     }
+}
+
+fn skip_array(cursor: &mut Cursor<'_>) -> Result<(), String> {
+    let element = cursor.u32()?;
+    let count = cursor.u64()?;
+    if count > 1 << 28 {
+        return Err("GGUF array is too long".into());
+    }
+    for _ in 0..count {
+        value(cursor, element)?;
+    }
+    Ok(())
+}
+
+/// One tensor-info record of the GGUF header.
+struct Info {
+    name: String,
+    kind: u32,
+    elements: u64,
+    offset: u64,
 }
 
 /// Parse a GGUF v2/v3 file held in memory (little endian).
@@ -76,6 +86,27 @@ pub fn parse_gguf(bytes: &[u8]) -> Result<VectorFile, String> {
         return Err("GGUF header counts are implausible".into());
     }
     let mut file = VectorFile::default();
+    let alignment = read_metadata(&mut cursor, entries, &mut file)?;
+    let infos = read_infos(&mut cursor, tensors)?;
+    let data_start = (cursor.at as u64).div_ceil(alignment) * alignment;
+    for info in infos {
+        let values = read_values(bytes, &info, data_start)?;
+        file.tensors.push(VectorTensor {
+            name: info.name,
+            kind: info.kind,
+            elements: info.elements,
+            values,
+        });
+    }
+    Ok(file)
+}
+
+/// Reads the metadata entries into `file`; returns the data alignment.
+fn read_metadata(
+    cursor: &mut Cursor<'_>,
+    entries: u64,
+    file: &mut VectorFile,
+) -> Result<u64, String> {
     let mut alignment = 32u64;
     for _ in 0..entries {
         let key = cursor.string()?;
@@ -84,19 +115,17 @@ pub fn parse_gguf(bytes: &[u8]) -> Result<VectorFile, String> {
             alignment = u64::from(cursor.u32()?).max(1);
             continue;
         }
-        let text = value(&mut cursor, kind)?;
+        let text = value(cursor, kind)?;
         match key.as_str() {
             "general.architecture" => file.architecture = text,
             "controlvector.model_hint" => file.model_hint = text,
             _ => {}
         }
     }
-    struct Info {
-        name: String,
-        kind: u32,
-        elements: u64,
-        offset: u64,
-    }
+    Ok(alignment)
+}
+
+fn read_infos(cursor: &mut Cursor<'_>, tensors: u64) -> Result<Vec<Info>, String> {
     let mut infos = Vec::new();
     for _ in 0..tensors {
         let name = cursor.string()?;
@@ -119,40 +148,35 @@ pub fn parse_gguf(bytes: &[u8]) -> Result<VectorFile, String> {
             offset,
         });
     }
-    let data_start = (cursor.at as u64).div_ceil(alignment) * alignment;
-    for info in infos {
-        let mut values = Vec::new();
-        if info.kind == 0 {
-            let begin = data_start
-                .checked_add(info.offset)
-                .ok_or("GGUF tensor offset overflows")?;
-            let len = info
-                .elements
-                .checked_mul(4)
-                .ok_or("GGUF tensor is too large")?;
-            let end = begin
-                .checked_add(len)
-                .ok_or("GGUF tensor offset overflows")?;
-            let data = usize::try_from(begin)
-                .ok()
-                .zip(usize::try_from(end).ok())
-                .and_then(|(b, e)| bytes.get(b..e))
-                .ok_or("GGUF tensor data is truncated")?;
-            values = data
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|c| f32::from_le_bytes(*c))
-                .collect();
-        }
-        file.tensors.push(VectorTensor {
-            name: info.name,
-            kind: info.kind,
-            elements: info.elements,
-            values,
-        });
+    Ok(infos)
+}
+
+/// The f32 values of a tensor (empty for other kinds); the bytes must hold them.
+fn read_values(bytes: &[u8], info: &Info, data_start: u64) -> Result<Vec<f32>, String> {
+    if info.kind != 0 {
+        return Ok(Vec::new());
     }
-    Ok(file)
+    let begin = data_start
+        .checked_add(info.offset)
+        .ok_or("GGUF tensor offset overflows")?;
+    let len = info
+        .elements
+        .checked_mul(4)
+        .ok_or("GGUF tensor is too large")?;
+    let end = begin
+        .checked_add(len)
+        .ok_or("GGUF tensor offset overflows")?;
+    let data = usize::try_from(begin)
+        .ok()
+        .zip(usize::try_from(end).ok())
+        .and_then(|(b, e)| bytes.get(b..e))
+        .ok_or("GGUF tensor data is truncated")?;
+    Ok(data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| f32::from_le_bytes(*c))
+        .collect())
 }
 
 impl Default for Options {
