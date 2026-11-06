@@ -8,6 +8,8 @@
 #                                     the release build of the six product binaries (leleka, strata-next, leleka-inference,
 #                                     leleka-daemon, leleka-cli, leleka-seal-exec), the tests of the product crates, the
 #                                     type-check of the CUDA-feature crates, Clippy and rustfmt (known debt is reported)
+#   scripts/check-local.sh --clippy-limits  opt-in, slow: ratchet of the Clippy length/complexity/argument lints (STRA-367,
+#                                     scripts/check-clippy-limits.sh); alone it runs only that, next to a mode it runs last
 #
 # Environment:
 #   STRICT_DEBT=1               fail on the known format/Clippy debt listed below instead of warning
@@ -21,15 +23,22 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-mode=full
-case "${1:-}" in
-  ""|--full) ;;
-  --fast) mode=fast ;;
-  --port) mode=port ;;
-  --product) mode=product ;;
-  -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 0 ;;
-  *) echo "usage: $0 [--fast|--port|--product|--full]" >&2; exit 2 ;;
-esac
+mode=""
+clippy_limits=0
+for arg in "$@"; do
+  case "${arg}" in
+    ""|--full) mode=full ;;
+    --fast) mode=fast ;;
+    --port) mode=port ;;
+    --product) mode=product ;;
+    --clippy-limits) clippy_limits=1 ;;
+    -h|--help) sed -n '2,22p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) echo "usage: $0 [--fast|--port|--product|--full] [--clippy-limits]" >&2; exit 2 ;;
+  esac
+done
+if [[ -z "${mode}" ]]; then
+  if ((clippy_limits)); then mode=clippy-limits; else mode=full; fi
+fi
 
 # Known debt on the port branch: these crates are not rustfmt/Clippy clean (other agents own the sources, so the gate
 # reports them instead of reformatting). New debt-free crates must be added to strict_crates below, not here.
@@ -124,6 +133,9 @@ product_path() {
   echo "== product: architecture gate (layers, adapter edges, size and source ratchets; STRA-338)"
   gate python3 "${repo_root}/scripts/check_architecture_test.py"
   gate python3 "${repo_root}/scripts/check-architecture.py"
+  echo "== product: limits gate (function 30 lines, complexity 10, nesting 4, width 120 on new and changed code; legacy census only falls; STRA-367)"
+  gate python3 "${repo_root}/scripts/check_limits_test.py"
+  gate python3 "${repo_root}/scripts/check-limits.py"
   echo "== product: sealed PTX are byte-exact LF (a CRLF checkout makes the engine refuse to start)"
   if grep -rl --include='*.ptx' $'\r' "${repo_root}/crates/cuda-driver" >&2; then
     echo "CR found in the sealed PTX listed above: check out with core.autocrlf=false (.gitattributes marks them -text)" >&2
@@ -175,6 +187,10 @@ product_path() {
   gate debt cargo fmt -p leleka-deploy -p leleka-memory -p leleka-cuda-driver -p leleka-runtime -p leleka-native-cpu-expert --check
   gate debt cargo clippy "${manifest[@]}" -p leleka-cuda-driver --all-targets --all-features --no-deps -- -D warnings
   gate debt cargo clippy "${manifest[@]}" -p leleka-runtime --all-targets --no-deps -- -D warnings
+  if ((clippy_limits)); then
+    echo "== product: Clippy limits ratchet (opt-in, slow; STRA-367)"
+    gate "${repo_root}/scripts/check-clippy-limits.sh"
+  fi
   if ((${#failed[@]})); then
     echo "== product: ${#failed[@]} step(s) failed:" >&2
     printf '   %s\n' "${failed[@]}" >&2
@@ -183,7 +199,9 @@ product_path() {
   echo "== product: all steps passed"
 }
 
+if [[ "${mode}" == clippy-limits ]]; then exec "${repo_root}/scripts/check-clippy-limits.sh"; fi
 if [[ "${mode}" == product ]]; then product_path; exit 0; fi
+if ((clippy_limits)); then echo "--clippy-limits runs alone or together with --product" >&2; exit 2; fi
 fast_path
 [[ "${mode}" == fast ]] && exit 0
 linux_typecheck
