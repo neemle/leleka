@@ -68,17 +68,7 @@ impl Core {
         }
     }
     pub(super) fn issue(&self, k: usize) -> Result<()> {
-        let jitter = self.jitter.load(Ordering::Relaxed);
-        if jitter != 0 {
-            let mut x = jitter;
-            x ^= x << 13;
-            x ^= x >> 7;
-            x ^= x << 17;
-            self.jitter.store(x, Ordering::Relaxed);
-            if x % 5 == 0 {
-                std::thread::sleep(Duration::from_micros(x >> 8 & 0x3ff));
-            }
-        }
+        self.apply_jitter();
         let started = Instant::now();
         let entry = self.entries[k];
         let slot = k % self.ring();
@@ -90,6 +80,28 @@ impl Core {
         if let Some(stats) = &self.stats {
             self.api.record(stats.starts[slot], self.copy)?;
         }
+        let copied_bytes = self.copy_pieces(&entry, slot)?;
+        self.bytes.fetch_add(copied_bytes as u64, Ordering::Relaxed);
+        let recorded = self.api.record(self.copied[slot], self.copy);
+        self.issue_ns.fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        recorded
+    }
+    /// LELEKA_PREFILL_STREAM_JITTER (race hunt): pseudo-random host delays between the copies' enqueues.
+    fn apply_jitter(&self) {
+        let jitter = self.jitter.load(Ordering::Relaxed);
+        if jitter != 0 {
+            let mut x = jitter;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.jitter.store(x, Ordering::Relaxed);
+            if x % 5 == 0 {
+                std::thread::sleep(Duration::from_micros(x >> 8 & 0x3ff));
+            }
+        }
+    }
+    /// Enqueue the entry's pieces into its ring slot; returns the bytes copied.
+    fn copy_pieces(&self, entry: &Entry, slot: usize) -> Result<usize> {
         let (target, capacity) = self.targets[slot];
         let mut copied_bytes = 0usize;
         for (piece, &(address, length)) in entry.pieces.iter().enumerate() {
@@ -106,10 +118,7 @@ impl Core {
             self.calls.fetch_add(1, Ordering::Relaxed);
             copied_bytes += length;
         }
-        self.bytes.fetch_add(copied_bytes as u64, Ordering::Relaxed);
-        let recorded = self.api.record(self.copied[slot], self.copy);
-        self.issue_ns.fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
-        recorded
+        Ok(copied_bytes)
     }
     /// The issuer thread: keep `depth` entries outstanding, never past the ring.
     pub(super) fn issuer(&self) {
@@ -123,10 +132,7 @@ impl Core {
             if k >= self.entries.len() {
                 break;
             }
-            let ready = k < self.limit(k + 1)
-                && (k < self.depth
-                    || self.api.event_query(self.copied[(k - self.depth) % self.ring()]).unwrap_or(false));
-            if !ready {
+            if !self.can_issue(k) {
                 idle += 1;
                 if idle < 200 {
                     std::hint::spin_loop();
@@ -143,6 +149,11 @@ impl Core {
             self.issued.store(k + 1, Ordering::Release);
         }
         let _ = self.api.worker_leave(self.context);
+    }
+    /// Entry `k` is within the allowed lead and the copy `depth` entries earlier completed.
+    fn can_issue(&self, k: usize) -> bool {
+        k < self.limit(k + 1)
+            && (k < self.depth || self.api.event_query(self.copied[(k - self.depth) % self.ring()]).unwrap_or(false))
     }
 }
 

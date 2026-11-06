@@ -5,47 +5,11 @@ use super::*;
 
 impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     pub(in super::super) fn stage_raw(&mut self, formats: [MmqFormat; 3], raw: [ffi::BufferHandle; 3]) -> Result<()> {
-        let n = (self.counts.len() - self.next).min(16);
-        if self.completed || self.staged >= n {
-            return Err(Error::InvalidProjectionShape);
-        }
-        if formats[0] != formats[1]
-            || !FORMATS[..5].contains(&formats[0])
-            || !FORMATS[5..].contains(&formats[2])
-            || self.formats.is_some_and(|f| f != formats)
-        {
-            return Err(Error::UnsupportedProjection);
-        }
+        self.check_stage_request(formats)?;
         let b = self.bank()?;
         let gu = formats[0].layout(1)?;
         let down = formats[2].layout(1)?;
-        let wh = self.handle(WG, self.staged * gu.raw_weight * 2, gu.raw_weight * 2, 4)?;
-        let dh = self.handle(WD, self.staged * down.raw_weight, down.raw_weight, 4)?;
-        for (i, h) in raw.iter().enumerate() {
-            let amount = if i < 2 { gu.raw_weight } else { down.raw_weight };
-            h.validate_projection_extent(amount, 16)?;
-            for (j, prior) in raw.iter().take(i).enumerate() {
-                let prior_amount = if j < 2 { gu.raw_weight } else { down.raw_weight };
-                if h.overlaps(amount, *prior, prior_amount) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-            for owner in b.buffers.iter().chain(self.workspace.buffers.iter()).flatten() {
-                if h.overlaps(amount, owner.handle.ok_or(Error::ContextPoisoned)?, owner.bytes) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-        }
-        for (i, h) in raw.iter().enumerate() {
-            self.reject_arena_alias(*h, if i < 2 { gu.raw_weight } else { down.raw_weight })?;
-        }
-        // All admitted formats have real 16-byte-aligned lengths/owners. This is
-        // exactly Original gather_native's copy16 branch, not three host-staged copies.
-        wh.validate_projection_extent(gu.raw_weight * 2, 16)?;
-        dh.validate_projection_extent(down.raw_weight, 16)?;
-        for (h, bytes) in [(raw[0], gu.raw_weight), (raw[1], gu.raw_weight), (raw[2], down.raw_weight)] {
-            h.validate_projection_extent(bytes, 16)?;
-        }
+        let (wh, dh) = self.stage_slots(b, raw, (gu.raw_weight, down.raw_weight))?;
         let mut commands = commands()?;
         commands.push(QueuedCommand::OriginalGather(
             b.gather.ok_or(Error::ContextPoisoned)?,
@@ -55,6 +19,53 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         self.workspace.run_queued(commands, None)?;
         self.formats = Some(formats);
         self.staged += 1;
+        Ok(())
+    }
+    /// The gate/up and down slots of the next staged expert, once the raw sources are proven disjoint from every owner.
+    fn stage_slots(
+        &self,
+        b: &OriginalGroupBank<'ctx>,
+        raw: [ffi::BufferHandle; 3],
+        (gu_raw, down_raw): (usize, usize),
+    ) -> Result<(ffi::BufferHandle, ffi::BufferHandle)> {
+        let wh = self.handle(WG, self.staged * gu_raw * 2, gu_raw * 2, 4)?;
+        let dh = self.handle(WD, self.staged * down_raw, down_raw, 4)?;
+        self.check_raw_handles(b, raw, (gu_raw, down_raw))?;
+        for (i, h) in raw.iter().enumerate() {
+            self.reject_arena_alias(*h, Self::raw_amount(i, (gu_raw, down_raw)))?;
+        }
+        // All admitted formats have real 16-byte-aligned lengths/owners. This is
+        // exactly Original gather_native's copy16 branch, not three host-staged copies.
+        wh.validate_projection_extent(gu_raw * 2, 16)?;
+        dh.validate_projection_extent(down_raw, 16)?;
+        for (h, bytes) in [(raw[0], gu_raw), (raw[1], gu_raw), (raw[2], down_raw)] {
+            h.validate_projection_extent(bytes, 16)?;
+        }
+        Ok((wh, dh))
+    }
+    fn raw_amount(i: usize, (gu_raw, down_raw): (usize, usize)) -> usize {
+        if i < 2 { gu_raw } else { down_raw }
+    }
+    fn check_raw_handles(
+        &self,
+        b: &OriginalGroupBank<'ctx>,
+        raw: [ffi::BufferHandle; 3],
+        amounts: (usize, usize),
+    ) -> Result<()> {
+        for (i, h) in raw.iter().enumerate() {
+            let amount = Self::raw_amount(i, amounts);
+            h.validate_projection_extent(amount, 16)?;
+            for (j, prior) in raw.iter().take(i).enumerate() {
+                if h.overlaps(amount, *prior, Self::raw_amount(j, amounts)) {
+                    return Err(Error::OutputAliasesInput);
+                }
+            }
+            for owner in b.buffers.iter().chain(self.workspace.buffers.iter()).flatten() {
+                if h.overlaps(amount, owner.handle.ok_or(Error::ContextPoisoned)?, owner.bytes) {
+                    return Err(Error::OutputAliasesInput);
+                }
+            }
+        }
         Ok(())
     }
     /// Gather actual registered immutable source slices. No raw address or
@@ -111,14 +122,20 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         if amount > extent {
             return Err(Error::InvalidProjectionShape);
         }
-        self.stage_raw(
-            formats,
-            [
-                blob.checked_subspan(extent, 0, gu.raw_weight)?,
-                blob.checked_subspan(extent, gu.raw_weight, gu.raw_weight)?,
-                blob.checked_subspan(extent, gu.raw_weight * 2, down.raw_weight)?,
-            ],
-        )?;
+        let handles = Self::cache_expert_handles(blob, extent, (gu.raw_weight, down.raw_weight))?;
+        self.stage_raw(formats, handles)?;
         Ok(true)
+    }
+    /// The gate, up and down slices of one cached expert blob.
+    fn cache_expert_handles(
+        blob: ffi::BufferHandle,
+        extent: usize,
+        (gu_raw, down_raw): (usize, usize),
+    ) -> Result<[ffi::BufferHandle; 3]> {
+        Ok([
+            blob.checked_subspan(extent, 0, gu_raw)?,
+            blob.checked_subspan(extent, gu_raw, gu_raw)?,
+            blob.checked_subspan(extent, gu_raw * 2, down_raw)?,
+        ])
     }
 }

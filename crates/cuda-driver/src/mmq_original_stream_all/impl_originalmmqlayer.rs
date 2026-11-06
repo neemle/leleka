@@ -10,11 +10,25 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         stream: &mut OriginalGpuStream<'ctx>,
         formats: [MmqFormat; 3],
     ) -> Result<()> {
-        use crate::ffi::original_enqueue::Command;
         let group = self.next / 16;
         let nr = self.bounds[self.next + self.staged] - self.bounds[self.next];
         let gu = formats[0].layout(1)?.raw_weight;
         let down = formats[2].layout(1)?.raw_weight;
+        self.enqueue_zeroes(transport, stream, group, (gu, down))?;
+        self.enqueue_global_project(transport, stream, formats[0], WG, XQ, GU, false, self.width(formats[0])?)?;
+        let h = self.enqueue_hidden_checks(transport, stream, (group, nr))?;
+        self.enqueue_quantize_phase(transport, stream, (group, nr), h)?;
+        self.enqueue_global_project(transport, stream, formats[2], WD, HQ, D, true, self.width(formats[2])?)?;
+        self.enqueue_down_finite(transport, stream, (group, nr))
+    }
+    /// Zero the four group flags and the gate/up and down weight slots.
+    fn enqueue_zeroes(
+        &self,
+        transport: &mut Transport<'ctx>,
+        stream: &mut OriginalGpuStream<'ctx>,
+        group: usize,
+        (gu, down): (usize, usize),
+    ) -> Result<()> {
         for stage in 0..4 {
             let flag = transport.flag(group, stage)?;
             transport.enqueue(
@@ -29,7 +43,15 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
                 stream,
             )?;
         }
-        self.enqueue_global_project(transport, stream, formats[0], WG, XQ, GU, false, self.width(formats[0])?)?;
+        Ok(())
+    }
+    /// The gate/up finite scan and the SwiGLU with its own finite scan; returns the hidden handle.
+    fn enqueue_hidden_checks(
+        &self,
+        transport: &mut Transport<'ctx>,
+        stream: &mut OriginalGpuStream<'ctx>,
+        (group, nr): (usize, u32),
+    ) -> Result<ffi::BufferHandle> {
         let b = self.bank()?;
         let gu_source = self.handle(GU, self.bounds[self.next] as usize * 1280 * 4, nr as usize * 1280 * 4, 4)?;
         let gu_flag = transport.flag(group, 0)?;
@@ -42,14 +64,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             stream,
         )?;
         let h = self.handle(H, 0, nr as usize * 640 * 4, 4)?;
-        transport.enqueue(
-            Command::Swiglu(
-                b.swiglu.ok_or(Error::ContextPoisoned)?,
-                nr,
-                ffi::MmqOriginalSwigluArguments::new(gu_source, h, nr),
-            ),
-            stream,
-        )?;
+        self.enqueue_swiglu(b, transport, stream, (gu_source, h, nr))?;
         let h_flag = transport.flag(group, 1)?;
         transport.enqueue(
             Command::Helper(
@@ -59,6 +74,32 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             ),
             stream,
         )?;
+        Ok(h)
+    }
+    fn enqueue_swiglu(
+        &self,
+        b: &OriginalGroupBank<'ctx>,
+        transport: &mut Transport<'ctx>,
+        stream: &mut OriginalGpuStream<'ctx>,
+        (gu_source, h, nr): (ffi::BufferHandle, ffi::BufferHandle, u32),
+    ) -> Result<()> {
+        transport.enqueue(
+            Command::Swiglu(
+                b.swiglu.ok_or(Error::ContextPoisoned)?,
+                nr,
+                ffi::MmqOriginalSwigluArguments::new(gu_source, h, nr),
+            ),
+            stream,
+        )
+    }
+    /// Quantize the hidden output (zeroed target, then the indexed quantizer) and scan the quantized bytes.
+    fn enqueue_quantize_phase(
+        &self,
+        transport: &mut Transport<'ctx>,
+        stream: &mut OriginalGpuStream<'ctx>,
+        (group, nr): (usize, u32),
+        h: ffi::BufferHandle,
+    ) -> Result<()> {
         let ql = layout(MmqFormat::Iq4NlDown, 2560, nr, 64)?;
         let q = self.handle(HQ, 0, ql.packed, 16)?;
         transport.enqueue(
@@ -69,19 +110,8 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             ),
             stream,
         )?;
-        transport.enqueue(
-            Command::Quantize(
-                self.workspace
-                    .experiment
-                    .as_ref()
-                    .ok_or(Error::ContextPoisoned)?
-                    .quantizer
-                    .ok_or(Error::ContextPoisoned)?,
-                ql,
-                ffi::MmqQuantArguments::original_indexed(h, None, q, ql),
-            ),
-            stream,
-        )?;
+        let args = ffi::MmqQuantArguments::original_indexed(h, None, q, ql);
+        transport.enqueue(Command::Quantize(self.quantizer()?, ql, args), stream)?;
         let q_flag = transport.flag(group, 2)?;
         transport.enqueue(
             Command::Helper(
@@ -90,8 +120,14 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
                 ffi::MmqResidentArguments::finite(q, q_flag, 1, (ql.payload / 144) as u32, (128 * 144) as u32),
             ),
             stream,
-        )?;
-        self.enqueue_global_project(transport, stream, formats[2], WD, HQ, D, true, self.width(formats[2])?)?;
+        )
+    }
+    fn enqueue_down_finite(
+        &self,
+        transport: &mut Transport<'ctx>,
+        stream: &mut OriginalGpuStream<'ctx>,
+        (group, nr): (usize, u32),
+    ) -> Result<()> {
         let d = self.handle(D, 0, nr as usize * 2560 * 4, 4)?;
         let d_flag = transport.flag(group, 3)?;
         transport.enqueue(
@@ -101,8 +137,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
                 ffi::MmqResidentArguments::finite(d, d_flag, 0, nr * 2560, 0),
             ),
             stream,
-        )?;
-        Ok(())
+        )
     }
     pub(super) fn enqueue_global_project(
         &self,
@@ -115,55 +150,27 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         down: bool,
         width: u32,
     ) -> Result<()> {
-        use crate::ffi::original_enqueue::Command;
         let b = self.bank()?;
-        let experts = self.staged as u32;
-        let nr = self.bounds[self.next + self.staged] - self.bounds[self.next];
-        let rows = if down { 2560 } else { 1280 };
-        let tokens = if down { nr } else { self.total };
-        let l = layout(format, rows, tokens, width)?;
-        let fi = format_index(format)?;
-        let ti = WIDTHS.iter().position(|j| *j == width).ok_or(Error::UnsupportedProjection)?;
-        let f = b.functions[fi][ti].ok_or(Error::UnsupportedProjection)?;
-        let fix = b.fixups[fi][ti].ok_or(Error::UnsupportedProjection)?;
-        let maxr = self.counts[self.next..self.next + self.staged]
-            .iter()
-            .copied()
-            .max()
-            .ok_or(Error::InvalidProjectionShape)?;
-        let ntx = maxr.div_ceil(width);
-        let tiles =
-            (rows / 128).checked_mul(ntx).and_then(|n| n.checked_mul(experts)).ok_or(Error::InvalidProjectionShape)?;
-        if tiles.checked_mul(l.columns / l.qk).is_none_or(|n| n >= 1 << 30) {
-            return Err(Error::InvalidProjectionShape);
-        }
-        let sms = self.workspace.experiment.as_ref().ok_or(Error::ContextPoisoned)?.sms;
-        let efficiency = 100 * tiles / (sms * tiles.div_ceil(sms));
-        let grid = if efficiency >= 90 || crate::arch_ptx::stream_k_off() { tiles } else { sms };
-        let needs_fix = !tiles.is_multiple_of(grid);
-        let wh = self.handle(weights, 0, l.raw_weight * experts as usize + 4096, 4)?;
-        let ph = self.handle(packed, 0, l.packed, 16)?;
-        let oh = self.handle(out, 0, l.output, 4)?;
-        let ids = self.handle(IDENTITY, 0, tokens as usize * 4, 4)?;
-        let offset = if down { self.counts.len() + 1 + (self.next / 16) * 17 } else { self.next };
-        let bounds = self.handle(BOUNDS, offset * 4, (experts as usize + 1) * 4, 4)?;
-        let tmp =
-            if needs_fix { Some(self.handle(TMP, 0, grid as usize * width as usize * 128 * 4, 4)?) } else { None };
+        let plan = self.project_plan(b, format, down, width)?;
+        let h = self.project_handles(&plan, (weights, packed, out), (down, width))?;
+        let (l, experts, maxr) = (plan.layout, plan.experts, plan.maxr);
         transport.enqueue(
             Command::Project(
-                f,
+                plan.function,
                 l,
-                grid,
-                ffi::MmqArguments::original_group(wh, ph, ids, bounds, oh, tmp, l, experts, maxr, width),
+                plan.grid,
+                ffi::MmqArguments::original_group(
+                    h.weights, h.packed, h.ids, h.bounds, h.out, h.tmp, l, experts, maxr, width,
+                ),
             ),
             stream,
         )?;
-        if let Some(tmp) = tmp {
+        if let Some(tmp) = h.tmp {
             transport.enqueue(
                 Command::Fixup(
-                    fix,
-                    grid,
-                    ffi::MmqFixupArguments::original_group(ids, bounds, oh, tmp, l, experts, maxr, width),
+                    plan.fixup,
+                    plan.grid,
+                    ffi::MmqFixupArguments::original_group(h.ids, h.bounds, h.out, tmp, l, experts, maxr, width),
                 ),
                 stream,
             )?;
@@ -192,44 +199,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let mut producer = Producer { layer: self, transport, formats, experts, layer_id: layer };
         let operation = forward.consume_layer_grouped(read.lease(), layer, experts, &mut producer);
         let succeeded = operation.is_ok();
-        let drained = forward.with_compute(|stream| {
-            if !succeeded {
-                let wait = stream.synchronize();
-                producer.transport.drained = wait.is_ok();
-                return wait;
-            }
-            let flags = producer.transport.statuses(stream)?;
-            for group in flags.chunks_exact(16) {
-                let words = group.as_chunks::<4>().0;
-                let gu = u32::from_le_bytes(words[0]);
-                let h = u32::from_le_bytes(words[1]);
-                let q = u32::from_le_bytes(words[2]);
-                let down = u32::from_le_bytes(words[3]);
-                match gu {
-                    0 => {}
-                    1 | 3 => return Err(Error::NonFiniteMmqOutput("Gate")),
-                    2 => return Err(Error::NonFiniteMmqOutput("Up")),
-                    _ => return Err(Error::InvalidDriverValue("Original GU finite witness")),
-                }
-                match h {
-                    0 => {}
-                    1 => return Err(Error::NonFiniteMmqOutput("SwiGLU")),
-                    _ => return Err(Error::InvalidDriverValue("Original grouped finite status")),
-                }
-                match q {
-                    0 => {}
-                    1 | 3 => return Err(Error::InvalidQ8Activation),
-                    2 => return Err(Error::InvalidDriverValue("Original grouped Q8 tail")),
-                    _ => return Err(Error::InvalidDriverValue("Original grouped finite status")),
-                }
-                match down {
-                    0 => {}
-                    1 => return Err(Error::NonFiniteMmqOutput("Down")),
-                    _ => return Err(Error::InvalidDriverValue("Original grouped finite status")),
-                }
-            }
-            Ok(())
-        });
+        let drained = forward.with_compute(|stream| Self::drain_stream_all(&mut producer, stream, succeeded));
         let result = combine(operation, drained);
         if result.is_err() {
             producer.layer.next = 0;
@@ -237,5 +207,60 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         }
         let close = producer.transport.close_inner();
         combine(result, close)
+    }
+    /// Wait for the stream; when every group was produced, read and interpret its four status words.
+    fn drain_stream_all(
+        producer: &mut Producer<'_, '_, 'ctx>,
+        stream: &mut OriginalGpuStream<'_>,
+        succeeded: bool,
+    ) -> Result<()> {
+        if !succeeded {
+            let wait = stream.synchronize();
+            producer.transport.drained = wait.is_ok();
+            return wait;
+        }
+        let flags = producer.transport.statuses(stream)?;
+        for group in flags.chunks_exact(16) {
+            Self::arbitrate_group_status(group.as_chunks::<4>().0)?;
+        }
+        Ok(())
+    }
+    /// The gate/up, SwiGLU, Q8 and Down status words of one group, in the order they are arbitrated.
+    fn arbitrate_group_status(words: &[[u8; 4]]) -> Result<()> {
+        let [gu, h, q, down] = [words[0], words[1], words[2], words[3]].map(u32::from_le_bytes);
+        Self::gate_up_status(gu)?;
+        Self::hidden_status(h)?;
+        Self::q8_status(q)?;
+        Self::down_status(down)
+    }
+    fn gate_up_status(gu: u32) -> Result<()> {
+        match gu {
+            0 => Ok(()),
+            1 | 3 => Err(Error::NonFiniteMmqOutput("Gate")),
+            2 => Err(Error::NonFiniteMmqOutput("Up")),
+            _ => Err(Error::InvalidDriverValue("Original GU finite witness")),
+        }
+    }
+    fn hidden_status(h: u32) -> Result<()> {
+        match h {
+            0 => Ok(()),
+            1 => Err(Error::NonFiniteMmqOutput("SwiGLU")),
+            _ => Err(Error::InvalidDriverValue("Original grouped finite status")),
+        }
+    }
+    fn q8_status(q: u32) -> Result<()> {
+        match q {
+            0 => Ok(()),
+            1 | 3 => Err(Error::InvalidQ8Activation),
+            2 => Err(Error::InvalidDriverValue("Original grouped Q8 tail")),
+            _ => Err(Error::InvalidDriverValue("Original grouped finite status")),
+        }
+    }
+    fn down_status(down: u32) -> Result<()> {
+        match down {
+            0 => Ok(()),
+            1 => Err(Error::NonFiniteMmqOutput("Down")),
+            _ => Err(Error::InvalidDriverValue("Original grouped finite status")),
+        }
     }
 }

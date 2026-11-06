@@ -30,14 +30,7 @@ impl OriginalMmqOutput<'_, '_, '_> {
         if source.overlaps(bytes, destination, bytes) {
             return Err(Error::OutputAliasesInput);
         }
-        let guard = bank.context.enter()?;
-        let copy = bank.context.driver.api.copy_original_down_group(destination, source, bytes);
-        let sync = bank.context.driver.api.synchronize();
-        let pop = guard.finish();
-        if copy.is_err() || sync.is_err() || pop.is_err() {
-            bank.context.poisoned.set(true);
-        }
-        combine(combine(copy, sync), pop)
+        copy_and_drain(bank.context, || bank.context.driver.api.copy_original_down_group(destination, source, bytes))
     }
 
     pub fn copy_expert_down_columns_to_slots(
@@ -52,60 +45,99 @@ impl OriginalMmqOutput<'_, '_, '_> {
         }
         let start = layer.bounds[layer.next + expert] - layer.bounds[layer.next];
         let count = layer.counts[layer.next + expert];
-        let source = layer.handle(
-            D,
-            0,
-            (layer.bounds[layer.next + layer.staged] - layer.bounds[layer.next]) as usize * 10240,
-            4,
-        )?;
-        let mut handles = Vec::new();
-        handles.try_reserve_exact(copies.len()).map_err(|_| Error::HostAllocation)?;
-        for (column, dest, slot) in copies.iter() {
-            if *column >= count || *slot >= 10 || dest.bytes != 102400 {
-                return Err(Error::InvalidProjectionShape);
-            }
-            if !std::ptr::eq(b.context, dest.context) {
-                return Err(Error::ContextMismatch);
-            }
-            let dh = dest.handle.ok_or(Error::ContextPoisoned)?;
-            dh.validate_projection_extent(dest.bytes, 4)?;
-            for prior in &handles {
-                let (whole, _, _): &(ffi::BufferHandle, ffi::BufferHandle, ffi::BufferHandle) = prior;
-                if whole.overlaps(102400, dh, 102400) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-            for owner in b.buffers.iter().chain(layer.workspace.buffers.iter()).flatten() {
-                if dh.overlaps(dest.bytes, owner.handle.ok_or(Error::ContextPoisoned)?, owner.bytes) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-            handles.push((
-                dh,
-                dh.moe_down_slot(*slot)?,
-                source.checked_subspan(
-                    (layer.bounds[layer.next + layer.staged] - layer.bounds[layer.next]) as usize * 10240,
-                    (start + column) as usize * 10240,
-                    10240,
-                )?,
-            ));
-        }
+        let group_bytes = (layer.bounds[layer.next + layer.staged] - layer.bounds[layer.next]) as usize * 10240;
+        let source = layer.handle(D, 0, group_bytes, 4)?;
+        let handles = layer.down_column_handles(b, (source, group_bytes), (start, count), copies)?;
         if copies.windows(2).any(|w| w[0].0 >= w[1].0) {
             return Err(Error::InvalidProjectionShape);
         }
-        let guard = b.context.enter()?;
-        let mut copy = Ok(());
-        for (_, target, source) in &handles {
-            copy = b.context.driver.api.copy_moe_down(*target, *source);
-            if copy.is_err() {
-                break;
+        copy_and_drain(b.context, || copy_down_columns(&b.context.driver.api, &handles))
+    }
+}
+
+type DownColumn = (ffi::BufferHandle, ffi::BufferHandle, ffi::BufferHandle);
+
+/// Run `copy` with the context current, then synchronize and restore; any failure poisons the context.
+fn copy_and_drain(context: &Context<'_>, copy: impl FnOnce() -> Result<()>) -> Result<()> {
+    let guard = context.enter()?;
+    let copy = copy();
+    let sync = context.driver.api.synchronize();
+    let pop = guard.finish();
+    if copy.is_err() || sync.is_err() || pop.is_err() {
+        context.poisoned.set(true);
+    }
+    combine(combine(copy, sync), pop)
+}
+
+/// Copy every column in order; the first failure stops the copies.
+fn copy_down_columns(api: &ffi::Api, handles: &[DownColumn]) -> Result<()> {
+    let mut copy = Ok(());
+    for (_, target, source) in handles {
+        copy = api.copy_moe_down(*target, *source);
+        if copy.is_err() {
+            break;
+        }
+    }
+    copy
+}
+
+impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
+    /// (whole destination, its Down slot, the column's source span) of every requested copy.
+    fn down_column_handles(
+        &self,
+        b: &OriginalGroupBank<'ctx>,
+        (source, group_bytes): (ffi::BufferHandle, usize),
+        (start, count): (u32, u32),
+        copies: &[(u32, &mut DeviceBuffer<'_>, u32)],
+    ) -> Result<Vec<DownColumn>> {
+        let mut handles = Vec::new();
+        handles.try_reserve_exact(copies.len()).map_err(|_| Error::HostAllocation)?;
+        for (column, dest, slot) in copies.iter() {
+            let dh = self.check_down_destination(b, dest, (*column, *slot, count), &handles)?;
+            handles.push((
+                dh,
+                dh.moe_down_slot(*slot)?,
+                source.checked_subspan(group_bytes, (start + column) as usize * 10240, 10240)?,
+            ));
+        }
+        Ok(handles)
+    }
+    /// The device handle of a Down destination once its shape, owner, extent and non-overlap are proven.
+    fn check_down_destination(
+        &self,
+        b: &OriginalGroupBank<'ctx>,
+        dest: &DeviceBuffer<'_>,
+        (column, slot, count): (u32, u32, u32),
+        prior: &[DownColumn],
+    ) -> Result<ffi::BufferHandle> {
+        if column >= count || slot >= 10 || dest.bytes != 102400 {
+            return Err(Error::InvalidProjectionShape);
+        }
+        if !std::ptr::eq(b.context, dest.context) {
+            return Err(Error::ContextMismatch);
+        }
+        let dh = dest.handle.ok_or(Error::ContextPoisoned)?;
+        dh.validate_projection_extent(dest.bytes, 4)?;
+        self.reject_down_overlaps(b, dh, dest.bytes, prior)?;
+        Ok(dh)
+    }
+    fn reject_down_overlaps(
+        &self,
+        b: &OriginalGroupBank<'ctx>,
+        dh: ffi::BufferHandle,
+        bytes: usize,
+        prior: &[DownColumn],
+    ) -> Result<()> {
+        for (whole, _, _) in prior {
+            if whole.overlaps(102400, dh, 102400) {
+                return Err(Error::OutputAliasesInput);
             }
         }
-        let sync = b.context.driver.api.synchronize();
-        let pop = guard.finish();
-        if copy.is_err() || sync.is_err() || pop.is_err() {
-            b.context.poisoned.set(true);
+        for owner in b.buffers.iter().chain(self.workspace.buffers.iter()).flatten() {
+            if dh.overlaps(bytes, owner.handle.ok_or(Error::ContextPoisoned)?, owner.bytes) {
+                return Err(Error::OutputAliasesInput);
+            }
         }
-        combine(combine(copy, sync), pop)
+        Ok(())
     }
 }
