@@ -10,6 +10,8 @@
 //! separate buffer), and the step-local chain epoch (the pending `y` operand becomes a `DeviceProduct` only after a
 //! clean complete drain). Nothing about the prompt/chunk path changes.
 use super::chain::{FusedInputs, Role};
+use super::chunk_producer::RowEnv;
+use super::mirror::MirrorNext;
 use super::*;
 use leleka_cuda_driver::GdnFusedT1;
 
@@ -69,66 +71,27 @@ fn step_cached_fused<'ctx>(
     let aux = cache.gdn_aux(resident)?;
     let mut mirror = cache.gdn_mirror(binding, layer.get(), context)?;
     let input_lease = cache.gdn_input(binding, layer.get(), context, input.mixed())?;
-    let mut chain = chain::Chain::new(context, binding.identity(), input.identity(), failed.clone())?;
-    chain.validate(context, &binding.identity(), input.identity())?;
+    let env = RowEnv { binding, layer, input, cache, context, resident, weights, aux, input_lease, failed };
+    let mut chain = env.new_chain()?;
     let mut mirror_next = None;
-    let operation = (|| -> Result<(Box<[f32]>, Box<[f32]>)> {
-        // The Original `fused_gdn_ab` reads the raw BF16 alpha / beta bytes: refuse any other stored kind.
-        let (w_alpha, alpha_kind) = cache.gdn_matrix(resident, GdnMatrixRole::Alpha)?;
-        let (w_beta, beta_kind) = cache.gdn_matrix(resident, GdnMatrixRole::Beta)?;
-        if alpha_kind != GdnMatrixKind::Bf16 || beta_kind != GdnMatrixKind::Bf16 {
-            return Err(Error::Unsupported(Stage::Gdn));
-        }
-        let qkv = if let Some(projection) = projection {
-            // Closed actual producer import; the host-validated QKV product is unchanged.
-            chain.import_projected_qkv(projection, binding, cache, txn, layer, input)?
-        } else {
-            project_chain_input(
-                &mut chain,
-                context,
-                binding,
-                &weights,
-                GdnMatrixRole::Qkv,
-                &input_lease,
-                input.mixed(),
-                cache,
-            )?
-        };
-        // The same device activation serves Z (a GEMV) and the fused alpha/beta kernel (`mixed`).
-        let mixed = input_lease.buffer(&binding.identity(), context, layer.get(), GdnMatrixRole::Z, input.mixed())?;
-        let (z_matrix, z_kind) = cache.gdn_matrix(resident, GdnMatrixRole::Z)?;
-        // Z stays on device; the closed program scans it before any consumer reads it.
-        let z = chain.project_device(z_matrix, z_kind, mixed, Role::Z)?;
-        let (row, next) = mirror.with_fused_candidate(prior, |resident_state, next_state| {
-            chain.run_fused_row(
-                fused,
-                resident_state,
-                next_state,
-                FusedInputs {
-                    qkv: &qkv,
-                    z: &z,
-                    prior_history: prior.history(),
-                    mixed,
-                    w_alpha,
-                    w_beta,
-                    conv_weights: aux[0],
-                    dt: aux[1],
-                    a: aux[2],
-                    gamma: aux[3],
-                    epsilon: weights.epsilon(),
-                },
-            )
-        })?;
-        mirror_next = Some(next);
-        let (matrix, kind) = cache.gdn_matrix(resident, GdnMatrixRole::Out)?;
-        let output = chain.project_out_device(matrix, kind, &row.normalized)?.into_values();
-        validate_values(&output, 2560)?;
-        Ok((row.next_history.into_values(), output))
-    })();
+    let operation = env.cached_fused_row(&mut chain, &mut mirror, prior, (txn, projection), (fused, &mut mirror_next));
+    settle_cached_fused(env, chain, &mut mirror, mirror_next, operation)
+}
+
+// The common tail: latch a CUDA refusal, close the chain, release the input lease, then publish the candidate or
+// discard it.
+fn settle_cached_fused<'ctx>(
+    env: RowEnv<'_, 'ctx>,
+    chain: chain::Chain<'ctx>,
+    mirror: &mut GdnStateMirror<'ctx>,
+    mut mirror_next: Option<MirrorNext<'ctx>>,
+    operation: Result<(Box<[f32]>, Box<[f32]>)>,
+) -> Result<GdnReady> {
     if matches!(operation, Err(Error::CudaExecution)) {
-        failed.set(true);
+        env.failed.set(true);
     }
     let cleanup = chain.finish();
+    let RowEnv { binding, input, input_lease, .. } = env;
     drop(input_lease);
     let result = operation.and_then(|values| cleanup.map(|()| values));
     let (history, output) = match result {
@@ -142,4 +105,86 @@ fn step_cached_fused<'ctx>(
     };
     let pending = mirror.publish(mirror_next.take().ok_or(Error::IdentityMismatch)?, input.identity(), history)?;
     Ok(GdnReady { identity: input.identity(), binding: binding.identity(), output, pending: Some(pending) })
+}
+
+// The operands the fused drain reads besides the chain's own slots.
+struct CachedOperands<'e, 'ctx> {
+    qkv: chain::Product,
+    z: chain::DeviceOperand,
+    w_alpha: &'e DeviceBuffer<'ctx>,
+    w_beta: &'e DeviceBuffer<'ctx>,
+    mixed: &'e DeviceBuffer<'ctx>,
+}
+impl<'a, 'ctx> RowEnv<'a, 'ctx> {
+    fn cached_fused_row(
+        &self,
+        chain: &mut chain::Chain<'ctx>,
+        mirror: &mut GdnStateMirror<'ctx>,
+        prior: &GdnPrior,
+        (txn, projection): (
+            &QwenStepTxn<'_, '_>,
+            Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
+        ),
+        (fused, mirror_next): (&mut GdnFusedT1<'ctx>, &mut Option<MirrorNext<'ctx>>),
+    ) -> Result<(Box<[f32]>, Box<[f32]>)> {
+        let ops = self.cached_operands(chain, txn, projection)?;
+        let (row, next) = mirror.with_fused_candidate(prior, |resident_state, next_state| {
+            chain.run_fused_row(fused, resident_state, next_state, self.cached_inputs(prior, &ops))
+        })?;
+        *mirror_next = Some(next);
+        let (matrix, kind) = self.cache.gdn_matrix(self.resident, GdnMatrixRole::Out)?;
+        let output = chain.project_out_device(matrix, kind, &row.normalized)?.into_values();
+        validate_values(&output, 2560)?;
+        Ok((row.next_history.into_values(), output))
+    }
+    fn cached_operands(
+        &self,
+        chain: &mut chain::Chain<'ctx>,
+        txn: &QwenStepTxn<'_, '_>,
+        projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
+    ) -> Result<CachedOperands<'_, 'ctx>> {
+        let (w_alpha, w_beta) = self.fused_matrices()?;
+        let qkv = if let Some(projection) = projection {
+            // Closed actual producer import; the host-validated QKV product is unchanged.
+            chain.import_projected_qkv(projection, self.binding, self.cache, txn, self.layer, self.input)?
+        } else {
+            self.project(chain, GdnMatrixRole::Qkv)?
+        };
+        // The same device activation serves Z (a GEMV) and the fused alpha/beta kernel (`mixed`).
+        let mixed = self.input_lease.buffer(
+            &self.binding.identity(),
+            self.context,
+            self.layer.get(),
+            GdnMatrixRole::Z,
+            self.input.mixed(),
+        )?;
+        let (z_matrix, z_kind) = self.cache.gdn_matrix(self.resident, GdnMatrixRole::Z)?;
+        // Z stays on device; the closed program scans it before any consumer reads it.
+        let z = chain.project_device(z_matrix, z_kind, mixed, Role::Z)?;
+        Ok(CachedOperands { qkv, z, w_alpha, w_beta, mixed })
+    }
+    // The Original `fused_gdn_ab` reads the raw BF16 alpha / beta bytes: refuse any other stored kind.
+    fn fused_matrices(&self) -> Result<(&'a DeviceBuffer<'ctx>, &'a DeviceBuffer<'ctx>)> {
+        let (w_alpha, alpha_kind) = self.cache.gdn_matrix(self.resident, GdnMatrixRole::Alpha)?;
+        let (w_beta, beta_kind) = self.cache.gdn_matrix(self.resident, GdnMatrixRole::Beta)?;
+        if alpha_kind != GdnMatrixKind::Bf16 || beta_kind != GdnMatrixKind::Bf16 {
+            return Err(Error::Unsupported(Stage::Gdn));
+        }
+        Ok((w_alpha, w_beta))
+    }
+    fn cached_inputs<'o>(&'o self, prior: &'o GdnPrior, ops: &'o CachedOperands<'o, 'ctx>) -> FusedInputs<'o, 'ctx> {
+        FusedInputs {
+            qkv: &ops.qkv,
+            z: &ops.z,
+            prior_history: prior.history(),
+            mixed: ops.mixed,
+            w_alpha: ops.w_alpha,
+            w_beta: ops.w_beta,
+            conv_weights: self.aux[0],
+            dt: self.aux[1],
+            a: self.aux[2],
+            gamma: self.aux[3],
+            epsilon: self.weights.epsilon(),
+        }
+    }
 }

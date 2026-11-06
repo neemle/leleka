@@ -1,5 +1,6 @@
 //! Genuine prompt chunk end-state over the affine physical GR read. No host
 //! ResidualReady or ChunkReady array is invented from completed device bytes.
+use super::super::dense_weight_cache::GdnResident;
 use super::super::session::chunk::GdnChunkRow;
 use super::chunk_device::{ChunkEdge, GdnChunkDevice};
 use super::*;
@@ -42,69 +43,13 @@ impl GdnStage {
         producer: &mut OriginalGdnPromptDevice<'ctx>,
         workspace: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, Vec<ChunkEdge>)> {
-        let context = cache.retained_context(binding, current)?;
-        cache.validate(binding)?;
-        if owner.is_verification() || rows.is_empty() || rows.len() != read.rows() || !read.context_matches(context) {
-            return Err(Error::IdentityMismatch);
-        }
-        let expected = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(binding.layer_count()))?)?;
-        if layer != expected
-            || binding
-                .ordered_layers()
-                .get(layer.get() as usize)
-                .is_none_or(|d| d.index() != layer.get() || d.kind() != BoundLayerKind::Gdn)
-        {
-            return Err(Error::InvalidLayer);
-        }
-        for row in &rows {
-            if row.identity().layer() != layer {
-                return Err(Error::IdentityMismatch);
-            }
-        }
+        let context = Self::admit_prompt(binding, layer, cache, current, owner, (&rows, &read))?;
         let failed = cache.transport_failure_flag(binding, context)?;
         let resident = cache.gdn(binding, layer.get())?;
-        let weights = &resident.weights;
-        if weights.epsilon().to_bits() != GDN_BATCH_EPSILON.to_bits() {
-            return Err(Error::Unsupported(Stage::Gdn));
-        }
-        for (role, n, k) in [
-            (GdnMatrixRole::Qkv, 10240, 2560),
-            (GdnMatrixRole::Z, 6144, 2560),
-            (GdnMatrixRole::Out, 2560, 6144),
-            (GdnMatrixRole::Alpha, 48, 2560),
-            (GdnMatrixRole::Beta, 48, 2560),
-        ] {
-            if weights.shape(role) != (k, n) {
-                return Err(Error::InvalidDimension);
-            }
-        }
-        let (qkv, qkind) = cache.gdn_matrix(resident, GdnMatrixRole::Qkv)?;
-        let (z, zkind) = cache.gdn_matrix(resident, GdnMatrixRole::Z)?;
-        let (out, okind) = cache.gdn_matrix(resident, GdnMatrixRole::Out)?;
-        let (alpha, ak) = cache.gdn_matrix(resident, GdnMatrixRole::Alpha)?;
-        let (beta, bk) = cache.gdn_matrix(resident, GdnMatrixRole::Beta)?;
-        if ak != GdnMatrixKind::Bf16 || bk != GdnMatrixKind::Bf16 {
-            return Err(Error::Unsupported(Stage::Gdn));
-        }
-        let aux = cache.gdn_aux(resident)?;
-        let (state, next) = owner.batch_operands(&rows)?;
-        let operation = producer
-            .produce(
-                read,
-                workspace,
-                OriginalGdnPromptWeights {
-                    matrices: [qkv, z, out, alpha, beta],
-                    formats: [format(qkind)?, format(zkind)?, format(okind)?],
-                    aux,
-                },
-                state,
-                next,
-                owner.history()?,
-            )
-            .map_err(device_error);
-        if producer.is_failed() {
-            failed.set(true)
-        }
+        check_prompt_weights(&resident.weights)?;
+        let matrices = prompt_matrices(cache, resident)?;
+        let inputs = prompt_inputs(owner, &rows, &matrices)?;
+        let operation = run_prompt_producer(producer, read, workspace, inputs, &failed);
         let (block, history) = match operation {
             Ok(r) => r,
             Err(e) => {
@@ -112,15 +57,124 @@ impl GdnStage {
                 return Err(e);
             }
         };
-        // No cursor/state/capability publication until complete source/cache
-        // health revalidation. Root still closes its real source fence and
-        // current chunk/cancel proof before consuming these private products.
+        let edges = Self::finish_prompt(binding, cache, current, owner, (rows, history))?;
+        Ok((block, edges))
+    }
+    fn admit_prompt<'arena, 'loan, 'ctx>(
+        binding: &ModelBinding,
+        layer: LayerId,
+        cache: &DenseWeightCache<'ctx>,
+        current: &Context<'_>,
+        owner: &GdnChunkDevice<'ctx>,
+        (rows, read): (&[GdnChunkRow], &OriginalDeviceGrRead<'arena, 'loan, 'ctx>),
+    ) -> Result<&'ctx Context<'ctx>> {
+        let context = cache.retained_context(binding, current)?;
+        cache.validate(binding)?;
+        if owner.is_verification() || rows.is_empty() || rows.len() != read.rows() || !read.context_matches(context) {
+            return Err(Error::IdentityMismatch);
+        }
+        check_prompt_layer(binding, layer, rows)?;
+        Ok(context)
+    }
+    // No cursor/state/capability publication until complete source/cache
+    // health revalidation. Root still closes its real source fence and
+    // current chunk/cancel proof before consuming these private products.
+    fn finish_prompt<'ctx>(
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        current: &Context<'_>,
+        owner: &mut GdnChunkDevice<'ctx>,
+        (rows, history): (Vec<GdnChunkRow>, Box<[f32]>),
+    ) -> Result<Vec<ChunkEdge>> {
         if let Err(e) = cache.validate(binding) {
             owner.refuse(e);
             return Err(e);
         }
         cache.retained_context(binding, current)?;
-        let edges = owner.finish_batch(rows, history)?;
-        Ok((block, edges))
+        owner.finish_batch(rows, history)
     }
+}
+fn check_prompt_layer(binding: &ModelBinding, layer: LayerId, rows: &[GdnChunkRow]) -> Result<()> {
+    let expected = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(binding.layer_count()))?)?;
+    if layer != expected
+        || binding
+            .ordered_layers()
+            .get(layer.get() as usize)
+            .is_none_or(|d| d.index() != layer.get() || d.kind() != BoundLayerKind::Gdn)
+    {
+        return Err(Error::InvalidLayer);
+    }
+    for row in rows {
+        if row.identity().layer() != layer {
+            return Err(Error::IdentityMismatch);
+        }
+    }
+    Ok(())
+}
+fn check_prompt_weights(weights: &GdnWeights) -> Result<()> {
+    if weights.epsilon().to_bits() != GDN_BATCH_EPSILON.to_bits() {
+        return Err(Error::Unsupported(Stage::Gdn));
+    }
+    for (role, n, k) in [
+        (GdnMatrixRole::Qkv, 10240, 2560),
+        (GdnMatrixRole::Z, 6144, 2560),
+        (GdnMatrixRole::Out, 2560, 6144),
+        (GdnMatrixRole::Alpha, 48, 2560),
+        (GdnMatrixRole::Beta, 48, 2560),
+    ] {
+        if weights.shape(role) != (k, n) {
+            return Err(Error::InvalidDimension);
+        }
+    }
+    Ok(())
+}
+// The resident matrices in the order the prompt program takes them, with the stored kind of the three quantized ones.
+struct PromptMatrices<'c, 'ctx> {
+    matrices: [&'c DeviceBuffer<'ctx>; 5],
+    kinds: [GdnMatrixKind; 3],
+    aux: [&'c DeviceBuffer<'ctx>; 4],
+}
+fn prompt_matrices<'c, 'ctx>(
+    cache: &'c DenseWeightCache<'ctx>,
+    resident: &GdnResident,
+) -> Result<PromptMatrices<'c, 'ctx>> {
+    let (qkv, qkind) = cache.gdn_matrix(resident, GdnMatrixRole::Qkv)?;
+    let (z, zkind) = cache.gdn_matrix(resident, GdnMatrixRole::Z)?;
+    let (out, okind) = cache.gdn_matrix(resident, GdnMatrixRole::Out)?;
+    let (alpha, ak) = cache.gdn_matrix(resident, GdnMatrixRole::Alpha)?;
+    let (beta, bk) = cache.gdn_matrix(resident, GdnMatrixRole::Beta)?;
+    if ak != GdnMatrixKind::Bf16 || bk != GdnMatrixKind::Bf16 {
+        return Err(Error::Unsupported(Stage::Gdn));
+    }
+    let aux = cache.gdn_aux(resident)?;
+    Ok(PromptMatrices { matrices: [qkv, z, out, alpha, beta], kinds: [qkind, zkind, okind], aux })
+}
+fn run_prompt_producer<'arena, 'loan, 'ctx>(
+    producer: &mut OriginalGdnPromptDevice<'ctx>,
+    read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
+    workspace: &mut NativeBatchWorkspace<'ctx>,
+    (state, next, weights, history): PromptInputs<'_, 'ctx>,
+    failed: &std::cell::Cell<bool>,
+) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, Box<[f32]>)> {
+    let operation = producer.produce(read, workspace, weights, state, next, history).map_err(device_error);
+    if producer.is_failed() {
+        failed.set(true)
+    }
+    operation
+}
+type PromptInputs<'o, 'ctx> =
+    (&'o DeviceBuffer<'ctx>, &'o DeviceBuffer<'ctx>, OriginalGdnPromptWeights<'o, 'ctx>, &'o [f32]);
+// The owner's state operands, then the weight formats, then the prior history: the original argument order.
+fn prompt_inputs<'o, 'ctx>(
+    owner: &'o GdnChunkDevice<'ctx>,
+    rows: &[GdnChunkRow],
+    ops: &PromptMatrices<'o, 'ctx>,
+) -> Result<PromptInputs<'o, 'ctx>> {
+    let (state, next) = owner.batch_operands(rows)?;
+    let weights = OriginalGdnPromptWeights {
+        matrices: ops.matrices,
+        formats: [format(ops.kinds[0])?, format(ops.kinds[1])?, format(ops.kinds[2])?],
+        aux: ops.aux,
+    };
+    Ok((state, next, weights, owner.history()?))
 }

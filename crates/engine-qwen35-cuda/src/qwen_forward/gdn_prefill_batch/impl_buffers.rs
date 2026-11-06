@@ -27,8 +27,23 @@ impl<'ctx> Buffers<'ctx> {
             + self.mixed_bf_lo.as_ref().map_or(0, DeviceBuffer::len)
     }
     pub(super) fn new(context: &'ctx Context<'ctx>, tokens: usize, profile: Bf16Profile) -> Result<Self> {
-        let images = tokens * MIXED * 2;
         let lo = profile == Bf16Profile::HighPlusLow;
+        let sizes = Self::pool_sizes(tokens, lo);
+        let mut pool = Vec::new();
+        pool.try_reserve_exact(sizes.len()).map_err(|_| Error::InputAllocation)?;
+        for bytes in sizes {
+            match context.allocate(bytes) {
+                Ok(buffer) => pool.push(buffer),
+                Err(error) => {
+                    let _ = release_pool(pool);
+                    return Err(driver_error(error));
+                }
+            }
+        }
+        Self::from_pool(pool, lo)
+    }
+    fn pool_sizes(tokens: usize, lo: bool) -> Vec<usize> {
+        let images = tokens * MIXED * 2;
         let mut sizes = vec![tokens * MIXED * 4, images, images];
         if lo {
             sizes.push(images);
@@ -46,17 +61,9 @@ impl<'ctx> Buffers<'ctx> {
             tokens * VALUES * 2,
             tokens * MIXED * 4,
         ]);
-        let mut pool = Vec::new();
-        pool.try_reserve_exact(sizes.len()).map_err(|_| Error::InputAllocation)?;
-        for bytes in sizes {
-            match context.allocate(bytes) {
-                Ok(buffer) => pool.push(buffer),
-                Err(error) => {
-                    let _ = release_pool(pool);
-                    return Err(driver_error(error));
-                }
-            }
-        }
+        sizes
+    }
+    fn from_pool(pool: Vec<DeviceBuffer<'ctx>>, lo: bool) -> Result<Self> {
         let mut pool = pool.into_iter();
         let mut take = || pool.next().ok_or(Error::IdentityMismatch);
         Ok(Self {

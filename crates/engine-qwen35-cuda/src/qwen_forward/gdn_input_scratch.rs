@@ -51,33 +51,41 @@ impl<'ctx> GdnInputScratch<'ctx> {
         layer: u32,
         source: &'source [f32],
     ) -> Result<GdnInputLease<'slot, 'source, 'ctx>> {
-        if slot.failed.get() {
+        slot.admit_source(binding, context, layer, source)?;
+        slot.write_source(source)?;
+        Ok(GdnInputLease { slot, source, layer })
+    }
+    fn admit_source(&self, binding: &BindingIdentity, context: &Context<'_>, layer: u32, source: &[f32]) -> Result<()> {
+        if self.failed.get() {
             return Err(Error::CudaExecution);
         }
-        if !slot.binding.matches(binding) || !std::ptr::eq(slot.context, context) {
+        if !self.binding.matches(binding) || !std::ptr::eq(self.context, context) {
             return Err(Error::IdentityMismatch);
         }
         if layer >= 48 {
             return Err(Error::InvalidLayer);
         }
         validate_values(source, 2560)?;
-        if slot.buffer.len() != INPUT_BYTES {
+        if self.buffer.len() != INPUT_BYTES {
             return Err(Error::InvalidDimension);
         }
+        Ok(())
+    }
+    fn write_source(&mut self, source: &[f32]) -> Result<()> {
         let mut bytes = [0u8; INPUT_BYTES];
         for (value, word) in source.iter().zip(bytes.as_chunks_mut::<4>().0) {
             *word = value.to_le_bytes();
         }
         // No old-source key exists. A failed overwrite makes this entire actor cache sticky.
-        if let Err(error) = slot.buffer.copy_from(&bytes) {
-            slot.failed.set(true);
+        if let Err(error) = self.buffer.copy_from(&bytes) {
+            self.failed.set(true);
             return Err(driver_error(error));
         }
         #[cfg(test)]
         {
-            slot.uploads += 1;
+            self.uploads += 1;
         }
-        Ok(GdnInputLease { slot, source, layer })
+        Ok(())
     }
     pub(in crate::qwen_forward) fn close(self) -> Result<()> {
         let primary = self.failed.get().then_some(Error::CudaExecution);
