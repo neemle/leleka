@@ -4,15 +4,12 @@
 use super::*;
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
+    /// The attention phase of this layer is open at the first row and the retained QSA prior is the one asked for.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(in crate::qwen_forward) fn validate_prompt_qsa_prior(
-        &self,
-        layer: LayerId,
-        prior: &QsaIndexPrior,
-    ) -> Result<()> {
-        let (first, end) = self.phase_span()?;
+    fn qsa_prior_mismatch(&self, layer: LayerId, prior: &QsaIndexPrior, span: (usize, usize)) -> bool {
+        let (first, end) = span;
         let slot = layer.get() as usize;
-        if slot >= STATE_CAPACITY
+        slot >= STATE_CAPACITY
             || !self.session.qsa_layers[slot]
             || self.next_layer != layer.get()
             || self.next_row != first
@@ -21,7 +18,15 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             || self.batch_layer.is_some()
             || self.attention_authorized.is_some()
             || self.next_qsa[slot].as_ref().is_none_or(|actual| !actual.same_state(prior))
-        {
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    pub(in crate::qwen_forward) fn validate_prompt_qsa_prior(
+        &self,
+        layer: LayerId,
+        prior: &QsaIndexPrior,
+    ) -> Result<()> {
+        let (first, end) = self.phase_span()?;
+        if self.qsa_prior_mismatch(layer, prior, (first, end)) {
             return Err(Error::IdentityMismatch);
         }
         let position = self.rows.get(first).ok_or(Error::InvalidPosition)?.position;
@@ -69,25 +74,32 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         witness.origin.validate(self.session)
     }
+    /// The witness row index inside this transaction, from its position.
+    fn witness_index(&self, witness: &ChunkRowResidual) -> Result<usize> {
+        usize::try_from(
+            witness.position.get().checked_sub(self.session.next_position).ok_or(Error::InvalidPosition)?,
+        )
+        .map_err(|_| Error::Overflow)
+    }
+    /// The witness matches the recorded row and expected next token, and its streams are finite.
+    fn witness_row_matches(&self, witness: &ChunkRowResidual, index: usize, row: &Row) -> bool {
+        let expected_next = self.rows.get(index + 1).map(|r| r.token).or(self.known_next);
+        row.token == witness.token
+            && row.position == witness.position
+            && row.completed == 48
+            && witness.known_next == expected_next
+            && witness.streams.len() == 10240
+            && witness.streams.iter().all(|v| v.is_finite())
+    }
     pub(in crate::qwen_forward) fn validate_row<'a>(
         &self,
         witness: &'a ChunkRowResidual,
     ) -> Result<(TokenId, Position, Option<TokenId>, &'a [f32])> {
         self.check()?;
         self.check_witness(witness)?;
-        let index = usize::try_from(
-            witness.position.get().checked_sub(self.session.next_position).ok_or(Error::InvalidPosition)?,
-        )
-        .map_err(|_| Error::Overflow)?;
+        let index = self.witness_index(witness)?;
         let row = self.rows.get(index).ok_or(Error::InvalidPosition)?;
-        let expected_next = self.rows.get(index + 1).map(|r| r.token).or(self.known_next);
-        if row.token != witness.token
-            || row.position != witness.position
-            || row.completed != 48
-            || witness.known_next != expected_next
-            || witness.streams.len() != 10240
-            || witness.streams.iter().any(|v| !v.is_finite())
-        {
+        if !self.witness_row_matches(witness, index, row) {
             return Err(Error::IdentityMismatch);
         }
         Ok((witness.token, witness.position, witness.known_next, witness.streams.as_ref()))

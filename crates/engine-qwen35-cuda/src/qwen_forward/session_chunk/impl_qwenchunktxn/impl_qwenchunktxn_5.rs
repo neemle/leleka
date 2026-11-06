@@ -133,6 +133,14 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         Ok(())
     }
+    /// The read is the one recorded for `index` in this chunk at `layer`.
+    fn read_is_source(&self, source: &AttentionSource, read: &ChunkAttentionRow, (index, layer): (usize, LayerId)) -> bool {
+        Rc::ptr_eq(&self.chunk, &read.chunk)
+            && Rc::ptr_eq(&source.proof, &read.proof)
+            && Rc::ptr_eq(&source.read, &read.read)
+            && read.index == index
+            && read.layer == layer
+    }
     pub(in crate::qwen_forward) fn prepare_attention_layer_batch<T>(
         &mut self,
         index: usize,
@@ -143,13 +151,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         self.validate_attention_input(index, layer, read.ready())?;
         self.validate_window_proof(&read.window)?;
         let source = self.attention_sources[index].as_ref().ok_or(Error::IdentityMismatch)?;
-        if !Rc::ptr_eq(&self.chunk, &read.chunk)
-            || !Rc::ptr_eq(&source.proof, &read.proof)
-            || !Rc::ptr_eq(&source.read, &read.read)
-            || read.index != index
-            || read.layer != layer
-            || self.attention_authorized.is_some()
-        {
+        if !self.read_is_source(source, read, (index, layer)) || self.attention_authorized.is_some() {
             return Err(Error::IdentityMismatch);
         }
         self.attention_authorized = Some(index);
@@ -178,11 +180,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     pub(super) fn gdn_ffn_row(&self, index: usize, layer: LayerId, read: &ChunkAttentionRow) -> Result<GdnChunkRow> {
         let source = self.attention_sources[index].as_ref().ok_or(Error::IdentityMismatch)?;
         let journal = self.gdn_chunk.as_ref().ok_or(Error::IdentityMismatch)?;
-        if !Rc::ptr_eq(&self.chunk, &read.chunk)
-            || !Rc::ptr_eq(&source.proof, &read.proof)
-            || !Rc::ptr_eq(&source.read, &read.read)
-            || read.index != index
-            || read.layer != layer
+        if !self.read_is_source(source, read, (index, layer))
             || self.attention_authorized.is_some()
             || journal.accepted != index
         {

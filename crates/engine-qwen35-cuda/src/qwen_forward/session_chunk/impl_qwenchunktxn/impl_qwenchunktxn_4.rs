@@ -37,15 +37,20 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             self.aborted = true;
         }
     }
-    /// The layer-one PLE window is complete, idle and has no device GDN lease.
+    /// The cursors sit at the start of the layer-one window with no attention or batch phase open.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    fn check_ple_micro(&self, layer: LayerId, first: usize, end: usize) -> Result<()> {
-        if layer.get() != 1
+    fn ple_micro_cursors_off(&self, layer: LayerId, first: usize) -> bool {
+        layer.get() != 1
             || self.next_layer != 1
             || self.next_row != first
             || self.attention_next != first
             || self.batch_layer.is_some()
             || self.attention_layer.is_some()
+    }
+    /// The layer-one PLE window is complete, idle and has no device GDN lease.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn check_ple_micro(&self, layer: LayerId, first: usize, end: usize) -> Result<()> {
+        if self.ple_micro_cursors_off(layer, first)
             || self.device_gdn_lease()?.is_some()
             || !(1..=64).contains(&(end - first))
             || self.rows[first..end].iter().any(|row| row.completed != 1)
@@ -53,6 +58,24 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
+    }
+    /// One row of the PLE window, staged on a private view of the session.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn ple_micro_input<T>(
+        &self,
+        (index, first): (usize, usize),
+        prior: &PlePrior,
+        prepare: &mut impl FnMut(usize, &QwenStepTxn<'_, 'driver>) -> Result<T>,
+    ) -> Result<T> {
+        let mut view = self.stage_view(index)?;
+        let row = &self.rows[index];
+        let mut step = view.begin(row.token, row.position)?;
+        step.input = Some(row.input.clone().ok_or(Error::Unsupported(Stage::Input))?);
+        step.completed_layers = row.completed;
+        if index == first {
+            step.validate_ple_prior(prior)?;
+        }
+        prepare(index, &step)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn ple_micro_inputs<T>(
@@ -67,15 +90,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let mut inputs = Vec::new();
         inputs.try_reserve_exact(end - first).map_err(|_| Error::InputAllocation)?;
         for index in first..end {
-            let mut view = self.stage_view(index)?;
-            let row = &self.rows[index];
-            let mut step = view.begin(row.token, row.position)?;
-            step.input = Some(row.input.clone().ok_or(Error::Unsupported(Stage::Input))?);
-            step.completed_layers = row.completed;
-            if index == first {
-                step.validate_ple_prior(&prior)?;
-            }
-            inputs.push(prepare(index, &step)?);
+            inputs.push(self.ple_micro_input((index, first), &prior, &mut prepare)?);
         }
         Ok((prior, inputs))
     }
