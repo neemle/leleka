@@ -134,7 +134,7 @@ pub(super) fn open_with_retry<'ctx>(
         let opened = try_open(context, (retry.max_blob, &plan), &mut fake_fails);
         let cache = match opened {
             Ok(cache) => cache,
-            Err(primary) if retry.auto && failed < 8 && plan.shrink_to(plan.bytes()? / 4 * 3)? => {
+            Err(primary) if shrink_after_refusal(retry, &mut plan, failed)? => {
                 let _ = primary;
                 failed += 1;
                 continue;
@@ -168,6 +168,11 @@ fn try_open<'ctx>(
     } else {
         context.original_expert_cache_sized(&plan.sizes, 48, 512)
     }
+}
+
+/// In auto mode a refused cache is retried at three quarters of its size, at most eight times.
+fn shrink_after_refusal(retry: &Retry, plan: &mut Plan, failed: usize) -> Result<bool> {
+    Ok(retry.auto && failed < 8 && plan.shrink_to(plan.bytes()? / 4 * 3)?)
 }
 
 fn keep<'ctx>(mut cache: OriginalExpertCache<'ctx>, retry: &Retry) -> OriginalExpertCache<'ctx> {

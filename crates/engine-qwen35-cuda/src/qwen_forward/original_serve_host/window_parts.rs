@@ -110,7 +110,6 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
         let (params, path, enabled) = (self.sampling.params, self.sampling.path, self.sampling.enabled());
         let mut run = WindowRun::empty();
         let Self { binding, session, history, pool, ledger, .. } = &mut *self;
-        let ledger = &*ledger;
         let cells = Cells {
             pool_error: &mut run.pool_error,
             driver_failure: &mut run.driver_failure,

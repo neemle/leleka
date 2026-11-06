@@ -46,20 +46,31 @@ fn check_inputs(
         return Err(Error::InvalidDimension);
     }
     for (local, input) in inputs.iter().enumerate() {
-        let index = chunk.micro_row_index(local)?;
-        chunk.validate_attention_input(index, layer, input)?;
-        input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
-        let (token, position) = chunk.row_ids(index)?;
-        input.identity().validate(token, position, layer)?;
-        if input.identity().layer() != layer {
-            return Err(Error::IdentityMismatch);
-        }
-        validate_values(input.mixed(), 2560)?;
+        check_row(binding, chunk, layer, (local, input))?;
         if local > 0 {
             check_successor(inputs[local - 1], input, &inputs[..local])?;
         }
     }
     Ok(())
+}
+
+/// The row is a certified attention input of the layer, with finite values.
+fn check_row(
+    binding: &ModelBinding,
+    chunk: &QwenChunkTxn<'_, '_>,
+    layer: LayerId,
+    row: (usize, &ResidualReady),
+) -> Result<()> {
+    let (local, input) = row;
+    let index = chunk.micro_row_index(local)?;
+    chunk.validate_attention_input(index, layer, input)?;
+    input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
+    let (token, position) = chunk.row_ids(index)?;
+    input.identity().validate(token, position, layer)?;
+    if input.identity().layer() != layer {
+        return Err(Error::IdentityMismatch);
+    }
+    validate_values(input.mixed(), 2560)
 }
 
 /// `input` follows `previous` by one position and is none of the `earlier` inputs.
@@ -73,6 +84,23 @@ fn check_successor(previous: &ResidualReady, input: &ResidualReady, earlier: &[&
     Ok(())
 }
 
+/// The layer's Q6_K GDN QKV matrix and its provider.
+fn gdn_matrix_of<'c, 'ctx>(
+    cache: &'c DenseWeightCache<'ctx>,
+    binding: &ModelBinding,
+    layer: LayerId,
+) -> Result<(&'c DeviceBuffer<'ctx>, Provider)> {
+    let entry = cache.gdn(binding, layer.get())?;
+    if entry.weights.shape(GdnMatrixRole::Qkv) != (2560, 10240) {
+        return Err(Error::InvalidDimension);
+    }
+    let (matrix, kind) = cache.gdn_matrix(entry, GdnMatrixRole::Qkv)?;
+    if kind != GdnMatrixKind::Q6K {
+        return Err(Error::Unsupported(Stage::Gdn));
+    }
+    Ok((matrix, Provider::Gdn(entry.weights.clone())))
+}
+
 /// The layer's Q6_K matrix of the role and the provider that names its owner.
 fn project_matrix<'c, 'ctx>(
     cache: &'c DenseWeightCache<'ctx>,
@@ -81,15 +109,7 @@ fn project_matrix<'c, 'ctx>(
     role: Role,
 ) -> Result<(&'c DeviceBuffer<'ctx>, Provider)> {
     if role == Role::GdnQkv {
-        let entry = cache.gdn(binding, layer.get())?;
-        if entry.weights.shape(GdnMatrixRole::Qkv) != (2560, 10240) {
-            return Err(Error::InvalidDimension);
-        }
-        let (matrix, kind) = cache.gdn_matrix(entry, GdnMatrixRole::Qkv)?;
-        if kind != GdnMatrixKind::Q6K {
-            return Err(Error::Unsupported(Stage::Gdn));
-        }
-        return Ok((matrix, Provider::Gdn(entry.weights.clone())));
+        return gdn_matrix_of(cache, binding, layer);
     }
     let entry = cache.qsa(binding, layer.get())?;
     let matrix_role = role.qsa().ok_or(Error::IdentityMismatch)?;
@@ -122,6 +142,7 @@ fn host_rows<'source, 'ctx>(
     outputs: &[f32],
 ) -> Result<Vec<ProjectionRow<'source, 'ctx>>> {
     let rows = factory.role.rows();
+    validate_values(outputs, inputs.len().checked_mul(rows).ok_or(Error::Overflow)?)?;
     let mut result = Vec::new();
     result.try_reserve_exact(inputs.len()).map_err(|_| Error::InputAllocation)?;
     for (source, values) in inputs.iter().zip(outputs.chunks_exact(rows)) {
@@ -137,8 +158,10 @@ fn host_rows<'source, 'ctx>(
 fn retained_rows<'source, 'ctx>(
     factory: &RowFactory<'_, 'ctx>,
     inputs: &[&'source ResidualReady],
-    shared: Rc<RetainedColumns<'ctx>>,
+    device: (Rc<Cell<bool>>, DeviceBuffer<'ctx>),
 ) -> Result<Vec<ProjectionRow<'source, 'ctx>>> {
+    let (failed, buffer) = device;
+    let shared = Rc::new(RetainedColumns { failed, tokens: inputs.len(), buffer: Some(buffer) });
     let mut result = Vec::new();
     result.try_reserve_exact(inputs.len()).map_err(|_| Error::InputAllocation)?;
     for (local, source) in inputs.iter().enumerate() {
@@ -146,6 +169,19 @@ fn retained_rows<'source, 'ctx>(
     }
     Ok(result)
 }
+
+/// The test build profiles the wall time of the owner (GDN or QSA) around a projection.
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn wall_scope(role: Role) -> crate::qwen_forward::owner_wall_profile::Scope {
+    crate::qwen_forward::owner_wall_profile::Scope::begin(if role == Role::GdnQkv {
+        crate::qwen_forward::owner_wall_profile::Stage::Gdn
+    } else {
+        crate::qwen_forward::owner_wall_profile::Stage::Qsa
+    })
+}
+
+#[cfg(not(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+fn wall_scope(_role: Role) {}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn project_impl<'source, 'ctx>(
@@ -157,12 +193,7 @@ pub(super) fn project_impl<'source, 'ctx>(
     role: Role,
     retain: bool,
 ) -> Result<Vec<ProjectionRow<'source, 'ctx>>> {
-    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(if role == Role::GdnQkv {
-        crate::qwen_forward::owner_wall_profile::Stage::Gdn
-    } else {
-        crate::qwen_forward::owner_wall_profile::Stage::Qsa
-    });
+    let _owner_wall_scope = wall_scope(role);
     if retain && role != Role::GdnQkv {
         return Err(Error::IdentityMismatch);
     }
@@ -175,10 +206,7 @@ pub(super) fn project_impl<'source, 'ctx>(
     let modules = cache.chunk_modules(binding, context)?;
     if retain {
         let output = numeric_retained(context, matrix, &columns, role.rows(), tokens, modules)?;
-        let failed = modules.failure_flag().clone();
-        return retained_rows(&factory, inputs, Rc::new(RetainedColumns { failed, tokens, buffer: Some(output) }));
+        return retained_rows(&factory, inputs, (modules.failure_flag().clone(), output));
     }
-    let outputs = numeric(context, matrix, &columns, role.rows(), tokens, modules)?;
-    validate_values(&outputs, tokens.checked_mul(role.rows()).ok_or(Error::Overflow)?)?;
-    host_rows(&factory, inputs, &outputs)
+    host_rows(&factory, inputs, &numeric(context, matrix, &columns, role.rows(), tokens, modules)?)
 }
