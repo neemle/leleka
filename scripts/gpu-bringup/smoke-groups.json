@@ -158,9 +158,9 @@
       "depends_on": [
         "gr"
       ],
-      "desc": "leleka-runtime GR proofs",
+      "desc": "leleka-engine-qwen35-cuda GR proofs",
       "match": [
-        "leleka-runtime/src/qwen_forward/gr[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/gr[a-z_]*\\.rs::"
       ]
     },
     {
@@ -169,9 +169,9 @@
       "depends_on": [
         "gdn"
       ],
-      "desc": "leleka-runtime GDN proofs",
+      "desc": "leleka-engine-qwen35-cuda GDN proofs",
       "match": [
-        "leleka-runtime/src/qwen_forward/gdn_[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/gdn_[a-z_]*\\.rs::"
       ]
     },
     {
@@ -180,11 +180,11 @@
       "depends_on": [
         "moe-mmq"
       ],
-      "desc": "leleka-runtime MoE/router/expert proofs",
+      "desc": "leleka-engine-qwen35-cuda MoE/router/expert proofs",
       "match": [
-        "leleka-runtime/src/qwen_forward/moe_[a-z_]*\\.rs::",
-        "leleka-runtime/src/qwen_forward/router_scratch_gpu\\.rs::",
-        "leleka-runtime/src/qwen_forward/mtp_expert_[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/moe_[a-z_]*\\.rs::",
+        "engine-qwen35-cuda/src/qwen_forward/router_scratch_gpu\\.rs::",
+        "engine-qwen35-cuda/src/qwen_forward/mtp_expert_[a-z_]*\\.rs::"
       ]
     },
     {
@@ -193,9 +193,9 @@
       "depends_on": [
         "qsa"
       ],
-      "desc": "leleka-runtime QSA proofs",
+      "desc": "leleka-engine-qwen35-cuda QSA proofs",
       "match": [
-        "leleka-runtime/src/qwen_forward/qsa_[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/qsa_[a-z_]*\\.rs::"
       ]
     },
     {
@@ -204,9 +204,9 @@
       "depends_on": [
         "ple"
       ],
-      "desc": "leleka-runtime PLE proofs",
+      "desc": "leleka-engine-qwen35-cuda PLE proofs",
       "match": [
-        "leleka-runtime/src/qwen_forward/ple_[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/ple_[a-z_]*\\.rs::"
       ]
     },
     {
@@ -215,9 +215,9 @@
       "depends_on": [
         "mtp"
       ],
-      "desc": "leleka-runtime MTP proofs",
+      "desc": "leleka-engine-qwen35-cuda MTP proofs",
       "match": [
-        "leleka-runtime/src/qwen_forward/mtp_[a-z_]*\\.rs::"
+        "engine-qwen35-cuda/src/qwen_forward/mtp_[a-z_]*\\.rs::"
       ]
     },
     {

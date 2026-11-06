@@ -3,7 +3,7 @@
 #
 #   bash arch-install.sh BASE_DIR CAND_DIR BASE_RT CAND_RT
 #     BASE_DIR / CAND_DIR  directories that hold leleka-inference leleka-daemon leleka-cli strata-next (main and the branch)
-#     BASE_RT / CAND_RT    the release test binaries of leleka-runtime (cargo test --no-run --release -p leleka-runtime --lib)
+#     BASE_RT / CAND_RT    the release test binaries of leleka-runtime (cargo test --no-run --release --lib, with -p leleka-runtime on a tree before STRA-338 S22 and -p leleka-engine-qwen35-cuda after it)
 #
 # Result under /data/leleka-e2e/hexagonal (the task's own directory; nothing outside it is written):
 #   tools/            draftround-id.sh draftround-ab.sh draftround-idcmp.py ts-wrap.sh  (DR=...)

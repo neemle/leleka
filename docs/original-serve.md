@@ -86,7 +86,7 @@ is built for exactly one capacity; without a loan the prompt path has no cache h
 from a lent prefix); `expert_cache_cpu_order`, remote caches, layer splits and the resident RAM mode are not
 ported (`cpu_order` only concerns the S2 hit kernel, not native packs).
 
-Proof without a model: `LELEKA_EXPERT_TIER_GPU=yes cargo test -p leleka-runtime --lib -- --ignored
+Proof without a model: `LELEKA_EXPERT_TIER_GPU=yes cargo test -p leleka-engine-qwen35-cuda --lib -- --ignored
 original_serve_residency_gpu` (synthetic IQ4_XS/IQ4_NL experts: placement, bit-identical CPU entries, GPU entries
 within 3e-2 relative L1 of the CPU path; RTX 5090 2026-10-16: worst 1.155e-2). Not yet run on a device: the PCIe
 DMA share and adaptive swaps (they need the registered model bank), and every real-model run.
@@ -167,7 +167,7 @@ LELEKA_STRA169_KAR_FD=… LELEKA_STRA169_KAR_PROVENANCE=… \
 LELEKA_STRA169_IQ3S_SHARD0=… LELEKA_STRA169_IQ3S_SHARD1=… \
 LELEKA_STRA169_MTP_PACK=… LELEKA_STRA169_MTP_STAGING=… \
 [LELEKA_ORIGINAL_SERVE_RT_DIR=…] [LELEKA_ORIGINAL_SERVE_CAPACITY=1024] [LELEKA_ORIGINAL_SERVE_BUDGET_GIB=28] \
-cargo test -p leleka-runtime --features cuda-driver -- --ignored original_serve_smoke
+cargo test -p leleka-engine-qwen35-cuda -- --ignored original_serve_smoke
 ```
 
 The long-context variant (`original_serve_long_context_streamed_kv_smoke`, `LELEKA_ORIGINAL_SERVE_LONG_SMOKE=yes`,
