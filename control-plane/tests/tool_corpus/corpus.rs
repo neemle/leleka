@@ -1,7 +1,10 @@
 //! Every ported Qwen specimen is read as listed, whole and streamed.
 
 use serde_json::Value;
-use strata_control::tool_output::{Incremental, Options, Segment, calls_at_end, parse_with};
+use strata_control::{
+    tool_output::{Incremental, Options, Segment, parse_with},
+    wire::Finish,
+};
 
 struct Specimen {
     name: String,
@@ -61,32 +64,17 @@ struct Seen {
     reasoning: String,
 }
 
-/// What the reading at the end (`leleka_gateway_domain::output`, `at_end.rs`) does with the bytes of a reasoning
-/// request (kept in step with it by hand).
+/// The reasoning and the answer of a specimen, cut as the gateway cuts a generation that started in reasoning.
 fn split_reasoning(spec: &Specimen, recovery: bool) -> Result<(String, String), String> {
     if !spec.thinking {
         return Ok((String::new(), spec.text.clone()));
     }
-    match spec.text.find("</think>") {
-        Some(at) => Ok((
-            spec.text[..at].to_owned(),
-            spec.text[at + "</think>".len()..]
-                .trim_start_matches('\n')
-                .to_owned(),
-        )),
-        None if spec.length => Ok((spec.text.clone(), String::new())),
-        None => match calls_at_end(
-            &spec.text,
-            &spec.tools,
-            Options {
-                natural_stop: false,
-                recovery,
-            },
-        ) {
-            Some(at) => Ok((spec.text[..at].to_owned(), spec.text[at..].to_owned())),
-            None => Err("reasoning ended without </think>".into()),
-        },
-    }
+    let finish = if spec.length {
+        Finish::Length
+    } else {
+        Finish::Stop
+    };
+    leleka_gateway_domain::output::split_reasoning(&spec.text, finish, &spec.tools, recovery)
 }
 
 fn seen(reasoning: String, segments: Vec<Segment>) -> Seen {

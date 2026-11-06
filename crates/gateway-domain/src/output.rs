@@ -29,6 +29,7 @@ pub use event::{OutputError, OutputEvent};
 pub use fold::output_items;
 pub use harmony::HarmonyDecoder;
 pub use live::{LiveDecoder, LivePlan};
+pub use split::split_reasoning;
 
 #[cfg(test)]
 mod tests;
