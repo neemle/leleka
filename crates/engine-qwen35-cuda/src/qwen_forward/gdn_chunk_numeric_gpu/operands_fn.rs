@@ -67,23 +67,7 @@ pub(super) fn component_owner<'ctx>(
     context: &'ctx Context<'ctx>,
     start: GdnChunkStart,
 ) -> Result<GdnChunkDevice<'ctx>> {
-    let mut owner = GdnChunkDevice {
-        context,
-        failed: Rc::new(Cell::new(false)),
-        initial: None,
-        verification: None,
-        verified_rows: Vec::new(),
-        start,
-        state: None,
-        next: None,
-        guard: None,
-        history: None,
-        cursor: 0,
-        inflight: false,
-        valid: true,
-        queue: None,
-        queue_enabled: false,
-    };
+    let mut owner = GdnChunkDevice::empty(context, Rc::new(Cell::new(false)), start);
     validate_values(owner.start.prior().values(), STATE_ELEMENTS)?;
     preflight_budget(
         context.budget_bytes(),

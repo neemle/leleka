@@ -27,7 +27,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         }
         Ok(owner)
     }
-    fn empty(context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>, start: GdnChunkStart) -> Self {
+    pub(in super::super) fn empty(context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>, start: GdnChunkStart) -> Self {
         Self {
             context,
             failed,

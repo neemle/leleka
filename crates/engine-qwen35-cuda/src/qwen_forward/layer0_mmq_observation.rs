@@ -240,6 +240,24 @@ impl Report {
         }
         #[cfg(not(unix))]
         std::fs::DirBuilder::new().create(root)?;
+        let (manifest, total) = self.write_raw_files(root)?;
+        assert_eq!(total, RAW_WORDS);
+        let comparisons = self.comparisons();
+        let complete = format!(
+            "layer=0 rows=4 same_input=true same_routes=true same_origin=true native_first=true \
+             resident_witness={:?} cache_counters={:?} raw_words={} allocated_bytes=0 txn_aborted=true \
+             injected=false published=false mtp=false head=false quality_pass=false speed_claim=false\n",
+            self.witness, self.cache, total
+        );
+        for (name, text) in [("MANIFEST.tsv", manifest), ("COMPARISON.tsv", comparisons), ("COMPLETE.txt", complete)] {
+            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(root.join(name))?;
+            f.write_all(text.as_bytes())?;
+            f.sync_all()?;
+        }
+        Ok(())
+    }
+    // Every raw word file with its digest line; returns the manifest and the total word count.
+    fn write_raw_files(&self, root: &Path) -> std::io::Result<(String, usize)> {
         let mut total = 0;
         let mut manifest = String::from("file\twords\tsha256\n");
         for (name, words) in [
@@ -253,70 +271,65 @@ impl Report {
             ("mmq.shared_scaled.f32", &self.arms[1].shared),
             ("mmq.final.f32", &self.arms[1].final_values),
         ] {
-            use sha2::Digest;
-            use std::fmt::Write as _;
             total += words.len();
-            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(root.join(name))?;
-            let mut digest = sha2::Sha256::new();
-            for word in words {
-                let b = word.to_le_bytes();
-                f.write_all(&b)?;
-                digest.update(b);
-            }
-            f.sync_all()?;
-            let mut hex = String::new();
-            for b in digest.finalize() {
-                write!(&mut hex, "{b:02x}").expect("String write");
-            }
+            let hex = write_raw_file(&root.join(name), words)?;
             manifest.push_str(&format!("{name}\t{}\t{hex}\n", words.len()));
         }
-        assert_eq!(total, RAW_WORDS);
+        Ok((manifest, total))
+    }
+    fn comparisons(&self) -> String {
         let mut comparisons = String::from("role\trow\tslot\texpert\twords\tdifferent\tfirst_word\tmax_abs\n");
         for row in 0..ROWS {
-            for slot in 0..SLOTS {
-                let lo = (row * SLOTS + slot) * N;
-                comparisons.push_str(&comparison(
-                    "packed_down",
-                    row,
-                    Some(slot),
-                    Some(self.ids[row * SLOTS + slot]),
-                    &self.arms[0].packed[lo..lo + N],
-                    &self.arms[1].packed[lo..lo + N],
-                ));
-            }
-            let lo = row * N;
-            comparisons.push_str(&comparison(
-                "shared_scaled",
-                row,
-                None,
-                None,
-                &self.arms[0].shared[lo..lo + N],
-                &self.arms[1].shared[lo..lo + N],
-            ));
-            comparisons.push_str(&comparison(
-                "final",
-                row,
-                None,
-                None,
-                &self.arms[0].final_values[lo..lo + N],
-                &self.arms[1].final_values[lo..lo + N],
-            ));
+            self.push_row_comparisons(row, &mut comparisons);
         }
-        for (name, text) in [
-            ("MANIFEST.tsv", manifest),
-            ("COMPARISON.tsv", comparisons),
-            (
-                "COMPLETE.txt",
-                format!(
-                    "layer=0 rows=4 same_input=true same_routes=true same_origin=true native_first=true resident_witness={:?} cache_counters={:?} raw_words={} allocated_bytes=0 txn_aborted=true injected=false published=false mtp=false head=false quality_pass=false speed_claim=false\n",
-                    self.witness, self.cache, total
-                ),
-            ),
-        ] {
-            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(root.join(name))?;
-            f.write_all(text.as_bytes())?;
-            f.sync_all()?;
-        }
-        Ok(())
+        comparisons
     }
+    fn push_row_comparisons(&self, row: usize, comparisons: &mut String) {
+        for slot in 0..SLOTS {
+            let lo = (row * SLOTS + slot) * N;
+            comparisons.push_str(&comparison(
+                "packed_down",
+                row,
+                Some(slot),
+                Some(self.ids[row * SLOTS + slot]),
+                &self.arms[0].packed[lo..lo + N],
+                &self.arms[1].packed[lo..lo + N],
+            ));
+        }
+        let lo = row * N;
+        comparisons.push_str(&comparison(
+            "shared_scaled",
+            row,
+            None,
+            None,
+            &self.arms[0].shared[lo..lo + N],
+            &self.arms[1].shared[lo..lo + N],
+        ));
+        comparisons.push_str(&comparison(
+            "final",
+            row,
+            None,
+            None,
+            &self.arms[0].final_values[lo..lo + N],
+            &self.arms[1].final_values[lo..lo + N],
+        ));
+    }
+}
+// One raw word file, created fresh and synced; returns the hex SHA-256 of its bytes.
+fn write_raw_file(path: &Path, words: &[u32]) -> std::io::Result<String> {
+    use sha2::Digest;
+    use std::fmt::Write as _;
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    let mut digest = sha2::Sha256::new();
+    for word in words {
+        let b = word.to_le_bytes();
+        f.write_all(&b)?;
+        digest.update(b);
+    }
+    f.sync_all()?;
+    let mut hex = String::new();
+    for b in digest.finalize() {
+        write!(&mut hex, "{b:02x}").expect("String write");
+    }
+    Ok(hex)
 }

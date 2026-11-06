@@ -26,6 +26,18 @@ fn retained_gate_up_matches_legacy_chain_and_closes_failed_candidates() {
         }
     }
     saturation_and_refusals(&context);
+    small_context_refusals(&device);
+    context.synchronize().unwrap();
+    assert_eq!(context.allocated_bytes(), 0);
+    context.close().unwrap();
+    println!(
+        "MOE_RETAINED COMPLETE paired_words=54400 finite_cases=17 original_refusal_cases=6 \
+         domain_diagnostic_refusals=1 allocated=0"
+    );
+}
+
+// Budgets too small for the Down pair or the Gate/Up projection refuse before any kernel runs.
+fn small_context_refusals(device: &leleka_cuda_driver::Device<'_>) {
     let small = device.create_context(2 * FF * 4).unwrap();
     assert_eq!(
         finish_cached_mlp(&small, raw(&small, &[0.25; FF]), raw(&small, &[0.5; FF]), |_| panic!(
@@ -43,12 +55,6 @@ fn retained_gate_up_matches_legacy_chain_and_closes_failed_candidates() {
     );
     assert_eq!(small.allocated_bytes(), 0);
     small.close().unwrap();
-    context.synchronize().unwrap();
-    assert_eq!(context.allocated_bytes(), 0);
-    context.close().unwrap();
-    println!(
-        "MOE_RETAINED COMPLETE paired_words=54400 finite_cases=17 original_refusal_cases=6 domain_diagnostic_refusals=1 allocated=0"
-    );
 }
 
 #[path = "moe_activation_reuse_gpu/encoded_fn.rs"]
