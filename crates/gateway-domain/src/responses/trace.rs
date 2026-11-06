@@ -1,4 +1,5 @@
-///! The Responses object and its event stream, built from a request, the output items and the usage.
+//! The Responses object and its event stream, built from a request, the output items and the usage.
+
 use crate::responses::output::{OutputItem, Usage};
 use crate::responses::request::CreateRequest;
 use crate::responses::trace_items::ItemWriter;

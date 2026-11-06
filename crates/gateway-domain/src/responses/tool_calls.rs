@@ -102,8 +102,8 @@ pub fn decode_generation_noted(
 const THINK_END: &[u8] = b"</think>";
 
 /// The text has a `</think>` at byte `boundary`: the reasoning before it, the answer after it.
-fn decode_closed(
-    tokenizer: &dyn TextCodec,
+fn decode_closed<T: TextCodec + ?Sized>(
+    tokenizer: &T,
     ids: &[u32],
     bytes: &[u8],
     boundary: usize,
@@ -139,8 +139,8 @@ struct Unclosed<'a> {
 }
 
 /// The text has no `</think>`.
-fn decode_unclosed(
-    tokenizer: &dyn TextCodec,
+fn decode_unclosed<T: TextCodec + ?Sized>(
+    tokenizer: &T,
     ids: &[u32],
     bytes: &[u8],
     unclosed: Unclosed<'_>,
@@ -171,7 +171,11 @@ fn decode_unclosed(
 }
 
 /// The tokens whose text lies before byte `at`.
-fn tokens_before(tokenizer: &dyn TextCodec, ids: &[u32], at: usize) -> Result<u64, String> {
+fn tokens_before<T: TextCodec + ?Sized>(
+    tokenizer: &T,
+    ids: &[u32],
+    at: usize,
+) -> Result<u64, String> {
     let mut consumed = 0;
     let mut tokens = 0;
     let mut decoder = tokenizer.decoder();

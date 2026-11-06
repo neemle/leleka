@@ -56,7 +56,7 @@ fn effort_level(effort: Option<&Value>) -> Result<Effort, (&'static str, &'stati
     }
 }
 
-// Whether the output starts inside a reasoning block that ends with `</think>`. gpt-oss always reasons.
+/// Whether the output starts inside a reasoning block that ends with `</think>`. gpt-oss always reasons.
 pub fn reasoning_enabled(request: &CreateRequest, family: Family) -> bool {
     family == Family::GptOss || reasoning_effort(request).is_ok_and(|effort| effort != Effort::None)
 }

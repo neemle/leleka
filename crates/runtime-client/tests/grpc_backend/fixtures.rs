@@ -58,20 +58,7 @@ impl Fake {
             transport_ready: true,
             model_ready: state.loaded.is_some(),
             loaded: state.loaded.as_ref().map(convert::loaded_to_proto),
-            capabilities: Some(proto::Capabilities {
-                models: if state.loaded.is_some() {
-                    vec![proto::SupportedModelTuple {
-                        family: descriptor().family,
-                        architecture: descriptor().architecture,
-                        weight_format: descriptor().weight_format,
-                    }]
-                } else {
-                    Vec::new()
-                },
-                max_concurrent_generations: 1,
-                cancellation: true,
-                tool_call_streaming: false,
-            }),
+            capabilities: Some(capabilities_of(state.loaded.is_some())),
             active_request_id: String::new(),
             prefix_cache_json: String::new(),
             memory_json: String::new(),
@@ -92,5 +79,25 @@ impl Fake {
 
     pub(super) fn push(&self, frames: Frames) {
         self.state.lock().unwrap().scripts.push(frames);
+    }
+}
+
+/// What the fake advertises: the fixture model when one is loaded.
+fn capabilities_of(loaded: bool) -> proto::Capabilities {
+    let models = if loaded {
+        let model = descriptor();
+        vec![proto::SupportedModelTuple {
+            family: model.family,
+            architecture: model.architecture,
+            weight_format: model.weight_format,
+        }]
+    } else {
+        Vec::new()
+    };
+    proto::Capabilities {
+        models,
+        max_concurrent_generations: 1,
+        cancellation: true,
+        tool_call_streaming: false,
     }
 }
