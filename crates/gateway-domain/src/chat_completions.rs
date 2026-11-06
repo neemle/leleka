@@ -1,5 +1,6 @@
-//! Chat Completions requests as Responses requests (STRA-338 S21): the wire types, the translation, and the response fields a
-//! chat reply takes from the native Responses object. Pure JSON in, JSON out; the HTTP adapter is `strata-control`'s `chat`.
+//! Chat Completions requests as Responses requests (STRA-338 S21): the wire types, the translation, and the response
+//! fields a chat reply takes from the native Responses object. Pure JSON in, JSON out; the HTTP adapter is
+//! `strata-control`'s `chat`.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
