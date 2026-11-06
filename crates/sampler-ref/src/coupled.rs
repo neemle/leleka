@@ -241,6 +241,23 @@ mod tests {
         }
     }
 
+    fn check_ring_history(s: &mut u64, cap: i32, h: i32, n_consumed: usize, n_drafts: usize) {
+        let consumed: Vec<i32> = (0..n_consumed).map(|_| (lcg(s) % 1000) as i32).collect();
+        let drafts: Vec<i32> = (0..n_drafts).map(|_| (lcg(s) % 1000) as i32).collect();
+        let next = (lcg(s) % 1000) as i32;
+        let mut ring = vec![888_888i32; cap as usize + n_drafts];
+        let base = coupled_hist_base(&consumed, next, h);
+        ring[(cap - h) as usize..cap as usize].copy_from_slice(&base);
+        let mut window = vec![next];
+        window.extend_from_slice(&drafts);
+        let rows = penalty_rows(&consumed, &window, window.len(), h as usize);
+        for (j, &draft) in drafts.iter().enumerate() {
+            let st = coupled_hist_start(cap, j as i32, h) as usize;
+            assert_eq!(&ring[st..st + h as usize], &rows[j * h as usize..(j + 1) * h as usize]);
+            ring[cap as usize + j] = draft;
+        }
+    }
+
     #[test]
     fn ring_history_equals_penalty_rows() {
         let mut s = 99u64;
@@ -251,26 +268,7 @@ mod tests {
                 }
                 for n_consumed in [0usize, 1, 2, 5, 7, 20, 100, 5000] {
                     for n_drafts in [1usize, 3, 7] {
-                        let consumed: Vec<i32> = (0..n_consumed)
-                            .map(|_| (lcg(&mut s) % 1000) as i32)
-                            .collect();
-                        let drafts: Vec<i32> =
-                            (0..n_drafts).map(|_| (lcg(&mut s) % 1000) as i32).collect();
-                        let next = (lcg(&mut s) % 1000) as i32;
-                        let mut ring = vec![888_888i32; cap as usize + n_drafts];
-                        let base = coupled_hist_base(&consumed, next, h);
-                        ring[(cap - h) as usize..cap as usize].copy_from_slice(&base);
-                        let mut window = vec![next];
-                        window.extend_from_slice(&drafts);
-                        let rows = penalty_rows(&consumed, &window, window.len(), h as usize);
-                        for (j, &draft) in drafts.iter().enumerate() {
-                            let st = coupled_hist_start(cap, j as i32, h) as usize;
-                            assert_eq!(
-                                &ring[st..st + h as usize],
-                                &rows[j * h as usize..(j + 1) * h as usize]
-                            );
-                            ring[cap as usize + j] = draft;
-                        }
+                        check_ring_history(&mut s, cap, h, n_consumed, n_drafts);
                     }
                 }
             }
@@ -307,14 +305,8 @@ mod tests {
         assert_eq!(accepted_drafts(&[5], &[1]), 0);
     }
 
-    #[test]
-    fn draft_sample_appends_to_ring_and_matches_target_pick_for_same_counter() {
-        // Same logits, same chain, same counter => the draft equals the target's pick.
-        let nv = 40usize;
-        let logits: Vec<f32> = (0..nv)
-            .map(|i| ((i * 37 % 11) as f32) * 0.37 - 1.0)
-            .collect();
-        let p = SamplerParams {
+    fn pinned_chain_params() -> SamplerParams {
+        SamplerParams {
             top_k: 12,
             top_p: 0.9,
             temperature: 0.8,
@@ -322,7 +314,15 @@ mod tests {
             penalty_last_n: 4,
             penalty_repeat: 1.3,
             ..SamplerParams::default()
-        };
+        }
+    }
+
+    #[test]
+    fn draft_sample_appends_to_ring_and_matches_target_pick_for_same_counter() {
+        // Same logits, same chain, same counter => the draft equals the target's pick.
+        let nv = 40usize;
+        let logits: Vec<f32> = (0..nv).map(|i| ((i * 37 % 11) as f32) * 0.37 - 1.0).collect();
+        let p = pinned_chain_params();
         let cap = 16i32;
         let mut ring = vec![-1i32; cap as usize + 4];
         ring[(cap - 3) as usize..cap as usize].copy_from_slice(&[3, 5, 3]);

@@ -128,48 +128,28 @@ fn window_rows_follow_the_confidence_floor() {
     assert_eq!(window_rows(1, 0.3, &[0.9], false), 1);
 }
 
+fn settled(accepted: usize, emitted: usize, eos: bool) -> Settled {
+    Settled {
+        accepted,
+        emitted,
+        eos,
+    }
+}
+
 #[test]
 fn settling_a_window_follows_the_emit_loop() {
     // window [x, 7, 8, 9]; picks 7, 8, 5, 6: two drafts accepted, three picks emitted
     let s = settle_window(&[1, 7, 8, 9], &[7, 8, 5, 6], &[], 0, 100);
-    assert_eq!(
-        s,
-        Settled {
-            accepted: 2,
-            emitted: 3,
-            eos: false
-        }
-    );
+    assert_eq!(s, settled(2, 3, false));
     // a stop token among the emitted picks ends the request after it
     let s = settle_window(&[1, 7, 8, 9], &[7, 8, 5, 6], &[8], 0, 100);
-    assert_eq!(
-        s,
-        Settled {
-            accepted: 2,
-            emitted: 2,
-            eos: true
-        }
-    );
+    assert_eq!(s, settled(2, 2, true));
     // max_new cuts the emission
     let s = settle_window(&[1, 7, 8, 9], &[7, 8, 5, 6], &[], 98, 100);
-    assert_eq!(
-        s,
-        Settled {
-            accepted: 2,
-            emitted: 2,
-            eos: false
-        }
-    );
+    assert_eq!(s, settled(2, 2, false));
     let s = settle_window(&[1, 7, 8, 9], &[7, 8, 5, 6], &[], 100, 100);
     assert_eq!(s.emitted, 0);
     // nothing accepted: one pick
     assert_eq!(settle_window(&[1, 7], &[2, 3], &[], 0, 9).emitted, 1);
-    assert_eq!(
-        settle_window(&[1], &[2], &[], 0, 9),
-        Settled {
-            accepted: 0,
-            emitted: 1,
-            eos: false
-        }
-    );
+    assert_eq!(settle_window(&[1], &[2], &[], 0, 9), settled(0, 1, false));
 }
