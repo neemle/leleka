@@ -107,13 +107,53 @@ async fn the_before_load_command_runs_on_reload_but_not_on_the_first_start() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[tokio::test]
-async fn a_failed_engine_spawn_marks_the_worker_failed() {
+/// Runs `spawn_engine` against `status`; the result is the exit the session would end with.
+async fn spawn_engine_with(
+    config: &WorkerConfig,
+    status: &RwLock<WorkerStatus>,
+) -> Result<(), SessionExit> {
+    let (_stop, shutdown) = watch::channel(false);
+    crate::worker::engine_io::spawn_engine(config, status, &shutdown)
+        .await
+        .map(|_| ())
+}
+
+fn unspawnable_config() -> WorkerConfig {
     let mut config = fixture_config("lifecycle", 5);
     config.executable = "/nonexistent/leleka/engine-that-cannot-be-spawned".into();
+    config
+}
+
+#[tokio::test]
+async fn a_failed_engine_spawn_marks_the_worker_failed() {
     let status = RwLock::new(WorkerStatus::default());
-    let (_stop, shutdown) = watch::channel(false);
-    let exit = crate::worker::engine_io::spawn_engine(&config, &status, &shutdown).await;
+    let exit = spawn_engine_with(&unspawnable_config(), &status).await;
+    assert!(matches!(exit, Err(SessionExit::StartupFailed)));
+    assert_eq!(status.read().await.state, WorkerState::Failed);
+}
+
+#[tokio::test]
+async fn a_failed_engine_spawn_counts_the_active_request_as_failed() {
+    let status = RwLock::new(WorkerStatus::default());
+    status.write().await.metrics.start();
+    let exit = spawn_engine_with(&unspawnable_config(), &status).await;
+    assert!(matches!(exit, Err(SessionExit::StartupFailed)));
+    assert_eq!(status.read().await.metrics.failed_or_interrupted, 1);
+}
+
+#[tokio::test]
+async fn a_failed_gpu_admission_marks_the_worker_failed_before_any_spawn() {
+    use crate::cuda_memory::{Policy, Selection};
+    let mut config = fixture_config("lifecycle", 5);
+    config.cuda_memory = Some(Selection {
+        uuid: "GPU-00000000-0000-0000-0000-000000000000".to_owned(),
+        policy: Policy {
+            required_mib: 1,
+            reserve_mib: 0,
+        },
+    });
+    let status = RwLock::new(WorkerStatus::default());
+    let exit = spawn_engine_with(&config, &status).await;
     assert!(matches!(exit, Err(SessionExit::StartupFailed)));
     assert_eq!(status.read().await.state, WorkerState::Failed);
 }
