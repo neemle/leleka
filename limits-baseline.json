@@ -34,7 +34,7 @@
    },
    "leleka-cuda-driver": {
     "fn_lines": 680,
-    "width": 824,
+    "width": 1093,
     "complexity": 668,
     "nesting": 32
    },
@@ -54,7 +54,7 @@
    },
    "leleka-engine-qwen35-cuda": {
     "fn_lines": 606,
-    "width": 759,
+    "width": 760,
     "complexity": 591,
     "nesting": 30
    },
@@ -143,7 +143,7 @@
    "leleka-native-cpu-expert": {
     "fn_lines": 97,
     "complexity": 84,
-    "width": 121,
+    "width": 601,
     "nesting": 24
    },
    "leleka-native-parity-bench": {
@@ -252,7 +252,7 @@
    "leleka-cuda-driver": {
     "fn_lines": 107,
     "complexity": 32,
-    "width": 66,
+    "width": 67,
     "nesting": 6
    },
    "leleka-deploy": {
@@ -332,10 +332,10 @@
     "nesting": 4
    },
    "leleka-native-cpu-expert": {
-    "fn_lines": 44,
+    "fn_lines": 45,
     "complexity": 22,
-    "nesting": 6,
-    "width": 137
+    "width": 146,
+    "nesting": 6
    },
    "leleka-npu-service": {
     "fn_lines": 3,

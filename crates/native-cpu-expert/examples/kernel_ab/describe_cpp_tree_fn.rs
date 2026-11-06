@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn describe_cpp_tree(d: &Json) -> String {
     let b = |k: &str| {
         d.get(k).map_or("?".to_owned(), |v| match v {

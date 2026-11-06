@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Reads one case input: length against the manifest and the limit, header decision, THEN the buffer, then sha256, FP16 headers and
 /// finite activations. Any failure names the file.
 pub(super) fn read_case_in(dir: &Path, c: &CaseEntry) -> Result<CaseIn, Refusal> {

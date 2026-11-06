@@ -4,12 +4,6 @@
 use super::*;
 use crate::ple_batch_ffi::{BatchArg as A, KernelArguments, KernelModule};
 
-const ENABLE: &str = "LELEKA_PREFILL_STAGE_GPU";
-
-struct Rng(u64);
-
-type Launch<'m> = (&'m KernelModule, usize, usize, u32, Vec<A>);
-
 #[test]
 #[ignore = "Root-only: needs a CUDA device"]
 fn gr_fused_guards_equal_the_separate_guard_kernels_bit_for_bit() {
@@ -443,3 +437,12 @@ use impl_rng::h;
 use impl_rng::run_all;
 #[allow(unused_imports)]
 use impl_rng::upload;
+
+#[path = "prefill_stage_gr_gpu/enable_types.rs"]
+mod enable_types;
+#[allow(unused_imports)]
+use enable_types::ENABLE;
+#[allow(unused_imports)]
+use enable_types::Launch;
+#[allow(unused_imports)]
+use enable_types::Rng;

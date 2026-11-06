@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Pure: decides from 64 header bytes and the file length, allocates nothing.
 pub(super) fn validate_in_header(h: &[u8; IN_HEADER], file_len: u64) -> Result<InHeader, String> {
     if le32(h, 0) != IN_MAGIC {

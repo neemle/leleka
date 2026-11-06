@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn run_regime(t: &mut Timed, spec: &RegimeSpec) -> Result<RegimeRun, String> {
     let mut next = 0usize;
     // warm-up (not recorded): tables and buffers, and for STREAMED one full pass over the copies so every page is resident

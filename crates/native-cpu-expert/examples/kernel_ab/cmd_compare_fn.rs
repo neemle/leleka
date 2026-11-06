@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn cmd_compare(dir: &Path, opts: &Options) -> Result<ExitCode, String> {
     let started = now_utc();
     let verified = match verify_dir(dir) {

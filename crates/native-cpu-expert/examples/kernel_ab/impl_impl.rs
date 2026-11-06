@@ -64,7 +64,11 @@ pub(super) fn cell_env(p: &Proc) -> Vec<(String, String)> {
 }
 
 /// A command whose environment is exactly: the parent's variables minus every STRATA_* / LELEKA_* one, plus the cell's variables.
-pub(super) fn scrubbed_command(program: &Path, parent_env: &[(OsString, OsString)], cell: &[(String, String)]) -> Command {
+pub(super) fn scrubbed_command(
+    program: &Path,
+    parent_env: &[(OsString, OsString)],
+    cell: &[(String, String)],
+) -> Command {
     let mut c = Command::new(program);
     c.env_clear();
     for (k, v) in parent_env {

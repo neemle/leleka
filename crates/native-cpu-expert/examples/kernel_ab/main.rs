@@ -49,401 +49,7 @@ use std::process::{Command, ExitCode};
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-const IN_MAGIC: u32 = 0x4942_414B;
-const OUT_MAGIC: u32 = 0x4F42_414B;
-const IN_HEADER: usize = 64;
-const OUT_HEADER: usize = 20;
-const H: usize = 2560;
-const FF: usize = 640;
-const MAX_ROWS: usize = 8;
-/// Largest legitimate file of the format is about 2.7 MB; anything above this is refused before any buffer is taken.
-const MAX_FILE_BYTES: u64 = 16 << 20;
-const MAX_MANIFEST_BYTES: u64 = 8 << 20;
-const MAX_CASES: usize = 1024;
-const TOLERANCE_METRIC: &str = "max_abs_error_over_max_abs_reference";
-/// Marker of every schema-required timing field this part does not measure (STRA-318 fills them): a text marker where the schema takes
-/// text, the smallest positive double (`5e-324`) where it takes a positive number, 1 where it takes a positive count.
-const NOT_MEASURED: &str = "NOT_MEASURED (filled by STRA-318, the alternation runner)";
-const TREES: [&str; 2] = ["avx512", "avx2"];
-
 thread_local! { static BUFFERS: Cell<usize> = const { Cell::new(0) }; }
-
-// ------------------------------------------------------------------------------------------------ formats
-
-/// (ggml id, format, block elements, block bytes, name) as `lib.rs kind()/block()`.
-const GATE_UP: [(i32, GateUpFormat, usize, usize, &str); 7] = [
-    (18, GateUpFormat::Iq3Xxs, 256, 98, "IQ3_XXS"),
-    (21, GateUpFormat::Iq3S, 256, 110, "IQ3_S"),
-    (22, GateUpFormat::Iq2S, 256, 82, "IQ2_S"),
-    (23, GateUpFormat::Iq4Xs, 256, 136, "IQ4_XS"),
-    (42, GateUpFormat::Q2_0, 64, 18, "Q2_0"),
-    (16, GateUpFormat::Iq2Xxs, 256, 66, "IQ2_XXS"),
-    (17, GateUpFormat::Iq2Xs, 256, 74, "IQ2_XS"),
-];
-const DOWN: [(i32, DownFormat, usize, usize, &str); 2] =
-    [(20, DownFormat::Iq4Nl, 32, 18, "IQ4_NL"), (42, DownFormat::Q2_0, 64, 18, "Q2_0")];
-
-// ------------------------------------------------------------------------------------------------ errors
-
-/// A refusal of the whole directory: names the file and says why. `incomplete` is the missing-manifest case.
-#[derive(Debug)]
-struct Refusal {
-    file: String,
-    reason: String,
-    incomplete: bool,
-}
-
-// ------------------------------------------------------------------------------------------------ JSON (read)
-
-#[derive(Debug, Clone, PartialEq)]
-enum Json {
-    Null,
-    Bool(bool),
-    Num(String),
-    Str(String),
-    Arr(Vec<Json>),
-    Obj(Vec<(String, Json)>),
-}
-
-struct Parser<'a> {
-    b: &'a [u8],
-    at: usize,
-}
-
-// ------------------------------------------------------------------------------------------------ KAB1 headers
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct InHeader {
-    gu: i32,
-    down: i32,
-    rows: usize,
-    gate: usize,
-    up: usize,
-    down_bytes: usize,
-}
-
-// ------------------------------------------------------------------------------------------------ manifest
-
-#[derive(Debug, Clone, PartialEq)]
-struct Tolerance {
-    value: f64,
-    basis: String,
-    basis_written_utc: String,
-}
-
-#[derive(Debug, Clone)]
-struct OutRef {
-    tree: &'static str,
-    name: String,
-    sha256: String,
-    bytes: u64,
-}
-
-#[derive(Debug, Clone)]
-struct CaseEntry {
-    id: String,
-    gu: i32,
-    down: i32,
-    rows: usize,
-    in_name: String,
-    in_sha256: String,
-    in_bytes: u64,
-    outs: Vec<OutRef>,
-    tolerance: Option<Tolerance>,
-}
-
-#[derive(Debug, Clone)]
-struct Provenance {
-    run_id: String,
-    engine_strata_pin: String,
-    compiler_id: String,
-    compiler_version: String,
-    target_triple: String,
-    reference_flags: String,
-    avx512_ok: Option<bool>,
-}
-
-#[derive(Debug)]
-struct Verified {
-    dir: PathBuf,
-    manifest_sha256: String,
-    provenance: Provenance,
-    cases: Vec<CaseEntry>,
-    file_count: usize,
-}
-
-type FileTable = Vec<(String, String, u64)>;
-
-// ------------------------------------------------------------------------------------------------ file readers
-
-#[derive(Debug)]
-struct CaseIn {
-    header: InHeader,
-    blob: Vec<u8>,
-}
-
-// ------------------------------------------------------------------------------------------------ compare
-
-#[derive(Debug, PartialEq)]
-struct Outcome {
-    compared: usize,
-    mismatches: usize,
-    differing_bits: usize,
-    max_abs_error: f64,
-    first_mismatch: Option<(usize, u32, u32)>,
-}
-
-struct RecordInput<'a> {
-    record_id: String,
-    created_utc: String,
-    run_started_utc: String,
-    machine_role: String,
-    cpu_model: String,
-    os: String,
-    ours_compiler: String,
-    ours_version: String,
-    ours_triple: String,
-    ours_flags: String,
-    tree: &'a str,
-    verified: &'a Verified,
-    case: &'a CaseEntry,
-    pin_cpu: usize,
-    sibling_idle: bool,
-    outcome: &'a Outcome,
-}
-
-struct Options {
-    out: Option<PathBuf>,
-    pin: usize,
-    machine_role: Option<String>,
-    trees: Vec<String>,
-    tree: Option<String>,
-    case: Option<String>,
-}
-
-// ------------------------------------------------------------------------------------------------ flags (time, alternate)
-
-struct Flags(Vec<(String, String)>);
-
-// ------------------------------------------------------------------------------------------------ clocks and host facts
-
-/// The 60 ms slice of `tq_cpu_parity.cpp:461` (`slice_ms = quick ? 40 : 60`), the same value `kab time` uses.
-const DEFAULT_SLICE_MS: f64 = 60.0;
-/// `tq_cpu_parity.cpp:303`: a slice whose calibrated clock moved by more than this fraction is dropped. Copied, not chosen here.
-const CLOCK_MOVED_FRACTION: f64 = 0.05;
-/// An SMT sibling busier than this fraction is not idle (the 5 percent rule of `sibling_idle`).
-const SIBLING_BUSY_LIMIT: f64 = 0.05;
-const ALIGN: usize = 4096;
-/// Cycles of one step of the calibration chain `x = (x * k) ^ (x >> 17)`: a 64-bit multiply (3 cycles on Intel Skylake to Golden Cove
-/// and AMD Zen 1 to 5) then an xor (1 cycle); the shift runs beside the multiply.
-const CHAIN_STEP_CYCLES: f64 = 4.0;
-const CLOCK_METHOD: &str = "chain of dependent steps x = (x * k) ^ (x >> 17), 4 cycles per step (3 multiply + 1 xor), 1000000 iterations of 4 steps, ghz = 4 * 4e6 / (elapsed ns); before and after every slice";
-
-struct Llc {
-    level: u32,
-    bytes: u64,
-    source: String,
-}
-
-// ------------------------------------------------------------------------------------------------ time (one fresh process)
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum RegimeSel {
-    Both,
-    Resident,
-    Streamed,
-}
-
-#[derive(Debug)]
-struct TimeArgs {
-    dir: PathBuf,
-    case: String,
-    slices: usize,
-    pin: usize,
-    out: PathBuf,
-    slice_ms: f64,
-    regime: RegimeSel,
-    llc_bytes: Option<u64>,
-}
-
-const TIME_FLAGS: [&str; 8] = ["run-dir", "case", "slices", "pin", "out", "slice-ms", "regime", "llc-bytes"];
-
-/// A buffer whose usable part starts on a 4096-byte boundary.
-struct Arena<T> {
-    buf: Vec<T>,
-    off: usize,
-}
-
-/// The timed call: one group of one expert through the crate's public pool, exactly as `compute_case` does it.
-struct Timed<'a> {
-    pool: DirectCpuPool,
-    gu: GateUpFormat,
-    down: DownFormat,
-    header: InHeader,
-    pairs: Vec<(usize, usize)>,
-    tokens: &'a [f32],
-    out: Vec<f32>,
-}
-
-struct Slice {
-    calls: u64,
-    wall_ns: u64,
-    ns_per_call: f64,
-    ghz_before: f64,
-    ghz_after: f64,
-    cycles_per_call: f64,
-    moved: bool,
-}
-
-/// Slices with their index within the regime.
-type Numbered = Vec<(usize, Slice)>;
-
-struct RegimeRun {
-    json: String,
-    kept: usize,
-    ok: bool,
-}
-
-struct RegimeSpec<'a> {
-    label: &'a str,
-    copies: Vec<&'a [u8]>,
-    expert_bytes: usize,
-    stride: usize,
-    llc: &'a Llc,
-    slices: usize,
-    slice_ms: f64,
-    pin: usize,
-    selfcheck: bool,
-}
-
-// ------------------------------------------------------------------------------------------------ alternate: cells, environment, schedule
-
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-enum Impl {
-    Cpp,
-    Rust,
-}
-
-/// One process of a round: an implementation, a tree and a replicate (`a` is the A/B process, `b` the A/A twin).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-struct Proc {
-    imp: Impl,
-    tree: &'static str,
-    rep: char,
-}
-
-const SCHEDULE_MAGIC: &str = "# KAB1-alt schedule v1";
-
-// ------------------------------------------------------------------------------------------------ alternate: reading a process's JSON
-
-#[derive(Debug, Clone)]
-struct RegimeStat {
-    copies_k: usize,
-    expert_bytes: usize,
-    llc_bytes: u64,
-    requested: usize,
-    dropped: usize,
-    median_ns: f64,
-    median_cycles: f64,
-    ns: Vec<f64>,
-    cycles: Vec<f64>,
-    max_drift: f64,
-    selfcheck: bool,
-}
-
-#[derive(Debug, Clone)]
-struct ProcOut {
-    proc: Proc,
-    regimes: BTreeMap<String, RegimeStat>,
-    ghz_start: f64,
-    ghz_end: f64,
-    /// None: unknown; Some(true): the sibling was idle (or there is none) under the 5 percent rule.
-    sibling_idle: Option<bool>,
-    final_unchanged: bool,
-    output_sha: Option<String>,
-    tree_text: String,
-    cpu_model: Option<String>,
-}
-
-/// What a process's JSON must say about the run that produced it.
-struct Expect<'a> {
-    manifest_sha: &'a str,
-    input_sha: &'a str,
-    case: &'a str,
-    pin: usize,
-}
-
-// ------------------------------------------------------------------------------------------------ alternate: round records
-
-struct Tool {
-    compiler: String,
-    version: String,
-    triple: String,
-    flags: String,
-}
-
-struct SideStat {
-    median: f64,
-    p05: f64,
-    p95: f64,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Kind {
-    Ab,
-    AaCpp,
-    AaRust,
-}
-
-/// Everything a round record needs that does not change within a batch.
-struct BatchCtx<'a> {
-    verified: &'a Verified,
-    case: &'a CaseEntry,
-    pin: usize,
-    machine_role: String,
-    os: String,
-    cpu_model: String,
-    started_utc: String,
-    rust_tool: Tool,
-    batch: u32,
-    /// Equality of our tree against the C++ reference per tree, from the equality phase.
-    equality: &'a BTreeMap<&'static str, Outcome>,
-}
-
-// ------------------------------------------------------------------------------------------------ alternate: the runner
-
-const ALT_FLAGS: [&str; 13] = [
-    "run-dir",
-    "case",
-    "rounds",
-    "batch",
-    "pin",
-    "schedule",
-    "seed",
-    "out",
-    "slices",
-    "slice-ms",
-    "llc-bytes",
-    "machine-role",
-    "kab",
-];
-
-#[derive(Debug)]
-struct AltArgs {
-    dir: PathBuf,
-    case: String,
-    rounds: u32,
-    batch: u32,
-    pin: usize,
-    schedule: PathBuf,
-    seed: u64,
-    out: Option<PathBuf>,
-    slices: usize,
-    slice_ms: Option<f64>,
-    llc_bytes: Option<u64>,
-    machine_role: Option<String>,
-    kab: Option<PathBuf>,
-}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -1458,151 +1064,155 @@ mod tests {
 
 mod gate_up_row_fn;
 #[allow(unused_imports)]
-use gate_up_row_fn::gate_up_row;
+use gate_up_row_fn::civil_from_days;
 #[allow(unused_imports)]
 use gate_up_row_fn::down_row;
+#[allow(unused_imports)]
+use gate_up_row_fn::gate_up_row;
+#[allow(unused_imports)]
+use gate_up_row_fn::is_hex;
+#[allow(unused_imports)]
+use gate_up_row_fn::is_utc;
+#[allow(unused_imports)]
+use gate_up_row_fn::le32;
+#[allow(unused_imports)]
+use gate_up_row_fn::now_utc;
 #[allow(unused_imports)]
 use gate_up_row_fn::sha_hex;
 #[allow(unused_imports)]
 use gate_up_row_fn::take_buffer;
 #[allow(unused_imports)]
-use gate_up_row_fn::words_le;
-#[allow(unused_imports)]
-use gate_up_row_fn::le32;
-#[allow(unused_imports)]
-use gate_up_row_fn::civil_from_days;
-#[allow(unused_imports)]
 use gate_up_row_fn::utc_of;
 #[allow(unused_imports)]
-use gate_up_row_fn::now_utc;
-#[allow(unused_imports)]
-use gate_up_row_fn::is_utc;
-#[allow(unused_imports)]
-use gate_up_row_fn::is_hex;
-#[allow(unused_imports)]
 use gate_up_row_fn::valid_id;
+#[allow(unused_imports)]
+use gate_up_row_fn::words_le;
 mod impl_parser;
 #[allow(unused_imports)]
 use impl_parser::parse_json;
 mod validate_in_header_fn;
 #[allow(unused_imports)]
-use validate_in_header_fn::validate_in_header;
-#[allow(unused_imports)]
-use validate_in_header_fn::validate_out_header;
+use validate_in_header_fn::case_files;
 #[allow(unused_imports)]
 use validate_in_header_fn::fp16_finite;
 #[allow(unused_imports)]
 use validate_in_header_fn::parse_manifest;
 #[allow(unused_imports)]
-use validate_in_header_fn::case_files;
+use validate_in_header_fn::validate_in_header;
+#[allow(unused_imports)]
+use validate_in_header_fn::validate_out_header;
 mod read_case_in_fn;
-#[allow(unused_imports)]
-use read_case_in_fn::read_case_in;
-#[allow(unused_imports)]
-use read_case_in_fn::read_out;
-#[allow(unused_imports)]
-use read_case_in_fn::read_manifest;
-#[allow(unused_imports)]
-use read_case_in_fn::verify_dir;
 #[allow(unused_imports)]
 use read_case_in_fn::compare_bits;
 #[allow(unused_imports)]
 use read_case_in_fn::jstr;
 #[allow(unused_imports)]
+use read_case_in_fn::read_case_in;
+#[allow(unused_imports)]
+use read_case_in_fn::read_manifest;
+#[allow(unused_imports)]
+use read_case_in_fn::read_out;
+#[allow(unused_imports)]
 use read_case_in_fn::record_json;
+#[allow(unused_imports)]
+use read_case_in_fn::verify_dir;
 mod write_out_fn;
-#[allow(unused_imports)]
-use write_out_fn::write_out;
-#[allow(unused_imports)]
-use write_out_fn::compute_case;
-#[allow(unused_imports)]
-use write_out_fn::family_of;
 #[allow(unused_imports)]
 use write_out_fn::cmd_run_tree;
 #[allow(unused_imports)]
-use write_out_fn::sibling_idle;
-#[allow(unused_imports)]
-use write_out_fn::rustc_info;
-#[allow(unused_imports)]
-use write_out_fn::host_os;
+use write_out_fn::compute_case;
 #[allow(unused_imports)]
 use write_out_fn::cpu_model_of;
 #[allow(unused_imports)]
+use write_out_fn::family_of;
+#[allow(unused_imports)]
+use write_out_fn::host_os;
+#[allow(unused_imports)]
 use write_out_fn::parse_options;
+#[allow(unused_imports)]
+use write_out_fn::rustc_info;
+#[allow(unused_imports)]
+use write_out_fn::sibling_idle;
+#[allow(unused_imports)]
+use write_out_fn::write_out;
 mod cmd_compare_fn;
 #[allow(unused_imports)]
 use cmd_compare_fn::cmd_compare;
 #[allow(unused_imports)]
-use cmd_compare_fn::mono_ns;
-#[allow(unused_imports)]
 use cmd_compare_fn::core_ghz;
-#[allow(unused_imports)]
-use cmd_compare_fn::median_of;
-#[allow(unused_imports)]
-use cmd_compare_fn::percentile_of;
 #[allow(unused_imports)]
 use cmd_compare_fn::jnum;
 #[allow(unused_imports)]
-use cmd_compare_fn::read_text;
+use cmd_compare_fn::median_of;
+#[allow(unused_imports)]
+use cmd_compare_fn::mono_ns;
 #[allow(unused_imports)]
 use cmd_compare_fn::parse_cpu_list;
 #[allow(unused_imports)]
 use cmd_compare_fn::parse_size;
+#[allow(unused_imports)]
+use cmd_compare_fn::percentile_of;
+#[allow(unused_imports)]
+use cmd_compare_fn::read_text;
 mod llc_of_cpu_fn;
-#[allow(unused_imports)]
-use llc_of_cpu_fn::llc_of_cpu;
-#[allow(unused_imports)]
-use llc_of_cpu_fn::proc_stat_cpu;
 #[allow(unused_imports)]
 use llc_of_cpu_fn::busy_fraction;
 #[allow(unused_imports)]
 use llc_of_cpu_fn::current_cpu;
 #[allow(unused_imports)]
-use llc_of_cpu_fn::observed_threads;
-#[allow(unused_imports)]
 use llc_of_cpu_fn::is_managed_name;
-#[allow(unused_imports)]
-use llc_of_cpu_fn::managed_env_now;
 #[allow(unused_imports)]
 use llc_of_cpu_fn::json_env;
 #[allow(unused_imports)]
+use llc_of_cpu_fn::llc_of_cpu;
+#[allow(unused_imports)]
+use llc_of_cpu_fn::managed_env_now;
+#[allow(unused_imports)]
+use llc_of_cpu_fn::observed_threads;
+#[allow(unused_imports)]
 use llc_of_cpu_fn::parse_time_args;
 #[allow(unused_imports)]
-use llc_of_cpu_fn::time_slice;
+use llc_of_cpu_fn::proc_stat_cpu;
 #[allow(unused_imports)]
 use llc_of_cpu_fn::slice_json;
+#[allow(unused_imports)]
+use llc_of_cpu_fn::time_slice;
 mod run_regime_fn;
 #[allow(unused_imports)]
-use run_regime_fn::run_regime;
-#[allow(unused_imports)]
 use run_regime_fn::f32_bits_sha;
+#[allow(unused_imports)]
+use run_regime_fn::run_regime;
 mod cmd_time_fn;
 #[allow(unused_imports)]
 use cmd_time_fn::cmd_time;
 mod impl_impl;
 #[allow(unused_imports)]
-use impl_impl::procs_for;
-#[allow(unused_imports)]
 use impl_impl::cell_env;
-#[allow(unused_imports)]
-use impl_impl::scrubbed_command;
-#[allow(unused_imports)]
-use impl_impl::run_cell;
-#[allow(unused_imports)]
-use impl_impl::splitmix;
-#[allow(unused_imports)]
-use impl_impl::make_schedule;
-#[allow(unused_imports)]
-use impl_impl::schedule_text;
-#[allow(unused_imports)]
-use impl_impl::parse_schedule;
 #[allow(unused_imports)]
 use impl_impl::inside_git_checkout;
 #[allow(unused_imports)]
+use impl_impl::make_schedule;
+#[allow(unused_imports)]
 use impl_impl::parse_regime;
+#[allow(unused_imports)]
+use impl_impl::parse_schedule;
+#[allow(unused_imports)]
+use impl_impl::procs_for;
+#[allow(unused_imports)]
+use impl_impl::run_cell;
+#[allow(unused_imports)]
+use impl_impl::schedule_text;
+#[allow(unused_imports)]
+use impl_impl::scrubbed_command;
+#[allow(unused_imports)]
+use impl_impl::splitmix;
 mod describe_cpp_tree_fn;
 #[allow(unused_imports)]
+use describe_cpp_tree_fn::aa_outcome;
+#[allow(unused_imports)]
 use describe_cpp_tree_fn::describe_cpp_tree;
+#[allow(unused_imports)]
+use describe_cpp_tree_fn::equality_block;
 #[allow(unused_imports)]
 use describe_cpp_tree_fn::parse_proc_json;
 #[allow(unused_imports)]
@@ -1611,25 +1221,140 @@ use describe_cpp_tree_fn::side_stat;
 use describe_cpp_tree_fn::stat_json;
 #[allow(unused_imports)]
 use describe_cpp_tree_fn::tool_json;
-#[allow(unused_imports)]
-use describe_cpp_tree_fn::equality_block;
-#[allow(unused_imports)]
-use describe_cpp_tree_fn::aa_outcome;
 mod round_records_fn;
 #[allow(unused_imports)]
-use round_records_fn::round_records;
-#[allow(unused_imports)]
 use round_records_fn::aa_equality_block;
-#[allow(unused_imports)]
-use round_records_fn::parse_alt_args;
 #[allow(unused_imports)]
 use round_records_fn::create_new_file;
 #[allow(unused_imports)]
 use round_records_fn::file_sha;
 #[allow(unused_imports)]
 use round_records_fn::ours_flags;
+#[allow(unused_imports)]
+use round_records_fn::parse_alt_args;
+#[allow(unused_imports)]
+use round_records_fn::round_records;
 mod cmd_alternate_fn;
 #[allow(unused_imports)]
 use cmd_alternate_fn::cmd_alternate;
 #[allow(unused_imports)]
 use cmd_alternate_fn::usage;
+
+mod in_magic_types;
+#[allow(unused_imports)]
+use in_magic_types::ALIGN;
+#[allow(unused_imports)]
+use in_magic_types::CHAIN_STEP_CYCLES;
+#[allow(unused_imports)]
+use in_magic_types::CLOCK_METHOD;
+#[allow(unused_imports)]
+use in_magic_types::CLOCK_MOVED_FRACTION;
+#[allow(unused_imports)]
+use in_magic_types::CaseEntry;
+#[allow(unused_imports)]
+use in_magic_types::CaseIn;
+#[allow(unused_imports)]
+use in_magic_types::DEFAULT_SLICE_MS;
+#[allow(unused_imports)]
+use in_magic_types::DOWN;
+#[allow(unused_imports)]
+use in_magic_types::FF;
+#[allow(unused_imports)]
+use in_magic_types::FileTable;
+#[allow(unused_imports)]
+use in_magic_types::Flags;
+#[allow(unused_imports)]
+use in_magic_types::GATE_UP;
+#[allow(unused_imports)]
+use in_magic_types::H;
+#[allow(unused_imports)]
+use in_magic_types::IN_HEADER;
+#[allow(unused_imports)]
+use in_magic_types::IN_MAGIC;
+#[allow(unused_imports)]
+use in_magic_types::InHeader;
+#[allow(unused_imports)]
+use in_magic_types::Json;
+#[allow(unused_imports)]
+use in_magic_types::Llc;
+#[allow(unused_imports)]
+use in_magic_types::MAX_CASES;
+#[allow(unused_imports)]
+use in_magic_types::MAX_FILE_BYTES;
+#[allow(unused_imports)]
+use in_magic_types::MAX_MANIFEST_BYTES;
+#[allow(unused_imports)]
+use in_magic_types::MAX_ROWS;
+#[allow(unused_imports)]
+use in_magic_types::NOT_MEASURED;
+#[allow(unused_imports)]
+use in_magic_types::OUT_HEADER;
+#[allow(unused_imports)]
+use in_magic_types::OUT_MAGIC;
+#[allow(unused_imports)]
+use in_magic_types::Options;
+#[allow(unused_imports)]
+use in_magic_types::OutRef;
+#[allow(unused_imports)]
+use in_magic_types::Outcome;
+#[allow(unused_imports)]
+use in_magic_types::Parser;
+#[allow(unused_imports)]
+use in_magic_types::Provenance;
+#[allow(unused_imports)]
+use in_magic_types::RecordInput;
+#[allow(unused_imports)]
+use in_magic_types::Refusal;
+#[allow(unused_imports)]
+use in_magic_types::RegimeSel;
+#[allow(unused_imports)]
+use in_magic_types::SIBLING_BUSY_LIMIT;
+#[allow(unused_imports)]
+use in_magic_types::TOLERANCE_METRIC;
+#[allow(unused_imports)]
+use in_magic_types::TREES;
+#[allow(unused_imports)]
+use in_magic_types::Tolerance;
+#[allow(unused_imports)]
+use in_magic_types::Verified;
+mod time_args_types;
+#[allow(unused_imports)]
+use time_args_types::ALT_FLAGS;
+#[allow(unused_imports)]
+use time_args_types::AltArgs;
+#[allow(unused_imports)]
+use time_args_types::Arena;
+#[allow(unused_imports)]
+use time_args_types::BatchCtx;
+#[allow(unused_imports)]
+use time_args_types::Expect;
+#[allow(unused_imports)]
+use time_args_types::Impl;
+#[allow(unused_imports)]
+use time_args_types::Kind;
+#[allow(unused_imports)]
+use time_args_types::Numbered;
+#[allow(unused_imports)]
+use time_args_types::Proc;
+#[allow(unused_imports)]
+use time_args_types::ProcOut;
+#[allow(unused_imports)]
+use time_args_types::RegimeRun;
+#[allow(unused_imports)]
+use time_args_types::RegimeSpec;
+#[allow(unused_imports)]
+use time_args_types::RegimeStat;
+#[allow(unused_imports)]
+use time_args_types::SCHEDULE_MAGIC;
+#[allow(unused_imports)]
+use time_args_types::SideStat;
+#[allow(unused_imports)]
+use time_args_types::Slice;
+#[allow(unused_imports)]
+use time_args_types::TIME_FLAGS;
+#[allow(unused_imports)]
+use time_args_types::TimeArgs;
+#[allow(unused_imports)]
+use time_args_types::Timed;
+#[allow(unused_imports)]
+use time_args_types::Tool;

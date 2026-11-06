@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 // ------------------------------------------------------------------------------------------------ run-tree (one fresh process)
 
 pub(super) fn write_out(path: &Path, rows: usize, tree: &str, values: &[f32]) -> Result<(), String> {
@@ -50,7 +49,13 @@ pub(super) fn family_of(report: &[String]) -> Option<&'static str> {
         .map(|l| if l.starts_with("cpu: process kernel family AVX-512") { "avx512" } else { "avx2" })
 }
 
-pub(super) fn cmd_run_tree(dir: &Path, tree: &str, out: &Path, pin: usize, only_case: Option<&str>) -> Result<ExitCode, String> {
+pub(super) fn cmd_run_tree(
+    dir: &Path,
+    tree: &str,
+    out: &Path,
+    pin: usize,
+    only_case: Option<&str>,
+) -> Result<ExitCode, String> {
     let verified = verify_dir(dir).map_err(|e| e.to_string())?;
     let previous = rust_topology::pin_current_thread(pin as i32);
     if previous < 0 {

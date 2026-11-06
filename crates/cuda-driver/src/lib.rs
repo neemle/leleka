@@ -21,12 +21,6 @@ macro_rules! bringup_trace {
 }
 pub(crate) use bringup_trace;
 
-/// Bring-up: with `LELEKA_BRINGUP_TRACE` and `LELEKA_CUDA_TRACE_SYNC` set (Windows), every kernel launched while a guard
-/// is alive is followed by a `cuStreamSynchronize`, so a device fault is named by the launch that caused it (the
-/// non-blocking replacement of `CUDA_LAUNCH_BLOCKING`, scoped to the prompt forward because the decode windows would
-/// deadlock). Elsewhere the guard does nothing.
-pub struct PromptSyncTrace(());
-
 use std::{
     cell::{Cell, RefCell},
     fmt,
@@ -170,275 +164,6 @@ mod original_prefill_schedule_crosscheck;
 #[cfg(all(test, windows, feature = "cuda-driver", target_pointer_width = "64"))]
 #[path = "mapped_file_dma_stress_gpu.rs"]
 mod mapped_file_dma_stress_gpu;
-
-/// Errors retain CUDA operation names/codes and any subsequent cleanup errors.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Error {
-    Disabled,
-    UnsupportedPlatform,
-    LibraryUnavailable,
-    MissingSymbol(&'static str),
-    InvalidDriverValue(&'static str),
-    Driver {
-        operation: &'static str,
-        code: i32,
-    },
-    ContextMismatch,
-    InvalidVectorShape,
-    InvalidMatvecShape,
-    InvalidQ5KProjectionShape,
-    InvalidQ6KProjectionShape,
-    InvalidQ8Activation,
-    NonFiniteMmqOutput(&'static str),
-    UnsupportedProjection,
-    UnsupportedQwenOperation,
-    InvalidQwenShape,
-    InvalidBf16ProjectionShape,
-    InvalidProjectionShape,
-    OutputAliasesInput,
-    InvalidOrdinal,
-    InvalidSize,
-    BudgetExceeded,
-    ShapeMismatch {
-        expected: usize,
-        actual: usize,
-    },
-    HostAllocation,
-    ContextPoisoned,
-    UnexpectedContext,
-    /// A verifier graph did not fit in device memory when it was instantiated (upstream a8c1d4b7). The context is intact and the
-    /// verifier holds the windows recorded before it: `window` is the T of the window graph that did not fit, 0 for the commit
-    /// graph (recorded after every window). A caller can record again with fewer windows.
-    GraphOutOfMemory {
-        window: usize,
-    },
-    Multiple {
-        primary: Box<Error>,
-        secondary: Box<Error>,
-    },
-}
-pub type Result<T> = std::result::Result<T, Error>;
-
-/// Exact whole row-major BF16 matrix and one unchanged F32 input vector.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Bf16ProjectionShape {
-    pub rows: usize,
-    pub columns: usize,
-}
-
-/// A loaded fixed ABI. No resources can be sent or shared between threads.
-pub struct Driver {
-    api: Rc<ffi::Api>,
-    version: i32,
-}
-
-/// A device selected through its owner driver, without a public raw handle.
-pub struct Device<'driver> {
-    driver: &'driver Driver,
-    handle: i32,
-    ordinal: i32,
-}
-
-/// A private context with a budget for actual live allocations.
-
-/// Bring-up diagnostic: a `Cell<bool>` that prints the stack of the first `set(true)` when LELEKA_TRACE_POISON is set.
-pub(crate) struct PoisonCell(Cell<bool>);
-
-pub struct Context<'driver> {
-    driver: &'driver Driver,
-    handle: Option<ffi::ContextHandle>,
-    /// Ordinal given to `Driver::device`: the `cudaGetDevice` answer for work
-    /// issued under this context (MtpDrafter records it at load).
-    ordinal: i32,
-    budget: usize,
-    allocated: Cell<usize>,
-    poisoned: PoisonCell,
-    vector_add_kernel: Cell<Option<FixedKernel>>,
-    matvec_kernel: Cell<Option<FixedKernel>>,
-    q5_k_kernel: Cell<Option<FixedPairKernels>>,
-    q6_k_kernel: Cell<Option<FixedPairKernels>>,
-    common_quantizer: Cell<Option<FixedKernel>>,
-    grouped_iq3: Cell<Option<FixedKernel>>,
-    grouped_iq2: Cell<Option<FixedKernel>>,
-    grouped_iq3_s: Cell<Option<FixedKernel>>,
-    grouped_iq4_xs: Cell<Option<FixedKernel>>,
-    grouped_iq3_s_nc4: Cell<Option<FixedKernel>>,
-    grouped_iq4_xs_nc4: Cell<Option<FixedKernel>>,
-    grouped_swiglu: Cell<Option<FixedKernel>>,
-    grouped_down_iq4: Cell<Option<FixedKernel>>,
-    grouped_down_q2: Cell<Option<FixedKernel>>,
-    gr_read_guard_kernel: Cell<Option<FixedKernel>>,
-    projection_kernels: [Cell<Option<ProjectionKernels>>; 8],
-    qwen_kernels: qwen_dispatch::Cache,
-    kar_levels: Cell<Option<kar_decode_levels::KarLevelsKernels>>,
-    experimental: [Cell<Option<experimental::LoadedProgram>>; 6],
-    /// Sealed verify-window modules loaded under this context, shared by every verifier bank created later
-    /// (the serve path assembles one per request) and unloaded with the context.
-    window_modules: RefCell<Vec<(&'static str, Rc<original_verify::abi::Module>, Vec<&'static str>)>>,
-    /// Buffers released while a prompt chunk's expert copies are in flight (cuMemFree synchronizes the whole
-    /// device and would wait for every queued copy): freed by `flush_deferred_frees`. They stay charged.
-    deferred_frees: RefCell<Vec<(ffi::BufferHandle, usize)>>,
-}
-#[derive(Clone, Copy)]
-struct FixedKernel {
-    module: ffi::ModuleHandle,
-    function: ffi::FunctionHandle,
-}
-#[derive(Clone, Copy)]
-struct FixedPairKernels {
-    module: ffi::ModuleHandle,
-    quantize: ffi::FunctionHandle,
-    project: ffi::FunctionHandle,
-}
-
-// Closed selector: callers cannot choose executable bytes, names or geometry.
-#[derive(Clone, Copy)]
-enum FixedOperation {
-    VectorAdd,
-    GrReadFinite,
-    Matvec,
-    Q5K,
-    Q5KQuantize,
-    Q5KProject,
-    Q6K,
-    Q6KQuantize,
-    Q6KProject,
-    CommonQuantize,
-    GroupedIq3,
-    GroupedIq2,
-    GroupedIq3S,
-    GroupedIq4Xs,
-    GroupedIq3SNc4,
-    GroupedIq4XsNc4,
-    GroupedSwiglu,
-    GroupedDownIq4,
-    GroupedDownQ2,
-    Projection(ProjectionKind),
-}
-
-/// Closed ordinary packed matrix formats. No raw executable selector.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(non_camel_case_types)] // Canonical format spellings are the fixed public ABI.
-pub enum DenseFormat {
-    Q8_0,
-    Q4_K,
-    IQ4_NL,
-    IQ4_XS,
-}
-/// Closed preselected expert formats; output is unweighted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(non_camel_case_types)] // Canonical format spellings are the fixed public ABI.
-pub enum RoutedFormat {
-    IQ3_XXS,
-    IQ3_S,
-    IQ2_S,
-    IQ4_NL,
-    IQ4_XS,
-    Q2_0,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProjectionKind {
-    Dense(DenseFormat),
-    Routed(RoutedFormat),
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ProjectionSpec {
-    pub kind: ProjectionKind,
-    pub rows: usize,
-    pub columns: usize,
-}
-
-/// One synchronized native Q8_1 activation for fixed routed Gate/Up projections.
-/// The original activation stays immutably borrowed until this owner is closed.
-/// Callers must scope this owner to one layer/step, never a weight cache.
-pub struct RoutedGateUpQ8<'context> {
-    activation: &'context DeviceBuffer<'context>,
-    scratch: Option<DeviceBuffer<'context>>,
-}
-
-#[derive(Clone, Copy)]
-struct ProjectionKernels {
-    module: ffi::ModuleHandle,
-    dense: Option<ffi::FunctionHandle>,
-    routed: Option<ffi::FunctionHandle>,
-}
-#[derive(Debug, PartialEq, Eq)]
-struct ProjectionShape {
-    weight_bytes: usize,
-    activation_bytes: usize,
-    output_bytes: usize,
-    scratch_bytes: usize,
-    temporary_bytes: usize,
-    rows: u32,
-    columns: u32,
-    quant_grid: u32,
-    projection_grid: u32,
-}
-
-/// Exact one-column Q5_K matrix geometry: `rows × columns` packed weights.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Q5KProjectionShape {
-    pub rows: usize,
-    pub columns: usize,
-}
-
-/// Exact one-column Q6_K matrix geometry: `rows × columns` packed weights.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Q6KProjectionShape {
-    pub rows: usize,
-    pub columns: usize,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct Q5KShape {
-    weight_bytes: usize,
-    activation_bytes: usize,
-    output_bytes: usize,
-    scratch_bytes: usize,
-    rows: u32,
-    columns: u32,
-    quant_grid: u32,
-    projection_grid: u32,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct Q6KShape {
-    weight_bytes: usize,
-    activation_bytes: usize,
-    output_bytes: usize,
-    scratch_bytes: usize,
-    rows: u32,
-    columns: u32,
-    quant_grid: u32,
-    projection_grid: u32,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct MatvecShape {
-    matrix_bytes: usize,
-    vector_bytes: usize,
-    output_bytes: usize,
-    rows: u32,
-    columns: u32,
-    grid: u32,
-}
-
-/// Push/pop balance with fallible explicit finish and nonpanicking fallback.
-struct CurrentGuard<'context, 'driver> {
-    context: &'context Context<'driver>,
-    active: bool,
-}
-
-/// An exact nonempty byte allocation borrowing its owning context.
-pub struct DeviceBuffer<'context> {
-    context: &'context Context<'context>,
-    handle: Option<ffi::BufferHandle>,
-    bytes: usize,
-    _thread: PhantomData<Rc<()>>,
-    /// A non-owning alias of memory somebody else owns (a sub-range of a slab, mapped host memory): dropping or releasing it
-    /// frees nothing and is never charged to the context. Its owner must outlive every use.
-    borrowed: bool,
-}
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "moe_down_pack_gpu.rs"]
@@ -799,3 +524,56 @@ pub use impl_devicebuffer::chain_selects_mtp;
 )))]
 #[allow(unused_imports)]
 pub use impl_devicebuffer::set_chain_down_override;
+
+mod prompt_sync_trace_types;
+#[allow(unused_imports)]
+pub use prompt_sync_trace_types::Bf16ProjectionShape;
+#[allow(unused_imports)]
+pub use prompt_sync_trace_types::Context;
+#[allow(unused_imports)]
+pub use prompt_sync_trace_types::DenseFormat;
+#[allow(unused_imports)]
+pub use prompt_sync_trace_types::Device;
+#[allow(unused_imports)]
+pub use prompt_sync_trace_types::Driver;
+#[allow(unused_imports)]
+pub use prompt_sync_trace_types::Error;
+#[allow(unused_imports)]
+use prompt_sync_trace_types::FixedKernel;
+#[allow(unused_imports)]
+use prompt_sync_trace_types::FixedOperation;
+#[allow(unused_imports)]
+use prompt_sync_trace_types::FixedPairKernels;
+#[allow(unused_imports)]
+pub(crate) use prompt_sync_trace_types::PoisonCell;
+#[allow(unused_imports)]
+use prompt_sync_trace_types::ProjectionKernels;
+#[allow(unused_imports)]
+pub use prompt_sync_trace_types::ProjectionKind;
+#[allow(unused_imports)]
+use prompt_sync_trace_types::ProjectionShape;
+#[allow(unused_imports)]
+pub use prompt_sync_trace_types::ProjectionSpec;
+#[allow(unused_imports)]
+pub use prompt_sync_trace_types::PromptSyncTrace;
+#[allow(unused_imports)]
+pub use prompt_sync_trace_types::Q5KProjectionShape;
+#[allow(unused_imports)]
+pub use prompt_sync_trace_types::Q6KProjectionShape;
+#[allow(unused_imports)]
+pub use prompt_sync_trace_types::Result;
+#[allow(unused_imports)]
+pub use prompt_sync_trace_types::RoutedFormat;
+#[allow(unused_imports)]
+pub use prompt_sync_trace_types::RoutedGateUpQ8;
+mod q5_kshape_types;
+#[allow(unused_imports)]
+use q5_kshape_types::CurrentGuard;
+#[allow(unused_imports)]
+pub use q5_kshape_types::DeviceBuffer;
+#[allow(unused_imports)]
+use q5_kshape_types::MatvecShape;
+#[allow(unused_imports)]
+use q5_kshape_types::Q5KShape;
+#[allow(unused_imports)]
+use q5_kshape_types::Q6KShape;

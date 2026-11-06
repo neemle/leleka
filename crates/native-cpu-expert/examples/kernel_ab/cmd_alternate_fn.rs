@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn cmd_alternate(args: &[String]) -> Result<ExitCode, String> {
     let a = parse_alt_args(args)?;
     let started = now_utc();

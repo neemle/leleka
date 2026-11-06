@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Linux: the highest-level data or unified cache of `cpu` from sysfs. Elsewhere: None (the caller passes `--llc-bytes`).
 pub(super) fn llc_of_cpu(cpu: usize) -> Option<Llc> {
     let mut best: Option<Llc> = None;
