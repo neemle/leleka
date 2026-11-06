@@ -121,16 +121,8 @@ impl Inventory {
         let expert_used_count = gguf.get_u64(&format!("{architecture}.expert_used_count"));
         let mut notes = Vec::new();
 
-        let has_output_head = gguf.tensors.iter().any(|t| t.name == "output.weight");
         let (mut groups, bytes_by_type) = totals_by_group(gguf, expert_count, expert_used_count, &mut notes);
-        if !has_output_head {
-            count_tied_output_head(gguf, &mut groups, &mut notes);
-        }
-        if expert_count.is_none() && groups.contains_key(&Group::Experts) {
-            notes.push(format!(
-                "{architecture}.expert_count is missing: expert tensors are counted in full"
-            ));
-        }
+        note_head_and_experts(gguf, &architecture, expert_count, &mut groups, &mut notes);
         let resident_bytes = groups.values().map(|g| g.resident_bytes).sum();
         let per_token_bytes = groups.values().map(|g| g.per_token_bytes).sum();
         Ok(Self {
@@ -235,8 +227,27 @@ fn totals_by_group(
     (groups, bytes_by_type)
 }
 
+/// The corrections after the per-tensor sums: a tied output head, and experts counted in full.
+fn note_head_and_experts(
+    gguf: &Gguf,
+    architecture: &str,
+    expert_count: Option<u64>,
+    groups: &mut GroupMap,
+    notes: &mut Vec<String>,
+) {
+    let has_output_head = gguf.tensors.iter().any(|t| t.name == "output.weight");
+    if !has_output_head {
+        count_tied_output_head(gguf, groups, notes);
+    }
+    if expert_count.is_none() && groups.contains_key(&Group::Experts) {
+        notes.push(format!(
+            "{architecture}.expert_count is missing: expert tensors are counted in full"
+        ));
+    }
+}
+
 /// Tied embeddings: the token embedding doubles as the output head and is read in full.
-fn count_tied_output_head(gguf: &Gguf, groups: &mut BTreeMap<Group, GroupTotals>, notes: &mut Vec<String>) {
+fn count_tied_output_head(gguf: &Gguf, groups: &mut GroupMap, notes: &mut Vec<String>) {
     let embedding = gguf.tensors.iter().find(|t| classify(&t.name) == Group::Embedding);
     if let Some(embedding) = embedding {
         let row = row_bytes(embedding);

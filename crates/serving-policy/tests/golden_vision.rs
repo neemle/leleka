@@ -54,6 +54,23 @@ fn assert_placed(name: &str, case: &Value, positions: &Positions, want_table: &[
     assert_eq!(positions.images, want_keys, "{name}");
 }
 
+fn ids_of(case: &Value) -> Vec<i64> {
+    case["ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_i64().unwrap())
+        .collect()
+}
+
+/// A text request (or a leftover identity) only resets the table and reports no error.
+fn assert_text_request(name: &str, case: &Value, cells: usize, want_table: &[[i32; 3]], want_error: &str) {
+    let identity = case["mrope_identity"].as_bool().unwrap();
+    assert_eq!(want_table, identity_table(cells), "{name}");
+    assert_eq!(want_error, "", "{name}");
+    let _ = identity;
+}
+
 #[test]
 fn embeddings_and_positions_equal_the_engine_block() {
     let fixture: Value = serde_json::from_str(include_str!("fixtures/vision_oracle.json")).unwrap();
@@ -65,22 +82,14 @@ fn embeddings_and_positions_equal_the_engine_block() {
         let n_embd = case["n_embd"].as_i64().unwrap();
         let cells = case["cells"].as_u64().unwrap() as usize;
         let geni = case["geni"].as_bool().unwrap();
-        let identity = case["mrope_identity"].as_bool().unwrap();
-        let ids: Vec<i64> = case["ids"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_i64().unwrap())
-            .collect();
+        let ids = ids_of(case);
         let file = unhex(case["file_hex"].as_str().unwrap());
         let want_error = case["ve"].as_str().unwrap();
         let want_table = table_of(case);
 
         // A text request (or a leftover identity) runs the block only to reset the table.
         if !geni {
-            assert_eq!(want_table, identity_table(cells), "{name}");
-            assert_eq!(want_error, "", "{name}");
-            let _ = identity;
+            assert_text_request(name, case, cells, &want_table, want_error);
             ok += 1;
             continue;
         }
