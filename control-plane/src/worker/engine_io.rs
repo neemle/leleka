@@ -1,0 +1,79 @@
+//! Spawning the engine process and the one generation round trip bounded by its deadline.
+
+#[allow(unused_imports)]
+use super::*;
+
+pub(super) type EngineLines = tokio::io::Lines<BufReader<tokio::process::ChildStdout>>;
+
+/// `Err` when the supervisor is shutting down before the engine process exists.
+pub(super) async fn refuse_if_shutting_down(
+    status: &RwLock<WorkerStatus>,
+    shutdown: &watch::Receiver<bool>,
+) -> Result<(), SessionExit> {
+    if *shutdown.borrow() {
+        update(status, WorkerState::Stopping, None).await;
+        return Err(SessionExit::Stopped);
+    }
+    Ok(())
+}
+
+/// Spawn the engine process (GPU admission first); `Err` is the exit the session ends with.
+pub(super) async fn spawn_engine(
+    config: &WorkerConfig,
+    status: &RwLock<WorkerStatus>,
+    shutdown: &watch::Receiver<bool>,
+) -> Result<Child, SessionExit> {
+    refuse_if_shutting_down(status, shutdown).await?;
+    update(status, WorkerState::Starting, None).await;
+    let mut command = Command::new(&config.executable);
+    if let Some(selection) = &config.cuda_memory {
+        if let Err(error) = selection.recheck().await {
+            crate::elog!("GPU admission failed before worker spawn: {error}");
+            update(status, WorkerState::Failed, None).await;
+            return Err(SessionExit::StartupFailed);
+        }
+        command.env("CUDA_VISIBLE_DEVICES", &selection.uuid);
+    }
+    refuse_if_shutting_down(status, shutdown).await?;
+    let spawned = command
+        .arg("--serve")
+        .args(&config.args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .kill_on_drop(true)
+        .spawn();
+    spawned.map_err(|error| {
+        crate::elog!("failed to start Strata engine: {error}");
+        SessionExit::StartupFailed
+    })
+}
+
+/// Run one generation under the configured execution deadline; `true` when the deadline ended it.
+pub(super) async fn generate_within_deadline(
+    stdin: &mut Option<ChildStdin>,
+    lines: &mut EngineLines,
+    command: &mut GenerationCommand,
+    max_context: usize,
+    status: &RwLock<WorkerStatus>,
+    config: &WorkerConfig,
+) -> (bool, Result<(), String>) {
+    let generation = generate(
+        stdin,
+        lines,
+        command,
+        max_context,
+        status,
+        config.stall_timeout,
+    );
+    match config.generation_timeout {
+        Some(duration) => match timeout(duration, generation).await {
+            Ok(result) => (false, result),
+            Err(_) => (
+                true,
+                Err("generation exceeded configured execution deadline".to_owned()),
+            ),
+        },
+        None => (false, generation.await),
+    }
+}

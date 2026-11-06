@@ -88,16 +88,7 @@ fn split_plan(
         .iter()
         .try_fold(1u64, |n, d| n.checked_mul(*d))
         .ok_or("GGUF tensor row size overflow")?;
-    let alignment = geometry.block_elements.max(32);
-    let row_multiple = alignment / gcd(row_elements, alignment);
-    let max_rows = max_part_elements / row_elements;
-    let rows_per_part = max_rows / row_multiple * row_multiple;
-    if rows_per_part == 0 {
-        return Err(format!(
-            "{}: one GGUF row exceeds KAR-2 part limit",
-            tensor.name
-        ));
-    }
+    let rows_per_part = rows_per_part(tensor, row_elements, max_part_elements, geometry)?;
     let count = rows.div_ceil(rows_per_part);
     if count > 100_000 {
         return Err("KAR-2 part count exceeds tensor limit".into());
@@ -108,6 +99,37 @@ fn split_plan(
         rows_per_part,
         count,
     })
+}
+
+/// Whole rows per part: a multiple of the block alignment, under the element limit.
+fn rows_per_part(
+    tensor: &gguf::TensorInfo,
+    row_elements: u64,
+    max_part_elements: u64,
+    geometry: &Geometry,
+) -> Result<u64, String> {
+    let alignment = geometry.block_elements.max(32);
+    let row_multiple = alignment / gcd(row_elements, alignment);
+    let max_rows = max_part_elements / row_elements;
+    let rows_per_part = max_rows / row_multiple * row_multiple;
+    if rows_per_part == 0 {
+        return Err(format!(
+            "{}: one GGUF row exceeds KAR-2 part limit",
+            tensor.name
+        ));
+    }
+    Ok(rows_per_part)
+}
+
+/// The derived offset at which the last part must end.
+fn expected_derived_end(derived_offset: u64, geometry: &Geometry) -> Result<u64, String> {
+    let bytes = geometry
+        .elements
+        .checked_mul(4)
+        .ok_or("F32 byte count overflow")?;
+    derived_offset
+        .checked_add(bytes)
+        .ok_or_else(|| "F32 offset overflow".into())
 }
 
 fn split_layouts(
@@ -131,14 +153,7 @@ fn split_layouts(
             .ok_or("KAR part derived offset overflow")?;
         result.push(part);
     }
-    let expected_end = derived_offset
-        .checked_add(
-            geometry
-                .elements
-                .checked_mul(4)
-                .ok_or("F32 byte count overflow")?,
-        )
-        .ok_or("F32 offset overflow")?;
+    let expected_end = expected_derived_end(derived_offset, geometry)?;
     if source_cursor != tensor.bytes || derived_cursor != expected_end {
         return Err("KAR parts do not cover their GGUF tensor".into());
     }
@@ -165,10 +180,7 @@ fn part_layout(
     let derived_bytes = part_elements
         .checked_mul(4)
         .ok_or("KAR part F32 byte count overflow")?;
-    let mut dimensions = tensor.dimensions.clone();
-    *dimensions
-        .last_mut()
-        .ok_or("GGUF tensor has no dimensions")? = part_rows;
+    let dimensions = part_dimensions(tensor, part_rows)?;
     Ok(Layout {
         name: format!(
             "{}#strata-part-{:03}-of-{:03}",
@@ -182,4 +194,13 @@ fn part_layout(
         derived_offset: cursors.1,
         derived_bytes,
     })
+}
+
+/// The tensor's dimensions with the outermost one replaced by the part's row count.
+fn part_dimensions(tensor: &gguf::TensorInfo, part_rows: u64) -> Result<Vec<u64>, String> {
+    let mut dimensions = tensor.dimensions.clone();
+    *dimensions
+        .last_mut()
+        .ok_or("GGUF tensor has no dimensions")? = part_rows;
+    Ok(dimensions)
 }

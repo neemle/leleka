@@ -52,27 +52,32 @@ fn flag_values(args: &[String]) -> Result<Flags<'_>, String> {
     Ok(values)
 }
 
-fn loopback_status_url(values: &Flags<'_>) -> Result<Url, String> {
-    let mut url =
-        Url::parse(values.get("--url").ok_or(USAGE)?).map_err(|_| "invalid readiness URL")?;
-    let loopback = url
-        .host_str()
+fn is_loopback_host(url: &Url) -> bool {
+    url.host_str()
         .and_then(|host| {
             host.trim_start_matches('[')
                 .trim_end_matches(']')
                 .parse::<IpAddr>()
                 .ok()
         })
-        .is_some_and(|ip| ip.is_loopback());
-    if url.scheme() != "http"
-        || !loopback
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.path() != "/"
-        || url.query().is_some()
-        || url.fragment().is_some()
-        || url.port_or_known_default().is_none_or(|port| port == 0)
-    {
+        .is_some_and(|ip| ip.is_loopback())
+}
+
+fn is_plain_loopback_root(url: &Url) -> bool {
+    url.scheme() == "http"
+        && is_loopback_host(url)
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && !url.port_or_known_default().is_none_or(|port| port == 0)
+}
+
+fn loopback_status_url(values: &Flags<'_>) -> Result<Url, String> {
+    let mut url =
+        Url::parse(values.get("--url").ok_or(USAGE)?).map_err(|_| "invalid readiness URL")?;
+    if !is_plain_loopback_root(&url) {
         return Err(NOT_LOOPBACK.into());
     }
     url.set_path("/status");

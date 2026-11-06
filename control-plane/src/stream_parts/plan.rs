@@ -24,6 +24,13 @@ struct ParentHashes {
     f32: Sha256,
 }
 
+impl ParentHashes {
+    fn matches(self, original: &derived_mixed::TensorIdentity) -> bool {
+        self.source.finalize().as_slice() == original.source_sha256
+            && self.f32.finalize().as_slice() == original.f32_sha256
+    }
+}
+
 impl<'a> Planner<'a> {
     pub(super) fn new(
         identity: &'a derived_mixed::ShardedIdentity,
@@ -84,6 +91,21 @@ impl<'a> Planner<'a> {
             return Err("GGUF tensor differs from virtual source".into());
         }
         let layouts = self.tensor_layouts(tensor, original.derived_offset)?;
+        let parts = self.plan_parts(index, tensor, original, layouts, source)?;
+        self.result.push(parts);
+        self.number += 1;
+        Ok(())
+    }
+
+    /// The identities of one tensor's parts; split tensors are re-read and their hashes must add up.
+    fn plan_parts(
+        &mut self,
+        index: &gguf::TensorIndex,
+        tensor: &gguf::TensorInfo,
+        original: &derived_mixed::TensorIdentity,
+        layouts: Vec<Layout>,
+        source: &mut File,
+    ) -> Result<Vec<PartIdentity>, String> {
         let split = layouts.len() > 1;
         let mut parent = ParentHashes {
             source: Sha256::new(),
@@ -101,18 +123,13 @@ impl<'a> Planner<'a> {
             };
             parts.push(part_identity(tensor, part, hashes));
         }
-        if split
-            && (parent.source.finalize().as_slice() != original.source_sha256
-                || parent.f32.finalize().as_slice() != original.f32_sha256)
-        {
+        if split && !parent.matches(original) {
             return Err(format!(
                 "{}: KAR part hashes differ from source",
                 tensor.name
             ));
         }
-        self.result.push(parts);
-        self.number += 1;
-        Ok(())
+        Ok(parts)
     }
 
     /// The layouts under the part limit that applies to this tensor (the PLE tensor may have its own).
@@ -143,12 +160,7 @@ fn part_hashes(
     part: &Layout,
     parent: &mut ParentHashes,
 ) -> Result<([u8; 32], [u8; 32]), String> {
-    let absolute = index
-        .summary
-        .data_start
-        .checked_add(tensor.offset)
-        .and_then(|n| n.checked_add(part.source_byte_offset))
-        .ok_or("GGUF part offset overflow")?;
+    let absolute = part_offset(index, tensor, part)?;
     let mut source_hash = Sha256::new();
     let mut f32_hash = Sha256::new();
     let count = gguf_f32_stream::visit(
@@ -168,6 +180,19 @@ fn part_hashes(
         return Err("GGUF part derived byte count mismatch".into());
     }
     Ok((source_hash.finalize().into(), f32_hash.finalize().into()))
+}
+
+fn part_offset(
+    index: &gguf::TensorIndex,
+    tensor: &gguf::TensorInfo,
+    part: &Layout,
+) -> Result<u64, String> {
+    index
+        .summary
+        .data_start
+        .checked_add(tensor.offset)
+        .and_then(|n| n.checked_add(part.source_byte_offset))
+        .ok_or_else(|| "GGUF part offset overflow".into())
 }
 
 fn part_identity(

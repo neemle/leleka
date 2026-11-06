@@ -91,11 +91,7 @@ impl<'a> Switch<'a> {
         let to = &args["--to"];
         let new = catalog.profiles.get(to).ok_or("target profile absent")?;
         let auto = !args.contains_key("--from");
-        let auto_digests = if auto {
-            Some(validate_auto(catalog, new)?)
-        } else {
-            None
-        };
+        let auto_digests = auto.then(|| validate_auto(catalog, new)).transpose()?;
         let journal = open_journal(args, to, bytes)?;
         let discovered = if auto { discover(catalog).await? } else { None };
         let from = args
