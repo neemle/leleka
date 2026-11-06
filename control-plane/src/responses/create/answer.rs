@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::{ports::engine::SharedEngine, wire::Done};
+use leleka_gateway_domain::output::{OutputError, OutputEvent, ReadPlan, output_items};
 
 /// Hand the request to the engine and answer with the server-sent events of its tokens.
 pub(super) async fn submit_streaming(
@@ -132,29 +133,30 @@ fn detokenization_failed(status: StatusCode, message: &str) -> Response {
     )
 }
 
-/// The ids as reasoning, answer and tool calls, decoded off the async threads.
-async fn decode_output(
+/// The ids read as output events, off the async threads. A decode failure is a 502, so is a tool call that is not
+/// acceptable.
+async fn read_output(
     request: &CreateRequest,
     tokenizer: &SharedCodec,
     output_ids: Vec<u32>,
     finish: Finish,
-) -> Result<DecodedGeneration, Response> {
-    let tokenizer_for_decode = tokenizer.clone();
-    let thinking = reasoning_enabled(request, tokenizer.family());
-    let flat_tools = flat_tools(request);
-    let decoded = tokio::task::spawn_blocking(move || {
-        decode_generation_with(
-            tokenizer_for_decode.as_ref(),
-            &output_ids,
-            thinking,
-            finish,
-            &flat_tools,
-        )
+) -> Result<Vec<OutputEvent>, Response> {
+    let plan = at_end_plan(request, tokenizer.as_ref());
+    let tokenizer = tokenizer.clone();
+    let read = tokio::task::spawn_blocking(move || {
+        let mut decoder = tokenizer.output_decoder(ReadPlan::AtEnd(plan));
+        for id in &output_ids {
+            decoder.push(*id)?;
+        }
+        finish_output(&mut decoder, finish)
     })
     .await;
-    match decoded {
-        Ok(Ok(text)) => Ok(text),
-        Ok(Err(message)) => Err(detokenization_failed(StatusCode::BAD_GATEWAY, &message)),
+    match read {
+        Ok(Ok(events)) => Ok(events),
+        Ok(Err(OutputError::Decode(message))) => {
+            Err(detokenization_failed(StatusCode::BAD_GATEWAY, &message))
+        }
+        Ok(Err(OutputError::Parse(message))) => Err(tool_call_parse_failed(&message)),
         Err(error) => Err(detokenization_failed(
             StatusCode::INTERNAL_SERVER_ERROR,
             &error.to_string(),
@@ -162,33 +164,16 @@ async fn decode_output(
     }
 }
 
-/// The output items of the decoded generation; a parse failure is a 502 with the debug copy logged on request.
-fn output_items(
-    request: &CreateRequest,
-    output: DecodedGeneration,
-    id: &str,
-    finish: Finish,
-) -> Result<(Vec<OutputItem>, u64), Response> {
-    let debug_copy = debug_failed_output().then(|| {
-        format!(
-            "reasoning={:?} answer={:?}",
-            output.reasoning.as_ref().map(|(text, _)| text),
-            output.answer
-        )
-    });
-    decoded_items(request, output, id, finish != Finish::Length).map_err(|message| {
-        log_generation_failure(&message);
-        if let Some(text) = &debug_copy {
-            crate::elog!("failed output (STRATA_DEBUG_FAILED_OUTPUT): {text:?}");
-        }
-        api_error(
-            StatusCode::BAD_GATEWAY,
-            "server_error",
-            "tool_call_parse_failed",
-            None,
-            &message,
-        )
-    })
+/// A tool call the model wrote is not acceptable: a 502.
+fn tool_call_parse_failed(message: &str) -> Response {
+    log_generation_failure(message);
+    api_error(
+        StatusCode::BAD_GATEWAY,
+        "server_error",
+        "tool_call_parse_failed",
+        None,
+        message,
+    )
 }
 
 /// Remember the response unless the request asked not to.
@@ -259,14 +244,14 @@ pub(super) async fn finish_buffered(
     let done = terminal_done(events)?;
     let output_ids = generated_ids(events, tokenizer);
     let finish = done.finish;
-    let output = decode_output(request, tokenizer, output_ids, finish).await?;
+    let events = read_output(request, tokenizer, output_ids, finish).await?;
     let now = state.services.clock.unix_time();
     let id = format!(
         "resp_{:x}_{:x}",
         now.as_nanos(),
         NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed)
     );
-    let (items, reasoning_tokens) = output_items(request, output, &id, finish)?;
+    let (items, reasoning_tokens) = output_items(events, &id);
     let usage = response_usage(done, reasoning_tokens);
     let secs = now.as_secs();
     let trace = assemble_trace(

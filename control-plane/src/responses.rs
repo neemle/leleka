@@ -95,13 +95,13 @@ pub(crate) use stream::StreamEnv;
 use stream::*;
 mod tool_recovery;
 pub use tool_recovery::set_tool_call_recovery;
-#[cfg(test)]
-use tool_recovery::{decode_generation, parse_output_items};
 #[allow(unused_imports)]
 use tool_recovery::{
-    decode_generation_with, decoded_items, log_tool_notes, parse_output_items_after,
-    tool_call_recovery, tool_options,
+    at_end_plan, decode_generation_with, decoded_items, finish_output, log_tool_notes,
+    parse_output_items_after, tool_call_recovery, tool_options,
 };
+#[cfg(test)]
+use tool_recovery::{decode_generation, parse_output_items};
 
 // The pure part of the protocol lives in `leleka-gateway-domain`; the old paths stay.
 pub use leleka_gateway_domain::responses::{
