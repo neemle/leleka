@@ -442,3 +442,47 @@ became `pub(super)`. Functions that still miss the limits (30 lines, complexity 
 | `responses/intake.rs` | `expand_images`, `parse_request`, `count_input_tokens` | 62, 53, 34 | 2..5 | one step per function |
 | `responses/history.rs` | `StoredResponse::input_page` | 76 | 18 | cursor parsing, order and limit as helpers (nesting 6) |
 | `responses/history.rs` | `ResponseHistory::open`, `insert_with_limit` | 63, 55 | 19, 9 | snapshot decode and entry check as functions |
+
+## Limits gate and the legacy sites listed here (STRA-367)
+
+The limits of this page are enforced by `scripts/check-limits.py` (rules, measures, allowlist and census:
+`limits-gate.md`). The sites listed in the sections above and below are legacy that was moved verbatim: none of them
+is in `limits-allowlist.json` today, because the allowlist is empty on the default base (the tip of the integration
+branch) and the census total in `limits-baseline.json` already counts them. They become allowlist entries the moment a
+change touches or relocates them (`scripts/check-limits.py --allowlist-add --reason ... --owner STRA-338`), with the
+numbers below as the starting point. Measures are the gate's own (`?` and the boolean operators count, so complexity is
+higher than the hand counts above):
+
+| Gate key (path, name) | Lines | Complexity | Nesting | Wide lines | Listed in |
+| --- | --- | --- | --- | --- | --- |
+| `crates/leleka-runtime/src/backend/generate_mtp.rs` `generate_mtp_resume` | 250 | 70 | 4 | 0 | S5a |
+| `crates/leleka-runtime/src/backend/generate.rs` `Generation::prefill_chunk` | 91 | 24 | 3 | 0 | S5a |
+| `crates/leleka-runtime/src/backend/generate.rs` `generate` | 60 | 19 | 2 | 0 | S5a |
+| `crates/leleka-runtime/src/backend/generate.rs` `Generation::step` | 55 | 10 | 2 | 0 | S5a |
+| `crates/leleka-runtime/src/backend/generate.rs` `Generation::target_step` | 34 | 7 | 1 | 0 | S5a |
+| `crates/leleka-runtime/src/backend/spawn.rs` `spawn_backend_configured` | 100 | 11 | 1 | 0 | S5a |
+| `crates/leleka-runtime/src/backend/sources.rs` `verify_sources_parallel` | 42 | 1 | 3 | 0 | S5a |
+| `crates/leleka-runtime/src/backend/proxy.rs` `Backend for Proxy::start_generation` | 44 | 10 | 1 | 0 | S5a |
+| `crates/leleka-runtime/src/backend/validate.rs` `validate_handle` | 46 | 17 | 2 | 0 | S5a |
+| `control-plane/src/responses/create.rs` `create` | 391 | 35 | 2 | 5 | S21 |
+| `control-plane/src/responses/intake.rs` `prepare_input_tokens` | 99 | 9 | 2 | 0 | S21 |
+| `control-plane/src/responses/intake.rs` `expand_images` | 62 | 7 | 2 | 1 | S21 |
+| `control-plane/src/responses/intake.rs` `parse_request` | 53 | 6 | 1 | 0 | S21 |
+| `control-plane/src/responses/intake.rs` `count_input_tokens` | 34 | 4 | 2 | 0 | S21 |
+| `control-plane/src/responses/history.rs` `StoredResponse::input_page` | 76 | 21 | 6 | 0 | S21 |
+| `control-plane/src/responses/history.rs` `ResponseHistory::open` | 63 | 25 | 3 | 0 | S21 |
+| `control-plane/src/responses/history.rs` `ResponseHistory::insert_with_limit` | 55 | 12 | 2 | 0 | S21 |
+| `crates/gateway-domain/src/responses/render.rs` `render_request_with` | 385 | 93 | 6 | 4 | S21 |
+| `crates/gateway-domain/src/responses/trace.rs` `ResponseTrace::build_with_terminal` | 246 | 51 | 4 | 15 | S21 |
+| `crates/gateway-domain/src/responses/validate.rs` `CreateRequest::validate` | 159 | 51 | 3 | 0 | S21 |
+| `crates/gateway-domain/src/responses/harmony_conversation.rs` `conversation` | 142 | 42 | 5 | 0 | S21 |
+| `crates/gateway-domain/src/responses/tool_calls.rs` `decode_generation_noted` | 72 | 11 | 5 | 1 | S21 |
+| `crates/gateway-domain/src/responses/tool_calls.rs` `parse_output_items_with` | 35 | 6 | 1 | 0 | S21 |
+| `crates/gateway-domain/src/responses/effort.rs` `reasoning_effort` | 39 | 13 | 2 | 0 | S21 |
+| `crates/gateway-domain/src/messages/request.rs` `Request::into_responses` | 156 | 41 | 5 | 2 | S21 |
+| `crates/gateway-domain/src/messages/reply.rs` `message` | 22 | 11 | 6 | 1 | S21 |
+
+The wide lines the sections list (the `learned_main_lru` call of `load_moe_gates.rs`, the `*_EXECUTION` strings of
+`config.rs`) are covered, when a change touches them, by the `width` number of the entry of their function, or by the
+`<file>` entry when they are in a constant outside any function. `scripts/check-limits.py --report` prints the same
+measures for the worst functions of the whole tree.
