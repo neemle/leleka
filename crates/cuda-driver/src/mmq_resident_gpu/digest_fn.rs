@@ -38,59 +38,20 @@ impl Receipt {
         let bytes = read_regular(&root.join("ROOT-REFERENCE.tsv"), 64 * 1024);
         assert_eq!(digest(&bytes), expected, "ROOT manifest pin");
         let text = std::str::from_utf8(&bytes).unwrap();
-        let mut headers = BTreeMap::new();
-        let mut files = BTreeMap::new();
-        for line in text.lines() {
-            let fields: Vec<_> = line.split('\t').collect();
-            match fields.as_slice() {
-                ["file", name, length, sha] => {
-                    assert!(Path::new(name).components().all(|c| matches!(c, Component::Normal(_))));
-                    hex(sha);
-                    let bytes: usize = length.parse().unwrap();
-                    assert!(bytes > 0 && bytes <= 64 * 1024 * 1024);
-                    assert!(
-                        files.insert((*name).to_owned(), Pin { bytes, sha: (*sha).to_owned() }).is_none(),
-                        "duplicate file"
-                    );
-                }
-                [key, value] => {
-                    assert!(headers.insert(*key, *value).is_none(), "duplicate header");
-                }
-                _ => panic!("closed ROOT manifest record"),
-            }
-        }
-        assert_eq!(headers.len(), 6);
-        for (key, value) in [
-            ("schema", "stra169-mmq-reference-v1"),
-            ("upstream", UPSTREAM),
-            ("source_sha", SOURCE_SHA),
-            ("nvcc", "12.8.93"),
-            ("profile", "sm120-fastmath-adaptive-original-first"),
-            ("cases", "12"),
-        ] {
-            assert_eq!(headers.get(key).copied(), Some(value), "ROOT provenance {key}");
-        }
-        let mut allowed = vec![
-            "COMPLETE.json".to_owned(),
-            "original_mmq_oracle".to_owned(),
-            "ORACLE-SOURCE-MANIFEST.json".to_owned(),
-        ];
-        for kind in [18, 22, 20, 42] {
-            for tokens in [4, 16, 64] {
-                for name in CASE_FILES {
-                    allowed.push(format!("type{kind}-t{tokens}/{name}"));
-                }
-            }
-        }
-        allowed.sort();
-        assert_eq!(files.keys().cloned().collect::<Vec<_>>(), allowed, "exact 87 pinned files");
+        let (headers, files) = parse_manifest(text);
+        check_provenance(&headers);
+        check_pinned_file_set(&files);
         let receipt = Self { root, files };
-        for name in receipt.files.keys() {
-            let _ = receipt.read(name);
+        receipt.check_pinned_contents();
+        receipt
+    }
+    fn check_pinned_contents(&self) {
+        for name in self.files.keys() {
+            let _ = self.read(name);
         }
-        assert_eq!(digest(&receipt.read("ORACLE-SOURCE-MANIFEST.json")), SOURCE_SHA);
-        assert!(receipt.read("original_mmq_oracle").starts_with(b"\x7fELF"));
-        let complete = String::from_utf8(receipt.read("COMPLETE.json")).unwrap();
+        assert_eq!(digest(&self.read("ORACLE-SOURCE-MANIFEST.json")), SOURCE_SHA);
+        assert!(self.read("original_mmq_oracle").starts_with(b"\x7fELF"));
+        let complete = String::from_utf8(self.read("COMPLETE.json")).unwrap();
         for (key, value) in [
             ("schema", "1"),
             ("cases", "12"),
@@ -103,7 +64,6 @@ impl Receipt {
         }
         assert!(complete.contains("\"original_adaptive_streamk_primary\""));
         assert!(complete.contains("\"fixed_j64_streamk\""));
-        receipt
     }
     pub(super) fn read(&self, name: &str) -> Vec<u8> {
         let pin = self.files.get(name).expect("closed pinned fixture");
@@ -112,6 +72,54 @@ impl Receipt {
         assert_eq!(digest(&bytes), pin.sha, "fixture SHA {name}");
         bytes
     }
+}
+fn parse_manifest(text: &str) -> (BTreeMap<&str, &str>, BTreeMap<String, Pin>) {
+    let mut headers = BTreeMap::new();
+    let mut files = BTreeMap::new();
+    for line in text.lines() {
+        let fields: Vec<_> = line.split('\t').collect();
+        match fields.as_slice() {
+            ["file", name, length, sha] => pin_file(&mut files, name, length, sha),
+            [key, value] => {
+                assert!(headers.insert(*key, *value).is_none(), "duplicate header");
+            }
+            _ => panic!("closed ROOT manifest record"),
+        }
+    }
+    (headers, files)
+}
+fn pin_file(files: &mut BTreeMap<String, Pin>, name: &str, length: &str, sha: &str) {
+    assert!(Path::new(name).components().all(|c| matches!(c, Component::Normal(_))));
+    hex(sha);
+    let bytes: usize = length.parse().unwrap();
+    assert!(bytes > 0 && bytes <= 64 * 1024 * 1024);
+    assert!(files.insert(name.to_owned(), Pin { bytes, sha: sha.to_owned() }).is_none(), "duplicate file");
+}
+fn check_provenance(headers: &BTreeMap<&str, &str>) {
+    assert_eq!(headers.len(), 6);
+    for (key, value) in [
+        ("schema", "stra169-mmq-reference-v1"),
+        ("upstream", UPSTREAM),
+        ("source_sha", SOURCE_SHA),
+        ("nvcc", "12.8.93"),
+        ("profile", "sm120-fastmath-adaptive-original-first"),
+        ("cases", "12"),
+    ] {
+        assert_eq!(headers.get(key).copied(), Some(value), "ROOT provenance {key}");
+    }
+}
+fn check_pinned_file_set(files: &BTreeMap<String, Pin>) {
+    let mut allowed =
+        vec!["COMPLETE.json".to_owned(), "original_mmq_oracle".to_owned(), "ORACLE-SOURCE-MANIFEST.json".to_owned()];
+    for kind in [18, 22, 20, 42] {
+        for tokens in [4, 16, 64] {
+            for name in CASE_FILES {
+                allowed.push(format!("type{kind}-t{tokens}/{name}"));
+            }
+        }
+    }
+    allowed.sort();
+    assert_eq!(files.keys().cloned().collect::<Vec<_>>(), allowed, "exact 87 pinned files");
 }
 pub(super) fn field<'a>(json: &'a str, key: &str) -> &'a str {
     let needle = format!("\"{key}\":");
