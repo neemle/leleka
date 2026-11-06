@@ -8,22 +8,18 @@ pub(super) async fn submit_streaming(
     state: &AppState,
     engine: &SharedEngine,
     request: CreateRequest,
-    tokenizer: &Arc<dyn TextCodec>,
+    tokenizer: &SharedCodec,
     generate: Generate,
 ) -> Response {
     let (events, received) = mpsc::channel(16);
+    let command = GenerationCommand {
+        queue: None,
+        activity: Some(state.lifecycle.generation()),
+        request: generate,
+        result: GenerationResult::Streaming(events),
+    };
     let enqueue_span = crate::stage_trace::span("enqueue");
-    let enqueued = engine
-        .submit(
-            GenerationCommand {
-                queue: None,
-                activity: Some(state.lifecycle.generation()),
-                request: generate,
-                result: GenerationResult::Streaming(events),
-            },
-            state.engine.queue_timeout,
-        )
-        .await;
+    let enqueued = engine.submit(command, state.engine.queue_timeout).await;
     drop(enqueue_span);
     if let Err(error) = enqueued {
         return queue_error(error);
@@ -108,7 +104,7 @@ fn terminal_done(events: &[Event]) -> Result<&Done, Response> {
 }
 
 /// The generated token ids up to the first terminal id.
-fn generated_ids(events: &[Event], tokenizer: &Arc<dyn TextCodec>) -> Vec<u32> {
+fn generated_ids(events: &[Event], tokenizer: &SharedCodec) -> Vec<u32> {
     let output_ids = events
         .iter()
         .filter_map(|event| match event {
@@ -137,7 +133,7 @@ fn detokenization_failed(status: StatusCode, message: &str) -> Response {
 /// The ids as reasoning, answer and tool calls, decoded off the async threads.
 async fn decode_output(
     request: &CreateRequest,
-    tokenizer: &Arc<dyn TextCodec>,
+    tokenizer: &SharedCodec,
     output_ids: Vec<u32>,
     finish: Finish,
 ) -> Result<DecodedGeneration, Response> {
@@ -218,11 +214,44 @@ async fn store_response(
     Ok(())
 }
 
+fn response_usage(done: &Done, reasoning_tokens: u64) -> Usage {
+    Usage {
+        input_tokens: done.prompt_tokens,
+        output_tokens: done.generated,
+        // Counted from the ids that were decoded; a text-level engine reports its own total, which
+        // this count must never exceed (equal on the stdio wire, where each id is one T line).
+        reasoning_tokens: reasoning_tokens.min(done.generated),
+        cached_tokens: done.reused.unwrap_or(0),
+    }
+}
+
+/// The response trace; `when` is the created/completed second and whether the output was cut by the length limit.
+fn assemble_trace(
+    request: &CreateRequest,
+    items: &[OutputItem],
+    usage: Usage,
+    id: &str,
+    when: (u64, bool),
+) -> Result<ResponseTrace, Response> {
+    let (secs, length) = when;
+    ResponseTrace::build_with_terminal(request, items, usage, id, secs, secs, length).map_err(
+        |message| {
+            api_error(
+                StatusCode::BAD_GATEWAY,
+                "server_error",
+                "response_assembly_failed",
+                None,
+                &message,
+            )
+        },
+    )
+}
+
 /// Decode the events of a finished generation, store the response and answer with it.
 pub(super) async fn finish_buffered(
     state: &AppState,
     request: &CreateRequest,
-    tokenizer: &Arc<dyn TextCodec>,
+    tokenizer: &SharedCodec,
     events: &[Event],
 ) -> Result<Response, Response> {
     let done = terminal_done(events)?;
@@ -236,33 +265,15 @@ pub(super) async fn finish_buffered(
         NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed)
     );
     let (items, reasoning_tokens) = output_items(request, output, &id, finish)?;
-    let usage = Usage {
-        input_tokens: done.prompt_tokens,
-        output_tokens: done.generated,
-        // Counted from the ids that were decoded; a text-level engine reports its own total, which
-        // this count must never exceed (equal on the stdio wire, where each id is one T line).
-        reasoning_tokens: reasoning_tokens.min(done.generated),
-        cached_tokens: done.reused.unwrap_or(0),
-    };
+    let usage = response_usage(done, reasoning_tokens);
     let secs = now.as_secs();
-    let trace = ResponseTrace::build_with_terminal(
+    let trace = assemble_trace(
         request,
         &items,
         usage,
         &id,
-        secs,
-        secs,
-        done.finish == Finish::Length,
-    )
-    .map_err(|message| {
-        api_error(
-            StatusCode::BAD_GATEWAY,
-            "server_error",
-            "response_assembly_failed",
-            None,
-            &message,
-        )
-    })?;
+        (secs, done.finish == Finish::Length),
+    )?;
     store_response(state, request, &id, &trace.response).await?;
     Ok(Json(trace.response).into_response())
 }

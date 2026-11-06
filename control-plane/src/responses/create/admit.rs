@@ -33,7 +33,7 @@ pub(super) async fn ensure_ready(state: &AppState) -> Result<(), Response> {
 /// The tokenizer and the engine port, both configured.
 pub(super) fn inference_adapters(
     state: &AppState,
-) -> Result<(&Arc<dyn TextCodec>, &crate::ports::engine::SharedEngine), Response> {
+) -> Result<(&SharedCodec, &crate::ports::engine::SharedEngine), Response> {
     let (Some(tokenizer), Some(engine)) = (&state.model.tokenizer, &state.engine.client) else {
         return Err(server_refusal(
             "inference_adapter_missing",
@@ -47,7 +47,7 @@ pub(super) fn inference_adapters(
 /// What the live path and the family can serve.
 pub(super) fn check_live_features(
     request: &CreateRequest,
-    tokenizer: &Arc<dyn TextCodec>,
+    tokenizer: &SharedCodec,
 ) -> Result<(), Response> {
     if let Err((param, message)) = validate_live_subset(request) {
         return Err(api_error(
@@ -78,7 +78,7 @@ pub(super) fn check_live_features(
 pub(super) fn apply_sampling_defaults(
     state: &AppState,
     request: &mut CreateRequest,
-    tokenizer: &Arc<dyn TextCodec>,
+    tokenizer: &SharedCodec,
 ) {
     request.apply_defaults(
         &state.services.settings.merged(),
@@ -160,9 +160,15 @@ pub(super) fn check_context_budget(
     {
         return Err(context_exceeded(request, prompt_tokens, context));
     }
+    check_output_cap(request, limits.output_cap)?;
+    Ok(remaining)
+}
+
+/// An output budget above the runtime's cap is a client error.
+fn check_output_cap(request: &CreateRequest, output_cap: u32) -> Result<(), Response> {
     if request
         .max_output_tokens
-        .is_some_and(|new| new > limits.output_cap)
+        .is_some_and(|new| new > output_cap)
     {
         return Err(api_error(
             StatusCode::BAD_REQUEST,
@@ -170,20 +176,19 @@ pub(super) fn check_context_budget(
             "invalid_output_limit",
             Some("max_output_tokens"),
             &format!(
-                "max_output_tokens {} exceeds the runtime's limit of {}",
-                request.max_output_tokens.unwrap_or_default(),
-                limits.output_cap
+                "max_output_tokens {} exceeds the runtime's limit of {output_cap}",
+                request.max_output_tokens.unwrap_or_default()
             ),
         ));
     }
-    Ok(remaining)
+    Ok(())
 }
 
 /// The engine command's request. `budget` is the worker's limits and the tokens that remain for the answer.
 pub(super) fn build_generate(
     state: &AppState,
     request: &CreateRequest,
-    tokenizer: &Arc<dyn TextCodec>,
+    tokenizer: &SharedCodec,
     prepared: Prepared,
     budget: (&WorkerLimits, u32),
 ) -> Generate {
@@ -206,12 +211,15 @@ pub(super) fn build_generate(
         keep,
         reasoning: reasoning_plan(request, state, tokenizer),
         prompt_text,
-        obs: {
-            let obs = crate::request_log::ObsHandle::current();
-            obs.set_stream(request.stream);
-            obs
-        },
+        obs: observe_request(request),
     }
+}
+
+/// The request-log handle of the current request, told whether the answer is streamed.
+fn observe_request(request: &CreateRequest) -> crate::request_log::ObsHandle {
+    let obs = crate::request_log::ObsHandle::current();
+    obs.set_stream(request.stream);
+    obs
 }
 
 /// The request field the text-level engine contract cannot carry, with the client's message.
