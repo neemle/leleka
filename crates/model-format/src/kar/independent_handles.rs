@@ -66,44 +66,64 @@ pub(super) fn read_rows_parallel(
     packets.resize(rows.len(), KarPleRowPacket { payload: [0; 50], partition: 0 });
     // positional reads of a file that is not in the page cache are latency-bound: many in flight
     let workers = (rows.len() / min_rows_per_thread.max(1)).clamp(1, max_threads.max(1));
-    if warm_probe && workers > 1 {
-        use std::sync::atomic::Ordering;
-        if COLD_SKIP.load(Ordering::Relaxed) > 0 {
-            COLD_SKIP.fetch_sub(1, Ordering::Relaxed);
-        } else {
-            let started = std::time::Instant::now();
-            read_rows_chunk(first, parts, &rows[..1], &mut packets[..1])?;
-            if started.elapsed().as_nanos() <= WARM_ROW_NS {
-                read_rows_chunk(first, parts, &rows[1..], &mut packets[1..])?;
-                return Ok(packets);
-            }
-            COLD_SKIP.store(COLD_SKIP_CALLS, Ordering::Relaxed);
-        }
+    if warm_probe && workers > 1 && read_warm(first, parts, rows, &mut packets)? {
+        return Ok(packets);
     }
-    if workers == 1 {
-        read_rows_chunk(first, parts, rows, &mut packets)?;
-    } else {
-        let per = rows.len().div_ceil(workers);
-        let results: Vec<Result<(), KarError>> = std::thread::scope(|scope| {
-            let handles: Vec<_> = rows
-                .chunks(per)
-                .zip(packets.chunks_mut(per))
-                .enumerate()
-                .map(|(i, (rows, out))| {
-                    let file = &files[i % files.len()];
-                    scope.spawn(move || read_rows_chunk(file, parts, rows, out))
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().unwrap_or(Err(KarError::Format("KAR PLE reader thread panicked"))))
-                .collect()
-        });
-        for r in results {
-            r?;
-        }
-    }
+    read_fanned_out(files, parts, rows, &mut packets, workers)?;
     Ok(packets)
+}
+
+/// Reads the first row on this thread and times it; a file the page cache holds answers in about a microsecond, and
+/// then the other rows are read here too (true). After a cold verdict the next calls skip the probe (false).
+fn read_warm(
+    first: &File,
+    parts: &[VerifiedPart],
+    rows: &[u64],
+    packets: &mut [KarPleRowPacket],
+) -> Result<bool, KarError> {
+    use std::sync::atomic::Ordering;
+    if COLD_SKIP.load(Ordering::Relaxed) > 0 {
+        COLD_SKIP.fetch_sub(1, Ordering::Relaxed);
+        return Ok(false);
+    }
+    let started = std::time::Instant::now();
+    read_rows_chunk(first, parts, &rows[..1], &mut packets[..1])?;
+    if started.elapsed().as_nanos() <= WARM_ROW_NS {
+        read_rows_chunk(first, parts, &rows[1..], &mut packets[1..])?;
+        return Ok(true);
+    }
+    COLD_SKIP.store(COLD_SKIP_CALLS, Ordering::Relaxed);
+    Ok(false)
+}
+
+/// The rows over `workers` threads (one when `workers` is 1), each on a handle of its own.
+fn read_fanned_out(
+    files: &[File],
+    parts: &[VerifiedPart],
+    rows: &[u64],
+    packets: &mut [KarPleRowPacket],
+    workers: usize,
+) -> Result<(), KarError> {
+    if workers == 1 {
+        return read_rows_chunk(&files[0], parts, rows, packets);
+    }
+    let per = rows.len().div_ceil(workers);
+    let results: Vec<Result<(), KarError>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = rows
+            .chunks(per)
+            .zip(packets.chunks_mut(per))
+            .enumerate()
+            .map(|(i, (rows, out))| {
+                let file = &files[i % files.len()];
+                scope.spawn(move || read_rows_chunk(file, parts, rows, out))
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or(Err(KarError::Format("KAR PLE reader thread panicked"))))
+            .collect()
+    });
+    results.into_iter().collect()
 }
 /// The per-read guard of the archive: the pinned length, and for an ordinary file the state it had when it was verified. One `fstat` (the
 /// length check always did one); a different size, modification time or change time (any write, `touch`, `chmod`, rename or hard link made
@@ -144,34 +164,50 @@ pub(super) fn read_rows_chunk(
     out: &mut [KarPleRowPacket],
 ) -> Result<(), KarError> {
     for (row, packet) in rows.iter().zip(out) {
-        let index = parts
-            .partition_point(|p| p.row_base <= *row)
-            .checked_sub(1)
-            .ok_or(KarError::Range("KAR PLE partition range"))?;
-        let p = &parts[index];
-        let local = row - p.row_base;
-        if local >= p.row_count {
-            return Err(KarError::Range("KAR PLE local row range"));
-        }
-        let scale = p
-            .scales
-            .checked_add(local.checked_mul(10).ok_or(KarError::Range("KAR PLE scale overflow"))?)
-            .ok_or(KarError::Range("KAR PLE scale overflow"))?;
-        read_at(file, scale, &mut packet.payload[..10])?;
-        for plane in 0..2usize {
-            let at = p
-                .planes
-                .checked_add((plane as u64).checked_mul(p.stride).ok_or(KarError::Range("KAR PLE plane overflow"))?)
-                .and_then(|at| local.checked_mul(20).and_then(|n| at.checked_add(n)))
-                .ok_or(KarError::Range("KAR PLE plane overflow"))?;
-            read_at(file, at, &mut packet.payload[10 + plane * 20..30 + plane * 20])?;
-        }
-        if packet.payload[..10].as_chunks::<2>().0.iter().any(|b| u16::from_le_bytes(*b) & 0x7c00 == 0x7c00) {
-            return Err(KarError::Profile("KAR PLE nonfinite scale"));
-        }
-        packet.partition = u16::try_from(index).map_err(|_| KarError::Range("KAR PLE partition index"))?;
+        read_row(file, parts, *row, packet)?;
     }
     Ok(())
+}
+
+fn read_row(file: &File, parts: &[VerifiedPart], row: u64, packet: &mut KarPleRowPacket) -> Result<(), KarError> {
+    let index = parts
+        .partition_point(|p| p.row_base <= row)
+        .checked_sub(1)
+        .ok_or(KarError::Range("KAR PLE partition range"))?;
+    let p = &parts[index];
+    let local = row - p.row_base;
+    if local >= p.row_count {
+        return Err(KarError::Range("KAR PLE local row range"));
+    }
+    read_payload(file, p, local, packet)?;
+    if packet.payload[..10].as_chunks::<2>().0.iter().any(|b| u16::from_le_bytes(*b) & 0x7c00 == 0x7c00) {
+        return Err(KarError::Profile("KAR PLE nonfinite scale"));
+    }
+    packet.partition = u16::try_from(index).map_err(|_| KarError::Range("KAR PLE partition index"))?;
+    Ok(())
+}
+
+/// The three positional reads of one row: its scales, then the two planes.
+fn read_payload(file: &File, p: &VerifiedPart, local: u64, packet: &mut KarPleRowPacket) -> Result<(), KarError> {
+    read_at(file, scale_offset(p, local)?, &mut packet.payload[..10])?;
+    for plane in 0..2usize {
+        let at = plane_offset(p, plane, local)?;
+        read_at(file, at, &mut packet.payload[10 + plane * 20..30 + plane * 20])?;
+    }
+    Ok(())
+}
+
+fn scale_offset(p: &VerifiedPart, local: u64) -> Result<u64, KarError> {
+    p.scales
+        .checked_add(local.checked_mul(10).ok_or(KarError::Range("KAR PLE scale overflow"))?)
+        .ok_or(KarError::Range("KAR PLE scale overflow"))
+}
+
+fn plane_offset(p: &VerifiedPart, plane: usize, local: u64) -> Result<u64, KarError> {
+    p.planes
+        .checked_add((plane as u64).checked_mul(p.stride).ok_or(KarError::Range("KAR PLE plane overflow"))?)
+        .and_then(|at| local.checked_mul(20).and_then(|n| at.checked_add(n)))
+        .ok_or(KarError::Range("KAR PLE plane overflow"))
 }
 #[cfg(unix)]
 pub(super) fn read_at(file: &File, offset: u64, buffer: &mut [u8]) -> Result<(), KarError> {
