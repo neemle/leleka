@@ -100,7 +100,6 @@ pub(super) fn same_file(path: &Path, content: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-// Never replace/remove a conflicting activation link even for a valid unit.
 /// Whether `default.target.wants` exists and is an owned real directory without group/other write access;
 /// `false` when it does not exist, an error when it exists and is unsafe.
 fn wants_directory_is_safe(directory: &Path) -> Result<bool, String> {
@@ -120,6 +119,7 @@ fn wants_directory_is_safe(directory: &Path) -> Result<bool, String> {
     }
 }
 
+// Never replace/remove a conflicting activation link even for a valid unit.
 pub(super) fn check_activation_link(path: &Path) -> Result<(), String> {
     let directory = path
         .parent()

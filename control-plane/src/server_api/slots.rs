@@ -140,6 +140,19 @@ pub(super) fn own_page_check(
     })
 }
 
+/// Log whether other apps share the Chat settings now, and answer with the shared defaults.
+fn shared_reply(shared: &leleka_serving_policy::shared::SharedDefaults) -> Response {
+    if shared.is_empty() {
+        crate::elog!("other apps use their own settings again");
+    } else {
+        crate::elog!("other apps now use the Chat settings: {}", shared.to_json());
+    }
+    reply(
+        StatusCode::OK,
+        json!({"shared": !shared.is_empty(), "defaults": shared.to_json()}),
+    )
+}
+
 /// `POST /settings`: replace the Chat settings every client gets for what it leaves out. They change
 /// what every client gets, so only the app's own page may set them.
 pub async fn settings_post(
@@ -150,32 +163,13 @@ pub async fn settings_post(
     if let Err(response) = own_page_check(&state, &headers, "settings can be changed") {
         return *response;
     }
-    let value: Value = if body.is_empty() {
-        json!({})
-    } else {
-        match serde_json::from_slice(&body) {
-            Ok(value) => value,
-            Err(error) => {
-                return reply(
-                    StatusCode::BAD_REQUEST,
-                    error_body(Some("invalid_request_error"), &error.to_string()),
-                );
-            }
-        }
+    let value = match optional_json_body(&body) {
+        Ok(value) => value,
+        Err(response) => return *response,
     };
     let defaults = value.get("defaults").cloned().unwrap_or(Value::Null);
     match state.services.settings.set_shared(&defaults) {
-        Ok(shared) => {
-            if shared.is_empty() {
-                crate::elog!("other apps use their own settings again");
-            } else {
-                crate::elog!("other apps now use the Chat settings: {}", shared.to_json());
-            }
-            reply(
-                StatusCode::OK,
-                json!({"shared": !shared.is_empty(), "defaults": shared.to_json()}),
-            )
-        }
+        Ok(shared) => shared_reply(&shared),
         Err(message) => reply(
             StatusCode::BAD_REQUEST,
             error_body(Some("invalid_request_error"), &message),
@@ -208,8 +202,6 @@ pub async fn load_post(State(state): State<AppState>) -> Response {
     }
 }
 
-/// The shared prelude of `POST /v1/load` and `/v1/unload`: a JSON object body, own page only, and
-/// the right model.
 /// The request body as JSON; an empty body is an empty object, and a body that is not JSON is a 400.
 fn optional_json_body(body: &Bytes) -> Result<Value, Box<Response>> {
     if body.is_empty() {
@@ -223,6 +215,8 @@ fn optional_json_body(body: &Bytes) -> Result<Value, Box<Response>> {
     })
 }
 
+/// The shared prelude of `POST /v1/load` and `/v1/unload`: a JSON object body, own page only, and
+/// the right model.
 pub(super) fn model_control_prelude(
     state: &AppState,
     headers: &HeaderMap,

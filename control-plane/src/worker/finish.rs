@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-/// The terminal event: hand `done` to the client and record the generation.
 /// The lab scripts (`scripts/cp/live_report.py`, `scripts/e2e/analyze_session.py`) parse this exact line: it is
 /// written only under LELEKA_LOG_LEGACY=1.
 fn legacy_done_line(finished_ms: u128, done: &Done, disconnected: bool) -> String {
@@ -21,6 +20,7 @@ fn legacy_done_line(finished_ms: u128, done: &Done, disconnected: bool) -> Strin
     )
 }
 
+/// The terminal event: hand `done` to the client and record the generation.
 pub(crate) async fn finish(
     command: &mut GenerationCommand,
     mut events: Vec<Event>,

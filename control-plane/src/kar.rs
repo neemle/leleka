@@ -172,8 +172,6 @@ pub fn decode_tensor_range(
     decode_tensor_inner(path, name, level, start, Some(count))
 }
 
-/// CPU parity oracle for one CUDA row-gather request. The entire archive is
-/// verified before the bounded row is decoded.
 /// The row length of a record that the CUDA row gather can read: compressed, divisible by 32, at most a million.
 fn gather_row_length(record: &TensorSource) -> Result<usize, String> {
     let row_len = usize::try_from(
@@ -195,6 +193,8 @@ fn gather_row_length(record: &TensorSource) -> Result<usize, String> {
     Ok(row_len)
 }
 
+/// CPU parity oracle for one CUDA row-gather request. The entire archive is
+/// verified before the bounded row is decoded.
 pub fn decode_tensor_row(
     path: &Path,
     name: &str,

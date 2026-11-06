@@ -3,6 +3,54 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The model name the request asks for, `null` when it is absent or not a string.
+fn request_model(request: &Value) -> Value {
+    request
+        .get("model")
+        .filter(|m| m.is_string())
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// The response format type (`response_format.type` or `text.format.type`), `null` when there is none.
+fn request_format(request: &Value) -> Value {
+    request
+        .get("response_format")
+        .and_then(|f| f.get("type"))
+        .or_else(|| request.pointer("/text/format/type"))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// A record for a request that has just been queued: its path, model, stream flag, response format and clipped input.
+fn queued_record(path: &str, request: &Value, (input, input_truncated): (String, bool)) -> Record {
+    Record {
+        id: uuid::Uuid::new_v4().simple().to_string()[..12].to_owned(),
+        path: path.to_owned(),
+        model: request_model(request),
+        started_at: now_unix(),
+        state: "queued",
+        outcome: None,
+        stream: request.get("stream") == Some(&json!(true)),
+        response_format: request_format(request),
+        input,
+        input_truncated,
+        output: String::new(),
+        output_truncated: false,
+        reasoning: String::new(),
+        reasoning_truncated: false,
+        first_token_s: None,
+        usage: None,
+        error: None,
+        http_status: None,
+        response: None,
+        response_truncated: false,
+        wallclock_s: None,
+        finished_at: None,
+        clock: Instant::now(),
+    }
+}
+
 impl RequestMonitor {
     pub fn new(enabled: bool) -> Self {
         Self {
@@ -22,41 +70,7 @@ impl RequestMonitor {
         } else {
             serde_json::to_string_pretty(&request).unwrap_or_default()
         };
-        let (input, input_truncated) = clipped(&raw);
-        let record = Arc::new(Mutex::new(Record {
-            id: uuid::Uuid::new_v4().simple().to_string()[..12].to_owned(),
-            path: path.to_owned(),
-            model: request
-                .get("model")
-                .filter(|m| m.is_string())
-                .cloned()
-                .unwrap_or(Value::Null),
-            started_at: now_unix(),
-            state: "queued",
-            outcome: None,
-            stream: request.get("stream") == Some(&json!(true)),
-            response_format: request
-                .get("response_format")
-                .and_then(|f| f.get("type"))
-                .or_else(|| request.pointer("/text/format/type"))
-                .cloned()
-                .unwrap_or(Value::Null),
-            input,
-            input_truncated,
-            output: String::new(),
-            output_truncated: false,
-            reasoning: String::new(),
-            reasoning_truncated: false,
-            first_token_s: None,
-            usage: None,
-            error: None,
-            http_status: None,
-            response: None,
-            response_truncated: false,
-            wallclock_s: None,
-            finished_at: None,
-            clock: Instant::now(),
-        }));
+        let record = Arc::new(Mutex::new(queued_record(path, &request, clipped(&raw))));
         if let Ok(mut records) = self.records.lock() {
             if records.len() == RETENTION {
                 records.pop_front();

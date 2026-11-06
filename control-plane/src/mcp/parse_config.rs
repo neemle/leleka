@@ -85,6 +85,42 @@ pub fn servers_from(
     Ok(out)
 }
 
+/// The message for a bad `mcp.<key>` setting.
+fn bad_setting(key: &str, value: &Value, expected: &str) -> String {
+    format!(
+        "[strata] config mcp.{key}={}: {expected}",
+        leleka_serving_policy::shared::py_repr(value)
+    )
+}
+
+/// A number of seconds above zero (finite, and a JSON number rather than a string).
+fn read_seconds(key: &str, value: &Value) -> Result<f64, String> {
+    let number = value.is_number();
+    value
+        .as_f64()
+        .filter(|v| number && *v > 0.0 && v.is_finite())
+        .ok_or_else(|| bad_setting(key, value, "expected a number of seconds > 0"))
+}
+
+/// A positive integer, written as an integer or as a whole float.
+fn read_count(key: &str, value: &Value) -> Result<u64, String> {
+    value
+        .as_u64()
+        .filter(|v| *v >= 1)
+        .or_else(|| {
+            value
+                .as_f64()
+                .filter(|f| f.fract() == 0.0 && *f >= 1.0)
+                .map(|f| f as u64)
+        })
+        .ok_or_else(|| bad_setting(key, value, "expected a positive integer"))
+}
+
+/// A positive integer as a `usize`, saturating.
+fn read_size(key: &str, value: &Value) -> Result<usize, String> {
+    Ok(usize::try_from(read_count(key, value)?).unwrap_or(usize::MAX))
+}
+
 /// The run config's optional `mcp` block: `timeout_s`, `max_result_chars`, `max_rounds`,
 /// `start_timeout_s`.
 pub fn settings_from(block: &Value) -> Result<Settings, String> {
@@ -93,42 +129,11 @@ pub fn settings_from(block: &Value) -> Result<Settings, String> {
         return Ok(settings);
     };
     for (key, value) in map {
-        let number = value.is_number();
-        let bad = |expected: &str| {
-            format!(
-                "[strata] config mcp.{key}={}: {expected}",
-                leleka_serving_policy::shared::py_repr(value)
-            )
-        };
         match key.as_str() {
-            "timeout_s" | "start_timeout_s" => {
-                let seconds = value
-                    .as_f64()
-                    .filter(|v| number && *v > 0.0 && v.is_finite())
-                    .ok_or_else(|| bad("expected a number of seconds > 0"))?;
-                if key == "timeout_s" {
-                    settings.timeout_s = seconds;
-                } else {
-                    settings.start_timeout_s = seconds;
-                }
-            }
-            "max_result_chars" | "max_rounds" => {
-                let count = value
-                    .as_u64()
-                    .filter(|v| *v >= 1)
-                    .or_else(|| {
-                        value
-                            .as_f64()
-                            .filter(|f| f.fract() == 0.0 && *f >= 1.0)
-                            .map(|f| f as u64)
-                    })
-                    .ok_or_else(|| bad("expected a positive integer"))?;
-                if key == "max_result_chars" {
-                    settings.max_result_chars = usize::try_from(count).unwrap_or(usize::MAX);
-                } else {
-                    settings.max_rounds = usize::try_from(count).unwrap_or(usize::MAX);
-                }
-            }
+            "timeout_s" => settings.timeout_s = read_seconds(key, value)?,
+            "start_timeout_s" => settings.start_timeout_s = read_seconds(key, value)?,
+            "max_result_chars" => settings.max_result_chars = read_size(key, value)?,
+            "max_rounds" => settings.max_rounds = read_size(key, value)?,
             other => crate::elog!(
                 "config mcp.{other}={}: unknown key, ignored",
                 leleka_serving_policy::shared::py_repr(value)

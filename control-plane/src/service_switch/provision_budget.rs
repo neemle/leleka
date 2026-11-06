@@ -153,6 +153,7 @@ fn check_auto_profile<'a>(
     Ok(())
 }
 
+#[cfg(unix)]
 pub(super) fn validate_auto(
     catalog: &Catalog,
     target: &Profile,
@@ -168,6 +169,7 @@ pub(super) fn validate_auto(
     Ok(digests)
 }
 
+#[cfg(unix)]
 /// The `provision --defer-memory-check` command for `profile`, with every `STRATA_` variable of this process removed.
 fn provision_command(profile: &Profile) -> Result<tokio::process::Command, String> {
     use std::process::Stdio;
@@ -192,6 +194,7 @@ fn provision_command(profile: &Profile) -> Result<tokio::process::Command, Strin
     Ok(command)
 }
 
+#[cfg(unix)]
 pub(super) async fn prepare(profile: &Profile, budget: u64) -> Result<(), String> {
     let mut command = provision_command(profile)?;
     let mut child = command

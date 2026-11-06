@@ -183,6 +183,21 @@ impl Record {
         let mut put = |key: &str, value: Value| {
             out.insert(key.to_owned(), value);
         };
+        self.put_summary(&mut put);
+        self.put_outcome(&mut put);
+        if detail {
+            put("input", json!(self.input));
+            put("output", json!(self.output));
+            put("reasoning", json!(self.reasoning));
+            if let Some(response) = &self.response {
+                put("response", json!(response));
+            }
+        }
+        Value::Object(out)
+    }
+
+    /// The members every rendering has: identity, request shape, truncation flags and timings.
+    fn put_summary(&self, put: &mut impl FnMut(&str, Value)) {
         put("id", json!(self.id));
         put("path", json!(self.path));
         put("model", self.model.clone());
@@ -200,6 +215,10 @@ impl Record {
             "wallclock_s",
             json!(self.wallclock_s.unwrap_or_else(|| seconds(self.clock))),
         );
+    }
+
+    /// The members that exist once known: status, finish time, outcome, usage, error.
+    fn put_outcome(&self, put: &mut impl FnMut(&str, Value)) {
         if let Some(status) = self.http_status {
             put("http_status", json!(status));
         }
@@ -218,14 +237,5 @@ impl Record {
         if self.response.is_some() {
             put("response_truncated", json!(self.response_truncated));
         }
-        if detail {
-            put("input", json!(self.input));
-            put("output", json!(self.output));
-            put("reasoning", json!(self.reasoning));
-            if let Some(response) = &self.response {
-                put("response", json!(response));
-            }
-        }
-        Value::Object(out)
     }
 }

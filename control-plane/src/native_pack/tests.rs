@@ -2,7 +2,6 @@
 
 use super::*;
 
-/// One layer of expert tensors of `kind`, the way a GGUF index lists them (no file behind it).
 fn index_summary() -> gguf::Summary {
     gguf::Summary {
         tensors: 4,
@@ -17,6 +16,7 @@ fn index_summary() -> gguf::Summary {
     }
 }
 
+/// One layer of expert tensors of `kind`, the way a GGUF index lists them (no file behind it).
 fn one_layer(kind: u32) -> Vec<Shard> {
     let tensor = |name: &str, dimensions: Vec<u64>, bytes: u64, kind: u32| gguf::TensorInfo {
         name: name.to_owned(),

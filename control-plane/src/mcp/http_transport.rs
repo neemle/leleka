@@ -199,7 +199,6 @@ impl Http {
     }
 }
 
-/// Read an event stream until the event that answers `id` (it may carry notifications first).
 /// The error of a request that got no answer within `timeout`.
 pub(super) fn timeout_error(method: &str, timeout: Duration) -> McpError {
     McpError::Timeout(format!(
@@ -221,6 +220,7 @@ fn response_in_event(data: &[String], id: u64) -> Option<Value> {
     })
 }
 
+/// Read an event stream until the event that answers `id` (it may carry notifications first).
 pub(super) async fn read_events(mut response: reqwest::Response, id: u64) -> Option<Value> {
     let mut buffer = Vec::<u8>::new();
     let mut data: Vec<String> = Vec::new();

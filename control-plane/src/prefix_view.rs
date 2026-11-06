@@ -25,6 +25,42 @@ pub enum QueryError {
     BadHash,
 }
 
+/// At most `MAX_HASHES` chain values, each 16 hex digits.
+fn check_hashes(hashes: &[String]) -> Result<(), QueryError> {
+    if hashes.len() > MAX_HASHES {
+        return Err(QueryError::TooManyHashes);
+    }
+    if hashes
+        .iter()
+        .any(|h| h.len() != 16 || !h.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err(QueryError::BadHash);
+    }
+    Ok(())
+}
+
+/// The engine's cached chain heads: hash to the tokens cached up to it.
+fn heads_of(summary: &Value) -> HashMap<&str, u64> {
+    summary["heads"]
+        .as_array()
+        .map(|heads| {
+            heads
+                .iter()
+                .filter_map(|h| Some((h["h"].as_str()?, h["tokens"].as_u64()?)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The tokens cached for the longest prefix of the chain that the engine holds, 0 when none.
+fn longest_cached(hashes: &[String], heads: &HashMap<&str, u64>) -> u64 {
+    hashes
+        .iter()
+        .rev()
+        .find_map(|h| heads.get(h.to_ascii_lowercase().as_str()).copied())
+        .unwrap_or(0)
+}
+
 impl PrefixView {
     /// Replace the stored summary (`None`: the engine has no prefix cache, or is unreachable).
     pub fn set(&self, summary: Option<String>) {
@@ -59,15 +95,7 @@ impl PrefixView {
         namespace: Option<&str>,
         hashes: &[String],
     ) -> Result<Value, QueryError> {
-        if hashes.len() > MAX_HASHES {
-            return Err(QueryError::TooManyHashes);
-        }
-        if hashes
-            .iter()
-            .any(|h| h.len() != 16 || !h.bytes().all(|b| b.is_ascii_hexdigit()))
-        {
-            return Err(QueryError::BadHash);
-        }
+        check_hashes(hashes)?;
         let Ok(latest) = self.latest.read() else {
             return Ok(json!({"available": false, "cached_tokens": 0}));
         };
@@ -77,21 +105,8 @@ impl PrefixView {
         let engine_namespace = summary["namespace"].as_str().unwrap_or_default();
         let compatible =
             namespace.is_none_or(|wanted| wanted.eq_ignore_ascii_case(engine_namespace));
-        let heads: HashMap<&str, u64> = summary["heads"]
-            .as_array()
-            .map(|heads| {
-                heads
-                    .iter()
-                    .filter_map(|h| Some((h["h"].as_str()?, h["tokens"].as_u64()?)))
-                    .collect()
-            })
-            .unwrap_or_default();
         let cached = if compatible {
-            hashes
-                .iter()
-                .rev()
-                .find_map(|h| heads.get(h.to_ascii_lowercase().as_str()).copied())
-                .unwrap_or(0)
+            longest_cached(hashes, &heads_of(summary))
         } else {
             0
         };

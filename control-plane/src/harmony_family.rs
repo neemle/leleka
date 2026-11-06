@@ -197,7 +197,6 @@ impl HarmonyDecoder {
     }
 }
 
-/// The `<tool_call>` block for a function call with JSON arguments.
 /// A parameter name is passed on only when it is a nonempty run of ASCII letters, digits, `_` and `-`.
 fn passable_parameter_name(parameter: &str) -> bool {
     !parameter.is_empty()
@@ -218,6 +217,7 @@ fn push_parameter(markup: &mut String, parameter: &str, value: &Value) {
     markup.push_str("\n</parameter>\n");
 }
 
+/// The `<tool_call>` block for a function call with JSON arguments.
 fn tool_markup(name: &str, arguments: &str) -> Result<String, String> {
     let text = if arguments.trim().is_empty() {
         "{}"
