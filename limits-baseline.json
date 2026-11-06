@@ -1,0 +1,378 @@
+{
+ "_comment": "The legacy census of scripts/check-limits.py: functions over each limit and lines over the width, per scope (prod, test) and crate. A total over all crates may only fall (a function moved between crates keeps it). Do not edit by hand; regenerate with scripts/check-limits.py --update-baseline. Policy: limits.json.",
+ "limits": {
+  "fn_lines": 30,
+  "complexity": 10,
+  "nesting": 4,
+  "width": 120
+ },
+ "census": {
+  "prod": {
+   "leleka-backend-api": {
+    "width": 16,
+    "complexity": 2,
+    "fn_lines": 3
+   },
+   "leleka-context": {
+    "fn_lines": 6,
+    "complexity": 6,
+    "width": 10
+   },
+   "leleka-cpu-kernels": {
+    "fn_lines": 1
+   },
+   "leleka-cpu-sys": {
+    "fn_lines": 19,
+    "width": 5,
+    "complexity": 3,
+    "nesting": 2
+   },
+   "leleka-cpu-worker": {
+    "fn_lines": 7,
+    "complexity": 5,
+    "width": 6
+   },
+   "leleka-cuda-driver": {
+    "fn_lines": 657,
+    "width": 2561,
+    "complexity": 668,
+    "nesting": 32
+   },
+   "leleka-deploy": {
+    "fn_lines": 105,
+    "width": 387,
+    "complexity": 53,
+    "nesting": 7
+   },
+   "leleka-experimental-ref": {
+    "fn_lines": 15,
+    "width": 19,
+    "complexity": 11,
+    "nesting": 1
+   },
+   "leleka-gateway-domain": {
+    "width": 53,
+    "fn_lines": 16,
+    "complexity": 13,
+    "nesting": 6
+   },
+   "leleka-gateway-text": {
+    "width": 64,
+    "complexity": 16,
+    "fn_lines": 15,
+    "nesting": 1
+   },
+   "leleka-gguf": {
+    "fn_lines": 6,
+    "width": 3,
+    "complexity": 6
+   },
+   "leleka-gptoss": {
+    "fn_lines": 13,
+    "complexity": 6,
+    "nesting": 1,
+    "width": 1
+   },
+   "leleka-gptoss-igpu": {
+    "fn_lines": 1,
+    "complexity": 1,
+    "width": 2
+   },
+   "leleka-gptoss-npu": {
+    "fn_lines": 5,
+    "complexity": 3,
+    "nesting": 2,
+    "width": 3
+   },
+   "leleka-gpu-npu-worker": {
+    "fn_lines": 3,
+    "width": 3,
+    "complexity": 1
+   },
+   "leleka-harmony": {
+    "fn_lines": 4,
+    "complexity": 6,
+    "width": 1,
+    "nesting": 2
+   },
+   "leleka-igpu": {
+    "fn_lines": 12,
+    "complexity": 1,
+    "width": 5
+   },
+   "leleka-igpu-worker": {
+    "fn_lines": 2,
+    "complexity": 1,
+    "width": 1
+   },
+   "leleka-kar-codec": {
+    "fn_lines": 4,
+    "complexity": 3
+   },
+   "leleka-libc-shim": {
+    "width": 35,
+    "fn_lines": 2,
+    "complexity": 2
+   },
+   "leleka-memory": {
+    "width": 164,
+    "fn_lines": 21,
+    "complexity": 11,
+    "nesting": 1
+   },
+   "leleka-model-format": {
+    "fn_lines": 84,
+    "complexity": 62,
+    "width": 100,
+    "nesting": 4
+   },
+   "leleka-native-cpu-expert": {
+    "complexity": 84,
+    "fn_lines": 6,
+    "width": 1106,
+    "nesting": 24
+   },
+   "leleka-native-parity-bench": {
+    "width": 9
+   },
+   "leleka-npu-service": {
+    "fn_lines": 6,
+    "complexity": 5,
+    "width": 14
+   },
+   "leleka-npu-worker": {
+    "fn_lines": 2,
+    "complexity": 1,
+    "width": 2
+   },
+   "leleka-obs": {
+    "width": 16,
+    "fn_lines": 4,
+    "complexity": 4,
+    "nesting": 1
+   },
+   "leleka-offline-tools": {
+    "fn_lines": 8,
+    "complexity": 5,
+    "width": 1
+   },
+   "leleka-openvino": {
+    "fn_lines": 2,
+    "width": 1
+   },
+   "leleka-quant-core": {
+    "fn_lines": 1,
+    "nesting": 2
+   },
+   "leleka-runtime": {
+    "fn_lines": 633,
+    "width": 1995,
+    "complexity": 616,
+    "nesting": 30
+   },
+   "leleka-runtime-client": {
+    "fn_lines": 9,
+    "complexity": 4,
+    "width": 4
+   },
+   "leleka-sampler-ref": {
+    "fn_lines": 9,
+    "complexity": 4
+   },
+   "leleka-serving-policy": {
+    "fn_lines": 13,
+    "complexity": 10,
+    "width": 6
+   },
+   "leleka-shm": {
+    "fn_lines": 2
+   },
+   "leleka-tokenizer": {
+    "width": 21,
+    "fn_lines": 13,
+    "complexity": 7
+   },
+   "leleka-worker-protocol": {
+    "fn_lines": 3,
+    "complexity": 3
+   },
+   "python": {
+    "complexity": 1,
+    "width": 2
+   },
+   "strata-control": {
+    "fn_lines": 187,
+    "complexity": 135,
+    "width": 199,
+    "nesting": 17
+   },
+   "strata-desktop-core": {
+    "fn_lines": 81,
+    "complexity": 59,
+    "width": 54,
+    "nesting": 6
+   }
+  },
+  "test": {
+   "leleka-backend-api": {
+    "fn_lines": 5
+   },
+   "leleka-context": {
+    "fn_lines": 12,
+    "complexity": 1,
+    "width": 1
+   },
+   "leleka-cpu-kernels": {
+    "fn_lines": 8,
+    "nesting": 5,
+    "complexity": 3,
+    "width": 1
+   },
+   "leleka-cpu-sys": {
+    "fn_lines": 16,
+    "width": 2
+   },
+   "leleka-cpu-worker": {
+    "fn_lines": 6,
+    "nesting": 2,
+    "width": 11,
+    "complexity": 1
+   },
+   "leleka-cuda-driver": {
+    "fn_lines": 134,
+    "complexity": 32,
+    "width": 188,
+    "nesting": 6
+   },
+   "leleka-deploy": {
+    "fn_lines": 89,
+    "width": 67
+   },
+   "leleka-experimental-ref": {
+    "fn_lines": 14,
+    "width": 58,
+    "complexity": 2,
+    "nesting": 2
+   },
+   "leleka-gateway-domain": {
+    "width": 1,
+    "fn_lines": 3
+   },
+   "leleka-gateway-text": {
+    "fn_lines": 13,
+    "nesting": 2,
+    "width": 21
+   },
+   "leleka-gguf": {
+    "fn_lines": 5,
+    "width": 1
+   },
+   "leleka-gptoss": {
+    "fn_lines": 16,
+    "complexity": 4,
+    "width": 7
+   },
+   "leleka-gptoss-igpu": {
+    "fn_lines": 5,
+    "width": 3
+   },
+   "leleka-gptoss-npu": {
+    "fn_lines": 4,
+    "width": 6
+   },
+   "leleka-gpu-npu-worker": {
+    "fn_lines": 2,
+    "width": 4,
+    "complexity": 1
+   },
+   "leleka-harmony": {
+    "fn_lines": 3,
+    "width": 5
+   },
+   "leleka-igpu": {
+    "fn_lines": 12,
+    "complexity": 1
+   },
+   "leleka-libc-shim": {
+    "width": 2
+   },
+   "leleka-memory": {
+    "fn_lines": 2,
+    "complexity": 1,
+    "nesting": 1,
+    "width": 67
+   },
+   "leleka-model-format": {
+    "fn_lines": 83,
+    "width": 70,
+    "complexity": 14,
+    "nesting": 4
+   },
+   "leleka-native-cpu-expert": {
+    "fn_lines": 26,
+    "complexity": 22,
+    "nesting": 6,
+    "width": 325
+   },
+   "leleka-npu-service": {
+    "fn_lines": 3,
+    "nesting": 1,
+    "width": 1
+   },
+   "leleka-npu-worker": {
+    "fn_lines": 2
+   },
+   "leleka-obs": {
+    "width": 7
+   },
+   "leleka-offline-tools": {
+    "fn_lines": 3
+   },
+   "leleka-quant-core": {
+    "fn_lines": 11,
+    "complexity": 1
+   },
+   "leleka-runtime": {
+    "fn_lines": 131,
+    "complexity": 27,
+    "nesting": 6,
+    "width": 250
+   },
+   "leleka-runtime-client": {
+    "fn_lines": 9
+   },
+   "leleka-sampler-ref": {
+    "fn_lines": 14,
+    "nesting": 2,
+    "complexity": 1
+   },
+   "leleka-serving-policy": {
+    "fn_lines": 9,
+    "width": 1
+   },
+   "leleka-tokenizer": {
+    "fn_lines": 10,
+    "width": 10,
+    "complexity": 1
+   },
+   "leleka-worker-protocol": {
+    "fn_lines": 1
+   },
+   "python": {
+    "width": 1
+   },
+   "strata-control": {
+    "fn_lines": 214,
+    "complexity": 17,
+    "width": 133,
+    "nesting": 30
+   },
+   "strata-desktop-core": {
+    "fn_lines": 65,
+    "width": 30,
+    "complexity": 3,
+    "nesting": 3
+   }
+  }
+ }
+}
