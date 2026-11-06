@@ -40,101 +40,9 @@ pub fn apply_settings(
         }
     }
     for (name, value) in settings {
-        match name.as_str() {
-            "context_tokens" => {
-                let tokens = whole(value, name)?;
-                if !(1..=262_144).contains(&tokens) {
-                    return Err("context_tokens must be 1..=262144".into());
-                }
-                next.context_tokens = tokens as u32;
-            }
-            "prefill_capacity" => {
-                let chunk = whole(value, name)?;
-                if !PREFILL_CAPACITIES.contains(&chunk) {
-                    return Err(format!(
-                        "prefill_capacity must be one of {PREFILL_CAPACITIES:?}"
-                    ));
-                }
-                next.prefill_capacity = Some(chunk as u32);
-            }
-            "kv_resident" => {
-                let cells = whole(value, name)?;
-                if cells != 0 && !(20_480..=u64::from(u32::MAX)).contains(&cells) {
-                    return Err(
-                        "kv_resident must be 0 (the whole context) or at least 20480".into(),
-                    );
-                }
-                next.kv_resident = Some(cells as u32);
-            }
-            "prefix_cache_mib" => {
-                let text = match value {
-                    Value::String(text) => text.trim().to_ascii_lowercase(),
-                    Value::Number(number) => number.to_string(),
-                    _ => {
-                        return Err(
-                            "prefix_cache_mib must be \"auto\", \"off\" or a size in MiB".into(),
-                        );
-                    }
-                };
-                next.memory.prefix_cache_mib = Some(match text.as_str() {
-                    "auto" => "auto".to_owned(),
-                    "off" | "0" => "0".to_owned(),
-                    mib => mib
-                        .parse::<u64>()
-                        .ok()
-                        .filter(|m| *m <= 1 << 30)
-                        .ok_or("prefix_cache_mib must be \"auto\", \"off\" or a size in MiB")?
-                        .to_string(),
-                });
-            }
-            "prefix_cache_tail" => {
-                let tail = value
-                    .as_str()
-                    .filter(|t| matches!(*t, "off" | "prompt" | "reply"));
-                next.memory.prefix_cache_tail = Some(
-                    tail.ok_or("prefix_cache_tail must be off, prompt or reply")?
-                        .to_owned(),
-                );
-                enable_prefix_cache(&mut next);
-            }
-            "prefix_cache_block" => {
-                let block = whole(value, name)?;
-                if block % 256 != 0 || block > 8192 {
-                    return Err("prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)".into());
-                }
-                next.memory.prefix_cache_block = Some(block as u32);
-                enable_prefix_cache(&mut next);
-            }
-            "prefix_retention_min" => {
-                next.memory.prefix_retention_min = Some(whole(value, name)?);
-                enable_prefix_cache(&mut next);
-            }
-            "cpu_workers" => {
-                let workers = whole(value, name)?;
-                if !(1..=64).contains(&workers) {
-                    return Err("cpu_workers must be 1..=64".into());
-                }
-                next.engine_env
-                    .insert(CPU_WORKERS_ENV.to_owned(), workers.to_string());
-            }
-            "spec_min_p" => {
-                let p = value
-                    .as_f64()
-                    .filter(|p| p.is_finite() && (0.0..=1.0).contains(p));
-                next.spec_min_p = Some(p.ok_or("spec_min_p must be within 0..=1")?);
-            }
-            _ => unreachable!("checked above"),
-        }
+        apply_setting(&mut next, name, value)?;
     }
-    let chunk = next.prefill_capacity.unwrap_or(DEFAULT_PREFILL_CHUNK);
-    if next.memory.prefix_cache_on()
-        && let Some(block) = next.memory.prefix_cache_block
-        && block > chunk
-    {
-        return Err(format!(
-            "prefix_cache_block {block} is larger than the prefill chunk {chunk}"
-        ));
-    }
+    check_block_fits_chunk(&next)?;
     next.validate()?;
     let changed = SETTINGS
         .iter()
@@ -146,6 +54,132 @@ pub fn apply_settings(
         .collect();
     *profile = next;
     Ok(changed)
+}
+
+fn apply_setting(next: &mut Profile, name: &str, value: &Value) -> Result<(), String> {
+    match name {
+        "context_tokens" => set_context_tokens(next, value, name),
+        "prefill_capacity" => set_prefill_capacity(next, value, name),
+        "kv_resident" => set_kv_resident(next, value, name),
+        "prefix_cache_mib" => set_prefix_cache_mib(next, value),
+        "prefix_cache_tail" => set_prefix_cache_tail(next, value),
+        "prefix_cache_block" => set_prefix_cache_block(next, value, name),
+        "prefix_retention_min" => {
+            next.memory.prefix_retention_min = Some(whole(value, name)?);
+            enable_prefix_cache(next);
+            Ok(())
+        }
+        "cpu_workers" => set_cpu_workers(next, value, name),
+        "spec_min_p" => set_spec_min_p(next, value),
+        _ => unreachable!("checked above"),
+    }
+}
+
+fn set_context_tokens(next: &mut Profile, value: &Value, name: &str) -> Result<(), String> {
+    let tokens = whole(value, name)?;
+    if !(1..=262_144).contains(&tokens) {
+        return Err("context_tokens must be 1..=262144".into());
+    }
+    next.context_tokens = tokens as u32;
+    Ok(())
+}
+
+fn set_prefill_capacity(next: &mut Profile, value: &Value, name: &str) -> Result<(), String> {
+    let chunk = whole(value, name)?;
+    if !PREFILL_CAPACITIES.contains(&chunk) {
+        return Err(format!(
+            "prefill_capacity must be one of {PREFILL_CAPACITIES:?}"
+        ));
+    }
+    next.prefill_capacity = Some(chunk as u32);
+    Ok(())
+}
+
+fn set_kv_resident(next: &mut Profile, value: &Value, name: &str) -> Result<(), String> {
+    let cells = whole(value, name)?;
+    if cells != 0 && !(20_480..=u64::from(u32::MAX)).contains(&cells) {
+        return Err("kv_resident must be 0 (the whole context) or at least 20480".into());
+    }
+    next.kv_resident = Some(cells as u32);
+    Ok(())
+}
+
+fn set_prefix_cache_mib(next: &mut Profile, value: &Value) -> Result<(), String> {
+    let text = match value {
+        Value::String(text) => text.trim().to_ascii_lowercase(),
+        Value::Number(number) => number.to_string(),
+        _ => {
+            return Err("prefix_cache_mib must be \"auto\", \"off\" or a size in MiB".into());
+        }
+    };
+    next.memory.prefix_cache_mib = Some(match text.as_str() {
+        "auto" => "auto".to_owned(),
+        "off" | "0" => "0".to_owned(),
+        mib => mib
+            .parse::<u64>()
+            .ok()
+            .filter(|m| *m <= 1 << 30)
+            .ok_or("prefix_cache_mib must be \"auto\", \"off\" or a size in MiB")?
+            .to_string(),
+    });
+    Ok(())
+}
+
+fn set_prefix_cache_tail(next: &mut Profile, value: &Value) -> Result<(), String> {
+    let tail = value
+        .as_str()
+        .filter(|t| matches!(*t, "off" | "prompt" | "reply"));
+    next.memory.prefix_cache_tail = Some(
+        tail.ok_or("prefix_cache_tail must be off, prompt or reply")?
+            .to_owned(),
+    );
+    enable_prefix_cache(next);
+    Ok(())
+}
+
+fn set_prefix_cache_block(next: &mut Profile, value: &Value, name: &str) -> Result<(), String> {
+    let block = whole(value, name)?;
+    if block % 256 != 0 || block > 8192 {
+        return Err(
+            "prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)"
+                .into(),
+        );
+    }
+    next.memory.prefix_cache_block = Some(block as u32);
+    enable_prefix_cache(next);
+    Ok(())
+}
+
+fn set_cpu_workers(next: &mut Profile, value: &Value, name: &str) -> Result<(), String> {
+    let workers = whole(value, name)?;
+    if !(1..=64).contains(&workers) {
+        return Err("cpu_workers must be 1..=64".into());
+    }
+    next.engine_env
+        .insert(CPU_WORKERS_ENV.to_owned(), workers.to_string());
+    Ok(())
+}
+
+fn set_spec_min_p(next: &mut Profile, value: &Value) -> Result<(), String> {
+    let p = value
+        .as_f64()
+        .filter(|p| p.is_finite() && (0.0..=1.0).contains(p));
+    next.spec_min_p = Some(p.ok_or("spec_min_p must be within 0..=1")?);
+    Ok(())
+}
+
+/// A prefix-cache block larger than the prefill chunk cannot be filled.
+fn check_block_fits_chunk(next: &Profile) -> Result<(), String> {
+    let chunk = next.prefill_capacity.unwrap_or(DEFAULT_PREFILL_CHUNK);
+    if next.memory.prefix_cache_on()
+        && let Some(block) = next.memory.prefix_cache_block
+        && block > chunk
+    {
+        return Err(format!(
+            "prefix_cache_block {block} is larger than the prefill chunk {chunk}"
+        ));
+    }
+    Ok(())
 }
 
 /// One runtime setting of a profile, for comparison and display.

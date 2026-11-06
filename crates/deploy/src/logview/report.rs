@@ -80,17 +80,7 @@ pub fn gather_report(opts: &UpOptions, last: usize) -> (ReportInputs, Option<Str
             ..Filter::default()
         },
     );
-    let mut log_files = Vec::new();
-    if let Ok(read) = std::fs::read_dir(&logs_dir) {
-        for item in read.flatten() {
-            if let Ok(meta) = item.metadata()
-                && meta.is_file()
-            {
-                log_files.push((item.file_name().to_string_lossy().into_owned(), meta.len()));
-            }
-        }
-    }
-    log_files.sort();
+    let log_files = list_log_files(&logs_dir);
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .ok();
@@ -108,6 +98,22 @@ pub fn gather_report(opts: &UpOptions, last: usize) -> (ReportInputs, Option<Str
         },
         home,
     )
+}
+
+/// The names and sizes of the files in the log directory, sorted.
+fn list_log_files(logs_dir: &Path) -> Vec<(String, u64)> {
+    let mut log_files = Vec::new();
+    if let Ok(read) = std::fs::read_dir(logs_dir) {
+        for item in read.flatten() {
+            if let Ok(meta) = item.metadata()
+                && meta.is_file()
+            {
+                log_files.push((item.file_name().to_string_lossy().into_owned(), meta.len()));
+            }
+        }
+    }
+    log_files.sort();
+    log_files
 }
 
 pub fn run_report(opts: &UpOptions, args: &ReportArgs) -> i32 {
@@ -131,41 +137,7 @@ pub fn run_report(opts: &UpOptions, args: &ReportArgs) -> i32 {
         ),
     };
     if !args.yes {
-        println!("leleka report: nothing has been written or sent. A report would contain:");
-        println!(
-            "  build         {} lines (version, commit, Strata pin, target)",
-            inputs.version.lines().count()
-        );
-        println!(
-            "  install       profile, preset, model digest, expert tier ON/OFF with the table's digest"
-        );
-        println!("  host          OS, CPU cores, RAM, GPU names and VRAM");
-        println!(
-            "  service       phase, uptime, engine restarts and the last restart's reason, health"
-        );
-        println!(
-            "  requests      statistics and the last {} request records ({} found): ids, token counts, timings, outcome",
-            args.last,
-            inputs.recent.len()
-        );
-        println!(
-            "  warnings      {} recent warning and error lines of the logs (secrets removed, text clipped)",
-            inputs.warnings.len()
-        );
-        println!(
-            "  never         prompts, model output, tool arguments, the API key, tokens, host name"
-        );
-        println!("  size          {} bytes", text.len());
-        match &destination {
-            Some(path) => println!("  would write   {}", path.display()),
-            None => println!("  would write   standard output"),
-        }
-        println!(
-            "The file stays on this machine; you attach it to your feedback yourself. Nothing is ever uploaded by Leleka."
-        );
-        println!(
-            "Run `leleka report --yes` to write it (add --out FILE to choose where, --last N for more request records)."
-        );
+        print_preview(args, &inputs, &text, destination.as_deref());
         return 3;
     }
     match destination {
@@ -173,20 +145,67 @@ pub fn run_report(opts: &UpOptions, args: &ReportArgs) -> i32 {
             print!("{text}");
             0
         }
-        Some(path) => match write_report(&path, &text) {
-            Ok(()) => {
-                println!(
-                    "leleka report: wrote {} ({} bytes). Attach that file to your feedback; review it first if you like, it is plain JSON.",
-                    path.display(),
-                    text.len()
-                );
-                0
-            }
-            Err(error) => {
-                eprintln!("leleka: cannot write {}: {error}", path.display());
-                1
-            }
-        },
+        Some(path) => write_and_say(&path, &text),
+    }
+}
+
+/// What a report would contain, without writing anything (the answer to a `leleka report` without `--yes`).
+fn print_preview(args: &ReportArgs, inputs: &ReportInputs, text: &str, destination: Option<&Path>) {
+    println!("leleka report: nothing has been written or sent. A report would contain:");
+    println!(
+        "  build         {} lines (version, commit, Strata pin, target)",
+        inputs.version.lines().count()
+    );
+    println!(
+        "  install       profile, preset, model digest, expert tier ON/OFF with the table's digest"
+    );
+    println!("  host          OS, CPU cores, RAM, GPU names and VRAM");
+    println!(
+        "  service       phase, uptime, engine restarts and the last restart's reason, health"
+    );
+    print_record_counts(args, inputs);
+    println!(
+        "  never         prompts, model output, tool arguments, the API key, tokens, host name"
+    );
+    println!("  size          {} bytes", text.len());
+    match destination {
+        Some(path) => println!("  would write   {}", path.display()),
+        None => println!("  would write   standard output"),
+    }
+    println!(
+        "The file stays on this machine; you attach it to your feedback yourself. Nothing is ever uploaded by Leleka."
+    );
+    println!(
+        "Run `leleka report --yes` to write it (add --out FILE to choose where, --last N for more request records)."
+    );
+}
+
+fn print_record_counts(args: &ReportArgs, inputs: &ReportInputs) {
+    println!(
+        "  requests      statistics and the last {} request records ({} found): ids, token counts, timings, outcome",
+        args.last,
+        inputs.recent.len()
+    );
+    println!(
+        "  warnings      {} recent warning and error lines of the logs (secrets removed, text clipped)",
+        inputs.warnings.len()
+    );
+}
+
+fn write_and_say(path: &Path, text: &str) -> i32 {
+    match write_report(path, text) {
+        Ok(()) => {
+            println!(
+                "leleka report: wrote {} ({} bytes). Attach that file to your feedback; review it first if you like, it is plain JSON.",
+                path.display(),
+                text.len()
+            );
+            0
+        }
+        Err(error) => {
+            eprintln!("leleka: cannot write {}: {error}", path.display());
+            1
+        }
     }
 }
 

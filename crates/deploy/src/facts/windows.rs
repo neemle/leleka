@@ -36,40 +36,56 @@ pub fn probe(request: &ProbeRequest) -> Facts {
     facts.cpu_cores = std::thread::available_parallelism().map_or(0, |n| n.get() as u32);
     facts.cpu_physical_cores = crate::winsys::physical_cores().unwrap_or(0);
 
+    probe_nvidia_smi(&mut facts);
+    probe_libraries(&mut facts, request);
+
+    probe_dirs(&mut facts, request);
+    probe_ports(&mut facts, request);
+    probe_binaries(&mut facts, request);
+    facts
+}
+
+fn probe_nvidia_smi(facts: &mut Facts) {
     match nvidia_smi() {
         None => {
             facts.nvidia_smi_error = Some("nvidia-smi.exe was not found in PATH or System32".into())
         }
         Some(smi) => {
             facts.nvidia_smi_found = true;
-            match query(
-                &smi,
-                "index,name,driver_version,memory.total,memory.free,compute_cap",
-            ) {
-                Ok(output) if output.status.success() => {
-                    facts.gpus = parse_nvidia_smi(&String::from_utf8_lossy(&output.stdout));
-                }
-                Ok(output) => {
-                    match query(&smi, "index,name,driver_version,memory.total,memory.free") {
-                        Ok(second) if second.status.success() => {
-                            facts.gpus = parse_nvidia_smi(&String::from_utf8_lossy(&second.stdout));
-                        }
-                        _ => {
-                            let text = String::from_utf8_lossy(&output.stderr);
-                            facts.nvidia_smi_error = Some(
-                                text.lines()
-                                    .next()
-                                    .unwrap_or("nvidia-smi failed")
-                                    .to_owned(),
-                            );
-                        }
-                    }
-                }
-                Err(error) => facts.nvidia_smi_error = Some(error.to_string()),
-            }
+            query_gpus(facts, &smi);
         }
     }
+}
 
+fn query_gpus(facts: &mut Facts, smi: &Path) {
+    let first = query(
+        smi,
+        "index,name,driver_version,memory.total,memory.free,compute_cap",
+    );
+    match first {
+        Ok(output) if output.status.success() => {
+            facts.gpus = parse_nvidia_smi(&String::from_utf8_lossy(&output.stdout));
+        }
+        Ok(output) => match query(smi, "index,name,driver_version,memory.total,memory.free") {
+            Ok(second) if second.status.success() => {
+                facts.gpus = parse_nvidia_smi(&String::from_utf8_lossy(&second.stdout));
+            }
+            _ => {
+                let text = String::from_utf8_lossy(&output.stderr);
+                facts.nvidia_smi_error = Some(
+                    text.lines()
+                        .next()
+                        .unwrap_or("nvidia-smi failed")
+                        .to_owned(),
+                );
+            }
+        },
+        Err(error) => facts.nvidia_smi_error = Some(error.to_string()),
+    }
+}
+
+/// The directories the CUDA libraries are looked for in, in order, and the DLLs found there.
+fn probe_libraries(facts: &mut Facts, request: &ProbeRequest) {
     let mut library_dirs: Vec<PathBuf> = request.extra_library_dirs.clone();
     if let Some(binary_dir) = &request.binary_dir {
         library_dirs.push(binary_dir.clone());
@@ -96,7 +112,9 @@ pub fn probe(request: &ProbeRequest) -> Facts {
             .libs
             .insert(soname.to_owned(), find_in_dirs(dll, &library_dirs));
     }
+}
 
+fn probe_dirs(facts: &mut Facts, request: &ProbeRequest) {
     for (key, path) in &request.dirs {
         facts.dirs.insert(
             key.clone(),
@@ -107,11 +125,17 @@ pub fn probe(request: &ProbeRequest) -> Facts {
             },
         );
     }
+}
+
+fn probe_ports(facts: &mut Facts, request: &ProbeRequest) {
     for port in &request.ports {
         if TcpListener::bind(("127.0.0.1", *port)).is_err() {
             facts.busy_ports.push(*port);
         }
     }
+}
+
+fn probe_binaries(facts: &mut Facts, request: &ProbeRequest) {
     if let Some(dir) = &request.binary_dir {
         for name in &request.binaries {
             facts
@@ -119,5 +143,4 @@ pub fn probe(request: &ProbeRequest) -> Facts {
                 .insert(name.clone(), dir.join(name).is_file());
         }
     }
-    facts
 }

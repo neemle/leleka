@@ -6,52 +6,15 @@ pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<Changes, String> {
     let mut changes = Changes::default();
     let total = steps.len();
     for (index, step) in steps.iter().enumerate() {
-        match &step.state {
-            StepState::Blocked(why) => {
-                return Err(format!(
-                    "step {} ({}) is blocked: {why}",
-                    step.id, step.title
-                ));
-            }
-            StepState::Done(_) | StepState::Skip(_) => continue,
-            StepState::Todo(_) => {}
-        }
-        if matches!(step.id, "preflight" | "service" | "start" | "ready") {
-            continue;
-        }
-        if step.id == "model" && kar_runs_tool(ctx, steps) {
-            say("the shards are fetched and verified by the archive step below");
+        if !step_runs(ctx, steps, step)? {
             continue;
         }
         say(&format!("[{}/{}] {}", index + 1, total, step.title));
         let started = Instant::now();
-        let result: Result<(), String> = match step.id {
-            "layout" => make_dirs(ctx),
-            "binaries" => install_binaries(ctx).map(|n| {
-                changes.binaries += n;
-                say(&format!(
-                    "installed {n} binaries into {}",
-                    ctx.paths.bin_dir().display()
-                ))
-            }),
-            "expert-profile" => provision_expert_profile(ctx),
-            "cublas" => install_cublas(ctx).await,
-            "secrets" => {
-                write_secrets_and_env(ctx)?;
-                init_api_key(ctx).await
-            }
-            "model" => fetch_and_verify_model(ctx).await,
-            "kar" => ensure_kar(ctx).await,
-            "mtp-pack" => import_mtp_pack(ctx).await,
-            "tokenizer" => extract_tokenizer(ctx).await,
-            "config" => write_configs(ctx).map(|n| {
-                changes.configs += n;
-                say(&format!(
-                    "wrote {n} configuration file(s) in {}",
-                    ctx.paths.dirs.state.display()
-                ))
-            }),
-            other => Err(format!("internal error: no executor for step {other}")),
+        let result: Result<(), String> = if step.id == "secrets" {
+            prepare_secrets(ctx).await?
+        } else {
+            run_step(ctx, step.id, &mut changes).await
         };
         result.map_err(|e| format!("step {} failed: {e}", step.id))?;
         say(&format!(
@@ -62,6 +25,73 @@ pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<Changes, String> {
         ));
     }
     Ok(changes)
+}
+
+/// Does `prepare` execute this step? A blocked step ends the run; done, skipped and later steps are not executed here.
+fn step_runs(ctx: &Context, steps: &[Step], step: &Step) -> Result<bool, String> {
+    match &step.state {
+        StepState::Blocked(why) => {
+            return Err(format!(
+                "step {} ({}) is blocked: {why}",
+                step.id, step.title
+            ));
+        }
+        StepState::Done(_) | StepState::Skip(_) => return Ok(false),
+        StepState::Todo(_) => {}
+    }
+    if matches!(step.id, "preflight" | "service" | "start" | "ready") {
+        return Ok(false);
+    }
+    if step.id == "model" && kar_runs_tool(ctx, steps) {
+        say("the shards are fetched and verified by the archive step below");
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// The secrets file is written first; its failure ends the run as it is, the API key follows as an ordinary step result.
+async fn prepare_secrets(ctx: &Context) -> Result<Result<(), String>, String> {
+    write_secrets_and_env(ctx)?;
+    Ok(init_api_key(ctx).await)
+}
+
+async fn run_step(ctx: &Context, id: &str, changes: &mut Changes) -> Result<(), String> {
+    match id {
+        "model" | "kar" | "mtp-pack" | "tokenizer" => run_model_step(ctx, id).await,
+        _ => run_host_step(ctx, id, changes).await,
+    }
+}
+
+async fn run_host_step(ctx: &Context, id: &str, changes: &mut Changes) -> Result<(), String> {
+    match id {
+        "layout" => make_dirs(ctx),
+        "binaries" => install_binaries(ctx).map(|n| {
+            changes.binaries += n;
+            say(&format!(
+                "installed {n} binaries into {}",
+                ctx.paths.bin_dir().display()
+            ))
+        }),
+        "expert-profile" => provision_expert_profile(ctx),
+        "cublas" => install_cublas(ctx).await,
+        "config" => write_configs(ctx).map(|n| {
+            changes.configs += n;
+            say(&format!(
+                "wrote {n} configuration file(s) in {}",
+                ctx.paths.dirs.state.display()
+            ))
+        }),
+        other => Err(format!("internal error: no executor for step {other}")),
+    }
+}
+
+async fn run_model_step(ctx: &Context, id: &str) -> Result<(), String> {
+    match id {
+        "model" => fetch_and_verify_model(ctx).await,
+        "kar" => ensure_kar(ctx).await,
+        "mtp-pack" => import_mtp_pack(ctx).await,
+        _ => extract_tokenizer(ctx).await,
+    }
 }
 
 /// Re-plan with the current state of the disk (after `prepare`), used to decide what `start` has to do.

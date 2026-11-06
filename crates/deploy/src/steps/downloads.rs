@@ -2,18 +2,16 @@
 
 use super::*;
 
-/// Download `url` to `part` with curl (or wget), https only, at most 1 MiB; output goes to `log`.
-pub(super) fn download_small(tool: &str, url: &str, part: &Path, log: &Path) -> Result<(), String> {
-    use std::io::Write;
-    let part_text = part.display().to_string();
-    let args: Vec<&str> = if tool == "wget" {
+/// The command line of the download: `wget` or `curl`, https only, at most 1 MiB.
+fn small_download_args<'a>(tool: &str, url: &'a str, part_text: &'a str) -> Vec<&'a str> {
+    if tool == "wget" {
         vec![
             "-q",
             "--tries=3",
             "--timeout=60",
             "--https-only",
             "-O",
-            &part_text,
+            part_text,
             url,
         ]
     } else {
@@ -30,43 +28,54 @@ pub(super) fn download_small(tool: &str, url: &str, part: &Path, log: &Path) -> 
             "--max-filesize",
             "1048576",
             "-o",
-            &part_text,
+            part_text,
             url,
         ]
-    };
+    }
+}
+
+/// Download `url` to `part` with curl (or wget), https only, at most 1 MiB; output goes to `log`.
+pub(super) fn download_small(tool: &str, url: &str, part: &Path, log: &Path) -> Result<(), String> {
+    let part_text = part.display().to_string();
+    let args = small_download_args(tool, url, &part_text);
     let output = std::process::Command::new(tool)
         .args(&args)
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("cannot run {tool}: {e}"))?;
+    append_to_log(log, &format!("$ {tool} {}", args.join(" ")), &output.stderr);
+    if output.status.success() {
+        return Ok(());
+    }
+    let detail = String::from_utf8_lossy(&output.stderr);
+    Err(format!(
+        "{tool} failed ({}){}",
+        output.status,
+        if detail.trim().is_empty() {
+            String::new()
+        } else {
+            format!(": {}", detail.trim())
+        }
+    ))
+}
+
+/// The command and what it printed on standard error, appended to the install log (best effort).
+fn append_to_log(log: &Path, command: &str, stderr: &[u8]) {
+    use std::io::Write;
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(log)
     {
-        let _ = writeln!(file, "$ {tool} {}", args.join(" "));
-        let _ = file.write_all(&output.stderr);
-    }
-    if output.status.success() {
-        Ok(())
-    } else {
-        let detail = String::from_utf8_lossy(&output.stderr);
-        Err(format!(
-            "{tool} failed ({}){}",
-            output.status,
-            if detail.trim().is_empty() {
-                String::new()
-            } else {
-                format!(": {}", detail.trim())
-            }
-        ))
+        let _ = writeln!(file, "{command}");
+        let _ = file.write_all(stderr);
     }
 }
 
 /// The `expert-profile` step: install the pinned upstream table from `--expert-profile-file`, else from the bytes embedded in
 /// this binary, else by download, verified against the profile's digest, atomically; fails closed (`expert_profile::provision`).
 pub fn provision_expert_profile(ctx: &Context) -> Result<(), String> {
-    use crate::expert_profile::{Outcome, Request, SOURCES, expected_digest, provision};
+    use crate::expert_profile::{Request, SOURCES, expected_digest, provision};
     let profile = ctx.profile.as_ref().map_err(String::clone)?;
     let relative = profile
         .expert_profile
@@ -96,7 +105,13 @@ pub fn provision_expert_profile(ctx: &Context) -> Result<(), String> {
         say(&format!("downloading {url}"));
         download_small(tool, url, part, &log)
     };
-    match provision(&request, &mut fetch)? {
+    report_provisioned(provision(&request, &mut fetch)?, &dest, expected);
+    Ok(())
+}
+
+fn report_provisioned(outcome: crate::expert_profile::Outcome, dest: &Path, expected: &str) {
+    use crate::expert_profile::Outcome;
+    match outcome {
         Outcome::AlreadyPresent => say(&format!(
             "{} already has the expected digest",
             dest.display()
@@ -118,7 +133,6 @@ pub fn provision_expert_profile(ctx: &Context) -> Result<(), String> {
             }
         }
     }
-    Ok(())
 }
 
 pub async fn install_cublas(ctx: &Context) -> Result<(), String> {
@@ -126,58 +140,17 @@ pub async fn install_cublas(ctx: &Context) -> Result<(), String> {
     let lib_dir = paths.dirs.prefix.join("lib");
     std::fs::create_dir_all(&lib_dir).map_err(|e| e.to_string())?;
     let tar_path = lib_dir.join(format!("libcublas-{CUBLAS_VERSION}.tar.xz"));
-    let part = lib_dir.join(format!("libcublas-{CUBLAS_VERSION}.tar.xz.part"));
     let log = paths.logs().join("install.log");
     let have = sha256_file(&tar_path)
         .ok()
         .is_some_and(|d| d == CUBLAS_SHA256);
     if !have {
-        let downloader = if ctx.facts.tool("curl") {
-            "curl"
-        } else {
-            "wget"
-        };
-        let args: Vec<String> = if downloader == "curl" {
-            ["-fL", "--retry", "5", "--retry-delay", "3", "-C", "-", "-o"]
-                .iter()
-                .map(|s| s.to_string())
-                .chain([part.display().to_string(), CUBLAS_URL.to_owned()])
-                .collect()
-        } else {
-            ["-c", "-O"]
-                .iter()
-                .map(|s| s.to_string())
-                .chain([part.display().to_string(), CUBLAS_URL.to_owned()])
-                .collect()
-        };
-        run_tool("cuBLAS download", Path::new(downloader), &args, &log).await?;
-        let digest = sha256_file(&part).map_err(|e| format!("cannot hash the download: {e}"))?;
-        if digest != CUBLAS_SHA256 {
-            let _ = std::fs::remove_file(&part);
-            return Err(format!(
-                "the cuBLAS download has SHA-256 {digest}, expected {CUBLAS_SHA256}; it was deleted, rerun to download again"
-            ));
-        }
-        std::fs::rename(&part, &tar_path).map_err(|e| e.to_string())?;
+        download_cublas(ctx, &lib_dir, &tar_path, &log).await?;
     }
     let staging = lib_dir.join(".cublas-extract");
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
-    let args: Vec<String> = [
-        "-xJf",
-        &tar_path.display().to_string(),
-        "-C",
-        &staging.display().to_string(),
-        "--strip-components=1",
-        "--wildcards",
-        "*/lib/libcublas.so.12*",
-        "*/lib/libcublasLt.so.12*",
-        "*/LICENSE",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
-    run_tool("cuBLAS unpack", Path::new("tar"), &args, &log).await?;
+    unpack_cublas(&tar_path, &staging, &log).await?;
     let target = paths.cublas_dir();
     let _ = std::fs::remove_dir_all(&target);
     std::fs::rename(staging.join("lib"), &target)
@@ -195,6 +168,62 @@ pub async fn install_cublas(ctx: &Context) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Download the cuBLAS archive to `tar_path` and check it against the pinned digest.
+async fn download_cublas(
+    ctx: &Context,
+    lib_dir: &Path,
+    tar_path: &Path,
+    log: &Path,
+) -> Result<(), String> {
+    let part = lib_dir.join(format!("libcublas-{CUBLAS_VERSION}.tar.xz.part"));
+    let downloader = if ctx.facts.tool("curl") {
+        "curl"
+    } else {
+        "wget"
+    };
+    let args: Vec<String> = if downloader == "curl" {
+        ["-fL", "--retry", "5", "--retry-delay", "3", "-C", "-", "-o"]
+            .iter()
+            .map(|s| s.to_string())
+            .chain([part.display().to_string(), CUBLAS_URL.to_owned()])
+            .collect()
+    } else {
+        ["-c", "-O"]
+            .iter()
+            .map(|s| s.to_string())
+            .chain([part.display().to_string(), CUBLAS_URL.to_owned()])
+            .collect()
+    };
+    run_tool("cuBLAS download", Path::new(downloader), &args, log).await?;
+    let digest = sha256_file(&part).map_err(|e| format!("cannot hash the download: {e}"))?;
+    if digest != CUBLAS_SHA256 {
+        let _ = std::fs::remove_file(&part);
+        return Err(format!(
+            "the cuBLAS download has SHA-256 {digest}, expected {CUBLAS_SHA256}; it was deleted, rerun to download again"
+        ));
+    }
+    std::fs::rename(&part, tar_path).map_err(|e| e.to_string())
+}
+
+/// Unpack the two libraries and the license of the archive into `staging`.
+async fn unpack_cublas(tar_path: &Path, staging: &Path, log: &Path) -> Result<(), String> {
+    let args: Vec<String> = [
+        "-xJf",
+        &tar_path.display().to_string(),
+        "-C",
+        &staging.display().to_string(),
+        "--strip-components=1",
+        "--wildcards",
+        "*/lib/libcublas.so.12*",
+        "*/lib/libcublasLt.so.12*",
+        "*/LICENSE",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    run_tool("cuBLAS unpack", Path::new("tar"), &args, log).await
 }
 
 pub fn write_secrets_and_env(ctx: &Context) -> Result<(), String> {
