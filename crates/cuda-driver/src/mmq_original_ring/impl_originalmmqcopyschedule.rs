@@ -153,7 +153,21 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         self.closed = true;
         let copy = self.copy.as_ref().map_or(Ok(()), OriginalGpuStream::synchronize);
         let compute = self.compute.as_ref().map_or(Ok(()), OriginalGpuStream::synchronize);
-        let mut result = combine(ended, combine(copy, compute));
+        let result = combine(ended, combine(copy, compute));
+        let result = self.close_host(result);
+        let result = self.close_events(result);
+        let result = self.close_streams(result);
+        if result.is_err() {
+            self.failed = true;
+            if let Some(api) = self.api.take() {
+                std::mem::forget(api);
+            }
+        }
+        result
+    }
+
+    /// Closes the host stage when everything before it succeeded; otherwise a DMA may still read it, so it leaks.
+    fn close_host(&mut self, mut result: Result<()>) -> Result<()> {
         if let Some(mut host) = self.host.take() {
             if result.is_ok() {
                 result = combine(result, host.close());
@@ -162,6 +176,10 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
                 std::mem::forget(host);
             }
         }
+        result
+    }
+
+    fn close_events(&mut self, mut result: Result<()>) -> Result<()> {
         for event in self.host_events.drain(..) {
             result = combine(result, event.close());
         }
@@ -173,6 +191,10 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
                 result = combine(result, e.close());
             }
         }
+        result
+    }
+
+    fn close_streams(&mut self, mut result: Result<()>) -> Result<()> {
         if let Some(s) = self.copy.take() {
             result = combine(result, s.close());
         }
@@ -181,12 +203,6 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         }
         if let Some((_, status)) = self.status_pool.take() {
             result = combine(result, status.release());
-        }
-        if result.is_err() {
-            self.failed = true;
-            if let Some(api) = self.api.take() {
-                std::mem::forget(api);
-            }
         }
         result
     }
@@ -302,10 +318,8 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         events: Vec<usize>,
     ) -> Result<()> {
         use crate::ffi::original_stager::Api as StagerApi;
-        let (copied, used) = (events[..ring].to_vec(), events[ring..2 * ring].to_vec());
-        let starts = events[2 * ring..].to_vec();
-        let topup =
-            std::env::var("LELEKA_PREFILL_TOPUP").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(48);
+        let (copied, used, starts) = Self::split_events(&events, ring);
+        let topup = Self::prefill_topup();
         let copy = self.copy.as_mut().ok_or(Error::ContextPoisoned)?.with_enqueue(Ok)?;
         // the copies must follow everything the compute path queued so far on its own streams
         self.context.synchronize()?;
@@ -321,17 +335,33 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
                 Ok(())
             }
             Err(primary) => {
-                let guard = self.context.enter()?;
-                let loaded = StagerApi::load();
-                if let Ok(api) = loaded {
-                    for e in &events {
-                        let _ = api.event_destroy(*e);
-                    }
-                }
-                let _ = guard.finish();
+                self.destroy_failed_start_events(&events)?;
                 Err(primary)
             }
         }
+    }
+
+    /// The `copied`, `used` and `start` blocks of the event list.
+    fn split_events(events: &[usize], ring: usize) -> (Vec<usize>, Vec<usize>, Vec<usize>) {
+        (events[..ring].to_vec(), events[ring..2 * ring].to_vec(), events[2 * ring..].to_vec())
+    }
+
+    fn prefill_topup() -> usize {
+        std::env::var("LELEKA_PREFILL_TOPUP").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(48)
+    }
+
+    /// Destroys the raw events of a stream that failed to start (best effort).
+    fn destroy_failed_start_events(&self, events: &[usize]) -> Result<()> {
+        use crate::ffi::original_stager::Api as StagerApi;
+        let guard = self.context.enter()?;
+        let loaded = StagerApi::load();
+        if let Ok(api) = loaded {
+            for e in events {
+                let _ = api.event_destroy(*e);
+            }
+        }
+        let _ = guard.finish();
+        Ok(())
     }
 
     /// Creates the `copied`, `used` and `start` event blocks (`ring` events each; timing events when the
