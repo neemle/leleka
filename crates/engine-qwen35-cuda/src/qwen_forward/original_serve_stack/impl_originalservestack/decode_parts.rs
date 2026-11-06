@@ -1,4 +1,5 @@
-//! Phases of `OriginalServeStack::decode_phase`, moved out of it by STRA-338 (size): each helper takes the stack fields it
+//! Phases of `OriginalServeStack::decode_phase`, moved out of it by STRA-338 (size): each helper takes the stack
+//! fields it
 //! touches, so the destructured borrows of `decode_phase` stay as they were and the order of operations is unchanged.
 
 #[allow(unused_imports)]
@@ -69,7 +70,8 @@ fn note_window_retry(failed: usize, next: usize) {
     ))
 }
 
-/// Assemble the verifier over the QSA owners, repeating with the windows that fit when a graph runs out of device memory.
+/// Assemble the verifier over the QSA owners, repeating with the windows that fit when a graph runs out of device
+/// memory.
 pub(super) fn assemble_decode<'a, 'ctx>(
     inputs: &AssembleInputs<'_, 'a, 'ctx>,
     executor: &mut OriginalPromptExecutor<'ctx>,
@@ -81,7 +83,8 @@ pub(super) fn assemble_decode<'a, 'ctx>(
     let p = profile::span("decode.assemble");
     let mut refill = refill;
     let mut queue_refill = || refill.queue(inputs.binding, moe);
-    // A window or commit graph that does not fit in device memory costs the widest windows, not the request or the engine
+    // A window or commit graph that does not fit in device memory costs the widest windows, not the request or the
+    // engine
     // (upstream a8c1d4b7): the assembly is repeated with the windows that fit. The owners come back from each failure.
     let mut owners_slot = Some(owners);
     let assembled = assemble_with_window_fallback(
@@ -121,7 +124,8 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
     }
 }
 
-/// One assembly attempt at `max_t`; the owners come back from a failure into `owners_slot` when a narrower window may fit.
+/// One assembly attempt at `max_t`; the owners come back from a failure into `owners_slot` when a narrower window may
+/// fit.
 fn assemble_attempt<'a, 'ctx>(
     inputs: &AssembleInputs<'_, 'a, 'ctx>,
     owners_slot: &mut Option<QsaOwners<'ctx>>,
@@ -191,7 +195,8 @@ pub(super) fn resolve_assembled<'a, 'ctx>(
     Err(SpecError::Forward(lost.failure.error))
 }
 
-/// The card holds windows only up to `used_max_t`: every policy of the stack follows, for this and the later requests (the
+/// The card holds windows only up to `used_max_t`: every policy of the stack follows, for this and the later requests
+/// (the
 /// controllers restart; what they learned about the wider windows no longer applies).
 pub(super) fn narrow_window_policy(
     stack: (&mut OriginalServeSettings, &mut OriginalSpecController, &mut usize),
@@ -244,7 +249,8 @@ pub(super) fn gpu_expert_pool<'p, 'a, 'ctx>(
     })
 }
 
-/// The end of the decode phase: release the MTP drafter's bindings to this verifier's bank, close the verifier and take the
+/// The end of the decode phase: release the MTP drafter's bindings to this verifier's bank, close the verifier and
+/// take the
 /// physical QSA owners back at the session's lineage (an abandoned window is rolled back there).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn teardown_decode<'a, 'ctx>(
@@ -258,7 +264,8 @@ pub(super) fn teardown_decode<'a, 'ctx>(
     broken: &mut Option<Error>,
 ) {
     release_mtp(executor, binding, broken);
-    // the card at the end of the decode phase, graph pools and all windows captured: the real low-water mark of a request
+    // the card at the end of the decode phase, graph pools and all windows captured: the real low-water mark of a
+    // request
     vram_note(context, "decode end before disassemble");
     let p = profile::span("decode.disassemble");
     let disassembled = disassemble(resources);

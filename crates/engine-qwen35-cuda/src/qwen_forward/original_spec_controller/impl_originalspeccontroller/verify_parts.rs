@@ -1,4 +1,5 @@
-//! Phases of `OriginalSpecController::verify_commit`, moved out of it by STRA-338 (size): each helper does one step of the
+//! Phases of `OriginalSpecController::verify_commit`, moved out of it by STRA-338 (size): each helper does one step of
+//! the
 //! round in the order `verify_commit` did it, with the same checks, restores and log lines.
 
 #[allow(unused_imports)]
@@ -128,7 +129,8 @@ fn run_window<E: OriginalSpecEngine>(
     };
     match admit_outputs(engine, round, &v, vocabulary) {
         Err(e) => Err((e, Some(v))),
-        // the debug injection of upstream's STRATA_NAN_INJECT: the n-th checked window (first `times` attempts) reads as non-finite
+        // the debug injection of upstream's STRATA_NAN_INJECT: the n-th checked window (first `times` attempts) reads
+        // as non-finite
         Ok(()) => {
             if guard.injects(windows_checked, attempt) {
                 Err((Error::NonFinite, Some(v)))
@@ -163,8 +165,10 @@ impl OriginalSpecController {
     }
 
     /// Rows p .. p+t-1 each need a cell: past `max_context` there is none. Upstream 41cf05a0 (`e85567b6`, generate.cpp
-    /// `room`): near the context's end the window takes only the rows that fit (the admission checked the prompt, `max_new`
-    /// and 8 cells of margin, which a full window of up to 8 rows can overrun). No room at all ends the request as length
+    /// `room`): near the context's end the window takes only the rows that fit (the admission checked the prompt,
+    /// `max_new`
+    /// and 8 cells of margin, which a full window of up to 8 rows can overrun). No room at all ends the request as
+    /// length
     /// (`false`).
     pub(super) fn fit_window(&mut self, plan: &mut WindowPlan) -> SpecResult<bool> {
         let r = self.request.as_ref().ok_or(Error::IdentityMismatch)?;
@@ -191,8 +195,10 @@ impl OriginalSpecController {
         Ok(true)
     }
 
-    /// NaN guard (upstream STRATA_NAN_GUARD, f332a855 / 894f133b): a window whose logits or stage outputs are not finite is run again from
-    /// this round's checkpoints instead of failing the request. Nothing of the window is committed or emitted before it passed, and the
+    /// NaN guard (upstream STRATA_NAN_GUARD, f332a855 / 894f133b): a window whose logits or stage outputs are not
+    /// finite is run again from
+    /// this round's checkpoints instead of failing the request. Nothing of the window is committed or emitted before
+    /// it passed, and the
     /// restore is the one `abort` does. Off: the first failure aborts, exactly as before.
     pub(super) fn verify_window<E: OriginalSpecEngine>(
         &mut self,
@@ -231,7 +237,8 @@ impl OriginalSpecController {
         eprintln!("leleka-serve nan-guard: healed the window at position {p} ({t} rows) after {attempt} restart(s)");
     }
 
-    /// A window failed: `None` restarts it from the round's checkpoints (the attempt counter advanced), `Some` ends the round.
+    /// A window failed: `None` restarts it from the round's checkpoints (the attempt counter advanced), `Some` ends
+    /// the round.
     fn window_failed<E: OriginalSpecEngine>(
         &mut self,
         engine: &mut E,
@@ -244,28 +251,36 @@ impl OriginalSpecController {
         let guard = self.config.nan_guard;
         let what = format!("position {p}, {t} rows, attempt {} of {}: {e:?}", *attempt + 1, guard.retries);
         if guard.retries > *attempt && matches!(e, Error::NonFinite) && !cancel() {
-            // The window ran on the device and nothing was committed: restoring the checkpoints puts the lineage back, taking the
-            // window back lets the verifier stage the same rows again (a completed, uncommitted window refuses the next one).
-            let restored = (engine.restore_target(round.target), engine.restore_draft(round.draft));
-            let taken_back = if restored.0.is_ok() && restored.1.is_ok() { engine.discard_window() } else { Ok(()) };
-            if restored.0.is_ok() && restored.1.is_ok() && taken_back.is_ok() {
-                *attempt += 1;
-                eprintln!(
-                    "leleka-serve nan-guard: a non-finite window ({what}); the round restarts from its checkpoint"
-                );
-                return None;
-            }
-            self.fail_undone(
-                &what,
-                format!("{:?}, restore draft {:?}, take back {:?}", restored.0, restored.1, taken_back),
-            );
-            return Some(e.into());
+            return self.retry_window(engine, round, (e, &what), attempt);
         }
         if guard.retries > 0 && matches!(e, Error::NonFinite) {
             leleka_memory::telemetry::nan_guard_unhealed(&what);
             eprintln!("leleka-serve nan-guard: a non-finite window ({what}) was not healed; the request fails");
         }
         Some(self.abort(engine, round.target, round.draft, e.into()))
+    }
+
+    /// The window ran on the device and nothing was committed: restoring the checkpoints puts the lineage back, taking the
+    /// window back lets the verifier stage the same rows again (a completed, uncommitted window refuses the next one).
+    /// `None`: restarted; `Some`: the state is unknown and the round ends.
+    fn retry_window<E: OriginalSpecEngine>(
+        &mut self,
+        engine: &mut E,
+        round: &Round<'_, E>,
+        failed: (Error, &str),
+        attempt: &mut u32,
+    ) -> Option<SpecError> {
+        let (e, what) = failed;
+        let restored = (engine.restore_target(round.target), engine.restore_draft(round.draft));
+        let taken_back = if restored.0.is_ok() && restored.1.is_ok() { engine.discard_window() } else { Ok(()) };
+        if restored.0.is_ok() && restored.1.is_ok() && taken_back.is_ok() {
+            *attempt += 1;
+            eprintln!("leleka-serve nan-guard: a non-finite window ({what}); the round restarts from its checkpoint");
+            return None;
+        }
+        let outcomes = format!("{:?}, restore draft {:?}, take back {:?}", restored.0, restored.1, taken_back);
+        self.fail_undone(what, outcomes);
+        Some(e.into())
     }
 
     /// The checkpoint could not be restored or the window not taken back: the state is unknown, nothing to retry on.
@@ -276,7 +291,7 @@ impl OriginalSpecController {
         }
         leleka_memory::telemetry::nan_guard_unhealed(&format!("{what}; the round could not be undone"));
         eprintln!(
-            "leleka-serve nan-guard: a non-finite window ({what}) and the round could not be undone (restore target {outcomes})"
+            "leleka-serve nan-guard: a non-finite window ({what}) and the round could not be undone \n             (restore target {outcomes})"
         );
     }
 

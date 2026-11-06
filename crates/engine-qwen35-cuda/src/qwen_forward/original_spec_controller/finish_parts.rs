@@ -1,10 +1,12 @@
-//! Phases of `OriginalSpecController::finish_round`, moved out of it by STRA-338 (size): each helper does one step of the
+//! Phases of `OriginalSpecController::finish_round`, moved out of it by STRA-338 (size): each helper does one step of
+//! the
 //! round's end in the order `finish_round` did it.
 
 #[allow(unused_imports)]
 use super::*;
 
-/// The round's final result from the draft stage, the adaptive join and the drain, in the order of precedence of the Original.
+/// The round's final result from the draft stage, the adaptive join and the drain, in the order of precedence of the
+/// Original.
 pub(super) fn combine_round(
     result: SpecResult<Option<DraftBatch>>,
     join: Result<()>,
@@ -50,7 +52,8 @@ impl RoundFacts {
     }
 }
 
-/// The chain of this round: the request's (`mtp_t - 1` drafts down to `min_p`) or the adaptive plan, clamped to the cells
+/// The chain of this round: the request's (`mtp_t - 1` drafts down to `min_p`) or the adaptive plan, clamped to the
+/// cells
 /// that exist. Draft j writes its K/V at the cell p+a+j, and cells end at `max_context`: near the context's end the
 /// round drafts only the cells that exist (upstream `max_steps = min(.., max_cells - (p + a))`, mtp.cpp).
 /// Draft 0 always fits: the window's rows did, and a < t. Returns the chain, the floor and whether it was clamped.
@@ -98,6 +101,30 @@ fn trace_fixed(round: &RoundFacts, ms: f64, drafts_after: usize) {
     );
 }
 
+/// The draft rows conditioned on the verified window of the round.
+fn draft_batch<E: OriginalSpecEngine>(
+    engine: &mut E,
+    round: &CommittedRound<E::Verified, E::AdaptiveWork>,
+    r: &mut Request,
+    prepared: (DraftPreparation, f32, bool),
+) -> SpecResult<Option<DraftBatch>> {
+    let (preparation, floor, coupled) = prepared;
+    preparation
+        .after_verified(
+            engine,
+            &round.verified,
+            round.position,
+            round.accepted,
+            &round.outputs[..round.t],
+            &r.consumed,
+            &mut r.vetted,
+            floor,
+            coupled,
+        )
+        .map(Some)
+        .map_err(Into::into)
+}
+
 impl OriginalSpecController {
     /// The receipt belongs to this controller's pending round.
     pub(super) fn round_admission<V, A>(&self, round: &CommittedRound<V, A>) -> Result<()> {
@@ -137,24 +164,12 @@ impl OriginalSpecController {
         let preparation = DraftPreparation::new(self.config.max_t, chain, self.config.vocabulary);
         match (planned, preparation) {
             (Err(e), _) | (_, Err(e)) => Err(e.into()),
-            (Ok(()), Ok(preparation)) => preparation
-                .after_verified(
-                    engine,
-                    &round.verified,
-                    round.position,
-                    round.accepted,
-                    &round.outputs[..round.t],
-                    &r.consumed,
-                    &mut r.vetted,
-                    floor,
-                    self.config.coupled,
-                )
-                .map(Some)
-                .map_err(Into::into),
+            (Ok(()), Ok(preparation)) => draft_batch(engine, round, r, (preparation, floor, self.config.coupled)),
         }
     }
 
-    /// Commit remains real, but this failed request cannot continue with stale draft logits or an unknown completed source.
+    /// Commit remains real, but this failed request cannot continue with stale draft logits or an unknown completed
+    /// source.
     pub(super) fn fail_request(&mut self) {
         self.failed = true;
         if let Some(r) = self.request.as_mut() {
@@ -163,7 +178,8 @@ impl OriginalSpecController {
         }
     }
 
-    /// The round succeeded: adopt the next draft, feed the window policy with the round's measured cost, check the cancel.
+    /// The round succeeded: adopt the next draft, feed the window policy with the round's measured cost, check the
+    /// cancel.
     pub(super) fn adopt_draft(
         &mut self,
         round: &RoundFacts,

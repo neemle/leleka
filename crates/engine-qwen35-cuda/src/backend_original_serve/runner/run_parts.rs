@@ -1,4 +1,5 @@
-//! Steps of the Original owner loop `run`, moved out of it by STRA-338 (size): each helper does one step of the loop in the
+//! Steps of the Original owner loop `run`, moved out of it by STRA-338 (size): each helper does one step of the loop
+//! in the
 //! order `run` did it; early exits of `run` stay in `run`.
 
 #[allow(unused_imports)]
@@ -21,7 +22,8 @@ pub(super) fn open_run_stack<'a, 'ctx>(
 ) -> Result<(Stack<'a, 'ctx>, i32), BackendError> {
     let config = stack_config(options, context_tokens)?;
     let workers = config.cpu_workers;
-    // STRA-325: build id, recorded model digest and effective tuning, once, before the stack opens (operator log only; reads nothing the stack uses)
+    // STRA-325: build id, recorded model digest and effective tuning, once, before the stack opens (operator log only;
+    // reads nothing the stack uses)
     crate::serve_meta::emit(&crate::serve_meta::startup_lines(
         &crate::serve_meta::BuildInfo::current(),
         &crate::serve_meta::ProfileInfo::from_settings(crate::settings::process()),
@@ -57,9 +59,12 @@ pub(super) fn emit_cache_line(stack: &Stack<'_, '_>) {
     crate::serve_meta::emit(&[crate::serve_meta::cache_line(&facts)]);
 }
 
-/// The first release (right after the expert bank was copied) cannot see what the stack open reads next: the dense tensors of shard 0 and the
-/// MTP pack go through the page cache (4-5 GiB measured at idle on the 5090), and the resident copies are in the engine's own memory. Give
-/// those pages back too, so that no model byte is held twice (clean pages only, POSIX_FADV_DONTNEED, never drop_caches; best effort).
+/// The first release (right after the expert bank was copied) cannot see what the stack open reads next: the dense
+/// tensors of shard 0 and the
+/// MTP pack go through the page cache (4-5 GiB measured at idle on the 5090), and the resident copies are in the
+/// engine's own memory. Give
+/// those pages back too, so that no model byte is held twice (clean pages only, POSIX_FADV_DONTNEED, never
+/// drop_caches; best effort).
 #[cfg(target_os = "linux")]
 pub(super) fn drop_model_page_cache(options: &OriginalServeOptions, model_files: &[PathBuf]) {
     if options.expert_source == crate::backend::ExpertSource::Resident {
@@ -100,167 +105,6 @@ pub(super) fn sweep_idle(
             publish_prefix_summary(owner, shared);
         }
     }
-}
-
-/// The run-time state of the owner loop that `Command::Reconfigure` may replace.
-pub(super) struct Live<'r, 'a, 'ctx> {
-    pub(super) options: &'r mut OriginalServeOptions,
-    pub(super) context_tokens: &'r mut u32,
-    pub(super) workers: &'r mut i32,
-    pub(super) stack: &'r mut Option<Stack<'a, 'ctx>>,
-}
-
-/// What a reconfigure reads: the owners the new stack is built over, the shared flags and the clock.
-pub(super) struct ReopenEnv<'a, 'ctx, 'r> {
-    pub(super) binding: &'a ModelBinding,
-    pub(super) context: &'ctx Rc<Context<'ctx>>,
-    pub(super) shared: &'r Shared,
-    pub(super) clock: &'r SystemClock,
-}
-
-/// The old stack is closed before the new one opens, so the new one's pinned host memory (K/V, rings, pools) must fit in
-/// what is free now. Refuse up front on a starved host instead of leaving the engine without a stack (live native run 2026-10-25).
-fn refuse_starved_host() -> Result<(), BackendError> {
-    if let Some(governor) = leleka_memory::Governor::global() {
-        let need = governor.policy().soft_floor.saturating_add(RECONFIGURE_HEADROOM_BYTES);
-        if let Some(available) = governor.probe().effective_available().filter(|available| *available < need) {
-            return Err(BackendError {
-                code: ErrorCode::ResourceExhausted,
-                message: format!(
-                    "reconfigure refused: only {} MiB of host memory are available and reopening the serve stack needs {} MiB (the soft floor plus {} MiB); free memory first or restart with `leleka up`; nothing was changed",
-                    available >> 20,
-                    need >> 20,
-                    RECONFIGURE_HEADROOM_BYTES >> 20
-                ),
-                retryable: false,
-            });
-        }
-    }
-    Ok(())
-}
-
-fn open_stack<'a, 'ctx>(
-    env: &ReopenEnv<'a, 'ctx, '_>,
-    options: &OriginalServeOptions,
-    tokens: u32,
-) -> Result<(Stack<'a, 'ctx>, i32), BackendError> {
-    let config = stack_config(options, tokens)?;
-    let workers = config.cpu_workers;
-    let opened = OriginalServeStack::open(env.binding, env.context.as_ref(), Rc::clone(env.context), config)
-        .map_err(|failure| open_error(&failure))?;
-    Ok((opened, workers))
-}
-
-/// The previous settings are reopened after the new ones failed; with no stack left the process ends a moment after the reply.
-fn roll_back<'a, 'ctx>(
-    env: &ReopenEnv<'a, 'ctx, '_>,
-    live: &mut Live<'_, 'a, 'ctx>,
-    failure: &BackendError,
-) -> Result<(), BackendError> {
-    use std::io::Write;
-    let _ = writeln!(
-        std::io::stderr().lock(),
-        "leleka-serve reconfigure failed: {}; reopening with the previous settings",
-        failure.message
-    );
-    match open_stack(env, live.options, *live.context_tokens) {
-        Ok((again, w)) => {
-            publish_prefix_summary(&again, env.shared);
-            *live.stack = Some(again);
-            *live.workers = w;
-            env.shared.ready.store(true, Ordering::Release);
-        }
-        Err(_) => {
-            env.shared.shutdown.store(true, Ordering::Release);
-            return Err(exit_for_restart());
-        }
-    }
-    Ok(())
-}
-
-/// No stack is left and none can be built here: end the process a moment after the reply goes out so that the
-/// supervisor starts a fresh engine instead of keeping a half-dead one.
-fn exit_for_restart() -> BackendError {
-    use std::io::Write;
-    let _ = writeln!(
-        std::io::stderr().lock(),
-        "leleka-serve: reconfigure and rollback both failed; exiting so that the supervisor restarts the engine"
-    );
-    thread::spawn(|| {
-        thread::sleep(Duration::from_secs(2));
-        std::process::exit(70);
-    });
-    unavailable("reconfigure failed and the previous settings could not be restored")
-}
-
-/// Close the old stack and open one with the new settings; on failure the previous settings come back and the reply is the refusal.
-fn swap_stack<'a, 'ctx>(
-    env: &ReopenEnv<'a, 'ctx, '_>,
-    live: &mut Live<'_, 'a, 'ctx>,
-    next: (OriginalServeOptions, u32),
-) -> Result<(), BackendError> {
-    let (next_options, next_context) = next;
-    match open_stack(env, &next_options, next_context) {
-        Ok((opened, w)) => {
-            publish_prefix_summary(&opened, env.shared);
-            *live.stack = Some(opened);
-            *live.options = next_options;
-            *live.context_tokens = next_context;
-            *live.workers = w;
-            Ok(())
-        }
-        Err(failure) => {
-            roll_back(env, live, &failure)?;
-            Err(BackendError {
-                code: ErrorCode::InvalidRequest,
-                message: format!("reconfigure refused: {}; the previous settings are back", failure.message),
-                retryable: false,
-            })
-        }
-    }
-}
-
-/// `Command::Reconfigure`: new inference settings as a JSON document; the reply is the effective settings.
-pub(super) fn reconfigure<'a, 'ctx>(
-    env: &ReopenEnv<'a, 'ctx, '_>,
-    live: &mut Live<'_, 'a, 'ctx>,
-    text: &str,
-) -> Result<String, BackendError> {
-    let tuning = crate::serve_tuning::Tuning::parse(text).map_err(super::super::super::invalid_dynamic)?;
-    let mut next_options = live.options.clone();
-    let mut next_context = *live.context_tokens;
-    let changed = tuning.apply(&mut next_options, &mut next_context).map_err(super::super::super::invalid_dynamic)?;
-    if changed.is_empty() || live.stack.is_none() {
-        return Ok(crate::serve_tuning::describe(live.options, *live.context_tokens, *live.workers, None).to_string());
-    }
-    use std::io::Write;
-    refuse_starved_host()?;
-    let _ = writeln!(std::io::stderr().lock(), "leleka-serve reconfigure: {changed:?}; reopening the serve stack");
-    let started = env.clock.now();
-    env.shared.ready.store(false, Ordering::Release);
-    if let Some(old) = live.stack.take() {
-        if old.close().is_err() {
-            env.shared.shutdown.store(true, Ordering::Release);
-            return Err(unavailable("Original serve stack cleanup failed during reconfigure"));
-        }
-    }
-    swap_stack(env, live, (next_options, next_context))?;
-    Ok(publish_effective(env, live, started))
-}
-
-/// The new stack serves: ready again, the telemetry carries the effective settings, which are also the reply.
-fn publish_effective(env: &ReopenEnv<'_, '_, '_>, live: &Live<'_, '_, '_>, started: Instant) -> String {
-    use std::io::Write;
-    env.shared.ready.store(true, Ordering::Release);
-    leleka_memory::telemetry::set_context_max(u64::from(*live.context_tokens));
-    let effective = crate::serve_tuning::describe(live.options, *live.context_tokens, *live.workers, None);
-    leleka_memory::telemetry::set_settings(effective.clone());
-    let _ = writeln!(
-        std::io::stderr().lock(),
-        "leleka-serve reconfigure done in {:.1} s",
-        env.clock.since(started).as_secs_f64()
-    );
-    effective.to_string()
 }
 
 /// What a generate command reads besides the stack: the loaded model, the tokenizer and the shared flags.

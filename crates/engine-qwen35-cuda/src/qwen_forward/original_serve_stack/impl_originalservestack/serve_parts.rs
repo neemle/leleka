@@ -122,7 +122,8 @@ fn settle_served<'a, 'ctx>(
     settle_state_into(verifier, host, env, (live, tail));
 }
 
-/// Whether the session can be continued as is (`live`: conversation cache) and whether the prefix tail checkpoints (`tail`).
+/// Whether the session can be continued as is (`live`: conversation cache) and whether the prefix tail checkpoints
+/// (`tail`).
 fn settle_wanted(
     host: &OriginalServeHost<'_, '_>,
     result: &std::result::Result<ServeOutcome, SpecError>,

@@ -85,6 +85,15 @@ pub(in crate::qwen_forward) enum OriginalPromptDraftOutcome {
     Cancelled,
     Completed(OriginalDraftKvPending),
 }
+/// `last_next` must be a token of the 248,320-token vocabulary.
+fn check_vocabulary(last_next: TokenId) -> Result<()> {
+    let vocab = Dimension::new(248320)?;
+    if last_next != TokenId::new(u64::from(last_next.get()), vocab)? {
+        return Err(Error::InvalidToken);
+    }
+    Ok(())
+}
+
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
     /// The pending prompt, the Final phase and the lease the draft conditioning reads must be one and the same.
     fn check_final_sources(
@@ -107,10 +116,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         {
             return Err(Error::IdentityMismatch);
         }
-        let vocab = Dimension::new(248320)?;
-        if last_next != TokenId::new(u64::from(last_next.get()), vocab)? {
-            return Err(Error::InvalidToken);
-        }
+        check_vocabulary(last_next)?;
         Ok(phase)
     }
 

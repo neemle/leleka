@@ -1,4 +1,5 @@
-//! Phases of `OriginalServeStack::open`, moved out of it by STRA-338 (size): each helper runs one step of the startup in the
+//! Phases of `OriginalServeStack::open`, moved out of it by STRA-338 (size): each helper runs one step of the startup
+//! in the
 //! order `open` called it, with the same stage marks, notes and error context.
 
 #[allow(unused_imports)]
@@ -15,7 +16,8 @@ pub(super) struct Policies {
     pub(super) controller: OriginalSpecController,
 }
 
-/// The weights the stack owns besides the session: native head, embedding table, KAR PLE cache, dense weights, MoE arena.
+/// The weights the stack owns besides the session: native head, embedding table, KAR PLE cache, dense weights, MoE
+/// arena.
 pub(super) struct Weights<'ctx> {
     pub(super) output: OriginalNativeOutput<'ctx>,
     pub(super) embedding: OriginalPromptEmbedding<'ctx>,
@@ -24,7 +26,8 @@ pub(super) struct Weights<'ctx> {
     pub(super) moe: MoeWeightCache<'ctx>,
 }
 
-/// The refusals that precede any allocation: the config, the process-wide KV window, the context identity, the model shape.
+/// The refusals that precede any allocation: the config, the process-wide KV window, the context identity, the model
+/// shape.
 pub(super) fn check_open<'ctx>(
     binding: &ModelBinding,
     context: &'ctx Context<'ctx>,
@@ -93,7 +96,8 @@ pub(super) fn serve_policies(config: &StackConfig) -> std::result::Result<Polici
     Ok(Policies { settings, arm_label, arm_order, parked, verifier_max_t, controller })
 }
 
-/// The native head + embedding come first: with LELEKA_PROMPT_EMBED_ALIAS=1 the prompt path's token table aliases the mapped host copy
+/// The native head + embedding come first: with LELEKA_PROMPT_EMBED_ALIAS=1 the prompt path's token table aliases the
+/// mapped host copy
 /// of the native embedding instead of a second copy in VRAM (the two are the same GGUF tensor).
 pub(super) fn load_weights<'ctx>(
     binding: &ModelBinding,
@@ -226,7 +230,8 @@ fn open_full_mtp_executor<'a, 'ctx>(
     Ok((executor, draft))
 }
 
-/// RT-directory draft: the MTP dense roles sit twice in VRAM (this cache's pinned-pack upload and the RT bank's); merge them when proven byte-equal
+/// RT-directory draft: the MTP dense roles sit twice in VRAM (this cache's pinned-pack upload and the RT bank's);
+/// merge them when proven byte-equal
 pub(super) fn share_rt_dense_roles<'ctx>(
     config: &StackConfig,
     executor: &OriginalPromptExecutor<'ctx>,
@@ -247,7 +252,8 @@ pub(super) fn share_rt_dense_roles<'ctx>(
     Ok(())
 }
 
-/// The cross-session prefix cache of the config, sized from the memory governor's budget; `None` when it is off or has no budget.
+/// The cross-session prefix cache of the config, sized from the memory governor's budget; `None` when it is off or has
+/// no budget.
 pub(super) fn open_prefix(config: &StackConfig) -> Option<PrefixServe<StackState, StackBlock>> {
     let prefix_config = config.prefix.as_ref()?;
     let available = crate::conversation::memory::available_memory();
@@ -257,7 +263,8 @@ pub(super) fn open_prefix(config: &StackConfig) -> Option<PrefixServe<StackState
         .unwrap_or_else(|| prefix_config.resolve_budget(available));
     let mut prefix_config = prefix_config.clone();
     if let Some(g) = leleka_memory::Governor::global() {
-        // stop admitting before anything has to be shed: soft floor + reserve (the real CRM session sat 4.4 GiB above a 3 GiB floor)
+        // stop admitting before anything has to be shed: soft floor + reserve (the real CRM session sat 4.4 GiB above
+        // a 3 GiB floor)
         prefix_config.memory_floor = prefix_config.memory_floor.max(g.policy().admit_floor());
     }
     let prefix_config = &prefix_config;
@@ -288,7 +295,8 @@ fn note_prefix_on(serve: &PrefixServe<StackState, StackBlock>, bytes: u64, avail
     ));
 }
 
-/// The VRAM expert tier and the number of its last slots the prompt path borrows (`None`: it allocates its own buffers).
+/// The VRAM expert tier and the number of its last slots the prompt path borrows (`None`: it allocates its own
+/// buffers).
 pub(super) fn open_expert_cache<'ctx>(
     binding: &ModelBinding,
     context: &'ctx Context<'ctx>,

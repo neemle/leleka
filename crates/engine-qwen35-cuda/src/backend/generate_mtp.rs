@@ -96,19 +96,30 @@ fn prefill_tiles<C: Clock>(
         }
         let end = tile_end(run, (position, prompt.len()), adaptive_prefill);
         let next = prompt.get(end).copied();
-        let product = if end - position == 1 && next.is_none() && !adaptive_prefill {
+        let lone = end - position == 1 && next.is_none() && !adaptive_prefill;
+        let product = if lone {
             // Other policies keep the original lone-row actual-head producer.
             Some(run.target_step(prompt[position], position)?)
         } else {
             run.prefill_chunk(&prompt[position..end], position, next, decoder, start)?
         };
-        if next.is_none() {
-            *latest = Some(product.ok_or_else(|| invalid("missing final prefill source"))?);
-        } else if product.is_some() {
-            return Err(invalid("unexpected intermediate prefill head").into());
-        }
+        keep_final_product(latest, product, next.is_none())?;
         committed.extend_from_slice(&prompt[position..end]);
         position = end;
+    }
+    Ok(())
+}
+
+/// Only the final tile yields a head product; an intermediate one must not.
+fn keep_final_product(
+    latest: &mut Option<TargetStepProduct>,
+    product: Option<TargetStepProduct>,
+    is_final: bool,
+) -> Result<(), GenerationFailure> {
+    if is_final {
+        *latest = Some(product.ok_or_else(|| invalid("missing final prefill source"))?);
+    } else if product.is_some() {
+        return Err(invalid("unexpected intermediate prefill head").into());
     }
     Ok(())
 }
@@ -168,7 +179,8 @@ fn observe_window<C: Clock>(run: &Generation<'_, '_, '_, C>, draft_steps: usize,
     });
 }
 
-/// Commit and emit the tokens of a verified window; returns the product to continue from and whether the window stopped.
+/// Commit and emit the tokens of a verified window; returns the product to continue from and whether the window
+/// stopped.
 fn commit_window<C: Clock>(
     run: &Generation<'_, '_, '_, C>,
     window: MtpVerifiedWindow,

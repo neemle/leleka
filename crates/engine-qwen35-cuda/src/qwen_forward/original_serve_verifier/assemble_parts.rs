@@ -3,7 +3,7 @@
 
 #[allow(unused_imports)]
 use super::*;
-use leleka_cuda_driver::{OriginalVerifyCanonicalGdn, OriginalVerifyGeometry};
+use leleka_cuda_driver::{OriginalNativeEmbedRows, OriginalVerifyCanonicalGdn, OriginalVerifyGeometry};
 
 type Window<'a, 'ctx> = OriginalVerifyWindowResources<'a, 'ctx>;
 type Qsa<'a, 'ctx> = Rc<OriginalVerifyQsaJournal<'a, 'ctx>>;
@@ -90,6 +90,18 @@ fn aggregate<'a, 'ctx>(
     let head = env.output.rows(binding, t)?;
     let resources = OriginalVerifyResources::new(context, journal, Rc::clone(env.qsa), head)?;
     let embed = env.output.embedding(binding)?.rows(t)?;
+    window_over(env, resources, embed, t)
+}
+
+/// The window's resources: the embedding rows, the projections, the GR, the QSA and the MoE of the verify path.
+fn window_over<'a, 'ctx>(
+    env: &RecordEnv<'_, 'a, 'ctx>,
+    resources: OriginalVerifyResources<'a, 'ctx>,
+    embed: OriginalNativeEmbedRows<'ctx>,
+    t: usize,
+) -> std::result::Result<Window<'a, 'ctx>, ServeFailure> {
+    let (binding, context, weights, geometry) = (env.binding, env.context, env.weights, &env.geometry);
+    let dense = weights.dense;
     let window = OriginalVerifyWindowResources::new(context, resources, embed, env.blobs.layout()?, t)?
         .with_projections(dense.original_verify_projections(binding, geometry)?)?
         .with_gr(dense.original_verify_gr(binding, weights.ple_scratch, env.ple_history)?)?
@@ -120,7 +132,8 @@ fn build_aggregates<'a, 'ctx>(
     Ok((windows, commit))
 }
 
-/// Record every window graph and the commit graph. A refusal closes the verifier and names the narrower window worth retrying.
+/// Record every window graph and the commit graph. A refusal closes the verifier and names the narrower window worth
+/// retrying.
 fn record_windows<'a, 'ctx>(
     mut verifier: OriginalVerifier<'ctx, Window<'a, 'ctx>>,
     aggregates: Aggregates<'a, 'ctx>,
@@ -131,21 +144,13 @@ fn record_windows<'a, 'ctx>(
     let (mut windows, commit) = aggregates;
     let _ = leleka_cuda_driver::original_capture_timing::take();
     let _p = super::super::original_serve_profile::span("assemble.record_all");
-    // `Verifier::set_pcie_mode`: the copy kernel stages the PCIe share inside the graph (2), or DMA (0).
-    let mut policy = OriginalVerifyWindowPolicy::mode17();
-    policy.pcie_mode = pcie_mode;
-    // docs/upstream-port-plan.md row 2.5: the decode top-k as a thread-block cluster (same ids as qsa_topk_ref; sm_90+, the driver
-    // turns it off again on an older card). `LELEKA_QSA_CLUSTER=1` / `0`; unset: QSA_CLUSTER_DEFAULT.
-    policy.qsa.cluster_topk = leleka_cuda_driver::qsa_cluster_requested(QSA_CLUSTER_DEFAULT);
+    let policy = window_policy(pcie_mode);
     let recorded = verifier.record_all(
         policy,
         |t| windows.get_mut(t - 1).and_then(Option::take).ok_or(leleka_cuda_driver::Error::InvalidQwenShape),
         commit,
     );
-    let (capture_ms, instantiate_ms, modules_ms) = leleka_cuda_driver::original_capture_timing::take();
-    super::super::original_serve_profile::add("record.capture", capture_ms);
-    super::super::original_serve_profile::add("record.instantiate", instantiate_ms);
-    super::super::original_serve_profile::add("record.modules", modules_ms);
+    add_capture_timing();
     if let Err(error) = recorded {
         // dropping the unused aggregates and closing the verifier releases every journal reference
         drop(windows);
@@ -154,6 +159,24 @@ fn record_windows<'a, 'ctx>(
         return Err(error.into());
     }
     Ok(verifier)
+}
+
+/// `Verifier::set_pcie_mode`: the copy kernel stages the PCIe share inside the graph (2), or DMA (0).
+/// docs/upstream-port-plan.md row 2.5: the decode top-k as a thread-block cluster (same ids as qsa_topk_ref; sm_90+,
+/// the driver
+/// turns it off again on an older card). `LELEKA_QSA_CLUSTER=1` / `0`; unset: QSA_CLUSTER_DEFAULT.
+fn window_policy(pcie_mode: u8) -> OriginalVerifyWindowPolicy {
+    let mut policy = OriginalVerifyWindowPolicy::mode17();
+    policy.pcie_mode = pcie_mode;
+    policy.qsa.cluster_topk = leleka_cuda_driver::qsa_cluster_requested(QSA_CLUSTER_DEFAULT);
+    policy
+}
+
+fn add_capture_timing() {
+    let (capture_ms, instantiate_ms, modules_ms) = leleka_cuda_driver::original_capture_timing::take();
+    super::super::original_serve_profile::add("record.capture", capture_ms);
+    super::super::original_serve_profile::add("record.instantiate", instantiate_ms);
+    super::super::original_serve_profile::add("record.modules", modules_ms);
 }
 
 /// A verifier over the QSA journal with every window graph and the commit graph recorded.

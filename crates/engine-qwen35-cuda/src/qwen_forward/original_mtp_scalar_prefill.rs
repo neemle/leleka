@@ -48,7 +48,8 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     }
 }
 
-/// The retained scalar weights come from the same owner the drafter was built with: each of the eleven roles must have the
+/// The retained scalar weights come from the same owner the drafter was built with: each of the eleven roles must have
+/// the
 /// pack's shape and be the very buffer the loans hold.
 fn check_retained_matrices<'ctx>(
     binding: &ModelBinding,
@@ -79,7 +80,8 @@ fn check_retained_matrices<'ctx>(
         .map_err(micro_driver_error)
 }
 
-/// The retained scalar weights come from the same owner the drafter was built with: the pinned pack's cache, or with an RT
+/// The retained scalar weights come from the same owner the drafter was built with: the pinned pack's cache, or with
+/// an RT
 /// directory (--mtp-rt-dir) its own bank, whose buffers are not the MoE cache's. Check against that owner.
 fn pack_matrix<'ctx>(
     mtp: &RetainedOriginalMtpWeights<'ctx>,
@@ -120,6 +122,20 @@ fn check_role(
 }
 
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
+    fn sources_agree(
+        &self,
+        txn: &OriginalPromptTxn<'_, '_>,
+        preview: &PromptDeviceFinal,
+        phase: &OriginalPromptPhase,
+    ) -> Result<bool> {
+        Ok(self.sources.role == GrRole::Final
+            && self.sources.rows.len() == txn.len()
+            && phase.same(&txn.phase())
+            && preview.lease_identity.same_lease(&self.device.lease_identity())
+            && self.device.context_matches(self.sources.context)
+            && std::ptr::eq(txn.context()?, self.sources.context))
+    }
+
     /// The scalar producer also pins the lease and the prompt's known next token.
     fn check_scalar_sources(
         &self,
@@ -133,22 +149,13 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         txn.validate_final(preview)?;
         preview.validate_conditioning(last_next)?;
         let phase = self.sources.original_phase()?.ok_or(Error::IdentityMismatch)?;
-        if self.sources.role != GrRole::Final
-            || self.sources.rows.len() != txn.len()
-            || !phase.same(&txn.phase())
-            || !preview.lease_identity.same_lease(&self.device.lease_identity())
-            || !self.device.context_matches(self.sources.context)
-            || !std::ptr::eq(txn.context()?, self.sources.context)
-        {
+        if !self.sources_agree(txn, preview, &phase)? {
             return Err(Error::IdentityMismatch);
         }
         if txn.known_prompt_next()?.is_some_and(|known| known != last_next) {
             return Err(Error::IdentityMismatch);
         }
-        let vocab = Dimension::new(248320)?;
-        if last_next != TokenId::new(u64::from(last_next.get()), vocab)? {
-            return Err(Error::InvalidToken);
-        }
+        check_vocabulary(last_next)?;
         Ok(phase)
     }
 }

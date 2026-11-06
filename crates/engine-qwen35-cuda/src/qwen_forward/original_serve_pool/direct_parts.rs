@@ -1,4 +1,5 @@
-//! Steps of `CpuExpertPool::run_direct`, moved out of it by STRA-338 (size): each helper does one step of the group in the
+//! Steps of `CpuExpertPool::run_direct`, moved out of it by STRA-338 (size): each helper does one step of the group in
+//! the
 //! order `run_direct` ran it.
 
 #[allow(unused_imports)]
@@ -61,7 +62,8 @@ pub(super) fn borrow_experts<'p>(plan: &'p [ExpertJob], opened: &'p [Opened]) ->
     Ok(experts)
 }
 
-/// Zero the entries the GPU tier owns and compute the rest of the group in place; the sink's result and the failure it saw.
+/// Zero the entries the GPU tier owns and compute the rest of the group in place; the sink's result and the failure it
+/// saw.
 pub(super) fn compute_into_sink(
     pool: &mut DirectCpuPool,
     sink: &mut OriginalVerifyCpuSink<'_, '_>,
@@ -137,7 +139,8 @@ impl DirectTier {
         }
     }
 
-    /// The pool's stage timings of the group, and the prefetch policy's measurement when the group ran over a mapped source.
+    /// The pool's stage timings of the group, and the prefetch policy's measurement when the group ran over a mapped
+    /// source.
     pub(super) fn finish_group(&mut self, record: Option<bool>, group: (std::time::Instant, usize)) {
         if let Some(stages) = self.pool.take_timing() {
             for (name, ms) in leleka_native_cpu_expert::POOL_TIMING_NAMES.iter().copied().zip(stages) {

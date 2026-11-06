@@ -103,7 +103,8 @@ pub(in super::super::super) fn generate(
     Ok((reason, usage))
 }
 
-/// The serve call's result as the request's outcome: a failure captured while delivering, the deadline, or the stack's own refusal.
+/// The serve call's result as the request's outcome: a failure captured while delivering, the deadline, or the stack's
+/// own refusal.
 fn served_outcome(
     captured: Option<GenerationFailure>,
     timed_out: bool,
@@ -117,27 +118,23 @@ fn served_outcome(
         leleka_memory::telemetry::request_aborted();
         return Err(unavailable("generation deadline exceeded").into());
     }
-    match result {
-        Ok(outcome) => Ok(outcome),
-        Err(ServeError::Cancelled) => {
-            leleka_memory::telemetry::request_aborted();
-            Err(GenerationFailure::Cancelled)
-        }
-        Err(ServeError::Refused(admission)) => {
-            leleka_memory::telemetry::request_aborted();
-            Err(admission_error(admission).into())
-        }
-        Err(ServeError::Failed(error)) => {
-            leleka_memory::telemetry::request_aborted();
+    let error = match result {
+        Ok(outcome) => return Ok(outcome),
+        Err(error) => error,
+    };
+    leleka_memory::telemetry::request_aborted();
+    Err(match error {
+        ServeError::Cancelled => GenerationFailure::Cancelled,
+        ServeError::Refused(admission) => admission_error(admission).into(),
+        ServeError::Failed(error) => {
             operator_class("leleka-serve request failed", error);
-            Err(unavailable("Original serve request failed").into())
+            unavailable("Original serve request failed").into()
         }
-        Err(ServeError::Broken(error)) => {
-            leleka_memory::telemetry::request_aborted();
+        ServeError::Broken(error) => {
             operator_class("leleka-serve stack lost an owner", error);
-            Err(unavailable("Original serve stack lost a physical owner").into())
+            unavailable("Original serve stack lost a physical owner").into()
         }
-    }
+    })
 }
 
 fn operator_class(what: &str, class: impl std::fmt::Debug) {

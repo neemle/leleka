@@ -1,4 +1,5 @@
-//! Steps of `NativeServeHost::run_window` for the Original host, moved out of it by STRA-338 (size): each helper does one step
+//! Steps of `NativeServeHost::run_window` for the Original host, moved out of it by STRA-338 (size): each helper does
+//! one step
 //! of the window in the order `run_window` ran it.
 
 use super::super::original_serve_pool::window_trace;
@@ -34,7 +35,7 @@ pub(super) fn report_window(window_clock: Option<Instant>, ple_ms: Option<f64>, 
         let parts: Vec<String> =
             window_trace::NAMES.iter().zip(sums).map(|(name, v)| format!("{name}={v:.2}")).collect();
         eprintln!(
-            "DBG window rows={rows} total={total:.2} ple={ple_ms:.2} sampling_setup={:.2} verifier={verifier_ms:.2} gpu_wait_and_head={:.2} {}",
+            "DBG window rows={rows} total={total:.2} ple={ple_ms:.2} sampling_setup={:.2} \n             verifier={verifier_ms:.2} gpu_wait_and_head={:.2} {}",
             total - ple_ms - verifier_ms,
             verifier_ms - sums[window_trace::POOL],
             parts.join(" ")
