@@ -21,6 +21,9 @@ use leleka_cuda_driver::{
     MoeRouteBatch,
 };
 
+/// The shared exclusively loaned GEMM adapter every batched step receives.
+type GemmRef<'a> = &'a dyn GdnGemm;
+
 const MIXED: usize = 2560;
 const EXPERTS: usize = 512;
 const SELECTED: usize = 10;

@@ -123,7 +123,7 @@ fn check_shared(weights: &SharedWeights<'_, '_>, layer: LayerId) -> Result<[GdnN
 pub(super) fn route_on_device<'ctx>(
     mut buffers: Buffers<'ctx>,
     resources: &mut MoePrefillResources<'ctx>,
-    gemm: &dyn GdnGemm,
+    gemm: GemmRef<'_>,
     inputs: &MicroInputs<'_, 'ctx>,
     mixed_bytes: &[u8],
 ) -> Result<(Buffers<'ctx>, MoeRouteBatch)> {
@@ -139,7 +139,7 @@ pub(super) fn route_on_device<'ctx>(
 fn launch_route<'ctx>(
     buffers: &mut Buffers<'ctx>,
     resources: &mut MoePrefillResources<'ctx>,
-    gemm: &dyn GdnGemm,
+    gemm: GemmRef<'_>,
     inputs: &MicroInputs<'_, 'ctx>,
     mixed_bytes: &[u8],
 ) -> Result<MoeRouteBatch> {
@@ -267,7 +267,7 @@ pub(super) fn combine_on_device<'ctx>(
     resources: &mut MoePrefillResources<'ctx>,
     products: &MoeMicroProducts<'ctx>,
     tokens: usize,
-    gemm: &dyn GdnGemm,
+    gemm: GemmRef<'_>,
     combine: &CombineInput<'_, 'ctx>,
     bo: &DeviceBuffer<'ctx>,
 ) -> Result<()> {

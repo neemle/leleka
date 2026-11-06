@@ -26,7 +26,7 @@ impl GdnStage {
         cache: &DenseWeightCache<'ctx>,
         owner: &mut GdnChunkDevice<'ctx>,
         resources: &mut GdnBatchResources<'ctx>,
-        gemm: &dyn GdnGemm,
+        gemm: GemmRef<'_>,
     ) -> Result<Vec<ChunkReady>> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope =

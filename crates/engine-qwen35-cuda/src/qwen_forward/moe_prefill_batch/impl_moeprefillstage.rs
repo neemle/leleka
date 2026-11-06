@@ -27,7 +27,7 @@ impl MoePrefillStage {
         weights: SharedWeights<'_, 'ctx>,
         combine: Option<CombineInput<'_, 'ctx>>,
         resources: &mut MoePrefillResources<'ctx>,
-        gemm: &dyn GdnGemm,
+        gemm: GemmRef<'_>,
     ) -> Result<MoeMicroProducts<'ctx>> {
         resources.validate_context(current)?;
         let plan = validate_micro(binding, layer, reads, router, &weights, combine.as_ref())?;
@@ -64,7 +64,7 @@ impl MoePrefillStage {
         products: &mut MoeMicroProducts<'ctx>,
         combine: CombineInput<'_, 'ctx>,
         resources: &mut MoePrefillResources<'ctx>,
-        gemm: &dyn GdnGemm,
+        gemm: GemmRef<'_>,
     ) -> Result<()> {
         resources.validate_context(current)?;
         let tokens = check_combine_window(binding, layer, expected, products, &combine)?;

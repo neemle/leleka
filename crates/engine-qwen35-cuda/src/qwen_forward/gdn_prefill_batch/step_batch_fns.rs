@@ -155,7 +155,7 @@ pub(super) fn window_bytes<'a, 'ctx>(
 /// Upload, run the closed GDN program and read back the next history and the Out projection.
 pub(super) fn run_gdn_program<'ctx>(
     resources: &mut GdnBatchResources<'ctx>,
-    gemm: &dyn GdnGemm,
+    gemm: GemmRef<'_>,
     tokens: usize,
     ops: &GdnOperands<'_, 'ctx>,
     bytes: &WindowBytes<'_, 'ctx>,
