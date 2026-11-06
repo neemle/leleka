@@ -267,16 +267,13 @@ mod command_dispatch;
 use command_dispatch::{run_dir_command, run_flag_command, verify_or_exit};
 mod alternate_run;
 #[allow(unused_imports)]
-use alternate_run::{AltPaths, AltRun, HostFacts, prepare_alt_run, run_equality_phase, run_rounds};
+use alternate_run::{AltRun, prepare_alt_run, run_equality_phase, run_rounds};
 mod batch_json;
 #[allow(unused_imports)]
 use batch_json::batch_json;
 mod time_session;
 #[allow(unused_imports)]
-use time_session::{
-    Measured, PinEnd, PinStart, Prepared, StreamPlan, TimeCase, fill_buffers, first_call, measure, prepare_time_run,
-    read_pin_end,
-};
+use time_session::{Measured, PinEnd, Prepared, fill_buffers, first_call, measure, prepare_time_run, read_pin_end};
 mod time_report;
 #[allow(unused_imports)]
 use time_report::{TimeReport, render_time_json};

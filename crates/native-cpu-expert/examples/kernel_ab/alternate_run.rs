@@ -4,6 +4,9 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The rounds of a schedule: the round number and the processes in the order they run.
+type Schedule = Vec<(u32, Vec<Proc>)>;
+
 /// The paths the runner reads and writes.
 pub(super) struct AltPaths {
     pub(super) out: PathBuf,
@@ -50,7 +53,7 @@ pub(super) fn prepare_alt_run<'a>(
     verified: &'a Verified,
     case: &'a CaseEntry,
     started: String,
-) -> Result<(AltRun<'a>, Vec<(u32, Vec<Proc>)>), String> {
+) -> Result<(AltRun<'a>, Schedule), String> {
     let paths = resolve_alt_paths(a)?;
     // a host without AVX-512 has no avx512 cells (the C++ reference trees are identical by construction there)
     let trees: Vec<&'static str> =
@@ -100,12 +103,7 @@ fn default_kab() -> PathBuf {
 }
 
 /// The schedule, written BEFORE the first run and read back: the file, not the generator, drives the batch.
-fn write_schedule(
-    a: &AltArgs,
-    out: &Path,
-    procs: &[Proc],
-    first_round: u32,
-) -> Result<(Vec<(u32, Vec<Proc>)>, String), String> {
+fn write_schedule(a: &AltArgs, out: &Path, procs: &[Proc], first_round: u32) -> Result<(Schedule, String), String> {
     let planned = make_schedule(a.seed, a.batch, a.rounds, procs);
     let text = schedule_text(a.seed, a.batch, a.rounds, &a.case, a.pin, first_round, &planned);
     fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
