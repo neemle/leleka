@@ -7,14 +7,13 @@ impl GdnChunkStart {
     pub(in crate::qwen_forward) fn prior(&self) -> &GdnPrior {
         &self.0.prior
     }
-    pub(in crate::qwen_forward) fn count(&self) -> usize { self.0.count }
+    pub(in crate::qwen_forward) fn count(&self) -> usize {
+        self.0.count
+    }
     pub(in crate::qwen_forward) fn binding(&self) -> BindingIdentity {
         self.0.binding.clone()
     }
-    pub(in crate::qwen_forward) fn validate_binding(
-        &self,
-        binding: &BindingIdentity,
-    ) -> Result<()> {
+    pub(in crate::qwen_forward) fn validate_binding(&self, binding: &BindingIdentity) -> Result<()> {
         if !self.0.binding.matches(binding)
             || !(1..=8192).contains(&self.0.count)
             || self.0.prior.next_position() != self.0.first.get()
@@ -27,18 +26,16 @@ impl GdnChunkStart {
     }
 }
 impl GdnChunkRow {
-    pub(in crate::qwen_forward) fn ordinal(&self) -> usize { self.index }
+    pub(in crate::qwen_forward) fn ordinal(&self) -> usize {
+        self.index
+    }
     pub(in crate::qwen_forward) fn identity(&self) -> TokenLayer {
         self.identity
     }
     pub(in crate::qwen_forward) fn readout_key(&self) -> Rc<()> {
         self.key.clone()
     }
-    pub(in crate::qwen_forward) fn matches_readout(
-        &self,
-        key: &Rc<()>,
-        identity: TokenLayer,
-    ) -> bool {
+    pub(in crate::qwen_forward) fn matches_readout(&self, key: &Rc<()>, identity: TokenLayer) -> bool {
         Rc::ptr_eq(&self.key, key) && self.identity == identity
     }
     pub(in crate::qwen_forward) fn validate(
@@ -52,8 +49,7 @@ impl GdnChunkRow {
             || self.index != cursor
             || cursor >= start.0.count
             || self.identity.layer() != start.0.layer
-            || start.0.first.get().checked_add(cursor as u64)
-                != Some(self.identity.position().get())
+            || start.0.first.get().checked_add(cursor as u64) != Some(self.identity.position().get())
         {
             return Err(Error::IdentityMismatch);
         }
@@ -62,18 +58,23 @@ impl GdnChunkRow {
 }
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl GdnChunkMicro {
-    pub(in crate::qwen_forward) fn len(&self) -> usize { self.rows.len() }
-    pub(in crate::qwen_forward) fn first(&self) -> usize { self.first }
+    pub(in crate::qwen_forward) fn len(&self) -> usize {
+        self.rows.len()
+    }
+    pub(in crate::qwen_forward) fn first(&self) -> usize {
+        self.first
+    }
     pub(in crate::qwen_forward) fn row(&self, local: usize) -> Result<&GdnChunkRow> {
         self.rows.get(local).ok_or(Error::IdentityMismatch)
     }
-    pub(in crate::qwen_forward) fn input(
-        &self, local: usize,
-    ) -> Result<&super::super::super::gr::ResidualReady> {
+    pub(in crate::qwen_forward) fn input(&self, local: usize) -> Result<&super::super::super::gr::ResidualReady> {
         self.reads.get(local).map(|read| read.ready()).ok_or(Error::IdentityMismatch)
     }
     pub(in crate::qwen_forward) fn validate(
-        &self, start: &GdnChunkStart, cursor: usize, binding: &BindingIdentity,
+        &self,
+        start: &GdnChunkStart,
+        cursor: usize,
+        binding: &BindingIdentity,
     ) -> Result<()> {
         start.validate_binding(binding)?;
         if !Rc::ptr_eq(&self.start.0, &start.0)
@@ -86,8 +87,7 @@ impl GdnChunkMicro {
         }
         for (local, (row, read)) in self.rows.iter().zip(&self.reads).enumerate() {
             row.validate(start, cursor + local, binding)?;
-            if !Rc::ptr_eq(&row.start.0.chunk, &start.0.chunk)
-                || !same_window_proof(&row.window, &self.rows[0].window)
+            if !Rc::ptr_eq(&row.start.0.chunk, &start.0.chunk) || !same_window_proof(&row.window, &self.rows[0].window)
             {
                 return Err(Error::IdentityMismatch);
             }
@@ -108,11 +108,7 @@ pub(super) fn same_window_proof(a: &Option<Rc<()>>, b: &Option<Rc<()>>) -> bool 
     }
 }
 impl GdnChunkSeal {
-    pub(in crate::qwen_forward) fn validate(
-        &self,
-        start: &GdnChunkStart,
-        cursor: usize,
-    ) -> Result<()> {
+    pub(in crate::qwen_forward) fn validate(&self, start: &GdnChunkStart, cursor: usize) -> Result<()> {
         start.validate_binding(&self.start.binding())?;
         if !Rc::ptr_eq(&self.start.0, &start.0) || cursor != start.0.count {
             return Err(Error::IdentityMismatch);
@@ -130,47 +126,79 @@ impl GdnChunkSeal {
 
 // Physical Original prompt adapter. Legacy begin/begin_windowed limits and
 // scalar completion paths remain unchanged; these rows have a real GPU phase.
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl GdnChunkStart {
     pub(in crate::qwen_forward) fn from_original_prompt(
-        txn:&super::super::original_prompt::OriginalPromptTxn<'_, '_>,layer:LayerId,prior:&GdnPrior,
-    )->Result<(Self,Vec<GdnChunkRow>)>{
-        txn.validate_phase(GrRole::Attention(layer.get()),true)?;
-        let actual=txn.gdn_prior(layer)?;
-        if !actual.same_state(prior){return Err(Error::IdentityMismatch)}
-        let phase=txn.phase();let owner=phase.journal_owner();
-        let start=Self(Rc::new(GdnChunkAnchor{binding:txn.original_session().binding.clone(),
-            chunk:Rc::clone(&owner),prior:prior.clone(),layer,
-            first:Position::new(txn.start_position(),crate::qwen_forward::contract::position_dimension())?,
-            end:txn.end_position(),count:txn.len()}));
-        start.validate_binding(&txn.original_session().binding)?;
-        let mut rows=Vec::new();rows.try_reserve_exact(txn.len()).map_err(|_|Error::InputAllocation)?;
-        for index in 0..txn.len(){let input=txn.input(index)?;
-            let key=txn.row_key(index)?;
-            let identity=key.validate(&txn.original_session().binding,&input,GrRole::Attention(layer.get()),true)?;
-            rows.push(GdnChunkRow{start:start.clone(),index,identity,proof:Rc::clone(&owner),window:None,key:Rc::new(())});
+        txn: &super::super::original_prompt::OriginalPromptTxn<'_, '_>,
+        layer: LayerId,
+        prior: &GdnPrior,
+    ) -> Result<(Self, Vec<GdnChunkRow>)> {
+        txn.validate_phase(GrRole::Attention(layer.get()), true)?;
+        let actual = txn.gdn_prior(layer)?;
+        if !actual.same_state(prior) {
+            return Err(Error::IdentityMismatch);
         }
-        Ok((start,rows))
+        let phase = txn.phase();
+        let owner = phase.journal_owner();
+        let start = Self(Rc::new(GdnChunkAnchor {
+            binding: txn.original_session().binding.clone(),
+            chunk: Rc::clone(&owner),
+            prior: prior.clone(),
+            layer,
+            first: Position::new(txn.start_position(), crate::qwen_forward::contract::position_dimension())?,
+            end: txn.end_position(),
+            count: txn.len(),
+        }));
+        start.validate_binding(&txn.original_session().binding)?;
+        let mut rows = Vec::new();
+        rows.try_reserve_exact(txn.len()).map_err(|_| Error::InputAllocation)?;
+        for index in 0..txn.len() {
+            let input = txn.input(index)?;
+            let key = txn.row_key(index)?;
+            let identity =
+                key.validate(&txn.original_session().binding, &input, GrRole::Attention(layer.get()), true)?;
+            rows.push(GdnChunkRow {
+                start: start.clone(),
+                index,
+                identity,
+                proof: Rc::clone(&owner),
+                window: None,
+                key: Rc::new(()),
+            });
+        }
+        Ok((start, rows))
     }
 }
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl GdnChunkSeal {
     pub(in crate::qwen_forward) fn from_original_prompt(
-        txn:&super::super::original_prompt::OriginalPromptTxn<'_, '_>,start:&GdnChunkStart,
-        edges:Vec<super::super::super::gdn::chunk_device::ChunkEdge>,
-    )->Result<Self>{
-        txn.validate_phase(GrRole::Attention(start.0.layer.get()),true)?;
-        let owner=txn.phase().journal_owner();
-        if edges.len()!=txn.len()||!Rc::ptr_eq(&owner,&start.0.chunk)
-            || start.0.count!=txn.len()||start.0.first.get()!=txn.start_position()
-            || start.0.end!=txn.end_position(){return Err(Error::IdentityMismatch)}
-        for(index,edge)in edges.into_iter().enumerate(){let(row,verified)=edge.into_parts();
-            row.validate(start,index,&txn.original_session().binding)?;
-            let input=txn.input(index)?;
-            if verified.is_some()||!Rc::ptr_eq(&row.proof,&owner)||row.identity.token()!=input.token()
-                ||row.identity.position()!=input.position(){return Err(Error::IdentityMismatch)}
+        txn: &super::super::original_prompt::OriginalPromptTxn<'_, '_>,
+        start: &GdnChunkStart,
+        edges: Vec<super::super::super::gdn::chunk_device::ChunkEdge>,
+    ) -> Result<Self> {
+        txn.validate_phase(GrRole::Attention(start.0.layer.get()), true)?;
+        let owner = txn.phase().journal_owner();
+        if edges.len() != txn.len()
+            || !Rc::ptr_eq(&owner, &start.0.chunk)
+            || start.0.count != txn.len()
+            || start.0.first.get() != txn.start_position()
+            || start.0.end != txn.end_position()
+        {
+            return Err(Error::IdentityMismatch);
         }
-        Ok(Self{start:start.clone()})
+        for (index, edge) in edges.into_iter().enumerate() {
+            let (row, verified) = edge.into_parts();
+            row.validate(start, index, &txn.original_session().binding)?;
+            let input = txn.input(index)?;
+            if verified.is_some()
+                || !Rc::ptr_eq(&row.proof, &owner)
+                || row.identity.token() != input.token()
+                || row.identity.position() != input.position()
+            {
+                return Err(Error::IdentityMismatch);
+            }
+        }
+        Ok(Self { start: start.clone() })
     }
 }
 impl ChunkFfnRow {
@@ -191,22 +219,8 @@ impl ChunkCommit {
     }
     pub(in crate::qwen_forward) fn into_parts(
         self,
-    ) -> (
-        BindingIdentity,
-        TokenId,
-        Position,
-        Option<TokenId>,
-        Box<[f32]>,
-        TargetStepOrigin,
-    ) {
-        (
-            self.binding,
-            self.token,
-            self.position,
-            self.output,
-            self.streams,
-            self.origin,
-        )
+    ) -> (BindingIdentity, TokenId, Position, Option<TokenId>, Box<[f32]>, TargetStepOrigin) {
+        (self.binding, self.token, self.position, self.output, self.streams, self.origin)
     }
 }
 

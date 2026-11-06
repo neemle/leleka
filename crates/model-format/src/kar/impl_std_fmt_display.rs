@@ -6,9 +6,7 @@ use super::*;
 impl std::fmt::Display for KarError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Format(s) | Self::Range(s) | Self::Integrity(s) | Self::Profile(s) => {
-                f.write_str(s)
-            }
+            Self::Format(s) | Self::Range(s) | Self::Integrity(s) | Self::Profile(s) => f.write_str(s),
             Self::Allocation => f.write_str("KAR allocation failed"),
             Self::Io(e) => e.fmt(f),
         }
@@ -16,11 +14,7 @@ impl std::fmt::Display for KarError {
 }
 impl std::error::Error for KarError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        if let Self::Io(e) = self {
-            Some(e)
-        } else {
-            None
-        }
+        if let Self::Io(e) = self { Some(e) } else { None }
     }
 }
 pub(super) fn typed(error: String) -> KarError {
@@ -44,9 +38,7 @@ pub(super) fn typed(error: String) -> KarError {
         "KAR coded bit count overflow" => KarError::Format("KAR coded bit count overflow"),
         "KAR decode base overflow" => KarError::Format("KAR decode base overflow"),
         "KAR decode padded size overflow" => KarError::Format("KAR decode padded size overflow"),
-        "KAR decode range exceeds padded tensor" => {
-            KarError::Format("KAR decode range exceeds padded tensor")
-        }
+        "KAR decode range exceeds padded tensor" => KarError::Format("KAR decode range exceeds padded tensor"),
         "KAR decode range overflow" => KarError::Format("KAR decode range overflow"),
         "KAR directory digest mismatch" => KarError::Format("KAR directory digest mismatch"),
         "KAR directory length overflow" => KarError::Format("KAR directory length overflow"),
@@ -66,9 +58,7 @@ pub(super) fn typed(error: String) -> KarError {
         "KAR planes offset overflow" => KarError::Format("KAR planes offset overflow"),
         "KAR raw byte count overflow" => KarError::Format("KAR raw byte count overflow"),
         "KAR raw offset overflow" => KarError::Format("KAR raw offset overflow"),
-        "KAR raw tensor section is too small" => {
-            KarError::Format("KAR raw tensor section is too small")
-        }
+        "KAR raw tensor section is too small" => KarError::Format("KAR raw tensor section is too small"),
         "KAR raw tensor size overflow" => KarError::Format("KAR raw tensor size overflow"),
         "KAR scale byte count overflow" => KarError::Format("KAR scale byte count overflow"),
         "KAR scale count overflow" => KarError::Format("KAR scale count overflow"),
@@ -78,9 +68,7 @@ pub(super) fn typed(error: String) -> KarError {
         }
         "KAR string table overflow" => KarError::Format("KAR string table overflow"),
         "KAR tensor bit count overflow" => KarError::Format("KAR tensor bit count overflow"),
-        "KAR tensor element count mismatch" => {
-            KarError::Format("KAR tensor element count mismatch")
-        }
+        "KAR tensor element count mismatch" => KarError::Format("KAR tensor element count mismatch"),
         "KAR tensor is too large" => KarError::Format("KAR tensor is too large"),
         "KAR tensor name is not UTF-8" => KarError::Format("KAR tensor name is not UTF-8"),
         "KAR tensor section overflow" => KarError::Format("KAR tensor section overflow"),
@@ -90,30 +78,20 @@ pub(super) fn typed(error: String) -> KarError {
         "KAR tensor shape overflow" => KarError::Format("KAR tensor shape overflow"),
         "KARCHIV2" => KarError::Format("KARCHIV2"),
         "duplicate KAR tensor name" => KarError::Format("duplicate KAR tensor name"),
-        "invalid KAR byte order or record size" => {
-            KarError::Format("invalid KAR byte order or record size")
-        }
+        "invalid KAR byte order or record size" => KarError::Format("invalid KAR byte order or record size"),
         "invalid KAR flags, digest algorithm, or element counts" => {
             KarError::Format("invalid KAR flags, digest algorithm, or element counts")
         }
-        "invalid KAR metadata offsets or alignment" => {
-            KarError::Format("invalid KAR metadata offsets or alignment")
-        }
-        "invalid KAR nested tensor parameters" => {
-            KarError::Format("invalid KAR nested tensor parameters")
-        }
-        "invalid KAR nested tensor section layout" => {
-            KarError::Format("invalid KAR nested tensor section layout")
-        }
+        "invalid KAR metadata offsets or alignment" => KarError::Format("invalid KAR metadata offsets or alignment"),
+        "invalid KAR nested tensor parameters" => KarError::Format("invalid KAR nested tensor parameters"),
+        "invalid KAR nested tensor section layout" => KarError::Format("invalid KAR nested tensor section layout"),
         "invalid KAR raw tensor metadata" => KarError::Format("invalid KAR raw tensor metadata"),
         "invalid KAR tensor name bounds" => KarError::Format("invalid KAR tensor name bounds"),
         "invalid KAR unused dimension" => KarError::Format("invalid KAR unused dimension"),
         "source manifest contains an invalid file name" => {
             KarError::Format("source manifest contains an invalid file name")
         }
-        "unsupported KAR archive magic or version" => {
-            KarError::Format("unsupported KAR archive magic or version")
-        }
+        "unsupported KAR archive magic or version" => KarError::Format("unsupported KAR archive magic or version"),
         "unsupported KAR tensor layout" => KarError::Format("unsupported KAR tensor layout"),
         _ => KarError::Io(std::io::Error::other(error)),
     }
@@ -131,17 +109,13 @@ impl KarTensorSource {
         }
         self.planes_offset
             .checked_sub(self.section_offset)
-            .and_then(|prefix| {
-                prefix.checked_add(u64::from(level) * u64::from(self.plane_stride_bytes))
-            })
+            .and_then(|prefix| prefix.checked_add(u64::from(level) * u64::from(self.plane_stride_bytes)))
             .filter(|bytes| *bytes <= self.section_bytes)
             .ok_or(KarError::Range("invalid KAR GPU prefix size"))
     }
 
     pub fn gpu_decode_bytes(&self) -> Result<u64, KarError> {
-        self.n_elements
-            .checked_mul(4)
-            .ok_or(KarError::Range("KAR F32 decode size overflow"))
+        self.n_elements.checked_mul(4).ok_or(KarError::Range("KAR F32 decode size overflow"))
     }
 
     /// One-row output size for a geometrically addressable NESTED table.
@@ -163,24 +137,9 @@ impl KarTensorSource {
 }
 impl KarInspection {
     pub fn inspect(file: File) -> Result<Self, KarError> {
-        let Parsed {
-            summary,
-            file,
-            sections,
-            sources,
-            directory,
-            payload_offset,
-            metadata_bytes,
-        } = inspect_file(file).map_err(typed)?;
-        Ok(Self {
-            summary,
-            file,
-            sections,
-            sources,
-            directory,
-            payload_offset,
-            metadata_bytes,
-        })
+        let Parsed { summary, file, sections, sources, directory, payload_offset, metadata_bytes } =
+            inspect_file(file).map_err(typed)?;
+        Ok(Self { summary, file, sections, sources, directory, payload_offset, metadata_bytes })
     }
     pub fn summary(&self) -> &KarSummary {
         &self.summary
@@ -190,21 +149,15 @@ impl KarInspection {
     }
     pub fn verify_payloads(&mut self) -> Result<(), KarError> {
         let mut buffer = Vec::new();
-        buffer
-            .try_reserve_exact(8 * 1024 * 1024)
-            .map_err(|_| KarError::Allocation)?;
+        buffer.try_reserve_exact(8 * 1024 * 1024).map_err(|_| KarError::Allocation)?;
         buffer.resize(8 * 1024 * 1024, 0);
         for section in &self.sections {
-            self.file
-                .seek(SeekFrom::Start(section.offset))
-                .map_err(KarError::Io)?;
+            self.file.seek(SeekFrom::Start(section.offset)).map_err(KarError::Io)?;
             let mut remaining = section.bytes;
             let mut crc = !0u32;
             while remaining > 0 {
                 let n = remaining.min(buffer.len() as u64) as usize;
-                self.file
-                    .read_exact(&mut buffer[..n])
-                    .map_err(KarError::Io)?;
+                self.file.read_exact(&mut buffer[..n]).map_err(KarError::Io)?;
                 crc = crc32_step(crc, &buffer[..n]);
                 remaining -= n as u64;
             }
@@ -225,15 +178,9 @@ impl KarInspection {
         count: usize,
         decoder: ScalarDecoder,
     ) -> Result<Vec<f32>, KarError> {
-        let index = self
-            .sources
-            .iter()
-            .position(|s| s.name == name)
-            .ok_or(KarError::Range("KAR tensor not found"))?;
-        let record: [u8; RECORD_BYTES] = self.directory
-            [index * RECORD_BYTES..(index + 1) * RECORD_BYTES]
-            .try_into()
-            .expect("validated directory");
+        let index = self.sources.iter().position(|s| s.name == name).ok_or(KarError::Range("KAR tensor not found"))?;
+        let record: [u8; RECORD_BYTES] =
+            self.directory[index * RECORD_BYTES..(index + 1) * RECORD_BYTES].try_into().expect("validated directory");
         decode_record_range(&mut self.file, &record, level, start, count, decoder).map_err(typed)
     }
     /// Trusted-owner contract, not an OS/stat check: the caller establishes that

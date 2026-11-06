@@ -6,10 +6,8 @@ use super::contract::{Dimension, Error, LayerId, Result, Stage, TokenLayer};
 use super::dense_weight_cache::DenseWeightCache;
 use super::input::PleReady;
 use super::session::QwenStepTxn;
-use crate::model_binding::qwen4exp_input::{
-    BindingIdentity, GrWeights, InputBindingError, ModelBinding,
-};
 pub(crate) use crate::model_binding::qwen4exp_input::GrRole;
+use crate::model_binding::qwen4exp_input::{BindingIdentity, GrWeights, InputBindingError, ModelBinding};
 use leleka_cuda_driver::{Context, DeviceBuffer, Error as DriverError};
 use std::{
     cell::{Cell, RefCell, RefMut},
@@ -117,38 +115,38 @@ mod diagnose_fn;
 use diagnose_fn::diagnose;
 #[allow(unused_imports)]
 use diagnose_fn::diagnose_extrema;
-mod impl_residualready;
 mod impl_grstage;
+mod impl_residualready;
 mod read_cuda_fn;
 #[allow(unused_imports)]
 use read_cuda_fn::read_cuda;
 mod read_cached_cuda_fn;
 #[allow(unused_imports)]
-use read_cached_cuda_fn::read_cached_cuda;
-#[allow(unused_imports)]
-use read_cached_cuda_fn::inject_cached_cuda;
+use read_cached_cuda_fn::admit_budget;
 #[allow(unused_imports)]
 use read_cached_cuda_fn::copy_cached_f32;
 #[allow(unused_imports)]
-use read_cached_cuda_fn::upload_cached_f32;
+use read_cached_cuda_fn::inject_cached_cuda;
+#[allow(unused_imports)]
+use read_cached_cuda_fn::read_cached_cuda;
 #[allow(unused_imports)]
 use read_cached_cuda_fn::release_all;
 #[allow(unused_imports)]
-use read_cached_cuda_fn::admit_budget;
+use read_cached_cuda_fn::upload_bf16;
+#[allow(unused_imports)]
+use read_cached_cuda_fn::upload_cached_f32;
 #[allow(unused_imports)]
 use read_cached_cuda_fn::upload_f32;
-#[allow(unused_imports)]
-use read_cached_cuda_fn::upload_bf16;
 mod download_f32_fn;
+#[allow(unused_imports)]
+use download_f32_fn::binding_error;
 #[allow(unused_imports)]
 use download_f32_fn::download_f32;
 #[allow(unused_imports)]
 use download_f32_fn::driver_error;
 #[allow(unused_imports)]
-use download_f32_fn::binding_error;
-#[allow(unused_imports)]
-use download_f32_fn::validate_values;
-#[allow(unused_imports)]
 use download_f32_fn::validate_layer;
 #[allow(unused_imports)]
 use download_f32_fn::validate_streams;
+#[allow(unused_imports)]
+use download_f32_fn::validate_values;

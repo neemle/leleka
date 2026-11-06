@@ -37,10 +37,7 @@ fn level_group_and_count_bounds() {
         assert!(DecodeGeometry::for_window(level, 32, 0, 1).is_ok());
     }
     for group in [0, 1, 16, 31, 33, 48, 1056, u32::MAX] {
-        assert!(
-            DecodeGeometry::for_window(2, group, 0, 1).is_err(),
-            "{group}"
-        );
+        assert!(DecodeGeometry::for_window(2, group, 0, 1).is_err(), "{group}");
     }
     for group in [32, 64, 96, 128, 1024] {
         assert!(DecodeGeometry::for_window(2, group, 0, 1).is_ok());
@@ -87,65 +84,17 @@ fn validate_rejects_each_corruption() {
         ("level 1", DecodeGeometry { level: 1, ..good }),
         ("level 6", DecodeGeometry { level: 6, ..good }),
         ("count 0", DecodeGeometry { count: 0, ..good }),
-        (
-            "count max+1",
-            DecodeGeometry {
-                count: MAX_RANGE_ELEMENTS as u32 + 1,
-                ..good
-            },
-        ),
+        ("count max+1", DecodeGeometry { count: MAX_RANGE_ELEMENTS as u32 + 1, ..good }),
         ("group 0", DecodeGeometry { group: 0, ..good }),
         ("group 33", DecodeGeometry { group: 33, ..good }),
         ("head32", DecodeGeometry { head32: 32, ..good }),
-        (
-            "head_group",
-            DecodeGeometry {
-                head_group: good.group,
-                ..good
-            },
-        ),
-        (
-            "words short",
-            DecodeGeometry {
-                window_words: good.window_words - 1,
-                ..good
-            },
-        ),
-        (
-            "groups short",
-            DecodeGeometry {
-                window_groups: good.window_groups - 1,
-                ..good
-            },
-        ),
-        (
-            "stride",
-            DecodeGeometry {
-                plane_stride_words: good.plane_stride_words - 1,
-                ..good
-            },
-        ),
-        (
-            "planes misaligned",
-            DecodeGeometry {
-                planes_offset: good.planes_offset + 2,
-                ..good
-            },
-        ),
-        (
-            "packet short",
-            DecodeGeometry {
-                packet_bytes: good.packet_bytes - 4,
-                ..good
-            },
-        ),
-        (
-            "scales odd",
-            DecodeGeometry {
-                scales_offset: 65,
-                ..good
-            },
-        ),
+        ("head_group", DecodeGeometry { head_group: good.group, ..good }),
+        ("words short", DecodeGeometry { window_words: good.window_words - 1, ..good }),
+        ("groups short", DecodeGeometry { window_groups: good.window_groups - 1, ..good }),
+        ("stride", DecodeGeometry { plane_stride_words: good.plane_stride_words - 1, ..good }),
+        ("planes misaligned", DecodeGeometry { planes_offset: good.planes_offset + 2, ..good }),
+        ("packet short", DecodeGeometry { packet_bytes: good.packet_bytes - 4, ..good }),
+        ("scales odd", DecodeGeometry { scales_offset: 65, ..good }),
     ];
     for (name, bad) in cases {
         assert!(bad.validate().is_err(), "{name}");
@@ -154,11 +103,7 @@ fn validate_rejects_each_corruption() {
 
 #[test]
 fn multiply_geometry_bounds() {
-    let ok = MultiplyGeometry {
-        columns: 2048,
-        rows: 512,
-        tokens: 8,
-    };
+    let ok = MultiplyGeometry { columns: 2048, rows: 512, tokens: 8 };
     ok.validate().unwrap();
     assert_eq!(ok.weights_len(), 2048 * 512 * 4);
     assert_eq!(ok.input_len(), 2048 * 8 * 4);
@@ -168,16 +113,8 @@ fn multiply_geometry_bounds() {
         MultiplyGeometry { rows: 0, ..ok },
         MultiplyGeometry { tokens: 0, ..ok },
         MultiplyGeometry { tokens: 9, ..ok },
-        MultiplyGeometry {
-            columns: (MAX_COLUMNS + 1) as u32,
-            rows: 1,
-            tokens: 1,
-        },
-        MultiplyGeometry {
-            columns: 4096,
-            rows: 4097,
-            tokens: 1,
-        },
+        MultiplyGeometry { columns: (MAX_COLUMNS + 1) as u32, rows: 1, tokens: 1 },
+        MultiplyGeometry { columns: 4096, rows: 4097, tokens: 1 },
     ] {
         assert!(bad.validate().is_err(), "{bad:?}");
     }
@@ -185,32 +122,14 @@ fn multiply_geometry_bounds() {
 
 #[test]
 fn expert_shape_requires_consistent_single_token_matrices() {
-    let m = |columns, rows| MultiplyGeometry {
-        columns,
-        rows,
-        tokens: 1,
-    };
-    let shape =
-        ExpertShape::from_matrices(&m(2560, 640), &m(2560, 640), &m(640, 2560)).unwrap();
-    assert_eq!(
-        shape,
-        ExpertShape {
-            hidden: 2560,
-            ff: 640
-        }
-    );
+    let m = |columns, rows| MultiplyGeometry { columns, rows, tokens: 1 };
+    let shape = ExpertShape::from_matrices(&m(2560, 640), &m(2560, 640), &m(640, 2560)).unwrap();
+    assert_eq!(shape, ExpertShape { hidden: 2560, ff: 640 });
     let bad: [(MultiplyGeometry, MultiplyGeometry, MultiplyGeometry); 5] = [
         (m(2560, 640), m(2560, 641), m(640, 2560)),
         (m(2560, 640), m(2560, 640), m(641, 2560)),
         (m(2560, 640), m(2560, 640), m(640, 2561)),
-        (
-            m(2560, 640),
-            m(2560, 640),
-            MultiplyGeometry {
-                tokens: 2,
-                ..m(640, 2560)
-            },
-        ),
+        (m(2560, 640), m(2560, 640), MultiplyGeometry { tokens: 2, ..m(640, 2560) }),
         (m(0, 640), m(0, 640), m(640, 0)),
     ];
     for (g, u, d) in bad {
@@ -229,8 +148,8 @@ fn status_word_is_fail_closed() {
 #[test]
 fn sealed_ptx_matches_its_pin_and_every_admission_deviation_fails() {
     use crate::sealed_ptx::test_support::{
-        assert_nvcc_13_2_86, assert_real_sm120_ptx, one_byte_corrupted, one_byte_longer, one_byte_shorter, with_embedded_nul,
-        without_terminator,
+        assert_nvcc_13_2_86, assert_real_sm120_ptx, one_byte_corrupted, one_byte_longer, one_byte_shorter,
+        with_embedded_nul, without_terminator,
     };
     let ptx = KAR_DECODE_LEVELS_PTX;
     // Sealed with nvcc 13.2.86 on 2026-10-15; structure and pin only (no numerical claim, GPU load is
@@ -243,10 +162,7 @@ fn sealed_ptx_matches_its_pin_and_every_admission_deviation_fails() {
     assert_nvcc_13_2_86("kar_decode_levels", ptx);
     assert_ne!(KAR_DECODE_LEVELS_PIN.source_sha256, [0; 32]);
     assert_ne!(KAR_DECODE_LEVELS_PIN.ptx_sha256, [0; 32]);
-    assert_eq!(
-        KAR_DECODE_LEVELS_PIN.ptx_sha256,
-        qwen_ffi::sha256(&ptx[..ptx.len() - 1])
-    );
+    assert_eq!(KAR_DECODE_LEVELS_PIN.ptx_sha256, qwen_ffi::sha256(&ptx[..ptx.len() - 1]));
     assert_eq!(
         KAR_DECODE_LEVELS_PIN.source_sha256,
         qwen_ffi::sha256(include_str!("../kar_decode_levels.cu").as_bytes())
@@ -270,36 +186,21 @@ fn sealed_ptx_matches_its_pin_and_every_admission_deviation_fails() {
     // zero PTX pin still refuses, and a wrong digest refuses.
     let digest = qwen_ffi::sha256(&ptx[..ptx.len() - 1]);
     for pin in [
-        PtxPin {
-            source_sha256: [0; 32],
-            ptx_sha256: digest,
-        },
-        PtxPin {
-            source_sha256: [1; 32],
-            ptx_sha256: [0; 32],
-        },
-        PtxPin {
-            source_sha256: [1; 32],
-            ptx_sha256: [2; 32],
-        },
+        PtxPin { source_sha256: [0; 32], ptx_sha256: digest },
+        PtxPin { source_sha256: [1; 32], ptx_sha256: [0; 32] },
+        PtxPin { source_sha256: [1; 32], ptx_sha256: [2; 32] },
     ] {
         assert_eq!(admit_ptx(ptx, &pin), Err(KarDecodeError::Unpinned));
     }
     // Only a complete matching pin (a test-local one) admits these bytes.
-    let matching = PtxPin {
-        source_sha256: [1; 32],
-        ptx_sha256: digest,
-    };
+    let matching = PtxPin { source_sha256: [1; 32], ptx_sha256: digest };
     assert_eq!(admit_ptx(ptx, &matching), Ok(()));
     // Malformed bytes (embedded NUL, no terminator, non-ASCII) never admit.
     static EMBEDDED_NUL: [u8; 4] = [b'a', 0, b'b', 0];
     static NO_TERMINATOR: [u8; 3] = *b"abc";
     static NON_ASCII: [u8; 3] = [b'a', 0xc3, 0];
     for bytes in [&EMBEDDED_NUL[..], &NO_TERMINATOR[..], &NON_ASCII[..]] {
-        let pin = PtxPin {
-            source_sha256: [1; 32],
-            ptx_sha256: qwen_ffi::sha256(&bytes[..bytes.len() - 1]),
-        };
+        let pin = PtxPin { source_sha256: [1; 32], ptx_sha256: qwen_ffi::sha256(&bytes[..bytes.len() - 1]) };
         assert!(admit_ptx(bytes, &pin).is_err());
     }
 }
@@ -318,10 +219,7 @@ fn rust_constants_match_the_cuda_source() {
         ("kBookRegionBytes", BOOK_REGION_BYTES.to_string()),
         ("kStatusBadArgument", STATUS_BAD_ARGUMENT.to_string()),
         ("kStatusNonfiniteInput", STATUS_NONFINITE_INPUT.to_string()),
-        (
-            "kStatusNonfiniteOutput",
-            STATUS_NONFINITE_OUTPUT.to_string(),
-        ),
+        ("kStatusNonfiniteOutput", STATUS_NONFINITE_OUTPUT.to_string()),
     ] {
         let needle = format!("{name} = {value};");
         assert!(source.contains(&needle), "missing `{needle}`");

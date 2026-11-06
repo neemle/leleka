@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// One request over the stack; the caller owns the stream/terminal bookkeeping.
 #[allow(clippy::too_many_arguments)]
 pub(in super::super::super) fn generate(
@@ -46,9 +45,8 @@ pub(in super::super::super) fn generate(
                     // the authoritative EOS (<|im_end|> or <|endoftext|>) counts as an output token and carries no text
                     return Ok(());
                 }
-                let bytes = tokenizer
-                    .decode_bytes(&[token as u32])
-                    .map_err(|_| unavailable("native token decoding failed"))?;
+                let bytes =
+                    tokenizer.decode_bytes(&[token as u32]).map_err(|_| unavailable("native token decoding failed"))?;
                 if let Some(text) = utf8.push(&bytes)? {
                     emit_event(sink, &cancelled, clock, GenerationEvent::TextDelta { text })?;
                 }
@@ -103,7 +101,14 @@ pub(in super::super::super) fn generate(
         }
     };
     if let Some(directory) = crate::settings::process().serve.capture_dir.as_ref() {
-        capture_request(std::path::Path::new(directory), prompt, &generated_ids, request, outcome.rounds as u64, stack.reused_tokens() as u64);
+        capture_request(
+            std::path::Path::new(directory),
+            prompt,
+            &generated_ids,
+            request,
+            outcome.rounds as u64,
+            stack.reused_tokens() as u64,
+        );
     }
     let reason = match outcome.stop {
         ServeStop::Eos => FinishReason::Stop,
@@ -120,7 +125,13 @@ pub(in super::super::super) fn generate(
         reused_input_tokens: stack.reused_tokens() as u64,
     };
     let (prompt_ms, decode_ms) = stack.last_timing();
-    leleka_memory::telemetry::request_finished(usage.input_tokens, usage.reused_input_tokens, usage.output_tokens, prompt_ms, decode_ms);
+    leleka_memory::telemetry::request_finished(
+        usage.input_tokens,
+        usage.reused_input_tokens,
+        usage.output_tokens,
+        prompt_ms,
+        decode_ms,
+    );
     let tier_stats = stack.expert_tier_stats();
     let tier = tier_stats.map(|s| leleka_memory::telemetry::TierCounters {
         groups: s.groups,
@@ -132,7 +143,15 @@ pub(in super::super::super) fn generate(
     });
     leleka_memory::telemetry::request_detail(&request.request_id, outcome.rounds as u64, tier);
     emit_event(sink, &cancelled, clock, GenerationEvent::Usage(usage.clone()))?;
-    log_request_end(&request.request_id, &usage, prompt_ms, decode_ms, outcome.produced as u64, outcome.rounds as u64, tier);
+    log_request_end(
+        &request.request_id,
+        &usage,
+        prompt_ms,
+        decode_ms,
+        outcome.produced as u64,
+        outcome.rounds as u64,
+        tier,
+    );
     if leleka_obs::settings().legacy {
         // the exact lines scripts/e2e/analyze_session.py parses
         leleka_obs::legacy_line(&format!(

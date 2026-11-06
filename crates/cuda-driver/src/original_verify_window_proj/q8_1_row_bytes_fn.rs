@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Bytes of one q8_1-quantized activation row of `n_in` elements (`n_in/32` blocks of 36).
 pub(crate) const fn q8_1_row_bytes(n_in: usize) -> usize {
     n_in / 32 * 36
@@ -28,7 +27,14 @@ pub(crate) fn plan_quantize_q8_1(x: u64, xq: u64, n_in: usize, rows: usize) -> R
     }
     let total = n_in * rows;
     let count = i32::try_from(total).map_err(|_| Error::InvalidSize)?;
-    Launch::new(&HEAD_NATIVE, "head_quant", [total.div_ceil(256) as u32, 1, 1], [256, 1, 1], 0, vec![A::P(x), A::P(xq), A::I32(count)])
+    Launch::new(
+        &HEAD_NATIVE,
+        "head_quant",
+        [total.div_ceil(256) as u32, 1, 1],
+        [256, 1, 1],
+        0,
+        vec![A::P(x), A::P(xq), A::I32(count)],
+    )
 }
 
 /// `native_mmvq(type, w, xq, y, n_in, n_out, rows)`. `y` rows are `n_out` floats apart, `xq` rows
@@ -45,7 +51,8 @@ pub(crate) fn plan_mmvq(
     if n_in == 0 || n_in % 32 != 0 || n_out == 0 || !(1..=8).contains(&rows) {
         return Err(Error::InvalidQwenShape);
     }
-    let (n_in32, n_out32) = (i32::try_from(n_in).map_err(|_| Error::InvalidSize)?, i32::try_from(n_out).map_err(|_| Error::InvalidSize)?);
+    let (n_in32, n_out32) =
+        (i32::try_from(n_in).map_err(|_| Error::InvalidSize)?, i32::try_from(n_out).map_err(|_| Error::InvalidSize)?);
     let (entry, grid, block, iq) = head_dispatch::head_dispatch(w.ty, n_in, n_out, rows, dispatch)?;
     let mut args = vec![A::P(w.data)];
     if iq {
@@ -98,10 +105,18 @@ pub(crate) fn plan_bf16_gemv(
     if !(1..=8).contains(&n_tok) || n_in == 0 || n_in % 2 != 0 || n_out == 0 || ldx % 2 != 0 || x % 8 != 0 {
         return Err(Error::InvalidQwenShape);
     }
-    let (n_in32, grid) = (i32::try_from(n_in).map_err(|_| Error::InvalidSize)?, u32::try_from(n_out).map_err(|_| Error::InvalidSize)?);
+    let (n_in32, grid) =
+        (i32::try_from(n_in).map_err(|_| Error::InvalidSize)?, u32::try_from(n_out).map_err(|_| Error::InvalidSize)?);
     let block = mmvf_block_size(n_in);
     if n_tok == 1 && ldy >= n_out {
-        return Launch::new(&BF16, single_entry(block)?, [grid, 1, 1], [block, 1, 1], 0, vec![A::P(x), A::P(w), A::P(y), A::I32(n_in32)]);
+        return Launch::new(
+            &BF16,
+            single_entry(block)?,
+            [grid, 1, 1],
+            [block, 1, 1],
+            0,
+            vec![A::P(x), A::P(w), A::P(y), A::I32(n_in32)],
+        );
     }
     let nt = if n_tok <= 4 { 4 } else { 8 };
     Launch::new(
@@ -113,7 +128,6 @@ pub(crate) fn plan_bf16_gemv(
         vec![A::P(x), A::I64(ldx as i64), A::P(w), A::P(y), A::I64(ldy as i64), A::I32(n_in32), A::I32(n_tok as i32)],
     )
 }
-
 
 // ------------------------------------------------------------------------------------------------
 // The window's projection producers: `quantize_q8_1` and `mmvq` of `record_window`.
@@ -170,13 +184,20 @@ pub(super) fn projection_shape(
         Projection::GdnOut if gdn.is_some() => Ok((zv, n, "bo", n)),
         Projection::QsaK if qsa.is_some() => Ok((n, geo.kv_heads * geo.head_dim, "kcur", geo.kv_heads * geo.head_dim)),
         Projection::QsaV if qsa.is_some() => Ok((n, geo.kv_heads * geo.head_dim, "vcur", geo.kv_heads * geo.head_dim)),
-        Projection::QsaQ if qsa.is_some() => Ok((n, geo.heads * 2 * geo.head_dim, "qfull", geo.heads * 2 * geo.head_dim)),
+        Projection::QsaQ if qsa.is_some() => {
+            Ok((n, geo.heads * 2 * geo.head_dim, "qfull", geo.heads * 2 * geo.head_dim))
+        }
         Projection::QsaOut if qsa.is_some() => Ok((geo.heads * geo.head_dim, n, "bo", n)),
         _ => Err(Error::InvalidQwenShape),
     }
 }
 /// Rows of the layer-major retained banks (`qkv_L`) a GDN layer owns: `gdn_index * max_t`.
-pub(super) fn projection_first_row(geo: &OriginalVerifyGeometry, projection: Projection, layer: usize, begin: usize) -> usize {
+pub(super) fn projection_first_row(
+    geo: &OriginalVerifyGeometry,
+    projection: Projection,
+    layer: usize,
+    begin: usize,
+) -> usize {
     match (projection, gdn_index(layer)) {
         (Projection::GdnQkv, Some(g)) => g * geo.max_t + begin,
         _ => begin,

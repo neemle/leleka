@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl PageSource for File {
     fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
         #[cfg(unix)]
@@ -17,10 +16,7 @@ impl PageSource for File {
         #[cfg(not(any(unix, windows)))]
         {
             let _ = (buf, offset);
-            Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "positional reads unavailable",
-            ))
+            Err(io::Error::new(io::ErrorKind::Unsupported, "positional reads unavailable"))
         }
     }
 
@@ -102,12 +98,10 @@ impl RowCache {
             return None;
         }
         let s = (Self::mix(row) % self.sets) as usize;
-        (0..WAYS)
-            .find(|&w| self.keys[s * WAYS + w] == row)
-            .map(|w| {
-                let at = (s * WAYS + w) * self.rb;
-                &self.data[at..at + self.rb]
-            })
+        (0..WAYS).find(|&w| self.keys[s * WAYS + w] == row).map(|w| {
+            let at = (s * WAYS + w) * self.rb;
+            &self.data[at..at + self.rb]
+        })
     }
 
     pub fn insert(&mut self, row: u32, bytes: &[u8]) {
@@ -156,22 +150,14 @@ pub fn plan_reads(
         let at = cfg.table_offset + u64::from(row) * rb as u64;
         let first = at / PAGE as u64 * PAGE as u64;
         let length = ((at + rb as u64 - 1) / PAGE as u64 * PAGE as u64 - first) as usize + PAGE;
-        let used = Use {
-            row,
-            in_page: (at - first) as usize,
-            slot: i,
-        };
+        let used = Use { row, in_page: (at - first) as usize, slot: i };
         if let Some(&j) = by_page.get(&first) {
             jobs[j].length = jobs[j].length.max(length);
             jobs[j].uses.push(used);
             stats.dedup_rows += 1;
         } else {
             by_page.insert(first, jobs.len());
-            jobs.push(PlannedRead {
-                offset: first,
-                length,
-                uses: vec![used],
-            });
+            jobs.push(PlannedRead { offset: first, length, uses: vec![used] });
         }
     }
     // Sorted by offset: prefill chunks then read the SSD in near-sequential order.

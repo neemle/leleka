@@ -106,62 +106,62 @@ pub struct PtxPin {
 pub const PINS: [PtxPin; 6] = [
     PtxPin {
         source_sha256: [
-            75, 46, 214, 128, 8, 243, 170, 135, 173, 241, 68, 92, 96, 139, 174, 228, 67, 154, 12,
-            164, 18, 19, 172, 46, 40, 10, 112, 232, 132, 72, 180, 32,
+            75, 46, 214, 128, 8, 243, 170, 135, 173, 241, 68, 92, 96, 139, 174, 228, 67, 154, 12, 164, 18, 19, 172, 46,
+            40, 10, 112, 232, 132, 72, 180, 32,
         ],
         ptx_sha256: [
-            116, 102, 91, 1, 111, 222, 157, 196, 245, 10, 54, 230, 44, 191, 46, 87, 140, 115, 94,
-            72, 227, 190, 81, 183, 7, 52, 233, 229, 57, 66, 205, 231,
+            116, 102, 91, 1, 111, 222, 157, 196, 245, 10, 54, 230, 44, 191, 46, 87, 140, 115, 94, 72, 227, 190, 81,
+            183, 7, 52, 233, 229, 57, 66, 205, 231,
         ],
     },
     PtxPin {
         source_sha256: [
-            147, 164, 86, 148, 37, 12, 28, 154, 190, 203, 55, 41, 64, 186, 82, 225, 88, 136, 123,
-            203, 234, 88, 19, 50, 21, 145, 14, 38, 169, 106, 113, 116,
+            147, 164, 86, 148, 37, 12, 28, 154, 190, 203, 55, 41, 64, 186, 82, 225, 88, 136, 123, 203, 234, 88, 19, 50,
+            21, 145, 14, 38, 169, 106, 113, 116,
         ],
         ptx_sha256: [
-            67, 195, 8, 150, 8, 48, 131, 62, 41, 50, 153, 7, 226, 123, 229, 32, 62, 243, 188, 137,
-            204, 125, 10, 145, 118, 39, 13, 193, 135, 50, 214, 0,
+            67, 195, 8, 150, 8, 48, 131, 62, 41, 50, 153, 7, 226, 123, 229, 32, 62, 243, 188, 137, 204, 125, 10, 145,
+            118, 39, 13, 193, 135, 50, 214, 0,
         ],
     },
     PtxPin {
         source_sha256: [
-            171, 135, 59, 249, 57, 245, 35, 80, 35, 221, 146, 215, 6, 200, 129, 74, 183, 143, 149,
-            90, 177, 94, 18, 147, 184, 224, 185, 108, 170, 92, 193, 83,
+            171, 135, 59, 249, 57, 245, 35, 80, 35, 221, 146, 215, 6, 200, 129, 74, 183, 143, 149, 90, 177, 94, 18,
+            147, 184, 224, 185, 108, 170, 92, 193, 83,
         ],
         ptx_sha256: [
-            79, 113, 231, 32, 224, 202, 149, 13, 50, 27, 163, 203, 178, 0, 130, 202, 71, 62, 152,
-            57, 183, 109, 8, 137, 142, 149, 182, 98, 59, 255, 254, 80,
+            79, 113, 231, 32, 224, 202, 149, 13, 50, 27, 163, 203, 178, 0, 130, 202, 71, 62, 152, 57, 183, 109, 8, 137,
+            142, 149, 182, 98, 59, 255, 254, 80,
         ],
     },
     PtxPin {
         source_sha256: [
-            119, 197, 14, 91, 175, 248, 66, 227, 31, 13, 113, 98, 74, 87, 6, 244, 110, 215, 74, 86,
-            205, 252, 94, 66, 17, 8, 109, 46, 240, 134, 113, 197,
+            119, 197, 14, 91, 175, 248, 66, 227, 31, 13, 113, 98, 74, 87, 6, 244, 110, 215, 74, 86, 205, 252, 94, 66,
+            17, 8, 109, 46, 240, 134, 113, 197,
         ],
         ptx_sha256: [
-            26, 184, 184, 21, 110, 140, 130, 65, 49, 192, 12, 236, 218, 23, 127, 229, 125, 116, 178,
-            134, 160, 43, 126, 90, 253, 250, 57, 172, 173, 170, 51, 230,
+            26, 184, 184, 21, 110, 140, 130, 65, 49, 192, 12, 236, 218, 23, 127, 229, 125, 116, 178, 134, 160, 43, 126,
+            90, 253, 250, 57, 172, 173, 170, 51, 230,
         ],
     },
     PtxPin {
         source_sha256: [
-            198, 93, 153, 26, 217, 254, 112, 1, 1, 206, 1, 42, 128, 201, 79, 199, 222, 88, 33, 23,
-            250, 227, 87, 197, 238, 168, 149, 67, 112, 25, 93, 143,
+            198, 93, 153, 26, 217, 254, 112, 1, 1, 206, 1, 42, 128, 201, 79, 199, 222, 88, 33, 23, 250, 227, 87, 197,
+            238, 168, 149, 67, 112, 25, 93, 143,
         ],
         ptx_sha256: [
-            86, 35, 165, 174, 155, 46, 189, 47, 160, 16, 195, 52, 54, 127, 252, 84, 135, 154, 198,
-            223, 118, 174, 240, 131, 129, 219, 211, 43, 15, 126, 243, 17,
+            86, 35, 165, 174, 155, 46, 189, 47, 160, 16, 195, 52, 54, 127, 252, 84, 135, 154, 198, 223, 118, 174, 240,
+            131, 129, 219, 211, 43, 15, 126, 243, 17,
         ],
     },
     PtxPin {
         source_sha256: [
-            212, 254, 34, 27, 17, 86, 157, 183, 50, 71, 100, 75, 183, 145, 24, 179, 77, 4, 11, 73,
-            193, 72, 151, 224, 186, 193, 88, 220, 212, 202, 53, 110,
+            212, 254, 34, 27, 17, 86, 157, 183, 50, 71, 100, 75, 183, 145, 24, 179, 77, 4, 11, 73, 193, 72, 151, 224,
+            186, 193, 88, 220, 212, 202, 53, 110,
         ],
         ptx_sha256: [
-            25, 58, 221, 92, 180, 72, 245, 225, 147, 242, 15, 242, 72, 202, 68, 89, 171, 185, 98,
-            180, 114, 102, 60, 0, 209, 137, 65, 49, 59, 250, 62, 188,
+            25, 58, 221, 92, 180, 72, 245, 225, 147, 242, 15, 242, 72, 202, 68, 89, 171, 185, 98, 180, 114, 102, 60, 0,
+            209, 137, 65, 49, 59, 250, 62, 188,
         ],
     },
 ];
@@ -171,12 +171,7 @@ pub const PINS: [PtxPin; 6] = [
 /// previous source, so [`admit`] refuses them. The server-side reseal (nvcc 13.2.86, group `experimental`,
 /// `scripts/gpu-bringup/reseal_own.py --plan docs/cuda-seal-plan-additions-experimental.json`) refreshes both pin
 /// fields and empties this list; the unit test `pending_reseal_lists_exactly_the_unsealed_sources` forces that.
-pub const PENDING_RESEAL: &[Program] = &[
-    Program::KvQ4,
-    Program::KvQ8,
-    Program::KvStream,
-    Program::QsaAttn,
-];
+pub const PENDING_RESEAL: &[Program] = &[Program::KvQ4, Program::KvQ8, Program::KvStream, Program::QsaAttn];
 
 // ------------------------------------------------------------------------------------- entry signatures
 
@@ -208,26 +203,10 @@ pub const Q4_APPEND_STEP: usize = 1;
 pub const Q4_APPEND_BATCH: usize = 2;
 pub const Q4_GATHER_STEP: usize = 3;
 pub static KV_Q4_ENTRIES: [Entry; 4] = [
-    Entry {
-        name: c"leleka_fwht256_f32",
-        block: [32, 4, 1],
-        args: &[P, P, L],
-    },
-    Entry {
-        name: c"leleka_kv_append_q4_step",
-        block: [32, 1, 1],
-        args: &[P, P, P, P, P, P, I, I, I, N, N],
-    },
-    Entry {
-        name: c"leleka_kv_append_q4_batch",
-        block: [32, 1, 1],
-        args: &[P, P, P, L, P, P, I, I, I, I, N, N, N, N],
-    },
-    Entry {
-        name: c"leleka_kv_gather_q4_step",
-        block: [32, 4, 1],
-        args: &[P, P, P, P, P, I, I, I, P, P],
-    },
+    Entry { name: c"leleka_fwht256_f32", block: [32, 4, 1], args: &[P, P, L] },
+    Entry { name: c"leleka_kv_append_q4_step", block: [32, 1, 1], args: &[P, P, P, P, P, P, I, I, I, N, N] },
+    Entry { name: c"leleka_kv_append_q4_batch", block: [32, 1, 1], args: &[P, P, P, L, P, P, I, I, I, I, N, N, N, N] },
+    Entry { name: c"leleka_kv_gather_q4_step", block: [32, 4, 1], args: &[P, P, P, P, P, I, I, I, P, P] },
 ];
 
 pub const Q8_APPEND_STEP: usize = 0;
@@ -238,11 +217,7 @@ pub static KV_Q8_ENTRIES: [Entry; 2] = [
         block: [64, 1, 1],
         args: &[N, P, N, P, P, P, N, P, I, I, I, N, N, N, N],
     },
-    Entry {
-        name: c"leleka_kv_gather_q8_step",
-        block: [256, 1, 1],
-        args: &[P, P, P, P, P, P, P, I, I, I, P, P],
-    },
+    Entry { name: c"leleka_kv_gather_q8_step", block: [256, 1, 1], args: &[P, P, P, P, P, P, P, I, I, I, P, P] },
 ];
 
 pub const STREAM_RESET: usize = 0;
@@ -251,50 +226,27 @@ pub const STREAM_COPY: usize = 2;
 pub const RING_TABLE: usize = 3;
 pub const COPY_U4: usize = 4;
 pub static KV_STREAM_ENTRIES: [Entry; 5] = [
-    Entry {
-        name: c"leleka_kv_stream_reset",
-        block: [256, 1, 1],
-        args: &[P, P, P, P, P, L, L],
-    },
-    Entry {
-        name: c"leleka_kv_stream_resolve",
-        block: [1024, 1, 1],
-        args: &[P, P, P, P, P, P, P, L, P, P, I, I, I],
-    },
+    Entry { name: c"leleka_kv_stream_reset", block: [256, 1, 1], args: &[P, P, P, P, P, L, L] },
+    Entry { name: c"leleka_kv_stream_resolve", block: [1024, 1, 1], args: &[P, P, P, P, P, P, P, L, P, P, I, I, I] },
     Entry {
         name: c"leleka_kv_stream_copy",
         block: [128, 1, 1],
         args: &[P, P, P, P, N, N, N, P, N, N, N, I, I, I, I, I],
     },
-    Entry {
-        name: c"leleka_kv_ring_table",
-        block: [256, 1, 1],
-        args: &[P, L, L],
-    },
-    Entry {
-        name: c"leleka_kv_copy_u4",
-        block: [128, 1, 1],
-        args: &[P, P, L],
-    },
+    Entry { name: c"leleka_kv_ring_table", block: [256, 1, 1], args: &[P, L, L] },
+    Entry { name: c"leleka_kv_copy_u4", block: [128, 1, 1], args: &[P, P, L] },
 ];
 
 pub const KEYLESS_ROUTE: usize = 0;
-pub static KEYLESS_ENTRIES: [Entry; 1] = [Entry {
-    name: c"leleka_keyless_route_query",
-    block: [256, 1, 1],
-    args: &[P, P, I],
-}];
+pub static KEYLESS_ENTRIES: [Entry; 1] =
+    [Entry { name: c"leleka_keyless_route_query", block: [256, 1, 1], args: &[P, P, I] }];
 
 pub const ATTN_CHUNK_M2: usize = 0;
 pub const ATTN_CHUNK_M3: usize = 1;
 pub const ATTN_CHUNK_M4: usize = 2;
 pub const ATTN_MERGE: usize = 3;
 pub static QSA_ATTN_ENTRIES: [Entry; 4] = [
-    Entry {
-        name: c"leleka_qsa_attn_chunk_m2",
-        block: [256, 1, 1],
-        args: &[P, P, P, P, P, P, I, I, P, P, P, I, I, L],
-    },
+    Entry { name: c"leleka_qsa_attn_chunk_m2", block: [256, 1, 1], args: &[P, P, P, P, P, P, I, I, P, P, P, I, I, L] },
     Entry {
         name: c"leleka_qsa_attn_chunk_m3",
         block: [256, 1, 1],
@@ -305,19 +257,12 @@ pub static QSA_ATTN_ENTRIES: [Entry; 4] = [
         block: [256, 1, 1],
         args: &[P, P, P, P, P, P, N, I, P, P, I, I, P, P, P, I, I, L],
     },
-    Entry {
-        name: c"leleka_qsa_attn_merge",
-        block: [256, 1, 1],
-        args: &[P, P, P, I, P, L],
-    },
+    Entry { name: c"leleka_qsa_attn_merge", block: [256, 1, 1], args: &[P, P, P, I, P, L] },
 ];
 
 pub const CVEC_APPLY: usize = 0;
-pub static CVEC_ENTRIES: [Entry; 1] = [Entry {
-    name: c"leleka_cvec_apply",
-    block: [256, 1, 1],
-    args: &[P, P, P, P, I, L, I, I, L, N, L, N, L, I],
-}];
+pub static CVEC_ENTRIES: [Entry; 1] =
+    [Entry { name: c"leleka_cvec_apply", block: [256, 1, 1], args: &[P, P, P, P, I, L, I, I, L, N, L, N, L, I] }];
 
 #[allow(dead_code)]
 const _: Arg = F; // `F32` arguments exist in the ABI (the attention scale is a compile-time constant here)
@@ -361,47 +306,47 @@ mod tests;
 
 mod impl_mode;
 #[allow(unused_imports)]
-pub(crate) use impl_mode::invalid;
+pub use impl_mode::admit;
 #[allow(unused_imports)]
 pub use impl_mode::admit_ptx;
-#[allow(unused_imports)]
-pub use impl_mode::source_is_sealed;
-#[allow(unused_imports)]
-pub use impl_mode::admit;
 #[allow(unused_imports)]
 use impl_mode::grid_x;
 #[allow(unused_imports)]
 use impl_mode::grid_yz;
+#[allow(unused_imports)]
+pub(crate) use impl_mode::invalid;
+#[allow(unused_imports)]
+pub use impl_mode::source_is_sealed;
 mod impl_kvshape;
-#[allow(unused_imports)]
-pub use impl_kvshape::fwht_grid;
-#[allow(unused_imports)]
-pub use impl_kvshape::fwht_bytes;
-#[allow(unused_imports)]
-pub use impl_kvshape::q4_step_grid;
-#[allow(unused_imports)]
-pub use impl_kvshape::q4_batch_grid;
-#[allow(unused_imports)]
-pub use impl_kvshape::q4_gather_grid;
-#[allow(unused_imports)]
-pub use impl_kvshape::q8_step_grid;
-#[allow(unused_imports)]
-pub use impl_kvshape::q8_gather_grid;
-#[allow(unused_imports)]
-pub use impl_kvshape::copy_u4_grid;
-#[allow(unused_imports)]
-pub use impl_kvshape::check_stream_resolve;
-#[allow(unused_imports)]
-use impl_kvshape::stream_error_text;
-#[allow(unused_imports)]
-pub use impl_kvshape::keyless_grid;
-#[allow(unused_imports)]
-pub use impl_kvshape::keyless_matrices_bytes;
-#[allow(unused_imports)]
-pub use impl_kvshape::cvec_grid;
 #[allow(unused_imports)]
 pub use impl_kvshape::attn_chunk_grid;
 #[allow(unused_imports)]
 pub use impl_kvshape::attn_merge_grid;
 #[allow(unused_imports)]
 pub use impl_kvshape::attn_scratch_floats;
+#[allow(unused_imports)]
+pub use impl_kvshape::check_stream_resolve;
+#[allow(unused_imports)]
+pub use impl_kvshape::copy_u4_grid;
+#[allow(unused_imports)]
+pub use impl_kvshape::cvec_grid;
+#[allow(unused_imports)]
+pub use impl_kvshape::fwht_bytes;
+#[allow(unused_imports)]
+pub use impl_kvshape::fwht_grid;
+#[allow(unused_imports)]
+pub use impl_kvshape::keyless_grid;
+#[allow(unused_imports)]
+pub use impl_kvshape::keyless_matrices_bytes;
+#[allow(unused_imports)]
+pub use impl_kvshape::q4_batch_grid;
+#[allow(unused_imports)]
+pub use impl_kvshape::q4_gather_grid;
+#[allow(unused_imports)]
+pub use impl_kvshape::q4_step_grid;
+#[allow(unused_imports)]
+pub use impl_kvshape::q8_gather_grid;
+#[allow(unused_imports)]
+pub use impl_kvshape::q8_step_grid;
+#[allow(unused_imports)]
+use impl_kvshape::stream_error_text;

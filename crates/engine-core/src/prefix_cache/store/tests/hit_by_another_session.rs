@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn a_hit_by_another_session_makes_a_shared_root_outlive_private_leaves() {
     // budget for the shared root chain + 3 private frontier leaves
@@ -171,7 +170,11 @@ fn twelve_sessions_growing_to_180k_tokens_stay_inside_the_budget_and_the_lookup_
         policy: PolicyParams::default(),
     });
     let token = |session: i32, i: usize| -> i32 {
-        if i < 4 * BLOCK_TOKENS { (i as i32 * 31) % 247_000 + 1 } else { ((i64::from(session) * 1_000_003 + i as i64 * 7919) % 247_000 + 1) as i32 }
+        if i < 4 * BLOCK_TOKENS {
+            (i as i32 * 31) % 247_000 + 1
+        } else {
+            ((i64::from(session) * 1_000_003 + i as i64 * 7919) % 247_000 + 1) as i32
+        }
     };
     let sessions = 12;
     let mut lengths = vec![8_192usize; sessions];
@@ -216,9 +219,17 @@ fn twelve_sessions_growing_to_180k_tokens_stay_inside_the_budget_and_the_lookup_
         "scale: {} requests, longest prompt {longest}; reuse {:.1}%; lookup mean {:.0} us max {:.0} us; policy per request mean {:.0} us max {:.0} us;              nodes {} blocks {} bytes {} MiB of {}; admitted {} rejected {} evicted {}",
         match_us.len(),
         100.0 * reused as f64 / prompt_total as f64,
-        mean(&match_us), max(&match_us), mean(&policy_us), max(&policy_us),
-        s.node_count(), s.block_count(), s.bytes() >> 20, s.config().budget_bytes >> 20,
-        s.stats().admitted, s.stats().rejected, s.stats().evicted
+        mean(&match_us),
+        max(&match_us),
+        mean(&policy_us),
+        max(&policy_us),
+        s.node_count(),
+        s.block_count(),
+        s.bytes() >> 20,
+        s.config().budget_bytes >> 20,
+        s.stats().admitted,
+        s.stats().rejected,
+        s.stats().evicted
     );
     assert!(longest >= 170_000);
     // the cache is smaller than the sum of the histories (12 x ~90k tokens on average = 15 GB of blocks alone): it must have chosen

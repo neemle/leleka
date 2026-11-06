@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// A bring-up file (`LELEKA_CPU_PREFETCH_OFF_FILE`, A/B inside one engine): while it exists the page-touch pass is skipped, whatever the policy says.
 pub(super) fn prefetch_off_file_exists() -> bool {
     let file = crate::settings::process().memory.pool.prefetch_off_file.as_ref();
@@ -19,7 +18,11 @@ pub(in crate::qwen_forward) fn plan_experts(ids: &[i32], rows: usize) -> Result<
 
 /// `plan_experts` over the entries `include[row * 10 + slot]` selects (all when `None`); every id is still
 /// validated. The GPU tier's entries are left out: the CPU only writes their rows as zeros.
-pub(in crate::qwen_forward) fn plan_experts_where(ids: &[i32], rows: usize, include: Option<&[bool]>) -> Result<Vec<ExpertJob>> {
+pub(in crate::qwen_forward) fn plan_experts_where(
+    ids: &[i32],
+    rows: usize,
+    include: Option<&[bool]>,
+) -> Result<Vec<ExpertJob>> {
     if rows == 0 || rows > 8 || ids.len() != rows * TOP_K || include.is_some_and(|m| m.len() != ids.len()) {
         return Err(Error::InvalidDimension);
     }

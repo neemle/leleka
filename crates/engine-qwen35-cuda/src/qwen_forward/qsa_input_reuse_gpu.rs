@@ -41,22 +41,14 @@ fn one_input_upload_matches_five_legacy_projections_and_preserves_lease_guards()
     let context = device.create_context(208 * 1024 * 1024).unwrap();
     let binding = BindingIdentity::test_identity(); // Tag only, no artifact capability.
     let failed = Rc::new(Cell::new(false));
-    let scratch =
-        RefCell::new(QsaInputScratch::new(binding.clone(), &context, failed.clone()).unwrap());
+    let scratch = RefCell::new(QsaInputScratch::new(binding.clone(), &context, failed.clone()).unwrap());
     assert_eq!(context.allocated_bytes(), INPUT_BYTES);
     for zero in [false, true] {
         let input: Vec<f32> = (0..2560)
-            .map(|i| {
-                if zero {
-                    if i % 2 == 0 { -0.0 } else { 0.0 }
-                } else {
-                    (i % 17) as f32 / 64. - 8. / 64.
-                }
-            })
+            .map(|i| if zero { if i % 2 == 0 { -0.0 } else { 0.0 } } else { (i % 17) as f32 / 64. - 8. / 64. })
             .collect();
         let source_bits: Vec<u32> = input.iter().map(|v| v.to_bits()).collect();
-        let lease =
-            QsaInputScratch::lease(scratch.borrow_mut(), &binding, &context, 3, &input).unwrap();
+        let lease = QsaInputScratch::lease(scratch.borrow_mut(), &binding, &context, 3, &input).unwrap();
         if !zero {
             assert!(scratch.try_borrow_mut().is_err());
         } // Actual exclusive RefCell lease.
@@ -71,16 +63,7 @@ fn one_input_upload_matches_five_legacy_projections_and_preserves_lease_guards()
             let matrix = bytes_upload(&context, &bytes);
             let fresh = upload(&context, &input).unwrap();
             let mut output = allocate(&context, rows).unwrap();
-            dispatch_projection(
-                &context,
-                &matrix,
-                &fresh,
-                &mut output,
-                QsaMatrixKind::Bf16,
-                2560,
-                rows,
-            )
-            .unwrap();
+            dispatch_projection(&context, &matrix, &fresh, &mut output, QsaMatrixKind::Bf16, 2560, rows).unwrap();
             let expected = download(&output, rows).unwrap();
             output.release().unwrap();
             fresh.release().unwrap();
@@ -88,16 +71,8 @@ fn one_input_upload_matches_five_legacy_projections_and_preserves_lease_guards()
             let admitted = lease.buffer(&binding, &context, 3, role, &input).unwrap();
             let mut retained_input = vec![0; INPUT_BYTES];
             admitted.copy_to(&mut retained_input).unwrap();
-            assert_eq!(
-                retained_input,
-                input
-                    .iter()
-                    .flat_map(|v| v.to_le_bytes())
-                    .collect::<Vec<_>>()
-            );
-            let actual =
-                project_input_numeric(&context, &matrix, QsaMatrixKind::Bf16, 2560, rows, &lease)
-                    .unwrap();
+            assert_eq!(retained_input, input.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+            let actual = project_input_numeric(&context, &matrix, QsaMatrixKind::Bf16, 2560, rows, &lease).unwrap();
             exact(&actual, &expected);
             assert_eq!(context.allocated_bytes(), charged);
             let mut unchanged = vec![0; bytes.len()];
@@ -106,10 +81,7 @@ fn one_input_upload_matches_five_legacy_projections_and_preserves_lease_guards()
             matrix.release().unwrap();
             println!("QSA_INPUT PAIR role={role:?} zero={zero} exact_words={rows}");
         }
-        assert_eq!(
-            input.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-            source_bits
-        );
+        assert_eq!(input.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), source_bits);
         drop(lease);
         assert_eq!(scratch.borrow().uploads, if zero { 2 } else { 1 });
         assert_eq!(context.allocated_bytes(), INPUT_BYTES);
@@ -124,14 +96,7 @@ fn one_input_upload_matches_five_legacy_projections_and_preserves_lease_guards()
         (&binding, &context, 0, Error::InvalidLayer),
     ] {
         assert_eq!(
-            QsaInputScratch::lease(
-                scratch.borrow_mut(),
-                candidate_binding,
-                candidate_context,
-                layer,
-                &input
-            )
-            .err(),
+            QsaInputScratch::lease(scratch.borrow_mut(), candidate_binding, candidate_context, layer, &input).err(),
             Some(expected)
         );
     }
@@ -146,62 +111,18 @@ fn one_input_upload_matches_five_legacy_projections_and_preserves_lease_guards()
         Some(Error::InvalidDimension)
     );
     assert_eq!(scratch.borrow().uploads, 2);
-    let lease =
-        QsaInputScratch::lease(scratch.borrow_mut(), &binding, &context, 3, &input).unwrap();
+    let lease = QsaInputScratch::lease(scratch.borrow_mut(), &binding, &context, 3, &input).unwrap();
     let copy = input.clone();
     for (candidate_binding, candidate_context, layer, role, source, expected) in [
-        (
-            &rival,
-            &context,
-            3,
-            QsaMatrixRole::IndexK,
-            input.as_slice(),
-            Error::IdentityMismatch,
-        ),
-        (
-            &binding,
-            &foreign,
-            3,
-            QsaMatrixRole::IndexK,
-            input.as_slice(),
-            Error::IdentityMismatch,
-        ),
-        (
-            &binding,
-            &context,
-            7,
-            QsaMatrixRole::IndexK,
-            input.as_slice(),
-            Error::IdentityMismatch,
-        ),
-        (
-            &binding,
-            &context,
-            3,
-            QsaMatrixRole::IndexK,
-            copy.as_slice(),
-            Error::IdentityMismatch,
-        ),
-        (
-            &binding,
-            &context,
-            3,
-            QsaMatrixRole::Out,
-            input.as_slice(),
-            Error::InvalidDimension,
-        ),
+        (&rival, &context, 3, QsaMatrixRole::IndexK, input.as_slice(), Error::IdentityMismatch),
+        (&binding, &foreign, 3, QsaMatrixRole::IndexK, input.as_slice(), Error::IdentityMismatch),
+        (&binding, &context, 7, QsaMatrixRole::IndexK, input.as_slice(), Error::IdentityMismatch),
+        (&binding, &context, 3, QsaMatrixRole::IndexK, copy.as_slice(), Error::IdentityMismatch),
+        (&binding, &context, 3, QsaMatrixRole::Out, input.as_slice(), Error::InvalidDimension),
     ] {
-        assert_eq!(
-            lease
-                .buffer(candidate_binding, candidate_context, layer, role, source)
-                .err(),
-            Some(expected)
-        );
+        assert_eq!(lease.buffer(candidate_binding, candidate_context, layer, role, source).err(), Some(expected));
     }
-    assert_eq!(
-        lease.activation(&context, 6144).err(),
-        Some(Error::InvalidDimension)
-    );
+    assert_eq!(lease.activation(&context, 6144).err(), Some(Error::InvalidDimension));
     // A completed late NaN is withheld and output freed, while the finite
     // original input slot remains valid. No simulated numerical provider.
     let mut bytes = matrix_bytes(128, 5);
@@ -227,25 +148,13 @@ fn one_input_upload_matches_five_legacy_projections_and_preserves_lease_guards()
     drop(lease); // Abort releases exclusive ownership without releasing actor slot.
     assert_eq!(scratch.borrow().uploads, 3);
     let replacement = vec![-0.0625; 2560];
-    let lease =
-        QsaInputScratch::lease(scratch.borrow_mut(), &binding, &context, 7, &replacement).unwrap();
-    assert!(
-        lease
-            .buffer(&binding, &context, 7, QsaMatrixRole::IndexQ, &replacement)
-            .is_ok()
-    );
+    let lease = QsaInputScratch::lease(scratch.borrow_mut(), &binding, &context, 7, &replacement).unwrap();
+    assert!(lease.buffer(&binding, &context, 7, QsaMatrixRole::IndexQ, &replacement).is_ok());
     let mut overwritten = vec![0; INPUT_BYTES];
-    lease
-        .activation(&context, 2560)
-        .unwrap()
-        .copy_to(&mut overwritten)
-        .unwrap();
+    lease.activation(&context, 2560).unwrap().copy_to(&mut overwritten).unwrap();
     assert_eq!(overwritten, (-0.0625_f32).to_le_bytes().repeat(2560));
     lease.failure_flag().set(true); // Exercise explicit sticky policy, not an injected CUDA fault.
-    assert_eq!(
-        lease.activation(&context, 2560).err(),
-        Some(Error::CudaExecution)
-    );
+    assert_eq!(lease.activation(&context, 2560).err(), Some(Error::CudaExecution));
     drop(lease);
     assert_eq!(scratch.borrow().uploads, 4);
     assert_eq!(
@@ -260,16 +169,9 @@ fn one_input_upload_matches_five_legacy_projections_and_preserves_lease_guards()
     context.close().unwrap();
     assert_eq!(foreign.allocated_bytes(), 0);
     foreign.close().unwrap();
-    let small = device
-        .create_context(128 * 1024 * 1024 + INPUT_BYTES - 1)
-        .unwrap();
-    assert_eq!(
-        QsaInputScratch::new(binding, &small, Rc::new(Cell::new(false))).err(),
-        Some(Error::InputAllocation)
-    );
+    let small = device.create_context(128 * 1024 * 1024 + INPUT_BYTES - 1).unwrap();
+    assert_eq!(QsaInputScratch::new(binding, &small, Rc::new(Cell::new(false))).err(), Some(Error::InputAllocation));
     assert_eq!(small.allocated_bytes(), 0);
     small.close().unwrap();
-    println!(
-        "QSA_INPUT COMPLETE exact_words=27904 finite_leases=2 guard_refusals=18 uploads=4 allocated=0"
-    );
+    println!("QSA_INPUT COMPLETE exact_words=27904 finite_leases=2 guard_refusals=18 uploads=4 allocated=0");
 }

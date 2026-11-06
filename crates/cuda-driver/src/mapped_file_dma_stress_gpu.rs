@@ -84,7 +84,8 @@ fn mapped_file_dma_under_working_set_trimming_is_exact() {
     let api = {
         let guard = ctx.enter().unwrap();
         let api = MappedApi::load().unwrap();
-        api.register_read_only(base_address, registered).unwrap_or_else(|e| panic!("READ_ONLY registration of {registered} bytes failed: {e:?}"));
+        api.register_read_only(base_address, registered)
+            .unwrap_or_else(|e| panic!("READ_ONLY registration of {registered} bytes failed: {e:?}"));
         guard.finish().unwrap();
         api
     };
@@ -128,14 +129,23 @@ fn mapped_file_dma_under_working_set_trimming_is_exact() {
             let at = lo + 16 * (rng.next() as usize % ((hi - lo - len) / 16));
             // SAFETY: inside the live mapping, which stays mapped (and the first `registered` bytes registered) until after the loop.
             let source = unsafe { std::slice::from_raw_parts((base_address + at) as *const u8, len) };
-            stream.enqueue_copy_h2d(device, source).unwrap_or_else(|e| panic!("copy failed at file offset {at} ({len} bytes, locked={locked}): {e:?}"));
-            stream.synchronize().unwrap_or_else(|e| panic!("stream failed after a copy of file offset {at} ({len} bytes, locked={locked}): {e:?}"));
+            stream
+                .enqueue_copy_h2d(device, source)
+                .unwrap_or_else(|e| panic!("copy failed at file offset {at} ({len} bytes, locked={locked}): {e:?}"));
+            stream.synchronize().unwrap_or_else(|e| {
+                panic!("stream failed after a copy of file offset {at} ({len} bytes, locked={locked}): {e:?}")
+            });
             let mut back = vec![0u8; PIECE_MAX];
             destination.copy_to(&mut back).unwrap();
             let want = expected(at, len);
             if let Some(i) = (0..len).find(|&i| back[i] != want[i]) {
                 seen_bad += 1;
-                println!("MISMATCH locked={locked} file offset {at} + {i} (page {}): got {:#04x}, want {:#04x}, piece {len} bytes", (at + i) / 4096, back[i], want[i]);
+                println!(
+                    "MISMATCH locked={locked} file offset {at} + {i} (page {}): got {:#04x}, want {:#04x}, piece {len} bytes",
+                    (at + i) / 4096,
+                    back[i],
+                    want[i]
+                );
             }
             copies[usize::from(!locked)] += 1;
         }

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn write_stderr(line: &str) {
     let mut stderr = std::io::stderr().lock();
     let mut buffer = String::with_capacity(line.len() + 1);

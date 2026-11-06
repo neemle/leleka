@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// generate.cpp startup of the tier for the serve stack: size and open the cache after every other owner,
 /// fill it from the profile through the registered bank (blocking, rank order; per-layer skips a full
 /// layer's pairs, global stops at the first refusal) and read slot 0 back. `None`: the tier is off or no
@@ -27,7 +26,11 @@ pub(in crate::qwen_forward) fn open_tier<'ctx>(
     if config.slots < 0 && config.decode_headroom_mib() < VANILLA_FREE_FLOOR_MIB as isize {
         eprintln!(
             "leleka-serve: WARNING: the VRAM reserves ({} + {} MiB) leave {} MiB free at decode after the {} MiB verifier assembly, below the {} MiB vanilla Strata runs with; the first request may not fit",
-            config.reserve_mib, config.decode_reserve_mib, config.decode_headroom_mib(), VERIFIER_ASSEMBLY_MIB, VANILLA_FREE_FLOOR_MIB
+            config.reserve_mib,
+            config.decode_reserve_mib,
+            config.decode_headroom_mib(),
+            VERIFIER_ASSEMBLY_MIB,
+            VANILLA_FREE_FLOOR_MIB
         );
     }
     let options = OriginalCacheOptions {
@@ -59,7 +62,8 @@ pub(in crate::qwen_forward) fn open_tier<'ctx>(
         }
         if filled > 0 {
             let (layer, expert) = profile.pairs()[0];
-            let slot = usize::try_from(cache.slot_of(usize::from(layer), usize::from(expert))).map_err(|_| Error::IdentityMismatch)?;
+            let slot = usize::try_from(cache.slot_of(usize::from(layer), usize::from(expert)))
+                .map_err(|_| Error::IdentityMismatch)?;
             let spans = moe.original_expert_spans(binding, u32::from(layer), u32::from(expert))?;
             cache.verify_slot(slot, &bank, &spans).map_err(|e| driver_error(&e))?;
         }
@@ -116,7 +120,9 @@ pub(super) fn pin_resident_complement(
             started.elapsed().as_secs_f64()
         ),
         // #403: a budget that cannot be kept is a warning; every miss is read from the file pages instead
-        Err(e) => eprintln!("leleka-serve: WARNING: the resident RAM budget cannot be kept ({e:?}); experts are read from the file"),
+        Err(e) => eprintln!(
+            "leleka-serve: WARNING: the resident RAM budget cannot be kept ({e:?}); experts are read from the file"
+        ),
     }
     Ok(())
 }
@@ -124,7 +130,10 @@ pub(super) fn pin_resident_complement(
 /// The serve stack's loan test (generate.cpp `fits_one`, fixed chunk): the prompt path's buffers for the
 /// configured chunk come from the cache's last `k` slots when `0 < k` and `k + 128 <= slots`. Unlike the
 /// Original the chunk is not halved to fit: the prompt executor is built for exactly this capacity.
-pub(in crate::qwen_forward) fn loan_slots(cache: &OriginalExpertCache<'_>, bytes_needed: usize) -> Result<Option<usize>> {
+pub(in crate::qwen_forward) fn loan_slots(
+    cache: &OriginalExpertCache<'_>,
+    bytes_needed: usize,
+) -> Result<Option<usize>> {
     let k = cache.lend_slots(bytes_needed).map_err(|e| driver_error(&e))?;
     Ok((k > 0 && k.checked_add(LOAN_FLOOR).is_some_and(|n| n <= cache.slots())).then_some(k))
 }

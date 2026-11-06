@@ -3,14 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMoePromptDevice<'ctx> {
     pub(in super::super) fn close_inner(&mut self) -> Result<()> {
-        if self.status.is_none()
-            && self.scratch.is_none()
-            && self.moe.is_none()
-            && self.dequant.is_none()
-        {
+        if self.status.is_none() && self.scratch.is_none() && self.moe.is_none() && self.dequant.is_none() {
             return Ok(());
         }
         if self.context.is_poisoned() {

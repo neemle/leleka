@@ -3,12 +3,7 @@
 use super::*;
 
 fn yarn(factor: f64) -> RopeScaling {
-    RopeScaling {
-        kind: RopeScalingType::YaRN,
-        factor,
-        ext_factor: 1.0,
-        ..RopeScaling::default()
-    }
+    RopeScaling { kind: RopeScalingType::YaRN, factor, ext_factor: 1.0, ..RopeScaling::default() }
 }
 
 #[test]
@@ -49,11 +44,7 @@ fn non_finite_values_are_rejected_before_range_checks() {
     s.attn_factor = f64::NAN;
     assert_eq!(s.validate(), Err(RopeScalingError::AttnFactor));
     // none ignores every knob except the base
-    let n = RopeScaling {
-        factor: f64::NAN,
-        beta_fast: -1.0,
-        ..RopeScaling::default()
-    };
+    let n = RopeScaling { factor: f64::NAN, beta_fast: -1.0, ..RopeScaling::default() };
     assert_eq!(n.validate(), Ok(()));
 }
 
@@ -81,25 +72,13 @@ fn position_zero_exposes_mscale() {
 
 #[test]
 fn bad_shapes_and_configs_are_refused() {
-    assert_eq!(
-        build_rope_table(63, &RopeScaling::default(), 1),
-        Err(RopeTableError::NRot(63))
-    );
-    assert_eq!(
-        build_rope_table(0, &RopeScaling::default(), 1),
-        Err(RopeTableError::NRot(0))
-    );
+    assert_eq!(build_rope_table(63, &RopeScaling::default(), 1), Err(RopeTableError::NRot(63)));
+    assert_eq!(build_rope_table(0, &RopeScaling::default(), 1), Err(RopeTableError::NRot(0)));
     let bad = yarn(0.5);
-    assert!(matches!(
-        build_rope_table(64, &bad, 1),
-        Err(RopeTableError::Config(RopeScalingError::Factor))
-    ));
+    assert!(matches!(build_rope_table(64, &bad, 1), Err(RopeTableError::Config(RopeScalingError::Factor))));
     let mut c = vec![0.0; 33];
     let mut s = vec![0.0; 33];
-    assert_eq!(
-        fill_rope_table(64, &RopeScaling::default(), 0, &mut c, &mut s),
-        Err(RopeTableError::BufferLength)
-    );
+    assert_eq!(fill_rope_table(64, &RopeScaling::default(), 0, &mut c, &mut s), Err(RopeTableError::BufferLength));
 }
 
 #[test]
@@ -115,30 +94,12 @@ fn setup_resolution_matches_setup_py() {
     let t = TRAINED_CONTEXT;
     assert_eq!(setup_resolve_rope(t, None, None, t), Ok(None));
     assert_eq!(setup_resolve_rope(t, nn, None, t), Ok(None));
-    assert_eq!(
-        setup_resolve_rope(t, None, Some(2.0), t),
-        Err(SetupRopeError::ScaleWithoutMethod)
-    );
-    assert_eq!(
-        setup_resolve_rope(t, Some(Linear), None, t),
-        Ok(Some((Linear, 1.0)))
-    );
-    assert_eq!(
-        setup_resolve_rope(524_288, None, None, t),
-        Ok(Some((YaRN, 2.0)))
-    );
-    assert_eq!(
-        setup_resolve_rope(393_216, None, None, t),
-        Ok(Some((YaRN, 1.5)))
-    );
-    assert_eq!(
-        setup_resolve_rope(524_288, Some(Linear), Some(3.0), t),
-        Ok(Some((Linear, 3.0)))
-    );
-    assert_eq!(
-        setup_resolve_rope(524_288, nn, None, t),
-        Err(SetupRopeError::NoneBeyondTrained)
-    );
+    assert_eq!(setup_resolve_rope(t, None, Some(2.0), t), Err(SetupRopeError::ScaleWithoutMethod));
+    assert_eq!(setup_resolve_rope(t, Some(Linear), None, t), Ok(Some((Linear, 1.0))));
+    assert_eq!(setup_resolve_rope(524_288, None, None, t), Ok(Some((YaRN, 2.0))));
+    assert_eq!(setup_resolve_rope(393_216, None, None, t), Ok(Some((YaRN, 1.5))));
+    assert_eq!(setup_resolve_rope(524_288, Some(Linear), Some(3.0), t), Ok(Some((Linear, 3.0))));
+    assert_eq!(setup_resolve_rope(524_288, nn, None, t), Err(SetupRopeError::NoneBeyondTrained));
 }
 
 #[test]
@@ -149,47 +110,24 @@ fn knob_resolution_follows_generate_cpp() {
     assert!(!r.inert_knobs_ignored);
 
     // yarn factor 2: ext auto = 1
-    let k = RopeKnobs {
-        scaling: Some(RopeScalingType::YaRN),
-        rope_scale: 2.0,
-        ..RopeKnobs::default()
-    };
+    let k = RopeKnobs { scaling: Some(RopeScalingType::YaRN), rope_scale: 2.0, ..RopeKnobs::default() };
     let r = resolve_rope_scaling(&k, &ModelRopeKeys::default()).unwrap();
     assert_eq!(r.scaling.kind, RopeScalingType::YaRN);
     assert_eq!(r.scaling.factor, 2.0);
     assert_eq!(r.scaling.ext_factor, 1.0);
 
     // linear: ext auto = 0
-    let k = RopeKnobs {
-        scaling: Some(RopeScalingType::Linear),
-        rope_scale: 2.0,
-        ..RopeKnobs::default()
-    };
-    assert_eq!(
-        resolve_rope_scaling(&k, &ModelRopeKeys::default())
-            .unwrap()
-            .scaling
-            .ext_factor,
-        0.0
-    );
+    let k = RopeKnobs { scaling: Some(RopeScalingType::Linear), rope_scale: 2.0, ..RopeKnobs::default() };
+    assert_eq!(resolve_rope_scaling(&k, &ModelRopeKeys::default()).unwrap().scaling.ext_factor, 0.0);
 
     // model file supplies defaults; an explicit none opts out and notes the dropped knobs
-    let model = ModelRopeKeys {
-        scaling_type: Some("yarn".into()),
-        factor: 2.0,
-        freq_base: 5e6,
-        orig_ctx: 131_072.0,
-    };
+    let model = ModelRopeKeys { scaling_type: Some("yarn".into()), factor: 2.0, freq_base: 5e6, orig_ctx: 131_072.0 };
     let r = resolve_rope_scaling(&RopeKnobs::default(), &model).unwrap();
     assert_eq!(r.scaling.kind, RopeScalingType::YaRN);
     assert_eq!(r.scaling.factor, 2.0);
     assert_eq!(r.scaling.freq_base, 5e6);
     assert_eq!(r.scaling.orig_ctx, 131_072.0);
-    let k = RopeKnobs {
-        scaling: Some(RopeScalingType::None),
-        rope_scale: 2.0,
-        ..RopeKnobs::default()
-    };
+    let k = RopeKnobs { scaling: Some(RopeScalingType::None), rope_scale: 2.0, ..RopeKnobs::default() };
     let r = resolve_rope_scaling(&k, &model).unwrap();
     assert_eq!(r.scaling.kind, RopeScalingType::None);
     assert_eq!(r.scaling.freq_base, 5e6);
@@ -197,43 +135,16 @@ fn knob_resolution_follows_generate_cpp() {
     assert!(r.inert_knobs_ignored);
 
     // refusals
-    let bad_scale = RopeKnobs {
-        rope_scale: 0.5,
-        ..RopeKnobs::default()
-    };
-    assert_eq!(
-        resolve_rope_scaling(&bad_scale, &model),
-        Err(RopeKnobError::ScaleBelowOne)
-    );
-    let nan = RopeKnobs {
-        yarn_beta_fast: f64::NAN,
-        ..RopeKnobs::default()
-    };
-    assert_eq!(
-        resolve_rope_scaling(&nan, &model),
-        Err(RopeKnobError::NotFinite)
-    );
-    let base1 = RopeKnobs {
-        rope_freq_base: 1.0,
-        ..RopeKnobs::default()
-    };
-    assert_eq!(
-        resolve_rope_scaling(&base1, &model),
-        Err(RopeKnobError::FreqBase)
-    );
-    let neg = RopeKnobs {
-        yarn_attn_factor: 0.0,
-        ..RopeKnobs::default()
-    };
+    let bad_scale = RopeKnobs { rope_scale: 0.5, ..RopeKnobs::default() };
+    assert_eq!(resolve_rope_scaling(&bad_scale, &model), Err(RopeKnobError::ScaleBelowOne));
+    let nan = RopeKnobs { yarn_beta_fast: f64::NAN, ..RopeKnobs::default() };
+    assert_eq!(resolve_rope_scaling(&nan, &model), Err(RopeKnobError::NotFinite));
+    let base1 = RopeKnobs { rope_freq_base: 1.0, ..RopeKnobs::default() };
+    assert_eq!(resolve_rope_scaling(&base1, &model), Err(RopeKnobError::FreqBase));
+    let neg = RopeKnobs { yarn_attn_factor: 0.0, ..RopeKnobs::default() };
     assert_eq!(resolve_rope_scaling(&neg, &model), Err(RopeKnobError::Knob));
-    let weird = ModelRopeKeys {
-        scaling_type: Some("longrope".into()),
-        ..ModelRopeKeys::default()
-    };
-    assert_eq!(
-        resolve_rope_scaling(&RopeKnobs::default(), &weird),
-        Err(RopeKnobError::ModelType("longrope".into()))
-    );
+    let weird = ModelRopeKeys { scaling_type: Some("longrope".into()), ..ModelRopeKeys::default() };
+    assert_eq!(resolve_rope_scaling(&RopeKnobs::default(), &weird), Err(RopeKnobError::ModelType("longrope".into())));
     // a resolved factor that is fine per-flag but invalid as a whole
     let k = RopeKnobs {
         scaling: Some(RopeScalingType::YaRN),

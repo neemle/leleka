@@ -3,8 +3,8 @@
 use super::contract::{Error, LayerId, Result, Stage, TokenLayer};
 use super::dense_weight_cache::DenseWeightCache;
 use super::qsa_index::{
-    QsaPrepared, QsaSelectedCache, admit_budget, allocate, download, driver_error, project,
-    project_cached_out, release, upload, upload_bytes, validate_values,
+    QsaPrepared, QsaSelectedCache, admit_budget, allocate, download, driver_error, project, project_cached_out,
+    release, upload, upload_bytes, validate_values,
 };
 use super::session::QwenStepTxn;
 use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, QsaMatrixRole};
@@ -63,18 +63,9 @@ mod tests {
         assert_eq!(validate_values(&[f32::NAN], 1), Err(Error::NonFinite));
         assert_eq!(validate_values(&[f32::INFINITY], 1), Err(Error::NonFinite));
         assert_eq!(validate_values(&[], Q), Err(Error::InvalidDimension));
-        assert_eq!(
-            super::super::qsa_index::validate_ids(&[], 1),
-            Err(Error::InvalidDimension)
-        );
-        assert_eq!(
-            super::super::qsa_index::validate_ids(&[1, 0], 2),
-            Err(Error::InvalidPosition)
-        );
-        assert_eq!(
-            super::super::qsa_index::validate_ids(&[0, 0], 2),
-            Err(Error::InvalidPosition)
-        );
+        assert_eq!(super::super::qsa_index::validate_ids(&[], 1), Err(Error::InvalidDimension));
+        assert_eq!(super::super::qsa_index::validate_ids(&[1, 0], 2), Err(Error::InvalidPosition));
+        assert_eq!(super::super::qsa_index::validate_ids(&[0, 0], 2), Err(Error::InvalidPosition));
     }
 }
 
@@ -116,17 +107,17 @@ mod impl_qsaready;
 use impl_qsaready::decode_cached;
 mod decode_selected_cached_fn;
 #[allow(unused_imports)]
-use decode_selected_cached_fn::decode_selected_cached;
-#[allow(unused_imports)]
 use decode_selected_cached_fn::attend_retained;
 #[allow(unused_imports)]
+use decode_selected_cached_fn::attention_driver_error;
+#[allow(unused_imports)]
+use decode_selected_cached_fn::decode_selected_cached;
+#[allow(unused_imports)]
 use decode_selected_cached_fn::gate_retained;
+#[allow(unused_imports)]
+use decode_selected_cached_fn::release_retained;
 #[allow(unused_imports)]
 use decode_selected_cached_fn::upload_retained_bytes;
 #[allow(unused_imports)]
 use decode_selected_cached_fn::upload_retained_f32;
-#[allow(unused_imports)]
-use decode_selected_cached_fn::release_retained;
-#[allow(unused_imports)]
-use decode_selected_cached_fn::attention_driver_error;
 mod impl_nativeattended;

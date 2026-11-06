@@ -6,10 +6,7 @@ use super::*;
 #[test]
 #[ignore = "isolated GPU-hidden Linux CPU ELF only"]
 fn common_protocol_matrix() {
-    assert_eq!(
-        std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(),
-        Ok("1")
-    );
+    assert_eq!(std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(), Ok("1"));
     let root = PathBuf::from(std::env::var("LELEKA_FAMILY_ROOT").unwrap());
     assert!(root.is_absolute());
     let unit = std::env::var("LELEKA_FAMILY_UNIT_ELF").unwrap();
@@ -20,58 +17,26 @@ fn common_protocol_matrix() {
     for status in [1u32, 2, 3, 0x80000000] {
         cases.push((format!("status{status}"), 640, "", "", status, false, false));
     }
-    for fault in [
-        "load",
-        "lookup:1",
-        "lookup:1,unload:1",
-        "htod:2",
-        "dtoh:1",
-        "free:1",
-        "free:2",
-    ] {
+    for fault in ["load", "lookup:1", "lookup:1,unload:1", "htod:2", "dtoh:1", "free:1", "free:2"] {
         cases.push((fault.replace(':', "-"), 640, fault, "", 0, true, false));
     }
-    for fault in [
-        "quant_launch",
-        "quant_sync",
-        "quant_restore",
-        "quant_launch,quant_sync,quant_restore",
-    ] {
+    for fault in ["quant_launch", "quant_sync", "quant_restore", "quant_launch,quant_sync,quant_restore"] {
         cases.push((fault.replace(',', "-"), 640, "", fault, 0, true, false));
     }
     for fault in ["unload:1", "destroy:1"] {
-        cases.push((
-            format!("close-{}", fault.replace(':', "-")),
-            640,
-            fault,
-            "",
-            0,
-            false,
-            true,
-        ));
+        cases.push((format!("close-{}", fault.replace(':', "-")), 640, fault, "", 0, false, true));
     }
     for (name, n, base, family, status, failure, close_failure) in cases {
         let trace = root.join(format!("{name}.trace"));
         let out = Command::new(&unit)
-            .args([
-                "--exact",
-                "family_tests::family_quantizer_transport_child",
-                "--ignored",
-                "--nocapture",
-            ])
+            .args(["--exact", "family_tests::family_quantizer_transport_child", "--ignored", "--nocapture"])
             .env("MOCK_CUDA_TRACE", &trace)
             .env("LELEKA_FAMILY_N", n.to_string())
             .env("MOCK_CUDA_FAIL", base)
             .env("MOCK_CUDA_FAMILY_FAIL", family)
             .env("MOCK_FAMILY_STATUS", status.to_string())
-            .env(
-                "LELEKA_FAMILY_EXPECT_FAILURE",
-                if failure { "1" } else { "0" },
-            )
-            .env(
-                "LELEKA_FAMILY_CLOSE_FAILURE",
-                if close_failure { "1" } else { "0" },
-            )
+            .env("LELEKA_FAMILY_EXPECT_FAILURE", if failure { "1" } else { "0" })
+            .env("LELEKA_FAMILY_CLOSE_FAILURE", if close_failure { "1" } else { "0" })
             .output()
             .unwrap();
         fs::write(root.join(format!("{name}.stdout")), &out.stdout).unwrap();
@@ -121,16 +86,7 @@ fn common_protocol_matrix() {
     let charged = context.allocated_bytes();
     for kind in KINDS {
         assert_eq!(
-            context.project_q8_1(
-                &w,
-                &x,
-                &mut y,
-                ProjectionSpec {
-                    kind,
-                    rows: 0,
-                    columns: usize::MAX
-                }
-            ),
+            context.project_q8_1(&w, &x, &mut y, ProjectionSpec { kind, rows: 0, columns: usize::MAX }),
             if (q8_enabled && kind == KINDS[0])
                 || (q4k_enabled && kind == KINDS[1])
                 || (iq3_enabled && kind == KINDS[2])
@@ -154,16 +110,7 @@ fn common_protocol_matrix() {
     let foreign = driver.device(0).unwrap().create_context(64).unwrap();
     let z = foreign.allocate(4).unwrap();
     assert_eq!(
-        context.project_q8_1(
-            &w,
-            &z,
-            &mut y,
-            ProjectionSpec {
-                kind: KINDS[0],
-                rows: 1,
-                columns: 32
-            }
-        ),
+        context.project_q8_1(&w, &z, &mut y, ProjectionSpec { kind: KINDS[0], rows: 1, columns: 32 }),
         Err(Error::ContextMismatch)
     );
     // Release the completed admission/refusal fixtures before allocating the
@@ -229,12 +176,7 @@ fn common_protocol_matrix() {
             let stem = format!("public-mode{mode}-{}", name.replace([':', ','], "-"));
             let child_trace = root.join(format!("{stem}.trace"));
             let out = Command::new(&current)
-                .args([
-                    "--exact",
-                    "family_public_q8_child",
-                    "--ignored",
-                    "--nocapture",
-                ])
+                .args(["--exact", "family_public_q8_child", "--ignored", "--nocapture"])
                 .env("LELEKA_FAMILY_PUBLIC_MODE", mode.to_string())
                 .env("LELEKA_FAMILY_PUBLIC_CASE", &name)
                 .env("MOCK_CUDA_TRACE", &child_trace)
@@ -307,16 +249,7 @@ fn common_protocol_matrix() {
             (&q8_weights, &short_activation, 0, 32),
         ] {
             context
-                .project_q8_1(
-                    weights,
-                    activation,
-                    &mut output,
-                    ProjectionSpec {
-                        kind: KINDS[mode],
-                        rows: 1,
-                        columns,
-                    },
-                )
+                .project_q8_1(weights, activation, &mut output, ProjectionSpec { kind: KINDS[mode], rows: 1, columns })
                 .unwrap_or_else(|error| panic!("mixed public mode {mode}: {error:?}"));
             assert_eq!(context.allocated_bytes(), charged);
             let mut bytes = [0; 4];
@@ -335,65 +268,18 @@ fn common_protocol_matrix() {
             "module_family_iq4xs ",
             "module_family_q2 ",
         ] {
-            assert_eq!(
-                mixed.lines().filter(|line| line.starts_with(label)).count(),
-                1
-            );
+            assert_eq!(mixed.lines().filter(|line| line.starts_with(label)).count(), 1);
         }
-        assert_eq!(
-            mixed
-                .lines()
-                .filter(|line| line.starts_with("family_projection_complete "))
-                .count(),
-            2
-        );
-        assert_eq!(
-            mixed
-                .lines()
-                .filter(|line| line.starts_with("family_q4k_projection_complete "))
-                .count(),
-            1
-        );
-        assert_eq!(
-            mixed
-                .lines()
-                .filter(|line| line.starts_with("family_iq3xxs_projection_complete "))
-                .count(),
-            1
-        );
-        for label in [
-            "family_iq3s_projection_complete ",
-            "family_iq2s_projection_complete ",
-        ] {
-            assert_eq!(
-                mixed.lines().filter(|line| line.starts_with(label)).count(),
-                1
-            );
+        assert_eq!(mixed.lines().filter(|line| line.starts_with("family_projection_complete ")).count(), 2);
+        assert_eq!(mixed.lines().filter(|line| line.starts_with("family_q4k_projection_complete ")).count(), 1);
+        assert_eq!(mixed.lines().filter(|line| line.starts_with("family_iq3xxs_projection_complete ")).count(), 1);
+        for label in ["family_iq3s_projection_complete ", "family_iq2s_projection_complete "] {
+            assert_eq!(mixed.lines().filter(|line| line.starts_with(label)).count(), 1);
         }
-        assert_eq!(
-            mixed
-                .lines()
-                .filter(|line| line.starts_with("family_iq4nl_projection_complete "))
-                .count(),
-            2
-        );
-        assert_eq!(
-            mixed
-                .lines()
-                .filter(|line| line.starts_with("family_iq4xs_projection_complete "))
-                .count(),
-            2
-        );
-        assert_eq!(
-            mixed
-                .lines()
-                .filter(|line| line.starts_with("family_q2_projection_complete "))
-                .count(),
-            1
-        );
-        println!(
-            "FAMILY_MIXED_CACHE PASS q8-q4k-iq3xxs-iq3s-iq2s-iq4nl-iq4xs-q2-q8 shared_quantizer=true"
-        );
+        assert_eq!(mixed.lines().filter(|line| line.starts_with("family_iq4nl_projection_complete ")).count(), 2);
+        assert_eq!(mixed.lines().filter(|line| line.starts_with("family_iq4xs_projection_complete ")).count(), 2);
+        assert_eq!(mixed.lines().filter(|line| line.starts_with("family_q2_projection_complete ")).count(), 1);
+        println!("FAMILY_MIXED_CACHE PASS q8-q4k-iq3xxs-iq3s-iq2s-iq4nl-iq4xs-q2-q8 shared_quantizer=true");
         drop(output);
         drop(wide_activation);
         drop(q2_activation);

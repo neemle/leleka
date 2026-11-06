@@ -3,45 +3,20 @@ use super::*;
 
 #[test]
 fn bounded_host_capacity_admission_has_no_completion_shortcut() {
-    assert!(matches!(
-        admit_count_and_capacities(&[], 100),
-        Err(Error::InvalidSize)
-    ));
-    assert!(matches!(
-        admit_count_and_capacities(&[(1, 1); 7], 100),
-        Err(Error::InvalidSize)
-    ));
-    assert!(matches!(
-        admit_count_and_capacities(&[(1, 0)], 100),
-        Err(Error::InvalidSize)
-    ));
-    assert!(matches!(
-        admit_count_and_capacities(&[(0, 0)], 100),
-        Err(Error::InvalidSize)
-    ));
-    assert!(matches!(
-        admit_count_and_capacities(&[(1, usize::MAX), (1, 1)], usize::MAX),
-        Err(Error::BudgetExceeded)
-    ));
-    assert!(matches!(
-        admit_count_and_capacities(&[(10, 16), (10, 16), (10, 16)], 47),
-        Err(Error::BudgetExceeded)
-    ));
+    assert!(matches!(admit_count_and_capacities(&[], 100), Err(Error::InvalidSize)));
+    assert!(matches!(admit_count_and_capacities(&[(1, 1); 7], 100), Err(Error::InvalidSize)));
+    assert!(matches!(admit_count_and_capacities(&[(1, 0)], 100), Err(Error::InvalidSize)));
+    assert!(matches!(admit_count_and_capacities(&[(0, 0)], 100), Err(Error::InvalidSize)));
+    assert!(matches!(admit_count_and_capacities(&[(1, usize::MAX), (1, 1)], usize::MAX), Err(Error::BudgetExceeded)));
+    assert!(matches!(admit_count_and_capacities(&[(10, 16), (10, 16), (10, 16)], 47), Err(Error::BudgetExceeded)));
     assert!(admit_count_and_capacities(&[(10, 16), (10, 16), (10, 16)], 48).is_ok());
 }
 
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[test]
 #[ignore = "Root-only genuine registered triplet event transport proof"]
 fn original_three_copies_first_owned_event_triplet_bytes_guards_and_cleanup() {
-    assert_eq!(
-        std::env::var("LELEKA_STRA169_RUN_OWNED_ASYNC_COPY").as_deref(),
-        Ok("yes")
-    );
+    assert_eq!(std::env::var("LELEKA_STRA169_RUN_OWNED_ASYNC_COPY").as_deref(), Ok("yes"));
     let driver = crate::Driver::load().unwrap();
     let device = driver.device(0).unwrap();
     let context = device.create_context(16 * 1024 * 1024).unwrap();
@@ -53,26 +28,18 @@ fn original_three_copies_first_owned_event_triplet_bytes_guards_and_cleanup() {
         let sizes = [262_144usize, 524_288, 786_432];
         for round in 0..3u32 {
             let mut pairs = Vec::new();
-            pairs
-                .try_reserve_exact(3)
-                .map_err(|_| Error::HostAllocation)?;
+            pairs.try_reserve_exact(3).map_err(|_| Error::HostAllocation)?;
             let mut expected = Vec::new();
-            expected
-                .try_reserve_exact(3)
-                .map_err(|_| Error::HostAllocation)?;
+            expected.try_reserve_exact(3).map_err(|_| Error::HostAllocation)?;
             let mut pointers = [0usize; 3];
             for (role, bytes) in sizes.into_iter().enumerate() {
                 let mut source = Vec::new();
-                source
-                    .try_reserve_exact(bytes)
-                    .map_err(|_| Error::HostAllocation)?;
+                source.try_reserve_exact(bytes).map_err(|_| Error::HostAllocation)?;
                 for i in 0..bytes / 4 {
                     let word = if round == 2 {
                         [0, 0x8000_0000, 1, 0x7f80_0000, 0xff80_0000, 0x7fc0_0042][i % 6]
                     } else {
-                        (i as u32)
-                            .wrapping_mul(0x9e37_79b9)
-                            .wrapping_add(round + role as u32)
+                        (i as u32).wrapping_mul(0x9e37_79b9).wrapping_add(round + role as u32)
                     };
                     source.extend_from_slice(&word.to_le_bytes());
                 }
@@ -107,20 +74,14 @@ fn original_three_copies_first_owned_event_triplet_bytes_guards_and_cleanup() {
                 if let Some((destination, source)) = pair {
                     let observed = destination.copy_to_owned(sizes[i]);
                     if source.as_ptr() as usize != pointers[i] {
-                        completion_error = combine(
-                            completion_error,
-                            Err(Error::InvalidDriverValue("staging ownership")),
-                        );
+                        completion_error =
+                            combine(completion_error, Err(Error::InvalidDriverValue("staging ownership")));
                     }
                     match observed {
-                        Ok(bytes) if bytes == expected[i] && source == expected[i] => {
-                            compared += bytes.len()
-                        }
+                        Ok(bytes) if bytes == expected[i] && source == expected[i] => compared += bytes.len(),
                         Ok(_) => {
-                            completion_error = combine(
-                                completion_error,
-                                Err(Error::InvalidDriverValue("async byte equality")),
-                            )
+                            completion_error =
+                                combine(completion_error, Err(Error::InvalidDriverValue("async byte equality")))
                         }
                         Err(error) => completion_error = combine(completion_error, Err(error)),
                     }
@@ -130,30 +91,20 @@ fn original_three_copies_first_owned_event_triplet_bytes_guards_and_cleanup() {
             completion_error?;
         }
         // Genuine foreign allocation and exact whole-byte shape admission.
-        let invalid =
-            context.copy_owned_batch_async(vec![(foreign.allocate(4096)?, vec![0; 4096])]);
+        let invalid = context.copy_owned_batch_async(vec![(foreign.allocate(4096)?, vec![0; 4096])]);
         if !matches!(invalid, Err(Error::ContextMismatch)) {
             return Err(Error::InvalidDriverValue("foreign refusal"));
         }
         drop(invalid);
         refusals += 1;
-        let invalid =
-            context.copy_owned_batch_async(vec![(context.allocate(4096)?, vec![0; 4095])]);
-        if !matches!(
-            invalid,
-            Err(Error::ShapeMismatch {
-                expected: 4096,
-                actual: 4095
-            })
-        ) {
+        let invalid = context.copy_owned_batch_async(vec![(context.allocate(4096)?, vec![0; 4095])]);
+        if !matches!(invalid, Err(Error::ShapeMismatch { expected: 4096, actual: 4095 })) {
             return Err(Error::InvalidDriverValue("extent refusal"));
         }
         drop(invalid);
         refusals += 1;
         // Real abandoned pending owner explicitly drains without publication.
-        context
-            .copy_owned_batch_async(vec![(context.allocate(262_144)?, vec![7; 262_144])])?
-            .close()?;
+        context.copy_owned_batch_async(vec![(context.allocate(262_144)?, vec![7; 262_144])])?.close()?;
         Ok(())
     })();
     let sync = context.synchronize();
@@ -172,18 +123,11 @@ fn original_three_copies_first_owned_event_triplet_bytes_guards_and_cleanup() {
     );
 }
 
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[test]
 #[ignore = "Root-only: poison while a registered copy is pending must retain, not free"]
 fn poison_while_pending_retains_registered_owners_and_preserves_the_primary_error() {
-    assert_eq!(
-        std::env::var("LELEKA_STRA169_RUN_OWNED_ASYNC_COPY").as_deref(),
-        Ok("yes")
-    );
+    assert_eq!(std::env::var("LELEKA_STRA169_RUN_OWNED_ASYNC_COPY").as_deref(), Ok("yes"));
     let driver = crate::Driver::load().unwrap();
     let device = driver.device(0).unwrap();
     let context = device.create_context(16 * 1024 * 1024).unwrap();

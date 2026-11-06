@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'ctx> OriginalExpertCache<'ctx> {
     /// `cudaEventRecord(adapt_ev, adapt_stream)` after a batch of swaps; nothing to do without swaps.
     pub fn arm_swaps(&mut self) -> Result<()> {
@@ -133,12 +131,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         self.ensure_live()?;
         let (offset, bytes) = self.table.slot_span(slot)?;
         let b = self.buffer.as_ref().ok_or(Error::ContextPoisoned)?;
-        Ok((
-            b.handle
-                .ok_or(Error::ContextPoisoned)?
-                .checked_subspan(b.bytes, offset, bytes)?,
-            bytes,
-        ))
+        Ok((b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.bytes, offset, bytes)?, bytes))
     }
     /// Same encoded gate/up/down layout as Original native_expert::Format.
     /// Three immutable registered role slices replace the contiguous host blob;
@@ -192,27 +185,18 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         let mut total = 0usize;
         for span in &spans {
             bank.cache_source(span)?;
-            total = total
-                .checked_add(span.bytes().len())
-                .ok_or(Error::InvalidSize)?;
+            total = total.checked_add(span.bytes().len()).ok_or(Error::InvalidSize)?;
         }
         if total > capacity {
-            return Err(Error::ShapeMismatch {
-                expected: capacity,
-                actual: total,
-            });
+            return Err(Error::ShapeMismatch { expected: capacity, actual: total });
         }
-        self.pending
-            .try_reserve(1)
-            .map_err(|_| Error::HostAllocation)?;
+        self.pending.try_reserve(1).map_err(|_| Error::HostAllocation)?;
         let next_fills = self.fills.checked_add(1).ok_or(Error::InvalidSize)?;
         // Retain the real Arc/Rc-backed registered source BEFORE any enqueue.
         self.pending.push(RetainedFill::Mapped { bank, spans });
         let guard = self.context.enter()?;
         let operation = (|| {
-            let RetainedFill::Mapped { bank, spans } =
-                self.pending.last().ok_or(Error::ContextPoisoned)?
-            else {
+            let RetainedFill::Mapped { bank, spans } = self.pending.last().ok_or(Error::ContextPoisoned)? else {
                 return Err(Error::InvalidSize);
             };
             let stream = if own_stream {

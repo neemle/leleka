@@ -15,12 +15,9 @@ impl Renderer {
         env.set_unknown_method_callback(minijinja_contrib::pycompat::unknown_method_callback);
         env.add_filter("tojson", tojson);
         env.add_filter("trim", trim);
-        env.add_function(
-            "raise_exception",
-            |message: String| -> Result<String, Error> {
-                Err(Error::new(ErrorKind::InvalidOperation, message))
-            },
-        );
+        env.add_function("raise_exception", |message: String| -> Result<String, Error> {
+            Err(Error::new(ErrorKind::InvalidOperation, message))
+        });
         env.add_template_owned("chat", source.to_owned())
             .map_err(|e| format!("chat template does not compile: {e:#}"))?;
         Ok(Self { env })
@@ -30,33 +27,22 @@ impl Renderer {
         let mut context: BTreeMap<&str, Value> = BTreeMap::new();
         let messages = without_empty_assistant_turns(input.messages)?;
         context.insert("messages", Value::from_serialize(&messages));
-        context.insert(
-            "tools",
-            input.tools.map_or(Value::from(()), Value::from_serialize),
-        );
-        context.insert(
-            "add_generation_prompt",
-            Value::from(input.add_generation_prompt),
-        );
+        context.insert("tools", input.tools.map_or(Value::from(()), Value::from_serialize));
+        context.insert("add_generation_prompt", Value::from(input.add_generation_prompt));
         for (name, value) in &input.kwargs {
             context.insert(name, Value::from_serialize(value));
         }
         self.env
             .get_template("chat")
             .and_then(|template| template.render(&context))
-            .map_err(|error| {
-                error
-                    .detail()
-                    .map_or_else(|| error.to_string(), str::to_owned)
-            })
+            .map_err(|error| error.detail().map_or_else(|| error.to_string(), str::to_owned))
     }
 }
 
 /// The compiled pinned template.
 pub fn pinned() -> &'static Renderer {
     static PINNED: OnceLock<Renderer> = OnceLock::new();
-    PINNED
-        .get_or_init(|| Renderer::new(PINNED_TEMPLATE).expect("the pinned chat template compiles"))
+    PINNED.get_or_init(|| Renderer::new(PINNED_TEMPLATE).expect("the pinned chat template compiles"))
 }
 
 impl Role {
@@ -87,12 +73,7 @@ impl<'a> Message<'a> {
     }
 
     pub fn text(role: Role, content: &'a str, reasoning: Option<&'a str>) -> Self {
-        Self {
-            role,
-            content,
-            reasoning,
-            parts: None,
-        }
+        Self { role, content, reasoning, parts: None }
     }
 }
 
@@ -116,10 +97,7 @@ pub fn render(messages: &[Message<'_>], effort: Effort) -> Result<String, String
 /// Adapt a flat Responses function object to the `{"type": "function", "function": {...}}` form the template
 /// prints. Field order is the template-conventional one; the parameter schema keeps [`Json::from_schema_value`] order.
 pub fn chat_tool(tool: &Plain) -> Result<Json, String> {
-    let name = tool
-        .get("name")
-        .and_then(Plain::as_str)
-        .ok_or("tool needs a name")?;
+    let name = tool.get("name").and_then(Plain::as_str).ok_or("tool needs a name")?;
     let mut function = vec![("name".to_owned(), Json::str(name))];
     if let Some(description) = tool.get("description").and_then(Plain::as_str) {
         function.push(("description".to_owned(), Json::str(description)));
@@ -130,17 +108,10 @@ pub fn chat_tool(tool: &Plain) -> Result<Json, String> {
     if let Some(strict) = tool.get("strict") {
         function.push(("strict".to_owned(), Json::from_schema_value(strict)));
     }
-    Ok(Json::object([
-        ("type", Json::str("function")),
-        ("function", Json::Object(function)),
-    ]))
+    Ok(Json::object([("type", Json::str("function")), ("function", Json::Object(function))]))
 }
 
-pub fn render_with_tools(
-    messages: &[Message<'_>],
-    effort: Effort,
-    tools: &[Plain],
-) -> Result<String, String> {
+pub fn render_with_tools(messages: &[Message<'_>], effort: Effort, tools: &[Plain]) -> Result<String, String> {
     render_with_images(messages, effort, tools).map(|(prompt, _)| prompt)
 }
 
@@ -164,15 +135,8 @@ pub(super) fn reference_render() -> bool {
 /// system messages, the tools and the effort, so the template renders just that part, with the history left out. The
 /// generation prompt is the template's own closing lines. The result is the template's output byte for byte
 /// (`native_render_equals_the_template` renders thousands of random conversations both ways); pictures take the template.
-pub(super) fn render_native(
-    messages: &[Message<'_>],
-    effort: Effort,
-    tools: &[Json],
-) -> Result<String, String> {
-    let leading = messages
-        .iter()
-        .take_while(|message| matches!(message.role, Role::System | Role::Developer))
-        .count();
+pub(super) fn render_native(messages: &[Message<'_>], effort: Effort, tools: &[Json]) -> Result<String, String> {
+    let leading = messages.iter().take_while(|message| matches!(message.role, Role::System | Role::Developer)).count();
     let object = |message: &Message<'_>| {
         let mut fields = vec![
             ("role".to_owned(), Json::str(message.role.name())),
@@ -187,10 +151,7 @@ pub(super) fn render_native(
     // exact output is cut off again.
     const PLACEHOLDER: &str = "<|im_start|>user\n<|im_end|>\n";
     let head: Vec<Json> = if leading == 0 {
-        vec![Json::object([
-            ("role", Json::str("user")),
-            ("content", Json::str("")),
-        ])]
+        vec![Json::object([("role", Json::str("user")), ("content", Json::str(""))])]
     } else {
         messages[..leading].iter().map(object).collect()
     };
@@ -207,12 +168,7 @@ pub(super) fn render_native(
             .to_owned();
     }
     let rest = &messages[leading..];
-    prompt.reserve(
-        rest.iter()
-            .map(|m| m.content.len() + m.reasoning.map_or(0, str::len) + 64)
-            .sum::<usize>()
-            + 64,
-    );
+    prompt.reserve(rest.iter().map(|m| m.content.len() + m.reasoning.map_or(0, str::len) + 64).sum::<usize>() + 64);
     for message in rest {
         let content = message.content.trim_matches(py_space);
         match message.role {
@@ -234,10 +190,6 @@ pub(super) fn render_native(
         }
     }
     prompt.push_str("<|im_start|>assistant\n");
-    prompt.push_str(if matches!(effort, Effort::None) {
-        "<think>\n\n</think>\n\n"
-    } else {
-        "<think>\n"
-    });
+    prompt.push_str(if matches!(effort, Effort::None) { "<think>\n\n</think>\n\n" } else { "<think>\n" });
     Ok(prompt)
 }

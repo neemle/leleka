@@ -12,10 +12,18 @@ const PAGE: u64 = 4096;
 
 enum Kind {
     /// A PLE partition: dims `[160, rows]`, `stored` planes.
-    Ple { rows: u64, stored: u8 },
+    Ple {
+        rows: u64,
+        stored: u8,
+    },
     /// Another nested record (never read by the serve path).
-    Nested { elements: u64, stored: u8 },
-    Raw { elements: u64 },
+    Nested {
+        elements: u64,
+        stored: u8,
+    },
+    Raw {
+        elements: u64,
+    },
 }
 struct Spec {
     name: &'static str,
@@ -210,7 +218,11 @@ struct Temp(PathBuf);
 impl Temp {
     fn new(tag: &str) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        Temp(std::env::temp_dir().join(format!("leleka-extents-{tag}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))))
+        Temp(std::env::temp_dir().join(format!(
+            "leleka-extents-{tag}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        )))
     }
     fn file(tag: &str, bytes: &[u8]) -> Self {
         let t = Self::new(tag);

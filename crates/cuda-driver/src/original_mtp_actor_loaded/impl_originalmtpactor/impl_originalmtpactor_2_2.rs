@@ -3,14 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'ctx> OriginalMtpActor<'ctx> {
-
     pub(in super::super) fn staged_coupled(&self) -> Option<(SamplerParams, Box<[i32; 4096]>)> {
-        self.coupled
-            .staged_host_values()
-            .map(|(p, h)| (*p, Box::new(*h)))
+        self.coupled.staged_host_values().map(|(p, h)| (*p, Box::new(*h)))
     }
 
     /// `draft(T, tokens, p, a, drafts, ...)` over a completed verifier window.
@@ -29,20 +24,17 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         let staged = self.staged_coupled();
         let coupled = staged.as_ref().map(|(p, h)| (*p, &**h));
         let max_drafts = self.settings.max_drafts();
-        self.drafter
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .draft_from_verifier(
-                ring,
-                prior,
-                window,
-                selection,
-                accepted_row,
-                max_drafts,
-                min_probability,
-                policy,
-                coupled,
-            )
+        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.draft_from_verifier(
+            ring,
+            prior,
+            window,
+            selection,
+            accepted_row,
+            max_drafts,
+            min_probability,
+            policy,
+            coupled,
+        )
     }
 
     /// `draft_from_verifier` split around the host's work (`OriginalMtpDrafter::launch_from_verifier`); `after` is the
@@ -100,20 +92,17 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         let staged = self.staged_coupled();
         let coupled = staged.as_ref().map(|(p, h)| (*p, &**h));
         let max_drafts = self.settings.max_drafts();
-        self.drafter
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .draft_first_from_verifier(
-                ring,
-                prior,
-                window,
-                selection,
-                rows,
-                max_drafts,
-                min_probability,
-                policy,
-                coupled,
-            )
+        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.draft_first_from_verifier(
+            ring,
+            prior,
+            window,
+            selection,
+            rows,
+            max_drafts,
+            min_probability,
+            policy,
+            coupled,
+        )
     }
 
     /// Public array form of `draft` (`drafts`/`probs` out-arguments).
@@ -133,22 +122,19 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         let staged = self.staged_coupled();
         let coupled = staged.as_ref().map(|(p, h)| (*p, &**h));
         let settings = self.settings;
-        self.drafter
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .draft_public(
-                ring,
-                prior,
-                window,
-                selection,
-                accepted_row,
-                &settings,
-                min_probability,
-                policy,
-                coupled,
-                drafts,
-                probabilities,
-            )
+        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.draft_public(
+            ring,
+            prior,
+            window,
+            selection,
+            accepted_row,
+            &settings,
+            min_probability,
+            policy,
+            coupled,
+            drafts,
+            probabilities,
+        )
     }
 
     /// Public array form of `draft_first`.
@@ -168,22 +154,19 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         let staged = self.staged_coupled();
         let coupled = staged.as_ref().map(|(p, h)| (*p, &**h));
         let settings = self.settings;
-        self.drafter
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .draft_first_public(
-                ring,
-                prior,
-                window,
-                selection,
-                rows,
-                &settings,
-                min_probability,
-                policy,
-                coupled,
-                drafts,
-                probabilities,
-            )
+        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.draft_first_public(
+            ring,
+            prior,
+            window,
+            selection,
+            rows,
+            &settings,
+            min_probability,
+            policy,
+            coupled,
+            drafts,
+            probabilities,
+        )
     }
 
     /// `~MtpDrafter()`: stream drain, graphs and owners via the drafter's
@@ -193,8 +176,6 @@ impl<'ctx> OriginalMtpActor<'ctx> {
     }
     pub(in super::super) fn close_inner(&mut self) -> Result<()> {
         self.coupled.close();
-        self.drafter
-            .take()
-            .map_or(Ok(()), OriginalMtpDrafter::close)
+        self.drafter.take().map_or(Ok(()), OriginalMtpDrafter::close)
     }
 }

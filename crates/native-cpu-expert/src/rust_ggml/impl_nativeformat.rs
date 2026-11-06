@@ -1,0 +1,214 @@
+//! Moved out of the parent module by STRA-338: impl NativeFormat, fn dot, fn float_dot, fn q2_generic, fn q1_dot.
+
+#[allow(unused_imports)]
+use super::*;
+
+impl NativeFormat {
+    pub fn new(gu: Kind, down: Kind, n_embd: usize, n_ff: usize) -> Result<Self> {
+        if n_embd == 0 || n_ff == 0 {
+            return Err(Error::Shape);
+        }
+        let gu_row = gu.row_bytes(n_embd)?;
+        let down_row = down.row_bytes(n_ff)?;
+        let activation_bytes = gu.act().bytes(n_embd)?;
+        let hidden_bytes = down.act().bytes(n_ff)?;
+        if activation_bytes > 4096 || hidden_bytes > 1024 {
+            return Err(Error::Shape);
+        }
+        let up_offset = gu_row.checked_mul(n_ff).ok_or(Error::Shape)?;
+        let down_offset = up_offset.checked_mul(2).ok_or(Error::Shape)?;
+        let bytes = down_row.checked_mul(n_embd).and_then(|b| b.checked_add(down_offset)).ok_or(Error::Shape)?;
+        Ok(Self {
+            gu,
+            down,
+            n_embd,
+            n_ff,
+            gu_row,
+            down_row,
+            up_offset,
+            down_offset,
+            bytes,
+            activation_bytes,
+            hidden_bytes,
+        })
+    }
+    pub fn validate(&self) -> Result<()> {
+        let f = Self::new(self.gu, self.down, self.n_embd, self.n_ff)?;
+        if self.gu_row != f.gu_row
+            || self.down_row != f.down_row
+            || self.up_offset != f.up_offset
+            || self.down_offset != f.down_offset
+            || self.bytes != f.bytes
+            || self.activation_bytes != f.activation_bytes
+            || self.hidden_bytes != f.hidden_bytes
+        {
+            return Err(Error::Shape);
+        }
+        Ok(())
+    }
+}
+pub fn dot(kind: Kind, row: &[u8], activation: &Activation) -> Result<f32> {
+    if row.len() != kind.row_bytes(activation.n)? || activation.kind != kind.act() {
+        return Err(Error::Shape);
+    }
+    if !super::super::rust_simd::avx2_ok() {
+        return Err(Error::Unsupported);
+    }
+    /* SAFETY: avx2_ok() above; `row.len() == row_bytes(n)` and `activation.kind == kind.act()` were checked, and `activation.data` was built by quantize() for exactly n elements of that encoding, so every kernel below gets whole, equal-count blocks. */
+    unsafe {
+        match &activation.data {
+            Storage::F32(v) => Ok(float_dot(kind, row, v, &[])),
+            Storage::Half(v) => Ok(float_dot(kind, row, &[], v)),
+            Storage::Zero(v) => match kind {
+                Kind::Iq4Nl => {
+                    let paired = v.len() / 2 * 2;
+                    let mut out = [0.0];
+                    super::super::rust_iq::iq4nl(&row[..paired * 18], &[&v[..paired]], &mut out, true);
+                    if paired < v.len() {
+                        let b = &row[paired * 18..];
+                        let y = v[paired];
+                        let values = &super::super::rust_codebooks::KVALUES_IQ4NL;
+                        let mut a = 0i32;
+                        let mut c = 0i32;
+                        for j in 0..16 {
+                            a += y.qs[j] as i32 * values[(b[2 + j] & 15) as usize] as i32;
+                            c += y.qs[j + 16] as i32 * values[(b[2 + j] >> 4) as usize] as i32;
+                        }
+                        out[0] += (half(y.d) * half(u16::from_le_bytes([b[0], b[1]]))) * (a + c) as f32;
+                    }
+                    Ok(out[0])
+                }
+                Kind::Q2Zero => Ok(q2_generic(row, v)),
+                Kind::Q1Zero => Ok(q1_dot(row, v)),
+                Kind::MxFp4 => Ok(super::super::rust_ggml_extra::mxfp4(row, v)),
+                Kind::NvFp4 => Ok(super::super::rust_ggml_extra::nvfp4(row, v)),
+                Kind::Q4Zero | Kind::Q5Zero | Kind::Q8Zero => {
+                    Ok(super::super::rust_kq::small_dot(kind.original_id(), row, Some(v), None))
+                }
+                _ => Err(Error::Unsupported),
+            },
+            Storage::One(v) => Ok(super::super::rust_kq::small_dot(kind.original_id(), row, None, Some(v))),
+            Storage::K(v) => match kind {
+                Kind::Iq1S | Kind::Iq1M => Ok(super::super::rust_ggml_extra::iq1(kind.original_id(), row, v)),
+                Kind::Tq1 | Kind::Tq2 => Ok(super::super::rust_ggml_extra::ternary(kind.original_id(), row, v)),
+                Kind::Q4K => {
+                    let mut out = [0.0];
+                    super::super::rust_kq::q4_k_dot(row, &[v], &mut out);
+                    Ok(out[0])
+                }
+                Kind::Q2K | Kind::Q3K | Kind::Q5K | Kind::Q6K => {
+                    Ok(super::super::rust_k_blocks::dot(kind.original_id(), row, v))
+                }
+                Kind::Iq2Xxs | Kind::Iq2Xs | Kind::Iq3Xxs | Kind::Iq3S | Kind::Iq2S | Kind::Iq4Xs => {
+                    Ok(super::super::rust_iq::dot_single(kind.original_id(), row, v))
+                }
+                _ => Err(Error::Unsupported),
+            },
+        }
+    }
+}
+#[target_feature(enable = "avx2,fma,f16c")]
+pub(super) unsafe fn float_dot(kind: Kind, row: &[u8], f: &[f32], h: &[u16]) -> f32 {
+    unsafe {
+        let n = if kind == Kind::F32 { f.len() } else { h.len() };
+        assert!(row.len() >= n * if kind == Kind::F32 { 4 } else { 2 });
+        if let Some(value) = super::super::rust_ggml_native::float_dot(kind, row, f, h) {
+            return value;
+        }
+        let np = n & !31;
+        let mut acc = [_mm256_setzero_ps(); 4];
+        for at in (0..np).step_by(32) {
+            for j in 0..4 {
+                let i = at + j * 8;
+                let (x, y) = match kind {
+                    Kind::F32 => (_mm256_loadu_ps(row.as_ptr().add(i * 4).cast()), _mm256_loadu_ps(f.as_ptr().add(i))),
+                    Kind::F16 => (
+                        _mm256_cvtph_ps(_mm_loadu_si128(row.as_ptr().add(i * 2).cast())),
+                        _mm256_cvtph_ps(_mm_loadu_si128(h.as_ptr().add(i).cast())),
+                    ),
+                    Kind::Bf16 => (
+                        _mm256_castsi256_ps(_mm256_slli_epi32::<16>(_mm256_cvtepu16_epi32(_mm_loadu_si128(
+                            row.as_ptr().add(i * 2).cast(),
+                        )))),
+                        _mm256_castsi256_ps(_mm256_slli_epi32::<16>(_mm256_cvtepu16_epi32(_mm_loadu_si128(
+                            h.as_ptr().add(i).cast(),
+                        )))),
+                    ),
+                    _ => unreachable!(),
+                };
+                acc[j] = if kind == Kind::Bf16 {
+                    _mm256_add_ps(_mm256_mul_ps(x, y), acc[j])
+                } else {
+                    _mm256_fmadd_ps(x, y, acc[j])
+                };
+            }
+        }
+        let sum = _mm256_add_ps(_mm256_add_ps(acc[0], acc[2]), _mm256_add_ps(acc[1], acc[3]));
+        if kind == Kind::F32 {
+            let mut s = hsum_original(sum);
+            for i in np..n {
+                s += f32::from_le_bytes(row[i * 4..i * 4 + 4].try_into().unwrap()) * f[i];
+            }
+            s
+        } else {
+            let mut s = if kind == Kind::Bf16 { hsum_ggml(sum) } else { hsum_original(sum) } as f64;
+            for i in np..n {
+                let a = u16::from_le_bytes([row[i * 2], row[i * 2 + 1]]);
+                let (a, b) = if kind == Kind::Bf16 {
+                    (f32::from_bits((a as u32) << 16), f32::from_bits((h[i] as u32) << 16))
+                } else {
+                    (half(a), half(h[i]))
+                };
+                s += (a * b) as f64;
+            }
+            s as f32
+        }
+    }
+}
+// SAFETY (the two `unsafe{half(..)}` below): private; reached only from dot()/dot_raw() after avx2_ok() proved F16C.
+pub(super) fn q2_generic(row: &[u8], y: &[Q8Zero]) -> f32 {
+    let mut total = 0.0;
+    for (i, x) in row.chunks_exact(18).enumerate() {
+        let mut sum = 0.0;
+        for k in 0..2 {
+            let y = y[i * 2 + k];
+            let mut dot = 0i32;
+            for b in 0..8 {
+                let q = x[2 + k * 8 + b];
+                for j in 0..4 {
+                    dot += (((q >> (j * 2)) & 3) as i32 - 1) * y.qs[b * 4 + j] as i32;
+                }
+            }
+            sum += unsafe { half(y.d) } * dot as f32;
+        }
+        total += unsafe { half(u16::from_le_bytes([x[0], x[1]])) } * sum;
+    }
+    total
+}
+#[target_feature(enable = "avx2,fma,f16c")]
+pub(super) unsafe fn q1_dot(row: &[u8], y: &[Q8Zero]) -> f32 {
+    unsafe {
+        let mut acc = _mm256_setzero_ps();
+        for (ib, x) in row.chunks_exact(18).enumerate() {
+            let mut block = _mm256_setzero_ps();
+            for k in 0..4 {
+                let mut signs = [0i8; 32];
+                for j in 0..32 {
+                    signs[j] = if x[2 + k * 4 + j / 8] & (1 << (j % 8)) == 0 { -1 } else { 0 };
+                }
+                let mask = _mm256_loadu_si256(signs.as_ptr().cast());
+                let q = _mm256_loadu_si256(y[ib * 4 + k].qs.as_ptr().cast());
+                let sy = _mm256_sub_epi8(_mm256_xor_si256(q, mask), mask);
+                let p = _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_set1_epi8(1), sy), _mm256_set1_epi16(1));
+                let d = _mm256_set1_ps(half(y[ib * 4 + k].d));
+                block = if k == 0 {
+                    _mm256_mul_ps(d, _mm256_cvtepi32_ps(p))
+                } else {
+                    _mm256_fmadd_ps(d, _mm256_cvtepi32_ps(p), block)
+                };
+            }
+            acc = _mm256_fmadd_ps(_mm256_set1_ps(half(u16::from_le_bytes([x[0], x[1]]))), block, acc);
+        }
+        hsum_ggml(acc)
+    }
+}

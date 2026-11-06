@@ -20,23 +20,12 @@ impl HostGemm {
         let mut yb = vec![0u8; y.len()];
         y.copy_to(&mut yb)?;
         let value = |bits: u16| {
-            if bf16 {
-                bf_value(bits)
-            } else {
-                f16_value(bits)
-            }
+            if bf16 { bf_value(bits) } else { f16_value(bits) }
         };
         let xh = halves_of(&xb);
         let wh = halves_of(&wb);
         let mut out = words_of(&yb);
-        let GemmShape {
-            tokens,
-            rows,
-            depth,
-            ldy,
-            y_offset,
-            beta,
-        } = shape;
+        let GemmShape { tokens, rows, depth, ldy, y_offset, beta } = shape;
         if xh.len() < tokens * depth || wh.len() < rows * depth || out.len() < tokens * ldy {
             return Err(Error::InvalidQwenShape);
         }
@@ -44,8 +33,7 @@ impl HostGemm {
             for n in 0..rows {
                 let mut acc = 0f32;
                 for k in 0..4 {
-                    acc += value(xh[t * depth + (7 * n + k) % depth])
-                        * value(wh[n * depth + (3 * k + n) % depth]);
+                    acc += value(xh[t * depth + (7 * n + k) % depth]) * value(wh[n * depth + (3 * k + n) % depth]);
                 }
                 let at = t * ldy + y_offset + n;
                 out[at] = acc + beta * out[at];
@@ -57,10 +45,7 @@ impl HostGemm {
         if self.poison.ab && rows == HV {
             out[tokens * ldy - 1] = f32::from_bits(0x7fc0_0001);
         }
-        y.context
-            .driver
-            .api
-            .copy_from(y.handle.ok_or(Error::ContextPoisoned)?, &bytes_of(&out))?;
+        y.context.driver.api.copy_from(y.handle.ok_or(Error::ContextPoisoned)?, &bytes_of(&out))?;
         let mut captured = self.captured.borrow_mut();
         if !bf16 {
             captured.scratch.push((rows, wh[..rows * depth].to_vec()));
@@ -75,22 +60,10 @@ impl GdnGemm for HostGemm {
         // The host stand-in copies synchronously on the default stream.
         GdnStream::default_stream()
     }
-    fn f16(
-        &self,
-        x: &DeviceBuffer<'_>,
-        w: &DeviceBuffer<'_>,
-        y: &DeviceBuffer<'_>,
-        shape: GemmShape,
-    ) -> Result<()> {
+    fn f16(&self, x: &DeviceBuffer<'_>, w: &DeviceBuffer<'_>, y: &DeviceBuffer<'_>, shape: GemmShape) -> Result<()> {
         self.run(false, x, w, y, shape)
     }
-    fn bf16(
-        &self,
-        x: &DeviceBuffer<'_>,
-        w: &DeviceBuffer<'_>,
-        y: &DeviceBuffer<'_>,
-        shape: GemmShape,
-    ) -> Result<()> {
+    fn bf16(&self, x: &DeviceBuffer<'_>, w: &DeviceBuffer<'_>, y: &DeviceBuffer<'_>, shape: GemmShape) -> Result<()> {
         self.run(true, x, w, y, shape)
     }
 }
@@ -117,23 +90,15 @@ impl<'a> Fixture<'a> {
         }
         let host_mixed = pattern(tokens * N, 1, 37, 1.0 / 32.0, 0.5);
         let host_history = pattern(HISTORY_WORDS, 2, 13, 1.0 / 128.0, 0.04);
-        let host_conv_w: Vec<f32> = (0..4 * C)
-            .map(|i| [0.25, 0.5, -0.25, 0.125][i % 4])
-            .collect();
+        let host_conv_w: Vec<f32> = (0..4 * C).map(|i| [0.25, 0.5, -0.25, 0.125][i % 4]).collect();
         let host_a = vec![-1.0f32; HV];
-        let host_gamma = pattern(S, 3, 7, 1.0 / 16.0, 0.0)
-            .iter()
-            .map(|v| v + 0.5)
-            .collect::<Vec<_>>();
+        let host_gamma = pattern(S, 3, 7, 1.0 / 16.0, 0.0).iter().map(|v| v + 0.5).collect::<Vec<_>>();
         let mut host_state = pattern(STATE_WORDS, 4, 19, 1.0 / 2048.0, 0.004);
         if poison.state {
             host_state[STATE_WORDS - 1] = f32::from_bits(0x7fc0_0001);
         }
         let bf16_weights = |salt: usize| -> Vec<u8> {
-            pattern(HV * N, salt, 11, 1.0 / 64.0, 0.08)
-                .into_iter()
-                .flat_map(|v| bf_bits(v).to_le_bytes())
-                .collect()
+            pattern(HV * N, salt, 11, 1.0 / 64.0, 0.08).into_iter().flat_map(|v| bf_bits(v).to_le_bytes()).collect()
         };
         Ok(Self {
             mixed: upload(context, &bytes_of(&host_mixed))?,

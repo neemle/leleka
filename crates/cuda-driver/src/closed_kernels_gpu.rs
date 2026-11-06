@@ -22,8 +22,8 @@
 use crate::{
     Context, DeviceBuffer, Error,
     closed_kernels::{
-        FLASH_SHORT, POISON_F32, Program, Role, Slot, admit, conforms, flash_bytes, flash_slots,
-        poison_slots, s_gemv_entry_index, s_gemv_slots, s_operand_bytes,
+        FLASH_SHORT, POISON_F32, Program, Role, Slot, admit, conforms, flash_bytes, flash_slots, poison_slots,
+        s_gemv_entry_index, s_gemv_slots, s_operand_bytes,
     },
     combine, device_arena,
     experimental::{ExperimentalError, Result, invalid},

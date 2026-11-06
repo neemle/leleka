@@ -7,17 +7,12 @@ const P: &str = "LELEKA_ORIGINAL_SERVE_";
 
 fn read(pairs: &[(&str, &str)]) -> Result<ExpertTierConfig> {
     let pairs: Vec<(String, &str)> = pairs.iter().map(|(k, v)| (format!("{P}{k}"), *v)).collect();
-    let env = pairs
-        .iter()
-        .fold(MapEnv::new(), |env, (k, v)| env.with(k, v));
+    let env = pairs.iter().fold(MapEnv::new(), |env, (k, v)| env.with(k, v));
     ExpertTierConfig::from_source(&env)
 }
 
 fn defaults() -> ExpertTierConfig {
-    ExpertTierConfig {
-        seed_swaps: super::super::original_serve_seed::DEFAULT_SEED_SWAPS,
-        ..ExpertTierConfig::off()
-    }
+    ExpertTierConfig { seed_swaps: super::super::original_serve_seed::DEFAULT_SEED_SWAPS, ..ExpertTierConfig::off() }
 }
 
 #[test]
@@ -27,18 +22,8 @@ fn an_empty_environment_is_off_with_the_seed_on() {
 
 #[test]
 fn slots_are_auto_or_a_number_not_below_minus_one() {
-    for (value, want) in [
-        ("auto", Some(-1)),
-        ("64", Some(64)),
-        ("0", Some(0)),
-        ("-1", Some(-1)),
-        ("+5", Some(5)),
-    ] {
-        assert_eq!(
-            read(&[("EXPERT_SLOTS", value)]).map(|c| c.slots).ok(),
-            want,
-            "{value:?}"
-        );
+    for (value, want) in [("auto", Some(-1)), ("64", Some(64)), ("0", Some(0)), ("-1", Some(-1)), ("+5", Some(5))] {
+        assert_eq!(read(&[("EXPERT_SLOTS", value)]).map(|c| c.slots).ok(), want, "{value:?}");
     }
     for value in ["-2", "x", "", "1.5", " 5", "AUTO"] {
         assert!(read(&[("EXPERT_SLOTS", value)]).is_err(), "{value:?}");
@@ -60,34 +45,16 @@ fn per_layer_and_prefill_borrow_never_fail() {
 
 #[test]
 fn the_reserves_and_adapt_counts_are_untrimmed_unsigned_numbers() {
-    assert_eq!(
-        read(&[("VRAM_RESERVE_MIB", "512")]).map(|c| c.reserve_mib),
-        Ok(512)
-    );
-    assert_eq!(
-        read(&[("DECODE_RESERVE_MIB", "130")]).map(|c| c.decode_reserve_mib),
-        Ok(130)
-    );
+    assert_eq!(read(&[("VRAM_RESERVE_MIB", "512")]).map(|c| c.reserve_mib), Ok(512));
+    assert_eq!(read(&[("DECODE_RESERVE_MIB", "130")]).map(|c| c.decode_reserve_mib), Ok(130));
     assert_eq!(read(&[("ADAPT_EVERY", "8")]).map(|c| c.adapt_every), Ok(8));
-    assert_eq!(
-        read(&[("ADAPT_SWAPS", "4096")]).map(|c| c.adapt_swaps),
-        Ok(4096)
-    );
-    for key in [
-        "VRAM_RESERVE_MIB",
-        "DECODE_RESERVE_MIB",
-        "ADAPT_EVERY",
-        "ADAPT_SWAPS",
-        "SEED_MAX_ROWS",
-    ] {
+    assert_eq!(read(&[("ADAPT_SWAPS", "4096")]).map(|c| c.adapt_swaps), Ok(4096));
+    for key in ["VRAM_RESERVE_MIB", "DECODE_RESERVE_MIB", "ADAPT_EVERY", "ADAPT_SWAPS", "SEED_MAX_ROWS"] {
         for value in ["-1", "x", "", " 5", "1.5"] {
             assert!(read(&[(key, value)]).is_err(), "{key}={value:?}");
         }
     }
-    assert!(
-        read(&[("ADAPT_SWAPS", "4097")]).is_err(),
-        "validate refuses more than 4096 swaps"
-    );
+    assert!(read(&[("ADAPT_SWAPS", "4097")]).is_err(), "validate refuses more than 4096 swaps");
 }
 
 #[test]
@@ -98,16 +65,8 @@ fn the_pcie_share_is_a_fraction_and_marks_itself_as_set() {
     for value in ["1.5", "-0.1", "NaN", "inf", "x", ""] {
         assert!(read(&[("PCIE_FRAC", value)]).is_err(), "{value:?}");
     }
-    for (value, want) in [
-        ("auto", PcieMode::Auto),
-        ("dma", PcieMode::Dma),
-        ("kernel", PcieMode::Kernel),
-    ] {
-        assert_eq!(
-            read(&[("PCIE_MODE", value)]).map(|c| c.pcie_mode),
-            Ok(want),
-            "{value:?}"
-        );
+    for (value, want) in [("auto", PcieMode::Auto), ("dma", PcieMode::Dma), ("kernel", PcieMode::Kernel)] {
+        assert_eq!(read(&[("PCIE_MODE", value)]).map(|c| c.pcie_mode), Ok(want), "{value:?}");
     }
     for value in ["Dma", "", "copy"] {
         assert!(read(&[("PCIE_MODE", value)]).is_err(), "{value:?}");
@@ -117,20 +76,8 @@ fn the_pcie_share_is_a_fraction_and_marks_itself_as_set() {
 #[test]
 fn the_seed_is_a_word_or_a_swap_count_inside_the_bank() {
     let on = super::super::original_serve_seed::DEFAULT_SEED_SWAPS;
-    for (value, want) in [
-        ("off", 0),
-        ("no", 0),
-        ("0", 0),
-        ("on", on),
-        ("yes", on),
-        ("100", 100),
-        ("24576", 24576),
-    ] {
-        assert_eq!(
-            read(&[("SEED", value)]).map(|c| c.seed_swaps),
-            Ok(want),
-            "{value:?}"
-        );
+    for (value, want) in [("off", 0), ("no", 0), ("0", 0), ("on", on), ("yes", on), ("100", 100), ("24576", 24576)] {
+        assert_eq!(read(&[("SEED", value)]).map(|c| c.seed_swaps), Ok(want), "{value:?}");
     }
     for value in ["x", "", "24577", "-1", "Off"] {
         assert!(read(&[("SEED", value)]).is_err(), "{value:?}");
@@ -139,20 +86,11 @@ fn the_seed_is_a_word_or_a_swap_count_inside_the_bank() {
 
 #[test]
 fn the_seed_weights_and_the_resident_budget_are_non_negative_numbers() {
-    let config = read(&[
-        ("SEED_KEEP", "2.5"),
-        ("SEED_USAGE", "0.5"),
-        ("SEED_DECAY", "0.25"),
-        ("RESIDENT_BUDGET_GIB", "12.5"),
-    ])
-    .unwrap();
+    let config =
+        read(&[("SEED_KEEP", "2.5"), ("SEED_USAGE", "0.5"), ("SEED_DECAY", "0.25"), ("RESIDENT_BUDGET_GIB", "12.5")])
+            .unwrap();
     assert_eq!(
-        (
-            config.seed_keep,
-            config.seed_usage,
-            config.seed_decay,
-            config.resident_budget_gib
-        ),
+        (config.seed_keep, config.seed_usage, config.seed_decay, config.resident_budget_gib),
         (2.5, 0.5, 0.25, 12.5)
     );
     for (key, value) in [
@@ -170,12 +108,6 @@ fn the_seed_weights_and_the_resident_budget_are_non_negative_numbers() {
 #[test]
 fn the_profile_path_is_kept_as_set_without_a_check() {
     assert_eq!(read(&[]).unwrap().profile, None);
-    assert_eq!(
-        read(&[("EXPERT_PROFILE", "/p/x.strp")]).unwrap().profile,
-        Some(PathBuf::from("/p/x.strp"))
-    );
-    assert_eq!(
-        read(&[("EXPERT_PROFILE", "")]).unwrap().profile,
-        Some(PathBuf::from(""))
-    );
+    assert_eq!(read(&[("EXPERT_PROFILE", "/p/x.strp")]).unwrap().profile, Some(PathBuf::from("/p/x.strp")));
+    assert_eq!(read(&[("EXPERT_PROFILE", "")]).unwrap().profile, Some(PathBuf::from("")));
 }

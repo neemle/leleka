@@ -5,19 +5,8 @@ type Handle = *mut c_void;
 type Load = unsafe extern "C" fn(*mut Handle, *const c_void) -> i32;
 type Destroy = unsafe extern "C" fn(Handle) -> i32;
 type Function = unsafe extern "C" fn(*mut Handle, Handle, *const i8) -> i32;
-type Launch = unsafe extern "C" fn(
-    Handle,
-    u32,
-    u32,
-    u32,
-    u32,
-    u32,
-    u32,
-    u32,
-    Handle,
-    *mut *mut c_void,
-    *mut *mut c_void,
-) -> i32;
+type Launch =
+    unsafe extern "C" fn(Handle, u32, u32, u32, u32, u32, u32, u32, Handle, *mut *mut c_void, *mut *mut c_void) -> i32;
 pub(super) enum Arg {
     Address(u64),
     I32(i32),
@@ -57,17 +46,8 @@ impl Command {
         args: Vec<Arg>,
     ) -> Result<Self> {
         let mut pointers = Vec::new();
-        pointers
-            .try_reserve_exact(args.len())
-            .map_err(|_| Error::HostAllocation)?;
-        Ok(Self {
-            name,
-            grid,
-            block,
-            shared,
-            args: args.into_boxed_slice(),
-            pointers,
-        })
+        pointers.try_reserve_exact(args.len()).map_err(|_| Error::HostAllocation)?;
+        Ok(Self { name, grid, block, shared, args: args.into_boxed_slice(), pointers })
     }
 }
 struct Library(Handle);
@@ -89,14 +69,7 @@ pub(super) struct Module {
     unload: Destroy,
 }
 fn check(op: &'static str, c: i32) -> Result<()> {
-    if c == 0 {
-        Ok(())
-    } else {
-        Err(Error::Driver {
-            operation: op,
-            code: c,
-        })
-    }
+    if c == 0 { Ok(()) } else { Err(Error::Driver { operation: op, code: c }) }
 }
 impl Module {
     pub(super) fn load(ptx: &'static [u8], entries: &'static [&'static str]) -> Result<Self> {
@@ -104,20 +77,14 @@ impl Module {
             return Err(Error::InvalidDriverValue("NativeHead sealed PTX"));
         }
         // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and null-checked next.
-        let library = Library(unsafe {
-            libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
-        });
+        let library = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
         if library.0.is_null() {
             return Err(Error::LibraryUnavailable);
         }
         fn sym(l: &Library, n: &'static CStr) -> Result<Handle> {
             // SAFETY: the handle is a live dlopen handle and the symbol name is a NUL-terminated literal; null is rejected right below.
             let p = unsafe { libc::dlsym(l.0, n.as_ptr()) };
-            if p.is_null() {
-                Err(Error::MissingSymbol(n.to_str().unwrap_or("NativeHead ABI")))
-            } else {
-                Ok(p)
-            }
+            if p.is_null() { Err(Error::MissingSymbol(n.to_str().unwrap_or("NativeHead ABI"))) } else { Ok(p) }
         }
         macro_rules! symbol {
             ($n:literal,$t:ty) => {
@@ -135,17 +102,12 @@ impl Module {
             handle: None,
             functions: Vec::new(),
         };
-        owner
-            .functions
-            .try_reserve_exact(entries.len())
-            .map_err(|_| Error::HostAllocation)?;
+        owner.functions.try_reserve_exact(entries.len()).map_err(|_| Error::HostAllocation)?;
         let operation = (|| {
             let mut h = std::ptr::null_mut();
             // SAFETY: arch_ptx::image yields the 'static, NUL-terminated PTX (NUL checked at entry; sm86 companions come from
             // sealed_ptx::pinned which re-checks it); `m` is a valid out-pointer and the driver is done with the image on return.
-            check("cuModuleLoadData", unsafe {
-                load(&mut h, crate::arch_ptx::image(ptx).as_ptr().cast())
-            })?;
+            check("cuModuleLoadData", unsafe { load(&mut h, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
             if h.is_null() {
                 return Err(Error::InvalidDriverValue("cuModuleLoadData"));
             }
@@ -155,9 +117,7 @@ impl Module {
                 let mut f = std::ptr::null_mut();
                 // SAFETY: the module handle was loaded just above and is still owned by `owner`; the entry name is a 'static
                 // NUL-terminated literal; the function out-pointer is valid.
-                check("cuModuleGetFunction", unsafe {
-                    function(&mut f, h, c.as_ptr())
-                })?;
+                check("cuModuleGetFunction", unsafe { function(&mut f, h, c.as_ptr()) })?;
                 if f.is_null() {
                     return Err(Error::InvalidDriverValue("cuModuleGetFunction"));
                 }
@@ -182,12 +142,7 @@ impl Module {
     }
     pub(super) fn launch(&self, stream: usize, c: &mut Command) -> Result<()> {
         self.admit(c)?;
-        let f = self
-            .functions
-            .iter()
-            .find(|(n, _)| *n == c.name)
-            .ok_or(Error::UnsupportedQwenOperation)?
-            .1;
+        let f = self.functions.iter().find(|(n, _)| *n == c.name).ok_or(Error::UnsupportedQwenOperation)?.1;
         c.pointers.clear();
         for arg in c.args.iter_mut() {
             c.pointers.push(arg.pointer());

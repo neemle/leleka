@@ -10,10 +10,7 @@ impl CompletedDraftKv {
             || ring.generation != self.generation
             || self.snapshot.0.end != self.end
             || self.first_materialized >= self.end
-            || ring
-                .current
-                .as_ref()
-                .is_none_or(|current| !Rc::ptr_eq(&current.0, &self.snapshot.0))
+            || ring.current.as_ref().is_none_or(|current| !Rc::ptr_eq(&current.0, &self.snapshot.0))
         {
             return Err(Error::InvalidQwenShape);
         }
@@ -49,11 +46,7 @@ impl CompletedDraftKv {
     pub fn snapshot_for_window(&self, position: usize, window: usize) -> Result<MtpInt8Snapshot> {
         if window == 0
             || position >= self.end
-            || position
-                .checked_add(1)
-                .ok_or(Error::InvalidSize)?
-                .saturating_sub(window)
-                < self.first_materialized
+            || position.checked_add(1).ok_or(Error::InvalidSize)?.saturating_sub(window) < self.first_materialized
         {
             return Err(Error::InvalidQwenShape);
         }
@@ -61,12 +54,7 @@ impl CompletedDraftKv {
     }
 }
 impl<'a, 'ctx> OriginalMtpEmbedding<'a, 'ctx> {
-    pub fn native(
-        table: &'a DeviceBuffer<'ctx>,
-        kind: i32,
-        row_bytes: usize,
-        vocab: usize,
-    ) -> Result<Self> {
+    pub fn native(table: &'a DeviceBuffer<'ctx>, kind: i32, row_bytes: usize, vocab: usize) -> Result<Self> {
         let per = match kind {
             16 => 66,
             17 => 74,
@@ -92,14 +80,7 @@ impl<'a, 'ctx> OriginalMtpEmbedding<'a, 'ctx> {
         {
             return Err(Error::InvalidProjectionShape);
         }
-        Ok(Self {
-            table,
-            kind: EmbeddingKind::Native {
-                kind,
-                row_bytes,
-                vocab,
-            },
-        })
+        Ok(Self { table, kind: EmbeddingKind::Native { kind, row_bytes, vocab } })
     }
     pub fn compressed(
         table: &'a DeviceBuffer<'ctx>,
@@ -109,43 +90,19 @@ impl<'a, 'ctx> OriginalMtpEmbedding<'a, 'ctx> {
         vocab: usize,
         offsets: bool,
     ) -> Result<Self> {
-        if !matches!(bits, 2 | 4 | 8)
-            || group == 0
-            || !2560usize.is_multiple_of(group)
-            || vocab == 0
-            || vocab > 262144
+        if !matches!(bits, 2 | 4 | 8) || group == 0 || !2560usize.is_multiple_of(group) || vocab == 0 || vocab > 262144
         {
             return Err(Error::InvalidProjectionShape);
         }
-        let codes = vocab
-            .checked_mul(2560 / (8 / bits as usize))
-            .ok_or(Error::InvalidSize)?;
-        let scales = vocab
-            .checked_mul(2560 / group)
-            .and_then(|n| n.checked_mul(4))
-            .ok_or(Error::InvalidSize)?;
+        let codes = vocab.checked_mul(2560 / (8 / bits as usize)).ok_or(Error::InvalidSize)?;
+        let scales = vocab.checked_mul(2560 / group).and_then(|n| n.checked_mul(4)).ok_or(Error::InvalidSize)?;
         let total = codes
-            .checked_add(
-                scales
-                    .checked_mul(if offsets { 2 } else { 1 })
-                    .ok_or(Error::InvalidSize)?,
-            )
+            .checked_add(scales.checked_mul(if offsets { 2 } else { 1 }).ok_or(Error::InvalidSize)?)
             .ok_or(Error::InvalidSize)?;
         if table.bytes != total {
             return Err(Error::InvalidProjectionShape);
         }
-        Ok(Self {
-            table,
-            kind: EmbeddingKind::Compressed {
-                bits,
-                bias,
-                group,
-                vocab,
-                codes,
-                scales,
-                offsets,
-            },
-        })
+        Ok(Self { table, kind: EmbeddingKind::Compressed { bits, bias, group, vocab, codes, scales, offsets } })
     }
     pub(super) fn vocab(&self) -> usize {
         match self.kind {
@@ -175,19 +132,11 @@ impl DraftKvPolicy {
 }
 pub(super) fn fastdiv(d: u32) -> [u32; 3] {
     let l = 32 - (d - 1).leading_zeros();
-    [
-        (((1u64 << 32) * ((1u64 << l) - u64::from(d)) / u64::from(d)) + 1) as u32,
-        l,
-        d,
-    ]
+    [(((1u64 << 32) * ((1u64 << l) - u64::from(d)) / u64::from(d)) + 1) as u32, l, d]
 }
 pub(super) fn aligned(n: usize) -> Result<usize> {
-    n.checked_add(255)
-        .map(|n| n & !255)
-        .ok_or(Error::InvalidSize)
+    n.checked_add(255).map(|n| n & !255).ok_or(Error::InvalidSize)
 }
 pub(super) fn q8_bytes(rows: usize) -> Result<usize> {
-    rows.checked_mul(20 * 144)
-        .and_then(|n| n.checked_add(128 * 144))
-        .ok_or(Error::InvalidSize)
+    rows.checked_mul(20 * 144).and_then(|n| n.checked_add(128 * 144)).ok_or(Error::InvalidSize)
 }

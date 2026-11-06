@@ -6,10 +6,7 @@ use super::*;
 #[test]
 #[ignore = "isolated CPU ELF protocol fixture only, no GPU arithmetic claim"]
 fn isolated_q6_protocol_matrix() {
-    assert_eq!(
-        std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(),
-        Ok("1")
-    );
+    assert_eq!(std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(), Ok("1"));
     let root = PathBuf::from(std::env::var("LELEKA_CUDA_Q6_MOCK_ROOT").unwrap());
     assert!(root.is_absolute());
     for case in CASES {

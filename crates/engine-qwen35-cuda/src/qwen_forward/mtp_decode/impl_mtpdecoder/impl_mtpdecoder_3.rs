@@ -3,9 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl MtpDecoder {
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn window_scalar(
         &mut self,
@@ -26,20 +24,10 @@ impl MtpDecoder {
             return Err(MtpWindowError::Cancelled);
         }
         if spec.remaining == 0 {
-            return Ok(MtpVerifiedWindow {
-                tokens: Vec::new(),
-                latest: source,
-                eos: false,
-                draft_steps: 0,
-            });
+            return Ok(MtpVerifiedWindow { tokens: Vec::new(), latest: source, eos: false, draft_steps: 0 });
         }
         if Some(first) == spec.eos {
-            return Ok(MtpVerifiedWindow {
-                tokens: Vec::new(),
-                latest: source,
-                eos: true,
-                draft_steps: 0,
-            });
+            return Ok(MtpVerifiedWindow { tokens: Vec::new(), latest: source, eos: true, draft_steps: 0 });
         }
         let limit = window_limit(source_position, spec.depth, spec.remaining)?;
         let target_prior = target.checkpoint()?;
@@ -63,9 +51,7 @@ impl MtpDecoder {
                     break;
                 }
                 let input = match previous.as_ref() {
-                    Some(product) => {
-                        MtpInput::from_previous(binding, target, &self.draft, product, cache)?
-                    }
+                    Some(product) => MtpInput::from_previous(binding, target, &self.draft, product, cache)?,
                     None => MtpInput::from_target(
                         binding,
                         target,
@@ -105,10 +91,8 @@ impl MtpDecoder {
                     break;
                 }
                 let offset = u64::try_from(tokens.len()).map_err(|_| Error::Overflow)?;
-                let position = source_position
-                    .checked_add(1)
-                    .and_then(|p| p.checked_add(offset))
-                    .ok_or(Error::Overflow)?;
+                let position =
+                    source_position.checked_add(1).and_then(|p| p.checked_add(offset)).ok_or(Error::Overflow)?;
                 // Rebuild persistent cell i from CURRENT actual target R_i and
                 // verified token i+1 before target advancement invalidates R_i.
                 // Do not call warm(): its nested rewind would invalidate this
@@ -153,12 +137,7 @@ impl MtpDecoder {
             Ok((product, eos, draft_steps))
         })();
         match result {
-            Ok((product, eos, draft_steps)) => Ok(MtpVerifiedWindow {
-                tokens,
-                latest: product,
-                eos,
-                draft_steps,
-            }),
+            Ok((product, eos, draft_steps)) => Ok(MtpVerifiedWindow { tokens, latest: product, eos, draft_steps }),
             Err(error) => {
                 if let MtpWindowError::Forward(cause) = error {
                     target.note_mtp_failure(&cause);

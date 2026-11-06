@@ -148,10 +148,7 @@ impl Position {
     }
 
     pub(crate) fn from_signed(value: i64, bound: Dimension) -> Result<Self> {
-        Self::new(
-            u64::try_from(value).map_err(|_| Error::InvalidPosition)?,
-            bound,
-        )
+        Self::new(u64::try_from(value).map_err(|_| Error::InvalidPosition)?, bound)
     }
 
     pub(crate) fn get(self) -> u64 {
@@ -186,9 +183,7 @@ impl Extent {
     }
 
     pub(crate) fn bytes(self, element_bytes: Dimension) -> Result<usize> {
-        self.0
-            .checked_mul(usize::try_from(element_bytes.get()).map_err(|_| Error::Overflow)?)
-            .ok_or(Error::Overflow)
+        self.0.checked_mul(usize::try_from(element_bytes.get()).map_err(|_| Error::Overflow)?).ok_or(Error::Overflow)
     }
 }
 
@@ -217,11 +212,7 @@ pub(crate) struct TokenLayer {
 
 impl TokenLayer {
     pub(crate) fn new(token: TokenId, position: Position, layer: LayerId) -> Self {
-        Self {
-            token,
-            position,
-            layer,
-        }
+        Self { token, position, layer }
     }
 
     pub(crate) fn token(self) -> TokenId {
@@ -259,10 +250,7 @@ mod tests {
             assert_eq!(Dimension::new(value), Err(Error::InvalidDimension));
         }
         assert_eq!(Dimension::from_signed(-1), Err(Error::InvalidDimension));
-        assert_eq!(
-            Dimension::from_signed(i64::MIN),
-            Err(Error::InvalidDimension)
-        );
+        assert_eq!(Dimension::from_signed(i64::MIN), Err(Error::InvalidDimension));
     }
 
     #[test]
@@ -294,10 +282,7 @@ mod tests {
         for value in [i32::MAX as u64, u64::MAX] {
             assert_eq!(Position::new(value, bound), Err(Error::InvalidPosition));
         }
-        assert_eq!(
-            Position::from_signed(-1, bound),
-            Err(Error::InvalidPosition)
-        );
+        assert_eq!(Position::from_signed(-1, bound), Err(Error::InvalidPosition));
     }
 
     #[test]
@@ -307,10 +292,7 @@ mod tests {
         assert_eq!(shape.elements(), 30);
         assert_eq!(shape.bytes(d(4)), Ok(120));
         assert_eq!(Extent::product(&[]), Err(Error::InvalidDimension));
-        assert_eq!(
-            Extent::product(&[d(i32::MAX as u64); 3]),
-            Err(Error::Overflow)
-        );
+        assert_eq!(Extent::product(&[d(i32::MAX as u64); 3]), Err(Error::Overflow));
         let large = Extent::product(&[d(i32::MAX as u64); 2]);
         if usize::BITS == 64 {
             assert_eq!(large.unwrap().bytes(d(16)), Err(Error::Overflow));
@@ -321,26 +303,10 @@ mod tests {
 
     #[test]
     fn finite_values_preserve_bits_and_refuse_nan_and_infinity() {
-        for value in [
-            0.0_f32,
-            -0.0,
-            1.0,
-            -1.0,
-            f32::MAX,
-            f32::MIN,
-            f32::MIN_POSITIVE,
-        ] {
-            assert_eq!(
-                FiniteF32::new(value).unwrap().get().to_bits(),
-                value.to_bits()
-            );
+        for value in [0.0_f32, -0.0, 1.0, -1.0, f32::MAX, f32::MIN, f32::MIN_POSITIVE] {
+            assert_eq!(FiniteF32::new(value).unwrap().get().to_bits(), value.to_bits());
         }
-        for value in [
-            f32::NAN,
-            f32::from_bits(0x7f80_0001),
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-        ] {
+        for value in [f32::NAN, f32::from_bits(0x7f80_0001), f32::INFINITY, f32::NEG_INFINITY] {
             assert_eq!(FiniteF32::new(value), Err(Error::NonFinite));
         }
     }
@@ -355,46 +321,24 @@ mod tests {
         assert_eq!(identity.token(), token);
         assert_eq!(identity.layer(), layer);
         assert_eq!(identity.position(), position);
-        assert_eq!(
-            identity.validate(token, Position::new(1, bound).unwrap(), layer),
-            Err(Error::IdentityMismatch)
-        );
+        assert_eq!(identity.validate(token, Position::new(1, bound).unwrap(), layer), Err(Error::IdentityMismatch));
         assert_eq!(identity.validate(token, position, layer), Ok(()));
+        assert_eq!(identity.validate(TokenId::new(1, bound).unwrap(), position, layer), Err(Error::IdentityMismatch));
+        assert_eq!(identity.validate(token, position, LayerId::new(1, bound).unwrap()), Err(Error::IdentityMismatch));
         assert_eq!(
-            identity.validate(TokenId::new(1, bound).unwrap(), position, layer),
-            Err(Error::IdentityMismatch)
-        );
-        assert_eq!(
-            identity.validate(token, position, LayerId::new(1, bound).unwrap()),
-            Err(Error::IdentityMismatch)
-        );
-        assert_eq!(
-            identity.validate(
-                TokenId::new(0, Dimension::new(5).unwrap()).unwrap(),
-                position,
-                layer
-            ),
+            identity.validate(TokenId::new(0, Dimension::new(5).unwrap()).unwrap(), position, layer),
             Err(Error::IdentityMismatch)
         );
     }
 
     #[test]
     fn model_binding_shell_refuses_without_loading_or_returning_a_model() {
-        assert!(matches!(
-            ModelBinding::bind(),
-            Err(BindingError::Unsupported)
-        ));
-        assert_eq!(
-            Error::from(BindingError::Unsupported),
-            Error::Unsupported(Stage::Binding)
-        );
+        assert!(matches!(ModelBinding::bind(), Err(BindingError::Unsupported)));
+        assert_eq!(Error::from(BindingError::Unsupported), Error::Unsupported(Stage::Binding));
     }
 
     #[test]
     fn session_shell_cannot_create_committed_or_pending_state() {
-        assert!(matches!(
-            super::super::session::QwenSession::new(),
-            Err(Error::Unsupported(Stage::Session))
-        ));
+        assert!(matches!(super::super::session::QwenSession::new(), Err(Error::Unsupported(Stage::Session))));
     }
 }

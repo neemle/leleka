@@ -18,11 +18,7 @@ impl<'ctx> OriginalMtpRetainedPrefix<'ctx> {
         embedding: OriginalMtpNativeEmbedding<'ctx>,
     ) -> Result<Self> {
         embedding.validate_context(context)?;
-        let result = Self {
-            context,
-            roles,
-            embedding: PrefixEmbedding::Native(embedding),
-        };
+        let result = Self { context, roles, embedding: PrefixEmbedding::Native(embedding) };
         result.validate_context(context)?;
         Ok(result)
     }
@@ -94,9 +90,7 @@ impl<'ctx> OriginalMtpRetainedFullWeights<'ctx> {
         checked(
             c,
             &head,
-            crate::native_head_row_bytes(head_kind, 2560)?
-                .checked_mul(vocab)
-                .ok_or(Error::InvalidSize)?,
+            crate::native_head_row_bytes(head_kind, 2560)?.checked_mul(vocab).ok_or(Error::InvalidSize)?,
         )?;
         if let Some((forward, inverse)) = &subset {
             checked(c, forward, vocab * 4)?;
@@ -111,32 +105,18 @@ impl<'ctx> OriginalMtpRetainedFullWeights<'ctx> {
             .chain([&experts, &head])
             .chain(subset.iter().flat_map(|(a, b)| [a, b]));
         let mut seen: Vec<&DeviceBuffer<'ctx>> = Vec::new();
-        seen.try_reserve_exact(30)
-            .map_err(|_| Error::HostAllocation)?;
+        seen.try_reserve_exact(30).map_err(|_| Error::HostAllocation)?;
         for b in all {
             let h = b.handle.ok_or(Error::ContextPoisoned)?;
             for a in &seen {
                 let ah = a.handle.ok_or(Error::ContextPoisoned)?;
-                if h.overlaps(b.bytes, ah, a.bytes)
-                    && !(h.qwen_address() == ah.qwen_address() && b.bytes == a.bytes)
-                {
+                if h.overlaps(b.bytes, ah, a.bytes) && !(h.qwen_address() == ah.qwen_address() && b.bytes == a.bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
             seen.push(b);
         }
-        Ok(Self {
-            context: c,
-            prefix,
-            roles,
-            experts,
-            head,
-            head_kind,
-            vocab,
-            id_vocab,
-            subset,
-            dispatch,
-        })
+        Ok(Self { context: c, prefix, roles, experts, head, head_kind, vocab, id_vocab, subset, dispatch })
     }
     pub fn validate_context(&self, c: &Context<'_>) -> Result<()> {
         if !std::ptr::eq(c, self.context) {
@@ -147,11 +127,7 @@ impl<'ctx> OriginalMtpRetainedFullWeights<'ctx> {
             checked(c, b, FULL_EXTENTS[i])?;
         }
         checked(c, &self.experts, 512 * 1382400)?;
-        checked(
-            c,
-            &self.head,
-            crate::native_head_row_bytes(self.head_kind, 2560)? * self.vocab,
-        )?;
+        checked(c, &self.head, crate::native_head_row_bytes(self.head_kind, 2560)? * self.vocab)?;
         Ok(())
     }
     pub fn metadata_bytes(&self) -> usize {
@@ -209,11 +185,7 @@ impl TailLayout {
             TAIL_FLAGS * 4,
             if coupled { 64 } else { 0 },
             if coupled { (4096 + max_t) * 4 } else { 0 },
-            if coupled {
-                vocab.div_ceil(4096) * 64 * 8
-            } else {
-                0
-            },
+            if coupled { vocab.div_ceil(4096) * 64 * 8 } else { 0 },
             2 * max_t * 16,
             2 * max_t * 96,
             16,
@@ -226,13 +198,7 @@ impl TailLayout {
             offsets[i] = bytes;
             bytes = bytes.checked_add(aligned(n)?).ok_or(Error::InvalidSize)?;
         }
-        bytes = bytes
-            .checked_add(aligned(vocab * 4)?)
-            .ok_or(Error::InvalidSize)?;
-        Ok(Self {
-            sizes,
-            offsets,
-            bytes,
-        })
+        bytes = bytes.checked_add(aligned(vocab * 4)?).ok_or(Error::InvalidSize)?;
+        Ok(Self { sizes, offsets, bytes })
     }
 }

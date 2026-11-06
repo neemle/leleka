@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
-
     /// Hand the twelve QSA owners to a fresh verifier and run the request's decode phase over it.
     pub(in super::super) fn decode_phase(
         &mut self,
@@ -66,11 +63,11 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         }
         // generate.cpp `ver.set_pcie_mode`: only a window that can stage anything over PCIe records the copy kernel.
         let pcie_mode = match (expert_cache.as_ref(), moe.original_expert_bank()) {
-            (Some(_), Some(bank)) if config.expert_tier.pcie_num_for(bank.pageable()) > 0 => {
-                config.expert_tier.pcie_mode.graph_mode(bank.pageable(), blobs.spans_tile_blobs()).ok_or(Error::Unsupported(
-                    super::super::super::contract::Stage::Session,
-                ))?
-            }
+            (Some(_), Some(bank)) if config.expert_tier.pcie_num_for(bank.pageable()) > 0 => config
+                .expert_tier
+                .pcie_mode
+                .graph_mode(bank.pageable(), blobs.spans_tile_blobs())
+                .ok_or(Error::Unsupported(super::super::super::contract::Stage::Session))?,
             _ => 0,
         };
         let p = profile::span("decode.seed_ple");
@@ -83,7 +80,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         crate::bringup_trace!("DBG[{:.0}s] decode: shared experts loaded", dbg_el());
         let owners = executor.take_qsa_owners()?;
         let ple_history: &DeviceBuffer<'ctx> = &*ple_history;
-        let weights = VerifyWeights { dense: &*dense, moe: &*moe, shared: &shared, formats: &*formats, ple_scratch: &*ple_scratch };
+        let weights = VerifyWeights {
+            dense: &*dense,
+            moe: &*moe,
+            shared: &shared,
+            formats: &*formats,
+            ple_scratch: &*ple_scratch,
+        };
         let p = profile::span("decode.assemble");
         // queued after assembly's own uploads (canonical GDN image), before the graph capture
         let mut queue_refill = || -> Result<()> {
@@ -104,10 +107,24 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             *verifier_max_t,
             |max_t| {
                 let Some(owners) = owners_slot.take() else {
-                    return Err((AssembleFailure { failure: Error::IdentityMismatch.into(), owners: None, window_cap: None }, None));
+                    return Err((
+                        AssembleFailure { failure: Error::IdentityMismatch.into(), owners: None, window_cap: None },
+                        None,
+                    ));
                 };
                 assemble(
-                    binding, &weights, context, &*output, &base, owners, ple_history, rope, blobs, max_t, *max_cells, pcie_mode,
+                    binding,
+                    &weights,
+                    context,
+                    &*output,
+                    &base,
+                    owners,
+                    ple_history,
+                    rope,
+                    blobs,
+                    max_t,
+                    *max_cells,
+                    pcie_mode,
                     &mut queue_refill,
                 )
                 .map_err(|mut lost| {
@@ -133,14 +150,19 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 if let Err(error) = original_serve_residency::settle_refill(cache) {
                     broken.get_or_insert(error);
                     if let Ok(resources) = assembled {
-                        let _ = disassemble(resources).map(|owners| executor.adopt_qsa_owners(binding, &*dense, &mut *session, owners));
+                        let _ = disassemble(resources)
+                            .map(|owners| executor.adopt_qsa_owners(binding, &*dense, &mut *session, owners));
                     }
                     return Err(SpecError::Forward(error));
                 }
             }
         }
         vram_note(context, "decode after assemble");
-        crate::bringup_trace!("DBG[{:.0}s] decode: assemble -> {}", dbg_el(), if assembled.is_ok() { "ok" } else { "ERR" });
+        crate::bringup_trace!(
+            "DBG[{:.0}s] decode: assemble -> {}",
+            dbg_el(),
+            if assembled.is_ok() { "ok" } else { "ERR" }
+        );
         let resources = match assembled {
             Ok(resources) => resources,
             Err(lost) => {
@@ -173,7 +195,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 executor.set_mtp_max_drafts(binding, i32::try_from(settings.max_drafts()).map_err(|_| Error::Overflow)?)
             })();
             if let Err(error) = narrowed {
-                let _ = disassemble(resources).map(|owners| executor.adopt_qsa_owners(binding, &*dense, &mut *session, owners));
+                let _ = disassemble(resources)
+                    .map(|owners| executor.adopt_qsa_owners(binding, &*dense, &mut *session, owners));
                 broken.get_or_insert(error);
                 return Err(SpecError::Forward(error));
             }
@@ -188,7 +211,11 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             (Some(cache), Some(bank)) => {
                 let pcie_num = config.expert_tier.pcie_num_for(bank.pageable());
                 let tail_rank = original_serve_residency::effective_tail_rank(&*cache);
-                let pcie_locked = if pcie_num > 0 && original_serve_residency::pcie_locked_only() { bank.locked_experts() } else { Vec::new() };
+                let pcie_locked = if pcie_num > 0 && original_serve_residency::pcie_locked_only() {
+                    bank.locked_experts()
+                } else {
+                    Vec::new()
+                };
                 gpu_pool = GpuExpertPool {
                     binding,
                     moe: &*moe,
@@ -268,7 +295,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                                 eprintln!("DBG spec-stats arm={} {}", arm_label, stats.line());
                             }
                         }
-                        if let Err(e) = &result { crate::bringup_trace!("DBG[{:.0}s] serve_request err {e:?}", dbg_el()); }
+                        if let Err(e) = &result {
+                            crate::bringup_trace!("DBG[{:.0}s] serve_request err {e:?}", dbg_el());
+                        }
                         let (mut verifier, mut host) = engine.into_port().0.into_parts();
                         // STRATA_VERIFY_PROFILE=1: the GPU stage times of the request's windows (empty otherwise)
                         let gpu_profile = verifier.profile_report();
@@ -283,7 +312,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                         // prefix cache, TailMode::Reply: the session settled and the ring in step (the final window was drafted)
                         let tail = want_tail && result.is_ok() && prefix.is_some() && host.draft_in_step();
                         if want_tail && result.is_ok() && !tail {
-                            operator_text("prefix tail: the draft ring is not at the session's position; no checkpoint at the end of this decode");
+                            operator_text(
+                                "prefix tail: the draft ring is not at the session's position; no checkpoint at the end of this decode",
+                            );
                         }
                         if (result.is_ok() && config.settle_state) || live || tail {
                             match host.settle_state(&mut verifier) {

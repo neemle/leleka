@@ -59,14 +59,8 @@ fn validate(
     metadata: &[MetadataSnapshot; 2],
 ) -> Result<ValidatedBindingView, BindingError> {
     validate_logical_views([
-        LogicalShardView {
-            index: &indexes[0],
-            metadata: metadata[0].clone(),
-        },
-        LogicalShardView {
-            index: &indexes[1],
-            metadata: metadata[1].clone(),
-        },
+        LogicalShardView { index: &indexes[0], metadata: metadata[0].clone() },
+        LogicalShardView { index: &indexes[1], metadata: metadata[1].clone() },
     ])
 }
 fn failure(indexes: &[TensorIndex; 2], metadata: &[MetadataSnapshot; 2]) -> BindingError {
@@ -134,10 +128,7 @@ fn role(name: &str) -> TensorRole {
         "ple_value.weight" => LayerRole::PleValue,
         _ => panic!("unexpected independent fixture role"),
     };
-    TensorRole::Layer {
-        layer: layer.parse().unwrap(),
-        role,
-    }
+    TensorRole::Layer { layer: layer.parse().unwrap(), role }
 }
 
 fn miniature() -> (Qwen4ExpArtifact, [TinyOwner; 2]) {
@@ -150,45 +141,23 @@ fn miniature() -> (Qwen4ExpArtifact, [TinyOwner; 2]) {
     rows.push(("fixture.expert".to_owned(), 14, vec![256, 3, 2]));
     rows.push(("fixture.large".to_owned(), 0, vec![32768, 3]));
     let first = TinyOwner::new(0, &rows, fixtures::metadata());
-    let second = TinyOwner::new(
-        1,
-        &[("fixture.ple".to_owned(), 20, vec![160, 5])],
-        BTreeMap::new(),
-    );
+    let second = TinyOwner::new(1, &[("fixture.ple".to_owned(), 20, vec![160, 5])], BTreeMap::new());
     let owners = [first.open(), second.open()];
     for (owner, fixture) in owners.iter().zip([&first, &second]) {
         for (actual, expected) in owner.index().tensors.iter().zip(&fixture.tensors) {
             assert_eq!(actual.dimensions, expected.dimensions);
-            assert_eq!(
-                (actual.kind, actual.offset, actual.bytes),
-                (expected.kind, expected.offset, expected.bytes)
-            );
+            assert_eq!((actual.kind, actual.offset, actual.bytes), (expected.kind, expected.offset, expected.bytes));
         }
     }
     let mut roles = BTreeMap::new();
     for (i, &(kind, _, _)) in fixtures::FORMATS.iter().enumerate() {
-        let role = TensorRole::Layer {
-            layer: i as u8,
-            role: LayerRole::FfnUpShared,
-        };
+        let role = TensorRole::Layer { layer: i as u8, role: LayerRole::FfnUpShared };
         roles.insert(role, resolved(&owners[0], 0, i));
         assert_eq!(owners[0].index().tensors[i].kind, kind);
     }
-    roles.insert(
-        TensorRole::Layer {
-            layer: 0,
-            role: LayerRole::FfnUpExperts,
-        },
-        resolved(&owners[0], 0, 13),
-    );
-    roles.insert(
-        TensorRole::Global(GlobalRole::Output),
-        resolved(&owners[0], 0, 14),
-    );
-    roles.insert(
-        TensorRole::Global(GlobalRole::PerLayerTokenEmbedding),
-        resolved(&owners[1], 1, 0),
-    );
+    roles.insert(TensorRole::Layer { layer: 0, role: LayerRole::FfnUpExperts }, resolved(&owners[0], 0, 13));
+    roles.insert(TensorRole::Global(GlobalRole::Output), resolved(&owners[0], 0, 14));
+    roles.insert(TensorRole::Global(GlobalRole::PerLayerTokenEmbedding), resolved(&owners[1], 1, 0));
     (
         Qwen4ExpArtifact {
             shards: owners,
@@ -216,13 +185,8 @@ fn resolved(owner: &VerifiedGgufFile, shard: u8, number: usize) -> ResolvedTenso
 }
 
 fn split_probe_owner(shard: u64, tensor_count: usize, placeholder_key: bool) -> TinyOwner {
-    let rows = (0..tensor_count)
-        .map(|number| (format!("fixture.tensor.{number}"), 0, vec![1]))
-        .collect::<Vec<_>>();
-    let mut metadata = BTreeMap::from([(
-        "general.architecture".to_owned(),
-        Meta::Text("not-qwen4exp".to_owned()),
-    )]);
+    let rows = (0..tensor_count).map(|number| (format!("fixture.tensor.{number}"), 0, vec![1])).collect::<Vec<_>>();
+    let mut metadata = BTreeMap::from([("general.architecture".to_owned(), Meta::Text("not-qwen4exp".to_owned()))]);
     if placeholder_key {
         // Same byte length as split.no; changed to that key only after open.
         metadata.insert("zzzzzzzz".to_owned(), Meta::U16(7));
@@ -247,21 +211,13 @@ const RANK1_VECTOR_BYTES: [(u32, &[u8]); 3] = [
 const RANK1_ROLE: TensorRole = TensorRole::Global(GlobalRole::OutputHcNorm);
 
 fn rank1_vector_owner(kind: u32, expected: &[u8]) -> (Qwen4ExpArtifact, [TinyOwner; 2]) {
-    let mut first = TinyOwner::new(
-        0,
-        &[("fixture.vector".to_owned(), kind, vec![4])],
-        BTreeMap::new(),
-    );
+    let mut first = TinyOwner::new(0, &[("fixture.vector".to_owned(), kind, vec![4])], BTreeMap::new());
     assert_eq!(first.payloads[0].len(), expected.len());
     let payload_start = first.bytes.len() - expected.len();
     first.bytes[payload_start..].copy_from_slice(expected);
     first.payloads[0].copy_from_slice(expected);
     std::fs::write(&first.path, &first.bytes).unwrap();
-    let second = TinyOwner::new(
-        1,
-        &[("fixture.unused".to_owned(), 0, vec![1])],
-        BTreeMap::new(),
-    );
+    let second = TinyOwner::new(1, &[("fixture.unused".to_owned(), 0, vec![1])], BTreeMap::new());
     let owners = [first.open(), second.open()];
     assert_eq!(owners[0].index().tensors[0].dimensions, [4]);
     let roles = BTreeMap::from([(RANK1_ROLE, resolved(&owners[0], 0, 0))]);
@@ -278,6 +234,6 @@ fn rank1_vector_owner(kind: u32, expected: &[u8]) -> (Qwen4ExpArtifact, [TinyOwn
     )
 }
 
+mod large_rows_chunk_by_stream;
 mod production_identity_bytes_match;
 mod sec_uc143_inventory_missing_extra;
-mod large_rows_chunk_by_stream;

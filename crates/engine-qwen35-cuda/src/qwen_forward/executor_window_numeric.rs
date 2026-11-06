@@ -8,10 +8,7 @@ use std::{cell::Cell, rc::Rc};
 pub(super) enum BoundaryPlan {
     FullMicro2,
     FirstLayer,
-    CancelFirstLayerAt193 {
-        observed: Rc<Cell<Option<(usize, usize)>>>,
-        cancelled: Rc<Cell<bool>>,
-    },
+    CancelFirstLayerAt193 { observed: Rc<Cell<Option<(usize, usize)>>>, cancelled: Rc<Cell<bool>> },
 }
 
 struct PartialReport {
@@ -100,17 +97,13 @@ impl QwenForward {
 
 fn owned_journal(txn: &QwenChunkTxn<'_, '_>) -> Result<Vec<(u32, usize, usize)>> {
     let mut result = Vec::new();
-    result
-        .try_reserve_exact(txn.test_window_journal().len())
-        .map_err(|_| Error::InputAllocation)?;
+    result.try_reserve_exact(txn.test_window_journal().len()).map_err(|_| Error::InputAllocation)?;
     result.extend_from_slice(txn.test_window_journal());
     Ok(result)
 }
 fn tokens(count: usize, vocab: Dimension) -> Result<Vec<TokenId>> {
     let mut result = Vec::new();
-    result
-        .try_reserve_exact(count)
-        .map_err(|_| Error::InputAllocation)?;
+    result.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
     for index in 0..count {
         result.push(TokenId::new((index % 2) as u64, vocab)?);
     }
@@ -130,10 +123,7 @@ fn run<'driver>(
     let ids = tokens(4, vocab)?;
     let next = TokenId::new(0, vocab)?;
     let follow = TokenId::new(1, vocab)?;
-    if !session
-        .test_reset_replay_snapshot(binding)?
-        .has_prefix(0, [-1, -1])
-    {
+    if !session.test_reset_replay_snapshot(binding)?.has_prefix(0, [-1, -1]) {
         return Err(Error::IdentityMismatch);
     }
     output.test_reset_replay_record(true)?;
@@ -159,9 +149,7 @@ fn run<'driver>(
     let baseline_greedy = baseline.predicted(session)?;
     let baseline_stream = baseline.streams(binding, ids[3], Position::new(3, bounds)?, session)?;
     let mut baseline_bits = Vec::new();
-    baseline_bits
-        .try_reserve_exact(baseline_stream.len())
-        .map_err(|_| Error::InputAllocation)?;
+    baseline_bits.try_reserve_exact(baseline_stream.len()).map_err(|_| Error::InputAllocation)?;
     baseline_bits.extend(baseline_stream.iter().map(|v| v.to_bits()));
     let baseline_target = session.test_reset_replay_snapshot(binding)?;
     let baseline_mtp = baseline_draft.test_chunk_snapshot();
@@ -203,31 +191,20 @@ fn run<'driver>(
         )?;
         let journal = owned_journal(&txn)?;
         let ready = candidate_draft.stage_prefill_chunk(binding, &mut txn, moe, || false)?;
-        let source = txn
-            .publish_joint(ready)?
-            .into_target_product()
-            .ok_or(Error::IdentityMismatch)?;
+        let source = txn.publish_joint(ready)?.into_target_product().ok_or(Error::IdentityMismatch)?;
         (source, journal)
     };
     let candidate_logits = output.test_reset_replay_take_logits()?;
     let logit_words = candidate_logits.len();
     let logit_differences = if baseline_logits.len() == candidate_logits.len() {
-        baseline_logits
-            .iter()
-            .zip(candidate_logits.iter())
-            .filter(|(a, b)| a != b)
-            .count()
+        baseline_logits.iter().zip(candidate_logits.iter()).filter(|(a, b)| a != b).count()
     } else {
         usize::MAX
     };
     let actual_stream = candidate.streams(binding, ids[3], Position::new(3, bounds)?, session)?;
     let residual_words = actual_stream.len();
     let residual_differences = if baseline_bits.len() == actual_stream.len() {
-        baseline_bits
-            .iter()
-            .zip(actual_stream.iter())
-            .filter(|(a, b)| **a != b.to_bits())
-            .count()
+        baseline_bits.iter().zip(actual_stream.iter()).filter(|(a, b)| **a != b.to_bits()).count()
     } else {
         usize::MAX
     };
@@ -247,8 +224,7 @@ fn run<'driver>(
         dense,
     )?;
     candidate_draft.warm_prefill(binding, session, &continuation, follow, moe)?;
-    let continued_target_equal =
-        continued_target.numeric_eq(&session.test_reset_replay_snapshot(binding)?);
+    let continued_target_equal = continued_target.numeric_eq(&session.test_reset_replay_snapshot(binding)?);
     let continued_draft_equal = candidate_draft.test_chunk_eq(&continued_mtp);
     drop(continuation);
     drop(candidate);
@@ -263,9 +239,7 @@ fn run<'driver>(
     // B: genuine65/193/256 row inputs and real first-layer outputs, not a
     // metadata-only fabricated completion. No finish/head/MTP publication.
     let mut partials = Vec::new();
-    partials
-        .try_reserve_exact(3)
-        .map_err(|_| Error::InputAllocation)?;
+    partials.try_reserve_exact(3).map_err(|_| Error::InputAllocation)?;
     for count in [65, 193, 256] {
         QwenForward::reset(session)?;
         let fresh = session.test_reset_replay_snapshot(binding)?;
@@ -291,10 +265,8 @@ fn run<'driver>(
             let finite_words = txn.test_partial_words();
             let journal = owned_journal(&txn)?;
             let publication_refused = txn.test_publication_preflight_refused();
-            let mtp_refused = matches!(
-                draft.stage_prefill_chunk(binding, &mut txn, moe, || false),
-                Err(Error::IdentityMismatch)
-            );
+            let mtp_refused =
+                matches!(draft.stage_prefill_chunk(binding, &mut txn, moe, || false), Err(Error::IdentityMismatch));
             (finite_words, journal, publication_refused, mtp_refused)
         };
         partials.push(PartialReport {

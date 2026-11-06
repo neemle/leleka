@@ -27,10 +27,7 @@ impl<'ctx> TransportBuffer<'ctx> {
         primary.map_or(release, Err)
     }
     pub(super) fn release(&mut self) -> Result<()> {
-        let result = self
-            .buffer
-            .take()
-            .map_or(Ok(()), |buffer| buffer.release().map_err(driver_error));
+        let result = self.buffer.take().map_or(Ok(()), |buffer| buffer.release().map_err(driver_error));
         if result.is_err() {
             self.failed.set(true);
         }
@@ -46,7 +43,9 @@ impl<'ctx> RetainedDown<'ctx> {
     /// Borrow only this genuine completed row after original epoch/context,
     /// selection and full finite validation; no mutable or replacement owner.
     pub(in super::super) fn with_completed<T>(
-        &self, scope: &DownScope<'ctx>, selection: DownSelection,
+        &self,
+        scope: &DownScope<'ctx>,
+        selection: DownSelection,
         consume: impl FnOnce(&DeviceBuffer<'ctx>) -> Result<T>,
     ) -> Result<T> {
         self.validate(scope, selection)?;
@@ -77,18 +76,13 @@ impl<'ctx> RetainedDown<'ctx> {
         scalar: &RetainedScalar<'_>,
     ) -> Result<ScaledDown<'ctx>> {
         self.validate(scope, DownSelection::Shared)?;
-        if !Rc::ptr_eq(&scalar.epoch, &scope.epoch) || !std::ptr::eq(scalar.context, scope.context)
-        {
+        if !Rc::ptr_eq(&scalar.epoch, &scope.epoch) || !std::ptr::eq(scalar.context, scope.context) {
             return Err(Error::IdentityMismatch);
         }
         let mut output = scope.allocate(N * 4)?;
         let result = scope
             .context
-            .moe_shared_scale_f32(
-                self.output.buffer()?,
-                scalar.output.buffer()?,
-                output.buffer_mut()?,
-            )
+            .moe_shared_scale_f32(self.output.buffer()?, scalar.output.buffer()?, output.buffer_mut()?)
             .map_err(driver_error)
             .and_then(|()| download_f32(output.buffer()?, N));
         scope.record(&result);
@@ -101,11 +95,7 @@ impl<'ctx> RetainedDown<'ctx> {
             let _ = output.close();
             return Err(primary);
         }
-        Ok(ScaledDown {
-            output,
-            epoch: Rc::clone(&scope.epoch),
-            context: scope.context,
-        })
+        Ok(ScaledDown { output, epoch: Rc::clone(&scope.epoch), context: scope.context })
     }
 }
 impl ScaledDown<'_> {
@@ -115,29 +105,17 @@ impl ScaledDown<'_> {
 }
 impl<'ctx> PackedDown<'ctx> {
     pub(in super::super) fn new(scope: &DownScope<'ctx>) -> Result<Self> {
-        Ok(Self {
-            output: scope.allocate(K * N * 4)?,
-            epoch: Rc::clone(&scope.epoch),
-            context: scope.context,
-            next: 0,
-        })
+        Ok(Self { output: scope.allocate(K * N * 4)?, epoch: Rc::clone(&scope.epoch), context: scope.context, next: 0 })
     }
     pub(in super::super) fn pack(&mut self, scope: &DownScope<'_>, down: RetainedDown<'_>) -> Result<()> {
         let result = (|| {
-            if !Rc::ptr_eq(&self.epoch, &scope.epoch)
-                || !std::ptr::eq(self.context, scope.context)
-                || self.next >= K
-            {
+            if !Rc::ptr_eq(&self.epoch, &scope.epoch) || !std::ptr::eq(self.context, scope.context) || self.next >= K {
                 return Err(Error::IdentityMismatch);
             }
             down.validate(scope, DownSelection::Routed(self.next))?;
             scope
                 .context
-                .pack_moe_down_f32(
-                    down.output.buffer()?,
-                    self.output.buffer_mut()?,
-                    self.next as u32,
-                )
+                .pack_moe_down_f32(down.output.buffer()?, self.output.buffer_mut()?, self.next as u32)
                 .map_err(driver_error)
         })();
         scope.record(&result);
@@ -155,10 +133,7 @@ impl<'ctx> PackedDown<'ctx> {
         execute: impl FnOnce(&DeviceBuffer<'ctx>) -> Result<T>,
     ) -> Result<T> {
         scope.check()?;
-        if self.next != K
-            || !Rc::ptr_eq(&self.epoch, &scope.epoch)
-            || !std::ptr::eq(self.context, scope.context)
-        {
+        if self.next != K || !Rc::ptr_eq(&self.epoch, &scope.epoch) || !std::ptr::eq(self.context, scope.context) {
             return Err(Error::IdentityMismatch);
         }
         let result = execute(self.output.buffer()?);
@@ -201,12 +176,7 @@ impl<'ctx> PackedDown<'ctx> {
         let mut output = scope.allocate(N * 4)?;
         let result = scope
             .context
-            .moe_combine_f64(
-                self.output.buffer()?,
-                weights,
-                scaled.output.buffer()?,
-                output.buffer_mut()?,
-            )
+            .moe_combine_f64(self.output.buffer()?, weights, scaled.output.buffer()?, output.buffer_mut()?)
             .map_err(driver_error)
             .and_then(|()| download_f32(output.buffer()?, N));
         scope.record(&result);

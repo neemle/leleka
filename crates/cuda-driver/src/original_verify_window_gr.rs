@@ -73,8 +73,8 @@ pub(crate) static GR_FUSED: AssetSpec = AssetSpec {
     name: "mtp_original_full_fused_gr.ptx",
     ptx: include_bytes!("mtp_original_full_fused_gr.ptx"),
     sha: [
-        172, 84, 0, 167, 151, 43, 63, 36, 38, 72, 194, 222, 113, 239, 79, 23, 132, 102, 211, 139, 19, 146, 168, 58, 149,
-        145, 179, 178, 78, 146, 197, 155,
+        172, 84, 0, 167, 151, 43, 63, 36, 38, 72, 194, 222, 113, 239, 79, 23, 132, 102, 211, 139, 19, 146, 168, 58,
+        149, 145, 179, 178, 78, 146, 197, 155,
     ],
     entries: &[E_NORM, E_SPLIT, E_STAGED, E_UP, E_DOWN1280, E_DOWN2560],
     unsealed: "Original verifier asset unsealed: mtp_original_full_fused_gr.ptx (fused hc read)",
@@ -83,8 +83,8 @@ pub(crate) static GR_NORM: AssetSpec = AssetSpec {
     name: "mtp_original_full_gr_norm.ptx",
     ptx: include_bytes!("mtp_original_full_gr_norm.ptx"),
     sha: [
-        6, 214, 23, 123, 72, 44, 182, 116, 19, 198, 89, 106, 2, 145, 180, 218, 177, 133, 3, 50, 22,
-        74, 146, 18, 175, 246, 123, 158, 253, 242, 17, 32,
+        6, 214, 23, 123, 72, 44, 182, 116, 19, 198, 89, 106, 2, 145, 180, 218, 177, 133, 3, 50, 22, 74, 146, 18, 175,
+        246, 123, 158, 253, 242, 17, 32,
     ],
     entries: &["mtp_full_gr_norm"],
     unsealed: "Original verifier asset unsealed: mtp_original_full_gr_norm.ptx (native weighted RMS norm)",
@@ -93,8 +93,8 @@ pub(crate) static GR_POST: AssetSpec = AssetSpec {
     name: "mtp_original_full_gr_post.ptx",
     ptx: include_bytes!("mtp_original_full_gr_post.ptx"),
     sha: [
-        155, 71, 156, 15, 65, 42, 224, 7, 115, 129, 92, 154, 109, 137, 215, 244, 195, 247, 169, 240,
-        246, 145, 135, 109, 232, 5, 235, 56, 23, 141, 151, 144,
+        155, 71, 156, 15, 65, 42, 224, 7, 115, 129, 92, 154, 109, 137, 215, 244, 195, 247, 169, 240, 246, 145, 135,
+        109, 232, 5, 235, 56, 23, 141, 151, 144,
     ],
     entries: &["mtp_full_down_silu", "mtp_full_pre_final", "mtp_full_native_write"],
     unsealed: "Original verifier asset unsealed: mtp_original_full_gr_post.ptx (native hc silu / gate / write)",
@@ -103,8 +103,8 @@ pub(crate) static PLE_BATCH: AssetSpec = AssetSpec {
     name: "ple_native_batch.ptx",
     ptx: concat!(include_str!("ple_native_batch.ptx"), "\0").as_bytes(),
     sha: [
-        95, 165, 201, 48, 244, 12, 180, 157, 158, 121, 163, 94, 25, 17, 198, 133, 129, 249, 44, 9,
-        119, 80, 239, 242, 140, 36, 94, 40, 112, 150, 74, 64,
+        95, 165, 201, 48, 244, 12, 180, 157, 158, 121, 163, 94, 25, 17, 198, 133, 129, 249, 44, 9, 119, 80, 239, 242,
+        140, 36, 94, 40, 112, 150, 74, 64,
     ],
     entries: &["ple_gate", "ple_rms", "ple_broadcast", "ple_conv", "ple_history"],
     unsealed: "Original verifier asset unsealed: ple_native_batch.ptx (native PLE post-ops)",
@@ -307,34 +307,34 @@ mod assets_fn;
 #[allow(unused_imports)]
 pub(crate) use assets_fn::assets;
 #[allow(unused_imports)]
-pub(crate) use assets_fn::shared_attributes;
-#[allow(unused_imports)]
-pub(crate) use assets_fn::tiled_down_geometry;
-#[allow(unused_imports)]
 use assets_fn::check_geometry;
 #[allow(unused_imports)]
 use assets_fn::check_rows;
 #[allow(unused_imports)]
-use assets_fn::row_span;
-#[allow(unused_imports)]
-use assets_fn::refuse;
+use assets_fn::chunk_words;
 #[allow(unused_imports)]
 use assets_fn::multi_words;
 #[allow(unused_imports)]
-use assets_fn::chunk_words;
+use assets_fn::refuse;
+#[allow(unused_imports)]
+use assets_fn::row_span;
+#[allow(unused_imports)]
+pub(crate) use assets_fn::shared_attributes;
+#[allow(unused_imports)]
+pub(crate) use assets_fn::tiled_down_geometry;
 #[path = "original_verify_window_gr/plan_hc_read_fn.rs"]
 mod plan_hc_read_fn;
 #[allow(unused_imports)]
-pub(crate) use plan_hc_read_fn::plan_hc_read;
-#[allow(unused_imports)]
-use plan_hc_read_fn::write_row;
-#[allow(unused_imports)]
 pub(crate) use plan_hc_read_fn::plan_final_write;
 #[allow(unused_imports)]
+pub(crate) use plan_hc_read_fn::plan_hc_read;
+#[allow(unused_imports)]
 pub(crate) use plan_hc_read_fn::plan_head_mix;
+#[allow(unused_imports)]
+use plan_hc_read_fn::write_row;
 #[path = "original_verify_window_gr/plan_ple_row_fn.rs"]
 mod plan_ple_row_fn;
 #[allow(unused_imports)]
-pub(crate) use plan_ple_row_fn::plan_ple_row;
-#[allow(unused_imports)]
 pub(crate) use plan_ple_row_fn::plan_ple_layer1;
+#[allow(unused_imports)]
+pub(crate) use plan_ple_row_fn::plan_ple_row;

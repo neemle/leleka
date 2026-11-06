@@ -20,21 +20,14 @@ impl OriginalResidentOptions {
     /// the genuine operator policy/profile, not inferred from arbitrary bytes.
     pub fn from_environment() -> Self {
         let mut s = Self::default();
-        s.partial_pin = std::env::var("STRATA_PARTIAL_PIN")
-            .ok()
-            .is_some_and(|v| atoi(&v) != 0);
-        s.partial_pin_cap =
-            abi::partial_pin_cap(std::env::var("STRATA_PARTIAL_PIN_GIB").ok().as_deref());
+        s.partial_pin = std::env::var("STRATA_PARTIAL_PIN").ok().is_some_and(|v| atoi(&v) != 0);
+        s.partial_pin_cap = abi::partial_pin_cap(std::env::var("STRATA_PARTIAL_PIN_GIB").ok().as_deref());
         s
     }
 }
 pub(super) fn atoi(v: &str) -> i32 {
     let b = v.trim_start();
-    let (sign, b) = if let Some(b) = b.strip_prefix('-') {
-        (-1, b)
-    } else {
-        (1, b.strip_prefix('+').unwrap_or(b))
-    };
+    let (sign, b) = if let Some(b) = b.strip_prefix('-') { (-1, b) } else { (1, b.strip_prefix('+').unwrap_or(b)) };
     let mut n = 0i32;
     for c in b.bytes() {
         if !c.is_ascii_digit() {
@@ -71,39 +64,19 @@ impl OriginalFileSourceBlob<'_, '_> {
     }
     pub fn role_bytes(&self) -> Result<[usize; 3]> {
         let mut out = [0; 3];
-        for (i, r) in [
-            LayerRole::FfnGateExperts,
-            LayerRole::FfnUpExperts,
-            LayerRole::FfnDownExperts,
-        ]
-        .into_iter()
-        .enumerate()
+        for (i, r) in
+            [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts].into_iter().enumerate()
         {
-            out[i] = self
-                .source
-                .lease
-                .member(self.layer as u8, r)
-                .map_err(|_| Error::InvalidSize)?
-                .expert_bytes();
+            out[i] = self.source.lease.member(self.layer as u8, r).map_err(|_| Error::InvalidSize)?.expert_bytes();
         }
         Ok(out)
     }
     pub fn role_kinds(&self) -> Result<[u32; 3]> {
         let mut out = [0; 3];
-        for (i, r) in [
-            LayerRole::FfnGateExperts,
-            LayerRole::FfnUpExperts,
-            LayerRole::FfnDownExperts,
-        ]
-        .into_iter()
-        .enumerate()
+        for (i, r) in
+            [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts].into_iter().enumerate()
         {
-            out[i] = self
-                .source
-                .lease
-                .member(self.layer as u8, r)
-                .map_err(|_| Error::InvalidSize)?
-                .raw_kind();
+            out[i] = self.source.lease.member(self.layer as u8, r).map_err(|_| Error::InvalidSize)?.raw_kind();
         }
         Ok(out)
     }
@@ -113,11 +86,7 @@ impl OriginalFileSourceBlob<'_, '_> {
         if second.checked_add(n[2]) != Some(self.bytes.len()) {
             return Err(Error::InvalidSize);
         }
-        Ok([
-            &self.bytes[..n[0]],
-            &self.bytes[n[0]..second],
-            &self.bytes[second..],
-        ])
+        Ok([&self.bytes[..n[0]], &self.bytes[n[0]..second], &self.bytes[second..]])
     }
     pub fn pinned(&self) -> bool {
         self.alias.is_some()
@@ -147,18 +116,9 @@ impl<'ctx> Context<'ctx> {
         let mut layer_bytes = [0usize; LAYERS];
         let mut maximum = 0usize;
         for (l, n) in layer_bytes.iter_mut().enumerate() {
-            for role in [
-                LayerRole::FfnGateExperts,
-                LayerRole::FfnUpExperts,
-                LayerRole::FfnDownExperts,
-            ] {
+            for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
                 *n = (*n)
-                    .checked_add(
-                        lease
-                            .member(l as u8, role)
-                            .map_err(|_| Error::InvalidSize)?
-                            .expert_bytes(),
-                    )
+                    .checked_add(lease.member(l as u8, role).map_err(|_| Error::InvalidSize)?.expert_bytes())
                     .ok_or(Error::InvalidSize)?;
             }
             maximum = maximum.max(*n);

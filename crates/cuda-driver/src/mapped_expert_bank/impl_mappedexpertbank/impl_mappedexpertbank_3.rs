@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MappedExpertBank<'ctx> {
     pub(in super::super) fn retain_uncertain(&mut self) {
         self.context.poisoned.set(true);

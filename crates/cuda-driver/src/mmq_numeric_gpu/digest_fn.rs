@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn digest(bytes: &[u8]) -> String {
     use std::fmt::Write;
     let mut out = String::with_capacity(64);
@@ -14,12 +13,7 @@ pub(super) fn digest(bytes: &[u8]) -> String {
 }
 pub(super) fn hex(value: &str) {
     assert_eq!(value.len(), 64, "SHA256 length");
-    assert!(
-        value
-            .bytes()
-            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)),
-        "SHA256 encoding"
-    );
+    assert!(value.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)), "SHA256 encoding");
 }
 pub(super) fn read_regular(path: &Path, limit: usize) -> Vec<u8> {
     let mut file = OpenOptions::new()
@@ -28,20 +22,11 @@ pub(super) fn read_regular(path: &Path, limit: usize) -> Vec<u8> {
         .open(path)
         .expect("open pinned regular file");
     let before = file.metadata().unwrap();
-    assert!(
-        before.is_file() && before.len() <= limit as u64,
-        "bounded regular fixture"
-    );
+    assert!(before.is_file() && before.len() <= limit as u64, "bounded regular fixture");
     let mut bytes = Vec::new();
-    file.by_ref()
-        .take(limit as u64 + 1)
-        .read_to_end(&mut bytes)
-        .unwrap();
+    file.by_ref().take(limit as u64 + 1).read_to_end(&mut bytes).unwrap();
     let after = file.metadata().unwrap();
-    assert_eq!(
-        (before.dev(), before.ino(), before.len()),
-        (after.dev(), after.ino(), after.len())
-    );
+    assert_eq!((before.dev(), before.ino(), before.len()), (after.dev(), after.ino(), after.len()));
     assert_eq!(bytes.len() as u64, before.len(), "fixture changed length");
     bytes
 }
@@ -49,11 +34,7 @@ impl Receipt {
     pub(super) fn load(root: PathBuf, expected: &str) -> Self {
         hex(expected);
         assert!(root.is_absolute());
-        assert_eq!(
-            root.canonicalize().unwrap(),
-            root,
-            "canonical fixture directory"
-        );
+        assert_eq!(root.canonicalize().unwrap(), root, "canonical fixture directory");
         let bytes = read_regular(&root.join("ROOT-REFERENCE.tsv"), 64 * 1024);
         assert_eq!(digest(&bytes), expected, "ROOT manifest pin");
         let text = std::str::from_utf8(&bytes).unwrap();
@@ -63,24 +44,12 @@ impl Receipt {
             let fields: Vec<_> = line.split('\t').collect();
             match fields.as_slice() {
                 ["file", name, length, sha] => {
-                    assert!(
-                        Path::new(name)
-                            .components()
-                            .all(|c| matches!(c, Component::Normal(_)))
-                    );
+                    assert!(Path::new(name).components().all(|c| matches!(c, Component::Normal(_))));
                     hex(sha);
                     let bytes: usize = length.parse().unwrap();
                     assert!(bytes > 0 && bytes <= 64 * 1024 * 1024);
                     assert!(
-                        files
-                            .insert(
-                                (*name).to_owned(),
-                                Pin {
-                                    bytes,
-                                    sha: (*sha).to_owned()
-                                }
-                            )
-                            .is_none(),
+                        files.insert((*name).to_owned(), Pin { bytes, sha: (*sha).to_owned() }).is_none(),
                         "duplicate file"
                     );
                 }
@@ -99,11 +68,7 @@ impl Receipt {
             ("profile", "sm120-fastmath-adaptive-original-first"),
             ("cases", "12"),
         ] {
-            assert_eq!(
-                headers.get(key).copied(),
-                Some(value),
-                "ROOT provenance {key}"
-            );
+            assert_eq!(headers.get(key).copied(), Some(value), "ROOT provenance {key}");
         }
         let mut allowed = vec![
             "COMPLETE.json".to_owned(),
@@ -118,19 +83,12 @@ impl Receipt {
             }
         }
         allowed.sort();
-        assert_eq!(
-            files.keys().cloned().collect::<Vec<_>>(),
-            allowed,
-            "exact 87 pinned files"
-        );
+        assert_eq!(files.keys().cloned().collect::<Vec<_>>(), allowed, "exact 87 pinned files");
         let receipt = Self { root, files };
         for name in receipt.files.keys() {
             let _ = receipt.read(name);
         }
-        assert_eq!(
-            digest(&receipt.read("ORACLE-SOURCE-MANIFEST.json")),
-            SOURCE_SHA
-        );
+        assert_eq!(digest(&receipt.read("ORACLE-SOURCE-MANIFEST.json")), SOURCE_SHA);
         assert!(receipt.read("original_mmq_oracle").starts_with(b"\x7fELF"));
         let complete = String::from_utf8(receipt.read("COMPLETE.json")).unwrap();
         for (key, value) in [
@@ -158,14 +116,7 @@ impl Receipt {
 pub(super) fn field<'a>(json: &'a str, key: &str) -> &'a str {
     let needle = format!("\"{key}\":");
     assert_eq!(json.matches(&needle).count(), 1, "unique metadata key");
-    json.split_once(&needle)
-        .unwrap()
-        .1
-        .trim_start()
-        .split([',', '}'])
-        .next()
-        .unwrap()
-        .trim()
+    json.split_once(&needle).unwrap().1.trim_start().split([',', '}']).next().unwrap().trim()
 }
 pub(super) fn integer(json: &str, key: &str) -> usize {
     field(json, key).parse().unwrap()
@@ -173,10 +124,7 @@ pub(super) fn integer(json: &str, key: &str) -> usize {
 pub(super) fn finite(bytes: &[u8]) {
     let (words, tail) = bytes.as_chunks::<4>();
     assert!(tail.is_empty());
-    assert!(
-        words.iter().all(|v| f32::from_le_bytes(*v).is_finite()),
-        "full finite reference"
-    );
+    assert!(words.iter().all(|v| f32::from_le_bytes(*v).is_finite()), "full finite reference");
 }
 pub(super) fn compare(values: &[f32], reference: &[u8], label: &str) {
     let (words, tail) = reference.as_chunks::<4>();
@@ -184,10 +132,6 @@ pub(super) fn compare(values: &[f32], reference: &[u8], label: &str) {
     assert_eq!(values.len(), words.len());
     for (index, (actual, expected)) in values.iter().zip(words).enumerate() {
         assert!(actual.is_finite());
-        assert_eq!(
-            actual.to_bits(),
-            u32::from_le_bytes(*expected),
-            "{label} word {index}"
-        );
+        assert_eq!(actual.to_bits(), u32::from_le_bytes(*expected), "{label} word {index}");
     }
 }

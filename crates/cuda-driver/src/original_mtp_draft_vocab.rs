@@ -105,12 +105,7 @@ pub(crate) enum Selection {
     /// The selected file does not exist: use `rt/draft_vocab.bin` and say so.
     Fallback { requested: String },
     /// A checked subset file.
-    Verified {
-        label: &'static str,
-        path: PathBuf,
-        sha256: &'static str,
-        bytes: Vec<u8>,
-    },
+    Verified { label: &'static str, path: PathBuf, sha256: &'static str, bytes: Vec<u8> },
 }
 
 pub(crate) fn hex(digest: &[u8]) -> String {
@@ -127,11 +122,7 @@ pub(crate) fn select(directory: &Path, setting: &Setting) -> Result<Selection, R
 }
 
 /// [`select`] over an explicit table (the unit tests install digests of synthetic files).
-pub(crate) fn select_in(
-    directory: &Path,
-    setting: &Setting,
-    table: &[KnownSubset],
-) -> Result<Selection, RtError> {
+pub(crate) fn select_in(directory: &Path, setting: &Setting, table: &[KnownSubset]) -> Result<Selection, RtError> {
     let (path, wanted) = match setting {
         Setting::Default => return Ok(Selection::Default),
         Setting::Named(index) => (directory.join(table[*index].file), Some(*index)),
@@ -144,10 +135,7 @@ pub(crate) fn select_in(
             return Ok(Selection::Fallback { requested });
         }
         Err(error) => {
-            return Err(refuse(
-                &path,
-                &format!("cannot be inspected ({})", error.kind()),
-            ));
+            return Err(refuse(&path, &format!("cannot be inspected ({})", error.kind())));
         }
     };
     if metadata.file_type().is_symlink() || !metadata.is_file() {
@@ -161,15 +149,10 @@ pub(crate) fn select_in(
         return Err(RtError::DraftVocabTooLarge);
     }
     let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(length as usize)
-        .map_err(|_| RtError::Host)?;
+    bytes.try_reserve_exact(length as usize).map_err(|_| RtError::Host)?;
     let mut file = fs::File::open(&path).map_err(|_| refuse(&path, "cannot be opened"))?;
     // one bounded read: a file that grew since the lstat is cut at `length + 1` and refused below
-    file.by_ref()
-        .take(length + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| refuse(&path, "cannot be read"))?;
+    file.by_ref().take(length + 1).read_to_end(&mut bytes).map_err(|_| refuse(&path, "cannot be read"))?;
     if bytes.len() as u64 != length {
         return Err(refuse(&path, "changed while it was read"));
     }
@@ -184,10 +167,7 @@ pub(crate) fn select_in(
             &format!(
                 "has sha256 {actual}, which is {}; refused",
                 match wanted {
-                    Some(index) => format!(
-                        "not the recorded {} subset {}",
-                        table[index].name, table[index].sha256
-                    ),
+                    Some(index) => format!("not the recorded {} subset {}", table[index].name, table[index].sha256),
                     None => "none of the recorded subsets (default, en, cyrillic, fr)".to_string(),
                 }
             ),
@@ -197,21 +177,11 @@ pub(crate) fn select_in(
         // unreachable with a matching digest; kept so a wrong table row cannot pass silently
         return Err(refuse(&path, "does not hold the recorded number of ids"));
     }
-    Ok(Selection::Verified {
-        label: known.name,
-        path,
-        sha256: known.sha256,
-        bytes,
-    })
+    Ok(Selection::Verified { label: known.name, path, sha256: known.sha256, bytes })
 }
 
 pub(crate) fn ids_of(bytes: &[u8]) -> Vec<i32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| i32::from_le_bytes(*b))
-        .collect()
+    bytes.as_chunks::<4>().0.iter().map(|b| i32::from_le_bytes(*b)).collect()
 }
 
 /// The subset the draft head binds, or `None` to take the default file's own reading.
@@ -238,15 +208,10 @@ pub(crate) fn probe_bytes(directory: &Path, selection: &Selection) -> Option<u64
 pub(crate) fn describe(selection: &Selection) -> Option<String> {
     match selection {
         Selection::Default => None,
-        Selection::Fallback { requested } => Some(format!(
-            "leleka-serve draft-vocab: {ENV} file {requested} not found, FALLBACK to rt/draft_vocab.bin"
-        )),
-        Selection::Verified {
-            label,
-            path,
-            sha256,
-            bytes,
-        } => Some(format!(
+        Selection::Fallback { requested } => {
+            Some(format!("leleka-serve draft-vocab: {ENV} file {requested} not found, FALLBACK to rt/draft_vocab.bin"))
+        }
+        Selection::Verified { label, path, sha256, bytes } => Some(format!(
             "leleka-serve draft-vocab: {ENV} subset={label} ids={} sha256={sha256} file={}",
             bytes.len() / 4,
             path.display()

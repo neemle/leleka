@@ -74,7 +74,10 @@ fn selection_follows_the_original_decision_tree() {
 
 #[test]
 fn switches_read_the_original_environment_forms() {
-    assert_eq!(SelectSwitches::from_values(Some("1"), None), SelectSwitches { qsa_warp_arm: true, prompt_attn_v1: false });
+    assert_eq!(
+        SelectSwitches::from_values(Some("1"), None),
+        SelectSwitches { qsa_warp_arm: true, prompt_attn_v1: false }
+    );
     assert!(SelectSwitches::from_values(Some("attn"), None).qsa_warp_arm);
     assert!(!SelectSwitches::from_values(Some("0"), None).qsa_warp_arm);
     assert!(!SelectSwitches::from_values(Some(""), None).qsa_warp_arm);

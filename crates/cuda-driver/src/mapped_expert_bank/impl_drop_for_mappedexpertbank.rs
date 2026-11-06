@@ -10,9 +10,7 @@ impl Drop for MappedExpertBank<'_> {
 }
 impl<'ctx> PendingMappedExpertCopy<'ctx> {
     pub fn destination_bytes(&self) -> usize {
-        self.destinations
-            .as_ref()
-            .map_or(0, |b| b.iter().map(DeviceBuffer::len).sum())
+        self.destinations.as_ref().map_or(0, |b| b.iter().map(DeviceBuffer::len).sum())
     }
     pub(super) fn observe(&mut self, wait: bool) -> Result<bool> {
         if self.complete {
@@ -32,8 +30,7 @@ impl<'ctx> PendingMappedExpertCopy<'ctx> {
         };
         let api = bank.api.as_ref().ok_or(Error::ContextPoisoned)?;
         let result = if wait {
-            api.wait(self.event.ok_or(Error::ContextPoisoned)?)
-                .map(|()| true)
+            api.wait(self.event.ok_or(Error::ContextPoisoned)?).map(|()| true)
         } else {
             api.query(self.event.ok_or(Error::ContextPoisoned)?)
         };
@@ -115,11 +112,7 @@ impl<'ctx> PendingMappedExpertCopy<'ctx> {
             return Err(primary);
         }
         let bank = self.bank.as_ref().ok_or(Error::ContextPoisoned)?;
-        let scratch = MappedExpertCopyScratch {
-            context: bank.context,
-            tables,
-            arguments,
-        };
+        let scratch = MappedExpertCopyScratch { context: bank.context, tables, arguments };
         drop(self.spans.take());
         Ok(MappedExpertCopyCompletion {
             destinations: self.destinations.take().ok_or(Error::ContextPoisoned)?,
@@ -146,23 +139,15 @@ impl Drop for PendingMappedExpertCopy<'_> {
 impl Context<'_> {
     pub fn mapped_expert_copy_scratch<'ctx>(&'ctx self) -> Result<MappedExpertCopyScratch<'ctx>> {
         let mut tables = Vec::new();
-        tables
-            .try_reserve_exact(6)
-            .map_err(|_| Error::HostAllocation)?;
+        tables.try_reserve_exact(6).map_err(|_| Error::HostAllocation)?;
         let mut arguments = Vec::new();
-        arguments
-            .try_reserve_exact(3)
-            .map_err(|_| Error::HostAllocation)?;
+        arguments.try_reserve_exact(3).map_err(|_| Error::HostAllocation)?;
         arguments.resize(3, api::MappedCopyArguments::default());
         for _ in 0..3 {
             tables.push(self.allocate(8)?);
             tables.push(self.allocate(4)?);
         }
-        Ok(MappedExpertCopyScratch {
-            context: self,
-            tables,
-            arguments,
-        })
+        Ok(MappedExpertCopyScratch { context: self, tables, arguments })
     }
 }
 impl MappedExpertCopyScratch<'_> {

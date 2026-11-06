@@ -5,13 +5,13 @@ use super::*;
 
 pub(super) fn allocate_qk_slot<'ctx>(context: &'ctx Context<'ctx>) -> Result<DeviceBuffer<'ctx>> {
     let required = QK_BYTES.checked_add(QK_RESERVE).ok_or(Error::Overflow)?;
-    if context.allocated_bytes().checked_add(required)
-        .is_none_or(|total| total > context.budget_bytes())
-    {
+    if context.allocated_bytes().checked_add(required).is_none_or(|total| total > context.budget_bytes()) {
         return Err(Error::InputAllocation);
     }
     let (free, _) = context.memory_info().map_err(driver_error)?;
-    if free < required { return Err(Error::InputAllocation); }
+    if free < required {
+        return Err(Error::InputAllocation);
+    }
     let mut buffer = allocate(context, CHANNELS)?;
     if let Err(primary) = buffer.copy_from(&[0u8; QK_BYTES]).map_err(driver_error) {
         let _ = buffer.release();
@@ -20,7 +20,10 @@ pub(super) fn allocate_qk_slot<'ctx>(context: &'ctx Context<'ctx>) -> Result<Dev
     Ok(buffer)
 }
 pub(super) fn normalize_retained_qk(
-    context: &Context<'_>, h: &DeviceBuffer<'_>, output: &mut DeviceBuffer<'_>, epsilon: f32,
+    context: &Context<'_>,
+    h: &DeviceBuffer<'_>,
+    output: &mut DeviceBuffer<'_>,
+    epsilon: f32,
 ) -> Result<Box<[f32]>> {
     if h.len() != QK_BYTES || output.len() != QK_BYTES {
         return Err(Error::InvalidDimension);
@@ -36,25 +39,42 @@ impl<'ctx> QkScratch<'ctx> {
         slot.as_ref().map(DeviceBuffer::len).ok_or(Error::IdentityMismatch)
     }
     pub(in crate::qwen_forward) fn new(
-        binding: BindingIdentity, context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>,
+        binding: BindingIdentity,
+        context: &'ctx Context<'ctx>,
+        failed: Rc<Cell<bool>>,
     ) -> Result<Self> {
-        if failed.get() { return Err(Error::CudaExecution); }
+        if failed.get() {
+            return Err(Error::CudaExecution);
+        }
         let buffer = allocate_qk_slot(context).inspect_err(|error| {
-            if *error == Error::CudaExecution { failed.set(true); }
+            if *error == Error::CudaExecution {
+                failed.set(true);
+            }
         })?;
         Ok(Self { context, binding, failed, buffer: RefCell::new(Some(buffer)) })
     }
-    pub(super) fn validate(&self, context: &Context<'_>, binding: &BindingIdentity, failed: &Rc<Cell<bool>>) -> Result<()> {
-        if self.failed.get() { return Err(Error::CudaExecution); }
-        if !std::ptr::eq(self.context, context) || !self.binding.matches(binding)
-            || !Rc::ptr_eq(&self.failed, failed)
-        { return Err(Error::IdentityMismatch); }
+    pub(super) fn validate(
+        &self,
+        context: &Context<'_>,
+        binding: &BindingIdentity,
+        failed: &Rc<Cell<bool>>,
+    ) -> Result<()> {
+        if self.failed.get() {
+            return Err(Error::CudaExecution);
+        }
+        if !std::ptr::eq(self.context, context) || !self.binding.matches(binding) || !Rc::ptr_eq(&self.failed, failed) {
+            return Err(Error::IdentityMismatch);
+        }
         Ok(())
     }
-    pub(super) fn take(&self, context: &Context<'_>, binding: &BindingIdentity, failed: &Rc<Cell<bool>>) -> Result<DeviceBuffer<'ctx>> {
+    pub(super) fn take(
+        &self,
+        context: &Context<'_>,
+        binding: &BindingIdentity,
+        failed: &Rc<Cell<bool>>,
+    ) -> Result<DeviceBuffer<'ctx>> {
         self.validate(context, binding, failed)?;
-        self.buffer.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?
-            .take().ok_or(Error::IdentityMismatch)
+        self.buffer.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.take().ok_or(Error::IdentityMismatch)
     }
     pub(super) fn put(&self, buffer: DeviceBuffer<'ctx>) -> Result<()> {
         // The private caller returns the SAME actual allocation after a
@@ -81,9 +101,10 @@ impl<'ctx> QkScratch<'ctx> {
             }
         };
         let primary = slot.failed.get().then_some(Error::CudaExecution);
-        let cleanup = slot.buffer.into_inner().ok_or(Error::IdentityMismatch)?
-            .release().map_err(driver_error);
-        if cleanup.is_err() { slot.failed.set(true); }
+        let cleanup = slot.buffer.into_inner().ok_or(Error::IdentityMismatch)?.release().map_err(driver_error);
+        if cleanup.is_err() {
+            slot.failed.set(true);
+        }
         primary.map_or(cleanup, Err)
     }
 }

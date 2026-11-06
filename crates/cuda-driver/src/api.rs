@@ -16,17 +16,9 @@ pub(crate) struct MappedCopyArguments {
     pub(crate) words: i64,
 }
 
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod enabled;
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use enabled::AsyncApi;
 
 #[cfg(not(all(
@@ -36,11 +28,7 @@ pub(crate) use enabled::AsyncApi;
 )))]
 pub(crate) struct AsyncApi;
 
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use enabled::{MappedApi, page_size};
 #[cfg(not(all(
     feature = "cuda-driver",

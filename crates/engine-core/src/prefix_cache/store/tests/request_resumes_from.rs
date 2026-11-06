@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn a_request_resumes_from_the_deepest_node_of_any_session() {
     let mut s = store(10_000);
@@ -116,7 +115,11 @@ fn a_checkpoint_between_two_grid_points_is_matched_exactly_and_supersedes_the_on
     put(&mut s, &a, 4, true);
     assert_eq!(put_tail(&mut s, &a, 4 * G + 3), Consider::Exists);
     assert_eq!(s.longest_match(&a, a.len()).unwrap().tokens, 4 * G + 3);
-    assert_eq!(s.longest_match(&a, 4 * G + 2).unwrap().tokens, 4 * G, "the older tails are gone, the grid nodes remain");
+    assert_eq!(
+        s.longest_match(&a, 4 * G + 2).unwrap().tokens,
+        4 * G,
+        "the older tails are gone, the grid nodes remain"
+    );
     // summaries and router queries only know grid nodes
     assert!(s.heads().iter().all(|h| h.1 % G == 0));
     assert_eq!(s.heads_by_value().len(), s.heads().len());
@@ -181,7 +184,12 @@ fn a_session_is_kept_for_the_retention_time_and_dropped_after_it() {
 
 #[test]
 fn retention_zero_never_expires() {
-    let mut s = PrefixStore::<Payload, Payload>::new(StoreConfig { block_tokens: G, budget_bytes: 100_000, max_nodes: 64, policy: PolicyParams { retention_ms: 0, ..PolicyParams::default() } });
+    let mut s = PrefixStore::<Payload, Payload>::new(StoreConfig {
+        block_tokens: G,
+        budget_bytes: 100_000,
+        max_nodes: 64,
+        policy: PolicyParams { retention_ms: 0, ..PolicyParams::default() },
+    });
     let a = tokens(1, 0, 2);
     put(&mut s, &a, 2, true);
     s.set_now(1_000_000 * MINUTE);

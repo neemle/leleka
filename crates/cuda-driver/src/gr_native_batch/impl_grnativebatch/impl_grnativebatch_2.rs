@@ -3,15 +3,12 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> GrNativeBatch<'ctx> {
     pub fn prompt_device_bytes(tokens: usize) -> Result<usize> {
         if !(1..=8192).contains(&tokens) {
             return Err(Error::InvalidQwenShape);
         }
-        BYTES.iter().try_fold(0usize, |sum, n| {
-            sum.checked_add(n * tokens).ok_or(Error::BudgetExceeded)
-        })
+        BYTES.iter().try_fold(0usize, |sum, n| sum.checked_add(n * tokens).ok_or(Error::BudgetExceeded))
     }
     pub(in super::super) fn new(
         context: &'ctx Context<'ctx>,
@@ -41,14 +38,9 @@ impl<'ctx> GrNativeBatch<'ctx> {
         if context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        let bank = BYTES.iter().try_fold(0usize, |n, x| {
-            n.checked_add(x * tokens).ok_or(Error::BudgetExceeded)
-        })?;
+        let bank = BYTES.iter().try_fold(0usize, |n, x| n.checked_add(x * tokens).ok_or(Error::BudgetExceeded))?;
         let required = bank.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
-        if context
-            .allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|n| n > context.budget_bytes())
+        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget_bytes())
             || context.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
@@ -81,10 +73,7 @@ impl<'ctx> GrNativeBatch<'ctx> {
             if context.memory_info()?.0 < RESERVE {
                 return Err(Error::BudgetExceeded);
             }
-            owner.buffers[0]
-                .as_mut()
-                .ok_or(Error::ContextPoisoned)?
-                .copy_from_owned(encode(streams)?)?;
+            owner.buffers[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_owned(encode(streams)?)?;
             Ok(())
         })();
         if let Err(primary) = attempted {
@@ -103,10 +92,7 @@ impl<'ctx> GrNativeBatch<'ctx> {
         if self.is_failed() {
             return Err(Error::ContextPoisoned);
         }
-        self.buffers
-            .get(i)
-            .and_then(Option::as_ref)
-            .ok_or(Error::ContextPoisoned)
+        self.buffers.get(i).and_then(Option::as_ref).ok_or(Error::ContextPoisoned)
     }
     pub(in super::super) fn handle(&self, i: usize) -> Result<ffi::BufferHandle> {
         let b = self.buffer(i)?;
@@ -129,11 +115,7 @@ impl<'ctx> GrNativeBatch<'ctx> {
             let b = b.as_ref().ok_or(Error::ContextPoisoned)?;
             let h = self.handle(i)?;
             for prior in self.buffers[..i].iter().flatten() {
-                if h.overlaps(
-                    b.bytes,
-                    prior.handle.ok_or(Error::ContextPoisoned)?,
-                    prior.bytes,
-                ) {
+                if h.overlaps(b.bytes, prior.handle.ok_or(Error::ContextPoisoned)?, prior.bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
@@ -149,11 +131,7 @@ impl<'ctx> GrNativeBatch<'ctx> {
         Ok(())
     }
     pub(in super::super) fn low(&self, slot: usize) -> Result<A> {
-        if self.profile == GrNativeProfile::HighOnly {
-            Ok(A::NullAddress)
-        } else {
-            Ok(A::Address(self.handle(slot)?))
-        }
+        if self.profile == GrNativeProfile::HighOnly { Ok(A::NullAddress) } else { Ok(A::Address(self.handle(slot)?)) }
     }
     pub(in super::super) fn args(values: Vec<A>) -> KernelArguments {
         KernelArguments::new(values)
@@ -192,27 +170,9 @@ impl<'ctx> GrNativeBatch<'ctx> {
         beta0: &f32,
         beta1: &f32,
     ) -> Result<()> {
-        blas.gemm_bf16(
-            self.handle(input)?,
-            weight,
-            self.handle(output)?,
-            self.tokens as i32,
-            n,
-            k,
-            alpha,
-            beta0,
-        )?;
+        blas.gemm_bf16(self.handle(input)?, weight, self.handle(output)?, self.tokens as i32, n, k, alpha, beta0)?;
         if self.profile == GrNativeProfile::HighAndLow {
-            blas.gemm_bf16(
-                self.handle(low)?,
-                weight,
-                self.handle(output)?,
-                self.tokens as i32,
-                n,
-                k,
-                alpha,
-                beta1,
-            )?;
+            blas.gemm_bf16(self.handle(low)?, weight, self.handle(output)?, self.tokens as i32, n, k, alpha, beta1)?;
         }
         Ok(())
     }

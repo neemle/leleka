@@ -74,11 +74,7 @@ pub(super) fn scenario_command(root: &std::path::Path, scenario: &str) -> Comman
     if scenario.starts_with("vector_") || scenario.starts_with("matvec_") {
         command.env("MOCK_CUDA_VECTOR", "1");
     }
-    let library = if scenario.starts_with("missing") {
-        scenario
-    } else {
-        "complete"
-    };
+    let library = if scenario.starts_with("missing") { scenario } else { "complete" };
     command.env("LD_LIBRARY_PATH", root.join(library));
     command
 }
@@ -89,15 +85,7 @@ pub(super) fn scenario_failure(scenario: &str) -> Option<&str> {
     if scenario.starts_with("matvec_") || scenario.starts_with("vector_") {
         return None;
     }
-    if [
-        "success",
-        "bounds",
-        "missing",
-        "wrong_pop",
-        "operation_wrong_pop",
-    ]
-    .contains(&scenario)
-    {
+    if ["success", "bounds", "missing", "wrong_pop", "operation_wrong_pop"].contains(&scenario) {
         return None;
     }
     Some(scenario)
@@ -117,9 +105,7 @@ pub(super) fn configure_faults(command: &mut Command, scenario: &str) {
     }
 }
 pub(super) fn bootstrap_load_failure(case: &str) {
-    let error = Driver::load()
-        .err()
-        .expect("missing ABI/init/version must fail");
+    let error = Driver::load().err().expect("missing ABI/init/version must fail");
     if case.starts_with("missing") {
         let symbol = case.strip_prefix("missing_").unwrap_or("cuMemcpyDtoH_v2");
         assert!(matches!(error,leleka_cuda_driver::Error::MissingSymbol(actual) if actual==symbol));
@@ -176,10 +162,7 @@ pub(super) fn bootstrap_create(device: &leleka_cuda_driver::Device<'_>, case: &s
     if case == "create" {
         assert!(!rows.iter().any(|row| row.stage == "destroy"));
     } else {
-        assert!(
-            rows.iter()
-                .any(|row| row.stage == "destroy" && row.code == 0)
-        );
+        assert!(rows.iter().any(|row| row.stage == "destroy" && row.code == 0));
     }
     true
 }
@@ -231,9 +214,5 @@ pub(super) fn bootstrap_buffer_bounds(
     let mut short = [0x99; 7];
     assert!(buffer.copy_to(&mut short).is_err());
     assert_eq!(short, [0x99; 7]);
-    assert_eq!(
-        trace().len(),
-        before,
-        "bounds reject before driver mutation"
-    );
+    assert_eq!(trace().len(), before, "bounds reject before driver mutation");
 }

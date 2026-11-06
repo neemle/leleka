@@ -11,11 +11,7 @@ impl<'ctx> RoutedWorkspaceOwner<'ctx> {
             let _ = workspace.close();
             return Err(Error::IdentityMismatch);
         }
-        Ok(Self {
-            context,
-            workspace: RefCell::new(Some(workspace)),
-            failed: Cell::new(false),
-        })
+        Ok(Self { context, workspace: RefCell::new(Some(workspace)), failed: Cell::new(false) })
     }
     pub(in crate::qwen_forward) fn matches_context(&self, context: &Context<'_>) -> bool {
         std::ptr::eq(self.context, context)
@@ -30,38 +26,25 @@ impl<'ctx> RoutedWorkspaceOwner<'ctx> {
         if self.is_failed() {
             return Err(Error::CudaExecution);
         }
-        let mut loan = self
-            .workspace
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)?;
+        let mut loan = self.workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         let workspace = loan.as_mut().ok_or(Error::IdentityMismatch)?;
         if workspace.is_failed() {
             self.failed.set(true);
             return Err(Error::CudaExecution);
         }
         let result = execute(workspace);
-        if workspace.is_failed()
-            || self.context.is_poisoned()
-            || matches!(result, Err(Error::CudaExecution))
-        {
+        if workspace.is_failed() || self.context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
             self.failed.set(true);
         }
         result
     }
     pub(in crate::qwen_forward) fn close(mut self) -> Result<()> {
-        let release = self
-            .workspace
-            .get_mut()
-            .take()
-            .map_or(Ok(()), |workspace| workspace.close().map_err(driver_error));
+        let release =
+            self.workspace.get_mut().take().map_or(Ok(()), |workspace| workspace.close().map_err(driver_error));
         if release.is_err() {
             self.failed.set(true);
         }
-        if self.is_failed() {
-            Err(Error::CudaExecution)
-        } else {
-            release
-        }
+        if self.is_failed() { Err(Error::CudaExecution) } else { release }
     }
 }
 impl Drop for RoutedWorkspaceOwner<'_> {
@@ -102,43 +85,29 @@ impl<'ctx> RoutedResidentOwner<'ctx> {
         if self.is_failed() {
             return Err(Error::CudaExecution);
         }
-        let mut loan = self
-            .workspace
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)?;
+        let mut loan = self.workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         let workspace = loan.as_mut().ok_or(Error::IdentityMismatch)?;
         if workspace.is_failed() {
             self.failed.set(true);
             return Err(Error::CudaExecution);
         }
         let result = execute(workspace);
-        if workspace.is_failed()
-            || self.context.is_poisoned()
-            || matches!(result, Err(Error::CudaExecution))
-        {
+        if workspace.is_failed() || self.context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
             self.failed.set(true);
         }
         #[cfg(test)]
         if result.is_ok() {
-            self.completions
-                .set(self.completions.get().saturating_add(1));
+            self.completions.set(self.completions.get().saturating_add(1));
         }
         result
     }
     pub(in crate::qwen_forward) fn close(mut self) -> Result<()> {
-        let release = self
-            .workspace
-            .get_mut()
-            .take()
-            .map_or(Ok(()), |workspace| workspace.close().map_err(driver_error));
+        let release =
+            self.workspace.get_mut().take().map_or(Ok(()), |workspace| workspace.close().map_err(driver_error));
         if release.is_err() {
             self.failed.set(true);
         }
-        if self.is_failed() {
-            Err(Error::CudaExecution)
-        } else {
-            release
-        }
+        if self.is_failed() { Err(Error::CudaExecution) } else { release }
     }
 }
 impl Drop for RoutedResidentOwner<'_> {
@@ -157,12 +126,7 @@ impl<'ctx> MtpInputWorkspaceOwner<'ctx> {
             let _ = workspace.close();
             return Err(Error::IdentityMismatch);
         }
-        Ok(Self {
-            binding,
-            context,
-            workspace: RefCell::new(Some(workspace)),
-            failed: Cell::new(false),
-        })
+        Ok(Self { binding, context, workspace: RefCell::new(Some(workspace)), failed: Cell::new(false) })
     }
     pub(super) fn is_failed(&self) -> bool {
         self.failed.get() || self.context.is_poisoned()
@@ -174,38 +138,25 @@ impl<'ctx> MtpInputWorkspaceOwner<'ctx> {
         if self.is_failed() {
             return Err(Error::CudaExecution);
         }
-        let mut loan = self
-            .workspace
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)?;
+        let mut loan = self.workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         let workspace = loan.as_mut().ok_or(Error::IdentityMismatch)?;
         if workspace.is_failed() {
             self.failed.set(true);
             return Err(Error::CudaExecution);
         }
         let result = execute(workspace);
-        if workspace.is_failed()
-            || self.context.is_poisoned()
-            || matches!(result, Err(Error::CudaExecution))
-        {
+        if workspace.is_failed() || self.context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
             self.failed.set(true);
         }
         result
     }
     pub(super) fn close(mut self) -> Result<()> {
-        let release = self
-            .workspace
-            .get_mut()
-            .take()
-            .map_or(Ok(()), |workspace| workspace.close().map_err(driver_error));
+        let release =
+            self.workspace.get_mut().take().map_or(Ok(()), |workspace| workspace.close().map_err(driver_error));
         if release.is_err() {
             self.failed.set(true);
         }
-        if self.is_failed() {
-            Err(Error::CudaExecution)
-        } else {
-            release
-        }
+        if self.is_failed() { Err(Error::CudaExecution) } else { release }
     }
 }
 impl Drop for MtpInputWorkspaceOwner<'_> {

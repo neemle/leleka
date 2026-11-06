@@ -26,10 +26,7 @@ impl CompletedOriginalMtpDraft<'_> {
         self.window.validate_context(ring.context)?;
         ring.validate_snapshot(&self.snapshot)?;
         if ring.generation != self.generation
-            || !ring
-                .current
-                .as_ref()
-                .is_some_and(|s| Rc::ptr_eq(&s.0, &self.snapshot.0))
+            || !ring.current.as_ref().is_some_and(|s| Rc::ptr_eq(&s.0, &self.snapshot.0))
         {
             return Err(Error::InvalidQwenShape);
         }

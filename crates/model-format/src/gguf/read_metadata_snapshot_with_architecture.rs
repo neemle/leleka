@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn read_metadata_snapshot_with_architecture(
     file: &mut File,
     size: u64,
@@ -38,33 +37,20 @@ pub(super) fn read_metadata_snapshot_with_architecture(
         }
         let kind = cursor.u32()?;
         match key.as_str() {
-            "general.architecture" if parse_architecture && kind == 8 => {
-                architecture = Some(cursor.string()?)
-            }
+            "general.architecture" if parse_architecture && kind == 8 => architecture = Some(cursor.string()?),
             "split.no" if kind == 2 => split_no = Some(u64::from(cursor.u16()?)),
             "split.count" if kind == 2 => split_count = Some(u64::from(cursor.u16()?)),
-            "split.tensors.count" if kind == 5 => {
-                split_tensors_count = Some(u64::from(cursor.u32()?))
-            }
+            "split.tensors.count" if kind == 5 => split_tensors_count = Some(u64::from(cursor.u32()?)),
             "split.no" | "split.count" | "split.tensors.count" => {
                 return Err("GGUF split metadata has an invalid integer type".into());
             }
-            "tokenizer.ggml.model" if parse_tokenizer && kind == 8 => {
-                model = Some(cursor.string()?)
-            }
+            "tokenizer.ggml.model" if parse_tokenizer && kind == 8 => model = Some(cursor.string()?),
             "tokenizer.ggml.pre" if parse_tokenizer && kind == 8 => pre = Some(cursor.string()?),
             "tokenizer.ggml.tokens" if parse_tokenizer => tokens = Some(cursor.string_array(kind)?),
             "tokenizer.ggml.merges" if parse_tokenizer => merges = Some(cursor.string_array(kind)?),
-            "tokenizer.ggml.token_type" if parse_tokenizer => {
-                token_types = Some(cursor.integer_array(kind)?)
-            }
-            "tokenizer.chat_template" if parse_tokenizer && kind == 8 => {
-                chat_template = Some(cursor.string()?)
-            }
-            _ if parse_tokenizer
-                && key.starts_with("tokenizer.ggml.")
-                && key.ends_with("_token_id") =>
-            {
+            "tokenizer.ggml.token_type" if parse_tokenizer => token_types = Some(cursor.integer_array(kind)?),
+            "tokenizer.chat_template" if parse_tokenizer && kind == 8 => chat_template = Some(cursor.string()?),
+            _ if parse_tokenizer && key.starts_with("tokenizer.ggml.") && key.ends_with("_token_id") => {
                 special_ids.insert(key, cursor.integer(kind)?);
             }
             _ if qwen_keys.is_some_and(|keys| keys.contains(&key.as_str())) => {
@@ -85,38 +71,18 @@ pub(super) fn read_metadata_snapshot_with_architecture(
         }),
         _ => None,
     };
-    Ok(MetadataSnapshot {
-        architecture,
-        split_no,
-        split_count,
-        split_tensors_count,
-        values,
-        tokenizer,
-    })
+    Ok(MetadataSnapshot { architecture, split_no, split_count, split_tensors_count, values, tokenizer })
 }
 
-pub(crate) fn validate_tokenizer_metadata(
-    tokenizer: TokenizerMetadata,
-) -> Result<TokenizerMetadata> {
-    let TokenizerMetadata {
-        model,
-        pre,
-        tokens,
-        merges,
-        token_types,
-        special_ids,
-        chat_template,
-    } = tokenizer;
+pub(crate) fn validate_tokenizer_metadata(tokenizer: TokenizerMetadata) -> Result<TokenizerMetadata> {
+    let TokenizerMetadata { model, pre, tokens, merges, token_types, special_ids, chat_template } = tokenizer;
     if model != "gpt2" || pre != "qwen35" {
         return Err("only the qwen35 byte-level BPE tokenizer is supported".into());
     }
     if tokens.is_empty() || chat_template.is_empty() {
         return Err("GGUF tokenizer has an empty vocabulary or chat template".into());
     }
-    if token_types
-        .as_ref()
-        .is_some_and(|types| types.len() != tokens.len())
-    {
+    if token_types.as_ref().is_some_and(|types| types.len() != tokens.len()) {
         return Err("token_type length differs from vocabulary length".into());
     }
     let vocab: HashSet<&str> = tokens.iter().map(String::as_str).collect();
@@ -143,15 +109,7 @@ pub(crate) fn validate_tokenizer_metadata(
             return Err("special token ID exceeds vocabulary".into());
         }
     }
-    Ok(TokenizerMetadata {
-        model,
-        pre,
-        tokens,
-        merges,
-        token_types,
-        special_ids,
-        chat_template,
-    })
+    Ok(TokenizerMetadata { model, pre, tokens, merges, token_types, special_ids, chat_template })
 }
 
 pub fn inspect(path: &Path) -> Result<Summary> {
@@ -167,22 +125,12 @@ pub fn tensor_index(path: &Path) -> Result<TensorIndex> {
 /// Hash one indexed tensor with a fixed-size buffer. The caller must keep the
 /// verified source file stable between indexing and reading.
 pub fn tensor_sha256(path: &Path, index: &TensorIndex, tensor_number: usize) -> Result<[u8; 32]> {
-    let tensor = index
-        .tensors
-        .get(tensor_number)
-        .ok_or("GGUF tensor index is out of bounds")?;
+    let tensor = index.tensors.get(tensor_number).ok_or("GGUF tensor index is out of bounds")?;
     if tensor.bytes == 0 {
         return Err("GGUF tensor index lacks verified byte geometry".into());
     }
-    let absolute = index
-        .summary
-        .data_start
-        .checked_add(tensor.offset)
-        .ok_or("GGUF tensor offset overflow")?;
-    if absolute
-        .checked_add(tensor.bytes)
-        .is_none_or(|end| end > index.summary.file_size)
-    {
+    let absolute = index.summary.data_start.checked_add(tensor.offset).ok_or("GGUF tensor offset overflow")?;
+    if absolute.checked_add(tensor.bytes).is_none_or(|end| end > index.summary.file_size) {
         return Err("GGUF tensor exceeds indexed file".into());
     }
     let mut file = File::open(path)?;

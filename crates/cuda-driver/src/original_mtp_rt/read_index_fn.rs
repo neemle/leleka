@@ -3,19 +3,14 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(crate) fn read_index(directory: &Path) -> RtResult<DenseIndex> {
-    let open = || RtError::CannotOpenIndex {
-        directory: directory.display().to_string(),
-    };
+    let open = || RtError::CannotOpenIndex { directory: directory.display().to_string() };
     let file = open_regular(&directory.join("dense.txt")).ok_or_else(open)?;
     if file.metadata().map_err(|_| open())?.len() > INDEX_LIMIT {
         return Err(RtError::IndexTooLarge);
     }
     let mut bytes = Vec::new();
-    file.take(INDEX_LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| open())?;
+    file.take(INDEX_LIMIT + 1).read_to_end(&mut bytes).map_err(|_| open())?;
     if bytes.len() as u64 > INDEX_LIMIT {
         return Err(RtError::IndexTooLarge);
     }
@@ -33,16 +28,13 @@ pub(crate) fn read_dense(directory: &Path) -> RtResult<Vec<u8>> {
     }
     let mut blob = zeroed(usize::try_from(length).map_err(|_| RtError::DenseTooLarge)?)?;
     let mut file = file;
-    file.read_exact(&mut blob)
-        .map_err(|_| RtError::CannotReadDense)?;
+    file.read_exact(&mut blob).map_err(|_| RtError::CannotReadDense)?;
     Ok(blob)
 }
 
 /// `n_expert * BLOB` with checked arithmetic.
 pub(crate) fn expert_bank_bytes(n_expert: u64, blob: u64) -> RtResult<u64> {
-    n_expert
-        .checked_mul(blob)
-        .ok_or(RtError::ExpertSizeOverflow)
+    n_expert.checked_mul(blob).ok_or(RtError::ExpertSizeOverflow)
 }
 
 /// The absolute scale-half ranges of experts.bin inside `[offset, offset+len)`
@@ -62,10 +54,7 @@ pub(crate) fn expert_scales_finite(offset: u64, chunk: &[u8], blob: u64) -> bool
         let stop = (at - within + blob).min(end);
         let from = (at - offset) as usize;
         let to = (stop - offset) as usize;
-        if chunk[from..to]
-            .chunks_exact(2)
-            .any(|h| u16::from_le_bytes([h[0], h[1]]) & 0x7c00 == 0x7c00)
-        {
+        if chunk[from..to].chunks_exact(2).any(|h| u16::from_le_bytes([h[0], h[1]]) & 0x7c00 == 0x7c00) {
             return false;
         }
         at = stop;
@@ -84,8 +73,7 @@ pub(crate) fn stream_experts<E>(
     before_read: impl FnOnce() -> std::result::Result<(), E>,
     mut sink: impl FnMut(u64, &[u8]) -> std::result::Result<(), E>,
 ) -> std::result::Result<(), StreamError<E>> {
-    let mut file = open_regular(&directory.join("experts.bin"))
-        .ok_or(StreamError::Rt(RtError::CannotOpenExperts))?;
+    let mut file = open_regular(&directory.join("experts.bin")).ok_or(StreamError::Rt(RtError::CannotOpenExperts))?;
     before_read().map_err(StreamError::Sink)?;
     if chunk_bytes == 0 {
         return Err(StreamError::Rt(RtError::Host));
@@ -95,8 +83,7 @@ pub(crate) fn stream_experts<E>(
     while offset < bytes {
         let n = (chunk.len() as u64).min(bytes - offset);
         let piece = &mut chunk[..n as usize];
-        file.read_exact(piece)
-            .map_err(|_| StreamError::Rt(RtError::ExpertsTruncated))?;
+        file.read_exact(piece).map_err(|_| StreamError::Rt(RtError::ExpertsTruncated))?;
         sink(offset, piece).map_err(StreamError::Sink)?;
         offset += n;
     }
@@ -121,12 +108,7 @@ pub(crate) fn observed_draft_vocab_bytes_with(directory: &Path, setting: &dv::Se
 }
 
 pub(super) fn observed_default_bytes(directory: &Path) -> Option<u64> {
-    Some(
-        open_regular(&draft_vocab_path(directory))?
-            .metadata()
-            .ok()?
-            .len(),
-    )
+    Some(open_regular(&draft_vocab_path(directory))?.metadata().ok()?.len())
 }
 
 /// `bind` reads `draft_vocab.bin` (mtp.cpp:393-396). Original ignores a file
@@ -174,10 +156,7 @@ pub(super) fn read_default_draft_vocab(directory: &Path) -> RtResult<DraftVocab>
 
 /// Every id must name a vocabulary row before the device gather reads it.
 pub(crate) fn validate_subset(ids: &[i32], vocabulary: usize) -> RtResult<()> {
-    if ids.is_empty()
-        || vocabulary == 0
-        || ids.iter().any(|&id| id < 0 || id as usize >= vocabulary)
-    {
+    if ids.is_empty() || vocabulary == 0 || ids.iter().any(|&id| id < 0 || id as usize >= vocabulary) {
         return Err(RtError::DraftVocabOutOfRange);
     }
     Ok(())

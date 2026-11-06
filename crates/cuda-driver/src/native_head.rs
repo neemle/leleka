@@ -6,9 +6,7 @@ mod abi;
 #[path = "native_head_mapped.rs"]
 #[allow(unsafe_code)]
 mod mapped;
-use crate::original_gpu_schedule::{
-    OriginalCapture, OriginalGpuStream, OriginalGraphResources, resources,
-};
+use crate::original_gpu_schedule::{OriginalCapture, OriginalGpuStream, OriginalGraphResources, resources};
 use crate::{Context, DeviceBuffer, Error, Result, SamplerParams, SamplerPath, combine};
 use abi::{Arg, Command, Module};
 use mapped::MappedAllocation;
@@ -17,9 +15,27 @@ use std::{
     rc::Rc,
 };
 // Only integration's pinned compiled Original assets can replace these None values.
-const NATIVE_ASSET_PIN: Option<(usize, [u8; 32])> = Some((7398534, [129, 163, 153, 12, 20, 62, 69, 29, 172, 121, 72, 98, 207, 115, 63, 95, 65, 33, 245, 42, 160, 112, 80, 197, 110, 6, 28, 23, 99, 209, 71, 154]));
-const IQ_ASSET_PIN: Option<(usize, [u8; 32])> = Some((753629, [102, 211, 230, 34, 238, 79, 184, 182, 113, 146, 138, 115, 218, 231, 3, 133, 228, 65, 93, 180, 122, 213, 52, 45, 94, 176, 210, 80, 123, 234, 181, 228]));
-const SAMPLER_ASSET_PIN: Option<(usize, [u8; 32])> = Some((497892, [134, 61, 177, 61, 198, 80, 35, 32, 110, 177, 164, 95, 41, 212, 185, 144, 166, 89, 87, 186, 21, 215, 131, 194, 50, 155, 189, 136, 236, 97, 51, 63]));
+const NATIVE_ASSET_PIN: Option<(usize, [u8; 32])> = Some((
+    7398534,
+    [
+        129, 163, 153, 12, 20, 62, 69, 29, 172, 121, 72, 98, 207, 115, 63, 95, 65, 33, 245, 42, 160, 112, 80, 197, 110,
+        6, 28, 23, 99, 209, 71, 154,
+    ],
+));
+const IQ_ASSET_PIN: Option<(usize, [u8; 32])> = Some((
+    753629,
+    [
+        102, 211, 230, 34, 238, 79, 184, 182, 113, 146, 138, 115, 218, 231, 3, 133, 228, 65, 93, 180, 122, 213, 52, 45,
+        94, 176, 210, 80, 123, 234, 181, 228,
+    ],
+));
+const SAMPLER_ASSET_PIN: Option<(usize, [u8; 32])> = Some((
+    497892,
+    [
+        134, 61, 177, 61, 198, 80, 35, 32, 110, 177, 164, 95, 41, 212, 185, 144, 166, 89, 87, 186, 21, 215, 131, 194,
+        50, 155, 189, 136, 236, 97, 51, 63,
+    ],
+));
 const RESERVE: usize = 128 * 1024 * 1024;
 /// Actual sampling inputs, not a row, graph, or accepted-prefix certificate.
 #[derive(Clone, Copy)]
@@ -422,44 +438,44 @@ mod alias_tests;
 
 mod native_asset_fn;
 #[allow(unused_imports)]
-use native_asset_fn::native_asset;
-#[allow(unused_imports)]
-use native_asset_fn::iq_asset;
-#[allow(unused_imports)]
-use native_asset_fn::sampler_asset;
-#[allow(unused_imports)]
-pub use native_asset_fn::native_head_supported;
-#[allow(unused_imports)]
-pub use native_asset_fn::native_embed_supported;
-#[allow(unused_imports)]
-pub use native_asset_fn::native_head_row_bytes;
-#[allow(unused_imports)]
-use native_asset_fn::geometry;
+use native_asset_fn::address;
 #[allow(unused_imports)]
 use native_asset_fn::admission;
-#[allow(unused_imports)]
-use native_asset_fn::transport;
-#[allow(unused_imports)]
-use native_asset_fn::address;
 #[allow(unused_imports)]
 use native_asset_fn::admit;
 #[allow(unused_imports)]
 use native_asset_fn::admit_history_prefix;
 #[allow(unused_imports)]
+use native_asset_fn::cmd;
+#[allow(unused_imports)]
 use native_asset_fn::disjoint;
+#[allow(unused_imports)]
+use native_asset_fn::geometry;
 #[allow(unused_imports)]
 use native_asset_fn::greedy_entry;
 #[allow(unused_imports)]
-use native_asset_fn::cmd;
+use native_asset_fn::iq_asset;
+#[allow(unused_imports)]
+use native_asset_fn::native_asset;
+#[allow(unused_imports)]
+pub use native_asset_fn::native_embed_supported;
+#[allow(unused_imports)]
+pub use native_asset_fn::native_head_row_bytes;
+#[allow(unused_imports)]
+pub use native_asset_fn::native_head_supported;
+#[allow(unused_imports)]
+use native_asset_fn::sampler_asset;
+#[allow(unused_imports)]
+use native_asset_fn::transport;
 mod impl_headowned;
 mod projection_commands_fn;
 #[allow(unused_imports)]
 use projection_commands_fn::projection_commands;
-mod impl_originalnativeheadrows;
-mod impl_drop_for_originalnativeheadrows;
-mod impl_originalnativeembed;
-mod impl_originalgraphresources_for_originalnativeem;
 mod dispatch_fn;
+mod impl_drop_for_originalnativeheadrows;
+mod impl_originalgraphresources_for_originalnativeem;
+mod impl_originalnativeembed;
+mod impl_originalnativeheadrows;
 #[allow(unused_imports)]
 use dispatch_fn::dispatch;
 mod impl_originalnativeheadgraphresources_for_origin;

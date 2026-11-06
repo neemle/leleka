@@ -49,18 +49,11 @@ impl Context<'_> {
             self.retain_driver();
             return Err(error);
         }
-        Ok(CurrentGuard {
-            context: self,
-            active: true,
-        })
+        Ok(CurrentGuard { context: self, active: true })
     }
     pub fn allocate(&self, bytes: usize) -> Result<DeviceBuffer<'_>> {
         valid_size(bytes)?;
-        let total = self
-            .allocated
-            .get()
-            .checked_add(bytes)
-            .ok_or(Error::BudgetExceeded)?;
+        let total = self.allocated.get().checked_add(bytes).ok_or(Error::BudgetExceeded)?;
         if total > self.budget {
             return Err(Error::BudgetExceeded);
         }
@@ -73,13 +66,7 @@ impl Context<'_> {
         // context owns that allocation until destruction, so no unguarded free.
         let handle = combine(allocation, guard.finish())?;
         vram_ledger::note_alloc(handle.qwen_address(), bytes);
-        Ok(DeviceBuffer {
-            context: self,
-            handle: Some(handle),
-            bytes,
-            _thread: PhantomData,
-            borrowed: false,
-        })
+        Ok(DeviceBuffer { context: self, handle: Some(handle), bytes, _thread: PhantomData, borrowed: false })
     }
     /// Queue a buffer's release for after the chunk's expert stream (it stays charged until then); when the
     /// queued bytes pass `LELEKA_PREFILL_DEFER_FREE_MIB` (512) they are freed at once.
@@ -91,7 +78,11 @@ impl Context<'_> {
         };
         static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
         let limit = *LIMIT.get_or_init(|| {
-            std::env::var("LELEKA_PREFILL_DEFER_FREE_MIB").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(512) << 20
+            std::env::var("LELEKA_PREFILL_DEFER_FREE_MIB")
+                .ok()
+                .and_then(|v| v.trim().parse::<usize>().ok())
+                .unwrap_or(512)
+                << 20
         });
         if pending > limit { self.flush_deferred_frees() } else { Ok(()) }
     }
@@ -185,10 +176,7 @@ impl Context<'_> {
             Ok(kernel) => kernel,
             Err(error) => return combine(Err(error), guard.finish()),
         };
-        let launch = self
-            .driver
-            .api
-            .launch(kernel.function, grid, &mut arguments);
+        let launch = self.driver.api.launch(kernel.function, grid, &mut arguments);
         self.complete_launch(launch, arguments, guard)
     }
     pub(super) fn vector_admission(
@@ -200,10 +188,7 @@ impl Context<'_> {
         if self.poisoned.get() {
             return Err(Error::ContextPoisoned);
         }
-        if !std::ptr::eq(self, a.context)
-            || !std::ptr::eq(self, b.context)
-            || !std::ptr::eq(self, output.context)
-        {
+        if !std::ptr::eq(self, a.context) || !std::ptr::eq(self, b.context) || !std::ptr::eq(self, output.context) {
             return Err(Error::ContextMismatch);
         }
         let (count, grid) = vector_shape(a.bytes)?;

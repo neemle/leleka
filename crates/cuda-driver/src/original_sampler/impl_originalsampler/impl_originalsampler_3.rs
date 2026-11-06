@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalSampler<'ctx> {
     /// Install the actual draft-head vocabulary once. Empty means whole vocabulary.
     /// Literal `MtpDrafter::setup_coupled`: `sub_to_id` is the draft head's raw `dvocab_` array
@@ -15,18 +14,14 @@ impl<'ctx> OriginalSampler<'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         let mut forward = Vec::new();
-        forward
-            .try_reserve_exact(self.vocab)
-            .map_err(|_| Error::HostAllocation)?;
+        forward.try_reserve_exact(self.vocab).map_err(|_| Error::HostAllocation)?;
         forward.resize(self.vocab, -1i32);
         forward[..subset.len()].copy_from_slice(subset);
-        let inverse = crate::original_mtp_coupled::subset_inverse(self.vocab, subset)
-            .map_err(|_| Error::InvalidQwenShape)?;
+        let inverse =
+            crate::original_mtp_coupled::subset_inverse(self.vocab, subset).map_err(|_| Error::InvalidQwenShape)?;
         for (slot, values) in [(7, forward), (8, inverse)] {
             let mut bytes = Vec::new();
-            bytes
-                .try_reserve_exact(self.vocab * 4)
-                .map_err(|_| Error::HostAllocation)?;
+            bytes.try_reserve_exact(self.vocab * 4).map_err(|_| Error::HostAllocation)?;
             for v in values {
                 bytes.extend_from_slice(&v.to_le_bytes());
             }
@@ -41,9 +36,7 @@ impl<'ctx> OriginalSampler<'ctx> {
         self.validate_context(self.context)?;
         params.validate()?;
         let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(HIST * 4)
-            .map_err(|_| Error::HostAllocation)?;
+        bytes.try_reserve_exact(HIST * 4).map_err(|_| Error::HostAllocation)?;
         for v in base {
             bytes.extend_from_slice(&v.to_le_bytes());
         }
@@ -84,12 +77,7 @@ impl<'ctx> OriginalSampler<'ctx> {
     }
     /// Actual single draft logits, genuine caller's cell, successive j in one round.
     /// Literal penalties -> widest split -> coupled merge writes the real ring.
-    pub fn sample_coupled(
-        &mut self,
-        logits: &mut DeviceBuffer<'_>,
-        cell: i32,
-        j: usize,
-    ) -> Result<(i32, f32)> {
+    pub fn sample_coupled(&mut self, logits: &mut DeviceBuffer<'_>, cell: i32, j: usize) -> Result<(i32, f32)> {
         // cell -1 is `draft_first` for a window at p = 0 (counter 0); see coupled_draft_counter.
         if cell < -1 || j >= DRAFTS || self.next_draft != Some(j) {
             return Err(Error::InvalidQwenShape);
@@ -102,16 +90,8 @@ impl<'ctx> OriginalSampler<'ctx> {
         self.upload(6, &cell.to_le_bytes())?;
         let blocks = nv.div_ceil(4096) as i32;
         let kpart = nv.min(64) as i32;
-        let sub = if self.subset.is_some() {
-            Arg::Address(self.address(7)?)
-        } else {
-            Arg::NullAddress
-        };
-        let inverse = if self.subset.is_some() {
-            Arg::Address(self.address(8)?)
-        } else {
-            Arg::NullAddress
-        };
+        let sub = if self.subset.is_some() { Arg::Address(self.address(7)?) } else { Arg::NullAddress };
+        let inverse = if self.subset.is_some() { Arg::Address(self.address(8)?) } else { Arg::NullAddress };
         let l = logits.handle.ok_or(Error::ContextPoisoned)?.qwen_address();
         let mut commands = [
             Launch::new(
@@ -174,11 +154,7 @@ impl<'ctx> OriginalSampler<'ctx> {
         let (ids, p) = result?;
         let id = i32::from_le_bytes(ids[..4].try_into().expect("word"));
         let probability = f32::from_le_bytes(p);
-        if id < 0
-            || id as usize >= self.vocab
-            || !probability.is_finite()
-            || !(0.0..=1.0).contains(&probability)
-        {
+        if id < 0 || id as usize >= self.vocab || !probability.is_finite() || !(0.0..=1.0).contains(&probability) {
             self.failed = true;
             return Err(Error::InvalidDriverValue("Original coupled pick"));
         }

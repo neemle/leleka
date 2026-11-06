@@ -40,16 +40,7 @@ pub(super) fn expert_mlp(
             }
         };
         return finish_cached_mlp(context, gate, up, |hidden| {
-            project_matrix(
-                context,
-                binding,
-                weights,
-                selection,
-                MoeMatrixRole::Down,
-                hidden,
-                Some(cache),
-                None,
-            )
+            project_matrix(context, binding, weights, selection, MoeMatrixRole::Down, hidden, Some(cache), None)
         });
     }
     // Genuine uncached diagnostic: keep its original download/reupload chain.
@@ -76,22 +67,11 @@ pub(super) fn expert_mlp(
     let gate = upload_f32(context, &gate)?;
     let up = upload_f32(context, &up)?;
     let mut hidden = context.allocate(FF * 4).map_err(driver_error)?;
-    context
-        .moe_swiglu_f32(&gate, &up, &mut hidden)
-        .map_err(driver_error)?;
+    context.moe_swiglu_f32(&gate, &up, &mut hidden).map_err(driver_error)?;
     download_f32(&hidden, FF)?;
     gate.release().map_err(driver_error)?;
     up.release().map_err(driver_error)?;
-    let result = project_matrix(
-        context,
-        binding,
-        weights,
-        selection,
-        MoeMatrixRole::Down,
-        &hidden,
-        cache,
-        None,
-    );
+    let result = project_matrix(context, binding, weights, selection, MoeMatrixRole::Down, &hidden, cache, None);
     let release = hidden.release().map_err(driver_error);
     match result {
         Err(error) => Err(error),
@@ -169,9 +149,7 @@ pub(super) fn finish_cached_mlp(
     };
     let result = (|| {
         // Original arithmetic, including valid saturated negative-gate zero.
-        context
-            .moe_swiglu_f32(&gate, &up, &mut hidden)
-            .map_err(driver_error)?;
+        context.moe_swiglu_f32(&gate, &up, &mut hidden).map_err(driver_error)?;
         download_f32(&hidden, FF)?;
         down(&hidden)
     })();

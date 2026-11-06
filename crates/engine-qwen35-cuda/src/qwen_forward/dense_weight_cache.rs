@@ -9,19 +9,19 @@ use super::qsa_index::{QsaInputLease, QsaInputScratch};
 use super::qsa_index::{binding_error, driver_error};
 use super::router_scratch::{RouterLease, RouterScratch};
 use crate::model_binding::qwen4exp_input::{
-    BindingIdentity, BoundLayerKind, GdnMatrixKind, GdnMatrixRole, GdnWeights, GrRole, GrWeights,
-    ModelBinding, PleMatrixRole, PleWeights, QsaMatrixKind, QsaMatrixRole, QsaWeights,
+    BindingIdentity, BoundLayerKind, GdnMatrixKind, GdnMatrixRole, GdnWeights, GrRole, GrWeights, ModelBinding,
+    PleMatrixRole, PleWeights, QsaMatrixKind, QsaMatrixRole, QsaWeights,
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use leleka_cuda_driver::GrBatchInjectWorkspace;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use leleka_cuda_driver::OriginalVerifyGdnWeights;
+use leleka_cuda_driver::{Context, DeviceBuffer, DeviceSlice, SlabAllocator, SlabPolicy};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use leleka_cuda_driver::{
-    OriginalVerifyGdnProjections, OriginalVerifyGeometry, OriginalVerifyNativeMatrix,
-    OriginalVerifyProjBinding, OriginalVerifyQsaProjections,
+    OriginalVerifyGdnProjections, OriginalVerifyGeometry, OriginalVerifyNativeMatrix, OriginalVerifyProjBinding,
+    OriginalVerifyQsaProjections,
 };
-use leleka_cuda_driver::{Context, DeviceBuffer, DeviceSlice, SlabAllocator, SlabPolicy};
 use std::{
     cell::{Cell, RefCell, RefMut},
     rc::Rc,
@@ -118,8 +118,8 @@ pub(crate) struct DenseWeightCache<'ctx> {
     counters: Cell<DenseCacheCounters>,
 }
 
-mod impl_denseweightcache;
 mod dense_slab_policy_fn;
+mod impl_denseweightcache;
 #[allow(unused_imports)]
 use dense_slab_policy_fn::dense_slab_policy;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

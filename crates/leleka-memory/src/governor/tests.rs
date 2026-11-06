@@ -16,12 +16,26 @@ impl ProcSource for Live {
 }
 fn live(avail_gib: u64) -> Arc<Live> {
     let mut p = FakeProc::default();
-    p.set("/proc/meminfo", &format!("MemTotal: {} kB\nMemAvailable: {} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n", 121 * 1024 * 1024, avail_gib * 1024 * 1024));
+    p.set(
+        "/proc/meminfo",
+        &format!(
+            "MemTotal: {} kB\nMemAvailable: {} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n",
+            121 * 1024 * 1024,
+            avail_gib * 1024 * 1024
+        ),
+    );
     p.set("/proc/self/status", "VmRSS: 1000 kB\nThreads: 3\n");
     Arc::new(Live(RwLock::new(p)))
 }
 fn set_avail(h: &Live, avail_mib: u64) {
-    h.0.write().unwrap().set("/proc/meminfo", &format!("MemTotal: {} kB\nMemAvailable: {} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n", 121 * 1024 * 1024, avail_mib * 1024));
+    h.0.write().unwrap().set(
+        "/proc/meminfo",
+        &format!(
+            "MemTotal: {} kB\nMemAvailable: {} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n",
+            121 * 1024 * 1024,
+            avail_mib * 1024
+        ),
+    );
 }
 fn governor(host: Arc<Live>) -> Governor {
     let mut cfg = GovernorConfig::new(Policy::for_host(121 * GIB, false));
@@ -40,7 +54,10 @@ fn requests_are_admitted_with_room_and_context_errors_are_400s() {
     let Admission::Refuse(r) = g.admit(&RequestShape { prompt_tokens: 262_144, ..SHAPE }) else { panic!() };
     assert_eq!((r.status, r.code), (400, "context_length_exceeded"));
     assert!(r.message.contains("262144"), "{}", r.message);
-    let Admission::Refuse(r) = g.admit(&RequestShape { prompt_tokens: u64::MAX, max_new_tokens: u64::MAX, ..SHAPE }) else { panic!() };
+    let Admission::Refuse(r) = g.admit(&RequestShape { prompt_tokens: u64::MAX, max_new_tokens: u64::MAX, ..SHAPE })
+    else {
+        panic!()
+    };
     assert_eq!(r.status, 400, "overflow must not wrap into an admit");
 }
 
@@ -48,7 +65,10 @@ fn requests_are_admitted_with_room_and_context_errors_are_400s() {
 fn shedding_runs_in_order_prefix_cache_first_then_reject_with_retry_after() {
     let h = live(20);
     let g = governor(h.clone());
-    assert_eq!(g.directive(8 * GIB), ShedDirective { level: Level::Normal, prefix_budget: None, drop_conversation: false });
+    assert_eq!(
+        g.directive(8 * GIB),
+        ShedDirective { level: Level::Normal, prefix_budget: None, drop_conversation: false }
+    );
     // below the 4 GiB soft floor: shed in steps of a quarter, one step per second
     set_avail(&h, 3 * 1024);
     let t = g.sample_at(1000).unwrap();
@@ -120,8 +140,20 @@ fn env_overrides_are_validated_not_ignored() {
         let owned: Vec<(String, String)> = pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
         move |k: &str| owned.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
     };
-    let cfg = GovernorConfig::from_env(121 * GIB, false, &env(&[("LELEKA_MEMORY_SOFT_FLOOR_MIB", "19000"), ("LELEKA_MEMORY_HARD_FLOOR_MIB", "16000"), ("LELEKA_MEMORY_LOCK", "require")])).unwrap();
-    assert_eq!((cfg.policy.soft_floor, cfg.policy.hard_floor, cfg.lock_mode), (19000 * MIB, 16000 * MIB, LockMode::Require));
+    let cfg = GovernorConfig::from_env(
+        121 * GIB,
+        false,
+        &env(&[
+            ("LELEKA_MEMORY_SOFT_FLOOR_MIB", "19000"),
+            ("LELEKA_MEMORY_HARD_FLOOR_MIB", "16000"),
+            ("LELEKA_MEMORY_LOCK", "require"),
+        ]),
+    )
+    .unwrap();
+    assert_eq!(
+        (cfg.policy.soft_floor, cfg.policy.hard_floor, cfg.lock_mode),
+        (19000 * MIB, 16000 * MIB, LockMode::Require)
+    );
     for bad in [
         &[("LELEKA_MEMORY_SOFT_FLOOR_MIB", "lots")][..],
         &[("LELEKA_MEMORY_LOCK", "maybe")][..],

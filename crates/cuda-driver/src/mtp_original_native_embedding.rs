@@ -14,9 +14,7 @@ impl<'ctx> OriginalNativeEmbed<'ctx> {
         if self.inner.n != 2560 {
             return Err(Error::InvalidProjectionShape);
         }
-        Ok(OriginalMtpNativeEmbedding {
-            owner: Rc::clone(&self.inner),
-        })
+        Ok(OriginalMtpNativeEmbedding { owner: Rc::clone(&self.inner) })
     }
 }
 impl<'ctx> OriginalMtpNativeEmbedding<'ctx> {
@@ -37,8 +35,7 @@ impl<'ctx> OriginalMtpNativeEmbedding<'ctx> {
         t: usize,
     ) -> Result<OriginalMtpNativeGather<'ctx>> {
         self.owner.validate(c)?;
-        if !(1..=8).contains(&t) || tokens.qwen_address() % 4 != 0 || output.qwen_address() % 4 != 0
-        {
+        if !(1..=8).contains(&t) || tokens.qwen_address() % 4 != 0 || output.qwen_address() % 4 != 0 {
             return Err(Error::InvalidProjectionShape);
         }
         if tokens.overlaps(t * 4, output, t * 10240) {
@@ -63,15 +60,8 @@ impl<'ctx> OriginalMtpNativeEmbedding<'ctx> {
                 Arg::Address(output.qwen_address()),
             ],
         )?;
-        self.owner
-            .kernels
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .admit(&command)?;
-        Ok(OriginalMtpNativeGather {
-            owner: Rc::clone(&self.owner),
-            command,
-        })
+        self.owner.kernels.as_ref().ok_or(Error::ContextPoisoned)?.admit(&command)?;
+        Ok(OriginalMtpNativeGather { owner: Rc::clone(&self.owner), command })
     }
 }
 impl OriginalMtpNativeGather<'_> {
@@ -83,10 +73,7 @@ impl OriginalMtpNativeGather<'_> {
             .kernels
             .as_ref()
             .ok_or(Error::ContextPoisoned)?
-            .launch(
-                capture.stream_handle(self.owner.context)?,
-                &mut self.command,
-            );
+            .launch(capture.stream_handle(self.owner.context)?, &mut self.command);
         if result.as_ref().err().is_some_and(transport) {
             self.owner.failed.set(true);
             self.owner.context.poison();

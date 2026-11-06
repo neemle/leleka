@@ -1,11 +1,13 @@
 //! Step-local actual CUDA products; canonical finite host readbacks stay intact.
 use super::{
-    BindingIdentity, CHANNELS, Context, DeviceBuffer, Error, GdnMatrixKind, HISTORY_ELEMENTS,
-    Result, TokenLayer, VALUES, allocate, dispatch_projection, download, driver_error,
-    validate_values,
+    BindingIdentity, CHANNELS, Context, DeviceBuffer, Error, GdnMatrixKind, HISTORY_ELEMENTS, Result, TokenLayer,
+    VALUES, allocate, dispatch_projection, download, driver_error, validate_values,
 };
-use std::{cell::{Cell, RefCell}, rc::Rc};
 use leleka_cuda_driver::GdnRowQueue;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 // The fused T1 row of the chain (STRA-169): needs the private slot/epoch/operand machinery.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_chain_fused.rs"]
@@ -166,7 +168,7 @@ mod retained_qk_gpu {
         let operation = (|| {
             let mut zeros = vec![0u8; QK_BYTES];
             if bad_tail {
-                zeros[QK_BYTES-4..].copy_from_slice(&f32::NAN.to_le_bytes());
+                zeros[QK_BYTES - 4..].copy_from_slice(&f32::NAN.to_le_bytes());
             }
             out.copy_from(&zeros).map_err(driver_error)?;
             context.gdn_qk_l2_f32(h, &mut out, 1e-6).map_err(driver_error)?;
@@ -184,14 +186,18 @@ mod retained_qk_gpu {
         assert_eq!(std::env::var("LELEKA_STRA169_RUN_GDN_QK_SLOT").as_deref(), Ok("yes"));
         let driver = Driver::load().unwrap();
         let device = driver.device(0).unwrap();
-        let context = device.create_context(160*1024*1024).unwrap();
-        let foreign = device.create_context(160*1024*1024).unwrap();
-        let small = device.create_context(16*1024*1024).unwrap();
+        let context = device.create_context(160 * 1024 * 1024).unwrap();
+        let foreign = device.create_context(160 * 1024 * 1024).unwrap();
+        let small = device.create_context(16 * 1024 * 1024).unwrap();
         let mut retained = None;
         let operation = (|| -> Result<(usize, usize)> {
-            let ordinary: Vec<f32> = (0..CHANNELS).map(|i| (i%23) as f32/64.-11./64.).collect();
+            let ordinary: Vec<f32> = (0..CHANNELS).map(|i| (i % 23) as f32 / 64. - 11. / 64.).collect();
             let mut signed = vec![0.; CHANNELS];
-            for (i, value) in signed.iter_mut().enumerate() { if i%2 == 0 { *value = -0.; } }
+            for (i, value) in signed.iter_mut().enumerate() {
+                if i % 2 == 0 {
+                    *value = -0.;
+                }
+            }
             let mut changed = ordinary.clone();
             changed[4095] = -0.75;
             let mut words = 0;
@@ -201,49 +207,73 @@ mod retained_qk_gpu {
                 let pair = (|| -> Result<()> {
                     // Original per-call allocation/zero/projection/readback FIRST.
                     let expected = original(&context, &h, false)?;
-                    if retained.is_none() { retained = Some(allocate_qk_slot(&context)?); }
-                    let actual = normalize_retained_qk(&context, &h, retained.as_mut().ok_or(Error::IdentityMismatch)?, 1e-6)?;
-                    if expected.len() != actual.len() || expected.iter().zip(actual.iter()).any(|(a,b)| a.to_bits()!=b.to_bits()) {
+                    if retained.is_none() {
+                        retained = Some(allocate_qk_slot(&context)?);
+                    }
+                    let actual =
+                        normalize_retained_qk(&context, &h, retained.as_mut().ok_or(Error::IdentityMismatch)?, 1e-6)?;
+                    if expected.len() != actual.len()
+                        || expected.iter().zip(actual.iter()).any(|(a, b)| a.to_bits() != b.to_bits())
+                    {
                         return Err(Error::IdentityMismatch);
                     }
                     words += actual.len();
                     Ok(())
                 })();
                 let cleanup = h.release().map_err(driver_error);
-                pair?; cleanup?;
+                pair?;
+                cleanup?;
             }
             let h = raw_h(&context, &ordinary)?;
             let faults = (|| -> Result<()> {
-                if !matches!(original(&context, &h, true), Err(Error::NonFinite)) { return Err(Error::IdentityMismatch); }
+                if !matches!(original(&context, &h, true), Err(Error::NonFinite)) {
+                    return Err(Error::IdentityMismatch);
+                }
                 let slot = retained.as_mut().ok_or(Error::IdentityMismatch)?;
                 // A private proof poisons the unused final tail word. The kernel
                 // writes only4096 words, so the full finite boundary must refuse.
-                slot.copy_from_range(QK_BYTES-4, &f32::NAN.to_le_bytes()).map_err(driver_error)?;
-                if !matches!(normalize_retained_qk(&context, &h, slot, 1e-6), Err(Error::NonFinite)) { return Err(Error::IdentityMismatch); }
+                slot.copy_from_range(QK_BYTES - 4, &f32::NAN.to_le_bytes()).map_err(driver_error)?;
+                if !matches!(normalize_retained_qk(&context, &h, slot, 1e-6), Err(Error::NonFinite)) {
+                    return Err(Error::IdentityMismatch);
+                }
                 guards += 1;
-                slot.copy_from_range(QK_BYTES-4, &0f32.to_le_bytes()).map_err(driver_error)?;
+                slot.copy_from_range(QK_BYTES - 4, &0f32.to_le_bytes()).map_err(driver_error)?;
                 let expected = original(&context, &h, false)?;
                 let actual = normalize_retained_qk(&context, &h, slot, 1e-6)?;
-                if expected.iter().zip(actual.iter()).any(|(a,b)| a.to_bits()!=b.to_bits()) { return Err(Error::IdentityMismatch); }
+                if expected.iter().zip(actual.iter()).any(|(a, b)| a.to_bits() != b.to_bits()) {
+                    return Err(Error::IdentityMismatch);
+                }
                 words += actual.len();
                 let before = slot.copy_to_owned(QK_BYTES).map_err(driver_error)?;
-                let short = raw_h(&context, &[0.; CHANNELS-1])?;
-                let refused = matches!(normalize_retained_qk(&context, &short, slot, 1e-6), Err(Error::InvalidDimension));
+                let short = raw_h(&context, &[0.; CHANNELS - 1])?;
+                let refused =
+                    matches!(normalize_retained_qk(&context, &short, slot, 1e-6), Err(Error::InvalidDimension));
                 let cleanup = short.release().map_err(driver_error);
-                if !refused { return Err(Error::IdentityMismatch); } cleanup?;
+                if !refused {
+                    return Err(Error::IdentityMismatch);
+                }
+                cleanup?;
                 let other = raw_h(&foreign, &ordinary)?;
                 let refused = normalize_retained_qk(&context, &other, slot, 1e-6).is_err();
                 let cleanup = other.release().map_err(driver_error);
-                if !refused { return Err(Error::IdentityMismatch); } cleanup?;
+                if !refused {
+                    return Err(Error::IdentityMismatch);
+                }
+                cleanup?;
                 let after = slot.copy_to_owned(QK_BYTES).map_err(driver_error)?;
-                if before != after { return Err(Error::IdentityMismatch); }
+                if before != after {
+                    return Err(Error::IdentityMismatch);
+                }
                 guards += 2;
-                if !matches!(allocate_qk_slot(&small), Err(Error::InputAllocation)) { return Err(Error::IdentityMismatch); }
+                if !matches!(allocate_qk_slot(&small), Err(Error::InputAllocation)) {
+                    return Err(Error::IdentityMismatch);
+                }
                 guards += 1;
                 Ok(())
             })();
             let cleanup = h.release().map_err(driver_error);
-            faults?; cleanup?;
+            faults?;
+            cleanup?;
             Ok((words, guards))
         })();
         let release = retained.take().map(|buffer| buffer.release()).transpose();
@@ -252,7 +282,7 @@ mod retained_qk_gpu {
         let closes = [context.close(), foreign.close(), small.close()];
         // Every owned buffer and Context is closed before final proof assertions.
         assert!(release.is_ok());
-        assert_eq!(allocated, [0;3]);
+        assert_eq!(allocated, [0; 3]);
         assert!(closes.into_iter().all(|result| result.is_ok()));
         assert_eq!(operation.unwrap(), (71680, 4));
         println!("GDN_QK_SLOT exact_words=71680 guards=4 allocated=0");

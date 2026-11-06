@@ -20,8 +20,8 @@ fn seal_json(root: &std::path::Path, name: &str, value: &Value, uid: u32) -> (Pa
     // Original create_new0600/write/newline/sync_data and shared16MiB budget.
     save(root, name, value);
     let file = root.join(name);
-    let mut opened = OpenOptions::new().read(true).custom_flags(0x20000 | 0x800)
-        .open(&file).expect("new public frame unavailable");
+    let mut opened =
+        OpenOptions::new().read(true).custom_flags(0x20000 | 0x800).open(&file).expect("new public frame unavailable");
     let metadata = opened.metadata().unwrap();
     assert!(metadata.is_file() && metadata.uid() == uid);
     assert_eq!(metadata.len(), expected.len() as u64);
@@ -62,12 +62,29 @@ pub(super) fn prepare(inputs: &Inputs<'_, '_, '_>) -> (PathBuf, String) {
         let instructions = format!("{prefix} Use only the public document. Preserve the requested word order.");
         let prompt = public_renderer::render(
             &[
-                public_renderer::Message { role: public_renderer::Role::System, content: &instructions, reasoning: None, parts: None },
-                public_renderer::Message { role: public_renderer::Role::User, content: document, reasoning: None, parts: None },
-            ], public_renderer::Effort::None,
-        ).expect("actual public renderer refused frame variant");
-        let req = GenerationRequest { request_id: CASE_IDS[index + 1].into(), prompt,
-            max_output_tokens: CAP, temperature_milli: 0, sampling: Default::default() };
+                public_renderer::Message {
+                    role: public_renderer::Role::System,
+                    content: &instructions,
+                    reasoning: None,
+                    parts: None,
+                },
+                public_renderer::Message {
+                    role: public_renderer::Role::User,
+                    content: document,
+                    reasoning: None,
+                    parts: None,
+                },
+            ],
+            public_renderer::Effort::None,
+        )
+        .expect("actual public renderer refused frame variant");
+        let req = GenerationRequest {
+            request_id: CASE_IDS[index + 1].into(),
+            prompt,
+            max_output_tokens: CAP,
+            temperature_milli: 0,
+            sampling: Default::default(),
+        };
         let ids = prepare_prompt(inputs.tokenizer, &req, 262144)
             .expect("actual admitted tokenizer refused public frame variant");
         requests.push((req, ids));
@@ -94,7 +111,9 @@ pub(super) fn prepare(inputs: &Inputs<'_, '_, '_>) -> (PathBuf, String) {
         let mut raw = Vec::new();
         raw.try_reserve_exact(ids.len().checked_mul(4).expect("public IDs byte extent overflow"))
             .expect("public IDs allocation refused");
-        for id in ids { raw.extend_from_slice(&id.to_le_bytes()); }
+        for id in ids {
+            raw.extend_from_slice(&id.to_le_bytes());
+        }
         let wire = format!("GEN 32 {}\n", ids.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
         assert!(wire.len() <= 32768);
         entries.push(json!({"ordinal":index,"case_id":CASE_IDS[index],"frame_file":file,

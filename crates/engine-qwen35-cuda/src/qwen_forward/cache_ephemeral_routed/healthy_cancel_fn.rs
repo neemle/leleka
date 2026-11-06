@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// A genuinely observed cancellation: the executor's cancelled closure returned true during
 /// THIS loan. The error code alone never qualifies (it is shared with other producers).
 pub(super) fn healthy_cancel(error: &Error, observed: bool, failed: bool, poisoned: bool) -> bool {
@@ -12,16 +11,22 @@ pub(super) fn healthy_cancel(error: &Error, observed: bool, failed: bool, poison
 /// Wrap the real `cancelled` closure so a `true` answer is recorded in `observed`. The flag is
 /// set only here, never from an error value, and starts false for each loan.
 pub(in crate::qwen_forward) fn observe_cancel<'a>(
-    observed: &'a Cell<bool>, cancelled: &'a mut impl FnMut() -> bool,
+    observed: &'a Cell<bool>,
+    cancelled: &'a mut impl FnMut() -> bool,
 ) -> impl FnMut() -> bool + 'a {
     move || {
         let answer = cancelled();
-        if answer { observed.set(true); }
+        if answer {
+            observed.set(true);
+        }
         answer
     }
 }
 pub(super) fn combine<T>(primary: Result<T>, cleanup: Result<()>) -> Result<T> {
-    match primary { Err(error) => Err(error), Ok(value) => cleanup.map(|()| value) }
+    match primary {
+        Err(error) => Err(error),
+        Ok(value) => cleanup.map(|()| value),
+    }
 }
 pub(super) fn close_buffers(buffers: &mut Buffers<'_>) -> Result<()> {
     let mut result = Ok(());

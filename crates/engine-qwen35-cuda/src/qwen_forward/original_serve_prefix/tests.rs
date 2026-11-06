@@ -43,7 +43,14 @@ pub(super) struct Fake {
 }
 impl Fake {
     pub(super) fn new() -> Self {
-        Self { cells: vec![-1; 1 << 16], position: 0, digest: 0, log: Vec::new(), fail_import: false, available: Some(1 << 40) }
+        Self {
+            cells: vec![-1; 1 << 16],
+            position: 0,
+            digest: 0,
+            log: Vec::new(),
+            fail_import: false,
+            available: Some(1 << 40),
+        }
     }
     fn read(&mut self, tokens: &[i32], first: usize) {
         assert_eq!(first as u64, self.position, "chunks are contiguous");
@@ -104,7 +111,12 @@ fn serve() -> PrefixServe<State, Block> {
 
 /// One request against the fake: begin, read the plan's chunks on the grid, finish. Returns (start, digest the
 /// session holds at the end of the prefill = a function of all tokens read).
-pub(super) fn request(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32], stop_after_chunks: Option<usize>) -> (Option<Start>, u64) {
+pub(super) fn request(
+    s: &mut PrefixServe<State, Block>,
+    d: &mut Fake,
+    prompt: &[i32],
+    stop_after_chunks: Option<usize>,
+) -> (Option<Start>, u64) {
     let start = s.begin(d, prompt).unwrap();
     let resume = match &start {
         Some(st) => st.resume,
@@ -118,7 +130,14 @@ pub(super) fn request(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &
     let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
     // like the stack: a request that resumed between two grid points reads the way a full read of its own would
     let grid = if resume % s.block_tokens() == 0 { s.block_tokens() } else { 0 };
-    let options = PromptOptions { grid, prompt_cache: false, turn_token: None, root_min: 0, force_batched: true, ..PromptOptions::original_mode17(1 << 16) };
+    let options = PromptOptions {
+        grid,
+        prompt_cache: false,
+        turn_token: None,
+        root_min: 0,
+        force_batched: true,
+        ..PromptOptions::original_mode17(1 << 16)
+    };
     let mut chunks = 0;
     for action in PromptPlan::new(&tokens, resume, None, None, options, 1024).unwrap() {
         if action.path == PromptPath::FinalSeed {
@@ -146,7 +165,12 @@ pub(super) fn request(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &
 /// An agent turn: `request`, then the decode of `reply` (the session consumes the last prompt token and every reply token but the
 /// last, which is the pending input) and the request-end checkpoint of `TailMode::Reply`. Returns (start, digest after the
 /// prefill, the consumed tokens).
-fn turn(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32], reply: &[i32]) -> (Option<Start>, u64, Vec<i32>) {
+fn turn(
+    s: &mut PrefixServe<State, Block>,
+    d: &mut Fake,
+    prompt: &[i32],
+    reply: &[i32],
+) -> (Option<Start>, u64, Vec<i32>) {
     let start = s.begin(d, prompt).unwrap();
     let resume = match &start {
         Some(st) => st.resume,
@@ -158,7 +182,14 @@ fn turn(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32], reply: 
     };
     let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
     let grid = if resume % s.block_tokens() == 0 { s.block_tokens() } else { 0 };
-    let options = PromptOptions { grid, prompt_cache: false, turn_token: None, root_min: 0, force_batched: true, ..PromptOptions::original_mode17(1 << 16) };
+    let options = PromptOptions {
+        grid,
+        prompt_cache: false,
+        turn_token: None,
+        root_min: 0,
+        force_batched: true,
+        ..PromptOptions::original_mode17(1 << 16)
+    };
     for action in PromptPlan::new(&tokens, resume, None, None, options, 1024).unwrap() {
         if action.path == PromptPath::FinalSeed {
             break;
@@ -170,7 +201,8 @@ fn turn(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32], reply: 
     s.after_prefill(d, prompt).unwrap();
     let digest = d.digest;
     let mut consumed = prompt[..prompt.len() - 1].to_vec();
-    let decoded: Vec<i32> = std::iter::once(prompt[prompt.len() - 1]).chain(reply[..reply.len() - 1].iter().copied()).collect();
+    let decoded: Vec<i32> =
+        std::iter::once(prompt[prompt.len() - 1]).chain(reply[..reply.len() - 1].iter().copied()).collect();
     d.read(&decoded, consumed.len());
     consumed.extend_from_slice(&decoded);
     s.after_decode(d, &consumed).unwrap();
@@ -207,7 +239,7 @@ fn governor() -> leleka_memory::Governor {
     leleka_memory::Governor::new(cfg, std::sync::Arc::new(leleka_memory::FakeProc::default()))
 }
 
-#[path = "tests/second_session.rs"]
-mod second_session;
 #[path = "tests/one_token_prompt_reads.rs"]
 mod one_token_prompt_reads;
+#[path = "tests/second_session.rs"]
+mod second_session;

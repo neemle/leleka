@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl RtError {
     /// Original error text where `mtp.cpp` has one, otherwise an `mtp:` text in
     /// the same style. Never contains file contents beyond the offending line.
@@ -29,9 +28,7 @@ impl RtError {
             Self::DenseTooLarge => "mtp: dense.bin is too large".into(),
             Self::ExpertSizeOverflow => "mtp: the expert bank size overflows".into(),
             Self::DraftVocabTooLarge => "mtp: draft_vocab.bin is too large".into(),
-            Self::DraftVocabOutOfRange => {
-                "mtp: draft_vocab.bin holds an id outside the vocabulary".into()
-            }
+            Self::DraftVocabOutOfRange => "mtp: draft_vocab.bin holds an id outside the vocabulary".into(),
             Self::DraftVocabSelection(text) => format!("mtp: {text}"),
             Self::Host => "mtp: host allocation failed".into(),
         }
@@ -105,26 +102,14 @@ impl DenseIndex {
             if tensors.len() >= MAX_TENSORS {
                 return Err(RtError::TooManyTensors);
             }
-            if name.len() > 180
-                || !name
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"._".contains(&b))
-            {
+            if name.len() > 180 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._".contains(&b)) {
                 return Err(RtError::InvalidName(name.chars().take(64).collect()));
             }
             if tensors.iter().any(|t| t.name == name) {
                 return Err(RtError::DuplicateTensor(name.to_owned()));
             }
-            let kind = OriginalMtpTensorKind::parse(kind)
-                .ok_or_else(|| RtError::UnknownKind(name.to_owned()))?;
-            tensors.push(TensorEntry {
-                name: name.to_owned(),
-                kind,
-                rows,
-                columns,
-                offset,
-                bytes,
-            });
+            let kind = OriginalMtpTensorKind::parse(kind).ok_or_else(|| RtError::UnknownKind(name.to_owned()))?;
+            tensors.push(TensorEntry { name: name.to_owned(), kind, rows, columns, offset, bytes });
         }
         Ok(Self { tensors })
     }
@@ -146,10 +131,7 @@ impl DenseIndex {
             {
                 return Err(RtError::Geometry(t.name.clone()));
             }
-            if t.offset
-                .checked_add(t.bytes)
-                .is_none_or(|end| end > dense_bytes)
-            {
+            if t.offset.checked_add(t.bytes).is_none_or(|end| end > dense_bytes) {
                 return Err(RtError::OutOfRange(t.name.clone()));
             }
         }
@@ -159,9 +141,7 @@ impl DenseIndex {
     /// `f32()/bf16()/q8()` of mtp.cpp:131-141: first entry with this name AND
     /// this kind. Names are unique after `parse`, so "first" is the only one.
     pub(crate) fn find(&self, name: &str, kind: OriginalMtpTensorKind) -> Option<&TensorEntry> {
-        self.tensors
-            .iter()
-            .find(|t| t.name == name && t.kind == kind)
+        self.tensors.iter().find(|t| t.name == name && t.kind == kind)
     }
 
     /// The nine-name check of mtp.cpp:204-205, in source order. Callers run it
@@ -177,13 +157,10 @@ impl DenseIndex {
 
     /// Slice of one tensor inside a validated `dense.bin` image.
     pub(crate) fn slice<'a>(&self, entry: &TensorEntry, dense: &'a [u8]) -> RtResult<&'a [u8]> {
-        let start =
-            usize::try_from(entry.offset).map_err(|_| RtError::OutOfRange(entry.name.clone()))?;
+        let start = usize::try_from(entry.offset).map_err(|_| RtError::OutOfRange(entry.name.clone()))?;
         let end = usize::try_from(entry.offset.saturating_add(entry.bytes))
             .map_err(|_| RtError::OutOfRange(entry.name.clone()))?;
-        dense
-            .get(start..end)
-            .ok_or_else(|| RtError::OutOfRange(entry.name.clone()))
+        dense.get(start..end).ok_or_else(|| RtError::OutOfRange(entry.name.clone()))
     }
 
     /// Finite admission of every indexed tensor (the runtime pack reader does
@@ -192,15 +169,15 @@ impl DenseIndex {
         for t in &self.tensors {
             let bytes = self.slice(t, dense)?;
             let finite = match t.kind {
-                OriginalMtpTensorKind::Bf16 => bytes
-                    .chunks_exact(2)
-                    .all(|b| u16::from_le_bytes([b[0], b[1]]) & 0x7f80 != 0x7f80),
-                OriginalMtpTensorKind::F32 => bytes
-                    .chunks_exact(4)
-                    .all(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]).is_finite()),
-                OriginalMtpTensorKind::Q8_0 => bytes
-                    .chunks_exact(34)
-                    .all(|b| u16::from_le_bytes([b[0], b[1]]) & 0x7c00 != 0x7c00),
+                OriginalMtpTensorKind::Bf16 => {
+                    bytes.chunks_exact(2).all(|b| u16::from_le_bytes([b[0], b[1]]) & 0x7f80 != 0x7f80)
+                }
+                OriginalMtpTensorKind::F32 => {
+                    bytes.chunks_exact(4).all(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]).is_finite())
+                }
+                OriginalMtpTensorKind::Q8_0 => {
+                    bytes.chunks_exact(34).all(|b| u16::from_le_bytes([b[0], b[1]]) & 0x7c00 != 0x7c00)
+                }
             };
             if !finite {
                 return Err(RtError::NonFinite(t.name.clone()));
@@ -223,11 +200,7 @@ pub(super) fn open_regular(path: &Path) -> Option<File> {
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     let file = {
         use std::os::unix::fs::OpenOptionsExt;
-        fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)
-            .ok()?
+        fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).ok()?
     };
     #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
     let file = File::open(path).ok()?;

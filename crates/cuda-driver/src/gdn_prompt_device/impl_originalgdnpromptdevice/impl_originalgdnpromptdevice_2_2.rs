@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalGdnPromptDevice<'ctx> {
     /// Consumes the actual affine GR read. `state` is untouched prior; only
     /// `next_state` is written. Runtime alone may adopt it after this clean drain.
@@ -35,38 +34,25 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         let batch = self.batch.as_ref().ok_or(Error::ContextPoisoned)?;
         let status = batch.status_handle()?;
         let mut bindings = Bindings::new();
-        let mut buffer =
-            |role: Role, b: &DeviceBuffer<'_>, bytes: usize| -> Result<ffi::BufferHandle> {
-                if !std::ptr::eq(b.context, self.context) {
-                    return Err(Error::ContextMismatch);
-                }
-                if b.len() != bytes {
-                    return Err(Error::InvalidQwenShape);
-                }
-                let h = b.handle.ok_or(Error::ContextPoisoned)?;
-                h.validate_projection_extent(bytes, 4)?;
-                workspace.reject_alias(h, bytes)?;
-                if h.overlaps(bytes, status, STATUS_BYTES) {
-                    return Err(Error::OutputAliasesInput);
-                }
-                bindings.bind(role, h, bytes)?;
-                Ok(h)
-            };
-        let scratch = buffer(
-            Role::Scratch,
-            self.scratch.as_ref().ok_or(Error::ContextPoisoned)?,
-            SCRATCH,
-        )?;
-        let hin = buffer(
-            Role::History,
-            self.history[0].as_ref().ok_or(Error::ContextPoisoned)?,
-            HISTORY,
-        )?;
-        let hout = buffer(
-            Role::NextHistory,
-            self.history[1].as_ref().ok_or(Error::ContextPoisoned)?,
-            HISTORY,
-        )?;
+        let mut buffer = |role: Role, b: &DeviceBuffer<'_>, bytes: usize| -> Result<ffi::BufferHandle> {
+            if !std::ptr::eq(b.context, self.context) {
+                return Err(Error::ContextMismatch);
+            }
+            if b.len() != bytes {
+                return Err(Error::InvalidQwenShape);
+            }
+            let h = b.handle.ok_or(Error::ContextPoisoned)?;
+            h.validate_projection_extent(bytes, 4)?;
+            workspace.reject_alias(h, bytes)?;
+            if h.overlaps(bytes, status, STATUS_BYTES) {
+                return Err(Error::OutputAliasesInput);
+            }
+            bindings.bind(role, h, bytes)?;
+            Ok(h)
+        };
+        let scratch = buffer(Role::Scratch, self.scratch.as_ref().ok_or(Error::ContextPoisoned)?, SCRATCH)?;
+        let hin = buffer(Role::History, self.history[0].as_ref().ok_or(Error::ContextPoisoned)?, HISTORY)?;
+        let hout = buffer(Role::NextHistory, self.history[1].as_ref().ok_or(Error::ContextPoisoned)?, HISTORY)?;
         let sin = buffer(Role::StateIn, state, STATE_WORDS * 4)?;
         let sout = buffer(Role::StateOut, next_state, STATE_WORDS * 4)?;
         let mut w = [sin; 5];
@@ -77,20 +63,13 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
             (3, Role::AlphaW, HV, N),
             (4, Role::BetaW, HV, N),
         ] {
-            let bytes = if i < 3 {
-                weights.formats[i].matrix_bytes(n, k)?
-            } else {
-                n * k * 2
-            };
+            let bytes = if i < 3 { weights.formats[i].matrix_bytes(n, k)? } else { n * k * 2 };
             w[i] = buffer(role, weights.matrices[i], bytes)?;
         }
         let mut a = [sin; 4];
-        for (i, role, n) in [
-            (0, Role::ConvW, C * 4 * 4),
-            (1, Role::Dt, HV * 4),
-            (2, Role::SsmA, HV * 4),
-            (3, Role::Gamma, S * 4),
-        ] {
+        for (i, role, n) in
+            [(0, Role::ConvW, C * 4 * 4), (1, Role::Dt, HV * 4), (2, Role::SsmA, HV * 4), (3, Role::Gamma, S * 4)]
+        {
             a[i] = buffer(role, weights.aux[i], n)?;
         }
         drop(buffer);
@@ -115,22 +94,10 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
             bindings.bind(role, h, bytes)?;
             Ok(h)
         };
-        let mixed = carved(
-            Role::MixedH,
-            None,
-            Some((OriginalPromptSpan::MixedHalf, 5120)),
-        )?;
-        let high = carved(
-            Role::MixedBf,
-            None,
-            Some((OriginalPromptSpan::MixedHigh, 5120)),
-        )?;
+        let mixed = carved(Role::MixedH, None, Some((OriginalPromptSpan::MixedHalf, 5120)))?;
+        let high = carved(Role::MixedBf, None, Some((OriginalPromptSpan::MixedHigh, 5120)))?;
         let lower = if self.profile == crate::GrNativeProfile::HighAndLow {
-            Some(carved(
-                Role::MixedBfLo,
-                None,
-                Some((OriginalPromptSpan::MixedLow, 5120)),
-            )?)
+            Some(carved(Role::MixedBfLo, None, Some((OriginalPromptSpan::MixedLow, 5120)))?)
         } else {
             None
         };
@@ -146,14 +113,9 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         drop(carved);
         // Every owner/alias/shape admission above precedes the first write.
         let mut commands = Vec::new();
-        commands
-            .try_reserve_exact(48)
-            .map_err(|_| Error::HostAllocation)?;
+        commands.try_reserve_exact(48).map_err(|_| Error::HostAllocation)?;
         let funcs = batch.functions.as_ref().ok_or(Error::ContextPoisoned)?;
-        let mut push = |kernel: Kernel,
-                        geometry: ([u32; 3], [u32; 3]),
-                        args: &[ffi::KernelArg]|
-         -> Result<()> {
+        let mut push = |kernel: Kernel, geometry: ([u32; 3], [u32; 3]), args: &[ffi::KernelArg]| -> Result<()> {
             commands.push(DeviceCommand::Kernel {
                 function: funcs.get(kernel),
                 grid: geometry.0,
@@ -162,14 +124,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
             });
             Ok(())
         };
-        push(
-            Kernel::Zero,
-            linear(SLOTS)?,
-            &[
-                ffi::KernelArg::Pointer(status),
-                ffi::KernelArg::U32(SLOTS as u32),
-            ],
-        )?;
+        push(Kernel::Zero, linear(SLOTS)?, &[ffi::KernelArg::Pointer(status), ffi::KernelArg::U32(SLOTS as u32)])?;
         drop(push);
         let add_kernel = |commands: &mut Vec<DeviceCommand>,
                           kernel: Kernel,
@@ -184,18 +139,11 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
             });
             Ok(())
         };
-        let scan = |commands: &mut Vec<DeviceCommand>,
-                    stage: GdnBatchStage,
-                    data: ffi::BufferHandle|
-         -> Result<()> {
+        let scan = |commands: &mut Vec<DeviceCommand>, stage: GdnBatchStage, data: ffi::BufferHandle| -> Result<()> {
             let word = status.checked_subspan(STATUS_BYTES, stage.slot() * 4, 4)?;
             add_kernel(
                 commands,
-                if stage.is_half() {
-                    Kernel::FiniteF16
-                } else {
-                    Kernel::FiniteF32
-                },
+                if stage.is_half() { Kernel::FiniteF16 } else { Kernel::FiniteF32 },
                 linear(stage.elements(t))?,
                 &[
                     ffi::KernelArg::Pointer(data),
@@ -395,15 +343,11 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
                 &mut commands,
                 Kernel::L2,
                 ([32, t as u32, 1], [128, 1, 1]),
-                &[
-                    ffi::KernelArg::Pointer(h),
-                    ffi::KernelArg::F32(GDN_BATCH_EPSILON),
-                ],
+                &[ffi::KernelArg::Pointer(h), ffi::KernelArg::F32(GDN_BATCH_EPSILON)],
             )?;
             scan(&mut commands, GdnBatchStage::Qk, h)?;
         }
-        let witness =
-            status.checked_subspan(STATUS_BYTES, GdnBatchStage::StateSteps.slot() * 4, 4)?;
+        let witness = status.checked_subspan(STATUS_BYTES, GdnBatchStage::StateSteps.slot() * 4, 4)?;
         if crate::prefill_stage::fast_rec() || crate::prefill_stage::gdn_kh_usable(self.context) {
             let kh = !crate::prefill_stage::fast_rec();
             commands.push(DeviceCommand::Stage {
@@ -441,7 +385,11 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         scan(&mut commands, GdnBatchStage::NextState, sout)?;
         if fused {
             commands.push(DeviceCommand::Stage {
-                index: if crate::prefill_stage::gdn_nostore() { crate::prefill_stage::GDN_OUT_NORM_Y16 } else { crate::prefill_stage::GDN_OUT_NORM },
+                index: if crate::prefill_stage::gdn_nostore() {
+                    crate::prefill_stage::GDN_OUT_NORM_Y16
+                } else {
+                    crate::prefill_stage::GDN_OUT_NORM
+                },
                 grid: (48 * t).div_ceil(2) as u32,
                 block: 256,
                 args: KernelArguments::new(vec![
@@ -483,9 +431,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         let mut flags = staging(STATUS_BYTES)?;
         let mut final_history = staging(HISTORY)?;
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(HISTORY_WORDS)
-            .map_err(|_| Error::HostAllocation)?;
+        values.try_reserve_exact(HISTORY_WORDS).map_err(|_| Error::HostAllocation)?;
         let context = self.context;
         let blas = workspace.blas()?;
         let guard = match context.enter() {
@@ -509,11 +455,8 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         }
         let timed = crate::command_profile::enabled();
         let started = std::time::Instant::now();
-        let mut operation = context
-            .driver
-            .api
-            .copy_from(hin, &history_bytes)
-            .and_then(|()| context.driver.api.synchronize());
+        let mut operation =
+            context.driver.api.copy_from(hin, &history_bytes).and_then(|()| context.driver.api.synchronize());
         if timed {
             crate::command_profile::add("gdn", 0, "history upload", started.elapsed());
         }
@@ -522,37 +465,23 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
                 break;
             }
             let started = std::time::Instant::now();
-            let label = match cmd { DeviceCommand::Kernel { .. } => "kernel", DeviceCommand::Gemm { .. } => "gemm", DeviceCommand::Stage { .. } => "stage" };
+            let label = match cmd {
+                DeviceCommand::Kernel { .. } => "kernel",
+                DeviceCommand::Gemm { .. } => "gemm",
+                DeviceCommand::Stage { .. } => "stage",
+            };
             operation = match cmd {
-                DeviceCommand::Kernel {
-                    function,
-                    grid,
-                    block,
-                    args,
-                } => context.driver.api.launch_gdn_native(
+                DeviceCommand::Kernel { function, grid, block, args } => context.driver.api.launch_gdn_native(
                     *function,
                     GdnStream::from_raw(blas.stream()),
                     *grid,
                     *block,
                     args,
                 ),
-                DeviceCommand::Gemm {
-                    bf16,
-                    x,
-                    w,
-                    y,
-                    n,
-                    k,
-                    ldy,
-                    offset,
-                    beta,
-                } => blas.gemm_gdn(*bf16, *x, *w, *y, t as i32, *n, *k, *ldy, *offset, beta),
-                DeviceCommand::Stage {
-                    index,
-                    grid,
-                    block,
-                    args,
-                } => match self.stage.as_ref() {
+                DeviceCommand::Gemm { bf16, x, w, y, n, k, ldy, offset, beta } => {
+                    blas.gemm_gdn(*bf16, *x, *w, *y, t as i32, *n, *k, *ldy, *offset, beta)
+                }
+                DeviceCommand::Stage { index, grid, block, args } => match self.stage.as_ref() {
                     Some(module) => module.launch(*index, *grid, *block, blas.stream(), args),
                     None => Err(Error::ContextPoisoned),
                 },
@@ -603,13 +532,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
                 _ => "GDN prompt stage",
             }));
         }
-        values.extend(
-            final_history
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|x| f32::from_le_bytes(*x)),
-        );
+        values.extend(final_history.as_chunks::<4>().0.iter().map(|x| f32::from_le_bytes(*x)));
         if values.iter().any(|x| !x.is_finite()) {
             return Err(Error::NonFiniteMmqOutput("GDN final history"));
         }

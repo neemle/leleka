@@ -22,29 +22,19 @@ pub(super) fn shared_project(
                 weights,
                 at(inputs, input)?,
                 out,
-                ProjectionSpec {
-                    rows,
-                    columns,
-                    kind: ProjectionKind::Dense(DenseFormat::Q8_0),
-                },
+                ProjectionSpec { rows, columns, kind: ProjectionKind::Dense(DenseFormat::Q8_0) },
             )
             .map_err(moe_driver_error)
     })
 }
-pub(super) fn shared(
-    transport: &mut Transport<'_>,
-    weights: [&DeviceBuffer<'_>; 4],
-    input: usize,
-) -> Result<Finite> {
+pub(super) fn shared(transport: &mut Transport<'_>, weights: [&DeviceBuffer<'_>; 4], input: usize) -> Result<Finite> {
     let gate = shared_project(transport, Role::SharedGate, weights[0], input)?;
     let up = shared_project(transport, Role::SharedUp, weights[1], input)?;
     let gate_index = transport.validate(&gate, Role::SharedGate)?;
     let up_index = transport.validate(&up, Role::SharedUp)?;
     let context = transport.context;
     let result = transport.produce(Role::SharedHidden, |inputs, out| {
-        context
-            .moe_swiglu_f32(at(inputs, gate_index)?, at(inputs, up_index)?, out)
-            .map_err(moe_driver_error)
+        context.moe_swiglu_f32(at(inputs, gate_index)?, at(inputs, up_index)?, out).map_err(moe_driver_error)
     });
     let cleanup = transport.release_all(&[gate_index, up_index]);
     let hidden = result?;
@@ -56,18 +46,14 @@ pub(super) fn shared(
     cleanup?;
     let down_index = transport.validate(&down, Role::SharedDown)?;
     let scalar = transport.produce(Role::Scalar, |inputs, out| {
-        context
-            .moe_shared_scalar_f32_bf16(at(inputs, input)?, weights[3], out)
-            .map_err(moe_driver_error)
+        context.moe_shared_scalar_f32_bf16(at(inputs, input)?, weights[3], out).map_err(moe_driver_error)
     })?;
     if !(0.0..=1.0).contains(&scalar.values[0]) {
         return Err(Error::NonFinite);
     }
     let scalar_index = transport.validate(&scalar, Role::Scalar)?;
     let result = transport.produce(Role::Scaled, |inputs, out| {
-        context
-            .moe_shared_scale_f32(at(inputs, down_index)?, at(inputs, scalar_index)?, out)
-            .map_err(moe_driver_error)
+        context.moe_shared_scale_f32(at(inputs, down_index)?, at(inputs, scalar_index)?, out).map_err(moe_driver_error)
     });
     let cleanup = transport.release_all(&[down_index, scalar_index]);
     let scaled = result?;
@@ -81,12 +67,7 @@ impl Packed {
                 return Err(Error::InvalidExpert);
             }
         }
-        Ok(Self {
-            index: transport.allocate(K * N * 4)?,
-            invocation: Rc::clone(&transport.invocation),
-            ids,
-            next: 0,
-        })
+        Ok(Self { index: transport.allocate(K * N * 4)?, invocation: Rc::clone(&transport.invocation), ids, next: 0 })
     }
     pub(super) fn pack(&mut self, transport: &mut Transport<'_>, down: Finite) -> Result<()> {
         if self.next >= K || !Rc::ptr_eq(&self.invocation, &transport.invocation) {
@@ -101,9 +82,7 @@ impl Packed {
             .context
             .pack_moe_down_f32(
                 source[0].as_ref().ok_or(Error::IdentityMismatch)?,
-                destination[self.index]
-                    .as_mut()
-                    .ok_or(Error::IdentityMismatch)?,
+                destination[self.index].as_mut().ok_or(Error::IdentityMismatch)?,
                 self.next as u32,
             )
             .map_err(moe_driver_error);
@@ -114,12 +93,7 @@ impl Packed {
         self.next += 1;
         Ok(())
     }
-    pub(super) fn combine(
-        &self,
-        transport: &mut Transport<'_>,
-        weights: usize,
-        shared: &Finite,
-    ) -> Result<Finite> {
+    pub(super) fn combine(&self, transport: &mut Transport<'_>, weights: usize, shared: &Finite) -> Result<Finite> {
         if self.next != K || !Rc::ptr_eq(&self.invocation, &transport.invocation) {
             return Err(Error::IdentityMismatch);
         }
@@ -133,12 +107,7 @@ impl Packed {
         let context = transport.context;
         transport.produce(Role::Combined, |inputs, out| {
             context
-                .moe_combine_f64(
-                    at(inputs, self.index)?,
-                    at(inputs, weights)?,
-                    at(inputs, shared)?,
-                    out,
-                )
+                .moe_combine_f64(at(inputs, self.index)?, at(inputs, weights)?, at(inputs, shared)?, out)
                 .map_err(moe_driver_error)
         })
     }
@@ -196,10 +165,7 @@ pub(super) fn compose_observed(
     let mut transport = Transport::new(context, failed)?;
     transport.observations = Some(Vec::new());
     let result = compose_inner(&mut transport, bank, shared_weights, mixed, ids, weights);
-    let observations = transport
-        .observations
-        .take()
-        .ok_or(Error::IdentityMismatch)?;
+    let observations = transport.observations.take().ok_or(Error::IdentityMismatch)?;
     let values = transport.finish(result)?;
     Ok((values, observations))
 }
@@ -212,20 +178,6 @@ pub(in super::super) fn fixed_reference(
     ids: [u32; K],
     weights: [f32; K],
 ) -> Result<FixedReference> {
-    let (output, observed) = compose_observed(
-        context,
-        bank,
-        shared,
-        mixed,
-        ids,
-        weights,
-        Rc::new(Cell::new(false)),
-    )?;
-    Ok((
-        output,
-        observed
-            .into_iter()
-            .map(|(role, values)| (format!("{role:?}"), values))
-            .collect(),
-    ))
+    let (output, observed) = compose_observed(context, bank, shared, mixed, ids, weights, Rc::new(Cell::new(false)))?;
+    Ok((output, observed.into_iter().map(|(role, values)| (format!("{role:?}"), values)).collect()))
 }

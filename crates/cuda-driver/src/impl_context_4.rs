@@ -24,32 +24,15 @@ impl Context<'_> {
                 return Err(Error::ContextPoisoned);
             }
         }
-        if !matches!(
-            format,
-            RoutedFormat::IQ3_XXS
-                | RoutedFormat::IQ3_S
-                | RoutedFormat::IQ2_S
-                | RoutedFormat::IQ4_XS
-        ) {
+        if !matches!(format, RoutedFormat::IQ3_XXS | RoutedFormat::IQ3_S | RoutedFormat::IQ2_S | RoutedFormat::IQ4_XS) {
             return Err(Error::UnsupportedProjection);
         }
         let kind = ProjectionKind::Routed(format);
         if !ffi::projection_available(kind) {
             return Err(Error::UnsupportedProjection);
         }
-        let shape = projection_shape(ProjectionSpec {
-            kind,
-            rows: 640,
-            columns: 2560,
-        })?;
-        weight_owner.validate(
-            ProjectionSpec {
-                kind,
-                rows: 640,
-                columns: 2560,
-            },
-            shape.weight_bytes,
-        )?;
+        let shape = projection_shape(ProjectionSpec { kind, rows: 640, columns: 2560 })?;
+        weight_owner.validate(ProjectionSpec { kind, rows: 640, columns: 2560 }, shape.weight_bytes)?;
         if prepared.activation.bytes != shape.activation_bytes
             || scratch.bytes != shape.scratch_bytes
             || output.bytes != shape.output_bytes
@@ -86,13 +69,9 @@ impl Context<'_> {
             };
             combine(Ok(kernels.1), guard.finish())?
         };
-        let mut arguments =
-            ffi::ProjectionArguments::new(weight, quantized, out, shape.rows, shape.columns);
+        let mut arguments = ffi::ProjectionArguments::new(weight, quantized, out, shape.rows, shape.columns);
         let guard = self.enter()?;
-        let launch =
-            self.driver
-                .api
-                .launch_projection(kernel, shape.projection_grid, &mut arguments);
+        let launch = self.driver.api.launch_projection(kernel, shape.projection_grid, &mut arguments);
         self.complete_launch(launch, arguments, guard)
     }
 
@@ -133,11 +112,7 @@ impl Context<'_> {
             return Err(Error::OutputAliasesInput);
         }
         let temporary_bytes = shape.temporary_bytes;
-        let total = self
-            .allocated
-            .get()
-            .checked_add(temporary_bytes)
-            .ok_or(Error::BudgetExceeded)?;
+        let total = self.allocated.get().checked_add(temporary_bytes).ok_or(Error::BudgetExceeded)?;
         if total > self.budget {
             return Err(Error::BudgetExceeded);
         }
@@ -172,19 +147,10 @@ impl Context<'_> {
         if output == weight || output == activation {
             return Err(Error::OutputAliasesInput);
         }
-        weight
-            .validate_extent(shape.weight_bytes)
-            .map_err(|_| Error::InvalidQ5KProjectionShape)?;
-        activation
-            .validate_extent(shape.activation_bytes)
-            .map_err(|_| Error::InvalidQ5KProjectionShape)?;
-        output
-            .validate_extent(shape.output_bytes)
-            .map_err(|_| Error::InvalidQ5KProjectionShape)?;
-        let temporary_bytes = shape
-            .scratch_bytes
-            .checked_add(4)
-            .ok_or(Error::BudgetExceeded)?;
+        weight.validate_extent(shape.weight_bytes).map_err(|_| Error::InvalidQ5KProjectionShape)?;
+        activation.validate_extent(shape.activation_bytes).map_err(|_| Error::InvalidQ5KProjectionShape)?;
+        output.validate_extent(shape.output_bytes).map_err(|_| Error::InvalidQ5KProjectionShape)?;
+        let temporary_bytes = shape.scratch_bytes.checked_add(4).ok_or(Error::BudgetExceeded)?;
         Ok((shape, [weight, activation, output], temporary_bytes))
     }
 
@@ -217,19 +183,10 @@ impl Context<'_> {
         if output == weight || output == activation {
             return Err(Error::OutputAliasesInput);
         }
-        weight
-            .validate_extent(shape.weight_bytes)
-            .map_err(|_| Error::InvalidQ6KProjectionShape)?;
-        activation
-            .validate_extent(shape.activation_bytes)
-            .map_err(|_| Error::InvalidQ6KProjectionShape)?;
-        output
-            .validate_extent(shape.output_bytes)
-            .map_err(|_| Error::InvalidQ6KProjectionShape)?;
-        let temporary_bytes = shape
-            .scratch_bytes
-            .checked_add(4)
-            .ok_or(Error::BudgetExceeded)?;
+        weight.validate_extent(shape.weight_bytes).map_err(|_| Error::InvalidQ6KProjectionShape)?;
+        activation.validate_extent(shape.activation_bytes).map_err(|_| Error::InvalidQ6KProjectionShape)?;
+        output.validate_extent(shape.output_bytes).map_err(|_| Error::InvalidQ6KProjectionShape)?;
+        let temporary_bytes = shape.scratch_bytes.checked_add(4).ok_or(Error::BudgetExceeded)?;
         Ok((shape, [weight, activation, output], temporary_bytes))
     }
 

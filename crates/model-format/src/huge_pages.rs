@@ -55,7 +55,7 @@ pub fn mode() -> Mode {
 #[cfg(target_os = "linux")]
 pub(crate) use linux::HugeBuffer;
 #[cfg(target_os = "linux")]
-pub use linux::{coverage, settle, Coverage};
+pub use linux::{Coverage, coverage, settle};
 
 /// Not Linux: nothing is placed, nothing to report.
 #[cfg(not(target_os = "linux"))]
@@ -119,7 +119,11 @@ mod linux {
                             std::ptr::null_mut(),
                             map_len,
                             libc::PROT_READ | libc::PROT_WRITE,
-                            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_HUGETLB | libc::MAP_HUGE_2MB | libc::MAP_POPULATE,
+                            libc::MAP_PRIVATE
+                                | libc::MAP_ANONYMOUS
+                                | libc::MAP_HUGETLB
+                                | libc::MAP_HUGE_2MB
+                                | libc::MAP_POPULATE,
                             -1,
                             0,
                         )
@@ -133,7 +137,14 @@ mod linux {
             let reserve = map_len.checked_add(HUGE).ok_or_else(invalid)?;
             // SAFETY: a fresh private anonymous mapping; the kernel picks the address; nothing is replaced.
             let p = unsafe {
-                libc::mmap(std::ptr::null_mut(), reserve, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0)
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    reserve,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                    -1,
+                    0,
+                )
             };
             if p == libc::MAP_FAILED {
                 return Err(std::io::Error::last_os_error());
@@ -215,7 +226,11 @@ mod linux {
             return None;
         }
         let smaps = std::fs::read_to_string("/proc/self/smaps").ok()?;
-        let mut out = Coverage { buffers: live.len(), mapped_bytes: live.iter().map(|e| e.1 as u64).sum(), ..Coverage::default() };
+        let mut out = Coverage {
+            buffers: live.len(),
+            mapped_bytes: live.iter().map(|e| e.1 as u64).sum(),
+            ..Coverage::default()
+        };
         let mut inside = false;
         for line in smaps.lines() {
             let mut words = line.split_whitespace();
@@ -271,8 +286,13 @@ mod linux {
             .sum();
         if before.thp_bytes < aligned {
             let t = std::time::Instant::now();
-            let ranges: Vec<(usize, usize)> =
-                LIVE.lock().unwrap_or_else(|p| p.into_inner()).iter().filter(|e| !e.2).map(|e| (e.0, e.1 & !(HUGE - 1))).collect();
+            let ranges: Vec<(usize, usize)> = LIVE
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .iter()
+                .filter(|e| !e.2)
+                .map(|e| (e.0, e.1 & !(HUGE - 1)))
+                .collect();
             // linux/mman-common.h MADV_COLLAPSE = 25 (6.1+). Spelled out because libc 0.2.190 does not define it for the musl targets
             // (the static CLI build failed to compile); glibc's libc::MADV_COLLAPSE has the same value.
             const MADV_COLLAPSE: libc::c_int = 25;

@@ -39,9 +39,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
         let operation = (|| -> Result<(R, Box<[f32]>)> {
             if !hit {
                 let mut bytes = Vec::new();
-                bytes
-                    .try_reserve_exact(MIRROR_BYTES)
-                    .map_err(|_| Error::InputAllocation)?;
+                bytes.try_reserve_exact(MIRROR_BYTES).map_err(|_| Error::InputAllocation)?;
                 for value in prior.values() {
                     bytes.extend_from_slice(&value.to_le_bytes());
                 }
@@ -63,15 +61,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
                     }
                     return Err(Error::InvalidDimension);
                 }
-                Ok((
-                    value,
-                    MirrorNext {
-                        context: self.context,
-                        source: prior.clone(),
-                        buffer: next,
-                        values: state,
-                    },
-                ))
+                Ok((value, MirrorNext { context: self.context, source: prior.clone(), buffer: next, values: state }))
             }
             Err(primary) => {
                 if primary == Error::CudaExecution {

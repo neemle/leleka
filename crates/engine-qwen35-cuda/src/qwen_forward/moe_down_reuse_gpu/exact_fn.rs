@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn exact(a: &[f32], b: &[f32]) {
     assert_eq!(a.len(), b.len());
     for (i, (a, b)) in a.iter().zip(b).enumerate() {
@@ -42,11 +41,7 @@ pub(super) fn project(
         weights,
         input,
         out,
-        ProjectionSpec {
-            rows: N,
-            columns: 640,
-            kind: ProjectionKind::Dense(DenseFormat::Q8_0),
-        },
+        ProjectionSpec { rows: N, columns: 640, kind: ProjectionKind::Dense(DenseFormat::Q8_0) },
     )
     .map_err(driver_error)
 }
@@ -68,11 +63,7 @@ pub(super) fn retained<'ctx>(
     seed: usize,
 ) -> RetainedDown<'ctx> {
     let weights = upload_bytes(scope.context, &down_weights(seed)).unwrap();
-    let result = scope
-        .project(selection, |out| {
-            project(scope.context, &weights, input, out)
-        })
-        .unwrap();
+    let result = scope.project(selection, |out| project(scope.context, &weights, input, out)).unwrap();
     weights.release().unwrap();
     result
 }

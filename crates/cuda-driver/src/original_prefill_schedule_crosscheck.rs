@@ -1,9 +1,9 @@
 //! Linux-side agreement tests between the pure `original_prefill_schedule` model and the driver owners that carry the
 //! same Original rules (`PrefillLayoutOptions::original_ring_slots`, `OriginalStreamAllOptions::eligible`).
 //! (The pure model itself is host-tested on any platform by oracle/run_forward_leaves_host_tests.sh.)
+use crate::OriginalStreamAllOptions;
 use crate::original_prefill_layout::{PrefillKvStage, PrefillLayoutOptions};
 use crate::original_prefill_schedule::{RingPolicy, STAGE, ring_slots};
-use crate::OriginalStreamAllOptions;
 
 fn options(capacity: usize, pinned_share: f64, ring_override: Option<usize>) -> PrefillLayoutOptions {
     PrefillLayoutOptions {
@@ -36,7 +36,12 @@ fn layout_ring_slots_agree_with_the_original_rule() {
                 let layout = options(capacity, share, over).original_ring_slots().unwrap();
                 let model = ring_slots(
                     capacity,
-                    &RingPolicy { env_ring: over.map(|v| v as i64), ring_override: 0, pinned_share: share, stream_all_min: 1024 },
+                    &RingPolicy {
+                        env_ring: over.map(|v| v as i64),
+                        ring_override: 0,
+                        pinned_share: share,
+                        stream_all_min: 1024,
+                    },
                 );
                 assert_eq!(layout, model, "capacity {capacity} share {share} override {over:?}");
             }

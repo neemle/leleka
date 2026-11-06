@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'ctx> OriginalPromptDevice<'ctx> {
     pub fn device_bytes(capacity: usize) -> Result<usize> {
         if !(1..=8192).contains(&capacity) {
@@ -36,10 +34,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             return Err(Error::ContextPoisoned);
         }
         let required = count.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
-        if context
-            .allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|x| x > context.budget_bytes())
+        if context.allocated_bytes().checked_add(required).is_none_or(|x| x > context.budget_bytes())
             || context.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
@@ -72,10 +67,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
                 owner.pack = Some(KernelModule::load(PACK_PTX, &[c"ple_pack"])?);
                 owner.ple = Some(KernelModule::load(PLE_PTX, PLE_ENTRIES)?);
                 owner.gr = Some(KernelModule::load(GR_PTX, GR_ENTRIES)?);
-                owner.stage = Some(KernelModule::load(
-                    crate::prefill_stage::PTX,
-                    crate::prefill_stage::ENTRIES,
-                )?);
+                owner.stage = Some(KernelModule::load(crate::prefill_stage::PTX, crate::prefill_stage::ENTRIES)?);
                 Ok(())
             })();
             let pop = guard.finish();
@@ -152,14 +144,8 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             }
         }
         for enabled_roles in [
-            (
-                self.profile == GrNativeProfile::HighAndLow,
-                [S::XLow, S::LoLow],
-            ),
-            (
-                self.profile == GrNativeProfile::HighAndLow,
-                [S::MixedLow, S::MixedLow],
-            ),
+            (self.profile == GrNativeProfile::HighAndLow, [S::XLow, S::LoLow]),
+            (self.profile == GrNativeProfile::HighAndLow, [S::MixedLow, S::MixedLow]),
         ] {
             if enabled_roles.0 {
                 for role in enabled_roles.1 {
@@ -175,11 +161,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
     }
     pub(in super::super) fn span(rows: &OriginalPromptRows<'_, '_, '_>, role: S, width: usize) -> Result<BufferHandle> {
         let (h, n) = rows.common_span(role)?;
-        h.checked_subspan(
-            n,
-            0,
-            rows.rows().checked_mul(width).ok_or(Error::InvalidSize)?,
-        )
+        h.checked_subspan(n, 0, rows.rows().checked_mul(width).ok_or(Error::InvalidSize)?)
     }
     pub(in super::super) fn weight(
         &self,

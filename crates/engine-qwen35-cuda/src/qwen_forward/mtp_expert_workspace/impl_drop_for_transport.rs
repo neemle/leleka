@@ -8,14 +8,8 @@ impl Drop for Transport<'_, '_> {
         let _ = self.close();
     }
 }
-pub(super) fn at<'a, 'ctx>(
-    buffers: &'a [Option<DeviceBuffer<'ctx>>],
-    index: usize,
-) -> Result<&'a DeviceBuffer<'ctx>> {
-    buffers
-        .get(index)
-        .and_then(Option::as_ref)
-        .ok_or(Error::IdentityMismatch)
+pub(super) fn at<'a, 'ctx>(buffers: &'a [Option<DeviceBuffer<'ctx>>], index: usize) -> Result<&'a DeviceBuffer<'ctx>> {
+    buffers.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)
 }
 pub(super) fn routed(
     transport: &mut Transport<'_, '_>,
@@ -30,24 +24,18 @@ pub(super) fn routed(
     }
     let context = transport.context;
     let gateup = transport.produce(Role::RoutedGu(slot, expert), |inputs, out| {
-        context
-            .mtp_s2_gate_up_full(bank, expert, at(inputs, q)?, at(inputs, scales)?, out)
-            .map_err(moe_driver_error)
+        context.mtp_s2_gate_up_full(bank, expert, at(inputs, q)?, at(inputs, scales)?, out).map_err(moe_driver_error)
     })?;
     let gateup_index = transport.validate(&gateup, Role::RoutedGu(slot, expert))?;
     let hidden = transport.produce(Role::RoutedHidden(slot, expert), |inputs, out| {
-        context
-            .mtp_swiglu_640(at(inputs, gateup_index)?, out)
-            .map_err(moe_driver_error)
+        context.mtp_swiglu_640(at(inputs, gateup_index)?, out).map_err(moe_driver_error)
     })?;
     transport.release(gateup_index)?;
     let hidden_index = transport.validate(&hidden, Role::RoutedHidden(slot, expert))?;
     let (q, scales) = transport.quantize(hidden_index, true)?;
     transport.release(hidden_index)?;
     let result = transport.produce(Role::RoutedDown(slot, expert), |inputs, out| {
-        context
-            .mtp_s2_down_full(bank, expert, at(inputs, q)?, at(inputs, scales)?, out)
-            .map_err(moe_driver_error)
+        context.mtp_s2_down_full(bank, expert, at(inputs, q)?, at(inputs, scales)?, out).map_err(moe_driver_error)
     });
     let cleanup = transport.release_all(&[q, scales]);
     let output = result?;
@@ -73,11 +61,7 @@ pub(super) fn shared_project(
                 weights,
                 at(inputs, input)?,
                 out,
-                ProjectionSpec {
-                    rows,
-                    columns,
-                    kind: ProjectionKind::Dense(DenseFormat::Q8_0),
-                },
+                ProjectionSpec { rows, columns, kind: ProjectionKind::Dense(DenseFormat::Q8_0) },
             )
             .map_err(moe_driver_error)
     })
@@ -93,9 +77,7 @@ pub(super) fn shared(
     let up_index = transport.validate(&up, Role::SharedUp)?;
     let context = transport.context;
     let result = transport.produce(Role::SharedHidden, |inputs, out| {
-        context
-            .moe_swiglu_f32(at(inputs, gate_index)?, at(inputs, up_index)?, out)
-            .map_err(moe_driver_error)
+        context.moe_swiglu_f32(at(inputs, gate_index)?, at(inputs, up_index)?, out).map_err(moe_driver_error)
     });
     let cleanup = transport.release_all(&[gate_index, up_index]);
     let hidden = result?;
@@ -107,18 +89,14 @@ pub(super) fn shared(
     cleanup?;
     let down_index = transport.validate(&down, Role::SharedDown)?;
     let scalar = transport.produce(Role::Scalar, |inputs, out| {
-        context
-            .moe_shared_scalar_f32_bf16(at(inputs, input)?, weights[3], out)
-            .map_err(moe_driver_error)
+        context.moe_shared_scalar_f32_bf16(at(inputs, input)?, weights[3], out).map_err(moe_driver_error)
     })?;
     if !(0.0..=1.0).contains(&scalar.values[0]) {
         return Err(Error::NonFinite);
     }
     let scalar_index = transport.validate(&scalar, Role::Scalar)?;
     let result = transport.produce(Role::Scaled, |inputs, out| {
-        context
-            .moe_shared_scale_f32(at(inputs, down_index)?, at(inputs, scalar_index)?, out)
-            .map_err(moe_driver_error)
+        context.moe_shared_scale_f32(at(inputs, down_index)?, at(inputs, scalar_index)?, out).map_err(moe_driver_error)
     });
     let cleanup = transport.release_all(&[down_index, scalar_index]);
     let scaled = result?;
@@ -152,9 +130,7 @@ impl Packed {
             .context
             .pack_moe_down_f32(
                 source[0].as_ref().ok_or(Error::IdentityMismatch)?,
-                destination[self.index]
-                    .as_mut()
-                    .ok_or(Error::IdentityMismatch)?,
+                destination[self.index].as_mut().ok_or(Error::IdentityMismatch)?,
                 self.next as u32,
             )
             .map_err(moe_driver_error);
@@ -165,12 +141,7 @@ impl Packed {
         self.next += 1;
         Ok(())
     }
-    pub(super) fn combine(
-        &self,
-        transport: &mut Transport<'_, '_>,
-        weights: usize,
-        shared: &Finite,
-    ) -> Result<Finite> {
+    pub(super) fn combine(&self, transport: &mut Transport<'_, '_>, weights: usize, shared: &Finite) -> Result<Finite> {
         if self.next != K || !Rc::ptr_eq(&self.invocation, &transport.invocation) {
             return Err(Error::IdentityMismatch);
         }
@@ -184,12 +155,7 @@ impl Packed {
         let context = transport.context;
         transport.produce(Role::Combined, |inputs, out| {
             context
-                .moe_combine_f64(
-                    at(inputs, self.index)?,
-                    at(inputs, weights)?,
-                    at(inputs, shared)?,
-                    out,
-                )
+                .moe_combine_f64(at(inputs, self.index)?, at(inputs, weights)?, at(inputs, shared)?, out)
                 .map_err(moe_driver_error)
         })
     }

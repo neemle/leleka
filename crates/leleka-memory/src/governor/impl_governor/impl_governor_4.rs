@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl Governor {
-
     // ---- report -----------------------------------------------------------------------------------------------
 
     pub fn report(&self) -> serde_json::Value {
@@ -18,7 +15,9 @@ impl Governor {
         let planned = self.inner.prefix_planned.load(Ordering::Acquire);
         let target = self.inner.prefix_target.load(Ordering::Acquire);
         #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-        let archive = lock(&self.inner.guarded).as_ref().map(|g| json!({"lock": g.report, "residency": g.last, "heal": {"cursor": g.cursor}}));
+        let archive = lock(&self.inner.guarded)
+            .as_ref()
+            .map(|g| json!({"lock": g.report, "residency": g.last, "heal": {"cursor": g.cursor}}));
         #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
         let archive: Option<serde_json::Value> = None;
         json!({

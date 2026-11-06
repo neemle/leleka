@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MtpOriginalInt8<'ctx> {
     /// Exact attention tail of record_forward(false). Real input+GR has already
     /// produced this opaque mixed owner; no full MLP/head work is performed here.
@@ -25,22 +24,10 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         let wv = self.external(w, weights[1], 512 * 80 * 34)?;
         let gamma = self.external(w, weights[2], 256 * 4)?;
         let spans = [
-            (
-                input.mixed.handle.ok_or(Error::ContextPoisoned)?,
-                input.mixed.bytes,
-            ),
-            (
-                weights[0].handle.ok_or(Error::ContextPoisoned)?,
-                weights[0].bytes,
-            ),
-            (
-                weights[1].handle.ok_or(Error::ContextPoisoned)?,
-                weights[1].bytes,
-            ),
-            (
-                weights[2].handle.ok_or(Error::ContextPoisoned)?,
-                weights[2].bytes,
-            ),
+            (input.mixed.handle.ok_or(Error::ContextPoisoned)?, input.mixed.bytes),
+            (weights[0].handle.ok_or(Error::ContextPoisoned)?, weights[0].bytes),
+            (weights[1].handle.ok_or(Error::ContextPoisoned)?, weights[1].bytes),
+            (weights[2].handle.ok_or(Error::ContextPoisoned)?, weights[2].bytes),
         ];
         for (i, (a, an)) in spans.iter().enumerate() {
             for (b, bn) in spans.iter().take(i) {
@@ -50,25 +37,18 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
                 }
             }
         }
-        let generation = self
-            .generation
-            .checked_add(1)
-            .ok_or(Error::InvalidQwenShape)?;
+        let generation = self.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
         let end = input.first + input.rows;
         let n_pages = end.div_ceil(4);
         let first_page = input.first / 4;
         // All new host ownership is fallibly allocated before the first command.
         let mut pages = Vec::new();
-        pages
-            .try_reserve_exact(n_pages)
-            .map_err(|_| Error::HostAllocation)?;
+        pages.try_reserve_exact(n_pages).map_err(|_| Error::HostAllocation)?;
         for page in prior.0.pages.iter().take(first_page) {
             pages.push(page.clone());
         }
         let mut changed = Vec::new();
-        changed
-            .try_reserve_exact(n_pages - first_page)
-            .map_err(|_| Error::HostAllocation)?;
+        changed.try_reserve_exact(n_pages - first_page).map_err(|_| Error::HostAllocation)?;
         for p in first_page..n_pages {
             let mut runs: [Vec<u8>; 4] = std::array::from_fn(|_| Vec::new());
             for (i, n) in PAGE_BYTES.into_iter().enumerate() {
@@ -84,12 +64,10 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         for t in 0..input.rows {
             let p = input.first + t;
             for h in 0..24 {
-                pos[(t * 24 + h) * 4..(t * 24 + h + 1) * 4]
-                    .copy_from_slice(&(p as i32).to_le_bytes());
+                pos[(t * 24 + h) * 4..(t * 24 + h + 1) * 4].copy_from_slice(&(p as i32).to_le_bytes());
             }
             for (i, v) in [p, p + 1, (p + 1) / 4, p + 1].into_iter().enumerate() {
-                steps[(t * 4 + i) * 4..(t * 4 + i + 1) * 4]
-                    .copy_from_slice(&(v as i32).to_le_bytes());
+                steps[(t * 4 + i) * 4..(t * 4 + i + 1) * 4].copy_from_slice(&(v as i32).to_le_bytes());
             }
         }
         // The real mixed producer supplies the rewind position. Restoring the
@@ -110,9 +88,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         self.copy_from_physical(9, &steps)?;
         self.copy_from_physical(10, &[0; STATUS_WORDS * 4])?;
         let mut commands = Vec::new();
-        commands
-            .try_reserve_exact(32 + input.rows * 5)
-            .map_err(|_| Error::HostAllocation)?;
+        commands.try_reserve_exact(32 + input.rows * 5).map_err(|_| Error::HostAllocation)?;
         self.finite(&mut commands, mixed, input.rows * 2560, 0)?;
         Self::push(
             &mut commands,
@@ -120,11 +96,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             0,
             [(input.rows * 2560).div_ceil(256) as u32, 1, 1],
             [256, 1, 1],
-            vec![
-                Arg::U64(mixed),
-                Arg::U64(self.address(5)?),
-                Arg::I32((input.rows * 2560) as i32),
-            ],
+            vec![Arg::U64(mixed), Arg::U64(self.address(5)?), Arg::I32((input.rows * 2560) as i32)],
         )?;
         Self::push(
             &mut commands,
@@ -132,11 +104,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             12,
             [64, 1, 1],
             [256, 1, 1],
-            vec![
-                Arg::U64(self.address(5)?),
-                Arg::I32((input.rows * 80) as i32),
-                Arg::U64(self.sub(10, 4, 4)?),
-            ],
+            vec![Arg::U64(self.address(5)?), Arg::I32((input.rows * 80) as i32), Arg::U64(self.sub(10, 4, 4)?)],
         )?;
         for (weight, out, status) in [(wk, 6, 2), (wv, 7, 3)] {
             Self::push(
@@ -163,13 +131,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
                 9,
                 [2, 1, 1],
                 [256, 1, 1],
-                vec![
-                    Arg::U64(k),
-                    Arg::U64(gamma),
-                    Arg::U64(k),
-                    Arg::I32(256),
-                    Arg::F32(1.0e-6),
-                ],
+                vec![Arg::U64(k), Arg::U64(gamma), Arg::U64(k), Arg::I32(256), Arg::F32(1.0e-6)],
             )?;
             self.finite(&mut commands, k, 512, 4 + 2 * t)?;
             Self::push(
@@ -195,17 +157,11 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         let flags = self.flags()?;
         for (i, v) in flags.iter().enumerate().take(4 + 2 * input.rows) {
             if *v != 0 {
-                return Err(if i == 1 {
-                    Error::InvalidQ8Activation
-                } else {
-                    Error::NonFiniteMmqOutput("mtp-kv-only")
-                });
+                return Err(if i == 1 { Error::InvalidQ8Activation } else { Error::NonFiniteMmqOutput("mtp-kv-only") });
             }
         }
         let mut append = Vec::new();
-        append
-            .try_reserve_exact(input.rows * 2)
-            .map_err(|_| Error::HostAllocation)?;
+        append.try_reserve_exact(input.rows * 2).map_err(|_| Error::HostAllocation)?;
         let host = self.host_addresses()?;
         for t in 0..input.rows {
             Self::push(
@@ -255,9 +211,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             self.read_encoded_page(p + first_page, runs)?;
         }
         for runs in changed {
-            pages.push(Rc::new(Page {
-                runs: runs.map(Vec::into_boxed_slice),
-            }));
+            pages.push(Rc::new(Page { runs: runs.map(Vec::into_boxed_slice) }));
         }
         let snapshot = MtpInt8Snapshot(Rc::new(Snapshot {
             origin: self.origin.clone(),

@@ -3,17 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn retained_buffers_count_against_bytes_but_not_slots() {
     let layers = exact_kv_layers();
     let retained = layers.capacity() * size_of::<ConversationKv>() + layers[0].bytes();
     let parked = image(&[1, 2, 3]).bytes();
     let mut cache = ConversationCache::new(retained + parked, 4);
-    assert!(
-        cache.put(image(&[1, 2, 3]), 0).is_ok(),
-        "park before retaining active storage"
-    );
+    assert!(cache.put(image(&[1, 2, 3]), 0).is_ok(), "park before retaining active storage");
     cache.retain(layers, 16);
     assert!(
         cache.bytes() == retained + parked && cache.size() == 1,
@@ -22,20 +18,10 @@ fn retained_buffers_count_against_bytes_but_not_slots() {
     cache.limit_reuse(9);
     cache.limit_reuse(12);
     let reuse = cache.take_reuse();
-    assert_eq!(
-        reuse.unchanged_tokens, 9,
-        "a later continuation cannot undo a rewind's dirty boundary"
-    );
-    assert_eq!(
-        cache.bytes(),
-        parked,
-        "taking retained buffers releases their budget accounting"
-    );
+    assert_eq!(reuse.unchanged_tokens, 9, "a later continuation cannot undo a rewind's dirty boundary");
+    assert_eq!(cache.bytes(), parked, "taking retained buffers releases their budget accounting");
     cache.retain(reuse.kv, 16);
-    assert!(
-        !cache.can_fit(parked, 0),
-        "retained storage is counted when checking a capture without eviction"
-    );
+    assert!(!cache.can_fit(parked, 0), "retained storage is counted when checking a capture without eviction");
     assert!(
         cache.retained_bytes() == retained && cache.size() == 1 && cache.evictions() == 0,
         "optional reuse admission does not evict or release anything"
@@ -44,10 +30,7 @@ fn retained_buffers_count_against_bytes_but_not_slots() {
         !cache.can_fit(usize::MAX, 0) && !cache.can_fit(1, usize::MAX),
         "non-mutating reservation rejects overflow"
     );
-    assert!(
-        cache.make_room(parked, 0),
-        "reservation can discard optional active buffers"
-    );
+    assert!(cache.make_room(parked, 0), "reservation can discard optional active buffers");
     assert!(
         cache.retained_bytes() == 0 && cache.size() == 1 && cache.evictions() == 0,
         "pressure drops retained storage before evicting parked conversations"
@@ -62,29 +45,12 @@ fn a_b_a_recovery_and_slot_eviction() {
     let m = cache.best(&A, &[], true);
     assert!(m.tokens == 3 && m.live, "A/B/A: recover A");
     let restored = cache.take(m.index).unwrap();
-    assert_eq!(
-        restored.live.ids,
-        vec![1, 2, 3],
-        "taking selected A preserves identity"
-    );
-    assert!(
-        cache.size() == 1 && cache.best(&B, &[], true).tokens == 3,
-        "B remains parked"
-    );
-    assert_eq!(
-        cache.bytes(),
-        image(&[9, 8, 7]).bytes(),
-        "byte accounting after take"
-    );
+    assert_eq!(restored.live.ids, vec![1, 2, 3], "taking selected A preserves identity");
+    assert!(cache.size() == 1 && cache.best(&B, &[], true).tokens == 3, "B remains parked");
+    assert_eq!(cache.bytes(), image(&[9, 8, 7]).bytes(), "byte accounting after take");
     assert!(cache.put(restored, 0).is_ok(), "park returned A as newest");
-    assert!(
-        cache.put(image(&[5, 6]), 0).is_ok(),
-        "evict oldest by slot limit"
-    );
-    assert!(
-        cache.best(&B, &[], true).tokens == 0 && cache.best(&A, &[], true).tokens == 3,
-        "B evicted before A"
-    );
+    assert!(cache.put(image(&[5, 6]), 0).is_ok(), "evict oldest by slot limit");
+    assert!(cache.best(&B, &[], true).tokens == 0 && cache.best(&A, &[], true).tokens == 3, "B evicted before A");
     assert_eq!(cache.evictions(), 1, "eviction counter");
 }
 
@@ -95,68 +61,26 @@ fn checkpoints_steering_and_boundary_rules() {
     let mut cache = ConversationCache::new(4096, 4);
     cache.put(s, 0).unwrap();
     let m = cache.best(&[1i64, 2, 9, 4], &[], true);
-    assert!(
-        m.tokens == 2 && !m.live,
-        "edited suffix falls back to parked checkpoint"
-    );
-    assert_eq!(
-        cache.best(&A, &[], true).tokens,
-        3,
-        "live prefix beats shorter checkpoint"
-    );
-    assert_eq!(
-        cache.best(&A, &[], false).tokens,
-        0,
-        "steering mode is isolated"
-    );
-    assert_eq!(
-        cache.best(&[1i64, 2], &[], true).tokens,
-        0,
-        "equal-length checkpoint cannot consume last token"
-    );
-    assert_eq!(
-        cache.best(&[1i64], &[], true).tokens,
-        0,
-        "short prompt cannot match"
-    );
-    assert_eq!(
-        cache.best::<i64>(&[], &[], true).tokens,
-        0,
-        "empty prompt cannot match"
-    );
+    assert!(m.tokens == 2 && !m.live, "edited suffix falls back to parked checkpoint");
+    assert_eq!(cache.best(&A, &[], true).tokens, 3, "live prefix beats shorter checkpoint");
+    assert_eq!(cache.best(&A, &[], false).tokens, 0, "steering mode is isolated");
+    assert_eq!(cache.best(&[1i64, 2], &[], true).tokens, 0, "equal-length checkpoint cannot consume last token");
+    assert_eq!(cache.best(&[1i64], &[], true).tokens, 0, "short prompt cannot match");
+    assert_eq!(cache.best::<i64>(&[], &[], true).tokens, 0, "empty prompt cannot match");
     cache.put(image(&[1, 2, 3]), 0).unwrap();
-    assert_eq!(
-        cache.best(&A, &[], true).index,
-        1,
-        "ties prefer most recently parked"
-    );
+    assert_eq!(cache.best(&A, &[], true).index, 1, "ties prefer most recently parked");
 }
 
 #[test]
 fn image_identity_is_part_of_the_prefix() {
     let mut s = image(&[1, 2, 3]);
-    s.live.imgs = vec![ConversationImageKey {
-        start: 1,
-        hash: 123,
-    }];
+    s.live.imgs = vec![ConversationImageKey { start: 1, hash: 123 }];
     let mut cache = ConversationCache::new(1024, 3);
     cache.put(s, 0).unwrap();
     let key = |start, hash| ConversationImageKey { start, hash };
-    assert_eq!(
-        cache.best(&A, &[key(1, 123)], true).tokens,
-        3,
-        "same image can resume"
-    );
-    assert_eq!(
-        cache.best(&A, &[key(1, 124)], true).tokens,
-        0,
-        "different image pixels invalidate same pad tokens"
-    );
-    assert_eq!(
-        cache.best(&A, &[], true).tokens,
-        0,
-        "missing image invalidates prefix"
-    );
+    assert_eq!(cache.best(&A, &[key(1, 123)], true).tokens, 3, "same image can resume");
+    assert_eq!(cache.best(&A, &[key(1, 124)], true).tokens, 0, "different image pixels invalidate same pad tokens");
+    assert_eq!(cache.best(&A, &[], true).tokens, 0, "missing image invalidates prefix");
     assert_eq!(
         cache.best(&A, &[key(1, 123), key(2, 45)], true).tokens,
         0,
@@ -175,47 +99,20 @@ fn in_flight_image_is_counted_during_an_exchange() {
     let mut cache = ConversationCache::new(one * 2, 8);
     cache.put(image(&[1, 2, 3]), 0).unwrap();
     cache.put(image(&[9, 8, 7]), 0).unwrap();
-    assert_eq!(
-        cache.bytes(),
-        one * 2,
-        "budget holds two exact-sized images"
-    );
+    assert_eq!(cache.bytes(), one * 2, "budget holds two exact-sized images");
     let held = cache.take(cache.best(&A, &[], true).index).unwrap();
-    assert!(
-        cache.make_room(one, held.bytes()),
-        "count in-flight image when reserving outgoing snapshot"
-    );
-    assert_eq!(
-        cache.size(),
-        0,
-        "in-flight reservation evicts otherwise fitting B"
-    );
-    assert!(
-        cache.put(image(&[5, 6, 7]), held.bytes()).is_ok(),
-        "insert with in-flight accounting"
-    );
-    assert!(
-        cache.bytes() + held.bytes() <= one * 2,
-        "exchange obeys byte budget"
-    );
-    assert!(
-        !cache.make_room(one + 1, one),
-        "oversized exchange rejected"
-    );
-    assert_eq!(
-        cache.size(),
-        1,
-        "oversized snapshot does not evict useful entries"
-    );
+    assert!(cache.make_room(one, held.bytes()), "count in-flight image when reserving outgoing snapshot");
+    assert_eq!(cache.size(), 0, "in-flight reservation evicts otherwise fitting B");
+    assert!(cache.put(image(&[5, 6, 7]), held.bytes()).is_ok(), "insert with in-flight accounting");
+    assert!(cache.bytes() + held.bytes() <= one * 2, "exchange obeys byte budget");
+    assert!(!cache.make_room(one + 1, one), "oversized exchange rejected");
+    assert_eq!(cache.size(), 1, "oversized snapshot does not evict useful entries");
     let mut huge = image(&[1]);
     huge.live.gdn = vec![0; one * 3];
     let back = cache.put(huge, 0).unwrap_err();
     assert_eq!(back.live.ids, vec![1], "a refused image is handed back");
     assert_eq!(cache.size(), 1, "oversized put leaves cache unchanged");
-    assert!(
-        !cache.make_room(0, one * 2 + 1),
-        "held larger than budget cannot underflow"
-    );
+    assert!(!cache.make_room(0, one * 2 + 1), "held larger than budget cannot underflow");
 }
 
 /// Upstream 41cf05a0 `940011da`: a full cache dropped the new snapshot instead of evicting for it. Full by slots or by bytes, the
@@ -270,21 +167,11 @@ fn superseded_copies_of_one_conversation_do_not_push_out_another() {
         assert!(cache.size() <= 2, "one parked copy of SUB at a time");
         history = with(&history, &[30, turn]);
     }
-    assert!(
-        cache.evictions() == 0 && cache.superseded() == 8,
-        "8 superseded copies dropped, nothing evicted"
-    );
-    let prompt: Vec<i64> = with(&with(&root, &[10, 11, 12]), &[13, 14, 15])
-        .into_iter()
-        .map(i64::from)
-        .collect();
+    assert!(cache.evictions() == 0 && cache.superseded() == 8, "8 superseded copies dropped, nothing evicted");
+    let prompt: Vec<i64> = with(&with(&root, &[10, 11, 12]), &[13, 14, 15]).into_iter().map(i64::from).collect();
     let m = cache.best(&prompt, &[], true);
     assert!(m.tokens == 9 && m.live, "MAIN still restores in full");
     let prompt: Vec<i32> = with(&history, &[40]);
     let s = cache.best(&prompt, &[], true);
-    assert_eq!(
-        s.tokens,
-        history.len() as i64 - 2,
-        "SUB resumes from its last turn boundary"
-    );
+    assert_eq!(s.tokens, history.len() as i64 - 2, "SUB resumes from its last turn boundary");
 }

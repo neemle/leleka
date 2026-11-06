@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
-
     /// A chunk ending at `end` was published: the cells below `end` are this prompt's; maybe checkpoint there.
     /// An error means the checkpoint could not be built (the caller drops the cache, the request goes on).
     pub(in super::super::super) fn after_chunk<D: PrefixDevice<State = S, Block = B>>(
@@ -40,7 +37,11 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let candidate = match verdict {
             Consider::Exists => return Ok(ChunkOutcome::Exists),
             Consider::Rejected(why) => {
-                self.note = Some(format!("grid point {end} rejected by the policy: {why:?} (store {} MiB of {} MiB)", self.store.bytes() >> 20, self.configured_budget >> 20));
+                self.note = Some(format!(
+                    "grid point {end} rejected by the policy: {why:?} (store {} MiB of {} MiB)",
+                    self.store.bytes() >> 20,
+                    self.configured_budget >> 20
+                ));
                 return Ok(ChunkOutcome::Rejected(why));
             }
             Consider::Admit(candidate) => candidate,
@@ -81,10 +82,19 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
 
     /// The end of the prompt's prefill: the session stands at `prompt.len() - 1`. With `TailMode::Prompt` or `Reply`, checkpoint
     /// there (a request-end checkpoint), unless that is a grid point.
-    pub(in super::super::super) fn after_prefill<D: PrefixDevice<State = S, Block = B>>(&mut self, device: &mut D, prompt: &[i32]) -> Result<ChunkOutcome, Error> {
+    pub(in super::super::super) fn after_prefill<D: PrefixDevice<State = S, Block = B>>(
+        &mut self,
+        device: &mut D,
+        prompt: &[i32],
+    ) -> Result<ChunkOutcome, Error> {
         self.note = None;
         if self.cfg.tail == TailMode::Off || self.bypass || self.req.is_none() {
-            self.note = Some(format!("no tail checkpoint: tail {:?}, bypass {}, request {}", self.cfg.tail, self.bypass, self.req.is_some()));
+            self.note = Some(format!(
+                "no tail checkpoint: tail {:?}, bypass {}, request {}",
+                self.cfg.tail,
+                self.bypass,
+                self.req.is_some()
+            ));
             return Ok(ChunkOutcome::Nothing);
         }
         let end = prompt.len().saturating_sub(1);
@@ -98,7 +108,11 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         self.note.take()
     }
 
-    pub(in super::super::super) fn after_decode<D: PrefixDevice<State = S, Block = B>>(&mut self, device: &mut D, consumed: &[i32]) -> Result<ChunkOutcome, Error> {
+    pub(in super::super::super) fn after_decode<D: PrefixDevice<State = S, Block = B>>(
+        &mut self,
+        device: &mut D,
+        consumed: &[i32],
+    ) -> Result<ChunkOutcome, Error> {
         self.note = None;
         if self.cfg.tail != TailMode::Reply || self.bypass || self.req.is_none() {
             return Ok(ChunkOutcome::Nothing);
@@ -115,12 +129,20 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         Ok(outcome)
     }
 
-    pub(in super::super) fn admit_tail<D: PrefixDevice<State = S, Block = B>>(&mut self, device: &mut D, tokens: &[i32], keep_end: Option<usize>) -> Result<ChunkOutcome, Error> {
+    pub(in super::super) fn admit_tail<D: PrefixDevice<State = S, Block = B>>(
+        &mut self,
+        device: &mut D,
+        tokens: &[i32],
+        keep_end: Option<usize>,
+    ) -> Result<ChunkOutcome, Error> {
         let g = self.block_tokens;
         // a grid point is a pure checkpoint of its own (and a node below one block has no blocks to hang on)
         let position = device.position()?;
         if tokens.len() <= g || tokens.len() % g == 0 || position != tokens.len() as u64 {
-            self.note = Some(format!("not a tail position: {} tokens, grid {g}, the session stands at {position}", tokens.len()));
+            self.note = Some(format!(
+                "not a tail position: {} tokens, grid {g}, the session stands at {position}",
+                tokens.len()
+            ));
             return Ok(ChunkOutcome::Nothing);
         }
         let (est_state, est_block) = device.estimate(g);
@@ -135,7 +157,12 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
                 return Ok(ChunkOutcome::Exists);
             }
             Consider::Rejected(why) => {
-                self.note = Some(format!("rejected by the policy at {} tokens: {why:?} (store {} MiB of {} MiB)", tokens.len(), self.store.bytes() >> 20, self.configured_budget >> 20));
+                self.note = Some(format!(
+                    "rejected by the policy at {} tokens: {why:?} (store {} MiB of {} MiB)",
+                    tokens.len(),
+                    self.store.bytes() >> 20,
+                    self.configured_budget >> 20
+                ));
                 return Ok(ChunkOutcome::Rejected(why));
             }
             Consider::Admit(candidate) => candidate,
@@ -172,7 +199,9 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let new_blocks = blocks.len();
         let bytes = state.byte_size() + tail.byte_size() + blocks.iter().map(|(_, b)| b.byte_size()).sum::<usize>();
         let park_ms = self.clock.since(started).as_secs_f64() * 1e3;
-        self.store.commit_tail_keeping(candidate, tokens, state, blocks, tail, keep_end).map_err(|_| Error::IdentityMismatch)?;
+        self.store
+            .commit_tail_keeping(candidate, tokens, state, blocks, tail, keep_end)
+            .map_err(|_| Error::IdentityMismatch)?;
         self.park_ms_request += park_ms;
         self.admitted_request += 1;
         Ok(ChunkOutcome::Admitted { tokens: tokens.len(), new_blocks, bytes, park_ms })

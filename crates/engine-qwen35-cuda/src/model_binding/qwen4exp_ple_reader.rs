@@ -7,10 +7,7 @@
 //! condition that prevents opening the reader falls back to that synchronous
 //! path, which stays the oracle.
 
-use super::{
-    GlobalRole, InputBindingError, InputResult, ModelBinding, PLE_ROW_VALUES, PLE_ROWS, TensorRole,
-    decode,
-};
+use super::{GlobalRole, InputBindingError, InputResult, ModelBinding, PLE_ROW_VALUES, PLE_ROWS, TensorRole, decode};
 use crate::settings::EnvSource;
 use leleka_model_format::ple_reader::{PleReader, PleReaderConfig, Ticket};
 use std::time::Duration;
@@ -43,15 +40,8 @@ impl PlePolicy {
             match get(key) {
                 None => Ok(default),
                 Some(text) => {
-                    let value = text
-                        .trim()
-                        .parse::<u64>()
-                        .map_err(|_| InputBindingError::Metadata)?;
-                    if (min..=max).contains(&value) {
-                        Ok(value)
-                    } else {
-                        Err(InputBindingError::Metadata)
-                    }
+                    let value = text.trim().parse::<u64>().map_err(|_| InputBindingError::Metadata)?;
+                    if (min..=max).contains(&value) { Ok(value) } else { Err(InputBindingError::Metadata) }
                 }
             }
         }
@@ -70,18 +60,8 @@ impl PlePolicy {
             cache_rows: number(&get, "LELEKA_PLE_ROW_CACHE", 1 << 20, 0, PLE_ROWS)?,
             max_inflight: number(&get, "LELEKA_PLE_INFLIGHT", 64, 1, 1024)? as usize,
             inline,
-            keepalive: if inline {
-                Duration::ZERO
-            } else {
-                Duration::from_millis(keepalive_ms)
-            },
-            keepalive_window: Duration::from_secs(number(
-                &get,
-                "LELEKA_SSD_KEEPALIVE_WINDOW_S",
-                60,
-                1,
-                86_400,
-            )?),
+            keepalive: if inline { Duration::ZERO } else { Duration::from_millis(keepalive_ms) },
+            keepalive_window: Duration::from_secs(number(&get, "LELEKA_SSD_KEEPALIVE_WINDOW_S", 60, 1, 86_400)?),
             direct: flag("LELEKA_PLE_DIRECT", cfg!(target_os = "linux"))?,
         })
     }
@@ -102,10 +82,7 @@ pub(super) fn decode_batch(bytes: &[u8]) -> InputResult<Vec<Box<[f32]>>> {
     if bytes.len() != HEADS * ROW_BYTES {
         return Err(InputBindingError::Read);
     }
-    bytes
-        .chunks_exact(ROW_BYTES)
-        .map(|row| decode::row(20, row, PLE_ROW_VALUES))
-        .collect()
+    bytes.chunks_exact(ROW_BYTES).map(|row| decode::row(20, row, PLE_ROW_VALUES)).collect()
 }
 
 /// An unbuffered duplicate of `file`, accepted only if it names the same inode
@@ -141,30 +118,19 @@ impl ModelBinding {
             return Ok(reader.as_ref());
         }
         let policy = PlePolicy::from_environment()?;
-        let reader = if policy.enabled {
-            self.open_ple_reader(&policy)?
-        } else {
-            None
-        };
+        let reader = if policy.enabled { self.open_ple_reader(&policy)? } else { None };
         Ok(self.ple_reader.get_or_init(|| reader).as_ref())
     }
 
     fn open_ple_reader(&self, policy: &PlePolicy) -> InputResult<Option<PleReader>> {
         let source = {
-            let artifact = self
-                .artifact
-                .try_borrow()
-                .map_err(|_| InputBindingError::Busy)?;
+            let artifact = self.artifact.try_borrow().map_err(|_| InputBindingError::Busy)?;
             artifact.row_table_source(TensorRole::Global(GlobalRole::PerLayerTokenEmbedding))
         };
         let source = match source {
-            Ok(source) if source.n_rows == PLE_ROWS && source.row_bytes == ROW_BYTES as u64 => {
-                source
-            }
+            Ok(source) if source.n_rows == PLE_ROWS && source.row_bytes == ROW_BYTES as u64 => source,
             _ => {
-                eprintln!(
-                    "leleka-ple-reader-unavailable: row table geometry; using synchronous reads"
-                );
+                eprintln!("leleka-ple-reader-unavailable: row table geometry; using synchronous reads");
                 return Ok(None);
             }
         };
@@ -174,11 +140,7 @@ impl ModelBinding {
         config.cache_rows = policy.cache_rows;
         config.io_threads = if policy.inline { Some(0) } else { None };
         config.expected_len = Some(source.file_size);
-        let direct = if policy.direct {
-            direct_handle(&source.file, source.table_offset)
-        } else {
-            None
-        };
+        let direct = if policy.direct { direct_handle(&source.file, source.table_offset) } else { None };
         let file = direct.unwrap_or(source.file);
         let mut reader = match PleReader::open(std::sync::Arc::new(file), config) {
             Ok(reader) => reader,
@@ -210,9 +172,7 @@ impl ModelBinding {
         match pending {
             PlePending::Reader(ticket, _) => {
                 let reader = self.ple_reader()?.ok_or(InputBindingError::Read)?;
-                let bytes = reader
-                    .collect(ticket)
-                    .map_err(|_| InputBindingError::Read)?;
+                let bytes = reader.collect(ticket).map_err(|_| InputBindingError::Read)?;
                 decode_batch(&bytes)
             }
             PlePending::Rows(rows) => rows.iter().map(|&row| self.ple_row(row)).collect(),
@@ -226,10 +186,7 @@ mod tests {
     use std::collections::HashMap;
 
     fn policy(pairs: &[(&str, &str)]) -> InputResult<PlePolicy> {
-        let map: HashMap<String, String> = pairs
-            .iter()
-            .map(|&(k, v)| (k.to_owned(), v.to_owned()))
-            .collect();
+        let map: HashMap<String, String> = pairs.iter().map(|&(k, v)| (k.to_owned(), v.to_owned())).collect();
         PlePolicy::from_values(|key| map.get(key).cloned())
     }
 
@@ -238,21 +195,13 @@ mod tests {
         let p = policy(&[]).unwrap();
         assert!(p.enabled);
         assert_eq!((p.cache_rows, p.max_inflight), (1 << 20, 64));
-        assert_eq!(
-            (p.keepalive, p.keepalive_window),
-            (Duration::from_millis(100), Duration::from_secs(60))
-        );
+        assert_eq!((p.keepalive, p.keepalive_window), (Duration::from_millis(100), Duration::from_secs(60)));
         assert!(!p.inline);
     }
 
     #[test]
     fn sync_submit_turns_keepalive_off() {
-        assert_eq!(
-            policy(&[("LELEKA_PLE_SYNC_SUBMIT", "1")])
-                .unwrap()
-                .keepalive,
-            Duration::ZERO
-        );
+        assert_eq!(policy(&[("LELEKA_PLE_SYNC_SUBMIT", "1")]).unwrap().keepalive, Duration::ZERO);
     }
 
     #[test]
@@ -268,18 +217,9 @@ mod tests {
             ("LELEKA_PLE_READER", "yes"),
             ("LELEKA_PLE_DIRECT", "2"),
         ] {
-            assert_eq!(
-                policy(&[(k, v)]),
-                Err(InputBindingError::Metadata),
-                "{k}={v}"
-            );
+            assert_eq!(policy(&[(k, v)]), Err(InputBindingError::Metadata), "{k}={v}");
         }
-        assert!(
-            policy(&[("LELEKA_PLE_ROW_CACHE", "0"), ("LELEKA_PLE_READER", "0")])
-                .unwrap()
-                .cache_rows
-                == 0
-        );
+        assert!(policy(&[("LELEKA_PLE_ROW_CACHE", "0"), ("LELEKA_PLE_READER", "0")]).unwrap().cache_rows == 0);
     }
 
     #[test]
@@ -287,26 +227,14 @@ mod tests {
         let mut bytes = Vec::new();
         for r in 0..HEADS {
             for k in 0..ROW_BYTES {
-                bytes.push(if k % 18 < 2 {
-                    [0x00, 0x3C][k % 18]
-                } else {
-                    (r * 5 + k) as u8
-                }); // f16 1.0 scale per 18-byte block
+                bytes.push(if k % 18 < 2 { [0x00, 0x3C][k % 18] } else { (r * 5 + k) as u8 }); // f16 1.0 scale per 18-byte block
             }
         }
         let batch = decode_batch(&bytes).unwrap();
         for (r, row) in batch.iter().enumerate() {
-            let single = decode::row(
-                20,
-                &bytes[r * ROW_BYTES..(r + 1) * ROW_BYTES],
-                PLE_ROW_VALUES,
-            )
-            .unwrap();
+            let single = decode::row(20, &bytes[r * ROW_BYTES..(r + 1) * ROW_BYTES], PLE_ROW_VALUES).unwrap();
             assert_eq!(row, &single);
         }
-        assert_eq!(
-            decode_batch(&bytes[1..]).unwrap_err(),
-            InputBindingError::Read
-        );
+        assert_eq!(decode_batch(&bytes[1..]).unwrap_err(), InputBindingError::Read);
     }
 }

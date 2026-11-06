@@ -11,19 +11,10 @@ impl OriginalGraphResources for OriginalMtpForwardProgram<'_> {
         }
         self.tail.validate(c)?;
         self.ring.validate_context(c)?;
-        for b in [
-            &self.prefix_scratch,
-            &self.prefix_status,
-            &self.prefix_records,
-        ] {
+        for b in [&self.prefix_scratch, &self.prefix_status, &self.prefix_records] {
             checked(c, b, b.bytes)?;
         }
-        if self
-            .prefix_mapped
-            .try_borrow()
-            .map_err(|_| Error::InvalidQwenShape)?
-            .is_none()
-        {
+        if self.prefix_mapped.try_borrow().map_err(|_| Error::InvalidQwenShape)?.is_none() {
             return Err(Error::ContextPoisoned);
         }
         Ok(())

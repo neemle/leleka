@@ -55,7 +55,12 @@ impl Old<'_> {
         guard.finish().expect("finish");
     }
 }
-pub(super) fn run_stage(context: &Context<'_>, stream: usize, module: &KernelModule, launches: Vec<(usize, u32, Vec<A>)>) {
+pub(super) fn run_stage(
+    context: &Context<'_>,
+    stream: usize,
+    module: &KernelModule,
+    launches: Vec<(usize, u32, Vec<A>)>,
+) {
     let guard = context.enter().expect("enter");
     let mut keep = Vec::new();
     for (index, grid, args) in launches {

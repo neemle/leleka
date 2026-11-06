@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[cfg(test)]
 impl ProvisionalExpertSource {
     pub(super) fn test_incremental_cells(index: &TensorIndex) -> Self {
@@ -13,21 +12,13 @@ impl ProvisionalExpertSource {
         bytes.try_reserve_exact(original.descriptor.bytes).unwrap();
         let charged_bytes = bytes.capacity();
         capture.incremental = Some(IncrementalCapture {
-            cells: vec![IncrementalTensor {
-                descriptor: original.descriptor,
-                bytes,
-                charged_bytes,
-                covered: 0,
-            }],
+            cells: vec![IncrementalTensor { descriptor: original.descriptor, bytes, charged_bytes, covered: 0 }],
             test_available: Some(usize::MAX),
         });
         capture
     }
     pub(super) fn test_remaining_commitment(&self) -> Result<usize, ResidentExpertSourceError> {
-        self.incremental
-            .as_ref()
-            .ok_or(ResidentExpertSourceError::Geometry)?
-            .remaining_commitment()
+        self.incremental.as_ref().ok_or(ResidentExpertSourceError::Geometry)?.remaining_commitment()
     }
     pub(super) fn test_observe_inner(
         &mut self,
@@ -35,19 +26,14 @@ impl ProvisionalExpertSource {
         chunk: &[u8],
         available: impl FnMut() -> Result<usize, ResidentExpertSourceError>,
     ) -> Result<(), ResidentExpertSourceError> {
-        self.incremental
-            .as_mut()
-            .ok_or(ResidentExpertSourceError::Geometry)?
-            .observe_inner(position, chunk, available)
+        self.incremental.as_mut().ok_or(ResidentExpertSourceError::Geometry)?.observe_inner(position, chunk, available)
     }
     pub(super) fn test_incremental_bytes(&self) -> Option<&[u8]> {
         self.incremental
             .as_ref()?
             .cells
             .first()
-            .filter(|cell| {
-                cell.covered == cell.descriptor.bytes && cell.bytes.len() == cell.descriptor.bytes
-            })
+            .filter(|cell| cell.covered == cell.descriptor.bytes && cell.bytes.len() == cell.descriptor.bytes)
             .map(|cell| cell.bytes.as_slice())
     }
     pub(super) fn test_incremental_mint(
@@ -58,10 +44,7 @@ impl ProvisionalExpertSource {
         if self.error.is_some() {
             return Err("failed capture".into());
         }
-        let mut incremental = self
-            .incremental
-            .take()
-            .ok_or("missing incremental capture")?;
+        let mut incremental = self.incremental.take().ok_or("missing incremental capture")?;
         if incremental.cells.len() != 1 {
             return Err("not one fixture span".into());
         }

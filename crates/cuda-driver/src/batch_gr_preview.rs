@@ -5,10 +5,7 @@ fn batch_layout(operation: Operation, tokens: usize) -> Result<qwen_ffi::Layout>
     if !(1..=64).contains(&tokens)
         || !matches!(
             operation,
-            Operation::Norm
-                | Operation::LayerGate
-                | Operation::FinalGate
-                | Operation::InjectResidual
+            Operation::Norm | Operation::LayerGate | Operation::FinalGate | Operation::InjectResidual
         )
     {
         return Err(Error::InvalidQwenShape);
@@ -18,15 +15,10 @@ fn batch_layout(operation: Operation, tokens: usize) -> Result<qwen_ffi::Layout>
         if operation == Operation::Norm && i == 1 {
             continue;
         }
-        layout.bytes[i] = layout.bytes[i]
-            .checked_mul(tokens)
-            .ok_or(Error::InvalidQwenShape)?;
+        layout.bytes[i] = layout.bytes[i].checked_mul(tokens).ok_or(Error::InvalidQwenShape)?;
     }
     if operation != Operation::Norm {
-        layout.columns = layout
-            .columns
-            .checked_mul(tokens as u32)
-            .ok_or(Error::InvalidQwenShape)?;
+        layout.columns = layout.columns.checked_mul(tokens as u32).ok_or(Error::InvalidQwenShape)?;
     }
     layout.grid_y = tokens as u32;
     Ok(layout)
@@ -61,18 +53,9 @@ mod installed {
             };
             let result = (|| {
                 Ok([
-                    context
-                        .driver
-                        .api
-                        .qwen_function(module, Operation::LayerGate)?,
-                    context
-                        .driver
-                        .api
-                        .qwen_function(module, Operation::FinalGate)?,
-                    context
-                        .driver
-                        .api
-                        .qwen_function(module, Operation::InjectResidual)?,
+                    context.driver.api.qwen_function(module, Operation::LayerGate)?,
+                    context.driver.api.qwen_function(module, Operation::FinalGate)?,
+                    context.driver.api.qwen_function(module, Operation::InjectResidual)?,
                     context.driver.api.qwen_function(module, Operation::Norm)?,
                 ])
             })();
@@ -92,12 +75,7 @@ mod installed {
                 context.retain_driver();
                 return Err(e);
             }
-            Ok(Self {
-                context,
-                module: Some(module),
-                functions,
-                launch_attempts: std::cell::Cell::new(0),
-            })
+            Ok(Self { context, module: Some(module), functions, launch_attempts: std::cell::Cell::new(0) })
         }
         pub fn inject(
             &self,
@@ -107,18 +85,9 @@ mod installed {
             inject: &DeviceBuffer<'_>,
             candidate: &mut DeviceBuffer<'_>,
         ) -> Result<()> {
-            self.run(
-                Operation::InjectResidual,
-                tokens,
-                &[residual, output, inject, candidate],
-            )
+            self.run(Operation::InjectResidual, tokens, &[residual, output, inject, candidate])
         }
-        pub(super) fn run(
-            &self,
-            operation: Operation,
-            tokens: usize,
-            buffers: &[&DeviceBuffer<'_>],
-        ) -> Result<()> {
+        pub(super) fn run(&self, operation: Operation, tokens: usize, buffers: &[&DeviceBuffer<'_>]) -> Result<()> {
             self.run_with_epsilon(operation, tokens, buffers, 0.)
         }
         pub(super) fn run_with_epsilon(
@@ -156,10 +125,7 @@ mod installed {
             let kernel = self.functions[slot(operation)?];
             let mut arguments = Arguments::with_layout(operation, layout, handles, epsilon);
             let guard = context.enter()?;
-            let launch = context
-                .driver
-                .api
-                .launch_qwen(kernel, operation, &mut arguments);
+            let launch = context.driver.api.launch_qwen(kernel, operation, &mut arguments);
             self.launch_attempts.set(self.launch_attempts.get() + 1);
             let sync = context.driver.api.synchronize();
             if sync.is_err() {
@@ -218,15 +184,15 @@ impl Context<'_> {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
         {
             let dispatcher = installed::GrBatchPreview::new(self)?;
-            let result = dispatcher.run(
-                Operation::InjectResidual,
-                tokens,
-                &[residual, output, inject, candidate],
-            );
+            let result = dispatcher.run(Operation::InjectResidual, tokens, &[residual, output, inject, candidate]);
             let cleanup = dispatcher.close();
             combine(result, cleanup)
         }
-        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver")))]
+        #[cfg(not(all(
+            any(target_os = "linux", target_os = "windows"),
+            target_arch = "x86_64",
+            feature = "cuda-driver"
+        )))]
         {
             let _ = (tokens, residual, output, inject, candidate);
             Err(Error::UnsupportedPlatform)
@@ -247,15 +213,14 @@ impl Context<'_> {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
         {
             let dispatcher = installed::GrBatchPreview::new(self)?;
-            let result = dispatcher.run_with_epsilon(
-                Operation::Norm,
-                tokens,
-                &[residual, gamma, output],
-                epsilon,
-            );
+            let result = dispatcher.run_with_epsilon(Operation::Norm, tokens, &[residual, gamma, output], epsilon);
             combine(result, dispatcher.close())
         }
-        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver")))]
+        #[cfg(not(all(
+            any(target_os = "linux", target_os = "windows"),
+            target_arch = "x86_64",
+            feature = "cuda-driver"
+        )))]
         {
             let _ = (tokens, residual, gamma, epsilon, output);
             Err(Error::UnsupportedPlatform)

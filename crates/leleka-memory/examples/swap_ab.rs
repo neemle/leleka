@@ -52,7 +52,13 @@ fn sealed_memfd(bytes: u64) -> OwnedFd {
         written += k as u64;
     }
     // SAFETY: plain fcntl on an owned descriptor.
-    let r = unsafe { libc::fcntl(raw, libc::F_ADD_SEALS, libc::F_SEAL_WRITE | libc::F_SEAL_GROW | libc::F_SEAL_SHRINK | libc::F_SEAL_SEAL) };
+    let r = unsafe {
+        libc::fcntl(
+            raw,
+            libc::F_ADD_SEALS,
+            libc::F_SEAL_WRITE | libc::F_SEAL_GROW | libc::F_SEAL_SHRINK | libc::F_SEAL_SEAL,
+        )
+    };
     assert_eq!(r, 0, "seal: {}", std::io::Error::last_os_error());
     fd
 }
@@ -64,7 +70,8 @@ fn main() {
     let secs = num("--secs", 60);
     let lock = LockMode::parse(&arg("--lock").unwrap_or_else(|| "off".into())).expect("--lock off|try|require");
     let heal = num("--heal", 0) != 0;
-    let mut cfg = GovernorConfig::from_env(64 << 30, false, &|k| std::env::var(k).ok()).expect("LELEKA_MEMORY_* overrides");
+    let mut cfg =
+        GovernorConfig::from_env(64 << 30, false, &|k| std::env::var(k).ok()).expect("LELEKA_MEMORY_* overrides");
     cfg.lock_mode = lock;
     cfg.heal = heal;
     cfg.heal_bytes_per_tick = 256 << 20;

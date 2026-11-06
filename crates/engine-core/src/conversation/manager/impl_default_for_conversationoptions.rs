@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Default for ConversationOptions {
     fn default() -> Self {
         Self {
@@ -20,10 +19,7 @@ impl Default for ConversationOptions {
 
 /// Prompt positions of the pictures below `limit` (`imgs_below`).
 pub fn images_below(all: &[ConversationImageKey], limit: usize) -> Vec<ConversationImageKey> {
-    all.iter()
-        .filter(|key| key.start < limit as i64)
-        .copied()
-        .collect()
+    all.iter().filter(|key| key.start < limit as i64).copied().collect()
 }
 
 /// The saved point `pre` (tokens and pictures) is exactly the start of

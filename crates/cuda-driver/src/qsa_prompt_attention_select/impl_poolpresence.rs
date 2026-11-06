@@ -5,16 +5,56 @@ use super::*;
 
 impl PoolPresence {
     pub const fn int8() -> Self {
-        Self { k_pool: false, v_pool: false, k_q: true, v_q: true, k_scale: true, v_scale: true, k_q4: false, v_q4: false, page_table: true }
+        Self {
+            k_pool: false,
+            v_pool: false,
+            k_q: true,
+            v_q: true,
+            k_scale: true,
+            v_scale: true,
+            k_q4: false,
+            v_q4: false,
+            page_table: true,
+        }
     }
     pub const fn fp16() -> Self {
-        Self { k_pool: true, v_pool: true, k_q: false, v_q: false, k_scale: false, v_scale: false, k_q4: false, v_q4: false, page_table: true }
+        Self {
+            k_pool: true,
+            v_pool: true,
+            k_q: false,
+            v_q: false,
+            k_scale: false,
+            v_scale: false,
+            k_q4: false,
+            v_q4: false,
+            page_table: true,
+        }
     }
     pub const fn hybrid_k8v4() -> Self {
-        Self { k_pool: false, v_pool: false, k_q: true, v_q: false, k_scale: true, v_scale: false, k_q4: false, v_q4: true, page_table: true }
+        Self {
+            k_pool: false,
+            v_pool: false,
+            k_q: true,
+            v_q: false,
+            k_scale: true,
+            v_scale: false,
+            k_q4: false,
+            v_q4: true,
+            page_table: true,
+        }
     }
     pub const fn q4() -> Self {
-        Self { k_pool: false, v_pool: false, k_q: false, v_q: false, k_scale: false, v_scale: false, k_q4: true, v_q4: true, page_table: true }
+        Self {
+            k_pool: false,
+            v_pool: false,
+            k_q: false,
+            v_q: false,
+            k_scale: false,
+            v_scale: false,
+            k_q4: true,
+            v_q4: true,
+            page_table: true,
+        }
     }
 }
 impl Shapes {
@@ -24,10 +64,7 @@ impl Shapes {
 impl SelectSwitches {
     /// Literal `getenv` reading: `STRATA_QSA_WARP` equal to "1" or "attn"; `STRATA_PROMPT_ATTN_V1` merely present.
     pub fn from_values(qsa_warp: Option<&str>, prompt_attn_v1: Option<&str>) -> Self {
-        Self {
-            qsa_warp_arm: matches!(qsa_warp, Some("1") | Some("attn")),
-            prompt_attn_v1: prompt_attn_v1.is_some(),
-        }
+        Self { qsa_warp_arm: matches!(qsa_warp, Some("1") | Some("attn")), prompt_attn_v1: prompt_attn_v1.is_some() }
     }
     pub fn from_environment() -> Self {
         Self::from_values(
@@ -218,9 +255,7 @@ pub fn reference_attention_f64(q: &[f32], k: &[Vec<f32>], v: &[Vec<f32>], scale:
     for h in 0..G {
         let logits: Vec<f64> = k
             .iter()
-            .map(|row| {
-                (0..HD).map(|d| f64::from(q[h * HD + d]) * f64::from(row[d])).sum::<f64>() * scale
-            })
+            .map(|row| (0..HD).map(|d| f64::from(q[h * HD + d]) * f64::from(row[d])).sum::<f64>() * scale)
             .collect();
         let m = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let weights: Vec<f64> = logits.iter().map(|x| (x - m).exp()).collect();

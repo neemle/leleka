@@ -18,42 +18,108 @@ fn r(rows: Rows) -> String {
     format!("{}..{}g{}", rows.begin, rows.end, rows.group)
 }
 impl WindowOps for Trace {
-    fn embed(&mut self) -> Result<()> { self.note("embed".into()) }
-    fn stamp(&mut self, l: usize, s: usize) -> Result<()> { self.note(format!("stamp {l}.{s}")) }
-    fn ple_layer1(&mut self, x: Rows) -> Result<()> { self.note(format!("ple {}", r(x))) }
+    fn embed(&mut self) -> Result<()> {
+        self.note("embed".into())
+    }
+    fn stamp(&mut self, l: usize, s: usize) -> Result<()> {
+        self.note(format!("stamp {l}.{s}"))
+    }
+    fn ple_layer1(&mut self, x: Rows) -> Result<()> {
+        self.note(format!("ple {}", r(x)))
+    }
     fn hc_read(&mut self, l: usize, h: HcHalf, a: bool, x: Rows) -> Result<()> {
         self.note(format!("hc {l} {:?} apply={a} {}", h, r(x)))
     }
-    fn quantize_q8_1(&mut self, l: usize, s: QuantSource, x: Rows) -> Result<()> { self.note(format!("quant {l} {s:?} {}", r(x))) }
-    fn mmvq(&mut self, l: usize, p: Projection, x: Rows) -> Result<()> { self.note(format!("mmvq {l} {p:?} {}", r(x))) }
-    fn gdn_conv(&mut self, g: usize, x: Rows) -> Result<()> { self.note(format!("conv g{g} {}", r(x))) }
-    fn gdn_alpha_beta(&mut self, g: usize, x: Rows) -> Result<()> { self.note(format!("ab g{g} {}", r(x))) }
-    fn gdn_recurrence(&mut self, g: usize, x: Rows) -> Result<()> { self.note(format!("rec g{g} {}", r(x))) }
-    fn qsa_index_k(&mut self, q: usize, x: Rows, b: bool) -> Result<()> { self.note(format!("idxk q{q} {} b={b}", r(x))) }
-    fn qsa_k_norm_rope(&mut self, q: usize, x: Rows, b: bool) -> Result<()> { self.note(format!("knr q{q} {} b={b}", r(x))) }
-    fn qsa_tail_snapshot(&mut self, q: usize) -> Result<()> { self.note(format!("tail q{q}")) }
-    fn qsa_kv_append(&mut self, q: usize, x: Rows) -> Result<()> { self.note(format!("kv q{q} {}", r(x))) }
-    fn qsa_indexer_append(&mut self, q: usize, x: Rows) -> Result<()> { self.note(format!("iapp q{q} {}", r(x))) }
-    fn qsa_q_path(&mut self, q: usize, x: Rows, b: bool) -> Result<()> { self.note(format!("qpath q{q} {} b={b}", r(x))) }
-    fn qsa_index_q_path(&mut self, q: usize, x: Rows, b: bool) -> Result<()> { self.note(format!("iqpath q{q} {} b={b}", r(x))) }
-    fn qsa_block_scores_topk(&mut self, q: usize, x: Rows) -> Result<()> { self.note(format!("scores q{q} {}", r(x))) }
-    fn qsa_kv_resolve(&mut self, q: usize, x: Rows) -> Result<()> { self.note(format!("resolve q{q} {}", r(x))) }
-    fn qsa_decode_attention(&mut self, q: usize, x: Rows) -> Result<()> { self.note(format!("attn q{q} {}", r(x))) }
-    fn qsa_gate(&mut self, q: usize, x: Rows, b: bool) -> Result<()> { self.note(format!("gate q{q} {} b={b}", r(x))) }
-    fn router(&mut self, l: usize, x: Rows, b: bool) -> Result<()> { self.note(format!("router {l} {} b={b}", r(x))) }
-    fn doorbell(&mut self, x: Rows) -> Result<()> { self.note(format!("doorbell {}", r(x))) }
-    fn shared_expert(&mut self, l: usize, x: Rows, b: bool) -> Result<()> { self.note(format!("shared {l} {} b={b}", r(x))) }
-    fn quantize_expert_input(&mut self, l: usize, x: Rows) -> Result<()> { self.note(format!("xq {l} {}", r(x))) }
-    fn wait_plan(&mut self, ring: u32, x: Rows) -> Result<()> { self.note(format!("waitA {ring} {}", r(x))) }
-    fn expert_groups(&mut self, l: usize, x: Rows, t: ExpertTier) -> Result<()> { self.note(format!("experts {l} {t:?} {}", r(x))) }
-    fn wait_copies(&mut self, ring: u32) -> Result<()> { self.note(format!("waitB {ring}")) }
-    fn pcie_stage(&mut self, l: usize, x: Rows) -> Result<()> { self.note(format!("stage {l} {}", r(x))) }
-    fn wait_cpu(&mut self, ring: u32) -> Result<()> { self.note(format!("waitM {ring}")) }
-    fn copy_cpu_rows(&mut self, x: Rows, only: bool) -> Result<()> { self.note(format!("cpurows {} only={only}", r(x))) }
-    fn hit_add(&mut self, x: Rows) -> Result<()> { self.note(format!("hitadd {}", r(x))) }
-    fn combine(&mut self, l: usize, x: Rows, b: bool) -> Result<()> { self.note(format!("combine {l} {} b={b}", r(x))) }
-    fn final_write(&mut self, x: Rows) -> Result<()> { self.note(format!("final {}", r(x))) }
-    fn head(&mut self, t: usize) -> Result<()> { self.note(format!("head {t}")) }
+    fn quantize_q8_1(&mut self, l: usize, s: QuantSource, x: Rows) -> Result<()> {
+        self.note(format!("quant {l} {s:?} {}", r(x)))
+    }
+    fn mmvq(&mut self, l: usize, p: Projection, x: Rows) -> Result<()> {
+        self.note(format!("mmvq {l} {p:?} {}", r(x)))
+    }
+    fn gdn_conv(&mut self, g: usize, x: Rows) -> Result<()> {
+        self.note(format!("conv g{g} {}", r(x)))
+    }
+    fn gdn_alpha_beta(&mut self, g: usize, x: Rows) -> Result<()> {
+        self.note(format!("ab g{g} {}", r(x)))
+    }
+    fn gdn_recurrence(&mut self, g: usize, x: Rows) -> Result<()> {
+        self.note(format!("rec g{g} {}", r(x)))
+    }
+    fn qsa_index_k(&mut self, q: usize, x: Rows, b: bool) -> Result<()> {
+        self.note(format!("idxk q{q} {} b={b}", r(x)))
+    }
+    fn qsa_k_norm_rope(&mut self, q: usize, x: Rows, b: bool) -> Result<()> {
+        self.note(format!("knr q{q} {} b={b}", r(x)))
+    }
+    fn qsa_tail_snapshot(&mut self, q: usize) -> Result<()> {
+        self.note(format!("tail q{q}"))
+    }
+    fn qsa_kv_append(&mut self, q: usize, x: Rows) -> Result<()> {
+        self.note(format!("kv q{q} {}", r(x)))
+    }
+    fn qsa_indexer_append(&mut self, q: usize, x: Rows) -> Result<()> {
+        self.note(format!("iapp q{q} {}", r(x)))
+    }
+    fn qsa_q_path(&mut self, q: usize, x: Rows, b: bool) -> Result<()> {
+        self.note(format!("qpath q{q} {} b={b}", r(x)))
+    }
+    fn qsa_index_q_path(&mut self, q: usize, x: Rows, b: bool) -> Result<()> {
+        self.note(format!("iqpath q{q} {} b={b}", r(x)))
+    }
+    fn qsa_block_scores_topk(&mut self, q: usize, x: Rows) -> Result<()> {
+        self.note(format!("scores q{q} {}", r(x)))
+    }
+    fn qsa_kv_resolve(&mut self, q: usize, x: Rows) -> Result<()> {
+        self.note(format!("resolve q{q} {}", r(x)))
+    }
+    fn qsa_decode_attention(&mut self, q: usize, x: Rows) -> Result<()> {
+        self.note(format!("attn q{q} {}", r(x)))
+    }
+    fn qsa_gate(&mut self, q: usize, x: Rows, b: bool) -> Result<()> {
+        self.note(format!("gate q{q} {} b={b}", r(x)))
+    }
+    fn router(&mut self, l: usize, x: Rows, b: bool) -> Result<()> {
+        self.note(format!("router {l} {} b={b}", r(x)))
+    }
+    fn doorbell(&mut self, x: Rows) -> Result<()> {
+        self.note(format!("doorbell {}", r(x)))
+    }
+    fn shared_expert(&mut self, l: usize, x: Rows, b: bool) -> Result<()> {
+        self.note(format!("shared {l} {} b={b}", r(x)))
+    }
+    fn quantize_expert_input(&mut self, l: usize, x: Rows) -> Result<()> {
+        self.note(format!("xq {l} {}", r(x)))
+    }
+    fn wait_plan(&mut self, ring: u32, x: Rows) -> Result<()> {
+        self.note(format!("waitA {ring} {}", r(x)))
+    }
+    fn expert_groups(&mut self, l: usize, x: Rows, t: ExpertTier) -> Result<()> {
+        self.note(format!("experts {l} {t:?} {}", r(x)))
+    }
+    fn wait_copies(&mut self, ring: u32) -> Result<()> {
+        self.note(format!("waitB {ring}"))
+    }
+    fn pcie_stage(&mut self, l: usize, x: Rows) -> Result<()> {
+        self.note(format!("stage {l} {}", r(x)))
+    }
+    fn wait_cpu(&mut self, ring: u32) -> Result<()> {
+        self.note(format!("waitM {ring}"))
+    }
+    fn copy_cpu_rows(&mut self, x: Rows, only: bool) -> Result<()> {
+        self.note(format!("cpurows {} only={only}", r(x)))
+    }
+    fn hit_add(&mut self, x: Rows) -> Result<()> {
+        self.note(format!("hitadd {}", r(x)))
+    }
+    fn combine(&mut self, l: usize, x: Rows, b: bool) -> Result<()> {
+        self.note(format!("combine {l} {} b={b}", r(x)))
+    }
+    fn final_write(&mut self, x: Rows) -> Result<()> {
+        self.note(format!("final {}", r(x)))
+    }
+    fn head(&mut self, t: usize) -> Result<()> {
+        self.note(format!("head {t}"))
+    }
 }
 
 fn record(t: usize, groups: usize, ple: bool) -> Vec<String> {
@@ -296,7 +362,8 @@ fn split_window_stamps_group_zero_only_and_interleaves_cpu_with_gpu_work() {
 fn every_ring_is_waited_exactly_three_times_and_in_run_order() {
     for groups in [1usize, 2] {
         let log = record(4, groups, true);
-        let a: Vec<u32> = log.iter().filter_map(|s| s.strip_prefix("waitA ")?.split(' ').next()?.parse().ok()).collect();
+        let a: Vec<u32> =
+            log.iter().filter_map(|s| s.strip_prefix("waitA ")?.split(' ').next()?.parse().ok()).collect();
         assert_eq!(a, (1..=(48 * groups) as u32).collect::<Vec<_>>());
         for flag in ["waitB ", "waitM "] {
             let v: Vec<u32> = log.iter().filter_map(|s| s.strip_prefix(flag)?.parse().ok()).collect();

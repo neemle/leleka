@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     pub(in crate::qwen_forward) fn layer(
         &mut self,
@@ -19,10 +17,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         if layer.get() != self.next_layer
             || index != self.next_row
             || layer.get() >= 48
-            || self
-                .rows
-                .get(index)
-                .is_none_or(|r| r.completed != layer.get())
+            || self.rows.get(index).is_none_or(|r| r.completed != layer.get())
         {
             return Err(Error::IdentityMismatch);
         }
@@ -60,9 +55,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         layer: LayerId,
         execute: impl FnOnce(&mut QwenStepTxn<'_, 'driver>) -> Result<T>,
     ) -> Result<(T, PreparedLayerRow)> {
-        self.prepare_layer_batch_internal(index, layer, |step| {
-            execute(step).map(|prepared| (prepared, None))
-        })
+        self.prepare_layer_batch_internal(index, layer, |step| execute(step).map(|prepared| (prepared, None)))
     }
     pub(in super::super) fn prepare_layer_batch_internal<T>(
         &mut self,
@@ -84,10 +77,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         if layer.get() != self.next_layer
             || index != self.next_row
             || layer.get() >= 48
-            || self
-                .rows
-                .get(index)
-                .is_none_or(|r| r.completed != layer.get())
+            || self.rows.get(index).is_none_or(|r| r.completed != layer.get())
             || self.batch_layer.is_some_and(|current| current != layer)
         {
             return Err(Error::IdentityMismatch);
@@ -96,9 +86,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             if index != first {
                 return Err(Error::IdentityMismatch);
             }
-            self.batch_rows
-                .try_reserve_exact(self.rows.len())
-                .map_err(|_| Error::InputAllocation)?;
+            self.batch_rows.try_reserve_exact(self.rows.len()).map_err(|_| Error::InputAllocation)?;
             self.batch_rows.resize_with(self.rows.len(), || None);
             self.batch_layer = Some(layer);
             self.batch_completed = first;
@@ -133,8 +121,11 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
                         index,
                         layer,
                         window: self.window_proof(),
-                        attention_source: self.attention_sources.get(index)
-                            .and_then(Option::as_ref).map(|source| Rc::clone(&source.read)),
+                        attention_source: self
+                            .attention_sources
+                            .get(index)
+                            .and_then(Option::as_ref)
+                            .map(|source| Rc::clone(&source.read)),
                     },
                 ))
             }
@@ -152,10 +143,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let (first, end) = self.phase_span()?;
         if self.batch_layer.is_none()
             || self.next_row != end
-            || self
-                .batch_rows
-                .get(first..end)
-                .is_none_or(|rows| rows.iter().any(Option::is_none))
+            || self.batch_rows.get(first..end).is_none_or(|rows| rows.iter().any(Option::is_none))
         {
             return Err(Error::IdentityMismatch);
         }
@@ -205,11 +193,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             || !Rc::ptr_eq(&self.chunk, &proof.chunk)
             || proof.index != self.batch_completed
             || self.next_row != end
-            || self
-                .batch_rows
-                .get(proof.index)
-                .and_then(Option::as_ref)
-                .is_none_or(|p| !Rc::ptr_eq(p, &proof.proof))
+            || self.batch_rows.get(proof.index).and_then(Option::as_ref).is_none_or(|p| !Rc::ptr_eq(p, &proof.proof))
         {
             return Err(Error::IdentityMismatch);
         }

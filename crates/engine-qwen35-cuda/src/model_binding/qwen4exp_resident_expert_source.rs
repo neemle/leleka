@@ -13,52 +13,39 @@ impl ModelBinding {
     /// KAR/MTP admission, before Driver, preload, sessions or Ready publication.
     /// The mutable loan excludes binding/source loans; fresh session placement
     /// remains the selected caller contract (sessions retain an identity Rc).
-    pub(crate) fn load_resident_expert_source(
-        &mut self,
-    ) -> InputResult<ResidentExpertSourceReport> {
+    pub(crate) fn load_resident_expert_source(&mut self) -> InputResult<ResidentExpertSourceReport> {
         if (self.kar_ple.is_none() && !gguf_ple_opt_in()) || self.mtp.is_none() {
             return Err(InputBindingError::Metadata);
         }
         self.mtp_weights()?;
-        self.artifact
-            .get_mut()
-            .load_resident_expert_source()
-            .map_err(|error| match error {
-                ResidentExpertSourceError::Geometry => InputBindingError::Geometry,
-                ResidentExpertSourceError::AlreadyEnabled => InputBindingError::Metadata,
-                ResidentExpertSourceError::Allocation
-                | ResidentExpertSourceError::MemoryAdmission => InputBindingError::Allocation,
-                ResidentExpertSourceError::Read(_) => InputBindingError::Read,
-            })
+        self.artifact.get_mut().load_resident_expert_source().map_err(|error| match error {
+            ResidentExpertSourceError::Geometry => InputBindingError::Geometry,
+            ResidentExpertSourceError::AlreadyEnabled => InputBindingError::Metadata,
+            ResidentExpertSourceError::Allocation | ResidentExpertSourceError::MemoryAdmission => {
+                InputBindingError::Allocation
+            }
+            ResidentExpertSourceError::Read(_) => InputBindingError::Read,
+        })
     }
     /// The low-RAM form of `load_resident_expert_source`: the same banks as read-only shared mappings of shard 0
     /// (the Original's `--mmap-experts`, GGUF in place). Same preconditions; no RAM is committed for the experts.
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    pub(crate) fn load_mapped_expert_source(
-        &mut self,
-    ) -> InputResult<ResidentExpertSourceReport> {
+    pub(crate) fn load_mapped_expert_source(&mut self) -> InputResult<ResidentExpertSourceReport> {
         if (self.kar_ple.is_none() && !gguf_ple_opt_in()) || self.mtp.is_none() {
             return Err(InputBindingError::Metadata);
         }
         self.mtp_weights()?;
-        self.artifact
-            .get_mut()
-            .load_mapped_expert_source()
-            .map_err(|error| match error {
-                ResidentExpertSourceError::Geometry => InputBindingError::Geometry,
-                ResidentExpertSourceError::AlreadyEnabled => InputBindingError::Metadata,
-                ResidentExpertSourceError::Allocation
-                | ResidentExpertSourceError::MemoryAdmission => InputBindingError::Allocation,
-                ResidentExpertSourceError::Read(_) => InputBindingError::Read,
-            })
+        self.artifact.get_mut().load_mapped_expert_source().map_err(|error| match error {
+            ResidentExpertSourceError::Geometry => InputBindingError::Geometry,
+            ResidentExpertSourceError::AlreadyEnabled => InputBindingError::Metadata,
+            ResidentExpertSourceError::Allocation | ResidentExpertSourceError::MemoryAdmission => {
+                InputBindingError::Allocation
+            }
+            ResidentExpertSourceError::Read(_) => InputBindingError::Read,
+        })
     }
-    pub(crate) fn resident_expert_source_report(
-        &self,
-    ) -> InputResult<Option<ResidentExpertSourceReport>> {
-        let artifact = self
-            .artifact
-            .try_borrow()
-            .map_err(|_| InputBindingError::Busy)?;
+    pub(crate) fn resident_expert_source_report(&self) -> InputResult<Option<ResidentExpertSourceReport>> {
+        let artifact = self.artifact.try_borrow().map_err(|_| InputBindingError::Busy)?;
         Ok(artifact.resident_expert_source_report())
     }
 }
@@ -74,16 +61,14 @@ impl ModelBinding {
             return Err(InputBindingError::Metadata);
         }
         self.mtp_weights()?;
-        self.artifact
-            .get_mut()
-            .adopt_resident_expert_capture(capture)
-            .map_err(|error| match error {
-                ResidentExpertSourceError::Geometry => InputBindingError::Geometry,
-                ResidentExpertSourceError::AlreadyEnabled => InputBindingError::Metadata,
-                ResidentExpertSourceError::Allocation
-                | ResidentExpertSourceError::MemoryAdmission => InputBindingError::Allocation,
-                ResidentExpertSourceError::Read(_) => InputBindingError::Read,
-            })
+        self.artifact.get_mut().adopt_resident_expert_capture(capture).map_err(|error| match error {
+            ResidentExpertSourceError::Geometry => InputBindingError::Geometry,
+            ResidentExpertSourceError::AlreadyEnabled => InputBindingError::Metadata,
+            ResidentExpertSourceError::Allocation | ResidentExpertSourceError::MemoryAdmission => {
+                InputBindingError::Allocation
+            }
+            ResidentExpertSourceError::Read(_) => InputBindingError::Read,
+        })
     }
 }
 
@@ -96,13 +81,17 @@ impl ModelBinding {
         members.try_reserve_exact(144).map_err(|_| InputBindingError::Allocation)?;
         for layer in 0..48 {
             for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
-                members.push(artifact.resident_expert_bank_member(&lease, layer, role)
-                    .map_err(|_| InputBindingError::Read)?);
+                members.push(
+                    artifact.resident_expert_bank_member(&lease, layer, role).map_err(|_| InputBindingError::Read)?,
+                );
             }
         }
         Ok((lease, members))
     }
 }
 
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-type RetainedExpertBankMembers=(leleka_model_format::qwen4exp::ResidentExpertBankLease,Vec<leleka_model_format::qwen4exp::ResidentExpertBankMember>);
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+type RetainedExpertBankMembers = (
+    leleka_model_format::qwen4exp::ResidentExpertBankLease,
+    Vec<leleka_model_format::qwen4exp::ResidentExpertBankMember>,
+);

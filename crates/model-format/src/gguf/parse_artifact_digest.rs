@@ -3,11 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn parse_artifact_digest(value: &str) -> Result<[u8; 32]> {
-    let hex = value
-        .strip_prefix("sha256:")
-        .ok_or("invalid GGUF artifact digest")?;
+    let hex = value.strip_prefix("sha256:").ok_or("invalid GGUF artifact digest")?;
     if hex.len() != 64 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("invalid GGUF artifact digest".into());
     }
@@ -107,12 +104,10 @@ pub(super) fn validate_flash_next_profile(snapshot: &MetadataSnapshot) -> Result
     let mut values = BTreeMap::new();
     for (key, expected) in required {
         let value = match snapshot.values.get(key) {
-            Some(MetadataValue::Unsigned(value)) => u32::try_from(*value).map_err(|_| {
-                format!("runtime_profile: {key} must be a nonnegative 32-bit integer")
-            })?,
-            Some(MetadataValue::Signed(value)) => u32::try_from(*value).map_err(|_| {
-                format!("runtime_profile: {key} must be a nonnegative 32-bit integer")
-            })?,
+            Some(MetadataValue::Unsigned(value)) => u32::try_from(*value)
+                .map_err(|_| format!("runtime_profile: {key} must be a nonnegative 32-bit integer"))?,
+            Some(MetadataValue::Signed(value)) => u32::try_from(*value)
+                .map_err(|_| format!("runtime_profile: {key} must be a nonnegative 32-bit integer"))?,
             None => return Err(format!("runtime_profile: missing {key}").into()),
             _ => return Err(format!("runtime_profile: {key} must be an integer").into()),
         };
@@ -127,9 +122,7 @@ pub(super) fn validate_flash_next_profile(snapshot: &MetadataSnapshot) -> Result
         }
     }
     if values["qwen4exp.expert_used_count"] > values["qwen4exp.expert_count"] {
-        return Err(
-            "runtime_profile: qwen4exp.expert_used_count exceeds qwen4exp.expert_count".into(),
-        );
+        return Err("runtime_profile: qwen4exp.expert_used_count exceeds qwen4exp.expert_count".into());
     }
     Ok(())
 }

@@ -70,7 +70,7 @@ fn assert_abi(launches: &[Launch]) {
 
 #[path = "tests/alternative_pcie_staging_copy.rs"]
 mod alternative_pcie_staging_copy;
-#[path = "tests/shared_gate_without_native_bf16.rs"]
-mod shared_gate_without_native_bf16;
 #[path = "tests/hit_add_scans_the_cpu.rs"]
 mod hit_add_scans_the_cpu;
+#[path = "tests/shared_gate_without_native_bf16.rs"]
+mod shared_gate_without_native_bf16;

@@ -33,18 +33,15 @@ fn dump_decoded_rows_for_original_comparison() {
     }
     let file = std::fs::File::open(archive).expect("archive opens");
     let inspection = KarInspection::inspect(file).expect("inspect");
-    let artifact =
-        VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), pinned_profile().unwrap())
-            .expect("pinned verify");
+    let artifact = VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), pinned_profile().unwrap())
+        .expect("pinned verify");
     let identity = BindingIdentity::test_identity();
     let binding = KarPleBinding::new(&identity, artifact).expect("binding");
     let driver = Driver::load().expect("driver");
     let device = driver.device(0).expect("device0");
     let context = device.create_context(2usize << 30).expect("context");
     let mut cache = KarPleCache::new(&context, &binding).expect("cache");
-    let mut dump = std::env::var("LELEKA_PLE_PROBE_DUMP")
-        .ok()
-        .map(|p| std::fs::File::create(p).expect("dump file"));
+    let mut dump = std::env::var("LELEKA_PLE_PROBE_DUMP").ok().map(|p| std::fs::File::create(p).expect("dump file"));
     let mut done = 0;
     for chunk in rows.chunks_exact(16) {
         let batch: [u64; 16] = chunk.try_into().unwrap();
@@ -69,9 +66,8 @@ fn batch_read_equals_the_sixteen_row_reads() {
     let archive = std::env::var("LELEKA_PLE_PROBE_ARCHIVE").expect("archive path");
     let file = std::fs::File::open(archive).expect("archive opens");
     let inspection = KarInspection::inspect(file).expect("inspect");
-    let artifact =
-        VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), pinned_profile().unwrap())
-            .expect("pinned verify");
+    let artifact = VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), pinned_profile().unwrap())
+        .expect("pinned verify");
     let identity = BindingIdentity::test_identity();
     let binding = KarPleBinding::new(&identity, artifact).expect("binding");
     // a deterministic spread over the whole table plus the first and last rows, more than one reader thread's share

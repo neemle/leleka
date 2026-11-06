@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn fresh_read(
     context: &Context<'_>,
     residual: &DeviceBuffer<'_>,
@@ -16,8 +15,7 @@ pub(super) fn fresh_read(
         for bytes in GR_OUTPUT_BYTES.into_iter().chain([16]) {
             owned.push(context.allocate(bytes).map_err(driver_error)?);
         }
-        let [xn, down, activated, gates, products, mixed, injection] = owned.as_mut_slice()
-        else {
+        let [xn, down, activated, gates, products, mixed, injection] = owned.as_mut_slice() else {
             return Err(Error::InvalidDimension);
         };
         let mask = context
@@ -38,9 +36,7 @@ pub(super) fn fresh_read(
         if mask != 0 {
             return Err(Error::NonFinite);
         }
-        context
-            .gr_inject_projection_bf16_f32(&weights[3], xn, injection)
-            .map_err(driver_error)?;
+        context.gr_inject_projection_bf16_f32(&weights[3], xn, injection).map_err(driver_error)?;
         owned
             .iter()
             .map(|buffer| {
@@ -77,9 +73,7 @@ pub(super) fn fresh_inject(
         let [block, coefficients, candidate] = owned.as_mut_slice() else {
             return Err(Error::InvalidDimension);
         };
-        context
-            .gr_inject_residual_f32(residual, block, coefficients, candidate)
-            .map_err(driver_error)?;
+        context.gr_inject_residual_f32(residual, block, coefficients, candidate).map_err(driver_error)?;
         download_f32(candidate, 10240)
     })();
     let mut cleanup = Ok(());
@@ -97,11 +91,7 @@ pub(super) fn fresh_inject(
 pub(super) fn block(pattern: usize) -> Vec<f32> {
     (0..2560)
         .map(|i| {
-            if pattern == 0 {
-                if i % 2 == 0 { -0.0 } else { 0.0 }
-            } else {
-                ((i % (13 + pattern)) as f32 - 6.0) / 128.0
-            }
+            if pattern == 0 { if i % 2 == 0 { -0.0 } else { 0.0 } } else { ((i % (13 + pattern)) as f32 - 6.0) / 128.0 }
         })
         .collect()
 }
@@ -111,23 +101,13 @@ pub(super) fn coefficients(expected: &[Vec<u8>]) -> Result<[f32; 4]> {
     if bytes.len() != 16 {
         return Err(Error::InvalidDimension);
     }
-    Ok(std::array::from_fn(|i| {
-        f32::from_le_bytes(
-            bytes[i * 4..i * 4 + 4]
-                .try_into()
-                .expect("fixed four bytes"),
-        )
-    }))
+    Ok(std::array::from_fn(|i| f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().expect("fixed four bytes"))))
 }
 
 pub(super) fn streams(pattern: usize) -> Vec<f32> {
     (0..10240)
         .map(|i| {
-            if pattern == 0 {
-                if i % 2 == 0 { -0.0 } else { 0.0 }
-            } else {
-                ((i % (19 + pattern)) as f32 - 9.0) / 64.0
-            }
+            if pattern == 0 { if i % 2 == 0 { -0.0 } else { 0.0 } } else { ((i % (19 + pattern)) as f32 - 9.0) / 64.0 }
         })
         .collect()
 }

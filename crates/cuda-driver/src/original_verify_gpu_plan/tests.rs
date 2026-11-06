@@ -8,14 +8,27 @@ fn words(bytes: &[u8]) -> Vec<i32> {
 
 #[test]
 fn the_batch_copy_is_off_on_windows_and_wsl_and_the_switches_still_force_it() {
-    let env = |pairs: &'static [(&'static str, &'static str)]| move |name: &str| pairs.iter().find(|p| p.0 == name).map_or(String::new(), |p| p.1.to_string());
+    let env = |pairs: &'static [(&'static str, &'static str)]| {
+        move |name: &str| pairs.iter().find(|p| p.0 == name).map_or(String::new(), |p| p.1.to_string())
+    };
     // (many, batch, flag B by stream write)
     assert_eq!(dma_options_for(false, false, env(&[])), (true, true, true), "Linux keeps everything on");
-    assert_eq!(dma_options_for(false, true, env(&[])), (true, false, true), "native Windows: no batch, stream write kept");
+    assert_eq!(
+        dma_options_for(false, true, env(&[])),
+        (true, false, true),
+        "native Windows: no batch, stream write kept"
+    );
     assert_eq!(dma_options_for(true, false, env(&[])), (true, false, false), "WSL2: neither");
     assert_eq!(dma_options_for(false, true, env(&[("LELEKA_PCIE_DMA_BATCH", "on")])).1, true);
     assert_eq!(dma_options_for(true, false, env(&[("LELEKA_PCIE_FLAGB", "write")])).2, true);
-    assert_eq!(dma_options_for(false, false, env(&[("LELEKA_PCIE_DMA_BATCH", "off"), ("LELEKA_PCIE_DMA_MANY", "off"), ("LELEKA_PCIE_FLAGB", "host")])), (false, false, false));
+    assert_eq!(
+        dma_options_for(
+            false,
+            false,
+            env(&[("LELEKA_PCIE_DMA_BATCH", "off"), ("LELEKA_PCIE_DMA_MANY", "off"), ("LELEKA_PCIE_FLAGB", "host")])
+        ),
+        (false, false, false)
+    );
 }
 
 #[test]

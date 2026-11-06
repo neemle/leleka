@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Context<'_> {
     /// Admit the PTX against the pin, then load and cache the module once.
     /// Refuses (`Unpinned`) without touching the driver while the pin is zero.
@@ -23,25 +22,16 @@ impl Context<'_> {
         };
         let resolved = api
             .kar_levels_function(module, ENTRY_DECODE)
-            .and_then(|decode| {
-                api.kar_levels_function(module, ENTRY_MULTIPLY)
-                    .map(|multiply| (decode, multiply))
-            })
+            .and_then(|decode| api.kar_levels_function(module, ENTRY_MULTIPLY).map(|multiply| (decode, multiply)))
             .and_then(|(decode, multiply)| {
-                api.kar_levels_function(module, ENTRY_SWIGLU)
-                    .map(|swiglu| (decode, multiply, swiglu))
+                api.kar_levels_function(module, ENTRY_SWIGLU).map(|swiglu| (decode, multiply, swiglu))
             });
         match resolved {
             Ok((decode, multiply, swiglu)) => {
                 // Nothing is published until every entry resolves and the
                 // context restore succeeds (a failed pop poisons the context).
                 guard.finish()?;
-                let kernels = KarLevelsKernels {
-                    module,
-                    decode,
-                    multiply,
-                    swiglu,
-                };
+                let kernels = KarLevelsKernels { module, decode, multiply, swiglu };
                 self.kar_levels.set(Some(kernels));
                 Ok(kernels)
             }
@@ -51,8 +41,7 @@ impl Context<'_> {
                     self.poisoned.set(true);
                     std::mem::forget(Rc::clone(api));
                 }
-                let primary =
-                    combine::<()>(Err(error), cleanup).expect_err("resolution failure is primary");
+                let primary = combine::<()>(Err(error), cleanup).expect_err("resolution failure is primary");
                 Err(failure(primary, guard.finish()))
             }
         }

@@ -7,11 +7,7 @@ use leleka_obs::time::ManualClock;
 fn completed() -> GenerationTerminal {
     GenerationTerminal::Completed {
         reason: FinishReason::Stop,
-        usage: Usage {
-            input_tokens: 1,
-            output_tokens: 1,
-            reused_input_tokens: 0,
-        },
+        usage: Usage { input_tokens: 1, output_tokens: 1, reused_input_tokens: 0 },
     }
 }
 
@@ -27,10 +23,7 @@ fn a_terminal_with_room_is_published_after_one_clock_read() {
     assert!(emit_terminal(&sink, completed(), &clock).is_ok());
     // the clock moved once for the publication and once for the reading below
     assert_eq!(clock.now() - before, Duration::from_secs(20));
-    assert!(matches!(
-        stream.recv(),
-        Ok(Some(GenerationEvent::Terminal(_)))
-    ));
+    assert!(matches!(stream.recv(), Ok(Some(GenerationEvent::Terminal(_)))));
 }
 
 #[test]
@@ -40,15 +33,11 @@ fn a_terminal_that_meets_a_full_queue_gives_up_when_the_clock_passes_the_backpre
     // 10 s per reading: the start (0), then 10 s and 20 s are inside the 30 s limit, 30 s is not
     let clock = ManualClock::ticking(BACKPRESSURE_TIMEOUT / 3);
     let result = emit_terminal(&sink, completed(), &clock);
-    assert!(
-        matches!(result, Err(ContractError::GenerationBackpressure)),
-        "{result:?}"
-    );
+    assert!(matches!(result, Err(ContractError::GenerationBackpressure)), "{result:?}");
 }
 
 #[test]
-fn a_terminal_waits_while_the_clock_stands_inside_the_limit_and_goes_through_when_the_reader_frees_a_slot()
- {
+fn a_terminal_waits_while_the_clock_stands_inside_the_limit_and_goes_through_when_the_reader_frees_a_slot() {
     let (sink, mut stream) = GenerationSink::bounded_channel(1).unwrap();
     sink.try_emit(filler()).unwrap();
     let clock = ManualClock::new();
@@ -71,10 +60,7 @@ fn an_event_that_meets_a_full_queue_gives_up_at_the_backpressure_limit_but_a_can
     sink.try_emit(filler()).unwrap();
     let clock = ManualClock::ticking(BACKPRESSURE_TIMEOUT / 3);
     let result = emit_event(&sink, &|| false, &clock, filler());
-    assert!(
-        matches!(result, Err(GenerationFailure::Backend(_))),
-        "the limit is a backend refusal"
-    );
+    assert!(matches!(result, Err(GenerationFailure::Backend(_))), "the limit is a backend refusal");
     let rounds = std::cell::Cell::new(0);
     let cancel_on_second = || {
         rounds.set(rounds.get() + 1);
@@ -83,11 +69,7 @@ fn an_event_that_meets_a_full_queue_gives_up_at_the_backpressure_limit_but_a_can
     let slow = ManualClock::new();
     let result = emit_event(&sink, &cancel_on_second, &slow, filler());
     assert!(matches!(result, Err(GenerationFailure::Cancelled)));
-    assert_eq!(
-        rounds.get(),
-        2,
-        "one wait of 5 ms on a clock that never reaches the limit, then the cancel"
-    );
+    assert_eq!(rounds.get(), 2, "one wait of 5 ms on a clock that never reaches the limit, then the cancel");
 }
 
 fn finished_request(clock: &ManualClock, prefill_ms: u64, decode_ms: u64) -> EvaluationMeasurement {
@@ -107,9 +89,7 @@ fn finished_request(clock: &ManualClock, prefill_ms: u64, decode_ms: u64) -> Eva
         dense_source_bytes: 0,
         dense_upload_bytes: 0,
     };
-    record
-        .finish(counts, counts, true, true, true, Some((3, 1, 0)))
-        .expect("complete record")
+    record.finish(counts, counts, true, true, true, Some((3, 1, 0))).expect("complete record")
 }
 
 #[test]
@@ -125,10 +105,7 @@ fn two_recorders_on_one_clock_do_not_see_each_others_start() {
     let clock = ManualClock::new();
     clock.advance_ms(5000);
     let measured = finished_request(&clock, 7, 11);
-    assert_eq!(
-        (measured.prefill, measured.decode),
-        (Duration::from_millis(7), Duration::from_millis(11))
-    );
+    assert_eq!((measured.prefill, measured.decode), (Duration::from_millis(7), Duration::from_millis(11)));
 }
 
 #[test]

@@ -3,9 +3,7 @@
 use super::*;
 use crate::original_verify::OriginalVerifyGraphResources;
 use crate::{NativeHeadSampling, NativeHeadSelection, OriginalNativeHeadGraphResources};
-impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>>
-    OriginalGpuGraph<'ctx, R>
-{
+impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>> OriginalGpuGraph<'ctx, R> {
     pub fn verifier_head_after_drain(
         &mut self,
         stream: &mut OriginalGpuStream<'ctx>,
@@ -15,10 +13,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         self.validate()?;
         stream.validate_context(self.context)?;
         if !self.launched
-            || !self
-                .last
-                .as_ref()
-                .is_some_and(|s| Rc::ptr_eq(s, &stream.inner))
+            || !self.last.as_ref().is_some_and(|s| Rc::ptr_eq(s, &stream.inner))
             || !Rc::ptr_eq(&stream.inner, &done.stream)
             || done.sequence < self.last_sequence
         {
@@ -31,11 +26,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         if rows.len() != r.native_head_rows()?.rows() * geometry.vocabulary * 4 {
             return Err(Error::InvalidQwenShape);
         }
-        r.verifier_journal().validate_completed_logits(
-            stream,
-            rows,
-            rows.len() / (geometry.vocabulary * 4),
-        )?;
+        r.verifier_journal().validate_completed_logits(stream, rows, rows.len() / (geometry.vocabulary * 4))?;
         self.resources
             .as_mut()
             .ok_or(Error::ContextPoisoned)?
@@ -44,22 +35,12 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
     }
 }
 
-impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>>
-    OriginalGpuGraph<'ctx, R>
-{
+impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>> OriginalGpuGraph<'ctx, R> {
     pub(crate) fn verifier_uses_ple(&self) -> Result<bool> {
         self.validate()?;
-        Ok(self
-            .resources
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .verifier_journal()
-            .has_ple())
+        Ok(self.resources.as_ref().ok_or(Error::ContextPoisoned)?.verifier_journal().has_ple())
     }
-    pub(crate) fn verifier_begin_window(
-        &self,
-        bank: &crate::OriginalVerifyBank<'ctx>,
-    ) -> Result<()> {
+    pub(crate) fn verifier_begin_window(&self, bank: &crate::OriginalVerifyBank<'ctx>) -> Result<()> {
         self.validate()?;
         if self.launched {
             return Err(Error::InvalidQwenShape);
@@ -74,10 +55,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         }
         Ok(())
     }
-    pub(crate) fn verifier_complete_commit(
-        &self,
-        bank: &crate::OriginalVerifyBank<'ctx>,
-    ) -> Result<()> {
+    pub(crate) fn verifier_complete_commit(&self, bank: &crate::OriginalVerifyBank<'ctx>) -> Result<()> {
         self.validate()?;
         if self.launched {
             return Err(Error::InvalidQwenShape);
@@ -100,10 +78,6 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         if self.launched || self.last.is_none() || self.last_sequence == 0 {
             return Err(Error::InvalidQwenShape);
         }
-        self.resources
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .native_head_rows()?
-            .completed_logits()
+        self.resources.as_ref().ok_or(Error::ContextPoisoned)?.native_head_rows()?.completed_logits()
     }
 }

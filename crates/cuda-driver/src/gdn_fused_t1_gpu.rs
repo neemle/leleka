@@ -27,9 +27,7 @@ fn mismatch<T>(what: &'static str) -> Result<T> {
 fn synth(count: usize, salt: u32) -> Vec<f32> {
     (0..count)
         .map(|i| {
-            let x = (i as u32)
-                .wrapping_mul(2_654_435_761)
-                .wrapping_add(salt.wrapping_mul(40_503));
+            let x = (i as u32).wrapping_mul(2_654_435_761).wrapping_add(salt.wrapping_mul(40_503));
             ((x >> 8) % 1000) as f32 / 1000.0 - 0.5
         })
         .collect()
@@ -48,14 +46,8 @@ struct Case {
     gamma: Vec<f32>,
 }
 fn case() -> Case {
-    let wa: Vec<u16> = synth(HV * N_EMBD, 7)
-        .iter()
-        .map(|v| bf_bits(v * 0.05))
-        .collect();
-    let wb: Vec<u16> = synth(HV * N_EMBD, 8)
-        .iter()
-        .map(|v| bf_bits(v * 0.05))
-        .collect();
+    let wa: Vec<u16> = synth(HV * N_EMBD, 7).iter().map(|v| bf_bits(v * 0.05)).collect();
+    let wb: Vec<u16> = synth(HV * N_EMBD, 8).iter().map(|v| bf_bits(v * 0.05)).collect();
     Case {
         qkv: synth(C, 1),
         z: synth(VALUES, 2),
@@ -82,16 +74,8 @@ fn reference(c: &Case) -> Reference {
     let mut history = c.history.clone();
     let mut h = vec![0f32; C];
     for ch in 0..C {
-        let (v0, v1, v2, x) = (
-            history[ch * 3],
-            history[ch * 3 + 1],
-            history[ch * 3 + 2],
-            c.qkv[ch],
-        );
-        let sum = v0 * c.conv[ch * 4]
-            + v1 * c.conv[ch * 4 + 1]
-            + v2 * c.conv[ch * 4 + 2]
-            + x * c.conv[ch * 4 + 3];
+        let (v0, v1, v2, x) = (history[ch * 3], history[ch * 3 + 1], history[ch * 3 + 2], c.qkv[ch]);
+        let sum = v0 * c.conv[ch * 4] + v1 * c.conv[ch * 4 + 1] + v2 * c.conv[ch * 4 + 2] + x * c.conv[ch * 4 + 3];
         history[ch * 3] = v1;
         history[ch * 3 + 1] = v2;
         history[ch * 3 + 2] = x;
@@ -145,14 +129,7 @@ fn reference(c: &Case) -> Reference {
             y[head * S + col] = oc[col] * scale * c.gamma[col] / (1.0 + (-zz).exp());
         }
     }
-    Reference {
-        history,
-        h,
-        gate,
-        beta,
-        y,
-        state,
-    }
+    Reference { history, h, gate, beta, y, state }
 }
 const QK: usize = 2048;
 const HK: usize = 16;
@@ -175,22 +152,12 @@ fn upload<'c>(context: &'c Context<'c>, values: &[f32]) -> Result<DeviceBuffer<'
 }
 fn upload_bf<'c>(context: &'c Context<'c>, bits: &[u16]) -> Result<DeviceBuffer<'c>> {
     let mut buffer = context.allocate(bits.len() * 2)?;
-    buffer.copy_from(
-        &bits
-            .iter()
-            .flat_map(|v| v.to_le_bytes())
-            .collect::<Vec<_>>(),
-    )?;
+    buffer.copy_from(&bits.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>())?;
     Ok(buffer)
 }
 fn download<'c>(buffer: &DeviceBuffer<'c>, count: usize) -> Result<Vec<f32>> {
     let bytes = buffer.copy_to_owned(count * 4)?;
-    Ok(bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|w| f32::from_le_bytes(*w))
-        .collect())
+    Ok(bytes.as_chunks::<4>().0.iter().map(|w| f32::from_le_bytes(*w)).collect())
 }
 
 /// One program run. `from_resident`: seed the candidate state by the device copy of a resident mirror instead of a
@@ -221,18 +188,11 @@ fn run(
     let gamma_b = upload(context, &c.gamma)?;
     let y_b = context.allocate(VALUES * 4)?;
     let resident = upload(context, &c.state)?;
-    let next_state = if from_resident {
-        context.allocate(STATE_WORDS * 4)?
-    } else {
-        upload(context, &c.state)?
-    };
+    let next_state = if from_resident { context.allocate(STATE_WORDS * 4)? } else { upload(context, &c.state)? };
     let refusal = (|| -> Result<Option<GdnFusedStage>> {
         let mut prefix = owner.begin()?;
         prefix.scan_inputs(&qkv_b, &z_b)?;
-        prefix.seed_state(
-            if from_resident { Some(&resident) } else { None },
-            &next_state,
-        )?;
+        prefix.seed_state(if from_resident { Some(&resident) } else { None }, &next_state)?;
         prefix.conv_l2(&hist_b, &conv_b, &h_b, EPS)?;
         prefix.ab(&mixed_b, &wa_b, &wb_b, &dt_b, &a_b, &gate_b, &beta_b)?;
         prefix.step_norm(&gamma_b, &y_b, EPS)?;
@@ -241,9 +201,7 @@ fn run(
         if let Some(stage) = completion.numerical_refusal() {
             return Ok(Some(stage));
         }
-        let (state, history) = completion
-            .into_fetched()
-            .map_err(|_| Error::InvalidQwenShape)?;
+        let (state, history) = completion.into_fetched().map_err(|_| Error::InvalidQwenShape)?;
         let want = reference(c);
         close("history", &history, &want.history)?;
         close("state", &state, &want.state)?;
@@ -259,8 +217,8 @@ fn run(
     })();
     let mut cleanup = Ok(());
     for buffer in [
-        qkv_b, z_b, hist_b, conv_b, h_b, mixed_b, wa_b, wb_b, dt_b, a_b, gate_b, beta_b, gamma_b,
-        y_b, resident, next_state,
+        qkv_b, z_b, hist_b, conv_b, h_b, mixed_b, wa_b, wb_b, dt_b, a_b, gate_b, beta_b, gamma_b, y_b, resident,
+        next_state,
     ] {
         cleanup = combine(cleanup, buffer.release());
     }

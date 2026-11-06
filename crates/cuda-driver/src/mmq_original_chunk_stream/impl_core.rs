@@ -11,9 +11,7 @@ impl Core {
         self.layer_start[usize::from(layer) + 1]
     }
     pub(super) fn limit(&self, wanted: usize) -> usize {
-        wanted
-            .min(self.entries.len())
-            .min(self.consumed.load(Ordering::Acquire) + self.ring().min(self.ahead))
+        wanted.min(self.entries.len()).min(self.consumed.load(Ordering::Acquire) + self.ring().min(self.ahead))
     }
     /// Inline mode: enqueue entries until `wanted` (never past the ring: entry k - ring must be consumed first).
     pub(super) fn issue_until(&self, wanted: usize) -> Result<()> {
@@ -99,7 +97,12 @@ impl Core {
             if end > capacity {
                 return Err(Error::InvalidSize);
             }
-            self.api.copy_raw(target.checked_subspan(capacity, entry.dest[piece], length)?, address, length, self.copy)?;
+            self.api.copy_raw(
+                target.checked_subspan(capacity, entry.dest[piece], length)?,
+                address,
+                length,
+                self.copy,
+            )?;
             self.calls.fetch_add(1, Ordering::Relaxed);
             copied_bytes += length;
         }
@@ -121,7 +124,8 @@ impl Core {
                 break;
             }
             let ready = k < self.limit(k + 1)
-                && (k < self.depth || self.api.event_query(self.copied[(k - self.depth) % self.ring()]).unwrap_or(false));
+                && (k < self.depth
+                    || self.api.event_query(self.copied[(k - self.depth) % self.ring()]).unwrap_or(false));
             if !ready {
                 idle += 1;
                 if idle < 200 {

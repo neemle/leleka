@@ -49,12 +49,12 @@ use check_fn::check;
 #[path = "original_file_expert_source_ffi/impl_arena.rs"]
 mod impl_arena;
 #[allow(unused_imports)]
-pub(crate) use impl_arena::warm;
-#[allow(unused_imports)]
 pub(crate) use impl_arena::copy_parts_record;
 #[allow(unused_imports)]
 pub(crate) use impl_arena::copy_parts_to;
 #[allow(unused_imports)]
-pub(crate) use impl_arena::worker_stack_bytes;
-#[allow(unused_imports)]
 pub(crate) use impl_arena::partial_pin_cap;
+#[allow(unused_imports)]
+pub(crate) use impl_arena::warm;
+#[allow(unused_imports)]
+pub(crate) use impl_arena::worker_stack_bytes;

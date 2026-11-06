@@ -7,11 +7,7 @@ impl Library {
     pub(super) fn open(name: &'static CStr) -> Result<Self> {
         // SAFETY: fixed private library name, owned dlopen reference.
         let ptr = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
-        if ptr.is_null() {
-            Err(Error::LibraryUnavailable)
-        } else {
-            Ok(Self(ptr))
-        }
+        if ptr.is_null() { Err(Error::LibraryUnavailable) } else { Ok(Self(ptr)) }
     }
 }
 impl Drop for Library {
@@ -23,12 +19,5 @@ impl Drop for Library {
     }
 }
 pub(super) fn check(op: &'static str, code: c_int) -> Result<()> {
-    if code == 0 {
-        Ok(())
-    } else {
-        Err(Error::Driver {
-            operation: op,
-            code,
-        })
-    }
+    if code == 0 { Ok(()) } else { Err(Error::Driver { operation: op, code }) }
 }

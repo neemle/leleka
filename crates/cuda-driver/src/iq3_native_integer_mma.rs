@@ -5,24 +5,16 @@ pub(super) const CHARGE: usize = 13_107_200;
 /// Actual root GPU-hidden NVCC 12.8.93 sm_120 asset; explicit experimental policy.
 pub(crate) fn asset() -> Result<&'static [u8]> {
     let b = include_bytes!("iq3_native_integer_mma.ptx");
-    if b.len() != 17928
-        || b.last() != Some(&0)
-        || !b[..b.len() - 1].is_ascii()
-        || b[..b.len() - 1].contains(&0)
-    {
-        return Err(Error::InvalidDriverValue(
-            "IQ3 native integer MMA PTX encoding",
-        ));
+    if b.len() != 17928 || b.last() != Some(&0) || !b[..b.len() - 1].is_ascii() || b[..b.len() - 1].contains(&0) {
+        return Err(Error::InvalidDriverValue("IQ3 native integer MMA PTX encoding"));
     }
     if crate::qwen_ffi::sha256(&b[..b.len() - 1])
         != [
-            59, 251, 32, 197, 49, 208, 213, 116, 205, 208, 18, 218, 159, 208, 202, 224, 99, 246,
-            22, 209, 160, 112, 224, 32, 23, 153, 171, 17, 215, 54, 142, 99,
+            59, 251, 32, 197, 49, 208, 213, 116, 205, 208, 18, 218, 159, 208, 202, 224, 99, 246, 22, 209, 160, 112,
+            224, 32, 23, 153, 171, 17, 215, 54, 142, 99,
         ]
     {
-        return Err(Error::InvalidDriverValue(
-            "IQ3 native integer MMA PTX digest",
-        ));
+        return Err(Error::InvalidDriverValue("IQ3 native integer MMA PTX digest"));
     }
     Ok(b)
 }
@@ -38,19 +30,10 @@ impl<'ctx> NativeInteger<'ctx> {
             return Err(Error::ContextPoisoned);
         }
         asset()?;
-        if context
-            .allocated_bytes()
-            .checked_add(CHARGE)
-            .is_none_or(|n| n > context.budget)
-        {
+        if context.allocated_bytes().checked_add(CHARGE).is_none_or(|n| n > context.budget) {
             return Err(Error::BudgetExceeded);
         }
-        let mut owner = Self {
-            context,
-            dots: None,
-            module: None,
-            functions: None,
-        };
+        let mut owner = Self { context, dots: None, module: None, functions: None };
         let result = (|| {
             owner.dots = Some(context.allocate(CHARGE)?);
             let guard = context.enter()?;
@@ -82,16 +65,12 @@ impl<'ctx> NativeInteger<'ctx> {
         if !std::ptr::eq(self.context, b.context) || b.bytes != CHARGE {
             return Err(Error::ContextMismatch);
         }
-        b.handle
-            .ok_or(Error::ContextPoisoned)?
-            .validate_projection_extent(CHARGE, 4)
+        b.handle.ok_or(Error::ContextPoisoned)?.validate_projection_extent(CHARGE, 4)
     }
     pub(super) fn overlaps(&self, h: ffi::BufferHandle, bytes: usize) -> Result<bool> {
         self.check()?;
         let d = self.dots.as_ref().ok_or(Error::ContextPoisoned)?;
-        Ok(d.handle
-            .ok_or(Error::ContextPoisoned)?
-            .overlaps(CHARGE, h, bytes))
+        Ok(d.handle.ok_or(Error::ContextPoisoned)?.overlaps(CHARGE, h, bytes))
     }
     pub(super) fn append(
         &self,
@@ -118,12 +97,7 @@ impl<'ctx> NativeInteger<'ctx> {
         weights.validate_projection_extent(l.weight, 2)?;
         packed.validate_projection_extent(l.packed, 16)?;
         output.validate_projection_extent(l.output, 4)?;
-        let dh = self
-            .dots
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .handle
-            .ok_or(Error::ContextPoisoned)?;
+        let dh = self.dots.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?;
         dh.validate_projection_extent(CHARGE, 4)?;
         for (h, n) in [(weights, l.weight), (packed, l.packed), (output, l.output)] {
             if dh.overlaps(CHARGE, h, n) {
@@ -156,13 +130,10 @@ impl<'ctx> NativeInteger<'ctx> {
                 b.release()
             }
         });
-        let b = self
-            .module
-            .take()
-            .map_or(Ok(()), |m| match self.context.enter() {
-                Ok(g) => combine(self.context.driver.api.unload(m), g.finish()),
-                Err(e) => Err(e),
-            });
+        let b = self.module.take().map_or(Ok(()), |m| match self.context.enter() {
+            Ok(g) => combine(self.context.driver.api.unload(m), g.finish()),
+            Err(e) => Err(e),
+        });
         if a.is_err() || b.is_err() {
             self.context.poisoned.set(true);
         }

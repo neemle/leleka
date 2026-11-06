@@ -32,11 +32,7 @@ pub struct ServingContext {
 impl ServingContext {
     /// The unconfigured default: `262144` cells and the identity RoPE.
     pub fn trained() -> Self {
-        Self {
-            geometry: QsaGeometry::TRAINED,
-            rope: RopeScaling::default(),
-            rope_args: RopeKernelArgs::default(),
-        }
+        Self { geometry: QsaGeometry::TRAINED, rope: RopeScaling::default(), rope_args: RopeKernelArgs::default() }
     }
     /// Whether any RoPE argument differs from the identity the committed PTX bakes.
     pub fn rope_is_scaled(&self) -> bool {
@@ -51,36 +47,23 @@ static SERVING: OnceLock<ServingContext> = OnceLock::new();
 /// `rope_scaling_invalid`, and a context past the trained one requires an active scaling (the stock angles are
 /// out of spec there, `setup.py`).
 pub fn configure_serving_context(cells: usize, rope: &RopeScaling) -> Result<()> {
-    let geometry = QsaGeometry::new(cells)
-        .map_err(|_| Error::InvalidDriverValue("serving context cell count"))?;
-    rope.validate()
-        .map_err(|_| Error::InvalidDriverValue("serving context rope scaling"))?;
+    let geometry = QsaGeometry::new(cells).map_err(|_| Error::InvalidDriverValue("serving context cell count"))?;
+    rope.validate().map_err(|_| Error::InvalidDriverValue("serving context rope scaling"))?;
     if cells > TRAINED_CELLS && rope.kind == leleka_context::rope_scaling::RopeScalingType::None {
-        return Err(Error::InvalidDriverValue(
-            "contexts past the trained one need RoPE scaling",
-        ));
+        return Err(Error::InvalidDriverValue("contexts past the trained one need RoPE scaling"));
     }
-    let wanted = ServingContext {
-        geometry,
-        rope: *rope,
-        rope_args: rope.kernel_args(N_ROT),
-    };
+    let wanted = ServingContext { geometry, rope: *rope, rope_args: rope.kernel_args(N_ROT) };
     let got = SERVING.get_or_init(|| wanted);
     if *got == wanted {
         Ok(())
     } else {
-        Err(Error::InvalidDriverValue(
-            "serving context already configured differently",
-        ))
+        Err(Error::InvalidDriverValue("serving context already configured differently"))
     }
 }
 
 /// The configured serving context, or the trained default when none was configured.
 pub fn serving_context() -> ServingContext {
-    SERVING
-        .get()
-        .copied()
-        .unwrap_or_else(ServingContext::trained)
+    SERVING.get().copied().unwrap_or_else(ServingContext::trained)
 }
 
 /// The geometry every context-linear size is derived from.
@@ -101,31 +84,22 @@ static KV_RESIDENT: OnceLock<usize> = OnceLock::new();
 /// must request the same count. Every owner sizes its pool from the value when it is created and launches
 /// with its own slot count, so an owner created before this call keeps the default window consistently.
 pub fn configure_kv_resident(cells: usize) -> Result<()> {
-    geometry()
-        .resident_pages_for(cells)
-        .map_err(|_| Error::InvalidDriverValue("resident KV window"))?;
+    geometry().resident_pages_for(cells).map_err(|_| Error::InvalidDriverValue("resident KV window"))?;
     if *KV_RESIDENT.get_or_init(|| cells) == cells {
         Ok(())
     } else {
-        Err(Error::InvalidDriverValue(
-            "resident KV window already configured differently",
-        ))
+        Err(Error::InvalidDriverValue("resident KV window already configured differently"))
     }
 }
 
 /// The configured resident KV window in cells (the default 32768 when none was configured).
 pub fn kv_resident_cells() -> usize {
-    KV_RESIDENT
-        .get()
-        .copied()
-        .unwrap_or(KV_RESIDENT_DEFAULT_CELLS)
+    KV_RESIDENT.get().copied().unwrap_or(KV_RESIDENT_DEFAULT_CELLS)
 }
 
 /// Resident pages (VRAM slots) a new streamed QSA owner allocates.
 pub(crate) fn kv_resident_pages() -> Result<usize> {
-    geometry()
-        .resident_pages_for(kv_resident_cells())
-        .map_err(|_| Error::InvalidDriverValue("resident KV window"))
+    geometry().resident_pages_for(kv_resident_cells()).map_err(|_| Error::InvalidDriverValue("resident KV window"))
 }
 
 #[cfg(test)]
@@ -175,11 +149,7 @@ mod tests {
         assert!(configure_serving_context(524_288, &RopeScaling::default()).is_err());
         assert!(configure_serving_context(3, &RopeScaling::default()).is_err());
         assert!(configure_serving_context(0, &RopeScaling::default()).is_err());
-        let bad = RopeScaling {
-            kind: RopeScalingType::YaRN,
-            factor: 0.5,
-            ..RopeScaling::default()
-        };
+        let bad = RopeScaling { kind: RopeScalingType::YaRN, factor: 0.5, ..RopeScaling::default() };
         assert!(configure_serving_context(524_288, &bad).is_err());
     }
 }

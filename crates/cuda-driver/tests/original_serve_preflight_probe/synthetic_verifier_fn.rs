@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// One synthetic verifier assembly: the window graphs T=1..=max_t and the commit graph are RECORDED
 /// (`OriginalVerifier::record_all`) over uninitialised correctly sized weights of the given ggml kinds. This is
 /// `original_serve_verifier::assemble` without the model: every sealed window module is loaded and every launch is
@@ -31,14 +30,26 @@ pub(super) fn synthetic_verifier<'ctx>(
 
     // ---- head rows and embedding rows
     let head_bytes = need!("head bytes", size(head_kind, 2560, vocab));
-    let head = need!("original_native_head", context.original_native_head(head_kind, 2560, vocab, &vec![0u8; head_bytes], NativeHeadDispatch::default()));
+    let head = need!(
+        "original_native_head",
+        context.original_native_head(head_kind, 2560, vocab, &vec![0u8; head_bytes], NativeHeadDispatch::default())
+    );
     let embed_bytes = need!("embed bytes", size(embed_kind, 2560, vocab));
-    let embed = need!("original_native_embed", context.original_native_embed(embed_kind, 2560, vocab, &vec![0u8; embed_bytes]));
+    let embed =
+        need!("original_native_embed", context.original_native_embed(embed_kind, 2560, vocab, &vec![0u8; embed_bytes]));
 
     // ---- the MTP drafter over the same head allocation (the serve stack lends `OriginalNativeOutput::mtp_head`)
     let mut mtp = if std::env::var("PROBE_DRAFT").map_or(true, |v| v != "0") {
         let head_weights = need!("head.retain_weights", head.retain_weights());
-        synthetic_mtp(context, Some(head_weights), head_kind, vocab, env_usize("PROBE_MTP_MAX_T", 6), env_usize("PROBE_CAPACITY", 1024), false)
+        synthetic_mtp(
+            context,
+            Some(head_weights),
+            head_kind,
+            vocab,
+            env_usize("PROBE_MTP_MAX_T", 6),
+            env_usize("PROBE_CAPACITY", 1024),
+            false,
+        )
     } else {
         None
     };
@@ -49,7 +60,8 @@ pub(super) fn synthetic_verifier<'ctx>(
             need!($name, context.allocate($bytes))
         };
     }
-    let mats: Vec<(usize, usize)> = vec![(2560, 10240), (2560, 6144), (6144, 2560), (2560, 512), (2560, 512), (2560, 12288), (6144, 2560)];
+    let mats: Vec<(usize, usize)> =
+        vec![(2560, 10240), (2560, 6144), (6144, 2560), (2560, 512), (2560, 512), (2560, 12288), (6144, 2560)];
     let mut proj_bufs = Vec::new();
     for (i, (&(n_in, n_out), &k)) in mats.iter().zip(proj).enumerate() {
         let bytes = need!("projection bytes", size(k, n_in, n_out));
@@ -136,7 +148,10 @@ pub(super) fn synthetic_verifier<'ctx>(
         let mut batch_ws = need!("native_batch_workspace", context.native_batch_workspace());
         for _ in 0..12 {
             indices.push(need!("original_qsa_resident_index", context.original_qsa_resident_index()));
-            let mut journal = need!("qsa_prompt_kv.into_original_mapped_journal", context.qsa_prompt_kv().and_then(|k| k.into_original_mapped_journal()));
+            let mut journal = need!(
+                "qsa_prompt_kv.into_original_mapped_journal",
+                context.qsa_prompt_kv().and_then(|k| k.into_original_mapped_journal())
+            );
             // the prompt path initialises the streamed-KV resolver lazily (append_resident_arena); a prompt of ONE token
             // never runs it, so the serve assembly calls `ensure_resolver` (epoch-preserving) before the capture.
             if std::env::var_os("PROBE_SKIP_RESOLVER_RESET").is_none() {
@@ -157,15 +172,24 @@ pub(super) fn synthetic_verifier<'ctx>(
             angles: None,
         };
         let gamma: [&DeviceBuffer<'ctx>; 12] = std::array::from_fn(|i| &gamma_bufs[i]);
-        let qsa_journal = need!("OriginalVerifyQsaJournal::new", OriginalVerifyQsaJournal::new(context, indices, mapped, gamma, rope));
+        let qsa_journal = need!(
+            "OriginalVerifyQsaJournal::new",
+            OriginalVerifyQsaJournal::new(context, indices, mapped, gamma, rope)
+        );
         let states = vec![0.0f32; 128 * 48 * 128];
         let histories = vec![0.0f32; 10240 * 3];
         let mut canonical = need!(
             "original_verify_canonical_gdn",
-            context.original_verify_canonical_gdn(std::array::from_fn(|_| states.as_slice()), std::array::from_fn(|_| histories.as_slice()))
+            context.original_verify_canonical_gdn(
+                std::array::from_fn(|_| states.as_slice()),
+                std::array::from_fn(|_| histories.as_slice())
+            )
         );
         let before_verifier = context.allocated_bytes();
-        let mut verifier = need!("OriginalVerifier::new", OriginalVerifier::<OriginalVerifyWindowResources<'_, 'ctx>>::new(context, g));
+        let mut verifier = need!(
+            "OriginalVerifier::new",
+            OriginalVerifier::<OriginalVerifyWindowResources<'_, 'ctx>>::new(context, g)
+        );
         eprintln!(
             "PREFLIGHT verifier bank device={}MiB mapped_host={}MiB (context allocated {}MiB -> {}MiB)",
             context.allocated_bytes().saturating_sub(before_verifier) >> 20,
@@ -178,15 +202,28 @@ pub(super) fn synthetic_verifier<'ctx>(
         let mut windows = Vec::new();
         for t in 1..=max_t + 1 {
             let window_t = if t <= max_t { t } else { max_t };
-            let gdn_weights: [OriginalVerifyGdnWeights<'_, 'ctx>; 36] =
-                std::array::from_fn(|_| OriginalVerifyGdnWeights { conv: &conv, alpha: &alpha, beta: &beta, dt: &dt, a: &a, norm: &norm });
+            let gdn_weights: [OriginalVerifyGdnWeights<'_, 'ctx>; 36] = std::array::from_fn(|_| {
+                OriginalVerifyGdnWeights { conv: &conv, alpha: &alpha, beta: &beta, dt: &dt, a: &a, norm: &norm }
+            });
             let bank = need!("verifier.bank()", verifier.bank());
-            let journal = need!(format!("gdn_journal(t={window_t})"), bank.gdn_journal(&mut canonical, gdn_weights, Some(&ple_history)));
+            let journal = need!(
+                format!("gdn_journal(t={window_t})"),
+                bank.gdn_journal(&mut canonical, gdn_weights, Some(&ple_history))
+            );
             let head_rows = need!(format!("head.rows({window_t})"), head.rows(window_t));
-            let resources = need!(format!("OriginalVerifyResources::new(t={window_t})"), OriginalVerifyResources::new(context, journal, Rc::clone(&qsa_journal), head_rows));
+            let resources = need!(
+                format!("OriginalVerifyResources::new(t={window_t})"),
+                OriginalVerifyResources::new(context, journal, Rc::clone(&qsa_journal), head_rows)
+            );
             let embed_rows = need!(format!("embed.rows({window_t})"), embed.rows(window_t));
-            let w = need!(format!("OriginalVerifyWindowResources::new(t={window_t})"), OriginalVerifyWindowResources::new(context, resources, embed_rows, layout.clone(), window_t));
-            let w = need!("with_projections", OriginalVerifyProjBinding::new(context, &g, gdn_proj(), qsa_proj()).and_then(|p| w.with_projections(p)));
+            let w = need!(
+                format!("OriginalVerifyWindowResources::new(t={window_t})"),
+                OriginalVerifyWindowResources::new(context, resources, embed_rows, layout.clone(), window_t)
+            );
+            let w = need!(
+                "with_projections",
+                OriginalVerifyProjBinding::new(context, &g, gdn_proj(), qsa_proj()).and_then(|p| w.with_projections(p))
+            );
             let layers: Vec<_> = (0..48).map(|_| HcLayerBuffers { attention: half(), ffn: half() }).collect();
             let output = HcOutputBuffers { norm: &hc_norm, down: &hc_down, up: &hc_up };
             let ple = PleBuffers {
@@ -199,15 +236,20 @@ pub(super) fn synthetic_verifier<'ctx>(
                 scratch: &ple_scratch,
                 history: &ple_history,
             };
-            let w = need!("with_gr", OriginalVerifyGrBinding::new(context, layers, output, Some(ple)).and_then(|b| w.with_gr(b)));
-            let qsa_layers: [OriginalVerifyQsaLayerWeights<'_, 'ctx>; 12] = std::array::from_fn(|i| OriginalVerifyQsaLayerWeights {
-                attn_q_norm: &qsa_bufs[i][0],
-                attn_k_norm: &qsa_bufs[i][1],
-                index_q_norm: &qsa_bufs[i][2],
-                index_k_proj: &qsa_bufs[i][3],
-                index_q_proj: &qsa_bufs[i][4],
-            });
-            let w = need!("with_qsa", OriginalVerifyQsaBinding::new(context, g, qsa_layers).and_then(|b| w.with_qsa(b)));
+            let w = need!(
+                "with_gr",
+                OriginalVerifyGrBinding::new(context, layers, output, Some(ple)).and_then(|b| w.with_gr(b))
+            );
+            let qsa_layers: [OriginalVerifyQsaLayerWeights<'_, 'ctx>; 12] =
+                std::array::from_fn(|i| OriginalVerifyQsaLayerWeights {
+                    attn_q_norm: &qsa_bufs[i][0],
+                    attn_k_norm: &qsa_bufs[i][1],
+                    index_q_norm: &qsa_bufs[i][2],
+                    index_k_proj: &qsa_bufs[i][3],
+                    index_q_proj: &qsa_bufs[i][4],
+                });
+            let w =
+                need!("with_qsa", OriginalVerifyQsaBinding::new(context, g, qsa_layers).and_then(|b| w.with_qsa(b)));
             let moe_layers: Vec<_> = (0..48)
                 .map(|_| OriginalVerifyMoeLayerWeights {
                     router: &router,
@@ -220,7 +262,10 @@ pub(super) fn synthetic_verifier<'ctx>(
                     down_shexp_type: shared[2],
                 })
                 .collect();
-            let w = need!("with_moe", OriginalVerifyMoeBinding::new(context, &g, moe_layers, formats.clone()).and_then(|b| w.with_moe(b)));
+            let w = need!(
+                "with_moe",
+                OriginalVerifyMoeBinding::new(context, &g, moe_layers, formats.clone()).and_then(|b| w.with_moe(b))
+            );
             windows.push(Some(w));
         }
         let commit = windows.pop().flatten().expect("commit aggregate");
@@ -293,7 +338,13 @@ pub(super) fn synthetic_verifier<'ctx>(
                 });
                 let mut selection = None;
                 let mut completed = None;
-                match step!(format!("verifier.run(t={t}, position={position}, sampler={sampled:?}) in {:?}, {groups_seen} pool groups", started.elapsed()), result) {
+                match step!(
+                    format!(
+                        "verifier.run(t={t}, position={position}, sampler={sampled:?}) in {:?}, {groups_seen} pool groups",
+                        started.elapsed()
+                    ),
+                    result
+                ) {
                     Some(window) => {
                         eprintln!("PREFLIGHT window t={t} sampled ids {:?}", window.selection.ids());
                         completed = step!("verifier.completed_window", verifier.completed_window());
@@ -303,16 +354,29 @@ pub(super) fn synthetic_verifier<'ctx>(
                 }
                 // alternate the synchronous and the asynchronous (event) commit; the next run / read joins the event
                 let async_commit = t == 2;
-                if step!(format!("verifier.commit(keep={keep}, async={async_commit})"), verifier.commit(keep, async_commit)).is_none() {
+                if step!(
+                    format!("verifier.commit(keep={keep}, async={async_commit})"),
+                    verifier.commit(keep, async_commit)
+                )
+                .is_none()
+                {
                     break;
                 }
                 // the reads `OriginalServeHost::publish_committed` / `settle_state` make after a commit
                 let _ = step!("verifier.accepted_tokens", verifier.accepted_tokens().map(|a| a.len()));
-                last_checkpoint = step!("with_committed_qsa(0).checkpoint", verifier.with_committed_qsa(0, |index| index.checkpoint(&mut publish_ws)));
+                last_checkpoint = step!(
+                    "with_committed_qsa(0).checkpoint",
+                    verifier.with_committed_qsa(0, |index| index.checkpoint(&mut publish_ws))
+                );
                 last_prefix = step!("qsa_journal.committed_mapped_prefix(0)", qsa_journal.committed_mapped_prefix(0));
-                let _ = step!("with_committed_gdn(0)", verifier.with_committed_gdn(0, |values, history| Ok((values.len(), history.len()))));
+                let _ = step!(
+                    "with_committed_gdn(0)",
+                    verifier.with_committed_gdn(0, |values, history| Ok((values.len(), history.len())))
+                );
                 if draft_after {
-                    if let (Some((ring, actor)), Some(selection), Some(done)) = (mtp.as_mut(), selection.take(), completed.take()) {
+                    if let (Some((ring, actor)), Some(selection), Some(done)) =
+                        (mtp.as_mut(), selection.take(), completed.take())
+                    {
                         // `OriginalServeHost::draft_committed`: the MTP drafter over the completed window (first call records its graphs)
                         actor.set_prompt_len(1);
                         actor.set_max_drafts(3);
@@ -329,17 +393,29 @@ pub(super) fn synthetic_verifier<'ctx>(
                             coupled_j: None,
                         };
                         // the draft session restores a stored checkpoint and uses that very snapshot as `prior`
-                    let prior = match (ring_prior.take(), reset_snapshot.take()) {
-                        (Some(speculative), _) => Some(speculative),
-                        (None, Some(restored)) => Some(restored),
-                        (None, None) => step!("ring.empty_snapshot", ring.empty_snapshot()),
-                    };
-                    if let Some(prior) = prior {
+                        let prior = match (ring_prior.take(), reset_snapshot.take()) {
+                            (Some(speculative), _) => Some(speculative),
+                            (None, Some(restored)) => Some(restored),
+                            (None, None) => step!("ring.empty_snapshot", ring.empty_snapshot()),
+                        };
+                        if let Some(prior) = prior {
                             let started = std::time::Instant::now();
-                            eprintln!("PREFLIGHT draft: window t={t} position={position} accepted_row={} ring_prior_end={}", keep - 1, prior.next_position());
-                            let drafted = actor.draft_from_verifier(ring, &prior, done, selection, keep - 1, 0.0, &policy);
-                            if let Some(d) = step!(format!("actor.draft_from_verifier(t={t}, a={}) in {:?}", keep - 1, started.elapsed()), drafted) {
-                                eprintln!("PREFLIGHT   drafted ids {:?}, ring snapshot end {}", d.ids(), d.final_snapshot().next_position());
+                            eprintln!(
+                                "PREFLIGHT draft: window t={t} position={position} accepted_row={} ring_prior_end={}",
+                                keep - 1,
+                                prior.next_position()
+                            );
+                            let drafted =
+                                actor.draft_from_verifier(ring, &prior, done, selection, keep - 1, 0.0, &policy);
+                            if let Some(d) = step!(
+                                format!("actor.draft_from_verifier(t={t}, a={}) in {:?}", keep - 1, started.elapsed()),
+                                drafted
+                            ) {
+                                eprintln!(
+                                    "PREFLIGHT   drafted ids {:?}, ring snapshot end {}",
+                                    d.ids(),
+                                    d.final_snapshot().next_position()
+                                );
                                 ring_prior = Some(d.final_snapshot().clone());
                             }
                             let _ = step!("actor.idle", actor.idle());
@@ -352,14 +428,18 @@ pub(super) fn synthetic_verifier<'ctx>(
         // `disassemble`: closing the verifier must succeed after a request that drafted, or the stack is marked broken
         if std::env::var_os("PROBE_NO_RELEASE").is_none() {
             if let Some((_, actor)) = mtp.as_mut() {
-                let _ = step!(format!("actor.release_verifier_bindings (request {request})"), actor.release_verifier_bindings());
+                let _ = step!(
+                    format!("actor.release_verifier_bindings (request {request})"),
+                    actor.release_verifier_bindings()
+                );
             }
         }
         let _ = step!(format!("verifier.close (request {request})"), verifier.close());
         // `recover` + `adopt_qsa_owners`: the journal gives the twelve owners back and each is rolled back to the session's witness
-        if let Some((mut indices, mut mapped)) =
-            step!(format!("OriginalVerifyQsaJournal::into_owners (request {request})"), OriginalVerifyQsaJournal::into_owners(qsa_journal))
-        {
+        if let Some((mut indices, mut mapped)) = step!(
+            format!("OriginalVerifyQsaJournal::into_owners (request {request})"),
+            OriginalVerifyQsaJournal::into_owners(qsa_journal)
+        ) {
             if let (Some(cp), Some(prefix)) = (last_checkpoint.take(), last_prefix.take()) {
                 let mut ws = need!("native_batch_workspace (adopt)", context.native_batch_workspace());
                 let _ = step!("owner index.restore(checkpoint)", indices[0].restore(&mut ws, &cp));

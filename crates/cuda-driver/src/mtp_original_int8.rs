@@ -43,12 +43,8 @@ const TAIL_ENTRIES: &[&std::ffi::CStr] = &[
     c"mtp_original_finite",
     c"mtp_original_q8_guard",
 ];
-const KV_ENTRIES: &[&std::ffi::CStr] = &[
-    c"mtp_original_append",
-    c"mtp_original_ring_table",
-    c"mtp_original_window_ids",
-    c"mtp_original_encoded_guard",
-];
+const KV_ENTRIES: &[&std::ffi::CStr] =
+    &[c"mtp_original_append", c"mtp_original_ring_table", c"mtp_original_window_ids", c"mtp_original_encoded_guard"];
 const ATTN_ENTRIES: &[&std::ffi::CStr] = &[
     c"leleka_qsa_prompt_guard",
     c"leleka_qsa_decode_chunk",
@@ -71,10 +67,9 @@ pub(crate) use prefill::session_assets_sealed;
 pub use prefill::{
     CompletedDraftKv, CompletedOriginalMtpDraft, DraftKvFallback, DraftKvOutcome, DraftKvPolicy,
     OriginalMtpDraftProgram, OriginalMtpDrafter, OriginalMtpEmbedding, OriginalMtpForwardProgram,
-    OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpPrefill,
-    OriginalMtpPrefillWeights, OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix,
-    OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill,
-    OriginalMtpStepOutput,
+    OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpPrefill, OriginalMtpPrefillWeights,
+    OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix, OriginalMtpRetainedScalarWeights,
+    OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, OriginalMtpStepOutput,
 };
 struct Page {
     runs: [Box<[u8]>; 4],
@@ -124,18 +119,8 @@ pub struct CompletedMtpAttention<'loan, 'ctx, 'buffers> {
     _query: &'loan MtpOriginalQuery<'loan, 'buffers>,
 }
 enum Command {
-    Kernel {
-        asset: usize,
-        index: usize,
-        grid: [u32; 3],
-        block: [u32; 3],
-        args: Arguments,
-    },
-    Copy {
-        dst: u64,
-        src: u64,
-        bytes: usize,
-    },
+    Kernel { asset: usize, index: usize, grid: [u32; 3], block: [u32; 3], args: Arguments },
+    Copy { dst: u64, src: u64, bytes: usize },
 }
 /// Actual model-lifetime physical allocations. Causal current/generation lives
 /// only on MtpOriginalInt8. Graph resources retain this Rc without a RefCell loan.
@@ -227,14 +212,14 @@ use impl_mtpint8ownerid::snapshot_memo;
 #[path = "mtp_original_int8/impl_physicalring.rs"]
 mod impl_physicalring;
 #[allow(unused_imports)]
-use impl_physicalring::zero_bytes;
-#[allow(unused_imports)]
 use impl_physicalring::checked;
+#[allow(unused_imports)]
+use impl_physicalring::layout;
 #[allow(unused_imports)]
 use impl_physicalring::rows_range;
 #[allow(unused_imports)]
-use impl_physicalring::layout;
-#[path = "mtp_original_int8/impl_mtporiginalint8.rs"]
-mod impl_mtporiginalint8;
+use impl_physicalring::zero_bytes;
 #[path = "mtp_original_int8/impl_drop_for_mtporiginalint8.rs"]
 mod impl_drop_for_mtporiginalint8;
+#[path = "mtp_original_int8/impl_mtporiginalint8.rs"]
+mod impl_mtporiginalint8;

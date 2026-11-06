@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Which gating assets the build itself reports as unsealed (no GPU needed beyond the process).
 #[test]
 #[ignore = "GPU bring-up probe; no model"]
@@ -17,7 +16,11 @@ fn preflight_00_sealed_asset_report() {
         }
         eprintln!("PREFLIGHT asset {:?} {} sealed={}", a.kind, a.name, a.sealed);
     }
-    eprintln!("PREFLIGHT assets total={} unsealed={unsealed} window_unsealed={:?}", status.len(), unsealed_window_assets());
+    eprintln!(
+        "PREFLIGHT assets total={} unsealed={unsealed} window_unsealed={:?}",
+        status.len(),
+        unsealed_window_assets()
+    );
     eprintln!("PREFLIGHT UNBOUND_PRODUCERS={UNBOUND_PRODUCERS:?}");
     let serving = serving_context();
     eprintln!("PREFLIGHT serving_cells={}", serving.geometry.cells());
@@ -33,7 +36,10 @@ fn preflight_01_device_limits() {
     let context = device.create_context(budget()).expect("context");
     let (free, total) = context.memory_info().expect("memory_info");
     eprintln!("PREFLIGHT context ok budget={}GiB free={}MiB total={}MiB", budget() >> 30, free >> 20, total >> 20);
-    let bank = step!("original_verify_bank(geometry)", context.original_verify_bank(geometry(8, env_usize("PROBE_CELLS", 262_144), 2_329_600)));
+    let bank = step!(
+        "original_verify_bank(geometry)",
+        context.original_verify_bank(geometry(8, env_usize("PROBE_CELLS", 262_144), 2_329_600))
+    );
     drop(bank);
 }
 
@@ -50,7 +56,8 @@ fn preflight_10_lazy_constructors() {
     let vocab = env_usize("PROBE_VOCAB", 248_320);
 
     let _a = step!("original_sampler(rows 8, vocab, history 4096)", context.original_sampler(8, vocab, 4096));
-    let _b = step!("original_gpu_stream(BlockingCapture)", context.original_gpu_stream(OriginalStreamKind::BlockingCapture));
+    let _b =
+        step!("original_gpu_stream(BlockingCapture)", context.original_gpu_stream(OriginalStreamKind::BlockingCapture));
     let _c = step!("original_gpu_stream(NonBlocking)", context.original_gpu_stream(OriginalStreamKind::NonBlocking));
     let _d = step!("original_gpu_event(Completion)", context.original_gpu_event(OriginalEventKind::Completion));
     let _e = step!("original_gpu_event(Timing)", context.original_gpu_event(OriginalEventKind::Timing));
@@ -76,11 +83,21 @@ fn preflight_10_lazy_constructors() {
     let _y = step!("original_moe_prompt_device(capacity)", context.original_moe_prompt_device(capacity));
     let _z = step!("original_mmq_copy_schedule(32)", context.original_mmq_copy_schedule(32));
     let streams = vec![0.0f32; capacity * 10240];
-    let _a1 = step!("gr_native_prompt_batch(capacity)", context.gr_native_prompt_batch(capacity, &streams, GrNativeProfile::HighOnly));
+    let _a1 = step!(
+        "gr_native_prompt_batch(capacity)",
+        context.gr_native_prompt_batch(capacity, &streams, GrNativeProfile::HighOnly)
+    );
     let _a2 = step!("gdn_prefill_batch_for_prompt(capacity)", context.gdn_prefill_batch_for_prompt(capacity));
-    let _a3 = step!("ple_batch_queue_for_prompt(capacity)", context.ple_batch_queue_for_prompt(PleBf16Mode::HighOnly, capacity));
-    let _a4 = step!("qsa_native_batch_workspace_for_prompt(capacity)", context.qsa_native_batch_workspace_for_prompt(QsaNativePacking::HighOnly, capacity));
-    let _a5 = step!("qsa_prompt_index_workspace_for_capacity", context.qsa_prompt_index_workspace_for_capacity(capacity));
+    let _a3 = step!(
+        "ple_batch_queue_for_prompt(capacity)",
+        context.ple_batch_queue_for_prompt(PleBf16Mode::HighOnly, capacity)
+    );
+    let _a4 = step!(
+        "qsa_native_batch_workspace_for_prompt(capacity)",
+        context.qsa_native_batch_workspace_for_prompt(QsaNativePacking::HighOnly, capacity)
+    );
+    let _a5 =
+        step!("qsa_prompt_index_workspace_for_capacity", context.qsa_prompt_index_workspace_for_capacity(capacity));
     let _a6 = step!("qsa_prompt_attention_for_capacity", context.qsa_prompt_attention_for_capacity(capacity));
     let _a7 = step!("qsa_prompt_kv", context.qsa_prompt_kv());
     let _a8 = step!("original_qsa_resident_scalar_index", context.original_qsa_resident_scalar_index());
@@ -111,7 +128,11 @@ fn preflight_20_prefill_arena() {
     }
     let arena = step!("original_prefill_arena(layout)", context.original_prefill_arena(options));
     if let Some(arena) = &arena {
-        eprintln!("PREFLIGHT arena physically_owned={}MiB capacity={}", arena.physically_owned_bytes() >> 20, arena.capacity());
+        eprintln!(
+            "PREFLIGHT arena physically_owned={}MiB capacity={}",
+            arena.physically_owned_bytes() >> 20,
+            arena.capacity()
+        );
     }
     eprintln!("PREFLIGHT context allocated={}MiB", context.allocated_bytes() >> 20);
 }
@@ -160,7 +181,8 @@ fn preflight_40_synthetic_verifier_record_all() {
         Err(_) => env_list("PROBE_PROJ_KINDS", "8").into_iter().map(|k| vec![k; 7]).collect(),
     };
     // one dimension varies at a time: projections, then expert formats, then shared-expert kinds
-    let mut runs: Vec<(Vec<u32>, Vec<u32>, Vec<u32>)> = sets.into_iter().map(|p| (p, shared.clone(), fmt.clone())).collect();
+    let mut runs: Vec<(Vec<u32>, Vec<u32>, Vec<u32>)> =
+        sets.into_iter().map(|p| (p, shared.clone(), fmt.clone())).collect();
     let base = runs.first().map(|r| r.0.clone()).unwrap_or_else(|| vec![8; 7]);
     if let Ok(list) = std::env::var("PROBE_EXPERT_FMTS") {
         for pair in list.split(';') {

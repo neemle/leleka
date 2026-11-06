@@ -23,7 +23,8 @@ fn the_legacy_footprint_switch_is_off_unless_asked_for() {
 use leleka_context::rope_scaling::RopeKernelArgs;
 
 fn blobs() -> ExpertBlobSizes {
-    ExpertBlobSizes::from_layer_bytes(std::array::from_fn(|l| 700_000 + 4096 * l), [700_000; 48], [900_000; 48]).unwrap()
+    ExpertBlobSizes::from_layer_bytes(std::array::from_fn(|l| 700_000 + 4096 * l), [700_000; 48], [900_000; 48])
+        .unwrap()
 }
 
 #[test]

@@ -14,11 +14,7 @@ impl Shared {
         self.cv.notify_all();
     }
     pub(super) fn error(&self) -> Error {
-        self.error
-            .lock()
-            .ok()
-            .and_then(|mut e| e.take())
-            .unwrap_or(Error::ContextPoisoned)
+        self.error.lock().ok().and_then(|mut e| e.take()).unwrap_or(Error::ContextPoisoned)
     }
     pub(super) fn claim(&self, generation: u32) -> Option<usize> {
         let mut cur = self.head.load(Ordering::Acquire);
@@ -32,10 +28,7 @@ impl Shared {
                 return None;
             }
             // SeqCst on the success path: see `enter_claim`.
-            match self
-                .head
-                .compare_exchange_weak(cur, cur + 1, Ordering::SeqCst, Ordering::Acquire)
-            {
+            match self.head.compare_exchange_weak(cur, cur + 1, Ordering::SeqCst, Ordering::Acquire) {
                 Ok(_) => return Some(j),
                 Err(next) => cur = next,
             }
@@ -53,8 +46,7 @@ impl Shared {
         Some((active, j))
     }
     pub(super) fn stop(&self, generation: u32) {
-        self.head
-            .store(u64::from(generation) << 32, Ordering::SeqCst);
+        self.head.store(u64::from(generation) << 32, Ordering::SeqCst);
         self.issued.store(1 << 30, Ordering::Release);
         while self.active.load(Ordering::SeqCst) != 0 {
             thread::yield_now();
@@ -77,10 +69,7 @@ pub(super) fn worker(api: Arc<abi::Api>, shared: Arc<Shared>, context: usize) {
         loop {
             {
                 let mut work = shared.work.lock().map_err(|_| Error::ContextPoisoned)?;
-                while !work.quit
-                    && !shared.failed.load(Ordering::Acquire)
-                    && work.generation == seen
-                {
+                while !work.quit && !shared.failed.load(Ordering::Acquire) && work.generation == seen {
                     work = shared.cv.wait(work).map_err(|_| Error::ContextPoisoned)?;
                 }
                 if work.quit || shared.failed.load(Ordering::Acquire) {
@@ -158,10 +147,7 @@ pub(super) fn available_memory() -> Result<usize> {
         if available.is_some() {
             return Err(Error::BudgetExceeded);
         }
-        let number = p
-            .next()
-            .and_then(|n| n.parse::<usize>().ok())
-            .ok_or(Error::BudgetExceeded)?;
+        let number = p.next().and_then(|n| n.parse::<usize>().ok()).ok_or(Error::BudgetExceeded)?;
         if p.next() != Some("kB") || p.next().is_some() {
             return Err(Error::BudgetExceeded);
         }
@@ -171,9 +157,7 @@ pub(super) fn available_memory() -> Result<usize> {
 }
 pub(super) fn metadata(ring: usize, threads: usize) -> Result<usize> {
     MAX_JOBS
-        .checked_mul(
-            size_of::<OriginalStagerJob>() + size_of::<abi::CopyJob>() + 2 * size_of::<AtomicU8>(),
-        )
+        .checked_mul(size_of::<OriginalStagerJob>() + size_of::<abi::CopyJob>() + 2 * size_of::<AtomicU8>())
         .and_then(|n| {
             n.checked_add(
                 512 * (2 * size_of::<usize>() + size_of::<AtomicBool>())

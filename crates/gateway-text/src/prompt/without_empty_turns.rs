@@ -33,16 +33,11 @@ pub fn render_with_images(
         .position(|message| !matches!(message.role, Role::System | Role::Developer))
         .unwrap_or(messages.len());
     if first_non_system == messages.len()
-        || messages[first_non_system..]
-            .iter()
-            .any(|message| matches!(message.role, Role::System | Role::Developer))
+        || messages[first_non_system..].iter().any(|message| matches!(message.role, Role::System | Role::Developer))
     {
         return Err("system and developer messages must be at the beginning".into());
     }
-    if messages
-        .last()
-        .is_none_or(|message| message.role != Role::User)
-    {
+    if messages.last().is_none_or(|message| message.role != Role::User) {
         return Err("generation needs a final user message".into());
     }
     if !reference_render() && messages.iter().all(|message| message.parts.is_none()) {
@@ -67,22 +62,15 @@ pub(super) fn render_via_template(
                     parts
                         .iter()
                         .map(|part| match part {
-                            Part::Text(text) => Json::object([
-                                ("type", Json::str("text")),
-                                ("text", Json::str(text)),
-                            ]),
-                            Part::Image(source) => Json::object([
-                                ("type", Json::str("image")),
-                                ("source", Json::str(source)),
-                            ]),
+                            Part::Text(text) => Json::object([("type", Json::str("text")), ("text", Json::str(text))]),
+                            Part::Image(source) => {
+                                Json::object([("type", Json::str("image")), ("source", Json::str(source))])
+                            }
                         })
                         .collect(),
                 ),
             };
-            let mut fields = vec![
-                ("role".to_owned(), Json::str(message.role.name())),
-                ("content".to_owned(), content),
-            ];
+            let mut fields = vec![("role".to_owned(), Json::str(message.role.name())), ("content".to_owned(), content)];
             if let Some(reasoning) = message.reasoning {
                 fields.push(("reasoning_content".to_owned(), Json::str(reasoning)));
             }

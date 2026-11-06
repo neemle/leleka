@@ -34,9 +34,7 @@ mod tests {
             Position::new(p, crate::qwen_forward::contract::position_dimension()).unwrap(),
             prior.layer(),
         );
-        QsaPending::new(prior, identity, &[0; KV * 2], &[0; KV * 2], &index)
-            .unwrap()
-            .into_prior()
+        QsaPending::new(prior, identity, &[0; KV * 2], &[0; KV * 2], &index).unwrap().into_prior()
     }
     #[test]
     fn resident_plan_exact_bytes_across_append_reuse_branch_reset() {
@@ -52,11 +50,7 @@ mod tests {
         let mut transferred = 0;
         for p in 0..20 {
             let next = pending(&prior, p);
-            let action = if p == 0 {
-                Update::Reload
-            } else {
-                update(&prior, &next).unwrap()
-            };
+            let action = if p == 0 { Update::Reload } else { update(&prior, &next).unwrap() };
             match action {
                 Update::Reload => {
                     bytes = upload_words(&next.score_keys().unwrap()).unwrap();
@@ -126,9 +120,7 @@ mod late_cpu {
             Position::new(190003, crate::qwen_forward::contract::position_dimension()).unwrap(),
             prior.layer(),
         );
-        let next = QsaPending::new(&prior, identity, &[0; KV * 2], &[0; KV * 2], &index)
-            .unwrap()
-            .into_prior();
+        let next = QsaPending::new(&prior, identity, &[0; KV * 2], &[0; KV * 2], &index).unwrap().into_prior();
         assert_eq!(update(&prior, &next).unwrap(), Update::Append(47500));
         let patch = delta(&next, 47500).unwrap();
         assert_eq!(patch.len(), 1024);
@@ -138,10 +130,7 @@ mod late_cpu {
         assert_eq!(bytes, upload_words(&next.score_keys().unwrap()).unwrap());
         drop(prior);
         assert!(next.0.parent.upgrade().is_none());
-        assert_eq!(
-            update(&synthetic_late_prior(190003), &next).unwrap(),
-            Update::Reload
-        );
+        assert_eq!(update(&synthetic_late_prior(190003), &next).unwrap(), Update::Reload);
     }
 }
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -153,11 +142,7 @@ mod gpu {
     #[ignore = "Root-only serial installed-driver QSA transport proof, no model inference"]
     fn resident_index_transport_matches_uncached_at_190k_and_reset() {
         let driver = Driver::load().unwrap();
-        let context = driver
-            .device(0)
-            .unwrap()
-            .create_context(1024 * 1024 * 1024)
-            .unwrap();
+        let context = driver.device(0).unwrap().create_context(1024 * 1024 * 1024).unwrap();
         let binding = BindingIdentity::test_identity();
         let failed = Rc::new(Cell::new(false));
         // the legacy footprint (LELEKA_FOOTPRINT_LEGACY=1) allocates all twelve mirrors at construction
@@ -182,20 +167,9 @@ mod gpu {
                 Position::new(p, crate::qwen_forward::contract::position_dimension()).unwrap(),
                 prior.layer(),
             );
-            let next = QsaPending::new(&prior, identity, &[0; KV * 2], &[0; KV * 2], &index)
-                .unwrap()
-                .into_prior();
-            let expected = select(
-                &context,
-                &next.score_keys().unwrap(),
-                &next.0.dead,
-                &iq,
-                p as u32,
-            )
-            .unwrap();
-            let actual = cache
-                .select(&binding, &context, &next, &iq, p as u32)
-                .unwrap();
+            let next = QsaPending::new(&prior, identity, &[0; KV * 2], &[0; KV * 2], &index).unwrap().into_prior();
+            let expected = select(&context, &next.score_keys().unwrap(), &next.0.dead, &iq, p as u32).unwrap();
+            let actual = cache.select(&binding, &context, &next, &iq, p as u32).unwrap();
             assert_eq!(actual.as_ref(), expected.as_ref());
             total += actual.len();
             prior = next;
@@ -205,41 +179,18 @@ mod gpu {
         assert_eq!(cache.allocated_layers(), 1);
         assert_eq!(context.allocated_bytes(), 402659328 / 12);
         let replacement = synthetic_late_prior_for(binding.clone(), 190004);
-        let expected = select(
-            &context,
-            &replacement.score_keys().unwrap(),
-            &replacement.0.dead,
-            &iq,
-            190003,
-        )
-        .unwrap();
-        let actual = cache
-            .select(&binding, &context, &replacement, &iq, 190003)
-            .unwrap();
+        let expected = select(&context, &replacement.score_keys().unwrap(), &replacement.0.dead, &iq, 190003).unwrap();
+        let actual = cache.select(&binding, &context, &replacement, &iq, 190003).unwrap();
         assert_eq!(actual.as_ref(), expected.as_ref());
         let uploads = cache.uploads;
-        assert_eq!(
-            cache
-                .select(&binding, &context, &replacement, &iq, 190003)
-                .unwrap()
-                .as_ref(),
-            expected.as_ref()
-        );
+        assert_eq!(cache.select(&binding, &context, &replacement, &iq, 190003).unwrap().as_ref(), expected.as_ref());
         assert_eq!(cache.uploads, uploads);
         let wrong = BindingIdentity::test_identity();
         // Bound position and malformed source must refuse before any transfer.
-        assert!(
-            cache
-                .select(&wrong, &context, &replacement, &iq, 190002)
-                .is_err()
-        );
+        assert!(cache.select(&wrong, &context, &replacement, &iq, 190002).is_err());
         let mut bad = iq;
         bad[511] = f32::NAN;
-        assert!(
-            cache
-                .select(&binding, &context, &replacement, &bad, 190003)
-                .is_err()
-        );
+        assert!(cache.select(&binding, &context, &replacement, &bad, 190003).is_err());
         assert_eq!(cache.uploads, uploads);
         assert!(!failed.get());
         cache.close().unwrap();
@@ -255,15 +206,15 @@ mod gpu {
 #[path = "qsa_index_resident/max_rows_fn.rs"]
 mod max_rows_fn;
 #[allow(unused_imports)]
+use max_rows_fn::capacity;
+#[allow(unused_imports)]
+use max_rows_fn::delta;
+#[allow(unused_imports)]
 use max_rows_fn::max_rows;
 #[allow(unused_imports)]
 use max_rows_fn::update;
 #[allow(unused_imports)]
-use max_rows_fn::capacity;
-#[allow(unused_imports)]
 use max_rows_fn::upload_words;
-#[allow(unused_imports)]
-use max_rows_fn::delta;
 #[path = "qsa_index_resident/synthetic_late_prior_fn.rs"]
 mod synthetic_late_prior_fn;
 #[cfg(test)]

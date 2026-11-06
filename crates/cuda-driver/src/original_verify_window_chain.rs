@@ -38,8 +38,29 @@ pub(crate) const E_QSA_MERGE_N: &str = "chain_qsa_decode_merge_n";
 pub(crate) static CHAIN: AssetSpec = AssetSpec {
     name: "chain_window.ptx",
     ptx: concat!(include_str!("chain_window.ptx"), "\0").as_bytes(),
-    sha: [163, 171, 220, 65, 134, 182, 109, 81, 168, 12, 142, 245, 47, 99, 111, 24, 147, 162, 19, 107, 136, 124, 214, 84, 135, 134, 254, 162, 121, 239, 113, 186],
-    entries: &[E_COPY_I32, E_WAIT_COPY_I32, E_COPY_ROWS, E_DOORBELL, E_GDN_AB, E_GR_SPLIT, E_GR_UP16, E_GR_UP8, E_GR_DOWN_NB2, E_GR_DOWN_NB3, E_GR_DOWN_T2W8, E_QSA_CHUNK, E_SWIGLU_QUANT, E_SCALE_SIGMOID, E_SAMPLER_GREEDY, E_ROW_TOP_PROB, E_QSA_MERGE_N],
+    sha: [
+        163, 171, 220, 65, 134, 182, 109, 81, 168, 12, 142, 245, 47, 99, 111, 24, 147, 162, 19, 107, 136, 124, 214, 84,
+        135, 134, 254, 162, 121, 239, 113, 186,
+    ],
+    entries: &[
+        E_COPY_I32,
+        E_WAIT_COPY_I32,
+        E_COPY_ROWS,
+        E_DOORBELL,
+        E_GDN_AB,
+        E_GR_SPLIT,
+        E_GR_UP16,
+        E_GR_UP8,
+        E_GR_DOWN_NB2,
+        E_GR_DOWN_NB3,
+        E_GR_DOWN_T2W8,
+        E_QSA_CHUNK,
+        E_SWIGLU_QUANT,
+        E_SCALE_SIGMOID,
+        E_SAMPLER_GREEDY,
+        E_ROW_TOP_PROB,
+        E_QSA_MERGE_N,
+    ],
     unsealed: "Original verifier asset unsealed: chain_window.ptx (latency-hoisted chain kernels)",
 };
 
@@ -161,7 +182,10 @@ mod tests {
         let all = ChainFlags::parse(env(&[("LELEKA_CHAIN", "all")]));
         assert_eq!(all, ChainFlags { glue: true, ab: true, gr: true, qsa: false, tiny: true, head: true, mtp: true });
         let some = ChainFlags::parse(env(&[("LELEKA_CHAIN", "glue, qsa")]));
-        assert_eq!(some, ChainFlags { glue: true, ab: false, gr: false, qsa: true, tiny: false, head: false, mtp: false });
+        assert_eq!(
+            some,
+            ChainFlags { glue: true, ab: false, gr: false, qsa: true, tiny: false, head: false, mtp: false }
+        );
     }
 
     #[test]
@@ -169,7 +193,10 @@ mod tests {
         let f = ChainFlags::parse(env(&[("LELEKA_CHAIN", "all"), ("LELEKA_CHAIN_GR", "0")]));
         assert_eq!(f, ChainFlags { glue: true, ab: true, gr: false, qsa: false, tiny: true, head: true, mtp: true });
         let g = ChainFlags::parse(env(&[("LELEKA_CHAIN_AB", "1")]));
-        assert_eq!(g, ChainFlags { glue: false, ab: true, gr: false, qsa: false, tiny: false, head: false, mtp: false });
+        assert_eq!(
+            g,
+            ChainFlags { glue: false, ab: true, gr: false, qsa: false, tiny: false, head: false, mtp: false }
+        );
     }
     // ---- q8_1 division flavour of the SwiGLU + quantize fusion (upstream 7d1016f3). `chain_swiglu_quant_kernel` replaces the pair
     // `swiglu_entries_kernel` + `quantize_q8_1_kernel` of mtp_original_full_head_iq (the window's routed-expert path, moe.rs). A fused
@@ -183,9 +210,13 @@ mod tests {
         while let Some(at) = ptx[from..].find(".entry ") {
             let start = from + at;
             let header_end = ptx[start..].find('(').map_or(ptx.len(), |e| start + e);
-            let end = ptx[start..].find("
+            let end = ptx[start..]
+                .find(
+                    "
 }
-").map_or(ptx.len(), |e| start + e);
+",
+                )
+                .map_or(ptx.len(), |e| start + e);
             if ptx[start..header_end].contains(name) {
                 assert!(found.is_none(), "two entries match {name}");
                 found = Some(&ptx[start..end]);
@@ -201,11 +232,15 @@ mod tests {
         let mut ops = std::collections::BTreeMap::new();
         for line in body.lines() {
             let line = line.trim();
-            let line = if line.starts_with('@') { line.split_once(' ').map_or("", |(_, rest)| rest.trim()) } else { line };
+            let line =
+                if line.starts_with('@') { line.split_once(' ').map_or("", |(_, rest)| rest.trim()) } else { line };
             let Some(op) = line.split_whitespace().next() else { continue };
             let op = op.trim_end_matches(';');
             let memory = op.starts_with("ld.") || op.starts_with("st.") || op.starts_with("mov.");
-            let numeric = (!memory && op.contains(".f32")) || op.starts_with("cvt.rz") || op.starts_with("cvt.rn") || op.starts_with("shfl.");
+            let numeric = (!memory && op.contains(".f32"))
+                || op.starts_with("cvt.rz")
+                || op.starts_with("cvt.rn")
+                || op.starts_with("shfl.");
             if numeric {
                 *ops.entry(op.to_owned()).or_insert(0) += 1;
             }
@@ -213,7 +248,10 @@ mod tests {
         ops
     }
 
-    fn sum(a: std::collections::BTreeMap<String, usize>, b: std::collections::BTreeMap<String, usize>) -> std::collections::BTreeMap<String, usize> {
+    fn sum(
+        a: std::collections::BTreeMap<String, usize>,
+        b: std::collections::BTreeMap<String, usize>,
+    ) -> std::collections::BTreeMap<String, usize> {
         let mut out = a;
         for (k, v) in b {
             *out.entry(k).or_insert(0) += v;
@@ -228,14 +266,20 @@ mod tests {
         // IEEE division everywhere: swiglu (g / (1 + e^-g)), the block scale (amax / 127), the code (x / d)
         assert_eq!(fused.get("div.rn.f32"), Some(&3), "{fused:?}");
         assert!(fused.keys().all(|k| !k.starts_with("div.") || k == "div.rn.f32"), "{fused:?}");
-        assert!(fused.keys().all(|k| !k.contains(".ftz") && !k.contains("approx") || k == "ex2.approx.f32"), "{fused:?}");
+        assert!(
+            fused.keys().all(|k| !k.contains(".ftz") && !k.contains("approx") || k == "ex2.approx.f32"),
+            "{fused:?}"
+        );
         // the fused kernel executes exactly the numeric instructions of the pair it replaces, flavour for flavour
         assert_eq!(fused, sum(swiglu, quantize));
     }
 
     #[test]
     fn the_swiglu_quant_fusion_divides_like_the_pair_it_replaces() {
-        parity_of(include_str!("chain_window.ptx"), &String::from_utf8_lossy(include_bytes!("mtp_original_full_head_iq.ptx")));
+        parity_of(
+            include_str!("chain_window.ptx"),
+            &String::from_utf8_lossy(include_bytes!("mtp_original_full_head_iq.ptx")),
+        );
     }
 
     #[test]
@@ -249,9 +293,15 @@ mod tests {
     #[test]
     fn the_parity_check_flags_a_fast_math_quantizer() {
         // the fast-math quantizer copy (native_head_iq, `--use_fast_math`) is a different flavour: this check must tell them apart
-        let fast = numeric_ops(entry_body(&String::from_utf8_lossy(include_bytes!("native_head_iq.ptx")), "quantize_q8_1_kernel"));
+        let fast = numeric_ops(entry_body(
+            &String::from_utf8_lossy(include_bytes!("native_head_iq.ptx")),
+            "quantize_q8_1_kernel",
+        ));
         assert!(fast.contains_key("div.approx.ftz.f32"), "{fast:?}");
-        let precise = numeric_ops(entry_body(&String::from_utf8_lossy(include_bytes!("mtp_original_full_head_iq.ptx")), "quantize_q8_1_kernel"));
+        let precise = numeric_ops(entry_body(
+            &String::from_utf8_lossy(include_bytes!("mtp_original_full_head_iq.ptx")),
+            "quantize_q8_1_kernel",
+        ));
         assert!(precise.contains_key("div.rn.f32") && !precise.contains_key("div.approx.ftz.f32"));
         assert_ne!(fast, precise);
     }

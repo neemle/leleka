@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 // ------------------------------------------------------------------------------------ head
 #[test]
 fn head_mix_is_the_native_unfused_gr_read_per_token() {
@@ -106,7 +105,15 @@ fn ple_row_with_a_bf16_key_follows_ple_block_native_order() {
     // conv + residual: hidden = Rt in place
     assert_eq!(
         l[8].args,
-        vec![A::P(0x6100_0000), A::P(s + 81_920), A::P(0x5400_0000), A::P(r), A::P(s + 122_880), A::P(s + 163_840), A::I32(1)]
+        vec![
+            A::P(0x6100_0000),
+            A::P(s + 81_920),
+            A::P(0x5400_0000),
+            A::P(r),
+            A::P(s + 122_880),
+            A::P(s + 163_840),
+            A::I32(1)
+        ]
     );
     assert_eq!((l[8].grid, l[8].block), ([40, 1, 1], [256, 1, 1]));
     // history advance reads the normalized row from the workspace
@@ -131,10 +138,7 @@ fn ple_row_with_a_native_key_quantizes_into_the_arena_and_runs_mmvq() {
     assert_eq!(l[1].args, vec![A::P(emb), A::P(q8), A::I32(2560)]);
     // 2560 / 64 = 40 blocks < 64 per iteration: the "small" layout, 4 rows per block
     assert_eq!((l[2].grid, l[2].block), ([2560, 1, 1], [32, 4, 1]));
-    assert_eq!(
-        l[2].args,
-        vec![A::P(0x7100_0000), A::P(q8), A::P(0x6000_0000), A::I32(2560), A::I32(10_240)]
-    );
+    assert_eq!(l[2].args, vec![A::P(0x7100_0000), A::P(q8), A::P(0x6000_0000), A::I32(2560), A::I32(10_240)]);
     // an unsupported native key type fails closed
     let bad = ple_addrs(PleKey::Native { ty: 14, data: 1 });
     assert_eq!(

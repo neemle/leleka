@@ -12,15 +12,11 @@ impl ResidualStreams {
             return Err(Error::NonFinite);
         }
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(4 * EMBEDDING_VALUES)
-            .map_err(|_| Error::InputAllocation)?;
+        values.try_reserve_exact(4 * EMBEDDING_VALUES).map_err(|_| Error::InputAllocation)?;
         for _ in 0..4 {
             values.extend_from_slice(embedding);
         }
-        Ok(Self {
-            values: values.into_boxed_slice(),
-        })
+        Ok(Self { values: values.into_boxed_slice() })
     }
     pub(in super::super) fn values(&self) -> &[f32] {
         &self.values

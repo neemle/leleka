@@ -7,12 +7,9 @@ use super::{
     qsa_index::{QsaPrior, driver_error, project, validate_values},
     session::QwenStepTxn,
 };
-use crate::model_binding::qwen4exp_input::{
-    BindingIdentity, GrRole, ModelBinding, QsaMatrixRole, QsaWeights,
-};
+use crate::model_binding::qwen4exp_input::{BindingIdentity, GrRole, ModelBinding, QsaMatrixRole, QsaWeights};
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, NativeBatchWorkspace, QsaPromptIndexPrefix, QsaPromptIndexWorkspace,
-    QsaPromptSelection,
+    Context, DeviceBuffer, NativeBatchWorkspace, QsaPromptIndexPrefix, QsaPromptIndexWorkspace, QsaPromptSelection,
 };
 use std::rc::Rc;
 fn driver(error: leleka_cuda_driver::Error) -> Error {
@@ -46,9 +43,7 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
     ) -> Result<Self> {
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(input.identity().token(), input.identity().position())?;
-        input
-            .identity()
-            .validate(txn.token(), txn.position(), layer)?;
+        input.identity().validate(txn.token(), txn.position(), layer)?;
         input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
         txn.validate_qsa_prior(prior, layer)?;
         // Only the actual empty position-zero prior may start a native cache.
@@ -76,58 +71,16 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
         let txn_owner = txn.residual_handoff_owner()?;
         // Each result is from the actual closed scalar CUDA projection producer.
         // No caller supplies bytes/floats as a completed role certificate.
-        let raw = project(
-            context,
-            binding,
-            &entry.weights,
-            QsaMatrixRole::IndexK,
-            input.mixed(),
-            Some(cache),
-        )?;
-        let k = project(
-            context,
-            binding,
-            &entry.weights,
-            QsaMatrixRole::K,
-            input.mixed(),
-            Some(cache),
-        )?;
-        let v = project(
-            context,
-            binding,
-            &entry.weights,
-            QsaMatrixRole::V,
-            input.mixed(),
-            Some(cache),
-        )?;
-        let qfull = project(
-            context,
-            binding,
-            &entry.weights,
-            QsaMatrixRole::Q,
-            input.mixed(),
-            Some(cache),
-        )?;
-        let iq = project(
-            context,
-            binding,
-            &entry.weights,
-            QsaMatrixRole::IndexQ,
-            input.mixed(),
-            Some(cache),
-        )?;
-        for (values, n) in [
-            (&raw, 128),
-            (&k, 512),
-            (&v, 512),
-            (&qfull, 12288),
-            (&iq, 512),
-        ] {
+        let raw = project(context, binding, &entry.weights, QsaMatrixRole::IndexK, input.mixed(), Some(cache))?;
+        let k = project(context, binding, &entry.weights, QsaMatrixRole::K, input.mixed(), Some(cache))?;
+        let v = project(context, binding, &entry.weights, QsaMatrixRole::V, input.mixed(), Some(cache))?;
+        let qfull = project(context, binding, &entry.weights, QsaMatrixRole::Q, input.mixed(), Some(cache))?;
+        let iq = project(context, binding, &entry.weights, QsaMatrixRole::IndexQ, input.mixed(), Some(cache))?;
+        for (values, n) in [(&raw, 128), (&k, 512), (&v, 512), (&qfull, 12288), (&iq, 512)] {
             validate_values(values, n)?;
         }
         let mut gate = Vec::new();
-        gate.try_reserve_exact(6144)
-            .map_err(|_| Error::InputAllocation)?;
+        gate.try_reserve_exact(6144).map_err(|_| Error::InputAllocation)?;
         for head in 0..24 {
             gate.extend_from_slice(&qfull[head * 512 + 256..head * 512 + 512]);
         }
@@ -136,9 +89,7 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
         let p = u32::try_from(txn.position().get()).map_err(|_| Error::InvalidPosition)?;
         let gamma = cache.qsa_norms(entry)?;
         let selected = owner
-            .append_select_decode(
-                p, &pooled, &tail, &dead, &raw, &k, &v, &qfull, &iq, gamma, workspace,
-            )
+            .append_select_decode(p, &pooled, &tail, &dead, &raw, &k, &v, &qfull, &iq, gamma, workspace)
             .map_err(driver)?;
         let result = Self {
             binding: binding.identity(),
@@ -167,9 +118,7 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
     ) -> Result<()> {
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(input.identity().token(), input.identity().position())?;
-        input
-            .identity()
-            .validate(txn.token(), txn.position(), layer)?;
+        input.identity().validate(txn.token(), txn.position(), layer)?;
         input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
         txn.validate_qsa_prior(&self.prior, layer)?;
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
@@ -207,10 +156,7 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
         f: impl FnOnce(&DeviceBuffer<'_>, &DeviceBuffer<'_>) -> Result<R>,
     ) -> Result<R> {
         self.validate(binding, cache, txn, self.layer, self.source)?;
-        let result = self
-            .selected
-            .with_completed_kv(|k, v| Ok(f(k, v)))
-            .map_err(driver)?;
+        let result = self.selected.with_completed_kv(|k, v| Ok(f(k, v))).map_err(driver)?;
         let health = self.validate(binding, cache, txn, self.layer, self.source);
         match result {
             Err(primary) => Err(primary),
@@ -228,10 +174,7 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
         f: impl FnOnce(&DeviceBuffer<'_>, &DeviceBuffer<'_>, &DeviceBuffer<'_>) -> Result<R>,
     ) -> Result<R> {
         self.validate(binding, cache, txn, self.layer, self.source)?;
-        let result = self
-            .selected
-            .with_completed_buffers(|q, ids, steps| Ok(f(q, ids, steps)))
-            .map_err(driver)?;
+        let result = self.selected.with_completed_buffers(|q, ids, steps| Ok(f(q, ids, steps))).map_err(driver)?;
         let health = self.validate(binding, cache, txn, self.layer, self.source);
         match result {
             Err(primary) => Err(primary),
@@ -248,10 +191,7 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
         txn: &QwenStepTxn<'_, '_>,
     ) -> Result<QsaPromptIndexPrefix<'a>> {
         self.validate(binding, cache, txn, self.layer, self.source)?;
-        self.selected
-            .final_index()
-            .completed_prefix(1)
-            .map_err(driver)
+        self.selected.final_index().completed_prefix(1).map_err(driver)
     }
     pub(super) fn close(self) -> Result<()> {
         self.selected.close().map_err(driver)

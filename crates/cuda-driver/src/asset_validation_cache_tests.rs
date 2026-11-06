@@ -2,12 +2,7 @@
 use super::*;
 use std::cell::Cell;
 
-fn checked(
-    asset: &Asset,
-    operation: Operation,
-    memo: &OnceLock<PtxProof>,
-    calls: &Cell<usize>,
-) -> Result<()> {
+fn checked(asset: &Asset, operation: Operation, memo: &OnceLock<PtxProof>, calls: &Cell<usize>) -> Result<()> {
     asset.validate_with_memo(operation, memo, |ptx| {
         calls.set(calls.get() + 1);
         inspect_ptx(ptx) // The real ASCII/NUL/length/SHA validator, not a stub.
@@ -34,12 +29,7 @@ fn immutable_ptx_memo_rechecks_metadata_and_refuses_failed_content() {
     let other: &'static [u8] = Box::leak(base.ptx.to_vec().into_boxed_slice());
     assert!(!std::ptr::eq(other, base.ptx));
     assert_eq!(other, base.ptx);
-    let distinct = Asset {
-        operation,
-        ptx: other,
-        receipt: base.receipt,
-        pin: base.pin,
-    };
+    let distinct = Asset { operation, ptx: other, receipt: base.receipt, pin: base.pin };
     assert_eq!(checked(&distinct, operation, &memo, &calls), Ok(()));
     assert_eq!(calls.get(), 2);
     // A one-slot memo still holds the original allocation. The distinct one
@@ -97,16 +87,8 @@ fn immutable_ptx_memo_rechecks_metadata_and_refuses_failed_content() {
             }
             _ => unreachable!(),
         }
-        assert_eq!(
-            checked(&asset, request, &memo, &calls),
-            Err(Error::UnsupportedQwenOperation),
-            "warm case {case}"
-        );
-        assert_eq!(
-            calls.get(),
-            3,
-            "metadata and memo hash refusal must not rescan"
-        );
+        assert_eq!(checked(&asset, request, &memo, &calls), Err(Error::UnsupportedQwenOperation), "warm case {case}");
+        assert_eq!(calls.get(), 3, "metadata and memo hash refusal must not rescan");
         assert!(std::ptr::eq(memo.get().unwrap().ptx, base.ptx));
         assert_eq!(memo.get().unwrap().digest, base.receipt.ptx_sha256);
     }
@@ -118,10 +100,7 @@ fn immutable_ptx_memo_rechecks_metadata_and_refuses_failed_content() {
         asset.pin = asset.receipt;
         let fresh = OnceLock::new();
         let count = Cell::new(0);
-        assert_eq!(
-            checked(&asset, operation, &fresh, &count),
-            Err(Error::UnsupportedQwenOperation)
-        );
+        assert_eq!(checked(&asset, operation, &fresh, &count), Err(Error::UnsupportedQwenOperation));
         assert_eq!(count.get(), 1);
         assert!(fresh.get().is_none());
     }
@@ -130,10 +109,7 @@ fn immutable_ptx_memo_rechecks_metadata_and_refuses_failed_content() {
     wrong_hash.pin = wrong_hash.receipt;
     let fresh = OnceLock::new();
     let count = Cell::new(0);
-    assert_eq!(
-        checked(&wrong_hash, operation, &fresh, &count),
-        Err(Error::UnsupportedQwenOperation)
-    );
+    assert_eq!(checked(&wrong_hash, operation, &fresh, &count), Err(Error::UnsupportedQwenOperation));
     assert_eq!(count.get(), 1);
     assert!(fresh.get().is_none());
     // Failure did not reserve/poison the content proof: the first valid asset

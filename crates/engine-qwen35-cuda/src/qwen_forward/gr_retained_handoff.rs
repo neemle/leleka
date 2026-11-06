@@ -29,9 +29,7 @@ impl GrStage {
             return Err(Error::IdentityMismatch);
         }
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(blocks.len() * 2560)
-            .map_err(|_| Error::InputAllocation)?;
+        values.try_reserve_exact(blocks.len() * 2560).map_err(|_| Error::InputAllocation)?;
         for (index, block) in blocks.iter().enumerate() {
             if !Rc::ptr_eq(&bank.owner, &block.owner) || block.identity != bank.rows[index] {
                 return Err(Error::IdentityMismatch);
@@ -40,15 +38,10 @@ impl GrStage {
             values.extend_from_slice(&block.block);
         }
         let resident = cache.gr(binding, GrRole::Ffn(layer.get()))?;
-        if !resident
-            .weights
-            .matches(&binding.identity(), GrRole::Ffn(layer.get()))
-        {
+        if !resident.weights.matches(&binding.identity(), GrRole::Ffn(layer.get())) {
             return Err(Error::IdentityMismatch);
         }
-        let [gamma, down, up, inject] = cache
-            .gr_buffers(resident)?
-            .map(|w| w.ok_or(Error::IdentityMismatch));
+        let [gamma, down, up, inject] = cache.gr_buffers(resident)?.map(|w| w.ok_or(Error::IdentityMismatch));
         let mut device = bank.device.take().ok_or(Error::IdentityMismatch)?;
         let result = (|| {
             // Full original canonical host streams are read once from the
@@ -56,9 +49,7 @@ impl GrStage {
             let streams = if matches!(&device, batch_chunk::GrMicroDevice::Native(_)) {
                 device.inject_native(binding, cache, context, &values)?
             } else {
-                device
-                    .inject(&values)
-                    .map_err(batch_chunk::micro_driver_error)?
+                device.inject(&values).map_err(batch_chunk::micro_driver_error)?
             };
             validate_values(&streams, blocks.len() * 10240)?;
             let next = if matches!(&device, batch_chunk::GrMicroDevice::Native(_)) {
@@ -77,22 +68,15 @@ impl GrStage {
             validate_values(&next.mixed, blocks.len() * 2560)?;
             validate_values(&next.inject, blocks.len() * 4)?;
             let mut rows = Vec::new();
-            rows.try_reserve_exact(blocks.len())
-                .map_err(|_| Error::InputAllocation)?;
+            rows.try_reserve_exact(blocks.len()).map_err(|_| Error::InputAllocation)?;
             for (index, identity) in bank.rows.iter().copied().enumerate() {
                 rows.push(DetachedGrRead::from_micro_ready(
                     ResidualReady {
                         identity,
                         binding: binding.identity(),
                         role: GrRole::Ffn(layer.get()),
-                        streams: batch_chunk::save_micro_values(
-                            &streams[index * 10240..(index + 1) * 10240],
-                            10240,
-                        )?,
-                        mixed: batch_chunk::save_micro_values(
-                            &next.mixed[index * 2560..(index + 1) * 2560],
-                            2560,
-                        )?,
+                        streams: batch_chunk::save_micro_values(&streams[index * 10240..(index + 1) * 10240], 10240)?,
+                        mixed: batch_chunk::save_micro_values(&next.mixed[index * 2560..(index + 1) * 2560], 2560)?,
                         inject: next.inject[index * 4..(index + 1) * 4]
                             .try_into()
                             .map_err(|_| Error::InvalidDimension)?,
@@ -131,9 +115,7 @@ fn replace_residual_buffer<'ctx>(
     old: &mut Option<DeviceBuffer<'ctx>>,
     candidate: &mut Option<DeviceBuffer<'ctx>>,
 ) -> Result<()> {
-    if old.as_ref().is_none_or(|b| b.len() != 40960)
-        || candidate.as_ref().is_none_or(|b| b.len() != 40960)
-    {
+    if old.as_ref().is_none_or(|b| b.len() != 40960) || candidate.as_ref().is_none_or(|b| b.len() != 40960) {
         return Err(Error::InvalidDimension);
     }
     std::mem::swap(old, candidate);
@@ -151,9 +133,8 @@ pub(super) fn inject_replace_residual<'ctx>(
     inject: &[f32; 4],
 ) -> Result<Box<[f32]>> {
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
-        crate::qwen_forward::owner_wall_profile::Stage::Gr,
-    );
+    let _owner_wall_scope =
+        crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gr);
     validate_streams(streams)?;
     validate_values(block, 2560)?;
     validate_values(inject, 4)?;
@@ -181,9 +162,7 @@ pub(super) fn inject_replace_residual<'ctx>(
     let result: Result<Box<[f32]>> = (|| {
         copy_cached_f32(output, block, &failed)?;
         copy_cached_f32(injection, inject, &failed)?;
-        context
-            .gr_inject_residual_f32(residual, output, injection, candidate)
-            .map_err(driver_error)?;
+        context.gr_inject_residual_f32(residual, output, injection, candidate).map_err(driver_error)?;
         let values = download_f32(candidate, 10240)?;
         // The actual finite output allocation replaces the actor input only
         // after its original readback has passed. No raw/caller view is minted.
@@ -223,13 +202,8 @@ impl GrStage {
         read.retained_handoff_available()?;
         let ready = read.ready();
         txn.validate_binding(&binding.identity())?;
-        ready.validate_origin(
-            &binding.identity(),
-            GrRole::Attention(ready.identity.layer().get()),
-        )?;
-        ready
-            .identity
-            .validate(txn.token(), txn.position(), ready.identity.layer())?;
+        ready.validate_origin(&binding.identity(), GrRole::Attention(ready.identity.layer().get()))?;
+        ready.identity.validate(txn.token(), txn.position(), ready.identity.layer())?;
         if ready.identity != block_identity {
             return Err(Error::IdentityMismatch);
         }
@@ -248,23 +222,11 @@ impl GrStage {
         admit_budget(context, 40960 + 10240 + 16)?;
         read.claim_retained_handoff(&failed)?;
         let transaction = txn.residual_handoff_owner()?;
-        let values =
-            inject_replace_residual(&mut scratch, context, &ready.streams, block, &ready.inject)?;
-        let actual = InjectedResidual::from_candidates(
-            ready.identity,
-            ready.binding.clone(),
-            ready.role,
-            values,
-        )?;
+        let values = inject_replace_residual(&mut scratch, context, &ready.streams, block, &ready.inject)?;
+        let actual = InjectedResidual::from_candidates(ready.identity, ready.binding.clone(), ready.role, values)?;
         txn.validate_binding(&binding.identity())?;
-        actual
-            .identity
-            .validate(txn.token(), txn.position(), ready.identity.layer())?;
-        Ok(RetainedAttentionInjection {
-            actual,
-            transaction,
-            scratch,
-        })
+        actual.identity.validate(txn.token(), txn.position(), ready.identity.layer())?;
+        Ok(RetainedAttentionInjection { actual, transaction, scratch })
     }
 
     pub(in crate::qwen_forward) fn read_retained_ffn<'cache, 'ctx>(
@@ -273,11 +235,7 @@ impl GrStage {
         txn: &mut QwenStepTxn,
         cache: &'cache DenseWeightCache<'ctx>,
     ) -> Result<GrRead<'cache, 'ctx>> {
-        let RetainedAttentionInjection {
-            actual,
-            transaction,
-            scratch,
-        } = retained;
+        let RetainedAttentionInjection { actual, transaction, scratch } = retained;
         if !Rc::ptr_eq(&transaction, &txn.residual_handoff_owner()?) {
             return Err(Error::IdentityMismatch);
         }
@@ -304,13 +262,7 @@ impl GrStage {
         let gpu = cache.gr_buffers(resident)?;
         // EXACT qualified norm/projection/Silu/gate/mix/finite-mask math. The
         // scratch already contains this producer: intentionally no write/H2D.
-        let candidate = read_cached_cuda(
-            context,
-            weights.epsilon(),
-            weights.inject().is_some(),
-            &scratch,
-            gpu,
-        )?;
+        let candidate = read_cached_cuda(context, weights.epsilon(), weights.inject().is_some(), &scratch, gpu)?;
         let inject = candidate.inject.ok_or(Error::InvalidDimension)?;
         txn.validate_binding(&binding.identity())?;
         identity.validate(txn.token(), txn.position(), layer)?;

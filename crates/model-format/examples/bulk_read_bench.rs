@@ -12,9 +12,7 @@ use std::{fs::File, sync::Mutex};
 /// (bytes read, bytes written) by the whole device so far.
 fn device_bytes() -> Option<(u64, u64)> {
     let text = std::fs::read_to_string("/sys/block/nvme0n1/stat").ok()?;
-    let field = |n: usize| -> Option<u64> {
-        Some(text.split_whitespace().nth(n)?.parse::<u64>().ok()? * 512)
-    };
+    let field = |n: usize| -> Option<u64> { Some(text.split_whitespace().nth(n)?.parse::<u64>().ok()? * 512) };
     Some((field(2)?, field(6)?))
 }
 
@@ -38,12 +36,7 @@ fn main() {
         _ => Strategy::Plain,
     };
     let chunk = args[6].parse::<usize>().expect("CHUNK_MIB") << 20;
-    let plan = Plan {
-        strategy,
-        threads: args[5].parse().expect("THREADS"),
-        chunk,
-        ahead: 1 << 30,
-    };
+    let plan = Plan { strategy, threads: args[5].parse().expect("THREADS"), chunk, ahead: 1 << 30 };
     let digest = args.iter().any(|a| a == "--digest");
     if !args.iter().any(|a| a == "--no-evict-first") {
         evict(&file, start, len);
@@ -84,14 +77,7 @@ fn main() {
         for (_, d) in &list {
             outer.update(d);
         }
-        print!(
-            " digest {}",
-            outer
-                .finalize()
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>()
-        );
+        print!(" digest {}", outer.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>());
     }
     println!();
     evict(&file, start, len);

@@ -18,9 +18,7 @@ static ARTIFACT_BYTES: std::sync::atomic::AtomicUsize = std::sync::atomic::Atomi
 fn reserve_artifacts(bytes: usize) -> std::io::Result<()> {
     ARTIFACT_BYTES
         .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
-            current
-                .checked_add(bytes)
-                .filter(|next| *next <= ARTIFACT_CAP)
+            current.checked_add(bytes).filter(|next| *next <= ARTIFACT_CAP)
         })
         .map(|_| ())
         .map_err(|_| std::io::Error::other("whole public pair artifact cap exceeded"))
@@ -28,26 +26,16 @@ fn reserve_artifacts(bytes: usize) -> std::io::Result<()> {
 const DEVICE_BUDGET: usize = 28 * 1024 * 1024 * 1024;
 const CAP: u32 = 32;
 fn path(name: &str) -> PathBuf {
-    env::var_os(name)
-        .map(PathBuf::from)
-        .expect("missing ROOT-owned public pair path")
+    env::var_os(name).map(PathBuf::from).expect("missing ROOT-owned public pair path")
 }
 fn sha(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 fn save(root: &std::path::Path, name: &str, value: &Value) {
     let bytes = serde_json::to_vec(value).expect("public pair JSON encoding failed");
     assert!(bytes.len() <= 1024 * 1024);
-    reserve_artifacts(
-        bytes
-            .len()
-            .checked_add(1)
-            .expect("JSON newline extent overflow"),
-    )
-    .expect("whole public pair serialized budget exceeded");
+    reserve_artifacts(bytes.len().checked_add(1).expect("JSON newline extent overflow"))
+        .expect("whole public pair serialized budget exceeded");
     let mut f = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -83,9 +71,7 @@ fn request(tokenizer: &Tokenizer) -> (GenerationRequest, Vec<u32>, Value) {
             "PUBLIC deterministic evaluation document; no private agent content.\nTicket LV-17 is READY.\n",
         );
         for index in 0..lines {
-            document.push_str(&format!(
-                "Record {index}: LV-17 has priority 3; status READY; owner PUBLIC.\n"
-            ));
+            document.push_str(&format!("Record {index}: LV-17 has priority 3; status READY; owner PUBLIC.\n"));
         }
         document.push_str("Return this public sequence once, without explanation: amber birch cedar delta elm fern grove hazel iris jade kelp lake moss north oak pine quartz reed sage thyme umber vale willow xenon yew zinc amber birch cedar delta elm fern.");
         let prompt = public_renderer::render(
@@ -110,10 +96,10 @@ fn request(tokenizer: &Tokenizer) -> (GenerationRequest, Vec<u32>, Value) {
             request_id: "public-paired-owner-generation".into(),
             prompt,
             max_output_tokens: CAP,
-            temperature_milli: 0, sampling: Default::default(),
+            temperature_milli: 0,
+            sampling: Default::default(),
         };
-        let ids = prepare_prompt(tokenizer, &req, 262144)
-            .expect("actual pinned tokenizer refused public frame");
+        let ids = prepare_prompt(tokenizer, &req, 262144).expect("actual pinned tokenizer refused public frame");
         if (193..=256).contains(&ids.len()) {
             let canonical = json!({"model":"pinned-native-model","instructions":instructions,"input":document,"tools":[],"max_output_tokens":CAP,"temperature":0,"stream":true,"store":false});
             return (req, ids, canonical);
@@ -169,11 +155,9 @@ impl Inputs<'_, '_, '_> {
         );
         // Fresh genuine target state and fresh actual decoder. No position reset,
         // invented prefix, checkpoint reuse or cached-token count substitution.
-        let mut session =
-            QwenSession::for_binding_on_shared_device(self.binding, Rc::clone(self.context));
+        let mut session = QwenSession::for_binding_on_shared_device(self.binding, Rc::clone(self.context));
         let cancel = AtomicBool::new(false);
-        let (sink, mut stream) =
-            GenerationSink::bounded_channel(QUEUE).expect("actual pair channel refused");
+        let (sink, mut stream) = GenerationSink::bounded_channel(QUEUE).expect("actual pair channel refused");
         let drain = thread::spawn(move || {
             let mut text = String::new();
             let mut usage = None;
@@ -202,8 +186,7 @@ impl Inputs<'_, '_, '_> {
             (text, usage, terminal, first_text_at)
         });
         let before = cache(self.moe.counters(), self.dense.counters());
-        let recorder =
-            std::cell::RefCell::new(measurement::Recorder::new(ids, req.max_output_tokens));
+        let recorder = std::cell::RefCell::new(measurement::Recorder::new(ids, req.max_output_tokens));
         let mut pending = None;
         let request_started = Instant::now();
         let result = generate_mtp_resume(
@@ -222,7 +205,8 @@ impl Inputs<'_, '_, '_> {
                 shared: &self.shared,
                 context_tokens: 262144,
                 eos: self.eos,
-                mtp: true, clock: SystemClock,
+                mtp: true,
+                clock: SystemClock,
             },
             ids,
             req.max_output_tokens,
@@ -234,11 +218,9 @@ impl Inputs<'_, '_, '_> {
             Err(failure) => {
                 let terminal = match failure {
                     GenerationFailure::Cancelled => GenerationTerminal::Cancelled,
-                    GenerationFailure::Backend(error) => GenerationTerminal::Failed {
-                        code: error.code,
-                        message: error.message,
-                        retryable: false,
-                    },
+                    GenerationFailure::Backend(error) => {
+                        GenerationTerminal::Failed { code: error.code, message: error.message, retryable: false }
+                    }
                 };
                 let diagnostic = format!("{terminal:?}");
                 let published = emit_terminal(&sink, terminal.clone(), &SystemClock).is_ok();
@@ -258,14 +240,10 @@ impl Inputs<'_, '_, '_> {
                 panic!("actual public pair generation failed; bounded failure artifact retained");
             }
         };
-        let terminal = GenerationTerminal::Completed {
-            reason: reason.clone(),
-            usage: usage.clone(),
-        };
+        let terminal = GenerationTerminal::Completed { reason: reason.clone(), usage: usage.clone() };
         let published = emit_terminal(&sink, terminal.clone(), &SystemClock).is_ok();
         drop(sink);
-        let (text, seen_usage, seen_terminal, first_text_at) =
-            drain.join().expect("actual pair consumer failed");
+        let (text, seen_usage, seen_terminal, first_text_at) = drain.join().expect("actual pair consumer failed");
         let request_wall = request_started.elapsed();
         let first_text = first_text_at.map(|at| at.duration_since(request_started));
         assert!(published && seen_terminal.as_ref() == Some(&terminal));
@@ -283,23 +261,12 @@ impl Inputs<'_, '_, '_> {
                 true,
                 matches!(reason, FinishReason::Stop),
                 published,
-                Some((
-                    usage.input_tokens,
-                    usage.output_tokens,
-                    usage.reused_input_tokens,
-                )),
+                Some((usage.input_tokens, usage.output_tokens, usage.reused_input_tokens)),
             )
             .expect("actual owner measurement refused");
         assert_eq!(measured.input_token_ids, ids);
         assert_eq!(measured.retained_prefix_tokens, 0);
-        Arm {
-            measurement: measured,
-            text,
-            usage,
-            reason,
-            request_wall,
-            first_text,
-        }
+        Arm { measurement: measured, text, usage, reason, request_wall, first_text }
     }
 }
 fn metadata() -> Value {
@@ -310,15 +277,11 @@ fn metadata() -> Value {
         .expect("ROOT public measurement metadata required");
     assert!(f.metadata().unwrap().is_file());
     let mut b = Vec::new();
-    std::io::Read::by_ref(&mut f)
-        .take(16385)
-        .read_to_end(&mut b)
-        .unwrap();
+    std::io::Read::by_ref(&mut f).take(16385).read_to_end(&mut b).unwrap();
     assert!(b.len() <= 16384);
     assert_eq!(
         sha(&b),
-        env::var("LELEKA_STRA169_PAIR_METADATA_SHA")
-            .expect("ROOT exact public metadata digest required")
+        env::var("LELEKA_STRA169_PAIR_METADATA_SHA").expect("ROOT exact public metadata digest required")
     );
     let value: Value = serde_json::from_slice(&b).unwrap();
     let o = value.as_object().expect("public metadata object required");
@@ -332,10 +295,7 @@ fn metadata() -> Value {
         "clocks",
         "context_tokens",
     ] {
-        assert!(
-            o.get(key).is_some_and(|v| !v.is_null()),
-            "actual hardware/profile metadata required"
-        );
+        assert!(o.get(key).is_some_and(|v| !v.is_null()), "actual hardware/profile metadata required");
     }
     assert!(o.keys().all(|k| {
         [
@@ -377,27 +337,18 @@ fn baseline() -> Baseline {
         .expect("sealed retained Native baseline required");
     assert!(f.metadata().unwrap().is_file());
     let mut bytes = Vec::new();
-    std::io::Read::by_ref(&mut f)
-        .take(65537)
-        .read_to_end(&mut bytes)
-        .unwrap();
+    std::io::Read::by_ref(&mut f).take(65537).read_to_end(&mut bytes).unwrap();
     assert!(bytes.len() <= 65536);
     assert_eq!(sha(&bytes), BASELINE_SHA);
     let v: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(v["phase"], json!("warm"));
-    assert_eq!(
-        v["execution_policy"],
-        json!("native64-same-dual-cache-retained-mtp-kv")
-    );
+    assert_eq!(v["execution_policy"], json!("native64-same-dual-cache-retained-mtp-kv"));
     assert_eq!(v["completed"], json!(true));
     assert_eq!(v["terminal_published"], json!(true));
     assert_eq!(v["stopped"], json!(false));
     assert_eq!(v["finish_reason"], json!("Length"));
     assert_eq!(v["retained_prefix_tokens"], json!(0));
-    assert_eq!(
-        v["usage"],
-        json!({"input_tokens":202,"output_tokens":32,"reused_input_tokens":0})
-    );
+    assert_eq!(v["usage"], json!({"input_tokens":202,"output_tokens":32,"reused_input_tokens":0}));
     let input_ids = token_ids(&v["input_token_ids"]);
     let output_ids = token_ids(&v["output_token_ids"]);
     assert_eq!(input_ids.len(), 202);
@@ -426,11 +377,7 @@ fn baseline() -> Baseline {
     assert_eq!(active, output_ids[..31]);
     assert_eq!(offered, 31);
     assert_eq!(accepted, 23);
-    Baseline {
-        input_ids,
-        output_ids,
-        text,
-    }
+    Baseline { input_ids, output_ids, text }
 }
 fn checked_candidate_window_prefix(windows: &[WindowWitness], output_ids: &[u32]) -> (usize, usize) {
     assert!(!output_ids.is_empty());
@@ -462,15 +409,21 @@ fn checked_candidate_window_prefix(windows: &[WindowWitness], output_ids: &[u32]
     (offered, accepted)
 }
 fn candidate_windows(candidate: &Arm) -> (usize, usize) {
-    let counts = checked_candidate_window_prefix(&candidate.measurement.windows, &candidate.measurement.output_token_ids);
+    let counts =
+        checked_candidate_window_prefix(&candidate.measurement.windows, &candidate.measurement.output_token_ids);
     assert_eq!(counts.0, candidate.offered());
     counts
 }
 #[test]
 fn cap_final_zero_draft_anchor_is_only_last_verified_prefix_before_final_public_token() {
     fn window(steps: usize, ids: [u32; 4], count: usize) -> WindowWitness {
-        WindowWitness { draft_steps: steps, verified_ids: ids, verified_count: count,
-            authoritative_eos: false, accepted_non_eos_drafts: count - 1 }
+        WindowWitness {
+            draft_steps: steps,
+            verified_ids: ids,
+            verified_count: count,
+            authoritative_eos: false,
+            accepted_non_eos_drafts: count - 1,
+        }
     }
     let prefix = window(2, [10, 11, 12, 999], 3);
     let last = window(0, [13, 998, 997, 996], 1);
@@ -478,28 +431,27 @@ fn cap_final_zero_draft_anchor_is_only_last_verified_prefix_before_final_public_
     assert_eq!(checked_candidate_window_prefix(&[prefix.clone(), last.clone()], &outputs), (2, 2));
     let original = window(3, [10, 11, 12, 13], 4);
     assert_eq!(checked_candidate_window_prefix(&[original], &outputs), (3, 3));
-    for bad in [vec![last.clone(), prefix.clone()], vec![prefix.clone(), last.clone(), last.clone()],
+    for bad in [
+        vec![last.clone(), prefix.clone()],
+        vec![prefix.clone(), last.clone(), last.clone()],
         vec![prefix.clone(), window(0, [13, 14, 0, 0], 2)],
-        vec![prefix.clone(), window(0, [999, 0, 0, 0], 1)]] {
+        vec![prefix.clone(), window(0, [999, 0, 0, 0], 1)],
+    ] {
         assert!(catch_unwind(AssertUnwindSafe(|| checked_candidate_window_prefix(&bad, &outputs))).is_err());
     }
-    assert!(catch_unwind(AssertUnwindSafe(|| checked_candidate_window_prefix(&[prefix, last], &outputs[..4]))).is_err());
+    assert!(
+        catch_unwind(AssertUnwindSafe(|| checked_candidate_window_prefix(&[prefix, last], &outputs[..4]))).is_err()
+    );
 }
 #[test]
 #[ignore = "ROOT candidate-only changed owner proof; retained Native is not replayed"]
 fn pinned_new_slowpaths_match_completed_public_output() {
-    assert_eq!(
-        env::var("LELEKA_STRA169_RUN_PUBLIC_CANDIDATE_ONLY").as_deref(),
-        Ok("yes")
-    );
+    assert_eq!(env::var("LELEKA_STRA169_RUN_PUBLIC_CANDIDATE_ONLY").as_deref(), Ok("yes"));
     let baseline = baseline();
     let hardware = metadata();
     let root = path("LELEKA_STRA169_PAIR_OUTPUT");
     assert!(root.is_absolute() && !root.exists());
-    assert_eq!(
-        root.parent().unwrap().canonicalize().unwrap(),
-        root.parent().unwrap()
-    );
+    assert_eq!(root.parent().unwrap().canonicalize().unwrap(), root.parent().unwrap());
     std::fs::create_dir(&root).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -512,22 +464,19 @@ fn pinned_new_slowpaths_match_completed_public_output() {
     let observed_kar = std::fs::File::open(format!("/proc/self/fd/{fd}")).ok();
     let shard0_started = Instant::now();
     let (shard0, expert_capture) = Qwen4ExpArtifact::open_shard0_with_expert_capture(
-        &path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0, observed_kar.as_ref(),
-    ).expect("pinned shard0 failed");
+        &path("LELEKA_STRA169_IQ3S_SHARD0"),
+        SHARD0,
+        observed_kar.as_ref(),
+    )
+    .expect("pinned shard0 failed");
     let shard0_digest_capture_ns = shard0_started.elapsed().as_nanos();
     drop(observed_kar);
-    let shard1 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)
-        .expect("pinned shard1 failed");
+    let shard1 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact failed");
     let m = artifact.tokenizer();
-    let tokenizer = Tokenizer::from_vocabulary(
-        &m.model,
-        &m.pre,
-        m.tokens.clone(),
-        m.merges.clone(),
-        m.token_types.clone(),
-    )
-    .expect("actual pinned tokenizer failed");
+    let tokenizer =
+        Tokenizer::from_vocabulary(&m.model, &m.pre, m.tokens.clone(), m.merges.clone(), m.token_types.clone())
+            .expect("actual pinned tokenizer failed");
     let eos = *m.special_ids.get("tokenizer.ggml.eos_token_id").unwrap();
     let (req, ids, canonical) = request(&tokenizer);
     assert_eq!(ids, baseline.input_ids);
@@ -543,8 +492,8 @@ fn pinned_new_slowpaths_match_completed_public_output() {
         "FRAME.json",
         &json!({"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
     );
-    let inherited = InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE"))
-        .expect("inherited sealed KAR failed");
+    let inherited =
+        InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited sealed KAR failed");
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
@@ -560,13 +509,8 @@ fn pinned_new_slowpaths_match_completed_public_output() {
     assert!(profile_file.metadata().unwrap().is_file());
     assert_eq!(profile_file.metadata().unwrap().len(), 196_632);
     let mut profile_bytes = Vec::new();
-    profile_bytes
-        .try_reserve_exact(196_632)
-        .expect("bounded profile allocation failed");
-    Read::by_ref(&mut profile_file)
-        .take(196_633)
-        .read_to_end(&mut profile_bytes)
-        .unwrap();
+    profile_bytes.try_reserve_exact(196_632).expect("bounded profile allocation failed");
+    Read::by_ref(&mut profile_file).take(196_633).read_to_end(&mut profile_bytes).unwrap();
     assert_eq!(profile_bytes.len(), 196_632);
     crate::qwen_forward::moe_weight_cache::validate_ranked_profile(&profile_bytes)
         .expect("pure pinned profile admission failed before Driver");
@@ -605,18 +549,10 @@ fn pinned_new_slowpaths_match_completed_public_output() {
     // The unchanged, previously qualified GDN helper is not repeated.
     let mut direct_down_report = None;
     let candidate = catch_unwind(AssertUnwindSafe(|| {
-        let mut proof_session =
-            QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
+        let mut proof_session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
         direct_down_report = Some(
-            QwenForward::test_direct_down_on_loaded(
-                &binding,
-                &context,
-                &mut proof_session,
-                &mut kar,
-                &mut moe,
-                &dense,
-            )
-            .expect("actual original-first direct Down packet proof failed"),
+            QwenForward::test_direct_down_on_loaded(&binding, &context, &mut proof_session, &mut kar, &mut moe, &dense)
+                .expect("actual original-first direct Down packet proof failed"),
         );
         drop(proof_session);
         let mut inputs = Inputs {
@@ -628,14 +564,9 @@ fn pinned_new_slowpaths_match_completed_public_output() {
             tokenizer: &tokenizer,
             context: &context,
             eos,
-            shared: Shared {
-                ready: AtomicBool::new(true),
-                shutdown: AtomicBool::new(false),
-                active: Mutex::new(None),
-            },
+            shared: Shared { ready: AtomicBool::new(true), shutdown: AtomicBool::new(false), active: Mutex::new(None) },
         };
-        crate::qwen_forward::owner_wall_profile::arm()
-            .expect("actual owner wall profile admission failed");
+        crate::qwen_forward::owner_wall_profile::arm().expect("actual owner wall profile admission failed");
         inputs.arm(
             &req,
             &ids,
@@ -685,10 +616,15 @@ fn pinned_new_slowpaths_match_completed_public_output() {
     let owner_wall_profile = crate::qwen_forward::owner_wall_profile::drain();
     let cleanup_artifact = catch_unwind(AssertUnwindSafe(|| {
         let profile_rows = owner_wall_profile.as_ref().ok().map(|samples| {
-            samples.iter().map(|sample| json!({
-                "label":sample.label,"attempted_scope_count":sample.count,
-                "inclusive_owner_wall_ns":sample.total_ns,"max_scope_ns":sample.max_ns
-            })).collect::<Vec<_>>()
+            samples
+                .iter()
+                .map(|sample| {
+                    json!({
+                        "label":sample.label,"attempted_scope_count":sample.count,
+                        "inclusive_owner_wall_ns":sample.total_ns,"max_scope_ns":sample.max_ns
+                    })
+                })
+                .collect::<Vec<_>>()
         });
         save(
             &root,
@@ -727,25 +663,14 @@ fn pinned_new_slowpaths_match_completed_public_output() {
     if let Err(secondary) = cleanup_artifact {
         resume_unwind(secondary);
     }
-    save(
-        &root,
-        "CANDIDATE.json",
-        &candidate.json(
-            "candidate-only",
-            "integer-gu-native-down-retained-gr256-kv-only",
-        ),
-    );
+    save(&root, "CANDIDATE.json", &candidate.json("candidate-only", "integer-gu-native-down-retained-gr256-kv-only"));
     assert!(disabled.is_ok() && moe_closed.is_ok() && dense_closed.is_ok() && synchronized.is_ok());
     assert_eq!(allocated, 0);
     assert!(matches!(closed, Some(Ok(()))));
     assert!(owner_wall_profile.is_ok(), "actual owner wall profile drain failed");
-    direct_down_report
-        .expect("loaded direct Down report missing")
-        .assert_after_teardown();
+    direct_down_report.expect("loaded direct Down report missing").assert_after_teardown();
     assert!(
-        profile_witness.is_ok_and(|w| w.prefix > 0
-            && w.pinned_hits > 0
-            && w.metadata_bytes <= 16 * 1024 * 1024),
+        profile_witness.is_ok_and(|w| w.prefix > 0 && w.pinned_hits > 0 && w.metadata_bytes <= 16 * 1024 * 1024),
         "actual bounded pinned profile owner/hit witness missing"
     );
     // Quality assertions follow every attempted teardown and preserve a primary
@@ -753,14 +678,8 @@ fn pinned_new_slowpaths_match_completed_public_output() {
     assert!(gr_batch_completions > 0, "actual retained GR batch injection did not complete");
     assert!(compact_head_completions > 0, "actual compact full-vocabulary head did not complete");
     assert!(mtp_input_completions > 0, "actual completed MTP input queue was not executed");
-    assert!(
-        shared_tail_rows > 0,
-        "actual queued target shared tail was not executed"
-    );
-    assert!(
-        router_rows.as_ref().is_ok_and(|rows| *rows > 1),
-        "actual router scratch was not reused"
-    );
+    assert!(shared_tail_rows > 0, "actual queued target shared tail was not executed");
+    assert!(router_rows.as_ref().is_ok_and(|rows| *rows > 1), "actual router scratch was not reused");
     assert!(
         lru_witness.0 > 0 && lru_witness.1 > 0 && lru_witness.2 > 0,
         "actual indexed lookup/update/removal path was not exercised"
@@ -783,14 +702,8 @@ fn pinned_new_slowpaths_match_completed_public_output() {
     );
     assert!(candidate.measurement.completed && candidate.measurement.terminal_published);
     assert_eq!(candidate.measurement.retained_prefix_tokens, 0);
-    assert!(
-        offered > 0 && accepted > 0,
-        "actual candidate must offer and accept MTP drafts"
-    );
-    assert!(
-        parity,
-        "candidate differs from retained actual Native output/finish/Usage"
-    );
+    assert!(offered > 0 && accepted > 0, "actual candidate must offer and accept MTP drafts");
+    assert!(parity, "candidate differs from retained actual Native output/finish/Usage");
     eprintln!(
         "PUBLIC candidate-only framed={} output={} offered={offered} accepted={accepted} parity=true allocated=0 historical_speed_ratio=null",
         ids.len(),
@@ -823,18 +736,12 @@ impl Inputs<'_, '_, '_> {
 #[test]
 #[ignore = "ROOT five public requests on one admitted owner; paired Original required"]
 fn pinned_five_public_cases_one_loaded_owner() {
-    assert_eq!(
-        env::var("LELEKA_STRA169_RUN_PUBLIC_CANDIDATE_ONLY").as_deref(),
-        Ok("yes")
-    );
+    assert_eq!(env::var("LELEKA_STRA169_RUN_PUBLIC_CANDIDATE_ONLY").as_deref(), Ok("yes"));
     let baseline = baseline();
     let hardware = metadata();
     let root = path("LELEKA_STRA169_PAIR_OUTPUT");
     assert!(root.is_absolute() && !root.exists());
-    assert_eq!(
-        root.parent().unwrap().canonicalize().unwrap(),
-        root.parent().unwrap()
-    );
+    assert_eq!(root.parent().unwrap().canonicalize().unwrap(), root.parent().unwrap());
     std::fs::create_dir(&root).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -847,22 +754,19 @@ fn pinned_five_public_cases_one_loaded_owner() {
     let observed_kar = std::fs::File::open(format!("/proc/self/fd/{fd}")).ok();
     let shard0_started = Instant::now();
     let (shard0, expert_capture) = Qwen4ExpArtifact::open_shard0_with_expert_capture(
-        &path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0, observed_kar.as_ref(),
-    ).expect("pinned shard0 failed");
+        &path("LELEKA_STRA169_IQ3S_SHARD0"),
+        SHARD0,
+        observed_kar.as_ref(),
+    )
+    .expect("pinned shard0 failed");
     let shard0_digest_capture_ns = shard0_started.elapsed().as_nanos();
     drop(observed_kar);
-    let shard1 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)
-        .expect("pinned shard1 failed");
+    let shard1 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact failed");
     let m = artifact.tokenizer();
-    let tokenizer = Tokenizer::from_vocabulary(
-        &m.model,
-        &m.pre,
-        m.tokens.clone(),
-        m.merges.clone(),
-        m.token_types.clone(),
-    )
-    .expect("actual pinned tokenizer failed");
+    let tokenizer =
+        Tokenizer::from_vocabulary(&m.model, &m.pre, m.tokens.clone(), m.merges.clone(), m.token_types.clone())
+            .expect("actual pinned tokenizer failed");
     let eos = *m.special_ids.get("tokenizer.ggml.eos_token_id").unwrap();
     let (req, ids, canonical) = request(&tokenizer);
     assert_eq!(ids, baseline.input_ids);
@@ -878,8 +782,8 @@ fn pinned_five_public_cases_one_loaded_owner() {
         "FRAME.json",
         &json!({"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
     );
-    let inherited = InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE"))
-        .expect("inherited sealed KAR failed");
+    let inherited =
+        InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited sealed KAR failed");
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
@@ -895,13 +799,8 @@ fn pinned_five_public_cases_one_loaded_owner() {
     assert!(profile_file.metadata().unwrap().is_file());
     assert_eq!(profile_file.metadata().unwrap().len(), 196_632);
     let mut profile_bytes = Vec::new();
-    profile_bytes
-        .try_reserve_exact(196_632)
-        .expect("bounded profile allocation failed");
-    Read::by_ref(&mut profile_file)
-        .take(196_633)
-        .read_to_end(&mut profile_bytes)
-        .unwrap();
+    profile_bytes.try_reserve_exact(196_632).expect("bounded profile allocation failed");
+    Read::by_ref(&mut profile_file).take(196_633).read_to_end(&mut profile_bytes).unwrap();
     assert_eq!(profile_bytes.len(), 196_632);
     crate::qwen_forward::moe_weight_cache::validate_ranked_profile(&profile_bytes)
         .expect("pure pinned profile admission failed before Driver");
@@ -948,17 +847,11 @@ fn pinned_five_public_cases_one_loaded_owner() {
             tokenizer: &tokenizer,
             context: &context,
             eos,
-            shared: Shared {
-                ready: AtomicBool::new(true),
-                shutdown: AtomicBool::new(false),
-                active: Mutex::new(None),
-            },
+            shared: Shared { ready: AtomicBool::new(true), shutdown: AtomicBool::new(false), active: Mutex::new(None) },
         };
-        crate::qwen_forward::owner_wall_profile::arm()
-            .expect("actual owner wall profile admission failed");
+        crate::qwen_forward::owner_wall_profile::arm().expect("actual owner wall profile admission failed");
         let (case_manifest, case_manifest_sha) = inputs.prepare_five_public_frames();
         inputs.arm_five_public_cases(&case_manifest, &case_manifest_sha)
-
     }));
     let disabled = crate::qwen_forward::oracle_capture::disable(&output);
     let shared_tail_rows = moe.test_shared_tail_witness();
@@ -1002,10 +895,15 @@ fn pinned_five_public_cases_one_loaded_owner() {
     let owner_wall_profile = crate::qwen_forward::owner_wall_profile::drain();
     let cleanup_artifact = catch_unwind(AssertUnwindSafe(|| {
         let profile_rows = owner_wall_profile.as_ref().ok().map(|samples| {
-            samples.iter().map(|sample| json!({
-                "label":sample.label,"attempted_scope_count":sample.count,
-                "inclusive_owner_wall_ns":sample.total_ns,"max_scope_ns":sample.max_ns
-            })).collect::<Vec<_>>()
+            samples
+                .iter()
+                .map(|sample| {
+                    json!({
+                        "label":sample.label,"attempted_scope_count":sample.count,
+                        "inclusive_owner_wall_ns":sample.total_ns,"max_scope_ns":sample.max_ns
+                    })
+                })
+                .collect::<Vec<_>>()
         });
         save(
             &root,
@@ -1051,9 +949,7 @@ fn pinned_five_public_cases_one_loaded_owner() {
     assert!(matches!(closed, Some(Ok(()))));
     assert!(owner_wall_profile.is_ok(), "actual owner wall profile drain failed");
     assert!(
-        profile_witness.is_ok_and(|w| w.prefix > 0
-            && w.pinned_hits > 0
-            && w.metadata_bytes <= 16 * 1024 * 1024),
+        profile_witness.is_ok_and(|w| w.prefix > 0 && w.pinned_hits > 0 && w.metadata_bytes <= 16 * 1024 * 1024),
         "actual bounded pinned profile owner/hit witness missing"
     );
     // Quality assertions follow every attempted teardown and preserve a primary
@@ -1061,14 +957,8 @@ fn pinned_five_public_cases_one_loaded_owner() {
     assert!(gr_batch_completions > 0, "actual retained GR batch injection did not complete");
     assert!(compact_head_completions > 0, "actual compact full-vocabulary head did not complete");
     assert!(mtp_input_completions > 0, "actual completed MTP input queue was not executed");
-    assert!(
-        shared_tail_rows > 0,
-        "actual queued target shared tail was not executed"
-    );
-    assert!(
-        router_rows.as_ref().is_ok_and(|rows| *rows > 1),
-        "actual router scratch was not reused"
-    );
+    assert!(shared_tail_rows > 0, "actual queued target shared tail was not executed");
+    assert!(router_rows.as_ref().is_ok_and(|rows| *rows > 1), "actual router scratch was not reused");
     assert!(
         lru_witness.0 > 0 && lru_witness.1 > 0 && lru_witness.2 > 0,
         "actual indexed lookup/update/removal path was not exercised"
@@ -1084,14 +974,18 @@ fn pinned_five_public_cases_one_loaded_owner() {
         && first["text"].as_str() == Some(baseline.text.as_str())
         && first["finish_reason"] == json!("Length")
         && first["usage"] == json!({"input_tokens":202,"output_tokens":32,"reused_input_tokens":0});
-    save(&root, "QUALITY.json", &json!({"case1_retained_native_parity":parity,
+    save(
+        &root,
+        "QUALITY.json",
+        &json!({"case1_retained_native_parity":parity,
         "quality_against_original17":null,"requires_matching_original_five":true,
         "changed_owner_policy":"digest-capture-queued-input-compact-head-GR-batch-1GiB-reusable-spill-floor",
         "spill_floor_bytes":1073741824u64,"actual_cuda_driver_version":driver_version,
         "model_digest":MODEL_DIGEST,"profile":KAR_MTP_PROFILE,"hardware":hardware,
         "allocated":allocated,"cleanup_complete":true,"same_request_case1":true,
         "cache_state":"no replayed helper; actual per-case before/after counters; same loaded owners but fresh target/draft each request",
-        "GateC":false,"GateD":false,"performance_acceptance":false,"HTTP_endagent_speed_claim":false,"longcontext_170K":false}));
+        "GateC":false,"GateD":false,"performance_acceptance":false,"HTTP_endagent_speed_claim":false,"longcontext_170K":false}),
+    );
     assert!(parity, "case1 differs from retained actual Native IDs/text/Length/Usage");
     eprintln!("PUBLIC five cases completed allocated=0 case1_native_parity=true paired_original_pending=true");
 }
@@ -1099,18 +993,12 @@ fn pinned_five_public_cases_one_loaded_owner() {
 #[test]
 #[ignore = "ROOT five public requests on one admitted owner; paired Original required"]
 fn pinned_five_public_cases_retained_qk_qsa_owner() {
-    assert_eq!(
-        env::var("LELEKA_STRA169_RUN_PUBLIC_CANDIDATE_ONLY").as_deref(),
-        Ok("yes")
-    );
+    assert_eq!(env::var("LELEKA_STRA169_RUN_PUBLIC_CANDIDATE_ONLY").as_deref(), Ok("yes"));
     let baseline = baseline();
     let hardware = metadata();
     let root = path("LELEKA_STRA169_PAIR_OUTPUT");
     assert!(root.is_absolute() && !root.exists());
-    assert_eq!(
-        root.parent().unwrap().canonicalize().unwrap(),
-        root.parent().unwrap()
-    );
+    assert_eq!(root.parent().unwrap().canonicalize().unwrap(), root.parent().unwrap());
     std::fs::create_dir(&root).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -1123,22 +1011,19 @@ fn pinned_five_public_cases_retained_qk_qsa_owner() {
     let observed_kar = std::fs::File::open(format!("/proc/self/fd/{fd}")).ok();
     let shard0_started = Instant::now();
     let (shard0, expert_capture) = Qwen4ExpArtifact::open_shard0_with_expert_capture(
-        &path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0, observed_kar.as_ref(),
-    ).expect("pinned shard0 failed");
+        &path("LELEKA_STRA169_IQ3S_SHARD0"),
+        SHARD0,
+        observed_kar.as_ref(),
+    )
+    .expect("pinned shard0 failed");
     let shard0_digest_capture_ns = shard0_started.elapsed().as_nanos();
     drop(observed_kar);
-    let shard1 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)
-        .expect("pinned shard1 failed");
+    let shard1 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact failed");
     let m = artifact.tokenizer();
-    let tokenizer = Tokenizer::from_vocabulary(
-        &m.model,
-        &m.pre,
-        m.tokens.clone(),
-        m.merges.clone(),
-        m.token_types.clone(),
-    )
-    .expect("actual pinned tokenizer failed");
+    let tokenizer =
+        Tokenizer::from_vocabulary(&m.model, &m.pre, m.tokens.clone(), m.merges.clone(), m.token_types.clone())
+            .expect("actual pinned tokenizer failed");
     let eos = *m.special_ids.get("tokenizer.ggml.eos_token_id").unwrap();
     let (req, ids, canonical) = request(&tokenizer);
     assert_eq!(ids, baseline.input_ids);
@@ -1154,8 +1039,8 @@ fn pinned_five_public_cases_retained_qk_qsa_owner() {
         "FRAME.json",
         &json!({"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
     );
-    let inherited = InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE"))
-        .expect("inherited sealed KAR failed");
+    let inherited =
+        InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited sealed KAR failed");
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
@@ -1171,13 +1056,8 @@ fn pinned_five_public_cases_retained_qk_qsa_owner() {
     assert!(profile_file.metadata().unwrap().is_file());
     assert_eq!(profile_file.metadata().unwrap().len(), 196_632);
     let mut profile_bytes = Vec::new();
-    profile_bytes
-        .try_reserve_exact(196_632)
-        .expect("bounded profile allocation failed");
-    Read::by_ref(&mut profile_file)
-        .take(196_633)
-        .read_to_end(&mut profile_bytes)
-        .unwrap();
+    profile_bytes.try_reserve_exact(196_632).expect("bounded profile allocation failed");
+    Read::by_ref(&mut profile_file).take(196_633).read_to_end(&mut profile_bytes).unwrap();
     assert_eq!(profile_bytes.len(), 196_632);
     crate::qwen_forward::moe_weight_cache::validate_ranked_profile(&profile_bytes)
         .expect("pure pinned profile admission failed before Driver");
@@ -1224,17 +1104,16 @@ fn pinned_five_public_cases_retained_qk_qsa_owner() {
             tokenizer: &tokenizer,
             context: &context,
             eos,
-            shared: Shared {
-                ready: AtomicBool::new(true),
-                shutdown: AtomicBool::new(false),
-                active: Mutex::new(None),
-            },
+            shared: Shared { ready: AtomicBool::new(true), shutdown: AtomicBool::new(false), active: Mutex::new(None) },
         };
-        crate::qwen_forward::owner_wall_profile::arm()
-            .expect("actual owner wall profile admission failed");
+        crate::qwen_forward::owner_wall_profile::arm().expect("actual owner wall profile admission failed");
         let (case_manifest, case_manifest_sha) = inputs.prepare_five_public_frames();
-        fivecase_runtime::run_on_loaded_with_policy(&mut inputs, &case_manifest, &case_manifest_sha, "integer-gr256-streamed-spill-retained-qk40960-qsa108544")
-
+        fivecase_runtime::run_on_loaded_with_policy(
+            &mut inputs,
+            &case_manifest,
+            &case_manifest_sha,
+            "integer-gr256-streamed-spill-retained-qk40960-qsa108544",
+        )
     }));
     let disabled = crate::qwen_forward::oracle_capture::disable(&output);
     let shared_tail_rows = moe.test_shared_tail_witness();
@@ -1279,10 +1158,15 @@ fn pinned_five_public_cases_retained_qk_qsa_owner() {
     let owner_wall_profile = crate::qwen_forward::owner_wall_profile::drain();
     let cleanup_artifact = catch_unwind(AssertUnwindSafe(|| {
         let profile_rows = owner_wall_profile.as_ref().ok().map(|samples| {
-            samples.iter().map(|sample| json!({
-                "label":sample.label,"attempted_scope_count":sample.count,
-                "inclusive_owner_wall_ns":sample.total_ns,"max_scope_ns":sample.max_ns
-            })).collect::<Vec<_>>()
+            samples
+                .iter()
+                .map(|sample| {
+                    json!({
+                        "label":sample.label,"attempted_scope_count":sample.count,
+                        "inclusive_owner_wall_ns":sample.total_ns,"max_scope_ns":sample.max_ns
+                    })
+                })
+                .collect::<Vec<_>>()
         });
         save(
             &root,
@@ -1328,9 +1212,7 @@ fn pinned_five_public_cases_retained_qk_qsa_owner() {
     assert!(matches!(closed, Some(Ok(()))));
     assert!(owner_wall_profile.is_ok(), "actual owner wall profile drain failed");
     assert!(
-        profile_witness.is_ok_and(|w| w.prefix > 0
-            && w.pinned_hits > 0
-            && w.metadata_bytes <= 16 * 1024 * 1024),
+        profile_witness.is_ok_and(|w| w.prefix > 0 && w.pinned_hits > 0 && w.metadata_bytes <= 16 * 1024 * 1024),
         "actual bounded pinned profile owner/hit witness missing"
     );
     // Quality assertions follow every attempted teardown and preserve a primary
@@ -1338,14 +1220,8 @@ fn pinned_five_public_cases_retained_qk_qsa_owner() {
     assert!(gr_batch_completions > 0, "actual retained GR batch injection did not complete");
     assert!(compact_head_completions > 0, "actual compact full-vocabulary head did not complete");
     assert!(mtp_input_completions > 0, "actual completed MTP input queue was not executed");
-    assert!(
-        shared_tail_rows > 0,
-        "actual queued target shared tail was not executed"
-    );
-    assert!(
-        router_rows.as_ref().is_ok_and(|rows| *rows > 1),
-        "actual router scratch was not reused"
-    );
+    assert!(shared_tail_rows > 0, "actual queued target shared tail was not executed");
+    assert!(router_rows.as_ref().is_ok_and(|rows| *rows > 1), "actual router scratch was not reused");
     assert!(
         lru_witness.0 > 0 && lru_witness.1 > 0 && lru_witness.2 > 0,
         "actual indexed lookup/update/removal path was not exercised"
@@ -1354,7 +1230,10 @@ fn pinned_five_public_cases_retained_qk_qsa_owner() {
         lru_metadata_bytes.is_ok_and(|bytes| bytes > 0 && bytes <= 16 * 1024 * 1024),
         "bounded actual index metadata charge missing"
     );
-    assert!(retained_scratch_witness.is_ok_and(|(bytes, rows)| bytes == 149504 && rows > 1), "actual retained scratch owner rows absent");
+    assert!(
+        retained_scratch_witness.is_ok_and(|(bytes, rows)| bytes == 149504 && rows > 1),
+        "actual retained scratch owner rows absent"
+    );
     candidate.assert_after_teardown();
     let first = &five_json["cases"][0];
     assert_eq!(token_ids(&first["input_token_ids"]), baseline.input_ids);
@@ -1362,14 +1241,18 @@ fn pinned_five_public_cases_retained_qk_qsa_owner() {
         && first["text"].as_str() == Some(baseline.text.as_str())
         && first["finish_reason"] == json!("Length")
         && first["usage"] == json!({"input_tokens":202,"output_tokens":32,"reused_input_tokens":0});
-    save(&root, "QUALITY.json", &json!({"case1_retained_native_parity":parity,
+    save(
+        &root,
+        "QUALITY.json",
+        &json!({"case1_retained_native_parity":parity,
         "quality_against_original17":null,"requires_matching_original_five":true,
         "changed_owner_policy":"digest-capture-queued-input-compact-head-GR-batch-1GiB-spill-retained-qk40960-qsa108544",
         "spill_floor_bytes":1073741824u64,"actual_cuda_driver_version":driver_version,
         "model_digest":MODEL_DIGEST,"profile":KAR_MTP_PROFILE,"hardware":hardware,
         "allocated":allocated,"cleanup_complete":true,"same_request_case1":true,
         "cache_state":"no replayed helper; actual per-case before/after counters; same loaded owners but fresh target/draft each request",
-        "GateC":false,"GateD":false,"performance_acceptance":false,"HTTP_endagent_speed_claim":false,"longcontext_170K":false}));
+        "GateC":false,"GateD":false,"performance_acceptance":false,"HTTP_endagent_speed_claim":false,"longcontext_170K":false}),
+    );
     assert!(parity, "case1 differs from retained actual Native IDs/text/Length/Usage");
     eprintln!("PUBLIC five cases completed allocated=0 case1_native_parity=true paired_original_pending=true");
 }
@@ -1377,18 +1260,12 @@ fn pinned_five_public_cases_retained_qk_qsa_owner() {
 #[test]
 #[ignore = "ROOT five public requests on one admitted owner; paired Original required"]
 fn pinned_five_public_cases_resident_owners() {
-    assert_eq!(
-        env::var("LELEKA_STRA169_RUN_PUBLIC_CANDIDATE_ONLY").as_deref(),
-        Ok("yes")
-    );
+    assert_eq!(env::var("LELEKA_STRA169_RUN_PUBLIC_CANDIDATE_ONLY").as_deref(), Ok("yes"));
     let baseline = baseline();
     let hardware = metadata();
     let root = path("LELEKA_STRA169_PAIR_OUTPUT");
     assert!(root.is_absolute() && !root.exists());
-    assert_eq!(
-        root.parent().unwrap().canonicalize().unwrap(),
-        root.parent().unwrap()
-    );
+    assert_eq!(root.parent().unwrap().canonicalize().unwrap(), root.parent().unwrap());
     std::fs::create_dir(&root).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -1401,22 +1278,19 @@ fn pinned_five_public_cases_resident_owners() {
     let observed_kar = std::fs::File::open(format!("/proc/self/fd/{fd}")).ok();
     let shard0_started = Instant::now();
     let (shard0, expert_capture) = Qwen4ExpArtifact::open_shard0_with_expert_capture_incremental(
-        &path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0, observed_kar.as_ref(),
-    ).expect("pinned shard0 failed");
+        &path("LELEKA_STRA169_IQ3S_SHARD0"),
+        SHARD0,
+        observed_kar.as_ref(),
+    )
+    .expect("pinned shard0 failed");
     let shard0_digest_capture_ns = shard0_started.elapsed().as_nanos();
     drop(observed_kar);
-    let shard1 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)
-        .expect("pinned shard1 failed");
+    let shard1 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact failed");
     let m = artifact.tokenizer();
-    let tokenizer = Tokenizer::from_vocabulary(
-        &m.model,
-        &m.pre,
-        m.tokens.clone(),
-        m.merges.clone(),
-        m.token_types.clone(),
-    )
-    .expect("actual pinned tokenizer failed");
+    let tokenizer =
+        Tokenizer::from_vocabulary(&m.model, &m.pre, m.tokens.clone(), m.merges.clone(), m.token_types.clone())
+            .expect("actual pinned tokenizer failed");
     let eos = *m.special_ids.get("tokenizer.ggml.eos_token_id").unwrap();
     let (req, ids, canonical) = request(&tokenizer);
     assert_eq!(ids, baseline.input_ids);
@@ -1432,8 +1306,8 @@ fn pinned_five_public_cases_resident_owners() {
         "FRAME.json",
         &json!({"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
     );
-    let inherited = InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE"))
-        .expect("inherited sealed KAR failed");
+    let inherited =
+        InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited sealed KAR failed");
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
@@ -1449,13 +1323,8 @@ fn pinned_five_public_cases_resident_owners() {
     assert!(profile_file.metadata().unwrap().is_file());
     assert_eq!(profile_file.metadata().unwrap().len(), 196_632);
     let mut profile_bytes = Vec::new();
-    profile_bytes
-        .try_reserve_exact(196_632)
-        .expect("bounded profile allocation failed");
-    Read::by_ref(&mut profile_file)
-        .take(196_633)
-        .read_to_end(&mut profile_bytes)
-        .unwrap();
+    profile_bytes.try_reserve_exact(196_632).expect("bounded profile allocation failed");
+    Read::by_ref(&mut profile_file).take(196_633).read_to_end(&mut profile_bytes).unwrap();
     assert_eq!(profile_bytes.len(), 196_632);
     crate::qwen_forward::moe_weight_cache::validate_ranked_profile(&profile_bytes)
         .expect("pure pinned profile admission failed before Driver");
@@ -1479,7 +1348,8 @@ fn pinned_five_public_cases_resident_owners() {
     let output = OutputStage::load_compact(&binding, context.as_ref()).unwrap();
     let mut kar = KarPleCache::new(context.as_ref(), binding.kar_ple_binding().unwrap()).unwrap();
     // Profile admission observes all eager Dense/QSA/router and MTP owners.
-    let dense = DenseWeightCache::new_qsa_selected_router_gr_batch_qk_attention_mtp_journal(&binding, context.as_ref()).unwrap();
+    let dense = DenseWeightCache::new_qsa_selected_router_gr_batch_qk_attention_mtp_journal(&binding, context.as_ref())
+        .unwrap();
     let preload_started = Instant::now();
     let mut moe = MoeWeightCache::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input_spill_floor_shared_permanent_learned_main_lru(
         &binding,
@@ -1502,17 +1372,16 @@ fn pinned_five_public_cases_resident_owners() {
             tokenizer: &tokenizer,
             context: &context,
             eos,
-            shared: Shared {
-                ready: AtomicBool::new(true),
-                shutdown: AtomicBool::new(false),
-                active: Mutex::new(None),
-            },
+            shared: Shared { ready: AtomicBool::new(true), shutdown: AtomicBool::new(false), active: Mutex::new(None) },
         };
-        crate::qwen_forward::owner_wall_profile::arm()
-            .expect("actual owner wall profile admission failed");
+        crate::qwen_forward::owner_wall_profile::arm().expect("actual owner wall profile admission failed");
         let (case_manifest, case_manifest_sha) = inputs.prepare_five_public_frames();
-        fivecase_runtime::run_on_loaded_with_policy(&mut inputs, &case_manifest, &case_manifest_sha, "integer-gr256-resident-owners-learned-main-shared192-gdn-journal-incremental-capture")
-
+        fivecase_runtime::run_on_loaded_with_policy(
+            &mut inputs,
+            &case_manifest,
+            &case_manifest_sha,
+            "integer-gr256-resident-owners-learned-main-shared192-gdn-journal-incremental-capture",
+        )
     }));
     let disabled = crate::qwen_forward::oracle_capture::disable(&output);
     let shared_tail_rows = moe.test_shared_tail_witness();
@@ -1520,14 +1389,16 @@ fn pinned_five_public_cases_resident_owners() {
     let lru_metadata_bytes = moe.test_lru_metadata_bytes();
     let profile_witness = moe.learned_main_witness(&binding);
     let shared_witness = moe.shared_permanent_witness();
-    let profile_json = profile_witness.as_ref().ok().map(|w| json!({
-        "policy":"learned-main-lru-shared192", "routed_matrices":w.routed_matrices,
-        "routed_bytes":w.routed_bytes,"shared_matrices":w.shared_matrices,"shared_bytes":w.shared_bytes,
-        "main_bytes":w.main_bytes,"main_slot_limit":w.main_slot_limit,"metadata_bytes":w.metadata_bytes,
-        "historical_prefix":w.historical_prefix,"historical_routed_preload_bytes":w.historical_routed_preload_bytes,
-        "age":w.age,"preload_ns":preload_ns,"normal_defaults_changed":false,
-        "shared_witness_valid":shared_witness.is_ok()
-    }));
+    let profile_json = profile_witness.as_ref().ok().map(|w| {
+        json!({
+            "policy":"learned-main-lru-shared192", "routed_matrices":w.routed_matrices,
+            "routed_bytes":w.routed_bytes,"shared_matrices":w.shared_matrices,"shared_bytes":w.shared_bytes,
+            "main_bytes":w.main_bytes,"main_slot_limit":w.main_slot_limit,"metadata_bytes":w.metadata_bytes,
+            "historical_prefix":w.historical_prefix,"historical_routed_preload_bytes":w.historical_routed_preload_bytes,
+            "age":w.age,"preload_ns":preload_ns,"normal_defaults_changed":false,
+            "shared_witness_valid":shared_witness.is_ok()
+        })
+    });
     let mtp_input_completions = moe.test_mtp_input_completions();
     let moe_closed = moe.close();
     let router_rows = dense.test_router_witness();
@@ -1552,10 +1423,15 @@ fn pinned_five_public_cases_resident_owners() {
     let owner_wall_profile = crate::qwen_forward::owner_wall_profile::drain();
     let cleanup_artifact = catch_unwind(AssertUnwindSafe(|| {
         let profile_rows = owner_wall_profile.as_ref().ok().map(|samples| {
-            samples.iter().map(|sample| json!({
-                "label":sample.label,"attempted_scope_count":sample.count,
-                "inclusive_owner_wall_ns":sample.total_ns,"max_scope_ns":sample.max_ns
-            })).collect::<Vec<_>>()
+            samples
+                .iter()
+                .map(|sample| {
+                    json!({
+                        "label":sample.label,"attempted_scope_count":sample.count,
+                        "inclusive_owner_wall_ns":sample.total_ns,"max_scope_ns":sample.max_ns
+                    })
+                })
+                .collect::<Vec<_>>()
         });
         save(
             &root,
@@ -1600,22 +1476,19 @@ fn pinned_five_public_cases_resident_owners() {
     assert_eq!(allocated, 0);
     assert!(matches!(closed, Some(Ok(()))));
     assert!(owner_wall_profile.is_ok(), "actual owner wall profile drain failed");
-    assert!(profile_witness.is_ok_and(|w| w.routed_matrices > 0 && w.shared_matrices == 192
-        && w.metadata_bytes <= 16 * 1024 * 1024), "actual learned main owner witness missing");
+    assert!(
+        profile_witness
+            .is_ok_and(|w| w.routed_matrices > 0 && w.shared_matrices == 192 && w.metadata_bytes <= 16 * 1024 * 1024),
+        "actual learned main owner witness missing"
+    );
     assert!(shared_witness.is_ok(), "actual shared owner role witness missing");
     // Quality assertions follow every attempted teardown and preserve a primary
     // generation panic/error. There is no Native call or historical timing ratio.
     assert!(gr_batch_completions > 0, "actual retained GR batch injection did not complete");
     assert!(compact_head_completions > 0, "actual compact full-vocabulary head did not complete");
     assert!(mtp_input_completions > 0, "actual completed MTP input queue was not executed");
-    assert!(
-        shared_tail_rows > 0,
-        "actual queued target shared tail was not executed"
-    );
-    assert!(
-        router_rows.as_ref().is_ok_and(|rows| *rows > 1),
-        "actual router scratch was not reused"
-    );
+    assert!(shared_tail_rows > 0, "actual queued target shared tail was not executed");
+    assert!(router_rows.as_ref().is_ok_and(|rows| *rows > 1), "actual router scratch was not reused");
     assert!(
         lru_witness.0 > 0 && lru_witness.1 > 0 && lru_witness.2 > 0,
         "actual indexed lookup/update/removal path was not exercised"
@@ -1624,7 +1497,10 @@ fn pinned_five_public_cases_resident_owners() {
         lru_metadata_bytes.is_ok_and(|bytes| bytes > 0 && bytes <= 16 * 1024 * 1024),
         "bounded actual index metadata charge missing"
     );
-    assert!(retained_scratch_witness.is_ok_and(|(bytes, rows)| bytes == 149504 && rows > 1), "actual retained scratch owner rows absent");
+    assert!(
+        retained_scratch_witness.is_ok_and(|(bytes, rows)| bytes == 149504 && rows > 1),
+        "actual retained scratch owner rows absent"
+    );
     candidate.assert_after_teardown();
     let first = &five_json["cases"][0];
     assert_eq!(token_ids(&first["input_token_ids"]), baseline.input_ids);
@@ -1632,14 +1508,18 @@ fn pinned_five_public_cases_resident_owners() {
         && first["text"].as_str() == Some(baseline.text.as_str())
         && first["finish_reason"] == json!("Length")
         && first["usage"] == json!({"input_tokens":202,"output_tokens":32,"reused_input_tokens":0});
-    save(&root, "QUALITY.json", &json!({"case1_retained_native_parity":parity,
+    save(
+        &root,
+        "QUALITY.json",
+        &json!({"case1_retained_native_parity":parity,
         "quality_against_original17":null,"requires_matching_original_five":true,
         "changed_owner_policy":"incremental-capture-learned-main-shared192-gdn-journal-qk40960-qsa108544",
         "spill_floor_bytes":1073741824u64,"actual_cuda_driver_version":driver_version,
         "model_digest":MODEL_DIGEST,"profile":KAR_MTP_PROFILE,"hardware":hardware,
         "allocated":allocated,"cleanup_complete":true,"same_request_case1":true,
         "cache_state":"no replayed helper; actual per-case before/after counters; same loaded owners but fresh target/draft each request",
-        "GateC":false,"GateD":false,"performance_acceptance":false,"HTTP_endagent_speed_claim":false,"longcontext_170K":false}));
+        "GateC":false,"GateD":false,"performance_acceptance":false,"HTTP_endagent_speed_claim":false,"longcontext_170K":false}),
+    );
     assert!(parity, "case1 differs from retained actual Native IDs/text/Length/Usage");
     eprintln!("PUBLIC five cases completed allocated=0 case1_native_parity=true paired_original_pending=true");
 }

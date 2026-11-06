@@ -30,11 +30,7 @@ fn gu_weights(format: RoutedFormat, salt: usize) -> Vec<u8> {
     raw
 }
 fn down_weights(format: RoutedFormat) -> Vec<u8> {
-    let blocks = if format == RoutedFormat::IQ4_NL {
-        20
-    } else {
-        10
-    };
+    let blocks = if format == RoutedFormat::IQ4_NL { 20 } else { 10 };
     let mut bytes = Vec::with_capacity(2560 * blocks * 18);
     for row in 0..2560 {
         for block in 0..blocks {
@@ -50,11 +46,7 @@ fn input(column: usize, zero: bool) -> Vec<u8> {
     (0usize..2560)
         .flat_map(|index| {
             let value = if zero {
-                f32::from_bits(if (index + column).is_multiple_of(2) {
-                    0x80000000
-                } else {
-                    0
-                })
+                f32::from_bits(if (index + column).is_multiple_of(2) { 0x80000000 } else { 0 })
             } else {
                 ((index * 13 + column * 7) % 43) as f32 / 16.0 - 1.25 + column as f32 / 256.0
             };
@@ -73,23 +65,14 @@ fn numeric(context: &Context<'_>, checks: &mut Vec<Comparison>) -> Result<()> {
         let up_bytes = gu_weights(format, 79);
         let gate_weights = upload(context, &gate_bytes)?;
         let up_weights = upload(context, &up_bytes)?;
-        let down_raw = [
-            down_weights(RoutedFormat::IQ4_NL),
-            down_weights(RoutedFormat::Q2_0),
-        ];
-        let down_weights = [
-            upload(context, &down_raw[0])?,
-            upload(context, &down_raw[1])?,
-        ];
+        let down_raw = [down_weights(RoutedFormat::IQ4_NL), down_weights(RoutedFormat::Q2_0)];
+        let down_weights = [upload(context, &down_raw[0])?, upload(context, &down_raw[1])?];
         for total in [1usize, 2, 3, 4, 63, 64] {
             for zero in [false, true] {
-                let inputs: Vec<_> = (0..total)
-                    .map(|column| upload(context, &input(column, zero)))
-                    .collect::<Result<_>>()?;
-                let prepared: Vec<_> = inputs
-                    .iter()
-                    .map(|input| context.prepare_routed_gate_up_q8(input))
-                    .collect::<Result<_>>()?;
+                let inputs: Vec<_> =
+                    (0..total).map(|column| upload(context, &input(column, zero))).collect::<Result<_>>()?;
+                let prepared: Vec<_> =
+                    inputs.iter().map(|input| context.prepare_routed_gate_up_q8(input)).collect::<Result<_>>()?;
                 let refs: Vec<_> = prepared.iter().collect();
                 let mut scalar_gate = context.allocate(2560)?;
                 let mut scalar_up = context.allocate(2560)?;
@@ -98,35 +81,18 @@ fn numeric(context: &Context<'_>, checks: &mut Vec<Comparison>) -> Result<()> {
                 let mut expected: [Vec<u8>; 5] = std::array::from_fn(|_| Vec::new());
                 // ALL original scalar operations for this complete corpus FIRST.
                 for owner in &prepared {
-                    context.project_routed_gate_up_prepared(
-                        &gate_weights,
-                        owner,
-                        &mut scalar_gate,
-                        format,
-                    )?;
-                    context.project_routed_gate_up_prepared(
-                        &up_weights,
-                        owner,
-                        &mut scalar_up,
-                        format,
-                    )?;
+                    context.project_routed_gate_up_prepared(&gate_weights, owner, &mut scalar_gate, format)?;
+                    context.project_routed_gate_up_prepared(&up_weights, owner, &mut scalar_up, format)?;
                     expected[0].extend_from_slice(&read(&scalar_gate)?);
                     expected[1].extend_from_slice(&read(&scalar_up)?);
                     context.moe_swiglu_f32(&scalar_gate, &scalar_up, &mut scalar_hidden)?;
                     expected[2].extend_from_slice(&read(&scalar_hidden)?);
-                    for (index, down_format) in [RoutedFormat::IQ4_NL, RoutedFormat::Q2_0]
-                        .into_iter()
-                        .enumerate()
-                    {
+                    for (index, down_format) in [RoutedFormat::IQ4_NL, RoutedFormat::Q2_0].into_iter().enumerate() {
                         context.project_q8_1(
                             &down_weights[index],
                             &scalar_hidden,
                             &mut scalar_down,
-                            ProjectionSpec {
-                                kind: ProjectionKind::Routed(down_format),
-                                rows: 2560,
-                                columns: 640,
-                            },
+                            ProjectionSpec { kind: ProjectionKind::Routed(down_format), rows: 2560, columns: 640 },
                         )?;
                         expected[index + 3].extend_from_slice(&read(&scalar_down)?);
                     }
@@ -147,10 +113,7 @@ fn numeric(context: &Context<'_>, checks: &mut Vec<Comparison>) -> Result<()> {
                 actual[1] = read(&up)?;
                 context.moe_swiglu_columns(&gate, &up, &mut hidden, total)?;
                 actual[2] = read(&hidden)?;
-                for (index, down_format) in [RoutedFormat::IQ4_NL, RoutedFormat::Q2_0]
-                    .into_iter()
-                    .enumerate()
-                {
+                for (index, down_format) in [RoutedFormat::IQ4_NL, RoutedFormat::Q2_0].into_iter().enumerate() {
                     context.project_routed_down_columns(
                         &down_weights[index],
                         &hidden,
@@ -206,17 +169,9 @@ fn numeric(context: &Context<'_>, checks: &mut Vec<Comparison>) -> Result<()> {
             expected: gate_bytes,
             actual: read(&gate_weights)?,
         });
-        checks.push(Comparison {
-            name: "Up weights unchanged".into(),
-            expected: up_bytes,
-            actual: read(&up_weights)?,
-        });
+        checks.push(Comparison { name: "Up weights unchanged".into(), expected: up_bytes, actual: read(&up_weights)? });
         for (matrix, raw) in down_weights.into_iter().zip(down_raw) {
-            checks.push(Comparison {
-                name: "Down weights unchanged".into(),
-                expected: raw,
-                actual: read(&matrix)?,
-            });
+            checks.push(Comparison { name: "Down weights unchanged".into(), expected: raw, actual: read(&matrix)? });
             matrix.release()?;
         }
         up_weights.release()?;
@@ -246,12 +201,8 @@ fn guards(context: &Context<'_>, device: &Device<'_>, checks: &mut Vec<bool>) ->
                     == Err(Error::InvalidProjectionShape),
             );
             checks.push(
-                context.project_routed_gate_up_columns(
-                    &weights,
-                    &[&owner],
-                    &mut output,
-                    RoutedFormat::IQ4_NL,
-                ) == Err(Error::UnsupportedProjection),
+                context.project_routed_gate_up_columns(&weights, &[&owner], &mut output, RoutedFormat::IQ4_NL)
+                    == Err(Error::UnsupportedProjection),
             );
             let mut short = context.allocate(2556)?;
             checks.push(
@@ -261,23 +212,15 @@ fn guards(context: &Context<'_>, device: &Device<'_>, checks: &mut Vec<bool>) ->
             short.release()?;
             let short_weight = context.allocate(raw.len() - 2)?;
             checks.push(
-                context.project_routed_gate_up_columns(
-                    &short_weight,
-                    &[&owner],
-                    &mut output,
-                    format,
-                ) == Err(Error::InvalidProjectionShape),
+                context.project_routed_gate_up_columns(&short_weight, &[&owner], &mut output, format)
+                    == Err(Error::InvalidProjectionShape),
             );
             short_weight.release()?;
             let foreign = device.create_context(raw.len() + 4096)?;
             let foreign_weight = upload(&foreign, &raw)?;
             checks.push(
-                context.project_routed_gate_up_columns(
-                    &foreign_weight,
-                    &[&owner],
-                    &mut output,
-                    format,
-                ) == Err(Error::ContextMismatch),
+                context.project_routed_gate_up_columns(&foreign_weight, &[&owner], &mut output, format)
+                    == Err(Error::ContextMismatch),
             );
             foreign_weight.release()?;
             checks.push(foreign.allocated_bytes() == 0);
@@ -287,11 +230,7 @@ fn guards(context: &Context<'_>, device: &Device<'_>, checks: &mut Vec<bool>) ->
             // A real whole weight allocation with a late NaN/Inf header: the
             // unchanged arithmetic returns data; the original finite consumer
             // refuses it. No typed finite product is manufactured here.
-            let block_bytes = if format == RoutedFormat::IQ3_S {
-                110
-            } else {
-                136
-            };
+            let block_bytes = if format == RoutedFormat::IQ3_S { 110 } else { 136 };
             for bits in [0x7e01u16, 0x7c00, 0xfc00] {
                 let mut malformed = raw.clone();
                 let last = (640 * 10 - 1) * block_bytes;
@@ -302,16 +241,11 @@ fn guards(context: &Context<'_>, device: &Device<'_>, checks: &mut Vec<bool>) ->
                 context.project_routed_gate_up_columns(&weights, &[&owner], &mut output, format)?;
                 let actual = read(&output)?;
                 checks.push(
-                    expected
+                    expected.as_chunks::<4>().0.iter().map(|x| f32::from_le_bytes(*x).is_finite()).eq(actual
                         .as_chunks::<4>()
                         .0
                         .iter()
-                        .map(|x| f32::from_le_bytes(*x).is_finite())
-                        .eq(actual
-                            .as_chunks::<4>()
-                            .0
-                            .iter()
-                            .map(|x| f32::from_le_bytes(*x).is_finite())),
+                        .map(|x| f32::from_le_bytes(*x).is_finite())),
                 );
                 checks.push(!f32::from_le_bytes(actual[2556..].try_into().unwrap()).is_finite());
             }
@@ -325,10 +259,7 @@ fn guards(context: &Context<'_>, device: &Device<'_>, checks: &mut Vec<bool>) ->
             let mut bad = valid.clone();
             bad[10236..].copy_from_slice(&bits.to_le_bytes());
             activation.copy_from(&bad)?;
-            checks.push(matches!(
-                context.prepare_routed_gate_up_q8(&activation),
-                Err(Error::InvalidQ8Activation)
-            ));
+            checks.push(matches!(context.prepare_routed_gate_up_q8(&activation), Err(Error::InvalidQ8Activation)));
             activation.copy_from(&valid)?;
             context.prepare_routed_gate_up_q8(&activation)?.close()?;
         }
@@ -344,10 +275,8 @@ fn guards(context: &Context<'_>, device: &Device<'_>, checks: &mut Vec<bool>) ->
         let mut out = upload(&small, &[0xa5; 2560])?;
         let owner = small.prepare_routed_gate_up_q8(&input)?;
         let charge = small.allocated_bytes();
-        checks.push(
-            small.project_routed_gate_up_columns(&w, &[&owner], &mut out, format)
-                == Err(Error::BudgetExceeded),
-        );
+        checks
+            .push(small.project_routed_gate_up_columns(&w, &[&owner], &mut out, format) == Err(Error::BudgetExceeded));
         checks.push(read(&out)? == vec![0xa5; 2560] && small.allocated_bytes() == charge);
         owner.close()?;
         out.release()?;
@@ -362,16 +291,13 @@ fn guards(context: &Context<'_>, device: &Device<'_>, checks: &mut Vec<bool>) ->
 #[test]
 #[ignore = "root-only new native GU21/23 column adapters, no model or speed proof"]
 fn original_first_gu21_gu23_full_products_refusals_reset_and_cleanup() {
-    assert!(
-        std::env::var("LELEKA_STRA172_RUN_GROUPED_GU21_GU23").is_ok_and(|value| value == "yes")
-    );
+    assert!(std::env::var("LELEKA_STRA172_RUN_GROUPED_GU21_GU23").is_ok_and(|value| value == "yes"));
     let driver = Driver::load().unwrap();
     let device = driver.device(0).unwrap();
     let context = device.create_context(32 * 1024 * 1024).unwrap();
     let mut products = Vec::new();
     let mut refusals = Vec::new();
-    let work =
-        numeric(&context, &mut products).and_then(|()| guards(&context, &device, &mut refusals));
+    let work = numeric(&context, &mut products).and_then(|()| guards(&context, &device, &mut refusals));
     let allocated = context.allocated_bytes();
     let closed = context.close();
     assert_eq!(work, Ok(()));

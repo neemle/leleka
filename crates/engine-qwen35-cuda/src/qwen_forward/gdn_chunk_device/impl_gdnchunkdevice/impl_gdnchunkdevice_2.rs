@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> GdnChunkDevice<'ctx> {
     pub(in crate::qwen_forward) fn new(
         binding: &ModelBinding,
@@ -18,10 +17,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         validate_values(start.prior().history(), HISTORY_ELEMENTS)?;
         preflight_budget(
             context.budget_bytes(),
-            context
-                .allocated_bytes()
-                .checked_add(CHUNK_DEVICE_CHARGE)
-                .ok_or(Error::Overflow)?,
+            context.allocated_bytes().checked_add(CHUNK_DEVICE_CHARGE).ok_or(Error::Overflow)?,
         )?;
         let mut owner = Self {
             context,
@@ -42,9 +38,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         };
         let operation = (|| {
             let mut history = Vec::new();
-            history
-                .try_reserve_exact(HISTORY_ELEMENTS)
-                .map_err(|_| Error::InputAllocation)?;
+            history.try_reserve_exact(HISTORY_ELEMENTS).map_err(|_| Error::InputAllocation)?;
             history.extend_from_slice(owner.start.prior().history());
             owner.history = Some(history.into_boxed_slice());
             // One canonical upload per layer/chunk, even on an old mirror hit.
@@ -73,30 +67,64 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         Ok(owner)
     }
     pub(in crate::qwen_forward) fn new_verification(
-        binding: &ModelBinding, current: &Context<'_>, cache: &DenseWeightCache<'ctx>, start: GdnChunkStart,
+        binding: &ModelBinding,
+        current: &Context<'_>,
+        cache: &DenseWeightCache<'ctx>,
+        start: GdnChunkStart,
         lease: Rc<super::super::super::verification::ActiveLease>,
     ) -> Result<Self> {
         let context = cache.retained_context(binding, current)?;
         let failed = cache.transport_failure_flag(binding, context)?;
         let workspace = cache.gdn_verification_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
         validate_values(start.prior().history(), HISTORY_ELEMENTS)?;
-        let mut history = Vec::new(); history.try_reserve_exact(HISTORY_ELEMENTS).map_err(|_|Error::InputAllocation)?;
+        let mut history = Vec::new();
+        history.try_reserve_exact(HISTORY_ELEMENTS).map_err(|_| Error::InputAllocation)?;
         history.extend_from_slice(start.prior().history());
-        let mut verified_rows = Vec::new(); verified_rows.try_reserve_exact(start.count()).map_err(|_|Error::InputAllocation)?;
-        let ([state,next,initial],guard) = workspace.try_borrow_mut().map_err(|_|Error::IdentityMismatch)?.take_layer(&lease,&start)?;
-        Ok(Self { context, failed, start, state:Some(state),next:Some(next),guard:Some(guard),history:Some(history.into_boxed_slice()),
-            cursor:0,inflight:false,valid:true,verification:Some((workspace,lease)),verified_rows,initial:Some(initial),
-            queue:None,queue_enabled:false })
+        let mut verified_rows = Vec::new();
+        verified_rows.try_reserve_exact(start.count()).map_err(|_| Error::InputAllocation)?;
+        let ([state, next, initial], guard) =
+            workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.take_layer(&lease, &start)?;
+        Ok(Self {
+            context,
+            failed,
+            start,
+            state: Some(state),
+            next: Some(next),
+            guard: Some(guard),
+            history: Some(history.into_boxed_slice()),
+            cursor: 0,
+            inflight: false,
+            valid: true,
+            verification: Some((workspace, lease)),
+            verified_rows,
+            initial: Some(initial),
+            queue: None,
+            queue_enabled: false,
+        })
     }
-    pub(in super::super::super) fn verification_pool(&self, row:&GdnChunkRow)->Result<Option<super::super::super::verification::PoolRow<'ctx>>> {
-        if self.verification.is_none(){return Ok(None);}
-        self.validate_row(row,&self.start.binding(),self.context)?;
-        self.verification.as_ref().map(|(owner,lease)|super::super::super::verification::Workspace::row_pool(owner.clone(),lease.clone(),row)).transpose()
+    pub(in super::super::super) fn verification_pool(
+        &self,
+        row: &GdnChunkRow,
+    ) -> Result<Option<super::super::super::verification::PoolRow<'ctx>>> {
+        if self.verification.is_none() {
+            return Ok(None);
+        }
+        self.validate_row(row, &self.start.binding(), self.context)?;
+        self.verification
+            .as_ref()
+            .map(|(owner, lease)| {
+                super::super::super::verification::Workspace::row_pool(owner.clone(), lease.clone(), row)
+            })
+            .transpose()
     }
-    pub(in crate::qwen_forward) fn is_verification(&self)->bool {self.verification.is_some()}
+    pub(in crate::qwen_forward) fn is_verification(&self) -> bool {
+        self.verification.is_some()
+    }
     pub(in super::super) fn note(&mut self, error: Error) {
         self.valid = false;
-        if let Some((_,lease))=&self.verification { lease.refuse(); }
+        if let Some((_, lease)) = &self.verification {
+            lease.refuse();
+        }
         if error == Error::CudaExecution {
             self.failed.set(true);
         }
@@ -164,10 +192,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         if !self.row_queue_enabled() {
             return Err(Error::IdentityMismatch);
         }
-        Ok((
-            self.state.as_ref().ok_or(Error::IdentityMismatch)?,
-            self.next.as_ref().ok_or(Error::IdentityMismatch)?,
-        ))
+        Ok((self.state.as_ref().ok_or(Error::IdentityMismatch)?, self.next.as_ref().ok_or(Error::IdentityMismatch)?))
     }
     pub(in super::super::super) fn complete_queued_step(&mut self, row: &GdnChunkRow) -> Result<()> {
         self.validate_row(row, &self.start.binding(), self.context)?;
@@ -192,10 +217,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
             let cursor = self.cursor.checked_add(offset).ok_or(Error::Overflow)?;
             self.validate_batch_row(row, cursor)?;
         }
-        Ok((
-            self.state.as_ref().ok_or(Error::IdentityMismatch)?,
-            self.next.as_ref().ok_or(Error::IdentityMismatch)?,
-        ))
+        Ok((self.state.as_ref().ok_or(Error::IdentityMismatch)?, self.next.as_ref().ok_or(Error::IdentityMismatch)?))
     }
     pub(in super::super) fn validate_batch_row(&self, row: &GdnChunkRow, cursor: usize) -> Result<()> {
         if self.failed.get() {

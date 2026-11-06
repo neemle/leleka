@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// `f32_to_bf16_bulk(x, y, count)`: `to_bf16_kernel<<<ceil(count/256), 256>>>(x, y, count)`.
 pub(super) fn plan_f32_to_bf16(x: u64, y: u64, count: usize) -> Result<Launch> {
     Launch::new(
@@ -22,14 +21,7 @@ pub(super) fn plan_f32_to_bf16(x: u64, y: u64, count: usize) -> Result<Launch> {
 
 /// `route<<<tokens, (32, 8)>>>(logits, ids, weights)` (`native_router_top10(_multi)`).
 pub(super) fn plan_route(logits: u64, ids: u64, weights: u64, tokens: usize) -> Result<Launch> {
-    Launch::new(
-        &ROUTER,
-        E_ROUTE,
-        [tokens as u32, 1, 1],
-        [32, 8, 1],
-        0,
-        vec![A::P(logits), A::P(ids), A::P(weights)],
-    )
+    Launch::new(&ROUTER, E_ROUTE, [tokens as u32, 1, 1], [32, 8, 1], 0, vec![A::P(logits), A::P(ids), A::P(weights)])
 }
 
 /// The router of a group: Router logits and top-10 for rows `[tb, te)`.

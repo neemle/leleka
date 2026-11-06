@@ -5,11 +5,7 @@ use super::*;
 
 impl<'ctx> RoutedResidentQueue<'ctx> {
     pub fn allocated_bytes(&self) -> usize {
-        [&self.table, &self.q8, &self.status]
-            .into_iter()
-            .filter_map(Option::as_ref)
-            .map(DeviceBuffer::len)
-            .sum()
+        [&self.table, &self.q8, &self.status].into_iter().filter_map(Option::as_ref).map(DeviceBuffer::len).sum()
     }
     pub fn is_failed(&self) -> bool {
         self.failed || self.context.is_poisoned()
@@ -19,13 +15,8 @@ impl<'ctx> RoutedResidentQueue<'ctx> {
             return Err(Error::ContextPoisoned);
         }
         let mut out: [Option<ffi::BufferHandle>; 3] = [None; 3];
-        for (i, (buffer, size, align)) in [
-            (&self.table, TABLE, 8),
-            (&self.q8, Q8, 4),
-            (&self.status, STATUS, 4),
-        ]
-        .into_iter()
-        .enumerate()
+        for (i, (buffer, size, align)) in
+            [(&self.table, TABLE, 8), (&self.q8, Q8, 4), (&self.status, STATUS, 4)].into_iter().enumerate()
         {
             let buffer = buffer.as_ref().ok_or(Error::ContextPoisoned)?;
             if !std::ptr::eq(buffer.context, self.context) {
@@ -85,10 +76,7 @@ impl<'ctx> RoutedResidentQueue<'ctx> {
         if !(1..=64).contains(&t) {
             return Err(Error::InvalidProjectionShape);
         }
-        let ops = [
-            gu_operation(weights.gu_formats[0], t)?,
-            gu_operation(weights.gu_formats[1], t)?,
-        ];
+        let ops = [gu_operation(weights.gu_formats[0], t)?, gu_operation(weights.gu_formats[1], t)?];
         let down_op = match weights.down_format {
             RoutedFormat::IQ4_NL => FixedOperation::GroupedDownIq4,
             RoutedFormat::Q2_0 => FixedOperation::GroupedDownQ2,
@@ -104,17 +92,8 @@ impl<'ctx> RoutedResidentQueue<'ctx> {
         .enumerate()
         {
             let kind = ProjectionKind::Routed(format);
-            let shape = projection_shape(ProjectionSpec {
-                kind,
-                rows,
-                columns: cols,
-            })?;
-            wh[i] = Some(self.input(
-                buffer,
-                shape.weight_bytes,
-                kind.weight_alignment(),
-                internal,
-            )?);
+            let shape = projection_shape(ProjectionSpec { kind, rows, columns: cols })?;
+            wh[i] = Some(self.input(buffer, shape.weight_bytes, kind.weight_alignment(), internal)?);
         }
         let wh = wh.map(|h| h.expect("three whole checked weights"));
         let outputs = [
@@ -125,10 +104,7 @@ impl<'ctx> RoutedResidentQueue<'ctx> {
         ];
         let output_sizes = [t * 2560, t * 2560, t * 2560, t * 10240];
         for (i, &out) in outputs.iter().enumerate() {
-            for (&weight, bytes) in
-                wh.iter()
-                    .zip([weights.gate.bytes, weights.up.bytes, weights.down.bytes])
-            {
+            for (&weight, bytes) in wh.iter().zip([weights.gate.bytes, weights.up.bytes, weights.down.bytes]) {
                 if out.overlaps(output_sizes[i], weight, bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
@@ -140,9 +116,7 @@ impl<'ctx> RoutedResidentQueue<'ctx> {
             }
         }
         let mut pointers = Vec::new();
-        pointers
-            .try_reserve_exact(t * 8)
-            .map_err(|_| Error::HostAllocation)?;
+        pointers.try_reserve_exact(t * 8).map_err(|_| Error::HostAllocation)?;
         for column in columns {
             let scratch = column.scratch.as_ref().ok_or(Error::ContextPoisoned)?;
             let activation = self.input(column.activation, 10240, 4, internal)?;
@@ -163,23 +137,16 @@ impl<'ctx> RoutedResidentQueue<'ctx> {
         table.validate_projection_extent(t * 8, 8)?;
         let q8 = internal[1].checked_subspan(Q8, 0, t * 720)?;
         q8.validate_projection_extent(t * 720, 4)?;
-        let flags: [ffi::BufferHandle; 5] = std::array::from_fn(|i| {
-            internal[2]
-                .checked_subspan(STATUS, i * 4, 4)
-                .expect("five fixed checked words")
-        });
+        let flags: [ffi::BufferHandle; 5] =
+            std::array::from_fn(|i| internal[2].checked_subspan(STATUS, i * 4, 4).expect("five fixed checked words"));
         let finite = self.finite.ok_or(Error::ContextPoisoned)?;
         let guard = self.context.enter()?;
         let kernels = (|| {
             Ok([
                 self.context.fixed_kernel(ops[0])?.function,
                 self.context.fixed_kernel(ops[1])?.function,
-                self.context
-                    .fixed_kernel(FixedOperation::GroupedSwiglu)?
-                    .function,
-                self.context
-                    .fixed_kernel(FixedOperation::CommonQuantize)?
-                    .function,
+                self.context.fixed_kernel(FixedOperation::GroupedSwiglu)?.function,
+                self.context.fixed_kernel(FixedOperation::CommonQuantize)?.function,
                 self.context.fixed_kernel(down_op)?.function,
             ])
         })();
@@ -190,14 +157,8 @@ impl<'ctx> RoutedResidentQueue<'ctx> {
         }
         let kernels = combine(kernels, pop)?;
         let mut commands = Vec::new();
-        commands
-            .try_reserve_exact(10)
-            .map_err(|_| Error::HostAllocation)?;
-        commands.push(Command::Finite(
-            finite[0],
-            5,
-            ffi::MmqResidentArguments::zero(internal[2], 5),
-        ));
+        commands.try_reserve_exact(10).map_err(|_| Error::HostAllocation)?;
+        commands.push(Command::Finite(finite[0], 5, ffi::MmqResidentArguments::zero(internal[2], 5)));
         commands.push(Command::Gu(
             kernels[0],
             t as u32,
@@ -229,9 +190,7 @@ impl<'ctx> RoutedResidentQueue<'ctx> {
         commands.push(scan(finite[1], outputs[3], flags[4], (2560 * t) as u32));
         // Ten commands include reset plus every original producer/finite scan.
         let mut staging = Vec::new();
-        staging
-            .try_reserve_exact(STATUS)
-            .map_err(|_| Error::HostAllocation)?;
+        staging.try_reserve_exact(STATUS).map_err(|_| Error::HostAllocation)?;
         staging.resize(STATUS, 0);
         let guard = self.context.enter()?;
         let mut operation = self.context.driver.api.copy_from(table, &pointers);
@@ -254,29 +213,19 @@ impl<'ctx> RoutedResidentQueue<'ctx> {
             // Real host ABI/staging owners and all device buffers remain retained
             // by poison; no receipt exists for unknown completion.
             std::mem::forget((commands, pointers, staging));
-            return combine(combine(operation, sync), pop)
-                .map(|()| unreachable!("uncertain drain"));
+            return combine(combine(operation, sync), pop).map(|()| unreachable!("uncertain drain"));
         }
         combine(combine(operation, sync), pop)?;
         let mut result = [0; 5];
         for (value, bytes) in result.iter_mut().zip(staging.as_chunks::<4>().0) {
             *value = u32::from_le_bytes(*bytes);
         }
-        if result
-            .iter()
-            .enumerate()
-            .any(|(i, &v)| if i == 3 { v > 3 } else { v > 1 })
-        {
+        if result.iter().enumerate().any(|(i, &v)| if i == 3 { v > 3 } else { v > 1 }) {
             self.failed = true;
             self.context.poisoned.set(true);
             return Err(Error::InvalidDriverValue("routed resident numeric witness"));
         }
-        Ok(RoutedResidentCompletion {
-            owner: self,
-            hidden,
-            down,
-            flags: result,
-        })
+        Ok(RoutedResidentCompletion { owner: self, hidden, down, flags: result })
     }
     pub fn close(mut self) -> Result<()> {
         self.release()

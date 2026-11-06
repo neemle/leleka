@@ -56,7 +56,10 @@ pub(crate) fn enabled() -> bool {
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod device {
     use super::evaluate;
-    use crate::ffi::{BufferHandle, deferred_status::{Api, HostBuffer}};
+    use crate::ffi::{
+        BufferHandle,
+        deferred_status::{Api, HostBuffer},
+    };
     use crate::{Context, Error, Result};
     use std::cell::RefCell;
     use std::collections::VecDeque;
@@ -111,10 +114,19 @@ mod device {
     }
 
     /// Step 1 of a deferred run: zero the status words, stream ordered.
-    pub(crate) fn begin(context: &Context<'_>, status: BufferHandle, bytes: usize, stream: usize, slot_bytes: usize) -> Result<()> {
+    pub(crate) fn begin(
+        context: &Context<'_>,
+        status: BufferHandle,
+        bytes: usize,
+        stream: usize,
+        slot_bytes: usize,
+    ) -> Result<()> {
         STATE.with(|cell| {
             let mut guard = cell.borrow_mut();
-            if guard.as_ref().is_some_and(|s| s.context != std::ptr::from_ref(context) as usize || s.slots[0].host.bytes() < bytes) {
+            if guard
+                .as_ref()
+                .is_some_and(|s| s.context != std::ptr::from_ref(context) as usize || s.slots[0].host.bytes() < bytes)
+            {
                 if guard.as_ref().is_some_and(|s| !s.live.is_empty()) {
                     return Err(Error::ContextMismatch);
                 }
@@ -152,7 +164,13 @@ mod device {
             for other in crate::compute_drain::streams_except(stream) {
                 st.api.wait_stream(other, slot.event)?;
             }
-            st.live.push_back(Check { slot: slot_index, bytes, stride, order: order.to_vec(), labels: labels.to_vec() });
+            st.live.push_back(Check {
+                slot: slot_index,
+                bytes,
+                stride,
+                order: order.to_vec(),
+                labels: labels.to_vec(),
+            });
             Ok(())
         })
     }
@@ -189,14 +207,26 @@ mod device {
 #[allow(unused_imports)]
 pub(crate) use device::{begin, finish, pending, resolve};
 
-#[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
+#[cfg(not(all(
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+)))]
 mod unsupported {
     use crate::ffi::BufferHandle;
     use crate::{Context, Error, Result};
     pub(crate) fn begin(_: &Context<'_>, _: BufferHandle, _: usize, _: usize, _: usize) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn finish(_: &Context<'_>, _: BufferHandle, _: usize, _: usize, _: usize, _: &[usize], _: &[&'static str]) -> Result<()> {
+    pub(crate) fn finish(
+        _: &Context<'_>,
+        _: BufferHandle,
+        _: usize,
+        _: usize,
+        _: usize,
+        _: &[usize],
+        _: &[&'static str],
+    ) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn resolve(_: &Context<'_>) -> Result<()> {
@@ -206,10 +236,19 @@ mod unsupported {
         0
     }
 }
-#[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
+#[cfg(not(all(
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+)))]
 pub(crate) use unsupported::{begin, finish, pending, resolve};
 
-#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+))]
 #[path = "deferred_status_gpu.rs"]
 mod gpu_tests;
 

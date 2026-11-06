@@ -22,12 +22,7 @@ pub(super) fn guard_probe(
     ));
     let foreign_input = foreign.allocate(10240)?;
     report.guards += usize::from(matches!(
-        workspace.compose(
-            &foreign_input,
-            weights(inputs, gu, down),
-            &inputs[5],
-            &routes
-        ),
+        workspace.compose(&foreign_input, weights(inputs, gu, down), &inputs[5], &routes),
         Err(Error::ContextMismatch)
     ));
     let wrong_weights = weights(inputs, SharedGuKind::Q5K, down);
@@ -62,12 +57,7 @@ pub(super) fn guard_probe(
     ));
     let short_packet = context.allocate(102396)?;
     report.guards += usize::from(matches!(
-        workspace.compose(
-            &inputs[0],
-            weights(inputs, gu, down),
-            &short_packet,
-            &routes
-        ),
+        workspace.compose(&inputs[0], weights(inputs, gu, down), &short_packet, &routes),
         Err(Error::InvalidQwenShape)
     ));
     let owned = workspace.buffer(6)?.handle.ok_or(Error::ContextPoisoned)?;
@@ -87,8 +77,7 @@ pub(super) fn guard_probe(
             Err(Error::OutputAliasesInput)
         ));
     }
-    report.witness_errors +=
-        usize::from(workspace.generation != generation || workspace.is_failed());
+    report.witness_errors += usize::from(workspace.generation != generation || workspace.is_failed());
     report.witness_errors += usize::from(read(workspace.buffer(6)?)? != before);
     Ok(())
 }
@@ -96,9 +85,7 @@ pub(super) fn run(context: &Context<'_>, foreign: &Context<'_>) -> Result<Report
     let mut report = Report::default();
     let mut workspace = context.shared_expert_workspace()?;
     report.witness_errors += usize::from(workspace.allocated_bytes() != TOTAL);
-    let routes = [
-        0.125, 0.125, 0.0, 0.0625, 0.125, 0.0625, 0.125, 0.0625, 0.125, 0.0625,
-    ];
+    let routes = [0.125, 0.125, 0.0, 0.0625, 0.125, 0.0625, 0.125, 0.0625, 0.125, 0.0625];
     for gu in GU {
         for down in DOWN {
             let mut inputs = [
@@ -125,18 +112,9 @@ pub(super) fn run(context: &Context<'_>, foreign: &Context<'_>) -> Result<Report
                 inputs[0].copy_from(&input(row))?;
                 for output in &mut workspace.buffers[..7] {
                     let output = output.as_mut().ok_or(Error::ContextPoisoned)?;
-                    output
-                        .copy_from(&f32_bytes(std::iter::repeat_n(f32::NAN, output.len() / 4)))?;
+                    output.copy_from(&f32_bytes(std::iter::repeat_n(f32::NAN, output.len() / 4)))?;
                 }
-                compare(
-                    &mut workspace,
-                    &inputs,
-                    gu,
-                    down,
-                    &routes,
-                    &originals[row],
-                    &mut report,
-                )?;
+                compare(&mut workspace, &inputs, gu, down, &routes, &originals[row], &mut report)?;
             }
             report.cases += 1;
             if gu == SharedGuKind::Q4K && down == SharedDownKind::Iq4Nl {
@@ -154,19 +132,15 @@ pub(super) fn run(context: &Context<'_>, foreign: &Context<'_>) -> Result<Report
                             2543 * 4,
                             &if fault == 0 { f32::NAN } else { f32::INFINITY }.to_le_bytes(),
                         )?,
-                        2 => inputs[1]
-                            .copy_from_range(gu.weight_bytes() - 144, &0x7e00u16.to_le_bytes())?,
-                        3 => inputs[2]
-                            .copy_from_range(gu.weight_bytes() - 144, &0x7c00u16.to_le_bytes())?,
-                        4 => inputs[3]
-                            .copy_from_range(down.weight_bytes() - 18, &0x7c00u16.to_le_bytes())?,
+                        2 => inputs[1].copy_from_range(gu.weight_bytes() - 144, &0x7e00u16.to_le_bytes())?,
+                        3 => inputs[2].copy_from_range(gu.weight_bytes() - 144, &0x7c00u16.to_le_bytes())?,
+                        4 => inputs[3].copy_from_range(down.weight_bytes() - 18, &0x7c00u16.to_le_bytes())?,
                         5 => inputs[4].copy_from_range(5102, &0x7fc1u16.to_le_bytes())?,
                         6 => inputs[5].copy_from_range(102332, &f32::NAN.to_le_bytes())?,
                         7 => fault_routes[8] = f32::INFINITY,
                         8 => inputs[0].copy_from_range(2543 * 4, &f32::MAX.to_le_bytes())?,
                         _ => {
-                            inputs[5]
-                                .copy_from(&f32_bytes(std::iter::repeat_n(f32::MAX, 25_600)))?;
+                            inputs[5].copy_from(&f32_bytes(std::iter::repeat_n(f32::MAX, 25_600)))?;
                             fault_routes = [1.0; 10];
                         }
                     }
@@ -182,17 +156,8 @@ pub(super) fn run(context: &Context<'_>, foreign: &Context<'_>) -> Result<Report
                         7 => "route-weights",
                         _ => "combined",
                     };
-                    report.witness_errors +=
-                        usize::from(oracle.refusal.map(|x| x.1) != Some(expected_stage));
-                    compare(
-                        &mut workspace,
-                        &inputs,
-                        gu,
-                        down,
-                        &fault_routes,
-                        &oracle,
-                        &mut report,
-                    )?;
+                    report.witness_errors += usize::from(oracle.refusal.map(|x| x.1) != Some(expected_stage));
+                    compare(&mut workspace, &inputs, gu, down, &fault_routes, &oracle, &mut report)?;
                     report.faults += 1;
                     // Recovery is a fresh whole overwrite, not host status repair.
                     inputs[0].copy_from(&input(0))?;
@@ -201,15 +166,7 @@ pub(super) fn run(context: &Context<'_>, foreign: &Context<'_>) -> Result<Report
                     inputs[3].copy_from(&down_payload(down))?;
                     inputs[4].copy_from(&scalar_weights())?;
                     inputs[5].copy_from(&packet())?;
-                    compare(
-                        &mut workspace,
-                        &inputs,
-                        gu,
-                        down,
-                        &routes,
-                        &originals[0],
-                        &mut report,
-                    )?;
+                    compare(&mut workspace, &inputs, gu, down, &routes, &originals[0], &mut report)?;
                     report.resets += 1;
                 }
             }

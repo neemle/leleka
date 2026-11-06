@@ -6,10 +6,7 @@ use super::*;
 impl<'ctx, R: OriginalGraphResources> OriginalGpuGraph<'ctx, R> {
     pub(super) fn validate(&self) -> Result<usize> {
         healthy(self.context)?;
-        self.resources
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .validate_context(self.context)?;
+        self.resources.as_ref().ok_or(Error::ContextPoisoned)?.validate_context(self.context)?;
         self.exec.ok_or(Error::ContextPoisoned)
     }
     pub fn nodes(&self) -> Option<usize> {
@@ -31,19 +28,11 @@ impl<'ctx, R: OriginalGraphResources> OriginalGpuGraph<'ctx, R> {
         if s.inner.capture.get() {
             return Err(Error::InvalidQwenShape);
         }
-        if self.launched
-            && self
-                .last
-                .as_ref()
-                .is_some_and(|old| !Rc::ptr_eq(old, &s.inner))
-        {
+        if self.launched && self.last.as_ref().is_some_and(|old| !Rc::ptr_eq(old, &s.inner)) {
             return Err(Error::ContextMismatch);
         }
         let ex = self.validate()?;
-        self.resources
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .validate_replay_context(self.context)?;
+        self.resources.as_ref().ok_or(Error::ContextPoisoned)?.validate_replay_context(self.context)?;
         let st = s.inner.validate()?;
         let sequence = s.inner.bump()?;
         self.last = Some(s.inner.clone());
@@ -57,22 +46,13 @@ impl<'ctx, R: OriginalGraphResources> OriginalGpuGraph<'ctx, R> {
             Ok(())
         })
     }
-    pub fn launch<'g>(
-        &'g mut self,
-        s: &OriginalGpuStream<'ctx>,
-    ) -> Result<OriginalGraphFlight<'g, 'ctx, R>> {
+    pub fn launch<'g>(&'g mut self, s: &OriginalGpuStream<'ctx>) -> Result<OriginalGraphFlight<'g, 'ctx, R>> {
         self.enqueue(s)?;
-        Ok(OriginalGraphFlight {
-            graph: self,
-            active: true,
-        })
+        Ok(OriginalGraphFlight { graph: self, active: true })
     }
     /// Actual completion receipt from the final same-stream fence. No caller
     /// boolean or other Context/stream can authorize retirement.
-    pub fn resources_after_stream_drain(
-        &mut self,
-        done: &OriginalStreamDrained<'ctx>,
-    ) -> Result<&R> {
+    pub fn resources_after_stream_drain(&mut self, done: &OriginalStreamDrained<'ctx>) -> Result<&R> {
         self.validate()?;
         healthy(self.context)?;
         if self.launched {
@@ -112,17 +92,9 @@ impl<'ctx, R: OriginalGraphResources> OriginalGpuGraph<'ctx, R> {
         if !self.launched {
             return Ok(true);
         }
-        let stream = self
-            .last
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .validate()?;
+        let stream = self.last.as_ref().ok_or(Error::ContextPoisoned)?.validate()?;
         let q = call(self.context, &self.api, |a| {
-            if let Some(e) = self.done {
-                a.event_query(e)
-            } else {
-                a.stream_query(stream)
-            }
+            if let Some(e) = self.done { a.event_query(e) } else { a.stream_query(stream) }
         })?;
         if q {
             self.launched = false;
@@ -134,11 +106,7 @@ impl<'ctx, R: OriginalGraphResources> OriginalGpuGraph<'ctx, R> {
         if !self.launched {
             return Ok(());
         }
-        let s = self
-            .last
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .validate()?;
+        let s = self.last.as_ref().ok_or(Error::ContextPoisoned)?.validate()?;
         call(self.context, &self.api, |a| a.stream_sync(s))?;
         self.launched = false;
         Ok(())
@@ -167,11 +135,8 @@ impl<'ctx, R: OriginalGraphResources> OriginalGpuGraph<'ctx, R> {
         }
         let stream = self.last.as_ref().and_then(|s| s.handle.get());
         let r = call(self.context, &self.api, |a| {
-            let drained = if self.launched {
-                stream.map_or(Err(Error::ContextPoisoned), |s| a.stream_sync(s))
-            } else {
-                Ok(())
-            };
+            let drained =
+                if self.launched { stream.map_or(Err(Error::ContextPoisoned), |s| a.stream_sync(s)) } else { Ok(()) };
             if drained.is_err() {
                 return drained;
             }

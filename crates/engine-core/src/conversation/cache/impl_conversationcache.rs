@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<E: ParkedConversation> ConversationCache<E> {
     pub fn new(budget: usize, slots: usize) -> Self {
         Self {
@@ -51,17 +50,8 @@ impl<E: ParkedConversation> ConversationCache<E> {
     /// make itself fit.
     pub fn retain(&mut self, kv: Vec<ConversationKv>, tokens: i64) {
         self.reuse = ConversationKvReuse::default();
-        let candidate = ConversationKvReuse {
-            kv,
-            captured_tokens: tokens,
-            unchanged_tokens: tokens,
-        };
-        if self.enabled()
-            && self
-                .budget
-                .checked_sub(self.bytes)
-                .is_some_and(|room| candidate.bytes() <= room)
-        {
+        let candidate = ConversationKvReuse { kv, captured_tokens: tokens, unchanged_tokens: tokens };
+        if self.enabled() && self.budget.checked_sub(self.bytes).is_some_and(|room| candidate.bytes() <= room) {
             self.reuse = candidate;
         }
     }
@@ -103,20 +93,12 @@ impl<E: ParkedConversation> ConversationCache<E> {
             }
             let n = prefix_len(entry.live_ids(), entry.live_images(), prompt, images);
             if n > best.tokens {
-                best = Match {
-                    index,
-                    tokens: n,
-                    live: true,
-                };
+                best = Match { index, tokens: n, live: true };
             }
             for key in entry.checkpoint_keys() {
                 let n = prefix_len(key.ids, key.imgs, prompt, images);
                 if n > best.tokens {
-                    best = Match {
-                        index,
-                        tokens: n,
-                        live: false,
-                    };
+                    best = Match { index, tokens: n, live: false };
                 }
             }
         }
@@ -166,10 +148,7 @@ impl<E: ParkedConversation> ConversationCache<E> {
         cvec: bool,
     ) -> usize {
         let held = |c: &CheckpointKey<'_>| {
-            (c.ids == ids && c.imgs == images)
-                || checkpoints
-                    .iter()
-                    .any(|k| k.ids == c.ids && k.imgs == c.imgs)
+            (c.ids == ids && c.imgs == images) || checkpoints.iter().any(|k| k.ids == c.ids && k.imgs == c.imgs)
         };
         let mut dropped = 0;
         let mut i = 0;
@@ -181,8 +160,7 @@ impl<E: ParkedConversation> ConversationCache<E> {
                     deepest = Some(key);
                 }
             }
-            let superseded =
-                entry.cvec() == cvec && deepest.is_some_and(|d| !d.ids.is_empty() && held(&d));
+            let superseded = entry.cvec() == cvec && deepest.is_some_and(|d| !d.ids.is_empty() && held(&d));
             if superseded {
                 if let Some(entry) = self.entries.remove(i) {
                     self.bytes -= entry.bytes();

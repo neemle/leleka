@@ -3,13 +3,7 @@
 use super::*;
 
 /// What `KarPleCache::commit` does to the map, over the pure parts.
-fn apply(
-    entries: &mut Residents,
-    lookup: &Lookup,
-    miss_slot: &[u32],
-    victims: &[Option<u64>],
-    stamp: u64,
-) {
+fn apply(entries: &mut Residents, lookup: &Lookup, miss_slot: &[u32], victims: &[Option<u64>], stamp: u64) {
     for victim in victims.iter().flatten() {
         entries.remove(victim);
     }
@@ -35,9 +29,7 @@ fn the_scatter_staging_buffers_match_the_update_records() {
 }
 
 fn chunk(rows: &[u64]) -> Vec<[u64; 16]> {
-    rows.chunks(16)
-        .map(|c| std::array::from_fn(|i| c[i % c.len()]))
-        .collect()
+    rows.chunks(16).map(|c| std::array::from_fn(|i| c[i % c.len()])).collect()
 }
 /// Every row maps to one slot and no slot serves two rows.
 fn consistent(entries: &Residents) {
@@ -176,8 +168,5 @@ fn a_chunk_that_needs_more_slots_than_the_untouched_rows_hold_is_refused() {
     // touches 6 of the 8 rows and needs 4 new ones: only 2 rows are evictable
     let lookup = lookup_rows(&mut entries, &chunk(&[0, 1, 2, 3, 4, 5, 90, 91, 92, 93]), 2).unwrap();
     assert_eq!(lookup.miss_rows.len(), 4);
-    assert_eq!(
-        assign_slots(&entries, next, 8, 2, 4).err(),
-        Some(Error::InvalidDimension)
-    );
+    assert_eq!(assign_slots(&entries, next, 8, 2, 4).err(), Some(Error::InvalidDimension));
 }

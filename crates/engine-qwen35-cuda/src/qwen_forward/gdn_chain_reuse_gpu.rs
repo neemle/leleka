@@ -1,8 +1,7 @@
 //! Independent exact old-transfer versus retained GDN chain component proof.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::{
-    GdnOwner, GdnPrior, GdnStateMirror, convolve, gates, normalize_qk, out_norm, recur, release,
-    upload,
+    GdnOwner, GdnPrior, GdnStateMirror, convolve, gates, normalize_qk, out_norm, recur, release, upload,
 };
 use super::*;
 use crate::qwen_forward::contract::{Dimension, LayerId, Position, TokenId};
@@ -30,24 +29,10 @@ fn upload_bytes<'ctx>(ctx: &'ctx Context<'ctx>, bytes: &[u8]) -> DeviceBuffer<'c
     b.copy_from(bytes).unwrap();
     b
 }
-fn original_projection(
-    ctx: &Context<'_>,
-    weights: &DeviceBuffer<'_>,
-    input: &[f32],
-    rows: usize,
-) -> Box<[f32]> {
+fn original_projection(ctx: &Context<'_>, weights: &DeviceBuffer<'_>, input: &[f32], rows: usize) -> Box<[f32]> {
     let x = upload(ctx, input).unwrap();
     let mut y = allocate(ctx, rows).unwrap();
-    ctx.bf16_f32(
-        weights,
-        &x,
-        &mut y,
-        Bf16ProjectionShape {
-            rows,
-            columns: input.len(),
-        },
-    )
-    .unwrap();
+    ctx.bf16_f32(weights, &x, &mut y, Bf16ProjectionShape { rows, columns: input.len() }).unwrap();
     let result = download(&y, rows).unwrap();
     release([x, y]).unwrap();
     result
@@ -63,9 +48,7 @@ fn pair_projection<'ctx>(
     let bytes = matrix(role.count(), 2560, seed);
     let weights = upload_bytes(ctx, &bytes);
     let expected = original_projection(ctx, &weights, input, role.count());
-    let product = chain
-        .project(&weights, GdnMatrixKind::Bf16, source, role)
-        .unwrap();
+    let product = chain.project(&weights, GdnMatrixKind::Bf16, source, role).unwrap();
     exact(product.values(), &expected);
     let mut after = vec![0; bytes.len()];
     weights.copy_to(&mut after).unwrap();
@@ -96,28 +79,14 @@ fn retained_gdn_chain_matches_legacy_intermediates_and_fences_products() {
         let mut mirror = GdnStateMirror::new(binding.clone(), 0, &ctx, failed.clone()).unwrap();
         let mut chain = Chain::new(&ctx, binding.clone(), identity(0, 0), failed.clone()).unwrap();
         let input: Vec<f32> = (0..2560)
-            .map(|i| {
-                if zero {
-                    if i % 2 == 0 { -0. } else { 0. }
-                } else {
-                    ((i % 17) as f32 - 8.) / 128.
-                }
-            })
+            .map(|i| if zero { if i % 2 == 0 { -0. } else { 0. } } else { ((i % 17) as f32 - 8.) / 128. })
             .collect();
         let input_bytes: Vec<u8> = input.iter().flat_map(|v| v.to_le_bytes()).collect();
         let source = upload(&ctx, &input).unwrap();
         let history: Vec<f32> = (0..HISTORY_ELEMENTS)
-            .map(|i| {
-                if zero {
-                    if i % 2 == 0 { -0. } else { 0. }
-                } else {
-                    ((i % 13) as f32 - 6.) / 256.
-                }
-            })
+            .map(|i| if zero { if i % 2 == 0 { -0. } else { 0. } } else { ((i % 13) as f32 - 6.) / 256. })
             .collect();
-        let conv: Vec<f32> = (0..4 * CHANNELS)
-            .map(|i| [0.25, 0.5, -0.25, 0.125][i % 4])
-            .collect();
+        let conv: Vec<f32> = (0..4 * CHANNELS).map(|i| [0.25, 0.5, -0.25, 0.125][i % 4]).collect();
         let conv_buffer = upload(&ctx, &conv).unwrap();
         let dt = [-2.; 48];
         let a = [1.; 48];
@@ -128,55 +97,31 @@ fn retained_gdn_chain_matches_legacy_intermediates_and_fences_products() {
         let (qkv, expected_qkv) = pair_projection(&mut chain, &source, &input, Role::Qkv, 0);
         let expected_conv = convolve(&ctx, &history, &expected_qkv, &conv, None).unwrap();
         let history_product = chain.upload(Role::History, &history).unwrap();
-        let (next_history, h) = chain
-            .convolve(&history_product, &qkv, &conv_buffer)
-            .unwrap();
+        let (next_history, h) = chain.convolve(&history_product, &qkv, &conv_buffer).unwrap();
         exact(next_history.values(), &expected_conv.0);
         exact(h.values(), &expected_conv.1);
         let expected_qk = normalize_qk(&ctx, &expected_conv.1, 1e-6).unwrap();
         let qk = chain.normalize_qk(&h, 1e-6).unwrap();
         exact(qk.values(), &expected_qk);
         let (alpha, expected_alpha) = pair_projection(&mut chain, &source, &input, Role::Alpha, 1);
-        let (beta_raw, expected_beta_raw) =
-            pair_projection(&mut chain, &source, &input, Role::BetaRaw, 2);
-        let expected_gates =
-            gates(&ctx, &expected_alpha, &expected_beta_raw, &dt, &a, None).unwrap();
-        let (gate, beta) = chain
-            .gates(&alpha, &beta_raw, &dt_buffer, &a_buffer)
-            .unwrap();
+        let (beta_raw, expected_beta_raw) = pair_projection(&mut chain, &source, &input, Role::BetaRaw, 2);
+        let expected_gates = gates(&ctx, &expected_alpha, &expected_beta_raw, &dt, &a, None).unwrap();
+        let (gate, beta) = chain.gates(&alpha, &beta_raw, &dt_buffer, &a_buffer).unwrap();
         exact(gate.values(), &expected_gates.0);
         exact(beta.values(), &expected_gates.1);
         if !zero {
-            assert_eq!(
-                chain.buffer(&qkv, Role::Z).err(),
-                Some(Error::IdentityMismatch)
-            );
-            assert_eq!(
-                chain.validate(&foreign, &binding, identity(0, 0)),
-                Err(Error::IdentityMismatch)
-            );
+            assert_eq!(chain.buffer(&qkv, Role::Z).err(), Some(Error::IdentityMismatch));
+            assert_eq!(chain.validate(&foreign, &binding, identity(0, 0)), Err(Error::IdentityMismatch));
             assert_eq!(
                 chain.validate(&ctx, &BindingIdentity::test_identity(), identity(0, 0)),
                 Err(Error::IdentityMismatch)
             );
-            assert_eq!(
-                chain.validate(&ctx, &binding, identity(0, 1)),
-                Err(Error::IdentityMismatch)
-            );
+            assert_eq!(chain.validate(&ctx, &binding, identity(0, 1)), Err(Error::IdentityMismatch));
             let charge = ctx.allocated_bytes();
             let mut bad_conv = conv.clone();
             bad_conv[4 * CHANNELS - 1] = f32::from_bits(0x7fc00001);
-            let bad = upload_bytes(
-                &ctx,
-                &bad_conv
-                    .iter()
-                    .flat_map(|v| v.to_le_bytes())
-                    .collect::<Vec<_>>(),
-            );
-            assert_eq!(
-                chain.convolve(&history_product, &qkv, &bad).err(),
-                Some(Error::NonFinite)
-            );
+            let bad = upload_bytes(&ctx, &bad_conv.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+            assert_eq!(chain.convolve(&history_product, &qkv, &bad).err(), Some(Error::NonFinite));
             bad.release().unwrap();
             assert_eq!(ctx.allocated_bytes(), charge);
             assert!(!failed.get());
@@ -194,10 +139,7 @@ fn retained_gdn_chain_matches_legacy_intermediates_and_fences_products() {
         // Mandatory drain changes epoch and removes every pre-recurrence buffer.
         chain.drain().unwrap();
         if !zero {
-            assert_eq!(
-                chain.buffer(&qkv, Role::Qkv).err(),
-                Some(Error::IdentityMismatch)
-            );
+            assert_eq!(chain.buffer(&qkv, Role::Qkv).err(), Some(Error::IdentityMismatch));
         }
         if !zero {
             // Genuine recurrence output with a different step-local epoch cannot
@@ -217,10 +159,7 @@ fn retained_gdn_chain_matches_legacy_intermediates_and_fences_products() {
                     ],
                 )
                 .unwrap();
-            assert_eq!(
-                chain.import_readout(foreign_scope, &prior).err(),
-                Some(Error::IdentityMismatch)
-            );
+            assert_eq!(chain.import_readout(foreign_scope, &prior).err(), Some(Error::IdentityMismatch));
             mirror.discard(discarded_next).unwrap();
             assert_eq!(ctx.allocated_bytes(), charge);
             assert!(!failed.get());
@@ -242,16 +181,13 @@ fn retained_gdn_chain_matches_legacy_intermediates_and_fences_products() {
         let readout = chain.import_readout(carrier, &prior).unwrap();
         exact(readout.values(), &expected_recur.1);
         let (z, expected_z) = pair_projection(&mut chain, &source, &input, Role::Z, 3);
-        let expected_normalized =
-            out_norm(&ctx, &expected_recur.1, &expected_z, &gamma, 1e-6, None).unwrap();
+        let expected_normalized = out_norm(&ctx, &expected_recur.1, &expected_z, &gamma, 1e-6, None).unwrap();
         let normalized = chain.out_norm(&readout, &z, &gamma_buffer, 1e-6).unwrap();
         exact(normalized.values(), &expected_normalized);
         let out_bytes = matrix(2560, VALUES, 4);
         let mut weights = upload_bytes(&ctx, &out_bytes);
         let expected_out = original_projection(&ctx, &weights, &expected_normalized, 2560);
-        let actual_out = chain
-            .project_out(&weights, GdnMatrixKind::Bf16, &normalized)
-            .unwrap();
+        let actual_out = chain.project_out(&weights, GdnMatrixKind::Bf16, &normalized).unwrap();
         exact(actual_out.values(), &expected_out);
         let mut immutable = vec![0; out_bytes.len()];
         weights.copy_to(&mut immutable).unwrap();
@@ -261,18 +197,11 @@ fn retained_gdn_chain_matches_legacy_intermediates_and_fences_products() {
             let end = immutable.len();
             immutable[end - 2..].copy_from_slice(&0x7fc1u16.to_le_bytes());
             weights.copy_from(&immutable).unwrap();
-            assert_eq!(
-                chain
-                    .project_out(&weights, GdnMatrixKind::Bf16, &normalized)
-                    .err(),
-                Some(Error::NonFinite)
-            );
+            assert_eq!(chain.project_out(&weights, GdnMatrixKind::Bf16, &normalized).err(), Some(Error::NonFinite));
             assert_eq!(ctx.allocated_bytes(), charge);
             assert!(!failed.get());
         }
-        let pending = mirror
-            .publish(next, identity(0, 0), expected_conv.0.clone())
-            .unwrap();
+        let pending = mirror.publish(next, identity(0, 0), expected_conv.0.clone()).unwrap();
         let committed = pending.into_prior();
         exact(committed.values(), &expected_recur.0);
         exact(committed.history(), &expected_conv.0);
@@ -289,45 +218,21 @@ fn retained_gdn_chain_matches_legacy_intermediates_and_fences_products() {
         println!("GDN_CHAIN PAIR zero={zero} exact_intermediate_and_state_words=899776");
     }
     let mut chain = Chain::new(&ctx, binding.clone(), identity(0, 0), failed.clone()).unwrap();
-    assert_eq!(
-        Chain::new(&ctx, binding.clone(), identity(3, 0), failed.clone()).err(),
-        Some(Error::InvalidLayer)
-    );
-    assert_eq!(
-        chain.upload(Role::Readout, &vec![0.; VALUES]).err(),
-        Some(Error::IdentityMismatch)
-    );
-    assert_eq!(
-        chain.upload(Role::Input, &[0.; 2559]).err(),
-        Some(Error::InvalidDimension)
-    );
+    assert_eq!(Chain::new(&ctx, binding.clone(), identity(3, 0), failed.clone()).err(), Some(Error::InvalidLayer));
+    assert_eq!(chain.upload(Role::Readout, &vec![0.; VALUES]).err(), Some(Error::IdentityMismatch));
+    assert_eq!(chain.upload(Role::Input, &[0.; 2559]).err(), Some(Error::InvalidDimension));
     let mut bad = vec![0.; 2560];
     bad[2559] = f32::NAN;
-    assert_eq!(
-        chain.upload(Role::Input, &bad).err(),
-        Some(Error::NonFinite)
-    );
+    assert_eq!(chain.upload(Role::Input, &bad).err(), Some(Error::NonFinite));
     let input = chain.upload(Role::Input, &[0.; 2560]).unwrap();
     let other = Chain::new(&ctx, binding.clone(), identity(0, 0), failed.clone()).unwrap();
-    assert_eq!(
-        other.buffer(&input, Role::Input).err(),
-        Some(Error::IdentityMismatch)
-    );
+    assert_eq!(other.buffer(&input, Role::Input).err(), Some(Error::IdentityMismatch));
     other.finish().unwrap();
     let charge = ctx.allocated_bytes();
     failed.set(true); // Explicit shared policy, not injected CUDA failure.
-    assert_eq!(
-        chain.buffer(&input, Role::Input).err(),
-        Some(Error::CudaExecution)
-    );
-    assert_eq!(
-        chain.upload(Role::Input, &[0.; 2560]).err(),
-        Some(Error::CudaExecution)
-    );
-    assert_eq!(
-        Chain::new(&ctx, binding, identity(0, 0), failed.clone()).err(),
-        Some(Error::CudaExecution)
-    );
+    assert_eq!(chain.buffer(&input, Role::Input).err(), Some(Error::CudaExecution));
+    assert_eq!(chain.upload(Role::Input, &[0.; 2560]).err(), Some(Error::CudaExecution));
+    assert_eq!(Chain::new(&ctx, binding, identity(0, 0), failed.clone()).err(), Some(Error::CudaExecution));
     assert_eq!(ctx.allocated_bytes(), charge);
     drop(chain); // Sticky abandoned-chain cleanup must free all actual owners.
     assert!(failed.get());

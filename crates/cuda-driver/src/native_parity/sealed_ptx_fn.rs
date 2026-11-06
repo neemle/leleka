@@ -17,10 +17,7 @@ pub(super) fn first<T>(primary: BenchResult<T>, secondary: BenchResult<()>) -> B
     }
 }
 pub fn native_parity_iq_supported(t: i32) -> bool {
-    matches!(
-        t,
-        16 | 17 | 18 | 20 | 21 | 22 | 23 | 29 | 42 | 11 | 12 | 13 | 7 | 8
-    )
+    matches!(t, 16 | 17 | 18 | 20 | 21 | 22 | 23 | 29 | 42 | 11 | 12 | 13 | 7 | 8)
 }
 pub fn native_parity_embed_supported(t: i32) -> bool {
     native_parity_iq_supported(t) || t == 30
@@ -49,9 +46,7 @@ pub(super) fn split(t: i32) -> bool {
     matches!(t, 16 | 17 | 18 | 20 | 21 | 22 | 23 | 29 | 42)
 }
 pub(super) fn layout(gu: i32, down: i32) -> BenchResult<Layout> {
-    if !matches!(gu, 16 | 17 | 18 | 21 | 22 | 23 | 29 | 42 | 12 | 13 | 8)
-        || !matches!(down, 20 | 23 | 42 | 7 | 8)
-    {
+    if !matches!(gu, 16 | 17 | 18 | 21 | 22 | 23 | 29 | 42 | 12 | 13 | 8) || !matches!(down, 20 | 23 | 42 | 7 | 8) {
         return Err("Original grouped format unsupported".into());
     }
     let g = native_parity_row_bytes(gu, H);
@@ -70,18 +65,11 @@ pub(super) fn layout(gu: i32, down: i32) -> BenchResult<Layout> {
         bytes: (off + H * d) as u64,
     })
 }
-pub(super) fn command(
-    name: &'static str,
-    grid: [u32; 3],
-    block: [u32; 3],
-    args: Vec<Arg>,
-) -> BenchResult<Command> {
+pub(super) fn command(name: &'static str, grid: [u32; 3], block: [u32; 3], args: Vec<Arg>) -> BenchResult<Command> {
     message(Command::new(name, grid, block, args))
 }
 pub(super) fn address(b: &DeviceBuffer<'_>, offset: usize, bytes: usize) -> BenchResult<u64> {
-    let h = b
-        .handle
-        .ok_or_else(|| "parity buffer released".to_string())?;
+    let h = b.handle.ok_or_else(|| "parity buffer released".to_string())?;
     message(h.checked_subspan(b.len(), offset, bytes)).map(|h| h.qwen_address())
 }
 pub(super) fn bytes_f32(v: &[f32]) -> BenchResult<Vec<u8>> {
@@ -95,8 +83,7 @@ pub(super) fn bytes_f32(v: &[f32]) -> BenchResult<Vec<u8>> {
 }
 pub(super) fn bytes_i32(v: &[i32]) -> BenchResult<Vec<u8>> {
     let mut b = Vec::new();
-    b.try_reserve_exact(v.len() * 4)
-        .map_err(|_| "token allocation")?;
+    b.try_reserve_exact(v.len() * 4).map_err(|_| "token allocation")?;
     for x in v {
         b.extend_from_slice(&x.to_le_bytes());
     }
@@ -104,12 +91,9 @@ pub(super) fn bytes_i32(v: &[i32]) -> BenchResult<Vec<u8>> {
 }
 pub(super) fn floats(v: Vec<u8>) -> BenchResult<Vec<f32>> {
     let mut out = Vec::new();
-    out.try_reserve_exact(v.len() / 4)
-        .map_err(|_| "F32 readback allocation")?;
+    out.try_reserve_exact(v.len() / 4).map_err(|_| "F32 readback allocation")?;
     for x in v.chunks_exact(4) {
-        out.push(f32::from_le_bytes(
-            x.try_into().map_err(|_| "F32 readback extent")?,
-        ));
+        out.push(f32::from_le_bytes(x.try_into().map_err(|_| "F32 readback extent")?));
     }
     Ok(out)
 }

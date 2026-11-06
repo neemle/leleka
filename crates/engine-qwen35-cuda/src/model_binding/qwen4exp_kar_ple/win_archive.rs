@@ -74,8 +74,8 @@ pub(super) fn verify_open_provenance(file: &File, expected_digest: [u8; 32]) -> 
     let mut buffer = [0u8; 64 * 1024];
     let mut offset = 0u64;
     while offset < length {
-        let count = usize::try_from((length - offset).min(buffer.len() as u64))
-            .map_err(|_| InputBindingError::Range)?;
+        let count =
+            usize::try_from((length - offset).min(buffer.len() as u64)).map_err(|_| InputBindingError::Range)?;
         read_exact_at(file, &mut buffer[..count], offset).map_err(io_error)?;
         digest.update(&buffer[..count]);
         offset += count as u64;

@@ -17,17 +17,14 @@ pub(super) fn numeric_case(
     let completed = queue(workspace, &embedding, &streams, weights)?;
     let numeric = completed.numerical_refusal();
     let stage = completed.refusal_stage();
-    let actual = numeric
-        .zip(stage)
-        .map(|(error, stage)| Numeric { error, stage });
+    let actual = numeric.zip(stage).map(|(error, stage)| Numeric { error, stage });
     // The old observed refusal also supplies the expected stage independently.
     let expected = match old {
         Err(value) => value,
         Ok(_) => return Err(Error::InvalidDriverValue("original numerical corpus")),
     };
     report.witness_errors += usize::from(actual.as_ref() != Some(&expected));
-    report.witness_errors +=
-        usize::from(completed.into_streams() != Err(expected.error) || workspace.is_failed());
+    report.witness_errors += usize::from(completed.into_streams() != Err(expected.error) || workspace.is_failed());
     report.numeric += 1;
     Ok(())
 }
@@ -62,9 +59,7 @@ pub(super) fn run(context: &Context<'_>, foreign: &Context<'_>) -> Result<Report
         workspace = Some(context.mtp_input_workspace()?);
         let ws = workspace.as_mut().ok_or(Error::ContextPoisoned)?;
         report.witness_errors += usize::from(ws.allocated_bytes() != TOTAL);
-        let good = [
-            &owned[0], &owned[1], &owned[2], &owned[3], &owned[3], &owned[3], &owned[3],
-        ];
+        let good = [&owned[0], &owned[1], &owned[2], &owned[3], &owned[3], &owned[3], &owned[3]];
         for case in [0usize, 1, 2, 0] {
             finite_case(ws, context, good, case, &mut report)?;
         }
@@ -81,63 +76,32 @@ pub(super) fn run(context: &Context<'_>, foreign: &Context<'_>) -> Result<Report
             finite_case(ws, context, good, 1, &mut report)?;
         }
         let (embedding, streams) = inputs(0);
-        refuse(
-            ws.begin(&embedding[..2559], &streams),
-            Error::InvalidQwenShape,
-            &mut report,
-        )?;
+        refuse(ws.begin(&embedding[..2559], &streams), Error::InvalidQwenShape, &mut report)?;
         let mut bad_input = embedding.clone();
         bad_input[2559] = f32::INFINITY;
-        refuse(
-            ws.begin(&bad_input, &streams),
-            Error::InvalidDriverValue("MTP input finite source"),
-            &mut report,
-        )?;
+        refuse(ws.begin(&bad_input, &streams), Error::InvalidDriverValue("MTP input finite source"), &mut report)?;
         let mut empty = ws.begin(&embedding, &streams)?;
-        refuse(
-            empty.hidden_norm(&owned[2]),
-            Error::InvalidQwenShape,
-            &mut report,
-        )?;
+        refuse(empty.hidden_norm(&owned[2]), Error::InvalidQwenShape, &mut report)?;
         refuse(empty.drain_prefix(), Error::InvalidQwenShape, &mut report)?;
         let mut first = ws.begin(&embedding, &streams)?;
-        refuse(
-            first.embedding_norm(&owned[9]),
-            Error::ContextMismatch,
-            &mut report,
-        )?;
+        refuse(first.embedding_norm(&owned[9]), Error::ContextMismatch, &mut report)?;
         refuse(first.drain_prefix(), Error::ContextMismatch, &mut report)?;
         let mut short = ws.begin(&embedding, &streams)?;
-        refuse(
-            short.embedding_norm(&owned[10]),
-            Error::InvalidQwenShape,
-            &mut report,
-        )?;
+        refuse(short.embedding_norm(&owned[10]), Error::InvalidQwenShape, &mut report)?;
         refuse(short.drain_prefix(), Error::InvalidQwenShape, &mut report)?;
         // Earlier genuine full EN finite refusal beats a later real foreign E.
         let old = original(
             context,
             &embedding,
             &streams,
-            [
-                &owned[4], &owned[1], &owned[2], &owned[3], &owned[3], &owned[3], &owned[3],
-            ],
-        )?;
-        report.witness_errors += usize::from(
-            old != Err(Numeric {
-                error: MtpInputRefusal::NonFinite,
-                stage: STAGES[0],
-            }),
-        );
-        let mut prefix = ws.begin(&embedding, &streams)?;
-        prefix.embedding_norm(&owned[4])?;
-        refuse(
-            prefix.embedding_projection(&owned[9]),
-            Error::ContextMismatch,
-            &mut report,
+            [&owned[4], &owned[1], &owned[2], &owned[3], &owned[3], &owned[3], &owned[3]],
         )?;
         report.witness_errors +=
-            usize::from(prefix.drain_prefix()? != Some(MtpInputRefusal::NonFinite));
+            usize::from(old != Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[0] }));
+        let mut prefix = ws.begin(&embedding, &streams)?;
+        prefix.embedding_norm(&owned[4])?;
+        refuse(prefix.embedding_projection(&owned[9]), Error::ContextMismatch, &mut report)?;
+        report.witness_errors += usize::from(prefix.drain_prefix()? != Some(MtpInputRefusal::NonFinite));
         report.numeric += 1;
         // Finite earlier work preserves the later actual extent error after drain.
         let mut prefix = ws.begin(&embedding, &streams)?;
@@ -147,11 +111,7 @@ pub(super) fn run(context: &Context<'_>, foreign: &Context<'_>) -> Result<Report
         for _ in 0..3 {
             prefix.hidden_projection(&owned[3])?;
         }
-        refuse(
-            prefix.hidden_projection(&owned[10]),
-            Error::InvalidQwenShape,
-            &mut report,
-        )?;
+        refuse(prefix.hidden_projection(&owned[10]), Error::InvalidQwenShape, &mut report)?;
         refuse(prefix.drain_prefix(), Error::InvalidQwenShape, &mut report)?;
         finite_case(ws, context, good, 0, &mut report)?;
         Ok(report)

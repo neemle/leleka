@@ -39,9 +39,7 @@ impl<'ctx> Transport<'ctx> {
         if self.failed.get() {
             return Err(Error::CudaExecution);
         }
-        self.buffers
-            .try_reserve(1)
-            .map_err(|_| Error::InputAllocation)?;
+        self.buffers.try_reserve(1).map_err(|_| Error::InputAllocation)?;
         let result = self.context.allocate(bytes).map_err(moe_driver_error);
         self.note(&result);
         let index = self.buffers.len();
@@ -52,10 +50,7 @@ impl<'ctx> Transport<'ctx> {
         if self.failed.get() {
             return Err(Error::CudaExecution);
         }
-        self.buffers
-            .get(index)
-            .and_then(Option::as_ref)
-            .ok_or(Error::IdentityMismatch)
+        self.buffers.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)
     }
     pub(super) fn upload(&mut self, values: &[f32]) -> Result<usize> {
         validate_values(values, values.len())?;
@@ -67,11 +62,8 @@ impl<'ctx> Transport<'ctx> {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
         let index = self.allocate(bytes.len())?;
-        let result = self.buffers[index]
-            .as_mut()
-            .ok_or(Error::IdentityMismatch)?
-            .copy_from(&bytes)
-            .map_err(moe_driver_error);
+        let result =
+            self.buffers[index].as_mut().ok_or(Error::IdentityMismatch)?.copy_from(&bytes).map_err(moe_driver_error);
         self.note(&result);
         result?;
         Ok(index)
@@ -84,33 +76,19 @@ impl<'ctx> Transport<'ctx> {
         let index = self.allocate(role.count() * 4)?;
         let (inputs, output) = self.buffers.split_at_mut(index);
         let result = operation(inputs, output[0].as_mut().ok_or(Error::IdentityMismatch)?)
-            .and_then(|()| {
-                download(
-                    output[0].as_ref().ok_or(Error::IdentityMismatch)?,
-                    role.count(),
-                )
-            });
+            .and_then(|()| download(output[0].as_ref().ok_or(Error::IdentityMismatch)?, role.count()));
         self.note(&result);
         let values = result?;
         #[cfg(test)]
         self.observe(role, &values)?;
-        Ok(Finite {
-            index,
-            values,
-            role,
-            invocation: Rc::clone(&self.invocation),
-        })
+        Ok(Finite { index, values, role, invocation: Rc::clone(&self.invocation) })
     }
     #[cfg(test)]
     pub(super) fn observe(&mut self, role: Role, values: &[f32]) -> Result<()> {
         if let Some(observations) = &mut self.observations {
-            observations
-                .try_reserve(1)
-                .map_err(|_| Error::InputAllocation)?;
+            observations.try_reserve(1).map_err(|_| Error::InputAllocation)?;
             let mut copied = Vec::new();
-            copied
-                .try_reserve_exact(values.len())
-                .map_err(|_| Error::InputAllocation)?;
+            copied.try_reserve_exact(values.len()).map_err(|_| Error::InputAllocation)?;
             copied.extend_from_slice(values);
             observations.push((role, copied.into_boxed_slice()));
         }
@@ -127,11 +105,7 @@ impl<'ctx> Transport<'ctx> {
         Ok(value.index)
     }
     pub(super) fn release(&mut self, index: usize) -> Result<()> {
-        let buffer = self
-            .buffers
-            .get_mut(index)
-            .ok_or(Error::IdentityMismatch)?
-            .take();
+        let buffer = self.buffers.get_mut(index).ok_or(Error::IdentityMismatch)?.take();
         let result = buffer.map_or(Ok(()), |buffer| buffer.release().map_err(moe_driver_error));
         if result.is_err() {
             self.failed.set(true);
@@ -184,9 +158,7 @@ impl<'ctx> Transport<'ctx> {
             )
         }
         .map_err(moe_driver_error)
-        .and_then(|()| {
-            download(at(&self.buffers, scales)?, if hidden { 20 } else { 80 }).map(|_| ())
-        });
+        .and_then(|()| download(at(&self.buffers, scales)?, if hidden { 20 } else { 80 }).map(|_| ()));
         self.note(&result);
         result?;
         Ok((q, scales))
@@ -197,14 +169,8 @@ impl Drop for Transport<'_> {
         let _ = self.close();
     }
 }
-pub(super) fn at<'a, 'ctx>(
-    buffers: &'a [Option<DeviceBuffer<'ctx>>],
-    index: usize,
-) -> Result<&'a DeviceBuffer<'ctx>> {
-    buffers
-        .get(index)
-        .and_then(Option::as_ref)
-        .ok_or(Error::IdentityMismatch)
+pub(super) fn at<'a, 'ctx>(buffers: &'a [Option<DeviceBuffer<'ctx>>], index: usize) -> Result<&'a DeviceBuffer<'ctx>> {
+    buffers.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)
 }
 pub(super) fn routed(
     transport: &mut Transport<'_>,
@@ -219,24 +185,18 @@ pub(super) fn routed(
     }
     let context = transport.context;
     let gateup = transport.produce(Role::RoutedGu(slot, expert), |inputs, out| {
-        context
-            .mtp_s2_gate_up_full(bank, expert, at(inputs, q)?, at(inputs, scales)?, out)
-            .map_err(moe_driver_error)
+        context.mtp_s2_gate_up_full(bank, expert, at(inputs, q)?, at(inputs, scales)?, out).map_err(moe_driver_error)
     })?;
     let gateup_index = transport.validate(&gateup, Role::RoutedGu(slot, expert))?;
     let hidden = transport.produce(Role::RoutedHidden(slot, expert), |inputs, out| {
-        context
-            .mtp_swiglu_640(at(inputs, gateup_index)?, out)
-            .map_err(moe_driver_error)
+        context.mtp_swiglu_640(at(inputs, gateup_index)?, out).map_err(moe_driver_error)
     })?;
     transport.release(gateup_index)?;
     let hidden_index = transport.validate(&hidden, Role::RoutedHidden(slot, expert))?;
     let (q, scales) = transport.quantize(hidden_index, true)?;
     transport.release(hidden_index)?;
     let result = transport.produce(Role::RoutedDown(slot, expert), |inputs, out| {
-        context
-            .mtp_s2_down_full(bank, expert, at(inputs, q)?, at(inputs, scales)?, out)
-            .map_err(moe_driver_error)
+        context.mtp_s2_down_full(bank, expert, at(inputs, q)?, at(inputs, scales)?, out).map_err(moe_driver_error)
     });
     let cleanup = transport.release_all(&[q, scales]);
     let output = result?;

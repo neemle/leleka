@@ -107,17 +107,34 @@ mod tests {
             Level::Warn,
             "supervisor",
             "engine_exit",
-            &[("code", 137u32.into()), ("reason", "signal 9".into()), ("restart", true.into()), ("ratio", 0.5f64.into()), ("gone", V::Null)],
+            &[
+                ("code", 137u32.into()),
+                ("reason", "signal 9".into()),
+                ("restart", true.into()),
+                ("ratio", 0.5f64.into()),
+                ("gone", V::Null),
+            ],
             0,
         );
         assert!(line.starts_with("{\"ts\":\"20") && line.ends_with('}') && !line.contains('\n'), "{line}");
         assert!(line.contains("\"lvl\":\"warn\",\"comp\":\"supervisor\",\"ev\":\"engine_exit\""), "{line}");
-        assert!(line.contains("\"code\":137,\"reason\":\"signal 9\",\"restart\":true,\"ratio\":0.5,\"gone\":null"), "{line}");
+        assert!(
+            line.contains("\"code\":137,\"reason\":\"signal 9\",\"restart\":true,\"ratio\":0.5,\"gone\":null"),
+            "{line}"
+        );
     }
 
     #[test]
     fn strings_are_escaped_and_non_finite_numbers_become_null() {
-        let line = format_line(&JSON, 0, Level::Info, "api", "x", &[("msg", "a\"b\\c\nd\u{1}".into()), ("nan", f64::NAN.into())], 0);
+        let line = format_line(
+            &JSON,
+            0,
+            Level::Info,
+            "api",
+            "x",
+            &[("msg", "a\"b\\c\nd\u{1}".into()), ("nan", f64::NAN.into())],
+            0,
+        );
         assert!(line.contains(r#""msg":"a\"b\\c\nd\u0001""#), "{line}");
         assert!(line.contains("\"nan\":null"), "{line}");
         assert!(!line.contains('\n'));
@@ -125,7 +142,15 @@ mod tests {
 
     #[test]
     fn the_text_format_is_key_value() {
-        let line = format_line(&TEXT, 0, Level::Info, "api", "request", &[("rid", "req-1".into()), ("msg", "two words".into()), ("n", 5u64.into())], 3);
+        let line = format_line(
+            &TEXT,
+            0,
+            Level::Info,
+            "api",
+            "request",
+            &[("rid", "req-1".into()), ("msg", "two words".into()), ("n", 5u64.into())],
+            3,
+        );
         assert_eq!(line, "1970-01-01T00:00:00.000Z INFO  api request rid=req-1 msg=\"two words\" n=5 suppressed=3");
     }
 
@@ -158,7 +183,12 @@ mod tests {
     #[test]
     fn the_debug_opt_in_adds_lengths_only() {
         let line = format_line(&DEBUG, 0, Level::Debug, "api", "x", &[("prompt", "0123456789".into())], 0);
-        assert!(line.contains("\"prompt_len\":10") && line.contains("\"prompt\":\"[redacted]\"") && !line.contains("0123456789"), "{line}");
+        assert!(
+            line.contains("\"prompt_len\":10")
+                && line.contains("\"prompt\":\"[redacted]\"")
+                && !line.contains("0123456789"),
+            "{line}"
+        );
     }
 
     #[test]
@@ -187,7 +217,8 @@ mod tests {
     #[test]
     fn values_and_lines_are_bounded() {
         let long = "x ".repeat(2000);
-        let line = format_line(&JSON, 0, Level::Info, "api", "x", &[("msg", long.as_str().into()), ("a", 1u64.into())], 0);
+        let line =
+            format_line(&JSON, 0, Level::Info, "api", "x", &[("msg", long.as_str().into()), ("a", 1u64.into())], 0);
         assert!(line.len() < MAX_LINE, "{}", line.len());
         assert!(line.contains('~'));
         let many: Vec<(String, u64)> = (0..400).map(|i| (format!("f{i}"), u64::MAX)).collect();
@@ -242,47 +273,47 @@ mod tests {
 
 mod impl_level;
 #[allow(unused_imports)]
-pub use impl_level::settings;
-#[allow(unused_imports)]
-use impl_level::json_string;
-#[allow(unused_imports)]
 use impl_level::clean_key;
-#[allow(unused_imports)]
-use impl_level::render_fields;
-#[allow(unused_imports)]
-pub use impl_level::format_line;
 #[allow(unused_imports)]
 use impl_level::clean_key_dash;
 #[allow(unused_imports)]
+pub use impl_level::format_line;
+#[allow(unused_imports)]
 use impl_level::json_line;
+#[allow(unused_imports)]
+use impl_level::json_string;
+#[allow(unused_imports)]
+use impl_level::render_fields;
+#[allow(unused_imports)]
+pub use impl_level::settings;
 #[allow(unused_imports)]
 use impl_level::text_line;
 mod write_stderr_fn;
 #[allow(unused_imports)]
-use write_stderr_fn::write_stderr;
-#[allow(unused_imports)]
-use write_stderr_fn::request_sink;
+pub use write_stderr_fn::debug;
 #[allow(unused_imports)]
 pub use write_stderr_fn::emit;
 #[allow(unused_imports)]
-pub use write_stderr_fn::emit_keyed;
-#[allow(unused_imports)]
 pub use write_stderr_fn::emit_always;
+#[allow(unused_imports)]
+pub use write_stderr_fn::emit_keyed;
 #[allow(unused_imports)]
 pub use write_stderr_fn::emit_msg;
 #[allow(unused_imports)]
-pub use write_stderr_fn::trace_msg;
-#[allow(unused_imports)]
-pub use write_stderr_fn::legacy_line;
-#[allow(unused_imports)]
-pub use write_stderr_fn::record;
-#[allow(unused_imports)]
-pub use write_stderr_fn::debug;
+pub use write_stderr_fn::error;
 #[allow(unused_imports)]
 pub use write_stderr_fn::info;
 #[allow(unused_imports)]
-pub use write_stderr_fn::warn;
-#[allow(unused_imports)]
-pub use write_stderr_fn::error;
+pub use write_stderr_fn::legacy_line;
 #[allow(unused_imports)]
 pub use write_stderr_fn::new_request_id;
+#[allow(unused_imports)]
+pub use write_stderr_fn::record;
+#[allow(unused_imports)]
+use write_stderr_fn::request_sink;
+#[allow(unused_imports)]
+pub use write_stderr_fn::trace_msg;
+#[allow(unused_imports)]
+pub use write_stderr_fn::warn;
+#[allow(unused_imports)]
+use write_stderr_fn::write_stderr;

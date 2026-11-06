@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn inode(meta: &Metadata) -> Inode {
     (meta.dev(), meta.ino())
 }
@@ -11,12 +10,7 @@ pub(super) fn inode(meta: &Metadata) -> Inode {
 // ErrorDisplay can contain an operator path or arbitrary source text.
 // Only a closed phase/kind and numeric OS code reach this diagnostic.
 pub(super) fn diagnostic<W: Write>(sink: &mut W, phase: IoPhase, error: &std::io::Error) {
-    let _ = writeln!(
-        sink,
-        "leleka-kar phase={phase:?} kind={:?} errno={:?}",
-        error.kind(),
-        error.raw_os_error()
-    );
+    let _ = writeln!(sink, "leleka-kar phase={phase:?} kind={:?} errno={:?}", error.kind(), error.raw_os_error());
 }
 pub(super) fn report_io(phase: IoPhase, error: &std::io::Error) {
     diagnostic(&mut std::io::stderr().lock(), phase, error);
@@ -35,9 +29,7 @@ pub(in super::super) fn open_regular(path: &Path, bytes: Option<u64>) -> InputRe
         .custom_flags(SOURCE_FLAGS)
         .open(path)
         .map_err(|e| phase_error(IoPhase::SourceOpen, e))?;
-    let meta = file
-        .metadata()
-        .map_err(|e| phase_error(IoPhase::SourceMetadata, e))?;
+    let meta = file.metadata().map_err(|e| phase_error(IoPhase::SourceMetadata, e))?;
     if !meta.is_file() || bytes.is_some_and(|size| meta.len() != size) {
         return Err(InputBindingError::Range);
     }
@@ -48,21 +40,11 @@ pub(in super::super) fn open_regular(path: &Path, bytes: Option<u64>) -> InputRe
 pub(super) fn protected_root(path: &Path) -> InputResult<(PathBuf, u32)> {
     let meta = fs::symlink_metadata(path).map_err(|e| phase_error(IoPhase::RootMetadata, e))?;
     if !meta.is_dir() || meta.permissions().mode() & 0o7777 != 0o700 {
-        return Err(input_failure(
-            LoadPhase::RootMode,
-            InputBindingError::Metadata,
-        ));
+        return Err(input_failure(LoadPhase::RootMode, InputBindingError::Metadata));
     }
-    let canonical = path
-        .canonicalize()
-        .map_err(|e| phase_error(IoPhase::RootCanonical, e))?;
-    if inode(&meta)
-        != inode(&fs::metadata(&canonical).map_err(|e| phase_error(IoPhase::RootMetadata, e))?)
-    {
-        return Err(input_failure(
-            LoadPhase::RootIdentity,
-            InputBindingError::Metadata,
-        ));
+    let canonical = path.canonicalize().map_err(|e| phase_error(IoPhase::RootCanonical, e))?;
+    if inode(&meta) != inode(&fs::metadata(&canonical).map_err(|e| phase_error(IoPhase::RootMetadata, e))?) {
+        return Err(input_failure(LoadPhase::RootIdentity, InputBindingError::Metadata));
     }
     Ok((canonical, meta.uid()))
 }
@@ -82,19 +64,11 @@ impl OwnedCopy {
     }
 
     pub(super) fn created(directory: PathBuf, uid: u32) -> InputResult<Self> {
-        let meta = fs::symlink_metadata(&directory)
-            .map_err(|e| phase_error(IoPhase::DirectoryMetadata, e))?;
-        let own = Self {
-            path: directory.join("archive.kar"),
-            directory,
-            directory_inode: inode(&meta),
-            file_inode: None,
-        };
+        let meta = fs::symlink_metadata(&directory).map_err(|e| phase_error(IoPhase::DirectoryMetadata, e))?;
+        let own =
+            Self { path: directory.join("archive.kar"), directory, directory_inode: inode(&meta), file_inode: None };
         if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o7777 != 0o700 {
-            return Err(input_failure(
-                LoadPhase::DirectoryIdentity,
-                InputBindingError::Metadata,
-            ));
+            return Err(input_failure(LoadPhase::DirectoryIdentity, InputBindingError::Metadata));
         }
         Ok(own)
     }
@@ -107,29 +81,17 @@ impl OwnedCopy {
             .custom_flags(SOURCE_FLAGS)
             .open(&self.path)
             .map_err(|e| phase_error(IoPhase::WriterOpen, e))?;
-        let meta = file
-            .metadata()
-            .map_err(|e| phase_error(IoPhase::WriterMetadata, e))?;
+        let meta = file.metadata().map_err(|e| phase_error(IoPhase::WriterMetadata, e))?;
         self.file_inode = Some(inode(&meta));
-        if !meta.is_file()
-            || meta.uid() != uid
-            || meta.mode() & 0o7777 != 0o600
-            || meta.nlink() != 1
-        {
-            return Err(input_failure(
-                LoadPhase::WriterIdentity,
-                InputBindingError::Metadata,
-            ));
+        if !meta.is_file() || meta.uid() != uid || meta.mode() & 0o7777 != 0o600 || meta.nlink() != 1 {
+            return Err(input_failure(LoadPhase::WriterIdentity, InputBindingError::Metadata));
         }
         Ok(file)
     }
 
     pub(super) fn detach(&mut self) -> InputResult<()> {
         if !self.owns_directory() || !self.owns_file() {
-            return Err(input_failure(
-                LoadPhase::DetachIdentity,
-                InputBindingError::Metadata,
-            ));
+            return Err(input_failure(LoadPhase::DetachIdentity, InputBindingError::Metadata));
         }
         fs::remove_file(&self.path).map_err(|e| phase_error(IoPhase::Unlink, e))?;
         self.file_inode = None;
@@ -137,12 +99,10 @@ impl OwnedCopy {
         Ok(())
     }
     pub(super) fn owns_directory(&self) -> bool {
-        fs::symlink_metadata(&self.directory)
-            .is_ok_and(|m| m.is_dir() && inode(&m) == self.directory_inode)
+        fs::symlink_metadata(&self.directory).is_ok_and(|m| m.is_dir() && inode(&m) == self.directory_inode)
     }
     pub(super) fn owns_file(&self) -> bool {
-        fs::symlink_metadata(&self.path)
-            .is_ok_and(|m| m.is_file() && Some(inode(&m)) == self.file_inode)
+        fs::symlink_metadata(&self.path).is_ok_and(|m| m.is_file() && Some(inode(&m)) == self.file_inode)
     }
 }
 #[cfg(target_os = "macos")]
@@ -163,49 +123,29 @@ pub(in super::super) fn freeze(source: &mut File, _owner_root: &Path, bytes: u64
     // Safe OwnedFd -> File conversion transfers ownership exactly once.
     // No pathname, filesystem quota, permission change or privileged call
     // is needed. Unsupported/failed sealing refuses admission outright.
-    let fd = memfd_create(
-        "leleka-kar",
-        MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
-    )
-    .map_err(|e| phase_error(IoPhase::Create, e.into()))?;
+    let fd = memfd_create("leleka-kar", MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING)
+        .map_err(|e| phase_error(IoPhase::Create, e.into()))?;
     let mut writer = File::from(fd);
     copy_exact(source, &mut writer, bytes)?;
-    writer
-        .sync_all()
-        .map_err(|e| phase_error(IoPhase::Sync, e))?;
+    writer.sync_all().map_err(|e| phase_error(IoPhase::Sync, e))?;
     let required = SealFlags::WRITE | SealFlags::GROW | SealFlags::SHRINK | SealFlags::SEAL;
     fcntl_add_seals(&writer, required).map_err(|e| phase_error(IoPhase::Seal, e.into()))?;
     let actual = fcntl_get_seals(&writer).map_err(|e| phase_error(IoPhase::Seal, e.into()))?;
     if !actual.contains(required) {
-        return Err(input_failure(
-            LoadPhase::ReaderIdentity,
-            InputBindingError::Metadata,
-        ));
+        return Err(input_failure(LoadPhase::ReaderIdentity, InputBindingError::Metadata));
     }
-    let meta = writer
-        .metadata()
-        .map_err(|e| phase_error(IoPhase::WriterMetadata, e))?;
+    let meta = writer.metadata().map_err(|e| phase_error(IoPhase::WriterMetadata, e))?;
     if !meta.is_file() || meta.len() != bytes {
-        return Err(input_failure(
-            LoadPhase::ReaderLength,
-            InputBindingError::Range,
-        ));
+        return Err(input_failure(LoadPhase::ReaderLength, InputBindingError::Range));
     }
     if meta.nlink() != 0 {
-        return Err(input_failure(
-            LoadPhase::ReaderDetached,
-            InputBindingError::Metadata,
-        ));
+        return Err(input_failure(LoadPhase::ReaderDetached, InputBindingError::Metadata));
     }
     // A cloned descriptor retains the same sealed inode. Its access mode
     // cannot bypass the kernel seals. Close the copy writer before return.
-    let mut reader = writer
-        .try_clone()
-        .map_err(|e| phase_error(IoPhase::OpenReader, e))?;
+    let mut reader = writer.try_clone().map_err(|e| phase_error(IoPhase::OpenReader, e))?;
     drop(writer);
-    reader
-        .rewind()
-        .map_err(|e| phase_error(IoPhase::OpenReader, e))?;
+    reader.rewind().map_err(|e| phase_error(IoPhase::OpenReader, e))?;
     Ok(reader)
 }
 
@@ -215,25 +155,13 @@ pub(in super::super) fn freeze(source: &mut File, owner_root: &Path, bytes: u64)
     let mut own = OwnedCopy::create(&root, uid)?;
     let mut writer = own.writer(uid)?;
     copy_exact(source, &mut writer, bytes)?;
-    writer
-        .sync_all()
-        .map_err(|e| phase_error(IoPhase::Sync, e))?;
-    writer
-        .set_permissions(Permissions::from_mode(0o400))
-        .map_err(|e| phase_error(IoPhase::Seal, e))?;
+    writer.sync_all().map_err(|e| phase_error(IoPhase::Sync, e))?;
+    writer.set_permissions(Permissions::from_mode(0o400)).map_err(|e| phase_error(IoPhase::Seal, e))?;
     let reader = checked_reader(&own, bytes)?;
     drop(writer);
     own.detach()?;
-    if reader
-        .metadata()
-        .map_err(|e| phase_error(IoPhase::DetachedMetadata, e))?
-        .nlink()
-        != 0
-    {
-        return Err(input_failure(
-            LoadPhase::ReaderDetached,
-            InputBindingError::Metadata,
-        ));
+    if reader.metadata().map_err(|e| phase_error(IoPhase::DetachedMetadata, e))?.nlink() != 0 {
+        return Err(input_failure(LoadPhase::ReaderDetached, InputBindingError::Metadata));
     }
     Ok(reader)
 }

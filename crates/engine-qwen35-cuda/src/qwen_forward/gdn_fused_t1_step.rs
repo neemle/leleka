@@ -29,21 +29,14 @@ impl GdnStage {
         projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
     ) -> Result<GdnReady> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
-            crate::qwen_forward::owner_wall_profile::Stage::Gdn,
-        );
+        let _owner_wall_scope =
+            crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gdn);
         txn.validate_binding(&binding.identity())?;
-        let expected = LayerId::new(
-            u64::from(layer.get()),
-            Dimension::new(u64::from(binding.layer_count()))?,
-        )?;
+        let expected = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(binding.layer_count()))?)?;
         if expected != layer || input.identity().layer() != layer {
             return Err(Error::IdentityMismatch);
         }
-        let descriptor = binding
-            .ordered_layers()
-            .get(layer.get() as usize)
-            .ok_or(Error::InvalidLayer)?;
+        let descriptor = binding.ordered_layers().get(layer.get() as usize).ok_or(Error::InvalidLayer)?;
         if descriptor.index() != layer.get() || descriptor.kind() != BoundLayerKind::Gdn {
             return Err(Error::InvalidLayer);
         }
@@ -53,9 +46,7 @@ impl GdnStage {
         validate_values(input.mixed(), 2560)?;
         let context = txn.cuda_context()?;
         preflight_budget(context.budget_bytes(), context.allocated_bytes())?;
-        step_cached_fused(
-            binding, layer, input, prior, context, cache, txn, projection, fused,
-        )
+        step_cached_fused(binding, layer, input, prior, context, cache, txn, projection, fused)
     }
 }
 
@@ -78,12 +69,7 @@ fn step_cached_fused<'ctx>(
     let aux = cache.gdn_aux(resident)?;
     let mut mirror = cache.gdn_mirror(binding, layer.get(), context)?;
     let input_lease = cache.gdn_input(binding, layer.get(), context, input.mixed())?;
-    let mut chain = chain::Chain::new(
-        context,
-        binding.identity(),
-        input.identity(),
-        failed.clone(),
-    )?;
+    let mut chain = chain::Chain::new(context, binding.identity(), input.identity(), failed.clone())?;
     chain.validate(context, &binding.identity(), input.identity())?;
     let mut mirror_next = None;
     let operation = (|| -> Result<(Box<[f32]>, Box<[f32]>)> {
@@ -109,13 +95,7 @@ fn step_cached_fused<'ctx>(
             )?
         };
         // The same device activation serves Z (a GEMV) and the fused alpha/beta kernel (`mixed`).
-        let mixed = input_lease.buffer(
-            &binding.identity(),
-            context,
-            layer.get(),
-            GdnMatrixRole::Z,
-            input.mixed(),
-        )?;
+        let mixed = input_lease.buffer(&binding.identity(), context, layer.get(), GdnMatrixRole::Z, input.mixed())?;
         let (z_matrix, z_kind) = cache.gdn_matrix(resident, GdnMatrixRole::Z)?;
         // Z stays on device; the closed program scans it before any consumer reads it.
         let z = chain.project_device(z_matrix, z_kind, mixed, Role::Z)?;
@@ -141,9 +121,7 @@ fn step_cached_fused<'ctx>(
         })?;
         mirror_next = Some(next);
         let (matrix, kind) = cache.gdn_matrix(resident, GdnMatrixRole::Out)?;
-        let output = chain
-            .project_out_device(matrix, kind, &row.normalized)?
-            .into_values();
+        let output = chain.project_out_device(matrix, kind, &row.normalized)?.into_values();
         validate_values(&output, 2560)?;
         Ok((row.next_history.into_values(), output))
     })();
@@ -162,15 +140,6 @@ fn step_cached_fused<'ctx>(
             return Err(primary);
         }
     };
-    let pending = mirror.publish(
-        mirror_next.take().ok_or(Error::IdentityMismatch)?,
-        input.identity(),
-        history,
-    )?;
-    Ok(GdnReady {
-        identity: input.identity(),
-        binding: binding.identity(),
-        output,
-        pending: Some(pending),
-    })
+    let pending = mirror.publish(mirror_next.take().ok_or(Error::IdentityMismatch)?, input.identity(), history)?;
+    Ok(GdnReady { identity: input.identity(), binding: binding.identity(), output, pending: Some(pending) })
 }

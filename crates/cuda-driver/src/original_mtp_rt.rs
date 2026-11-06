@@ -41,7 +41,9 @@ pub(crate) const EXPERT_SCALE_OFFSET: u64 = 1_228_800;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RtError {
-    CannotOpenIndex { directory: String },
+    CannotOpenIndex {
+        directory: String,
+    },
     IndexTooLarge,
     IndexNotAscii,
     MalformedLine(String),
@@ -121,12 +123,7 @@ pub(crate) mod fixtures {
         ("mlp.shared_expert.gate_proj.weight", "q8_0", 1, 64),
         ("mlp.shared_expert.up_proj.weight", "q8_0", 1, 64),
         ("mlp.shared_expert.down_proj.weight", "q8_0", 2, 32),
-        (
-            "attn_hyper_connection.block_inject_weight.weight",
-            "bf16",
-            4,
-            8,
-        ),
+        ("attn_hyper_connection.block_inject_weight.weight", "bf16", 4, 8),
         ("mlp.gate.weight", "bf16", 5, 8),
         ("attn_hyper_connection.hc_norm.weight", "f32", 1, 16),
         ("self_attn.k_norm.weight", "f32", 1, 8),
@@ -166,10 +163,7 @@ pub(crate) mod fixtures {
         for (index, (name, kind, rows, columns)) in TENSORS.iter().enumerate() {
             blob.resize(blob.len().div_ceil(256) * 256, 0);
             let bytes = tensor_bytes(kind, *rows, *columns);
-            text.push_str(&format!(
-                "{name} {kind} {rows} {columns} {} {bytes}\n",
-                blob.len()
-            ));
+            text.push_str(&format!("{name} {kind} {rows} {columns} {} {bytes}\n", blob.len()));
             let at = blob.len();
             blob.resize(at + bytes as usize, 0);
             for (i, b) in blob[at..].iter_mut().enumerate() {
@@ -215,31 +209,31 @@ use impl_rterror::open_regular;
 use impl_rterror::zeroed;
 mod read_index_fn;
 #[allow(unused_imports)]
-pub(crate) use read_index_fn::read_index;
-#[allow(unused_imports)]
-pub(crate) use read_index_fn::read_dense;
+pub(crate) use read_index_fn::draft_vocab_path;
 #[allow(unused_imports)]
 pub(crate) use read_index_fn::expert_bank_bytes;
 #[allow(unused_imports)]
 pub(crate) use read_index_fn::expert_scales_finite;
 #[allow(unused_imports)]
-pub(crate) use read_index_fn::stream_experts;
-#[allow(unused_imports)]
-pub(crate) use read_index_fn::draft_vocab_path;
+use read_index_fn::observed_default_bytes;
 #[allow(unused_imports)]
 pub(crate) use read_index_fn::observed_draft_vocab_bytes;
 #[allow(unused_imports)]
 pub(crate) use read_index_fn::observed_draft_vocab_bytes_with;
 #[allow(unused_imports)]
-use read_index_fn::observed_default_bytes;
+use read_index_fn::read_default_draft_vocab;
+#[allow(unused_imports)]
+pub(crate) use read_index_fn::read_dense;
 #[allow(unused_imports)]
 pub(crate) use read_index_fn::read_draft_vocab;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(crate) use read_index_fn::read_draft_vocab_with;
 #[allow(unused_imports)]
+pub(crate) use read_index_fn::read_index;
+#[allow(unused_imports)]
 pub(crate) use read_index_fn::read_selected_draft_vocab;
 #[allow(unused_imports)]
-use read_index_fn::read_default_draft_vocab;
+pub(crate) use read_index_fn::stream_experts;
 #[allow(unused_imports)]
 pub(crate) use read_index_fn::validate_subset;

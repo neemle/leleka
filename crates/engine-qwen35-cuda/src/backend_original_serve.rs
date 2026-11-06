@@ -120,7 +120,7 @@ pub(super) struct ConfigFacts {
 }
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(super) use runner::{run, Run};
+pub(super) use runner::{Run, run};
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "backend_original_serve/runner.rs"]
@@ -133,10 +133,6 @@ mod tests;
 #[path = "backend_original_serve/impl_originalservemode.rs"]
 mod impl_originalservemode;
 #[allow(unused_imports)]
-pub(super) use impl_originalservemode::published_prefix_summary;
-#[allow(unused_imports)]
-use impl_originalservemode::ineligible;
-#[allow(unused_imports)]
 pub(super) use impl_originalservemode::choose;
 #[allow(unused_imports)]
 pub(super) use impl_originalservemode::context_fits;
@@ -146,3 +142,7 @@ pub(super) use impl_originalservemode::current_unsealed;
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 #[allow(unused_imports)]
 pub(super) use impl_originalservemode::current_unsealed;
+#[allow(unused_imports)]
+use impl_originalservemode::ineligible;
+#[allow(unused_imports)]
+pub(super) use impl_originalservemode::published_prefix_summary;

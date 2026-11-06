@@ -29,11 +29,7 @@ impl StepSampler {
         if prompt.is_empty() || prompt.iter().any(|&t| t as usize >= VOCABULARY) {
             return Err(Error::InvalidToken);
         }
-        Ok(Self {
-            params,
-            prompt: prompt.iter().map(|&t| t as i32).collect(),
-            generated: Vec::new(),
-        })
+        Ok(Self { params, prompt: prompt.iter().map(|&t| t as i32).collect(), generated: Vec::new() })
     }
 
     /// The fed token at `position` is the first whose logits are sampled (the last prompt
@@ -55,21 +51,14 @@ impl StepSampler {
         if position != self.fed_index() {
             return Err(Error::IdentityMismatch);
         }
-        let h = usize::try_from(self.params.penalty_last_n.max(0))
-            .map_err(|_| Error::Overflow)?
-            .min(PENALTY_WINDOW_CAP);
+        let h =
+            usize::try_from(self.params.penalty_last_n.max(0)).map_err(|_| Error::Overflow)?.min(PENALTY_WINDOW_CAP);
         let total = self.prompt.len() + self.generated.len();
         let take = h.min(total);
         let mut history = Vec::new();
-        history
-            .try_reserve_exact(take)
-            .map_err(|_| Error::InputAllocation)?;
+        history.try_reserve_exact(take).map_err(|_| Error::InputAllocation)?;
         for i in total - take..total {
-            history.push(if i < self.prompt.len() {
-                self.prompt[i]
-            } else {
-                self.generated[i - self.prompt.len()]
-            });
+            history.push(if i < self.prompt.len() { self.prompt[i] } else { self.generated[i - self.prompt.len()] });
         }
         let mut params = self.params;
         params.counter = position;
@@ -77,9 +66,7 @@ impl StepSampler {
         if token < 0 || token as usize >= VOCABULARY {
             return Err(Error::InvalidToken);
         }
-        self.generated
-            .try_reserve(1)
-            .map_err(|_| Error::InputAllocation)?;
+        self.generated.try_reserve(1).map_err(|_| Error::InputAllocation)?;
         self.generated.push(token);
         Ok(token as u32)
     }
@@ -90,13 +77,7 @@ mod tests {
     use super::*;
 
     fn sampled(seed: u64) -> SamplerParams {
-        SamplerParams {
-            top_k: 8,
-            top_p: 0.9,
-            temperature: 0.8,
-            seed,
-            ..SamplerParams::default()
-        }
+        SamplerParams { top_k: 8, top_p: 0.9, temperature: 0.8, seed, ..SamplerParams::default() }
     }
 
     fn logits(salt: usize) -> Vec<f32> {

@@ -8,10 +8,7 @@ fn archive_over(path: &Path, bytes: &[u8], sparse: Option<[u8; 32]>) -> Inherite
         archive: File::open(path).unwrap(),
         provenance: File::open(path).unwrap(),
         file_backed: sparse.is_none(),
-        sparse: sparse.map(|extents_sha256| SparseArchive {
-            extents_sha256,
-            extents: Vec::new(),
-        }),
+        sparse: sparse.map(|extents_sha256| SparseArchive { extents_sha256, extents: Vec::new() }),
     }
 }
 

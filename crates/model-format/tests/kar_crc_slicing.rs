@@ -30,9 +30,7 @@ fn scalar_integrity_stream(
         if n == 0 {
             break;
         }
-        let end = total
-            .checked_add(n as u64)
-            .ok_or(KarError::Range("KAR hash length overflow"))?;
+        let end = total.checked_add(n as u64).ok_or(KarError::Range("KAR hash length overflow"))?;
         digest.update(&buffer[..n]); // Metadata and padding belong to the SHA too.
         while let Some(section) = sections.get(index) {
             if section.offset >= end {
@@ -41,10 +39,7 @@ fn scalar_integrity_stream(
             let section_end = section.offset + section.bytes; // Checked above.
             let start = total.max(section.offset);
             let stop = end.min(section_end);
-            crc = scalar_step(
-                crc,
-                &buffer[(start - total) as usize..(stop - total) as usize],
-            );
+            crc = scalar_step(crc, &buffer[(start - total) as usize..(stop - total) as usize]);
             if stop != section_end {
                 break;
             }
@@ -101,30 +96,13 @@ fn compare_stream(
     fail_at: Option<usize>,
     expected: &str,
 ) {
-    let reader = || Counted {
-        bytes,
-        position: 0,
-        limit: chunk,
-        fail_at,
-        calls: 0,
-    };
+    let reader = || Counted { bytes, position: 0, limit: chunk, fail_at, calls: 0 };
     let mut old = reader();
-    let old_result = outcome(scalar_integrity_stream(
-        &mut old,
-        sections,
-        expected_bytes,
-        pin,
-        &mut vec![0; chunk],
-    ));
+    let old_result = outcome(scalar_integrity_stream(&mut old, sections, expected_bytes, pin, &mut vec![0; chunk]));
     assert_eq!(old_result, expected);
     let mut changed = reader();
-    let changed_result = outcome(verify_integrity_stream(
-        &mut changed,
-        sections,
-        expected_bytes,
-        pin,
-        &mut vec![0; chunk],
-    ));
+    let changed_result =
+        outcome(verify_integrity_stream(&mut changed, sections, expected_bytes, pin, &mut vec![0; chunk]));
     assert_eq!(changed_result, old_result);
     assert_eq!(changed.position, old.position);
     assert_eq!(changed.calls, old.calls);
@@ -228,15 +206,7 @@ fn original_first_crc_slicing_states_tails_splits_and_stream_precedence() {
         compare_stream(bytes, &overflow, 187, &pin, chunk, Some(0), range_failure);
         stream_comparisons += 15;
     }
-    compare_stream(
-        bytes,
-        &sections(),
-        187,
-        &pin,
-        0,
-        None,
-        "Range(\"KAR integrity buffer is empty\")",
-    );
+    compare_stream(bytes, &sections(), 187, &pin, 0, None, "Range(\"KAR integrity buffer is empty\")");
     stream_comparisons += 1;
     assert_eq!(comparisons, 163792);
     assert_eq!(stream_comparisons, 196);

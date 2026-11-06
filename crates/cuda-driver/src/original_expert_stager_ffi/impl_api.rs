@@ -6,15 +6,11 @@ use super::*;
 impl Api {
     pub(crate) fn record(&self, event: usize, stream: usize) -> Result<()> {
         // SAFETY: C ABI call with plain handle values; the event/stream are live handles owned by the caller (never dereferenced here).
-        check("cuEventRecord", unsafe {
-            (self.event_record)(event as Handle, stream as Handle)
-        })
+        check("cuEventRecord", unsafe { (self.event_record)(event as Handle, stream as Handle) })
     }
     pub(crate) fn wait(&self, stream: usize, event: usize) -> Result<()> {
         // SAFETY: C ABI call with plain handle values; the event/stream are live handles owned by the caller (never dereferenced here).
-        check("cuStreamWaitEvent", unsafe {
-            (self.stream_wait)(stream as Handle, event as Handle, 0)
-        })
+        check("cuStreamWaitEvent", unsafe { (self.stream_wait)(stream as Handle, event as Handle, 0) })
     }
     pub(crate) fn copy_slot(
         &self,
@@ -30,12 +26,7 @@ impl Api {
         // SAFETY: destination extent validated, `0 < bytes <= source.bytes`, `source.address != 0`: a slot buffer the stager keeps
         // (pinned: cuMemFreeHost'd, pageable: Vec dropped) only after the slot's recorded event was synchronized (`close_inner`).
         check("cuMemcpyHtoDAsync_v2", unsafe {
-            (self.copy)(
-                destination.0,
-                source.address as *const c_void,
-                bytes,
-                stream as Handle,
-            )
+            (self.copy)(destination.0, source.address as *const c_void, bytes, stream as Handle)
         })
     }
 
@@ -59,11 +50,7 @@ impl Api {
         fn symbol(l: Handle, n: &'static CStr) -> Result<Handle> {
             // SAFETY: live dlopen handle and a NUL-terminated static symbol name.
             let p = unsafe { libc::dlsym(l, n.as_ptr()) };
-            if p.is_null() {
-                Err(Error::MissingSymbol(n.to_str().unwrap_or("Stager symbol")))
-            } else {
-                Ok(p)
-            }
+            if p.is_null() { Err(Error::MissingSymbol(n.to_str().unwrap_or("Stager symbol"))) } else { Ok(p) }
         }
         macro_rules! sym {
             ($n:literal,$t:ty) => {
@@ -100,26 +87,15 @@ impl Api {
             if p.is_null() {
                 return Err(Error::InvalidDriverValue("cuMemHostAlloc"));
             }
-            return Ok(HostBuffer {
-                address: p as usize,
-                bytes,
-                pinned: true,
-                pageable: None,
-            });
+            return Ok(HostBuffer { address: p as usize, bytes, pinned: true, pageable: None });
         }
         // Original cudaHostAlloc-default refusal uses pageable fallback. Driver calls
         // have no runtime last-error slot to clear. All other event/copy errors remain fatal.
         let mut data = Vec::new();
-        data.try_reserve_exact(bytes)
-            .map_err(|_| Error::HostAllocation)?;
+        data.try_reserve_exact(bytes).map_err(|_| Error::HostAllocation)?;
         data.resize(bytes, 0);
         let address = data.as_mut_ptr() as usize;
-        Ok(HostBuffer {
-            address,
-            bytes,
-            pinned: false,
-            pageable: Some(data),
-        })
+        Ok(HostBuffer { address, bytes, pinned: false, pageable: Some(data) })
     }
     pub(crate) fn free_buffer(&self, buffer: &mut HostBuffer) -> Result<()> {
         if buffer.address == 0 {
@@ -128,9 +104,7 @@ impl Api {
         if buffer.pinned {
             // SAFETY: `address` is the base `cuMemHostAlloc` returned for this (`pinned`) buffer and is freed once (zeroed after).
             // Callers free only after every DMA from it completed (events synchronized) and the Context is entered.
-            check("cuMemFreeHost", unsafe {
-                (self.host_free)(buffer.address as Handle)
-            })?;
+            check("cuMemFreeHost", unsafe { (self.host_free)(buffer.address as Handle) })?;
         }
         buffer.address = 0;
         buffer.pageable.take();
@@ -140,11 +114,7 @@ impl Api {
         let mut p = std::ptr::null_mut();
         // SAFETY: valid out pointer; flags DISABLE_TIMING.
         check("cuEventCreate", unsafe { (self.event_create)(&mut p, 2) })?;
-        if p.is_null() {
-            Err(Error::InvalidDriverValue("cuEventCreate"))
-        } else {
-            Ok(p as usize)
-        }
+        if p.is_null() { Err(Error::InvalidDriverValue("cuEventCreate")) } else { Ok(p as usize) }
     }
     /// A timing event (LELEKA_PREFILL_COPY_STATS): the same as `event_create` with timestamps enabled.
     pub(crate) fn event_create_timing(&self) -> Result<usize> {
@@ -160,15 +130,11 @@ impl Api {
     }
     pub(crate) fn event_destroy(&self, event: usize) -> Result<()> {
         // SAFETY: event created by `event_create`, destroyed once by the owner after it was synchronized.
-        check("cuEventDestroy_v2", unsafe {
-            (self.event_destroy)(event as Handle)
-        })
+        check("cuEventDestroy_v2", unsafe { (self.event_destroy)(event as Handle) })
     }
     pub(crate) fn event_sync(&self, event: usize) -> Result<()> {
         // SAFETY: live event handle owned by the caller.
-        check("cuEventSynchronize", unsafe {
-            (self.event_sync)(event as Handle)
-        })
+        check("cuEventSynchronize", unsafe { (self.event_sync)(event as Handle) })
     }
     /// `cuEventQuery`: `Ok(true)` once complete, `Ok(false)` while pending (CUDA_ERROR_NOT_READY = 600).
     pub(crate) fn event_query(&self, event: usize) -> Result<bool> {
@@ -181,13 +147,7 @@ impl Api {
     }
     /// One H2D copy of `bytes` from a host address the caller retains (a page-locked bank range) into
     /// `destination` on `stream`.
-    pub(crate) fn copy_raw(
-        &self,
-        destination: BufferHandle,
-        source: usize,
-        bytes: usize,
-        stream: usize,
-    ) -> Result<()> {
+    pub(crate) fn copy_raw(&self, destination: BufferHandle, source: usize, bytes: usize, stream: usize) -> Result<()> {
         destination.validate_extent(bytes)?;
         if bytes == 0 || source == 0 {
             return Err(Error::InvalidSize);
@@ -203,19 +163,13 @@ impl Api {
     }
     pub(crate) fn worker_enter(&self, context: usize) -> Result<()> {
         // SAFETY: `context` is the live CUcontext token of the actor's Context; popped again by `worker_leave` on the same thread.
-        check("cuCtxPushCurrent_v2", unsafe {
-            (self.push)(context as Handle)
-        })
+        check("cuCtxPushCurrent_v2", unsafe { (self.push)(context as Handle) })
     }
     pub(crate) fn worker_leave(&self, context: usize) -> Result<()> {
         let mut p = std::ptr::null_mut();
         // SAFETY: valid out pointer.
         check("cuCtxPopCurrent_v2", unsafe { (self.pop)(&mut p) })?;
-        if p as usize == context {
-            Ok(())
-        } else {
-            Err(Error::UnexpectedContext)
-        }
+        if p as usize == context { Ok(()) } else { Err(Error::UnexpectedContext) }
     }
     pub(crate) fn issue(
         &self,
@@ -231,16 +185,9 @@ impl Api {
         }
         // SAFETY: as `copy_slot`: validated destination extent; `source` is a slot buffer owned by the stager until its event (recorded below) completed.
         check("cuMemcpyHtoDAsync_v2", unsafe {
-            (self.copy)(
-                destination.0,
-                source.address as *const c_void,
-                bytes,
-                stream as Handle,
-            )
+            (self.copy)(destination.0, source.address as *const c_void, bytes, stream as Handle)
         })?;
         // SAFETY: C ABI call with plain handle values; the event/stream are live handles owned by the caller (never dereferenced here).
-        check("cuEventRecord", unsafe {
-            (self.event_record)(event as Handle, stream as Handle)
-        })
+        check("cuEventRecord", unsafe { (self.event_record)(event as Handle, stream as Handle) })
     }
 }

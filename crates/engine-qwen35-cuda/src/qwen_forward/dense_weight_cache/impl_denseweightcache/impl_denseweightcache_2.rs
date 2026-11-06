@@ -3,29 +3,18 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> DenseWeightCache<'ctx> {
     pub(crate) fn new(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<Self> {
         Self::new_with_selected(binding, context, false)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(crate) fn new_qsa_selected(
-        binding: &ModelBinding,
-        context: &'ctx Context<'ctx>,
-    ) -> Result<Self> {
+    pub(crate) fn new_qsa_selected(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<Self> {
         Self::new_with_selected(binding, context, true)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(crate) fn new_qsa_selected_router(
-        binding: &ModelBinding,
-        context: &'ctx Context<'ctx>,
-    ) -> Result<Self> {
+    pub(crate) fn new_qsa_selected_router(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<Self> {
         let mut result = Self::new_qsa_selected(binding, context)?;
-        match RouterScratch::new(
-            result.binding.clone(),
-            context,
-            result.mirror_failed.clone(),
-        ) {
+        match RouterScratch::new(result.binding.clone(), context, result.mirror_failed.clone()) {
             Ok(slot) => result.router_scratch = Some(RefCell::new(slot)),
             Err(primary) => {
                 let _ = result.close();
@@ -57,11 +46,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         context: &'ctx Context<'ctx>,
     ) -> Result<Self> {
         let mut result = Self::new_qsa_selected_router_gr_batch(binding, context)?;
-        match QkScratch::new(
-            result.binding.clone(),
-            context,
-            result.mirror_failed.clone(),
-        ) {
+        match QkScratch::new(result.binding.clone(), context, result.mirror_failed.clone()) {
             Ok(slot) => result.gdn_qk_workspace = Some(Rc::new(slot)),
             Err(primary) => {
                 let _ = result.close();
@@ -76,18 +61,22 @@ impl<'ctx> DenseWeightCache<'ctx> {
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
     ) -> Result<Self> {
-        Self::new_attention_capacity(binding,context,64)
+        Self::new_attention_capacity(binding, context, 64)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(in super::super) fn new_attention_capacity(binding:&ModelBinding,context:&'ctx Context<'ctx>,capacity:usize)->Result<Self> {
-        if !(1..=8192).contains(&capacity) {return Err(Error::InvalidDimension);}
+    pub(in super::super) fn new_attention_capacity(
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        capacity: usize,
+    ) -> Result<Self> {
+        if !(1..=8192).contains(&capacity) {
+            return Err(Error::InvalidDimension);
+        }
         let mut result = Self::new_qsa_selected_router_gr_batch_qk(binding, context)?;
-        result.native_prompt_capacity=capacity;
-        match QsaAttentionScratch::new_experimental(binding, context, result.mirror_failed.clone())
-        {
+        result.native_prompt_capacity = capacity;
+        match QsaAttentionScratch::new_experimental(binding, context, result.mirror_failed.clone()) {
             Ok(slot) => {
-                if slot.allocated_bytes() != super::super::super::qsa_attention::attention_scratch::SCRATCH_BYTES
-                {
+                if slot.allocated_bytes() != super::super::super::qsa_attention::attention_scratch::SCRATCH_BYTES {
                     let _ = slot.close();
                     let _ = result.close();
                     return Err(Error::InvalidDimension);
@@ -122,7 +111,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
         // Original selected mode17 profile has STRATA_PREFILL_BF16X2 absent.
         // HighOnly is explicit. Hi+Lo is a separately qualified load profile.
-        match if capacity==64 {context.ple_batch_queue(leleka_cuda_driver::PleBf16Mode::HighOnly)}else{context.ple_batch_queue_for_prompt(leleka_cuda_driver::PleBf16Mode::HighOnly,capacity)} {
+        match if capacity == 64 {
+            context.ple_batch_queue(leleka_cuda_driver::PleBf16Mode::HighOnly)
+        } else {
+            context.ple_batch_queue_for_prompt(leleka_cuda_driver::PleBf16Mode::HighOnly, capacity)
+        } {
             Ok(queue) => result.ple_batch_queue = Some(RefCell::new(queue)),
             Err(error) => {
                 let primary = driver_error(error);
@@ -130,14 +123,29 @@ impl<'ctx> DenseWeightCache<'ctx> {
                 return Err(primary);
             }
         }
-        match if capacity==64 {super::super::super::gdn::prefill_batch::GdnBatchResources::new(context,super::super::super::gdn::prefill_batch::Bf16Profile::HighOnly)}else{super::super::super::gdn::prefill_batch::GdnBatchResources::new_for_prompt(context,super::super::super::gdn::prefill_batch::Bf16Profile::HighOnly,capacity)} {
+        match if capacity == 64 {
+            super::super::super::gdn::prefill_batch::GdnBatchResources::new(
+                context,
+                super::super::super::gdn::prefill_batch::Bf16Profile::HighOnly,
+            )
+        } else {
+            super::super::super::gdn::prefill_batch::GdnBatchResources::new_for_prompt(
+                context,
+                super::super::super::gdn::prefill_batch::Bf16Profile::HighOnly,
+                capacity,
+            )
+        } {
             Ok(resources) => result.gdn_batch_resources = Some(RefCell::new(resources)),
             Err(primary) => {
                 let _ = result.close();
                 return Err(primary);
             }
         }
-        match if capacity==64 {context.qsa_native_batch_workspace(leleka_cuda_driver::QsaNativePacking::HighOnly)}else{context.qsa_native_batch_workspace_for_prompt(leleka_cuda_driver::QsaNativePacking::HighOnly,capacity)} {
+        match if capacity == 64 {
+            context.qsa_native_batch_workspace(leleka_cuda_driver::QsaNativePacking::HighOnly)
+        } else {
+            context.qsa_native_batch_workspace_for_prompt(leleka_cuda_driver::QsaNativePacking::HighOnly, capacity)
+        } {
             Ok(owner) => result.qsa_native_workspace = Some(RefCell::new(owner)),
             Err(error) => {
                 let primary = driver_error(error);
@@ -145,7 +153,15 @@ impl<'ctx> DenseWeightCache<'ctx> {
                 return Err(primary);
             }
         }
-        match if capacity==64 {super::super::super::qsa_native_resources::NativeQsaResources::new(context,result.mirror_failed.clone())}else{super::super::super::qsa_native_resources::NativeQsaResources::new_for_prompt(context,result.mirror_failed.clone(),capacity)} {
+        match if capacity == 64 {
+            super::super::super::qsa_native_resources::NativeQsaResources::new(context, result.mirror_failed.clone())
+        } else {
+            super::super::super::qsa_native_resources::NativeQsaResources::new_for_prompt(
+                context,
+                result.mirror_failed.clone(),
+                capacity,
+            )
+        } {
             Ok(owner) => result.native_qsa = Some(RefCell::new(owner)),
             Err(primary) => {
                 let _ = result.close();
@@ -173,9 +189,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
     ) -> Result<std::cell::RefMut<'_, super::super::super::qsa_native_resources::NativeQsaResources<'ctx>>> {
         self.retained_context(binding, context)?;
         let resource = self.native_qsa.as_ref().ok_or(Error::IdentityMismatch)?;
-        let owner = resource
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)?;
+        let owner = resource.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         owner.validate(context)?;
         Ok(owner)
     }
@@ -202,22 +216,14 @@ impl<'ctx> DenseWeightCache<'ctx> {
     }
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn test_retained_scratch_witness(&self) -> Result<(usize, u64)> {
-        let qk = self
-            .gdn_qk_workspace
-            .as_ref()
-            .ok_or(Error::IdentityMismatch)?
-            .test_slot_bytes()?;
+        let qk = self.gdn_qk_workspace.as_ref().ok_or(Error::IdentityMismatch)?.test_slot_bytes()?;
         let qsa = self
             .qsa_attention_workspace
             .as_ref()
             .ok_or(Error::IdentityMismatch)?
             .try_borrow()
             .map_err(|_| Error::IdentityMismatch)?;
-        Ok((
-            qk.checked_add(qsa.allocated_bytes())
-                .ok_or(Error::Overflow)?,
-            qsa.completed_rows(),
-        ))
+        Ok((qk.checked_add(qsa.allocated_bytes()).ok_or(Error::Overflow)?, qsa.completed_rows()))
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn new_qsa_selected_router_gr_batch_qk_attention_mtp_journal(

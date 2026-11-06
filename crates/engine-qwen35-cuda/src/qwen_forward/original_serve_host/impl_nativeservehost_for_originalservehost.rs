@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
     type TargetCheckpoint = LedgerCheckpoint;
     type DraftCheckpoint = OriginalDraftCheckpoint;
@@ -54,7 +53,13 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         let ple_span = profile::span("window.ple");
         let ple = if self.session.original_ple_required() {
             let predecessors = self.session.original_predecessors()?;
-            Some(InputStage::original_window_ple(self.binding, self.kar.as_deref_mut(), self.context, predecessors, inputs)?)
+            Some(InputStage::original_window_ple(
+                self.binding,
+                self.kar.as_deref_mut(),
+                self.context,
+                predecessors,
+                inputs,
+            )?)
         } else {
             None
         };
@@ -81,28 +86,31 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
                 history_span.stop();
                 let _p = profile::span("window.verifier");
                 let verifier_clock = super::super::original_serve_pool::window_trace::now();
-                let ran = verifier
-                    .run(inputs, first, ple.as_deref(), sampling, |rows, sink, copy| {
-                        let group_clock = super::super::original_serve_pool::window_trace::now();
-                        let ran = pool.run_group(rows, sink, copy).map_err(|error| {
-                            pool_error = Some(error);
-                            leleka_cuda_driver::Error::InvalidDriverValue("Original serve expert pool refused a layer group")
-                        });
-                        if let Some(c) = group_clock {
-                            super::super::original_serve_pool::window_trace::add(super::super::original_serve_pool::window_trace::POOL, c.elapsed().as_secs_f64() * 1e3);
-                        }
-                        ran
+                let ran = verifier.run(inputs, first, ple.as_deref(), sampling, |rows, sink, copy| {
+                    let group_clock = super::super::original_serve_pool::window_trace::now();
+                    let ran = pool.run_group(rows, sink, copy).map_err(|error| {
+                        pool_error = Some(error);
+                        leleka_cuda_driver::Error::InvalidDriverValue(
+                            "Original serve expert pool refused a layer group",
+                        )
                     });
+                    if let Some(c) = group_clock {
+                        super::super::original_serve_pool::window_trace::add(
+                            super::super::original_serve_pool::window_trace::POOL,
+                            c.elapsed().as_secs_f64() * 1e3,
+                        );
+                    }
+                    ran
+                });
                 if let Some(c) = verifier_clock {
                     verifier_ms = c.elapsed().as_secs_f64() * 1e3;
                 }
-                ran
-                    .map_err(|error| {
-                        let failure = ServeFailure::from(error);
-                        let class = failure.error;
-                        driver_failure = Some(failure);
-                        class
-                    })
+                ran.map_err(|error| {
+                    let failure = ServeFailure::from(error);
+                    let class = failure.error;
+                    driver_failure = Some(failure);
+                    class
+                })
             },
         );
         if let (Some(c), Some(ple_ms)) = (window_clock, ple_ms) {
@@ -140,7 +148,12 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         self.ledger.commit_enqueued(keep)
     }
 
-    fn publish_committed<R>(&mut self, verifier: &mut OriginalVerifier<'ctx, R>, position: i64, committed: &[i32]) -> Result<()>
+    fn publish_committed<R>(
+        &mut self,
+        verifier: &mut OriginalVerifier<'ctx, R>,
+        position: i64,
+        committed: &[i32],
+    ) -> Result<()>
     where
         R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>,
     {
@@ -151,7 +164,8 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         let mut next: [Option<_>; 48] = std::array::from_fn(|_| None);
         {
             let p = profile::span("publish.workspace");
-            let mut workspace = self.dense.native_batch_workspace(self.binding, self.context)?.ok_or(Error::IdentityMismatch)?;
+            let mut workspace =
+                self.dense.native_batch_workspace(self.binding, self.context)?.ok_or(Error::IdentityMismatch)?;
             drop(p);
             // The twelve index checkpoints in one batch after the commit event (one stream drain, pooled buffers),
             // or one by one with a context synchronize each (LELEKA_SERVE_PUBLISH=serial, the earlier path).
@@ -246,7 +260,8 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         )?;
         drop(p);
         let _p = profile::span("draft.drafter");
-        let drafted = self.executor.draft_committed_mtp(self.binding, self.session, self.draft, receipt, min_p, self.policy)?;
+        let drafted =
+            self.executor.draft_committed_mtp(self.binding, self.session, self.draft, receipt, min_p, self.policy)?;
         let first_cell = i64::try_from(drafted.first_position()).map_err(|_| Error::Overflow)?
             + i64::try_from(drafted.accepted_row()).map_err(|_| Error::Overflow)?;
         Ok(DraftCompletion {
@@ -293,7 +308,8 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
     }
     fn finish_draft(&mut self) -> Result<DraftCompletion> {
         let launched = self.launched.take().ok_or(Error::IdentityMismatch)?;
-        let drafted = self.executor.finish_committing_mtp(self.binding, self.session, self.draft, launched, self.policy)?;
+        let drafted =
+            self.executor.finish_committing_mtp(self.binding, self.session, self.draft, launched, self.policy)?;
         let first_cell = i64::try_from(drafted.first_position()).map_err(|_| Error::Overflow)?
             + i64::try_from(drafted.accepted_row()).map_err(|_| Error::Overflow)?;
         Ok(DraftCompletion {

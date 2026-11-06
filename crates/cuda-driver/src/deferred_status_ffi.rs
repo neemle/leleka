@@ -148,13 +148,21 @@ impl Api {
         // SAFETY: validated extent of a live allocation of the current context; stream handle of the same context.
         check("cuMemsetD8Async", unsafe { (self.memset)(buffer.0, 0, bytes, stream as Handle) })
     }
-    pub(crate) fn read_async(&self, host: &HostBuffer, source: BufferHandle, bytes: usize, stream: usize) -> Result<()> {
+    pub(crate) fn read_async(
+        &self,
+        host: &HostBuffer,
+        source: BufferHandle,
+        bytes: usize,
+        stream: usize,
+    ) -> Result<()> {
         if bytes == 0 || bytes > host.bytes {
             return Err(Error::InvalidSize);
         }
         source.validate_extent(bytes)?;
         // SAFETY: pinned destination of at least `bytes`, validated device extent, same-context stream; the caller keeps both
         // alive and does not read or reuse the host buffer before the event recorded after this copy has completed.
-        check("cuMemcpyDtoHAsync_v2", unsafe { (self.dtoh)(host.address as *mut c_void, source.0, bytes, stream as Handle) })
+        check("cuMemcpyDtoHAsync_v2", unsafe {
+            (self.dtoh)(host.address as *mut c_void, source.0, bytes, stream as Handle)
+        })
     }
 }

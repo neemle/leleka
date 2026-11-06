@@ -30,10 +30,7 @@ fn the_combine_only_program_starts_at_the_last_status_slot() {
     let mut statuses = [0u32; SLOTS];
     assert_eq!(decode_statuses(&bytes(&statuses), SLOTS).unwrap(), None);
     statuses[MoeBatchStage::Bo.slot()] = 1;
-    assert_eq!(
-        decode_statuses(&bytes(&statuses), SLOTS).unwrap(),
-        Some(MoeBatchStage::Bo)
-    );
+    assert_eq!(decode_statuses(&bytes(&statuses), SLOTS).unwrap(), Some(MoeBatchStage::Bo));
     // A stray bit in a slot the combine-only program never scans would also be 1 and so reported as that
     // stage; the zero kernel clears every slot first, so this cannot happen without a driver fault.
     statuses[MoeBatchStage::Bo.slot()] = 0;
@@ -51,16 +48,7 @@ fn program_has_one_fixed_order_and_combine_is_the_only_tail() {
     }
     assert_eq!(
         seen,
-        [
-            Step::Images,
-            Step::Router,
-            Step::Gate,
-            Step::Up,
-            Step::Swiglu,
-            Step::Down,
-            Step::Scalar,
-            Step::Combine
-        ]
+        [Step::Images, Step::Router, Step::Gate, Step::Up, Step::Swiglu, Step::Down, Step::Scalar, Step::Combine]
     );
     assert_eq!(Step::Done.next(), Step::Done);
 }
@@ -71,38 +59,20 @@ fn earliest_status_in_program_order_is_the_refusal() {
     assert_eq!(decode_statuses(&bytes(&words), SLOTS).unwrap(), None);
     words[MoeBatchStage::Shared.slot()] = 1;
     words[MoeBatchStage::Bo.slot()] = 1;
-    assert_eq!(
-        decode_statuses(&bytes(&words), SLOTS).unwrap(),
-        Some(MoeBatchStage::Shared)
-    );
+    assert_eq!(decode_statuses(&bytes(&words), SLOTS).unwrap(), Some(MoeBatchStage::Shared));
     words[MoeBatchStage::Logits.slot()] = 1;
-    assert_eq!(
-        decode_statuses(&bytes(&words), SLOTS).unwrap(),
-        Some(MoeBatchStage::Logits)
-    );
+    assert_eq!(decode_statuses(&bytes(&words), SLOTS).unwrap(), Some(MoeBatchStage::Logits));
 }
 
 #[test]
 fn unused_slots_and_non_boolean_words_are_driver_witness_errors() {
     let mut words = [0u32; SLOTS];
     words[MoeBatchStage::Sg.slot()] = 1;
-    assert!(matches!(
-        decode_statuses(&bytes(&words), MoeBatchStage::Sg.slot()),
-        Err(Error::InvalidDriverValue(_))
-    ));
+    assert!(matches!(decode_statuses(&bytes(&words), MoeBatchStage::Sg.slot()), Err(Error::InvalidDriverValue(_))));
     words[MoeBatchStage::Sg.slot()] = 2;
-    assert!(matches!(
-        decode_statuses(&bytes(&words), SLOTS),
-        Err(Error::InvalidDriverValue(_))
-    ));
-    assert!(matches!(
-        decode_statuses(&bytes(&words)[..STATUS_BYTES - 4], SLOTS),
-        Err(Error::InvalidQwenShape)
-    ));
-    assert!(matches!(
-        decode_statuses(&bytes(&[0; SLOTS]), SLOTS + 1),
-        Err(Error::InvalidQwenShape)
-    ));
+    assert!(matches!(decode_statuses(&bytes(&words), SLOTS), Err(Error::InvalidDriverValue(_))));
+    assert!(matches!(decode_statuses(&bytes(&words)[..STATUS_BYTES - 4], SLOTS), Err(Error::InvalidQwenShape)));
+    assert!(matches!(decode_statuses(&bytes(&[0; SLOTS]), SLOTS + 1), Err(Error::InvalidQwenShape)));
 }
 
 #[test]
@@ -110,10 +80,7 @@ fn kernel_table_is_closed_and_dequantizers_are_indexed_by_format() {
     for (index, kernel) in MOE_KERNELS.into_iter().enumerate() {
         assert_eq!(kernel.index(), index);
     }
-    let mut entries: Vec<_> = MOE_KERNELS
-        .into_iter()
-        .map(|k| k.entry().to_owned())
-        .collect();
+    let mut entries: Vec<_> = MOE_KERNELS.into_iter().map(|k| k.entry().to_owned()).collect();
     entries.sort();
     entries.dedup();
     assert_eq!(entries.len(), MOE_KERNELS.len());
@@ -133,10 +100,7 @@ fn kernel_table_is_closed_and_dequantizers_are_indexed_by_format() {
     assert_eq!(GdnNativeFormat::Q5K.matrix_bytes(FF, N).unwrap(), 1_126_400);
     assert_eq!(GdnNativeFormat::Q6K.matrix_bytes(FF, N).unwrap(), 1_344_000);
     assert_eq!(GdnNativeFormat::Iq4Xs.matrix_bytes(FF, N).unwrap(), 870_400);
-    assert_eq!(
-        GdnNativeFormat::Q8_0.matrix_bytes(N, FF).unwrap(),
-        1_740_800
-    );
+    assert_eq!(GdnNativeFormat::Q8_0.matrix_bytes(N, FF).unwrap(), 1_740_800);
     assert_eq!(GdnNativeFormat::Iq4Nl.matrix_bytes(N, FF).unwrap(), 921_600);
 }
 
@@ -154,10 +118,7 @@ fn combine_row_map_must_be_a_permutation_of_the_routed_rows() {
     let mut negative = identity.clone();
     negative[0] = -1;
     for bad in [duplicate, high, negative, identity[..29].to_vec()] {
-        assert!(matches!(
-            check_slot_map(&bad, 3),
-            Err(Error::InvalidQwenShape)
-        ));
+        assert!(matches!(check_slot_map(&bad, 3), Err(Error::InvalidQwenShape)));
     }
     assert_eq!(SLOT_BYTES, 2560);
 }
@@ -180,14 +141,8 @@ fn bindings_refuse_overlap_and_rebinding_to_a_different_range() {
     bindings.bind(Role::Logits, a, 0x1000).unwrap();
     bindings.bind(Role::Ids, b, 0x1000).unwrap();
     bindings.bind(Role::Logits, a, 0x1000).unwrap();
-    assert!(matches!(
-        bindings.bind(Role::Logits, b, 0x1000),
-        Err(Error::InvalidQwenShape)
-    ));
-    assert!(matches!(
-        bindings.bind(Role::Weights, overlapping, 0x100),
-        Err(Error::OutputAliasesInput)
-    ));
+    assert!(matches!(bindings.bind(Role::Logits, b, 0x1000), Err(Error::InvalidQwenShape)));
+    assert!(matches!(bindings.bind(Role::Weights, overlapping, 0x100), Err(Error::OutputAliasesInput)));
     assert!(bindings.get(Role::Weights).is_err());
     assert!(bindings.get(Role::Ids).unwrap() == (b, 0x1000));
 }
@@ -195,10 +150,7 @@ fn bindings_refuse_overlap_and_rebinding_to_a_different_range() {
 #[test]
 fn unpinned_artifact_fails_closed_and_pins_check_length_and_digest() {
     static GOOD: &[u8] = b".version 8.0\n\0";
-    assert!(matches!(
-        pinned(GOOD, 0, [0; 32]),
-        Err(Error::InvalidDriverValue(_))
-    ));
+    assert!(matches!(pinned(GOOD, 0, [0; 32]), Err(Error::InvalidDriverValue(_))));
     let digest = crate::qwen_ffi::sha256(&GOOD[..GOOD.len() - 1]);
     assert!(pinned(GOOD, GOOD.len() - 1, digest).is_ok());
     assert!(pinned(GOOD, GOOD.len() - 2, digest).is_err());

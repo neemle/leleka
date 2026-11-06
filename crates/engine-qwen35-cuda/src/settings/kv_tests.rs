@@ -26,33 +26,16 @@ fn the_prefill_switches_are_on_unless_exactly_zero() {
 #[test]
 fn the_stream_threshold_is_a_trimmed_usize_with_a_default() {
     assert_eq!(kv(&[]).prefill_stream_min, 4096);
-    for (value, want) in [
-        ("2048", 2048),
-        (" 8192 ", 8192),
-        ("0", 0),
-        ("-1", 4096),
-        ("x", 4096),
-        ("", 4096),
-        ("1.5", 4096),
-    ] {
-        assert_eq!(
-            kv(&[("STRATA_PREFILL_STREAM_MIN", value)]).prefill_stream_min,
-            want,
-            "{value:?}"
-        );
+    for (value, want) in
+        [("2048", 2048), (" 8192 ", 8192), ("0", 0), ("-1", 4096), ("x", 4096), ("", 4096), ("1.5", 4096)]
+    {
+        assert_eq!(kv(&[("STRATA_PREFILL_STREAM_MIN", value)]).prefill_stream_min, want, "{value:?}");
     }
 }
 
 #[test]
 fn dense_slab_is_packed_unless_zero_or_off() {
-    let spellings = [
-        ("0", false),
-        ("off", false),
-        ("1", true),
-        ("on", true),
-        ("OFF", true),
-        ("", true),
-    ];
+    let spellings = [("0", false), ("off", false), ("1", true), ("on", true), ("OFF", true), ("", true)];
     rows("LELEKA_DENSE_SLAB", |k| k.dense_slab, true, &spellings);
 }
 
@@ -70,12 +53,7 @@ fn the_prompt_embedding_alias_spellings_are_exact() {
         ("2", false),
         (" 1", false),
     ];
-    rows(
-        "LELEKA_PROMPT_EMBED_ALIAS",
-        |k| k.prompt_embed_alias,
-        false,
-        &spellings,
-    );
+    rows("LELEKA_PROMPT_EMBED_ALIAS", |k| k.prompt_embed_alias, false, &spellings);
 }
 
 #[test]
@@ -91,12 +69,7 @@ fn the_legacy_footprint_spellings_are_trimmed() {
         ("off", false),
         ("ON", false),
     ];
-    rows(
-        "LELEKA_FOOTPRINT_LEGACY",
-        |k| k.footprint_legacy,
-        false,
-        &spellings,
-    );
+    rows("LELEKA_FOOTPRINT_LEGACY", |k| k.footprint_legacy, false, &spellings);
 }
 
 #[test]
@@ -117,29 +90,14 @@ fn the_ple_read_ahead_follows_a_word_or_the_platform() {
 #[test]
 fn the_prefix_retention_is_a_trimmed_u64() {
     assert_eq!(kv(&[]).prefix_retention_s, None);
-    for (value, want) in [
-        ("3600", Some(3600)),
-        (" 60 ", Some(60)),
-        ("0", Some(0)),
-        ("-1", None),
-        ("1.5", None),
-        ("x", None),
-        ("", None),
-    ] {
-        assert_eq!(
-            kv(&[("LELEKA_PREFIX_RETENTION_S", value)]).prefix_retention_s,
-            want,
-            "{value:?}"
-        );
+    for (value, want) in
+        [("3600", Some(3600)), (" 60 ", Some(60)), ("0", Some(0)), ("-1", None), ("1.5", None), ("x", None), ("", None)]
+    {
+        assert_eq!(kv(&[("LELEKA_PREFIX_RETENTION_S", value)]).prefix_retention_s, want, "{value:?}");
     }
 }
 
 #[test]
 fn the_checkpoint_reread_switch_is_set_ness() {
-    rows(
-        "STRATA_CKPT_REREAD",
-        |k| k.ckpt_reread,
-        false,
-        &[("1", true), ("0", true), ("", true)],
-    );
+    rows("STRATA_CKPT_REREAD", |k| k.ckpt_reread, false, &[("1", true), ("0", true), ("", true)]);
 }

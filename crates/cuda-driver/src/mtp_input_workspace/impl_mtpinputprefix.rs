@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'lease, 'ctx> MtpInputPrefix<'lease, 'ctx> {
     pub(super) fn weight(&self, weight: &DeviceBuffer<'_>, bytes: usize) -> Result<ffi::BufferHandle> {
         let owned = self.workspace.handles()?;
@@ -42,12 +41,7 @@ impl<'lease, 'ctx> MtpInputPrefix<'lease, 'ctx> {
         self.workspace.handles()?[8].checked_subspan(52, index * 4, 4)
     }
     pub(super) fn finite(&mut self, source: ffi::BufferHandle, words: u32, index: usize) -> Result<()> {
-        let function = self
-            .workspace
-            .kernels
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .guard[1];
+        let function = self.workspace.kernels.as_ref().ok_or(Error::ContextPoisoned)?.guard[1];
         let status = self.status(index)?;
         self.commands.push(Command::Guard(
             function,
@@ -75,11 +69,7 @@ impl<'lease, 'ctx> MtpInputPrefix<'lease, 'ctx> {
                     in_place: false,
                 },
             )?;
-            let f = workspace
-                .kernels
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .qwen[0];
+            let f = workspace.kernels.as_ref().ok_or(Error::ContextPoisoned)?.qwen[0];
             self.commands.push(Command::Qwen(
                 f,
                 operation,
@@ -105,18 +95,10 @@ impl<'lease, 'ctx> MtpInputPrefix<'lease, 'ctx> {
             rows: 2560,
             columns: 2560,
         })?;
-        projection_ranges(
-            ProjectionKind::Dense(DenseFormat::Q8_0),
-            &shape,
-            [w, source, output],
-        )?;
+        projection_ranges(ProjectionKind::Dense(DenseFormat::Q8_0), &shape, [w, source, output])?;
         let handles = self.workspace.handles()?;
         let status = self.status(quant_index)?;
-        let kernels = self
-            .workspace
-            .kernels
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?;
+        let kernels = self.workspace.kernels.as_ref().ok_or(Error::ContextPoisoned)?;
         self.commands.push(Command::Quant(
             kernels.quant,
             shape.quant_grid,
@@ -159,11 +141,7 @@ impl<'lease, 'ctx> MtpInputPrefix<'lease, 'ctx> {
                     in_place: false,
                 },
             )?;
-            let f = workspace
-                .kernels
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .qwen[1];
+            let f = workspace.kernels.as_ref().ok_or(Error::ContextPoisoned)?.qwen[1];
             self.commands.push(Command::Qwen(
                 f,
                 operation,
@@ -209,11 +187,7 @@ impl<'lease, 'ctx> MtpInputPrefix<'lease, 'ctx> {
             self.ready(7)?;
             let workspace = &*self.workspace;
             let operation = OPERATIONS[2];
-            let buffers = [
-                workspace.buffer(5)?,
-                workspace.buffer(3)?,
-                workspace.buffer(6)?,
-            ];
+            let buffers = [workspace.buffer(5)?, workspace.buffer(3)?, workspace.buffer(6)?];
             let (_, layout, handles) = admission(
                 workspace.context,
                 &buffers,
@@ -225,11 +199,7 @@ impl<'lease, 'ctx> MtpInputPrefix<'lease, 'ctx> {
                     in_place: false,
                 },
             )?;
-            let f = workspace
-                .kernels
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .qwen[2];
+            let f = workspace.kernels.as_ref().ok_or(Error::ContextPoisoned)?.qwen[2];
             self.commands.push(Command::Qwen(
                 f,
                 operation,
@@ -258,28 +228,17 @@ impl<'lease, 'ctx> MtpInputPrefix<'lease, 'ctx> {
     }
     pub(super) fn drain(mut self, final_output: bool) -> Result<Drained<'lease, 'ctx>> {
         let handles = self.workspace.handles()?;
-        let generation = self
-            .workspace
-            .generation
-            .checked_add(1)
-            .ok_or(Error::InvalidQwenShape)?;
+        let generation = self.workspace.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
         let mut statuses = staging(52)?;
         let write_final = final_output && self.checks == 13;
         let mut final_staging = staging(if write_final { 40960 } else { 0 })?;
         let mut values = Vec::new();
-        values
-            .try_reserve_exact(if write_final { 10240 } else { 0 })
-            .map_err(|_| Error::HostAllocation)?;
+        values.try_reserve_exact(if write_final { 10240 } else { 0 }).map_err(|_| Error::HostAllocation)?;
         if write_final {
             values.resize(10240, 0.0);
         }
         if !self.commands.is_empty() {
-            let f = self
-                .workspace
-                .kernels
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .guard[0];
+            let f = self.workspace.kernels.as_ref().ok_or(Error::ContextPoisoned)?.guard[0];
             let mut reset = ffi::MmqResidentArguments::zero(handles[8], 13);
             let context = self.workspace.context;
             let guard = context.enter().inspect_err(|_| {
@@ -322,17 +281,12 @@ impl<'lease, 'ctx> MtpInputPrefix<'lease, 'ctx> {
                     values,
                     self.weights,
                 ));
-                return combine(combine(operation, sync), pop)
-                    .map(|()| unreachable!("uncertain MTP input drain"));
+                return combine(combine(operation, sync), pop).map(|()| unreachable!("uncertain MTP input drain"));
             }
             combine(combine(operation, sync), pop)?;
         }
         let mut decoded = [0u32; 13];
-        for (i, (out, bytes)) in decoded
-            .iter_mut()
-            .zip(statuses.as_chunks::<4>().0)
-            .enumerate()
-        {
+        for (i, (out, bytes)) in decoded.iter_mut().zip(statuses.as_chunks::<4>().0).enumerate() {
             *out = u32::from_le_bytes(*bytes);
             let allowed = if QUANT.contains(&i) { 3 } else { 1 };
             if *out & !allowed != 0 || (i >= self.checks && *out != 0) {
@@ -341,21 +295,12 @@ impl<'lease, 'ctx> MtpInputPrefix<'lease, 'ctx> {
                 return Err(Error::InvalidDriverValue("MTP input numeric witness"));
             }
         }
-        let refusal = decoded
-            .iter()
-            .take(self.checks)
-            .enumerate()
-            .find(|(_, s)| **s != 0)
-            .map(|(i, _)| {
-                (
-                    if QUANT.contains(&i) {
-                        MtpInputRefusal::InvalidQ8Activation
-                    } else {
-                        MtpInputRefusal::NonFinite
-                    },
-                    STAGES[i],
-                )
-            });
+        let refusal = decoded.iter().take(self.checks).enumerate().find(|(_, s)| **s != 0).map(|(i, _)| {
+            (
+                if QUANT.contains(&i) { MtpInputRefusal::InvalidQ8Activation } else { MtpInputRefusal::NonFinite },
+                STAGES[i],
+            )
+        });
         for (out, bytes) in values.iter_mut().zip(final_staging.as_chunks::<4>().0) {
             *out = f32::from_le_bytes(*bytes);
         }

@@ -15,11 +15,7 @@ pub const ENDOFTEXT_TOKEN: i32 = 248_044;
 /// The stop set of a request on the Original serve path: generate.cpp's `eos_ids` ({248044, 248046}) plus the model's own EOS id.
 pub fn original_stop_tokens(eos: u32) -> Vec<i32> {
     let eos = eos as i32;
-    if eos == ENDOFTEXT_TOKEN {
-        vec![eos]
-    } else {
-        vec![eos, ENDOFTEXT_TOKEN]
-    }
+    if eos == ENDOFTEXT_TOKEN { vec![eos] } else { vec![eos, ENDOFTEXT_TOKEN] }
 }
 
 /// Cells a request keeps free beyond `n + max_new`: the last verify window may overshoot by up to this.
@@ -45,11 +41,8 @@ pub fn admit(prompt: &[i32], eos: &[i32], max_new: usize, spec_min_p: f32, max_c
     if prompt.iter().chain(eos).any(|&t| !(0..248_320).contains(&t)) {
         return Err(Admission::BadToken);
     }
-    let needed = prompt
-        .len()
-        .checked_add(max_new)
-        .and_then(|n| n.checked_add(CONTEXT_SLACK))
-        .ok_or(Admission::Context)?;
+    let needed =
+        prompt.len().checked_add(max_new).and_then(|n| n.checked_add(CONTEXT_SLACK)).ok_or(Admission::Context)?;
     if i64::try_from(needed).map_or(true, |needed| needed > max_context) {
         return Err(Admission::Context);
     }

@@ -3,25 +3,16 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<R: Read + Seek> Cursor<R> {
     // Both parser entrypoints have already sought the same descriptor to zero.
     pub(super) fn new(file: R, size: u64) -> Self {
-        Self {
-            file: BufReader::with_capacity(STREAM_BUFFER_BYTES, file),
-            size,
-            position: 0,
-        }
+        Self { file: BufReader::with_capacity(STREAM_BUFFER_BYTES, file), size, position: 0 }
     }
 
     #[cfg(test)]
     pub(super) fn with_test_capacity(file: R, size: u64, capacity: usize) -> Self {
         assert!(capacity > 0 && capacity <= STREAM_BUFFER_BYTES);
-        Self {
-            file: BufReader::with_capacity(capacity, file),
-            size,
-            position: 0,
-        }
+        Self { file: BufReader::with_capacity(capacity, file), size, position: 0 }
     }
 
     pub(super) fn position(&mut self) -> Result<u64> {
@@ -29,10 +20,7 @@ impl<R: Read + Seek> Cursor<R> {
     }
 
     pub(super) fn skip(&mut self, bytes: u64) -> Result<()> {
-        let end = self
-            .position()?
-            .checked_add(bytes)
-            .ok_or("GGUF offset overflow")?;
+        let end = self.position()?.checked_add(bytes).ok_or("GGUF offset overflow")?;
         if end > self.size {
             return Err("truncated GGUF header".into());
         }
@@ -46,11 +34,8 @@ impl<R: Read + Seek> Cursor<R> {
     }
 
     pub(super) fn take(&mut self, size: usize) -> Result<Vec<u8>> {
-        let end = self
-            .position()?
-            .checked_add(size as u64)
-            .filter(|end| *end <= self.size)
-            .ok_or("truncated GGUF header")?;
+        let end =
+            self.position()?.checked_add(size as u64).filter(|end| *end <= self.size).ok_or("truncated GGUF header")?;
         let mut data = Vec::new();
         data.try_reserve_exact(size)?;
         data.resize(size, 0);
@@ -75,9 +60,7 @@ impl<R: Read + Seek> Cursor<R> {
 
     pub(super) fn u64(&mut self) -> Result<u64> {
         let bytes = self.take(8)?;
-        Ok(u64::from_le_bytes([
-            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-        ]))
+        Ok(u64::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]]))
     }
 
     pub(super) fn string(&mut self) -> Result<String> {
@@ -100,9 +83,7 @@ impl<R: Read + Seek> Cursor<R> {
         let mut values = Vec::with_capacity(count as usize);
         for _ in 0..count {
             let value = self.string()?;
-            total = total
-                .checked_add(value.len() as u64)
-                .ok_or("GGUF tokenizer array size overflow")?;
+            total = total.checked_add(value.len() as u64).ok_or("GGUF tokenizer array size overflow")?;
             if total > 512 * 1024 * 1024 {
                 return Err("GGUF tokenizer array exceeds 512 MiB".into());
             }
@@ -217,9 +198,7 @@ impl<R: Read + Seek> Cursor<R> {
                 let mut values = Vec::with_capacity(capacity);
                 for _ in 0..count {
                     let value = self.string()?;
-                    total = total
-                        .checked_add(value.len() as u64)
-                        .ok_or("GGUF metadata array size overflow")?;
+                    total = total.checked_add(value.len() as u64).ok_or("GGUF metadata array size overflow")?;
                     if total > 512 * 1024 * 1024 {
                         return Err("GGUF metadata string array exceeds 512 MiB".into());
                     }
@@ -256,11 +235,7 @@ impl<R: Read + Seek> Cursor<R> {
                         Ok(())
                     }
                     9 => Err("nested GGUF arrays are unsupported".into()),
-                    _ => self.skip(
-                        count
-                            .checked_mul(value_width(element)?)
-                            .ok_or("GGUF array size overflow")?,
-                    ),
+                    _ => self.skip(count.checked_mul(value_width(element)?).ok_or("GGUF array size overflow")?),
                 }
             }
             10..=12 => self.skip(8),

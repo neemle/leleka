@@ -3,13 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> DenseWeightCache<'ctx> {
-    pub(in super::super::super) fn ple(
-        &self,
-        binding: &ModelBinding,
-        context: &Context<'_>,
-    ) -> Result<&PleResident> {
+    pub(in super::super::super) fn ple(&self, binding: &ModelBinding, context: &Context<'_>) -> Result<&PleResident> {
         self.check(binding)?;
         if !std::ptr::eq(self.context, context) {
             return Err(Error::IdentityMismatch);
@@ -107,9 +102,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
     ) -> Result<[OriginalVerifyGdnWeights<'a, 'ctx>; 36]> {
         self.check(binding)?;
         let mut retained = Vec::new();
-        retained
-            .try_reserve_exact(36)
-            .map_err(|_| Error::InputAllocation)?;
+        retained.try_reserve_exact(36).map_err(|_| Error::InputAllocation)?;
         for layer in binding.ordered_layers() {
             if layer.kind() != BoundLayerKind::Gdn {
                 continue;
@@ -121,14 +114,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
                 return Err(Error::Unsupported(super::super::super::contract::Stage::Gdn));
             }
             let aux = self.gdn_aux(resident)?;
-            retained.push(OriginalVerifyGdnWeights {
-                conv: aux[0],
-                alpha,
-                beta,
-                dt: aux[1],
-                a: aux[2],
-                norm: aux[3],
-            });
+            retained.push(OriginalVerifyGdnWeights { conv: aux[0], alpha, beta, dt: aux[1], a: aux[2], norm: aux[3] });
         }
         retained.try_into().map_err(|_| Error::InvalidDimension)
     }

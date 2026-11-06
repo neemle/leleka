@@ -72,9 +72,7 @@ impl MtpInt8Snapshot {
             + std::mem::size_of::<Origin>()
             + 8 * std::mem::size_of::<usize>()
             + self.0.pages.len()
-                * (std::mem::size_of::<Rc<Page>>()
-                    + std::mem::size_of::<Page>()
-                    + 2 * std::mem::size_of::<usize>())
+                * (std::mem::size_of::<Rc<Page>>() + std::mem::size_of::<Page>() + 2 * std::mem::size_of::<usize>())
     }
 }
 impl<'loan, 'buffers> MtpOriginalMixed<'loan, 'buffers> {
@@ -96,10 +94,7 @@ impl<'loan, 'buffers> MtpOriginalMixed<'loan, 'buffers> {
     }
 }
 impl<'loan, 'buffers> MtpOriginalQuery<'loan, 'buffers> {
-    pub(crate) fn from_completed_native(
-        c: &Context<'_>,
-        query: &'loan DeviceBuffer<'buffers>,
-    ) -> Result<Self> {
+    pub(crate) fn from_completed_native(c: &Context<'_>, query: &'loan DeviceBuffer<'buffers>) -> Result<Self> {
         checked(c, query, 6144 * 4)?;
         Ok(Self { query })
     }
@@ -137,21 +132,16 @@ impl CompletedMtpAttention<'_, '_, '_> {
         self.owner.validate()?;
         let bytes = self.owner.buffer(11)?.copy_to_owned(6144 * 4)?;
         let mut out = Vec::new();
-        out.try_reserve_exact(6144)
-            .map_err(|_| Error::HostAllocation)?;
+        out.try_reserve_exact(6144).map_err(|_| Error::HostAllocation)?;
         for x in bytes.chunks_exact(4) {
-            out.push(f32::from_le_bytes(
-                x.try_into().map_err(|_| Error::InvalidSize)?,
-            ));
+            out.push(f32::from_le_bytes(x.try_into().map_err(|_| Error::InvalidSize)?));
         }
         Ok(out.into_boxed_slice())
     }
 }
 impl Clone for MtpOriginalRingResources<'_> {
     fn clone(&self) -> Self {
-        Self {
-            physical: Rc::clone(&self.physical),
-        }
+        Self { physical: Rc::clone(&self.physical) }
     }
 }
 impl MtpOriginalRingResources<'_> {
@@ -162,21 +152,10 @@ impl MtpOriginalRingResources<'_> {
         MtpInt8OwnerId(self.physical.origin.clone())
     }
     pub fn allocated_bytes(&self) -> usize {
-        self.physical
-            .buffers
-            .iter()
-            .flatten()
-            .map(|b| b.bytes)
-            .sum::<usize>()
-            + self
-                .physical
-                .selected
-                .as_ref()
-                .map_or(0, |s| s.unique_bytes())
+        self.physical.buffers.iter().flatten().map(|b| b.bytes).sum::<usize>()
+            + self.physical.selected.as_ref().map_or(0, |s| s.unique_bytes())
     }
     pub fn metadata_bytes(&self) -> usize {
-        std::mem::size_of::<PhysicalRing<'_>>()
-            + 2 * std::mem::size_of::<usize>()
-            + std::mem::size_of::<Self>()
+        std::mem::size_of::<PhysicalRing<'_>>() + 2 * std::mem::size_of::<usize>() + std::mem::size_of::<Self>()
     }
 }

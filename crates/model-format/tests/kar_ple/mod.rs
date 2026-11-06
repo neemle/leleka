@@ -8,10 +8,7 @@ use std::{
 
 const NAMES: &[u8] = b"fixture.part0\0fixture.part1\0";
 const SCALES: [u16; 5] = [0x3c00, 0x4000, 0x3800, 0xbc00, 0x0001];
-const BOOKS: [[u16; 4]; 2] = [
-    [0xc000, 0xb800, 0x3800, 0x4000],
-    [0xc400, 0xbc00, 0x3c00, 0x4400],
-];
+const BOOKS: [[u16; 4]; 2] = [[0xc000, 0xb800, 0x3800, 0x4000], [0xc400, 0xbc00, 0x3c00, 0x4400]];
 // Literal expected binary32 products, fixed before candidate implementation.
 const EXPECTED: [[u32; 4]; 5] = [
     [0xc0000000, 0xbf000000, 0x3f000000, 0x40000000],
@@ -77,10 +74,9 @@ pub(super) fn tiny_archive() -> Vec<u8> {
     b[104..107].copy_from_slice(&[1, 2, 1]);
     b[128..160].fill(0x11);
     b[640..640 + NAMES.len()].copy_from_slice(NAMES);
-    for (part, record, rows, section, books, planes, stride) in [
-        (0, 256, 2u64, 768, 800, 816, 48),
-        (1, 448, 1, 1024, 1040, 1056, 32),
-    ] {
+    for (part, record, rows, section, books, planes, stride) in
+        [(0, 256, 2u64, 768, 800, 816, 48), (1, 448, 1, 1024, 1040, 1056, 32)]
+    {
         put32(&mut b, record, part as u32 * 14);
         put16(&mut b, record + 4, 13);
         b[record + 6] = 2;
@@ -117,11 +113,7 @@ pub(super) fn tiny_archive() -> Vec<u8> {
             }
             for group in 0..5 {
                 put32(&mut b, planes as usize + row * 20 + group * 4, 0xcccc_cccc);
-                put32(
-                    &mut b,
-                    planes as usize + stride + row * 20 + group * 4,
-                    0xaaaa_aaaa,
-                );
+                put32(&mut b, planes as usize + stride + row * 20 + group * 4, 0xaaaa_aaaa);
             }
         }
     }
@@ -137,14 +129,9 @@ impl Fixture {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let base = std::env::var_os("CARGO_TARGET_DIR")
             .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/stra161-kar-sdet")
-            });
-        let directory = base.join(format!(
-            "kar-ple-fixture-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+            .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/stra161-kar-sdet"));
+        let directory =
+            base.join(format!("kar-ple-fixture-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("synthetic.kar");
         std::fs::write(&path, bytes).unwrap();
@@ -180,11 +167,7 @@ fn scalar(
     start: usize,
     out: &mut [f32],
 ) -> Result<(), String> {
-    if group != 32
-        || planes.len() != 2
-        || book.len() != 4
-        || scales.iter().chain(book).any(|w| w & 0x7c00 == 0x7c00)
-    {
+    if group != 32 || planes.len() != 2 || book.len() != 4 || scales.iter().chain(book).any(|w| w & 0x7c00 == 0x7c00) {
         return Err("independent finite L2 oracle domain".into());
     }
     for (i, value) in out.iter_mut().enumerate() {
@@ -195,14 +178,7 @@ fn scalar(
     }
     Ok(())
 }
-fn unexpected_decoder(
-    _: &[u16],
-    _: &[u16],
-    _: &[&[u32]],
-    _: u16,
-    _: usize,
-    _: &mut [f32],
-) -> Result<(), String> {
+fn unexpected_decoder(_: &[u16], _: &[u16], _: &[&[u32]], _: u16, _: usize, _: &mut [f32]) -> Result<(), String> {
     panic!("invalid range reached scalar decoder")
 }
 fn profile(bytes: &[u8]) -> KarPleProfileSpec {
@@ -232,21 +208,14 @@ fn refused(bytes: &[u8]) -> String {
 impl KarInspection {
     /// Fuzz helper: the file-backed CPU oracle with the test's L2 decoder, or
     /// `None` when that decoder's finite-domain refuses the window.
-    fn clone_decode_for_fuzz(
-        &self,
-        name: &str,
-        level: u8,
-        start: usize,
-        count: usize,
-    ) -> Option<Vec<f32>> {
+    fn clone_decode_for_fuzz(&self, name: &str, level: u8, start: usize, count: usize) -> Option<Vec<f32>> {
         let index = self.sources.iter().position(|s| s.name == name)?;
-        let record: [u8; RECORD_BYTES] = self.directory[index * RECORD_BYTES..(index + 1) * RECORD_BYTES]
-            .try_into()
-            .ok()?;
+        let record: [u8; RECORD_BYTES] =
+            self.directory[index * RECORD_BYTES..(index + 1) * RECORD_BYTES].try_into().ok()?;
         let mut file = self.file.try_clone().ok()?;
         decode_record_range(&mut file, &record, level, start, count, scalar).ok()
     }
 }
 
-mod literal_rows_and_partition_books;
 mod fused_integrity_scan_preserves_crc;
+mod literal_rows_and_partition_books;

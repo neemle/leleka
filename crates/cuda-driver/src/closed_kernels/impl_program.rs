@@ -3,13 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Program {
-    pub const ALL: [Program; 3] = [
-        Program::NativeFlashAttn,
-        Program::SGemvLegacy,
-        Program::DevicePoison,
-    ];
+    pub const ALL: [Program; 3] = [Program::NativeFlashAttn, Program::SGemvLegacy, Program::DevicePoison];
     pub const fn name(self) -> &'static str {
         match self {
             Self::NativeFlashAttn => "native_flash_attn",
@@ -50,11 +45,7 @@ pub fn admit_ptx(program: Program, ptx: &'static [u8], pin: &PtxPin) -> Result<(
     if pin.source_sha256 == [0; 32] || pin.ptx_sha256 == [0; 32] {
         return Err(refuse);
     }
-    if ptx.len() < 2
-        || ptx.last() != Some(&0)
-        || ptx[..ptx.len() - 1].contains(&0)
-        || !ptx.is_ascii()
-    {
+    if ptx.len() < 2 || ptx.last() != Some(&0) || ptx[..ptx.len() - 1].contains(&0) || !ptx.is_ascii() {
         return Err(refuse);
     }
     if qwen_ffi::sha256(&ptx[..ptx.len() - 1]) != pin.ptx_sha256 {
@@ -92,14 +83,10 @@ impl Slot {
 pub fn conforms(entry: &Entry, slots: &[Slot]) -> bool {
     slots.len() <= MAX_ENTRY_ARGUMENTS
         && entry.args.len() == slots.len()
-        && entry
-            .args
-            .iter()
-            .zip(slots)
-            .all(|(want, slot)| match (want, slot.kind()) {
-                (Arg::PtrOpt, Arg::Ptr | Arg::PtrOpt) => true,
-                (a, b) => *a == b,
-            })
+        && entry.args.iter().zip(slots).all(|(want, slot)| match (want, slot.kind()) {
+            (Arg::PtrOpt, Arg::Ptr | Arg::PtrOpt) => true,
+            (a, b) => *a == b,
+        })
 }
 
 /// `leleka_native_flash_attn_short(q, k, v, step, max_context, padded_length, scale, out, status, mask)`.
@@ -114,11 +101,7 @@ pub fn flash_slots(max_context: i32, with_mask: bool) -> Vec<Slot> {
         Slot::F32(flash::SCALE),
         Slot::Ptr(Role::Out),
         Slot::Ptr(Role::Status),
-        if with_mask {
-            Slot::Ptr(Role::Mask)
-        } else {
-            Slot::Null
-        },
+        if with_mask { Slot::Ptr(Role::Mask) } else { Slot::Null },
     ]
 }
 pub fn flash_bytes(capacity: i64) -> Result<FlashBytes> {
@@ -144,16 +127,10 @@ pub fn poison_slots(n_floats: u64) -> Result<Vec<Slot>> {
 }
 
 pub(super) fn s_activation_bytes(kernel: Kernel, n_in: u64) -> u64 {
-    use crate::s_gemv_legacy::{
-        Q8_0_BLOCK_BYTES, Q8_0_BLOCK_ELEMS, Q8K_BLOCK_BYTES, Q8K_BLOCK_ELEMS,
-    };
+    use crate::s_gemv_legacy::{Q8_0_BLOCK_BYTES, Q8_0_BLOCK_ELEMS, Q8K_BLOCK_BYTES, Q8K_BLOCK_ELEMS};
     match kernel {
-        Kernel::SGemvQ8k(_) | Kernel::SGemvQ8kSplit(_) => {
-            n_in / Q8K_BLOCK_ELEMS as u64 * Q8K_BLOCK_BYTES as u64
-        }
-        Kernel::SGemvQ80Split(_) | Kernel::S2GemvQ8 => {
-            n_in / Q8_0_BLOCK_ELEMS as u64 * Q8_0_BLOCK_BYTES as u64
-        }
+        Kernel::SGemvQ8k(_) | Kernel::SGemvQ8kSplit(_) => n_in / Q8K_BLOCK_ELEMS as u64 * Q8K_BLOCK_BYTES as u64,
+        Kernel::SGemvQ80Split(_) | Kernel::S2GemvQ8 => n_in / Q8_0_BLOCK_ELEMS as u64 * Q8_0_BLOCK_BYTES as u64,
         _ => n_in * 2,
     }
 }
@@ -168,20 +145,12 @@ pub fn s_operand_bytes(kernel: Kernel, form: &SForm, n_in: i64, n_out: i64) -> R
     let (n_in, n_out) = (n_in as u64, n_out as u64);
     let s2 = matches!(
         kernel,
-        Kernel::S2Gemv
-            | Kernel::S2GemvQuads
-            | Kernel::S2GemvQ8
-            | Kernel::S2GemvFastStaged
-            | Kernel::S2GemvFastUnstaged
+        Kernel::S2Gemv | Kernel::S2GemvQuads | Kernel::S2GemvQ8 | Kernel::S2GemvFastStaged | Kernel::S2GemvFastUnstaged
     );
     let (bits, group, offset) = if s2 {
         (2u64, crate::s_gemv_legacy::S2_QK as u64, false)
     } else {
-        (
-            form.code_bits as u64,
-            form.group_elems as u64,
-            form.has_offset,
-        )
+        (form.code_bits as u64, form.group_elems as u64, form.has_offset)
     };
     if bits == 0 || group == 0 || n_in % group != 0 || n_in * bits % 8 != 0 {
         return invalid("S-form GEMV rows must hold whole groups and whole code bytes");

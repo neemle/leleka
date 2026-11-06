@@ -12,10 +12,7 @@ impl<'a> Fixture<'a> {
             host_dm[0] = f32::from_bits(0x7fc0_0001);
         }
         let bf16_matrix = |count: usize, salt: usize| -> Vec<u8> {
-            pattern(count, salt, 11, 1.0 / 64.0, 0.08)
-                .into_iter()
-                .flat_map(|v| bf_bits(v).to_le_bytes())
-                .collect()
+            pattern(count, salt, 11, 1.0 / 64.0, 0.08).into_iter().flat_map(|v| bf_bits(v).to_le_bytes()).collect()
         };
         Ok(Self {
             mixed: upload(context, &bytes_of(&host_mixed))?,
@@ -83,11 +80,7 @@ pub(super) fn run_case(
     expect: Option<MoeBatchStage>,
 ) -> Result<()> {
     let fixture = Fixture::new(context, tokens, poison)?;
-    let gemm = HostGemm {
-        poison,
-        captured: RefCell::new(Captured::default()),
-        calls: Cell::new(0),
-    };
+    let gemm = HostGemm { poison, captured: RefCell::new(Captured::default()), calls: Cell::new(0) };
     // A reversed permutation: the combine must follow the row map, not the identity.
     let slot: Vec<i32> = (0..(tokens * SELECTED) as i32).rev().collect();
     let result = (|| -> Result<()> {
@@ -95,31 +88,11 @@ pub(super) fn run_case(
         let lo = with_lo.then_some(&fixture.mixed_bf_lo);
         let program = (|| -> Result<()> {
             prefix.pack_mixed(&fixture.mixed, &fixture.mixed_h, &fixture.mixed_bf, lo)?;
-            prefix.route(
-                &fixture.router_w,
-                &fixture.logits,
-                &fixture.ids,
-                &fixture.weights,
-            )?;
-            prefix.shared_gate(
-                GdnNativeFormat::Q8_0,
-                &fixture.gate_w,
-                &fixture.scratch,
-                &fixture.sgate,
-            )?;
-            prefix.shared_up(
-                GdnNativeFormat::Q8_0,
-                &fixture.up_w,
-                &fixture.scratch,
-                &fixture.sup,
-            )?;
+            prefix.route(&fixture.router_w, &fixture.logits, &fixture.ids, &fixture.weights)?;
+            prefix.shared_gate(GdnNativeFormat::Q8_0, &fixture.gate_w, &fixture.scratch, &fixture.sgate)?;
+            prefix.shared_up(GdnNativeFormat::Q8_0, &fixture.up_w, &fixture.scratch, &fixture.sup)?;
             prefix.swiglu(&fixture.sh_h)?;
-            prefix.shared_down(
-                GdnNativeFormat::Q8_0,
-                &fixture.down_w,
-                &fixture.scratch,
-                &fixture.shared,
-            )?;
+            prefix.shared_down(GdnNativeFormat::Q8_0, &fixture.down_w, &fixture.scratch, &fixture.shared)?;
             prefix.shared_scalar(&fixture.scalar_w, &fixture.sg)?;
             if with_combine {
                 prefix.combine(&fixture.dm, &slot, &fixture.bo)?;
@@ -140,15 +113,7 @@ pub(super) fn run_case(
             };
         }
         let route = route.map_err(|_| Error::InvalidDriverValue("clean window lost its route"))?;
-        check_clean(
-            &fixture,
-            &gemm,
-            tokens,
-            &route,
-            with_combine,
-            with_lo,
-            &slot,
-        )
+        check_clean(&fixture, &gemm, tokens, &route, with_combine, with_lo, &slot)
     })();
     combine(result, fixture.release())
 }

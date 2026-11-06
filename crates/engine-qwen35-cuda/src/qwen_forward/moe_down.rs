@@ -1,7 +1,7 @@
 //! Step-local actual Down outputs; no host/device pair constructor.
+use super::super::moe_weight_cache::{RoutedFiniteOwner, RoutedWorkspaceOwner};
 use super::{Error, K, N, Result, download_f32, driver_error, validate_values};
 use leleka_cuda_driver::{Context, DeviceBuffer, RoutedFiniteStage, RoutedGroupWorkspace};
-use super::super::moe_weight_cache::{RoutedFiniteOwner, RoutedWorkspaceOwner};
 use std::{cell::Cell, rc::Rc};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -60,7 +60,7 @@ mod moe_down_reuse_gpu;
 
 #[path = "moe_down/impl_downscope.rs"]
 mod impl_downscope;
-#[path = "moe_down/impl_retainedscalar.rs"]
-mod impl_retainedscalar;
 #[path = "moe_down/impl_residentpackeddown.rs"]
 mod impl_residentpackeddown;
+#[path = "moe_down/impl_retainedscalar.rs"]
+mod impl_retainedscalar;

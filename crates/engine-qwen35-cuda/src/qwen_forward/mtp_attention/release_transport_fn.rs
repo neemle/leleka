@@ -34,9 +34,7 @@ pub(super) fn upload_transport<'ctx>(
     if failed.get() {
         return Err(Error::CudaExecution);
     }
-    let mut buffer = context
-        .allocate(bytes.len())
-        .map_err(attention_driver_error)?;
+    let mut buffer = context.allocate(bytes.len()).map_err(attention_driver_error)?;
     let copy = buffer.copy_from(bytes).map_err(attention_driver_error);
     note_transport(&copy, failed);
     if let Err(primary) = copy {
@@ -96,12 +94,7 @@ pub(super) fn attend_retained<'ctx>(
         y_cleanup?;
         return Err(Error::CudaExecution);
     }
-    Ok(RetainedAttended {
-        context,
-        buffer: y,
-        values: result?,
-        failed,
-    })
+    Ok(RetainedAttended { context, buffer: y, values: result?, failed })
 }
 // Numeric query/attend/gate/output remains the existing sequence. Only the
 // canonical K/V ownership moves to the actor's bounded transport mirror.
@@ -120,13 +113,7 @@ pub(super) fn attend_ring_retained<'ctx>(
         return Err(Error::CudaExecution);
     }
     validate_values(query, Q)?;
-    preflight(
-        context,
-        geometry
-            .device_bytes
-            .checked_sub(2 * geometry.half_bytes)
-            .ok_or(Error::Overflow)?,
-    )?;
+    preflight(context, geometry.device_bytes.checked_sub(2 * geometry.half_bytes).ok_or(Error::Overflow)?)?;
     let (mut q, mut y) = (None, None);
     let result = (|| {
         q = Some(upload_transport_f32(context, query, &failed)?);
@@ -150,12 +137,7 @@ pub(super) fn attend_ring_retained<'ctx>(
         y_cleanup?;
         return Err(Error::CudaExecution);
     }
-    Ok(RetainedAttended {
-        context,
-        buffer: y,
-        values: result?,
-        failed,
-    })
+    Ok(RetainedAttended { context, buffer: y, values: result?, failed })
 }
 pub(super) fn gate_retained<'ctx>(
     context: &'ctx Context<'ctx>,
@@ -197,12 +179,7 @@ pub(super) fn gate_retained<'ctx>(
         gated_cleanup?;
         return Err(Error::CudaExecution);
     }
-    Ok(RetainedGated {
-        context,
-        buffer: gated,
-        values: result?,
-        failed,
-    })
+    Ok(RetainedGated { context, buffer: gated, values: result?, failed })
 }
 
 pub(super) fn attention_driver_error(error: leleka_cuda_driver::Error) -> Error {

@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
     /// Original Q/K L2 kernel into the whole 10,240-word slot; the scan covers
     /// the initialized tail too, as the scalar chain's full readback did.
@@ -84,17 +82,7 @@ impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
             // Admit the WHOLE real allocations, including aliases outside the
             // consumed ranges, before deriving any private pointer operands.
             let mut whole = original;
-            whole.bytes = [
-                STATE_BYTES,
-                QK_BYTES,
-                QK_BYTES,
-                192,
-                192,
-                STATE_BYTES,
-                24_576,
-                0,
-                0,
-            ];
+            whole.bytes = [STATE_BYTES, QK_BYTES, QK_BYTES, 192, 192, STATE_BYTES, 24_576, 0, 0];
             whole.align = [4; 9];
             whole.count = 7;
             whole.outputs = 0b110_0000;
@@ -119,23 +107,15 @@ impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
             let q = owners[1].checked_subspan(QK_BYTES, 0, 8192)?;
             let k = owners[1].checked_subspan(QK_BYTES, 8192, 8192)?;
             let v = owners[2].checked_subspan(QK_BYTES, 16_384, 24_576)?;
-            let handles = [
-                owners[0], q, k, v, owners[3], owners[4], owners[5], owners[6], owners[0],
-            ];
+            let handles = [owners[0], q, k, v, owners[3], owners[4], owners[5], owners[6], owners[0]];
             ranges_layout(Operation::GdnStep, original, handles, original.bytes, false)?;
             let function = queue.kernels.as_ref().ok_or(Error::ContextPoisoned)?.qwen[STEP];
             self.commands.push(Command::Qwen(
                 function,
                 Operation::GdnStep,
-                Box::new(Arguments::with_layout(
-                    Operation::GdnStep,
-                    original,
-                    handles,
-                    0.0,
-                )),
+                Box::new(Arguments::with_layout(Operation::GdnStep, original, handles, 0.0)),
             ));
-            self.held
-                .extend_from_slice(&[state, qk, h, gate, beta, next_state, readout]);
+            self.held.extend_from_slice(&[state, qk, h, gate, beta, next_state, readout]);
             // Earliest full-state refusal precedes the readout, as before.
             self.push_scan(GdnQueueStage::NextState, next_state)?;
             self.push_scan(GdnQueueStage::Readout, readout)?;
@@ -207,11 +187,7 @@ impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
         }
         Ok(GdnRowCompletion {
             refusal: drained.refusal,
-            next_history: if drained.refusal.is_none() {
-                drained.next_history
-            } else {
-                None
-            },
+            next_history: if drained.refusal.is_none() { drained.next_history } else { None },
         })
     }
 }

@@ -54,7 +54,10 @@ const E_TO_BF16: &str =
 pub(crate) static ELEMENT: AssetSpec = AssetSpec {
     name: "mtp_original_full_element.ptx",
     ptx: include_bytes!("mtp_original_full_element.ptx"),
-    sha: [143,223,223,142,246,22,105,140,18,48,31,125,244,113,111,192,34,191,52,180,25,9,158,76,151,39,41,146,11,213,244,167],
+    sha: [
+        143, 223, 223, 142, 246, 22, 105, 140, 18, 48, 31, 125, 244, 113, 111, 192, 34, 191, 52, 180, 25, 9, 158, 76,
+        151, 39, 41, 146, 11, 213, 244, 167,
+    ],
     entries: &[E_TO_BF16],
     unsealed: "Original verifier asset unsealed: mtp_original_full_element.ptx (f32_to_bf16_bulk)",
 };
@@ -64,18 +67,23 @@ const E_ROUTE: &str = "mtp_full_route";
 pub(crate) static ROUTER: AssetSpec = AssetSpec {
     name: "mtp_original_full_router.ptx",
     ptx: include_bytes!("mtp_original_full_router.ptx"),
-    sha: [190,110,60,145,228,246,131,20,100,245,153,55,135,240,191,249,105,188,93,40,57,95,36,34,107,136,103,107,48,105,168,203],
+    sha: [
+        190, 110, 60, 145, 228, 246, 131, 20, 100, 245, 153, 55, 135, 240, 191, 249, 105, 188, 93, 40, 57, 95, 36, 34,
+        107, 136, 103, 107, 48, 105, 168, 203,
+    ],
     entries: &[E_ROUTE],
     unsealed: "Original verifier asset unsealed: mtp_original_full_router.ptx (native router top-10)",
 };
 
-const E_ROUTER_TOP10: &str =
-    "_ZN6strata7kernels67_GLOBAL__N__bb863e17_34_mtp_original_full_router_legacy_cu_731ba72319router_top10_kernelEPKfiiiPiPf";
+const E_ROUTER_TOP10: &str = "_ZN6strata7kernels67_GLOBAL__N__bb863e17_34_mtp_original_full_router_legacy_cu_731ba72319router_top10_kernelEPKfiiiPiPf";
 /// `router_top10.cu` (`router_top10`, the generic router when the native one is off).
 pub(crate) static ROUTER_LEGACY: AssetSpec = AssetSpec {
     name: "mtp_original_full_router_legacy.ptx",
     ptx: include_bytes!("mtp_original_full_router_legacy.ptx"),
-    sha: [165,132,18,36,151,87,204,53,30,184,51,46,128,126,121,241,179,218,88,101,87,77,15,183,23,158,245,88,223,112,175,36],
+    sha: [
+        165, 132, 18, 36, 151, 87, 204, 53, 30, 184, 51, 46, 128, 126, 121, 241, 179, 218, 88, 101, 87, 77, 15, 183,
+        23, 158, 245, 88, 223, 112, 175, 36,
+    ],
     entries: &[E_ROUTER_TOP10],
     unsealed: "Original verifier asset unsealed: mtp_original_full_router_legacy.ptx (router_top10)",
 };
@@ -86,25 +94,24 @@ const E_SCALAR_GATE: &str =
     "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f18scalar_gate_kernelEPKtS3_Pfi";
 const E_SIGMOID: &str =
     "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f28native_scalar_sigmoid_kernelEPf";
-const E_SIGMOID_MULTI: &str =
-    "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f34native_scalar_sigmoid_multi_kernelEPf";
+const E_SIGMOID_MULTI: &str = "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f34native_scalar_sigmoid_multi_kernelEPf";
 const E_SCALE_ROWS: &str =
     "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f17scale_rows_kernelEPfPKfi";
-const E_MOE_COMBINE: &str =
-    "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f18moe_combine_kernelEPKfS3_S3_Pfiii";
+const E_MOE_COMBINE: &str = "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f18moe_combine_kernelEPKfS3_S3_Pfiii";
 /// `shared_expert.cu` (the Original TU: `shared_expert_multi`'s kernels and `moe_combine`).
 pub(crate) static SHARED: AssetSpec = AssetSpec {
     name: "mtp_original_full_shared.ptx",
     ptx: include_bytes!("mtp_original_full_shared.ptx"),
-    sha: [179,111,67,38,146,228,63,121,72,162,83,140,34,202,181,94,246,124,98,91,141,68,97,198,124,162,162,117,25,185,224,240],
+    sha: [
+        179, 111, 67, 38, 146, 228, 63, 121, 72, 162, 83, 140, 34, 202, 181, 94, 246, 124, 98, 91, 141, 68, 97, 198,
+        124, 162, 162, 117, 25, 185, 224, 240,
+    ],
     entries: &[E_NATIVE_SWIGLU, E_SCALAR_GATE, E_SIGMOID, E_SIGMOID_MULTI, E_SCALE_ROWS, E_MOE_COMBINE],
     unsealed: "Original verifier asset unsealed: mtp_original_full_shared.ptx (shared expert)",
 };
 
-const E_SWIGLU_ENTRIES: &str =
-    "_ZN6strata7kernels65_GLOBAL__N__a184a76c_28_mtp_original_full_head_iq_cu_934c6f21_28421swiglu_entries_kernelEPKfS3_Pfx";
-const E_QUANTIZE_Q8_1: &str =
-    "_ZN6strata7kernels65_GLOBAL__N__a184a76c_28_mtp_original_full_head_iq_cu_934c6f21_28420quantize_q8_1_kernelEPKfP10block_q8_1x";
+const E_SWIGLU_ENTRIES: &str = "_ZN6strata7kernels65_GLOBAL__N__a184a76c_28_mtp_original_full_head_iq_cu_934c6f21_28421swiglu_entries_kernelEPKfS3_Pfx";
+const E_QUANTIZE_Q8_1: &str = "_ZN6strata7kernels65_GLOBAL__N__a184a76c_28_mtp_original_full_head_iq_cu_934c6f21_28420quantize_q8_1_kernelEPKfP10block_q8_1x";
 /// `iq_kernels.cu`: the entry-wise SwiGLU and the q8_1 quantizer of `native_expert_grouped` /
 /// `quantize_q8_1_rows`. The same PTX file as `proj::HEAD_IQ` (same pin); `proj` names only the MMVQ heads,
 /// so the window's MoE owns this entry list under a distinct asset name (the lead's loader must key modules by
@@ -112,7 +119,10 @@ const E_QUANTIZE_Q8_1: &str =
 pub(crate) static HEAD_IQ_EXPERT: AssetSpec = AssetSpec {
     name: "mtp_original_full_head_iq.ptx#window-moe",
     ptx: include_bytes!("mtp_original_full_head_iq.ptx"),
-    sha: [229,116,82,204,172,119,42,138,138,119,37,59,198,201,100,235,183,188,97,253,178,233,117,39,169,119,95,140,207,60,59,159],
+    sha: [
+        229, 116, 82, 204, 172, 119, 42, 138, 138, 119, 37, 59, 198, 201, 100, 235, 183, 188, 97, 253, 178, 233, 117,
+        39, 169, 119, 95, 140, 207, 60, 59, 159,
+    ],
     entries: &[E_SWIGLU_ENTRIES, E_QUANTIZE_Q8_1],
     unsealed: "Original verifier asset unsealed: mtp_original_full_head_iq.ptx (expert swiglu / q8_1 quantize)",
 };
@@ -123,7 +133,10 @@ const E_ADD_HITS: &str =
 pub(crate) static S2_HITS: AssetSpec = AssetSpec {
     name: "mtp_original_full_s2.ptx",
     ptx: include_bytes!("mtp_original_full_s2.ptx"),
-    sha: [251,185,23,213,144,234,128,51,138,123,223,7,178,202,109,69,143,167,39,99,186,39,158,87,107,204,30,236,136,54,253,85],
+    sha: [
+        251, 185, 23, 213, 144, 234, 128, 51, 138, 123, 223, 7, 178, 202, 109, 69, 143, 167, 39, 99, 186, 39, 158, 87,
+        107, 204, 30, 236, 136, 54, 253, 85,
+    ],
     entries: &[E_ADD_HITS],
     unsealed: "Original verifier asset unsealed: mtp_original_full_s2.ptx (moe_hit_add)",
 };
@@ -133,7 +146,10 @@ const E_COMBINE: &str = "mtp_full_combine";
 pub(crate) static COMBINE: AssetSpec = AssetSpec {
     name: "mtp_original_full_combine.ptx",
     ptx: include_bytes!("mtp_original_full_combine.ptx"),
-    sha: [34,83,254,45,100,19,80,244,68,90,10,105,196,160,252,34,184,92,47,255,202,124,189,83,111,254,93,41,18,248,31,183],
+    sha: [
+        34, 83, 254, 45, 100, 19, 80, 244, 68, 90, 10, 105, 196, 160, 252, 34, 184, 92, 47, 255, 202, 124, 189, 83,
+        111, 254, 93, 41, 18, 248, 31, 183,
+    ],
     entries: &[E_COMBINE],
     unsealed: "Original verifier asset unsealed: mtp_original_full_combine.ptx (native MoE combine)",
 };
@@ -161,9 +177,21 @@ const DOWN_ENTRIES: &[(u32, &str)] = &[
     (8, "window_moe_down_8"),
 ];
 const EXPERT_ENTRIES: &[&str] = &[
-    "window_moe_gu_16", "window_moe_gu_17", "window_moe_gu_18", "window_moe_gu_21", "window_moe_gu_22",
-    "window_moe_gu_23", "window_moe_gu_29", "window_moe_gu_42", "window_moe_gu_12", "window_moe_gu_13",
-    "window_moe_gu_8", "window_moe_down_20", "window_moe_down_23", "window_moe_down_42", "window_moe_down_7",
+    "window_moe_gu_16",
+    "window_moe_gu_17",
+    "window_moe_gu_18",
+    "window_moe_gu_21",
+    "window_moe_gu_22",
+    "window_moe_gu_23",
+    "window_moe_gu_29",
+    "window_moe_gu_42",
+    "window_moe_gu_12",
+    "window_moe_gu_13",
+    "window_moe_gu_8",
+    "window_moe_down_20",
+    "window_moe_down_23",
+    "window_moe_down_42",
+    "window_moe_down_7",
     "window_moe_down_8",
 ];
 /// The grouped native-expert gate/up and down kernels (new source `original_verify_window_moe_experts.cu`: the
@@ -172,7 +200,10 @@ const EXPERT_ENTRIES: &[&str] = &[
 pub(crate) static EXPERTS: AssetSpec = AssetSpec {
     name: "original_verify_window_moe_experts.ptx",
     ptx: include_bytes!("original_verify_window_moe_experts.ptx"),
-    sha: [36, 210, 140, 205, 156, 58, 91, 190, 219, 235, 147, 59, 79, 235, 55, 111, 132, 10, 116, 226, 26, 68, 130, 23, 72, 140, 6, 238, 35, 130, 17, 87],
+    sha: [
+        36, 210, 140, 205, 156, 58, 91, 190, 219, 235, 147, 59, 79, 235, 55, 111, 132, 10, 116, 226, 26, 68, 130, 23,
+        72, 140, 6, 238, 35, 130, 17, 87,
+    ],
     entries: EXPERT_ENTRIES,
     unsealed: "Original verifier asset unsealed: original_verify_window_moe_experts.ptx (grouped native expert gate/up and down)",
 };
@@ -183,7 +214,10 @@ pub(crate) static EXPERTS: AssetSpec = AssetSpec {
 pub(crate) static PCIE: AssetSpec = AssetSpec {
     name: "original_verify_window_pcie.ptx",
     ptx: include_bytes!("original_verify_window_pcie.ptx"),
-    sha: [203, 235, 50, 63, 118, 71, 104, 47, 238, 158, 211, 241, 47, 183, 183, 165, 179, 235, 25, 47, 33, 102, 198, 236, 150, 184, 29, 85, 195, 186, 185, 209],
+    sha: [
+        203, 235, 50, 63, 118, 71, 104, 47, 238, 158, 211, 241, 47, 183, 183, 165, 179, 235, 25, 47, 33, 102, 198, 236,
+        150, 184, 29, 85, 195, 186, 185, 209,
+    ],
     entries: &["verify_fetch_spans_kernel"],
     unsealed: "Original verifier asset unsealed: original_verify_window_pcie.ptx (PCIe span staging copy)",
 };
@@ -193,7 +227,10 @@ pub(crate) static PCIE: AssetSpec = AssetSpec {
 pub(crate) static PCIE_FAST: AssetSpec = AssetSpec {
     name: "original_verify_window_pcie_fast.ptx",
     ptx: include_bytes!("original_verify_window_pcie_fast.ptx"),
-    sha: [116, 7, 133, 159, 141, 136, 129, 102, 63, 58, 100, 110, 190, 40, 140, 49, 19, 140, 206, 50, 39, 193, 197, 217, 226, 229, 146, 100, 142, 215, 122, 234],
+    sha: [
+        116, 7, 133, 159, 141, 136, 129, 102, 63, 58, 100, 110, 190, 40, 140, 49, 19, 140, 206, 50, 39, 193, 197, 217,
+        226, 229, 146, 100, 142, 215, 122, 234,
+    ],
     entries: &[
         "verify_fetch_spans_k1u4_kernel",
         "verify_fetch_spans_k1u8_kernel",
@@ -293,46 +330,46 @@ mod tests;
 #[path = "original_verify_window_moe/pcie_fast_kernel_fn.rs"]
 mod pcie_fast_kernel_fn;
 #[allow(unused_imports)]
-pub(crate) use pcie_fast_kernel_fn::pcie_fast_kernel;
+use pcie_fast_kernel_fn::align256;
 #[allow(unused_imports)]
 pub(crate) use pcie_fast_kernel_fn::assets;
 #[allow(unused_imports)]
-pub(crate) use pcie_fast_kernel_fn::shared_attributes;
-#[allow(unused_imports)]
-use pcie_fast_kernel_fn::gu_qk;
+use pcie_fast_kernel_fn::check_rows;
 #[allow(unused_imports)]
 use pcie_fast_kernel_fn::d_qk;
 #[allow(unused_imports)]
 use pcie_fast_kernel_fn::expert_blob;
 #[allow(unused_imports)]
-use pcie_fast_kernel_fn::check_rows;
+use pcie_fast_kernel_fn::f32s;
+#[allow(unused_imports)]
+use pcie_fast_kernel_fn::gu_qk;
 #[allow(unused_imports)]
 use pcie_fast_kernel_fn::items;
 #[allow(unused_imports)]
-use pcie_fast_kernel_fn::f32s;
+pub(crate) use pcie_fast_kernel_fn::pcie_fast_kernel;
 #[allow(unused_imports)]
 use pcie_fast_kernel_fn::plan_word;
 #[allow(unused_imports)]
-use pcie_fast_kernel_fn::align256;
+pub(crate) use pcie_fast_kernel_fn::shared_attributes;
 #[path = "original_verify_window_moe/plan_f32_to_bf16_fn.rs"]
 mod plan_f32_to_bf16_fn;
 #[allow(unused_imports)]
+pub(crate) use plan_f32_to_bf16_fn::expert_scratch;
+#[allow(unused_imports)]
 use plan_f32_to_bf16_fn::plan_f32_to_bf16;
+#[allow(unused_imports)]
+pub(crate) use plan_f32_to_bf16_fn::plan_quantize_expert_input;
 #[allow(unused_imports)]
 use plan_f32_to_bf16_fn::plan_route;
 #[allow(unused_imports)]
 pub(crate) use plan_f32_to_bf16_fn::plan_router;
 #[allow(unused_imports)]
 pub(crate) use plan_f32_to_bf16_fn::plan_shared_expert;
-#[allow(unused_imports)]
-pub(crate) use plan_f32_to_bf16_fn::plan_quantize_expert_input;
-#[allow(unused_imports)]
-pub(crate) use plan_f32_to_bf16_fn::expert_scratch;
 #[path = "original_verify_window_moe/plan_expert_groups_fn.rs"]
 mod plan_expert_groups_fn;
+#[allow(unused_imports)]
+pub(crate) use plan_expert_groups_fn::plan_combine;
 #[allow(unused_imports)]
 pub(crate) use plan_expert_groups_fn::plan_expert_groups;
 #[allow(unused_imports)]
 pub(crate) use plan_expert_groups_fn::plan_hit_add;
-#[allow(unused_imports)]
-pub(crate) use plan_expert_groups_fn::plan_combine;

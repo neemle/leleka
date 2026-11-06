@@ -19,11 +19,7 @@ pub(super) fn read(buffer: &DeviceBuffer<'_>) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 pub(super) fn full_finite(bytes: &[u8]) -> bool {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .all(|b| f32::from_le_bytes(*b).is_finite())
+    bytes.as_chunks::<4>().0.iter().all(|b| f32::from_le_bytes(*b).is_finite())
 }
 pub(super) fn raw(salt: usize) -> Vec<u8> {
     let mut bytes = vec![0; 6_963_200];
@@ -43,15 +39,11 @@ pub(super) fn inputs(case: usize) -> (Vec<f32>, Vec<f32>) {
             ((i * 13 + case * 11) % 47) as f32 / 16.0 - 1.5
         }
     };
-    (
-        (0usize..2560).map(make).collect(),
-        (0usize..10240).map(|i| make(i + 31)).collect(),
-    )
+    ((0usize..2560).map(make).collect(), (0usize..10240).map(|i| make(i + 31)).collect())
 }
 pub(super) fn compare(old: &[u8], actual: &[u8], report: &mut Report) {
     report.products += 1;
-    report.witness_errors +=
-        usize::from(old.len() != actual.len() || !full_finite(old) || !full_finite(actual));
+    report.witness_errors += usize::from(old.len() != actual.len() || !full_finite(old) || !full_finite(actual));
     for (a, b) in old.as_chunks::<4>().0.iter().zip(actual.as_chunks::<4>().0) {
         report.words += 1;
         report.differences += usize::from(a != b);
@@ -93,41 +85,25 @@ pub(super) fn original(
         context.mtp_embedding_norm_f32(e, weights[0], en)?;
         let value = read(en)?;
         if !full_finite(&value) {
-            return Ok(Err(Numeric {
-                error: MtpInputRefusal::NonFinite,
-                stage: STAGES[0],
-            }));
+            return Ok(Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[0] }));
         }
         products.push(value);
-        let spec = ProjectionSpec {
-            kind: ProjectionKind::Dense(DenseFormat::Q8_0),
-            rows: 2560,
-            columns: 2560,
-        };
+        let spec = ProjectionSpec { kind: ProjectionKind::Dense(DenseFormat::Q8_0), rows: 2560, columns: 2560 };
         match context.project_q8_1(weights[1], en, e2, spec) {
             Err(Error::InvalidQ8Activation) => {
-                return Ok(Err(Numeric {
-                    error: MtpInputRefusal::InvalidQ8Activation,
-                    stage: STAGES[1],
-                }));
+                return Ok(Err(Numeric { error: MtpInputRefusal::InvalidQ8Activation, stage: STAGES[1] }));
             }
             result => result?,
         }
         let value = read(e2)?;
         if !full_finite(&value) {
-            return Ok(Err(Numeric {
-                error: MtpInputRefusal::NonFinite,
-                stage: STAGES[2],
-            }));
+            return Ok(Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[2] }));
         }
         products.push(value);
         context.mtp_hidden_norm_f32(r, weights[2], hn)?;
         let hidden = read(hn)?;
         if !full_finite(&hidden) {
-            return Ok(Err(Numeric {
-                error: MtpInputRefusal::NonFinite,
-                stage: STAGES[3],
-            }));
+            return Ok(Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[3] }));
         }
         products.push(hidden.clone());
         let mut joined = Vec::new();
@@ -135,19 +111,13 @@ pub(super) fn original(
             h_input.copy_from(&hidden[i * 10240..(i + 1) * 10240])?;
             match context.project_q8_1(weight, h_input, h_output, spec) {
                 Err(Error::InvalidQ8Activation) => {
-                    return Ok(Err(Numeric {
-                        error: MtpInputRefusal::InvalidQ8Activation,
-                        stage: STAGES[4 + 2 * i],
-                    }));
+                    return Ok(Err(Numeric { error: MtpInputRefusal::InvalidQ8Activation, stage: STAGES[4 + 2 * i] }));
                 }
                 result => result?,
             }
             let value = read(h_output)?;
             if !full_finite(&value) {
-                return Ok(Err(Numeric {
-                    error: MtpInputRefusal::NonFinite,
-                    stage: STAGES[5 + 2 * i],
-                }));
+                return Ok(Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[5 + 2 * i] }));
             }
             joined.extend_from_slice(&value);
             products.push(value);
@@ -156,10 +126,7 @@ pub(super) fn original(
         context.mtp_broadcast_f32(h2, e2, out)?;
         let value = read(out)?;
         if !full_finite(&value) {
-            return Ok(Err(Numeric {
-                error: MtpInputRefusal::NonFinite,
-                stage: STAGES[12],
-            }));
+            return Ok(Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[12] }));
         }
         products.push(value);
         Ok(Ok(products))
@@ -197,8 +164,7 @@ pub(super) fn finite_case(
         .map_err(|_| Error::InvalidDriverValue("original finite MTP corpus"))?;
     let before = context.allocated_bytes();
     let completed = queue(workspace, &embedding, &streams, weights)?;
-    report.witness_errors +=
-        usize::from(completed.numerical_refusal().is_some() || completed.statuses != [0; 13]);
+    report.witness_errors += usize::from(completed.numerical_refusal().is_some() || completed.statuses != [0; 13]);
     let mut actual = Vec::new();
     for index in [2usize, 3, 4] {
         actual.push(read(completed.workspace.buffer(index)?)?);
@@ -211,13 +177,8 @@ pub(super) fn finite_case(
     for (old, actual) in old.iter().zip(&actual) {
         compare(old, actual, report);
     }
-    let final_values = completed
-        .into_streams()
-        .map_err(|_| Error::InvalidDriverValue("finite MTP completion"))?;
-    report.witness_errors += usize::from(
-        bytes(&final_values) != old[7]
-            || context.allocated_bytes() != before
-            || workspace.is_failed(),
-    );
+    let final_values = completed.into_streams().map_err(|_| Error::InvalidDriverValue("finite MTP completion"))?;
+    report.witness_errors +=
+        usize::from(bytes(&final_values) != old[7] || context.allocated_bytes() != before || workspace.is_failed());
     Ok(())
 }

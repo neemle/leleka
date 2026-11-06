@@ -73,10 +73,7 @@ mod tests {
 
     #[test]
     fn only_mem_available_is_counted() {
-        assert_eq!(
-            parse("MemTotal: 999999 kB\nMemAvailable:    12345 kB\nSwapFree: 777 kB\n"),
-            Some(12345 * 1024)
-        );
+        assert_eq!(parse("MemTotal: 999999 kB\nMemAvailable:    12345 kB\nSwapFree: 777 kB\n"), Some(12345 * 1024));
         assert_eq!(parse("MemAvailable: 0 kB"), Some(0));
         assert_eq!(parse("MemAvailable:\t7\tkB\r\n"), Some(7 * 1024));
         // A different key sharing the prefix is not MemAvailable.
@@ -98,35 +95,14 @@ mod tests {
 
     #[test]
     fn admission_arithmetic_cannot_wrap() {
-        assert!(
-            !memory_admit(None, 0, 0),
-            "unknown fails closed even with zero floor"
-        );
-        assert!(
-            memory_admit(Some(100), 40, 60),
-            "exact allocation plus floor fits"
-        );
-        assert!(
-            !memory_admit(Some(99), 40, 60),
-            "one byte below required memory rejected"
-        );
-        assert!(
-            !memory_admit(Some(59), 0, 60),
-            "floor subtraction cannot underflow"
-        );
+        assert!(!memory_admit(None, 0, 0), "unknown fails closed even with zero floor");
+        assert!(memory_admit(Some(100), 40, 60), "exact allocation plus floor fits");
+        assert!(!memory_admit(Some(99), 40, 60), "one byte below required memory rejected");
+        assert!(!memory_admit(Some(59), 0, 60), "floor subtraction cannot underflow");
         assert!(memory_admit(Some(60), 0, 60), "post-capture floor check");
-        assert!(
-            !memory_admit(Some(100), u64::MAX, 1),
-            "allocation arithmetic cannot overflow"
-        );
-        assert!(
-            memory_admit(Some(u64::MAX), u64::MAX, 0),
-            "maximal exact bound"
-        );
-        assert!(
-            !memory_admit(Some(u64::MAX), u64::MAX, 1),
-            "maximal sum overflow rejected"
-        );
+        assert!(!memory_admit(Some(100), u64::MAX, 1), "allocation arithmetic cannot overflow");
+        assert!(memory_admit(Some(u64::MAX), u64::MAX, 0), "maximal exact bound");
+        assert!(!memory_admit(Some(u64::MAX), u64::MAX, 1), "maximal sum overflow rejected");
     }
 
     #[test]

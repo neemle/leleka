@@ -2,9 +2,7 @@
 //! arena row loan, registered source bank and all stable ABI owners outlive work.
 use super::*;
 use crate::ffi::original_enqueue::{Api, Command};
-use crate::original_gpu_schedule::{
-    OriginalEventKind, OriginalGpuEvent, OriginalGpuStream, OriginalStreamKind,
-};
+use crate::original_gpu_schedule::{OriginalEventKind, OriginalGpuEvent, OriginalGpuStream, OriginalStreamKind};
 use leleka_model_format::qwen4exp::{ResidentExpertBankSpan, TensorRole};
 use std::rc::Rc;
 #[path = "mmq_original_host_stage.rs"]
@@ -14,17 +12,20 @@ use host_stage::{HostStage, Job};
 #[path = "mmq_original_chunk_stream.rs"]
 mod chunk_stream;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-use chunk_stream::{ChunkStream, Entry as StreamEntry};
-#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use chunk_stream::prefetch_point;
-#[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+use chunk_stream::{ChunkStream, Entry as StreamEntry};
+#[cfg(not(all(
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+)))]
 struct ChunkStream;
 const COMMAND_CAP: usize = 2048;
 trait RingArena: GroupArena {
     fn stage_slots(&self) -> Result<usize>;
     fn stage_span(&self, index: usize) -> Result<(ffi::BufferHandle, usize)>;
-    fn cache_span(&self, layer: usize, expert: usize)
-    -> Result<Option<(ffi::BufferHandle, usize)>>;
+    fn cache_span(&self, layer: usize, expert: usize) -> Result<Option<(ffi::BufferHandle, usize)>>;
     fn matches_context(&self, c: &Context<'_>) -> bool;
 }
 struct Slot {
@@ -111,18 +112,22 @@ pub(super) struct Ring<'read, 'ctx> {
 
 #[path = "mmq_original_ring/skip_expert_dma_fn.rs"]
 mod skip_expert_dma_fn;
-#[allow(unused_imports)]
-use skip_expert_dma_fn::skip_expert_dma;
-#[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
+#[cfg(not(all(
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+)))]
 #[allow(unused_imports)]
 pub(crate) use skip_expert_dma_fn::prefetch_point;
 #[allow(unused_imports)]
 use skip_expert_dma_fn::serialize_ring;
-#[path = "mmq_original_ring/impl_originalmmqcopyschedule.rs"]
-mod impl_originalmmqcopyschedule;
+#[allow(unused_imports)]
+use skip_expert_dma_fn::skip_expert_dma;
 #[path = "mmq_original_ring/impl_drop_for_originalmmqcopyschedule.rs"]
 mod impl_drop_for_originalmmqcopyschedule;
-#[path = "mmq_original_ring/impl_ring.rs"]
-mod impl_ring;
 #[path = "mmq_original_ring/impl_drop_for_ring.rs"]
 mod impl_drop_for_ring;
+#[path = "mmq_original_ring/impl_originalmmqcopyschedule.rs"]
+mod impl_originalmmqcopyschedule;
+#[path = "mmq_original_ring/impl_ring.rs"]
+mod impl_ring;

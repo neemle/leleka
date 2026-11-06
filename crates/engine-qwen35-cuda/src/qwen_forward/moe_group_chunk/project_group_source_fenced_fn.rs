@@ -24,9 +24,7 @@ pub(super) fn project_group_source_fenced<'ctx>(
         return Err(Error::IdentityMismatch);
     }
     let mut members = Vec::new();
-    members
-        .try_reserve_exact(pairs.len())
-        .map_err(|_| Error::InputAllocation)?;
+    members.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
     for pair in pairs {
         members.push((&rows[pair.row].row().weights, pair.slot));
     }
@@ -35,8 +33,7 @@ pub(super) fn project_group_source_fenced<'ctx>(
     // primary failures while still attempting the mandatory source finish.
     let operation = binding.with_moe_routed_source(&members, binding_error, |source| {
         project_group_source_consumers(
-            context, binding, rows, pairs, cache, prepared, scope, origins, packets, cancelled,
-            actual, source,
+            context, binding, rows, pairs, cache, prepared, scope, origins, packets, cancelled, actual, source,
         )
     });
     // Recheck the real cache after the matrix loan and source loan have ended.

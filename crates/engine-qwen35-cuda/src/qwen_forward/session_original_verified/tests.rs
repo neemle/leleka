@@ -28,9 +28,10 @@ fn state_after(session: &QwenSession<'static>, rows: usize) -> OriginalVerifiedL
     for slot in 0..STATE_CAPACITY {
         lineage.gdn[slot] = base.gdn[slot].as_ref().map(|prior| gdn_after(prior, rows));
     }
-    lineage.ple = base.ple.as_ref().map(|prior| {
-        PlePrior::from_original_verified(prior, rows, vec![0.125; 9 * 10240].into_boxed_slice()).unwrap()
-    });
+    lineage.ple = base
+        .ple
+        .as_ref()
+        .map(|prior| PlePrior::from_original_verified(prior, rows, vec![0.125; 9 * 10240].into_boxed_slice()).unwrap());
     lineage
 }
 

@@ -7,9 +7,9 @@ pub(crate) enum Arg {
     I32(i32),
     I64(i64),
     F32(f32),
-    U3([u32;3]),
-    Words3([u64;3]),
-    Words8([u64;8]),
+    U3([u32; 3]),
+    Words3([u64; 3]),
+    Words8([u64; 8]),
 }
 pub(crate) struct Arguments {
     values: Box<[Arg]>,
@@ -18,27 +18,18 @@ pub(crate) struct Arguments {
 impl Arguments {
     pub(crate) fn new(values: Vec<Arg>) -> Result<Self> {
         let mut pointers = Vec::new();
-        pointers
-            .try_reserve_exact(values.len())
-            .map_err(|_| Error::HostAllocation)?;
-        Ok(Self {
-            values: values.into_boxed_slice(),
-            pointers,
-        })
+        pointers.try_reserve_exact(values.len()).map_err(|_| Error::HostAllocation)?;
+        Ok(Self { values: values.into_boxed_slice(), pointers })
     }
 }
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod enabled {
     use super::*;
     type Load = unsafe extern "C" fn(*mut *mut c_void, *const c_void) -> i32;
     type Function = unsafe extern "C" fn(*mut *mut c_void, *mut c_void, *const libc::c_char) -> i32;
-    type FunctionAttr = unsafe extern "C" fn(*mut c_void,i32,i32)->i32;
+    type FunctionAttr = unsafe extern "C" fn(*mut c_void, i32, i32) -> i32;
     type Unload = unsafe extern "C" fn(*mut c_void) -> i32;
-    type Copy = unsafe extern "C" fn(u64,u64,usize,*mut c_void)->i32;
+    type Copy = unsafe extern "C" fn(u64, u64, usize, *mut c_void) -> i32;
     type Device = unsafe extern "C" fn(*mut i32) -> i32;
     type Attr = unsafe extern "C" fn(*mut i32, i32, i32) -> i32;
     type Launch = unsafe extern "C" fn(
@@ -66,14 +57,7 @@ mod enabled {
         }
     }
     fn check(op: &'static str, code: i32) -> Result<()> {
-        if code == 0 {
-            Ok(())
-        } else {
-            Err(Error::Driver {
-                operation: op,
-                code,
-            })
-        }
+        if code == 0 { Ok(()) } else { Err(Error::Driver { operation: op, code }) }
     }
     macro_rules! sym {
         ($l:ident,$n:literal,$t:ty) => {{
@@ -102,9 +86,7 @@ mod enabled {
                 return Err(Error::UnsupportedQwenOperation);
             }
             // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and null-checked next.
-            let l = Library(unsafe {
-                libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
-            });
+            let l = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
             if l.0.is_null() {
                 return Err(Error::LibraryUnavailable);
             }
@@ -120,37 +102,28 @@ mod enabled {
             let mut shared = 0;
             // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
             // `Context::enter` (module load / geometry probes are never called without it).
-            check("cuDeviceGetAttribute", unsafe {
-                attr(&mut major, 75, device)
-            })?;
+            check("cuDeviceGetAttribute", unsafe { attr(&mut major, 75, device) })?;
             // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
             // `Context::enter` (module load / geometry probes are never called without it).
-            check("cuDeviceGetAttribute", unsafe {
-                attr(&mut shared, 8, device)
-            })?;
+            check("cuDeviceGetAttribute", unsafe { attr(&mut shared, 8, device) })?;
             if !crate::arch_ptx::cc_major_ok(major) || shared < 45584 {
                 return Err(Error::UnsupportedQwenOperation);
             }
             let mut owner = Self {
                 launch: sym!(l, c"cuLaunchKernel", Launch),
                 unload: sym!(l, c"cuModuleUnload", Unload),
-                copy: sym!(l,c"cuMemcpyAsync",Copy),
-                attr: sym!(l,c"cuFuncSetAttribute",FunctionAttr),
+                copy: sym!(l, c"cuMemcpyAsync", Copy),
+                attr: sym!(l, c"cuFuncSetAttribute", FunctionAttr),
                 library: Some(l),
                 module: None,
                 functions: Vec::new(),
             };
-            owner
-                .functions
-                .try_reserve_exact(entries.len())
-                .map_err(|_| Error::HostAllocation)?;
+            owner.functions.try_reserve_exact(entries.len()).map_err(|_| Error::HostAllocation)?;
             let result = (|| {
                 let mut m = std::ptr::null_mut();
                 // SAFETY: arch_ptx::image yields the 'static, NUL-terminated PTX (NUL checked at entry; sm86 companions come from
                 // sealed_ptx::pinned which re-checks it); `m` is a valid out-pointer and the driver is done with the image on return.
-                check("cuModuleLoadData", unsafe {
-                    load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast())
-                })?;
+                check("cuModuleLoadData", unsafe { load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
                 if m.is_null() {
                     return Err(Error::InvalidDriverValue("cuModuleLoadData"));
                 }
@@ -172,42 +145,50 @@ mod enabled {
             }
             Ok(owner)
         }
-        pub(crate) fn info(&self)->Result<(usize,u32)>{
-            let l=self.library.as_ref().ok_or(Error::ContextPoisoned)?;
-            let device=sym!(l,c"cuCtxGetDevice",Device);let attr=sym!(l,c"cuDeviceGetAttribute",Attr);
+        pub(crate) fn info(&self) -> Result<(usize, u32)> {
+            let l = self.library.as_ref().ok_or(Error::ContextPoisoned)?;
+            let device = sym!(l, c"cuCtxGetDevice", Device);
+            let attr = sym!(l, c"cuDeviceGetAttribute", Attr);
             // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
             // `Context::enter` (module load / geometry probes are never called without it).
-            let mut d=0;check("cuCtxGetDevice",unsafe{device(&mut d)})?;
-            let mut sms=0;let mut shared=0;
+            let mut d = 0;
+            check("cuCtxGetDevice", unsafe { device(&mut d) })?;
+            let mut sms = 0;
+            let mut shared = 0;
             // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
             // `Context::enter` (module load / geometry probes are never called without it).
-            check("cuDeviceGetAttribute(SM)",unsafe{attr(&mut sms,16,d)})?;
+            check("cuDeviceGetAttribute(SM)", unsafe { attr(&mut sms, 16, d) })?;
             // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
             // `Context::enter` (module load / geometry probes are never called without it).
-            check("cuDeviceGetAttribute(shared optin)",unsafe{attr(&mut shared,97,d)})?;
-            if sms<=0||sms>4096||shared<=0{return Err(Error::InvalidDriverValue("MTP MMQ device geometry"));}
-            Ok((crate::arch_ptx::forced_sms(sms as u32) as usize,shared as u32))
+            check("cuDeviceGetAttribute(shared optin)", unsafe { attr(&mut shared, 97, d) })?;
+            if sms <= 0 || sms > 4096 || shared <= 0 {
+                return Err(Error::InvalidDriverValue("MTP MMQ device geometry"));
+            }
+            Ok((crate::arch_ptx::forced_sms(sms as u32) as usize, shared as u32))
         }
         pub(crate) fn launch(
             &self,
             index: usize,
             grid: [u32; 3],
-            block: [u32;3],
+            block: [u32; 3],
             shared: u32,
             stream: usize,
             args: &mut Arguments,
         ) -> Result<()> {
             if grid.contains(&0)
-                || !matches!(block, [64,1,1] | [128,1,1] | [256,1,1] | [1024,1,1] | [32,4,1] | [32,8,1] | [32,1,1])
-                || !(shared==0 || [8usize,16,24,32,40,48,64,80,96,112,128].into_iter().any(|j|shared as usize==128*76*4+j*4+(j*144).div_ceil(1024)*1024))
+                || !matches!(
+                    block,
+                    [64, 1, 1] | [128, 1, 1] | [256, 1, 1] | [1024, 1, 1] | [32, 4, 1] | [32, 8, 1] | [32, 1, 1]
+                )
+                || !(shared == 0
+                    || [8usize, 16, 24, 32, 40, 48, 64, 80, 96, 112, 128]
+                        .into_iter()
+                        .any(|j| shared as usize == 128 * 76 * 4 + j * 4 + (j * 144).div_ceil(1024) * 1024))
                 || stream == 0
             {
                 return Err(Error::InvalidQwenShape);
             }
-            let f = *self
-                .functions
-                .get(index)
-                .ok_or(Error::UnsupportedQwenOperation)?;
+            let f = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
             args.pointers.clear();
             for v in &mut args.values {
                 args.pointers.push(match v {
@@ -222,7 +203,9 @@ mod enabled {
             }
             // SAFETY: the function handle belongs to this live module and the context is current (caller holds `Context::enter`);
             // attribute id and value are plain integers.
-            if shared != 0 {check("cuFuncSetAttribute",unsafe{(self.attr)(f as *mut c_void,8,shared as i32)})?;}
+            if shared != 0 {
+                check("cuFuncSetAttribute", unsafe { (self.attr)(f as *mut c_void, 8, shared as i32) })?;
+            }
             // SAFETY: the function belongs to the module this owner still holds (unloaded only by close_inner/Drop); `stream` is a
             // handle of a live stream owner that is synchronized before it is destroyed; every pointer in `pointers` was rebuilt
             // just above to point into the boxed, never-resized argument storage with the size/type the kernel's .param declares;
@@ -245,12 +228,14 @@ mod enabled {
             })
         }
         // Addresses are derived only by this producer from actual whole owners.
-        pub(crate) fn copy(&self,dst:u64,src:u64,n:usize,stream:usize)->Result<()> {
-            if n==0 || stream==0 || dst==0 || src==0 { return Err(Error::InvalidSize); }
+        pub(crate) fn copy(&self, dst: u64, src: u64, n: usize, stream: usize) -> Result<()> {
+            if n == 0 || stream == 0 || dst == 0 || src == 0 {
+                return Err(Error::InvalidSize);
+            }
             // SAFETY: dst/src are device or mapped-host (UVA) addresses the producer derived from whole owners with checked extents
             // (checked_subspan / MappedOwner::address); n > 0 and the stream is non-zero. The copy is asynchronous: both owners
             // must outlive the stream drain (graph resources / Context::synchronize on every close path).
-            check("cuMemcpyAsync",unsafe{(self.copy)(dst,src,n,stream as *mut c_void)})
+            check("cuMemcpyAsync", unsafe { (self.copy)(dst, src, n, stream as *mut c_void) })
         }
         pub(crate) fn close(mut self) -> Result<()> {
             self.close_inner()
@@ -277,11 +262,7 @@ mod enabled {
         }
     }
 }
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use enabled::Module;
 #[cfg(not(all(
     feature = "cuda-driver",
@@ -295,25 +276,19 @@ pub(crate) struct Module;
     target_pointer_width = "64"
 )))]
 impl Module {
-    pub(crate) fn info(&self)->Result<(usize,u32)>{Err(Error::UnsupportedPlatform)}
+    pub(crate) fn info(&self) -> Result<(usize, u32)> {
+        Err(Error::UnsupportedPlatform)
+    }
     pub(crate) fn load(_: &'static [u8], _: &'static [&'static CStr]) -> Result<Self> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn launch(
-        &self,
-        _: usize,
-        _: [u32; 3],
-        _: [u32;3],
-        _: u32,
-        _: usize,
-        _: &mut Arguments,
-    ) -> Result<()> {
+    pub(crate) fn launch(&self, _: usize, _: [u32; 3], _: [u32; 3], _: u32, _: usize, _: &mut Arguments) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn copy(&self,_:u64,_:u64,_:usize,_:usize)->Result<()> { Err(Error::UnsupportedPlatform) }
+    pub(crate) fn copy(&self, _: u64, _: u64, _: usize, _: usize) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
     pub(crate) fn close(self) -> Result<()> {
         Ok(())
     }
 }
-
-

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn a_second_session_with_the_same_system_prompt_resumes_from_the_shared_blocks_and_ends_in_the_full_reads_state() {
     let mut s = serve();
@@ -21,7 +20,10 @@ fn a_second_session_with_the_same_system_prompt_resumes_from_the_shared_blocks_a
     let (start, digest) = request(&mut s, &mut d, &b, None);
     let start = start.unwrap();
     assert_eq!((start.resume, start.switched, start.branch), (4 * G, true, true));
-    assert_eq!(start.copied_tokens, 0, "the buffer held A, whose first four blocks are the shared prompt: nothing to write back");
+    assert_eq!(
+        start.copied_tokens, 0,
+        "the buffer held A, whose first four blocks are the shared prompt: nothing to write back"
+    );
     assert_eq!(digest, full_digest(&b), "the resumed read ends in exactly the full read's state");
     assert_eq!(s.stats().hits, 1);
     assert_eq!(s.stats().shared_hits, 1);
@@ -262,7 +264,8 @@ fn a_full_store_evicts_the_session_idle_longest_so_the_newest_request_is_cached(
         assert!(s.bytes() <= s.budget_bytes(), "{} > {}", s.bytes(), s.budget_bytes());
     }
     assert!(s.stats().evicted > 0, "the store was full, so something went");
-    let deepest = |p: &[i32], s: &PrefixServe<State, Block>| s.store().longest_match(p, p.len() - 1).map_or(0, |m| m.tokens);
+    let deepest =
+        |p: &[i32], s: &PrefixServe<State, Block>| s.store().longest_match(p, p.len() - 1).map_or(0, |m| m.tokens);
     assert_eq!(deepest(&c, &s), 4 * G, "the newest request's deepest checkpoint is cached, not dropped");
     assert!(deepest(&a, &s) < 4 * G, "the session idle longest gave way");
     // whatever was evicted, every session resumes to exactly the full read's state

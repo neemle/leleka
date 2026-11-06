@@ -1,13 +1,11 @@
 //! Original physical prompt R/PLE/GR phases. Every product holds the same
 //! exclusive arena lease. No per-row payload download or history snapshot bank.
 //! Runtime alone authenticates source/row/prior and commits canonical state.
-use crate::original_prefill_arena::{
-    OriginalPleSpan as P, OriginalPromptRows, OriginalPromptSpan as S,
-};
+use crate::original_prefill_arena::{OriginalPleSpan as P, OriginalPromptRows, OriginalPromptSpan as S};
 use crate::ple_batch_ffi::{BatchArg as A, KernelArguments, KernelModule};
 use crate::{
-    Context, DeviceBuffer, Error, GrNativeProfile, NativeBatchWorkspace, PleBf16Mode,
-    PleClosedWeights, Result, combine, ffi::BufferHandle,
+    Context, DeviceBuffer, Error, GrNativeProfile, NativeBatchWorkspace, PleBf16Mode, PleClosedWeights, Result,
+    combine, ffi::BufferHandle,
 };
 use std::ffi::CStr;
 const RESERVE: usize = 128 << 20;
@@ -16,22 +14,15 @@ mod stage_impl;
 pub use stage_impl::PromptInputStage;
 const PLE_PTX: &[u8] = concat!(include_str!("ple_prompt_device.ptx"), "\0").as_bytes();
 const PLE_SHA: [u8; 32] = [
-    0x41, 0x2e, 0xd1, 0xdc, 0xcd, 0x1f, 0xc6, 0x2c, 0x5c, 0xf6, 0xc7, 0x50, 0xad, 0x8d, 0x2f, 0x45,
-    0x20, 0x5f, 0x6d, 0x19, 0xfa, 0xfc, 0x00, 0x23, 0xd6, 0x4a, 0x33, 0xd3, 0x12, 0x95, 0x09, 0x34,
+    0x41, 0x2e, 0xd1, 0xdc, 0xcd, 0x1f, 0xc6, 0x2c, 0x5c, 0xf6, 0xc7, 0x50, 0xad, 0x8d, 0x2f, 0x45, 0x20, 0x5f, 0x6d,
+    0x19, 0xfa, 0xfc, 0x00, 0x23, 0xd6, 0x4a, 0x33, 0xd3, 0x12, 0x95, 0x09, 0x34,
 ];
-const PLE_ENTRIES: &[&CStr] = &[
-    c"ple_rms",
-    c"ple_gate",
-    c"ple_broadcast",
-    c"ple_conv",
-    c"ple_history",
-    c"ple_finite",
-];
+const PLE_ENTRIES: &[&CStr] = &[c"ple_rms", c"ple_gate", c"ple_broadcast", c"ple_conv", c"ple_history", c"ple_finite"];
 const PACK_PTX: &[u8] = concat!(include_str!("ple_bf16_pack.ptx"), "\0").as_bytes();
 const GR_PTX: &[u8] = concat!(include_str!("gr_prompt_device.ptx"), "\0").as_bytes();
 const GR_SHA: [u8; 32] = [
-    0x39, 0xc4, 0xea, 0xcc, 0x21, 0x1f, 0xa4, 0x5f, 0xe3, 0x68, 0xee, 0x50, 0x2d, 0x3d, 0x3f, 0xf2,
-    0x12, 0x41, 0xe6, 0xfe, 0x24, 0xd5, 0xd1, 0x21, 0x1c, 0x6e, 0x18, 0xef, 0x0d, 0x37, 0x28, 0x70,
+    0x39, 0xc4, 0xea, 0xcc, 0x21, 0x1f, 0xa4, 0x5f, 0xe3, 0x68, 0xee, 0x50, 0x2d, 0x3d, 0x3f, 0xf2, 0x12, 0x41, 0xe6,
+    0xfe, 0x24, 0xd5, 0xd1, 0x21, 0x1c, 0x6e, 0x18, 0xef, 0x0d, 0x37, 0x28, 0x70,
 ];
 const GR_ENTRIES: &[&CStr] = &[
     c"gr_norm_rs_kernel",
@@ -111,14 +102,14 @@ use crate::prefill_stage::fused_scans;
 mod impl_originaldeviceblock;
 mod impl_originalplehistory;
 #[allow(unused_imports)]
-use impl_originalplehistory::kernel;
-#[allow(unused_imports)]
-use impl_originalplehistory::scan_ple;
-#[allow(unused_imports)]
-use impl_originalplehistory::scan_gr;
-#[allow(unused_imports)]
 use impl_originalplehistory::bytes;
 #[allow(unused_imports)]
 use impl_originalplehistory::encode;
-mod impl_originalpromptdevice;
+#[allow(unused_imports)]
+use impl_originalplehistory::kernel;
+#[allow(unused_imports)]
+use impl_originalplehistory::scan_gr;
+#[allow(unused_imports)]
+use impl_originalplehistory::scan_ple;
 mod impl_drop_for_originalpromptdevice;
+mod impl_originalpromptdevice;

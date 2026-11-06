@@ -18,9 +18,7 @@ const ENTRIES: &[&CStr] = &[
 ];
 // Every active span is a whole owner; optional low operands have genuine
 // storage but are passed as NULL in HighOnly to preserve Original arithmetic.
-const BYTES: [usize; 15] = [
-    40960, 16, 20480, 20480, 1280, 640, 640, 40960, 10240, 5120, 5120, 5120, 16, 10240, 32,
-];
+const BYTES: [usize; 15] = [40960, 16, 20480, 20480, 1280, 640, 640, 40960, 10240, 5120, 5120, 5120, 16, 10240, 32];
 const RESERVE: usize = 128 * 1024 * 1024;
 const STAGES: [&str; 7] = [
     "GR native norm",
@@ -51,10 +49,10 @@ pub struct GrNativeBatch<'ctx> {
 #[path = "gr_native_batch/impl_context.rs"]
 mod impl_context;
 #[allow(unused_imports)]
-use impl_context::encode;
-#[allow(unused_imports)]
 use impl_context::decode;
-#[path = "gr_native_batch/impl_grnativebatch.rs"]
-mod impl_grnativebatch;
+#[allow(unused_imports)]
+use impl_context::encode;
 #[path = "gr_native_batch/impl_drop_for_grnativebatch.rs"]
 mod impl_drop_for_grnativebatch;
+#[path = "gr_native_batch/impl_grnativebatch.rs"]
+mod impl_grnativebatch;

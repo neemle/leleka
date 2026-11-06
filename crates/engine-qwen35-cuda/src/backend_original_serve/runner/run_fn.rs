@@ -3,11 +3,24 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Open the stack, answer the load, then serve commands until unload/shutdown. Returns the unload reply
 /// target, as `serve_load` does after its loop.
 pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError> {
-    let Run { context_tokens, rx, shared, binding, context, tokenizer, eos, loaded, reply, options, model_files, clock, gpu_ordinal } = args;
+    let Run {
+        context_tokens,
+        rx,
+        shared,
+        binding,
+        context,
+        tokenizer,
+        eos,
+        loaded,
+        reply,
+        options,
+        model_files,
+        clock,
+        gpu_ordinal,
+    } = args;
     // the settings can change at run time (`Command::Reconfigure`): this thread owns the current copy
     let mut options = options.clone();
     let mut context_tokens = context_tokens;
@@ -21,11 +34,12 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
         &crate::serve_meta::ModelInfo::recorded(&loaded.descriptor.artifact_digest, &model_files),
         &meta_facts(&config, &options, context_tokens),
     ));
-    let stack = OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config).map_err(|failure| {
-        use std::io::Write;
-        let _ = writeln!(std::io::stderr().lock(), "leleka-serve open: {}", failure.describe());
-        load_failure(LoadPhase::OriginalStack, open_error(&failure))
-    })?;
+    let stack =
+        OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config).map_err(|failure| {
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr().lock(), "leleka-serve open: {}", failure.describe());
+            load_failure(LoadPhase::OriginalStack, open_error(&failure))
+        })?;
     crate::serve_meta::emit(&[crate::serve_meta::cache_line(&match stack.prefix_summary(0) {
         Some(summary) => crate::serve_meta::CacheFacts {
             prefix_on: true,
@@ -34,7 +48,13 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
             prefix_used_bytes: summary.used_bytes,
             prefix_budget_bytes: summary.budget_bytes,
         },
-        None => crate::serve_meta::CacheFacts { prefix_on: false, prefix_entries: 0, prefix_blocks: 0, prefix_used_bytes: 0, prefix_budget_bytes: 0 },
+        None => crate::serve_meta::CacheFacts {
+            prefix_on: false,
+            prefix_entries: 0,
+            prefix_blocks: 0,
+            prefix_used_bytes: 0,
+            prefix_budget_bytes: 0,
+        },
     })]);
     publish_prefix_summary(&stack, shared);
     crate::load_clock::lap("serve_stack_open_total");
@@ -84,7 +104,11 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
                     let expired = owner.prefix_expire_idle();
                     if expired > 0 {
                         use std::io::Write;
-                        let _ = writeln!(std::io::stderr().lock(), "leleka-serve prefix retention: expired {expired} idle checkpoint(s); {}", owner.prefix_metrics().unwrap_or_default());
+                        let _ = writeln!(
+                            std::io::stderr().lock(),
+                            "leleka-serve prefix retention: expired {expired} idle checkpoint(s); {}",
+                            owner.prefix_metrics().unwrap_or_default()
+                        );
                         publish_prefix_summary(owner, shared);
                     }
                 }
@@ -96,10 +120,13 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
             }
             Ok(Command::Reconfigure(text, reply)) => {
                 let outcome = (|| -> Result<String, BackendError> {
-                    let tuning = crate::serve_tuning::Tuning::parse(&text).map_err(super::super::super::invalid_dynamic)?;
+                    let tuning =
+                        crate::serve_tuning::Tuning::parse(&text).map_err(super::super::super::invalid_dynamic)?;
                     let mut next_options = options.clone();
                     let mut next_context = context_tokens;
-                    let changed = tuning.apply(&mut next_options, &mut next_context).map_err(super::super::super::invalid_dynamic)?;
+                    let changed = tuning
+                        .apply(&mut next_options, &mut next_context)
+                        .map_err(super::super::super::invalid_dynamic)?;
                     if changed.is_empty() || stack.is_none() {
                         return Ok(crate::serve_tuning::describe(&options, context_tokens, workers, None).to_string());
                     }
@@ -108,7 +135,9 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
                     // what is free now. Refuse up front on a starved host instead of leaving the engine without a stack (live native run 2026-10-25).
                     if let Some(governor) = leleka_memory::Governor::global() {
                         let need = governor.policy().soft_floor.saturating_add(RECONFIGURE_HEADROOM_BYTES);
-                        if let Some(available) = governor.probe().effective_available().filter(|available| *available < need) {
+                        if let Some(available) =
+                            governor.probe().effective_available().filter(|available| *available < need)
+                        {
                             return Err(BackendError {
                                 code: ErrorCode::ResourceExhausted,
                                 message: format!(
@@ -121,7 +150,10 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
                             });
                         }
                     }
-                    let _ = writeln!(std::io::stderr().lock(), "leleka-serve reconfigure: {changed:?}; reopening the serve stack");
+                    let _ = writeln!(
+                        std::io::stderr().lock(),
+                        "leleka-serve reconfigure: {changed:?}; reopening the serve stack"
+                    );
                     let started = clock.now();
                     shared.ready.store(false, Ordering::Release);
                     if let Some(old) = stack.take() {
@@ -130,10 +162,13 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
                             return Err(unavailable("Original serve stack cleanup failed during reconfigure"));
                         }
                     }
-                    let open = |options: &OriginalServeOptions, tokens: u32| -> Result<(OriginalServeStack<'_, '_>, i32), BackendError> {
+                    let open = |options: &OriginalServeOptions,
+                                tokens: u32|
+                     -> Result<(OriginalServeStack<'_, '_>, i32), BackendError> {
                         let config = stack_config(options, tokens)?;
                         let workers = config.cpu_workers;
-                        let opened = OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config).map_err(|failure| open_error(&failure))?;
+                        let opened = OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config)
+                            .map_err(|failure| open_error(&failure))?;
                         Ok((opened, workers))
                     };
                     match open(&next_options, next_context) {
@@ -145,7 +180,11 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
                             workers = w;
                         }
                         Err(failure) => {
-                            let _ = writeln!(std::io::stderr().lock(), "leleka-serve reconfigure failed: {}; reopening with the previous settings", failure.message);
+                            let _ = writeln!(
+                                std::io::stderr().lock(),
+                                "leleka-serve reconfigure failed: {}; reopening with the previous settings",
+                                failure.message
+                            );
                             match open(&options, context_tokens) {
                                 Ok((again, w)) => {
                                     publish_prefix_summary(&again, shared);
@@ -157,17 +196,25 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
                                     shared.shutdown.store(true, Ordering::Release);
                                     // No stack is left and none can be built here: end the process a moment after the reply goes out so that the
                                     // supervisor starts a fresh engine instead of keeping a half-dead one.
-                                    let _ = writeln!(std::io::stderr().lock(), "leleka-serve: reconfigure and rollback both failed; exiting so that the supervisor restarts the engine");
+                                    let _ = writeln!(
+                                        std::io::stderr().lock(),
+                                        "leleka-serve: reconfigure and rollback both failed; exiting so that the supervisor restarts the engine"
+                                    );
                                     thread::spawn(|| {
                                         thread::sleep(Duration::from_secs(2));
                                         std::process::exit(70);
                                     });
-                                    return Err(unavailable("reconfigure failed and the previous settings could not be restored"));
+                                    return Err(unavailable(
+                                        "reconfigure failed and the previous settings could not be restored",
+                                    ));
                                 }
                             }
                             return Err(BackendError {
                                 code: ErrorCode::InvalidRequest,
-                                message: format!("reconfigure refused: {}; the previous settings are back", failure.message),
+                                message: format!(
+                                    "reconfigure refused: {}; the previous settings are back",
+                                    failure.message
+                                ),
                                 retryable: false,
                             });
                         }
@@ -176,7 +223,11 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
                     leleka_memory::telemetry::set_context_max(u64::from(context_tokens));
                     let effective = crate::serve_tuning::describe(&options, context_tokens, workers, None);
                     leleka_memory::telemetry::set_settings(effective.clone());
-                    let _ = writeln!(std::io::stderr().lock(), "leleka-serve reconfigure done in {:.1} s", clock.since(started).as_secs_f64());
+                    let _ = writeln!(
+                        std::io::stderr().lock(),
+                        "leleka-serve reconfigure done in {:.1} s",
+                        clock.since(started).as_secs_f64()
+                    );
                     Ok(effective.to_string())
                 })();
                 let _ = reply.send(outcome);
@@ -221,14 +272,17 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
                     if let leleka_memory::Admission::Refuse(refusal) = governor.admit(&shape) {
                         let _ = reply.send(Err(BackendError {
                             code: ErrorCode::ResourceExhausted,
-                            message: format!("{}: retry_after={}: {}", refusal.code, refusal.retry_after_secs, refusal.message),
+                            message: format!(
+                                "{}: retry_after={}: {}",
+                                refusal.code, refusal.retry_after_secs, refusal.message
+                            ),
                             retryable: refusal.status == 503,
                         }));
                         continue;
                     }
                 }
-                let (sink, stream) = GenerationSink::bounded_channel(QUEUE)
-                    .map_err(|_| unavailable("generation queue unavailable"))?;
+                let (sink, stream) =
+                    GenerationSink::bounded_channel(QUEUE).map_err(|_| unavailable("generation queue unavailable"))?;
                 if reply.send(Ok(stream)).is_err() {
                     continue;
                 }
@@ -244,15 +298,24 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
                     );
                     continue;
                 };
-                let result = generate(owner, &tokenizer, &sink, &cancel, shared, eos, &prompt, &request, options.spec_min_p, &clock);
+                let result = generate(
+                    owner,
+                    &tokenizer,
+                    &sink,
+                    &cancel,
+                    shared,
+                    eos,
+                    &prompt,
+                    &request,
+                    options.spec_min_p,
+                    &clock,
+                );
                 let terminal = match result {
                     Ok((reason, usage)) => GenerationTerminal::Completed { reason, usage },
                     Err(GenerationFailure::Cancelled) => GenerationTerminal::Cancelled,
-                    Err(GenerationFailure::Backend(error)) => GenerationTerminal::Failed {
-                        code: error.code,
-                        message: error.message,
-                        retryable: false,
-                    },
+                    Err(GenerationFailure::Backend(error)) => {
+                        GenerationTerminal::Failed { code: error.code, message: error.message, retryable: false }
+                    }
                 };
                 let _ = emit_terminal(&sink, terminal, &clock);
                 publish_prefix_summary(owner, shared);

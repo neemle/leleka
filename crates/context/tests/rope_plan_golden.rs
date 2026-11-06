@@ -12,12 +12,10 @@
 #![allow(clippy::too_many_lines)]
 
 use leleka_context::memory_plan::{
-    Costs, Geometry, KvFormat, KvShapes, PlanError, cli_pool, kv_pool_bytes, make_plan,
-    make_plan_with_format, state_bytes,
+    Costs, Geometry, KvFormat, KvShapes, PlanError, cli_pool, kv_pool_bytes, make_plan, make_plan_with_format,
+    state_bytes,
 };
-use leleka_context::rope_scaling::{
-    RopeScaling, RopeScalingType, fill_rope_table, rope_scaled_angle,
-};
+use leleka_context::rope_scaling::{RopeScaling, RopeScalingType, fill_rope_table, rope_scaled_angle};
 use serde_json::Value;
 
 const ROPE_JSON: &str = include_str!("rope_plan_golden/rope_golden.json");
@@ -41,11 +39,7 @@ fn ulp_diff(a: f32, b: f32) -> u32 {
     }
     let map = |x: f32| {
         let u = x.to_bits() as i64;
-        if u >= 0x8000_0000 {
-            0x8000_0000 - (u & 0x7fff_ffff)
-        } else {
-            u + 0x8000_0000
-        }
+        if u >= 0x8000_0000 { 0x8000_0000 - (u & 0x7fff_ffff) } else { u + 0x8000_0000 }
     };
     (map(a) - map(b)).unsigned_abs() as u32
 }
@@ -107,18 +101,11 @@ fn check_scalars(c: &Value, sc: &RopeScaling, n_rot: i32) {
     let name = c["name"].as_str().unwrap();
     // validity message, exactly
     let want = c["invalid"].as_str();
-    assert_eq!(
-        sc.validate().err().map(|e| e.reason()),
-        want,
-        "{name}: validity"
-    );
+    assert_eq!(sc.validate().err().map(|e| e.reason()), want, "{name}: validity");
     // scalar resolutions: libm log is the only dependency
     let tol = if EXACT { 0.0 } else { 4.0 * f64::EPSILON };
     let near = |a: f64, b: f64| (a - b).abs() <= tol * b.abs().max(1.0);
-    assert!(
-        near(sc.freq_scale(), bits64(&c["freq_scale"])),
-        "{name}: freq_scale"
-    );
+    assert!(near(sc.freq_scale(), bits64(&c["freq_scale"])), "{name}: freq_scale");
     if want.is_none() || sc.freq_scale().is_finite() {
         assert!(near(sc.mscale(), bits64(&c["mscale"])), "{name}: mscale");
     }
@@ -126,18 +113,11 @@ fn check_scalars(c: &Value, sc: &RopeScaling, n_rot: i32) {
     for k in 0..2 {
         let want = bits64(&c["corr_dims"][k]);
         // a NaN from log(<0) of an invalid config: any NaN matches (payload/sign are libm detail)
-        assert!(
-            cd[k].to_bits() == want.to_bits() || (cd[k].is_nan() && want.is_nan()),
-            "{name}: corr_dims[{k}]"
-        );
+        assert!(cd[k].to_bits() == want.to_bits() || (cd[k].is_nan() && want.is_nan()), "{name}: corr_dims[{k}]");
     }
     let a = sc.kernel_args(n_rot);
     let w = &c["kernel_args"];
-    assert_eq!(
-        a.freq_scale.to_bits(),
-        bits32(&w["freq_scale"]).to_bits(),
-        "{name}: args.freq_scale"
-    );
+    assert_eq!(a.freq_scale.to_bits(), bits32(&w["freq_scale"]).to_bits(), "{name}: args.freq_scale");
     assert!(
         same_f32(a.corr_low, bits32(&w["corr_low"])),
         "{name}: args.corr_low: {:#010x} vs {:#010x}",
@@ -150,16 +130,8 @@ fn check_scalars(c: &Value, sc: &RopeScaling, n_rot: i32) {
         a.corr_high.to_bits(),
         bits32(&w["corr_high"]).to_bits()
     );
-    assert_eq!(
-        a.ext_factor.to_bits(),
-        bits32(&w["ext_factor"]).to_bits(),
-        "{name}: args.ext_factor"
-    );
-    assert_eq!(
-        a.attn_factor.to_bits(),
-        bits32(&w["attn_factor"]).to_bits(),
-        "{name}: args.attn_factor"
-    );
+    assert_eq!(a.ext_factor.to_bits(), bits32(&w["ext_factor"]).to_bits(), "{name}: args.ext_factor");
+    assert_eq!(a.attn_factor.to_bits(), bits32(&w["attn_factor"]).to_bits(), "{name}: args.attn_factor");
     // analytic float32 path
     for s in c["analytic"].as_array().unwrap() {
         let (co, si) = rope_scaled_angle(
@@ -198,18 +170,8 @@ fn check_tables(c: &Value, sc: &RopeScaling, n_rot: usize) {
             if p >= first && p < first + CHUNK {
                 let r = p - first;
                 for i in 0..half {
-                    assert_close(
-                        &format!("{name}: row {p} cos[{i}]"),
-                        cbuf[r * half + i],
-                        bits32(&s["cos"][i]),
-                        1,
-                    );
-                    assert_close(
-                        &format!("{name}: row {p} sin[{i}]"),
-                        sbuf[r * half + i],
-                        bits32(&s["sin"][i]),
-                        1,
-                    );
+                    assert_close(&format!("{name}: row {p} cos[{i}]"), cbuf[r * half + i], bits32(&s["cos"][i]), 1);
+                    assert_close(&format!("{name}: row {p} sin[{i}]"), sbuf[r * half + i], bits32(&s["sin"][i]), 1);
                 }
             }
         }
@@ -234,10 +196,7 @@ fn check_tables(c: &Value, sc: &RopeScaling, n_rot: usize) {
 }
 
 fn run_case(name: &str) {
-    let c = cases()
-        .into_iter()
-        .find(|c| c["name"] == name)
-        .expect("case in fixture");
+    let c = cases().into_iter().find(|c| c["name"] == name).expect("case in fixture");
     let sc = config_of(&c);
     let n_rot = c["n_rot"].as_u64().unwrap() as usize;
     check_scalars(&c, &sc, n_rot as i32);
@@ -314,10 +273,7 @@ fn interpret_cli(args: &[String]) -> Option<(i32, String, String)> {
     Some(match make_plan(ctx, &g, &costs, pool) {
         Ok(p) => {
             // the format-generic path with INT8 must be the same plan
-            assert_eq!(
-                make_plan_with_format(ctx, &g, KvFormat::Int8, &costs, pool).unwrap(),
-                p
-            );
+            assert_eq!(make_plan_with_format(ctx, &g, KvFormat::Int8, &costs, pool).unwrap(), p);
             (0, p.to_text(), String::new())
         }
         Err(e @ PlanError::DoesNotClose(_)) => (1, String::new(), format!("strata-plan: {e}\n")),

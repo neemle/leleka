@@ -30,8 +30,7 @@ type Gemm = unsafe extern "C" fn(
 ) -> c_int;
 type StreamCreate = unsafe extern "C" fn(*mut *mut c_void, c_uint) -> c_int;
 type ModuleLoad = unsafe extern "C" fn(*mut *mut c_void, *const c_void) -> c_int;
-type ModuleFunction =
-    unsafe extern "C" fn(*mut *mut c_void, *mut c_void, *const libc::c_char) -> c_int;
+type ModuleFunction = unsafe extern "C" fn(*mut *mut c_void, *mut c_void, *const libc::c_char) -> c_int;
 type Launch = unsafe extern "C" fn(
     *mut c_void,
     c_uint,
@@ -52,9 +51,7 @@ macro_rules! symbol {
         // SAFETY: private fixed symbol/signature; not a caller resolver.
         let p = unsafe { libc::dlsym($l.0, $name.as_ptr()) };
         if p.is_null() {
-            return Err(Error::MissingSymbol(
-                $name.to_str().expect("static ASCII ABI"),
-            ));
+            return Err(Error::MissingSymbol($name.to_str().expect("static ASCII ABI")));
         }
         // SAFETY: exact Linux64 ABI paired with the static name above.
         unsafe { std::mem::transmute::<*mut c_void, $ty>(p) }

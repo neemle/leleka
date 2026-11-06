@@ -40,8 +40,10 @@ fn selection_kernels_equal_the_originals_at_long_positions() {
     let stream = workspace.blas().expect("blas").stream();
     let max_blocks = crate::serving_context::geometry().max_blocks();
     let guard = context.enter().expect("enter");
-    let select = KernelModule::load(include_bytes!("qsa_prompt_select.ptx"), &[c"qsa_topk_ref"]).expect("select module");
-    let index = KernelModule::load(include_bytes!("qsa_prompt_indexer.ptx"), &[c"qsa_score_scan"]).expect("index module");
+    let select =
+        KernelModule::load(include_bytes!("qsa_prompt_select.ptx"), &[c"qsa_topk_ref"]).expect("select module");
+    let index =
+        KernelModule::load(include_bytes!("qsa_prompt_indexer.ptx"), &[c"qsa_score_scan"]).expect("index module");
     let late = KernelModule::load(PTX, ENTRIES).expect("late module");
     guard.finish().expect("finish");
     let mut rng = Rng(0x243f6a8885a308d3);
@@ -53,9 +55,9 @@ fn selection_kernels_equal_the_originals_at_long_positions() {
         (100_003, 64, 2),  // all equal
         (261_000, 128, 1),
         (5_000, 64, 0),
-        (2_040, 64, 1),    // the identity branch (n_kv <= width) for the first rows, selection after
-        (100, 32, 0),      // identity everywhere
-        (3_999, 40, 2),    // n_kv = 4 * n_bid on some rows (empty last block)
+        (2_040, 64, 1), // the identity branch (n_kv <= width) for the first rows, selection after
+        (100, 32, 0),   // identity everywhere
+        (3_999, 40, 2), // n_kv = 4 * n_bid on some rows (empty last block)
         (65_536, 100, 1),
     ];
     for (case, (p0, rows, style)) in cases.into_iter().enumerate() {
@@ -93,8 +95,20 @@ fn selection_kernels_equal_the_originals_at_long_positions() {
         let ids_n = upload(&context, &vec![0xffu8; out_len]);
         let h = |b: &DeviceBuffer<'_>| b.handle.expect("handle");
         let guard = context.enter().expect("enter");
-        let mut a_old = KernelArguments::new(vec![A::Address(h(&scores_d)), A::Address(h(&steps_d)), A::I64(max_blocks as i64), A::I64(CAP as i64), A::Address(h(&ids_o))]);
-        let mut a_new = KernelArguments::new(vec![A::Address(h(&scores_d)), A::Address(h(&steps_d)), A::I64(max_blocks as i64), A::I64(CAP as i64), A::Address(h(&ids_n))]);
+        let mut a_old = KernelArguments::new(vec![
+            A::Address(h(&scores_d)),
+            A::Address(h(&steps_d)),
+            A::I64(max_blocks as i64),
+            A::I64(CAP as i64),
+            A::Address(h(&ids_o)),
+        ]);
+        let mut a_new = KernelArguments::new(vec![
+            A::Address(h(&scores_d)),
+            A::Address(h(&steps_d)),
+            A::I64(max_blocks as i64),
+            A::I64(CAP as i64),
+            A::Address(h(&ids_n)),
+        ]);
         let t0 = std::time::Instant::now();
         select.launch(0, rows as u32, 256, stream, &mut a_old).expect("old topk");
         context.driver.api.synchronize().expect("sync");
@@ -106,7 +120,10 @@ fn selection_kernels_equal_the_originals_at_long_positions() {
         guard.finish().expect("finish");
         let (o, n) = (download(&ids_o, out_len), download(&ids_n, out_len));
         assert!(o == n, "case {case} (p0 {p0}, rows {rows}, style {style}): ids differ");
-        eprintln!("QSA-LATE topk case {case} p0={p0} rows={rows} style={style}: ids equal ({} bytes); original {old_ms:.3} ms, fast {new_ms:.3} ms", out_len);
+        eprintln!(
+            "QSA-LATE topk case {case} p0={p0} rows={rows} style={style}: ids equal ({} bytes); original {old_ms:.3} ms, fast {new_ms:.3} ms",
+            out_len
+        );
 
         // the score scan: a clean tile, then a NaN inside a row's blocks, then a NaN beyond its last block
         let reach = (p0 + rows) / 4 + 1;
@@ -128,9 +145,24 @@ fn selection_kernels_equal_the_originals_at_long_positions() {
             let bad_d = upload(&context, &braw);
             let (st_o, st_n) = (upload(&context, &[0u8; 16]), upload(&context, &[0u8; 16]));
             let guard = context.enter().expect("enter");
-            let mut so = KernelArguments::new(vec![A::Address(h(&bad_d)), A::Address(h(&steps_d)), A::I32(rows as i32), A::I64(max_blocks as i64), A::Address(h(&st_o)), A::U32(1)]);
+            let mut so = KernelArguments::new(vec![
+                A::Address(h(&bad_d)),
+                A::Address(h(&steps_d)),
+                A::I32(rows as i32),
+                A::I64(max_blocks as i64),
+                A::Address(h(&st_o)),
+                A::U32(1),
+            ]);
             index.launch(0, (rows * max_blocks).div_ceil(256) as u32, 256, stream, &mut so).expect("old scan");
-            let mut sn = KernelArguments::new(vec![A::Address(h(&bad_d)), A::Address(h(&steps_d)), A::I32(rows as i32), A::I64(max_blocks as i64), A::I64(reach as i64), A::Address(h(&st_n)), A::U32(1)]);
+            let mut sn = KernelArguments::new(vec![
+                A::Address(h(&bad_d)),
+                A::Address(h(&steps_d)),
+                A::I32(rows as i32),
+                A::I64(max_blocks as i64),
+                A::I64(reach as i64),
+                A::Address(h(&st_n)),
+                A::U32(1),
+            ]);
             late.launch(SCORE_SCAN_FAST, (rows * reach).div_ceil(256) as u32, 256, stream, &mut sn).expect("new scan");
             context.driver.api.synchronize().expect("sync");
             guard.finish().expect("finish");
@@ -157,7 +189,8 @@ fn topk_variants_equal_the_original_and_are_timed() {
     let stream = workspace.blas().expect("blas").stream();
     let max_blocks = crate::serving_context::geometry().max_blocks();
     let guard = context.enter().expect("enter");
-    let select = KernelModule::load(include_bytes!("qsa_prompt_select.ptx"), &[c"qsa_topk_ref"]).expect("select module");
+    let select =
+        KernelModule::load(include_bytes!("qsa_prompt_select.ptx"), &[c"qsa_topk_ref"]).expect("select module");
     let late = KernelModule::load(PTX, ENTRIES).expect("late module");
     let cluster = KernelModule::load(crate::qsa_cluster::PTX, crate::qsa_cluster::ENTRIES).expect("cluster module");
     guard.finish().expect("finish");
@@ -207,7 +240,9 @@ fn topk_variants_equal_the_original_and_are_timed() {
                     0 => u * 1000.0,
                     1 => ((rng.next() % 16) as f32) * 0.5 * ((rng.next() % 3 != 0) as u32 as f32),
                     2 => 0.0,
-                    _ => (-(u.max(1e-6)).ln()) * 40.0 * ((rng.next() % 4 != 0) as u32 as f32) + ((b % 977) as f32) * 0.01,
+                    _ => {
+                        (-(u.max(1e-6)).ln()) * 40.0 * ((rng.next() % 4 != 0) as u32 as f32) + ((b % 977) as f32) * 0.01
+                    }
                 };
             }
             if style != 2 && (p0 + r + 1) % 4 != 0 {
@@ -221,7 +256,13 @@ fn topk_variants_equal_the_original_and_are_timed() {
         let out_len = rows * CAP * 4;
         let h = |b: &DeviceBuffer<'_>| b.handle.expect("handle");
         let args_for = |ids: &DeviceBuffer<'_>| {
-            KernelArguments::new(vec![A::Address(h(&scores_d)), A::Address(h(&steps_d)), A::I64(max_blocks as i64), A::I64(CAP as i64), A::Address(h(ids))])
+            KernelArguments::new(vec![
+                A::Address(h(&scores_d)),
+                A::Address(h(&steps_d)),
+                A::I64(max_blocks as i64),
+                A::I64(CAP as i64),
+                A::Address(h(ids)),
+            ])
         };
         let n = rows as u32;
         // one runner per variant: (name, closure launching it once)
@@ -238,7 +279,14 @@ fn topk_variants_equal_the_original_and_are_timed() {
                     late.launch(TOPK_WIDE_FAILED, n, 1024, stream, a).expect("failed");
                 }),
             ),
-            ("cluster", Box::new(|a| cluster.launch_cluster(crate::qsa_cluster::TOPK_CLUSTER, [8, n], 1024, 8, smem, stream, a).expect("cluster"))),
+            (
+                "cluster",
+                Box::new(|a| {
+                    cluster
+                        .launch_cluster(crate::qsa_cluster::TOPK_CLUSTER, [8, n], 1024, 8, smem, stream, a)
+                        .expect("cluster")
+                }),
+            ),
         ];
         let mut reference: Option<Vec<u8>> = None;
         let mut line = format!("QSA-TOPK-BENCH case {case} {label} p0={p0} rows={rows} style={style}:");
@@ -262,7 +310,10 @@ fn topk_variants_equal_the_original_and_are_timed() {
             let got = download(&ids, out_len);
             match &reference {
                 None => reference = Some(got),
-                Some(r) => assert!(*r == got, "case {case} (p0 {p0}, rows {rows}, style {style}): {name} ids differ from the original"),
+                Some(r) => assert!(
+                    *r == got,
+                    "case {case} (p0 {p0}, rows {rows}, style {style}): {name} ids differ from the original"
+                ),
             }
             line.push_str(&format!(" {name} {us:.1} us;"));
         }
@@ -283,12 +334,14 @@ fn decode_scores_are_timed_next_to_the_topk() {
     let stream = workspace.blas().expect("blas").stream();
     let max_blocks = crate::serving_context::geometry().max_blocks();
     let guard = context.enter().expect("enter");
-    let select = KernelModule::load(include_bytes!("qsa_prompt_select.ptx"), &[c"qsa_decode_scores", c"qsa_topk_ref"]).expect("select module");
+    let select = KernelModule::load(include_bytes!("qsa_prompt_select.ptx"), &[c"qsa_decode_scores", c"qsa_topk_ref"])
+        .expect("select module");
     guard.finish().expect("finish");
     let mut rng = Rng(0x1234_5678_9abc_def1);
     for (pos, nq) in [(131_072usize, 4usize), (245_000, 1), (245_000, 4), (245_000, 5)] {
         let n_bid_max = (pos + nq) / 4;
-        let pooled: Vec<f32> = (0..(max_blocks + 1) * 128).map(|_| ((rng.next() % 2001) as f32 - 1000.0) / 1000.0).collect();
+        let pooled: Vec<f32> =
+            (0..(max_blocks + 1) * 128).map(|_| ((rng.next() % 2001) as f32 - 1000.0) / 1000.0).collect();
         let dead: Vec<f32> = (0..128).map(|_| ((rng.next() % 2001) as f32 - 1000.0) / 1000.0).collect();
         let qidx: Vec<f32> = (0..nq * 4 * 128).map(|_| ((rng.next() % 2001) as f32 - 1000.0) / 1000.0).collect();
         let mut steps = Vec::new();
@@ -299,7 +352,12 @@ fn decode_scores_are_timed_next_to_the_topk() {
             }
         }
         let f = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
-        let (pooled_d, dead_d, qidx_d, steps_d) = (upload(&context, &f(&pooled)), upload(&context, &f(&dead)), upload(&context, &f(&qidx)), upload(&context, &steps));
+        let (pooled_d, dead_d, qidx_d, steps_d) = (
+            upload(&context, &f(&pooled)),
+            upload(&context, &f(&dead)),
+            upload(&context, &f(&qidx)),
+            upload(&context, &steps),
+        );
         let scores_d = upload(&context, &vec![0u8; nq * max_blocks * 4]);
         let ids_d = upload(&context, &vec![0xffu8; nq * CAP * 4]);
         let h = |b: &DeviceBuffer<'_>| b.handle.expect("handle");
@@ -314,11 +372,27 @@ fn decode_scores_are_timed_next_to_the_topk() {
             context.driver.api.synchronize().expect("sync");
             t0.elapsed().as_secs_f64() * 1e6 / 20.0
         };
-        let mut sa = KernelArguments::new(vec![A::Address(h(&pooled_d)), A::Address(h(&dead_d)), A::Address(h(&qidx_d)), A::Address(h(&steps_d)), A::I32(nq as i32), A::I64(max_blocks as i64), A::Address(h(&scores_d))]);
+        let mut sa = KernelArguments::new(vec![
+            A::Address(h(&pooled_d)),
+            A::Address(h(&dead_d)),
+            A::Address(h(&qidx_d)),
+            A::Address(h(&steps_d)),
+            A::I32(nq as i32),
+            A::I64(max_blocks as i64),
+            A::Address(h(&scores_d)),
+        ]);
         let scores_us = time(&mut || select.launch(0, 256, 256, stream, &mut sa).expect("scores"));
-        let mut ta = KernelArguments::new(vec![A::Address(h(&scores_d)), A::Address(h(&steps_d)), A::I64(max_blocks as i64), A::I64(CAP as i64), A::Address(h(&ids_d))]);
+        let mut ta = KernelArguments::new(vec![
+            A::Address(h(&scores_d)),
+            A::Address(h(&steps_d)),
+            A::I64(max_blocks as i64),
+            A::I64(CAP as i64),
+            A::Address(h(&ids_d)),
+        ]);
         let topk_us = time(&mut || select.launch(1, nq as u32, 256, stream, &mut ta).expect("topk"));
         guard.finish().expect("finish");
-        eprintln!("QSA-DECODE-SCORES pos={pos} nq={nq} n_bid={n_bid_max}: qsa_decode_scores {scores_us:.1} us, qsa_topk_ref {topk_us:.1} us (per layer, warm)");
+        eprintln!(
+            "QSA-DECODE-SCORES pos={pos} nq={nq} n_bid={n_bid_max}: qsa_decode_scores {scores_us:.1} us, qsa_topk_ref {topk_us:.1} us (per layer, warm)"
+        );
     }
 }

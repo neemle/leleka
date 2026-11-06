@@ -12,9 +12,7 @@
 use super::binding::{DeviceEngine, SessionDevice};
 use super::cache::ConversationImageKey;
 use super::manager::{ConversationManager, ConversationOptions, RequestStart};
-use super::model::{
-    IdxKind, KvLayer, KvPool, ModelGeometry, SessionShape, SessionSpec, StateMemory, StateRegion,
-};
+use super::model::{IdxKind, KvLayer, KvPool, ModelGeometry, SessionShape, SessionSpec, StateMemory, StateRegion};
 use super::snapshot_tests::{Fixture, kv_region};
 use super::state::state_sizes;
 use super::testing::HostMemory;
@@ -53,10 +51,10 @@ struct Run {
 /// Deterministic xorshift for the property test.
 struct Rng(u64);
 
-#[path = "manager_tests/continuing_chat_reuses.rs"]
-mod continuing_chat_reuses;
 #[path = "manager_tests/byte_budget_and_slot.rs"]
 mod byte_budget_and_slot;
+#[path = "manager_tests/continuing_chat_reuses.rs"]
+mod continuing_chat_reuses;
 #[path = "manager_tests/random_conversation_traffic_always_resum.rs"]
 mod random_conversation_traffic_always_resum;
 
@@ -64,19 +62,19 @@ mod hash_fn;
 #[allow(unused_imports)]
 use hash_fn::hash;
 #[allow(unused_imports)]
+use hash_fn::idx;
+#[allow(unused_imports)]
 use hash_fn::pat;
 #[allow(unused_imports)]
 use hash_fn::pattern;
-#[allow(unused_imports)]
-use hash_fn::idx;
 mod impl_sessiondevice_for_simdevice;
-#[allow(unused_imports)]
-use impl_sessiondevice_for_simdevice::options;
-#[allow(unused_imports)]
-use impl_sessiondevice_for_simdevice::world;
-#[allow(unused_imports)]
-use impl_sessiondevice_for_simdevice::prompt_options;
 #[allow(unused_imports)]
 use impl_sessiondevice_for_simdevice::chat;
 #[allow(unused_imports)]
 use impl_sessiondevice_for_simdevice::gen_tokens;
+#[allow(unused_imports)]
+use impl_sessiondevice_for_simdevice::options;
+#[allow(unused_imports)]
+use impl_sessiondevice_for_simdevice::prompt_options;
+#[allow(unused_imports)]
+use impl_sessiondevice_for_simdevice::world;

@@ -14,15 +14,10 @@ pub(super) fn kind(f: MmqFormat) -> u32 {
     }
 }
 pub(super) fn shared(f: MmqFormat, j: u32) -> u32 {
-    128 * if f == MmqFormat::Iq2SGateUp { 84 } else { 76 } * 4
-        + j * 4
-        + (j * 144).div_ceil(1024) * 1024
+    128 * if f == MmqFormat::Iq2SGateUp { 84 } else { 76 } * 4 + j * 4 + (j * 144).div_ceil(1024) * 1024
 }
 pub(super) fn format_index(f: MmqFormat) -> Result<usize> {
-    FORMATS
-        .iter()
-        .position(|x| *x == f)
-        .ok_or(Error::UnsupportedProjection)
+    FORMATS.iter().position(|x| *x == f).ok_or(Error::UnsupportedProjection)
 }
 pub(super) fn layout(f: MmqFormat, rows: u32, tokens: u32, width: u32) -> Result<Layout> {
     let mut l = f.layout(1)?;
@@ -39,10 +34,7 @@ pub(super) fn layout(f: MmqFormat, rows: u32, tokens: u32, width: u32) -> Result
 }
 impl Context<'_> {
     /// Selected Original prompt grouping; old native/verification constructors are unchanged.
-    pub fn native_integer_iq3_mmq_original_grouped_workspace(
-        &self,
-        capacity: u32,
-    ) -> Result<MmqWorkspace<'_>> {
+    pub fn native_integer_iq3_mmq_original_grouped_workspace(&self, capacity: u32) -> Result<MmqWorkspace<'_>> {
         for k in 0..3 {
             asset(k)?;
         }
@@ -62,9 +54,7 @@ impl GroupArena for crate::OriginalDeviceGrRead<'_, '_, '_> {
     fn span(&self, index: usize) -> Result<(ffi::BufferHandle, usize)> {
         use crate::PrefillPhase as P;
         match index {
-            X => self
-                .lease()
-                .common_span(crate::original_prefill_arena::OriginalPromptSpan::Mixed),
+            X => self.lease().common_span(crate::original_prefill_arena::OriginalPromptSpan::Mixed),
             ROW_IDS => self.lease().span(P::Moe, "src_dev"),
             IDENTITY => self.lease().span(P::Common, "ids_identity"),
             BOUNDS => self.lease().span(P::Common, "bounds_dev"),

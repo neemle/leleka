@@ -8,21 +8,16 @@ impl RankedProfile {
         const BASE: usize = 24 + PAIRS * 4;
         if !matches!(bytes.len(), BASE | 196_632)
             || bytes[..4] != *b"STRP"
-            || [1, 48, 512, 24_576, 24_576]
-                .into_iter()
-                .enumerate()
-                .any(|(i, value)| {
-                    let p = 4 + i * 4;
-                    u32::from_le_bytes(bytes[p..p + 4].try_into().unwrap()) != value
-                })
+            || [1, 48, 512, 24_576, 24_576].into_iter().enumerate().any(|(i, value)| {
+                let p = 4 + i * 4;
+                u32::from_le_bytes(bytes[p..p + 4].try_into().unwrap()) != value
+            })
             || Sha256::digest(bytes).as_slice() != expected_sha
         {
             return Err(Error::IdentityMismatch);
         }
         let mut pairs = Vec::new();
-        pairs
-            .try_reserve_exact(PAIRS)
-            .map_err(|_| Error::InputAllocation)?;
+        pairs.try_reserve_exact(PAIRS).map_err(|_| Error::InputAllocation)?;
         let mut seen = [false; PAIRS];
         for (rank, b) in bytes[24..BASE].as_chunks::<4>().0.iter().enumerate() {
             let layer = u16::from_le_bytes([b[0], b[1]]);
@@ -69,19 +64,11 @@ impl PrefixPlan {
             if roles.contains(&0) {
                 return Err(Error::InvalidDimension);
             }
-            *total = roles
-                .iter()
-                .try_fold(0usize, |v, n| v.checked_add(*n))
-                .ok_or(Error::Overflow)?;
+            *total = roles.iter().try_fold(0usize, |v, n| v.checked_add(*n)).ok_or(Error::Overflow)?;
         }
         let largest_triplet = *totals.iter().max().ok_or(Error::InvalidDimension)?;
-        let spill_reserve = limits
-            .window_spill
-            .checked_add(largest_triplet)
-            .ok_or(Error::Overflow)?;
-        let external = spill_reserve
-            .checked_add(limits.working_reserve)
-            .ok_or(Error::Overflow)?;
+        let spill_reserve = limits.window_spill.checked_add(largest_triplet).ok_or(Error::Overflow)?;
+        let external = spill_reserve.checked_add(limits.working_reserve).ok_or(Error::Overflow)?;
         let capacity = limits
             .main_cap
             .checked_sub(spill_reserve)
@@ -92,17 +79,10 @@ impl PrefixPlan {
                     .and_then(|v| v.checked_sub(external))
                     .map(|typed| main.min(typed))
             })
-            .and_then(|typed| {
-                limits
-                    .physical_free
-                    .checked_sub(external)
-                    .map(|free| typed.min(free))
-            })
+            .and_then(|typed| limits.physical_free.checked_sub(external).map(|free| typed.min(free)))
             .ok_or(Error::InputAllocation)?;
         let mut selected = Vec::new();
-        selected
-            .try_reserve_exact(PAIRS)
-            .map_err(|_| Error::InputAllocation)?;
+        selected.try_reserve_exact(PAIRS).map_err(|_| Error::InputAllocation)?;
         selected.resize(PAIRS, false);
         if profile
             .metadata_bytes()
@@ -114,9 +94,7 @@ impl PrefixPlan {
         let mut charged_bytes = 0usize;
         let mut prefix = 0;
         for &(layer, expert) in profile.ordered_pairs() {
-            let next = charged_bytes
-                .checked_add(totals[usize::from(layer)])
-                .ok_or(Error::Overflow)?;
+            let next = charged_bytes.checked_add(totals[usize::from(layer)]).ok_or(Error::Overflow)?;
             if next > capacity {
                 break;
             }
@@ -147,19 +125,11 @@ impl PrefixPlan {
             if roles.contains(&0) {
                 return Err(Error::InvalidDimension);
             }
-            *total = roles
-                .iter()
-                .try_fold(0usize, |v, n| v.checked_add(*n))
-                .ok_or(Error::Overflow)?;
+            *total = roles.iter().try_fold(0usize, |v, n| v.checked_add(*n)).ok_or(Error::Overflow)?;
         }
         let largest_triplet = *totals.iter().max().ok_or(Error::InvalidDimension)?;
-        let spill_reserve = limits
-            .window_spill
-            .checked_add(largest_triplet)
-            .ok_or(Error::Overflow)?;
-        let external = spill_reserve
-            .checked_add(limits.working_reserve)
-            .ok_or(Error::Overflow)?;
+        let spill_reserve = limits.window_spill.checked_add(largest_triplet).ok_or(Error::Overflow)?;
+        let external = spill_reserve.checked_add(limits.working_reserve).ok_or(Error::Overflow)?;
         let capacity = limits
             .main_cap
             .checked_sub(spill_reserve)
@@ -170,12 +140,7 @@ impl PrefixPlan {
                     .and_then(|v| v.checked_sub(external))
                     .map(|typed| main.min(typed))
             })
-            .and_then(|typed| {
-                limits
-                    .physical_free
-                    .checked_sub(external)
-                    .map(|free| typed.min(free))
-            })
+            .and_then(|typed| limits.physical_free.checked_sub(external).map(|free| typed.min(free)))
             .ok_or(Error::InputAllocation)?;
         if selected.len() != PAIRS || selected.iter().any(|value| *value) {
             return Err(Error::IdentityMismatch);
@@ -190,9 +155,7 @@ impl PrefixPlan {
         let mut charged_bytes = 0usize;
         let mut prefix = 0;
         for &(layer, expert) in profile.ordered_pairs() {
-            let next = charged_bytes
-                .checked_add(totals[usize::from(layer)])
-                .ok_or(Error::Overflow)?;
+            let next = charged_bytes.checked_add(totals[usize::from(layer)]).ok_or(Error::Overflow)?;
             if next > capacity {
                 break;
             }
@@ -215,8 +178,7 @@ impl PrefixPlan {
     pub(in super::super) fn contains(&self, layer: u32, expert: Option<u32>, role: u8) -> bool {
         layer < 48
             && role < 3
-            && expert
-                .is_some_and(|e| e < 512 && self.selected[layer as usize * EXPERTS + e as usize])
+            && expert.is_some_and(|e| e < 512 && self.selected[layer as usize * EXPERTS + e as usize])
     }
     pub(in super::super) fn metadata_bytes(&self) -> usize {
         self.selected.capacity() * std::mem::size_of::<bool>() + std::mem::size_of::<Self>()

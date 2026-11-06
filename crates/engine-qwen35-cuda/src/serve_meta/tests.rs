@@ -35,8 +35,16 @@ pub(super) fn model() -> ModelInfo {
     ModelInfo {
         digest: DIGEST.to_owned(),
         files: vec![
-            ModelFile { name: "model-00001-of-00002.gguf".to_owned(), bytes: Some(54_817_524_224), mtime_unix_s: Some(1_790_000_000) },
-            ModelFile { name: "model-00002-of-00002.gguf".to_owned(), bytes: Some(28_800_138_432), mtime_unix_s: Some(1_790_000_001) },
+            ModelFile {
+                name: "model-00001-of-00002.gguf".to_owned(),
+                bytes: Some(54_817_524_224),
+                mtime_unix_s: Some(1_790_000_000),
+            },
+            ModelFile {
+                name: "model-00002-of-00002.gguf".to_owned(),
+                bytes: Some(28_800_138_432),
+                mtime_unix_s: Some(1_790_000_001),
+            },
         ],
     }
 }
@@ -44,7 +52,13 @@ pub(super) fn profile() -> ProfileInfo {
     ProfileInfo::from_values(Some("rtx5090-32g"), Some(PROFILE_SHA))
 }
 pub(super) fn cache() -> CacheFacts {
-    CacheFacts { prefix_on: true, prefix_entries: 0, prefix_blocks: 0, prefix_used_bytes: 0, prefix_budget_bytes: 5_713_000_000 }
+    CacheFacts {
+        prefix_on: true,
+        prefix_entries: 0,
+        prefix_blocks: 0,
+        prefix_used_bytes: 0,
+        prefix_budget_bytes: 5_713_000_000,
+    }
 }
 
 /// The golden sample is shared with `scripts/e2e/evidence` (capture.py parses the same file): this pins the format of every line.
@@ -54,7 +68,8 @@ fn the_meta_lines_match_the_golden_sample_byte_for_byte() {
     lines.push(cache_line(&cache()));
     let produced: String = lines.iter().map(|l| format!("leleka-serve {l}\n")).collect();
     let golden = include_str!("../../../../scripts/e2e/evidence/golden/engine_meta_sample.txt").replace("\r\n", "\n");
-    let golden_meta: String = golden.lines().filter(|l| l.starts_with("leleka-serve meta: ")).map(|l| format!("{l}\n")).collect();
+    let golden_meta: String =
+        golden.lines().filter(|l| l.starts_with("leleka-serve meta: ")).map(|l| format!("{l}\n")).collect();
     assert_eq!(produced, golden_meta);
 }
 
@@ -108,7 +123,10 @@ fn an_unset_profile_is_printed_as_none_and_unset_and_a_bad_hash_is_refused() {
     let lines = startup_lines(&build(), &ProfileInfo::from_values(None, None), &model(), &config());
     assert!(lines[0].contains(" profile=none profile_sha256=unset values_sha256="));
     assert_eq!(ProfileInfo::from_values(Some("  "), Some("not-a-hash")), ProfileInfo { name: None, sha256: None });
-    assert_eq!(ProfileInfo::from_values(Some("x"), Some(&PROFILE_SHA.to_ascii_uppercase())).sha256.as_deref(), Some(PROFILE_SHA));
+    assert_eq!(
+        ProfileInfo::from_values(Some("x"), Some(&PROFILE_SHA.to_ascii_uppercase())).sha256.as_deref(),
+        Some(PROFILE_SHA)
+    );
 }
 
 #[test]
@@ -129,7 +147,10 @@ fn values_sha256_follows_the_values_and_nothing_else() {
 
 #[test]
 fn values_with_blanks_or_equals_cannot_split_a_token() {
-    let odd = ModelInfo { digest: "sha256:a b=c".to_owned(), files: vec![ModelFile { name: "my model=1.gguf".to_owned(), bytes: None, mtime_unix_s: None }] };
+    let odd = ModelInfo {
+        digest: "sha256:a b=c".to_owned(),
+        files: vec![ModelFile { name: "my model=1.gguf".to_owned(), bytes: None, mtime_unix_s: None }],
+    };
     let lines = startup_lines(&build(), &profile(), &odd, &config());
     assert!(lines[1].contains(" digest=sha256:a_b_c "), "{}", lines[1]);
     assert!(lines[1].ends_with(" file0=my_model_1.gguf:-:-"), "{}", lines[1]);

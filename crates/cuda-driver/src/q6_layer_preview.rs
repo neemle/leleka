@@ -6,25 +6,14 @@ fn shape(rows: usize, columns: usize, tokens: usize) -> Result<(Q6KShape, usize,
     }
     let s = q6_k_shape(rows, columns)?;
     let mul = |bytes: usize| -> Result<usize> {
-        let bytes = bytes
-            .checked_mul(tokens)
-            .ok_or(Error::InvalidQ6KProjectionShape)?;
+        let bytes = bytes.checked_mul(tokens).ok_or(Error::InvalidQ6KProjectionShape)?;
         valid_size(bytes).map_err(|_| Error::InvalidQ6KProjectionShape)?;
         Ok(bytes)
     };
-    let (x, q, y) = (
-        mul(s.activation_bytes)?,
-        mul(s.scratch_bytes)?,
-        mul(s.output_bytes)?,
-    );
+    let (x, q, y) = (mul(s.activation_bytes)?, mul(s.scratch_bytes)?, mul(s.output_bytes)?);
     Ok((s, x, q, y))
 }
-fn ranges(
-    s: &Q6KShape,
-    qbytes: usize,
-    ybytes: usize,
-    handles: [ffi::BufferHandle; 3],
-) -> Result<()> {
+fn ranges(s: &Q6KShape, qbytes: usize, ybytes: usize, handles: [ffi::BufferHandle; 3]) -> Result<()> {
     let [w, q, y] = handles;
     w.validate_projection_extent(s.weight_bytes, 2)?;
     q.validate_projection_extent(qbytes, 4)?;
@@ -70,14 +59,8 @@ mod installed {
             };
             let resolved = (|| {
                 Ok([
-                    context
-                        .driver
-                        .api
-                        .fixed_function(module, FixedOperation::Q6KQuantize)?,
-                    context
-                        .driver
-                        .api
-                        .fixed_function(module, FixedOperation::Q6KProject)?,
+                    context.driver.api.fixed_function(module, FixedOperation::Q6KQuantize)?,
+                    context.driver.api.fixed_function(module, FixedOperation::Q6KProject)?,
                 ])
             })();
             let kernels = match resolved {
@@ -155,12 +138,8 @@ mod installed {
                     s.columns,
                 );
                 let guard = context.enter()?;
-                let launched = context.driver.api.quantize_q6_batch(
-                    self.kernels[0],
-                    s.quant_grid,
-                    tokens as u32,
-                    &mut args,
-                );
+                let launched =
+                    context.driver.api.quantize_q6_batch(self.kernels[0], s.quant_grid, tokens as u32, &mut args);
                 self.quant_attempts.set(self.quant_attempts.get() + 1);
                 context.complete_launch(launched, args, guard)?;
                 let mut bytes = [0; 4];
@@ -185,19 +164,9 @@ mod installed {
                 }
                 return combine(Err(e), scratch.release());
             }
-            Ok(Prepared {
-                scratch,
-                rows,
-                columns,
-                tokens,
-            })
+            Ok(Prepared { scratch, rows, columns, tokens })
         }
-        pub fn project(
-            &self,
-            w: &DeviceBuffer<'_>,
-            q: &Prepared<'_>,
-            y: &mut DeviceBuffer<'_>,
-        ) -> Result<()> {
+        pub fn project(&self, w: &DeviceBuffer<'_>, q: &Prepared<'_>, y: &mut DeviceBuffer<'_>) -> Result<()> {
             self.live()?;
             let context = self.context;
             if !std::ptr::eq(context, w.context)
@@ -216,12 +185,8 @@ mod installed {
             ranges(&s, qbytes, ybytes, [wh, qh, yh])?;
             let mut args = ffi::Q6ProjectionArguments::new(wh, qh, yh, s.rows, s.columns);
             let guard = context.enter()?;
-            let launched = context.driver.api.project_q6_batch(
-                self.kernels[1],
-                s.projection_grid,
-                q.tokens as u32,
-                &mut args,
-            );
+            let launched =
+                context.driver.api.project_q6_batch(self.kernels[1], s.projection_grid, q.tokens as u32, &mut args);
             self.project_attempts.set(self.project_attempts.get() + 1);
             context.complete_launch(launched, args, guard)
         }

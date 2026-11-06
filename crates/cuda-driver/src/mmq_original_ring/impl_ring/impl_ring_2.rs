@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'read, 'ctx> Ring<'read, 'ctx> {
     pub(in super::super::super) fn new(
         context: &'ctx Context<'ctx>,
@@ -29,10 +28,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         }
         let gu = formats[0].layout(1)?.raw_weight;
         let down = formats[2].layout(1)?.raw_weight;
-        let blob = gu
-            .checked_mul(2)
-            .and_then(|n| n.checked_add(down))
-            .ok_or(Error::InvalidSize)?;
+        let blob = gu.checked_mul(2).and_then(|n| n.checked_add(down)).ok_or(Error::InvalidSize)?;
         let admitted: &dyn RingArena = read;
         let count = admitted.stage_slots()?;
         schedule.validate_context(context)?;
@@ -59,22 +55,10 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             closed: false,
         };
         let result = (|| {
-            owner
-                .slots
-                .try_reserve_exact(count)
-                .map_err(|_| Error::HostAllocation)?;
-            owner
-                .sources
-                .try_reserve_exact(spans.len())
-                .map_err(|_| Error::HostAllocation)?;
-            owner
-                .commands
-                .try_reserve_exact(COMMAND_CAP)
-                .map_err(|_| Error::HostAllocation)?;
-            owner
-                .flags
-                .try_reserve_exact(groups * 16)
-                .map_err(|_| Error::HostAllocation)?;
+            owner.slots.try_reserve_exact(count).map_err(|_| Error::HostAllocation)?;
+            owner.sources.try_reserve_exact(spans.len()).map_err(|_| Error::HostAllocation)?;
+            owner.commands.try_reserve_exact(COMMAND_CAP).map_err(|_| Error::HostAllocation)?;
+            owner.flags.try_reserve_exact(groups * 16).map_err(|_| Error::HostAllocation)?;
             owner.flags.resize(groups * 16, 0);
             // Includes actual fixed ABI storage conservatively (<=512B each),
             // plus actual vector capacities; no second unbounded launch list.
@@ -103,12 +87,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                         return Err(Error::OutputAliasesInput);
                     }
                 }
-                owner.slots.push(Slot {
-                    span: h,
-                    bytes: n,
-                    live: false,
-                    gathered: false,
-                });
+                owner.slots.push(Slot { span: h, bytes: n, live: false, gathered: false });
             }
             let bank = owner.bank.as_ref().ok_or(Error::ContextPoisoned)?;
             for (i, spans) in spans.iter().enumerate() {
@@ -120,9 +99,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                 }
                 for (role, span) in spans.iter().enumerate() {
                     let actual = bank.cache_source(span)?;
-                    if span.raw_kind() != kind(formats[role])
-                        || actual.len() != if role < 2 { gu } else { down }
-                    {
+                    if span.raw_kind() != kind(formats[role]) || actual.len() != if role < 2 { gu } else { down } {
                         return Err(Error::InvalidProjectionShape);
                     }
                 }
@@ -139,14 +116,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                         ])
                     })
                     .transpose()?;
-                owner.sources.push(Source {
-                    spans,
-                    resident,
-                    slot: None,
-                    job: None,
-                    entry: None,
-                    dest: None,
-                });
+                owner.sources.push(Source { spans, resident, slot: None, job: None, entry: None, dest: None });
             }
             // With an active chunk stream for this layer, every non-resident expert is the stream's entry.
             if let Some(stream) = owner.schedule.stream.as_ref() {
@@ -155,15 +125,17 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                         if source.resident.is_some() {
                             continue;
                         }
-                        let entry = stream
-                            .entry(layer as u8, source.spans[0].expert())
-                            .ok_or(Error::InvalidProjectionShape)?;
+                        let entry =
+                            stream.entry(layer as u8, source.spans[0].expert()).ok_or(Error::InvalidProjectionShape)?;
                         // the stream copies exactly the bytes this span names
-                        if !stream.entry_matches(entry, [
-                            bank.cache_source(&source.spans[0])?,
-                            bank.cache_source(&source.spans[1])?,
-                            bank.cache_source(&source.spans[2])?,
-                        ]) {
+                        if !stream.entry_matches(
+                            entry,
+                            [
+                                bank.cache_source(&source.spans[0])?,
+                                bank.cache_source(&source.spans[1])?,
+                                bank.cache_source(&source.spans[2])?,
+                            ],
+                        ) {
                             return Err(Error::InvalidProjectionShape);
                         }
                         source.entry = Some(entry);
@@ -194,13 +166,8 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                 }
             }
             let charge = groups * 16;
-            let required = charge
-                .checked_add(128 * 1024 * 1024)
-                .ok_or(Error::BudgetExceeded)?;
-            if context
-                .allocated_bytes()
-                .checked_add(required)
-                .is_none_or(|n| n > context.budget)
+            let required = charge.checked_add(128 * 1024 * 1024).ok_or(Error::BudgetExceeded)?;
+            if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
                 || context.memory_info()?.0 < required
             {
                 return Err(Error::BudgetExceeded);

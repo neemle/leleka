@@ -16,24 +16,11 @@ pub(super) fn exercise(context: &Context<'_>) -> Result<Counts> {
     let mut owner = component_owner(context, rows.start())?;
     let live_bytes = context.allocated_bytes();
     require(live_bytes == CHUNK_DEVICE_CHARGE)?;
-    let mut counts = Counts {
-        readout: 0,
-        state: 0,
-        history: 0,
-        differences: 0,
-        guards: 0,
-    };
+    let mut counts = Counts { readout: 0, state: 0, history: 0, differences: 0, guards: 0 };
+    require(owner.validate_row(&rival.row(0)?, &binding, context).err() == Some(Error::IdentityMismatch))?;
+    require(owner.validate_row(&rows.row(1)?, &binding, context).err() == Some(Error::IdentityMismatch))?;
     require(
-        owner.validate_row(&rival.row(0)?, &binding, context).err()
-            == Some(Error::IdentityMismatch),
-    )?;
-    require(
-        owner.validate_row(&rows.row(1)?, &binding, context).err() == Some(Error::IdentityMismatch),
-    )?;
-    require(
-        owner
-            .validate_row(&rows.row(0)?, &BindingIdentity::test_identity(), context)
-            .err()
+        owner.validate_row(&rows.row(0)?, &BindingIdentity::test_identity(), context).err()
             == Some(Error::IdentityMismatch),
     )?;
     require(rows.row(65).err() == Some(Error::IdentityMismatch))?;
@@ -41,28 +28,13 @@ pub(super) fn exercise(context: &Context<'_>) -> Result<Counts> {
     counts.guards += 5;
     let weights = convolution_weights();
     for (index, expected_readout) in expected.readouts.iter().enumerate() {
-        let (history, h) = convolve(
-            context,
-            owner.history()?,
-            &convolution_input(index),
-            &weights,
-            None,
-        )?;
+        let (history, h) = convolve(context, owner.history()?, &convolution_input(index), &weights, None)?;
         let p = operands(index);
         let row = rows.row(index)?;
         let scope = Rc::new(());
-        let readout = owner.compute(
-            &row,
-            scope.clone(),
-            [&p.q, &p.k, &h[4096..], &p.gate, &p.beta],
-        )?;
+        let readout = owner.compute(&row, scope.clone(), [&p.q, &p.k, &h[4096..], &p.gate, &p.beta])?;
         require(owner.cursor == index && owner.inflight)?;
-        require(
-            owner
-                .validate_row(&rows.row(index)?, &binding, context)
-                .err()
-                == Some(Error::IdentityMismatch),
-        )?;
+        require(owner.validate_row(&rows.row(index)?, &binding, context).err() == Some(Error::IdentityMismatch))?;
         let (buffer, values) = readout.into_parts(context, &owner.failed, &row, &scope)?;
         counts.differences += difference(&values, expected_readout)?;
         counts.readout += values.len();
@@ -73,17 +45,13 @@ pub(super) fn exercise(context: &Context<'_>) -> Result<Counts> {
         require(owner.cursor == index + 1 && !owner.inflight)?;
         require(context.allocated_bytes() == live_bytes)?;
         if index == 63 || index == 64 {
-            let actual = download(
-                owner.state.as_ref().ok_or(Error::IdentityMismatch)?,
-                STATE_ELEMENTS,
-            )?;
+            let actual = download(owner.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?;
             let (state, history) = if index == 63 {
                 (&expected.state64, &expected.history64)
             } else {
                 (&expected.state65, &expected.history65)
             };
-            counts.differences +=
-                difference(&actual, state)? + difference(owner.history()?, history)?;
+            counts.differences += difference(&actual, state)? + difference(owner.history()?, history)?;
             counts.state += actual.len();
             counts.history += history.len();
         }
@@ -91,29 +59,20 @@ pub(super) fn exercise(context: &Context<'_>) -> Result<Counts> {
     let seal = rows.seal(owner.cursor)?;
     seal.validate(&owner.start, owner.cursor)?;
     let rival_seal = rival.seal(65)?;
-    require(
-        rival_seal.validate(&owner.start, owner.cursor).err() == Some(Error::IdentityMismatch),
-    )?;
+    require(rival_seal.validate(&owner.start, owner.cursor).err() == Some(Error::IdentityMismatch))?;
     counts.guards += 1;
-    let actual = download(
-        owner.state.as_ref().ok_or(Error::IdentityMismatch)?,
-        STATE_ELEMENTS,
-    )?;
+    let actual = download(owner.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?;
     // Actual canonical factory, but TEST-ONLY seal: no genuine layer/cache adoption claim.
-    let canonical = GdnPrior::from_chunk_boundary(
-        &prior,
-        &seal,
-        actual,
-        owner.history.take().ok_or(Error::IdentityMismatch)?,
-    )?;
+    let canonical =
+        GdnPrior::from_chunk_boundary(&prior, &seal, actual, owner.history.take().ok_or(Error::IdentityMismatch)?)?;
     canonical.validate(
         &binding,
         &gdn_owner,
         layer,
         super::super::super::super::contract::Position::new(65, crate::qwen_forward::contract::position_dimension())?,
     )?;
-    counts.differences += difference(canonical.values(), &expected.state65)?
-        + difference(canonical.history(), &expected.history65)?;
+    counts.differences +=
+        difference(canonical.values(), &expected.state65)? + difference(canonical.history(), &expected.history65)?;
     let rival_prior = GdnPrior::zero(binding.clone(), &gdn_owner, layer)?;
     require(seal.validate_prior(&rival_prior).err() == Some(Error::IdentityMismatch))?;
     counts.guards += 1;
@@ -124,13 +83,9 @@ pub(super) fn exercise(context: &Context<'_>) -> Result<Counts> {
     let mut state = upload(context, &expected.state64)?;
     let mut guard = context.gdn_state_finite_guard().map_err(driver_error)?;
     for word in [17usize, STATE_ELEMENTS - 17] {
-        state
-            .copy_from_range(word * 4, &0x7fc0_0001u32.to_le_bytes())
-            .map_err(driver_error)?;
+        state.copy_from_range(word * 4, &0x7fc0_0001u32.to_le_bytes()).map_err(driver_error)?;
         require(!guard.check_next_state(&state).map_err(driver_error)?)?;
-        state
-            .copy_from_range(word * 4, &expected.state64[word].to_bits().to_le_bytes())
-            .map_err(driver_error)?;
+        state.copy_from_range(word * 4, &expected.state64[word].to_bits().to_le_bytes()).map_err(driver_error)?;
         require(guard.check_next_state(&state).map_err(driver_error)?)?;
         require(!context.is_poisoned())?;
         counts.guards += 2;
@@ -148,21 +103,9 @@ pub(super) fn exercise(context: &Context<'_>) -> Result<Counts> {
             .copy_from_range(word * 4, &0x7fc0_0001u32.to_le_bytes())
             .map_err(driver_error)?;
         let p = operands(0);
-        let (_, h) = convolve(
-            context,
-            prior.history(),
-            &convolution_input(0),
-            &weights,
-            None,
-        )?;
+        let (_, h) = convolve(context, prior.history(), &convolution_input(0), &weights, None)?;
         require(
-            rejected
-                .compute(
-                    &rows.row(0)?,
-                    Rc::new(()),
-                    [&p.q, &p.k, &h[4096..], &p.gate, &p.beta],
-                )
-                .err()
+            rejected.compute(&rows.row(0)?, Rc::new(()), [&p.q, &p.k, &h[4096..], &p.gate, &p.beta]).err()
                 == Some(Error::NonFinite),
         )?;
         require(
@@ -180,36 +123,22 @@ pub(super) fn exercise(context: &Context<'_>) -> Result<Counts> {
     // Real computed readout is dropped before finish_row: local abort cannot
     // swap state/history, install a canonical prior or modify the original Rc.
     let mut aborted = component_owner(context, rows.start())?;
-    let (_, h) = convolve(
-        context,
-        aborted.history()?,
-        &convolution_input(0),
-        &weights,
-        None,
-    )?;
+    let (_, h) = convolve(context, aborted.history()?, &convolution_input(0), &weights, None)?;
     let p = operands(0);
-    let readout = aborted.compute(
-        &rows.row(0)?,
-        Rc::new(()),
-        [&p.q, &p.k, &h[4096..], &p.gate, &p.beta],
-    )?;
+    let readout = aborted.compute(&rows.row(0)?, Rc::new(()), [&p.q, &p.k, &h[4096..], &p.gate, &p.beta])?;
     drop(readout);
     require(aborted.cursor == 0 && aborted.inflight)?;
     aborted.cleanup()?;
     drop(aborted);
     require(context.allocated_bytes() == 0)?;
-    counts.differences += difference(prior.values(), &original_values)?
-        + difference(prior.history(), &original_history)?;
+    counts.differences +=
+        difference(prior.values(), &original_values)? + difference(prior.history(), &original_history)?;
     require(prior.next_position() == 0)?;
     // Replay the same prior after abort; new actual owner must reproduce first reference.
     let mut replay = component_owner(context, rows.start())?;
     let row = rows.row(0)?;
     let scope = Rc::new(());
-    let readout = replay.compute(
-        &row,
-        scope.clone(),
-        [&p.q, &p.k, &h[4096..], &p.gate, &p.beta],
-    )?;
+    let readout = replay.compute(&row, scope.clone(), [&p.q, &p.k, &h[4096..], &p.gate, &p.beta])?;
     let (buffer, values) = readout.into_parts(context, &replay.failed, &row, &scope)?;
     counts.differences += difference(&values, &expected.readouts[0])?;
     buffer.release().map_err(driver_error)?;

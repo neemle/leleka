@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalGdnPromptDevice<'ctx> {
     pub fn device_bytes(capacity: usize) -> Result<usize> {
         if !(1..=8192).contains(&capacity) {
@@ -16,16 +15,11 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         capacity: usize,
         profile: crate::GrNativeProfile,
     ) -> Result<Self> {
-        let required = Self::device_bytes(capacity)?
-            .checked_add(RESERVE)
-            .ok_or(Error::BudgetExceeded)?;
+        let required = Self::device_bytes(capacity)?.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
         if context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        if context
-            .allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|x| x > context.budget_bytes())
+        if context.allocated_bytes().checked_add(required).is_none_or(|x| x > context.budget_bytes())
             || context.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
@@ -58,20 +52,11 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         Ok(owner)
     }
     pub fn is_failed(&self) -> bool {
-        self.failed
-            || self.context.is_poisoned()
-            || self.batch.as_ref().is_none_or(GdnPrefillBatch::is_failed)
+        self.failed || self.context.is_poisoned() || self.batch.as_ref().is_none_or(GdnPrefillBatch::is_failed)
     }
     pub fn allocated_bytes(&self) -> usize {
-        self.batch
-            .as_ref()
-            .map_or(0, GdnPrefillBatch::allocated_bytes)
+        self.batch.as_ref().map_or(0, GdnPrefillBatch::allocated_bytes)
             + self.scratch.as_ref().map_or(0, DeviceBuffer::len)
-            + self
-                .history
-                .iter()
-                .flatten()
-                .map(DeviceBuffer::len)
-                .sum::<usize>()
+            + self.history.iter().flatten().map(DeviceBuffer::len).sum::<usize>()
     }
 }

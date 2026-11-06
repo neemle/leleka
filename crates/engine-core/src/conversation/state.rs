@@ -8,8 +8,8 @@
 use super::cache::{ConversationCheckpoint, ConversationImageKey};
 use super::checked::{add, product};
 use super::model::{
-    ConvError, ConvResult, IDX_BLOCK, IdxKind, KvLayer, KvPool, ModelGeometry, NG_HC_DIM, NG_HIST,
-    SessionSpec, StateMemory, StateRegion, fail,
+    ConvError, ConvResult, IDX_BLOCK, IdxKind, KvLayer, KvPool, ModelGeometry, NG_HC_DIM, NG_HIST, SessionSpec,
+    StateMemory, StateRegion, fail,
 };
 
 /// Byte sizes of one session's running state (`ConversationStateSizes`).
@@ -32,14 +32,9 @@ pub fn state_sizes(g: &ModelGeometry) -> ConvResult<StateSizes> {
         }
     }
     let overflow = || ConvError("conversation snapshot: running-state byte count overflow".into());
-    let recurrence = product(&[
-        g.ssm_state_size as u64,
-        g.ssm_v_heads as u64,
-        g.ssm_state_size as u64,
-    ])
-    .ok_or_else(overflow)?;
-    let convolution =
-        product(&[g.ssm_conv_channels as u64, (g.ssm_d_conv - 1) as u64]).ok_or_else(overflow)?;
+    let recurrence =
+        product(&[g.ssm_state_size as u64, g.ssm_v_heads as u64, g.ssm_state_size as u64]).ok_or_else(overflow)?;
+    let convolution = product(&[g.ssm_conv_channels as u64, (g.ssm_d_conv - 1) as u64]).ok_or_else(overflow)?;
     let mut recurrence = recurrence;
     if !add(&mut recurrence, convolution) {
         return Err(overflow());
@@ -48,13 +43,7 @@ pub fn state_sizes(g: &ModelGeometry) -> ConvResult<StateSizes> {
     let ple = product(&[NG_HIST, NG_HC_DIM, 4]).ok_or_else(overflow)?;
     let tail = product(&[(IDX_BLOCK - 1) as u64, g.idx_key_dim as u64, 4]).ok_or_else(overflow)?;
     let dead = product(&[g.idx_key_dim as u64, 4]).ok_or_else(overflow)?;
-    let z = StateSizes {
-        gdn,
-        ple,
-        tail,
-        dead,
-        block_pos: 4,
-    };
+    let z = StateSizes { gdn, ple, tail, dead, block_pos: 4 };
     for part in [z.tail, z.dead, z.block_pos] {
         if product(&[g.n_qsa_layers() as u64, part as u64]).is_none() {
             return fail("indexer byte count overflow");
@@ -81,11 +70,7 @@ pub fn session_sizes(g: &ModelGeometry, ss: &SessionSpec) -> ConvResult<StateSiz
         return fail("invalid session layer carve");
     }
     // z.gdn is n_gdn whole rows; the session holds gdn_alloc of them.
-    z.gdn = if n_gdn > 0 {
-        z.gdn / n_gdn as usize * s.gdn_alloc as usize
-    } else {
-        0
-    };
+    z.gdn = if n_gdn > 0 { z.gdn / n_gdn as usize * s.gdn_alloc as usize } else { 0 };
     Ok(z)
 }
 
@@ -103,15 +88,10 @@ pub fn image_keys(images: &[ConversationImageKey], tokens: usize) -> bool {
 
 /// `checkpoint_targets`: the session can hold `tokens` and owns every buffer a
 /// checkpoint reads or writes.
-pub fn checkpoint_targets(
-    ss: &SessionSpec,
-    g: &ModelGeometry,
-    tokens: usize,
-) -> ConvResult<StateSizes> {
+pub fn checkpoint_targets(ss: &SessionSpec, g: &ModelGeometry, tokens: usize) -> ConvResult<StateSizes> {
     let z = session_sizes(g, ss)?;
     let s = &ss.shape;
-    let invalid =
-        || ConvError("conversation snapshot: invalid session running-state targets".into());
+    let invalid = || ConvError("conversation snapshot: invalid session running-state targets".into());
     if s.max_cells < 0
         || tokens as u64 > s.max_cells as u64
         || (z.gdn != 0 && !s.has_gdn_state)
@@ -120,8 +100,7 @@ pub fn checkpoint_targets(
         return Err(invalid());
     }
     for j in 0..ss.owned_qsa() {
-        let bad =
-            || ConvError("conversation snapshot: invalid indexer running-state target".into());
+        let bad = || ConvError("conversation snapshot: invalid indexer running-state target".into());
         let st = ss.owned(j).ok_or_else(bad)?;
         let block = IDX_BLOCK as u64;
         let pooled_bytes = product(&[tokens as u64 / block + 1, g.idx_key_dim as u64, 4]);
@@ -144,25 +123,18 @@ pub fn checkpoint_targets(
 /// cache charges capacity), reporting allocation failure instead of aborting.
 pub fn exact_zeroed(n: usize) -> ConvResult<Vec<u8>> {
     let mut v = Vec::new();
-    v.try_reserve_exact(n)
-        .map_err(|_| ConvError("conversation snapshot: allocation failed".into()))?;
+    v.try_reserve_exact(n).map_err(|_| ConvError("conversation snapshot: allocation failed".into()))?;
     v.resize(n, 0);
     Ok(v)
 }
 
 fn copy_error(message: String) -> ConvError {
-    ConvError(format!(
-        "conversation snapshot running-state copy: {message}"
-    ))
+    ConvError(format!("conversation snapshot running-state copy: {message}"))
 }
 
 /// Validate a checkpoint's payload sizes against the session that would
 /// restore it. No device access.
-pub fn checkpoint_validate(
-    c: &ConversationCheckpoint,
-    ss: &SessionSpec,
-    g: &ModelGeometry,
-) -> ConvResult<()> {
+pub fn checkpoint_validate(c: &ConversationCheckpoint, ss: &SessionSpec, g: &ModelGeometry) -> ConvResult<()> {
     let z = checkpoint_targets(ss, g, c.ids.len())?;
     let layers = ss.owned_qsa();
     let times = |n: usize| layers.checked_mul(n);
@@ -185,12 +157,7 @@ fn read_into(mem: &mut dyn StateMemory, region: StateRegion, dst: &mut [u8]) -> 
     mem.read(region, 0, dst).map_err(copy_error)
 }
 
-fn write_from(
-    mem: &mut dyn StateMemory,
-    region: StateRegion,
-    offset: usize,
-    src: &[u8],
-) -> ConvResult<()> {
+fn write_from(mem: &mut dyn StateMemory, region: StateRegion, offset: usize, src: &[u8]) -> ConvResult<()> {
     if src.is_empty() {
         return Ok(());
     }
@@ -217,21 +184,9 @@ pub fn checkpoint_save(
     read_into(mem, StateRegion::PleHist, &mut c.ple)?;
     for j in 0..layers {
         let idx = |kind| StateRegion::Idx { layer: j, kind };
-        read_into(
-            mem,
-            idx(IdxKind::Tail),
-            &mut c.tails[j * z.tail..(j + 1) * z.tail],
-        )?;
-        read_into(
-            mem,
-            idx(IdxKind::Dead),
-            &mut c.dead[j * z.dead..(j + 1) * z.dead],
-        )?;
-        read_into(
-            mem,
-            idx(IdxKind::BlockPos),
-            &mut c.block_pos[j * z.block_pos..(j + 1) * z.block_pos],
-        )?;
+        read_into(mem, idx(IdxKind::Tail), &mut c.tails[j * z.tail..(j + 1) * z.tail])?;
+        read_into(mem, idx(IdxKind::Dead), &mut c.dead[j * z.dead..(j + 1) * z.dead])?;
+        read_into(mem, idx(IdxKind::BlockPos), &mut c.block_pos[j * z.block_pos..(j + 1) * z.block_pos])?;
     }
     Ok(())
 }
@@ -249,38 +204,14 @@ pub fn checkpoint_restore(
     write_from(mem, StateRegion::PleHist, 0, &c.ple)?;
     for j in 0..ss.owned_qsa() {
         let idx = |kind| StateRegion::Idx { layer: j, kind };
-        write_from(
-            mem,
-            idx(IdxKind::Tail),
-            0,
-            &c.tails[j * z.tail..(j + 1) * z.tail],
-        )?;
-        write_from(
-            mem,
-            idx(IdxKind::Dead),
-            0,
-            &c.dead[j * z.dead..(j + 1) * z.dead],
-        )?;
-        write_from(
-            mem,
-            idx(IdxKind::BlockPos),
-            0,
-            &c.block_pos[j * z.block_pos..(j + 1) * z.block_pos],
-        )?;
+        write_from(mem, idx(IdxKind::Tail), 0, &c.tails[j * z.tail..(j + 1) * z.tail])?;
+        write_from(mem, idx(IdxKind::Dead), 0, &c.dead[j * z.dead..(j + 1) * z.dead])?;
+        write_from(mem, idx(IdxKind::BlockPos), 0, &c.block_pos[j * z.block_pos..(j + 1) * z.block_pos])?;
         if !c.ids.is_empty() {
             // The spare (moving) pooled row is reconstructed from the dead key.
             let row = c.ids.len() / IDX_BLOCK as usize;
-            let region = StateRegion::Kv {
-                layer: KvLayer::Main(j),
-                pool: KvPool::Pooled,
-                resident: false,
-            };
-            write_from(
-                mem,
-                region,
-                row * g.idx_key_dim as usize * 4,
-                &c.dead[j * z.dead..(j + 1) * z.dead],
-            )?;
+            let region = StateRegion::Kv { layer: KvLayer::Main(j), pool: KvPool::Pooled, resident: false };
+            write_from(mem, region, row * g.idx_key_dim as usize * 4, &c.dead[j * z.dead..(j + 1) * z.dead])?;
         }
     }
     let tokens = c.ids.len();
@@ -288,6 +219,5 @@ pub fn checkpoint_restore(
         if tokens >= 2 { c.ids[tokens - 2] } else { -1 },
         if tokens >= 1 { c.ids[tokens - 1] } else { -1 },
     ]);
-    mem.synchronize()
-        .map_err(|message| ConvError(format!("conversation snapshot synchronize: {message}")))
+    mem.synchronize().map_err(|message| ConvError(format!("conversation snapshot synchronize: {message}")))
 }

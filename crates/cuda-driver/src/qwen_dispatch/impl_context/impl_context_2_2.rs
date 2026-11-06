@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl Context<'_> {
-
     /// Closed causal dense MTP attention, FP16 cell-major K/V in ascending
     /// window order. Position determines width; scratch and launch dimensions
     /// are internal. Completion is distinct from producer finite publication.
@@ -20,22 +17,15 @@ impl Context<'_> {
     ) -> Result<()> {
         let chunk_layout = qwen_ffi::mtp_dense_layout(Operation::MtpDenseChunk, position)?;
         let merge_layout = qwen_ffi::mtp_dense_layout(Operation::MtpDenseMerge, position)?;
-        let chunk_asset =
-            qwen_ffi::asset(Operation::MtpDenseChunk).ok_or(Error::UnsupportedQwenOperation)?;
-        let merge_asset =
-            qwen_ffi::asset(Operation::MtpDenseMerge).ok_or(Error::UnsupportedQwenOperation)?;
+        let chunk_asset = qwen_ffi::asset(Operation::MtpDenseChunk).ok_or(Error::UnsupportedQwenOperation)?;
+        let merge_asset = qwen_ffi::asset(Operation::MtpDenseMerge).ok_or(Error::UnsupportedQwenOperation)?;
         chunk_asset.validate(Operation::MtpDenseChunk)?;
         merge_asset.validate(Operation::MtpDenseMerge)?;
         if self.poisoned() {
             return Err(Error::ContextPoisoned);
         }
         let inputs = [query, keys, values, &*output];
-        let expected = [
-            chunk_layout.bytes[0],
-            chunk_layout.bytes[1],
-            chunk_layout.bytes[2],
-            merge_layout.bytes[3],
-        ];
+        let expected = [chunk_layout.bytes[0], chunk_layout.bytes[1], chunk_layout.bytes[2], merge_layout.bytes[3]];
         for (i, buffer) in inputs.iter().enumerate() {
             if !std::ptr::eq(self, buffer.context) {
                 return Err(Error::ContextMismatch);
@@ -48,11 +38,7 @@ impl Context<'_> {
                 .validate_projection_extent(expected[i], if i < 3 { 16 } else { 4 })
                 .map_err(|_| Error::InvalidQwenShape)?;
             for other in inputs.iter().take(i) {
-                if handle.overlaps(
-                    buffer.bytes,
-                    other.handle.ok_or(Error::ContextPoisoned)?,
-                    other.bytes,
-                ) {
+                if handle.overlaps(buffer.bytes, other.handle.ok_or(Error::ContextPoisoned)?, other.bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
@@ -61,25 +47,13 @@ impl Context<'_> {
             .iter()
             .try_fold(256usize, |sum, size| sum.checked_add(*size))
             .ok_or(Error::InvalidQwenShape)?;
-        if self
-            .allocated
-            .get()
-            .checked_add(scratch)
-            .is_none_or(|n| n > self.budget)
-        {
+        if self.allocated.get().checked_add(scratch).is_none_or(|n| n > self.budget) {
             return Err(Error::BudgetExceeded);
         }
         // Every allocation is retained by an owner through both synchronized
         // launches. Existing failed-free charges/poison policy remain active.
-        let [acc, max, sum, padding] = owned_mtp_scratch(
-            self,
-            [
-                chunk_layout.bytes[3],
-                chunk_layout.bytes[4],
-                chunk_layout.bytes[5],
-                256,
-            ],
-        )?;
+        let [acc, max, sum, padding] =
+            owned_mtp_scratch(self, [chunk_layout.bytes[3], chunk_layout.bytes[4], chunk_layout.bytes[5], 256])?;
         let result = (|| {
             let (chunk, cl, ch) = admission(
                 self,
@@ -139,10 +113,8 @@ impl Context<'_> {
     ) -> Result<()> {
         let chunk_layout = qwen_ffi::mtp_dense_layout(Operation::MtpDenseChunk, position)?;
         let merge_layout = qwen_ffi::mtp_dense_layout(Operation::MtpDenseMerge, position)?;
-        let chunk_asset =
-            qwen_ffi::asset(Operation::MtpDenseChunk).ok_or(Error::UnsupportedQwenOperation)?;
-        let merge_asset =
-            qwen_ffi::asset(Operation::MtpDenseMerge).ok_or(Error::UnsupportedQwenOperation)?;
+        let chunk_asset = qwen_ffi::asset(Operation::MtpDenseChunk).ok_or(Error::UnsupportedQwenOperation)?;
+        let merge_asset = qwen_ffi::asset(Operation::MtpDenseMerge).ok_or(Error::UnsupportedQwenOperation)?;
         chunk_asset.validate(Operation::MtpDenseChunk)?;
         merge_asset.validate(Operation::MtpDenseMerge)?;
         if self.poisoned() {
@@ -168,11 +140,7 @@ impl Context<'_> {
             let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
             handle.validate_projection_extent(expected[i], if i < 3 { 16 } else { 4 })?;
             for other in inputs.iter().take(i) {
-                if handle.overlaps(
-                    buffer.bytes,
-                    other.handle.ok_or(Error::ContextPoisoned)?,
-                    other.bytes,
-                ) {
+                if handle.overlaps(buffer.bytes, other.handle.ok_or(Error::ContextPoisoned)?, other.bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
@@ -186,25 +154,13 @@ impl Context<'_> {
             .iter()
             .try_fold(256usize, |sum, size| sum.checked_add(*size))
             .ok_or(Error::InvalidQwenShape)?;
-        if self
-            .allocated
-            .get()
-            .checked_add(scratch)
-            .is_none_or(|n| n > self.budget)
-        {
+        if self.allocated.get().checked_add(scratch).is_none_or(|n| n > self.budget) {
             return Err(Error::BudgetExceeded);
         }
         // Every allocation is retained by an owner through both synchronized
         // launches. Existing failed-free charges/poison policy remain active.
-        let [acc, max, sum, padding] = owned_mtp_scratch(
-            self,
-            [
-                chunk_layout.bytes[3],
-                chunk_layout.bytes[4],
-                chunk_layout.bytes[5],
-                256,
-            ],
-        )?;
+        let [acc, max, sum, padding] =
+            owned_mtp_scratch(self, [chunk_layout.bytes[3], chunk_layout.bytes[4], chunk_layout.bytes[5], 256])?;
         let result = (|| {
             let chunk = chunk_asset;
             let cl = chunk_layout;

@@ -53,19 +53,12 @@ pub struct ManualClock {
 impl ManualClock {
     /// A clock standing at an arbitrary starting point.
     pub fn new() -> Self {
-        Self {
-            base: Instant::now(),
-            advanced_ns: Arc::new(AtomicU64::new(0)),
-            tick_ns: 0,
-        }
+        Self { base: Instant::now(), advanced_ns: Arc::new(AtomicU64::new(0)), tick_ns: 0 }
     }
 
     /// A clock that moves forward by `step` after each reading.
     pub fn ticking(step: Duration) -> Self {
-        Self {
-            tick_ns: u64::try_from(step.as_nanos()).unwrap_or(u64::MAX),
-            ..Self::new()
-        }
+        Self { tick_ns: u64::try_from(step.as_nanos()).unwrap_or(u64::MAX), ..Self::new() }
     }
 
     /// Move every clone of this clock forward.
@@ -125,10 +118,7 @@ pub struct Stopwatch<C: Clock> {
 impl<C: Clock> Stopwatch<C> {
     /// Start counting now.
     pub fn start(clock: C) -> Self {
-        Self {
-            epoch: clock.now(),
-            clock,
-        }
+        Self { epoch: clock.now(), clock }
     }
 
     /// Time since [`Self::start`].
@@ -170,10 +160,7 @@ mod tests {
         other.advance(Duration::from_secs(3));
         assert_eq!(clock.since(start), Duration::from_secs(3));
         assert_eq!(start.checked_duration_since(clock.now()), None);
-        assert_eq!(
-            clock.since(clock.now() + Duration::from_secs(1)),
-            Duration::ZERO
-        );
+        assert_eq!(clock.since(clock.now() + Duration::from_secs(1)), Duration::ZERO);
     }
 
     #[test]
@@ -212,17 +199,10 @@ mod tests {
         let watch = Stopwatch::start(AnyClock::from(clock.clone()));
         assert_eq!(watch.elapsed_ms(), 0);
         clock.advance_ms(1999);
-        assert_eq!(
-            (watch.elapsed_ms(), watch.elapsed()),
-            (1999, Duration::from_millis(1999))
-        );
+        assert_eq!((watch.elapsed_ms(), watch.elapsed()), (1999, Duration::from_millis(1999)));
         let mark = watch.now();
         clock.advance_ms(1);
-        assert_eq!(
-            watch.since(mark),
-            Duration::from_millis(1),
-            "it is a clock too"
-        );
+        assert_eq!(watch.since(mark), Duration::from_millis(1), "it is a clock too");
     }
 
     #[test]

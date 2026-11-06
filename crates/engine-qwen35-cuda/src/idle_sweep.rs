@@ -16,10 +16,7 @@ pub(crate) struct IdleSweep {
 impl IdleSweep {
     /// A sweep that is first due `every` after `clock`'s present reading.
     pub(crate) fn new(every: Duration, clock: &impl Clock) -> Self {
-        Self {
-            every,
-            last: clock.now(),
-        }
+        Self { every, last: clock.now() }
     }
 
     /// True when `every` has passed since the last due sweep (or since `new`); the next period then starts now.

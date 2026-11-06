@@ -5,10 +5,7 @@ use super::{
     contract::{Error, Result, Stage},
     mtp::{MtpFrame, preflight, project, reserve},
     mtp_gr::MtpMlpReady,
-    qsa_index::{
-        allocate, binding_error, download, download_bytes, driver_error, release, upload,
-        validate_values,
-    },
+    qsa_index::{allocate, binding_error, download, download_bytes, driver_error, release, upload, validate_values},
     session::QwenSession,
 };
 use crate::model_binding::qwen4exp_input::{ModelBinding, MtpKind, MtpRole};
@@ -46,9 +43,8 @@ impl MtpExpertStage {
         failed: Rc<Cell<bool>>,
     ) -> Result<MtpBlock> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
-            crate::qwen_forward::owner_wall_profile::Stage::Moe,
-        );
+        let _owner_wall_scope =
+            crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Moe);
         let result = (|| {
             if failed.get() {
                 return Err(Error::CudaExecution);
@@ -75,22 +71,10 @@ impl MtpExpertStage {
             let logits = project(context, binding, MtpRole::Router, input.mixed(), cache)?;
             validate_values(&logits, 512)?;
             let (ids, weights) = route(context, &logits)?;
-            let output = compose_bound(
-                context,
-                binding,
-                input,
-                session,
-                ids,
-                weights,
-                cache,
-                Rc::clone(&failed),
-            )?;
+            let output = compose_bound(context, binding, input, session, ids, weights, cache, Rc::clone(&failed))?;
             validate_values(&output, N)?;
             input.frame().validate(binding, session)?;
-            Ok(MtpBlock {
-                frame: input.frame().clone(),
-                output,
-            })
+            Ok(MtpBlock { frame: input.frame().clone(), output })
         })();
         if matches!(result, Err(Error::CudaExecution)) {
             failed.set(true);
@@ -182,17 +166,10 @@ fn route(context: &Context<'_>, logits: &[f32]) -> Result<([u32; K], [f32; K])> 
     let mut ids = context.allocate(K * 4).map_err(moe_driver_error)?;
     let mut weights = allocate(context, K)?;
     let result: Result<([u32; K], [f32; K])> = (|| {
-        context
-            .qwen_route_top10(&x, &mut ids, &mut weights)
-            .map_err(moe_driver_error)?;
+        context.qwen_route_top10(&x, &mut ids, &mut weights).map_err(moe_driver_error)?;
         let raw = download_bytes(&ids, K * 4)?;
-        let ids = std::array::from_fn(|i| {
-            i32::from_le_bytes(raw[i * 4..(i + 1) * 4].try_into().expect("fixed IDs"))
-        });
-        let weights: [f32; K] = download(&weights, K)?
-            .as_ref()
-            .try_into()
-            .map_err(|_| Error::InvalidDimension)?;
+        let ids = std::array::from_fn(|i| i32::from_le_bytes(raw[i * 4..(i + 1) * 4].try_into().expect("fixed IDs")));
+        let weights: [f32; K] = download(&weights, K)?.as_ref().try_into().map_err(|_| Error::InvalidDimension)?;
         Ok((validate_route(ids, &weights)?, weights))
     })();
     let cleanup = release([x, ids, weights]);
@@ -211,9 +188,7 @@ fn compose(
 ) -> Result<Box<[f32]>> {
     let mut q = context.allocate(2720).map_err(moe_driver_error)?;
     let mut scales = allocate(context, 80)?;
-    context
-        .mtp_quantize_scaled_2560(x, &mut q, &mut scales)
-        .map_err(moe_driver_error)?;
+    context.mtp_quantize_scaled_2560(x, &mut q, &mut scales).map_err(moe_driver_error)?;
     download(&scales, 80)?; // Must inspect FP32 scales before any dot.
     let mut parts = reserve(K * N)?;
     for expert in ids {
@@ -229,9 +204,7 @@ fn compose(
     let mut out = allocate(context, N)?;
     let result: Result<Box<[f32]>> = (|| {
         // Original default DOUBLE ordered combine; parts remain router-slot order.
-        context
-            .moe_combine_f64(&parts, &weights, &shared, &mut out)
-            .map_err(moe_driver_error)?;
+        context.moe_combine_f64(&parts, &weights, &shared, &mut out).map_err(moe_driver_error)?;
         download(&out, N)
     })();
     let cleanup = release([parts, weights, shared, out]);
@@ -255,16 +228,12 @@ fn routed(
         .and_then(|()| download(&gateup, 2 * FF));
     let _finite = result?;
     let mut hidden = allocate(context, FF)?;
-    context
-        .mtp_swiglu_640(&gateup, &mut hidden)
-        .map_err(moe_driver_error)?;
+    context.mtp_swiglu_640(&gateup, &mut hidden).map_err(moe_driver_error)?;
     download(&hidden, FF)?;
     gateup.release().map_err(moe_driver_error)?;
     let mut q = context.allocate(680).map_err(moe_driver_error)?;
     let mut scales = allocate(context, 20)?;
-    context
-        .mtp_quantize_scaled_640(&hidden, &mut q, &mut scales)
-        .map_err(moe_driver_error)?;
+    context.mtp_quantize_scaled_640(&hidden, &mut q, &mut scales).map_err(moe_driver_error)?;
     download(&scales, 20)?;
     hidden.release().map_err(moe_driver_error)?;
     let mut out = allocate(context, N)?;
@@ -289,27 +258,21 @@ fn shared(
     let gate = upload(context, &gate)?;
     let up = upload(context, &up)?;
     let mut hidden = allocate(context, FF)?;
-    context
-        .moe_swiglu_f32(&gate, &up, &mut hidden)
-        .map_err(moe_driver_error)?;
+    context.moe_swiglu_f32(&gate, &up, &mut hidden).map_err(moe_driver_error)?;
     let hidden_values = download(&hidden, FF)?;
     release([gate, up, hidden])?;
     let shared = project(context, binding, MtpRole::SharedDown, &hidden_values, cache)?;
     let (_, _, _, scalar_weights) = cache.mtp_matrix(binding, context, MtpRole::SharedScalar)?;
     let shared = upload(context, &shared)?;
     let mut scalar = allocate(context, 1)?;
-    context
-        .moe_shared_scalar_f32_bf16(x, scalar_weights, &mut scalar)
-        .map_err(moe_driver_error)?;
+    context.moe_shared_scalar_f32_bf16(x, scalar_weights, &mut scalar).map_err(moe_driver_error)?;
     let scalar_value = download(&scalar, 1)?;
     if !(0.0..=1.0).contains(&scalar_value[0]) {
         return Err(Error::NonFinite);
     }
     let mut scaled = allocate(context, N)?;
     let result: Result<Box<[f32]>> = (|| {
-        context
-            .moe_shared_scale_f32(&shared, &scalar, &mut scaled)
-            .map_err(moe_driver_error)?;
+        context.moe_shared_scale_f32(&shared, &scalar, &mut scaled).map_err(moe_driver_error)?;
         download(&scaled, N)
     })();
     let cleanup = release([shared, scalar, scaled]);
@@ -326,10 +289,7 @@ fn gate_up_tile(gate: &[u8], up: &[u8]) -> Result<S2Tile> {
     if gate.len() != 16 * 40 * 18 || up.len() != gate.len() {
         return Err(Error::InvalidDimension);
     }
-    let mut tile = S2Tile {
-        codes: reserve(32 * 40 * 16)?,
-        scales: reserve(32 * 40 * 2)?,
-    };
+    let mut tile = S2Tile { codes: reserve(32 * 40 * 16)?, scales: reserve(32 * 40 * 2)? };
     for row in 0..16 {
         for source in [gate, up] {
             append_row(&mut tile, &source[row * 40 * 18..(row + 1) * 40 * 18])?;
@@ -341,10 +301,7 @@ fn down_tile(rows: &[u8]) -> Result<S2Tile> {
     if rows.len() != 64 * 10 * 18 {
         return Err(Error::InvalidDimension);
     }
-    let mut tile = S2Tile {
-        codes: reserve(64 * 10 * 16)?,
-        scales: reserve(64 * 10 * 2)?,
-    };
+    let mut tile = S2Tile { codes: reserve(64 * 10 * 16)?, scales: reserve(64 * 10 * 2)? };
     for row in rows.as_chunks::<{ 10 * 18 }>().0 {
         append_row(&mut tile, row)?;
     }

@@ -77,9 +77,7 @@ fn capture(source: &impl EnvSource) -> MapEnv {
     source
         .entries_with_prefix(&NAMESPACES)
         .into_iter()
-        .fold(MapEnv::new(), |env, (name, value)| {
-            env.with_os(&name, value)
-        })
+        .fold(MapEnv::new(), |env, (name, value)| env.with_os(&name, value))
 }
 
 /// The settings of this process: captured from the real environment the first time anything asks, which the engine's

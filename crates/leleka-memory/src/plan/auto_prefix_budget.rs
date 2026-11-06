@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// The `auto` prefix budget recomputed from the memory available when the stack opens (after the expert bank and the
 /// other fixed items are really resident): the same rule as [`plan`] with `fixed = 0`.
 pub fn auto_prefix_budget(available: Option<u64>, policy: &Policy, complement_pinned: u64) -> u64 {
@@ -19,7 +18,13 @@ pub fn auto_prefix_budget(available: Option<u64>, policy: &Policy, complement_pi
 /// Unlike [`auto_prefix_budget`] the result does not depend on how much memory is free beyond the wish: freeing RAM
 /// elsewhere (a smaller archive copy, a smaller expert bank) cannot make the store bigger than the operator's number.
 /// Returns the granted bytes and the elastic memory it was clamped against.
-pub fn explicit_prefix_budget(wish: u64, available: Option<u64>, policy: &Policy, complement_pending: u64) -> (u64, u64) {
-    let elastic = available.map_or(0, |a| a.saturating_sub(policy.soft_floor + policy.reserve).saturating_sub(complement_pending));
+pub fn explicit_prefix_budget(
+    wish: u64,
+    available: Option<u64>,
+    policy: &Policy,
+    complement_pending: u64,
+) -> (u64, u64) {
+    let elastic = available
+        .map_or(0, |a| a.saturating_sub(policy.soft_floor + policy.reserve).saturating_sub(complement_pending));
     (wish.min(elastic) / MIB * MIB, elastic)
 }

@@ -21,20 +21,18 @@
 //! <producer>: <why>`, and a kernel asset that is not sealed refuses the whole window
 //! BEFORE capture with `... asset unsealed: <file> (<what>)` (`unsealed_window_assets`
 //! lists them). A partially bound window can therefore never be recorded or replayed.
-use super::*;
+use super::chain;
 use super::gr::{self, GrConfig, OriginalVerifyGrBinding};
 use super::kernels::{A, AssetSpec, Launch};
-use super::chain;
-use super::sm120;
-use super::window_plan::gdn_index;
 use super::moe::{self, MoeLayerAddrs, OriginalVerifyExpertFormats, OriginalVerifyMoeBinding};
 use super::planner::{Planner, WindowWeights};
 use super::proj::{self, GdnProjectionAddrs, OriginalVerifyProjBinding, QsaProjectionAddrs};
 use super::qsa::{self, OriginalVerifyQsaBinding, OriginalVerifyQsaKvBinding, QsaLayerAddrs, QsaRope};
+use super::sm120;
+use super::window_plan::gdn_index;
 use super::window_plan::{PlanLayout, WINDOW_LAYERS, staging_blobs_per_group};
-use super::window_record::{
-    ExpertTier, HcHalf, Projection, QuantSource, Rows, WindowOps, WindowPolicy, record_window,
-};
+use super::window_record::{ExpertTier, HcHalf, Projection, QuantSource, Rows, WindowOps, WindowPolicy, record_window};
+use super::*;
 use crate::{OriginalNativeEmbedRows, OriginalNativeHeadGraphResources};
 
 /// Producers with no genuine capturable owner in this tree: none. Every `WindowOps` call is bound; what is
@@ -73,7 +71,13 @@ pub struct OriginalVerifyWindowResources<'a, 'ctx> {
 }
 macro_rules! unattached {
     ($producer:literal, $what:literal) => {
-        Error::InvalidDriverValue(concat!("Original verifier producer unbound: ", $producer, ": ", $what, " not attached"))
+        Error::InvalidDriverValue(concat!(
+            "Original verifier producer unbound: ",
+            $producer,
+            ": ",
+            $what,
+            " not attached"
+        ))
     };
 }
 
@@ -95,14 +99,14 @@ mod all_window_assets_fn;
 #[allow(unused_imports)]
 pub(super) use all_window_assets_fn::all_window_assets;
 #[allow(unused_imports)]
-pub use all_window_assets_fn::unsealed_window_assets;
-#[allow(unused_imports)]
 use all_window_assets_fn::unsealed_keys;
+#[allow(unused_imports)]
+pub use all_window_assets_fn::unsealed_window_assets;
+#[path = "original_verify_window_ops/impl_originalverifier.rs"]
+mod impl_originalverifier;
 #[path = "original_verify_window_ops/impl_originalverifywindowops.rs"]
 mod impl_originalverifywindowops;
 #[path = "original_verify_window_ops/impl_windowops_for_originalverifywindowops.rs"]
 mod impl_windowops_for_originalverifywindowops;
-#[path = "original_verify_window_ops/impl_originalverifier.rs"]
-mod impl_originalverifier;
 #[allow(unused_imports)]
 pub(crate) use impl_originalverifier::graph_oom_at;

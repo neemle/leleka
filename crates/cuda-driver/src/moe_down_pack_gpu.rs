@@ -16,11 +16,7 @@ fn words(slot: usize, zero: bool) -> Vec<u8> {
     (0..2560)
         .flat_map(|i| {
             let value = if zero {
-                if (slot + i).is_multiple_of(2) {
-                    -0.0f32
-                } else {
-                    0.
-                }
+                if (slot + i).is_multiple_of(2) { -0.0f32 } else { 0. }
             } else {
                 (((slot * 17 + i * 3) % 97) as f32 - 48.) / 64.
             };
@@ -45,14 +41,9 @@ fn fixed_down_pack_matches_original_upload_and_refuses_before_copy() {
         for slot in (0..10).rev() {
             let bytes = words(slot, zero);
             source.copy_from(&bytes).unwrap();
-            ctx.pack_moe_down_f32(&source, &mut actual, slot as u32)
-                .unwrap();
+            ctx.pack_moe_down_f32(&source, &mut actual, slot as u32).unwrap();
             staged[slot * SOURCE..(slot + 1) * SOURCE].copy_from_slice(&bytes);
-            assert_eq!(
-                read(&actual),
-                staged,
-                "fixed slot{slot} must not touch other slots"
-            );
+            assert_eq!(read(&actual), staged, "fixed slot{slot} must not touch other slots");
             assert_eq!(read(&source), bytes);
             assert_eq!(ctx.allocated_bytes(), charge);
         }
@@ -68,20 +59,14 @@ fn fixed_down_pack_matches_original_upload_and_refuses_before_copy() {
     let mut destination = upload(&ctx, &sentinel);
     let baseline = ctx.allocated_bytes();
     for slot in [10, u32::MAX] {
-        assert_eq!(
-            ctx.pack_moe_down_f32(&source, &mut destination, slot),
-            Err(Error::InvalidQwenShape)
-        );
+        assert_eq!(ctx.pack_moe_down_f32(&source, &mut destination, slot), Err(Error::InvalidQwenShape));
         assert_eq!(read(&destination), sentinel);
         assert_eq!(ctx.allocated_bytes(), baseline);
     }
     for len in [SOURCE - 4, SOURCE + 4] {
         let malformed = upload(&ctx, &vec![0x27; len]);
         let charge = ctx.allocated_bytes();
-        assert_eq!(
-            ctx.pack_moe_down_f32(&malformed, &mut destination, 0),
-            Err(Error::InvalidQwenShape)
-        );
+        assert_eq!(ctx.pack_moe_down_f32(&malformed, &mut destination, 0), Err(Error::InvalidQwenShape));
         assert_eq!(read(&destination), sentinel);
         assert_eq!(ctx.allocated_bytes(), charge);
         malformed.release().unwrap();
@@ -90,10 +75,7 @@ fn fixed_down_pack_matches_original_upload_and_refuses_before_copy() {
         let bytes = vec![0x39; len];
         let mut malformed = upload(&ctx, &bytes);
         let charge = ctx.allocated_bytes();
-        assert_eq!(
-            ctx.pack_moe_down_f32(&source, &mut malformed, 0),
-            Err(Error::InvalidQwenShape)
-        );
+        assert_eq!(ctx.pack_moe_down_f32(&source, &mut malformed, 0), Err(Error::InvalidQwenShape));
         assert_eq!(read(&malformed), bytes);
         assert_eq!(ctx.allocated_bytes(), charge);
         malformed.release().unwrap();
@@ -101,18 +83,9 @@ fn fixed_down_pack_matches_original_upload_and_refuses_before_copy() {
     let foreign = device.create_context(1024 * 1024).unwrap();
     let foreign_source = upload(&foreign, &words(0, false));
     let mut foreign_destination = upload(&foreign, &sentinel);
-    assert_eq!(
-        ctx.pack_moe_down_f32(&foreign_source, &mut destination, 0),
-        Err(Error::ContextMismatch)
-    );
-    assert_eq!(
-        ctx.pack_moe_down_f32(&source, &mut foreign_destination, 0),
-        Err(Error::ContextMismatch)
-    );
-    assert_eq!(
-        foreign.pack_moe_down_f32(&source, &mut destination, 0),
-        Err(Error::ContextMismatch)
-    );
+    assert_eq!(ctx.pack_moe_down_f32(&foreign_source, &mut destination, 0), Err(Error::ContextMismatch));
+    assert_eq!(ctx.pack_moe_down_f32(&source, &mut foreign_destination, 0), Err(Error::ContextMismatch));
+    assert_eq!(foreign.pack_moe_down_f32(&source, &mut destination, 0), Err(Error::ContextMismatch));
     assert_eq!(read(&destination), sentinel);
     assert_eq!(read(&foreign_destination), sentinel);
     assert_eq!(read(&source), words(0, false));
@@ -133,14 +106,8 @@ fn fixed_down_pack_matches_original_upload_and_refuses_before_copy() {
     let source = upload(&poisoned, &words(0, false));
     let mut destination = upload(&poisoned, &sentinel);
     poisoned.poisoned.set(true);
-    assert_eq!(
-        poisoned.pack_moe_down_f32(&source, &mut destination, 0),
-        Err(Error::ContextPoisoned)
-    );
-    assert_eq!(
-        poisoned.pack_moe_down_f32(&source, &mut destination, 10),
-        Err(Error::ContextPoisoned)
-    );
+    assert_eq!(poisoned.pack_moe_down_f32(&source, &mut destination, 0), Err(Error::ContextPoisoned));
+    assert_eq!(poisoned.pack_moe_down_f32(&source, &mut destination, 10), Err(Error::ContextPoisoned));
     assert_eq!(poisoned.allocated_bytes(), SOURCE + DEST);
     assert_eq!(source.release(), Err(Error::ContextPoisoned));
     assert_eq!(destination.release(), Err(Error::ContextPoisoned));

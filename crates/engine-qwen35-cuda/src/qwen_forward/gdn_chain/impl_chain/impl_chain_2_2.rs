@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> Chain<'ctx> {
     // ONE drain for conv, QK, beta sigmoid, gates, recurrence, out-norm and a
     // full finite scan of every stage output. The scalar chain's twelve
@@ -59,23 +58,13 @@ impl<'ctx> Chain<'ctx> {
                     .conv_silu(history, qkv, inputs.conv_weights, next_buffer, raw_buffer, h_buffer)
                     .map_err(driver_error)?,
                 (QkvInput::Columns { buffer, row }, None) => prefix
-                    .conv_silu_columns(
-                        history,
-                        buffer,
-                        *row,
-                        inputs.conv_weights,
-                        next_buffer,
-                        raw_buffer,
-                        h_buffer,
-                    )
+                    .conv_silu_columns(history, buffer, *row, inputs.conv_weights, next_buffer, raw_buffer, h_buffer)
                     .map_err(driver_error)?,
                 _ => return Err(Error::IdentityMismatch),
             }
             prefix.qk_l2(h_buffer, qk_buffer, inputs.epsilon).map_err(driver_error)?;
             prefix.beta_sigmoid(beta_raw, sigmoid_buffer).map_err(driver_error)?;
-            prefix
-                .gate_softplus(alpha, inputs.dt, inputs.a, gate_buffer)
-                .map_err(driver_error)?;
+            prefix.gate_softplus(alpha, inputs.dt, inputs.a, gate_buffer).map_err(driver_error)?;
             prefix
                 .recurrence(
                     inputs.state,
@@ -103,17 +92,10 @@ impl<'ctx> Chain<'ctx> {
         };
         // A completed numerical refusal is the same NonFinite as the scalar
         // chain's full readback validation; no history is returned.
-        let values = completion
-            .into_next_history()
-            .map_err(|_| Error::NonFinite)?;
+        let values = completion.into_next_history().map_err(|_| Error::NonFinite)?;
         validate_values(&values, Role::NextHistory.count())?;
         Ok(QueuedRow {
-            next_history: Product {
-                slot: next.slot,
-                role: Role::NextHistory,
-                epoch: next.epoch.clone(),
-                values,
-            },
+            next_history: Product { slot: next.slot, role: Role::NextHistory, epoch: next.epoch.clone(), values },
             normalized: self.complete(normalized),
         })
     }
@@ -141,12 +123,7 @@ impl<'ctx> Chain<'ctx> {
         // History has already been consumed as its unchanged canonical host
         // product. Retain only the four current recurrence input allocations.
         self.release_in_scope(&slots)?;
-        Ok(RecurrenceBorrow {
-            row: row.readout_key(),
-            scope: Rc::clone(&self.epoch),
-            chain: self,
-            products,
-        })
+        Ok(RecurrenceBorrow { row: row.readout_key(), scope: Rc::clone(&self.epoch), chain: self, products })
     }
     pub(in super::super::super) fn borrow_scalar_recurrence<'chain>(
         &'chain mut self,
@@ -158,10 +135,7 @@ impl<'ctx> Chain<'ctx> {
         txn.validate_input(self.identity.token(), self.identity.position())?;
         txn.validate_gdn_prior(prior, self.identity.layer())?;
         self.validate(txn.cuda_context()?, &self.binding, self.identity)?;
-        for (product, role) in products
-            .into_iter()
-            .zip([Role::Qk, Role::H, Role::Gate, Role::Beta])
-        {
+        for (product, role) in products.into_iter().zip([Role::Qk, Role::H, Role::Gate, Role::Beta]) {
             self.buffer(product, role)?;
         }
         let slots = products.map(|product| product.slot);
@@ -172,12 +146,7 @@ impl<'ctx> Chain<'ctx> {
         }
         // All witnesses and current producer identities precede any cleanup.
         self.release_in_scope(&slots)?;
-        Ok(ScalarRecurrenceBorrow {
-            prior: prior.clone(),
-            scope: Rc::clone(&self.epoch),
-            chain: self,
-            products,
-        })
+        Ok(ScalarRecurrenceBorrow { prior: prior.clone(), scope: Rc::clone(&self.epoch), chain: self, products })
     }
     pub(in super::super::super) fn release_chunk_sources(&mut self) -> Result<()> {
         self.release_in_scope(&[])
@@ -196,7 +165,9 @@ impl<'ctx> Chain<'ctx> {
                 } else {
                     self.free(buffer)
                 };
-                if let Some(failure) = failure { error.get_or_insert(failure); }
+                if let Some(failure) = failure {
+                    error.get_or_insert(failure);
+                }
             }
         }
         // Keep every vacated slot until ordinary drain rotates the epoch.
@@ -206,23 +177,17 @@ impl<'ctx> Chain<'ctx> {
     }
     pub(in super::super) fn track(&mut self, role: Role, buffer: DeviceBuffer<'ctx>, values: Box<[f32]>) -> Product {
         let slot = self.buffers.len();
-        if self.verification_pool.is_some() && matches!(role, Role::Qk | Role::H | Role::Gate | Role::Beta | Role::Readout) {
+        if self.verification_pool.is_some()
+            && matches!(role, Role::Qk | Role::H | Role::Gate | Role::Beta | Role::Readout)
+        {
             self.fixed_slots.push((slot, role));
         }
         self.buffers.push(Some(buffer));
-        Product {
-            slot,
-            role,
-            epoch: self.epoch.clone(),
-            values,
-        }
+        Product { slot, role, epoch: self.epoch.clone(), values }
     }
     pub(in super::super::super) fn upload(&mut self, role: Role, values: &[f32]) -> Result<Product> {
         self.check()?;
-        if !matches!(
-            role,
-            Role::Input | Role::History | Role::Conv | Role::Dt | Role::A | Role::Gamma
-        ) {
+        if !matches!(role, Role::Input | Role::History | Role::Conv | Role::Dt | Role::A | Role::Gamma) {
             return Err(Error::IdentityMismatch);
         }
         self.upload_values(role, values)

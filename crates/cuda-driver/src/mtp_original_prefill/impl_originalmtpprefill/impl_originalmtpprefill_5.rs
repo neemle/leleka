@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMtpPrefill<'ctx> {
     pub fn close(mut self) -> Result<()> {
         self.close_inner()

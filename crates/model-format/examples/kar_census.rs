@@ -12,7 +12,11 @@
 //!
 //! Nothing is written, nothing needs a GPU.
 use leleka_model_format::kar::{KarInspection, PLE_PART_NAMES, digest_extents};
-use std::{fs::File, process::ExitCode, time::{Duration, Instant}};
+use std::{
+    fs::File,
+    process::ExitCode,
+    time::{Duration, Instant},
+};
 
 fn main() -> ExitCode {
     let mut path = None;

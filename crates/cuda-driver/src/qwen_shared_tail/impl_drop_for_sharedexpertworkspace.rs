@@ -10,9 +10,7 @@ impl Drop for SharedExpertWorkspace<'_> {
 }
 pub(super) fn staging(bytes: usize) -> Result<Vec<u8>> {
     let mut result = Vec::new();
-    result
-        .try_reserve_exact(bytes)
-        .map_err(|_| Error::HostAllocation)?;
+    result.try_reserve_exact(bytes).map_err(|_| Error::HostAllocation)?;
     result.resize(bytes, 0);
     Ok(result)
 }
@@ -48,11 +46,7 @@ pub(super) fn append_finite(
     status: ffi::BufferHandle,
     words: u32,
 ) {
-    commands.push(Command::Guard(
-        function,
-        words,
-        ffi::MmqResidentArguments::finite(source, status, 0, words, 0),
-    ));
+    commands.push(Command::Guard(function, words, ffi::MmqResidentArguments::finite(source, status, 0, words, 0)));
 }
 pub(super) fn append_projection(
     commands: &mut Vec<Command>,
@@ -65,11 +59,7 @@ pub(super) fn append_projection(
 ) -> Result<()> {
     let (quant_grid, projection_grid, scratch_bytes) = match kernels.style {
         ProjectionStyle::Common(kind) => {
-            let shape = projection_shape(ProjectionSpec {
-                kind,
-                rows,
-                columns,
-            })?;
+            let shape = projection_shape(ProjectionSpec { kind, rows, columns })?;
             projection_ranges(kind, &shape, handles)?;
             (shape.quant_grid, shape.projection_grid, shape.scratch_bytes)
         }
@@ -93,35 +83,17 @@ pub(super) fn append_projection(
         ProjectionStyle::Common(_) => commands.push(Command::Common(
             kernels.project,
             projection_grid,
-            ffi::ProjectionArguments::new(
-                handles[0],
-                scratch,
-                handles[2],
-                rows as u32,
-                columns as u32,
-            ),
+            ffi::ProjectionArguments::new(handles[0], scratch, handles[2], rows as u32, columns as u32),
         )),
         ProjectionStyle::Q5 => commands.push(Command::Q5(
             kernels.project,
             projection_grid,
-            ffi::Q5ProjectionArguments::new(
-                handles[0],
-                scratch,
-                handles[2],
-                rows as u32,
-                columns as u32,
-            ),
+            ffi::Q5ProjectionArguments::new(handles[0], scratch, handles[2], rows as u32, columns as u32),
         )),
         ProjectionStyle::Q6 => commands.push(Command::Q6(
             kernels.project,
             projection_grid,
-            ffi::Q6ProjectionArguments::new(
-                handles[0],
-                scratch,
-                handles[2],
-                rows as u32,
-                columns as u32,
-            ),
+            ffi::Q6ProjectionArguments::new(handles[0], scratch, handles[2], rows as u32, columns as u32),
         )),
     }
     Ok(())

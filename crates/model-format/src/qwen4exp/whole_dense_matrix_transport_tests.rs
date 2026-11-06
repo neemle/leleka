@@ -21,29 +21,16 @@ fn closed_ple_spans_keep_exact_tile_offsets_and_original_formats() {
             file_size: 4096 + bytes,
         };
         let closed = TensorRole::Layer { layer: 1, role };
-        assert_eq!(
-            plan_stream_rows(&tensor, closed, 0, rows, None).unwrap(),
-            (0, bytes)
-        );
+        assert_eq!(plan_stream_rows(&tensor, closed, 0, rows, None).unwrap(), (0, bytes));
         for first in (0..rows).step_by(64) {
-            assert_eq!(
-                plan_rows(&tensor, first, 64, None).unwrap(),
-                (first * columns * 2, 64 * columns * 2)
-            );
+            assert_eq!(plan_rows(&tensor, first, 64, None).unwrap(), (first * columns * 2, 64 * columns * 2));
         }
-        for (first, count, expert) in [
-            (1, rows, None),
-            (0, rows - 1, None),
-            (0, rows + 1, None),
-            (0, rows, Some(0)),
-            (u64::MAX, rows, None),
-        ] {
+        for (first, count, expert) in
+            [(1, rows, None), (0, rows - 1, None), (0, rows + 1, None), (0, rows, Some(0)), (u64::MAX, rows, None)]
+        {
             assert!(plan_stream_rows(&tensor, closed, first, count, expert).is_err());
         }
-        assert!(
-            plan_stream_rows(&tensor, TensorRole::Layer { layer: 0, role }, 0, rows, None)
-                .is_err()
-        );
+        assert!(plan_stream_rows(&tensor, TensorRole::Layer { layer: 0, role }, 0, rows, None).is_err());
         let mut wrong = tensor.clone();
         wrong.kind = if kind == 30 { 1 } else { 30 };
         assert!(plan_stream_rows(&wrong, closed, 0, rows, None).is_err());
@@ -65,118 +52,20 @@ fn closed_dense_spans_preserve_legacy_offsets_and_refuse_partial_matrices() {
     // Fixed native topology, BF16 row stride; compare every legacy tile,
     // including tails, rather than calculating expected via the new planner.
     let shapes = [
-        (
-            TensorRole::Layer {
-                layer: 0,
-                role: L::AttnQkv,
-            },
-            2560,
-            10240,
-        ),
-        (
-            TensorRole::Layer {
-                layer: 0,
-                role: L::AttnGate,
-            },
-            2560,
-            6144,
-        ),
-        (
-            TensorRole::Layer {
-                layer: 0,
-                role: L::SsmOut,
-            },
-            6144,
-            2560,
-        ),
-        (
-            TensorRole::Layer {
-                layer: 3,
-                role: L::AttnQ,
-            },
-            2560,
-            12288,
-        ),
-        (
-            TensorRole::Layer {
-                layer: 3,
-                role: L::AttnK,
-            },
-            2560,
-            512,
-        ),
-        (
-            TensorRole::Layer {
-                layer: 3,
-                role: L::AttnV,
-            },
-            2560,
-            512,
-        ),
-        (
-            TensorRole::Layer {
-                layer: 3,
-                role: L::IndexerQProj,
-            },
-            2560,
-            512,
-        ),
-        (
-            TensorRole::Layer {
-                layer: 3,
-                role: L::IndexerKProj,
-            },
-            2560,
-            128,
-        ),
-        (
-            TensorRole::Layer {
-                layer: 3,
-                role: L::AttnOutput,
-            },
-            6144,
-            2560,
-        ),
-        (
-            TensorRole::Layer {
-                layer: 0,
-                role: L::FfnGateInp,
-            },
-            2560,
-            512,
-        ),
-        (
-            TensorRole::Layer {
-                layer: 0,
-                role: L::HcAttnDown,
-            },
-            10240,
-            320,
-        ),
-        (
-            TensorRole::Layer {
-                layer: 0,
-                role: L::HcFfnDown,
-            },
-            10240,
-            320,
-        ),
-        (
-            TensorRole::Layer {
-                layer: 0,
-                role: L::HcAttnUp,
-            },
-            320,
-            10240,
-        ),
-        (
-            TensorRole::Layer {
-                layer: 0,
-                role: L::HcFfnUp,
-            },
-            320,
-            10240,
-        ),
+        (TensorRole::Layer { layer: 0, role: L::AttnQkv }, 2560, 10240),
+        (TensorRole::Layer { layer: 0, role: L::AttnGate }, 2560, 6144),
+        (TensorRole::Layer { layer: 0, role: L::SsmOut }, 6144, 2560),
+        (TensorRole::Layer { layer: 3, role: L::AttnQ }, 2560, 12288),
+        (TensorRole::Layer { layer: 3, role: L::AttnK }, 2560, 512),
+        (TensorRole::Layer { layer: 3, role: L::AttnV }, 2560, 512),
+        (TensorRole::Layer { layer: 3, role: L::IndexerQProj }, 2560, 512),
+        (TensorRole::Layer { layer: 3, role: L::IndexerKProj }, 2560, 128),
+        (TensorRole::Layer { layer: 3, role: L::AttnOutput }, 6144, 2560),
+        (TensorRole::Layer { layer: 0, role: L::FfnGateInp }, 2560, 512),
+        (TensorRole::Layer { layer: 0, role: L::HcAttnDown }, 10240, 320),
+        (TensorRole::Layer { layer: 0, role: L::HcFfnDown }, 10240, 320),
+        (TensorRole::Layer { layer: 0, role: L::HcAttnUp }, 320, 10240),
+        (TensorRole::Layer { layer: 0, role: L::HcFfnUp }, 320, 10240),
         (TensorRole::Global(GlobalRole::OutputHcDown), 10240, 320),
         (TensorRole::Global(GlobalRole::OutputHcUp), 320, 10240),
     ];
@@ -192,10 +81,7 @@ fn closed_dense_spans_preserve_legacy_offsets_and_refuse_partial_matrices() {
             byte_length: bytes,
             file_size: 4096 + bytes,
         };
-        assert_eq!(
-            plan_stream_rows(&tensor, role, 0, rows, None).unwrap(),
-            (0, bytes)
-        );
+        assert_eq!(plan_stream_rows(&tensor, role, 0, rows, None).unwrap(), (0, bytes));
         let mut concatenated = 0;
         for first in (0..rows).step_by(64) {
             let count = (rows - first).min(64);
@@ -205,13 +91,9 @@ fn closed_dense_spans_preserve_legacy_offsets_and_refuse_partial_matrices() {
             concatenated += legacy.1;
         }
         assert_eq!(concatenated, bytes);
-        for (first, count, expert) in [
-            (1, rows, None),
-            (0, rows - 1, None),
-            (0, rows + 1, None),
-            (0, rows, Some(0)),
-            (u64::MAX, rows, None),
-        ] {
+        for (first, count, expert) in
+            [(1, rows, None), (0, rows - 1, None), (0, rows + 1, None), (0, rows, Some(0)), (u64::MAX, rows, None)]
+        {
             assert!(plan_stream_rows(&tensor, role, first, count, expert).is_err());
         }
         let mut changed = tensor.clone();
@@ -220,10 +102,7 @@ fn closed_dense_spans_preserve_legacy_offsets_and_refuse_partial_matrices() {
         changed = tensor.clone();
         changed.file_size -= 1;
         assert!(plan_stream_rows(&changed, role, 0, rows, None).is_err());
-        let scalar_role = TensorRole::Layer {
-            layer: 0,
-            role: L::HcFfnNorm,
-        };
+        let scalar_role = TensorRole::Layer { layer: 0, role: L::HcFfnNorm };
         assert!(plan_stream_rows(&tensor, scalar_role, 0, rows, None).is_err());
     }
 }

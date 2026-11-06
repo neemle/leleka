@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Planner {
     pub fn new() -> Self {
         Self::default()
@@ -56,7 +55,11 @@ impl Planner {
         }
         self.push(SchedOp::Chunk(chunk_index));
         let stream_all = cfg.ring > STAGE && cfg.rows >= cfg.stream_all_min;
-        let seq = if stream_all { StreamSequence::build(src, lb, le) } else { StreamSequence { entries: vec![], seq_start: vec![0; src.n_layers + 1], jobs: vec![] } };
+        let seq = if stream_all {
+            StreamSequence::build(src, lb, le)
+        } else {
+            StreamSequence { entries: vec![], seq_start: vec![0; src.n_layers + 1], jobs: vec![] }
+        };
         if stream_all && !seq.jobs.is_empty() {
             self.push(SchedOp::StagerStart(seq.jobs.clone()));
         }

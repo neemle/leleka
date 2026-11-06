@@ -33,7 +33,10 @@ impl Residents {
     pub(super) fn contains_key(&self, row: &u64) -> bool {
         self.map.contains_key(row)
     }
-    pub(super) fn try_reserve(&mut self, additional: usize) -> std::result::Result<(), std::collections::TryReserveError> {
+    pub(super) fn try_reserve(
+        &mut self,
+        additional: usize,
+    ) -> std::result::Result<(), std::collections::TryReserveError> {
         self.map.try_reserve(additional)?;
         self.order.try_reserve(additional)
     }
@@ -71,10 +74,14 @@ impl Residents {
     /// The `need` least recently used rows with age below `below` that `skip` does not name, oldest first, as `(row, slot)`
     /// (rows of equal age in queue order); fewer when the cache holds fewer. Also returns how many items were examined: the cost,
     /// which a test bounds. The queue answers; the full scan runs only when the queue gave fewer rows than asked.
-    pub(super) fn oldest(&self, need: usize, below: u64, skip: impl Fn(u64) -> bool) -> Result<(Vec<(u64, u32)>, usize)> {
+    pub(super) fn oldest(
+        &self,
+        need: usize,
+        below: u64,
+        skip: impl Fn(u64) -> bool,
+    ) -> Result<(Vec<(u64, u32)>, usize)> {
         let mut out = Vec::<(u64, u32)>::new();
-        out.try_reserve_exact(need.min(self.map.len()))
-            .map_err(|_| Error::InputAllocation)?;
+        out.try_reserve_exact(need.min(self.map.len())).map_err(|_| Error::InputAllocation)?;
         let mut examined = 0usize;
         for &(age, row) in &self.order {
             if out.len() == need || age >= below {
@@ -89,14 +96,8 @@ impl Residents {
         }
         if out.len() < need {
             let mut all: Vec<(u64, u64, u32)> = Vec::new();
-            all.try_reserve_exact(self.map.len())
-                .map_err(|_| Error::InputAllocation)?;
-            all.extend(
-                self.map
-                    .iter()
-                    .filter(|(r, e)| e.age < below && !skip(**r))
-                    .map(|(r, e)| (e.age, *r, e.slot)),
-            );
+            all.try_reserve_exact(self.map.len()).map_err(|_| Error::InputAllocation)?;
+            all.extend(self.map.iter().filter(|(r, e)| e.age < below && !skip(**r)).map(|(r, e)| (e.age, *r, e.slot)));
             examined += self.map.len();
             if all.len() > out.len() {
                 let take = need.min(all.len());
@@ -125,9 +126,7 @@ impl KarPleStaged {
 pub(super) fn lookup_rows(entries: &mut Residents, rows: &[[u64; 16]], stamp: u64) -> Result<Lookup> {
     let total = rows.len().checked_mul(16).ok_or(Error::Overflow)?;
     let mut slots = Vec::new();
-    slots
-        .try_reserve_exact(total)
-        .map_err(|_| Error::InputAllocation)?;
+    slots.try_reserve_exact(total).map_err(|_| Error::InputAllocation)?;
     let mut miss_rows = Vec::<u64>::new();
     let mut miss_of = RowMap::<u32>::default();
     let mut pending = Vec::<(u32, u32)>::new();
@@ -148,11 +147,7 @@ pub(super) fn lookup_rows(entries: &mut Residents, rows: &[[u64; 16]], stamp: u6
         slots.push(u32::MAX);
         pending.push((at as u32, miss));
     }
-    Ok(Lookup {
-        slots,
-        miss_rows,
-        pending,
-    })
+    Ok(Lookup { slots, miss_rows, pending })
 }
 /// A slot for each missing row: free slots first (`next_slot..capacity`), then the least recently used rows the chunk
 /// did not touch (age below `stamp`). Returns the slot and the evicted row (if any) per miss, and the new `next_slot`.
@@ -167,13 +162,9 @@ pub(super) fn assign_slots(
     let free = (capacity - next_slot) as usize;
     let from_free = free.min(misses);
     let mut miss_slot = Vec::<u32>::new();
-    miss_slot
-        .try_reserve_exact(misses)
-        .map_err(|_| Error::InputAllocation)?;
+    miss_slot.try_reserve_exact(misses).map_err(|_| Error::InputAllocation)?;
     let mut victims = Vec::<Option<u64>>::new();
-    victims
-        .try_reserve_exact(misses)
-        .map_err(|_| Error::InputAllocation)?;
+    victims.try_reserve_exact(misses).map_err(|_| Error::InputAllocation)?;
     for i in 0..from_free {
         miss_slot.push(next_slot + i as u32);
         victims.push(None);
@@ -194,7 +185,12 @@ pub(super) fn assign_slots(
 /// The slot of each of the sixteen rows of one token: held rows keep theirs, each distinct missing row gets a free slot
 /// (`next_slot..capacity`) or the slot of the least recently used row that is neither one of the sixteen nor already a victim.
 /// Nothing is mutated.
-pub(super) fn plan_gather(entries: &Residents, mut next_slot: u32, capacity: u32, rows: &[u64; 16]) -> Result<GatherPlan> {
+pub(super) fn plan_gather(
+    entries: &Residents,
+    mut next_slot: u32,
+    capacity: u32,
+    rows: &[u64; 16],
+) -> Result<GatherPlan> {
     let mut misses = Vec::<PlannedMiss>::new();
     misses.try_reserve_exact(16).map_err(|_| Error::InputAllocation)?;
     let mut selected = [0u32; 16];
@@ -212,23 +208,13 @@ pub(super) fn plan_gather(entries: &Residents, mut next_slot: u32, capacity: u32
             next_slot += 1;
             (slot, None)
         } else {
-            let (oldest, _) = entries.oldest(1, u64::MAX, |r| {
-                rows.contains(&r) || misses.iter().any(|m| m.victim == Some(r))
-            })?;
+            let (oldest, _) =
+                entries.oldest(1, u64::MAX, |r| rows.contains(&r) || misses.iter().any(|m| m.victim == Some(r)))?;
             let &(victim, slot) = oldest.first().ok_or(Error::InvalidDimension)?;
             (slot, Some(victim))
         };
         selected[i] = slot;
-        misses.push(PlannedMiss {
-            at: i,
-            row: *row,
-            slot,
-            victim,
-        });
+        misses.push(PlannedMiss { at: i, row: *row, slot, victim });
     }
-    Ok(GatherPlan {
-        misses,
-        selected,
-        next_slot,
-    })
+    Ok(GatherPlan { misses, selected, next_slot })
 }

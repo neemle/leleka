@@ -14,10 +14,7 @@ fn mtp_attention_new_causal_geometry_and_budget_boundaries() {
         (262143, 32768, 33554432, 12681472),
     ] {
         let g = geometry(position).unwrap();
-        assert_eq!(
-            (g.width, g.half_bytes, g.scratch),
-            (width, half_bytes, scratch)
-        );
+        assert_eq!((g.width, g.half_bytes, g.scratch), (width, half_bytes, scratch));
         assert_eq!(g.device_bytes, 2 * half_bytes + scratch + 49152 + 2097152);
     }
     for position in [crate::qwen_forward::contract::serving_cells(), u32::MAX as u64, u64::MAX] {
@@ -34,10 +31,7 @@ fn mtp_attention_new_window_shape_halfdomains_and_caller_preservation() {
         values[1022 - 2 * i..1024 - 2 * i].copy_from_slice(&word.to_le_bytes());
     }
     assert!(validate_window(&keys, &values, &g).is_ok());
-    assert_eq!(
-        validate_window(&keys[..1023], &values, &g),
-        Err(Error::InvalidDimension)
-    );
+    assert_eq!(validate_window(&keys[..1023], &values, &g), Err(Error::InvalidDimension));
     for word in [0x7c00u16, 0xfc00, 0x7e00] {
         let mut bad = values.clone();
         bad[1022..].copy_from_slice(&word.to_le_bytes());

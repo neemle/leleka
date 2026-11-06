@@ -3,24 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-pub(super) fn pinned(
-    ptx: &'static [u8],
-    len: usize,
-    digest: [u8; 32],
-    what: &'static str,
-) -> Result<&'static [u8]> {
-    if ptx.last() != Some(&0)
-        || !ptx[..ptx.len() - 1].is_ascii()
-        || ptx[..ptx.len() - 1].contains(&0)
-    {
+pub(super) fn pinned(ptx: &'static [u8], len: usize, digest: [u8; 32], what: &'static str) -> Result<&'static [u8]> {
+    if ptx.last() != Some(&0) || !ptx[..ptx.len() - 1].is_ascii() || ptx[..ptx.len() - 1].contains(&0) {
         return Err(Error::InvalidDriverValue(what));
     }
     let body = &ptx[..ptx.len() - 1];
     if len == 0 || digest == [0; 32] {
-        return Err(Error::InvalidDriverValue(
-            "GDN prefill artifact pin is unset (TODO-ROOT)",
-        ));
+        return Err(Error::InvalidDriverValue("GDN prefill artifact pin is unset (TODO-ROOT)"));
     }
     if body.len() != len || crate::qwen_ffi::sha256(body) != digest {
         return Err(Error::InvalidDriverValue(what));
@@ -125,10 +114,7 @@ impl GdnNativeFormat {
         if rows == 0 || cols == 0 || !cols.is_multiple_of(elements) {
             return Err(Error::InvalidQwenShape);
         }
-        (cols / elements)
-            .checked_mul(bytes)
-            .and_then(|row| row.checked_mul(rows))
-            .ok_or(Error::InvalidQwenShape)
+        (cols / elements).checked_mul(bytes).and_then(|row| row.checked_mul(rows)).ok_or(Error::InvalidQwenShape)
     }
 }
 impl GdnStream {
@@ -209,17 +195,11 @@ impl Step {
 }
 impl Bindings {
     pub(super) fn new() -> Self {
-        Self {
-            slots: [None; ROLES],
-        }
+        Self { slots: [None; ROLES] }
     }
     pub(super) fn bind(&mut self, role: Role, handle: ffi::BufferHandle, bytes: usize) -> Result<()> {
         if let Some((bound, size)) = self.slots[role as usize] {
-            return if bound == handle && size == bytes {
-                Ok(())
-            } else {
-                Err(Error::InvalidQwenShape)
-            };
+            return if bound == handle && size == bytes { Ok(()) } else { Err(Error::InvalidQwenShape) };
         }
         for (other, size) in self.slots.iter().flatten() {
             if handle.overlaps(bytes, *other, *size) {

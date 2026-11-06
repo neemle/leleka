@@ -3,49 +3,97 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> DenseWeightCache<'ctx> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(crate) fn new_original_prompt_capacity(binding:&ModelBinding,context:&'ctx Context<'ctx>,capacity:usize)->Result<Self> {
-        if !(1..=8192).contains(&capacity){return Err(Error::InvalidDimension);}
+    pub(crate) fn new_original_prompt_capacity(
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        capacity: usize,
+    ) -> Result<Self> {
+        if !(1..=8192).contains(&capacity) {
+            return Err(Error::InvalidDimension);
+        }
         // Actual weights and scalar/decode state remain model-lifetime owners.
         // Prompt payloads live in the Original aliased arena, so this factory
         // never allocates the legacy capacity-sized PLE/GDN/QSA row banks.
-        let mut cache=startup_step("new_with_selected",Self::new_with_selected(binding,context,false))?;
-        cache.native_prompt_capacity=capacity;
-        let loaded=(||->Result<()>{
-            cache.native_batch_workspace=Some(RefCell::new(startup_step("native_batch_workspace",context.native_batch_workspace()).map_err(driver_error)?));
-            cache.ple_queue=Some(RefCell::new(startup_step("ple_closed_queue",context.ple_closed_queue()).map_err(driver_error)?));
-            cache.native_gdn_fused=Some(Rc::new(RefCell::new(startup_step("gdn_fused_t1",context.gdn_fused_t1()).map_err(driver_error)?)));
-            cache.gdn_verification=Some(Rc::new(RefCell::new(startup_step("gdn verification workspace",super::super::super::gdn::verification::Workspace::new(
-                cache.binding.clone(),context,cache.mirror_failed.clone()))?)));
-            cache.gdn_qk_workspace=Some(Rc::new(startup_step("gdn qk scratch",QkScratch::new(cache.binding.clone(),context,cache.mirror_failed.clone()))?));
-            cache.router_scratch=Some(RefCell::new(startup_step("router scratch",RouterScratch::new(cache.binding.clone(),context,cache.mirror_failed.clone()))?));
-            cache.gr_batch_workspace=Some(RefCell::new(startup_step("gr_batch_inject_workspace",context.gr_batch_inject_workspace()).map_err(driver_error)?));
-            cache.gdn_four_borrow=true;
-            startup_step("validate",cache.validate(binding))
+        let mut cache = startup_step("new_with_selected", Self::new_with_selected(binding, context, false))?;
+        cache.native_prompt_capacity = capacity;
+        let loaded = (|| -> Result<()> {
+            cache.native_batch_workspace = Some(RefCell::new(
+                startup_step("native_batch_workspace", context.native_batch_workspace()).map_err(driver_error)?,
+            ));
+            cache.ple_queue =
+                Some(RefCell::new(startup_step("ple_closed_queue", context.ple_closed_queue()).map_err(driver_error)?));
+            cache.native_gdn_fused = Some(Rc::new(RefCell::new(
+                startup_step("gdn_fused_t1", context.gdn_fused_t1()).map_err(driver_error)?,
+            )));
+            cache.gdn_verification = Some(Rc::new(RefCell::new(startup_step(
+                "gdn verification workspace",
+                super::super::super::gdn::verification::Workspace::new(
+                    cache.binding.clone(),
+                    context,
+                    cache.mirror_failed.clone(),
+                ),
+            )?)));
+            cache.gdn_qk_workspace = Some(Rc::new(startup_step(
+                "gdn qk scratch",
+                QkScratch::new(cache.binding.clone(), context, cache.mirror_failed.clone()),
+            )?));
+            cache.router_scratch = Some(RefCell::new(startup_step(
+                "router scratch",
+                RouterScratch::new(cache.binding.clone(), context, cache.mirror_failed.clone()),
+            )?));
+            cache.gr_batch_workspace = Some(RefCell::new(
+                startup_step("gr_batch_inject_workspace", context.gr_batch_inject_workspace()).map_err(driver_error)?,
+            ));
+            cache.gdn_four_borrow = true;
+            startup_step("validate", cache.validate(binding))
         })();
-        if loaded.is_ok() && let Some(slabs) = cache.slabs.as_ref() {
+        if loaded.is_ok()
+            && let Some(slabs) = cache.slabs.as_ref()
+        {
             let stats = slabs.stats();
             eprintln!(
                 "leleka-serve dense weights: {} buffers; {} slabs of {} MiB hold {} of them ({:.1} MiB), {} buffers above {} MiB keep their own allocation ({:.1} MiB driver-estimated)",
-                cache.buffers.len(), stats.slabs, SlabPolicy::DENSE.slab_bytes >> 20, stats.carved, stats.carved_bytes as f64 / 1048576.0,
-                stats.direct, SlabPolicy::DENSE.direct_above >> 20, stats.direct_bytes as f64 / 1048576.0,
+                cache.buffers.len(),
+                stats.slabs,
+                SlabPolicy::DENSE.slab_bytes >> 20,
+                stats.carved,
+                stats.carved_bytes as f64 / 1048576.0,
+                stats.direct,
+                SlabPolicy::DENSE.direct_above >> 20,
+                stats.direct_bytes as f64 / 1048576.0,
             );
         }
-        match loaded{Ok(())=>Ok(cache),Err(primary)=>{let _=cache.close();Err(primary)}}
+        match loaded {
+            Ok(()) => Ok(cache),
+            Err(primary) => {
+                let _ = cache.close();
+                Err(primary)
+            }
+        }
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(in crate::qwen_forward) fn native_prompt_capacity(&self,binding:&ModelBinding,context:&Context<'_>)->Result<usize> {
-        self.retained_context(binding,context)?;
-        if self.native_batch_workspace.is_none()||!(1..=8192).contains(&self.native_prompt_capacity) {return Err(Error::IdentityMismatch);}
+    pub(in crate::qwen_forward) fn native_prompt_capacity(
+        &self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+    ) -> Result<usize> {
+        self.retained_context(binding, context)?;
+        if self.native_batch_workspace.is_none() || !(1..=8192).contains(&self.native_prompt_capacity) {
+            return Err(Error::IdentityMismatch);
+        }
         Ok(self.native_prompt_capacity)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(in crate::qwen_forward) fn native_prompt_transient_device_bytes(&self,binding:&ModelBinding,context:&Context<'_>)->Result<usize> {
-        let capacity=self.native_prompt_capacity(binding,context)?;
-        let gr=leleka_cuda_driver::GrNativeBatch::prompt_device_bytes(capacity).map_err(driver_error)?;
-        let qsa=leleka_cuda_driver::QsaPromptIndexWorkspace::prompt_output_bytes(capacity).map_err(driver_error)?;
+    pub(in crate::qwen_forward) fn native_prompt_transient_device_bytes(
+        &self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+    ) -> Result<usize> {
+        let capacity = self.native_prompt_capacity(binding, context)?;
+        let gr = leleka_cuda_driver::GrNativeBatch::prompt_device_bytes(capacity).map_err(driver_error)?;
+        let qsa = leleka_cuda_driver::QsaPromptIndexWorkspace::prompt_output_bytes(capacity).map_err(driver_error)?;
         gr.checked_add(qsa).ok_or(Error::Overflow)
     }
     /// An idle GDN next-state finite guard of this cache's Context, or a new one.
@@ -66,7 +114,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
     }
     /// A 3.1 MB GDN state buffer: an idle pooled one when `LELEKA_PREFILL_GDN_POOL` is on, else a fresh allocation. Contents are never assumed.
-    pub(in crate::qwen_forward) fn take_gdn_scratch(&self, context: &'ctx Context<'ctx>, bytes: usize) -> Result<DeviceBuffer<'ctx>> {
+    pub(in crate::qwen_forward) fn take_gdn_scratch(
+        &self,
+        context: &'ctx Context<'ctx>,
+        bytes: usize,
+    ) -> Result<DeviceBuffer<'ctx>> {
         if super::super::super::gdn::pool_enabled() {
             let idle = self.gdn_scratch.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.pop();
             if let Some(buffer) = idle {

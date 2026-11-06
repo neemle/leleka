@@ -16,33 +16,15 @@ pub(super) fn gates(
     }
     let alpha = upload(context, alpha)?;
     let beta = upload(context, beta)?;
-    let dt_owned = if resident.is_none() {
-        Some(upload(context, dt)?)
-    } else {
-        None
-    };
-    let a_owned = if resident.is_none() {
-        Some(upload(context, a)?)
-    } else {
-        None
-    };
-    let dt = resident
-        .map(|v| v[0])
-        .or(dt_owned.as_ref())
-        .ok_or(Error::IdentityMismatch)?;
-    let a = resident
-        .map(|v| v[1])
-        .or(a_owned.as_ref())
-        .ok_or(Error::IdentityMismatch)?;
+    let dt_owned = if resident.is_none() { Some(upload(context, dt)?) } else { None };
+    let a_owned = if resident.is_none() { Some(upload(context, a)?) } else { None };
+    let dt = resident.map(|v| v[0]).or(dt_owned.as_ref()).ok_or(Error::IdentityMismatch)?;
+    let a = resident.map(|v| v[1]).or(a_owned.as_ref()).ok_or(Error::IdentityMismatch)?;
     let mut gate = allocate(context, 48)?;
     let mut sigmoid = allocate(context, 48)?;
-    context
-        .gdn_beta_sigmoid_f32(&beta, &mut sigmoid)
-        .map_err(driver_error)?;
+    context.gdn_beta_sigmoid_f32(&beta, &mut sigmoid).map_err(driver_error)?;
     let sigmoid_values = download(&sigmoid, 48)?;
-    context
-        .gdn_gate_softplus_f32(&alpha, dt, a, &mut gate)
-        .map_err(driver_error)?;
+    context.gdn_gate_softplus_f32(&alpha, dt, a, &mut gate).map_err(driver_error)?;
     let gate_values = download(&gate, 48)?;
     release([alpha, beta, gate, sigmoid])?;
     if let Some(v) = dt_owned {
@@ -63,14 +45,7 @@ pub(super) fn recur(
     gate: &[f32],
     beta: &[f32],
 ) -> Result<CandidatePair> {
-    for (values, count) in [
-        (state, STATE_ELEMENTS),
-        (q, 2048),
-        (k, 2048),
-        (v, VALUES),
-        (gate, 48),
-        (beta, 48),
-    ] {
+    for (values, count) in [(state, STATE_ELEMENTS), (q, 2048), (k, 2048), (v, VALUES), (gate, 48), (beta, 48)] {
         validate_values(values, count)?;
     }
     let state = upload(context, state)?;
@@ -81,9 +56,7 @@ pub(super) fn recur(
     let beta = upload(context, beta)?;
     let mut next = allocate(context, STATE_ELEMENTS)?;
     let mut output = allocate(context, VALUES)?;
-    context
-        .gdn_step_f32(&state, &q, &k, &v, &gate, &beta, &mut next, &mut output)
-        .map_err(driver_error)?;
+    context.gdn_step_f32(&state, &q, &k, &v, &gate, &beta, &mut next, &mut output).map_err(driver_error)?;
     let next_values = download(&next, STATE_ELEMENTS)?;
     let output_values = download(&output, VALUES)?;
     release([state, q, k, v, gate, beta, next, output])?;
@@ -102,16 +75,10 @@ pub(super) fn out_norm(
     validate_values(gamma, 128)?;
     let input = upload(context, input)?;
     let z = upload(context, z)?;
-    let owned = if resident.is_none() {
-        Some(upload(context, gamma)?)
-    } else {
-        None
-    };
+    let owned = if resident.is_none() { Some(upload(context, gamma)?) } else { None };
     let gamma = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
     let mut output = allocate(context, VALUES)?;
-    context
-        .gdn_out_norm_f32(&input, &z, gamma, &mut output, epsilon)
-        .map_err(driver_error)?;
+    context.gdn_out_norm_f32(&input, &z, gamma, &mut output, epsilon).map_err(driver_error)?;
     let values = download(&output, VALUES)?;
     release([input, z, output])?;
     if let Some(v) = owned {
@@ -120,16 +87,12 @@ pub(super) fn out_norm(
     Ok(values)
 }
 pub(super) fn allocate<'a>(context: &'a Context<'_>, count: usize) -> Result<DeviceBuffer<'a>> {
-    context
-        .allocate(count.checked_mul(4).ok_or(Error::Overflow)?)
-        .map_err(driver_error)
+    context.allocate(count.checked_mul(4).ok_or(Error::Overflow)?).map_err(driver_error)
 }
 pub(super) fn upload<'a>(context: &'a Context<'_>, values: &[f32]) -> Result<DeviceBuffer<'a>> {
     validate_values(values, values.len())?;
     let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?)
-        .map_err(|_| Error::InputAllocation)?;
+    bytes.try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?).map_err(|_| Error::InputAllocation)?;
     bytes.resize(values.len() * 4, 0);
     for (word, value) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(values) {
         *word = value.to_le_bytes();
@@ -167,16 +130,8 @@ pub(super) fn download(buffer: &DeviceBuffer<'_>, count: usize) -> Result<Box<[f
     let size = count.checked_mul(4).ok_or(Error::Overflow)?;
     let bytes = buffer.copy_to_owned(size).map_err(driver_error)?;
     let mut values = Vec::new();
-    values
-        .try_reserve_exact(count)
-        .map_err(|_| Error::InputAllocation)?;
-    values.extend(
-        bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|word| f32::from_le_bytes(*word)),
-    );
+    values.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
+    values.extend(bytes.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)));
     validate_values(&values, count)?;
     Ok(values.into_boxed_slice())
 }
@@ -191,9 +146,7 @@ pub(super) fn release<const N: usize>(buffers: [DeviceBuffer<'_>; N]) -> Result<
 }
 pub(super) fn zeros(count: usize) -> Result<Box<[f32]>> {
     let mut values = Vec::new();
-    values
-        .try_reserve_exact(count)
-        .map_err(|_| Error::InputAllocation)?;
+    values.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
     values.resize(count, 0.0);
     Ok(values.into_boxed_slice())
 }

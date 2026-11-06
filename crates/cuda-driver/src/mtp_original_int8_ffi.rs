@@ -12,18 +12,10 @@ pub(crate) struct Arguments {
     values: Box<[Arg]>,
     pointers: Vec<*mut c_void>,
 }
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[path = "mtp_original_int8_ffi/enabled.rs"]
 mod enabled;
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use enabled::Module;
 #[cfg(not(all(
     feature = "cuda-driver",
@@ -33,18 +25,10 @@ pub(crate) use enabled::Module;
 pub(crate) struct Module;
 
 const HOST_BYTES: usize = 276_825_088; // Original payload + four256B cursor alignment allowances.
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[path = "mtp_original_int8_ffi/host_enabled.rs"]
 mod host_enabled;
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use host_enabled::MappedOwner;
 #[cfg(not(all(
     feature = "cuda-driver",

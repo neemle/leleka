@@ -115,10 +115,7 @@ impl<'ctx> Context<'ctx> {
         let row = native_head_row_bytes(kind, n)?;
         let bytes = row.checked_mul(vocab).ok_or(Error::InvalidSize)?;
         if payload.len() != bytes {
-            return Err(Error::ShapeMismatch {
-                expected: bytes,
-                actual: payload.len(),
-            });
+            return Err(Error::ShapeMismatch { expected: bytes, actual: payload.len() });
         }
         let ptx = iq_asset().ok_or(Error::UnsupportedQwenOperation)?;
         let mut owner = EmbedOwned {
@@ -160,21 +157,11 @@ impl<'ctx> Context<'ctx> {
                     m.write(0, payload)?;
                     owner.mapped = Some(m);
                 }
-                Err(Error::Driver {
-                    operation: "cuMemHostAlloc",
-                    ..
-                }) => {
+                Err(Error::Driver { operation: "cuMemHostAlloc", .. }) => {
                     admission(self, bytes)?;
                     owner.device = Some(self.allocate(bytes)?);
-                    owner
-                        .device
-                        .as_mut()
-                        .ok_or(Error::ContextPoisoned)?
-                        .copy_from(payload)?;
-                    eprintln!(
-                        "strata: native embedding: cannot pin {} MiB, kept in VRAM instead",
-                        bytes >> 20
-                    );
+                    owner.device.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(payload)?;
+                    eprintln!("strata: native embedding: cannot pin {} MiB, kept in VRAM instead", bytes >> 20);
                 }
                 Err(error) => return Err(error),
             }
@@ -183,8 +170,6 @@ impl<'ctx> Context<'ctx> {
         if let Err(primary) = operation {
             return combine(Err(primary), owner.close());
         }
-        Ok(OriginalNativeEmbed {
-            inner: Rc::new(owner),
-        })
+        Ok(OriginalNativeEmbed { inner: Rc::new(owner) })
     }
 }

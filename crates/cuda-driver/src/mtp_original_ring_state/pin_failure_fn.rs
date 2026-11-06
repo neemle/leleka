@@ -5,38 +5,19 @@ use super::*;
 
 /// Only actual CUDA pinned allocation/mapping failures choose Original fallback.
 pub(in super::super) fn pin_failure(e: &Error) -> bool {
-    matches!(
-        e,
-        Error::Driver {
-            operation: "cuMemHostAlloc" | "cuMemHostGetDevicePointer_v2",
-            ..
-        }
-    )
+    matches!(e, Error::Driver { operation: "cuMemHostAlloc" | "cuMemHostGetDevicePointer_v2", .. })
 }
 impl<'ctx> PreparedState<'ctx> {
     pub(super) fn attempt(c: &'ctx Context<'ctx>, t: usize, resident: bool) -> Result<Self> {
         let layout = StateLayout::new(t, resident)?;
-        let need = layout
-            .bytes
-            .checked_add(RESERVE)
-            .ok_or(Error::BudgetExceeded)?;
+        let need = layout.bytes.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
         if c.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        if c.allocated_bytes()
-            .checked_add(need)
-            .is_none_or(|n| n > c.budget)
-            || c.memory_info()?.0 < need
-        {
+        if c.allocated_bytes().checked_add(need).is_none_or(|n| n > c.budget) || c.memory_info()?.0 < need {
             return Err(Error::BudgetExceeded);
         }
-        let mut o = Self {
-            context: c,
-            layout,
-            state: None,
-            pinned: std::array::from_fn(|_| None),
-            mapped: None,
-        };
+        let mut o = Self { context: c, layout, state: None, pinned: std::array::from_fn(|_| None), mapped: None };
         let op = (|| {
             o.state = Some(c.allocate(o.layout.bytes)?);
             let g = c.enter().inspect_err(|_| {
@@ -47,10 +28,7 @@ impl<'ctx> PreparedState<'ctx> {
                 o.pinned[0] = Some(MappedOwner::new_for_state(c, 20)?);
                 o.pinned[1] = Some(MappedOwner::new_for_state(c, 96)?);
                 if !resident {
-                    o.mapped = Some(MappedOwner::new_for_state(
-                        c,
-                        MTP_ORIGINAL_PINNED_HOST_BYTES,
-                    )?);
+                    o.mapped = Some(MappedOwner::new_for_state(c, MTP_ORIGINAL_PINNED_HOST_BYTES)?);
                 }
                 Ok(())
             })();

@@ -1,9 +1,5 @@
 use crate::{Error, Result};
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod mapped_enabled {
     use super::super::physical_layout::Records;
     use super::*;
@@ -23,14 +19,7 @@ mod mapped_enabled {
         }
     }
     fn check(op: &'static str, n: i32) -> Result<()> {
-        if n == 0 {
-            Ok(())
-        } else {
-            Err(Error::Driver {
-                operation: op,
-                code: n,
-            })
-        }
+        if n == 0 { Ok(()) } else { Err(Error::Driver { operation: op, code: n }) }
     }
     macro_rules! sym {
         ($l:ident,$s:literal,$t:ty) => {{
@@ -60,9 +49,7 @@ mod mapped_enabled {
             let records = max_t * 236 + 384 + if coupled { 64 + 4096 * 4 } else { 0 };
             let bytes = ((records + 255) & !255) + max_t * 40960;
             // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and null-checked next.
-            let library = Library(unsafe {
-                libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
-            });
+            let library = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
             if library.0.is_null() {
                 return Err(Error::LibraryUnavailable);
             }
@@ -76,24 +63,15 @@ mod mapped_enabled {
             if ptr.is_null() {
                 return Err(Error::InvalidDriverValue("cuMemHostAlloc"));
             }
-            let mut owner = Self {
-                library: Some(library),
-                host: Some(ptr as usize),
-                alias: 0,
-                free,
-                bytes,
-                shared: None,
-            };
+            let mut owner =
+                Self { library: Some(library), host: Some(ptr as usize), alias: 0, free, bytes, shared: None };
             // SAFETY: `ptr` is the live cuMemHostAlloc block just allocated; the out-pointer is a valid u64 and flags are 0.
-            let op = check("cuMemHostGetDevicePointer_v2", unsafe {
-                address(&mut owner.alias, ptr, 0)
-            });
+            let op = check("cuMemHostGetDevicePointer_v2", unsafe { address(&mut owner.alias, ptr, 0) });
             if let Err(primary) = op {
                 let _ = owner.close();
                 return Err(primary);
             }
-            if owner.alias == 0 || owner.alias % 256 != 0 || owner.host.is_none_or(|p| p % 256 != 0)
-            {
+            if owner.alias == 0 || owner.alias % 256 != 0 || owner.host.is_none_or(|p| p % 256 != 0) {
                 let _ = owner.close();
                 return Err(Error::InvalidDriverValue("mapped-host-alignment"));
             }
@@ -107,11 +85,7 @@ mod mapped_enabled {
         pub(crate) fn original(max_t: usize, coupled: bool) -> Result<Self> {
             let mut owner = Self::new(max_t, coupled)?;
             let host = owner.host.ok_or(Error::ContextPoisoned)?;
-            owner.shared = Some(Rc::new(RefCell::new(Records::borrowed(
-                host,
-                owner.alias,
-                owner.bytes,
-            )?)));
+            owner.shared = Some(Rc::new(RefCell::new(Records::borrowed(host, owner.alias, owner.bytes)?)));
             Ok(owner)
         }
         pub(crate) fn shared_original(&self) -> Result<Rc<RefCell<Records>>> {
@@ -119,9 +93,7 @@ mod mapped_enabled {
         }
         pub(crate) fn address(&self, offset: usize, n: usize) -> Result<u64> {
             self.range(offset, n)?;
-            self.alias
-                .checked_add(offset as u64)
-                .ok_or(Error::InvalidSize)
+            self.alias.checked_add(offset as u64).ok_or(Error::InvalidSize)
         }
         fn range(&self, o: usize, n: usize) -> Result<usize> {
             let p = self.host.ok_or(Error::ContextPoisoned)?;
@@ -151,11 +123,7 @@ mod mapped_enabled {
         }
         pub(crate) fn close(&mut self) -> Result<()> {
             if let Some(p) = self.host {
-                if self
-                    .shared
-                    .as_ref()
-                    .is_some_and(|shared| Rc::strong_count(shared) > 1)
-                {
+                if self.shared.as_ref().is_some_and(|shared| Rc::strong_count(shared) > 1) {
                     return Err(Error::InvalidQwenShape);
                 }
                 // SAFETY: `p` is the block allocated by this owner, still marked owned (host is Some) and freed once; callers drained every
@@ -271,11 +239,7 @@ mod mapped_enabled {
         }
     }
 }
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use mapped_enabled::MappedOwner;
 #[cfg(not(all(
     feature = "cuda-driver",

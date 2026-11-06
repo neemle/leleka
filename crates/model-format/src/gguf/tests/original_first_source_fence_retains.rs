@@ -22,10 +22,7 @@ fn original_first_source_fence_retains_opened_fd_cursor_and_refuses_length_chang
     let _cleanup = Remove(directory.clone());
     let path = directory.join("source.gguf");
     // Real bounded verified source, not a synthetic model/Binding/row.
-    let expected: Vec<u8> = [0x80000000u32, 0, 0x3f800000, 0xbf800000]
-        .into_iter()
-        .flat_map(u32::to_le_bytes)
-        .collect();
+    let expected: Vec<u8> = [0x80000000u32, 0, 0x3f800000, 0xbf800000].into_iter().flat_map(u32::to_le_bytes).collect();
     let mut bytes = b"GGUF".to_vec();
     bytes.extend(3u32.to_le_bytes());
     bytes.extend(1u64.to_le_bytes());
@@ -39,18 +36,10 @@ fn original_first_source_fence_retains_opened_fd_cursor_and_refuses_length_chang
     bytes.extend(&expected);
     assert!(bytes.len() <= 128);
     std::fs::write(&path, &bytes).unwrap();
-    let digest = format!(
-        "sha256:{}",
-        Sha256::digest(&bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-    );
+    let digest = format!("sha256:{}", Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>());
     let mut source = VerifiedGgufFile::open(&path, &digest).unwrap();
     // ORIGINAL empty descriptor + actual stream FIRST, before new scope.
-    source
-        .stream_tensor(0, 0, 0, |_| panic!("emptyspan callback"))
-        .unwrap();
+    source.stream_tensor(0, 0, 0, |_| panic!("emptyspan callback")).unwrap();
     let mut original = Vec::new();
     source
         .stream_tensor(0, 0, 16, |chunk| {
@@ -129,10 +118,7 @@ fn original_first_source_fence_retains_opened_fd_cursor_and_refuses_length_chang
     let mut fence = source.begin_source_fence(0).unwrap();
     let error = fence
         .stream_tensor(0, 0, 16, |_| {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
-                "public source consumer refusal",
-            ))
+            Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "public source consumer refusal"))
         })
         .unwrap_err();
     assert!(error.to_string().contains("public source consumer refusal"));
@@ -160,9 +146,6 @@ fn original_first_source_fence_retains_opened_fd_cursor_and_refuses_length_chang
     fence.finish().unwrap();
     assert_eq!(actual, original);
     assert_eq!(actual, expected);
-    assert_eq!(
-        source.artifact_sha256(),
-        <[u8; 32]>::from(Sha256::digest(&bytes))
-    );
+    assert_eq!(source.artifact_sha256(), <[u8; 32]>::from(Sha256::digest(&bytes)));
     drop(source);
 }

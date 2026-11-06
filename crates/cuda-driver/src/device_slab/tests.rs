@@ -110,7 +110,18 @@ fn packing_the_dense_weights_takes_much_less_device_memory_than_one_allocation_e
         sizes.extend([6_600_000, 3_300_000, 3_300_000, 10_240, 10_240, 4096, 4096, 4096, 4096]);
     }
     for _ in 0..12 {
-        sizes.extend([4_900_000, 1_400_000, 1_400_000, 2_600_000, 650_000, 4_900_000, 2560 * 4, 2560 * 4, 2560 * 4, 2560 * 4]);
+        sizes.extend([
+            4_900_000,
+            1_400_000,
+            1_400_000,
+            2_600_000,
+            650_000,
+            4_900_000,
+            2560 * 4,
+            2560 * 4,
+            2560 * 4,
+            2560 * 4,
+        ]);
     }
     sizes.extend(std::iter::repeat_n(5 * MIB / 2, 48));
     sizes.extend(std::iter::repeat_n(330_000, 97 * 3));

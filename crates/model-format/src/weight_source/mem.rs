@@ -1,7 +1,5 @@
 //! The test double: a source that owns a small buffer or borrows static bytes.
-use super::{
-    BackingKind, Region, Verification, WeightError, WeightIdentity, WeightSource, bounded,
-};
+use super::{BackingKind, Region, Verification, WeightError, WeightIdentity, WeightSource, bounded};
 use sha2::{Digest, Sha256};
 use std::{borrow::Cow, ops::Range};
 

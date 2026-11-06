@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 // Complete simultaneously live prefill owners; reserve is additive.
 pub(super) fn profile_window_spill() -> Result<usize> {
     64usize
@@ -17,7 +16,5 @@ pub(super) fn profile_window_spill() -> Result<usize> {
 
 // No allocation or device capability: retain the whole existing window margin.
 pub(super) fn profile_window_spill_with_floor(reusable_spill_floor: usize) -> Result<usize> {
-    profile_window_spill()?
-        .checked_add(reusable_spill_floor)
-        .ok_or(Error::Overflow)
+    profile_window_spill()?.checked_add(reusable_spill_floor).ok_or(Error::Overflow)
 }

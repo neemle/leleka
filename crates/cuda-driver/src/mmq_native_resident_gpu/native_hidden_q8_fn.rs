@@ -9,21 +9,11 @@ pub(super) fn native_hidden_q8(context: &Context<'_>, input: &DeviceBuffer<'_>) 
     let mut status = context.allocate(4).unwrap();
     status.copy_from(&[0; 4]).unwrap();
     let guard = context.enter().unwrap();
-    let k = context
-        .fixed_kernel(FixedOperation::CommonQuantize)
-        .unwrap();
+    let k = context.fixed_kernel(FixedOperation::CommonQuantize).unwrap();
     guard.finish().unwrap();
-    let mut args = ffi::Q8QuantizeArguments::new(
-        input.handle.unwrap(),
-        q.handle.unwrap(),
-        status.handle.unwrap(),
-        640,
-    );
+    let mut args = ffi::Q8QuantizeArguments::new(input.handle.unwrap(), q.handle.unwrap(), status.handle.unwrap(), 640);
     let guard = context.enter().unwrap();
-    let launch = context
-        .driver
-        .api
-        .launch_q8_quantize(k.function, 3, &mut args);
+    let launch = context.driver.api.launch_q8_quantize(k.function, 3, &mut args);
     context.complete_launch(launch, args, guard).unwrap();
     assert_eq!(download(&status), [0; 4]);
     let result = download(&q);

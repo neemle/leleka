@@ -196,7 +196,9 @@ fn probe_cgroup_v1(src: &dyn ProcSource, proc_cgroup: &str) -> Option<CgroupFact
         let stat = src.read(&format!("{dir}/memory.stat")).ok();
         let reclaimable = stat
             .as_deref()
-            .and_then(|t| procfs::flat_keyed(t, "total_inactive_file").or_else(|| procfs::flat_keyed(t, "inactive_file")))
+            .and_then(|t| {
+                procfs::flat_keyed(t, "total_inactive_file").or_else(|| procfs::flat_keyed(t, "inactive_file"))
+            })
             .unwrap_or(0);
         if limit.is_some() || current.is_some() {
             let limit = limit.filter(|l| *l < UNLIMITED);
@@ -256,7 +258,8 @@ fn probe_cgroup_v2(src: &dyn ProcSource, rel: String) -> Option<CgroupFacts> {
     let tightest = levels.iter().filter_map(|l| l.limit.map(|v| (v, l.path.clone()))).min_by_key(|(v, _)| *v);
     let headroom = levels.iter().filter_map(|l| l.headroom).min();
     let own = format!("{CGROUP_ROOT}{}", if rel == "/" { String::new() } else { rel.clone() });
-    let swap_max = src.read(&format!("{own}/memory.swap.max")).ok().and_then(|t| procfs::parse_cgroup_limit(&t)).flatten();
+    let swap_max =
+        src.read(&format!("{own}/memory.swap.max")).ok().and_then(|t| procfs::parse_cgroup_limit(&t)).flatten();
     let events = src.read(&format!("{own}/memory.events")).ok().and_then(|t| procfs::parse_cgroup_events(&t));
     Some(CgroupFacts { path: rel, levels, limit: tightest, headroom, swap_max, events })
 }

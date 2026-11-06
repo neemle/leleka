@@ -3,7 +3,15 @@
 use super::*;
 
 fn facts() -> ConfigFacts {
-    ConfigFacts { kar_inherited: true, kar_staged: false, mtp: true, kar_expert: false, gguf_ple: false, experimental: false, context_tokens: 32768 }
+    ConfigFacts {
+        kar_inherited: true,
+        kar_staged: false,
+        mtp: true,
+        kar_expert: false,
+        gguf_ple: false,
+        experimental: false,
+        context_tokens: 32768,
+    }
 }
 
 #[test]
@@ -18,7 +26,9 @@ fn modes_parse_and_print_symmetrically() {
 #[test]
 fn auto_takes_the_original_path_only_when_everything_is_sealed_and_fed() {
     assert_eq!(choose(OriginalServeMode::Auto, &facts(), &[]).unwrap(), OriginalServeChoice::Original);
-    let OriginalServeChoice::Preview { reason } = choose(OriginalServeMode::Auto, &facts(), &["router", "head"]).unwrap() else {
+    let OriginalServeChoice::Preview { reason } =
+        choose(OriginalServeMode::Auto, &facts(), &["router", "head"]).unwrap()
+    else {
         panic!("an unsealed build must stay on the preview path");
     };
     assert!(reason.contains("router") && reason.contains("head"), "{reason}");
@@ -43,7 +53,10 @@ fn auto_takes_the_original_path_only_when_everything_is_sealed_and_fed() {
         ConfigFacts { context_tokens: 0, ..facts() },
         ConfigFacts { context_tokens: 262_145, ..facts() },
     ] {
-        assert!(matches!(choose(OriginalServeMode::Auto, &broken, &[]).unwrap(), OriginalServeChoice::Preview { .. }), "{broken:?}");
+        assert!(
+            matches!(choose(OriginalServeMode::Auto, &broken, &[]).unwrap(), OriginalServeChoice::Preview { .. }),
+            "{broken:?}"
+        );
     }
 }
 
@@ -84,11 +97,17 @@ fn options_validation_bounds_the_chunk_and_the_floor() {
 fn the_conversation_cache_is_on_by_default_and_maps_the_original_flags() {
     let defaults = OriginalServeOptions::default();
     assert_eq!(defaults.conversation().map(|c| c.prompt_cache), Some(6), "--prompt-cache 6 by default");
-    assert!(OriginalServeOptions { prompt_cache: 0, ..Default::default() }.conversation().is_none(), "--prompt-cache 0 turns it off");
+    assert!(
+        OriginalServeOptions { prompt_cache: 0, ..Default::default() }.conversation().is_none(),
+        "--prompt-cache 0 turns it off"
+    );
     let on = OriginalServeOptions { prompt_cache: 6, prompt_cache_every: 0, turn_token: None, ..Default::default() };
     assert!(on.validate().is_ok());
     let config = on.conversation().expect("--prompt-cache 6 turns the cache on");
-    assert_eq!((config.prompt_cache, config.prompt_cache_every, config.prompt_cache_root, config.turn_token), (6, 0, 2048, None));
+    assert_eq!(
+        (config.prompt_cache, config.prompt_cache_every, config.prompt_cache_root, config.turn_token),
+        (6, 0, 2048, None)
+    );
     assert!(OriginalServeOptions { prompt_cache: 65, ..Default::default() }.validate().is_err());
     assert!(OriginalServeOptions { turn_token: Some(248_320), ..Default::default() }.validate().is_err());
 }

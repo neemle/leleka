@@ -12,25 +12,11 @@ pub(crate) struct HeadObservation {
 impl HeadObservation {
     fn new(baseline: &[u32], candidate: &[u32], a: TokenId, b: TokenId) -> Self {
         assert_eq!(baseline.len(), 248320, "baseline full head extent changed");
-        assert_eq!(
-            candidate.len(),
-            248320,
-            "candidate full head extent changed"
-        );
-        assert!(
-            baseline
-                .iter()
-                .chain(candidate)
-                .all(|v| f32::from_bits(*v).is_finite()),
-            "nonfinite full head"
-        );
+        assert_eq!(candidate.len(), 248320, "candidate full head extent changed");
+        assert!(baseline.iter().chain(candidate).all(|v| f32::from_bits(*v).is_finite()), "nonfinite full head");
         Self {
             words: baseline.len(),
-            different: baseline
-                .iter()
-                .zip(candidate)
-                .filter(|(a, b)| a != b)
-                .count(),
+            different: baseline.iter().zip(candidate).filter(|(a, b)| a != b).count(),
             max_abs: baseline
                 .iter()
                 .zip(candidate)
@@ -79,20 +65,13 @@ pub(in crate::qwen_forward) fn check_native_mmq_on_loaded<'driver>(
     use crate::qwen_forward::mtp_decode::MtpDecoder;
     let vocab = Dimension::new(248320).expect("vocabulary refused");
     let bounds = crate::qwen_forward::contract::position_dimension();
-    let ids: Vec<_> = [0, 1, 0, 1]
-        .into_iter()
-        .map(|n| TokenId::new(n, vocab).expect("fixed token refused"))
-        .collect();
+    let ids: Vec<_> = [0, 1, 0, 1].into_iter().map(|n| TokenId::new(n, vocab).expect("fixed token refused")).collect();
     let next = TokenId::new(0, vocab).expect("known next refused");
     let follow = TokenId::new(1, vocab).expect("known successor refused");
-    let fresh = session
-        .test_reset_replay_snapshot(binding)
-        .expect("fresh snapshot refused");
+    let fresh = session.test_reset_replay_snapshot(binding).expect("fresh snapshot refused");
     assert!(fresh.has_prefix(0, [-1, -1]), "fresh target required");
     let mut scalar_draft = MtpDecoder::new(binding).expect("baseline draft refused");
-    output
-        .test_reset_replay_record(true)
-        .expect("head observer refused");
+    output.test_reset_replay_record(true).expect("head observer refused");
     for index in 0..3 {
         let source = QwenForward::prefill_for_mtp_cached(
             binding,
@@ -120,9 +99,7 @@ pub(in crate::qwen_forward) fn check_native_mmq_on_loaded<'driver>(
         Some(dense),
     )
     .expect("scalar final target refused");
-    let baseline_logits = output
-        .test_reset_replay_take_logits()
-        .expect("scalar head missing");
+    let baseline_logits = output.test_reset_replay_take_logits().expect("scalar head missing");
     let baseline_greedy = source.predicted(session).expect("scalar source invalid");
     let baseline_streams: Vec<_> = source
         .streams(binding, ids[3], Position::new(3, bounds).unwrap(), session)
@@ -130,13 +107,9 @@ pub(in crate::qwen_forward) fn check_native_mmq_on_loaded<'driver>(
         .iter()
         .map(|v| v.to_bits())
         .collect();
-    let baseline_state = session
-        .test_reset_replay_snapshot(binding)
-        .expect("scalar state invalid");
+    let baseline_state = session.test_reset_replay_snapshot(binding).expect("scalar state invalid");
     let baseline_draft = scalar_draft.test_chunk_snapshot();
-    scalar_draft
-        .warm_retained(binding, session, &source, next, moe)
-        .expect("scalar retained edge refused");
+    scalar_draft.warm_retained(binding, session, &source, next, moe).expect("scalar retained edge refused");
     let continuation = QwenForward::step_for_mtp_cached(
         binding,
         next,
@@ -148,18 +121,10 @@ pub(in crate::qwen_forward) fn check_native_mmq_on_loaded<'driver>(
         Some(dense),
     )
     .expect("scalar continuation refused");
-    scalar_draft
-        .warm_retained(binding, session, &continuation, follow, moe)
-        .expect("scalar continuation warm refused");
-    let continued_greedy = continuation
-        .predicted(session)
-        .expect("baseline continuation origin invalid");
-    let continued_logits = output
-        .test_reset_replay_take_logits()
-        .expect("baseline continuation head missing");
-    let continued_state = session
-        .test_reset_replay_snapshot(binding)
-        .expect("scalar continuation state invalid");
+    scalar_draft.warm_retained(binding, session, &continuation, follow, moe).expect("scalar continuation warm refused");
+    let continued_greedy = continuation.predicted(session).expect("baseline continuation origin invalid");
+    let continued_logits = output.test_reset_replay_take_logits().expect("baseline continuation head missing");
+    let continued_state = session.test_reset_replay_snapshot(binding).expect("scalar continuation state invalid");
     let continued_draft = scalar_draft.test_chunk_snapshot();
     QwenForward::reset(session).expect("real owner reset refused");
     let mut candidate_draft = MtpDecoder::new(binding).expect("candidate draft refused");
@@ -181,21 +146,10 @@ pub(in crate::qwen_forward) fn check_native_mmq_on_loaded<'driver>(
             callbacks == 16
         },
     );
-    assert!(
-        matches!(aborted, Err(Error::Unsupported(Stage::Executor))),
-        "late-row cancellation not refused"
-    );
-    let after_abort = session
-        .test_reset_replay_snapshot(binding)
-        .expect("abort snapshot refused");
-    assert!(
-        fresh.numeric_eq(&after_abort),
-        "cancel changed committed target"
-    );
-    assert!(
-        candidate_draft.test_chunk_eq(&fresh_draft),
-        "cancel changed committed draft"
-    );
+    assert!(matches!(aborted, Err(Error::Unsupported(Stage::Executor))), "late-row cancellation not refused");
+    let after_abort = session.test_reset_replay_snapshot(binding).expect("abort snapshot refused");
+    assert!(fresh.numeric_eq(&after_abort), "cancel changed committed target");
+    assert!(candidate_draft.test_chunk_eq(&fresh_draft), "cancel changed committed draft");
     // Real phase-local cancellation: the second MTP callback occurs after
     // the first actual private draft warm. Group routing changes the number
     // of earlier target callbacks, so no global callback ordinal is guessed.
@@ -214,34 +168,21 @@ pub(in crate::qwen_forward) fn check_native_mmq_on_loaded<'driver>(
             || false,
             ChunkMoePolicy::ExperimentalResidentMmq,
         )?;
-        let _ready =
-            candidate_draft.stage_prefill_chunk(binding, &mut pending, moe, &mut || {
-                mtp_callbacks += 1;
-                mtp_callbacks == 2
-            })?;
+        let _ready = candidate_draft.stage_prefill_chunk(binding, &mut pending, moe, &mut || {
+            mtp_callbacks += 1;
+            mtp_callbacks == 2
+        })?;
         Err(Error::IdentityMismatch)
     })();
-    assert!(
-        matches!(mtp_aborted, Err(Error::Unsupported(Stage::Executor))),
-        "actual MTP-row cancellation not refused"
-    );
-    let discarded = output
-        .test_reset_replay_take_logits()
-        .expect("computed canceled head observation missing");
+    assert!(matches!(mtp_aborted, Err(Error::Unsupported(Stage::Executor))), "actual MTP-row cancellation not refused");
+    let discarded = output.test_reset_replay_take_logits().expect("computed canceled head observation missing");
     assert_eq!(discarded.len(), 248320, "canceled full head extent changed");
     drop(discarded);
     assert!(
-        fresh.numeric_eq(
-            &session
-                .test_reset_replay_snapshot(binding)
-                .expect("MTP abort target invalid")
-        ),
+        fresh.numeric_eq(&session.test_reset_replay_snapshot(binding).expect("MTP abort target invalid")),
         "MTP cancel changed committed target"
     );
-    assert!(
-        candidate_draft.test_chunk_eq(&fresh_draft),
-        "MTP cancel changed committed draft"
-    );
+    assert!(candidate_draft.test_chunk_eq(&fresh_draft), "MTP cancel changed committed draft");
     let before_dispatch = moe.test_mmq_dispatch_witness();
     let actual = QwenForward::prefill_chunk_mmq_joint(
         binding,
@@ -266,37 +207,18 @@ pub(in crate::qwen_forward) fn check_native_mmq_on_loaded<'driver>(
         resident_layers > 0 && resident_columns > 0,
         "candidate completed without any actual resident MMQ producer"
     );
-    assert_eq!(
-        resident_layers + native_fallback_layers,
-        48,
-        "candidate layer producer coverage incomplete"
-    );
-    let actual_logits = output
-        .test_reset_replay_take_logits()
-        .expect("chunk head missing");
-    let actual_greedy = actual
-        .predicted(session)
-        .expect("MMQ current origin invalid");
+    assert_eq!(resident_layers + native_fallback_layers, 48, "candidate layer producer coverage incomplete");
+    let actual_logits = output.test_reset_replay_take_logits().expect("chunk head missing");
+    let actual_greedy = actual.predicted(session).expect("MMQ current origin invalid");
     let head_exact = baseline_logits.as_ref() == actual_logits.as_ref();
-    let actual_streams = actual
-        .streams(binding, ids[3], Position::new(3, bounds).unwrap(), session)
-        .expect("chunk residual invalid");
-    let residual_exact = baseline_streams
-        .iter()
-        .zip(actual_streams.iter())
-        .all(|(a, b)| *a == b.to_bits());
-    let target_exact = baseline_state.numeric_eq(
-        &session
-            .test_reset_replay_snapshot(binding)
-            .expect("chunk state invalid"),
-    );
+    let actual_streams =
+        actual.streams(binding, ids[3], Position::new(3, bounds).unwrap(), session).expect("chunk residual invalid");
+    let residual_exact = baseline_streams.iter().zip(actual_streams.iter()).all(|(a, b)| *a == b.to_bits());
+    let target_exact =
+        baseline_state.numeric_eq(&session.test_reset_replay_snapshot(binding).expect("chunk state invalid"));
     let draft_exact = candidate_draft.test_chunk_eq(&baseline_draft);
-    candidate_draft
-        .validate_resume(binding, session, &actual, &[0, 1, 0, 1])
-        .expect("chunk resume fence refused");
-    candidate_draft
-        .warm_retained(binding, session, &actual, next, moe)
-        .expect("chunk retained edge refused");
+    candidate_draft.validate_resume(binding, session, &actual, &[0, 1, 0, 1]).expect("chunk resume fence refused");
+    candidate_draft.warm_retained(binding, session, &actual, next, moe).expect("chunk retained edge refused");
     let continuation = QwenForward::step_for_mtp_cached(
         binding,
         next,
@@ -311,29 +233,15 @@ pub(in crate::qwen_forward) fn check_native_mmq_on_loaded<'driver>(
     candidate_draft
         .warm_retained(binding, session, &continuation, follow, moe)
         .expect("chunk continuation warm refused");
-    let actual_continued_greedy = continuation
-        .predicted(session)
-        .expect("candidate continuation origin invalid");
-    let actual_continued_logits = output
-        .test_reset_replay_take_logits()
-        .expect("candidate continuation head missing");
+    let actual_continued_greedy = continuation.predicted(session).expect("candidate continuation origin invalid");
+    let actual_continued_logits = output.test_reset_replay_take_logits().expect("candidate continuation head missing");
     let continued_head_exact = continued_logits.as_ref() == actual_continued_logits.as_ref();
-    let continued_target_exact = continued_state.numeric_eq(
-        &session
-            .test_reset_replay_snapshot(binding)
-            .expect("chunk continuation invalid"),
-    );
+    let continued_target_exact =
+        continued_state.numeric_eq(&session.test_reset_replay_snapshot(binding).expect("chunk continuation invalid"));
     let continued_draft_exact = candidate_draft.test_chunk_eq(&continued_draft);
-    output
-        .test_reset_replay_record(false)
-        .expect("head observer did not drain");
+    output.test_reset_replay_record(false).expect("head observer did not drain");
     NativeMmqReport {
-        final_head: HeadObservation::new(
-            &baseline_logits,
-            &actual_logits,
-            baseline_greedy,
-            actual_greedy,
-        ),
+        final_head: HeadObservation::new(&baseline_logits, &actual_logits, baseline_greedy, actual_greedy),
         continuation_head: HeadObservation::new(
             &continued_logits,
             &actual_continued_logits,

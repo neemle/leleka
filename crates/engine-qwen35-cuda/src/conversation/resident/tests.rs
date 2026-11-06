@@ -3,12 +3,7 @@
 use super::*;
 
 fn policy(budget_gib: usize, slots: usize) -> ResidentPolicy {
-    ResidentPolicy {
-        budget_bytes: budget_gib << 30,
-        slots,
-        fixed_bytes: 100 << 20,
-        bytes_per_token: 20_000,
-    }
+    ResidentPolicy { budget_bytes: budget_gib << 30, slots, fixed_bytes: 100 << 20, bytes_per_token: 20_000 }
 }
 fn toks(salt: u32, n: u32) -> Vec<u32> {
     (0..n).map(|i| salt * 1000 + i).collect()
@@ -21,10 +16,7 @@ fn disabled_policy_keeps_exactly_the_old_single_continuation() {
     let mut p = toks(1, 10);
     p.push(7);
     let r = store.take_for(&p, |_| true).unwrap();
-    assert_eq!(
-        (r.session, r.tokens, r.source),
-        ("a", 10, ResumeSource::Live)
-    );
+    assert_eq!((r.session, r.tokens, r.source), ("a", 10, ResumeSource::Live));
     store.publish(&toks(1, 12), "a2");
     // Another conversation replaces it; nothing is parked.
     assert!(store.take_for(&toks(2, 9), |_| true).is_none());
@@ -36,11 +28,7 @@ fn disabled_policy_keeps_exactly_the_old_single_continuation() {
 fn an_identical_prompt_may_reuse_the_live_session_but_not_a_parked_one() {
     let mut store = ResidentConversations::<u8>::new(policy(8, 4));
     store.publish(&toks(1, 10), 1);
-    assert_eq!(
-        store.take_for(&toks(1, 10), |_| true).unwrap().tokens,
-        10,
-        "live: equal length allowed"
-    );
+    assert_eq!(store.take_for(&toks(1, 10), |_| true).unwrap().tokens, 10, "live: equal length allowed");
     store.publish(&toks(1, 10), 1);
     assert!(store.take_for(&toks(2, 5), |_| true).is_none()); // parks 1
     assert_eq!(store.parked(), 1);
@@ -62,10 +50,7 @@ fn a_b_a_swaps_through_the_cache_and_prefers_the_longest_prefix() {
     let mut a = toks(1, 20);
     a.push(5);
     let r = store.take_for(&a, |_| true).unwrap();
-    assert_eq!(
-        (r.session, r.tokens, r.source),
-        ("A", 20, ResumeSource::Parked)
-    );
+    assert_eq!((r.session, r.tokens, r.source), ("A", 20, ResumeSource::Parked));
     assert_eq!(store.parked(), 1, "B was parked in exchange");
     store.publish(&a, "A2");
     // A branch of A that diverges after 12 tokens finds nothing reusable
@@ -75,10 +60,7 @@ fn a_b_a_swaps_through_the_cache_and_prefers_the_longest_prefix() {
     assert!(store.take_for(&branch, |_| true).is_none());
     assert_eq!(store.parked(), 2, "A2 is parked rather than lost");
     let events = store.take_events();
-    assert!(
-        events.iter().any(|e| e.contains("restored 20 tokens")),
-        "{events:?}"
-    );
+    assert!(events.iter().any(|e| e.contains("restored 20 tokens")), "{events:?}");
 }
 
 #[test]
@@ -94,11 +76,7 @@ fn the_longest_parked_prefix_wins_and_ties_go_to_the_newest() {
     let mut request = toks(1, 14);
     request.push(0);
     let r = store.take_for(&request, |_| true).unwrap();
-    assert_eq!(
-        (r.session, r.tokens),
-        ("long-dup", 14),
-        "equal length: the most recently parked"
-    );
+    assert_eq!((r.session, r.tokens), ("long-dup", 14), "equal length: the most recently parked");
 }
 
 #[test]
@@ -118,18 +96,12 @@ fn slots_and_bytes_bound_the_parked_set_oldest_first() {
         assert_eq!(hit, expect, "conversation {salt}");
     }
     // A budget smaller than one session parks nothing.
-    let mut tiny = ResidentConversations::<u32>::new(ResidentPolicy {
-        budget_bytes: 1 << 20,
-        ..policy(8, 4)
-    });
+    let mut tiny = ResidentConversations::<u32>::new(ResidentPolicy { budget_bytes: 1 << 20, ..policy(8, 4) });
     tiny.publish(&toks(1, 10), 1);
     assert!(tiny.take_for(&toks(2, 3), |_| true).is_none());
     assert_eq!(tiny.parked(), 0);
     let events = tiny.take_events();
-    assert!(
-        events.iter().any(|e| e.contains("skip parking")),
-        "{events:?}"
-    );
+    assert!(events.iter().any(|e| e.contains("skip parking")), "{events:?}");
 }
 
 #[test]
@@ -160,10 +132,7 @@ fn publishing_nothing_or_unrepresentable_tokens_leaves_no_live_session() {
     assert!(!store.has_live());
     store.publish(&[1, 2], 1);
     assert!(store.take_for(&[u32::MAX], |_| true).is_none());
-    assert!(
-        !store.has_live(),
-        "an unrepresentable prompt invalidates the live session"
-    );
+    assert!(!store.has_live(), "an unrepresentable prompt invalidates the live session");
     store.publish(&[1, 2], 1);
     store.clear();
     assert!(!store.has_live() && store.parked() == 0);
@@ -173,48 +142,21 @@ fn publishing_nothing_or_unrepresentable_tokens_leaves_no_live_session() {
 fn operator_settings_are_parsed_strictly() {
     let p = ResidentPolicy::from_values(Some("2048"), Some("3")).unwrap();
     assert_eq!((p.budget_bytes, p.slots), (2048 << 20, 3));
-    assert_eq!(
-        ResidentPolicy::from_values(None, None).unwrap(),
-        ResidentPolicy::disabled()
-    );
+    assert_eq!(ResidentPolicy::from_values(None, None).unwrap(), ResidentPolicy::disabled());
     assert!(!ResidentPolicy::disabled().enabled());
-    for bad in [
-        "",
-        "-1",
-        "+1",
-        " 1",
-        "1 ",
-        "1e3",
-        "0x10",
-        "99999999999999999999",
-        "٣",
-    ] {
-        assert!(
-            ResidentPolicy::from_values(Some(bad), None).is_err(),
-            "{bad:?}"
-        );
-        assert!(
-            ResidentPolicy::from_values(None, Some(bad)).is_err(),
-            "{bad:?}"
-        );
+    for bad in ["", "-1", "+1", " 1", "1 ", "1e3", "0x10", "99999999999999999999", "٣"] {
+        assert!(ResidentPolicy::from_values(Some(bad), None).is_err(), "{bad:?}");
+        assert!(ResidentPolicy::from_values(None, Some(bad)).is_err(), "{bad:?}");
     }
     assert!(ResidentPolicy::from_values(None, Some("65")).is_err());
     assert!(ResidentPolicy::from_values(Some("4194305"), None).is_err());
-    assert_eq!(
-        ResidentPolicy::from_values(Some("0"), Some("0"))
-            .unwrap()
-            .budget_bytes,
-        0
-    );
+    assert_eq!(ResidentPolicy::from_values(Some("0"), Some("0")).unwrap().budget_bytes, 0);
 }
 
 #[test]
 fn the_accounting_estimate_saturates() {
     let p = ResidentPolicy::disabled();
     assert_eq!(p.estimate(0), p.fixed_bytes);
-    assert_eq!(
-        p.estimate(100_000),
-        p.fixed_bytes + 100_000 * p.bytes_per_token
-    );
+    assert_eq!(p.estimate(100_000), p.fixed_bytes + 100_000 * p.bytes_per_token);
     assert_eq!(p.estimate(usize::MAX), usize::MAX);
 }

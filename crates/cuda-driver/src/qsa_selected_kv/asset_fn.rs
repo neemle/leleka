@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(crate) fn asset() -> Result<&'static [u8]> {
     let digest = PTX_SHA.ok_or(Error::UnsupportedQwenOperation)?;
     let bytes = PTX_BYTES.ok_or(Error::UnsupportedQwenOperation)?;

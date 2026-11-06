@@ -21,7 +21,10 @@ pub(in crate::qwen_forward) type SharedKeys = Vec<[MoeWeightDescriptor; 4]>;
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Make the shared expert tensors of every layer resident together. Misses fill from the model through the
     /// cache's own loader; hits only refresh their LRU age.
-    pub(in crate::qwen_forward) fn ensure_original_verify_shared(&mut self, binding: &ModelBinding) -> Result<SharedKeys> {
+    pub(in crate::qwen_forward) fn ensure_original_verify_shared(
+        &mut self,
+        binding: &ModelBinding,
+    ) -> Result<SharedKeys> {
         self.validate(binding, self.context)?;
         let mut all = Vec::new();
         all.try_reserve_exact(48).map_err(|_| Error::InputAllocation)?;

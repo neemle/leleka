@@ -91,7 +91,11 @@ fn run(batch: bool, memory: Memory) {
             }
             let at = 16 * rng.below(((SOURCE - len) / 16) as u64) as usize;
             let (lo, hi) = (base + at, base + at + len);
-            let cuts: Vec<(usize, usize)> = if lo < locked_end && hi > locked_end { vec![(lo, locked_end), (locked_end, hi)] } else { vec![(lo, hi)] };
+            let cuts: Vec<(usize, usize)> = if lo < locked_end && hi > locked_end {
+                vec![(lo, locked_end), (locked_end, hi)]
+            } else {
+                vec![(lo, hi)]
+            };
             for (a, b) in cuts {
                 let piece = &source[a - base..b - base];
                 expected[cursor..cursor + piece.len()].copy_from_slice(piece);
@@ -101,7 +105,9 @@ fn run(batch: bool, memory: Memory) {
             cursor = cursor.next_multiple_of(PAGE);
         }
         stream.enqueue_copy_h2d_many(&pieces, batch).unwrap_or_else(|e| panic!("round {round}: enqueue failed: {e:?}"));
-        stream.synchronize().unwrap_or_else(|e| panic!("round {round}: stream failed after {} pieces: {e:?}", pieces.len()));
+        stream
+            .synchronize()
+            .unwrap_or_else(|e| panic!("round {round}: stream failed after {} pieces: {e:?}", pieces.len()));
         let mut got = vec![0u8; DEST];
         dest.copy_to(&mut got).unwrap_or_else(|e| panic!("round {round}: readback failed: {e:?}"));
         if let Some(i) = (0..DEST).find(|&i| got[i] != expected[i]) {

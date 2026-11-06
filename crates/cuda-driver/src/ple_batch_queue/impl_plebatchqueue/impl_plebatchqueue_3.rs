@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> PleBatchQueue<'ctx> {
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
@@ -25,10 +24,7 @@ impl<'ctx> PleBatchQueue<'ctx> {
                 }
             }
         };
-        for module in [self.pack_module.take(), self.module.take()]
-            .into_iter()
-            .flatten()
-        {
+        for module in [self.pack_module.take(), self.module.take()].into_iter().flatten() {
             let close = if self.context.is_poisoned() {
                 std::mem::forget(module);
                 Err(Error::ContextPoisoned)

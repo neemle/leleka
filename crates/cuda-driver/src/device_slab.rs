@@ -121,7 +121,10 @@ pub struct DeviceSlice<'ctx> {
 enum SliceBacking<'ctx> {
     Own(DeviceBuffer<'ctx>),
     /// `view` is a borrowed alias of a range of `slab` (dropping it frees nothing); `slab` keeps the memory alive.
-    Carved { slab: Rc<DeviceBuffer<'ctx>>, view: DeviceBuffer<'ctx> },
+    Carved {
+        slab: Rc<DeviceBuffer<'ctx>>,
+        view: DeviceBuffer<'ctx>,
+    },
 }
 
 impl<'ctx> DeviceSlice<'ctx> {
@@ -237,7 +240,13 @@ impl<'ctx> DeviceBuffer<'ctx> {
     /// alive for as long as the alias is used: [`DeviceSlice`] holds the slab for it.
     pub(crate) fn view(&self, offset: usize, len: usize) -> Result<DeviceBuffer<'ctx>> {
         let handle = self.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(self.bytes, offset, len)?;
-        Ok(DeviceBuffer { context: self.context, handle: Some(handle), bytes: len, _thread: std::marker::PhantomData, borrowed: true })
+        Ok(DeviceBuffer {
+            context: self.context,
+            handle: Some(handle),
+            bytes: len,
+            _thread: std::marker::PhantomData,
+            borrowed: true,
+        })
     }
 }
 

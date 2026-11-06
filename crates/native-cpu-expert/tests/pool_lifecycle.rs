@@ -92,7 +92,12 @@ fn pool(workers: i32) -> Option<DirectCpuPool> {
 fn pairs_of(expert: usize, tokens: usize) -> Vec<(usize, usize)> {
     vec![(expert % tokens, expert), ((expert + 1) % tokens, expert)]
 }
-fn run(pool: &mut DirectCpuPool, bank: &[Expert], tokens: &[f32], out: &mut [f32]) -> Result<(), leleka_native_cpu_expert::Error> {
+fn run(
+    pool: &mut DirectCpuPool,
+    bank: &[Expert],
+    tokens: &[f32],
+    out: &mut [f32],
+) -> Result<(), leleka_native_cpu_expert::Error> {
     let rows = tokens.len() / H;
     let pairs: Vec<Vec<(usize, usize)>> = (0..bank.len()).map(|e| pairs_of(e, rows)).collect();
     let experts: Vec<BorrowedExpert<'_>> = bank
@@ -137,7 +142,10 @@ fn repeated_groups_across_idle_gaps_are_bit_identical() {
     let mut reference = vec![-3.0f32; 4 * STRIDE * H];
     run(&mut pool, &bank, &tokens, &mut reference).expect("reference group");
     let written: usize = (0..bank.len()).map(|e| pairs_of(e, 4).len()).sum();
-    assert_eq!(reference.as_chunks::<H>().0.iter().filter(|row| row.iter().all(|v| v.is_finite() && *v != -3.0)).count(), written);
+    assert_eq!(
+        reference.as_chunks::<H>().0.iter().filter(|row| row.iter().all(|v| v.is_finite() && *v != -3.0)).count(),
+        written
+    );
     let gaps = [0u64, 0, 0, 200, 0, 3_000, 0, 0, 25_000];
     for round in 0..180 {
         thread::sleep(Duration::from_micros(gaps[round % gaps.len()]));

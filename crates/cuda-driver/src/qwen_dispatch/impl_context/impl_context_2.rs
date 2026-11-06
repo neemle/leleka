@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl Context<'_> {
     /// Source-defined fixed 2560-value embedding RMS normalization. The
     /// producer validates finite semantic output after completed dispatch.
@@ -19,12 +17,7 @@ impl Context<'_> {
         rs: &mut DeviceBuffer<'_>,
         injout: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::MtpGrAttentionDown,
-            &[r, norm, down, inject, lo, rs, injout],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::MtpGrAttentionDown, &[r, norm, down, inject, lo, rs, injout], 0.0, false)
     }
 
     #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
@@ -37,12 +30,7 @@ impl Context<'_> {
         rs: &DeviceBuffer<'_>,
         mixed: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::MtpGrAttentionUp,
-            &[r, norm, up, lo, rs, mixed],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::MtpGrAttentionUp, &[r, norm, up, lo, rs, mixed], 0.0, false)
     }
 
     #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
@@ -58,12 +46,7 @@ impl Context<'_> {
         rs: &mut DeviceBuffer<'_>,
         injout: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::MtpGrMlpDown,
-            &[r, bo, inj, norm, down, inject, lo, rs, injout],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::MtpGrMlpDown, &[r, bo, inj, norm, down, inject, lo, rs, injout], 0.0, false)
     }
 
     #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
@@ -79,12 +62,7 @@ impl Context<'_> {
         rout: &mut DeviceBuffer<'_>,
         mixed: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::MtpGrMlpUp,
-            &[r, bo, inj, norm, up, lo, rs, rout, mixed],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::MtpGrMlpUp, &[r, bo, inj, norm, up, lo, rs, rout, mixed], 0.0, false)
     }
 
     #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
@@ -116,12 +94,7 @@ impl Context<'_> {
         xscales: &DeviceBuffer<'_>,
         out: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::MtpS2GateUp,
-            &[codes, halfscales, q, xscales, out],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::MtpS2GateUp, &[codes, halfscales, q, xscales, out], 0.0, false)
     }
 
     #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
@@ -133,12 +106,7 @@ impl Context<'_> {
         xscales: &DeviceBuffer<'_>,
         out: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::MtpS2Down,
-            &[codes, halfscales, q, xscales, out],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::MtpS2Down, &[codes, halfscales, q, xscales, out], 0.0, false)
     }
 
     /// Original512-expert S2 bank; exactly640 gate then640 up results.
@@ -188,20 +156,11 @@ impl Context<'_> {
                 in_place: false,
             },
         )?;
-        execute(
-            self,
-            &self.qwen_kernels,
-            asset,
-            Arguments::with_layout(operation, layout, handles, 0.0),
-        )
+        execute(self, &self.qwen_kernels, asset, Arguments::with_layout(operation, layout, handles, 0.0))
     }
 
     #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
-    pub fn mtp_swiglu_640(
-        &self,
-        gateup: &DeviceBuffer<'_>,
-        out: &mut DeviceBuffer<'_>,
-    ) -> Result<()> {
+    pub fn mtp_swiglu_640(&self, gateup: &DeviceBuffer<'_>, out: &mut DeviceBuffer<'_>) -> Result<()> {
         self.qwen_call(Operation::MtpS2Swiglu, &[gateup, out], 0.0, false)
     }
     pub fn mtp_embedding_norm_f32(
@@ -210,12 +169,7 @@ impl Context<'_> {
         gamma: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::MtpEmbeddingNorm,
-            &[input, gamma, output],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::MtpEmbeddingNorm, &[input, gamma, output], 0.0, false)
     }
     /// Normalize all four hidden streams together over exactly 10240 values.
     pub fn mtp_hidden_norm_f32(
@@ -224,12 +178,7 @@ impl Context<'_> {
         gamma: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::MtpHiddenNorm,
-            &[input, gamma, output],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::MtpHiddenNorm, &[input, gamma, output], 0.0, false)
     }
     /// Add the normalized embedding independently to each hidden stream.
     pub fn mtp_broadcast_f32(
@@ -238,11 +187,6 @@ impl Context<'_> {
         embedding: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::MtpBroadcast,
-            &[hidden, embedding, output],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::MtpBroadcast, &[hidden, embedding, output], 0.0, false)
     }
 }

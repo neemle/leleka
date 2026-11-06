@@ -31,44 +31,22 @@ fn observe(
     output: &OutputStage<'_, '_>,
     continuation: &MtpContinuation,
 ) -> ObservedPrefix {
-    assert!(
-        continuation.tokens == COMPLETE,
-        "actual target committed IDs differ"
-    );
-    let target = session
-        .test_reset_replay_snapshot(binding)
-        .expect("actual complete target state observation refused");
-    assert!(
-        target.has_prefix(5, [1, 0]),
-        "target position/predecessors differ"
-    );
+    assert!(continuation.tokens == COMPLETE, "actual target committed IDs differ");
+    let target = session.test_reset_replay_snapshot(binding).expect("actual complete target state observation refused");
+    assert!(target.has_prefix(5, [1, 0]), "target position/predecessors differ");
     let draft = continuation
         .decoder
-        .test_prefix_snapshot(
-            binding,
-            session,
-            &continuation.product,
-            &continuation.tokens,
-        )
+        .test_prefix_snapshot(binding, session, &continuation.product, &continuation.tokens)
         .expect("actual complete draft state observation refused");
-    assert!(
-        draft.has_prefix(4, 0),
-        "draft known-next edge metadata differs"
-    );
+    assert!(draft.has_prefix(4, 0), "draft known-next edge metadata differs");
     let residual = continuation
         .product
         .test_prefix_residual(binding, session)
         .expect("actual current residual observation refused");
-    let greedy = continuation
-        .product
-        .predicted(session)
-        .expect("actual greedy origin refused")
-        .get();
+    let greedy = continuation.product.predicted(session).expect("actual greedy origin refused").get();
     // Executor captures ONLY the target's actual full finite logits. Draft
     // mtp_greedy never writes this observation; no reconstructed logits.
-    let logits = output
-        .test_reset_replay_take_logits()
-        .expect("actual complete target logits observation missing");
+    let logits = output.test_reset_replay_take_logits().expect("actual complete target logits observation missing");
     assert_eq!(residual.len(), 10240);
     assert_eq!(logits.len(), 248320);
     let charge = target
@@ -77,17 +55,8 @@ fn observe(
         .and_then(|n| n.checked_add(residual.len().checked_mul(4)?))
         .and_then(|n| n.checked_add(logits.len().checked_mul(4)?))
         .expect("observation charge overflow");
-    assert!(
-        charge <= SNAPSHOT_BOUND,
-        "observation exceeds declared host bound"
-    );
-    ObservedPrefix {
-        target,
-        draft,
-        residual,
-        logits,
-        greedy,
-    }
+    assert!(charge <= SNAPSHOT_BOUND, "observation exceeds declared host bound");
+    ObservedPrefix { target, draft, residual, logits, greedy }
 }
 
 struct Inputs<'a, 'ctx, 'driver> {
@@ -105,8 +74,8 @@ impl<'a, 'ctx, 'driver> Inputs<'a, 'ctx, 'driver> {
     fn reference(&mut self, session: &mut QwenSession<'ctx>) -> MtpContinuation {
         let (sink, stream) = GenerationSink::bounded_channel(16).expect("reference queue refused");
         let mut run = Generation {
-                measurement: None,
-                execution: EvaluationExecution::Native,
+            measurement: None,
+            execution: EvaluationExecution::Native,
             binding: self.binding,
             output: self.output,
             kar_cache: Some(&mut *self.kar),
@@ -119,7 +88,8 @@ impl<'a, 'ctx, 'driver> Inputs<'a, 'ctx, 'driver> {
             shared: &self.shared,
             context_tokens: 128,
             eos: self.eos,
-            mtp: true, clock: SystemClock,
+            mtp: true,
+            clock: SystemClock,
         };
         let vocabulary = Dimension::new(248320).expect("reference vocabulary refused");
         let mut decoder = MtpDecoder::new(self.binding).expect("reference draft refused");
@@ -130,17 +100,9 @@ impl<'a, 'ctx, 'driver> Inputs<'a, 'ctx, 'driver> {
                 Err(_) => panic!("reference full target step failed"),
             };
             if let Some(&next) = COMPLETE.get(position + 1) {
-                let next = TokenId::new(u64::from(next), vocabulary)
-                    .expect("reference known-next refused");
+                let next = TokenId::new(u64::from(next), vocabulary).expect("reference known-next refused");
                 decoder
-                    .warm(
-                        self.binding,
-                        run.session,
-                        &product,
-                        next,
-                        self.output,
-                        run.moe_cache,
-                    )
+                    .warm(self.binding, run.session, &product, next, self.output, run.moe_cache)
                     .expect("reference actual full draft step failed");
             }
             latest = Some(product);
@@ -150,11 +112,7 @@ impl<'a, 'ctx, 'driver> Inputs<'a, 'ctx, 'driver> {
         decoder
             .validate_resume(self.binding, run.session, &product, &COMPLETE)
             .expect("reference actual complete source validation refused");
-        MtpContinuation {
-            decoder,
-            product,
-            tokens: COMPLETE.to_vec(),
-        }
+        MtpContinuation { decoder, product, tokens: COMPLETE.to_vec() }
     }
 
     fn advance(
@@ -164,8 +122,7 @@ impl<'a, 'ctx, 'driver> Inputs<'a, 'ctx, 'driver> {
         prior: Option<MtpContinuation>,
         expected_reuse: u64,
     ) -> MtpContinuation {
-        let (sink, stream) =
-            GenerationSink::bounded_channel(16).expect("numeric observation queue refused");
+        let (sink, stream) = GenerationSink::bounded_channel(16).expect("numeric observation queue refused");
         let mut pending = None;
         let result = generate_mtp_resume(
             Generation {
@@ -183,7 +140,8 @@ impl<'a, 'ctx, 'driver> Inputs<'a, 'ctx, 'driver> {
                 shared: &self.shared,
                 context_tokens: 128,
                 eos: self.eos,
-                mtp: true, clock: SystemClock,
+                mtp: true,
+                clock: SystemClock,
             },
             prompt,
             1,
@@ -199,10 +157,7 @@ impl<'a, 'ctx, 'driver> Inputs<'a, 'ctx, 'driver> {
         // No consumer closes transport while the genuine generator publishes.
         drop(stream);
         let continuation = pending.expect("fully validated mathematical continuation missing");
-        assert!(
-            continuation.tokens == prompt,
-            "emitted unconsumed prediction entered prefix key"
-        );
+        assert!(continuation.tokens == prompt, "emitted unconsumed prediction entered prefix key");
         continuation
     }
 }
@@ -223,11 +178,7 @@ pub(super) fn check_on_loaded<'ctx, 'driver>(
     resumed_session: &mut QwenSession<'ctx>,
     fresh_session: &mut QwenSession<'ctx>,
 ) {
-    assert!(
-        SNAPSHOT_BOUND
-            .checked_mul(4)
-            .is_some_and(|n| n <= HOST_LIMIT)
-    );
+    assert!(SNAPSHOT_BOUND.checked_mul(4).is_some_and(|n| n <= HOST_LIMIT));
     assert_eq!(binding.layer_count(), 48);
     assert!(binding.kar_ple_binding().is_some());
     assert!(binding.mtp_weights().is_ok());
@@ -246,21 +197,14 @@ pub(super) fn check_on_loaded<'ctx, 'driver>(
         moe,
         dense,
         tokenizer,
-        shared: Shared {
-            ready: AtomicBool::new(true),
-            shutdown: AtomicBool::new(false),
-            active: Mutex::new(None),
-        },
+        shared: Shared { ready: AtomicBool::new(true), shutdown: AtomicBool::new(false), active: Mutex::new(None) },
         cancel: AtomicBool::new(false),
         eos,
     };
-    output
-        .test_reset_replay_record(true)
-        .expect("actual logit observation refused");
+    output.test_reset_replay_record(true).expect("actual logit observation refused");
     crate::qwen_forward::qsa_index::combined_qsa_observer::reset_counts();
-    let fresh = crate::qwen_forward::qsa_index::combined_qsa_observer::without_residency(|| {
-        inputs.reference(fresh_session)
-    });
+    let fresh =
+        crate::qwen_forward::qsa_index::combined_qsa_observer::without_residency(|| inputs.reference(fresh_session));
     let expected = observe(binding, fresh_session, output, &fresh);
     assert_eq!(
         crate::qwen_forward::qsa_index::combined_qsa_observer::counts(),
@@ -268,10 +212,7 @@ pub(super) fn check_on_loaded<'ctx, 'driver>(
         "reference did not execute all original nonresident QSA selections"
     );
     assert!(
-        fresh
-            .decoder
-            .validate_resume(binding, resumed_session, &fresh.product, &fresh.tokens)
-            .is_err(),
+        fresh.decoder.validate_resume(binding, resumed_session, &fresh.product, &fresh.tokens).is_err(),
         "reference source must refuse rival session"
     );
     let prefix = inputs.advance(resumed_session, &PREFIX, None, 0);
@@ -283,55 +224,20 @@ pub(super) fn check_on_loaded<'ctx, 'driver>(
         "candidate did not execute all resident QSA selections"
     );
     let (reload, append, reuse) = crate::qwen_forward::qsa_index::combined_qsa_observer::actions();
-    assert_eq!(
-        reload, 12,
-        "candidate must reload exactly one actual fresh state per QSA layer"
-    );
-    assert_eq!(
-        append + reuse,
-        48,
-        "candidate incremental QSA action coverage differs"
-    );
+    assert_eq!(reload, 12, "candidate must reload exactly one actual fresh state per QSA layer");
+    assert_eq!(append + reuse, 48, "candidate incremental QSA action coverage differs");
+    assert!(append >= 12, "candidate never published completed pooled block row");
+    assert!(resumed.decoder.validate_resume(binding, resumed_session, &resumed.product, &resumed.tokens).is_ok());
     assert!(
-        append >= 12,
-        "candidate never published completed pooled block row"
-    );
-    assert!(
-        resumed
-            .decoder
-            .validate_resume(binding, resumed_session, &resumed.product, &resumed.tokens)
-            .is_ok()
-    );
-    assert!(
-        resumed
-            .decoder
-            .validate_resume(binding, fresh_session, &resumed.product, &resumed.tokens)
-            .is_err(),
+        resumed.decoder.validate_resume(binding, fresh_session, &resumed.product, &resumed.tokens).is_err(),
         "retained source must refuse rival session"
     );
-    assert!(
-        expected.target.numeric_eq(&actual.target),
-        "complete target numerical state differs"
-    );
-    assert!(
-        expected.draft.numeric_eq(&actual.draft),
-        "complete active draft numerical state differs"
-    );
-    assert!(
-        expected.residual == actual.residual,
-        "current target residual bits differ"
-    );
-    assert!(
-        expected.logits == actual.logits,
-        "full actual target logits bits differ"
-    );
-    assert_eq!(
-        expected.greedy, actual.greedy,
-        "actual current greedy differs"
-    );
-    output
-        .test_reset_replay_record(false)
-        .expect("actual logit observation cleanup refused");
+    assert!(expected.target.numeric_eq(&actual.target), "complete target numerical state differs");
+    assert!(expected.draft.numeric_eq(&actual.draft), "complete active draft numerical state differs");
+    assert!(expected.residual == actual.residual, "current target residual bits differ");
+    assert!(expected.logits == actual.logits, "full actual target logits bits differ");
+    assert_eq!(expected.greedy, actual.greedy, "actual current greedy differs");
+    output.test_reset_replay_record(false).expect("actual logit observation cleanup refused");
     eprintln!(
         "combined numeric PASS reference=full_head_nonresident_FIRST candidate=resident_headfree3+2_vs_5 reused=3 target_layers=48 gdn=36 qsa=12 draft_cells=4 logits=248320 exact_bits=true"
     );

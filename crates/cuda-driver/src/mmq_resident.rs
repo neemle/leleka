@@ -83,7 +83,7 @@ mod asset_fn;
 pub(crate) use asset_fn::asset;
 #[allow(unused_imports)]
 use asset_fn::commands;
-#[path = "mmq_resident/impl_mmqworkspace.rs"]
-mod impl_mmqworkspace;
 #[path = "mmq_resident/impl_drop_for_mmqworkspace.rs"]
 mod impl_drop_for_mmqworkspace;
+#[path = "mmq_resident/impl_mmqworkspace.rs"]
+mod impl_mmqworkspace;

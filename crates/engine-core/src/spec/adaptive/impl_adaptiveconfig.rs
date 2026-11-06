@@ -65,7 +65,17 @@ pub(super) fn p_bucket(p: f32) -> usize {
     (1..P_BUCKETS).find(|&b| p < P_EDGES[b]).map_or(P_BUCKETS - 1, |b| b - 1)
 }
 pub(super) fn m_bucket(n: usize) -> usize {
-    if n < 6 { 0 } else if n < 12 { 1 } else if n < 24 { 2 } else if n < 48 { 3 } else { 4 }
+    if n < 6 {
+        0
+    } else if n < 12 {
+        1
+    } else if n < 24 {
+        2
+    } else if n < 48 {
+        3
+    } else {
+        4
+    }
 }
 pub(super) fn logit(p: f64) -> f64 {
     let p = p.clamp(1e-4, 1.0 - 1e-4);

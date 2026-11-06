@@ -38,7 +38,11 @@ pub const LAUNCH: Launch = Launch { grid: [24, 1, 1], block: [32, 4, 1], dynamic
 /// The device-side validity test at the top of the kernel.
 pub fn step_is_valid(step: &[i32; STEP_COUNT], max_context: i32) -> bool {
     let width = step[STEP_WIDTH];
-    width >= 1 && width <= max_context && step[STEP_NKV] == width && step[STEP_POS] == width - 1 && step[STEP_NBID] == width / 4
+    width >= 1
+        && width <= max_context
+        && step[STEP_NKV] == width
+        && step[STEP_POS] == width - 1
+        && step[STEP_NBID] == width / 4
 }
 /// Status word the kernel writes (`valid ? Success : UnsupportedStep`).
 pub fn step_status(step: &[i32; STEP_COUNT], max_context: i32) -> i32 {
@@ -63,7 +67,9 @@ pub enum AdmissionError {
 impl AdmissionError {
     pub fn message(self) -> &'static str {
         match self {
-            Self::Unsupported => "native FlashAttention supports only Q24x256/KV2x256, capacity>=256 and context1..256 on an explicit stream",
+            Self::Unsupported => {
+                "native FlashAttention supports only Q24x256/KV2x256, capacity>=256 and context1..256 on an explicit stream"
+            }
             Self::SpanNotAdmitted => "native FlashAttention requires nonnull aligned bounded spans",
             Self::SpansOverlap => "native FlashAttention requires disjoint buffers",
         }
@@ -157,8 +163,21 @@ mod tests {
 
     fn good() -> Arguments {
         Arguments {
-            n_head: 24, n_head_kv: 2, head_dim: 256, idx_block: 4, idx_top_k: 2051, capacity: 4096, max_context: 256, stream_present: true,
-            q: 0x1000_0000, k: 0x2000_0000, v: 0x3000_0000, step: 0x4000_0000, output: 0x5000_0000, status: 0x6000_0000, mask: Some(0x7000_0000),
+            n_head: 24,
+            n_head_kv: 2,
+            head_dim: 256,
+            idx_block: 4,
+            idx_top_k: 2051,
+            capacity: 4096,
+            max_context: 256,
+            stream_present: true,
+            q: 0x1000_0000,
+            k: 0x2000_0000,
+            v: 0x3000_0000,
+            step: 0x4000_0000,
+            output: 0x5000_0000,
+            status: 0x6000_0000,
+            mask: Some(0x7000_0000),
         }
     }
 

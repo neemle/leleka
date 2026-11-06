@@ -31,10 +31,7 @@ impl MtpSession {
     ) -> Result<MtpFrame> {
         if !self.binding.matches(&binding.identity())
             || position.get() != self.next_position
-            || self
-                .target_owner
-                .as_ref()
-                .is_some_and(|old| !old.same_session(&origin))
+            || self.target_owner.as_ref().is_some_and(|old| !old.same_session(&origin))
             || token != TokenId::new(u64::from(token.get()), Dimension::new(248320)?)?
         {
             return Err(Error::IdentityMismatch);
@@ -58,10 +55,7 @@ impl MtpSession {
             || !Rc::ptr_eq(&self.epoch, &frame.epoch)
             || self.epoch.get() != frame.generation
             || self.next_position != frame.position.get()
-            || self
-                .target_owner
-                .as_ref()
-                .is_some_and(|old| !old.same_session(&frame.origin))
+            || self.target_owner.as_ref().is_some_and(|old| !old.same_session(&frame.origin))
         {
             Err(Error::IdentityMismatch)
         } else {
@@ -80,10 +74,7 @@ impl MtpSession {
         if !self.binding.matches(&pending.binding)
             || !Rc::ptr_eq(&self.epoch, &pending.owner)
             || pending.next_position != self.next_position + 1
-            || pending
-                .produced
-                .as_ref()
-                .is_none_or(|source| !source.same(frame))
+            || pending.produced.as_ref().is_none_or(|source| !source.same(frame))
         {
             return Err(Error::IdentityMismatch);
         }
@@ -118,10 +109,7 @@ impl MtpSession {
         first_seed_retained_charge(cells)
     }
 
-    pub(in crate::qwen_forward) fn checkpoint_first_seed(
-        &self,
-        admitted: usize,
-    ) -> Result<MtpCheckpoint> {
+    pub(in crate::qwen_forward) fn checkpoint_first_seed(&self, admitted: usize) -> Result<MtpCheckpoint> {
         // try_reserve_exact may receive greater allocator capacity. Admit its
         // actual live pointer vector before retaining it across later drafts.
         if first_seed_retained_charge(self.kv.cells.capacity())? > admitted {
@@ -164,8 +152,8 @@ impl MtpSession {
                 || checkpoint.generation != generation
                 || checkpoint.kv.next_position != checkpoint.next_position
                 || checkpoint.next_position > self.next_position
-                || checkpoint.kv.cells.len() != usize::try_from(checkpoint.next_position)
-                    .map_err(|_| Error::Overflow)?.min(WINDOW)
+                || checkpoint.kv.cells.len()
+                    != usize::try_from(checkpoint.next_position).map_err(|_| Error::Overflow)?.min(WINDOW)
             {
                 return Err(Error::IdentityMismatch);
             }
@@ -179,8 +167,7 @@ impl MtpSession {
             || !self.binding.matches(&self.kv.binding)
             || !Rc::ptr_eq(&self.epoch, &self.kv.owner)
             || self.kv.next_position != self.next_position
-            || self.kv.cells.len() != usize::try_from(self.next_position)
-                .map_err(|_| Error::Overflow)?.min(WINDOW)
+            || self.kv.cells.len() != usize::try_from(self.next_position).map_err(|_| Error::Overflow)?.min(WINDOW)
             || !self.binding.matches(&current.binding)
             || !Rc::ptr_eq(&self.epoch, &current.epoch)
             || current.generation != generation
@@ -199,7 +186,10 @@ impl MtpSession {
         if self.next_position == seed_end {
             if !Rc::ptr_eq(&self.kv.cells, &seed.kv.cells)
                 || !current.same(expected)
-                || self.residual.as_ref().zip(seed.residual.as_ref())
+                || self
+                    .residual
+                    .as_ref()
+                    .zip(seed.residual.as_ref())
                     .is_none_or(|(active, saved)| !Rc::ptr_eq(active, saved))
             {
                 return Err(Error::IdentityMismatch);

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn buffered_cursor_preserves_offsets_parsing_and_refusals_with_bounded_reads() {
     struct Counted {
@@ -37,12 +36,7 @@ fn buffered_cursor_preserves_offsets_parsing_and_refusals_with_bounded_reads() {
     bytes.resize(bytes.len() + skipped, 0);
     bytes.extend(0x5678u16.to_le_bytes());
     let length = bytes.len() as u64;
-    let counted = Counted {
-        bytes: std::io::Cursor::new(bytes),
-        reads: 0,
-        seeks: 0,
-        requests: Vec::new(),
-    };
+    let counted = Counted { bytes: std::io::Cursor::new(bytes), reads: 0, seeks: 0, requests: Vec::new() };
     let mut cursor = Cursor::with_test_capacity(counted, length, SMALL_CAPACITY);
     for _ in 0..512 {
         assert_eq!(cursor.u32().unwrap(), 0x10203040);
@@ -64,26 +58,12 @@ fn buffered_cursor_preserves_offsets_parsing_and_refusals_with_bounded_reads() {
     assert_eq!(cursor.position().unwrap(), length);
     assert_eq!(cursor.file.get_ref().reads, 3);
     assert!(cursor.file.get_ref().requests.iter().all(|n| *n == 65536));
-    assert_eq!(
-        cursor.skip(1).unwrap_err().to_string(),
-        "truncated GGUF header"
-    );
-    assert_eq!(
-        cursor.u8().unwrap_err().to_string(),
-        "truncated GGUF header"
-    );
-    assert_eq!(
-        cursor.skip(u64::MAX).unwrap_err().to_string(),
-        "GGUF offset overflow"
-    );
+    assert_eq!(cursor.skip(1).unwrap_err().to_string(), "truncated GGUF header");
+    assert_eq!(cursor.u8().unwrap_err().to_string(), "truncated GGUF header");
+    assert_eq!(cursor.skip(u64::MAX).unwrap_err().to_string(), "GGUF offset overflow");
 
     let mut production = Cursor::new(
-        Counted {
-            bytes: std::io::Cursor::new(vec![0x78, 0x56, 0x34, 0x12]),
-            reads: 0,
-            seeks: 0,
-            requests: Vec::new(),
-        },
+        Counted { bytes: std::io::Cursor::new(vec![0x78, 0x56, 0x34, 0x12]), reads: 0, seeks: 0, requests: Vec::new() },
         4,
     );
     assert_eq!(production.file.capacity(), 16 * 1024 * 1024);
@@ -94,29 +74,15 @@ fn buffered_cursor_preserves_offsets_parsing_and_refusals_with_bounded_reads() {
 
     let mut short = Cursor::new(std::io::Cursor::new(vec![0u8; 3]), 4);
     assert_eq!(
-        short
-            .u32()
-            .unwrap_err()
-            .downcast_ref::<std::io::Error>()
-            .unwrap()
-            .kind(),
+        short.u32().unwrap_err().downcast_ref::<std::io::Error>().unwrap().kind(),
         std::io::ErrorKind::UnexpectedEof
     );
     let mut oversized = Cursor::new(std::io::Cursor::new(1_048_577u64.to_le_bytes()), 8);
-    assert_eq!(
-        oversized.string().unwrap_err().to_string(),
-        "GGUF header string is too large"
-    );
+    assert_eq!(oversized.string().unwrap_err().to_string(), "GGUF header string is too large");
     let mut bad = Cursor::new(std::io::Cursor::new(9u32.to_le_bytes()), 4);
-    assert_eq!(
-        bad.skip_value(9).unwrap_err().to_string(),
-        "truncated GGUF header"
-    );
+    assert_eq!(bad.skip_value(9).unwrap_err().to_string(), "truncated GGUF header");
     let mut bad = Cursor::new(std::io::Cursor::new(Vec::new()), 0);
-    assert_eq!(
-        bad.skip_value(99).unwrap_err().to_string(),
-        "unknown GGUF metadata type 99"
-    );
+    assert_eq!(bad.skip_value(99).unwrap_err().to_string(), "unknown GGUF metadata type 99");
 
     // Actual parser entrypoints: literal metadata, a skipped long string,
     // logical header alignment, and a subsequent read of the original FD.
@@ -147,18 +113,12 @@ fn buffered_cursor_preserves_offsets_parsing_and_refusals_with_bounded_reads() {
     std::fs::write(&fixture.path, &fixture.bytes).unwrap();
     let mut verified = VerifiedGgufFile::open(&fixture.path, &fixture.digest()).unwrap();
     assert_eq!(verified.index().summary.data_start, data_start as u64);
-    assert_eq!(
-        verified.index().summary.architecture.as_deref(),
-        Some("qwen4exp")
-    );
+    assert_eq!(verified.index().summary.architecture.as_deref(), Some("qwen4exp"));
     assert_eq!(verified.index().tensors[0].name, "weight");
     assert_eq!(verified.index().tensors[0].bytes, 16);
     let snapshot = verified.profile_snapshot().unwrap();
     assert_eq!(snapshot.architecture.as_deref(), Some("qwen4exp"));
-    assert!(matches!(
-        snapshot.values.get("qwen4exp.block_count"),
-        Some(MetadataValue::Unsigned(48))
-    ));
+    assert!(matches!(snapshot.values.get("qwen4exp.block_count"), Some(MetadataValue::Unsigned(48))));
     let mut payload = Vec::new();
     verified
         .stream_tensor(0, 0, 16, |chunk| {
@@ -167,10 +127,7 @@ fn buffered_cursor_preserves_offsets_parsing_and_refusals_with_bounded_reads() {
         })
         .unwrap();
     assert_eq!(payload, [0x11u8, 0x22, 0x33, 0x44].repeat(4));
-    assert_eq!(
-        verified.artifact_sha256(),
-        <[u8; 32]>::from(Sha256::digest(&fixture.bytes))
-    );
+    assert_eq!(verified.artifact_sha256(), <[u8; 32]>::from(Sha256::digest(&fixture.bytes)));
 
     let mut duplicate = b"GGUF".to_vec();
     duplicate.extend(3u32.to_le_bytes());
@@ -187,17 +144,12 @@ fn buffered_cursor_preserves_offsets_parsing_and_refusals_with_bounded_reads() {
         read_index_file(&mut file, duplicate.len() as u64, false).map(|_| ()),
         read_metadata_snapshot(&mut file, duplicate.len() as u64, None, false).map(|_| ()),
     ] {
-        assert_eq!(
-            result.unwrap_err().to_string(),
-            "duplicate GGUF metadata key: general.architecture"
-        );
+        assert_eq!(result.unwrap_err().to_string(), "duplicate GGUF metadata key: general.architecture");
     }
 
     // The production span bound is exercised independently of header strings
     // (whose existing one-MiB limit remains intact).
-    let span = (0..STREAM_BUFFER_BYTES + 19)
-        .map(|at| (at % 251) as u8)
-        .collect::<Vec<_>>();
+    let span = (0..STREAM_BUFFER_BYTES + 19).map(|at| (at % 251) as u8).collect::<Vec<_>>();
     std::fs::write(&fixture.path, &span).unwrap();
     let mut file = File::open(&fixture.path).unwrap();
     let mut seen = 0;
@@ -229,11 +181,9 @@ fn buffered_cursor_preserves_offsets_parsing_and_refusals_with_bounded_reads() {
         std::io::ErrorKind::UnexpectedEof
     );
     assert_eq!(
-        stream_file_span(&mut file, 0, 17, |_| {
-            Err(std::io::Error::other("consumer sentinel"))
-        })
-        .unwrap_err()
-        .to_string(),
+        stream_file_span(&mut file, 0, 17, |_| { Err(std::io::Error::other("consumer sentinel")) })
+            .unwrap_err()
+            .to_string(),
         "consumer sentinel"
     );
 }

@@ -109,17 +109,23 @@ mod imp {
                 unsafe {
                     let init: Init = std::mem::transmute(symbol(library, c"nvmlInit_v2")?);
                     let get_handle: GetHandle = std::mem::transmute(symbol(library, c"nvmlDeviceGetHandleByIndex_v2")?);
-                    let utilization: GetUtilization = std::mem::transmute(symbol(library, c"nvmlDeviceGetUtilizationRates")?);
+                    let utilization: GetUtilization =
+                        std::mem::transmute(symbol(library, c"nvmlDeviceGetUtilizationRates")?);
                     let memory: GetMemory = std::mem::transmute(symbol(library, c"nvmlDeviceGetMemoryInfo")?);
-                    let power = symbol(library, c"nvmlDeviceGetPowerUsage").map(|p| std::mem::transmute::<*mut c_void, GetPower>(p));
-                    let clock = symbol(library, c"nvmlDeviceGetClockInfo").map(|p| std::mem::transmute::<*mut c_void, GetClock>(p));
-                    let temperature = symbol(library, c"nvmlDeviceGetTemperature").map(|p| std::mem::transmute::<*mut c_void, GetTemperature>(p));
-                    let pcie = symbol(library, c"nvmlDeviceGetPcieThroughput").map(|p| std::mem::transmute::<*mut c_void, GetPcie>(p));
+                    let power = symbol(library, c"nvmlDeviceGetPowerUsage")
+                        .map(|p| std::mem::transmute::<*mut c_void, GetPower>(p));
+                    let clock = symbol(library, c"nvmlDeviceGetClockInfo")
+                        .map(|p| std::mem::transmute::<*mut c_void, GetClock>(p));
+                    let temperature = symbol(library, c"nvmlDeviceGetTemperature")
+                        .map(|p| std::mem::transmute::<*mut c_void, GetTemperature>(p));
+                    let pcie = symbol(library, c"nvmlDeviceGetPcieThroughput")
+                        .map(|p| std::mem::transmute::<*mut c_void, GetPcie>(p));
                     // Renamed from ...ClocksThrottleReasons to ...ClocksEventReasons in R535; either answers.
                     let throttle = symbol(library, c"nvmlDeviceGetCurrentClocksEventReasons")
                         .or_else(|| symbol(library, c"nvmlDeviceGetCurrentClocksThrottleReasons"))
                         .map(|p| std::mem::transmute::<*mut c_void, GetThrottle>(p));
-                    let get_name = symbol(library, c"nvmlDeviceGetName").map(|p| std::mem::transmute::<*mut c_void, GetName>(p));
+                    let get_name =
+                        symbol(library, c"nvmlDeviceGetName").map(|p| std::mem::transmute::<*mut c_void, GetName>(p));
                     if init() != 0 {
                         return None;
                     }
@@ -135,7 +141,19 @@ mod imp {
                             .then(|| std::ffi::CStr::from_ptr(buffer.as_ptr()).to_string_lossy().into_owned())
                             .filter(|name| !name.is_empty())
                     });
-                    Some(Handle { library, device, index, utilization, memory, power, clock, temperature, pcie, throttle, name })
+                    Some(Handle {
+                        library,
+                        device,
+                        index,
+                        utilization,
+                        memory,
+                        power,
+                        clock,
+                        temperature,
+                        pcie,
+                        throttle,
+                        name,
+                    })
                 }
             })();
             if built.is_none() {
@@ -151,7 +169,9 @@ mod imp {
             let mut utilization = Utilization::default();
             let mut memory = MemoryInfo::default();
             // SAFETY: valid device handle, correctly sized out-parameters.
-            let (ok_util, ok_mem) = unsafe { ((self.utilization)(self.device, &mut utilization) == 0, (self.memory)(self.device, &mut memory) == 0) };
+            let (ok_util, ok_mem) = unsafe {
+                ((self.utilization)(self.device, &mut utilization) == 0, (self.memory)(self.device, &mut memory) == 0)
+            };
             if !ok_util && !ok_mem {
                 return None;
             }

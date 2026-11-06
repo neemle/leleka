@@ -24,13 +24,13 @@
 //! Run: `cargo test -p leleka-engine-qwen35-cuda --features cuda-driver -- --ignored original_serve_smoke`.
 //! While the verifier window producers listed in `UNBOUND_PRODUCERS` are unbound the stack refuses to open
 //! with the first missing producer's name; that refusal is the expected result of this smoke until they land.
+use super::super::qwen_forward::original_serve_stack::dbg_el;
 use super::*;
 use crate::qwen_forward::{
     original_serve_request::{ServeError, ServeRequest},
     original_serve_stack::{OriginalServeStack, StackConfig},
 };
 use std::env;
-use super::super::qwen_forward::original_serve_stack::dbg_el;
 
 const PROMPT: &str = "The capital of France is Paris. The capital of Germany is Berlin. The capital of Italy is";
 
@@ -38,14 +38,28 @@ fn required_path(name: &str) -> PathBuf {
     env::var_os(name).map(PathBuf::from).unwrap_or_else(|| panic!("missing operator-owned smoke input {name}"))
 }
 
-fn request(prompt: &[u32], max_new: usize, sampler: Option<&leleka_sampler_ref::SamplerParams>, eos: u32) -> ServeRequest {
-    ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, sampler, 7, 0.0, crate::qwen_forward::original_serve_request::original_stop_tokens(eos))
+fn request(
+    prompt: &[u32],
+    max_new: usize,
+    sampler: Option<&leleka_sampler_ref::SamplerParams>,
+    eos: u32,
+) -> ServeRequest {
+    ServeRequest::new(
+        prompt.iter().map(|&t| t as i32).collect(),
+        max_new,
+        sampler,
+        7,
+        0.0,
+        crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
+    )
 }
 
 fn report_timing(stack: &OriginalServeStack<'_, '_>, label: &str, produced: usize) {
     let (prompt_ms, decode_ms) = stack.last_timing();
     let rate = if decode_ms > 0.0 { produced as f64 * 1e3 / decode_ms } else { 0.0 };
-    eprintln!("DBG timing {label}: prompt {prompt_ms:.1} ms, decode {decode_ms:.1} ms, produced {produced}, decode {rate:.2} tok/s");
+    eprintln!(
+        "DBG timing {label}: prompt {prompt_ms:.1} ms, decode {decode_ms:.1} ms, produced {produced}, decode {rate:.2} tok/s"
+    );
     if let Some(stats) = stack.expert_tier_stats() {
         eprintln!("DBG timing {label}: {}", stats.describe());
     }
@@ -59,9 +73,14 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
         env::var("LELEKA_ORIGINAL_SERVE_SMOKE").is_ok_and(|value| value == "yes"),
         "explicit Original serve smoke opt-in required"
     );
-    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("missing inherited sealed archive descriptor").parse().expect("invalid descriptor");
-    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0).expect("pinned shard0 verification failed");
-    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 verification failed");
+    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD")
+        .expect("missing inherited sealed archive descriptor")
+        .parse()
+        .expect("invalid descriptor");
+    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0)
+        .expect("pinned shard0 verification failed");
+    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)
+        .expect("pinned shard1 verification failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact binding failed");
     let metadata = artifact.tokenizer();
     let tokenizer = Tokenizer::from_vocabulary(
@@ -73,7 +92,8 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     )
     .expect("verified tokenizer construction failed");
     let eos = *metadata.special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
-    let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited KAR admission failed");
+    let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE"))
+        .expect("inherited KAR admission failed");
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
@@ -84,12 +104,14 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     eprintln!("DBG[{:.0}s] smoke: binding ready, loading resident expert source", dbg_el());
     let resident = binding.load_resident_expert_source().expect("resident expert source load failed");
     eprintln!("DBG[{:.0}s] smoke: resident expert source loaded: {resident:?}", dbg_el());
-    let budget_gib: usize = env::var("LELEKA_ORIGINAL_SERVE_BUDGET_GIB").ok().and_then(|v| v.parse().ok()).unwrap_or(28);
+    let budget_gib: usize =
+        env::var("LELEKA_ORIGINAL_SERVE_BUDGET_GIB").ok().and_then(|v| v.parse().ok()).unwrap_or(28);
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");
     let context = Rc::new(device.create_context(budget_gib << 30).expect("bounded Context unavailable"));
 
-    let mut config = StackConfig::new(env::var("LELEKA_SMOKE_MAX_CONTEXT").ok().and_then(|v| v.parse().ok()).unwrap_or(4096));
+    let mut config =
+        StackConfig::new(env::var("LELEKA_SMOKE_MAX_CONTEXT").ok().and_then(|v| v.parse().ok()).unwrap_or(4096));
     config.capacity = env::var("LELEKA_ORIGINAL_SERVE_CAPACITY").ok().and_then(|v| v.parse().ok()).unwrap_or(1024);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     if let Some(cells) = env::var("LELEKA_ORIGINAL_SERVE_KV_RESIDENT").ok().and_then(|v| v.parse().ok()) {
@@ -108,16 +130,23 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     let same = |label: &str, a: &[i32], b: &[i32]| {
         if tier_on {
             let first = a.iter().zip(b).position(|(x, y)| x != y);
-            eprintln!("DBG smoke: {label}: {} (expert tier on: residency changes between requests)", match first {
-                None if a.len() == b.len() => "identical".to_owned(),
-                None => format!("lengths {} vs {}", a.len(), b.len()),
-                Some(i) => format!("first difference at token {i}"),
-            });
+            eprintln!(
+                "DBG smoke: {label}: {} (expert tier on: residency changes between requests)",
+                match first {
+                    None if a.len() == b.len() => "identical".to_owned(),
+                    None => format!("lengths {} vs {}", a.len(), b.len()),
+                    Some(i) => format!("first difference at token {i}"),
+                }
+            );
         } else {
             assert_eq!(a, b, "{label}");
         }
     };
-    eprintln!("DBG[{:.0}s] smoke: opening serve stack (budget {budget_gib} GiB, capacity {})", dbg_el(), config.capacity);
+    eprintln!(
+        "DBG[{:.0}s] smoke: opening serve stack (budget {budget_gib} GiB, capacity {})",
+        dbg_el(),
+        config.capacity
+    );
     let mut stack = match OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config) {
         Ok(stack) => stack,
         Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),
@@ -134,10 +163,14 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     for _ in 0..2 {
         let mut tokens = Vec::new();
         let outcome = stack
-            .serve(&request(&prompt, 24, None, eos), &mut |round| {
-                tokens.extend_from_slice(round);
-                Ok(())
-            }, &mut || false)
+            .serve(
+                &request(&prompt, 24, None, eos),
+                &mut |round| {
+                    tokens.extend_from_slice(round);
+                    Ok(())
+                },
+                &mut || false,
+            )
             .unwrap_or_else(|e| panic!("greedy request failed: {e:?}"));
         assert!(outcome.rounds >= 1 && !tokens.is_empty(), "no committed round");
         assert_eq!(outcome.produced, tokens.len());
@@ -167,28 +200,40 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     };
     let mut sampled = Vec::new();
     stack
-        .serve(&request(&prompt, 16, Some(&sampler), eos), &mut |round| {
-            sampled.extend_from_slice(round);
-            Ok(())
-        }, &mut || false)
+        .serve(
+            &request(&prompt, 16, Some(&sampler), eos),
+            &mut |round| {
+                sampled.extend_from_slice(round);
+                Ok(())
+            },
+            &mut || false,
+        )
         .unwrap_or_else(|e| panic!("sampled request failed: {e:?}"));
     eprintln!("DBG[{:.0}s] smoke: sampled tokens ({}): {:?}", dbg_el(), sampled.len(), sampled);
     assert!(!sampled.is_empty());
 
     // 3. cancellation after the first committed round returns Cancelled and leaves the stack usable
     let emitted = std::cell::Cell::new(0usize);
-    let cancelled = stack.serve(&request(&prompt, 64, None, eos), &mut |round| {
-        emitted.set(emitted.get() + round.len());
-        Ok(())
-    }, &mut || emitted.get() > 0);
+    let cancelled = stack.serve(
+        &request(&prompt, 64, None, eos),
+        &mut |round| {
+            emitted.set(emitted.get() + round.len());
+            Ok(())
+        },
+        &mut || emitted.get() > 0,
+    );
     assert_eq!(cancelled.err(), Some(ServeError::Cancelled));
     assert_eq!(stack.health(), None);
     let mut after = Vec::new();
     stack
-        .serve(&request(&prompt, 24, None, eos), &mut |round| {
-            after.extend_from_slice(round);
-            Ok(())
-        }, &mut || false)
+        .serve(
+            &request(&prompt, 24, None, eos),
+            &mut |round| {
+                after.extend_from_slice(round);
+                Ok(())
+            },
+            &mut || false,
+        )
         .unwrap_or_else(|e| panic!("request after a cancellation failed: {e:?}"));
     same("a cancelled request must not disturb the next one", &after, &runs[0]);
 
@@ -226,11 +271,28 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
                 for (k, &index) in order.iter().enumerate() {
                     let ids = &prompts[index];
                     if rep == 0 {
-                        eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
+                        eprintln!(
+                            "DBG corpus {index} prompt_ids ({}): {}",
+                            ids.len(),
+                            ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(",")
+                        );
                     }
                     for arm in super::original_serve_arms::arms_for(&arms, k + rep) {
-                        let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, crate::qwen_forward::original_serve_request::original_stop_tokens(eos));
-                        super::original_serve_arms::serve_arm(&mut stack, &arm, &corpus_request, &format!("p{index} rep{rep}"), &format!("prompt={}", ids.len()));
+                        let corpus_request = ServeRequest::new(
+                            ids.iter().map(|&t| t as i32).collect(),
+                            max_new,
+                            None,
+                            7,
+                            min_p,
+                            crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
+                        );
+                        super::original_serve_arms::serve_arm(
+                            &mut stack,
+                            &arm,
+                            &corpus_request,
+                            &format!("p{index} rep{rep}"),
+                            &format!("prompt={}", ids.len()),
+                        );
                     }
                 }
             }
@@ -260,7 +322,11 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
                 line.to_owned()
             };
             let ids = tokenizer.encode(&turn, true).expect("corpus tokenization failed");
-            eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
+            eprintln!(
+                "DBG corpus {index} prompt_ids ({}): {}",
+                ids.len(),
+                ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(",")
+            );
             // LELEKA_SMOKE_FORCE_DIR=dir (quality gate, docs/quality-gate.md): `dir/c<index>.truth` is the comma-separated
             // token list of this prompt followed by the tokens another engine produced for it. The first
             // LELEKA_SMOKE_FORCE_PASSES (default 1) passes of this prompt decode along that text (teacher forcing: the
@@ -269,14 +335,17 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
             let truth: Option<Vec<i32>> = env::var_os("LELEKA_SMOKE_FORCE_DIR").and_then(|dir| {
                 let file = std::path::Path::new(&dir).join(format!("c{index}.truth"));
                 let text = std::fs::read_to_string(&file).ok()?;
-                let sequence: Vec<i32> = text.trim().split(',').map(|t| t.trim().parse().expect("forced token id")).collect();
+                let sequence: Vec<i32> =
+                    text.trim().split(',').map(|t| t.trim().parse().expect("forced token id")).collect();
                 assert!(
                     sequence.len() > ids.len() && sequence[..ids.len()].iter().zip(&ids).all(|(a, &b)| *a == b as i32),
-                    "{}: the forced sequence must start with the tokenized prompt and extend it", file.display()
+                    "{}: the forced sequence must start with the tokenized prompt and extend it",
+                    file.display()
                 );
                 Some(sequence)
             });
-            let forced_passes: usize = env::var("LELEKA_SMOKE_FORCE_PASSES").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+            let forced_passes: usize =
+                env::var("LELEKA_SMOKE_FORCE_PASSES").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
             for pass in 0..repeat {
                 if !spec_arms.is_empty() {
                     assert!(stack.select_spec_arm(&spec_arms[(pass + index) % spec_arms.len()]));
@@ -286,40 +355,89 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
                 eprintln!("DBG corpus {index} pass={pass} begin forced={}", forced.is_some());
                 let max_new = forced.map_or(max_new, |t| t.len() - ids.len());
                 let mut out = Vec::new();
-                let min_p: f32 = stack.spec_arm_min_p().unwrap_or_else(|| env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0));
+                let min_p: f32 = stack
+                    .spec_arm_min_p()
+                    .unwrap_or_else(|| env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0));
                 // LELEKA_SMOKE_SAMPLED=1: the corpus is served with the sampling head and a penalty window (an agent-style
                 // request: temperature 0.7, top-k 20, top-p 0.95, repeat penalty 1.1 over 64, fixed seed) instead of greedy.
                 let sampled = env::var("LELEKA_SMOKE_SAMPLED").is_ok_and(|v| v == "1");
                 let sampler = leleka_sampler_ref::SamplerParams {
-                    top_k: 20, top_p: 0.95, min_p: 0.0, temperature: 0.7, min_keep: 1, penalty_last_n: 64, penalty_repeat: 1.1,
-                    penalty_freq: 0.0, penalty_present: 0.0, seed: 1234, counter: 0, greedy: false,
+                    top_k: 20,
+                    top_p: 0.95,
+                    min_p: 0.0,
+                    temperature: 0.7,
+                    min_keep: 1,
+                    penalty_last_n: 64,
+                    penalty_repeat: 1.1,
+                    penalty_freq: 0.0,
+                    penalty_present: 0.0,
+                    seed: 1234,
+                    counter: 0,
+                    greedy: false,
                 };
-                let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, sampled.then_some(&sampler), 7, min_p, crate::qwen_forward::original_serve_request::original_stop_tokens(eos));
+                let corpus_request = ServeRequest::new(
+                    ids.iter().map(|&t| t as i32).collect(),
+                    max_new,
+                    sampled.then_some(&sampler),
+                    7,
+                    min_p,
+                    crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
+                );
                 let started = std::time::Instant::now();
                 let mut first: Option<std::time::Duration> = None;
-                let served = stack.serve(&corpus_request, &mut |round| {
-                    if first.is_none() { first = Some(started.elapsed()); }
-                    out.extend_from_slice(round);
-                    Ok(())
-                }, &mut || false);
+                let served = stack.serve(
+                    &corpus_request,
+                    &mut |round| {
+                        if first.is_none() {
+                            first = Some(started.elapsed());
+                        }
+                        out.extend_from_slice(round);
+                        Ok(())
+                    },
+                    &mut || false,
+                );
                 let total = started.elapsed();
                 crate::qwen_forward::quality_force::set(None);
                 if let (Some(t), Ok(_)) = (forced, &served) {
-                    eprintln!("DBG corpus {index} pass={pass} forced: produced {} of {} forced tokens, stopped as forced: {}", out.len(), t.len() - ids.len(),
-                        out.iter().zip(&t[ids.len()..]).all(|(a, b)| a == b));
+                    eprintln!(
+                        "DBG corpus {index} pass={pass} forced: produced {} of {} forced tokens, stopped as forced: {}",
+                        out.len(),
+                        t.len() - ids.len(),
+                        out.iter().zip(&t[ids.len()..]).all(|(a, b)| a == b)
+                    );
                 }
                 match served {
                     Ok(outcome) => {
                         if pass == 0 && spec_arms.is_empty() {
-                            eprintln!("DBG corpus {index} output ({} tokens, rounds {}): {}", out.len(), outcome.rounds, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" "));
+                            eprintln!(
+                                "DBG corpus {index} output ({} tokens, rounds {}): {}",
+                                out.len(),
+                                outcome.rounds,
+                                out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" ")
+                            );
                         } else {
-                            eprintln!("DBG corpus {index} output pass={pass} arm={} ({} tokens, rounds {}): {}", stack.spec_arm(), out.len(), outcome.rounds, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" "));
+                            eprintln!(
+                                "DBG corpus {index} output pass={pass} arm={} ({} tokens, rounds {}): {}",
+                                stack.spec_arm(),
+                                out.len(),
+                                outcome.rounds,
+                                out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" ")
+                            );
                         }
                         let ttft = first.unwrap_or(total);
                         let decode_s = (total - ttft).as_secs_f64();
-                        let decode_tps = if out.len() > 1 && decode_s > 0.0 { (out.len() - 1) as f64 / decode_s } else { 0.0 };
-                        eprintln!("DBG corpus {index} timing pass={pass} arm={} prompt={} produced={} rounds={} ttft_ms={:.1} total_ms={:.1} decode_tok_s={:.2}",
-                            stack.spec_arm(), ids.len(), out.len(), outcome.rounds, ttft.as_secs_f64() * 1e3, total.as_secs_f64() * 1e3, decode_tps);
+                        let decode_tps =
+                            if out.len() > 1 && decode_s > 0.0 { (out.len() - 1) as f64 / decode_s } else { 0.0 };
+                        eprintln!(
+                            "DBG corpus {index} timing pass={pass} arm={} prompt={} produced={} rounds={} ttft_ms={:.1} total_ms={:.1} decode_tok_s={:.2}",
+                            stack.spec_arm(),
+                            ids.len(),
+                            out.len(),
+                            outcome.rounds,
+                            ttft.as_secs_f64() * 1e3,
+                            total.as_secs_f64() * 1e3,
+                            decode_tps
+                        );
                         report_timing(&stack, &format!("corpus {index} pass {pass}"), out.len());
                     }
                     Err(e) => eprintln!("DBG corpus {index} pass={pass} FAILED {e:?} health={:?}", stack.health()),
@@ -330,8 +448,20 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     // 4. a short prompt (<= 64 tokens) takes the scalar draft-KV path of the Original; report instead of asserting
     eprintln!("DBG[{:.0}s] smoke: short-prompt request ({} tokens)", dbg_el(), short_prompt.len());
     let mut short_out = Vec::new();
-    match stack.serve(&request(&short_prompt, 16, None, eos), &mut |round| { short_out.extend_from_slice(round); Ok(()) }, &mut || false) {
-        Ok(outcome) => eprintln!("DBG[{:.0}s] smoke: short prompt ok produced={} tokens={:?}", dbg_el(), outcome.produced, short_out),
+    match stack.serve(
+        &request(&short_prompt, 16, None, eos),
+        &mut |round| {
+            short_out.extend_from_slice(round);
+            Ok(())
+        },
+        &mut || false,
+    ) {
+        Ok(outcome) => eprintln!(
+            "DBG[{:.0}s] smoke: short prompt ok produced={} tokens={:?}",
+            dbg_el(),
+            outcome.produced,
+            short_out
+        ),
         Err(e) => eprintln!("DBG[{:.0}s] smoke: short prompt FAILED {e:?} health={:?}", dbg_el(), stack.health()),
     }
     stack.close().expect("stack cleanup failed");
@@ -370,16 +500,26 @@ fn original_serve_long_context_streamed_kv_smoke() {
     };
     // one prompt length, or a comma-separated list served in order on the same stack
     let targets: Vec<usize> = env::var("LELEKA_ORIGINAL_SERVE_LONG_TOKENS")
-        .map(|v| v.split(',').map(|t| t.trim().parse().expect("LELEKA_ORIGINAL_SERVE_LONG_TOKENS must be counts")).collect())
+        .map(|v| {
+            v.split(',').map(|t| t.trim().parse().expect("LELEKA_ORIGINAL_SERVE_LONG_TOKENS must be counts")).collect()
+        })
         .unwrap_or_else(|_| vec![40_000]);
     let target = targets.iter().copied().max().expect("at least one prompt length");
     let resident = number("LELEKA_ORIGINAL_SERVE_KV_RESIDENT", 20_480);
     let max_context = number("LELEKA_ORIGINAL_SERVE_MAX_CONTEXT", 65_536);
     let max_new = number("LELEKA_ORIGINAL_SERVE_LONG_MAX_NEW", 32);
-    assert!(targets.iter().all(|&t| t >= 64) && target + max_new + 8 <= max_context, "the prompt and the answer must fit the ceiling");
-    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("missing inherited sealed archive descriptor").parse().expect("invalid descriptor");
-    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0).expect("pinned shard0 verification failed");
-    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 verification failed");
+    assert!(
+        targets.iter().all(|&t| t >= 64) && target + max_new + 8 <= max_context,
+        "the prompt and the answer must fit the ceiling"
+    );
+    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD")
+        .expect("missing inherited sealed archive descriptor")
+        .parse()
+        .expect("invalid descriptor");
+    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0)
+        .expect("pinned shard0 verification failed");
+    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)
+        .expect("pinned shard1 verification failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact binding failed");
     let metadata = artifact.tokenizer();
     let tokenizer = Tokenizer::from_vocabulary(
@@ -391,7 +531,8 @@ fn original_serve_long_context_streamed_kv_smoke() {
     )
     .expect("verified tokenizer construction failed");
     let eos = *metadata.special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
-    let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited KAR admission failed");
+    let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE"))
+        .expect("inherited KAR admission failed");
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
@@ -477,116 +618,155 @@ fn original_serve_long_context_streamed_kv_smoke() {
         Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),
     };
     for prompt in &prompts {
-    let prompt = prompt.as_slice();
-    eprintln!("long-smoke prompt tokens={} kv-resident={resident} max-context={max_context}", prompt.len());
-    // LELEKA_ORIGINAL_SERVE_LONG_IDS_DIR: write the prompt as `prompt<N>.ids` (comma-separated) for the Original's
-    // `--tokens-file`, so both engines read the identical token sequence
-    if let Some(dir) = env::var_os("LELEKA_ORIGINAL_SERVE_LONG_IDS_DIR") {
-        let path = PathBuf::from(dir).join(format!("prompt{}.ids", prompt.len()));
-        let text = prompt.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(",");
-        std::fs::write(&path, text).unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
-        eprintln!("long-smoke prompt ids -> {}", path.display());
-    }
-    // LELEKA_ORIGINAL_SERVE_LONG_ARMS (see backend_original_serve_arms.rs): the prompt once per arm from a first-request
-    // tier state, the order reversed on odd passes (`repeat` passes); replaces the plain passes below.
-    if let Ok(arms) = env::var("LELEKA_ORIGINAL_SERVE_LONG_ARMS") {
-        let arms = super::original_serve_arms::parse_arms(&arms);
-        for pass in 0..repeat {
-            for arm in super::original_serve_arms::arms_for(&arms, pass) {
-                super::original_serve_arms::serve_arm(&mut stack, &arm, &request(prompt, max_new, None, eos), &format!("long pass{pass}"), &format!("prompt={}", prompt.len()));
+        let prompt = prompt.as_slice();
+        eprintln!("long-smoke prompt tokens={} kv-resident={resident} max-context={max_context}", prompt.len());
+        // LELEKA_ORIGINAL_SERVE_LONG_IDS_DIR: write the prompt as `prompt<N>.ids` (comma-separated) for the Original's
+        // `--tokens-file`, so both engines read the identical token sequence
+        if let Some(dir) = env::var_os("LELEKA_ORIGINAL_SERVE_LONG_IDS_DIR") {
+            let path = PathBuf::from(dir).join(format!("prompt{}.ids", prompt.len()));
+            let text = prompt.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(",");
+            std::fs::write(&path, text).unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
+            eprintln!("long-smoke prompt ids -> {}", path.display());
+        }
+        // LELEKA_ORIGINAL_SERVE_LONG_ARMS (see backend_original_serve_arms.rs): the prompt once per arm from a first-request
+        // tier state, the order reversed on odd passes (`repeat` passes); replaces the plain passes below.
+        if let Ok(arms) = env::var("LELEKA_ORIGINAL_SERVE_LONG_ARMS") {
+            let arms = super::original_serve_arms::parse_arms(&arms);
+            for pass in 0..repeat {
+                for arm in super::original_serve_arms::arms_for(&arms, pass) {
+                    super::original_serve_arms::serve_arm(
+                        &mut stack,
+                        &arm,
+                        &request(prompt, max_new, None, eos),
+                        &format!("long pass{pass}"),
+                        &format!("prompt={}", prompt.len()),
+                    );
+                }
             }
+            continue;
         }
-        continue;
-    }
-    // LELEKA_SPEC_ARMS: pass p of the prompt is served by arm p % arms (the window policy A/B inside one load);
-    // LELEKA_SMOKE_MIN_P: the request's draft floor (default 0).
-    let spec_arms = stack.spec_arms();
-    let spec_min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
-    // LELEKA_ORIGINAL_SERVE_LONG_FORCE_DIR (quality gate, docs/quality-gate.md): `answer<N>.ids` (comma-separated) holds the tokens
-    // another engine answered to the N-token prompt; the request then decodes along that text (teacher forcing, see
-    // `quality_force`) for exactly that many tokens, with the port's own logits and `LELEKA_TRACE_LOGPROBS` rows.
-    let forced_answer: Option<Vec<i32>> = env::var_os("LELEKA_ORIGINAL_SERVE_LONG_FORCE_DIR").and_then(|dir| {
-        let text = std::fs::read_to_string(PathBuf::from(dir).join(format!("answer{}.ids", prompt.len()))).ok()?;
-        Some(text.trim().split(',').map(|t| t.trim().parse().expect("forced token id")).collect())
-    });
-    let max_new = forced_answer.as_ref().map_or(max_new, |a| a.len());
-    // LELEKA_PREFILL_STREAM_SEQ=1,0,1,0: the expert stream per pass (paired A/B inside one process)
-    let stream_seq: Vec<(i8, usize)> = env::var("LELEKA_PREFILL_STREAM_SEQ")
-        .map(|v| v.split(',').filter_map(|t| {
-            let mut parts = t.trim().splitn(2, ':');
-            Some((parts.next()?.parse().ok()?, parts.next().and_then(|d| d.parse().ok()).unwrap_or(0)))
-        }).collect()).unwrap_or_default();
-    // LELEKA_QSA_LATE_SEQ=1,0,0,1: the QSA late-selection kernels per pass (paired A/B inside one process)
-    let late_seq: Vec<i8> = env::var("LELEKA_QSA_LATE_SEQ")
-        .map(|v| v.split(',').filter_map(|t| t.trim().parse().ok()).collect()).unwrap_or_default();
-    for pass in 0..repeat {
-        if !late_seq.is_empty() {
-            let v = late_seq[pass % late_seq.len()];
-            leleka_cuda_driver::set_qsa_late_override(v);
-            eprintln!("long-smoke pass={pass} qsa_late={v}");
+        // LELEKA_SPEC_ARMS: pass p of the prompt is served by arm p % arms (the window policy A/B inside one load);
+        // LELEKA_SMOKE_MIN_P: the request's draft floor (default 0).
+        let spec_arms = stack.spec_arms();
+        let spec_min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        // LELEKA_ORIGINAL_SERVE_LONG_FORCE_DIR (quality gate, docs/quality-gate.md): `answer<N>.ids` (comma-separated) holds the tokens
+        // another engine answered to the N-token prompt; the request then decodes along that text (teacher forcing, see
+        // `quality_force`) for exactly that many tokens, with the port's own logits and `LELEKA_TRACE_LOGPROBS` rows.
+        let forced_answer: Option<Vec<i32>> = env::var_os("LELEKA_ORIGINAL_SERVE_LONG_FORCE_DIR").and_then(|dir| {
+            let text = std::fs::read_to_string(PathBuf::from(dir).join(format!("answer{}.ids", prompt.len()))).ok()?;
+            Some(text.trim().split(',').map(|t| t.trim().parse().expect("forced token id")).collect())
+        });
+        let max_new = forced_answer.as_ref().map_or(max_new, |a| a.len());
+        // LELEKA_PREFILL_STREAM_SEQ=1,0,1,0: the expert stream per pass (paired A/B inside one process)
+        let stream_seq: Vec<(i8, usize)> = env::var("LELEKA_PREFILL_STREAM_SEQ")
+            .map(|v| {
+                v.split(',')
+                    .filter_map(|t| {
+                        let mut parts = t.trim().splitn(2, ':');
+                        Some((parts.next()?.parse().ok()?, parts.next().and_then(|d| d.parse().ok()).unwrap_or(0)))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        // LELEKA_QSA_LATE_SEQ=1,0,0,1: the QSA late-selection kernels per pass (paired A/B inside one process)
+        let late_seq: Vec<i8> = env::var("LELEKA_QSA_LATE_SEQ")
+            .map(|v| v.split(',').filter_map(|t| t.trim().parse().ok()).collect())
+            .unwrap_or_default();
+        for pass in 0..repeat {
+            if !late_seq.is_empty() {
+                let v = late_seq[pass % late_seq.len()];
+                leleka_cuda_driver::set_qsa_late_override(v);
+                eprintln!("long-smoke pass={pass} qsa_late={v}");
+            }
+            crate::qwen_forward::quality_force::set(
+                forced_answer
+                    .as_ref()
+                    .map(|answer| prompt.iter().map(|&t| t as i32).chain(answer.iter().copied()).collect()),
+            );
+            if !stream_seq.is_empty() {
+                let (v, depth) = stream_seq[pass % stream_seq.len()];
+                leleka_cuda_driver::compute_drain::set_issue_depth(depth);
+                // bit 0: the expert stream, bit 1: all-zero uploads as memsets while it is in flight
+                crate::qwen_forward::moe_weight_cache::PREFILL_STREAM_OVERRIDE
+                    .store((v & 1) as i8, std::sync::atomic::Ordering::Relaxed);
+                leleka_cuda_driver::compute_drain::set_zero_memset(v & 2 != 0);
+                eprintln!("long-smoke pass={pass} stream_override={v} depth={depth}");
+            }
+            if !spec_arms.is_empty() {
+                assert!(stack.select_spec_arm(&spec_arms[pass % spec_arms.len()]));
+            }
+            let started = std::time::Instant::now();
+            let mut tokens = Vec::new();
+            let long_request = ServeRequest::new(
+                prompt.iter().map(|&t| t as i32).collect(),
+                max_new,
+                None,
+                7,
+                spec_min_p,
+                vec![eos as i32],
+            );
+            let outcome = stack
+                .serve(
+                    &long_request,
+                    &mut |round| {
+                        tokens.extend_from_slice(round);
+                        Ok(())
+                    },
+                    &mut || false,
+                )
+                .unwrap_or_else(|e| panic!("long-context request failed: {e:?} health={:?}", stack.health()));
+            crate::qwen_forward::quality_force::set(None);
+            assert!(outcome.rounds >= 1 && !tokens.is_empty(), "no committed round");
+            assert!(tokens.iter().all(|&t| (0..248_320).contains(&t)));
+            assert_eq!(stack.health(), None);
+            let (prompt_ms, decode_ms) = stack.last_timing();
+            eprintln!(
+                "long-smoke prefill pass={pass} arm={} prompt={} prompt_ms={prompt_ms:.1} prefill_tok_s={:.1} decode_ms={decode_ms:.1}",
+                stack.spec_arm(),
+                prompt.len(),
+                (prompt.len() - 1) as f64 / (prompt_ms / 1e3).max(1e-9)
+            );
+            let ids: Vec<u32> = tokens.iter().map(|&t| t as u32).collect();
+            let text = tokenizer.decode(&ids).unwrap_or_default();
+            eprintln!(
+                "long-smoke output ids ({}): {}",
+                ids.len(),
+                ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(",")
+            );
+            eprintln!(
+                "long-smoke result pass={pass} prompt={} resident={resident} produced={} rounds={} wall_s={:.1} needle_found={} text={text:?}",
+                prompt.len(),
+                outcome.produced,
+                outcome.rounds,
+                started.elapsed().as_secs_f64(),
+                text.contains("4817")
+            );
         }
-        crate::qwen_forward::quality_force::set(forced_answer.as_ref().map(|answer| {
-            prompt.iter().map(|&t| t as i32).chain(answer.iter().copied()).collect()
-        }));
-        if !stream_seq.is_empty() {
-            let (v, depth) = stream_seq[pass % stream_seq.len()];
-            leleka_cuda_driver::compute_drain::set_issue_depth(depth);
-            // bit 0: the expert stream, bit 1: all-zero uploads as memsets while it is in flight
-            crate::qwen_forward::moe_weight_cache::PREFILL_STREAM_OVERRIDE.store((v & 1) as i8, std::sync::atomic::Ordering::Relaxed);
-            leleka_cuda_driver::compute_drain::set_zero_memset(v & 2 != 0);
-            eprintln!("long-smoke pass={pass} stream_override={v} depth={depth}");
-        }
-        if !spec_arms.is_empty() {
-            assert!(stack.select_spec_arm(&spec_arms[pass % spec_arms.len()]));
-        }
-        let started = std::time::Instant::now();
-        let mut tokens = Vec::new();
-        let long_request = ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, None, 7, spec_min_p, vec![eos as i32]);
-        let outcome = stack
-            .serve(&long_request, &mut |round| {
-                tokens.extend_from_slice(round);
-                Ok(())
-            }, &mut || false)
-            .unwrap_or_else(|e| panic!("long-context request failed: {e:?} health={:?}", stack.health()));
-        crate::qwen_forward::quality_force::set(None);
-        assert!(outcome.rounds >= 1 && !tokens.is_empty(), "no committed round");
-        assert!(tokens.iter().all(|&t| (0..248_320).contains(&t)));
-        assert_eq!(stack.health(), None);
-        let (prompt_ms, decode_ms) = stack.last_timing();
-        eprintln!(
-            "long-smoke prefill pass={pass} arm={} prompt={} prompt_ms={prompt_ms:.1} prefill_tok_s={:.1} decode_ms={decode_ms:.1}",
-            stack.spec_arm(),
-            prompt.len(),
-            (prompt.len() - 1) as f64 / (prompt_ms / 1e3).max(1e-9)
-        );
-        let ids: Vec<u32> = tokens.iter().map(|&t| t as u32).collect();
-        let text = tokenizer.decode(&ids).unwrap_or_default();
-        eprintln!("long-smoke output ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
-        eprintln!(
-            "long-smoke result pass={pass} prompt={} resident={resident} produced={} rounds={} wall_s={:.1} needle_found={} text={text:?}",
-            prompt.len(),
-            outcome.produced,
-            outcome.rounds,
-            started.elapsed().as_secs_f64(),
-            text.contains("4817")
-        );
-    }
     }
     stack.close().expect("stack cleanup failed");
     Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
 }
 
 /// One greedy request; returns (tokens, time to the first committed round in ms, total ms, reused tokens).
-fn timed(stack: &mut OriginalServeStack<'_, '_>, prompt: &[u32], max_new: usize, eos: u32) -> (Vec<i32>, f64, f64, usize) {
+fn timed(
+    stack: &mut OriginalServeStack<'_, '_>,
+    prompt: &[u32],
+    max_new: usize,
+    eos: u32,
+) -> (Vec<i32>, f64, f64, usize) {
     let started = std::time::Instant::now();
     let mut first: Option<f64> = None;
     let mut tokens = Vec::new();
     let outcome = stack
-        .serve(&request(prompt, max_new, None, eos), &mut |round| {
-            first.get_or_insert_with(|| started.elapsed().as_secs_f64() * 1e3);
-            tokens.extend_from_slice(round);
-            Ok(())
-        }, &mut || false)
+        .serve(
+            &request(prompt, max_new, None, eos),
+            &mut |round| {
+                first.get_or_insert_with(|| started.elapsed().as_secs_f64() * 1e3);
+                tokens.extend_from_slice(round);
+                Ok(())
+            },
+            &mut || false,
+        )
         .unwrap_or_else(|e| {
             eprintln!("CONV FAILED n={} error={e:?} health={:?}", prompt.len(), stack.health());
             panic!("conversation smoke request failed: {e:?}")
@@ -611,9 +791,14 @@ fn original_serve_conversation_smoke_resume_matches_a_full_read() {
         env::var("LELEKA_ORIGINAL_SERVE_SMOKE").is_ok_and(|value| value == "yes"),
         "explicit Original serve smoke opt-in required"
     );
-    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("missing inherited sealed archive descriptor").parse().expect("invalid descriptor");
-    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0).expect("pinned shard0 verification failed");
-    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 verification failed");
+    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD")
+        .expect("missing inherited sealed archive descriptor")
+        .parse()
+        .expect("invalid descriptor");
+    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0)
+        .expect("pinned shard0 verification failed");
+    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)
+        .expect("pinned shard1 verification failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact binding failed");
     let metadata = artifact.tokenizer();
     let tokenizer = Tokenizer::from_vocabulary(
@@ -625,7 +810,8 @@ fn original_serve_conversation_smoke_resume_matches_a_full_read() {
     )
     .expect("verified tokenizer construction failed");
     let eos = *metadata.special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
-    let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited KAR admission failed");
+    let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE"))
+        .expect("inherited KAR admission failed");
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
@@ -634,7 +820,8 @@ fn original_serve_conversation_smoke_resume_matches_a_full_read() {
     )
     .expect("actual pinned KAR+MTP binding failed");
     binding.load_resident_expert_source().expect("resident expert source load failed");
-    let budget_gib: usize = env::var("LELEKA_ORIGINAL_SERVE_BUDGET_GIB").ok().and_then(|v| v.parse().ok()).unwrap_or(28);
+    let budget_gib: usize =
+        env::var("LELEKA_ORIGINAL_SERVE_BUDGET_GIB").ok().and_then(|v| v.parse().ok()).unwrap_or(28);
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");
     let context = Rc::new(device.create_context(budget_gib << 30).expect("bounded Context unavailable"));
@@ -672,9 +859,15 @@ fn original_serve_conversation_smoke_resume_matches_a_full_read() {
     let next_turn = "<|im_end|>\n<|im_start|>user\nAnd the capital of Spain?<|im_end|>\n<|im_start|>assistant\n";
     second.extend(tokenizer.encode(next_turn, true).expect("second turn"));
     let (cached, ttft_b, total_b, reused_b) = timed(&mut stack, &second, max_new, eos);
-    eprintln!("CONV B(cache) n={} reused={reused_b} ttft={ttft_b:.1}ms total={total_b:.1}ms out={cached:?}", second.len());
+    eprintln!(
+        "CONV B(cache) n={} reused={reused_b} ttft={ttft_b:.1}ms total={total_b:.1}ms out={cached:?}",
+        second.len()
+    );
     if cache {
-        assert!(reused_b > 0 || env::var_os("STRATA_CKPT_REREAD").is_some(), "the second turn must resume from a checkpoint");
+        assert!(
+            reused_b > 0 || env::var_os("STRATA_CKPT_REREAD").is_some(),
+            "the second turn must resume from a checkpoint"
+        );
     } else {
         assert_eq!(reused_b, 0, "nothing is reused with the cache off");
     }
@@ -683,7 +876,10 @@ fn original_serve_conversation_smoke_resume_matches_a_full_read() {
     // 3. the same second request read from the empty prompt
     stack.forget_conversation();
     let (full, ttft_f, total_f, reused_f) = timed(&mut stack, &second, max_new, eos);
-    eprintln!("CONV B(full)  n={} reused={reused_f} ttft={ttft_f:.1}ms total={total_f:.1}ms out={full:?}", second.len());
+    eprintln!(
+        "CONV B(full)  n={} reused={reused_f} ttft={ttft_f:.1}ms total={total_f:.1}ms out={full:?}",
+        second.len()
+    );
     assert_eq!(reused_f, 0);
     eprintln!("CONV greedy equal: {}  ttft cache/full: {ttft_b:.1}/{ttft_f:.1} ms", cached == full);
 
@@ -742,7 +938,12 @@ fn serve_once(
     );
     result.map(|outcome| {
         assert_eq!(outcome.produced, tokens.len());
-        Served { tokens, ttft: first.get().unwrap_or(f64::NAN), reused: stack.reused_tokens(), resume: stack.resume_point() }
+        Served {
+            tokens,
+            ttft: first.get().unwrap_or(f64::NAN),
+            reused: stack.reused_tokens(),
+            resume: stack.resume_point(),
+        }
     })
 }
 
@@ -755,9 +956,14 @@ fn with_stack(
         env::var("LELEKA_ORIGINAL_SERVE_SMOKE").is_ok_and(|value| value == "yes"),
         "explicit Original serve smoke opt-in required"
     );
-    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("missing inherited sealed archive descriptor").parse().expect("invalid descriptor");
-    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0).expect("pinned shard0 verification failed");
-    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 verification failed");
+    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD")
+        .expect("missing inherited sealed archive descriptor")
+        .parse()
+        .expect("invalid descriptor");
+    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0)
+        .expect("pinned shard0 verification failed");
+    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)
+        .expect("pinned shard1 verification failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact binding failed");
     let metadata = artifact.tokenizer();
     let tokenizer = Tokenizer::from_vocabulary(
@@ -769,7 +975,8 @@ fn with_stack(
     )
     .expect("verified tokenizer construction failed");
     let eos = *metadata.special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
-    let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited KAR admission failed");
+    let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE"))
+        .expect("inherited KAR admission failed");
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
@@ -778,7 +985,8 @@ fn with_stack(
     )
     .expect("actual pinned KAR+MTP binding failed");
     binding.load_resident_expert_source().expect("resident expert source load failed");
-    let budget_gib: usize = env::var("LELEKA_ORIGINAL_SERVE_BUDGET_GIB").ok().and_then(|v| v.parse().ok()).unwrap_or(28);
+    let budget_gib: usize =
+        env::var("LELEKA_ORIGINAL_SERVE_BUDGET_GIB").ok().and_then(|v| v.parse().ok()).unwrap_or(28);
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");
     let context = Rc::new(device.create_context(budget_gib << 30).expect("bounded Context unavailable"));
@@ -804,8 +1012,11 @@ fn same_chunks(prompt: &[u32], resume: usize, reread_to: Option<usize>, every: u
     use crate::backend::original_prompt::{PromptOptions, PromptPath, PromptPlan};
     let options = PromptOptions { short_read: 64, force_batched: true, ..PromptOptions::original_mode17(16_384) };
     let options = if cache {
-        crate::qwen_forward::original_serve_stack::ConversationConfig { prompt_cache_every: every, ..crate::qwen_forward::original_serve_stack::ConversationConfig::original() }
-            .plan_options(options)
+        crate::qwen_forward::original_serve_stack::ConversationConfig {
+            prompt_cache_every: every,
+            ..crate::qwen_forward::original_serve_stack::ConversationConfig::original()
+        }
+        .plan_options(options)
     } else {
         PromptOptions { prompt_cache: false, turn_token: None, root_min: 0, ..options }
     };
@@ -818,7 +1029,8 @@ fn same_chunks(prompt: &[u32], resume: usize, reread_to: Option<usize>, every: u
     let full = cuts(0, None);
     let read = cuts(resume, reread_to);
     let from = read.first().map_or(prompt.len(), |a| a.0);
-    full.iter().filter(|a| a.0 >= from).copied().collect::<Vec<_>>() == read && full.iter().all(|a| a.0 >= from || a.0 + a.1 <= from)
+    full.iter().filter(|a| a.0 >= from).copied().collect::<Vec<_>>() == read
+        && full.iter().all(|a| a.0 >= from || a.0 + a.1 <= from)
 }
 
 fn ids(tokens: &[i32]) -> String {
@@ -852,8 +1064,12 @@ fn original_serve_conversation_coverage_smoke() {
     });
     let max_new: usize = env::var("LELEKA_CONVERSATION_MAX_NEW").ok().and_then(|v| v.parse().ok()).unwrap_or(48);
     let repeat: usize = env::var("LELEKA_CONVERSATION_SYSTEM_REPEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(250);
-    let cancel_probes: usize = env::var("LELEKA_CONVERSATION_CANCEL_PROBES").ok().and_then(|v| v.parse().ok()).unwrap_or(4);
-    eprintln!("CONV cache={} reread={reread} every={every} max_new={max_new} repeat={repeat}", if cache { "on" } else { "off" });
+    let cancel_probes: usize =
+        env::var("LELEKA_CONVERSATION_CANCEL_PROBES").ok().and_then(|v| v.parse().ok()).unwrap_or(4);
+    eprintln!(
+        "CONV cache={} reread={reread} every={every} max_new={max_new} repeat={repeat}",
+        if cache { "on" } else { "off" }
+    );
     let mut failed: Vec<&'static str> = Vec::new();
     with_stack(conversation, |stack, tokenizer, eos| {
         let mut check = |name: &'static str, ok: bool| {
@@ -876,7 +1092,13 @@ fn original_serve_conversation_coverage_smoke() {
         let greedy = |stack: &mut OriginalServeStack<'_, '_>, prompt: &[u32], what: &str| -> Served {
             let served = serve_once(stack, prompt, max_new, None, eos, None, None)
                 .unwrap_or_else(|e| panic!("CONV {what} failed: {e:?} health={:?}", stack.health()));
-            eprintln!("CONV {what} n={} reused={} ttft={:.1}ms out={}", prompt.len(), served.reused, served.ttft, ids(&served.tokens));
+            eprintln!(
+                "CONV {what} n={} reused={} ttft={:.1}ms out={}",
+                prompt.len(),
+                served.reused,
+                served.ttft,
+                ids(&served.tokens)
+            );
             served
         };
         let system = format!("{PROMPT} ").repeat(repeat);
@@ -903,11 +1125,25 @@ fn original_serve_conversation_coverage_smoke() {
         }
         stack.forget_conversation();
         let p_full = greedy(stack, &p, "P(full)");
-        if same_chunks(&p, p_cached.resume, (reread && p_cached.resume > 0).then_some(p_cached.resume), every, cache) { strict += usize::from(p_cached.resume > 0); check("periodic_equal", p_cached.tokens == p_full.tokens); } else { eprintln!("CONV-INFO periodic_equal: different prefill chunks than the full read (equal={})", p_cached.tokens == p_full.tokens); }
+        if same_chunks(&p, p_cached.resume, (reread && p_cached.resume > 0).then_some(p_cached.resume), every, cache) {
+            strict += usize::from(p_cached.resume > 0);
+            check("periodic_equal", p_cached.tokens == p_full.tokens);
+        } else {
+            eprintln!(
+                "CONV-INFO periodic_equal: different prefill chunks than the full read (equal={})",
+                p_cached.tokens == p_full.tokens
+            );
+        }
 
         // 3. fallback: the follow-up edits the earlier user turn (it does NOT extend the previous prompt)
-        let reply = tokenizer.decode(&p_full.tokens.iter().map(|&t| t as u32).filter(|&t| t != eos).collect::<Vec<_>>()).unwrap_or_default();
-        let follow = encode(&chat(&edited, &[("Name three other European capitals.", reply.as_str())], "And the capital of Spain?"));
+        let reply = tokenizer
+            .decode(&p_full.tokens.iter().map(|&t| t as u32).filter(|&t| t != eos).collect::<Vec<_>>())
+            .unwrap_or_default();
+        let follow = encode(&chat(
+            &edited,
+            &[("Name three other European capitals.", reply.as_str())],
+            "And the capital of Spain?",
+        ));
         let f_cached = greedy(stack, &follow, "F(root fallback)");
         if resumes {
             // the edited user turn starts right after the root (the first turn boundary past the system prompt)
@@ -915,7 +1151,21 @@ fn original_serve_conversation_coverage_smoke() {
         }
         stack.forget_conversation();
         let f_full = greedy(stack, &follow, "F(full)");
-        if same_chunks(&follow, f_cached.resume, (reread && f_cached.resume > 0).then_some(f_cached.resume), every, cache) { strict += usize::from(f_cached.resume > 0); check("fallback_equal", f_cached.tokens == f_full.tokens); } else { eprintln!("CONV-INFO fallback_equal: different prefill chunks than the full read (equal={})", f_cached.tokens == f_full.tokens); }
+        if same_chunks(
+            &follow,
+            f_cached.resume,
+            (reread && f_cached.resume > 0).then_some(f_cached.resume),
+            every,
+            cache,
+        ) {
+            strict += usize::from(f_cached.resume > 0);
+            check("fallback_equal", f_cached.tokens == f_full.tokens);
+        } else {
+            eprintln!(
+                "CONV-INFO fallback_equal: different prefill chunks than the full read (equal={})",
+                f_cached.tokens == f_full.tokens
+            );
+        }
         let unrelated = encode(&chat("You are a terse assistant.", &[], "What is the capital of Poland?"));
         let u = greedy(stack, &unrelated, "U(unrelated)");
         check("unrelated_empty", u.reused == 0);
@@ -938,15 +1188,25 @@ fn original_serve_conversation_coverage_smoke() {
         let mut q = unrelated.clone();
         q.extend(u.tokens.iter().map(|&t| t as u32).filter(|&t| t != eos));
         q.extend(encode("<|im_end|>\n<|im_start|>user\nAnd of Hungary?<|im_end|>\n<|im_start|>assistant\n"));
-        let s_cached = serve_once(stack, &q, max_new, Some(&sampler), eos, None, None).expect("sampled resumed request failed");
+        let s_cached =
+            serve_once(stack, &q, max_new, Some(&sampler), eos, None, None).expect("sampled resumed request failed");
         eprintln!("CONV S(sampled cache) n={} reused={} out={}", q.len(), s_cached.reused, ids(&s_cached.tokens));
         if resumes {
             check("sampled_resume", s_cached.reused > 0);
         }
         stack.forget_conversation();
-        let s_full = serve_once(stack, &q, max_new, Some(&sampler), eos, None, None).expect("sampled full request failed");
+        let s_full =
+            serve_once(stack, &q, max_new, Some(&sampler), eos, None, None).expect("sampled full request failed");
         eprintln!("CONV S(sampled full) n={} reused={} out={}", q.len(), s_full.reused, ids(&s_full.tokens));
-        if same_chunks(&q, s_cached.resume, (reread && s_cached.resume > 0).then_some(s_cached.resume), every, cache) { strict += usize::from(s_cached.resume > 0); check("sampled_equal", s_cached.tokens == s_full.tokens); } else { eprintln!("CONV-INFO sampled_equal: different prefill chunks than the full read (equal={})", s_cached.tokens == s_full.tokens); }
+        if same_chunks(&q, s_cached.resume, (reread && s_cached.resume > 0).then_some(s_cached.resume), every, cache) {
+            strict += usize::from(s_cached.resume > 0);
+            check("sampled_equal", s_cached.tokens == s_full.tokens);
+        } else {
+            eprintln!(
+                "CONV-INFO sampled_equal: different prefill chunks than the full read (equal={})",
+                s_cached.tokens == s_full.tokens
+            );
+        }
 
         // 5. cancel in the decode phase after the first committed round, then the next request
         let mut q2 = q.clone();
@@ -958,7 +1218,15 @@ fn original_serve_conversation_coverage_smoke() {
         let after = greedy(stack, &q2, "Q2(after decode cancel)");
         stack.forget_conversation();
         let q2_full = greedy(stack, &q2, "Q2(full)");
-        if same_chunks(&q2, after.resume, (reread && after.resume > 0).then_some(after.resume), every, cache) { strict += usize::from(after.resume > 0); check("cancel_decode_equal", after.tokens == q2_full.tokens); } else { eprintln!("CONV-INFO cancel_decode_equal: different prefill chunks than the full read (equal={})", after.tokens == q2_full.tokens); }
+        if same_chunks(&q2, after.resume, (reread && after.resume > 0).then_some(after.resume), every, cache) {
+            strict += usize::from(after.resume > 0);
+            check("cancel_decode_equal", after.tokens == q2_full.tokens);
+        } else {
+            eprintln!(
+                "CONV-INFO cancel_decode_equal: different prefill chunks than the full read (equal={})",
+                after.tokens == q2_full.tokens
+            );
+        }
 
         // 6. cancel during the prefill of the long prompt, then the same prompt again
         stack.forget_conversation();

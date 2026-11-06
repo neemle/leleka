@@ -15,34 +15,18 @@ fn engine(pairs: &[(&str, &str)]) -> OriginalServeSettings {
 #[test]
 fn nothing_set_selects_the_adaptive_window_at_full_width() {
     let s = engine(&[]);
-    assert_eq!(
-        (s.max_t, s.mtp_max_t, s.suffix_min_match),
-        (MAX_T, MAX_T, 3)
-    );
+    assert_eq!((s.max_t, s.mtp_max_t, s.suffix_min_match), (MAX_T, MAX_T, 3));
     assert_eq!(s.adaptive, Some(AdaptiveConfig::new(MAX_T, MAX_T - 1)));
-    assert_eq!(
-        (s.max_context, s.vocabulary, s.coupled),
-        (4096, VOCAB, false)
-    );
+    assert_eq!((s.max_context, s.vocabulary, s.coupled), (4096, VOCAB, false));
 }
 
 #[test]
 fn a_fixed_spec_is_clamped_and_turns_the_default_adaptive_window_off() {
-    for (value, max_t, mtp) in [
-        ("3", 5, 3),
-        ("4", 6, 4),
-        ("8", 8, 8),
-        ("99", 8, 8),
-        ("1", 4, 2),
-        ("0", 4, 2),
-        (" 3 ", 5, 3),
-    ] {
+    for (value, max_t, mtp) in
+        [("3", 5, 3), ("4", 6, 4), ("8", 8, 8), ("99", 8, 8), ("1", 4, 2), ("0", 4, 2), (" 3 ", 5, 3)]
+    {
         let s = engine(&[("LELEKA_SPEC", value)]);
-        assert_eq!(
-            (s.max_t, s.mtp_max_t, s.adaptive),
-            (max_t, mtp, None),
-            "LELEKA_SPEC={value:?}"
-        );
+        assert_eq!((s.max_t, s.mtp_max_t, s.adaptive), (max_t, mtp, None), "LELEKA_SPEC={value:?}");
     }
 }
 
@@ -51,11 +35,7 @@ fn a_malformed_spec_is_ignored_as_a_number_but_still_counts_as_set() {
     // the numeric reading ignores it (mode17 widths stay), the set-ness reading keeps the default adaptive window off
     for value in ["x", "", "-1", "4.5"] {
         let s = engine(&[("LELEKA_SPEC", value)]);
-        assert_eq!(
-            (s.max_t, s.mtp_max_t, s.adaptive),
-            (6, 4, None),
-            "LELEKA_SPEC={value:?}"
-        );
+        assert_eq!((s.max_t, s.mtp_max_t, s.adaptive), (6, 4, None), "LELEKA_SPEC={value:?}");
     }
 }
 
@@ -63,18 +43,10 @@ fn a_malformed_spec_is_ignored_as_a_number_but_still_counts_as_set() {
 fn the_mtp_cap_and_the_suffix_floor_follow_their_own_words() {
     let spec4 = |key: &str, value: &str| engine(&[("LELEKA_SPEC", "4"), (key, value)]);
     for (value, want) in [("0", 4), ("3", 3), ("9", 6), (" 5 ", 5), ("x", 4)] {
-        assert_eq!(
-            spec4("LELEKA_SPEC_MTP_MAX_T", value).mtp_max_t,
-            want,
-            "MTP_MAX_T={value:?}"
-        );
+        assert_eq!(spec4("LELEKA_SPEC_MTP_MAX_T", value).mtp_max_t, want, "MTP_MAX_T={value:?}");
     }
     for (value, want) in [("0", 0), ("5", 5), (" 2 ", 2), ("x", 3), ("-1", 3)] {
-        assert_eq!(
-            spec4("LELEKA_SPEC_SUFFIX", value).suffix_min_match,
-            want,
-            "SUFFIX={value:?}"
-        );
+        assert_eq!(spec4("LELEKA_SPEC_SUFFIX", value).suffix_min_match, want, "SUFFIX={value:?}");
     }
 }
 
@@ -94,24 +66,10 @@ fn the_adaptive_switch_wins_over_a_fixed_spec() {
 
 #[test]
 fn the_adaptive_window_width_is_clamped_and_sets_both_widths() {
-    for (value, width) in [
-        ("5", 5),
-        ("2", 2),
-        ("1", 2),
-        ("99", 8),
-        (" 6 ", 6),
-        ("x", 8),
-    ] {
+    for (value, width) in [("5", 5), ("2", 2), ("1", 2), ("99", 8), (" 6 ", 6), ("x", 8)] {
         let s = engine(&[("LELEKA_SPEC_ADAPTIVE_MAX_T", value)]);
-        assert_eq!(
-            (s.max_t, s.mtp_max_t),
-            (width, width),
-            "ADAPTIVE_MAX_T={value:?}"
-        );
-        assert_eq!(
-            s.adaptive.map(|a| (a.max_t, a.max_drafts)),
-            Some((width, width - 1))
-        );
+        assert_eq!((s.max_t, s.mtp_max_t), (width, width), "ADAPTIVE_MAX_T={value:?}");
+        assert_eq!(s.adaptive.map(|a| (a.max_t, a.max_drafts)), Some((width, width - 1)));
     }
 }
 
@@ -183,29 +141,11 @@ fn the_nan_guard_reads_its_three_words_and_keeps_its_default_on_a_malformed_one(
     let read = |pairs: &[(&str, &str)]| NanGuard::from_environment(&MapEnv::of(pairs));
     let default = NanGuard::parse(None, None, None).unwrap();
     assert_eq!(read(&[]), default);
-    assert_eq!(
-        read(&[("LELEKA_ORIGINAL_SERVE_NAN_GUARD", "on")]),
-        NanGuard::with_retries(2)
-    );
-    let retries = [
-        ("LELEKA_ORIGINAL_SERVE_NAN_GUARD", "on"),
-        ("LELEKA_ORIGINAL_SERVE_NAN_GUARD_RETRIES", "5"),
-    ];
+    assert_eq!(read(&[("LELEKA_ORIGINAL_SERVE_NAN_GUARD", "on")]), NanGuard::with_retries(2));
+    let retries = [("LELEKA_ORIGINAL_SERVE_NAN_GUARD", "on"), ("LELEKA_ORIGINAL_SERVE_NAN_GUARD_RETRIES", "5")];
     assert_eq!(read(&retries), NanGuard::with_retries(5));
-    let inject = [
-        ("LELEKA_ORIGINAL_SERVE_NAN_GUARD", "on"),
-        ("LELEKA_ORIGINAL_SERVE_NAN_INJECT", "4x2"),
-    ];
-    assert_eq!(
-        read(&inject),
-        NanGuard::with_retries(2).with_injection(4, 2)
-    );
-    assert_eq!(
-        read(&[("LELEKA_ORIGINAL_SERVE_NAN_GUARD", "maybe")]),
-        default
-    );
-    assert_eq!(
-        read(&[("LELEKA_ORIGINAL_SERVE_NAN_GUARD_RETRIES", "9")]),
-        default
-    );
+    let inject = [("LELEKA_ORIGINAL_SERVE_NAN_GUARD", "on"), ("LELEKA_ORIGINAL_SERVE_NAN_INJECT", "4x2")];
+    assert_eq!(read(&inject), NanGuard::with_retries(2).with_injection(4, 2));
+    assert_eq!(read(&[("LELEKA_ORIGINAL_SERVE_NAN_GUARD", "maybe")]), default);
+    assert_eq!(read(&[("LELEKA_ORIGINAL_SERVE_NAN_GUARD_RETRIES", "9")]), default);
 }

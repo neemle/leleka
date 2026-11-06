@@ -9,27 +9,12 @@ impl OriginalMtpSessionPlan {
         if max_cells == 0 || max_cells > i32::MAX as usize || k != 10 || !(1..=8).contains(&max_t) {
             return Err(Error::InvalidQwenShape);
         }
-        let w = if window > 0 && (window as u64) < max_cells as u64 {
-            window as usize
-        } else {
-            0
-        };
-        let ring_cells = if w == 0 {
-            0
-        } else {
-            w.checked_add(4 * max_t + 64).ok_or(Error::InvalidSize)?
-        };
-        let cap = if w > 0 { w } else { max_cells }
-            .checked_add(63)
-            .ok_or(Error::InvalidSize)?
-            / 64
-            * 64;
+        let w = if window > 0 && (window as u64) < max_cells as u64 { window as usize } else { 0 };
+        let ring_cells = if w == 0 { 0 } else { w.checked_add(4 * max_t + 64).ok_or(Error::InvalidSize)? };
+        let cap = if w > 0 { w } else { max_cells }.checked_add(63).ok_or(Error::InvalidSize)? / 64 * 64;
         let pages = max_cells.div_ceil(4);
         let rope = max_cells.checked_mul(32 * 4).ok_or(Error::InvalidSize)?;
-        let host = pages
-            .checked_mul(4224)
-            .and_then(|n| n.checked_add(4 * 256))
-            .ok_or(Error::InvalidSize)?;
+        let host = pages.checked_mul(4224).and_then(|n| n.checked_add(4 * 256)).ok_or(Error::InvalidSize)?;
         Ok(Self {
             max_cells,
             experts_per_token: k,
@@ -38,11 +23,7 @@ impl OriginalMtpSessionPlan {
             ring_cells,
             attention_capacity: cap,
             page_count: pages,
-            ring_slots: if ring_cells > 0 {
-                ring_cells.div_ceil(4)
-            } else {
-                pages
-            },
+            ring_slots: if ring_cells > 0 { ring_cells.div_ceil(4) } else { pages },
             resident_slots: pages,
             shared_rope_bytes: rope,
             canonical_host_bytes: host,
@@ -90,10 +71,7 @@ impl OriginalMtpSessionPlan {
         Ok(())
     }
     pub fn validate_window(&self, first: usize, rows: usize) -> Result<()> {
-        if rows == 0
-            || rows > self.max_t
-            || first.checked_add(rows).is_none_or(|n| n > self.max_cells)
-        {
+        if rows == 0 || rows > self.max_t || first.checked_add(rows).is_none_or(|n| n > self.max_cells) {
             return Err(Error::InvalidQwenShape);
         }
         Ok(())

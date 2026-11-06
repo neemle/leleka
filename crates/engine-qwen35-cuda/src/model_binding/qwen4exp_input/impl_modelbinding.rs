@@ -9,9 +9,8 @@ impl ModelBinding {
     }
     pub(crate) fn from_artifact(artifact: Qwen4ExpArtifact) -> InputResult<Self> {
         let constants = InputConstants::from_artifact(&artifact)?;
-        let embedding = artifact
-            .tensor(TensorRole::Global(GlobalRole::TokenEmbedding))
-            .map_err(|_| InputBindingError::Geometry)?;
+        let embedding =
+            artifact.tensor(TensorRole::Global(GlobalRole::TokenEmbedding)).map_err(|_| InputBindingError::Geometry)?;
         if embedding.shard() != 0 || embedding.dimensions() != [2560, 248_320] {
             return Err(InputBindingError::Geometry);
         }
@@ -42,10 +41,7 @@ impl ModelBinding {
         kar: leleka_model_format::kar::VerifiedKarPleArtifact,
     ) -> InputResult<Self> {
         let mut binding = Self::from_artifact(artifact)?;
-        binding.kar_ple = Some(super::super::qwen4exp_kar_ple::KarPleBinding::new(
-            &binding.identity,
-            kar,
-        )?);
+        binding.kar_ple = Some(super::super::qwen4exp_kar_ple::KarPleBinding::new(&binding.identity, kar)?);
         Ok(binding)
     }
     /// Select the KAR routed-expert weight source before publishing the
@@ -187,25 +183,30 @@ impl ModelBinding {
         if token >= VOCABULARY {
             return Err(InputBindingError::Range);
         }
-        let bytes = self.read_row(
-            GlobalRole::TokenEmbedding,
-            u64::from(token),
-            self.embedding_bytes,
-        )?;
+        let bytes = self.read_row(GlobalRole::TokenEmbedding, u64::from(token), self.embedding_bytes)?;
         decode::row(self.embedding_kind, &bytes, EMBEDDING_VALUES)
     }
-    pub(crate) fn native_embedding_layout(&self)->InputResult<(u32,usize,usize,usize)>{
-        let artifact=self.artifact.try_borrow().map_err(|_|InputBindingError::Busy)?;
-        let tensor=artifact.tensor(TensorRole::Global(GlobalRole::TokenEmbedding)).map_err(|_|InputBindingError::Geometry)?;
-        let total=self.embedding_bytes.checked_mul(VOCABULARY as usize).ok_or(InputBindingError::Geometry)?;
-        if tensor.shard()!=0||tensor.kind()!=self.embedding_kind||tensor.dimensions()!=[2560,248320]
-            ||tensor.byte_length()!=total as u64{return Err(InputBindingError::Geometry);}
-        Ok((self.embedding_kind,self.embedding_bytes,VOCABULARY as usize,total))
+    pub(crate) fn native_embedding_layout(&self) -> InputResult<(u32, usize, usize, usize)> {
+        let artifact = self.artifact.try_borrow().map_err(|_| InputBindingError::Busy)?;
+        let tensor =
+            artifact.tensor(TensorRole::Global(GlobalRole::TokenEmbedding)).map_err(|_| InputBindingError::Geometry)?;
+        let total = self.embedding_bytes.checked_mul(VOCABULARY as usize).ok_or(InputBindingError::Geometry)?;
+        if tensor.shard() != 0
+            || tensor.kind() != self.embedding_kind
+            || tensor.dimensions() != [2560, 248320]
+            || tensor.byte_length() != total as u64
+        {
+            return Err(InputBindingError::Geometry);
+        }
+        Ok((self.embedding_kind, self.embedding_bytes, VOCABULARY as usize, total))
     }
-    pub(crate) fn stream_native_embedding(&self,consume:impl FnMut(&[u8])->std::io::Result<()>)->InputResult<()> {
+    pub(crate) fn stream_native_embedding(&self, consume: impl FnMut(&[u8]) -> std::io::Result<()>) -> InputResult<()> {
         self.native_embedding_layout()?;
-        self.artifact.try_borrow_mut().map_err(|_|InputBindingError::Busy)?
-            .stream_token_embedding(consume).map_err(|_|InputBindingError::Read)
+        self.artifact
+            .try_borrow_mut()
+            .map_err(|_| InputBindingError::Busy)?
+            .stream_token_embedding(consume)
+            .map_err(|_| InputBindingError::Read)
     }
     pub(crate) fn ple_row(&self, row: u64) -> InputResult<Box<[f32]>> {
         if row >= PLE_ROWS {
@@ -216,18 +217,12 @@ impl ModelBinding {
     }
     pub(super) fn read_row(&self, role: GlobalRole, row: u64, byte_count: usize) -> InputResult<Vec<u8>> {
         let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(byte_count)
-            .map_err(|_| InputBindingError::Allocation)?;
+        bytes.try_reserve_exact(byte_count).map_err(|_| InputBindingError::Allocation)?;
         self.artifact
             .try_borrow_mut()
             .map_err(|_| InputBindingError::Busy)?
             .stream_row(TensorRole::Global(role), row, |chunk| {
-                if bytes
-                    .len()
-                    .checked_add(chunk.len())
-                    .is_none_or(|end| end > byte_count)
-                {
+                if bytes.len().checked_add(chunk.len()).is_none_or(|end| end > byte_count) {
                     return Err(std::io::Error::from(std::io::ErrorKind::InvalidData));
                 }
                 bytes.extend_from_slice(chunk);

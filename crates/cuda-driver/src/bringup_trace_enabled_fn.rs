@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 /// Bring-up tracing: `LELEKA_BRINGUP_TRACE` set (any value) enables the `DBG`/`PROBE` diagnostics on stderr.
 /// Off by default so production serving prints nothing extra.
 pub(crate) fn bringup_trace_enabled() -> bool {
@@ -33,9 +31,7 @@ impl Error {
             Self::LibraryUnavailable => "cannot load libcuda.so.1",
             Self::InvalidOrdinal => "device ordinal must be nonnegative",
             Self::HostAllocation => "cannot allocate owned host staging memory",
-            Self::ContextPoisoned => {
-                "context is poisoned after uncertain completion or restoration"
-            }
+            Self::ContextPoisoned => "context is poisoned after uncertain completion or restoration",
             Self::UnexpectedContext => "CUDA pop returned a different context",
             _ => return None,
         })
@@ -43,29 +39,15 @@ impl Error {
     pub(super) fn validation_message(&self) -> Option<&'static str> {
         Some(match self {
             Self::ContextMismatch => "buffers must belong to this exact context",
-            Self::InvalidVectorShape => {
-                "vector shape must be nonempty f32 bytes with a bounded u32 count/grid"
-            }
-            Self::InvalidMatvecShape => {
-                "matvec requires exact nonempty bounded row-major f32 shapes"
-            }
-            Self::InvalidQ5KProjectionShape => {
-                "Q5_K projection requires exact bounded row-major single-column shapes"
-            }
-            Self::InvalidQ6KProjectionShape => {
-                "Q6_K projection requires exact bounded row-major single-column shapes"
-            }
+            Self::InvalidVectorShape => "vector shape must be nonempty f32 bytes with a bounded u32 count/grid",
+            Self::InvalidMatvecShape => "matvec requires exact nonempty bounded row-major f32 shapes",
+            Self::InvalidQ5KProjectionShape => "Q5_K projection requires exact bounded row-major single-column shapes",
+            Self::InvalidQ6KProjectionShape => "Q6_K projection requires exact bounded row-major single-column shapes",
             Self::UnsupportedProjection => "projection format is not integrated",
             Self::UnsupportedQwenOperation => "Qwen operation has no qualified fixed asset",
-            Self::InvalidQwenShape => {
-                "Qwen operation requires its exact pinned topology and byte layout"
-            }
-            Self::InvalidBf16ProjectionShape => {
-                "BF16 projection requires exact bounded rows and positive even columns"
-            }
-            Self::InvalidProjectionShape => {
-                "projection requires exact bounded packed single-column shapes"
-            }
+            Self::InvalidQwenShape => "Qwen operation requires its exact pinned topology and byte layout",
+            Self::InvalidBf16ProjectionShape => "BF16 projection requires exact bounded rows and positive even columns",
+            Self::InvalidProjectionShape => "projection requires exact bounded packed single-column shapes",
             Self::InvalidQ8Activation => "activation cannot be represented by native Q8_1",
             Self::NonFiniteMmqOutput(_) => "MMQ produced a nonfinite stage output",
             Self::OutputAliasesInput => "output must not alias an input",
@@ -77,10 +59,7 @@ impl Error {
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(message) = self
-            .environment_message()
-            .or_else(|| self.validation_message())
-        {
+        if let Some(message) = self.environment_message().or_else(|| self.validation_message()) {
             return f.write_str(message);
         }
         match self {
@@ -95,10 +74,16 @@ impl fmt::Display for Error {
                 write!(f, "byte shape mismatch: expected {expected}, got {actual}")
             }
             Self::GraphOutOfMemory { window: 0 } => {
-                write!(f, "the verifier commit graph did not fit in device memory (cuGraphInstantiateWithFlags: out of memory)")
+                write!(
+                    f,
+                    "the verifier commit graph did not fit in device memory (cuGraphInstantiateWithFlags: out of memory)"
+                )
             }
             Self::GraphOutOfMemory { window } => {
-                write!(f, "the verifier window graph T={window} did not fit in device memory (cuGraphInstantiateWithFlags: out of memory)")
+                write!(
+                    f,
+                    "the verifier window graph T={window} did not fit in device memory (cuGraphInstantiateWithFlags: out of memory)"
+                )
             }
             Self::Multiple { primary, secondary } => {
                 write!(f, "{primary}; subsequent error: {secondary}")
@@ -113,18 +98,13 @@ pub(super) fn combine<T>(primary: Result<T>, secondary: Result<()>) -> Result<T>
     match (primary, secondary) {
         (Ok(value), Ok(())) => Ok(value),
         (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
-        (Err(primary), Err(secondary)) => Err(Error::Multiple {
-            primary: Box::new(primary),
-            secondary: Box::new(secondary),
-        }),
+        (Err(primary), Err(secondary)) => {
+            Err(Error::Multiple { primary: Box::new(primary), secondary: Box::new(secondary) })
+        }
     }
 }
 pub(super) fn valid_size(bytes: usize) -> Result<()> {
-    if bytes == 0 || bytes > isize::MAX as usize {
-        Err(Error::InvalidSize)
-    } else {
-        Ok(())
-    }
+    if bytes == 0 || bytes > isize::MAX as usize { Err(Error::InvalidSize) } else { Ok(()) }
 }
 impl Driver {
     /// Resolve the entire fixed ABI before initializing CUDA.
@@ -141,11 +121,7 @@ impl Driver {
         if ordinal < 0 {
             return Err(Error::InvalidOrdinal);
         }
-        Ok(Device {
-            driver: self,
-            handle: self.api.device(ordinal)?,
-            ordinal,
-        })
+        Ok(Device { driver: self, handle: self.api.device(ordinal)?, ordinal })
     }
 }
 impl<'driver> Device<'driver> {
@@ -153,13 +129,8 @@ impl<'driver> Device<'driver> {
         valid_size(byte_budget)?;
         let api = &self.driver.api;
         let handle = api.create(self.handle)?;
-        let restore = api.pop().and_then(|popped| {
-            if popped == handle {
-                Ok(())
-            } else {
-                Err(Error::UnexpectedContext)
-            }
-        });
+        let restore =
+            api.pop().and_then(|popped| if popped == handle { Ok(()) } else { Err(Error::UnexpectedContext) });
         if let Err(error) = restore {
             let cleanup = api.destroy(handle);
             if cleanup.is_err() {
@@ -200,12 +171,19 @@ impl<'driver> Device<'driver> {
     }
 }
 impl PoisonCell {
-    pub(crate) fn new(v: bool) -> Self { Self(Cell::new(v)) }
-    pub(crate) fn get(&self) -> bool { self.0.get() }
+    pub(crate) fn new(v: bool) -> Self {
+        Self(Cell::new(v))
+    }
+    pub(crate) fn get(&self) -> bool {
+        self.0.get()
+    }
     pub(crate) fn set(&self, v: bool) {
         if v && !self.0.get() && std::env::var_os("LELEKA_TRACE_POISON").is_some() {
-            crate::bringup_trace!("DBG context poisoned here:
-{}", std::backtrace::Backtrace::force_capture());
+            crate::bringup_trace!(
+                "DBG context poisoned here:
+{}",
+                std::backtrace::Backtrace::force_capture()
+            );
         }
         self.0.set(v);
     }

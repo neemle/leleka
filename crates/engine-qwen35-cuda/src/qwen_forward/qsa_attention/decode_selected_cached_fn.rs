@@ -30,10 +30,7 @@ pub(super) fn decode_selected_cached(
     let cleanup = release_retained([q]);
     if result.is_err() || cleanup.is_err() {
         let y_cleanup = release_retained([y]);
-        if cleanup.is_err()
-            || y_cleanup.is_err()
-            || result.as_ref().is_err_and(|e| *e == Error::CudaExecution)
-        {
+        if cleanup.is_err() || y_cleanup.is_err() || result.as_ref().is_err_and(|e| *e == Error::CudaExecution) {
             failed.set(true);
         }
         let _ = result?;
@@ -41,23 +38,14 @@ pub(super) fn decode_selected_cached(
         y_cleanup?;
         return Err(Error::CudaExecution);
     }
-    let attended = QsaAttended {
-        context,
-        buffer: y,
-        values: result?,
-        failed,
-    };
+    let attended = QsaAttended { context, buffer: y, values: result?, failed };
     let gated = gate_retained(context, attended, prepared.gate())?;
     let result = project_cached_out(context, binding, prepared.weights(), &gated, cache);
     let cleanup = gated.close();
     let output = result?;
     cleanup?;
     validate_values(&output, 2560)?;
-    Ok(QsaReady {
-        identity: prepared.identity(),
-        binding: binding.identity(),
-        output,
-    })
+    Ok(QsaReady { identity: prepared.identity(), binding: binding.identity(), output })
 }
 pub(super) fn attend_retained<'ctx>(
     context: &'ctx Context<'ctx>,
@@ -74,21 +62,13 @@ pub(super) fn attend_retained<'ctx>(
     if width == 0 || width > 2051 {
         return Err(Error::InvalidDimension);
     }
-    let bytes = usize::try_from(width)
-        .map_err(|_| Error::Overflow)?
-        .checked_mul(1024)
-        .ok_or(Error::Overflow)?;
+    let bytes = usize::try_from(width).map_err(|_| Error::Overflow)?.checked_mul(1024).ok_or(Error::Overflow)?;
     if keys.len() != bytes || values.len() != bytes {
         return Err(Error::InvalidDimension);
     }
     // These canonical FP16 words are already checked by selected_kv in serving.
     // Repeat the same domain guard for this closed component seam before upload.
-    for word in keys
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .chain(values.as_chunks::<2>().0)
-    {
+    for word in keys.as_chunks::<2>().0.iter().chain(values.as_chunks::<2>().0) {
         if u16::from_le_bytes(*word) & 0x7c00 == 0x7c00 {
             return Err(Error::NonFinite);
         }
@@ -114,10 +94,7 @@ pub(super) fn attend_retained<'ctx>(
     let cleanup = release_retained([q, k, v]);
     if result.is_err() || cleanup.is_err() {
         let y_cleanup = release_retained([y]);
-        if cleanup.is_err()
-            || y_cleanup.is_err()
-            || result.as_ref().is_err_and(|e| *e == Error::CudaExecution)
-        {
+        if cleanup.is_err() || y_cleanup.is_err() || result.as_ref().is_err_and(|e| *e == Error::CudaExecution) {
             failed.set(true);
         }
         let _ = result?;
@@ -125,12 +102,7 @@ pub(super) fn attend_retained<'ctx>(
         y_cleanup?;
         return Err(Error::CudaExecution);
     }
-    Ok(QsaAttended {
-        context,
-        buffer: y,
-        values: result?,
-        failed,
-    })
+    Ok(QsaAttended { context, buffer: y, values: result?, failed })
 }
 pub(super) fn gate_retained<'ctx>(
     context: &'ctx Context<'ctx>,
@@ -165,10 +137,7 @@ pub(super) fn gate_retained<'ctx>(
     let cleanup = release_retained([attended.buffer.take(), gate]);
     if result.is_err() || cleanup.is_err() {
         let gated_cleanup = release_retained([gated]);
-        if cleanup.is_err()
-            || gated_cleanup.is_err()
-            || result.as_ref().is_err_and(|e| *e == Error::CudaExecution)
-        {
+        if cleanup.is_err() || gated_cleanup.is_err() || result.as_ref().is_err_and(|e| *e == Error::CudaExecution) {
             attended.failed.set(true);
         }
         let _ = result?;
@@ -176,21 +145,14 @@ pub(super) fn gate_retained<'ctx>(
         gated_cleanup?;
         return Err(Error::CudaExecution);
     }
-    Ok(QsaGated {
-        context,
-        buffer: gated,
-        values: result?,
-        failed: attended.failed,
-    })
+    Ok(QsaGated { context, buffer: gated, values: result?, failed: attended.failed })
 }
 pub(super) fn upload_retained_bytes<'ctx>(
     context: &'ctx Context<'ctx>,
     bytes: &[u8],
     failed: &Cell<bool>,
 ) -> Result<DeviceBuffer<'ctx>> {
-    let mut buffer = context
-        .allocate(bytes.len())
-        .map_err(attention_driver_error)?;
+    let mut buffer = context.allocate(bytes.len()).map_err(attention_driver_error)?;
     if let Err(primary) = buffer.copy_from(bytes).map_err(attention_driver_error) {
         failed.set(true);
         let _ = buffer.release();
@@ -206,9 +168,7 @@ pub(super) fn upload_retained_f32<'ctx>(
     validate_values(values, values.len())?;
     let count = values.len().checked_mul(4).ok_or(Error::Overflow)?;
     let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(count)
-        .map_err(|_| Error::InputAllocation)?;
+    bytes.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
     for value in values {
         bytes.extend_from_slice(&value.to_le_bytes());
     }

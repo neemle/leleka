@@ -40,8 +40,7 @@ impl ServeSettings {
             capture_dir: env.get_os("LELEKA_CAPTURE_DIR"),
             mapped_working_set_gib: positive_gib(env, "LELEKA_MAPPED_WORKING_SET_GIB"),
             resident_budget_gib: positive_gib(env, "LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB"),
-            cpu_workers: number::<i32>(env, "LELEKA_ORIGINAL_SERVE_CPU_WORKERS")
-                .filter(|n| (1..=64).contains(n)),
+            cpu_workers: number::<i32>(env, "LELEKA_ORIGINAL_SERVE_CPU_WORKERS").filter(|n| (1..=64).contains(n)),
             cpu_pool_plan: equals(env, "LELEKA_CPU_POOL_PLAN", "on"),
             prefill_loan_tiers: one_of(env, "LELEKA_PREFILL_LOAN_TIERS", &["1", "on"]),
         }

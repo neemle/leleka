@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Context<'_> {
     pub fn gdn_prefill_batch(&self) -> Result<GdnPrefillBatch<'_>> {
         GdnPrefillBatch::new(self)
@@ -24,21 +23,10 @@ impl<'ctx> GdnPrefillBatch<'ctx> {
         if context.is_poisoned() || context.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        if context
-            .allocated_bytes()
-            .checked_add(STATUS_BYTES)
-            .is_none_or(|n| n > context.budget)
-        {
+        if context.allocated_bytes().checked_add(STATUS_BYTES).is_none_or(|n| n > context.budget) {
             return Err(Error::BudgetExceeded);
         }
-        let mut owner = Self {
-            capacity,
-            context,
-            status: None,
-            modules: [None, None],
-            functions: None,
-            failed: false,
-        };
+        let mut owner = Self { capacity, context, status: None, modules: [None, None], functions: None, failed: false };
         let result = (|| {
             owner.status = Some(context.allocate(STATUS_BYTES)?);
             let guard = context.enter()?;
@@ -50,16 +38,10 @@ impl<'ctx> GdnPrefillBatch<'ctx> {
                 owner.modules[1] = Some(dequant);
                 let mut all = [None; KERNELS.len()];
                 for kernel in KERNELS {
-                    let module = if kernel.is_dequant() {
-                        dequant
-                    } else {
-                        prefill
-                    };
+                    let module = if kernel.is_dequant() { dequant } else { prefill };
                     all[kernel.index()] = Some(api.gdn_native_function(module, kernel)?);
                 }
-                Ok(Functions {
-                    all: all.map(|function| function.expect("every GDN batch kernel resolved")),
-                })
+                Ok(Functions { all: all.map(|function| function.expect("every GDN batch kernel resolved")) })
             })();
             let pop = guard.finish();
             if pop.is_err() {
@@ -111,27 +93,17 @@ impl<'ctx> GdnPrefillBatch<'ctx> {
         }
         let status = self.status_handle()?;
         let mut held = Vec::new();
-        held.try_reserve_exact(48)
-            .map_err(|_| Error::HostAllocation)?;
+        held.try_reserve_exact(48).map_err(|_| Error::HostAllocation)?;
         let mut commands = Vec::new();
-        commands
-            .try_reserve_exact(64)
-            .map_err(|_| Error::HostAllocation)?;
+        commands.try_reserve_exact(64).map_err(|_| Error::HostAllocation)?;
         // The zeroing of the status words is the first command of every drain.
         let (grid, block) = linear(SLOTS)?;
         commands.push(Command::Kernel {
-            function: self
-                .functions
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .get(Kernel::Zero),
+            function: self.functions.as_ref().ok_or(Error::ContextPoisoned)?.get(Kernel::Zero),
             stream: gemm.stream(),
             grid,
             block,
-            args: ffi::GdnPrefillArguments::new(&[
-                ffi::KernelArg::Pointer(status),
-                ffi::KernelArg::U32(SLOTS as u32),
-            ])?,
+            args: ffi::GdnPrefillArguments::new(&[ffi::KernelArg::Pointer(status), ffi::KernelArg::U32(SLOTS as u32)])?,
         });
         Ok(GdnBatchPrefix {
             batch: self,
@@ -154,24 +126,10 @@ impl<'ctx> GdnPrefillBatch<'ctx> {
 impl Command<'_> {
     pub(super) fn launch(&mut self, context: &Context<'_>) -> Result<()> {
         match self {
-            Self::Kernel {
-                function,
-                stream,
-                grid,
-                block,
-                args,
-            } => context
-                .driver
-                .api
-                .launch_gdn_native(*function, *stream, *grid, *block, args),
-            Self::Gemm {
-                gemm,
-                bf16,
-                x,
-                w,
-                y,
-                shape,
-            } => {
+            Self::Kernel { function, stream, grid, block, args } => {
+                context.driver.api.launch_gdn_native(*function, *stream, *grid, *block, args)
+            }
+            Self::Gemm { gemm, bf16, x, w, y, shape } => {
                 if *bf16 {
                     gemm.bf16(x, w, y, *shape)
                 } else {

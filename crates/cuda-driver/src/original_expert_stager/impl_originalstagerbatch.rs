@@ -20,20 +20,14 @@ impl<'ctx> OriginalStagerBatch<'_, 'ctx> {
         if job != flight.next || job >= flight.jobs.len() {
             return Err(Error::InvalidSize);
         }
-        let buffer = flight
-            .destinations
-            .get(destination)
-            .ok_or(Error::InvalidSize)?;
+        let buffer = flight.destinations.get(destination).ok_or(Error::InvalidSize)?;
         let raw = self
             .stager
             .source
             .as_ref()
             .ok_or(Error::ContextPoisoned)?
             .job(&flight.jobs[job], self.stager.blob_bytes)?;
-        let target = buffer
-            .handle
-            .ok_or(Error::ContextPoisoned)?
-            .checked_subspan(buffer.bytes, offset, raw.bytes())?;
+        let target = buffer.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(buffer.bytes, offset, raw.bytes())?;
         while self.stager.shared.ready[job].load(Ordering::Acquire) == 0 {
             if self.stager.shared.failed.load(Ordering::Acquire) {
                 return Err(self.stager.shared.error());
@@ -45,9 +39,7 @@ impl<'ctx> OriginalStagerBatch<'_, 'ctx> {
         let event = self.stager.slots[slot].event;
         let api = &self.stager.api;
         let flight = self.stager.flight.as_mut().ok_or(Error::InvalidSize)?;
-        let result = flight
-            .stream
-            .with_enqueue(|stream| api.issue(target, host, raw.bytes(), stream, event));
+        let result = flight.stream.with_enqueue(|stream| api.issue(target, host, raw.bytes(), stream, event));
         if result.is_err() {
             self.stager.shared.failed.store(true, Ordering::Release);
             self.stager.context.poison();
@@ -61,30 +53,17 @@ impl<'ctx> OriginalStagerBatch<'_, 'ctx> {
     /// Only real destination objects can be consumed by closed GPU producers.
     /// This is addressability, not a finite or copy-completion certificate. The
     /// caller must install its genuine copied/used event ordering independently.
-    pub fn with_destinations<T>(
-        &self,
-        callback: impl FnOnce(&[DeviceBuffer<'ctx>]) -> Result<T>,
-    ) -> Result<T> {
+    pub fn with_destinations<T>(&self, callback: impl FnOnce(&[DeviceBuffer<'ctx>]) -> Result<T>) -> Result<T> {
         if self.stager.is_failed() {
             return Err(Error::ContextPoisoned);
         }
-        callback(
-            &self
-                .stager
-                .flight
-                .as_ref()
-                .ok_or(Error::InvalidSize)?
-                .destinations,
-        )
+        callback(&self.stager.flight.as_ref().ok_or(Error::InvalidSize)?.destinations)
     }
     pub fn finish(mut self) -> Result<OriginalStagerCompleted<'ctx>> {
         self.stager.drain()?;
         let flight = self.stager.flight.take().ok_or(Error::InvalidSize)?;
         self.finished = true;
-        Ok(OriginalStagerCompleted {
-            destinations: flight.destinations,
-            stream: flight.stream,
-        })
+        Ok(OriginalStagerCompleted { destinations: flight.destinations, stream: flight.stream })
     }
 }
 impl Drop for OriginalStagerBatch<'_, '_> {
@@ -122,24 +101,13 @@ impl OriginalFileExpertBlob<'_> {
         if context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        self.source
-            .validate_current()
-            .map_err(|_| Error::InvalidSize)?;
-        let total = [
-            LayerRole::FfnGateExperts,
-            LayerRole::FfnUpExperts,
-            LayerRole::FfnDownExperts,
-        ]
-        .into_iter()
-        .try_fold(0usize, |n, r| {
-            n.checked_add(
-                self.source
-                    .member(self.layer, r)
-                    .map_err(|_| Error::InvalidSize)?
-                    .expert_bytes(),
-            )
-            .ok_or(Error::InvalidSize)
-        })?;
+        self.source.validate_current().map_err(|_| Error::InvalidSize)?;
+        let total = [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts]
+            .into_iter()
+            .try_fold(0usize, |n, r| {
+                n.checked_add(self.source.member(self.layer, r).map_err(|_| Error::InvalidSize)?.expert_bytes())
+                    .ok_or(Error::InvalidSize)
+            })?;
         if self.expert >= 512 || self.bytes.len() != total {
             return Err(Error::InvalidSize);
         }
@@ -153,25 +121,16 @@ impl<'ctx> OriginalExpertStager<'ctx> {
         }
         let source = self.source.as_ref().ok_or(Error::ContextPoisoned)?;
         let file = source.file.as_ref().ok_or(Error::InvalidQwenShape)?;
-        file.lease
-            .validate_current()
-            .map_err(|_| Error::InvalidSize)?;
+        file.lease.validate_current().map_err(|_| Error::InvalidSize)?;
         Ok(file.lease.as_ref())
     }
-    pub fn file_blob(
-        &self,
-        layer: u8,
-        expert: u32,
-        host_allowance: usize,
-    ) -> Result<OriginalFileExpertBlob<'ctx>> {
+    pub fn file_blob(&self, layer: u8, expert: u32, host_allowance: usize) -> Result<OriginalFileExpertBlob<'ctx>> {
         if self.is_failed() {
             return Err(Error::ContextPoisoned);
         }
         let source = self.source.as_ref().ok_or(Error::ContextPoisoned)?;
         let file = source.file.as_ref().ok_or(Error::InvalidQwenShape)?;
-        file.lease
-            .validate_current()
-            .map_err(|_| Error::InvalidSize)?;
+        file.lease.validate_current().map_err(|_| Error::InvalidSize)?;
         let raw = source.raw_at(layer, expert, self.blob_bytes)?;
         let charge = raw
             .bytes()
@@ -188,9 +147,7 @@ impl<'ctx> OriginalExpertStager<'ctx> {
             return Err(Error::BudgetExceeded);
         }
         let bytes = raw.owned_blob()?;
-        file.lease
-            .validate_current()
-            .map_err(|_| Error::InvalidSize)?;
+        file.lease.validate_current().map_err(|_| Error::InvalidSize)?;
         let blob = OriginalFileExpertBlob {
             context: self.context,
             source: std::rc::Rc::clone(&file.lease),
@@ -212,13 +169,8 @@ impl OriginalExpertStager<'_> {
         }
         let source = self.source.as_ref().ok_or(Error::ContextPoisoned)?;
         let file = source.file.as_ref().ok_or(Error::InvalidQwenShape)?;
-        file.lease
-            .validate_current()
-            .map_err(|_| Error::InvalidSize)?;
+        file.lease.validate_current().map_err(|_| Error::InvalidSize)?;
         source.raw_at(layer, expert, self.blob_bytes)?;
-        Ok(OriginalStagerJob {
-            spans: None,
-            file: Some((layer, expert)),
-        })
+        Ok(OriginalStagerJob { spans: None, file: Some((layer, expert)) })
     }
 }

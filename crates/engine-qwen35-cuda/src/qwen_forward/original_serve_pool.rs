@@ -12,15 +12,15 @@
 //! so no expert is a GPU hit or a PCIe copy and the copy-from-mapped kernel takes every slot from here.
 //! A GPU slot cache with a non-empty plan is a different pool implementation behind the same trait
 //! (`original_serve_residency::GpuExpertPool`), which hands this pool only the entries it must compute.
+use super::original_serve_lookahead::{LayerLayout, RouterLookahead};
 use super::{
     contract::{Error, Result},
-    cpu_expert_miss::{runtime_error, validate_triplet, CpuMissWorkspace},
+    cpu_expert_miss::{CpuMissWorkspace, runtime_error, validate_triplet},
     input::binding_error,
 };
 use crate::model_binding::qwen4exp_input::{ModelBinding, MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope};
 use leleka_cuda_driver::{OriginalGpuStream, OriginalVerifyCpuRows, OriginalVerifyCpuSink};
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
-use super::original_serve_lookahead::{LayerLayout, RouterLookahead};
 use leleka_native_cpu_expert::{BorrowedExpert, BorrowedGroup, DirectCpuPool, DownFormat, GateUpFormat};
 
 const HIDDEN: usize = 2560;
@@ -36,8 +36,21 @@ const BATCH_ALLOWANCE: usize = 48 << 20;
 pub(in crate::qwen_forward) mod window_trace {
     use std::cell::Cell;
     use std::time::Instant;
-    pub(in crate::qwen_forward) const NAMES: [&str; 13] =
-        ["pool", "gpu_split", "plan", "prepare", "start", "join", "validate", "scatter", "experts", "entries", "fetch", "pcie_spans", "pcie_experts"];
+    pub(in crate::qwen_forward) const NAMES: [&str; 13] = [
+        "pool",
+        "gpu_split",
+        "plan",
+        "prepare",
+        "start",
+        "join",
+        "validate",
+        "scatter",
+        "experts",
+        "entries",
+        "fetch",
+        "pcie_spans",
+        "pcie_experts",
+    ];
     pub(in crate::qwen_forward) const POOL: usize = 0;
     pub(in crate::qwen_forward) const GPU_SPLIT: usize = 1;
     pub(in crate::qwen_forward) const PLAN: usize = 2;
@@ -167,30 +180,30 @@ mod tests;
 
 mod prefetch_off_file_exists_fn;
 #[allow(unused_imports)]
-use prefetch_off_file_exists_fn::prefetch_off_file_exists;
+use prefetch_off_file_exists_fn::admit_job;
+#[allow(unused_imports)]
+use prefetch_off_file_exists_fn::open_job;
+#[allow(unused_imports)]
+pub(in crate::qwen_forward) use prefetch_off_file_exists_fn::output_offset;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(in crate::qwen_forward) use prefetch_off_file_exists_fn::plan_experts;
 #[allow(unused_imports)]
 pub(in crate::qwen_forward) use prefetch_off_file_exists_fn::plan_experts_where;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use prefetch_off_file_exists_fn::output_offset;
-#[allow(unused_imports)]
-pub(in crate::qwen_forward) use prefetch_off_file_exists_fn::scatter;
-#[allow(unused_imports)]
-use prefetch_off_file_exists_fn::open_job;
-#[allow(unused_imports)]
-use prefetch_off_file_exists_fn::admit_job;
+use prefetch_off_file_exists_fn::prefetch_off_file_exists;
 #[allow(unused_imports)]
 use prefetch_off_file_exists_fn::same_spans;
-mod impl_directtier;
+#[allow(unused_imports)]
+pub(in crate::qwen_forward) use prefetch_off_file_exists_fn::scatter;
 mod impl_cpuexpertpool;
+mod impl_directtier;
 mod impl_drop_for_directtier;
 #[allow(unused_imports)]
 use impl_drop_for_directtier::admit_eager;
 #[allow(unused_imports)]
-use impl_drop_for_directtier::sink_result;
-#[allow(unused_imports)]
 use impl_drop_for_directtier::native_cpu_error;
 #[allow(unused_imports)]
 use impl_drop_for_directtier::selection;
+#[allow(unused_imports)]
+use impl_drop_for_directtier::sink_result;

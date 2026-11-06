@@ -13,9 +13,7 @@ fn execute_read(
     let [residual, gamma, dw, uw] = inputs;
     let [xn, down, activated, gates, products, mixed] = outputs;
     if queued {
-        context.gr_read_chain_queued(
-            residual, gamma, dw, uw, epsilon, xn, down, activated, gates, products, mixed,
-        )
+        context.gr_read_chain_queued(residual, gamma, dw, uw, epsilon, xn, down, activated, gates, products, mixed)
     } else {
         context.gr_norm_f32(residual, gamma, epsilon, xn)?;
         context.gr_down_projection_bf16_f32(dw, xn, down)?;
@@ -38,11 +36,8 @@ fn read_outputs(outputs: &[DeviceBuffer<'_>; 6]) -> Result<Vec<Vec<u8>>> {
 fn residual_bytes(pattern: usize) -> Vec<u8> {
     (0..10240usize)
         .flat_map(|i| {
-            let x = if pattern == 0 {
-                if i % 2 == 0 { 0.0f32 } else { -0.0f32 }
-            } else {
-                ((i % 37) as f32 - 18.0) / 32.0
-            };
+            let x =
+                if pattern == 0 { if i % 2 == 0 { 0.0f32 } else { -0.0f32 } } else { ((i % 37) as f32 - 18.0) / 32.0 };
             x.to_le_bytes()
         })
         .collect()
@@ -50,15 +45,10 @@ fn residual_bytes(pattern: usize) -> Vec<u8> {
 #[test]
 #[ignore = "Root-only new same-kernel queued GR completion boundary"]
 fn original_first_queued_gr_read_exact_and_status_reset() {
-    assert_eq!(
-        std::env::var("LELEKA_STRA169_RUN_QUEUED_GR").as_deref(),
-        Ok("yes")
-    );
+    assert_eq!(std::env::var("LELEKA_STRA169_RUN_QUEUED_GR").as_deref(), Ok("yes"));
     let driver = Driver::load().expect("installed driver");
     let device = driver.device(0).expect("device");
-    let context = device
-        .create_context(32 * 1024 * 1024)
-        .expect("bounded context");
+    let context = device.create_context(32 * 1024 * 1024).expect("bounded context");
     let result: Result<(u64, u32)> = (|| {
         let mut inputs = [
             context.allocate(40960)?,
@@ -76,20 +66,14 @@ fn original_first_queued_gr_read_exact_and_status_reset() {
         ];
         let operation: Result<(u64, u32)> = (|| {
             inputs[1].copy_from(
-                &(0..10240usize)
-                    .flat_map(|i| (1.0f32 + (i % 7) as f32 / 16.0).to_le_bytes())
-                    .collect::<Vec<_>>(),
+                &(0..10240usize).flat_map(|i| (1.0f32 + (i % 7) as f32 / 16.0).to_le_bytes()).collect::<Vec<_>>(),
             )?;
             // Sanitized exact BF16 powers and sign bits, independent of
             // candidate outputs. Original admitted kernels are the oracle.
             for (role, weight) in inputs[2..].iter_mut().enumerate() {
                 let bytes: Vec<_> = (0..3276800usize)
                     .flat_map(|i| {
-                        let bits = if (i + role) % 3 == 0 {
-                            0x3b00u16
-                        } else {
-                            0xbb00u16
-                        };
+                        let bits = if (i + role) % 3 == 0 { 0x3b00u16 } else { 0xbb00u16 };
                         bits.to_le_bytes()
                     })
                     .collect();
@@ -108,20 +92,14 @@ fn original_first_queued_gr_read_exact_and_status_reset() {
                     mismatches += 1;
                 }
                 for (x, y) in expected.iter().zip(&actual) {
-                    mismatches += x
-                        .chunks_exact(4)
-                        .zip(y.chunks_exact(4))
-                        .filter(|(a, b)| a != b)
-                        .count() as u64;
+                    mismatches += x.chunks_exact(4).zip(y.chunks_exact(4)).filter(|(a, b)| a != b).count() as u64;
                 }
                 if pattern == 1 {
                     reset_expected = Some(expected);
                 }
             }
             let before = read_outputs(&outputs)?;
-            if execute_read(&context, &inputs, &mut outputs, true, -1.0)
-                != Err(Error::InvalidQwenShape)
-            {
+            if execute_read(&context, &inputs, &mut outputs, true, -1.0) != Err(Error::InvalidQwenShape) {
                 mismatches += 1;
             }
             if read_outputs(&outputs)? != before {

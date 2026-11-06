@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Policy {
     /// Below this much available memory a cache stops admitting new entries (before anything has to be shed): `soft_floor + reserve`.
     pub fn admit_floor(&self) -> u64 {
@@ -57,24 +56,31 @@ pub fn gib(bytes: u64) -> String {
 
 /// The device check, run when the device is first visible: refuses when a measured fixed footprint does not fit in the free
 /// VRAM, otherwise only notes a free VRAM below the declared budget. The note (if any) is returned.
-pub fn check_vram(policy: &Policy, vram: VramFacts, budget: u64, fixed_estimate: Option<u64>) -> Result<(VramPlan, Option<String>), Refusal> {
+pub fn check_vram(
+    policy: &Policy,
+    vram: VramFacts,
+    budget: u64,
+    fixed_estimate: Option<u64>,
+) -> Result<(VramPlan, Option<String>), Refusal> {
     let plan = VramPlan { free: vram.free, total: vram.total, budget, headroom: policy.vram_headroom };
     if let Some(estimate) = fixed_estimate
-        && plan.free < estimate.saturating_add(plan.headroom) && policy.enforce {
-            return Err(Refusal {
-                code: "vram",
-                message: format!("the device footprint does not fit: {} free of {} total", gib(plan.free), gib(plan.total)),
-                numbers: vec![
-                    ("vram free".into(), plan.free),
-                    ("vram fixed footprint".into(), estimate),
-                    ("vram headroom".into(), plan.headroom),
-                ],
-                advice: vec![
-                    "stop the other GPU processes (nvidia-smi)".into(),
-                    "lower --gpu-budget / the expert slots / --kv-resident".into(),
-                ],
-            });
-        }
+        && plan.free < estimate.saturating_add(plan.headroom)
+        && policy.enforce
+    {
+        return Err(Refusal {
+            code: "vram",
+            message: format!("the device footprint does not fit: {} free of {} total", gib(plan.free), gib(plan.total)),
+            numbers: vec![
+                ("vram free".into(), plan.free),
+                ("vram fixed footprint".into(), estimate),
+                ("vram headroom".into(), plan.headroom),
+            ],
+            advice: vec![
+                "stop the other GPU processes (nvidia-smi)".into(),
+                "lower --gpu-budget / the expert slots / --kv-resident".into(),
+            ],
+        });
+    }
     let note = (plan.free < plan.budget).then(|| {
         format!(
             "VRAM free {} is below the declared --gpu-budget {}: the stack may run out of device memory while it opens",
@@ -103,7 +109,10 @@ pub fn plan(input: &PlanInput) -> Result<Plan, Refusal> {
         None => None,
     };
     let Some(available) = input.host.effective_available() else {
-        notes.push("host memory telemetry is unavailable (MemAvailable): caches are off and the monitor sheds (fail closed)".into());
+        notes.push(
+            "host memory telemetry is unavailable (MemAvailable): caches are off and the monitor sheds (fail closed)"
+                .into(),
+        );
         return Ok(Plan {
             available_before: None,
             kar_to_create,
@@ -139,10 +148,7 @@ pub fn plan(input: &PlanInput) -> Result<Plan, Refusal> {
         if input.host.cgroup.as_ref().is_some_and(|c| c.limit.is_some()) {
             advice.push("raise the cgroup limit (memory.max / systemd MemoryMax=) of the service".into());
         }
-        let mut numbers = vec![
-            ("available".to_owned(), available),
-            ("fixed host footprint".to_owned(), fixed_bytes),
-        ];
+        let mut numbers = vec![("available".to_owned(), available), ("fixed host footprint".to_owned(), fixed_bytes)];
         if kar_to_create > 0 {
             numbers.push(("sealed KAR memfd to create".to_owned(), kar_to_create));
         }
@@ -173,7 +179,11 @@ pub fn plan(input: &PlanInput) -> Result<Plan, Refusal> {
     if let Some(wish) = input.resident_complement {
         complement = wish.min(elastic);
         if complement < wish {
-            notes.push(format!("resident complement clamped from {} to {} (elastic memory)", gib(wish), gib(complement)));
+            notes.push(format!(
+                "resident complement clamped from {} to {} (elastic memory)",
+                gib(wish),
+                gib(complement)
+            ));
         }
         elastic -= complement;
     }

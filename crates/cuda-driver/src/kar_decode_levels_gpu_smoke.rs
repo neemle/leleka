@@ -54,9 +54,7 @@ struct Truth {
 fn truth(rng: &mut Rng, level: u32, group: u32, elements: usize) -> Truth {
     let groups = elements.div_ceil(group as usize);
     Truth {
-        codes: (0..elements)
-            .map(|_| (rng.next() % (1 << level)) as u32)
-            .collect(),
+        codes: (0..elements).map(|_| (rng.next() % (1 << level)) as u32).collect(),
         scales: (0..groups).map(|_| rng.finite_f16()).collect(),
         book: (0..1 << level).map(|_| rng.finite_f16()).collect(),
         group,
@@ -65,10 +63,7 @@ fn truth(rng: &mut Rng, level: u32, group: u32, elements: usize) -> Truth {
 impl Truth {
     fn expected(&self, start: usize, count: usize) -> Vec<f32> {
         (start..start + count)
-            .map(|p| {
-                f16_to_f32(self.book[self.codes[p] as usize])
-                    * f16_to_f32(self.scales[p / self.group as usize])
-            })
+            .map(|p| f16_to_f32(self.book[self.codes[p] as usize]) * f16_to_f32(self.scales[p / self.group as usize]))
             .collect()
     }
     /// Pack exactly the window the geometry describes, MSB plane first.
@@ -92,8 +87,7 @@ impl Truth {
                     let code = self.codes.get(p).copied().unwrap_or(0);
                     value |= ((code >> (level - 1 - plane)) & 1) << bit;
                 }
-                let at = g.planes_offset as usize
-                    + (plane as usize * g.plane_stride_words as usize + word) * 4;
+                let at = g.planes_offset as usize + (plane as usize * g.plane_stride_words as usize + word) * 4;
                 packet[at..at + 4].copy_from_slice(&value.to_le_bytes());
             }
         }
@@ -129,11 +123,7 @@ fn kar_levels_device_decode_matches_cpu_for_levels_2_to_5() {
             let g = DecodeGeometry::for_window(level, group, start as u64, count as u64).unwrap();
             let packet = t.packet(level, &g, start);
             let got = program.decode_to_host(&g, &packet).unwrap();
-            assert_eq!(
-                bits(&got),
-                bits(&t.expected(start, count)),
-                "L{level} g{group} {start}+{count}"
-            );
+            assert_eq!(bits(&got), bits(&t.expected(start, count)), "L{level} g{group} {start}+{count}");
             windows += 1;
         }
     }
@@ -146,17 +136,9 @@ fn kar_levels_device_decode_matches_cpu_for_levels_2_to_5() {
     let t = truth(&mut rng, level, 32, (columns * rows) as usize);
     let g = DecodeGeometry::for_window(level, 32, 0, u64::from(columns * rows)).unwrap();
     let packet = t.packet(level, &g, 0);
-    let m = MultiplyGeometry {
-        columns,
-        rows,
-        tokens,
-    };
-    let input: Vec<f32> = (0..columns * tokens)
-        .map(|i| ((i % 23) as f32 - 11.0) / 8.0)
-        .collect();
-    let got = program
-        .decode_multiply_to_host(&g, &m, &packet, &input)
-        .unwrap();
+    let m = MultiplyGeometry { columns, rows, tokens };
+    let input: Vec<f32> = (0..columns * tokens).map(|i| ((i % 23) as f32 - 11.0) / 8.0).collect();
+    let got = program.decode_multiply_to_host(&g, &m, &packet, &input).unwrap();
     let weights = t.expected(0, (columns * rows) as usize);
     let mut want = vec![0f32; (rows * tokens) as usize];
     for token in 0..tokens as usize {
@@ -166,8 +148,7 @@ fn kar_levels_device_decode_matches_cpu_for_levels_2_to_5() {
                 let mut sum = 0f32;
                 let mut c = lane;
                 while c < columns as usize {
-                    sum +=
-                        weights[row * columns as usize + c] * input[token * columns as usize + c];
+                    sum += weights[row * columns as usize + c] * input[token * columns as usize + c];
                     c += 256;
                 }
                 *slot = sum;
@@ -191,24 +172,15 @@ fn kar_levels_device_decode_matches_cpu_for_levels_2_to_5() {
     t.scales[1] = 0x7c00; // Inf scale used by elements 32..64
     let g = DecodeGeometry::for_window(level, 32, 0, 64).unwrap();
     let packet = t.packet(level, &g, 0);
-    assert_eq!(
-        program.decode_to_host(&g, &packet),
-        Err(KarDecodeError::DeviceStatus(STATUS_NONFINITE_INPUT))
-    );
+    assert_eq!(program.decode_to_host(&g, &packet), Err(KarDecodeError::DeviceStatus(STATUS_NONFINITE_INPUT)));
     // A corrupt window (words too few) is refused on the host before launch.
     let mut bad = g;
     bad.window_words -= 1;
-    assert!(matches!(
-        program.decode_to_host(&bad, &packet),
-        Err(KarDecodeError::Invalid(_))
-    ));
+    assert!(matches!(program.decode_to_host(&bad, &packet), Err(KarDecodeError::Invalid(_))));
     // The context is still healthy after the fail-closed paths.
     let ok = truth(&mut rng, level, 32, 64);
     let packet = ok.packet(level, &g, 0);
-    assert_eq!(
-        bits(&program.decode_to_host(&g, &packet).unwrap()),
-        bits(&ok.expected(0, 64))
-    );
+    assert_eq!(bits(&program.decode_to_host(&g, &packet).unwrap()), bits(&ok.expected(0, 64)));
     assert_eq!(ctx.allocated_bytes(), 0, "scratch is released");
     program.close().unwrap();
     ctx.close().unwrap();
@@ -232,61 +204,31 @@ fn kar_levels_expert_mlp_matches_cpu_within_tolerance() {
     let mut cpu_weights = Vec::new();
     let mut packets = Vec::new();
     let mut geometries = Vec::new();
-    for (level, count) in [
-        (l_gate, hidden * ff),
-        (l_up, hidden * ff),
-        (l_down, hidden * ff),
-    ] {
+    for (level, count) in [(l_gate, hidden * ff), (l_up, hidden * ff), (l_down, hidden * ff)] {
         let t = truth(&mut rng, level, 32, count as usize);
         let g = DecodeGeometry::for_window(level, 32, 0, u64::from(count)).unwrap();
         packets.push(t.packet(level, &g, 0));
         cpu_weights.push(t.expected(0, count as usize));
         geometries.push(g);
     }
-    let input: Vec<f32> = (0..hidden)
-        .map(|i| ((i % 13) as f32 - 6.0) / 16.0)
-        .collect();
+    let input: Vec<f32> = (0..hidden).map(|i| ((i % 13) as f32 - 6.0) / 16.0).collect();
     let shapes = [
-        MultiplyGeometry {
-            columns: hidden,
-            rows: ff,
-            tokens: 1,
-        },
-        MultiplyGeometry {
-            columns: hidden,
-            rows: ff,
-            tokens: 1,
-        },
-        MultiplyGeometry {
-            columns: ff,
-            rows: hidden,
-            tokens: 1,
-        },
+        MultiplyGeometry { columns: hidden, rows: ff, tokens: 1 },
+        MultiplyGeometry { columns: hidden, rows: ff, tokens: 1 },
+        MultiplyGeometry { columns: ff, rows: hidden, tokens: 1 },
     ];
-    let matrix = |i: usize| KarMatrix {
-        geometry: geometries[i],
-        shape: shapes[i],
-        packet: &packets[i],
-    };
-    let got = program
-        .expert_mlp_to_host(&matrix(0), &matrix(1), &matrix(2), &input)
-        .unwrap();
+    let matrix = |i: usize| KarMatrix { geometry: geometries[i], shape: shapes[i], packet: &packets[i] };
+    let got = program.expert_mlp_to_host(&matrix(0), &matrix(1), &matrix(2), &input).unwrap();
     // f64 reference of silu(gate x) * (up x), then down; tolerance is relative
     // to the L1 mass of each output (binary32 sums plus device expf), a sanity
     // bound and not a bit claim.
     let matvec = |w: &[f32], x: &[f64], cols: usize| -> Vec<f64> {
-        w.chunks(cols)
-            .map(|row| row.iter().zip(x).map(|(a, b)| f64::from(*a) * b).sum())
-            .collect()
+        w.chunks(cols).map(|row| row.iter().zip(x).map(|(a, b)| f64::from(*a) * b).sum()).collect()
     };
     let x: Vec<f64> = input.iter().map(|v| f64::from(*v)).collect();
     let g = matvec(&cpu_weights[0], &x, hidden as usize);
     let u = matvec(&cpu_weights[1], &x, hidden as usize);
-    let act: Vec<f64> = g
-        .iter()
-        .zip(&u)
-        .map(|(g, u)| g / (1.0 + (-g).exp()) * u)
-        .collect();
+    let act: Vec<f64> = g.iter().zip(&u).map(|(g, u)| g / (1.0 + (-g).exp()) * u).collect();
     let want = matvec(&cpu_weights[2], &act, ff as usize);
     for (row, (a, b)) in got.iter().zip(&want).enumerate() {
         let mass: f64 = cpu_weights[2][row * ff as usize..(row + 1) * ff as usize]
@@ -294,10 +236,7 @@ fn kar_levels_expert_mlp_matches_cpu_within_tolerance() {
             .zip(&act)
             .map(|(w, v)| (f64::from(*w) * v).abs())
             .sum();
-        assert!(
-            (f64::from(*a) - b).abs() <= mass * 1e-4 + 1e-6,
-            "row {row}: {a} vs {b}"
-        );
+        assert!((f64::from(*a) - b).abs() <= mass * 1e-4 + 1e-6, "row {row}: {a} vs {b}");
     }
     assert_eq!(ctx.allocated_bytes(), 0, "scratch is released");
     println!("KAR_LEVELS expert_mlp rows={hidden} ff={ff} levels=3/4/2 tolerance=1e-4_L1");

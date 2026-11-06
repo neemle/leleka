@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// `split_group_tail` with a say in which misses may take the PCIe share: only an expert `pcie_ok` accepts is staged, the share
 /// is still `nmiss * pcie_num >> 8` of ALL the misses but capped by the number that are eligible, and it is the last eligible
 /// misses in routing order. `|_| true` is the unrestricted split. The pageable file-mapped bank uses it to keep PCIe to experts
@@ -56,7 +55,10 @@ pub(in crate::qwen_forward) fn split_group_pcie(
     }
     let mut m = if pcie_num > 0 { (nmiss * pcie_num as usize) >> 8 } else { 0 };
     // the misses that may be staged (all of them unless the caller restricts the share)
-    let eligible = distinct.iter().filter(|&&i0| !skip[i0] && valid(ids[i0]) && resident(ids[i0] as u32).is_none() && pcie_ok(ids[i0] as u32)).count();
+    let eligible = distinct
+        .iter()
+        .filter(|&&i0| !skip[i0] && valid(ids[i0]) && resident(ids[i0] as u32).is_none() && pcie_ok(ids[i0] as u32))
+        .count();
     m = m.min(eligible);
     let mut eligible_rank = 0usize;
     let mut kinds = vec![-1i8; n];
@@ -77,7 +79,10 @@ pub(in crate::qwen_forward) fn split_group_pcie(
                 }
                 None => {
                     if pcie_ok(e as u32) {
-                        if eligible_rank >= eligible - m && pcie_groups.len() < staging && pcie_groups.len() < ORIGINAL_VERIFY_MAX_PCIE_FETCHES {
+                        if eligible_rank >= eligible - m
+                            && pcie_groups.len() < staging
+                            && pcie_groups.len() < ORIGINAL_VERIFY_MAX_PCIE_FETCHES
+                        {
                             kind = 1;
                         }
                         eligible_rank += 1;
@@ -143,7 +148,11 @@ pub(super) fn adapt_decay(raw: Option<&str>) -> (f32, Option<String>) {
 /// least twice (most first) against the resident ones (least first), pairwise while
 /// `cand >= vict + 1.5`; all layers' swaps by gain, the best `max_swaps`. Ties keep ascending expert / layer
 /// order (`std::sort` leaves tie order unspecified).
-pub(in crate::qwen_forward) fn choose_swaps(usage: &[f32], resident: impl Fn(usize, usize) -> bool, max_swaps: usize) -> Vec<Swap> {
+pub(in crate::qwen_forward) fn choose_swaps(
+    usage: &[f32],
+    resident: impl Fn(usize, usize) -> bool,
+    max_swaps: usize,
+) -> Vec<Swap> {
     let (min_count, margin, _) = adapt_tuning();
     let mut swaps = Vec::new();
     if usage.len() != LAYERS * EXPERTS {
@@ -191,7 +200,11 @@ pub(in crate::qwen_forward) fn choose_swaps(usage: &[f32], resident: impl Fn(usi
 
 /// The earlier implementation (full sorts), kept to prove the faster one picks exactly the same swaps in the same order.
 #[cfg(test)]
-pub(super) fn choose_swaps_reference(usage: &[f32], resident: impl Fn(usize, usize) -> bool, max_swaps: usize) -> Vec<Swap> {
+pub(super) fn choose_swaps_reference(
+    usage: &[f32],
+    resident: impl Fn(usize, usize) -> bool,
+    max_swaps: usize,
+) -> Vec<Swap> {
     let (min_count, margin, _) = adapt_tuning();
     let mut swaps = Vec::new();
     if usage.len() != LAYERS * EXPERTS {
@@ -229,7 +242,11 @@ pub(super) fn choose_swaps_reference(usage: &[f32], resident: impl Fn(usize, usi
 impl ResidencyStats {
     pub(crate) fn describe(&self) -> String {
         let all = (self.vram_entries + self.pcie_entries + self.cpu_entries).max(1) as f64;
-        let tail = if self.tail_entries > 0 { format!(", route tail skip {} entries / {} experts", self.tail_entries, self.tail_experts) } else { String::new() };
+        let tail = if self.tail_entries > 0 {
+            format!(", route tail skip {} entries / {} experts", self.tail_entries, self.tail_experts)
+        } else {
+            String::new()
+        };
         format!(
             "expert tier: {} layer groups, entries vram {} ({:.1}%) pcie {} ({:.1}%) cpu {} ({:.1}%), {} adaptations, {} swaps{}",
             self.groups,

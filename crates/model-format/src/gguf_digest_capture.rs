@@ -7,9 +7,7 @@ pub(crate) fn open_expert_capture(
     expected_digest: &str,
     retained_kar: Option<&File>,
 ) -> Result<(VerifiedGgufFile, ProvisionalExpertSource)> {
-    open_with_capture(path, expected_digest, |index| {
-        ProvisionalExpertSource::prepare(index, retained_kar)
-    })
+    open_with_capture(path, expected_digest, |index| ProvisionalExpertSource::prepare(index, retained_kar))
 }
 
 fn open_with_capture(
@@ -52,12 +50,7 @@ fn open_with_capture(
     if file.metadata()?.len() != size {
         return Err("GGUF source size changed during indexing".into());
     }
-    let mut verified = VerifiedGgufFile {
-        file,
-        index,
-        artifact_sha256: actual_digest,
-        resident_source_id: None,
-    };
+    let mut verified = VerifiedGgufFile { file, index, artifact_sha256: actual_digest, resident_source_id: None };
     capture.bind_verified(&mut verified);
     Ok((verified, capture))
 }
@@ -134,29 +127,16 @@ fn read_provisional_index(file: &mut File, size: u64, strict: bool) -> Result<Te
         let kind = cursor.u32()?;
         let offset = cursor.u64()?;
         *types.entry(kind).or_insert(0) += 1;
-        tensor_index.push(TensorInfo {
-            name,
-            dimensions: shape,
-            kind,
-            offset,
-            bytes: 0,
-        });
+        tensor_index.push(TensorInfo { name, dimensions: shape, kind, offset, bytes: 0 });
     }
     let header_end = cursor.position()?;
-    let data_start = header_end
-        .checked_add(alignment - 1)
-        .ok_or("GGUF header offset overflow")?
-        / alignment
-        * alignment;
+    let data_start =
+        header_end.checked_add(alignment - 1).ok_or("GGUF header offset overflow")? / alignment * alignment;
     if data_start > size {
         return Err("GGUF data section is truncated".into());
     }
     for tensor in &tensor_index {
-        if tensor.offset % alignment != 0
-            || data_start
-                .checked_add(tensor.offset)
-                .is_none_or(|start| start >= size)
-        {
+        if tensor.offset % alignment != 0 || data_start.checked_add(tensor.offset).is_none_or(|start| start >= size) {
             return Err("GGUF tensor offset is out of bounds or unaligned".into());
         }
     }
@@ -171,8 +151,8 @@ fn read_provisional_index(file: &mut File, size: u64, strict: bool) -> Result<Te
         }
         for (at, &index) in positions.iter().enumerate() {
             let tensor = &tensor_index[index];
-            let (block_elements, block_bytes) = block_geometry(tensor.kind)
-                .ok_or_else(|| format!("unsupported GGUF tensor type {}", tensor.kind))?;
+            let (block_elements, block_bytes) =
+                block_geometry(tensor.kind).ok_or_else(|| format!("unsupported GGUF tensor type {}", tensor.kind))?;
             let elements = tensor
                 .dimensions
                 .iter()
@@ -185,20 +165,10 @@ fn read_provisional_index(file: &mut File, size: u64, strict: bool) -> Result<Te
                 .checked_div(block_elements)
                 .and_then(|blocks| blocks.checked_mul(block_bytes))
                 .ok_or("GGUF tensor byte count overflow")?;
-            let end = tensor
-                .offset
-                .checked_add(bytes)
-                .ok_or("GGUF tensor end overflow")?;
-            let next = positions
-                .get(at + 1)
-                .map(|&next| tensor_index[next].offset)
-                .unwrap_or(size - data_start);
+            let end = tensor.offset.checked_add(bytes).ok_or("GGUF tensor end overflow")?;
+            let next = positions.get(at + 1).map(|&next| tensor_index[next].offset).unwrap_or(size - data_start);
             if end > next || next - end >= alignment {
-                return Err(format!(
-                    "{}: tensor bytes overlap or have an invalid gap",
-                    tensor.name
-                )
-                .into());
+                return Err(format!("{}: tensor bytes overlap or have an invalid gap", tensor.name).into());
             }
             tensor_index[index].bytes = bytes;
         }
@@ -219,10 +189,7 @@ fn read_provisional_index(file: &mut File, size: u64, strict: bool) -> Result<Te
         file_size: size,
         types,
     };
-    Ok(TensorIndex {
-        summary,
-        tensors: tensor_index,
-    })
+    Ok(TensorIndex { summary, tensors: tensor_index })
 }
 
 #[cfg(test)]
@@ -236,7 +203,5 @@ pub(crate) fn open_incremental_expert_capture(
     expected_digest: &str,
     retained_kar: Option<&File>,
 ) -> Result<(VerifiedGgufFile, ProvisionalExpertSource)> {
-    open_with_capture(path, expected_digest, |index| {
-        ProvisionalExpertSource::prepare_incremental(index, retained_kar)
-    })
+    open_with_capture(path, expected_digest, |index| ProvisionalExpertSource::prepare_incremental(index, retained_kar))
 }

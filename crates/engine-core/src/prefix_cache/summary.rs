@@ -75,21 +75,11 @@ pub fn hex(h: u64) -> String {
 }
 
 impl PrefixSummary {
-    pub fn build<N: ByteSize, B: ByteSize>(
-        store: &PrefixStore<N, B>,
-        namespace: u64,
-        max_heads: usize,
-    ) -> Self {
+    pub fn build<N: ByteSize, B: ByteSize>(store: &PrefixStore<N, B>, namespace: u64, max_heads: usize) -> Self {
         let all = store.heads_by_value();
         let truncated = all.len() > max_heads;
-        let heads = all
-            .into_iter()
-            .take(max_heads)
-            .map(|(h, tokens)| Head {
-                h: hex(h),
-                tokens: tokens as u32,
-            })
-            .collect();
+        let heads =
+            all.into_iter().take(max_heads).map(|(h, tokens)| Head { h: hex(h), tokens: tokens as u32 }).collect();
         Self {
             version: SUMMARY_VERSION,
             chain_version: CHAIN_VERSION,
@@ -108,16 +98,8 @@ impl PrefixSummary {
     /// Tokens of the longest cached prefix of a prompt whose chain values (one per full block) are `chain`;
     /// 0 when none of its heads is here.
     pub fn match_tokens(&self, chain: &[u64]) -> u32 {
-        let known: HashMap<&str, u32> = self
-            .heads
-            .iter()
-            .map(|h| (h.h.as_str(), h.tokens))
-            .collect();
-        chain
-            .iter()
-            .rev()
-            .find_map(|h| known.get(hex(*h).as_str()).copied())
-            .unwrap_or(0)
+        let known: HashMap<&str, u32> = self.heads.iter().map(|h| (h.h.as_str(), h.tokens)).collect();
+        chain.iter().rev().find_map(|h| known.get(hex(*h).as_str()).copied()).unwrap_or(0)
     }
 }
 
@@ -152,9 +134,7 @@ mod tests {
         });
         let tokens: Vec<i32> = (0..48).collect();
         for k in [2usize, 6] {
-            let Consider::Admit(c) = s.consider(&tokens[..k * 8], true, 10, 5) else {
-                panic!()
-            };
+            let Consider::Admit(c) = s.consider(&tokens[..k * 8], true, 10, 5) else { panic!() };
             let blocks = c.missing.iter().map(|j| (*j, P(5))).collect();
             s.commit(c, &tokens[..k * 8], P(10), blocks).unwrap();
         }
@@ -165,25 +145,13 @@ mod tests {
     fn a_router_matches_a_prompt_against_the_heads_with_the_same_chain() {
         let (store, tokens) = filled();
         let summary = PrefixSummary::build(&store, 0xabc, 64);
-        assert_eq!(
-            (
-                summary.version,
-                summary.block_tokens,
-                summary.nodes,
-                summary.blocks
-            ),
-            (1, 8, 2, 6)
-        );
+        assert_eq!((summary.version, summary.block_tokens, summary.nodes, summary.blocks), (1, 8, 2, 6));
         assert_eq!(summary.namespace, "0000000000000abc");
         assert!(!summary.truncated);
         // the router hashes its own prompt: it shares 3 blocks, then diverges
         let mut prompt = tokens.clone();
         prompt[30] = -5;
-        assert_eq!(
-            summary.match_tokens(&chain(&prompt, 8)),
-            16,
-            "the node at 2 blocks is the deepest prefix"
-        );
+        assert_eq!(summary.match_tokens(&chain(&prompt, 8)), 16, "the node at 2 blocks is the deepest prefix");
         assert_eq!(summary.match_tokens(&chain(&tokens, 8)), 48);
         assert_eq!(summary.match_tokens(&chain(&tokens[..40], 8)), 16);
         assert_eq!(summary.match_tokens(&chain(&[9; 64], 8)), 0);
@@ -201,18 +169,8 @@ mod tests {
         let text = serde_json::to_string(&summary).unwrap();
         let back: PrefixSummary = serde_json::from_str(&text).unwrap();
         assert_eq!(back, summary);
-        assert!(
-            text.contains("\"namespace\":\"0000000000000007\""),
-            "{text}"
-        );
-        let m = PrefixMatch {
-            namespace: summary.namespace.clone(),
-            block_tokens: 8,
-            cached_tokens: 48,
-        };
-        assert_eq!(
-            serde_json::from_str::<PrefixMatch>(&serde_json::to_string(&m).unwrap()).unwrap(),
-            m
-        );
+        assert!(text.contains("\"namespace\":\"0000000000000007\""), "{text}");
+        let m = PrefixMatch { namespace: summary.namespace.clone(), block_tokens: 8, cached_tokens: 48 };
+        assert_eq!(serde_json::from_str::<PrefixMatch>(&serde_json::to_string(&m).unwrap()).unwrap(), m);
     }
 }

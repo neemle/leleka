@@ -6,9 +6,7 @@ use super::*;
 impl Qwen4ExpArtifact {
     /// Explicit fresh-owner load; called before publishing a selected binding.
     /// No tensor finite admission is performed on unused expert banks.
-    pub fn load_resident_expert_source(
-        &mut self,
-    ) -> Result<ResidentExpertSourceReport, ResidentExpertSourceError> {
+    pub fn load_resident_expert_source(&mut self) -> Result<ResidentExpertSourceReport, ResidentExpertSourceError> {
         if self.resident_experts.is_some() {
             return Err(ResidentExpertSourceError::AlreadyEnabled);
         }
@@ -16,12 +14,9 @@ impl Qwen4ExpArtifact {
             return Err(ResidentExpertSourceError::Geometry);
         }
         let mut plan = Vec::new();
-        plan.try_reserve_exact(BANKS)
-            .map_err(|_| ResidentExpertSourceError::Allocation)?;
+        plan.try_reserve_exact(BANKS).map_err(|_| ResidentExpertSourceError::Allocation)?;
         let mut banks = Vec::new();
-        banks
-            .try_reserve_exact(BANKS)
-            .map_err(|_| ResidentExpertSourceError::Allocation)?;
+        banks.try_reserve_exact(BANKS).map_err(|_| ResidentExpertSourceError::Allocation)?;
         let metadata = plan
             .capacity()
             .checked_mul(size_of::<BankDescriptor>())
@@ -31,26 +26,15 @@ impl Qwen4ExpArtifact {
             .ok_or(ResidentExpertSourceError::Geometry)?;
         let mut source_bytes = 0usize;
         for layer in 0..48 {
-            for role in [
-                LayerRole::FfnGateExperts,
-                LayerRole::FfnUpExperts,
-                LayerRole::FfnDownExperts,
-            ] {
+            for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
                 let role = TensorRole::Layer { layer, role };
-                let tensor = self
-                    .roles
-                    .get(&role)
-                    .ok_or(ResidentExpertSourceError::Geometry)?;
+                let tensor = self.roles.get(&role).ok_or(ResidentExpertSourceError::Geometry)?;
                 let descriptor = checked_descriptor(role, tensor)?;
-                source_bytes = source_bytes
-                    .checked_add(descriptor.bytes)
-                    .ok_or(ResidentExpertSourceError::Geometry)?;
+                source_bytes = source_bytes.checked_add(descriptor.bytes).ok_or(ResidentExpertSourceError::Geometry)?;
                 plan.push(descriptor);
             }
         }
-        let planned = source_bytes
-            .checked_add(metadata)
-            .ok_or(ResidentExpertSourceError::Geometry)?;
+        let planned = source_bytes.checked_add(metadata).ok_or(ResidentExpertSourceError::Geometry)?;
         let observed = memory_available()?;
         admit(planned, observed)?;
         let mut charged = metadata;
@@ -59,33 +43,25 @@ impl Qwen4ExpArtifact {
             // The current snapshot reflects already initialized bank pages too.
             admit(remaining, memory_available()?)?;
             let ceiling = usize::try_from(
-                SOURCE_CAP
-                    .checked_sub(charged as u64)
-                    .ok_or(ResidentExpertSourceError::MemoryAdmission)?,
+                SOURCE_CAP.checked_sub(charged as u64).ok_or(ResidentExpertSourceError::MemoryAdmission)?,
             )
             .map_err(|_| ResidentExpertSourceError::MemoryAdmission)?;
-            let tensor = self.shards[0]
-                .load_resident_tensor(descriptor.tensor_number, ceiling)
-                .map_err(|error| match error {
-                    gguf::ResidentLoadError::Allocation => ResidentExpertSourceError::Allocation,
-                    gguf::ResidentLoadError::Budget => ResidentExpertSourceError::MemoryAdmission,
-                    gguf::ResidentLoadError::Source(error) => {
-                        ResidentExpertSourceError::Read(BindingError::Io(error))
-                    }
-                })?;
-            charged = charged
-                .checked_add(tensor.charged_bytes())
-                .ok_or(ResidentExpertSourceError::MemoryAdmission)?;
+            let tensor =
+                self.shards[0].load_resident_tensor(descriptor.tensor_number, ceiling).map_err(
+                    |error| match error {
+                        gguf::ResidentLoadError::Allocation => ResidentExpertSourceError::Allocation,
+                        gguf::ResidentLoadError::Budget => ResidentExpertSourceError::MemoryAdmission,
+                        gguf::ResidentLoadError::Source(error) => {
+                            ResidentExpertSourceError::Read(BindingError::Io(error))
+                        }
+                    },
+                )?;
+            charged = charged.checked_add(tensor.charged_bytes()).ok_or(ResidentExpertSourceError::MemoryAdmission)?;
             if charged as u64 > SOURCE_CAP {
                 return Err(ResidentExpertSourceError::MemoryAdmission);
             }
-            remaining = remaining
-                .checked_sub(descriptor.bytes)
-                .ok_or(ResidentExpertSourceError::Geometry)?;
-            banks.push(Bank {
-                descriptor,
-                tensor: tensor.into_retained(),
-            });
+            remaining = remaining.checked_sub(descriptor.bytes).ok_or(ResidentExpertSourceError::Geometry)?;
+            banks.push(Bank { descriptor, tensor: tensor.into_retained() });
         }
         // Bank publication itself retains the same current-source refusal.
         let last = banks.last().ok_or(ResidentExpertSourceError::Geometry)?;
@@ -126,9 +102,7 @@ impl Qwen4ExpArtifact {
     /// experts that are used and can give the memory back. The bytes are the verified file's, so every consumer
     /// sees exactly what the resident copy would hold. No `MemAvailable` admission: the mapping commits no RAM.
     #[cfg(any(target_os = "linux", windows))]
-    pub fn load_mapped_expert_source(
-        &mut self,
-    ) -> Result<ResidentExpertSourceReport, ResidentExpertSourceError> {
+    pub fn load_mapped_expert_source(&mut self) -> Result<ResidentExpertSourceReport, ResidentExpertSourceError> {
         if self.resident_experts.is_some() {
             return Err(ResidentExpertSourceError::AlreadyEnabled);
         }
@@ -136,31 +110,19 @@ impl Qwen4ExpArtifact {
             return Err(ResidentExpertSourceError::Geometry);
         }
         let mut banks = Vec::new();
-        banks
-            .try_reserve_exact(BANKS)
-            .map_err(|_| ResidentExpertSourceError::Allocation)?;
+        banks.try_reserve_exact(BANKS).map_err(|_| ResidentExpertSourceError::Allocation)?;
         let mut source_bytes = 0usize;
         for layer in 0..48 {
-            for role in [
-                LayerRole::FfnGateExperts,
-                LayerRole::FfnUpExperts,
-                LayerRole::FfnDownExperts,
-            ] {
+            for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
                 let role = TensorRole::Layer { layer, role };
-                let tensor = self
-                    .roles
-                    .get(&role)
-                    .ok_or(ResidentExpertSourceError::Geometry)?;
+                let tensor = self.roles.get(&role).ok_or(ResidentExpertSourceError::Geometry)?;
                 let descriptor = checked_descriptor(role, tensor)?;
-                source_bytes = source_bytes
-                    .checked_add(descriptor.bytes)
-                    .ok_or(ResidentExpertSourceError::Geometry)?;
+                source_bytes = source_bytes.checked_add(descriptor.bytes).ok_or(ResidentExpertSourceError::Geometry)?;
                 if source_bytes as u64 > SOURCE_CAP {
                     return Err(ResidentExpertSourceError::MemoryAdmission);
                 }
-                let mapped = self.shards[0]
-                    .map_resident_tensor(descriptor.tensor_number)
-                    .map_err(|error| match error {
+                let mapped =
+                    self.shards[0].map_resident_tensor(descriptor.tensor_number).map_err(|error| match error {
                         gguf::ResidentLoadError::Allocation => ResidentExpertSourceError::Allocation,
                         gguf::ResidentLoadError::Budget => ResidentExpertSourceError::MemoryAdmission,
                         gguf::ResidentLoadError::Source(error) => {
@@ -170,10 +132,7 @@ impl Qwen4ExpArtifact {
                 if mapped.len() != descriptor.bytes {
                     return Err(ResidentExpertSourceError::Geometry);
                 }
-                banks.push(Bank {
-                    descriptor,
-                    tensor: mapped.into_retained(),
-                });
+                banks.push(Bank { descriptor, tensor: mapped.into_retained() });
             }
         }
         if banks.len() != BANKS {
@@ -217,9 +176,7 @@ impl ResidentExpertBankLease {
     }
     pub fn retention_metadata_bytes(&self) -> usize {
         // Complete lease was minted only after this checked closed bound.
-        BANKS * gguf::ResidentTensor::retention_metadata_bytes()
-            + size_of::<Vec<Bank>>()
-            + 2 * size_of::<usize>()
+        BANKS * gguf::ResidentTensor::retention_metadata_bytes() + size_of::<Vec<Bank>>() + 2 * size_of::<usize>()
     }
 }
 impl ResidentExpertBankMember {
@@ -245,8 +202,6 @@ impl ResidentExpertBankMember {
         slot(self.descriptor.role)
             .ok()
             .and_then(|n| lease.banks.get(n))
-            .is_some_and(|bank| {
-                bank.descriptor == self.descriptor && Rc::ptr_eq(&bank.tensor, &self.tensor)
-            })
+            .is_some_and(|bank| bank.descriptor == self.descriptor && Rc::ptr_eq(&bank.tensor, &self.tensor))
     }
 }

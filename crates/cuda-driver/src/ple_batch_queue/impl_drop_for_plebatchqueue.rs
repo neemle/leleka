@@ -11,37 +11,21 @@ impl Drop for PleBatchQueue<'_> {
 impl Command {
     pub(super) fn launch(&mut self, blas: &Blas, pack: &KernelModule, module: &KernelModule) -> Result<()> {
         match self {
-            Self::Kernel {
-                index,
-                grid,
-                block,
-                args,
-            } => {
+            Self::Kernel { index, grid, block, args } => {
                 if *index == 0 {
                     pack.launch(0, *grid, *block, blas.stream(), args)
                 } else {
                     module.launch(*index - 1, *grid, *block, blas.stream(), args)
                 }
             }
-            Self::Gemm {
-                input,
-                weight,
-                output,
-                rows,
-                n,
-                alpha,
-                beta,
-            } => blas.gemm_bf16(*input, *weight, *output, *rows, *n, 2560, alpha, beta),
+            Self::Gemm { input, weight, output, rows, n, alpha, beta } => {
+                blas.gemm_bf16(*input, *weight, *output, *rows, *n, 2560, alpha, beta)
+            }
         }
     }
 }
 pub(super) fn push(commands: &mut Vec<Command>, index: usize, grid: u32, block: u32, args: Vec<A>) {
-    commands.push(Command::Kernel {
-        index,
-        grid,
-        block,
-        args: Box::new(KernelArguments::new(args)),
-    });
+    commands.push(Command::Kernel { index, grid, block, args: Box::new(KernelArguments::new(args)) });
 }
 pub(super) fn scan(
     commands: &mut Vec<Command>,
@@ -56,19 +40,12 @@ pub(super) fn scan(
         7,
         (words as u32 * rows as u32).div_ceil(256),
         256,
-        vec![
-            A::Address(data),
-            A::Address(status),
-            A::I32(words),
-            A::I32(rows),
-            A::I32(role),
-        ],
+        vec![A::Address(data), A::Address(status), A::I32(words), A::I32(rows), A::I32(role)],
     );
 }
 pub(super) fn staging(count: usize) -> Result<Vec<u8>> {
     let mut v = Vec::new();
-    v.try_reserve_exact(count)
-        .map_err(|_| Error::HostAllocation)?;
+    v.try_reserve_exact(count).map_err(|_| Error::HostAllocation)?;
     v.resize(count, 0);
     Ok(v)
 }
@@ -81,8 +58,7 @@ pub(super) fn float_staging(values: &[f32]) -> Result<Vec<u8>> {
 }
 pub(super) fn float_owner(words: usize) -> Result<Vec<f32>> {
     let mut v = Vec::new();
-    v.try_reserve_exact(words)
-        .map_err(|_| Error::HostAllocation)?;
+    v.try_reserve_exact(words).map_err(|_| Error::HostAllocation)?;
     v.resize(words, 0.0);
     Ok(v)
 }

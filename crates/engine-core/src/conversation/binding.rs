@@ -8,8 +8,8 @@ use super::cache::{ConversationCheckpoint, ConversationKvReuse, SavedConversatio
 use super::manager::SessionEngine;
 use super::model::{ConvError, ConvResult, ModelGeometry, QsaDesc, SessionSpec, StateMemory};
 use super::snapshot::{
-    ConversationView, RestoreOutcome, snapshot_bytes, snapshot_capture_bytes, snapshot_restore,
-    snapshot_save, snapshot_validate,
+    ConversationView, RestoreOutcome, snapshot_bytes, snapshot_capture_bytes, snapshot_restore, snapshot_save,
+    snapshot_validate,
 };
 use super::state::{checkpoint_restore, checkpoint_save};
 
@@ -57,15 +57,7 @@ impl<D: SessionDevice> SessionEngine for DeviceEngine<'_, D> {
         reuse: ConversationKvReuse,
         reused_bytes: &mut usize,
     ) -> ConvResult<SavedConversation> {
-        snapshot_save(
-            view,
-            self.session,
-            self.geometry,
-            self.draft,
-            self.device,
-            reuse,
-            Some(reused_bytes),
-        )
+        snapshot_save(view, self.session, self.geometry, self.draft, self.device, reuse, Some(reused_bytes))
     }
 
     fn snapshot_validate(&mut self, image: &SavedConversation) -> ConvResult<()> {
@@ -85,21 +77,15 @@ impl<D: SessionDevice> SessionEngine for DeviceEngine<'_, D> {
     }
 
     fn synchronize(&mut self) -> ConvResult<()> {
-        self.device
-            .synchronize()
-            .map_err(|message| device_error("conversation snapshot synchronize", message))
+        self.device.synchronize().map_err(|message| device_error("conversation snapshot synchronize", message))
     }
 
     fn zero_session(&mut self) -> ConvResult<()> {
-        self.device
-            .zero_session()
-            .map_err(|message| device_error("zeroing the session", message))
+        self.device.zero_session().map_err(|message| device_error("zeroing the session", message))
     }
 
     fn restore_draft(&mut self, resume: usize) -> ConvResult<()> {
-        self.device
-            .restore_draft(resume)
-            .map_err(|message| device_error("restoring the draft ring", message))
+        self.device.restore_draft(resume).map_err(|message| device_error("restoring the draft ring", message))
     }
 
     fn set_steering(&mut self, enabled: bool) {

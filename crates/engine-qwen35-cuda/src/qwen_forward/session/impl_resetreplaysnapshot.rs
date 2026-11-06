@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl ResetReplaySnapshot {
     pub(crate) fn has_prefix(&self, next_position: u64, predecessors: [i32; 2]) -> bool {
@@ -24,24 +23,16 @@ impl ResetReplaySnapshot {
             && self.gdn_layers == other.gdn_layers
             && self.qsa_layers == other.qsa_layers
             && ple_equal
-            && self
-                .gdn
-                .iter()
-                .zip(other.gdn.iter())
-                .all(|(a, b)| match (a, b) {
-                    (None, None) => true,
-                    (Some(a), Some(b)) => a.test_reset_replay_numeric_eq(b),
-                    _ => false,
-                })
-            && self
-                .qsa
-                .iter()
-                .zip(other.qsa.iter())
-                .all(|(a, b)| match (a, b) {
-                    (None, None) => true,
-                    (Some(a), Some(b)) => a.test_reset_replay_numeric_eq(b),
-                    _ => false,
-                })
+            && self.gdn.iter().zip(other.gdn.iter()).all(|(a, b)| match (a, b) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a.test_reset_replay_numeric_eq(b),
+                _ => false,
+            })
+            && self.qsa.iter().zip(other.qsa.iter()).all(|(a, b)| match (a, b) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a.test_reset_replay_numeric_eq(b),
+                _ => false,
+            })
     }
 
     // Charge complete arrays even where immutable pages are physically shared.
@@ -62,23 +53,14 @@ impl ResetReplaySnapshot {
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl QwenSession<'_> {
-    pub(in super::super) fn oracle_capture_committed(
-        &self,
-        binding: &ModelBinding,
-        position: u64,
-    ) -> Result<()> {
+    pub(in super::super) fn oracle_capture_committed(&self, binding: &ModelBinding, position: u64) -> Result<()> {
         let s = self.test_reset_replay_snapshot(binding)?;
         let prior = if position == 0 { [-1, 0] } else { [0, 1] };
-        if position > 1
-            || !s.has_prefix(position + 1, prior)
-            || s.layer_count != 48
-            || !s.ple_required
-        {
+        if position > 1 || !s.has_prefix(position + 1, prior) || s.layer_count != 48 || !s.ple_required {
             return Err(Error::IdentityMismatch);
         }
         let mut gdn = Vec::new();
-        gdn.try_reserve_exact(36 * (786432 + 30720))
-            .map_err(|_| Error::InputAllocation)?;
+        gdn.try_reserve_exact(36 * (786432 + 30720)).map_err(|_| Error::InputAllocation)?;
         let mut tails = Vec::new();
         let mut dead = Vec::new();
         let mut blocks = Vec::new();
@@ -119,10 +101,7 @@ impl QwenSession<'_> {
         super::super::oracle_capture::file_f32("gdn_recurrence_conv.f32", &gdn)?;
         super::super::oracle_capture::file_f32(
             "ple_history.f32",
-            s.ple
-                .as_ref()
-                .ok_or(Error::IdentityMismatch)?
-                .oracle_history(),
+            s.ple.as_ref().ok_or(Error::IdentityMismatch)?.oracle_history(),
         )?;
         super::super::oracle_capture::file_f32("qsa_tail.f32", &tails)?;
         super::super::oracle_capture::file_f32("qsa_dead.f32", &dead)?;
@@ -131,24 +110,15 @@ impl QwenSession<'_> {
         let tokens: [i32; 2] = [0, 1];
         super::super::oracle_capture::file_bytes(
             "tokens.i32",
-            &tokens[..(position + 1) as usize]
-                .iter()
-                .flat_map(|x| x.to_le_bytes())
-                .collect::<Vec<_>>(),
+            &tokens[..(position + 1) as usize].iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(),
         )?;
         super::super::oracle_capture::file_bytes(
             "ple_prev.i32",
-            &s.predecessors
-                .iter()
-                .flat_map(|x| x.to_le_bytes())
-                .collect::<Vec<_>>(),
+            &s.predecessors.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(),
         )?;
         Ok(())
     }
-    pub(crate) fn test_reset_replay_snapshot(
-        &self,
-        binding: &ModelBinding,
-    ) -> Result<ResetReplaySnapshot> {
+    pub(crate) fn test_reset_replay_snapshot(&self, binding: &ModelBinding) -> Result<ResetReplaySnapshot> {
         if self.owner_thread != std::thread::current().id()
             || !self.binding.matches(&binding.identity())
             || self.layer_count != binding.layer_count()
@@ -158,10 +128,8 @@ impl QwenSession<'_> {
         if self.cuda_failed {
             return Err(Error::CudaExecution);
         }
-        let position = Position::new(
-            self.next_position,
-            Dimension::new(u64::from(binding.input_constants().context_length()))?,
-        )?;
+        let position =
+            Position::new(self.next_position, Dimension::new(u64::from(binding.input_constants().context_length()))?)?;
         let layers = Dimension::new(u64::from(self.layer_count))?;
         match &self.ple_state {
             Some(state) if self.ple_required && self.next_position > 0 => {
@@ -173,24 +141,14 @@ impl QwenSession<'_> {
         for index in 0..STATE_CAPACITY {
             match &self.gdn_states[index] {
                 Some(state) if self.gdn_layers[index] && self.next_position > 0 => {
-                    state.validate(
-                        &self.binding,
-                        &self.gdn_owner,
-                        LayerId::new(index as u64, layers)?,
-                        position,
-                    )?;
+                    state.validate(&self.binding, &self.gdn_owner, LayerId::new(index as u64, layers)?, position)?;
                 }
                 None if self.next_position == 0 || !self.gdn_layers[index] => {}
                 _ => return Err(Error::IdentityMismatch),
             }
             match &self.qsa_states[index] {
                 Some(state) if self.qsa_layers[index] && self.next_position > 0 => {
-                    state.validate(
-                        &self.binding,
-                        &self.qsa_owner,
-                        LayerId::new(index as u64, layers)?,
-                        position,
-                    )?;
+                    state.validate(&self.binding, &self.qsa_owner, LayerId::new(index as u64, layers)?, position)?;
                 }
                 None if self.next_position == 0 || !self.qsa_layers[index] => {}
                 _ => return Err(Error::IdentityMismatch),

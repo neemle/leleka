@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Pools {
     pub(super) fn new(g: &ModelGeometry, format: i32) -> Self {
         let mut st = QsaDesc {
@@ -15,17 +14,9 @@ impl Pools {
             kv_q4: format == 2,
             ..Default::default()
         };
-        let per = if format == 2 {
-            q4_per_head(g)
-        } else {
-            g.head_dim as usize * if format == 1 { 1 } else { 2 }
-        };
+        let per = if format == 2 { q4_per_head(g) } else { g.head_dim as usize * if format == 1 { 1 } else { 2 } };
         let mut data = vec![vec![0xa5u8; 96 * g.n_head_kv as usize * per]; 2];
-        let scale = if format == 1 {
-            96 * g.n_head_kv as usize * (g.head_dim as usize / 64) * 2
-        } else {
-            0
-        };
+        let scale = if format == 1 { 96 * g.n_head_kv as usize * (g.head_dim as usize / 64) * 2 } else { 0 };
         data.push(vec![0xa5; scale]);
         data.push(vec![0xa5; scale]);
         data.push(vec![0xa5; 26 * g.idx_key_dim as usize * 4]);
@@ -57,27 +48,9 @@ impl Pools {
             mem.put(kv_region(layer, pool, false), self.data[i].clone());
         }
         if let Some(j) = main_index {
-            mem.put(
-                StateRegion::Idx {
-                    layer: j,
-                    kind: IdxKind::Tail,
-                },
-                self.data[5].clone(),
-            );
-            mem.put(
-                StateRegion::Idx {
-                    layer: j,
-                    kind: IdxKind::Dead,
-                },
-                self.data[6].clone(),
-            );
-            mem.put(
-                StateRegion::Idx {
-                    layer: j,
-                    kind: IdxKind::BlockPos,
-                },
-                self.data[7].clone(),
-            );
+            mem.put(StateRegion::Idx { layer: j, kind: IdxKind::Tail }, self.data[5].clone());
+            mem.put(StateRegion::Idx { layer: j, kind: IdxKind::Dead }, self.data[6].clone());
+            mem.put(StateRegion::Idx { layer: j, kind: IdxKind::BlockPos }, self.data[7].clone());
         }
     }
 
@@ -96,9 +69,7 @@ impl Pools {
         k.v.resize(self.data[0].len() / 8, 13).unwrap();
         k.k_scale.resize(self.data[2].len() / 8, 13).unwrap();
         k.v_scale.resize(self.data[2].len() / 8, 13).unwrap();
-        k.pooled
-            .resize(k.pooled_rows as usize * g.idx_key_dim as usize * 4, 13)
-            .unwrap();
+        k.pooled.resize(k.pooled_rows as usize * g.idx_key_dim as usize * 4, 13).unwrap();
         k
     }
 }

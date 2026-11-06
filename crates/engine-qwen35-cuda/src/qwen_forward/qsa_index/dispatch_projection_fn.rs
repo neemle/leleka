@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn dispatch_projection(
     context: &Context<'_>,
     matrix: &DeviceBuffer<'_>,
@@ -14,33 +13,9 @@ pub(super) fn dispatch_projection(
     r: usize,
 ) -> std::result::Result<(), DriverError> {
     match kind {
-        QsaMatrixKind::Bf16 => context.bf16_f32(
-            matrix,
-            a,
-            y,
-            Bf16ProjectionShape {
-                rows: r,
-                columns: c,
-            },
-        ),
-        QsaMatrixKind::Q5K => context.q5_k_q8_1(
-            matrix,
-            a,
-            y,
-            Q5KProjectionShape {
-                rows: r,
-                columns: c,
-            },
-        ),
-        QsaMatrixKind::Q6K => context.q6_k_q8_1(
-            matrix,
-            a,
-            y,
-            Q6KProjectionShape {
-                rows: r,
-                columns: c,
-            },
-        ),
+        QsaMatrixKind::Bf16 => context.bf16_f32(matrix, a, y, Bf16ProjectionShape { rows: r, columns: c }),
+        QsaMatrixKind::Q5K => context.q5_k_q8_1(matrix, a, y, Q5KProjectionShape { rows: r, columns: c }),
+        QsaMatrixKind::Q6K => context.q6_k_q8_1(matrix, a, y, Q6KProjectionShape { rows: r, columns: c }),
         kind => context.project_q8_1(
             matrix,
             a,
@@ -83,24 +58,9 @@ pub(super) fn project_input_columns(
         if !std::ptr::eq(entry.weights.as_ref(), weights) {
             return Err(Error::IdentityMismatch);
         }
-        return row.take(
-            binding,
-            cache,
-            txn,
-            input.identity().layer(),
-            input,
-            expected,
-        );
+        return row.take(binding, cache, txn, input.identity().layer(), input, expected);
     }
-    project_input(
-        context,
-        binding,
-        weights,
-        role,
-        input.mixed(),
-        cache,
-        source,
-    )
+    project_input(context, binding, weights, role, input.mixed(), cache, source)
 }
 
 pub(super) fn project_input(
@@ -120,9 +80,7 @@ pub(super) fn project_input(
     source.buffer(&binding.identity(), context, weights.layer(), role, x)?;
     let cache = cache.ok_or(Error::IdentityMismatch)?;
     let entry = cache.qsa(binding, weights.layer())?;
-    if !weights.matches(&binding.identity(), weights.layer())
-        || !std::ptr::eq(entry.weights.as_ref(), weights)
-    {
+    if !weights.matches(&binding.identity(), weights.layer()) || !std::ptr::eq(entry.weights.as_ref(), weights) {
         return Err(Error::IdentityMismatch);
     }
     let (matrix, kind) = cache.qsa_matrix(entry, role)?;
@@ -138,15 +96,7 @@ pub(super) fn project_input_numeric(
     source: &QsaInputLease<'_, '_, '_>,
 ) -> Result<Box<[f32]>> {
     let activation = source.activation(context, columns)?;
-    project_device(
-        context,
-        matrix,
-        activation,
-        kind,
-        columns,
-        rows,
-        source.failure_flag(),
-    )
+    project_device(context, matrix, activation, kind, columns, rows, source.failure_flag())
 }
 
 pub(in super::super) fn project_cached_out(
@@ -203,16 +153,7 @@ pub(super) fn project_device(
         }
     };
     let operation = (|| {
-        dispatch_projection(
-            context,
-            matrix,
-            activation,
-            &mut output,
-            kind,
-            columns,
-            rows,
-        )
-        .map_err(driver_error)?;
+        dispatch_projection(context, matrix, activation, &mut output, kind, columns, rows).map_err(driver_error)?;
         download(&output, rows)
     })();
     let cleanup = output.release().map_err(driver_error);
@@ -225,11 +166,7 @@ pub(super) fn project_device(
 }
 
 pub(in super::super) fn admit_budget(context: &Context<'_>) -> Result<()> {
-    if context
-        .allocated_bytes()
-        .checked_add(device_peak())
-        .is_none_or(|n| n > context.budget_bytes())
-    {
+    if context.allocated_bytes().checked_add(device_peak()).is_none_or(|n| n > context.budget_bytes()) {
         return Err(Error::InputAllocation);
     }
     Ok(())

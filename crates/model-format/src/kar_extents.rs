@@ -14,9 +14,7 @@
 //!   bytes of the extents, in order;
 //! * [`KarCensus`] is the read-only report `examples/kar_census.rs` prints.
 
-use super::{
-    KarError, KarInspection, KarNestedRecord, PLE_ROWS, Sha256, VerifiedPart, read_at, round_up,
-};
+use super::{KarError, KarInspection, KarNestedRecord, PLE_ROWS, Sha256, VerifiedPart, read_at, round_up};
 use sha2::Digest;
 use std::fmt::Write as _;
 
@@ -24,10 +22,8 @@ use std::fmt::Write as _;
 pub const EXTENT_ALIGN: u64 = 4096;
 
 /// The two partitions of the pinned `per_layer_token_embd.weight` (order = row order).
-pub const PLE_PART_NAMES: [&str; 2] = [
-    "per_layer_token_embd.weight#strata-part-001-of-002",
-    "per_layer_token_embd.weight#strata-part-002-of-002",
-];
+pub const PLE_PART_NAMES: [&str; 2] =
+    ["per_layer_token_embd.weight#strata-part-001-of-002", "per_layer_token_embd.weight#strata-part-002-of-002"];
 
 /// Bytes the serve path reads per PLE row: scales (5 f16 words) and two bit-plane rows (5 words each).
 pub const PLE_ROW_SCALE_BYTES: u64 = 10;
@@ -41,8 +37,8 @@ pub const PLE_PLANES: u64 = 2;
 /// 7568b1211419a7c10a9b39a86230f75b7fa9c02839e36c9b5f2494ec7af72143. While it is all zero a sparse copy is refused unless the
 /// operator supplies the digest explicitly.
 pub const PLE_EXTENTS_SHA256: [u8; 32] = [
-    117, 104, 177, 33, 20, 25, 167, 193, 10, 155, 57, 168, 98, 48, 247, 91, 127, 169, 192, 40, 57, 227, 108, 155, 95, 36, 148, 236, 122,
-    247, 33, 67,
+    117, 104, 177, 33, 20, 25, 167, 193, 10, 155, 57, 168, 98, 48, 247, 91, 127, 169, 192, 40, 57, 227, 108, 155, 95,
+    36, 148, 236, 122, 247, 33, 67,
 ];
 
 const DOMAIN: &[u8] = b"leleka-kar-extents-v1\0";

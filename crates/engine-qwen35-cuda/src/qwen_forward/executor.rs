@@ -20,11 +20,11 @@ use crate::model_binding::qwen4exp_input::{BindingIdentity, BoundLayerKind, Mode
 
 type StepCoreResult = (Option<TokenId>, Option<Box<[f32]>>);
 
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[path = "executor_original_prompt.rs"]
+pub(in crate::qwen_forward) mod original_prompt;
 #[path = "executor_prefill_chunk.rs"]
 mod prefill_chunk;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-#[path="executor_original_prompt.rs"]
-pub(in crate::qwen_forward) mod original_prompt;
 
 /// MTP input from one fully committed target step. No public constructor.
 pub(crate) struct TargetStepProduct {
@@ -85,43 +85,19 @@ mod reset_replay_sdet {
         index: usize,
     ) -> CapturedStep {
         // Called only after the selected complete forward returned commit success.
-        let logits = output
-            .test_reset_replay_take_logits()
-            .expect("committed logit observation missing");
-        assert_eq!(
-            logits.len(),
-            VOCABULARY,
-            "full vocabulary observation required"
-        );
-        assert!(
-            greedy.get() < VOCABULARY as u32,
-            "greedy outside vocabulary"
-        );
-        let state = session
-            .test_reset_replay_snapshot(binding)
-            .expect("committed numeric state snapshot refused");
-        let predecessors = if index == 0 {
-            [-1, TOKENS[0] as i32]
-        } else {
-            [TOKENS[index - 1] as i32, TOKENS[index] as i32]
-        };
-        assert!(
-            state.has_prefix((index + 1) as u64, predecessors),
-            "committed prefix metadata differs"
-        );
+        let logits = output.test_reset_replay_take_logits().expect("committed logit observation missing");
+        assert_eq!(logits.len(), VOCABULARY, "full vocabulary observation required");
+        assert!(greedy.get() < VOCABULARY as u32, "greedy outside vocabulary");
+        let state = session.test_reset_replay_snapshot(binding).expect("committed numeric state snapshot refused");
+        let predecessors =
+            if index == 0 { [-1, TOKENS[0] as i32] } else { [TOKENS[index - 1] as i32, TOKENS[index] as i32] };
+        assert!(state.has_prefix((index + 1) as u64, predecessors), "committed prefix metadata differs");
         let retained = state
             .retained_bytes()
             .and_then(|n| n.checked_add(logits.len().checked_mul(4)?))
             .expect("retained prefix byte extent overflow");
-        assert!(
-            retained <= PREFIX_BOUND,
-            "retained prefix exceeds predeclared bound"
-        );
-        CapturedStep {
-            state,
-            logits,
-            greedy: greedy.get(),
-        }
+        assert!(retained <= PREFIX_BOUND, "retained prefix exceeds predeclared bound");
+        CapturedStep { state, logits, greedy: greedy.get() }
     }
 
     /// Narrow test entry can borrow an already verified/loaded operator owner.
@@ -134,17 +110,9 @@ mod reset_replay_sdet {
         moe_cache: &mut MoeWeightCache<'_>,
         dense_cache: &DenseWeightCache<'_>,
     ) {
-        let charged = PREFIX_BOUND
-            .checked_mul(6)
-            .expect("reset/replay retention extent overflow");
-        assert!(
-            charged <= HOST_RETENTION_LIMIT,
-            "reset/replay host budget refused"
-        );
-        assert!(
-            binding.kar_ple_binding().is_some(),
-            "explicit pinned KAR required"
-        );
+        let charged = PREFIX_BOUND.checked_mul(6).expect("reset/replay retention extent overflow");
+        assert!(charged <= HOST_RETENTION_LIMIT, "reset/replay host budget refused");
+        assert!(binding.kar_ple_binding().is_some(), "explicit pinned KAR required");
         let layer_bound = validate_layer_plan(binding).expect("verified topology refused");
         assert_eq!(layer_bound.get(), 48, "pinned complete topology required");
         let mut gdn_count = 0;
@@ -154,35 +122,21 @@ mod reset_replay_sdet {
                 BoundLayerKind::Gdn => gdn_count += 1,
                 BoundLayerKind::Qsa => qsa_count += 1,
             }
-            eprintln!(
-                "reset-replay disposition layer={} kind={:?}",
-                descriptor.index(),
-                descriptor.kind()
-            );
+            eprintln!("reset-replay disposition layer={} kind={:?}", descriptor.index(), descriptor.kind());
         }
         assert_eq!((gdn_count, qsa_count), (36, 12));
         // The verified closed artifact/binder fixes the main vocabulary; PLE
         // hash-table vocabularies are separate and must not be used here.
-        let vocabulary =
-            Dimension::new(u64::from(crate::model_binding::qwen4exp_input::VOCABULARY))
-                .expect("verified vocabulary refused");
+        let vocabulary = Dimension::new(u64::from(crate::model_binding::qwen4exp_input::VOCABULARY))
+            .expect("verified vocabulary refused");
         assert_eq!(vocabulary.get(), VOCABULARY as u32);
-        let context_length = Dimension::new(u64::from(binding.input_constants().context_length()))
-            .expect("verified context refused");
-        let fresh = session
-            .test_reset_replay_snapshot(binding)
-            .expect("fresh session snapshot refused");
-        assert!(
-            fresh.has_prefix(0, [-1, -1]),
-            "already-used session refused"
-        );
+        let context_length =
+            Dimension::new(u64::from(binding.input_constants().context_length())).expect("verified context refused");
+        let fresh = session.test_reset_replay_snapshot(binding).expect("fresh session snapshot refused");
+        assert!(fresh.has_prefix(0, [-1, -1]), "already-used session refused");
         let mut baseline = Vec::new();
-        baseline
-            .try_reserve_exact(TOKENS.len())
-            .expect("baseline retention allocation failed");
-        output
-            .test_reset_replay_record(true)
-            .expect("logit observer refused");
+        baseline.try_reserve_exact(TOKENS.len()).expect("baseline retention allocation failed");
+        output.test_reset_replay_record(true).expect("logit observer refused");
         for (index, token) in TOKENS.into_iter().enumerate() {
             let greedy = QwenForward::step_cached(
                 binding,
@@ -209,13 +163,8 @@ mod reset_replay_sdet {
         );
 
         QwenForward::reset(session).expect("actual owner reset failed");
-        let reset = session
-            .test_reset_replay_snapshot(binding)
-            .expect("reset state snapshot refused");
-        assert!(
-            fresh.numeric_eq(&reset),
-            "reset did not clear complete committed state"
-        );
+        let reset = session.test_reset_replay_snapshot(binding).expect("reset state snapshot refused");
+        assert!(fresh.numeric_eq(&reset), "reset did not clear complete committed state");
         for (index, (token, expected)) in TOKENS.into_iter().zip(&baseline).enumerate() {
             let greedy = QwenForward::step_with_kar_ple_output(
                 binding,
@@ -227,14 +176,8 @@ mod reset_replay_sdet {
             )
             .expect("legacy uncached full forward refused");
             let actual = capture_committed(binding, session, output, greedy, index);
-            assert!(
-                actual.greedy == expected.greedy,
-                "replay greedy mismatch at step {index}"
-            );
-            assert!(
-                actual.logits.as_ref() == expected.logits.as_ref(),
-                "full logit word mismatch at step {index}"
-            );
+            assert!(actual.greedy == expected.greedy, "replay greedy mismatch at step {index}");
+            assert!(actual.logits.as_ref() == expected.logits.as_ref(), "full logit word mismatch at step {index}");
             assert!(
                 actual.state.numeric_eq(&expected.state),
                 "complete committed numeric state mismatch at step {index}"
@@ -261,9 +204,7 @@ mod reset_replay_sdet {
                 && dense_before_replay.upload_bytes == dense_after_replay.upload_bytes,
             "legacy replay unexpectedly used the dense weight cache"
         );
-        output
-            .test_reset_replay_record(false)
-            .expect("logit observer did not drain");
+        output.test_reset_replay_record(false).expect("logit observer did not drain");
         eprintln!(
             "cache-reset-replay numerical PASS cached=4 legacy=4 resets=1 logits_per_step=248320 gdn=36 qsa=12 host_retention_bound={charged} moe_hits={} moe_misses={} read_bytes={} upload_bytes={} eviction_bytes={} dense_hits={} dense_matrices={} dense_read_bytes={} dense_upload_bytes={}",
             moe_before_replay.hits,
@@ -281,11 +222,7 @@ mod reset_replay_sdet {
     #[test]
     #[ignore = "one explicitly scheduled pinned KAR model load and NVIDIA GPU; no live-load duplication"]
     fn pinned_kar_cached_vs_legacy_same_session_reset_replays_all_logits_and_numeric_state() {
-        let path = |name| {
-            env::var_os(name)
-                .map(PathBuf::from)
-                .expect("missing pinned reset/replay test path")
-        };
+        let path = |name| env::var_os(name).map(PathBuf::from).expect("missing pinned reset/replay test path");
         let shard0 = VerifiedGgufFile::open(
             &path("LELEKA_STRA169_IQ3S_SHARD0"),
             "sha256:4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3",
@@ -296,8 +233,7 @@ mod reset_replay_sdet {
             "sha256:316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113",
         )
         .expect("pinned reset/replay shard1 verification failed");
-        let artifact = Qwen4ExpArtifact::bind(shard0, shard1)
-            .expect("pinned reset/replay artifact binding failed");
+        let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned reset/replay artifact binding failed");
         let binding = ModelBinding::from_artifact_with_pinned_kar_ple(
             artifact,
             &path("LELEKA_STRA169_KAR_ARCHIVE"),
@@ -305,36 +241,18 @@ mod reset_replay_sdet {
         )
         .expect("pinned reset/replay KAR binding failed");
         let driver = Driver::load().expect("reset/replay CUDA driver load failed");
-        let device = driver
-            .device(0)
-            .expect("reset/replay device selection failed");
-        let context = Rc::new(
-            device
-                .create_context(DEVICE_BUDGET)
-                .expect("reset/replay Context refused"),
-        );
-        let output =
-            OutputStage::load(&binding, context.as_ref()).expect("resident head load failed");
-        let mut cache = KarPleCache::new(
-            context.as_ref(),
-            binding
-                .kar_ple_binding()
-                .expect("pinned KAR provider missing"),
-        )
-        .expect("resident KAR cache load failed");
-        let mut moe_cache = MoeWeightCache::new(&binding, context.as_ref())
-            .expect("actor-owned MoE weight cache load failed");
-        let dense_cache = DenseWeightCache::new(&binding, context.as_ref())
-            .expect("actor-owned dense weight cache load failed");
+        let device = driver.device(0).expect("reset/replay device selection failed");
+        let context = Rc::new(device.create_context(DEVICE_BUDGET).expect("reset/replay Context refused"));
+        let output = OutputStage::load(&binding, context.as_ref()).expect("resident head load failed");
+        let mut cache =
+            KarPleCache::new(context.as_ref(), binding.kar_ple_binding().expect("pinned KAR provider missing"))
+                .expect("resident KAR cache load failed");
+        let mut moe_cache =
+            MoeWeightCache::new(&binding, context.as_ref()).expect("actor-owned MoE weight cache load failed");
+        let dense_cache =
+            DenseWeightCache::new(&binding, context.as_ref()).expect("actor-owned dense weight cache load failed");
         let mut session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
-        check_on_loaded(
-            &binding,
-            &mut session,
-            &output,
-            &mut cache,
-            &mut moe_cache,
-            &dense_cache,
-        );
+        check_on_loaded(&binding, &mut session, &output, &mut cache, &mut moe_cache, &dense_cache);
         drop(session);
         // Attempt both explicit cache closes before checking either result.
         let moe_closed = moe_cache.close();
@@ -343,15 +261,10 @@ mod reset_replay_sdet {
         drop(output);
         let synchronized = context.synchronize();
         let allocated = context.allocated_bytes();
-        let closed = Rc::try_unwrap(context)
-            .unwrap_or_else(|_| panic!("reset/replay Context still borrowed"))
-            .close();
+        let closed = Rc::try_unwrap(context).unwrap_or_else(|_| panic!("reset/replay Context still borrowed")).close();
         assert!(moe_closed.is_ok(), "MoE cache teardown failed");
         assert!(dense_closed.is_ok(), "dense cache teardown failed");
-        assert!(
-            synchronized.is_ok(),
-            "reset/replay final synchronization failed"
-        );
+        assert!(synchronized.is_ok(), "reset/replay final synchronization failed");
         assert_eq!(allocated, 0, "owned device buffers retained after teardown");
         assert!(closed.is_ok(), "reset/replay Context teardown failed");
         eprintln!("cache-reset-replay teardown PASS allocated_bytes=0");
@@ -386,12 +299,12 @@ mod impl_prefillstepproduct;
 use impl_prefillstepproduct::diagnose;
 mod impl_qwenforward;
 mod read_layer_attention_fn;
-#[allow(unused_imports)]
-use read_layer_attention_fn::read_layer_attention;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
 use read_layer_attention_fn::prepare_layer_attention_micro;
 #[allow(unused_imports)]
-use read_layer_attention_fn::validate_layer_plan;
+use read_layer_attention_fn::read_layer_attention;
 #[allow(unused_imports)]
 use read_layer_attention_fn::validate_descriptors;
+#[allow(unused_imports)]
+use read_layer_attention_fn::validate_layer_plan;

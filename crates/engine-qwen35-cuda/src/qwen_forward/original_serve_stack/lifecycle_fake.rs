@@ -51,9 +51,7 @@ pub(crate) fn wrong(x: i32) -> i32 {
 
 /// The `count` tokens the model generates after `last`.
 pub(crate) fn greedy_continuation(last: i32, count: usize) -> Vec<i32> {
-    std::iter::successors(Some(model(last)), |&t| Some(model(t)))
-        .take(count)
-        .collect()
+    std::iter::successors(Some(model(last)), |&t| Some(model(t))).take(count).collect()
 }
 
 /// What the device does, per request. Failures fire once.
@@ -149,13 +147,7 @@ impl FakeDevice {
 
     /// The log lines that start with `prefix`.
     pub(crate) fn lines(&self, prefix: &str) -> Vec<String> {
-        self.0
-            .borrow()
-            .log
-            .iter()
-            .filter(|l| l.starts_with(prefix))
-            .cloned()
-            .collect()
+        self.0.borrow().log.iter().filter(|l| l.starts_with(prefix)).cloned().collect()
     }
 
     /// Prompt tokens the session holds.
@@ -187,8 +179,7 @@ impl FakeDevice {
         s.clock.advance_ms(s.script.chunk_ms);
         let index = s.chunks;
         s.chunks += 1;
-        s.log
-            .push(format!("chunk first={first} count={}", tokens.len()));
+        s.log.push(format!("chunk first={first} count={}", tokens.len()));
         if first as u64 != s.position {
             return Err(Error::IdentityMismatch);
         }
@@ -241,23 +232,14 @@ impl FakeDevice {
     }
 
     /// The picks of one draft call: a chain of the model from `start`, correct for the first `accept` picks.
-    pub(crate) fn draft_chain(
-        &self,
-        start: i32,
-        max_drafts: usize,
-        min_p: f32,
-    ) -> (Vec<i32>, Vec<f32>) {
+    pub(crate) fn draft_chain(&self, start: i32, max_drafts: usize, min_p: f32) -> (Vec<i32>, Vec<f32>) {
         let mut s = self.0.borrow_mut();
         let accept = s.script.accepted(s.drafts);
         s.drafts += 1;
         let (mut ids, mut probabilities) = (Vec::new(), Vec::new());
         let mut right = model(start);
         while ids.len() < max_drafts.max(1) && probabilities.last().is_none_or(|&p| p >= min_p) {
-            ids.push(if ids.len() < accept {
-                right
-            } else {
-                wrong(right)
-            });
+            ids.push(if ids.len() < accept { right } else { wrong(right) });
             probabilities.push(0.9);
             right = model(right);
         }

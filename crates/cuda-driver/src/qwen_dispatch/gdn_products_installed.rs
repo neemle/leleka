@@ -16,26 +16,16 @@ fn count_difference(expected: &[Vec<u8>; 2], actual: &[Vec<u8>; 2]) -> u64 {
     expected
         .iter()
         .zip(actual)
-        .map(|(x, y)| {
-            x.chunks_exact(4)
-                .zip(y.chunks_exact(4))
-                .filter(|(a, b)| a != b)
-                .count() as u64
-        })
+        .map(|(x, y)| x.chunks_exact(4).zip(y.chunks_exact(4)).filter(|(a, b)| a != b).count() as u64)
         .sum()
 }
 #[test]
 #[ignore = "Root-only new GDN whole-product transport boundary"]
 fn original_first_gdn_full_products_exact_and_whole_owner_guards() {
-    assert_eq!(
-        std::env::var("LELEKA_STRA169_RUN_GDN_PRODUCTS").as_deref(),
-        Ok("yes")
-    );
+    assert_eq!(std::env::var("LELEKA_STRA169_RUN_GDN_PRODUCTS").as_deref(), Ok("yes"));
     let driver = Driver::load().expect("installed driver");
     let device = driver.device(0).expect("device");
-    let context = device
-        .create_context(24 * 1024 * 1024)
-        .expect("bounded context");
+    let context = device.create_context(24 * 1024 * 1024).expect("bounded context");
     let result: Result<(u64, u32)> = (|| {
         let mut inputs = [
             context.allocate(3145728)?,
@@ -114,9 +104,7 @@ fn original_first_gdn_full_products_exact_and_whole_owner_guards() {
                 }
                 let expected = read_pair(&outputs[0], &outputs[1])?;
                 if expected.iter().any(|bytes| {
-                    bytes.chunks_exact(4).any(|b| {
-                        !f32::from_le_bytes(b.try_into().expect("four bytes")).is_finite()
-                    })
+                    bytes.chunks_exact(4).any(|b| !f32::from_le_bytes(b.try_into().expect("four bytes")).is_finite())
                 }) {
                     mismatches += 1;
                 }
@@ -127,12 +115,10 @@ fn original_first_gdn_full_products_exact_and_whole_owner_guards() {
                 {
                     let [_, _, next, output] = &mut outputs;
                     context.gdn_step_from_products_f32(
-                        &inputs[0], &inputs[1], &inputs[2], &inputs[3], &inputs[4], next,
-                        output,
+                        &inputs[0], &inputs[1], &inputs[2], &inputs[3], &inputs[4], next, output,
                     )?;
                 }
-                mismatches +=
-                    count_difference(&expected, &read_pair(&outputs[2], &outputs[3])?);
+                mismatches += count_difference(&expected, &read_pair(&outputs[2], &outputs[3])?);
                 last_expected = Some(expected);
                 last_qk = qk;
                 last_h = h;
@@ -153,25 +139,23 @@ fn original_first_gdn_full_products_exact_and_whole_owner_guards() {
                     &inputs[0], &inputs[1], &inputs[2], &inputs[3], &inputs[4], next, output,
                 )?;
             }
-            mismatches += count_difference(
-                &last_expected.ok_or(Error::InvalidQwenShape)?,
-                &read_pair(&outputs[2], &outputs[3])?,
-            );
+            mismatches +=
+                count_difference(&last_expected.ok_or(Error::InvalidQwenShape)?, &read_pair(&outputs[2], &outputs[3])?);
             let before = read_pair(&outputs[2], &outputs[3])?;
             // New whole-owner admission must reject both full shape gaps
             // before writing either next-state or readout candidate.
             let bad = context.allocate(40956)?;
             let shape_operation: Result<()> = (|| {
                 let [_, _, next, output] = &mut outputs;
-                if context.gdn_step_from_products_f32(
-                    &inputs[0], &bad, &inputs[2], &inputs[3], &inputs[4], next, output,
-                ) != Err(Error::InvalidQwenShape)
+                if context
+                    .gdn_step_from_products_f32(&inputs[0], &bad, &inputs[2], &inputs[3], &inputs[4], next, output)
+                    != Err(Error::InvalidQwenShape)
                 {
                     mismatches += 1;
                 }
-                if context.gdn_step_from_products_f32(
-                    &inputs[0], &inputs[1], &bad, &inputs[3], &inputs[4], next, output,
-                ) != Err(Error::InvalidQwenShape)
+                if context
+                    .gdn_step_from_products_f32(&inputs[0], &inputs[1], &bad, &inputs[3], &inputs[4], next, output)
+                    != Err(Error::InvalidQwenShape)
                 {
                     mismatches += 1;
                 }
@@ -183,9 +167,9 @@ fn original_first_gdn_full_products_exact_and_whole_owner_guards() {
             let foreign = foreign_context.allocate(40960)?;
             let context_operation: Result<()> = (|| {
                 let [_, _, next, output] = &mut outputs;
-                if context.gdn_step_from_products_f32(
-                    &inputs[0], &foreign, &inputs[2], &inputs[3], &inputs[4], next, output,
-                ) != Err(Error::ContextMismatch)
+                if context
+                    .gdn_step_from_products_f32(&inputs[0], &foreign, &inputs[2], &inputs[3], &inputs[4], next, output)
+                    != Err(Error::ContextMismatch)
                 {
                     mismatches += 1;
                 }
@@ -204,15 +188,7 @@ fn original_first_gdn_full_products_exact_and_whole_owner_guards() {
             whole.outputs = 0b1100000;
             let alias = admission(
                 &context,
-                &[
-                    &inputs[0],
-                    &inputs[1],
-                    &inputs[2],
-                    &inputs[3],
-                    &inputs[4],
-                    &inputs[0],
-                    &outputs[3],
-                ],
+                &[&inputs[0], &inputs[1], &inputs[2], &inputs[3], &inputs[4], &inputs[0], &outputs[3]],
                 Admission {
                     operation: Operation::GdnStep,
                     layout: Ok(whole),

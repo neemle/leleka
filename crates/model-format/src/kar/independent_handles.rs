@@ -31,7 +31,16 @@ pub(super) fn reopen_independent(file: &File) -> std::io::Result<File> {
 impl KarPleRowReader {
     /// `max_threads` positional-read threads at most (one per 512 rows).
     pub fn read_rows(&self, rows: &[u64], max_threads: usize) -> Result<Vec<KarPleRowPacket>, KarError> {
-        read_rows_parallel(&self.files, &self.parts, self.archive_bytes, self.identity.as_ref(), rows, max_threads, 512, false)
+        read_rows_parallel(
+            &self.files,
+            &self.parts,
+            self.archive_bytes,
+            self.identity.as_ref(),
+            rows,
+            max_threads,
+            512,
+            false,
+        )
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -53,16 +62,8 @@ pub(super) fn read_rows_parallel(
     }
     check_archive_state(first, archive_bytes, identity)?;
     let mut packets = Vec::new();
-    packets
-        .try_reserve_exact(rows.len())
-        .map_err(|_| KarError::Allocation)?;
-    packets.resize(
-        rows.len(),
-        KarPleRowPacket {
-            payload: [0; 50],
-            partition: 0,
-        },
-    );
+    packets.try_reserve_exact(rows.len()).map_err(|_| KarError::Allocation)?;
+    packets.resize(rows.len(), KarPleRowPacket { payload: [0; 50], partition: 0 });
     // positional reads of a file that is not in the page cache are latency-bound: many in flight
     let workers = (rows.len() / min_rows_per_thread.max(1)).clamp(1, max_threads.max(1));
     if warm_probe && workers > 1 {
@@ -95,10 +96,7 @@ pub(super) fn read_rows_parallel(
                 .collect();
             handles
                 .into_iter()
-                .map(|h| {
-                    h.join()
-                        .unwrap_or(Err(KarError::Format("KAR PLE reader thread panicked")))
-                })
+                .map(|h| h.join().unwrap_or(Err(KarError::Format("KAR PLE reader thread panicked"))))
                 .collect()
         });
         for r in results {
@@ -157,35 +155,21 @@ pub(super) fn read_rows_chunk(
         }
         let scale = p
             .scales
-            .checked_add(
-                local
-                    .checked_mul(10)
-                    .ok_or(KarError::Range("KAR PLE scale overflow"))?,
-            )
+            .checked_add(local.checked_mul(10).ok_or(KarError::Range("KAR PLE scale overflow"))?)
             .ok_or(KarError::Range("KAR PLE scale overflow"))?;
         read_at(file, scale, &mut packet.payload[..10])?;
         for plane in 0..2usize {
             let at = p
                 .planes
-                .checked_add(
-                    (plane as u64)
-                        .checked_mul(p.stride)
-                        .ok_or(KarError::Range("KAR PLE plane overflow"))?,
-                )
+                .checked_add((plane as u64).checked_mul(p.stride).ok_or(KarError::Range("KAR PLE plane overflow"))?)
                 .and_then(|at| local.checked_mul(20).and_then(|n| at.checked_add(n)))
                 .ok_or(KarError::Range("KAR PLE plane overflow"))?;
             read_at(file, at, &mut packet.payload[10 + plane * 20..30 + plane * 20])?;
         }
-        if packet.payload[..10]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .any(|b| u16::from_le_bytes(*b) & 0x7c00 == 0x7c00)
-        {
+        if packet.payload[..10].as_chunks::<2>().0.iter().any(|b| u16::from_le_bytes(*b) & 0x7c00 == 0x7c00) {
             return Err(KarError::Profile("KAR PLE nonfinite scale"));
         }
-        packet.partition =
-            u16::try_from(index).map_err(|_| KarError::Range("KAR PLE partition index"))?;
+        packet.partition = u16::try_from(index).map_err(|_| KarError::Range("KAR PLE partition index"))?;
     }
     Ok(())
 }
@@ -199,9 +183,7 @@ pub(super) fn read_at(file: &File, offset: u64, buffer: &mut [u8]) -> Result<(),
     use std::os::windows::fs::FileExt;
     let mut done = 0;
     while done < buffer.len() {
-        let n = file
-            .seek_read(&mut buffer[done..], offset + done as u64)
-            .map_err(KarError::Io)?;
+        let n = file.seek_read(&mut buffer[done..], offset + done as u64).map_err(KarError::Io)?;
         if n == 0 {
             return Err(KarError::Io(std::io::ErrorKind::UnexpectedEof.into()));
         }

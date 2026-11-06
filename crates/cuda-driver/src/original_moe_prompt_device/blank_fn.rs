@@ -51,19 +51,11 @@ pub(super) fn gemm(
 }
 pub(super) fn phase(rows: &OriginalPromptRows<'_, '_, '_>, name: &str, width: usize) -> Result<BufferHandle> {
     let (h, n) = rows.span(PrefillPhase::Moe, name)?;
-    h.checked_subspan(
-        n,
-        0,
-        rows.rows().checked_mul(width).ok_or(Error::InvalidSize)?,
-    )
+    h.checked_subspan(n, 0, rows.rows().checked_mul(width).ok_or(Error::InvalidSize)?)
 }
 pub(super) fn common(rows: &OriginalPromptRows<'_, '_, '_>, role: S, width: usize) -> Result<BufferHandle> {
     let (h, n) = rows.common_span(role)?;
-    h.checked_subspan(
-        n,
-        0,
-        rows.rows().checked_mul(width).ok_or(Error::InvalidSize)?,
-    )
+    h.checked_subspan(n, 0, rows.rows().checked_mul(width).ok_or(Error::InvalidSize)?)
 }
 pub(super) fn dequant_index(format: GdnNativeFormat) -> usize {
     match format {
@@ -76,10 +68,7 @@ pub(super) fn dequant_index(format: GdnNativeFormat) -> usize {
     }
 }
 impl<'ctx> Context<'ctx> {
-    pub fn original_moe_prompt_device(
-        &'ctx self,
-        capacity: usize,
-    ) -> Result<OriginalMoePromptDevice<'ctx>> {
+    pub fn original_moe_prompt_device(&'ctx self, capacity: usize) -> Result<OriginalMoePromptDevice<'ctx>> {
         OriginalMoePromptDevice::new(self, capacity)
     }
 }

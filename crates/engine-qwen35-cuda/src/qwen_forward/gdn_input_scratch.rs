@@ -1,7 +1,7 @@
 //! One actor-owned activation slot; every layer lease copies its immutable source.
 use super::{
-    BindingIdentity, Context, DeviceBuffer, Error, GdnMatrixRole, Result, driver_error,
-    preflight_budget, validate_values,
+    BindingIdentity, Context, DeviceBuffer, Error, GdnMatrixRole, Result, driver_error, preflight_budget,
+    validate_values,
 };
 use std::{
     cell::{Cell, RefMut},
@@ -32,10 +32,7 @@ impl<'ctx> GdnInputScratch<'ctx> {
         if failed.get() {
             return Err(Error::CudaExecution);
         }
-        let peak = context
-            .allocated_bytes()
-            .checked_add(INPUT_BYTES)
-            .ok_or(Error::Overflow)?;
+        let peak = context.allocated_bytes().checked_add(INPUT_BYTES).ok_or(Error::Overflow)?;
         preflight_budget(context.budget_bytes(), peak)?;
         let buffer = context.allocate(INPUT_BYTES).map_err(driver_error)?;
         Ok(Self {
@@ -80,11 +77,7 @@ impl<'ctx> GdnInputScratch<'ctx> {
         {
             slot.uploads += 1;
         }
-        Ok(GdnInputLease {
-            slot,
-            source,
-            layer,
-        })
+        Ok(GdnInputLease { slot, source, layer })
     }
     pub(in crate::qwen_forward) fn close(self) -> Result<()> {
         let primary = self.failed.get().then_some(Error::CudaExecution);
@@ -96,11 +89,7 @@ impl<'ctx> GdnInputScratch<'ctx> {
     }
 }
 impl<'ctx> GdnInputLease<'_, '_, 'ctx> {
-    pub(super) fn activation(
-        &self,
-        context: &Context<'_>,
-        columns: usize,
-    ) -> Result<&DeviceBuffer<'ctx>> {
+    pub(super) fn activation(&self, context: &Context<'_>, columns: usize) -> Result<&DeviceBuffer<'ctx>> {
         if self.slot.failed.get() {
             return Err(Error::CudaExecution);
         }
@@ -130,10 +119,8 @@ impl<'ctx> GdnInputLease<'_, '_, 'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        if !matches!(
-            role,
-            GdnMatrixRole::Qkv | GdnMatrixRole::Alpha | GdnMatrixRole::Beta | GdnMatrixRole::Z
-        ) || self.slot.buffer.len() != INPUT_BYTES
+        if !matches!(role, GdnMatrixRole::Qkv | GdnMatrixRole::Alpha | GdnMatrixRole::Beta | GdnMatrixRole::Z)
+            || self.slot.buffer.len() != INPUT_BYTES
         {
             return Err(Error::InvalidDimension);
         }

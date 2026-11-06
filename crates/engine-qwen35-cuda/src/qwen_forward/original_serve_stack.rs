@@ -21,28 +21,32 @@
 use super::{
     contract::{Error, Result},
     dense_weight_cache::DenseWeightCache,
-    executor::original_prompt::{embedding::OriginalPromptEmbedding, OriginalPromptExecutor},
+    executor::original_prompt::{OriginalPromptExecutor, embedding::OriginalPromptEmbedding},
     kar_ple_cache::KarPleCache,
     moe_weight_cache::MoeWeightCache,
     original_mtp_full_owner::{OriginalMtpFullOwner, OriginalMtpRequest},
-    original_serve_config::{expert_formats, mtp_full_policy, mtp_scalar_policy, prefill_layout_options, ExpertBlobSizes, RopeConstants},
-    original_serve_engine::{serve_request, OriginalServeEngine, OriginalServeSettings, ServeOutcome},
+    original_serve_config::{
+        ExpertBlobSizes, RopeConstants, expert_formats, mtp_full_policy, mtp_scalar_policy, prefill_layout_options,
+    },
+    original_serve_engine::{OriginalServeEngine, OriginalServeSettings, ServeOutcome, serve_request},
     original_serve_host::{HostOwners, OriginalServeHost, RequestSampling},
     original_serve_native::NativeServePort,
     original_serve_pool::{CpuExpertPool, OriginalServePool},
     original_serve_profile as profile,
+    original_serve_request::{RequestOwners, ServeDevice, ServeError, ServeRequest, run_request},
     original_serve_residency::{self, ExpertTierConfig, GpuExpertPool, ResidencyState},
     original_serve_seed::{self, SeedReport},
-    original_serve_request::{run_request, RequestOwners, ServeDevice, ServeError, ServeRequest},
     original_serve_verifier::{
-        assemble, assemble_with_window_fallback, disassemble, seed_ple_history, AssembleFailure, DecodeResources, ServeFailure, VerifyWeights,
-        PLE_HISTORY_BYTES,
+        AssembleFailure, DecodeResources, PLE_HISTORY_BYTES, ServeFailure, VerifyWeights, assemble,
+        assemble_with_window_fallback, disassemble, seed_ple_history,
     },
     original_spec_controller::{OriginalSpecController, SpecError},
     output_native::{OriginalNativeOutput, OriginalNativePenaltyHistory},
     session::{
-        original_prompt::{draft::OriginalDraftCheckpoint, OriginalPromptInput, OriginalSessionCheckpoint, ParkedBlock, ParkedSession},
         QwenSession,
+        original_prompt::{
+            OriginalPromptInput, OriginalSessionCheckpoint, ParkedBlock, ParkedSession, draft::OriginalDraftCheckpoint,
+        },
     },
 };
 use crate::backend::original_prompt::{PlanError, PromptOptions, PromptPath, PromptPlan};
@@ -71,10 +75,10 @@ use conversation::{ResumeDevice, ServeConversation};
 
 #[path = "original_serve_prefix.rs"]
 mod prefix;
-pub(crate) use prefix::{PrefixBudget, PrefixConfig, TailMode};
+use crate::prefix_cache::{ByteSize, PrefixMatch, PrefixSummary};
 use leleka_obs::time::{AnyClock, Clock};
 use prefix::{ChunkOutcome, PrefixDevice, PrefixServe};
-use crate::prefix_cache::{ByteSize, PrefixMatch, PrefixSummary};
+pub(crate) use prefix::{PrefixBudget, PrefixConfig, TailMode};
 
 /// Stage marks of one request's time to first token (milliseconds since `serve` was entered).
 #[derive(Clone, Copy, Debug)]
@@ -266,27 +270,27 @@ pub(crate) mod lifecycle_fake;
 
 mod impl_default_for_ttftmarks;
 #[allow(unused_imports)]
-use impl_default_for_ttftmarks::prefill_bytes;
-#[allow(unused_imports)]
-use impl_default_for_ttftmarks::tier_for;
-#[allow(unused_imports)]
-use impl_default_for_ttftmarks::plan_error;
+use impl_default_for_ttftmarks::at;
 #[allow(unused_imports)]
 use impl_default_for_ttftmarks::failure;
 #[allow(unused_imports)]
-use impl_default_for_ttftmarks::at;
+use impl_default_for_ttftmarks::plan_error;
+#[allow(unused_imports)]
+use impl_default_for_ttftmarks::prefill_bytes;
+#[allow(unused_imports)]
+use impl_default_for_ttftmarks::tier_for;
 mod impl_originalservestack;
 mod impl_promptchunk;
 #[allow(unused_imports)]
-use impl_promptchunk::vram_note;
-#[allow(unused_imports)]
 pub(crate) use impl_promptchunk::dbg_el;
-#[allow(unused_imports)]
-use impl_promptchunk::report_kernel_selection;
-#[allow(unused_imports)]
-use impl_promptchunk::operator_note;
 #[allow(unused_imports)]
 use impl_promptchunk::operator_line;
 #[allow(unused_imports)]
+use impl_promptchunk::operator_note;
+#[allow(unused_imports)]
 use impl_promptchunk::operator_text;
+#[allow(unused_imports)]
+use impl_promptchunk::report_kernel_selection;
+#[allow(unused_imports)]
+use impl_promptchunk::vram_note;
 mod impl_prefixdevice_for_originalservestack;

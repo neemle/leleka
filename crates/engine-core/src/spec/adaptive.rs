@@ -179,11 +179,11 @@ mod tests;
 
 mod impl_adaptiveconfig;
 #[allow(unused_imports)]
-use impl_adaptiveconfig::p_bucket;
+use impl_adaptiveconfig::logit;
 #[allow(unused_imports)]
 use impl_adaptiveconfig::m_bucket;
 #[allow(unused_imports)]
-use impl_adaptiveconfig::logit;
+use impl_adaptiveconfig::p_bucket;
 #[allow(unused_imports)]
 use impl_adaptiveconfig::sigmoid;
 mod impl_adaptivepolicy;

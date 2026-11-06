@@ -28,26 +28,14 @@ pub(super) fn numeric<'ctx>(
     let mut workspace = None;
     let operation: Result<()> = (|| {
         buffers[0] = Some(context.allocate(MATRIX_BYTES).map_err(map_driver_error)?);
-        buffers[1] = Some(
-            context
-                .allocate(MATRIX_BYTES - 2)
-                .map_err(map_driver_error)?,
-        );
-        foreign = Some(
-            foreign_context
-                .allocate(MATRIX_BYTES)
-                .map_err(map_driver_error)?,
-        );
+        buffers[1] = Some(context.allocate(MATRIX_BYTES - 2).map_err(map_driver_error)?);
+        foreign = Some(foreign_context.allocate(MATRIX_BYTES).map_err(map_driver_error)?);
         let baseline = matrix_bytes();
         let [matrix, short] = &mut buffers;
         let matrix = matrix.as_mut().ok_or(Error::IdentityMismatch)?;
         let short = short.as_ref().ok_or(Error::IdentityMismatch)?;
         matrix.copy_from(&baseline).map_err(map_driver_error)?;
-        foreign
-            .as_mut()
-            .ok_or(Error::IdentityMismatch)?
-            .copy_from(&baseline)
-            .map_err(map_driver_error)?;
+        foreign.as_mut().ok_or(Error::IdentityMismatch)?.copy_from(&baseline).map_err(map_driver_error)?;
         let before = context.allocated_bytes();
         workspace = Some(RouterBuffers::new(context, Rc::new(Cell::new(false)))?);
         report.guard(context.allocated_bytes() == before + ROUTER_BYTES);
@@ -71,11 +59,7 @@ pub(super) fn numeric<'ctx>(
         }
         // Change the last matrix row, independently capture it, then restore and repeat.
         let mut changed = baseline.clone();
-        for half in changed[MATRIX_BYTES - 5120..]
-            .as_chunks_mut::<2>()
-            .0
-            .iter_mut()
-        {
+        for half in changed[MATRIX_BYTES - 5120..].as_chunks_mut::<2>().0.iter_mut() {
             *half = 0x3f80u16.to_le_bytes();
         }
         matrix.copy_from(&changed).map_err(map_driver_error)?;
@@ -94,36 +78,26 @@ pub(super) fn numeric<'ctx>(
             let old = original_project(context, matrix, &values).err();
             let before = snapshot(workspace)?;
             let actual = workspace.project(matrix, &values).err();
-            report.guard(
-                old == Some(Error::NonFinite) && actual == old && snapshot(workspace)? == before,
-            );
+            report.guard(old == Some(Error::NonFinite) && actual == old && snapshot(workspace)? == before);
             valid_reset(workspace, matrix, &inputs[0], context, report)?;
             let mut logits = expected[0].0;
             logits[511] = bad;
             let old = original_route(context, &logits).err();
             let before = snapshot(workspace)?;
             let actual = workspace.route(&logits).err();
-            report.guard(
-                old == Some(Error::NonFinite) && actual == old && snapshot(workspace)? == before,
-            );
+            report.guard(old == Some(Error::NonFinite) && actual == old && snapshot(workspace)? == before);
             valid_reset(workspace, matrix, &inputs[0], context, report)?;
         }
         for values in [&inputs[0][..2559], &inputs[0][..0]] {
             let old = original_project(context, matrix, values).err();
             let before = snapshot(workspace)?;
             let actual = workspace.project(matrix, values).err();
-            report.guard(
-                old == Some(Error::InvalidDimension)
-                    && actual == old
-                    && snapshot(workspace)? == before,
-            );
+            report.guard(old == Some(Error::InvalidDimension) && actual == old && snapshot(workspace)? == before);
         }
         let old = original_project(context, short, &inputs[0]).err();
         let before = snapshot(workspace)?;
         let actual = workspace.project(short, &inputs[0]).err();
-        report.guard(
-            old == Some(Error::InvalidDimension) && actual == old && snapshot(workspace)? == before,
-        );
+        report.guard(old == Some(Error::InvalidDimension) && actual == old && snapshot(workspace)? == before);
 
         // Actual late projection NaN/Inf is detected by full512 readback, then reset.
         for half in [0x7fc1u16, 0x7f80u16, 0xff80u16] {

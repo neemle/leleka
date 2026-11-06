@@ -1,7 +1,6 @@
 //! Closed current-invocation MTP expert transport; canonical host checks stay.
 use super::{
-    DEVICE_PEAK, Error, FF, K, N, Result, download, moe_driver_error, preflight, validate_route,
-    validate_values,
+    DEVICE_PEAK, Error, FF, K, N, Result, download, moe_driver_error, preflight, validate_route, validate_values,
 };
 use leleka_cuda_driver::{Context, DenseFormat, DeviceBuffer, ProjectionKind, ProjectionSpec};
 use std::{cell::Cell, rc::Rc};
@@ -65,10 +64,6 @@ use impl_role::routed;
 #[path = "mtp_expert_transport/shared_project_fn.rs"]
 mod shared_project_fn;
 #[allow(unused_imports)]
-use shared_project_fn::shared_project;
-#[allow(unused_imports)]
-use shared_project_fn::shared;
-#[allow(unused_imports)]
 pub(super) use shared_project_fn::compose;
 #[allow(unused_imports)]
 use shared_project_fn::compose_inner;
@@ -78,3 +73,7 @@ use shared_project_fn::compose_observed;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
 pub(super) use shared_project_fn::fixed_reference;
+#[allow(unused_imports)]
+use shared_project_fn::shared;
+#[allow(unused_imports)]
+use shared_project_fn::shared_project;

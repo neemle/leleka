@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl SessionDevice for SimDevice {
     fn zero_session(&mut self) -> Result<(), String> {
         self.zeroed += 1;
@@ -57,11 +56,7 @@ pub(super) fn world(options: ConversationOptions, ple: bool) -> World {
     let z = state_sizes(&g).unwrap();
     mem.put(StateRegion::Gdn, vec![0; z.gdn]);
     mem.put(StateRegion::PleHist, vec![0; if ple { z.ple } else { 0 }]);
-    for (kind, n) in [
-        (IdxKind::Tail, z.tail),
-        (IdxKind::Dead, z.dead),
-        (IdxKind::BlockPos, z.block_pos),
-    ] {
+    for (kind, n) in [(IdxKind::Tail, z.tail), (IdxKind::Dead, z.dead), (IdxKind::BlockPos, z.block_pos)] {
         mem.put(idx(kind), vec![0; n]);
     }
     let mut st = main.st.clone();
@@ -89,20 +84,11 @@ pub(super) fn world(options: ConversationOptions, ple: bool) -> World {
         draft_restores: Vec::new(),
         steering: Vec::new(),
     };
-    World {
-        dev,
-        ss,
-        draft: draft.st.clone(),
-        g,
-        mgr: ConversationManager::new(options),
-    }
+    World { dev, ss, draft: draft.st.clone(), g, mgr: ConversationManager::new(options) }
 }
 
 pub(super) fn prompt_options(root_min: usize) -> PromptOptions {
-    PromptOptions {
-        root_min,
-        ..PromptOptions::original_mode17(262144)
-    }
+    PromptOptions { root_min, ..PromptOptions::original_mode17(262144) }
 }
 
 /// A chat: `<|im_start|> system... ` then `turns` user/assistant turns, each
@@ -130,33 +116,14 @@ impl World {
         stop_after: Option<usize>,
         root_min: usize,
     ) -> Result<Run, String> {
-        let mut engine = DeviceEngine {
-            device: &mut self.dev,
-            geometry: &self.g,
-            session: &self.ss,
-            draft: &self.draft,
-        };
-        let start = self
-            .mgr
-            .begin_request(&mut engine, ids, imgs, cvec)
-            .map_err(|e| e.0)?;
-        let resume = if start.reread_to.is_some() {
-            0
-        } else {
-            start.resume
-        };
-        self.dev
-            .assert_prefix_state(ids, resume, "state after begin_request");
+        let mut engine =
+            DeviceEngine { device: &mut self.dev, geometry: &self.g, session: &self.ss, draft: &self.draft };
+        let start = self.mgr.begin_request(&mut engine, ids, imgs, cvec).map_err(|e| e.0)?;
+        let resume = if start.reread_to.is_some() { 0 } else { start.resume };
+        self.dev.assert_prefix_state(ids, resume, "state after begin_request");
         let prompt: Vec<u32> = ids.iter().map(|&i| i as u32).collect();
-        let plan = PromptPlan::new(
-            &prompt,
-            start.resume,
-            start.reread_to,
-            None,
-            prompt_options(root_min),
-            256,
-        )
-        .map_err(|e| format!("{e:?}"))?;
+        let plan = PromptPlan::new(&prompt, start.resume, start.reread_to, None, prompt_options(root_min), 256)
+            .map_err(|e| format!("{e:?}"))?;
         let mut at = start.read_from;
         for (done_actions, action) in plan.enumerate() {
             if action.path == PromptPath::FinalSeed {
@@ -164,31 +131,20 @@ impl World {
             }
             if stop_after == Some(done_actions) {
                 self.mgr.finish_request(Vec::new(), imgs, true);
-                return Ok(Run {
-                    start,
-                    consumed: Vec::new(),
-                });
+                return Ok(Run { start, consumed: Vec::new() });
             }
             assert_eq!(action.first, at, "plan is contiguous");
-            self.dev
-                .read(ids, action.first, action.first + action.count);
+            self.dev.read(ids, action.first, action.first + action.count);
             at += action.count;
-            let mut engine = DeviceEngine {
-                device: &mut self.dev,
-                geometry: &self.g,
-                session: &self.ss,
-                draft: &self.draft,
-            };
-            self.mgr
-                .after_prompt_action(&mut engine, ids, imgs, &action)
-                .map_err(|e| e.0)?;
+            let mut engine =
+                DeviceEngine { device: &mut self.dev, geometry: &self.g, session: &self.ss, draft: &self.draft };
+            self.mgr.after_prompt_action(&mut engine, ids, imgs, &action).map_err(|e| e.0)?;
         }
         // The last prompt token and the committed generated tokens read through verify windows.
         let mut consumed = ids.to_vec();
         consumed.extend_from_slice(&gen_tokens[..gen_tokens.len().saturating_sub(1)]);
         self.dev.read(&consumed, at, consumed.len());
-        self.dev
-            .assert_prefix_state(&consumed, consumed.len(), "state after the request");
+        self.dev.assert_prefix_state(&consumed, consumed.len(), "state after the request");
         self.mgr.finish_request(consumed.clone(), imgs, false);
         Ok(Run { start, consumed })
     }

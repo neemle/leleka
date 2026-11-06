@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn qsa_new_slots_keep_atomic_lookup_and_uncertain_completion_owners() {
     for operation in qwen_ffi::QSA_OPERATIONS {
@@ -14,10 +13,7 @@ fn qsa_new_slots_keep_atomic_lookup_and_uncertain_completion_owners() {
         execute(&backend, &cache, &asset, arguments(operation)).unwrap();
         assert_eq!(
             *backend.trace.borrow(),
-            [
-                "push", "load", "lookup", "launch", "sync", "restore", "push", "launch",
-                "sync", "restore"
-            ]
+            ["push", "load", "lookup", "launch", "sync", "restore", "push", "launch", "sync", "restore"]
         );
         assert_eq!(ready(&cache), 1);
         let failed = Mock::fault(&["lookup", "unload"]);
@@ -28,32 +24,18 @@ fn qsa_new_slots_keep_atomic_lookup_and_uncertain_completion_owners() {
         );
         assert_eq!(ready(&cache), 0);
         assert!(failed.poison.get());
-        assert_eq!(
-            *failed.trace.borrow(),
-            ["push", "load", "lookup", "unload", "restore"]
-        );
+        assert_eq!(*failed.trace.borrow(), ["push", "load", "lookup", "unload", "restore"]);
         let failed = Mock::fault(&["launch", "sync", "restore"]);
         let cache = Cache::new();
         let drops = Rc::new(Cell::new(0));
         assert_eq!(
-            execute(
-                &failed,
-                &cache,
-                &asset,
-                arguments(operation).observe_drop(Rc::clone(&drops))
-            ),
-            Err(nested(
-                nested(error("launch"), error("sync")),
-                error("restore")
-            ))
+            execute(&failed, &cache, &asset, arguments(operation).observe_drop(Rc::clone(&drops))),
+            Err(nested(nested(error("launch"), error("sync")), error("restore")))
         );
         assert_eq!(drops.get(), 0);
         assert!(failed.poison.get());
         let before = failed.trace.borrow().clone();
-        assert_eq!(
-            execute(&failed, &cache, &asset, arguments(operation)),
-            Err(Error::ContextPoisoned)
-        );
+        assert_eq!(execute(&failed, &cache, &asset, arguments(operation)), Err(Error::ContextPoisoned));
         assert_eq!(*failed.trace.borrow(), before);
         unload(&failed, &cache).unwrap();
         assert_eq!(*failed.trace.borrow(), before);
@@ -67,28 +49,17 @@ fn qsa_qualified_asset_receipts_refuse_corruption_before_cache_mutation() {
         let asset = qwen_ffi::asset(operation).expect("thirteen qualified fixed entries");
         asset.validate(operation).unwrap();
         let original_bytes = asset.ptx;
-        let mut invalid = Asset {
-            operation,
-            ptx: original_bytes,
-            receipt: asset.receipt,
-            pin: asset.pin,
-        };
+        let mut invalid = Asset { operation, ptx: original_bytes, receipt: asset.receipt, pin: asset.pin };
         invalid.receipt.ptx_sha256[0] ^= 1;
         let backend = Mock::default();
         let cache = Cache::new();
-        assert_eq!(
-            execute(&backend, &cache, &invalid, arguments(operation)),
-            Err(Error::UnsupportedQwenOperation)
-        );
+        assert_eq!(execute(&backend, &cache, &invalid, arguments(operation)), Err(Error::UnsupportedQwenOperation));
         assert!(backend.trace.borrow().is_empty());
         assert_eq!(ready(&cache), 0);
 
         invalid.receipt = asset.receipt;
         invalid.ptx = b"changed PTX\0";
-        assert_eq!(
-            execute(&backend, &cache, &invalid, arguments(operation)),
-            Err(Error::UnsupportedQwenOperation)
-        );
+        assert_eq!(execute(&backend, &cache, &invalid, arguments(operation)), Err(Error::UnsupportedQwenOperation));
         assert!(backend.trace.borrow().is_empty());
         assert_eq!(ready(&cache), 0);
 
@@ -96,10 +67,7 @@ fn qsa_qualified_asset_receipts_refuse_corruption_before_cache_mutation() {
         // failure path and cannot publish a partly resolved kernel.
         let failed = Mock::fault(&["lookup"]);
         assert!(execute(&failed, &cache, asset, arguments(operation)).is_err());
-        assert_eq!(
-            *failed.trace.borrow(),
-            ["push", "load", "lookup", "unload", "restore"]
-        );
+        assert_eq!(*failed.trace.borrow(), ["push", "load", "lookup", "unload", "restore"]);
         assert_eq!(ready(&cache), 0);
         assert!(!failed.poison.get());
     }
@@ -114,10 +82,7 @@ fn qsa_qualified_asset_receipts_refuse_corruption_before_cache_mutation() {
 fn moe_qualified_methods_refuse_unsupported_platform_without_mutation() {
     use crate::{Driver, FixedPairKernels, ProjectionKernels};
     use std::marker::PhantomData;
-    let driver = Driver {
-        api: Rc::new(ffi::Api),
-        version: 0,
-    };
+    let driver = Driver { api: Rc::new(ffi::Api), version: 0 };
     let context = Context {
         driver: &driver,
         handle: Some(ffi::ContextHandle::synthetic(1)),
@@ -130,9 +95,7 @@ fn moe_qualified_methods_refuse_unsupported_platform_without_mutation() {
         q5_k_kernel: Cell::<Option<FixedPairKernels>>::new(None),
         q6_k_kernel: Cell::new(None),
         common_quantizer: Cell::new(None),
-        projection_kernels: std::array::from_fn(|_| {
-            Cell::<Option<ProjectionKernels>>::new(None)
-        }),
+        projection_kernels: std::array::from_fn(|_| Cell::<Option<ProjectionKernels>>::new(None)),
         qwen_kernels: Cache::new(),
     };
     for operation in MOE_OPERATIONS {
@@ -148,18 +111,10 @@ fn moe_qualified_methods_refuse_unsupported_platform_without_mutation() {
             .collect();
         let (inputs, outputs) = buffers.split_at_mut(layout.count - 1);
         let result = match operation {
-            Operation::MoeSwiglu => {
-                context.moe_swiglu_f32(&inputs[0], &inputs[1], &mut outputs[0])
-            }
-            Operation::MoeSharedScalar => {
-                context.moe_shared_scalar_f32_bf16(&inputs[0], &inputs[1], &mut outputs[0])
-            }
-            Operation::MoeSharedScale => {
-                context.moe_shared_scale_f32(&inputs[0], &inputs[1], &mut outputs[0])
-            }
-            Operation::MoeCombine => {
-                context.moe_combine_f64(&inputs[0], &inputs[1], &inputs[2], &mut outputs[0])
-            }
+            Operation::MoeSwiglu => context.moe_swiglu_f32(&inputs[0], &inputs[1], &mut outputs[0]),
+            Operation::MoeSharedScalar => context.moe_shared_scalar_f32_bf16(&inputs[0], &inputs[1], &mut outputs[0]),
+            Operation::MoeSharedScale => context.moe_shared_scale_f32(&inputs[0], &inputs[1], &mut outputs[0]),
+            Operation::MoeCombine => context.moe_combine_f64(&inputs[0], &inputs[1], &inputs[2], &mut outputs[0]),
             _ => unreachable!("four frozen MoE methods"),
         };
         assert_eq!(result, Err(Error::UnsupportedPlatform));
@@ -167,9 +122,7 @@ fn moe_qualified_methods_refuse_unsupported_platform_without_mutation() {
         assert_eq!(ready(&context.qwen_kernels), 0);
         assert!(!context.poisoned.get());
         for (i, buffer) in buffers.iter_mut().enumerate() {
-            assert!(
-                buffer.handle == Some(ffi::BufferHandle::synthetic(0x1000000 * (i as u64 + 1)))
-            );
+            assert!(buffer.handle == Some(ffi::BufferHandle::synthetic(0x1000000 * (i as u64 + 1))));
             assert_eq!(buffer.bytes, layout.bytes[i]);
             // Synthetic owners have no CUDA allocation to free.
             buffer.handle = None;
@@ -186,10 +139,7 @@ fn moe_qualified_methods_refuse_unsupported_platform_without_mutation() {
 fn qsa_qualified_public_slots_refuse_platform_without_owner_mutation() {
     use crate::{Driver, FixedPairKernels, ProjectionKernels};
     use std::marker::PhantomData;
-    let driver = Driver {
-        api: Rc::new(ffi::Api),
-        version: 0,
-    };
+    let driver = Driver { api: Rc::new(ffi::Api), version: 0 };
     let make_context = || Context {
         driver: &driver,
         handle: Some(ffi::ContextHandle::synthetic(1)),
@@ -202,9 +152,7 @@ fn qsa_qualified_public_slots_refuse_platform_without_owner_mutation() {
         q5_k_kernel: Cell::<Option<FixedPairKernels>>::new(None),
         q6_k_kernel: Cell::new(None),
         common_quantizer: Cell::new(None),
-        projection_kernels: std::array::from_fn(|_| {
-            Cell::<Option<ProjectionKernels>>::new(None)
-        }),
+        projection_kernels: std::array::from_fn(|_| Cell::<Option<ProjectionKernels>>::new(None)),
         qwen_kernels: Cache::new(),
     };
     let context = make_context();
@@ -228,14 +176,10 @@ fn qsa_qualified_public_slots_refuse_platform_without_owner_mutation() {
             }
             Operation::QsaNormQ => context.qsa_norm_q(&inputs[0], &inputs[1], &mut outputs[0]),
             Operation::QsaNormK => context.qsa_norm_k(&inputs[0], &inputs[1], &mut outputs[0]),
-            Operation::QsaNormIndexQ => {
-                context.qsa_norm_index_q(&inputs[0], &inputs[1], &mut outputs[0])
-            }
+            Operation::QsaNormIndexQ => context.qsa_norm_index_q(&inputs[0], &inputs[1], &mut outputs[0]),
             Operation::QsaRopeQ => context.qsa_rope_q(&inputs[0], 0, &mut outputs[0]),
             Operation::QsaRopeK => context.qsa_rope_k(&inputs[0], 0, &mut outputs[0]),
-            Operation::QsaRopeIndexQ => {
-                context.qsa_rope_index_q(&inputs[0], 0, &mut outputs[0])
-            }
+            Operation::QsaRopeIndexQ => context.qsa_rope_index_q(&inputs[0], 0, &mut outputs[0]),
             Operation::QsaIndexAppend => {
                 context.qsa_index_append(&inputs[0], &inputs[1], &inputs[2], &mut outputs[0], 0)
             }
@@ -247,9 +191,7 @@ fn qsa_qualified_public_slots_refuse_platform_without_owner_mutation() {
                 context.qsa_block_scores(&inputs[0], &inputs[1], &inputs[2], &mut outputs[0], 0)
             }
             Operation::QsaBlockTopk => context.qsa_block_topk(&inputs[0], &mut outputs[0], 0),
-            Operation::QsaAttend => {
-                context.qsa_attend(&inputs[0], &inputs[1], &inputs[2], &mut outputs[0], 1)
-            }
+            Operation::QsaAttend => context.qsa_attend(&inputs[0], &inputs[1], &inputs[2], &mut outputs[0], 1),
             Operation::QsaGate => context.qsa_gate_f32(&inputs[0], &inputs[1], &mut outputs[0]),
             _ => unreachable!("exact thirteen QSA methods"),
         };
@@ -261,25 +203,17 @@ fn qsa_qualified_public_slots_refuse_platform_without_owner_mutation() {
             _thread: PhantomData,
             borrowed: false,
         };
-        assert_eq!(
-            context.qsa_call(operation, &[&foreign], 0),
-            Err(Error::ContextMismatch)
-        );
+        assert_eq!(context.qsa_call(operation, &[&foreign], 0), Err(Error::ContextMismatch));
         foreign.handle = None;
         context.poisoned.set(true);
         let refs: Vec<_> = buffers.iter().collect();
-        assert_eq!(
-            context.qsa_call(operation, &refs, 0),
-            Err(Error::ContextPoisoned)
-        );
+        assert_eq!(context.qsa_call(operation, &refs, 0), Err(Error::ContextPoisoned));
         context.poisoned.set(false);
         assert_eq!(context.allocated.get(), 99);
         assert_eq!(ready(&context.qwen_kernels), 0);
         assert!(!context.poisoned.get());
         for (i, buffer) in buffers.iter_mut().enumerate() {
-            assert!(
-                buffer.handle == Some(ffi::BufferHandle::synthetic(0x1000000 * (i as u64 + 1)))
-            );
+            assert!(buffer.handle == Some(ffi::BufferHandle::synthetic(0x1000000 * (i as u64 + 1))));
             assert_eq!(buffer.bytes, layout.bytes[i]);
             // Synthetic owners have no CUDA allocation to free.
             buffer.handle = None;

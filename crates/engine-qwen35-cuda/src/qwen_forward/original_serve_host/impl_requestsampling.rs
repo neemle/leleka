@@ -35,8 +35,21 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
         limit: u64,
         sampling: RequestSampling,
     ) -> Result<Self> {
-        let HostOwners { binding, dense, context, session, draft, executor, kar, history, pool, qsa, slots, ple_history, policy } =
-            owners;
+        let HostOwners {
+            binding,
+            dense,
+            context,
+            session,
+            draft,
+            executor,
+            kar,
+            history,
+            pool,
+            qsa,
+            slots,
+            ple_history,
+            policy,
+        } = owners;
         let position = session.target_origin()?.next_position();
         if session.original_state_lag().is_some()
             || committed.len() as u64 != position
@@ -81,7 +94,8 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
     {
         let Some(from) = self.session.original_state_lag() else { return Ok(()) };
         let position = self.position()?;
-        let rows = usize::try_from(position.checked_sub(from).ok_or(Error::InvalidPosition)?).map_err(|_| Error::Overflow)?;
+        let rows =
+            usize::try_from(position.checked_sub(from).ok_or(Error::InvalidPosition)?).map_err(|_| Error::Overflow)?;
         let base = self.session.original_verified_base()?;
         let mut gdn: [Option<GdnPrior>; 48] = std::array::from_fn(|_| None);
         let mut ordinal = 0usize;

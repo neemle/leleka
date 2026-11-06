@@ -2,8 +2,8 @@
 // Original core/layer.cpp46 RMS_EPS, not a nearby rounded metadata value.
 const NATIVE_EPSILON: f32 = 1.0e-6;
 use super::{
-    BindingIdentity, BoundLayerKind, InputBindingError as E, InputResult, LayerRole, ModelBinding,
-    Qwen4ExpArtifact, TensorRole,
+    BindingIdentity, BoundLayerKind, InputBindingError as E, InputResult, LayerRole, ModelBinding, Qwen4ExpArtifact,
+    TensorRole,
 };
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum GdnMatrixRole {
@@ -43,9 +43,7 @@ pub(crate) struct GdnWeights {
 impl GdnWeights {
     pub(crate) fn source_bytes(&self, role: GdnMatrixRole) -> InputResult<usize> {
         let m = self.matrices[index(role)];
-        super::decode::row_bytes(m.kind, m.columns)?
-            .checked_mul(m.rows)
-            .ok_or(E::Geometry)
+        super::decode::row_bytes(m.kind, m.columns)?.checked_mul(m.rows).ok_or(E::Geometry)
     }
     pub(crate) fn layer(&self) -> u32 {
         self.layer
@@ -154,10 +152,7 @@ impl ModelBinding {
             return Err(E::Metadata);
         }
         let layer8 = u8::try_from(layer).map_err(|_| E::Range)?;
-        let role = |role| TensorRole::Layer {
-            layer: layer8,
-            role,
-        };
+        let role = |role| TensorRole::Layer { layer: layer8, role };
         let definitions = [
             (LayerRole::AttnQkv, 2560, 10240),
             (LayerRole::AttnGate, 2560, 6144),
@@ -165,29 +160,12 @@ impl ModelBinding {
             (LayerRole::SsmBeta, 2560, 48),
             (LayerRole::SsmOut, 6144, 2560),
         ];
-        let mut matrices = [Matrix {
-            role: role(LayerRole::AttnQkv),
-            kind: 0,
-            columns: 0,
-            rows: 0,
-        }; 5];
+        let mut matrices = [Matrix { role: role(LayerRole::AttnQkv), kind: 0, columns: 0, rows: 0 }; 5];
         for (i, (r, c, n)) in definitions.into_iter().enumerate() {
             let r = role(r);
             let d = artifact.tensor(r).map_err(|_| E::Geometry)?;
-            descriptor(
-                d.kind(),
-                d.dimensions(),
-                d.byte_length(),
-                c,
-                n,
-                i == 2 || i == 3,
-            )?;
-            matrices[i] = Matrix {
-                role: r,
-                kind: d.kind(),
-                columns: c,
-                rows: n,
-            };
+            descriptor(d.kind(), d.dimensions(), d.byte_length(), c, n, i == 2 || i == 3)?;
+            matrices[i] = Matrix { role: r, kind: d.kind(), columns: c, rows: n };
         }
         // Whole small-weight set admitted before allocation/read.
         for (r, shape, count) in [
@@ -205,16 +183,7 @@ impl ModelBinding {
         let a = read_f32(&mut artifact, role(LayerRole::SsmA), 48, 1)?;
         let dt = read_f32(&mut artifact, role(LayerRole::SsmDtBias), 48, 1)?;
         let norm = read_f32(&mut artifact, role(LayerRole::SsmNorm), 128, 1)?;
-        Ok(GdnWeights {
-            binding: self.identity(),
-            layer,
-            matrices,
-            conv,
-            a,
-            dt,
-            norm,
-            epsilon,
-        })
+        Ok(GdnWeights { binding: self.identity(), layer, matrices, conv, a, dt, norm, epsilon })
     }
     pub(crate) fn gdn_matrix_block(
         &self,
@@ -244,25 +213,15 @@ impl ModelBinding {
             matches!(role, GdnMatrixRole::Alpha | GdnMatrixRole::Beta),
         )?;
         let row_size = super::decode::row_bytes(m.kind, m.columns)?;
-        let output_row = if m.kind == 0 {
-            m.columns.checked_mul(2).ok_or(E::Geometry)?
-        } else {
-            row_size
-        };
+        let output_row = if m.kind == 0 { m.columns.checked_mul(2).ok_or(E::Geometry)? } else { row_size };
         let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(output_row.checked_mul(count).ok_or(E::Geometry)?)
-            .map_err(|_| E::Allocation)?;
+        bytes.try_reserve_exact(output_row.checked_mul(count).ok_or(E::Geometry)?).map_err(|_| E::Allocation)?;
         let mut packed = Vec::new();
         let limit = row_size.checked_mul(count).ok_or(E::Geometry)?;
         packed.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
         artifact
             .stream_rows(m.role, first as u64, count as u64, |chunk| {
-                if packed
-                    .len()
-                    .checked_add(chunk.len())
-                    .is_none_or(|n| n > limit)
-                {
+                if packed.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
                     return Err(std::io::ErrorKind::InvalidData.into());
                 }
                 packed.extend_from_slice(chunk);
@@ -305,29 +264,15 @@ fn exact_bf16(bits: u32) -> InputResult<u16> {
     }
     Ok((bits >> 16) as u16)
 }
-fn read_f32(
-    artifact: &mut Qwen4ExpArtifact,
-    role: TensorRole,
-    columns: usize,
-    rows: usize,
-) -> InputResult<Box<[f32]>> {
+fn read_f32(artifact: &mut Qwen4ExpArtifact, role: TensorRole, columns: usize, rows: usize) -> InputResult<Box<[f32]>> {
     let mut values = Vec::new();
-    values
-        .try_reserve_exact(columns.checked_mul(rows).ok_or(E::Geometry)?)
-        .map_err(|_| E::Allocation)?;
-    let limit = columns
-        .checked_mul(rows)
-        .and_then(|n| n.checked_mul(4))
-        .ok_or(E::Geometry)?;
+    values.try_reserve_exact(columns.checked_mul(rows).ok_or(E::Geometry)?).map_err(|_| E::Allocation)?;
+    let limit = columns.checked_mul(rows).and_then(|n| n.checked_mul(4)).ok_or(E::Geometry)?;
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
     artifact
         .stream_rows(role, 0, rows as u64, |chunk| {
-            if bytes
-                .len()
-                .checked_add(chunk.len())
-                .is_none_or(|n| n > limit)
-            {
+            if bytes.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
                 return Err(std::io::ErrorKind::InvalidData.into());
             }
             bytes.extend_from_slice(chunk);
@@ -346,21 +291,12 @@ fn read_f32(
     }
     Ok(values.into_boxed_slice())
 }
-fn read_row(
-    artifact: &mut Qwen4ExpArtifact,
-    role: TensorRole,
-    row: u64,
-    limit: usize,
-) -> InputResult<Vec<u8>> {
+fn read_row(artifact: &mut Qwen4ExpArtifact, role: TensorRole, row: u64, limit: usize) -> InputResult<Vec<u8>> {
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
     artifact
         .stream_row(role, row, |chunk| {
-            if bytes
-                .len()
-                .checked_add(chunk.len())
-                .is_none_or(|end| end > limit)
-            {
+            if bytes.len().checked_add(chunk.len()).is_none_or(|end| end > limit) {
                 return Err(std::io::ErrorKind::InvalidData.into());
             }
             bytes.extend_from_slice(chunk);

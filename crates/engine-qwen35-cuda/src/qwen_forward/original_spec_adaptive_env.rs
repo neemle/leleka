@@ -10,13 +10,29 @@ pub(crate) fn from_environment(mut config: AdaptiveConfig, env: &impl crate::set
         env.get(name).and_then(|v| v.trim().parse().ok())
     }
     config = config.with_policy(env.get("LELEKA_SPEC_POLICY").as_deref());
-    if let Some(v) = num(env, "LELEKA_SPEC_FLOOR_CEILING") { config.min_p_hi = v; }
-    if let Some(v) = num(env, "LELEKA_SPEC_EXPLORE") { config.explore_period = v; }
-    if let Some(v) = num(env, "LELEKA_SPEC_MARGIN") { config.margin = v; }
-    if let Some(v) = num(env, "LELEKA_SPEC_MIN_P_LO") { config.min_p_lo = v; }
-    if let Some(v) = num(env, "LELEKA_SPEC_DRAFT_STEP_MS") { config.draft_step_ms = v; }
-    if let Some(v) = num(env, "LELEKA_SPEC_COST_ALPHA") { config.cost_alpha = v; }
-    if let Some(v) = num(env, "LELEKA_SPEC_DECAY") { config.decay = v; }
-    if let Some(v) = num(env, "LELEKA_SPEC_BIAS_RATE") { config.bias_rate = v; }
+    if let Some(v) = num(env, "LELEKA_SPEC_FLOOR_CEILING") {
+        config.min_p_hi = v;
+    }
+    if let Some(v) = num(env, "LELEKA_SPEC_EXPLORE") {
+        config.explore_period = v;
+    }
+    if let Some(v) = num(env, "LELEKA_SPEC_MARGIN") {
+        config.margin = v;
+    }
+    if let Some(v) = num(env, "LELEKA_SPEC_MIN_P_LO") {
+        config.min_p_lo = v;
+    }
+    if let Some(v) = num(env, "LELEKA_SPEC_DRAFT_STEP_MS") {
+        config.draft_step_ms = v;
+    }
+    if let Some(v) = num(env, "LELEKA_SPEC_COST_ALPHA") {
+        config.cost_alpha = v;
+    }
+    if let Some(v) = num(env, "LELEKA_SPEC_DECAY") {
+        config.decay = v;
+    }
+    if let Some(v) = num(env, "LELEKA_SPEC_BIAS_RATE") {
+        config.bias_rate = v;
+    }
     config
 }

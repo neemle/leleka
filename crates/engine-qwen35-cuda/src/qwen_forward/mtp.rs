@@ -4,26 +4,22 @@ use super::moe_weight_cache::MoeWeightCache;
 use super::{
     contract::{Dimension, Error, Position, Result, Stage, TokenId},
     executor::{PrefillStepProduct, TargetStepProduct},
-    qsa_index::{
-        allocate, binding_error, download, driver_error, release, upload, validate_values,
-    },
+    qsa_index::{allocate, binding_error, download, driver_error, release, upload, validate_values},
     session::{QwenSession, TargetStepOrigin},
 };
 use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, MtpKind, MtpRole};
-use leleka_cuda_driver::{
-    Bf16ProjectionShape, Context, DenseFormat, DeviceBuffer, ProjectionKind, ProjectionSpec,
-};
+use leleka_cuda_driver::{Bf16ProjectionShape, Context, DenseFormat, DeviceBuffer, ProjectionKind, ProjectionSpec};
 use std::{cell::Cell, rc::Rc};
-#[path = "mtp_state.rs"]
-mod state;
 #[path = "mtp_kv_only.rs"]
 mod kv_only;
+#[path = "mtp_state.rs"]
+mod state;
 pub(super) use kv_only::produce_chunk_kv_only;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use state::MtpChunkNumericSnapshot;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use state::PrefixDraftSnapshot;
-pub(super) use state::{DenseKv, MtpChunkStage, MtpSession, MtpKvPrefill, ReadyMtpKvPrefill};
+pub(super) use state::{DenseKv, MtpChunkStage, MtpKvPrefill, MtpSession, ReadyMtpKvPrefill};
 
 /// Created only from a successful current target product or a checked draft
 /// successor. Reset/rewind invalidates every prior branch capability.
@@ -57,30 +53,30 @@ pub(super) struct MtpFinalMixed {
 
 mod impl_mtpframe;
 #[allow(unused_imports)]
-use impl_mtpframe::queued_fc_shape;
-#[allow(unused_imports)]
 use impl_mtpframe::input_refusal;
+#[allow(unused_imports)]
+use impl_mtpframe::queued_fc_shape;
 mod step_fn;
-#[allow(unused_imports)]
-pub(super) use step_fn::step;
-#[allow(unused_imports)]
-pub(super) use step_fn::warm_step;
-#[allow(unused_imports)]
-pub(super) use step_fn::warm_chunk_row;
-#[allow(unused_imports)]
-use step_fn::step_core;
-#[allow(unused_imports)]
-pub(super) use step_fn::preflight;
-#[allow(unused_imports)]
-pub(super) use step_fn::reserve;
 #[allow(unused_imports)]
 pub(super) use step_fn::f32_weights;
 #[allow(unused_imports)]
 use step_fn::norm;
 #[allow(unused_imports)]
+pub(super) use step_fn::preflight;
+#[allow(unused_imports)]
 pub(super) use step_fn::project;
 #[allow(unused_imports)]
 pub(super) use step_fn::project_attention_output;
+#[allow(unused_imports)]
+pub(super) use step_fn::reserve;
+#[allow(unused_imports)]
+pub(super) use step_fn::step;
+#[allow(unused_imports)]
+use step_fn::step_core;
+#[allow(unused_imports)]
+pub(super) use step_fn::warm_chunk_row;
+#[allow(unused_imports)]
+pub(super) use step_fn::warm_step;
 mod project_attention_out_numeric_fn;
 #[allow(unused_imports)]
 pub(super) use project_attention_out_numeric_fn::project_attention_out_numeric;

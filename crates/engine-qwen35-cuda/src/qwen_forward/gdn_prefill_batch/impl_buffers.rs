@@ -5,20 +5,31 @@ use super::*;
 
 impl<'ctx> Buffers<'ctx> {
     pub(super) fn allocated_bytes(&self) -> usize {
-        [&self.mixed, &self.mixed_h, &self.mixed_bf, &self.qkv, &self.z,
-            &self.ab, &self.gate, &self.beta, &self.history, &self.next_history,
-            &self.h, &self.y, &self.y16, &self.bo]
-            .into_iter().map(DeviceBuffer::len).sum::<usize>()
+        [
+            &self.mixed,
+            &self.mixed_h,
+            &self.mixed_bf,
+            &self.qkv,
+            &self.z,
+            &self.ab,
+            &self.gate,
+            &self.beta,
+            &self.history,
+            &self.next_history,
+            &self.h,
+            &self.y,
+            &self.y16,
+            &self.bo,
+        ]
+        .into_iter()
+        .map(DeviceBuffer::len)
+        .sum::<usize>()
             + self.mixed_bf_lo.as_ref().map_or(0, DeviceBuffer::len)
     }
     pub(super) fn new(context: &'ctx Context<'ctx>, tokens: usize, profile: Bf16Profile) -> Result<Self> {
         let images = tokens * MIXED * 2;
         let lo = profile == Bf16Profile::HighPlusLow;
-        let mut sizes = vec![
-            tokens * MIXED * 4,
-            images,
-            images,
-        ];
+        let mut sizes = vec![tokens * MIXED * 4, images, images];
         if lo {
             sizes.push(images);
         }
@@ -36,8 +47,7 @@ impl<'ctx> Buffers<'ctx> {
             tokens * MIXED * 4,
         ]);
         let mut pool = Vec::new();
-        pool.try_reserve_exact(sizes.len())
-            .map_err(|_| Error::InputAllocation)?;
+        pool.try_reserve_exact(sizes.len()).map_err(|_| Error::InputAllocation)?;
         for bytes in sizes {
             match context.allocate(bytes) {
                 Ok(buffer) => pool.push(buffer),

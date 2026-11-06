@@ -97,8 +97,8 @@ pub(crate) struct Q5ProjectionArguments {
 #[path = "mmq_ffi.rs"]
 mod mmq_abi;
 pub(crate) use mmq_abi::{
-    Iq3NativeIntegerArguments, MmqArguments, MmqFixupArguments, MmqOriginalGatherArguments,
-    MmqOriginalSwigluArguments, MmqQuantArguments, MmqResidentArguments,
+    Iq3NativeIntegerArguments, MmqArguments, MmqFixupArguments, MmqOriginalGatherArguments, MmqOriginalSwigluArguments,
+    MmqQuantArguments, MmqResidentArguments,
 };
 
 // Closed kernel-parameter storage of the Strata-prefill GDN / native dequant modules.
@@ -108,17 +108,9 @@ mod gdn_native_abi;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub(crate) use gdn_native_abi::{GdnPrefillArguments, KernelArg};
 
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod enabled;
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use enabled::{Api, KarArgument, KarLevelsArgs};
 
 #[cfg(not(all(
@@ -150,48 +142,32 @@ struct HeadGreedyStorage {
 }
 pub(crate) struct HeadGreedyArguments(std::ptr::NonNull<HeadGreedyStorage>);
 
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[path = "original_expert_stager_ffi.rs"]
 pub(crate) mod original_stager;
 
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[path = "original_file_expert_source_ffi.rs"]
 pub(crate) mod original_file_source;
 
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[path = "deferred_status_ffi.rs"]
 pub(crate) mod deferred_status;
 
 mod impl_contexthandle;
 #[allow(unused_imports)]
-use impl_contexthandle::projection_ptx;
-#[cfg(any(
-    test,
-    all(
-        feature = "cuda-driver",
-        any(target_os = "linux", target_os = "windows"),
-        target_pointer_width = "64"
-    )
-))]
-#[allow(unused_imports)]
-use impl_contexthandle::validate_projection_ptx;
-#[allow(unused_imports)]
 pub(crate) use impl_contexthandle::projection_available;
 #[allow(unused_imports)]
 use impl_contexthandle::projection_entry;
-mod impl_functionhandle;
-mod impl_drop_for_q5projectionarguments;
+#[allow(unused_imports)]
+use impl_contexthandle::projection_ptx;
+#[cfg(any(
+    test,
+    all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")
+))]
+#[allow(unused_imports)]
+use impl_contexthandle::validate_projection_ptx;
 mod impl_api;
+mod impl_drop_for_q5projectionarguments;
+mod impl_functionhandle;
 mod impl_qsaselectedarguments;

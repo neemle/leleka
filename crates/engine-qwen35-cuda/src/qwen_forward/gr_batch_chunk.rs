@@ -46,9 +46,9 @@ pub(in crate::qwen_forward) struct GrBatchRow {
 #[path = "gr_batch_chunk/impl_grmicroinput.rs"]
 mod impl_grmicroinput;
 #[allow(unused_imports)]
-pub(super) use impl_grmicroinput::save_micro_values;
-#[allow(unused_imports)]
 pub(super) use impl_grmicroinput::micro_driver_error;
+#[allow(unused_imports)]
+pub(super) use impl_grmicroinput::save_micro_values;
 #[path = "gr_batch_chunk/impl_grstage.rs"]
 mod impl_grstage;
 #[path = "gr_batch_chunk/impl_grstage_2.rs"]

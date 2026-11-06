@@ -45,15 +45,7 @@ fn round16(value: u64) -> u64 {
 
 /// Build a section laid out exactly as the inspector's formulas require, with
 /// random finite scales/books/planes and random garbage in every padding gap.
-fn fixture(
-    rng: &mut Rng,
-    name: &str,
-    dims: &[u64],
-    group: u32,
-    stored: u8,
-    min: u8,
-    max: u8,
-) -> Fixture {
+fn fixture(rng: &mut Rng, name: &str, dims: &[u64], group: u32, stored: u8, min: u8, max: u8) -> Fixture {
     let n_elements: u64 = dims.iter().product();
     let n_padded = n_elements.div_ceil(u64::from(group)) * u64::from(group);
     let scales_bytes = n_padded / u64::from(group) * 2;
@@ -92,11 +84,7 @@ fn fixture(
         plane_stride_bytes: stride as u32,
     };
     record.validate().unwrap();
-    Fixture {
-        archive,
-        record,
-        n_padded: n_padded as usize,
-    }
+    Fixture { archive, record, n_padded: n_padded as usize }
 }
 
 // --------------------------------------------------------------- oracle
@@ -123,9 +111,7 @@ fn oracle_decode_range(
     if end > padded || planes.iter().any(|plane| plane.len() != padded / 32) {
         return Err("KAR decoder range or plane length is invalid".into());
     }
-    if scales[start / group..end.div_ceil(group)]
-        .iter()
-        .any(|bits| bits & 0x7c00 == 0x7c00)
+    if scales[start / group..end.div_ceil(group)].iter().any(|bits| bits & 0x7c00 == 0x7c00)
         || book.iter().any(|bits| bits & 0x7c00 == 0x7c00)
     {
         return Err("KAR decoder received non-finite f16 data".into());
@@ -160,15 +146,12 @@ fn oracle(
     let local_padded = (end_group - base_group) * group_size;
     assert!(base_element + local_padded <= padded);
     let region = |offset: u64, len: usize| &archive[offset as usize..offset as usize + len];
-    let scales: Vec<u16> = region(
-        r.scales_offset + base_group as u64 * 2,
-        (end_group - base_group) * 2,
-    )
-    .as_chunks::<2>()
-    .0
-    .iter()
-    .map(|b| u16::from_le_bytes([b[0], b[1]]))
-    .collect();
+    let scales: Vec<u16> = region(r.scales_offset + base_group as u64 * 2, (end_group - base_group) * 2)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| u16::from_le_bytes([b[0], b[1]]))
+        .collect();
     let book_offset = r.books_offset + (1u64 << (u32::from(level) + 1)) - 4;
     let book: Vec<u16> = region(book_offset, (1usize << level) * 2)
         .as_chunks::<2>()
@@ -180,27 +163,17 @@ fn oracle(
     let plane_base = (base_element / 32 * 4) as u64;
     let planes: Vec<Vec<u32>> = (0..u64::from(level))
         .map(|plane| {
-            region(
-                r.planes_offset + plane * u64::from(r.plane_stride_bytes) + plane_base,
-                plane_bytes,
-            )
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-            .collect()
+            region(r.planes_offset + plane * u64::from(r.plane_stride_bytes) + plane_base, plane_bytes)
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                .collect()
         })
         .collect();
     let refs: Vec<&[u32]> = planes.iter().map(Vec::as_slice).collect();
     let mut out = vec![0f32; count];
-    oracle_decode_range(
-        &scales,
-        &book,
-        &refs,
-        r.group as u16,
-        start - base_element,
-        &mut out,
-    )?;
+    oracle_decode_range(&scales, &book, &refs, r.group as u16, start - base_element, &mut out)?;
     Ok(out)
 }
 
@@ -237,16 +210,8 @@ impl VirtualArchive<'_> {
         let byte = h as u8;
         // f16 little endian: odd offsets (relative to the region) hold the
         // exponent's top bits; clearing bit 2 keeps the exponent below 31.
-        let relative = if offset >= r.books_offset {
-            offset - r.books_offset
-        } else {
-            offset - r.scales_offset
-        };
-        if in_f16 && relative % 2 == 1 {
-            byte & 0xbb
-        } else {
-            byte
-        }
+        let relative = if offset >= r.books_offset { offset - r.books_offset } else { offset - r.scales_offset };
+        if in_f16 && relative % 2 == 1 { byte & 0xbb } else { byte }
     }
 }
 impl crate::kar_levels::RangeSource for VirtualArchive<'_> {
@@ -268,10 +233,7 @@ fn direct_element(v: &VirtualArchive<'_>, level: u8, element: u64) -> f32 {
     let r = v.r;
     let mut code = 0usize;
     for plane in 0..u64::from(level) {
-        let at = r.planes_offset
-            + plane * u64::from(r.plane_stride_bytes)
-            + (element / 32) * 4
-            + (element % 32) / 8;
+        let at = r.planes_offset + plane * u64::from(r.plane_stride_bytes) + (element / 32) * 4 + (element % 32) / 8;
         code = (code << 1) | usize::from((v.byte(at) >> (element % 8)) & 1);
     }
     let scale_at = r.scales_offset + 2 * (element / u64::from(r.group));
@@ -281,6 +243,6 @@ fn direct_element(v: &VirtualArchive<'_>, level: u8, element: u64) -> f32 {
     f16_to_f32(book) * f16_to_f32(scale)
 }
 
-mod f16_widening_matches_exact_reference;
 mod corrupt_launch_parameters_fail_closed;
+mod f16_widening_matches_exact_reference;
 mod swiglu_model_matches_silu_times;

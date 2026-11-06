@@ -191,13 +191,7 @@ mod refusal_tests {
             session,
             origin,
             chunk: Rc::new(()),
-            rows: vec![Row {
-                token: token(3),
-                position,
-                predecessors: [-1, -1],
-                input: None,
-                completed: 0,
-            }],
+            rows: vec![Row { token: token(3), position, predecessors: [-1, -1], input: None, completed: 0 }],
             witnesses: Vec::new(),
             next_layer: 0,
             next_row: 0,
@@ -266,10 +260,7 @@ mod refusal_tests {
         // producer or numerical warm witness is fabricated by this fixture.
         txn.rows[0].completed = 48;
         txn.next_layer = 48;
-        assert_eq!(
-            txn.finish(&[None], |_, _| panic!("head must not run")),
-            Err(Error::Unsupported(Stage::Executor))
-        );
+        assert_eq!(txn.finish(&[None], |_, _| panic!("head must not run")), Err(Error::Unsupported(Stage::Executor)));
         assert!(txn.rows().is_empty());
         assert_eq!(txn.check(), Err(Error::Unsupported(Stage::Session)));
         struct UnreachableDraft;
@@ -281,10 +272,7 @@ mod refusal_tests {
                 panic!("draft must not publish")
             }
         }
-        assert!(matches!(
-            txn.publish_joint(UnreachableDraft),
-            Err(Error::Unsupported(Stage::Session))
-        ));
+        assert!(matches!(txn.publish_joint(UnreachableDraft), Err(Error::Unsupported(Stage::Session))));
         assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
     }
     #[test]
@@ -293,14 +281,8 @@ mod refusal_tests {
         {
             let mut txn = fixture(&mut session);
             let wrong = LayerId::new(1, Dimension::new(48).unwrap()).unwrap();
-            assert!(matches!(
-                txn.layer(0, wrong, |_| panic!("wrong layer executed")),
-                Err(Error::IdentityMismatch)
-            ));
-            assert_eq!(
-                txn.input(0, |_| Err(Error::CudaExecution)),
-                Err(Error::CudaExecution)
-            );
+            assert!(matches!(txn.layer(0, wrong, |_| panic!("wrong layer executed")), Err(Error::IdentityMismatch)));
+            assert_eq!(txn.input(0, |_| Err(Error::CudaExecution)), Err(Error::CudaExecution));
             assert_eq!(txn.check(), Err(Error::CudaExecution));
         }
         assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
@@ -314,9 +296,7 @@ mod refusal_tests {
             let mut txn = fixture(&mut session);
             let layer = LayerId::new(0, Dimension::new(48).unwrap()).unwrap();
             assert!(matches!(
-                txn.prepare_layer_batch(1, layer, |_| -> Result<()> {
-                    panic!("wrong row executes")
-                }),
+                txn.prepare_layer_batch(1, layer, |_| -> Result<()> { panic!("wrong row executes") }),
                 Err(Error::IdentityMismatch)
             ));
             assert!(matches!(
@@ -326,10 +306,7 @@ mod refusal_tests {
             // A synthetic phase flag is a negative challenge only, never a
             // fabricated actual pending producer or completed residual.
             txn.batch_layer = Some(layer);
-            assert!(matches!(
-                txn.layer(0, layer, |_| panic!("mixed scalar completes")),
-                Err(Error::IdentityMismatch)
-            ));
+            assert!(matches!(txn.layer(0, layer, |_| panic!("mixed scalar completes")), Err(Error::IdentityMismatch)));
             txn.next_row = 1;
             txn.batch_rows = vec![None];
             assert!(matches!(
@@ -353,11 +330,11 @@ pub(in crate::qwen_forward) struct TestGdnComponentRows {
 
 #[path = "session_chunk/impl_gdnchunkstart.rs"]
 mod impl_gdnchunkstart;
+#[allow(unused_imports)]
+use impl_gdnchunkstart::host_charge;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
 use impl_gdnchunkstart::same_window_proof;
-#[allow(unused_imports)]
-use impl_gdnchunkstart::host_charge;
 #[path = "session_chunk/host_charge_bounded_fn.rs"]
 mod host_charge_bounded_fn;
 #[allow(unused_imports)]

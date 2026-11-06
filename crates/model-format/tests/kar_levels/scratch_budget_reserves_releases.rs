@@ -3,19 +3,10 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn scratch_budget_reserves_releases_and_reports_reuse_peak() {
     let base = archive(1, &[(EXPERT, &[64, 32, 4], 32, 4, 2, 4)]);
-    let selector = KarLevelSelector::new(
-        base,
-        None,
-        LevelPolicy {
-            base: uniform(3),
-            overlay: uniform(3),
-        },
-    )
-    .unwrap();
+    let selector = KarLevelSelector::new(base, None, LevelPolicy { base: uniform(3), overlay: uniform(3) }).unwrap();
     let selection = selector.resolve(EXPERT).unwrap();
     let small = selection.window(0, 64).unwrap().scratch();
     let large = selection.expert(0, 8).unwrap().scratch();
@@ -26,13 +17,7 @@ fn scratch_budget_reserves_releases_and_reports_reuse_peak() {
     budget.reserve(large).unwrap();
     budget.reserve(small).unwrap();
     assert_eq!(budget.remaining(), 0);
-    assert_eq!(
-        budget.reserve(small),
-        Err(KarLevelsError::Budget {
-            needed: small.aligned,
-            available: 0
-        })
-    );
+    assert_eq!(budget.reserve(small), Err(KarLevelsError::Budget { needed: small.aligned, available: 0 }));
     budget.release(small);
     budget.reserve(small).unwrap();
     // An aligned total can exceed the raw total; accounting uses aligned.
@@ -58,10 +43,7 @@ fn random_windows_plan_valid_device_parameters() {
             let selector = KarLevelSelector::new(
                 archive(1, spec),
                 None,
-                LevelPolicy {
-                    base: uniform(level),
-                    overlay: uniform(level),
-                },
+                LevelPolicy { base: uniform(level), overlay: uniform(level) },
             )
             .unwrap();
             let selection = selector.resolve("t.weight").unwrap();
@@ -80,26 +62,12 @@ fn random_windows_plan_valid_device_parameters() {
 fn stager_matches_the_reference_packet_and_refuses_short_or_changed_sources() {
     let base = archive(1, &[(EXPERT, &[64, 32, 4], 32, 4, 2, 4)]);
     let image = finite_image(&base, 5);
-    let selector = KarLevelSelector::new(
-        base,
-        None,
-        LevelPolicy {
-            base: uniform(4),
-            overlay: uniform(4),
-        },
-    )
-    .unwrap();
+    let selector = KarLevelSelector::new(base, None, LevelPolicy { base: uniform(4), overlay: uniform(4) }).unwrap();
     let rows = selector.resolve(EXPERT).unwrap().expert(3, 1).unwrap();
     let staged = stage_window(image.as_slice(), &rows.window.plan).unwrap();
-    assert_eq!(
-        staged,
-        model::stage_packet(&rows.window.plan, &image).unwrap()
-    );
+    assert_eq!(staged, model::stage_packet(&rows.window.plan, &image).unwrap());
     // Truncated source: fail closed, never a partial packet.
-    assert_eq!(
-        stage_window(&image[..2000], &rows.window.plan),
-        Err(KarLevelsError::Read)
-    );
+    assert_eq!(stage_window(&image[..2000], &rows.window.plan), Err(KarLevelsError::Read));
 }
 
 #[test]
@@ -107,9 +75,7 @@ fn expert_map_validation_and_cpu_reference_pipeline() {
     // Two layers, tiny shapes: hidden 64, ff 32, 4 experts.
     let (hidden, ff) = (64u64, 32u64);
     let mut specs: Vec<Spec> = Vec::new();
-    let names: Vec<String> = (0..2)
-        .flat_map(|l| (0..3).map(move |r| expert_tensor_name(l, r)))
-        .collect();
+    let names: Vec<String> = (0..2).flat_map(|l| (0..3).map(move |r| expert_tensor_name(l, r))).collect();
     let gate_dims = [hidden, ff, 4];
     let down_dims = [ff, hidden, 4];
     for (i, name) in names.iter().enumerate() {
@@ -121,10 +87,7 @@ fn expert_map_validation_and_cpu_reference_pipeline() {
     let selector = KarLevelSelector::new(
         base,
         None,
-        LevelPolicy {
-            base: uniform(3).with(TensorClass::RoutedExpert, 4).unwrap(),
-            overlay: uniform(3),
-        },
+        LevelPolicy { base: uniform(3).with(TensorClass::RoutedExpert, 4).unwrap(), overlay: uniform(3) },
     )
     .unwrap();
     selector.validate_expert_map(2, 4, hidden, ff).unwrap();
@@ -148,43 +111,22 @@ fn expert_map_validation_and_cpu_reference_pipeline() {
     let decode = |i: usize| {
         let r = &rows[i];
         let mut w = vec![0f32; r.window.plan.params.count as usize];
-        assert_eq!(
-            model::kernel_decode(&r.window.plan.params, &packets[i], &mut w),
-            0
-        );
+        assert_eq!(model::kernel_decode(&r.window.plan.params, &packets[i], &mut w), 0);
         w
     };
     let (wg, wu, wd) = (decode(0), decode(1), decode(2));
     let matvec = |w: &[f32], x: &[f64], cols: usize| -> Vec<f64> {
-        w.chunks(cols)
-            .map(|row| row.iter().zip(x).map(|(a, b)| f64::from(*a) * b).sum())
-            .collect()
+        w.chunks(cols).map(|row| row.iter().zip(x).map(|(a, b)| f64::from(*a) * b).sum()).collect()
     };
     let xd: Vec<f64> = x.iter().map(|v| f64::from(*v)).collect();
-    let (g, u) = (
-        matvec(&wg, &xd, hidden as usize),
-        matvec(&wu, &xd, hidden as usize),
-    );
-    let act: Vec<f64> = g
-        .iter()
-        .zip(&u)
-        .map(|(g, u)| g / (1.0 + (-g).exp()) * u)
-        .collect();
+    let (g, u) = (matvec(&wg, &xd, hidden as usize), matvec(&wu, &xd, hidden as usize));
+    let act: Vec<f64> = g.iter().zip(&u).map(|(g, u)| g / (1.0 + (-g).exp()) * u).collect();
     let want = matvec(&wd, &act, ff as usize);
     for (a, b) in got.iter().zip(&want) {
-        assert!(
-            (f64::from(*a) - b).abs() <= b.abs() * 1e-4 + 1e-6,
-            "{a} {b}"
-        );
+        assert!((f64::from(*a) - b).abs() <= b.abs() * 1e-4 + 1e-6, "{a} {b}");
     }
     // Scratch accounting matches the buffers the closed program allocates.
     let scratch = expert_scratch(&rows);
-    let packet_total: u64 = rows
-        .iter()
-        .map(|r| u64::from(r.window.plan.params.packet_bytes))
-        .sum();
-    assert_eq!(
-        scratch.raw,
-        packet_total + hidden * ff * 4 + hidden * 4 + 3 * ff * 4 + hidden * 4 + 4
-    );
+    let packet_total: u64 = rows.iter().map(|r| u64::from(r.window.plan.params.packet_bytes)).sum();
+    assert_eq!(scratch.raw, packet_total + hidden * ff * 4 + hidden * 4 + 3 * ff * 4 + hidden * 4 + 4);
 }

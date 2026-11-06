@@ -122,16 +122,16 @@ mod lru_tests;
 
 mod scratch_bytes_fn;
 #[allow(unused_imports)]
-use scratch_bytes_fn::scratch_bytes;
+use scratch_bytes_fn::assign_slots;
 #[allow(unused_imports)]
 use scratch_bytes_fn::lookup_rows;
 #[allow(unused_imports)]
-use scratch_bytes_fn::assign_slots;
-#[allow(unused_imports)]
 use scratch_bytes_fn::plan_gather;
+#[allow(unused_imports)]
+use scratch_bytes_fn::scratch_bytes;
 mod publish_gather_fn;
 #[allow(unused_imports)]
-use publish_gather_fn::publish_gather;
-#[allow(unused_imports)]
 use publish_gather_fn::ahead_enabled;
+#[allow(unused_imports)]
+use publish_gather_fn::publish_gather;
 mod impl_karplecache;

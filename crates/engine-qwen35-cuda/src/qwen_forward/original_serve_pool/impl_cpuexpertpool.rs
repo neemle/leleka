@@ -100,7 +100,12 @@ impl CpuExpertPool<'_> {
                 let mut refs: Vec<BorrowedExpert<'_>> = Vec::new();
                 refs.try_reserve_exact(opened.len()).map_err(|_| Error::InputAllocation)?;
                 for (spans, _, _) in opened {
-                    refs.push(BorrowedExpert { gate: spans[0].bytes(), up: spans[1].bytes(), down: spans[2].bytes(), pairs: &[] });
+                    refs.push(BorrowedExpert {
+                        gate: spans[0].bytes(),
+                        up: spans[1].bytes(),
+                        down: spans[2].bytes(),
+                        pairs: &[],
+                    });
                 }
                 for chunk in refs.chunks(leleka_native_cpu_expert::MAX_JOBS) {
                     pool.prefetch(gu, down, chunk).map_err(|e| runtime_error(native_cpu_error(e)))?;
@@ -110,12 +115,17 @@ impl CpuExpertPool<'_> {
             Ok(())
         })?;
         drop(open_span);
-        if tier.lookahead_enabled && tier.lookahead.is_none() && opened.iter().any(|(s, _, _)| s.iter().any(ResidentExpertBankSpan::file_mapped)) {
+        if tier.lookahead_enabled
+            && tier.lookahead.is_none()
+            && opened.iter().any(|(s, _, _)| s.iter().any(ResidentExpertBankSpan::file_mapped))
+        {
             // Once: the routers' BF16 host copies and the bank layout of every layer, then the thread.
             tier.lookahead_enabled = false;
             match tier.start_lookahead(binding) {
                 Ok(lookahead) => {
-                    eprintln!("leleka-serve cpu expert pool: router lookahead on (mapped experts, LELEKA_CPU_POOL_LOOKAHEAD=on)");
+                    eprintln!(
+                        "leleka-serve cpu expert pool: router lookahead on (mapped experts, LELEKA_CPU_POOL_LOOKAHEAD=on)"
+                    );
                     tier.lookahead = Some(lookahead);
                 }
                 Err(e) => eprintln!("leleka-serve cpu expert pool: WARNING: router lookahead not started ({e:?})"),
@@ -130,7 +140,12 @@ impl CpuExpertPool<'_> {
         let mut experts: Vec<BorrowedExpert<'_>> = Vec::new();
         experts.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
         for (job, (spans, _, _)) in plan.iter().zip(&opened) {
-            experts.push(BorrowedExpert { gate: spans[0].bytes(), up: spans[1].bytes(), down: spans[2].bytes(), pairs: &job.pairs });
+            experts.push(BorrowedExpert {
+                gate: spans[0].bytes(),
+                up: spans[1].bytes(),
+                down: spans[2].bytes(),
+                pairs: &job.pairs,
+            });
         }
         window_trace::lap(window_trace::PREPARE, clock);
         window_trace::add(window_trace::PREPARE, -fetch_ms);
@@ -193,10 +208,17 @@ impl CpuExpertPool<'_> {
     /// The PCIe tier's (or an adaptive swap's) source spans of `experts` of `layer`, through the same
     /// per-job validation and one-time row admission as the CPU's own experts, under one source fence;
     /// `None` on the legacy path (the caller keeps its per-expert full scan).
-    pub(in crate::qwen_forward) fn admitted_spans(&mut self, layer: u32, experts: &[u32]) -> Option<Result<Vec<[ResidentExpertBankSpan; 3]>>> {
+    pub(in crate::qwen_forward) fn admitted_spans(
+        &mut self,
+        layer: u32,
+        experts: &[u32],
+    ) -> Option<Result<Vec<[ResidentExpertBankSpan; 3]>>> {
         let binding = self.binding;
         let tier = self.direct.as_mut()?;
-        Some(tier.open_group(binding, layer, experts, |_, _| Ok(())).map(|opened| opened.into_iter().map(|(spans, _, _)| spans).collect()))
+        Some(
+            tier.open_group(binding, layer, experts, |_, _| Ok(()))
+                .map(|opened| opened.into_iter().map(|(spans, _, _)| spans).collect()),
+        )
     }
 
     /// The legacy path's results: owned copies, batches of `JOBS_PER_BATCH` joined in turn, every result
@@ -246,7 +268,8 @@ impl CpuExpertPool<'_> {
                 // Re-open the source and require the finished rows to belong to exactly this expert's
                 // gate/up/down descriptors before they may reach the window.
                 let (first_row, first_slot) = job.pairs[0];
-                let weights = binding.moe_expert_weights(layer, selection(rows.ids, first_row)?).map_err(binding_error)?;
+                let weights =
+                    binding.moe_expert_weights(layer, selection(rows.ids, first_row)?).map_err(binding_error)?;
                 let members = [(&weights, first_slot)];
                 binding.with_moe_routed_source(&members, binding_error, |source| {
                     let keys = [
@@ -268,7 +291,12 @@ impl CpuExpertPool<'_> {
     }
 
     /// Crosscheck: the direct rows already in the destination against the legacy rows, bit for bit.
-    pub(super) fn compare(&mut self, sink: &mut OriginalVerifyCpuSink<'_, '_>, plan: &[ExpertJob], results: &[(usize, Box<[f32]>)]) -> Result<()> {
+    pub(super) fn compare(
+        &mut self,
+        sink: &mut OriginalVerifyCpuSink<'_, '_>,
+        plan: &[ExpertJob],
+        results: &[(usize, Box<[f32]>)],
+    ) -> Result<()> {
         let mut differing = 0usize;
         let mut compared = 0usize;
         let mut failure = None;
@@ -282,7 +310,11 @@ impl CpuExpertPool<'_> {
                 for (i, &(row, slot)) in job.pairs.iter().enumerate() {
                     let at = output_offset(row, slot);
                     let direct = out.get(at..at + HIDDEN).ok_or(leleka_cuda_driver::Error::InvalidQwenShape)?;
-                    differing += direct.iter().zip(&values[i * HIDDEN..(i + 1) * HIDDEN]).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
+                    differing += direct
+                        .iter()
+                        .zip(&values[i * HIDDEN..(i + 1) * HIDDEN])
+                        .filter(|(a, b)| a.to_bits() != b.to_bits())
+                        .count();
                     compared += 1;
                 }
             }
@@ -296,7 +328,10 @@ impl CpuExpertPool<'_> {
             return Err(Error::IdentityMismatch);
         }
         if self.crosscheck.groups % 48 == 0 {
-            eprintln!("CROSSCHECK cpu pool: {} groups, {} expert rows bit-identical (direct vs legacy)", self.crosscheck.groups, self.crosscheck.rows);
+            eprintln!(
+                "CROSSCHECK cpu pool: {} groups, {} expert rows bit-identical (direct vs legacy)",
+                self.crosscheck.groups, self.crosscheck.rows
+            );
         }
         Ok(())
     }

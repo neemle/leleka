@@ -4,21 +4,18 @@
 //! fault injection (failed first/later copy, failed pre/post synchronize).
 
 use super::cache::{
-    ConversationCheckpoint, ConversationImageKey, ConversationKv, ConversationKvReuse,
-    SavedConversation,
+    ConversationCheckpoint, ConversationImageKey, ConversationKv, ConversationKvReuse, SavedConversation,
 };
 use super::kv::{kv_bytes, kv_restore, kv_save, kv_verify};
 use super::model::{
-    IDX_BLOCK, IdxKind, KV_F16, KV_INT8, KV_Q4, KV_VALUE_INT8, KvLayer, KvPool, ModelGeometry,
-    QsaDesc, SessionShape, SessionSpec, StateRegion, StreamMap,
+    IDX_BLOCK, IdxKind, KV_F16, KV_INT8, KV_Q4, KV_VALUE_INT8, KvLayer, KvPool, ModelGeometry, QsaDesc, SessionShape,
+    SessionSpec, StateRegion, StreamMap,
 };
 use super::snapshot::{
-    ConversationView, RestoreOutcome, snapshot_bytes, snapshot_capture_bytes, snapshot_restore,
-    snapshot_save, snapshot_validate,
+    ConversationView, RestoreOutcome, snapshot_bytes, snapshot_capture_bytes, snapshot_restore, snapshot_save,
+    snapshot_validate,
 };
-use super::state::{
-    checkpoint_restore, checkpoint_save, checkpoint_validate, session_sizes, state_sizes,
-};
+use super::state::{checkpoint_restore, checkpoint_save, checkpoint_validate, session_sizes, state_sizes};
 use super::testing::HostMemory;
 
 pub(super) const HYBRID: i32 = 3;
@@ -54,11 +51,11 @@ mod layer_snapshots_are_byte_exact;
 
 mod kv_region_fn;
 #[allow(unused_imports)]
+use kv_region_fn::equal;
+#[allow(unused_imports)]
 pub(super) use kv_region_fn::kv_region;
 #[allow(unused_imports)]
 use kv_region_fn::mk_view;
-#[allow(unused_imports)]
-use kv_region_fn::equal;
 #[allow(unused_imports)]
 use kv_region_fn::q4_per_head;
 mod kv_level_fn;
@@ -67,20 +64,20 @@ use kv_level_fn::kv_level;
 mod full_session_fn;
 #[allow(unused_imports)]
 use full_session_fn::full_session;
-mod impl_pools;
 mod fixture_fn;
+mod impl_pools;
 #[allow(unused_imports)]
 use fixture_fn::fixture;
 mod golden_state_fn;
 #[allow(unused_imports)]
-use golden_state_fn::golden_state;
+use golden_state_fn::assert_checkpoint;
+#[allow(unused_imports)]
+use golden_state_fn::assert_image;
+#[allow(unused_imports)]
+use golden_state_fn::assert_kv;
 #[allow(unused_imports)]
 use golden_state_fn::fnv;
 #[allow(unused_imports)]
 use golden_state_fn::fnv_buf;
 #[allow(unused_imports)]
-use golden_state_fn::assert_kv;
-#[allow(unused_imports)]
-use golden_state_fn::assert_checkpoint;
-#[allow(unused_imports)]
-use golden_state_fn::assert_image;
+use golden_state_fn::golden_state;

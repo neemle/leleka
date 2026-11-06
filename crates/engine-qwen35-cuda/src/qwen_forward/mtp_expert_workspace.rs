@@ -1,7 +1,6 @@
 //! Explicit integer-cache fixed draft MoE storage; original arithmetic/fences stay.
 use super::{
-    DEVICE_PEAK, Error, FF, K, N, Result, download, moe_driver_error, preflight, validate_route,
-    validate_values,
+    DEVICE_PEAK, Error, FF, K, N, Result, download, moe_driver_error, preflight, validate_route, validate_values,
 };
 use leleka_cuda_driver::{Context, DenseFormat, DeviceBuffer, ProjectionKind, ProjectionSpec};
 use std::{cell::Cell, rc::Rc};
@@ -56,10 +55,8 @@ struct Packed {
 
 use super::super::{mtp::MtpFrame, session::QwenSession};
 use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding};
-const CHARGES: [usize; 17] = [
-    10240, 102400, 2720, 320, 5120, 2560, 680, 80, 10240, 2560, 2560, 2560, 10240, 4, 10240, 40,
-    10240,
-];
+const CHARGES: [usize; 17] =
+    [10240, 102400, 2720, 320, 5120, 2560, 680, 80, 10240, 2560, 2560, 2560, 10240, 4, 10240, 40, 10240];
 pub(in crate::qwen_forward) const ALLOCATED_BYTES: usize = 172804;
 #[derive(Clone, Copy)]
 #[repr(usize)]
@@ -103,9 +100,7 @@ mod fixed_workspace_gpu {
     const BANK_BYTES: usize = 707_788_800;
     const BLOB_BYTES: usize = 1_382_400;
     const IDS: [u32; K] = [511, 0, 257, 31, 7, 9, 255, 256, 3, 4];
-    const ROUTE: [f32; K] = [
-        0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.0625, 0.0625, 0.0625, 0.0625,
-    ];
+    const ROUTE: [f32; K] = [0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.0625, 0.0625, 0.0625, 0.0625];
 
     fn exact(a: &[f32], b: &[f32]) {
         assert_eq!(a.len(), b.len());
@@ -125,10 +120,9 @@ mod fixed_workspace_gpu {
         for expert in IDS {
             let base = expert as usize * BLOB_BYTES;
             let blob = &mut bank[base..base + BLOB_BYTES];
-            for (rows, columns, codes, scales, chunks) in [
-                (1280, 640, 0, 1_228_800, 40),
-                (2560, 160, 819_200, 1_331_200, 10),
-            ] {
+            for (rows, columns, codes, scales, chunks) in
+                [(1280, 640, 0, 1_228_800, 40), (2560, 160, 819_200, 1_331_200, 10)]
+            {
                 for row in 0..rows {
                     for col in 0..columns {
                         blob[codes + row * columns + col] =
@@ -136,12 +130,8 @@ mod fixed_workspace_gpu {
                     }
                     for chunk in 0..chunks {
                         // Literal half 2^-10, alternating sign with distinct rows.
-                        let half = 0x1400u16
-                            | if (row + chunk + expert as usize).is_multiple_of(2) {
-                                0
-                            } else {
-                                0x8000
-                            };
+                        let half =
+                            0x1400u16 | if (row + chunk + expert as usize).is_multiple_of(2) { 0 } else { 0x8000 };
                         let at = scales + (row * chunks + chunk) * 2;
                         blob[at..at + 2].copy_from_slice(&half.to_le_bytes());
                     }
@@ -178,11 +168,9 @@ mod fixed_workspace_gpu {
         let mut q = ctx.allocate(if hidden { 680 } else { 2720 }).unwrap();
         let mut scales = ctx.allocate(if hidden { 80 } else { 320 }).unwrap();
         if hidden {
-            ctx.mtp_quantize_scaled_640(&x, &mut q, &mut scales)
-                .unwrap();
+            ctx.mtp_quantize_scaled_640(&x, &mut q, &mut scales).unwrap();
         } else {
-            ctx.mtp_quantize_scaled_2560(&x, &mut q, &mut scales)
-                .unwrap();
+            ctx.mtp_quantize_scaled_2560(&x, &mut q, &mut scales).unwrap();
         }
         let values = download(&scales, if hidden { 20 } else { 80 }).unwrap();
         scales.release().unwrap();
@@ -205,10 +193,7 @@ mod fixed_workspace_gpu {
     #[test]
     #[ignore = "Root sole GPU: one new original-first fixed draft MoE storage proof"]
     fn original_first_fixed_draft_moe_repeat_abort_and_cleanup() {
-        assert_eq!(
-            std::env::var("LELEKA_STRA169_RUN_FIXED_DRAFT_MOE").as_deref(),
-            Ok("yes")
-        );
+        assert_eq!(std::env::var("LELEKA_STRA169_RUN_FIXED_DRAFT_MOE").as_deref(), Ok("yes"));
         let driver = Driver::load().unwrap();
         let device = driver.device(0).unwrap();
         let ctx = device.create_context(1024 * 1024 * 1024).unwrap();
@@ -225,9 +210,7 @@ mod fixed_workspace_gpu {
         assert_eq!(CHARGES.into_iter().sum::<usize>(), ALLOCATED_BYTES);
         let mut words = 0usize;
         for pattern in 0..2 {
-            let mixed: Vec<f32> = (0..N)
-                .map(|i| ((i * 7 + pattern * 13) % 61) as f32 / 128. - 0.25)
-                .collect();
+            let mixed: Vec<f32> = (0..N).map(|i| ((i * 7 + pattern * 13) % 61) as f32 / 128. - 0.25).collect();
             // Original allocation path and its direct unchanged quantizers FIRST.
             let (expected, original) = fixed_reference(&ctx, &bank, w, &mixed, IDS, ROUTE).unwrap();
             let mut scales = vec![reference_scales(&ctx, &mixed, false)];
@@ -276,19 +259,10 @@ mod fixed_workspace_gpu {
                         .map_err(moe_driver_error)
                 })
                 .unwrap();
-            assert_eq!(
-                t.validate(&gu, Role::RoutedGu(1, IDS[1])).err(),
-                Some(Error::IdentityMismatch)
-            );
+            assert_eq!(t.validate(&gu, Role::RoutedGu(1, IDS[1])).err(), Some(Error::IdentityMismatch));
             t.release(gu.index).unwrap();
-            assert_eq!(
-                t.validate(&gu, Role::RoutedGu(0, IDS[0])).err(),
-                Some(Error::IdentityMismatch)
-            );
-            assert_eq!(
-                t.finish::<()>(Err(Error::IdentityMismatch)),
-                Err(Error::IdentityMismatch)
-            );
+            assert_eq!(t.validate(&gu, Role::RoutedGu(0, IDS[0])).err(), Some(Error::IdentityMismatch));
+            assert_eq!(t.finish::<()>(Err(Error::IdentityMismatch)), Err(Error::IdentityMismatch));
         }
         storage.check().unwrap();
         // Late actual expert GU nonfinite: both original and fixed must refuse.
@@ -296,65 +270,26 @@ mod fixed_workspace_gpu {
         let saved: [u8; 2] = corpus[at..at + 2].try_into().unwrap();
         corpus[at..at + 2].copy_from_slice(&0x7c00u16.to_le_bytes());
         bank.copy_from(&corpus).unwrap();
+        assert_eq!(fixed_reference(&ctx, &bank, w, &mixed, IDS, ROUTE).err(), Some(Error::NonFinite));
         assert_eq!(
-            fixed_reference(&ctx, &bank, w, &mixed, IDS, ROUTE).err(),
-            Some(Error::NonFinite)
-        );
-        assert_eq!(
-            compose(
-                &mut storage,
-                &bank,
-                w,
-                &mixed,
-                IDS,
-                ROUTE,
-                Rc::new(Cell::new(false))
-            )
-            .err(),
+            compose(&mut storage, &bank, w, &mixed, IDS, ROUTE, Rc::new(Cell::new(false))).err(),
             Some(Error::NonFinite)
         );
         storage.check().unwrap();
         corpus[at..at + 2].copy_from_slice(&saved);
         bank.copy_from(&corpus).unwrap();
         let (expected, _) = fixed_reference(&ctx, &bank, w, &mixed, IDS, ROUTE).unwrap();
-        let actual = compose(
-            &mut storage,
-            &bank,
-            w,
-            &mixed,
-            IDS,
-            ROUTE,
-            Rc::new(Cell::new(false)),
-        )
-        .unwrap();
+        let actual = compose(&mut storage, &bank, w, &mixed, IDS, ROUTE, Rc::new(Cell::new(false))).unwrap();
         exact(&expected, &actual);
         words += actual.len();
         let mut bad = mixed.clone();
         bad[N - 1] = f32::NAN;
         assert_eq!(
-            compose(
-                &mut storage,
-                &bank,
-                w,
-                &bad,
-                IDS,
-                ROUTE,
-                Rc::new(Cell::new(false))
-            )
-            .err(),
+            compose(&mut storage, &bank, w, &bad, IDS, ROUTE, Rc::new(Cell::new(false))).err(),
             Some(Error::NonFinite)
         );
         assert_eq!(
-            compose(
-                &mut storage,
-                &bank,
-                w,
-                &mixed,
-                IDS,
-                ROUTE,
-                Rc::new(Cell::new(true))
-            )
-            .err(),
+            compose(&mut storage, &bank, w, &mixed, IDS, ROUTE, Rc::new(Cell::new(true))).err(),
             Some(Error::CudaExecution)
         );
         storage.close_inner().unwrap();
@@ -367,27 +302,25 @@ mod fixed_workspace_gpu {
         assert_eq!(ctx.allocated_bytes(), 0);
         ctx.close().unwrap();
         assert_eq!(words, 168242);
-        eprintln!(
-            "FIXED-DRAFT-MOE words={words} guards=6 allocated=0 production_frame_model_proof=false"
-        );
+        eprintln!("FIXED-DRAFT-MOE words={words} guards=6 allocated=0 production_frame_model_proof=false");
     }
 }
 
-#[path = "mtp_expert_workspace/impl_role.rs"]
-mod impl_role;
 #[path = "mtp_expert_workspace/impl_drop_for_transport.rs"]
 mod impl_drop_for_transport;
+#[path = "mtp_expert_workspace/impl_role.rs"]
+mod impl_role;
 #[allow(unused_imports)]
 use impl_drop_for_transport::at;
-#[allow(unused_imports)]
-use impl_drop_for_transport::routed;
-#[allow(unused_imports)]
-use impl_drop_for_transport::shared_project;
-#[allow(unused_imports)]
-use impl_drop_for_transport::shared;
 #[allow(unused_imports)]
 use impl_drop_for_transport::compose;
 #[allow(unused_imports)]
 use impl_drop_for_transport::compose_inner;
+#[allow(unused_imports)]
+use impl_drop_for_transport::routed;
+#[allow(unused_imports)]
+use impl_drop_for_transport::shared;
+#[allow(unused_imports)]
+use impl_drop_for_transport::shared_project;
 #[path = "mtp_expert_workspace/impl_fixedbuffers.rs"]
 mod impl_fixedbuffers;

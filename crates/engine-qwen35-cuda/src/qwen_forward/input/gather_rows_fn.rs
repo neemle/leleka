@@ -7,16 +7,11 @@ pub(super) fn gather_rows(
     rows: &[u64; 16],
     mut read: impl FnMut(u64) -> crate::model_binding::qwen4exp_input::InputResult<Box<[f32]>>,
 ) -> std::result::Result<Box<[f32]>, InputError> {
-    if rows
-        .iter()
-        .any(|&row| row >= crate::model_binding::qwen4exp_input::PLE_ROWS)
-    {
+    if rows.iter().any(|&row| row >= crate::model_binding::qwen4exp_input::PLE_ROWS) {
         return Err(InputError::Binding(InputBindingError::Range));
     }
     let mut output = Vec::new();
-    output
-        .try_reserve_exact(EMBEDDING_VALUES)
-        .map_err(|_| InputError::Binding(InputBindingError::Allocation))?;
+    output.try_reserve_exact(EMBEDDING_VALUES).map_err(|_| InputError::Binding(InputBindingError::Allocation))?;
     for &row in rows {
         let decoded = read(row).map_err(InputError::Binding)?;
         if decoded.len() != PLE_ROW_VALUES {
@@ -42,18 +37,12 @@ pub(in super::super) fn binding_error(error: InputBindingError) -> Error {
 
 #[cfg(test)]
 impl InputReady {
-    pub(in super::super) fn test_fixture(
-        token: TokenId,
-        position: Position,
-        binding: BindingIdentity,
-    ) -> Self {
+    pub(in super::super) fn test_fixture(token: TokenId, position: Position, binding: BindingIdentity) -> Self {
         Self {
             binding,
             token,
             position,
-            streams: ResidualStreams {
-                values: vec![0.0; 4 * EMBEDDING_VALUES].into_boxed_slice(),
-            },
+            streams: ResidualStreams { values: vec![0.0; 4 * EMBEDDING_VALUES].into_boxed_slice() },
             ple: vec![0.0; EMBEDDING_VALUES].into_boxed_slice(),
             ple_rows: [0; 16],
             deferred: false,
@@ -81,12 +70,7 @@ impl PlePrior {
     pub(in super::super) fn test_reset_replay_numeric_eq(&self, other: &Self) -> bool {
         self.next_position() == other.next_position()
             && self.0.history.len() == other.0.history.len()
-            && self
-                .0
-                .history
-                .iter()
-                .zip(other.0.history.iter())
-                .all(|(a, b)| a.to_bits() == b.to_bits())
+            && self.0.history.iter().zip(other.0.history.iter()).all(|(a, b)| a.to_bits() == b.to_bits())
     }
 
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -102,16 +86,8 @@ impl PlePrior {
             history: ple_zeros(PLE_HISTORY)?,
         })))
     }
-    pub(in super::super) fn validate(
-        &self,
-        binding: &BindingIdentity,
-        owner: &PleOwner,
-        pos: Position,
-    ) -> Result<()> {
-        if !self.0.binding.matches(binding)
-            || !self.0.owner.matches(owner)
-            || self.next_position() != pos.get()
-        {
+    pub(in super::super) fn validate(&self, binding: &BindingIdentity, owner: &PleOwner, pos: Position) -> Result<()> {
+        if !self.0.binding.matches(binding) || !self.0.owner.matches(owner) || self.next_position() != pos.get() {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
@@ -141,10 +117,7 @@ impl PlePrior {
         Ok(Self(Rc::new(PleState {
             binding: prior.0.binding.clone(),
             owner: prior.0.owner.clone(),
-            next_position: prior
-                .next_position()
-                .checked_add(rows as u64)
-                .ok_or(Error::Overflow)?,
+            next_position: prior.next_position().checked_add(rows as u64).ok_or(Error::Overflow)?,
             history,
         })))
     }
@@ -161,10 +134,7 @@ impl PlePending {
             next: PlePrior(Rc::new(PleState {
                 binding: prior.0.binding.clone(),
                 owner: prior.0.owner.clone(),
-                next_position: prior
-                    .next_position()
-                    .checked_add(1)
-                    .ok_or(Error::Overflow)?,
+                next_position: prior.next_position().checked_add(1).ok_or(Error::Overflow)?,
                 history,
             })),
         })
@@ -186,13 +156,18 @@ impl PlePending {
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl PleMicroBatchReady<'_> {
     pub(in super::super) fn take_ready(
-        &mut self, binding: &ModelBinding, residual: &InjectedResidual,
-        prior: &PlePrior, txn: &QwenStepTxn<'_, '_>,
+        &mut self,
+        binding: &ModelBinding,
+        residual: &InjectedResidual,
+        prior: &PlePrior,
+        txn: &QwenStepTxn<'_, '_>,
     ) -> Result<PleReady> {
         if !self.binding.matches(&binding.identity())
             || !self.prior.same_state(prior)
             || !std::ptr::eq(self.context, txn.cuda_context()?)
-        { return Err(Error::IdentityMismatch); }
+        {
+            return Err(Error::IdentityMismatch);
+        }
         txn.validate_binding(&self.binding)?;
         txn.validate_ple_prior(prior)?;
         residual.validate_origin(&self.binding, GrRole::Ffn(0))?;
@@ -209,9 +184,10 @@ impl PleMicroBatchReady<'_> {
         if source.embedding.as_ref() != input.ple_embedding()
             || source.streams.as_ref() != residual.streams()
             || !source.binding.matches(&self.binding)
-        { return Err(Error::IdentityMismatch); }
-        let row = self.rows.get_mut(self.next).and_then(Option::take)
-            .ok_or(Error::IdentityMismatch)?;
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        let row = self.rows.get_mut(self.next).and_then(Option::take).ok_or(Error::IdentityMismatch)?;
         ple_values(&row.streams, PLE_HC)?;
         let pending = PlePending::new(prior, source.identity, row.history)?;
         // This is the genuine completed causal history, not a final history
@@ -219,8 +195,10 @@ impl PleMicroBatchReady<'_> {
         self.prior = pending.next.clone();
         self.next += 1;
         Ok(PleReady {
-            binding: self.binding.clone(), identity: source.identity,
-            streams: row.streams, pending: Some(pending),
+            binding: self.binding.clone(),
+            identity: source.identity,
+            streams: row.streams,
+            pending: Some(pending),
         })
     }
     pub(in super::super) fn is_consumed(&self) -> bool {

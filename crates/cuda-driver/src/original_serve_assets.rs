@@ -90,10 +90,12 @@ mod tests {
         // The three native-head assets, the sampler, the two verifier PTX and the two MTP session assets,
         // then one entry per window producer the recorder still cannot capture and per unsealed window asset.
         assert_eq!(count, 8 + crate::UNBOUND_PRODUCERS.len() + crate::unsealed_window_assets().len());
-        assert!(status
-            .iter()
-            .filter(|a| matches!(a.kind, OriginalAssetKind::WindowProducer | OriginalAssetKind::WindowAsset))
-            .all(|a| !a.sealed));
+        assert!(
+            status
+                .iter()
+                .filter(|a| matches!(a.kind, OriginalAssetKind::WindowProducer | OriginalAssetKind::WindowAsset))
+                .all(|a| !a.sealed)
+        );
         assert_eq!(original_serve_assets_sealed(), status.iter().all(|a| a.sealed));
     }
 }

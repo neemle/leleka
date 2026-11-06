@@ -1,12 +1,12 @@
 //! Moved out of the parent file by STRA-338 (same module path as before).
 
 use super::super::{
-    emit_event, emit_terminal, exhausted, invalid, load_failure, prepare_prompt, request_sampler, clock_seed, unavailable,
-    ActiveGuard, BackendError, Command, ErrorCode, FinishReason, GenerationEvent,
-    GenerationFailure, GenerationSink, GenerationTerminal, LoadPhase, LoadedModel, ModelBinding, Reply, Shared,
-    Tokenizer, Usage, Utf8Pending, GENERATION_TIMEOUT, QUEUE,
+    ActiveGuard, BackendError, Command, ErrorCode, FinishReason, GENERATION_TIMEOUT, GenerationEvent,
+    GenerationFailure, GenerationSink, GenerationTerminal, LoadPhase, LoadedModel, ModelBinding, QUEUE, Reply, Shared,
+    Tokenizer, Usage, Utf8Pending, clock_seed, emit_event, emit_terminal, exhausted, invalid, load_failure,
+    prepare_prompt, request_sampler, unavailable,
 };
-use super::{context_fits, OriginalServeOptions, PrefixTail, PREFIX_SUMMARY};
+use super::{OriginalServeOptions, PREFIX_SUMMARY, PrefixTail, context_fits};
 
 type GpuProbe = Box<dyn Fn() -> Option<leleka_memory::telemetry::GpuSample> + Send + Sync>;
 use crate::qwen_forward::{
@@ -17,7 +17,6 @@ use crate::qwen_forward::{
     original_serve_verifier::ServeFailure,
 };
 use leleka_backend_api::GenerationRequest;
-use {crate::idle_sweep::IdleSweep, leleka_obs::time::{Clock, SystemClock}};
 use std::{
     path::PathBuf,
     rc::Rc,
@@ -27,6 +26,10 @@ use std::{
     },
     thread,
     time::Duration,
+};
+use {
+    crate::idle_sweep::IdleSweep,
+    leleka_obs::time::{Clock, SystemClock},
 };
 
 /// Everything the Original owner loop needs from `serve_load` once the context exists.
@@ -73,7 +76,8 @@ mod capture_tests {
         };
         capture_request(&dir, &[1, 2, 3], &[7, 8], &request, 2, 1);
         capture_request(&dir, &[1, 2, 3, 7, 8, 9], &[5], &request, 1, 4);
-        let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let names: Vec<String> =
+            std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         let first = names.iter().filter(|n| n.starts_with("req-")).min().cloned().unwrap();
         let doc: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join(&first)).unwrap()).unwrap();
         assert_eq!(doc["prompt_ids"], serde_json::json!([1, 2, 3]));
@@ -90,9 +94,13 @@ mod capture_tests {
 #[path = "runner/gpu_probe_fn.rs"]
 mod gpu_probe_fn;
 #[allow(unused_imports)]
+use gpu_probe_fn::admission_error;
+#[allow(unused_imports)]
+use gpu_probe_fn::capture_request;
+#[allow(unused_imports)]
 use gpu_probe_fn::gpu_probe;
 #[allow(unused_imports)]
-use gpu_probe_fn::stack_config;
+use gpu_probe_fn::log_request_end;
 #[allow(unused_imports)]
 use gpu_probe_fn::meta_facts;
 #[allow(unused_imports)]
@@ -100,11 +108,7 @@ use gpu_probe_fn::open_error;
 #[allow(unused_imports)]
 use gpu_probe_fn::publish_prefix_summary;
 #[allow(unused_imports)]
-use gpu_probe_fn::admission_error;
-#[allow(unused_imports)]
-use gpu_probe_fn::log_request_end;
-#[allow(unused_imports)]
-use gpu_probe_fn::capture_request;
+use gpu_probe_fn::stack_config;
 #[path = "runner/generate_fn.rs"]
 mod generate_fn;
 #[allow(unused_imports)]

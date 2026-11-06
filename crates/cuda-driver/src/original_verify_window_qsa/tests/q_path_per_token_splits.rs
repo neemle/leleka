@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn q_path_per_token_splits_and_rotates_each_token_in_order() {
     let (m, g) = setup();
@@ -11,7 +10,10 @@ fn q_path_per_token_splits_and_rotates_each_token_in_order() {
     let l = w.q_path(7, &layer(), rows(0, 2), false).unwrap();
     assert_eq!(l.len(), 6);
     let names: Vec<&str> = l.iter().map(|x| x.entry).collect();
-    assert_eq!(names, ["qsa_split_q", "qsa_decode_rms", "qsa_decode_rope", "qsa_split_q", "qsa_decode_rms", "qsa_decode_rope"]);
+    assert_eq!(
+        names,
+        ["qsa_split_q", "qsa_decode_rms", "qsa_decode_rope", "qsa_split_q", "qsa_decode_rms", "qsa_decode_rope"]
+    );
     assert_eq!(l[0].grid, [24, 1, 1]);
     assert_eq!(l[3].args, vec![A::P(at(&m, "qfull", 24 * 512 * 4)), A::P(at(&m, "qcur", 24 * 256 * 4)), A::I64(1)]);
     assert_eq!(l[5].args[5], A::P(at(&m, "pos", 24 * 4)));
@@ -38,7 +40,10 @@ fn index_q_path_projects_512_outputs_then_norms_and_rotates_index_rows() {
             ]
         );
         assert_eq!(l[0].grid, [512, 1, 1]);
-        assert_eq!((l[1].grid, l[1].args[1].clone(), l[1].args[3].clone()), ([4 * n as u32, 1, 1], A::P(W.index_q_norm), A::I32(128)));
+        assert_eq!(
+            (l[1].grid, l[1].args[1].clone(), l[1].args[3].clone()),
+            ([4 * n as u32, 1, 1], A::P(W.index_q_norm), A::I32(128))
+        );
         assert_eq!(l[2].grid, [1, 4 * n as u32, 1]);
         assert_eq!(l[2].args[3], A::I32(128));
         // pos_i = pos + MT * (NH + NKV)
@@ -81,7 +86,13 @@ fn scores_use_the_multi_query_kernel_then_the_radix_topk() {
         assert_eq!((l[1].entry, l[1].grid, l[1].block), ("qsa_topk_ref", [n as u32, 1, 1], [256, 1, 1]));
         assert_eq!(
             l[1].args,
-            vec![A::P(at(&m, "scores", 0)), A::P(at(&m, "step", 0)), A::I64(1026), A::I64(2051), A::P(at(&m, "sel", 0))]
+            vec![
+                A::P(at(&m, "scores", 0)),
+                A::P(at(&m, "step", 0)),
+                A::I64(1026),
+                A::I64(2051),
+                A::P(at(&m, "sel", 0))
+            ]
         );
         l.iter().for_each(assert_abi);
     }
@@ -176,7 +187,10 @@ fn attention_chunk_and_merge_grids_cover_33_chunks_per_query() {
     for n in 1..=8usize {
         let l = w.decode_attention(2, &layer(), rows(0, n)).unwrap();
         assert_eq!(l.len(), 2);
-        assert_eq!((l[0].entry, l[0].grid, l[0].block, l[0].shared), ("leleka_qsa_decode_chunk", [33, 2, n as u32], [256, 1, 1], 0));
+        assert_eq!(
+            (l[0].entry, l[0].grid, l[0].block, l[0].shared),
+            ("leleka_qsa_decode_chunk", [33, 2, n as u32], [256, 1, 1], 0)
+        );
         let acc = at(&m, "attn_scratch", 0);
         assert_eq!(
             l[0].args,
@@ -235,7 +249,13 @@ fn gate_is_one_launch_over_n_times_24_heads_when_batched() {
         assert_eq!((l[0].entry, l[0].grid, l[0].block), ("verify_window_qsa_gate", [24 * n as u32, 1, 1], [256, 1, 1]));
         assert_eq!(
             l[0].args,
-            vec![A::P(at(&m, "attn", 0)), A::P(at(&m, "qfull", 0)), A::P(at(&m, "attn32", 0)), A::I32(24 * n as i32), A::I32(256)]
+            vec![
+                A::P(at(&m, "attn", 0)),
+                A::P(at(&m, "qfull", 0)),
+                A::P(at(&m, "attn32", 0)),
+                A::I32(24 * n as i32),
+                A::I32(256)
+            ]
         );
     }
     let l = w.gate(1, rows(2, 5), false).unwrap();

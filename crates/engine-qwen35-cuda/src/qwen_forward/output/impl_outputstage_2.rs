@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 // The real ignored reset test opts in explicitly. Other test callers retain
 // no extra values; production builds have neither this storage nor a reader.
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -12,21 +11,13 @@ impl OutputStage<'_, '_> {
     // actual target step. Existing executor reset/replay observers stay one-shot.
     pub(crate) fn test_prefix_begin_target(&self) -> Result<()> {
         if self.reset_replay_record.get() {
-            self.reset_replay_logits
-                .try_borrow_mut()
-                .map_err(|_| Error::IdentityMismatch)?
-                .take();
+            self.reset_replay_logits.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.take();
         }
         Ok(())
     }
 
     pub(crate) fn test_reset_replay_record(&self, enabled: bool) -> Result<()> {
-        if self
-            .reset_replay_logits
-            .try_borrow()
-            .map_err(|_| Error::IdentityMismatch)?
-            .is_some()
-        {
+        if self.reset_replay_logits.try_borrow().map_err(|_| Error::IdentityMismatch)?.is_some() {
             return Err(Error::IdentityMismatch);
         }
         self.reset_replay_record.set(enabled);
@@ -38,11 +29,7 @@ impl OutputStage<'_, '_> {
             LogitValues::Full(values) => values,
             LogitValues::Selected(_) => return Err(Error::IdentityMismatch),
             LogitValues::Compact(_) => {
-                return if self.full_head_observer_active() {
-                    Err(Error::IdentityMismatch)
-                } else {
-                    Ok(())
-                };
+                return if self.full_head_observer_active() { Err(Error::IdentityMismatch) } else { Ok(()) };
             }
         };
         // Separate bounded observer; the old single-slot observer stays exact.
@@ -57,17 +44,12 @@ impl OutputStage<'_, '_> {
         if !self.binding.matches(&logits.binding) || values.len() != VOCABULARY {
             return Err(Error::IdentityMismatch);
         }
-        let mut destination = self
-            .reset_replay_logits
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)?;
+        let mut destination = self.reset_replay_logits.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         if destination.is_some() {
             return Err(Error::IdentityMismatch);
         }
         let mut words = Vec::new();
-        words
-            .try_reserve_exact(VOCABULARY)
-            .map_err(|_| Error::InputAllocation)?;
+        words.try_reserve_exact(VOCABULARY).map_err(|_| Error::InputAllocation)?;
         words.extend(values.iter().map(|v| v.get().to_bits()));
         *destination = Some(words.into_boxed_slice());
         Ok(())
@@ -128,10 +110,7 @@ pub(super) fn validate_weight_owner(weights: &OutputWeights, binding: &BindingId
     if weights.kind() != 14 {
         return Err(Error::Unsupported(Stage::Binding));
     }
-    if weights.rows() != VOCABULARY
-        || weights.columns() != EMBEDDING
-        || weights.bytes().len() != OUTPUT_WEIGHT_BYTES
-    {
+    if weights.rows() != VOCABULARY || weights.columns() != EMBEDDING || weights.bytes().len() != OUTPUT_WEIGHT_BYTES {
         return Err(Error::InvalidDimension);
     }
     Ok(())
@@ -142,9 +121,7 @@ pub(super) fn encode_activation(values: &[f32]) -> Result<Box<[u8]>> {
         return Err(Error::InvalidDimension);
     }
     let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(ACTIVATION_BYTES)
-        .map_err(|_| Error::InputAllocation)?;
+    bytes.try_reserve_exact(ACTIVATION_BYTES).map_err(|_| Error::InputAllocation)?;
     for value in values {
         if !value.is_finite() {
             return Err(Error::NonFinite);
@@ -166,9 +143,7 @@ pub(super) fn decode_logits(bytes: &[u8]) -> Result<Vec<FiniteF32>> {
         return Err(Error::InvalidDimension);
     }
     let mut values = Vec::new();
-    values
-        .try_reserve_exact(VOCABULARY)
-        .map_err(|_| Error::InputAllocation)?;
+    values.try_reserve_exact(VOCABULARY).map_err(|_| Error::InputAllocation)?;
     for word in words {
         let value = f32::from_bits(u32::from_le_bytes(*word));
         values.push(FiniteF32::new(value)?);
@@ -188,7 +163,9 @@ pub(super) fn binding_error(error: OutputBindingError) -> Error {
 }
 
 pub(super) fn driver_error(error: leleka_cuda_driver::Error) -> Error {
-    if crate::driver_errors_traced(){eprintln!("driver error: {error:?}");}
+    if crate::driver_errors_traced() {
+        eprintln!("driver error: {error:?}");
+    }
     use leleka_cuda_driver::Error as DriverError;
 
     match error {

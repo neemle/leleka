@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
-
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn prepare_ffn_after_attention(
         &mut self,
@@ -26,7 +23,10 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             || self.next_row != end
             || self.batch_completed != first
             || !Rc::ptr_eq(&self.chunk, &proof.chunk)
-            || self.batch_rows.get(proof.index).and_then(Option::as_ref)
+            || self
+                .batch_rows
+                .get(proof.index)
+                .and_then(Option::as_ref)
                 .is_none_or(|stored| !Rc::ptr_eq(stored, &proof.proof))
         {
             return Err(Error::IdentityMismatch);
@@ -74,16 +74,12 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::IdentityMismatch);
         }
-        let (row,verified) = edge.into_parts();
+        let (row, verified) = edge.into_parts();
         self.validate_window_proof(&row.window)?;
         let journal = self.gdn_chunk.as_ref().ok_or(Error::IdentityMismatch)?;
         row.validate(&journal.start, journal.accepted, &self.session.binding)?;
         let actual = self.rows.get(index).ok_or(Error::IdentityMismatch)?;
-        let source = self
-            .attention_sources
-            .get(index)
-            .and_then(Option::as_ref)
-            .ok_or(Error::IdentityMismatch)?;
+        let source = self.attention_sources.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
         if row.index != index
             || row.identity != TokenLayer::new(actual.token, actual.position, layer)
             || !Rc::ptr_eq(&source.proof, &row.proof)
@@ -91,12 +87,12 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::IdentityMismatch);
         }
-        if let Some(proof)=verified {self.record_device_gdn(index,layer,proof)?;}
-        else if self.device_gdn_lease()?.is_some(){return Err(Error::IdentityMismatch);}
-        self.gdn_chunk
-            .as_mut()
-            .ok_or(Error::IdentityMismatch)?
-            .accepted += 1;
+        if let Some(proof) = verified {
+            self.record_device_gdn(index, layer, proof)?;
+        } else if self.device_gdn_lease()?.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        self.gdn_chunk.as_mut().ok_or(Error::IdentityMismatch)?.accepted += 1;
         Ok(())
     }
     pub(in crate::qwen_forward) fn validate_ffn_row(
@@ -108,11 +104,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let (first, end) = self.phase_span()?;
         let proof = &row.proof;
         self.validate_window_proof(&proof.window)?;
-        let stored = self
-            .batch_rows
-            .get(index)
-            .and_then(Option::as_ref)
-            .ok_or(Error::IdentityMismatch)?;
+        let stored = self.batch_rows.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
         if self.batch_layer != Some(layer)
             || index < first
             || index >= end
@@ -126,8 +118,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             return Err(Error::IdentityMismatch);
         }
         let (token, position) = self.row_ids(index)?;
-        row.row
-            .validate(&self.session.binding, token, position, layer)
+        row.row.validate(&self.session.binding, token, position, layer)
     }
     pub(in crate::qwen_forward) fn prepare_ffn_injection(
         &mut self,
@@ -143,12 +134,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         expert.identity().validate(token, position, layer)?;
         let mut view = self.stage_view(index)?;
         let mut step = view.begin(token, position)?;
-        step.input = Some(
-            self.rows[index]
-                .input
-                .clone()
-                .ok_or(Error::Unsupported(Stage::Input))?,
-        );
+        step.input = Some(self.rows[index].input.clone().ok_or(Error::Unsupported(Stage::Input))?);
         step.completed_layers = self.rows[index].completed;
         let result = super::super::super::super::gr::GrStage::prepare_detached_batch_injection(
             binding,
@@ -175,22 +161,12 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let next_position = position.get().checked_add(1).ok_or(Error::Overflow)?;
         if self.attention_layer == Some(layer) {
             let index = self.attention_authorized.ok_or(Error::IdentityMismatch)?;
-            if self
-                .attention_sources
-                .get(index)
-                .and_then(Option::as_ref)
-                .is_none()
-                || step.ple_pending.is_some()
-            {
+            if self.attention_sources.get(index).and_then(Option::as_ref).is_none() || step.ple_pending.is_some() {
                 return Err(Error::IdentityMismatch);
             }
         } else {
             if layer.get() == 1 && self.session.ple_required {
-                let next = step
-                    .ple_pending
-                    .take()
-                    .ok_or(Error::Unsupported(Stage::Input))?
-                    .into_prior();
+                let next = step.ple_pending.take().ok_or(Error::Unsupported(Stage::Input))?.into_prior();
                 if next.next_position() != next_position {
                     return Err(Error::IdentityMismatch);
                 }
@@ -201,19 +177,13 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             }
         }
         if self.session.gdn_layers[slot] {
-            let next = step.gdn_pending[slot]
-                .take()
-                .ok_or(Error::Unsupported(Stage::Gdn))?
-                .into_prior();
+            let next = step.gdn_pending[slot].take().ok_or(Error::Unsupported(Stage::Gdn))?.into_prior();
             if next.layer() != layer || next.next_position() != next_position {
                 return Err(Error::IdentityMismatch);
             }
             self.next_gdn[slot] = Some(next);
         } else if self.session.qsa_layers[slot] {
-            let next = step.qsa_pending[slot]
-                .take()
-                .ok_or(Error::Unsupported(Stage::QsaIndex))?
-                .into_prior();
+            let next = step.qsa_pending[slot].take().ok_or(Error::Unsupported(Stage::QsaIndex))?.into_prior();
             if next.layer() != layer || next.next_position() != next_position {
                 return Err(Error::IdentityMismatch);
             }
@@ -223,9 +193,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         self.record_verification_prior(self.next_row, layer, position)?;
         // No hidden noncurrent-layer candidate is admitted.
-        if step.gdn_pending.iter().any(Option::is_some)
-            || step.qsa_pending.iter().any(Option::is_some)
-        {
+        if step.gdn_pending.iter().any(Option::is_some) || step.qsa_pending.iter().any(Option::is_some) {
             return Err(Error::IdentityMismatch);
         }
         Ok(())

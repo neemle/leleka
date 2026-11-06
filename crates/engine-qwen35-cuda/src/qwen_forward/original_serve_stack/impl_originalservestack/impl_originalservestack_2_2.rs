@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
-
     /// `Some` once a physical owner was lost: the stack must be closed and rebuilt.
     pub(crate) fn health(&self) -> Option<Error> {
         self.broken
@@ -68,7 +65,10 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             }
         }
         if let Some(conversation) = self.conversation.as_ref() {
-            crate::memory_governor::set_bytes("conversation.checkpoints", conversation.checkpoint_count() as u64 * crate::memory_governor::CHECKPOINT_BYTES);
+            crate::memory_governor::set_bytes(
+                "conversation.checkpoints",
+                conversation.checkpoint_count() as u64 * crate::memory_governor::CHECKPOINT_BYTES,
+            );
         }
     }
 
@@ -78,9 +78,30 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let Some(governor) = leleka_memory::Governor::global() else { return };
         let _ = governor;
         if let Some(f) = self.config.kv_footprint() {
-            crate::memory_governor::account("kv", "host_pinned", Space::HostPinned, When::Startup, "12 QSA layers x serving cells x 1056 B, pinned and device-mapped (the whole serving context, allocated at open)", f.pinned_host_bytes as u64);
-            crate::memory_governor::account("kv", "vram_window", Space::Device, When::Startup, "12 layers x resident pages x 4244 B (+ page table + resolver state)", f.vram_bytes as u64);
-            crate::memory_governor::account("kv", "prompt_stage", Space::Device, When::Startup, "one INT8 staging pool of the prompt path (identity layout)", f.stage_bytes as u64);
+            crate::memory_governor::account(
+                "kv",
+                "host_pinned",
+                Space::HostPinned,
+                When::Startup,
+                "12 QSA layers x serving cells x 1056 B, pinned and device-mapped (the whole serving context, allocated at open)",
+                f.pinned_host_bytes as u64,
+            );
+            crate::memory_governor::account(
+                "kv",
+                "vram_window",
+                Space::Device,
+                When::Startup,
+                "12 layers x resident pages x 4244 B (+ page table + resolver state)",
+                f.vram_bytes as u64,
+            );
+            crate::memory_governor::account(
+                "kv",
+                "prompt_stage",
+                Space::Device,
+                When::Startup,
+                "one INT8 staging pool of the prompt path (identity layout)",
+                f.stage_bytes as u64,
+            );
         }
         if let Ok(bytes) = prefill_bytes(self.layout) {
             crate::memory_governor::account(
@@ -88,15 +109,40 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 if self.loan.is_some() { "arena_borrowed" } else { "arena" },
                 Space::Device,
                 When::Startup,
-                if self.loan.is_some() { "carve of the prefill arena, borrowed from the last slots of the expert cache (not additional)" } else { "carve of the prefill arena at the chunk capacity" },
+                if self.loan.is_some() {
+                    "carve of the prefill arena, borrowed from the last slots of the expert cache (not additional)"
+                } else {
+                    "carve of the prefill arena at the chunk capacity"
+                },
                 if self.loan.is_some() { 0 } else { bytes as u64 },
             );
         }
         if let Some(cache) = self.expert_cache.as_ref() {
-            crate::memory_governor::account("expert_cache", "slots", Space::Device, When::Startup, "slots x slot bytes (VRAM expert tier)", cache.bytes() as u64);
+            crate::memory_governor::account(
+                "expert_cache",
+                "slots",
+                Space::Device,
+                When::Startup,
+                "slots x slot bytes (VRAM expert tier)",
+                cache.bytes() as u64,
+            );
         }
-        crate::memory_governor::account("ple", "history_and_scratch", Space::Device, When::Startup, "PLE history image + scratch", (PLE_HISTORY_BYTES + PLE_SCRATCH_BYTES) as u64);
-        crate::memory_governor::account("context", "accounted_total", Space::Device, When::Lazy, "sum of the context's budgeted allocations (not additive with the classes above; see the ledger for the driver-seen total)", 0);
+        crate::memory_governor::account(
+            "ple",
+            "history_and_scratch",
+            Space::Device,
+            When::Startup,
+            "PLE history image + scratch",
+            (PLE_HISTORY_BYTES + PLE_SCRATCH_BYTES) as u64,
+        );
+        crate::memory_governor::account(
+            "context",
+            "accounted_total",
+            Space::Device,
+            When::Lazy,
+            "sum of the context's budgeted allocations (not additive with the classes above; see the ledger for the driver-seen total)",
+            0,
+        );
         if let Some(prefix) = self.prefix.as_ref() {
             crate::memory_governor::account(
                 "prefix",
@@ -201,7 +247,14 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         self.residency.clear_usage();
         self.controller = self.settings.controller()?;
         match self.expert_cache.as_mut() {
-            Some(cache) => original_serve_seed::restore_placement(self.binding, &self.moe, cache, &mut self.pool, &mut self.residency.spans, &self.initial_owners),
+            Some(cache) => original_serve_seed::restore_placement(
+                self.binding,
+                &self.moe,
+                cache,
+                &mut self.pool,
+                &mut self.residency.spans,
+                &self.initial_owners,
+            ),
             None => Ok(0),
         }
     }

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 // ---------------------------------------------------------------- tests
 #[test]
 fn f16_widening_matches_exact_reference_for_every_bit_pattern() {
@@ -18,11 +17,8 @@ fn f16_widening_matches_exact_reference_for_every_bit_pattern() {
             assert_eq!(got.is_sign_negative(), sign < 0.0);
             continue;
         }
-        let reference = if exponent == 0 {
-            mantissa * 2f64.powi(-24)
-        } else {
-            (1024.0 + mantissa) * 2f64.powi(exponent - 25)
-        };
+        let reference =
+            if exponent == 0 { mantissa * 2f64.powi(-24) } else { (1024.0 + mantissa) * 2f64.powi(exponent - 25) };
         let want = (sign * reference) as f32; // exact: every f16 is an f32
         assert_eq!(got.to_bits(), want.to_bits(), "{bits:#06x}");
     }
@@ -52,13 +48,8 @@ fn kernel_matches_cpu_oracle_over_random_records_levels_2_to_5() {
                 let count = rng.range(1, n - start);
                 let (plan, got, status) = run_kernel(&f, level, start, count);
                 assert_eq!(status, 0);
-                let want =
-                    oracle(&f.archive, &f.record, level, start as usize, count as usize).unwrap();
-                assert_bits_eq(
-                    &got,
-                    &want,
-                    &format!("L{level} g{group} n{n} start{start} count{count}"),
-                );
+                let want = oracle(&f.archive, &f.record, level, start as usize, count as usize).unwrap();
+                assert_bits_eq(&got, &want, &format!("L{level} g{group} n{n} start{start} count{count}"));
                 assert_eq!(plan.params.level, u32::from(level));
                 cases += 1;
             }
@@ -98,8 +89,7 @@ fn kernel_matches_oracle_on_alignment_edges_and_partial_last_group() {
         for &(start, count) in &edges {
             let (_, got, status) = run_kernel(&f, level, start, count);
             assert_eq!(status, 0);
-            let want =
-                oracle(&f.archive, &f.record, level, start as usize, count as usize).unwrap();
+            let want = oracle(&f.archive, &f.record, level, start as usize, count as usize).unwrap();
             assert_bits_eq(&got, &want, &format!("L{level} start{start} count{count}"));
         }
     }
@@ -115,8 +105,7 @@ fn multi_block_ranges_cross_block_boundaries_exactly() {
             let (plan, got, status) = run_kernel(&f, level, start, count);
             assert_eq!(status, 0);
             assert_eq!(plan.grid_blocks(), decode_grid(count as u32));
-            let want =
-                oracle(&f.archive, &f.record, level, start as usize, count as usize).unwrap();
+            let want = oracle(&f.archive, &f.record, level, start as usize, count as usize).unwrap();
             assert_bits_eq(&got, &want, &format!("L{level} {start}+{count}"));
         }
     }
@@ -131,11 +120,7 @@ fn overlay_selected_levels_decode_from_their_own_archive() {
     let overlay = fixture(&mut rng, "w", &[777], 32, 4, 3, 4);
     let (_, base_out, s0) = run_kernel(&base, 2, 100, 400);
     assert_eq!(s0, 0);
-    assert_bits_eq(
-        &base_out,
-        &oracle(&base.archive, &base.record, 2, 100, 400).unwrap(),
-        "base L2",
-    );
+    assert_bits_eq(&base_out, &oracle(&base.archive, &base.record, 2, 100, 400).unwrap(), "base L2");
     for level in [3u8, 4] {
         let (_, out, status) = run_kernel(&overlay, level, 100, 400);
         assert_eq!(status, 0);
@@ -200,10 +185,7 @@ fn range_bounds_are_enforced_without_overflow() {
         (u64::MAX - 3, 8),
         (0, MAX_RANGE_ELEMENTS + 1),
     ] {
-        assert!(
-            plan_window(&f.record, 2, start, count).is_err(),
-            "{start}+{count}"
-        );
+        assert!(plan_window(&f.record, 2, start, count).is_err(), "{start}+{count}");
     }
 }
 
@@ -284,10 +266,7 @@ fn plan_ranges_are_in_bounds_aligned_disjoint_and_minimal() {
             let groups = (start + count).div_ceil(u64::from(group)) - start / u64::from(group);
             assert_eq!(plan.params.window_words as u64, words);
             assert_eq!(plan.params.window_groups as u64, groups);
-            assert_eq!(
-                plan.staged_source_bytes(),
-                (1u64 << level) * 2 + groups * 2 + u64::from(level) * words * 4
-            );
+            assert_eq!(plan.staged_source_bytes(), (1u64 << level) * 2 + groups * 2 + u64::from(level) * words * 4);
         }
     }
 }

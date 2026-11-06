@@ -4,14 +4,9 @@
 use super::*;
 
 impl TinyOwner {
-    pub fn new(
-        shard: u64,
-        rows: &[(String, u32, Vec<u64>)],
-        mut metadata: BTreeMap<String, Meta>,
-    ) -> Self {
+    pub fn new(shard: u64, rows: &[(String, u32, Vec<u64>)], mut metadata: BTreeMap<String, Meta>) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let fixture_root =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/stra157-sdet/fixtures");
+        let fixture_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/stra157-sdet/fixtures");
         std::fs::create_dir_all(&fixture_root).unwrap();
         let directory = fixture_root.join(format!(
             "leleka-sdet143-{}-{}",
@@ -71,14 +66,7 @@ impl TinyOwner {
                 }
             }
             let kind = u32::from_le_bytes(bytes[kind_offset..kind_offset + 4].try_into().unwrap());
-            metadata_locations.insert(
-                key,
-                MetadataLocation {
-                    key: key_offset,
-                    value: kind_offset + 4,
-                    kind,
-                },
-            );
+            metadata_locations.insert(key, MetadataLocation { key: key_offset, value: kind_offset + 4, kind });
         }
         let mut tensors = Vec::new();
         let mut payloads = Vec::new();
@@ -93,18 +81,9 @@ impl TinyOwner {
             }
             bytes.extend(kind.to_le_bytes());
             bytes.extend(offset.to_le_bytes());
-            tensors.push(TensorInfo {
-                name: name.clone(),
-                dimensions: dims.clone(),
-                kind: *kind,
-                offset,
-                bytes: size,
-            });
-            payloads.push(
-                (0..size)
-                    .map(|i| ((i * 17 + number as u64 * 43 + shard * 97) % 251) as u8)
-                    .collect::<Vec<_>>(),
-            );
+            tensors.push(TensorInfo { name: name.clone(), dimensions: dims.clone(), kind: *kind, offset, bytes: size });
+            payloads
+                .push((0..size).map(|i| ((i * 17 + number as u64 * 43 + shard * 97) % 251) as u8).collect::<Vec<_>>());
             offset += size;
         }
         bytes.resize(bytes.len().div_ceil(32) * 32, 0);
@@ -114,14 +93,7 @@ impl TinyOwner {
             bytes.extend(payload);
         }
         std::fs::write(&path, &bytes).unwrap();
-        Self {
-            directory,
-            path,
-            tensors,
-            payloads,
-            bytes,
-            metadata_locations,
-        }
+        Self { directory, path, tensors, payloads, bytes, metadata_locations }
     }
 
     /// Mutate only a metadata key's bytes after VerifiedGgufFile::open.
@@ -157,10 +129,7 @@ impl TinyOwner {
 
     pub fn open(&self) -> VerifiedGgufFile {
         let digest = Sha256::digest(&self.bytes);
-        let hex = digest
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>();
+        let hex = digest.iter().map(|b| format!("{b:02x}")).collect::<String>();
         VerifiedGgufFile::open(&self.path, &format!("sha256:{hex}")).unwrap()
     }
     pub fn replace_path(&self) {

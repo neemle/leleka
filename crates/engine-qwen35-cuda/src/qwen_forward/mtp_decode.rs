@@ -52,16 +52,10 @@ mod tests {
             assert!(MtpWindowSpec::new(depth, 10, Some(eos)).is_ok());
         }
         for depth in [0, 5, usize::MAX] {
-            assert!(matches!(
-                MtpWindowSpec::new(depth, 10, None),
-                Err(Error::InvalidDimension)
-            ));
+            assert!(matches!(MtpWindowSpec::new(depth, 10, None), Err(Error::InvalidDimension)));
         }
         let foreign = TokenId::new(1, Dimension::new(2).unwrap()).unwrap();
-        assert!(matches!(
-            MtpWindowSpec::new(1, 10, Some(foreign)),
-            Err(Error::InvalidToken)
-        ));
+        assert!(matches!(MtpWindowSpec::new(1, 10, Some(foreign)), Err(Error::InvalidToken)));
     }
 
     #[test]
@@ -84,10 +78,8 @@ mod draft_bound_tests {
     #[test]
     fn original_first_consumed_prefix_matches_capacity_depth_remaining_and_eos() {
         let vocabulary = Dimension::new(248320).unwrap();
-        let original_predictions = [101, 203, 307, 409, 503]
-            .map(|id| TokenId::new(id, vocabulary).unwrap());
-        let candidate_predictions = [101, 203, 307, 409, 503]
-            .map(|id| TokenId::new(id, vocabulary).unwrap());
+        let original_predictions = [101, 203, 307, 409, 503].map(|id| TokenId::new(id, vocabulary).unwrap());
+        let candidate_predictions = [101, 203, 307, 409, 503].map(|id| TokenId::new(id, vocabulary).unwrap());
         let absent_eos = TokenId::new(248044, vocabulary).unwrap();
         for position in [0, 262140, 262142] {
             for depth in 1..=4 {
@@ -109,11 +101,8 @@ mod draft_bound_tests {
                                     original_steps += 1;
                                 }
                             }
-                            let original_rows = if Some(original[0]) == eos {
-                                0
-                            } else {
-                                capacity.min(limit).min(original.len())
-                            };
+                            let original_rows =
+                                if Some(original[0]) == eos { 0 } else { capacity.min(limit).min(original.len()) };
                             let original_consumed = &original[..original_rows];
 
                             let mut candidate = vec![candidate_predictions[0]];
@@ -128,11 +117,8 @@ mod draft_bound_tests {
                                     candidate_steps += 1;
                                 }
                             }
-                            let candidate_rows = if Some(candidate[0]) == eos {
-                                0
-                            } else {
-                                capacity.min(limit).min(candidate.len())
-                            };
+                            let candidate_rows =
+                                if Some(candidate[0]) == eos { 0 } else { capacity.min(limit).min(candidate.len()) };
                             assert_eq!(&candidate[..candidate_rows], original_consumed);
                             assert_eq!(candidate_steps, candidate.len() - 1);
                             assert!(candidate_steps <= needed);
@@ -140,8 +126,7 @@ mod draft_bound_tests {
                             if candidate_rows == 0 {
                                 assert_eq!(candidate_steps, 0);
                             } else {
-                                assert_eq!(candidate.last().copied() == eos,
-                                    original_consumed.last().copied() == eos);
+                                assert_eq!(candidate.last().copied() == eos, original_consumed.last().copied() == eos);
                             }
                         }
                     }
@@ -177,8 +162,8 @@ pub(in crate::qwen_forward) mod batch_gpu;
 mod impl_mtpwindowspec;
 #[allow(unused_imports)]
 use impl_mtpwindowspec::kv_prefill_host_charge;
-mod impl_mtpdecoder;
 mod first_seed_reuse_enabled_fn;
+mod impl_mtpdecoder;
 #[allow(unused_imports)]
 use first_seed_reuse_enabled_fn::first_seed_reuse_enabled;
 #[allow(unused_imports)]

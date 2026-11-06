@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn hash(ids: &[i32]) -> u64 {
     let mut h: u64 = 1469598103934665603;
     for id in ids {
@@ -16,10 +15,7 @@ pub(super) fn hash(ids: &[i32]) -> u64 {
 }
 
 pub(super) fn pat(seed: u64, tag: u64, j: usize) -> u8 {
-    let mixed = seed
-        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        .rotate_left((tag % 63) as u32 + 1)
-        ^ tag.wrapping_mul(0xA5);
+    let mixed = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left((tag % 63) as u32 + 1) ^ tag.wrapping_mul(0xA5);
     (mixed >> ((j % 8) * 8)) as u8 ^ (j / 8) as u8 ^ tag as u8
 }
 
@@ -45,18 +41,14 @@ impl SimDevice {
         for (i, pool) in [KvPool::K, KvPool::V].into_iter().enumerate() {
             let at = (c / PAGE) * PAGE * per + (c % PAGE) * per; // one KV head
             let tag = 10 + 2 * i as u64 + if layer == KvLayer::Draft { 100 } else { 0 };
-            self.mem.get_mut(kv_region(layer, pool, false))[at..at + per]
-                .copy_from_slice(&pattern(seed, tag, per));
+            self.mem.get_mut(kv_region(layer, pool, false))[at..at + per].copy_from_slice(&pattern(seed, tag, per));
         }
     }
 
     pub(super) fn mirror_ring(&mut self, pages: std::ops::Range<usize>) {
         for pool in [KvPool::K, KvPool::V] {
             let block = PAGE * self.per();
-            let host = self
-                .mem
-                .get(kv_region(KvLayer::Draft, pool, false))
-                .to_vec();
+            let host = self.mem.get(kv_region(KvLayer::Draft, pool, false)).to_vec();
             let ring = self.mem.get_mut(kv_region(KvLayer::Draft, pool, true));
             for page in pages.clone() {
                 let to = (page % SLOTS) * block;
@@ -75,36 +67,22 @@ impl SimDevice {
         let dead = pattern(hash(&ids[..1]), 4, row);
         for r in from / 4..to / 4 {
             let at = r * row;
-            self.mem
-                .get_mut(kv_region(KvLayer::Main(0), KvPool::Pooled, false))[at..at + row]
+            self.mem.get_mut(kv_region(KvLayer::Main(0), KvPool::Pooled, false))[at..at + row]
                 .copy_from_slice(&pattern(hash(&ids[..(r + 1) * 4]), 5, row));
         }
         let p = &ids[..to];
         let seed = hash(p);
         let z = state_sizes(&self.g).unwrap();
-        self.mem
-            .get_mut(StateRegion::Gdn)
-            .copy_from_slice(&pattern(seed, 1, z.gdn));
+        self.mem.get_mut(StateRegion::Gdn).copy_from_slice(&pattern(seed, 1, z.gdn));
         if self.ple {
-            self.mem
-                .get_mut(StateRegion::PleHist)
-                .copy_from_slice(&pattern(seed, 2, z.ple));
+            self.mem.get_mut(StateRegion::PleHist).copy_from_slice(&pattern(seed, 2, z.ple));
         }
-        self.mem
-            .get_mut(idx(IdxKind::Tail))
-            .copy_from_slice(&pattern(seed, 3, z.tail));
+        self.mem.get_mut(idx(IdxKind::Tail)).copy_from_slice(&pattern(seed, 3, z.tail));
         self.mem.get_mut(idx(IdxKind::Dead)).copy_from_slice(&dead);
-        self.mem
-            .get_mut(idx(IdxKind::BlockPos))
-            .copy_from_slice(&((to / 4) as i32).to_le_bytes());
+        self.mem.get_mut(idx(IdxKind::BlockPos)).copy_from_slice(&((to / 4) as i32).to_le_bytes());
         let spare = (to / 4) * row;
-        self.mem
-            .get_mut(kv_region(KvLayer::Main(0), KvPool::Pooled, false))[spare..spare + row]
-            .copy_from_slice(&dead);
-        self.mem.ple_prev = [
-            if to >= 2 { ids[to - 2] } else { -1 },
-            if to >= 1 { ids[to - 1] } else { -1 },
-        ];
+        self.mem.get_mut(kv_region(KvLayer::Main(0), KvPool::Pooled, false))[spare..spare + row].copy_from_slice(&dead);
+        self.mem.ple_prev = [if to >= 2 { ids[to - 2] } else { -1 }, if to >= 1 { ids[to - 1] } else { -1 }];
         self.mirror_ring(from / PAGE..to.div_ceil(PAGE));
     }
 
@@ -114,57 +92,23 @@ impl SimDevice {
         let row = self.row_bytes();
         let per = self.per();
         if l == 0 {
-            for region in [
-                StateRegion::Gdn,
-                idx(IdxKind::Tail),
-                idx(IdxKind::Dead),
-                idx(IdxKind::BlockPos),
-            ] {
-                assert!(
-                    self.mem.get(region).iter().all(|&b| b == 0),
-                    "{ctx}: {region:?} not zero"
-                );
+            for region in [StateRegion::Gdn, idx(IdxKind::Tail), idx(IdxKind::Dead), idx(IdxKind::BlockPos)] {
+                assert!(self.mem.get(region).iter().all(|&b| b == 0), "{ctx}: {region:?} not zero");
             }
             assert_eq!(self.mem.ple_prev, [-1, -1], "{ctx}");
             return;
         }
         let seed = hash(&ids[..l]);
-        assert_eq!(
-            self.mem.get(StateRegion::Gdn),
-            &pattern(seed, 1, z.gdn)[..],
-            "{ctx}: gdn"
-        );
+        assert_eq!(self.mem.get(StateRegion::Gdn), &pattern(seed, 1, z.gdn)[..], "{ctx}: gdn");
         if self.ple {
-            assert_eq!(
-                self.mem.get(StateRegion::PleHist),
-                &pattern(seed, 2, z.ple)[..],
-                "{ctx}: ple"
-            );
+            assert_eq!(self.mem.get(StateRegion::PleHist), &pattern(seed, 2, z.ple)[..], "{ctx}: ple");
         }
-        assert_eq!(
-            self.mem.get(idx(IdxKind::Tail)),
-            &pattern(seed, 3, z.tail)[..],
-            "{ctx}: tail"
-        );
+        assert_eq!(self.mem.get(idx(IdxKind::Tail)), &pattern(seed, 3, z.tail)[..], "{ctx}: tail");
         let dead = pattern(hash(&ids[..1]), 4, row);
-        assert_eq!(
-            self.mem.get(idx(IdxKind::Dead)),
-            &dead[..],
-            "{ctx}: dead key"
-        );
-        assert_eq!(
-            self.mem.get(idx(IdxKind::BlockPos)),
-            &((l / 4) as i32).to_le_bytes(),
-            "{ctx}: block_pos"
-        );
-        assert_eq!(
-            self.mem.ple_prev,
-            [if l >= 2 { ids[l - 2] } else { -1 }, ids[l - 1]],
-            "{ctx}: ple window"
-        );
-        let pooled = self
-            .mem
-            .get(kv_region(KvLayer::Main(0), KvPool::Pooled, false));
+        assert_eq!(self.mem.get(idx(IdxKind::Dead)), &dead[..], "{ctx}: dead key");
+        assert_eq!(self.mem.get(idx(IdxKind::BlockPos)), &((l / 4) as i32).to_le_bytes(), "{ctx}: block_pos");
+        assert_eq!(self.mem.ple_prev, [if l >= 2 { ids[l - 2] } else { -1 }, ids[l - 1]], "{ctx}: ple window");
+        let pooled = self.mem.get(kv_region(KvLayer::Main(0), KvPool::Pooled, false));
         for r in 0..l / 4 {
             assert_eq!(
                 &pooled[r * row..(r + 1) * row],
@@ -172,11 +116,7 @@ impl SimDevice {
                 "{ctx}: pooled row {r}"
             );
         }
-        assert_eq!(
-            &pooled[(l / 4) * row..(l / 4 + 1) * row],
-            &dead[..],
-            "{ctx}: spare row"
-        );
+        assert_eq!(&pooled[(l / 4) * row..(l / 4 + 1) * row], &dead[..], "{ctx}: spare row");
         for layer in [KvLayer::Main(0), KvLayer::Draft] {
             for (i, pool) in [KvPool::K, KvPool::V].into_iter().enumerate() {
                 let tag = 10 + 2 * i as u64 + if layer == KvLayer::Draft { 100 } else { 0 };
@@ -227,14 +167,7 @@ impl StateMemory for SimDevice {
     fn reset_streaming_residency(&mut self, layer: KvLayer) -> Result<(), String> {
         self.mem.reset_streaming_residency(layer)
     }
-    fn restore_ring(
-        &mut self,
-        layer: KvLayer,
-        format: i32,
-        b0: i64,
-        b1: i64,
-        slots: i64,
-    ) -> Result<(), String> {
+    fn restore_ring(&mut self, layer: KvLayer, format: i32, b0: i64, b1: i64, slots: i64) -> Result<(), String> {
         self.mem.restore_ring(layer, format, b0, b1, slots)
     }
 }

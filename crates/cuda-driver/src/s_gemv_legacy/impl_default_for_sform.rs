@@ -5,7 +5,14 @@ use super::*;
 
 impl Default for SForm {
     fn default() -> Self {
-        Self { code_bits: 2, code_bias: -1, group_elems: 64, codebook: Codebook::Affine, has_offset: false, act_kind: 0 }
+        Self {
+            code_bits: 2,
+            code_bias: -1,
+            group_elems: 64,
+            codebook: Codebook::Affine,
+            has_offset: false,
+            act_kind: 0,
+        }
     }
 }
 impl Kernel {
@@ -56,14 +63,26 @@ impl Kernel {
 impl Error {
     pub fn message(&self) -> String {
         match self {
-            Self::NInNotGroupMultiple { who, n_in, group } => format!("{who}: n_in {n_in} is not a multiple of group_elems {group}"),
+            Self::NInNotGroupMultiple { who, n_in, group } => {
+                format!("{who}: n_in {n_in} is not a multiple of group_elems {group}")
+            }
             Self::OffsetMissing { who } => format!("{who}: form says has_offset but offset is null"),
             Self::UnsupportedCodeBits { who, bits } => format!("{who}: unsupported code_bits {bits}"),
-            Self::NoActivationContract { who, bits } => format!("{who}: code_bits {bits} has no activation contract for this kernel"),
-            Self::NInNotBlockMultiple { who, n_in, block } => format!("{who}: n_in {n_in} is not a multiple of {block}"),
-            Self::GroupNotPowerOfTwo { who, group } => format!("{who}: group_elems must be a power of two, got {group}"),
-            Self::GroupNotMultiple { who, group, multiple } => format!("{who}: group_elems {group} is not a multiple of {multiple}"),
-            Self::ThreadsPerRow { who, threads } => format!("{who}: threads_per_row must be a power of two in 1..1024, got {threads}"),
+            Self::NoActivationContract { who, bits } => {
+                format!("{who}: code_bits {bits} has no activation contract for this kernel")
+            }
+            Self::NInNotBlockMultiple { who, n_in, block } => {
+                format!("{who}: n_in {n_in} is not a multiple of {block}")
+            }
+            Self::GroupNotPowerOfTwo { who, group } => {
+                format!("{who}: group_elems must be a power of two, got {group}")
+            }
+            Self::GroupNotMultiple { who, group, multiple } => {
+                format!("{who}: group_elems {group} is not a multiple of {multiple}")
+            }
+            Self::ThreadsPerRow { who, threads } => {
+                format!("{who}: threads_per_row must be a power of two in 1..1024, got {threads}")
+            }
             Self::StagingLimit { n_in } => {
                 format!("s2_gemv_fast: n_in {n_in} exceeds the {S2_FAST_MAX_SHARED_HALVES}-half shared staging limit")
             }
@@ -86,7 +105,11 @@ pub(super) fn group_shift_of(group: i32) -> i32 {
     s
 }
 pub(super) fn check_tpr(who: &'static str, tpr: i32) -> Result<(), Error> {
-    if tpr < 1 || tpr > 1024 || (tpr & (tpr - 1)) != 0 { Err(Error::ThreadsPerRow { who, threads: tpr }) } else { Ok(()) }
+    if tpr < 1 || tpr > 1024 || (tpr & (tpr - 1)) != 0 {
+        Err(Error::ThreadsPerRow { who, threads: tpr })
+    } else {
+        Ok(())
+    }
 }
 pub(super) fn bits_u8(who: &'static str, bits: i32, allowed: &[i32], contract: bool) -> Result<u8, Error> {
     if allowed.contains(&bits) {
@@ -112,12 +135,22 @@ pub fn plan_s_gemv(n_in: i64, n_out: i64, form: &SForm, offset_present: bool) ->
     }
     let bits = bits_u8(WHO, form.code_bits, &[2, 4, 8], false)?;
     let grid = grid_for(WHO, ceil_div(n_out, 128))?;
-    Ok(Some(Plan { kernel: Kernel::SGemv(bits), launch: Launch { grid: [grid, 1, 1], block: [128, 1, 1], dynamic_shared: 0 }, group_shift: 0 }))
+    Ok(Some(Plan {
+        kernel: Kernel::SGemv(bits),
+        launch: Launch { grid: [grid, 1, 1], block: [128, 1, 1], dynamic_shared: 0 },
+        group_shift: 0,
+    }))
 }
 
 /// `s_gemv_split` / `s_gemv_split_async`: one block of `threads_per_row` threads per row, `threads_per_row * 4` bytes of
 /// dynamic shared memory for the reduction tree.
-pub fn plan_s_gemv_split(n_in: i64, n_out: i64, form: &SForm, threads_per_row: i32, offset_present: bool) -> Result<Option<Plan>, Error> {
+pub fn plan_s_gemv_split(
+    n_in: i64,
+    n_out: i64,
+    form: &SForm,
+    threads_per_row: i32,
+    offset_present: bool,
+) -> Result<Option<Plan>, Error> {
     const WHO: &str = "s_gemv_split";
     if n_in <= 0 || n_out <= 0 {
         return Ok(None);
@@ -139,7 +172,11 @@ pub fn plan_s_gemv_split(n_in: i64, n_out: i64, form: &SForm, threads_per_row: i
     let grid = grid_for(WHO, n_out)?;
     Ok(Some(Plan {
         kernel: Kernel::SGemvSplit(bits),
-        launch: Launch { grid: [grid, 1, 1], block: [threads_per_row as u32, 1, 1], dynamic_shared: threads_per_row as u32 * 4 },
+        launch: Launch {
+            grid: [grid, 1, 1],
+            block: [threads_per_row as u32, 1, 1],
+            dynamic_shared: threads_per_row as u32 * 4,
+        },
         group_shift: group_shift_of(form.group_elems),
     }))
 }
@@ -163,7 +200,11 @@ pub fn plan_s_gemv_q8k(n_in: i64, n_out: i64, form: &SForm) -> Result<Option<Pla
     q8_form_ok(WHO, form, n_in)?;
     let bits = bits_u8(WHO, form.code_bits, &[4, 8], true)?;
     let grid = grid_for(WHO, ceil_div(n_out, 128))?;
-    Ok(Some(Plan { kernel: Kernel::SGemvQ8k(bits), launch: Launch { grid: [grid, 1, 1], block: [128, 1, 1], dynamic_shared: 0 }, group_shift: 0 }))
+    Ok(Some(Plan {
+        kernel: Kernel::SGemvQ8k(bits),
+        launch: Launch { grid: [grid, 1, 1], block: [128, 1, 1], dynamic_shared: 0 },
+        group_shift: 0,
+    }))
 }
 
 /// `s_gemv_q8k_split`: one warp per row, 256 threads (8 rows per block), Q8_K activation.
@@ -182,7 +223,11 @@ pub fn plan_s_gemv_q8k_split(n_in: i64, n_out: i64, form: &SForm) -> Result<Opti
     }
     let bits = bits_u8(WHO, form.code_bits, &[4, 8], true)?;
     let grid = grid_for(WHO, ceil_div(n_out, 8))?;
-    Ok(Some(Plan { kernel: Kernel::SGemvQ8kSplit(bits), launch: Launch { grid: [grid, 1, 1], block: [256, 1, 1], dynamic_shared: 0 }, group_shift: shift }))
+    Ok(Some(Plan {
+        kernel: Kernel::SGemvQ8kSplit(bits),
+        launch: Launch { grid: [grid, 1, 1], block: [256, 1, 1], dynamic_shared: 0 },
+        group_shift: shift,
+    }))
 }
 
 /// `s_gemv_q8_0_split`: the same warp-per-row kernel over `block_q8_0` activations (`n_in % 32 == 0` only).
@@ -219,5 +264,9 @@ pub fn plan_s2_gemv(n_in: i64, n_out: i64) -> Result<Option<Plan>, Error> {
         return Err(Error::NInNotBlockMultiple { who: WHO, n_in, block: S2_QK });
     }
     let grid = grid_for(WHO, ceil_div(n_out, 128))?;
-    Ok(Some(Plan { kernel: Kernel::S2Gemv, launch: Launch { grid: [grid, 1, 1], block: [128, 1, 1], dynamic_shared: 0 }, group_shift: 0 }))
+    Ok(Some(Plan {
+        kernel: Kernel::S2Gemv,
+        launch: Launch { grid: [grid, 1, 1], block: [128, 1, 1], dynamic_shared: 0 },
+        group_shift: 0,
+    }))
 }

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn matrix_and_secondary_spans_equal_literal_and_legacy_rows_for_all_encoded_kinds() {
     let (mut artifact, _owners) = tiny_tiles();
@@ -19,15 +18,8 @@ fn matrix_and_secondary_spans_equal_literal_and_legacy_rows_for_all_encoded_kind
                     })
                     .unwrap();
             }
-            assert_eq!(
-                actual, old,
-                "kind {}, span {first}+{count}",
-                FORMATS[number].0
-            );
-            assert_eq!(
-                actual,
-                literal_bytes(first * width, count * width, number as u64, 0)
-            );
+            assert_eq!(actual, old, "kind {}, span {first}+{count}", FORMATS[number].0);
+            assert_eq!(actual, literal_bytes(first * width, count * width, number as u64, 0));
         }
     }
     for (first, count) in SPANS {
@@ -78,10 +70,7 @@ fn every_expert_first_tail_and_last_span_stays_in_its_own_encoded_plane() {
                     .unwrap();
             }
             assert_eq!(actual, old);
-            assert_eq!(
-                actual,
-                literal_bytes((expert * ROWS + first) * 210, count * 210, 14, 0)
-            );
+            assert_eq!(actual, literal_bytes((expert * ROWS + first) * 210, count * 210, 14, 0));
         }
     }
 }
@@ -118,14 +107,8 @@ fn retained_fd_and_chunked_streams_preserve_large_tiles_after_both_paths_are_rep
     });
     assert_eq!(sizes, [65536, 65536]);
     assert_eq!(actual, literal_bytes(0, 131072, 13, 0));
-    assert_eq!(
-        rows(&mut artifact, LARGE, 64, 6),
-        literal_bytes(131072, 12288, 13, 0)
-    );
-    assert_eq!(
-        rows(&mut artifact, PLE, 63, 7),
-        literal_bytes(5670, 630, 0, 1)
-    );
+    assert_eq!(rows(&mut artifact, LARGE, 64, 6), literal_bytes(131072, 12288, 13, 0));
+    assert_eq!(rows(&mut artifact, PLE, 63, 7), literal_bytes(5670, 630, 0, 1));
 }
 
 #[test]
@@ -142,14 +125,7 @@ fn invalid_count_rank_indices_and_cross_expert_spans_never_invoke_consumer() {
         (VECTOR, 0, 2),
         (VECTOR, 1, 1),
         (EXPERT, 0, 1),
-        (
-            TensorRole::Layer {
-                layer: 48,
-                role: LayerRole::SsmA,
-            },
-            0,
-            1,
-        ),
+        (TensorRole::Layer { layer: 48, role: LayerRole::SsmA }, 0, 1),
     ] {
         assert!(
             artifact
@@ -249,12 +225,6 @@ fn tile_callback_error_stops_immediately_and_next_span_reseeks_exactly() {
     });
     assert!(matches!(error, BindingError::Io(_)));
     assert_eq!(calls, 1);
-    assert_eq!(
-        error.source().unwrap().to_string(),
-        "owned tile consumer abort"
-    );
-    assert_eq!(
-        rows(&mut artifact, LARGE, 69, 1),
-        literal_bytes(141312, 2048, 13, 0)
-    );
+    assert_eq!(error.source().unwrap().to_string(), "owned tile consumer abort");
+    assert_eq!(rows(&mut artifact, LARGE, 69, 1), literal_bytes(141312, 2048, 13, 0));
 }

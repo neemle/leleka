@@ -24,9 +24,7 @@ impl KarPleProfile {
         }
         let mut next = 0u64;
         let mut names = HashSet::new();
-        names
-            .try_reserve(spec.parts.len())
-            .map_err(|_| KarError::Allocation)?;
+        names.try_reserve(spec.parts.len()).map_err(|_| KarError::Allocation)?;
         for p in &spec.parts {
             if p.name.is_empty()
                 || p.name.len() > 1024

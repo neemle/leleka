@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Every module a QSA producer may launch from; the lead preloads them before capture. The cluster module is not in this list: it is
 /// loaded only when the policy asks for the cluster top-k (`cluster_assets`), since a card below sm_90 cannot load it.
 pub(crate) fn assets() -> Vec<&'static AssetSpec> {
@@ -21,7 +20,10 @@ pub(crate) fn daily_assets(policy: &OriginalVerifyQsaPolicy) -> Vec<&'static Ass
 /// No QSA kernel needs more than the 48 KiB static shared memory (chunk kernel: 15.5 KiB, multi-query
 /// scores: 16.5 KiB), so no `cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE)` is required; the cluster top-k holds the keys of
 /// ceil(max_blocks / 8) blocks in dynamic shared memory next to ~19 KiB of static, past the 48 KiB limit, and opts in once here.
-pub(crate) fn shared_attributes(policy: &OriginalVerifyQsaPolicy, g: &OriginalVerifyGeometry) -> Vec<(&'static AssetSpec, &'static str, usize)> {
+pub(crate) fn shared_attributes(
+    policy: &OriginalVerifyQsaPolicy,
+    g: &OriginalVerifyGeometry,
+) -> Vec<(&'static AssetSpec, &'static str, usize)> {
     if policy.cluster_topk {
         vec![(&CLUSTER, CLUSTER_ENTRIES[0], crate::qsa_cluster::dynamic_smem(max_blocks(g)) as usize)]
     } else {
@@ -51,7 +53,9 @@ impl OriginalVerifyQsaPolicy {
             return Err(refuse!("native QSA is off (rms_norm_weighted / qsa_gate_apply_f32 have no sealed owner)"));
         }
         if !self.native_rope {
-            return Err(refuse!("native RoPE is off (rope_neox_apply with the session cos/sin tables has no sealed owner)"));
+            return Err(refuse!(
+                "native RoPE is off (rope_neox_apply with the session cos/sin tables has no sealed owner)"
+            ));
         }
         if self.kv_q4 || self.kv_hybrid || self.kv_rot {
             return Err(refuse!("q4 / K8V4 / rotated KV has no sealed append, fwht or attention owner"));
@@ -73,7 +77,14 @@ impl OriginalVerifyQsaPolicy {
 }
 impl QsaRope {
     /// The Original default: identity scaling at `freq_base` 1e7 (`powf(1e7f, -2/64)`).
-    pub fn new(theta_scale: f32, freq_scale: f32, corr_low: f32, corr_high: f32, ext_factor: f32, mscale: f32) -> Result<Self> {
+    pub fn new(
+        theta_scale: f32,
+        freq_scale: f32,
+        corr_low: f32,
+        corr_high: f32,
+        ext_factor: f32,
+        mscale: f32,
+    ) -> Result<Self> {
         for v in [theta_scale, freq_scale, corr_low, corr_high, ext_factor, mscale] {
             if !v.is_finite() {
                 return Err(Error::InvalidQwenShape);
@@ -96,7 +107,11 @@ impl QsaRope {
     }
     /// The identity constants `(1, 0, 0, 0, 1)` the frozen RoPE PTX bakes.
     pub fn is_identity(&self) -> bool {
-        self.freq_scale == 1.0 && self.corr_low == 0.0 && self.corr_high == 0.0 && self.ext_factor == 0.0 && self.mscale == 1.0
+        self.freq_scale == 1.0
+            && self.corr_low == 0.0
+            && self.corr_high == 0.0
+            && self.ext_factor == 0.0
+            && self.mscale == 1.0
     }
 }
 impl OriginalVerifyQsaKvBinding {
@@ -121,7 +136,10 @@ impl OriginalVerifyQsaKvBinding {
         if all.clone().any(|&a| a == 0 || a % 16 != 0) {
             return Err(Error::InvalidQwenShape);
         }
-        if self.table != self.resolver[0] || self.slots < leleka_context::geometry::RESOLVE_BLOCK || self.slots > i32::MAX as usize / 4 {
+        if self.table != self.resolver[0]
+            || self.slots < leleka_context::geometry::RESOLVE_BLOCK
+            || self.slots > i32::MAX as usize / 4
+        {
             return Err(Error::InvalidQwenShape);
         }
         // pairwise distinct owners (the page table is the resolver's first word)

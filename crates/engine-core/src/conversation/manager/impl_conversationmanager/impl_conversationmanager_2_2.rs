@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl ConversationManager {
-
     /// Decide where `ids` starts reading and put the device in that state:
     /// continue the live session, restore a checkpoint, restore a parked
     /// conversation (parking the outgoing one first), or start empty. Any
@@ -34,19 +31,13 @@ impl ConversationManager {
             }
         }
         let parked = self.cache.best(ids, req_imgs, want_cvec);
-        let mut incoming = if parked.tokens as usize > resume {
-            self.cache.take(parked.index)
-        } else {
-            None
-        };
+        let mut incoming = if parked.tokens as usize > resume { self.cache.take(parked.index) } else { None };
         // Reject the entire image before parking/overwriting the outgoing
         // state. Invalid entries can safely fall back to the existing prefix.
         if let Some(image) = &incoming
             && let Err(e) = engine.snapshot_validate(image)
         {
-            self.events.push(format!(
-                "conversation cache: discard invalid snapshot ({e})"
-            ));
+            self.events.push(format!("conversation cache: discard invalid snapshot ({e})"));
             incoming = None;
         }
         // Preserve the outgoing branch before any checkpoint rewind, reset or
@@ -73,8 +64,7 @@ impl ConversationManager {
             from_live = parked.live;
             restored = Some((resume, from_live));
             if self.options.incremental_capture {
-                self.cache
-                    .retain(std::mem::take(&mut image.kv), self.live.len() as i64);
+                self.cache.retain(std::mem::take(&mut image.kv), self.live.len() as i64);
             }
             self.events.push(format!(
                 "conversation cache: restored {resume} tokens ({}); parked={} bytes={}",
@@ -92,8 +82,7 @@ impl ConversationManager {
         // This request rewrites every cell from `resume` on, so a checkpoint
         // past it (or not on this prompt's path) no longer has its cells; the
         // ones kept are prefixes of both the old tokens and the new.
-        self.checks
-            .retain(|c| c.ids.len() <= resume && starts_with(&c.ids, &c.imgs, ids, req_imgs));
+        self.checks.retain(|c| c.ids.len() <= resume && starts_with(&c.ids, &c.imgs, ids, req_imgs));
         self.live_ok = false; // until this request has finished, the session is in between
         let mut reread_to = None;
         if resume == 0 {
@@ -101,9 +90,7 @@ impl ConversationManager {
             self.checks.clear();
         } else if !from_live {
             let Some(index) = self.checks.iter().rposition(|k| k.ids.len() == resume) else {
-                return Err(ConvError(
-                    "restoring a conversation checkpoint failed".into(),
-                ));
+                return Err(ConvError("restoring a conversation checkpoint failed".into()));
             };
             self.check_clock += 1;
             self.checks[index].used = self.check_clock;
@@ -113,15 +100,11 @@ impl ConversationManager {
                 // fixed the answer must match the restored one token for token.
                 engine.zero_session()?;
                 reread_to = Some(resume);
-                self.events.push(format!(
-                    "STRATA_CKPT_REREAD: reading {resume} tokens again instead of restoring"
-                ));
+                self.events.push(format!("STRATA_CKPT_REREAD: reading {resume} tokens again instead of restoring"));
             } else {
                 let c = &self.checks[index];
                 if !c.stage_parts.is_empty() || engine.checkpoint_restore(c).is_err() {
-                    return Err(ConvError(
-                        "restoring a conversation checkpoint failed".into(),
-                    ));
+                    return Err(ConvError("restoring a conversation checkpoint failed".into()));
                 }
             }
         }
@@ -133,18 +116,9 @@ impl ConversationManager {
         }
         let read_from = if reread_to.is_some() { 0 } else { resume };
         self.cache.limit_reuse(read_from as i64);
-        self.pp_next_check = if reread_to.is_some() {
-            i64::MAX
-        } else {
-            resume as i64 + self.options.prompt_cache_every
-        };
-        Ok(RequestStart {
-            resume,
-            from_live,
-            restored,
-            reread_to,
-            read_from,
-        })
+        self.pp_next_check =
+            if reread_to.is_some() { i64::MAX } else { resume as i64 + self.options.prompt_cache_every };
+        Ok(RequestStart { resume, from_live, restored, reread_to, read_from })
     }
 
     /// A checkpoint of the state after `ids[..position]`. `Ok` also when
@@ -161,9 +135,7 @@ impl ConversationManager {
             return Ok(());
         }
         if position > ids.len() {
-            return Err(ConvError(
-                "conversation checkpoint beyond the prompt".into(),
-            ));
+            return Err(ConvError("conversation checkpoint beyond the prompt".into()));
         }
         if let Some(existing) = self.checks.iter_mut().find(|c| c.ids.len() == position) {
             self.check_clock += 1;
@@ -232,12 +204,7 @@ impl ConversationManager {
     /// prompt read so far, then every committed token. A request stopped
     /// while reading the prompt leaves the session between two chunks, with
     /// nothing to continue from (the checkpoints taken meanwhile are good).
-    pub fn finish_request(
-        &mut self,
-        consumed: Vec<i32>,
-        req_imgs: &[ConversationImageKey],
-        cancelled: bool,
-    ) {
+    pub fn finish_request(&mut self, consumed: Vec<i32>, req_imgs: &[ConversationImageKey], cancelled: bool) {
         if !cancelled {
             self.live_imgs = images_below(req_imgs, consumed.len());
             self.live = consumed;

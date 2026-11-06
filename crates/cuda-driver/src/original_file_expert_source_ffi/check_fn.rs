@@ -4,14 +4,7 @@
 use super::*;
 
 pub(super) fn check(n: &'static str, c: i32) -> Result<()> {
-    if c == 0 {
-        Ok(())
-    } else {
-        Err(Error::Driver {
-            operation: n,
-            code: c,
-        })
-    }
+    if c == 0 { Ok(()) } else { Err(Error::Driver { operation: n, code: c }) }
 }
 impl Drop for Api {
     fn drop(&mut self) {
@@ -42,13 +35,7 @@ impl Api {
         fn symbol(l: P, n: &'static CStr) -> Result<P> {
             // SAFETY: live dlopen handle and a NUL-terminated static symbol name.
             let p = unsafe { libc::dlsym(l, n.as_ptr()) };
-            if p.is_null() {
-                Err(Error::MissingSymbol(
-                    n.to_str().unwrap_or("FileExpertSource symbol"),
-                ))
-            } else {
-                Ok(p)
-            }
+            if p.is_null() { Err(Error::MissingSymbol(n.to_str().unwrap_or("FileExpertSource symbol"))) } else { Ok(p) }
         }
         macro_rules! sym {
             ($n:literal,$t:ty) => {
@@ -70,15 +57,7 @@ impl Api {
     }
     pub(crate) fn allocate(&self, bytes: usize, pin: bool) -> Result<Arena> {
         if bytes == 0 {
-            return Ok(Arena {
-                address: 0,
-                bytes: 0,
-                alias: 0,
-                full_pin: false,
-                partial: 0,
-                locked: 0,
-                lock_off: 0,
-            });
+            return Ok(Arena { address: 0, bytes: 0, alias: 0, full_pin: false, partial: 0, locked: 0, lock_off: 0 });
         }
         if pin {
             let mut p = std::ptr::null_mut();
@@ -106,15 +85,7 @@ impl Api {
         if p.is_null() {
             return Err(Error::HostAllocation);
         }
-        Ok(Arena {
-            address: p as usize,
-            bytes,
-            alias: 0,
-            full_pin: false,
-            partial: 0,
-            locked: 0,
-            lock_off: 0,
-        })
+        Ok(Arena { address: p as usize, bytes, alias: 0, full_pin: false, partial: 0, locked: 0, lock_off: 0 })
     }
     pub(crate) fn exchange_allocate(&self, bytes: usize) -> Result<Arena> {
         if bytes == 0 {
@@ -138,15 +109,7 @@ impl Api {
         if p.is_null() {
             return Err(Error::HostAllocation);
         }
-        Ok(Arena {
-            address: p as usize,
-            bytes,
-            alias: 0,
-            full_pin: false,
-            partial: 0,
-            locked: 0,
-            lock_off: 0,
-        })
+        Ok(Arena { address: p as usize, bytes, alias: 0, full_pin: false, partial: 0, locked: 0, lock_off: 0 })
     }
     pub(crate) fn exchange_copy(
         &self,
@@ -157,22 +120,14 @@ impl Api {
         stream: usize,
     ) -> Result<()> {
         source.validate_extent(bytes)?;
-        if bytes == 0
-            || offset.checked_add(bytes).is_none_or(|n| n > arena.bytes)
-            || arena.address == 0
-        {
+        if bytes == 0 || offset.checked_add(bytes).is_none_or(|n| n > arena.bytes) || arena.address == 0 {
             return Err(Error::InvalidSize);
         }
         // SAFETY: `offset + bytes <= arena.bytes` (checked above), so the destination is inside the live arena; `source` extent validated.
         // A pinned (`full_pin`) arena is written asynchronously: `stage_swaps` synchronizes the stream before any `part` read and before `close`;
         // a `malloc` arena is pageable, so the driver completes the copy before returning.
         check("cuMemcpyDtoHAsync_v2", unsafe {
-            (self.dtoh)(
-                (arena.address + offset) as P,
-                source.qwen_address(),
-                bytes,
-                stream as P,
-            )
+            (self.dtoh)((arena.address + offset) as P, source.qwen_address(), bytes, stream as P)
         })
     }
     pub(crate) fn register_prefix(&self, arena: &mut Arena, bytes: usize) -> Result<bool> {
@@ -190,9 +145,7 @@ impl Api {
             arena.alias = alias;
         } else {
             // SAFETY: identical base that was just registered.
-            check("cuMemHostUnregister", unsafe {
-                (self.unregister)(arena.address as P)
-            })?;
+            check("cuMemHostUnregister", unsafe { (self.unregister)(arena.address as P) })?;
             arena.partial = 0;
         }
         // Original stops after the first accepted registration even if alias fails.
@@ -208,9 +161,7 @@ impl Api {
         } else {
             if arena.partial > 0 {
                 // SAFETY: identical base that `register_prefix` registered (`partial > 0`); unregistered once, before the block is freed.
-                check("cuMemHostUnregister", unsafe {
-                    (self.unregister)(arena.address as P)
-                })?;
+                check("cuMemHostUnregister", unsafe { (self.unregister)(arena.address as P) })?;
                 arena.partial = 0;
             }
             if arena.locked > 0 {

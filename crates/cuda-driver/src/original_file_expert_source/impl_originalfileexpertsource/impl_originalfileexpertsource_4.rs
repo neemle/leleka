@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalFileExpertSource<'ctx> {
     pub(in super::super) fn prefetch_impl(&mut self, l: usize, experts: &[i64]) -> Result<()> {
         self.live()?;
@@ -11,16 +10,13 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             return Ok(());
         }
         let mut todo = Vec::new();
-        todo.try_reserve_exact(experts.len().min(N))
-            .map_err(|_| Error::HostAllocation)?;
+        todo.try_reserve_exact(experts.len().min(N)).map_err(|_| Error::HostAllocation)?;
         for &e in experts {
             if e < 0 || e >= EXPERTS as i64 {
                 continue;
             }
             let k = l * EXPERTS + e as usize;
-            if self.has_resident(l, e as usize)
-                || self.overrides.get(k).copied().unwrap_or(NONE) != NONE
-            {
+            if self.has_resident(l, e as usize) || self.overrides.get(k).copied().unwrap_or(NONE) != NONE {
                 continue;
             }
             let (v, fill) = self.claim_stage(k)?;
@@ -38,19 +34,14 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             return Ok(());
         }
         let mut jobs = Vec::new();
-        jobs.try_reserve_exact(todo.len())
-            .map_err(|_| Error::HostAllocation)?;
+        jobs.try_reserve_exact(todo.len()).map_err(|_| Error::HostAllocation)?;
         for &(v, k) in &todo {
-            let raw = self
-                .parts(l, k % EXPERTS)?
-                .map(|p| (p.as_ptr() as usize, p.len()));
+            let raw = self.parts(l, k % EXPERTS)?.map(|p| (p.as_ptr() as usize, p.len()));
             jobs.push(abi::copy_parts_record(raw, &mut self.stage[v].data)?);
         }
         let next = AtomicUsize::new(0);
         let mut result: Vec<Mutex<Option<(Result<()>, u64)>>> = Vec::new();
-        result
-            .try_reserve_exact(todo.len())
-            .map_err(|_| Error::HostAllocation)?;
+        result.try_reserve_exact(todo.len()).map_err(|_| Error::HostAllocation)?;
         result.resize_with(todo.len(), || Mutex::new(None));
         let work = || loop {
             let i = next.fetch_add(1, Ordering::Relaxed);
@@ -65,16 +56,10 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         };
         let nt = jobs.len().min(self.fetch_threads);
         let stack = abi::worker_stack_bytes()?;
-        self.admit_extra(
-            nt.saturating_sub(1)
-                .checked_mul(stack)
-                .ok_or(Error::BudgetExceeded)?,
-        )?;
+        self.admit_extra(nt.saturating_sub(1).checked_mul(stack).ok_or(Error::BudgetExceeded)?)?;
         let spawned = thread::scope(|s| {
             let mut workers = Vec::new();
-            workers
-                .try_reserve_exact(nt.saturating_sub(1))
-                .map_err(|_| Error::HostAllocation)?;
+            workers.try_reserve_exact(nt.saturating_sub(1)).map_err(|_| Error::HostAllocation)?;
             for _ in 1..nt {
                 workers.push(
                     thread::Builder::new()
@@ -91,10 +76,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             }
             Ok(())
         });
-        let source = self
-            .lease
-            .validate_current()
-            .map_err(|_| Error::InvalidSize);
+        let source = self.lease.validate_current().map_err(|_| Error::InvalidSize);
         let mut first = None;
         for (i, &(v, k)) in todo.iter().enumerate() {
             let completed = result[i].lock().ok().and_then(|mut r| r.take());

@@ -51,15 +51,15 @@ const F16: usize = 2;
 const PREFILL_PTX_LEN: usize = 52304;
 // TODO-ROOT: sha256 of offline_gdn_prefill.ptx (without the trailing NUL).
 const PREFILL_PTX_SHA256: [u8; 32] = [
-    92, 195, 160, 40, 93, 185, 131, 206, 190, 158, 53, 250, 194, 213, 62, 87, 50, 104, 175, 129,
-    127, 19, 27, 35, 64, 189, 0, 58, 227, 225, 100, 206,
+    92, 195, 160, 40, 93, 185, 131, 206, 190, 158, 53, 250, 194, 213, 62, 87, 50, 104, 175, 129, 127, 19, 27, 35, 64,
+    189, 0, 58, 227, 225, 100, 206,
 ];
 // TODO-ROOT: exact byte length (without the trailing NUL) of offline_native_dequant_f16.ptx.
 const DEQUANT_PTX_LEN: usize = 58080;
 // TODO-ROOT: sha256 of offline_native_dequant_f16.ptx (without the trailing NUL).
 const DEQUANT_PTX_SHA256: [u8; 32] = [
-    2, 11, 199, 151, 252, 90, 143, 54, 35, 7, 84, 54, 180, 78, 2, 26, 46, 151, 255, 186, 170, 191,
-    84, 210, 115, 234, 206, 193, 49, 50, 235, 42,
+    2, 11, 199, 151, 252, 90, 143, 54, 35, 7, 84, 54, 180, 78, 2, 26, 46, 151, 255, 186, 170, 191, 84, 210, 115, 234,
+    206, 193, 49, 50, 235, 42,
 ];
 
 // ------------------------------------------------------------------ kernel table
@@ -152,21 +152,9 @@ pub trait GdnGemm {
     fn stream(&self) -> GdnStream;
     /// cublasGemmEx(OP_T, OP_N, rows, tokens, depth, 1, W:CUDA_R_16F, X:CUDA_R_16F,
     /// beta, Y:CUDA_R_32F, ldy, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT).
-    fn f16(
-        &self,
-        x: &DeviceBuffer<'_>,
-        w: &DeviceBuffer<'_>,
-        y: &DeviceBuffer<'_>,
-        shape: GemmShape,
-    ) -> Result<()>;
+    fn f16(&self, x: &DeviceBuffer<'_>, w: &DeviceBuffer<'_>, y: &DeviceBuffer<'_>, shape: GemmShape) -> Result<()>;
     /// The same with `CUDA_R_16BF` for `x` and `w`.
-    fn bf16(
-        &self,
-        x: &DeviceBuffer<'_>,
-        w: &DeviceBuffer<'_>,
-        y: &DeviceBuffer<'_>,
-        shape: GemmShape,
-    ) -> Result<()>;
+    fn bf16(&self, x: &DeviceBuffer<'_>, w: &DeviceBuffer<'_>, y: &DeviceBuffer<'_>, shape: GemmShape) -> Result<()>;
 }
 
 // ------------------------------------------------------------------ stages
@@ -340,12 +328,7 @@ struct Drained {
 #[path = "gdn_native_batch/tests.rs"]
 mod tests;
 
-#[cfg(all(
-    test,
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_native_batch_gpu.rs"]
 mod gpu;
 
@@ -357,15 +340,15 @@ pub use prompt_device::{OriginalGdnPromptDevice, OriginalGdnPromptWeights};
 #[path = "gdn_native_batch/pinned_fn.rs"]
 mod pinned_fn;
 #[allow(unused_imports)]
-use pinned_fn::pinned;
-#[allow(unused_imports)]
-pub(crate) use pinned_fn::prefill_asset;
+use pinned_fn::decode_statuses;
 #[allow(unused_imports)]
 pub(crate) use pinned_fn::dequant_asset;
 #[allow(unused_imports)]
 use pinned_fn::linear;
 #[allow(unused_imports)]
-use pinned_fn::decode_statuses;
+use pinned_fn::pinned;
+#[allow(unused_imports)]
+pub(crate) use pinned_fn::prefill_asset;
 #[path = "gdn_native_batch/impl_context.rs"]
 mod impl_context;
 #[path = "gdn_native_batch/impl_gdnbatchprefix.rs"]

@@ -19,9 +19,7 @@ impl OriginalFileExpertSource<'_> {
         }
         let bytes = n.checked_mul(self.maximum).ok_or(Error::InvalidSize)?;
         self.admit_extra(bytes)?;
-        self.staged
-            .try_reserve_exact(n.saturating_sub(self.staged.len()))
-            .map_err(|_| Error::HostAllocation)?;
+        self.staged.try_reserve_exact(n.saturating_sub(self.staged.len())).map_err(|_| Error::HostAllocation)?;
         self.metadata_bytes()?;
         let guard = self.context.enter().inspect_err(|_| {
             self.failed = true;
@@ -62,8 +60,7 @@ impl OriginalFileExpertSource<'_> {
         stream.validate_context(self.context)?;
         if !self.ready || swaps.is_empty() {
             let mut kept = Vec::new();
-            kept.try_reserve_exact(swaps.len())
-                .map_err(|_| Error::HostAllocation)?;
+            kept.try_reserve_exact(swaps.len()).map_err(|_| Error::HostAllocation)?;
             kept.extend_from_slice(swaps);
             return Ok(kept);
         }
@@ -71,18 +68,13 @@ impl OriginalFileExpertSource<'_> {
             return Err(Error::InvalidSize);
         }
         let mut kept = Vec::new();
-        kept.try_reserve_exact(swaps.len())
-            .map_err(|_| Error::HostAllocation)?;
+        kept.try_reserve_exact(swaps.len()).map_err(|_| Error::HostAllocation)?;
         let mut candidates: Vec<(Exchange, crate::ffi::BufferHandle, usize)> = Vec::new();
-        candidates
-            .try_reserve_exact(swaps.len().min(self.exchange_capacity))
-            .map_err(|_| Error::HostAllocation)?;
+        candidates.try_reserve_exact(swaps.len().min(self.exchange_capacity)).map_err(|_| Error::HostAllocation)?;
         if self.overrides.is_empty() {
             self.overrides = vec_filled(N, NONE)?;
         }
-        self.staged
-            .try_reserve(candidates.capacity())
-            .map_err(|_| Error::HostAllocation)?;
+        self.staged.try_reserve(candidates.capacity()).map_err(|_| Error::HostAllocation)?;
         self.metadata_bytes()?;
         for &s in swaps {
             let incoming = key(s.layer, s.incoming)?;
@@ -95,34 +87,19 @@ impl OriginalFileExpertSource<'_> {
             if q >= self.exchange_capacity {
                 continue;
             }
-            let Some((handle, capacity)) = cache.completed_file_source_member(
-                self.context,
-                s.layer,
-                s.outgoing,
-                self.source_digest(),
-            )?
+            let Some((handle, capacity)) =
+                cache.completed_file_source_member(self.context, s.layer, s.outgoing, self.source_digest())?
             else {
                 continue;
             };
             let bytes = self.layer_bytes[s.layer];
             if bytes > capacity
                 || self.overrides[outgoing] != NONE
-                || candidates
-                    .iter()
-                    .any(|(x, _, _)| x.incoming == incoming || x.outgoing == outgoing)
+                || candidates.iter().any(|(x, _, _)| x.incoming == incoming || x.outgoing == outgoing)
             {
                 return Err(Error::InvalidSize);
             }
-            candidates.push((
-                Exchange {
-                    incoming,
-                    outgoing,
-                    q,
-                    bytes,
-                },
-                handle,
-                capacity,
-            ));
+            candidates.push((Exchange { incoming, outgoing, q, bytes }, handle, capacity));
             kept.push(s);
         }
         if candidates.is_empty() {
@@ -180,17 +157,9 @@ impl OriginalFileExpertSource<'_> {
         let mut applied = 0;
         for x in &self.staged {
             let off = self.offsets[x.incoming];
-            if self.overrides[x.outgoing] == x.q && off != NONE && self.offsets[x.outgoing] == NONE
-            {
-                let from = self
-                    .exchange
-                    .as_ref()
-                    .ok_or(Error::InvalidSize)?
-                    .part(x.q * self.maximum, x.bytes)?;
-                self.arena
-                    .as_ref()
-                    .ok_or(Error::InvalidSize)?
-                    .overwrite(off, from)?;
+            if self.overrides[x.outgoing] == x.q && off != NONE && self.offsets[x.outgoing] == NONE {
+                let from = self.exchange.as_ref().ok_or(Error::InvalidSize)?.part(x.q * self.maximum, x.bytes)?;
+                self.arena.as_ref().ok_or(Error::InvalidSize)?.overwrite(off, from)?;
                 self.offsets[x.outgoing] = off;
                 self.offsets[x.incoming] = NONE;
                 applied += 1;

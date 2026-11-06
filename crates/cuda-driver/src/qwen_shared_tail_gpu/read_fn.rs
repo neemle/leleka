@@ -12,12 +12,7 @@ pub(super) fn f32_bytes(values: impl Iterator<Item = f32>) -> Vec<u8> {
     values.flat_map(f32::to_le_bytes).collect()
 }
 pub(super) fn finite(bytes: &[u8]) -> bool {
-    bytes.as_chunks::<4>().1.is_empty()
-        && bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .all(|b| f32::from_le_bytes(*b).is_finite())
+    bytes.as_chunks::<4>().1.is_empty() && bytes.as_chunks::<4>().0.iter().all(|b| f32::from_le_bytes(*b).is_finite())
 }
 pub(super) fn input(row: usize) -> Vec<u8> {
     f32_bytes((0..2560usize).map(|i| match row {
@@ -134,24 +129,12 @@ pub(super) fn original_projection(
     gu: SharedGuKind,
 ) -> Result<()> {
     match gu {
-        SharedGuKind::Q5K => context.q5_k_q8_1(
-            weights,
-            activation,
-            output,
-            Q5KProjectionShape {
-                rows: 640,
-                columns: 2560,
-            },
-        ),
-        SharedGuKind::Q6K => context.q6_k_q8_1(
-            weights,
-            activation,
-            output,
-            Q6KProjectionShape {
-                rows: 640,
-                columns: 2560,
-            },
-        ),
+        SharedGuKind::Q5K => {
+            context.q5_k_q8_1(weights, activation, output, Q5KProjectionShape { rows: 640, columns: 2560 })
+        }
+        SharedGuKind::Q6K => {
+            context.q6_k_q8_1(weights, activation, output, Q6KProjectionShape { rows: 640, columns: 2560 })
+        }
         _ => context.project_q8_1(
             weights,
             activation,

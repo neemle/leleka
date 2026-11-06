@@ -3,19 +3,10 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
-    pub(in crate::qwen_forward) fn open_micro_window(
-        &mut self,
-        layer: LayerId,
-    ) -> Result<ChunkMicroWindow> {
+    pub(in crate::qwen_forward) fn open_micro_window(&mut self, layer: LayerId) -> Result<ChunkMicroWindow> {
         self.check()?;
-        if self
-            .gdn_chunk
-            .as_ref()
-            .is_some_and(|journal| journal.start.0.layer != layer)
-        {
+        if self.gdn_chunk.as_ref().is_some_and(|journal| journal.start.0.layer != layer) {
             return Err(Error::IdentityMismatch);
         }
         if !self.windowed
@@ -42,36 +33,16 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         if !(1..=64).contains(&width) {
             return Err(Error::IdentityMismatch);
         }
-        let end = first
-            .checked_add(width)
-            .ok_or(Error::Overflow)?
-            .min(self.rows.len());
-        if self.rows[first..end]
-            .iter()
-            .any(|r| r.completed != layer.get())
-        {
+        let end = first.checked_add(width).ok_or(Error::Overflow)?.min(self.rows.len());
+        if self.rows[first..end].iter().any(|r| r.completed != layer.get()) {
             return Err(Error::IdentityMismatch);
         }
         let proof = Rc::new(());
-        self.active_micro = Some(ActiveMicroWindow {
-            proof: Rc::clone(&proof),
-            layer,
-            first,
-            end,
-        });
-        Ok(ChunkMicroWindow {
-            chunk: Rc::clone(&self.chunk),
-            proof,
-            layer,
-            first,
-            end,
-        })
+        self.active_micro = Some(ActiveMicroWindow { proof: Rc::clone(&proof), layer, first, end });
+        Ok(ChunkMicroWindow { chunk: Rc::clone(&self.chunk), proof, layer, first, end })
     }
     /// Consumes the exact minted capability; no next range can open early.
-    pub(in crate::qwen_forward) fn close_micro_window(
-        &mut self,
-        window: ChunkMicroWindow,
-    ) -> Result<()> {
+    pub(in crate::qwen_forward) fn close_micro_window(&mut self, window: ChunkMicroWindow) -> Result<()> {
         let (first, end) = self.phase_span()?;
         let active = self.active_micro.as_ref().ok_or(Error::IdentityMismatch)?;
         if !Rc::ptr_eq(&self.chunk, &window.chunk)
@@ -86,9 +57,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             || !self.batch_rows.is_empty()
             || !self.attention_sources.is_empty()
             || self.attention_authorized.is_some()
-            || self.rows[first..end]
-                .iter()
-                .any(|r| r.completed != self.next_layer + 1)
+            || self.rows[first..end].iter().any(|r| r.completed != self.next_layer + 1)
         {
             return Err(Error::IdentityMismatch);
         }
@@ -105,9 +74,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         {
-            self.test_window_journal
-                .try_reserve(1)
-                .map_err(|_| Error::InputAllocation)?;
+            self.test_window_journal.try_reserve(1).map_err(|_| Error::InputAllocation)?;
             // The tuple is observed only after genuine finite completion and
             // all capability checks, before the infallible cursor transition.
             self.test_window_journal.push((self.next_layer, first, end));
@@ -165,26 +132,26 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             residual.validate_origin(&self.session.binding, GrRole::Ffn(0))?;
             let (token, position) = self.row_ids(index)?;
             residual.identity().validate(token, position, layer)?;
-            if residual.streams().len() != 10240
-                || residual.streams().iter().any(|v| !v.is_finite())
-            {
+            if residual.streams().len() != 10240 || residual.streams().iter().any(|v| !v.is_finite()) {
                 return Err(Error::NonFinite);
             }
-            words = words
-                .checked_add(residual.streams().len())
-                .ok_or(Error::Overflow)?;
+            words = words.checked_add(residual.streams().len()).ok_or(Error::Overflow)?;
         }
         let end = Position::new(self.end, crate::qwen_forward::contract::position_dimension())?;
         if self.session.gdn_layers[0] {
-            self.next_gdn[0]
-                .as_ref()
-                .ok_or(Error::IdentityMismatch)?
-                .validate(&self.session.binding, &self.session.gdn_owner, layer, end)?;
+            self.next_gdn[0].as_ref().ok_or(Error::IdentityMismatch)?.validate(
+                &self.session.binding,
+                &self.session.gdn_owner,
+                layer,
+                end,
+            )?;
         } else if self.session.qsa_layers[0] {
-            self.next_qsa[0]
-                .as_ref()
-                .ok_or(Error::IdentityMismatch)?
-                .validate(&self.session.binding, &self.session.qsa_owner, layer, end)?;
+            self.next_qsa[0].as_ref().ok_or(Error::IdentityMismatch)?.validate(
+                &self.session.binding,
+                &self.session.qsa_owner,
+                layer,
+                end,
+            )?;
         } else {
             return Err(Error::InvalidLayer);
         }
@@ -197,10 +164,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn test_publication_preflight_refused(&self) -> bool {
-        matches!(
-            self.validate_publish(),
-            Err(Error::Unsupported(Stage::Executor))
-        )
+        matches!(self.validate_publish(), Err(Error::Unsupported(Stage::Executor)))
     }
     pub(in crate::qwen_forward) fn context(&self) -> Result<&Context<'driver>> {
         self.check()?;
@@ -213,17 +177,24 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     pub(in crate::qwen_forward) fn prompt_qsa_prior(&mut self, layer: LayerId) -> Result<QsaIndexPrior> {
         let (first, end) = self.phase_span()?;
         let slot = layer.get() as usize;
-        if slot >= STATE_CAPACITY || !self.session.qsa_layers[slot]
-            || self.next_layer != layer.get() || self.next_row != first
-            || self.attention_layer != Some(layer) || self.attention_next != end
-            || self.batch_layer.is_some() || self.attention_authorized.is_some()
-        { return Err(Error::IdentityMismatch); }
+        if slot >= STATE_CAPACITY
+            || !self.session.qsa_layers[slot]
+            || self.next_layer != layer.get()
+            || self.next_row != first
+            || self.attention_layer != Some(layer)
+            || self.attention_next != end
+            || self.batch_layer.is_some()
+            || self.attention_authorized.is_some()
+        {
+            return Err(Error::IdentityMismatch);
+        }
         let position = self.rows.get(first).ok_or(Error::InvalidPosition)?.position;
         if self.next_qsa[slot].is_none() {
-            if position.get() != 0 { return Err(Error::IdentityMismatch); }
-            self.next_qsa[slot] = Some(QsaIndexPrior::empty(
-                self.session.binding.clone(), &self.session.qsa_owner, layer,
-            )?);
+            if position.get() != 0 {
+                return Err(Error::IdentityMismatch);
+            }
+            self.next_qsa[slot] =
+                Some(QsaIndexPrior::empty(self.session.binding.clone(), &self.session.qsa_owner, layer)?);
         }
         let prior = self.next_qsa[slot].as_ref().ok_or(Error::IdentityMismatch)?;
         prior.validate(&self.session.binding, &self.session.qsa_owner, layer, position)?;
@@ -233,22 +204,32 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// Existing FP16 state cannot be relabeled after a mode switch.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn prompt_native_qsa_prior(
-        &mut self, layer: LayerId, kv: &leleka_cuda_driver::QsaPromptKv<'_>,
+        &mut self,
+        layer: LayerId,
+        kv: &leleka_cuda_driver::QsaPromptKv<'_>,
     ) -> Result<QsaIndexPrior> {
         let (first, end) = self.phase_span()?;
         let slot = layer.get() as usize;
-        if slot >= STATE_CAPACITY || !self.session.qsa_layers[slot]
-            || self.next_layer != layer.get() || self.next_row != first
-            || self.attention_layer != Some(layer) || self.attention_next != end
-            || self.batch_layer.is_some() || self.attention_authorized.is_some()
-        { return Err(Error::IdentityMismatch); }
-        kv.validate_context(self.session.mtp_context()?).map_err(super::super::super::super::qsa_index::driver_error)?;
+        if slot >= STATE_CAPACITY
+            || !self.session.qsa_layers[slot]
+            || self.next_layer != layer.get()
+            || self.next_row != first
+            || self.attention_layer != Some(layer)
+            || self.attention_next != end
+            || self.batch_layer.is_some()
+            || self.attention_authorized.is_some()
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        kv.validate_context(self.session.mtp_context()?)
+            .map_err(super::super::super::super::qsa_index::driver_error)?;
         let position = self.rows.get(first).ok_or(Error::InvalidPosition)?.position;
         if self.next_qsa[slot].is_none() {
-            if position.get() != 0 { return Err(Error::IdentityMismatch); }
-            self.next_qsa[slot] = Some(QsaIndexPrior::empty_native(
-                self.session.binding.clone(), &self.session.qsa_owner, layer, kv,
-            )?);
+            if position.get() != 0 {
+                return Err(Error::IdentityMismatch);
+            }
+            self.next_qsa[slot] =
+                Some(QsaIndexPrior::empty_native(self.session.binding.clone(), &self.session.qsa_owner, layer, kv)?);
         }
         let prior = self.next_qsa[slot].as_ref().ok_or(Error::IdentityMismatch)?;
         prior.validate(&self.session.binding, &self.session.qsa_owner, layer, position)?;

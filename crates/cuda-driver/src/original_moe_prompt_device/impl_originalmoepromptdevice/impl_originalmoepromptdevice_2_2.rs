@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMoePromptDevice<'ctx> {
     /// Weights are the actual router, shared scalar gate, shared gate/up/down.
     /// Runtime authenticates their binding/role; driver admits their whole owners.
@@ -23,11 +22,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         workspace.validate_context(self.context)?;
         let high = common(rows, S::MixedHigh, 5120)?;
         let half = common(rows, S::MixedHalf, 5120)?;
-        let low_image = if low {
-            Some(common(rows, S::MixedLow, 5120)?)
-        } else {
-            None
-        };
+        let low_image = if low { Some(common(rows, S::MixedLow, 5120)?) } else { None };
         let logits = phase(rows, "logits", 512 * 4)?;
         let ids = phase(rows, "ids", 10 * 4)?;
         let w = phase(rows, "w", 10 * 4)?;
@@ -40,22 +35,13 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         let scalar = self.weight(rows, workspace, weights[1], 2560 * 2)?;
         let dims = [(640, 2560), (640, 2560), (2560, 640)];
         let mut native = Vec::new();
-        native
-            .try_reserve_exact(3)
-            .map_err(|_| Error::HostAllocation)?;
+        native.try_reserve_exact(3).map_err(|_| Error::HostAllocation)?;
         for (index, (n, k)) in dims.iter().copied().enumerate() {
-            native.push(self.weight(
-                rows,
-                workspace,
-                weights[index + 2],
-                formats[index].matrix_bytes(n, k)?,
-            )?);
+            native.push(self.weight(rows, workspace, weights[index + 2], formats[index].matrix_bytes(n, k)?)?);
         }
         let scratch = self.handle(&self.scratch, SCRATCH)?;
         let mut commands = Vec::new();
-        commands
-            .try_reserve_exact(32)
-            .map_err(|_| Error::HostAllocation)?;
+        commands.try_reserve_exact(32).map_err(|_| Error::HostAllocation)?;
         self.scan(&mut commands, half, t * 2560, true, 0)?;
         gemm(&mut commands, true, high, router, logits, t, 512, 2560, 0.0)?;
         if let Some(lo) = low_image {
@@ -67,12 +53,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
             dequant: false,
             index: 4,
             grid: t.div_ceil(8) as u32,
-            args: KernelArguments::new(vec![
-                A::Address(logits),
-                A::Address(ids),
-                A::Address(w),
-                A::I64(t as i64),
-            ]),
+            args: KernelArguments::new(vec![A::Address(logits), A::Address(ids), A::Address(w), A::I64(t as i64)]),
         });
         self.scan(&mut commands, w, t * 10, false, 2)?;
         for index in 0..3 {
@@ -92,17 +73,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
                     A::Address(scratch),
                 ],
             )?;
-            gemm(
-                &mut commands,
-                false,
-                if index == 2 { h } else { half },
-                scratch,
-                destination,
-                t,
-                n,
-                k,
-                0.0,
-            )?;
+            gemm(&mut commands, false, if index == 2 { h } else { half }, scratch, destination, t, n, k, 0.0)?;
             self.scan(&mut commands, destination, t * n, false, [3, 4, 6][index])?;
             if index == 1 {
                 kernel(
@@ -110,12 +81,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
                     false,
                     5,
                     t * 640,
-                    vec![
-                        A::Address(gate),
-                        A::Address(up),
-                        A::Address(h),
-                        A::I64(t as i64),
-                    ],
+                    vec![A::Address(gate), A::Address(up), A::Address(h), A::I64(t as i64)],
                 )?;
                 self.scan(&mut commands, h, t * 640, true, 5)?;
             }
@@ -174,14 +140,10 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         }
         let mut cursor = offsets;
         let mut source_rows = Vec::new();
-        source_rows
-            .try_reserve_exact(t * 10)
-            .map_err(|_| Error::HostAllocation)?;
+        source_rows.try_reserve_exact(t * 10).map_err(|_| Error::HostAllocation)?;
         source_rows.resize(t * 10, 0);
         let mut slot_map = Vec::new();
-        slot_map
-            .try_reserve_exact(t * 10)
-            .map_err(|_| Error::HostAllocation)?;
+        slot_map.try_reserve_exact(t * 10).map_err(|_| Error::HostAllocation)?;
         for (i, word) in raw.as_chunks::<4>().0.iter().enumerate() {
             let id = i32::from_le_bytes(*word) as usize;
             let p = cursor[id];
@@ -191,12 +153,8 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         }
         let mut order = Vec::new();
         let mut actual_counts = Vec::new();
-        order
-            .try_reserve_exact(512)
-            .map_err(|_| Error::HostAllocation)?;
-        actual_counts
-            .try_reserve_exact(512)
-            .map_err(|_| Error::HostAllocation)?;
+        order.try_reserve_exact(512).map_err(|_| Error::HostAllocation)?;
+        actual_counts.try_reserve_exact(512).map_err(|_| Error::HostAllocation)?;
         for (id, count) in counts.iter().copied().enumerate() {
             if count > 0 {
                 order.push(id as u32);

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Drop for DirectTier {
     fn drop(&mut self) {
         if let Some(lookahead) = &self.lookahead {
@@ -11,7 +10,10 @@ impl Drop for DirectTier {
             use std::sync::atomic::Ordering::Relaxed;
             eprintln!(
                 "leleka-serve router lookahead: {} layers submitted, {} skipped, {} experts warmed, {:.1} ms busy",
-                s.submitted.load(Relaxed), s.skipped.load(Relaxed), s.predicted.load(Relaxed), s.busy_us.load(Relaxed) as f64 / 1e3
+                s.submitted.load(Relaxed),
+                s.skipped.load(Relaxed),
+                s.predicted.load(Relaxed),
+                s.busy_us.load(Relaxed) as f64 / 1e3
             );
         }
     }

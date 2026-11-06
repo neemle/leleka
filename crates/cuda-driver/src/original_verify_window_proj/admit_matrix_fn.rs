@@ -31,7 +31,12 @@ impl<'a, 'ctx> OriginalVerifyProjBinding<'a, 'ctx> {
         }
         Ok(this)
     }
-    pub(crate) fn gdn_addrs(&self, context: &Context<'_>, geo: &OriginalVerifyGeometry, gdn_index: usize) -> Result<GdnProjectionAddrs> {
+    pub(crate) fn gdn_addrs(
+        &self,
+        context: &Context<'_>,
+        geo: &OriginalVerifyGeometry,
+        gdn_index: usize,
+    ) -> Result<GdnProjectionAddrs> {
         let m = self.gdn.get(gdn_index).ok_or(Error::InvalidQwenShape)?;
         let zv = geo.value_heads * 128;
         Ok(GdnProjectionAddrs {
@@ -40,7 +45,12 @@ impl<'a, 'ctx> OriginalVerifyProjBinding<'a, 'ctx> {
             out: admit_matrix(context, &m.out, zv, geo.n)?,
         })
     }
-    pub(crate) fn qsa_addrs(&self, context: &Context<'_>, geo: &OriginalVerifyGeometry, qsa_index: usize) -> Result<QsaProjectionAddrs> {
+    pub(crate) fn qsa_addrs(
+        &self,
+        context: &Context<'_>,
+        geo: &OriginalVerifyGeometry,
+        qsa_index: usize,
+    ) -> Result<QsaProjectionAddrs> {
         let m = self.qsa.get(qsa_index).ok_or(Error::InvalidQwenShape)?;
         let kv = geo.kv_heads * geo.head_dim;
         Ok(QsaProjectionAddrs {

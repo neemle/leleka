@@ -1,18 +1,43 @@
 //! Original positional mapped KV is one authoritative initialized-address owner.
 //! Prefix checkpoints are coverage, not byte copies or finite certificates.
 use super::*;
-use std::cell::Cell;
 use crate::OriginalDeviceGrRead;
-struct Coverage{end:Cell<usize>}
+use std::cell::Cell;
+struct Coverage {
+    end: Cell<usize>,
+}
 #[derive(Clone)]
-pub struct OriginalQsaMappedPrefix{origin:QsaKvOwnerId,epoch:u64,coverage:Rc<Coverage>,end:usize}
-pub struct OriginalQsaMappedAppend{first:usize,rows:usize,final_prefix:OriginalQsaMappedPrefix}
-pub struct OriginalQsaMappedJournal<'ctx>{owner:QsaPromptKv<'ctx>,epoch:u64,coverage:Rc<Coverage>,end:usize,stage_table:Option<u64>,stage_addresses:Option<[u64;4]>,resolver_ready:bool,failed:bool}
+pub struct OriginalQsaMappedPrefix {
+    origin: QsaKvOwnerId,
+    epoch: u64,
+    coverage: Rc<Coverage>,
+    end: usize,
+}
+pub struct OriginalQsaMappedAppend {
+    first: usize,
+    rows: usize,
+    final_prefix: OriginalQsaMappedPrefix,
+}
+pub struct OriginalQsaMappedJournal<'ctx> {
+    owner: QsaPromptKv<'ctx>,
+    epoch: u64,
+    coverage: Rc<Coverage>,
+    end: usize,
+    stage_table: Option<u64>,
+    stage_addresses: Option<[u64; 4]>,
+    resolver_ready: bool,
+    failed: bool,
+}
 
 /// Model-free GPU proof of the one-token-prompt fix: a journal no prompt append has touched refuses the window
 /// capture until `ensure_resolver`, which initialises the resolver WITHOUT changing the epoch (prefixes minted
 /// before stay valid, unlike `reset`) and is idempotent.
-#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+))]
 mod resolver_tests {
     use super::*;
 
@@ -54,7 +79,12 @@ mod resolver_tests {
 /// Model-free GPU proof of the prefix-cache transfer (`docs/prefix-cache.md`): parked host K/V pages and index rows
 /// written back into a journal / index come out byte for byte, the ends and coverage follow, the resolver is reset
 /// when cells were written, and a span can be written back in pieces.
-#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+))]
 mod parked_tests {
     use super::*;
     use crate::OriginalQsaResidentIndex;
@@ -143,7 +173,10 @@ mod parked_tests {
             assert_eq!(index.export_tail(&checkpoint2).unwrap(), tail_bytes);
             // a restore to the minted checkpoint works like any other
             index.restore(&mut ws, &checkpoint2).unwrap();
-            assert!(index.import(&mut ws, &[(cells / 4, &second)], &tail_bytes, cells).is_err(), "rows beyond end / 4 are refused");
+            assert!(
+                index.import(&mut ws, &[(cells / 4, &second)], &tail_bytes, cells).is_err(),
+                "rows beyond end / 4 are refused"
+            );
 
             journal.close().unwrap();
             drop(index);
@@ -153,7 +186,7 @@ mod parked_tests {
     }
 }
 
-#[path = "qsa_mapped_journal/impl_originalqsamappedprefix.rs"]
-mod impl_originalqsamappedprefix;
 #[path = "qsa_mapped_journal/impl_originalqsamappedjournal.rs"]
 mod impl_originalqsamappedjournal;
+#[path = "qsa_mapped_journal/impl_originalqsamappedprefix.rs"]
+mod impl_originalqsamappedprefix;

@@ -21,7 +21,10 @@ impl ChunkStream {
         topup: usize,
         context: usize,
     ) -> Result<Self> {
-        if targets.is_empty() || copied.len() != targets.len() || used.len() != targets.len() || first >= 48
+        if targets.is_empty()
+            || copied.len() != targets.len()
+            || used.len() != targets.len()
+            || first >= 48
             || !(starts.is_empty() || starts.len() == targets.len())
         {
             return Err(Error::InvalidProjectionShape);
@@ -97,9 +100,10 @@ impl ChunkStream {
     }
     /// Whether entry `k` copies exactly these gate/up/down byte ranges.
     pub(in super::super) fn entry_matches(&self, k: usize, parts: [&[u8]; 3]) -> bool {
-        self.core.entries.get(k).is_some_and(|e| {
-            e.exact.iter().zip(parts).all(|(&(a, n), p)| a == p.as_ptr() as usize && n == p.len())
-        })
+        self.core
+            .entries
+            .get(k)
+            .is_some_and(|e| e.exact.iter().zip(parts).all(|(&(a, n), p)| a == p.as_ptr() as usize && n == p.len()))
     }
     /// Slot offsets of entry `k`'s exact gate/up/down pieces.
     pub(in super::super) fn entry_at(&self, k: usize) -> Result<[usize; 3]> {

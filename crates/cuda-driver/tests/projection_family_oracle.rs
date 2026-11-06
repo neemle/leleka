@@ -1,26 +1,11 @@
 //! Independent geometry expectations frozen from native layouts, not candidate output.
 //! Numeric acceptance is the separately executed pinned native GPU oracle.
 #[allow(dead_code)]
-pub const LAYOUTS: [(usize, usize); 8] = [
-    (32, 34),
-    (256, 144),
-    (256, 98),
-    (256, 110),
-    (256, 82),
-    (32, 18),
-    (256, 136),
-    (64, 18),
-];
+pub const LAYOUTS: [(usize, usize); 8] =
+    [(32, 34), (256, 144), (256, 98), (256, 110), (256, 82), (32, 18), (256, 136), (64, 18)];
 #[allow(dead_code)]
-pub const TAILS: [(usize, usize, usize); 7] = [
-    (32, 36, 1),
-    (64, 72, 1),
-    (96, 108, 1),
-    (224, 252, 1),
-    (256, 288, 1),
-    (288, 324, 2),
-    (640, 720, 3),
-];
+pub const TAILS: [(usize, usize, usize); 7] =
+    [(32, 36, 1), (64, 72, 1), (96, 108, 1), (224, 252, 1), (256, 288, 1), (288, 324, 2), (640, 720, 3)];
 #[test]
 fn frozen_tail_expectations_are_whole_warps() {
     for (n, bytes, blocks) in TAILS {

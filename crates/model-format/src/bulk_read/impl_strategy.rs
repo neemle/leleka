@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Strategy {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -45,12 +44,7 @@ impl Plan {
 
 impl Default for Plan {
     fn default() -> Self {
-        Plan {
-            strategy: Strategy::Direct,
-            threads: 32,
-            chunk: 8 << 20,
-            ahead: 1 << 30,
-        }
+        Plan { strategy: Strategy::Direct, threads: 32, chunk: 8 << 20, ahead: 1 << 30 }
     }
 }
 
@@ -63,8 +57,7 @@ impl Report {
 impl Aligned {
     pub(super) fn new(len: usize) -> io::Result<Aligned> {
         let mut raw = Vec::new();
-        raw.try_reserve_exact(len + ALIGN)
-            .map_err(|_| io::Error::new(io::ErrorKind::OutOfMemory, "read buffer"))?;
+        raw.try_reserve_exact(len + ALIGN).map_err(|_| io::Error::new(io::ErrorKind::OutOfMemory, "read buffer"))?;
         raw.resize(len + ALIGN, 0);
         let start = (ALIGN - raw.as_ptr() as usize % ALIGN) % ALIGN;
         Ok(Aligned { raw, start, len })
@@ -168,10 +161,7 @@ impl<F: Fn(u64, &[u8]) -> io::Result<()> + Sync> Shared<'_, F> {
                 let want = (lead + count).next_multiple_of(ALIGN);
                 let got = read_full(direct, &mut buffer.bytes()[..want], aligned)?;
                 if got < lead + count {
-                    return Err(io::Error::new(
-                        io::ErrorKind::UnexpectedEof,
-                        "the file ended before the span did",
-                    ));
+                    return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the file ended before the span did"));
                 }
                 (self.sink)(offset, &buffer.bytes()[lead..lead + count])
             }
@@ -181,10 +171,7 @@ impl<F: Fn(u64, &[u8]) -> io::Result<()> + Sync> Shared<'_, F> {
                 }
                 let got = read_full(self.file, &mut buffer.bytes()[..count], offset)?;
                 if got < count {
-                    return Err(io::Error::new(
-                        io::ErrorKind::UnexpectedEof,
-                        "the file ended before the span did",
-                    ));
+                    return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the file ended before the span did"));
                 }
                 (self.sink)(offset, &buffer.bytes()[..count])?;
                 evict(self.file, offset, count as u64);
@@ -195,17 +182,10 @@ impl<F: Fn(u64, &[u8]) -> io::Result<()> + Sync> Shared<'_, F> {
 
     /// Make sure `WILLNEED` covers `ahead` bytes beyond `until` (each byte is advised once).
     pub(super) fn keep_ahead(&self, until: u64) {
-        let target = (until + self.ahead)
-            .min(self.file_len)
-            .min(self.start + self.len);
+        let target = (until + self.ahead).min(self.file_len).min(self.start + self.len);
         let mut done = self.advised_to.load(Ordering::Relaxed).max(self.start);
         while done < target {
-            match self.advised_to.compare_exchange(
-                done,
-                target,
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-            ) {
+            match self.advised_to.compare_exchange(done, target, Ordering::Relaxed, Ordering::Relaxed) {
                 Ok(_) => {
                     #[cfg(target_os = "linux")]
                     advise(self.file, done, target - done, rustix::fs::Advice::WillNeed);

@@ -38,7 +38,11 @@ fn text(name: &str, default: &str) -> String {
     env::var(name).unwrap_or_else(|_| default.to_owned())
 }
 fn list(name: &str, default: &str) -> Vec<usize> {
-    text(name, default).split(',').filter(|s| !s.trim().is_empty()).map(|t| t.trim().parse().unwrap_or_else(|_| panic!("{name} must be counts"))).collect()
+    text(name, default)
+        .split(',')
+        .filter(|s| !s.trim().is_empty())
+        .map(|t| t.trim().parse().unwrap_or_else(|_| panic!("{name} must be counts")))
+        .collect()
 }
 
 struct Rng(u64);
@@ -77,7 +81,14 @@ fn filler(tokenizer: &Tokenizer, rng: &mut Rng, kind: u8, tokens: usize) -> Vec<
 /// While set, a request does not stop at EOS (the reader scenario measures a fixed number of decoded tokens).
 static NO_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn serve_one(stack: &mut OriginalServeStack<'_, '_>, prompt: &[u32], max_new: usize, eos: u32, cancel_probes: Option<usize>, cancel_rounds: Option<usize>) -> Result<(Vec<i32>, f64, f64, usize), ServeError> {
+fn serve_one(
+    stack: &mut OriginalServeStack<'_, '_>,
+    prompt: &[u32],
+    max_new: usize,
+    eos: u32,
+    cancel_probes: Option<usize>,
+    cancel_rounds: Option<usize>,
+) -> Result<(Vec<i32>, f64, f64, usize), ServeError> {
     let stops = if NO_STOP.load(std::sync::atomic::Ordering::Relaxed) { Vec::new() } else { vec![eos as i32] };
     let request = ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, None, 7, 0.0, stops);
     let rounds = std::cell::Cell::new(0usize);
@@ -110,7 +121,11 @@ fn census(context: &leleka_cuda_driver::Context<'_>) -> Census {
 /// Abort (never go on) when the host is short of memory: the operator's rule for this server.
 fn guard(floor_gib: u64, what: &str) {
     if let Some(avail) = crate::conversation::memory::available_memory() {
-        assert!(avail >= floor_gib << 30, "ABORT {what}: MemAvailable {} MiB is below the {floor_gib} GiB guard", avail >> 20);
+        assert!(
+            avail >= floor_gib << 30,
+            "ABORT {what}: MemAvailable {} MiB is below the {floor_gib} GiB guard",
+            avail >> 20
+        );
     }
 }
 
@@ -138,18 +153,30 @@ fn original_serve_memory_smoke() {
     let prefix_wish = text("LELEKA_MEM_PREFIX_MIB", "4096");
     guard(abort_gib, "before the load");
 
-    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0).expect("pinned shard0 verification failed");
-    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 verification failed");
+    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0)
+        .expect("pinned shard0 verification failed");
+    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)
+        .expect("pinned shard1 verification failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact binding failed");
     let metadata = artifact.tokenizer();
-    let tokenizer = Tokenizer::from_vocabulary(&metadata.model, &metadata.pre, metadata.tokens.clone(), metadata.merges.clone(), metadata.token_types.clone())
-        .expect("verified tokenizer construction failed");
+    let tokenizer = Tokenizer::from_vocabulary(
+        &metadata.model,
+        &metadata.pre,
+        metadata.tokens.clone(),
+        metadata.merges.clone(),
+        metadata.token_types.clone(),
+    )
+    .expect("verified tokenizer construction failed");
     let eos = *metadata.special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
     let provenance = required_path("LELEKA_STRA169_KAR_PROVENANCE");
     let inherited = match env::var_os("LELEKA_MEM_KAR_FILE") {
-        Some(path) => InheritedKarArchive::open_read_only_file(std::path::Path::new(&path), provenance).expect("read-only KAR admission failed"),
+        Some(path) => InheritedKarArchive::open_read_only_file(std::path::Path::new(&path), provenance)
+            .expect("read-only KAR admission failed"),
         None => {
-            let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("missing inherited sealed archive descriptor").parse().expect("invalid descriptor");
+            let fd: u32 = env::var("LELEKA_STRA169_KAR_FD")
+                .expect("missing inherited sealed archive descriptor")
+                .parse()
+                .expect("invalid descriptor");
             InheritedKarArchive::open(fd, provenance).expect("inherited KAR admission failed")
         }
     };
@@ -160,17 +187,21 @@ fn original_serve_memory_smoke() {
         "0" | "off" => None,
         mib => Some(Some(mib.parse::<u64>().expect("LELEKA_MEM_PREFIX_MIB: auto or MiB") << 20)),
     };
-    let governor = crate::memory_governor::startup(&crate::memory_governor::StartArgs {
-        kv_resident: resident,
-        gpu_budget_bytes: (budget_gib as u64) << 30,
-        kar_file_backed: Some(inherited.file_backed()),
-        kar_sparse_bytes: None,
-        expert_source_mapped: experts_mapped,
-        prefix: prefix_arg,
-        prompt_cache: 6,
-    }, crate::settings::process())
+    let governor = crate::memory_governor::startup(
+        &crate::memory_governor::StartArgs {
+            kv_resident: resident,
+            gpu_budget_bytes: (budget_gib as u64) << 30,
+            kar_file_backed: Some(inherited.file_backed()),
+            kar_sparse_bytes: None,
+            expert_source_mapped: experts_mapped,
+            prefix: prefix_arg,
+            prompt_cache: 6,
+        },
+        crate::settings::process(),
+    )
     .unwrap_or_else(|e| panic!("memory plan refused: {}", e.message));
-    crate::memory_governor::guard_archive(governor, &inherited).unwrap_or_else(|e| panic!("memory guard refused: {}", e.message));
+    crate::memory_governor::guard_archive(governor, &inherited)
+        .unwrap_or_else(|e| panic!("memory guard refused: {}", e.message));
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
@@ -179,7 +210,8 @@ fn original_serve_memory_smoke() {
     )
     .expect("actual pinned KAR+MTP binding failed");
     let bank_stage = crate::memory_governor::begin("expert bank (resident copy or mappings)", None);
-    let bank = if experts_mapped { binding.load_mapped_expert_source() } else { binding.load_resident_expert_source() }.expect("expert source load failed");
+    let bank = if experts_mapped { binding.load_mapped_expert_source() } else { binding.load_resident_expert_source() }
+        .expect("expert source load failed");
     crate::memory_governor::end(bank_stage, None);
     crate::memory_governor::account(
         "expert_bank",
@@ -190,13 +222,17 @@ fn original_serve_memory_smoke() {
         bank.charged_bytes,
     );
     if !experts_mapped {
-        crate::memory_governor::drop_file_cache(&[&required_path("LELEKA_STRA169_IQ3S_SHARD0"), &required_path("LELEKA_STRA169_IQ3S_SHARD1")]);
+        crate::memory_governor::drop_file_cache(&[
+            &required_path("LELEKA_STRA169_IQ3S_SHARD0"),
+            &required_path("LELEKA_STRA169_IQ3S_SHARD1"),
+        ]);
     }
     guard(abort_gib, "after the expert bank");
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");
     let context = Rc::new(device.create_context(budget_gib << 30).expect("bounded Context unavailable"));
-    crate::memory_governor::check_vram(governor, context.as_ref(), (budget_gib as u64) << 30).unwrap_or_else(|e| panic!("vram refused: {}", e.message));
+    crate::memory_governor::check_vram(governor, context.as_ref(), (budget_gib as u64) << 30)
+        .unwrap_or_else(|e| panic!("vram refused: {}", e.message));
 
     let mut config = StackConfig::new(max_context as i64);
     config.capacity = capacity;
@@ -211,11 +247,13 @@ fn original_serve_memory_smoke() {
                 None => PrefixBudget::Auto,
                 Some(bytes) => PrefixBudget::Bytes(bytes),
             };
-            config.prefix = Some(PrefixConfig { budget, block_tokens: 0, laptop: experts_mapped, ..PrefixConfig::auto() });
+            config.prefix =
+                Some(PrefixConfig { budget, block_tokens: 0, laptop: experts_mapped, ..PrefixConfig::auto() });
         }
         None => {}
     }
-    config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment().expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
+    config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
+        .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
     let mut stack = match OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config) {
         Ok(stack) => stack,
         Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),
@@ -273,8 +311,18 @@ fn original_serve_memory_smoke() {
                 if i % 4 == 0 {
                     eprintln!("MEM-FILL i={i} {line}");
                 }
-                let used = line.split("used_mib=").nth(1).and_then(|s| s.split_whitespace().next()).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
-                let budget = line.split("budget_mib=").nth(1).and_then(|s| s.split_whitespace().next()).and_then(|s| s.parse::<u64>().ok()).unwrap_or(u64::MAX);
+                let used = line
+                    .split("used_mib=")
+                    .nth(1)
+                    .and_then(|s| s.split_whitespace().next())
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0);
+                let budget = line
+                    .split("budget_mib=")
+                    .nth(1)
+                    .and_then(|s| s.split_whitespace().next())
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(u64::MAX);
                 if used * 100 >= budget * 97 {
                     eprintln!("MEM-FILL full at i={i}: {line}");
                     break;
@@ -316,14 +364,20 @@ fn original_serve_memory_smoke() {
                     "overlong" => {
                         // a request that cannot fit the pinned K/V image: refused up front, nothing allocated
                         let prompt = vec![1u32; max_context + 16];
-                        let shape = RequestShape { prompt_tokens: prompt.len() as u64, max_new_tokens: 16, max_context: max_context as u64 };
+                        let shape = RequestShape {
+                            prompt_tokens: prompt.len() as u64,
+                            max_new_tokens: 16,
+                            max_context: max_context as u64,
+                        };
                         match governor.admit(&shape) {
                             Admission::Refuse(r) if r.status == 400 => refused += 1,
                             other => failed.push(format!("overlong {i} not refused with 400: {other:?}")),
                         }
                         match serve_one(&mut stack, &prompt, 16, eos, None, None) {
                             Err(ServeError::Refused(_)) => {}
-                            other => failed.push(format!("overlong {i} reached the engine: {:?}", other.map(|o| o.0.len()))),
+                            other => {
+                                failed.push(format!("overlong {i} reached the engine: {:?}", other.map(|o| o.0.len())))
+                            }
                         }
                     }
                     "big" => {
@@ -351,7 +405,11 @@ fn original_serve_memory_smoke() {
                             next.extend(filler(&tokenizer, &mut rng, 1, 1500));
                         }
                         let result = if kind == "cancel" {
-                            let r = if i % 2 == 0 { serve_one(&mut stack, &next, 32, eos, Some(3), None) } else { serve_one(&mut stack, &next, 64, eos, None, Some(1)) };
+                            let r = if i % 2 == 0 {
+                                serve_one(&mut stack, &next, 32, eos, Some(3), None)
+                            } else {
+                                serve_one(&mut stack, &next, 64, eos, None, Some(1))
+                            };
                             match r {
                                 Err(ServeError::Cancelled) => {
                                     cancelled += 1;
@@ -406,8 +464,14 @@ fn original_serve_memory_smoke() {
             let ballast_mib = number("LELEKA_MEM_BALLAST_MIB", 3584);
             assert!(a0 >= abort_gib << 30, "start with more than the guard");
             governor.set_floors(a0 - soft_below, a0 - hard_below).expect("floors");
-            eprintln!("MEM-SHED start available_mib={} soft_mib={} hard_mib={}", a0 >> 20, (a0 - soft_below) >> 20, (a0 - hard_below) >> 20);
-            let shape = |n: usize| RequestShape { prompt_tokens: n as u64, max_new_tokens: 8, max_context: max_context as u64 };
+            eprintln!(
+                "MEM-SHED start available_mib={} soft_mib={} hard_mib={}",
+                a0 >> 20,
+                (a0 - soft_below) >> 20,
+                (a0 - hard_below) >> 20
+            );
+            let shape =
+                |n: usize| RequestShape { prompt_tokens: n as u64, max_new_tokens: 8, max_context: max_context as u64 };
             // 1. grow the prefix cache until the soft floor is crossed (or the budget is full)
             let mut max_used = 0usize;
             let mut shed_seen = false;
@@ -424,7 +488,12 @@ fn original_serve_memory_smoke() {
                 let used = stack.prefix_bytes();
                 max_used = max_used.max(used);
                 let level = governor.level();
-                eprintln!("MEM-SHED grow i={i} level={} prefix_used_mib={} available_mib={}", level.as_str(), used >> 20, crate::conversation::memory::available_memory().unwrap_or(0) >> 20);
+                eprintln!(
+                    "MEM-SHED grow i={i} level={} prefix_used_mib={} available_mib={}",
+                    level.as_str(),
+                    used >> 20,
+                    crate::conversation::memory::available_memory().unwrap_or(0) >> 20
+                );
                 guard(abort_gib, "growing the prefix cache");
                 if level != Level::Normal {
                     shed_seen = true;
@@ -432,7 +501,10 @@ fn original_serve_memory_smoke() {
                 }
             }
             if !shed_seen {
-                eprintln!("MEM-SHED the prefix cache reached its budget ({} MiB) without crossing the soft floor", max_used >> 20);
+                eprintln!(
+                    "MEM-SHED the prefix cache reached its budget ({} MiB) without crossing the soft floor",
+                    max_used >> 20
+                );
                 failed.push("shed level never reached by cache growth".into());
             }
             // the next request applies the directive: the cache evicts before it starts
@@ -444,10 +516,12 @@ fn original_serve_memory_smoke() {
                 failed.push("shedding must still admit requests".into());
             }
             let used_before = stack.prefix_bytes();
-            let (avail_before, rss_before) = (crate::conversation::memory::available_memory().unwrap_or(0), census(context.as_ref()).rss);
+            let (avail_before, rss_before) =
+                (crate::conversation::memory::available_memory().unwrap_or(0), census(context.as_ref()).rss);
             let _ = serve_one(&mut stack, &prompt, 4, eos, None, None);
             let used_after = stack.prefix_bytes();
-            let (avail_after, rss_after) = (crate::conversation::memory::available_memory().unwrap_or(0), census(context.as_ref()).rss);
+            let (avail_after, rss_after) =
+                (crate::conversation::memory::available_memory().unwrap_or(0), census(context.as_ref()).rss);
             eprintln!(
                 "MEM-SHED evicted: prefix {} MiB -> {} MiB (level {}); MemAvailable {} -> {} MiB, RSS {} -> {} MiB",
                 used_before >> 20,
@@ -474,9 +548,16 @@ fn original_serve_memory_smoke() {
                 governor.sample_now();
                 guard(abort_gib, "ballast");
             }
-            eprintln!("MEM-SHED ballast {} MiB level={} available_mib={}", ballast.len() >> 20, governor.level().as_str(), crate::conversation::memory::available_memory().unwrap_or(0) >> 20);
+            eprintln!(
+                "MEM-SHED ballast {} MiB level={} available_mib={}",
+                ballast.len() >> 20,
+                governor.level().as_str(),
+                crate::conversation::memory::available_memory().unwrap_or(0) >> 20
+            );
             match governor.admit(&shape(prompt.len())) {
-                Admission::Refuse(r) if r.status == 503 && r.code == "memory_pressure" => eprintln!("MEM-SHED refused: {} retry_after={}s", r.message, r.retry_after_secs),
+                Admission::Refuse(r) if r.status == 503 && r.code == "memory_pressure" => {
+                    eprintln!("MEM-SHED refused: {} retry_after={}s", r.message, r.retry_after_secs)
+                }
                 other => failed.push(format!("no 503 at the hard floor: {other:?}")),
             }
             let _ = serve_one(&mut stack, &prompt, 4, eos, None, None);
@@ -507,7 +588,12 @@ fn original_serve_memory_smoke() {
             }
             let r = serve_one(&mut stack, &prompt, 4, eos, None, None);
             let restored = stack.prefix_budget_bytes();
-            eprintln!("MEM-SHED after recovery: served={} prefix_budget_mib={} prefix_used_mib={}", r.is_ok(), restored >> 20, stack.prefix_bytes() >> 20);
+            eprintln!(
+                "MEM-SHED after recovery: served={} prefix_budget_mib={} prefix_used_mib={}",
+                r.is_ok(),
+                restored >> 20,
+                stack.prefix_bytes() >> 20
+            );
             if r.is_err() || restored < (1 << 30) {
                 failed.push("the prefix budget was not restored".into());
             }
@@ -525,7 +611,9 @@ fn original_serve_memory_smoke() {
             let big = list("LELEKA_MEM_BIG", "100000,180000");
             let big_every = number("LELEKA_MEM_BIG_EVERY", 120);
             let tsv_path = env::var_os("LELEKA_MEM_LEAK_TSV").map(PathBuf::from);
-            let mut tsv = String::from("t_s\treq\trss\trss_anon\trss_file\trss_shmem\tswap\tavail\tcached\tshmem_sys\tactive_file\tinactive_file\tvram_used\tvram_acct\tprefix_store\tmalloc_arena\tmalloc_in_use\tmalloc_free\tmalloc_mmapped\tthreads\tfds\n");
+            let mut tsv = String::from(
+                "t_s\treq\trss\trss_anon\trss_file\trss_shmem\tswap\tavail\tcached\tshmem_sys\tactive_file\tinactive_file\tvram_used\tvram_acct\tprefix_store\tmalloc_arena\tmalloc_in_use\tmalloc_free\tmalloc_mmapped\tthreads\tfds\n",
+            );
             let mut sessions: Vec<Vec<u32>> = (0..sessions_n)
                 .map(|s| {
                     let mut p = system.clone();
@@ -536,7 +624,8 @@ fn original_serve_memory_smoke() {
                 .collect();
             let started = std::time::Instant::now();
             let mut next_sample = 0u64;
-            let (mut req, mut served, mut cancelled, mut refused, mut bigs, mut fresh) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+            let (mut req, mut served, mut cancelled, mut refused, mut bigs, mut fresh) =
+                (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
             // req, rss, anon, file, shmem, swap, vram, vram_acct, prefix, malloc_in_use, malloc_free, avail
             let mut series: Vec<[f64; 12]> = Vec::new();
             while started.elapsed().as_secs() < seconds {
@@ -556,7 +645,11 @@ fn original_serve_memory_smoke() {
                 match kind {
                     "overlong" => {
                         let prompt_len = max_context + 16;
-                        let shape = RequestShape { prompt_tokens: prompt_len as u64, max_new_tokens: 16, max_context: max_context as u64 };
+                        let shape = RequestShape {
+                            prompt_tokens: prompt_len as u64,
+                            max_new_tokens: 16,
+                            max_context: max_context as u64,
+                        };
                         match governor.admit(&shape) {
                             Admission::Refuse(r) if r.status == 400 => refused += 1,
                             other => failed.push(format!("overlong {req} not refused with 400: {other:?}")),
@@ -578,8 +671,15 @@ fn original_serve_memory_smoke() {
                         // an unshared session: its own task text, 8k..30k tokens, never seen again
                         fresh += 1;
                         let size = 8000 + (rng.next() as usize % 22_000);
-                        let mut prompt = tok(&format!("<|im_start|>system\nIndependent agent {req}.<|im_end|>\n<|im_start|>user\nUnshared task {req}.\n"));
-                        prompt.extend(filler(&tokenizer, &mut rng, (req % 2) as u8, size.min(max_context.saturating_sub(2000))));
+                        let mut prompt = tok(&format!(
+                            "<|im_start|>system\nIndependent agent {req}.<|im_end|>\n<|im_start|>user\nUnshared task {req}.\n"
+                        ));
+                        prompt.extend(filler(
+                            &tokenizer,
+                            &mut rng,
+                            (req % 2) as u8,
+                            size.min(max_context.saturating_sub(2000)),
+                        ));
                         prompt.extend(tok("<|im_end|>\n<|im_start|>assistant\n"));
                         match serve_one(&mut stack, &prompt, 12, eos, None, None) {
                             Ok(_) => served += 1,
@@ -598,7 +698,11 @@ fn original_serve_memory_smoke() {
                             next.extend(filler(&tokenizer, &mut rng, 1, 1500));
                         }
                         let result = if kind == "cancel" {
-                            let r = if req % 2 == 0 { serve_one(&mut stack, &next, 32, eos, Some(3), None) } else { serve_one(&mut stack, &next, 64, eos, None, Some(1)) };
+                            let r = if req % 2 == 0 {
+                                serve_one(&mut stack, &next, 32, eos, Some(3), None)
+                            } else {
+                                serve_one(&mut stack, &next, 64, eos, None, Some(1))
+                            };
                             match r {
                                 Err(ServeError::Cancelled) => {
                                     cancelled += 1;
@@ -694,7 +798,19 @@ fn original_serve_memory_smoke() {
             // slope after the warm-up, in MiB per 1000 requests, for every series
             let skip = (series.len() as f64 * warm_frac) as usize;
             let tail = &series[skip.min(series.len())..];
-            let names = ["rss", "rss_anon", "rss_file", "rss_shmem", "swap", "vram_used", "vram_accounted", "prefix_store", "malloc_in_use", "malloc_free", "mem_available"];
+            let names = [
+                "rss",
+                "rss_anon",
+                "rss_file",
+                "rss_shmem",
+                "swap",
+                "vram_used",
+                "vram_accounted",
+                "prefix_store",
+                "malloc_in_use",
+                "malloc_free",
+                "mem_available",
+            ];
             eprintln!(
                 "MEM-LEAK-FIT requests={req} samples={} used_for_fit={} (after {:.0}% warm-up); slope in MiB per 1000 requests with its 95% interval (OLS) and the Theil-Sen slope",
                 series.len(),
@@ -719,7 +835,9 @@ fn original_serve_memory_smoke() {
                     None => eprintln!("MEM-LEAK-FIT {name}: too few samples"),
                 }
             }
-            eprintln!("MEM-LEAK-RESULT requests={req} served={served} cancelled={cancelled} refused={refused} fresh={fresh} big={bigs}");
+            eprintln!(
+                "MEM-LEAK-RESULT requests={req} served={served} cancelled={cancelled} refused={refused} fresh={fresh} big={bigs}"
+            );
             print_report("leak-end");
         }
         "reader" => {
@@ -739,7 +857,10 @@ fn original_serve_memory_smoke() {
                 (f.pswpin.unwrap_or(0), f.pswpout.unwrap_or(0))
             };
             NO_STOP.store(true, std::sync::atomic::Ordering::Relaxed);
-            let mut phase = |label: &str, stack: &mut OriginalServeStack<'_, '_>, rates: &mut Vec<f64>, until: &dyn Fn() -> bool| {
+            let mut phase = |label: &str,
+                             stack: &mut OriginalServeStack<'_, '_>,
+                             rates: &mut Vec<f64>,
+                             until: &dyn Fn() -> bool| {
                 for i in 0..usize::MAX {
                     if i >= n && until() {
                         break;
@@ -781,7 +902,9 @@ fn original_serve_memory_smoke() {
                     use std::io::Read;
                     let mut file = std::fs::File::open(path).expect("reader file");
                     let mut buf = vec![0u8; 16 << 20];
-                    while !stop.load(std::sync::atomic::Ordering::Relaxed) && read_bytes.load(std::sync::atomic::Ordering::Relaxed) < gib << 30 {
+                    while !stop.load(std::sync::atomic::Ordering::Relaxed)
+                        && read_bytes.load(std::sync::atomic::Ordering::Relaxed) < gib << 30
+                    {
                         match file.read(&mut buf) {
                             Ok(0) | Err(_) => break,
                             Ok(k) => {
@@ -793,14 +916,26 @@ fn original_serve_memory_smoke() {
             };
             // B lasts until the reader has streamed its volume (or finished): a request every ~1-2 s, minutes of page-cache churn
             let (rb, st) = (read_bytes.clone(), stop.clone());
-            phase("B-reader", &mut stack, &mut b, &move || rb.load(std::sync::atomic::Ordering::Relaxed) >= gib << 30 || st.load(std::sync::atomic::Ordering::Relaxed));
+            phase("B-reader", &mut stack, &mut b, &move || {
+                rb.load(std::sync::atomic::Ordering::Relaxed) >= gib << 30
+                    || st.load(std::sync::atomic::Ordering::Relaxed)
+            });
             stop.store(true, std::sync::atomic::Ordering::Relaxed);
             reader.join().expect("reader thread");
-            eprintln!("MEM-READER the reader streamed {} GiB through the page cache", read_bytes.load(std::sync::atomic::Ordering::Relaxed) >> 30);
+            eprintln!(
+                "MEM-READER the reader streamed {} GiB through the page cache",
+                read_bytes.load(std::sync::atomic::Ordering::Relaxed) >> 30
+            );
             phase("C-after", &mut stack, &mut c, &|| true);
             NO_STOP.store(false, std::sync::atomic::Ordering::Relaxed);
             let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
-            eprintln!("MEM-READER decode tok/s mean: A {:.2} B {:.2} C {:.2} (B/A {:.3})", mean(&a), mean(&b), mean(&c), mean(&b) / mean(&a).max(1e-9));
+            eprintln!(
+                "MEM-READER decode tok/s mean: A {:.2} B {:.2} C {:.2} (B/A {:.3})",
+                mean(&a),
+                mean(&b),
+                mean(&c),
+                mean(&b) / mean(&a).max(1e-9)
+            );
             print_report("reader-end");
         }
         other => panic!("LELEKA_MEM_SCENARIO: inventory | soak | shed | reader | leak, not {other}"),
@@ -820,13 +955,20 @@ fn original_serve_memory_smoke() {
 #[ignore = "needs the holder's inherited sealed KAR descriptor (LELEKA_STRA169_KAR_FD)"]
 fn memory_archive_guard_probe() {
     assert!(env::var("LELEKA_MEM_SMOKE").is_ok_and(|v| v == "yes"), "explicit memory smoke opt-in required");
-    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("missing inherited sealed archive descriptor").parse().expect("invalid descriptor");
+    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD")
+        .expect("missing inherited sealed archive descriptor")
+        .parse()
+        .expect("invalid descriptor");
     let provenance = required_path("LELEKA_STRA169_KAR_PROVENANCE");
     let inherited = InheritedKarArchive::open(fd, provenance).expect("inherited KAR admission failed");
     let governor = crate::memory_governor::install(false, crate::settings::process()).expect("governor");
     let started = std::time::Instant::now();
     let report = crate::memory_governor::guard_archive(governor, &inherited);
-    eprintln!("PROBE guard result: {:?} in {:.1} s", report.as_ref().map(|_| "ok").map_err(|e| e.message.clone()), started.elapsed().as_secs_f64());
+    eprintln!(
+        "PROBE guard result: {:?} in {:.1} s",
+        report.as_ref().map(|_| "ok").map_err(|e| e.message.clone()),
+        started.elapsed().as_secs_f64()
+    );
     let secs = number("LELEKA_MEM_PROBE_SECS", 60);
     let mut last_in = None;
     for t in 0..secs {

@@ -13,7 +13,10 @@ pub(crate) const E_QSA: &str = "draft_commit_qsa_layers";
 pub(crate) static DRAFT_COMMIT: AssetSpec = AssetSpec {
     name: "draft_commit.ptx",
     ptx: concat!(include_str!("draft_commit.ptx"), "\0").as_bytes(),
-    sha: [42, 84, 134, 220, 68, 111, 65, 245, 130, 212, 5, 3, 242, 10, 36, 211, 62, 194, 218, 187, 182, 163, 8, 18, 113, 83, 194, 204, 47, 192, 99, 150],
+    sha: [
+        42, 84, 134, 220, 68, 111, 65, 245, 130, 212, 5, 3, 242, 10, 36, 211, 62, 194, 218, 187, 182, 163, 8, 18, 113,
+        83, 194, 204, 47, 192, 99, 150,
+    ],
     entries: &[E_GDN],
     unsealed: "Original verifier asset unsealed: draft_commit.ptx (fused verifier commit graph, GDN layers)",
 };
@@ -22,7 +25,10 @@ pub(crate) static DRAFT_COMMIT: AssetSpec = AssetSpec {
 pub(crate) static DRAFT_COMMIT_QSA: AssetSpec = AssetSpec {
     name: "draft_commit_qsa.ptx",
     ptx: concat!(include_str!("draft_commit_qsa.ptx"), "\0").as_bytes(),
-    sha: [223, 201, 194, 216, 75, 207, 191, 33, 97, 151, 192, 218, 191, 162, 203, 165, 182, 75, 182, 169, 170, 199, 204, 83, 70, 33, 188, 104, 184, 119, 48, 157],
+    sha: [
+        223, 201, 194, 216, 75, 207, 191, 33, 97, 151, 192, 218, 191, 162, 203, 165, 182, 75, 182, 169, 170, 199, 204,
+        83, 70, 33, 188, 104, 184, 119, 48, 157,
+    ],
     entries: &[E_QSA],
     unsealed: "Original verifier asset unsealed: draft_commit_qsa.ptx (fused verifier commit graph, QSA layers)",
 };

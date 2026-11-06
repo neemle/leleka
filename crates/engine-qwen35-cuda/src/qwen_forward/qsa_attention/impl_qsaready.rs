@@ -28,18 +28,10 @@ impl QsaAttentionStage {
     ) -> Result<QsaReady> {
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
         let mut resources = cache.native_qsa(binding, context)?;
-        let mut workspace = cache
-            .native_batch_workspace(binding, context)?
-            .ok_or(Error::IdentityMismatch)?;
+        let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
         let slot = super::super::qsa_native_resources::NativeQsaResources::layer_slot(layer.get())?;
-        let super::super::qsa_native_resources::NativeQsaResources {
-            index,
-            stage,
-            decode,
-            gate,
-            kv,
-            ..
-        } = &mut *resources;
+        let super::super::qsa_native_resources::NativeQsaResources { index, stage, decode, gate, kv, .. } =
+            &mut *resources;
         let kv = kv.get_mut(slot).ok_or(Error::InvalidLayer)?;
         let prior = txn.native_qsa_prior(layer, kv)?;
         let selected = super::super::qsa_decode_index::QsaDecodeIndex::prepare(
@@ -66,16 +58,11 @@ impl QsaAttentionStage {
             gate.as_mut().ok_or(Error::IdentityMismatch)?,
             &mut workspace,
         )?;
-        let (identity, output, pending) =
-            completed.into_parts(binding, cache, txn, layer, input)?;
+        let (identity, output, pending) = completed.into_parts(binding, cache, txn, layer, input)?;
         // Only the actual native completion can reach the canonical pending
         // journal. The ordinary joint transaction still owns publication.
         txn.stage_qsa(&prior, pending)?;
-        Ok(QsaReady {
-            identity,
-            binding: binding.identity(),
-            output,
-        })
+        Ok(QsaReady { identity, binding: binding.identity(), output })
     }
     pub(in super::super) fn decode(
         binding: &ModelBinding,
@@ -85,9 +72,8 @@ impl QsaAttentionStage {
         cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<QsaReady> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
-            crate::qwen_forward::owner_wall_profile::Stage::Qsa,
-        );
+        let _owner_wall_scope =
+            crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Qsa);
         txn.validate_binding(&binding.identity())?;
         prepared.validate_binding(&binding.identity())?;
         prepared.validate_for(txn.token(), txn.position(), layer)?;
@@ -119,34 +105,19 @@ impl QsaAttentionStage {
         let k = upload_bytes(context, &k)?;
         let v = upload_bytes(context, &v)?;
         let mut y = allocate(context, Q)?;
-        context
-            .qsa_attend(&q, &k, &v, &mut y, width)
-            .map_err(attention_driver_error)?;
+        context.qsa_attend(&q, &k, &v, &mut y, width).map_err(attention_driver_error)?;
         // Refuse failure-only NaN before a following gate could mask it.
         let attended = download(&y, Q)?;
         release([q, k, v, y])?;
         let a = upload(context, &attended)?;
         let gate = upload(context, prepared.gate())?;
         let mut gated = allocate(context, Q)?;
-        context
-            .qsa_gate_f32(&a, &gate, &mut gated)
-            .map_err(attention_driver_error)?;
+        context.qsa_gate_f32(&a, &gate, &mut gated).map_err(attention_driver_error)?;
         let activation = download(&gated, Q)?;
         release([a, gate, gated])?;
-        let output = project(
-            context,
-            binding,
-            prepared.weights(),
-            QsaMatrixRole::Out,
-            &activation,
-            cache,
-        )?;
+        let output = project(context, binding, prepared.weights(), QsaMatrixRole::Out, &activation, cache)?;
         validate_values(&output, 2560)?;
-        Ok(QsaReady {
-            identity: prepared.identity(),
-            binding: binding.identity(),
-            output,
-        })
+        Ok(QsaReady { identity: prepared.identity(), binding: binding.identity(), output })
     }
 }
 impl<'ctx> QsaGated<'ctx> {
@@ -168,10 +139,7 @@ impl<'ctx> QsaGated<'ctx> {
     }
     pub(super) fn close(mut self) -> Result<()> {
         let primary = self.failed.get().then_some(Error::CudaExecution);
-        let cleanup = self
-            .buffer
-            .take()
-            .map_or(Ok(()), |v| v.release().map_err(attention_driver_error));
+        let cleanup = self.buffer.take().map_or(Ok(()), |v| v.release().map_err(attention_driver_error));
         if cleanup.is_err() {
             self.failed.set(true);
         }
@@ -196,9 +164,5 @@ pub(super) fn decode_cached(
     let output = result?;
     cleanup?;
     validate_values(&output, 2560)?;
-    Ok(QsaReady {
-        identity: prepared.identity(),
-        binding: binding.identity(),
-        output,
-    })
+    Ok(QsaReady { identity: prepared.identity(), binding: binding.identity(), output })
 }

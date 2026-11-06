@@ -3,8 +3,7 @@ use super::*;
 use leleka_cuda_driver::Context;
 
 pub(super) fn open_driver() -> Result<Driver, BackendError> {
-    Driver::load()
-        .map_err(|_| load_failure(LoadPhase::Driver, unavailable("CUDA driver unavailable")))
+    Driver::load().map_err(|_| load_failure(LoadPhase::Driver, unavailable("CUDA driver unavailable")))
 }
 
 pub(super) fn open_context<'d>(
@@ -17,12 +16,7 @@ pub(super) fn open_context<'d>(
     let context = Rc::new(
         device
             .create_context(config.gpu_budget_bytes as usize)
-            .map_err(|_| {
-                load_failure(
-                    LoadPhase::Context,
-                    exhausted("native CUDA context unavailable"),
-                )
-            })?,
+            .map_err(|_| load_failure(LoadPhase::Context, exhausted("native CUDA context unavailable")))?,
     );
     crate::load_clock::lap("cuda_driver_and_context");
     Ok(context)
@@ -41,27 +35,21 @@ pub(super) fn open_checked_context<'d>(
     if binding.kar_expert_source().is_some() {
         // Fail at Load, not at the first token, if the KAR level-decode PTX is
         // unpinned or does not load on this device.
-        probe_kar_level_decode(context.as_ref())
-            .map_err(|e| load_failure(LoadPhase::Context, e))?;
+        probe_kar_level_decode(context.as_ref()).map_err(|e| load_failure(LoadPhase::Context, e))?;
     }
     Ok(context)
 }
 
-#[cfg(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn check_vram(governed: Governed, context: &Context<'_>, budget: u64) -> Result<(), BackendError> {
     match governed {
-        Some(g) => crate::memory_governor::check_vram(g, context, budget)
-            .map_err(|e| load_failure(LoadPhase::Context, e)),
+        Some(g) => {
+            crate::memory_governor::check_vram(g, context, budget).map_err(|e| load_failure(LoadPhase::Context, e))
+        }
         None => Ok(()),
     }
 }
-#[cfg(not(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-)))]
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 fn check_vram(_: Governed, _: &Context<'_>, _: u64) -> Result<(), BackendError> {
     Ok(())
 }
@@ -73,17 +61,15 @@ pub(super) fn probe_experimental_plan(
     plan: Option<&experimental_modes::Plan>,
 ) -> Result<(), BackendError> {
     match plan {
-        Some(plan) => probe_experimental(context, &env.config.experimental, plan)
-            .map_err(|e| load_failure(LoadPhase::Context, e)),
+        Some(plan) => {
+            probe_experimental(context, &env.config.experimental, plan).map_err(|e| load_failure(LoadPhase::Context, e))
+        }
         None => Ok(()),
     }
 }
 
 /// Hand the bound model and the context to the Original serve stack, which serves until Unload.
-#[cfg(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn launch_original<'d>(
     env: &LoadEnv<'_>,
     options: &original_serve::OriginalServeOptions,
@@ -109,10 +95,7 @@ pub(super) fn launch_original<'d>(
         gpu_ordinal: env.config.gpu_device_ordinal,
     })
 }
-#[cfg(not(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-)))]
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 pub(super) fn launch_original(
     _: &LoadEnv<'_>,
     _: &original_serve::OriginalServeOptions,
@@ -121,8 +104,5 @@ pub(super) fn launch_original(
     _: Bound,
     _: Rc<Context<'_>>,
 ) -> Result<(), BackendError> {
-    Err(load_failure(
-        LoadPhase::Selection,
-        unsupported("Original serve CUDA owners require Linux x86_64"),
-    ))
+    Err(load_failure(LoadPhase::Selection, unsupported("Original serve CUDA owners require Linux x86_64")))
 }

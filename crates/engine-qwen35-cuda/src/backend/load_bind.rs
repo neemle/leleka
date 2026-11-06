@@ -24,14 +24,7 @@ pub(super) fn bind_model(
     bound.ranked_profile = read_profile(env.optimized)?;
     let digest = policy_digest(env.optimized, flags, digest)?;
     adopt_bank(env, &mut bound.binding, capture, flags)?;
-    Ok((
-        bound,
-        Identity {
-            model,
-            mode,
-            digest,
-        },
-    ))
+    Ok((bound, Identity { model, mode, digest }))
 }
 
 /// Verify the sources, bind the artifact to the selected providers and admit the KAR expert source.
@@ -45,13 +38,7 @@ fn bind_providers(
     check_mtp_context(env.config, requested)?;
     let selected = bind_selected(env.config, requested, parts.artifact, opened.kar)?;
     let binding = admit_kar_experts(env, selected)?;
-    let bound = Bound {
-        binding,
-        tokenizer: parts.tokenizer,
-        eos: parts.eos,
-        ranked_profile: None,
-        flags,
-    };
+    let bound = Bound { binding, tokenizer: parts.tokenizer, eos: parts.eos, ranked_profile: None, flags };
     Ok((bound, opened.capture))
 }
 
@@ -83,23 +70,18 @@ fn admit_expert_bank(
     capture: Option<ProvisionalExpertSource>,
     flags: PolicyFlags,
 ) -> Result<(), BackendError> {
-    let mapped = env
-        .original
-        .is_some_and(|options| options.expert_source == original_serve::ExpertSource::Mapped);
+    let mapped = env.original.is_some_and(|options| options.expert_source == original_serve::ExpertSource::Mapped);
     let adopted = if flags.streamed_spill {
-        binding.adopt_resident_expert_capture(capture.ok_or_else(|| {
-            load_failure(
-                LoadPhase::SelectedBinding,
-                invalid("streamed expert capture absent"),
-            )
-        })?)
+        binding.adopt_resident_expert_capture(
+            capture
+                .ok_or_else(|| load_failure(LoadPhase::SelectedBinding, invalid("streamed expert capture absent")))?,
+        )
     } else if mapped {
         binding.load_mapped_expert_source()
     } else {
         binding.load_resident_expert_source()
     };
-    adopted
-        .map_err(|error| load_failure(LoadPhase::SelectedBinding, expert_bank_refusal(error)))?;
+    adopted.map_err(|error| load_failure(LoadPhase::SelectedBinding, expert_bank_refusal(error)))?;
     Ok(())
 }
 
@@ -113,14 +95,8 @@ fn expert_bank_refusal(error: InputBindingError) -> BackendError {
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn drop_shard_page_cache(env: &LoadEnv<'_>) {
-    if env
-        .original
-        .is_some_and(|options| options.expert_source == original_serve::ExpertSource::Resident)
-    {
-        crate::memory_governor::drop_file_cache(&[
-            env.config.shard0.as_path(),
-            env.config.shard1.as_path(),
-        ]);
+    if env.original.is_some_and(|options| options.expert_source == original_serve::ExpertSource::Resident) {
+        crate::memory_governor::drop_file_cache(&[env.config.shard0.as_path(), env.config.shard1.as_path()]);
     }
 }
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]

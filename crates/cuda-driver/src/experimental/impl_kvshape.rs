@@ -3,14 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl KvShape {
     pub const fn real() -> Self {
-        Self {
-            kv_heads: 2,
-            head_dim: 256,
-            page_size: 4,
-        }
+        Self { kv_heads: 2, head_dim: 256, page_size: 4 }
     }
     pub fn as_qsa(&self) -> QsaShapes {
         let mut s = QsaShapes::real();
@@ -24,8 +19,7 @@ impl KvShape {
         if self.kv_heads == 0 || self.page_size == 0 || self.head_dim == 0 {
             return invalid("KV shape needs positive heads, head_dim and page_size");
         }
-        if u64::from(self.kv_heads) > MAX_GRID_YZ || self.page_size > 1 << 20 || self.kv_heads > 64
-        {
+        if u64::from(self.kv_heads) > MAX_GRID_YZ || self.page_size > 1 << 20 || self.kv_heads > 64 {
             return invalid("KV shape is beyond the closed programs' limits");
         }
         Ok(())
@@ -85,25 +79,16 @@ pub fn q4_step_grid(shape: &KvShape) -> Result<Grid> {
 }
 pub fn q4_batch_grid(tokens: u64, shape: &KvShape) -> Result<Grid> {
     shape.check_q4()?;
-    Ok([
-        grid_x(tokens)?,
-        shape.kv_heads,
-        shape.head_dim / q4_0::QK4_0 as u32,
-    ])
+    Ok([grid_x(tokens)?, shape.kv_heads, shape.head_dim / q4_0::QK4_0 as u32])
 }
 pub fn q4_gather_grid(max_ids: u64, shape: &KvShape) -> Result<Grid> {
     shape.check_q4()?;
-    let blocks =
-        max_ids * u64::from(shape.kv_heads) * u64::from(shape.head_dim / q4_0::QK4_0 as u32);
+    let blocks = max_ids * u64::from(shape.kv_heads) * u64::from(shape.head_dim / q4_0::QK4_0 as u32);
     Ok([grid_x(blocks.div_ceil(4))?, 1, 1])
 }
 pub fn q8_step_grid(shape: &KvShape, with_keys: bool) -> Result<Grid> {
     shape.check_q8()?;
-    Ok([
-        shape.kv_heads,
-        shape.head_dim / kv_q8::KV_Q8_GROUP as u32,
-        if with_keys { 2 } else { 1 },
-    ])
+    Ok([shape.kv_heads, shape.head_dim / kv_q8::KV_Q8_GROUP as u32, if with_keys { 2 } else { 1 }])
 }
 pub fn q8_gather_grid(max_ids: u64, shape: &KvShape) -> Result<Grid> {
     shape.check_q8()?;
@@ -125,13 +110,8 @@ pub fn check_stream_resolve(shape: &KvShape, n_slots: u64, n_q: u64, cap: u64) -
     if n_slots > i32::MAX as u64 {
         return invalid("streaming resolve has too many slots");
     }
-    leleka_experimental_ref::kv_stream::check_resolve(
-        &shape.as_qsa(),
-        n_slots as i64,
-        n_q as i64,
-        cap as i64,
-    )
-    .map_err(|e| ExperimentalError::Invalid(stream_error_text(e)))
+    leleka_experimental_ref::kv_stream::check_resolve(&shape.as_qsa(), n_slots as i64, n_q as i64, cap as i64)
+        .map_err(|e| ExperimentalError::Invalid(stream_error_text(e)))
 }
 pub(super) fn stream_error_text(e: leleka_experimental_ref::kv_stream::StreamError) -> &'static str {
     use leleka_experimental_ref::kv_stream::StreamError as E;
@@ -171,11 +151,7 @@ pub fn attn_chunk_grid(cap: u64, shape: &KvShape, n_q: u64) -> Result<Grid> {
     if cap == 0 || cap > i32::MAX as u64 || n_q == 0 || n_q > MAX_GRID_YZ {
         return invalid("attention needs a positive cap and 1..=65535 queries");
     }
-    Ok([
-        grid_x(cap.div_ceil(leleka_experimental_ref::attn::CHUNK as u64))?,
-        shape.kv_heads,
-        n_q as u32,
-    ])
+    Ok([grid_x(cap.div_ceil(leleka_experimental_ref::attn::CHUNK as u64))?, shape.kv_heads, n_q as u32])
 }
 pub fn attn_merge_grid(shape: &KvShape, n_q: u64) -> Result<Grid> {
     shape.check_attn()?;

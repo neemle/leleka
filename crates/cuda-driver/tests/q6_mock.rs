@@ -1,8 +1,4 @@
-#![cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#![cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 use leleka_cuda_driver::{Driver, Error, Q5KProjectionShape, Q6KProjectionShape};
 use std::{fs, path::PathBuf, process::Command};
 #[derive(Debug)]

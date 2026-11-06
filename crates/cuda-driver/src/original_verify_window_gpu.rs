@@ -21,7 +21,8 @@ fn sealed_window_assets_load_on_the_device_and_export_every_named_entry() {
     // asset that is unsealed (none when every pin holds) is then reported by name.
     let result = bank.physical.ensure_window_assets(&all);
     let sealed = all.iter().filter(|a| a.sealed().is_ok()).map(|a| a.key()).collect::<std::collections::BTreeSet<_>>();
-    let loaded = bank.physical.window.borrow().iter().map(|(name, _, _)| *name).collect::<std::collections::BTreeSet<_>>();
+    let loaded =
+        bank.physical.window.borrow().iter().map(|(name, _, _)| *name).collect::<std::collections::BTreeSet<_>>();
     assert_eq!(loaded, sealed);
     match window_ops::unsealed_window_assets().first() {
         Some(_) => assert!(matches!(result, Err(Error::InvalidDriverValue(m)) if m.contains("unsealed"))),
@@ -100,7 +101,12 @@ fn the_pcie_span_copy_stages_gate_up_down_like_the_dma_path() {
         [1, 1, 1],
         [128, 1, 1],
         0,
-        vec![Arg::Address(address(&table)), Arg::Address(address(&count)), Arg::U64(address(&staging)), Arg::I64(stride as i64)],
+        vec![
+            Arg::Address(address(&table)),
+            Arg::Address(address(&count)),
+            Arg::U64(address(&staging)),
+            Arg::I64(stride as i64),
+        ],
     )
     .expect("command");
     verify.launch(0, &mut rebase).expect("launch rebase");

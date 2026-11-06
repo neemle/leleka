@@ -14,11 +14,7 @@ impl RouterLogits {
         values: [f32; EXPERTS],
     ) -> Result<Self> {
         validate_logits(&values)?;
-        Ok(Self {
-            binding: binding.identity(),
-            identity: TokenLayer::new(token, position, layer),
-            values,
-        })
+        Ok(Self { binding: binding.identity(), identity: TokenLayer::new(token, position, layer), values })
     }
 
     #[cfg(test)]
@@ -30,11 +26,7 @@ impl RouterLogits {
         values: [f32; EXPERTS],
     ) -> Result<Self> {
         validate_logits(&values)?;
-        Ok(Self {
-            binding,
-            identity: TokenLayer::new(token, position, layer),
-            values,
-        })
+        Ok(Self { binding, identity: TokenLayer::new(token, position, layer), values })
     }
 }
 impl RoutedExperts {
@@ -44,12 +36,7 @@ impl RoutedExperts {
         experts: [ExpertId; SELECTED],
         weights: [FiniteF32; SELECTED],
     ) -> Self {
-        Self {
-            binding,
-            identity,
-            experts,
-            weights,
-        }
+        Self { binding, identity, experts, weights }
     }
 
     pub(in super::super) fn identity(&self) -> TokenLayer {
@@ -64,21 +51,12 @@ impl RoutedExperts {
         &self.weights
     }
 
-    pub(in super::super) fn validate_for(
-        &self,
-        token: TokenId,
-        position: Position,
-        layer: LayerId,
-    ) -> Result<()> {
+    pub(in super::super) fn validate_for(&self, token: TokenId, position: Position, layer: LayerId) -> Result<()> {
         self.identity.validate(token, position, layer)
     }
 
     pub(in super::super) fn validate_binding(&self, binding: &BindingIdentity) -> Result<()> {
-        if self.binding.matches(binding) {
-            Ok(())
-        } else {
-            Err(Error::IdentityMismatch)
-        }
+        if self.binding.matches(binding) { Ok(()) } else { Err(Error::IdentityMismatch) }
     }
 }
 
@@ -95,9 +73,7 @@ impl MoeRouteStage {
         if layer.get() >= binding.layer_count() {
             return Err(Error::InvalidLayer);
         }
-        if binding.expert_count() != EXPERTS as u32
-            || binding.expert_used_count() != SELECTED as u32
-        {
+        if binding.expert_count() != EXPERTS as u32 || binding.expert_used_count() != SELECTED as u32 {
             return Err(Error::InvalidDimension);
         }
         residual.validate_origin(&binding.identity(), GrRole::Ffn(layer.get()))?;
@@ -107,9 +83,7 @@ impl MoeRouteStage {
         validate_activation(residual.mixed())?;
         let context = txn.cuda_context()?;
         admit_projection_budget(context.allocated_bytes(), context.budget_bytes())?;
-        let weights = binding
-            .moe_route_weights(layer.get())
-            .map_err(binding_error)?;
+        let weights = binding.moe_route_weights(layer.get()).map_err(binding_error)?;
         if !weights.matches(&binding.identity(), layer.get()) {
             return Err(Error::IdentityMismatch);
         }
@@ -121,44 +95,20 @@ impl MoeRouteStage {
             if super::super::oracle_capture::enabled() {
                 super::super::oracle_capture::stage_current("router_logits", &values)?;
             }
-            let logits = RouterLogits::from_preceding(
-                binding,
-                identity.token(),
-                identity.position(),
-                layer,
-                values,
-            )?;
+            let logits = RouterLogits::from_preceding(binding, identity.token(), identity.position(), layer, values)?;
             let current = validate_request(binding, layer, &logits, identity.token(), txn)?;
-            let routed = route_with(
-                binding.identity(),
-                binding.expert_count(),
-                &logits,
-                current,
-                |values| lease.route(values),
-            )?;
+            let routed =
+                route_with(binding.identity(), binding.expert_count(), &logits, current, |values| lease.route(values))?;
             lease.complete()?;
             return Ok(routed);
         }
-        let values = project_logits(
-            context,
-            binding,
-            &weights,
-            residual.mixed(),
-            layer.get(),
-            cache,
-        )?;
+        let values = project_logits(context, binding, &weights, residual.mixed(), layer.get(), cache)?;
 
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if super::super::oracle_capture::enabled() {
             super::super::oracle_capture::stage_current("router_logits", &values)?;
         }
-        let logits = RouterLogits::from_preceding(
-            binding,
-            identity.token(),
-            identity.position(),
-            layer,
-            values,
-        )?;
+        let logits = RouterLogits::from_preceding(binding, identity.token(), identity.position(), layer, values)?;
         Self::route(binding, layer, &logits, identity.token(), txn)
     }
 
@@ -174,13 +124,7 @@ impl MoeRouteStage {
     ) -> Result<RoutedExperts> {
         let identity = validate_request(binding, layer, logits, token, txn)?;
         let context = txn.cuda_context()?;
-        route_with(
-            binding.identity(),
-            binding.expert_count(),
-            logits,
-            identity,
-            |values| run_cuda(context, values),
-        )
+        route_with(binding.identity(), binding.expert_count(), logits, identity, |values| run_cuda(context, values))
     }
 }
 
@@ -195,9 +139,7 @@ pub(in super::super) fn validate_activation(values: &[f32]) -> Result<()> {
 }
 
 pub(super) fn admit_projection_budget(allocated: usize, budget: usize) -> Result<()> {
-    let charge = allocated
-        .checked_add(PROJECTION_BYTES)
-        .ok_or(Error::Overflow)?;
+    let charge = allocated.checked_add(PROJECTION_BYTES).ok_or(Error::Overflow)?;
     if charge > budget {
         return Err(Error::InputAllocation);
     }

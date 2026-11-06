@@ -3,8 +3,8 @@
 use super::resident_slotpack::SlotPacks;
 use super::*;
 use leleka_cuda_driver::MmqWorkspace;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-#[path="moe_mmq_adaptive.rs"]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[path = "moe_mmq_adaptive.rs"]
 mod original_adaptive;
 
 impl MoeExpertStage {
@@ -16,59 +16,76 @@ impl MoeExpertStage {
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Vec<ExpertReady>> {
-        Self::execute_chunk_mmq_with_finish(binding,layer,rows,chunk,cache,cancelled,
-            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))] None)
+        Self::execute_chunk_mmq_with_finish(
+            binding,
+            layer,
+            rows,
+            chunk,
+            cache,
+            cancelled,
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+            None,
+        )
     }
-    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn execute_chunk_mmq_native_prompt<'ctx>(
-        binding:&ModelBinding, layer:LayerId, rows:&[ChunkFfnRow],
-        chunk:&mut QwenChunkTxn<'_, 'ctx>,cache:&mut MoeWeightCache<'ctx>,
-        cancelled:&mut impl FnMut()->bool,
-        products:&mut super::super::super::moe_prefill_batch::MoeMicroProducts<'ctx>,
-        dense:&super::super::super::dense_weight_cache::DenseWeightCache<'_>,
-    )->Result<Vec<ExpertReady>>{
-        Self::execute_chunk_mmq_with_finish(binding,layer,rows,chunk,cache,cancelled,
-            Some(super::prompt_finish::NativePromptFinish{products,dense}))
+        binding: &ModelBinding,
+        layer: LayerId,
+        rows: &[ChunkFfnRow],
+        chunk: &mut QwenChunkTxn<'_, 'ctx>,
+        cache: &mut MoeWeightCache<'ctx>,
+        cancelled: &mut impl FnMut() -> bool,
+        products: &mut super::super::super::moe_prefill_batch::MoeMicroProducts<'ctx>,
+        dense: &super::super::super::dense_weight_cache::DenseWeightCache<'_>,
+    ) -> Result<Vec<ExpertReady>> {
+        Self::execute_chunk_mmq_with_finish(
+            binding,
+            layer,
+            rows,
+            chunk,
+            cache,
+            cancelled,
+            Some(super::prompt_finish::NativePromptFinish { products, dense }),
+        )
     }
     fn execute_chunk_mmq_with_finish<'ctx>(
-        binding:&ModelBinding,layer:LayerId,rows:&[ChunkFfnRow],
-        chunk:&mut QwenChunkTxn<'_, 'ctx>,cache:&mut MoeWeightCache<'ctx>,
-        cancelled:&mut impl FnMut()->bool,
-        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-        native:Option<super::prompt_finish::NativePromptFinish<'_, 'ctx, '_>>,
-    )->Result<Vec<ExpertReady>>{
+        binding: &ModelBinding,
+        layer: LayerId,
+        rows: &[ChunkFfnRow],
+        chunk: &mut QwenChunkTxn<'_, 'ctx>,
+        cache: &mut MoeWeightCache<'ctx>,
+        cancelled: &mut impl FnMut() -> bool,
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] native: Option<
+            super::prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
+        >,
+    ) -> Result<Vec<ExpertReady>> {
         if rows.len() != chunk.micro_len()? || !(1..=64).contains(&rows.len()) {
             return Err(Error::InvalidDimension);
         }
-        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let original_prompt = native.is_some() && cache.has_original_prompt_mmq();
-        #[cfg(not(all(any(target_os="linux",target_os="windows"),target_arch="x86_64")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         let original_prompt = false;
         let mut supported = original_prompt || rows.len() > 1;
         for (index, row) in rows.iter().enumerate() {
             chunk.validate_ffn_row(chunk.micro_row_index(index)?, layer, row)?;
             for slot in 0..K {
                 let selection = MoeExpertSelection::Routed { slot };
-                let gate = row
-                    .row()
-                    .weights
-                    .kind(selection, MoeMatrixRole::Gate)
-                    .map_err(binding_error)?;
-                let up = row
-                    .row()
-                    .weights
-                    .kind(selection, MoeMatrixRole::Up)
-                    .map_err(binding_error)?;
-                let down = row
-                    .row()
-                    .weights
-                    .kind(selection, MoeMatrixRole::Down)
-                    .map_err(binding_error)?;
+                let gate = row.row().weights.kind(selection, MoeMatrixRole::Gate).map_err(binding_error)?;
+                let up = row.row().weights.kind(selection, MoeMatrixRole::Up).map_err(binding_error)?;
+                let down = row.row().weights.kind(selection, MoeMatrixRole::Down).map_err(binding_error)?;
                 supported &= (if original_prompt {
-                    matches!(gate, MoeMatrixKind::Iq3Xxs | MoeMatrixKind::Iq2S
-                        | MoeMatrixKind::Iq3S | MoeMatrixKind::RoutedIq4Xs | MoeMatrixKind::RoutedIq4Nl)
-                } else { matches!(gate, MoeMatrixKind::Iq3Xxs | MoeMatrixKind::Iq2S) })
-                    && gate == up
+                    matches!(
+                        gate,
+                        MoeMatrixKind::Iq3Xxs
+                            | MoeMatrixKind::Iq2S
+                            | MoeMatrixKind::Iq3S
+                            | MoeMatrixKind::RoutedIq4Xs
+                            | MoeMatrixKind::RoutedIq4Nl
+                    )
+                } else {
+                    matches!(gate, MoeMatrixKind::Iq3Xxs | MoeMatrixKind::Iq2S)
+                }) && gate == up
                     && matches!(down, MoeMatrixKind::RoutedIq4Nl | MoeMatrixKind::Q2_0);
             }
         }
@@ -82,21 +99,13 @@ impl MoeExpertStage {
                     let selection = MoeExpertSelection::Routed { slot };
                     let keys = [
                         binding
-                            .moe_weight_descriptor(
-                                &row.row().weights,
-                                selection,
-                                MoeMatrixRole::Gate,
-                            )
+                            .moe_weight_descriptor(&row.row().weights, selection, MoeMatrixRole::Gate)
                             .map_err(binding_error)?,
                         binding
                             .moe_weight_descriptor(&row.row().weights, selection, MoeMatrixRole::Up)
                             .map_err(binding_error)?,
                         binding
-                            .moe_weight_descriptor(
-                                &row.row().weights,
-                                selection,
-                                MoeMatrixRole::Down,
-                            )
+                            .moe_weight_descriptor(&row.row().weights, selection, MoeMatrixRole::Down)
                             .map_err(binding_error)?,
                     ];
                     if keys.iter().any(|key| key.layer != layer.get()) {
@@ -115,10 +124,18 @@ impl MoeExpertStage {
         if !supported {
             // Actual21/23, T1 and GU22 under the IQ3-only policy take native. This is
             // an admission decision BEFORE MMQ numerics, not error fallback.
-            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-            if let Some(finish)=native {
-                return Self::execute_chunk_native_prompt(binding,layer,rows,chunk,cache,
-                    cancelled,finish.products,finish.dense);
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+            if let Some(finish) = native {
+                return Self::execute_chunk_native_prompt(
+                    binding,
+                    layer,
+                    rows,
+                    chunk,
+                    cache,
+                    cancelled,
+                    finish.products,
+                    finish.dense,
+                );
             }
             let result = Self::execute_chunk(binding, layer, rows, chunk, cache, cancelled);
             #[cfg(test)]
@@ -135,8 +152,16 @@ impl MoeExpertStage {
             }
             cache.with_mmq_workspace(binding, context, &admission, |cache, workspace| {
                 execute_resident(
-                    actual, context, binding, layer, rows, cache, workspace, cancelled,
-                    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))] native,
+                    actual,
+                    context,
+                    binding,
+                    layer,
+                    rows,
+                    cache,
+                    workspace,
+                    cancelled,
+                    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+                    native,
                 )
             })
         });
@@ -165,22 +190,19 @@ fn execute_resident<'ctx>(
     cache: &mut MoeWeightCache<'ctx>,
     workspace: &mut MmqWorkspace<'ctx>,
     cancelled: &mut impl FnMut() -> bool,
-    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-    mut native:Option<super::prompt_finish::NativePromptFinish<'_, 'ctx, '_>>,
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] mut native: Option<
+        super::prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
+    >,
 ) -> Result<Vec<ExpertReady>> {
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
-        crate::qwen_forward::owner_wall_profile::Stage::Moe,
-    );
+    let _owner_wall_scope =
+        crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Moe);
     cache.validate(binding, context)?;
     // Workspace is ALREADY allocated/charged by the explicit cache factory.
     // Account all simultaneous slot packets and unchanged shared activations;
     // existing cache.room retains the independent 128MiB transient reserve.
-    let extra = rows
-        .len()
-        .checked_mul(K * N * 4 + N * 4)
-        .and_then(|v| v.checked_add(DEVICE_PEAK))
-        .ok_or(Error::Overflow)?;
+    let extra =
+        rows.len().checked_mul(K * N * 4 + N * 4).and_then(|v| v.checked_add(DEVICE_PEAK)).ok_or(Error::Overflow)?;
     #[cfg(test)]
     let allocated_before = context.allocated_bytes();
     #[cfg(test)]
@@ -222,126 +244,120 @@ fn execute_resident<'ctx>(
             .try_reserve_exact(rows.len().checked_mul(N).ok_or(Error::Overflow)?)
             .map_err(|_| Error::InputAllocation)?;
         let mut ids = Vec::new();
-        ids.try_reserve_exact(rows.len())
-            .map_err(|_| Error::InputAllocation)?;
+        ids.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
         for (index, row) in rows.iter().enumerate() {
             txn.validate_ffn_row(txn.micro_row_index(index)?, layer, row)?;
             inputs.extend_from_slice(row.row().read.ready().mixed());
-            ids.push(std::array::from_fn(|slot| {
-                row.row().route.experts()[slot].get()
-            }));
+            ids.push(std::array::from_fn(|slot| row.row().route.experts()[slot].get()));
         }
         let groups = grouped_pairs(&ids)?;
         let mut packets = SlotPacks::new(txn, binding, layer, rows, context, &scope)?;
         let mut activations = Vec::new();
-        activations
-            .try_reserve_exact(rows.len())
-            .map_err(|_| Error::InputAllocation)?;
+        activations.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
         let operation = (|| {
             if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
             {
                 let tokens = u32::try_from(rows.len()).map_err(|_| Error::Overflow)?;
-                #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 let original_prompt = native.is_some() && cache.has_original_prompt_mmq();
-                #[cfg(not(all(any(target_os="linux",target_os="windows"),target_arch="x86_64")))]
+                #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
                 let original_prompt = false;
-                #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 let adaptive_prompt = original_prompt && cache.uses_strata_adaptive_experts();
-                #[cfg(not(all(any(target_os="linux",target_os="windows"),target_arch="x86_64")))]
+                #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
                 let adaptive_prompt = false;
-                #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if adaptive_prompt {
-                    original_adaptive::execute_adaptive_groups(txn, context, binding, layer, rows,
-                        &groups, cache, workspace, &inputs, &mut packets, cancelled)?;
+                    original_adaptive::execute_adaptive_groups(
+                        txn,
+                        context,
+                        binding,
+                        layer,
+                        rows,
+                        &groups,
+                        cache,
+                        workspace,
+                        &inputs,
+                        &mut packets,
+                        cancelled,
+                    )?;
                 }
                 if !adaptive_prompt {
-                let mut source = if original_prompt {
-                    workspace.prepare_original_gate_up_chunk(&inputs, tokens)
-                } else { workspace.prepare_gate_up_chunk(&inputs, tokens) }.map_err(mmq_error)?;
-                for (expert, pairs) in groups
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, pairs)| !pairs.is_empty() && !adaptive_prompt)
-                {
-                    if cancelled() {
-                        return Err(Error::Unsupported(Stage::Executor));
+                    let mut source = if original_prompt {
+                        workspace.prepare_original_gate_up_chunk(&inputs, tokens)
+                    } else {
+                        workspace.prepare_gate_up_chunk(&inputs, tokens)
                     }
-                    let origin = packets
-                        .group(u32::try_from(expert).map_err(|_| Error::Overflow)?, pairs)?;
-                    let first = pairs.first().ok_or(Error::IdentityMismatch)?;
-                    let row = rows.get(first.row).ok_or(Error::IdentityMismatch)?;
-                    let mut indices = Vec::new();
-                    indices
-                        .try_reserve_exact(pairs.len())
-                        .map_err(|_| Error::InputAllocation)?;
-                    for pair in pairs {
-                        txn.validate_ffn_row(
-                            txn.micro_row_index(pair.row)?,
-                            layer,
-                            &rows[pair.row],
-                        )?;
-                        for role in [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down] {
-                            let source_key = binding
-                                .moe_weight_descriptor(
-                                    &row.row().weights,
-                                    MoeExpertSelection::Routed { slot: first.slot },
-                                    role,
-                                )
-                                .map_err(binding_error)?;
-                            let actual_key = binding
-                                .moe_weight_descriptor(
-                                    &rows[pair.row].row().weights,
-                                    MoeExpertSelection::Routed { slot: pair.slot },
-                                    role,
-                                )
-                                .map_err(binding_error)?;
-                            if source_key != actual_key {
-                                return Err(Error::IdentityMismatch);
-                            }
+                    .map_err(mmq_error)?;
+                    for (expert, pairs) in
+                        groups.iter().enumerate().filter(|(_, pairs)| !pairs.is_empty() && !adaptive_prompt)
+                    {
+                        if cancelled() {
+                            return Err(Error::Unsupported(Stage::Executor));
                         }
-                        indices.push(u32::try_from(pair.row).map_err(|_| Error::Overflow)?);
+                        let origin = packets.group(u32::try_from(expert).map_err(|_| Error::Overflow)?, pairs)?;
+                        let first = pairs.first().ok_or(Error::IdentityMismatch)?;
+                        let row = rows.get(first.row).ok_or(Error::IdentityMismatch)?;
+                        let mut indices = Vec::new();
+                        indices.try_reserve_exact(pairs.len()).map_err(|_| Error::InputAllocation)?;
+                        for pair in pairs {
+                            txn.validate_ffn_row(txn.micro_row_index(pair.row)?, layer, &rows[pair.row])?;
+                            for role in [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down] {
+                                let source_key = binding
+                                    .moe_weight_descriptor(
+                                        &row.row().weights,
+                                        MoeExpertSelection::Routed { slot: first.slot },
+                                        role,
+                                    )
+                                    .map_err(binding_error)?;
+                                let actual_key = binding
+                                    .moe_weight_descriptor(
+                                        &rows[pair.row].row().weights,
+                                        MoeExpertSelection::Routed { slot: pair.slot },
+                                        role,
+                                    )
+                                    .map_err(binding_error)?;
+                                if source_key != actual_key {
+                                    return Err(Error::IdentityMismatch);
+                                }
+                            }
+                            indices.push(u32::try_from(pair.row).map_err(|_| Error::Overflow)?);
+                        }
+                        let group = source.gather_gate_up(&indices).map_err(mmq_error)?;
+                        cache.with_mmq_triplet(
+                            binding,
+                            &row.row().weights,
+                            MoeExpertSelection::Routed { slot: first.slot },
+                            original_prompt,
+                            |gate, up, down| {
+                                let hidden = group.gate_up(gate, up).map_err(mmq_error)?;
+                                if cancelled() {
+                                    return Err(Error::Unsupported(Stage::Executor));
+                                }
+                                let finite = hidden.down(down).map_err(mmq_error)?;
+                                if finite.tokens() as usize != pairs.len() {
+                                    return Err(Error::IdentityMismatch);
+                                }
+                                packets.copy_group(
+                                    &origin,
+                                    |destinations| finite.copy_down_columns_to_slots(destinations).map_err(mmq_error),
+                                    cancelled,
+                                )?;
+                                Ok(())
+                            },
+                        )?;
+                        // finite group lease has expired; the same workspace is reused.
                     }
-                    let group = source.gather_gate_up(&indices).map_err(mmq_error)?;
-                    cache.with_mmq_triplet(
-                        binding,
-                        &row.row().weights,
-                        MoeExpertSelection::Routed { slot: first.slot },
-                        original_prompt,
-                        |gate, up, down| {
-                            let hidden = group.gate_up(gate, up).map_err(mmq_error)?;
-                            if cancelled() {
-                                return Err(Error::Unsupported(Stage::Executor));
-                            }
-                            let finite = hidden.down(down).map_err(mmq_error)?;
-                            if finite.tokens() as usize != pairs.len() {
-                                return Err(Error::IdentityMismatch);
-                            }
-                            packets.copy_group(
-                                &origin,
-                                |destinations| {
-                                    finite
-                                        .copy_down_columns_to_slots(destinations)
-                                        .map_err(mmq_error)
-                                },
-                                cancelled,
-                            )?;
-                            Ok(())
-                        },
-                    )?;
-                    // finite group lease has expired; the same workspace is reused.
-                }
                 }
             }
-            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-            if let Some(finish)=native.as_mut(){
-                return packets.finish_native_micro(cache,finish,cancelled);
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+            if let Some(finish) = native.as_mut() {
+                return packets.finish_native_micro(cache, finish, cancelled);
             }
             let mut outputs = Vec::new();
-            outputs
-                .try_reserve_exact(rows.len())
-                .map_err(|_| Error::InputAllocation)?;
+            outputs.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
             for (index, row) in rows.iter().enumerate() {
                 if cancelled() {
                     return Err(Error::Unsupported(Stage::Executor));
@@ -349,17 +365,12 @@ fn execute_resident<'ctx>(
                 // Shared expert is unchanged native math. Its existing private
                 // scalar staging is retained, not advertised as device-resident.
                 activations.push(scope.upload(row.row().read.ready().mixed())?);
-                outputs.push(
-                    packets.finish_row(
-                        index,
-                        activations
-                            .last()
-                            .ok_or(Error::IdentityMismatch)?
-                            .buffer()?,
-                        cache,
-                        cancelled,
-                    )?,
-                );
+                outputs.push(packets.finish_row(
+                    index,
+                    activations.last().ok_or(Error::IdentityMismatch)?.buffer()?,
+                    cache,
+                    cancelled,
+                )?);
             }
             Ok(outputs)
         })();

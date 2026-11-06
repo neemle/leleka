@@ -8,18 +8,13 @@ fn full_s2_bank_extent_and_output_refusals() {
     for operation in [Operation::MtpS2GateUpFull, Operation::MtpS2DownFull] {
         let layout = qwen_ffi::mtp_s2_full_layout(operation, 511).unwrap();
         // Distinct synthetic ranges; no707MB host/device allocation.
-        let handles = std::array::from_fn(|i| {
-            ffi::BufferHandle::synthetic(0x1_0000_0000 * (i as u64 + 1))
-        });
+        let handles = std::array::from_fn(|i| ffi::BufferHandle::synthetic(0x1_0000_0000 * (i as u64 + 1)));
         ranges_layout(operation, layout, handles, layout.bytes, false).unwrap();
         for i in 0..layout.count {
             for difference in [-1i64, 1] {
                 let mut bytes = layout.bytes;
                 bytes[i] = (bytes[i] as i64 + difference) as usize;
-                assert_eq!(
-                    ranges_layout(operation, layout, handles, bytes, false),
-                    Err(Error::InvalidQwenShape)
-                );
+                assert_eq!(ranges_layout(operation, layout, handles, bytes, false), Err(Error::InvalidQwenShape));
             }
             if i != 3 {
                 let mut aliased = handles;
@@ -31,10 +26,7 @@ fn full_s2_bank_extent_and_output_refusals() {
             }
         }
         // Full-bank slots are admitted only by their independent actual-GPU receipt.
-        qwen_ffi::asset(operation)
-            .expect("qualified full S2 asset")
-            .validate(operation)
-            .unwrap();
+        qwen_ffi::asset(operation).expect("qualified full S2 asset").validate(operation).unwrap();
     }
 }
 
@@ -50,16 +42,12 @@ fn mtp_new_ninth_output_and_scale_extent_refuse() {
         Operation::MtpS2Swiglu,
     ] {
         let layout = operation.layout();
-        let handles =
-            std::array::from_fn(|i| ffi::BufferHandle::synthetic((i as u64 + 1) * 0x1000000));
+        let handles = std::array::from_fn(|i| ffi::BufferHandle::synthetic((i as u64 + 1) * 0x1000000));
         ranges_layout(operation, layout, handles, layout.bytes, false).unwrap();
         for i in 0..layout.count {
             let mut short = layout.bytes;
             short[i] -= 1;
-            assert_eq!(
-                ranges_layout(operation, layout, handles, short, false),
-                Err(Error::InvalidQwenShape)
-            );
+            assert_eq!(ranges_layout(operation, layout, handles, short, false), Err(Error::InvalidQwenShape));
             if layout.outputs & (1 << i) != 0 {
                 let mut aliased = handles;
                 aliased[i] = handles[0];
@@ -78,12 +66,7 @@ fn kar_ple_qualified_receipt_corruption_refuses_before_mutation() {
         let qualified = qwen_ffi::asset(operation).unwrap();
         qualified.validate(operation).unwrap();
         for change in 0..4 {
-            let mut invalid = Asset {
-                operation,
-                ptx: qualified.ptx,
-                receipt: qualified.receipt,
-                pin: qualified.pin,
-            };
+            let mut invalid = Asset { operation, ptx: qualified.ptx, receipt: qualified.receipt, pin: qualified.pin };
             match change {
                 0 => invalid.receipt.source_sha256[0] ^= 1,
                 1 => invalid.receipt.oracle_sha256[0] ^= 1,
@@ -92,10 +75,7 @@ fn kar_ple_qualified_receipt_corruption_refuses_before_mutation() {
             }
             let backend = Mock::default();
             let cache = Cache::new();
-            assert_eq!(
-                execute(&backend, &cache, &invalid, arguments(operation)),
-                Err(Error::UnsupportedQwenOperation)
-            );
+            assert_eq!(execute(&backend, &cache, &invalid, arguments(operation)), Err(Error::UnsupportedQwenOperation));
             assert!(backend.trace.borrow().is_empty());
             assert_eq!(ready(&cache), 0);
         }
@@ -104,24 +84,14 @@ fn kar_ple_qualified_receipt_corruption_refuses_before_mutation() {
 
 #[test]
 fn kar_ple_whole_spans_require_all_disjoint_allocations() {
-    for (operation, value) in [
-        (Operation::KarPleScatter, 16),
-        (Operation::KarPleDecode, 65_535),
-    ] {
+    for (operation, value) in [(Operation::KarPleScatter, 16), (Operation::KarPleDecode, 65_535)] {
         let layout = qwen_ffi::kar_ple_layout(operation, value).unwrap();
-        let handles =
-            std::array::from_fn(|i| ffi::BufferHandle::synthetic(0x10000000 * (i as u64 + 1)));
-        assert_eq!(
-            ranges_layout(operation, layout, handles, layout.bytes, false),
-            Ok(())
-        );
+        let handles = std::array::from_fn(|i| ffi::BufferHandle::synthetic(0x10000000 * (i as u64 + 1)));
+        assert_eq!(ranges_layout(operation, layout, handles, layout.bytes, false), Ok(()));
         for i in 0..layout.count {
             let mut short = layout.bytes;
             short[i] -= 1;
-            assert_eq!(
-                ranges_layout(operation, layout, handles, short, false),
-                Err(Error::InvalidQwenShape)
-            );
+            assert_eq!(ranges_layout(operation, layout, handles, short, false), Err(Error::InvalidQwenShape));
             if layout.align[i] > 1 {
                 let mut misaligned = handles;
                 misaligned[i] = ffi::BufferHandle::synthetic(handles[i].qwen_address() + 1);
@@ -141,14 +111,8 @@ fn kar_ple_whole_spans_require_all_disjoint_allocations() {
         }
         let mut overflow = handles;
         overflow[0] = ffi::BufferHandle::synthetic(u64::MAX - 63);
-        assert_eq!(
-            ranges_layout(operation, layout, overflow, layout.bytes, false),
-            Err(Error::InvalidQwenShape)
-        );
-        assert_eq!(
-            ranges_layout(operation, layout, handles, layout.bytes, true),
-            Err(Error::OutputAliasesInput)
-        );
+        assert_eq!(ranges_layout(operation, layout, overflow, layout.bytes, false), Err(Error::InvalidQwenShape));
+        assert_eq!(ranges_layout(operation, layout, handles, layout.bytes, true), Err(Error::OutputAliasesInput));
     }
 }
 
@@ -161,10 +125,7 @@ fn kar_ple_whole_spans_require_all_disjoint_allocations() {
 fn kar_ple_qualified_public_calls_refuse_unsupported_platform_preserve_owner_and_cache() {
     use crate::{Driver, FixedPairKernels, ProjectionKernels};
     use std::marker::PhantomData;
-    let driver = Driver {
-        api: Rc::new(ffi::Api),
-        version: 0,
-    };
+    let driver = Driver { api: Rc::new(ffi::Api), version: 0 };
     let context = Context {
         driver: &driver,
         handle: Some(ffi::ContextHandle::synthetic(1)),
@@ -177,9 +138,7 @@ fn kar_ple_qualified_public_calls_refuse_unsupported_platform_preserve_owner_and
         q5_k_kernel: Cell::<Option<FixedPairKernels>>::new(None),
         q6_k_kernel: Cell::new(None),
         common_quantizer: Cell::new(None),
-        projection_kernels: std::array::from_fn(|_| {
-            Cell::<Option<ProjectionKernels>>::new(None)
-        }),
+        projection_kernels: std::array::from_fn(|_| Cell::<Option<ProjectionKernels>>::new(None)),
         qwen_kernels: Cache::new(),
     };
     let buffer = |address, bytes| DeviceBuffer {
@@ -194,28 +153,13 @@ fn kar_ple_qualified_public_calls_refuse_unsupported_platform_preserve_owner_and
     let mut slots = buffer(0x30000000, 64);
     let mut books = buffer(0x40000000, 8);
     let mut out = buffer(0x50000000, 10_240);
-    assert_eq!(
-        context.kar_ple_scatter(&mut cache, &updates, 1),
-        Err(Error::UnsupportedPlatform)
-    );
-    assert_eq!(
-        context.kar_ple_decode(&cache, &slots, &books, &mut out),
-        Err(Error::UnsupportedPlatform)
-    );
+    assert_eq!(context.kar_ple_scatter(&mut cache, &updates, 1), Err(Error::UnsupportedPlatform));
+    assert_eq!(context.kar_ple_decode(&cache, &slots, &books, &mut out), Err(Error::UnsupportedPlatform));
     assert_eq!(context.allocated.get(), 67_119_176);
     assert!(!context.poisoned.get());
-    assert!(
-        context
-            .qwen_kernels
-            .slots
-            .iter()
-            .all(|slot| slot.get().is_none())
-    );
+    assert!(context.qwen_kernels.slots.iter().all(|slot| slot.get().is_none()));
     context.poisoned.set(true);
-    assert_eq!(
-        context.kar_ple_scatter(&mut cache, &updates, 1),
-        Err(Error::ContextPoisoned)
-    );
+    assert_eq!(context.kar_ple_scatter(&mut cache, &updates, 1), Err(Error::ContextPoisoned));
     context.poisoned.set(false);
     // Synthetic buffers never own real device allocations.
     for b in [&mut cache, &mut updates, &mut slots, &mut books, &mut out] {
@@ -226,25 +170,14 @@ fn kar_ple_qualified_public_calls_refuse_unsupported_platform_preserve_owner_and
 #[test]
 fn qsa_new_preflight_checks_whole_spans_aliases_and_fixed_shared_memory() {
     for operation in qwen_ffi::QSA_OPERATIONS {
-        let value = if operation == Operation::QsaAttend {
-            2051
-        } else {
-            crate::MAX_CONTEXT_CELLS as u32 - 1
-        };
+        let value = if operation == Operation::QsaAttend { 2051 } else { crate::MAX_CONTEXT_CELLS as u32 - 1 };
         let layout = qwen_ffi::qsa_layout(operation, value).unwrap();
-        let handles =
-            std::array::from_fn(|i| ffi::BufferHandle::synthetic(0x10000000 * (i as u64 + 1)));
-        assert_eq!(
-            ranges_layout(operation, layout, handles, layout.bytes, false),
-            Ok(())
-        );
+        let handles = std::array::from_fn(|i| ffi::BufferHandle::synthetic(0x10000000 * (i as u64 + 1)));
+        assert_eq!(ranges_layout(operation, layout, handles, layout.bytes, false), Ok(()));
         for output in (0..layout.count).filter(|i| layout.outputs & (1 << i) != 0) {
             let mut short = layout.bytes;
             short[output] -= 1;
-            assert_eq!(
-                ranges_layout(operation, layout, handles, short, false),
-                Err(Error::InvalidQwenShape)
-            );
+            assert_eq!(ranges_layout(operation, layout, handles, short, false), Err(Error::InvalidQwenShape));
             for input in 0..layout.count {
                 if input == output {
                     continue;
@@ -259,23 +192,11 @@ fn qsa_new_preflight_checks_whole_spans_aliases_and_fixed_shared_memory() {
         }
         let mut wrapped = handles;
         wrapped[0] = ffi::BufferHandle::synthetic(u64::MAX - 3);
-        assert_eq!(
-            ranges_layout(operation, layout, wrapped, layout.bytes, false),
-            Err(Error::InvalidQwenShape)
-        );
+        assert_eq!(ranges_layout(operation, layout, wrapped, layout.bytes, false), Err(Error::InvalidQwenShape));
         let mut malformed = layout;
         malformed.shared_bytes = if layout.shared_bytes == 0 { 8332 } else { 0 };
-        assert_eq!(
-            ranges_layout(operation, malformed, handles, layout.bytes, false),
-            Err(Error::InvalidQwenShape)
-        );
-        assert_eq!(
-            ranges_layout(operation, layout, handles, layout.bytes, true),
-            Err(Error::OutputAliasesInput)
-        );
-        qwen_ffi::asset(operation)
-            .expect("qualified QSA component")
-            .validate(operation)
-            .unwrap();
+        assert_eq!(ranges_layout(operation, malformed, handles, layout.bytes, false), Err(Error::InvalidQwenShape));
+        assert_eq!(ranges_layout(operation, layout, handles, layout.bytes, true), Err(Error::OutputAliasesInput));
+        qwen_ffi::asset(operation).expect("qualified QSA component").validate(operation).unwrap();
     }
 }

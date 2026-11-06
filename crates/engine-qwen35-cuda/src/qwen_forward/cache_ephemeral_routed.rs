@@ -1,10 +1,10 @@
 //! Two temporary, source-bound whole expert triplets. No cache-hit or row proof.
 //! Root alone supplies the scheduler/current-transaction checks and registration.
-use crate::qwen_forward::contract::{Error, Result, Stage};
-use crate::qwen_forward::qsa_index::{binding_error, driver_error};
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, ModelBinding, MoeExpertBlock, MoeMatrixRole, MoeRoutedSourceScope, MoeWeightDescriptor,
 };
+use crate::qwen_forward::contract::{Error, Result, Stage};
+use crate::qwen_forward::qsa_index::{binding_error, driver_error};
 use leleka_cuda_driver::{Context, DeviceBuffer, OwnedCopyPoll, PendingOwnedCopy};
 use std::cell::Cell;
 
@@ -83,34 +83,43 @@ mod cancel_policy_tests {
 
 /// Actual native single-plan16 or explicitly split-plan8 staging. A size or
 /// verification token count never invents an Original split-plan witness.
-#[derive(Clone,Copy)]
-pub(in crate::qwen_forward) enum MappedStageShape { Single16, #[allow(dead_code)] Split8 }
-use leleka_cuda_driver::{MappedExpertBank,MappedExpertCopyScratch,PendingMappedExpertCopy};
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) enum MappedStageShape {
+    Single16,
+    #[allow(dead_code)]
+    Split8,
+}
+use leleka_cuda_driver::{MappedExpertBank, MappedExpertCopyScratch, PendingMappedExpertCopy};
 use std::rc::Rc;
-enum MappedSlot<'ctx>{
-    Idle{buffers:Buffers<'ctx>,scratch:Option<MappedExpertCopyScratch<'ctx>>},
-    Pending{keys:[MoeWeightDescriptor;3],copy:PendingMappedExpertCopy<'ctx>},
-    Completed{keys:[MoeWeightDescriptor;3],buffers:Buffers<'ctx>,scratch:Option<MappedExpertCopyScratch<'ctx>>},
+enum MappedSlot<'ctx> {
+    Idle { buffers: Buffers<'ctx>, scratch: Option<MappedExpertCopyScratch<'ctx>> },
+    Pending { keys: [MoeWeightDescriptor; 3], copy: PendingMappedExpertCopy<'ctx> },
+    Completed { keys: [MoeWeightDescriptor; 3], buffers: Buffers<'ctx>, scratch: Option<MappedExpertCopyScratch<'ctx>> },
     InUse,
 }
-struct MappedStage<'ctx>{binding:BindingIdentity,context:&'ctx Context<'ctx>,maximum:[usize;3],
-    bank:Option<Rc<MappedExpertBank<'ctx>>>,slots:Vec<MappedSlot<'ctx>>}
+struct MappedStage<'ctx> {
+    binding: BindingIdentity,
+    context: &'ctx Context<'ctx>,
+    maximum: [usize; 3],
+    bank: Option<Rc<MappedExpertBank<'ctx>>>,
+    slots: Vec<MappedSlot<'ctx>>,
+}
 
 #[path = "cache_ephemeral_routed/healthy_cancel_fn.rs"]
 mod healthy_cancel_fn;
-#[allow(unused_imports)]
-use healthy_cancel_fn::healthy_cancel;
-#[allow(unused_imports)]
-pub(in crate::qwen_forward) use healthy_cancel_fn::observe_cancel;
-#[allow(unused_imports)]
-use healthy_cancel_fn::combine;
 #[allow(unused_imports)]
 use healthy_cancel_fn::close_buffers;
 #[allow(unused_imports)]
 use healthy_cancel_fn::close_slot;
 #[allow(unused_imports)]
+use healthy_cancel_fn::combine;
+#[allow(unused_imports)]
 use healthy_cancel_fn::empty_slot;
-#[path = "cache_ephemeral_routed/impl_ephemeralroutedowner.rs"]
-mod impl_ephemeralroutedowner;
+#[allow(unused_imports)]
+use healthy_cancel_fn::healthy_cancel;
+#[allow(unused_imports)]
+pub(in crate::qwen_forward) use healthy_cancel_fn::observe_cancel;
 #[path = "cache_ephemeral_routed/impl_drop_for_ephemeralroutedowner.rs"]
 mod impl_drop_for_ephemeralroutedowner;
+#[path = "cache_ephemeral_routed/impl_ephemeralroutedowner.rs"]
+mod impl_ephemeralroutedowner;

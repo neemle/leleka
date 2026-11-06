@@ -32,10 +32,7 @@ impl PleBatchCompletion<'_, '_> {
     }
     /// Earliest chronological row, then the original ten-stage guard order.
     pub fn numerical_refusal(&self) -> Option<(usize, PleClosedRefusal)> {
-        self.flags
-            .iter()
-            .enumerate()
-            .find_map(|(i, flag)| (*flag != 0).then_some((i / 10, REFUSALS[i % 10])))
+        self.flags.iter().enumerate().find_map(|(i, flag)| (*flag != 0).then_some((i / 10, REFUSALS[i % 10])))
     }
     /// Single-use chronological consumption, from the actual completed whole
     /// result and history snapshot owners. None means the recorded numerical
@@ -71,24 +68,20 @@ impl PleBatchCompletion<'_, '_> {
             context.retain_driver();
             // Those genuine owners were retained, so no later statement may
             // borrow them even if a compiler cannot infer the failed drain.
-            return combine(combine(operation, sync), pop)
-                .and_then(|()| Err(Error::ContextPoisoned));
+            return combine(combine(operation, sync), pop).and_then(|()| Err(Error::ContextPoisoned));
         }
         combine(combine(operation, sync), pop)?;
         decode(&sb, &mut sv);
         decode(&hb, &mut hv);
         self.next += 1;
-        Ok(Some(PleBatchRow {
-            streams: sv.into_boxed_slice(),
-            history: hv.into_boxed_slice(),
-        }))
+        Ok(Some(PleBatchRow { streams: sv.into_boxed_slice(), history: hv.into_boxed_slice() }))
     }
 }
 impl Context<'_> {
     pub fn ple_batch_queue(&self, mode: PleBf16Mode) -> Result<PleBatchQueue<'_>> {
         PleBatchQueue::new(self, mode)
     }
-    pub fn ple_batch_queue_for_prompt(&self, mode:PleBf16Mode, capacity:usize)->Result<PleBatchQueue<'_>> {
-        PleBatchQueue::new_capacity(self,mode,capacity)
+    pub fn ple_batch_queue_for_prompt(&self, mode: PleBf16Mode, capacity: usize) -> Result<PleBatchQueue<'_>> {
+        PleBatchQueue::new_capacity(self, mode, capacity)
     }
 }

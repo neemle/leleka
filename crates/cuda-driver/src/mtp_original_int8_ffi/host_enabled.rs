@@ -17,14 +17,7 @@ impl Drop for Library {
     }
 }
 fn check(op: &'static str, n: i32) -> Result<()> {
-    if n == 0 {
-        Ok(())
-    } else {
-        Err(Error::Driver {
-            operation: op,
-            code: n,
-        })
-    }
+    if n == 0 { Ok(()) } else { Err(Error::Driver { operation: op, code: n }) }
 }
 macro_rules! sym {
     ($l:ident,$s:literal,$t:ty) => {{
@@ -60,9 +53,7 @@ impl MappedOwner {
             return Err(Error::InvalidSize);
         }
         // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and null-checked next.
-        let library = Library(unsafe {
-            libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
-        });
+        let library = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
         if library.0.is_null() {
             return Err(Error::LibraryUnavailable);
         }
@@ -76,17 +67,9 @@ impl MappedOwner {
         if ptr.is_null() {
             return Err(Error::InvalidDriverValue("cuMemHostAlloc"));
         }
-        let mut owner = Self {
-            library: Some(library),
-            host: Some(ptr as usize),
-            alias: 0,
-            free,
-            bytes,
-        };
+        let mut owner = Self { library: Some(library), host: Some(ptr as usize), alias: 0, free, bytes };
         // SAFETY: `ptr` is the live cuMemHostAlloc block just allocated; the out-pointer is a valid u64 and flags are 0.
-        let op = check("cuMemHostGetDevicePointer_v2", unsafe {
-            address(&mut owner.alias, ptr, 0)
-        });
+        let op = check("cuMemHostGetDevicePointer_v2", unsafe { address(&mut owner.alias, ptr, 0) });
         if let Err(primary) = op {
             if owner.close().is_err() {
                 if let Some(c) = context {
@@ -96,8 +79,7 @@ impl MappedOwner {
             }
             return Err(primary);
         }
-        if owner.alias == 0 || owner.alias % 256 != 0 || owner.host.is_none_or(|p| p % 256 != 0)
-        {
+        if owner.alias == 0 || owner.alias % 256 != 0 || owner.host.is_none_or(|p| p % 256 != 0) {
             if owner.close().is_err() {
                 if let Some(c) = context {
                     c.poison();
@@ -124,18 +106,14 @@ impl MappedOwner {
         let zero = sym!(library, c"cuMemsetD8Async", Zero);
         // SAFETY: destination/bytes are a caller-validated whole device span; the memset is enqueued on the legacy default
         // stream and the caller drains (Context::synchronize) before the span is read or freed.
-        check("cuMemsetD8Async", unsafe {
-            zero(destination, 0, bytes, std::ptr::null_mut())
-        })
+        check("cuMemsetD8Async", unsafe { zero(destination, 0, bytes, std::ptr::null_mut()) })
     }
     pub(crate) fn bytes(&self) -> usize {
         self.bytes
     }
     pub(crate) fn address(&self, offset: usize, n: usize) -> Result<u64> {
         self.range(offset, n)?;
-        self.alias
-            .checked_add(offset as u64)
-            .ok_or(Error::InvalidSize)
+        self.alias.checked_add(offset as u64).ok_or(Error::InvalidSize)
     }
     fn range(&self, o: usize, n: usize) -> Result<usize> {
         let p = self.host.ok_or(Error::ContextPoisoned)?;
@@ -226,13 +204,7 @@ mod tests {
     }
     const BYTES: usize = 96;
     fn owner(b: &Block) -> MappedOwner {
-        MappedOwner {
-            library: None,
-            host: Some(b.addr()),
-            alias: b.addr() as u64,
-            free: fake_free,
-            bytes: BYTES,
-        }
+        MappedOwner { library: None, host: Some(b.addr()), alias: b.addr() as u64, free: fake_free, bytes: BYTES }
     }
     #[test]
     fn mapped_audit_int8_write_read_into_stay_inside_and_close_frees_once() {

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> MoeWeightCache<'ctx> {
     pub(in super::super) fn routed_output_owner(
@@ -12,19 +11,13 @@ impl<'ctx> MoeWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<Rc<cache_routed_outputs::RoutedOutputBank<'ctx>>> {
         self.validate(binding, context)?;
-        self.routed_outputs
-            .as_ref()
-            .map(Rc::clone)
-            .ok_or(Error::IdentityMismatch)
+        self.routed_outputs.as_ref().map(Rc::clone).ok_or(Error::IdentityMismatch)
     }
     pub(in super::super) fn uses_mapped_expert_source(&self) -> Result<bool> {
         let Some(owner) = &self.ephemeral_routed else {
             return Ok(false);
         };
-        Ok(owner
-            .try_borrow()
-            .map_err(|_| Error::IdentityMismatch)?
-            .uses_mapped())
+        Ok(owner.try_borrow().map_err(|_| Error::IdentityMismatch)?.uses_mapped())
     }
     pub(in super::super) fn ephemeral_routed_owner(
         &self,
@@ -32,10 +25,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<Rc<RefCell<cache_ephemeral_routed::EphemeralRoutedOwner<'ctx>>>> {
         self.validate(binding, context)?;
-        self.ephemeral_routed
-            .as_ref()
-            .map(Rc::clone)
-            .ok_or(Error::IdentityMismatch)
+        self.ephemeral_routed.as_ref().map(Rc::clone).ok_or(Error::IdentityMismatch)
     }
     pub(in super::super) fn routed_resident_owner(
         &self,
@@ -46,10 +36,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if !self.uses_strata_adaptive_experts() {
             return Err(Error::IdentityMismatch);
         }
-        let owner = self
-            .routed_resident
-            .as_ref()
-            .ok_or(Error::IdentityMismatch)?;
+        let owner = self.routed_resident.as_ref().ok_or(Error::IdentityMismatch)?;
         if !owner.matches_context(context) {
             return Err(Error::IdentityMismatch);
         }
@@ -73,20 +60,11 @@ impl<'ctx> MoeWeightCache<'ctx> {
         source.validate_binding(binding).map_err(binding_error)?;
         let adaptive = self.adaptive.as_ref().ok_or(Error::IdentityMismatch)?;
         let keys = [
-            source
-                .descriptor(member, MoeMatrixRole::Gate)
-                .map_err(binding_error)?,
-            source
-                .descriptor(member, MoeMatrixRole::Up)
-                .map_err(binding_error)?,
-            source
-                .descriptor(member, MoeMatrixRole::Down)
-                .map_err(binding_error)?,
+            source.descriptor(member, MoeMatrixRole::Gate).map_err(binding_error)?,
+            source.descriptor(member, MoeMatrixRole::Up).map_err(binding_error)?,
+            source.descriptor(member, MoeMatrixRole::Down).map_err(binding_error)?,
         ];
-        if keys
-            .iter()
-            .any(|key| key.layer != keys[0].layer || key.expert != keys[0].expert)
-            || keys[0].expert.is_none()
+        if keys.iter().any(|key| key.layer != keys[0].layer || key.expert != keys[0].expert) || keys[0].expert.is_none()
         {
             return Err(Error::IdentityMismatch);
         }
@@ -95,11 +73,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
             _ => Err(Error::IdentityMismatch),
         };
         let buffers = [raw(keys[0])?, raw(keys[1])?, raw(keys[2])?];
-        let health = RoutedSourceHealth {
-            binding: &self.binding,
-            context: self.context,
-            failed: &self.failed,
-        };
+        let health = RoutedSourceHealth { binding: &self.binding, context: self.context, failed: &self.failed };
         consume(buffers, &health, source)
     }
     pub(in super::super) fn with_ephemeral_triplet_routed_source<'source, 'group, T>(
@@ -118,64 +92,32 @@ impl<'ctx> MoeWeightCache<'ctx> {
         self.validate(binding, self.context)?;
         source.validate_binding(binding).map_err(binding_error)?;
         let keys = [
-            source
-                .descriptor(member, MoeMatrixRole::Gate)
-                .map_err(binding_error)?,
-            source
-                .descriptor(member, MoeMatrixRole::Up)
-                .map_err(binding_error)?,
-            source
-                .descriptor(member, MoeMatrixRole::Down)
-                .map_err(binding_error)?,
+            source.descriptor(member, MoeMatrixRole::Gate).map_err(binding_error)?,
+            source.descriptor(member, MoeMatrixRole::Up).map_err(binding_error)?,
+            source.descriptor(member, MoeMatrixRole::Down).map_err(binding_error)?,
         ];
-        let health = RoutedSourceHealth {
-            binding: &self.binding,
-            context: self.context,
-            failed: &self.failed,
-        };
-        let owner = self
-            .ephemeral_routed
-            .as_ref()
-            .ok_or(Error::IdentityMismatch)?;
-        let mut owner = owner
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)?;
-        owner.with_triplet(
-            slot,
-            binding,
-            source,
-            member,
-            cancel_observed,
-            |raw, actual_keys, source| {
-                if actual_keys != keys {
-                    return Err(Error::IdentityMismatch);
-                }
-                consume(raw, &health, source)
-            },
-        )
+        let health = RoutedSourceHealth { binding: &self.binding, context: self.context, failed: &self.failed };
+        let owner = self.ephemeral_routed.as_ref().ok_or(Error::IdentityMismatch)?;
+        let mut owner = owner.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
+        owner.with_triplet(slot, binding, source, member, cancel_observed, |raw, actual_keys, source| {
+            if actual_keys != keys {
+                return Err(Error::IdentityMismatch);
+            }
+            consume(raw, &health, source)
+        })
     }
     #[cfg(test)]
     pub(crate) fn test_routed_resident_queue_completions(&self) -> u64 {
-        self.routed_resident
-            .as_ref()
-            .map_or(0, |owner| owner.completions.get())
+        self.routed_resident.as_ref().map_or(0, |owner| owner.completions.get())
     }
     #[cfg(test)]
     pub(crate) fn test_routed_output_reuse_completions(&self) -> u64 {
-        self.routed_outputs
-            .as_ref()
-            .map_or(0, |owner| owner.completed_callbacks())
+        self.routed_outputs.as_ref().map_or(0, |owner| owner.completed_callbacks())
     }
     #[cfg(test)]
     pub(crate) fn test_ephemeral_routed_completions(&self) -> Result<u64> {
-        let owner = self
-            .ephemeral_routed
-            .as_ref()
-            .ok_or(Error::IdentityMismatch)?;
-        Ok(owner
-            .try_borrow()
-            .map_err(|_| Error::IdentityMismatch)?
-            .completed_loans())
+        let owner = self.ephemeral_routed.as_ref().ok_or(Error::IdentityMismatch)?;
+        Ok(owner.try_borrow().map_err(|_| Error::IdentityMismatch)?.completed_loans())
     }
     pub(crate) fn uses_strata_adaptive_experts(&self) -> bool {
         self.adaptive.is_some()
@@ -188,10 +130,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if self.adaptive.is_none() {
             return Err(Error::IdentityMismatch);
         }
-        self.cpu_miss
-            .as_ref()
-            .map(Rc::clone)
-            .ok_or(Error::IdentityMismatch)
+        self.cpu_miss.as_ref().map(Rc::clone).ok_or(Error::IdentityMismatch)
     }
 
     pub(crate) fn strata_adaptive_witness(
@@ -199,10 +138,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         binding: &ModelBinding,
     ) -> Result<cache_strata_adaptive::AdaptiveWitness> {
         self.validate(binding, self.context)?;
-        self.adaptive
-            .as_ref()
-            .ok_or(Error::IdentityMismatch)?
-            .witness(binding)
+        self.adaptive.as_ref().ok_or(Error::IdentityMismatch)?.witness(binding)
     }
     pub(crate) fn observe_strata_adaptive_row(
         &mut self,
@@ -210,37 +146,19 @@ impl<'ctx> MoeWeightCache<'ctx> {
         weights: &MoeExpertWeights,
     ) -> Result<()> {
         self.validate(binding, self.context)?;
-        self.adaptive
-            .as_mut()
-            .ok_or(Error::IdentityMismatch)?
-            .observe_row(binding, weights)
+        self.adaptive.as_mut().ok_or(Error::IdentityMismatch)?.observe_row(binding, weights)
     }
-    pub(crate) fn strata_adaptive_completed_window(
-        &mut self,
-        binding: &ModelBinding,
-    ) -> Result<()> {
+    pub(crate) fn strata_adaptive_completed_window(&mut self, binding: &ModelBinding) -> Result<()> {
         self.validate(binding, self.context)?;
-        let result = self
-            .adaptive
-            .as_mut()
-            .ok_or(Error::IdentityMismatch)?
-            .completed_window(binding);
+        let result = self.adaptive.as_mut().ok_or(Error::IdentityMismatch)?.completed_window(binding);
         if self.context.is_poisoned() {
             self.failed.set(true);
         }
         result
     }
-    pub(crate) fn poll_strata_adaptive(
-        &mut self,
-        binding: &ModelBinding,
-        wait: bool,
-    ) -> Result<()> {
+    pub(crate) fn poll_strata_adaptive(&mut self, binding: &ModelBinding, wait: bool) -> Result<()> {
         self.validate(binding, self.context)?;
-        let result = self
-            .adaptive
-            .as_mut()
-            .ok_or(Error::IdentityMismatch)?
-            .poll(binding, wait);
+        let result = self.adaptive.as_mut().ok_or(Error::IdentityMismatch)?.poll(binding, wait);
         if result.is_err() {
             self.failed.set(true);
         }
@@ -254,14 +172,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         selection: MoeExpertSelection,
     ) -> Result<bool> {
         self.validate(binding, self.context)?;
-        let key = binding
-            .moe_weight_descriptor(weights, selection, MoeMatrixRole::Gate)
-            .map_err(binding_error)?;
-        Ok(self
-            .adaptive
-            .as_ref()
-            .ok_or(Error::IdentityMismatch)?
-            .matrix(binding, key)?
-            .is_some())
+        let key = binding.moe_weight_descriptor(weights, selection, MoeMatrixRole::Gate).map_err(binding_error)?;
+        Ok(self.adaptive.as_ref().ok_or(Error::IdentityMismatch)?.matrix(binding, key)?.is_some())
     }
 }

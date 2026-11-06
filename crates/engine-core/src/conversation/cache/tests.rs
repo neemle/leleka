@@ -13,10 +13,7 @@ fn image_mode(ids: &[i32], cvec: bool) -> SavedConversation {
     s
 }
 fn cp(ids: &[i32]) -> ConversationCheckpoint {
-    ConversationCheckpoint {
-        ids: ids.to_vec(),
-        ..Default::default()
-    }
+    ConversationCheckpoint { ids: ids.to_vec(), ..Default::default() }
 }
 fn with(prefix: &[i32], more: &[i32]) -> Vec<i32> {
     let mut v = prefix.to_vec();

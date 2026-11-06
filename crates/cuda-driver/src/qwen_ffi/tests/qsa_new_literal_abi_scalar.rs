@@ -7,136 +7,19 @@ use super::*;
 fn qsa_new_literal_abi_scalar_order_and_geometry() {
     // Independently frozen producer ABI, STRA-172 AD10; no candidate PTX.
     for (operation, entry, bytes, outputs, grid, grid_y, shared, index) in [
-        (
-            Operation::QsaSplit,
-            c"leleka_qsa_split_q_gate",
-            vec![49152, 24576, 24576],
-            6,
-            24,
-            1,
-            0,
-            None,
-        ),
-        (
-            Operation::QsaNormQ,
-            c"leleka_qsa_norm_q",
-            vec![24576, 1024, 24576],
-            4,
-            24,
-            1,
-            0,
-            None,
-        ),
-        (
-            Operation::QsaNormK,
-            c"leleka_qsa_norm_k",
-            vec![2048, 1024, 2048],
-            4,
-            2,
-            1,
-            0,
-            None,
-        ),
-        (
-            Operation::QsaNormIndexQ,
-            c"leleka_qsa_norm_index_q",
-            vec![2048, 512, 2048],
-            4,
-            4,
-            1,
-            0,
-            None,
-        ),
-        (
-            Operation::QsaRopeQ,
-            c"leleka_qsa_rope_q",
-            vec![24576, 24576],
-            2,
-            1,
-            24,
-            0,
-            Some(1),
-        ),
-        (
-            Operation::QsaRopeK,
-            c"leleka_qsa_rope_k",
-            vec![2048, 2048],
-            2,
-            1,
-            2,
-            0,
-            Some(1),
-        ),
-        (
-            Operation::QsaRopeIndexQ,
-            c"leleka_qsa_rope_index_q",
-            vec![2048, 2048],
-            2,
-            1,
-            4,
-            0,
-            Some(1),
-        ),
-        (
-            Operation::QsaIndexAppend,
-            c"leleka_qsa_index_append",
-            vec![512, 512, 2048, 2560],
-            8,
-            1,
-            1,
-            0,
-            Some(4),
-        ),
-        (
-            Operation::QsaPackKv,
-            c"leleka_qsa_pack_kv",
-            vec![2048, 2048, 1024, 1024],
-            12,
-            2,
-            1,
-            0,
-            None,
-        ),
-        (
-            Operation::QsaBlockScores,
-            c"leleka_qsa_block_scores",
-            vec![1024, 512, 2048, 8],
-            8,
-            256,
-            1,
-            0,
-            Some(4),
-        ),
-        (
-            Operation::QsaBlockTopk,
-            c"leleka_qsa_block_topk",
-            vec![8, 8204],
-            2,
-            1,
-            1,
-            0,
-            Some(2),
-        ),
-        (
-            Operation::QsaAttend,
-            c"leleka_qsa_attend",
-            vec![24576, 3072, 3072, 24576],
-            8,
-            24,
-            1,
-            8332,
-            Some(4),
-        ),
-        (
-            Operation::QsaGate,
-            c"leleka_qsa_gate_f32",
-            vec![24576, 24576, 24576],
-            4,
-            24,
-            1,
-            0,
-            None,
-        ),
+        (Operation::QsaSplit, c"leleka_qsa_split_q_gate", vec![49152, 24576, 24576], 6, 24, 1, 0, None),
+        (Operation::QsaNormQ, c"leleka_qsa_norm_q", vec![24576, 1024, 24576], 4, 24, 1, 0, None),
+        (Operation::QsaNormK, c"leleka_qsa_norm_k", vec![2048, 1024, 2048], 4, 2, 1, 0, None),
+        (Operation::QsaNormIndexQ, c"leleka_qsa_norm_index_q", vec![2048, 512, 2048], 4, 4, 1, 0, None),
+        (Operation::QsaRopeQ, c"leleka_qsa_rope_q", vec![24576, 24576], 2, 1, 24, 0, Some(1)),
+        (Operation::QsaRopeK, c"leleka_qsa_rope_k", vec![2048, 2048], 2, 1, 2, 0, Some(1)),
+        (Operation::QsaRopeIndexQ, c"leleka_qsa_rope_index_q", vec![2048, 2048], 2, 1, 4, 0, Some(1)),
+        (Operation::QsaIndexAppend, c"leleka_qsa_index_append", vec![512, 512, 2048, 2560], 8, 1, 1, 0, Some(4)),
+        (Operation::QsaPackKv, c"leleka_qsa_pack_kv", vec![2048, 2048, 1024, 1024], 12, 2, 1, 0, None),
+        (Operation::QsaBlockScores, c"leleka_qsa_block_scores", vec![1024, 512, 2048, 8], 8, 256, 1, 0, Some(4)),
+        (Operation::QsaBlockTopk, c"leleka_qsa_block_topk", vec![8, 8204], 2, 1, 1, 0, Some(2)),
+        (Operation::QsaAttend, c"leleka_qsa_attend", vec![24576, 3072, 3072, 24576], 8, 24, 1, 8332, Some(4)),
+        (Operation::QsaGate, c"leleka_qsa_gate_f32", vec![24576, 24576, 24576], 4, 24, 1, 0, None),
     ] {
         let layout = qsa_layout(operation, 3).unwrap();
         assert_eq!(operation.entry(), entry);
@@ -154,10 +37,7 @@ fn qsa_new_literal_abi_scalar_order_and_geometry() {
             (outputs, grid, grid_y, 1, 256, 1, shared)
         );
         assert_eq!(layout.integer, index.map(|i| (3, i)));
-        asset(operation)
-            .expect("qualified fixed QSA asset")
-            .validate(operation)
-            .unwrap();
+        asset(operation).expect("qualified fixed QSA asset").validate(operation).unwrap();
         let addresses = [101, 202, 303, 404, 505, 606, 707, 808, 0];
         let handles = addresses.map(ffi::BufferHandle::synthetic);
         let arguments = Arguments::with_layout(operation, layout, handles, 0.0);
@@ -221,18 +101,12 @@ fn qsa_new_position_block_boundaries_and_attention_width_refusals() {
         assert_eq!((ids.bytes[0], ids.bytes[1]), (scores, 8204));
         assert_eq!(score.integer, Some((position, 4)));
     }
-    for operation in QSA_OPERATIONS
-        .into_iter()
-        .filter(|op| *op != Operation::QsaAttend)
-    {
+    for operation in QSA_OPERATIONS.into_iter().filter(|op| *op != Operation::QsaAttend) {
         assert!(qsa_layout(operation, 262143).is_ok());
         assert!(qsa_layout(operation, 262144).is_ok());
         assert!(qsa_layout(operation, crate::MAX_CONTEXT_CELLS as u32 - 1).is_ok());
         for position in [crate::MAX_CONTEXT_CELLS as u32, u32::MAX] {
-            assert!(matches!(
-                qsa_layout(operation, position),
-                Err(Error::InvalidQwenShape)
-            ));
+            assert!(matches!(qsa_layout(operation, position), Err(Error::InvalidQwenShape)));
         }
     }
     for (width, extent) in [(1, 1024), (2051, 2100224)] {
@@ -241,13 +115,7 @@ fn qsa_new_position_block_boundaries_and_attention_width_refusals() {
         assert_eq!(layout.integer, Some((width, 4)));
     }
     for width in [0, 2052, u32::MAX] {
-        assert!(matches!(
-            qsa_layout(Operation::QsaAttend, width),
-            Err(Error::InvalidQwenShape)
-        ));
+        assert!(matches!(qsa_layout(Operation::QsaAttend, width), Err(Error::InvalidQwenShape)));
     }
-    assert!(matches!(
-        qsa_layout(Operation::Norm, 0),
-        Err(Error::InvalidQwenShape)
-    ));
+    assert!(matches!(qsa_layout(Operation::Norm, 0), Err(Error::InvalidQwenShape)));
 }

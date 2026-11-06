@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// `gr_read_group(half, apply, inj_prev, inj_out)` of `pre(l, group)` for the window rows
 /// `[tb, te)`: `fused_gr_read_multi(fa, n, xn_ + tb * HC * N, ...)`.
 ///
@@ -43,7 +42,14 @@ pub(crate) fn plan_hc_read(
     // norm: variant >= split is [n, 4] blocks, the plain read [n] blocks
     let chain_gr = super::super::chain::flags().gr && cfg.variant == GrVariant::Staged;
     let norm = if chain_gr {
-        Launch::new(&super::super::chain::CHAIN, super::super::chain::E_GR_SPLIT, [n as u32, HC as u32, 1], [THREADS, 1, 1], 0, vec![A::Words(full.clone())])?
+        Launch::new(
+            &super::super::chain::CHAIN,
+            super::super::chain::E_GR_SPLIT,
+            [n as u32, HC as u32, 1],
+            [THREADS, 1, 1],
+            0,
+            vec![A::Words(full.clone())],
+        )?
     } else if cfg.variant == GrVariant::Plain {
         Launch::new(&GR_FUSED, E_NORM, [n as u32, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full.clone())])?
     } else {
@@ -86,7 +92,8 @@ pub(crate) fn plan_hc_read(
         }
         if chain_gr && staged {
             // same arithmetic as the staged kernel; the whole weight row in registers and three (two above six tokens) tile buffers in flight
-            let (entry, buffers) = if ct <= 6 { (super::super::chain::E_GR_DOWN_NB3, 3) } else { (super::super::chain::E_GR_DOWN_NB2, 2) };
+            let (entry, buffers) =
+                if ct <= 6 { (super::super::chain::E_GR_DOWN_NB3, 3) } else { (super::super::chain::E_GR_DOWN_NB2, 2) };
             let shared = buffers * ct as u32 * (STAGED_TILE * 4);
             if shared > cfg.usable_shared {
                 return Err(Error::InvalidProjectionShape);
@@ -115,7 +122,11 @@ pub(crate) fn plan_hc_read(
 
     let up = if chain_gr {
         // 16 columns per block (160 blocks) with every load of the block's rows hoisted; chain_gr_up8 (320 blocks) is the alternative shape
-        let (entry, blocks) = if super::super::chain::up8() { (super::super::chain::E_GR_UP8, UP_BLOCKS * 2) } else { (super::super::chain::E_GR_UP16, UP_BLOCKS) };
+        let (entry, blocks) = if super::super::chain::up8() {
+            (super::super::chain::E_GR_UP8, UP_BLOCKS * 2)
+        } else {
+            (super::super::chain::E_GR_UP16, UP_BLOCKS)
+        };
         Launch::new(&super::super::chain::CHAIN, entry, [blocks, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])?
     } else {
         Launch::new(&GR_FUSED, E_UP, [UP_BLOCKS, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])?

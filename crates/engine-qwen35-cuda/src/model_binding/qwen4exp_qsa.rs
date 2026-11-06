@@ -1,7 +1,7 @@
 //! Closed QSA descriptors and bounded rows from the retained verified artifact.
 use super::{
-    BindingIdentity, BoundLayerKind, InputBindingError as E, InputResult, LayerRole, ModelBinding,
-    Qwen4ExpArtifact, TensorRole,
+    BindingIdentity, BoundLayerKind, InputBindingError as E, InputResult, LayerRole, ModelBinding, Qwen4ExpArtifact,
+    TensorRole,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -37,9 +37,7 @@ pub(crate) struct QsaWeights {
 impl QsaWeights {
     pub(crate) fn source_bytes(&self, role: QsaMatrixRole) -> InputResult<usize> {
         let m = self.matrices[index(role)];
-        super::decode::row_bytes(m.kind, m.columns)?
-            .checked_mul(m.rows)
-            .ok_or(E::Geometry)
+        super::decode::row_bytes(m.kind, m.columns)?.checked_mul(m.rows).ok_or(E::Geometry)
     }
     pub(crate) fn layer(&self) -> u32 {
         self.layer
@@ -160,10 +158,7 @@ impl ModelBinding {
             return Err(E::Metadata);
         }
         let layer8 = u8::try_from(layer).map_err(|_| E::Range)?;
-        let role = |role| TensorRole::Layer {
-            layer: layer8,
-            role,
-        };
+        let role = |role| TensorRole::Layer { layer: layer8, role };
         let definitions = [
             (QsaMatrixRole::Q, LayerRole::AttnQ, 2560, 12288),
             (QsaMatrixRole::K, LayerRole::AttnK, 2560, 512),
@@ -172,28 +167,11 @@ impl ModelBinding {
             (QsaMatrixRole::IndexK, LayerRole::IndexerKProj, 2560, 128),
             (QsaMatrixRole::Out, LayerRole::AttnOutput, 6144, 2560),
         ];
-        let mut matrices = [Matrix {
-            role: role(LayerRole::AttnQ),
-            kind: 0,
-            columns: 0,
-            rows: 0,
-        }; 6];
+        let mut matrices = [Matrix { role: role(LayerRole::AttnQ), kind: 0, columns: 0, rows: 0 }; 6];
         for (r, l, c, n) in definitions {
             let tensor = a.tensor(role(l)).map_err(|_| E::Geometry)?;
-            descriptor(
-                tensor.kind(),
-                tensor.dimensions(),
-                tensor.byte_length(),
-                r,
-                c,
-                n,
-            )?;
-            matrices[index(r)] = Matrix {
-                role: role(l),
-                kind: tensor.kind(),
-                columns: c,
-                rows: n,
-            };
+            descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), r, c, n)?;
+            matrices[index(r)] = Matrix { role: role(l), kind: tensor.kind(), columns: c, rows: n };
         }
         let norms = [
             (LayerRole::AttnQNorm, 256),
@@ -203,10 +181,7 @@ impl ModelBinding {
         ];
         for (r, n) in norms {
             let tensor = a.tensor(role(r)).map_err(|_| E::Geometry)?;
-            if tensor.kind() != 0
-                || tensor.dimensions() != [n as u64]
-                || tensor.byte_length() != n as u64 * 4
-            {
+            if tensor.kind() != 0 || tensor.dimensions() != [n as u64] || tensor.byte_length() != n as u64 * 4 {
                 return Err(E::Geometry);
             }
         }
@@ -214,12 +189,7 @@ impl ModelBinding {
         let k = read_norm(&mut a, role(norms[1].0), 256)?;
         let iq = read_norm(&mut a, role(norms[2].0), 128)?;
         let ik = read_norm(&mut a, role(norms[3].0), 128)?;
-        Ok(QsaWeights {
-            binding: self.identity(),
-            layer,
-            matrices,
-            norms: [q, k, iq, ik],
-        })
+        Ok(QsaWeights { binding: self.identity(), layer, matrices, norms: [q, k, iq, ik] })
     }
     pub(crate) fn qsa_matrix_block(
         &self,
@@ -240,24 +210,13 @@ impl ModelBinding {
         if tensor.kind() != m.kind {
             return Err(E::Geometry);
         }
-        descriptor(
-            tensor.kind(),
-            tensor.dimensions(),
-            tensor.byte_length(),
-            role,
-            m.columns,
-            m.rows,
-        )?;
+        descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), role, m.columns, m.rows)?;
         let row = super::decode::row_bytes(m.kind, m.columns)?;
         let limit = row.checked_mul(count).ok_or(E::Geometry)?;
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
         a.stream_rows(m.role, first as u64, count as u64, |chunk| {
-            if bytes
-                .len()
-                .checked_add(chunk.len())
-                .is_none_or(|n| n > limit)
-            {
+            if bytes.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
                 return Err(std::io::ErrorKind::InvalidData.into());
             }
             bytes.extend_from_slice(chunk);
@@ -284,20 +243,11 @@ fn block_range(first: usize, count: usize, rows: usize) -> InputResult<()> {
     }
     Ok(())
 }
-fn read_row(
-    a: &mut Qwen4ExpArtifact,
-    role: TensorRole,
-    row: u64,
-    limit: usize,
-) -> InputResult<Vec<u8>> {
+fn read_row(a: &mut Qwen4ExpArtifact, role: TensorRole, row: u64, limit: usize) -> InputResult<Vec<u8>> {
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
     a.stream_row(role, row, |chunk| {
-        if bytes
-            .len()
-            .checked_add(chunk.len())
-            .is_none_or(|n| n > limit)
-        {
+        if bytes.len().checked_add(chunk.len()).is_none_or(|n| n > limit) {
             return Err(std::io::ErrorKind::InvalidData.into());
         }
         bytes.extend_from_slice(chunk);
@@ -337,18 +287,9 @@ mod tests {
     }
     #[test]
     fn descriptor_extent_and_tile_boundaries_fail_without_reads() {
-        assert_eq!(
-            descriptor(30, &[2560, 128], 655360, QsaMatrixRole::IndexK, 2560, 128),
-            Ok(())
-        );
-        assert_eq!(
-            descriptor(30, &[128, 2560], 655360, QsaMatrixRole::IndexK, 2560, 128),
-            Err(E::Geometry)
-        );
-        assert_eq!(
-            descriptor(30, &[2560, 128], 655359, QsaMatrixRole::IndexK, 2560, 128),
-            Err(E::Geometry)
-        );
+        assert_eq!(descriptor(30, &[2560, 128], 655360, QsaMatrixRole::IndexK, 2560, 128), Ok(()));
+        assert_eq!(descriptor(30, &[128, 2560], 655360, QsaMatrixRole::IndexK, 2560, 128), Err(E::Geometry));
+        assert_eq!(descriptor(30, &[2560, 128], 655359, QsaMatrixRole::IndexK, 2560, 128), Err(E::Geometry));
         assert_eq!(block_range(12224, 64, 12288), Ok(()));
         for (f, n) in [(0, 0), (0, 65), (12225, 64), (usize::MAX, 1)] {
             assert_eq!(block_range(f, n, 12288), Err(E::Range));

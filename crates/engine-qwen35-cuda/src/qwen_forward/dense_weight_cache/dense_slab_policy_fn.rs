@@ -15,7 +15,10 @@ pub(super) fn dense_slab_policy() -> SlabPolicy {
 }
 /// Startup refusals collapse into one error class; name the step that refused on stderr.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(super) fn startup_step<T, E: std::fmt::Debug>(step: &str, result: std::result::Result<T, E>) -> std::result::Result<T, E> {
+pub(super) fn startup_step<T, E: std::fmt::Debug>(
+    step: &str,
+    result: std::result::Result<T, E>,
+) -> std::result::Result<T, E> {
     if let Err(error) = &result {
         eprintln!("DenseWeightCache::new_original_prompt_capacity: {step} refused: {error:?}");
     }

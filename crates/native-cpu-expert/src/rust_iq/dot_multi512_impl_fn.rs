@@ -1,0 +1,228 @@
+//! Moved out of the parent module by STRA-338: fn dot_multi512_impl, fn iq3_single_fast, fn dot_single, fn dot_single_generic, fn dot_single_iq3, fn iq4xs ....
+
+#[allow(unused_imports)]
+use super::*;
+
+/// `fast`: the register-built IQ3 halves (bitwise the stack-array decode, `iq3_multi_trees_are_bitwise_equal`; slower on Zen 5, opt-in).
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vbmi,avx512vnni,avx2,fma,f16c")]
+pub(super) unsafe fn dot_multi512_impl<const T: i32, const N: usize>(
+    row: &[u8],
+    ys: &[&[Q8K]],
+    out: &mut [f32],
+    fast: bool,
+) {
+    unsafe {
+        let t = T;
+        assert!(N <= 8 && ys.len() == N && out.len() == N);
+        let nb = ys[0].len();
+        assert_eq!(row.len(), nb * format_bytes(t));
+        let mut af = [_mm512_setzero_ps(); 8];
+        let zero = _mm512_setzero_si512();
+        for i in 0..nb {
+            let b = &row[i * format_bytes(t)..][..format_bytes(t)];
+            prefetch(b.as_ptr());
+            let mut ai = [_mm512_setzero_si512(); 8];
+            for j in 0..4 {
+                // IQ3 formats (`iq3_multi_fast`): both halves' grid words straight into the 512-bit register, lane order = `decode`'s byte order
+                let reg = (T == 21 || T == 18) && fast && !super::super::rust_simd::dispatch().gather;
+                let (gv, sv, m) = if reg {
+                    let (g0, s0, c0) = iq3_half::<T>(b, j, 0);
+                    let (g1, s1, c1) = iq3_half::<T>(b, j, 1);
+                    (
+                        _mm512_inserti64x4::<1>(_mm512_castsi256_si512(g0), g1),
+                        _mm512_inserti64x4::<1>(_mm512_castsi256_si512(_mm256_set1_epi16(c0)), _mm256_set1_epi16(c1)),
+                        s0 as u64 | ((s1 as u64) << 32),
+                    )
+                } else {
+                    let (g0, s0, sc0) = decode(t, b, j, 0);
+                    let (g1, s1, sc1) = decode(t, b, j, 1);
+                    let mut g = [0u8; 64];
+                    g[..32].copy_from_slice(&g0);
+                    g[32..].copy_from_slice(&g1);
+                    let mut sc = [0i16; 32];
+                    sc[..16].copy_from_slice(&sc0);
+                    sc[16..].copy_from_slice(&sc1);
+                    let gv = if super::super::rust_simd::dispatch().gather && (t == 18 || t == 21) {
+                        let q = &b[2 + 16 * j..];
+                        let mut idx = _mm512_cvtepu8_epi32(_mm_loadu_si128(q.as_ptr().cast()));
+                        if t == 21 {
+                            let m = b[66 + 2 * j] as u16 | ((b[67 + 2 * j] as u16) << 8);
+                            idx = _mm512_mask_add_epi32(idx, m, idx, _mm512_set1_epi32(256));
+                        }
+                        _mm512_i32gather_epi32::<4>(
+                            idx,
+                            if t == 18 { IQ3XXS_GRID.as_ptr().cast() } else { IQ3S_GRID.as_ptr().cast() },
+                        )
+                    } else {
+                        _mm512_loadu_si512(g.as_ptr().cast())
+                    };
+                    let sv = _mm512_loadu_si512(sc.as_ptr().cast());
+                    let m = s0 as u64 | ((s1 as u64) << 32);
+                    (gv, sv, m)
+                };
+                for k in 0..N {
+                    let y = ys[k];
+                    let v = _mm512_loadu_si512(y[i].qs.as_ptr().add(64 * j).cast());
+                    let sy = _mm512_mask_sub_epi8(v, m, zero, v);
+                    ai[k] = _mm512_add_epi32(ai[k], _mm512_madd_epi16(_mm512_maddubs_epi16(gv, sy), sv));
+                }
+            }
+            let dx = half(u16(b, 0)) * factor(t);
+            for k in 0..N {
+                let y = ys[k];
+                af[k] = _mm512_fmadd_ps(_mm512_set1_ps(dx * y[i].d), _mm512_cvtepi32_ps(ai[k]), af[k]);
+            }
+        }
+        for k in 0..N {
+            out[k] = _mm512_reduce_add_ps(af[k]);
+        }
+    }
+}
+/// `LELEKA_IQ_SINGLE=legacy` keeps the generic single-token tree for IQ3_S / IQ3_XXS (A/B arm); the default is the
+/// register-built tree below (`dot_single_iq3`), the same integer lanes and float operations, so the same bits.
+pub(super) fn iq3_single_fast() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LELEKA_IQ_SINGLE").as_deref() != Ok("legacy"))
+}
+// GGML AVX2 T1: two alternating exact integer accumulators, factor AFTER final reduction.
+#[target_feature(enable = "avx2,fma,f16c")]
+pub(in super::super) unsafe fn dot_single(t: i32, row: &[u8], y: &[Q8K]) -> f32 {
+    unsafe {
+        if t == 23 {
+            return iq4xs(row, y);
+        }
+        if (t == 21 || t == 18) && iq3_single_fast() {
+            return if t == 21 { dot_single_iq3::<21>(row, y) } else { dot_single_iq3::<18>(row, y) };
+        }
+        dot_single_generic(t, row, y)
+    }
+}
+// The generic tree (decode into stack arrays, then load): the pre-2026-10-31 path of every single-token IQ row.
+#[target_feature(enable = "avx2,fma,f16c")]
+pub(super) unsafe fn dot_single_generic(t: i32, row: &[u8], y: &[Q8K]) -> f32 {
+    unsafe {
+        let mut af = _mm256_setzero_ps();
+        for (i, b) in row.chunks_exact(format_bytes(t)).enumerate() {
+            let mut a = [_mm256_setzero_si256(); 2];
+            for j in 0..4 {
+                for h in 0..2 {
+                    let (g, s, sc) = decoded(t, b, j, h);
+                    let q = _mm256_loadu_si256(y[i].qs.as_ptr().add(64 * j + 32 * h).cast());
+                    a[h] =
+                        _mm256_add_epi32(a[h], _mm256_madd_epi16(_mm256_maddubs_epi16(g, _mm256_sign_epi8(q, s)), sc));
+                }
+            }
+            let d = half(u16(b, 0)) * y[i].d;
+            af = _mm256_fmadd_ps(_mm256_set1_ps(d), _mm256_cvtepi32_ps(_mm256_add_epi32(a[0], a[1])), af);
+        }
+        factor(t) * hsum_ggml(af)
+    }
+}
+/// IQ3_S (21) / IQ3_XXS (18), one token: `dot_single_generic`'s tree with the 32 magnitude bytes of a half built in a
+/// register (`_mm256_setr_epi32` of the eight grid words: lane l = grid word l, the bytes `decode` writes at 4l..4l+4),
+/// the same sign mask (`signs32`), the same per-half 16-bit scale broadcast, the same two exact i32 accumulators and the
+/// same per-block FMA and final reduction. Only where the bytes live between decode and use changes (no stack round trip,
+/// no per-half `match`), so every lane, and the result, is bit for bit the generic one's (`iq3_single_trees_are_bitwise_equal`).
+/// Bounds: `row` is walked by `chunks_exact(format_bytes(T))`, every offset below is inside a 110/98-byte block, `y[i]` is checked.
+#[target_feature(enable = "avx2,fma,f16c")]
+pub(super) unsafe fn dot_single_iq3<const T: i32>(row: &[u8], y: &[Q8K]) -> f32 {
+    unsafe {
+        let mut af = _mm256_setzero_ps();
+        for (i, b) in row.chunks_exact(format_bytes(T)).enumerate() {
+            let yi = &y[i];
+            let mut a = [_mm256_setzero_si256(); 2];
+            for j in 0..4 {
+                for h in 0..2 {
+                    let q = &b[2 + 16 * j + 8 * h..2 + 16 * j + 8 * h + 8];
+                    let (g, s, sc) = if T == 21 {
+                        let high = b[66 + 2 * j + h] as usize;
+                        let w = |l: usize| IQ3S_GRID[q[l] as usize | (((high >> l) & 1) << 8)] as i32;
+                        let sv = b[106 + j];
+                        let s0 = 2 * (if h == 0 { sv & 15 } else { sv >> 4 }) as i16 + 1;
+                        (
+                            _mm256_setr_epi32(w(0), w(1), w(2), w(3), w(4), w(5), w(6), w(7)),
+                            u32(b, 74 + 8 * j + 4 * h),
+                            s0,
+                        )
+                    } else {
+                        let w = |l: usize| IQ3XXS_GRID[q[l] as usize] as i32;
+                        let ws = u32(b, 66 + 8 * j + 4 * h);
+                        let mut signs = 0u32;
+                        for l in 0..4 {
+                            signs |= (KSIGNS_IQ2XS[((ws >> (7 * l)) & 127) as usize] as u32) << (8 * l);
+                        }
+                        (
+                            _mm256_setr_epi32(w(0), w(1), w(2), w(3), w(4), w(5), w(6), w(7)),
+                            signs,
+                            2 * (ws >> 28) as i16 + 1,
+                        )
+                    };
+                    let v = _mm256_loadu_si256(yi.qs.as_ptr().add(64 * j + 32 * h).cast());
+                    a[h] = _mm256_add_epi32(
+                        a[h],
+                        _mm256_madd_epi16(
+                            _mm256_maddubs_epi16(g, _mm256_sign_epi8(v, signs32(s))),
+                            _mm256_set1_epi16(sc),
+                        ),
+                    );
+                }
+            }
+            let d = half(u16(b, 0)) * yi.d;
+            af = _mm256_fmadd_ps(_mm256_set1_ps(d), _mm256_cvtepi32_ps(_mm256_add_epi32(a[0], a[1])), af);
+        }
+        factor(T) * hsum_ggml(af)
+    }
+}
+#[target_feature(enable = "avx2,fma,f16c")]
+pub(super) unsafe fn iq4xs(row: &[u8], y: &[Q8K]) -> f32 {
+    unsafe {
+        let values = _mm_loadu_si128(KVALUES_IQ4NL.as_ptr().cast());
+        let m4 = _mm_set1_epi8(15);
+        let mut af = _mm256_setzero_ps();
+        for (i, b) in row.chunks_exact(136).enumerate() {
+            let mut sh = u16(b, 2);
+            let mut sums = [_mm256_setzero_si256(); 2];
+            for ib in (0..8).step_by(2) {
+                for h in 0..2 {
+                    let bits = _mm_loadu_si128(b.as_ptr().add(8 + 16 * (ib + h)).cast());
+                    let q = _mm256_inserti128_si256::<1>(
+                        _mm256_castsi128_si256(_mm_shuffle_epi8(values, _mm_and_si128(bits, m4))),
+                        _mm_shuffle_epi8(values, _mm_and_si128(_mm_srli_epi16::<4>(bits), m4)),
+                    );
+                    let v = _mm256_loadu_si256(y[i].qs.as_ptr().add(32 * (ib + h)).cast());
+                    let p = _mm256_maddubs_epi16(_mm256_sign_epi8(q, q), _mm256_sign_epi8(v, q));
+                    let ls = if h == 0 {
+                        ((b[4 + ib / 2] & 15) as u16 | ((sh << 4) & 48)) as i16 - 32
+                    } else {
+                        ((b[4 + ib / 2] >> 4) as u16 | ((sh << 2) & 48)) as i16 - 32
+                    };
+                    sums[h] = _mm256_add_epi32(_mm256_madd_epi16(p, _mm256_set1_epi16(ls)), sums[h]);
+                }
+                sh >>= 4;
+            }
+            af = _mm256_fmadd_ps(
+                _mm256_set1_ps(half(u16(b, 0)) * y[i].d),
+                _mm256_cvtepi32_ps(_mm256_add_epi32(sums[0], sums[1])),
+                af,
+            );
+        }
+        hsum_ggml(af)
+    }
+}
+/// IQ4_NL rows specialised on the token count; the same operations in the same order per token.
+#[target_feature(enable = "avx2,fma,f16c")]
+pub(in super::super) unsafe fn iq4nl(row: &[u8], ys: &[&[Q8Zero]], out: &mut [f32], single: bool) {
+    unsafe {
+        match ys.len() {
+            1 => iq4nl_n::<1>(row, ys, out, single),
+            2 => iq4nl_n::<2>(row, ys, out, single),
+            3 => iq4nl_n::<3>(row, ys, out, single),
+            4 => iq4nl_n::<4>(row, ys, out, single),
+            5 => iq4nl_n::<5>(row, ys, out, single),
+            6 => iq4nl_n::<6>(row, ys, out, single),
+            7 => iq4nl_n::<7>(row, ys, out, single),
+            8 => iq4nl_n::<8>(row, ys, out, single),
+            _ => panic!("iq4nl: 1..=8 tokens"),
+        }
+    }
+}

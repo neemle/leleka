@@ -53,13 +53,13 @@ struct MetadataLocation {
 
 mod geometry_fn;
 #[allow(unused_imports)]
-pub use geometry_fn::geometry;
-#[allow(unused_imports)]
 pub use geometry_fn::byte_len;
 #[allow(unused_imports)]
-pub use geometry_fn::logical_indexes;
+pub use geometry_fn::geometry;
 #[allow(unused_imports)]
 pub use geometry_fn::index;
+#[allow(unused_imports)]
+pub use geometry_fn::logical_indexes;
 mod metadata_fn;
 #[allow(unused_imports)]
 pub use metadata_fn::metadata;

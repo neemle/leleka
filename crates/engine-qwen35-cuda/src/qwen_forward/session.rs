@@ -79,8 +79,9 @@ pub(crate) struct QwenSession<'driver> {
     /// PLE host priors then stay at this position until `publish_original_resident_state` reads the
     /// verifier's canonical image back once; `None` means they are in step with `next_position`.
     state_lag: Option<u64>,
-    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-    resident_qsa_states: [Option<super::qsa_index::prompt_device::resident_device::ResidentQsaPrior<'driver>>; STATE_CAPACITY],
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    resident_qsa_states:
+        [Option<super::qsa_index::prompt_device::resident_device::ResidentQsaPrior<'driver>>; STATE_CAPACITY],
 }
 
 /// Test-only retained immutable numerical content, not a restore capability.
@@ -102,6 +103,6 @@ pub(crate) struct ResetReplaySnapshot {
 #[cfg(test)]
 mod tests;
 
+mod impl_qwensession;
 mod impl_qwensteptxn;
 mod impl_resetreplaysnapshot;
-mod impl_qwensession;

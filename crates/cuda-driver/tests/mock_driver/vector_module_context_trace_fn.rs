@@ -29,11 +29,7 @@ pub(super) fn rounded_add(a: f32, b: f32) -> f32 {
 pub(super) fn matvec_oracle(matrix: &[f32], vector: &[f32]) -> Vec<f32> {
     matrix
         .chunks_exact(vector.len())
-        .map(|row| {
-            row.iter()
-                .zip(vector)
-                .fold(0.0f32, |s, (&a, &b)| rounded_add(s, rounded_product(a, b)))
-        })
+        .map(|row| row.iter().zip(vector).fold(0.0f32, |s, (&a, &b)| rounded_add(s, rounded_product(a, b))))
         .collect()
 }
 pub(super) fn check_f32_output(bytes: &[u8], expected: &[f32]) {
@@ -56,29 +52,13 @@ pub(super) fn matvec_arithmetic() {
     let device = driver.device(0).unwrap();
     // These expected bits are recorded independently of mock/wrapper/PTX.
     assert_eq!(rounded_add(rounded_add(16777216.0, -16777216.0), 1.0), 1.0);
-    assert_ne!(
-        f32::from_bits(0x3f800001)
-            .mul_add(f32::from_bits(0x3f7ffffe), -1.0)
-            .to_bits(),
-        0
-    );
+    assert_ne!(f32::from_bits(0x3f800001).mul_add(f32::from_bits(0x3f7ffffe), -1.0).to_bits(), 0);
     for &(a, b, bits) in ARITHMETIC_FIXTURES {
         check_arithmetic_fixture(&device, a, b, bits);
     }
-    assert_eq!(
-        trace()
-            .iter()
-            .filter(|r| r.stage == "pending_matvec")
-            .count(),
-        13
-    );
+    assert_eq!(trace().iter().filter(|r| r.stage == "pending_matvec").count(), 13);
 }
-pub(super) fn check_arithmetic_fixture(
-    device: &leleka_cuda_driver::Device<'_>,
-    a: &[u32],
-    b: &[u32],
-    bits: u32,
-) {
+pub(super) fn check_arithmetic_fixture(device: &leleka_cuda_driver::Device<'_>, a: &[u32], b: &[u32], bits: u32) {
     let matrix: Vec<_> = a.iter().map(|&v| f32::from_bits(v)).collect();
     let vector: Vec<_> = b.iter().map(|&v| f32::from_bits(v)).collect();
     let expected = matvec_oracle(&matrix, &vector);
@@ -94,9 +74,7 @@ pub(super) fn check_arithmetic_fixture(
     let mut out = context.allocate(4).unwrap();
     a.copy_from(&f32_bytes(&matrix)).unwrap();
     b.copy_from(&f32_bytes(&vector)).unwrap();
-    context
-        .matvec_f32(&a, &b, &mut out, 1, vector.len())
-        .unwrap();
+    context.matvec_f32(&a, &b, &mut out, 1, vector.len()).unwrap();
     let mut bytes = [0u8; 4];
     out.copy_to(&mut bytes).unwrap();
     check_f32_output(&bytes, &expected);
@@ -104,51 +82,22 @@ pub(super) fn check_arithmetic_fixture(
     context.close().unwrap();
 }
 pub(super) fn matvec_rows(case: &str) -> usize {
-    if case == "matvec_same_input" {
-        1
-    } else {
-        case.strip_prefix("matvec_").unwrap().parse().unwrap_or(129)
-    }
+    if case == "matvec_same_input" { 1 } else { case.strip_prefix("matvec_").unwrap().parse().unwrap_or(129) }
 }
-pub(super) fn matvec_fixture<'a>(
-    context: &'a leleka_cuda_driver::Context<'a>,
-    case: &'a str,
-) -> MatvecFixture<'a> {
+pub(super) fn matvec_fixture<'a>(context: &'a leleka_cuda_driver::Context<'a>, case: &'a str) -> MatvecFixture<'a> {
     let rows = matvec_rows(case);
     let columns = if case == "matvec_n1" { 1 } else { 3 };
-    let matrix: Vec<_> = (0..rows * columns)
-        .map(|i| (i as i32 % 37 - 18) as f32 * 0.25)
-        .collect();
+    let matrix: Vec<_> = (0..rows * columns).map(|i| (i as i32 % 37 - 18) as f32 * 0.25).collect();
     let vector: Vec<_> = (0..columns).map(|i| (i as f32 + 1.0) * 0.5).collect();
     let mut a = context.allocate(rows * columns * 4).unwrap();
     let mut b = context.allocate(columns * 4).unwrap();
     let out = context.allocate(rows * 4).unwrap();
     a.copy_from(&f32_bytes(&matrix)).unwrap();
     b.copy_from(&f32_bytes(&vector)).unwrap();
-    MatvecFixture {
-        context,
-        case,
-        a,
-        b,
-        out,
-        matrix,
-        vector,
-        rows,
-        columns,
-    }
+    MatvecFixture { context, case, a, b, out, matrix, vector, rows, columns }
 }
 pub(super) fn matvec_call(f: &mut MatvecFixture<'_>) -> leleka_cuda_driver::Result<()> {
-    f.context.matvec_f32(
-        &f.a,
-        if f.case == "matvec_same_input" {
-            &f.a
-        } else {
-            &f.b
-        },
-        &mut f.out,
-        f.rows,
-        f.columns,
-    )
+    f.context.matvec_f32(&f.a, if f.case == "matvec_same_input" { &f.a } else { &f.b }, &mut f.out, f.rows, f.columns)
 }
 pub(super) fn matvec_child(case: &str) {
     let driver = Driver::load().unwrap();
@@ -212,21 +161,9 @@ pub(super) fn check_matvec_foreign(device: &leleka_cuda_driver::Device<'_>, f: &
     let b = foreign.allocate(f.b.len()).unwrap();
     let mut out = foreign.allocate(f.out.len()).unwrap();
     let before = trace().len();
-    assert_eq!(
-        f.context
-            .matvec_f32(&a, &f.b, &mut f.out, f.rows, f.columns),
-        Err(Error::ContextMismatch)
-    );
-    assert_eq!(
-        f.context
-            .matvec_f32(&f.a, &b, &mut f.out, f.rows, f.columns),
-        Err(Error::ContextMismatch)
-    );
-    assert_eq!(
-        f.context
-            .matvec_f32(&f.a, &f.b, &mut out, f.rows, f.columns),
-        Err(Error::ContextMismatch)
-    );
+    assert_eq!(f.context.matvec_f32(&a, &f.b, &mut f.out, f.rows, f.columns), Err(Error::ContextMismatch));
+    assert_eq!(f.context.matvec_f32(&f.a, &b, &mut f.out, f.rows, f.columns), Err(Error::ContextMismatch));
+    assert_eq!(f.context.matvec_f32(&f.a, &f.b, &mut out, f.rows, f.columns), Err(Error::ContextMismatch));
     assert_eq!(trace().len(), before);
     drop((a, b, out));
     foreign.close().unwrap();

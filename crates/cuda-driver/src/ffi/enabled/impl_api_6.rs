@@ -14,9 +14,7 @@ impl Api {
         let mut context = std::ptr::null_mut();
         // SAFETY: exact legacy v2 THREE-argument ABI, zero flags, a device
         // returned by cuDeviceGet, and a valid writable context pointer.
-        check("cuCtxCreate_v2", unsafe {
-            (self.create)(&mut context, 0, device)
-        })?;
+        check("cuCtxCreate_v2", unsafe { (self.create)(&mut context, 0, device) })?;
         if context.is_null() {
             return Err(Error::InvalidDriverValue("cuCtxCreate_v2"));
         }
@@ -26,15 +24,11 @@ impl Api {
         // SAFETY: this handle was created by this Api and remains owned by
         // the caller context. No buffer can outlive the borrow owner. This
         // API explicitly supports destroying a non-current owned context.
-        check("cuCtxDestroy_v2", unsafe {
-            (self.destroy)(context.0 as CuContext)
-        })
+        check("cuCtxDestroy_v2", unsafe { (self.destroy)(context.0 as CuContext) })
     }
     pub(crate) fn push(&self, context: ContextHandle) -> Result<()> {
         // SAFETY: live private context, same creating thread (Rc owners).
-        check("cuCtxPushCurrent_v2", unsafe {
-            (self.push)(context.0 as CuContext)
-        })
+        check("cuCtxPushCurrent_v2", unsafe { (self.push)(context.0 as CuContext) })
     }
     pub(crate) fn pop(&self) -> Result<ContextHandle> {
         let mut context = std::ptr::null_mut();
@@ -49,9 +43,11 @@ impl Api {
             // drained, then wait for the compute streams only (never for the copy stream)
             crate::prefetch_point();
             // SAFETY: caller guard makes its live owned context current; registered live streams.
-            return crate::compute_drain::timed(5, || crate::compute_drain::drain(|s| {
-                check("cuStreamSynchronize", unsafe { (self.stream_synchronize)(s as *mut c_void) })
-            }));
+            return crate::compute_drain::timed(5, || {
+                crate::compute_drain::drain(|s| {
+                    check("cuStreamSynchronize", unsafe { (self.stream_synchronize)(s as *mut c_void) })
+                })
+            });
         }
         // SAFETY: caller guard makes its live owned context current.
         check("cuCtxSynchronize", unsafe { (self.synchronize)() })
@@ -81,21 +77,21 @@ impl Api {
         if crate::compute_drain::zero_memset() && owned.len() <= 1 << 20 && owned.iter().all(|b| *b == 0) {
             // EXPERIMENT (chunk stream in flight): an all-zero upload is a device memset, which does not queue
             // behind the expert copies on the host-to-device copy engine
-            return crate::compute_drain::timed(4, || check("cuMemsetD8_v2", unsafe {
-                (self.zero)(buffer.0, 0, owned.len())
-            }));
+            return crate::compute_drain::timed(4, || {
+                check("cuMemsetD8_v2", unsafe { (self.zero)(buffer.0, 0, owned.len()) })
+            });
         }
-        crate::compute_drain::timed(2, || check("cuMemcpyHtoD_v2", unsafe {
-            (self.copy_from)(buffer.0, owned.as_ptr().cast(), owned.len())
-        }))
+        crate::compute_drain::timed(2, || {
+            check("cuMemcpyHtoD_v2", unsafe { (self.copy_from)(buffer.0, owned.as_ptr().cast(), owned.len()) })
+        })
     }
     pub(crate) fn copy_to(&self, buffer: BufferHandle, owned: &mut [u8]) -> Result<()> {
         // SAFETY: valid owned writable staging of exactly the allocation
         // size; current owner context; caller synchronizes or leaks as
         // above. No borrowed output is passed directly to the driver.
-        crate::compute_drain::timed(3, || check("cuMemcpyDtoH_v2", unsafe {
-            (self.copy_to)(owned.as_mut_ptr().cast(), buffer.0, owned.len())
-        }))
+        crate::compute_drain::timed(3, || {
+            check("cuMemcpyDtoH_v2", unsafe { (self.copy_to)(owned.as_mut_ptr().cast(), buffer.0, owned.len()) })
+        })
     }
     pub(crate) fn zero(&self, destination: u64, bytes: usize) -> Result<()> {
         if destination == 0 || bytes == 0 {
@@ -103,38 +99,27 @@ impl Api {
         }
         // SAFETY: caller owns the current-context allocation and has
         // validated this exact nonzero extent before dispatch.
-        crate::compute_drain::timed(4, || check("cuMemsetD8_v2", unsafe {
-            (self.zero)(destination, 0, bytes)
-        }))
+        crate::compute_drain::timed(4, || check("cuMemsetD8_v2", unsafe { (self.zero)(destination, 0, bytes) }))
     }
-    pub(crate) fn copy_mmq_weight(
-        &self,
-        destination: BufferHandle,
-        source: BufferHandle,
-        bytes: usize,
-    ) -> Result<()> {
+    pub(crate) fn copy_mmq_weight(&self, destination: BufferHandle, source: BufferHandle, bytes: usize) -> Result<()> {
         if !matches!(bytes, 627200 | 524800 | 704000 | 870400 | 921600 | 460800) {
             return Err(Error::InvalidProjectionShape);
         }
         // SAFETY: the closed MMQ facade validates actual same-context,
         // disjoint whole raw source and padded destination allocations.
         // Owners stay borrowed until synchronize/pop, with poison on uncertainty.
-        crate::compute_drain::timed(6, || check("cuMemcpyDtoD_v2", unsafe {
-            (self.copy_moe_down)(destination.0, source.0, bytes)
-        }))
+        crate::compute_drain::timed(6, || {
+            check("cuMemcpyDtoD_v2", unsafe { (self.copy_moe_down)(destination.0, source.0, bytes) })
+        })
     }
-    pub(crate) fn copy_moe_down(
-        &self,
-        destination: BufferHandle,
-        source: BufferHandle,
-    ) -> Result<()> {
+    pub(crate) fn copy_moe_down(&self, destination: BufferHandle, source: BufferHandle) -> Result<()> {
         // SAFETY: facade admits exact same-context disjoint owned extents,
         // a checked ten-slot destination address and exactly10240 bytes.
         // Both allocations remain borrowed until sync and context restore;
         // ambiguous completion poisons their context before any later free.
-        crate::compute_drain::timed(6, || check("cuMemcpyDtoD_v2", unsafe {
-            (self.copy_moe_down)(destination.0, source.0, 10_240)
-        }))
+        crate::compute_drain::timed(6, || {
+            check("cuMemcpyDtoD_v2", unsafe { (self.copy_moe_down)(destination.0, source.0, 10_240) })
+        })
     }
     pub(crate) fn copy_original_down_group(
         &self,
@@ -147,21 +132,17 @@ impl Api {
         }
         // SAFETY: actual affine grouped Down producer and prompt arena
         // supply disjoint checked extents; both survive sync and pop.
-        crate::compute_drain::timed(6, || check("cuMemcpyDtoD_v2", unsafe {
-            (self.copy_moe_down)(destination.0, source.0, bytes)
-        }))
+        crate::compute_drain::timed(6, || {
+            check("cuMemcpyDtoD_v2", unsafe { (self.copy_moe_down)(destination.0, source.0, bytes) })
+        })
     }
-    pub(crate) fn copy_moe_group_column(
-        &self,
-        destination: BufferHandle,
-        source: BufferHandle,
-    ) -> Result<()> {
+    pub(crate) fn copy_moe_group_column(&self, destination: BufferHandle, source: BufferHandle) -> Result<()> {
         // SAFETY: facade admits exact same-context disjoint owned extents,
         // a checked 64-column destination address and exactly2560 bytes.
         // Both allocations remain borrowed until sync and context restore;
         // ambiguous completion poisons their context before any later free.
-        crate::compute_drain::timed(6, || check("cuMemcpyDtoD_v2", unsafe {
-            (self.copy_moe_down)(destination.0, source.0, 2560)
-        }))
+        crate::compute_drain::timed(6, || {
+            check("cuMemcpyDtoD_v2", unsafe { (self.copy_moe_down)(destination.0, source.0, 2560) })
+        })
     }
 }

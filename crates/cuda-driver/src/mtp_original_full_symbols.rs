@@ -11,10 +11,7 @@ pub(super) const ASSETS: &[(&[u8], &[&CStr])] = &[
             c"mtp_full_down_grouped_t_kernel",
         ],
     ),
-    (
-        include_bytes!("mtp_original_full_quant80.ptx"),
-        &[c"mtp_full_quantize_q8_0_scaled_kernel"],
-    ),
+    (include_bytes!("mtp_original_full_quant80.ptx"), &[c"mtp_full_quantize_q8_0_scaled_kernel"]),
     (
         include_bytes!("mtp_original_full_shared.ptx"),
         &[
@@ -25,10 +22,7 @@ pub(super) const ASSETS: &[(&[u8], &[&CStr])] = &[
             c"mtp_full_moe_combine_kernel",
         ],
     ),
-    (
-        include_bytes!("mtp_original_full_router.ptx"),
-        &[c"mtp_full_route"],
-    ),
+    (include_bytes!("mtp_original_full_router.ptx"), &[c"mtp_full_route"]),
     (
         include_bytes!("mtp_original_full_router_legacy.ptx"),
         &[
@@ -37,10 +31,7 @@ pub(super) const ASSETS: &[(&[u8], &[&CStr])] = &[
             c"mtp_full_router_top10_serial_kernel",
         ],
     ),
-    (
-        include_bytes!("mtp_original_full_combine.ptx"),
-        &[c"mtp_full_combine"],
-    ),
+    (include_bytes!("mtp_original_full_combine.ptx"), &[c"mtp_full_combine"]),
     (
         include_bytes!("mtp_original_full_bf16.ptx"),
         &[
@@ -54,17 +45,10 @@ pub(super) const ASSETS: &[(&[u8], &[&CStr])] = &[
             c"mtp_full_mmvf256",
         ],
     ),
-    (
-        include_bytes!("mtp_original_full_gr_norm.ptx"),
-        &[c"mtp_full_gr_norm"],
-    ),
+    (include_bytes!("mtp_original_full_gr_norm.ptx"), &[c"mtp_full_gr_norm"]),
     (
         include_bytes!("mtp_original_full_gr_post.ptx"),
-        &[
-            c"mtp_full_down_silu",
-            c"mtp_full_pre_final",
-            c"mtp_full_native_write",
-        ],
+        &[c"mtp_full_down_silu", c"mtp_full_pre_final", c"mtp_full_native_write"],
     ),
     (
         include_bytes!("mtp_original_full_gr_write.ptx"),
@@ -81,23 +65,12 @@ pub(super) const ASSETS: &[(&[u8], &[&CStr])] = &[
     ),
     (
         include_bytes!("mtp_original_full_element.ptx"),
-        &[
-            c"mtp_full_to_bf16",
-            c"mtp_full_copy_from_mapped",
-            c"mtp_full_copy_i32_from_mapped",
-        ],
+        &[c"mtp_full_to_bf16", c"mtp_full_copy_from_mapped", c"mtp_full_copy_i32_from_mapped"],
     ),
-    (
-        include_bytes!("mtp_original_full_qsa_gate.ptx"),
-        &[c"mtp_full_gate"],
-    ),
+    (include_bytes!("mtp_original_full_qsa_gate.ptx"), &[c"mtp_full_gate"]),
     (
         include_bytes!("mtp_original_full_verify.ptx"),
-        &[
-            c"mtp_full_row_top_prob_kernel",
-            c"mtp_full_map_ids_kernel",
-            c"mtp_full_mtp_select_kernel",
-        ],
+        &[c"mtp_full_row_top_prob_kernel", c"mtp_full_map_ids_kernel", c"mtp_full_mtp_select_kernel"],
     ),
     (
         include_bytes!("mtp_original_full_head_native.ptx"),
@@ -383,10 +356,7 @@ pub(super) const ASSETS: &[(&[u8], &[&CStr])] = &[
             c"sampler_split_merge_kernel",
         ],
     ),
-    (
-        include_bytes!("mtp_original_full_qnorm.ptx"),
-        &[c"mtp_full_qnorm", c"mtp_scalar_rope"],
-    ),
+    (include_bytes!("mtp_original_full_qnorm.ptx"), &[c"mtp_full_qnorm", c"mtp_scalar_rope"]),
     (
         include_bytes!("mtp_original_full_fused_gr.ptx"),
         &[
@@ -398,22 +368,11 @@ pub(super) const ASSETS: &[(&[u8], &[&CStr])] = &[
             c"mtp_scalar_gr_down2560",
         ],
     ),
-    (
-        include_bytes!("mtp_original_full_checks.ptx"),
-        &[c"mtp_original_finite", c"mtp_original_q8_guard"],
-    ),
-    (
-        include_bytes!("mtp_original_full_attention.ptx"),
-        &[c"leleka_qsa_decode_chunk", c"leleka_qsa_decode_merge"],
-    ),
+    (include_bytes!("mtp_original_full_checks.ptx"), &[c"mtp_original_finite", c"mtp_original_q8_guard"]),
+    (include_bytes!("mtp_original_full_attention.ptx"), &[c"leleka_qsa_decode_chunk", c"leleka_qsa_decode_merge"]),
     (
         include_bytes!("mtp_original_full_coupled.ptx"),
-        &[
-            c"sampler_split_part_kernel",
-            c"coupled_stage_kernel",
-            c"coupled_penalize_kernel",
-            c"coupled_merge_kernel",
-        ],
+        &[c"sampler_split_part_kernel", c"coupled_stage_kernel", c"coupled_penalize_kernel", c"coupled_merge_kernel"],
     ),
     // 21: chain_window.ptx (claude/chain-kernels), loaded only when LELEKA_CHAIN selects a group that launches from it
     // (`CHAIN_ASSET`); checked against its pin (`original_verify::chain::CHAIN`) before it is handed to the driver.

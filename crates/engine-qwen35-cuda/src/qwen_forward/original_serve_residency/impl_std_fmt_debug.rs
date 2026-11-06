@@ -33,7 +33,13 @@ impl PcieLag {
         if !crate::settings::process().memory.pcie_auto_lag || start_num == 0 {
             return None;
         }
-        Some(Self { num: start_num.clamp(Self::MIN, Self::MAX), lag_us: 0.0, groups: 0, ema_us: None, rounds_since_up: 0 })
+        Some(Self {
+            num: start_num.clamp(Self::MIN, Self::MAX),
+            lag_us: 0.0,
+            groups: 0,
+            ema_us: None,
+            rounds_since_up: 0,
+        })
     }
     pub(crate) fn pcie_num(&self) -> u32 {
         self.num
@@ -159,7 +165,10 @@ impl ResidencyState {
     }
     /// Cumulative (vram, pcie, cpu) entries after each round of the last request, from the request's own start.
     pub(crate) fn round_marks(&self) -> Vec<[u64; 3]> {
-        self.marks.iter().map(|m| [m[0] - self.mark_base[0], m[1] - self.mark_base[1], m[2] - self.mark_base[2]]).collect()
+        self.marks
+            .iter()
+            .map(|m| [m[0] - self.mark_base[0], m[1] - self.mark_base[1], m[2] - self.mark_base[2]])
+            .collect()
     }
     /// The adaptive tier's routed counts (`layer * 512 + expert`; empty when the tier is off).
     pub(crate) fn usage(&self) -> &[f32] {

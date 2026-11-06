@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMtpPrefill<'ctx> {
     pub(in super::super) fn run(
         &mut self,
@@ -14,12 +13,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
     ) -> Result<()> {
         let mut readback = zero_bytes(FLAG_WORDS * 4)?;
         let zero = zero_bytes(FLAG_WORDS * 4)?;
-        let status = self
-            .status
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .handle
-            .ok_or(Error::ContextPoisoned)?;
+        let status = self.status.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?;
         status.validate_projection_extent(FLAG_WORDS * 4, 4)?;
         for i in 0..5 {
             self.module(i)?;
@@ -49,33 +43,17 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         if operation.is_ok() {
             for c in &mut cmds {
                 let r = match c {
-                    Cmd::Kernel {
-                        asset,
-                        index,
-                        grid,
-                        block,
-                        shared,
-                        args,
-                    } => self.modules[*asset]
-                        .as_ref()
-                        .map_or(Err(Error::ContextPoisoned), |m| {
+                    Cmd::Kernel { asset, index, grid, block, shared, args } => {
+                        self.modules[*asset].as_ref().map_or(Err(Error::ContextPoisoned), |m| {
                             m.launch(*index, *grid, *block, *shared, blas.stream(), args)
-                        }),
+                        })
+                    }
                     Cmd::Copy { dst, src, bytes } => self.modules[0]
                         .as_ref()
-                        .map_or(Err(Error::ContextPoisoned), |m| {
-                            m.copy(*dst, *src, *bytes, blas.stream())
-                        }),
-                    Cmd::Gemm {
-                        x,
-                        w,
-                        y,
-                        rows,
-                        n,
-                        k,
-                        alpha,
-                        beta,
-                    } => blas.gemm_bf16(*x, *w, *y, *rows, *n, *k, alpha, beta),
+                        .map_or(Err(Error::ContextPoisoned), |m| m.copy(*dst, *src, *bytes, blas.stream())),
+                    Cmd::Gemm { x, w, y, rows, n, k, alpha, beta } => {
+                        blas.gemm_bf16(*x, *w, *y, *rows, *n, *k, alpha, beta)
+                    }
                 };
                 if let Err(e) = r {
                     operation = Err(e);

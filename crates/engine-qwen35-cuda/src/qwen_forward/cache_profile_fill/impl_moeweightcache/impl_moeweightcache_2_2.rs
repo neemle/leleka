@@ -3,55 +3,26 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'ctx> MoeWeightCache<'ctx> {
     pub(in super::super) fn preload_pinned_triplet(
         &mut self,
         binding: &ModelBinding,
         keys: [MoeWeightDescriptor; 3],
     ) -> Result<()> {
-        if keys
-            .iter()
-            .any(|key| !self.is_pinned(*key) || self.main.contains_key(key))
-        {
+        if keys.iter().any(|key| !self.is_pinned(*key) || self.main.contains_key(key)) {
             return Err(Error::IdentityMismatch);
         }
-        let layouts = [
-            self.weight_layout(keys[0])?,
-            self.weight_layout(keys[1])?,
-            self.weight_layout(keys[2])?,
-        ];
-        let charges =
-            std::array::from_fn::<_, 3, _>(|i| layouts[i].map_or(keys[i].bytes, |(_, n)| n));
-        let extra = charges
-            .iter()
-            .try_fold(0usize, |n, v| n.checked_add(*v))
-            .ok_or(Error::Overflow)?;
-        let spill = self
-            .pinned
-            .as_ref()
-            .ok_or(Error::IdentityMismatch)?
-            .plan
-            .spill_reserve;
+        let layouts = [self.weight_layout(keys[0])?, self.weight_layout(keys[1])?, self.weight_layout(keys[2])?];
+        let charges = std::array::from_fn::<_, 3, _>(|i| layouts[i].map_or(keys[i].bytes, |(_, n)| n));
+        let extra = charges.iter().try_fold(0usize, |n, v| n.checked_add(*v)).ok_or(Error::Overflow)?;
+        let spill = self.pinned.as_ref().ok_or(Error::IdentityMismatch)?.plan.spill_reserve;
         // Requery real physical room for each upload, leaving the complete spill
         // allowance and working reserve intact. No eviction of already pinned owners.
         let (free, _) = self.context.memory_info().map_err(driver_error)?;
-        let required = extra
-            .checked_add(spill)
-            .and_then(|n| n.checked_add(WORKING_RESERVE))
-            .ok_or(Error::Overflow)?;
+        let required = extra.checked_add(spill).and_then(|n| n.checked_add(WORKING_RESERVE)).ok_or(Error::Overflow)?;
         if required > free
-            || self
-                .context
-                .allocated_bytes()
-                .checked_add(required)
-                .is_none_or(|n| n > self.context.budget_bytes())
-            || self
-                .main_bytes
-                .checked_add(extra)
-                .and_then(|n| n.checked_add(spill))
-                .is_none_or(|n| n > MAIN_LIMIT)
+            || self.context.allocated_bytes().checked_add(required).is_none_or(|n| n > self.context.budget_bytes())
+            || self.main_bytes.checked_add(extra).and_then(|n| n.checked_add(spill)).is_none_or(|n| n > MAIN_LIMIT)
         {
             return Err(Error::InputAllocation);
         }
@@ -69,25 +40,17 @@ impl<'ctx> MoeWeightCache<'ctx> {
             binding.moe_preload_block(keys[1]).map_err(binding_error)?,
             binding.moe_preload_block(keys[2]).map_err(binding_error)?,
         ];
-        let read_bytes = raw
-            .iter()
-            .try_fold(0usize, |n, b| n.checked_add(b.len()))
-            .ok_or(Error::Overflow)?;
+        let read_bytes = raw.iter().try_fold(0usize, |n, b| n.checked_add(b.len())).ok_or(Error::Overflow)?;
         let mut owned: [Option<EncodedWeight<'ctx>>; 3] = std::array::from_fn(|_| None);
         let operation: Result<()> = (|| {
             if let [Some((gate, _)), Some((up, _)), Some((down, _))] = layouts {
                 let owners = if self.original_prompt_mmq {
-                    self.context.mmq_original_weight_triplet(
-                        [gate, up, down], [&raw[0], &raw[1], &raw[2]])
+                    self.context.mmq_original_weight_triplet([gate, up, down], [&raw[0], &raw[1], &raw[2]])
                 } else {
-                    self.context.mmq_weight_triplet(
-                        [gate, up, down], [&raw[0], &raw[1], &raw[2]])
-                }.map_err(driver_error)?;
-                if owners
-                    .iter()
-                    .zip(charges)
-                    .any(|(owner, charge)| owner.allocated_bytes() != charge)
-                {
+                    self.context.mmq_weight_triplet([gate, up, down], [&raw[0], &raw[1], &raw[2]])
+                }
+                .map_err(driver_error)?;
+                if owners.iter().zip(charges).any(|(owner, charge)| owner.allocated_bytes() != charge) {
                     for owner in owners.into_iter().rev() {
                         if owner.close().is_err() {
                             self.failed.set(true);
@@ -104,10 +67,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                         return Err(Error::InvalidDimension);
                     }
                     let weight = if let Some((format, expected)) = layouts[i] {
-                        let owner = self
-                            .context
-                            .mmq_weights(format, &raw[i])
-                            .map_err(driver_error)?;
+                        let owner = self.context.mmq_weights(format, &raw[i]).map_err(driver_error)?;
                         if owner.allocated_bytes() != expected {
                             if owner.close().is_err() {
                                 self.failed.set(true);
@@ -140,11 +100,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         for (i, owner) in owned.into_iter().enumerate() {
             self.main.insert(
                 keys[i],
-                Entry {
-                    weight: owner.unwrap(),
-                    charged_bytes: charges[i],
-                    age: self.age + i as u64 + 1,
-                },
+                Entry { weight: owner.unwrap(), charged_bytes: charges[i], age: self.age + i as u64 + 1 },
             );
         }
         self.main_bytes = next_bytes;
@@ -157,10 +113,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
         // Raw uploads already update source/upload counters; Dual uploads do not.
         for i in 0..3 {
             if layouts[i].is_some() {
-                self.counters.read_bytes =
-                    self.counters.read_bytes.saturating_add(raw[i].len() as u64);
-                self.counters.upload_bytes =
-                    self.counters.upload_bytes.saturating_add(charges[i] as u64);
+                self.counters.read_bytes = self.counters.read_bytes.saturating_add(raw[i].len() as u64);
+                self.counters.upload_bytes = self.counters.upload_bytes.saturating_add(charges[i] as u64);
             }
         }
         for (key, charge) in keys.into_iter().zip(charges) {

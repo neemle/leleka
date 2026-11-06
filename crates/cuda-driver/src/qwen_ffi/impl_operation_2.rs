@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Operation {
     pub(in super::super) fn has_epsilon(self) -> bool {
         matches!(self, Self::Norm | Self::GdnQk | Self::GdnOutNorm)
@@ -12,24 +11,12 @@ impl Operation {
 
 pub(in super::super) fn kar_ple_layout(operation: Operation, value: u32) -> Result<Layout> {
     let (bytes, align, count, outputs, grid, block, parameter) = match operation {
-        Operation::KarPleScatter if (1..=16).contains(&value) => (
-            [67_108_864, value as usize * 56, 0, 0, 0, 0, 0, 0, 0],
-            [1, 4, 1, 1, 1, 1, 1, 1, 0],
-            2,
-            1,
-            value,
-            64,
-            2,
-        ),
-        Operation::KarPleDecode if (1..=65_535).contains(&value) => (
-            [67_108_864, 64, value as usize * 8, 10_240, 0, 0, 0, 0, 0],
-            [1, 4, 2, 4, 1, 1, 1, 1, 0],
-            4,
-            8,
-            16,
-            256,
-            4,
-        ),
+        Operation::KarPleScatter if (1..=16).contains(&value) => {
+            ([67_108_864, value as usize * 56, 0, 0, 0, 0, 0, 0, 0], [1, 4, 1, 1, 1, 1, 1, 1, 0], 2, 1, value, 64, 2)
+        }
+        Operation::KarPleDecode if (1..=65_535).contains(&value) => {
+            ([67_108_864, 64, value as usize * 8, 10_240, 0, 0, 0, 0, 0], [1, 4, 2, 4, 1, 1, 1, 1, 0], 4, 8, 16, 256, 4)
+        }
         _ => return Err(Error::InvalidQwenShape),
     };
     Ok(Layout {
@@ -60,10 +47,7 @@ pub(in super::super) fn bf16_layout(rows: usize, columns: usize) -> Result<Layou
     {
         return Err(invalid);
     }
-    let weights = rows
-        .checked_mul(columns)
-        .and_then(|v| v.checked_mul(2))
-        .ok_or_else(|| invalid.clone())?;
+    let weights = rows.checked_mul(columns).and_then(|v| v.checked_mul(2)).ok_or_else(|| invalid.clone())?;
     let activation = columns.checked_mul(4).ok_or_else(|| invalid.clone())?;
     let output = rows.checked_mul(4).ok_or_else(|| invalid.clone())?;
     for bytes in [weights, activation, output] {
@@ -97,11 +81,7 @@ pub(in super::super) fn bf16_layout(rows: usize, columns: usize) -> Result<Layou
 }
 
 pub(super) fn inspect_ptx(ptx: &'static [u8]) -> Result<[u8; 32]> {
-    if ptx.len() < 2
-        || ptx.last() != Some(&0)
-        || ptx[..ptx.len() - 1].contains(&0)
-        || !ptx.is_ascii()
-    {
+    if ptx.len() < 2 || ptx.last() != Some(&0) || ptx[..ptx.len() - 1].contains(&0) || !ptx.is_ascii() {
         return Err(Error::UnsupportedQwenOperation);
     }
     Ok(sha256(&ptx[..ptx.len() - 1]))
@@ -121,11 +101,7 @@ impl Asset {
             || self.receipt.version != 1
             || self.receipt.abi_version != 1
             || self.receipt.topology
-                != if operation == Operation::RouteTop10 {
-                    [512, 10, 1]
-                } else {
-                    [N as u32, HC as u32, H as u32]
-                }
+                != if operation == Operation::RouteTop10 { [512, 10, 1] } else { [N as u32, HC as u32, H as u32] }
             || self.receipt.source_sha256 == [0; 32]
             || self.receipt.oracle_sha256 == [0; 32]
             || self.receipt.compiler.is_empty()
@@ -139,11 +115,7 @@ impl Asset {
         // allocation do not inherit this proof. The static allocation cannot
         // change through safe Rust while retained by this immutable reference.
         if let Some(proof) = memo.get().filter(|proof| std::ptr::eq(proof.ptx, self.ptx)) {
-            return if proof.digest == self.receipt.ptx_sha256 {
-                Ok(())
-            } else {
-                Err(Error::UnsupportedQwenOperation)
-            };
+            return if proof.digest == self.receipt.ptx_sha256 { Ok(()) } else { Err(Error::UnsupportedQwenOperation) };
         }
         let digest = inspect(self.ptx)?;
         if digest != self.receipt.ptx_sha256 {
@@ -152,10 +124,7 @@ impl Asset {
         // A racing initializer may have retained another allocation. This
         // invocation still has its own complete successful validation, and a
         // later call uses the proof only if its exact allocation matches.
-        let _ = memo.set(PtxProof {
-            ptx: self.ptx,
-            digest,
-        });
+        let _ = memo.set(PtxProof { ptx: self.ptx, digest });
         Ok(())
     }
 }
@@ -201,32 +170,19 @@ pub(super) const fn qsa_asset(operation: Operation) -> Asset {
         | Operation::QsaRopeK
         | Operation::QsaRopeIndexQ
         | Operation::QsaIndexAppend
-        | Operation::QsaPackKv => (
-            concat!(include_str!("../../assets/qwen_qsa_native.ptx"), "\0").as_bytes(),
-            QSA_NATIVE_RECEIPT,
-        ),
-        Operation::QsaBlockScores | Operation::QsaBlockTopk => (
-            concat!(include_str!("../../assets/qwen_qsa_select.ptx"), "\0").as_bytes(),
-            QSA_SELECT_RECEIPT,
-        ),
-        Operation::QsaAttend => (
-            concat!(include_str!("../../assets/qwen_qsa_attention.ptx"), "\0").as_bytes(),
-            QSA_ATTENTION_RECEIPT,
-        ),
-        Operation::QsaGate => (
-            concat!(
-                include_str!("../../assets/qwen_qsa_attention_native.ptx"),
-                "\0"
-            )
-            .as_bytes(),
-            QSA_GATE_RECEIPT,
-        ),
+        | Operation::QsaPackKv => {
+            (concat!(include_str!("../../assets/qwen_qsa_native.ptx"), "\0").as_bytes(), QSA_NATIVE_RECEIPT)
+        }
+        Operation::QsaBlockScores | Operation::QsaBlockTopk => {
+            (concat!(include_str!("../../assets/qwen_qsa_select.ptx"), "\0").as_bytes(), QSA_SELECT_RECEIPT)
+        }
+        Operation::QsaAttend => {
+            (concat!(include_str!("../../assets/qwen_qsa_attention.ptx"), "\0").as_bytes(), QSA_ATTENTION_RECEIPT)
+        }
+        Operation::QsaGate => {
+            (concat!(include_str!("../../assets/qwen_qsa_attention_native.ptx"), "\0").as_bytes(), QSA_GATE_RECEIPT)
+        }
         _ => panic!("not a fixed QSA operation"),
     };
-    Asset {
-        operation,
-        ptx,
-        receipt,
-        pin: receipt,
-    }
+    Asset { operation, ptx, receipt, pin: receipt }
 }

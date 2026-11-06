@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> GrMicrobatchRead<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>, tokens: usize, streams: &[f32]) -> Result<Self> {
         checked_row(tokens, 0, 40960)?;
@@ -16,13 +15,9 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
         if context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        let required = SIZES.iter().try_fold(RESERVE, |sum, n| {
-            sum.checked_add(n * tokens).ok_or(Error::BudgetExceeded)
-        })?;
-        if context
-            .allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|n| n > context.budget_bytes())
+        let required =
+            SIZES.iter().try_fold(RESERVE, |sum, n| sum.checked_add(n * tokens).ok_or(Error::BudgetExceeded))?;
+        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget_bytes())
             || context.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
@@ -57,10 +52,7 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
             if context.memory_info()?.0 < RESERVE {
                 return Err(Error::BudgetExceeded);
             }
-            owner.buffers[0]
-                .as_mut()
-                .ok_or(Error::ContextPoisoned)?
-                .copy_from_owned(staging)?;
+            owner.buffers[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_owned(staging)?;
             Ok(())
         })();
         if let Err(primary) = result {
@@ -81,10 +73,7 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
         if self.is_failed() {
             return Err(Error::ContextPoisoned);
         }
-        self.buffers
-            .get(slot)
-            .and_then(Option::as_ref)
-            .ok_or(Error::ContextPoisoned)
+        self.buffers.get(slot).and_then(Option::as_ref).ok_or(Error::ContextPoisoned)
     }
     pub(in super::super) fn handle(&self, slot: usize, row: usize) -> Result<ffi::BufferHandle> {
         let buffer = self.buffer(slot)?;
@@ -95,10 +84,7 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
         if buffer.len() != whole {
             return Err(Error::InvalidQwenShape);
         }
-        buffer
-            .handle
-            .ok_or(Error::ContextPoisoned)?
-            .checked_subspan(whole, offset, SIZES[slot])
+        buffer.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(whole, offset, SIZES[slot])
     }
     pub(in super::super) fn validate(&self, weights: &[&DeviceBuffer<'_>]) -> Result<()> {
         if self.is_failed() || self.finite_module.is_none() || self.finite.is_none() {
@@ -109,11 +95,7 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
             self.handle(i, self.tokens - 1)?;
             let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
             for prior in self.buffers[..i].iter().flatten() {
-                if handle.overlaps(
-                    buffer.bytes,
-                    prior.handle.ok_or(Error::ContextPoisoned)?,
-                    prior.bytes,
-                ) {
+                if handle.overlaps(buffer.bytes, prior.handle.ok_or(Error::ContextPoisoned)?, prior.bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
@@ -121,11 +103,7 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
                 if !std::ptr::eq(self.context, weight.context) {
                     return Err(Error::ContextMismatch);
                 }
-                if handle.overlaps(
-                    buffer.bytes,
-                    weight.handle.ok_or(Error::ContextPoisoned)?,
-                    weight.bytes,
-                ) {
+                if handle.overlaps(buffer.bytes, weight.handle.ok_or(Error::ContextPoisoned)?, weight.bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
@@ -162,9 +140,7 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
             &[w[3], h[1], h[7]],
         ];
         let mut prepared = Vec::new();
-        prepared
-            .try_reserve_exact(6)
-            .map_err(|_| Error::HostAllocation)?;
+        prepared.try_reserve_exact(6).map_err(|_| Error::HostAllocation)?;
         for (operation, set) in OPS.into_iter().zip(sets) {
             let asset = qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
             asset.validate(operation)?;

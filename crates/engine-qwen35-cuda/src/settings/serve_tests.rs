@@ -10,15 +10,9 @@ fn serve(pairs: &[(&str, &str)]) -> ServeSettings {
 fn gguf_ple_is_exactly_one() {
     let key = "LELEKA_ORIGINAL_SERVE_GGUF_PLE";
     assert!(!serve(&[]).gguf_ple);
-    for (value, want) in [
-        ("1", true),
-        ("0", false),
-        ("on", false),
-        ("yes", false),
-        ("true", false),
-        (" 1", false),
-        ("", false),
-    ] {
+    for (value, want) in
+        [("1", true), ("0", false), ("on", false), ("yes", false), ("true", false), (" 1", false), ("", false)]
+    {
         assert_eq!(serve(&[(key, value)]).gguf_ple, want, "{value:?}");
     }
 }
@@ -27,13 +21,7 @@ fn gguf_ple_is_exactly_one() {
 fn public_evaluation_is_exactly_yes() {
     let key = "LELEKA_PUBLIC_EVALUATION";
     assert!(!serve(&[]).public_evaluation);
-    for (value, want) in [
-        ("yes", true),
-        ("YES", false),
-        ("1", false),
-        ("true", false),
-        ("", false),
-    ] {
+    for (value, want) in [("yes", true), ("YES", false), ("1", false), ("true", false), ("", false)] {
         assert_eq!(serve(&[(key, value)]).public_evaluation, want, "{value:?}");
     }
 }
@@ -41,15 +29,8 @@ fn public_evaluation_is_exactly_yes() {
 #[test]
 fn profile_names_are_kept_as_set() {
     let none = serve(&[]);
-    assert_eq!(
-        (none.profile, none.profile_sha256, none.capture_dir),
-        (None, None, None)
-    );
-    let set = serve(&[
-        ("LELEKA_PROFILE", " p "),
-        ("LELEKA_PROFILE_SHA256", ""),
-        ("LELEKA_CAPTURE_DIR", "/tmp/c"),
-    ]);
+    assert_eq!((none.profile, none.profile_sha256, none.capture_dir), (None, None, None));
+    let set = serve(&[("LELEKA_PROFILE", " p "), ("LELEKA_PROFILE_SHA256", ""), ("LELEKA_CAPTURE_DIR", "/tmp/c")]);
     assert_eq!(set.profile.as_deref(), Some(" p "));
     assert_eq!(set.profile_sha256.as_deref(), Some(""));
     assert_eq!(set.capture_dir, Some(std::ffi::OsString::from("/tmp/c")));

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalGdnPromptDevice<'ctx> {
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
@@ -11,12 +10,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
     pub(in super::super) fn close_inner(&mut self) -> Result<()> {
         self.failed = true;
         let mut result = Ok(());
-        for b in self
-            .history
-            .iter_mut()
-            .filter_map(Option::take)
-            .chain(self.scratch.take())
-        {
+        for b in self.history.iter_mut().filter_map(Option::take).chain(self.scratch.take()) {
             let r = if self.context.is_poisoned() {
                 std::mem::forget(b);
                 Err(Error::ContextPoisoned)

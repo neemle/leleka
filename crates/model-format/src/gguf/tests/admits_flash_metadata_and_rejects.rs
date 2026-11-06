@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn admits_flash_metadata_and_rejects_incompatible_profiles() {
     let path = std::env::temp_dir().join(format!("strata-gguf-profile-{}", std::process::id()));
@@ -31,24 +30,14 @@ fn admits_flash_metadata_and_rejects_incompatible_profiles() {
         data.resize(data.len().div_ceil(32) * 32, 0);
         std::fs::write(&path, data).unwrap();
     };
-    let good = || {
-        fields
-            .iter()
-            .map(|(k, v)| (*k, 4, v.to_le_bytes().to_vec()))
-            .collect::<Vec<_>>()
-    };
+    let good = || fields.iter().map(|(k, v)| (*k, 4, v.to_le_bytes().to_vec())).collect::<Vec<_>>();
     write(good());
     check_flash_next_profile(&path).unwrap();
     for index in 0..fields.len() {
         let mut entries = good();
         entries.remove(index);
         write(entries);
-        assert!(
-            check_flash_next_profile(&path)
-                .unwrap_err()
-                .to_string()
-                .contains(fields[index].0)
-        );
+        assert!(check_flash_next_profile(&path).unwrap_err().to_string().contains(fields[index].0));
         let mut entries = good();
         entries[index].2 = 0u32.to_le_bytes().to_vec();
         write(entries);
@@ -58,12 +47,7 @@ fn admits_flash_metadata_and_rejects_incompatible_profiles() {
         let mut entries = good();
         entries[index].2 = (fields[index].1 + 1).to_le_bytes().to_vec();
         write(entries);
-        assert!(
-            check_flash_next_profile(&path)
-                .unwrap_err()
-                .to_string()
-                .contains("expected")
-        );
+        assert!(check_flash_next_profile(&path).unwrap_err().to_string().contains("expected"));
     }
     for (kind, bytes) in [
         (7, vec![1]),
@@ -74,12 +58,7 @@ fn admits_flash_metadata_and_rejects_incompatible_profiles() {
         let mut entries = good();
         entries[0] = (fields[0].0, kind, bytes);
         write(entries);
-        assert!(
-            check_flash_next_profile(&path)
-                .unwrap_err()
-                .to_string()
-                .contains(fields[0].0)
-        );
+        assert!(check_flash_next_profile(&path).unwrap_err().to_string().contains(fields[0].0));
     }
     let mut entries = good();
     entries[4].2 = 256u32.to_le_bytes().to_vec();
@@ -88,12 +67,7 @@ fn admits_flash_metadata_and_rejects_incompatible_profiles() {
     let mut entries = good();
     entries[5].2 = 513u32.to_le_bytes().to_vec();
     write(entries);
-    assert!(
-        check_flash_next_profile(&path)
-            .unwrap_err()
-            .to_string()
-            .contains("exceeds")
-    );
+    assert!(check_flash_next_profile(&path).unwrap_err().to_string().contains("exceeds"));
     for kind in [0, 1, 2, 3, 4, 5, 10, 11] {
         let mut entries = good();
         let bytes = 48u64.to_le_bytes();
@@ -189,17 +163,11 @@ fn indexes_exact_mixed_tensor_spans_and_rejects_bad_layouts() {
 fn owned_handle_verifies_artifact_and_streams_exact_tensor_bytes_with_bounded_chunks() {
     let fixture = OwnedFixture::new();
     let mut source = VerifiedGgufFile::open(&fixture.path, &fixture.digest()).unwrap();
-    assert_eq!(
-        source.artifact_sha256(),
-        <[u8; 32]>::from(Sha256::digest(&fixture.bytes))
-    );
+    assert_eq!(source.artifact_sha256(), <[u8; 32]>::from(Sha256::digest(&fixture.bytes)));
     assert_eq!(source.index().tensors.len(), 2);
     assert_eq!(source.index().tensors[1].bytes, fixture.large.len() as u64);
     for (number, expected) in [(0, &fixture.small), (1, &fixture.large)] {
-        assert_eq!(
-            source.tensor_sha256(number).unwrap(),
-            <[u8; 32]>::from(Sha256::digest(expected))
-        );
+        assert_eq!(source.tensor_sha256(number).unwrap(), <[u8; 32]>::from(Sha256::digest(expected)));
     }
     let mut seen = 0;
     let mut callbacks = 0;
@@ -227,13 +195,9 @@ fn owned_handle_verifies_artifact_and_streams_exact_tensor_bytes_with_bounded_ch
 #[test]
 fn owned_handle_rejects_bad_digest_nonregular_sources_and_tampering() {
     let fixture = OwnedFixture::new();
-    for digest in [
-        "",
-        "abc",
-        "sha256:abc",
-        &format!("sha256:{}", "g".repeat(64)),
-        &format!("SHA256:{}", "a".repeat(64)),
-    ] {
+    for digest in
+        ["", "abc", "sha256:abc", &format!("sha256:{}", "g".repeat(64)), &format!("SHA256:{}", "a".repeat(64))]
+    {
         assert!(
             VerifiedGgufFile::open(&fixture.path, digest)
                 .unwrap_err()
@@ -242,19 +206,13 @@ fn owned_handle_rejects_bad_digest_nonregular_sources_and_tampering() {
         );
     }
     assert!(
-        VerifiedGgufFile::open(&fixture.directory, &fixture.digest())
-            .unwrap_err()
-            .to_string()
-            .contains("regular file")
+        VerifiedGgufFile::open(&fixture.directory, &fixture.digest()).unwrap_err().to_string().contains("regular file")
     );
     let mut tampered = fixture.bytes.clone();
     *tampered.last_mut().unwrap() ^= 1;
     std::fs::write(&fixture.path, tampered).unwrap();
     assert!(
-        VerifiedGgufFile::open(&fixture.path, &fixture.digest())
-            .unwrap_err()
-            .to_string()
-            .contains("SHA256 mismatch")
+        VerifiedGgufFile::open(&fixture.path, &fixture.digest()).unwrap_err().to_string().contains("SHA256 mismatch")
     );
 }
 
@@ -268,17 +226,12 @@ fn owned_handle_rejects_truncated_unsupported_and_bad_geometry_even_with_matchin
             0 => {
                 fixture.bytes.pop();
             }
-            1 => fixture.bytes[fixture.kind_at..fixture.kind_at + 4]
-                .copy_from_slice(&u32::MAX.to_le_bytes()),
-            2 => fixture.bytes[fixture.offset_at..fixture.offset_at + 8]
-                .copy_from_slice(&0u64.to_le_bytes()),
+            1 => fixture.bytes[fixture.kind_at..fixture.kind_at + 4].copy_from_slice(&u32::MAX.to_le_bytes()),
+            2 => fixture.bytes[fixture.offset_at..fixture.offset_at + 8].copy_from_slice(&0u64.to_le_bytes()),
             3 => fixture.bytes[4..8].copy_from_slice(&2u32.to_le_bytes()),
             _ => unreachable!(),
         }
         std::fs::write(&fixture.path, &fixture.bytes).unwrap();
-        assert!(
-            VerifiedGgufFile::open(&fixture.path, &fixture.digest()).is_err(),
-            "fault {fault}"
-        );
+        assert!(VerifiedGgufFile::open(&fixture.path, &fixture.digest()).is_err(), "fault {fault}");
     }
 }

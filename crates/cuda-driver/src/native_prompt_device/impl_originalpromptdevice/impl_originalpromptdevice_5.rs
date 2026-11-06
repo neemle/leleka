@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'ctx> OriginalPromptDevice<'ctx> {
     pub(in super::super) fn read_gr_impl<'arena, 'loan>(
         &mut self,
@@ -38,11 +36,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             h[i] = Self::span(lease, r, n)?;
         }
         if self.profile == GrNativeProfile::HighAndLow {
-            for (i, r, n) in [
-                (3, S::XLow, 20480),
-                (6, S::LoLow, 640),
-                (10, S::MixedLow, 5120),
-            ] {
+            for (i, r, n) in [(3, S::XLow, 20480), (6, S::LoLow, 640), (10, S::MixedLow, 5120)] {
                 h[i] = Self::span(lease, r, n)?;
             }
         }
@@ -51,11 +45,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             w[i] = self.weight(lease, workspace, weights[i], n, if i == 0 { 4 } else { 2 })?;
         }
         let low = |i| {
-            if self.profile == GrNativeProfile::HighAndLow {
-                A::Address(h[i])
-            } else {
-                A::NullAddress
-            }
+            if self.profile == GrNativeProfile::HighAndLow { A::Address(h[i]) } else { A::NullAddress }
         };
         let flags = self.status()?;
         let mut v = Vec::new();
@@ -106,37 +96,13 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
                 5,
                 (t * 10240).div_ceil(256),
                 256,
-                vec![
-                    A::Address(h[0]),
-                    A::Address(h[1]),
-                    A::Address(w[0]),
-                    A::Address(flags),
-                    A::I64(t as i64),
-                ],
+                vec![A::Address(h[0]), A::Address(h[1]), A::Address(w[0]), A::Address(flags), A::I64(t as i64)],
             );
         }
         let gemm = |v: &mut Vec<C>, input, lo, weight, out, n, k| {
-            v.push(C::Gemm {
-                input: h[input],
-                weight,
-                output: h[out],
-                t: t as i32,
-                n,
-                k,
-                alpha: 1.,
-                beta: 0.,
-            });
+            v.push(C::Gemm { input: h[input], weight, output: h[out], t: t as i32, n, k, alpha: 1., beta: 0. });
             if self.profile == GrNativeProfile::HighAndLow {
-                v.push(C::Gemm {
-                    input: h[lo],
-                    weight,
-                    output: h[out],
-                    t: t as i32,
-                    n,
-                    k,
-                    alpha: 1.,
-                    beta: 1.,
-                })
+                v.push(C::Gemm { input: h[lo], weight, output: h[out], t: t as i32, n, k, alpha: 1., beta: 1. })
             }
         };
         gemm(&mut v, 2, 3, w[1], 4, 320, 10240);
@@ -147,21 +113,9 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             1,
             (t * 320).div_ceil(256),
             256,
-            vec![
-                A::Address(h[4]),
-                A::Address(h[5]),
-                low(6),
-                A::I64((t * 320) as i64),
-            ],
+            vec![A::Address(h[4]), A::Address(h[5]), low(6), A::I64((t * 320) as i64)],
         );
-        kernel(
-            &mut v,
-            2,
-            6,
-            (t * 320).div_ceil(256),
-            256,
-            vec![A::Address(h[4]), A::Address(flags), A::I64(t as i64)],
-        );
+        kernel(&mut v, 2, 6, (t * 320).div_ceil(256), 256, vec![A::Address(h[4]), A::Address(flags), A::I64(t as i64)]);
         gemm(&mut v, 5, 6, w[2], 7, 10240, 320);
         if !fused {
             scan_gr(&mut v, h[7], flags, 10240, t, 3);
@@ -244,8 +198,6 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
                 "GR native candidate",
             ],
         )?;
-        Ok(OriginalDeviceGrRead {
-            lease: residual.lease,
-        })
+        Ok(OriginalDeviceGrRead { lease: residual.lease })
     }
 }

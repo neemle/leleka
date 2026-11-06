@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Level {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -79,7 +78,11 @@ impl<'a, T: Into<V<'a>>> From<Option<T>> for V<'a> {
 impl Settings {
     pub fn from_env(get: impl Fn(&str) -> Option<String>, stderr_is_terminal: bool) -> Settings {
         let debug = get("LELEKA_LOG_DEBUG").is_some_and(|v| matches!(v.trim(), "1" | "true" | "yes" | "on"));
-        let min_level = if debug { Level::Debug } else { get("LELEKA_LOG_LEVEL").and_then(|v| Level::parse(&v)).unwrap_or(Level::Info) };
+        let min_level = if debug {
+            Level::Debug
+        } else {
+            get("LELEKA_LOG_LEVEL").and_then(|v| Level::parse(&v)).unwrap_or(Level::Info)
+        };
         // `leleka run` sets LELEKA_LOG_FORMAT=json for its children. A process started by hand keeps the plain lines the lab
         // scripts parse (legacy) when its standard error is a file, and writes key=value text on a terminal.
         let (format, legacy) = match get("LELEKA_LOG_FORMAT").as_deref().map(str::trim) {
@@ -88,7 +91,8 @@ impl Settings {
             Some("legacy") => (Format::Text, true),
             _ => (Format::Text, !stderr_is_terminal),
         };
-        let legacy = legacy || get("LELEKA_LOG_LEGACY").is_some_and(|v| matches!(v.trim(), "1" | "true" | "yes" | "on"));
+        let legacy =
+            legacy || get("LELEKA_LOG_LEGACY").is_some_and(|v| matches!(v.trim(), "1" | "true" | "yes" | "on"));
         Settings { min_level, format, debug, legacy }
     }
 }
@@ -158,7 +162,15 @@ pub(super) fn render_fields(settings: &Settings, fields: &[Field<'_>]) -> Vec<(S
 }
 
 /// The line for one event (no trailing newline). Pure: the clock and the settings are arguments.
-pub fn format_line(settings: &Settings, ts_ms: u64, level: Level, comp: &str, ev: &str, fields: &[Field<'_>], suppressed: u64) -> String {
+pub fn format_line(
+    settings: &Settings,
+    ts_ms: u64,
+    level: Level,
+    comp: &str,
+    ev: &str,
+    fields: &[Field<'_>],
+    suppressed: u64,
+) -> String {
     let mut rendered = render_fields(settings, fields);
     if suppressed > 0 {
         rendered.push(("suppressed".to_owned(), Rendered::Raw(suppressed.to_string())));

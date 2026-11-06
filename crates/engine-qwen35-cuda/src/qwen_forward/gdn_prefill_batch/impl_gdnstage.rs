@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl GdnStage {
     /// The batched Strata-prefill GDN step over one genuine current causal
     /// micro-window (`prepare_attention_micro_gdn`'s `execute` callback). Rows,
@@ -27,34 +26,24 @@ impl GdnStage {
         gemm: &dyn GdnGemm,
     ) -> Result<Vec<ChunkReady>> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
-            crate::qwen_forward::owner_wall_profile::Stage::Gdn,
-        );
+        let _owner_wall_scope =
+            crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gdn);
         let tokens = micro.len();
         if tokens == 0 || tokens > resources.capacity || owner.is_verification() {
             return Err(Error::IdentityMismatch);
         }
-        let expected = LayerId::new(
-            u64::from(layer.get()),
-            Dimension::new(u64::from(binding.layer_count()))?,
-        )?;
+        let expected = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(binding.layer_count()))?)?;
         if expected != layer {
             return Err(Error::IdentityMismatch);
         }
-        let descriptor = binding
-            .ordered_layers()
-            .get(layer.get() as usize)
-            .ok_or(Error::InvalidLayer)?;
+        let descriptor = binding.ordered_layers().get(layer.get() as usize).ok_or(Error::InvalidLayer)?;
         if descriptor.index() != layer.get() || descriptor.kind() != BoundLayerKind::Gdn {
             return Err(Error::InvalidLayer);
         }
         let mut host = Vec::new();
-        host.try_reserve_exact(tokens * MIXED)
-            .map_err(|_| Error::InputAllocation)?;
+        host.try_reserve_exact(tokens * MIXED).map_err(|_| Error::InputAllocation)?;
         let mut identities = Vec::new();
-        identities
-            .try_reserve_exact(tokens)
-            .map_err(|_| Error::InputAllocation)?;
+        identities.try_reserve_exact(tokens).map_err(|_| Error::InputAllocation)?;
         for local in 0..tokens {
             let row = micro.row(local)?;
             let input = micro.input(local)?;
@@ -82,11 +71,7 @@ impl GdnStage {
         if alpha_kind != GdnMatrixKind::Bf16 || beta_kind != GdnMatrixKind::Bf16 {
             return Err(Error::Unsupported(Stage::Gdn));
         }
-        let formats = [
-            native_format(qkv_kind)?,
-            native_format(z_kind)?,
-            native_format(out_kind)?,
-        ];
+        let formats = [native_format(qkv_kind)?, native_format(z_kind)?, native_format(out_kind)?];
         for (role, columns, rows_) in [
             (GdnMatrixRole::Qkv, MIXED, CHANNELS),
             (GdnMatrixRole::Z, MIXED, VALUES),
@@ -99,7 +84,9 @@ impl GdnStage {
             }
         }
         if let Err(primary) = resources.prepare_buffers(context, tokens) {
-            if primary == Error::CudaExecution { failed.set(true); }
+            if primary == Error::CudaExecution {
+                failed.set(true);
+            }
             owner.refuse(primary);
             return Err(primary);
         }
@@ -109,24 +96,13 @@ impl GdnStage {
         let operation = (|| -> Result<(Box<[f32]>, Box<[f32]>)> {
             let GdnBatchResources { batch, scratch, buffers, .. } = &mut *resources;
             let buffers = buffers.as_mut().ok_or(Error::IdentityMismatch)?;
-            buffers
-                .mixed
-                .copy_from(&mixed_bytes)
-                .map_err(driver_error)?;
-            buffers
-                .history
-                .copy_from(&history_bytes)
-                .map_err(driver_error)?;
+            buffers.mixed.copy_from(&mixed_bytes).map_err(driver_error)?;
+            buffers.history.copy_from(&history_bytes).map_err(driver_error)?;
             let batch = batch.as_mut().ok_or(Error::IdentityMismatch)?;
             let scratch = scratch.as_ref().ok_or(Error::IdentityMismatch)?;
             let mut prefix = batch.begin(tokens, gemm).map_err(driver_error)?;
             let program = (|| -> std::result::Result<(), leleka_cuda_driver::Error> {
-                prefix.pack_mixed(
-                    &buffers.mixed,
-                    &buffers.mixed_h,
-                    &buffers.mixed_bf,
-                    buffers.mixed_bf_lo.as_ref(),
-                )?;
+                prefix.pack_mixed(&buffers.mixed, &buffers.mixed_h, &buffers.mixed_bf, buffers.mixed_bf_lo.as_ref())?;
                 prefix.project_qkv(formats[0], qkv_w, scratch, &buffers.qkv)?;
                 prefix.project_z(formats[1], z_w, scratch, &buffers.z)?;
                 prefix.project_alpha_beta(alpha_w, beta_w, &buffers.ab)?;
@@ -145,9 +121,7 @@ impl GdnStage {
             // so an earlier non-finite stage outranks a later admission error.
             let _ = program;
             let completion = prefix.finish().map_err(driver_error)?;
-            let next_history = completion
-                .into_next_history()
-                .map_err(|_| Error::NonFinite)?;
+            let next_history = completion.into_next_history().map_err(|_| Error::NonFinite)?;
             let output = download(&buffers.bo, tokens * MIXED)?;
             Ok((next_history, output))
         })();
@@ -166,25 +140,12 @@ impl GdnStage {
         };
         let edges = owner.finish_micro(micro, &binding.identity(), history)?;
         let mut ready = Vec::new();
-        ready
-            .try_reserve_exact(tokens)
-            .map_err(|_| Error::InputAllocation)?;
-        for ((edge, identity), row_output) in edges
-            .into_iter()
-            .zip(identities)
-            .zip(output.chunks_exact(MIXED))
-        {
+        ready.try_reserve_exact(tokens).map_err(|_| Error::InputAllocation)?;
+        for ((edge, identity), row_output) in edges.into_iter().zip(identities).zip(output.chunks_exact(MIXED)) {
             let mut values = Vec::new();
-            values
-                .try_reserve_exact(MIXED)
-                .map_err(|_| Error::InputAllocation)?;
+            values.try_reserve_exact(MIXED).map_err(|_| Error::InputAllocation)?;
             values.extend_from_slice(row_output);
-            ready.push(ChunkReady::from_batch(
-                identity,
-                binding.identity(),
-                values.into_boxed_slice(),
-                edge,
-            ));
+            ready.push(ChunkReady::from_batch(identity, binding.identity(), values.into_boxed_slice(), edge));
         }
         Ok(ready)
     }

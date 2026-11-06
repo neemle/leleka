@@ -1,30 +1,73 @@
 //! Private closed Original sampler module ABI. No caller raw pointers or dynamic symbol resolver.
-use crate::{Error, Result, combine};
 use crate::original_sampler::SamplerParams;
+use crate::{Error, Result, combine};
 use std::ffi::CStr;
-pub(crate) enum Arg { Address(u64), NullAddress, I32(i32), Params(SamplerParams) }
-pub(crate) struct Command { values: Vec<Arg>, null: u64, pointers: Vec<*mut std::ffi::c_void>, addresses: Vec<u64> }
-impl Command { pub(crate) fn new(values: Vec<Arg>) -> Self { Self { values, null: 0, pointers: Vec::new(), addresses: Vec::new() } } }
-#[cfg(all(feature="cuda-driver",any(target_os = "linux", target_os = "windows"),target_pointer_width="64"))]
+pub(crate) enum Arg {
+    Address(u64),
+    NullAddress,
+    I32(i32),
+    Params(SamplerParams),
+}
+pub(crate) struct Command {
+    values: Vec<Arg>,
+    null: u64,
+    pointers: Vec<*mut std::ffi::c_void>,
+    addresses: Vec<u64>,
+}
+impl Command {
+    pub(crate) fn new(values: Vec<Arg>) -> Self {
+        Self { values, null: 0, pointers: Vec::new(), addresses: Vec::new() }
+    }
+}
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod enabled {
-use super::*;
-use libc::{c_int,c_uint,c_void};
-type Destroy=unsafe extern "C" fn(*mut c_void)->c_int;
-type ModuleLoad=unsafe extern "C" fn(*mut *mut c_void,*const c_void)->c_int;
-type ModuleFunction=unsafe extern "C" fn(*mut *mut c_void,*mut c_void,*const libc::c_char)->c_int;
-type Launch=unsafe extern "C" fn(*mut c_void,c_uint,c_uint,c_uint,c_uint,c_uint,c_uint,c_uint,*mut c_void,*mut *mut c_void,*mut *mut c_void)->c_int;
-struct Library(*mut c_void);
-impl Library { fn open(name:&'static CStr)->Result<Self> {
-// SAFETY: fixed private library name and owned dlopen reference.
-let p=unsafe{libc::dlopen(name.as_ptr(),libc::RTLD_NOW|libc::RTLD_LOCAL)};
-if p.is_null(){Err(Error::LibraryUnavailable)}else{Ok(Self(p))} } }
-impl Drop for Library {fn drop(&mut self){ // SAFETY: actual owned dlopen handle.
-unsafe{libc::dlclose(self.0);} }}
-macro_rules! symbol {($l:ident,$s:literal,$t:ty)=>{{
-// SAFETY: exact fixed Linux CUDA symbol and signature.
-let p=unsafe{libc::dlsym($l.0,$s.as_ptr())}; if p.is_null(){return Err(Error::MissingSymbol($s.to_str().expect("fixed ABI")));}
-unsafe{std::mem::transmute::<*mut c_void,$t>(p)} }}; }
-fn check(op:&'static str,c:c_int)->Result<()> {if c==0{Ok(())}else{Err(Error::Driver{operation:op,code:c})}}
+    use super::*;
+    use libc::{c_int, c_uint, c_void};
+    type Destroy = unsafe extern "C" fn(*mut c_void) -> c_int;
+    type ModuleLoad = unsafe extern "C" fn(*mut *mut c_void, *const c_void) -> c_int;
+    type ModuleFunction = unsafe extern "C" fn(*mut *mut c_void, *mut c_void, *const libc::c_char) -> c_int;
+    type Launch = unsafe extern "C" fn(
+        *mut c_void,
+        c_uint,
+        c_uint,
+        c_uint,
+        c_uint,
+        c_uint,
+        c_uint,
+        c_uint,
+        *mut c_void,
+        *mut *mut c_void,
+        *mut *mut c_void,
+    ) -> c_int;
+    struct Library(*mut c_void);
+    impl Library {
+        fn open(name: &'static CStr) -> Result<Self> {
+            // SAFETY: fixed private library name and owned dlopen reference.
+            let p = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+            if p.is_null() { Err(Error::LibraryUnavailable) } else { Ok(Self(p)) }
+        }
+    }
+    impl Drop for Library {
+        fn drop(&mut self) {
+            // SAFETY: actual owned dlopen handle.
+            unsafe {
+                libc::dlclose(self.0);
+            }
+        }
+    }
+    macro_rules! symbol {
+        ($l:ident,$s:literal,$t:ty) => {{
+            // SAFETY: exact fixed Linux CUDA symbol and signature.
+            let p = unsafe { libc::dlsym($l.0, $s.as_ptr()) };
+            if p.is_null() {
+                return Err(Error::MissingSymbol($s.to_str().expect("fixed ABI")));
+            }
+            unsafe { std::mem::transmute::<*mut c_void, $t>(p) }
+        }};
+    }
+    fn check(op: &'static str, c: c_int) -> Result<()> {
+        if c == 0 { Ok(()) } else { Err(Error::Driver { operation: op, code: c }) }
+    }
     pub(crate) struct KernelModule {
         _library: Option<Library>,
         module: Option<usize>,
@@ -47,24 +90,17 @@ fn check(op:&'static str,c:c_int)->Result<()> {if c==0{Ok(())}else{Err(Error::Dr
                 module: None,
                 functions: Vec::new(),
             };
-            owner
-                .functions
-                .try_reserve_exact(entries.len())
-                .map_err(|_| Error::HostAllocation)?;
+            owner.functions.try_reserve_exact(entries.len()).map_err(|_| Error::HostAllocation)?;
             let result = (|| {
                 let mut m = std::ptr::null_mut(); // SAFETY: actual immutable pinned NUL PTX.
-                check("cuModuleLoadData", unsafe {
-                    load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast())
-                })?;
+                check("cuModuleLoadData", unsafe { load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
                 if m.is_null() {
                     return Err(Error::InvalidDriverValue("cuModuleLoadData"));
                 }
                 owner.module = Some(m as usize);
                 for entry in entries {
                     let mut f = std::ptr::null_mut(); // SAFETY: real module, static declared symbol.
-                    check("cuModuleGetFunction", unsafe {
-                        function(&mut f, m, entry.as_ptr())
-                    })?;
+                    check("cuModuleGetFunction", unsafe { function(&mut f, m, entry.as_ptr()) })?;
                     if f.is_null() {
                         return Err(Error::InvalidDriverValue("cuModuleGetFunction"));
                     }
@@ -88,17 +124,11 @@ fn check(op:&'static str,c:c_int)->Result<()> {if c==0{Ok(())}else{Err(Error::Dr
             if grid[0] == 0 || grid[1] == 0 || !matches!(block, 32 | 128 | 256 | 1024) || shared > 32768 {
                 return Err(Error::InvalidQwenShape);
             }
-            let function = *self
-                .functions
-                .get(index)
-                .ok_or(Error::UnsupportedQwenOperation)?;
+            let function = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
             args.pointers.clear();
-            args.pointers
-                .try_reserve_exact(args.values.len())
-                .map_err(|_| Error::HostAllocation)?;
+            args.pointers.try_reserve_exact(args.values.len()).map_err(|_| Error::HostAllocation)?;
             args.addresses.clear();
-            args.addresses.try_reserve_exact(args.values.len())
-                .map_err(|_| Error::HostAllocation)?;
+            args.addresses.try_reserve_exact(args.values.len()).map_err(|_| Error::HostAllocation)?;
             args.addresses.resize(args.values.len(), 0);
             for (index, arg) in args.values.iter_mut().enumerate() {
                 args.pointers.push(match arg {
@@ -107,7 +137,7 @@ fn check(op:&'static str,c:c_int)->Result<()> {if c==0{Ok(())}else{Err(Error::Dr
                         // the unspecified Rust representation of BufferHandle.
                         args.addresses[index] = *x;
                         (&mut args.addresses[index] as *mut u64).cast()
-                    },
+                    }
                     Arg::NullAddress => (&mut args.null as *mut u64).cast(),
                     Arg::I32(x) => (x as *mut i32).cast(),
                     Arg::Params(x) => (x as *mut SamplerParams).cast(),
@@ -156,13 +186,28 @@ fn check(op:&'static str,c:c_int)->Result<()> {if c==0{Ok(())}else{Err(Error::Dr
         }
     }
 }
-#[cfg(all(feature="cuda-driver",any(target_os = "linux", target_os = "windows"),target_pointer_width="64"))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use enabled::KernelModule;
-#[cfg(not(all(feature="cuda-driver",any(target_os = "linux", target_os = "windows"),target_pointer_width="64")))]
+#[cfg(not(all(
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+)))]
 pub(crate) struct KernelModule;
-#[cfg(not(all(feature="cuda-driver",any(target_os = "linux", target_os = "windows"),target_pointer_width="64")))]
+#[cfg(not(all(
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+)))]
 impl KernelModule {
-pub(crate) fn load(_: &'static[u8],_: &'static[&'static CStr])->Result<Self>{Err(Error::UnsupportedPlatform)}
-pub(crate) fn launch(&self,_:usize,_:[u32;2],_:u32,_:u32,args:&mut Command)->Result<()> {let _=(&args.values,&args.null,&args.pointers,&args.addresses);Err(Error::UnsupportedPlatform)}
-pub(crate) fn close(self)->Result<()> {Ok(())}
+    pub(crate) fn load(_: &'static [u8], _: &'static [&'static CStr]) -> Result<Self> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn launch(&self, _: usize, _: [u32; 2], _: u32, _: u32, args: &mut Command) -> Result<()> {
+        let _ = (&args.values, &args.null, &args.pointers, &args.addresses);
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn close(self) -> Result<()> {
+        Ok(())
+    }
 }

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn max_inflight_bounds_concurrent_reads() {
     struct Gauge {
@@ -26,17 +25,11 @@ fn max_inflight_bounds_concurrent_reads() {
     }
     let mut c = cfg(0, 20_000);
     c.max_inflight = 4;
-    let gauge = Arc::new(Gauge {
-        inner: Mem::new(table(0, 20_000, 90)),
-        now: AtomicU64::new(0),
-        peak: AtomicU64::new(0),
-    });
+    let gauge =
+        Arc::new(Gauge { inner: Mem::new(table(0, 20_000, 90)), now: AtomicU64::new(0), peak: AtomicU64::new(0) });
     let reader = PleReader::open(gauge.clone(), c.clone()).unwrap();
     let rows: Vec<u32> = (0..200).map(|i| i * 90).collect();
-    assert_eq!(
-        reader.read_rows(&rows).unwrap(),
-        oracle(&gauge.inner.bytes, &c, &rows)
-    );
+    assert_eq!(reader.read_rows(&rows).unwrap(), oracle(&gauge.inner.bytes, &c, &rows));
     let peak = gauge.peak.load(Ordering::SeqCst);
     assert!((1..=4).contains(&peak), "peak {peak}");
 }
@@ -52,26 +45,13 @@ fn keepalive_reads_a_table_page_when_idle_and_stops_after_the_window() {
     thread::sleep(Duration::from_millis(80));
     let s = reader.snapshot();
     assert!(s.keepalive_reads >= 3, "{}", s.keepalive_reads);
-    assert_eq!(
-        (s.reads, s.bytes, s.read_us.len()),
-        (base.reads, base.bytes, base.read_us.len())
-    );
+    assert_eq!((s.reads, s.bytes, s.read_us.len()), (base.reads, base.bytes, base.read_us.len()));
     let end = (c.table_offset + c.n_rows * 90) / PAGE as u64 * PAGE as u64 + PAGE as u64;
-    assert!(
-        src.log
-            .lock()
-            .unwrap()
-            .iter()
-            .all(|&(o, _)| o >= 8192 / PAGE as u64 * PAGE as u64 && o < end)
-    );
+    assert!(src.log.lock().unwrap().iter().all(|&(o, _)| o >= 8192 / PAGE as u64 * PAGE as u64 && o < end));
     thread::sleep(Duration::from_millis(200));
     let settled = reader.snapshot().keepalive_reads;
     thread::sleep(Duration::from_millis(60));
-    assert_eq!(
-        reader.snapshot().keepalive_reads,
-        settled,
-        "stopped after the window"
-    );
+    assert_eq!(reader.snapshot().keepalive_reads, settled, "stopped after the window");
     reader.read_rows(&[2]).unwrap(); // re-arms
     thread::sleep(Duration::from_millis(60));
     assert!(reader.snapshot().keepalive_reads > settled);
@@ -87,10 +67,7 @@ fn a_failing_keepalive_turns_itself_off_not_the_reader() {
     src.fail.store(true, Ordering::SeqCst);
     thread::sleep(Duration::from_millis(60));
     src.fail.store(false, Ordering::SeqCst);
-    assert_eq!(
-        reader.read_rows(&[2000]).unwrap(),
-        oracle(&src.bytes, &c, &[2000])
-    );
+    assert_eq!(reader.read_rows(&[2000]).unwrap(), oracle(&src.bytes, &c, &[2000]));
 }
 
 #[test]
@@ -114,15 +91,8 @@ fn works_on_a_real_file_with_positional_reads() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("table.bin");
     let bytes = table(777, 3000, 90);
-    std::fs::File::create(&path)
-        .unwrap()
-        .write_all(&bytes)
-        .unwrap();
-    let c = PleReaderConfig {
-        cache_rows: 32,
-        expected_len: Some(bytes.len() as u64),
-        ..cfg(777, 3000)
-    };
+    std::fs::File::create(&path).unwrap().write_all(&bytes).unwrap();
+    let c = PleReaderConfig { cache_rows: 32, expected_len: Some(bytes.len() as u64), ..cfg(777, 3000) };
     let reader = PleReader::open(Arc::new(File::open(&path).unwrap()), c.clone()).unwrap();
     let rows: Vec<u32> = (0..3100).step_by(37).collect();
     assert_eq!(reader.read_rows(&rows).unwrap(), oracle(&bytes, &c, &rows));
@@ -155,11 +125,7 @@ fn property_random_requests_always_equal_the_oracle() {
                 })
                 .collect();
             let ticket = reader.issue(&rows);
-            assert_eq!(
-                reader.collect(ticket).unwrap(),
-                oracle(&bytes, &c, &rows),
-                "case {case}"
-            );
+            assert_eq!(reader.collect(ticket).unwrap(), oracle(&bytes, &c, &rows), "case {case}");
         }
     }
 }
@@ -179,13 +145,8 @@ fn concurrent_callers_get_their_own_rows() {
             thread::spawn(move || {
                 let mut rng = 77 + t;
                 for _ in 0..40 {
-                    let rows: Vec<u32> = (0..16)
-                        .map(|_| (xorshift(&mut rng) % 5100) as u32)
-                        .collect();
-                    assert_eq!(
-                        reader.read_rows(&rows).unwrap(),
-                        oracle(&src.bytes, &c, &rows)
-                    );
+                    let rows: Vec<u32> = (0..16).map(|_| (xorshift(&mut rng) % 5100) as u32).collect();
+                    assert_eq!(reader.read_rows(&rows).unwrap(), oracle(&src.bytes, &c, &rows));
                 }
             })
         })

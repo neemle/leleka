@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn swiglu_model_matches_silu_times_up_and_flags_nonfinite() {
     let gate = [0.0f32, 1.0, -1.0, 2.5, -30.0, 8.0];
@@ -13,22 +12,13 @@ fn swiglu_model_matches_silu_times_up_and_flags_nonfinite() {
     for ((a, g), u) in act.iter().zip(gate).zip(up) {
         let silu = f64::from(g) / (1.0 + (-f64::from(g)).exp());
         let want = silu * f64::from(u);
-        assert!(
-            (f64::from(*a) - want).abs() <= want.abs() * 1e-6 + 1e-30,
-            "{g} {u}"
-        );
+        assert!((f64::from(*a) - want).abs() <= want.abs() * 1e-6 + 1e-30, "{g} {u}");
     }
     assert_eq!(act[0], 0.0); // silu(0) = 0
     let mut one = [0f32];
-    assert_eq!(
-        kernel_swiglu(&[f32::NAN], &[1.0], &mut one),
-        STATUS_NONFINITE_OUTPUT
-    );
+    assert_eq!(kernel_swiglu(&[f32::NAN], &[1.0], &mut one), STATUS_NONFINITE_OUTPUT);
     assert_eq!(kernel_swiglu(&[], &[], &mut one), STATUS_BAD_ARGUMENT);
-    assert_eq!(
-        kernel_swiglu(&[1.0], &[1.0, 2.0], &mut one),
-        STATUS_BAD_ARGUMENT
-    );
+    assert_eq!(kernel_swiglu(&[1.0], &[1.0, 2.0], &mut one), STATUS_BAD_ARGUMENT);
 }
 
 #[test]
@@ -87,9 +77,7 @@ fn windows_beyond_four_gib_elements_use_exact_u64_addressing() {
                 let packet = stage_window(&v, &plan).unwrap();
                 let mut out = vec![f32::from_bits(0xdead_beef); count as usize];
                 assert_eq!(kernel_decode(&plan.params, &packet, &mut out), 0, "L{level}");
-                let want: Vec<f32> = (start..start + count)
-                    .map(|e| direct_element(&v, level, e))
-                    .collect();
+                let want: Vec<f32> = (start..start + count).map(|e| direct_element(&v, level, e)).collect();
                 assert_bits_eq(&out, &want, &format!("L{level} expert {expert} {start}+{count}"));
             }
         }

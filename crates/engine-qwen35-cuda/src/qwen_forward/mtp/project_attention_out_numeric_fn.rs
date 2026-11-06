@@ -21,11 +21,7 @@ pub(in super::super) fn project_attention_out_numeric(
                 weights,
                 activation,
                 &mut y,
-                ProjectionSpec {
-                    rows: ROWS,
-                    columns: COLUMNS,
-                    kind: ProjectionKind::Dense(DenseFormat::Q8_0),
-                },
+                ProjectionSpec { rows: ROWS, columns: COLUMNS, kind: ProjectionKind::Dense(DenseFormat::Q8_0) },
             )
             .map_err(driver_error)?;
         download(&y, ROWS)

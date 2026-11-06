@@ -38,16 +38,8 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             }
         }
         let groups = self.counts.len().div_ceil(16);
-        let mut ring = copy_ring::Ring::new(
-            self.workspace.context,
-            read,
-            layer,
-            schedule,
-            bank,
-            formats,
-            sources,
-            groups,
-        )?;
+        let mut ring =
+            copy_ring::Ring::new(self.workspace.context, read, layer, schedule, bank, formats, sources, groups)?;
         let operation = (|| {
             // The actual carved ring size determines the literal STAGE-1 lookahead.
             let stages = read.lease().copy_ring_slots()?;
@@ -87,22 +79,10 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
                         ffi::MmqResidentArguments::zero(h, 1024),
                     ))?;
                 }
-                self.enqueue_ring_project(
-                    &mut ring,
-                    formats[0],
-                    WG,
-                    XQ,
-                    GU,
-                    false,
-                    self.width(formats[0])?,
-                )?;
+                self.enqueue_ring_project(&mut ring, formats[0], WG, XQ, GU, false, self.width(formats[0])?)?;
                 let b = self.bank()?;
-                let gu_source = self.handle(
-                    GU,
-                    self.bounds[self.next] as usize * 1280 * 4,
-                    nr as usize * 1280 * 4,
-                    4,
-                )?;
+                let gu_source =
+                    self.handle(GU, self.bounds[self.next] as usize * 1280 * 4, nr as usize * 1280 * 4, 4)?;
                 let gu_flag = ring.flag(group, 0)?;
                 ring.enqueue(Command::Helper(
                     b.gu_finite.ok_or(Error::ContextPoisoned)?,
@@ -142,23 +122,9 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
                 ring.enqueue(Command::Helper(
                     self.workspace.kernel(1)?,
                     (ql.packed / 4) as u32,
-                    ffi::MmqResidentArguments::finite(
-                        q,
-                        q_flag,
-                        1,
-                        (ql.payload / 144) as u32,
-                        (128 * 144) as u32,
-                    ),
+                    ffi::MmqResidentArguments::finite(q, q_flag, 1, (ql.payload / 144) as u32, (128 * 144) as u32),
                 ))?;
-                self.enqueue_ring_project(
-                    &mut ring,
-                    formats[2],
-                    WD,
-                    HQ,
-                    D,
-                    true,
-                    self.width(formats[2])?,
-                )?;
+                self.enqueue_ring_project(&mut ring, formats[2], WD, HQ, D, true, self.width(formats[2])?)?;
                 let d = self.handle(D, 0, nr as usize * 2560 * 4, 4)?;
                 let d_flag = ring.flag(group, 3)?;
                 ring.enqueue(Command::Helper(
@@ -231,10 +197,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let tokens = if down { nr } else { self.total };
         let l = layout(format, rows, tokens, width)?;
         let fi = format_index(format)?;
-        let ti = WIDTHS
-            .iter()
-            .position(|j| *j == width)
-            .ok_or(Error::UnsupportedProjection)?;
+        let ti = WIDTHS.iter().position(|j| *j == width).ok_or(Error::UnsupportedProjection)?;
         let f = b.functions[fi][ti].ok_or(Error::UnsupportedProjection)?;
         let fix = b.fixups[fi][ti].ok_or(Error::UnsupportedProjection)?;
         let maxr = self.counts[self.next..self.next + self.staged]
@@ -243,22 +206,12 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             .max()
             .ok_or(Error::InvalidProjectionShape)?;
         let ntx = maxr.div_ceil(width);
-        let tiles = (rows / 128)
-            .checked_mul(ntx)
-            .and_then(|n| n.checked_mul(experts))
-            .ok_or(Error::InvalidProjectionShape)?;
-        if tiles
-            .checked_mul(l.columns / l.qk)
-            .is_none_or(|n| n >= 1 << 30)
-        {
+        let tiles =
+            (rows / 128).checked_mul(ntx).and_then(|n| n.checked_mul(experts)).ok_or(Error::InvalidProjectionShape)?;
+        if tiles.checked_mul(l.columns / l.qk).is_none_or(|n| n >= 1 << 30) {
             return Err(Error::InvalidProjectionShape);
         }
-        let sms = self
-            .workspace
-            .experiment
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .sms;
+        let sms = self.workspace.experiment.as_ref().ok_or(Error::ContextPoisoned)?.sms;
         let efficiency = 100 * tiles / (sms * tiles.div_ceil(sms));
         let grid = if efficiency >= 90 || crate::arch_ptx::stream_k_off() { tiles } else { sms };
         let needs_fix = !tiles.is_multiple_of(grid);
@@ -266,32 +219,21 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let ph = self.handle(packed, 0, l.packed, 16)?;
         let oh = self.handle(out, 0, l.output, 4)?;
         let ids = self.handle(IDENTITY, 0, tokens as usize * 4, 4)?;
-        let offset = if down {
-            self.counts.len() + 1 + (self.next / 16) * 17
-        } else {
-            self.next
-        };
+        let offset = if down { self.counts.len() + 1 + (self.next / 16) * 17 } else { self.next };
         let bounds = self.handle(BOUNDS, offset * 4, (experts as usize + 1) * 4, 4)?;
-        let tmp = if needs_fix {
-            Some(self.handle(TMP, 0, grid as usize * width as usize * 128 * 4, 4)?)
-        } else {
-            None
-        };
+        let tmp =
+            if needs_fix { Some(self.handle(TMP, 0, grid as usize * width as usize * 128 * 4, 4)?) } else { None };
         ring.enqueue(Command::Project(
             f,
             l,
             grid,
-            ffi::MmqArguments::original_group(
-                wh, ph, ids, bounds, oh, tmp, l, experts, maxr, width,
-            ),
+            ffi::MmqArguments::original_group(wh, ph, ids, bounds, oh, tmp, l, experts, maxr, width),
         ))?;
         if let Some(tmp) = tmp {
             ring.enqueue(Command::Fixup(
                 fix,
                 grid,
-                ffi::MmqFixupArguments::original_group(
-                    ids, bounds, oh, tmp, l, experts, maxr, width,
-                ),
+                ffi::MmqFixupArguments::original_group(ids, bounds, oh, tmp, l, experts, maxr, width),
             ))?;
         }
         Ok(())

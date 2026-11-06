@@ -17,7 +17,12 @@ fn a_graph_out_of_memory_names_the_widest_window_worth_recording() {
     assert_eq!(window_cap_after(&D::GraphOutOfMemory { window: 0 }, 2), None);
     assert_eq!(window_cap_after(&D::GraphOutOfMemory { window: 9 }, 4), Some(3));
     // every other failure, including a plain out-of-memory the driver did not classify, is not retried
-    for other in [D::HostAllocation, D::ContextPoisoned, D::InvalidQwenShape, D::Driver { operation: "cuGraphInstantiateWithFlags", code: 2 }] {
+    for other in [
+        D::HostAllocation,
+        D::ContextPoisoned,
+        D::InvalidQwenShape,
+        D::Driver { operation: "cuGraphInstantiateWithFlags", code: 2 },
+    ] {
         assert_eq!(window_cap_after(&other, 8), None, "{other:?}");
     }
     assert!(ServeFailure::from(D::GraphOutOfMemory { window: 6 }).describe().contains("T=6"));
@@ -45,7 +50,14 @@ fn the_assembly_is_repeated_with_narrower_windows_until_one_fits() {
     assert_eq!(notes, [(8, 6), (6, 5)]);
     // it fits at once: one attempt, nothing noted
     let mut calls = 0;
-    let (used, outcome) = assemble_with_window_fallback::<_, &str>(8, |t| { calls += 1; Ok(t) }, |_, _| panic!("no retry"));
+    let (used, outcome) = assemble_with_window_fallback::<_, &str>(
+        8,
+        |t| {
+            calls += 1;
+            Ok(t)
+        },
+        |_, _| panic!("no retry"),
+    );
     assert_eq!((used, outcome, calls), (8, Ok(8), 1));
 }
 
@@ -60,10 +72,18 @@ fn the_fallback_stops_at_the_floor_on_any_other_failure_and_never_loops() {
     assert_eq!((used, outcome), (2, Err("oom at 2".to_string())));
     // a failure that is not an out-of-memory is returned at once, with no retry
     let mut calls = 0;
-    let (used, outcome) = assemble_with_window_fallback::<(), _>(8, |_| { calls += 1; Err(("broken", None)) }, |_, _| panic!("no retry"));
+    let (used, outcome) = assemble_with_window_fallback::<(), _>(
+        8,
+        |_| {
+            calls += 1;
+            Err(("broken", None))
+        },
+        |_, _| panic!("no retry"),
+    );
     assert_eq!((used, outcome, calls), (8, Err("broken"), 1));
     // a cap that does not narrow the window (a bug somewhere) is not followed
-    let (used, outcome) = assemble_with_window_fallback::<(), _>(4, |_| Err(("same", Some(4))), |_, _| panic!("no retry"));
+    let (used, outcome) =
+        assemble_with_window_fallback::<(), _>(4, |_| Err(("same", Some(4))), |_, _| panic!("no retry"));
     assert_eq!((used, outcome), (4, Err("same")));
 }
 

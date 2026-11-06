@@ -43,7 +43,10 @@ fn mmvq_follows_the_native_head_dispatch() {
     // not exact: the upstream layout
     let up = NativeHeadDispatch { multi_exact: false, old_iq: false };
     assert_eq!(plan_mmvq(&q8, 1, 2, 2560, 640, 3, up).unwrap().entry, "head_n8_t3_upstream");
-    assert_eq!(plan_mmvq(&NativeWeight { ty: 99, data: 0 }, 1, 2, 2560, 64, 1, d).unwrap_err(), Error::UnsupportedQwenOperation);
+    assert_eq!(
+        plan_mmvq(&NativeWeight { ty: 99, data: 0 }, 1, 2, 2560, 64, 1, d).unwrap_err(),
+        Error::UnsupportedQwenOperation
+    );
     assert_eq!(plan_mmvq(&q8, 1, 2, 2560, 0, 1, d).unwrap_err(), Error::InvalidQwenShape);
 }
 
@@ -102,7 +105,10 @@ fn window_quantize_reads_the_groups_rows_and_writes_the_start_of_xq() {
     let l = plan_window_quantize(&m, &geo, QuantSource::Mixed, rows(2, 5)).unwrap();
     assert_eq!(l.entry, "head_quant");
     assert_eq!(l.grid, [(3 * 2560usize).div_ceil(256) as u32, 1, 1]);
-    assert_eq!(l.args, vec![A::P(0x4000_0000 + off("mixed") + 2 * 2560 * 4), A::P(0x4000_0000 + off("xq")), A::I32(7680)]);
+    assert_eq!(
+        l.args,
+        vec![A::P(0x4000_0000 + off("mixed") + 2 * 2560 * 4), A::P(0x4000_0000 + off("xq")), A::I32(7680)]
+    );
     // GDN y rows are 48 heads x 128, QSA attn32 rows 24 x 256: both 6144 wide
     let y = plan_window_quantize(&m, &geo, QuantSource::GdnY, rows(0, 8)).unwrap();
     assert_eq!(y.args, vec![A::P(0x4000_0000 + off("y")), A::P(0x4000_0000 + off("xq")), A::I32(8 * 6144)]);
@@ -127,7 +133,13 @@ fn window_mmvq_addresses_follow_the_original_output_banks() {
     assert_eq!((qkv.entry, qkv.grid, qkv.block), ("head_n8_t2_large", [10240, 1, 1], [32, 4, 1]));
     assert_eq!(
         qkv.args,
-        vec![A::P(0xAA00), A::P(0x4000_0000 + off("xq")), A::P(0x4000_0000 + off("qkv_L") + (3 * 8 + 3) as u64 * 10240 * 4), A::I32(2560), A::I32(10240)]
+        vec![
+            A::P(0xAA00),
+            A::P(0x4000_0000 + off("xq")),
+            A::P(0x4000_0000 + off("qkv_L") + (3 * 8 + 3) as u64 * 10240 * 4),
+            A::I32(2560),
+            A::I32(10240)
+        ]
     );
     let gate = plan_window_mmvq(&m, &geo, 0, Projection::GdnGate, &w, rows(0, 1), d).unwrap();
     assert_eq!((gate.entry, gate.grid), ("head_n8_s0", [6144, 1, 1]));

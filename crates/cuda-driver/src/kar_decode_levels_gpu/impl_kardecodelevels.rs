@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'c> KarDecodeLevels<'c> {
     /// Load (once) and return the cached program. Fails closed with
     /// `Unpinned` while the PTX pin is zero.
@@ -27,22 +26,11 @@ impl<'c> KarDecodeLevels<'c> {
             return Err(Error::ContextMismatch.into());
         }
         let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
-        if bytes == 0
-            || if exact {
-                buffer.bytes != bytes
-            } else {
-                buffer.bytes < bytes
-            }
-        {
-            return Err(KarDecodeError::Invalid(
-                "KAR buffer is smaller than (or differs from) the geometry requires",
-            ));
+        if bytes == 0 || if exact { buffer.bytes != bytes } else { buffer.bytes < bytes } {
+            return Err(KarDecodeError::Invalid("KAR buffer is smaller than (or differs from) the geometry requires"));
         }
         handle.validate_projection_extent(buffer.bytes, 16)?;
-        Ok(Admitted {
-            handle,
-            bytes: buffer.bytes,
-        })
+        Ok(Admitted { handle, bytes: buffer.bytes })
     }
 
     pub(super) fn disjoint(buffers: &[&Admitted]) -> Result<()> {
@@ -68,26 +56,18 @@ impl<'c> KarDecodeLevels<'c> {
         let guard = context.enter()?;
         let mut launch = Ok(());
         for (function, grid, block, arguments) in &mut launches {
-            launch = context
-                .driver
-                .api
-                .launch_kar_levels(*function, *grid, *block, arguments);
+            launch = context.driver.api.launch_kar_levels(*function, *grid, *block, arguments);
             if launch.is_err() {
                 break;
             }
         }
         // Single drain; on sync/restore uncertainty the context is poisoned and
         // the argument tables are forgotten (leaked), not freed.
-        context
-            .complete_launch(launch, launches, guard)
-            .map_err(Into::into)
+        context.complete_launch(launch, launches, guard).map_err(Into::into)
     }
 
     pub(super) fn arguments(pointers: &[&Admitted], scalars: &[u32]) -> Result<ffi::KarLevelsArgs> {
-        let mut all: Vec<ffi::KarArgument> = pointers
-            .iter()
-            .map(|p| ffi::KarArgument::Pointer(p.handle))
-            .collect();
+        let mut all: Vec<ffi::KarArgument> = pointers.iter().map(|p| ffi::KarArgument::Pointer(p.handle)).collect();
         all.extend(scalars.iter().copied().map(ffi::KarArgument::Scalar));
         Ok(ffi::KarLevelsArgs::new(&all)?)
     }
@@ -160,9 +140,7 @@ impl<'c> KarDecodeLevels<'c> {
         decode.validate()?;
         multiply.validate()?;
         if u64::from(decode.count) != u64::from(multiply.columns) * u64::from(multiply.rows) {
-            return Err(KarDecodeError::Invalid(
-                "KAR decode window is not exactly columns * rows weights",
-            ));
+            return Err(KarDecodeError::Invalid("KAR decode window is not exactly columns * rows weights"));
         }
         let packet = self.admit(packet, decode.packet_len(), false)?;
         let weights = self.admit(weights, multiply.weights_len(), false)?;
@@ -198,9 +176,7 @@ impl<'c> KarDecodeLevels<'c> {
     pub fn decode_to_host(&self, geometry: &DecodeGeometry, packet: &[u8]) -> Result<Vec<f32>> {
         geometry.validate()?;
         if packet.len() != geometry.packet_len() {
-            return Err(KarDecodeError::Invalid(
-                "KAR packet byte length differs from the geometry",
-            ));
+            return Err(KarDecodeError::Invalid("KAR packet byte length differs from the geometry"));
         }
         let context = self.context;
         let mut packet_buffer = context.allocate(geometry.packet_len())?;
@@ -208,12 +184,7 @@ impl<'c> KarDecodeLevels<'c> {
         let mut status_buffer = context.allocate(STATUS_BYTES)?;
         packet_buffer.copy_from(packet)?;
         status_buffer.copy_from(&[0; STATUS_BYTES])?;
-        self.decode(
-            &packet_buffer,
-            &mut output_buffer,
-            &mut status_buffer,
-            geometry,
-        )?;
+        self.decode(&packet_buffer, &mut output_buffer, &mut status_buffer, geometry)?;
         let flags = self.read_status(&status_buffer)?;
         let bytes = download(&output_buffer, geometry.output_len())?;
         release_all([packet_buffer, output_buffer, status_buffer])?;
@@ -236,9 +207,7 @@ impl<'c> KarDecodeLevels<'c> {
             || input.len() * 4 != multiply.input_len()
             || input.iter().any(|v| !v.is_finite())
         {
-            return Err(KarDecodeError::Invalid(
-                "KAR packet or finite input length differs from the geometry",
-            ));
+            return Err(KarDecodeError::Invalid("KAR packet or finite input length differs from the geometry"));
         }
         let context = self.context;
         let mut packet_buffer = context.allocate(decode.packet_len())?;
@@ -260,13 +229,7 @@ impl<'c> KarDecodeLevels<'c> {
         )?;
         let flags = self.read_status(&status_buffer)?;
         let bytes = download(&output_buffer, multiply.output_len())?;
-        release_all([
-            packet_buffer,
-            weights,
-            input_buffer,
-            output_buffer,
-            status_buffer,
-        ])?;
+        release_all([packet_buffer, weights, input_buffer, output_buffer, status_buffer])?;
         check_status(flags)?;
         finite_f32(&bytes)
     }
@@ -283,31 +246,21 @@ impl<'c> KarDecodeLevels<'c> {
         down: &KarMatrix<'_>,
         input: &[f32],
     ) -> Result<Vec<f32>> {
-        let ExpertShape { hidden, ff } =
-            ExpertShape::from_matrices(&gate.shape, &up.shape, &down.shape)?;
+        let ExpertShape { hidden, ff } = ExpertShape::from_matrices(&gate.shape, &up.shape, &down.shape)?;
         for matrix in [gate, up, down] {
             matrix.geometry.validate()?;
             matrix.shape.validate()?;
             if matrix.packet.len() != matrix.geometry.packet_len()
-                || u64::from(matrix.geometry.count)
-                    != u64::from(matrix.shape.columns) * u64::from(matrix.shape.rows)
+                || u64::from(matrix.geometry.count) != u64::from(matrix.shape.columns) * u64::from(matrix.shape.rows)
             {
-                return Err(KarDecodeError::Invalid(
-                    "KAR expert packet or window differs from its matrix shape",
-                ));
+                return Err(KarDecodeError::Invalid("KAR expert packet or window differs from its matrix shape"));
             }
         }
         if input.len() != hidden as usize || input.iter().any(|v| !v.is_finite()) {
-            return Err(KarDecodeError::Invalid(
-                "KAR expert input must be exactly `hidden` finite values",
-            ));
+            return Err(KarDecodeError::Invalid("KAR expert input must be exactly `hidden` finite values"));
         }
         let context = self.context;
-        let weights_bytes = [gate, up, down]
-            .iter()
-            .map(|m| m.shape.weights_len())
-            .max()
-            .unwrap_or(0);
+        let weights_bytes = [gate, up, down].iter().map(|m| m.shape.weights_len()).max().unwrap_or(0);
         let (hidden_bytes, ff_bytes) = (hidden as usize * 4, ff as usize * 4);
         let mut packets = [
             context.allocate(gate.geometry.packet_len())?,

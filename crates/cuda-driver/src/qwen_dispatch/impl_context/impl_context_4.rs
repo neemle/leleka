@@ -3,17 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl Context<'_> {
-
     /// Closed QSA block topk; unqualified assets refuse before mutation.
-    pub fn qsa_block_topk(
-        &self,
-        scores: &DeviceBuffer<'_>,
-        ids: &mut DeviceBuffer<'_>,
-        position: u32,
-    ) -> Result<()> {
+    pub fn qsa_block_topk(&self, scores: &DeviceBuffer<'_>, ids: &mut DeviceBuffer<'_>, position: u32) -> Result<()> {
         self.qsa_call(Operation::QsaBlockTopk, &[scores, ids], position)
     }
 
@@ -26,11 +18,7 @@ impl Context<'_> {
         output: &mut DeviceBuffer<'_>,
         width: u32,
     ) -> Result<()> {
-        self.qsa_call(
-            Operation::QsaAttend,
-            &[query, packed_key, packed_value, output],
-            width,
-        )
+        self.qsa_call(Operation::QsaAttend, &[query, packed_key, packed_value, output], width)
     }
 
     /// Closed QSA gate f32; unqualified assets refuse before mutation.
@@ -60,12 +48,7 @@ impl Context<'_> {
         weights: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::MoeSharedScalar,
-            &[input, weights, output],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::MoeSharedScalar, &[input, weights, output], 0.0, false)
     }
 
     /// Scale one shared 2560-value vector by its completed scalar gate.
@@ -75,12 +58,7 @@ impl Context<'_> {
         scalar: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::MoeSharedScale,
-            &[input, scalar, output],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::MoeSharedScale, &[input, scalar, output], 0.0, false)
     }
 
     /// Original ordered DOUBLE reduction of ten routed outputs plus shared.
@@ -92,12 +70,7 @@ impl Context<'_> {
         shared: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::MoeCombine,
-            &[parts, weights, shared, output],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::MoeCombine, &[parts, weights, shared, output], 0.0, false)
     }
 
     /// Fixed PLE value projection: BF16-rounded activation, source double sum.
@@ -107,12 +80,7 @@ impl Context<'_> {
         weights: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::PleValue,
-            &[embedding, weights, output],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::PleValue, &[embedding, weights, output], 0.0, false)
     }
 
     /// Complete fixed PLE Value projection; forty CTAs preserve each serial row sum.
@@ -122,12 +90,7 @@ impl Context<'_> {
         weights: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::PleValueFull,
-            &[embedding, weights, output],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::PleValueFull, &[embedding, weights, output], 0.0, false)
     }
 
     /// Four PLE streams with the source's ordinary CUDA normalization profile.
@@ -167,12 +130,7 @@ impl Context<'_> {
         output: &mut DeviceBuffer<'_>,
         next: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::PleConv,
-            &[prior, normalized, weights, output, next],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::PleConv, &[prior, normalized, weights, output, next], 0.0, false)
     }
 
     pub fn ple_residual_f32(
@@ -182,12 +140,7 @@ impl Context<'_> {
         convolution: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::PleResidual,
-            &[residual, gated, convolution, output],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::PleResidual, &[residual, gated, convolution, output], 0.0, false)
     }
 
     /// Fixed decomposed GDN convolution over10240 channels and three prior taps.
@@ -200,27 +153,13 @@ impl Context<'_> {
         raw: &mut DeviceBuffer<'_>,
         h: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::GdnConv,
-            &[history, input, weights, next_history, raw, h],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::GdnConv, &[history, input, weights, next_history, raw, h], 0.0, false)
     }
     /// Normalizes32 Q/K rows. Only the first4096 F32 values are written.
-    pub fn gdn_qk_l2_f32(
-        &self,
-        h: &DeviceBuffer<'_>,
-        normalized: &mut DeviceBuffer<'_>,
-        epsilon: f32,
-    ) -> Result<()> {
+    pub fn gdn_qk_l2_f32(&self, h: &DeviceBuffer<'_>, normalized: &mut DeviceBuffer<'_>, epsilon: f32) -> Result<()> {
         self.qwen_call(Operation::GdnQk, &[h, normalized], epsilon, false)
     }
-    pub fn gdn_beta_sigmoid_f32(
-        &self,
-        beta: &DeviceBuffer<'_>,
-        output: &mut DeviceBuffer<'_>,
-    ) -> Result<()> {
+    pub fn gdn_beta_sigmoid_f32(&self, beta: &DeviceBuffer<'_>, output: &mut DeviceBuffer<'_>) -> Result<()> {
         self.qwen_call(Operation::GdnBeta, &[beta, output], 0.0, false)
     }
     pub fn gdn_gate_softplus_f32(
@@ -245,11 +184,6 @@ impl Context<'_> {
         next_state: &mut DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(
-            Operation::GdnStep,
-            &[state, q, k, v, gate, beta, next_state, output],
-            0.0,
-            false,
-        )
+        self.qwen_call(Operation::GdnStep, &[state, q, k, v, gate, beta, next_state, output], 0.0, false)
     }
 }

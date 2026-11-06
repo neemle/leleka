@@ -3,12 +3,11 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn sealed_assets_match_their_pins_and_export_every_entry() {
     use crate::sealed_ptx::test_support::{
-        assert_nvcc_13_2_86, assert_real_sm120_ptx, one_byte_corrupted, one_byte_longer, one_byte_shorter, with_embedded_nul,
-        without_terminator,
+        assert_nvcc_13_2_86, assert_real_sm120_ptx, one_byte_corrupted, one_byte_longer, one_byte_shorter,
+        with_embedded_nul, without_terminator,
     };
     for program in Program::ALL {
         // Sealed with nvcc 13.2.86 on 2026-10-15; this checks structure and the pin only (no numerical claim,
@@ -33,34 +32,15 @@ fn sealed_assets_match_their_pins_and_export_every_entry() {
         let mut wrong_digest = *pin;
         wrong_digest.ptx_sha256[0] ^= 1;
         assert_eq!(admit_ptx(program, ptx, &wrong_digest), refuse);
-        for zeroed in [
-            PtxPin { source_sha256: [0; 32], ..*pin },
-            PtxPin { ptx_sha256: [0; 32], ..*pin },
-        ] {
+        for zeroed in [PtxPin { source_sha256: [0; 32], ..*pin }, PtxPin { ptx_sha256: [0; 32], ..*pin }] {
             assert_eq!(admit_ptx(program, ptx, &zeroed), refuse);
         }
     }
     // a matching pin admits; any difference refuses
     static GOOD: &[u8] = b".version 8.7\n.target sm_120\n\0";
-    let pin = PtxPin {
-        source_sha256: [1; 32],
-        ptx_sha256: qwen_ffi::sha256(&GOOD[..GOOD.len() - 1]),
-    };
+    let pin = PtxPin { source_sha256: [1; 32], ptx_sha256: qwen_ffi::sha256(&GOOD[..GOOD.len() - 1]) };
     assert_eq!(admit_ptx(Program::DevicePoison, GOOD, &pin), Ok(()));
-    let wrong = PtxPin {
-        ptx_sha256: [2; 32],
-        ..pin
-    };
+    let wrong = PtxPin { ptx_sha256: [2; 32], ..pin };
     assert!(admit_ptx(Program::DevicePoison, GOOD, &wrong).is_err());
-    assert!(
-        admit_ptx(
-            Program::DevicePoison,
-            GOOD,
-            &PtxPin {
-                source_sha256: [0; 32],
-                ..pin
-            }
-        )
-        .is_err()
-    );
+    assert!(admit_ptx(Program::DevicePoison, GOOD, &PtxPin { source_sha256: [0; 32], ..pin }).is_err());
 }

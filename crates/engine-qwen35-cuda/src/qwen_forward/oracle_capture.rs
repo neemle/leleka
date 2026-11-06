@@ -32,20 +32,10 @@ fn error(_: impl std::fmt::Debug) -> Error {
     Error::InputAllocation
 }
 fn with<T>(f: impl FnOnce(&mut Capture) -> Result<T>) -> Result<T> {
-    ACTIVE.with(|cell| {
-        f(cell
-            .try_borrow_mut()
-            .map_err(error)?
-            .as_mut()
-            .ok_or(Error::IdentityMismatch)?)
-    })
+    ACTIVE.with(|cell| f(cell.try_borrow_mut().map_err(error)?.as_mut().ok_or(Error::IdentityMismatch)?))
 }
 fn write(c: &mut Capture, name: &str, bytes: &[u8]) -> Result<()> {
-    if bytes.len() > OUTPUT_CAP
-        || c.emitted
-            .checked_add(bytes.len())
-            .is_none_or(|x| x > OUTPUT_CAP)
-    {
+    if bytes.len() > OUTPUT_CAP || c.emitted.checked_add(bytes.len()).is_none_or(|x| x > OUTPUT_CAP) {
         return Err(Error::InvalidDimension);
     }
     let mut options = OpenOptions::new();
@@ -73,13 +63,7 @@ pub(super) fn initialize(directory: PathBuf) -> Result<()> {
         if active.is_some() {
             return Err(Error::IdentityMismatch);
         }
-        *active = Some(Capture {
-            directory,
-            position: 0,
-            layer: -1,
-            emitted: 0,
-            descriptors: BTreeMap::new(),
-        });
+        *active = Some(Capture { directory, position: 0, layer: -1, emitted: 0, descriptors: BTreeMap::new() });
         Ok(())
     })
 }
@@ -100,9 +84,7 @@ pub(super) fn enabled() -> bool {
     ACTIVE.with(|cell| cell.borrow().is_some())
 }
 fn f32_bytes(values: &[f32]) -> Result<Vec<u8>> {
-    if values.len().checked_mul(4).is_none_or(|n| n > OUTPUT_CAP)
-        || values.iter().any(|v| !v.is_finite())
-    {
+    if values.len().checked_mul(4).is_none_or(|n| n > OUTPUT_CAP) || values.iter().any(|v| !v.is_finite()) {
         return Err(Error::NonFinite);
     }
     let mut bytes = Vec::new();
@@ -118,17 +100,10 @@ pub(super) fn stage_f32(layer: i32, role: &'static str, values: &[f32]) -> Resul
         return Err(Error::InvalidDimension);
     }
     with(|c| {
-        if !(-1..48).contains(&layer)
-            || c.descriptors.len() >= 1024
-            || c.descriptors.contains_key(&(layer, role))
-        {
+        if !(-1..48).contains(&layer) || c.descriptors.len() >= 1024 || c.descriptors.contains_key(&(layer, role)) {
             return Err(Error::IdentityMismatch);
         }
-        write(
-            c,
-            &format!("p{}.layer{layer}.{role}.f32", c.position),
-            &bytes,
-        )?;
+        write(c, &format!("p{}.layer{layer}.{role}.f32", c.position), &bytes)?;
         c.descriptors.insert((layer, role), (1, bytes.len()));
         Ok(())
     })
@@ -143,11 +118,7 @@ pub(super) fn stage_i32(layer: i32, role: &'static str, values: &[i32]) -> Resul
         if c.descriptors.contains_key(&(layer, role)) {
             return Err(Error::IdentityMismatch);
         }
-        write(
-            c,
-            &format!("p{}.layer{layer}.{role}.i32", c.position),
-            &bytes,
-        )?;
+        write(c, &format!("p{}.layer{layer}.{role}.i32", c.position), &bytes)?;
         c.descriptors.insert((layer, role), (2, bytes.len()));
         Ok(())
     })
@@ -259,13 +230,7 @@ pub(crate) fn check_on_loaded(
         finish_position()?;
     }
     output.test_reset_replay_record(false)?;
-    with(|c| {
-        write(
-            c,
-            "CAPTURE-COMPLETE.txt",
-            b"candidate_capture_complete=2\ncomparison_performed=false\n",
-        )
-    })?;
+    with(|c| write(c, "CAPTURE-COMPLETE.txt", b"candidate_capture_complete=2\ncomparison_performed=false\n"))?;
     ACTIVE.with(|cell| {
         cell.borrow_mut().take();
     });
@@ -298,16 +263,10 @@ fn pinned_candidate_full_forward_capture_two_public_tokens() {
     .expect("shard1");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact");
     let binding = if let Some(fd) = std::env::var_os("LELEKA_STRA169_KAR_FD") {
-        let fd = fd
-            .to_str()
-            .expect("fd utf8")
-            .parse::<u32>()
-            .expect("operator fd");
-        let source =
-            crate::backend::InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE"))
-                .expect("sealed source");
-        ModelBinding::from_artifact_with_inherited_kar_ple(artifact, &source)
-            .expect("sealed pinned KAR")
+        let fd = fd.to_str().expect("fd utf8").parse::<u32>().expect("operator fd");
+        let source = crate::backend::InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE"))
+            .expect("sealed source");
+        ModelBinding::from_artifact_with_inherited_kar_ple(artifact, &source).expect("sealed pinned KAR")
     } else {
         ModelBinding::from_artifact_with_pinned_kar_ple(
             artifact,
@@ -318,17 +277,10 @@ fn pinned_candidate_full_forward_capture_two_public_tokens() {
     };
     let driver = Driver::load().expect("CUDA driver");
     let device = driver.device(0).expect("device0");
-    let context = Rc::new(
-        device
-            .create_context(28 * 1024 * 1024 * 1024)
-            .expect("Context"),
-    );
+    let context = Rc::new(device.create_context(28 * 1024 * 1024 * 1024).expect("Context"));
     let output = OutputStage::load(&binding, context.as_ref()).expect("head");
-    let mut cache = KarPleCache::new(
-        context.as_ref(),
-        binding.kar_ple_binding().expect("KAR provider"),
-    )
-    .expect("KAR cache");
+    let mut cache =
+        KarPleCache::new(context.as_ref(), binding.kar_ple_binding().expect("KAR provider")).expect("KAR cache");
     let mut moe_cache = MoeWeightCache::new(&binding, context.as_ref()).expect("MoE cache");
     let dense_cache = DenseWeightCache::new(&binding, context.as_ref()).expect("dense cache");
     let mut session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
@@ -348,13 +300,8 @@ fn pinned_candidate_full_forward_capture_two_public_tokens() {
     drop(output);
     let synchronized = context.synchronize();
     let allocated = context.allocated_bytes();
-    let closed = Rc::try_unwrap(context)
-        .unwrap_or_else(|_| panic!("borrowed Context"))
-        .close();
+    let closed = Rc::try_unwrap(context).unwrap_or_else(|_| panic!("borrowed Context")).close();
     assert!(captured.is_ok(), "capture failed");
-    assert!(
-        moe_closed.is_ok() && dense_closed.is_ok() && synchronized.is_ok() && closed.is_ok(),
-        "cleanup failed"
-    );
+    assert!(moe_closed.is_ok() && dense_closed.is_ok() && synchronized.is_ok() && closed.is_ok(), "cleanup failed");
     assert_eq!(allocated, 0, "live allocations remain");
 }

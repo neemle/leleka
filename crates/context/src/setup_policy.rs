@@ -28,36 +28,12 @@ pub struct Model {
 
 /// `setup.py` `MODELS`, in file order.
 pub const MODELS: [Model; 6] = [
-    Model {
-        name: "Q2_0",
-        ram_gb: 48,
-        arena_gb: 34.0,
-    },
-    Model {
-        name: "IQ2_XS",
-        ram_gb: 48,
-        arena_gb: 35.5,
-    },
-    Model {
-        name: "IQ3_XXS",
-        ram_gb: 60,
-        arena_gb: 42.9,
-    },
-    Model {
-        name: "IQ3_S",
-        ram_gb: 62,
-        arena_gb: 50.3,
-    },
-    Model {
-        name: "IQ1_M",
-        ram_gb: 32,
-        arena_gb: 23.4,
-    },
-    Model {
-        name: "UD-Q4_K_XL",
-        ram_gb: 48,
-        arena_gb: 77.0,
-    },
+    Model { name: "Q2_0", ram_gb: 48, arena_gb: 34.0 },
+    Model { name: "IQ2_XS", ram_gb: 48, arena_gb: 35.5 },
+    Model { name: "IQ3_XXS", ram_gb: 60, arena_gb: 42.9 },
+    Model { name: "IQ3_S", ram_gb: 62, arena_gb: 50.3 },
+    Model { name: "IQ1_M", ram_gb: 32, arena_gb: 23.4 },
+    Model { name: "UD-Q4_K_XL", ram_gb: 48, arena_gb: 77.0 },
 ];
 
 pub fn model(name: &str) -> Option<&'static Model> {
@@ -73,11 +49,7 @@ pub enum Kv {
 
 impl Kv {
     pub fn parse(name: &str) -> Self {
-        if name == "q4_0" {
-            Self::Q4_0
-        } else {
-            Self::Int8
-        }
+        if name == "q4_0" { Self::Q4_0 } else { Self::Int8 }
     }
 }
 

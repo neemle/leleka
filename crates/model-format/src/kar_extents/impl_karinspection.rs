@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl KarInspection {
     /// Offset of the first tensor section; everything before it is header, directory and names.
     pub fn payload_offset(&self) -> u64 {
@@ -20,9 +19,7 @@ impl KarInspection {
         for name in part_names {
             let record = self.nested_record(name)?;
             let (part, book) = part_from_record(&record, row_base)?;
-            row_base = row_base
-                .checked_add(part.row_count)
-                .ok_or(KarError::Range("KAR PLE row count overflow"))?;
+            row_base = row_base.checked_add(part.row_count).ok_or(KarError::Range("KAR PLE row count overflow"))?;
             let [scales, p0, p1] = part.reads()?;
             parts.push(PartReads {
                 name: record.name.clone(),
@@ -38,12 +35,7 @@ impl KarInspection {
         let raw = exact_reads(self.payload_offset, &verified, &books)?;
         let exact = merge_exact(raw.clone());
         let extents = normalize_extents(&raw, archive_bytes)?;
-        Ok(ServeReads {
-            metadata: Extent::new(0, self.payload_offset),
-            parts,
-            exact,
-            extents,
-        })
+        Ok(ServeReads { metadata: Extent::new(0, self.payload_offset), parts, exact, extents })
     }
 
     /// The read-only report of the directory: every record, the class of each, what the serve path reads of it.
@@ -53,10 +45,7 @@ impl KarInspection {
         let mut records = Vec::with_capacity(self.sources.len());
         for source in &self.sources {
             let ple = serve.parts.iter().find(|p| p.name == source.name);
-            let stored = nested
-                .iter()
-                .find(|n| n.name == source.name)
-                .map(|n| n.planes_stored);
+            let stored = nested.iter().find(|n| n.name == source.name).map(|n| n.planes_stored);
             let class = match (ple.is_some(), source.storage_class) {
                 (true, _) => RecordClass::PleRows,
                 (false, 0) => RecordClass::NestedUnread,
@@ -126,7 +115,10 @@ impl KarCensus {
             self.payload_offset, self.payload_offset, self.metadata_extent_bytes
         );
         if all_records {
-            let _ = writeln!(out, "\n# index  class                section_offset   section_bytes  elements  planes  read_exact  in_sparse_copy  name  dims");
+            let _ = writeln!(
+                out,
+                "\n# index  class                section_offset   section_bytes  elements  planes  read_exact  in_sparse_copy  name  dims"
+            );
             for (i, r) in self.records.iter().enumerate() {
                 let _ = writeln!(
                     out,
@@ -152,7 +144,10 @@ impl KarCensus {
             }
         }
         let _ = writeln!(out, "\n# totals per kind");
-        let _ = writeln!(out, "kind                  records       elements    section_bytes  read_exact_bytes  sparse_copy_bytes");
+        let _ = writeln!(
+            out,
+            "kind                  records       elements    section_bytes  read_exact_bytes  sparse_copy_bytes"
+        );
         for class in [RecordClass::PleRows, RecordClass::NestedUnread, RecordClass::RawUnread] {
             let t = self.totals(class);
             let _ = writeln!(
@@ -184,10 +179,26 @@ impl KarCensus {
         }
         let exact = self.serve.exact_bytes();
         let ext = self.serve.extent_bytes();
-        let _ = writeln!(out, "serve_read_exact_bytes={exact} ({:.3} GiB, {:.2} % of the archive)", gib(exact), pct(exact, self.archive_bytes));
-        let _ = writeln!(out, "sparse_copy_bytes={ext} ({:.3} GiB, {:.2} % of the archive) in {} extents", gib(ext), pct(ext, self.archive_bytes), self.serve.extents.len());
+        let _ = writeln!(
+            out,
+            "serve_read_exact_bytes={exact} ({:.3} GiB, {:.2} % of the archive)",
+            gib(exact),
+            pct(exact, self.archive_bytes)
+        );
+        let _ = writeln!(
+            out,
+            "sparse_copy_bytes={ext} ({:.3} GiB, {:.2} % of the archive) in {} extents",
+            gib(ext),
+            pct(ext, self.archive_bytes),
+            self.serve.extents.len()
+        );
         let unread = self.unread_extent_bytes();
-        let _ = writeln!(out, "never_read_bytes={unread} ({:.3} GiB, {:.2} % of the archive; archive minus the sparse copy)", gib(unread), pct(unread, self.archive_bytes));
+        let _ = writeln!(
+            out,
+            "never_read_bytes={unread} ({:.3} GiB, {:.2} % of the archive; archive minus the sparse copy)",
+            gib(unread),
+            pct(unread, self.archive_bytes)
+        );
         let nested = self.totals(RecordClass::NestedUnread);
         let raw = self.totals(RecordClass::RawUnread);
         let _ = writeln!(

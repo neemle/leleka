@@ -21,30 +21,17 @@ impl<'ctx> NativeBatchWorkspace<'ctx> {
             return Err(Error::ContextPoisoned);
         }
         let required = NATIVE_BATCH_WORKSPACE_BYTES + RESERVE;
-        if context
-            .allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|n| n > context.budget)
+        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
             || context.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
         }
-        let mut owner = Self {
-            context,
-            buffer: None,
-            blas: None,
-            failed: false,
-        };
+        let mut owner = Self { context, buffer: None, blas: None, failed: false };
         let operation = (|| {
             owner.buffer = Some(context.allocate(NATIVE_BATCH_WORKSPACE_BYTES)?);
             let guard = context.enter()?;
             let load = Blas::load(
-                owner
-                    .buffer
-                    .as_ref()
-                    .ok_or(Error::ContextPoisoned)?
-                    .handle
-                    .ok_or(Error::ContextPoisoned)?,
+                owner.buffer.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?,
                 NATIVE_BATCH_WORKSPACE_BYTES,
             );
             let pop = guard.finish();
@@ -92,10 +79,7 @@ impl<'ctx> NativeBatchWorkspace<'ctx> {
         if buffer.bytes != NATIVE_BATCH_WORKSPACE_BYTES {
             return Err(Error::InvalidSize);
         }
-        buffer
-            .handle
-            .ok_or(Error::ContextPoisoned)?
-            .validate_projection_extent(NATIVE_BATCH_WORKSPACE_BYTES, 256)?;
+        buffer.handle.ok_or(Error::ContextPoisoned)?.validate_projection_extent(NATIVE_BATCH_WORKSPACE_BYTES, 256)?;
         if context.allocated_bytes() > context.budget {
             return Err(Error::BudgetExceeded);
         }
@@ -109,17 +93,8 @@ impl<'ctx> NativeBatchWorkspace<'ctx> {
         self.failed = true;
         self.context.poisoned.set(true);
     }
-    pub(crate) fn reject_alias(
-        &self,
-        handle: crate::ffi::BufferHandle,
-        bytes: usize,
-    ) -> Result<()> {
-        let h = self
-            .buffer
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .handle
-            .ok_or(Error::ContextPoisoned)?;
+    pub(crate) fn reject_alias(&self, handle: crate::ffi::BufferHandle, bytes: usize) -> Result<()> {
+        let h = self.buffer.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?;
         if handle.overlaps(bytes, h, NATIVE_BATCH_WORKSPACE_BYTES) {
             return Err(Error::OutputAliasesInput);
         }

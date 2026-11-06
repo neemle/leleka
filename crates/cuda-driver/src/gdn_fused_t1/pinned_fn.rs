@@ -3,19 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn pinned(ptx: &'static [u8], len: usize, digest: [u8; 32]) -> Result<&'static [u8]> {
-    if ptx.last() != Some(&0)
-        || !ptx[..ptx.len() - 1].is_ascii()
-        || ptx[..ptx.len() - 1].contains(&0)
-    {
+    if ptx.last() != Some(&0) || !ptx[..ptx.len() - 1].is_ascii() || ptx[..ptx.len() - 1].contains(&0) {
         return Err(Error::InvalidDriverValue("GDN fused T1 artifact encoding"));
     }
     let body = &ptx[..ptx.len() - 1];
     if len == 0 || digest == [0; 32] {
-        return Err(Error::InvalidDriverValue(
-            "GDN fused T1 artifact pin is unset (TODO-ROOT)",
-        ));
+        return Err(Error::InvalidDriverValue("GDN fused T1 artifact pin is unset (TODO-ROOT)"));
     }
     if body.len() != len || crate::qwen_ffi::sha256(body) != digest {
         return Err(Error::InvalidDriverValue("GDN fused T1 artifact digest"));
@@ -23,11 +17,7 @@ pub(super) fn pinned(ptx: &'static [u8], len: usize, digest: [u8; 32]) -> Result
     Ok(ptx)
 }
 pub(crate) fn fused_asset() -> Result<&'static [u8]> {
-    pinned(
-        concat!(include_str!("../offline_gdn_fused_t1.ptx"), "\0").as_bytes(),
-        FUSED_PTX_LEN,
-        FUSED_PTX_SHA256,
-    )
+    pinned(concat!(include_str!("../offline_gdn_fused_t1.ptx"), "\0").as_bytes(), FUSED_PTX_LEN, FUSED_PTX_SHA256)
 }
 impl FusedKernel {
     pub(crate) fn entry(self) -> &'static std::ffi::CStr {
@@ -94,11 +84,8 @@ pub(super) fn decode_statuses(bytes: &[u8], checks: usize) -> Result<Option<GdnF
         GdnFusedStage::State,
     ];
     Ok(priority.into_iter().find(|stage| {
-        u32::from_le_bytes(
-            bytes[stage.slot() * 4..stage.slot() * 4 + 4]
-                .try_into()
-                .expect("admitted status extent"),
-        ) != 0
+        u32::from_le_bytes(bytes[stage.slot() * 4..stage.slot() * 4 + 4].try_into().expect("admitted status extent"))
+            != 0
     }))
 }
 impl Step {
@@ -115,17 +102,11 @@ impl Step {
 }
 impl Bindings {
     pub(super) fn new() -> Self {
-        Self {
-            slots: [None; ROLES],
-        }
+        Self { slots: [None; ROLES] }
     }
     pub(super) fn bind(&mut self, role: Role, handle: ffi::BufferHandle, bytes: usize) -> Result<()> {
         if let Some((bound, size)) = self.slots[role as usize] {
-            return if bound == handle && size == bytes {
-                Ok(())
-            } else {
-                Err(Error::InvalidQwenShape)
-            };
+            return if bound == handle && size == bytes { Ok(()) } else { Err(Error::InvalidQwenShape) };
         }
         for (other, size) in self.slots.iter().flatten() {
             if handle.overlaps(bytes, *other, *size) {

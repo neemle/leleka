@@ -12,7 +12,7 @@ fn position(value: u64) -> Position {
     Position::new(value, crate::qwen_forward::contract::position_dimension()).unwrap()
 }
 
-#[path = "tests/retained_gr_handoff_identity.rs"]
-mod retained_gr_handoff_identity;
 #[path = "tests/gdn_session_commit_advances_all.rs"]
 mod gdn_session_commit_advances_all;
+#[path = "tests/retained_gr_handoff_identity.rs"]
+mod retained_gr_handoff_identity;

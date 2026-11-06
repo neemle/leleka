@@ -1,7 +1,7 @@
 //! `FakeStack`: the request-level seams of the stack over the scripted device.
 use super::super::{
-    PrefixConfig, PrefixServe, PromptOptions, PromptPath, PromptPlan, RequestOwners, ServeDevice,
-    ServeError, ServeRequest, original_serve_residency, plan_error, run_request,
+    PrefixConfig, PrefixServe, PromptOptions, PromptPath, PromptPlan, RequestOwners, ServeDevice, ServeError,
+    ServeRequest, original_serve_residency, plan_error, run_request,
 };
 use super::{FakeBlock, FakeDevice, FakeState, GRID, VOCAB};
 use crate::backend::original_prompt::PromptAction;
@@ -29,15 +29,10 @@ pub(crate) struct FakeStack {
 impl FakeStack {
     /// A stack over `dev`, with the cross-session prefix cache on a `GRID` grid when `prefix` is set.
     pub(crate) fn new(dev: FakeDevice, clock: ManualClock, prefix: bool) -> Self {
-        let settings = OriginalServeSettings {
-            suffix_min_match: 0,
-            ..OriginalServeSettings::mode17(4096, VOCAB, false)
-        };
+        let settings =
+            OriginalServeSettings { suffix_min_match: 0, ..OriginalServeSettings::mode17(4096, VOCAB, false) };
         let cache = prefix.then(|| {
-            let cfg = PrefixConfig {
-                block_tokens: GRID,
-                ..PrefixConfig::auto()
-            };
+            let cfg = PrefixConfig { block_tokens: GRID, ..PrefixConfig::auto() };
             PrefixServe::new(cfg, 1024, 1 << 30, "fake").with_clock(clock.clone().into())
         });
         Self {
@@ -109,7 +104,15 @@ impl FakeStack {
 
     fn plan<'t>(&self, tokens: &'t [u32], resume: usize) -> Result<PromptPlan<'t>, SpecError> {
         let options = self.plan_options(resume);
-        let plan = PromptPlan::new_in_context(crate::qwen_forward::contract::serving_cells(), tokens, resume, None, None, options, self.capacity);
+        let plan = PromptPlan::new_in_context(
+            crate::qwen_forward::contract::serving_cells(),
+            tokens,
+            resume,
+            None,
+            None,
+            options,
+            self.capacity,
+        );
         plan.map_err(plan_error).map_err(SpecError::Forward)
     }
 
@@ -131,10 +134,7 @@ impl FakeStack {
         if let Some(prefix) = self.prefix.as_mut() {
             prefix.before_chunk(action.first);
         }
-        self.dev.read_chunk(
-            &prompt[action.first..action.first + action.count],
-            action.first,
-        )?;
+        self.dev.read_chunk(&prompt[action.first..action.first + action.count], action.first)?;
         self.after_chunk(prompt, action.first + action.count);
         Ok(())
     }
@@ -165,12 +165,8 @@ impl FakeStack {
         if self.controller.is_failed() {
             self.controller = self.settings.controller()?;
         }
-        let mut engine = OriginalServeEngine::new(
-            self.dev.clone(),
-            VOCAB,
-            self.settings.max_t,
-            self.settings.max_drafts(),
-        )?;
+        let mut engine =
+            OriginalServeEngine::new(self.dev.clone(), VOCAB, self.settings.max_t, self.settings.max_drafts())?;
         engine.set_min_p(request.spec_min_p)?;
         let (clock, started) = (self.clock.clone(), self.clock.now());
         serve_request(
@@ -255,12 +251,7 @@ impl RequestOwners for FakeStack {
 }
 
 impl ServeDevice for FakeStack {
-    fn serve<E, C>(
-        &mut self,
-        request: &ServeRequest,
-        emit: &mut E,
-        cancel: &mut C,
-    ) -> Result<ServeOutcome, ServeError>
+    fn serve<E, C>(&mut self, request: &ServeRequest, emit: &mut E, cancel: &mut C) -> Result<ServeOutcome, ServeError>
     where
         E: FnMut(&[i32]) -> Result<(), Error>,
         C: FnMut() -> bool,

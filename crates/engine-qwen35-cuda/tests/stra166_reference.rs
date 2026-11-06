@@ -68,30 +68,15 @@ pub fn reference(logits: &[f32; EXPERTS]) -> Option<Reference> {
     let selected_lane_sum = xor_sum(selected_lanes)[0];
     let inverse = 1.0 / selected_lane_sum.max(MIN_DENOMINATOR);
     let weights = selected.map(|probability| probability * inverse);
-    Some(Reference {
-        probabilities,
-        ids,
-        weights,
-        selected_lane_sum,
-    })
+    Some(Reference { probabilities, ids, weights, selected_lane_sum })
 }
 
 #[test]
 fn all_equal_has_exact_probabilities_and_lower_id_ties() {
     let output = reference(&[0.0; EXPERTS]).unwrap();
     assert_eq!(output.ids, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    assert!(
-        output
-            .probabilities
-            .iter()
-            .all(|p| p.to_bits() == (1.0_f32 / 512.0).to_bits())
-    );
-    assert!(
-        output
-            .weights
-            .iter()
-            .all(|w| w.to_bits() == 0.1_f32.to_bits())
-    );
+    assert!(output.probabilities.iter().all(|p| p.to_bits() == (1.0_f32 / 512.0).to_bits()));
+    assert!(output.weights.iter().all(|w| w.to_bits() == 0.1_f32.to_bits()));
 }
 
 #[test]
@@ -120,10 +105,7 @@ fn dominant_and_diffuse_cases_have_fixed_independent_id_order() {
     assert_eq!(dominant.weights[0], 1.0);
     assert!(dominant.weights[1..].iter().all(|w| *w == 0.0));
     let diffuse = std::array::from_fn(|id| (id % 17) as f32 * 0.125);
-    assert_eq!(
-        reference(&diffuse).unwrap().ids,
-        [16, 33, 50, 67, 84, 101, 118, 135, 152, 169]
-    );
+    assert_eq!(reference(&diffuse).unwrap().ids, [16, 33, 50, 67, 84, 101, 118, 135, 152, 169]);
 }
 
 #[test]
@@ -142,18 +124,9 @@ fn nonfinite_inputs_are_refused_and_extreme_finite_inputs_underflow() {
 
 #[test]
 fn clamp_boundary_is_a_reduction_helper_case_not_a_fabricated_softmax_case() {
-    for sum in [
-        0.0_f32,
-        MIN_DENOMINATOR / 2.0,
-        MIN_DENOMINATOR,
-        MIN_DENOMINATOR * 2.0,
-    ] {
+    for sum in [0.0_f32, MIN_DENOMINATOR / 2.0, MIN_DENOMINATOR, MIN_DENOMINATOR * 2.0] {
         let normalized = sum * (1.0 / sum.max(MIN_DENOMINATOR));
-        let expected = if sum < MIN_DENOMINATOR {
-            sum / MIN_DENOMINATOR
-        } else {
-            1.0
-        };
+        let expected = if sum < MIN_DENOMINATOR { sum / MIN_DENOMINATOR } else { 1.0 };
         assert_eq!(normalized.to_bits(), expected.to_bits());
     }
     // In exact arithmetic, the largest 10 of 512 normalized probabilities

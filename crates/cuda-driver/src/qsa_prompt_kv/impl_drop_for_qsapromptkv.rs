@@ -10,20 +10,11 @@ impl Drop for QsaPromptKv<'_> {
 }
 impl<'ctx> QsaPromptStage<'ctx> {
     pub(super) fn new(c: &'ctx Context<'ctx>) -> Result<Self> {
-        admit(
-            c,
-            geometry()
-                .stage_bytes()
-                .map_err(|_| Error::BudgetExceeded)?,
-        )?;
+        admit(c, geometry().stage_bytes().map_err(|_| Error::BudgetExceeded)?)?;
         let g = c.enter()?;
         let load = Module::load(
             include_bytes!("../qsa_prompt_kv.ptx"),
-            &[
-                c"leleka_qsa_kv_guard",
-                c"leleka_qsa_kv_append",
-                c"leleka_qsa_kv_scale_guard",
-            ],
+            &[c"leleka_qsa_kv_guard", c"leleka_qsa_kv_append", c"leleka_qsa_kv_scale_guard"],
         );
         let pop = g.finish();
         let module = match load {
@@ -84,9 +75,7 @@ impl<'ctx> QsaPromptStage<'ctx> {
         self.validate(self.context)?;
         owner.validate_context(self.context)?;
         owner.validate_snapshot(s)?;
-        if s.0.end > geometry().cells()
-            || s.0.pages.len() < s.0.end.div_ceil(4)
-            || s.0.pages.len() > geometry().pages()
+        if s.0.end > geometry().cells() || s.0.pages.len() < s.0.end.div_ceil(4) || s.0.pages.len() > geometry().pages()
         {
             return Err(Error::InvalidQwenShape);
         }
@@ -113,14 +102,8 @@ impl<'ctx> QsaPromptStage<'ctx> {
         Ok(())
     }
     pub(super) fn flags(&self) -> Result<u32> {
-        let b = self
-            .status
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .copy_to_owned(4)?;
-        Ok(u32::from_le_bytes(
-            b.try_into().map_err(|_| Error::InvalidSize)?,
-        ))
+        let b = self.status.as_ref().ok_or(Error::ContextPoisoned)?.copy_to_owned(4)?;
+        Ok(u32::from_le_bytes(b.try_into().map_err(|_| Error::InvalidSize)?))
     }
     pub(super) fn run(
         &mut self,
@@ -170,14 +153,7 @@ impl<'ctx> QsaPromptStage<'ctx> {
         Ok((self.pools.addresses()?, self.pools.table()?, s.0.end))
     }
     pub(crate) fn reject_alias(&self, b: &DeviceBuffer<'_>) -> Result<()> {
-        for p in self
-            .pools
-            .buffers
-            .iter()
-            .flatten()
-            .chain(self.pools.table.iter())
-            .chain(self.status.iter())
-        {
+        for p in self.pools.buffers.iter().flatten().chain(self.pools.table.iter()).chain(self.status.iter()) {
             if p.handle.ok_or(Error::ContextPoisoned)?.overlaps(
                 p.bytes,
                 b.handle.ok_or(Error::ContextPoisoned)?,
@@ -224,10 +200,7 @@ impl Drop for QsaPromptStage<'_> {
     }
 }
 pub(crate) fn read_range(b: &DeviceBuffer<'_>, offset: usize, bytes: &mut Vec<u8>) -> Result<()> {
-    let h =
-        b.handle
-            .ok_or(Error::ContextPoisoned)?
-            .checked_subspan(b.bytes, offset, bytes.len())?;
+    let h = b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.bytes, offset, bytes.len())?;
     let g = b.context.enter()?;
     let op = b.context.driver.api.copy_to(h, bytes);
     let sync = b.context.driver.api.synchronize();

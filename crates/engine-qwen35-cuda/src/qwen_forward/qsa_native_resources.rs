@@ -5,8 +5,7 @@ use super::{
     qsa_index::driver_error,
 };
 use leleka_cuda_driver::{
-    Context, QsaNativeDecode, QsaNativeGate, QsaPromptAttention, QsaPromptIndexWorkspace,
-    QsaPromptKv, QsaPromptStage,
+    Context, QsaNativeDecode, QsaNativeGate, QsaPromptAttention, QsaPromptIndexWorkspace, QsaPromptKv, QsaPromptStage,
 };
 #[cfg_attr(target_os = "windows", allow(unused_imports))]
 use std::{cell::Cell, fs::File, io::Read, rc::Rc};
@@ -45,21 +44,23 @@ pub(super) struct NativeQsaResources<'ctx> {
 }
 impl<'ctx> NativeQsaResources<'ctx> {
     pub(super) fn new(context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>) -> Result<Self> {
-        Self::new_for_prompt(context,failed,64)
+        Self::new_for_prompt(context, failed, 64)
     }
-    pub(super) fn new_for_prompt(context:&'ctx Context<'ctx>,failed:Rc<Cell<bool>>,capacity:usize)->Result<Self> {
-        if !(1..=8192).contains(&capacity) {return Err(Error::InvalidDimension);}
+    pub(super) fn new_for_prompt(
+        context: &'ctx Context<'ctx>,
+        failed: Rc<Cell<bool>>,
+        capacity: usize,
+    ) -> Result<Self> {
+        if !(1..=8192).contains(&capacity) {
+            return Err(Error::InvalidDimension);
+        }
         let sizes = sizes()?;
         let host_canonical_limit = LAYERS * (sizes.payload + sizes.metadata + sizes.index_image);
         // Every real mapped bank has four16-aligned runs plus1024B allocation
         // slack from the literal Original pool layout. Canonical rollback bytes
         // remain independently charged: mapped storage is mutable, not a snapshot.
         let mapped = LAYERS * (sizes.payload + 1024);
-        admit_host(
-            mapped
-                .checked_add(host_canonical_limit)
-                .ok_or(Error::Overflow)?,
-        )?;
+        admit_host(mapped.checked_add(host_canonical_limit).ok_or(Error::Overflow)?)?;
         let mut owner = Self {
             context,
             failed,
@@ -72,14 +73,25 @@ impl<'ctx> NativeQsaResources<'ctx> {
             host_pinned_bytes: 0,
             host_canonical_limit,
         };
-        owner
-            .kv
-            .try_reserve_exact(LAYERS)
-            .map_err(|_| Error::InputAllocation)?;
+        owner.kv.try_reserve_exact(LAYERS).map_err(|_| Error::InputAllocation)?;
         let operation = (|| {
-            owner.index = Some(if capacity==64 {context.qsa_prompt_index_workspace()}else{context.qsa_prompt_index_workspace_for_capacity(capacity)}.map_err(driver_error)?);
+            owner.index = Some(
+                if capacity == 64 {
+                    context.qsa_prompt_index_workspace()
+                } else {
+                    context.qsa_prompt_index_workspace_for_capacity(capacity)
+                }
+                .map_err(driver_error)?,
+            );
             owner.stage = Some(context.qsa_prompt_stage().map_err(driver_error)?);
-            owner.attention = Some(if capacity==64 {context.qsa_prompt_attention()}else{context.qsa_prompt_attention_for_capacity(capacity)}.map_err(driver_error)?);
+            owner.attention = Some(
+                if capacity == 64 {
+                    context.qsa_prompt_attention()
+                } else {
+                    context.qsa_prompt_attention_for_capacity(capacity)
+                }
+                .map_err(driver_error)?,
+            );
             owner.decode = Some(context.qsa_native_decode().map_err(driver_error)?);
             owner.gate = Some(context.qsa_native_gate().map_err(driver_error)?);
             for _ in 0..LAYERS {
@@ -89,10 +101,7 @@ impl<'ctx> NativeQsaResources<'ctx> {
                     let _ = kv.close();
                     return Err(Error::InvalidDimension);
                 }
-                owner.host_pinned_bytes = owner
-                    .host_pinned_bytes
-                    .checked_add(bytes)
-                    .ok_or(Error::Overflow)?;
+                owner.host_pinned_bytes = owner.host_pinned_bytes.checked_add(bytes).ok_or(Error::Overflow)?;
                 owner.kv.push(kv);
             }
             if owner.host_pinned_bytes != mapped {
@@ -113,15 +122,9 @@ impl<'ctx> NativeQsaResources<'ctx> {
         if self.failed.get()
             || self.kv.len() != LAYERS
             || self.kv.iter().any(QsaPromptKv::is_failed)
-            || self
-                .index
-                .as_ref()
-                .is_none_or(QsaPromptIndexWorkspace::is_failed)
+            || self.index.as_ref().is_none_or(QsaPromptIndexWorkspace::is_failed)
             || self.stage.as_ref().is_none_or(QsaPromptStage::is_failed)
-            || self
-                .attention
-                .as_ref()
-                .is_none_or(QsaPromptAttention::is_failed)
+            || self.attention.as_ref().is_none_or(QsaPromptAttention::is_failed)
             || self.decode.as_ref().is_none_or(QsaNativeDecode::is_failed)
             || self.gate.as_ref().is_none_or(QsaNativeGate::is_failed)
         {
@@ -198,10 +201,8 @@ impl<'ctx> NativeQsaResources<'ctx> {
 // closed actor owns the typed capacity and actual allocations; every later
 // native request retains its own separate transient admission.
 fn admit_host(bytes: usize) -> Result<()> {
-    let needed = u64::try_from(bytes)
-        .map_err(|_| Error::Overflow)?
-        .checked_add(FUTURE_HEADROOM)
-        .ok_or(Error::Overflow)?;
+    let needed =
+        u64::try_from(bytes).map_err(|_| Error::Overflow)?.checked_add(FUTURE_HEADROOM).ok_or(Error::Overflow)?;
     let mut text = String::new();
     #[cfg(not(target_os = "windows"))]
     File::open("/proc/meminfo")
@@ -230,11 +231,7 @@ fn admit_host(bytes: usize) -> Result<()> {
         if out.is_some() {
             return Err(Error::InputAllocation);
         }
-        let value = parts
-            .next()
-            .ok_or(Error::InputAllocation)?
-            .parse::<u64>()
-            .map_err(|_| Error::InputAllocation)?;
+        let value = parts.next().ok_or(Error::InputAllocation)?.parse::<u64>().map_err(|_| Error::InputAllocation)?;
         if parts.next() != Some("kB") || parts.next().is_some() {
             return Err(Error::InputAllocation);
         }

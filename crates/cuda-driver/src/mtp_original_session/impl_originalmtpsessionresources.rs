@@ -50,24 +50,15 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
             return Err(Error::OutputAliasesInput);
         }
         if let Some(m) = &mrope {
-            checked(
-                context,
-                m,
-                plan.max_cells.checked_mul(12).ok_or(Error::InvalidSize)?,
-            )?;
+            checked(context, m, plan.max_cells.checked_mul(12).ok_or(Error::InvalidSize)?)?;
             let h = m.handle.ok_or(Error::ContextPoisoned)?;
-            if h.overlaps(m.bytes, ch, plan.shared_rope_bytes)
-                || h.overlaps(m.bytes, sh, plan.shared_rope_bytes)
-            {
+            if h.overlaps(m.bytes, ch, plan.shared_rope_bytes) || h.overlaps(m.bytes, sh, plan.shared_rope_bytes) {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        let asset = if form == OriginalMtpRopeForm::LegacyTable {
-            session_legacy_asset()
-        } else {
-            session_native_asset()
-        }
-        .ok_or(Error::UnsupportedQwenOperation)?;
+        let asset =
+            if form == OriginalMtpRopeForm::LegacyTable { session_legacy_asset() } else { session_native_asset() }
+                .ok_or(Error::UnsupportedQwenOperation)?;
         if asset.windows(8).any(|w| w == b"UNSEALED") {
             return Err(Error::UnsupportedQwenOperation);
         }
@@ -89,11 +80,7 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
         })?;
         let loaded = FM::load(
             asset,
-            if form == OriginalMtpRopeForm::LegacyTable {
-                SESSION_LEGACY_ENTRIES
-            } else {
-                SESSION_NATIVE_ENTRIES
-            },
+            if form == OriginalMtpRopeForm::LegacyTable { SESSION_LEGACY_ENTRIES } else { SESSION_NATIVE_ENTRIES },
         );
         let pop = g.finish();
         if pop.is_err() {
@@ -106,9 +93,7 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
             return combine(loaded.map(|_| ()), pop).map(|()| unreachable!());
         }
         owned.module = Some(loaded?);
-        Ok(Self {
-            inner: Rc::new(owned),
-        })
+        Ok(Self { inner: Rc::new(owned) })
     }
     pub fn plan(&self) -> OriginalMtpSessionPlan {
         self.inner.plan
@@ -120,8 +105,7 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
         self.inner.validate(c)
     }
     pub fn metadata_bytes(&self) -> usize {
-        std::mem::size_of::<SessionOwned<'ctx>>()
-            + self.inner.module.as_ref().map_or(0, FM::metadata_bytes)
+        std::mem::size_of::<SessionOwned<'ctx>>() + self.inner.module.as_ref().map_or(0, FM::metadata_bytes)
     }
     /// Actual table owners are shared with SessionState, not a new MTP allocation.
     pub fn additional_device_bytes(&self) -> usize {
@@ -141,27 +125,17 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
         }
         checked(self.inner.context, &data, data.bytes)?;
         checked(self.inner.context, &positions, positions.bytes)?;
-        let dh = data.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(
-            data.bytes,
-            offset,
-            heads * 256 * 4,
+        let dh = data.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(data.bytes, offset, heads * 256 * 4)?;
+        let ph = positions.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(
+            positions.bytes,
+            position_offset,
+            heads * 4,
         )?;
-        let ph = positions
-            .handle
-            .ok_or(Error::ContextPoisoned)?
-            .checked_subspan(positions.bytes, position_offset, heads * 4)?;
-        if dh.qwen_address() % 16 != 0
-            || ph.qwen_address() % 4 != 0
-            || dh.overlaps(heads * 256 * 4, ph, heads * 4)
-        {
+        if dh.qwen_address() % 16 != 0 || ph.qwen_address() % 4 != 0 || dh.overlaps(heads * 256 * 4, ph, heads * 4) {
             return Err(Error::OutputAliasesInput);
         }
         for source in std::iter::once(&self.inner.tables).chain(self.inner.mrope.iter()) {
-            if dh.overlaps(
-                heads * 256 * 4,
-                source.handle.ok_or(Error::ContextPoisoned)?,
-                source.bytes,
-            ) {
+            if dh.overlaps(heads * 256 * 4, source.handle.ok_or(Error::ContextPoisoned)?, source.bytes) {
                 return Err(Error::OutputAliasesInput);
             }
         }
@@ -170,27 +144,15 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
             .inner
             .mrope
             .as_ref()
-            .map(|b| {
-                b.handle
-                    .map(|h| h.qwen_address())
-                    .ok_or(Error::ContextPoisoned)
-            })
+            .map(|b| b.handle.map(|h| h.qwen_address()).ok_or(Error::ContextPoisoned))
             .transpose()?
             .unwrap_or(0);
         let whole = self.inner.tables.handle.ok_or(Error::ContextPoisoned)?;
         let cos = whole
-            .checked_subspan(
-                self.inner.tables.bytes,
-                self.inner.table_offsets[0],
-                self.inner.plan.shared_rope_bytes,
-            )?
+            .checked_subspan(self.inner.tables.bytes, self.inner.table_offsets[0], self.inner.plan.shared_rope_bytes)?
             .qwen_address();
         let sin = whole
-            .checked_subspan(
-                self.inner.tables.bytes,
-                self.inner.table_offsets[1],
-                self.inner.plan.shared_rope_bytes,
-            )?
+            .checked_subspan(self.inner.tables.bytes, self.inner.table_offsets[1], self.inner.plan.shared_rope_bytes)?
             .qwen_address();
         let args = FA::new(vec![
             F::U64(dh.qwen_address()),
@@ -208,20 +170,20 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
             F::U64(mt),
             F::Words3([cos, sin, self.inner.plan.max_cells as u64]),
         ])?;
-        Ok(OriginalMtpSessionRopePlan {
-            session: Rc::clone(&self.inner),
-            data,
-            positions,
-            args,
-            heads,
-        })
+        Ok(OriginalMtpSessionRopePlan { session: Rc::clone(&self.inner), data, positions, args, heads })
     }
 }
 pub(super) fn session_native_asset() -> Option<&'static [u8]> {
-    crate::sealed_ptx::pinned(concat!(include_str!("../mtp_original_session_native_rope.ptx"), "\0").as_bytes(), SESSION_NATIVE_ASSET_PIN)
+    crate::sealed_ptx::pinned(
+        concat!(include_str!("../mtp_original_session_native_rope.ptx"), "\0").as_bytes(),
+        SESSION_NATIVE_ASSET_PIN,
+    )
 }
 pub(super) fn session_legacy_asset() -> Option<&'static [u8]> {
-    crate::sealed_ptx::pinned(concat!(include_str!("../mtp_original_session_legacy_rope.ptx"), "\0").as_bytes(), SESSION_LEGACY_ASSET_PIN)
+    crate::sealed_ptx::pinned(
+        concat!(include_str!("../mtp_original_session_legacy_rope.ptx"), "\0").as_bytes(),
+        SESSION_LEGACY_ASSET_PIN,
+    )
 }
 impl SessionOwned<'_> {
     pub(super) fn validate(&self, c: &Context<'_>) -> Result<()> {

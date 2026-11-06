@@ -120,7 +120,9 @@ fn staged_input_equals_the_per_token_kernels_bit_for_bit() {
     embedding.iter().for_each(|v| embedding_bytes.extend_from_slice(&v.to_le_bytes()));
     let index: Vec<u32> = (0..t).map(|_| (rng.next() % unique as u64) as u32).collect();
     let mut cache = context.allocate(64 << 20).expect("cache");
-    let mut prompt = context.original_prompt_device(capacity, PleBf16Mode::HighOnly, GrNativeProfile::HighOnly).expect("prompt device");
+    let mut prompt = context
+        .original_prompt_device(capacity, PleBf16Mode::HighOnly, GrNativeProfile::HighOnly)
+        .expect("prompt device");
     let mut workspace = context.native_batch_workspace().expect("workspace");
     let mut arena = context.original_prefill_arena(options(capacity)).expect("arena");
     let lease = arena.begin_rows(t).expect("rows");

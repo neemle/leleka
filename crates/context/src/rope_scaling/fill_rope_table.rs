@@ -22,17 +22,13 @@ pub fn fill_rope_table(
         return Err(RopeTableError::BufferLength);
     }
     let rows = cos_out.len() / half;
-    let end = first_pos
-        .checked_add(rows)
-        .ok_or(RopeTableError::TooManyPositions(rows))?;
+    let end = first_pos.checked_add(rows).ok_or(RopeTableError::TooManyPositions(rows))?;
     if i32::try_from(end).is_err() {
         return Err(RopeTableError::TooManyPositions(end));
     }
     // inv[i] depends only on i: hoisting the pow out of the position loop yields the same value per entry.
     let n_rot_f = n_rot as f64;
-    let inv: Vec<f64> = (0..half)
-        .map(|i| sc.freq_base.powf(-2.0 * (i as f64) / n_rot_f))
-        .collect();
+    let inv: Vec<f64> = (0..half).map(|i| sc.freq_base.powf(-2.0 * (i as f64) / n_rot_f)).collect();
     if sc.kind == RopeScalingType::None {
         for r in 0..rows {
             let p = (first_pos + r) as f64;
@@ -50,9 +46,7 @@ pub fn fill_rope_table(
     let correct = sc.ext_factor != 0.0;
     let (low, high) = (cd[0] as f32, cd[1] as f32);
     // the ramp depends on the pair only
-    let ramp: Vec<f64> = (0..half)
-        .map(|i| f64::from(rope_yarn_ramp(low, high, i as i32)) * sc.ext_factor)
-        .collect();
+    let ramp: Vec<f64> = (0..half).map(|i| f64::from(rope_yarn_ramp(low, high, i as i32)) * sc.ext_factor).collect();
     for r in 0..rows {
         let p = (first_pos + r) as f64;
         for i in 0..half {
@@ -82,24 +76,13 @@ impl RopeTable {
 }
 
 /// `build_rope_table(n_rot, scaling, n_pos, ...)`; `n_pos` up to 524288 (128 MiB for `n_rot` 64) and beyond.
-pub fn build_rope_table(
-    n_rot: usize,
-    sc: &RopeScaling,
-    n_pos: usize,
-) -> Result<RopeTable, RopeTableError> {
+pub fn build_rope_table(n_rot: usize, sc: &RopeScaling, n_pos: usize) -> Result<RopeTable, RopeTableError> {
     check_n_rot(n_rot)?;
-    let len = n_pos
-        .checked_mul(n_rot / 2)
-        .ok_or(RopeTableError::TooManyPositions(n_pos))?;
+    let len = n_pos.checked_mul(n_rot / 2).ok_or(RopeTableError::TooManyPositions(n_pos))?;
     let mut cos = vec![0.0f32; len];
     let mut sin = vec![0.0f32; len];
     fill_rope_table(n_rot, sc, 0, &mut cos, &mut sin)?;
-    Ok(RopeTable {
-        n_rot,
-        n_pos,
-        cos,
-        sin,
-    })
+    Ok(RopeTable { n_rot, n_pos, cos, sin })
 }
 
 impl Default for RopeKnobs {
@@ -144,10 +127,7 @@ impl std::error::Error for RopeKnobError {}
 
 /// Port of the `generate.cpp` rope resolution: range checks, then precedence flag > model file > defaults,
 /// the `none` reset, and the whole-config validity rule.
-pub fn resolve_rope_scaling(
-    knobs: &RopeKnobs,
-    model: &ModelRopeKeys,
-) -> Result<ResolvedRope, RopeKnobError> {
+pub fn resolve_rope_scaling(knobs: &RopeKnobs, model: &ModelRopeKeys) -> Result<ResolvedRope, RopeKnobError> {
     let all = [
         knobs.rope_scale,
         knobs.rope_freq_base,
@@ -220,16 +200,10 @@ pub fn resolve_rope_scaling(
             || knobs.yarn_ext_factor > 0.0
             || knobs.yarn_attn_factor != 1.0;
         let base = cfg.freq_base;
-        cfg = RopeScaling {
-            freq_base: base,
-            ..RopeScaling::default()
-        };
+        cfg = RopeScaling { freq_base: base, ..RopeScaling::default() };
     }
     cfg.validate().map_err(RopeKnobError::Invalid)?;
-    Ok(ResolvedRope {
-        scaling: cfg,
-        inert_knobs_ignored: inert,
-    })
+    Ok(ResolvedRope { scaling: cfg, inert_knobs_ignored: inert })
 }
 
 /// `setup.py::derived_factor`: final context over the trained one, at least 1.

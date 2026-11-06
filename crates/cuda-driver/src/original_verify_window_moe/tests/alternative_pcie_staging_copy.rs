@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn the_alternative_pcie_staging_copy_kernels_are_sealed() {
     PCIE_FAST.assert_sealed_and_fail_closed();
@@ -165,10 +164,7 @@ fn generic_router_is_the_original_router_top10_launch() {
     );
     assert_abi(&l);
     // the batched launch needs the native router
-    assert_eq!(
-        plan_router(&m, &g, &knobs, 0x9000_0000, rows(0, 2, 0), true).unwrap_err(),
-        Error::InvalidQwenShape
-    );
+    assert_eq!(plan_router(&m, &g, &knobs, 0x9000_0000, rows(0, 2, 0), true).unwrap_err(), Error::InvalidQwenShape);
 }
 
 #[test]
@@ -271,7 +267,10 @@ fn shared_expert_without_dec_batch_converts_and_gates_one_row_at_a_time() {
     let l = plan_shared_expert(&m, &g, &MoeKnobs::mode17(), &weights(), rows(1, 3, 0), false).unwrap();
     // 2 conversions, the six projection / activation launches, 2 x (mmvf + sigmoid), scale
     assert_eq!(l.len(), 2 + 6 + 4 + 1);
-    assert_eq!((l[0].grid, l[0].args.clone()), ([10, 1, 1], vec![A::P(at(&m, "mixed", 2560 * 4)), A::P(at(&m, "sh_bf16", 2560 * 2)), A::I64(2560)]));
+    assert_eq!(
+        (l[0].grid, l[0].args.clone()),
+        ([10, 1, 1], vec![A::P(at(&m, "mixed", 2560 * 4)), A::P(at(&m, "sh_bf16", 2560 * 2)), A::I64(2560)])
+    );
     assert_eq!(l[1].args[1], A::P(at(&m, "sh_bf16", 2 * 2560 * 2)));
     // the projections are still two-row launches, but the gate is per token
     assert_eq!(l[3].entry, "head_n8_t2_large");

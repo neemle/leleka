@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMtpFullForward<'ctx> {
     /// Builds the literal full=true T1 prefix with genuine retained model roles.
     /// The resulting graph resource owns all scratch, records, weights and ring;
@@ -48,12 +47,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             4 * 10240 * 2,
         ];
         ring.validate_original_main(scalar.scratch.as_ref().ok_or(Error::ContextPoisoned)?)?;
-        let eh = scalar
-            .scratch
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .handle
-            .ok_or(Error::ContextPoisoned)?;
+        let eh = scalar.scratch.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?;
         let mut wh = [eh; 11];
         for i in 0..11 {
             checked(scalar.context, wr[i], extents[i])?;
@@ -62,24 +56,13 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         for b in wr.into_iter().chain(embedding.as_ref().map(|e| e.table)) {
             ring.reject_state_alias(b)?;
             let h = b.handle.ok_or(Error::ContextPoisoned)?;
-            for output in [&scalar.scratch, &scalar.status, &scalar.records]
-                .into_iter()
-                .flatten()
-            {
-                if h.overlaps(
-                    b.bytes,
-                    output.handle.ok_or(Error::ContextPoisoned)?,
-                    output.bytes,
-                ) {
+            for output in [&scalar.scratch, &scalar.status, &scalar.records].into_iter().flatten() {
+                if h.overlaps(b.bytes, output.handle.ok_or(Error::ContextPoisoned)?, output.bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
             for output in ring.buffers()?.iter().flatten() {
-                if h.overlaps(
-                    b.bytes,
-                    output.handle.ok_or(Error::ContextPoisoned)?,
-                    output.bytes,
-                ) {
+                if h.overlaps(b.bytes, output.handle.ok_or(Error::ContextPoisoned)?, output.bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
@@ -133,8 +116,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         let pos = self.inner.address(32)? + (step_row * 96) as u64;
         let policy = &prefix_policy;
         let mut cmds = Vec::new();
-        cmds.try_reserve_exact(128)
-            .map_err(|_| Error::HostAllocation)?;
+        cmds.try_reserve_exact(128).map_err(|_| Error::HostAllocation)?;
         OriginalMtpScalarPrefill::kernel(
             &mut cmds,
             0,
@@ -158,9 +140,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         if let Some(embedding) = embedding {
             let eh = embedding.table.handle.ok_or(Error::ContextPoisoned)?;
             match embedding.kind {
-                EmbeddingKind::Native {
-                    kind, row_bytes, ..
-                } => OriginalMtpScalarPrefill::kernel(
+                EmbeddingKind::Native { kind, row_bytes, .. } => OriginalMtpScalarPrefill::kernel(
                     &mut cmds,
                     1,
                     0,
@@ -176,39 +156,29 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
                         Arg::U64(emb),
                     ],
                 )?,
-                EmbeddingKind::Compressed {
-                    bits,
-                    bias,
-                    group,
-                    codes,
-                    scales,
-                    offsets,
-                    ..
-                } => OriginalMtpScalarPrefill::kernel(
-                    &mut cmds,
-                    0,
-                    5,
-                    [10, t as u32, 1],
-                    [256, 1, 1],
-                    0,
-                    vec![
-                        Arg::U64(eh.qwen_address()),
-                        Arg::U64(eh.qwen_address() + codes as u64),
-                        Arg::U64(if offsets {
-                            eh.qwen_address() + (codes + scales) as u64
-                        } else {
-                            0
-                        }),
-                        Arg::U64(tok),
-                        Arg::I64(2560),
-                        Arg::I32(bits),
-                        Arg::I32(bias),
-                        Arg::I32(group as i32),
-                        Arg::U64((2560 / (8 / bits)) as u64),
-                        Arg::U64((2560 / group) as u64),
-                        Arg::U64(emb),
-                    ],
-                )?,
+                EmbeddingKind::Compressed { bits, bias, group, codes, scales, offsets, .. } => {
+                    OriginalMtpScalarPrefill::kernel(
+                        &mut cmds,
+                        0,
+                        5,
+                        [10, t as u32, 1],
+                        [256, 1, 1],
+                        0,
+                        vec![
+                            Arg::U64(eh.qwen_address()),
+                            Arg::U64(eh.qwen_address() + codes as u64),
+                            Arg::U64(if offsets { eh.qwen_address() + (codes + scales) as u64 } else { 0 }),
+                            Arg::U64(tok),
+                            Arg::I64(2560),
+                            Arg::I32(bits),
+                            Arg::I32(bias),
+                            Arg::I32(group as i32),
+                            Arg::U64((2560 / (8 / bits)) as u64),
+                            Arg::U64((2560 / group) as u64),
+                            Arg::U64(emb),
+                        ],
+                    )?
+                }
             }
         }
         scalar.finite(&mut cmds, emb, t * 2560, group, 0)?;
@@ -219,13 +189,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             [t as u32, 1, 1],
             [1024, 1, 1],
             0,
-            vec![
-                Arg::U64(emb),
-                Arg::U64(wh[0].qwen_address()),
-                Arg::U64(en),
-                Arg::I32(2560),
-                Arg::F32(1e-6),
-            ],
+            vec![Arg::U64(emb), Arg::U64(wh[0].qwen_address()), Arg::U64(en), Arg::I32(2560), Arg::F32(1e-6)],
         )?;
         scalar.finite(&mut cmds, en, t * 2560, group, 1)?;
         let q = scalar.address(15, 8 * 80 * 36)?;
@@ -240,13 +204,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             [t as u32, 1, 1],
             [1024, 1, 1],
             0,
-            vec![
-                Arg::U64(rin),
-                Arg::U64(wh[2].qwen_address()),
-                Arg::U64(hn),
-                Arg::I32(10240),
-                Arg::F32(1e-6),
-            ],
+            vec![Arg::U64(rin), Arg::U64(wh[2].qwen_address()), Arg::U64(hn), Arg::I32(10240), Arg::F32(1e-6)],
         )?;
         scalar.finite(&mut cmds, hn, t * 10240, group, 3)?;
         for hc in (0..t * 4).step_by(8) {
@@ -270,24 +228,12 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             [40, t as u32, 1],
             [256, 1, 1],
             0,
-            vec![
-                Arg::U64(h2),
-                Arg::U64(e2),
-                Arg::U64(r),
-                Arg::I64(2560),
-                Arg::I32(4),
-            ],
+            vec![Arg::U64(h2), Arg::U64(e2), Arg::U64(r), Arg::I64(2560), Arg::I32(4)],
         )?;
         scalar.finite(&mut cmds, r, t * 10240, group, 5)?;
         scalar.gr(&mut cmds, t, &wh, policy)?;
         scalar.finite(&mut cmds, scalar.address(9, t * 16)?, t * 4, group, 6)?;
-        scalar.finite(
-            &mut cmds,
-            scalar.address(7, t * 40960)?,
-            t * 10240,
-            group,
-            6,
-        )?;
+        scalar.finite(&mut cmds, scalar.address(7, t * 40960)?, t * 10240, group, 6)?;
         scalar.finite(&mut cmds, scalar.address(8, t * 1280)?, t * 320, group, 7)?;
         scalar.finite(&mut cmds, scalar.address(10, t * 16)?, t * 4, group, 7)?;
         scalar.finite(&mut cmds, mixed, t * 2560, group, 8)?;
@@ -307,13 +253,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
                 [2, 1, 1],
                 [256, 1, 1],
                 0,
-                vec![
-                    Arg::U64(k),
-                    Arg::U64(wh[9].qwen_address()),
-                    Arg::U64(k),
-                    Arg::I32(256),
-                    Arg::F32(1e-6),
-                ],
+                vec![Arg::U64(k), Arg::U64(wh[9].qwen_address()), Arg::U64(k), Arg::I32(256), Arg::F32(1e-6)],
             )?;
             scalar.finite(&mut cmds, k, 512, group, 12)?;
             OriginalMtpScalarPrefill::kernel(

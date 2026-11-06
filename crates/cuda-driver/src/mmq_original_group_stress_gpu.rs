@@ -163,8 +163,12 @@ fn original_group_stream_k_stress() {
                     for (which, (index, floats)) in [(GU, nr * 1280), (D, nr * 2560)].into_iter().enumerate() {
                         let mut bytes = vec![0u8; floats * 4];
                         let start = if index == GU { layer.bounds[layer.next] as usize * 1280 * 4 } else { 0 };
-                        layer.bank()?.buffers[index].as_ref().ok_or(Error::ContextPoisoned)?.copy_to_range(start, &mut bytes)?;
-                        collected[which].extend(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+                        layer.bank()?.buffers[index]
+                            .as_ref()
+                            .ok_or(Error::ContextPoisoned)?
+                            .copy_to_range(start, &mut bytes)?;
+                        collected[which]
+                            .extend(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
                     }
                     layer.finish_group()?;
                 }
@@ -201,11 +205,17 @@ fn original_group_stream_k_stress() {
             );
         }
         if trial % 20 == 0 {
-            eprintln!("STRESS trial {trial}: tokens {tokens} experts {} max count {} worst relative difference so far gate/up {worst_gu:e}, down {worst:e}", counts.len(), counts.iter().max().copied().unwrap_or(0));
+            eprintln!(
+                "STRESS trial {trial}: tokens {tokens} experts {} max count {} worst relative difference so far gate/up {worst_gu:e}, down {worst:e}",
+                counts.len(),
+                counts.iter().max().copied().unwrap_or(0)
+            );
         }
     }
     let _ = std::fs::remove_file(&flag);
-    eprintln!("STRESS OK: {layers} random layers x 2 grids at sms {sms}, worst relative difference gate/up {worst_gu:e}, down {worst:e}");
+    eprintln!(
+        "STRESS OK: {layers} random layers x 2 grids at sms {sms}, worst relative difference gate/up {worst_gu:e}, down {worst:e}"
+    );
     drop(pool);
     let _ = workspace.close();
 }

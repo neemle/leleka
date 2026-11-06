@@ -29,33 +29,18 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         if !(1..=8).contains(&max_t) {
             return Err(Error::InvalidQwenShape);
         }
-        if symbols::ASSETS
-            .iter()
-            .any(|(p, _)| p.windows(8).any(|w| w == b"UNSEALED"))
-        {
+        if symbols::ASSETS.iter().any(|(p, _)| p.windows(8).any(|w| w == b"UNSEALED")) {
             return Err(Error::UnsupportedQwenOperation);
         }
         let layout = TailLayout::new(weights.vocab, max_t, coupled)?;
-        let original_layout = if original {
-            Some(physical_layout::Layout::new(max_t)?)
-        } else {
-            None
-        };
+        let original_layout = if original { Some(physical_layout::Layout::new(max_t)?) } else { None };
         let sizes = physical_layout::Layout::extra_sizes(weights.vocab, max_t, coupled)?;
         let own_bytes = match &original_layout {
-            Some(l) => sizes
-                .iter()
-                .try_fold(l.bytes, |a, n| a.checked_add(*n).ok_or(Error::InvalidSize))?,
+            Some(l) => sizes.iter().try_fold(l.bytes, |a, n| a.checked_add(*n).ok_or(Error::InvalidSize))?,
             None => layout.bytes,
         };
-        let charge = own_bytes
-            .checked_add(RESERVE_BYTES)
-            .ok_or(Error::BudgetExceeded)?;
-        if c.allocated_bytes()
-            .checked_add(charge)
-            .is_none_or(|n| n > c.budget)
-            || c.memory_info()?.0 < charge
-        {
+        let charge = own_bytes.checked_add(RESERVE_BYTES).ok_or(Error::BudgetExceeded)?;
+        if c.allocated_bytes().checked_add(charge).is_none_or(|n| n > c.budget) || c.memory_info()?.0 < charge {
             return Err(Error::BudgetExceeded);
         }
         let mut o = FullOwned {
@@ -72,9 +57,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             coupled,
             source: RefCell::new(None),
         };
-        o.modules
-            .try_reserve_exact(symbols::ASSETS.len())
-            .map_err(|_| Error::HostAllocation)?;
+        o.modules.try_reserve_exact(symbols::ASSETS.len()).map_err(|_| Error::HostAllocation)?;
         let op = (|| {
             let g = c.enter().inspect_err(|_| {
                 c.poison();
@@ -142,13 +125,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
                 c.retain_driver();
             }
             *o.mapped.get_mut() = Some(mapped?);
-            o.scratch = Some(Rc::new(
-                c.allocate(
-                    o.original_layout
-                        .as_ref()
-                        .map_or(o.layout.bytes, |l| l.bytes),
-                )?,
-            ));
+            o.scratch = Some(Rc::new(c.allocate(o.original_layout.as_ref().map_or(o.layout.bytes, |l| l.bytes))?));
             if original {
                 for (i, n) in sizes.into_iter().enumerate() {
                     if n != 0 {
@@ -172,9 +149,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
                         .handle
                         .ok_or(Error::ContextPoisoned)?
                         .qwen_address(),
-                    o.original_layout
-                        .as_ref()
-                        .map_or(o.layout.bytes, |l| l.bytes),
+                    o.original_layout.as_ref().map_or(o.layout.bytes, |l| l.bytes),
                 )
                 .and_then(|()| c.driver.api.synchronize());
             let pop = g.finish();
@@ -185,8 +160,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             combine(zero, pop)?;
             if let Some(l) = &o.original_layout {
                 let mut ids = Vec::new();
-                ids.try_reserve_exact(l.t * l.cap * 4)
-                    .map_err(|_| Error::HostAllocation)?;
+                ids.try_reserve_exact(l.t * l.cap * 4).map_err(|_| Error::HostAllocation)?;
                 for _ in 0..l.t {
                     for i in 0..l.cap {
                         ids.extend_from_slice(&(i as i32).to_le_bytes());
@@ -205,23 +179,12 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
     }
     pub fn allocated_bytes(&self) -> usize {
         self.inner.scratch.as_ref().map_or(0, |b| b.bytes)
-            + self
-                .inner
-                .extras
-                .iter()
-                .flatten()
-                .map(|b| b.bytes)
-                .sum::<usize>()
+            + self.inner.extras.iter().flatten().map(|b| b.bytes).sum::<usize>()
     }
     pub fn metadata_bytes(&self) -> usize {
         std::mem::size_of::<FullOwned<'ctx>>()
             + self.inner.modules.capacity() * std::mem::size_of::<Rc<FM>>()
-            + self
-                .inner
-                .modules
-                .iter()
-                .map(|m| m.metadata_bytes())
-                .sum::<usize>()
+            + self.inner.modules.iter().map(|m| m.metadata_bytes()).sum::<usize>()
             + self
                 .inner
                 .source
@@ -237,8 +200,6 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         self.inner.failed.get() || self.inner.context.is_poisoned()
     }
     pub fn close(self) -> Result<()> {
-        Rc::try_unwrap(self.inner)
-            .map_err(|_| Error::InvalidQwenShape)?
-            .close()
+        Rc::try_unwrap(self.inner).map_err(|_| Error::InvalidQwenShape)?.close()
     }
 }

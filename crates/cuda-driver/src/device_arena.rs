@@ -96,7 +96,9 @@ pub fn min_compute_capability(experimental_sm60: bool) -> (u32, &'static str) {
 pub fn check_compute_capability(name: &str, major: u32, minor: u32, experimental_sm60: bool) -> Result<(), String> {
     let (min, need) = min_compute_capability(experimental_sm60);
     if major * 10 + minor < min {
-        return Err(format!("device {name} reports compute capability {major}.{minor}; Strata needs compute capability {need}"));
+        return Err(format!(
+            "device {name} reports compute capability {major}.{minor}; Strata needs compute capability {need}"
+        ));
     }
     Ok(())
 }
@@ -117,10 +119,13 @@ mod tests {
         assert_eq!(big[0], PoisonLaunch { float_offset: 0, blocks: (3u64 << 30).div_ceil(256), n_floats: 3u64 << 30 });
         // the slicing with a small max: 1000 floats -> 4 blocks, max 3 -> two launches
         let l = poison_launches(4000, 3);
-        assert_eq!(l, vec![
-            PoisonLaunch { float_offset: 0, blocks: 3, n_floats: 1000 },
-            PoisonLaunch { float_offset: 768, blocks: 1, n_floats: 232 },
-        ]);
+        assert_eq!(
+            l,
+            vec![
+                PoisonLaunch { float_offset: 0, blocks: 3, n_floats: 1000 },
+                PoisonLaunch { float_offset: 768, blocks: 1, n_floats: 232 },
+            ]
+        );
         assert!(poison_launches(0, 3).is_empty());
         assert!(poison_launches(3, 3).is_empty(), "less than one float is nothing to poison");
     }
@@ -138,15 +143,18 @@ mod tests {
 
     #[test]
     fn golden_poison_executed_on_the_host_shim_matches_the_model() {
-        let g: serde_json::Value = serde_json::from_str(include_str!("../oracle/fixtures/misc_kernels_golden.json")).unwrap();
+        let g: serde_json::Value =
+            serde_json::from_str(include_str!("../oracle/fixtures/misc_kernels_golden.json")).unwrap();
         let p = &g["poison"];
-        let (bytes, words, max_blocks) = (p["bytes"].as_u64().unwrap(), p["words"].as_u64().unwrap() as usize, p["max_blocks"].as_u64().unwrap());
+        let (bytes, words, max_blocks) =
+            (p["bytes"].as_u64().unwrap(), p["words"].as_u64().unwrap() as usize, p["max_blocks"].as_u64().unwrap());
         let mut mem = vec![0xdead_beefu32; words];
         for launch in poison_launches(bytes, max_blocks) {
             poison_model(&mut mem, &launch);
         }
         let raw: Vec<u8> = mem.iter().flat_map(|w| w.to_le_bytes()).collect();
-        let fnv = raw.iter().fold(1_469_598_103_934_665_603u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(1_099_511_628_211));
+        let fnv =
+            raw.iter().fold(1_469_598_103_934_665_603u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(1_099_511_628_211));
         assert_eq!(format!("{fnv:x}"), p["hash"].as_str().unwrap());
     }
 
@@ -161,7 +169,10 @@ mod tests {
         assert!(a.alloc(8, 3).unwrap_err().contains("power of two"));
         assert!(a.alloc(8, 0).unwrap_err().contains("power of two"));
         let err = a.alloc(700, 8).unwrap_err();
-        assert_eq!(err, "DeviceArena out of memory: asked for 700 B at offset 376 (align 8) in a 1000 B region - the plan from P1.S9 did not close");
+        assert_eq!(
+            err,
+            "DeviceArena out of memory: asked for 700 B at offset 376 (align 8) in a 1000 B region - the plan from P1.S9 did not close"
+        );
         assert_eq!(a.used(), 369, "a refused allocation leaves the arena untouched");
         assert!(a.alloc(u64::MAX, 8).is_err());
         assert_eq!(DeviceArenaPlan::new(0).unwrap_err(), "DeviceArena of 0 bytes");

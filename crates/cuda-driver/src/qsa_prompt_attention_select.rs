@@ -50,13 +50,8 @@ pub const ENTRY_V1_INT8: &CStr = c"leleka_qsa_prompt_attn_v1_i8";
 pub const ENTRY_FP16: &CStr = c"leleka_qsa_prompt_attn_f16";
 pub const ENTRY_K8V4: &CStr = c"leleka_qsa_prompt_attn_k8v4";
 /// Module entries of `qsa_prompt_attention_variants.ptx`, in load order (index = launch index).
-pub const VARIANT_ENTRIES: [&CStr; 5] = [
-    c"leleka_qsa_prompt_guard",
-    ENTRY_V1_INT8,
-    ENTRY_FP16,
-    ENTRY_K8V4,
-    c"leleka_qsa_prompt_output_guard",
-];
+pub const VARIANT_ENTRIES: [&CStr; 5] =
+    [c"leleka_qsa_prompt_guard", ENTRY_V1_INT8, ENTRY_FP16, ENTRY_K8V4, c"leleka_qsa_prompt_output_guard"];
 
 /// Which pools the caller holds (`QsaAttnPools` null-ness), nothing else.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -130,33 +125,33 @@ mod impl_poolpresence;
 #[allow(unused_imports)]
 use impl_poolpresence::align_up;
 #[allow(unused_imports)]
-pub use impl_poolpresence::smem_bytes;
-#[allow(unused_imports)]
-pub use impl_poolpresence::smem2_bytes;
-#[allow(unused_imports)]
-pub use impl_poolpresence::select;
-#[allow(unused_imports)]
 pub use impl_poolpresence::hip_wmma_usable;
 #[allow(unused_imports)]
-pub use impl_poolpresence::scale_log2;
-#[allow(unused_imports)]
 pub use impl_poolpresence::launch_slices;
-#[allow(unused_imports)]
-pub use impl_poolpresence::slice_offsets;
 #[allow(unused_imports)]
 pub use impl_poolpresence::pool_row;
 #[allow(unused_imports)]
 pub use impl_poolpresence::reference_attention_f64;
+#[allow(unused_imports)]
+pub use impl_poolpresence::scale_log2;
+#[allow(unused_imports)]
+pub use impl_poolpresence::select;
+#[allow(unused_imports)]
+pub use impl_poolpresence::slice_offsets;
+#[allow(unused_imports)]
+pub use impl_poolpresence::smem_bytes;
+#[allow(unused_imports)]
+pub use impl_poolpresence::smem2_bytes;
 mod q_prescale_fn;
-#[allow(unused_imports)]
-pub use q_prescale_fn::q_prescale;
-#[allow(unused_imports)]
-use q_prescale_fn::pow2f;
 #[allow(unused_imports)]
 pub use q_prescale_fn::f16_hi_lo;
 #[allow(unused_imports)]
 pub use q_prescale_fn::f16_round;
 #[allow(unused_imports)]
+pub use q_prescale_fn::f16_to_f32;
+#[allow(unused_imports)]
 pub use q_prescale_fn::f32_to_f16;
 #[allow(unused_imports)]
-pub use q_prescale_fn::f16_to_f32;
+use q_prescale_fn::pow2f;
+#[allow(unused_imports)]
+pub use q_prescale_fn::q_prescale;

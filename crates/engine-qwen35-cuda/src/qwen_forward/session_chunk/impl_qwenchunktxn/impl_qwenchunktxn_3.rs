@@ -3,21 +3,27 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn validate_prompt_qsa_prior(
-        &self, layer: LayerId, prior: &QsaIndexPrior,
+        &self,
+        layer: LayerId,
+        prior: &QsaIndexPrior,
     ) -> Result<()> {
         let (first, end) = self.phase_span()?;
         let slot = layer.get() as usize;
-        if slot >= STATE_CAPACITY || !self.session.qsa_layers[slot]
-            || self.next_layer != layer.get() || self.next_row != first
-            || self.attention_layer != Some(layer) || self.attention_next != end
-            || self.batch_layer.is_some() || self.attention_authorized.is_some()
+        if slot >= STATE_CAPACITY
+            || !self.session.qsa_layers[slot]
+            || self.next_layer != layer.get()
+            || self.next_row != first
+            || self.attention_layer != Some(layer)
+            || self.attention_next != end
+            || self.batch_layer.is_some()
+            || self.attention_authorized.is_some()
             || self.next_qsa[slot].as_ref().is_none_or(|actual| !actual.same_state(prior))
-        { return Err(Error::IdentityMismatch); }
+        {
+            return Err(Error::IdentityMismatch);
+        }
         let position = self.rows.get(first).ok_or(Error::InvalidPosition)?.position;
         prior.validate(&self.session.binding, &self.session.qsa_owner, layer, position)
     }
@@ -37,13 +43,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     pub(in crate::qwen_forward) fn with_mtp_row(
         &mut self,
         witness: &ChunkRowResidual,
-        execute: impl FnOnce(
-            &mut QwenSession<'driver>,
-            Position,
-            TokenId,
-            &[f32],
-            TargetStepOrigin,
-        ) -> Result<()>,
+        execute: impl FnOnce(&mut QwenSession<'driver>, Position, TokenId, &[f32], TargetStepOrigin) -> Result<()>,
     ) -> Result<()> {
         let (_, position, next, streams) = self.validate_row(witness)?;
         let next = next.ok_or(Error::Unsupported(Stage::Executor))?;
@@ -72,19 +72,11 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         witness.origin.validate(self.session)?;
         let index = usize::try_from(
-            witness
-                .position
-                .get()
-                .checked_sub(self.session.next_position)
-                .ok_or(Error::InvalidPosition)?,
+            witness.position.get().checked_sub(self.session.next_position).ok_or(Error::InvalidPosition)?,
         )
         .map_err(|_| Error::Overflow)?;
         let row = self.rows.get(index).ok_or(Error::InvalidPosition)?;
-        let expected_next = self
-            .rows
-            .get(index + 1)
-            .map(|r| r.token)
-            .or(self.known_next);
+        let expected_next = self.rows.get(index + 1).map(|r| r.token).or(self.known_next);
         if row.token != witness.token
             || row.position != witness.position
             || row.completed != 48
@@ -94,12 +86,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::IdentityMismatch);
         }
-        Ok((
-            witness.token,
-            witness.position,
-            witness.known_next,
-            witness.streams.as_ref(),
-        ))
+        Ok((witness.token, witness.position, witness.known_next, witness.streams.as_ref()))
     }
     pub(in crate::qwen_forward) fn row_ids(&self, index: usize) -> Result<(TokenId, Position)> {
         self.check()?;
@@ -110,10 +97,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         self.rows.len()
     }
 
-    pub(in crate::qwen_forward) fn begin_gdn_chunk(
-        &mut self,
-        layer: LayerId,
-    ) -> Result<GdnChunkStart> {
+    pub(in crate::qwen_forward) fn begin_gdn_chunk(&mut self, layer: LayerId) -> Result<GdnChunkStart> {
         self.check()?;
         let slot = layer.get() as usize;
         if !self.windowed
@@ -131,9 +115,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let first = self.rows.first().ok_or(Error::InvalidPosition)?.position;
         let prior = match &self.next_gdn[slot] {
             Some(prior) => prior.clone(),
-            None if first.get() == 0 => {
-                GdnPrior::zero(self.session.binding.clone(), &self.session.gdn_owner, layer)?
-            }
+            None if first.get() == 0 => GdnPrior::zero(self.session.binding.clone(), &self.session.gdn_owner, layer)?,
             None => return Err(Error::IdentityMismatch),
         };
         prior.validate(&self.session.binding, &self.session.gdn_owner, layer, first)?;
@@ -147,10 +129,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             count: self.rows.len(),
         }));
         start.validate_binding(&self.session.binding)?;
-        self.gdn_chunk = Some(GdnChunkJournal {
-            start: start.clone(),
-            accepted: 0,
-        });
+        self.gdn_chunk = Some(GdnChunkJournal { start: start.clone(), accepted: 0 });
         Ok(start)
     }
     pub(in crate::qwen_forward) fn finish_gdn_chunk<'ctx>(
@@ -176,13 +155,16 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             self.aborted = true;
             return Err(Error::IdentityMismatch);
         }
-        let seal = GdnChunkSeal {
-            start: journal.start.clone(),
-        };
+        let seal = GdnChunkSeal { start: journal.start.clone() };
         if owner.is_verification() {
-            let result=owner.finish_verification(seal,binding,cache);
-            if let Err(error)=&result{self.session.note_mtp_failure(error);self.aborted=true;}
-            result?;self.gdn_chunk=None;return Ok(());
+            let result = owner.finish_verification(seal, binding, cache);
+            if let Err(error) = &result {
+                self.session.note_mtp_failure(error);
+                self.aborted = true;
+            }
+            result?;
+            self.gdn_chunk = None;
+            return Ok(());
         }
         let result = owner.finish(seal, binding, cache).and_then(|prior| {
             prior.validate(
@@ -232,8 +214,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             qsa_owner: self.session.qsa_owner.clone(),
             qsa_states: self.next_qsa.clone(),
             state_lag: None,
-            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-            resident_qsa_states:self.session.resident_qsa_states.clone(),
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+            resident_qsa_states: self.session.resident_qsa_states.clone(),
         })
     }
 }

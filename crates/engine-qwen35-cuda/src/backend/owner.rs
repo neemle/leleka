@@ -27,20 +27,13 @@ pub(super) enum LoadPhase {
 pub(super) fn load_failure(phase: LoadPhase, error: BackendError) -> BackendError {
     use std::io::Write;
     // BackendError.message is deliberately excluded from operator diagnostics.
-    let _ = writeln!(
-        std::io::stderr().lock(),
-        "leleka-load phase={phase:?} class={:?}",
-        error.code
-    );
+    let _ = writeln!(std::io::stderr().lock(), "leleka-load phase={phase:?} class={:?}", error.code);
     error
 }
 pub(super) fn selected_binding_failure(error: InputBindingError) -> BackendError {
     use std::io::Write;
     let phase = LoadPhase::SelectedBinding;
-    let _ = writeln!(
-        std::io::stderr().lock(),
-        "leleka-load phase={phase:?} class={error:?}"
-    );
+    let _ = writeln!(std::io::stderr().lock(), "leleka-load phase={phase:?} class={error:?}");
     invalid("selected input binding failed")
 }
 pub(super) fn load_forward_failure(
@@ -49,10 +42,7 @@ pub(super) fn load_forward_failure(
     result: BackendError,
 ) -> BackendError {
     use std::io::Write;
-    let _ = writeln!(
-        std::io::stderr().lock(),
-        "leleka-load phase={phase:?} class={error:?}"
-    );
+    let _ = writeln!(std::io::stderr().lock(), "leleka-load phase={phase:?} class={error:?}");
     result
 }
 
@@ -74,14 +64,7 @@ impl<'a> OwnerCtx<'a> {
         observer: Option<&'a EvaluationObserver>,
         selection: &'a OwnerExecution,
     ) -> Self {
-        Self {
-            config,
-            rx,
-            shared,
-            instance,
-            observer,
-            selection,
-        }
+        Self { config, rx, shared, instance, observer, selection }
     }
     fn run(&self) {
         let mut serial = 0_u64;
@@ -103,13 +86,7 @@ impl<'a> OwnerCtx<'a> {
             }
         }
     }
-    fn load(
-        &self,
-        serial: u64,
-        model: ModelDescriptor,
-        requested: RuntimeConfig,
-        reply: Reply<LoadedModel>,
-    ) {
+    fn load(&self, serial: u64, model: ModelDescriptor, requested: RuntimeConfig, reply: Reply<LoadedModel>) {
         let env = LoadEnv {
             config: self.config,
             rx: self.rx,
@@ -154,13 +131,5 @@ pub(super) fn owner(
     observer: Option<EvaluationObserver>,
     selection: OwnerExecution,
 ) {
-    OwnerCtx::new(
-        &config,
-        &rx,
-        shared,
-        instance,
-        observer.as_ref(),
-        &selection,
-    )
-    .run();
+    OwnerCtx::new(&config, &rx, shared, instance, observer.as_ref(), &selection).run();
 }

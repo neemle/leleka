@@ -16,11 +16,7 @@ pub(super) fn resident_runs(slots: usize) -> Result<[usize; 4]> {
     leleka_context::geometry::resident_runs(slots).map_err(|_| Error::InvalidSize)
 }
 impl<'loan, 'buffers> QsaKvInputs<'loan, 'buffers> {
-    pub fn new(
-        keys: &'loan DeviceBuffer<'buffers>,
-        values: &'loan DeviceBuffer<'buffers>,
-        t: usize,
-    ) -> Result<Self> {
+    pub fn new(keys: &'loan DeviceBuffer<'buffers>, values: &'loan DeviceBuffer<'buffers>, t: usize) -> Result<Self> {
         if !(1..=8192).contains(&t) {
             return Err(Error::InvalidQwenShape);
         }
@@ -51,9 +47,7 @@ impl QsaKvSnapshot {
             + std::mem::size_of::<Box<[Rc<Page>]>>()
             + 2 * std::mem::size_of::<usize>()
             + self.0.pages.len()
-                * (std::mem::size_of::<Rc<Page>>()
-                    + std::mem::size_of::<Page>()
-                    + 2 * std::mem::size_of::<usize>())
+                * (std::mem::size_of::<Rc<Page>>() + std::mem::size_of::<Page>() + 2 * std::mem::size_of::<usize>())
     }
     /// Diagnostic comparison of actual encoded logical cells. Completed batch
     /// snapshots may retain future backing; it is excluded from causal equality.
@@ -62,15 +56,21 @@ impl QsaKvSnapshot {
             return false;
         }
         let pages = self.0.end.div_ceil(4);
-        if self.0.pages.len() < pages || other.0.pages.len() < pages { return false; }
+        if self.0.pages.len() < pages || other.0.pages.len() < pages {
+            return false;
+        }
         for page in 0..pages {
             let cells = (self.0.end - page * 4).min(4);
             let a = &self.0.pages[page];
             let b = &other.0.pages[page];
             for run in 0..4 {
                 let bytes = cells * if run < 2 { 512 } else { 16 };
-                if a.bytes[run].len() < bytes || b.bytes[run].len() < bytes
-                    || a.bytes[run][..bytes] != b.bytes[run][..bytes] { return false; }
+                if a.bytes[run].len() < bytes
+                    || b.bytes[run].len() < bytes
+                    || a.bytes[run][..bytes] != b.bytes[run][..bytes]
+                {
+                    return false;
+                }
             }
         }
         true
@@ -101,10 +101,7 @@ impl CompletedQsaKvAppend {
 }
 impl<'ctx> Pools<'ctx> {
     pub(super) fn empty() -> Self {
-        Self {
-            buffers: [None, None, None, None],
-            table: None,
-        }
+        Self { buffers: [None, None, None, None], table: None }
     }
     pub(super) fn allocate(&mut self, c: &'ctx Context<'ctx>, sizes: [usize; 4]) -> Result<()> {
         for (i, n) in sizes.into_iter().enumerate() {
@@ -116,33 +113,18 @@ impl<'ctx> Pools<'ctx> {
     pub(super) fn addresses(&self) -> Result<[u64; 4]> {
         let mut a = [0; 4];
         for (i, b) in self.buffers.iter().enumerate() {
-            a[i] = b
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .handle
-                .ok_or(Error::ContextPoisoned)?
-                .qwen_address();
+            a[i] = b.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?.qwen_address();
         }
         Ok(a)
     }
     pub(super) fn table(&self) -> Result<u64> {
-        Ok(self
-            .table
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .handle
-            .ok_or(Error::ContextPoisoned)?
-            .qwen_address())
+        Ok(self.table.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?.qwen_address())
     }
     pub(super) fn validate(&self, c: &Context<'_>, sizes: [usize; 4]) -> Result<()> {
         for (b, n) in self.buffers.iter().zip(sizes) {
             checked(c, b.as_ref().ok_or(Error::ContextPoisoned)?, n)?;
         }
-        checked(
-            c,
-            self.table.as_ref().ok_or(Error::ContextPoisoned)?,
-            geometry().page_table_bytes(),
-        )?;
+        checked(c, self.table.as_ref().ok_or(Error::ContextPoisoned)?, geometry().page_table_bytes())?;
         Ok(())
     }
     pub(super) fn close(&mut self) -> Result<()> {
@@ -158,11 +140,7 @@ impl<'ctx> Pools<'ctx> {
         r
     }
     pub(super) fn bytes(&self) -> usize {
-        self.buffers
-            .iter()
-            .flatten()
-            .map(DeviceBuffer::len)
-            .sum::<usize>()
+        self.buffers.iter().flatten().map(DeviceBuffer::len).sum::<usize>()
             + self.table.as_ref().map_or(0, DeviceBuffer::len)
     }
 }
@@ -174,10 +152,7 @@ pub(crate) fn checked(c: &Context<'_>, b: &DeviceBuffer<'_>, n: usize) -> Result
         return Err(Error::ContextMismatch);
     }
     if b.bytes != n {
-        return Err(Error::ShapeMismatch {
-            expected: n,
-            actual: b.bytes,
-        });
+        return Err(Error::ShapeMismatch { expected: n, actual: b.bytes });
     }
     let h = b.handle.ok_or(Error::ContextPoisoned)?;
     h.validate_projection_extent(n, 4)?;
@@ -188,19 +163,14 @@ pub(super) fn admit(c: &Context<'_>, n: usize) -> Result<()> {
         return Err(Error::ContextPoisoned);
     }
     let n = n.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
-    if c.allocated_bytes()
-        .checked_add(n)
-        .is_none_or(|x| x > c.budget)
-        || c.memory_info()?.0 < n
-    {
+    if c.allocated_bytes().checked_add(n).is_none_or(|x| x > c.budget) || c.memory_info()?.0 < n {
         return Err(Error::BudgetExceeded);
     }
     Ok(())
 }
 pub(super) fn bytes_i32(xs: impl Iterator<Item = i32>) -> Result<Vec<u8>> {
     let mut v = Vec::new();
-    v.try_reserve_exact(xs.size_hint().0.saturating_mul(4))
-        .map_err(|_| Error::HostAllocation)?;
+    v.try_reserve_exact(xs.size_hint().0.saturating_mul(4)).map_err(|_| Error::HostAllocation)?;
     for x in xs {
         v.extend_from_slice(&x.to_le_bytes());
     }

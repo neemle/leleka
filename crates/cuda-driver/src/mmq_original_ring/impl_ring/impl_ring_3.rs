@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'read, 'ctx> Ring<'read, 'ctx> {
     pub(in super::super::super) fn gather(
         &mut self,
@@ -13,10 +12,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         gate_up: ffi::BufferHandle,
         down_out: ffi::BufferHandle,
     ) -> Result<()> {
-        let source = self
-            .sources
-            .get(index)
-            .ok_or(Error::InvalidProjectionShape)?;
+        let source = self.sources.get(index).ok_or(Error::InvalidProjectionShape)?;
         let gu = formats[0].layout(1)?.raw_weight;
         let down = formats[2].layout(1)?.raw_weight;
         let sl = source.slot;
@@ -29,11 +25,8 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             let schedule = &mut *self.schedule;
             let stream = schedule.stream.as_mut().ok_or(Error::ContextPoisoned)?;
             let at = stream.entry_at(k)?;
-            let (span, bytes) = schedule
-                .compute
-                .as_mut()
-                .ok_or(Error::ContextPoisoned)?
-                .with_enqueue(|s| stream.acquire(k, s))?;
+            let (span, bytes) =
+                schedule.compute.as_mut().ok_or(Error::ContextPoisoned)?.with_enqueue(|s| stream.acquire(k, s))?;
             [
                 span.checked_subspan(bytes, at[0], gu)?,
                 span.checked_subspan(bytes, at[1], gu)?,
@@ -50,12 +43,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                 .copied
                 .as_mut()
                 .ok_or(Error::ContextPoisoned)?
-                .wait_on(
-                    self.schedule
-                        .compute
-                        .as_ref()
-                        .ok_or(Error::ContextPoisoned)?,
-                )?;
+                .wait_on(self.schedule.compute.as_ref().ok_or(Error::ContextPoisoned)?)?;
             let at = dest.unwrap_or([0, gu, gu * 2]);
             [
                 slot.span.checked_subspan(slot.bytes, at[0], gu)?,
@@ -84,21 +72,16 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         if let Some(k) = entry {
             let schedule = &mut *self.schedule;
             let stream = schedule.stream.as_mut().ok_or(Error::ContextPoisoned)?;
-            schedule
-                .compute
-                .as_mut()
-                .ok_or(Error::ContextPoisoned)?
-                .with_enqueue(|s| stream.consumed(k, s))?;
+            schedule.compute.as_mut().ok_or(Error::ContextPoisoned)?.with_enqueue(|s| stream.consumed(k, s))?;
         }
         if let Some(sl) = sl {
             let slot = &mut self.slots[sl];
             let events = &mut self.schedule.events[sl];
-            events.used.as_mut().ok_or(Error::ContextPoisoned)?.record(
-                self.schedule
-                    .compute
-                    .as_ref()
-                    .ok_or(Error::ContextPoisoned)?,
-            )?;
+            events
+                .used
+                .as_mut()
+                .ok_or(Error::ContextPoisoned)?
+                .record(self.schedule.compute.as_ref().ok_or(Error::ContextPoisoned)?)?;
             slot.gathered = true;
         }
         Ok(())
@@ -111,20 +94,13 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             let layer = self.layer;
             let schedule = &mut *self.schedule;
             let stream = schedule.stream.as_mut().ok_or(Error::ContextPoisoned)?;
-            schedule
-                .compute
-                .as_mut()
-                .ok_or(Error::ContextPoisoned)?
-                .with_enqueue(|s| stream.finish_layer(layer, s))?;
+            schedule.compute.as_mut().ok_or(Error::ContextPoisoned)?.with_enqueue(|s| stream.finish_layer(layer, s))?;
             self.streamed = false;
         }
         self.drain()?;
         let status = self.status.as_ref().ok_or(Error::ContextPoisoned)?;
         let guard = self.context.enter()?;
-        let copy = self.context.driver.api.copy_to(
-            status.handle.ok_or(Error::ContextPoisoned)?,
-            &mut self.flags,
-        );
+        let copy = self.context.driver.api.copy_to(status.handle.ok_or(Error::ContextPoisoned)?, &mut self.flags);
         let sync = self.context.driver.api.synchronize();
         let pop = guard.finish();
         if copy.is_err() || sync.is_err() || pop.is_err() {
@@ -146,11 +122,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         } else {
             self.schedule.copy.as_ref().map_or(Ok(()), OriginalGpuStream::synchronize)
         };
-        let compute = self
-            .schedule
-            .compute
-            .as_ref()
-            .map_or(Ok(()), OriginalGpuStream::synchronize);
+        let compute = self.schedule.compute.as_ref().map_or(Ok(()), OriginalGpuStream::synchronize);
         let result = combine(copy, compute);
         self.drained = result.is_ok();
         if result.is_err() {

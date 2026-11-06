@@ -47,10 +47,18 @@ pub enum LockDecision {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum LockOutcome {
-    Locked { bytes: u64 },
+    Locked {
+        bytes: u64,
+    },
     /// Some chunks locked before the kernel (or the guard) said stop.
-    Partial { locked: u64, wanted: u64, why: String },
-    NotAttempted { why: String },
+    Partial {
+        locked: u64,
+        wanted: u64,
+        why: String,
+    },
+    NotAttempted {
+        why: String,
+    },
 }
 
 /// The swap state of the mapping.

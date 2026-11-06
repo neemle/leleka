@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
     pub(in super::super) fn ready(&self, step: Step) -> Result<()> {
         if let Some(error) = &self.refusal {
@@ -93,9 +91,7 @@ impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
         }
         let words = stage.words();
         let queue = &*self.queue;
-        let status = queue
-            .status_handle()?
-            .checked_subspan(STATUS_BYTES, stage.slot() * 4, 4)?;
+        let status = queue.status_handle()?.checked_subspan(STATUS_BYTES, stage.slot() * 4, 4)?;
         let function = queue.kernels.as_ref().ok_or(Error::ContextPoisoned)?.finite;
         self.commands.push(Command::Guard(
             function,
@@ -112,11 +108,7 @@ impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
     /// `tokens x 10,240` F32 owner of one batched projection; the fixed
     /// 40,960 B row range is derived here (never caller supplied) exactly as the
     /// recurrence derives its Q/K/V ranges from completed whole producers.
-    pub fn scan_qkv_columns(
-        &mut self,
-        columns: &'lease DeviceBuffer<'lease>,
-        row: usize,
-    ) -> Result<()> {
+    pub fn scan_qkv_columns(&mut self, columns: &'lease DeviceBuffer<'lease>, row: usize) -> Result<()> {
         let result = (|| {
             self.ready(Step::Alpha)?;
             if self.checks != 0 || self.columns.is_some() {
@@ -228,15 +220,9 @@ impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
             self.commands.push(Command::Qwen(
                 function,
                 Operation::GdnConv,
-                Box::new(Arguments::with_layout(
-                    Operation::GdnConv,
-                    original,
-                    handles,
-                    0.0,
-                )),
+                Box::new(Arguments::with_layout(Operation::GdnConv, original, handles, 0.0)),
             ));
-            self.held
-                .extend_from_slice(&[history, columns, weights, next_history, raw, h]);
+            self.held.extend_from_slice(&[history, columns, weights, next_history, raw, h]);
             self.push_scan(GdnQueueStage::ConvRaw, raw)?;
             self.push_scan(GdnQueueStage::NextHistory, next_history)?;
             self.push_scan(GdnQueueStage::ConvH, h)?;

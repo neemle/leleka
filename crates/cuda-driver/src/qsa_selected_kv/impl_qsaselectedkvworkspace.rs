@@ -3,29 +3,22 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> QsaSelectedKvWorkspace<'ctx> {
     pub(super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {
         if context.is_poisoned() || context.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
         asset()?; // Pending asset refuses before allocation or module mutation.
-        let attention =
-            qwen_ffi::asset(Operation::QsaAttend).ok_or(Error::UnsupportedQwenOperation)?;
+        let attention = qwen_ffi::asset(Operation::QsaAttend).ok_or(Error::UnsupportedQwenOperation)?;
         attention.validate(Operation::QsaAttend)?;
         let required = TOTAL.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
-        if context
-            .allocated_bytes()
-            .checked_add(required)
-            .is_none_or(|n| n > context.budget)
+        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget)
             || context.memory_info()?.0 < required
         {
             return Err(Error::BudgetExceeded);
         }
         let mut initialized = Vec::new();
-        initialized
-            .try_reserve_exact(LAYERS * CELLS)
-            .map_err(|_| Error::HostAllocation)?;
+        initialized.try_reserve_exact(LAYERS * CELLS).map_err(|_| Error::HostAllocation)?;
         initialized.resize(LAYERS * CELLS, false);
         let mut owner = Self {
             context,
@@ -48,10 +41,7 @@ impl<'ctx> QsaSelectedKvWorkspace<'ctx> {
                 let gather = context.driver.api.qsa_selected_function(transport, true)?;
                 let original = context.driver.api.load_qwen_module(attention)?;
                 owner.modules[1] = Some(original);
-                let attend = context
-                    .driver
-                    .api
-                    .qwen_function(original, Operation::QsaAttend)?;
+                let attend = context.driver.api.qwen_function(original, Operation::QsaAttend)?;
                 owner.functions = Some([scatter, gather, attend]);
                 Ok(())
             })();
@@ -76,8 +66,7 @@ impl<'ctx> QsaSelectedKvWorkspace<'ctx> {
             return Err(Error::ContextPoisoned);
         }
         let mut list = Vec::new();
-        list.try_reserve_exact(8)
-            .map_err(|_| Error::HostAllocation)?;
+        list.try_reserve_exact(8).map_err(|_| Error::HostAllocation)?;
         for (i, buffer) in self.buffers.iter().enumerate() {
             let buffer = buffer.as_ref().ok_or(Error::ContextPoisoned)?;
             if !std::ptr::eq(self.context, buffer.context) {
@@ -116,10 +105,7 @@ impl<'ctx> QsaSelectedKvWorkspace<'ctx> {
         {
             return Err(Error::InvalidQwenShape);
         }
-        let generation = self
-            .generation
-            .checked_add(1)
-            .ok_or(Error::InvalidQwenShape)?;
+        let generation = self.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
         let mut missing = [false; CELLS];
         for &slot in miss_slots {
             if slot as usize >= CELLS || missing[slot as usize] {
@@ -131,8 +117,7 @@ impl<'ctx> QsaSelectedKvWorkspace<'ctx> {
         for &slot in selected_slots {
             if slot as usize >= CELLS
                 || selected[slot as usize]
-                || (!missing[slot as usize]
-                    && !self.initialized[layer as usize * CELLS + slot as usize])
+                || (!missing[slot as usize] && !self.initialized[layer as usize * CELLS + slot as usize])
             {
                 return Err(Error::InvalidQwenShape);
             }
@@ -151,22 +136,11 @@ impl<'ctx> QsaSelectedKvWorkspace<'ctx> {
             return Err(Error::BudgetExceeded);
         }
         // All fallible staging allocation and closed ranges precede the first copy.
-        let stages = [
-            owned_bytes(miss_k)?,
-            owned_bytes(miss_v)?,
-            slot_bytes(miss_slots)?,
-            slot_bytes(selected_slots)?,
-        ];
-        let mut scatter = ffi::QsaSelectedArguments::new(
-            [h[0], h[1], h[4], h[5], h[6]],
-            layer,
-            miss_slots.len() as u32,
-        );
-        let mut gather = ffi::QsaSelectedArguments::new(
-            [h[0], h[1], h[2], h[3], h[7]],
-            layer,
-            selected_slots.len() as u32,
-        );
+        let stages = [owned_bytes(miss_k)?, owned_bytes(miss_v)?, slot_bytes(miss_slots)?, slot_bytes(selected_slots)?];
+        let mut scatter =
+            ffi::QsaSelectedArguments::new([h[0], h[1], h[4], h[5], h[6]], layer, miss_slots.len() as u32);
+        let mut gather =
+            ffi::QsaSelectedArguments::new([h[0], h[1], h[2], h[3], h[7]], layer, selected_slots.len() as u32);
         let misses = if miss_slots.is_empty() {
             None
         } else {
@@ -192,22 +166,16 @@ impl<'ctx> QsaSelectedKvWorkspace<'ctx> {
                 }
             }
             if operation.is_ok() {
-                operation = self.context.driver.api.launch_qsa_selected(
-                    functions[0],
-                    miss_slots.len() as u32,
-                    &mut scatter,
-                );
+                operation =
+                    self.context.driver.api.launch_qsa_selected(functions[0], miss_slots.len() as u32, &mut scatter);
             }
         }
         if operation.is_ok() {
             operation = self.context.driver.api.copy_from(selection, &stages[3]);
         }
         if operation.is_ok() {
-            operation = self.context.driver.api.launch_qsa_selected(
-                functions[1],
-                selected_slots.len() as u32,
-                &mut gather,
-            );
+            operation =
+                self.context.driver.api.launch_qsa_selected(functions[1], selected_slots.len() as u32, &mut gather);
         }
         let sync = self.context.driver.api.synchronize();
         let pop = guard.finish();
@@ -223,11 +191,7 @@ impl<'ctx> QsaSelectedKvWorkspace<'ctx> {
             self.initialized[layer as usize * CELLS + slot as usize] = true;
         }
         self.generation = generation;
-        Ok(QsaSelectedKvProducts {
-            workspace: self,
-            width: selected_slots.len() as u32,
-            generation,
-        })
+        Ok(QsaSelectedKvProducts { workspace: self, width: selected_slots.len() as u32, generation })
     }
 
     pub fn close(mut self) -> Result<()> {
@@ -257,9 +221,7 @@ impl<'ctx> QsaSelectedKvWorkspace<'ctx> {
                     Err(Error::ContextPoisoned)
                 } else {
                     match self.context.enter() {
-                        Ok(guard) => {
-                            combine(self.context.driver.api.unload(module), guard.finish())
-                        }
+                        Ok(guard) => combine(self.context.driver.api.unload(module), guard.finish()),
                         Err(e) => Err(e),
                     }
                 };

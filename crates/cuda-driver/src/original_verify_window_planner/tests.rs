@@ -21,7 +21,11 @@ fn w(a: u64) -> NativeWeight {
 impl WindowWeights for Fake {
     fn gdn_projections(&self, g: usize) -> Result<GdnProjectionAddrs> {
         let b = 0x10_0000_0000u64 + g as u64 * 0x1000_0000;
-        Ok(GdnProjectionAddrs { qkv: w(b), gate: NativeWeight { ty: 8, data: b + 0x100_0000 }, out: NativeWeight { ty: 12, data: b + 0x200_0000 } })
+        Ok(GdnProjectionAddrs {
+            qkv: w(b),
+            gate: NativeWeight { ty: 8, data: b + 0x100_0000 },
+            out: NativeWeight { ty: 12, data: b + 0x200_0000 },
+        })
     }
     fn qsa_projections(&self, q: usize) -> Result<QsaProjectionAddrs> {
         let b = 0x20_0000_0000u64 + q as u64 * 0x1000_0000;
@@ -54,12 +58,26 @@ impl WindowWeights for Fake {
     fn qsa(&self, q: usize) -> Result<QsaLayerAddrs> {
         let b = 0x50_0000_0000u64 + q as u64 * 0x1_0000_0000;
         Ok(QsaLayerAddrs {
-            weights: QsaWeightAddrs { q_norm: b, k_norm: b + 0x1_0000, index_q_norm: b + 0x2_0000, index_k_proj: b + 0x100_0000, index_q_proj: b + 0x200_0000 },
+            weights: QsaWeightAddrs {
+                q_norm: b,
+                k_norm: b + 0x1_0000,
+                index_q_norm: b + 0x2_0000,
+                index_k_proj: b + 0x100_0000,
+                index_q_proj: b + 0x200_0000,
+            },
             kv: OriginalVerifyQsaKvBinding {
                 resident: [b + 0x1000_0000, b + 0x1100_0000, b + 0x1200_0000, b + 0x1210_0000],
                 table: b + 0x1300_0000,
                 host: [b + 0x2000_0000, b + 0x2100_0000, b + 0x2200_0000, b + 0x2210_0000],
-                resolver: [b + 0x1300_0000, b + 0x1310_0000, b + 0x1320_0000, b + 0x1330_0000, b + 0x1340_0000, b + 0x1350_0000, b + 0x1360_0000],
+                resolver: [
+                    b + 0x1300_0000,
+                    b + 0x1310_0000,
+                    b + 0x1320_0000,
+                    b + 0x1330_0000,
+                    b + 0x1340_0000,
+                    b + 0x1350_0000,
+                    b + 0x1360_0000,
+                ],
                 slots: 8192,
                 pooled: b + 0x1400_0000,
                 pooled_bytes: 1026 * 512,
@@ -89,9 +107,20 @@ impl WindowWeights for Fake {
 /// Readable name of a launched kernel: the entry, or for a mangled Original kernel its base name.
 fn kernel(l: &Launch) -> String {
     const BASES: [&str; 14] = [
-        "mmvf_multi_kernel", "mmvf_kernel", "to_bf16_kernel", "native_swiglu_kernel", "scalar_gate_kernel",
-        "native_scalar_sigmoid_multi_kernel", "native_scalar_sigmoid_kernel", "scale_rows_kernel", "moe_combine_kernel",
-        "swiglu_entries_kernel", "quantize_q8_1_kernel", "add_hits_kernel", "router_top10_kernel", "block_scores_kernel",
+        "mmvf_multi_kernel",
+        "mmvf_kernel",
+        "to_bf16_kernel",
+        "native_swiglu_kernel",
+        "scalar_gate_kernel",
+        "native_scalar_sigmoid_multi_kernel",
+        "native_scalar_sigmoid_kernel",
+        "scale_rows_kernel",
+        "moe_combine_kernel",
+        "swiglu_entries_kernel",
+        "quantize_q8_1_kernel",
+        "add_hits_kernel",
+        "router_top10_kernel",
+        "block_scores_kernel",
     ];
     if !l.entry.starts_with("_ZN") {
         return l.entry.to_string();
@@ -122,8 +151,12 @@ impl PlanOps<'_> {
     }
 }
 impl WindowOps for PlanOps<'_> {
-    fn embed(&mut self) -> Result<()> { self.mark("embed".into()) }
-    fn stamp(&mut self, l: usize, s: usize) -> Result<()> { self.mark(format!("stamp {l}.{s}")) }
+    fn embed(&mut self) -> Result<()> {
+        self.mark("embed".into())
+    }
+    fn stamp(&mut self, l: usize, s: usize) -> Result<()> {
+        self.mark(format!("stamp {l}.{s}"))
+    }
     fn ple_layer1(&mut self, rows: Rows) -> Result<()> {
         let per = self.planner.ple_layer1(rows)?;
         for (row, launches) in per {
@@ -145,9 +178,15 @@ impl WindowOps for PlanOps<'_> {
         let x = self.planner.mmvq(l, p, r);
         self.plan(&format!("mmvq {p:?}"), x)
     }
-    fn gdn_conv(&mut self, g: usize, r: Rows) -> Result<()> { self.mark(format!("gdn_conv g{g} {}..{}", r.begin, r.end)) }
-    fn gdn_alpha_beta(&mut self, g: usize, _: Rows) -> Result<()> { self.mark(format!("gdn_ab g{g}")) }
-    fn gdn_recurrence(&mut self, g: usize, _: Rows) -> Result<()> { self.mark(format!("gdn_rec g{g}")) }
+    fn gdn_conv(&mut self, g: usize, r: Rows) -> Result<()> {
+        self.mark(format!("gdn_conv g{g} {}..{}", r.begin, r.end))
+    }
+    fn gdn_alpha_beta(&mut self, g: usize, _: Rows) -> Result<()> {
+        self.mark(format!("gdn_ab g{g}"))
+    }
+    fn gdn_recurrence(&mut self, g: usize, _: Rows) -> Result<()> {
+        self.mark(format!("gdn_rec g{g}"))
+    }
     fn qsa_index_k(&mut self, q: usize, r: Rows, b: bool) -> Result<()> {
         let x = self.planner.qsa_index_k(q, r, b);
         self.plan("index_k", x)
@@ -156,12 +195,16 @@ impl WindowOps for PlanOps<'_> {
         let x = self.planner.qsa_k_norm_rope(q, r, b);
         self.plan("k_norm_rope", x)
     }
-    fn qsa_tail_snapshot(&mut self, q: usize) -> Result<()> { self.mark(format!("tail q{q}")) }
+    fn qsa_tail_snapshot(&mut self, q: usize) -> Result<()> {
+        self.mark(format!("tail q{q}"))
+    }
     fn qsa_kv_append(&mut self, q: usize, r: Rows) -> Result<()> {
         let x = self.planner.qsa_kv_append(q, r);
         self.plan("kv_append", x)
     }
-    fn qsa_indexer_append(&mut self, q: usize, _: Rows) -> Result<()> { self.mark(format!("indexer_append q{q}")) }
+    fn qsa_indexer_append(&mut self, q: usize, _: Rows) -> Result<()> {
+        self.mark(format!("indexer_append q{q}"))
+    }
     fn qsa_q_path(&mut self, q: usize, r: Rows, b: bool) -> Result<()> {
         let x = self.planner.qsa_q_path(q, r, b);
         self.plan("q_path", x)
@@ -190,7 +233,9 @@ impl WindowOps for PlanOps<'_> {
         let x = self.planner.router(l, r, b);
         self.plan("router", x)
     }
-    fn doorbell(&mut self, _: Rows) -> Result<()> { self.mark("doorbell".into()) }
+    fn doorbell(&mut self, _: Rows) -> Result<()> {
+        self.mark("doorbell".into())
+    }
     fn shared_expert(&mut self, l: usize, r: Rows, b: bool) -> Result<()> {
         let x = self.planner.shared_expert(l, r, b);
         self.plan("shared", x)
@@ -199,15 +244,25 @@ impl WindowOps for PlanOps<'_> {
         let x = self.planner.quantize_expert_input(r);
         self.plan("xq", x)
     }
-    fn wait_plan(&mut self, ring: u32, _: Rows) -> Result<()> { self.mark(format!("waitA {ring}")) }
+    fn wait_plan(&mut self, ring: u32, _: Rows) -> Result<()> {
+        self.mark(format!("waitA {ring}"))
+    }
     fn expert_groups(&mut self, l: usize, r: Rows, t: ExpertTier) -> Result<()> {
         let x = self.planner.expert_groups(l, r, t);
         self.plan(&format!("experts {t:?}"), x)
     }
-    fn wait_copies(&mut self, ring: u32) -> Result<()> { self.mark(format!("waitB {ring}")) }
-    fn pcie_stage(&mut self, _: usize, _: Rows) -> Result<()> { self.mark("pcie_stage".into()) }
-    fn wait_cpu(&mut self, ring: u32) -> Result<()> { self.mark(format!("waitM {ring}")) }
-    fn copy_cpu_rows(&mut self, _: Rows, _: bool) -> Result<()> { self.mark("cpu_rows".into()) }
+    fn wait_copies(&mut self, ring: u32) -> Result<()> {
+        self.mark(format!("waitB {ring}"))
+    }
+    fn pcie_stage(&mut self, _: usize, _: Rows) -> Result<()> {
+        self.mark("pcie_stage".into())
+    }
+    fn wait_cpu(&mut self, ring: u32) -> Result<()> {
+        self.mark(format!("waitM {ring}"))
+    }
+    fn copy_cpu_rows(&mut self, _: Rows, _: bool) -> Result<()> {
+        self.mark("cpu_rows".into())
+    }
     fn hit_add(&mut self, r: Rows) -> Result<()> {
         let x = self.planner.hit_add(r);
         self.plan("hit_add", x)

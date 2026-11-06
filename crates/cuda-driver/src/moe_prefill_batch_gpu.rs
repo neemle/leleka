@@ -76,40 +76,16 @@ fn strata_prefill_moe_program_runs_in_order_refuses_earliest_and_cleans_up() {
             &context,
             &mut batch,
             4,
-            Poison {
-                logits: true,
-                sg: true,
-                ..clean
-            },
+            Poison { logits: true, sg: true, ..clean },
             false,
             false,
             Some(MoeBatchStage::Logits),
         )?;
-        run_case(
-            &context,
-            &mut batch,
-            4,
-            Poison { sg: true, ..clean },
-            false,
-            false,
-            Some(MoeBatchStage::Sg),
-        )?;
-        run_case(
-            &context,
-            &mut batch,
-            4,
-            Poison { dm: true, ..clean },
-            true,
-            false,
-            Some(MoeBatchStage::Bo),
-        )?;
+        run_case(&context, &mut batch, 4, Poison { sg: true, ..clean }, false, false, Some(MoeBatchStage::Sg))?;
+        run_case(&context, &mut batch, 4, Poison { dm: true, ..clean }, true, false, Some(MoeBatchStage::Bo))?;
         run_case(&context, &mut batch, 3, clean, true, false, None)?;
         // Admission refusals leave nothing behind.
-        let idle = HostGemm {
-            poison: clean,
-            captured: RefCell::new(Captured::default()),
-            calls: Cell::new(0),
-        };
+        let idle = HostGemm { poison: clean, captured: RefCell::new(Captured::default()), calls: Cell::new(0) };
         if batch.begin(0, &idle).is_ok() || batch.begin(MOE_BATCH_MAX_TOKENS + 1, &idle).is_ok() {
             return mismatch("token bounds not enforced");
         }
@@ -123,33 +99,33 @@ fn strata_prefill_moe_program_runs_in_order_refuses_earliest_and_cleans_up() {
 #[path = "moe_prefill_batch_gpu/bytes_of_fn.rs"]
 mod bytes_of_fn;
 #[allow(unused_imports)]
+use bytes_of_fn::bf_bits;
+#[allow(unused_imports)]
+use bytes_of_fn::bf_value;
+#[allow(unused_imports)]
 use bytes_of_fn::bytes_of;
 #[allow(unused_imports)]
-use bytes_of_fn::words_of;
-#[allow(unused_imports)]
-use bytes_of_fn::halves_of;
+use bytes_of_fn::close;
 #[allow(unused_imports)]
 use bytes_of_fn::f16_bits;
 #[allow(unused_imports)]
 use bytes_of_fn::f16_value;
 #[allow(unused_imports)]
-use bytes_of_fn::bf_bits;
+use bytes_of_fn::halves_of;
 #[allow(unused_imports)]
-use bytes_of_fn::bf_value;
-#[allow(unused_imports)]
-use bytes_of_fn::sigm;
+use bytes_of_fn::mismatch;
 #[allow(unused_imports)]
 use bytes_of_fn::pattern;
 #[allow(unused_imports)]
-use bytes_of_fn::close;
-#[allow(unused_imports)]
 use bytes_of_fn::q8_0;
-#[allow(unused_imports)]
-use bytes_of_fn::upload;
 #[allow(unused_imports)]
 use bytes_of_fn::read;
 #[allow(unused_imports)]
-use bytes_of_fn::mismatch;
+use bytes_of_fn::sigm;
+#[allow(unused_imports)]
+use bytes_of_fn::upload;
+#[allow(unused_imports)]
+use bytes_of_fn::words_of;
 #[path = "moe_prefill_batch_gpu/impl_fixture.rs"]
 mod impl_fixture;
 #[allow(unused_imports)]

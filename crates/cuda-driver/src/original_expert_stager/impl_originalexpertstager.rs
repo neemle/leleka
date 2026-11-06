@@ -46,10 +46,7 @@ impl<'ctx> OriginalExpertStager<'ctx> {
             if !std::ptr::eq(buffer.context, self.context) {
                 return Err(Error::ContextMismatch);
             }
-            buffer
-                .handle
-                .ok_or(Error::ContextPoisoned)?
-                .validate_extent(buffer.bytes)?;
+            buffer.handle.ok_or(Error::ContextPoisoned)?.validate_extent(buffer.bytes)?;
         }
         let generation = self.generation.checked_add(1).ok_or(Error::InvalidSize)?;
         let source = self.source.as_ref().ok_or(Error::ContextPoisoned)?;
@@ -58,11 +55,7 @@ impl<'ctx> OriginalExpertStager<'ctx> {
             source.job(job, self.blob_bytes)?;
         }
         {
-            let mut work = self
-                .shared
-                .work
-                .lock()
-                .map_err(|_| Error::ContextPoisoned)?;
+            let mut work = self.shared.work.lock().map_err(|_| Error::ContextPoisoned)?;
             work.jobs.clear();
             for job in &jobs {
                 work.jobs.push(source.job(job, self.blob_bytes)?);
@@ -71,36 +64,20 @@ impl<'ctx> OriginalExpertStager<'ctx> {
                 ready.store(0, Ordering::Relaxed);
             }
             let n = jobs.len();
-            self.flight = Some(Flight {
-                jobs,
-                destinations,
-                stream,
-                next: 0,
-                drained: false,
-            });
+            self.flight = Some(Flight { jobs, destinations, stream, next: 0, drained: false });
             self.generation = generation;
             self.shared.issued.store(0, Ordering::Release);
-            self.shared.head.store(
-                (u64::from(generation) << 32) | ((n as u64) << 16),
-                Ordering::Release,
-            );
+            self.shared.head.store((u64::from(generation) << 32) | ((n as u64) << 16), Ordering::Release);
             // Publication under the same predicate mutex prevents a late old-generation
             // worker seeing generation before its head/actual retained job owners exist.
             work.generation = generation;
         }
         self.shared.cv.notify_all();
-        Ok(OriginalStagerBatch {
-            stager: self,
-            finished: false,
-        })
+        Ok(OriginalStagerBatch { stager: self, finished: false })
     }
     pub(super) fn drain(&mut self) -> Result<()> {
         self.shared.stop(self.generation);
-        let workers = if self.shared.failed.load(Ordering::Acquire) {
-            Err(self.shared.error())
-        } else {
-            Ok(())
-        };
+        let workers = if self.shared.failed.load(Ordering::Acquire) { Err(self.shared.error()) } else { Ok(()) };
         let dma = self.flight.as_mut().map_or(Ok(()), |flight| {
             if flight.drained {
                 return Ok(());
@@ -132,10 +109,7 @@ impl<'ctx> OriginalExpertStager<'ctx> {
         self.shared.cv.notify_all();
         for worker in self.workers.drain(..) {
             if worker.join().is_err() {
-                result = combine(
-                    result,
-                    Err(Error::InvalidDriverValue("Original Stager join")),
-                );
+                result = combine(result, Err(Error::InvalidDriverValue("Original Stager join")));
             }
         }
         if self.shared.failed.load(Ordering::Acquire) {
@@ -206,10 +180,7 @@ impl<'ctx> OriginalExpertStager<'ctx> {
         if self.flight.as_ref().is_some_and(|f| !f.drained) {
             return Err(Error::InvalidSize);
         }
-        Ok(self.flight.take().map(|f| OriginalStagerCompleted {
-            destinations: f.destinations,
-            stream: f.stream,
-        }))
+        Ok(self.flight.take().map(|f| OriginalStagerCompleted { destinations: f.destinations, stream: f.stream }))
     }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()

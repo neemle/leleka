@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn every_window_size_and_group_split_plans_without_error() {
     for groups in [1usize, 2] {
@@ -31,7 +30,10 @@ fn a_gdn_layer_records_verify_cpp_order_with_the_sealed_kernels() {
     let k = names(pre);
     let pos = |needle: &str| k.iter().position(|s| *s == needle).unwrap_or_else(|| panic!("{needle} missing in {k:?}"));
     assert!(pos("<hc Attention apply=false") < pos("mtp_scalar_gr_split"));
-    assert!(pos("mtp_scalar_gr_split") < pos("mtp_scalar_gr_staged") && pos("mtp_scalar_gr_staged") < pos("mtp_scalar_gr_up"));
+    assert!(
+        pos("mtp_scalar_gr_split") < pos("mtp_scalar_gr_staged")
+            && pos("mtp_scalar_gr_staged") < pos("mtp_scalar_gr_up")
+    );
     assert!(pos("hc Attention apply=false>") < pos("<quant Mixed"));
     assert!(pos("<quant Mixed") < pos("<mmvq GdnQkv") && pos("<mmvq GdnQkv") < pos("gdn_conv g0 0..3"));
     assert!(pos("gdn_conv g0 0..3") < pos("gdn_ab g0") && pos("gdn_ab g0") < pos("<mmvq GdnGate"));
@@ -56,8 +58,23 @@ fn a_qsa_layer_records_the_kv_chain_between_the_projections() {
     let k = names(layer);
     let pos = |needle: &str| k.iter().position(|s| *s == needle).unwrap_or_else(|| panic!("{needle} missing in {k:?}"));
     let order = [
-        "<quant Mixed", "<index_k", "<mmvq QsaK", "<mmvq QsaV", "<k_norm_rope", "tail q0", "<kv_append", "indexer_append q0",
-        "<mmvq QsaQ", "<q_path", "<index_q_path", "<scores_topk", "<kv_resolve", "<attention", "<gate", "<quant Attention", "<mmvq QsaOut",
+        "<quant Mixed",
+        "<index_k",
+        "<mmvq QsaK",
+        "<mmvq QsaV",
+        "<k_norm_rope",
+        "tail q0",
+        "<kv_append",
+        "indexer_append q0",
+        "<mmvq QsaQ",
+        "<q_path",
+        "<index_q_path",
+        "<scores_topk",
+        "<kv_resolve",
+        "<attention",
+        "<gate",
+        "<quant Attention",
+        "<mmvq QsaOut",
     ];
     let at: Vec<usize> = order.iter().map(|n| pos(n)).collect();
     assert!(at.windows(2).all(|w| w[0] < w[1]), "{order:?} -> {at:?}");
@@ -79,11 +96,15 @@ fn post_records_vram_then_pcie_experts_hit_add_and_combine() {
     let post = section(&log, "waitA 1", "stamp 0.24");
     let k = names(post);
     let order = ["waitA 1", "<experts Vram", "waitB 1", "<experts Pcie", "waitM 1", "cpu_rows", "<hit_add", "<combine"];
-    let at: Vec<usize> = order.iter().map(|n| k.iter().position(|s| s == n).unwrap_or_else(|| panic!("{n} missing"))).collect();
+    let at: Vec<usize> =
+        order.iter().map(|n| k.iter().position(|s| s == n).unwrap_or_else(|| panic!("{n} missing"))).collect();
     assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?}");
     // each tier is gate/up, swiglu, quantize, down
     let vram = names(section(&log, "<experts Vram", "experts Vram>"));
-    assert_eq!(&vram[1..vram.len() - 1], ["window_moe_gu_16", "swiglu_entries_kernel", "quantize_q8_1_kernel", "window_moe_down_20"]);
+    assert_eq!(
+        &vram[1..vram.len() - 1],
+        ["window_moe_gu_16", "swiglu_entries_kernel", "quantize_q8_1_kernel", "window_moe_down_20"]
+    );
     // the last layer writes the residual once per row
     let last = section(&log, "stamp 47.24", "stamp 48.0");
     assert_eq!(names(last).iter().filter(|s| **s == "mtp_full_native_write").count(), 2);
@@ -93,7 +114,8 @@ fn post_records_vram_then_pcie_experts_hit_add_and_combine() {
 fn split_windows_interleave_groups_but_keep_each_group_in_order() {
     let log = record(5, 2, false);
     // pre(0,A) pre(0,B) | post(0,A) pre(1,A) | post(0,B) ...: group B's first read follows A's FFN prep, then A's experts
-    let hcs: Vec<usize> = log.iter().enumerate().filter(|(_, s)| s.starts_with("<hc Attention")).map(|(i, _)| i).collect();
+    let hcs: Vec<usize> =
+        log.iter().enumerate().filter(|(_, s)| s.starts_with("<hc Attention")).map(|(i, _)| i).collect();
     let wa1 = log.iter().position(|s| s == "waitA 1").unwrap();
     let wa2 = log.iter().position(|s| s == "waitA 2").unwrap();
     assert!(hcs[0] < hcs[1] && hcs[1] < wa1 && wa1 < hcs[2] && hcs[2] < wa2);
@@ -125,11 +147,18 @@ fn chain_switches_swap_in_the_hoisted_kernels_and_the_default_keeps_the_original
     let base = record(4, 1, false);
     assert!(base.iter().any(|s| s == "mtp_scalar_gr_split") && base.iter().any(|s| s == "mtp_scalar_gr_up"));
     assert!(!base.iter().any(|s| s.starts_with("chain_")));
-    let on = chain::with_flags(ChainFlags { glue: true, ab: true, gr: true, qsa: true, tiny: true, head: true, mtp: true }, || record(4, 1, false));
+    let on = chain::with_flags(
+        ChainFlags { glue: true, ab: true, gr: true, qsa: true, tiny: true, head: true, mtp: true },
+        || record(4, 1, false),
+    );
     // every hc read: split norm -> (unchanged staged down) -> up; 96 reads per window
     assert_eq!(on.iter().filter(|s| *s == "chain_gr_split").count(), 96 + 0);
     assert_eq!(on.iter().filter(|s| *s == "chain_gr_up8").count(), 96);
-    assert_eq!(on.iter().filter(|s| s.starts_with("chain_gr_down_t2w8_nb") || s.starts_with("chain_gr_down_w8_nb")).count(), 96, "the down projection is the 8-warp register-row kernel");
+    assert_eq!(
+        on.iter().filter(|s| s.starts_with("chain_gr_down_t2w8_nb") || s.starts_with("chain_gr_down_w8_nb")).count(),
+        96,
+        "the down projection is the 8-warp register-row kernel"
+    );
     assert!(!on.iter().any(|s| s == "mtp_scalar_gr_staged"));
     assert!(!on.iter().any(|s| s == "mtp_scalar_gr_split" || s == "mtp_scalar_gr_up"));
     assert_eq!(on.iter().filter(|s| *s == "chain_qsa_decode_chunk").count(), 12);

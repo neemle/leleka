@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn literal_rows_and_partition_books_decode_exactly_in_requested_order() {
     assert_eq!(oracle_crc(b"123456789"), 0xcbf4_3926);
@@ -13,35 +12,19 @@ fn literal_rows_and_partition_books_decode_exactly_in_requested_order() {
     assert_eq!(inspected.summary().archive_bytes, 1280);
     assert_eq!(inspected.tensor_sources()[0].dimensions, [160, 2]);
     for part in [1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 0, 1, 1] {
-        let row = inspected
-            .decode_range(&format!("fixture.part{part}"), 2, 0, 160, scalar)
-            .unwrap();
+        let row = inspected.decode_range(&format!("fixture.part{part}"), 2, 0, 160, scalar).unwrap();
         let expected: Vec<u32> = (0..160)
             .map(|i| {
                 let bits = EXPECTED[i / 32][i % 4];
-                if part == 0 {
-                    bits
-                } else {
-                    (f32::from_bits(bits) * 2.0).to_bits()
-                }
+                if part == 0 { bits } else { (f32::from_bits(bits) * 2.0).to_bits() }
             })
             .collect();
-        assert_eq!(
-            row.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
-            expected
-        );
+        assert_eq!(row.iter().map(|x| x.to_bits()).collect::<Vec<_>>(), expected);
     }
 }
 #[test]
 fn literal_scale_plane_packet_fields_and_cross_group_range_are_preserved() {
-    fn fields(
-        s: &[u16],
-        b: &[u16],
-        p: &[&[u32]],
-        g: u16,
-        start: usize,
-        o: &mut [f32],
-    ) -> Result<(), String> {
+    fn fields(s: &[u16], b: &[u16], p: &[&[u32]], g: u16, start: usize, o: &mut [f32]) -> Result<(), String> {
         assert_eq!(s, SCALES);
         assert_eq!(b, BOOKS[0]);
         assert_eq!(p[0], [0xcccc_cccc; 5]);
@@ -50,16 +33,9 @@ fn literal_scale_plane_packet_fields_and_cross_group_range_are_preserved() {
     }
     let f = Fixture::new(&tiny_archive());
     let mut reader = f.inspect();
-    reader
-        .decode_range("fixture.part0", 2, 0, 160, fields)
-        .unwrap();
-    let got = reader
-        .decode_range("fixture.part0", 2, 31, 3, scalar)
-        .unwrap();
-    assert_eq!(
-        got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-        [0x40000000, 0xc0800000, 0xbf800000]
-    );
+    reader.decode_range("fixture.part0", 2, 0, 160, fields).unwrap();
+    let got = reader.decode_range("fixture.part0", 2, 31, 3, scalar).unwrap();
+    assert_eq!(got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), [0x40000000, 0xc0800000, 0xbf800000]);
 }
 
 #[test]
@@ -70,10 +46,7 @@ fn asymmetric_plane_bytes_low_high_bits_and_negative_zero_scale_are_exact() {
     put16(&mut b, 770, 0x8000);
     payload_integrity(&mut b);
     let fixture = Fixture::new(&b);
-    let got = fixture
-        .inspect()
-        .decode_range("fixture.part0", 2, 0, 64, scalar)
-        .unwrap();
+    let got = fixture.inspect().decode_range("fixture.part0", 2, 0, 64, scalar).unwrap();
     let mut wanted = [0xc000_0000u32; 64];
     wanted[0] = 0x3f00_0000;
     wanted[15] = 0xbf00_0000;
@@ -96,10 +69,7 @@ fn range_overflow_empty_huge_unknown_and_unstored_level_refuse_before_decoder() 
         ("fixture.part0", 0, 0, 1),
         ("fixture.part0", 3, 0, 1),
     ] {
-        assert!(
-            r.decode_range(name, level, start, count, unexpected_decoder)
-                .is_err()
-        );
+        assert!(r.decode_range(name, level, start, count, unexpected_decoder).is_err());
     }
 }
 #[test]
@@ -111,10 +81,7 @@ fn retained_descriptor_reads_original_after_path_replacement() {
     std::fs::write(&f.path, b"different object").unwrap();
     r.verify_payloads().unwrap();
     let got = r.decode_range("fixture.part0", 2, 0, 4, scalar).unwrap();
-    assert_eq!(
-        got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-        EXPECTED[0]
-    );
+    assert_eq!(got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), EXPECTED[0]);
     // This proves same-descriptor reads, not protection against same-inode writes.
 }
 #[test]
@@ -203,28 +170,20 @@ fn verifier_rejects_full_archive_digest_virtual_provenance_and_tiny_mapping() {
     let f = Fixture::new(&b);
     let mut p = profile(&b);
     p.archive_sha256 = [0x66; 32];
-    let error = VerifiedKarPleArtifact::verify(
-        f.inspect().into_owner_controlled(),
-        KarPleProfile::new(p).unwrap(),
-    )
-    .err()
-    .unwrap();
+    let error = VerifiedKarPleArtifact::verify(f.inspect().into_owner_controlled(), KarPleProfile::new(p).unwrap())
+        .err()
+        .unwrap();
     assert!(error.to_string().contains("full archive SHA"));
     let mut p = profile(&b);
     p.virtual_f32_sha256 = [0x77; 32];
-    let error = VerifiedKarPleArtifact::verify(
-        f.inspect().into_owner_controlled(),
-        KarPleProfile::new(p).unwrap(),
-    )
-    .err()
-    .unwrap();
+    let error = VerifiedKarPleArtifact::verify(f.inspect().into_owner_controlled(), KarPleProfile::new(p).unwrap())
+        .err()
+        .unwrap();
     assert!(error.to_string().contains("provenance identity"));
-    let error = VerifiedKarPleArtifact::verify(
-        f.inspect().into_owner_controlled(),
-        KarPleProfile::new(profile(&b)).unwrap(),
-    )
-    .err()
-    .unwrap();
+    let error =
+        VerifiedKarPleArtifact::verify(f.inspect().into_owner_controlled(), KarPleProfile::new(profile(&b)).unwrap())
+            .err()
+            .unwrap();
     assert!(error.to_string().contains("partition/source mapping"));
     // Full serving geometry deliberately remains impossible for this tiny file.
 }
@@ -244,10 +203,8 @@ fn serving_verifier_refuses_nonfinite_partition_book_before_later_mapping() {
         derived_f32_offset: 1280,
         derived_f32_sha256: [0x23; 32],
     });
-    let result = VerifiedKarPleArtifact::verify(
-        fixture.inspect().into_owner_controlled(),
-        KarPleProfile::new(spec).unwrap(),
-    );
+    let result =
+        VerifiedKarPleArtifact::verify(fixture.inspect().into_owner_controlled(), KarPleProfile::new(spec).unwrap());
     assert!(result.err().unwrap().to_string().contains("nonfinite book"));
     // There is still no successful tiny serving verification or fake capability.
 }

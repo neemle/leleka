@@ -25,10 +25,7 @@ impl Api {
         format: Option<(crate::mmq::MmqFormat, crate::mmq::Tile)>,
         fixup: bool,
     ) -> Result<FunctionHandle> {
-        let _ = (
-            module.0,
-            format.map(|(f, j)| if fixup { f.fixup_entry(j) } else { f.entry(j) }),
-        );
+        let _ = (module.0, format.map(|(f, j)| if fixup { f.fixup_entry(j) } else { f.entry(j) }));
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn mmq_shared(&self, function: FunctionHandle, bytes: u32) -> Result<()> {
@@ -38,11 +35,7 @@ impl Api {
     pub(crate) fn load_iq3_native_integer(&self) -> Result<ModuleHandle> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn iq3_native_integer_function(
-        &self,
-        m: ModuleHandle,
-        reduce: bool,
-    ) -> Result<FunctionHandle> {
+    pub(crate) fn iq3_native_integer_function(&self, m: ModuleHandle, reduce: bool) -> Result<FunctionHandle> {
         let _ = (m.0, reduce);
         Err(Error::UnsupportedPlatform)
     }
@@ -68,11 +61,7 @@ impl Api {
         let _ = crate::head_greedy::asset();
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn head_greedy_function(
-        &self,
-        module: ModuleHandle,
-        last: bool,
-    ) -> Result<FunctionHandle> {
+    pub(crate) fn head_greedy_function(&self, module: ModuleHandle, last: bool) -> Result<FunctionHandle> {
         let _ = (module.0, last);
         Err(Error::UnsupportedPlatform)
     }
@@ -139,12 +128,7 @@ impl Api {
         let _ = (m.0, k);
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn launch_mmq_resident(
-        &self,
-        f: FunctionHandle,
-        w: u32,
-        a: &mut MmqResidentArguments,
-    ) -> Result<()> {
+    pub(crate) fn launch_mmq_resident(&self, f: FunctionHandle, w: u32, a: &mut MmqResidentArguments) -> Result<()> {
         let _ = (f.0, w, a.parameters());
         Err(Error::UnsupportedPlatform)
     }
@@ -167,12 +151,7 @@ impl Api {
         let _ = (function.0, l, grid, args.parameters());
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn fixup_mmq(
-        &self,
-        function: FunctionHandle,
-        grid: u32,
-        args: &mut MmqFixupArguments,
-    ) -> Result<()> {
+    pub(crate) fn fixup_mmq(&self, function: FunctionHandle, grid: u32, args: &mut MmqFixupArguments) -> Result<()> {
         let _ = (function.0, grid, args.parameters());
         Err(Error::UnsupportedPlatform)
     }
@@ -180,11 +159,7 @@ impl Api {
     pub(crate) fn load_qsa_selected(&self) -> Result<ModuleHandle> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn qsa_selected_function(
-        &self,
-        module: ModuleHandle,
-        gather: bool,
-    ) -> Result<FunctionHandle> {
+    pub(crate) fn qsa_selected_function(&self, module: ModuleHandle, gather: bool) -> Result<FunctionHandle> {
         let _ = (module.0, gather);
         Err(Error::UnsupportedPlatform)
     }
@@ -218,20 +193,12 @@ impl Api {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn load() -> Result<Self> {
-        if cfg!(feature = "cuda-driver") {
-            Err(Error::UnsupportedPlatform)
-        } else {
-            Err(Error::Disabled)
-        }
+        if cfg!(feature = "cuda-driver") { Err(Error::UnsupportedPlatform) } else { Err(Error::Disabled) }
     }
     pub(crate) fn load_fixed_module(&self, _: FixedOperation) -> Result<ModuleHandle> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn fixed_function(
-        &self,
-        module: ModuleHandle,
-        operation: FixedOperation,
-    ) -> Result<FunctionHandle> {
+    pub(crate) fn fixed_function(&self, module: ModuleHandle, operation: FixedOperation) -> Result<FunctionHandle> {
         if let FixedOperation::Projection(kind) = operation {
             let _ = projection_entry(kind);
         }
@@ -242,12 +209,7 @@ impl Api {
         let _ = module.0;
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn launch(
-        &self,
-        function: FunctionHandle,
-        _: u32,
-        arguments: &mut LaunchArguments,
-    ) -> Result<()> {
+    pub(crate) fn launch(&self, function: FunctionHandle, _: u32, arguments: &mut LaunchArguments) -> Result<()> {
         let _ = (function.0, arguments.storage);
         Err(Error::UnsupportedPlatform)
     }
@@ -367,12 +329,7 @@ impl Api {
     pub(crate) fn copy_moe_down(&self, _: BufferHandle, _: BufferHandle) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn copy_original_down_group(
-        &self,
-        _: BufferHandle,
-        _: BufferHandle,
-        _: usize,
-    ) -> Result<()> {
+    pub(crate) fn copy_original_down_group(&self, _: BufferHandle, _: BufferHandle, _: usize) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
 }

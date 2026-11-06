@@ -16,11 +16,7 @@ pub(crate) enum Command {
     Project(FunctionHandle, Layout, u32, MmqArguments),
     Fixup(FunctionHandle, u32, MmqFixupArguments),
 }
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod platform {
     use super::*;
     use std::ffi::{CStr, c_void};
@@ -56,21 +52,12 @@ mod platform {
         copy: H2D,
     }
     fn check(name: &'static str, n: i32) -> Result<()> {
-        if n == 0 {
-            Ok(())
-        } else {
-            Err(Error::Driver {
-                operation: name,
-                code: n,
-            })
-        }
+        if n == 0 { Ok(()) } else { Err(Error::Driver { operation: name, code: n }) }
     }
     impl Api {
         pub(crate) fn load() -> Result<Self> {
             // SAFETY: fixed NUL-terminated library name and flags.
-            let library = Library(unsafe {
-                libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
-            });
+            let library = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
             if library.0.is_null() {
                 return Err(Error::LibraryUnavailable);
             }
@@ -78,35 +65,20 @@ mod platform {
                 // SAFETY: live dlopen handle and a NUL-terminated static symbol name.
                 let p = unsafe { libc::dlsym(l.0, n.as_ptr()) };
                 if p.is_null() {
-                    Err(Error::MissingSymbol(
-                        n.to_str().unwrap_or("Original ring symbol"),
-                    ))
+                    Err(Error::MissingSymbol(n.to_str().unwrap_or("Original ring symbol")))
                 } else {
                     Ok(p)
                 }
             }
             // SAFETY: non-null `cuLaunchKernel` address; `Launch` is its exact Linux64 C signature.
-            let launch = unsafe {
-                std::mem::transmute::<Handle, Launch>(symbol(&library, c"cuLaunchKernel")?)
-            };
+            let launch = unsafe { std::mem::transmute::<Handle, Launch>(symbol(&library, c"cuLaunchKernel")?) };
             // SAFETY: non-null `cuMemcpyHtoDAsync_v2` address; `H2D` is its exact Linux64 C signature.
-            let copy = unsafe {
-                std::mem::transmute::<Handle, H2D>(symbol(&library, c"cuMemcpyHtoDAsync_v2")?)
-            };
-            Ok(Self {
-                _library: library,
-                launch,
-                copy,
-            })
+            let copy = unsafe { std::mem::transmute::<Handle, H2D>(symbol(&library, c"cuMemcpyHtoDAsync_v2")?) };
+            Ok(Self { _library: library, launch, copy })
         }
         /// Sources are the actual registered immutable bank slices, retained by
         /// the ring owner until used/drain. Destination is a real arena slot.
-        pub(crate) fn copy_registered(
-            &self,
-            destination: BufferHandle,
-            source: &[u8],
-            stream: usize,
-        ) -> Result<()> {
+        pub(crate) fn copy_registered(&self, destination: BufferHandle, source: &[u8], stream: usize) -> Result<()> {
             if stream == 0 || source.is_empty() {
                 return Err(Error::InvalidProjectionShape);
             }
@@ -114,12 +86,7 @@ mod platform {
             // SAFETY: destination extent validated (16-byte aligned) and `source` is a registered immutable bank slice the ring keeps retained
             // (`Ring.bank` Rc) until `Ring::drain`/close synchronized this non-default `stream`.
             check("cuMemcpyHtoDAsync_v2", unsafe {
-                (self.copy)(
-                    destination.0,
-                    source.as_ptr().cast(),
-                    source.len(),
-                    stream as Handle,
-                )
+                (self.copy)(destination.0, source.as_ptr().cast(), source.len(), stream as Handle)
             })
         }
         pub(crate) fn enqueue(&self, command: &mut Command, stream: usize) -> Result<()> {
@@ -143,29 +110,13 @@ mod platform {
                     if !(1..=81920).contains(rows) {
                         return Err(Error::InvalidProjectionShape);
                     }
-                    (
-                        *f,
-                        (*rows * 640).div_ceil(256),
-                        1,
-                        256,
-                        1,
-                        0,
-                        a.parameters(),
-                    )
+                    (*f, (*rows * 640).div_ceil(256), 1, 256, 1, 0, a.parameters())
                 }
                 Command::Quantize(f, l, a) => {
                     if l.tokens == 0 || l.tokens > 81920 || !l.padded_columns.is_multiple_of(512) {
                         return Err(Error::InvalidProjectionShape);
                     }
-                    (
-                        *f,
-                        l.tokens,
-                        l.padded_columns / 512,
-                        128,
-                        1,
-                        0,
-                        a.parameters(),
-                    )
+                    (*f, l.tokens, l.padded_columns / 512, 128, 1, 0, a.parameters())
                 }
                 Command::Project(f, l, grid, a) => {
                     if *grid == 0 {
@@ -202,11 +153,7 @@ mod platform {
         }
     }
 }
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use platform::Api;
 #[cfg(not(all(
     feature = "cuda-driver",

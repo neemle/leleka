@@ -47,33 +47,16 @@ impl<'ctx> OriginalNativeEmbed<'ctx> {
         if let Some(d) = &self.inner.device {
             disjoint(d, output)?;
         }
-        let input = self
-            .inner
-            .address()?
-            .checked_add(id as u64 * self.inner.row as u64)
-            .ok_or(Error::InvalidSize)?;
+        let input = self.inner.address()?.checked_add(id as u64 * self.inner.row as u64).ok_or(Error::InvalidSize)?;
         let mut command = cmd(
             "head_embed_one",
             [(self.inner.n / 256) as u32, 1, 1],
             [32, 1, 1],
-            vec![
-                Arg::I32(self.inner.kind as i32),
-                Arg::Address(input),
-                Arg::Address(address(output)?),
-            ],
+            vec![Arg::I32(self.inner.kind as i32), Arg::Address(input), Arg::Address(address(output)?)],
         )?;
-        self.inner
-            .kernels
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .admit(&command)?;
-        let operation = stream.with_enqueue(|h| {
-            self.inner
-                .kernels
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .launch(h, &mut command)
-        });
+        self.inner.kernels.as_ref().ok_or(Error::ContextPoisoned)?.admit(&command)?;
+        let operation =
+            stream.with_enqueue(|h| self.inner.kernels.as_ref().ok_or(Error::ContextPoisoned)?.launch(h, &mut command));
         if let Err(primary) = operation {
             let sync = stream.synchronize();
             if sync.is_err() || self.inner.context.is_poisoned() {
@@ -81,26 +64,14 @@ impl<'ctx> OriginalNativeEmbed<'ctx> {
             }
             return combine(Err(primary), sync);
         }
-        Ok(NativeEmbedFlight {
-            embed: self,
-            stream,
-            _output: output,
-            commands: Some(command),
-            active: true,
-        })
+        Ok(NativeEmbedFlight { embed: self, stream, _output: output, commands: Some(command), active: true })
     }
     pub fn rows(&self, t: usize) -> Result<OriginalNativeEmbedRows<'ctx>> {
         if t == 0 || t > i32::MAX as usize {
             return Err(Error::InvalidQwenShape);
         }
         let charge = t
-            .checked_mul(
-                self.inner
-                    .n
-                    .checked_mul(4)
-                    .and_then(|n| n.checked_add(4))
-                    .ok_or(Error::InvalidSize)?,
-            )
+            .checked_mul(self.inner.n.checked_mul(4).and_then(|n| n.checked_add(4)).ok_or(Error::InvalidSize)?)
             .ok_or(Error::InvalidSize)?;
         admission(self.inner.context, charge)?;
         let tokens = self.inner.context.allocate(t * 4)?;
@@ -151,11 +122,7 @@ impl Drop for NativeEmbedFlight<'_, '_> {
 impl<'ctx> OriginalNativeEmbedRows<'ctx> {
     pub fn validate_context(&self, c: &Context<'_>) -> Result<()> {
         self.embed.validate(c)?;
-        if self.tokens.is_none() || self.output.is_none() {
-            Err(Error::ContextPoisoned)
-        } else {
-            Ok(())
-        }
+        if self.tokens.is_none() || self.output.is_none() { Err(Error::ContextPoisoned) } else { Ok(()) }
     }
     pub fn tokens_mut(&mut self) -> Result<&mut DeviceBuffer<'ctx>> {
         self.validate_context(self.embed.context)?;
@@ -180,11 +147,7 @@ impl<'ctx> OriginalNativeEmbedRows<'ctx> {
         }
         let mut c = cmd(
             "head_embed_rows",
-            [
-                (self.embed.n / 256) as u32,
-                self.t.try_into().map_err(|_| Error::InvalidSize)?,
-                1,
-            ],
+            [(self.embed.n / 256) as u32, self.t.try_into().map_err(|_| Error::InvalidSize)?, 1],
             [32, 1, 1],
             vec![
                 Arg::I32(self.embed.kind as i32),
@@ -195,10 +158,7 @@ impl<'ctx> OriginalNativeEmbedRows<'ctx> {
                 Arg::Address(address(output)?),
             ],
         )?;
-        self.commands
-            .borrow_mut()
-            .try_reserve_exact(1)
-            .map_err(|_| Error::HostAllocation)?;
+        self.commands.borrow_mut().try_reserve_exact(1).map_err(|_| Error::HostAllocation)?;
         let module = self.embed.kernels.as_ref().ok_or(Error::ContextPoisoned)?;
         module.admit(&c)?;
         let result = module.launch(capture.stream_handle(self.embed.context)?, &mut c);
@@ -221,10 +181,7 @@ impl<'ctx> OriginalNativeEmbedRows<'ctx> {
         if sync.is_err() || c.is_poisoned() {
             c.poison();
             c.retain_driver();
-            for b in [self.tokens.take(), self.output.take()]
-                .into_iter()
-                .flatten()
-            {
+            for b in [self.tokens.take(), self.output.take()].into_iter().flatten() {
                 std::mem::forget(b);
             }
             std::mem::forget(std::mem::take(self.commands.get_mut()));

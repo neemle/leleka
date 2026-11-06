@@ -29,19 +29,10 @@ impl<'ctx> MmqExperiment<'ctx> {
             owner.modules[3] = Some(context.driver.api.load_mmq(3)?);
             owner.modules[4] = Some(context.driver.api.load_mmq(4)?);
             let mut fixups = Vec::new();
-            fixups
-                .try_reserve_exact(28)
-                .map_err(|_| Error::HostAllocation)?;
+            fixups.try_reserve_exact(28).map_err(|_| Error::HostAllocation)?;
             let mut functions = Vec::new();
-            functions
-                .try_reserve_exact(28)
-                .map_err(|_| Error::HostAllocation)?;
-            for format in [
-                MmqFormat::Iq3XxsGateUp,
-                MmqFormat::Iq2SGateUp,
-                MmqFormat::Iq4NlDown,
-                MmqFormat::Q2Down,
-            ] {
+            functions.try_reserve_exact(28).map_err(|_| Error::HostAllocation)?;
+            for format in [MmqFormat::Iq3XxsGateUp, MmqFormat::Iq2SGateUp, MmqFormat::Iq4NlDown, MmqFormat::Q2Down] {
                 for tile in Tile::ALL {
                     let module = if tile == Tile::J64 { 0 } else { 3 };
                     let fixup_module = if tile == Tile::J64 { 2 } else { 4 };
@@ -53,11 +44,7 @@ impl<'ctx> MmqExperiment<'ctx> {
                     let mut l = format.layout(1)?;
                     l.tile = tile;
                     let j = tile.width();
-                    let stride = if format == MmqFormat::Iq2SGateUp {
-                        84
-                    } else {
-                        76
-                    };
+                    let stride = if format == MmqFormat::Iq2SGateUp { 84 } else { 76 };
                     l.shared = 128 * stride * 4 + j * 4 + (j * 144).div_ceil(1024) * 1024;
                     context.driver.api.mmq_shared(f, l.shared)?;
                     functions.push(f);
@@ -68,24 +55,14 @@ impl<'ctx> MmqExperiment<'ctx> {
                     )?);
                 }
             }
-            let functions: [ffi::FunctionHandle; 28] = functions
-                .try_into()
-                .map_err(|_| Error::InvalidProjectionShape)?;
-            let fixups: [ffi::FunctionHandle; 28] = fixups
-                .try_into()
-                .map_err(|_| Error::InvalidProjectionShape)?;
-            owner.functions = Some(std::array::from_fn(|f| {
-                std::array::from_fn(|j| functions[f * 7 + j])
-            }));
-            owner.fixups = Some(std::array::from_fn(|f| {
-                std::array::from_fn(|j| fixups[f * 7 + j])
-            }));
+            let functions: [ffi::FunctionHandle; 28] =
+                functions.try_into().map_err(|_| Error::InvalidProjectionShape)?;
+            let fixups: [ffi::FunctionHandle; 28] = fixups.try_into().map_err(|_| Error::InvalidProjectionShape)?;
+            owner.functions = Some(std::array::from_fn(|f| std::array::from_fn(|j| functions[f * 7 + j])));
+            owner.fixups = Some(std::array::from_fn(|f| std::array::from_fn(|j| fixups[f * 7 + j])));
 
-            owner.quantizer = Some(context.driver.api.mmq_function(
-                owner.modules[1].ok_or(Error::ContextPoisoned)?,
-                None,
-                false,
-            )?);
+            owner.quantizer =
+                Some(context.driver.api.mmq_function(owner.modules[1].ok_or(Error::ContextPoisoned)?, None, false)?);
             Ok(())
         })();
         let result = combine(result, guard.finish());
@@ -107,12 +84,8 @@ impl<'ctx> MmqExperiment<'ctx> {
             self.original_modules[1] = Some(self.context.driver.api.load_mmq(6)?);
             let mut functions = Vec::new();
             let mut fixups = Vec::new();
-            functions
-                .try_reserve_exact(14)
-                .map_err(|_| Error::HostAllocation)?;
-            fixups
-                .try_reserve_exact(14)
-                .map_err(|_| Error::HostAllocation)?;
+            functions.try_reserve_exact(14).map_err(|_| Error::HostAllocation)?;
+            fixups.try_reserve_exact(14).map_err(|_| Error::HostAllocation)?;
             for format in [MmqFormat::Iq3SGateUp, MmqFormat::Iq4XsGateUp] {
                 for tile in Tile::ALL {
                     let f = self.context.driver.api.mmq_function(
@@ -130,18 +103,11 @@ impl<'ctx> MmqExperiment<'ctx> {
                     )?);
                 }
             }
-            let functions: [ffi::FunctionHandle; 14] = functions
-                .try_into()
-                .map_err(|_| Error::InvalidProjectionShape)?;
-            let fixups: [ffi::FunctionHandle; 14] = fixups
-                .try_into()
-                .map_err(|_| Error::InvalidProjectionShape)?;
-            self.original_functions = Some(std::array::from_fn(|i| {
-                std::array::from_fn(|j| functions[i * 7 + j])
-            }));
-            self.original_fixups = Some(std::array::from_fn(|i| {
-                std::array::from_fn(|j| fixups[i * 7 + j])
-            }));
+            let functions: [ffi::FunctionHandle; 14] =
+                functions.try_into().map_err(|_| Error::InvalidProjectionShape)?;
+            let fixups: [ffi::FunctionHandle; 14] = fixups.try_into().map_err(|_| Error::InvalidProjectionShape)?;
+            self.original_functions = Some(std::array::from_fn(|i| std::array::from_fn(|j| functions[i * 7 + j])));
+            self.original_fixups = Some(std::array::from_fn(|i| std::array::from_fn(|j| fixups[i * 7 + j])));
             Ok(())
         })();
         combine(result, guard.finish())
@@ -152,11 +118,7 @@ impl<'ctx> MmqExperiment<'ctx> {
             let table = if fixup { self.fixups } else { self.functions };
             Ok(table.ok_or(Error::ContextPoisoned)?[format.index()][tile.index()])
         } else {
-            let table = if fixup {
-                self.original_fixups
-            } else {
-                self.original_functions
-            };
+            let table = if fixup { self.original_fixups } else { self.original_functions };
             Ok(table.ok_or(Error::UnsupportedProjection)?[format.index() - 4][tile.index()])
         }
     }
@@ -241,7 +203,11 @@ impl<'ctx> MmqExperiment<'ctx> {
         let efficiency = 100 * tiles / (self.sms * tiles.div_ceil(self.sms));
         let grid = match profile {
             MmqProfile::CompleteTiles => tiles,
-            MmqProfile::OriginalStreamK | MmqProfile::OriginalAdaptive if efficiency >= 90 || crate::arch_ptx::stream_k_off() => tiles,
+            MmqProfile::OriginalStreamK | MmqProfile::OriginalAdaptive
+                if efficiency >= 90 || crate::arch_ptx::stream_k_off() =>
+            {
+                tiles
+            }
             MmqProfile::OriginalStreamK | MmqProfile::OriginalAdaptive => self.sms,
         };
         let fixup = tiles % grid != 0;
@@ -252,19 +218,13 @@ impl<'ctx> MmqExperiment<'ctx> {
             packed.copy_from(&zeros)?;
             let ph = packed.handle.ok_or(Error::ContextPoisoned)?;
             ph.validate_projection_extent(l.packed, 16)?;
-            if [(wh, l.weight), (ih, l.input), (oh, l.output)]
-                .into_iter()
-                .any(|(h, n)| ph.overlaps(l.packed, h, n))
-            {
+            if [(wh, l.weight), (ih, l.input), (oh, l.output)].into_iter().any(|(h, n)| ph.overlaps(l.packed, h, n)) {
                 return Err(Error::OutputAliasesInput);
             }
             let mut quant = ffi::MmqQuantArguments::new(ih, ph, l);
             let guard = self.context.enter()?;
-            let launch = self.context.driver.api.quantize_mmq(
-                self.quantizer.ok_or(Error::ContextPoisoned)?,
-                l,
-                &mut quant,
-            );
+            let launch =
+                self.context.driver.api.quantize_mmq(self.quantizer.ok_or(Error::ContextPoisoned)?, l, &mut quant);
             if launch.is_err() {
                 self.context.poisoned.set(true)
             }
@@ -272,11 +232,7 @@ impl<'ctx> MmqExperiment<'ctx> {
             let mut q = bytes(l.packed)?;
             packed.copy_to(&mut q)?;
             if q[l.payload..].iter().any(|b| *b != 0)
-                || q[..l.payload]
-                    .as_chunks::<144>()
-                    .0
-                    .iter()
-                    .any(|block| !finite_f32(&block[..16]))
+                || q[..l.payload].as_chunks::<144>().0.iter().any(|block| !finite_f32(&block[..16]))
             {
                 return Err(Error::InvalidQ8Activation);
             }
@@ -290,14 +246,9 @@ impl<'ctx> MmqExperiment<'ctx> {
                 b.copy_from(&bytes(extent)?)?;
                 let th = b.handle.ok_or(Error::ContextPoisoned)?;
                 th.validate_projection_extent(extent, 4)?;
-                if [
-                    (wh, l.weight),
-                    (ih, l.input),
-                    (oh, l.output),
-                    (ph, l.packed),
-                ]
-                .into_iter()
-                .any(|(h, n)| th.overlaps(extent, h, n))
+                if [(wh, l.weight), (ih, l.input), (oh, l.output), (ph, l.packed)]
+                    .into_iter()
+                    .any(|(h, n)| th.overlaps(extent, h, n))
                 {
                     return Err(Error::OutputAliasesInput);
                 }
@@ -327,21 +278,11 @@ impl<'ctx> MmqExperiment<'ctx> {
                 return Err(Error::InvalidQ8Activation);
             }
             let mut values = Vec::new();
-            values
-                .try_reserve_exact(out.len() / 4)
-                .map_err(|_| Error::HostAllocation)?;
-            values.extend(
-                out.as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|v| f32::from_le_bytes(*v)),
-            );
+            values.try_reserve_exact(out.len() / 4).map_err(|_| Error::HostAllocation)?;
+            values.extend(out.as_chunks::<4>().0.iter().map(|v| f32::from_le_bytes(*v)));
             Ok((values.into_boxed_slice(), q.into_boxed_slice()))
         })();
-        if matches!(
-            &result,
-            Err(Error::Driver { .. }) | Err(Error::Multiple { .. }) | Err(Error::UnexpectedContext)
-        ) {
+        if matches!(&result, Err(Error::Driver { .. }) | Err(Error::Multiple { .. }) | Err(Error::UnexpectedContext)) {
             self.context.poisoned.set(true)
         }
         let cleanup = temporary.map_or(Ok(()), |b| self.release_buffer(b));
@@ -357,11 +298,7 @@ impl<'ctx> MmqExperiment<'ctx> {
         self.original_functions = None;
         self.original_fixups = None;
         let mut result = Ok(());
-        for module in self
-            .modules
-            .iter_mut()
-            .chain(self.original_modules.iter_mut())
-        {
+        for module in self.modules.iter_mut().chain(self.original_modules.iter_mut()) {
             if let Some(m) = module.take() {
                 let step = match self.context.enter() {
                     Ok(guard) => combine(self.context.driver.api.unload(m), guard.finish()),

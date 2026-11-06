@@ -9,8 +9,21 @@ fn measured() -> Measured {
         at: Instant::now(),
         now_ms: 1,
         uptime_s: 5,
-        gpu: Some(GpuSample { index: 0, util_pct: 91, mem_util_pct: 40, vram_used_mib: 30000, vram_total_mib: 32607, power_w: Some(480.0), sm_clock_mhz: Some(2900), temp_c: Some(61), name: Some("NVIDIA GeForce RTX 5090".into()), ..Default::default() }),
-        meminfo: procfs::parse_meminfo("MemTotal: 125829120 kB\nMemAvailable: 70000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n"),
+        gpu: Some(GpuSample {
+            index: 0,
+            util_pct: 91,
+            mem_util_pct: 40,
+            vram_used_mib: 30000,
+            vram_total_mib: 32607,
+            power_w: Some(480.0),
+            sm_clock_mhz: Some(2900),
+            temp_c: Some(61),
+            name: Some("NVIDIA GeForce RTX 5090".into()),
+            ..Default::default()
+        }),
+        meminfo: procfs::parse_meminfo(
+            "MemTotal: 125829120 kB\nMemAvailable: 70000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n",
+        ),
         status: procfs::parse_status("VmRSS:\t55000000 kB\nVmPin:\t3000000 kB\n"),
         cores: 32,
         cpu: Some((7.4, 31.0)),
@@ -39,13 +52,19 @@ fn the_nan_guard_reports_each_healed_and_unhealed_window() {
     let _serial = lock(&SERIAL);
     *lock(&STATE) = None;
     let doc: serde_json::Value = serde_json::from_str(&render_now(&measured())).unwrap();
-    assert_eq!((doc["nan_guard"]["healed_windows"].as_u64(), doc["nan_guard"]["unhealed_windows"].as_u64()), (Some(0), Some(0)));
+    assert_eq!(
+        (doc["nan_guard"]["healed_windows"].as_u64(), doc["nan_guard"]["unhealed_windows"].as_u64()),
+        (Some(0), Some(0))
+    );
     assert!(doc["nan_guard"]["last"].is_null());
     nan_guard_healed("position 4096, 4 rows, retry 1 of 2: NonFinite");
     nan_guard_healed("position 4100, 2 rows, retry 1 of 2: NonFinite");
     nan_guard_unhealed("position 8000, 4 rows, retry 2 of 2: NonFinite");
     let doc: serde_json::Value = serde_json::from_str(&render_now(&measured())).unwrap();
-    assert_eq!((doc["nan_guard"]["healed_windows"].as_u64(), doc["nan_guard"]["unhealed_windows"].as_u64()), (Some(2), Some(1)));
+    assert_eq!(
+        (doc["nan_guard"]["healed_windows"].as_u64(), doc["nan_guard"]["unhealed_windows"].as_u64()),
+        (Some(2), Some(1))
+    );
     assert_eq!(doc["nan_guard"]["last"], "unhealed: position 8000, 4 rows, retry 2 of 2: NonFinite");
     *lock(&STATE) = None;
 }
@@ -70,13 +89,30 @@ fn the_engine_line_carries_the_figures_of_one_request_and_stays_small() {
         shares: Some((91.4, 5.1, 3.5)),
     };
     let text = line(&full);
-    for expected in ["\"comp\":\"engine\"", "\"rid\":\"0b1c2d3e", "\"rounds\":131", "\"tok_per_round\":3.15", "\"dec_tps\":71.5", "\"tier_vram_pct\":91.4"] {
+    for expected in [
+        "\"comp\":\"engine\"",
+        "\"rid\":\"0b1c2d3e",
+        "\"rounds\":131",
+        "\"tok_per_round\":3.15",
+        "\"dec_tps\":71.5",
+        "\"tier_vram_pct\":91.4",
+    ] {
         assert!(text.contains(expected), "{expected} missing: {text}");
     }
     assert!(text.len() < 512, "{} bytes: {text}", text.len());
     eprintln!("ENGINE-LINE-BYTES {} {text}", text.len());
     // without the expert tier the three shares are left out; an idle request has no rates
-    let idle = line(&RequestLine { request_id: "r", input_tokens: 0, reused_tokens: 0, output_tokens: 0, prefill_ms: 0.0, decode_ms: 0.0, produced: 0, rounds: 0, shares: None });
+    let idle = line(&RequestLine {
+        request_id: "r",
+        input_tokens: 0,
+        reused_tokens: 0,
+        output_tokens: 0,
+        prefill_ms: 0.0,
+        decode_ms: 0.0,
+        produced: 0,
+        rounds: 0,
+        shares: None,
+    });
     assert!(!idle.contains("tier_") && idle.contains("\"tok_per_round\":null"), "{idle}");
 }
 
@@ -103,7 +139,18 @@ fn the_engine_reports_the_speculative_loop_and_the_expert_tier_per_request() {
     request_started(1000);
     tokens_delivered(300);
     request_finished(1000, 400, 300, 600.0, 3000.0);
-    request_detail("req-1", 100, Some(TierCounters { groups: 40, vram_entries: 900, pcie_entries: 60, cpu_entries: 40, adaptations: 2, swaps: 7 }));
+    request_detail(
+        "req-1",
+        100,
+        Some(TierCounters {
+            groups: 40,
+            vram_entries: 900,
+            pcie_entries: 60,
+            cpu_entries: 40,
+            adaptations: 2,
+            swaps: 7,
+        }),
+    );
     request_started(1000);
     request_finished(1000, 0, 100, 1200.0, 1000.0);
     request_detail("req-2", 50, None);

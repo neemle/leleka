@@ -5,9 +5,7 @@ use super::*;
 
 impl Cache {
     pub(in super::super) fn new() -> Self {
-        Self {
-            slots: std::array::from_fn(|_| Cell::new(None)),
-        }
+        Self { slots: std::array::from_fn(|_| Cell::new(None)) }
     }
 }
 impl Backend for Context<'_> {
@@ -21,38 +19,21 @@ impl Backend for Context<'_> {
         std::mem::forget(Rc::clone(&self.driver.api));
     }
     fn push(&self) -> Result<()> {
-        self.driver
-            .api
-            .push(self.handle.ok_or(Error::ContextPoisoned)?)
+        self.driver.api.push(self.handle.ok_or(Error::ContextPoisoned)?)
     }
     fn restore(&self) -> Result<()> {
-        self.driver.api.pop().and_then(|h| {
-            if Some(h) == self.handle {
-                Ok(())
-            } else {
-                Err(Error::UnexpectedContext)
-            }
-        })
+        self.driver.api.pop().and_then(|h| if Some(h) == self.handle { Ok(()) } else { Err(Error::UnexpectedContext) })
     }
     fn load(&self, asset: &Asset) -> Result<ffi::ModuleHandle> {
         self.driver.api.load_qwen_module(asset)
     }
-    fn resolve(
-        &self,
-        module: ffi::ModuleHandle,
-        operation: Operation,
-    ) -> Result<ffi::FunctionHandle> {
+    fn resolve(&self, module: ffi::ModuleHandle, operation: Operation) -> Result<ffi::FunctionHandle> {
         self.driver.api.qwen_function(module, operation)
     }
     fn unload(&self, module: ffi::ModuleHandle) -> Result<()> {
         self.driver.api.unload(module)
     }
-    fn launch(
-        &self,
-        kernel: ffi::FunctionHandle,
-        operation: Operation,
-        arguments: &mut Arguments,
-    ) -> Result<()> {
+    fn launch(&self, kernel: ffi::FunctionHandle, operation: Operation, arguments: &mut Arguments) -> Result<()> {
         self.driver.api.launch_qwen(kernel, operation, arguments)
     }
     fn synchronize(&self) -> Result<()> {
@@ -92,12 +73,7 @@ pub(super) fn registered<B: Backend>(backend: &B, cache: &Cache, asset: &Asset) 
         }
     }
 }
-pub(super) fn execute<B: Backend>(
-    backend: &B,
-    cache: &Cache,
-    asset: &Asset,
-    mut arguments: Arguments,
-) -> Result<()> {
+pub(super) fn execute<B: Backend>(backend: &B, cache: &Cache, asset: &Asset, mut arguments: Arguments) -> Result<()> {
     if backend.poisoned() {
         return Err(Error::ContextPoisoned);
     }

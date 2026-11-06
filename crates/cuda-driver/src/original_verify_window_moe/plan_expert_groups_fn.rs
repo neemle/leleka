@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// `grouped(gp, gs, gn)` of `post`: `native_expert_grouped(L, ...)` for one tier, `L` the layer's native
 /// layout and `cap = n * K` groups / entries.
 pub(crate) fn plan_expert_groups(
@@ -82,7 +81,11 @@ pub(crate) fn plan_expert_groups(
     };
     let mut launches = Vec::with_capacity(4);
     // sm_120 GU_SWIGLU: one launch for gate/up + SwiGLU + q8_1 where the layer's format has the fused kernel (80 dots a row at n_embd 2560, n_ff a multiple of 32)
-    let fused = if knobs.gu_swiglu && blob.n_embd == 2560 && blob.n_ff % 32 == 0 { super::super::sm120::gu_swiglu_entry(blob.gu_type) } else { None };
+    let fused = if knobs.gu_swiglu && blob.n_embd == 2560 && blob.n_ff % 32 == 0 {
+        super::super::sm120::gu_swiglu_entry(blob.gu_type)
+    } else {
+        None
+    };
     if let Some(entry) = fused {
         // upstream's 88-byte NativeExpertLayout: the 64 bytes above, then tail_off, had_block (+ padding) and d_signs, all zero
         let mut fused_words = words.clone();
@@ -93,27 +96,35 @@ pub(crate) fn plan_expert_groups(
             [(n_ff / 32) as u32, cap as u32, 1],
             [512, 1, 1],
             0,
-            vec![A::P(grp_ptr), A::P(grp_start), A::P(n_groups), A::P(ent_tok), A::P(x_q8_1), A::Words(fused_words), A::P(hq)],
+            vec![
+                A::P(grp_ptr),
+                A::P(grp_start),
+                A::P(n_groups),
+                A::P(ent_tok),
+                A::P(x_q8_1),
+                A::Words(fused_words),
+                A::P(hq),
+            ],
         )?);
     } else {
-    launches.push(Launch::new(
-        &EXPERTS,
-        gu_entry,
-        [(2 * n_ff).div_ceil(8) as u32, cap as u32, 1],
-        [256, 1, 1],
-        0,
-        vec![
-            A::P(grp_ptr),
-            A::P(grp_start),
-            A::P(n_groups),
-            A::P(ent_tok),
-            A::P(x_q8_1),
-            A::Words(words.clone()),
-            A::P(gate),
-            A::P(up),
-        ],
-    )?);
-    launches.extend(swiglu_quant(tiny)?);
+        launches.push(Launch::new(
+            &EXPERTS,
+            gu_entry,
+            [(2 * n_ff).div_ceil(8) as u32, cap as u32, 1],
+            [256, 1, 1],
+            0,
+            vec![
+                A::P(grp_ptr),
+                A::P(grp_start),
+                A::P(n_groups),
+                A::P(ent_tok),
+                A::P(x_q8_1),
+                A::Words(words.clone()),
+                A::P(gate),
+                A::P(up),
+            ],
+        )?);
+        launches.extend(swiglu_quant(tiny)?);
     }
     launches.push(Launch::new(
         &EXPERTS,

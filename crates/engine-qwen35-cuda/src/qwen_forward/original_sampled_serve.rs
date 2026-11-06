@@ -112,7 +112,9 @@ impl SampledServe {
 
 #[cfg(test)]
 mod tests {
-    use super::super::original_sampler::{PENALTY_WINDOW_CAP, coupled_hist_base, penalty_rows, request_params, target_params};
+    use super::super::original_sampler::{
+        PENALTY_WINDOW_CAP, coupled_hist_base, penalty_rows, request_params, target_params,
+    };
     use super::*;
 
     fn request() -> SamplerParams {

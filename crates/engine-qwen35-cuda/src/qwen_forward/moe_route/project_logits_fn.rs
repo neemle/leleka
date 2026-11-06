@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn project_logits(
     context: &Context<'_>,
     binding: &ModelBinding,
@@ -13,43 +12,24 @@ pub(super) fn project_logits(
     cache: Option<&DenseWeightCache<'_>>,
 ) -> Result<[f32; EXPERTS]> {
     let mut input_bytes = [0u8; COLUMNS * 4];
-    for (bytes, value) in input_bytes
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(activation)
-    {
+    for (bytes, value) in input_bytes.as_chunks_mut::<4>().0.iter_mut().zip(activation) {
         *bytes = value.to_bits().to_le_bytes();
     }
-    let mut input = context
-        .allocate(input_bytes.len())
-        .map_err(map_driver_error)?;
+    let mut input = context.allocate(input_bytes.len()).map_err(map_driver_error)?;
     input.copy_from(&input_bytes).map_err(map_driver_error)?;
     let mut owned = None;
     let matrix = if let Some(cache) = cache {
         cache.router(binding, layer)?
     } else {
-        let block = binding
-            .moe_route_matrix_block(weights, 0, EXPERTS)
-            .map_err(binding_error)?;
-        let mut b = context
-            .allocate(block.bytes().len())
-            .map_err(map_driver_error)?;
+        let block = binding.moe_route_matrix_block(weights, 0, EXPERTS).map_err(binding_error)?;
+        let mut b = context.allocate(block.bytes().len()).map_err(map_driver_error)?;
         b.copy_from(block.bytes()).map_err(map_driver_error)?;
         owned = Some(b);
         owned.as_ref().ok_or(Error::IdentityMismatch)?
     };
     let mut output = context.allocate(EXPERTS * 4).map_err(map_driver_error)?;
     context
-        .bf16_f32(
-            matrix,
-            &input,
-            &mut output,
-            Bf16ProjectionShape {
-                rows: EXPERTS,
-                columns: COLUMNS,
-            },
-        )
+        .bf16_f32(matrix, &input, &mut output, Bf16ProjectionShape { rows: EXPERTS, columns: COLUMNS })
         .map_err(map_driver_error)?;
     let mut bytes = [0u8; EXPERTS * 4];
     output.copy_to(&mut bytes).map_err(map_driver_error)?;
@@ -58,20 +38,13 @@ pub(super) fn project_logits(
         v.release().map_err(map_driver_error)?;
     }
     input.release().map_err(map_driver_error)?;
-    let values = std::array::from_fn(|i| {
-        f32::from_le_bytes(
-            bytes[i * 4..i * 4 + 4]
-                .try_into()
-                .expect("fixed router output"),
-        )
-    });
+    let values =
+        std::array::from_fn(|i| f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().expect("fixed router output")));
     validate_logits(&values)?;
     Ok(values)
 }
 
-pub(super) fn collect_logits(
-    mut tile: impl FnMut(usize) -> Result<[f32; TILE_ROWS]>,
-) -> Result<[f32; EXPERTS]> {
+pub(super) fn collect_logits(mut tile: impl FnMut(usize) -> Result<[f32; TILE_ROWS]>) -> Result<[f32; EXPERTS]> {
     let mut values = [0.0; EXPERTS];
     for first in (0..EXPERTS).step_by(TILE_ROWS) {
         let rows = tile(first)?;
@@ -187,7 +160,6 @@ pub(super) fn routed_from_raw(
     Ok(RoutedExperts::new(binding, identity, ids, weights))
 }
 
-
 /// One row of the Original whole-window router (`MoePrefillStage::route_shared_micro`): the genuine FFN read's
 /// identity and its raw top-10, checked by exactly the checks of a per-row CUDA route.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -204,11 +176,5 @@ pub(in super::super) fn route_batch_row(
     if binding.expert_count() != EXPERTS as u32 {
         return Err(Error::InvalidDimension);
     }
-    routed_from_raw(
-        binding.identity(),
-        binding.expert_count(),
-        row.identity,
-        row.ids,
-        row.weights,
-    )
+    routed_from_raw(binding.identity(), binding.expert_count(), row.identity, row.ids, row.weights)
 }

@@ -3,24 +3,18 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> Chain<'ctx> {
     pub(in super::super) fn upload_values(&mut self, role: Role, values: &[f32]) -> Result<Product> {
         self.check()?;
-        self.buffers
-            .try_reserve(1)
-            .map_err(|_| Error::InputAllocation)?;
+        self.buffers.try_reserve(1).map_err(|_| Error::InputAllocation)?;
         validate_values(values, role.count())?;
         let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(values.len() * 4)
-            .map_err(|_| Error::InputAllocation)?;
+        bytes.try_reserve_exact(values.len() * 4).map_err(|_| Error::InputAllocation)?;
         for value in values {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
         let mut host = Vec::new();
-        host.try_reserve_exact(values.len())
-            .map_err(|_| Error::InputAllocation)?;
+        host.try_reserve_exact(values.len()).map_err(|_| Error::InputAllocation)?;
         host.extend_from_slice(values);
         let mut buffer = allocate(self.context, role.count())?;
         if let Err(error) = buffer.copy_from(&bytes) {
@@ -53,23 +47,23 @@ impl<'ctx> Chain<'ctx> {
         operation: impl FnOnce(&Self, &mut [DeviceBuffer<'ctx>]) -> Result<[Box<[f32]>; N]>,
     ) -> Result<[Product; N]> {
         self.check()?;
-        self.buffers
-            .try_reserve(N)
-            .map_err(|_| Error::InputAllocation)?;
+        self.buffers.try_reserve(N).map_err(|_| Error::InputAllocation)?;
         let mut buffers = Vec::new();
-        buffers
-            .try_reserve_exact(N)
-            .map_err(|_| Error::InputAllocation)?;
+        buffers.try_reserve_exact(N).map_err(|_| Error::InputAllocation)?;
         let mut products = Vec::new();
-        products
-            .try_reserve_exact(N)
-            .map_err(|_| Error::InputAllocation)?;
+        products.try_reserve_exact(N).map_err(|_| Error::InputAllocation)?;
         let result = (|| {
             for role in roles {
-                let fixed = self.verification_pool.as_ref().map(|pool| {
-                    pool.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.take(role)
-                }).transpose()?.flatten();
-                buffers.push(match fixed { Some(buffer) => buffer, None => allocate(self.context, role.count())? });
+                let fixed = self
+                    .verification_pool
+                    .as_ref()
+                    .map(|pool| pool.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.take(role))
+                    .transpose()?
+                    .flatten();
+                buffers.push(match fixed {
+                    Some(buffer) => buffer,
+                    None => allocate(self.context, role.count())?,
+                });
             }
             operation(self, &mut buffers)
         })();
@@ -78,9 +72,12 @@ impl<'ctx> Chain<'ctx> {
             Err(primary) => {
                 self.note(primary);
                 for (buffer, role) in buffers.into_iter().zip(roles) {
-                    if self.verification_pool.is_some() && matches!(role, Role::Qk | Role::H | Role::Gate | Role::Beta) {
+                    if self.verification_pool.is_some() && matches!(role, Role::Qk | Role::H | Role::Gate | Role::Beta)
+                    {
                         self.return_fixed(role, buffer);
-                    } else { self.free(buffer); }
+                    } else {
+                        self.free(buffer);
+                    }
                 }
                 return Err(primary);
             }
@@ -102,16 +99,8 @@ impl<'ctx> Chain<'ctx> {
             _ => return Err(Error::IdentityMismatch),
         };
         let [product] = self.produce([role], |chain, out| {
-            dispatch_projection(
-                chain.context,
-                matrix,
-                source,
-                &mut out[0],
-                kind,
-                columns,
-                role.count(),
-            )
-            .map_err(driver_error)?;
+            dispatch_projection(chain.context, matrix, source, &mut out[0], kind, columns, role.count())
+                .map_err(driver_error)?;
             Ok([download(&out[0], role.count())?])
         })?;
         Ok(product)
@@ -143,37 +132,37 @@ impl<'ctx> Chain<'ctx> {
         qkv: &Product,
         weights: &DeviceBuffer<'_>,
     ) -> Result<(Product, Product)> {
-        let [next, _raw, h] =
-            self.produce([Role::NextHistory, Role::Raw, Role::H], |chain, out| {
-                let (next, rest) = out.split_at_mut(1);
-                let (raw, h) = rest.split_at_mut(1);
-                chain
-                    .context
-                    .gdn_conv_silu_f32(
-                        chain.buffer(history, Role::History)?,
-                        chain.buffer(qkv, Role::Qkv)?,
-                        weights,
-                        &mut next[0],
-                        &mut raw[0],
-                        &mut h[0],
-                    )
-                    .map_err(driver_error)?;
-                let raw_values = download(&raw[0], CHANNELS)?;
-                let next_values = download(&next[0], HISTORY_ELEMENTS)?;
-                let h_values = download(&h[0], CHANNELS)?;
-                Ok([next_values, raw_values, h_values])
-            })?;
+        let [next, _raw, h] = self.produce([Role::NextHistory, Role::Raw, Role::H], |chain, out| {
+            let (next, rest) = out.split_at_mut(1);
+            let (raw, h) = rest.split_at_mut(1);
+            chain
+                .context
+                .gdn_conv_silu_f32(
+                    chain.buffer(history, Role::History)?,
+                    chain.buffer(qkv, Role::Qkv)?,
+                    weights,
+                    &mut next[0],
+                    &mut raw[0],
+                    &mut h[0],
+                )
+                .map_err(driver_error)?;
+            let raw_values = download(&raw[0], CHANNELS)?;
+            let next_values = download(&next[0], HISTORY_ELEMENTS)?;
+            let h_values = download(&h[0], CHANNELS)?;
+            Ok([next_values, raw_values, h_values])
+        })?;
         Ok((next, h))
     }
     pub(in super::super::super) fn normalize_qk(&mut self, h: &Product, epsilon: f32) -> Result<Product> {
         if let Some(owner) = self.qk_workspace.clone() {
             self.check()?;
-            if self.qk_return.is_some() { return Err(Error::IdentityMismatch); }
+            if self.qk_return.is_some() {
+                return Err(Error::IdentityMismatch);
+            }
             self.buffers.try_reserve(1).map_err(|_| Error::InputAllocation)?;
             let mut buffer = owner.take(self.context, &self.binding, &self.failed)?;
-            let operation = self.buffer(h, Role::H).and_then(|h| {
-                normalize_retained_qk(self.context, h, &mut buffer, epsilon)
-            });
+            let operation =
+                self.buffer(h, Role::H).and_then(|h| normalize_retained_qk(self.context, h, &mut buffer, epsilon));
             let values = match operation {
                 Ok(values) => values,
                 Err(primary) => {
@@ -183,20 +172,14 @@ impl<'ctx> Chain<'ctx> {
                 }
             };
             let product = self.track(Role::Qk, buffer, values);
-            self.qk_return = Some(QkReturn {
-                owner, slot: product.slot, row: self.identity, epoch: Rc::clone(&self.epoch),
-            });
+            self.qk_return =
+                Some(QkReturn { owner, slot: product.slot, row: self.identity, epoch: Rc::clone(&self.epoch) });
             return Ok(product);
         }
         let [product] = self.produce([Role::Qk], |chain, out| {
             // Fixed ABI writes only4096 words; preserve original initialized tail.
-            out[0]
-                .copy_from(&[0u8; CHANNELS * 4])
-                .map_err(driver_error)?;
-            chain
-                .context
-                .gdn_qk_l2_f32(chain.buffer(h, Role::H)?, &mut out[0], epsilon)
-                .map_err(driver_error)?;
+            out[0].copy_from(&[0u8; CHANNELS * 4]).map_err(driver_error)?;
+            chain.context.gdn_qk_l2_f32(chain.buffer(h, Role::H)?, &mut out[0], epsilon).map_err(driver_error)?;
             Ok([download(&out[0], CHANNELS)?])
         })?;
         Ok(product)
@@ -232,16 +215,8 @@ impl<'ctx> Chain<'ctx> {
         if !prior.mirror_admits(&self.binding, self.identity.layer().get()) {
             return Err(Error::IdentityMismatch);
         }
-        self.buffers
-            .try_reserve(1)
-            .map_err(|_| Error::InputAllocation)?;
-        let (buffer, values) = readout.into_parts(
-            self.context,
-            &self.failed,
-            prior,
-            self.identity,
-            &self.epoch,
-        )?;
+        self.buffers.try_reserve(1).map_err(|_| Error::InputAllocation)?;
+        let (buffer, values) = readout.into_parts(self.context, &self.failed, prior, self.identity, &self.epoch)?;
         Ok(self.track(Role::Readout, buffer, values))
     }
 }

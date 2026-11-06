@@ -9,15 +9,15 @@ impl Api {
     pub(crate) fn copy_h2d(&self, dst: u64, src: &[u8], s: usize) -> Result<()> {
         // SAFETY: `dst` is a validated device range; `src` is a registered bank slice the caller keeps alive and registered
         // until this stream's next fence (documented contract of `enqueue_copy_h2d`).
-        check("cuMemcpyHtoDAsync_v2", unsafe {
-            (self.copy_h2d)(dst, src.as_ptr().cast(), src.len(), s as Handle)
-        })
+        check("cuMemcpyHtoDAsync_v2", unsafe { (self.copy_h2d)(dst, src.as_ptr().cast(), src.len(), s as Handle) })
     }
     /// Every `(destination, source)` piece of a group in stream order: one `cuMemcpyBatchAsync` when `batch` and the
     /// driver has it, else one `cuMemcpyHtoDAsync` per piece. The caller keeps every source (a registered bank) and
     /// destination alive until the stream's fence.
     pub(crate) fn copy_h2d_many(&self, pieces: &[(u64, &[u8])], s: usize, batch: bool) -> Result<()> {
-        if let (true, Some(f), false) = (batch, self.copy_batch, self.batch_refused.load(std::sync::atomic::Ordering::Relaxed)) {
+        if let (true, Some(f), false) =
+            (batch, self.copy_batch, self.batch_refused.load(std::sync::atomic::Ordering::Relaxed))
+        {
             let mut dsts: Vec<u64> = pieces.iter().map(|p| p.0).collect();
             let mut srcs: Vec<u64> = pieces.iter().map(|p| p.1.as_ptr() as u64).collect();
             let mut sizes: Vec<usize> = pieces.iter().map(|p| p.1.len()).collect();
@@ -27,7 +27,16 @@ impl Api {
             // SAFETY: `dsts/srcs/sizes/attr/index` are locals alive across the call and consumed by the driver during it (CUDA copies the
             // descriptor arrays); `count`/`numAttrs` match; the source bytes stay retained by the caller until the stream fence (srcAccessOrder STREAM).
             let code = unsafe {
-                f(dsts.as_mut_ptr(), srcs.as_mut_ptr(), sizes.as_mut_ptr(), pieces.len(), &mut attr, &mut index, 1, s as Handle)
+                f(
+                    dsts.as_mut_ptr(),
+                    srcs.as_mut_ptr(),
+                    sizes.as_mut_ptr(),
+                    pieces.len(),
+                    &mut attr,
+                    &mut index,
+                    1,
+                    s as Handle,
+                )
             };
             if code == 0 {
                 return Ok(());
@@ -55,7 +64,9 @@ impl Api {
     /// refusal) the host callback raising the mapped host word.
     pub(crate) fn raise_flag_after(&self, s: usize, host_word: usize, device_address: u64, value: u32) -> Result<()> {
         use std::sync::atomic::Ordering::Relaxed;
-        if let (Some(f), false, true) = (self.write_value, self.write_refused.load(Relaxed), device_address != 0 && device_address % 4 == 0) {
+        if let (Some(f), false, true) =
+            (self.write_value, self.write_refused.load(Relaxed), device_address != 0 && device_address % 4 == 0)
+        {
             // SAFETY: as `write_u32_after`; the alias is non-null and 4-byte aligned (checked in the condition).
             if unsafe { f(s as Handle, device_address, value, 0) } == 0 {
                 return Ok(());
@@ -73,9 +84,8 @@ impl Api {
         let data = Box::into_raw(Box::new(Raise { word, value }));
         // SAFETY: `data` is a leaked `Box<Raise>` owned by the callback from here on (reclaimed there, or below if the launch is refused);
         // `word` is a live 4-byte-aligned mapped host word whose owner synchronizes the Context before freeing it.
-        let launched = check("cuLaunchHostFunc", unsafe {
-            (self.host_fn)(s as Handle, raise_after_copies, data.cast())
-        });
+        let launched =
+            check("cuLaunchHostFunc", unsafe { (self.host_fn)(s as Handle, raise_after_copies, data.cast()) });
         if launched.is_err() {
             // SAFETY: the driver refused the launch, so the callback will never take this Box.
             drop(unsafe { Box::from_raw(data) });

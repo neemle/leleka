@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn sec_uc143_inventory_missing_extra_duplicate_wrong_family_shard_shape_kind_and_range() {
     // [SEC][UC-143] adversarial closed inventory with zero published partial object.
@@ -14,11 +13,7 @@ fn sec_uc143_inventory_missing_extra_duplicate_wrong_family_shard_shape_kind_and
             0 => indexes[0].tensors[0].name = "unregistered.weight".to_owned(),
             1 => indexes[1].tensors[0].name = indexes[0].tensors[0].name.clone(),
             2 => {
-                let t = indexes[0]
-                    .tensors
-                    .iter_mut()
-                    .find(|t| t.name == "blk.0.attn_qkv.weight")
-                    .unwrap();
+                let t = indexes[0].tensors.iter_mut().find(|t| t.name == "blk.0.attn_qkv.weight").unwrap();
                 t.name = "blk.0.attn_q.weight".to_owned();
             }
             3 => {
@@ -28,14 +23,7 @@ fn sec_uc143_inventory_missing_extra_duplicate_wrong_family_shard_shape_kind_and
             }
             4 => indexes[0].tensors[0].dimensions[1] += 1,
             5 => indexes[0].tensors[0].kind = 24,
-            6 => {
-                indexes[0]
-                    .tensors
-                    .iter_mut()
-                    .find(|t| t.name == "blk.0.ffn_gate_inp.weight")
-                    .unwrap()
-                    .kind = 0
-            }
+            6 => indexes[0].tensors.iter_mut().find(|t| t.name == "blk.0.ffn_gate_inp.weight").unwrap().kind = 0,
             7 => indexes[0].tensors[0].bytes -= 1,
             8 => indexes[0].tensors[0].offset = u64::MAX,
             _ => indexes[0].summary.file_size = 4097,
@@ -54,16 +42,8 @@ fn sec_uc143_inventory_missing_extra_duplicate_wrong_family_shard_shape_kind_and
 
 #[test]
 fn actual_public_bind_rejects_minis_at_identity_before_split_or_metadata() {
-    let a = TinyOwner::new(
-        1,
-        &[("fixture.pin".to_owned(), 0, vec![1])],
-        BTreeMap::new(),
-    );
-    let b = TinyOwner::new(
-        0,
-        &[("fixture.pin".to_owned(), 0, vec![1])],
-        BTreeMap::new(),
-    );
+    let a = TinyOwner::new(1, &[("fixture.pin".to_owned(), 0, vec![1])], BTreeMap::new());
+    let b = TinyOwner::new(0, &[("fixture.pin".to_owned(), 0, vec![1])], BTreeMap::new());
     let error = match Qwen4ExpArtifact::bind(a.open(), b.open()) {
         Ok(_) => panic!("public pins bypassed"),
         Err(error) => error,
@@ -78,11 +58,9 @@ fn sec_uc143_production_orchestrator_rejects_fresh_split_faults_before_profile()
     // fixture fault injection so split_snapshot observes data different from
     // the retained index summary; this is not an immutability guarantee.
     for shard in 0..2 {
-        for (field, expected_error) in [
-            ("split.no", "split.no"),
-            ("split.count", "split.count"),
-            ("split.tensors.count", "split.tensors.count"),
-        ] {
+        for (field, expected_error) in
+            [("split.no", "split.no"), ("split.count", "split.count"), ("split.tensors.count", "split.tensors.count")]
+        {
             for missing in [false, true] {
                 let first = split_probe_owner(0, 1223, false);
                 let second = split_probe_owner(1, 1, false);
@@ -90,24 +68,16 @@ fn sec_uc143_production_orchestrator_rejects_fresh_split_faults_before_profile()
                 let fixtures = [&first, &second];
                 let before = std::fs::metadata(&fixtures[shard].path).unwrap().len();
                 if missing {
-                    fixtures[shard]
-                        .replace_metadata_key_after_open(field, &"x".repeat(field.len()));
+                    fixtures[shard].replace_metadata_key_after_open(field, &"x".repeat(field.len()));
                 } else {
                     match field {
-                        "split.no" => {
-                            fixtures[shard].set_metadata_u16_after_open(field, (1 - shard) as u16)
-                        }
+                        "split.no" => fixtures[shard].set_metadata_u16_after_open(field, (1 - shard) as u16),
                         "split.count" => fixtures[shard].set_metadata_u16_after_open(field, 3),
-                        "split.tensors.count" => {
-                            fixtures[shard].set_metadata_i32_after_open(field, 1225)
-                        }
+                        "split.tensors.count" => fixtures[shard].set_metadata_i32_after_open(field, 1225),
                         _ => unreachable!(),
                     }
                 }
-                assert_eq!(
-                    std::fs::metadata(&fixtures[shard].path).unwrap().len(),
-                    before
-                );
+                assert_eq!(std::fs::metadata(&fixtures[shard].path).unwrap().len(), before);
                 // The open-time index still reports the original valid split.
                 assert_eq!(owners[shard].index().summary.split_no, Some(shard as u64));
                 let error = bind_after_identity_error(owners);
@@ -139,10 +109,7 @@ fn sec_uc143_production_orchestrator_preserves_index_precedence_and_valid_contin
     let first = split_probe_owner(0, 1223, false);
     let second = split_probe_owner(1, 1, false);
     let error = bind_after_identity_error([first.open(), second.open()]);
-    assert!(matches!(
-        error,
-        BindingError::Metadata("general.architecture")
-    ));
+    assert!(matches!(error, BindingError::Metadata("general.architecture")));
 }
 
 #[test]
@@ -157,11 +124,7 @@ fn sec_uc143_production_orchestrator_rejects_duplicate_split_key_after_open() {
     let error = bind_after_identity_error(owners);
     assert_eq!(error.to_string(), "GGUF stream I/O failed");
     match error {
-        BindingError::Io(source) => assert!(
-            source
-                .to_string()
-                .contains("duplicate GGUF metadata key: split.no")
-        ),
+        BindingError::Io(source) => assert!(source.to_string().contains("duplicate GGUF metadata key: split.no")),
         _ => panic!("duplicate split key did not fail in the parser stage"),
     }
 }
@@ -175,10 +138,7 @@ fn sec_uc143_both_replaced_paths_preserve_owned_metadata_and_rank2_rank3_ple_byt
     }
     let snapshot = artifact.shards[0].metadata_snapshot().unwrap();
     assert_eq!(snapshot.architecture.as_deref(), Some("qwen4exp"));
-    assert_eq!(
-        snapshot.tokenizer.unwrap().tokens[248046],
-        "synthetic_248046"
-    );
+    assert_eq!(snapshot.tokenizer.unwrap().tokens[248046], "synthetic_248046");
     let secondary = artifact.shards[1].metadata_snapshot().unwrap();
     assert!(secondary.architecture.is_none());
     assert!(secondary.tokenizer.is_none());
@@ -187,24 +147,14 @@ fn sec_uc143_both_replaced_paths_preserve_owned_metadata_and_rank2_rank3_ple_byt
         for row in [0, 2] {
             let mut actual = Vec::new();
             artifact
-                .stream_row(
-                    TensorRole::Layer {
-                        layer: number as u8,
-                        role: LayerRole::FfnUpShared,
-                    },
-                    row,
-                    |chunk| {
-                        assert!(chunk.len() <= 65536);
-                        actual.extend_from_slice(chunk);
-                        Ok(())
-                    },
-                )
+                .stream_row(TensorRole::Layer { layer: number as u8, role: LayerRole::FfnUpShared }, row, |chunk| {
+                    assert!(chunk.len() <= 65536);
+                    actual.extend_from_slice(chunk);
+                    Ok(())
+                })
                 .unwrap();
             let width = fixtures::byte_len(kind, &[256]);
-            assert_eq!(
-                actual,
-                &fixtures[0].payloads[number][(row * width) as usize..((row + 1) * width) as usize]
-            );
+            assert_eq!(actual, &fixtures[0].payloads[number][(row * width) as usize..((row + 1) * width) as usize]);
         }
     }
     for expert in 0..2 {
@@ -212,10 +162,7 @@ fn sec_uc143_both_replaced_paths_preserve_owned_metadata_and_rank2_rank3_ple_byt
             let mut actual = Vec::new();
             artifact
                 .stream_expert_row(
-                    TensorRole::Layer {
-                        layer: 0,
-                        role: LayerRole::FfnUpExperts,
-                    },
+                    TensorRole::Layer { layer: 0, role: LayerRole::FfnUpExperts },
                     expert,
                     row,
                     |chunk| {
@@ -231,18 +178,11 @@ fn sec_uc143_both_replaced_paths_preserve_owned_metadata_and_rank2_rank3_ple_byt
     for row in [0, 4] {
         let mut actual = Vec::new();
         artifact
-            .stream_row(
-                TensorRole::Global(GlobalRole::PerLayerTokenEmbedding),
-                row,
-                |chunk| {
-                    actual.extend_from_slice(chunk);
-                    Ok(())
-                },
-            )
+            .stream_row(TensorRole::Global(GlobalRole::PerLayerTokenEmbedding), row, |chunk| {
+                actual.extend_from_slice(chunk);
+                Ok(())
+            })
             .unwrap();
-        assert_eq!(
-            actual,
-            fixtures[1].payloads[0][row as usize * 90..(row as usize + 1) * 90]
-        );
+        assert_eq!(actual, fixtures[1].payloads[0][row as usize * 90..(row as usize + 1) * 90]);
     }
 }

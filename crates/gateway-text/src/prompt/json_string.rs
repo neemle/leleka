@@ -27,12 +27,7 @@ pub(super) fn json_string(text: &str, ensure_ascii: bool, out: &mut String) {
     out.push('"');
 }
 
-pub(super) fn write_json(
-    value: &Value,
-    sort_keys: bool,
-    ensure_ascii: bool,
-    out: &mut String,
-) -> Result<(), Error> {
+pub(super) fn write_json(value: &Value, sort_keys: bool, ensure_ascii: bool, out: &mut String) -> Result<(), Error> {
     match value.kind() {
         ValueKind::None => out.push_str("null"),
         ValueKind::Bool => out.push_str(if value.is_true() { "true" } else { "false" }),
@@ -76,10 +71,7 @@ pub(super) fn write_json(
                     out.push_str(", ");
                 }
                 let Some(name) = key.as_str() else {
-                    return Err(Error::new(
-                        ErrorKind::InvalidOperation,
-                        "tojson keys must be strings",
-                    ));
+                    return Err(Error::new(ErrorKind::InvalidOperation, "tojson keys must be strings"));
                 };
                 json_string(name, ensure_ascii, out);
                 out.push_str(": ");

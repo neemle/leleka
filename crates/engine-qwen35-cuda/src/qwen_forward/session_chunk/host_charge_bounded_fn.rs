@@ -10,13 +10,10 @@ pub(super) fn host_charge_bounded(tokens: usize, end: u64, limit: usize) -> Resu
     let rolling: usize = 36 * (786432 + 30720) * 4 + 9 * 10240 * 4;
     // Actual detached GR host rows plus conservative simultaneous Q6
     // output/readback/copy and input packing admission, separate from FFN.
-    let attention = tokens
-        .checked_mul((10240 + 2560 + 4 + 3 * (12288 + 512 + 512) + 2560) * 4 + 2048)
-        .ok_or(Error::Overflow)?;
+    let attention =
+        tokens.checked_mul((10240 + 2560 + 4 + 3 * (12288 + 512 + 512) + 2560) * 4 + 2048).ok_or(Error::Overflow)?;
     let columns = tokens
-        .checked_mul(
-            (10240 * 4 * 3) + 16 * 2560 * 4 + 8192 + (10240 + 2560 + 4) * 4 + 10 * 640 * 4 * 3,
-        )
+        .checked_mul((10240 * 4 * 3) + 16 * 2560 * 4 + 8192 + (10240 + 2560 + 4) * 4 + 10 * 640 * 4 * 3)
         .ok_or(Error::Overflow)?;
     let metadata = usize::try_from(end)
         .map_err(|_| Error::Overflow)?

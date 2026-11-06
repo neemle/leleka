@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[cfg(target_os = "macos")]
 pub(super) fn checked_reader(own: &OwnedCopy, bytes: u64) -> InputResult<File> {
     let reader = OpenOptions::new()
@@ -11,34 +10,19 @@ pub(super) fn checked_reader(own: &OwnedCopy, bytes: u64) -> InputResult<File> {
         .custom_flags(SOURCE_FLAGS)
         .open(&own.path)
         .map_err(|e| phase_error(IoPhase::OpenReader, e))?;
-    let meta = reader
-        .metadata()
-        .map_err(|e| phase_error(IoPhase::OpenReader, e))?;
+    let meta = reader.metadata().map_err(|e| phase_error(IoPhase::OpenReader, e))?;
     // Preserve open_regular's exact file/length refusal separately from
     // the existing inode/mode/link checks below.
     if !meta.is_file() || meta.len() != bytes {
-        return Err(input_failure(
-            LoadPhase::ReaderLength,
-            InputBindingError::Range,
-        ));
+        return Err(input_failure(LoadPhase::ReaderLength, InputBindingError::Range));
     }
-    if Some(inode(&meta)) != own.file_inode
-        || meta.mode() & 0o7777 != 0o400
-        || meta.nlink() != 1
-    {
-        return Err(input_failure(
-            LoadPhase::ReaderIdentity,
-            InputBindingError::Metadata,
-        ));
+    if Some(inode(&meta)) != own.file_inode || meta.mode() & 0o7777 != 0o400 || meta.nlink() != 1 {
+        return Err(input_failure(LoadPhase::ReaderIdentity, InputBindingError::Metadata));
     }
     Ok(reader)
 }
 
-pub(super) fn copy_exact<R: Read, W: Write>(
-    source: &mut R,
-    destination: &mut W,
-    bytes: u64,
-) -> InputResult<()> {
+pub(super) fn copy_exact<R: Read, W: Write>(source: &mut R, destination: &mut W, bytes: u64) -> InputResult<()> {
     copy_exact_reporting(source, destination, bytes, report_io)
 }
 
@@ -71,10 +55,7 @@ pub(super) fn copy_exact_reporting<R: Read, W: Write, F: FnMut(IoPhase, &std::io
         InputBindingError::Read
     })? != 0
     {
-        return Err(input_failure(
-            LoadPhase::CopyTrailingBytes,
-            InputBindingError::Range,
-        ));
+        return Err(input_failure(LoadPhase::CopyTrailingBytes, InputBindingError::Range));
     }
     Ok(())
 }

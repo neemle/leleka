@@ -47,31 +47,15 @@ pub(super) fn cases(
         let sms = integer(&metadata, "nsm");
         assert!((1..=256).contains(&sms));
         let tiles = rows / 128;
-        let grid = if 100 * tiles / (sms * tiles.div_ceil(sms)) >= 90 {
-            tiles
-        } else {
-            sms
-        };
+        let grid = if 100 * tiles / (sms * tiles.div_ceil(sms)) >= 90 { tiles } else { sms };
         for key in ["original_streamk_grid", "fixed_j64_streamk_grid"] {
             assert_eq!(integer(&metadata, key), grid);
         }
         for key in ["original_streamk_fixup", "fixed_j64_streamk_fixup"] {
-            assert_eq!(
-                field(&metadata, key),
-                if tiles.is_multiple_of(grid) {
-                    "false"
-                } else {
-                    "true"
-                }
-            );
+            assert_eq!(field(&metadata, key), if tiles.is_multiple_of(grid) { "false" } else { "true" });
         }
         assert_eq!(integer(&metadata, "auxiliary_tiling_grid"), tiles);
-        for key in [
-            "original_first",
-            "input_column_major",
-            "inputs_weights_unchanged",
-            "model_free",
-        ] {
+        for key in ["original_first", "input_column_major", "inputs_weights_unchanged", "model_free"] {
             assert_eq!(field(&metadata, key), "true");
         }
         assert_eq!(input.len(), columns * tokens as usize * 4);
@@ -86,14 +70,7 @@ pub(super) fn cases(
         for block in q8[..q8.len() - 9216].as_chunks::<144>().0 {
             finite(&block[..16]);
         }
-        cases.push(Case {
-            tokens,
-            input,
-            q8,
-            adaptive,
-            fixed,
-            metadata,
-        });
+        cases.push(Case { tokens, input, q8, adaptive, fixed, metadata });
     }
     (weights, cases)
 }

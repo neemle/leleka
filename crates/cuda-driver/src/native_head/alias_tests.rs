@@ -21,14 +21,26 @@ fn mapped_table_alias_reads_the_host_bytes_and_costs_no_device_memory() {
     let mut mapped = mapped.unwrap();
     mapped.write(0, &expected).unwrap();
     let handle = crate::ffi::BufferHandle::registered_bank_alias(mapped.address(0, bytes).unwrap(), bytes).unwrap();
-    let alias = DeviceBuffer { context: &context, handle: Some(handle), bytes, _thread: std::marker::PhantomData, borrowed: true };
+    let alias = DeviceBuffer {
+        context: &context,
+        handle: Some(handle),
+        bytes,
+        _thread: std::marker::PhantomData,
+        borrowed: true,
+    };
     assert_eq!(context.allocated_bytes(), 0, "an alias is not charged");
     let mut back = vec![0u8; bytes];
     alias.copy_to(&mut back).unwrap();
     assert!(back == expected, "the device reads the host copy through the alias");
     // dropping or releasing an alias frees nothing: a second alias of the same block still reads it
     drop(alias);
-    let again = DeviceBuffer { context: &context, handle: Some(handle), bytes, _thread: std::marker::PhantomData, borrowed: true };
+    let again = DeviceBuffer {
+        context: &context,
+        handle: Some(handle),
+        bytes,
+        _thread: std::marker::PhantomData,
+        borrowed: true,
+    };
     let mut back = vec![0u8; bytes];
     again.copy_to(&mut back).unwrap();
     assert!(back == expected);

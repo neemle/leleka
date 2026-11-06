@@ -15,7 +15,7 @@ use super::{
     contract::{Error, Result},
     moe_weight_cache::MoeWeightCache,
     original_serve_pool::CpuExpertPool,
-    original_serve_residency::{choose_swaps, source_spans, SpanCache, Swap},
+    original_serve_residency::{SpanCache, Swap, choose_swaps, source_spans},
     original_serve_verifier::driver_error,
 };
 use crate::model_binding::qwen4exp_input::ModelBinding;

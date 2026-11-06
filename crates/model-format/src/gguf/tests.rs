@@ -29,9 +29,7 @@ impl OwnedFixture {
         std::fs::create_dir(&directory).unwrap();
         let path = directory.join("fixture.gguf");
         let small = (0..16).collect::<Vec<u8>>();
-        let large = (0..STREAM_BUFFER_BYTES * 3 + 11)
-            .map(|at| (at % 251) as u8)
-            .collect::<Vec<_>>();
+        let large = (0..STREAM_BUFFER_BYTES * 3 + 11).map(|at| (at % 251) as u8).collect::<Vec<_>>();
         let mut bytes = b"GGUF".to_vec();
         bytes.extend(3u32.to_le_bytes());
         bytes.extend(2u64.to_le_bytes());
@@ -53,22 +51,11 @@ impl OwnedFixture {
         bytes.extend([0u8; 16]);
         bytes.extend(&large);
         std::fs::write(&path, &bytes).unwrap();
-        Self {
-            directory,
-            path,
-            bytes,
-            small,
-            large,
-            kind_at,
-            offset_at,
-        }
+        Self { directory, path, bytes, small, large, kind_at, offset_at }
     }
 
     fn digest(&self) -> String {
-        let hex = Sha256::digest(&self.bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        let hex = Sha256::digest(&self.bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
         format!("sha256:{hex}")
     }
 }
@@ -79,10 +66,10 @@ impl Drop for OwnedFixture {
     }
 }
 
-#[path = "tests/buffered_cursor_preserves_offsets_parsin.rs"]
-mod buffered_cursor_preserves_offsets_parsin;
 #[path = "tests/admits_flash_metadata_and_rejects.rs"]
 mod admits_flash_metadata_and_rejects;
+#[path = "tests/buffered_cursor_preserves_offsets_parsin.rs"]
+mod buffered_cursor_preserves_offsets_parsin;
 #[path = "tests/empty_owned_tensor_validation_preserves.rs"]
 mod empty_owned_tensor_validation_preserves;
 #[path = "tests/original_first_source_fence_retains.rs"]

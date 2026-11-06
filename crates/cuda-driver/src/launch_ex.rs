@@ -31,7 +31,8 @@ pub(crate) struct LaunchConfig {
     pub(crate) attrs: *mut LaunchAttribute,
     pub(crate) num_attrs: u32,
 }
-pub(crate) type LaunchEx = unsafe extern "C" fn(*const LaunchConfig, *mut c_void, *mut *mut c_void, *mut *mut c_void) -> c_int;
+pub(crate) type LaunchEx =
+    unsafe extern "C" fn(*const LaunchConfig, *mut c_void, *mut *mut c_void, *mut *mut c_void) -> c_int;
 pub(crate) type FuncSetAttribute = unsafe extern "C" fn(*mut c_void, c_int, c_int) -> c_int;
 
 #[cfg(test)]

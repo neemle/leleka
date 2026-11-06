@@ -5,10 +5,7 @@ use super::*;
 use leleka_model_format::weight_source::MemWeightSource;
 
 fn hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn refusal(error: BackendError) -> String {
@@ -17,9 +14,7 @@ fn refusal(error: BackendError) -> String {
 }
 
 fn patterned() -> Vec<u8> {
-    (0..RANKED_EXPERT_PROFILE_BYTES)
-        .map(|i| (i % 251) as u8)
-        .collect()
+    (0..RANKED_EXPERT_PROFILE_BYTES).map(|i| (i % 251) as u8).collect()
 }
 
 #[test]
@@ -51,18 +46,12 @@ fn a_profile_with_one_changed_byte_is_a_digest_mismatch() {
 fn temp_profile(tag: &str, bytes: &[u8]) -> RankedExpertProfileSource {
     let path = std::env::temp_dir().join(format!("ranked-profile-{tag}-{}", std::process::id()));
     std::fs::write(&path, bytes).unwrap();
-    RankedExpertProfileSource {
-        path,
-        sha256: RANKED_EXPERT_PROFILE_SHA.to_string(),
-    }
+    RankedExpertProfileSource { path, sha256: RANKED_EXPERT_PROFILE_SHA.to_string() }
 }
 
 #[test]
 fn the_file_adapter_refuses_in_the_order_of_the_former_read() {
-    let unknown = RankedExpertProfileSource {
-        path: "missing".into(),
-        sha256: "00".repeat(32),
-    };
+    let unknown = RankedExpertProfileSource { path: "missing".into(), sha256: "00".repeat(32) };
     let message = refusal(read_ranked_expert_profile(&unknown).unwrap_err());
     assert_eq!(message, "unrecognized ranked expert profile");
     let missing = RankedExpertProfileSource {

@@ -29,20 +29,28 @@ impl<'ctx> QsaAttentionScratch<'ctx> {
         context: &'ctx Context<'ctx>,
         failed: Rc<Cell<bool>>,
     ) -> Result<Self> {
-        Ok(Self { binding: binding.identity(),
+        Ok(Self {
+            binding: binding.identity(),
             #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             completed_rows: Cell::new(0),
-            buffers: ScratchBuffers::new(context, failed)? })
+            buffers: ScratchBuffers::new(context, failed)?,
+        })
     }
     pub(in crate::qwen_forward) fn allocated_bytes(&self) -> usize {
         self.buffers.roles.iter().flatten().map(DeviceBuffer::len).sum()
     }
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(in crate::qwen_forward) fn completed_rows(&self) -> u64 { self.completed_rows.get() }
-    pub(in crate::qwen_forward) fn close(self) -> Result<()> { self.buffers.close() }
+    pub(in crate::qwen_forward) fn completed_rows(&self) -> u64 {
+        self.completed_rows.get()
+    }
+    pub(in crate::qwen_forward) fn close(self) -> Result<()> {
+        self.buffers.close()
+    }
     fn lease<'slot, 'prepared>(
-        mut slot: RefMut<'slot, Self>, binding: &ModelBinding,
-        context: &Context<'_>, prepared: &'prepared QsaPrepared,
+        mut slot: RefMut<'slot, Self>,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+        prepared: &'prepared QsaPrepared,
     ) -> Result<QsaAttentionLease<'slot, 'prepared, 'ctx>> {
         prepared.validate_binding(&binding.identity())?;
         if !slot.binding.matches(&binding.identity()) || !std::ptr::eq(slot.buffers.context, context) {
@@ -55,13 +63,17 @@ impl<'ctx> QsaAttentionScratch<'ctx> {
 }
 impl<'ctx> ScratchBuffers<'ctx> {
     fn new(context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>) -> Result<Self> {
-        if failed.get() || context.is_poisoned() { return Err(Error::CudaExecution); }
+        if failed.get() || context.is_poisoned() {
+            return Err(Error::CudaExecution);
+        }
         let required = SCRATCH_BYTES.checked_add(128 * 1024 * 1024).ok_or(Error::Overflow)?;
         if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget_bytes()) {
             return Err(Error::InputAllocation);
         }
         let (free, _) = context.memory_info().map_err(attention_driver_error)?;
-        if free < required { return Err(Error::InputAllocation); }
+        if free < required {
+            return Err(Error::InputAllocation);
+        }
         let mut buffers = Self { context, failed, roles: std::array::from_fn(|_| None), attended: None, gated: None };
         let result: Result<()> = (|| {
             for (index, size) in SIZES.into_iter().enumerate() {
@@ -84,21 +96,30 @@ impl<'ctx> ScratchBuffers<'ctx> {
         Ok(buffers)
     }
     fn validate(&self) -> Result<()> {
-        if self.failed.get() || self.context.is_poisoned() { return Err(Error::CudaExecution); }
+        if self.failed.get() || self.context.is_poisoned() {
+            return Err(Error::CudaExecution);
+        }
         if self.roles.iter().zip(SIZES).any(|(b, n)| b.as_ref().is_none_or(|v| v.len() != n)) {
             return Err(Error::InvalidDimension);
         }
         Ok(())
     }
-    fn reset(&mut self) { self.attended = None; self.gated = None; }
+    fn reset(&mut self) {
+        self.attended = None;
+        self.gated = None;
+    }
     fn note(&self, error: Error) {
-        if error == Error::CudaExecution || self.context.is_poisoned() { self.failed.set(true); }
+        if error == Error::CudaExecution || self.context.is_poisoned() {
+            self.failed.set(true);
+        }
     }
     fn put_f32(&mut self, index: usize, values: &[f32]) -> Result<()> {
         validate_values(values, Q)?;
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(Q * 4).map_err(|_| Error::InputAllocation)?;
-        for value in values { bytes.extend_from_slice(&value.to_le_bytes()); }
+        for value in values {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
         if let Err(error) = self.roles[index].as_mut().ok_or(Error::CudaExecution)?.copy_from(&bytes) {
             // Exact original upload_retained_bytes sticky-copy policy.
             self.failed.set(true);
@@ -107,10 +128,16 @@ impl<'ctx> ScratchBuffers<'ctx> {
         Ok(())
     }
     // Runtime closure is ONLY the actual selected cache's checked attend call.
-    fn attend_by(&mut self, query: &[f32], attend: impl FnOnce(&DeviceBuffer<'ctx>, &mut DeviceBuffer<'ctx>) -> Result<()>) -> Result<()> {
+    fn attend_by(
+        &mut self,
+        query: &[f32],
+        attend: impl FnOnce(&DeviceBuffer<'ctx>, &mut DeviceBuffer<'ctx>) -> Result<()>,
+    ) -> Result<()> {
         let result = (|| {
             self.validate()?;
-            if self.attended.is_some() || self.gated.is_some() { return Err(Error::IdentityMismatch); }
+            if self.attended.is_some() || self.gated.is_some() {
+                return Err(Error::IdentityMismatch);
+            }
             self.put_f32(0, query)?;
             let (q, rest) = self.roles.split_at_mut(1);
             attend(q[0].as_ref().ok_or(Error::CudaExecution)?, rest[0].as_mut().ok_or(Error::CudaExecution)?)?;
@@ -118,52 +145,72 @@ impl<'ctx> ScratchBuffers<'ctx> {
             self.attended = Some(download(self.roles[1].as_ref().ok_or(Error::CudaExecution)?, Q)?);
             Ok(())
         })();
-        if let Err(error) = result { self.note(error); }
+        if let Err(error) = result {
+            self.note(error);
+        }
         result
     }
     fn gate(&mut self, values: &[f32]) -> Result<()> {
         let result = (|| {
             self.validate()?;
             validate_values(self.attended.as_deref().ok_or(Error::IdentityMismatch)?, Q)?;
-            if self.gated.is_some() { return Err(Error::IdentityMismatch); }
+            if self.gated.is_some() {
+                return Err(Error::IdentityMismatch);
+            }
             validate_values(values, Q)?;
             self.put_f32(2, values)?;
             let (inputs, outputs) = self.roles.split_at_mut(3);
-            self.context.qsa_gate_f32(
-                inputs[1].as_ref().ok_or(Error::CudaExecution)?,
-                inputs[2].as_ref().ok_or(Error::CudaExecution)?,
-                outputs[0].as_mut().ok_or(Error::CudaExecution)?,
-            ).map_err(attention_driver_error)?;
+            self.context
+                .qsa_gate_f32(
+                    inputs[1].as_ref().ok_or(Error::CudaExecution)?,
+                    inputs[2].as_ref().ok_or(Error::CudaExecution)?,
+                    outputs[0].as_mut().ok_or(Error::CudaExecution)?,
+                )
+                .map_err(attention_driver_error)?;
             self.gated = Some(download(outputs[0].as_ref().ok_or(Error::CudaExecution)?, Q)?);
             Ok(())
         })();
-        if let Err(error) = result { self.note(error); }
+        if let Err(error) = result {
+            self.note(error);
+        }
         result
     }
     fn close(mut self) -> Result<()> {
         let primary = (self.failed.get() || self.context.is_poisoned()).then_some(Error::CudaExecution);
         self.reset();
         let cleanup = release_retained(std::mem::replace(&mut self.roles, std::array::from_fn(|_| None)));
-        if cleanup.is_err() { self.failed.set(true); }
+        if cleanup.is_err() {
+            self.failed.set(true);
+        }
         primary.map_or(cleanup, Err)
     }
 }
 impl<'ctx> QsaAttentionLease<'_, '_, 'ctx> {
     fn validate(&self, binding: &ModelBinding, context: &Context<'_>) -> Result<()> {
-        if !self.slot.binding.matches(&binding.identity()) || !std::ptr::eq(self.slot.buffers.context, context)
-            || self.identity != self.prepared.identity() { return Err(Error::IdentityMismatch); }
+        if !self.slot.binding.matches(&binding.identity())
+            || !std::ptr::eq(self.slot.buffers.context, context)
+            || self.identity != self.prepared.identity()
+        {
+            return Err(Error::IdentityMismatch);
+        }
         self.prepared.validate_binding(&binding.identity())?;
         self.slot.buffers.validate()
     }
     pub(super) fn project_out(
-        &mut self, binding: &ModelBinding, context: &Context<'_>, cache: &DenseWeightCache<'_>,
+        &mut self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+        cache: &DenseWeightCache<'_>,
     ) -> Result<Box<[f32]>> {
         self.validate(binding, context)?;
         let prepared = self.prepared;
         super::super::qsa_index::project_cached_out_scratch(context, binding, prepared.weights(), self, cache)
     }
     pub(in crate::qwen_forward) fn gated_parts<'a>(
-        &'a mut self, binding: &ModelBinding, context: &Context<'_>, weights: &crate::model_binding::qwen4exp_input::QsaWeights,
+        &'a mut self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+        weights: &crate::model_binding::qwen4exp_input::QsaWeights,
     ) -> Result<(&'a DeviceBuffer<'ctx>, &'a mut DeviceBuffer<'ctx>)> {
         self.validate(binding, context)?;
         if !std::ptr::eq(weights, self.prepared.weights()) || weights.layer() != self.identity.layer().get() {
@@ -174,7 +221,9 @@ impl<'ctx> QsaAttentionLease<'_, '_, 'ctx> {
         Ok((inputs[3].as_ref().ok_or(Error::CudaExecution)?, outputs[0].as_mut().ok_or(Error::CudaExecution)?))
     }
     pub(in crate::qwen_forward) fn note_result(&self, result: &Result<Box<[f32]>>) {
-        if let Err(error) = result { self.slot.buffers.note(*error); }
+        if let Err(error) = result {
+            self.slot.buffers.note(*error);
+        }
     }
 }
 impl Drop for QsaAttentionLease<'_, '_, '_> {
@@ -187,16 +236,22 @@ impl Drop for QsaAttentionLease<'_, '_, '_> {
 // New explicit seam only. None/non-selected delegates the entire original body.
 impl QsaAttentionStage {
     pub(in crate::qwen_forward) fn decode_with_scratch(
-        binding: &ModelBinding, layer: LayerId, prepared: QsaPrepared,
-        txn: &mut QwenStepTxn, cache: Option<&DenseWeightCache<'_>>,
+        binding: &ModelBinding,
+        layer: LayerId,
+        prepared: QsaPrepared,
+        txn: &mut QwenStepTxn,
+        cache: Option<&DenseWeightCache<'_>>,
         scratch: Option<&RefCell<QsaAttentionScratch<'_>>>,
     ) -> Result<QsaReady> {
         let (Some(scratch), Some(cache)) = (scratch, cache) else {
             return Self::decode(binding, layer, prepared, txn, cache);
         };
-        if !cache.has_qsa_selected() { return Self::decode(binding, layer, prepared, txn, Some(cache)); }
+        if !cache.has_qsa_selected() {
+            return Self::decode(binding, layer, prepared, txn, Some(cache));
+        }
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Qsa);
+        let _owner_wall_scope =
+            crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Qsa);
         txn.validate_binding(&binding.identity())?;
         prepared.validate_binding(&binding.identity())?;
         prepared.validate_for(txn.token(), txn.position(), layer)?;
@@ -204,7 +259,9 @@ impl QsaAttentionStage {
         validate_values(prepared.q(), Q)?;
         validate_values(prepared.gate(), Q)?;
         let width = u32::try_from(prepared.ids().len()).map_err(|_| Error::Overflow)?;
-        if width == 0 || width > 2051 { return Err(Error::InvalidDimension); }
+        if width == 0 || width > 2051 {
+            return Err(Error::InvalidDimension);
+        }
         let context = txn.cuda_context()?;
         admit_budget(context)?;
         let Some(mut selected) = cache.qsa_selected(binding, layer.get(), context)? else {
@@ -213,9 +270,13 @@ impl QsaAttentionStage {
         let context = cache.retained_context(binding, context)?;
         let failed = cache.transport_failure_flag(binding, context)?;
         let slot = scratch.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
-        if !Rc::ptr_eq(&slot.buffers.failed, &failed) { return Err(Error::IdentityMismatch); }
+        if !Rc::ptr_eq(&slot.buffers.failed, &failed) {
+            return Err(Error::IdentityMismatch);
+        }
         let mut loan = QsaAttentionScratch::lease(slot, binding, context, &prepared)?;
-        loan.slot.buffers.attend_by(prepared.q(), |q, y| selected.attend(&binding.identity(), context, &prepared, q, y))?;
+        loan.slot
+            .buffers
+            .attend_by(prepared.q(), |q, y| selected.attend(&binding.identity(), context, &prepared, q, y))?;
         loan.slot.buffers.gate(prepared.gate())?;
         // Out source/cache acquisition is deliberately AFTER both finite boundaries.
         let output = loan.project_out(binding, context, cache)?;

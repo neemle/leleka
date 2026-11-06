@@ -31,32 +31,20 @@ pub(super) fn selected_bound_mode(
             if requires_kar(mode) != matches!(base, InferenceMode::ExperimentalKarPle { .. }) {
                 return Err(invalid("MTP input provider mismatch"));
             }
-            let pins = binding
-                .mtp_pack_identity()
-                .map_err(|_| invalid("MTP pack identity absent"))?;
-            Ok((
-                mode.clone(),
-                mtp_mode_digest(&base_digest, profile_id, pins),
-            ))
+            let pins = binding.mtp_pack_identity().map_err(|_| invalid("MTP pack identity absent"))?;
+            Ok((mode.clone(), mtp_mode_digest(&base_digest, profile_id, pins)))
         }
         _ => Ok((base, base_digest)),
     }
 }
-pub(super) fn optimized_execution_digest(
-    bound_digest: &str,
-    ranked_profile: Option<&str>,
-) -> String {
+pub(super) fn optimized_execution_digest(bound_digest: &str, ranked_profile: Option<&str>) -> String {
     lines_digest([
         "leleka-optimized-execution-v2",
         "bounded-resident-raw-expert-source-52gib-headroom8gib-v1",
         "complete-routed-gpu-finite-guard-v1",
         bound_digest,
         OPTIMIZED_EXECUTION,
-        if ranked_profile.is_some() {
-            "ranked-pinned-prefix-bounded-spill-v1"
-        } else {
-            "original-matrix-lru-index-v1"
-        },
+        if ranked_profile.is_some() { "ranked-pinned-prefix-bounded-spill-v1" } else { "original-matrix-lru-index-v1" },
         ranked_profile.unwrap_or("none"),
     ])
 }
@@ -113,10 +101,7 @@ pub(super) fn resident_owners_execution_digest(bound_digest: &str, ranked_profil
         "incremental-capacity52g-pretouch-future-plus8g-full-sha-index-before-publication",
     ])
 }
-pub(super) fn retained_scratch_execution_digest(
-    bound_digest: &str,
-    ranked_profile: &str,
-) -> String {
+pub(super) fn retained_scratch_execution_digest(bound_digest: &str, ranked_profile: &str) -> String {
     lines_digest([
         "leleka-retained-gdn-qk-qsa-scratch-v1",
         streamed_spill_execution_digest(bound_digest, ranked_profile).as_str(),
@@ -162,24 +147,13 @@ pub(super) fn kar_expert_mode_digest(bound_digest: &str, identity: &[u8; 32]) ->
     hex_digest(digest)
 }
 pub(super) fn execution_mode_digest(bound_digest: &str) -> String {
-    lines_digest([
-        "leleka-execution-v1",
-        bound_digest,
-        INTEGER_WINDOWED_EXECUTION,
-    ])
+    lines_digest(["leleka-execution-v1", bound_digest, INTEGER_WINDOWED_EXECUTION])
 }
 pub(super) fn mtp_mode_digest(base: &str, profile: &str, pins: [&str; 3]) -> String {
     lines_digest(
-        [
-            "leleka-mtp-v1",
-            base,
-            profile,
-            "depth=4",
-            "attention=fp16-dense",
-            "experts=s2-greedy",
-        ]
-        .into_iter()
-        .chain(pins),
+        ["leleka-mtp-v1", base, profile, "depth=4", "attention=fp16-dense", "experts=s2-greedy"]
+            .into_iter()
+            .chain(pins),
     )
 }
 
@@ -189,9 +163,7 @@ pub(super) fn bound_mode(binding: &ModelBinding) -> (InferenceMode, String) {
     match binding.kar_ple_binding() {
         None => (InferenceMode::Native, MODE_DIGEST.into()),
         Some(provider) => (
-            InferenceMode::ExperimentalKarPle {
-                profile_id: KAR_PROFILE.into(),
-            },
+            InferenceMode::ExperimentalKarPle { profile_id: KAR_PROFILE.into() },
             kar_mode_digest(provider.archive_digest(), provider.profile_digest()),
         ),
     }

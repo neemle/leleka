@@ -9,18 +9,16 @@ use leleka_cuda_driver::Driver;
 #[test]
 #[ignore = "Root-only GPU lifecycle proof; never run by the source owner"]
 fn batch_resources_charge_exactly_scratch_and_status_and_release_everything() {
-    assert_eq!(
-        std::env::var("LELEKA_STRA169_RUN_GDN_BATCH_RESOURCES").as_deref(),
-        Ok("yes")
-    );
+    assert_eq!(std::env::var("LELEKA_STRA169_RUN_GDN_BATCH_RESOURCES").as_deref(), Ok("yes"));
     let driver = Driver::load().unwrap();
     let device = driver.device(0).unwrap();
     let context = device.create_context(512 * 1024 * 1024).unwrap();
     {
-        let resources =
-            GdnBatchResources::new(&context, Bf16Profile::HighOnly).unwrap();
-        assert_eq!(resources.allocated_bytes(), BATCH_SCRATCH_BYTES + 15 * 4
-            + batch_device_bytes(EAGER_TOKENS, Bf16Profile::HighOnly).unwrap());
+        let resources = GdnBatchResources::new(&context, Bf16Profile::HighOnly).unwrap();
+        assert_eq!(
+            resources.allocated_bytes(),
+            BATCH_SCRATCH_BYTES + 15 * 4 + batch_device_bytes(EAGER_TOKENS, Bf16Profile::HighOnly).unwrap()
+        );
         assert_eq!(context.allocated_bytes(), resources.allocated_bytes());
         resources.close().unwrap();
     }

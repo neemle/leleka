@@ -4,25 +4,41 @@
 use super::*;
 
 impl<'ctx> GdnBatchResources<'ctx> {
-    pub(in crate::qwen_forward) fn new(
+    pub(in crate::qwen_forward) fn new(context: &'ctx Context<'ctx>, profile: Bf16Profile) -> Result<Self> {
+        Self::new_capacity(context, profile, EAGER_TOKENS, GDN_BATCH_MAX_TOKENS)
+    }
+    pub(in crate::qwen_forward) fn new_for_prompt(
         context: &'ctx Context<'ctx>,
         profile: Bf16Profile,
+        capacity: usize,
     ) -> Result<Self> {
-        Self::new_capacity(context,profile,EAGER_TOKENS,GDN_BATCH_MAX_TOKENS)
+        if !(1..=8192).contains(&capacity) {
+            return Err(Error::InvalidDimension);
+        }
+        Self::new_capacity(context, profile, capacity, capacity)
     }
-    pub(in crate::qwen_forward) fn new_for_prompt(context:&'ctx Context<'ctx>,profile:Bf16Profile,capacity:usize)->Result<Self> {
-        if !(1..=8192).contains(&capacity) {return Err(Error::InvalidDimension);}
-        Self::new_capacity(context,profile,capacity,capacity)
-    }
-    pub(super) fn new_capacity(context:&'ctx Context<'ctx>,profile:Bf16Profile,eager:usize,capacity:usize)->Result<Self> {
+    pub(super) fn new_capacity(
+        context: &'ctx Context<'ctx>,
+        profile: Bf16Profile,
+        eager: usize,
+        capacity: usize,
+    ) -> Result<Self> {
         // Charge the actual persistent bank, dequant scratch and fifteen
         // status words before the model's routed PrefixPlan is admitted.
         // Typed budget and physical free memory must both leave the reserve.
-        admit_batch_bytes(context, BATCH_SCRATCH_BYTES
-            .checked_add(15 * 4)
-            .and_then(|n| n.checked_add(batch_device_bytes(eager, profile).ok()?))
-            .ok_or(Error::Overflow)?)?;
-        let batch = if capacity==GDN_BATCH_MAX_TOKENS {context.gdn_prefill_batch()}else{context.gdn_prefill_batch_for_prompt(capacity)}.map_err(driver_error)?;
+        admit_batch_bytes(
+            context,
+            BATCH_SCRATCH_BYTES
+                .checked_add(15 * 4)
+                .and_then(|n| n.checked_add(batch_device_bytes(eager, profile).ok()?))
+                .ok_or(Error::Overflow)?,
+        )?;
+        let batch = if capacity == GDN_BATCH_MAX_TOKENS {
+            context.gdn_prefill_batch()
+        } else {
+            context.gdn_prefill_batch_for_prompt(capacity)
+        }
+        .map_err(driver_error)?;
         if batch.allocated_bytes() != 15 * 4 {
             let _ = batch.close();
             return Err(Error::IdentityMismatch);
@@ -39,18 +55,26 @@ impl<'ctx> GdnBatchResources<'ctx> {
             batch: Some(batch),
             scratch: Some(scratch),
             buffers: None,
-            capacity, buffer_tokens: eager,
+            capacity,
+            buffer_tokens: eager,
             profile,
         };
         match Buffers::new(context, eager, profile) {
             Ok(buffers) => resources.buffers = Some(buffers),
-            Err(primary) => { let _ = resources.close_inner(); return Err(primary); }
+            Err(primary) => {
+                let _ = resources.close_inner();
+                return Err(primary);
+            }
         }
         Ok(resources)
     }
-    pub(in crate::qwen_forward) fn prompt_device_bytes(capacity:usize)->Result<usize> {
-        if !(1..=8192).contains(&capacity) {return Err(Error::InvalidDimension);}
-        batch_device_bytes(capacity,Bf16Profile::HighOnly)?.checked_add(BATCH_SCRATCH_BYTES+60).ok_or(Error::Overflow)
+    pub(in crate::qwen_forward) fn prompt_device_bytes(capacity: usize) -> Result<usize> {
+        if !(1..=8192).contains(&capacity) {
+            return Err(Error::InvalidDimension);
+        }
+        batch_device_bytes(capacity, Bf16Profile::HighOnly)?
+            .checked_add(BATCH_SCRATCH_BYTES + 60)
+            .ok_or(Error::Overflow)
     }
     pub(in crate::qwen_forward) fn allocated_bytes(&self) -> usize {
         self.batch.as_ref().map_or(0, GdnPrefillBatch::allocated_bytes)
@@ -66,7 +90,9 @@ impl<'ctx> GdnBatchResources<'ctx> {
             // owners; never shorten a DeviceBuffer to invent an active extent.
             return admit_batch_bytes(self.context, 0);
         }
-        if let Some(buffers) = self.buffers.take() { buffers.release()?; }
+        if let Some(buffers) = self.buffers.take() {
+            buffers.release()?;
+        }
         admit_batch_bytes(self.context, batch_device_bytes(tokens, self.profile)?)?;
         self.buffers = Some(Buffers::new(self.context, tokens, self.profile)?);
         self.buffer_tokens = tokens;
@@ -79,7 +105,9 @@ impl<'ctx> GdnBatchResources<'ctx> {
         let mut failure = None;
         if let Some(buffers) = self.buffers.take()
             && let Err(error) = buffers.release()
-        { failure.get_or_insert(error); }
+        {
+            failure.get_or_insert(error);
+        }
         if let Some(scratch) = self.scratch.take()
             && let Err(error) = scratch.release()
         {
@@ -96,10 +124,11 @@ impl<'ctx> GdnBatchResources<'ctx> {
 
 pub(super) fn admit_batch_bytes(context: &Context<'_>, additional: usize) -> Result<()> {
     let required = additional.checked_add(BATCH_RESERVE).ok_or(Error::Overflow)?;
-    if context.allocated_bytes().checked_add(required)
-        .is_none_or(|n| n > context.budget_bytes())
+    if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget_bytes())
         || context.memory_info().map_err(driver_error)?.0 < required
-    { return Err(Error::InputAllocation); }
+    {
+        return Err(Error::InputAllocation);
+    }
     Ok(())
 }
 impl Drop for GdnBatchResources<'_> {
@@ -128,21 +157,21 @@ pub(in crate::qwen_forward) fn batch_device_bytes(tokens: usize, profile: Bf16Pr
     let images = tokens * MIXED * 2;
     let lo = if profile == Bf16Profile::HighPlusLow { images } else { 0 };
     [
-        tokens * MIXED * 4,           // mixed (f32 upload)
-        images,                       // mixed_h
-        images,                       // mixed_bf
-        lo,                           // mixed_bf_lo
-        tokens * CHANNELS * 4,        // qkv
-        tokens * VALUES * 4,          // z
-        tokens * ALPHA_BETA * 4,      // ab
-        tokens * VALUE_HEADS * 4,     // gate
-        tokens * VALUE_HEADS * 4,     // beta
-        HISTORY_ELEMENTS * 4,         // history
-        HISTORY_ELEMENTS * 4,         // next_history
-        tokens * CHANNELS * 4,        // h
-        tokens * VALUES * 4,          // y
-        tokens * VALUES * 2,          // y16
-        tokens * MIXED * 4,           // bo
+        tokens * MIXED * 4,       // mixed (f32 upload)
+        images,                   // mixed_h
+        images,                   // mixed_bf
+        lo,                       // mixed_bf_lo
+        tokens * CHANNELS * 4,    // qkv
+        tokens * VALUES * 4,      // z
+        tokens * ALPHA_BETA * 4,  // ab
+        tokens * VALUE_HEADS * 4, // gate
+        tokens * VALUE_HEADS * 4, // beta
+        HISTORY_ELEMENTS * 4,     // history
+        HISTORY_ELEMENTS * 4,     // next_history
+        tokens * CHANNELS * 4,    // h
+        tokens * VALUES * 4,      // y
+        tokens * VALUES * 2,      // y16
+        tokens * MIXED * 4,       // bo
     ]
     .into_iter()
     .try_fold(0usize, |sum, bytes| sum.checked_add(bytes))
@@ -151,9 +180,7 @@ pub(in crate::qwen_forward) fn batch_device_bytes(tokens: usize, profile: Bf16Pr
 
 pub(super) fn f32_bytes(values: &[f32]) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?)
-        .map_err(|_| Error::InputAllocation)?;
+    bytes.try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?).map_err(|_| Error::InputAllocation)?;
     for value in values {
         bytes.extend_from_slice(&value.to_le_bytes());
     }

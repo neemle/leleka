@@ -30,9 +30,7 @@ impl WindowPlan {
     }
     /// Every archive range the stager must read, in packet order.
     pub fn ranges(&self) -> impl Iterator<Item = &ByteRange> {
-        [&self.book, &self.scales]
-            .into_iter()
-            .chain(self.planes.iter())
+        [&self.book, &self.scales].into_iter().chain(self.planes.iter())
     }
     /// Total archive bytes copied into the packet (excludes padding).
     pub fn staged_source_bytes(&self) -> u64 {
@@ -41,12 +39,7 @@ impl WindowPlan {
 }
 
 /// Plan one bounded window of a NESTED record at `level`.
-pub fn plan_window(
-    record: &KarNestedRecord,
-    level: u8,
-    start: u64,
-    count: u64,
-) -> Result<WindowPlan> {
+pub fn plan_window(record: &KarNestedRecord, level: u8, start: u64, count: u64) -> Result<WindowPlan> {
     if record.validate().is_err() {
         return reject("KAR nested record layout is invalid");
     }
@@ -65,9 +58,7 @@ pub fn plan_window(
     if count == 0 || count > MAX_RANGE_ELEMENTS {
         return reject("KAR decode count must be 1..=16,777,216");
     }
-    let end = start
-        .checked_add(count)
-        .filter(|end| *end <= record.n_elements);
+    let end = start.checked_add(count).filter(|end| *end <= record.n_elements);
     let Some(end) = end else {
         return reject("KAR decode range exceeds the tensor");
     };
@@ -117,11 +108,7 @@ pub fn plan_window(
         count: to_u32(count),
         first_word,
         first_group,
-        book: ByteRange {
-            archive_offset: record.books_offset + book_skip,
-            len: book_len,
-            packet_offset: 0,
-        },
+        book: ByteRange { archive_offset: record.books_offset + book_skip, len: book_len, packet_offset: 0 },
         scales: ByteRange {
             archive_offset: record.scales_offset + first_group * 2,
             len: scales_len,
@@ -148,12 +135,7 @@ pub fn plan_window(
 /// Plan `rows` complete rows starting at `first_row`. A row is `dims[0]`
 /// consecutive weights; rows of higher dimensions are flattened in order, so
 /// expert `e` of a `[cols, rows, experts]` tensor starts at row `e * rows`.
-pub fn plan_rows(
-    record: &KarNestedRecord,
-    level: u8,
-    first_row: u64,
-    rows: u64,
-) -> Result<RowPlan> {
+pub fn plan_rows(record: &KarNestedRecord, level: u8, first_row: u64, rows: u64) -> Result<RowPlan> {
     let Some(&columns) = record.dimensions.first() else {
         return reject("KAR record has no dimensions");
     };
@@ -161,22 +143,14 @@ pub fn plan_rows(
         return reject("KAR row length or row count is out of range");
     }
     let total_rows = record.n_elements / columns;
-    if first_row
-        .checked_add(rows)
-        .is_none_or(|end| end > total_rows)
-    {
+    if first_row.checked_add(rows).is_none_or(|end| end > total_rows) {
         return reject("KAR row range exceeds the tensor");
     }
-    let (Some(start), Some(count)) = (first_row.checked_mul(columns), rows.checked_mul(columns))
-    else {
+    let (Some(start), Some(count)) = (first_row.checked_mul(columns), rows.checked_mul(columns)) else {
         return reject("KAR row range overflows");
     };
     let window = plan_window(record, level, start, count)?;
-    Ok(RowPlan {
-        window,
-        columns: columns as u32,
-        rows: rows as u32,
-    })
+    Ok(RowPlan { window, columns: columns as u32, rows: rows as u32 })
 }
 
 /// Row range of one expert in a `[cols, rows, experts]` record.

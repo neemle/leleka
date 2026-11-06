@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn weight_sizes_are_the_original_tensor_shapes() {
     let g = test_geometry();

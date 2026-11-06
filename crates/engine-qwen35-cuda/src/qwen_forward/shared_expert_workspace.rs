@@ -3,8 +3,7 @@ use super::contract::{Error, Result, TokenLayer};
 use super::qsa_index::driver_error;
 use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, MoeWeightDescriptor};
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, SharedDownKind, SharedExpertWeights, SharedExpertWorkspace,
-    SharedGuKind, SharedTailRefusal,
+    Context, DeviceBuffer, SharedDownKind, SharedExpertWeights, SharedExpertWorkspace, SharedGuKind, SharedTailRefusal,
 };
 use std::rc::Rc;
 
@@ -41,12 +40,7 @@ fn down_kind(key: MoeWeightDescriptor) -> Result<SharedDownKind> {
         20 => (SharedDownKind::Iq4Nl, 921_600),
         _ => return Err(Error::InvalidDimension),
     };
-    if key.expert.is_some()
-        || key.role != 2
-        || key.rows != 2560
-        || key.columns != 640
-        || key.bytes != bytes
-    {
+    if key.expert.is_some() || key.role != 2 || key.rows != 2560 || key.columns != 640 || key.bytes != bytes {
         return Err(Error::InvalidDimension);
     }
     Ok(kind)
@@ -72,22 +66,13 @@ pub(super) fn validate_descriptors(keys: &[MoeWeightDescriptor; 4]) -> Result<()
 }
 impl<'ctx> TargetSharedWorkspace<'ctx> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(super) fn new(
-        binding: BindingIdentity,
-        owner: Rc<()>,
-        context: &'ctx Context<'ctx>,
-    ) -> Result<Self> {
+    pub(super) fn new(binding: BindingIdentity, owner: Rc<()>, context: &'ctx Context<'ctx>) -> Result<Self> {
         let workspace = context.shared_expert_workspace().map_err(driver_error)?;
         if workspace.allocated_bytes() != ALLOCATED_BYTES {
             let _ = workspace.close();
             return Err(Error::IdentityMismatch);
         }
-        Ok(Self {
-            binding,
-            owner,
-            context,
-            workspace,
-        })
+        Ok(Self { binding, owner, context, workspace })
     }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn compose(
@@ -133,13 +118,11 @@ impl<'ctx> TargetSharedWorkspace<'ctx> {
             )
             .map_err(driver_error)?;
         // All driver numeric refusals retain the original runtime NonFinite class.
-        completion
-            .into_final_values()
-            .map_err(|refusal| match refusal {
-                SharedTailRefusal::InvalidQ8Activation
-                | SharedTailRefusal::NonFinite
-                | SharedTailRefusal::InvalidScalar => Error::NonFinite,
-            })
+        completion.into_final_values().map_err(|refusal| match refusal {
+            SharedTailRefusal::InvalidQ8Activation
+            | SharedTailRefusal::NonFinite
+            | SharedTailRefusal::InvalidScalar => Error::NonFinite,
+        })
     }
     pub(super) fn close(self) -> Result<()> {
         self.workspace.close().map_err(driver_error)

@@ -5,16 +5,11 @@ pub struct OriginalQsaResidentScalarIndex<'ctx> {
     workspace: QsaPromptIndexWorkspace<'ctx>,
 }
 impl<'ctx> Context<'ctx> {
-    pub fn original_qsa_resident_scalar_index(
-        &'ctx self,
-    ) -> Result<OriginalQsaResidentScalarIndex<'ctx>> {
+    pub fn original_qsa_resident_scalar_index(&'ctx self) -> Result<OriginalQsaResidentScalarIndex<'ctx>> {
         if self.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        if [INDEX, SELECT, POSTOPS, DECODE_POSTOPS]
-            .iter()
-            .any(|x| x.starts_with(b"// UNSEALED"))
-        {
+        if [INDEX, SELECT, POSTOPS, DECODE_POSTOPS].iter().any(|x| x.starts_with(b"// UNSEALED")) {
             return Err(Error::UnsupportedQwenOperation);
         }
         let mut sizes = sizes();
@@ -25,14 +20,9 @@ impl<'ctx> Context<'ctx> {
         sizes[7] = 49152;
         sizes[8] = 2048;
         sizes[9] = max_blocks() * 4;
-        let bytes = sizes.iter().try_fold(0usize, |sum, n| {
-            sum.checked_add(*n).ok_or(Error::BudgetExceeded)
-        })?;
+        let bytes = sizes.iter().try_fold(0usize, |sum, n| sum.checked_add(*n).ok_or(Error::BudgetExceeded))?;
         let peak = bytes.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
-        if self
-            .allocated_bytes()
-            .checked_add(peak)
-            .is_none_or(|n| n > self.budget_bytes())
+        if self.allocated_bytes().checked_add(peak).is_none_or(|n| n > self.budget_bytes())
             || self.memory_info()?.0 < peak
         {
             return Err(Error::BudgetExceeded);
@@ -110,25 +100,14 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
         {
             return Err(Error::InvalidQwenShape);
         }
-        if raw.len() != 128
-            || k.len() != 512
-            || v.len() != 512
-            || qfull.len() != 12288
-            || index_q.len() != 512
-        {
+        if raw.len() != 128 || k.len() != 512 || v.len() != 512 || qfull.len() != 12288 || index_q.len() != 512 {
             return Err(Error::InvalidQwenShape);
         }
-        if [raw, k, v, qfull, index_q]
-            .iter()
-            .any(|x| x.iter().any(|v| !v.is_finite()))
-        {
+        if [raw, k, v, qfull, index_q].iter().any(|x| x.iter().any(|v| !v.is_finite())) {
             return Err(Error::NonFiniteMmqOutput("QSA native scalar input"));
         }
         let peak = 2564 + 512 + (512 * 2 + 6144 + CAP + 4) * 4 + RESERVE;
-        if context
-            .allocated_bytes()
-            .checked_add(peak)
-            .is_none_or(|n| n > context.budget_bytes())
+        if context.allocated_bytes().checked_add(peak).is_none_or(|n| n > context.budget_bytes())
             || context.memory_info()?.0 < peak
         {
             return Err(Error::BudgetExceeded);
@@ -143,10 +122,7 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
                 outputs[i] = Some(context.allocate(n)?)
             }
             for (i, values) in [(0, k), (1, v)] {
-                outputs[i]
-                    .as_mut()
-                    .ok_or(Error::ContextPoisoned)?
-                    .copy_from(&encode(values)?)?;
+                outputs[i].as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&encode(values)?)?;
             }
             self.workspace.upload(4, raw)?;
             self.workspace.upload(7, qfull)?;
@@ -159,12 +135,8 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
             }
             return Err(primary);
         }
-        let handles = std::array::from_fn(|i| {
-            outputs[i]
-                .as_ref()
-                .and_then(|b| b.handle)
-                .expect("allocated actual owner")
-        });
+        let handles =
+            std::array::from_fn(|i| outputs[i].as_ref().and_then(|b| b.handle).expect("allocated actual owner"));
         resident.in_flight = true;
         resident.unpublished = true;
         let operation = resident.placed(&mut self.workspace, |workspace| {
@@ -230,18 +202,8 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
             return combine(Err(primary), cleanup);
         }
         resident.provisional_end(p + 1);
-        let batch = OriginalQsaIndexBatch {
-            owner: resident,
-            start,
-            raw: Some(raw_rows),
-            gamma: weights[3],
-            rows: 1,
-        };
-        Ok(OriginalQsaResidentScalarSelection {
-            workspace: &mut self.workspace,
-            outputs,
-            batch: Some(batch),
-        })
+        let batch = OriginalQsaIndexBatch { owner: resident, start, raw: Some(raw_rows), gamma: weights[3], rows: 1 };
+        Ok(OriginalQsaResidentScalarSelection { workspace: &mut self.workspace, outputs, batch: Some(batch) })
     }
     pub fn commit_prefix(
         &mut self,
@@ -255,13 +217,9 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
         self.workspace.close()
     }
 }
-impl<'lease, 'index, 'weights, 'ctx>
-    OriginalQsaResidentScalarSelection<'lease, 'index, 'weights, 'ctx>
-{
+impl<'lease, 'index, 'weights, 'ctx> OriginalQsaResidentScalarSelection<'lease, 'index, 'weights, 'ctx> {
     pub fn first_position(&self) -> usize {
-        self.batch
-            .as_ref()
-            .map_or(0, OriginalQsaIndexBatch::first_position)
+        self.batch.as_ref().map_or(0, OriginalQsaIndexBatch::first_position)
     }
     pub fn with_completed_buffers<R>(
         &self,
@@ -293,11 +251,7 @@ impl<'lease, 'index, 'weights, 'ctx>
         ws: &mut NativeBatchWorkspace<'ctx>,
         accepted: usize,
     ) -> Result<OriginalQsaIndexCheckpoint<'ctx>> {
-        let result = self
-            .batch
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .commit_prefix(ws, self.workspace, accepted);
+        let result = self.batch.as_mut().ok_or(Error::ContextPoisoned)?.commit_prefix(ws, self.workspace, accepted);
         let cleanup = self.close_outputs();
         combine(result, cleanup)
     }

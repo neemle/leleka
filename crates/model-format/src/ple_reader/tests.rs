@@ -48,11 +48,7 @@ fn table(offset: usize, rows: usize, rb: usize) -> Vec<u8> {
     let mut v = vec![0xEEu8; offset];
     for r in 0..rows {
         for k in 0..rb {
-            v.push(
-                (r.wrapping_mul(31)
-                    .wrapping_add(k.wrapping_mul(7))
-                    .wrapping_add(r >> 8)) as u8,
-            );
+            v.push((r.wrapping_mul(31).wrapping_add(k.wrapping_mul(7)).wrapping_add(r >> 8)) as u8);
         }
     }
     v
@@ -132,9 +128,9 @@ fn flaky_reader(threads: Option<usize>, panic: bool) -> Arc<PleReader> {
     Arc::new(PleReader::open(source, c).unwrap())
 }
 
-#[path = "tests/rows_match_the_oracle_including.rs"]
-mod rows_match_the_oracle_including;
 #[path = "tests/max_inflight_bounds_concurrent_reads.rs"]
 mod max_inflight_bounds_concurrent_reads;
 #[path = "tests/prefetched_keys_are_matched.rs"]
 mod prefetched_keys_are_matched;
+#[path = "tests/rows_match_the_oracle_including.rs"]
+mod rows_match_the_oracle_including;

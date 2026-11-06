@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Bring-up: `LELEKA_BRINGUP_TRACE` and `LELEKA_STAGE_VERIFY` compare every staged buffer with its source when its DMA is released.
 pub(super) fn verify_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -26,7 +25,9 @@ pub(in super::super) fn layer_priority(layer: usize, per_layer_bytes: usize) -> 
         static MODE: OnceLock<Option<Option<u64>>> = OnceLock::new();
         let mode = *MODE.get_or_init(|| match std::env::var("LELEKA_STAGE_PRIORITY").ok().as_deref() {
             Some("on") | Some("auto") | Some("1") => Some(None),
-            Some(other) => other.parse::<f64>().ok().filter(|g| *g > 0.0).map(|g| Some((g * (1u64 << 30) as f64) as u64)),
+            Some(other) => {
+                other.parse::<f64>().ok().filter(|g| *g > 0.0).map(|g| Some((g * (1u64 << 30) as f64) as u64))
+            }
             None => None,
         });
         let Some(fixed) = mode else { return 0 };

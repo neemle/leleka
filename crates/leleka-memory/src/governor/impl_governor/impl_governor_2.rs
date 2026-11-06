@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl Governor {
     pub fn new(cfg: GovernorConfig, src: Arc<dyn ProcSource + Send + Sync>) -> Self {
         Self::with_parts(cfg, ProcPressure(src), AnyClock::System)
@@ -130,9 +128,15 @@ impl Governor {
         let inv = self.inventory();
         for item in &plan.fixed {
             inv.set(
-                crate::inventory::Entry::new("planned", &item.name, item.space, crate::inventory::When::Startup, &item.formula)
-                    .expected(item.bytes)
-                    .swappable(false),
+                crate::inventory::Entry::new(
+                    "planned",
+                    &item.name,
+                    item.space,
+                    crate::inventory::When::Startup,
+                    &item.formula,
+                )
+                .expected(item.bytes)
+                .swappable(false),
             );
         }
         self.log(&format!(
@@ -158,7 +162,12 @@ impl Governor {
     }
 
     /// The device check once the device is visible (`cuMemGetInfo`): refuse or note, and keep the numbers for the report.
-    pub fn check_vram(&self, vram: crate::plan::VramFacts, budget: u64, fixed_estimate: Option<u64>) -> Result<(), Refusal> {
+    pub fn check_vram(
+        &self,
+        vram: crate::plan::VramFacts,
+        budget: u64,
+        fixed_estimate: Option<u64>,
+    ) -> Result<(), Refusal> {
         match crate::plan::check_vram(&self.policy(), vram, budget, fixed_estimate) {
             Ok((plan, note)) => {
                 if let Some(note) = note {
@@ -217,7 +226,9 @@ impl Governor {
         let interval = self.inner.cfg.sample_interval_ms.max(50);
         let now = self.now_ms();
         let last = self.inner.sampled_at_ms.load(Ordering::Acquire);
-        if now.saturating_sub(last) > interval.saturating_mul(5) && self.inner.counters.samples.load(Ordering::Relaxed) > 0 {
+        if now.saturating_sub(last) > interval.saturating_mul(5)
+            && self.inner.counters.samples.load(Ordering::Relaxed) > 0
+        {
             self.sample_at(now);
         }
     }

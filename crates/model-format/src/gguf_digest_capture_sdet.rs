@@ -13,14 +13,8 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let directory = std::env::temp_dir().join(format!(
-            "strata-digest-capture-{}-{nonce}",
-            std::process::id()
-        ));
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let directory = std::env::temp_dir().join(format!("strata-digest-capture-{}-{nonce}", std::process::id()));
         std::fs::create_dir(&directory).unwrap();
         let path = directory.join("public.gguf");
         let mut bytes = b"GGUF".to_vec();
@@ -35,19 +29,11 @@ impl Fixture {
         bytes.extend(0u32.to_le_bytes());
         bytes.extend(0u64.to_le_bytes());
         bytes.resize(bytes.len().div_ceil(32) * 32, 0);
-        for word in [0x80000000u32, 0, 0x3f800000, 0xbf800000]
-            .into_iter()
-            .cycle()
-            .take(16)
-        {
+        for word in [0x80000000u32, 0, 0x3f800000, 0xbf800000].into_iter().cycle().take(16) {
             bytes.extend(word.to_le_bytes());
         }
         std::fs::write(&path, &bytes).unwrap();
-        Self {
-            directory,
-            path,
-            bytes,
-        }
+        Self { directory, path, bytes }
     }
     fn digest(&self) -> String {
         format!("sha256:{}", hex(&Sha256::digest(&self.bytes)))
@@ -82,22 +68,13 @@ fn original_stream_first_digest_capture_bytes_priority_coverage_and_source_owner
         Ok(())
     })
     .unwrap();
-    assert_eq!(
-        format!("sha256:{}", hex(&digest.finalize())),
-        fixture.digest()
-    );
+    assert_eq!(format!("sha256:{}", hex(&digest.finalize())), fixture.digest());
     assert_eq!(candidate.test_bytes().unwrap(), expected);
     let resident = candidate.test_mint(&mut original).unwrap();
-    let out = original
-        .copy_resident_tensor(&resident, 3, vec![0; 17].into_boxed_slice())
-        .unwrap();
+    let out = original.copy_resident_tensor(&resident, 3, vec![0; 17].into_boxed_slice()).unwrap();
     assert_eq!(&*out, &expected[3..20]);
     let foreign = VerifiedGgufFile::open(&fixture.path, &fixture.digest()).unwrap();
-    assert!(
-        foreign
-            .copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice())
-            .is_err()
-    );
+    assert!(foreign.copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice()).is_err());
     // Independent chunk sizes exercise exact overlaps, prefix/tail and zero
     // chunks. These private fixture cells cannot publish a Qwen model bank.
     for width in 1..=fixture.bytes.len() + 1 {
@@ -123,14 +100,9 @@ fn original_stream_first_digest_capture_bytes_priority_coverage_and_source_owner
     let (new, deferred) = open_expert_capture(&fixture.path, &fixture.digest(), None).unwrap();
     assert!(deferred.test_discarded());
     assert_eq!(new.artifact_sha256(), original.artifact_sha256());
-    assert_eq!(
-        new.index().summary.file_size,
-        original.index().summary.file_size
-    );
+    assert_eq!(new.index().summary.file_size, original.index().summary.file_size);
     let wrong = format!("sha256:{}", "0".repeat(64));
-    let old = VerifiedGgufFile::open(&fixture.path, &wrong)
-        .unwrap_err()
-        .to_string();
+    let old = VerifiedGgufFile::open(&fixture.path, &wrong).unwrap_err().to_string();
     let new = match open_expert_capture(&fixture.path, &wrong, None) {
         Err(error) => error.to_string(),
         Ok(_) => panic!("wrong digest must fail"),
@@ -143,9 +115,7 @@ fn original_stream_first_digest_capture_bytes_priority_coverage_and_source_owner
     let malformed_path = fixture.directory.join("malformed.gguf");
     std::fs::write(&malformed_path, &malformed).unwrap();
     let actual_digest = format!("sha256:{}", hex(&Sha256::digest(&malformed)));
-    let old = VerifiedGgufFile::open(&malformed_path, &actual_digest)
-        .unwrap_err()
-        .to_string();
+    let old = VerifiedGgufFile::open(&malformed_path, &actual_digest).unwrap_err().to_string();
     let new = match open_expert_capture(&malformed_path, &actual_digest, None) {
         Err(error) => error.to_string(),
         Ok(_) => panic!("bad index must fail"),
@@ -156,23 +126,9 @@ fn original_stream_first_digest_capture_bytes_priority_coverage_and_source_owner
     let retained = fixture.directory.join("retained.gguf");
     std::fs::rename(&fixture.path, &retained).unwrap();
     std::fs::write(&fixture.path, b"unrelated path").unwrap();
-    assert_eq!(
-        &*original
-            .copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice())
-            .unwrap(),
-        expected
-    );
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(&retained)
-        .unwrap()
-        .set_len(1)
-        .unwrap();
-    assert!(
-        original
-            .copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice())
-            .is_err()
-    );
+    assert_eq!(&*original.copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice()).unwrap(), expected);
+    std::fs::OpenOptions::new().write(true).open(&retained).unwrap().set_len(1).unwrap();
+    assert!(original.copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice()).is_err());
     drop(resident);
     drop(foreign);
     drop(original);

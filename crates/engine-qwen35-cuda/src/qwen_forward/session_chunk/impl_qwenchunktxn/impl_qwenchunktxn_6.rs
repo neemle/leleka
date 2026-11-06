@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// The device attention edge is genuine, but independent FFN GR reads may
     /// be completed after collecting all causal attention rows of this window.
@@ -22,9 +20,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     ) -> Result<(T, PreparedLayerRow)> {
         self.validate_attention_input(index, layer, read.ready())?;
         self.validate_window_proof(&read.window)?;
-        let source = self.attention_sources[index]
-            .as_ref()
-            .ok_or(Error::IdentityMismatch)?;
+        let source = self.attention_sources[index].as_ref().ok_or(Error::IdentityMismatch)?;
         let journal = self.gdn_chunk.as_ref().ok_or(Error::IdentityMismatch)?;
         if !Rc::ptr_eq(&self.chunk, &read.chunk)
             || !Rc::ptr_eq(&source.proof, &read.proof)
@@ -67,8 +63,10 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         attention: &[ChunkAttentionRow],
         execute: impl FnOnce(&GdnChunkMicro, &Context<'driver>) -> Result<Vec<R>>,
         mut consume: impl FnMut(
-            usize, &mut QwenStepTxn<'_, 'driver>,
-            &super::super::super::super::gr::DetachedGrRead, R,
+            usize,
+            &mut QwenStepTxn<'_, 'driver>,
+            &super::super::super::super::gr::DetachedGrRead,
+            R,
         ) -> Result<(T, super::super::super::super::gdn::chunk_device::ChunkEdge)>,
     ) -> Result<Vec<(T, PreparedLayerRow)>> {
         let (first, end) = self.phase_span()?;
@@ -86,9 +84,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::IdentityMismatch);
         }
-        let mut micro = GdnChunkMicro {
-            start: journal.start.clone(), first, rows: Vec::new(), reads: Vec::new(),
-        };
+        let mut micro = GdnChunkMicro { start: journal.start.clone(), first, rows: Vec::new(), reads: Vec::new() };
         micro.rows.try_reserve_exact(attention.len()).map_err(|_| Error::InputAllocation)?;
         micro.reads.try_reserve_exact(attention.len()).map_err(|_| Error::InputAllocation)?;
         for (local, read) in attention.iter().enumerate() {
@@ -96,9 +92,12 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             self.validate_attention_column(index, layer, read)?;
             let actual = &self.rows[index];
             micro.rows.push(GdnChunkRow {
-                start: micro.start.clone(), index,
+                start: micro.start.clone(),
+                index,
                 identity: TokenLayer::new(actual.token, actual.position, layer),
-                proof: Rc::clone(&read.proof), window: read.window.clone(), key: Rc::new(()),
+                proof: Rc::clone(&read.proof),
+                window: read.window.clone(),
+                key: Rc::new(()),
             });
             micro.reads.push(Rc::clone(&read.read));
         }
@@ -118,8 +117,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
                 }
                 self.attention_authorized = Some(index);
                 let prepared = self.prepare_layer_batch_internal(index, layer, |step| {
-                    consume(local, step, &read.read, product)
-                        .map(|(value, edge)| (value, Some(edge)))
+                    consume(local, step, &read.read, product).map(|(value, edge)| (value, Some(edge)))
                 });
                 self.attention_authorized = None;
                 completed.push(prepared?);
@@ -139,25 +137,35 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// prepared-row proof carries its original Rc into the later Out batch.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn validate_prepared_attention_input(
-        &self, proof: &PreparedLayerRow,
+        &self,
+        proof: &PreparedLayerRow,
         input: &super::super::super::super::gr::ResidualReady,
     ) -> Result<()> {
         let (first, end) = self.phase_span()?;
         self.validate_window_proof(&proof.window)?;
-        if proof.index < first || proof.index >= end
+        if proof.index < first
+            || proof.index >= end
             || self.batch_layer != Some(proof.layer)
-            || self.next_layer != proof.layer.get() || self.next_row != end
+            || self.next_layer != proof.layer.get()
+            || self.next_row != end
             || self.batch_completed != first
             || !Rc::ptr_eq(&self.chunk, &proof.chunk)
-            || self.batch_rows.get(proof.index).and_then(Option::as_ref)
+            || self
+                .batch_rows
+                .get(proof.index)
+                .and_then(Option::as_ref)
                 .is_none_or(|stored| !Rc::ptr_eq(stored, &proof.proof))
-        { return Err(Error::IdentityMismatch); }
+        {
+            return Err(Error::IdentityMismatch);
+        }
         let source = proof.attention_source.as_ref().ok_or(Error::IdentityMismatch)?;
         if !std::ptr::eq(source.ready(), input) {
             return Err(Error::IdentityMismatch);
         }
         let actual = self.rows.get(proof.index).ok_or(Error::IdentityMismatch)?;
-        if actual.completed != proof.layer.get() { return Err(Error::IdentityMismatch); }
+        if actual.completed != proof.layer.get() {
+            return Err(Error::IdentityMismatch);
+        }
         input.validate_origin(&self.session.binding, GrRole::Attention(proof.layer.get()))?;
         input.identity().validate(actual.token, actual.position, proof.layer)
     }
@@ -166,18 +174,20 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// and current transaction, without advancing attention a second time.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn prepare_attention_output_after_causal<T>(
-        &mut self, proof: &PreparedLayerRow, source: &ChunkAttentionRow,
-        execute: impl FnOnce(
-            &mut QwenStepTxn<'_, 'driver>, &super::super::super::super::gr::DetachedGrRead,
-        ) -> Result<T>,
+        &mut self,
+        proof: &PreparedLayerRow,
+        source: &ChunkAttentionRow,
+        execute: impl FnOnce(&mut QwenStepTxn<'_, 'driver>, &super::super::super::super::gr::DetachedGrRead) -> Result<T>,
     ) -> Result<T> {
         self.validate_prepared_attention_input(proof, source.ready())?;
         self.validate_window_proof(&source.window)?;
-        if source.index != proof.index || source.layer != proof.layer
+        if source.index != proof.index
+            || source.layer != proof.layer
             || !Rc::ptr_eq(&self.chunk, &source.chunk)
-            || proof.attention_source.as_ref()
-                .is_none_or(|actual| !Rc::ptr_eq(actual, &source.read))
-        { return Err(Error::IdentityMismatch); }
+            || proof.attention_source.as_ref().is_none_or(|actual| !Rc::ptr_eq(actual, &source.read))
+        {
+            return Err(Error::IdentityMismatch);
+        }
         let actual = &self.rows[proof.index];
         let token = actual.token;
         let position = actual.position;
@@ -190,11 +200,14 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             if step.ple_pending.is_some()
                 || step.gdn_pending.iter().any(Option::is_some)
                 || step.qsa_pending.iter().any(Option::is_some)
-            { return Err(Error::IdentityMismatch); }
+            {
+                return Err(Error::IdentityMismatch);
+            }
             Ok(output)
         })();
         if let Err(error) = &result {
-            self.session.note_mtp_failure(error); self.aborted = true;
+            self.session.note_mtp_failure(error);
+            self.aborted = true;
         }
         result
     }
@@ -203,19 +216,31 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// reopening a row for routing cannot advance its causal attention twice.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn validate_prepared_ffn_read(
-        &self, proof: &PreparedLayerRow, read: &super::super::super::super::gr::DetachedGrRead,
+        &self,
+        proof: &PreparedLayerRow,
+        read: &super::super::super::super::gr::DetachedGrRead,
     ) -> Result<super::super::super::super::contract::TokenLayer> {
         let (first, end) = self.phase_span()?;
         self.validate_window_proof(&proof.window)?;
-        if proof.index < first || proof.index >= end
+        if proof.index < first
+            || proof.index >= end
             || self.batch_layer != Some(proof.layer)
-            || self.next_layer != proof.layer.get() || self.next_row != end
-            || self.batch_completed != first || !Rc::ptr_eq(&self.chunk, &proof.chunk)
-            || self.batch_rows.get(proof.index).and_then(Option::as_ref)
+            || self.next_layer != proof.layer.get()
+            || self.next_row != end
+            || self.batch_completed != first
+            || !Rc::ptr_eq(&self.chunk, &proof.chunk)
+            || self
+                .batch_rows
+                .get(proof.index)
+                .and_then(Option::as_ref)
                 .is_none_or(|stored| !Rc::ptr_eq(stored, &proof.proof))
-        { return Err(Error::IdentityMismatch); }
+        {
+            return Err(Error::IdentityMismatch);
+        }
         let actual = &self.rows[proof.index];
-        if actual.completed != proof.layer.get() { return Err(Error::IdentityMismatch); }
+        if actual.completed != proof.layer.get() {
+            return Err(Error::IdentityMismatch);
+        }
         read.ready().validate_origin(&self.session.binding, GrRole::Ffn(proof.layer.get()))?;
         let identity = read.ready().identity();
         identity.validate(actual.token, actual.position, proof.layer)?;

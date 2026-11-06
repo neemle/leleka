@@ -105,11 +105,7 @@ impl<C: Clock> Recorder<C> {
         (&self.output, self.windows.len(), self.prefill.is_some())
     }
     pub(super) fn retained(&mut self, n: usize) {
-        if n > self.input.len() {
-            self.failed = Some(MeasurementFailure::Bounds)
-        } else {
-            self.retained = n
-        }
+        if n > self.input.len() { self.failed = Some(MeasurementFailure::Bounds) } else { self.retained = n }
     }
     pub(super) fn prefilled(&mut self) {
         if self.prefill.replace(self.clock.since(self.start)).is_some() {
@@ -151,9 +147,7 @@ impl<C: Clock> Recorder<C> {
         });
     }
     pub(super) fn decoded(&mut self) {
-        self.decode = self
-            .prefill
-            .and_then(|p| self.clock.since(self.start).checked_sub(p));
+        self.decode = self.prefill.and_then(|p| self.clock.since(self.start).checked_sub(p));
     }
     pub(super) fn finish(
         self,
@@ -169,13 +163,7 @@ impl<C: Clock> Recorder<C> {
         }
         let prefill = self.prefill.ok_or(MeasurementFailure::Incomplete)?;
         let decode = self.decode.ok_or(MeasurementFailure::Incomplete)?;
-        if usage
-            != Some((
-                self.input.len() as u64,
-                self.output.len() as u64,
-                self.retained as u64,
-            ))
-        {
+        if usage != Some((self.input.len() as u64, self.output.len() as u64, self.retained as u64)) {
             return Err(MeasurementFailure::Incomplete);
         }
         let a = [
@@ -216,13 +204,7 @@ impl<C: Clock> Recorder<C> {
         })
     }
 }
-pub(super) fn notify(
-    observer: &EvaluationObserver,
-    result: Result<EvaluationMeasurement, MeasurementFailure>,
-) -> bool {
+pub(super) fn notify(observer: &EvaluationObserver, result: Result<EvaluationMeasurement, MeasurementFailure>) -> bool {
     // Callback failure cannot unwind or replace the actor's actual terminal.
-    matches!(
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| observer(result))),
-        Ok(Ok(()))
-    )
+    matches!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| observer(result))), Ok(Ok(())))
 }

@@ -42,11 +42,7 @@ fn original_first_mtp_input_prefix_products_status_order_and_cleanup() {
     };
     let operation = (|| {
         let mut report = run(&context, &foreign)?;
-        refuse(
-            budget.mtp_input_workspace(),
-            Error::BudgetExceeded,
-            &mut report,
-        )?;
+        refuse(budget.mtp_input_workspace(), Error::BudgetExceeded, &mut report)?;
         Ok(report)
     })();
     let allocated = context.allocated_bytes();
@@ -65,9 +61,7 @@ fn original_first_mtp_input_prefix_products_status_order_and_cleanup() {
     assert_eq!(report.witness_errors, 0);
     assert_eq!(report.numeric, 6);
     assert_eq!(report.guards, report.refusals);
-    eprintln!(
-        "MTP-INPUT-PREFIX {report:?}; device_bytes={TOTAL}; statuses=13; cleanup=0; component_only=true"
-    );
+    eprintln!("MTP-INPUT-PREFIX {report:?}; device_bytes={TOTAL}; statuses=13; cleanup=0; component_only=true");
 }
 
 #[path = "mtp_input_workspace_gpu/bytes_fn.rs"]
@@ -75,25 +69,25 @@ mod bytes_fn;
 #[allow(unused_imports)]
 use bytes_fn::bytes;
 #[allow(unused_imports)]
-use bytes_fn::upload;
+use bytes_fn::compare;
 #[allow(unused_imports)]
-use bytes_fn::read;
+use bytes_fn::finite_case;
 #[allow(unused_imports)]
 use bytes_fn::full_finite;
 #[allow(unused_imports)]
-use bytes_fn::raw;
-#[allow(unused_imports)]
 use bytes_fn::inputs;
-#[allow(unused_imports)]
-use bytes_fn::compare;
-#[allow(unused_imports)]
-use bytes_fn::refuse;
 #[allow(unused_imports)]
 use bytes_fn::original;
 #[allow(unused_imports)]
 use bytes_fn::queue;
 #[allow(unused_imports)]
-use bytes_fn::finite_case;
+use bytes_fn::raw;
+#[allow(unused_imports)]
+use bytes_fn::read;
+#[allow(unused_imports)]
+use bytes_fn::refuse;
+#[allow(unused_imports)]
+use bytes_fn::upload;
 #[path = "mtp_input_workspace_gpu/numeric_case_fn.rs"]
 mod numeric_case_fn;
 #[allow(unused_imports)]

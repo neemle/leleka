@@ -103,10 +103,7 @@ pub fn top_k(row: &[f32], k: usize) -> Vec<(i32, f64)> {
     let lse = maxv + sum.ln();
     let mut order: Vec<i32> = (0..row.len() as i32).collect();
     order.sort_by(|&a, &b| {
-        row[b as usize]
-            .partial_cmp(&row[a as usize])
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(a.cmp(&b))
+        row[b as usize].partial_cmp(&row[a as usize]).unwrap_or(std::cmp::Ordering::Equal).then(a.cmp(&b))
     });
     order.truncate(k);
     order.into_iter().map(|id| (id, f64::from(row[id as usize]) - lse)).collect()

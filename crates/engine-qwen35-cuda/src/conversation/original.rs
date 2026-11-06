@@ -8,12 +8,12 @@
 
 use super::binding::SessionDevice;
 use super::model::{
-    HostPools, IdxKind, KvLayer, KvPool, ModelGeometry, QsaDesc, SessionShape, SessionSpec,
-    StateMemory, StateRegion, StreamMap,
+    HostPools, IdxKind, KvLayer, KvPool, ModelGeometry, QsaDesc, SessionShape, SessionSpec, StateMemory, StateRegion,
+    StreamMap,
 };
 use leleka_cuda_driver::{
-    OriginalIdxKind, OriginalKvLayer, OriginalKvPool, OriginalQsaFacts, OriginalRegion,
-    OriginalSessionBytes, OriginalSessionControl, OriginalSessionFacts,
+    OriginalIdxKind, OriginalKvLayer, OriginalKvPool, OriginalQsaFacts, OriginalRegion, OriginalSessionBytes,
+    OriginalSessionControl, OriginalSessionFacts,
 };
 
 fn layer(l: KvLayer) -> OriginalKvLayer {
@@ -45,15 +45,9 @@ fn region(r: StateRegion) -> OriginalRegion {
                 IdxKind::BlockPos => OriginalIdxKind::BlockPos,
             },
         },
-        StateRegion::Kv {
-            layer: l,
-            pool: p,
-            resident,
-        } => OriginalRegion::Kv {
-            layer: layer(l),
-            pool: pool(p),
-            resident,
-        },
+        StateRegion::Kv { layer: l, pool: p, resident } => {
+            OriginalRegion::Kv { layer: layer(l), pool: pool(p), resident }
+        }
     }
 }
 
@@ -123,16 +117,9 @@ pub fn qsa_desc(q: &OriginalQsaFacts, max_cells: usize) -> QsaDesc {
         map: StreamMap {
             n_blocks: q.pages as i64,
             n_slots: q.slots as i64,
-            complete: [
-                "slot_block",
-                "slot_stamp",
-                "slot_ref",
-                "miss_block",
-                "miss_slot",
-                "ctl",
-            ]
-            .iter()
-            .all(|name| q.has(name)),
+            complete: ["slot_block", "slot_stamp", "slot_ref", "miss_block", "miss_slot", "ctl"]
+                .iter()
+                .all(|name| q.has(name)),
         },
         idx_pooled_rows: q.pooled_rows as i64,
         idx_tail: q.has("idx_tail"),
@@ -195,17 +182,8 @@ impl<T: OriginalSessionBytes> StateMemory for OriginalDevice<T> {
         }
     }
 
-    fn restore_ring(
-        &mut self,
-        l: KvLayer,
-        format: i32,
-        begin: i64,
-        end: i64,
-        slots: i64,
-    ) -> Result<(), String> {
-        self.session
-            .restore_ring(layer(l), format, begin, end, slots)
-            .map_err(text)
+    fn restore_ring(&mut self, l: KvLayer, format: i32, begin: i64, end: i64, slots: i64) -> Result<(), String> {
+        self.session.restore_ring(layer(l), format, begin, end, slots).map_err(text)
     }
 }
 
@@ -302,25 +280,14 @@ mod tests {
     fn the_original_session_facts_are_a_valid_snapshot_target() {
         let f = facts(false);
         let g = model_geometry(&f);
-        assert_eq!(
-            g,
-            ModelGeometry::default(),
-            "the pinned geometry round-trips through the layout facts"
-        );
+        assert_eq!(g, ModelGeometry::default(), "the pinned geometry round-trips through the layout facts");
         let spec = session_spec(&f);
         // The compiled C++ sizes (golden/state_golden.json, "original whole model").
         let z = session_sizes(&g, &spec).unwrap();
-        assert_eq!(
-            (z.gdn, z.ple, z.tail, z.dead, z.block_pos),
-            (117_669_888, 368_640, 1536, 512, 4)
-        );
+        assert_eq!((z.gdn, z.ple, z.tail, z.dead, z.block_pos), (117_669_888, 368_640, 1536, 512, 4));
         assert_eq!(z, state_sizes(&g).unwrap());
-        checkpoint_targets(&spec, &g, 100)
-            .expect("a session with every running-state buffer takes checkpoints");
-        assert!(
-            checkpoint_targets(&spec, &g, 5000).is_err(),
-            "more tokens than cells"
-        );
+        checkpoint_targets(&spec, &g, 100).expect("a session with every running-state buffer takes checkpoints");
+        assert!(checkpoint_targets(&spec, &g, 5000).is_err(), "more tokens than cells");
     }
 
     #[test]
@@ -345,11 +312,7 @@ mod tests {
         f.qsa.truncate(1);
         f.gdn_state_bytes = 117_669_888 / 12;
         let spec = session_spec(&f);
-        assert_eq!(
-            spec.qsa.len(),
-            2,
-            "one placeholder below the first owned ordinal"
-        );
+        assert_eq!(spec.qsa.len(), 2, "one placeholder below the first owned ordinal");
         assert!(spec.owned(0).is_some() && spec.owned(1).is_none());
         let g = model_geometry(&f);
         assert_eq!(session_sizes(&g, &spec).unwrap().gdn, 117_669_888 / 36 * 3);

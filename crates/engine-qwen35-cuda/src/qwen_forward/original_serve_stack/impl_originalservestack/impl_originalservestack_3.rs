@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
-
     /// The prefix cache's metrics line (`None` when the cache is off).
     #[allow(dead_code)]
     pub(crate) fn prefix_metrics(&self) -> Option<String> {
@@ -28,8 +25,23 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// Close every owner in dependency order; the first failure is reported after all were attempted.
     pub(crate) fn close(self) -> Result<()> {
         let Self {
-            conversation, residency, history, ple_history, ple_scratch, arena, expert_cache, executor, draft, session, pool, kar,
-            moe, dense, output, embedding, ..
+            conversation,
+            residency,
+            history,
+            ple_history,
+            ple_scratch,
+            arena,
+            expert_cache,
+            executor,
+            draft,
+            session,
+            pool,
+            kar,
+            moe,
+            dense,
+            output,
+            embedding,
+            ..
         } = self;
         drop(conversation);
         // the span cache retains registered-source spans of the bank `moe` closes below

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl OriginalMtpFullForward<'_> {
     pub(in super::super) fn finite_tail(&self, v: &mut Vec<FullCommand>, x: u64, n: usize, slot: usize) -> Result<()> {
         if slot >= TAIL_FLAGS || n == 0 || n > i32::MAX as usize {
@@ -16,11 +15,7 @@ impl OriginalMtpFullForward<'_> {
             [n.div_ceil(256) as u32, 1, 1],
             [256, 1, 1],
             0,
-            vec![
-                F::U64(x),
-                F::I32(n as i32),
-                F::U64(self.inner.address(27)? + (slot * 4) as u64),
-            ],
+            vec![F::U64(x), F::I32(n as i32), F::U64(self.inner.address(27)? + (slot * 4) as u64)],
         )
     }
     pub(in super::super) fn q8_tail(&self, v: &mut Vec<FullCommand>, x: u64, n: usize, slot: usize) -> Result<()> {
@@ -34,11 +29,7 @@ impl OriginalMtpFullForward<'_> {
             [(n / 32).div_ceil(256) as u32, 1, 1],
             [256, 1, 1],
             0,
-            vec![
-                F::U64(x),
-                F::I32((n / 32) as i32),
-                F::U64(self.inner.address(27)? + (slot * 4) as u64),
-            ],
+            vec![F::U64(x), F::I32((n / 32) as i32), F::U64(self.inner.address(27)? + (slot * 4) as u64)],
         )
     }
     pub(in super::super) fn quant(&self, v: &mut Vec<FullCommand>, x: u64, q: u64, n: usize) -> Result<()> {
@@ -61,8 +52,7 @@ impl OriginalMtpFullForward<'_> {
         n: usize,
         out: usize,
     ) -> Result<()> {
-        let (name, grid, block, _) =
-            head_dispatch::head_dispatch(8, n, out, 1, NativeHeadDispatch::default())?;
+        let (name, grid, block, _) = head_dispatch::head_dispatch(8, n, out, 1, NativeHeadDispatch::default())?;
         push(
             v,
             13,
@@ -70,13 +60,7 @@ impl OriginalMtpFullForward<'_> {
             grid,
             block,
             0,
-            vec![
-                F::U64(w),
-                F::U64(q),
-                F::U64(y),
-                F::I32(n as i32),
-                F::I32(out as i32),
-            ],
+            vec![F::U64(w), F::U64(q), F::U64(y), F::I32(n as i32), F::I32(out as i32)],
         )
     }
     pub(in super::super) fn mmvf(
@@ -107,11 +91,7 @@ impl OriginalMtpFullForward<'_> {
         policy: &OriginalMtpFullPolicy,
     ) -> Result<()> {
         let w = &self.inner.weights.roles;
-        let wa = |i: usize| {
-            w[i].handle
-                .ok_or(Error::ContextPoisoned)
-                .map(|h| h.qwen_address())
-        };
+        let wa = |i: usize| w[i].handle.ok_or(Error::ContextPoisoned).map(|h| h.qwen_address());
         let s = p.scalar;
         let xn = s.address(7, s.max_t * 40960)?;
         let mut words = Box::new([0u64; 114]);
@@ -140,29 +120,13 @@ impl OriginalMtpFullForward<'_> {
         push(
             v,
             17,
-            if policy.gr == OriginalMtpGrVariant::Plain {
-                0
-            } else {
-                1
-            },
-            [
-                1,
-                if policy.gr == OriginalMtpGrVariant::Plain {
-                    1
-                } else {
-                    4
-                },
-                1,
-            ],
+            if policy.gr == OriginalMtpGrVariant::Plain { 0 } else { 1 },
+            [1, if policy.gr == OriginalMtpGrVariant::Plain { 1 } else { 4 }, 1],
             [256, 1, 1],
             0,
             vec![make()],
         )?;
-        let bytes = if policy.gr == OriginalMtpGrVariant::Staged {
-            10240
-        } else {
-            s.plain_tile * 4
-        };
+        let bytes = if policy.gr == OriginalMtpGrVariant::Staged { 10240 } else { s.plain_tile * 4 };
         if s.shared_limit < bytes {
             return Err(Error::InvalidProjectionShape);
         }

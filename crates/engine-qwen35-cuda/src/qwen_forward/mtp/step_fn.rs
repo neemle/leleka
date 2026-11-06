@@ -85,9 +85,7 @@ pub(super) fn step_core(
         if !input.frame.same(final_mixed.frame()) || !input.frame.same(attention.frame()) {
             return Err(Error::IdentityMismatch);
         }
-        let predicted = output
-            .map(|head| head.mtp_greedy(binding, final_mixed.mixed(), session))
-            .transpose()?;
+        let predicted = output.map(|head| head.mtp_greedy(binding, final_mixed.mixed(), session)).transpose()?;
         let mut streams = reserve(10240)?;
         streams.extend_from_slice(final_mixed.streams());
         let mut retained = reserve(10240)?;
@@ -95,11 +93,7 @@ pub(super) fn step_core(
         // Teardown/synchronization ambiguity is sticky, never erased by rewind.
         session.finish_mtp_device()?;
         input.frame.validate(binding, session)?;
-        draft.commit(
-            &input.frame,
-            attention.into_pending_kv(),
-            retained.into_boxed_slice(),
-        )?;
+        draft.commit(&input.frame, attention.into_pending_kv(), retained.into_boxed_slice())?;
         Ok(predicted.map(|predicted| MtpStepProduct {
             frame: input.frame,
             predicted,
@@ -127,11 +121,7 @@ impl MtpFinalMixed {
     }
 }
 pub(in super::super) fn preflight(context: &Context<'_>, bytes: usize) -> Result<()> {
-    if context
-        .allocated_bytes()
-        .checked_add(bytes)
-        .is_none_or(|v| v > context.budget_bytes())
-    {
+    if context.allocated_bytes().checked_add(bytes).is_none_or(|v| v > context.budget_bytes()) {
         Err(Error::InputAllocation)
     } else {
         Ok(())
@@ -167,12 +157,8 @@ pub(super) fn norm(
     let x = upload(context, values)?;
     let (_, _, _, w) = cache.mtp_matrix(binding, context, role)?;
     let mut y = allocate(context, n)?;
-    if hidden {
-        context.mtp_hidden_norm_f32(&x, w, &mut y)
-    } else {
-        context.mtp_embedding_norm_f32(&x, w, &mut y)
-    }
-    .map_err(driver_error)?;
+    if hidden { context.mtp_hidden_norm_f32(&x, w, &mut y) } else { context.mtp_embedding_norm_f32(&x, w, &mut y) }
+        .map_err(driver_error)?;
     let result = download(&y, n)?;
     release([x, y])?;
     Ok(result)
@@ -197,18 +183,12 @@ pub(in super::super) fn project(
     let mut y = allocate(context, rows)?;
     let result = (|| {
         match kind {
-            MtpKind::Bf16 => {
-                context.bf16_f32(weights, &x, &mut y, Bf16ProjectionShape { rows, columns })
-            }
+            MtpKind::Bf16 => context.bf16_f32(weights, &x, &mut y, Bf16ProjectionShape { rows, columns }),
             MtpKind::Q8_0 => context.project_q8_1(
                 weights,
                 &x,
                 &mut y,
-                ProjectionSpec {
-                    rows,
-                    columns,
-                    kind: ProjectionKind::Dense(DenseFormat::Q8_0),
-                },
+                ProjectionSpec { rows, columns, kind: ProjectionKind::Dense(DenseFormat::Q8_0) },
             ),
             _ => unreachable!(),
         }
@@ -234,8 +214,7 @@ pub(in super::super) fn project_attention_output(
     if !std::ptr::eq(session.mtp_context()?, context) {
         return Err(Error::IdentityMismatch);
     }
-    let (kind, rows, columns, weights) =
-        cache.mtp_matrix(binding, context, MtpRole::AttentionOutput)?;
+    let (kind, rows, columns, weights) = cache.mtp_matrix(binding, context, MtpRole::AttentionOutput)?;
     if (kind, rows, columns) != (MtpKind::Q8_0, 2560, 6144) {
         return Err(Error::InvalidDimension);
     }

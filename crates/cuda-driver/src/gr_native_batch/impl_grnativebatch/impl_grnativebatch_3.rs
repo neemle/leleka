@@ -3,13 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> GrNativeBatch<'ctx> {
-    pub fn inject(
-        &mut self,
-        blocks: &[f32],
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-    ) -> Result<Box<[f32]>> {
+    pub fn inject(&mut self, blocks: &[f32], workspace: &mut NativeBatchWorkspace<'ctx>) -> Result<Box<[f32]>> {
         if self.phase != 1 {
             return Err(Error::InvalidQwenShape);
         }
@@ -25,10 +20,7 @@ impl<'ctx> GrNativeBatch<'ctx> {
         if blocks.iter().any(|x| !x.is_finite()) {
             return Err(Error::InvalidDriverValue("GR micro block finite"));
         }
-        self.buffers[13]
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .copy_from_owned(encode(blocks)?)?;
+        self.buffers[13].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_owned(encode(blocks)?)?;
         let flags = self.handle(14)?;
         let mut args = vec![
             Self::args(vec![

@@ -13,11 +13,7 @@ impl Rng {
     }
     /// Half the draws from a hot set, the rest from the whole universe.
     fn row(&mut self, hot: u64, universe: u64) -> u64 {
-        if self.next() % 2 == 0 {
-            self.next() % hot
-        } else {
-            self.next() % universe
-        }
+        if self.next() % 2 == 0 { self.next() % hot } else { self.next() % universe }
     }
 }
 
@@ -30,12 +26,7 @@ struct Scan {
 }
 impl Scan {
     fn new(capacity: u32) -> Self {
-        Self {
-            map: HashMap::new(),
-            next_slot: 0,
-            age: 0,
-            capacity,
-        }
+        Self { map: HashMap::new(), next_slot: 0, age: 0, capacity }
     }
     /// (selected slots, misses as (row, slot, victim)) exactly as `KarPleCache::gather` chose them before the recency queue.
     fn gather(&mut self, rows: &[u64; 16]) -> ([u32; 16], Vec<(u64, u32, Option<u64>)>) {
@@ -93,7 +84,9 @@ fn token(rng: &mut Rng, hot: u64, universe: u64) -> [u64; 16] {
 /// and ends in the same state as the full scan, and every gathered row is its own row.
 #[test]
 fn gather_equals_the_full_scan_on_random_sequences() {
-    for (capacity, hot, universe, seed) in [(64u32, 40u64, 500u64, 1u64), (257, 200, 3000, 2), (1000, 300, 1200, 3), (32, 20, 40, 4)] {
+    for (capacity, hot, universe, seed) in
+        [(64u32, 40u64, 500u64, 1u64), (257, 200, 3000, 2), (1000, 300, 1200, 3), (32, 20, 40, 4)]
+    {
         let mut rng = Rng(0x9e3779b97f4a7c15 ^ seed);
         let mut old = Scan::new(capacity);
         let mut new = Residents::default();
@@ -115,7 +108,10 @@ fn gather_equals_the_full_scan_on_random_sequences() {
             next_slot = plan.next_slot;
             age += 16;
             for (i, row) in rows.iter().enumerate() {
-                assert_eq!(device.0[plan.selected[i] as usize], *row, "step {step} position {i}: wrong row in the slot");
+                assert_eq!(
+                    device.0[plan.selected[i] as usize], *row,
+                    "step {step} position {i}: wrong row in the slot"
+                );
             }
         }
         assert!(evictions > 1000, "capacity {capacity}: the cache never filled ({evictions} evictions)");
@@ -124,7 +120,12 @@ fn gather_equals_the_full_scan_on_random_sequences() {
         a.sort();
         b.sort();
         assert_eq!(a, b, "capacity {capacity}: final state");
-        assert!(new.order.len() <= 2 * new.len() + 4096 + 16, "queue grew to {} for {} rows", new.order.len(), new.len());
+        assert!(
+            new.order.len() <= 2 * new.len() + 4096 + 16,
+            "queue grew to {} for {} rows",
+            new.order.len(),
+            new.len()
+        );
     }
 }
 
@@ -144,14 +145,19 @@ fn chunks_and_gathers_interleaved_keep_every_row_in_its_own_slot() {
             let rows: Vec<[u64; 16]> = (0..n).map(|_| token(&mut rng, 150, 2500)).collect();
             let stamp = age + 1;
             let lookup = lookup_rows(&mut entries, &rows, stamp).unwrap();
-            let (miss_slot, victims, next) = assign_slots(&entries, next_slot, capacity, stamp, lookup.miss_rows.len()).unwrap();
+            let (miss_slot, victims, next) =
+                assign_slots(&entries, next_slot, capacity, stamp, lookup.miss_rows.len()).unwrap();
             // a victim is no younger than any row left in the cache that the chunk did not touch
             let youngest_victim = victims.iter().flatten().map(|v| entries.map[v].age).max();
             if let Some(limit) = youngest_victim {
                 let victims_set: std::collections::HashSet<u64> = victims.iter().flatten().copied().collect();
                 for (r, e) in &entries.map {
                     if e.age < stamp && !victims_set.contains(r) {
-                        assert!(e.age >= limit, "step {step}: row {r} (age {}) outlived a victim of age {limit}", e.age);
+                        assert!(
+                            e.age >= limit,
+                            "step {step}: row {r} (age {}) outlived a victim of age {limit}",
+                            e.age
+                        );
                     }
                 }
             }
@@ -193,11 +199,7 @@ fn chunks_and_gathers_interleaved_keep_every_row_in_its_own_slot() {
         }
         assert!(entries.len() <= capacity as usize);
         // one live queue item per row
-        let live = entries
-            .order
-            .iter()
-            .filter(|(a, r)| entries.map.get(r).is_some_and(|e| e.age == *a))
-            .count();
+        let live = entries.order.iter().filter(|(a, r)| entries.map.get(r).is_some_and(|e| e.age == *a)).count();
         assert_eq!(live, entries.len(), "step {step}");
     }
     assert!(chunk_evictions > 500, "the chunks never evicted ({chunk_evictions})");
@@ -294,11 +296,7 @@ fn scan_against_queue_on_a_full_cache() {
     let n = 20;
     for _ in 0..n {
         std::hint::black_box(
-            old.map
-                .iter()
-                .filter(|(r, _)| !rows.contains(r))
-                .min_by_key(|(_, e)| e.1)
-                .map(|(r, _)| *r),
+            old.map.iter().filter(|(r, _)| !rows.contains(r)).min_by_key(|(_, e)| e.1).map(|(r, _)| *r),
         );
     }
     let scan = t.elapsed() / n;

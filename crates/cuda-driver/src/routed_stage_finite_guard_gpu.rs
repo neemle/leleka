@@ -2,12 +2,8 @@
 use super::*;
 
 const ENABLE: &str = "LELEKA_STRA172_RUN_ROUTED_FINITE_GUARD";
-const STAGES: [RoutedFiniteStage; 4] = [
-    RoutedFiniteStage::Gate,
-    RoutedFiniteStage::Up,
-    RoutedFiniteStage::Hidden,
-    RoutedFiniteStage::Down,
-];
+const STAGES: [RoutedFiniteStage; 4] =
+    [RoutedFiniteStage::Gate, RoutedFiniteStage::Up, RoutedFiniteStage::Hidden, RoutedFiniteStage::Down];
 
 #[derive(Default, Debug)]
 struct Report {
@@ -54,20 +50,14 @@ fn compare(
 ) -> Result<()> {
     // The unchanged original full-D2H/is_finite check completes FIRST.
     let original = read(input)?;
-    let reference = original
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .all(|word| f32::from_le_bytes(*word).is_finite());
+    let reference = original.as_chunks::<4>().0.iter().all(|word| f32::from_le_bytes(*word).is_finite());
     report.original_words += original.len() / 4;
     let actual = owner.check_stage(input, stage, columns)?;
     report.checks += 1;
     report.disagreements += usize::from(actual != reference);
     report.witness_errors += usize::from(owner.context.is_poisoned() || owner.failed);
     let status = read(owner.status.as_ref().ok_or(Error::ContextPoisoned)?)?;
-    report.witness_errors += usize::from(
-        u32::from_le_bytes(status.as_chunks::<4>().0[0]) != u32::from(!reference),
-    );
+    report.witness_errors += usize::from(u32::from_le_bytes(status.as_chunks::<4>().0[0]) != u32::from(!reference));
     let after = read(input)?;
     for (a, b) in original.as_chunks::<4>().0.iter().zip(after.as_chunks::<4>().0) {
         report.unchanged_words += 1;
@@ -102,8 +92,7 @@ fn whole_stage(
             }
         }
         // A stale status must be reset even when no source word is invalid.
-        owner.status.as_mut().ok_or(Error::ContextPoisoned)?
-            .copy_from(&u32::MAX.to_le_bytes())?;
+        owner.status.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&u32::MAX.to_le_bytes())?;
         compare(owner, &input, stage, columns, report)?;
         report.resets += 1;
         Ok(())
@@ -144,13 +133,10 @@ fn admission(
         refused(owner.check_stage(&input, RoutedFiniteStage::Down, 1), report)?;
         short = Some(context.allocate(2556)?);
         long = Some(context.allocate(2564)?);
-        refused(owner.check_stage(short.as_ref().ok_or(Error::ContextPoisoned)?,
-            RoutedFiniteStage::Gate, 1), report)?;
-        refused(owner.check_stage(long.as_ref().ok_or(Error::ContextPoisoned)?,
-            RoutedFiniteStage::Gate, 1), report)?;
+        refused(owner.check_stage(short.as_ref().ok_or(Error::ContextPoisoned)?, RoutedFiniteStage::Gate, 1), report)?;
+        refused(owner.check_stage(long.as_ref().ok_or(Error::ContextPoisoned)?, RoutedFiniteStage::Gate, 1), report)?;
         other = Some(foreign.allocate(2560)?);
-        refused(owner.check_stage(other.as_ref().ok_or(Error::ContextPoisoned)?,
-            RoutedFiniteStage::Gate, 1), report)?;
+        refused(owner.check_stage(other.as_ref().ok_or(Error::ContextPoisoned)?, RoutedFiniteStage::Gate, 1), report)?;
         // Every admission refusal leaves the actual owner usable and unpoisoned.
         compare(owner, &input, RoutedFiniteStage::Gate, 1, report)
     })();
@@ -225,6 +211,8 @@ fn original_first_complete_routed_finite_stages_reset_and_cleanup() {
     assert!(report.original_words > 4_000_000);
     assert_eq!(report.disagreements, 0);
     assert_eq!(report.witness_errors, 0);
-    eprintln!("ROUTED-FINITE checks={} words={} faults={} resets={} guards={} disagreements=0 allocated=0 context_closed=true",
-        report.checks, report.original_words, report.faults, report.resets, report.guards);
+    eprintln!(
+        "ROUTED-FINITE checks={} words={} faults={} resets={} guards={} disagreements=0 allocated=0 context_closed=true",
+        report.checks, report.original_words, report.faults, report.resets, report.guards
+    );
 }

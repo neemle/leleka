@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'ctx> OriginalExpertCache<'ctx> {
     pub(crate) fn validate_file_source_context(&self, c: &Context<'_>) -> Result<()> {
         self.ensure_live()?;
@@ -40,21 +38,14 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         let bytes = table.bytes();
         // Literal Original free-VRAM check before the one contiguous cudaMalloc.
         if context.memory_info()?.0 < bytes
-            || context
-                .allocated_bytes()
-                .checked_add(bytes)
-                .is_none_or(|n| n > context.budget_bytes())
+            || context.allocated_bytes().checked_add(bytes).is_none_or(|n| n > context.budget_bytes())
         {
             return Err(Error::BudgetExceeded);
         }
         let mut states = Vec::new();
         let mut owners = Vec::new();
-        states
-            .try_reserve_exact(table.slots())
-            .map_err(|_| Error::HostAllocation)?;
-        owners
-            .try_reserve_exact(table.slots())
-            .map_err(|_| Error::HostAllocation)?;
+        states.try_reserve_exact(table.slots()).map_err(|_| Error::HostAllocation)?;
+        owners.try_reserve_exact(table.slots()).map_err(|_| Error::HostAllocation)?;
         states.resize(table.slots(), State::Empty);
         owners.resize(table.slots(), None);
         let mut cache = Self {
@@ -80,19 +71,10 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         let guard = context.enter()?;
         let operation = (|| {
             cache.api = Some(api::AsyncApi::load()?);
-            let handle = cache
-                .buffer
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .handle
-                .ok_or(Error::ContextPoisoned)?;
+            let handle = cache.buffer.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?;
             handle.validate_extent(bytes)?;
             cache.attempted = true;
-            cache
-                .api
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .zero(handle.qwen_address(), bytes)?;
+            cache.api.as_ref().ok_or(Error::ContextPoisoned)?.zero(handle.qwen_address(), bytes)?;
             Ok(())
         })();
         let result = combine(operation, guard.finish());
@@ -128,10 +110,10 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         let result = (|| {
             let b = self.buffer.as_ref().ok_or(Error::ContextPoisoned)?;
             self.attempted = true;
-            self.api.as_ref().ok_or(Error::ContextPoisoned)?.zero(
-                b.handle.ok_or(Error::ContextPoisoned)?.qwen_address(),
-                b.bytes,
-            )?;
+            self.api
+                .as_ref()
+                .ok_or(Error::ContextPoisoned)?
+                .zero(b.handle.ok_or(Error::ContextPoisoned)?.qwen_address(), b.bytes)?;
             self.context.driver.api.synchronize()?;
             self.attempted = false;
             Ok(())

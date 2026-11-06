@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Upstream 41cf05a0 `aece46db` (a 1-token prompt with `--spec`): the prompt has no token to read (the single token is the first
 /// verify input), so nothing is looked up, read or checkpointed and no claim is made on the buffer.
 #[test]

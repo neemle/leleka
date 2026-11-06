@@ -16,99 +16,43 @@ const KINDS: [ProjectionKind; 10] = [
 #[test]
 fn common_checked_geometry_matches_frozen_native_layouts() {
     for (kind, index) in KINDS.into_iter().zip([0, 1, 2, 3, 4, 5, 5, 6, 6, 7]) {
-        let shape = projection_shape(ProjectionSpec {
-            kind,
-            rows: 5,
-            columns: 256,
-        })
-        .unwrap();
+        let shape = projection_shape(ProjectionSpec { kind, rows: 5, columns: 256 }).unwrap();
         assert_eq!(
             shape.weight_bytes,
-            5 * (256 / family_expectations::LAYOUTS[index].0)
-                * family_expectations::LAYOUTS[index].1
+            5 * (256 / family_expectations::LAYOUTS[index].0) * family_expectations::LAYOUTS[index].1
         );
         assert_eq!(
-            (
-                shape.activation_bytes,
-                shape.output_bytes,
-                shape.scratch_bytes,
-                shape.temporary_bytes
-            ),
+            (shape.activation_bytes, shape.output_bytes, shape.scratch_bytes, shape.temporary_bytes),
             (1024, 20, 288, 292)
         );
     }
     for (n, bytes, grid) in family_expectations::TAILS {
-        let shape = projection_shape(ProjectionSpec {
-            kind: KINDS[0],
-            rows: 5,
-            columns: n,
-        })
-        .unwrap();
-        assert_eq!(
-            (shape.scratch_bytes, shape.quant_grid, shape.projection_grid),
-            (bytes, grid as u32, 2)
-        );
+        let shape = projection_shape(ProjectionSpec { kind: KINDS[0], rows: 5, columns: n }).unwrap();
+        assert_eq!((shape.scratch_bytes, shape.quant_grid, shape.projection_grid), (bytes, grid as u32, 2));
     }
-    for (kind, limit) in [
-        (KINDS[0], 1024),
-        (KINDS[1], 2048),
-        (KINDS[5], 2048),
-        (KINDS[7], 4096),
-    ] {
+    for (kind, limit) in [(KINDS[0], 1024), (KINDS[1], 2048), (KINDS[5], 2048), (KINDS[7], 4096)] {
         for (n, grid) in [(limit - 256, 2), (limit, 5), (limit + 256, 5)] {
-            assert_eq!(
-                projection_shape(ProjectionSpec {
-                    kind,
-                    rows: 5,
-                    columns: n
-                })
-                .unwrap()
-                .projection_grid,
-                grid
-            );
+            assert_eq!(projection_shape(ProjectionSpec { kind, rows: 5, columns: n }).unwrap().projection_grid, grid);
         }
     }
     for kind in [KINDS[2], KINDS[3], KINDS[4], KINDS[6], KINDS[8], KINDS[9]] {
-        assert_eq!(
-            projection_shape(ProjectionSpec {
-                kind,
-                rows: 5,
-                columns: 6144
-            })
-            .unwrap()
-            .projection_grid,
-            2
-        );
+        assert_eq!(projection_shape(ProjectionSpec { kind, rows: 5, columns: 6144 }).unwrap().projection_grid, 2);
     }
 }
 #[test]
 fn common_invalid_shapes_have_fixed_errors() {
     for kind in KINDS {
-        for (m, n) in [
-            (0, 256),
-            (1, 0),
-            (1, 31),
-            (1, 33),
-            (usize::MAX, 256),
-            (1, usize::MAX),
-            (i32::MAX as usize + 1, 256),
-        ] {
+        for (m, n) in
+            [(0, 256), (1, 0), (1, 31), (1, 33), (usize::MAX, 256), (1, usize::MAX), (i32::MAX as usize + 1, 256)]
+        {
             assert_eq!(
-                projection_shape(ProjectionSpec {
-                    kind,
-                    rows: m,
-                    columns: n
-                }),
+                projection_shape(ProjectionSpec { kind, rows: m, columns: n }),
                 Err(Error::InvalidProjectionShape)
             );
         }
     }
     assert_eq!(
-        projection_shape(ProjectionSpec {
-            kind: KINDS[1],
-            rows: 1,
-            columns: 32
-        }),
+        projection_shape(ProjectionSpec { kind: KINDS[1], rows: 1, columns: 32 }),
         Err(Error::InvalidProjectionShape)
     );
 }
@@ -124,8 +68,7 @@ fn q4_k_admission_bounds_every_padded_cta_byte_offset() {
     let max_block_index = i32::MAX as usize / BLOCK_BYTES;
     // Include the common final +8-block PTX increment after the last
     // iteration, then round the small-N four-row CTA down to its boundary.
-    let max_padded_rows =
-        ((max_block_index.saturating_sub(7) / ROWS_PER_CTA) * ROWS_PER_CTA).max(ROWS_PER_CTA);
+    let max_padded_rows = ((max_block_index.saturating_sub(7) / ROWS_PER_CTA) * ROWS_PER_CTA).max(ROWS_PER_CTA);
     let at_limit_offset = (max_padded_rows + 7) * BLOCK_BYTES;
     assert!(at_limit_offset <= i32::MAX as usize);
     assert!(q4_k_native_indices_fit(max_padded_rows - ROWS_PER_CTA, 256));
@@ -187,11 +130,7 @@ fn q4_k_admission_bounds_every_padded_cta_byte_offset() {
     for rows in [14_913_081, 14_913_082] {
         assert!(!q4_k_native_indices_fit(rows, 256));
         assert_eq!(
-            projection_shape(ProjectionSpec {
-                kind: ProjectionKind::Dense(DenseFormat::Q4_K),
-                rows,
-                columns: 256,
-            }),
+            projection_shape(ProjectionSpec { kind: ProjectionKind::Dense(DenseFormat::Q4_K), rows, columns: 256 }),
             Err(Error::InvalidProjectionShape)
         );
     }
@@ -202,12 +141,8 @@ fn q4_k_admission_bounds_every_padded_cta_byte_offset() {
     let large_n = 256 * 3_000_000;
     assert!(q4_k_native_indices_fit(1, large_n));
     assert!(
-        projection_shape(ProjectionSpec {
-            kind: ProjectionKind::Dense(DenseFormat::Q4_K),
-            rows: 1,
-            columns: large_n,
-        })
-        .is_ok()
+        projection_shape(ProjectionSpec { kind: ProjectionKind::Dense(DenseFormat::Q4_K), rows: 1, columns: large_n })
+            .is_ok()
     );
 
     // Positive individually-valid M and N still refuse when their Q4_K
@@ -224,52 +159,28 @@ fn q4_k_admission_bounds_every_padded_cta_byte_offset() {
     );
 }
 
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[test]
 #[ignore = "private quantizer transport only; isolated CPU mock, not GPU math"]
 fn family_quantizer_transport_child() {
-    assert_eq!(
-        std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(),
-        Ok("1")
-    );
+    assert_eq!(std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(), Ok("1"));
     let n: usize = std::env::var("LELEKA_FAMILY_N").unwrap().parse().unwrap();
     let driver = Driver::load().unwrap();
     let context = driver.device(0).unwrap().create_context(8192).unwrap();
     let trace_path = std::env::var("MOCK_CUDA_TRACE").unwrap();
     let before = std::fs::read(&trace_path).unwrap();
     for (kind, alignment) in KINDS.into_iter().zip([2, 4, 2, 2, 2, 2, 2, 4, 4, 2]) {
-        let shape = projection_shape(ProjectionSpec {
-            kind,
-            rows: 1,
-            columns: 256,
-        })
-        .unwrap();
-        let addresses = [
-            ffi::BufferHandle::synthetic(2),
-            ffi::BufferHandle::synthetic(4096),
-            ffi::BufferHandle::synthetic(8192),
-        ];
+        let shape = projection_shape(ProjectionSpec { kind, rows: 1, columns: 256 }).unwrap();
+        let addresses =
+            [ffi::BufferHandle::synthetic(2), ffi::BufferHandle::synthetic(4096), ffi::BufferHandle::synthetic(8192)];
         assert_eq!(
             projection_ranges(kind, &shape, addresses),
-            if alignment == 4 {
-                Err(Error::InvalidProjectionShape)
-            } else {
-                Ok(())
-            }
+            if alignment == 4 { Err(Error::InvalidProjectionShape) } else { Ok(()) }
         );
         assert_eq!(std::fs::read(&trace_path).unwrap(), before);
         assert_eq!(context.allocated_bytes(), 0);
         assert!(context.common_quantizer.get().is_none());
-        assert!(
-            context
-                .projection_kernels
-                .iter()
-                .all(|slot| slot.get().is_none())
-        );
+        assert!(context.projection_kernels.iter().all(|slot| slot.get().is_none()));
     }
     let mut input = context.allocate(4 * n).unwrap();
     input.copy_from(&vec![0; 4 * n]).unwrap();
@@ -290,18 +201,11 @@ fn family_quantizer_transport_child() {
             n as u32,
         );
         let guard = context.enter()?;
-        let launch = context.driver.api.launch_q8_quantize(
-            kernel.function,
-            n.div_ceil(256) as u32,
-            &mut args,
-        );
+        let launch = context.driver.api.launch_q8_quantize(kernel.function, n.div_ceil(256) as u32, &mut args);
         context.complete_launch(launch, args, guard)?;
         let mut bytes = [0; 4];
         status.copy_to(&mut bytes)?;
-        let expected = std::env::var("MOCK_FAMILY_STATUS")
-            .unwrap_or_else(|_| "0".into())
-            .parse::<u32>()
-            .unwrap();
+        let expected = std::env::var("MOCK_FAMILY_STATUS").unwrap_or_else(|_| "0".into()).parse::<u32>().unwrap();
         assert_eq!(u32::from_le_bytes(bytes), expected);
         Ok(())
     })();
@@ -310,18 +214,16 @@ fn family_quantizer_transport_child() {
     assert_eq!(result.is_err(), failure, "result={result:?}");
     let base = std::env::var("MOCK_CUDA_FAIL").unwrap_or_default();
     let family = std::env::var("MOCK_CUDA_FAMILY_FAIL").unwrap_or_default();
-    let expected_charge = if family.contains("quant_sync")
-        || family.contains("quant_restore")
-        || base == "lookup:1,unload:1"
-    {
-        4 * n + n / 32 * 36 + 4
-    } else if base == "free:1" {
-        4 * n + 4
-    } else if base == "free:2" {
-        4 * n + n / 32 * 36
-    } else {
-        4 * n
-    };
+    let expected_charge =
+        if family.contains("quant_sync") || family.contains("quant_restore") || base == "lookup:1,unload:1" {
+            4 * n + n / 32 * 36 + 4
+        } else if base == "free:1" {
+            4 * n + 4
+        } else if base == "free:2" {
+            4 * n + n / 32 * 36
+        } else {
+            4 * n
+        };
     assert_eq!(context.allocated_bytes(), expected_charge);
     if family == "quant_launch,quant_sync,quant_restore" {
         let error = format!("{result:?}");

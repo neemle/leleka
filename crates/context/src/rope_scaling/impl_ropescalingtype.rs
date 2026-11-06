@@ -23,13 +23,7 @@ impl RopeScalingType {
 
 impl Default for RopeKernelArgs {
     fn default() -> Self {
-        Self {
-            freq_scale: 1.0,
-            corr_low: 0.0,
-            corr_high: 0.0,
-            ext_factor: 0.0,
-            attn_factor: 1.0,
-        }
+        Self { freq_scale: 1.0, corr_low: 0.0, corr_high: 0.0, ext_factor: 0.0, attn_factor: 1.0 }
     }
 }
 
@@ -39,9 +33,7 @@ impl RopeScalingError {
             Self::FreqBase => "the frequency base must be a finite value above 1",
             Self::Factor => "the scaling factor must be a finite value >= 1",
             Self::FreqScaleIn => "the frequency scale must be finite and positive (0 = 1/factor)",
-            Self::ResolvedFreqScale => {
-                "the resolved frequency scale must be a finite positive value"
-            }
+            Self::ResolvedFreqScale => "the resolved frequency scale must be a finite positive value",
             Self::OrigCtx => "the original (trained) context must be finite and > 0",
             Self::ExtFactor => "the YaRN ext factor must be finite and >= 0",
             Self::AttnFactor => "the attention factor must be finite and > 0",
@@ -86,11 +78,7 @@ impl RopeScaling {
         if self.kind == RopeScalingType::None {
             return 1.0;
         }
-        if self.freq_scale_in > 0.0 {
-            self.freq_scale_in
-        } else {
-            1.0 / self.factor
-        }
+        if self.freq_scale_in > 0.0 { self.freq_scale_in } else { 1.0 / self.factor }
     }
 
     /// The magnitude correction; the log term rides on `ext_factor != 0`, not on the type.
@@ -103,14 +91,10 @@ impl RopeScaling {
 
     /// The correction window in PAIR indices, clamped to `[0, n_rot - 1]`.
     pub fn corr_dims(&self, n_rot: i32) -> [f64; 2] {
-        let start =
-            rope_yarn_corr_dim(n_rot, self.orig_ctx, self.beta_fast, self.freq_base).floor();
+        let start = rope_yarn_corr_dim(n_rot, self.orig_ctx, self.beta_fast, self.freq_base).floor();
         let end = rope_yarn_corr_dim(n_rot, self.orig_ctx, self.beta_slow, self.freq_base).ceil();
         let hi = f64::from(n_rot - 1);
-        [
-            if start < 0.0 { 0.0 } else { start },
-            if end > hi { hi } else { end },
-        ]
+        [if start < 0.0 { 0.0 } else { start }, if end > hi { hi } else { end }]
     }
 
     /// The analytic kernels' constants; `none` returns the identity whatever the other knobs hold.
@@ -156,10 +140,7 @@ impl RopeScaling {
         if !self.attn_factor.is_finite() || self.attn_factor <= 0.0 {
             return Err(RopeScalingError::AttnFactor);
         }
-        if !self.beta_fast.is_finite()
-            || self.beta_fast <= 0.0
-            || !self.beta_slow.is_finite()
-            || self.beta_slow <= 0.0
+        if !self.beta_fast.is_finite() || self.beta_fast <= 0.0 || !self.beta_slow.is_finite() || self.beta_slow <= 0.0
         {
             return Err(RopeScalingError::Betas);
         }

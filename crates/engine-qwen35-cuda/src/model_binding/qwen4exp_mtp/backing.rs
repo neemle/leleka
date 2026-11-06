@@ -21,11 +21,7 @@ fn inode(m: &fs::Metadata) -> Inode {
     (m.dev(), m.ino())
 }
 fn regular(path: &Path, bytes: u64) -> InputResult<File> {
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(FLAGS)
-        .open(path)
-        .map_err(|_| InputBindingError::Read)?;
+    let file = OpenOptions::new().read(true).custom_flags(FLAGS).open(path).map_err(|_| InputBindingError::Read)?;
     let m = file.metadata().map_err(|_| InputBindingError::Read)?;
     if !m.is_file() || m.len() != bytes {
         return Err(InputBindingError::Metadata);
@@ -56,8 +52,7 @@ impl OwnedCopy {
             let directory = root.join(format!(".leleka-mtp-{}-{serial}", std::process::id()));
             match DirBuilder::new().mode(0o700).create(&directory) {
                 Ok(()) => {
-                    let m = fs::symlink_metadata(&directory)
-                        .map_err(|_| InputBindingError::Read)?;
+                    let m = fs::symlink_metadata(&directory).map_err(|_| InputBindingError::Read)?;
                     let own = Self {
                         path: directory.join("weights"),
                         directory,
@@ -91,12 +86,10 @@ impl OwnedCopy {
         Ok(f)
     }
     fn owns_directory(&self) -> bool {
-        fs::symlink_metadata(&self.directory)
-            .is_ok_and(|m| m.is_dir() && inode(&m) == self.directory_inode)
+        fs::symlink_metadata(&self.directory).is_ok_and(|m| m.is_dir() && inode(&m) == self.directory_inode)
     }
     fn owns_file(&self) -> bool {
-        fs::symlink_metadata(&self.path)
-            .is_ok_and(|m| m.is_file() && Some(inode(&m)) == self.file_inode)
+        fs::symlink_metadata(&self.path).is_ok_and(|m| m.is_file() && Some(inode(&m)) == self.file_inode)
     }
     fn detach(&mut self) -> InputResult<()> {
         if !self.owns_directory() || !self.owns_file() {
@@ -117,32 +110,18 @@ impl Drop for OwnedCopy {
         }
     }
 }
-fn copy_exact<R: Read, W: Write>(
-    source: &mut R,
-    destination: &mut W,
-    bytes: u64,
-) -> InputResult<()> {
+fn copy_exact<R: Read, W: Write>(source: &mut R, destination: &mut W, bytes: u64) -> InputResult<()> {
     let mut buffer = Vec::new();
-    buffer
-        .try_reserve_exact(SCRATCH)
-        .map_err(|_| InputBindingError::Allocation)?;
+    buffer.try_reserve_exact(SCRATCH).map_err(|_| InputBindingError::Allocation)?;
     buffer.resize(SCRATCH, 0);
     let mut remaining = bytes;
     while remaining != 0 {
         let n = remaining.min(SCRATCH as u64) as usize;
-        source
-            .read_exact(&mut buffer[..n])
-            .map_err(|_| InputBindingError::Read)?;
-        destination
-            .write_all(&buffer[..n])
-            .map_err(|_| InputBindingError::Read)?;
+        source.read_exact(&mut buffer[..n]).map_err(|_| InputBindingError::Read)?;
+        destination.write_all(&buffer[..n]).map_err(|_| InputBindingError::Read)?;
         remaining -= n as u64;
     }
-    if source
-        .read(&mut buffer[..1])
-        .map_err(|_| InputBindingError::Read)?
-        != 0
-    {
+    if source.read(&mut buffer[..1]).map_err(|_| InputBindingError::Read)? != 0 {
         return Err(InputBindingError::Range);
     }
     Ok(())
@@ -153,9 +132,7 @@ fn freeze(source: &mut File, owner_root: &Path, bytes: u64) -> InputResult<File>
     let mut writer = own.writer(uid)?;
     copy_exact(source, &mut writer, bytes)?;
     writer.sync_all().map_err(|_| InputBindingError::Read)?;
-    writer
-        .set_permissions(Permissions::from_mode(0o400))
-        .map_err(|_| InputBindingError::Read)?;
+    writer.set_permissions(Permissions::from_mode(0o400)).map_err(|_| InputBindingError::Read)?;
     let reader = regular(&own.path, bytes)?;
     let m = reader.metadata().map_err(|_| InputBindingError::Read)?;
     if Some(inode(&m)) != own.file_inode || m.mode() & 0o7777 != 0o400 || m.nlink() != 1 {
@@ -163,21 +140,12 @@ fn freeze(source: &mut File, owner_root: &Path, bytes: u64) -> InputResult<File>
     }
     drop(writer);
     own.detach()?;
-    if reader
-        .metadata()
-        .map_err(|_| InputBindingError::Read)?
-        .nlink()
-        != 0
-    {
+    if reader.metadata().map_err(|_| InputBindingError::Read)?.nlink() != 0 {
         return Err(InputBindingError::Metadata);
     }
     Ok(reader)
 }
-pub(super) fn freeze_file(
-    source: &Path,
-    owner_root: &Path,
-    pin: (&str, u64, &str),
-) -> InputResult<File> {
+pub(super) fn freeze_file(source: &Path, owner_root: &Path, pin: (&str, u64, &str)) -> InputResult<File> {
     let directory = fs::symlink_metadata(source).map_err(|_| InputBindingError::Read)?;
     if !directory.is_dir() || directory.file_type().is_symlink() {
         return Err(InputBindingError::Metadata);
@@ -190,26 +158,18 @@ pub(super) fn freeze_file(
 fn verify(file: &mut File, bytes: u64, pin: &str) -> InputResult<()> {
     use std::io::{Seek, SeekFrom};
     let mut buffer = Vec::new();
-    buffer
-        .try_reserve_exact(SCRATCH)
-        .map_err(|_| InputBindingError::Allocation)?;
+    buffer.try_reserve_exact(SCRATCH).map_err(|_| InputBindingError::Allocation)?;
     buffer.resize(SCRATCH, 0);
-    file.seek(SeekFrom::Start(0))
-        .map_err(|_| InputBindingError::Read)?;
+    file.seek(SeekFrom::Start(0)).map_err(|_| InputBindingError::Read)?;
     let mut hasher = Sha256::new();
     let mut remaining = bytes;
     while remaining != 0 {
         let n = remaining.min(SCRATCH as u64) as usize;
-        file.read_exact(&mut buffer[..n])
-            .map_err(|_| InputBindingError::Read)?;
+        file.read_exact(&mut buffer[..n]).map_err(|_| InputBindingError::Read)?;
         hasher.update(&buffer[..n]);
         remaining -= n as u64;
     }
-    if file
-        .read(&mut buffer[..1])
-        .map_err(|_| InputBindingError::Read)?
-        != 0
-    {
+    if file.read(&mut buffer[..1]).map_err(|_| InputBindingError::Read)? != 0 {
         return Err(InputBindingError::Range);
     }
     let actual: [u8; 32] = hasher.finalize().into();
@@ -218,14 +178,12 @@ fn verify(file: &mut File, bytes: u64, pin: &str) -> InputResult<()> {
         return Err(InputBindingError::Metadata);
     }
     for (i, byte) in expected.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&pin[i * 2..i * 2 + 2], 16)
-            .map_err(|_| InputBindingError::Metadata)?;
+        *byte = u8::from_str_radix(&pin[i * 2..i * 2 + 2], 16).map_err(|_| InputBindingError::Metadata)?;
     }
     if actual != expected {
         return Err(InputBindingError::Metadata);
     }
-    file.seek(SeekFrom::Start(0))
-        .map_err(|_| InputBindingError::Read)?;
+    file.seek(SeekFrom::Start(0)).map_err(|_| InputBindingError::Read)?;
     Ok(())
 }
 
@@ -236,15 +194,11 @@ mod tests {
     struct Fixture(PathBuf);
     impl Fixture {
         fn new() -> Self {
-            let parent =
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/stra169-mtp-binder");
+            let parent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/stra169-mtp-binder");
             fs::create_dir_all(&parent).unwrap();
             loop {
-                let root = parent.join(format!(
-                    "tiny-{}-{}",
-                    std::process::id(),
-                    SERIAL.fetch_add(1, Ordering::Relaxed)
-                ));
+                let root =
+                    parent.join(format!("tiny-{}-{}", std::process::id(), SERIAL.fetch_add(1, Ordering::Relaxed)));
                 match DirBuilder::new().mode(0o700).create(&root) {
                     Ok(()) => return Self(root),
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -274,16 +228,8 @@ mod tests {
         assert!((&frozen).write_all(b"replace").is_err());
         fs::write(f.0.join("source"), b"new").unwrap();
         assert_eq!(read_exact_range(&frozen, 0, 3).unwrap(), b"abc");
-        verify(
-            &mut frozen,
-            3,
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-        )
-        .unwrap();
-        assert_eq!(
-            verify(&mut frozen, 3, &"0".repeat(64)),
-            Err(InputBindingError::Metadata)
-        );
+        verify(&mut frozen, 3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad").unwrap();
+        assert_eq!(verify(&mut frozen, 3, &"0".repeat(64)), Err(InputBindingError::Metadata));
         assert_eq!(fs::read_dir(&f.0).unwrap().count(), 1);
     }
     #[test]
@@ -340,12 +286,7 @@ mod tests {
         // An unverified synthetic plane file tests layout only; it never
         // becomes MtpWeights or a serving capability.
         let f = Fixture::new();
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(f.0.join("planes"))
-            .unwrap();
+        let file = OpenOptions::new().read(true).write(true).create_new(true).open(f.0.join("planes")).unwrap();
         file.set_len(2 * EXPERT_BLOB).unwrap();
         use std::os::unix::fs::FileExt;
         let cases = [
@@ -358,10 +299,8 @@ mod tests {
         for expert in 0..2u32 {
             let base = u64::from(expert) * EXPERT_BLOB;
             for &(_, _, code, scale, blocks, value) in &cases {
-                file.write_all_at(&vec![value + expert as u8; blocks * 16], base + code)
-                    .unwrap();
-                file.write_all_at(&[0, 0x3c].repeat(blocks), base + scale)
-                    .unwrap();
+                file.write_all_at(&vec![value + expert as u8; blocks * 16], base + code).unwrap();
+                file.write_all_at(&[0, 0x3c].repeat(blocks), base + scale).unwrap();
             }
         }
         for expert in 0..2 {

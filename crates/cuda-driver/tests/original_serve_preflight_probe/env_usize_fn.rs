@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn env_usize(name: &str, default: usize) -> usize {
     std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
 }
@@ -104,25 +103,54 @@ pub(super) fn synthetic_mtp<'ctx>(
     let rc = |bytes: usize| alloc(bytes).map(Rc::new);
 
     // ---- scalar prefix bank (11 roles + the whole embedding table)
-    let extents = [10240, 2560 * 80 * 34, 40960, 2560 * 80 * 34, 40960, 320 * 10240 * 2, 10240 * 320 * 2, 512 * 80 * 34, 512 * 80 * 34, 1024, 4 * 10240 * 2];
+    let extents = [
+        10240,
+        2560 * 80 * 34,
+        40960,
+        2560 * 80 * 34,
+        40960,
+        320 * 10240 * 2,
+        10240 * 320 * 2,
+        512 * 80 * 34,
+        512 * 80 * 34,
+        1024,
+        4 * 10240 * 2,
+    ];
     let mut roles = Vec::new();
     for &n in &extents {
         roles.push(step!(format!("synthetic scalar role alloc {n}"), rc(n))?);
     }
     let row_bytes = embed_row_bytes(embed_kind);
     let table = step!("synthetic embedding alloc", rc(row_bytes * vocab))?;
-    let descriptor = step!("OriginalMtpEmbedding::native", OriginalMtpEmbedding::native(&table, embed_kind, row_bytes, vocab))?;
+    let descriptor =
+        step!("OriginalMtpEmbedding::native", OriginalMtpEmbedding::native(&table, embed_kind, row_bytes, vocab))?;
     let scalar_roles: [Rc<DeviceBuffer>; 11] = roles.try_into().ok().expect("11 roles");
     let scalar = step!(
         "OriginalMtpRetainedScalarWeights::retain",
         OriginalMtpRetainedScalarWeights::retain(context, scalar_roles, Rc::clone(&table), &descriptor)
     )?;
-    let prefix = step!("OriginalMtpRetainedPrefix::from_scalar", OriginalMtpRetainedPrefix::from_scalar(Rc::new(scalar)).map(Rc::new))?;
+    let prefix = step!(
+        "OriginalMtpRetainedPrefix::from_scalar",
+        OriginalMtpRetainedPrefix::from_scalar(Rc::new(scalar)).map(Rc::new)
+    )?;
 
     // ---- full-forward bank
     let full_extents: [usize; 15] = [
-        12288 * 80 * 34, 1024, 2560 * 192 * 34, 40960, 320 * 10240 * 2, 10240 * 320 * 2, 4 * 10240 * 2, 512 * 2560 * 2,
-        640 * 80 * 34, 640 * 80 * 34, 2560 * 20 * 34, 5120, 40960, 320 * 10240 * 2, 10240 * 320 * 2,
+        12288 * 80 * 34,
+        1024,
+        2560 * 192 * 34,
+        40960,
+        320 * 10240 * 2,
+        10240 * 320 * 2,
+        4 * 10240 * 2,
+        512 * 2560 * 2,
+        640 * 80 * 34,
+        640 * 80 * 34,
+        2560 * 20 * 34,
+        5120,
+        40960,
+        320 * 10240 * 2,
+        10240 * 320 * 2,
     ];
     let mut full_roles = Vec::new();
     for &n in &full_extents {
@@ -138,8 +166,19 @@ pub(super) fn synthetic_mtp<'ctx>(
     eprintln!("PREFLIGHT synthetic mtp banks allocated={}MiB", context.allocated_bytes() >> 20);
     let weights = step!(
         "OriginalMtpRetainedFullWeights::retain",
-        OriginalMtpRetainedFullWeights::retain(context, prefix, full_roles, experts, head, head_kind, vocab, vocab, None, NativeHeadDispatch::default())
-            .map(Rc::new)
+        OriginalMtpRetainedFullWeights::retain(
+            context,
+            prefix,
+            full_roles,
+            experts,
+            head,
+            head_kind,
+            vocab,
+            vocab,
+            None,
+            NativeHeadDispatch::default()
+        )
+        .map(Rc::new)
     )?;
 
     // ---- plan + meter exactly as OriginalMtpFullOwner::assemble does
@@ -154,7 +193,8 @@ pub(super) fn synthetic_mtp<'ctx>(
         kv: OriginalMtpKvStartup::ring_int8(20_480),
         coupled_requested: coupled,
     };
-    let plan = step!("OriginalMtpLoadPlan::new", OriginalMtpLoadPlan::new(capture, 116_099_072).map_err(|e| e.message()))?;
+    let plan =
+        step!("OriginalMtpLoadPlan::new", OriginalMtpLoadPlan::new(capture, 116_099_072).map_err(|e| e.message()))?;
     let layout_coupled = step!("plan.coupled_layout(None)", plan.coupled_layout(None).map_err(|e| e.message()))?;
     let meter = OriginalMtpLoadMeter::start(context);
     let (ring, scalar_prefill, full) = step!(
@@ -162,18 +202,21 @@ pub(super) fn synthetic_mtp<'ctx>(
         context.original_mtp_shared_layout_with_ring(Rc::clone(&weights), mtp_max_t, capacity, layout_coupled)
     )?;
     eprintln!("PREFLIGHT mtp shared layout allocated={}MiB", context.allocated_bytes() >> 20);
-    let Some(drafter) = step!("OriginalMtpDrafter::new(full, scalar)", OriginalMtpDrafter::new(full, scalar_prefill)) else {
+    let Some(drafter) = step!("OriginalMtpDrafter::new(full, scalar)", OriginalMtpDrafter::new(full, scalar_prefill))
+    else {
         let _ = ring.close();
         return None;
     };
-    let Some(evidence) = step!("meter.finish", meter.finish(context, None, 0).map_err(|e| e.message().to_owned())) else {
+    let Some(evidence) = step!("meter.finish", meter.finish(context, None, 0).map_err(|e| e.message().to_owned()))
+    else {
         let _ = drafter.close();
         let _ = ring.close();
         return None;
     };
     let actor = step!(
         "OriginalMtpActor::adopt",
-        OriginalMtpActor::adopt(context, plan, drafter, &ring, Rc::clone(&weights), evidence).map_err(|e| e.message().to_owned())
+        OriginalMtpActor::adopt(context, plan, drafter, &ring, Rc::clone(&weights), evidence)
+            .map_err(|e| e.message().to_owned())
     );
     let Some(actor) = actor else {
         let _ = ring.close();
@@ -184,5 +227,9 @@ pub(super) fn synthetic_mtp<'ctx>(
 }
 
 pub(super) fn env_list(name: &str, default: &str) -> Vec<u32> {
-    std::env::var(name).unwrap_or_else(|_| default.to_owned()).split(',').filter_map(|s| s.trim().parse().ok()).collect()
+    std::env::var(name)
+        .unwrap_or_else(|_| default.to_owned())
+        .split(',')
+        .filter_map(|s| s.trim().parse().ok())
+        .collect()
 }

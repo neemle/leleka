@@ -7,22 +7,13 @@ fn gr_preflight_keeps_all_inputs_unchanged_on_shape_or_numeric_refusal() {
     let mut values = vec![-0.0_f32; 4 * 2560];
     let before: Vec<_> = values.iter().map(|v| v.to_bits()).collect();
     assert_eq!(validate_streams(&values), Ok(()));
-    assert_eq!(
-        validate_streams(&values[..values.len() - 1]),
-        Err(Error::InvalidDimension)
-    );
-    assert_eq!(
-        values.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-        before
-    );
+    assert_eq!(validate_streams(&values[..values.len() - 1]), Err(Error::InvalidDimension));
+    assert_eq!(values.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), before);
     for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
         values[10239] = invalid;
         let before: Vec<_> = values.iter().map(|v| v.to_bits()).collect();
         assert_eq!(validate_streams(&values), Err(Error::NonFinite));
-        assert_eq!(
-            values.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-            before
-        );
+        assert_eq!(values.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), before);
     }
 }
 
@@ -59,10 +50,7 @@ fn gr_candidate_quiet_nan_refuses_late_failure_without_stream_publication() {
         ),
         Err(Error::NonFinite)
     ));
-    assert_eq!(
-        caller.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-        before
-    );
+    assert_eq!(caller.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), before);
     let accepted = InjectedResidual::from_candidates(
         identity(),
         BindingIdentity::test_identity(),
@@ -70,14 +58,7 @@ fn gr_candidate_quiet_nan_refuses_late_failure_without_stream_publication() {
         caller.into_boxed_slice(),
     )
     .unwrap();
-    assert_eq!(
-        accepted
-            .streams()
-            .iter()
-            .map(|v| v.to_bits())
-            .collect::<Vec<_>>(),
-        before
-    );
+    assert_eq!(accepted.streams().iter().map(|v| v.to_bits()).collect::<Vec<_>>(), before);
     assert_eq!(accepted.identity(), identity());
 }
 
@@ -92,28 +73,14 @@ fn gr_injected_capability_refuses_cross_model_or_wrong_stage_before_read() {
         vec![-0.0; 10240].into_boxed_slice(),
     )
     .unwrap();
-    assert_eq!(
-        residual.validate_origin(&binding, GrRole::Attention(0)),
-        Ok(())
-    );
+    assert_eq!(residual.validate_origin(&binding, GrRole::Attention(0)), Ok(()));
     for wrong in [GrRole::Ffn(0), GrRole::Attention(1), GrRole::Final] {
-        assert_eq!(
-            residual.validate_origin(&binding, wrong),
-            Err(Error::IdentityMismatch)
-        );
+        assert_eq!(residual.validate_origin(&binding, wrong), Err(Error::IdentityMismatch));
     }
-    assert_eq!(
-        residual.validate_origin(&other, GrRole::Attention(0)),
-        Err(Error::IdentityMismatch)
-    );
+    assert_eq!(residual.validate_origin(&other, GrRole::Attention(0)), Err(Error::IdentityMismatch));
     for role in [GrRole::Attention(1), GrRole::Ffn(1), GrRole::Final] {
         assert!(matches!(
-            InjectedResidual::from_candidates(
-                identity(),
-                binding.clone(),
-                role,
-                vec![0.0; 10240].into_boxed_slice()
-            ),
+            InjectedResidual::from_candidates(identity(), binding.clone(), role, vec![0.0; 10240].into_boxed_slice()),
             Err(Error::IdentityMismatch)
         ));
     }
@@ -129,10 +96,7 @@ fn gr_candidate_norm_overflow_oracle_distinguishes_masked_finite_zero() {
     let masked_native = (1.0 / (square / 2560.0).sqrt()) * large;
     assert_eq!(masked_native.to_bits(), 0);
     assert_eq!(validate_streams(&vec![masked_native; 4 * 2560]), Ok(()));
-    assert_eq!(
-        validate_streams(&vec![f32::from_bits(0x7fc0_0000); 4 * 2560]),
-        Err(Error::NonFinite)
-    );
+    assert_eq!(validate_streams(&vec![f32::from_bits(0x7fc0_0000); 4 * 2560]), Err(Error::NonFinite));
     assert!((1.0_f32 / 0.0_f32.sqrt()).is_infinite());
 }
 
@@ -147,9 +111,6 @@ fn gr_candidate_postop_overflow_oracles_require_signal_not_masked_success() {
     let sum = product + product + product + product;
     assert!(sum.is_infinite());
     for output in [f32::from_bits(0x7fc0_0000), sum, exponential] {
-        assert_eq!(
-            validate_streams(&vec![output; 4 * 2560]),
-            Err(Error::NonFinite)
-        );
+        assert_eq!(validate_streams(&vec![output; 4 * 2560]), Err(Error::NonFinite));
     }
 }

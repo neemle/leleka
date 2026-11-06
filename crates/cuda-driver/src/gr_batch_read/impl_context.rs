@@ -4,11 +4,7 @@
 use super::*;
 
 impl Context<'_> {
-    pub fn gr_microbatch_read(
-        &self,
-        tokens: usize,
-        streams: &[f32],
-    ) -> Result<GrMicrobatchRead<'_>> {
+    pub fn gr_microbatch_read(&self, tokens: usize, streams: &[f32]) -> Result<GrMicrobatchRead<'_>> {
         GrMicrobatchRead::new(self, tokens, streams)
     }
 }

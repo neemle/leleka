@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[cfg(test)]
 pub(super) fn synthetic_late_prior(position: u64) -> QsaPrior {
     synthetic_late_prior_for(BindingIdentity::test_identity(), position)
@@ -13,10 +12,7 @@ pub(super) fn synthetic_late_prior(position: u64) -> QsaPrior {
 pub(super) fn synthetic_late_prior_for(binding: BindingIdentity, position: u64) -> QsaPrior {
     use crate::qwen_forward::contract::Dimension;
     let owner = QsaOwner::new();
-    let page = Rc::new(KvPage {
-        k: Box::new([0; PAGE]),
-        v: Box::new([0; PAGE]),
-    });
+    let page = Rc::new(KvPage { k: Box::new([0; PAGE]), v: Box::new([0; PAGE]) });
     let row = Rc::new([0.5; 128]);
     QsaPrior(Rc::new(State {
         parent: std::rc::Weak::new(),

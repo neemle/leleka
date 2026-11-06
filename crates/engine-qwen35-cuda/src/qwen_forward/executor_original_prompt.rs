@@ -1,60 +1,89 @@
 //! Whole layer-major Original prefill on one actual affine arena. The target
 //! result stays pending until the real MTP forward owner joins publication.
 //! This is an unselected source port, not a serving qualification.
-use super::*;
-use super::super::{dense_weight_cache::DenseWeightCache,moe_weight_cache::{MoeWeightCache,RetainedOriginalMtpWeights}};
-use super::super::prompt_device_rows::{PromptDeviceSource,PromptDeviceRows,PromptDeviceNormedRows,PromptDeviceFinal};
-use super::super::session::original_prompt::{OriginalPromptTxn,OriginalSessionCheckpoint,OriginalPromptInput,ParkedSession,ParkedBlock};
-use super::super::qsa_index::prompt_device::resident_device::{ResidentQsaLayer,ResidentQsaPrior};
+use super::super::original_mtp_full_owner::{
+    OriginalMtpFullAssembly, OriginalMtpFullOwner, OriginalMtpLoadError, OriginalMtpRequest,
+};
 use super::super::output::OriginalPromptSample;
-use super::super::session::original_prompt::draft::{OriginalDraftSession,OriginalDraftCheckpoint};
 use super::super::output_native::OriginalNativeOutput;
-use super::super::original_mtp_full_owner::{OriginalMtpFullAssembly,OriginalMtpFullOwner,OriginalMtpLoadError,OriginalMtpRequest};
-use super::super::prompt_device_rows::{OriginalDraftKvPending,OriginalPromptDraftOutcome};
-#[path="original_prompt_embedding.rs"]
+use super::super::prompt_device_rows::{OriginalDraftKvPending, OriginalPromptDraftOutcome};
+use super::super::prompt_device_rows::{
+    PromptDeviceFinal, PromptDeviceNormedRows, PromptDeviceRows, PromptDeviceSource,
+};
+use super::super::qsa_index::prompt_device::resident_device::{ResidentQsaLayer, ResidentQsaPrior};
+use super::super::session::original_prompt::draft::{OriginalDraftCheckpoint, OriginalDraftSession};
+use super::super::session::original_prompt::{
+    OriginalPromptInput, OriginalPromptTxn, OriginalSessionCheckpoint, ParkedBlock, ParkedSession,
+};
+use super::super::{
+    dense_weight_cache::DenseWeightCache,
+    moe_weight_cache::{MoeWeightCache, RetainedOriginalMtpWeights},
+};
+use super::*;
+#[path = "original_prompt_embedding.rs"]
 pub(in crate::qwen_forward) mod embedding;
-use embedding::OriginalPromptEmbedding;
-use super::super::prefill_profile::{self as prof,Stage as PStage};
 use super::super::input::StagedInput;
-use leleka_cuda_driver::{Context,OriginalPromptDevice,PromptInputStage,OriginalGdnPromptDevice,OriginalQsaResidentPromptDevice,
-    OriginalQsaResidentTransport,OriginalQsaResidentAttention,OriginalPrefillArena,
-    GrNativeProfile,PleBf16Mode,QsaNativePacking,OriginalMtpPrefill,
-    OriginalMtpScalarPrefill,OriginalMtpRetainedScalarWeights,OriginalMtpScalarPolicy};
+use super::super::prefill_profile::{self as prof, Stage as PStage};
+use embedding::OriginalPromptEmbedding;
+use leleka_cuda_driver::{
+    Context, GrNativeProfile, OriginalGdnPromptDevice, OriginalMtpPrefill, OriginalMtpRetainedScalarWeights,
+    OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, OriginalPrefillArena, OriginalPromptDevice,
+    OriginalQsaResidentAttention, OriginalQsaResidentPromptDevice, OriginalQsaResidentTransport, PleBf16Mode,
+    PromptInputStage, QsaNativePacking,
+};
 
-pub(in crate::qwen_forward) struct OriginalPromptExecutor<'ctx>{
-    pub(in crate::qwen_forward) context:&'ctx Context<'ctx>,binding:BindingIdentity,capacity:usize,fused:bool,
-    prompt:Option<OriginalPromptDevice<'ctx>>,gdn:Option<OriginalGdnPromptDevice<'ctx>>,
-    qsa:Option<OriginalQsaResidentPromptDevice<'ctx>>,transport:Option<OriginalQsaResidentTransport<'ctx>>,
-    attention:Option<OriginalQsaResidentAttention<'ctx>>,
-    mtp_prefill:Option<OriginalMtpPrefill<'ctx>>,
-    mtp_scalar:Option<OriginalMtpScalarPrefill<'ctx>>,
-    mtp_scalar_weights:Option<std::rc::Rc<OriginalMtpRetainedScalarWeights<'ctx>>>,
-    mtp_weights:Option<RetainedOriginalMtpWeights<'ctx>>,
+pub(in crate::qwen_forward) struct OriginalPromptExecutor<'ctx> {
+    pub(in crate::qwen_forward) context: &'ctx Context<'ctx>,
+    binding: BindingIdentity,
+    capacity: usize,
+    fused: bool,
+    prompt: Option<OriginalPromptDevice<'ctx>>,
+    gdn: Option<OriginalGdnPromptDevice<'ctx>>,
+    qsa: Option<OriginalQsaResidentPromptDevice<'ctx>>,
+    transport: Option<OriginalQsaResidentTransport<'ctx>>,
+    attention: Option<OriginalQsaResidentAttention<'ctx>>,
+    mtp_prefill: Option<OriginalMtpPrefill<'ctx>>,
+    mtp_scalar: Option<OriginalMtpScalarPrefill<'ctx>>,
+    mtp_scalar_weights: Option<std::rc::Rc<OriginalMtpRetainedScalarWeights<'ctx>>>,
+    mtp_weights: Option<RetainedOriginalMtpWeights<'ctx>>,
     // Installed only through `install_full_mtp`: this full owner and the
     // returned draft session share the literal MtpDrafter physical ring.
-    mtp_full:Option<OriginalMtpFullOwner<'ctx>>,
-    max_t:usize,
-    layers:[Option<ResidentQsaLayer<'ctx>>;48],failed:bool,
+    mtp_full: Option<OriginalMtpFullOwner<'ctx>>,
+    max_t: usize,
+    layers: [Option<ResidentQsaLayer<'ctx>>; 48],
+    failed: bool,
 }
-enum Carrier<'w,'arena,'loan,'ctx>{
-    Plain(PromptDeviceRows<'static,'arena,'loan,'ctx>),
-    Normed(PromptDeviceNormedRows<'w,'static,'arena,'loan,'ctx>),
+enum Carrier<'w, 'arena, 'loan, 'ctx> {
+    Plain(PromptDeviceRows<'static, 'arena, 'loan, 'ctx>),
+    Normed(PromptDeviceNormedRows<'w, 'static, 'arena, 'loan, 'ctx>),
 }
 /// Affine pending target. Discarding it restores the real physical accepted
 /// prefix; no public target-only commit can expose an unwarmed draft session.
-pub(in crate::qwen_forward) struct OriginalPromptPending<'session,'program,'ctx>{
-    txn:Option<OriginalPromptTxn<'session,'ctx>>,binding:&'program ModelBinding,dense:&'program DenseWeightCache<'ctx>,
-    layers:&'program mut[Option<ResidentQsaLayer<'ctx>>;48],checkpoint:OriginalSessionCheckpoint<'ctx>,
-    failed:&'program mut bool,
-    completed:PromptDeviceFinal,sample:OriginalPromptSample,draft_kv:OriginalDraftKvPending,
-    draft:&'program mut OriginalDraftSession<'ctx>,draft_checkpoint:OriginalDraftCheckpoint,
+pub(in crate::qwen_forward) struct OriginalPromptPending<'session, 'program, 'ctx> {
+    txn: Option<OriginalPromptTxn<'session, 'ctx>>,
+    binding: &'program ModelBinding,
+    dense: &'program DenseWeightCache<'ctx>,
+    layers: &'program mut [Option<ResidentQsaLayer<'ctx>>; 48],
+    checkpoint: OriginalSessionCheckpoint<'ctx>,
+    failed: &'program mut bool,
+    completed: PromptDeviceFinal,
+    sample: OriginalPromptSample,
+    draft_kv: OriginalDraftKvPending,
+    draft: &'program mut OriginalDraftSession<'ctx>,
+    draft_checkpoint: OriginalDraftCheckpoint,
 }
 /// The three prompt actions the batched path does not own (verifier windows, the final seed, session checkpoints).
 /// Defaults refuse: those belong to the Original Verifier / serving owner, which hands its own implementation in.
 pub(in crate::qwen_forward) trait OriginalPromptHooks {
-    fn verify_window(&mut self,_first:usize,_count:usize)->Result<()>{Err(Error::Unsupported(Stage::Session))}
-    fn final_seed(&mut self,_first:usize)->Result<()>{Err(Error::Unsupported(Stage::Session))}
-    fn checkpoint(&mut self,_end:usize)->Result<()>{Err(Error::Unsupported(Stage::Session))}
+    fn verify_window(&mut self, _first: usize, _count: usize) -> Result<()> {
+        Err(Error::Unsupported(Stage::Session))
+    }
+    fn final_seed(&mut self, _first: usize) -> Result<()> {
+        Err(Error::Unsupported(Stage::Session))
+    }
+    fn checkpoint(&mut self, _end: usize) -> Result<()> {
+        Err(Error::Unsupported(Stage::Session))
+    }
 }
 /// Hooks that refuse everything except an all-batched plan.
 pub(in crate::qwen_forward) struct NoPromptHooks;
@@ -62,34 +91,34 @@ pub(in crate::qwen_forward) struct NoPromptHooks;
 /// [`PromptPlan`](crate::backend::original_prompt::PromptPlan) is walked by `drive`; every `Batched` action is one
 /// real `OriginalPromptExecutor::forward` + `publish` transaction on the shared arena/session/draft, so the chunk loop
 /// of `Prefill::run` is the action sequence. This is an unselected source owner: nothing in `backend` constructs it.
-pub(in crate::qwen_forward) struct OriginalPromptComposer<'a,'arena,'ctx>{
-    pub executor:&'a mut OriginalPromptExecutor<'ctx>,
-    pub binding:&'a ModelBinding,
-    pub dense:&'a DenseWeightCache<'ctx>,
-    pub session:&'a mut QwenSession<'ctx>,
-    pub source:&'a std::rc::Rc<OriginalPromptInput>,
-    pub kar:Option<&'a mut KarPleCache<'ctx>>,
-    pub moe:&'a mut MoeWeightCache<'ctx>,
-    pub arena:&'a mut OriginalPrefillArena<'arena,'ctx>,
-    pub draft:&'a mut OriginalDraftSession<'ctx>,
-    pub embedding:&'a OriginalPromptEmbedding<'ctx>,
-    pub policy:&'a OriginalMtpScalarPolicy,
+pub(in crate::qwen_forward) struct OriginalPromptComposer<'a, 'arena, 'ctx> {
+    pub executor: &'a mut OriginalPromptExecutor<'ctx>,
+    pub binding: &'a ModelBinding,
+    pub dense: &'a DenseWeightCache<'ctx>,
+    pub session: &'a mut QwenSession<'ctx>,
+    pub source: &'a std::rc::Rc<OriginalPromptInput>,
+    pub kar: Option<&'a mut KarPleCache<'ctx>>,
+    pub moe: &'a mut MoeWeightCache<'ctx>,
+    pub arena: &'a mut OriginalPrefillArena<'arena, 'ctx>,
+    pub draft: &'a mut OriginalDraftSession<'ctx>,
+    pub embedding: &'a OriginalPromptEmbedding<'ctx>,
+    pub policy: &'a OriginalMtpScalarPolicy,
     /// `should_stop` of the Original; also forwarded into every chunk's draft-KV recording.
-    pub cancel:&'a mut dyn FnMut()->bool,
-    pub hooks:&'a mut dyn OriginalPromptHooks,
+    pub cancel: &'a mut dyn FnMut() -> bool,
+    pub hooks: &'a mut dyn OriginalPromptHooks,
     /// The last chunk's publication (new origin and the known-next sample), for the caller's first decode window.
-    pub last_published:Option<(TargetStepOrigin,Option<TokenId>)>,
+    pub last_published: Option<(TargetStepOrigin, Option<TokenId>)>,
 }
 
 #[path = "executor_original_prompt/staged_input_enabled_fn.rs"]
 mod staged_input_enabled_fn;
 #[allow(unused_imports)]
 use staged_input_enabled_fn::staged_input_enabled;
-#[path = "executor_original_prompt/impl_originalpromptexecutor.rs"]
-mod impl_originalpromptexecutor;
 #[path = "executor_original_prompt/impl_drop_for_originalpromptexecutor.rs"]
 mod impl_drop_for_originalpromptexecutor;
-#[allow(unused_imports)]
-pub(in crate::qwen_forward) use impl_drop_for_originalpromptexecutor::run_original_prompt;
+#[path = "executor_original_prompt/impl_originalpromptexecutor.rs"]
+mod impl_originalpromptexecutor;
 #[allow(unused_imports)]
 use impl_drop_for_originalpromptexecutor::driver_error;
+#[allow(unused_imports)]
+pub(in crate::qwen_forward) use impl_drop_for_originalpromptexecutor::run_original_prompt;

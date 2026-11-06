@@ -10,7 +10,12 @@ fn the_tiled_down_projection_covers_every_row_and_token_with_four_two_token_tile
         let (grid, shared) = tiled_down_geometry(tokens);
         assert_eq!(grid[0], DOWN_BLOCKS, "41 blocks of 8 rows cover the 320 down rows and the 4 inject rows");
         assert_eq!(grid[0] as usize * 8, 328);
-        assert_eq!(grid[1] as usize * 2 >= tokens && (grid[1] as usize - 1) * 2 < tokens, true, "{tokens} tokens in {} groups of two", grid[1]);
+        assert_eq!(
+            grid[1] as usize * 2 >= tokens && (grid[1] as usize - 1) * 2 < tokens,
+            true,
+            "{tokens} tokens in {} groups of two",
+            grid[1]
+        );
         assert_eq!(shared, 4 * tokens.min(2) as u32 * 5120);
         assert!(shared <= 40_960);
     }
@@ -119,7 +124,10 @@ fn staged_read_of_eight_rows_is_three_launch_kinds_with_the_multi_struct() {
     let w = weights();
     let plan = plan_hc_read(&m, &g, &w, &sm120(GrVariant::Staged), HcHalf::Attention, true, rows(0, 8, 0)).unwrap();
     // norm: split, one block per token and stream
-    assert_eq!((plan.norm.entry, plan.norm.grid, plan.norm.block, plan.norm.shared), (E_SPLIT, [8, 4, 1], [256, 1, 1], 0));
+    assert_eq!(
+        (plan.norm.entry, plan.norm.grid, plan.norm.block, plan.norm.shared),
+        (E_SPLIT, [8, 4, 1], [256, 1, 1], 0)
+    );
     // down: ONE launch, 41 blocks, dynamic shared = 8 tokens * 2 * 1280 * 4
     assert_eq!(plan.down.len(), 1);
     let d = &plan.down[0];
@@ -186,10 +194,12 @@ fn split_windows_read_their_own_rows_and_offset_the_scratch() {
 fn plain_and_split_variants_pick_the_norm_and_the_tile_kernel() {
     let m = arena();
     let g = test_geometry();
-    let plain = plan_hc_read(&m, &g, &weights(), &sm120(GrVariant::Plain), HcHalf::Attention, false, rows(0, 5, 0)).unwrap();
+    let plain =
+        plan_hc_read(&m, &g, &weights(), &sm120(GrVariant::Plain), HcHalf::Attention, false, rows(0, 5, 0)).unwrap();
     assert_eq!((plain.norm.entry, plain.norm.grid), (E_NORM, [5, 1, 1]));
     assert_eq!((plain.down[0].entry, plain.down[0].shared), (E_DOWN2560, 5 * 2560 * 4));
-    let split = plan_hc_read(&m, &g, &weights(), &sm120(GrVariant::Split), HcHalf::Attention, false, rows(0, 5, 0)).unwrap();
+    let split =
+        plan_hc_read(&m, &g, &weights(), &sm120(GrVariant::Split), HcHalf::Attention, false, rows(0, 5, 0)).unwrap();
     assert_eq!((split.norm.entry, split.norm.grid), (E_SPLIT, [5, 4, 1]));
     assert_eq!(split.down[0].entry, E_DOWN2560);
     let turing = GrConfig::from_device(GrVariant::Plain, true, 7, 5, 65_536, 49_152);
@@ -265,7 +275,10 @@ fn final_write_is_native_post_in_place_per_row() {
     for (i, launch) in l.iter().enumerate() {
         let t = 2 + i;
         assert!(std::ptr::eq(launch.asset, &GR_POST));
-        assert_eq!((launch.entry, launch.grid, launch.block, launch.shared), ("mtp_full_native_write", [40, 1, 1], [256, 1, 1], 0));
+        assert_eq!(
+            (launch.entry, launch.grid, launch.block, launch.shared),
+            ("mtp_full_native_write", [40, 1, 1], [256, 1, 1], 0)
+        );
         assert_eq!(
             launch.args,
             vec![

@@ -1,7 +1,7 @@
 //! Unit tests of this module (moved out of the file by STRA-338; the test ids are unchanged).
 
-use super::*;
 use super::super::kernels::{LayoutMap, test_geometry};
+use super::*;
 
 const BASE: u64 = 0x7000_0000_0000;
 
@@ -45,7 +45,7 @@ fn ple_addrs(key: PleKey) -> PleAddrs {
     }
 }
 
-#[path = "tests/tiled_down_projection_covers.rs"]
-mod tiled_down_projection_covers;
 #[path = "tests/head_mix_is_the_native.rs"]
 mod head_mix_is_the_native;
+#[path = "tests/tiled_down_projection_covers.rs"]
+mod tiled_down_projection_covers;

@@ -59,7 +59,7 @@ mod stage_gpu_tests;
 
 #[path = "gdn_prompt_device/impl_context.rs"]
 mod impl_context;
-#[path = "gdn_prompt_device/impl_originalgdnpromptdevice.rs"]
-mod impl_originalgdnpromptdevice;
 #[path = "gdn_prompt_device/impl_drop_for_originalgdnpromptdevice.rs"]
 mod impl_drop_for_originalgdnpromptdevice;
+#[path = "gdn_prompt_device/impl_originalgdnpromptdevice.rs"]
+mod impl_originalgdnpromptdevice;

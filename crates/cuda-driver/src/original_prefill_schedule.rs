@@ -45,14 +45,23 @@ pub struct RingPolicy {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PleOp {
     /// `ple_gather(c0, buf)` on the host thread (batch read of the chunk's rows into pinned buffer `buf`).
-    Gather { c0: usize, buf: usize },
+    Gather {
+        c0: usize,
+        buf: usize,
+    },
     /// `gather_batch_device` into `ple_emb` (KAR GPU cache): the rows never go through the pinned buffers.
     GatherDevice,
     /// `cudaMemcpyAsync(ple_emb, ple_emb_host[buf])` on the compute stream.
-    Upload { buf: usize },
-    RecordCopied { buf: usize },
+    Upload {
+        buf: usize,
+    },
+    RecordCopied {
+        buf: usize,
+    },
     /// `cudaEventSynchronize(ple_copied[buf])` on the host: that buffer's upload (a chunk ago) is done.
-    SyncCopied { buf: usize },
+    SyncCopied {
+        buf: usize,
+    },
     /// `std::async(ple_gather)`: the next chunk is read on a thread while the GPU runs this one.
     Async,
 }
@@ -204,11 +213,11 @@ mod tests;
 
 mod impl_default_for_ringpolicy;
 #[allow(unused_imports)]
-pub use impl_default_for_ringpolicy::ring_slots;
-#[allow(unused_imports)]
 pub use impl_default_for_ringpolicy::chunks;
 #[allow(unused_imports)]
 pub use impl_default_for_ringpolicy::fuse_after_half;
+#[allow(unused_imports)]
+pub use impl_default_for_ringpolicy::ring_slots;
 mod impl_planner;
 #[allow(unused_imports)]
 pub use impl_planner::check_trace;

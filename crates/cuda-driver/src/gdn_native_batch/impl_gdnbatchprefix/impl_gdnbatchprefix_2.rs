@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
     pub fn tokens(&self) -> usize {
         self.tokens
@@ -26,12 +24,7 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         result
     }
     pub(in super::super) fn function(&self, kernel: Kernel) -> Result<ffi::FunctionHandle> {
-        Ok(self
-            .batch
-            .functions
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .get(kernel))
+        Ok(self.batch.functions.as_ref().ok_or(Error::ContextPoisoned)?.get(kernel))
     }
     /// Admit one caller buffer under `role`. `bytes` is the exact size unless
     /// `at_least`, in which case the whole allocation is bound.
@@ -45,8 +38,7 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         if !std::ptr::eq(self.batch.context, buffer.context) {
             return Err(Error::ContextMismatch);
         }
-        if bytes == 0 || (at_least && buffer.bytes < bytes) || (!at_least && buffer.bytes != bytes)
-        {
+        if bytes == 0 || (at_least && buffer.bytes < bytes) || (!at_least && buffer.bytes != bytes) {
             return Err(Error::InvalidQwenShape);
         }
         let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
@@ -88,15 +80,8 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         if bytes != stage.bytes(self.tokens) {
             return Err(Error::InvalidQwenShape);
         }
-        let status =
-            self.batch
-                .status_handle()?
-                .checked_subspan(STATUS_BYTES, stage.slot() * 4, 4)?;
-        let kernel = if stage.is_half() {
-            Kernel::FiniteF16
-        } else {
-            Kernel::FiniteF32
-        };
+        let status = self.batch.status_handle()?.checked_subspan(STATUS_BYTES, stage.slot() * 4, 4)?;
+        let kernel = if stage.is_half() { Kernel::FiniteF16 } else { Kernel::FiniteF32 };
         self.push_kernel(
             kernel,
             linear(elements)?,
@@ -114,10 +99,7 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         if self.checks != stage.slot() || stage != GdnBatchStage::StateSteps {
             return Err(Error::InvalidQwenShape);
         }
-        let word =
-            self.batch
-                .status_handle()?
-                .checked_subspan(STATUS_BYTES, stage.slot() * 4, 4)?;
+        let word = self.batch.status_handle()?.checked_subspan(STATUS_BYTES, stage.slot() * 4, 4)?;
         self.checks = stage.slot() + 1;
         Ok(word)
     }
@@ -126,11 +108,7 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
     }
     pub(in super::super) fn buffer_ref(&self, role: Role) -> Result<&'lease DeviceBuffer<'lease>> {
         let handle = self.handle(role)?;
-        self.held
-            .iter()
-            .copied()
-            .find(|buffer| buffer.handle == Some(handle))
-            .ok_or(Error::InvalidQwenShape)
+        self.held.iter().copied().find(|buffer| buffer.handle == Some(handle)).ok_or(Error::InvalidQwenShape)
     }
 
     // ---------------------------------------------------------------- images
@@ -152,12 +130,7 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
             let h = self.bind(Role::MixedH, mixed_h, t * N * F16, false)?;
             let bf = self.bind(Role::MixedBf, mixed_bf, t * N * F16, false)?;
             let lo = match mixed_bf_lo {
-                Some(buffer) => ffi::KernelArg::Pointer(self.bind(
-                    Role::MixedBfLo,
-                    buffer,
-                    t * N * F16,
-                    false,
-                )?),
+                Some(buffer) => ffi::KernelArg::Pointer(self.bind(Role::MixedBfLo, buffer, t * N * F16, false)?),
                 None => ffi::KernelArg::NullPointer,
             };
             self.push_kernel(
@@ -240,14 +213,7 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
             x,
             w: scratch,
             y: output.1,
-            shape: GemmShape {
-                tokens: t,
-                rows,
-                depth,
-                ldy: rows,
-                y_offset: 0,
-                beta: 0.0,
-            },
+            shape: GemmShape { tokens: t, rows, depth, ldy: rows, y_offset: 0, beta: 0.0 },
         });
         Ok(())
     }

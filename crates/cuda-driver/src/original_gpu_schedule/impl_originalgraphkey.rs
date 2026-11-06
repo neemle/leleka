@@ -6,9 +6,7 @@ use super::*;
 impl OriginalGraphKey {
     pub(super) fn validate(self) -> Result<()> {
         let valid = match self {
-            Self::LayerPre(l) | Self::LayerPost(l) | Self::LayerPreA(l) | Self::LayerPreB(l) => {
-                l < 48
-            }
+            Self::LayerPre(l) | Self::LayerPost(l) | Self::LayerPreA(l) | Self::LayerPreB(l) => l < 48,
             Self::LayerPrefix { layer, stages } => layer < 48 && (1..=5).contains(&stages),
             Self::Token | Self::VerifyCommit => true,
             Self::VerifyWindow(t) => (1..=8).contains(&t),
@@ -16,19 +14,13 @@ impl OriginalGraphKey {
             Self::MtpStep { step, .. } => (1..=6).contains(&step),
             Self::Registry { tokens, .. } => tokens > 0,
         };
-        if valid {
-            Ok(())
-        } else {
-            Err(Error::InvalidQwenShape)
-        }
+        if valid { Ok(()) } else { Err(Error::InvalidQwenShape) }
     }
     pub(super) fn policy(self) -> OriginalCapturePolicy {
         match self {
             Self::VerifyWindow(_) => OriginalCapturePolicy::VerifierWindow,
             Self::VerifyCommit => OriginalCapturePolicy::VerifierCommit,
-            Self::MtpPrefill { .. } | Self::MtpRound { .. } | Self::MtpStep { .. } => {
-                OriginalCapturePolicy::Mtp
-            }
+            Self::MtpPrefill { .. } | Self::MtpRound { .. } | Self::MtpStep { .. } => OriginalCapturePolicy::Mtp,
             Self::Registry { .. } => OriginalCapturePolicy::Registry,
             _ => OriginalCapturePolicy::Session,
         }
@@ -39,36 +31,23 @@ impl<'ctx, R: OriginalGraphResources> OriginalGraphRegistry<'ctx, R> {
         healthy(context)?;
         Self::planned_metadata_bytes(capacity)?;
         let mut entries = Vec::new();
-        entries
-            .try_reserve_exact(capacity)
-            .map_err(|_| Error::HostAllocation)?;
+        entries.try_reserve_exact(capacity).map_err(|_| Error::HostAllocation)?;
         if entries
             .capacity()
-            .checked_mul(std::mem::size_of::<(
-                OriginalGraphKey,
-                OriginalGpuGraph<'ctx, R>,
-            )>())
+            .checked_mul(std::mem::size_of::<(OriginalGraphKey, OriginalGpuGraph<'ctx, R>)>())
             .and_then(|n| n.checked_add(std::mem::size_of::<Self>()))
             .is_none_or(|n| n > 16 * 1024 * 1024)
         {
             return Err(Error::BudgetExceeded);
         }
-        Ok(Self {
-            context,
-            entries,
-            capacity,
-            captures: 0,
-        })
+        Ok(Self { context, entries, capacity, captures: 0 })
     }
     pub fn planned_metadata_bytes(capacity: usize) -> Result<usize> {
         if !(1..=512).contains(&capacity) {
             return Err(Error::InvalidQwenShape);
         }
         let bytes = capacity
-            .checked_mul(std::mem::size_of::<(
-                OriginalGraphKey,
-                OriginalGpuGraph<'ctx, R>,
-            )>())
+            .checked_mul(std::mem::size_of::<(OriginalGraphKey, OriginalGpuGraph<'ctx, R>)>())
             .and_then(|n| n.checked_add(std::mem::size_of::<Self>()))
             .ok_or(Error::BudgetExceeded)?;
         if bytes > 16 * 1024 * 1024 {
@@ -77,8 +56,7 @@ impl<'ctx, R: OriginalGraphResources> OriginalGraphRegistry<'ctx, R> {
         Ok(bytes)
     }
     pub fn metadata_bytes(&self) -> usize {
-        self.entries.capacity()
-            * std::mem::size_of::<(OriginalGraphKey, OriginalGpuGraph<'ctx, R>)>()
+        self.entries.capacity() * std::mem::size_of::<(OriginalGraphKey, OriginalGpuGraph<'ctx, R>)>()
             + std::mem::size_of::<Self>()
     }
     pub fn captures(&self) -> u64 {
@@ -90,17 +68,10 @@ impl<'ctx, R: OriginalGraphResources> OriginalGraphRegistry<'ctx, R> {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
-    pub fn find_mut(
-        &mut self,
-        key: OriginalGraphKey,
-    ) -> Result<Option<&mut OriginalGpuGraph<'ctx, R>>> {
+    pub fn find_mut(&mut self, key: OriginalGraphKey) -> Result<Option<&mut OriginalGpuGraph<'ctx, R>>> {
         key.validate()?;
         healthy(self.context)?;
-        Ok(self
-            .entries
-            .iter_mut()
-            .find(|(k, _)| *k == key)
-            .map(|(_, g)| g))
+        Ok(self.entries.iter_mut().find(|(k, _)| *k == key).map(|(_, g)| g))
     }
     pub fn record(
         &mut self,
@@ -117,10 +88,7 @@ impl<'ctx, R: OriginalGraphResources> OriginalGraphRegistry<'ctx, R> {
         if self.entries.len() == self.capacity {
             return Err(Error::BudgetExceeded);
         }
-        let captures = self
-            .captures
-            .checked_add(1)
-            .ok_or(Error::InvalidQwenShape)?;
+        let captures = self.captures.checked_add(1).ok_or(Error::InvalidQwenShape)?;
         let graph = stream.capture_owned(key.policy(), prepare()?, body)?;
         let index = self.entries.len();
         self.entries.push((key, graph));

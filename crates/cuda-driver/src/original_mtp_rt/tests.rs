@@ -15,7 +15,7 @@ const REQUIRED: &[&str] = &[
     "mlp.shared_expert.down_proj.weight",
 ];
 
-#[path = "tests/parses_getline_loop_and_skips.rs"]
-mod parses_getline_loop_and_skips;
 #[path = "tests/expert_stream_error_paths_use.rs"]
 mod expert_stream_error_paths_use;
+#[path = "tests/parses_getline_loop_and_skips.rs"]
+mod parses_getline_loop_and_skips;

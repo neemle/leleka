@@ -3,29 +3,16 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 #[ignore = "requires frozen integrated assets; CPU transport only"]
 fn family_public_q8_child() {
-    assert_eq!(
-        std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(),
-        Ok("1")
-    );
-    assert_eq!(
-        std::env::var("LELEKA_FAMILY_Q8_ENABLED").as_deref(),
-        Ok("1")
-    );
+    assert_eq!(std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(), Ok("1"));
+    assert_eq!(std::env::var("LELEKA_FAMILY_Q8_ENABLED").as_deref(), Ok("1"));
     let case = std::env::var("LELEKA_FAMILY_PUBLIC_CASE").unwrap();
-    let mode: usize = std::env::var("LELEKA_FAMILY_PUBLIC_MODE")
-        .unwrap_or_else(|_| "0".into())
-        .parse()
-        .unwrap();
+    let mode: usize = std::env::var("LELEKA_FAMILY_PUBLIC_MODE").unwrap_or_else(|_| "0".into()).parse().unwrap();
     assert!(mode <= 9);
     if mode == 9 {
-        assert_eq!(
-            std::env::var("LELEKA_FAMILY_Q2_ENABLED").as_deref(),
-            Ok("1")
-        );
+        assert_eq!(std::env::var("LELEKA_FAMILY_Q2_ENABLED").as_deref(), Ok("1"));
     }
     let columns = match mode {
         0 => 640,
@@ -118,11 +105,7 @@ fn family_public_q8_child() {
             8192
         })
         .unwrap();
-    let wbytes = if case == "size" {
-        valid_weight_bytes - 2
-    } else {
-        valid_weight_bytes
-    };
+    let wbytes = if case == "size" { valid_weight_bytes - 2 } else { valid_weight_bytes };
     let mut weights = context.allocate(wbytes).unwrap();
     weights.copy_from(&vec![3; wbytes]).unwrap();
     let mut activation = context.allocate(columns * 4).unwrap();
@@ -136,20 +119,9 @@ fn family_public_q8_child() {
         &weights,
         &activation,
         &mut output,
-        ProjectionSpec {
-            kind: KINDS[mode],
-            rows: 5,
-            columns: if case == "shape" {
-                columns + 1
-            } else {
-                columns
-            },
-        },
+        ProjectionSpec { kind: KINDS[mode], rows: 5, columns: if case == "shape" { columns + 1 } else { columns } },
     );
-    let status = std::env::var("MOCK_FAMILY_STATUS")
-        .unwrap_or_else(|_| "0".into())
-        .parse::<u32>()
-        .unwrap();
+    let status = std::env::var("MOCK_FAMILY_STATUS").unwrap_or_else(|_| "0".into()).parse::<u32>().unwrap();
     let base = std::env::var("MOCK_CUDA_FAIL").unwrap_or_default();
     let family = std::env::var("MOCK_CUDA_FAMILY_FAIL").unwrap_or_default();
     let operation_failure = matches!(case.as_str(), "budget" | "size" | "shape")
@@ -158,22 +130,14 @@ fn family_public_q8_child() {
         || (!base.is_empty() && !matches!(base.as_str(), "unload:1" | "unload:2" | "destroy:1"));
     assert_eq!(result.is_err(), operation_failure, "{case}: {result:?}");
     if matches!(case.as_str(), "budget" | "size" | "shape") {
-        assert_eq!(
-            result,
-            Err(if case == "budget" {
-                Error::BudgetExceeded
-            } else {
-                Error::InvalidProjectionShape
-            })
-        );
+        assert_eq!(result, Err(if case == "budget" { Error::BudgetExceeded } else { Error::InvalidProjectionShape }));
         assert_eq!(fs::read(&trace).unwrap(), before_trace);
         assert_eq!(context.allocated_bytes(), before);
     } else if status != 0 {
         assert_eq!(result, Err(Error::InvalidQ8Activation));
     }
     let rows = fs::read_to_string(&trace).unwrap();
-    let poisoned =
-        family.contains("sync") || family.contains("restore") || base == "lookup:2,unload:1";
+    let poisoned = family.contains("sync") || family.contains("restore") || base == "lookup:2,unload:1";
     let expected_charge = if poisoned {
         before + scratch_bytes + 4
     } else if base == "free:1" {
@@ -188,48 +152,27 @@ fn family_public_q8_child() {
         let mut y = [0; 20];
         output.copy_to(&mut y).unwrap();
         if !operation_failure {
-            let expected: Vec<u8> = (0..5)
-                .flat_map(|r| (17f32 + r as f32).to_le_bytes())
-                .collect();
+            let expected: Vec<u8> = (0..5).flat_map(|r| (17f32 + r as f32).to_le_bytes()).collect();
             assert_eq!(y.as_slice(), expected);
             context
                 .project_q8_1(
                     &weights,
                     &activation,
                     &mut output,
-                    ProjectionSpec {
-                        kind: KINDS[mode],
-                        rows: 5,
-                        columns,
-                    },
+                    ProjectionSpec { kind: KINDS[mode], rows: 5, columns },
                 )
                 .unwrap();
             output.copy_to(&mut y).unwrap();
             assert_eq!(y.as_slice(), expected);
             let rows = fs::read_to_string(&trace).unwrap();
-            assert_eq!(
-                rows.lines()
-                    .filter(|l| l.starts_with("module_family_quantizer "))
-                    .count(),
-                1
-            );
-            assert_eq!(
-                rows.lines().filter(|l| l.starts_with(module_label)).count(),
-                1
-            );
+            assert_eq!(rows.lines().filter(|l| l.starts_with("module_family_quantizer ")).count(), 1);
+            assert_eq!(rows.lines().filter(|l| l.starts_with(module_label)).count(), 1);
         } else if matches!(base.as_str(), "free:1" | "free:2") {
             // Both scratch frees follow a successfully synchronized projection.
             // A cleanup error retains its budget but does not undo computed output.
-            let expected: Vec<u8> = (0..5)
-                .flat_map(|r| (17f32 + r as f32).to_le_bytes())
-                .collect();
+            let expected: Vec<u8> = (0..5).flat_map(|r| (17f32 + r as f32).to_le_bytes()).collect();
             assert_eq!(y.as_slice(), expected);
-            assert_eq!(
-                rows.lines()
-                    .filter(|l| l.starts_with(completion_label))
-                    .count(),
-                1
-            );
+            assert_eq!(rows.lines().filter(|l| l.starts_with(completion_label)).count(), 1);
         } else if !family.contains("projection") {
             assert_eq!(y, [99; 20]);
             assert!(!rows.lines().any(|l| l.starts_with(launch_label)));
@@ -247,35 +190,13 @@ fn family_public_q8_child() {
     }
     if case == "recover" {
         context
-            .project_q8_1(
-                &weights,
-                &activation,
-                &mut output,
-                ProjectionSpec {
-                    kind: KINDS[mode],
-                    rows: 5,
-                    columns,
-                },
-            )
+            .project_q8_1(&weights, &activation, &mut output, ProjectionSpec { kind: KINDS[mode], rows: 5, columns })
             .unwrap();
         let rows = fs::read_to_string(&trace).unwrap();
-        assert_eq!(
-            rows.lines()
-                .filter(|l| l.starts_with("module_family_quantizer "))
-                .count(),
-            1
-        );
-        assert_eq!(
-            rows.lines().filter(|l| l.starts_with(module_label)).count(),
-            2
-        );
+        assert_eq!(rows.lines().filter(|l| l.starts_with("module_family_quantizer ")).count(), 1);
+        assert_eq!(rows.lines().filter(|l| l.starts_with(module_label)).count(), 2);
         assert_eq!(rows.lines().filter(|l| l.starts_with("unload ")).count(), 1);
-        assert_eq!(
-            rows.lines()
-                .filter(|l| l.starts_with(completion_label))
-                .count(),
-            1
-        );
+        assert_eq!(rows.lines().filter(|l| l.starts_with(completion_label)).count(), 1);
         assert_eq!(context.allocated_bytes(), before);
     }
     drop(weights);

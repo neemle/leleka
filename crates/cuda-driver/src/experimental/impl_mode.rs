@@ -3,16 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl Mode {
-    pub const ALL: [Mode; 6] = [
-        Mode::KvQ40,
-        Mode::KvK8V4,
-        Mode::KvRotatedInt8,
-        Mode::KeylessVOnly,
-        Mode::KvStreamed,
-        Mode::ControlVectors,
-    ];
+    pub const ALL: [Mode; 6] =
+        [Mode::KvQ40, Mode::KvK8V4, Mode::KvRotatedInt8, Mode::KeylessVOnly, Mode::KvStreamed, Mode::ControlVectors];
     pub const fn name(self) -> &'static str {
         match self {
             Self::KvQ40 => "kv-q4_0",
@@ -54,14 +47,8 @@ impl OptIn {
 }
 
 impl Program {
-    pub const ALL: [Program; 6] = [
-        Program::KvQ4,
-        Program::KvQ8,
-        Program::KvStream,
-        Program::Keyless,
-        Program::QsaAttn,
-        Program::Cvec,
-    ];
+    pub const ALL: [Program; 6] =
+        [Program::KvQ4, Program::KvQ8, Program::KvStream, Program::Keyless, Program::QsaAttn, Program::Cvec];
     pub const fn name(self) -> &'static str {
         match self {
             Self::KvQ4 => "kv_q4",
@@ -122,10 +109,9 @@ impl fmt::Display for ExperimentalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Invalid(message) => f.write_str(message),
-            Self::NotEnabled(program) => write!(
-                f,
-                "experimental program {program} is off: enable one of its modes explicitly"
-            ),
+            Self::NotEnabled(program) => {
+                write!(f, "experimental program {program} is off: enable one of its modes explicitly")
+            }
             Self::Unpinned(program) => write!(
                 f,
                 "experimental program {program} PTX is not pinned for its checked-in source (TODO-ROOT: pin zero, PTX bytes or source digest differ)"
@@ -150,11 +136,7 @@ pub fn admit_ptx(program: Program, ptx: &'static [u8], pin: &PtxPin) -> Result<(
     if pin.source_sha256 == [0; 32] || pin.ptx_sha256 == [0; 32] {
         return Err(refuse);
     }
-    if ptx.len() < 2
-        || ptx.last() != Some(&0)
-        || ptx[..ptx.len() - 1].contains(&0)
-        || !ptx.is_ascii()
-    {
+    if ptx.len() < 2 || ptx.last() != Some(&0) || ptx[..ptx.len() - 1].contains(&0) || !ptx.is_ascii() {
         return Err(refuse);
     }
     if qwen_ffi::sha256(&ptx[..ptx.len() - 1]) != pin.ptx_sha256 {

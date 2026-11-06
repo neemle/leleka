@@ -3,12 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> DenseWeightCache<'ctx> {
-    pub(in super::super::super) fn gr_buffers(
-        &self,
-        entry: &GrResident,
-    ) -> Result<[Option<&DeviceBuffer<'ctx>>; 4]> {
+    pub(in super::super::super) fn gr_buffers(&self, entry: &GrResident) -> Result<[Option<&DeviceBuffer<'ctx>>; 4]> {
         if !Rc::ptr_eq(&self.owner, &entry.owner) {
             return Err(Error::IdentityMismatch);
         }
@@ -58,9 +54,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
             error.get_or_insert(e);
         }
         if let Some(slot) = self.gdn_verification {
-            let result = Rc::try_unwrap(slot)
-                .map_err(|_| Error::IdentityMismatch)
-                .and_then(|slot| slot.into_inner().close());
+            let result =
+                Rc::try_unwrap(slot).map_err(|_| Error::IdentityMismatch).and_then(|slot| slot.into_inner().close());
             if let Err(failure) = result {
                 error.get_or_insert(failure);
             }

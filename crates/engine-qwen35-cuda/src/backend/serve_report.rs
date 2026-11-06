@@ -11,10 +11,7 @@ pub(super) struct Counters {
 }
 impl Counters {
     pub(super) fn of(weights: &Weights<'_, '_>) -> Self {
-        Self {
-            moe: weights.moe_cache.counters(),
-            dense: weights.dense_cache.counters(),
-        }
+        Self { moe: weights.moe_cache.counters(), dense: weights.dense_cache.counters() }
     }
     pub(super) fn counts(self) -> CacheCounts {
         let (m, d) = (self.moe, self.dense);
@@ -41,12 +38,7 @@ pub(super) fn log_generation_cache(sv: &Serving<'_, '_, '_>, before: Counters, o
         Err(GenerationFailure::Backend(_)) => "failed",
     };
     let allocated = sv.context.allocated_bytes();
-    let line = generation_cache_line(
-        before,
-        after,
-        (sv.weights.mtp_resident_bytes, allocated),
-        label,
-    );
+    let line = generation_cache_line(before, after, (sv.weights.mtp_resident_bytes, allocated), label);
     let _ = writeln!(std::io::stderr().lock(), "{line}");
 }
 
@@ -60,11 +52,8 @@ pub(super) fn generation_cache_line(
     let [dense_hits, dense_source, dense_upload] = dense_deltas(before.dense, after.dense);
     // Resident main bytes are successful uploads less successful
     // LRU frees; eager MTP/dense weights are never eviction victims.
-    let main_resident = after
-        .moe
-        .upload_bytes
-        .saturating_sub(mtp_resident_bytes)
-        .saturating_sub(after.moe.eviction_bytes);
+    let main_resident =
+        after.moe.upload_bytes.saturating_sub(mtp_resident_bytes).saturating_sub(after.moe.eviction_bytes);
     let resident_dense = after.dense.upload_bytes;
     format!(
         "leleka-weight-cache phase=generation outcome={outcome} hits={hits} misses={misses} \
@@ -108,11 +97,7 @@ pub(super) fn verdict(outcome: &Outcome) -> Verdict {
         // Length truncation is not admitted as a reusable public result.
         stopped: matches!(outcome, Ok((FinishReason::Stop, _))),
         usage: match outcome {
-            Ok((_, usage)) => Some((
-                usage.input_tokens,
-                usage.output_tokens,
-                usage.reused_input_tokens,
-            )),
+            Ok((_, usage)) => Some((usage.input_tokens, usage.output_tokens, usage.reused_input_tokens)),
             Err(_) => None,
         },
     }
@@ -122,39 +107,23 @@ pub(super) fn terminal_of(outcome: Outcome) -> GenerationTerminal {
     match outcome {
         Ok((reason, usage)) => GenerationTerminal::Completed { reason, usage },
         Err(GenerationFailure::Cancelled) => GenerationTerminal::Cancelled,
-        Err(GenerationFailure::Backend(error)) => GenerationTerminal::Failed {
-            code: error.code,
-            message: error.message,
-            retryable: false,
-        },
+        Err(GenerationFailure::Backend(error)) => {
+            GenerationTerminal::Failed { code: error.code, message: error.message, retryable: false }
+        }
     }
 }
 
-pub(super) fn deliver_measurement(
-    sv: &Serving<'_, '_, '_>,
-    x: &mut Exchange<'_>,
-    verdict: &Verdict,
-    published: bool,
-) {
+pub(super) fn deliver_measurement(sv: &Serving<'_, '_, '_>, x: &mut Exchange<'_>, verdict: &Verdict, published: bool) {
     let (Some(observer), Some(measured)) = (sv.env.observer, x.measured.take()) else {
         return;
     };
     let after = Counters::of(sv.weights).counts();
-    let record = measured.into_inner().finish(
-        x.before.counts(),
-        after,
-        verdict.ok,
-        verdict.stopped,
-        published,
-        verdict.usage,
-    );
+    let record =
+        measured.into_inner().finish(x.before.counts(), after, verdict.ok, verdict.stopped, published, verdict.usage);
     if !measurement::notify(observer, record) {
         use std::io::Write;
         // Fixed delivery status only; no request, IDs, paths or data.
-        let _ = writeln!(
-            std::io::stderr().lock(),
-            "leleka-evaluation observation-delivery=failed"
-        );
+        let _ = writeln!(std::io::stderr().lock(), "leleka-evaluation observation-delivery=failed");
     }
 }
 

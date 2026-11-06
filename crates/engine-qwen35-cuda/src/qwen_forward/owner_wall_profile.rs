@@ -59,10 +59,7 @@ pub(crate) fn arm() -> Result<(), &'static str> {
         if state.active || state.in_flight != 0 {
             return Err("profile already armed");
         }
-        let generation = state
-            .generation
-            .checked_add(1)
-            .ok_or("profile generation overflow")?;
+        let generation = state.generation.checked_add(1).ok_or("profile generation overflow")?;
         state.generation = generation;
         state.totals = [Totals::default(); 6];
         state.invalid = false;
@@ -85,12 +82,7 @@ pub(crate) fn drain() -> Result<[Sample; 6], &'static str> {
         }
         Ok(std::array::from_fn(|index| {
             let totals = state.totals[index];
-            Sample {
-                label: LABELS[index],
-                count: totals.count,
-                total_ns: totals.total_ns,
-                max_ns: totals.max_ns,
-            }
+            Sample { label: LABELS[index], count: totals.count, total_ns: totals.total_ns, max_ns: totals.max_ns }
         }))
     })
 }
@@ -124,11 +116,7 @@ impl Scope {
             state.in_flight = in_flight;
             Some((Instant::now(), state.generation))
         });
-        Self {
-            stage,
-            started,
-            _owner_thread: PhantomData,
-        }
+        Self { stage, started, _owner_thread: PhantomData }
     }
 }
 
@@ -153,10 +141,7 @@ impl Drop for Scope {
                 return;
             };
             let totals = &mut state.totals[self.stage as usize];
-            let update = totals
-                .count
-                .checked_add(1)
-                .zip(totals.total_ns.checked_add(elapsed));
+            let update = totals.count.checked_add(1).zip(totals.total_ns.checked_add(elapsed));
             if let Some((count, total_ns)) = update {
                 totals.count = count;
                 totals.total_ns = total_ns;

@@ -54,50 +54,26 @@ fn earliest_status_in_program_order_is_the_refusal() {
     assert_eq!(decode_statuses(&bytes(&words), SLOTS).unwrap(), None);
     words[GdnBatchStage::Beta.slot()] = 1;
     words[GdnBatchStage::NextState.slot()] = 1;
-    assert_eq!(
-        decode_statuses(&bytes(&words), SLOTS).unwrap(),
-        Some(GdnBatchStage::Beta)
-    );
+    assert_eq!(decode_statuses(&bytes(&words), SLOTS).unwrap(), Some(GdnBatchStage::Beta));
     words[GdnBatchStage::Qkv.slot()] = 1;
-    assert_eq!(
-        decode_statuses(&bytes(&words), SLOTS).unwrap(),
-        Some(GdnBatchStage::Qkv)
-    );
+    assert_eq!(decode_statuses(&bytes(&words), SLOTS).unwrap(), Some(GdnBatchStage::Qkv));
 }
 
 #[test]
 fn unused_slots_and_non_boolean_words_are_driver_witness_errors() {
     let mut words = [0u32; SLOTS];
     words[GdnBatchStage::Y.slot()] = 1;
-    assert!(matches!(
-        decode_statuses(&bytes(&words), GdnBatchStage::Y.slot()),
-        Err(Error::InvalidDriverValue(_))
-    ));
+    assert!(matches!(decode_statuses(&bytes(&words), GdnBatchStage::Y.slot()), Err(Error::InvalidDriverValue(_))));
     words[GdnBatchStage::Y.slot()] = 2;
-    assert!(matches!(
-        decode_statuses(&bytes(&words), SLOTS),
-        Err(Error::InvalidDriverValue(_))
-    ));
-    assert!(matches!(
-        decode_statuses(&bytes(&words)[..STATUS_BYTES - 4], SLOTS),
-        Err(Error::InvalidQwenShape)
-    ));
-    assert!(matches!(
-        decode_statuses(&bytes(&[0; SLOTS]), SLOTS + 1),
-        Err(Error::InvalidQwenShape)
-    ));
+    assert!(matches!(decode_statuses(&bytes(&words), SLOTS), Err(Error::InvalidDriverValue(_))));
+    assert!(matches!(decode_statuses(&bytes(&words)[..STATUS_BYTES - 4], SLOTS), Err(Error::InvalidQwenShape)));
+    assert!(matches!(decode_statuses(&bytes(&[0; SLOTS]), SLOTS + 1), Err(Error::InvalidQwenShape)));
 }
 
 #[test]
 fn native_formats_have_the_original_block_geometry() {
-    assert_eq!(
-        GdnNativeFormat::Q6K.matrix_bytes(10_240, 2_560).unwrap(),
-        21_504_000
-    );
-    assert_eq!(
-        GdnNativeFormat::Q8_0.matrix_bytes(2, 64).unwrap(),
-        2 * 2 * 34
-    );
+    assert_eq!(GdnNativeFormat::Q6K.matrix_bytes(10_240, 2_560).unwrap(), 21_504_000);
+    assert_eq!(GdnNativeFormat::Q8_0.matrix_bytes(2, 64).unwrap(), 2 * 2 * 34);
     assert_eq!(GdnNativeFormat::Iq4Nl.matrix_bytes(1, 32).unwrap(), 18);
     assert_eq!(GdnNativeFormat::Iq4Xs.matrix_bytes(1, 256).unwrap(), 136);
     assert_eq!(GdnNativeFormat::Q4K.matrix_bytes(1, 256).unwrap(), 144);
@@ -149,18 +125,9 @@ fn bindings_refuse_overlap_and_rebinding_to_a_different_range() {
     bindings.bind(Role::Qkv, a, 0x1000).unwrap();
     bindings.bind(Role::Z, b, 0x1000).unwrap();
     bindings.bind(Role::Qkv, a, 0x1000).unwrap();
-    assert!(matches!(
-        bindings.bind(Role::Qkv, b, 0x1000),
-        Err(Error::InvalidQwenShape)
-    ));
-    assert!(matches!(
-        bindings.bind(Role::Qkv, a, 0x800),
-        Err(Error::InvalidQwenShape)
-    ));
-    assert!(matches!(
-        bindings.bind(Role::Gate, overlapping, 0x100),
-        Err(Error::OutputAliasesInput)
-    ));
+    assert!(matches!(bindings.bind(Role::Qkv, b, 0x1000), Err(Error::InvalidQwenShape)));
+    assert!(matches!(bindings.bind(Role::Qkv, a, 0x800), Err(Error::InvalidQwenShape)));
+    assert!(matches!(bindings.bind(Role::Gate, overlapping, 0x100), Err(Error::OutputAliasesInput)));
     assert!(bindings.get(Role::Gate).is_err());
     assert!(bindings.get(Role::Z).unwrap() == (b, 0x1000));
 }
@@ -168,10 +135,7 @@ fn bindings_refuse_overlap_and_rebinding_to_a_different_range() {
 #[test]
 fn unpinned_artifacts_fail_closed_and_pins_check_length_and_digest() {
     static GOOD: &[u8] = b".version 8.0\n\0";
-    assert!(matches!(
-        pinned(GOOD, 0, [0; 32], "x"),
-        Err(Error::InvalidDriverValue(_))
-    ));
+    assert!(matches!(pinned(GOOD, 0, [0; 32], "x"), Err(Error::InvalidDriverValue(_))));
     let digest = crate::qwen_ffi::sha256(&GOOD[..GOOD.len() - 1]);
     assert!(pinned(GOOD, GOOD.len() - 1, digest, "x").is_ok());
     assert!(pinned(GOOD, GOOD.len() - 2, digest, "x").is_err());

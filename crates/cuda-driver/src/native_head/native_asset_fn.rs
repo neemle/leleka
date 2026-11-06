@@ -14,10 +14,7 @@ pub(super) fn sampler_asset() -> Option<&'static [u8]> {
 }
 impl Default for NativeHeadDispatch {
     fn default() -> Self {
-        Self {
-            multi_exact: true,
-            old_iq: false,
-        }
+        Self { multi_exact: true, old_iq: false }
     }
 }
 impl NativeHeadDispatch {
@@ -34,23 +31,14 @@ impl NativeHeadDispatch {
             let b = v.to_string_lossy();
             !b.is_empty() && !b.starts_with('0')
         });
-        Self {
-            multi_exact: true,
-            old_iq,
-        }
+        Self { multi_exact: true, old_iq }
     }
 }
 pub fn native_head_supported(kind: u32) -> bool {
-    matches!(
-        kind,
-        2 | 6 | 7 | 8 | 11 | 12 | 13 | 14 | 16 | 17 | 18 | 20 | 21 | 22 | 23 | 29 | 42
-    )
+    matches!(kind, 2 | 6 | 7 | 8 | 11 | 12 | 13 | 14 | 16 | 17 | 18 | 20 | 21 | 22 | 23 | 29 | 42)
 }
 pub fn native_embed_supported(kind: u32) -> bool {
-    matches!(
-        kind,
-        7 | 8 | 11 | 12 | 13 | 16 | 17 | 18 | 20 | 21 | 22 | 23 | 29 | 30 | 42
-    )
+    matches!(kind, 7 | 8 | 11 | 12 | 13 | 16 | 17 | 18 | 20 | 21 | 22 | 23 | 29 | 30 | 42)
 }
 pub fn native_head_row_bytes(kind: u32, n: usize) -> Result<usize> {
     let (block, bytes) = match kind {
@@ -86,11 +74,7 @@ pub(super) fn geometry(n: usize, v: usize) -> Result<()> {
 }
 pub(super) fn admission(c: &Context<'_>, charge: usize) -> Result<()> {
     let total = charge.checked_add(RESERVE).ok_or(Error::InvalidSize)?;
-    if c.allocated_bytes()
-        .checked_add(total)
-        .is_none_or(|n| n > c.budget)
-        || c.memory_info()?.0 < total
-    {
+    if c.allocated_bytes().checked_add(total).is_none_or(|n| n > c.budget) || c.memory_info()?.0 < total {
         return Err(Error::BudgetExceeded);
     }
     Ok(())
@@ -110,14 +94,9 @@ pub(super) fn admit(c: &Context<'_>, b: &DeviceBuffer<'_>, bytes: usize) -> Resu
         return Err(Error::ContextMismatch);
     }
     if b.len() != bytes {
-        return Err(Error::ShapeMismatch {
-            expected: bytes,
-            actual: b.len(),
-        });
+        return Err(Error::ShapeMismatch { expected: bytes, actual: b.len() });
     }
-    b.handle
-        .ok_or(Error::ContextPoisoned)?
-        .validate_projection_extent(bytes, 4)
+    b.handle.ok_or(Error::ContextPoisoned)?.validate_projection_extent(bytes, 4)
 }
 // Original serve allocates all kVerifyMaxT*4096 history slots once, while
 // each request lends only its actual contiguous T*h prefix to the sampler.
@@ -126,22 +105,12 @@ pub(super) fn admit_history_prefix(c: &Context<'_>, b: &DeviceBuffer<'_>, bytes:
         return Err(Error::ContextMismatch);
     }
     if bytes == 0 || bytes > b.len() {
-        return Err(Error::ShapeMismatch {
-            expected: bytes,
-            actual: b.len(),
-        });
+        return Err(Error::ShapeMismatch { expected: bytes, actual: b.len() });
     }
-    b.handle
-        .ok_or(Error::ContextPoisoned)?
-        .checked_subspan(b.len(), 0, bytes)?
-        .validate_projection_extent(bytes, 4)
+    b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.len(), 0, bytes)?.validate_projection_extent(bytes, 4)
 }
 pub(super) fn disjoint(a: &DeviceBuffer<'_>, b: &DeviceBuffer<'_>) -> Result<()> {
-    if a.handle.ok_or(Error::ContextPoisoned)?.overlaps(
-        a.len(),
-        b.handle.ok_or(Error::ContextPoisoned)?,
-        b.len(),
-    ) {
+    if a.handle.ok_or(Error::ContextPoisoned)?.overlaps(a.len(), b.handle.ok_or(Error::ContextPoisoned)?, b.len()) {
         Err(Error::OutputAliasesInput)
     } else {
         Ok(())
@@ -149,7 +118,11 @@ pub(super) fn disjoint(a: &DeviceBuffer<'_>, b: &DeviceBuffer<'_>) -> Result<()>
 }
 /// The greedy argmax entry: the Original's, or the load-hoisted chain variant (bit-identical picks) when `LELEKA_CHAIN=head`.
 pub(super) fn greedy_entry() -> &'static str {
-    if crate::original_verify::chain::flags().head { crate::original_verify::chain::E_SAMPLER_GREEDY } else { "sampler_greedy_kernel" }
+    if crate::original_verify::chain::flags().head {
+        crate::original_verify::chain::E_SAMPLER_GREEDY
+    } else {
+        "sampler_greedy_kernel"
+    }
 }
 pub(super) fn cmd(name: &'static str, grid: [u32; 3], block: [u32; 3], args: Vec<Arg>) -> Result<Command> {
     Command::new(name, grid, block, 0, args)
@@ -159,12 +132,7 @@ impl Kernels {
         let n = native_asset().ok_or(Error::UnsupportedQwenOperation)?;
         let i = iq_asset().ok_or(Error::UnsupportedQwenOperation)?;
         let s = sampler_asset().ok_or(Error::UnsupportedQwenOperation)?;
-        let mut owner = Self {
-            native: None,
-            iq: None,
-            sampler: None,
-            chain: None,
-        };
+        let mut owner = Self { native: None, iq: None, sampler: None, chain: None };
         let op = (|| {
             owner.native = Some(Module::load(n, NATIVE_ENTRIES)?);
             owner.iq = Some(Module::load(i, IQ_ENTRIES)?);

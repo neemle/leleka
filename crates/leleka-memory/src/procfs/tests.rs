@@ -83,7 +83,10 @@ fn cgroup_files() {
     assert_eq!(parse_cgroup_limit("max\n"), Some(None));
     assert_eq!(parse_cgroup_limit("1073741824\n"), Some(Some(1 << 30)));
     assert_eq!(parse_cgroup_limit("lots"), None);
-    assert_eq!(parse_cgroup_path("0::/user.slice/user-1000.slice/session-578.scope\n").as_deref(), Some("/user.slice/user-1000.slice/session-578.scope"));
+    assert_eq!(
+        parse_cgroup_path("0::/user.slice/user-1000.slice/session-578.scope\n").as_deref(),
+        Some("/user.slice/user-1000.slice/session-578.scope")
+    );
     assert_eq!(parse_cgroup_path("12:memory:/x\n"), None);
     assert_eq!(parse_cgroup_v1_memory_path("0::/init.scope\n5:memory:/docker/abc\n").as_deref(), Some("/docker/abc"));
     assert_eq!(parse_cgroup_v1_memory_path("5:cpu,cpuacct:/x\n0::/y\n"), None);

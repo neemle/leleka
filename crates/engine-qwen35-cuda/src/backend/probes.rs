@@ -7,10 +7,7 @@ pub(super) fn experimental_error(error: experimental_modes::ExperimentalError) -
         experimental_modes::ExperimentalError::Unsupported(message) => unsupported(message),
     }
 }
-#[cfg(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(super) fn probe_experimental(
     context: &leleka_cuda_driver::Context<'_>,
     config: &ExperimentalConfig,
@@ -30,10 +27,7 @@ pub(super) fn probe_experimental(
     }
     Ok(())
 }
-#[cfg(not(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-)))]
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
 pub(super) fn probe_experimental(
     _: &leleka_cuda_driver::Context<'_>,
     _: &ExperimentalConfig,
@@ -41,28 +35,16 @@ pub(super) fn probe_experimental(
 ) -> Result<(), BackendError> {
     Err(unsupported("experimental modes require Linux CUDA"))
 }
-#[cfg(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
-pub(super) fn probe_kar_level_decode(
-    context: &leleka_cuda_driver::Context<'_>,
-) -> Result<(), BackendError> {
-    leleka_cuda_driver::kar_decode_levels_gpu::KarDecodeLevels::open(context)
-        .map(|_| ())
-        .map_err(|error| match error {
-            leleka_cuda_driver::kar_decode_levels::KarDecodeError::Unpinned => {
-                unsupported("KAR level-decode PTX is not pinned")
-            }
-            _ => unavailable("KAR level-decode program failed to load"),
-        })
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+pub(super) fn probe_kar_level_decode(context: &leleka_cuda_driver::Context<'_>) -> Result<(), BackendError> {
+    leleka_cuda_driver::kar_decode_levels_gpu::KarDecodeLevels::open(context).map(|_| ()).map_err(|error| match error {
+        leleka_cuda_driver::kar_decode_levels::KarDecodeError::Unpinned => {
+            unsupported("KAR level-decode PTX is not pinned")
+        }
+        _ => unavailable("KAR level-decode program failed to load"),
+    })
 }
-#[cfg(not(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-)))]
-pub(super) fn probe_kar_level_decode(
-    _: &leleka_cuda_driver::Context<'_>,
-) -> Result<(), BackendError> {
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
+pub(super) fn probe_kar_level_decode(_: &leleka_cuda_driver::Context<'_>) -> Result<(), BackendError> {
     Err(unsupported("KAR expert source requires Linux CUDA"))
 }

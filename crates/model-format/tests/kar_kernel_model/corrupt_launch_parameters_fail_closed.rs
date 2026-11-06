@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn corrupt_launch_parameters_fail_closed_before_any_write() {
     let mut rng = Rng(0xbad);
@@ -14,73 +13,19 @@ fn corrupt_launch_parameters_fail_closed_before_any_write() {
     let mutations: Vec<(&str, DecodeParams)> = vec![
         ("level 1", DecodeParams { level: 1, ..good }),
         ("level 6", DecodeParams { level: 6, ..good }),
-        (
-            "level above staged",
-            DecodeParams {
-                staged_planes: 2,
-                ..good
-            },
-        ),
+        ("level above staged", DecodeParams { staged_planes: 2, ..good }),
         ("count 0", DecodeParams { count: 0, ..good }),
-        (
-            "count too big",
-            DecodeParams {
-                count: (MAX_RANGE_ELEMENTS + 1) as u32,
-                ..good
-            },
-        ),
+        ("count too big", DecodeParams { count: (MAX_RANGE_ELEMENTS + 1) as u32, ..good }),
         ("group 0", DecodeParams { group: 0, ..good }),
         ("group 33", DecodeParams { group: 33, ..good }),
         ("head32 32", DecodeParams { head32: 32, ..good }),
-        (
-            "head_group",
-            DecodeParams {
-                head_group: good.group,
-                ..good
-            },
-        ),
-        (
-            "too few words",
-            DecodeParams {
-                window_words: good.window_words - 1,
-                ..good
-            },
-        ),
-        (
-            "too few groups",
-            DecodeParams {
-                window_groups: good.window_groups - 1,
-                ..good
-            },
-        ),
-        (
-            "stride < words",
-            DecodeParams {
-                plane_stride_words: 4,
-                ..good
-            },
-        ),
-        (
-            "misaligned planes",
-            DecodeParams {
-                planes_offset: good.planes_offset + 2,
-                ..good
-            },
-        ),
-        (
-            "packet too small",
-            DecodeParams {
-                packet_bytes: good.packet_bytes - 4,
-                ..good
-            },
-        ),
-        (
-            "scales outside",
-            DecodeParams {
-                scales_offset: good.packet_bytes,
-                ..good
-            },
-        ),
+        ("head_group", DecodeParams { head_group: good.group, ..good }),
+        ("too few words", DecodeParams { window_words: good.window_words - 1, ..good }),
+        ("too few groups", DecodeParams { window_groups: good.window_groups - 1, ..good }),
+        ("stride < words", DecodeParams { plane_stride_words: 4, ..good }),
+        ("misaligned planes", DecodeParams { planes_offset: good.planes_offset + 2, ..good }),
+        ("packet too small", DecodeParams { packet_bytes: good.packet_bytes - 4, ..good }),
+        ("scales outside", DecodeParams { scales_offset: good.packet_bytes, ..good }),
     ];
     for (name, bad) in mutations {
         let mut out = vec![f32::from_bits(0xdead_beef); good.count.max(1) as usize + 8];
@@ -170,16 +115,11 @@ fn multiply_model_is_exact_for_integer_data_and_close_to_f64_otherwise() {
     let weights: Vec<f32> = (0..cols * rows).map(|i| (i % 7) as f32 - 3.0).collect();
     let input: Vec<f32> = (0..cols * tokens).map(|i| (i % 5) as f32 - 2.0).collect();
     let mut out = vec![0f32; (rows * tokens) as usize];
-    assert_eq!(
-        kernel_multiply(&weights, &input, cols, rows, tokens, &mut out),
-        0
-    );
+    assert_eq!(kernel_multiply(&weights, &input, cols, rows, tokens, &mut out), 0);
     for t in 0..tokens as usize {
         for r in 0..rows as usize {
             let exact: i64 = (0..cols as usize)
-                .map(|c| {
-                    (weights[r * cols as usize + c] as i64) * (input[t * cols as usize + c] as i64)
-                })
+                .map(|c| (weights[r * cols as usize + c] as i64) * (input[t * cols as usize + c] as i64))
                 .sum();
             assert_eq!(out[t * rows as usize + r], exact as f32);
         }
@@ -189,12 +129,8 @@ fn multiply_model_is_exact_for_integer_data_and_close_to_f64_otherwise() {
     // the L1 mass; this is a sanity bound, not a parity claim).
     let mut rng = Rng(0x77);
     let (cols, rows) = (1000u32, 4u32);
-    let w: Vec<f32> = (0..cols * rows)
-        .map(|_| (rng.below(2001) as f32 - 1000.0) / 640.0)
-        .collect();
-    let x: Vec<f32> = (0..cols)
-        .map(|_| (rng.below(2001) as f32 - 1000.0) / 512.0)
-        .collect();
+    let w: Vec<f32> = (0..cols * rows).map(|_| (rng.below(2001) as f32 - 1000.0) / 640.0).collect();
+    let x: Vec<f32> = (0..cols).map(|_| (rng.below(2001) as f32 - 1000.0) / 512.0).collect();
     let mut y = vec![0f32; rows as usize];
     assert_eq!(kernel_multiply(&w, &x, cols, rows, 1, &mut y), 0);
     for r in 0..rows as usize {
@@ -214,10 +150,7 @@ fn multiply_model_order_is_lane_strided_then_fixed_tree() {
     // Lanes 0,1,2 hold 2^24, 2, 1. Tree: (p0 + p2) + p1 = (2^24 + 1 -> 2^24) + 2.
     // Left-to-right over lanes would give (2^24 + 2) + 1 -> 2^24 + 4.
     let mut out = [0f32];
-    assert_eq!(
-        kernel_multiply(&[big, 2.0, 1.0], &[1f32; 3], 3, 1, 1, &mut out),
-        0
-    );
+    assert_eq!(kernel_multiply(&[big, 2.0, 1.0], &[1f32; 3], 3, 1, 1, &mut out), 0);
     assert_eq!(out[0], big + 2.0);
     // Columns stride by 256 within a lane: lane 0 sums columns 0, 256, 512 in
     // order, so 2^24 absorbs the two trailing 1.0 terms one at a time.
@@ -226,10 +159,7 @@ fn multiply_model_order_is_lane_strided_then_fixed_tree() {
     weights[256] = 1.0;
     weights[512] = 1.0;
     let mut out = [0f32];
-    assert_eq!(
-        kernel_multiply(&weights, &vec![1f32; 513], 513, 1, 1, &mut out),
-        0
-    );
+    assert_eq!(kernel_multiply(&weights, &vec![1f32; 513], 513, 1, 1, &mut out), 0);
     assert_eq!(out[0], big);
 }
 
@@ -238,30 +168,19 @@ fn multiply_model_flags_nonfinite_and_bad_shapes() {
     let mut out = [0f32; 2];
     let weights = [f32::NAN, 1.0, 1.0, 1.0];
     let input = [1.0, 1.0];
-    assert_eq!(
-        kernel_multiply(&weights, &input, 2, 2, 1, &mut out),
-        STATUS_NONFINITE_OUTPUT
-    );
+    assert_eq!(kernel_multiply(&weights, &input, 2, 2, 1, &mut out), STATUS_NONFINITE_OUTPUT);
     for (cols, rows, tokens) in [(0, 2, 1), (2, 0, 1), (2, 2, 0), (2, 2, MAX_TOKENS + 1)] {
-        assert_eq!(
-            kernel_multiply(&weights, &input, cols, rows, tokens, &mut out),
-            STATUS_BAD_ARGUMENT
-        );
+        assert_eq!(kernel_multiply(&weights, &input, cols, rows, tokens, &mut out), STATUS_BAD_ARGUMENT);
     }
     // Buffers shorter than the declared geometry are refused, not read.
-    assert_eq!(
-        kernel_multiply(&weights[..3], &input, 2, 2, 1, &mut out),
-        STATUS_BAD_ARGUMENT
-    );
+    assert_eq!(kernel_multiply(&weights[..3], &input, 2, 2, 1, &mut out), STATUS_BAD_ARGUMENT);
 }
 
 #[test]
 fn decode_then_multiply_matches_oracle_decode_then_multiply() {
     let mut rng = Rng(0xd0d0);
     let f = fixture(&mut rng, "ffn", &[48, 10, 3], 32, 4, 2, 4);
-    let x: Vec<f32> = (0..48 * 2)
-        .map(|_| (rng.below(65) as f32 - 32.0) / 16.0)
-        .collect();
+    let x: Vec<f32> = (0..48 * 2).map(|_| (rng.below(65) as f32 - 32.0) / 16.0).collect();
     for level in [2u8, 3, 4] {
         let (first, rows) = expert_rows(&f.record, 2).unwrap();
         let plan = plan_rows(&f.record, level, first, rows).unwrap();

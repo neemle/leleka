@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn projection_commands(
     head: &HeadOwned<'_>,
     mixed: &DeviceBuffer<'_>,
@@ -16,20 +15,11 @@ pub(super) fn projection_commands(
     admit(head.context, mixed, t * head.n * 4)?;
     admit(head.context, q8, t * head.n / 32 * 36)?;
     admit(head.context, logits, t * head.vocab * 4)?;
-    for (a, b) in [
-        (mixed, q8),
-        (mixed, logits),
-        (q8, logits),
-        (weights, mixed),
-        (weights, q8),
-        (weights, logits),
-    ] {
+    for (a, b) in [(mixed, q8), (mixed, logits), (q8, logits), (weights, mixed), (weights, q8), (weights, logits)] {
         disjoint(a, b)?;
     }
     let mut commands = Vec::new();
-    commands
-        .try_reserve_exact(3)
-        .map_err(|_| Error::HostAllocation)?;
+    commands.try_reserve_exact(3).map_err(|_| Error::HostAllocation)?;
     commands.push(cmd(
         "head_quant",
         [(head.n * t).div_ceil(256) as u32, 1, 1],

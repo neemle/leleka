@@ -3,16 +3,18 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// Actual extra simultaneous owners of the selected native prompt PLE
     /// batch. Caller reserves this before begin; default and verification
     /// admission retain their existing exact charge and 512 MiB ceiling.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn native_prefill_host_charge(tokens: usize) -> Result<usize> {
-        if !(1..=256).contains(&tokens) { return Err(Error::InvalidDimension); }
-        tokens.min(64).checked_mul(409600 + 51200)
+        if !(1..=256).contains(&tokens) {
+            return Err(Error::InvalidDimension);
+        }
+        tokens
+            .min(64)
+            .checked_mul(409600 + 51200)
             .and_then(|bytes| bytes.checked_add(3_645_440 + 819_200 + 8192))
             // Genuine pooled flatten + end readback bytes/F32 + driver upload
             // staging may coexist; persistent canonical pages stay separately
@@ -41,14 +43,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         known_next: Option<TokenId>,
         host_remaining: usize,
     ) -> Result<Self> {
-        Self::begin_bounded(
-            session,
-            binding,
-            tokens,
-            known_next,
-            host_remaining.min(512 * 1024 * 1024),
-            true,
-        )
+        Self::begin_bounded(session, binding, tokens, known_next, host_remaining.min(512 * 1024 * 1024), true)
     }
     pub(in super::super) fn begin_bounded(
         session: &'session mut QwenSession<'driver>,
@@ -67,10 +62,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::InvalidDimension);
         }
-        let end = session
-            .next_position
-            .checked_add(tokens.len() as u64)
-            .ok_or(Error::Overflow)?;
+        let end = session.next_position.checked_add(tokens.len() as u64).ok_or(Error::Overflow)?;
         let context_bound = Dimension::new(u64::from(binding.input_constants().context_length()))?;
         if end >= u64::from(context_bound.get()) || end >= crate::qwen_forward::contract::serving_cells() {
             return Err(Error::InvalidPosition);
@@ -81,43 +73,24 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
                 return Err(Error::InvalidToken);
             }
         }
-        let charge = if windowed {
-            host_charge_bounded(tokens.len(), end, 256)?
-        } else {
-            host_charge(tokens.len(), end)?
-        };
+        let charge =
+            if windowed { host_charge_bounded(tokens.len(), end, 256)? } else { host_charge(tokens.len(), end)? };
         if charge > host_remaining {
             return Err(Error::InputAllocation);
         }
         let context = session.mtp_context()?;
-        if context
-            .allocated_bytes()
-            .checked_add(128 * 1024 * 1024)
-            .is_none_or(|n| n > context.budget_bytes())
-        {
+        if context.allocated_bytes().checked_add(128 * 1024 * 1024).is_none_or(|n| n > context.budget_bytes()) {
             return Err(Error::InputAllocation);
         }
         let mut rows = Vec::new();
-        rows.try_reserve_exact(tokens.len())
-            .map_err(|_| Error::InputAllocation)?;
+        rows.try_reserve_exact(tokens.len()).map_err(|_| Error::InputAllocation)?;
         let mut witnesses = Vec::new();
-        witnesses
-            .try_reserve_exact(tokens.len())
-            .map_err(|_| Error::InputAllocation)?;
+        witnesses.try_reserve_exact(tokens.len()).map_err(|_| Error::InputAllocation)?;
         let mut predecessors = session.predecessors;
         for (index, token) in tokens.iter().copied().enumerate() {
             let position = Position::new(session.next_position + index as u64, context_bound)?;
-            rows.push(Row {
-                token,
-                position,
-                predecessors,
-                input: None,
-                completed: 0,
-            });
-            predecessors = [
-                predecessors[1],
-                i32::try_from(token.get()).map_err(|_| Error::InvalidToken)?,
-            ];
+            rows.push(Row { token, position, predecessors, input: None, completed: 0 });
+            predecessors = [predecessors[1], i32::try_from(token.get()).map_err(|_| Error::InvalidToken)?];
         }
         Ok(Self {
             verification: None,

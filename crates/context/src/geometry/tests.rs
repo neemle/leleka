@@ -12,14 +12,8 @@ fn trained_geometry_reproduces_every_frozen_literal() {
     assert_eq!(g.max_blocks(), 65_538); // qsa_prompt_index MAX_BLOCKS
     assert_eq!(g.host_payload_bytes(), Ok(276_824_064)); // QSA_PROMPT_MAX_SNAPSHOT_PAYLOAD_BYTES
     assert_eq!(g.mapped_host_bytes(), Ok(276_825_088)); // QSA_PROMPT_MAPPED_HOST_BYTES, host BYTES
-    assert_eq!(
-        g.stage_runs(),
-        Ok([134_217_728, 134_217_728, 4_194_304, 4_194_304])
-    );
-    assert_eq!(
-        g.stage_offsets(),
-        Ok([0, 134_217_728, 268_435_456, 272_629_760])
-    );
+    assert_eq!(g.stage_runs(), Ok([134_217_728, 134_217_728, 4_194_304, 4_194_304]));
+    assert_eq!(g.stage_offsets(), Ok([0, 134_217_728, 268_435_456, 272_629_760]));
     assert_eq!(g.stage_bytes(), Ok(277_086_212)); // QSA_PROMPT_STAGE_BYTES
     assert_eq!(g.resident_bytes(0), Ok(34_865_152)); // QSA_PROMPT_RESIDENT_BYTES - MAP_BYTES
     assert_eq!(g.canonical_metadata_bytes(), Ok(65_536 * 160 + 4096));
@@ -33,40 +27,22 @@ fn trained_geometry_reproduces_every_frozen_literal() {
 #[test]
 fn resident_window_follows_kv_plan_and_reproduces_the_frozen_pool_at_the_default() {
     let g = QsaGeometry::TRAINED;
-    assert_eq!(
-        g.resident_pages_for(KV_RESIDENT_DEFAULT_CELLS),
-        Ok(RESIDENT_PAGES)
-    );
+    assert_eq!(g.resident_pages_for(KV_RESIDENT_DEFAULT_CELLS), Ok(RESIDENT_PAGES));
     assert_eq!(resident_runs(RESIDENT_PAGES), Ok(RESIDENT_RUNS));
     assert_eq!(stream_map_bytes(RESIDENT_PAGES), Ok(163_904));
-    assert_eq!(
-        g.resident_bytes_with(RESIDENT_PAGES, 163_904),
-        g.resident_bytes(163_904)
-    );
+    assert_eq!(g.resident_bytes_with(RESIDENT_PAGES, 163_904), g.resident_bytes(163_904));
     // max(resident, qsa_kv_resident_min()) rounded up to whole pages
     assert_eq!(g.resident_pages_for(1), Ok(5120));
     assert_eq!(g.resident_pages_for(20_480), Ok(5120));
     assert_eq!(g.resident_pages_for(20_481), Ok(5121));
     // 0: the whole context resident
     assert_eq!(g.resident_pages_for(0), Ok(65_536));
-    assert_eq!(
-        QsaGeometry::new(MAX_CELLS).unwrap().resident_pages_for(0),
-        Ok(131_072)
-    );
+    assert_eq!(QsaGeometry::new(MAX_CELLS).unwrap().resident_pages_for(0), Ok(131_072));
     // a tiny context cannot be fully resident with fewer slots than the resolve block
-    assert_eq!(
-        QsaGeometry::new(1024).unwrap().resident_pages_for(0),
-        Err(GeometryError::Resident(0))
-    );
-    assert_eq!(
-        g.resident_pages_for(MAX_CELLS + 4),
-        Err(GeometryError::Resident(MAX_CELLS + 4))
-    );
+    assert_eq!(QsaGeometry::new(1024).unwrap().resident_pages_for(0), Err(GeometryError::Resident(0)));
+    assert_eq!(g.resident_pages_for(MAX_CELLS + 4), Err(GeometryError::Resident(MAX_CELLS + 4)));
     // production profile: 12 layers x (32768 cells x 1056 B) of VRAM KV
-    assert_eq!(
-        resident_runs(RESIDENT_PAGES).unwrap().iter().sum::<usize>(),
-        32_768 * KV_CELL_BYTES
-    );
+    assert_eq!(resident_runs(RESIDENT_PAGES).unwrap().iter().sum::<usize>(), 32_768 * KV_CELL_BYTES);
 }
 
 #[test]
@@ -81,10 +57,7 @@ fn production_profile_footprint() {
     // the smallest window frees 12 x 3072 pages x 4224 B of VRAM for expert slots
     let small = QsaGeometry::TRAINED.kv_stream_footprint(20_480).unwrap();
     assert_eq!(f.vram_bytes - small.vram_bytes, 12 * 3072 * (4224 + 20));
-    assert!(
-        f.to_string()
-            .starts_with("kv int8 context=262144 resident=32768 cells (8192 pages/layer)")
-    );
+    assert!(f.to_string().starts_with("kv int8 context=262144 resident=32768 cells (8192 pages/layer)"));
 }
 
 #[test]
@@ -100,19 +73,10 @@ fn charter_512k_scales_every_cell_linear_size_by_exactly_two() {
     let b = QsaGeometry::new(MAX_CELLS).unwrap();
     assert_eq!(b.pages(), 131_072);
     assert_eq!(b.page_table_bytes(), 524_288);
-    assert_eq!(
-        b.host_payload_bytes().unwrap(),
-        2 * a.host_payload_bytes().unwrap()
-    );
+    assert_eq!(b.host_payload_bytes().unwrap(), 2 * a.host_payload_bytes().unwrap());
     assert_eq!(b.mapped_host_bytes(), Ok(553_649_152));
-    assert_eq!(
-        b.stage_runs(),
-        Ok([268_435_456, 268_435_456, 8_388_608, 8_388_608])
-    );
-    assert_eq!(
-        b.stage_offsets(),
-        Ok([0, 268_435_456, 536_870_912, 545_259_520])
-    );
+    assert_eq!(b.stage_runs(), Ok([268_435_456, 268_435_456, 8_388_608, 8_388_608]));
+    assert_eq!(b.stage_offsets(), Ok([0, 268_435_456, 536_870_912, 545_259_520]));
     // staging pool: runs + table + status
     assert_eq!(b.stage_bytes(), Ok(2 * 276_824_064 + 524_288 + 4));
     // the resident runs do not grow, only the table does

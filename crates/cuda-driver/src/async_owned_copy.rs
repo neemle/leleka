@@ -87,10 +87,7 @@ impl Context<'_> {
                     return Err(Error::ContextMismatch);
                 }
                 if destination.bytes != source.len() {
-                    return Err(Error::ShapeMismatch {
-                        expected: destination.bytes,
-                        actual: source.len(),
-                    });
+                    return Err(Error::ShapeMismatch { expected: destination.bytes, actual: source.len() });
                 }
                 let handle = destination.handle.ok_or(Error::ContextPoisoned)?;
                 handle.validate_extent(destination.bytes)?;
@@ -171,14 +168,7 @@ impl<'ctx> PendingOwnedCopy<'ctx> {
         for i in 0..self.count {
             let (destination, source) = self.pairs[i].as_ref().expect("admitted whole pair");
             self.attempted = true;
-            api.copy(
-                destination
-                    .handle
-                    .expect("admitted live allocation")
-                    .qwen_address(),
-                source,
-                stream,
-            )?;
+            api.copy(destination.handle.expect("admitted live allocation").qwen_address(), source, stream)?;
         }
         api.record(self.event.expect("actual created event"), stream)?;
         self.recorded = true;
@@ -209,11 +199,7 @@ impl<'ctx> PendingOwnedCopy<'ctx> {
         };
         let api = self.api.as_ref().expect("private live ABI");
         let event = self.event.expect("actual recorded event");
-        let observed = if wait {
-            api.wait(event).map(|()| true)
-        } else {
-            api.query(event)
-        };
+        let observed = if wait { api.wait(event).map(|()| true) } else { api.query(event) };
         let observed = combine(observed, guard.finish());
         match observed {
             Ok(true) => {
@@ -247,10 +233,7 @@ impl<'ctx> PendingOwnedCopy<'ctx> {
         }
         self.cleanup_transport()?;
         let pairs = std::mem::replace(&mut self.pairs, std::array::from_fn(|_| None));
-        Ok(CompletedOwnedCopy {
-            pairs,
-            count: self.count,
-        })
+        Ok(CompletedOwnedCopy { pairs, count: self.count })
     }
     /// Cancellation/draining discards the unpublished destinations only after
     /// genuine completion; first failure is preserved with all cleanup attempts.

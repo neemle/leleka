@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl ConversationCheckpoint {
     pub fn bytes(&self) -> usize {
         let mut n = self.ids.capacity() * size_of::<i32>()
@@ -23,11 +22,7 @@ impl ConversationCheckpoint {
 
 impl ConversationKv {
     pub fn bytes(&self) -> usize {
-        self.k.bytes()
-            + self.v.bytes()
-            + self.k_scale.bytes()
-            + self.v_scale.bytes()
-            + self.pooled.bytes()
+        self.k.bytes() + self.v.bytes() + self.k_scale.bytes() + self.v_scale.bytes() + self.pooled.bytes()
     }
 
     pub fn buffers(&self) -> [&ConversationBuffer; 5] {
@@ -35,13 +30,7 @@ impl ConversationKv {
     }
 
     pub fn buffers_mut(&mut self) -> [&mut ConversationBuffer; 5] {
-        [
-            &mut self.k,
-            &mut self.v,
-            &mut self.k_scale,
-            &mut self.v_scale,
-            &mut self.pooled,
-        ]
+        [&mut self.k, &mut self.v, &mut self.k_scale, &mut self.v_scale, &mut self.pooled]
     }
 }
 
@@ -92,13 +81,7 @@ impl ParkedConversation for SavedConversation {
         &self.live.imgs
     }
     fn checkpoint_keys(&self) -> Vec<CheckpointKey<'_>> {
-        self.checkpoints
-            .iter()
-            .map(|c| CheckpointKey {
-                ids: &c.ids,
-                imgs: &c.imgs,
-            })
-            .collect()
+        self.checkpoints.iter().map(|c| CheckpointKey { ids: &c.ids, imgs: &c.imgs }).collect()
     }
     fn cvec(&self) -> bool {
         self.cvec
@@ -112,12 +95,7 @@ impl ParkedConversation for SavedConversation {
 /// The last prompt token always starts the next verify window, so a point at
 /// least as long as the prompt never matches. Images wholly inside the point
 /// must match one for one; images past it are irrelevant.
-pub fn prefix_len<T>(
-    ids: &[i32],
-    imgs: &[ConversationImageKey],
-    prompt: &[T],
-    images: &[ConversationImageKey],
-) -> i64
+pub fn prefix_len<T>(ids: &[i32], imgs: &[ConversationImageKey], prompt: &[T], images: &[ConversationImageKey]) -> i64
 where
     T: Copy,
     i64: From<T>,
@@ -125,10 +103,7 @@ where
     let n = ids.len();
     if n == 0
         || n >= prompt.len()
-        || !ids
-            .iter()
-            .zip(prompt)
-            .all(|(&id, &token)| <i64 as From<i32>>::from(id) == <i64 as From<T>>::from(token))
+        || !ids.iter().zip(prompt).all(|(&id, &token)| <i64 as From<i32>>::from(id) == <i64 as From<T>>::from(token))
     {
         return 0;
     }
@@ -153,11 +128,7 @@ where
 }
 
 /// [`prefix_len`] over a [`ConversationCheckpoint`] (`conversation_prefix`).
-pub fn conversation_prefix<T>(
-    checkpoint: &ConversationCheckpoint,
-    prompt: &[T],
-    images: &[ConversationImageKey],
-) -> i64
+pub fn conversation_prefix<T>(checkpoint: &ConversationCheckpoint, prompt: &[T], images: &[ConversationImageKey]) -> i64
 where
     T: Copy,
     i64: From<T>,

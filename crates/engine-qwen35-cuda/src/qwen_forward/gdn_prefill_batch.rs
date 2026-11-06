@@ -14,9 +14,7 @@ use super::super::session::chunk::GdnChunkMicro;
 use super::chunk_device::GdnChunkDevice;
 use super::chunk_producer::ChunkReady;
 use super::*;
-use leleka_cuda_driver::{
-    GDN_BATCH_EPSILON, GDN_BATCH_MAX_TOKENS, GdnGemm, GdnNativeFormat, GdnPrefillBatch,
-};
+use leleka_cuda_driver::{GDN_BATCH_EPSILON, GDN_BATCH_MAX_TOKENS, GdnGemm, GdnNativeFormat, GdnPrefillBatch};
 
 const MIXED: usize = 2560;
 const ALPHA_BETA: usize = 96;
@@ -86,10 +84,7 @@ mod tests {
         ] {
             assert_eq!(native_format(kind).unwrap(), format);
         }
-        assert!(matches!(
-            native_format(GdnMatrixKind::Bf16),
-            Err(Error::Unsupported(Stage::Gdn))
-        ));
+        assert!(matches!(native_format(GdnMatrixKind::Bf16), Err(Error::Unsupported(Stage::Gdn))));
     }
 
     #[test]
@@ -101,8 +96,15 @@ mod tests {
         // + ab 24,576 + gate/beta 2 x 12,288 + histories 2 x 122,880 + y16 786,432 + bo 655,360.
         assert_eq!(
             high,
-            655_360 + 2 * 327_680 + 2 * 2_621_440 + 2 * 1_572_864 + 24_576 + 2 * 12_288
-                + 2 * 122_880 + 786_432 + 655_360
+            655_360
+                + 2 * 327_680
+                + 2 * 2_621_440
+                + 2 * 1_572_864
+                + 24_576
+                + 2 * 12_288
+                + 2 * 122_880
+                + 786_432
+                + 655_360
         );
         assert!(batch_device_bytes(GDN_BATCH_MAX_TOKENS, Bf16Profile::HighPlusLow).is_ok());
     }
@@ -128,11 +130,11 @@ mod impl_gdnbatchresources;
 #[allow(unused_imports)]
 use impl_gdnbatchresources::admit_batch_bytes;
 #[allow(unused_imports)]
-use impl_gdnbatchresources::native_format;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use impl_gdnbatchresources::batch_device_bytes;
 #[allow(unused_imports)]
 use impl_gdnbatchresources::f32_bytes;
+#[allow(unused_imports)]
+use impl_gdnbatchresources::native_format;
 #[path = "gdn_prefill_batch/impl_buffers.rs"]
 mod impl_buffers;
 #[allow(unused_imports)]

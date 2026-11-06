@@ -3,17 +3,11 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'c> Experimental<'c> {
     /// Load (once) and return the cached program. Fails closed with `NotEnabled` / `Unpinned`.
     pub fn open(context: &'c Context<'c>, program: Program, opt_in: &OptIn) -> Result<Self> {
         let loaded = context.experimental_program(program, opt_in)?;
-        Ok(Self {
-            context,
-            program,
-            loaded,
-        })
+        Ok(Self { context, program, loaded })
     }
 
     /// The module is owned by the context and unloaded by `Context::close`.
@@ -29,13 +23,7 @@ impl<'c> Experimental<'c> {
     }
 
     pub(in super::super) fn call(&self, entry: usize) -> Call<'_, 'c> {
-        Call {
-            gpu: self,
-            entry,
-            args: Vec::new(),
-            kinds: Vec::new(),
-            admitted: Vec::new(),
-        }
+        Call { gpu: self, entry, args: Vec::new(), kinds: Vec::new(), admitted: Vec::new() }
     }
 
     /// Launch every entry in order and drain with exactly one synchronize.
@@ -47,38 +35,23 @@ impl<'c> Experimental<'c> {
         let guard = context.enter()?;
         let mut launch = Ok(());
         for l in &mut launches {
-            launch = context
-                .driver
-                .api
-                .launch_kar_levels(l.function, l.grid, l.block, &mut l.args);
+            launch = context.driver.api.launch_kar_levels(l.function, l.grid, l.block, &mut l.args);
             if launch.is_err() {
                 break;
             }
         }
-        context
-            .complete_launch(launch, launches, guard)
-            .map_err(Into::into)
+        context.complete_launch(launch, launches, guard).map_err(Into::into)
     }
 
     // ------------------------------------------------------------------------------------- FWHT-256
 
     /// `fwht256_cuda`: orthonormal Walsh-Hadamard transform of `rows` rows of 256 floats (scale 1/16; the
     /// transform is its own inverse). `src` and `dst` must not overlap.
-    pub fn fwht256(
-        &self,
-        src: &DeviceBuffer<'_>,
-        dst: &mut DeviceBuffer<'_>,
-        rows: u64,
-    ) -> Result<()> {
+    pub fn fwht256(&self, src: &DeviceBuffer<'_>, dst: &mut DeviceBuffer<'_>, rows: u64) -> Result<()> {
         self.expect(Program::KvQ4)?;
         let grid = experimental::fwht_grid(rows)?;
         let bytes = experimental::fwht_bytes(rows);
-        let launch = self
-            .call(FWHT256)
-            .ro(src, bytes)?
-            .rw(dst, bytes)?
-            .i64(i64_of(rows)?)
-            .finish(grid)?;
+        let launch = self.call(FWHT256).ro(src, bytes)?.rw(dst, bytes)?.i64(i64_of(rows)?).finish(grid)?;
         self.run(vec![launch])
     }
 
@@ -201,11 +174,7 @@ impl<'c> Experimental<'c> {
     pub fn q8_append_step(
         &self,
         p: &Paged,
-        keys: Option<(
-            &mut DeviceBuffer<'_>,
-            &mut DeviceBuffer<'_>,
-            &DeviceBuffer<'_>,
-        )>,
+        keys: Option<(&mut DeviceBuffer<'_>, &mut DeviceBuffer<'_>, &DeviceBuffer<'_>)>,
         v_q: &mut DeviceBuffer<'_>,
         v_scale: &mut DeviceBuffer<'_>,
         table: &DeviceBuffer<'_>,
@@ -221,18 +190,12 @@ impl<'c> Experimental<'c> {
         match keys {
             Some((k_q, k_scale, kcur)) => {
                 c = c.rw(k_q, codes)?.rw(v_q, codes)?.rw(k_scale, scales)?;
-                c = c
-                    .rw(v_scale, scales)?
-                    .ro(table, p.table_entries * 4)?
-                    .ro(step, STEP_BYTES)?;
+                c = c.rw(v_scale, scales)?.ro(table, p.table_entries * 4)?.ro(step, STEP_BYTES)?;
                 c = c.ro(kcur, cell)?;
             }
             None => {
                 c = c.null().rw(v_q, codes)?.null().rw(v_scale, scales)?;
-                c = c
-                    .ro(table, p.table_entries * 4)?
-                    .ro(step, STEP_BYTES)?
-                    .null();
+                c = c.ro(table, p.table_entries * 4)?.ro(step, STEP_BYTES)?.null();
             }
         }
         let launch = c

@@ -23,8 +23,7 @@ pub(super) fn admission<'asset>(
     asset.validate(request.operation)?;
     let layout = request.layout?;
     if buffers.len() != layout.count
-        || (request.operation.has_epsilon()
-            && (!request.epsilon.is_finite() || request.epsilon < 0.0))
+        || (request.operation.has_epsilon() && (!request.epsilon.is_finite() || request.epsilon < 0.0))
     {
         return Err(Error::InvalidQwenShape);
     }
@@ -43,10 +42,7 @@ pub(super) fn admission<'asset>(
     }
     Ok((asset, layout, handles))
 }
-pub(super) fn owned_mtp_scratch<'a, 'd>(
-    context: &'a Context<'d>,
-    sizes: [usize; 4],
-) -> Result<[DeviceBuffer<'a>; 4]> {
+pub(super) fn owned_mtp_scratch<'a, 'd>(context: &'a Context<'d>, sizes: [usize; 4]) -> Result<[DeviceBuffer<'a>; 4]> {
     let mut owners: [Option<DeviceBuffer<'a>>; 4] = std::array::from_fn(|_| None);
     for (i, size) in sizes.into_iter().enumerate() {
         match context.allocate(size) {

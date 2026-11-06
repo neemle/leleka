@@ -23,12 +23,7 @@ fn finite(bytes: &[u8], expected: usize) -> Result<()> {
     if bytes.len() != expected {
         return Err(Error::InvalidQwenShape);
     }
-    if bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .any(|w| u16::from_le_bytes(*w) & 0x7c00 == 0x7c00)
-    {
+    if bytes.as_chunks::<2>().0.iter().any(|w| u16::from_le_bytes(*w) & 0x7c00 == 0x7c00) {
         return Err(Error::InvalidQwenShape);
     }
     Ok(())
@@ -39,11 +34,7 @@ impl<'ctx> Context<'ctx> {
         if self.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        if self
-            .allocated_bytes()
-            .checked_add(2 * HALF_RING_BYTES)
-            .is_none_or(|n| n > self.budget_bytes())
-        {
+        if self.allocated_bytes().checked_add(2 * HALF_RING_BYTES).is_none_or(|n| n > self.budget_bytes()) {
             return Err(Error::BudgetExceeded);
         }
         let keys = self.allocate(HALF_RING_BYTES)?;
@@ -54,13 +45,7 @@ impl<'ctx> Context<'ctx> {
                 return Err(e);
             }
         };
-        Ok(MtpDenseKvRing {
-            context: self,
-            keys: Some(keys),
-            values: Some(values),
-            next_position: None,
-            failed: false,
-        })
+        Ok(MtpDenseKvRing { context: self, keys: Some(keys), values: Some(values), next_position: None, failed: false })
     }
 }
 impl MtpDenseKvRing<'_> {
@@ -74,11 +59,7 @@ impl MtpDenseKvRing<'_> {
         2 * HALF_RING_BYTES
     }
     fn live(&self) -> Result<()> {
-        if self.failed || self.context.is_poisoned() {
-            Err(Error::ContextPoisoned)
-        } else {
-            Ok(())
-        }
+        if self.failed || self.context.is_poisoned() { Err(Error::ContextPoisoned) } else { Ok(()) }
     }
     fn transport(&mut self, result: Result<()>) -> Result<()> {
         if result.is_err() {
@@ -136,12 +117,7 @@ impl MtpDenseKvRing<'_> {
         Ok(())
     }
     /// Opaque ownership selects the active span; no DeviceBuffer is fabricated.
-    pub fn attend(
-        &mut self,
-        query: &DeviceBuffer<'_>,
-        output: &mut DeviceBuffer<'_>,
-        position: u32,
-    ) -> Result<()> {
+    pub fn attend(&mut self, query: &DeviceBuffer<'_>, output: &mut DeviceBuffer<'_>, position: u32) -> Result<()> {
         self.live()?;
         let (_, start) = shape(position)?;
         if self.next_position != Some(position + 1) {
@@ -173,9 +149,7 @@ mod tests {
     use super::*;
     #[test]
     fn duplicated_window_chronological_span_boundaries() {
-        for p in [
-            0, 1, 63, 64, 32767, 32768, 32769, 65535, 170000, 190000, 262143,
-        ] {
+        for p in [0, 1, 63, 64, 32767, 32768, 32769, 65535, 170000, 190000, 262143] {
             let (width, start) = shape(p).unwrap();
             assert!(start + width <= 2 * WINDOW);
             let oldest = p as usize + 1 - width;
@@ -200,23 +174,19 @@ mod original_int8;
 pub use original_int8::MTP_ORIGINAL_WINDOW;
 pub(crate) use original_int8::session_assets_sealed;
 pub use original_int8::{
-    CompletedMtpAttention, CompletedMtpKvReplay, MtpInt8OwnerId, MtpInt8Snapshot, MtpOriginalInt8,
-    MtpOriginalMixed, MtpOriginalQuery, OriginalMtpSkippedPrefix,
+    CompletedMtpAttention, CompletedMtpKvReplay, MtpInt8OwnerId, MtpInt8Snapshot, MtpOriginalInt8, MtpOriginalMixed,
+    MtpOriginalQuery, OriginalMtpSkippedPrefix,
 };
 
 pub use original_int8::{
-    CompletedDraftKv, DraftKvFallback, DraftKvOutcome, DraftKvPolicy, OriginalMtpEmbedding,
-    OriginalMtpPrefill, OriginalMtpPrefillWeights,
+    CompletedDraftKv, DraftKvFallback, DraftKvOutcome, DraftKvPolicy, OriginalMtpEmbedding, OriginalMtpPrefill,
+    OriginalMtpPrefillWeights,
 };
 
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use original_int8::{
-    CompletedOriginalMtpDraft, OriginalMtpDraftProgram, OriginalMtpDrafter,
-    OriginalMtpForwardProgram, OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant,
-    OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix, OriginalMtpRetainedScalarWeights,
-    OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, OriginalMtpStepOutput,
+    CompletedOriginalMtpDraft, OriginalMtpDraftProgram, OriginalMtpDrafter, OriginalMtpForwardProgram,
+    OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpRetainedFullWeights,
+    OriginalMtpRetainedPrefix, OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill,
+    OriginalMtpStepOutput,
 };

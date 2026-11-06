@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Upstream 41cf05a0 `36381540` (`ngram/ple_reader_test.cpp` `prefetched_keys_are_reused`, issue #2622): `gather_batch` matched
 /// the prefetched tokens by position, so a prefetch of A..F gathered as D,E,F,A,B,C (or A gathered as A,A,A) read rows that were
 /// already in flight a second time. Here a ticket owns its rows and the row cache is keyed by row, so there is no position to
@@ -31,13 +30,23 @@ fn prefetched_keys_are_matched_by_row_never_by_position() {
         },
         Case { name: "subset", pre: (0..6).map(row).collect(), want: vec![row(4), row(1)], covered: true },
         Case { name: "duplicates", pre: vec![row(0)], want: vec![row(0), row(0), row(0)], covered: true },
-        Case { name: "duplicate prefetch", pre: vec![row(0), row(0), row(1)], want: vec![row(0), row(1)], covered: true },
+        Case {
+            name: "duplicate prefetch",
+            pre: vec![row(0), row(0), row(1)],
+            want: vec![row(0), row(1)],
+            covered: true,
+        },
         Case { name: "missing key", pre: vec![row(0), row(1)], want: vec![row(0), row(2)], covered: false },
         Case { name: "extra prefetch", pre: (0..3).map(row).collect(), want: vec![row(1)], covered: true },
         Case { name: "none", pre: vec![row(0)], want: vec![], covered: true },
         Case { name: "over the window", pre: vec![row(0), row(1)], want: seventeen.clone(), covered: false },
         Case { name: "window overflow", pre: seventeen, want: vec![row(16)], covered: true },
-        Case { name: "out of range among them", pre: vec![row(1), 9_999_999], want: vec![9_999_999, row(1)], covered: false },
+        Case {
+            name: "out of range among them",
+            pre: vec![row(1), 9_999_999],
+            want: vec![9_999_999, row(1)],
+            covered: false,
+        },
     ];
     for cache_rows in [0u64, 8192] {
         for io_threads in [Some(0usize), None, Some(3)] {
@@ -78,14 +87,22 @@ fn prefetched_keys_are_matched_by_row_never_by_position() {
                     reader.read_rows(&[r]).unwrap();
                 }
                 let before = reader.snapshot();
-                assert_eq!(reader.read_rows(&case.want).unwrap(), oracle(&src.bytes, &c, &case.want), "{tag}: after prefetch");
+                assert_eq!(
+                    reader.read_rows(&case.want).unwrap(),
+                    oracle(&src.bytes, &c, &case.want),
+                    "{tag}: after prefetch"
+                );
                 let after = reader.snapshot();
                 if cache_rows > 0 && case.covered {
                     assert_eq!(after.reads, before.reads, "{tag}: a prefetched row is read again");
                 }
                 // a batch never reads more pages than it has distinct rows
                 let distinct: std::collections::HashSet<_> = case.want.iter().collect();
-                assert!(after.reads - before.reads <= distinct.len() as u64, "{tag}: reads {}", after.reads - before.reads);
+                assert!(
+                    after.reads - before.reads <= distinct.len() as u64,
+                    "{tag}: reads {}",
+                    after.reads - before.reads
+                );
             }
         }
     }
@@ -97,10 +114,11 @@ fn after_a_failed_read_every_ticket_and_every_later_issue_returns_the_error_and_
         let reader = flaky_reader(threads, false);
         // tickets issued before the failure surfaces: one on the bad page, others behind it in the queue
         let bad = row_on_page(10);
-        let tickets: Vec<_> = [vec![row_on_page(1)], vec![bad], vec![row_on_page(2), row_on_page(3)], vec![row_on_page(4)]]
-            .iter()
-            .map(|rows| reader.issue(rows))
-            .collect();
+        let tickets: Vec<_> =
+            [vec![row_on_page(1)], vec![bad], vec![row_on_page(2), row_on_page(3)], vec![row_on_page(4)]]
+                .iter()
+                .map(|rows| reader.issue(rows))
+                .collect();
         let r = Arc::clone(&reader);
         let results = within("collect after a failed read", move || {
             let results: Vec<_> = tickets.into_iter().map(|t| r.collect(t)).collect();

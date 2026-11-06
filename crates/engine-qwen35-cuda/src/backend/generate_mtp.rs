@@ -30,9 +30,7 @@ pub(super) fn generate_mtp_resume<C: Clock>(
             (old.decoder, Some(old.product), reused, old.tokens)
         }
         None => (
-            if run.execution
-                == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr
-            {
+            if run.execution == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr {
                 MtpDecoder::new_kv_prefill(run.binding, run.session, prompt)
             } else {
                 MtpDecoder::new(run.binding)
@@ -63,30 +61,20 @@ pub(super) fn generate_mtp_resume<C: Clock>(
             return Err(GenerationFailure::Cancelled);
         }
         let next = TokenId::new(u64::from(next), vocabulary).map_err(|e| run.mtp_error(e))?;
-        decoder
-            .warm_retained(run.binding, run.session, product, next, run.moe_cache)
-            .map_err(|e| run.mtp_error(e))?;
+        decoder.warm_retained(run.binding, run.session, product, next, run.moe_cache).map_err(|e| run.mtp_error(e))?;
     }
     // Each tile preserves the genuine last-known-next edge. A final tile
     // obtains its actual head product; no intermediate greedy IDs are minted.
-    #[cfg(all(
-        any(target_os = "linux", target_os = "windows"),
-        target_arch = "x86_64"
-    ))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let adaptive_prefill = run.moe_cache.uses_strata_adaptive_experts();
-    #[cfg(not(all(
-        any(target_os = "linux", target_os = "windows"),
-        target_arch = "x86_64"
-    )))]
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     let adaptive_prefill = false;
     let mut position = reused;
     while position < prompt.len() {
         if run.clock.since(start) > GENERATION_TIMEOUT {
             return Err(unavailable("generation deadline exceeded").into());
         }
-        let mut end = position
-            .saturating_add(run.prefill_tile_cap())
-            .min(prompt.len());
+        let mut end = position.saturating_add(run.prefill_tile_cap()).min(prompt.len());
         // Keep the last known-next edge and final head in one joint tile.
         // A completed fresh KV warmer cannot admit a second final tile.
         if adaptive_prefill && prompt.len() - end == 1 && end - position > 1 {
@@ -108,12 +96,8 @@ pub(super) fn generate_mtp_resume<C: Clock>(
         position = end;
     }
     let mut product = latest.ok_or_else(|| invalid("empty MTP prompt"))?;
-    if reused == 0
-        && run.execution == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr
-    {
-        decoder
-            .finish_kv_prefill(run.binding, run.session, &product, &committed)
-            .map_err(|e| run.mtp_error(e))?;
+    if reused == 0 && run.execution == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr {
+        decoder.finish_kv_prefill(run.binding, run.session, &product, &committed).map_err(|e| run.mtp_error(e))?;
     }
     run.observe(|r| r.prefilled());
     let mut utf8 = Utf8Pending::default();
@@ -128,9 +112,7 @@ pub(super) fn generate_mtp_resume<C: Clock>(
         if count == u64::from(max) {
             break FinishReason::Length;
         }
-        let authoritative = product
-            .predicted(run.session)
-            .map_err(|e| run.mtp_error(e))?;
+        let authoritative = product.predicted(run.session).map_err(|e| run.mtp_error(e))?;
         if authoritative == eos {
             run.observe(|r| r.token(eos.get()));
             count += 1;
@@ -152,13 +134,9 @@ pub(super) fn generate_mtp_resume<C: Clock>(
         }
         // Bound the target advances by the operator's context, independently
         // of the verified model's larger Position dimension.
-        let position = prompt
-            .len()
-            .checked_add(count as usize)
-            .ok_or_else(|| exhausted("MTP context exhausted"))?;
+        let position = prompt.len().checked_add(count as usize).ok_or_else(|| exhausted("MTP context exhausted"))?;
         let _ = native_position(run.binding.input_constants(), run.context_tokens, position)?;
-        let remaining =
-            (max as usize - count as usize - 1).min(run.context_tokens as usize - position);
+        let remaining = (max as usize - count as usize - 1).min(run.context_tokens as usize - position);
         let spec = MtpWindowSpec::new(4, remaining, Some(eos)).map_err(|e| run.mtp_error(e))?;
         let cancel = run.cancel;
         let shared = run.shared;
@@ -215,10 +193,8 @@ pub(super) fn generate_mtp_resume<C: Clock>(
         for token in tokens {
             run.observe(|r| r.token(token.get()));
             committed.push(token.get());
-            let bytes = run
-                .tokenizer
-                .decode_bytes(&[token.get()])
-                .map_err(|_| unavailable("MTP token decoding failed"))?;
+            let bytes =
+                run.tokenizer.decode_bytes(&[token.get()]).map_err(|_| unavailable("MTP token decoding failed"))?;
             if let Some(text) = utf8.push(&bytes)? {
                 run.emit(GenerationEvent::TextDelta { text })?;
             }
@@ -239,23 +215,13 @@ pub(super) fn generate_mtp_resume<C: Clock>(
     } else {
         utf8.finish()?;
     }
-    let usage = Usage {
-        input_tokens: prompt.len() as u64,
-        output_tokens: count,
-        reused_input_tokens: reused as u64,
-    };
+    let usage = Usage { input_tokens: prompt.len() as u64, output_tokens: count, reused_input_tokens: reused as u64 };
     run.emit(GenerationEvent::Usage(usage.clone()))?;
-    decoder
-        .validate_resume(run.binding, run.session, &product, &committed)
-        .map_err(|e| run.mtp_error(e))?;
+    decoder.validate_resume(run.binding, run.session, &product, &committed).map_err(|e| run.mtp_error(e))?;
     if run.cancelled() {
         return Err(GenerationFailure::Cancelled);
     }
     run.observe(|r| r.decoded());
-    *publish = Some(MtpContinuation {
-        decoder,
-        product,
-        tokens: committed,
-    });
+    *publish = Some(MtpContinuation { decoder, product, tokens: committed });
     Ok((reason, usage))
 }

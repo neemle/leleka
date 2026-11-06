@@ -58,7 +58,9 @@ fn the_selection_based_ranking_picks_the_reference_swaps_in_the_same_order() {
     };
     for case in 0..40 {
         let skew = 1 + case % 7;
-        let usage: Vec<f32> = (0..LAYERS * EXPERTS).map(|_| ((next() % 11) as f32 / skew as f32).floor() + if next() % 5 == 0 { 0.5 } else { 0.0 }).collect();
+        let usage: Vec<f32> = (0..LAYERS * EXPERTS)
+            .map(|_| ((next() % 11) as f32 / skew as f32).floor() + if next() % 5 == 0 { 0.5 } else { 0.0 })
+            .collect();
         let resident_bits: Vec<bool> = (0..LAYERS * EXPERTS).map(|_| next() % (2 + (case % 4) as u64) != 0).collect();
         let resident = |l: usize, e: usize| resident_bits[l * EXPERTS + e];
         for max_swaps in [1usize, 5, 96, 4096] {
@@ -66,7 +68,11 @@ fn the_selection_based_ranking_picks_the_reference_swaps_in_the_same_order() {
             let slow = choose_swaps_reference(&usage, resident, max_swaps);
             assert_eq!(fast.len(), slow.len(), "case {case} max {max_swaps}");
             for (a, b) in fast.iter().zip(&slow) {
-                assert_eq!((a.layer, a.incoming, a.outgoing, a.gain.to_bits()), (b.layer, b.incoming, b.outgoing, b.gain.to_bits()), "case {case} max {max_swaps}");
+                assert_eq!(
+                    (a.layer, a.incoming, a.outgoing, a.gain.to_bits()),
+                    (b.layer, b.incoming, b.outgoing, b.gain.to_bits()),
+                    "case {case} max {max_swaps}"
+                );
             }
         }
     }
@@ -82,7 +88,8 @@ fn choose_swaps_timing() {
         x ^= x << 17;
         x
     };
-    let usage: Vec<f32> = (0..LAYERS * EXPERTS).map(|_| if next() % 6 == 0 { (next() % 9) as f32 } else { 0.0 }).collect();
+    let usage: Vec<f32> =
+        (0..LAYERS * EXPERTS).map(|_| if next() % 6 == 0 { (next() % 9) as f32 } else { 0.0 }).collect();
     let resident_bits: Vec<bool> = (0..LAYERS * EXPERTS).map(|_| next() % 100 < 46).collect();
     let resident = |l: usize, e: usize| resident_bits[l * EXPERTS + e];
     let time = |f: &dyn Fn() -> usize| {
@@ -190,7 +197,10 @@ fn the_tail_skip_drops_missed_experts_every_token_routes_at_or_below_the_rank() 
     // 30: best rank min(7, 9) = 7 -> skipped (entries 7 and 19); 31: rank 8 -> skipped (entry 8); 15: rank 7 -> skipped (entry 17);
     // 12: best rank min(6, 8) = 6 < 7 -> kept in both rows (entries 6 and 18)
     assert_eq!(on.skipped_experts, 3);
-    assert_eq!(on.kinds.iter().enumerate().filter(|&(_, &k)| k == -2).map(|(i, _)| i).collect::<Vec<_>>(), vec![7, 8, 17, 19]);
+    assert_eq!(
+        on.kinds.iter().enumerate().filter(|&(_, &k)| k == -2).map(|(i, _)| i).collect::<Vec<_>>(),
+        vec![7, 8, 17, 19]
+    );
     assert_eq!((on.kinds[6], on.kinds[18]), (-1, -1));
     assert_eq!(on.kinds[9], 0, "a resident expert is never skipped");
     // everything else is exactly what the skip-off split produced

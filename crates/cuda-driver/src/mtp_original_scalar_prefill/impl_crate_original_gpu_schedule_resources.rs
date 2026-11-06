@@ -14,12 +14,7 @@ impl OriginalGraphResources for GraphResources<'_> {
         for b in [&self.scratch, &self.records, &self.status] {
             checked(c, b, b.bytes)?;
         }
-        if self
-            .mapped
-            .try_borrow()
-            .map_err(|_| Error::InvalidQwenShape)?
-            .is_none()
-        {
+        if self.mapped.try_borrow().map_err(|_| Error::InvalidQwenShape)?.is_none() {
             return Err(Error::ContextPoisoned);
         }
         Ok(())
@@ -54,11 +49,7 @@ impl Scratch {
             offsets[i] = bytes;
             bytes = bytes.checked_add(aligned(n)?).ok_or(Error::InvalidSize)?;
         }
-        Ok(Self {
-            sizes,
-            offsets,
-            bytes,
-        })
+        Ok(Self { sizes, offsets, bytes })
     }
 }
 impl<'ctx> Context<'ctx> {

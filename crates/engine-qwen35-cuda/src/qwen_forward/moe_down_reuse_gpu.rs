@@ -15,46 +15,29 @@ fn retained_down_pack_scale_combine_matches_old_uploads_and_fences_abort() {
     let route: [f32; K] = std::array::from_fn(|i| if i < 6 { 0.125 } else { 0.0625 });
     for zero in [false, true] {
         let hidden: Vec<f32> = (0..640)
-            .map(|i| {
-                if zero {
-                    if i % 2 == 0 { -0. } else { 0. }
-                } else {
-                    ((i % 17) as f32 - 8.) / 64.
-                }
-            })
+            .map(|i| if zero { if i % 2 == 0 { -0. } else { 0. } } else { ((i % 17) as f32 - 8.) / 64. })
             .collect();
         let input: Vec<f32> = (0..N)
-            .map(|i| {
-                if zero {
-                    if i % 2 == 0 { -0. } else { 0. }
-                } else {
-                    ((i % 13) as f32 - 6.) / 128.
-                }
-            })
+            .map(|i| if zero { if i % 2 == 0 { -0. } else { 0. } } else { ((i % 13) as f32 - 6.) / 128. })
             .collect();
         let scalar_bytes = scalar_weights();
         // Independent genuine old path FIRST, complete host concatenation.
-        let expected_parts: Vec<f32> = (0..K)
-            .flat_map(|i| original_down(&ctx, &hidden, i).into_vec())
-            .collect();
+        let expected_parts: Vec<f32> = (0..K).flat_map(|i| original_down(&ctx, &hidden, i).into_vec()).collect();
         let expected_shared = original_down(&ctx, &hidden, K);
         let scalar_input = upload_f32(&ctx, &input).unwrap();
         let scalar_matrix = upload_bytes(&ctx, &scalar_bytes).unwrap();
         let mut scalar = ctx.allocate(4).unwrap();
-        ctx.moe_shared_scalar_f32_bf16(&scalar_input, &scalar_matrix, &mut scalar)
-            .unwrap();
+        ctx.moe_shared_scalar_f32_bf16(&scalar_input, &scalar_matrix, &mut scalar).unwrap();
         let expected_scalar = download_f32(&scalar, 1).unwrap();
         assert!((0.0..=1.0).contains(&expected_scalar[0]));
         let old_shared = upload_f32(&ctx, &expected_shared).unwrap();
         let mut old_scaled = ctx.allocate(N * 4).unwrap();
-        ctx.moe_shared_scale_f32(&old_shared, &scalar, &mut old_scaled)
-            .unwrap();
+        ctx.moe_shared_scale_f32(&old_shared, &scalar, &mut old_scaled).unwrap();
         let expected_scaled = download_f32(&old_scaled, N).unwrap();
         let old_parts = upload_f32(&ctx, &expected_parts).unwrap();
         let weights = upload_f32(&ctx, &route).unwrap();
         let mut old_output = ctx.allocate(N * 4).unwrap();
-        ctx.moe_combine_f64(&old_parts, &weights, &old_scaled, &mut old_output)
-            .unwrap();
+        ctx.moe_combine_f64(&old_parts, &weights, &old_scaled, &mut old_output).unwrap();
         let expected_out = download_f32(&old_output, N).unwrap();
         old_output.release().unwrap();
         old_parts.release().unwrap();
@@ -70,92 +53,43 @@ fn retained_down_pack_scale_combine_matches_old_uploads_and_fences_abort() {
             parts.pack(&scope, down).unwrap();
             assert_eq!(parts.next, slot + 1);
         }
-        exact(
-            &download_f32(parts.output.buffer().unwrap(), K * N).unwrap(),
-            &expected_parts,
-        );
+        exact(&download_f32(parts.output.buffer().unwrap(), K * N).unwrap(), &expected_parts);
         let shared = retained(&scope, &x, DownSelection::Shared, K);
         exact(shared.values(), &expected_shared);
         let scalar = scope.shared_scalar(&scalar_input, &scalar_matrix).unwrap();
-        exact(
-            &download_f32(scalar.output.buffer().unwrap(), 1).unwrap(),
-            &expected_scalar,
-        );
+        exact(&download_f32(scalar.output.buffer().unwrap(), 1).unwrap(), &expected_scalar);
         let scaled = shared.scale(&scope, &scalar).unwrap();
-        exact(
-            &download_f32(scaled.output.buffer().unwrap(), N).unwrap(),
-            &expected_scaled,
-        );
-        exact(
-            &parts.combine(&scope, &weights, &scaled).unwrap(),
-            &expected_out,
-        );
+        exact(&download_f32(scaled.output.buffer().unwrap(), N).unwrap(), &expected_scaled);
+        exact(&parts.combine(&scope, &weights, &scaled).unwrap(), &expected_out);
         if !zero {
             let wrong = DownScope::new(&ctx, failed.clone());
-            refused(
-                parts.combine(&wrong, &weights, &scaled),
-                Error::IdentityMismatch,
-                &refusals,
-            );
+            refused(parts.combine(&wrong, &weights, &scaled), Error::IdentityMismatch, &refusals);
             let malformed = upload_bytes(&ctx, &[0; 4]).unwrap();
             let charge = ctx.allocated_bytes();
-            refused(
-                parts.combine(&scope, &malformed, &scaled),
-                Error::InvalidDimension,
-                &refusals,
-            );
+            refused(parts.combine(&scope, &malformed, &scaled), Error::InvalidDimension, &refusals);
             assert_eq!(ctx.allocated_bytes(), charge);
             malformed.release().unwrap();
             let mut bad_route = route;
             bad_route[K - 1] = f32::NAN;
-            let bad = upload_bytes(
-                &ctx,
-                &bad_route
-                    .iter()
-                    .flat_map(|v| v.to_le_bytes())
-                    .collect::<Vec<_>>(),
-            )
-            .unwrap();
+            let bad = upload_bytes(&ctx, &bad_route.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>()).unwrap();
             let charge = ctx.allocated_bytes();
-            refused(
-                parts.combine(&scope, &bad, &scaled),
-                Error::NonFinite,
-                &refusals,
-            );
+            refused(parts.combine(&scope, &bad, &scaled), Error::NonFinite, &refusals);
             assert_eq!(ctx.allocated_bytes(), charge);
             bad.release().unwrap();
             assert!(!failed.get());
         }
         let mut unchanged = vec![0; hidden.len() * 4];
         x.copy_to(&mut unchanged).unwrap();
-        assert_eq!(
-            unchanged,
-            hidden
-                .iter()
-                .flat_map(|v| v.to_le_bytes())
-                .collect::<Vec<_>>()
-        );
+        assert_eq!(unchanged, hidden.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
         let mut unchanged = vec![0; scalar_bytes.len()];
         scalar_matrix.copy_to(&mut unchanged).unwrap();
         assert_eq!(unchanged, scalar_bytes);
         let mut unchanged = vec![0; input.len() * 4];
         scalar_input.copy_to(&mut unchanged).unwrap();
-        assert_eq!(
-            unchanged,
-            input
-                .iter()
-                .flat_map(|v| v.to_le_bytes())
-                .collect::<Vec<_>>()
-        );
+        assert_eq!(unchanged, input.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
         let mut unchanged = vec![0; K * 4];
         weights.copy_to(&mut unchanged).unwrap();
-        assert_eq!(
-            unchanged,
-            route
-                .iter()
-                .flat_map(|v| v.to_le_bytes())
-                .collect::<Vec<_>>()
-        );
+        assert_eq!(unchanged, route.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
         x.release().unwrap();
         parts.close().unwrap();
         scaled.close().unwrap();
@@ -175,46 +109,22 @@ fn retained_down_pack_scale_combine_matches_old_uploads_and_fences_abort() {
     let rival_scalar = rival.shared_scalar(&input, &matrix).unwrap();
     let mut parts = PackedDown::new(&scope).unwrap();
     let charge = ctx.allocated_bytes();
-    refused(
-        parts.pack(&scope, retained(&scope, &x, DownSelection::Routed(1), 1)),
-        Error::IdentityMismatch,
-        &refusals,
-    );
-    refused(
-        parts.pack(&scope, retained(&scope, &x, DownSelection::Shared, K)),
-        Error::IdentityMismatch,
-        &refusals,
-    );
-    refused(
-        parts.pack(&scope, retained(&rival, &x, DownSelection::Routed(0), 0)),
-        Error::IdentityMismatch,
-        &refusals,
-    );
+    refused(parts.pack(&scope, retained(&scope, &x, DownSelection::Routed(1), 1)), Error::IdentityMismatch, &refusals);
+    refused(parts.pack(&scope, retained(&scope, &x, DownSelection::Shared, K)), Error::IdentityMismatch, &refusals);
+    refused(parts.pack(&scope, retained(&rival, &x, DownSelection::Routed(0), 0)), Error::IdentityMismatch, &refusals);
     assert_eq!(parts.next, 0);
     assert_eq!(ctx.allocated_bytes(), charge);
-    parts
-        .pack(&scope, retained(&scope, &x, DownSelection::Routed(0), 0))
-        .unwrap();
-    refused(
-        parts.pack(&scope, retained(&scope, &x, DownSelection::Routed(0), 0)),
-        Error::IdentityMismatch,
-        &refusals,
-    );
+    parts.pack(&scope, retained(&scope, &x, DownSelection::Routed(0), 0)).unwrap();
+    refused(parts.pack(&scope, retained(&scope, &x, DownSelection::Routed(0), 0)), Error::IdentityMismatch, &refusals);
     assert_eq!(parts.next, 1);
     refused(
         retained(&scope, &x, DownSelection::Shared, K).scale(&scope, &rival_scalar),
         Error::IdentityMismatch,
         &refusals,
     );
-    let scaled = retained(&scope, &x, DownSelection::Shared, K)
-        .scale(&scope, &scalar)
-        .unwrap();
+    let scaled = retained(&scope, &x, DownSelection::Shared, K).scale(&scope, &scalar).unwrap();
     let weights = upload_f32(&ctx, &route).unwrap();
-    refused(
-        parts.combine(&scope, &weights, &scaled),
-        Error::IdentityMismatch,
-        &refusals,
-    );
+    refused(parts.combine(&scope, &weights, &scaled), Error::IdentityMismatch, &refusals);
     let called = Cell::new(false);
     refused(
         scope.project(DownSelection::Routed(K), |_| {
@@ -228,17 +138,11 @@ fn retained_down_pack_scale_combine_matches_old_uploads_and_fences_abort() {
     let malformed = upload_bytes(&ctx, &[0; 2]).unwrap();
     let charge = ctx.allocated_bytes();
     refused(
-        scope.project(DownSelection::Routed(1), |out| {
-            project(&ctx, &malformed, &x, out)
-        }),
+        scope.project(DownSelection::Routed(1), |out| project(&ctx, &malformed, &x, out)),
         Error::InvalidDimension,
         &refusals,
     );
-    refused(
-        scope.shared_scalar(&input, &malformed),
-        Error::InvalidDimension,
-        &refusals,
-    );
+    refused(scope.shared_scalar(&input, &malformed), Error::InvalidDimension, &refusals);
     assert_eq!(ctx.allocated_bytes(), charge);
     malformed.release().unwrap();
     let mut bad_down = down_weights(1);
@@ -246,11 +150,7 @@ fn retained_down_pack_scale_combine_matches_old_uploads_and_fences_abort() {
     bad_down[end - 34..end - 32].copy_from_slice(&0x7c00u16.to_le_bytes());
     let bad = upload_bytes(&ctx, &bad_down).unwrap();
     let charge = ctx.allocated_bytes();
-    refused(
-        scope.project(DownSelection::Routed(1), |out| project(&ctx, &bad, &x, out)),
-        Error::NonFinite,
-        &refusals,
-    );
+    refused(scope.project(DownSelection::Routed(1), |out| project(&ctx, &bad, &x, out)), Error::NonFinite, &refusals);
     assert_eq!(ctx.allocated_bytes(), charge);
     bad.release().unwrap();
     // Actual scalar kernel refuses malformed raw operands and finite F32_MAX
@@ -258,17 +158,9 @@ fn retained_down_pack_scale_combine_matches_old_uploads_and_fences_abort() {
     for value in [f32::NAN, f32::INFINITY, f32::MAX] {
         let mut raw = vec![0.125; N];
         raw[N - 1] = value;
-        let bad = upload_bytes(
-            &ctx,
-            &raw.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>(),
-        )
-        .unwrap();
+        let bad = upload_bytes(&ctx, &raw.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>()).unwrap();
         let charge = ctx.allocated_bytes();
-        refused(
-            scope.shared_scalar(&bad, &matrix),
-            Error::NonFinite,
-            &refusals,
-        );
+        refused(scope.shared_scalar(&bad, &matrix), Error::NonFinite, &refusals);
         assert_eq!(ctx.allocated_bytes(), charge);
         bad.release().unwrap();
     }
@@ -277,10 +169,7 @@ fn retained_down_pack_scale_combine_matches_old_uploads_and_fences_abort() {
     let foreign_x = upload_f32(&foreign, &[0.125; 640]).unwrap();
     let charge = ctx.allocated_bytes();
     refused(
-        parts.pack(
-            &scope,
-            retained(&foreign_scope, &foreign_x, DownSelection::Routed(1), 1),
-        ),
+        parts.pack(&scope, retained(&foreign_scope, &foreign_x, DownSelection::Routed(1), 1)),
         Error::IdentityMismatch,
         &refusals,
     );
@@ -300,16 +189,8 @@ fn retained_down_pack_scale_combine_matches_old_uploads_and_fences_abort() {
     failed.set(true); // Explicit shared policy only; never clear it.
     refused(PackedDown::new(&scope), Error::CudaExecution, &refusals);
     refused(scope.upload(&[0.]), Error::CudaExecution, &refusals);
-    refused(
-        partial.pack(&scope, pending),
-        Error::CudaExecution,
-        &refusals,
-    );
-    refused(
-        partial.combine(&scope, &weights, &scaled),
-        Error::CudaExecution,
-        &refusals,
-    );
+    refused(partial.pack(&scope, pending), Error::CudaExecution, &refusals);
+    refused(partial.combine(&scope, &weights, &scaled), Error::CudaExecution, &refusals);
     assert_eq!(partial.close(), Err(Error::CudaExecution));
     assert_eq!(scalar.close(), Err(Error::CudaExecution));
     assert_eq!(rival_scalar.close(), Err(Error::CudaExecution));
@@ -335,16 +216,16 @@ fn retained_down_pack_scale_combine_matches_old_uploads_and_fences_abort() {
 #[path = "moe_down_reuse_gpu/exact_fn.rs"]
 mod exact_fn;
 #[allow(unused_imports)]
-use exact_fn::exact;
-#[allow(unused_imports)]
 use exact_fn::down_weights;
 #[allow(unused_imports)]
-use exact_fn::scalar_weights;
-#[allow(unused_imports)]
-use exact_fn::project;
+use exact_fn::exact;
 #[allow(unused_imports)]
 use exact_fn::original_down;
 #[allow(unused_imports)]
-use exact_fn::retained;
+use exact_fn::project;
 #[allow(unused_imports)]
 use exact_fn::refused;
+#[allow(unused_imports)]
+use exact_fn::retained;
+#[allow(unused_imports)]
+use exact_fn::scalar_weights;

@@ -91,16 +91,7 @@ impl OriginalMtpFullPolicy {
         {
             return Err(Error::UnsupportedQwenOperation);
         }
-        if [
-            k.theta_scale,
-            k.freq_scale,
-            k.corr_low,
-            k.corr_high,
-            k.ext_factor,
-            k.mscale,
-        ]
-        .iter()
-        .any(|v| !v.is_finite())
+        if [k.theta_scale, k.freq_scale, k.corr_low, k.corr_high, k.ext_factor, k.mscale].iter().any(|v| !v.is_finite())
             || k.theta_scale <= 0.0
             || k.freq_scale <= 0.0
             || k.mscale <= 0.0
@@ -128,7 +119,18 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         direct_window: bool,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
         self.launch_inner(
-            ring, prior, window, selection, a, max_drafts, min_p, policy, coupled, first_rows, direct_window, None,
+            ring,
+            prior,
+            window,
+            selection,
+            a,
+            max_drafts,
+            min_p,
+            policy,
+            coupled,
+            first_rows,
+            direct_window,
+            None,
         )?;
         self.finish_inner(ring, prior, policy)
     }
@@ -182,9 +184,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         policy: &OriginalMtpFullPolicy,
         coupled: Option<(SamplerParams, &[i32; 4096])>,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
-        self.draft_inner(
-            ring, prior, window, selection, a, max_drafts, min_p, policy, coupled, None, true,
-        )
+        self.draft_inner(ring, prior, window, selection, a, max_drafts, min_p, policy, coupled, None, true)
     }
 }
 
@@ -202,18 +202,6 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         policy: &OriginalMtpFullPolicy,
         coupled: Option<(SamplerParams, &[i32; 4096])>,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
-        self.draft_inner(
-            ring,
-            prior,
-            window,
-            selection,
-            0,
-            max_drafts,
-            min_p,
-            policy,
-            coupled,
-            Some(rows),
-            true,
-        )
+        self.draft_inner(ring, prior, window, selection, 0, max_drafts, min_p, policy, coupled, Some(rows), true)
     }
 }

@@ -190,11 +190,16 @@ mod tests {
         let s = schedule(2, 3);
         let text: Vec<String> = s
             .iter()
-            .map(|x| format!("{}{}{}", if x.phase == Phase::Pre { "pre" } else { "post" }, x.layer, ['A', 'B'][x.group]))
+            .map(|x| {
+                format!("{}{}{}", if x.phase == Phase::Pre { "pre" } else { "post" }, x.layer, ['A', 'B'][x.group])
+            })
             .collect();
         assert_eq!(
             text,
-            ["pre0A", "pre0B", "post0A", "pre1A", "post0B", "pre1B", "post1A", "pre2A", "post1B", "pre2B", "post2A", "post2B"]
+            [
+                "pre0A", "pre0B", "post0A", "pre1A", "post0B", "pre1B", "post1A", "pre2A", "post1B", "pre2B", "post2A",
+                "post2B"
+            ]
         );
         // B's mixer of layer l never precedes A's mixer of the same layer, and no group's post
         // precedes its own pre
@@ -295,7 +300,8 @@ mod tests {
                 assert!(at(Phase::Pre, l, 1) < at(Phase::Post, l, 0));
             }
             // each pre rings once, in the order the host serves
-            let rings: Vec<u32> = s.iter().filter(|x| x.phase == Phase::Pre).map(|x| ring(x.layer, 2, x.group)).collect();
+            let rings: Vec<u32> =
+                s.iter().filter(|x| x.phase == Phase::Pre).map(|x| ring(x.layer, 2, x.group)).collect();
             assert_eq!(rings, (1..=2 * layers as u32).collect::<Vec<_>>());
         }
     }

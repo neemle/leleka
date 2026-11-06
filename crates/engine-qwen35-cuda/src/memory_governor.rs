@@ -5,12 +5,13 @@
 //! The decisions live in `leleka-memory` (pure, tested on fixtures); this file only gathers the facts and applies the answers.
 //! See `docs/memory-safety.md`.
 
+use crate::settings::{EnvSource, Settings};
 use leleka_backend_api::BackendError;
 use leleka_memory::ledger::{DeviceSample, OpenStage};
 use leleka_memory::{
-    CacheWish, Entry, FixedItem, Governor, GovernorConfig, HostFacts, KarForm, PlanInput, RealProc, SamplerGuard, Space, VramFacts, When,
+    CacheWish, Entry, FixedItem, Governor, GovernorConfig, HostFacts, KarForm, PlanInput, RealProc, SamplerGuard,
+    Space, VramFacts, When,
 };
-use crate::settings::{EnvSource, Settings};
 use std::sync::Mutex;
 
 /// Bytes of a conversation checkpoint (the GDN/PLE images, the draft ring and the index tails): 118 MB measured by the
@@ -65,8 +66,11 @@ pub(crate) fn install(laptop: bool, settings: &Settings) -> Result<&'static Gove
     }
     let facts = HostFacts::probe(&RealProc);
     let total = facts.effective_total().unwrap_or(0);
-    let cfg = GovernorConfig::from_env(total, laptop, &|k| settings.env().get(k))
-        .map_err(|e| BackendError { code: leleka_backend_api::ErrorCode::InvalidRequest, message: e, retryable: false })?;
+    let cfg = GovernorConfig::from_env(total, laptop, &|k| settings.env().get(k)).map_err(|e| BackendError {
+        code: leleka_backend_api::ErrorCode::InvalidRequest,
+        message: e,
+        retryable: false,
+    })?;
     let g = Governor::real(cfg).install();
     let mut sampler = SAMPLER.lock().unwrap_or_else(|p| p.into_inner());
     if sampler.is_none() {
@@ -93,15 +97,25 @@ pub(crate) fn startup(args: &StartArgs, settings: &Settings) -> Result<&'static 
         let total = g.probe().effective_total().unwrap_or(0);
         // `LELEKA_MAPPED_WORKING_SET_GIB`: the hot part the plan should expect to stay resident when the desktop competes for RAM (the workstation
         // preset on Windows sets it; the OS still decides what is really resident, this is the accounting of the start check and the cache budgets).
-        let reserve = settings
-            .serve
-            .mapped_working_set_gib
-            .map_or_else(|| mapped_working_set(total, RESIDENT_BANK_BYTES), |gib| ((gib * (1u64 << 30) as f64) as u64).min(RESIDENT_BANK_BYTES));
+        let reserve = settings.serve.mapped_working_set_gib.map_or_else(
+            || mapped_working_set(total, RESIDENT_BANK_BYTES),
+            |gib| ((gib * (1u64 << 30) as f64) as u64).min(RESIDENT_BANK_BYTES),
+        );
         MAPPED_WORKING_SET.store(reserve, std::sync::atomic::Ordering::Release);
-        fixed.push(FixedItem::new("expert_bank_working_set", reserve, Space::HostMapped, "min(MemTotal / 2, bank): the hot part of the file-mapped bank, reclaimable but constantly touched"));
+        fixed.push(FixedItem::new(
+            "expert_bank_working_set",
+            reserve,
+            Space::HostMapped,
+            "min(MemTotal / 2, bank): the hot part of the file-mapped bank, reclaimable but constantly touched",
+        ));
     } else {
         MAPPED_WORKING_SET.store(0, std::sync::atomic::Ordering::Release);
-        fixed.push(FixedItem::new("expert_bank_resident", RESIDENT_BANK_BYTES, Space::HostPinned, "routed experts of shard 0 as a RAM copy (--expert-source resident)"));
+        fixed.push(FixedItem::new(
+            "expert_bank_resident",
+            RESIDENT_BANK_BYTES,
+            Space::HostPinned,
+            "routed experts of shard 0 as a RAM copy (--expert-source resident)",
+        ));
     }
     fixed.push(FixedItem::new(
         "rings_staging_pool_checkpoints",
@@ -111,7 +125,9 @@ pub(crate) fn startup(args: &StartArgs, settings: &Settings) -> Result<&'static 
     ));
     let kar = match args.kar_file_backed {
         Some(true) => KarForm::File { bytes: crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES },
-        _ => KarForm::MemfdInherited { bytes: args.kar_sparse_bytes.unwrap_or(crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES) },
+        _ => KarForm::MemfdInherited {
+            bytes: args.kar_sparse_bytes.unwrap_or(crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES),
+        },
     };
     let host = g.probe();
     let resident_complement = settings
@@ -142,7 +158,10 @@ pub(crate) fn startup(args: &StartArgs, settings: &Settings) -> Result<&'static 
 
 /// Lock the sealed memfd (when the limits allow) and keep the residency guard on it; a no-op for the file-backed archive.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(crate) fn guard_archive(g: &Governor, archive: &crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive) -> Result<(), BackendError> {
+pub(crate) fn guard_archive(
+    g: &Governor,
+    archive: &crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive,
+) -> Result<(), BackendError> {
     use std::os::fd::AsFd;
     if archive.file_backed() {
         return Ok(());
@@ -150,9 +169,13 @@ pub(crate) fn guard_archive(g: &Governor, archive: &crate::model_binding::qwen4e
     // A sparse memfd (`--kar-sparse-extents-sha256`) holds only the extents the serve path reads: lock, heal and count those, never a hole
     // (locking a hole allocates zero pages for it).
     let extents = archive.sparse_extents();
-    g.guard_archive_extents(archive.archive_handle().as_fd(), crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES, extents.as_deref())
-        .map(|_| ())
-        .map_err(|r| refusal_error(r.to_string()))?;
+    g.guard_archive_extents(
+        archive.archive_handle().as_fd(),
+        crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES,
+        extents.as_deref(),
+    )
+    .map(|_| ())
+    .map_err(|r| refusal_error(r.to_string()))?;
     let (bytes, what) = match &extents {
         Some(spans) => (
             leleka_memory::lock::spans_bytes(spans),
@@ -178,7 +201,11 @@ pub(crate) fn device_sample(context: &leleka_cuda_driver::Context<'_>) -> Option
 }
 
 /// Check the device once it exists: refuse (with numbers) only against a measured footprint, otherwise note.
-pub(crate) fn check_vram(g: &Governor, context: &leleka_cuda_driver::Context<'_>, budget: u64) -> Result<(), BackendError> {
+pub(crate) fn check_vram(
+    g: &Governor,
+    context: &leleka_cuda_driver::Context<'_>,
+    budget: u64,
+) -> Result<(), BackendError> {
     match context.memory_info() {
         Ok((free, total)) => g
             .check_vram(VramFacts { free: free as u64, total: total as u64 }, budget, None)
@@ -239,16 +266,22 @@ pub(crate) fn report() -> Option<String> {
 }
 
 /// The `auto` prefix budget at stack open, or the explicit one clamped to what the host has now.
-pub(crate) fn resolve_prefix_budget(budget: crate::qwen_forward::original_serve_stack::PrefixBudget, available: Option<u64>, complement_pending: u64) -> Option<u64> {
+pub(crate) fn resolve_prefix_budget(
+    budget: crate::qwen_forward::original_serve_stack::PrefixBudget,
+    available: Option<u64>,
+    complement_pending: u64,
+) -> Option<u64> {
     use crate::qwen_forward::original_serve_stack::PrefixBudget as View;
     let g = Governor::global()?;
     let policy = g.policy();
-    let complement_pending = complement_pending.saturating_add(MAPPED_WORKING_SET.load(std::sync::atomic::Ordering::Acquire));
+    let complement_pending =
+        complement_pending.saturating_add(MAPPED_WORKING_SET.load(std::sync::atomic::Ordering::Acquire));
     let bytes = match budget {
         View::Off => 0,
         View::Auto => leleka_memory::plan::auto_prefix_budget(available, &policy, complement_pending),
         View::Bytes(wish) => {
-            let (granted, elastic) = leleka_memory::plan::explicit_prefix_budget(wish, available, &policy, complement_pending);
+            let (granted, elastic) =
+                leleka_memory::plan::explicit_prefix_budget(wish, available, &policy, complement_pending);
             if granted < wish {
                 g.log(&format!(
                     "note: prefix cache clamped from {} MiB to {} MiB: only {} MiB are elastic above the {} MiB soft floor",
@@ -308,7 +341,10 @@ pub(crate) fn drop_file_cache(paths: &[&std::path::Path]) {
 /// Windows has no sealed memfd: the archive is always file-backed (`InheritedKarArchive::open_read_only_file`), so there
 /// is nothing to lock or guard.
 #[cfg(target_os = "windows")]
-pub(crate) fn guard_archive(_g: &Governor, _archive: &crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive) -> Result<(), BackendError> {
+pub(crate) fn guard_archive(
+    _g: &Governor,
+    _archive: &crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive,
+) -> Result<(), BackendError> {
     Ok(())
 }
 

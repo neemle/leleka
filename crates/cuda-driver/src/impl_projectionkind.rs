@@ -24,21 +24,18 @@ impl ProjectionKind {
         // Native Q4_K half2/u32 fields and IQ4_XS qs at offset8 require
         // aligned 32-bit loads. The remaining packed blocks use halfwords.
         match self {
-            Self::Dense(DenseFormat::Q4_K | DenseFormat::IQ4_XS)
-            | Self::Routed(RoutedFormat::IQ4_XS) => 4,
+            Self::Dense(DenseFormat::Q4_K | DenseFormat::IQ4_XS) | Self::Routed(RoutedFormat::IQ4_XS) => 4,
             _ => 2,
         }
     }
     pub(super) fn required_modes(self) -> (Option<Self>, Option<Self>) {
         match self {
-            Self::Dense(DenseFormat::IQ4_NL) | Self::Routed(RoutedFormat::IQ4_NL) => (
-                Some(Self::Dense(DenseFormat::IQ4_NL)),
-                Some(Self::Routed(RoutedFormat::IQ4_NL)),
-            ),
-            Self::Dense(DenseFormat::IQ4_XS) | Self::Routed(RoutedFormat::IQ4_XS) => (
-                Some(Self::Dense(DenseFormat::IQ4_XS)),
-                Some(Self::Routed(RoutedFormat::IQ4_XS)),
-            ),
+            Self::Dense(DenseFormat::IQ4_NL) | Self::Routed(RoutedFormat::IQ4_NL) => {
+                (Some(Self::Dense(DenseFormat::IQ4_NL)), Some(Self::Routed(RoutedFormat::IQ4_NL)))
+            }
+            Self::Dense(DenseFormat::IQ4_XS) | Self::Routed(RoutedFormat::IQ4_XS) => {
+                (Some(Self::Dense(DenseFormat::IQ4_XS)), Some(Self::Routed(RoutedFormat::IQ4_XS)))
+            }
             Self::Dense(_) => (Some(self), None),
             Self::Routed(_) => (None, Some(self)),
         }
@@ -58,19 +55,12 @@ pub(super) fn q4_k_native_indices_fit(rows: usize, columns: usize) -> bool {
         return false;
     }
 
-    let rows_per_cta = if columns < 2048 {
-        Q4_K_ROWS_PER_CTA_SMALL
-    } else {
-        1
-    };
-    let last_cta_base_row = match rows
-        .div_ceil(rows_per_cta)
-        .checked_sub(1)
-        .and_then(|index| index.checked_mul(rows_per_cta))
-    {
-        Some(value) => value,
-        None => return false,
-    };
+    let rows_per_cta = if columns < 2048 { Q4_K_ROWS_PER_CTA_SMALL } else { 1 };
+    let last_cta_base_row =
+        match rows.div_ceil(rows_per_cta).checked_sub(1).and_then(|index| index.checked_mul(rows_per_cta)) {
+            Some(value) => value,
+            None => return false,
+        };
     // PTX materializes row, row+1, row+2, and row+3 offsets even for the
     // one-row large-N launch; the invalid output arms are only guarded later.
     let last_computed_row = match last_cta_base_row.checked_add(3) {
@@ -126,11 +116,7 @@ pub(super) fn projection_shape(spec: ProjectionSpec) -> Result<ProjectionShape> 
     let scratch_bytes = bounded((n / 32).checked_mul(36))?;
     let temporary_bytes = bounded(scratch_bytes.checked_add(4))?;
     let quant_grid = u32::try_from(n.div_ceil(256)).map_err(|_| Error::InvalidProjectionShape)?;
-    let grid = if small.is_none_or(|limit| n < limit) {
-        m.div_ceil(4)
-    } else {
-        m
-    };
+    let grid = if small.is_none_or(|limit| n < limit) { m.div_ceil(4) } else { m };
     let projection_grid = u32::try_from(grid).map_err(|_| Error::InvalidProjectionShape)?;
     Ok(ProjectionShape {
         weight_bytes,
@@ -177,15 +163,11 @@ pub(super) fn q5_k_shape(rows: usize, columns: usize) -> Result<Q5KShape> {
         return Err(Error::InvalidQ5KProjectionShape);
     }
     let checked_bytes = |elements: usize, width: usize| -> Result<usize> {
-        let bytes = elements
-            .checked_mul(width)
-            .ok_or(Error::InvalidQ5KProjectionShape)?;
+        let bytes = elements.checked_mul(width).ok_or(Error::InvalidQ5KProjectionShape)?;
         valid_size(bytes).map_err(|_| Error::InvalidQ5KProjectionShape)?;
         Ok(bytes)
     };
-    let weight_blocks = rows
-        .checked_mul(columns / 256)
-        .ok_or(Error::InvalidQ5KProjectionShape)?;
+    let weight_blocks = rows.checked_mul(columns / 256).ok_or(Error::InvalidQ5KProjectionShape)?;
     let weight_bytes = checked_bytes(weight_blocks, 176)?;
     let activation_bytes = checked_bytes(columns, 4)?;
     let output_bytes = checked_bytes(rows, 4)?;
@@ -207,7 +189,6 @@ pub(super) fn q5_k_shape(rows: usize, columns: usize) -> Result<Q5KShape> {
         rows: rows_abi,
         columns: columns_abi,
         quant_grid: u32::try_from(quant_grid).map_err(|_| Error::InvalidQ5KProjectionShape)?,
-        projection_grid: u32::try_from(projection_ctas)
-            .map_err(|_| Error::InvalidQ5KProjectionShape)?,
+        projection_grid: u32::try_from(projection_ctas).map_err(|_| Error::InvalidQ5KProjectionShape)?,
     })
 }

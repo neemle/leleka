@@ -3,21 +3,21 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> QsaPromptKv<'ctx> {
-    pub(in super::super) fn append_bounded(&mut self,workspace:&mut NativeBatchWorkspace<'ctx>,stage:&mut QsaPromptStage<'ctx>,prior:&QsaKvSnapshot,inputs:&QsaKvInputs<'_, '_>,limit:usize)->Result<CompletedQsaKvAppend> {
+    pub(in super::super) fn append_bounded(
+        &mut self,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        stage: &mut QsaPromptStage<'ctx>,
+        prior: &QsaKvSnapshot,
+        inputs: &QsaKvInputs<'_, '_>,
+        limit: usize,
+    ) -> Result<CompletedQsaKvAppend> {
         let QsaKvInputs { keys, values, t } = inputs;
         let (keys, values, t) = (*keys, *values, *t);
         self.validate_snapshot(prior)?;
         stage.validate(self.context)?;
         workspace.validate_context(self.context)?;
-        if !(1..=limit).contains(&t)
-            || prior
-                .0
-                .end
-                .checked_add(t)
-                .is_none_or(|n| n > geometry().cells())
-        {
+        if !(1..=limit).contains(&t) || prior.0.end.checked_add(t).is_none_or(|n| n > geometry().cells()) {
             return Err(Error::InvalidQwenShape);
         }
         let end = prior.0.end + t;
@@ -30,14 +30,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
         ) {
             return Err(Error::OutputAliasesInput);
         }
-        for p in self
-            .pools
-            .buffers
-            .iter()
-            .chain(stage.pools.buffers.iter())
-            .flatten()
-            .chain(stage.status.iter())
-        {
+        for p in self.pools.buffers.iter().chain(stage.pools.buffers.iter()).flatten().chain(stage.status.iter()) {
             for b in [keys, values] {
                 if p.handle.ok_or(Error::ContextPoisoned)?.overlaps(
                     p.bytes,
@@ -52,15 +45,11 @@ impl<'ctx> QsaPromptKv<'ctx> {
         workspace.reject_alias(values.handle.ok_or(Error::ContextPoisoned)?, values.bytes)?;
         // Reserve snapshot metadata and completed page storage BEFORE device writes.
         let mut pages = Vec::new();
-        pages
-            .try_reserve_exact(end.div_ceil(4))
-            .map_err(|_| Error::HostAllocation)?;
+        pages.try_reserve_exact(end.div_ceil(4)).map_err(|_| Error::HostAllocation)?;
         pages.extend(prior.0.pages[..prior.0.end.div_ceil(4)].iter().cloned());
         let first = prior.0.end / 4;
         let mut completed = Vec::new();
-        completed
-            .try_reserve_exact(17)
-            .map_err(|_| Error::HostAllocation)?;
+        completed.try_reserve_exact(17).map_err(|_| Error::HostAllocation)?;
         for _ in first..end.div_ceil(4) {
             let mut a = Vec::new();
             a.try_reserve_exact(4).map_err(|_| Error::HostAllocation)?;
@@ -89,19 +78,8 @@ impl<'ctx> QsaPromptKv<'ctx> {
         let rp = self.pools.addresses()?;
         let sp = stage.pools.addresses()?;
         let hp = self.host_addresses()?;
-        let guard = Arguments::new(vec![
-            Arg::U64(k),
-            Arg::U64(v),
-            Arg::I32((t * 512) as i32),
-            Arg::U64(sa),
-        ])?;
-        stage.run(
-            workspace,
-            0,
-            [(t * 512).div_ceil(256) as u32, 1, 1],
-            256,
-            guard,
-        )?;
+        let guard = Arguments::new(vec![Arg::U64(k), Arg::U64(v), Arg::I32((t * 512) as i32), Arg::U64(sa)])?;
+        stage.run(workspace, 0, [(t * 512).div_ceil(256) as u32, 1, 1], 256, guard)?;
         if stage.flags()? != 0 {
             return Err(Error::InvalidQ8Activation);
         }
@@ -141,9 +119,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
         }
         for (p, bufs) in (first..end.div_ceil(4)).zip(completed.iter_mut()) {
             for (i, b) in bufs.iter_mut().enumerate() {
-                let pool = stage.pools.buffers[i]
-                    .as_ref()
-                    .ok_or(Error::ContextPoisoned)?;
+                let pool = stage.pools.buffers[i].as_ref().ok_or(Error::ContextPoisoned)?;
                 read_range(pool, p * PAGE[i], b)?;
             }
         }
@@ -171,11 +147,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
         stage.current = Some(result.0.clone());
         self.current = Some(result.0.clone());
         self.mapped_current = Some(result.0.clone());
-        Ok(CompletedQsaKvAppend {
-            final_snapshot: result,
-            first: prior.0.end,
-            rows: t,
-        })
+        Ok(CompletedQsaKvAppend { final_snapshot: result, first: prior.0.end, rows: t })
     }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()

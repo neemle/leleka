@@ -3,13 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(in super::super) fn kv_region(layer: KvLayer, pool: KvPool, resident: bool) -> StateRegion {
-    StateRegion::Kv {
-        layer,
-        pool,
-        resident,
-    }
+    StateRegion::Kv { layer, pool, resident }
 }
 
 pub(super) fn mk_view<'a>(
@@ -17,20 +12,11 @@ pub(super) fn mk_view<'a>(
     images: &'a [ConversationImageKey],
     checkpoints: &'a [ConversationCheckpoint],
 ) -> ConversationView<'a> {
-    ConversationView {
-        ids,
-        images,
-        checkpoints,
-        cvec: true,
-    }
+    ConversationView { ids, images, checkpoints, cvec: true }
 }
 
 pub(super) fn equal(a: &ConversationKv, b: &ConversationKv) -> bool {
-    a.k == b.k
-        && a.v == b.v
-        && a.k_scale == b.k_scale
-        && a.v_scale == b.v_scale
-        && a.pooled == b.pooled
+    a.k == b.k && a.v == b.v && a.k_scale == b.k_scale && a.v_scale == b.v_scale && a.pooled == b.pooled
 }
 
 pub(super) fn q4_per_head(g: &ModelGeometry) -> usize {
@@ -72,11 +58,7 @@ impl Fixture {
         let slot_rows = st.n_slots as usize * 4 * g.n_head_kv as usize;
         let scale = rows * (g.head_dim as usize / 64) * 2;
         let pooled = st.idx_pooled_rows as usize * g.idx_key_dim as usize * 4;
-        let scales = if fmt == KV_INT8 || fmt == KV_VALUE_INT8 {
-            scale
-        } else {
-            0
-        };
+        let scales = if fmt == KV_INT8 || fmt == KV_VALUE_INT8 { scale } else { 0 };
         let mut sizes = [rows * per, rows * per, scales, scales, pooled];
         if st.without_key {
             sizes[0] = 0;
@@ -90,13 +72,7 @@ impl Fixture {
         };
         let host = mode != 0;
         if fmt == HYBRID {
-            sizes = [
-                rows * per,
-                rows * q4_per_head(&g),
-                rows * (g.head_dim as usize / 64) * 2,
-                0,
-                pooled,
-            ];
+            sizes = [rows * per, rows * q4_per_head(&g), rows * (g.head_dim as usize / 64) * 2, 0, pooled];
             st.k_q = alloc(mem, KvPool::K, false, sizes[0]);
             st.v_q4 = alloc(mem, KvPool::V, false, sizes[1]);
             st.k_scale = alloc(mem, KvPool::KScale, false, sizes[2]);
@@ -137,21 +113,12 @@ impl Fixture {
         st.idx_pooled = alloc(mem, KvPool::Pooled, false, sizes[4]);
         st.page_table = true;
         if mode == 1 {
-            st.map = StreamMap {
-                n_blocks: st.n_pages,
-                n_slots: st.n_slots,
-                complete: true,
-            };
+            st.map = StreamMap { n_blocks: st.n_pages, n_slots: st.n_slots, complete: true };
             mem.page_tables.insert(layer, vec![5; st.n_pages as usize]);
         } else if mode == 2 {
             mem.ring_pages.insert(layer, st.n_pages as usize);
         }
-        Self {
-            g,
-            st,
-            layer,
-            sizes,
-        }
+        Self { g, st, layer, sizes }
     }
 
     pub(in super::super) fn source(&self, i: usize) -> StateRegion {
@@ -165,10 +132,7 @@ impl Fixture {
             }
             let data = mem.get_mut(self.source(i));
             for (j, byte) in data.iter_mut().enumerate() {
-                *byte = salt
-                    .wrapping_add((i * 31) as u8)
-                    .wrapping_add((j * 7) as u8)
-                    .wrapping_add((j / 257) as u8);
+                *byte = salt.wrapping_add((i * 31) as u8).wrapping_add((j * 7) as u8).wrapping_add((j / 257) as u8);
             }
         }
     }

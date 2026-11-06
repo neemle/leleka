@@ -23,12 +23,12 @@
 //! the fp32 indexer store and the rope table. Nothing here is a performance or quality claim.
 
 use crate::memory_plan::{
-    Costs, EngineResidentEstimate, Geometry, KvFormat, Plan, PlanError, cli_pool,
-    engine_resident_estimate, kv_bytes_per_token, make_plan_with_format, state_bytes,
+    Costs, EngineResidentEstimate, Geometry, KvFormat, Plan, PlanError, cli_pool, engine_resident_estimate,
+    kv_bytes_per_token, make_plan_with_format, state_bytes,
 };
 use crate::rope_scaling::{
-    MAX_CHARTER_CONTEXT, ModelRopeKeys, RopeKnobError, RopeKnobs, RopeScaling, RopeScalingType,
-    SetupRopeError, TRAINED_CONTEXT, resolve_rope_scaling, rope_table_bytes, setup_resolve_rope,
+    MAX_CHARTER_CONTEXT, ModelRopeKeys, RopeKnobError, RopeKnobs, RopeScaling, RopeScalingType, SetupRopeError,
+    TRAINED_CONTEXT, resolve_rope_scaling, rope_table_bytes, setup_resolve_rope,
 };
 use std::fmt;
 
@@ -79,11 +79,7 @@ impl ContextRequest {
             rope_knobs: RopeKnobs::default(),
             model_rope: ModelRopeKeys::default(),
             geometry: Geometry::default(),
-            vram: VramBudget {
-                free_vram_bytes,
-                costs: Costs::default(),
-                state_bytes_per_slot: None,
-            },
+            vram: VramBudget { free_vram_bytes, costs: Costs::default(), state_bytes_per_slot: None },
         }
     }
 }
@@ -112,16 +108,11 @@ impl fmt::Display for PolicyError {
             Self::ZeroSlots => f.write_str("at least one slot is required"),
             Self::ZeroContext => f.write_str("the per-slot context must be positive"),
             Self::ContextTooLarge { requested, max } => {
-                write!(
-                    f,
-                    "per-slot context {requested} exceeds the supported {max}"
-                )
+                write!(f, "per-slot context {requested} exceeds the supported {max}")
             }
-            Self::ExperimentalKvFormat(k) => write!(
-                f,
-                "KV format {} is experimental and was not explicitly enabled",
-                k.name()
-            ),
+            Self::ExperimentalKvFormat(k) => {
+                write!(f, "KV format {} is experimental and was not explicitly enabled", k.name())
+            }
             Self::Setup(e) => write!(f, "{e}"),
             Self::Rope(e) => write!(f, "{e}"),
             Self::Plan(e) => write!(f, "{e}"),
@@ -173,10 +164,7 @@ pub fn resolve_context(req: &ContextRequest) -> Result<EffectiveContext, PolicyE
         return Err(PolicyError::ZeroContext);
     }
     if req.ctx_per_slot > MAX_CHARTER_CONTEXT {
-        return Err(PolicyError::ContextTooLarge {
-            requested: req.ctx_per_slot,
-            max: MAX_CHARTER_CONTEXT,
-        });
+        return Err(PolicyError::ContextTooLarge { requested: req.ctx_per_slot, max: MAX_CHARTER_CONTEXT });
     }
     if req.kv_format.is_experimental() && !req.allow_experimental {
         return Err(PolicyError::ExperimentalKvFormat(req.kv_format));
@@ -184,13 +172,9 @@ pub fn resolve_context(req: &ContextRequest) -> Result<EffectiveContext, PolicyE
     let mut notes = Vec::new();
 
     // ---- rope: setup.py chooses (method, factor) for the context actually served, generate.cpp resolves
-    let trained = if req.model_rope.orig_ctx >= 1.0 {
-        req.model_rope.orig_ctx as u64
-    } else {
-        TRAINED_CONTEXT
-    };
-    let setup = setup_resolve_rope(req.ctx_per_slot, req.rope_scaling, req.rope_scale, trained)
-        .map_err(PolicyError::Setup)?;
+    let trained = if req.model_rope.orig_ctx >= 1.0 { req.model_rope.orig_ctx as u64 } else { TRAINED_CONTEXT };
+    let setup =
+        setup_resolve_rope(req.ctx_per_slot, req.rope_scaling, req.rope_scale, trained).map_err(PolicyError::Setup)?;
     let mut knobs = req.rope_knobs;
     match setup {
         Some((kind, scale)) => {
@@ -219,8 +203,7 @@ pub fn resolve_context(req: &ContextRequest) -> Result<EffectiveContext, PolicyE
         notes.push("rope scaling is none: the scaling knobs have no effect".into());
     }
     let rope_rows = req.ctx_per_slot;
-    let rope_bytes = rope_table_bytes(ROPE_N_ROT, rope_rows as usize)
-        .ok_or(PolicyError::Plan(PlanError::Overflow))?;
+    let rope_bytes = rope_table_bytes(ROPE_N_ROT, rope_rows as usize).ok_or(PolicyError::Plan(PlanError::Overflow))?;
 
     // ---- admission: strata-plan arithmetic over slots * ctx
     let g = &req.geometry;
@@ -228,25 +211,13 @@ pub fn resolve_context(req: &ContextRequest) -> Result<EffectiveContext, PolicyE
         Some(s) => s,
         None => state_bytes(g).map_err(PolicyError::Plan)?,
     };
-    let total_cells = req
-        .slots
-        .checked_mul(req.ctx_per_slot)
-        .ok_or(PolicyError::Plan(PlanError::Overflow))?;
-    let state_total = req
-        .slots
-        .checked_mul(state_per_slot)
-        .ok_or(PolicyError::Plan(PlanError::Overflow))?;
-    let costs = Costs {
-        state_bytes: state_total,
-        ..req.vram.costs
-    };
+    let total_cells = req.slots.checked_mul(req.ctx_per_slot).ok_or(PolicyError::Plan(PlanError::Overflow))?;
+    let state_total = req.slots.checked_mul(state_per_slot).ok_or(PolicyError::Plan(PlanError::Overflow))?;
+    let costs = Costs { state_bytes: state_total, ..req.vram.costs };
     let pool = cli_pool(req.vram.free_vram_bytes, &costs).map_err(PolicyError::Plan)?;
-    let plan = make_plan_with_format(total_cells, g, req.kv_format, &costs, pool)
-        .map_err(PolicyError::Plan)?;
+    let plan = make_plan_with_format(total_cells, g, req.kv_format, &costs, pool).map_err(PolicyError::Plan)?;
     let per_token = kv_bytes_per_token(g, req.kv_format).map_err(PolicyError::Plan)?;
-    let per_slot = per_token
-        .checked_mul(req.ctx_per_slot)
-        .ok_or(PolicyError::Plan(PlanError::Overflow))?;
+    let per_slot = per_token.checked_mul(req.ctx_per_slot).ok_or(PolicyError::Plan(PlanError::Overflow))?;
     let engine_estimate = engine_resident_estimate(
         g,
         req.kv_format,
@@ -265,9 +236,7 @@ pub fn resolve_context(req: &ContextRequest) -> Result<EffectiveContext, PolicyE
         );
     }
     if req.kv_format.is_experimental() {
-        notes.push(
-            "experimental KV format enabled explicitly; no default and no quality claim".into(),
-        );
+        notes.push("experimental KV format enabled explicitly; no default and no quality claim".into());
     }
     Ok(EffectiveContext {
         slots: req.slots,

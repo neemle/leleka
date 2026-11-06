@@ -5,6 +5,7 @@
 //! `WindowWeights` source. The real `OriginalVerifyWindowOps` submits those launches on the
 //! capture stream; the tests run the whole recorder through `PlanOps` (no driver) to pin
 //! the complete launch order of a window against verify.cpp.
+use super::OriginalVerifyGeometry;
 use super::gr::{self, GrConfig, HcAddrs, HeadAddrs, PleAddrs, PleConfig};
 use super::kernels::{ArenaMap, Launch};
 use super::moe::{self, MoeKnobs, MoeLayerAddrs, OriginalVerifyExpertFormats};
@@ -12,7 +13,6 @@ use super::proj::{self, GdnProjectionAddrs, QsaProjectionAddrs};
 use super::qsa::{QsaLayerAddrs, QsaRope, QsaWindow};
 use super::window_plan::{gdn_index, qsa_index};
 use super::window_record::{ExpertTier, HcHalf, Projection, QuantSource, Rows, WindowPolicy};
-use super::OriginalVerifyGeometry;
 use crate::{Error, Result};
 
 /// Where the planners read model weights and fixed state addresses from. The real source is the
@@ -66,7 +66,11 @@ impl<'p> Planner<'p> {
         Self::moe_knobs_of(&self.policy)
     }
     fn ple_config(&self) -> PleConfig {
-        PleConfig { native_value_bf16: self.policy.native_ple, native_postops: self.policy.native_ple, dispatch: self.policy.dispatch }
+        PleConfig {
+            native_value_bf16: self.policy.native_ple,
+            native_postops: self.policy.native_ple,
+            dispatch: self.policy.dispatch,
+        }
     }
     fn qsa_window(&self) -> Result<QsaWindow<'p>> {
         QsaWindow::new(self.arena, self.geo, self.policy.qsa, self.weights.rope()?)
@@ -153,7 +157,15 @@ impl<'p> Planner<'p> {
         moe::plan_quantize_expert_input(self.arena, &self.geo, &self.moe_knobs(), rows)
     }
     pub(crate) fn expert_groups(&self, layer: usize, rows: Rows, tier: ExpertTier) -> Result<Vec<Launch>> {
-        moe::plan_expert_groups(self.arena, &self.geo, &self.moe_knobs(), self.weights.expert_formats()?, layer, rows, tier)
+        moe::plan_expert_groups(
+            self.arena,
+            &self.geo,
+            &self.moe_knobs(),
+            self.weights.expert_formats()?,
+            layer,
+            rows,
+            tier,
+        )
     }
     pub(crate) fn hit_add(&self, rows: Rows) -> Result<Vec<Launch>> {
         moe::plan_hit_add(self.arena, &self.geo, rows)

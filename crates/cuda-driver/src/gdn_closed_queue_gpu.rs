@@ -70,42 +70,11 @@ fn queued_gdn_row_matches_scalar_calls_orders_refusals_and_cleans_up() {
         }
         // Earliest refusal in program order, then the queue stays usable.
         let cases = [
-            (
-                Poison {
-                    alpha: true,
-                    ..Poison::default()
-                },
-                GdnQueueStage::Alpha,
-            ),
-            (
-                Poison {
-                    conv_weights: true,
-                    ..Poison::default()
-                },
-                GdnQueueStage::ConvRaw,
-            ),
-            (
-                Poison {
-                    state: true,
-                    ..Poison::default()
-                },
-                GdnQueueStage::NextState,
-            ),
-            (
-                Poison {
-                    z: true,
-                    ..Poison::default()
-                },
-                GdnQueueStage::Z,
-            ),
-            (
-                Poison {
-                    alpha: true,
-                    z: true,
-                    ..Poison::default()
-                },
-                GdnQueueStage::Alpha,
-            ),
+            (Poison { alpha: true, ..Poison::default() }, GdnQueueStage::Alpha),
+            (Poison { conv_weights: true, ..Poison::default() }, GdnQueueStage::ConvRaw),
+            (Poison { state: true, ..Poison::default() }, GdnQueueStage::NextState),
+            (Poison { z: true, ..Poison::default() }, GdnQueueStage::Z),
+            (Poison { alpha: true, z: true, ..Poison::default() }, GdnQueueStage::Alpha),
         ];
         for (poison, stage) in cases {
             refusal_case(&context, &mut queue, poison, stage, &mut report)?;
@@ -114,36 +83,9 @@ fn queued_gdn_row_matches_scalar_calls_orders_refusals_and_cleans_up() {
         // Retained batched QKV rows: first, middle and last of a 3-row and a
         // 64-row batch; a poisoned OTHER row is irrelevant, the USED row refuses.
         for (tokens, used) in [(3usize, 0usize), (3, 1), (3, 2), (64, 63)] {
-            columns_pair(
-                &context,
-                &mut queue,
-                8,
-                tokens,
-                used,
-                false,
-                false,
-                &mut report,
-            )?;
-            columns_pair(
-                &context,
-                &mut queue,
-                8,
-                tokens,
-                used,
-                false,
-                true,
-                &mut report,
-            )?;
-            columns_pair(
-                &context,
-                &mut queue,
-                8,
-                tokens,
-                used,
-                true,
-                false,
-                &mut report,
-            )?;
+            columns_pair(&context, &mut queue, 8, tokens, used, false, false, &mut report)?;
+            columns_pair(&context, &mut queue, 8, tokens, used, false, true, &mut report)?;
+            columns_pair(&context, &mut queue, 8, tokens, used, true, false, &mut report)?;
             clean_pair(&context, &mut queue, 3, &mut report)?;
         }
         // Program order, data flow, aliasing, context and shape admission.
@@ -153,14 +95,7 @@ fn queued_gdn_row_matches_scalar_calls_orders_refusals_and_cleans_up() {
             // Convolution before the two input scans.
             let mut prefix = queue.begin()?;
             refuse(
-                prefix.conv_silu(
-                    &row.history,
-                    &row.qkv,
-                    &row.weights,
-                    &row.next_history,
-                    &row.raw,
-                    &row.h,
-                ),
+                prefix.conv_silu(&row.history, &row.qkv, &row.weights, &row.next_history, &row.raw, &row.h),
                 Error::InvalidQwenShape,
                 &mut report,
             )?;
@@ -169,57 +104,27 @@ fn queued_gdn_row_matches_scalar_calls_orders_refusals_and_cleans_up() {
             let mut prefix = queue.begin()?;
             prefix.scan_alpha(&row.alpha)?;
             prefix.scan_beta_raw(&row.beta_raw)?;
-            prefix.conv_silu(
-                &row.history,
-                &row.qkv,
-                &row.weights,
-                &row.next_history,
-                &row.raw,
-                &row.h,
-            )?;
-            refuse(
-                prefix.qk_l2(&row.raw, &row.qk, EPSILON),
-                Error::InvalidQwenShape,
-                &mut report,
-            )?;
+            prefix.conv_silu(&row.history, &row.qkv, &row.weights, &row.next_history, &row.raw, &row.h)?;
+            refuse(prefix.qk_l2(&row.raw, &row.qk, EPSILON), Error::InvalidQwenShape, &mut report)?;
             // A latched admission error still drains the admitted prefix first.
             refuse(prefix.finish(), Error::InvalidQwenShape, &mut report)?;
             // Recurrence whose current state and next state are one owner.
             let mut prefix = queue.begin()?;
             prefix.scan_alpha(&row.alpha)?;
             prefix.scan_beta_raw(&row.beta_raw)?;
-            prefix.conv_silu(
-                &row.history,
-                &row.qkv,
-                &row.weights,
-                &row.next_history,
-                &row.raw,
-                &row.h,
-            )?;
+            prefix.conv_silu(&row.history, &row.qkv, &row.weights, &row.next_history, &row.raw, &row.h)?;
             prefix.qk_l2(&row.h, &row.qk, EPSILON)?;
             prefix.beta_sigmoid(&row.beta_raw, &row.sigmoid)?;
             prefix.gate_softplus(&row.alpha, &row.dt, &row.a, &row.gate)?;
             refuse(
-                prefix.recurrence(
-                    &row.state,
-                    &row.qk,
-                    &row.h,
-                    &row.gate,
-                    &row.sigmoid,
-                    &row.state,
-                    &row.readout,
-                ),
+                prefix.recurrence(&row.state, &row.qk, &row.h, &row.gate, &row.sigmoid, &row.state, &row.readout),
                 Error::OutputAliasesInput,
                 &mut report,
             )?;
             refuse(prefix.finish(), Error::OutputAliasesInput, &mut report)?;
             // A buffer from another Context.
             let mut prefix = queue.begin()?;
-            refuse(
-                prefix.scan_alpha(&other.alpha),
-                Error::ContextMismatch,
-                &mut report,
-            )?;
+            refuse(prefix.scan_alpha(&other.alpha), Error::ContextMismatch, &mut report)?;
             refuse(prefix.finish(), Error::ContextMismatch, &mut report)?;
             // A whole buffer of the wrong size.
             let short = blank(&context, 47)?;
@@ -233,19 +138,8 @@ fn queued_gdn_row_matches_scalar_calls_orders_refusals_and_cleans_up() {
             let mut prefix = queue.begin()?;
             prefix.scan_alpha(&row.alpha)?;
             prefix.scan_beta_raw(&row.beta_raw)?;
-            prefix.conv_silu(
-                &row.history,
-                &row.qkv,
-                &row.weights,
-                &row.next_history,
-                &row.raw,
-                &row.h,
-            )?;
-            refuse(
-                prefix.fetch_next_history(&row.history),
-                Error::InvalidQwenShape,
-                &mut report,
-            )?;
+            prefix.conv_silu(&row.history, &row.qkv, &row.weights, &row.next_history, &row.raw, &row.h)?;
+            refuse(prefix.fetch_next_history(&row.history), Error::InvalidQwenShape, &mut report)?;
             refuse(prefix.finish(), Error::InvalidQwenShape, &mut report)?;
             let mut prefix = queue.begin()?;
             prefix.scan_alpha(&row.alpha)?;
@@ -258,32 +152,17 @@ fn queued_gdn_row_matches_scalar_calls_orders_refusals_and_cleans_up() {
             let image = upload(&context, &column_image(1, 3, 1))?;
             let admission = (|| -> Result<()> {
                 let mut prefix = queue.begin()?;
-                refuse(
-                    prefix.scan_qkv_columns(&ragged, 0),
-                    Error::InvalidQwenShape,
-                    &mut report,
-                )?;
+                refuse(prefix.scan_qkv_columns(&ragged, 0), Error::InvalidQwenShape, &mut report)?;
                 refuse(prefix.finish(), Error::InvalidQwenShape, &mut report)?;
                 let mut prefix = queue.begin()?;
-                refuse(
-                    prefix.scan_qkv_columns(&image, 3),
-                    Error::InvalidQwenShape,
-                    &mut report,
-                )?;
+                refuse(prefix.scan_qkv_columns(&image, 3), Error::InvalidQwenShape, &mut report)?;
                 refuse(prefix.finish(), Error::InvalidQwenShape, &mut report)?;
                 let mut prefix = queue.begin()?;
                 prefix.scan_qkv_columns(&image, 1)?;
                 prefix.scan_alpha(&row.alpha)?;
                 prefix.scan_beta_raw(&row.beta_raw)?;
                 refuse(
-                    prefix.conv_silu(
-                        &row.history,
-                        &row.qkv,
-                        &row.weights,
-                        &row.next_history,
-                        &row.raw,
-                        &row.h,
-                    ),
+                    prefix.conv_silu(&row.history, &row.qkv, &row.weights, &row.next_history, &row.raw, &row.h),
                     Error::InvalidQwenShape,
                     &mut report,
                 )?;
@@ -308,11 +187,7 @@ fn queued_gdn_row_matches_scalar_calls_orders_refusals_and_cleans_up() {
                 refuse(prefix.finish(), Error::InvalidQwenShape, &mut report)?;
                 let mut prefix = queue.begin()?;
                 prefix.scan_alpha(&row.alpha)?;
-                refuse(
-                    prefix.scan_qkv_columns(&image, 1),
-                    Error::InvalidQwenShape,
-                    &mut report,
-                )?;
+                refuse(prefix.scan_qkv_columns(&image, 1), Error::InvalidQwenShape, &mut report)?;
                 refuse(prefix.finish(), Error::InvalidQwenShape, &mut report)?;
                 // The retained-row conv over another owner than the scanned one.
                 let mut prefix = queue.begin()?;
@@ -359,31 +234,31 @@ fn queued_gdn_row_matches_scalar_calls_orders_refusals_and_cleans_up() {
 #[path = "gdn_closed_queue_gpu/bytes_fn.rs"]
 mod bytes_fn;
 #[allow(unused_imports)]
-use bytes_fn::bytes;
-#[allow(unused_imports)]
-use bytes_fn::upload;
-#[allow(unused_imports)]
 use bytes_fn::blank;
 #[allow(unused_imports)]
-use bytes_fn::read;
+use bytes_fn::bytes;
+#[allow(unused_imports)]
+use bytes_fn::column_image;
 #[allow(unused_imports)]
 use bytes_fn::pattern;
-#[allow(unused_imports)]
-use bytes_fn::scalar;
 #[allow(unused_imports)]
 use bytes_fn::queued;
 #[allow(unused_imports)]
 use bytes_fn::queued_columns;
 #[allow(unused_imports)]
-use bytes_fn::column_image;
+use bytes_fn::read;
+#[allow(unused_imports)]
+use bytes_fn::scalar;
+#[allow(unused_imports)]
+use bytes_fn::upload;
 #[path = "gdn_closed_queue_gpu/columns_pair_fn.rs"]
 mod columns_pair_fn;
+#[allow(unused_imports)]
+use columns_pair_fn::clean_pair;
 #[allow(unused_imports)]
 use columns_pair_fn::columns_pair;
 #[allow(unused_imports)]
 use columns_pair_fn::compare;
-#[allow(unused_imports)]
-use columns_pair_fn::clean_pair;
 #[allow(unused_imports)]
 use columns_pair_fn::refusal_case;
 #[allow(unused_imports)]

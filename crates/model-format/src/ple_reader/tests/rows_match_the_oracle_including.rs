@@ -3,17 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn rows_match_the_oracle_including_out_of_range() {
     let c = cfg(100, 1000);
     let src = Mem::new(table(100, 1000, 90));
     let reader = PleReader::open(src.clone(), c.clone()).unwrap();
     let rows = [0u32, 1, 45, 46, 999, 1000, 5_000_000, 3, 3];
-    assert_eq!(
-        reader.read_rows(&rows).unwrap(),
-        oracle(&src.bytes, &c, &rows)
-    );
+    assert_eq!(reader.read_rows(&rows).unwrap(), oracle(&src.bytes, &c, &rows));
 }
 
 #[test]
@@ -39,10 +35,7 @@ fn a_later_straddler_widens_the_read_of_its_first_page() {
     let src = Mem::new(table(0, 200, 90));
     let reader = PleReader::open(src.clone(), c.clone()).unwrap();
     let rows = [3u32, 45, 4];
-    assert_eq!(
-        reader.read_rows(&rows).unwrap(),
-        oracle(&src.bytes, &c, &rows)
-    );
+    assert_eq!(reader.read_rows(&rows).unwrap(), oracle(&src.bytes, &c, &rows));
     let s = reader.snapshot();
     assert_eq!((s.reads, s.dedup_rows, s.bytes), (1, 2, 2 * PAGE as u64));
 }
@@ -56,14 +49,8 @@ fn plan_is_sorted_by_offset_and_covers_every_missing_row_once() {
     let mut stats = ReaderStats::default();
     let plan = plan_reads(&rows, &c, &cache, &mut out, &mut stats);
     assert!(plan.windows(2).all(|w| w[0].offset < w[1].offset));
-    assert!(
-        plan.iter()
-            .all(|r| r.offset % PAGE as u64 == 0 && r.length % PAGE == 0)
-    );
-    let mut slots: Vec<usize> = plan
-        .iter()
-        .flat_map(|r| r.uses.iter().map(|u| u.slot))
-        .collect();
+    assert!(plan.iter().all(|r| r.offset % PAGE as u64 == 0 && r.length % PAGE == 0));
+    let mut slots: Vec<usize> = plan.iter().flat_map(|r| r.uses.iter().map(|u| u.slot)).collect();
     slots.sort_unstable();
     assert_eq!(slots, vec![0, 1, 2, 3, 4, 5]); // slot 6 is out of range
     assert_eq!(stats.requests, 7);
@@ -121,13 +108,7 @@ fn a_failed_read_sticks() {
     let src = Mem::new(table(0, 1000, 90));
     let reader = PleReader::open(src.clone(), c).unwrap();
     src.fail.store(true, Ordering::SeqCst);
-    assert!(
-        reader
-            .read_rows(&[5])
-            .unwrap_err()
-            .0
-            .contains("read failed")
-    );
+    assert!(reader.read_rows(&[5]).unwrap_err().0.contains("read failed"));
     src.fail.store(false, Ordering::SeqCst);
     assert!(reader.read_rows(&[5]).is_err(), "sticky");
 }
@@ -148,13 +129,7 @@ fn a_short_read_inside_the_table_is_an_error() {
         log: Mutex::new(Vec::new()),
     });
     let reader = PleReader::open(src, c).unwrap();
-    assert!(
-        reader
-            .read_rows(&[60])
-            .unwrap_err()
-            .0
-            .contains("short read")
-    );
+    assert!(reader.read_rows(&[60]).unwrap_err().0.contains("short read"));
 }
 
 #[test]
@@ -172,12 +147,7 @@ fn open_rejects_a_table_past_the_end_and_bad_limits() {
     assert!(PleReader::open(src.clone(), c.clone()).is_err());
     c.row_bytes = 90;
     c.expected_len = Some(1);
-    assert!(
-        PleReader::open(src, c)
-            .unwrap_err()
-            .0
-            .contains("changed size")
-    );
+    assert!(PleReader::open(src, c).unwrap_err().0.contains("changed size"));
 }
 
 #[test]
@@ -194,17 +164,8 @@ fn a_size_change_after_open_fails_collect() {
     });
     let reader = PleReader::open(src.clone(), c).unwrap();
     assert!(reader.read_rows(&[1]).is_ok());
-    src.reported_len
-        .as_ref()
-        .unwrap()
-        .store(7, Ordering::SeqCst);
-    assert!(
-        reader
-            .read_rows(&[2])
-            .unwrap_err()
-            .0
-            .contains("changed size")
-    );
+    src.reported_len.as_ref().unwrap().store(7, Ordering::SeqCst);
+    assert!(reader.read_rows(&[2]).unwrap_err().0.contains("changed size"));
     assert!(reader.read_rows(&[3]).is_err(), "sticky");
 }
 
@@ -216,10 +177,7 @@ fn inline_mode_has_no_workers_and_matches() {
     let reader = PleReader::open(src.clone(), c.clone()).unwrap();
     assert!(reader.workers.is_empty());
     let rows: Vec<u32> = (0..60).map(|i| i * 8).collect();
-    assert_eq!(
-        reader.read_rows(&rows).unwrap(),
-        oracle(&src.bytes, &c, &rows)
-    );
+    assert_eq!(reader.read_rows(&rows).unwrap(), oracle(&src.bytes, &c, &rows));
 }
 
 #[test]
@@ -241,10 +199,7 @@ fn a_dropped_ticket_does_not_wedge_the_reader() {
     let src = Mem::new(table(0, 2000, 90));
     let reader = PleReader::open(src.clone(), c.clone()).unwrap();
     drop(reader.issue(&[1, 500, 1000]));
-    assert_eq!(
-        reader.read_rows(&[7]).unwrap(),
-        oracle(&src.bytes, &c, &[7])
-    );
+    assert_eq!(reader.read_rows(&[7]).unwrap(), oracle(&src.bytes, &c, &[7]));
 }
 
 #[test]

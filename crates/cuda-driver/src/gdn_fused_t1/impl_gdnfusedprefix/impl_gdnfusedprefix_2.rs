@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
     pub(in super::super) fn ready(&self, step: Step) -> Result<()> {
         if let Some(error) = &self.refusal {
@@ -53,11 +51,7 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
         geometry: ([u32; 3], [u32; 3]),
         args: &[ffi::KernelArg],
     ) -> Result<()> {
-        let function = self
-            .batch
-            .functions
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?[kernel.index()];
+        let function = self.batch.functions.as_ref().ok_or(Error::ContextPoisoned)?[kernel.index()];
         self.commands.push(Command {
             function,
             grid: geometry.0,
@@ -67,9 +61,7 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
         Ok(())
     }
     pub(in super::super) fn status_word(&self, stage: GdnFusedStage) -> Result<ffi::BufferHandle> {
-        self.batch
-            .status_handle()?
-            .checked_subspan(STATUS_BYTES, stage.slot() * 4, 4)
+        self.batch.status_handle()?.checked_subspan(STATUS_BYTES, stage.slot() * 4, 4)
     }
     /// Complete finite scan of the whole buffer bound to `role`, into the stage's own status word. Stages are
     /// scanned strictly in program order.
@@ -101,11 +93,7 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
 
     /// Admit the program inputs and scan them first: the projected QKV `[10240]` and Z `[6144]` (device-resident,
     /// not yet finite-checked by their producer).
-    pub fn scan_inputs(
-        &mut self,
-        qkv: &'lease DeviceBuffer<'lease>,
-        z: &'lease DeviceBuffer<'lease>,
-    ) -> Result<()> {
+    pub fn scan_inputs(&mut self, qkv: &'lease DeviceBuffer<'lease>, z: &'lease DeviceBuffer<'lease>) -> Result<()> {
         let result = (|| {
             self.ready(Step::Inputs)?;
             self.bind(Role::Qkv, qkv, GdnFusedStage::Qkv.bytes())?;
@@ -135,9 +123,7 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
                     &[
                         ffi::KernelArg::Pointer(source),
                         ffi::KernelArg::Pointer(next),
-                        ffi::KernelArg::U32(
-                            u32::try_from(STATE_WORDS).map_err(|_| Error::InvalidQwenShape)?,
-                        ),
+                        ffi::KernelArg::U32(u32::try_from(STATE_WORDS).map_err(|_| Error::InvalidQwenShape)?),
                     ],
                 )?;
             }
@@ -158,11 +144,7 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
         let result = (|| {
             self.ready(Step::Conv)?;
             let qkv = self.handle(Role::Qkv)?;
-            let hist = self.bind(
-                Role::NextHistory,
-                next_history,
-                GdnFusedStage::NextHistory.bytes(),
-            )?;
+            let hist = self.bind(Role::NextHistory, next_history, GdnFusedStage::NextHistory.bytes())?;
             let w = self.bind(Role::ConvW, conv_weights, 4 * C * F32)?;
             let h_handle = self.bind(Role::H, h, GdnFusedStage::H.bytes())?;
             self.push(

@@ -9,8 +9,8 @@
 use super::cache::ConversationKv;
 use super::checked::{add, product};
 use super::model::{
-    ConvError, ConvResult, IDX_BLOCK, KV_HYBRID, KV_ROTATED, KvLayer, KvPool, ModelGeometry,
-    PAGE_SIZE, Q4_0_BLOCK_BYTES, QsaDesc, StateMemory, StateRegion, fail,
+    ConvError, ConvResult, IDX_BLOCK, KV_HYBRID, KV_ROTATED, KvLayer, KvPool, ModelGeometry, PAGE_SIZE,
+    Q4_0_BLOCK_BYTES, QsaDesc, StateMemory, StateRegion, fail,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -35,28 +35,28 @@ struct Verifier<'a> {
 
 mod impl_layout;
 #[allow(unused_imports)]
+pub use impl_layout::kv_bytes;
+#[allow(unused_imports)]
+pub use impl_layout::kv_capture_bytes;
+#[allow(unused_imports)]
 use impl_layout::kv_q4_bytes_per_head;
 #[allow(unused_imports)]
-use impl_layout::valid_extent;
-#[allow(unused_imports)]
 use impl_layout::layout;
-#[allow(unused_imports)]
-use impl_layout::valid;
 #[allow(unused_imports)]
 use impl_layout::region;
 #[allow(unused_imports)]
 use impl_layout::transfer_err;
 #[allow(unused_imports)]
-pub use impl_layout::kv_capture_bytes;
+use impl_layout::valid;
 #[allow(unused_imports)]
-pub use impl_layout::kv_bytes;
+use impl_layout::valid_extent;
 mod kv_save_fn;
+#[allow(unused_imports)]
+pub use kv_save_fn::kv_restore;
 #[allow(unused_imports)]
 pub use kv_save_fn::kv_save;
 #[allow(unused_imports)]
 pub use kv_save_fn::kv_validate;
-#[allow(unused_imports)]
-pub use kv_save_fn::kv_restore;
 mod kv_verify_fn;
 #[allow(unused_imports)]
 pub use kv_verify_fn::kv_verify;

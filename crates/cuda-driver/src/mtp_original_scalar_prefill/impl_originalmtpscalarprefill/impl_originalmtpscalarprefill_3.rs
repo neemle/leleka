@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     pub(in super::super) fn gr(
         &self,
@@ -16,29 +15,13 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         Self::kernel(
             cmds,
             4,
-            if policy.gr == OriginalMtpGrVariant::Plain {
-                0
-            } else {
-                1
-            },
-            [
-                t as u32,
-                if policy.gr == OriginalMtpGrVariant::Plain {
-                    1
-                } else {
-                    4
-                },
-                1,
-            ],
+            if policy.gr == OriginalMtpGrVariant::Plain { 0 } else { 1 },
+            [t as u32, if policy.gr == OriginalMtpGrVariant::Plain { 1 } else { 4 }, 1],
             [256, 1, 1],
             0,
             vec![self.gr_args(0, t, wh, xn)?],
         )?;
-        let per_token = if policy.gr == OriginalMtpGrVariant::Staged {
-            2 * 1280 * 4
-        } else {
-            self.plain_tile * 4
-        };
+        let per_token = if policy.gr == OriginalMtpGrVariant::Staged { 2 * 1280 * 4 } else { self.plain_tile * 4 };
         let capacity = (self.shared_limit / per_token).clamp(1, 8);
         for c in (0..t).step_by(capacity) {
             let ct = capacity.min(t - c);
@@ -58,15 +41,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
                 vec![self.gr_args(c, ct, wh, xn + (c * 40960) as u64)?],
             )?;
         }
-        Self::kernel(
-            cmds,
-            4,
-            3,
-            [160, 1, 1],
-            [256, 1, 1],
-            0,
-            vec![self.gr_args(0, t, wh, xn)?],
-        )
+        Self::kernel(cmds, 4, 3, [160, 1, 1], [256, 1, 1], 0, vec![self.gr_args(0, t, wh, xn)?])
     }
     #[allow(clippy::too_many_arguments)]
     pub fn record<'arena, 'loan>(

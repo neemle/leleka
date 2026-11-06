@@ -22,9 +22,9 @@
 use crate::{
     Context, DeviceBuffer, Error, combine, ffi,
     kar_decode_levels::{
-        BLOCK_THREADS, DecodeGeometry, ENTRY_DECODE, ENTRY_MULTIPLY, ENTRY_SWIGLU, ExpertShape,
-        KAR_DECODE_LEVELS_PIN, KAR_DECODE_LEVELS_PTX, KarDecodeError, KarLevelsKernels,
-        MultiplyGeometry, Result, STATUS_BYTES, admit_ptx, check_status,
+        BLOCK_THREADS, DecodeGeometry, ENTRY_DECODE, ENTRY_MULTIPLY, ENTRY_SWIGLU, ExpertShape, KAR_DECODE_LEVELS_PIN,
+        KAR_DECODE_LEVELS_PTX, KarDecodeError, KarLevelsKernels, MultiplyGeometry, Result, STATUS_BYTES, admit_ptx,
+        check_status,
     },
 };
 use std::rc::Rc;
@@ -52,16 +52,16 @@ pub struct KarMatrix<'a> {
     pub packet: &'a [u8],
 }
 
+mod f32_bytes_fn;
 mod impl_context;
 mod impl_kardecodelevels;
-mod f32_bytes_fn;
-#[allow(unused_imports)]
-use f32_bytes_fn::f32_bytes;
 #[allow(unused_imports)]
 use f32_bytes_fn::download;
 #[allow(unused_imports)]
+use f32_bytes_fn::f32_bytes;
+#[allow(unused_imports)]
 use f32_bytes_fn::failure;
 #[allow(unused_imports)]
-use f32_bytes_fn::release_all;
-#[allow(unused_imports)]
 use f32_bytes_fn::finite_f32;
+#[allow(unused_imports)]
+use f32_bytes_fn::release_all;

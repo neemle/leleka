@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn bf16(rows: usize, columns: usize, seed: usize) -> Vec<u8> {
     (0..rows)
         .flat_map(|r| {
@@ -16,13 +15,15 @@ pub(super) fn bf16(rows: usize, columns: usize, seed: usize) -> Vec<u8> {
 }
 pub(super) fn source(n: usize, modulus: usize, center: f32, divisor: f32, zero: bool) -> Vec<f32> {
     (0..n)
-        .map(|i| {
-            if zero {
-                if i.is_multiple_of(2) { -0. } else { 0. }
-            } else {
-                ((i % modulus) as f32 - center) / divisor
-            }
-        })
+        .map(
+            |i| {
+                if zero {
+                    if i.is_multiple_of(2) { -0. } else { 0. }
+                } else {
+                    ((i % modulus) as f32 - center) / divisor
+                }
+            },
+        )
         .collect()
 }
 pub(super) fn exact(a: &[f32], b: &[f32]) {
@@ -91,16 +92,7 @@ pub(super) fn original(
     // full readback, as in the previous production chain.
     let emb = ple_upload_f32(ctx, embedding).unwrap();
     let key = run(ctx, 10240, |out| {
-        ctx.bf16_f32(
-            &matrices.key,
-            &emb,
-            out,
-            Bf16ProjectionShape {
-                rows: 10240,
-                columns: 2560,
-            },
-        )
-        .unwrap()
+        ctx.bf16_f32(&matrices.key, &emb, out, Bf16ProjectionShape { rows: 10240, columns: 2560 }).unwrap()
     });
     let mut trace = vec![(Role::Key, key)];
     let mut value = Vec::with_capacity(2560);
@@ -108,59 +100,43 @@ pub(super) fn original(
         // One ephemeral literal legacy tile at a time. The new whole matrix
         // has exactly these bytes, checked after the candidate comparisons.
         let matrix = ple_upload(ctx, &bf16(64, 2560, tile + 3)).unwrap();
-        let output = run(ctx, 64, |out| {
-            ctx.ple_value_bf16_f32(&emb, &matrix, out).unwrap()
-        });
+        let output = run(ctx, 64, |out| ctx.ple_value_bf16_f32(&emb, &matrix, out).unwrap());
         value.extend_from_slice(&output);
         matrix.release().unwrap();
     }
     trace.push((Role::Value, value.clone().into_boxed_slice()));
     emb.release().unwrap();
     let raw_key = ple_upload_f32(ctx, &trace[0].1).unwrap();
-    let key = run(ctx, 10240, |out| {
-        ctx.ple_grouped_norm_f32(&raw_key, &matrices.aux[0], out)
-            .unwrap()
-    });
+    let key = run(ctx, 10240, |out| ctx.ple_grouped_norm_f32(&raw_key, &matrices.aux[0], out).unwrap());
     raw_key.release().unwrap();
     trace.push((Role::KeyNorm, key));
     let residual = ple_upload_f32(ctx, streams).unwrap();
-    let query = run(ctx, 10240, |out| {
-        ctx.ple_grouped_norm_f32(&residual, &matrices.aux[1], out)
-            .unwrap()
-    });
+    let query = run(ctx, 10240, |out| ctx.ple_grouped_norm_f32(&residual, &matrices.aux[1], out).unwrap());
     residual.release().unwrap();
     trace.push((Role::QueryNorm, query));
     let key = ple_upload_f32(ctx, &trace[2].1).unwrap();
     let query = ple_upload_f32(ctx, &trace[3].1).unwrap();
-    let gate = run(ctx, 4, |out| {
-        ctx.ple_signed_gate_f32(&key, &query, out).unwrap()
-    });
+    let gate = run(ctx, 4, |out| ctx.ple_signed_gate_f32(&key, &query, out).unwrap());
     for b in [query, key] {
         b.release().unwrap();
     }
     trace.push((Role::Gate, gate));
     let value = ple_upload_f32(ctx, &value).unwrap();
     let gate = ple_upload_f32(ctx, &trace[4].1).unwrap();
-    let gated = run(ctx, 10240, |out| {
-        ctx.ple_broadcast_f32(&value, &gate, out).unwrap()
-    });
+    let gated = run(ctx, 10240, |out| ctx.ple_broadcast_f32(&value, &gate, out).unwrap());
     for b in [gate, value] {
         b.release().unwrap();
     }
     trace.push((Role::Gated, gated));
     let gated = ple_upload_f32(ctx, &trace[5].1).unwrap();
-    let normalized = run(ctx, 10240, |out| {
-        ctx.ple_grouped_norm_f32(&gated, &matrices.aux[2], out)
-            .unwrap()
-    });
+    let normalized = run(ctx, 10240, |out| ctx.ple_grouped_norm_f32(&gated, &matrices.aux[2], out).unwrap());
     gated.release().unwrap();
     trace.push((Role::Normalized, normalized));
     let prior = ple_upload_f32(ctx, history).unwrap();
     let normalized = ple_upload_f32(ctx, &trace[6].1).unwrap();
     let mut conv = ctx.allocate(40960).unwrap();
     let mut next = ctx.allocate(368640).unwrap();
-    ctx.ple_conv_history_f32(&prior, &normalized, &matrices.aux[3], &mut conv, &mut next)
-        .unwrap();
+    ctx.ple_conv_history_f32(&prior, &normalized, &matrices.aux[3], &mut conv, &mut next).unwrap();
     trace.push((Role::Conv, ple_download(&conv, 10240).unwrap()));
     trace.push((Role::History, ple_download(&next, 92160).unwrap()));
     for b in [next, conv, normalized, prior] {
@@ -169,9 +145,7 @@ pub(super) fn original(
     let residual = ple_upload_f32(ctx, streams).unwrap();
     let gated = ple_upload_f32(ctx, &trace[5].1).unwrap();
     let conv = ple_upload_f32(ctx, &trace[7].1).unwrap();
-    let result = run(ctx, 10240, |out| {
-        ctx.ple_residual_f32(&residual, &gated, &conv, out).unwrap()
-    });
+    let result = run(ctx, 10240, |out| ctx.ple_residual_f32(&residual, &gated, &conv, out).unwrap());
     for b in [conv, gated, residual] {
         b.release().unwrap();
     }
@@ -183,16 +157,8 @@ pub(super) fn owned_key(transport: &mut Transport<'_>, matrices: &Matrices<'_>) 
     let ctx = transport.context;
     transport
         .produce(Role::Key, |v, out| {
-            ctx.bf16_f32(
-                &matrices.key,
-                at(v, input)?,
-                out,
-                Bf16ProjectionShape {
-                    rows: 10240,
-                    columns: 2560,
-                },
-            )
-            .map_err(ple_driver_error)
+            ctx.bf16_f32(&matrices.key, at(v, input)?, out, Bf16ProjectionShape { rows: 10240, columns: 2560 })
+                .map_err(ple_driver_error)
         })
         .unwrap()
 }

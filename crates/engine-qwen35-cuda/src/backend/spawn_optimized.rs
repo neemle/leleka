@@ -7,19 +7,14 @@ pub fn spawn_backend_experimental_optimized_windowed256(
     config: NativeBackendConfig,
     ranked_profile: Option<RankedExpertProfileSource>,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if !cfg!(all(
-        any(target_os = "linux", target_os = "windows"),
-        target_arch = "x86_64"
-    )) {
-        return Err(unsupported(
-            "optimized CUDA execution requires Linux x86_64",
-        ));
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
+        return Err(unsupported("optimized CUDA execution requires Linux x86_64"));
     }
     if (config.kar_ple_source.is_none() && config.kar_ple_inherited.is_none())
         || config.mtp_source.is_none()
-        || ranked_profile.as_ref().is_some_and(|source| {
-            source.path.as_os_str().is_empty() || source.sha256 != RANKED_EXPERT_PROFILE_SHA
-        })
+        || ranked_profile
+            .as_ref()
+            .is_some_and(|source| source.path.as_os_str().is_empty() || source.sha256 != RANKED_EXPERT_PROFILE_SHA)
     {
         return Err(invalid("invalid optimized KAR PLE MTP profile selection"));
     }
@@ -29,10 +24,7 @@ pub fn spawn_backend_experimental_optimized_windowed256(
         OwnerExecution {
             original: None,
             kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
-            optimized: Some(OptimizedBackendConfig {
-                ranked_profile,
-                policy: OptimizedOwnerPolicy::Original,
-            }),
+            optimized: Some(OptimizedBackendConfig { ranked_profile, policy: OptimizedOwnerPolicy::Original }),
         },
     )
 }
@@ -43,10 +35,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_queued_owners(
     config: NativeBackendConfig,
     ranked_profile: RankedExpertProfileSource,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if !cfg!(all(
-        any(target_os = "linux", target_os = "windows"),
-        target_arch = "x86_64"
-    )) {
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
         return Err(unsupported("queued CUDA owners require Linux x86_64"));
     }
     if (config.kar_ple_source.is_none() && config.kar_ple_inherited.is_none())
@@ -54,9 +43,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_queued_owners(
         || ranked_profile.path.as_os_str().is_empty()
         || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
     {
-        return Err(invalid(
-            "invalid queued-owner KAR PLE MTP profile selection",
-        ));
+        return Err(invalid("invalid queued-owner KAR PLE MTP profile selection"));
     }
     spawn_backend_configured(
         config,
@@ -77,13 +64,8 @@ pub fn spawn_backend_experimental_optimized_windowed256_streamed_spill(
     config: NativeBackendConfig,
     ranked_profile: RankedExpertProfileSource,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if !cfg!(all(
-        any(target_os = "linux", target_os = "windows"),
-        target_arch = "x86_64"
-    )) {
-        return Err(unsupported(
-            "streamed spill CUDA owners require Linux x86_64",
-        ));
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
+        return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
     }
     if config.kar_ple_inherited.is_none()
         || config.kar_ple_source.is_some()
@@ -91,9 +73,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_streamed_spill(
         || ranked_profile.path.as_os_str().is_empty()
         || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
     {
-        return Err(invalid(
-            "streamed spill requires inherited sealed KAR, MTP and pinned profile",
-        ));
+        return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
     }
     spawn_backend_configured(
         config,
@@ -113,13 +93,8 @@ pub fn spawn_backend_experimental_optimized_windowed256_retained_scratch(
     config: NativeBackendConfig,
     ranked_profile: RankedExpertProfileSource,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if !cfg!(all(
-        any(target_os = "linux", target_os = "windows"),
-        target_arch = "x86_64"
-    )) {
-        return Err(unsupported(
-            "streamed spill CUDA owners require Linux x86_64",
-        ));
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
+        return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
     }
     if config.kar_ple_inherited.is_none()
         || config.kar_ple_source.is_some()
@@ -127,9 +102,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_retained_scratch(
         || ranked_profile.path.as_os_str().is_empty()
         || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
     {
-        return Err(invalid(
-            "streamed spill requires inherited sealed KAR, MTP and pinned profile",
-        ));
+        return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
     }
     spawn_backend_configured(
         config,
@@ -149,13 +122,8 @@ pub fn spawn_backend_experimental_optimized_windowed256_resident_owners(
     config: NativeBackendConfig,
     ranked_profile: RankedExpertProfileSource,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if !cfg!(all(
-        any(target_os = "linux", target_os = "windows"),
-        target_arch = "x86_64"
-    )) {
-        return Err(unsupported(
-            "streamed spill CUDA owners require Linux x86_64",
-        ));
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
+        return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
     }
     if config.kar_ple_inherited.is_none()
         || config.kar_ple_source.is_some()
@@ -163,9 +131,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_resident_owners(
         || ranked_profile.path.as_os_str().is_empty()
         || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
     {
-        return Err(invalid(
-            "streamed spill requires inherited sealed KAR, MTP and pinned profile",
-        ));
+        return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
     }
     spawn_backend_configured(
         config,
@@ -185,13 +151,8 @@ pub fn spawn_backend_experimental_optimized_windowed256_adaptive_slots(
     config: NativeBackendConfig,
     ranked_profile: RankedExpertProfileSource,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if !cfg!(all(
-        any(target_os = "linux", target_os = "windows"),
-        target_arch = "x86_64"
-    )) {
-        return Err(unsupported(
-            "streamed spill CUDA owners require Linux x86_64",
-        ));
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
+        return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
     }
     if config.kar_ple_inherited.is_none()
         || config.kar_ple_source.is_some()
@@ -199,9 +160,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_adaptive_slots(
         || ranked_profile.path.as_os_str().is_empty()
         || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
     {
-        return Err(invalid(
-            "streamed spill requires inherited sealed KAR, MTP and pinned profile",
-        ));
+        return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
     }
     spawn_backend_configured(
         config,
@@ -226,13 +185,8 @@ pub fn spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
     if !crate::settings::process().serve.public_evaluation {
         return Err(invalid("explicit public evaluation required"));
     }
-    if !cfg!(all(
-        any(target_os = "linux", target_os = "windows"),
-        target_arch = "x86_64"
-    )) {
-        return Err(unsupported(
-            "streamed spill CUDA owners require Linux x86_64",
-        ));
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
+        return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
     }
     if config.kar_ple_inherited.is_none()
         || config.kar_ple_source.is_some()
@@ -240,9 +194,7 @@ pub fn spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
         || ranked_profile.path.as_os_str().is_empty()
         || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
     {
-        return Err(invalid(
-            "streamed spill requires inherited sealed KAR, MTP and pinned profile",
-        ));
+        return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
     }
     spawn_backend_configured(
         config,

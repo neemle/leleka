@@ -5,17 +5,8 @@ use super::*;
 
 impl<'ctx> FixedBuffers<'ctx> {
     pub(super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {
-        preflight(
-            context,
-            ALLOCATED_BYTES
-                .checked_add(DEVICE_PEAK)
-                .ok_or(Error::Overflow)?,
-        )?;
-        let mut storage = Self {
-            context,
-            buffers: std::array::from_fn(|_| None),
-            failed: false,
-        };
+        preflight(context, ALLOCATED_BYTES.checked_add(DEVICE_PEAK).ok_or(Error::Overflow)?)?;
+        let mut storage = Self { context, buffers: std::array::from_fn(|_| None), failed: false };
         for (index, charge) in CHARGES.into_iter().enumerate() {
             match context.allocate(charge).map_err(moe_driver_error) {
                 Ok(buffer) => storage.buffers[index] = Some(buffer),
@@ -42,9 +33,7 @@ impl<'ctx> FixedBuffers<'ctx> {
         if self.failed || self.context.is_poisoned() {
             return Err(Error::CudaExecution);
         }
-        self.buffers[slot as usize]
-            .take()
-            .ok_or(Error::IdentityMismatch)
+        self.buffers[slot as usize].take().ok_or(Error::IdentityMismatch)
     }
     pub(super) fn put(&mut self, slot: Slot, buffer: DeviceBuffer<'ctx>) -> Result<()> {
         if buffer.len() != slot.bytes() || self.buffers[slot as usize].is_some() {
@@ -79,11 +68,7 @@ impl<'ctx> MtpExpertWorkspace<'ctx> {
         owner: Rc<()>,
         context: &'ctx Context<'ctx>,
     ) -> Result<Self> {
-        Ok(Self {
-            binding,
-            owner,
-            storage: FixedBuffers::new(context)?,
-        })
+        Ok(Self { binding, owner, storage: FixedBuffers::new(context)? })
     }
     #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn compose(

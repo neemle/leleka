@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn encoded(kind: MoeMatrixKind, rows: usize, columns: usize, variant: usize) -> Vec<u8> {
     use MoeMatrixKind as K;
     let (elements, bytes) = match kind {
@@ -83,16 +82,7 @@ pub(super) fn down_projection(
         MoeMatrixKind::Q8_0 => ProjectionKind::Dense(DenseFormat::Q8_0),
         _ => panic!("fixture admits only the original two Down formats"),
     };
-    context.project_q8_1(
-        matrix,
-        hidden,
-        output,
-        ProjectionSpec {
-            kind: projection,
-            rows: N,
-            columns: FF,
-        },
-    )
+    context.project_q8_1(matrix, hidden, output, ProjectionSpec { kind: projection, rows: N, columns: FF })
 }
 
 pub(super) fn raw<'ctx>(context: &'ctx Context<'_>, values: &[f32]) -> DeviceBuffer<'ctx> {
@@ -131,15 +121,10 @@ pub(super) fn compare_mlp(
     let old_gate = upload_f32(context, &gate_values).unwrap();
     let old_up = upload_f32(context, &up_values).unwrap();
     let mut old_hidden = context.allocate(FF * 4).unwrap();
-    context
-        .moe_swiglu_f32(&old_gate, &old_up, &mut old_hidden)
-        .unwrap();
+    context.moe_swiglu_f32(&old_gate, &old_up, &mut old_hidden).unwrap();
     let expected_hidden = download_f32(&old_hidden, FF).unwrap();
     for value in expected_hidden.iter() {
-        assert!(
-            value.abs() <= 400.,
-            "fixture exceeds predeclared Q8 header domain"
-        );
+        assert!(value.abs() <= 400., "fixture exceeds predeclared Q8 header domain");
     }
     let expected = down(context, down_kind, down_matrix, &old_hidden).unwrap();
     old_hidden.release().unwrap();
@@ -160,49 +145,28 @@ pub(super) fn compare_mlp(
 
 pub(super) fn format_case(context: &Context<'_>, kind: MoeMatrixKind, routed: bool, zero: bool) {
     let input: Vec<f32> = (0..N)
-        .map(|i| {
-            if zero {
-                if i % 2 == 0 { -0.0 } else { 0.0 }
-            } else {
-                ((i % 31) as f32 - 15.) / 2048.
-            }
-        })
+        .map(|i| if zero { if i % 2 == 0 { -0.0 } else { 0.0 } } else { ((i % 31) as f32 - 15.) / 2048. })
         .collect();
     let gate_bytes = bounded_gate_up(kind, 0);
     let up_bytes = bounded_gate_up(kind, 1);
-    let down_kind = if routed {
-        MoeMatrixKind::RoutedIq4Nl
-    } else {
-        MoeMatrixKind::Q8_0
-    };
+    let down_kind = if routed { MoeMatrixKind::RoutedIq4Nl } else { MoeMatrixKind::Q8_0 };
     let down_bytes = encoded(down_kind, N, FF, 2);
     let x = upload_f32(context, &input).unwrap();
     let gate_matrix = upload_bytes(context, &gate_bytes).unwrap();
     let up_matrix = upload_bytes(context, &up_bytes).unwrap();
     let down_matrix = upload_bytes(context, &down_bytes).unwrap();
-    let gate = project_retained_gate_up(context, |out| {
-        launch_projection(context, kind, &gate_matrix, &x, out, FF, N)
-    })
-    .unwrap();
-    let up = project_retained_gate_up(context, |out| {
-        launch_projection(context, kind, &up_matrix, &x, out, FF, N)
-    })
-    .unwrap();
+    let gate = project_retained_gate_up(context, |out| launch_projection(context, kind, &gate_matrix, &x, out, FF, N))
+        .unwrap();
+    let up =
+        project_retained_gate_up(context, |out| launch_projection(context, kind, &up_matrix, &x, out, FF, N)).unwrap();
     for buffer in [&gate, &up] {
         for value in download_f32(buffer, FF).unwrap().iter() {
-            assert!(
-                value.abs() < 20.,
-                "fixture exceeds predeclared Gate/Up bound"
-            );
+            assert!(value.abs() < 20., "fixture exceeds predeclared Gate/Up bound");
         }
     }
     compare_mlp(context, gate, up, down_kind, &down_matrix);
     exact(&download_f32(&x, N).unwrap(), &input);
-    for (matrix, bytes) in [
-        (&gate_matrix, &gate_bytes),
-        (&up_matrix, &up_bytes),
-        (&down_matrix, &down_bytes),
-    ] {
+    for (matrix, bytes) in [(&gate_matrix, &gate_bytes), (&up_matrix, &up_bytes), (&down_matrix, &down_bytes)] {
         let mut unchanged = vec![0; bytes.len()];
         matrix.copy_to(&mut unchanged).unwrap();
         assert_eq!(&unchanged, bytes);

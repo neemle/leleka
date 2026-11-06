@@ -88,10 +88,7 @@ impl<'ctx> Transport<'ctx> {
         if self.buffers[slot].is_some() {
             return Err(Error::IdentityMismatch);
         }
-        let result = self
-            .context
-            .allocate(role.count() * 4)
-            .map_err(driver_error);
+        let result = self.context.allocate(role.count() * 4).map_err(driver_error);
         self.note(&result);
         self.buffers[slot] = Some(result?);
         Ok(())
@@ -102,9 +99,7 @@ impl<'ctx> Transport<'ctx> {
         }
         validate_values(values, role.count())?;
         let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(role.count() * 4)
-            .map_err(|_| Error::InputAllocation)?;
+        bytes.try_reserve_exact(role.count() * 4).map_err(|_| Error::InputAllocation)?;
         for value in values {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
@@ -131,12 +126,7 @@ impl<'ctx> Transport<'ctx> {
         self.allocate(role)?;
         let (inputs, output) = self.buffers.split_at_mut(role as usize);
         let result = operation(inputs, output[0].as_mut().ok_or(Error::IdentityMismatch)?)
-            .and_then(|()| {
-                download(
-                    output[0].as_ref().ok_or(Error::IdentityMismatch)?,
-                    role.count(),
-                )
-            });
+            .and_then(|()| download(output[0].as_ref().ok_or(Error::IdentityMismatch)?, role.count()));
         self.note(&result);
         let values = result?;
         self.finite(role, values)
@@ -145,20 +135,13 @@ impl<'ctx> Transport<'ctx> {
         validate_values(&values, role.count())?;
         #[cfg(test)]
         if let Some(observations) = &mut self.observations {
-            observations
-                .try_reserve(1)
-                .map_err(|_| Error::InputAllocation)?;
+            observations.try_reserve(1).map_err(|_| Error::InputAllocation)?;
             let mut copy = Vec::new();
-            copy.try_reserve_exact(values.len())
-                .map_err(|_| Error::InputAllocation)?;
+            copy.try_reserve_exact(values.len()).map_err(|_| Error::InputAllocation)?;
             copy.extend_from_slice(&values);
             observations.push((role, copy.into_boxed_slice()));
         }
-        Ok(Finite {
-            role,
-            values,
-            invocation: Rc::clone(&self.invocation),
-        })
+        Ok(Finite { role, values, invocation: Rc::clone(&self.invocation) })
     }
     fn validate(&self, finite: &Finite, role: Role) -> Result<()> {
         if finite.role != role || !Rc::ptr_eq(&finite.invocation, &self.invocation) {
@@ -171,9 +154,7 @@ impl<'ctx> Transport<'ctx> {
         Ok(())
     }
     fn release(&mut self, role: Role) -> Result<()> {
-        let result = self.buffers[role as usize]
-            .take()
-            .map_or(Ok(()), |buffer| buffer.release().map_err(driver_error));
+        let result = self.buffers[role as usize].take().map_or(Ok(()), |buffer| buffer.release().map_err(driver_error));
         if result.is_err() {
             self.failed.set(true);
         }
@@ -213,14 +194,8 @@ impl Drop for Transport<'_> {
         let _ = self.close();
     }
 }
-fn at<'a, 'ctx>(
-    buffers: &'a [Option<DeviceBuffer<'ctx>>],
-    role: Role,
-) -> Result<&'a DeviceBuffer<'ctx>> {
-    buffers
-        .get(role as usize)
-        .and_then(Option::as_ref)
-        .ok_or(Error::IdentityMismatch)
+fn at<'a, 'ctx>(buffers: &'a [Option<DeviceBuffer<'ctx>>], role: Role) -> Result<&'a DeviceBuffer<'ctx>> {
+    buffers.get(role as usize).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)
 }
 
 pub(super) fn compose(
@@ -264,9 +239,7 @@ fn compose_inner(
     // Same host-gamma finite gate, after original injected-residual readback.
     validate_values(gamma, STREAMS)?;
     let normalized = transport.produce(Role::Normalized, |values, out| {
-        context
-            .gr_norm_f32(at(values, Role::Residual)?, matrices[0], 1e-6, out)
-            .map_err(driver_error)
+        context.gr_norm_f32(at(values, Role::Residual)?, matrices[0], 1e-6, out).map_err(driver_error)
     });
     let cleanup = transport.release(Role::Residual);
     let normalized = normalized?;
@@ -278,18 +251,13 @@ fn compose_inner(
                 matrices[1],
                 at(values, Role::Normalized)?,
                 out,
-                Bf16ProjectionShape {
-                    rows: H,
-                    columns: STREAMS,
-                },
+                Bf16ProjectionShape { rows: H, columns: STREAMS },
             )
             .map_err(driver_error)
     })?;
     transport.validate(&down, Role::Down)?;
     let activated = transport.produce(Role::Activated, |values, out| {
-        context
-            .gr_down_silu_hc_f32(at(values, Role::Down)?, out)
-            .map_err(driver_error)
+        context.gr_down_silu_hc_f32(at(values, Role::Down)?, out).map_err(driver_error)
     });
     let cleanup = transport.release(Role::Down);
     let activated = activated?;
@@ -297,15 +265,7 @@ fn compose_inner(
     transport.validate(&activated, Role::Activated)?;
     let gates = transport.produce(Role::Gates, |values, out| {
         context
-            .bf16_f32(
-                matrices[2],
-                at(values, Role::Activated)?,
-                out,
-                Bf16ProjectionShape {
-                    rows: STREAMS,
-                    columns: H,
-                },
-            )
+            .bf16_f32(matrices[2], at(values, Role::Activated)?, out, Bf16ProjectionShape { rows: STREAMS, columns: H })
             .map_err(driver_error)
     });
     let cleanup = transport.release(Role::Activated);
@@ -325,10 +285,7 @@ fn compose_inner(
         )
         .map_err(driver_error)
         .and_then(|()| {
-            let products = download(
-                products[0].as_ref().ok_or(Error::IdentityMismatch)?,
-                STREAMS,
-            )?;
+            let products = download(products[0].as_ref().ok_or(Error::IdentityMismatch)?, STREAMS)?;
             let mixed = download(mixed[0].as_ref().ok_or(Error::IdentityMismatch)?, N)?;
             Ok((products, mixed))
         });
@@ -338,10 +295,7 @@ fn compose_inner(
     let mixed = transport.finite(Role::Mixed, mixed)?;
     transport.validate(&products, Role::Products)?;
     transport.validate(&mixed, Role::Mixed)?;
-    Ok(Candidate {
-        streams: residual.values,
-        mixed: mixed.values,
-    })
+    Ok(Candidate { streams: residual.values, mixed: mixed.values })
 }
 
 #[cfg(test)]
@@ -358,10 +312,7 @@ fn compose_observed(
     let mut transport = Transport::new(context, failed)?;
     transport.observations = Some(Vec::new());
     let result = compose_inner(&mut transport, matrices, gamma, inputs);
-    let observations = transport
-        .observations
-        .take()
-        .ok_or(Error::IdentityMismatch)?;
+    let observations = transport.observations.take().ok_or(Error::IdentityMismatch)?;
     let values = transport.finish(result)?;
     Ok((values, observations))
 }

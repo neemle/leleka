@@ -14,14 +14,7 @@ impl Drop for Library {
     }
 }
 pub(super) fn check(name: &'static str, n: i32) -> Result<()> {
-    if n == 0 {
-        Ok(())
-    } else {
-        Err(Error::Driver {
-            operation: name,
-            code: n,
-        })
-    }
+    if n == 0 { Ok(()) } else { Err(Error::Driver { operation: name, code: n }) }
 }
 /// `cudaLaunchHostFunc` body of `Verifier::fetch_dma`: `raise_flag(flag, value)` (only rises).
 pub(super) unsafe extern "C" fn raise_after_copies(data: *mut c_void) {

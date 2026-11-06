@@ -3,12 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMtpDrafter<'ctx> {
-    pub fn new(
-        full: OriginalMtpFullForward<'ctx>,
-        mut scalar: OriginalMtpScalarPrefill<'ctx>,
-    ) -> Result<Self> {
+    pub fn new(full: OriginalMtpFullForward<'ctx>, mut scalar: OriginalMtpScalarPrefill<'ctx>) -> Result<Self> {
         full.validate_context(scalar.context)?;
         scalar.validate()?;
         if full.inner.max_t != scalar.max_t || scalar.has_pending {
@@ -32,10 +28,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             in_flight: None,
         };
         let op = (|| {
-            result.graphs = Some(OriginalGraphRegistry::new(
-                c,
-                2 * (max_t + max_t.saturating_sub(2)),
-            )?);
+            result.graphs = Some(OriginalGraphRegistry::new(c, 2 * (max_t + max_t.saturating_sub(2)))?);
             Ok(())
         })();
         if let Err(primary) = op {
@@ -50,23 +43,13 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         if self.failed || c.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        self.full
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .validate_context(c)?;
+        self.full.as_ref().ok_or(Error::ContextPoisoned)?.validate_context(c)?;
         validate_scalar_prefix(self.scalar.as_ref().ok_or(Error::ContextPoisoned)?)?;
-        self.stream
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .validate_context(c)
+        self.stream.as_ref().ok_or(Error::ContextPoisoned)?.validate_context(c)
     }
     pub fn metadata_bytes(&self) -> Result<usize> {
         Ok(std::mem::size_of::<Self>()
-            + self
-                .graphs
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .metadata_bytes()
+            + self.graphs.as_ref().ok_or(Error::ContextPoisoned)?.metadata_bytes()
             + self.graph_metadata)
     }
     pub fn is_failed(&self) -> bool {
@@ -87,9 +70,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         policy: &OriginalMtpFullPolicy,
         coupled: Option<(SamplerParams, &[i32; 4096])>,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
-        self.draft_inner(
-            ring, prior, window, selection, a, max_drafts, min_p, policy, coupled, None, false,
-        )
+        self.draft_inner(ring, prior, window, selection, a, max_drafts, min_p, policy, coupled, None, false)
     }
     #[allow(clippy::too_many_arguments)]
     pub fn draft_first(
@@ -104,18 +85,6 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         policy: &OriginalMtpFullPolicy,
         coupled: Option<(SamplerParams, &[i32; 4096])>,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
-        self.draft_inner(
-            ring,
-            prior,
-            window,
-            selection,
-            0,
-            max_drafts,
-            min_p,
-            policy,
-            coupled,
-            Some(rows),
-            false,
-        )
+        self.draft_inner(ring, prior, window, selection, 0, max_drafts, min_p, policy, coupled, Some(rows), false)
     }
 }

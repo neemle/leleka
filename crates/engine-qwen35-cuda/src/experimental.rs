@@ -68,9 +68,7 @@ fn selection_error(e: KvSelectionError) -> ExperimentalError {
             "keyless requires INT8, no Hadamard rotation, one GPU stage and no diagnostic dumps"
         }
         KvSelectionError::NegativeResident => "--kv-resident must be >= 0",
-        KvSelectionError::K8V4NotStreamable => {
-            "--kv k8v4 does not support --kv-resident streaming (yet)"
-        }
+        KvSelectionError::K8V4NotStreamable => "--kv k8v4 does not support --kv-resident streaming (yet)",
     })
 }
 
@@ -95,9 +93,7 @@ pub fn plan(config: &ExperimentalConfig) -> Result<Option<Plan>, ExperimentalErr
         on(Mode::ControlVectors),
     );
     if q4 && k8 {
-        return Err(ExperimentalError::Invalid(
-            "kv-q4_0 and kv-k8v4 are exclusive",
-        ));
+        return Err(ExperimentalError::Invalid("kv-q4_0 and kv-k8v4 are exclusive"));
     }
     if rot && (q4 || k8) {
         return Err(ExperimentalError::Invalid(
@@ -170,18 +166,12 @@ pub fn plan(config: &ExperimentalConfig) -> Result<Option<Plan>, ExperimentalErr
     if cvec {
         need(Program::Cvec);
     }
-    Ok(Some(Plan {
-        format,
-        programs,
-        streamed,
-        control_vectors: cvec,
-    }))
+    Ok(Some(Plan { format, programs, streamed, control_vectors: cvec }))
 }
 
 /// Pool bytes of one QSA layer for `pages` pages in the plan's format (`kv_pool_bytes` of `layer.cpp`).
 pub fn pool_bytes(plan: &Plan, pages: u64) -> Option<u64> {
-    plan.format
-        .map(|f| kv_pool_bytes(f, &QsaShapes::real(), pages))
+    plan.format.map(|f| kv_pool_bytes(f, &QsaShapes::real(), pages))
 }
 
 /// The execution-mode digest with the experimental identity mixed in: an experimental mode changes model
@@ -230,20 +220,14 @@ pub fn load_control_vector_tables(
             .read_to_end(&mut bytes)
             .map_err(|_| ExperimentalError::Invalid("control-vector file cannot be read"))?;
         if bytes.len() as u64 > MAX_CONTROL_VECTOR_FILE_BYTES {
-            return Err(ExperimentalError::Invalid(
-                "control-vector file is too large",
-            ));
+            return Err(ExperimentalError::Invalid("control-vector file is too large"));
         }
         files.push((path.display().to_string(), bytes, *scale));
     }
-    load_control_vectors(&files, n_layers, n_embd, hc, &config.control_vector_options).map_err(
-        |e| match e {
-            CvecError::UnsupportedEmbd => {
-                ExperimentalError::Unsupported("control vector: unsupported n_embd")
-            }
-            _ => ExperimentalError::Invalid("control-vector file or options rejected"),
-        },
-    )
+    load_control_vectors(&files, n_layers, n_embd, hc, &config.control_vector_options).map_err(|e| match e {
+        CvecError::UnsupportedEmbd => ExperimentalError::Unsupported("control vector: unsupported n_embd"),
+        _ => ExperimentalError::Invalid("control-vector file or options rejected"),
+    })
 }
 
 /// Whether the forward pass applies the experimental cell formats and the control-vector hook. Until it does,

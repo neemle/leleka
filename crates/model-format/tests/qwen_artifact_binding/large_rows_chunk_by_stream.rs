@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn large_rows_chunk_by_stream_buffer_abort_immediately_then_recover_exact_cursor() {
     let (mut artifact, fixtures) = miniature();
@@ -40,19 +39,13 @@ fn large_rows_chunk_by_stream_buffer_abort_immediately_then_recover_exact_cursor
             .stream_row(role, 0, |chunk| {
                 callbacks += 1;
                 assert_eq!(chunk, &fixtures[0].payloads[14][..65536]);
-                Err(io::Error::new(
-                    io::ErrorKind::Interrupted,
-                    "synthetic callback abort",
-                ))
+                Err(io::Error::new(io::ErrorKind::Interrupted, "synthetic callback abort"))
             })
             .unwrap_err()
     });
     assert_eq!(callbacks, 1);
     assert!(matches!(error, BindingError::Io(_)));
-    assert_eq!(
-        error.source().unwrap().to_string(),
-        "synthetic callback abort"
-    );
+    assert_eq!(error.source().unwrap().to_string(), "synthetic callback abort");
     let mut recovered = Vec::new();
     artifact
         .stream_row(role, 2, |chunk| {
@@ -68,10 +61,7 @@ fn sec_uc143_invalid_role_rank_row_expert_and_file_size_fail_before_callback() {
     // [SEC][UC-143] malicious rank/index/size cannot deliver partial bytes.
     let (mut artifact, fixtures) = miniature();
     let plain = TensorRole::Global(GlobalRole::Output);
-    let expert = TensorRole::Layer {
-        layer: 0,
-        role: LayerRole::FfnUpExperts,
-    };
+    let expert = TensorRole::Layer { layer: 0, role: LayerRole::FfnUpExperts };
     let mut calls = 0;
     assert!(
         artifact
@@ -115,26 +105,14 @@ fn sec_uc143_invalid_role_rank_row_expert_and_file_size_fail_before_callback() {
     );
     assert!(
         artifact
-            .stream_row(
-                TensorRole::Layer {
-                    layer: 48,
-                    role: LayerRole::SsmA
-                },
-                0,
-                |_| {
-                    calls += 1;
-                    Ok(())
-                }
-            )
+            .stream_row(TensorRole::Layer { layer: 48, role: LayerRole::SsmA }, 0, |_| {
+                calls += 1;
+                Ok(())
+            })
             .is_err()
     );
     assert_eq!(calls, 0);
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(&fixtures[0].path)
-        .unwrap()
-        .set_len(32)
-        .unwrap();
+    std::fs::OpenOptions::new().write(true).open(&fixtures[0].path).unwrap().set_len(32).unwrap();
     assert!(
         artifact
             .stream_row(plain, 0, |_| {
@@ -172,10 +150,7 @@ fn sec_uc143_checked_row_planner_refuses_alignment_product_tensor_and_file_overf
             9 => tensor.dimensions[1] = u64::MAX,
             _ => tensor.byte_length += 1,
         };
-        assert!(
-            plan_row(&tensor, 0, None).is_err(),
-            "malformed descriptor case{case}"
-        );
+        assert!(plan_row(&tensor, 0, None).is_err(), "malformed descriptor case{case}");
     }
     let mut tensor = base;
     tensor.dimensions = vec![256, u64::MAX, 2];
@@ -273,12 +248,7 @@ fn sec_uc143_rank1_float_vectors_refuse_retained_file_truncation_before_callback
     // [SEC][UC-143] retained FD size is checked before delivering vector data.
     for (kind, expected) in RANK1_VECTOR_BYTES {
         let (mut artifact, fixtures) = rank1_vector_owner(kind, expected);
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(&fixtures[0].path)
-            .unwrap()
-            .set_len(32)
-            .unwrap();
+        std::fs::OpenOptions::new().write(true).open(&fixtures[0].path).unwrap().set_len(32).unwrap();
         let mut callbacks = 0;
         let error = artifact
             .stream_row(RANK1_ROLE, 0, |_| {

@@ -31,12 +31,9 @@ impl InputStage {
         validate_ids(binding.input_constants(), token, pos)?;
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(token, pos)?;
-        let rows = hash::rows(
-            token.get(),
-            txn.input_predecessors()?,
-            binding.input_constants(),
-        )?;
-        let embedding_span = super::super::prefill_profile::span(super::super::prefill_profile::Stage::InputEmbedding, None);
+        let rows = hash::rows(token.get(), txn.input_predecessors()?, binding.input_constants())?;
+        let embedding_span =
+            super::super::prefill_profile::span(super::super::prefill_profile::Stage::InputEmbedding, None);
         let embedding = binding.embedding_row(token.get()).map_err(binding_error)?;
         let streams = ResidualStreams::broadcast(&embedding)?;
         drop(embedding_span);
@@ -70,11 +67,7 @@ impl InputStage {
         validate_ids(binding.input_constants(), token, pos)?;
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(token, pos)?;
-        let rows = hash::rows(
-            token.get(),
-            txn.input_predecessors()?,
-            binding.input_constants(),
-        )?;
+        let rows = hash::rows(token.get(), txn.input_predecessors()?, binding.input_constants())?;
         let unique = match staged.unique.get(&token.get()) {
             Some(&u) => u,
             None => {
@@ -86,10 +79,7 @@ impl InputStage {
                     return Err(Error::NonFinite);
                 }
                 let u = u32::try_from(staged.unique.len()).map_err(|_| Error::Overflow)?;
-                staged
-                    .embedding_bytes
-                    .try_reserve(EMBEDDING_VALUES * 4)
-                    .map_err(|_| Error::InputAllocation)?;
+                staged.embedding_bytes.try_reserve(EMBEDDING_VALUES * 4).map_err(|_| Error::InputAllocation)?;
                 for v in embedding.iter() {
                     staged.embedding_bytes.extend_from_slice(&v.to_le_bytes());
                 }
@@ -112,7 +102,11 @@ impl InputStage {
     /// The sixteen PLE rows of each of `tokens` (flattened), where `before` are the two tokens that precede the first
     /// of them (-1: none): the read-ahead of the chunk after the one being computed. Pure; the same rows
     /// `consume_kar_deferred` records when that chunk is staged.
-    pub(in super::super) fn ple_rows_ahead(binding: &ModelBinding, mut before: [i32; 2], tokens: &[TokenId]) -> Result<Vec<u64>> {
+    pub(in super::super) fn ple_rows_ahead(
+        binding: &ModelBinding,
+        mut before: [i32; 2],
+        tokens: &[TokenId],
+    ) -> Result<Vec<u64>> {
         let mut out = Vec::new();
         out.try_reserve_exact(tokens.len() * 16).map_err(|_| Error::InputAllocation)?;
         for &token in tokens {
@@ -138,8 +132,7 @@ impl InputStage {
             return Err(Error::InvalidDimension);
         }
         let mut out = Vec::new();
-        out.try_reserve_exact(tokens.len() * EMBEDDING_VALUES)
-            .map_err(|_| Error::InputAllocation)?;
+        out.try_reserve_exact(tokens.len() * EMBEDDING_VALUES).map_err(|_| Error::InputAllocation)?;
         let mut before = predecessors;
         for &token in tokens {
             if !(0..VOCABULARY as i32).contains(&token) {
@@ -177,19 +170,14 @@ impl InputStage {
         txn: &mut QwenStepTxn,
     ) -> std::result::Result<InputReady, InputError> {
         validate_ids(binding.input_constants(), token, pos).map_err(InputError::Validation)?;
-        txn.validate_binding(&binding.identity())
-            .map_err(InputError::Validation)?;
-        txn.validate_input(token, pos)
-            .map_err(InputError::Validation)?;
+        txn.validate_binding(&binding.identity()).map_err(InputError::Validation)?;
+        txn.validate_input(token, pos).map_err(InputError::Validation)?;
         let prior = txn.input_predecessors().map_err(InputError::Validation)?;
-        let rows = hash::rows(token.get(), prior, binding.input_constants())
-            .map_err(InputError::Validation)?;
+        let rows = hash::rows(token.get(), prior, binding.input_constants()).map_err(InputError::Validation)?;
         // The 16 rows depend only on the token and its predecessors: start the
         // SSD reads now so they overlap the embedding read.
         let pending = binding.ple_issue(&rows).map_err(InputError::Binding)?;
-        let embedding = binding
-            .embedding_row(token.get())
-            .map_err(InputError::Binding)?;
+        let embedding = binding.embedding_row(token.get()).map_err(InputError::Binding)?;
         let ple = gather_ple(binding, &rows, pending)?;
         let streams = ResidualStreams::broadcast(&embedding).map_err(InputError::Validation)?;
         Ok(InputReady {
@@ -214,9 +202,7 @@ pub(super) fn validate_ids(
 ) -> Result<()> {
     let vocabulary = Dimension::new(u64::from(VOCABULARY))?;
     let context = Dimension::new(u64::from(constants.context_length()))?;
-    if token != TokenId::new(u64::from(token.get()), vocabulary)?
-        || pos != Position::new(pos.get(), context)?
-    {
+    if token != TokenId::new(u64::from(token.get()), vocabulary)? || pos != Position::new(pos.get(), context)? {
         return Err(Error::IdentityMismatch);
     }
     Ok(())

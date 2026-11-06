@@ -123,8 +123,8 @@ use impl_default_for_originalresidentoptions::atoi;
 use impl_default_for_originalresidentoptions::key;
 #[allow(unused_imports)]
 use impl_default_for_originalresidentoptions::vec_filled;
-mod impl_originalfileexpertsource;
 mod impl_drop_for_originalfileexpertsource;
+mod impl_originalfileexpertsource;
 #[cfg(windows)]
 #[allow(unused_imports)]
 use impl_drop_for_originalfileexpertsource::available_memory;

@@ -14,19 +14,11 @@ impl MoeExpertWeights {
             MoeExpertSelection::Shared => Ok(self.shared[index(role)]),
         }
     }
-    pub(crate) fn shape(
-        &self,
-        selection: MoeExpertSelection,
-        role: MoeMatrixRole,
-    ) -> InputResult<(usize, usize)> {
+    pub(crate) fn shape(&self, selection: MoeExpertSelection, role: MoeMatrixRole) -> InputResult<(usize, usize)> {
         let m = self.matrix(selection, role)?;
         Ok((m.columns, m.rows))
     }
-    pub(crate) fn kind(
-        &self,
-        selection: MoeExpertSelection,
-        role: MoeMatrixRole,
-    ) -> InputResult<MoeMatrixKind> {
+    pub(crate) fn kind(&self, selection: MoeExpertSelection, role: MoeMatrixRole) -> InputResult<MoeMatrixKind> {
         Ok(self.matrix(selection, role)?.kind)
     }
 }
@@ -87,10 +79,8 @@ pub(super) fn descriptor(
         return Err(E::Geometry);
     }
     let row_bytes = super::super::decode::row_bytes(raw, columns)?;
-    let extent = row_bytes
-        .checked_mul(rows)
-        .and_then(|v| v.checked_mul(if routed { EXPERTS } else { 1 }))
-        .ok_or(E::Geometry)?;
+    let extent =
+        row_bytes.checked_mul(rows).and_then(|v| v.checked_mul(if routed { EXPERTS } else { 1 })).ok_or(E::Geometry)?;
     if bytes != extent as u64 {
         return Err(E::Geometry);
     }
@@ -109,10 +99,7 @@ pub(super) fn validate_selected(ids: &[u32; SELECTED]) -> InputResult<()> {
 }
 pub(super) fn validate_range(first: usize, count: usize, rows: usize) -> InputResult<()> {
     let complete = first == 0 && count == rows && [FF, N].contains(&rows);
-    if count == 0
-        || (count > TILE && !complete)
-        || first.checked_add(count).is_none_or(|end| end > rows)
-    {
+    if count == 0 || (count > TILE && !complete) || first.checked_add(count).is_none_or(|end| end > rows) {
         return Err(E::Range);
     }
     Ok(())

@@ -1,8 +1,7 @@
 //! One latest device recurrence per layer; immutable host state remains canonical.
 use super::{
-    BindingIdentity, Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnStateKey, Result,
-    STATE_ELEMENTS, TokenLayer, VALUES, allocate, download, driver_error, preflight_budget,
-    validate_values,
+    BindingIdentity, Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnStateKey, Result, STATE_ELEMENTS,
+    TokenLayer, VALUES, allocate, download, driver_error, preflight_budget, validate_values,
 };
 use std::{cell::Cell, rc::Rc};
 // In-place fused T1 candidate (STRA-169): needs the private resident buffer, key and candidate constructor.
@@ -50,10 +49,10 @@ pub(super) struct MirrorReadout<'ctx> {
 #[path = "gdn_state_mirror_gpu.rs"]
 mod gpu_tests;
 
-#[path = "gdn_state_mirror/impl_mirrorreadout.rs"]
-mod impl_mirrorreadout;
 #[path = "gdn_state_mirror/impl_gdnstatemirror.rs"]
 mod impl_gdnstatemirror;
+#[path = "gdn_state_mirror/impl_mirrorreadout.rs"]
+mod impl_mirrorreadout;
 #[path = "gdn_state_mirror/upload_checked_fn.rs"]
 mod upload_checked_fn;
 #[allow(unused_imports)]

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl fmt::Display for InputBindingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Qwen input binding rejected: {self:?}")
@@ -30,18 +29,9 @@ impl InputConstants {
             return Err(InputBindingError::Metadata);
         }
         let constants = Self {
-            offsets: t
-                .ple_head_offsets()
-                .try_into()
-                .map_err(|_| InputBindingError::Metadata)?,
-            vocabularies: t
-                .ple_head_vocab_sizes()
-                .try_into()
-                .map_err(|_| InputBindingError::Metadata)?,
-            multipliers: t
-                .ple_layer_multipliers()
-                .try_into()
-                .map_err(|_| InputBindingError::Metadata)?,
+            offsets: t.ple_head_offsets().try_into().map_err(|_| InputBindingError::Metadata)?,
+            vocabularies: t.ple_head_vocab_sizes().try_into().map_err(|_| InputBindingError::Metadata)?,
+            multipliers: t.ple_layer_multipliers().try_into().map_err(|_| InputBindingError::Metadata)?,
             eos: t.ple_eos_token_id(),
             context_length: t.context_length(),
         };
@@ -53,11 +43,7 @@ impl InputConstants {
             return Err(InputBindingError::Metadata);
         }
         for (&offset, &vocabulary) in self.offsets.iter().zip(&self.vocabularies) {
-            if vocabulary == 0
-                || offset
-                    .checked_add(vocabulary)
-                    .is_none_or(|end| end > PLE_ROWS)
-            {
+            if vocabulary == 0 || offset.checked_add(vocabulary).is_none_or(|end| end > PLE_ROWS) {
                 return Err(InputBindingError::Metadata);
             }
         }

@@ -15,14 +15,7 @@ fn rows(key: &str, field: fn(&DecodeSettings) -> bool, unset: bool, values: &[(&
 
 #[test]
 fn coupled_is_set_non_empty_and_not_zero() {
-    let spellings = [
-        ("1", true),
-        ("yes", true),
-        ("00", true),
-        (" ", true),
-        ("0", false),
-        ("", false),
-    ];
+    let spellings = [("1", true), ("yes", true), ("00", true), (" ", true), ("0", false), ("", false)];
     rows("STRATA_SPEC_COUPLED", |d| d.coupled, false, &spellings);
 }
 
@@ -35,70 +28,25 @@ fn the_trace_switches_are_set_non_empty_and_not_zero() {
 
 #[test]
 fn overlap_and_adapt_defer_are_on_unless_off_or_zero() {
-    let spellings = [
-        ("off", false),
-        ("0", false),
-        ("on", true),
-        ("1", true),
-        ("OFF", true),
-        ("", true),
-        ("no", true),
-    ];
+    let spellings = [("off", false), ("0", false), ("on", true), ("1", true), ("OFF", true), ("", true), ("no", true)];
     rows("LELEKA_SERVE_OVERLAP", |d| d.overlap, true, &spellings);
-    rows(
-        "LELEKA_SERVE_ADAPT_DEFER",
-        |d| d.adapt_defer,
-        true,
-        &spellings,
-    );
+    rows("LELEKA_SERVE_ADAPT_DEFER", |d| d.adapt_defer, true, &spellings);
 }
 
 #[test]
 fn the_draft_waits_for_the_commit_only_on_or_one() {
-    let spellings = [
-        ("on", true),
-        ("1", true),
-        ("", false),
-        ("off", false),
-        ("0", false),
-        ("yes please", false),
-        ("ON", false),
-    ];
-    rows(
-        "LELEKA_SERVE_DRAFT_AFTER_COMMIT",
-        |d| d.draft_after_commit,
-        false,
-        &spellings,
-    );
+    let spellings =
+        [("on", true), ("1", true), ("", false), ("off", false), ("0", false), ("yes please", false), ("ON", false)];
+    rows("LELEKA_SERVE_DRAFT_AFTER_COMMIT", |d| d.draft_after_commit, false, &spellings);
 }
 
 #[test]
 fn serial_publish_and_full_suffix_reset_are_exact_words() {
-    let serial = [
-        ("serial", true),
-        ("Serial", false),
-        ("batched", false),
-        ("", false),
-    ];
+    let serial = [("serial", true), ("Serial", false), ("batched", false), ("", false)];
     rows("LELEKA_SERVE_PUBLISH", |d| d.publish_serial, false, &serial);
-    let reset = [
-        ("full", false),
-        ("FULL", true),
-        ("sparse", true),
-        ("", true),
-    ];
-    rows(
-        "LELEKA_SUFFIX_RESET",
-        |d| d.suffix_reset_sparse,
-        true,
-        &reset,
-    );
-    rows(
-        "LELEKA_TRACE_DRAFT",
-        |d| d.trace_draft,
-        false,
-        &[("1", true), ("on", false), ("0", false), ("", false)],
-    );
+    let reset = [("full", false), ("FULL", true), ("sparse", true), ("", true)];
+    rows("LELEKA_SUFFIX_RESET", |d| d.suffix_reset_sparse, true, &reset);
+    rows("LELEKA_TRACE_DRAFT", |d| d.trace_draft, false, &[("1", true), ("on", false), ("0", false), ("", false)]);
 }
 
 #[test]
@@ -114,23 +62,13 @@ fn logprob_trace_depth_is_an_untrimmed_usize_above_zero() {
         ("x", None),
         ("", None),
     ] {
-        assert_eq!(
-            decode(&[("LELEKA_TRACE_LOGPROBS", value)]).trace_logprobs,
-            want,
-            "{value:?}"
-        );
+        assert_eq!(decode(&[("LELEKA_TRACE_LOGPROBS", value)]).trace_logprobs, want, "{value:?}");
     }
 }
 
 #[test]
 fn the_residual_trace_directory_is_kept_as_set() {
     assert_eq!(decode(&[]).trace_residual, None);
-    assert_eq!(
-        decode(&[("LELEKA_TRACE_RESIDUAL", "")]).trace_residual,
-        Some(std::ffi::OsString::new())
-    );
-    assert_eq!(
-        decode(&[("LELEKA_TRACE_RESIDUAL", "/t")]).trace_residual,
-        Some(std::ffi::OsString::from("/t"))
-    );
+    assert_eq!(decode(&[("LELEKA_TRACE_RESIDUAL", "")]).trace_residual, Some(std::ffi::OsString::new()));
+    assert_eq!(decode(&[("LELEKA_TRACE_RESIDUAL", "/t")]).trace_residual, Some(std::ffi::OsString::from("/t")));
 }

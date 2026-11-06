@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn parses_getline_loop_and_skips_empty_lines() {
     let (text, blob) = dense();
@@ -11,32 +10,16 @@ fn parses_getline_loop_and_skips_empty_lines() {
     assert_eq!(index.tensors().len(), TENSORS.len());
     index.validate_extents(blob.len() as u64).unwrap();
     index.check_required(REQUIRED).unwrap();
-    let q = index
-        .find("self_attn.q_proj.weight", OriginalMtpTensorKind::Q8_0)
-        .unwrap();
+    let q = index.find("self_attn.q_proj.weight", OriginalMtpTensorKind::Q8_0).unwrap();
     assert_eq!((q.rows, q.columns, q.bytes), (3, 32, 102));
     assert_eq!(q.offset % 256, 0);
     // kind-specific lookup: a bf16 tensor is not a q8 one.
-    assert!(
-        index
-            .find("mlp.gate.weight", OriginalMtpTensorKind::Q8_0)
-            .is_none()
-    );
-    assert!(
-        index
-            .find("mlp.gate.weight", OriginalMtpTensorKind::Bf16)
-            .is_some()
-    );
+    assert!(index.find("mlp.gate.weight", OriginalMtpTensorKind::Q8_0).is_none());
+    assert!(index.find("mlp.gate.weight", OriginalMtpTensorKind::Bf16).is_some());
     // CRLF and a missing final newline parse like std::getline + >>.
     let crlf = text.replace('\n', "\r\n");
-    assert_eq!(
-        DenseIndex::parse(&crlf).unwrap().tensors().len(),
-        TENSORS.len()
-    );
-    assert_eq!(
-        DenseIndex::parse(text.trim_end()).unwrap().tensors().len(),
-        TENSORS.len()
-    );
+    assert_eq!(DenseIndex::parse(&crlf).unwrap().tensors().len(), TENSORS.len());
+    assert_eq!(DenseIndex::parse(text.trim_end()).unwrap().tensors().len(), TENSORS.len());
     assert_eq!(DenseIndex::parse("").unwrap().tensors().len(), 0);
 }
 
@@ -53,39 +36,15 @@ fn malformed_index_lines_carry_the_original_message() {
         format!("{text}tail\n"),
     ] {
         let error = DenseIndex::parse(&bad).unwrap_err();
-        assert!(
-            matches!(error, RtError::MalformedLine(_)),
-            "{bad:?} -> {error:?}"
-        );
-        assert!(
-            error
-                .message()
-                .starts_with("mtp: malformed dense.txt line: ")
-        );
+        assert!(matches!(error, RtError::MalformedLine(_)), "{bad:?} -> {error:?}");
+        assert!(error.message().starts_with("mtp: malformed dense.txt line: "));
     }
-    assert_eq!(
-        DenseIndex::parse("n é 1 1 0 1\n").unwrap_err(),
-        RtError::IndexNotAscii
-    );
-    assert!(matches!(
-        DenseIndex::parse("a.b-c q8_0 1 32 0 34\n"),
-        Err(RtError::InvalidName(_))
-    ));
-    assert!(matches!(
-        DenseIndex::parse("a q4 1 32 0 34\n"),
-        Err(RtError::UnknownKind(_))
-    ));
-    assert!(matches!(
-        DenseIndex::parse("a f32 1 4 0 16\na bf16 1 4 256 8\n"),
-        Err(RtError::DuplicateTensor(_))
-    ));
-    let many: String = (0..=MAX_TENSORS)
-        .map(|i| format!("t{i} f32 1 1 0 4\n"))
-        .collect();
-    assert_eq!(
-        DenseIndex::parse(&many).unwrap_err(),
-        RtError::TooManyTensors
-    );
+    assert_eq!(DenseIndex::parse("n é 1 1 0 1\n").unwrap_err(), RtError::IndexNotAscii);
+    assert!(matches!(DenseIndex::parse("a.b-c q8_0 1 32 0 34\n"), Err(RtError::InvalidName(_))));
+    assert!(matches!(DenseIndex::parse("a q4 1 32 0 34\n"), Err(RtError::UnknownKind(_))));
+    assert!(matches!(DenseIndex::parse("a f32 1 4 0 16\na bf16 1 4 256 8\n"), Err(RtError::DuplicateTensor(_))));
+    let many: String = (0..=MAX_TENSORS).map(|i| format!("t{i} f32 1 1 0 4\n")).collect();
+    assert_eq!(DenseIndex::parse(&many).unwrap_err(), RtError::TooManyTensors);
 }
 
 #[test]
@@ -96,42 +55,21 @@ fn extent_validation_is_exact_and_bounded() {
     assert!(index.validate_extents(end - 1).is_err());
     index.validate_extents(end + 5).unwrap();
     for edit in [
-        (
-            "self_attn.q_proj.weight q8_0 3 32",
-            "self_attn.q_proj.weight q8_0 3 31",
-        ),
-        (
-            "self_attn.q_proj.weight q8_0 3 32",
-            "self_attn.q_proj.weight q8_0 0 32",
-        ),
+        ("self_attn.q_proj.weight q8_0 3 32", "self_attn.q_proj.weight q8_0 3 31"),
+        ("self_attn.q_proj.weight q8_0 3 32", "self_attn.q_proj.weight q8_0 0 32"),
         ("mlp.gate.weight bf16 5 8", "mlp.gate.weight bf16 6 8"),
         ("fc_hidden.weight q8_0 2 64", "fc_hidden.weight q8_0 2 32"),
-        (
-            "self_attn.k_norm.weight f32 1 8",
-            "self_attn.k_norm.weight f32 2 8",
-        ),
+        ("self_attn.k_norm.weight f32 1 8", "self_attn.k_norm.weight f32 2 8"),
     ] {
         let broken = DenseIndex::parse(&text.replacen(edit.0, edit.1, 1)).unwrap();
-        assert!(
-            matches!(broken.validate_extents(end), Err(RtError::Geometry(_))),
-            "{edit:?}"
-        );
+        assert!(matches!(broken.validate_extents(end), Err(RtError::Geometry(_))), "{edit:?}");
     }
     let beyond = DenseIndex::parse("x f32 1 4 4294967296 16\n").unwrap();
-    assert!(matches!(
-        beyond.validate_extents(end),
-        Err(RtError::OutOfRange(_))
-    ));
+    assert!(matches!(beyond.validate_extents(end), Err(RtError::OutOfRange(_))));
     let wrap = DenseIndex::parse("x f32 1 4 18446744073709551615 16\n").unwrap();
-    assert!(matches!(
-        wrap.validate_extents(end),
-        Err(RtError::OutOfRange(_))
-    ));
+    assert!(matches!(wrap.validate_extents(end), Err(RtError::OutOfRange(_))));
     let huge = DenseIndex::parse("x q8_0 4294967296 32 0 1\n").unwrap();
-    assert!(matches!(
-        huge.validate_extents(u64::MAX),
-        Err(RtError::Geometry(_))
-    ));
+    assert!(matches!(huge.validate_extents(u64::MAX), Err(RtError::Geometry(_))));
 }
 
 #[test]
@@ -139,11 +77,8 @@ fn required_names_are_checked_in_source_order_by_kind() {
     let (text, _) = dense();
     for (i, name) in REQUIRED.iter().enumerate() {
         // dropping the line and retyping it as bf16 both make it "missing (q8_0)"
-        let dropped: String = text
-            .lines()
-            .filter(|l| !l.starts_with(&format!("{name} ")))
-            .map(|l| format!("{l}\n"))
-            .collect();
+        let dropped: String =
+            text.lines().filter(|l| !l.starts_with(&format!("{name} "))).map(|l| format!("{l}\n")).collect();
         let retyped = text.replacen(&format!("{name} q8_0"), &format!("{name} bf16"), 1);
         for broken in [dropped, retyped] {
             let index = DenseIndex::parse(&broken).unwrap();
@@ -156,17 +91,12 @@ fn required_names_are_checked_in_source_order_by_kind() {
     let two = DenseIndex::parse(
         &text
             .lines()
-            .filter(|l| {
-                !l.starts_with("fc_hidden.weight ") && !l.starts_with("fc_embedding.weight ")
-            })
+            .filter(|l| !l.starts_with("fc_hidden.weight ") && !l.starts_with("fc_embedding.weight "))
             .map(|l| format!("{l}\n"))
             .collect::<String>(),
     )
     .unwrap();
-    assert_eq!(
-        two.check_required(REQUIRED).unwrap_err(),
-        RtError::MissingRequired(REQUIRED[0])
-    );
+    assert_eq!(two.check_required(REQUIRED).unwrap_err(), RtError::MissingRequired(REQUIRED[0]));
 }
 
 #[test]
@@ -187,15 +117,9 @@ fn finite_admission_rejects_each_dtype() {
         } else {
             broken[at..at + 2].copy_from_slice(&bytes);
         }
-        assert_eq!(
-            index.validate_finite(&broken).unwrap_err(),
-            RtError::NonFinite(name.to_owned())
-        );
+        assert_eq!(index.validate_finite(&broken).unwrap_err(), RtError::NonFinite(name.to_owned()));
     }
-    assert!(matches!(
-        index.validate_finite(&blob[..blob.len() - 1]),
-        Err(RtError::OutOfRange(_))
-    ));
+    assert!(matches!(index.validate_finite(&blob[..blob.len() - 1]), Err(RtError::OutOfRange(_))));
 }
 
 #[test]
@@ -203,17 +127,10 @@ fn index_and_dense_readers_follow_original_file_semantics() {
     let dir = TempDir::new("read");
     let (text, blob) = dense();
     let missing = read_index(&dir.0).unwrap_err();
-    assert!(
-        missing
-            .message()
-            .contains("/dense.txt (run tools/mtp_rt.py)")
-    );
+    assert!(missing.message().contains("/dense.txt (run tools/mtp_rt.py)"));
     write(&dir, "dense.txt", text.as_bytes());
     assert_eq!(read_index(&dir.0).unwrap().tensors().len(), TENSORS.len());
-    assert_eq!(
-        read_dense(&dir.0).unwrap_err().message(),
-        "mtp: cannot read dense.bin"
-    );
+    assert_eq!(read_dense(&dir.0).unwrap_err().message(), "mtp: cannot read dense.bin");
     write(&dir, "dense.bin", &blob);
     assert_eq!(read_dense(&dir.0).unwrap(), blob);
     write(&dir, "dense.bin", b"");
@@ -234,10 +151,7 @@ fn symlinked_and_non_regular_files_are_refused() {
     assert_eq!(read_dense(&dir.0).unwrap_err(), RtError::CannotReadDense);
     write(&dir, "real.txt", text.as_bytes());
     std::os::unix::fs::symlink(dir.0.join("real.txt"), dir.0.join("dense.txt")).unwrap();
-    assert!(matches!(
-        read_index(&dir.0),
-        Err(RtError::CannotOpenIndex { .. })
-    ));
+    assert!(matches!(read_index(&dir.0), Err(RtError::CannotOpenIndex { .. })));
     fs::create_dir(dir.0.join("experts.bin")).unwrap();
     let outcome = stream_experts::<()>(&dir.0, 4, 4, || Ok(()), |_, _| Ok(()));
     assert_eq!(outcome, Err(StreamError::Rt(RtError::CannotOpenExperts)));
@@ -273,10 +187,7 @@ fn expert_stream_matches_the_chunk_plan_and_ignores_trailing_bytes() {
         )
         .unwrap();
         assert_eq!(stored, bank);
-        let expected: Vec<_> = (0..total)
-            .step_by(chunk)
-            .map(|o| (o, (chunk as u64).min(total - o)))
-            .collect();
+        let expected: Vec<_> = (0..total).step_by(chunk).map(|o| (o, (chunk as u64).min(total - o))).collect();
         assert_eq!(seen, expected);
     }
 }

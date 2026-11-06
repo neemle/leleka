@@ -97,37 +97,23 @@ mod private_loader_tests {
                 std::io::Error::other("SECRET_OPERATOR_PATH_AND_CAPTURE"),
                 "leleka-kar phase=CopyWrite kind=Other errno=None\n",
             ),
-            (
-                std::io::Error::from_raw_os_error(28),
-                "leleka-kar phase=CopyWrite kind=StorageFull errno=Some(28)\n",
-            ),
+            (std::io::Error::from_raw_os_error(28), "leleka-kar phase=CopyWrite kind=StorageFull errno=Some(28)\n"),
         ] {
-            let mut writer = ShortWriter {
-                bytes: Vec::new(),
-                failure: Some(error),
-            };
+            let mut writer = ShortWriter { bytes: Vec::new(), failure: Some(error) };
             let mut captured = Vec::new();
-            let result = copy_exact_reporting(
-                &mut Cursor::new(b"abcdef"),
-                &mut writer,
-                6,
-                |phase, error| diagnostic(&mut captured, phase, error),
-            );
+            let result = copy_exact_reporting(&mut Cursor::new(b"abcdef"), &mut writer, 6, |phase, error| {
+                diagnostic(&mut captured, phase, error)
+            });
             assert!(matches!(result, Err(InputBindingError::Read)));
             assert_eq!(writer.bytes, b"abc");
             assert_eq!(captured, expected.as_bytes());
             assert!(!captured.windows(6).any(|w| w == b"SECRET"));
         }
-        let mut writer = ShortWriter {
-            bytes: Vec::new(),
-            failure: Some(std::io::Error::other("PRIVATE_ERROR_DETAIL")),
-        };
-        let result = copy_exact_reporting(
-            &mut Cursor::new(b"abcdef"),
-            &mut writer,
-            6,
-            |phase, error| diagnostic(&mut BrokenSink, phase, error),
-        );
+        let mut writer =
+            ShortWriter { bytes: Vec::new(), failure: Some(std::io::Error::other("PRIVATE_ERROR_DETAIL")) };
+        let result = copy_exact_reporting(&mut Cursor::new(b"abcdef"), &mut writer, 6, |phase, error| {
+            diagnostic(&mut BrokenSink, phase, error)
+        });
         assert!(matches!(result, Err(InputBindingError::Read)));
         assert_eq!(writer.bytes, b"abc");
     }
@@ -135,8 +121,7 @@ mod private_loader_tests {
     struct Fixture(PathBuf);
     impl Fixture {
         fn new() -> Self {
-            let parent =
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/stra161-loader");
+            let parent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/stra161-loader");
             fs::create_dir_all(&parent).unwrap();
             loop {
                 let id = SEQUENCE.fetch_add(1, Ordering::Relaxed);
@@ -154,10 +139,7 @@ mod private_loader_tests {
             open_regular(&path, Some(bytes.len() as u64)).unwrap()
         }
         fn children(&self) -> Vec<PathBuf> {
-            fs::read_dir(&self.0)
-                .unwrap()
-                .map(|x| x.unwrap().path())
-                .collect()
+            fs::read_dir(&self.0).unwrap().map(|x| x.unwrap().path()).collect()
         }
     }
     impl Drop for Fixture {
@@ -292,26 +274,26 @@ mod private_loader_tests {
 
 mod inode_fn;
 #[allow(unused_imports)]
-use inode_fn::inode;
-#[allow(unused_imports)]
 use inode_fn::diagnostic;
-#[allow(unused_imports)]
-use inode_fn::report_io;
-#[allow(unused_imports)]
-use inode_fn::phase_error;
-#[allow(unused_imports)]
-pub(super) use inode_fn::provenance_error;
-#[allow(unused_imports)]
-pub(super) use inode_fn::open_regular;
-#[cfg(target_os = "macos")]
-#[allow(unused_imports)]
-use inode_fn::protected_root;
 #[cfg(target_os = "linux")]
 #[allow(unused_imports)]
 pub(super) use inode_fn::freeze;
 #[cfg(target_os = "macos")]
 #[allow(unused_imports)]
 pub(super) use inode_fn::freeze;
+#[allow(unused_imports)]
+use inode_fn::inode;
+#[allow(unused_imports)]
+pub(super) use inode_fn::open_regular;
+#[allow(unused_imports)]
+use inode_fn::phase_error;
+#[cfg(target_os = "macos")]
+#[allow(unused_imports)]
+use inode_fn::protected_root;
+#[allow(unused_imports)]
+pub(super) use inode_fn::provenance_error;
+#[allow(unused_imports)]
+use inode_fn::report_io;
 mod checked_reader_fn;
 #[cfg(target_os = "macos")]
 #[allow(unused_imports)]

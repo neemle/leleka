@@ -27,9 +27,8 @@ pub(super) fn project_matrix(
             cache.matrix(binding, weights, selection, role)?
         }
         None => {
-            let block: MoeExpertBlock = binding
-                .moe_expert_block(weights, selection, role, 0, rows)
-                .map_err(binding_error)?;
+            let block: MoeExpertBlock =
+                binding.moe_expert_block(weights, selection, role, 0, rows).map_err(binding_error)?;
             if block.kind() != expected_kind || block.columns() != columns || block.rows() != rows {
                 return Err(Error::InvalidDimension);
             }
@@ -57,15 +56,7 @@ pub(super) fn project_matrix(
             };
             launch_cached_prepared(context, matrix, prepared, &mut output, format)?;
         } else {
-            launch_cached_projection(
-                context,
-                expected_kind,
-                matrix,
-                activation,
-                &mut output,
-                rows,
-                columns,
-            )?;
+            launch_cached_projection(context, expected_kind, matrix, activation, &mut output, rows, columns)?;
         }
         download_f32(&output, rows)
     })();
@@ -90,9 +81,7 @@ pub(super) fn collect_rows(
         return Err(Error::InvalidDimension);
     }
     let mut candidate = Vec::new();
-    candidate
-        .try_reserve_exact(rows)
-        .map_err(|_| Error::InputAllocation)?;
+    candidate.try_reserve_exact(rows).map_err(|_| Error::InputAllocation)?;
     for first in (0..rows).step_by(TILE) {
         let count = TILE.min(rows - first);
         let values = read(first, count)?;
@@ -136,9 +125,7 @@ pub(super) fn launch_cached_projection(
     columns: usize,
 ) -> Result<()> {
     match matrix {
-        CachedMoeMatrix::Raw(raw) => {
-            launch_projection(context, kind, raw, activation, output, rows, columns)
-        }
+        CachedMoeMatrix::Raw(raw) => launch_projection(context, kind, raw, activation, output, rows, columns),
         CachedMoeMatrix::Dual(format, owner) => {
             if dual_format_kind(format) != (kind, rows, columns) {
                 return Err(Error::IdentityMismatch);
@@ -155,9 +142,9 @@ pub(super) fn launch_cached_prepared(
     format: RoutedFormat,
 ) -> Result<()> {
     match matrix {
-        CachedMoeMatrix::Raw(raw) => context
-            .project_routed_gate_up_prepared(raw, prepared, output, format)
-            .map_err(driver_error),
+        CachedMoeMatrix::Raw(raw) => {
+            context.project_routed_gate_up_prepared(raw, prepared, output, format).map_err(driver_error)
+        }
         CachedMoeMatrix::Dual(actual, owner) => {
             if dual_routed_format(actual) != format
                 || !matches!(
@@ -171,9 +158,7 @@ pub(super) fn launch_cached_prepared(
             {
                 return Err(Error::IdentityMismatch);
             }
-            owner
-                .native_gate_up_prepared(prepared, output)
-                .map_err(driver_error)
+            owner.native_gate_up_prepared(prepared, output).map_err(driver_error)
         }
     }
 }
@@ -190,22 +175,12 @@ pub(super) fn launch_projection(
     let projection = match kind {
         K::Q5K => {
             return context
-                .q5_k_q8_1(
-                    matrix,
-                    activation,
-                    output,
-                    Q5KProjectionShape { rows, columns },
-                )
+                .q5_k_q8_1(matrix, activation, output, Q5KProjectionShape { rows, columns })
                 .map_err(driver_error);
         }
         K::Q6K => {
             return context
-                .q6_k_q8_1(
-                    matrix,
-                    activation,
-                    output,
-                    Q6KProjectionShape { rows, columns },
-                )
+                .q6_k_q8_1(matrix, activation, output, Q6KProjectionShape { rows, columns })
                 .map_err(driver_error);
         }
         K::Q4K => ProjectionKind::Dense(DenseFormat::Q4_K),
@@ -220,16 +195,7 @@ pub(super) fn launch_projection(
         K::Q2_0 => ProjectionKind::Routed(RoutedFormat::Q2_0),
     };
     context
-        .project_q8_1(
-            matrix,
-            activation,
-            output,
-            ProjectionSpec {
-                kind: projection,
-                rows,
-                columns,
-            },
-        )
+        .project_q8_1(matrix, activation, output, ProjectionSpec { kind: projection, rows, columns })
         .map_err(driver_error)
 }
 pub(super) fn admit_budget(allocated: usize, budget: usize) -> Result<()> {

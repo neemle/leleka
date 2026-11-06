@@ -8,15 +8,7 @@ fn round16(value: u64) -> u64 {
     value.div_ceil(16) * 16
 }
 
-fn record(
-    name: &str,
-    dims: &[u64],
-    group: u32,
-    stored: u8,
-    min: u8,
-    max: u8,
-    section_offset: u64,
-) -> KarNestedRecord {
+fn record(name: &str, dims: &[u64], group: u32, stored: u8, min: u8, max: u8, section_offset: u64) -> KarNestedRecord {
     let n_elements: u64 = dims.iter().product();
     let n_padded = n_elements.div_ceil(u64::from(group)) * u64::from(group);
     let scales_bytes = n_padded / u64::from(group) * 2;
@@ -98,5 +90,5 @@ pub(super) fn finite_image(a: &ArchiveView, seed: u64) -> Vec<u8> {
     image
 }
 
-mod tensor_classes_follow_gguf_name;
 mod scratch_budget_reserves_releases;
+mod tensor_classes_follow_gguf_name;

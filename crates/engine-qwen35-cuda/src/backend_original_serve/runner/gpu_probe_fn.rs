@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// The telemetry sampler's view of the GPU: NVML when `libnvidia-ml` loads, otherwise polling `nvidia-smi` (WSL2, containers
 /// without the management library), otherwise nothing (the document then has no `gpu` block).
 pub(super) fn gpu_probe(ordinal: u32) -> Option<GpuProbe> {
@@ -68,13 +67,22 @@ pub(super) fn stack_config(options: &OriginalServeOptions, context_tokens: u32) 
         config.prefix = Some(prefix_config);
     }
     // The VRAM expert tier (off unless LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS / _EXPERT_PROFILE select it).
-    config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
-        .map_err(|_| load_failure(LoadPhase::OriginalStack, invalid("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting")))?;
+    config.expert_tier =
+        crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment().map_err(|_| {
+            load_failure(
+                LoadPhase::OriginalStack,
+                invalid("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting"),
+            )
+        })?;
     Ok(config)
 }
 
 /// The effective tuning of a stack configuration as plain values for the start-up report (`serve_meta`); reads nothing else.
-pub(super) fn meta_facts(config: &StackConfig, options: &OriginalServeOptions, context_tokens: u32) -> crate::serve_meta::ConfigFacts {
+pub(super) fn meta_facts(
+    config: &StackConfig,
+    options: &OriginalServeOptions,
+    context_tokens: u32,
+) -> crate::serve_meta::ConfigFacts {
     use crate::qwen_forward::original_serve_stack::{PrefixBudget, TailMode};
     let prefix = config.prefix.as_ref().filter(|p| !matches!(p.budget, PrefixBudget::Off));
     let slots = config.expert_tier.effective_slots();
@@ -173,7 +181,14 @@ pub(super) fn log_request_end(
 /// `LELEKA_CAPTURE_DIR`: keep the prompt ids and the generated ids of every completed request for offline replay
 /// (`original_serve_replay_smoke`). PRIVATE data (the prompt is the user's conversation): never in Git. One
 /// `req-NNNNNN.json` per request plus `prompts.ids` / `generated.ids`, one comma-separated line per request.
-pub(super) fn capture_request(dir: &std::path::Path, prompt: &[u32], generated: &[i32], request: &GenerationRequest, rounds: u64, reused: u64) {
+pub(super) fn capture_request(
+    dir: &std::path::Path,
+    prompt: &[u32],
+    generated: &[i32],
+    request: &GenerationRequest,
+    rounds: u64,
+    reused: u64,
+) {
     use std::io::Write;
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let index = NEXT.fetch_add(1, Ordering::Relaxed);

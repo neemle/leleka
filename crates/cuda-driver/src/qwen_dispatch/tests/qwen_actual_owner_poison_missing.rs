@@ -12,10 +12,7 @@ use super::*;
 fn qwen_actual_owner_poison_missing_budget_refusal_and_retained_charge() {
     use crate::{Driver, FixedPairKernels, ProjectionKernels};
     use std::marker::PhantomData;
-    let driver = Driver {
-        api: Rc::new(ffi::Api),
-        version: 0,
-    };
+    let driver = Driver { api: Rc::new(ffi::Api), version: 0 };
     let make_context = || Context {
         driver: &driver,
         handle: Some(ffi::ContextHandle::synthetic(1)),
@@ -28,9 +25,7 @@ fn qwen_actual_owner_poison_missing_budget_refusal_and_retained_charge() {
         q5_k_kernel: Cell::<Option<FixedPairKernels>>::new(None),
         q6_k_kernel: Cell::new(None),
         common_quantizer: Cell::new(None),
-        projection_kernels: std::array::from_fn(|_| {
-            Cell::<Option<ProjectionKernels>>::new(None)
-        }),
+        projection_kernels: std::array::from_fn(|_| Cell::<Option<ProjectionKernels>>::new(None)),
         qwen_kernels: Cache::new(),
     };
     let context = make_context();
@@ -61,15 +56,9 @@ fn qwen_actual_owner_poison_missing_budget_refusal_and_retained_charge() {
         };
         let refs: Vec<_> = storage.iter().collect();
         assert!(call(&refs, true, 1e-6).is_ok());
-        assert!(matches!(
-            call(&refs, false, 1e-6),
-            Err(Error::UnsupportedQwenOperation)
-        ));
+        assert!(matches!(call(&refs, false, 1e-6), Err(Error::UnsupportedQwenOperation)));
         context.poisoned.set(true);
-        assert!(matches!(
-            call(&refs, true, 1e-6),
-            Err(Error::ContextPoisoned)
-        ));
+        assert!(matches!(call(&refs, true, 1e-6), Err(Error::ContextPoisoned)));
         context.poisoned.set(false);
         let foreign = DeviceBuffer {
             context: &other,
@@ -80,22 +69,13 @@ fn qwen_actual_owner_poison_missing_budget_refusal_and_retained_charge() {
         };
         let mut foreign_refs = refs.clone();
         foreign_refs[0] = &foreign;
-        assert!(matches!(
-            call(&foreign_refs, true, 1e-6),
-            Err(Error::ContextMismatch)
-        ));
+        assert!(matches!(call(&foreign_refs, true, 1e-6), Err(Error::ContextMismatch)));
         context.allocated.set(context.budget + 1);
-        assert!(matches!(
-            call(&refs, true, 1e-6),
-            Err(Error::BudgetExceeded)
-        ));
+        assert!(matches!(call(&refs, true, 1e-6), Err(Error::BudgetExceeded)));
         context.allocated.set(99);
         if op == Operation::Norm {
             for eps in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0] {
-                assert!(matches!(
-                    call(&refs, true, eps),
-                    Err(Error::InvalidQwenShape)
-                ));
+                assert!(matches!(call(&refs, true, eps), Err(Error::InvalidQwenShape)));
             }
             for eps in [0.0, -0.0, 1e-6] {
                 assert!(call(&refs, true, eps).is_ok());
@@ -106,10 +86,7 @@ fn qwen_actual_owner_poison_missing_budget_refusal_and_retained_charge() {
         drop(foreign_refs);
         drop(refs);
         storage[0].handle = None;
-        assert!(matches!(
-            call(&storage.iter().collect::<Vec<_>>(), true, 1e-6),
-            Err(Error::ContextPoisoned)
-        ));
+        assert!(matches!(call(&storage.iter().collect::<Vec<_>>(), true, 1e-6), Err(Error::ContextPoisoned)));
         context.poisoned.set(true);
         other.poisoned.set(true);
         let last = storage.pop().unwrap();
@@ -130,41 +107,25 @@ fn mtp_new_exact_dense_and_input_ranges_fail_closed() {
         Operation::MtpDenseChunk,
         Operation::MtpDenseMerge,
     ] {
-        let layout = if matches!(
-            operation,
-            Operation::MtpDenseChunk | Operation::MtpDenseMerge
-        ) {
+        let layout = if matches!(operation, Operation::MtpDenseChunk | Operation::MtpDenseMerge) {
             qwen_ffi::mtp_dense_layout(operation, 262143).unwrap()
         } else {
             operation.layout()
         };
-        let handles =
-            std::array::from_fn(|i| ffi::BufferHandle::synthetic(0x10000000 * (i as u64 + 1)));
-        assert_eq!(
-            ranges_layout(operation, layout, handles, layout.bytes, false),
-            Ok(())
-        );
+        let handles = std::array::from_fn(|i| ffi::BufferHandle::synthetic(0x10000000 * (i as u64 + 1)));
+        assert_eq!(ranges_layout(operation, layout, handles, layout.bytes, false), Ok(()));
         for i in 0..layout.count {
             let mut short = layout.bytes;
             short[i] -= 1;
-            assert_eq!(
-                ranges_layout(operation, layout, handles, short, false),
-                Err(Error::InvalidQwenShape)
-            );
+            assert_eq!(ranges_layout(operation, layout, handles, short, false), Err(Error::InvalidQwenShape));
             let mut wrong = handles;
             wrong[i] = ffi::BufferHandle::synthetic(handles[i].qwen_address() + 1);
-            assert_eq!(
-                ranges_layout(operation, layout, wrong, layout.bytes, false),
-                Err(Error::InvalidQwenShape)
-            );
+            assert_eq!(ranges_layout(operation, layout, wrong, layout.bytes, false), Err(Error::InvalidQwenShape));
         }
         let first_output = layout.outputs.trailing_zeros() as usize;
         let mut overlap = handles;
         overlap[first_output] = handles[0];
-        assert_eq!(
-            ranges_layout(operation, layout, overlap, layout.bytes, false),
-            Err(Error::OutputAliasesInput)
-        );
+        assert_eq!(ranges_layout(operation, layout, overlap, layout.bytes, false), Err(Error::OutputAliasesInput));
     }
 }
 
@@ -177,10 +138,7 @@ fn mtp_new_exact_dense_and_input_ranges_fail_closed() {
 fn mtp_new_public_dense_preflight_preserves_owners_on_refusal() {
     use crate::{Driver, FixedPairKernels, ProjectionKernels};
     use std::marker::PhantomData;
-    let driver = Driver {
-        api: Rc::new(ffi::Api),
-        version: 0,
-    };
+    let driver = Driver { api: Rc::new(ffi::Api), version: 0 };
     let context = Context {
         driver: &driver,
         handle: Some(ffi::ContextHandle::synthetic(1)),
@@ -193,9 +151,7 @@ fn mtp_new_public_dense_preflight_preserves_owners_on_refusal() {
         q5_k_kernel: Cell::<Option<FixedPairKernels>>::new(None),
         q6_k_kernel: Cell::new(None),
         common_quantizer: Cell::new(None),
-        projection_kernels: std::array::from_fn(|_| {
-            Cell::<Option<ProjectionKernels>>::new(None)
-        }),
+        projection_kernels: std::array::from_fn(|_| Cell::<Option<ProjectionKernels>>::new(None)),
         qwen_kernels: Cache::new(),
     };
     let layout = qwen_ffi::mtp_dense_layout(Operation::MtpDenseChunk, 0).unwrap();
@@ -243,11 +199,7 @@ fn mtp_new_public_dense_preflight_preserves_owners_on_refusal() {
 fn mtp_new_pair_second_lookup_and_restore_failures_publish_nothing() {
     let chunk = qwen_ffi::asset(Operation::MtpDenseChunk).unwrap();
     let merge = qwen_ffi::asset(Operation::MtpDenseMerge).unwrap();
-    for faults in [
-        &["lookup_merge"][..],
-        &["lookup_merge", "unload"][..],
-        &["restore"][..],
-    ] {
+    for faults in [&["lookup_merge"][..], &["lookup_merge", "unload"][..], &["restore"][..]] {
         let backend = Mock::fault(faults);
         let cache = Cache::new();
         assert!(prepare_pair(&backend, &cache, [chunk, merge]).is_err());
@@ -271,13 +223,5 @@ fn mtp_new_pair_second_lookup_and_restore_failures_publish_nothing() {
     prepare_pair(&backend, &cache, [chunk, merge]).unwrap();
     assert_eq!(ready(&cache), 2);
     prepare_pair(&backend, &cache, [chunk, merge]).unwrap();
-    assert_eq!(
-        backend
-            .trace
-            .borrow()
-            .iter()
-            .filter(|&&v| v == "load")
-            .count(),
-        2
-    );
+    assert_eq!(backend.trace.borrow().iter().filter(|&&v| v == "load").count(), 2);
 }

@@ -7,40 +7,23 @@ fn topology_validation_requires_the_exact_contiguous_closed_sequence() {
     assert_eq!(
         validate_descriptors(
             3,
-            [
-                (0, BoundLayerKind::Gdn),
-                (1, BoundLayerKind::Qsa),
-                (2, BoundLayerKind::Gdn),
-            ]
-            .into_iter(),
+            [(0, BoundLayerKind::Gdn), (1, BoundLayerKind::Qsa), (2, BoundLayerKind::Gdn),].into_iter(),
         ),
         Ok(Dimension::new(3).unwrap())
     );
     assert_eq!(
-        validate_descriptors(
-            2,
-            [(0, BoundLayerKind::Gdn), (0, BoundLayerKind::Qsa)].into_iter(),
-        ),
+        validate_descriptors(2, [(0, BoundLayerKind::Gdn), (0, BoundLayerKind::Qsa)].into_iter(),),
         Err(Error::InvalidLayer)
     );
     assert_eq!(
-        validate_descriptors(
-            2,
-            [(0, BoundLayerKind::Gdn), (2, BoundLayerKind::Qsa)].into_iter(),
-        ),
+        validate_descriptors(2, [(0, BoundLayerKind::Gdn), (2, BoundLayerKind::Qsa)].into_iter(),),
         Err(Error::InvalidLayer)
     );
     assert_eq!(
-        validate_descriptors(
-            1,
-            [(0, BoundLayerKind::Qsa), (1, BoundLayerKind::Gdn)].into_iter()
-        ),
+        validate_descriptors(1, [(0, BoundLayerKind::Qsa), (1, BoundLayerKind::Gdn)].into_iter()),
         Err(Error::InvalidDimension)
     );
-    assert_eq!(
-        validate_descriptors(0, std::iter::empty()),
-        Err(Error::InvalidDimension)
-    );
+    assert_eq!(validate_descriptors(0, std::iter::empty()), Err(Error::InvalidDimension));
 }
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -52,10 +35,8 @@ fn pinned_artifact_refuses_missing_output_before_layers_without_state_commit() {
     use leleka_model_format::{gguf::VerifiedGgufFile, qwen4exp::Qwen4ExpArtifact};
     use std::{env, path::PathBuf, rc::Rc};
 
-    const SHARD0_SHA256: &str =
-        "sha256:4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3";
-    const SHARD1_SHA256: &str =
-        "sha256:316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113";
+    const SHARD0_SHA256: &str = "sha256:4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3";
+    const SHARD1_SHA256: &str = "sha256:316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113";
 
     // Paths are supplied only by the operator for this ignored test; the
     // artifact identities remain fixed in source and cannot be overridden.
@@ -72,26 +53,18 @@ fn pinned_artifact_refuses_missing_output_before_layers_without_state_commit() {
         .unwrap_or_else(|_| panic!("pinned shard 1 verification failed"));
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1)
         .unwrap_or_else(|error| panic!("pinned Qwen artifact binding failed: {error}"));
-    let binding = ModelBinding::from_artifact(artifact)
-        .unwrap_or_else(|_| panic!("pinned runtime binding failed"));
+    let binding = ModelBinding::from_artifact(artifact).unwrap_or_else(|_| panic!("pinned runtime binding failed"));
 
     let driver = Driver::load().unwrap_or_else(|_| panic!("CUDA driver load failed"));
-    let device = driver
-        .device(0)
-        .unwrap_or_else(|_| panic!("CUDA device selection failed"));
-    let context = device
-        .create_context(64 * 1024 * 1024)
-        .unwrap_or_else(|_| panic!("CUDA context creation failed"));
+    let device = driver.device(0).unwrap_or_else(|_| panic!("CUDA device selection failed"));
+    let context = device.create_context(64 * 1024 * 1024).unwrap_or_else(|_| panic!("CUDA context creation failed"));
     let context = Rc::new(context);
     let mut session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
 
     let token = TokenId::new(0, Dimension::new(248_320).unwrap()).unwrap();
     let position = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
     let identity = binding.identity();
-    assert_eq!(
-        QwenForward::step(&binding, token, position, &mut session),
-        Err(Error::Unsupported(Stage::Output))
-    );
+    assert_eq!(QwenForward::step(&binding, token, position, &mut session), Err(Error::Unsupported(Stage::Output)));
 
     // Verify rollback in a no-GPU transaction at the same position. The
     // deliberate error keeps this inspection transaction unpublished.
@@ -120,11 +93,7 @@ fn pinned_artifact_two_tokens_finish_all_layers_and_commit_state() {
     use leleka_model_format::{gguf::VerifiedGgufFile, qwen4exp::Qwen4ExpArtifact};
     use std::{env, path::PathBuf, rc::Rc};
 
-    let path = |name| {
-        env::var_os(name)
-            .map(PathBuf::from)
-            .expect("missing pinned test path")
-    };
+    let path = |name| env::var_os(name).map(PathBuf::from).expect("missing pinned test path");
     // Neither the supplied path nor the test can override the model identity.
     let shard0 = VerifiedGgufFile::open(
         &path("LELEKA_STRA169_IQ3S_SHARD0"),
@@ -143,13 +112,8 @@ fn pinned_artifact_two_tokens_finish_all_layers_and_commit_state() {
 
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device selection failed");
-    let context = Rc::new(
-        device
-            .create_context(1024 * 1024 * 1024)
-            .expect("CUDA context creation failed"),
-    );
-    let output =
-        OutputStage::load(&binding, context.as_ref()).expect("output head load failed");
+    let context = Rc::new(device.create_context(1024 * 1024 * 1024).expect("CUDA context creation failed"));
+    let output = OutputStage::load(&binding, context.as_ref()).expect("output head load failed");
     let mut session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
     let vocabulary = Dimension::new(248_320).unwrap();
     let context_length = crate::qwen_forward::contract::position_dimension();
@@ -159,17 +123,10 @@ fn pinned_artifact_two_tokens_finish_all_layers_and_commit_state() {
     for (position, id) in [0, 1].into_iter().enumerate() {
         let token = TokenId::new(id, vocabulary).unwrap();
         let position = Position::new(position as u64, context_length).unwrap();
-        let greedy =
-            QwenForward::step_with_output(&binding, token, position, &mut session, &output)
-                .unwrap_or_else(|error| {
-                    panic!("full forward at {} failed: {error:?}", position.get())
-                });
+        let greedy = QwenForward::step_with_output(&binding, token, position, &mut session, &output)
+            .unwrap_or_else(|error| panic!("full forward at {} failed: {error:?}", position.get()));
         assert!(greedy.get() < 248_320);
-        eprintln!(
-            "integration: 48 layers and finite head completed at {}, greedy={}",
-            position.get(),
-            greedy.get()
-        );
+        eprintln!("integration: 48 layers and finite head completed at {}, greedy={}", position.get(), greedy.get());
     }
     let identity = binding.identity();
     let inspected = session.transact(

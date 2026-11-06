@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn layer_snapshots_are_byte_exact_across_formats_and_residency_modes() {
     for fmt in [KV_F16, KV_INT8, KV_Q4, HYBRID, KV_VALUE_INT8] {
@@ -56,25 +55,12 @@ fn checkpoint_save_restore_round_trips_through_host_memory() {
     let z = state_sizes(&g).unwrap();
     let mut mem = HostMemory::new();
     mem.put(StateRegion::Gdn, (0..z.gdn).map(|i| i as u8).collect());
-    mem.put(
-        StateRegion::PleHist,
-        (0..z.ple).map(|i| (i * 3) as u8).collect(),
-    );
-    for (kind, n) in [
-        (IdxKind::Tail, z.tail),
-        (IdxKind::Dead, z.dead),
-        (IdxKind::BlockPos, z.block_pos),
-    ] {
-        mem.put(
-            StateRegion::Idx { layer: 0, kind },
-            (0..n).map(|i| (i * 5 + 1) as u8).collect(),
-        );
+    mem.put(StateRegion::PleHist, (0..z.ple).map(|i| (i * 3) as u8).collect());
+    for (kind, n) in [(IdxKind::Tail, z.tail), (IdxKind::Dead, z.dead), (IdxKind::BlockPos, z.block_pos)] {
+        mem.put(StateRegion::Idx { layer: 0, kind }, (0..n).map(|i| (i * 5 + 1) as u8).collect());
     }
     let pooled = Pools::new(&g, 0);
-    mem.put(
-        kv_region(KvLayer::Main(0), KvPool::Pooled, false),
-        vec![0; 26 * g.idx_key_dim as usize * 4],
-    );
+    mem.put(kv_region(KvLayer::Main(0), KvPool::Pooled, false), vec![0; 26 * g.idx_key_dim as usize * 4]);
     let mut st = pooled.st.clone();
     st.idx_pooled_rows = 26;
     let ss = SessionSpec {
@@ -89,10 +75,7 @@ fn checkpoint_save_restore_round_trips_through_host_memory() {
         },
         qsa: vec![st],
     };
-    let mut c = ConversationCheckpoint {
-        ids: vec![5, 6, 7, 8, 9],
-        ..Default::default()
-    };
+    let mut c = ConversationCheckpoint { ids: vec![5, 6, 7, 8, 9], ..Default::default() };
     checkpoint_save(&mut c, &ss, &g, &mut mem).unwrap();
     assert_eq!(c.gdn.len(), z.gdn);
     let original: Vec<_> = mem.regions.iter().map(|(k, v)| (*k, v.clone())).collect();
@@ -109,21 +92,13 @@ fn checkpoint_save_restore_round_trips_through_host_memory() {
     assert_eq!(mem.ple_prev, [8, 9]);
     let row = 5 / IDX_BLOCK as usize;
     let at = row * g.idx_key_dim as usize * 4;
-    assert_eq!(
-        &mem.get(kv_region(KvLayer::Main(0), KvPool::Pooled, false))[at..at + z.dead],
-        &c.dead[..]
-    );
+    assert_eq!(&mem.get(kv_region(KvLayer::Main(0), KvPool::Pooled, false))[at..at + z.dead], &c.dead[..]);
 }
 
 #[test]
 fn golden_geometry_and_carve_sizes_match_the_original() {
     for case in golden_state()["state_cases"].as_array().unwrap() {
-        let key: Vec<i64> = case["geometry"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_i64().unwrap())
-            .collect();
+        let key: Vec<i64> = case["geometry"].as_array().unwrap().iter().map(|v| v.as_i64().unwrap()).collect();
         let g = ModelGeometry {
             n_embd: key[0],
             n_layers: key[1],
@@ -145,19 +120,10 @@ fn golden_geometry_and_carve_sizes_match_the_original() {
             n_ff: key[17],
         };
         assert_eq!(g.key().to_vec(), key);
-        let sizes = |z: super::super::state::StateSizes| {
-            [z.gdn, z.ple, z.tail, z.dead, z.block_pos]
-                .map(|v| v as u64)
-                .to_vec()
-        };
-        let want = |name: &str| -> Vec<u64> {
-            case[name]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_u64().unwrap())
-                .collect()
-        };
+        let sizes =
+            |z: super::super::state::StateSizes| [z.gdn, z.ple, z.tail, z.dead, z.block_pos].map(|v| v as u64).to_vec();
+        let want =
+            |name: &str| -> Vec<u64> { case[name].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect() };
         let whole = state_sizes(&g);
         assert_eq!(whole.is_ok(), case["whole_ok"].as_bool().unwrap(), "{case}");
         if let Ok(z) = whole {
@@ -173,11 +139,7 @@ fn golden_geometry_and_carve_sizes_match_the_original() {
             qsa: Vec::new(),
         };
         let session = session_sizes(&g, &spec);
-        assert_eq!(
-            session.is_ok(),
-            case["session_ok"].as_bool().unwrap(),
-            "{case}"
-        );
+        assert_eq!(session.is_ok(), case["session_ok"].as_bool().unwrap(), "{case}");
         if let Ok(z) = session {
             assert_eq!(sizes(z), want("session"), "{case}");
         }
@@ -197,10 +159,7 @@ fn golden_layer_layouts_and_payload_hashes_match_the_original() {
             case["rot"].as_i64().unwrap(),
         );
         let upto = case["upto"].as_i64().unwrap();
-        if cached
-            .as_ref()
-            .is_none_or(|c| (c.0, c.1, c.2) != (fmt, mode, rot))
-        {
+        if cached.as_ref().is_none_or(|c| (c.0, c.1, c.2) != (fmt, mode, rot)) {
             let mut mem = HostMemory::new();
             let mut f = Fixture::new(&mut mem, KvLayer::Main(0), fmt, mode);
             f.st.kv_rot = rot != 0;
@@ -210,18 +169,10 @@ fn golden_layer_layouts_and_payload_hashes_match_the_original() {
         let (_, _, _, mem, f) = cached.as_mut().unwrap();
         let index = mode != 2;
         let ctx = format!("fmt {fmt} mode {mode} rot {rot} upto {upto}");
-        assert_eq!(
-            kv_bytes(&f.st, &f.g, upto, index) as u64,
-            case["bytes"].as_u64().unwrap(),
-            "{ctx}: kv_bytes"
-        );
+        assert_eq!(kv_bytes(&f.st, &f.g, upto, index) as u64, case["bytes"].as_u64().unwrap(), "{ctx}: kv_bytes");
         let mut image = ConversationKv::default();
         let saved = kv_save(&mut image, f.layer, &f.st, &f.g, upto, index, 0, mem, None);
-        assert_eq!(
-            saved.is_ok(),
-            case["ok"].as_bool().unwrap(),
-            "{ctx}: save outcome"
-        );
+        assert_eq!(saved.is_ok(), case["ok"].as_bool().unwrap(), "{ctx}: save outcome");
         if saved.is_ok() {
             assert_kv(&case["image"], &image, &ctx);
         }
@@ -239,29 +190,12 @@ fn golden_whole_session_snapshots_match_the_original() {
         );
         let ctx = format!("fmt {fmt} mode {mode} experts {experts}");
         let seen = full_session(fmt, mode, experts);
-        assert_eq!(
-            seen.estimate as u64,
-            case["estimate"].as_u64().unwrap(),
-            "{ctx}: snapshot_bytes"
-        );
+        assert_eq!(seen.estimate as u64, case["estimate"].as_u64().unwrap(), "{ctx}: snapshot_bytes");
         assert_image(&case["a"], &seen.a, &format!("{ctx} A"));
         assert_image(&case["b"], &seen.b, &format!("{ctx} B"));
         assert!(case["restored_ok"].as_bool().unwrap());
-        assert_image(
-            &case["restored"],
-            &seen.restored,
-            &format!("{ctx} restored"),
-        );
-        let ple: Vec<i64> = case["ple_prev"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_i64().unwrap())
-            .collect();
-        assert_eq!(
-            seen.ple_prev.map(i64::from).to_vec(),
-            ple,
-            "{ctx}: ple_prev"
-        );
+        assert_image(&case["restored"], &seen.restored, &format!("{ctx} restored"));
+        let ple: Vec<i64> = case["ple_prev"].as_array().unwrap().iter().map(|v| v.as_i64().unwrap()).collect();
+        assert_eq!(seen.ple_prev.map(i64::from).to_vec(), ple, "{ctx}: ple_prev");
     }
 }

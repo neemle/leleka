@@ -94,7 +94,13 @@ pub struct FlatReport {
 
 impl std::fmt::Display for FlatReport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        writeln!(f, "flatness over {} samples after {} warm-up: {}", self.samples - self.warmup.min(self.samples), self.warmup, if self.ok { "FLAT" } else { "GROWING" })?;
+        writeln!(
+            f,
+            "flatness over {} samples after {} warm-up: {}",
+            self.samples - self.warmup.min(self.samples),
+            self.warmup,
+            if self.ok { "FLAT" } else { "GROWING" }
+        )?;
         for d in &self.drifts {
             writeln!(
                 f,
@@ -130,8 +136,22 @@ pub fn check_flat(series: &[Census], warmup: usize, tol: &Tolerances) -> FlatRep
             return;
         }
         let drift = match quarter_means(&values) {
-            Some((a, b)) => Drift { series: name, first_quarter_mean: a, last_quarter_mean: b, growth: b - a, tolerance, ok: b - a <= tolerance as f64 },
-            None => Drift { series: name, first_quarter_mean: 0.0, last_quarter_mean: 0.0, growth: 0.0, tolerance, ok: false },
+            Some((a, b)) => Drift {
+                series: name,
+                first_quarter_mean: a,
+                last_quarter_mean: b,
+                growth: b - a,
+                tolerance,
+                ok: b - a <= tolerance as f64,
+            },
+            None => Drift {
+                series: name,
+                first_quarter_mean: 0.0,
+                last_quarter_mean: 0.0,
+                growth: 0.0,
+                tolerance,
+                ok: false,
+            },
         };
         drifts.push(drift);
     };
@@ -198,7 +218,14 @@ pub fn fit_slope(points: &[(f64, f64)]) -> Option<SlopeFit> {
     }
     slopes.sort_by(f64::total_cmp);
     let theil_sen = slopes.get(slopes.len() / 2).copied().unwrap_or(0.0);
-    Some(SlopeFit { n, slope, ci95_low: slope - 1.96 * se, ci95_high: slope + 1.96 * se, theil_sen, r2: if syy > 0.0 { 1.0 - sse / syy } else { 0.0 } })
+    Some(SlopeFit {
+        n,
+        slope,
+        ci95_low: slope - 1.96 * se,
+        ci95_high: slope + 1.96 * se,
+        theil_sen,
+        r2: if syy > 0.0 { 1.0 - sse / syy } else { 0.0 },
+    })
 }
 
 #[cfg(test)]
@@ -222,7 +249,10 @@ mod tests {
     #[test]
     fn warmup_growth_is_ignored_but_later_growth_is_caught() {
         // fills a cache for 20 requests, then leaks 1 MiB per request
-        let s = series(120, |i| Census { rss: (60 << 30) + (i.min(20) as u64) * (200 << 20) + (i.saturating_sub(20) as u64) * (4 << 20), ..base() });
+        let s = series(120, |i| Census {
+            rss: (60 << 30) + (i.min(20) as u64) * (200 << 20) + (i.saturating_sub(20) as u64) * (4 << 20),
+            ..base()
+        });
         let r = check_flat(&s, 20, &Tolerances::default());
         assert!(!r.ok);
         assert!(r.drifts.iter().any(|d| d.series == "rss" && !d.ok), "{r}");
@@ -259,7 +289,8 @@ mod tests {
     #[test]
     fn the_slope_fit_finds_a_leak_and_a_plateau() {
         // 4 KiB per request leaking, with deterministic noise
-        let leak: Vec<(f64, f64)> = (0..400).map(|i| (i as f64, 1e9 + 4096.0 * i as f64 + ((i * 7919) % 2000) as f64 * 1024.0)).collect();
+        let leak: Vec<(f64, f64)> =
+            (0..400).map(|i| (i as f64, 1e9 + 4096.0 * i as f64 + ((i * 7919) % 2000) as f64 * 1024.0)).collect();
         let fit = fit_slope(&leak).unwrap();
         assert!((fit.slope - 4096.0).abs() < 4096.0 * 0.2, "{fit:?}");
         assert!(!fit.includes_zero() || fit.ci95_low < 4096.0, "{fit:?}");

@@ -3,15 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl ConversationManager {
     pub fn new(options: ConversationOptions) -> Self {
-        let budget = if options.prompt_cache > 0 {
-            options.conversation_cache_bytes
-        } else {
-            0
-        };
+        let budget = if options.prompt_cache > 0 { options.conversation_cache_bytes } else { 0 };
         let cache = ConversationCache::new(budget, options.conversation_cache_slots);
         Self {
             options,
@@ -87,8 +81,7 @@ impl ConversationManager {
         let fresh_estimate = match engine.snapshot_bytes(&view) {
             Ok(n) => n,
             Err(e) => {
-                self.events
-                    .push(format!("conversation cache: skip parking ({e})"));
+                self.events.push(format!("conversation cache: skip parking ({e})"));
                 return Ok(());
             }
         };
@@ -108,17 +101,9 @@ impl ConversationManager {
         // size and a capped figure would under-evict and overfill the budget.
         // #342: before make_room evicts oldest-first, the copies of this
         // conversation a turn back go.
-        let keys: Vec<CheckpointKey<'_>> = self
-            .checks
-            .iter()
-            .map(|c| CheckpointKey {
-                ids: &c.ids,
-                imgs: &c.imgs,
-            })
-            .collect();
-        let dropped =
-            self.cache
-                .drop_superseded(&self.live, &self.live_imgs, &keys, self.cvec_cached);
+        let keys: Vec<CheckpointKey<'_>> =
+            self.checks.iter().map(|c| CheckpointKey { ids: &c.ids, imgs: &c.imgs }).collect();
+        let dropped = self.cache.drop_superseded(&self.live, &self.live_imgs, &keys, self.cvec_cached);
         if dropped != 0 {
             self.events.push(format!(
                 "conversation cache: dropped {dropped} superseded cop{} of this conversation; parked={}",
@@ -149,8 +134,7 @@ impl ConversationManager {
             Err(e) if is_allocation(&e) => {
                 // The active state has not been touched: continue with normal
                 // prompt processing rather than killing a serving process.
-                self.events
-                    .push("conversation cache: allocation failed; skip parking".into());
+                self.events.push("conversation cache: allocation failed; skip parking".into());
                 return Ok(());
             }
             Err(e) => return Err(e),

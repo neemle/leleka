@@ -35,16 +35,10 @@ pub fn setup_resolve_rope(
             return Ok(None);
         }
         let kind = scaling.unwrap_or(RopeScalingType::YaRN);
-        return Ok(Some((
-            kind,
-            scale.unwrap_or_else(|| derived_factor(ctx, trained)),
-        )));
+        return Ok(Some((kind, scale.unwrap_or_else(|| derived_factor(ctx, trained)))));
     }
     if scaling == Some(RopeScalingType::None) {
         return Err(SetupRopeError::NoneBeyondTrained);
     }
-    Ok(Some((
-        scaling.unwrap_or(RopeScalingType::YaRN),
-        scale.unwrap_or_else(|| derived_factor(ctx, trained)),
-    )))
+    Ok(Some((scaling.unwrap_or(RopeScalingType::YaRN), scale.unwrap_or_else(|| derived_factor(ctx, trained)))))
 }

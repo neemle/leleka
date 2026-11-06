@@ -67,10 +67,7 @@ struct Report {
 #[ignore = "Root-only exact pinned binding/one load/changed GPU boundary; no live overlap"]
 fn authentic_scalar_first_mtp_batch_prefix_rejection_cancel_and_cleanup() {
     assert!(env::var("LELEKA_STRA169_RUN_MTP_BATCH_NUMERIC").is_ok_and(|v| v == "yes"));
-    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD")
-        .expect("sealed FD missing")
-        .parse()
-        .unwrap();
+    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("sealed FD missing").parse().unwrap();
     assert!((3..=1048576).contains(&fd));
     let shard0 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0).unwrap();
     let shard1 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).unwrap();
@@ -90,9 +87,8 @@ fn authentic_scalar_first_mtp_batch_prefix_rejection_cancel_and_cleanup() {
     let mut kar = KarPleCache::new(context.as_ref(), binding.kar_ple_binding().unwrap()).unwrap();
     let mut cache = Some(MoeWeightCache::new(&binding, context.as_ref()).unwrap());
     let dense = DenseWeightCache::new(&binding, context.as_ref()).unwrap();
-    let numerical = catch_unwind(AssertUnwindSafe(|| {
-        check_loaded(&binding, &context, &output, &mut kar, &mut cache, &dense)
-    }));
+    let numerical =
+        catch_unwind(AssertUnwindSafe(|| check_loaded(&binding, &context, &output, &mut kar, &mut cache, &dense)));
     COLLECTOR.with(|s| {
         s.borrow_mut().take();
     });
@@ -124,13 +120,8 @@ fn authentic_scalar_first_mtp_batch_prefix_rejection_cancel_and_cleanup() {
         report.predicates.len(),
         report.guards
     );
-    assert!(
-        report.predicates.iter().all(|p| *p),
-        "authentic changed MTP numerical/transaction predicate failed"
-    );
-    eprintln!(
-        "MTP_BATCH_COMPLETE exact=true allocated_bytes=0 context_closed=true speed_claim=false"
-    );
+    assert!(report.predicates.iter().all(|p| *p), "authentic changed MTP numerical/transaction predicate failed");
+    eprintln!("MTP_BATCH_COMPLETE exact=true allocated_bytes=0 context_closed=true speed_claim=false");
 }
 
 #[path = "mtp_decoder_batch_gpu/impl_collection.rs"]
@@ -138,19 +129,19 @@ mod impl_collection;
 #[allow(unused_imports)]
 pub(in crate::qwen_forward) use impl_collection::after_joint_publish;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use impl_collection::collecting;
-#[allow(unused_imports)]
 pub(in crate::qwen_forward) use impl_collection::collect_head;
 #[allow(unused_imports)]
 pub(in crate::qwen_forward) use impl_collection::collect_row;
 #[allow(unused_imports)]
-use impl_collection::observe;
-#[allow(unused_imports)]
-use impl_collection::row_matches;
+pub(in crate::qwen_forward) use impl_collection::collecting;
 #[allow(unused_imports)]
 use impl_collection::different_token;
 #[allow(unused_imports)]
+use impl_collection::observe;
+#[allow(unused_imports)]
 use impl_collection::path;
+#[allow(unused_imports)]
+use impl_collection::row_matches;
 #[path = "mtp_decoder_batch_gpu/check_loaded_fn.rs"]
 mod check_loaded_fn;
 #[allow(unused_imports)]

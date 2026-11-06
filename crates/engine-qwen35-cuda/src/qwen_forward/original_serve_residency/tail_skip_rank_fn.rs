@@ -15,7 +15,8 @@ pub(crate) fn tail_skip_rank() -> u32 {
 }
 /// Set the rank of an A/B arm of the replay harness (`adaptive@0+tail7`; 0 or out of range = off); `None` goes back to the environment.
 pub(crate) fn set_tail_skip_arm(rank: Option<u32>) {
-    TAIL_SKIP_RANK.store(rank.map_or(TAIL_UNRESOLVED, |r| if (1..TOP_K as u32).contains(&r) { r } else { 0 }), Ordering::Relaxed);
+    TAIL_SKIP_RANK
+        .store(rank.map_or(TAIL_UNRESOLVED, |r| if (1..TOP_K as u32).contains(&r) { r } else { 0 }), Ordering::Relaxed);
 }
 /// The rank this decode phase uses: `tail_skip_rank()` unless the cache holds at least the configured share of all experts.
 pub(crate) fn effective_tail_rank(cache: &OriginalExpertCache<'_>) -> u32 {
@@ -23,16 +24,21 @@ pub(crate) fn effective_tail_rank(cache: &OriginalExpertCache<'_>) -> u32 {
     if rank == 0 {
         return 0;
     }
-    let cached: usize = (0..LAYERS).map(|l| (0..EXPERTS).filter(|&e| cache.resident_slot(l, e).is_some()).count()).sum();
+    let cached: usize =
+        (0..LAYERS).map(|l| (0..EXPERTS).filter(|&e| cache.resident_slot(l, e).is_some()).count()).sum();
     let percent = 100.0 * cached as f64 / (LAYERS * EXPERTS) as f64;
     let limit = crate::settings::process().memory.route_tail_skip_max_cached;
     let effective = if percent >= limit { 0 } else { rank };
     static ANNOUNCED: AtomicU32 = AtomicU32::new(TAIL_UNRESOLVED);
     if ANNOUNCED.swap(effective, Ordering::Relaxed) != effective {
         if effective == 0 {
-            eprintln!("leleka-serve: route tail skip {rank} is OFF: {percent:.1}% of the experts are in VRAM (limit {limit:.0}%)");
+            eprintln!(
+                "leleka-serve: route tail skip {rank} is OFF: {percent:.1}% of the experts are in VRAM (limit {limit:.0}%)"
+            );
         } else {
-            eprintln!("leleka-serve: EXPERIMENTAL route tail skip is ON (LELEKA_ROUTE_TAIL_SKIP={rank}, {percent:.1}% of the experts in VRAM): a missed expert every token of a window routes at rank {rank} or lower is skipped; the OUTPUT CHANGES");
+            eprintln!(
+                "leleka-serve: EXPERIMENTAL route tail skip is ON (LELEKA_ROUTE_TAIL_SKIP={rank}, {percent:.1}% of the experts in VRAM): a missed expert every token of a window routes at rank {rank} or lower is skipped; the OUTPUT CHANGES"
+            );
         }
     }
     effective
@@ -92,10 +98,18 @@ impl ExpertTierConfig {
         if self.slots == 0 && self.profile.is_some() { -1 } else { self.slots }
     }
     pub(crate) fn validate(&self) -> Result<()> {
-        if self.slots < -1 || !self.pcie_frac.is_finite() || !(0.0..=1.0).contains(&self.pcie_frac) || self.adapt_swaps > 4096
-            || !self.resident_budget_gib.is_finite() || self.resident_budget_gib < 0.0
-            || !self.seed_keep.is_finite() || self.seed_keep < 0.0 || !self.seed_usage.is_finite() || self.seed_usage < 0.0
-            || !(0.0..=1.0).contains(&self.seed_decay) || self.seed_swaps > LAYERS * EXPERTS
+        if self.slots < -1
+            || !self.pcie_frac.is_finite()
+            || !(0.0..=1.0).contains(&self.pcie_frac)
+            || self.adapt_swaps > 4096
+            || !self.resident_budget_gib.is_finite()
+            || self.resident_budget_gib < 0.0
+            || !self.seed_keep.is_finite()
+            || self.seed_keep < 0.0
+            || !self.seed_usage.is_finite()
+            || self.seed_usage < 0.0
+            || !(0.0..=1.0).contains(&self.seed_decay)
+            || self.seed_swaps > LAYERS * EXPERTS
         {
             return Err(Error::InvalidDimension);
         }

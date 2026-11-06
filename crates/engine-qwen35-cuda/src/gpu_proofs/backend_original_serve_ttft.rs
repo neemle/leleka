@@ -9,13 +9,13 @@
 //!
 //! Inputs: those of the replay (`LELEKA_ORIGINAL_SERVE_REPLAY=yes`, model, expert tier, `LELEKA_REPLAY_CAPACITY`,
 //! `LELEKA_REPLAY_PREFIX_MIB`, `LELEKA_ORIGINAL_SERVE_RT_DIR`), `LELEKA_SWEEP_MAX_NEW` (4).
+use super::super::qwen_forward::original_serve_stack::dbg_el;
 use super::*;
 use crate::qwen_forward::{
     original_serve_request::ServeRequest,
     original_serve_stack::{OriginalServeStack, PrefixBudget, PrefixConfig, StackConfig},
 };
 use std::env;
-use super::super::qwen_forward::original_serve_stack::dbg_el;
 
 fn required_path(name: &str) -> PathBuf {
     env::var_os(name).map(PathBuf::from).unwrap_or_else(|| panic!("missing operator-owned input {name}"))
@@ -33,14 +33,18 @@ fn original_serve_ttft_sweep() {
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .expect("capture directory unreadable")
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("req-") && n.ends_with(".json")))
+        .filter(|p| {
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("req-") && n.ends_with(".json"))
+        })
         .collect();
     files.sort();
     let want = number("LELEKA_SWEEP_CONTEXT", 52_000);
     let mut base: Option<Vec<i32>> = None;
     for file in &files {
-        let doc: serde_json::Value = serde_json::from_slice(&std::fs::read(file).expect("capture unreadable")).expect("capture is not JSON");
-        let prompt: Vec<i32> = doc["prompt_ids"].as_array().expect("ids").iter().map(|v| v.as_i64().expect("id") as i32).collect();
+        let doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(file).expect("capture unreadable")).expect("capture is not JSON");
+        let prompt: Vec<i32> =
+            doc["prompt_ids"].as_array().expect("ids").iter().map(|v| v.as_i64().expect("id") as i32).collect();
         if prompt.len() >= want {
             base = Some(prompt);
             break;
@@ -53,12 +57,18 @@ fn original_serve_ttft_sweep() {
     let max_new = number("LELEKA_SWEEP_MAX_NEW", 4);
     let reps = number("LELEKA_SWEEP_REPS", 3);
 
-    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("missing inherited sealed archive descriptor").parse().expect("invalid descriptor");
-    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0).expect("pinned shard0 verification failed");
-    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 verification failed");
+    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD")
+        .expect("missing inherited sealed archive descriptor")
+        .parse()
+        .expect("invalid descriptor");
+    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0)
+        .expect("pinned shard0 verification failed");
+    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)
+        .expect("pinned shard1 verification failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact binding failed");
     let eos = *artifact.tokenizer().special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
-    let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited KAR admission failed");
+    let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE"))
+        .expect("inherited KAR admission failed");
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
@@ -69,7 +79,11 @@ fn original_serve_ttft_sweep() {
     binding.load_resident_expert_source().expect("resident expert source load failed");
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");
-    let context = Rc::new(device.create_context(number("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 24) << 30).expect("bounded Context unavailable"));
+    let context = Rc::new(
+        device
+            .create_context(number("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 24) << 30)
+            .expect("bounded Context unavailable"),
+    );
     let mut config = StackConfig::new(number("LELEKA_REPLAY_MAX_CONTEXT", 262_144) as i64);
     config.capacity = number("LELEKA_REPLAY_CAPACITY", 2048);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
@@ -77,11 +91,19 @@ fn original_serve_ttft_sweep() {
         .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
     let mib = env::var("LELEKA_REPLAY_PREFIX_MIB").unwrap_or_else(|_| "auto".into());
     config.prefix = Some(PrefixConfig {
-        budget: if mib == "auto" { PrefixBudget::Auto } else { PrefixBudget::Bytes(mib.parse::<u64>().expect("LELEKA_REPLAY_PREFIX_MIB: auto or MiB") << 20) },
+        budget: if mib == "auto" {
+            PrefixBudget::Auto
+        } else {
+            PrefixBudget::Bytes(mib.parse::<u64>().expect("LELEKA_REPLAY_PREFIX_MIB: auto or MiB") << 20)
+        },
         ..PrefixConfig::auto()
     });
     let capacity = config.capacity;
-    eprintln!("SWEEP config: base prompt {} tokens, capacity {capacity}, ks {ks:?}, reps {reps}, tier {:?}", base.len(), config.expert_tier);
+    eprintln!(
+        "SWEEP config: base prompt {} tokens, capacity {capacity}, ks {ks:?}, reps {reps}, tier {:?}",
+        base.len(),
+        config.expert_tier
+    );
     let mut stack = match OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config) {
         Ok(stack) => stack,
         Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),

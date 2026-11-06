@@ -18,9 +18,7 @@ fn original_first_routed_resident_pipeline_all_products_refusals_reset_and_clean
     assert_eq!(std::env::var(ENABLE).ok().as_deref(), Some("yes"));
     let driver = Driver::load().expect("driver");
     let device = driver.device(0).expect("device");
-    let context = device
-        .create_context(16 * 1024 * 1024)
-        .expect("bounded Context");
+    let context = device.create_context(16 * 1024 * 1024).expect("bounded Context");
     let foreign = match device.create_context(16 * 1024 * 1024) {
         Ok(v) => v,
         Err(e) => {
@@ -55,23 +53,23 @@ fn original_first_routed_resident_pipeline_all_products_refusals_reset_and_clean
 #[path = "routed_resident_queue_gpu/upload_fn.rs"]
 mod upload_fn;
 #[allow(unused_imports)]
-use upload_fn::upload;
-#[allow(unused_imports)]
-use upload_fn::read;
-#[allow(unused_imports)]
-use upload_fn::weights;
-#[allow(unused_imports)]
 use upload_fn::activation;
 #[allow(unused_imports)]
-use upload_fn::view;
+use upload_fn::compare;
 #[allow(unused_imports)]
 use upload_fn::finite;
 #[allow(unused_imports)]
 use upload_fn::original;
 #[allow(unused_imports)]
-use upload_fn::compare;
-#[allow(unused_imports)]
 use upload_fn::pair;
+#[allow(unused_imports)]
+use upload_fn::read;
+#[allow(unused_imports)]
+use upload_fn::upload;
+#[allow(unused_imports)]
+use upload_fn::view;
+#[allow(unused_imports)]
+use upload_fn::weights;
 #[path = "routed_resident_queue_gpu/case_fn.rs"]
 mod case_fn;
 #[allow(unused_imports)]

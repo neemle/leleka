@@ -44,9 +44,7 @@ pub struct OriginalMtpRetainedPrefix<'ctx> {
     embedding: PrefixEmbedding<'ctx>,
 }
 enum PrefixEmbedding<'ctx> {
-    Device {
-        bank: Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
-    },
+    Device { bank: Rc<OriginalMtpRetainedScalarWeights<'ctx>> },
     Native(OriginalMtpNativeEmbedding<'ctx>),
 }
 /// Fixed actual role order is documented in CONTRACT. This owner retains actual
@@ -159,10 +157,8 @@ pub use full_round::OriginalMtpDraftProgram;
 
 #[path = "mtp_original_session.rs"]
 mod session_coupling;
-pub use session_coupling::{
-    OriginalMtpRopeForm, OriginalMtpSessionPlan, OriginalMtpSessionResources,
-};
 pub(crate) use session_coupling::session_assets_sealed;
+pub use session_coupling::{OriginalMtpRopeForm, OriginalMtpSessionPlan, OriginalMtpSessionResources};
 
 #[cfg(test)]
 mod role_map_tests {
@@ -246,35 +242,35 @@ mod role_map_tests {
     }
 }
 
-#[path = "mtp_original_full_forward/impl_originalmtpretainedprefix.rs"]
-mod impl_originalmtpretainedprefix;
-#[path = "mtp_original_full_forward/impl_fullowned.rs"]
-mod impl_fullowned;
 #[path = "mtp_original_full_forward/impl_context.rs"]
 mod impl_context;
+#[path = "mtp_original_full_forward/impl_fullowned.rs"]
+mod impl_fullowned;
 #[path = "mtp_original_full_forward/impl_originalmtpfullforward.rs"]
 mod impl_originalmtpfullforward;
+#[path = "mtp_original_full_forward/impl_originalmtpretainedprefix.rs"]
+mod impl_originalmtpretainedprefix;
 #[path = "mtp_original_full_forward/validate_scalar_prefix_fn.rs"]
 mod validate_scalar_prefix_fn;
 #[allow(unused_imports)]
-use validate_scalar_prefix_fn::validate_scalar_prefix;
-#[allow(unused_imports)]
-use validate_scalar_prefix_fn::push;
+use validate_scalar_prefix_fn::chain_mtp_assets;
 #[allow(unused_imports)]
 use validate_scalar_prefix_fn::daily_mtp;
-#[allow(unused_imports)]
-use validate_scalar_prefix_fn::chain_mtp_assets;
 #[allow(unused_imports)]
 use validate_scalar_prefix_fn::fixed_entry;
 #[allow(unused_imports)]
 use validate_scalar_prefix_fn::mmvf_block;
-#[path = "mtp_original_full_forward/impl_originalmtpfullforward_2.rs"]
-mod impl_originalmtpfullforward_2;
-#[path = "mtp_original_full_forward/impl_crate_original_gpu_schedule_resources.rs"]
-mod impl_crate_original_gpu_schedule_resources;
-#[path = "mtp_original_full_forward/impl_originalmtpfullforward_3.rs"]
-mod impl_originalmtpfullforward_3;
-#[path = "mtp_original_full_forward/impl_originalmtpforwardprogram.rs"]
-mod impl_originalmtpforwardprogram;
+#[allow(unused_imports)]
+use validate_scalar_prefix_fn::push;
+#[allow(unused_imports)]
+use validate_scalar_prefix_fn::validate_scalar_prefix;
 #[path = "mtp_original_full_forward/impl_context_2.rs"]
 mod impl_context_2;
+#[path = "mtp_original_full_forward/impl_crate_original_gpu_schedule_resources.rs"]
+mod impl_crate_original_gpu_schedule_resources;
+#[path = "mtp_original_full_forward/impl_originalmtpforwardprogram.rs"]
+mod impl_originalmtpforwardprogram;
+#[path = "mtp_original_full_forward/impl_originalmtpfullforward_2.rs"]
+mod impl_originalmtpfullforward_2;
+#[path = "mtp_original_full_forward/impl_originalmtpfullforward_3.rs"]
+mod impl_originalmtpfullforward_3;

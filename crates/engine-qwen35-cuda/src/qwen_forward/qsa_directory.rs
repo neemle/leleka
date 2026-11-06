@@ -14,10 +14,7 @@ pub(super) struct Directory<T> {
 }
 impl<T> Clone for Directory<T> {
     fn clone(&self) -> Self {
-        Self {
-            root: self.root.clone(),
-            len: self.len,
-        }
+        Self { root: self.root.clone(), len: self.len }
     }
 }
 impl<T> Directory<T> {
@@ -51,18 +48,12 @@ impl<T> Directory<T> {
             return Err(Error::InvalidDimension);
         }
         let root = edit(self.root.as_ref(), LEVEL, self.len, value)?;
-        Ok(Self {
-            root: Some(root),
-            len: self.len + 1,
-        })
+        Ok(Self { root: Some(root), len: self.len + 1 })
     }
     pub(super) fn replace_last(&self, value: Rc<T>) -> Result<Self> {
         let index = self.len.checked_sub(1).ok_or(Error::InvalidDimension)?;
         let root = edit(self.root.as_ref(), LEVEL, index, value)?;
-        Ok(Self {
-            root: Some(root),
-            len: self.len,
-        })
+        Ok(Self { root: Some(root), len: self.len })
     }
     #[cfg(test)]
     pub(super) fn from_entries(entries: Vec<Rc<T>>) -> Result<Self> {
@@ -76,10 +67,7 @@ impl<T> Directory<T> {
         Ok(directory)
     }
     pub(super) fn iter(&self) -> DirectoryIter<'_, T> {
-        DirectoryIter {
-            directory: self,
-            index: 0,
-        }
+        DirectoryIter { directory: self, index: 0 }
     }
 }
 // Only the bounded path's metadata storage is allocated fallibly. Standard
@@ -89,17 +77,11 @@ fn copy_entries<T>(entries: &[Rc<T>]) -> Result<Vec<Rc<T>>> {
         return Err(Error::InvalidDimension);
     }
     let mut copy = Vec::new();
-    copy.try_reserve_exact(RADIX)
-        .map_err(|_| Error::InputAllocation)?;
+    copy.try_reserve_exact(RADIX).map_err(|_| Error::InputAllocation)?;
     copy.extend(entries.iter().cloned());
     Ok(copy)
 }
-fn edit<T>(
-    node: Option<&Rc<Node<T>>>,
-    level: usize,
-    index: usize,
-    value: Rc<T>,
-) -> Result<Rc<Node<T>>> {
+fn edit<T>(node: Option<&Rc<Node<T>>>, level: usize, index: usize, value: Rc<T>) -> Result<Rc<Node<T>>> {
     let slot = (index >> (6 * level)) & (RADIX - 1);
     if level == 0 {
         let values = match node.map(Rc::as_ref) {

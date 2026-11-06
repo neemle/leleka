@@ -15,12 +15,7 @@ pub(super) fn update(old: &QsaPrior, next: &QsaPrior) -> Result<Update> {
     }
     // Reset/replay, speculative branches and unrelated sessions are misses.
     // Weak parent does not retain an unbounded chain of prior state versions.
-    if !next
-        .0
-        .parent
-        .upgrade()
-        .is_some_and(|parent| Rc::ptr_eq(&parent, &old.0))
-    {
+    if !next.0.parent.upgrade().is_some_and(|parent| Rc::ptr_eq(&parent, &old.0)) {
         return Ok(Update::Reload);
     }
     if !old.0.binding.matches(&next.0.binding)
@@ -32,13 +27,7 @@ pub(super) fn update(old: &QsaPrior, next: &QsaPrior) -> Result<Update> {
     }
     if old.0.pooled.len() == next.0.pooled.len() {
         // QsaPending has proved spare row invariant for positions after zero.
-        if old
-            .0
-            .dead
-            .iter()
-            .zip(&next.0.dead)
-            .all(|(a, b)| a.to_bits() == b.to_bits())
-        {
+        if old.0.dead.iter().zip(&next.0.dead).all(|(a, b)| a.to_bits() == b.to_bits()) {
             Ok(Update::Reuse)
         } else {
             Ok(Update::Append(old.0.pooled.len()))
@@ -172,29 +161,17 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
         #[cfg(test)]
         let needed = rows.checked_mul(ROW_BYTES).ok_or(Error::Overflow)?;
         let entry = self.ensure(slot)?;
-        if entry.buffer.len()
-            != capacity(rows)?
-                .checked_mul(ROW_BYTES)
-                .ok_or(Error::Overflow)?
-        {
+        if entry.buffer.len() != capacity(rows)?.checked_mul(ROW_BYTES).ok_or(Error::Overflow)? {
             return Err(Error::InvalidDimension);
         }
-        let action = entry
-            .prior
-            .as_ref()
-            .map(|old| update(old, next))
-            .transpose()?
-            .unwrap_or(Update::Reload);
+        let action = entry.prior.as_ref().map(|old| update(old, next)).transpose()?.unwrap_or(Update::Reload);
         let result = (|| -> Result<Box<[i32]>> {
             match action {
                 Update::Reload => {
                     let values = next.score_keys()?;
                     let bytes = upload_words(&values)?;
                     let entry = self.entries[slot].as_mut().ok_or(Error::IdentityMismatch)?;
-                    entry
-                        .buffer
-                        .copy_from_range(0, &bytes)
-                        .map_err(driver_error)?;
+                    entry.buffer.copy_from_range(0, &bytes).map_err(driver_error)?;
                     entry.prior = Some(next.clone());
                     #[cfg(test)]
                     {
@@ -215,10 +192,7 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
                     }
                 }
                 Update::Reuse => {
-                    self.entries[slot]
-                        .as_mut()
-                        .ok_or(Error::IdentityMismatch)?
-                        .prior = Some(next.clone());
+                    self.entries[slot].as_mut().ok_or(Error::IdentityMismatch)?.prior = Some(next.clone());
                 }
             }
             let entry = self.entries[slot].as_ref().ok_or(Error::IdentityMismatch)?;

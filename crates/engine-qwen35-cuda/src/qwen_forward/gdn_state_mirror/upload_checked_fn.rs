@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn upload_checked<'ctx>(
     context: &'ctx Context<'ctx>,
     values: &[f32],
@@ -11,9 +10,7 @@ pub(super) fn upload_checked<'ctx>(
 ) -> Result<DeviceBuffer<'ctx>> {
     let size = values.len().checked_mul(4).ok_or(Error::Overflow)?;
     let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(size)
-        .map_err(|_| Error::InputAllocation)?;
+    bytes.try_reserve_exact(size).map_err(|_| Error::InputAllocation)?;
     for value in values {
         bytes.extend_from_slice(&value.to_le_bytes());
     }

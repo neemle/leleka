@@ -21,10 +21,10 @@
 use crate::{
     Context, DeviceBuffer, Error, combine,
     experimental::{
-        self, ATTN_CHUNK_M2, ATTN_CHUNK_M3, ATTN_CHUNK_M4, ATTN_MERGE, Arg, COPY_U4, CVEC_APPLY,
-        Entry, ExperimentalError, FWHT256, KEYLESS_ROUTE, KvShape, LoadedProgram, OptIn, Program,
-        Q4_APPEND_BATCH, Q4_APPEND_STEP, Q4_GATHER_STEP, Q8_APPEND_STEP, Q8_GATHER_STEP,
-        RING_TABLE, Result, STEP_BYTES, STREAM_COPY, STREAM_RESET, STREAM_RESOLVE, admit, invalid,
+        self, ATTN_CHUNK_M2, ATTN_CHUNK_M3, ATTN_CHUNK_M4, ATTN_MERGE, Arg, COPY_U4, CVEC_APPLY, Entry,
+        ExperimentalError, FWHT256, KEYLESS_ROUTE, KvShape, LoadedProgram, OptIn, Program, Q4_APPEND_BATCH,
+        Q4_APPEND_STEP, Q4_GATHER_STEP, Q8_APPEND_STEP, Q8_GATHER_STEP, RING_TABLE, Result, STEP_BYTES, STREAM_COPY,
+        STREAM_RESET, STREAM_RESOLVE, admit, invalid,
     },
     ffi,
 };
@@ -82,16 +82,9 @@ pub struct StreamMap<'b, 'c> {
 /// The pool arrays an experimental attention mode reads.
 pub enum AttnPools<'b, 'c> {
     /// Mode 2: Q4_0 keys and values.
-    Q4 {
-        k_q4: &'b DeviceBuffer<'c>,
-        v_q4: &'b DeviceBuffer<'c>,
-    },
+    Q4 { k_q4: &'b DeviceBuffer<'c>, v_q4: &'b DeviceBuffer<'c> },
     /// Mode 3: INT8 keys, Q4_0 values.
-    K8V4 {
-        k_q: &'b DeviceBuffer<'c>,
-        k_scale: &'b DeviceBuffer<'c>,
-        v_q4: &'b DeviceBuffer<'c>,
-    },
+    K8V4 { k_q: &'b DeviceBuffer<'c>, k_scale: &'b DeviceBuffer<'c>, v_q4: &'b DeviceBuffer<'c> },
     /// Mode 4: V-only INT8; keys rebuilt by RoPE from the value rows (cos/sin `[cell][32]`, optional M-RoPE
     /// positions `[cell][3]`).
     Keyless {

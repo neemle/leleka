@@ -3,16 +3,11 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Device bytes one batched step allocates for `tokens` rows (without the persistent scratch / owner words and
 /// without the caller's `dm`).
 pub(super) fn device_bytes(tokens: usize, profile: MoeBf16Profile, combine: bool) -> Result<usize> {
     let images = tokens * MIXED * 2;
-    let lo = if profile == MoeBf16Profile::HighPlusLow {
-        images
-    } else {
-        0
-    };
+    let lo = if profile == MoeBf16Profile::HighPlusLow { images } else { 0 };
     [
         tokens * MIXED * 4,                           // mixed (f32 upload)
         images,                                       // mixed_h
@@ -59,8 +54,7 @@ impl<'ctx> Buffers<'ctx> {
             sizes.push(tokens * MIXED * 4);
         }
         let mut pool = Vec::new();
-        pool.try_reserve_exact(sizes.len())
-            .map_err(|_| Error::InputAllocation)?;
+        pool.try_reserve_exact(sizes.len()).map_err(|_| Error::InputAllocation)?;
         for bytes in sizes {
             match context.allocate(bytes) {
                 Ok(buffer) => pool.push(buffer),
@@ -92,20 +86,10 @@ impl<'ctx> Buffers<'ctx> {
     pub(super) fn into_outputs(
         self,
         keep_weights: bool,
-    ) -> (
-        (
-            DeviceBuffer<'ctx>,
-            DeviceBuffer<'ctx>,
-            Option<DeviceBuffer<'ctx>>,
-            Option<DeviceBuffer<'ctx>>,
-        ),
-        Result<()>,
-    ) {
-        let (weights_out, weights_pool) = if keep_weights {
-            (Some(self.weights), None)
-        } else {
-            (None, Some(self.weights))
-        };
+    ) -> ((DeviceBuffer<'ctx>, DeviceBuffer<'ctx>, Option<DeviceBuffer<'ctx>>, Option<DeviceBuffer<'ctx>>), Result<()>)
+    {
+        let (weights_out, weights_pool) =
+            if keep_weights { (Some(self.weights), None) } else { (None, Some(self.weights)) };
         let pool = [
             Some(self.mixed),
             Some(self.mixed_h),
@@ -121,10 +105,7 @@ impl<'ctx> Buffers<'ctx> {
         .into_iter()
         .flatten()
         .collect::<Vec<_>>();
-        (
-            (self.shared, self.sg, self.bo, weights_out),
-            release_pool(pool),
-        )
+        ((self.shared, self.sg, self.bo, weights_out), release_pool(pool))
     }
     pub(super) fn release(self) -> Result<()> {
         let ((shared, sg, bo, _), internal) = self.into_outputs(false);

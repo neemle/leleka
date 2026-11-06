@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 // Only the selected adaptive policy, with numerical observer paths unchanged.
 pub(super) fn first_seed_reuse_enabled(cache: &MoeWeightCache<'_>) -> bool {
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -25,14 +24,8 @@ pub(super) fn needed_draft_predictions(capacity: usize, limit: usize) -> Result<
 pub(super) fn window_limit(position: u64, depth: usize, remaining: usize) -> Result<usize> {
     let next = position.checked_add(1).ok_or(Error::Overflow)?;
     let available = crate::qwen_forward::contract::serving_cells().checked_sub(next).ok_or(Error::InvalidPosition)?;
-    let limit = depth
-        .min(remaining)
-        .min(usize::try_from(available).map_err(|_| Error::Overflow)?);
-    if limit == 0 {
-        Err(Error::InvalidPosition)
-    } else {
-        Ok(limit)
-    }
+    let limit = depth.min(remaining).min(usize::try_from(available).map_err(|_| Error::Overflow)?);
+    if limit == 0 { Err(Error::InvalidPosition) } else { Ok(limit) }
 }
 
 // Callback cancellation is remembered across a provider call. Translate only

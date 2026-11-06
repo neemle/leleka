@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> GdnChunkDevice<'ctx> {
     /// Adopt the final state of a batch that drained clean: the separate `next`
     /// owner becomes the chunk state, the history becomes the batch's canonical
@@ -27,9 +26,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         }
         let cursor = self.cursor.checked_add(rows.len()).ok_or(Error::Overflow)?;
         let mut edges = Vec::new();
-        edges
-            .try_reserve_exact(rows.len())
-            .map_err(|_| Error::InputAllocation)?;
+        edges.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
         std::mem::swap(&mut self.state, &mut self.next);
         self.history = Some(history);
         self.cursor = cursor;
@@ -38,7 +35,9 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         Ok(edges)
     }
     pub(in super::super::super) fn history(&self) -> Result<&[f32]> {
-        if let Some(row)=self.verified_rows.last() { return Ok(row.history()); }
+        if let Some(row) = self.verified_rows.last() {
+            return Ok(row.history());
+        }
         self.history.as_deref().ok_or(Error::IdentityMismatch)
     }
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -54,9 +53,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         }
         preflight_budget(self.context.budget_bytes(), self.context.allocated_bytes())?;
         let mut temporary = Vec::new();
-        temporary
-            .try_reserve_exact(5)
-            .map_err(|_| Error::InputAllocation)?;
+        temporary.try_reserve_exact(5).map_err(|_| Error::InputAllocation)?;
         let mut output = None;
         let operation = (|| {
             for values in inputs {
@@ -65,7 +62,11 @@ impl<'ctx> GdnChunkDevice<'ctx> {
             output = Some(allocate(self.context, VALUES)?);
             self.context
                 .gdn_step_f32(
-                    self.initial.as_ref().filter(|_| self.cursor==0).or(self.state.as_ref()).ok_or(Error::IdentityMismatch)?,
+                    self.initial
+                        .as_ref()
+                        .filter(|_| self.cursor == 0)
+                        .or(self.state.as_ref())
+                        .ok_or(Error::IdentityMismatch)?,
                     &temporary[0],
                     &temporary[1],
                     &temporary[2],
@@ -126,25 +127,38 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         inputs: super::super::super::chain::RecurrenceBorrow<'_, 'ctx>,
     ) -> Result<ChunkReadout<'ctx>> {
         self.validate_row(row, &self.start.binding(), self.context)?;
-        let (scope, [qk, h, gate, beta]) =
-            inputs.into_parts(self.context, &self.start.binding(), &self.failed, row)?;
+        let (scope, [qk, h, gate, beta]) = inputs.into_parts(self.context, &self.start.binding(), &self.failed, row)?;
         preflight_budget(self.context.budget_bytes(), self.context.allocated_bytes())?;
         let mut output = None;
         let operation = (|| {
-            output = Some(if let Some((workspace,lease))=&self.verification {
-                workspace.try_borrow_mut().map_err(|_|Error::IdentityMismatch)?.take_readout(lease)?
-            } else { allocate(self.context, VALUES)? });
-            if self.verification.is_some(){
-                return super::super::super::verification::compute_row(self.context,
-                    self.initial.as_ref().filter(|_|self.cursor==0).or(self.state.as_ref()).ok_or(Error::IdentityMismatch)?,
-                    [qk,h,gate,beta],self.next.as_mut().ok_or(Error::IdentityMismatch)?,
-                    output.as_mut().ok_or(Error::IdentityMismatch)?,self.guard.as_mut().ok_or(Error::IdentityMismatch)?);
+            output = Some(if let Some((workspace, lease)) = &self.verification {
+                workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.take_readout(lease)?
+            } else {
+                allocate(self.context, VALUES)?
+            });
+            if self.verification.is_some() {
+                return super::super::super::verification::compute_row(
+                    self.context,
+                    self.initial
+                        .as_ref()
+                        .filter(|_| self.cursor == 0)
+                        .or(self.state.as_ref())
+                        .ok_or(Error::IdentityMismatch)?,
+                    [qk, h, gate, beta],
+                    self.next.as_mut().ok_or(Error::IdentityMismatch)?,
+                    output.as_mut().ok_or(Error::IdentityMismatch)?,
+                    self.guard.as_mut().ok_or(Error::IdentityMismatch)?,
+                );
             }
             // The driver admits these actual whole producers, then derives
             // only fixed Q/K/V subspans. No view/handle is fabricated here.
             self.context
                 .gdn_step_from_products_f32(
-                    self.initial.as_ref().filter(|_| self.cursor==0).or(self.state.as_ref()).ok_or(Error::IdentityMismatch)?,
+                    self.initial
+                        .as_ref()
+                        .filter(|_| self.cursor == 0)
+                        .or(self.state.as_ref())
+                        .ok_or(Error::IdentityMismatch)?,
                     qk,
                     h,
                     gate,
@@ -176,26 +190,29 @@ impl<'ctx> GdnChunkDevice<'ctx> {
                     scope,
                     buffer: output.take(),
                     values: Some(values),
-                    verification: self.verification.as_ref().map(|(workspace,_)|workspace.clone()),
+                    verification: self.verification.as_ref().map(|(workspace, _)| workspace.clone()),
                 })
             }
             Err(primary) => {
                 self.note(primary);
                 if let Some(buffer) = output {
-                    let cleanup=if let Some((workspace,_))=&self.verification {
-                        workspace.try_borrow_mut().map_err(|_|Error::IdentityMismatch).and_then(|mut owner|owner.put_readout(buffer))
-                    } else {buffer.release().map_err(driver_error)};
-                    if cleanup.is_err(){self.failed.set(true);}
+                    let cleanup = if let Some((workspace, _)) = &self.verification {
+                        workspace
+                            .try_borrow_mut()
+                            .map_err(|_| Error::IdentityMismatch)
+                            .and_then(|mut owner| owner.put_readout(buffer))
+                    } else {
+                        buffer.release().map_err(driver_error)
+                    };
+                    if cleanup.is_err() {
+                        self.failed.set(true);
+                    }
                 }
                 Err(primary)
             }
         }
     }
-    pub(in super::super::super) fn finish_row(
-        &mut self,
-        row: GdnChunkRow,
-        history: Box<[f32]>,
-    ) -> Result<ChunkEdge> {
+    pub(in super::super::super) fn finish_row(&mut self, row: GdnChunkRow, history: Box<[f32]>) -> Result<ChunkEdge> {
         if self.failed.get() {
             return Err(Error::CudaExecution);
         }
@@ -204,12 +221,19 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         }
         row.validate(&self.start, self.cursor, &self.start.binding())?;
         validate_values(&history, HISTORY_ELEMENTS)?;
-        if let Some((workspace,lease))=&self.verification {
-            let proof=workspace.try_borrow_mut().map_err(|_|Error::IdentityMismatch)?.record(lease,&self.start,row.clone(),history)?;
+        if let Some((workspace, lease)) = &self.verification {
+            let proof = workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.record(
+                lease,
+                &self.start,
+                row.clone(),
+                history,
+            )?;
             self.verified_rows.push(proof.clone());
-            std::mem::swap(&mut self.state,&mut self.next);
-            self.history=None;self.cursor=self.cursor.checked_add(1).ok_or(Error::Overflow)?;self.inflight=false;
-            return Ok(ChunkEdge {row,verified:Some(proof)});
+            std::mem::swap(&mut self.state, &mut self.next);
+            self.history = None;
+            self.cursor = self.cursor.checked_add(1).ok_or(Error::Overflow)?;
+            self.inflight = false;
+            return Ok(ChunkEdge { row, verified: Some(proof) });
         }
         std::mem::swap(&mut self.state, &mut self.next);
         self.history = Some(history);

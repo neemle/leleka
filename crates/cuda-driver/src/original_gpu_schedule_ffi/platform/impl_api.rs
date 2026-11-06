@@ -6,9 +6,7 @@ use super::*;
 impl Api {
     pub(crate) fn load() -> Result<Self> {
         // SAFETY: fixed NUL-terminated library name and flags.
-        let l = Library(unsafe {
-            libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
-        });
+        let l = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
         if l.0.is_null() {
             return Err(Error::LibraryUnavailable);
         }
@@ -16,9 +14,7 @@ impl Api {
             // SAFETY: live dlopen handle and a NUL-terminated static symbol name.
             let p = unsafe { libc::dlsym(l.0, n.as_ptr()) };
             if p.is_null() {
-                Err(Error::MissingSymbol(
-                    n.to_str().unwrap_or("Original schedule symbol"),
-                ))
+                Err(Error::MissingSymbol(n.to_str().unwrap_or("Original schedule symbol")))
             } else {
                 Ok(p)
             }
@@ -72,9 +68,7 @@ impl Api {
     pub(crate) fn stream_create(&self, nonblocking: bool) -> Result<usize> {
         let mut s = std::ptr::null_mut();
         // SAFETY: valid out pointer; the caller's Context is entered.
-        check("cuStreamCreate", unsafe {
-            (self.create)(&mut s, u32::from(nonblocking))
-        })?;
+        check("cuStreamCreate", unsafe { (self.create)(&mut s, u32::from(nonblocking)) })?;
         if s.is_null() {
             return Err(Error::InvalidDriverValue("cuStreamCreate"));
         }
@@ -99,9 +93,13 @@ impl Api {
         // SAFETY: C ABI call on the live handle; no host memory is passed.
         let synced = if launched == 0 { unsafe { (self.sync)(s) } } else { launched };
         if synced == 0 {
-            eprintln!("leleka-serve: GPU host-callback thread started before host-core pinning (LELEKA_CB_WARMUP=off skips it)");
+            eprintln!(
+                "leleka-serve: GPU host-callback thread started before host-core pinning (LELEKA_CB_WARMUP=off skips it)"
+            );
         } else {
-            eprintln!("leleka-serve: could not warm up the GPU host-callback thread (driver code {synced}); continuing");
+            eprintln!(
+                "leleka-serve: could not warm up the GPU host-callback thread (driver code {synced}); continuing"
+            );
         }
     }
     #[cfg(not(target_os = "linux"))]
@@ -118,32 +116,22 @@ impl Api {
     pub(crate) fn stream_query(&self, s: usize) -> Result<bool> {
         // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
         let q = unsafe { (self.query)(s as Handle) };
-        if q == 600 {
-            Ok(false)
-        } else {
-            check("cuStreamQuery", q).map(|()| true)
-        }
+        if q == 600 { Ok(false) } else { check("cuStreamQuery", q).map(|()| true) }
     }
     pub(crate) fn stream_priority(&self, s: usize) -> Result<i32> {
         let mut p = 0;
         // SAFETY: C ABI call on a live handle; the out pointer is a valid local.
-        check("cuStreamGetPriority", unsafe {
-            (self.priority)(s as Handle, &mut p)
-        })?;
+        check("cuStreamGetPriority", unsafe { (self.priority)(s as Handle, &mut p) })?;
         Ok(p)
     }
     pub(crate) fn stream_wait(&self, s: usize, e: usize) -> Result<()> {
         // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
-        check("cuStreamWaitEvent", unsafe {
-            (self.wait)(s as Handle, e as Handle, 0)
-        })
+        check("cuStreamWaitEvent", unsafe { (self.wait)(s as Handle, e as Handle, 0) })
     }
     pub(crate) fn event_create(&self, timing: bool) -> Result<usize> {
         let mut e = std::ptr::null_mut();
         // SAFETY: valid out pointer; flags select timing / DISABLE_TIMING.
-        check("cuEventCreate", unsafe {
-            (self.event_create)(&mut e, if timing { 0 } else { 2 })
-        })?;
+        check("cuEventCreate", unsafe { (self.event_create)(&mut e, if timing { 0 } else { 2 }) })?;
         if e.is_null() {
             return Err(Error::InvalidDriverValue("cuEventCreate"));
         }
@@ -151,37 +139,25 @@ impl Api {
     }
     pub(crate) fn event_destroy(&self, e: usize) -> Result<()> {
         // SAFETY: event created through this Api; destroyed once by `OriginalGpuEvent::close_inner` after it (and its waiter streams) were synchronized.
-        check("cuEventDestroy_v2", unsafe {
-            (self.event_destroy)(e as Handle)
-        })
+        check("cuEventDestroy_v2", unsafe { (self.event_destroy)(e as Handle) })
     }
     pub(crate) fn event_record(&self, e: usize, s: usize) -> Result<()> {
         // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
-        check("cuEventRecord", unsafe {
-            (self.event_record)(e as Handle, s as Handle)
-        })
+        check("cuEventRecord", unsafe { (self.event_record)(e as Handle, s as Handle) })
     }
     pub(crate) fn event_query(&self, e: usize) -> Result<bool> {
         // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
         let q = unsafe { (self.event_query)(e as Handle) };
-        if q == 600 {
-            Ok(false)
-        } else {
-            check("cuEventQuery", q).map(|()| true)
-        }
+        if q == 600 { Ok(false) } else { check("cuEventQuery", q).map(|()| true) }
     }
     pub(crate) fn event_sync(&self, e: usize) -> Result<()> {
         // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
-        crate::compute_drain::timed(7, || check("cuEventSynchronize", unsafe {
-            (self.event_sync)(e as Handle)
-        }))
+        crate::compute_drain::timed(7, || check("cuEventSynchronize", unsafe { (self.event_sync)(e as Handle) }))
     }
     pub(crate) fn elapsed(&self, a: usize, b: usize) -> Result<f32> {
         let mut ms = 0.;
         // SAFETY: valid out pointer; both events were created with timing enabled and recorded (checked by the caller).
-        check("cuEventElapsedTime", unsafe {
-            (self.elapsed)(&mut ms, a as Handle, b as Handle)
-        })?;
+        check("cuEventElapsedTime", unsafe { (self.elapsed)(&mut ms, a as Handle, b as Handle) })?;
         if !ms.is_finite() || ms < 0. {
             return Err(Error::InvalidDriverValue("cuEventElapsedTime"));
         }
@@ -189,16 +165,12 @@ impl Api {
     }
     pub(crate) fn begin(&self, s: usize) -> Result<()> {
         // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
-        check("cuStreamBeginCapture_v2", unsafe {
-            (self.begin)(s as Handle, 1)
-        })
+        check("cuStreamBeginCapture_v2", unsafe { (self.begin)(s as Handle, 1) })
     } // ThreadLocal
     pub(crate) fn end(&self, s: usize) -> Result<usize> {
         let mut g = std::ptr::null_mut();
         // SAFETY: C ABI call on a live handle; the out pointer is a valid local.
-        check("cuStreamEndCapture", unsafe {
-            (self.end)(s as Handle, &mut g)
-        })?;
+        check("cuStreamEndCapture", unsafe { (self.end)(s as Handle, &mut g) })?;
         if g.is_null() {
             return Err(Error::InvalidDriverValue("cuStreamEndCapture"));
         }
@@ -207,17 +179,13 @@ impl Api {
     pub(crate) fn nodes(&self, g: usize) -> Result<usize> {
         let mut n = 0;
         // SAFETY: live graph; a null node array with a valid count out pointer only queries the count.
-        check("cuGraphGetNodes", unsafe {
-            (self.nodes)(g as Handle, std::ptr::null_mut(), &mut n)
-        })?;
+        check("cuGraphGetNodes", unsafe { (self.nodes)(g as Handle, std::ptr::null_mut(), &mut n) })?;
         Ok(n)
     }
     pub(crate) fn instantiate(&self, g: usize) -> Result<usize> {
         let mut e = std::ptr::null_mut();
         // SAFETY: C ABI call on a live handle; the out pointer is a valid local.
-        check("cuGraphInstantiateWithFlags", unsafe {
-            (self.instantiate)(&mut e, g as Handle, 0)
-        })?;
+        check("cuGraphInstantiateWithFlags", unsafe { (self.instantiate)(&mut e, g as Handle, 0) })?;
         if e.is_null() {
             return Err(Error::InvalidDriverValue("cuGraphInstantiateWithFlags"));
         }
@@ -225,26 +193,18 @@ impl Api {
     }
     pub(crate) fn graph_destroy(&self, g: usize) -> Result<()> {
         // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
-        check("cuGraphDestroy", unsafe {
-            (self.graph_destroy)(g as Handle)
-        })
+        check("cuGraphDestroy", unsafe { (self.graph_destroy)(g as Handle) })
     }
     pub(crate) fn exec_destroy(&self, e: usize) -> Result<()> {
         // SAFETY: executable created through this Api; destroyed once by `OriginalGpuGraph::close_inner` after its stream was drained.
-        check("cuGraphExecDestroy", unsafe {
-            (self.exec_destroy)(e as Handle)
-        })
+        check("cuGraphExecDestroy", unsafe { (self.exec_destroy)(e as Handle) })
     }
     pub(crate) fn upload(&self, e: usize, s: usize) -> Result<()> {
         // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
-        check("cuGraphUpload", unsafe {
-            (self.upload)(e as Handle, s as Handle)
-        })
+        check("cuGraphUpload", unsafe { (self.upload)(e as Handle, s as Handle) })
     }
     pub(crate) fn launch(&self, e: usize, s: usize) -> Result<()> {
         // SAFETY: live executable and stream; the graph's resources (`R`: device/mapped owners) are retained by `OriginalGpuGraph` until drained.
-        check("cuGraphLaunch", unsafe {
-            (self.launch)(e as Handle, s as Handle)
-        })
+        check("cuGraphLaunch", unsafe { (self.launch)(e as Handle, s as Handle) })
     }
 }

@@ -48,7 +48,8 @@ impl FdMapping {
         }
         // SAFETY: a fresh anonymous-address mapping request (null hint, no MAP_FIXED): it cannot replace any existing
         // mapping; `fd` is a live descriptor for the duration of the call; the result is checked against MAP_FAILED.
-        let addr = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_SHARED, fd.as_raw_fd(), 0) };
+        let addr =
+            unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_SHARED, fd.as_raw_fd(), 0) };
         if addr == libc::MAP_FAILED {
             return Err(io::Error::last_os_error());
         }
@@ -87,7 +88,11 @@ impl FdMapping {
         while offset < total {
             let n = chunk.min(total - offset);
             if !allow(n) {
-                return LockOutcome::Partial { locked: self.locked, wanted: total, why: "host memory guard refused the next chunk".into() };
+                return LockOutcome::Partial {
+                    locked: self.locked,
+                    wanted: total,
+                    why: "host memory guard refused the next chunk".into(),
+                };
             }
             let (ptr, n_usize) = match self.range(offset, n) {
                 Ok(r) => r,
@@ -107,7 +112,12 @@ impl FdMapping {
     /// each; stop at the first refusal. The holes between the spans are never touched: `mlock` of a hole in a shmem file
     /// allocates zero pages for it (the sparse copy would silently become the full 55 GB again), so a range outside the
     /// spans is not representable here. `check_spans` runs first. The counter `locked_bytes` is the sum of the locked spans.
-    pub fn lock_ranges(&mut self, spans: &[super::Span], chunk: u64, mut allow: impl FnMut(u64) -> bool) -> LockOutcome {
+    pub fn lock_ranges(
+        &mut self,
+        spans: &[super::Span],
+        chunk: u64,
+        mut allow: impl FnMut(u64) -> bool,
+    ) -> LockOutcome {
         let wanted = super::spans_bytes(spans);
         if let Err(why) = super::check_spans(spans, self.len as u64) {
             return LockOutcome::Partial { locked: 0, wanted, why };
@@ -119,7 +129,11 @@ impl FdMapping {
             while done < span_len {
                 let n = chunk.min(span_len - done);
                 if !allow(n) {
-                    return LockOutcome::Partial { locked, wanted, why: "host memory guard refused the next chunk".into() };
+                    return LockOutcome::Partial {
+                        locked,
+                        wanted,
+                        why: "host memory guard refused the next chunk".into(),
+                    };
                 }
                 let (ptr, n_usize) = match self.range(span_offset + done, n) {
                     Ok(r) => r,
@@ -199,7 +213,11 @@ mod tests {
     }
     fn tempfile_in_target() -> std::fs::File {
         // an unlinked file under the system temp dir
-        let path = std::env::temp_dir().join(format!("leleka-memory-lock-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let path = std::env::temp_dir().join(format!(
+            "leleka-memory-lock-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
         let f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         f
@@ -341,7 +359,10 @@ mod tests {
             calls += 1;
             calls <= 3
         });
-        assert!(matches!(outcome, LockOutcome::Partial { locked, wanted, .. } if locked == 12 * PAGE && wanted == 16 * PAGE), "{outcome:?}");
+        assert!(
+            matches!(outcome, LockOutcome::Partial { locked, wanted, .. } if locked == 12 * PAGE && wanted == 16 * PAGE),
+            "{outcome:?}"
+        );
         assert_eq!(m.locked_bytes(), 12 * PAGE);
         m.unlock();
         assert_eq!(m.locked_bytes(), 0);

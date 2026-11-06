@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn shared_gate_without_native_bf16_extra_reads_the_bf16_activation() {
     let m = map();
@@ -66,10 +65,7 @@ fn expert_blob_layout_matches_native_expert_layout() {
     assert_eq!((b.up_off, b.down_off), (640 * 660, 2 * 640 * 660));
     assert_eq!(b.bytes, 844_800 + 2560 * 360);
     assert_eq!(b.bytes % 16, 0);
-    assert_eq!(
-        b.words(),
-        vec![16 | (20 << 32), 2560, 640, 660, 360, 422_400, 844_800, 1_766_400]
-    );
+    assert_eq!(b.words(), vec![16 | (20 << 32), 2560, 640, 660, 360, 422_400, 844_800, 1_766_400]);
     // Q4_K gate/up (144 B per 256) and Q8_0 down (34 B per 32)
     let q = expert_blob(12, 8, 2560, 640).unwrap();
     assert_eq!((q.gu_row, q.d_row, q.bytes), (1440, 680, 2 * 640 * 1440 + 2560 * 680));
@@ -173,10 +169,7 @@ fn pcie_tier_uses_the_second_pointer_start_and_count_of_the_group() {
         [A::P(plan(406)), A::P(plan(566)), A::P(plan(2)), A::P(plan(165)), A::P(at(&m, "nat_xq", 3 * 2880))]
     );
     assert_eq!(l[0].grid, [160, 20, 1]);
-    assert_eq!(
-        l[3].args[..4],
-        [A::P(plan(406)), A::P(plan(566)), A::P(plan(2)), A::P(plan(85))]
-    );
+    assert_eq!(l[3].args[..4], [A::P(plan(406)), A::P(plan(566)), A::P(plan(2)), A::P(plan(85))]);
     // output rows of the group start at tb*K*N
     assert_eq!(l[3].args[6], A::P(at(&m, "hit_out", 3 * 10 * 2560 * 4)));
     assert_eq!(l[3].grid, [320, 20, 1]);
@@ -223,7 +216,10 @@ fn gu_swiglu_replaces_gate_up_swiglu_and_quantize_by_one_launch_and_keeps_the_do
     assert_eq!((fused[0].grid, fused[0].block, fused[0].shared), ([20, 30, 1], [512, 1, 1], 0));
     // the arguments: the same group tables, activations and q8_1 output as the three kernels, upstream's 88-byte layout
     let gu = &off[0].args;
-    let scratch_hq = match &off[2].args[1] { A::P(p) => *p, _ => unreachable!() };
+    let scratch_hq = match &off[2].args[1] {
+        A::P(p) => *p,
+        _ => unreachable!(),
+    };
     assert_eq!(fused[0].args[..5], gu[..5]);
     assert_eq!(fused[0].args[6], A::P(scratch_hq));
     match (&fused[0].args[5], &gu[5]) {
@@ -238,8 +234,14 @@ fn gu_swiglu_replaces_gate_up_swiglu_and_quantize_by_one_launch_and_keeps_the_do
     assert_eq!(fused[1].args, off[3].args);
     assert_eq!(fused[1].entry, off[3].entry);
     // layers whose gate/up format has no fused kernel keep the three-kernel plan; so does a knobs set without the switch
-    assert_eq!(entries(&plan_expert_groups(&m, &g, &on, &f, 7, rows(0, 3, 0), ExpertTier::Vram).unwrap())[0], "window_moe_gu_12");
-    assert_eq!(entries(&plan_expert_groups(&m, &g, &on, &f, 8, rows(0, 3, 0), ExpertTier::Pcie).unwrap())[0], "sm120_moe_gu_swiglu_22");
+    assert_eq!(
+        entries(&plan_expert_groups(&m, &g, &on, &f, 7, rows(0, 3, 0), ExpertTier::Vram).unwrap())[0],
+        "window_moe_gu_12"
+    );
+    assert_eq!(
+        entries(&plan_expert_groups(&m, &g, &on, &f, 8, rows(0, 3, 0), ExpertTier::Pcie).unwrap())[0],
+        "sm120_moe_gu_swiglu_22"
+    );
     assert_eq!(entries(&off).len(), 4);
 }
 

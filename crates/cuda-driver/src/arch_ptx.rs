@@ -24,8 +24,7 @@ mod imp {
     pub(super) fn current_cc() -> Option<(i32, i32)> {
         // SAFETY: fixed library name; RTLD_NOLOAD only returns a handle if the caller's own Api already loaded it, and
         // the extra reference is dropped below.
-        let handle =
-            unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_NOLOAD) };
+        let handle = unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_NOLOAD) };
         if handle.is_null() {
             return None;
         }
@@ -37,10 +36,7 @@ mod imp {
             let (mut major, mut minor) = (0, 0);
             // SAFETY: valid writable outputs; a current context is the caller's precondition for a module load.
             unsafe {
-                if get(&mut device) != 0
-                    || attr(&mut major, 75, device) != 0
-                    || attr(&mut minor, 76, device) != 0
-                {
+                if get(&mut device) != 0 || attr(&mut major, 75, device) != 0 || attr(&mut minor, 76, device) != 0 {
                     return None;
                 }
             }
@@ -68,10 +64,7 @@ mod imp {
     }
 }
 
-#[cfg(all(
-    feature = "sm86",
-    not(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))
-))]
+#[cfg(all(feature = "sm86", not(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))))]
 mod imp {
     pub(super) fn current_cc() -> Option<(i32, i32)> {
         None
@@ -96,10 +89,7 @@ mod tests {
                 let path = entry.unwrap().path();
                 if path.extension().and_then(|e| e.to_str()) == Some("ptx") {
                     let bytes = std::fs::read(&path).unwrap();
-                    out.push((
-                        path.file_name().unwrap().to_string_lossy().into_owned(),
-                        bytes,
-                    ));
+                    out.push((path.file_name().unwrap().to_string_lossy().into_owned(), bytes));
                 }
             }
         }
@@ -121,10 +111,7 @@ mod tests {
             let tail = &text[at + ".entry ".len()..];
             let open = tail.find('(').unwrap();
             let close = tail.find(')').unwrap();
-            out.insert(
-                tail[..open].to_string(),
-                tail[open..close].matches(".param").count(),
-            );
+            out.insert(tail[..open].to_string(), tail[open..close].matches(".param").count());
         }
         out
     }
@@ -132,12 +119,7 @@ mod tests {
     #[test]
     fn table_is_sorted_unique_and_every_companion_passes_its_pin() {
         for pair in COMPANIONS.windows(2) {
-            assert!(
-                pair[0].key < pair[1].key,
-                "{} / {}",
-                pair[0].name,
-                pair[1].name
-            );
+            assert!(pair[0].key < pair[1].key, "{} / {}", pair[0].name, pair[1].name);
         }
         for c in COMPANIONS {
             let pinned = crate::sealed_ptx::pinned(c.ptx, Some((c.len, c.sha)));
@@ -153,23 +135,14 @@ mod tests {
             .collect();
         for c in COMPANIONS {
             let originals: Vec<_> = sealed.iter().filter(|(_, key, _)| *key == c.key).collect();
-            assert!(
-                !originals.is_empty(),
-                "{}: no sealed sm_120 file has the table key",
-                c.name
-            );
+            assert!(!originals.is_empty(), "{}: no sealed sm_120 file has the table key", c.name);
             let text = std::str::from_utf8(body(c.ptx)).unwrap();
             let targets: Vec<_> = text.lines().filter(|l| l.starts_with(".target")).collect();
             assert_eq!(targets, [".target sm_86"], "{}", c.name);
             assert!(text.lines().any(|l| l == ".address_size 64"), "{}", c.name);
             assert!(!text.contains("UNSEALED"), "{}", c.name);
             for (name, _, original) in originals {
-                assert_eq!(
-                    entries(body(original)),
-                    entries(body(c.ptx)),
-                    "{} vs {name}",
-                    c.name
-                );
+                assert_eq!(entries(body(original)), entries(body(c.ptx)), "{} vs {name}", c.name);
             }
         }
     }
@@ -177,14 +150,9 @@ mod tests {
     #[test]
     fn every_sealed_sm120_file_has_a_companion_or_a_documented_reason() {
         let manifest: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(src().join("ptx-sm86/MANIFEST.json")).unwrap())
-                .unwrap();
-        let not_built: Vec<&str> = manifest["not_built"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v["name"].as_str().unwrap())
-            .collect();
+            serde_json::from_slice(&std::fs::read(src().join("ptx-sm86/MANIFEST.json")).unwrap()).unwrap();
+        let not_built: Vec<&str> =
+            manifest["not_built"].as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap()).collect();
         let portable: Vec<&str> = manifest["portable_no_companion_needed"]
             .as_array()
             .unwrap()
@@ -211,19 +179,13 @@ mod tests {
             );
         }
         // the placeholders have no companion by design: they cannot be loaded on any device until sealed
-        assert!(
-            placeholders
-                .iter()
-                .all(|p| !COMPANIONS.iter().any(|c| c.name == *p))
-        );
+        assert!(placeholders.iter().all(|p| !COMPANIONS.iter().any(|c| c.name == *p)));
     }
 
     #[test]
     fn lookup_swaps_only_sealed_images_and_only_to_a_pinned_companion() {
-        let (name, bytes) = sealed_files()
-            .into_iter()
-            .find(|(n, _)| n == "device_poison.ptx")
-            .expect("device_poison.ptx");
+        let (name, bytes) =
+            sealed_files().into_iter().find(|(n, _)| n == "device_poison.ptx").expect("device_poison.ptx");
         let mut stored = body(&bytes).to_vec();
         stored.push(0);
         let swapped = companion_for(&stored).unwrap_or_else(|| panic!("{name}: no companion"));
@@ -243,53 +205,39 @@ mod tests {
 
     #[test]
     fn capability_gates() {
-        assert!(
-            cc_major_ok(12)
-                && cc_major_ok(8)
-                && cc_major_ok(9)
-                && !cc_major_ok(7)
-                && !cc_major_ok(13)
-        );
-        assert!(
-            mmq_cc_ok(12, 0)
-                && mmq_cc_ok(8, 6)
-                && mmq_cc_ok(8, 9)
-                && !mmq_cc_ok(8, 0)
-                && !mmq_cc_ok(12, 1)
-        );
-        assert!(
-            companion_cc(8, 6) && companion_cc(9, 0) && !companion_cc(8, 0) && !companion_cc(12, 0)
-        );
+        assert!(cc_major_ok(12) && cc_major_ok(8) && cc_major_ok(9) && !cc_major_ok(7) && !cc_major_ok(13));
+        assert!(mmq_cc_ok(12, 0) && mmq_cc_ok(8, 6) && mmq_cc_ok(8, 9) && !mmq_cc_ok(8, 0) && !mmq_cc_ok(12, 1));
+        assert!(companion_cc(8, 6) && companion_cc(9, 0) && !companion_cc(8, 0) && !companion_cc(12, 0));
     }
 }
 
 mod stream_k_off_fn;
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::stream_k_off;
-#[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::forced_sms;
-#[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::chunk_drain;
-#[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::latch_stream_k_policy;
-#[allow(unused_imports)]
 pub(crate) use stream_k_off_fn::cc_major_ok;
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::mmq_cc_ok;
+pub(crate) use stream_k_off_fn::chunk_drain;
 #[allow(unused_imports)]
 pub(crate) use stream_k_off_fn::companion_cc;
 #[cfg(feature = "sm86")]
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::loadable;
-#[cfg(feature = "sm86")]
+pub(crate) use stream_k_off_fn::companion_for;
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::native_sm120;
+pub(crate) use stream_k_off_fn::forced_sms;
 #[cfg(not(feature = "sm86"))]
 #[allow(unused_imports)]
 pub(crate) use stream_k_off_fn::image;
 #[cfg(feature = "sm86")]
 #[allow(unused_imports)]
 pub(crate) use stream_k_off_fn::image;
+#[allow(unused_imports)]
+pub(crate) use stream_k_off_fn::latch_stream_k_policy;
 #[cfg(feature = "sm86")]
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::companion_for;
+pub(crate) use stream_k_off_fn::loadable;
+#[allow(unused_imports)]
+pub(crate) use stream_k_off_fn::mmq_cc_ok;
+#[cfg(feature = "sm86")]
+#[allow(unused_imports)]
+pub(crate) use stream_k_off_fn::native_sm120;
+#[allow(unused_imports)]
+pub(crate) use stream_k_off_fn::stream_k_off;

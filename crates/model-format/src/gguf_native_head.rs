@@ -1,8 +1,6 @@
 //! Literal Original GgufModel head/embedding admission over genuinely verified FDs.
 //! Child of gguf; snapshots parse the SAME FD, never an asserted host certificate.
-use super::{
-    FLASH_NEXT_PROFILE_KEYS, MetadataValue, Result, VerifiedGgufFile, read_metadata_snapshot,
-};
+use super::{FLASH_NEXT_PROFILE_KEYS, MetadataValue, Result, VerifiedGgufFile, read_metadata_snapshot};
 use std::{collections::BTreeMap, path::Path};
 pub struct NativeHeadGgufModel {
     shards: Vec<VerifiedGgufFile>,
@@ -73,10 +71,7 @@ impl NativeHeadGgufModel {
     }
     /// Original split/order/duplicate/architecture admission, preserving the real
     /// source/index pair. Existing verified owners avoid an additional digest pass.
-    pub fn from_verified(
-        mut shards: Vec<VerifiedGgufFile>,
-        embedding_override: bool,
-    ) -> Result<Self> {
+    pub fn from_verified(mut shards: Vec<VerifiedGgufFile>, embedding_override: bool) -> Result<Self> {
         if shards.is_empty() {
             return Err("GGUF model has no shards".into());
         }
@@ -100,9 +95,7 @@ impl NativeHeadGgufModel {
                 {
                     return Err("GGUF split metadata/order mismatch".into());
                 }
-                count = count
-                    .checked_add(g.index.tensors.len() as u64)
-                    .ok_or("GGUF tensor count overflow")?;
+                count = count.checked_add(g.index.tensors.len() as u64).ok_or("GGUF tensor count overflow")?;
             }
             if total.is_some_and(|total| total != count) {
                 return Err("GGUF split tensor count mismatch".into());
@@ -118,15 +111,10 @@ impl NativeHeadGgufModel {
         }
         let g = &mut shards[0];
         g.check_size()?;
-        let snapshot = read_metadata_snapshot(
-            &mut g.file,
-            g.index.summary.file_size,
-            Some(FLASH_NEXT_PROFILE_KEYS),
-            false,
-        )?;
+        let snapshot =
+            read_metadata_snapshot(&mut g.file, g.index.summary.file_size, Some(FLASH_NEXT_PROFILE_KEYS), false)?;
         g.check_size()?;
-        let override_file =
-            embedding_override && snapshot.architecture.as_deref() == Some("strata-embd");
+        let override_file = embedding_override && snapshot.architecture.as_deref() == Some("strata-embd");
         if !override_file {
             if snapshot.architecture.as_deref() != Some("qwen4exp") {
                 return Err("native head architecture requires qwen4exp".into());
@@ -149,11 +137,7 @@ impl NativeHeadGgufModel {
                 }
             }
         }
-        Ok(Self {
-            shards,
-            names,
-            embedding_override: override_file,
-        })
+        Ok(Self { shards, names, embedding_override: override_file })
     }
     pub fn load_head(&mut self, n: usize, vocab: usize) -> Result<NativeHeadTensor> {
         if self.embedding_override {
@@ -164,62 +148,33 @@ impl NativeHeadGgufModel {
     pub fn load_embedding(&mut self, n: usize, vocab: usize) -> Result<NativeHeadTensor> {
         self.load("token_embd.weight", n, vocab, true)
     }
-    fn load(
-        &mut self,
-        name: &str,
-        n: usize,
-        vocab: usize,
-        embedding: bool,
-    ) -> Result<NativeHeadTensor> {
-        if n == 0
-            || vocab == 0
-            || n > i32::MAX as usize
-            || vocab > i32::MAX as usize
-            || !n.is_multiple_of(256)
-        {
+    fn load(&mut self, name: &str, n: usize, vocab: usize, embedding: bool) -> Result<NativeHeadTensor> {
+        if n == 0 || vocab == 0 || n > i32::MAX as usize || vocab > i32::MAX as usize || !n.is_multiple_of(256) {
             return Err("native head positive int32/whole256 dimensions".into());
         }
         let &(shard, index) = self.names.get(name).ok_or("native output tensor absent")?;
         let g = &mut self.shards[shard];
         let t = &g.index.tensors[index];
         let supported = if embedding {
-            matches!(
-                t.kind,
-                7 | 8 | 11 | 12 | 13 | 16 | 17 | 18 | 20 | 21 | 22 | 23 | 29 | 30 | 42
-            )
+            matches!(t.kind, 7 | 8 | 11 | 12 | 13 | 16 | 17 | 18 | 20 | 21 | 22 | 23 | 29 | 30 | 42)
         } else {
-            matches!(
-                t.kind,
-                2 | 6 | 7 | 8 | 11 | 12 | 13 | 14 | 16 | 17 | 18 | 20 | 21 | 22 | 23 | 29 | 42
-            )
+            matches!(t.kind, 2 | 6 | 7 | 8 | 11 | 12 | 13 | 14 | 16 | 17 | 18 | 20 | 21 | 22 | 23 | 29 | 42)
         };
         if !supported || t.dimensions != [n as u64, vocab as u64] {
             return Err("native output unsupported kind/shape".into());
         }
-        let bytes = row_bytes(t.kind, n)
-            .and_then(|r| r.checked_mul(vocab))
-            .ok_or("native output byte extent overflow")?;
-        let payload = g
-            .index
-            .summary
-            .file_size
-            .checked_sub(g.index.summary.data_start)
-            .ok_or("native output payload extent")?;
-        if t.offset > payload
-            || bytes as u64 > payload - t.offset
-            || embedding && t.bytes != bytes as u64
-        {
+        let bytes =
+            row_bytes(t.kind, n).and_then(|r| r.checked_mul(vocab)).ok_or("native output byte extent overflow")?;
+        let payload =
+            g.index.summary.file_size.checked_sub(g.index.summary.data_start).ok_or("native output payload extent")?;
+        if t.offset > payload || bytes as u64 > payload - t.offset || embedding && t.bytes != bytes as u64 {
             return Err("native output tensor payload truncated/extent mismatch".into());
         }
         let kind = t.kind;
         let mut out = Vec::new();
         out.try_reserve_exact(bytes)?;
         g.stream_tensor(index, 0, bytes as u64, |part| {
-            if out
-                .len()
-                .checked_add(part.len())
-                .is_none_or(|end| end > bytes)
-            {
+            if out.len().checked_add(part.len()).is_none_or(|end| end > bytes) {
                 return Err(std::io::Error::from(std::io::ErrorKind::InvalidData));
             }
             out.extend_from_slice(part);

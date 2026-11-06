@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'c> ClosedKernels<'c> {
     /// Pin gate, then load the module and resolve every entry; nothing is kept unless all of them resolve.
     pub fn open(context: &'c Context<'c>, program: Program) -> Result<Self> {
@@ -32,12 +30,7 @@ impl<'c> ClosedKernels<'c> {
         match resolved {
             Ok(()) => {
                 guard.finish()?;
-                Ok(Self {
-                    context,
-                    program,
-                    module,
-                    functions,
-                })
+                Ok(Self { context, program, module, functions })
             }
             Err(error) => {
                 let cleanup = api.unload(module);
@@ -45,8 +38,7 @@ impl<'c> ClosedKernels<'c> {
                     context.poisoned.set(true);
                     std::mem::forget(Rc::clone(api));
                 }
-                let primary =
-                    combine::<()>(Err(error), cleanup).expect_err("resolution failure is primary");
+                let primary = combine::<()>(Err(error), cleanup).expect_err("resolution failure is primary");
                 Err(failure(primary, guard.finish()))
             }
         }
@@ -88,10 +80,7 @@ impl<'c> ClosedKernels<'c> {
         if !conforms(spec, slots) {
             return invalid("closed launch arguments differ from the entry's fixed signature");
         }
-        if block.contains(&0)
-            || grid.contains(&0)
-            || block.iter().map(|b| u64::from(*b)).product::<u64>() > 1024
-        {
+        if block.contains(&0) || grid.contains(&0) || block.iter().map(|b| u64::from(*b)).product::<u64>() > 1024 {
             return invalid("closed launch geometry is empty or exceeds 1024 threads per block");
         }
         let context = self.context;
@@ -111,17 +100,12 @@ impl<'c> ClosedKernels<'c> {
                         return Err(Error::ContextMismatch.into());
                     }
                     let handle = operand.buffer.handle.ok_or(Error::ContextPoisoned)?;
-                    let min = usize::try_from(operand.min)
-                        .or_else(|_| invalid("closed buffer size exceeds usize"))?;
+                    let min = usize::try_from(operand.min).or_else(|_| invalid("closed buffer size exceeds usize"))?;
                     if min == 0 || operand.buffer.bytes < min {
                         return invalid("closed buffer is smaller than the geometry requires");
                     }
                     handle.validate_projection_extent(operand.buffer.bytes, 16)?;
-                    admitted.push(Admitted {
-                        handle,
-                        bytes: operand.buffer.bytes,
-                        writes: operand.writes,
-                    });
+                    admitted.push(Admitted { handle, bytes: operand.buffer.bytes, writes: operand.writes });
                     let at = handle.experimental_offset(operand.offset)?;
                     args.push(ffi::KarArgument::Scalar64(at.qwen_address()));
                 }
@@ -138,13 +122,7 @@ impl<'c> ClosedKernels<'c> {
                 }
             }
         }
-        Ok(Launch {
-            function: self.functions[entry],
-            grid,
-            block,
-            shared,
-            args: ffi::KarLevelsArgs::new(&args)?,
-        })
+        Ok(Launch { function: self.functions[entry], grid, block, shared, args: ffi::KarLevelsArgs::new(&args)? })
     }
 
     /// Launch in order and drain with exactly one synchronize.
@@ -156,19 +134,11 @@ impl<'c> ClosedKernels<'c> {
         let guard = context.enter()?;
         let mut launch = Ok(());
         for l in &mut launches {
-            launch = context.driver.api.launch_closed(
-                l.function,
-                l.grid,
-                l.block,
-                l.shared,
-                &mut l.args,
-            );
+            launch = context.driver.api.launch_closed(l.function, l.grid, l.block, l.shared, &mut l.args);
             if launch.is_err() {
                 break;
             }
         }
-        context
-            .complete_launch(launch, launches, guard)
-            .map_err(Into::into)
+        context.complete_launch(launch, launches, guard).map_err(Into::into)
     }
 }

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Explicit candidate-only target tail. The fixed owner is admitted while
     /// main LRU is still empty; all default/Native/draft factories stay exact.
@@ -20,7 +19,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
         context: &'ctx Context<'ctx>,
         original_prompt: bool,
     ) -> Result<Self> {
-        let mut cache = Self::new_native_integer_iq3_mmq_retained_mtp_kv_with_prompt(binding, context, original_prompt)?;
+        let mut cache =
+            Self::new_native_integer_iq3_mmq_retained_mtp_kv_with_prompt(binding, context, original_prompt)?;
         let operation = (|| {
             cache.reserve_mmq_transient(
                 binding,
@@ -70,8 +70,11 @@ impl<'ctx> MoeWeightCache<'ctx> {
         original_prompt: bool,
     ) -> Result<Self> {
         let index = LruIndex::new()?;
-        let mut cache =
-            Self::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_with_prompt(binding, context, original_prompt)?;
+        let mut cache = Self::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_with_prompt(
+            binding,
+            context,
+            original_prompt,
+        )?;
         if !cache.main.is_empty() || cache.main_bytes != 0 {
             let _ = cache.close();
             return Err(Error::IdentityMismatch);
@@ -101,21 +104,15 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
     #[cfg(test)]
     pub(crate) fn test_lru_metadata_bytes(&self) -> Result<usize> {
-        self.lru
-            .as_ref()
-            .ok_or(Error::IdentityMismatch)?
-            .metadata_bytes()
+        self.lru.as_ref().ok_or(Error::IdentityMismatch)?.metadata_bytes()
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn profile_preload_upload_bytes(&self) -> u64 {
-        self.pinned
-            .as_ref()
-            .map_or(0, |pool| pool.preload_upload_bytes)
+        self.pinned.as_ref().map_or(0, |pool| pool.preload_upload_bytes)
     }
     pub(in super::super::super) fn uses_direct_native_down_packets(&self) -> bool {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        return (self.pinned.is_some() || self.adaptive.is_some())
-            && self.requires_iq3_mmq_admission();
+        return (self.pinned.is_some() || self.adaptive.is_some()) && self.requires_iq3_mmq_admission();
         #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         false
     }
@@ -128,10 +125,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if !self.uses_direct_native_down_packets() {
             return Err(Error::IdentityMismatch);
         }
-        self.routed_finite
-            .as_ref()
-            .map(Rc::clone)
-            .ok_or(Error::IdentityMismatch)
+        self.routed_finite.as_ref().map(Rc::clone).ok_or(Error::IdentityMismatch)
     }
     pub(in super::super::super) fn routed_workspace_owner(
         &self,
@@ -142,25 +136,16 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if !self.uses_direct_native_down_packets() {
             return Err(Error::IdentityMismatch);
         }
-        self.routed_workspace
-            .as_ref()
-            .map(Rc::clone)
-            .ok_or(Error::IdentityMismatch)
+        self.routed_workspace.as_ref().map(Rc::clone).ok_or(Error::IdentityMismatch)
     }
     pub(in super::super) fn is_pinned(&self, key: MoeWeightDescriptor) -> bool {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if self
-            .adaptive_shared
-            .as_ref()
-            .is_some_and(|pool| pool.contains(key))
-        {
+        if self.adaptive_shared.as_ref().is_some_and(|pool| pool.contains(key)) {
             return true;
         }
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         return self.pinned.as_ref().is_some_and(|pool| {
-            pool.shared
-                .as_ref()
-                .is_some_and(|shared| shared.contains(key))
+            pool.shared.as_ref().is_some_and(|shared| shared.contains(key))
                 || (!self.learned_main && pool.plan.contains(key.layer, key.expert, key.role))
         });
         #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
@@ -175,39 +160,21 @@ impl<'ctx> MoeWeightCache<'ctx> {
             return self
                 .main
                 .len()
-                .checked_sub(if self.learned_main {
-                    0
-                } else {
-                    pool.loaded_matrices
-                })
-                .and_then(|n| {
-                    n.checked_sub(
-                        pool.shared
-                            .as_ref()
-                            .map_or(0, |shared| shared.descriptor_count()),
-                    )
-                })
+                .checked_sub(if self.learned_main { 0 } else { pool.loaded_matrices })
+                .and_then(|n| n.checked_sub(pool.shared.as_ref().map_or(0, |shared| shared.descriptor_count())))
                 .ok_or(Error::IdentityMismatch);
         }
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(shared) = &self.adaptive_shared {
-            return self
-                .main
-                .len()
-                .checked_sub(shared.descriptor_count())
-                .ok_or(Error::IdentityMismatch);
+            return self.main.len().checked_sub(shared.descriptor_count()).ok_or(Error::IdentityMismatch);
         }
         Ok(self.main.len())
     }
     pub(in super::super) fn note_profile_request(&mut self, key: MoeWeightDescriptor, hit: bool) {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(pool) = &mut self.pinned {
-            let counter = if (!self.learned_main
-                && pool.plan.contains(key.layer, key.expert, key.role))
-                || pool
-                    .shared
-                    .as_ref()
-                    .is_some_and(|shared| shared.contains(key))
+            let counter = if (!self.learned_main && pool.plan.contains(key.layer, key.expert, key.role))
+                || pool.shared.as_ref().is_some_and(|shared| shared.contains(key))
             {
                 &mut pool.pinned_hits
             } else if hit {
@@ -237,8 +204,6 @@ impl<'ctx> MoeWeightCache<'ctx> {
             // rehash pinned-policy metadata after deletion/tombstone churn.
             return Ok(());
         }
-        self.main
-            .try_reserve(additional)
-            .map_err(|_| Error::InputAllocation)
+        self.main.try_reserve(additional).map_err(|_| Error::InputAllocation)
     }
 }

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> GrNativeBatch<'ctx> {
     #[allow(clippy::too_many_arguments)] // One complete retained command/drain ownership set.
     pub(in super::super) fn finish(
@@ -51,9 +50,7 @@ impl<'ctx> GrNativeBatch<'ctx> {
                 }
                 for row in readback.chunks_exact(32) {
                     let flag = u32::from_le_bytes(
-                        row[stage * 4..stage * 4 + 4]
-                            .try_into()
-                            .map_err(|_| Error::InvalidQwenShape)?,
+                        row[stage * 4..stage * 4 + 4].try_into().map_err(|_| Error::InvalidQwenShape)?,
                     );
                     if flag & !1 != 0 {
                         self.failed = true;
@@ -117,17 +114,8 @@ impl<'ctx> GrNativeBatch<'ctx> {
                 A::I64(t),
             ]),
             self.scan(4, 320, 1)?,
-            Self::args(vec![
-                A::Address(self.handle(4)?),
-                A::Address(self.handle(5)?),
-                self.low(6)?,
-                A::I64(t * 320),
-            ]),
-            Self::args(vec![
-                A::Address(self.handle(4)?),
-                A::Address(flags),
-                A::I64(t),
-            ]),
+            Self::args(vec![A::Address(self.handle(4)?), A::Address(self.handle(5)?), self.low(6)?, A::I64(t * 320)]),
+            Self::args(vec![A::Address(self.handle(4)?), A::Address(flags), A::I64(t)]),
             self.scan(7, 10240, 3)?,
             self.scan(12, 4, 6)?,
             Self::args(vec![

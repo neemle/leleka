@@ -37,10 +37,7 @@ pub struct OriginalMtpLoadFailure {
 }
 impl OriginalMtpLoadFailure {
     pub(crate) fn new(message: impl Into<String>, cause: Option<Error>) -> Self {
-        Self {
-            message: message.into(),
-            cause,
-        }
+        Self { message: message.into(), cause }
     }
     pub fn message(&self) -> &str {
         &self.message
@@ -118,14 +115,8 @@ impl<'ctx> OriginalMtpRtBank<'ctx> {
         &self.tensors
     }
     /// `f32()/bf16()/q8()`: the tensor with this name and exactly this kind.
-    pub fn tensor(
-        &self,
-        name: &str,
-        kind: OriginalMtpTensorKind,
-    ) -> Option<&OriginalMtpRtTensor<'ctx>> {
-        self.tensors
-            .iter()
-            .find(|t| t.entry.name == name && t.entry.kind == kind)
+    pub fn tensor(&self, name: &str, kind: OriginalMtpTensorKind) -> Option<&OriginalMtpRtTensor<'ctx>> {
+        self.tensors.iter().find(|t| t.entry.name == name && t.entry.kind == kind)
     }
     pub fn experts(&self) -> Rc<DeviceBuffer<'ctx>> {
         Rc::clone(&self.experts)
@@ -154,11 +145,7 @@ impl<'ctx> OriginalMtpRtBank<'ctx> {
             .map(|t| &*t.buffer)
             .chain(std::iter::once(&*self.experts))
             .all(|b| std::ptr::eq(b.context, c));
-        if owned {
-            Ok(())
-        } else {
-            Err(Error::ContextMismatch)
-        }
+        if owned { Ok(()) } else { Err(Error::ContextMismatch) }
     }
 }
 
@@ -174,10 +161,7 @@ impl<'ctx> Context<'ctx> {
         n_expert: usize,
     ) -> Result<OriginalMtpRtBank<'ctx>, OriginalMtpLoadFailure> {
         if self.is_poisoned() {
-            return Err(OriginalMtpLoadFailure::new(
-                "mtp: the CUDA context is poisoned",
-                Some(Error::ContextPoisoned),
-            ));
+            return Err(OriginalMtpLoadFailure::new("mtp: the CUDA context is poisoned", Some(Error::ContextPoisoned)));
         }
         if n_expert == 0 {
             return Err(LoaderError::Geometry.into());
@@ -189,30 +173,19 @@ impl<'ctx> Context<'ctx> {
         index.validate_finite(&blob)?;
         let plan = WeightBankPlan::new(blob.len() as u64, n_expert as u64)?;
         let need = usize::try_from(plan.device_bytes).map_err(|_| LoaderError::Overflow)?;
-        if self
-            .allocated_bytes()
-            .checked_add(need)
-            .is_none_or(|total| total > self.budget_bytes())
-        {
+        if self.allocated_bytes().checked_add(need).is_none_or(|total| total > self.budget_bytes()) {
             return Err(self.dense_failure(blob.len(), Error::BudgetExceeded));
         }
 
         let mut tensors = Vec::new();
-        tensors
-            .try_reserve_exact(index.tensors().len())
-            .map_err(|_| RtError::Host)?;
+        tensors.try_reserve_exact(index.tensors().len()).map_err(|_| RtError::Host)?;
         for entry in index.tensors() {
             let bytes = index.slice(entry, &blob)?;
-            let mut buffer = self
-                .allocate(bytes.len())
-                .map_err(|e| self.dense_failure(blob.len(), e))?;
-            buffer.copy_from(bytes).map_err(|e| {
-                OriginalMtpLoadFailure::new("mtp: dense weights upload failed", Some(e))
-            })?;
-            tensors.push(OriginalMtpRtTensor {
-                entry: entry.clone(),
-                buffer: Rc::new(buffer),
-            });
+            let mut buffer = self.allocate(bytes.len()).map_err(|e| self.dense_failure(blob.len(), e))?;
+            buffer
+                .copy_from(bytes)
+                .map_err(|e| OriginalMtpLoadFailure::new("mtp: dense weights upload failed", Some(e)))?;
+            tensors.push(OriginalMtpRtTensor { entry: entry.clone(), buffer: Rc::new(buffer) });
         }
         // Original frees the host blob at the end of its dense block.
         drop(blob);
@@ -226,10 +199,7 @@ impl<'ctx> Context<'ctx> {
             EXPERT_READ_BYTES as usize,
             || -> Result<(), OriginalMtpLoadFailure> {
                 let buffer = self.allocate(size).map_err(|e| {
-                    OriginalMtpLoadFailure::new(
-                        format!("mtp: the {n_expert} experts do not fit in VRAM"),
-                        Some(e),
-                    )
+                    OriginalMtpLoadFailure::new(format!("mtp: the {n_expert} experts do not fit in VRAM"), Some(e))
                 })?;
                 *experts.borrow_mut() = Some(buffer);
                 Ok(())
@@ -240,15 +210,12 @@ impl<'ctx> Context<'ctx> {
                 }
                 let mut slot = experts.borrow_mut();
                 let buffer = slot.as_mut().ok_or_else(|| {
-                    OriginalMtpLoadFailure::new(
-                        "mtp: expert bank is absent",
-                        Some(Error::ContextPoisoned),
-                    )
+                    OriginalMtpLoadFailure::new("mtp: expert bank is absent", Some(Error::ContextPoisoned))
                 })?;
                 let at = usize::try_from(offset).map_err(|_| LoaderError::Overflow)?;
-                buffer.copy_from_range(at, chunk).map_err(|e| {
-                    OriginalMtpLoadFailure::new("mtp: experts.bin upload failed", Some(e))
-                })
+                buffer
+                    .copy_from_range(at, chunk)
+                    .map_err(|e| OriginalMtpLoadFailure::new("mtp: experts.bin upload failed", Some(e)))
             },
         );
         match streamed {
@@ -258,9 +225,9 @@ impl<'ctx> Context<'ctx> {
         }
         // Original checks the nine names only after both banks exist.
         index.check_required(REQUIRED_Q8_NAMES)?;
-        let experts = experts.into_inner().ok_or_else(|| {
-            OriginalMtpLoadFailure::new("mtp: expert bank is absent", Some(Error::ContextPoisoned))
-        })?;
+        let experts = experts
+            .into_inner()
+            .ok_or_else(|| OriginalMtpLoadFailure::new("mtp: expert bank is absent", Some(Error::ContextPoisoned)))?;
         Ok(OriginalMtpRtBank {
             context: self,
             directory: directory.to_owned(),

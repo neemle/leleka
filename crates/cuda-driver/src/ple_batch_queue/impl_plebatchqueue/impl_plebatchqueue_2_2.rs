@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> PleBatchQueue<'ctx> {
     /// Literal original batch profile, explicit hi-only or hi+low; no automatic
     /// equivalence to the old F32 MMVF reduction is asserted. Actual binding,
@@ -28,66 +27,33 @@ impl<'ctx> PleBatchQueue<'ctx> {
         if !(1..=self.capacity).contains(&rows) || streams.len() != rows * 10240 || history.len() != 92160 {
             return Err(Error::InvalidQwenShape);
         }
-        if embedding
-            .iter()
-            .chain(streams)
-            .chain(history)
-            .any(|v| !v.is_finite())
-        {
+        if embedding.iter().chain(streams).chain(history).any(|v| !v.is_finite()) {
             return Err(Error::InvalidDriverValue("PLE batch source finite"));
         }
         let key = self.weight(weights.key, 52428800, 2)?;
         let value = self.weight(weights.value, 13107200, 2)?;
         let mut aux = [h[0]; 4];
         for (i, w) in weights.aux.iter().enumerate() {
-            aux[i] = self.weight(
-                w,
-                if i == 3 { 81920 } else { 40960 },
-                if i == 3 { 2 } else { 4 },
-            )?;
+            aux[i] = self.weight(w, if i == 3 { 81920 } else { 40960 }, if i == 3 { 2 } else { 4 })?;
         }
-        for (weight, bytes) in [
-            (key, 52428800),
-            (value, 13107200),
-            (aux[0], 40960),
-            (aux[1], 40960),
-            (aux[2], 40960),
-            (aux[3], 81920),
-        ] {
+        for (weight, bytes) in
+            [(key, 52428800), (value, 13107200), (aux[0], 40960), (aux[1], 40960), (aux[2], 40960), (aux[3], 81920)]
+        {
             workspace.reject_alias(weight, bytes)?;
         }
         let t = rows as i32;
         let mut commands = Vec::new();
-        commands
-            .try_reserve_exact(24)
-            .map_err(|_| Error::HostAllocation)?;
-        let pack_low = if self.mode == PleBf16Mode::HighAndLow {
-            A::Address(h[13])
-        } else {
-            A::NullAddress
-        };
+        commands.try_reserve_exact(24).map_err(|_| Error::HostAllocation)?;
+        let pack_low = if self.mode == PleBf16Mode::HighAndLow { A::Address(h[13]) } else { A::NullAddress };
         push(
             &mut commands,
             0,
             (rows * 2560).div_ceil(256) as u32,
             256,
-            vec![
-                A::Address(h[0]),
-                A::Address(h[12]),
-                pack_low,
-                A::I64(i64::from(t) * 2560),
-            ],
+            vec![A::Address(h[0]), A::Address(h[12]), pack_low, A::I64(i64::from(t) * 2560)],
         );
         for (out, n, w) in [(3, 10240, key), (4, 2560, value)] {
-            commands.push(Command::Gemm {
-                input: h[12],
-                weight: w,
-                output: h[out],
-                rows: t,
-                n,
-                alpha: 1.0,
-                beta: 0.0,
-            });
+            commands.push(Command::Gemm { input: h[12], weight: w, output: h[out], rows: t, n, alpha: 1.0, beta: 0.0 });
             if self.mode == PleBf16Mode::HighAndLow {
                 commands.push(Command::Gemm {
                     input: h[13],
@@ -99,42 +65,18 @@ impl<'ctx> PleBatchQueue<'ctx> {
                     beta: 1.0,
                 });
             }
-            scan(
-                &mut commands,
-                h[out],
-                h[14],
-                n,
-                t,
-                if out == 3 { 0 } else { 1 },
-            );
+            scan(&mut commands, h[out], h[14], n, t, if out == 3 { 0 } else { 1 });
         }
-        push(
-            &mut commands,
-            1,
-            (rows * 4) as u32,
-            1024,
-            vec![A::Address(h[3]), A::Address(aux[0]), A::Address(h[5])],
-        );
+        push(&mut commands, 1, (rows * 4) as u32, 1024, vec![A::Address(h[3]), A::Address(aux[0]), A::Address(h[5])]);
         scan(&mut commands, h[5], h[14], 10240, t, 2);
-        push(
-            &mut commands,
-            1,
-            (rows * 4) as u32,
-            1024,
-            vec![A::Address(h[1]), A::Address(aux[1]), A::Address(h[6])],
-        );
+        push(&mut commands, 1, (rows * 4) as u32, 1024, vec![A::Address(h[1]), A::Address(aux[1]), A::Address(h[6])]);
         scan(&mut commands, h[6], h[14], 10240, t, 3);
         push(
             &mut commands,
             2,
             (rows * 4) as u32,
             512,
-            vec![
-                A::Address(h[5]),
-                A::Address(h[6]),
-                A::Address(h[7]),
-                A::F32(1.0 / 2560.0f32.sqrt()),
-            ],
+            vec![A::Address(h[5]), A::Address(h[6]), A::Address(h[7]), A::F32(1.0 / 2560.0f32.sqrt())],
         );
         scan(&mut commands, h[7], h[14], 4, t, 4);
         push(
@@ -142,21 +84,10 @@ impl<'ctx> PleBatchQueue<'ctx> {
             3,
             (rows * 40) as u32,
             256,
-            vec![
-                A::Address(h[4]),
-                A::Address(h[7]),
-                A::Address(h[8]),
-                A::I32(t),
-            ],
+            vec![A::Address(h[4]), A::Address(h[7]), A::Address(h[8]), A::I32(t)],
         );
         scan(&mut commands, h[8], h[14], 10240, t, 5);
-        push(
-            &mut commands,
-            1,
-            (rows * 4) as u32,
-            1024,
-            vec![A::Address(h[8]), A::Address(aux[2]), A::Address(h[9])],
-        );
+        push(&mut commands, 1, (rows * 4) as u32, 1024, vec![A::Address(h[8]), A::Address(aux[2]), A::Address(h[9])]);
         scan(&mut commands, h[9], h[14], 10240, t, 6);
         push(
             &mut commands,
@@ -179,21 +110,10 @@ impl<'ctx> PleBatchQueue<'ctx> {
             6,
             (rows * 360) as u32,
             256,
-            vec![
-                A::Address(h[2]),
-                A::Address(h[9]),
-                A::Address(h[11]),
-                A::I32(t),
-            ],
+            vec![A::Address(h[2]), A::Address(h[9]), A::Address(h[11]), A::I32(t)],
         );
         scan(&mut commands, h[11], h[14], 92160, t, 8);
-        push(
-            &mut commands,
-            5,
-            40,
-            256,
-            vec![A::Address(h[2]), A::Address(h[9]), A::I32(t)],
-        );
+        push(&mut commands, 5, 40, 256, vec![A::Address(h[2]), A::Address(h[9]), A::I32(t)]);
         scan(&mut commands, h[1], h[14], 10240, t, 9);
         let e = float_staging(embedding)?;
         let s = float_staging(streams)?;
@@ -201,9 +121,7 @@ impl<'ctx> PleBatchQueue<'ctx> {
         let zero = staging(rows * 40)?;
         let mut statuses = staging(rows * 40)?;
         let mut flags = Vec::new();
-        flags
-            .try_reserve_exact(rows * 10)
-            .map_err(|_| Error::HostAllocation)?;
+        flags.try_reserve_exact(rows * 10).map_err(|_| Error::HostAllocation)?;
         flags.resize(rows * 10, 0);
         let context = self.context;
         let guard = context.enter()?;
@@ -257,11 +175,6 @@ impl<'ctx> PleBatchQueue<'ctx> {
                 return Err(Error::InvalidDriverValue("PLE batch finite status"));
             }
         }
-        Ok(PleBatchCompletion {
-            owner: self,
-            rows,
-            next: 0,
-            flags: flags.into_boxed_slice(),
-        })
+        Ok(PleBatchCompletion { owner: self, rows, next: 0, flags: flags.into_boxed_slice() })
     }
 }

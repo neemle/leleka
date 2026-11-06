@@ -32,14 +32,7 @@ impl Drop for Library {
     }
 }
 fn check(op: &'static str, code: i32) -> Result<()> {
-    if code == 0 {
-        Ok(())
-    } else {
-        Err(Error::Driver {
-            operation: op,
-            code,
-        })
-    }
+    if code == 0 { Ok(()) } else { Err(Error::Driver { operation: op, code }) }
 }
 macro_rules! sym {
     ($l:ident,$n:literal,$t:ty) => {{
@@ -67,9 +60,7 @@ impl Module {
             return Err(Error::UnsupportedQwenOperation);
         }
         // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and null-checked next.
-        let l = Library(unsafe {
-            libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
-        });
+        let l = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
         if l.0.is_null() {
             return Err(Error::LibraryUnavailable);
         }
@@ -85,14 +76,10 @@ impl Module {
         let mut shared = 0;
         // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
         // `Context::enter` (module load / geometry probes are never called without it).
-        check("cuDeviceGetAttribute", unsafe {
-            attr(&mut major, 75, device)
-        })?;
+        check("cuDeviceGetAttribute", unsafe { attr(&mut major, 75, device) })?;
         // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
         // `Context::enter` (module load / geometry probes are never called without it).
-        check("cuDeviceGetAttribute", unsafe {
-            attr(&mut shared, 8, device)
-        })?;
+        check("cuDeviceGetAttribute", unsafe { attr(&mut shared, 8, device) })?;
         if major < 8 || shared < 45584 {
             return Err(Error::UnsupportedQwenOperation);
         }
@@ -104,17 +91,12 @@ impl Module {
             module: None,
             functions: Vec::new(),
         };
-        owner
-            .functions
-            .try_reserve_exact(entries.len())
-            .map_err(|_| Error::HostAllocation)?;
+        owner.functions.try_reserve_exact(entries.len()).map_err(|_| Error::HostAllocation)?;
         let result = (|| {
             let mut m = std::ptr::null_mut();
             // SAFETY: arch_ptx::image yields the 'static, NUL-terminated PTX (NUL checked at entry; sm86 companions come from
             // sealed_ptx::pinned which re-checks it); `m` is a valid out-pointer and the driver is done with the image on return.
-            check("cuModuleLoadData", unsafe {
-                load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast())
-            })?;
+            check("cuModuleLoadData", unsafe { load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
             if m.is_null() {
                 return Err(Error::InvalidDriverValue("cuModuleLoadData"));
             }
@@ -146,19 +128,13 @@ impl Module {
         args: &mut Arguments,
     ) -> Result<()> {
         if grid.contains(&0)
-            || !matches!(
-                block,
-                [64, 1, 1] | [128, 1, 1] | [256, 1, 1] | [1024, 1, 1] | [32, 4, 1]
-            )
+            || !matches!(block, [64, 1, 1] | [128, 1, 1] | [256, 1, 1] | [1024, 1, 1] | [32, 4, 1])
             || !matches!(shared, 0 | 45584)
             || stream == 0
         {
             return Err(Error::InvalidQwenShape);
         }
-        let f = *self
-            .functions
-            .get(index)
-            .ok_or(Error::UnsupportedQwenOperation)?;
+        let f = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
         args.pointers.clear();
         for v in &mut args.values {
             args.pointers.push(match v {
@@ -197,9 +173,7 @@ impl Module {
         // SAFETY: dst/src are device or mapped-host (UVA) addresses the producer derived from whole owners with checked extents
         // (checked_subspan / MappedOwner::address); n > 0 and the stream is non-zero. The copy is asynchronous: both owners
         // must outlive the stream drain (graph resources / Context::synchronize on every close path).
-        check("cuMemcpyAsync", unsafe {
-            (self.copy)(dst, src, n, stream as *mut c_void)
-        })
+        check("cuMemcpyAsync", unsafe { (self.copy)(dst, src, n, stream as *mut c_void) })
     }
     pub(crate) fn close(mut self) -> Result<()> {
         self.close_inner()

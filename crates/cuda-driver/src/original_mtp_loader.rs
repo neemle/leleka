@@ -64,10 +64,18 @@ pub(crate) const LOAD_ORDER: &[&str] = &[
 /// Destructor order from mtp.cpp:102–128. Unknown-completion retention must be
 /// supplied by the Rust driver, rather than pretending a failed drain is done.
 pub(crate) const RELEASE_ORDER: &[&str] = &[
-    "capture stream synchronize", "prefill graph executables", "prefill device arena",
-    "round/step and coupled graph executables", "coupled params/ring/inverse/scratch",
-    "coupled mapped params/history", "capture stream", "dense", "experts",
-    "KV state arena", "scratch arena", "head logits/subset head/subset IDs",
+    "capture stream synchronize",
+    "prefill graph executables",
+    "prefill device arena",
+    "round/step and coupled graph executables",
+    "coupled params/ring/inverse/scratch",
+    "coupled mapped params/history",
+    "capture stream",
+    "dense",
+    "experts",
+    "KV state arena",
+    "scratch arena",
+    "head logits/subset head/subset IDs",
     "six mapped token/step/position/row/output/probability owners",
 ];
 
@@ -82,12 +90,23 @@ pub struct WeightBankPlan {
     pub expert_host_peak: u64,
 }
 #[derive(Debug, Clone, Copy)]
-pub struct ReadRange { pub offset: u64, pub bytes: u64 }
-pub struct ExpertReads { offset: u64, end: u64 }
+pub struct ReadRange {
+    pub offset: u64,
+    pub bytes: u64,
+}
+pub struct ExpertReads {
+    offset: u64,
+    end: u64,
+}
 pub(crate) const REQUIRED_Q8_NAMES: &[&str] = &[
-    "fc_embedding.weight", "fc_hidden.weight", "self_attn.q_proj.weight",
-    "self_attn.k_proj.weight", "self_attn.v_proj.weight", "self_attn.o_proj.weight",
-    "mlp.shared_expert.gate_proj.weight", "mlp.shared_expert.up_proj.weight",
+    "fc_embedding.weight",
+    "fc_hidden.weight",
+    "self_attn.q_proj.weight",
+    "self_attn.k_proj.weight",
+    "self_attn.v_proj.weight",
+    "self_attn.o_proj.weight",
+    "mlp.shared_expert.gate_proj.weight",
+    "mlp.shared_expert.up_proj.weight",
     "mlp.shared_expert.down_proj.weight",
 ];
 
@@ -95,24 +114,47 @@ pub(crate) const REQUIRED_Q8_NAMES: &[&str] = &[
 /// already selected Original startup settings; this plan does not read env vars.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct KvInputs {
-    pub max_cells: u64, pub max_t: u64, pub requested_window: i64,
-    pub resident_cells: u64, pub ring_off: bool, pub main_off: bool,
-    pub heads: u64, pub kv_heads: u64, pub head_dim: u64, pub index_dim: u64,
-    pub int8: bool, pub hybrid: bool, pub q4: bool, pub int8_rotated: bool,
+    pub max_cells: u64,
+    pub max_t: u64,
+    pub requested_window: i64,
+    pub resident_cells: u64,
+    pub ring_off: bool,
+    pub main_off: bool,
+    pub heads: u64,
+    pub kv_heads: u64,
+    pub head_dim: u64,
+    pub index_dim: u64,
+    pub int8: bool,
+    pub hybrid: bool,
+    pub q4: bool,
+    pub int8_rotated: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KvMode { Resident, Streamed, WindowRing }
+pub enum KvMode {
+    Resident,
+    Streamed,
+    WindowRing,
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KvFormat { F16, Int8 { rotated: bool }, Q4 }
+pub enum KvFormat {
+    F16,
+    Int8 { rotated: bool },
+    Q4,
+}
 #[derive(Debug, Clone, Copy)]
 pub struct KvPlan {
-    pub mode: KvMode, pub format: KvFormat,
-    pub pages: u64, pub slots: u64, pub pooled_rows: u64,
-    pub effective_window: u64, pub attention_capacity: u64,
+    pub mode: KvMode,
+    pub format: KvFormat,
+    pub pages: u64,
+    pub slots: u64,
+    pub pooled_rows: u64,
+    pub effective_window: u64,
+    pub attention_capacity: u64,
     pub attention_scratch_floats: u64,
     pub state_device_allocation: u64,
     pub authoritative_host_allocation: u64,
-    pub state_mapped_step_bytes: u64, pub state_mapped_position_bytes: u64,
+    pub state_mapped_step_bytes: u64,
+    pub state_mapped_position_bytes: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -120,8 +162,15 @@ pub enum CoupledPlan {
     Off,
     /// Literal setup_coupled succeeds without enabling it when scratch==0.
     ArgmaxVocabularyTooWide,
-    Allocate { params: u64, ring: u64, scratch: u64, inverse_map: u64,
-        mapped_params: u64, mapped_history: u64, device_total: u64 },
+    Allocate {
+        params: u64,
+        ring: u64,
+        scratch: u64,
+        inverse_map: u64,
+        mapped_params: u64,
+        mapped_history: u64,
+        device_total: u64,
+    },
 }
 
 /// Original bind_bytes is an upper estimate, deliberately distinct from actual
@@ -129,9 +178,13 @@ pub enum CoupledPlan {
 /// otherwise Original ignores it. Existing actual owners add zero new charge.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BindInputs {
-    pub max_t: u64, pub vocabulary: u64, pub head_row_bytes: u64,
-    pub logits_already_owned: bool, pub subset_already_owned: bool,
-    pub observed_subset_file_bytes: Option<u64>, pub coupled_enabled: bool,
+    pub max_t: u64,
+    pub vocabulary: u64,
+    pub head_row_bytes: u64,
+    pub logits_already_owned: bool,
+    pub subset_already_owned: bool,
+    pub observed_subset_file_bytes: Option<u64>,
+    pub coupled_enabled: bool,
     pub coupled_params_already_owned: bool,
 }
 
@@ -200,17 +253,17 @@ mod impl_loadererror;
 #[allow(unused_imports)]
 use impl_loadererror::add;
 #[allow(unused_imports)]
-use impl_loadererror::mul;
+use impl_loadererror::aligned;
+#[allow(unused_imports)]
+pub(crate) use impl_loadererror::bind_bytes;
 #[allow(unused_imports)]
 use impl_loadererror::ceil;
 #[allow(unused_imports)]
-use impl_loadererror::aligned;
+pub(crate) use impl_loadererror::coupled_plan;
 #[allow(unused_imports)]
 pub(crate) use impl_loadererror::mapped_staging;
 #[allow(unused_imports)]
-pub(crate) use impl_loadererror::coupled_plan;
-#[allow(unused_imports)]
-pub(crate) use impl_loadererror::bind_bytes;
+use impl_loadererror::mul;
 #[allow(unused_imports)]
 pub use impl_loadererror::original_mtp_bind_reserve;
 mod impl_originalmtploadplan;

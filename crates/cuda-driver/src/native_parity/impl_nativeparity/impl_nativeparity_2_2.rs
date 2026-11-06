@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> NativeParity<'ctx> {
     pub fn dequantize_expert_role(
         &mut self,
@@ -19,11 +18,7 @@ impl<'ctx> NativeParity<'ctx> {
         let (ty, off, nbytes) = match role {
             0 => (e.layout.gu, 0, e.layout.up as usize),
             1 => (e.layout.gu, e.layout.up as usize, e.layout.up as usize),
-            _ => (
-                e.layout.down,
-                e.layout.d as usize,
-                e.layout.bytes as usize - e.layout.d as usize,
-            ),
+            _ => (e.layout.down, e.layout.d as usize, e.layout.bytes as usize - e.layout.d as usize),
         };
         let a = address(&e.buffers[0], off, nbytes)?;
         self.state.enqueue(vec![
@@ -31,47 +26,28 @@ impl<'ctx> NativeParity<'ctx> {
                 "parity_dequant_f32",
                 [6400, 1, 1],
                 [32, 1, 1],
-                vec![
-                    Arg::I32(ty),
-                    Arg::Address(a),
-                    Arg::Address(address(&diag[0], 0, H * FF * 4)?),
-                ],
+                vec![Arg::I32(ty), Arg::Address(a), Arg::Address(address(&diag[0], 0, H * FF * 4)?)],
             )?,
             command(
                 "parity_dequant_f16",
                 [6400, 1, 1],
                 [32, 1, 1],
-                vec![
-                    Arg::I32(ty),
-                    Arg::Address(a),
-                    Arg::Address(address(&diag[1], 0, H * FF * 2)?),
-                ],
+                vec![Arg::I32(ty), Arg::Address(a), Arg::Address(address(&diag[1], 0, H * FF * 2)?)],
             )?,
         ])?;
         self.state.drain()?;
         let f = floats(read(&self.state, &diag[0], H * FF * 4)?)?;
         let raw = read(&self.state, &diag[1], H * FF * 2)?;
         let mut h = Vec::new();
-        h.try_reserve_exact(H * FF)
-            .map_err(|_| "half readback allocation")?;
+        h.try_reserve_exact(H * FF).map_err(|_| "half readback allocation")?;
         for v in raw.chunks_exact(2) {
             h.push(u16::from_le_bytes([v[0], v[1]]));
         }
         Ok((f, h))
     }
-    pub fn embed_expert_gate(
-        &mut self,
-        e: &NativeParityExpert<'ctx>,
-        rows: &[i32],
-    ) -> BenchResult<Vec<f32>> {
+    pub fn embed_expert_gate(&mut self, e: &NativeParityExpert<'ctx>, rows: &[i32]) -> BenchResult<Vec<f32>> {
         self.expert(e)?;
-        if rows.len() != FF
-            || rows
-                .iter()
-                .enumerate()
-                .any(|(i, &r)| r != (FF - 1 - i) as i32)
-            || e.enqueued.get()
-        {
+        if rows.len() != FF || rows.iter().enumerate().any(|(i, &r)| r != (FF - 1 - i) as i32) || e.enqueued.get() {
             return Err("Original gate embedding token extent/order".into());
         }
         e.diagnostics()?;
@@ -98,11 +74,7 @@ impl<'ctx> NativeParity<'ctx> {
         }
         e.release()
     }
-    pub fn q5_one_min(
-        &mut self,
-        weights: &[u8],
-        input: &[f32],
-    ) -> BenchResult<(Vec<f32>, Vec<u8>)> {
+    pub fn q5_one_min(&mut self, weights: &[u8], input: &[f32]) -> BenchResult<(Vec<f32>, Vec<u8>)> {
         self.idle()?;
         if weights.len() != 64 * 20 * 24 || input.len() != 640 {
             return Err("Original Q5_1 extent".into());
@@ -120,11 +92,7 @@ impl<'ctx> NativeParity<'ctx> {
                     "parity_quant",
                     [3, 1, 1],
                     [256, 1, 1],
-                    vec![
-                        Arg::Address(address(&b[1], 0, 2560)?),
-                        Arg::Address(address(&b[2], 0, 720)?),
-                        Arg::I64(640),
-                    ],
+                    vec![Arg::Address(address(&b[1], 0, 2560)?), Arg::Address(address(&b[2], 0, 720)?), Arg::I64(640)],
                 )?,
                 command(
                     "parity_mmvq_7",
@@ -142,18 +110,11 @@ impl<'ctx> NativeParity<'ctx> {
                 )?,
             ])?;
             self.state.drain()?;
-            Ok((
-                floats(read(&self.state, &b[3], 256)?)?,
-                read(&self.state, &b[2], 720)?,
-            ))
+            Ok((floats(read(&self.state, &b[3], 256)?)?, read(&self.state, &b[2], 720)?))
         })();
         first(result, owned.release())
     }
-    pub fn bf16_embedding(
-        &mut self,
-        table: &[u16],
-        ids: &[i32],
-    ) -> BenchResult<(Vec<f32>, Vec<f32>)> {
+    pub fn bf16_embedding(&mut self, table: &[u16], ids: &[i32]) -> BenchResult<(Vec<f32>, Vec<f32>)> {
         self.idle()?;
         if table.len() != 61 * H || ids.len() != 97 || ids.iter().any(|&i| !(0..61).contains(&i)) {
             return Err("Original BF16 embedding extent".into());
@@ -165,8 +126,7 @@ impl<'ctx> NativeParity<'ctx> {
             }
             let b = &owned.buffers;
             let mut raw = Vec::new();
-            raw.try_reserve_exact(table.len() * 2)
-                .map_err(|_| "BF16 staging allocation")?;
+            raw.try_reserve_exact(table.len() * 2).map_err(|_| "BF16 staging allocation")?;
             for h in table {
                 raw.extend_from_slice(&h.to_le_bytes());
             }

@@ -21,20 +21,11 @@
 //! There is no reset(): conversation resume is `kv_restore` on the retained
 //! state. This is not a numerical, serving or device-completion certificate.
 
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[path = "original_mtp_actor_loaded.rs"]
 mod loaded;
-#[cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use loaded::{OriginalMtpActor, OriginalMtpLoadEvidence, OriginalMtpLoadMeter};
-
 
 /// Original `load` default. It becomes an effective window only after actual
 /// geometry/KV admission; storing this number does not select a ring.
@@ -61,10 +52,7 @@ pub struct DraftSettings {
 
 impl Default for DraftSettings {
     fn default() -> Self {
-        Self {
-            prompt_len: 0,
-            max_drafts: DEFAULT_MAX_DRAFTS,
-        }
+        Self { prompt_len: 0, max_drafts: DEFAULT_MAX_DRAFTS }
     }
 }
 
@@ -113,11 +101,7 @@ pub fn chain_end_within_cells(continuation_end: i32, draft_cell: usize, max_cell
 }
 
 pub fn validate_max_t(max_t: i32) -> ActorResult<()> {
-    if (1..=VERIFY_MAX_T).contains(&max_t) {
-        Ok(())
-    } else {
-        Err(ActorRefusal::MaxTOutOfRange)
-    }
+    if (1..=VERIFY_MAX_T).contains(&max_t) { Ok(()) } else { Err(ActorRefusal::MaxTOutOfRange) }
 }
 
 /// Exact destructor slots of `~MtpDrafter`, in order. The loaded actor's

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// Capture layer `layer` into `image`. A nonzero `unchanged_tokens` is valid
 /// only for storage retained from an image actually restored into this
 /// session, bounded by every subsequent rewrite: equal token IDs alone do not
@@ -40,11 +39,7 @@ pub fn kv_save(
         // Recopy the partial page and the indexer's moving spare row. Completed
         // pages/rows strictly before the first rewritten token remain identical.
         let keep = if i == 4 {
-            if index {
-                (unchanged_tokens / IDX_BLOCK) as usize * g.idx_key_dim as usize * 4
-            } else {
-                0
-            }
+            if index { (unchanged_tokens / IDX_BLOCK) as usize * g.idx_key_dim as usize * 4 } else { 0 }
         } else if l.cells != 0 {
             (sizes[i] / l.cells as usize) * whole_cells as usize
         } else {
@@ -53,18 +48,14 @@ pub fn kv_save(
         if keep > buffer.size() {
             return fail("missing reusable prefix");
         }
-        buffer
-            .resize(sizes[i], 0)
-            .map_err(|_| ConvError("conversation snapshot: allocation failed".into()))?;
+        buffer.resize(sizes[i], 0).map_err(|_| ConvError("conversation snapshot: allocation failed".into()))?;
         let mut error = None;
         let ok = buffer.visit_mut(keep, sizes[i] - keep, |chunk, at| {
             if chunk.is_empty() {
                 return true;
             }
             if !present[i] {
-                error = Some(ConvError(
-                    "conversation snapshot: missing state buffer".into(),
-                ));
+                error = Some(ConvError("conversation snapshot: missing state buffer".into()));
                 return false;
             }
             match mem.read(region(layer, pool, false), at, chunk) {
@@ -76,9 +67,7 @@ pub fn kv_save(
             }
         });
         if !ok {
-            return Err(
-                error.unwrap_or_else(|| ConvError("conversation snapshot: capture failed".into()))
-            );
+            return Err(error.unwrap_or_else(|| ConvError("conversation snapshot: capture failed".into())));
         }
         reused += keep;
     }
@@ -89,13 +78,7 @@ pub fn kv_save(
 }
 
 /// Structural validation of an image against a target: no device calls.
-pub fn kv_validate(
-    image: &ConversationKv,
-    st: &QsaDesc,
-    g: &ModelGeometry,
-    upto: i64,
-    index: bool,
-) -> ConvResult<()> {
+pub fn kv_validate(image: &ConversationKv, st: &QsaDesc, g: &ModelGeometry, upto: i64, index: bool) -> ConvResult<()> {
     let l = layout(st, g, upto, index)?;
     valid(st, &l, upto)?;
     if image.format != l.format
@@ -137,26 +120,18 @@ pub fn kv_restore(
     kv_validate(image, st, g, upto, index)?;
     for (buffer, pool) in image.buffers().into_iter().zip(KvPool::ALL) {
         let mut error = None;
-        let ok = buffer.visit(0, buffer.size(), |chunk, at| {
-            match mem.write(region(layer, pool, false), at, chunk) {
-                Ok(()) => true,
-                Err(message) => {
-                    error = Some(transfer_err(message));
-                    false
-                }
+        let ok = buffer.visit(0, buffer.size(), |chunk, at| match mem.write(region(layer, pool, false), at, chunk) {
+            Ok(()) => true,
+            Err(message) => {
+                error = Some(transfer_err(message));
+                false
             }
         });
         if !ok {
-            return Err(
-                error.unwrap_or_else(|| ConvError("conversation snapshot: restore failed".into()))
-            );
+            return Err(error.unwrap_or_else(|| ConvError("conversation snapshot: restore failed".into())));
         }
     }
-    let residency = |message: String| {
-        ConvError(format!(
-            "conversation snapshot residency restore: {message}"
-        ))
-    };
+    let residency = |message: String| ConvError(format!("conversation snapshot residency restore: {message}"));
     // VRAM slots still contain the outgoing conversation. Resolve must refill
     // them from the restored authoritative pools before any attention reads.
     if st.kv_mode == 1 {
@@ -164,11 +139,8 @@ pub fn kv_restore(
     }
     if st.kv_mode == 2 && upto > 0 {
         let end = (upto + PAGE_SIZE - 1) / PAGE_SIZE;
-        let format = st
-            .kv_format()
-            .ok_or_else(|| ConvError("conversation snapshot: hybrid ring".into()))?;
-        mem.restore_ring(layer, format, (end - st.n_slots).max(0), end, st.n_slots)
-            .map_err(residency)?;
+        let format = st.kv_format().ok_or_else(|| ConvError("conversation snapshot: hybrid ring".into()))?;
+        mem.restore_ring(layer, format, (end - st.n_slots).max(0), end, st.n_slots).map_err(residency)?;
     }
     Ok(())
 }
@@ -176,13 +148,7 @@ pub fn kv_restore(
 impl Verifier<'_> {
     /// Compare device bytes at `base + ..` with `expected`, chunked through a
     /// 64 KiB workspace; optionally fold them into the fingerprint.
-    pub(super) fn compare(
-        &mut self,
-        loc: StateRegion,
-        base: usize,
-        expected: &[u8],
-        include_hash: bool,
-    ) -> bool {
+    pub(super) fn compare(&mut self, loc: StateRegion, base: usize, expected: &[u8], include_hash: bool) -> bool {
         let mut offset = 0;
         while offset < expected.len() {
             let n = self.buffer.len().min(expected.len() - offset);
@@ -191,9 +157,7 @@ impl Verifier<'_> {
                 return false;
             }
             if self.buffer[..n] != expected[offset..offset + n] {
-                self.error = Some(ConvError(
-                    "conversation snapshot: restored K/V bytes differ".into(),
-                ));
+                self.error = Some(ConvError("conversation snapshot: restored K/V bytes differ".into()));
                 return false;
             }
             if include_hash {
@@ -208,8 +172,6 @@ impl Verifier<'_> {
     }
 
     pub(super) fn failure(&mut self) -> ConvError {
-        self.error
-            .take()
-            .unwrap_or_else(|| ConvError("conversation snapshot: restored K/V bytes differ".into()))
+        self.error.take().unwrap_or_else(|| ConvError("conversation snapshot: restored K/V bytes differ".into()))
     }
 }

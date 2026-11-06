@@ -1,8 +1,4 @@
-#![cfg(all(
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_pointer_width = "64"
-))]
+#![cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[path = "q6_oracle.rs"]
 mod oracle;
 use leleka_cuda_driver::{Context, DeviceBuffer, Driver, Error, Q6KProjectionShape};
@@ -23,13 +19,7 @@ fn read(b: &DeviceBuffer<'_>) -> Vec<u8> {
 }
 fn compare_output(actual: &[u8], expected: &[u8]) {
     assert_eq!(actual.len(), expected.len());
-    for (i, (a, b)) in actual
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(expected.as_chunks::<4>().0.iter())
-        .enumerate()
-    {
+    for (i, (a, b)) in actual.as_chunks::<4>().0.iter().zip(expected.as_chunks::<4>().0.iter()).enumerate() {
         let a = u32::from_le_bytes(*a);
         let b = u32::from_le_bytes(*b);
         if f32::from_bits(b).is_nan() {
@@ -39,15 +29,7 @@ fn compare_output(actual: &[u8], expected: &[u8]) {
         }
     }
 }
-fn run_case(
-    ctx: &Context<'_>,
-    root: &Path,
-    native: &Path,
-    ptx: &Path,
-    rows: usize,
-    columns: usize,
-    pattern: usize,
-) {
+fn run_case(ctx: &Context<'_>, root: &Path, native: &Path, ptx: &Path, rows: usize, columns: usize, pattern: usize) {
     let w = oracle::weights(rows, columns, pattern);
     let x = oracle::activation(columns, pattern);
     let xb = oracle::f32bytes(&x);
@@ -71,31 +53,17 @@ fn run_case(
         .unwrap();
     fs::write(root.join(format!("{stem}.stdout")), &output.stdout).unwrap();
     fs::write(root.join(format!("{stem}.stderr")), &output.stderr).unwrap();
-    assert!(
-        output.status.success(),
-        "native {stem}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert!(output.status.success(), "native {stem}: {}", String::from_utf8_lossy(&output.stderr));
     let expected = fs::read(&result).unwrap();
     let qb = columns / 32 * 36;
     assert_eq!(expected.len(), 16 + 2 * qb + rows * 4);
-    assert_eq!(
-        u32::from_le_bytes(expected[0..4].try_into().unwrap()),
-        0x36314f51
-    );
+    assert_eq!(u32::from_le_bytes(expected[0..4].try_into().unwrap()), 0x36314f51);
     assert_eq!(&expected[4..8], &(rows as u32).to_le_bytes());
     assert_eq!(&expected[8..12], &(columns as u32).to_le_bytes());
-    assert_eq!(
-        &expected[12..16],
-        &0u32.to_le_bytes(),
-        "native-math activation admission"
-    );
+    assert_eq!(&expected[12..16], &0u32.to_le_bytes(), "native-math activation admission");
     let nativeq = &expected[16..16 + qb];
     let candidateq = &expected[16 + qb..16 + 2 * qb];
-    assert_eq!(
-        candidateq, nativeq,
-        "all independently quantized Q8 bytes {stem}"
-    );
+    assert_eq!(candidateq, nativeq, "all independently quantized Q8 bytes {stem}");
     if pattern == 1 {
         for block in nativeq.as_chunks::<36>().0.iter() {
             assert_eq!(&block[..4], &[0, 0x3c, 0, 0]);
@@ -112,47 +80,27 @@ fn run_case(
     }
     if pattern == 7 {
         for word in expected[16 + 2 * qb..].as_chunks::<4>().0.iter() {
-            assert_eq!(
-                f32::from_le_bytes(*word),
-                65024.0 * (columns / 256) as f32,
-                "independent hand projection"
-            );
+            assert_eq!(f32::from_le_bytes(*word), 65024.0 * (columns / 256) as f32, "independent hand projection");
         }
     }
     if pattern == 8 {
-        for (row, word) in expected[16 + 2 * qb..]
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .enumerate()
-        {
+        for (row, word) in expected[16 + 2 * qb..].as_chunks::<4>().0.iter().enumerate() {
             assert_eq!(
                 u32::from_le_bytes(*word),
-                if row.is_multiple_of(2) {
-                    f32::INFINITY.to_bits()
-                } else {
-                    f32::NEG_INFINITY.to_bits()
-                },
+                if row.is_multiple_of(2) { f32::INFINITY.to_bits() } else { f32::NEG_INFINITY.to_bits() },
                 "independent signed infinity case"
             );
         }
     }
     if pattern == 9 {
-        assert!(
-            expected[16 + 2 * qb..]
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|word| f32::from_le_bytes(*word).is_nan())
-        );
+        assert!(expected[16 + 2 * qb..].as_chunks::<4>().0.iter().all(|word| f32::from_le_bytes(*word).is_nan()));
     }
     let dw = upload(ctx, &w);
     let dx = upload(ctx, &xb);
     let sentinel = vec![0xa5; rows * 4];
     let mut dy = upload(ctx, &sentinel);
     let charged = ctx.allocated_bytes();
-    ctx.q6_k_q8_1(&dw, &dx, &mut dy, Q6KProjectionShape { rows, columns })
-        .expect("safe resident public projection");
+    ctx.q6_k_q8_1(&dw, &dx, &mut dy, Q6KProjectionShape { rows, columns }).expect("safe resident public projection");
     let actual = read(&dy);
     compare_output(&actual, &expected[16 + 2 * qb..]);
     assert_eq!(read(&dw), w, "compressed weights immutable");
@@ -160,17 +108,14 @@ fn run_case(
     assert_eq!(ctx.allocated_bytes(), charged, "healthy temporary cleanup");
     // Repeat proves the public cache path and stable ownership, against the SAME
     // frozen native result, not a first candidate run used as a baseline.
-    ctx.q6_k_q8_1(&dw, &dx, &mut dy, Q6KProjectionShape { rows, columns })
-        .unwrap();
+    ctx.q6_k_q8_1(&dw, &dx, &mut dy, Q6KProjectionShape { rows, columns }).unwrap();
     compare_output(&read(&dy), &expected[16 + 2 * qb..]);
     fs::write(root.join(format!("{stem}.actual")), &actual).unwrap();
     dw.release().unwrap();
     dx.release().unwrap();
     dy.release().unwrap();
     assert_eq!(ctx.allocated_bytes(), 0);
-    println!(
-        "Q6_NATIVE PASS {stem} q8_bytes={qb} outputs={rows} exactbits=true repeat=true cleanup=0"
-    );
+    println!("Q6_NATIVE PASS {stem} q8_bytes={qb} outputs={rows} exactbits=true repeat=true cleanup=0");
 }
 #[test]
 #[ignore = "requires installed NVIDIA GPU, pinned independent native fixture and explicit private evidence root"]
@@ -199,9 +144,7 @@ fn installed_driver_q6_native_parity() {
         run_case(&ctx, &root, &native, &ptx, 3, 512, pattern);
     }
     ctx.close().unwrap();
-    println!(
-        "Q6_PARITY_SUMMARY cases=36 public_launches=72 q8_exact=true outputs_exact=true context_close=ok"
-    );
+    println!("Q6_PARITY_SUMMARY cases=36 public_launches=72 q8_exact=true outputs_exact=true context_close=ok");
 }
 #[test]
 #[ignore = "requires installed NVIDIA driver, explicit opt-in"]
@@ -233,15 +176,7 @@ fn installed_driver_q6_numeric_refusals() {
         let dx = upload(&ctx, &xb);
         let charged = ctx.allocated_bytes();
         assert_eq!(
-            ctx.q6_k_q8_1(
-                &dw,
-                &dx,
-                &mut dy,
-                Q6KProjectionShape {
-                    rows: 1,
-                    columns: 256
-                }
-            ),
+            ctx.q6_k_q8_1(&dw, &dx, &mut dy, Q6KProjectionShape { rows: 1, columns: 256 }),
             Err(Error::InvalidQ8Activation),
             "{name}"
         );
@@ -279,10 +214,7 @@ fn installed_driver_q6_real_tensor_component() {
     assert_eq!(&data[8..12], &(n as u32).to_le_bytes());
     // Synthetic activation must equal our independent deterministic input,
     // rather than a captured request or an arbitrary external fixture.
-    assert_eq!(
-        &data[12 + wb..],
-        oracle::f32bytes(&oracle::activation(n, 0))
-    );
+    assert_eq!(&data[12 + wb..], oracle::f32bytes(&oracle::activation(n, 0)));
     let result = root.join("real-qwen-q6.native");
     let out = Command::new("timeout")
         .args(["--signal=TERM", "--kill-after=5", "30"])
@@ -294,20 +226,12 @@ fn installed_driver_q6_real_tensor_component() {
         .unwrap();
     fs::write(root.join("real-qwen-q6.stdout"), &out.stdout).unwrap();
     fs::write(root.join("real-qwen-q6.stderr"), &out.stderr).unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let expected = fs::read(result).unwrap();
     assert_eq!(expected.len(), 16 + 2 * qb + m * 4);
     assert_eq!(&expected[..4], &0x36314f51u32.to_le_bytes());
     assert_eq!(&expected[12..16], &0u32.to_le_bytes());
-    assert_eq!(
-        &expected[16..16 + qb],
-        &expected[16 + qb..16 + 2 * qb],
-        "separate fresh Q8 bytes"
-    );
+    assert_eq!(&expected[16..16 + qb], &expected[16 + qb..16 + 2 * qb], "separate fresh Q8 bytes");
     let driver = Driver::load().unwrap();
     let device = driver.device(0).unwrap();
     let ctx = device.create_context(32 << 20).unwrap();
@@ -316,16 +240,7 @@ fn installed_driver_q6_real_tensor_component() {
     let mut y = upload(&ctx, &vec![0xa5; m * 4]);
     let resident = ctx.allocated_bytes();
     for _ in 0..2 {
-        ctx.q6_k_q8_1(
-            &w,
-            &x,
-            &mut y,
-            Q6KProjectionShape {
-                rows: m,
-                columns: n,
-            },
-        )
-        .unwrap();
+        ctx.q6_k_q8_1(&w, &x, &mut y, Q6KProjectionShape { rows: m, columns: n }).unwrap();
         compare_output(&read(&y), &expected[16 + 2 * qb..]);
         assert_eq!(ctx.allocated_bytes(), resident);
     }

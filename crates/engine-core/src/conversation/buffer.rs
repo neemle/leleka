@@ -59,8 +59,7 @@ impl ConversationBuffer {
 
     /// Allocated bytes: directory capacity plus every segment's capacity.
     pub fn bytes(&self) -> usize {
-        self.segments.capacity() * SEGMENT_STRUCT_BYTES
-            + self.segments.iter().map(Vec::capacity).sum::<usize>()
+        self.segments.capacity() * SEGMENT_STRUCT_BYTES + self.segments.iter().map(Vec::capacity).sum::<usize>()
     }
 
     /// Peak allocation while growing to `n` bytes, including the old directory
@@ -71,10 +70,7 @@ impl ConversationBuffer {
         if n <= self.size {
             return total;
         }
-        let spare = self
-            .segments
-            .last()
-            .map_or(0, |segment| segment.capacity() - segment.len());
+        let spare = self.segments.last().map_or(0, |segment| segment.capacity() - segment.len());
         let extra = n - self.size - (n - self.size).min(spare);
         let full = extra / SEGMENT_BYTES;
         let tail = extra % SEGMENT_BYTES;
@@ -82,11 +78,7 @@ impl ConversationBuffer {
             return usize::MAX;
         }
         if tail != 0 {
-            let previous = if full != 0 {
-                SEGMENT_BYTES
-            } else {
-                self.segments.last().map_or(0, Vec::capacity)
-            };
+            let previous = if full != 0 { SEGMENT_BYTES } else { self.segments.last().map_or(0, Vec::capacity) };
             if !add(&mut total, segment_capacity(tail, previous, self.size != 0)) {
                 return usize::MAX;
             }
@@ -96,8 +88,7 @@ impl ConversationBuffer {
             return usize::MAX;
         }
         if count > self.segments.capacity()
-            && (count > usize::MAX / SEGMENT_STRUCT_BYTES
-                || !add(&mut total, count * SEGMENT_STRUCT_BYTES))
+            && (count > usize::MAX / SEGMENT_STRUCT_BYTES || !add(&mut total, count * SEGMENT_STRUCT_BYTES))
         {
             return usize::MAX;
         }
@@ -109,14 +100,10 @@ impl ConversationBuffer {
     pub fn resize(&mut self, n: usize, value: u8) -> Result<(), TryReserveError> {
         if n > self.size {
             let growing = self.size != 0;
-            let spare = self
-                .segments
-                .last()
-                .map_or(0, |segment| segment.capacity() - segment.len());
+            let spare = self.segments.last().map_or(0, |segment| segment.capacity() - segment.len());
             let extend = (n - self.size).min(spare);
             let extra = n - self.size - extend;
-            let directory =
-                extra / SEGMENT_BYTES + usize::from(!extra.is_multiple_of(SEGMENT_BYTES));
+            let directory = extra / SEGMENT_BYTES + usize::from(!extra.is_multiple_of(SEGMENT_BYTES));
             self.segments.try_reserve_exact(directory)?;
             if extend != 0 {
                 let back = self.segments.last_mut().expect("spare implies a segment");
@@ -161,12 +148,7 @@ impl ConversationBuffer {
     /// `f(chunk, absolute_offset)` over `[offset, offset + count)`; `false`
     /// aborts a transfer immediately. Out-of-range requests return `false`
     /// without calling `f`.
-    pub fn visit(
-        &self,
-        offset: usize,
-        count: usize,
-        mut f: impl FnMut(&[u8], usize) -> bool,
-    ) -> bool {
+    pub fn visit(&self, offset: usize, count: usize, mut f: impl FnMut(&[u8], usize) -> bool) -> bool {
         if offset > self.size || count > self.size - offset {
             return false;
         }
@@ -190,12 +172,7 @@ impl ConversationBuffer {
     }
 
     /// Mutable twin of [`visit`](Self::visit).
-    pub fn visit_mut(
-        &mut self,
-        offset: usize,
-        count: usize,
-        mut f: impl FnMut(&mut [u8], usize) -> bool,
-    ) -> bool {
+    pub fn visit_mut(&mut self, offset: usize, count: usize, mut f: impl FnMut(&mut [u8], usize) -> bool) -> bool {
         if offset > self.size || count > self.size - offset {
             return false;
         }
@@ -279,46 +256,23 @@ mod tests {
         let first = SEGMENT_BYTES + 17;
         let peak = bytes.allocation_peak(first);
         bytes.resize(first, 7).unwrap();
-        assert!(
-            bytes.bytes() <= peak,
-            "segmented payload and directory fit admitted bytes"
-        );
+        assert!(bytes.bytes() <= peak, "segmented payload and directory fit admitted bytes");
         let original = bytes.first_address();
         let grown_peak = bytes.allocation_peak(first + 99);
         bytes.resize(first + 99, 9).unwrap();
-        assert_eq!(
-            bytes.first_address(),
-            original,
-            "appending preserves existing payload addresses"
-        );
-        assert!(
-            bytes.bytes() <= grown_peak,
-            "growth including transient directory fits admission"
-        );
+        assert_eq!(bytes.first_address(), original, "appending preserves existing payload addresses");
+        assert!(bytes.bytes() <= grown_peak, "growth including transient directory fits admission");
         let mut tail = vec![0u8; 116];
-        assert!(
-            bytes.read(&mut tail, SEGMENT_BYTES),
-            "read spans segment boundaries"
-        );
+        assert!(bytes.read(&mut tail, SEGMENT_BYTES), "read spans segment boundaries");
         assert!(tail[..17].iter().all(|&v| v == 7) && tail[17..].iter().all(|&v| v == 9));
         let copy = bytes.clone();
         bytes.resize(SEGMENT_BYTES + 10, 0).unwrap();
         bytes.resize(first, 7).unwrap();
         bytes.resize(first + 99, 9).unwrap();
-        assert_eq!(
-            bytes, copy,
-            "equality ignores differing segmentation after rewind and regrowth"
-        );
+        assert_eq!(bytes, copy, "equality ignores differing segmentation after rewind and regrowth");
         let mut two = [0u8; 2];
-        assert!(
-            !bytes.read(&mut two, bytes.size() - 1),
-            "range check rejects a truncated payload"
-        );
-        assert_eq!(
-            bytes.allocation_peak(usize::MAX),
-            usize::MAX,
-            "allocation estimate rejects overflow"
-        );
+        assert!(!bytes.read(&mut two, bytes.size() - 1), "range check rejects a truncated payload");
+        assert_eq!(bytes.allocation_peak(usize::MAX), usize::MAX, "allocation estimate rejects overflow");
     }
 
     #[test]
@@ -327,20 +281,14 @@ mod tests {
         for n in 1..=4096usize {
             let peak = bytes.allocation_peak(n * 17);
             bytes.resize(n * 17, 7).unwrap();
-            assert!(
-                bytes.bytes() <= peak,
-                "small append stays within the predicted allocation peak"
-            );
+            assert!(bytes.bytes() <= peak, "small append stays within the predicted allocation peak");
         }
         let mut segments = 0;
         bytes.visit(0, bytes.size(), |_, _| {
             segments += 1;
             true
         });
-        assert!(
-            segments <= 4,
-            "thousands of small turns do not create thousands of restore transfers"
-        );
+        assert!(segments <= 4, "thousands of small turns do not create thousands of restore transfers");
     }
 
     #[test]
@@ -357,10 +305,7 @@ mod tests {
         big.pop_back().unwrap();
         assert_eq!(big.size(), SEGMENT_BYTES - 1);
         big.resize(0, 0).unwrap();
-        assert_eq!(
-            (big.segment_count(), big.size(), big.bytes()),
-            (0, 0, big.segments.capacity() * 24)
-        );
+        assert_eq!((big.segment_count(), big.size(), big.bytes()), (0, 0, big.segments.capacity() * 24));
         assert!(ConversationBuffer::new().pop_back().is_ok());
     }
 

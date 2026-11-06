@@ -7,12 +7,12 @@ use super::moe_weight_cache::{CachedMoeMatrix, MoeWeightCache};
 use super::session::QwenStepTxn;
 use crate::model_binding::kar_expert_source::{KarExpertSource, KarSourceError};
 use crate::model_binding::qwen4exp_input::{
-    BindingIdentity, GrRole, InputBindingError, ModelBinding, MoeExpertBlock, MoeExpertSelection,
-    MoeExpertWeights, MoeMatrixKind, MoeMatrixRole,
+    BindingIdentity, GrRole, InputBindingError, ModelBinding, MoeExpertBlock, MoeExpertSelection, MoeExpertWeights,
+    MoeMatrixKind, MoeMatrixRole,
 };
 use leleka_cuda_driver::{
-    Context, DenseFormat, DeviceBuffer, Error as DriverError, ProjectionKind, ProjectionSpec,
-    Q5KProjectionShape, Q6KProjectionShape, RoutedFormat, RoutedGateUpQ8,
+    Context, DenseFormat, DeviceBuffer, Error as DriverError, ProjectionKind, ProjectionSpec, Q5KProjectionShape,
+    Q6KProjectionShape, RoutedFormat, RoutedGateUpQ8,
 };
 use std::{cell::Cell, rc::Rc};
 #[path = "moe_down.rs"]
@@ -70,26 +70,26 @@ use impl_expertready::execute_cuda_kar;
 use impl_expertready::kar_error;
 mod finish_with_parts_fn;
 #[allow(unused_imports)]
-use finish_with_parts_fn::finish_with_parts;
-#[allow(unused_imports)]
 use finish_with_parts_fn::execute_cuda_cached;
+#[allow(unused_imports)]
+use finish_with_parts_fn::finish_with_parts;
 mod cached_mlp_down_fn;
 #[allow(unused_imports)]
-use cached_mlp_down_fn::cached_mlp_down;
-#[allow(unused_imports)]
 use cached_mlp_down_fn::cached_gate_up_scoped;
+#[allow(unused_imports)]
+use cached_mlp_down_fn::cached_mlp_down;
 mod expert_mlp_fn;
 #[allow(unused_imports)]
 use expert_mlp_fn::expert_mlp;
 #[allow(unused_imports)]
+use expert_mlp_fn::finish_cached_mlp;
+#[allow(unused_imports)]
 use expert_mlp_fn::project_cached_gate_up;
 #[allow(unused_imports)]
 use expert_mlp_fn::project_retained_gate_up;
-#[allow(unused_imports)]
-use expert_mlp_fn::finish_cached_mlp;
 mod project_matrix_fn;
 #[allow(unused_imports)]
-use project_matrix_fn::project_matrix;
+use project_matrix_fn::admit_budget;
 #[cfg(test)]
 #[allow(unused_imports)]
 use project_matrix_fn::collect_rows;
@@ -98,23 +98,23 @@ use project_matrix_fn::dual_format_kind;
 #[allow(unused_imports)]
 use project_matrix_fn::dual_routed_format;
 #[allow(unused_imports)]
-use project_matrix_fn::launch_cached_projection;
-#[allow(unused_imports)]
 use project_matrix_fn::launch_cached_prepared;
+#[allow(unused_imports)]
+use project_matrix_fn::launch_cached_projection;
 #[allow(unused_imports)]
 use project_matrix_fn::launch_projection;
 #[allow(unused_imports)]
-use project_matrix_fn::admit_budget;
+use project_matrix_fn::project_matrix;
 mod validate_values_fn;
 #[allow(unused_imports)]
-use validate_values_fn::validate_values;
+use validate_values_fn::binding_error;
+#[allow(unused_imports)]
+use validate_values_fn::download_f32;
+#[allow(unused_imports)]
+use validate_values_fn::driver_error;
 #[allow(unused_imports)]
 use validate_values_fn::upload_bytes;
 #[allow(unused_imports)]
 use validate_values_fn::upload_f32;
 #[allow(unused_imports)]
-use validate_values_fn::download_f32;
-#[allow(unused_imports)]
-use validate_values_fn::binding_error;
-#[allow(unused_imports)]
-use validate_values_fn::driver_error;
+use validate_values_fn::validate_values;

@@ -43,32 +43,32 @@ ptx_asset!(DEVICE_POISON_PTX, "device_poison.ptx");
 pub const PINS: [PtxPin; 3] = [
     PtxPin {
         source_sha256: [
-            92, 183, 59, 88, 146, 201, 66, 56, 174, 58, 68, 112, 170, 113, 88, 85, 80, 193, 82, 105,
-            131, 234, 11, 86, 85, 40, 31, 41, 79, 53, 71, 52,
+            92, 183, 59, 88, 146, 201, 66, 56, 174, 58, 68, 112, 170, 113, 88, 85, 80, 193, 82, 105, 131, 234, 11, 86,
+            85, 40, 31, 41, 79, 53, 71, 52,
         ],
         ptx_sha256: [
-            190, 53, 62, 97, 154, 21, 165, 102, 229, 123, 174, 18, 160, 191, 48, 204, 23, 18, 162,
-            129, 188, 230, 146, 143, 59, 183, 108, 20, 229, 17, 75, 186,
+            190, 53, 62, 97, 154, 21, 165, 102, 229, 123, 174, 18, 160, 191, 48, 204, 23, 18, 162, 129, 188, 230, 146,
+            143, 59, 183, 108, 20, 229, 17, 75, 186,
         ],
     },
     PtxPin {
         source_sha256: [
-            9, 34, 187, 150, 202, 59, 47, 17, 16, 80, 154, 218, 178, 66, 207, 118, 250, 31, 145, 12,
-            222, 133, 157, 30, 78, 65, 80, 198, 7, 181, 25, 82,
+            9, 34, 187, 150, 202, 59, 47, 17, 16, 80, 154, 218, 178, 66, 207, 118, 250, 31, 145, 12, 222, 133, 157, 30,
+            78, 65, 80, 198, 7, 181, 25, 82,
         ],
         ptx_sha256: [
-            58, 180, 209, 42, 94, 151, 196, 226, 244, 96, 44, 108, 135, 35, 114, 197, 192, 104, 93,
-            140, 241, 162, 2, 96, 175, 110, 15, 82, 5, 172, 118, 213,
+            58, 180, 209, 42, 94, 151, 196, 226, 244, 96, 44, 108, 135, 35, 114, 197, 192, 104, 93, 140, 241, 162, 2,
+            96, 175, 110, 15, 82, 5, 172, 118, 213,
         ],
     },
     PtxPin {
         source_sha256: [
-            107, 44, 169, 146, 172, 57, 213, 182, 177, 130, 10, 116, 74, 216, 188, 160, 63, 100, 38,
-            48, 43, 193, 120, 192, 211, 8, 158, 79, 118, 123, 97, 14,
+            107, 44, 169, 146, 172, 57, 213, 182, 177, 130, 10, 116, 74, 216, 188, 160, 63, 100, 38, 48, 43, 193, 120,
+            192, 211, 8, 158, 79, 118, 123, 97, 14,
         ],
         ptx_sha256: [
-            88, 123, 9, 122, 32, 26, 103, 48, 232, 254, 85, 67, 41, 25, 135, 187, 248, 7, 218, 114,
-            218, 18, 184, 224, 161, 105, 249, 229, 232, 246, 166, 88,
+            88, 123, 9, 122, 32, 26, 103, 48, 232, 254, 85, 67, 41, 25, 135, 187, 248, 7, 218, 114, 218, 18, 184, 224,
+            161, 105, 249, 229, 232, 246, 166, 88,
         ],
     },
 ];
@@ -103,74 +103,23 @@ const S2_TPR: &[Arg] = &[P, P, P, P, L, L, I];
 
 /// Order is `Kernel::ALL_ENTRIES`.
 pub static S_GEMV_ENTRIES: [Entry; 17] = [
-    Entry {
-        name: c"leleka_s_gemv_2",
-        args: S_FP16,
-    },
-    Entry {
-        name: c"leleka_s_gemv_4",
-        args: S_FP16,
-    },
-    Entry {
-        name: c"leleka_s_gemv_8",
-        args: S_FP16,
-    },
-    Entry {
-        name: c"leleka_s_gemv_split_2",
-        args: S_SPLIT,
-    },
-    Entry {
-        name: c"leleka_s_gemv_split_4",
-        args: S_SPLIT,
-    },
-    Entry {
-        name: c"leleka_s_gemv_split_8",
-        args: S_SPLIT,
-    },
-    Entry {
-        name: c"leleka_s_gemv_q8k_4",
-        args: S_FP16,
-    },
-    Entry {
-        name: c"leleka_s_gemv_q8k_8",
-        args: S_FP16,
-    },
-    Entry {
-        name: c"leleka_s_gemv_q8k_split_4",
-        args: S_Q8,
-    },
-    Entry {
-        name: c"leleka_s_gemv_q8k_split_8",
-        args: S_Q8,
-    },
-    Entry {
-        name: c"leleka_s_gemv_q8_0_split_4",
-        args: S_Q8,
-    },
-    Entry {
-        name: c"leleka_s_gemv_q8_0_split_8",
-        args: S_Q8,
-    },
-    Entry {
-        name: c"leleka_s2_gemv",
-        args: S2_PLAIN,
-    },
-    Entry {
-        name: c"leleka_s2_gemv_quads",
-        args: S2_TPR,
-    },
-    Entry {
-        name: c"leleka_s2_gemv_q8",
-        args: S2_TPR,
-    },
-    Entry {
-        name: c"leleka_s2_gemv_fast_staged",
-        args: S2_TPR,
-    },
-    Entry {
-        name: c"leleka_s2_gemv_fast_unstaged",
-        args: S2_TPR,
-    },
+    Entry { name: c"leleka_s_gemv_2", args: S_FP16 },
+    Entry { name: c"leleka_s_gemv_4", args: S_FP16 },
+    Entry { name: c"leleka_s_gemv_8", args: S_FP16 },
+    Entry { name: c"leleka_s_gemv_split_2", args: S_SPLIT },
+    Entry { name: c"leleka_s_gemv_split_4", args: S_SPLIT },
+    Entry { name: c"leleka_s_gemv_split_8", args: S_SPLIT },
+    Entry { name: c"leleka_s_gemv_q8k_4", args: S_FP16 },
+    Entry { name: c"leleka_s_gemv_q8k_8", args: S_FP16 },
+    Entry { name: c"leleka_s_gemv_q8k_split_4", args: S_Q8 },
+    Entry { name: c"leleka_s_gemv_q8k_split_8", args: S_Q8 },
+    Entry { name: c"leleka_s_gemv_q8_0_split_4", args: S_Q8 },
+    Entry { name: c"leleka_s_gemv_q8_0_split_8", args: S_Q8 },
+    Entry { name: c"leleka_s2_gemv", args: S2_PLAIN },
+    Entry { name: c"leleka_s2_gemv_quads", args: S2_TPR },
+    Entry { name: c"leleka_s2_gemv_q8", args: S2_TPR },
+    Entry { name: c"leleka_s2_gemv_fast_staged", args: S2_TPR },
+    Entry { name: c"leleka_s2_gemv_fast_unstaged", args: S2_TPR },
 ];
 
 pub const POISON_F32: usize = 0;
@@ -235,21 +184,21 @@ mod tests;
 
 mod impl_program;
 #[allow(unused_imports)]
-pub use impl_program::admit_ptx;
-#[allow(unused_imports)]
 pub use impl_program::admit;
 #[allow(unused_imports)]
-pub use impl_program::s_gemv_entry_index;
+pub use impl_program::admit_ptx;
 #[allow(unused_imports)]
 pub use impl_program::conforms;
 #[allow(unused_imports)]
-pub use impl_program::flash_slots;
-#[allow(unused_imports)]
 pub use impl_program::flash_bytes;
+#[allow(unused_imports)]
+pub use impl_program::flash_slots;
 #[allow(unused_imports)]
 pub use impl_program::poison_slots;
 #[allow(unused_imports)]
 use impl_program::s_activation_bytes;
+#[allow(unused_imports)]
+pub use impl_program::s_gemv_entry_index;
 #[allow(unused_imports)]
 pub use impl_program::s_operand_bytes;
 mod s_gemv_slots_fn;

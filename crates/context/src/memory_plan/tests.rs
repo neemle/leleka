@@ -5,10 +5,7 @@ use super::*;
 #[test]
 fn real_geometry_constants() {
     let g = Geometry::default();
-    assert_eq!(
-        state_bytes(&g).unwrap(),
-        36 * (128 * 48 * 128 * 4 + 3 * 10240 * 4)
-    );
+    assert_eq!(state_bytes(&g).unwrap(), 36 * (128 * 48 * 128 * 4 + 3 * 10240 * 4));
     assert_eq!(state_bytes(&g).unwrap(), 117_669_888);
     // 12 layers x (1056 + 32)
     assert_eq!(kv_bytes_per_token_int8(&g).unwrap(), 13_056);
@@ -26,19 +23,8 @@ fn per_cell_bytes_on_real_shapes() {
 
 #[test]
 fn int8_generic_equals_literal() {
-    for g in [
-        Geometry::default(),
-        Geometry {
-            n_kv_heads: 4,
-            head_dim: 128,
-            n_qsa_layers: 9,
-            ..Geometry::default()
-        },
-    ] {
-        assert_eq!(
-            kv_bytes_per_token(&g, KvFormat::Int8).unwrap(),
-            kv_bytes_per_token_int8(&g).unwrap()
-        );
+    for g in [Geometry::default(), Geometry { n_kv_heads: 4, head_dim: 128, n_qsa_layers: 9, ..Geometry::default() }] {
+        assert_eq!(kv_bytes_per_token(&g, KvFormat::Int8).unwrap(), kv_bytes_per_token_int8(&g).unwrap());
     }
 }
 
@@ -47,10 +33,7 @@ fn pool_derivation_quirks() {
     let c = Costs::default();
     assert_eq!(cli_pool(12_000_000_000, &c).unwrap(), 12_000_000_000);
     // derived 0 becomes the default pool
-    let heavy = Costs {
-        dense_bytes: 13_000_000_000,
-        ..c
-    };
+    let heavy = Costs { dense_bytes: 13_000_000_000, ..c };
     assert_eq!(cli_pool(12_000_000_000, &heavy).unwrap(), vram_pool_bytes());
     assert_eq!(cli_pool(0, &c).unwrap(), vram_pool_bytes());
 }
@@ -67,28 +50,19 @@ fn does_not_close_messages() {
     // exactly full pool: zero cache slots
     let exact = 13_056 * 1000;
     let e = make_plan(1000, &g, &c, exact).unwrap_err();
-    assert_eq!(
-        e.to_string(),
-        "no room for even one expert cache slot at max-context 1000"
-    );
+    assert_eq!(e.to_string(), "no room for even one expert cache slot at max-context 1000");
 }
 
 #[test]
 fn overflow_is_reported_not_wrapped() {
     let g = Geometry::default();
-    assert_eq!(
-        make_plan(u64::MAX, &g, &Costs::default(), 1),
-        Err(PlanError::Overflow)
-    );
+    assert_eq!(make_plan(u64::MAX, &g, &Costs::default(), 1), Err(PlanError::Overflow));
 }
 
 #[test]
 fn q4_makes_both_charter_profiles_close_where_int8_does_not() {
     let g = Geometry::default();
-    let c = Costs {
-        state_bytes: state_bytes(&g).unwrap(),
-        ..Costs::default()
-    };
+    let c = Costs { state_bytes: state_bytes(&g).unwrap(), ..Costs::default() };
     let pool = 5_943_000_000;
     assert!(make_plan_with_format(524_288, &g, KvFormat::Int8, &c, pool).is_err());
     assert!(make_plan_with_format(524_288, &g, KvFormat::Q4_0, &c, pool).is_ok());

@@ -148,16 +148,25 @@ mod tests {
     use crate::host::FakeProc;
 
     fn proc(rss_kib: u64, pin_kib: u64, avail_kib: u64, shmem_kib: u64) -> FakeProc {
-        FakeProc::default()
-            .with("/proc/self/status", &format!("VmRSS: {rss_kib} kB\nVmPin: {pin_kib} kB\n"))
-            .with("/proc/meminfo", &format!("MemTotal: 100000000 kB\nMemAvailable: {avail_kib} kB\nShmem: {shmem_kib} kB\n"))
+        FakeProc::default().with("/proc/self/status", &format!("VmRSS: {rss_kib} kB\nVmPin: {pin_kib} kB\n")).with(
+            "/proc/meminfo",
+            &format!("MemTotal: 100000000 kB\nMemAvailable: {avail_kib} kB\nShmem: {shmem_kib} kB\n"),
+        )
     }
 
     #[test]
     fn a_stage_records_signed_deltas_of_host_and_device() {
         let led = Ledger::new();
-        let open = led.begin("expert bank", &proc(1000, 0, 90_000_000, 5000), Some(DeviceSample { accounted: 100, free: 1000, total: 2000 }));
-        let stage = led.end(open, &proc(51_000, 50_000, 40_000_000, 5000), Some(DeviceSample { accounted: 300, free: 700, total: 2000 }));
+        let open = led.begin(
+            "expert bank",
+            &proc(1000, 0, 90_000_000, 5000),
+            Some(DeviceSample { accounted: 100, free: 1000, total: 2000 }),
+        );
+        let stage = led.end(
+            open,
+            &proc(51_000, 50_000, 40_000_000, 5000),
+            Some(DeviceSample { accounted: 300, free: 700, total: 2000 }),
+        );
         assert_eq!(stage.rss, 50_000 * 1024);
         assert_eq!(stage.pinned, 50_000 * 1024);
         assert_eq!(stage.available, -50_000_000 * 1024);

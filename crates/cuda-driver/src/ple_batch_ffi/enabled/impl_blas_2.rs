@@ -8,19 +8,12 @@ impl Blas {
         let mut result = Ok(());
         if let Some(h) = self.handle.take() {
             // SAFETY: actual handle after drain or constructor partial admission.
-            result = check("cublasDestroy_v2", unsafe {
-                (self.destroy)(h as *mut c_void)
-            });
+            result = check("cublasDestroy_v2", unsafe { (self.destroy)(h as *mut c_void) });
         }
         if let Some(s) = self.stream.take() {
             crate::compute_drain::unregister(s);
             // SAFETY: actual created stream, no undisclosed outstanding commands.
-            result = combine(
-                result,
-                check("cuStreamDestroy_v2", unsafe {
-                    (self.stream_destroy)(s as *mut c_void)
-                }),
-            );
+            result = combine(result, check("cuStreamDestroy_v2", unsafe { (self.stream_destroy)(s as *mut c_void) }));
         }
         if result.is_err() {
             // Unknown vendor cleanup retains its callable libraries.
@@ -54,24 +47,17 @@ impl KernelModule {
             module: None,
             functions: Vec::new(),
         };
-        owner
-            .functions
-            .try_reserve_exact(entries.len())
-            .map_err(|_| Error::HostAllocation)?;
+        owner.functions.try_reserve_exact(entries.len()).map_err(|_| Error::HostAllocation)?;
         let result = (|| {
             let mut m = std::ptr::null_mut(); // SAFETY: actual immutable pinned NUL PTX.
-            check("cuModuleLoadData", unsafe {
-                load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast())
-            })?;
+            check("cuModuleLoadData", unsafe { load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
             if m.is_null() {
                 return Err(Error::InvalidDriverValue("cuModuleLoadData"));
             }
             owner.module = Some(m as usize);
             for entry in entries {
                 let mut f = std::ptr::null_mut(); // SAFETY: real module, static declared symbol.
-                check("cuModuleGetFunction", unsafe {
-                    function(&mut f, m, entry.as_ptr())
-                })?;
+                check("cuModuleGetFunction", unsafe { function(&mut f, m, entry.as_ptr()) })?;
                 if f.is_null() {
                     return Err(Error::InvalidDriverValue("cuModuleGetFunction"));
                 }
@@ -95,17 +81,11 @@ impl KernelModule {
         if grid == 0 || !matches!(block, 128 | 256 | 512 | 1024) || stream == 0 {
             return Err(Error::InvalidQwenShape);
         }
-        let function = *self
-            .functions
-            .get(index)
-            .ok_or(Error::UnsupportedQwenOperation)?;
+        let function = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
         args.pointers.clear();
-        args.pointers
-            .try_reserve_exact(args.values.len())
-            .map_err(|_| Error::HostAllocation)?;
+        args.pointers.try_reserve_exact(args.values.len()).map_err(|_| Error::HostAllocation)?;
         args.addresses.clear();
-        args.addresses.try_reserve_exact(args.values.len())
-            .map_err(|_| Error::HostAllocation)?;
+        args.addresses.try_reserve_exact(args.values.len()).map_err(|_| Error::HostAllocation)?;
         args.addresses.resize(args.values.len(), 0);
         for (index, arg) in args.values.iter_mut().enumerate() {
             args.pointers.push(match arg {
@@ -114,7 +94,7 @@ impl KernelModule {
                     // the unspecified Rust representation of BufferHandle.
                     args.addresses[index] = x.qwen_address();
                     (&mut args.addresses[index] as *mut u64).cast()
-                },
+                }
                 BatchArg::NullAddress => (&mut args.null as *mut u64).cast(),
                 BatchArg::I32(x) => (x as *mut i32).cast(),
                 BatchArg::I64(x) => (x as *mut i64).cast(),
@@ -154,7 +134,14 @@ impl KernelModule {
         stream: usize,
         args: &mut KernelArguments,
     ) -> Result<()> {
-        if grid[0] == 0 || grid[1] == 0 || block == 0 || block > 1024 || cluster_x == 0 || grid[0] % cluster_x != 0 || stream == 0 {
+        if grid[0] == 0
+            || grid[1] == 0
+            || block == 0
+            || block > 1024
+            || cluster_x == 0
+            || grid[0] % cluster_x != 0
+            || stream == 0
+        {
             return Err(Error::InvalidQwenShape);
         }
         let function = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;

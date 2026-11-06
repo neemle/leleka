@@ -3,8 +3,7 @@
 //! current row and coverage independently. No caller bytes or raw alias API.
 use crate::{Context, DeviceBuffer, Error, Result, api, combine};
 use leleka_model_format::qwen4exp::{
-    LayerRole, ResidentExpertBankLease, ResidentExpertBankMember, ResidentExpertBankSpan,
-    TensorRole,
+    LayerRole, ResidentExpertBankLease, ResidentExpertBankMember, ResidentExpertBankSpan, TensorRole,
 };
 use std::{mem::size_of, rc::Rc};
 const BANKS: usize = 144;
@@ -84,7 +83,7 @@ mod locked_tests {
 mod impl_context;
 #[allow(unused_imports)]
 pub(crate) use impl_context::aligned_copy_enabled;
-mod impl_mappedexpertbank;
 mod impl_drop_for_mappedexpertbank;
+mod impl_mappedexpertbank;
 #[allow(unused_imports)]
 use impl_drop_for_mappedexpertbank::range_covered;

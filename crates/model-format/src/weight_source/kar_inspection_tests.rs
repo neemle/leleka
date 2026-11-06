@@ -8,14 +8,7 @@ use std::fs::File;
 
 /// In range, at the end, past the end, and an offset that overflows.
 fn cases(end: u64) -> [(u64, usize); 6] {
-    [
-        (0, 64),
-        (100, 1),
-        (end - 8, 8),
-        (end - 4, 8),
-        (end, 1),
-        (u64::MAX, 2),
-    ]
+    [(0, 64), (100, 1), (end - 8, 8), (end - 4, 8), (end, 1), (u64::MAX, 2)]
 }
 
 #[test]

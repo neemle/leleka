@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub fn geometry(kind: u32) -> (u64, u64) {
     let &(_, elements, bytes) = FORMATS.iter().find(|x| x.0 == kind).unwrap();
     (elements, bytes)
@@ -29,13 +28,7 @@ pub fn logical_indexes() -> [TensorIndex; 2] {
                 1
             }
         });
-        tensors.push(TensorInfo {
-            name,
-            dimensions: dims.to_vec(),
-            kind,
-            offset: 0,
-            bytes: byte_len(kind, dims),
-        });
+        tensors.push(TensorInfo { name, dimensions: dims.to_vec(), kind, offset: 0, bytes: byte_len(kind, dims) });
     };
     for (name, dims) in [
         ("token_embd.weight", vec![2560, 248320]),
@@ -44,11 +37,7 @@ pub fn logical_indexes() -> [TensorIndex; 2] {
         ("output_hc_norm.weight", vec![10240]),
         ("output_hc_up.weight", vec![320, 10240]),
     ] {
-        add(
-            name.to_owned(),
-            &dims,
-            if dims.len() == 1 { Some(0) } else { None },
-        );
+        add(name.to_owned(), &dims, if dims.len() == 1 { Some(0) } else { None });
     }
     for layer in 0..48 {
         for (name, dims, required) in [
@@ -129,10 +118,7 @@ pub fn logical_indexes() -> [TensorIndex; 2] {
         offset: 0,
         bytes: 28_800_138_240,
     };
-    [
-        index(0, tensors, 4096, 54_817_524_224),
-        index(1, vec![table], 192, 28_800_138_432),
-    ]
+    [index(0, tensors, 4096, 54_817_524_224), index(1, vec![table], 192, 28_800_138_432)]
 }
 
 pub fn index(shard: u64, tensors: Vec<TensorInfo>, data_start: u64, file_size: u64) -> TensorIndex {
@@ -144,11 +130,7 @@ pub fn index(shard: u64, tensors: Vec<TensorInfo>, data_start: u64, file_size: u
         summary: Summary {
             tensors: tensors.len() as u64,
             metadata: 0,
-            architecture: if shard == 0 {
-                Some("qwen4exp".to_owned())
-            } else {
-                None
-            },
+            architecture: if shard == 0 { Some("qwen4exp".to_owned()) } else { None },
             split_no: Some(shard),
             split_count: Some(2),
             split_tensors_count: Some(1224),

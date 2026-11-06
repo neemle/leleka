@@ -39,8 +39,7 @@ pub(super) fn observe_readout(values: &[f32]) -> Result<()> {
         }
         validate_values(values, VALUES)?;
         let mut copy = Vec::new();
-        copy.try_reserve_exact(VALUES)
-            .map_err(|_| Error::InputAllocation)?;
+        copy.try_reserve_exact(VALUES).map_err(|_| Error::InputAllocation)?;
         copy.extend_from_slice(values);
         rows.push(copy.into_boxed_slice());
         Ok(())
@@ -50,8 +49,7 @@ struct Observation;
 impl Observation {
     fn begin(old: bool) -> Result<Self> {
         let mut rows = Vec::new();
-        rows.try_reserve_exact(3)
-            .map_err(|_| Error::InputAllocation)?;
+        rows.try_reserve_exact(3).map_err(|_| Error::InputAllocation)?;
         READOUTS.with(|slot| -> Result<()> {
             if slot.borrow().is_some() {
                 return Err(Error::IdentityMismatch);
@@ -96,10 +94,7 @@ impl FourBorrowReport {
     /// Root calls only after all bound caches/session/Context have closed.
     pub(crate) fn assert_after_teardown(self) {
         assert_eq!(self.differences, 0);
-        assert_eq!(
-            self.exact_words,
-            2 * 3 * (STATE_ELEMENTS + HISTORY_ELEMENTS + VALUES + 2560)
-        );
+        assert_eq!(self.exact_words, 2 * 3 * (STATE_ELEMENTS + HISTORY_ELEMENTS + VALUES + 2560));
         assert!(
             self.foreign_refused
                 && self.cancelled
@@ -119,10 +114,7 @@ fn same(a: &[f32], b: &[f32]) -> Result<usize> {
     }
     validate_values(a, a.len())?;
     validate_values(b, b.len())?;
-    Ok(a.iter()
-        .zip(b)
-        .filter(|(a, b)| a.to_bits() != b.to_bits())
-        .count())
+    Ok(a.iter().zip(b).filter(|(a, b)| a.to_bits() != b.to_bits()).count())
 }
 fn compare(a: &Arm, b: &Arm) -> Result<(usize, usize)> {
     if a.rows.len() != 3 || b.rows.len() != 3 || a.readouts.len() != 3 || b.readouts.len() != 3 {
@@ -162,11 +154,7 @@ fn arm<'ctx>(
     }
     moe.reserve_mmq_transient(binding, context, FOUR_BORROW_BYTES)?;
     let vocab = Dimension::new(248320)?;
-    let ids = [
-        TokenId::new(0, vocab)?,
-        TokenId::new(1, vocab)?,
-        TokenId::new(0, vocab)?,
-    ];
+    let ids = [TokenId::new(0, vocab)?, TokenId::new(1, vocab)?, TokenId::new(0, vocab)?];
     let mut foreign = QwenSession::for_binding_on_shared_device(binding, Rc::clone(context));
     let mut foreign_prior = None;
     let refused = foreign.transact_completion(
@@ -186,14 +174,10 @@ fn arm<'ctx>(
     let mut chunk = QwenChunkTxn::begin(session, binding, &ids, None, 512 * 1024 * 1024)?;
     for index in 0..3 {
         let (token, position) = chunk.row_ids(index)?;
-        chunk.input(index, |txn| {
-            InputStage::consume_kar(binding, kar, token, position, txn)
-        })?;
+        chunk.input(index, |txn| InputStage::consume_kar(binding, kar, token, position, txn))?;
     }
     let mut reads = Vec::new();
-    reads
-        .try_reserve_exact(3)
-        .map_err(|_| Error::InputAllocation)?;
+    reads.try_reserve_exact(3).map_err(|_| Error::InputAllocation)?;
     for index in 0..3 {
         reads.push(chunk.read_attention_column(index, layer, |txn| {
             let read = GrStage::apply(binding, layer, txn, Some(dense))?;
@@ -201,8 +185,7 @@ fn arm<'ctx>(
         })?);
     }
     let mut rows = Vec::new();
-    rows.try_reserve_exact(3)
-        .map_err(|_| Error::InputAllocation)?;
+    rows.try_reserve_exact(3).map_err(|_| Error::InputAllocation)?;
     let mut foreign_refused = false;
     for (index, read) in reads.iter().enumerate() {
         // The actual caller callback, after a genuine completed row0, owns
@@ -210,51 +193,33 @@ fn arm<'ctx>(
         if cancel_at_one && index == 1 && cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
-        let (row, _unpublished_proof) =
-            chunk.prepare_attention_layer_batch(index, layer, read, |txn, residual| {
-                let prior = txn.gdn_prior(layer)?;
-                if index == 0 {
-                    foreign_refused = matches!(
-                        GdnStage::step(
-                            binding,
-                            layer,
-                            residual.ready(),
-                            &foreign_prior,
-                            txn,
-                            Some(dense)
-                        ),
-                        Err(Error::IdentityMismatch)
-                    );
-                    if !foreign_refused {
-                        return Err(Error::IdentityMismatch);
-                    }
+        let (row, _unpublished_proof) = chunk.prepare_attention_layer_batch(index, layer, read, |txn, residual| {
+            let prior = txn.gdn_prior(layer)?;
+            if index == 0 {
+                foreign_refused = matches!(
+                    GdnStage::step(binding, layer, residual.ready(), &foreign_prior, txn, Some(dense)),
+                    Err(Error::IdentityMismatch)
+                );
+                if !foreign_refused {
+                    return Err(Error::IdentityMismatch);
                 }
-                let mut actual =
-                    GdnStage::step(binding, layer, residual.ready(), &prior, txn, Some(dense))?;
-                actual.validate_origin(&binding.identity())?;
-                let pending = actual.take_pending()?;
-                let state = pending.mirror_next(&prior)?.clone();
-                let mut output = Vec::new();
-                output
-                    .try_reserve_exact(2560)
-                    .map_err(|_| Error::InputAllocation)?;
-                output.extend_from_slice(actual.output());
-                txn.stage_gdn(&prior, pending)?;
-                Ok(Row {
-                    state,
-                    output: output.into_boxed_slice(),
-                })
-            })?;
+            }
+            let mut actual = GdnStage::step(binding, layer, residual.ready(), &prior, txn, Some(dense))?;
+            actual.validate_origin(&binding.identity())?;
+            let pending = actual.take_pending()?;
+            let state = pending.mirror_next(&prior)?.clone();
+            let mut output = Vec::new();
+            output.try_reserve_exact(2560).map_err(|_| Error::InputAllocation)?;
+            output.extend_from_slice(actual.output());
+            txn.stage_gdn(&prior, pending)?;
+            Ok(Row { state, output: output.into_boxed_slice() })
+        })?;
         rows.push(row);
     }
     let readouts = observation.take()?;
     // No FFN/head/all48 barrier: genuine completed GDN candidates stay private.
     drop(chunk);
-    Ok(Arm {
-        rows,
-        readouts,
-        foreign_refused,
-    })
+    Ok(Arm { rows, readouts, foreign_refused })
 }
 impl QwenForward {
     /// Callable after ONE genuine binding admission/eager cache load. It does
@@ -277,68 +242,27 @@ impl QwenForward {
         let allocated = context.allocated_bytes();
         // Original five uploaded operands first, all three rows, independent
         // genuine priors and original kernels, before new four-owner dispatch.
-        let reference = arm(
-            binding,
-            context,
-            session,
-            kar,
-            moe,
-            dense,
-            true,
-            false,
-            || false,
-        )?;
-        let candidate = arm(
-            binding,
-            context,
-            session,
-            kar,
-            moe,
-            dense,
-            false,
-            false,
-            || false,
-        )?;
+        let reference = arm(binding, context, session, kar, moe, dense, true, false, || false)?;
+        let candidate = arm(binding, context, session, kar, moe, dense, false, false, || false)?;
         let (mut differences, mut words) = compare(&reference, &candidate)?;
         let original_unchanged = initial.numeric_eq(&session.test_reset_replay_snapshot(binding)?);
         let callback_seen = Cell::new(false);
         let cancelled = matches!(
-            arm(
-                binding,
-                context,
-                session,
-                kar,
-                moe,
-                dense,
-                false,
-                true,
-                || {
-                    callback_seen.set(true);
-                    true
-                }
-            ),
+            arm(binding, context, session, kar, moe, dense, false, true, || {
+                callback_seen.set(true);
+                true
+            }),
             Err(Error::Unsupported(Stage::Executor))
         ) && callback_seen.get();
         let after_cancel = session.test_reset_replay_snapshot(binding)?;
         let cancelled_unchanged = initial.numeric_eq(&after_cancel);
         session.reset()?;
         let reset_recovered = initial.numeric_eq(&session.test_reset_replay_snapshot(binding)?);
-        let recovery = arm(
-            binding,
-            context,
-            session,
-            kar,
-            moe,
-            dense,
-            false,
-            false,
-            || false,
-        )?;
+        let recovery = arm(binding, context, session, kar, moe, dense, false, false, || false)?;
         let compared = compare(&reference, &recovery)?;
         differences += compared.0;
         words += compared.1;
-        let foreign_refused =
-            reference.foreign_refused && candidate.foreign_refused && recovery.foreign_refused;
+        let foreign_refused = reference.foreign_refused && candidate.foreign_refused && recovery.foreign_refused;
         drop(reference);
         drop(candidate);
         drop(recovery);

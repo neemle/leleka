@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn sealed_assets_are_pinned_and_export_every_named_entry() {
     for spec in assets() {
@@ -146,7 +145,12 @@ fn index_k_is_one_multi_gemv_when_batched_and_a_single_gemv_per_token_otherwise(
         assert_eq!(launch.entry, "mtp_full_mmvf256");
         assert_eq!(
             launch.args,
-            vec![A::P(at(&m, "mixed", t * 2560 * 4)), A::P(W.index_k_proj), A::P(at(&m, "idx_raw_L", t * 128 * 4)), A::I32(2560)]
+            vec![
+                A::P(at(&m, "mixed", t * 2560 * 4)),
+                A::P(W.index_k_proj),
+                A::P(at(&m, "idx_raw_L", t * 128 * 4)),
+                A::I32(2560)
+            ]
         );
         assert_abi(launch);
     }
@@ -222,7 +226,10 @@ fn kv_append_is_one_step_driven_launch_per_row_with_the_host_mirror() {
     assert_eq!(l.len(), 3);
     for (i, launch) in l.iter().enumerate() {
         let t = 1 + i;
-        assert_eq!((launch.entry, launch.grid, launch.block, launch.shared), ("mtp_original_append", [2, 4, 2], [64, 1, 1], 0));
+        assert_eq!(
+            (launch.entry, launch.grid, launch.block, launch.shared),
+            ("mtp_original_append", [2, 4, 2], [64, 1, 1], 0)
+        );
         assert_eq!(
             launch.args,
             vec![

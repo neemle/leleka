@@ -3,26 +3,15 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 // ---------------------------------------------------------------- host numerics helpers
 pub(super) fn bytes_of(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 pub(super) fn words_of(bytes: &[u8]) -> Vec<f32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|w| f32::from_le_bytes(*w))
-        .collect()
+    bytes.as_chunks::<4>().0.iter().map(|w| f32::from_le_bytes(*w)).collect()
 }
 pub(super) fn halves_of(bytes: &[u8]) -> Vec<u16> {
-    bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|w| u16::from_le_bytes(*w))
-        .collect()
+    bytes.as_chunks::<2>().0.iter().map(|w| u16::from_le_bytes(*w)).collect()
 }
 pub(super) fn f16_bits(f: f32) -> u16 {
     let x = f.to_bits();
@@ -82,9 +71,7 @@ pub(super) fn sigm(x: f32) -> f32 {
     1.0 / (1.0 + (-x).exp())
 }
 pub(super) fn pattern(count: usize, salt: usize, modulus: usize, scale: f32, offset: f32) -> Vec<f32> {
-    (0..count)
-        .map(|i| ((i * 7 + salt * 13) % modulus) as f32 * scale - offset)
-        .collect()
+    (0..count).map(|i| ((i * 7 + salt * 13) % modulus) as f32 * scale - offset).collect()
 }
 pub(super) fn close(a: f32, b: f32, tolerance: f32) -> bool {
     (a - b).abs() <= tolerance * (1.0 + b.abs())
@@ -144,11 +131,7 @@ pub(super) fn reference(
     for c in 0..C {
         for k in 0..3 {
             let t = tokens as isize - 3 + k as isize;
-            next_history[c * 3 + k] = if t >= 0 {
-                qkv[t as usize * C + c]
-            } else {
-                history[c * 3 + (t + 3) as usize]
-            };
+            next_history[c * 3 + k] = if t >= 0 { qkv[t as usize * C + c] } else { history[c * 3 + (t + 3) as usize] };
         }
     }
     for t in 0..tokens {
@@ -195,11 +178,5 @@ pub(super) fn reference(
             }
         }
     }
-    Reference {
-        h,
-        next_history,
-        next_state,
-        y,
-        y16,
-    }
+    Reference { h, next_history, next_state, y, y16 }
 }

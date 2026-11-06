@@ -11,11 +11,7 @@ pub(super) fn prepare_gr_read_set(context: &Context<'_>, assets: [&Asset; 5]) ->
     use crate::FixedOperation;
     let guard_slot = context.kernel_slot(FixedOperation::GrReadFinite);
     let mut kernels: [Option<FixedKernel>; 6] = std::array::from_fn(|i| {
-        if i < 5 {
-            context.qwen_kernels.slots[assets[i].operation as usize].get()
-        } else {
-            guard_slot.get()
-        }
+        if i < 5 { context.qwen_kernels.slots[assets[i].operation as usize].get() } else { guard_slot.get() }
     });
     let mut pending = [None; 6];
     context.push()?;
@@ -27,10 +23,7 @@ pub(super) fn prepare_gr_read_set(context: &Context<'_>, assets: [&Asset; 5]) ->
         let module = if i < 5 {
             context.load(assets[i])
         } else {
-            context
-                .driver
-                .api
-                .load_fixed_module(FixedOperation::GrReadFinite)
+            context.driver.api.load_fixed_module(FixedOperation::GrReadFinite)
         };
         let module = match module {
             Ok(module) => module,
@@ -42,10 +35,7 @@ pub(super) fn prepare_gr_read_set(context: &Context<'_>, assets: [&Asset; 5]) ->
         let function = if i < 5 {
             context.resolve(module, assets[i].operation)
         } else {
-            context
-                .driver
-                .api
-                .fixed_function(module, FixedOperation::GrReadFinite)
+            context.driver.api.fixed_function(module, FixedOperation::GrReadFinite)
         };
         // Retain every loaded module before any later fallible operation.
         match function {
@@ -154,21 +144,13 @@ pub(super) fn ranges_layout(
         || (operation != Operation::Bf16 && elements > i32::MAX as usize)
         || layout.grid == 0
         || layout.grid > i32::MAX as u32
-        || layout.shared_bytes
-            != if operation == Operation::QsaAttend {
-                8332
-            } else {
-                0
-            }
+        || layout.shared_bytes != if operation == Operation::QsaAttend { 8332 } else { 0 }
         || layout.grid_y == 0
         || layout.grid_y > i32::MAX as u32
         || layout.grid_z == 0
         || layout.grid_z > i32::MAX as u32
         || layout.block == 0
-        || layout
-            .block
-            .checked_mul(layout.block_y)
-            .is_none_or(|threads| threads == 0 || threads > 1024)
+        || layout.block.checked_mul(layout.block_y).is_none_or(|threads| threads == 0 || threads > 1024)
     {
         return Err(Error::InvalidQwenShape);
     }
@@ -182,25 +164,20 @@ pub(super) fn ranges_layout(
         if operation != Operation::Bf16 {
             native_span(bytes[i])?;
         }
-        handles[i]
-            .validate_projection_extent(bytes[i], layout.align[i])
-            .map_err(|_| Error::InvalidQwenShape)?;
+        handles[i].validate_projection_extent(bytes[i], layout.align[i]).map_err(|_| Error::InvalidQwenShape)?;
     }
     if in_place && operation != Operation::InjectResidual {
         return Err(Error::OutputAliasesInput);
     }
     for i in 0..layout.count {
         for j in i + 1..layout.count {
-            if !matches!(
-                operation,
-                Operation::KarPleScatter | Operation::KarPleDecode
-            ) && layout.outputs & ((1 << i) | (1 << j)) == 0
+            if !matches!(operation, Operation::KarPleScatter | Operation::KarPleDecode)
+                && layout.outputs & ((1 << i) | (1 << j)) == 0
             {
                 continue;
             }
             if handles[i].overlaps(bytes[i], handles[j], bytes[j]) {
-                if in_place && i == 0 && j == 3 && handles[0] == handles[3] && bytes[0] == bytes[3]
-                {
+                if in_place && i == 0 && j == 3 && handles[0] == handles[3] && bytes[0] == bytes[3] {
                     continue;
                 }
                 return Err(Error::OutputAliasesInput);
@@ -213,9 +190,5 @@ pub(super) fn native_span(bytes: usize) -> Result<()> {
     // Bound the greatest byte offset, not merely each dimension separately.
     // Current GR v1 arrays are smaller; future signed-address PTX cannot
     // silently inherit a weaker product-only admission rule.
-    if bytes == 0 || bytes - 1 > i32::MAX as usize {
-        Err(Error::InvalidQwenShape)
-    } else {
-        Ok(())
-    }
+    if bytes == 0 || bytes - 1 > i32::MAX as usize { Err(Error::InvalidQwenShape) } else { Ok(()) }
 }

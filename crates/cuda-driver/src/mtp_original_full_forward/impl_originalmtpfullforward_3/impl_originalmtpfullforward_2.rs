@@ -3,9 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> OriginalMtpFullForward<'ctx> {
-
     // Called ONLY at scalar capture preparation, immediately after the genuine
     // prefix plan builder has emitted its real current step append commands.
     pub(in super::super::super) fn program(
@@ -37,11 +35,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
                 scalar.records.as_ref().ok_or(Error::ContextPoisoned)?,
             ])
         {
-            if sh.overlaps(
-                scratch.bytes,
-                b.handle.ok_or(Error::ContextPoisoned)?,
-                b.bytes,
-            ) {
+            if sh.overlaps(scratch.bytes, b.handle.ok_or(Error::ContextPoisoned)?, b.bytes) {
                 let genuine_shared = self.inner.shares_original(scalar)
                     && Rc::ptr_eq(b, scalar.scratch.as_ref().ok_or(Error::ContextPoisoned)?);
                 if !genuine_shared {
@@ -70,30 +64,18 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
                 ])
             {
                 ring.reject_state_alias(b)?;
-                if h.overlaps(
-                    extra.bytes,
-                    b.handle.ok_or(Error::ContextPoisoned)?,
-                    b.bytes,
-                ) {
+                if h.overlaps(extra.bytes, b.handle.ok_or(Error::ContextPoisoned)?, b.bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
             for b in ring.buffers()?.iter().flatten() {
-                if h.overlaps(
-                    extra.bytes,
-                    b.handle.ok_or(Error::ContextPoisoned)?,
-                    b.bytes,
-                ) {
+                if h.overlaps(extra.bytes, b.handle.ok_or(Error::ContextPoisoned)?, b.bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
         }
         for b in ring.buffers()?.iter().flatten() {
-            if sh.overlaps(
-                scratch.bytes,
-                b.handle.ok_or(Error::ContextPoisoned)?,
-                b.bytes,
-            ) {
+            if sh.overlaps(scratch.bytes, b.handle.ok_or(Error::ContextPoisoned)?, b.bytes) {
                 return Err(Error::OutputAliasesInput);
             }
         }
@@ -109,9 +91,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         };
         let commands = self.plan(&p, policy)?;
         let mut modules = Vec::new();
-        modules
-            .try_reserve_exact(6)
-            .map_err(|_| Error::HostAllocation)?;
+        modules.try_reserve_exact(6).map_err(|_| Error::HostAllocation)?;
         for m in &scalar.modules {
             modules.push(Rc::clone(m.as_ref().ok_or(Error::ContextPoisoned)?));
         }
@@ -144,15 +124,9 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             tail: Rc::clone(&self.inner),
             prefix,
             tail_commands: commands,
-            split: Box::new(full_abi::Copy2D::q_split(
-                self.inner.address(0)?,
-                self.inner.address(1)?,
-            )),
+            split: Box::new(full_abi::Copy2D::q_split(self.inner.address(0)?, self.inner.address(1)?)),
             window,
-            tail_reset: Arguments::new(vec![
-                Arg::U64(self.inner.address(27)?),
-                Arg::I32(TAIL_FLAGS as i32),
-            ])?,
+            tail_reset: Arguments::new(vec![Arg::U64(self.inner.address(27)?), Arg::I32(TAIL_FLAGS as i32)])?,
             native_embedding,
             coupled_stage,
             residual_offset: scalar.layout.offsets[1],

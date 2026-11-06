@@ -11,15 +11,10 @@ impl Context<'_> {
         output: &mut DeviceBuffer<'_>,
         spec: ProjectionSpec,
     ) -> Result<()> {
-        let (shape, handles, temporary_bytes) =
-            self.projection_admission_weight(weights, activation, output, spec)?;
+        let (shape, handles, temporary_bytes) = self.projection_admission_weight(weights, activation, output, spec)?;
 
         // Charge the complete scratch/status requirement before native mutation.
-        let total = self
-            .allocated
-            .get()
-            .checked_add(temporary_bytes)
-            .ok_or(Error::BudgetExceeded)?;
+        let total = self.allocated.get().checked_add(temporary_bytes).ok_or(Error::BudgetExceeded)?;
         if total > self.budget {
             return Err(Error::BudgetExceeded);
         }
@@ -54,11 +49,7 @@ impl Context<'_> {
                 shape.columns,
             );
             let quant_guard = self.enter()?;
-            let quantize = self.driver.api.launch_q8_quantize(
-                kernels.0,
-                shape.quant_grid,
-                &mut quant_arguments,
-            );
+            let quantize = self.driver.api.launch_q8_quantize(kernels.0, shape.quant_grid, &mut quant_arguments);
             self.complete_launch(quantize, quant_arguments, quant_guard)?;
 
             let mut native_status = [0u8; 4];
@@ -75,11 +66,7 @@ impl Context<'_> {
                 shape.columns,
             );
             let project_guard = self.enter()?;
-            let project = self.driver.api.launch_projection(
-                kernels.1,
-                shape.projection_grid,
-                &mut project_arguments,
-            );
+            let project = self.driver.api.launch_projection(kernels.1, shape.projection_grid, &mut project_arguments);
             self.complete_launch(project, project_arguments, project_guard)
         })();
 
@@ -103,11 +90,7 @@ impl Context<'_> {
             return Err(Error::InvalidProjectionShape);
         }
         source.validate_projection_extent(10240, 4)?;
-        let total = self
-            .allocated
-            .get()
-            .checked_add(2884)
-            .ok_or(Error::BudgetExceeded)?;
+        let total = self.allocated.get().checked_add(2884).ok_or(Error::BudgetExceeded)?;
         if total > self.budget {
             return Err(Error::BudgetExceeded);
         }
@@ -142,13 +125,9 @@ impl Context<'_> {
                 };
                 combine(Ok(kernel), guard.finish())?
             };
-            let mut arguments =
-                ffi::Q8QuantizeArguments::new(source, quantized, status_handle, 2560);
+            let mut arguments = ffi::Q8QuantizeArguments::new(source, quantized, status_handle, 2560);
             let guard = self.enter()?;
-            let launch = self
-                .driver
-                .api
-                .launch_q8_quantize(kernel.function, 10, &mut arguments);
+            let launch = self.driver.api.launch_q8_quantize(kernel.function, 10, &mut arguments);
             self.complete_launch(launch, arguments, guard)?;
             let mut native_status = [0u8; 4];
             status.copy_to(&mut native_status)?;
@@ -169,10 +148,7 @@ impl Context<'_> {
             }
             return combine(Err(error), scratch.release());
         }
-        Ok(RoutedGateUpQ8 {
-            activation,
-            scratch: Some(scratch),
-        })
+        Ok(RoutedGateUpQ8 { activation, scratch: Some(scratch) })
     }
 
     /// Project a fixed routed 640x2560 Gate/Up matrix using prepared Q8_1.
@@ -184,11 +160,6 @@ impl Context<'_> {
         output: &mut DeviceBuffer<'_>,
         format: RoutedFormat,
     ) -> Result<()> {
-        self.project_routed_gate_up_prepared_weight(
-            NativeWeights::Raw(weights),
-            prepared,
-            output,
-            format,
-        )
+        self.project_routed_gate_up_prepared_weight(NativeWeights::Raw(weights), prepared, output, format)
     }
 }

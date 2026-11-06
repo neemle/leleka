@@ -82,49 +82,31 @@ impl<'ctx> Context<'ctx> {
             DraftVocab::Subset(ids) => ids,
         };
         rt::validate_subset(&ids, vocabulary)?;
-        let refuse = |cause: Error| {
-            OriginalMtpLoadFailure::new("mtp: the draft head does not fit", Some(cause))
-        };
+        let refuse = |cause: Error| OriginalMtpLoadFailure::new("mtp: the draft head does not fit", Some(cause));
         if !crate::native_head_supported(head_kind) {
             return Err(refuse(Error::UnsupportedQwenOperation));
         }
         let row_bytes = crate::native_head_row_bytes(head_kind, columns).map_err(refuse)?;
-        let expected = row_bytes
-            .checked_mul(vocabulary)
-            .ok_or_else(|| refuse(Error::InvalidSize))?;
+        let expected = row_bytes.checked_mul(vocabulary).ok_or_else(|| refuse(Error::InvalidSize))?;
         if !std::ptr::eq(head.context, self) {
             return Err(refuse(Error::ContextMismatch));
         }
         if head.len() != expected {
-            return Err(refuse(Error::ShapeMismatch {
-                expected,
-                actual: head.len(),
-            }));
+            return Err(refuse(Error::ShapeMismatch { expected, actual: head.len() }));
         }
         let count = ids.len();
         let id_bytes: Vec<u8> = ids.iter().flat_map(|id| id.to_le_bytes()).collect();
         let mut forward = self.allocate(id_bytes.len()).map_err(refuse)?;
-        let rows = self
-            .allocate(
-                count
-                    .checked_mul(row_bytes)
-                    .ok_or_else(|| refuse(Error::InvalidSize))?,
-            )
-            .map_err(refuse)?;
+        let rows =
+            self.allocate(count.checked_mul(row_bytes).ok_or_else(|| refuse(Error::InvalidSize))?).map_err(refuse)?;
         forward.copy_from(&id_bytes).map_err(refuse)?;
         self.gather_rows(head, &forward, &rows, row_bytes, count)
-            .map_err(|cause| {
-                OriginalMtpLoadFailure::new("mtp: the draft head gather failed", Some(cause))
-            })?;
+            .map_err(|cause| OriginalMtpLoadFailure::new("mtp: the draft head gather failed", Some(cause)))?;
         // First-occurrence inverse map from the same host list that was uploaded.
-        let inverse =
-            subset_inverse(vocabulary, &ids).map_err(|_| refuse(Error::HostAllocation))?;
+        let inverse = subset_inverse(vocabulary, &ids).map_err(|_| refuse(Error::HostAllocation))?;
         let inverse_bytes: Vec<u8> = inverse.iter().flat_map(|i| i.to_le_bytes()).collect();
         let mut inverse_buffer = self.allocate(inverse_bytes.len()).map_err(|cause| {
-            OriginalMtpLoadFailure::new(
-                "mtp: the coupled draft sampler's token map does not fit",
-                Some(cause),
-            )
+            OriginalMtpLoadFailure::new("mtp: the coupled draft sampler's token map does not fit", Some(cause))
         })?;
         inverse_buffer.copy_from(&inverse_bytes).map_err(refuse)?;
         Ok(Some(OriginalMtpDraftHead {
@@ -155,9 +137,8 @@ impl<'ctx> Context<'ctx> {
         } else {
             ("verify_gather_rows_1", 1)
         };
-        let address = |b: &DeviceBuffer<'_>| -> Result<u64> {
-            Ok(b.handle.ok_or(Error::ContextPoisoned)?.qwen_address())
-        };
+        let address =
+            |b: &DeviceBuffer<'_>| -> Result<u64> { Ok(b.handle.ok_or(Error::ContextPoisoned)?.qwen_address()) };
         let mut command = Command::new(
             name,
             [GRID, 1, 1],
@@ -175,11 +156,7 @@ impl<'ctx> Context<'ctx> {
         let operation = (|| {
             let module = gather_rows_module()?;
             let launched = module.launch(0, &mut command);
-            let drained = if launched.is_ok() {
-                self.driver.api.synchronize()
-            } else {
-                Ok(())
-            };
+            let drained = if launched.is_ok() { self.driver.api.synchronize() } else { Ok(()) };
             combine(combine(launched, drained), module.close())
         })();
         let pop = guard.finish();

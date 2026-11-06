@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl<'ctx> MmqWorkspace<'ctx> {
     /// Mint an affine Original-prompt activation using the actual D4 quantizer,
     /// independently of this workspace's optional native integer operators.
@@ -40,18 +39,11 @@ impl<'ctx> MmqWorkspace<'ctx> {
             dst.copy_from_range(0, &b)?;
             self.quantize_with_operator(INPUT, CHUNK, l, original)
         })();
-        if matches!(
-            &r,
-            Err(Error::Driver { .. }) | Err(Error::Multiple { .. }) | Err(Error::UnexpectedContext)
-        ) {
+        if matches!(&r, Err(Error::Driver { .. }) | Err(Error::Multiple { .. }) | Err(Error::UnexpectedContext)) {
             self.context.poisoned.set(true);
         }
         self.fail(r)?;
-        Ok(MmqChunkActivation {
-            workspace: self,
-            tokens,
-            original,
-        })
+        Ok(MmqChunkActivation { workspace: self, tokens, original })
     }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
@@ -61,10 +53,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
         self.functions = None;
         let mut r = self.original_group.take().map_or(Ok(()), |n| n.close());
         r = combine(r, self.native_integer.take().map_or(Ok(()), |n| n.close()));
-        r = combine(
-            r,
-            self.native_activation.take().map_or(Ok(()), |n| n.close()),
-        );
+        r = combine(r, self.native_activation.take().map_or(Ok(()), |n| n.close()));
         for b in &mut self.buffers {
             if let Some(b) = b.take() {
                 let step = b.release();

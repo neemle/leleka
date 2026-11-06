@@ -4,7 +4,9 @@ use super::*;
 
 #[test]
 fn a_chunk_borrows_the_smallest_rung_that_holds_it() {
-    let blobs = ExpertBlobSizes::from_layer_bytes(std::array::from_fn(|l| 700_000 + 4096 * l), [700_000; 48], [900_000; 48]).unwrap();
+    let blobs =
+        ExpertBlobSizes::from_layer_bytes(std::array::from_fn(|l| 700_000 + 4096 * l), [700_000; 48], [900_000; 48])
+            .unwrap();
     let layout = prefill_layout_options(8192, 262_144, &blobs);
     let tiers: Vec<LoanTier> = [(512usize, 600usize), (2048, 900)]
         .into_iter()
@@ -41,7 +43,10 @@ fn the_default_chunk_is_an_admitted_capacity_and_validation_follows_the_prefill_
 fn the_conversation_cache_is_on_by_default_with_the_original_settings() {
     let config = StackConfig::new(4096);
     let conversation = config.conversation.as_ref().expect("--prompt-cache 6 is the default, as in the Original");
-    assert_eq!((conversation.prompt_cache, conversation.prompt_cache_every, conversation.prompt_cache_root), (6, 16_384, 2048));
+    assert_eq!(
+        (conversation.prompt_cache, conversation.prompt_cache_every, conversation.prompt_cache_root),
+        (6, 16_384, 2048)
+    );
     assert_eq!(conversation.turn_token, Some(TURN_TOKEN));
     assert!(config.validate().is_ok());
     assert!(StackConfig { conversation: None, ..config }.validate().is_ok(), "the cache can be turned off");

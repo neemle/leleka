@@ -3,10 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'context, 'driver> OutputStage<'context, 'driver> {
-
     pub(in super::super) fn sampler_wants(&self, position: Position) -> Result<bool> {
         Ok(self
             .sampler
@@ -30,10 +27,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             .ok_or(Error::IdentityMismatch)?
             .pick(&floats, logits.position.get())?;
         let token = TokenId::new(u64::from(token), Dimension::new(VOCABULARY as u64)?)?;
-        Ok(FiniteLogits {
-            values: LogitValues::Selected(token),
-            ..logits
-        })
+        Ok(FiniteLogits { values: LogitValues::Selected(token), ..logits })
     }
 
     pub(in super::super) fn project_mixed(
@@ -46,14 +40,9 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         force_full: bool,
     ) -> Result<FiniteLogits> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
-            crate::qwen_forward::owner_wall_profile::Stage::Head,
-        );
-        if self
-            .compact
-            .try_borrow()
-            .map_err(|_| Error::IdentityMismatch)?
-            .is_some()
+        let _owner_wall_scope =
+            crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Head);
+        if self.compact.try_borrow().map_err(|_| Error::IdentityMismatch)?.is_some()
             && !force_full
             && !self.full_head_observer_active()
         {
@@ -68,10 +57,8 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         if mixed.iter().any(|v| !v.is_finite()) {
             return Err(Error::NonFinite);
         }
-        let required = context
-            .allocated_bytes()
-            .checked_add(OUTPUT_STAGE_BUDGET - OUTPUT_WEIGHT_BYTES)
-            .ok_or(Error::Overflow)?;
+        let required =
+            context.allocated_bytes().checked_add(OUTPUT_STAGE_BUDGET - OUTPUT_WEIGHT_BYTES).ok_or(Error::Overflow)?;
         if required > context.budget_bytes() {
             return Err(Error::InputAllocation);
         }
@@ -96,10 +83,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             &self.weights,
             &activation,
             &mut candidate,
-            Q6KProjectionShape {
-                rows: VOCABULARY,
-                columns: EMBEDDING,
-            },
+            Q6KProjectionShape { rows: VOCABULARY, columns: EMBEDDING },
         );
         let mut result = projection.map_err(driver_error);
         let mut decoded_logits = None;
@@ -141,12 +125,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
     // draft frame has been revalidated. An attempted selection is not counted.
     pub(in super::super) fn record_compact_completion(&self) -> Result<()> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        self.compact_completions.set(
-            self.compact_completions
-                .get()
-                .checked_add(1)
-                .ok_or(Error::Overflow)?,
-        );
+        self.compact_completions.set(self.compact_completions.get().checked_add(1).ok_or(Error::Overflow)?);
         Ok(())
     }
 
@@ -180,10 +159,8 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         if mixed.iter().any(|v| !v.is_finite()) {
             return Err(Error::NonFinite);
         }
-        let required = context
-            .allocated_bytes()
-            .checked_add(OUTPUT_STAGE_BUDGET - OUTPUT_WEIGHT_BYTES)
-            .ok_or(Error::Overflow)?;
+        let required =
+            context.allocated_bytes().checked_add(OUTPUT_STAGE_BUDGET - OUTPUT_WEIGHT_BYTES).ok_or(Error::Overflow)?;
         if required > context.budget_bytes() {
             return Err(Error::InputAllocation);
         }
@@ -208,10 +185,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             &self.weights,
             &activation,
             &mut candidate,
-            Q6KProjectionShape {
-                rows: VOCABULARY,
-                columns: EMBEDDING,
-            },
+            Q6KProjectionShape { rows: VOCABULARY, columns: EMBEDDING },
         );
         let mut selection = None;
         let mut result = projection.map_err(driver_error);
@@ -219,10 +193,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             result = (|| {
                 // The exclusive loan ends before either source buffer is
                 // released. No immutable weight/cache callback is reentered.
-                let mut owner = self
-                    .compact
-                    .try_borrow_mut()
-                    .map_err(|_| Error::IdentityMismatch)?;
+                let mut owner = self.compact.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
                 let workspace = owner.as_mut().ok_or(Error::IdentityMismatch)?;
                 if workspace.allocated_bytes() != HEAD_GREEDY_WORKSPACE_BYTES {
                     return Err(Error::InvalidDimension);
@@ -247,11 +218,6 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         }
         let selection = selection.ok_or(Error::NonFinite)?;
         selected_token(&selection)?;
-        Ok(FiniteLogits {
-            binding: identity,
-            token,
-            position,
-            values: LogitValues::Compact(selection),
-        })
+        Ok(FiniteLogits { binding: identity, token, position, values: LogitValues::Compact(selection) })
     }
 }

@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn q6_k_shape(rows: usize, columns: usize) -> Result<Q6KShape> {
     if rows == 0 || columns == 0 || !columns.is_multiple_of(256) {
         return Err(Error::InvalidQ6KProjectionShape);
@@ -14,15 +13,11 @@ pub(super) fn q6_k_shape(rows: usize, columns: usize) -> Result<Q6KShape> {
         return Err(Error::InvalidQ6KProjectionShape);
     }
     let checked_bytes = |elements: usize, width: usize| -> Result<usize> {
-        let bytes = elements
-            .checked_mul(width)
-            .ok_or(Error::InvalidQ6KProjectionShape)?;
+        let bytes = elements.checked_mul(width).ok_or(Error::InvalidQ6KProjectionShape)?;
         valid_size(bytes).map_err(|_| Error::InvalidQ6KProjectionShape)?;
         Ok(bytes)
     };
-    let weight_blocks = rows
-        .checked_mul(columns / 256)
-        .ok_or(Error::InvalidQ6KProjectionShape)?;
+    let weight_blocks = rows.checked_mul(columns / 256).ok_or(Error::InvalidQ6KProjectionShape)?;
     let weight_bytes = checked_bytes(weight_blocks, 210)?;
     let activation_bytes = checked_bytes(columns, 4)?;
     let output_bytes = checked_bytes(rows, 4)?;
@@ -44,17 +39,14 @@ pub(super) fn q6_k_shape(rows: usize, columns: usize) -> Result<Q6KShape> {
         rows: rows_abi,
         columns: columns_abi,
         quant_grid: u32::try_from(quant_grid).map_err(|_| Error::InvalidQ6KProjectionShape)?,
-        projection_grid: u32::try_from(projection_ctas)
-            .map_err(|_| Error::InvalidQ6KProjectionShape)?,
+        projection_grid: u32::try_from(projection_ctas).map_err(|_| Error::InvalidQ6KProjectionShape)?,
     })
 }
 pub(super) fn matvec_shape(rows: usize, columns: usize) -> Result<MatvecShape> {
     let rows_abi = u32::try_from(rows).map_err(|_| Error::InvalidMatvecShape)?;
     let columns_abi = u32::try_from(columns).map_err(|_| Error::InvalidMatvecShape)?;
     let bytes = |elements: Option<usize>| -> Result<usize> {
-        let bytes = elements
-            .and_then(|v| v.checked_mul(4))
-            .ok_or(Error::InvalidMatvecShape)?;
+        let bytes = elements.and_then(|v| v.checked_mul(4)).ok_or(Error::InvalidMatvecShape)?;
         valid_size(bytes).map_err(|_| Error::InvalidMatvecShape)?;
         Ok(bytes)
     };
@@ -99,15 +91,9 @@ pub(super) fn vector_shape(bytes: usize) -> Result<(u32, u32)> {
         return Err(Error::InvalidVectorShape);
     }
     let count = u32::try_from(bytes / 4).map_err(|_| Error::InvalidVectorShape)?;
-    let grid = u64::from(count)
-        .checked_add(127)
-        .ok_or(Error::InvalidVectorShape)?
-        / 128;
+    let grid = u64::from(count).checked_add(127).ok_or(Error::InvalidVectorShape)? / 128;
     if grid == 0 || grid > i32::MAX as u64 {
         return Err(Error::InvalidVectorShape);
     }
-    Ok((
-        count,
-        u32::try_from(grid).map_err(|_| Error::InvalidVectorShape)?,
-    ))
+    Ok((count, u32::try_from(grid).map_err(|_| Error::InvalidVectorShape)?))
 }

@@ -28,11 +28,7 @@ impl<'ctx> Context<'ctx> {
         if self.is_poisoned() || self.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        if self
-            .allocated
-            .get()
-            .checked_add(CHARGE)
-            .is_none_or(|v| v > self.budget)
+        if self.allocated.get().checked_add(CHARGE).is_none_or(|v| v > self.budget)
             || self.memory_info()?.0 < CHARGE + RESERVE
         {
             return Err(Error::BudgetExceeded);

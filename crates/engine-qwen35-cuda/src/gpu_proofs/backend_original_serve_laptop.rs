@@ -69,16 +69,22 @@ fn elapsed(start: std::time::Instant) -> f64 {
 fn original_serve_laptop_bench() {
     assert!(env::var("LELEKA_LAPTOP_BENCH").is_ok_and(|v| v == "yes"), "explicit laptop bench opt-in required");
     let start = std::time::Instant::now();
-    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0).expect("pinned shard0 verification failed");
-    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 verification failed");
+    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0)
+        .expect("pinned shard0 verification failed");
+    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)
+        .expect("pinned shard1 verification failed");
     eprintln!("LAPTOP load: shards verified in {:.1} s; {}", elapsed(start), memory_line());
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact binding failed");
     let eos = *artifact.tokenizer().special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
     let provenance = required_path("LELEKA_STRA169_KAR_PROVENANCE");
     let inherited = match env::var_os("LELEKA_LAPTOP_KAR_FILE") {
-        Some(path) => InheritedKarArchive::open_read_only_file(std::path::Path::new(&path), provenance).expect("read-only KAR admission failed"),
+        Some(path) => InheritedKarArchive::open_read_only_file(std::path::Path::new(&path), provenance)
+            .expect("read-only KAR admission failed"),
         None => {
-            let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("LELEKA_LAPTOP_KAR_FILE or LELEKA_STRA169_KAR_FD").parse().expect("invalid descriptor");
+            let fd: u32 = env::var("LELEKA_STRA169_KAR_FD")
+                .expect("LELEKA_LAPTOP_KAR_FILE or LELEKA_STRA169_KAR_FD")
+                .parse()
+                .expect("invalid descriptor");
             InheritedKarArchive::open(fd, provenance).expect("inherited KAR admission failed")
         }
     };
@@ -89,14 +95,25 @@ fn original_serve_laptop_bench() {
         &required_path("LELEKA_STRA169_MTP_STAGING"),
     )
     .expect("actual pinned KAR+MTP binding failed");
-    eprintln!("LAPTOP load: KAR ({}) + MTP bound at {:.1} s; {}", if inherited.file_backed() { "read-only file" } else { "sealed memfd" }, elapsed(start), memory_line());
+    eprintln!(
+        "LAPTOP load: KAR ({}) + MTP bound at {:.1} s; {}",
+        if inherited.file_backed() { "read-only file" } else { "sealed memfd" },
+        elapsed(start),
+        memory_line()
+    );
     let experts = env::var("LELEKA_LAPTOP_EXPERTS").unwrap_or_else(|_| "mapped".to_owned());
     let report = match experts.as_str() {
         "mapped" => binding.load_mapped_expert_source().expect("mapped expert source load failed"),
         "resident" => binding.load_resident_expert_source().expect("resident expert source load failed"),
         other => panic!("LELEKA_LAPTOP_EXPERTS must be mapped or resident, not {other}"),
     };
-    eprintln!("LAPTOP load: experts {experts} ({} bytes, file_mapped={}) at {:.1} s; {}", report.source_bytes, report.file_mapped, elapsed(start), memory_line());
+    eprintln!(
+        "LAPTOP load: experts {experts} ({} bytes, file_mapped={}) at {:.1} s; {}",
+        report.source_bytes,
+        report.file_mapped,
+        elapsed(start),
+        memory_line()
+    );
 
     // Experimental: a process geometry of N cells instead of the trained 262144 (the Original sizes its KV by
     // --max-context). Unscaled RoPE; must precede the first CUDA context user.
@@ -128,10 +145,17 @@ fn original_serve_laptop_bench() {
             "auto" => PrefixBudget::Auto,
             other => PrefixBudget::Bytes(other.parse::<u64>().expect("LELEKA_LAPTOP_PREFIX_MIB: auto or MiB") << 20),
         };
-        config.prefix = Some(PrefixConfig { budget, block_tokens: number("LELEKA_LAPTOP_PREFIX_BLOCK", 0), laptop: true, ..PrefixConfig::auto() });
+        config.prefix = Some(PrefixConfig {
+            budget,
+            block_tokens: number("LELEKA_LAPTOP_PREFIX_BLOCK", 0),
+            laptop: true,
+            ..PrefixConfig::auto()
+        });
     }
-    eprintln!("LAPTOP config: capacity {} cpu_workers {} max_context {} kv_resident {} budget {budget_gib} GiB tier {:?}",
-        config.capacity, config.cpu_workers, config.max_context, config.kv_resident, config.expert_tier);
+    eprintln!(
+        "LAPTOP config: capacity {} cpu_workers {} max_context {} kv_resident {} budget {budget_gib} GiB tier {:?}",
+        config.capacity, config.cpu_workers, config.max_context, config.kv_resident, config.expert_tier
+    );
     let mut stack = match OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config) {
         Ok(stack) => stack,
         Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),
@@ -147,7 +171,8 @@ fn original_serve_laptop_bench() {
     let max_new = number("LELEKA_LAPTOP_MAX_NEW", 128);
     let repeat = number("LELEKA_LAPTOP_REPEAT", 2).max(1);
     // setup.py's `--spec-min-p 0.5` (the draft-probability floor; greedy output does not depend on it)
-    let spec_min_p: f32 = env::var("LELEKA_LAPTOP_SPEC_MIN_P").ok().map(|v| v.parse().expect("LELEKA_LAPTOP_SPEC_MIN_P")).unwrap_or(0.5);
+    let spec_min_p: f32 =
+        env::var("LELEKA_LAPTOP_SPEC_MIN_P").ok().map(|v| v.parse().expect("LELEKA_LAPTOP_SPEC_MIN_P")).unwrap_or(0.5);
     // LELEKA_LAPTOP_ARMS (see backend_original_serve_arms.rs): first-request A/B of the expert tier's policies; every
     // prompt of LELEKA_LAPTOP_ORDER (default: file order) once per arm from a first-request tier state, `repeat` times.
     if let Ok(arms) = env::var("LELEKA_LAPTOP_ARMS") {
@@ -158,8 +183,21 @@ fn original_serve_laptop_bench() {
         for rep in 0..repeat {
             for (k, &index) in order.iter().enumerate() {
                 for arm in super::original_serve_arms::arms_for(&arms, k + rep) {
-                    let request = ServeRequest::new(prompts[index].clone(), max_new, None, 7, spec_min_p, crate::qwen_forward::original_serve_request::original_stop_tokens(eos));
-                    super::original_serve_arms::serve_arm(&mut stack, &arm, &request, &format!("p{} rep{rep}", index + 1), &format!("prompt={}", prompts[index].len()));
+                    let request = ServeRequest::new(
+                        prompts[index].clone(),
+                        max_new,
+                        None,
+                        7,
+                        spec_min_p,
+                        crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
+                    );
+                    super::original_serve_arms::serve_arm(
+                        &mut stack,
+                        &arm,
+                        &request,
+                        &format!("p{} rep{rep}", index + 1),
+                        &format!("prompt={}", prompts[index].len()),
+                    );
                 }
             }
         }
@@ -171,7 +209,8 @@ fn original_serve_laptop_bench() {
         .map(|v| v.split(',').map(|t| t.trim().parse().expect("LELEKA_LAPTOP_SEQUENCE: indices")).collect())
         .unwrap_or_else(|_| (0..prompts.len()).collect());
     assert!(sequence.iter().all(|&i| i < prompts.len()), "LELEKA_LAPTOP_SEQUENCE index out of range");
-    let soak_s: f64 = env::var("LELEKA_LAPTOP_SOAK_S").ok().map(|v| v.parse().expect("LELEKA_LAPTOP_SOAK_S")).unwrap_or(0.0);
+    let soak_s: f64 =
+        env::var("LELEKA_LAPTOP_SOAK_S").ok().map(|v| v.parse().expect("LELEKA_LAPTOP_SOAK_S")).unwrap_or(0.0);
     let skip_failed = env::var("LELEKA_LAPTOP_SKIP_FAILED").is_ok_and(|v| v == "1");
     let served_from = std::time::Instant::now();
     let mut done_requests = 0usize;
@@ -184,17 +223,28 @@ fn original_serve_laptop_bench() {
                 break 'passes;
             }
             let ids = &prompts[index];
-            let request = ServeRequest::new(ids.clone(), max_new, None, 7, spec_min_p, crate::qwen_forward::original_serve_request::original_stop_tokens(eos));
+            let request = ServeRequest::new(
+                ids.clone(),
+                max_new,
+                None,
+                7,
+                spec_min_p,
+                crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
+            );
             let mut out = Vec::new();
             let begun = std::time::Instant::now();
             let mut first = None;
-            let served = stack.serve(&request, &mut |round| {
-                if first.is_none() {
-                    first = Some(begun.elapsed());
-                }
-                out.extend_from_slice(round);
-                Ok(())
-            }, &mut || false);
+            let served = stack.serve(
+                &request,
+                &mut |round| {
+                    if first.is_none() {
+                        first = Some(begun.elapsed());
+                    }
+                    out.extend_from_slice(round);
+                    Ok(())
+                },
+                &mut || false,
+            );
             let total = begun.elapsed().as_secs_f64() * 1e3;
             let ttft = first.map_or(total, |d| d.as_secs_f64() * 1e3);
             let (prompt_ms, decode_ms) = stack.last_timing();
@@ -203,24 +253,44 @@ fn original_serve_laptop_bench() {
                     done_requests += 1;
                     let prefill = if prompt_ms > 0.0 { ids.len() as f64 * 1e3 / prompt_ms } else { 0.0 };
                     let decode = if decode_ms > 0.0 { out.len() as f64 * 1e3 / decode_ms } else { 0.0 };
-                    eprintln!("LAPTOP request p{} pass={pass} prompt={} produced={} rounds={} ttft_ms={ttft:.1} prompt_ms={prompt_ms:.1}                         decode_ms={decode_ms:.1} total_ms={total:.1} prefill_tok_s={prefill:.1} decode_tok_s={decode:.2} t={:.1}; {}",
-                        index + 1, ids.len(), out.len(), outcome.rounds, served_from.elapsed().as_secs_f64(), memory_line());
+                    eprintln!(
+                        "LAPTOP request p{} pass={pass} prompt={} produced={} rounds={} ttft_ms={ttft:.1} prompt_ms={prompt_ms:.1}                         decode_ms={decode_ms:.1} total_ms={total:.1} prefill_tok_s={prefill:.1} decode_tok_s={decode:.2} t={:.1}; {}",
+                        index + 1,
+                        ids.len(),
+                        out.len(),
+                        outcome.rounds,
+                        served_from.elapsed().as_secs_f64(),
+                        memory_line()
+                    );
                     if let Some(stats) = stack.expert_tier_stats() {
                         eprintln!("LAPTOP tier p{} pass={pass}: {}", index + 1, stats.describe());
                     }
                     if pass == 0 {
-                        eprintln!("LAPTOP output p{}: {}", index + 1, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
+                        eprintln!(
+                            "LAPTOP output p{}: {}",
+                            index + 1,
+                            out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(",")
+                        );
                     }
                 }
                 Err(e) if skip_failed => {
-                    eprintln!("LAPTOP failed p{} pass={pass} after {done_requests} requests: {e:?} health={:?}; {}", index + 1, stack.health(), memory_line());
+                    eprintln!(
+                        "LAPTOP failed p{} pass={pass} after {done_requests} requests: {e:?} health={:?}; {}",
+                        index + 1,
+                        stack.health(),
+                        memory_line()
+                    );
                     break 'passes;
                 }
                 Err(e) => panic!("request p{} pass {pass} failed: {e:?} health={:?}", index + 1, stack.health()),
             }
         }
     }
-    eprintln!("LAPTOP done: {done_requests} requests in {:.1} s; {}", served_from.elapsed().as_secs_f64(), memory_line());
+    eprintln!(
+        "LAPTOP done: {done_requests} requests in {:.1} s; {}",
+        served_from.elapsed().as_secs_f64(),
+        memory_line()
+    );
     stack.close().expect("stack cleanup failed");
     Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
 }

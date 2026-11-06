@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn the_builder_makes_archives_the_inspector_admits() {
     let bytes = build(&standard());
@@ -25,10 +24,7 @@ fn normalization_aligns_outwards_merges_and_clamps_to_the_archive() {
         [e(0, 12288)]
     );
     // a hole of at least one page keeps two extents
-    assert_eq!(
-        normalize_extents(&[e(0, 10), e(2 * PAGE, 10)], 1 << 20).unwrap(),
-        [e(0, PAGE), e(2 * PAGE, PAGE)]
-    );
+    assert_eq!(normalize_extents(&[e(0, 10), e(2 * PAGE, 10)], 1 << 20).unwrap(), [e(0, PAGE), e(2 * PAGE, PAGE)]);
     // the last page is clamped to the archive length
     assert_eq!(normalize_extents(&[e(8192, 100)], 8192 + 512).unwrap(), [e(8192, 512)]);
     // beyond the archive is refused
@@ -108,7 +104,11 @@ fn every_row_reads_the_same_bytes_through_a_copy_that_holds_only_the_extents() {
     read_rows_chunk(&full.open(), &parts, &rows, &mut want).unwrap();
     read_rows_chunk(&sparse.open(), &parts, &rows, &mut got).unwrap();
     assert!(want.iter().zip(&got).all(|(x, y)| x.payload == y.payload && x.partition == y.partition));
-    assert_eq!((want[0].partition, want[1000].partition, want[999].partition, want[1776].partition), (0, 1, 0, 1), "the seam");
+    assert_eq!(
+        (want[0].partition, want[1000].partition, want[999].partition, want[1776].partition),
+        (0, 1, 0, 1),
+        "the seam"
+    );
     assert!(want.iter().any(|p| p.payload.iter().any(|b| *b != 0)));
 }
 
@@ -124,10 +124,7 @@ fn the_census_totals_every_record_once_and_matches_the_reads() {
     assert_eq!((ple.records, nested.records, raw.records), (2, 2, 1));
     assert_eq!(ple.elements, 1777 * 160);
     // sections tile the payload exactly
-    assert_eq!(
-        ple.section_bytes + nested.section_bytes + raw.section_bytes + c.payload_offset,
-        c.archive_bytes
-    );
+    assert_eq!(ple.section_bytes + nested.section_bytes + raw.section_bytes + c.payload_offset, c.archive_bytes);
     // exact bytes read: metadata + the rows of both partitions + two 8-byte books
     let rows: u64 = 1777 * (10 + 40);
     assert_eq!(ple.exact_read_bytes, rows + 16);
@@ -138,7 +135,17 @@ fn the_census_totals_every_record_once_and_matches_the_reads() {
     assert!(c.serve.extent_bytes() < c.archive_bytes);
     assert_eq!(c.unread_extent_bytes(), c.archive_bytes - c.serve.extent_bytes());
     let text = c.render(true);
-    for needle in ["archive_bytes=", "ple-rows (read)", "nested (never read)", "raw (never read)", "serve_read_exact_bytes=", "sparse_copy_bytes=", "never_read_bytes=", "dense.big", "bytes_before_first_ple_section="] {
+    for needle in [
+        "archive_bytes=",
+        "ple-rows (read)",
+        "nested (never read)",
+        "raw (never read)",
+        "serve_read_exact_bytes=",
+        "sparse_copy_bytes=",
+        "never_read_bytes=",
+        "dense.big",
+        "bytes_before_first_ple_section=",
+    ] {
         assert!(text.contains(needle), "{needle} missing in\n{text}");
     }
     assert!(!c.render(false).contains("dense.big"), "the summary lists only the PLE records");
@@ -162,14 +169,19 @@ fn a_sparse_copy_has_the_same_pinned_digest_as_the_archive_and_verifies() {
     digest_extents(&sparse.open(), &reads.extents, |n| seen += n).unwrap();
     assert_eq!(seen, reads.extent_bytes());
 
-    let ok = VerifiedKarPleArtifact::verify_sparse(inspect(&sparse).into_owner_controlled(), standard_profile(&bytes), &pin).unwrap();
+    let ok =
+        VerifiedKarPleArtifact::verify_sparse(inspect(&sparse).into_owner_controlled(), standard_profile(&bytes), &pin)
+            .unwrap();
     assert!(ok.is_sparse());
     assert_eq!(ok.serve_extents(), &reads.extents[..], "the artifact reads exactly the extents the census lists");
     // the full-archive verifier does not accept a sparse copy (its SHA-256 is different)
-    let refused = VerifiedKarPleArtifact::verify(inspect(&sparse).into_owner_controlled(), standard_profile(&bytes)).err().unwrap();
+    let refused = VerifiedKarPleArtifact::verify(inspect(&sparse).into_owner_controlled(), standard_profile(&bytes))
+        .err()
+        .unwrap();
     assert!(refused.to_string().contains("full archive SHA"), "{refused}");
     // ... and it still accepts the full file
-    let full_ok = VerifiedKarPleArtifact::verify(inspect(&full).into_owner_controlled(), standard_profile(&bytes)).unwrap();
+    let full_ok =
+        VerifiedKarPleArtifact::verify(inspect(&full).into_owner_controlled(), standard_profile(&bytes)).unwrap();
     assert!(!full_ok.is_sparse());
     assert_eq!(full_ok.serve_extents(), ok.serve_extents());
 }
@@ -181,12 +193,17 @@ fn a_sparse_copy_is_refused_for_a_wrong_pin_a_changed_extent_byte_or_a_changed_l
     let i = inspect(&full);
     let reads = i.serve_reads(&[PART0, PART1]).unwrap();
     let pin = digest_extents(&full.open(), &reads.extents, |_| {}).unwrap();
-    let verify = |t: &Temp, pin: &[u8; 32]| VerifiedKarPleArtifact::verify_sparse(inspect(t).into_owner_controlled(), standard_profile(&bytes), pin);
+    let verify = |t: &Temp, pin: &[u8; 32]| {
+        VerifiedKarPleArtifact::verify_sparse(inspect(t).into_owner_controlled(), standard_profile(&bytes), pin)
+    };
     // wrong pin
     let sparse = sparse_copy("rs0", &bytes, &reads.extents);
     let mut wrong = pin;
     wrong[0] ^= 1;
-    assert!(matches!(verify(&sparse, &wrong).err().unwrap(), KarError::Integrity("KAR sparse extents SHA-256 mismatch")));
+    assert!(matches!(
+        verify(&sparse, &wrong).err().unwrap(),
+        KarError::Integrity("KAR sparse extents SHA-256 mismatch")
+    ));
     assert!(verify(&sparse, &[0; 32]).is_err(), "the unpinned (all zero) digest never matches");
     // one flipped byte in each kind of extent: a scale, a plane of part 0, a plane of part 1, a book
     let p0 = i.nested_record(PART0).unwrap();
@@ -240,7 +257,13 @@ fn an_extent_list_that_misses_a_read_range_is_refused_at_verification() {
     let pin_short = digest_extents(&full.open(), &short, |_| {}).unwrap();
     let sparse = sparse_copy("mshort", &bytes, &short);
     assert!(last.len > 0);
-    let e = VerifiedKarPleArtifact::verify_sparse(inspect(&sparse).into_owner_controlled(), standard_profile(&bytes), &pin_short).err().unwrap();
+    let e = VerifiedKarPleArtifact::verify_sparse(
+        inspect(&sparse).into_owner_controlled(),
+        standard_profile(&bytes),
+        &pin_short,
+    )
+    .err()
+    .unwrap();
     assert!(matches!(e, KarError::Integrity(_)), "{e}");
 }
 

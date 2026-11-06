@@ -151,11 +151,7 @@ pub(crate) fn with_read_ahead<R>(
                 }
                 #[cfg(not(target_os = "linux"))]
                 let _ = (&mut advised, advise_willneed as fn(&File, u64, u64));
-                let mut buffer = pool
-                    .lock()
-                    .ok()
-                    .and_then(|mut p| p.pop())
-                    .unwrap_or_default();
+                let mut buffer = pool.lock().ok().and_then(|mut p| p.pop()).unwrap_or_default();
                 buffer.resize(count, 0);
                 if let Err(error) = read_exact_at(file, &mut buffer, start + offset) {
                     for tx in &senders {
@@ -165,11 +161,7 @@ pub(crate) fn with_read_ahead<R>(
                 }
                 // The bytes are in `buffer` now; the cached pages behind them are not needed again by this pass.
                 evict_span(file, start + offset, count as u64);
-                let chunk = Arc::new(Chunk {
-                    offset,
-                    data: buffer,
-                    pool: Arc::clone(&pool),
-                });
+                let chunk = Arc::new(Chunk { offset, data: buffer, pool: Arc::clone(&pool) });
                 let mut any = false;
                 for tx in &senders {
                     any |= tx.send(Ok(Arc::clone(&chunk))).is_ok();
@@ -190,8 +182,7 @@ mod tests {
     use std::io::Write;
 
     fn temp_file(name: &str, bytes: &[u8]) -> (std::path::PathBuf, File) {
-        let path =
-            std::env::temp_dir().join(format!("leleka-readahead-{}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("leleka-readahead-{}-{name}", std::process::id()));
         let mut file = File::create(&path).unwrap();
         file.write_all(bytes).unwrap();
         drop(file);
@@ -199,37 +190,34 @@ mod tests {
     }
 
     fn pattern(len: usize) -> Vec<u8> {
-        (0..len)
-            .map(|i| (i.wrapping_mul(31) ^ (i >> 7)) as u8)
-            .collect()
+        (0..len).map(|i| (i.wrapping_mul(31) ^ (i >> 7)) as u8).collect()
     }
 
     #[test]
     fn every_consumer_sees_the_whole_span_in_order() {
         let data = pattern(CHUNK_BYTES * 2 + 12345);
         let (path, file) = temp_file("span", &data);
-        let collected: Vec<Vec<u8>> =
-            with_read_ahead(&file, 100, data.len() as u64 - 100, 2, |receivers| {
-                thread::scope(|scope| {
-                    let handles: Vec<_> = receivers
-                        .into_iter()
-                        .map(|rx| {
-                            scope.spawn(move || {
-                                let mut out = Vec::new();
-                                let mut expected = 0u64;
-                                for item in rx {
-                                    let chunk = item.unwrap();
-                                    assert_eq!(chunk.offset, expected);
-                                    expected += chunk.len() as u64;
-                                    out.extend_from_slice(&chunk);
-                                }
-                                out
-                            })
+        let collected: Vec<Vec<u8>> = with_read_ahead(&file, 100, data.len() as u64 - 100, 2, |receivers| {
+            thread::scope(|scope| {
+                let handles: Vec<_> = receivers
+                    .into_iter()
+                    .map(|rx| {
+                        scope.spawn(move || {
+                            let mut out = Vec::new();
+                            let mut expected = 0u64;
+                            for item in rx {
+                                let chunk = item.unwrap();
+                                assert_eq!(chunk.offset, expected);
+                                expected += chunk.len() as u64;
+                                out.extend_from_slice(&chunk);
+                            }
+                            out
                         })
-                        .collect();
-                    handles.into_iter().map(|h| h.join().unwrap()).collect()
-                })
-            });
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            })
+        });
         for out in collected {
             assert_eq!(out, data[100..]);
         }

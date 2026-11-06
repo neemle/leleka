@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 /// The prefix cache's device side over the stack's own owners.
 impl<'a, 'ctx> PrefixDevice for OriginalServeStack<'a, 'ctx> {
     type State = StackState;
@@ -44,7 +43,8 @@ impl<'a, 'ctx> PrefixDevice for OriginalServeStack<'a, 'ctx> {
         let blocks: Vec<&ParkedBlock> = blocks.iter().map(|(_, block)| &block.0).collect();
         let _p = profile::span("prefix.import_session");
         // a refused import touches nothing; a failed physical one poisons the executor
-        let imported = self.executor.import_session(self.binding, &self.dense, &mut self.session, &state.session, &blocks);
+        let imported =
+            self.executor.import_session(self.binding, &self.dense, &mut self.session, &state.session, &blocks);
         if let Err(error) = imported {
             self.mark_broken(error);
         }
@@ -120,7 +120,12 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         self.conversation = Some(conversation);
         resume
     }
-    fn prefill(&mut self, request: &ServeRequest, resume: usize, cancel: &mut dyn FnMut() -> bool) -> std::result::Result<(), SpecError> {
+    fn prefill(
+        &mut self,
+        request: &ServeRequest,
+        resume: usize,
+        cancel: &mut dyn FnMut() -> bool,
+    ) -> std::result::Result<(), SpecError> {
         let started = self.config.clock.now();
         self.timing = (0.0, 0.0);
         self.marks.resumed = self.marks.since(&self.config.clock);
@@ -148,7 +153,13 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         // an exit before the decode phase queued the refill still refills now; one before it waited still waits
         if std::mem::take(&mut self.refill_due) {
             if let Some(cache) = self.expert_cache.as_mut() {
-                if let Err(error) = original_serve_residency::refill_lent(self.binding, &self.moe, cache, &mut self.residency.spans, false) {
+                if let Err(error) = original_serve_residency::refill_lent(
+                    self.binding,
+                    &self.moe,
+                    cache,
+                    &mut self.residency.spans,
+                    false,
+                ) {
                     self.mark_broken(error);
                 }
             }
@@ -164,14 +175,27 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         profile::add("decode.phase", self.timing.1);
         if profile::enabled() {
             let t1 = self.residency.stats;
-            let (v, p, c) = (t1.vram_entries - tier0.vram_entries, t1.pcie_entries - tier0.pcie_entries, t1.cpu_entries - tier0.cpu_entries);
+            let (v, p, c) = (
+                t1.vram_entries - tier0.vram_entries,
+                t1.pcie_entries - tier0.pcie_entries,
+                t1.cpu_entries - tier0.cpu_entries,
+            );
             let all = (v + p + c).max(1) as f64;
             // the Original's hit rate: VRAM entries over VRAM + CPU entries (PCIe entries are in neither count)
             eprintln!(
                 "DBG tier request: vram {v} ({:.1}%) pcie {p} ({:.1}%) cpu {c} ({:.1}%) hit_rate_original_def {:.1}% adaptations {} swaps {} pcie_num {}",
-                100.0 * v as f64 / all, 100.0 * p as f64 / all, 100.0 * c as f64 / all,
-                100.0 * v as f64 / ((v + c).max(1) as f64), t1.adaptations - tier0.adaptations, t1.swaps - tier0.swaps,
-                self.residency.pcie_lag.as_ref().map(|l| l.pcie_num()).or_else(|| self.residency.pcie_auto.as_ref().map(|a| a.pcie_num())).unwrap_or(self.config.expert_tier.pcie_num())
+                100.0 * v as f64 / all,
+                100.0 * p as f64 / all,
+                100.0 * c as f64 / all,
+                100.0 * v as f64 / ((v + c).max(1) as f64),
+                t1.adaptations - tier0.adaptations,
+                t1.swaps - tier0.swaps,
+                self.residency
+                    .pcie_lag
+                    .as_ref()
+                    .map(|l| l.pcie_num())
+                    .or_else(|| self.residency.pcie_auto.as_ref().map(|a| a.pcie_num()))
+                    .unwrap_or(self.config.expert_tier.pcie_num())
             );
         }
         // graphs captured after the window/commit graphs: the MTP round programs of this request's drafts
@@ -192,7 +216,10 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         if let Some(prefix) = self.prefix.as_mut() {
             prefix.finish(completed);
             let (admitted, park_ms, consider_ms) = prefix.request_parking();
-            operator_text(&format!("prefix request done: admitted={admitted} park_ms={park_ms:.1} policy_ms={consider_ms:.1} {}", prefix.describe()));
+            operator_text(&format!(
+                "prefix request done: admitted={admitted} park_ms={park_ms:.1} policy_ms={consider_ms:.1} {}",
+                prefix.describe()
+            ));
         }
     }
 }

@@ -34,7 +34,10 @@
 //!   cargo run --release -p leleka-native-cpu-expert --example kernel_ab -- compare D
 //!   cargo test -p leleka-native-cpu-expert --example kernel_ab
 
-use leleka_native_cpu_expert::{BorrowedExpert, BorrowedGroup, DirectCpuPool, DownFormat, GateUpFormat, PreparedJob, cpu_kernel_report, rust_topology};
+use leleka_native_cpu_expert::{
+    BorrowedExpert, BorrowedGroup, DirectCpuPool, DownFormat, GateUpFormat, PreparedJob, cpu_kernel_report,
+    rust_topology,
+};
 use sha2::{Digest, Sha256};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -77,7 +80,8 @@ const GATE_UP: [(i32, GateUpFormat, usize, usize, &str); 7] = [
     (16, GateUpFormat::Iq2Xxs, 256, 66, "IQ2_XXS"),
     (17, GateUpFormat::Iq2Xs, 256, 74, "IQ2_XS"),
 ];
-const DOWN: [(i32, DownFormat, usize, usize, &str); 2] = [(20, DownFormat::Iq4Nl, 32, 18, "IQ4_NL"), (42, DownFormat::Q2_0, 64, 18, "Q2_0")];
+const DOWN: [(i32, DownFormat, usize, usize, &str); 2] =
+    [(20, DownFormat::Iq4Nl, 32, 18, "IQ4_NL"), (42, DownFormat::Q2_0, 64, 18, "Q2_0")];
 
 fn gate_up_row(id: i32) -> Option<&'static (i32, GateUpFormat, usize, usize, &'static str)> {
     GATE_UP.iter().find(|r| r.0 == id)
@@ -102,7 +106,11 @@ impl Refusal {
 }
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.incomplete { write!(f, "incomplete directory: {}: {}", self.file, self.reason) } else { write!(f, "REFUSED {}: {}", self.file, self.reason) }
+        if self.incomplete {
+            write!(f, "incomplete directory: {}: {}", self.file, self.reason)
+        } else {
+            write!(f, "REFUSED {}: {}", self.file, self.reason)
+        }
     }
 }
 
@@ -156,13 +164,14 @@ fn now_utc() -> String {
 
 fn is_utc(s: &str) -> bool {
     let b = s.as_bytes();
-    b.len() == 20 && b.iter().enumerate().all(|(i, c)| match i {
-        4 | 7 => *c == b'-',
-        10 => *c == b'T',
-        13 | 16 => *c == b':',
-        19 => *c == b'Z',
-        _ => c.is_ascii_digit(),
-    })
+    b.len() == 20
+        && b.iter().enumerate().all(|(i, c)| match i {
+            4 | 7 => *c == b'-',
+            10 => *c == b'T',
+            13 | 16 => *c == b':',
+            19 => *c == b'Z',
+            _ => c.is_ascii_digit(),
+        })
 }
 
 fn is_hex(s: &str, min: usize, max: usize) -> bool {
@@ -384,7 +393,11 @@ impl Json {
     }
     fn float(&self, key: &str) -> Result<f64, String> {
         match self.req(key)? {
-            Json::Num(n) => n.parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("key {key:?} is not a finite number")),
+            Json::Num(n) => n
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| format!("key {key:?} is not a finite number")),
             _ => Err(format!("key {key:?} is not a number")),
         }
     }
@@ -436,8 +449,12 @@ fn validate_in_header(h: &[u8; IN_HEADER], file_len: u64) -> Result<InHeader, St
         return Err(format!("unsupported version {}, expected 1", le32(h, 4)));
     }
     let (gu, down) = (le32(h, 8) as i32, le32(h, 12) as i32);
-    let Some(&(_, _, gq, gb, _)) = gate_up_row(gu) else { return Err(format!("gate/up type {gu} is not in the KAB1 list")) };
-    let Some(&(_, _, dq, db, _)) = down_row(down) else { return Err(format!("down type {down} is not in the KAB1 list")) };
+    let Some(&(_, _, gq, gb, _)) = gate_up_row(gu) else {
+        return Err(format!("gate/up type {gu} is not in the KAB1 list"));
+    };
+    let Some(&(_, _, dq, db, _)) = down_row(down) else {
+        return Err(format!("down type {down} is not in the KAB1 list"));
+    };
     let rows = le32(h, 16) as usize;
     if !(1..=MAX_ROWS).contains(&rows) {
         return Err(format!("rows {rows} outside 1..={MAX_ROWS}"));
@@ -449,7 +466,9 @@ fn validate_in_header(h: &[u8; IN_HEADER], file_len: u64) -> Result<InHeader, St
     let dsize = (FF / dq * db * H) as u64;
     let (g, u, d) = (le32(h, 28) as u64, le32(h, 32) as u64, le32(h, 36) as u64);
     if g != gsize || u != gsize || d != dsize {
-        return Err(format!("byte counts gate/up/down {g}/{u}/{d} differ from the format-derived {gsize}/{gsize}/{dsize}"));
+        return Err(format!(
+            "byte counts gate/up/down {g}/{u}/{d} differ from the format-derived {gsize}/{gsize}/{dsize}"
+        ));
     }
     if h[40..].iter().any(|b| *b != 0) {
         return Err("header padding is not zero".to_owned());
@@ -563,7 +582,11 @@ fn parse_manifest(m: &Json) -> Result<(Provenance, Vec<CaseEntry>, FileTable), S
         compiler_id: p.str("compiler_id")?.to_owned(),
         compiler_version: p.str("compiler_version")?.to_owned(),
         target_triple: p.str("target_triple")?.to_owned(),
-        reference_flags: format!("strata_cxx_flags: {}; ggml_cpu_arch_flags: {}", flags.str("strata_cxx_flags")?, flags.str("ggml_cpu_arch_flags")?),
+        reference_flags: format!(
+            "strata_cxx_flags: {}; ggml_cpu_arch_flags: {}",
+            flags.str("strata_cxx_flags")?,
+            flags.str("ggml_cpu_arch_flags")?
+        ),
         avx512_ok,
     };
     let Json::Arr(cases_json) = m.req("cases")? else { return Err("cases is not an array".to_owned()) };
@@ -588,13 +611,21 @@ fn parse_manifest(m: &Json) -> Result<(Provenance, Vec<CaseEntry>, FileTable), S
             if c.str(&key)? != name {
                 return Err(format!("case {id}: file name {:?} is not {name}", c.str(&key)?));
             }
-            outs.push(OutRef { tree, name, sha256: c.str(&format!("{key}_sha256"))?.to_owned(), bytes: c.uint(&format!("{key}_bytes"))? });
+            outs.push(OutRef {
+                tree,
+                name,
+                sha256: c.str(&format!("{key}_sha256"))?.to_owned(),
+                bytes: c.uint(&format!("{key}_bytes"))?,
+            });
         }
         let tolerance = match (c.str("equality")?, c.req("tolerance")?) {
             ("bitwise", Json::Null) => None,
             ("tolerance", t @ Json::Obj(_)) => {
                 if t.str("metric")? != TOLERANCE_METRIC {
-                    return Err(format!("case {id}: tolerance metric {:?} is not {TOLERANCE_METRIC}", t.str("metric")?));
+                    return Err(format!(
+                        "case {id}: tolerance metric {:?} is not {TOLERANCE_METRIC}",
+                        t.str("metric")?
+                    ));
                 }
                 let value = match t.req("value")? {
                     Json::Num(n) => n.parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0),
@@ -607,16 +638,32 @@ fn parse_manifest(m: &Json) -> Result<(Provenance, Vec<CaseEntry>, FileTable), S
                     return Err(format!("case {id}: tolerance needs a non-empty basis and a UTC basis_written_utc"));
                 }
                 if written.as_str() > built {
-                    return Err(format!("case {id}: the tolerance basis was written {written}, after the reference run {built}"));
+                    return Err(format!(
+                        "case {id}: the tolerance basis was written {written}, after the reference run {built}"
+                    ));
                 }
                 Some(Tolerance { value, basis, basis_written_utc: written })
             }
-            (other, _) => return Err(format!("case {id}: equality {other:?} and tolerance disagree (bitwise needs null, tolerance an object)")),
+            (other, _) => {
+                return Err(format!(
+                    "case {id}: equality {other:?} and tolerance disagree (bitwise needs null, tolerance an object)"
+                ));
+            }
         };
         let in_sha256 = c.str("in_sha256")?.to_owned();
         let gu = c.uint("gu_type")? as i32;
         let down = c.uint("down_type")? as i32;
-        cases.push(CaseEntry { id, gu, down, rows, in_name, in_sha256, in_bytes: c.uint("in_bytes")?, outs, tolerance });
+        cases.push(CaseEntry {
+            id,
+            gu,
+            down,
+            rows,
+            in_name,
+            in_sha256,
+            in_bytes: c.uint("in_bytes")?,
+            outs,
+            tolerance,
+        });
     }
     let Json::Obj(files_json) = m.req("files")? else { return Err("files is not an object".to_owned()) };
     let mut files = Vec::new();
@@ -710,7 +757,13 @@ fn read_case_in(dir: &Path, c: &CaseEntry) -> Result<CaseIn, Refusal> {
 }
 
 /// Reads an `.out` file as f32 bit patterns. `expect` is the manifest's (sha256, bytes) for a C++ file; ours has none.
-fn read_out(path: &Path, name: &str, rows: usize, tree: &str, expect: Option<(&str, u64)>) -> Result<Vec<u32>, Refusal> {
+fn read_out(
+    path: &Path,
+    name: &str,
+    rows: usize,
+    tree: &str,
+    expect: Option<(&str, u64)>,
+) -> Result<Vec<u32>, Refusal> {
     let r = |reason: String| Refusal::new(name, reason);
     let mut f = File::open(path).map_err(|e| r(format!("cannot open: {e}")))?;
     let len = f.metadata().map_err(|e| r(format!("cannot stat: {e}")))?.len();
@@ -815,7 +868,13 @@ impl Outcome {
 /// (the one metric the reader knows, `TOLERANCE_METRIC`).
 fn compare_bits(ours: &[u32], reference: &[u32], tol: Option<&Tolerance>) -> Outcome {
     let scale = reference.iter().map(|b| f64::from(f32::from_bits(*b)).abs()).fold(0.0, f64::max);
-    let mut o = Outcome { compared: reference.len(), mismatches: 0, differing_bits: 0, max_abs_error: 0.0, first_mismatch: None };
+    let mut o = Outcome {
+        compared: reference.len(),
+        mismatches: 0,
+        differing_bits: 0,
+        max_abs_error: 0.0,
+        first_mismatch: None,
+    };
     for (i, (a, b)) in ours.iter().zip(reference).enumerate() {
         let err = (f64::from(f32::from_bits(*a)) - f64::from(f32::from_bits(*b))).abs();
         if a != b {
@@ -900,7 +959,10 @@ fn record_json(r: &RecordInput) -> String {
         role = jstr(&r.machine_role),
         cpu = jstr(&r.cpu_model),
         os = jstr(&r.os),
-        kernel = jstr(&format!("routed-expert-gate-up-down {gu}+{down} rows={} (equality only; timing {NOT_MEASURED})", c.rows)),
+        kernel = jstr(&format!(
+            "routed-expert-gate-up-down {gu}+{down} rows={} (equality only; timing {NOT_MEASURED})",
+            c.rows
+        )),
         oc = jstr(&r.ours_compiler),
         ov = jstr(&r.ours_version),
         ot = jstr(&r.ours_triple),
@@ -941,10 +1003,19 @@ fn write_out(path: &Path, rows: usize, tree: &str, values: &[f32]) -> Result<(),
 /// Our kernels on one verified case through the public API: PreparedJob only for the input validation it performs, then one
 /// `compute_group` over borrowed bytes (one expert, `rows` tokens, pairs `(t, 0)`, stride 1).
 fn compute_case(pool: &mut DirectCpuPool, case: &CaseIn) -> Result<Vec<f32>, String> {
-    let (gu, down) = (gate_up_row(case.header.gu).ok_or("gate/up type")?.1, down_row(case.header.down).ok_or("down type")?.1);
+    let (gu, down) =
+        (gate_up_row(case.header.gu).ok_or("gate/up type")?.1, down_row(case.header.down).ok_or("down type")?.1);
     let input = case.input();
-    PreparedJob::new(gu, down, case.gate().into(), case.up().into(), case.down().into(), input.clone().into(), case.header.rows)
-        .map_err(|e| format!("PreparedJob refused the input: {e:?}"))?;
+    PreparedJob::new(
+        gu,
+        down,
+        case.gate().into(),
+        case.up().into(),
+        case.down().into(),
+        input.clone().into(),
+        case.header.rows,
+    )
+    .map_err(|e| format!("PreparedJob refused the input: {e:?}"))?;
     let pairs: Vec<(usize, usize)> = (0..case.header.rows).map(|t| (t, 0)).collect();
     let expert = BorrowedExpert { gate: case.gate(), up: case.up(), down: case.down(), pairs: &pairs };
     let experts = [expert];
@@ -955,7 +1026,10 @@ fn compute_case(pool: &mut DirectCpuPool, case: &CaseIn) -> Result<Vec<f32>, Str
 }
 
 fn family_of(report: &[String]) -> Option<&'static str> {
-    report.iter().find(|l| l.starts_with("cpu: process kernel family ")).map(|l| if l.starts_with("cpu: process kernel family AVX-512") { "avx512" } else { "avx2" })
+    report
+        .iter()
+        .find(|l| l.starts_with("cpu: process kernel family "))
+        .map(|l| if l.starts_with("cpu: process kernel family AVX-512") { "avx512" } else { "avx2" })
 }
 
 fn cmd_run_tree(dir: &Path, tree: &str, out: &Path, pin: usize, only_case: Option<&str>) -> Result<ExitCode, String> {
@@ -996,7 +1070,9 @@ fn sibling_idle(cpu: usize) -> bool {
     if !cfg!(target_os = "linux") {
         return false;
     }
-    let Ok(list) = fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list")) else { return false };
+    let Ok(list) = fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list")) else {
+        return false;
+    };
     let mut siblings = Vec::new();
     for part in list.trim().split(',') {
         let (a, b) = part.split_once('-').unwrap_or((part, part));
@@ -1033,7 +1109,14 @@ fn rustc_info() -> (String, String) {
     let triple = if cfg!(windows) { "x86_64-pc-windows-msvc" } else { "x86_64-unknown-linux-gnu" };
     let version = candidates
         .iter()
-        .find_map(|rustc| Command::new(rustc).arg("--version").output().ok().filter(|o| o.status.success()).and_then(|o| String::from_utf8(o.stdout).ok()))
+        .find_map(|rustc| {
+            Command::new(rustc)
+                .arg("--version")
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .and_then(|o| String::from_utf8(o.stdout).ok())
+        })
         .map_or_else(|| "unknown (rustc not runnable at record time)".to_owned(), |s| s.trim().to_owned());
     (version, triple.to_owned())
 }
@@ -1067,7 +1150,14 @@ struct Options {
 }
 
 fn parse_options(args: &[String]) -> Result<Options, String> {
-    let mut o = Options { out: None, pin: 0, machine_role: None, trees: TREES.iter().map(|t| (*t).to_owned()).collect(), tree: None, case: None };
+    let mut o = Options {
+        out: None,
+        pin: 0,
+        machine_role: None,
+        trees: TREES.iter().map(|t| (*t).to_owned()).collect(),
+        tree: None,
+        case: None,
+    };
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut value = |what: &str| it.next().cloned().ok_or_else(|| format!("{what} needs a value"));
@@ -1096,7 +1186,12 @@ fn cmd_compare(dir: &Path, opts: &Options) -> Result<ExitCode, String> {
             return Ok(ExitCode::from(if e.incomplete { 2 } else { 1 }));
         }
     };
-    println!("KAB1 directory verified: {} files, {} cases, manifest sha256 {}", verified.file_count, verified.cases.len(), verified.manifest_sha256);
+    println!(
+        "KAB1 directory verified: {} files, {} cases, manifest sha256 {}",
+        verified.file_count,
+        verified.cases.len(),
+        verified.manifest_sha256
+    );
     let out = opts.out.clone().unwrap_or_else(|| {
         let name = dir.file_name().map_or_else(|| "kab1".to_owned(), |n| n.to_string_lossy().into_owned());
         dir.parent().unwrap_or(Path::new(".")).join(format!("{name}.rust"))
@@ -1111,14 +1206,27 @@ fn cmd_compare(dir: &Path, opts: &Options) -> Result<ExitCode, String> {
     fs::create_dir_all(&records).map_err(|e| format!("{}: {e}", records.display()))?;
     let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
     let parent_env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
-    let machine_role = opts.machine_role.clone().or_else(|| std::env::var("HOSTNAME").ok()).or_else(|| std::env::var("COMPUTERNAME").ok()).unwrap_or_else(|| "unknown".to_owned());
+    let machine_role = opts
+        .machine_role
+        .clone()
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .or_else(|| std::env::var("COMPUTERNAME").ok())
+        .unwrap_or_else(|| "unknown".to_owned());
     let (rustc_version, triple) = rustc_info();
-    let flags = format!("cargo profile {}; RUSTFLAGS={:?}; target-cpu default", if cfg!(debug_assertions) { "dev" } else { "release" }, std::env::var("RUSTFLAGS").unwrap_or_default());
+    let flags = format!(
+        "cargo profile {}; RUSTFLAGS={:?}; target-cpu default",
+        if cfg!(debug_assertions) { "dev" } else { "release" },
+        std::env::var("RUSTFLAGS").unwrap_or_default()
+    );
     let mut all_equal = true;
     let mut cells = 0usize;
     for tree in &opts.trees {
         let sibling = sibling_idle(opts.pin);
-        let probe = Proc { imp: Impl::Rust, tree: TREES.iter().find(|t| **t == tree.as_str()).copied().unwrap_or("avx2"), rep: 'a' };
+        let probe = Proc {
+            imp: Impl::Rust,
+            tree: TREES.iter().find(|t| **t == tree.as_str()).copied().unwrap_or("avx2"),
+            rep: 'a',
+        };
         let mut cmd = scrubbed_command(&exe, &parent_env, &cell_env(&probe));
         cmd.arg("run-tree").arg(dir).args(["--tree", tree, "--out"]).arg(&out).args(["--pin", &opts.pin.to_string()]);
         let res = cmd.output().map_err(|e| format!("cannot start the {tree} process: {e}"))?;
@@ -1127,7 +1235,9 @@ fn cmd_compare(dir: &Path, opts: &Options) -> Result<ExitCode, String> {
         match res.status.code() {
             Some(0) => {}
             Some(3) if tree == "avx512" && verified.provenance.avx512_ok == Some(false) => {
-                println!("tree avx512: SKIPPED, this host has no AVX-512 (manifest avx512_ok=false; the reference trees are identical by construction)");
+                println!(
+                    "tree avx512: SKIPPED, this host has no AVX-512 (manifest avx512_ok=false; the reference trees are identical by construction)"
+                );
                 continue;
             }
             code => {
@@ -1136,28 +1246,45 @@ fn cmd_compare(dir: &Path, opts: &Options) -> Result<ExitCode, String> {
                 return Ok(ExitCode::from(1));
             }
         }
-        println!("tree {tree}: {}", report.iter().find(|l| l.starts_with("cpu: process kernel family")).map_or("", String::as_str));
+        println!(
+            "tree {tree}: {}",
+            report.iter().find(|l| l.starts_with("cpu: process kernel family")).map_or("", String::as_str)
+        );
         let tree_name: &str = TREES.iter().find(|t| **t == tree.as_str()).copied().unwrap_or("avx2");
         for c in &verified.cases {
             let ours_name = format!("case-{}.rust-{tree}.out", c.id);
             let ours = read_out(&out.join(&ours_name), &ours_name, c.rows, tree, None).map_err(|e| e.to_string())?;
             let o = c.outs.iter().find(|o| o.tree == tree_name).ok_or("missing reference out")?;
-            let reference = read_out(&verified.dir.join(&o.name), &o.name, c.rows, tree, Some((&o.sha256, o.bytes))).map_err(|e| e.to_string())?;
+            let reference = read_out(&verified.dir.join(&o.name), &o.name, c.rows, tree, Some((&o.sha256, o.bytes)))
+                .map_err(|e| e.to_string())?;
             let outcome = compare_bits(&ours, &reference, c.tolerance.as_ref());
             let label = match (&c.tolerance, outcome.equal()) {
                 (None, true) => "bitwise EQUAL".to_owned(),
                 (None, false) => "bitwise NOT EQUAL".to_owned(),
-                (Some(t), eq) => format!("{} within tolerance {:e} (metric {TOLERANCE_METRIC}; basis: {})", if eq { "EQUAL" } else { "NOT EQUAL" }, t.value, t.basis),
+                (Some(t), eq) => format!(
+                    "{} within tolerance {:e} (metric {TOLERANCE_METRIC}; basis: {})",
+                    if eq { "EQUAL" } else { "NOT EQUAL" },
+                    t.value,
+                    t.basis
+                ),
             };
             let detail = match outcome.first_mismatch {
-                Some((i, a, b)) => format!("; {} of {} values differ, first at {i}: ours {a:#010x} reference {b:#010x}, max abs error {:e}", outcome.mismatches, outcome.compared, outcome.max_abs_error),
+                Some((i, a, b)) => format!(
+                    "; {} of {} values differ, first at {i}: ours {a:#010x} reference {b:#010x}, max abs error {:e}",
+                    outcome.mismatches, outcome.compared, outcome.max_abs_error
+                ),
                 None => format!("; {} values", outcome.compared),
             };
             println!("case {} [{tree}] {label}{detail}", c.id);
             all_equal &= outcome.equal();
             cells += 1;
             let record = record_json(&RecordInput {
-                record_id: format!("kab1-{}-{}-{tree}-{}", verified.provenance.run_id, c.id, started.replace([':', '-'], "")),
+                record_id: format!(
+                    "kab1-{}-{}-{tree}-{}",
+                    verified.provenance.run_id,
+                    c.id,
+                    started.replace([':', '-'], "")
+                ),
                 created_utc: now_utc(),
                 run_started_utc: started.clone(),
                 machine_role: machine_role.clone(),
@@ -1178,7 +1305,11 @@ fn cmd_compare(dir: &Path, opts: &Options) -> Result<ExitCode, String> {
             fs::write(&path, record).map_err(|e| format!("{}: {e}", path.display()))?;
         }
     }
-    println!("compared {cells} cells; records in {}; {}", records.display(), if all_equal { "ALL EQUAL" } else { "NOT ALL EQUAL" });
+    println!(
+        "compared {cells} cells; records in {}; {}",
+        records.display(),
+        if all_equal { "ALL EQUAL" } else { "NOT ALL EQUAL" }
+    );
     Ok(if all_equal && cells > 0 { ExitCode::SUCCESS } else { ExitCode::from(1) })
 }
 
@@ -1312,7 +1443,8 @@ fn llc_of_cpu(cpu: usize) -> Option<Llc> {
     let mut best: Option<Llc> = None;
     for i in 0..16 {
         let d = format!("/sys/devices/system/cpu/cpu{cpu}/cache/index{i}");
-        let (level, kind, size) = (read_text(&format!("{d}/level")), read_text(&format!("{d}/type")), read_text(&format!("{d}/size")));
+        let (level, kind, size) =
+            (read_text(&format!("{d}/level")), read_text(&format!("{d}/type")), read_text(&format!("{d}/size")));
         if level.is_empty() || size.is_empty() || kind == "Instruction" {
             continue;
         }
@@ -1355,7 +1487,9 @@ fn observed_threads() -> Vec<(String, Option<usize>)> {
         for e in dir.flatten() {
             let p = e.path();
             let name = read_text(&format!("{}/comm", p.display()));
-            let cpu = fs::read_to_string(p.join("stat")).ok().and_then(|s| s.get(s.rfind(')')? + 1..)?.split_whitespace().nth(36)?.parse().ok());
+            let cpu = fs::read_to_string(p.join("stat"))
+                .ok()
+                .and_then(|s| s.get(s.rfind(')')? + 1..)?.split_whitespace().nth(36)?.parse().ok());
             v.push((name, cpu));
         }
     }
@@ -1370,7 +1504,10 @@ fn is_managed_name(name: &str) -> bool {
 
 /// Every STRATA_* / LELEKA_* variable the process sees.
 fn managed_env_now() -> BTreeMap<String, String> {
-    std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).filter(|(k, _)| is_managed_name(k)).collect()
+    std::env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .filter(|(k, _)| is_managed_name(k))
+        .collect()
 }
 
 fn json_env(env: &BTreeMap<String, String>) -> String {
@@ -1469,10 +1606,17 @@ struct Timed<'a> {
 impl Timed<'_> {
     fn call(&mut self, weights: &[u8]) -> Result<(), String> {
         let (g, u) = (self.header.gate, self.header.up);
-        let expert = BorrowedExpert { gate: &weights[..g], up: &weights[g..g + u], down: &weights[g + u..g + u + self.header.down_bytes], pairs: &self.pairs };
+        let expert = BorrowedExpert {
+            gate: &weights[..g],
+            up: &weights[g..g + u],
+            down: &weights[g + u..g + u + self.header.down_bytes],
+            pairs: &self.pairs,
+        };
         let experts = [expert];
         let group = BorrowedGroup { tokens: self.tokens, experts: &experts, stride: 1 };
-        self.pool.compute_group(self.gu, self.down, &group, &mut self.out).map_err(|e| format!("compute_group failed: {e:?}"))
+        self.pool
+            .compute_group(self.gu, self.down, &group, &mut self.out)
+            .map_err(|e| format!("compute_group failed: {e:?}"))
     }
 }
 
@@ -1633,7 +1777,8 @@ fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
     // the case: the KAB1 reader rule (validate, then use) and the manifest and case input hashes
     let (manifest_bytes, _provenance, cases, _files) = read_manifest(&t.dir).map_err(|e| e.to_string())?;
     let manifest_sha = sha_hex(&manifest_bytes);
-    let entry = cases.iter().find(|c| c.id == t.case).ok_or_else(|| format!("case {} is not in the manifest", t.case))?;
+    let entry =
+        cases.iter().find(|c| c.id == t.case).ok_or_else(|| format!("case {} is not in the manifest", t.case))?;
     let case = read_case_in(&t.dir, entry).map_err(|e| e.to_string())?;
     let header = case.header;
     let weights = &case.blob[IN_HEADER..header.input_at()];
@@ -1646,9 +1791,13 @@ fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
 
     // the streamed set: K copies, K x stride at least 2 x the last-level cache of the pinned CPU (the design choice of kab_time.cpp)
     let llc = match (t.llc_bytes, llc_of_cpu(t.pin)) {
-        (Some(bytes), found) => Llc { level: found.map_or(0, |l| l.level), bytes, source: "--llc-bytes (override)".to_owned() },
+        (Some(bytes), found) => {
+            Llc { level: found.map_or(0, |l| l.level), bytes, source: "--llc-bytes (override)".to_owned() }
+        }
         (None, Some(l)) => l,
-        (None, None) => return Err(format!("cannot read the last-level cache size of CPU {} from sysfs; pass --llc-bytes", t.pin)),
+        (None, None) => {
+            return Err(format!("cannot read the last-level cache size of CPU {} from sysfs; pass --llc-bytes", t.pin));
+        }
     };
     if llc.bytes == 0 {
         return Err("--llc-bytes must be positive".to_owned());
@@ -1700,14 +1849,30 @@ fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
     let mut regimes = Vec::new();
     let mut all_ok = true;
     let (mut kept_res, mut kept_stm) = (0, 0);
-    for (label, copies, sel) in [("RESIDENT", &res_copies, RegimeSel::Resident), ("STREAMED", &stm_copies, RegimeSel::Streamed)] {
+    for (label, copies, sel) in
+        [("RESIDENT", &res_copies, RegimeSel::Resident), ("STREAMED", &stm_copies, RegimeSel::Streamed)]
+    {
         if t.regime != RegimeSel::Both && t.regime != sel {
             continue;
         }
-        let spec = RegimeSpec { label, copies: copies.clone(), expert_bytes, stride, llc: &llc, slices: t.slices, slice_ms: t.slice_ms, pin: t.pin, selfcheck };
+        let spec = RegimeSpec {
+            label,
+            copies: copies.clone(),
+            expert_bytes,
+            stride,
+            llc: &llc,
+            slices: t.slices,
+            slice_ms: t.slice_ms,
+            pin: t.pin,
+            selfcheck,
+        };
         let r = run_regime(&mut timed, &spec)?;
         all_ok &= r.ok;
-        if sel == RegimeSel::Resident { kept_res = r.kept } else { kept_stm = r.kept }
+        if sel == RegimeSel::Resident {
+            kept_res = r.kept
+        } else {
+            kept_stm = r.kept
+        }
         regimes.push(r.json);
     }
     let ghz1 = core_ghz();
@@ -1719,7 +1884,8 @@ fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
     let pin1 = proc_stat_cpu(t.pin);
     let frac = |f: Option<f64>| f.map_or("null".to_owned(), |v| jnum(v, 4));
     let rust_fmt = |l: &str| jstr(l);
-    let (gu_name, down_name) = (gate_up_row(header.gu).map_or("?", |x| x.4), down_row(header.down).map_or("?", |x| x.4));
+    let (gu_name, down_name) =
+        (gate_up_row(header.gu).map_or("?", |x| x.4), down_row(header.down).map_or("?", |x| x.4));
     let in_name = format!("case-{}.in", t.case);
     let command_line = format!(
         "time --run-dir {} --case {} --slices {} --pin {} --out {}{}{}",
@@ -1735,8 +1901,15 @@ fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
             RegimeSel::Streamed => " --regime streamed".to_owned(),
         }
     );
-    let mut j = String::from("{\n  \"format\": \"KAB1-time\",\n  \"version\": 1,\n  \"mode\": \"time\",\n  \"writer\": \"rust\",\n");
-    j += &format!("  \"command_line\": {},\n  \"run_dir\": {},\n  \"manifest_sha256\": {},\n", jstr(&command_line), jstr(&t.dir.display().to_string()), jstr(&manifest_sha));
+    let mut j = String::from(
+        "{\n  \"format\": \"KAB1-time\",\n  \"version\": 1,\n  \"mode\": \"time\",\n  \"writer\": \"rust\",\n",
+    );
+    j += &format!(
+        "  \"command_line\": {},\n  \"run_dir\": {},\n  \"manifest_sha256\": {},\n",
+        jstr(&command_line),
+        jstr(&t.dir.display().to_string()),
+        jstr(&manifest_sha)
+    );
     j += &format!(
         "  \"case\": {{\"id\": {}, \"gu_type\": {}, \"down_type\": {}, \"gu_name\": {}, \"down_name\": {}, \"rows\": {}, \"input_file\": {}, \"input_sha256\": {}, \"input_sha256_matches_manifest\": true, \"expert_bytes\": {}}},\n",
         jstr(&t.case),
@@ -1759,7 +1932,15 @@ fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
     );
     j += &format!(
         "  \"pool\": {{\"workers\": 1, \"host_drains\": true, \"threads_observed\": [{}], \"note\": \"DirectCpuPool::new(1): one worker thread plus the calling thread that drains beside it (pool.cpp host_works_); both inherit the one-CPU mask of the pin\"}},\n",
-        threads.iter().map(|(n, c)| format!("{{\"name\": {}, \"cpu\": {}}}", jstr(n), c.map_or("null".to_owned(), |c| c.to_string()))).collect::<Vec<_>>().join(", ")
+        threads
+            .iter()
+            .map(|(n, c)| format!(
+                "{{\"name\": {}, \"cpu\": {}}}",
+                jstr(n),
+                c.map_or("null".to_owned(), |c| c.to_string())
+            ))
+            .collect::<Vec<_>>()
+            .join(", ")
     );
     j += &format!(
         "  \"pin\": {{\"cpu\": {}, \"thread_siblings_list\": {}, \"sibling_cpu\": {}, \"physical_core_id\": {}, \"pin_busy_fraction_during_run\": {}, \"sibling_busy_fraction_during_run\": {}, \"sibling_busy_note\": \"/proc/stat jiffies of the sibling logical CPU between the start and the end of this process; it is recorded, no threshold is applied here\", \"scaling_governor\": {}, \"cpufreq_boost\": {}, \"loadavg_start\": {}, \"loadavg_end\": {}, \"final_cpu\": {}}},\n",
@@ -1775,7 +1956,9 @@ fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
         jstr(&read_text("/proc/loadavg")),
         current_cpu().map_or("null".to_owned(), |c| c.to_string())
     );
-    j += &format!("  \"buffers\": {{\"alignment_bytes\": {ALIGN}, \"expert_copy_stride_bytes\": {stride}, \"activations_aligned\": true, \"scratch_aligned\": false, \"scratch_note\": \"the pool's own scratch is allocated inside the crate\"}},\n");
+    j += &format!(
+        "  \"buffers\": {{\"alignment_bytes\": {ALIGN}, \"expert_copy_stride_bytes\": {stride}, \"activations_aligned\": true, \"scratch_aligned\": false, \"scratch_note\": \"the pool's own scratch is allocated inside the crate\"}},\n"
+    );
     j += &format!(
         "  \"clock_calibration\": {{\"method\": {}, \"source\": \"engine/strata/src/kernels/cpu/tq_cpu_parity.cpp --bench: core_ghz() lines 273-284, time_slice() lines 290-304; the dependent-add chain needs inline assembly, so the safe Rust twin chains multiplies\", \"drop_rule\": {{\"source_file\": \"engine/strata/src/kernels/cpu/tq_cpu_parity.cpp\", \"source_line\": 303, \"source_text\": \"std::fabs(g1 - g0) > 0.05 * g0\", \"fraction\": {}, \"meaning\": \"a slice whose calibrated clock moved by more than 5 percent between its before and after calibration is dropped\"}}, \"slice_ms_source\": \"tq_cpu_parity.cpp:461 slice_ms = quick ? 40 : 60\", \"ghz_at_start\": {}, \"ghz_at_end\": {}, \"tsc_invariant\": null, \"clocks\": \"monotonic ns (std::time::Instant); no TSC read: rdtsc and lfence are unsafe intrinsics and the crate keeps unsafe_code = deny\"}},\n",
         jstr(CLOCK_METHOD),
@@ -1797,7 +1980,13 @@ fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
     let tmp = PathBuf::from(format!("{}.tmp", t.out.display()));
     fs::write(&tmp, j.as_bytes()).map_err(|e| format!("{}: {e}", tmp.display()))?;
     fs::rename(&tmp, &t.out).map_err(|e| format!("rename to {}: {e}", t.out.display()))?;
-    println!("kernel_ab time: case={} tree={tree} pin={} slices={} resident_kept={kept_res} streamed_kept={kept_stm} K={copies_k} out={}", t.case, t.pin, t.slices, t.out.display());
+    println!(
+        "kernel_ab time: case={} tree={tree} pin={} slices={} resident_kept={kept_res} streamed_kept={kept_stm} K={copies_k} out={}",
+        t.case,
+        t.pin,
+        t.slices,
+        t.out.display()
+    );
     if !all_ok {
         eprintln!("kernel_ab time: a regime has no kept slice or a slice migrated off CPU {}", t.pin);
         return Ok(ExitCode::from(3));
@@ -1905,8 +2094,23 @@ fn run_cell(cmd: &mut Command, cell: &str) -> Result<std::process::Output, Strin
     if out.status.success() {
         return Ok(out);
     }
-    let tail = |b: &[u8]| String::from_utf8_lossy(b).lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | ");
-    Err(format!("cell {cell} failed ({}): stderr: {}; stdout: {}", out.status.code().map_or("killed by a signal".to_owned(), |c| format!("exit {c}")), tail(&out.stderr), tail(&out.stdout)))
+    let tail = |b: &[u8]| {
+        String::from_utf8_lossy(b)
+            .lines()
+            .rev()
+            .take(3)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join(" | ")
+    };
+    Err(format!(
+        "cell {cell} failed ({}): stderr: {}; stdout: {}",
+        out.status.code().map_or("killed by a signal".to_owned(), |c| format!("exit {c}")),
+        tail(&out.stderr),
+        tail(&out.stdout)
+    ))
 }
 
 fn splitmix(state: &mut u64) -> u64 {
@@ -1945,8 +2149,18 @@ fn make_schedule(seed: u64, batch: u32, rounds: u32, procs: &[Proc]) -> Vec<Vec<
 
 const SCHEDULE_MAGIC: &str = "# KAB1-alt schedule v1";
 
-fn schedule_text(seed: u64, batch: u32, rounds: u32, case: &str, pin: usize, first_round: u32, order: &[Vec<Proc>]) -> String {
-    let mut t = format!("{SCHEDULE_MAGIC} (written before the first run; the runner reads this file back)\n# seed={seed} batch={batch} rounds={rounds} case={case} pin={pin}\n");
+fn schedule_text(
+    seed: u64,
+    batch: u32,
+    rounds: u32,
+    case: &str,
+    pin: usize,
+    first_round: u32,
+    order: &[Vec<Proc>],
+) -> String {
+    let mut t = format!(
+        "{SCHEDULE_MAGIC} (written before the first run; the runner reads this file back)\n# seed={seed} batch={batch} rounds={rounds} case={case} pin={pin}\n"
+    );
     for (i, o) in order.iter().enumerate() {
         t += &format!("{}\t{}\n", first_round + i as u32, o.iter().map(Proc::name).collect::<Vec<_>>().join(","));
     }
@@ -1963,9 +2177,14 @@ fn parse_schedule(text: &str) -> Result<Vec<(u32, Vec<Proc>)>, String> {
     for l in lines.filter(|l| !l.starts_with('#') && !l.is_empty()) {
         let (no, list) = l.split_once('\t').ok_or_else(|| format!("bad schedule line {l:?}"))?;
         let no = no.parse::<u32>().map_err(|_| format!("bad round number in {l:?}"))?;
-        let order: Vec<Proc> = list.split(',').map(|n| Proc::parse(n).ok_or_else(|| format!("unknown process {n:?} in the schedule"))).collect::<Result<_, _>>()?;
+        let order: Vec<Proc> = list
+            .split(',')
+            .map(|n| Proc::parse(n).ok_or_else(|| format!("unknown process {n:?} in the schedule")))
+            .collect::<Result<_, _>>()?;
         if let Some(prev) = rounds.last()
-            && (no != prev.0 + 1 || BTreeSet::from_iter(order.iter()) != BTreeSet::from_iter(prev.1.iter()) || order.len() != prev.1.len())
+            && (no != prev.0 + 1
+                || BTreeSet::from_iter(order.iter()) != BTreeSet::from_iter(prev.1.iter())
+                || order.len() != prev.1.len())
         {
             return Err(format!("round {no} does not follow round {} with the same processes", prev.0));
         }
@@ -2038,7 +2257,8 @@ fn parse_regime(r: &Json, imp: Impl) -> Result<RegimeStat, String> {
             }
         }
     }
-    let selfcheck_key = if imp == Impl::Cpp { "selfcheck_bitwise_equal_compose_expert" } else { "selfcheck_bitwise_equal_first_call" };
+    let selfcheck_key =
+        if imp == Impl::Cpp { "selfcheck_bitwise_equal_compose_expert" } else { "selfcheck_bitwise_equal_first_call" };
     let kept = r.uint("slices_kept")? as usize;
     if kept != ns.len() || kept == 0 {
         return Err(format!("slices_kept {kept} disagrees with the {} kept slices (or none was kept)", ns.len()));
@@ -2059,16 +2279,28 @@ fn parse_regime(r: &Json, imp: Impl) -> Result<RegimeStat, String> {
 }
 
 fn describe_cpp_tree(d: &Json) -> String {
-    let b = |k: &str| d.get(k).map_or("?".to_owned(), |v| match v {
-        Json::Bool(x) => x.to_string(),
-        Json::Num(n) => n.clone(),
-        _ => "?".to_owned(),
-    });
+    let b = |k: &str| {
+        d.get(k).map_or("?".to_owned(), |v| match v {
+            Json::Bool(x) => x.to_string(),
+            Json::Num(n) => n.clone(),
+            _ => "?".to_owned(),
+        })
+    };
     let env = match d.get("strata_env") {
-        Some(Json::Obj(items)) if !items.is_empty() => items.iter().map(|(k, v)| format!("{k}={}", if let Json::Str(s) = v { s.as_str() } else { "?" })).collect::<Vec<_>>().join(" "),
+        Some(Json::Obj(items)) if !items.is_empty() => items
+            .iter()
+            .map(|(k, v)| format!("{k}={}", if let Json::Str(s) = v { s.as_str() } else { "?" }))
+            .collect::<Vec<_>>()
+            .join(" "),
         _ => "no STRATA_* variable set (STRATA_NO_IQ512, STRATA_NO_IQ256 and STRATA_IQ_GATHER unset)".to_owned(),
     };
-    format!("avx2_ok={} avx512_ok={} iq512_gather_on={} iq256_gather_setting={}; {env}", b("avx2_ok"), b("avx512_ok"), b("iq512_gather_on"), b("iq256_gather_setting"))
+    format!(
+        "avx2_ok={} avx512_ok={} iq512_gather_on={} iq256_gather_setting={}; {env}",
+        b("avx2_ok"),
+        b("avx512_ok"),
+        b("iq512_gather_on"),
+        b("iq256_gather_setting")
+    )
 }
 
 /// Parses a process's KAB1-time JSON and checks it against the cell that was started: writer, tree, manifest and input hashes, case,
@@ -2081,10 +2313,18 @@ fn parse_proc_json(p: &Proc, bytes: &[u8], expect: &Expect) -> Result<ProcOut, S
         return Err(fail("the output is not KAB1-time version 1".to_owned()));
     }
     if j.str("writer").map_err(fail)? != p.imp.name() {
-        return Err(fail(format!("the output's writer is {:?}, expected {}", j.str("writer").unwrap_or("?"), p.imp.name())));
+        return Err(fail(format!(
+            "the output's writer is {:?}, expected {}",
+            j.str("writer").unwrap_or("?"),
+            p.imp.name()
+        )));
     }
     if j.str("tree").map_err(fail)? != p.tree {
-        return Err(fail(format!("the process ran the {} tree, the cell asks for {}", j.str("tree").unwrap_or("?"), p.tree)));
+        return Err(fail(format!(
+            "the process ran the {} tree, the cell asks for {}",
+            j.str("tree").unwrap_or("?"),
+            p.tree
+        )));
     }
     if j.str("manifest_sha256").map_err(fail)? != expect.manifest_sha {
         return Err(fail("manifest_sha256 differs from the run directory's".to_owned()));
@@ -2101,11 +2341,14 @@ fn parse_proc_json(p: &Proc, bytes: &[u8], expect: &Expect) -> Result<ProcOut, S
     let mut seen_env = BTreeMap::new();
     if let Json::Obj(items) = j.req("effective_env").map_err(fail)? {
         for (k, v) in items {
-            seen_env.insert(k.clone(), match v {
-                Json::Str(s) => s.clone(),
-                Json::Num(n) => n.clone(),
-                _ => "?".to_owned(),
-            });
+            seen_env.insert(
+                k.clone(),
+                match v {
+                    Json::Str(s) => s.clone(),
+                    Json::Num(n) => n.clone(),
+                    _ => "?".to_owned(),
+                },
+            );
         }
     }
     if seen_env != want_env {
@@ -2128,8 +2371,17 @@ fn parse_proc_json(p: &Proc, bytes: &[u8], expect: &Expect) -> Result<ProcOut, S
     };
     let detail = j.req("tree_detail").map_err(fail)?;
     let (tree_text, cpu_report) = if p.imp == Impl::Rust {
-        let report: Vec<String> = detail.array("cpu_report").map_err(fail)?.iter().filter_map(|l| if let Json::Str(s) = l { Some(s.clone()) } else { None }).collect();
-        let line = report.iter().find(|l| l.starts_with("cpu: process kernel family")).cloned().ok_or_else(|| fail("no process kernel family line".to_owned()))?;
+        let report: Vec<String> = detail
+            .array("cpu_report")
+            .map_err(fail)?
+            .iter()
+            .filter_map(|l| if let Json::Str(s) = l { Some(s.clone()) } else { None })
+            .collect();
+        let line = report
+            .iter()
+            .find(|l| l.starts_with("cpu: process kernel family"))
+            .cloned()
+            .ok_or_else(|| fail("no process kernel family line".to_owned()))?;
         (format!("leleka-serve {line}"), report)
     } else {
         (describe_cpp_tree(detail), Vec::new())
@@ -2196,7 +2448,11 @@ struct BatchCtx<'a> {
 
 fn side_stat(r: &RegimeStat, cycles: bool) -> SideStat {
     let v = if cycles { &r.cycles } else { &r.ns };
-    SideStat { median: if cycles { r.median_cycles } else { r.median_ns }, p05: percentile_of(v, 0.05), p95: percentile_of(v, 0.95) }
+    SideStat {
+        median: if cycles { r.median_cycles } else { r.median_ns },
+        p05: percentile_of(v, 0.05),
+        p95: percentile_of(v, 0.95),
+    }
 }
 
 fn stat_json(s: &SideStat) -> String {
@@ -2204,7 +2460,13 @@ fn stat_json(s: &SideStat) -> String {
 }
 
 fn tool_json(t: &Tool) -> String {
-    format!("{{\"compiler\": {}, \"version\": {}, \"target_triple\": {}, \"flags\": {}}}", jstr(&t.compiler), jstr(&t.version), jstr(&t.triple), jstr(&t.flags))
+    format!(
+        "{{\"compiler\": {}, \"version\": {}, \"target_triple\": {}, \"flags\": {}}}",
+        jstr(&t.compiler),
+        jstr(&t.version),
+        jstr(&t.triple),
+        jstr(&t.flags)
+    )
 }
 
 fn equality_block(c: &CaseEntry, o: &Outcome) -> String {
@@ -2229,19 +2491,39 @@ fn equality_block(c: &CaseEntry, o: &Outcome) -> String {
 /// selfcheck); C++: each process's timed composition equals `compose_expert()` bit for bit (selfcheck), which is the same function.
 fn aa_outcome(a: &ProcOut, b: &ProcOut, rows: usize) -> (Outcome, String) {
     let compared = rows * H;
-    let selfchecks = a.regimes.values().chain(b.regimes.values()).all(|r| r.selfcheck) && a.final_unchanged && b.final_unchanged;
+    let selfchecks =
+        a.regimes.values().chain(b.regimes.values()).all(|r| r.selfcheck) && a.final_unchanged && b.final_unchanged;
     let same = selfchecks && (a.proc.imp == Impl::Cpp || (a.output_sha.is_some() && a.output_sha == b.output_sha));
-    let note = if a.proc.imp == Impl::Cpp { "selfcheck of both processes against compose_expert()" } else { "output sha256 of both processes" };
-    let outcome = Outcome { compared, mismatches: usize::from(!same), differing_bits: usize::from(!same), max_abs_error: 0.0, first_mismatch: None };
+    let note = if a.proc.imp == Impl::Cpp {
+        "selfcheck of both processes against compose_expert()"
+    } else {
+        "output sha256 of both processes"
+    };
+    let outcome = Outcome {
+        compared,
+        mismatches: usize::from(!same),
+        differing_bits: usize::from(!same),
+        max_abs_error: 0.0,
+        first_mismatch: None,
+    };
     (outcome, note.to_owned())
 }
 
 /// The records of one round: per tree and regime the A/B record (ours = Rust `a`, reference = C++ `a`) and the two A/A records.
 fn round_records(ctx: &BatchCtx, round_no: u32, done: &[ProcOut]) -> Result<Vec<(String, String)>, String> {
-    let find = |imp: Impl, tree: &str, rep: char| done.iter().find(|p| p.proc.imp == imp && p.proc.tree == tree && p.proc.rep == rep).ok_or_else(|| format!("round {round_no}: process {}-{tree}-{rep} did not run", imp.name()));
+    let find = |imp: Impl, tree: &str, rep: char| {
+        done.iter()
+            .find(|p| p.proc.imp == imp && p.proc.tree == tree && p.proc.rep == rep)
+            .ok_or_else(|| format!("round {round_no}: process {}-{tree}-{rep} did not run", imp.name()))
+    };
     let p = &ctx.verified.provenance;
     let c = ctx.case;
-    let cpp_tool = Tool { compiler: p.compiler_id.clone(), version: p.compiler_version.clone(), triple: p.target_triple.clone(), flags: p.reference_flags.clone() };
+    let cpp_tool = Tool {
+        compiler: p.compiler_id.clone(),
+        version: p.compiler_version.clone(),
+        triple: p.target_triple.clone(),
+        flags: p.reference_flags.clone(),
+    };
     let (gu, down) = (gate_up_row(c.gu).map_or("?", |x| x.4), down_row(c.down).map_or("?", |x| x.4));
     if done.is_empty() {
         return Err("empty round".to_owned());
@@ -2250,7 +2532,12 @@ fn round_records(ctx: &BatchCtx, round_no: u32, done: &[ProcOut]) -> Result<Vec<
     let mut files = Vec::new();
     let trees: Vec<&'static str> = TREES.iter().copied().filter(|t| done.iter().any(|d| d.proc.tree == *t)).collect();
     for tree in trees {
-        let (cpp_a, cpp_b, rust_a, rust_b) = (find(Impl::Cpp, tree, 'a')?, find(Impl::Cpp, tree, 'b')?, find(Impl::Rust, tree, 'a')?, find(Impl::Rust, tree, 'b')?);
+        let (cpp_a, cpp_b, rust_a, rust_b) = (
+            find(Impl::Cpp, tree, 'a')?,
+            find(Impl::Cpp, tree, 'b')?,
+            find(Impl::Rust, tree, 'a')?,
+            find(Impl::Rust, tree, 'b')?,
+        );
         for regime in ["RESIDENT", "STREAMED"] {
             for kind in [Kind::Ab, Kind::AaCpp, Kind::AaRust] {
                 let (ours, reference, ours_tool, ref_tool) = match kind {
@@ -2260,7 +2547,15 @@ fn round_records(ctx: &BatchCtx, round_no: u32, done: &[ProcOut]) -> Result<Vec<
                 };
                 let (o, r) = (&ours.regimes[regime], &reference.regimes[regime]);
                 if (o.copies_k, o.expert_bytes, o.llc_bytes) != (r.copies_k, r.expert_bytes, r.llc_bytes) {
-                    return Err(format!("round {round_no} {tree} {regime}: the streamed set differs between {} and {} (K {} vs {}, LLC {} vs {})", ours.proc.name(), reference.proc.name(), o.copies_k, r.copies_k, o.llc_bytes, r.llc_bytes));
+                    return Err(format!(
+                        "round {round_no} {tree} {regime}: the streamed set differs between {} and {} (K {} vs {}, LLC {} vs {})",
+                        ours.proc.name(),
+                        reference.proc.name(),
+                        o.copies_k,
+                        r.copies_k,
+                        o.llc_bytes,
+                        r.llc_bytes
+                    ));
                 }
                 let (equality, equality_note) = match kind {
                     Kind::Ab => (equality_block(c, &ctx.equality[tree]), "Rust output against the C++ reference .out file of the run directory, from the equality phase of this batch".to_owned()),
@@ -2285,13 +2580,29 @@ fn round_records(ctx: &BatchCtx, round_no: u32, done: &[ProcOut]) -> Result<Vec<
                 );
                 let drift = o.max_drift.max(r.max_drift);
                 // the two processes of this record, earliest first: the clock before the earlier one, after the later one
-                let (earlier, later) = if position(ours) <= position(reference) { (ours, reference) } else { (reference, ours) };
+                let (earlier, later) =
+                    if position(ours) <= position(reference) { (ours, reference) } else { (reference, ours) };
                 let sibling_idle = ours.sibling_idle == Some(true) && reference.sibling_idle == Some(true);
-                let streamed = if regime == "STREAMED" { format!(",\n  \"streamed\": {{\"copies\": {}, \"expert_bytes\": {}, \"llc_bytes\": {}}}", o.copies_k, o.expert_bytes, o.llc_bytes) } else { String::new() };
-                let rowtype = |unit: &str| format!("{gu}+{down} rows={} {} [{unit}]", c.rows, regime.to_ascii_lowercase());
+                let streamed = if regime == "STREAMED" {
+                    format!(
+                        ",\n  \"streamed\": {{\"copies\": {}, \"expert_bytes\": {}, \"llc_bytes\": {}}}",
+                        o.copies_k, o.expert_bytes, o.llc_bytes
+                    )
+                } else {
+                    String::new()
+                };
+                let rowtype =
+                    |unit: &str| format!("{gu}+{down} rows={} {} [{unit}]", c.rows, regime.to_ascii_lowercase());
                 let json = format!(
                     "{{\n  \"schema_version\": \"1\",\n  \"level\": \"COMPONENT_KERNEL\",\n  \"record_id\": {rid},\n  \"created_utc\": {created},\n  \"run_started_utc\": {started},\n  \"machine\": {{\"machine_role\": {role}, \"cpu_model\": {cpu}, \"gpu_name\": \"none\", \"os\": {os}}},\n  \"kernel\": {kernel},\n  \"toolchain\": {{\n    \"ours\": {ot},\n    \"reference\": {rt}\n  }},\n  \"case_id\": {cid},\n  \"input_sha256\": {insha},\n  \"kab1_manifest_sha256\": {msha},\n  \"tree\": {{\"ours\": {tree_q}, \"reference\": {tree_q}}},\n  \"regime\": {regime_q}{streamed},\n  \"pin\": {{\"logical_cpu\": {pin}, \"sibling_idle\": {sib}}},\n  \"strata_upstream_commit\": {commit},\n  \"clock_calibration\": {{\"method\": {method}, \"ghz_before\": {g0}, \"ghz_after\": {g1}, \"max_drift_fraction\": {drift}, \"slices_total\": {total}, \"slices_dropped\": {dropped}}},\n  \"rows\": [\n    {{\"row_type\": {rt_ns}, \"unit\": \"ns\", \"rounds\": 1, \"ours\": {on}, \"reference\": {rn}}},\n    {{\"row_type\": {rt_cy}, \"unit\": \"cycles\", \"rounds\": 1, \"ours\": {oc}, \"reference\": {rc}}}\n  ],\n  \"aa_noise_floor\": {{\"ours_vs_ours\": {{\"n\": 1, \"ci95_low\": 0, \"ci95_high\": 0}}, \"reference_vs_reference\": {{\"n\": 1, \"ci95_low\": 0, \"ci95_high\": 0}}, \"floor_fraction\": 0}},\n  \"equality\": {equality}\n}}\n",
-                    rid = jstr(&format!("kab1alt-{}-{}-b{}-r{round_no:05}-{}-{tree}-{}", ctx.verified.provenance.run_id, c.id, ctx.batch, kind.slug(), regime.to_ascii_lowercase())),
+                    rid = jstr(&format!(
+                        "kab1alt-{}-{}-b{}-r{round_no:05}-{}-{tree}-{}",
+                        ctx.verified.provenance.run_id,
+                        c.id,
+                        ctx.batch,
+                        kind.slug(),
+                        regime.to_ascii_lowercase()
+                    )),
                     created = jstr(&now_utc()),
                     started = jstr(&ctx.started_utc),
                     role = jstr(&ctx.machine_role),
@@ -2308,7 +2619,11 @@ fn round_records(ctx: &BatchCtx, round_no: u32, done: &[ProcOut]) -> Result<Vec<
                     pin = ctx.pin,
                     sib = sibling_idle,
                     commit = jstr(&p.engine_strata_pin),
-                    method = jstr(&format!("{CLOCK_METHOD}; ghz_before is the ghz_at_start of the earlier process of this record ({}), ghz_after the ghz_at_end of the later one ({}); sibling_idle: the SMT sibling stayed under 5 percent busy during both processes; max_drift_fraction is the largest |g1 - g0| / g0 over every slice of the two processes of this record, slices_total and slices_dropped count their requested and dropped slices", earlier.proc.name(), later.proc.name())),
+                    method = jstr(&format!(
+                        "{CLOCK_METHOD}; ghz_before is the ghz_at_start of the earlier process of this record ({}), ghz_after the ghz_at_end of the later one ({}); sibling_idle: the SMT sibling stayed under 5 percent busy during both processes; max_drift_fraction is the largest |g1 - g0| / g0 over every slice of the two processes of this record, slices_total and slices_dropped count their requested and dropped slices",
+                        earlier.proc.name(),
+                        later.proc.name()
+                    )),
                     g0 = jnum(earlier.ghz_start, 6),
                     g1 = jnum(later.ghz_end, 6),
                     drift = jnum(drift, 6),
@@ -2321,7 +2636,10 @@ fn round_records(ctx: &BatchCtx, round_no: u32, done: &[ProcOut]) -> Result<Vec<
                     oc = stat_json(&side_stat(o, true)),
                     rc = stat_json(&side_stat(r, true)),
                 );
-                files.push((format!("r{round_no:05}.{}.{tree}.{}.json", kind.slug(), regime.to_ascii_lowercase()), json));
+                files.push((
+                    format!("r{round_no:05}.{}.{tree}.{}.json", kind.slug(), regime.to_ascii_lowercase()),
+                    json,
+                ));
             }
         }
     }
@@ -2329,12 +2647,31 @@ fn round_records(ctx: &BatchCtx, round_no: u32, done: &[ProcOut]) -> Result<Vec<
 }
 
 fn aa_equality_block(o: &Outcome) -> String {
-    format!("{{\n    \"mode\": \"bitwise\",\n    \"verdict\": \"{}\",\n    \"compared_values\": {},\n    \"mismatches\": {}\n  }}", if o.equal() { "EQUAL" } else { "NOT_EQUAL" }, o.compared, o.mismatches)
+    format!(
+        "{{\n    \"mode\": \"bitwise\",\n    \"verdict\": \"{}\",\n    \"compared_values\": {},\n    \"mismatches\": {}\n  }}",
+        if o.equal() { "EQUAL" } else { "NOT_EQUAL" },
+        o.compared,
+        o.mismatches
+    )
 }
 
 // ------------------------------------------------------------------------------------------------ alternate: the runner
 
-const ALT_FLAGS: [&str; 13] = ["run-dir", "case", "rounds", "batch", "pin", "schedule", "seed", "out", "slices", "slice-ms", "llc-bytes", "machine-role", "kab"];
+const ALT_FLAGS: [&str; 13] = [
+    "run-dir",
+    "case",
+    "rounds",
+    "batch",
+    "pin",
+    "schedule",
+    "seed",
+    "out",
+    "slices",
+    "slice-ms",
+    "llc-bytes",
+    "machine-role",
+    "kab",
+];
 
 #[derive(Debug)]
 struct AltArgs {
@@ -2386,7 +2723,11 @@ fn parse_alt_args(args: &[String]) -> Result<AltArgs, String> {
 }
 
 fn create_new_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let mut f = fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| format!("{}: {e} (nothing is overwritten)", path.display()))?;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| format!("{}: {e} (nothing is overwritten)", path.display()))?;
     f.write_all(bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -2395,7 +2736,11 @@ fn file_sha(path: &Path) -> Result<String, String> {
 }
 
 fn ours_flags() -> String {
-    format!("cargo profile {}; RUSTFLAGS={:?}; target-cpu default", if cfg!(debug_assertions) { "dev" } else { "release" }, std::env::var("RUSTFLAGS").unwrap_or_default())
+    format!(
+        "cargo profile {}; RUSTFLAGS={:?}; target-cpu default",
+        if cfg!(debug_assertions) { "dev" } else { "release" },
+        std::env::var("RUSTFLAGS").unwrap_or_default()
+    )
 }
 
 fn cmd_alternate(args: &[String]) -> Result<ExitCode, String> {
@@ -2408,7 +2753,12 @@ fn cmd_alternate(args: &[String]) -> Result<ExitCode, String> {
             return Ok(ExitCode::from(if e.incomplete { 2 } else { 1 }));
         }
     };
-    let case = verified.cases.iter().find(|c| c.id == a.case).ok_or_else(|| format!("case {} is not in the manifest", a.case))?.clone();
+    let case = verified
+        .cases
+        .iter()
+        .find(|c| c.id == a.case)
+        .ok_or_else(|| format!("case {} is not in the manifest", a.case))?
+        .clone();
     let out = a.out.clone().unwrap_or_else(|| {
         let name = a.dir.file_name().map_or_else(|| "kab1".to_owned(), |n| n.to_string_lossy().into_owned());
         a.dir.parent().unwrap_or(Path::new(".")).join(format!("{name}.alt-{}", a.case))
@@ -2418,17 +2768,27 @@ fn cmd_alternate(args: &[String]) -> Result<ExitCode, String> {
         return Err("--out must not contain or lie inside the KAB1 directory".to_owned());
     }
     if inside_git_checkout(&out) || inside_git_checkout(&a.schedule) {
-        return Err("--out and --schedule must lie outside every Git checkout (generated artifacts stay out of Git)".to_owned());
+        return Err(
+            "--out and --schedule must lie outside every Git checkout (generated artifacts stay out of Git)".to_owned()
+        );
     }
     let own_exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
     let kab = a.kab.clone().or_else(|| std::env::var_os("KAB").map(PathBuf::from)).unwrap_or_else(|| {
-        PathBuf::from(std::env::var("E2E_ROOT").unwrap_or_else(|_| format!("{}/work/leleka-e2e", std::env::var("HOME").unwrap_or_default()))).join("build/kernel-ab/kab")
+        PathBuf::from(
+            std::env::var("E2E_ROOT")
+                .unwrap_or_else(|_| format!("{}/work/leleka-e2e", std::env::var("HOME").unwrap_or_default())),
+        )
+        .join("build/kernel-ab/kab")
     });
     if !kab.is_file() {
-        return Err(format!("the C++ driver {} does not exist (build tools/kernel-ab/cpp, or pass --kab / set KAB)", kab.display()));
+        return Err(format!(
+            "the C++ driver {} does not exist (build tools/kernel-ab/cpp, or pass --kab / set KAB)",
+            kab.display()
+        ));
     }
     // a host without AVX-512 has no avx512 cells (the C++ reference trees are identical by construction there)
-    let trees: Vec<&'static str> = TREES.iter().copied().filter(|t| *t != "avx512" || verified.provenance.avx512_ok != Some(false)).collect();
+    let trees: Vec<&'static str> =
+        TREES.iter().copied().filter(|t| *t != "avx512" || verified.provenance.avx512_ok != Some(false)).collect();
     let procs = procs_for(&trees);
 
     // the schedule, written BEFORE the first run and read back: the file, not the generator, drives the batch
@@ -2440,15 +2800,27 @@ fn cmd_alternate(args: &[String]) -> Result<ExitCode, String> {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
     create_new_file(&a.schedule, text.as_bytes())?;
-    let schedule = parse_schedule(&fs::read_to_string(&a.schedule).map_err(|e| format!("{}: {e}", a.schedule.display()))?)?;
-    println!("schedule written to {} (sha256 {}) before the first run: {} rounds x {} processes", a.schedule.display(), sha_hex(text.as_bytes()), schedule.len(), procs.len());
+    let schedule =
+        parse_schedule(&fs::read_to_string(&a.schedule).map_err(|e| format!("{}: {e}", a.schedule.display()))?)?;
+    println!(
+        "schedule written to {} (sha256 {}) before the first run: {} rounds x {} processes",
+        a.schedule.display(),
+        sha_hex(text.as_bytes()),
+        schedule.len(),
+        procs.len()
+    );
     let (records_dir, proc_dir) = (out.join("records"), out.join("processes"));
     for d in [&records_dir, &proc_dir] {
         fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
     let parent_env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
     let sibling_at_start = sibling_idle(a.pin);
-    let machine_role = a.machine_role.clone().or_else(|| std::env::var("HOSTNAME").ok()).or_else(|| std::env::var("COMPUTERNAME").ok()).unwrap_or_else(|| "unknown".to_owned());
+    let machine_role = a
+        .machine_role
+        .clone()
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .or_else(|| std::env::var("COMPUTERNAME").ok())
+        .unwrap_or_else(|| "unknown".to_owned());
     let (rustc_version, triple) = rustc_info();
 
     // equality phase: our tree against the C++ reference .out file, per tree, in fresh processes (the kernels are not touched by timing)
@@ -2457,18 +2829,26 @@ fn cmd_alternate(args: &[String]) -> Result<ExitCode, String> {
     for tree in &trees {
         let p = Proc { imp: Impl::Rust, tree, rep: 'a' };
         let mut cmd = scrubbed_command(&own_exe, &parent_env, &cell_env(&p));
-        cmd.arg("run-tree").arg(&a.dir).args(["--tree", tree, "--case", &a.case, "--out"]).arg(&eq_dir).args(["--pin", &a.pin.to_string()]);
+        cmd.arg("run-tree")
+            .arg(&a.dir)
+            .args(["--tree", tree, "--case", &a.case, "--out"])
+            .arg(&eq_dir)
+            .args(["--pin", &a.pin.to_string()]);
         run_cell(&mut cmd, &format!("{}/equality", p.name()))?;
         let ours_name = format!("case-{}.rust-{tree}.out", a.case);
         let ours = read_out(&eq_dir.join(&ours_name), &ours_name, case.rows, tree, None).map_err(|e| e.to_string())?;
         let o = case.outs.iter().find(|o| o.tree == *tree).ok_or("missing reference out")?;
-        let reference = read_out(&a.dir.join(&o.name), &o.name, case.rows, tree, Some((&o.sha256, o.bytes))).map_err(|e| e.to_string())?;
+        let reference = read_out(&a.dir.join(&o.name), &o.name, case.rows, tree, Some((&o.sha256, o.bytes)))
+            .map_err(|e| e.to_string())?;
         let outcome = compare_bits(&ours, &reference, case.tolerance.as_ref());
         println!(
             "EQUALITY {} [{tree}] {}{}",
             a.case,
             if outcome.equal() { "EQUAL" } else { "NOT_EQUAL" },
-            outcome.first_mismatch.map_or(format!("; {} values", outcome.compared), |(i, x, y)| format!("; {} of {} values differ, first at {i}: ours {x:#010x} reference {y:#010x}, max abs error {:e}", outcome.mismatches, outcome.compared, outcome.max_abs_error))
+            outcome.first_mismatch.map_or(format!("; {} values", outcome.compared), |(i, x, y)| format!(
+                "; {} of {} values differ, first at {i}: ours {x:#010x} reference {y:#010x}, max abs error {:e}",
+                outcome.mismatches, outcome.compared, outcome.max_abs_error
+            ))
         );
         equality.insert(tree, outcome);
     }
@@ -2519,7 +2899,8 @@ fn cmd_alternate(args: &[String]) -> Result<ExitCode, String> {
         ))
     };
 
-    let expect = Expect { manifest_sha: &verified.manifest_sha256, input_sha: &case.in_sha256, case: &a.case, pin: a.pin };
+    let expect =
+        Expect { manifest_sha: &verified.manifest_sha256, input_sha: &case.in_sha256, case: &a.case, pin: a.pin };
     let mut ctx = BatchCtx {
         verified: &verified,
         case: &case,
@@ -2539,7 +2920,11 @@ fn cmd_alternate(args: &[String]) -> Result<ExitCode, String> {
             let name = p.name();
             let file = proc_dir.join(format!("r{round_no:05}-{name}.json"));
             let mut cmd = scrubbed_command(if p.imp == Impl::Cpp { &kab } else { &own_exe }, &parent_env, &cell_env(p));
-            cmd.arg("time").args(["--run-dir"]).arg(&a.dir).args(["--case", &a.case, "--slices", &a.slices.to_string(), "--pin", &a.pin.to_string(), "--out"]).arg(&file);
+            cmd.arg("time")
+                .args(["--run-dir"])
+                .arg(&a.dir)
+                .args(["--case", &a.case, "--slices", &a.slices.to_string(), "--pin", &a.pin.to_string(), "--out"])
+                .arg(&file);
             if let Some(ms) = a.slice_ms {
                 cmd.args(["--slice-ms", &ms.to_string()]);
             }
@@ -2547,14 +2932,19 @@ fn cmd_alternate(args: &[String]) -> Result<ExitCode, String> {
                 cmd.args(["--llc-bytes", &b.to_string()]);
             }
             let res = run_cell(&mut cmd, &name)?;
-            fs::write(file.with_extension("log"), [&res.stdout[..], &res.stderr[..]].concat()).map_err(|e| format!("{}: {e}", file.display()))?;
-            let bytes = fs::read(&file).map_err(|e| format!("cell {name}: its output {} was not written: {e}", file.display()))?;
+            fs::write(file.with_extension("log"), [&res.stdout[..], &res.stderr[..]].concat())
+                .map_err(|e| format!("{}: {e}", file.display()))?;
+            let bytes = fs::read(&file)
+                .map_err(|e| format!("cell {name}: its output {} was not written: {e}", file.display()))?;
             done.push(parse_proc_json(p, &bytes, &expect)?);
         }
         if cpu_model.is_empty() {
             cpu_model = done.iter().find_map(|d| d.cpu_model.clone()).unwrap_or_else(|| "unknown model".to_owned());
             ctx.cpu_model = cpu_model.clone();
-            create_new_file(&out.join(format!("batch-{:04}.json", a.batch)), batch_json(cpu_model.clone(), &equality)?.as_bytes())?;
+            create_new_file(
+                &out.join(format!("batch-{:04}.json", a.batch)),
+                batch_json(cpu_model.clone(), &equality)?.as_bytes(),
+            )?;
         }
         for (name, json) in round_records(&ctx, *round_no, &done)? {
             create_new_file(&records_dir.join(&name), json.as_bytes())?;
@@ -2562,7 +2952,13 @@ fn cmd_alternate(args: &[String]) -> Result<ExitCode, String> {
         }
         println!("round {round_no} done: {}", order.iter().map(Proc::name).collect::<Vec<_>>().join(" "));
     }
-    println!("ALTERNATE OK batch={} rounds={} records={} dir={}", a.batch, a.rounds, written.len(), records_dir.display());
+    println!(
+        "ALTERNATE OK batch={} rounds={} records={} dir={}",
+        a.batch,
+        a.rounds,
+        written.len(),
+        records_dir.display()
+    );
     for (t, o) in &equality {
         println!("EQUALITY-SUMMARY {} {t} {}", a.case, if o.equal() { "EQUAL" } else { "NOT_EQUAL" });
     }
@@ -2572,9 +2968,15 @@ fn cmd_alternate(args: &[String]) -> Result<ExitCode, String> {
 // ------------------------------------------------------------------------------------------------ main
 
 fn usage() -> ExitCode {
-    eprintln!("usage: kernel_ab verify D | compare D [--out R] [--pin CPU] [--machine-role NAME] [--trees avx512,avx2] | run-tree D --tree T --out R [--pin CPU] [--case ID]");
-    eprintln!("       kernel_ab time --run-dir D --case ID --slices N --pin CPU --out F.json [--slice-ms 60] [--regime both|resident|streamed] [--llc-bytes B]");
-    eprintln!("       kernel_ab alternate --run-dir D --case ID --rounds N --batch K --pin CPU --schedule FILE [--seed S] [--out R] [--slices N] [--slice-ms MS] [--llc-bytes B] [--machine-role NAME] [--kab PATH]");
+    eprintln!(
+        "usage: kernel_ab verify D | compare D [--out R] [--pin CPU] [--machine-role NAME] [--trees avx512,avx2] | run-tree D --tree T --out R [--pin CPU] [--case ID]"
+    );
+    eprintln!(
+        "       kernel_ab time --run-dir D --case ID --slices N --pin CPU --out F.json [--slice-ms 60] [--regime both|resident|streamed] [--llc-bytes B]"
+    );
+    eprintln!(
+        "       kernel_ab alternate --run-dir D --case ID --rounds N --batch K --pin CPU --schedule FILE [--seed S] [--out R] [--slices N] [--slice-ms MS] [--llc-bytes B] [--machine-role NAME] [--kab PATH]"
+    );
     ExitCode::from(64)
 }
 
@@ -2633,7 +3035,11 @@ mod tests {
     struct TempDir(PathBuf);
     impl TempDir {
         fn new() -> Self {
-            let p = std::env::temp_dir().join(format!("kab1-test-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst)));
+            let p = std::env::temp_dir().join(format!(
+                "kab1-test-{}-{}",
+                std::process::id(),
+                COUNTER.fetch_add(1, Ordering::SeqCst)
+            ));
             fs::create_dir_all(&p).unwrap();
             Self(p)
         }
@@ -2658,7 +3064,18 @@ mod tests {
         let (dq, db) = (down_row(down).unwrap().2, down_row(down).unwrap().3);
         let (gsize, dsize) = (H / gq * gb * FF, FF / dq * db * H);
         let mut b = Vec::new();
-        for w in [IN_MAGIC, 1, gu as u32, down as u32, rows as u32, H as u32, FF as u32, gsize as u32, gsize as u32, dsize as u32] {
+        for w in [
+            IN_MAGIC,
+            1,
+            gu as u32,
+            down as u32,
+            rows as u32,
+            H as u32,
+            FF as u32,
+            gsize as u32,
+            gsize as u32,
+            dsize as u32,
+        ] {
             b.extend_from_slice(&w.to_le_bytes());
         }
         b.resize(IN_HEADER, 0);
@@ -2712,8 +3129,16 @@ mod tests {
             for (k, tree) in TREES.iter().enumerate() {
                 let ob = out_file(s.rows, k as u32);
                 fs::write(dir.join(format!("case-{id}.cpp-{tree}.out")), &ob).unwrap();
-                entry += &format!(", \"out_cpp_{tree}\": \"case-{id}.cpp-{tree}.out\", \"out_cpp_{tree}_sha256\": \"{}\", \"out_cpp_{tree}_bytes\": {}", sha_hex(&ob), ob.len());
-                files.push(format!("\"case-{id}.cpp-{tree}.out\": {{\"sha256\": \"{}\", \"bytes\": {}}}", sha_hex(&ob), ob.len()));
+                entry += &format!(
+                    ", \"out_cpp_{tree}\": \"case-{id}.cpp-{tree}.out\", \"out_cpp_{tree}_sha256\": \"{}\", \"out_cpp_{tree}_bytes\": {}",
+                    sha_hex(&ob),
+                    ob.len()
+                );
+                files.push(format!(
+                    "\"case-{id}.cpp-{tree}.out\": {{\"sha256\": \"{}\", \"bytes\": {}}}",
+                    sha_hex(&ob),
+                    ob.len()
+                ));
             }
             cases.push(entry + "}");
         }
@@ -2877,7 +3302,8 @@ mod tests {
         let g = TempDir::new();
         build(&g.0, &one_case(), |_| {});
         BUFFERS.with(|c| c.set(0));
-        let (_, cases, _) = parse_manifest(&parse_json(&fs::read(g.0.join("manifest.json")).unwrap()).unwrap()).unwrap();
+        let (_, cases, _) =
+            parse_manifest(&parse_json(&fs::read(g.0.join("manifest.json")).unwrap()).unwrap()).unwrap();
         read_case_in(&g.0, &cases[0]).unwrap();
         assert_eq!(BUFFERS.with(Cell::get), 1);
     }
@@ -2907,9 +3333,27 @@ mod tests {
     #[test]
     fn the_json_reader_handles_the_manifest_forms_and_refuses_the_rest() {
         let j = parse_json(b"{\"a\": [1, -2.5e3, true, null, \"x\\n\\u00e9\\ud83d\\ude00\"], \"b\": {}}").unwrap();
-        assert_eq!(j.get("a"), Some(&Json::Arr(vec![Json::Num("1".into()), Json::Num("-2.5e3".into()), Json::Bool(true), Json::Null, Json::Str("x\n\u{e9}\u{1f600}".into())])));
+        assert_eq!(
+            j.get("a"),
+            Some(&Json::Arr(vec![
+                Json::Num("1".into()),
+                Json::Num("-2.5e3".into()),
+                Json::Bool(true),
+                Json::Null,
+                Json::Str("x\n\u{e9}\u{1f600}".into())
+            ]))
+        );
         assert_eq!(parse_json(b"{\"s\": 18446744073709551615}").unwrap().uint("s").unwrap(), u64::MAX);
-        for bad in ["{\"a\": 1, \"a\": 2}", "{\"a\": 1,}", "[1 2]", "{\"a\": \"\\ud800\"}", "{} x", "", "{\"a\": 01x}", "\"\u{1}\""] {
+        for bad in [
+            "{\"a\": 1, \"a\": 2}",
+            "{\"a\": 1,}",
+            "[1 2]",
+            "{\"a\": \"\\ud800\"}",
+            "{} x",
+            "",
+            "{\"a\": 01x}",
+            "\"\u{1}\"",
+        ] {
             assert!(parse_json(bad.as_bytes()).is_err(), "{bad}");
         }
         assert!(parse_json("[".repeat(40).as_bytes()).is_err());
@@ -2941,7 +3385,10 @@ mod tests {
         let first = compute_case(&mut pool, &case).unwrap();
         let second = compute_case(&mut pool, &case).unwrap();
         assert_eq!(first.len(), H);
-        assert!(first.iter().zip(&second).all(|(a, b)| a.to_bits() == b.to_bits()), "the same case twice must be bit-identical");
+        assert!(
+            first.iter().zip(&second).all(|(a, b)| a.to_bits() == b.to_bits()),
+            "the same case twice must be bit-identical"
+        );
         let path = t.0.join("ours.rust-avx2.out");
         write_out(&path, 1, "avx2", &first).unwrap();
         let back = read_out(&path, "ours.rust-avx2.out", 1, "avx2", None).unwrap();
@@ -2966,7 +3413,27 @@ mod tests {
             outcome: &outcome,
         });
         let rec = parse_json(json.as_bytes()).unwrap();
-        for key in ["schema_version", "level", "record_id", "created_utc", "run_started_utc", "machine", "kernel", "toolchain", "case_id", "input_sha256", "kab1_manifest_sha256", "tree", "regime", "pin", "strata_upstream_commit", "clock_calibration", "rows", "aa_noise_floor", "equality"] {
+        for key in [
+            "schema_version",
+            "level",
+            "record_id",
+            "created_utc",
+            "run_started_utc",
+            "machine",
+            "kernel",
+            "toolchain",
+            "case_id",
+            "input_sha256",
+            "kab1_manifest_sha256",
+            "tree",
+            "regime",
+            "pin",
+            "strata_upstream_commit",
+            "clock_calibration",
+            "rows",
+            "aa_noise_floor",
+            "equality",
+        ] {
             assert!(rec.get(key).is_some(), "{key}");
         }
         assert_eq!(rec.req("equality").unwrap().str("verdict").unwrap(), "EQUAL");
@@ -3029,7 +3496,17 @@ mod tests {
         assert!(parse_schedule(&good.replace("cpp-avx2-a", "cpp-avx2-z")).unwrap_err().contains("unknown process"));
         assert!(parse_schedule(&good.replacen("\n2\t", "\n5\t", 1)).unwrap_err().contains("does not follow"));
         // a round that names one process twice (and so lacks another) is refused
-        let dup = good.lines().map(|l| if l.starts_with("2\t") { l.replacen("rust-avx2-b", "rust-avx2-a", 1).replacen("rust-avx2-b", "rust-avx2-a", 1) } else { l.to_owned() }).collect::<Vec<_>>().join("\n");
+        let dup = good
+            .lines()
+            .map(|l| {
+                if l.starts_with("2\t") {
+                    l.replacen("rust-avx2-b", "rust-avx2-a", 1).replacen("rust-avx2-b", "rust-avx2-a", 1)
+                } else {
+                    l.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
         assert!(parse_schedule(&dup).is_err());
     }
 
@@ -3056,7 +3533,8 @@ mod tests {
     }
 
     fn child(test: &str, mode: &str, planted: &[(&str, &str)], cell: &[(String, String)]) -> Command {
-        let mut parent: Vec<(OsString, OsString)> = std::env::vars_os().filter(|(k, _)| !is_managed_name(&k.to_string_lossy())).collect();
+        let mut parent: Vec<(OsString, OsString)> =
+            std::env::vars_os().filter(|(k, _)| !is_managed_name(&k.to_string_lossy())).collect();
         parent.push(("KAB_TEST_CHILD".into(), mode.into()));
         parent.extend(planted.iter().map(|(k, v)| ((*k).into(), (*v).into())));
         let mut c = scrubbed_command(&std::env::current_exe().unwrap(), &parent, cell);
@@ -3069,17 +3547,36 @@ mod tests {
         let cell = cell_env(&Proc { imp: Impl::Rust, tree: "avx2", rep: 'a' });
         assert_eq!(
             cell,
-            vec![("LELEKA_CPU_POOL_PIN_HOST".to_owned(), "off".to_owned()), ("STRATA_FORCE_AVX2".to_owned(), "1".to_owned()), ("STRATA_POOL_SPIN_US".to_owned(), "0".to_owned())]
+            vec![
+                ("LELEKA_CPU_POOL_PIN_HOST".to_owned(), "off".to_owned()),
+                ("STRATA_FORCE_AVX2".to_owned(), "1".to_owned()),
+                ("STRATA_POOL_SPIN_US".to_owned(), "0".to_owned())
+            ]
         );
         assert!(cell_env(&Proc { imp: Impl::Cpp, tree: "avx512", rep: 'b' }).is_empty());
-        let out = run_cell(&mut child("tests::env_probe_child", "probe", &[("STRATA_X", "planted"), ("LELEKA_Y", "planted"), ("strata_lower", "planted")], &cell), "rust-avx2-a").unwrap();
+        let out = run_cell(
+            &mut child(
+                "tests::env_probe_child",
+                "probe",
+                &[("STRATA_X", "planted"), ("LELEKA_Y", "planted"), ("strata_lower", "planted")],
+                &cell,
+            ),
+            "rust-avx2-a",
+        )
+        .unwrap();
         let text = String::from_utf8_lossy(&out.stdout);
         // libtest prints "test <name> ... " before the child's own output on the same line
         let mut probes: Vec<&str> = text.lines().flat_map(|l| l.split("PROBE ").skip(1)).collect();
         probes.sort_unstable();
-        assert_eq!(probes, vec!["LELEKA_CPU_POOL_PIN_HOST=off", "STRATA_FORCE_AVX2=1", "STRATA_POOL_SPIN_US=0"], "only the cell's variables survive:\n{text}");
+        assert_eq!(
+            probes,
+            vec!["LELEKA_CPU_POOL_PIN_HOST=off", "STRATA_FORCE_AVX2=1", "STRATA_POOL_SPIN_US=0"],
+            "only the cell's variables survive:\n{text}"
+        );
         // the cpp avx512 cell sets nothing at all
-        let out = run_cell(&mut child("tests::env_probe_child", "probe", &[("STRATA_X", "planted")], &[]), "cpp-avx512-a").unwrap();
+        let out =
+            run_cell(&mut child("tests::env_probe_child", "probe", &[("STRATA_X", "planted")], &[]), "cpp-avx512-a")
+                .unwrap();
         assert!(!String::from_utf8_lossy(&out.stdout).contains("PROBE "));
     }
 
@@ -3095,9 +3592,39 @@ mod tests {
     #[test]
     fn the_time_command_line_is_the_one_of_kab_time() {
         let v = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        let t = parse_time_args(&v(&["--run-dir", "D", "--case", "18-20-r1", "--slices", "50", "--pin", "9", "--out", "t.json"])).unwrap();
+        let t = parse_time_args(&v(&[
+            "--run-dir",
+            "D",
+            "--case",
+            "18-20-r1",
+            "--slices",
+            "50",
+            "--pin",
+            "9",
+            "--out",
+            "t.json",
+        ]))
+        .unwrap();
         assert_eq!((t.slices, t.pin, t.slice_ms, t.regime, t.llc_bytes), (50, 9, 60.0, RegimeSel::Both, None));
-        let t = parse_time_args(&v(&["--run-dir", "D", "--case", "c", "--slices", "2", "--pin", "0", "--out", "o", "--slice-ms", "5", "--regime", "streamed", "--llc-bytes", "1000"])).unwrap();
+        let t = parse_time_args(&v(&[
+            "--run-dir",
+            "D",
+            "--case",
+            "c",
+            "--slices",
+            "2",
+            "--pin",
+            "0",
+            "--out",
+            "o",
+            "--slice-ms",
+            "5",
+            "--regime",
+            "streamed",
+            "--llc-bytes",
+            "1000",
+        ]))
+        .unwrap();
         assert_eq!((t.slice_ms, t.regime, t.llc_bytes), (5.0, RegimeSel::Streamed, Some(1000)));
         for bad in [
             v(&["--run-dir", "D", "--case", "c", "--slices", "0", "--pin", "0", "--out", "o"]),
@@ -3109,9 +3636,39 @@ mod tests {
         ] {
             assert!(parse_time_args(&bad).is_err(), "{bad:?}");
         }
-        let a = parse_alt_args(&v(&["--run-dir", "D", "--case", "c", "--rounds", "30", "--batch", "1", "--pin", "9", "--schedule", "s.tsv"])).unwrap();
+        let a = parse_alt_args(&v(&[
+            "--run-dir",
+            "D",
+            "--case",
+            "c",
+            "--rounds",
+            "30",
+            "--batch",
+            "1",
+            "--pin",
+            "9",
+            "--schedule",
+            "s.tsv",
+        ]))
+        .unwrap();
         assert_eq!((a.rounds, a.batch, a.seed, a.slices), (30, 1, 1, 20));
-        assert!(parse_alt_args(&v(&["--run-dir", "D", "--case", "c", "--rounds", "30", "--batch", "0", "--pin", "9", "--schedule", "s"])).is_err());
+        assert!(
+            parse_alt_args(&v(&[
+                "--run-dir",
+                "D",
+                "--case",
+                "c",
+                "--rounds",
+                "30",
+                "--batch",
+                "0",
+                "--pin",
+                "9",
+                "--schedule",
+                "s"
+            ]))
+            .is_err()
+        );
     }
 
     #[test]
@@ -3142,7 +3699,11 @@ mod tests {
     }
 
     fn json_regime(label: &str, k: usize, self_key: &str) -> String {
-        let slice = |g1: f64| format!("{{\"i\": 0, \"calls\": 10, \"wall_ns\": 100, \"ns_per_call\": 10.0, \"ghz_before\": 5.0, \"ghz_after\": {g1}, \"cycles_per_call\": 50.0}}");
+        let slice = |g1: f64| {
+            format!(
+                "{{\"i\": 0, \"calls\": 10, \"wall_ns\": 100, \"ns_per_call\": 10.0, \"ghz_before\": 5.0, \"ghz_after\": {g1}, \"cycles_per_call\": 50.0}}"
+            )
+        };
         format!(
             "{{\"regime\": \"{label}\", \"copies_k\": {k}, \"expert_bytes\": 1000, \"llc_bytes\": 500, \"slices_requested\": 3, \"slices_kept\": 2, \"dropped_count\": 1, \"{self_key}\": true, \"median_ns_per_call\": 10.0, \"median_cycles_per_call\": 50.0, \"slices\": [{}, {}], \"dropped\": [{}]}}",
             slice(5.0),
@@ -3156,7 +3717,13 @@ mod tests {
         let (self_key, detail) = if p.imp == Impl::Cpp {
             ("selfcheck_bitwise_equal_compose_expert", "{\"tree\": \"avx512\", \"avx2_ok\": true, \"avx512_ok\": true, \"iq512_gather_on\": false, \"iq256_gather_setting\": -1, \"strata_env\": {}}".to_owned())
         } else {
-            ("selfcheck_bitwise_equal_first_call", format!("{{\"tree\": \"{}\", \"cpu_report\": [\"cpu: logical 16 (8 physical): Test CPU; x\", \"cpu: process kernel family AVX-512 (test)\"], \"strata_env\": {{}}}}", p.tree))
+            (
+                "selfcheck_bitwise_equal_first_call",
+                format!(
+                    "{{\"tree\": \"{}\", \"cpu_report\": [\"cpu: logical 16 (8 physical): Test CPU; x\", \"cpu: process kernel family AVX-512 (test)\"], \"strata_env\": {{}}}}",
+                    p.tree
+                ),
+            )
         };
         format!(
             "{{\"format\": \"KAB1-time\", \"version\": 1, \"writer\": \"{}\", \"manifest_sha256\": \"m\", \"case\": {{\"id\": \"c\", \"input_sha256\": \"i\"}}, \"tree\": \"{}\", \"tree_detail\": {detail}, \"effective_env\": {env}, \"pin\": {{\"cpu\": 9, \"sibling_cpu\": 25, \"sibling_busy_fraction_during_run\": 0.01}}, \"clock_calibration\": {{\"ghz_at_start\": 5.0, \"ghz_at_end\": 5.1}}, \"final_output_unchanged\": true, \"output_sha256\": \"{}\", \"regimes\": [{}, {}]}}",
@@ -3177,7 +3744,11 @@ mod tests {
             assert_eq!(ok.regimes.len(), 2);
             let r = &ok.regimes["STREAMED"];
             assert_eq!((r.copies_k, r.ns.len(), r.dropped, r.requested), (3, 2, 1, 3));
-            assert!((r.max_drift - 0.2).abs() < 1e-9, "the dropped slice's 20 percent drift is the maximum: {}", r.max_drift);
+            assert!(
+                (r.max_drift - 0.2).abs() < 1e-9,
+                "the dropped slice's 20 percent drift is the maximum: {}",
+                r.max_drift
+            );
             assert_eq!(ok.sibling_idle, Some(true));
             // the environment the process saw must be exactly the cell's
             let planted = json_env(&BTreeMap::from([("STRATA_X".to_owned(), "1".to_owned())]));
@@ -3193,7 +3764,9 @@ mod tests {
                 assert!(e.starts_with(&format!("cell {}:", p.name())) && e.contains(what), "{e}");
             }
             let other = Proc { imp: if p.imp == Impl::Cpp { Impl::Rust } else { Impl::Cpp }, ..p };
-            assert!(parse_proc_json(&other, proc_fixture(&p, &env).as_bytes(), &expect).unwrap_err().contains("writer"));
+            assert!(
+                parse_proc_json(&other, proc_fixture(&p, &env).as_bytes(), &expect).unwrap_err().contains("writer")
+            );
         }
     }
 
@@ -3229,7 +3802,13 @@ mod tests {
         let t = TempDir::new();
         build(&t.0, &one_case(), |_| {});
         let v = verify_dir(&t.0).unwrap();
-        let outcome = |bad: usize| Outcome { compared: H, mismatches: bad, differing_bits: bad, max_abs_error: 0.0, first_mismatch: None };
+        let outcome = |bad: usize| Outcome {
+            compared: H,
+            mismatches: bad,
+            differing_bits: bad,
+            max_abs_error: 0.0,
+            first_mismatch: None,
+        };
         let equality = BTreeMap::from([("avx512", outcome(0)), ("avx2", outcome(1835))]);
         let ctx = BatchCtx {
             verified: &v,
@@ -3239,21 +3818,52 @@ mod tests {
             os: "os".into(),
             cpu_model: "cpu".into(),
             started_utc: "2026-10-28T20:00:00Z".into(),
-            rust_tool: Tool { compiler: "rustc".into(), version: "rustc 1.99.0".into(), triple: "x86_64-unknown-linux-gnu".into(), flags: "f".into() },
+            rust_tool: Tool {
+                compiler: "rustc".into(),
+                version: "rustc 1.99.0".into(),
+                triple: "x86_64-unknown-linux-gnu".into(),
+                flags: "f".into(),
+            },
             batch: 2,
             equality: &equality,
         };
-        let mut done: Vec<ProcOut> = procs_for(&TREES).into_iter().enumerate().map(|(i, p)| fake_proc(p, 100.0 + i as f64)).collect();
+        let mut done: Vec<ProcOut> =
+            procs_for(&TREES).into_iter().enumerate().map(|(i, p)| fake_proc(p, 100.0 + i as f64)).collect();
         done.reverse(); // the order of execution does not matter to the records
-        done.iter_mut().find(|p| p.proc == Proc { imp: Impl::Cpp, tree: "avx2", rep: 'b' }).unwrap().sibling_idle = Some(false);
+        done.iter_mut().find(|p| p.proc == Proc { imp: Impl::Cpp, tree: "avx2", rep: 'b' }).unwrap().sibling_idle =
+            Some(false);
         let files = round_records(&ctx, 31, &done).unwrap();
         assert_eq!(files.len(), 12, "2 trees x 2 regimes x (A/B + A/A cpp + A/A rust)");
         let names: BTreeSet<_> = files.iter().map(|f| f.0.as_str()).collect();
         assert_eq!(names.len(), 12);
-        assert!(names.contains("r00031.ab.avx2.streamed.json") && names.contains("r00031.aa-cpp.avx512.resident.json") && names.contains("r00031.aa-rust.avx2.resident.json"));
+        assert!(
+            names.contains("r00031.ab.avx2.streamed.json")
+                && names.contains("r00031.aa-cpp.avx512.resident.json")
+                && names.contains("r00031.aa-rust.avx2.resident.json")
+        );
         for (name, json) in &files {
             let rec = parse_json(json.as_bytes()).unwrap_or_else(|e| panic!("{name}: {e}"));
-            for key in ["schema_version", "level", "record_id", "created_utc", "run_started_utc", "machine", "kernel", "toolchain", "case_id", "input_sha256", "kab1_manifest_sha256", "tree", "regime", "pin", "strata_upstream_commit", "clock_calibration", "rows", "aa_noise_floor", "equality"] {
+            for key in [
+                "schema_version",
+                "level",
+                "record_id",
+                "created_utc",
+                "run_started_utc",
+                "machine",
+                "kernel",
+                "toolchain",
+                "case_id",
+                "input_sha256",
+                "kab1_manifest_sha256",
+                "tree",
+                "regime",
+                "pin",
+                "strata_upstream_commit",
+                "clock_calibration",
+                "rows",
+                "aa_noise_floor",
+                "equality",
+            ] {
                 assert!(rec.get(key).is_some(), "{name}: {key}");
             }
             assert_eq!(rec.str("level").unwrap(), "COMPONENT_KERNEL");
@@ -3275,11 +3885,17 @@ mod tests {
             }
         }
         // the A/B record puts Rust in the ours slot and C++ in the reference slot; the A/A records use one implementation on both
-        let ab = parse_json(files.iter().find(|f| f.0 == "r00031.ab.avx512.resident.json").unwrap().1.as_bytes()).unwrap();
-        assert!(ab.str("kernel").unwrap().contains("ours-slot process rust-avx512-a, reference-slot process cpp-avx512-a"));
+        let ab =
+            parse_json(files.iter().find(|f| f.0 == "r00031.ab.avx512.resident.json").unwrap().1.as_bytes()).unwrap();
+        assert!(
+            ab.str("kernel").unwrap().contains("ours-slot process rust-avx512-a, reference-slot process cpp-avx512-a")
+        );
         assert_eq!(ab.req("toolchain").unwrap().req("ours").unwrap().str("compiler").unwrap(), "rustc");
-        let aa = parse_json(files.iter().find(|f| f.0 == "r00031.aa-cpp.avx512.resident.json").unwrap().1.as_bytes()).unwrap();
-        assert!(aa.str("kernel").unwrap().contains("ours-slot process cpp-avx512-a, reference-slot process cpp-avx512-b"));
+        let aa = parse_json(files.iter().find(|f| f.0 == "r00031.aa-cpp.avx512.resident.json").unwrap().1.as_bytes())
+            .unwrap();
+        assert!(
+            aa.str("kernel").unwrap().contains("ours-slot process cpp-avx512-a, reference-slot process cpp-avx512-b")
+        );
         assert_eq!(aa.req("equality").unwrap().str("mode").unwrap(), "bitwise");
         // sibling_idle belongs to the two processes of a record: only the A/A cpp avx2 records see the busy sibling of cpp-avx2-b
         for (name, json) in &files {
@@ -3289,7 +3905,14 @@ mod tests {
         }
         // a streamed set that differs between the two sides of a record is refused
         let mut skewed = done.clone();
-        skewed.iter_mut().find(|p| p.proc == Proc { imp: Impl::Cpp, tree: "avx2", rep: 'a' }).unwrap().regimes.get_mut("STREAMED").unwrap().copies_k = 4;
+        skewed
+            .iter_mut()
+            .find(|p| p.proc == Proc { imp: Impl::Cpp, tree: "avx2", rep: 'a' })
+            .unwrap()
+            .regimes
+            .get_mut("STREAMED")
+            .unwrap()
+            .copies_k = 4;
         assert!(round_records(&ctx, 31, &skewed).unwrap_err().contains("streamed set differs"));
         // a missing process is named
         assert!(round_records(&ctx, 31, &done[1..]).unwrap_err().contains("did not run"));
@@ -3301,7 +3924,25 @@ mod tests {
         build(&t.0, &one_case(), |_| {});
         let out = TempDir::new();
         let file = out.0.join("t.json");
-        let args: Vec<String> = ["--run-dir", t.0.to_str().unwrap(), "--case", "42-42-r1", "--slices", "40", "--pin", "0", "--out", file.to_str().unwrap(), "--slice-ms", "1", "--llc-bytes", "8000000"].iter().map(|s| (*s).to_owned()).collect();
+        let args: Vec<String> = [
+            "--run-dir",
+            t.0.to_str().unwrap(),
+            "--case",
+            "42-42-r1",
+            "--slices",
+            "40",
+            "--pin",
+            "0",
+            "--out",
+            file.to_str().unwrap(),
+            "--slice-ms",
+            "1",
+            "--llc-bytes",
+            "8000000",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
         // exit 0, or 3 when a 1 ms slice of a ramping clock was dropped in every slice of a regime (kept slices are the loaded host's call)
         let code = format!("{:?}", cmd_time(&args).unwrap());
         assert!(code == format!("{:?}", ExitCode::SUCCESS) || code == format!("{:?}", ExitCode::from(3)), "{code}");
@@ -3335,7 +3976,11 @@ mod tests {
         assert!(ok.regimes["STREAMED"].copies_k >= 2);
         assert!(ok.tree_text.starts_with("leleka-serve cpu: process kernel family"));
         // a lie about the pin is refused
-        assert!(parse_proc_json(&p, as_cell.as_bytes(), &Expect { pin: 3, ..expect }).unwrap_err().contains("pinned to CPU"));
+        assert!(
+            parse_proc_json(&p, as_cell.as_bytes(), &Expect { pin: 3, ..expect })
+                .unwrap_err()
+                .contains("pinned to CPU")
+        );
     }
 
     #[test]

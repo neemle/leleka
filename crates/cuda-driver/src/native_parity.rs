@@ -79,37 +79,37 @@ const ENTRIES: &[&str] = &[
 
 mod sealed_ptx_fn;
 #[allow(unused_imports)]
-use sealed_ptx_fn::sealed_ptx;
-#[allow(unused_imports)]
-use sealed_ptx_fn::message;
-#[allow(unused_imports)]
-use sealed_ptx_fn::first;
-#[allow(unused_imports)]
-pub use sealed_ptx_fn::native_parity_iq_supported;
-#[allow(unused_imports)]
-pub use sealed_ptx_fn::native_parity_embed_supported;
-#[allow(unused_imports)]
-pub use sealed_ptx_fn::native_parity_row_bytes;
-#[allow(unused_imports)]
-use sealed_ptx_fn::split;
-#[allow(unused_imports)]
-use sealed_ptx_fn::layout;
-#[allow(unused_imports)]
-use sealed_ptx_fn::command;
-#[allow(unused_imports)]
 use sealed_ptx_fn::address;
 #[allow(unused_imports)]
 use sealed_ptx_fn::bytes_f32;
 #[allow(unused_imports)]
 use sealed_ptx_fn::bytes_i32;
 #[allow(unused_imports)]
+use sealed_ptx_fn::command;
+#[allow(unused_imports)]
+use sealed_ptx_fn::first;
+#[allow(unused_imports)]
 use sealed_ptx_fn::floats;
-mod impl_state;
+#[allow(unused_imports)]
+use sealed_ptx_fn::layout;
+#[allow(unused_imports)]
+use sealed_ptx_fn::message;
+#[allow(unused_imports)]
+pub use sealed_ptx_fn::native_parity_embed_supported;
+#[allow(unused_imports)]
+pub use sealed_ptx_fn::native_parity_iq_supported;
+#[allow(unused_imports)]
+pub use sealed_ptx_fn::native_parity_row_bytes;
+#[allow(unused_imports)]
+use sealed_ptx_fn::sealed_ptx;
+#[allow(unused_imports)]
+use sealed_ptx_fn::split;
 mod impl_nativeparity;
 mod impl_nativeparityexpert;
+mod impl_state;
 #[allow(unused_imports)]
-use impl_nativeparityexpert::read;
+use impl_nativeparityexpert::down_entry;
 #[allow(unused_imports)]
 use impl_nativeparityexpert::gu_entry;
 #[allow(unused_imports)]
-use impl_nativeparityexpert::down_entry;
+use impl_nativeparityexpert::read;

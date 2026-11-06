@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 #[ignore = "requires isolated CPU-only fake libcuda harness"]
 fn isolated_cpu_elf_matrix() {

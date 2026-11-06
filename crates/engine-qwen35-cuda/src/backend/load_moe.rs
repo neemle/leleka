@@ -23,27 +23,17 @@ pub(super) fn load_moe<'c>(
         if let Some(dense) = optimized_dense.take() {
             let _ = dense.close();
         }
-        load_forward_failure(
-            LoadPhase::MoeWeightCache,
-            e,
-            exhausted("MoE/MTP weight cache initialization failed"),
-        )
+        load_forward_failure(LoadPhase::MoeWeightCache, e, exhausted("MoE/MTP weight cache initialization failed"))
     })
 }
 
-fn plain_moe<'c>(
-    execution: EvaluationExecution,
-    binding: &ModelBinding,
-    context: &'c Context<'_>,
-) -> Cache<'c> {
+fn plain_moe<'c>(execution: EvaluationExecution, binding: &ModelBinding, context: &'c Context<'_>) -> Cache<'c> {
     match execution {
         EvaluationExecution::Native | EvaluationExecution::ExperimentalWindowed256RetainedGr => {
             MoeWeightCache::new(binding, context)
         }
         EvaluationExecution::ExperimentalResidentMmq => MoeWeightCache::new_mmq(binding, context),
-        EvaluationExecution::ExperimentalNativeResidentMmq => {
-            MoeWeightCache::new_native_mmq(binding, context)
-        }
+        EvaluationExecution::ExperimentalNativeResidentMmq => MoeWeightCache::new_native_mmq(binding, context),
         EvaluationExecution::ExperimentalNativeIntegerIq3Mmq => {
             MoeWeightCache::new_native_integer_iq3_mmq(binding, context)
         }
@@ -53,10 +43,7 @@ fn plain_moe<'c>(
     }
 }
 
-#[cfg(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn optimized_moe<'c>(
     binding: &ModelBinding,
     context: &'c Context<'_>,
@@ -77,19 +64,12 @@ fn optimized_moe<'c>(
             )
         }
         Some(bytes) => {
-            MoeWeightCache::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile(
-                binding, context, bytes,
-            )
+            MoeWeightCache::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile(binding, context, bytes)
         }
-        None => MoeWeightCache::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_lru(
-            binding, context,
-        ),
+        None => MoeWeightCache::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_lru(binding, context),
     })
 }
-#[cfg(not(all(
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-)))]
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 fn optimized_moe<'c>(
     _: &ModelBinding,
     _: &'c Context<'_>,
@@ -97,7 +77,5 @@ fn optimized_moe<'c>(
     ranked_profile: Option<&[u8]>,
 ) -> Result<Cache<'c>, BackendError> {
     let _ = &ranked_profile;
-    Err(unsupported(
-        "optimized CUDA execution requires Linux x86_64",
-    ))
+    Err(unsupported("optimized CUDA execution requires Linux x86_64"))
 }

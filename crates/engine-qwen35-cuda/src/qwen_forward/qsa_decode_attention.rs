@@ -6,8 +6,7 @@ use super::{
     gr::ResidualReady,
     qsa_decode_index::QsaDecodeIndex,
     qsa_index::{
-        QsaPending, QsaPrior, allocate, download, driver_error, project_scratch_out_numeric,
-        upload, validate_values,
+        QsaPending, QsaPrior, allocate, download, driver_error, project_scratch_out_numeric, upload, validate_values,
     },
     session::QwenStepTxn,
 };
@@ -15,8 +14,8 @@ use crate::model_binding::qwen4exp_input::{
     BindingIdentity, GrRole, ModelBinding, QsaMatrixKind, QsaMatrixRole, QsaWeights,
 };
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, NativeBatchWorkspace, QsaAttentionInputs, QsaKvInputs, QsaNativeDecode,
-    QsaNativeGate, QsaPromptKv, QsaPromptStage,
+    Context, DeviceBuffer, NativeBatchWorkspace, QsaAttentionInputs, QsaKvInputs, QsaNativeDecode, QsaNativeGate,
+    QsaPromptKv, QsaPromptStage,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -88,9 +87,7 @@ pub(super) fn complete<'source, 'lease, 'ctx>(
     let operation = (|| {
         index.validate(binding, cache, txn, layer, input)?;
         txn.validate_qsa_prior(prior, layer)?;
-        input
-            .identity()
-            .validate(txn.token(), txn.position(), layer)?;
+        input.identity().validate(txn.token(), txn.position(), layer)?;
         input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
         if !std::ptr::eq(index.source(), input) || index.identity() != input.identity() {
             return Err(Error::IdentityMismatch);
@@ -106,17 +103,14 @@ pub(super) fn complete<'source, 'lease, 'ctx>(
         let snapshot = prior.native_snapshot(kv)?;
         let append = index.with_completed_kv(binding, cache, txn, |k, v| {
             let inputs = QsaKvInputs::new(k, v, 1).map_err(driver)?;
-            kv.append(workspace, stage, snapshot, &inputs)
-                .map_err(driver)
+            kv.append(workspace, stage, snapshot, &inputs).map_err(driver)
         })?;
         if append.rows() != 1 {
             return Err(Error::IdentityMismatch);
         }
         let attended = index.with_completed_buffers(binding, cache, txn, |q, ids, steps| {
             let inputs = QsaAttentionInputs::new(q, ids, steps, 1).map_err(driver)?;
-            let actual = attention
-                .attend(workspace, kv, append.final_snapshot(), &inputs)
-                .map_err(driver)?;
+            let actual = attention.attend(workspace, kv, append.final_snapshot(), &inputs).map_err(driver)?;
             if actual.rows() != 1 {
                 return Err(Error::IdentityMismatch);
             }
@@ -145,8 +139,7 @@ pub(super) fn complete<'source, 'lease, 'ctx>(
         }
         let prefix = index.prefix_for_txn(binding, cache, txn)?;
         let next = append.snapshot_after(0).map_err(driver)?;
-        let pending =
-            QsaPending::from_prompt_completion(prior, input.identity(), next, prefix, kv)?;
+        let pending = QsaPending::from_prompt_completion(prior, input.identity(), next, prefix, kv)?;
         pending.validate(prior, input.identity())?;
         validate_values(&values, 2560)?;
         Ok(NativeDecodeAttentionRow {
@@ -210,9 +203,7 @@ fn gate_and_out<'ctx>(
         let gated = download(buffers[2].as_ref().ok_or(Error::IdentityMismatch)?, 6144)?;
         validate_values(&gated, 6144)?;
         let entry = cache.qsa(binding, weights.layer())?;
-        if !std::ptr::eq(entry.weights.as_ref(), weights)
-            || weights.shape(QsaMatrixRole::Out) != (6144, 2560)
-        {
+        if !std::ptr::eq(entry.weights.as_ref(), weights) || weights.shape(QsaMatrixRole::Out) != (6144, 2560) {
             return Err(Error::IdentityMismatch);
         }
         let (matrix, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
@@ -239,8 +230,7 @@ fn gate_and_out<'ctx>(
             }
         }
     }
-    if matches!(&operation, Err(Error::CudaExecution)) || cleanup.is_err() || context.is_poisoned()
-    {
+    if matches!(&operation, Err(Error::CudaExecution)) || cleanup.is_err() || context.is_poisoned() {
         failed.set(true);
     }
     match operation {

@@ -213,42 +213,75 @@ impl Blas {
     /// interleaved Alpha/Beta and the Original router/shared scalar.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn gemm_gdn(
-        &self, bf16: bool, x: BufferHandle, w: BufferHandle, y: BufferHandle,
-        t: i32, n: i32, k: i32, ldy: i32, y_offset: usize, beta: &f32,
+        &self,
+        bf16: bool,
+        x: BufferHandle,
+        w: BufferHandle,
+        y: BufferHandle,
+        t: i32,
+        n: i32,
+        k: i32,
+        ldy: i32,
+        y_offset: usize,
+        beta: &f32,
     ) -> Result<()> {
-        if !(1..=8192).contains(&t) { return Err(Error::InvalidQwenShape); }
+        if !(1..=8192).contains(&t) {
+            return Err(Error::InvalidQwenShape);
+        }
         if bf16 {
-            let interleaved=(n,k,ldy)==(48,2560,96)&&matches!(y_offset,0|48);
-            let moe=matches!((n,k),(512,2560)|(1,2560))&&ldy==n&&y_offset==0;
-            if (!interleaved&&!moe)||(*beta!=0.0&&*beta!=1.0) {return Err(Error::InvalidQwenShape);}
-        } else if !matches!((n,k),(10240,2560)|(6144,2560)|(2560,6144)|(640,2560)|(2560,640))
-            || ldy!=n || y_offset!=0 || *beta!=0.0 { return Err(Error::InvalidQwenShape); }
-        x.validate_projection_extent(t as usize*k as usize*2,2)?;
-        w.validate_projection_extent(n as usize*k as usize*2,2)?;
-        let whole=t as usize*ldy as usize*4;
-        y.validate_projection_extent(whole,4)?;
-        let consumed=((t as usize-1)*ldy as usize+n as usize)*4;
-        let output=y.checked_subspan(whole,y_offset*4,consumed)?;
-        let dtype=if bf16 {14} else {2};
-        let alpha=1.0f32;
+            let interleaved = (n, k, ldy) == (48, 2560, 96) && matches!(y_offset, 0 | 48);
+            let moe = matches!((n, k), (512, 2560) | (1, 2560)) && ldy == n && y_offset == 0;
+            if (!interleaved && !moe) || (*beta != 0.0 && *beta != 1.0) {
+                return Err(Error::InvalidQwenShape);
+            }
+        } else if !matches!((n, k), (10240, 2560) | (6144, 2560) | (2560, 6144) | (640, 2560) | (2560, 640))
+            || ldy != n
+            || y_offset != 0
+            || *beta != 0.0
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        x.validate_projection_extent(t as usize * k as usize * 2, 2)?;
+        w.validate_projection_extent(n as usize * k as usize * 2, 2)?;
+        let whole = t as usize * ldy as usize * 4;
+        y.validate_projection_extent(whole, 4)?;
+        let consumed = ((t as usize - 1) * ldy as usize + n as usize) * 4;
+        let output = y.checked_subspan(whole, y_offset * 4, consumed)?;
+        let dtype = if bf16 { 14 } else { 2 };
+        let alpha = 1.0f32;
         // SAFETY: fixed shapes/stride/offset from authentic WHOLE loans.
         // The exclusive actual workspace and producer-owned arguments,
         // buffers and weights are retained through its same-stream drain.
         // Default cuBLAS HOST scalar mode consumes alpha/beta in this call.
-        check("cublasGemmEx",unsafe{(self.gemm)(
-            self.handle.ok_or(Error::ContextPoisoned)? as *mut c_void,
-            1,0,n,t,k,(&alpha as *const f32).cast(),
-            w.qwen_address() as *const c_void,dtype,k,
-            x.qwen_address() as *const c_void,dtype,k,
-            (beta as *const f32).cast(),output.qwen_address() as *mut c_void,
-            0,ldy,68,-1,
-        )})
+        check("cublasGemmEx", unsafe {
+            (self.gemm)(
+                self.handle.ok_or(Error::ContextPoisoned)? as *mut c_void,
+                1,
+                0,
+                n,
+                t,
+                k,
+                (&alpha as *const f32).cast(),
+                w.qwen_address() as *const c_void,
+                dtype,
+                k,
+                x.qwen_address() as *const c_void,
+                dtype,
+                k,
+                (beta as *const f32).cast(),
+                output.qwen_address() as *mut c_void,
+                0,
+                ldy,
+                68,
+                -1,
+            )
+        })
     }
     pub(crate) fn synchronize(&self) -> Result<()> {
         // SAFETY: actual private stream remains owned through this call.
-        crate::compute_drain::timed(7, || check("cuStreamSynchronize", unsafe {
-            (self.sync)(self.stream() as *mut c_void)
-        }))
+        crate::compute_drain::timed(7, || {
+            check("cuStreamSynchronize", unsafe { (self.sync)(self.stream() as *mut c_void) })
+        })
     }
     pub(crate) fn close(mut self) -> Result<()> {
         self.close_inner()

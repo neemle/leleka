@@ -16,9 +16,7 @@
 //! finite scan per stage into one status word, ONE drain on the adapter's stream with context fences before the first
 //! launch and before any D2H, earliest-stage refusal, completion uncertainty poisons the context and leaks the owners.
 //! The route ids/weights reach the host only after a clean complete drain.
-use super::gdn_native_batch::{
-    GdnGemm, GdnNativeFormat, GdnStream, GemmShape, Kernel as DequantKernel,
-};
+use super::gdn_native_batch::{GdnGemm, GdnNativeFormat, GdnStream, GemmShape, Kernel as DequantKernel};
 use super::*;
 
 /// Most rows of one window (the closed adapters' micro-window bound).
@@ -47,8 +45,8 @@ pub const MOE_BATCH_SCRATCH_BYTES: usize = FF * N * F16;
 const MOE_PTX_LEN: usize = 71011;
 // TODO-ROOT: sha256 of offline_moe_prefill.ptx (without the trailing NUL).
 const MOE_PTX_SHA256: [u8; 32] = [
-    7, 94, 244, 56, 205, 182, 33, 21, 5, 70, 219, 239, 248, 245, 230, 253, 196, 170, 235, 194, 231,
-    250, 16, 153, 230, 204, 110, 255, 63, 91, 111, 52,
+    7, 94, 244, 56, 205, 182, 33, 21, 5, 70, 219, 239, 248, 245, 230, 253, 196, 170, 235, 194, 231, 250, 16, 153, 230,
+    204, 110, 255, 63, 91, 111, 52,
 ];
 
 // ------------------------------------------------------------------ kernel table
@@ -235,36 +233,31 @@ struct Drained {
 #[path = "moe_prefill_batch/tests.rs"]
 mod tests;
 
-#[cfg(all(
-    test,
-    feature = "cuda-driver",
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "moe_prefill_batch_gpu.rs"]
 mod gpu;
 
 #[path = "moe_prefill_batch/pinned_fn.rs"]
 mod pinned_fn;
 #[allow(unused_imports)]
-use pinned_fn::pinned;
-#[allow(unused_imports)]
-pub(crate) use pinned_fn::prefill_asset;
+use pinned_fn::decode_statuses;
 #[allow(unused_imports)]
 use pinned_fn::format_index;
 #[allow(unused_imports)]
 use pinned_fn::linear;
 #[allow(unused_imports)]
-use pinned_fn::decode_statuses;
-#[path = "moe_prefill_batch/impl_moeprefillbatch.rs"]
-mod impl_moeprefillbatch;
+use pinned_fn::pinned;
+#[allow(unused_imports)]
+pub(crate) use pinned_fn::prefill_asset;
 #[path = "moe_prefill_batch/impl_moebatchprefix.rs"]
 mod impl_moebatchprefix;
+#[path = "moe_prefill_batch/impl_moeprefillbatch.rs"]
+mod impl_moeprefillbatch;
 #[path = "moe_prefill_batch/words_fn.rs"]
 mod words_fn;
-#[allow(unused_imports)]
-use words_fn::words;
 #[allow(unused_imports)]
 use words_fn::check_slot_map;
 #[allow(unused_imports)]
 use words_fn::staging;
+#[allow(unused_imports)]
+use words_fn::words;

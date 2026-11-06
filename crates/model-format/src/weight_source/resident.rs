@@ -41,17 +41,9 @@ impl VerifiedGgufFile {
     /// The tensor as a read-only mapping of this verified file: no RAM is committed for it, the OS file cache holds
     /// the bytes. The same call `map_resident_tensor` makes, with the result seen through the port.
     #[cfg(any(target_os = "linux", windows))]
-    pub fn mapped_tensor_source(
-        &mut self,
-        tensor_number: usize,
-    ) -> Result<ResidentWeightSource, WeightError> {
-        let tensor = self
-            .map_resident_tensor(tensor_number)
-            .map_err(unavailable)?;
-        Ok(ResidentWeightSource::from_tensor(
-            tensor,
-            self.artifact_sha256(),
-        ))
+    pub fn mapped_tensor_source(&mut self, tensor_number: usize) -> Result<ResidentWeightSource, WeightError> {
+        let tensor = self.map_resident_tensor(tensor_number).map_err(unavailable)?;
+        Ok(ResidentWeightSource::from_tensor(tensor, self.artifact_sha256()))
     }
 
     /// The tensor as an owned copy in RAM (a huge-page buffer when `LELEKA_HUGEPAGES` selects it), at most
@@ -61,12 +53,7 @@ impl VerifiedGgufFile {
         tensor_number: usize,
         capacity_ceiling: usize,
     ) -> Result<ResidentWeightSource, WeightError> {
-        let tensor = self
-            .load_resident_tensor(tensor_number, capacity_ceiling)
-            .map_err(unavailable)?;
-        Ok(ResidentWeightSource::from_tensor(
-            tensor,
-            self.artifact_sha256(),
-        ))
+        let tensor = self.load_resident_tensor(tensor_number, capacity_ceiling).map_err(unavailable)?;
+        Ok(ResidentWeightSource::from_tensor(tensor, self.artifact_sha256()))
     }
 }

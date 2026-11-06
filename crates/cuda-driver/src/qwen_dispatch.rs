@@ -19,18 +19,9 @@ trait Backend {
     fn push(&self) -> Result<()>;
     fn restore(&self) -> Result<()>;
     fn load(&self, asset: &Asset) -> Result<ffi::ModuleHandle>;
-    fn resolve(
-        &self,
-        module: ffi::ModuleHandle,
-        operation: Operation,
-    ) -> Result<ffi::FunctionHandle>;
+    fn resolve(&self, module: ffi::ModuleHandle, operation: Operation) -> Result<ffi::FunctionHandle>;
     fn unload(&self, module: ffi::ModuleHandle) -> Result<()>;
-    fn launch(
-        &self,
-        kernel: ffi::FunctionHandle,
-        operation: Operation,
-        arguments: &mut Arguments,
-    ) -> Result<()>;
+    fn launch(&self, kernel: ffi::FunctionHandle, operation: Operation, arguments: &mut Arguments) -> Result<()>;
     fn synchronize(&self) -> Result<()>;
 }
 struct Admission<'asset> {
@@ -47,20 +38,10 @@ mod tests;
 #[path = "batch_gr_preview.rs"]
 pub(crate) mod batch_gr_preview;
 
-#[cfg(all(
-    test,
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64",
-    feature = "cuda-driver"
-))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 mod queued_gr_installed;
 
-#[cfg(all(
-    test,
-    any(target_os = "linux", target_os = "windows"),
-    target_arch = "x86_64",
-    feature = "cuda-driver"
-))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 mod gdn_products_installed;
 
 #[path = "qwen_shared_tail.rs"]
@@ -105,26 +86,26 @@ pub(crate) mod gr_native_batch;
 
 mod impl_cache;
 #[allow(unused_imports)]
-use impl_cache::restore;
-#[allow(unused_imports)]
-use impl_cache::registered;
-#[allow(unused_imports)]
 use impl_cache::execute;
 #[allow(unused_imports)]
 use impl_cache::prepare_pair;
+#[allow(unused_imports)]
+use impl_cache::registered;
+#[allow(unused_imports)]
+use impl_cache::restore;
 mod prepare_gr_read_set_fn;
+#[allow(unused_imports)]
+use prepare_gr_read_set_fn::native_span;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 #[allow(unused_imports)]
 use prepare_gr_read_set_fn::prepare_gr_read_set;
-#[allow(unused_imports)]
-use prepare_gr_read_set_fn::unload;
 #[cfg(test)]
 #[allow(unused_imports)]
 use prepare_gr_read_set_fn::ranges;
 #[allow(unused_imports)]
 use prepare_gr_read_set_fn::ranges_layout;
 #[allow(unused_imports)]
-use prepare_gr_read_set_fn::native_span;
+use prepare_gr_read_set_fn::unload;
 mod admission_fn;
 #[allow(unused_imports)]
 use admission_fn::admission;

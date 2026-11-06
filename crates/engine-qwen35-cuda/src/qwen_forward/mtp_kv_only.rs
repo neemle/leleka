@@ -43,15 +43,10 @@ pub(in crate::qwen_forward) fn produce_chunk_kv_only(
         let result = (|| {
             let input = MtpInput::compute(binding, target, frame.clone(), streams, cache)?;
             let read = super::super::mtp_gr::attention_read(binding, &input, target, cache)?;
-            let (key, value) =
-                super::super::mtp_attention::produce_kv_cell(binding, &read, target, cache)?;
+            let (key, value) = super::super::mtp_attention::produce_kv_cell(binding, &read, target, cache)?;
             target.finish_mtp_device()?;
             frame.validate(binding, target)?;
-            product = Some(MtpKvOnlyProduct {
-                frame: frame.clone(),
-                key,
-                value,
-            });
+            product = Some(MtpKvOnlyProduct { frame: frame.clone(), key, value });
             Ok(())
         })();
         if let Err(error) = &result {
@@ -86,8 +81,7 @@ pub(in crate::qwen_forward) fn compare_kv_cell_on_loaded_input(
         )?;
         let (expected_k, expected_v) = reference.pending_kv().ring_last(input.frame())?;
         let read = super::super::mtp_gr::attention_read(binding, input, target, cache)?;
-        let (actual_k, actual_v) =
-            super::super::mtp_attention::produce_kv_cell(binding, &read, target, cache)?;
+        let (actual_k, actual_v) = super::super::mtp_attention::produce_kv_cell(binding, &read, target, cache)?;
         target.finish_mtp_device()?;
         input.frame().validate(binding, target)?;
         if actual_k.as_ref() != expected_k || actual_v.as_ref() != expected_v {

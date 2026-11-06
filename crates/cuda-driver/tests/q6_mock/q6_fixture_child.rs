@@ -6,10 +6,7 @@ use super::*;
 #[test]
 #[ignore = "only invoked by isolated_q6_protocol_matrix"]
 fn q6_fixture_child() {
-    assert_eq!(
-        std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(),
-        Ok("1")
-    );
+    assert_eq!(std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(), Ok("1"));
     let case = std::env::var("LELEKA_Q6_CASE").unwrap();
     assert!(CASES.contains(&case.as_str()));
     let (m, n) = match case.as_str() {
@@ -23,9 +20,7 @@ fn q6_fixture_child() {
     let resident = wb + xb + ob;
     let driver = Driver::load().unwrap();
     let device = driver.device(0).unwrap();
-    let ctx = device
-        .create_context(if case == "budget" { resident } else { 16384 })
-        .unwrap();
+    let ctx = device.create_context(if case == "budget" { resident } else { 16384 }).unwrap();
     let mut w = ctx.allocate(wb).unwrap();
     w.copy_from(&vec![0; wb]).unwrap();
     let mut x = ctx.allocate(xb).unwrap();
@@ -44,34 +39,13 @@ fn q6_fixture_child() {
     let sentinel = vec![0xa5; ob];
     y.copy_from(&sentinel).unwrap();
     let before = trace().len();
-    let shape = Q6KProjectionShape {
-        rows: m,
-        columns: n,
-    };
+    let shape = Q6KProjectionShape { rows: m, columns: n };
     if case == "cache_partition" {
         let mut q5w = ctx.allocate(176).unwrap();
         q5w.copy_from(&[0; 176]).unwrap();
-        ctx.q5_k_q8_1(
-            &q5w,
-            &x,
-            &mut y,
-            Q5KProjectionShape {
-                rows: m,
-                columns: n,
-            },
-        )
-        .unwrap();
+        ctx.q5_k_q8_1(&q5w, &x, &mut y, Q5KProjectionShape { rows: m, columns: n }).unwrap();
         ctx.q6_k_q8_1(&w, &x, &mut y, shape).unwrap();
-        ctx.q5_k_q8_1(
-            &q5w,
-            &x,
-            &mut y,
-            Q5KProjectionShape {
-                rows: m,
-                columns: n,
-            },
-        )
-        .unwrap();
+        ctx.q5_k_q8_1(&q5w, &x, &mut y, Q5KProjectionShape { rows: m, columns: n }).unwrap();
         ctx.q6_k_q8_1(&w, &x, &mut y, shape).unwrap();
         let rows = trace();
         assert_eq!(count(&rows, "module_q5"), 1);
@@ -82,45 +56,17 @@ fn q6_fixture_child() {
         assert_eq!(ctx.allocated_bytes(), resident);
     } else if case == "bounds" {
         for shape in [
-            Q6KProjectionShape {
-                rows: 0,
-                columns: 256,
-            },
-            Q6KProjectionShape {
-                rows: 1,
-                columns: 0,
-            },
-            Q6KProjectionShape {
-                rows: 1,
-                columns: 255,
-            },
-            Q6KProjectionShape {
-                rows: 1,
-                columns: 257,
-            },
-            Q6KProjectionShape {
-                rows: usize::MAX,
-                columns: 256,
-            },
-            Q6KProjectionShape {
-                rows: 1,
-                columns: usize::MAX,
-            },
-            Q6KProjectionShape {
-                rows: i32::MAX as usize + 1,
-                columns: 256,
-            },
+            Q6KProjectionShape { rows: 0, columns: 256 },
+            Q6KProjectionShape { rows: 1, columns: 0 },
+            Q6KProjectionShape { rows: 1, columns: 255 },
+            Q6KProjectionShape { rows: 1, columns: 257 },
+            Q6KProjectionShape { rows: usize::MAX, columns: 256 },
+            Q6KProjectionShape { rows: 1, columns: usize::MAX },
+            Q6KProjectionShape { rows: i32::MAX as usize + 1, columns: 256 },
         ] {
-            assert_eq!(
-                ctx.q6_k_q8_1(&w, &x, &mut y, shape),
-                Err(Error::InvalidQ6KProjectionShape)
-            );
+            assert_eq!(ctx.q6_k_q8_1(&w, &x, &mut y, shape), Err(Error::InvalidQ6KProjectionShape));
         }
-        assert_eq!(
-            trace().len(),
-            before,
-            "structural admission before native mutation"
-        );
+        assert_eq!(trace().len(), before, "structural admission before native mutation");
     } else if case == "sizes" {
         for which in 0..3 {
             let mut short = ctx
@@ -146,20 +92,9 @@ fn q6_fixture_child() {
         let other = device.create_context(1024).unwrap();
         let otherx = other.allocate(xb).unwrap();
         let mark = trace().len();
+        assert_eq!(ctx.q6_k_q8_1(&w, &otherx, &mut y, shape), Err(Error::ContextMismatch));
         assert_eq!(
-            ctx.q6_k_q8_1(&w, &otherx, &mut y, shape),
-            Err(Error::ContextMismatch)
-        );
-        assert_eq!(
-            ctx.q6_k_q8_1(
-                &w,
-                &otherx,
-                &mut y,
-                Q6KProjectionShape {
-                    rows: 0,
-                    columns: 0
-                }
-            ),
+            ctx.q6_k_q8_1(&w, &otherx, &mut y, Q6KProjectionShape { rows: 0, columns: 0 }),
             Err(Error::ContextMismatch)
         );
         assert_eq!(trace().len(), mark);
@@ -201,29 +136,17 @@ fn q6_fixture_child() {
                 assert!(matches!(result, Err(Error::InvalidDriverValue(_))));
                 assert_eq!(count(&trace(), "q6_projection_launch"), 0);
             }
-            "quant_sync" | "projection_sync" | "quant_restore" | "projection_restore"
-            | "quant_all_fail" => {
+            "quant_sync" | "projection_sync" | "quant_restore" | "projection_restore" | "quant_all_fail" => {
                 let codes = driver_codes(&result.unwrap_err());
                 if case == "quant_all_fail" {
                     assert_eq!(codes, [700, 700, 700]);
                 } else {
                     assert!(codes.contains(&700));
                 }
-                assert!(
-                    ctx.allocated_bytes() > resident,
-                    "uncertain scratch stays charged"
-                );
+                assert!(ctx.allocated_bytes() > resident, "uncertain scratch stays charged");
                 let mark = trace().len();
                 assert_eq!(
-                    ctx.q6_k_q8_1(
-                        &w,
-                        &x,
-                        &mut y,
-                        Q6KProjectionShape {
-                            rows: 0,
-                            columns: 0
-                        }
-                    ),
+                    ctx.q6_k_q8_1(&w, &x, &mut y, Q6KProjectionShape { rows: 0, columns: 0 }),
                     Err(Error::ContextPoisoned)
                 );
                 assert_eq!(ctx.synchronize(), Err(Error::ContextPoisoned));
@@ -236,11 +159,7 @@ fn q6_fixture_child() {
                 }
                 assert_eq!(
                     count(&trace(), "q6_projection_launch"),
-                    if case == "projection_launch" || case == "free" {
-                        1
-                    } else {
-                        0
-                    }
+                    if case == "projection_launch" || case == "free" { 1 } else { 0 }
                 );
                 if case != "free" && case != "unload" {
                     assert_eq!(ctx.allocated_bytes(), resident);
@@ -248,14 +167,8 @@ fn q6_fixture_child() {
             }
         }
     }
-    let poisoned = [
-        "quant_sync",
-        "quant_all_fail",
-        "projection_sync",
-        "quant_restore",
-        "projection_restore",
-    ]
-    .contains(&case.as_str());
+    let poisoned = ["quant_sync", "quant_all_fail", "projection_sync", "quant_restore", "projection_restore"]
+        .contains(&case.as_str());
     if !poisoned {
         if [
             "bounds",
@@ -294,11 +207,7 @@ fn q6_fixture_child() {
         drop(y);
     }
     if case == "quant_all_fail" {
-        let failed = trace()
-            .into_iter()
-            .filter(|r| r.code == 700)
-            .map(|r| r.stage)
-            .collect::<Vec<_>>();
+        let failed = trace().into_iter().filter(|r| r.code == 700).map(|r| r.stage).collect::<Vec<_>>();
         assert_eq!(failed, ["launch", "sync", "pop"]);
     }
     let close = ctx.close();
@@ -308,10 +217,7 @@ fn q6_fixture_child() {
         close.unwrap();
     }
     let rows = trace();
-    assert_eq!(
-        count(&rows, "destroy"),
-        if case == "context" { 2 } else { 1 }
-    );
+    assert_eq!(count(&rows, "destroy"), if case == "context" { 2 } else { 1 });
     assert_eq!(count(&rows, "unsafe_q6_pending_free"), 0);
     assert_eq!(count(&rows, "unsafe_pending_unload"), 0);
     if !poisoned {

@@ -15,7 +15,12 @@ const STATE: usize = 100;
 const BLOCK: usize = 30;
 
 fn store(budget: usize) -> PrefixStore<Payload, Payload> {
-    PrefixStore::new(StoreConfig { block_tokens: G, budget_bytes: budget, max_nodes: 64, policy: PolicyParams::default() })
+    PrefixStore::new(StoreConfig {
+        block_tokens: G,
+        budget_bytes: budget,
+        max_nodes: 64,
+        policy: PolicyParams::default(),
+    })
 }
 fn tokens(session: i32, shared_blocks: usize, blocks: usize) -> Vec<i32> {
     // `shared_blocks` identical leading blocks, then blocks private to `session`
@@ -70,7 +75,7 @@ fn put_tail_keeping(s: &mut PrefixStore<Payload, Payload>, t: &[i32], len: usize
 
 const MINUTE: u64 = 60_000;
 
-#[path = "tests/request_resumes_from.rs"]
-mod request_resumes_from;
 #[path = "tests/hit_by_another_session.rs"]
 mod hit_by_another_session;
+#[path = "tests/request_resumes_from.rs"]
+mod request_resumes_from;

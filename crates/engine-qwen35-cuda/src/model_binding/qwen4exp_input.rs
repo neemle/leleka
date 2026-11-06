@@ -41,8 +41,7 @@ mod qsa;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use moe_expert::MoeRoutedSourceScope;
 pub(crate) use moe_expert::{
-    MoeExpertBlock, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole,
-    MoeWeightDescriptor,
+    MoeExpertBlock, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole, MoeWeightDescriptor,
 };
 pub(crate) use qsa::{QsaMatrixKind, QsaMatrixRole, QsaWeights};
 
@@ -135,14 +134,14 @@ mod tests {
 #[path = "qwen4exp_resident_expert_source.rs"]
 mod resident_expert_source;
 
-#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
-#[path="qwen4exp_original_file_source.rs"]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[path = "qwen4exp_original_file_source.rs"]
 mod original_file_expert_source;
 
-#[cfg(all(any(target_os="linux",target_os="windows"),target_pointer_width="64"))]
-#[path="qwen4exp_native_head.rs"]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+#[path = "qwen4exp_native_head.rs"]
 mod native_output;
-#[cfg(all(any(target_os="linux",target_os="windows"),target_pointer_width="64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use native_output::NativeOutputRole;
 
 mod impl_fmt_display_for;
@@ -151,8 +150,8 @@ mod impl_modelbinding;
 use impl_modelbinding::bind_expert_counts;
 mod validate_ple_descriptor_fn;
 #[allow(unused_imports)]
-use validate_ple_descriptor_fn::validate_ple_descriptor;
+use validate_ple_descriptor_fn::bind_layer;
 #[allow(unused_imports)]
 use validate_ple_descriptor_fn::bind_layers;
 #[allow(unused_imports)]
-use validate_ple_descriptor_fn::bind_layer;
+use validate_ple_descriptor_fn::validate_ple_descriptor;

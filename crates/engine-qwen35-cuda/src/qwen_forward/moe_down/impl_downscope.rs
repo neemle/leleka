@@ -5,23 +5,25 @@ use super::*;
 
 impl<'ctx> DownScope<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>) -> Self {
-        Self {
-            context,
-            epoch: Rc::new(()),
-            failed,
-            routed_finite: None,
-            routed_workspace: None,
-        }
+        Self { context, epoch: Rc::new(()), failed, routed_finite: None, routed_workspace: None }
     }
     pub(in super::super) fn with_routed_finite(mut self, owner: Rc<RoutedFiniteOwner<'ctx>>) -> Result<Self> {
-        if !owner.matches_context(self.context) { return Err(Error::IdentityMismatch); }
-        if owner.is_failed() { return Err(Error::CudaExecution); }
+        if !owner.matches_context(self.context) {
+            return Err(Error::IdentityMismatch);
+        }
+        if owner.is_failed() {
+            return Err(Error::CudaExecution);
+        }
         self.routed_finite = Some(owner);
         Ok(self)
     }
     pub(in super::super) fn with_routed_workspace(mut self, owner: Rc<RoutedWorkspaceOwner<'ctx>>) -> Result<Self> {
-        if !owner.matches_context(self.context) { return Err(Error::IdentityMismatch); }
-        if owner.is_failed() { return Err(Error::CudaExecution); }
+        if !owner.matches_context(self.context) {
+            return Err(Error::IdentityMismatch);
+        }
+        if owner.is_failed() {
+            return Err(Error::CudaExecution);
+        }
         self.routed_workspace = Some(owner);
         Ok(self)
     }
@@ -30,17 +32,24 @@ impl<'ctx> DownScope<'ctx> {
         execute: impl FnOnce(&mut RoutedGroupWorkspace<'ctx>) -> Result<T>,
     ) -> Result<T> {
         self.check()?;
-        let result = self.routed_workspace.as_ref().ok_or(Error::IdentityMismatch)?
-            .with_workspace(execute);
+        let result = self.routed_workspace.as_ref().ok_or(Error::IdentityMismatch)?.with_workspace(execute);
         self.record(&result);
         result
     }
-    pub(in super::super) fn finite_stage(&self, source: &DeviceBuffer<'_>, stage: RoutedFiniteStage, columns: usize) -> Result<()> {
+    pub(in super::super) fn finite_stage(
+        &self,
+        source: &DeviceBuffer<'_>,
+        stage: RoutedFiniteStage,
+        columns: usize,
+    ) -> Result<()> {
         self.check()?;
         let result = match &self.routed_finite {
             Some(owner) => owner.check_stage(source, stage, columns),
             None => {
-                let width = match stage { RoutedFiniteStage::Gate | RoutedFiniteStage::Up | RoutedFiniteStage::Hidden => super::super::FF, RoutedFiniteStage::Down => N };
+                let width = match stage {
+                    RoutedFiniteStage::Gate | RoutedFiniteStage::Up | RoutedFiniteStage::Hidden => super::super::FF,
+                    RoutedFiniteStage::Down => N,
+                };
                 download_f32(source, columns.checked_mul(width).ok_or(Error::Overflow)?).map(|_| ())
             }
         };
@@ -48,8 +57,10 @@ impl<'ctx> DownScope<'ctx> {
         result
     }
     pub(super) fn check(&self) -> Result<()> {
-        if self.failed.get() || self.routed_finite.as_ref().is_some_and(|owner| owner.is_failed())
-            || self.routed_workspace.as_ref().is_some_and(|owner| owner.is_failed()) {
+        if self.failed.get()
+            || self.routed_finite.as_ref().is_some_and(|owner| owner.is_failed())
+            || self.routed_workspace.as_ref().is_some_and(|owner| owner.is_failed())
+        {
             Err(Error::CudaExecution)
         } else {
             Ok(())
@@ -64,10 +75,7 @@ impl<'ctx> DownScope<'ctx> {
         self.check()?;
         let result = self.context.allocate(bytes).map_err(driver_error);
         self.record(&result);
-        Ok(TransportBuffer {
-            buffer: Some(result?),
-            failed: Rc::clone(&self.failed),
-        })
+        Ok(TransportBuffer { buffer: Some(result?), failed: Rc::clone(&self.failed) })
     }
     pub(in super::super) fn upload(&self, values: &[f32]) -> Result<TransportBuffer<'ctx>> {
         validate_values(values, values.len())?;
@@ -108,13 +116,7 @@ impl<'ctx> DownScope<'ctx> {
                 return Err(primary);
             }
         };
-        Ok(RetainedDown {
-            output,
-            values,
-            epoch: Rc::clone(&self.epoch),
-            context: self.context,
-            selection,
-        })
+        Ok(RetainedDown { output, values, epoch: Rc::clone(&self.epoch), context: self.context, selection })
     }
     /// Closed CPU completion handoff. Host values retain the real CPU result
     /// association; only the completed upload and full device finite producer
@@ -128,9 +130,7 @@ impl<'ctx> DownScope<'ctx> {
         row: usize,
     ) -> Result<RetainedDown<'ctx>> {
         self.check()?;
-        if !matches!(selection, DownSelection::Routed(slot) if slot < K)
-            || !completed.matches(binding, keys)
-        {
+        if !matches!(selection, DownSelection::Routed(slot) if slot < K) || !completed.matches(binding, keys) {
             return Err(Error::IdentityMismatch);
         }
         let start = row.checked_mul(N).ok_or(Error::Overflow)?;
@@ -138,7 +138,9 @@ impl<'ctx> DownScope<'ctx> {
         let source = completed.values().get(start..end).ok_or(Error::IdentityMismatch)?;
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(N * 4).map_err(|_| Error::InputAllocation)?;
-        for value in source { bytes.extend_from_slice(&value.to_le_bytes()); }
+        for value in source {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
         // An owner without the selected full-device guard keeps the original
         // completed upload/full readback path; host values are no certificate.
         if self.routed_finite.is_none() {
@@ -161,13 +163,7 @@ impl<'ctx> DownScope<'ctx> {
                 return Err(primary);
             }
         };
-        Ok(RetainedDown {
-            output,
-            values,
-            epoch: Rc::clone(&self.epoch),
-            context: self.context,
-            selection,
-        })
+        Ok(RetainedDown { output, values, epoch: Rc::clone(&self.epoch), context: self.context, selection })
     }
     /// Closed real grouped producer: validate its own bulk readback before
     /// splitting actual columns into the original selected Down owners.
@@ -179,9 +175,7 @@ impl<'ctx> DownScope<'ctx> {
     ) -> Result<Vec<RetainedDown<'ctx>>> {
         self.check()?;
         if !(1..=64).contains(&selections.len())
-            || selections
-                .iter()
-                .any(|s| !matches!(s, DownSelection::Routed(slot) if *slot < K))
+            || selections.iter().any(|s| !matches!(s, DownSelection::Routed(slot) if *slot < K))
         {
             return Err(Error::InvalidExpert);
         }
@@ -190,9 +184,7 @@ impl<'ctx> DownScope<'ctx> {
             project(grouped.buffer_mut()?, cancelled)?;
             let values = download_f32(grouped.buffer()?, selections.len() * N)?;
             let mut outputs = Vec::new();
-            outputs
-                .try_reserve_exact(selections.len())
-                .map_err(|_| Error::InputAllocation)?;
+            outputs.try_reserve_exact(selections.len()).map_err(|_| Error::InputAllocation)?;
             for (index, selection) in selections.iter().copied().enumerate() {
                 if cancelled() {
                     return Err(Error::Unsupported(super::super::Stage::Executor));
@@ -200,12 +192,7 @@ impl<'ctx> DownScope<'ctx> {
                 let mut output = self.allocate(N * 4)?;
                 let copy = self
                     .context
-                    .copy_routed_down_column(
-                        grouped.buffer()?,
-                        selections.len(),
-                        index,
-                        output.buffer_mut()?,
-                    )
+                    .copy_routed_down_column(grouped.buffer()?, selections.len(), index, output.buffer_mut()?)
                     .map_err(driver_error);
                 self.record(&copy);
                 if let Err(primary) = copy {
@@ -213,9 +200,7 @@ impl<'ctx> DownScope<'ctx> {
                     return Err(primary);
                 }
                 let mut actual = Vec::new();
-                actual
-                    .try_reserve_exact(N)
-                    .map_err(|_| Error::InputAllocation)?;
+                actual.try_reserve_exact(N).map_err(|_| Error::InputAllocation)?;
                 actual.extend_from_slice(&values[index * N..(index + 1) * N]);
                 outputs.push(RetainedDown {
                     output,
@@ -241,15 +226,19 @@ impl<'ctx> DownScope<'ctx> {
         cancelled: &mut F,
     ) -> Result<()> {
         self.check()?;
-        if !(1..=64).contains(&selections.len()) || selections.iter()
-            .any(|s| !matches!(s, DownSelection::Routed(slot) if *slot < K))
-        { return Err(Error::InvalidExpert); }
+        if !(1..=64).contains(&selections.len())
+            || selections.iter().any(|s| !matches!(s, DownSelection::Routed(slot) if *slot < K))
+        {
+            return Err(Error::InvalidExpert);
+        }
         let mut grouped = self.allocate(selections.len() * N * 4)?;
         let result = (|| {
             project(grouped.buffer_mut()?, cancelled)?;
             // Complete original Down finite boundary precedes packet mutation.
             self.finite_stage(grouped.buffer()?, RoutedFiniteStage::Down, selections.len())?;
-            if cancelled() { return Err(Error::Unsupported(super::super::Stage::Executor)); }
+            if cancelled() {
+                return Err(Error::Unsupported(super::super::Stage::Executor));
+            }
             copy(grouped.buffer()?, cancelled)
         })();
         self.record(&result);
@@ -279,10 +268,6 @@ impl<'ctx> DownScope<'ctx> {
             let _ = output.close();
             return Err(Error::NonFinite);
         }
-        Ok(RetainedScalar {
-            output,
-            epoch: Rc::clone(&self.epoch),
-            context: self.context,
-        })
+        Ok(RetainedScalar { output, epoch: Rc::clone(&self.epoch), context: self.context })
     }
 }

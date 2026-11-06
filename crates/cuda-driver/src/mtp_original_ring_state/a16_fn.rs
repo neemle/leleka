@@ -11,16 +11,8 @@ impl StateLayout {
         if !(1..=8).contains(&t) {
             return Err(Error::InvalidQwenShape);
         }
-        let slots = if resident {
-            MTP_ORIGINAL_MAX_CELLS / 4
-        } else {
-            (MTP_ORIGINAL_WINDOW + 4 * t + 64).div_ceil(4)
-        };
-        let pooled = if resident {
-            MTP_ORIGINAL_MAX_CELLS / 4 + 2
-        } else {
-            2
-        };
+        let slots = if resident { MTP_ORIGINAL_MAX_CELLS / 4 } else { (MTP_ORIGINAL_WINDOW + 4 * t + 64).div_ceil(4) };
+        let pooled = if resident { MTP_ORIGINAL_MAX_CELLS / 4 + 2 } else { 2 };
         // Literal qsa_state_init, INT8, without_key=false, share_rope!=nullptr.
         let sizes = [
             slots * 2048,
@@ -50,12 +42,6 @@ impl StateLayout {
         if used > bytes {
             return Err(Error::InvalidSize);
         }
-        Ok(Self {
-            sizes,
-            offsets,
-            bytes,
-            slots,
-            resident,
-        })
+        Ok(Self { sizes, offsets, bytes, slots, resident })
     }
 }

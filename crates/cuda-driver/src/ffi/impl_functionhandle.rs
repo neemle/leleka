@@ -5,19 +5,11 @@ use super::*;
 
 #[cfg(any(
     test,
-    all(
-        feature = "cuda-driver",
-        any(target_os = "linux", target_os = "windows"),
-        target_pointer_width = "64"
-    )
+    all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")
 ))]
 impl FunctionHandle {
     pub(in super::super) fn qwen_success(address: usize) -> Result<Self> {
-        if address == 0 {
-            Err(Error::InvalidDriverValue("cuModuleGetFunction"))
-        } else {
-            Ok(Self(address))
-        }
+        if address == 0 { Err(Error::InvalidDriverValue("cuModuleGetFunction")) } else { Ok(Self(address)) }
     }
 }
 #[cfg(test)]
@@ -42,9 +34,7 @@ impl LaunchArguments {
             }
             (*storage).parameters[3] = (&raw mut (*storage).count).cast();
         }
-        Self {
-            storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null"),
-        }
+        Self { storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null") }
     }
 }
 impl Drop for LaunchArguments {
@@ -71,9 +61,7 @@ impl GrReadGuardArguments {
                 (*raw).parameters[i] = (&raw mut (*raw).addresses[i]).cast();
             }
         }
-        Self {
-            storage: std::ptr::NonNull::new(raw).expect("Box non-null"),
-        }
+        Self { storage: std::ptr::NonNull::new(raw).expect("Box non-null") }
     }
 }
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
@@ -108,18 +96,11 @@ impl MatvecArguments {
             (*storage).parameters[3] = (&raw mut (*storage).rows).cast();
             (*storage).parameters[4] = (&raw mut (*storage).columns).cast();
         }
-        Self {
-            storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null"),
-        }
+        Self { storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null") }
     }
 }
 impl Q8QuantizeArguments {
-    pub(crate) fn new(
-        input: BufferHandle,
-        scratch: BufferHandle,
-        status: BufferHandle,
-        elements: u32,
-    ) -> Self {
+    pub(crate) fn new(input: BufferHandle, scratch: BufferHandle, status: BufferHandle, elements: u32) -> Self {
         let storage = Box::into_raw(Box::new(Q8QuantizeStorage {
             addresses: [input.0, scratch.0, status.0],
             elements,
@@ -132,9 +113,7 @@ impl Q8QuantizeArguments {
             }
             (*storage).parameters[3] = (&raw mut (*storage).elements).cast();
         }
-        Self {
-            storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null"),
-        }
+        Self { storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null") }
     }
 }
 impl Drop for Q8QuantizeArguments {
@@ -165,9 +144,7 @@ impl Q6ProjectionArguments {
             (*storage).parameters[3] = (&raw mut (*storage).rows).cast();
             (*storage).parameters[4] = (&raw mut (*storage).columns).cast();
         }
-        Self {
-            storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null"),
-        }
+        Self { storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null") }
     }
 }
 impl Drop for Q6ProjectionArguments {
@@ -198,9 +175,7 @@ impl ProjectionArguments {
             (*storage).parameters[3] = (&raw mut (*storage).rows).cast();
             (*storage).parameters[4] = (&raw mut (*storage).columns).cast();
         }
-        Self {
-            storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null"),
-        }
+        Self { storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null") }
     }
 }
 impl Drop for ProjectionArguments {
@@ -231,8 +206,6 @@ impl Q5ProjectionArguments {
             (*storage).parameters[3] = (&raw mut (*storage).rows).cast();
             (*storage).parameters[4] = (&raw mut (*storage).columns).cast();
         }
-        Self {
-            storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null"),
-        }
+        Self { storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null") }
     }
 }

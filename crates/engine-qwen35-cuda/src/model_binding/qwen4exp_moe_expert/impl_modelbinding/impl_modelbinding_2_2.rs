@@ -3,12 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 impl ModelBinding {
-    pub(crate) fn moe_shared_scalar_descriptor(
-        &self,
-        weights: &MoeExpertWeights,
-    ) -> InputResult<MoeWeightDescriptor> {
+    pub(crate) fn moe_shared_scalar_descriptor(&self, weights: &MoeExpertWeights) -> InputResult<MoeWeightDescriptor> {
         if !weights.matches(&self.identity(), weights.layer) {
             return Err(E::Metadata);
         }
@@ -48,11 +44,7 @@ impl ModelBinding {
         scalar.try_reserve_exact(N * 2).map_err(|_| E::Allocation)?;
         artifact
             .stream_row(role, 0, |chunk| {
-                if scalar
-                    .len()
-                    .checked_add(chunk.len())
-                    .is_none_or(|v| v > N * 2)
-                {
+                if scalar.len().checked_add(chunk.len()).is_none_or(|v| v > N * 2) {
                     return Err(std::io::ErrorKind::InvalidData.into());
                 }
                 scalar.extend_from_slice(chunk);
@@ -62,12 +54,7 @@ impl ModelBinding {
         if scalar.len() != N * 2 {
             return Err(E::Read);
         }
-        if scalar
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .any(|word| u16::from_le_bytes(*word) & 0x7f80 == 0x7f80)
-        {
+        if scalar.as_chunks::<2>().0.iter().any(|word| u16::from_le_bytes(*word) & 0x7f80 == 0x7f80) {
             return Err(E::NonFinite);
         }
         Ok(scalar.into_boxed_slice())
@@ -98,10 +85,7 @@ impl ModelBinding {
             expert.is_some(),
             role == MoeMatrixRole::Down,
         )?;
-        if tensor.shard() != 0
-            || tensor.kind() != matrix.raw_kind
-            || checked != (matrix.kind, matrix.row_bytes)
-        {
+        if tensor.shard() != 0 || tensor.kind() != matrix.raw_kind || checked != (matrix.kind, matrix.row_bytes) {
             return Err(E::Geometry);
         }
         let limit = count.checked_mul(matrix.row_bytes).ok_or(E::Geometry)?;
@@ -130,34 +114,19 @@ impl ModelBinding {
                     let _finite = super::super::super::decode::row(matrix.raw_kind, row, matrix.columns)?;
                 }
             }
-            return Ok(MoeExpertBlock {
-                kind: matrix.kind,
-                columns: matrix.columns,
-                rows: count,
-                bytes,
-            });
+            return Ok(MoeExpertBlock { kind: matrix.kind, columns: matrix.columns, rows: count, bytes });
         }
         // The retained owner streams one bounded tile or complete matrix. Chunks may
         // cross row boundaries; decoder admission still checks each exact row.
         let consume = |chunk: &[u8]| {
-            if bytes
-                .len()
-                .checked_add(chunk.len())
-                .is_none_or(|v| v > limit)
-            {
+            if bytes.len().checked_add(chunk.len()).is_none_or(|v| v > limit) {
                 return Err(std::io::ErrorKind::InvalidData.into());
             }
             bytes.extend_from_slice(chunk);
             Ok(())
         };
         match expert {
-            Some(id) => artifact.stream_expert_rows(
-                matrix.role,
-                u64::from(id),
-                first as u64,
-                count as u64,
-                consume,
-            ),
+            Some(id) => artifact.stream_expert_rows(matrix.role, u64::from(id), first as u64, count as u64, consume),
             None => artifact.stream_rows(matrix.role, first as u64, count as u64, consume),
         }
         .map_err(|_| E::Read)?;
@@ -172,11 +141,6 @@ impl ModelBinding {
                 let _finite = super::super::super::decode::row(matrix.raw_kind, row, matrix.columns)?;
             }
         }
-        Ok(MoeExpertBlock {
-            kind: matrix.kind,
-            columns: matrix.columns,
-            rows: count,
-            bytes: bytes.into_boxed_slice(),
-        })
+        Ok(MoeExpertBlock { kind: matrix.kind, columns: matrix.columns, rows: count, bytes: bytes.into_boxed_slice() })
     }
 }

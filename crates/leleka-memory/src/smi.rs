@@ -16,14 +16,16 @@ use std::{
 };
 
 /// The `--query-gpu` fields, in the order [`parse_csv`] reads them.
-pub const QUERY: &str = "index,utilization.gpu,utilization.memory,memory.used,memory.total,power.draw,clocks.sm,temperature.gpu,name";
+pub const QUERY: &str =
+    "index,utilization.gpu,utilization.memory,memory.used,memory.total,power.draw,clocks.sm,temperature.gpu,name";
 /// A new process at most this often; the sample in between is the previous one.
 pub const MIN_INTERVAL: Duration = Duration::from_secs(2);
 /// A `nvidia-smi` that has not answered by now is killed (a wedged driver can block it for a long time).
 pub const RUN_LIMIT: Duration = Duration::from_secs(5);
 
 /// Where `nvidia-smi` is looked for besides `PATH`: the WSL2 shim and the usual package locations.
-const EXTRA_LOCATIONS: [&str; 3] = ["/usr/lib/wsl/lib/nvidia-smi", "/usr/bin/nvidia-smi", "/usr/local/nvidia/bin/nvidia-smi"];
+const EXTRA_LOCATIONS: [&str; 3] =
+    ["/usr/lib/wsl/lib/nvidia-smi", "/usr/bin/nvidia-smi", "/usr/local/nvidia/bin/nvidia-smi"];
 
 /// A field that is a number, or `None` for the placeholders `[N/A]`, `[Not Supported]`, `N/A`, `[Unknown Error]` and anything else.
 fn number(field: &str) -> Option<f64> {
@@ -162,7 +164,8 @@ mod tests {
         assert_eq!((server.util_pct, server.vram_used_mib, server.vram_total_mib), (94, 31606, 32607));
         assert_eq!((server.power_w, server.sm_clock_mhz, server.temp_c), (Some(271.4), Some(2887), Some(58)));
         // and on the RTX 3080 Laptop through the Windows driver (the path WSL2 takes)
-        let laptop = parse_csv("0, 0, 100, 0, 16384, 32.83, 1545, 59, NVIDIA GeForce RTX 3080 Laptop GPU\n", 0).unwrap();
+        let laptop =
+            parse_csv("0, 0, 100, 0, 16384, 32.83, 1545, 59, NVIDIA GeForce RTX 3080 Laptop GPU\n", 0).unwrap();
         assert_eq!((laptop.vram_used_mib, laptop.vram_total_mib, laptop.temp_c), (0, 16384, Some(59)));
         assert_eq!(laptop.name.as_deref(), Some("NVIDIA GeForce RTX 3080 Laptop GPU"));
     }
@@ -217,7 +220,10 @@ mod tests {
         // appends to a file on every call so the test can count the processes started
         std::fs::write(
             &script,
-            format!("#!/bin/sh\necho x >> {}\necho '0, 55, 20, 2048, 8192, 75.5, 1800, 50, Test GPU'\n", counter.display()),
+            format!(
+                "#!/bin/sh\necho x >> {}\necho '0, 55, 20, 2048, 8192, 75.5, 1800, 50, Test GPU'\n",
+                counter.display()
+            ),
         )
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -243,10 +249,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let counter = dir.join("calls");
         let script = dir.join("nvidia-smi");
-        let body = format!("#!/bin/sh
+        let body = format!(
+            "#!/bin/sh
 echo x >> {}
 echo '0, 55, 20, 2048, 8192, 75.5, 1800, 50, Test GPU'
-", counter.display());
+",
+            counter.display()
+        );
         std::fs::write(&script, body).unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         let clock = leleka_obs::time::ManualClock::new();

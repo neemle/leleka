@@ -21,7 +21,8 @@ type GraphStream = unsafe extern "C" fn(Handle, Handle) -> i32;
 type CopyH2d = unsafe extern "C" fn(u64, *const c_void, usize, Handle) -> i32;
 type HostFn = unsafe extern "C" fn(*mut c_void);
 /// `cuMemcpyBatchAsync_v2` (CUDA 12.8+/13): dsts, srcs, sizes, count, attrs, attrsIdxs, numAttrs, stream.
-type CopyBatch = unsafe extern "C" fn(*mut u64, *mut u64, *mut usize, usize, *mut BatchAttributes, *mut usize, usize, Handle) -> i32;
+type CopyBatch =
+    unsafe extern "C" fn(*mut u64, *mut u64, *mut usize, usize, *mut BatchAttributes, *mut usize, usize, Handle) -> i32;
 /// `cuStreamWriteValue32_v2`: stream, device address, value, flags.
 type WriteValue = unsafe extern "C" fn(Handle, u64, u32, u32) -> i32;
 /// `CUmemcpyAttributes`: srcAccessOrder, srcLocHint {type, id}, dstLocHint {type, id}, flags.
@@ -72,16 +73,16 @@ pub(crate) struct Api {
 
 #[path = "platform/impl_drop_for_library.rs"]
 mod impl_drop_for_library;
-#[allow(unused_imports)]
-use impl_drop_for_library::check;
-#[allow(unused_imports)]
-use impl_drop_for_library::raise_after_copies;
-#[cfg(target_os = "linux")]
-#[allow(unused_imports)]
-use impl_drop_for_library::noop_host_fn;
 #[cfg(target_os = "linux")]
 #[allow(unused_imports)]
 use impl_drop_for_library::callback_warmup_enabled;
+#[allow(unused_imports)]
+use impl_drop_for_library::check;
+#[cfg(target_os = "linux")]
+#[allow(unused_imports)]
+use impl_drop_for_library::noop_host_fn;
+#[allow(unused_imports)]
+use impl_drop_for_library::raise_after_copies;
 #[path = "platform/impl_api.rs"]
 mod impl_api;
 #[path = "platform/impl_api_2.rs"]

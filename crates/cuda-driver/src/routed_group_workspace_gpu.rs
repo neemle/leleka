@@ -55,14 +55,16 @@ fn dual_format(format: RoutedFormat) -> Option<MmqFormat> {
     }
 }
 fn values(words: usize, column: usize, changed: bool) -> Vec<u8> {
-    (0usize..words).flat_map(|i| {
-        let value = if (column + usize::from(changed)).is_multiple_of(11) {
-            f32::from_bits(if i.is_multiple_of(2) { 0x8000_0000 } else { 0 })
-        } else {
-            ((i * 13 + column * 7 + usize::from(changed) * 19) % 43) as f32 / 16.0 - 1.25
-        };
-        value.to_le_bytes()
-    }).collect()
+    (0usize..words)
+        .flat_map(|i| {
+            let value = if (column + usize::from(changed)).is_multiple_of(11) {
+                f32::from_bits(if i.is_multiple_of(2) { 0x8000_0000 } else { 0 })
+            } else {
+                ((i * 13 + column * 7 + usize::from(changed) * 19) % 43) as f32 / 16.0 - 1.25
+            };
+            value.to_le_bytes()
+        })
+        .collect()
 }
 fn compare(original: &[u8], actual: &[u8], report: &mut Report) {
     report.products += 1;
@@ -80,13 +82,20 @@ fn refused(result: Result<()>, report: &mut Report) -> Result<()> {
             report.refusals += 1;
             Ok(())
         }
-        Ok(()) => { report.witness_errors += 1; Ok(()) }
+        Ok(()) => {
+            report.witness_errors += 1;
+            Ok(())
+        }
         Err(error) => Err(error),
     }
 }
 fn gu_case(
-    context: &Context<'_>, workspace: &mut RoutedGroupWorkspace<'_>,
-    format: RoutedFormat, total: usize, changed: bool, report: &mut Report,
+    context: &Context<'_>,
+    workspace: &mut RoutedGroupWorkspace<'_>,
+    format: RoutedFormat,
+    total: usize,
+    changed: bool,
+    report: &mut Report,
 ) -> Result<()> {
     let mut matrix = None;
     let mut dual = None;
@@ -96,69 +105,86 @@ fn gu_case(
     let operation = (|| {
         let raw = weights(format);
         matrix = Some(upload(context, &raw)?);
-        if let Some(kind) = dual_format(format) { dual = Some(context.mmq_weights(kind, &raw)?); }
-        for column in 0..total { inputs.push(upload(context, &values(2560, column, changed))?); }
-        let prepared = inputs.iter().map(|input| context.prepare_routed_gate_up_q8(input))
-            .collect::<Result<Vec<_>>>()?;
+        if let Some(kind) = dual_format(format) {
+            dual = Some(context.mmq_weights(kind, &raw)?);
+        }
+        for column in 0..total {
+            inputs.push(upload(context, &values(2560, column, changed))?);
+        }
+        let prepared =
+            inputs.iter().map(|input| context.prepare_routed_gate_up_q8(input)).collect::<Result<Vec<_>>>()?;
         let products = (|| {
-        let mut refs: Vec<_> = prepared.iter().collect();
-        if changed { refs.reverse(); }
-        reference = Some(context.allocate(total * 2560)?);
-        output = Some(context.allocate(total * 2560)?);
-        let matrix = matrix.as_ref().ok_or(Error::ContextPoisoned)?;
-        let reference = reference.as_mut().ok_or(Error::ContextPoisoned)?;
-        let output = output.as_mut().ok_or(Error::ContextPoisoned)?;
-        // Unchanged original raw path completes and full output is read FIRST.
-        context.project_routed_gate_up_columns(matrix, &refs, reference, format)?;
-        let original = read(reference)?;
-        let allocated = context.allocated_bytes();
-        workspace.table.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&[0xa5; TABLE_BYTES])?;
-        workspace.project_gate_up_columns(matrix, &refs, output, format)?;
-        compare(&original, &read(output)?, report);
-        let table = read(workspace.table.as_ref().ok_or(Error::ContextPoisoned)?)?;
-        report.witness_errors += usize::from(table[total * 8..].iter().any(|b| *b != 0xa5));
-        for (pointer, owner) in table[..total * 8].as_chunks::<8>().0.iter().zip(&refs) {
-            let scratch = owner.scratch.as_ref().ok_or(Error::ContextPoisoned)?;
-            report.witness_errors += usize::from(u64::from_le_bytes(*pointer)
-                != scratch.handle.ok_or(Error::ContextPoisoned)?.qwen_address());
-        }
-        if let Some(dual) = dual.as_ref() {
-            dual.native_gate_up_columns(&refs, reference)?;
+            let mut refs: Vec<_> = prepared.iter().collect();
+            if changed {
+                refs.reverse();
+            }
+            reference = Some(context.allocate(total * 2560)?);
+            output = Some(context.allocate(total * 2560)?);
+            let matrix = matrix.as_ref().ok_or(Error::ContextPoisoned)?;
+            let reference = reference.as_mut().ok_or(Error::ContextPoisoned)?;
+            let output = output.as_mut().ok_or(Error::ContextPoisoned)?;
+            // Unchanged original raw path completes and full output is read FIRST.
+            context.project_routed_gate_up_columns(matrix, &refs, reference, format)?;
             let original = read(reference)?;
-            dual.native_gate_up_columns_in(workspace, &refs, output)?;
+            let allocated = context.allocated_bytes();
+            workspace.table.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&[0xa5; TABLE_BYTES])?;
+            workspace.project_gate_up_columns(matrix, &refs, output, format)?;
             compare(&original, &read(output)?, report);
-        }
-        // The active pointer prefix must be completely overwritten on repeat.
-        refs.reverse();
-        context.project_routed_gate_up_columns(matrix, &refs, reference, format)?;
-        let original = read(reference)?;
-        workspace.project_gate_up_columns(matrix, &refs, output, format)?;
-        compare(&original, &read(output)?, report);
-        report.resets += 1;
-        report.witness_errors += usize::from(context.allocated_bytes() != allocated || workspace.is_failed());
-        let saved = read(output)?;
-        refused(workspace.project_gate_up_columns(matrix, &[], output, format), report)?;
-        let excess = vec![refs[0]; 65];
-        refused(workspace.project_gate_up_columns(matrix, &excess, output, format), report)?;
-        refused(workspace.project_gate_up_columns(matrix, &refs, output, RoutedFormat::Q2_0), report)?;
-        report.witness_errors += usize::from(read(output)? != saved || workspace.is_failed());
-        Ok(())
+            let table = read(workspace.table.as_ref().ok_or(Error::ContextPoisoned)?)?;
+            report.witness_errors += usize::from(table[total * 8..].iter().any(|b| *b != 0xa5));
+            for (pointer, owner) in table[..total * 8].as_chunks::<8>().0.iter().zip(&refs) {
+                let scratch = owner.scratch.as_ref().ok_or(Error::ContextPoisoned)?;
+                report.witness_errors += usize::from(
+                    u64::from_le_bytes(*pointer) != scratch.handle.ok_or(Error::ContextPoisoned)?.qwen_address(),
+                );
+            }
+            if let Some(dual) = dual.as_ref() {
+                dual.native_gate_up_columns(&refs, reference)?;
+                let original = read(reference)?;
+                dual.native_gate_up_columns_in(workspace, &refs, output)?;
+                compare(&original, &read(output)?, report);
+            }
+            // The active pointer prefix must be completely overwritten on repeat.
+            refs.reverse();
+            context.project_routed_gate_up_columns(matrix, &refs, reference, format)?;
+            let original = read(reference)?;
+            workspace.project_gate_up_columns(matrix, &refs, output, format)?;
+            compare(&original, &read(output)?, report);
+            report.resets += 1;
+            report.witness_errors += usize::from(context.allocated_bytes() != allocated || workspace.is_failed());
+            let saved = read(output)?;
+            refused(workspace.project_gate_up_columns(matrix, &[], output, format), report)?;
+            let excess = vec![refs[0]; 65];
+            refused(workspace.project_gate_up_columns(matrix, &excess, output, format), report)?;
+            refused(workspace.project_gate_up_columns(matrix, &refs, output, RoutedFormat::Q2_0), report)?;
+            report.witness_errors += usize::from(read(output)? != saved || workspace.is_failed());
+            Ok(())
         })();
         let mut cleanup = Ok(());
-        for owner in prepared { cleanup = combine(cleanup, owner.close()); }
+        for owner in prepared {
+            cleanup = combine(cleanup, owner.close());
+        }
         combine(products, cleanup)
     })();
     let mut cleanup = Ok(());
-    for input in inputs { cleanup = combine(cleanup, input.release()); }
+    for input in inputs {
+        cleanup = combine(cleanup, input.release());
+    }
     for buffer in reference.into_iter().chain(output).chain(matrix) {
         cleanup = combine(cleanup, buffer.release());
     }
-    if let Some(owner) = dual { cleanup = combine(cleanup, owner.close()); }
+    if let Some(owner) = dual {
+        cleanup = combine(cleanup, owner.close());
+    }
     combine(operation, cleanup)
 }
 fn down_case(
-    context: &Context<'_>, workspace: &mut RoutedGroupWorkspace<'_>,
-    format: RoutedFormat, total: usize, changed: bool, report: &mut Report,
+    context: &Context<'_>,
+    workspace: &mut RoutedGroupWorkspace<'_>,
+    format: RoutedFormat,
+    total: usize,
+    changed: bool,
+    report: &mut Report,
 ) -> Result<()> {
     let mut matrix = None;
     let mut dual = None;
@@ -170,7 +196,9 @@ fn down_case(
         matrix = Some(upload(context, &raw)?);
         dual = Some(context.mmq_weights(dual_format(format).ok_or(Error::UnsupportedProjection)?, &raw)?);
         let mut valid = Vec::new();
-        for column in 0..total { valid.extend_from_slice(&values(640, column, changed)); }
+        for column in 0..total {
+            valid.extend_from_slice(&values(640, column, changed));
+        }
         hidden = Some(upload(context, &valid)?);
         reference = Some(context.allocate(total * 10240)?);
         output = Some(context.allocate(total * 10240)?);
@@ -200,10 +228,15 @@ fn down_case(
             let old = context.project_routed_down_columns(matrix, hidden, reference, total, format);
             let new = workspace.project_down_columns(matrix, hidden, output, total, format);
             report.guards += 1;
-            report.refusals += usize::from(matches!(&old, Err(Error::InvalidQ8Activation))
-                && matches!(&new, Err(Error::InvalidQ8Activation)));
-            if !matches!(&old, Err(Error::InvalidQ8Activation)) { old?; }
-            if !matches!(&new, Err(Error::InvalidQ8Activation)) { new?; }
+            report.refusals += usize::from(
+                matches!(&old, Err(Error::InvalidQ8Activation)) && matches!(&new, Err(Error::InvalidQ8Activation)),
+            );
+            if !matches!(&old, Err(Error::InvalidQ8Activation)) {
+                old?;
+            }
+            if !matches!(&new, Err(Error::InvalidQ8Activation)) {
+                new?;
+            }
             report.witness_errors += usize::from(read(output)? != before || workspace.is_failed());
             hidden.copy_from(&valid)?;
             context.project_routed_down_columns(matrix, hidden, reference, total, format)?;
@@ -223,11 +256,15 @@ fn down_case(
     for buffer in reference.into_iter().chain(output).chain(hidden).chain(matrix) {
         cleanup = combine(cleanup, buffer.release());
     }
-    if let Some(owner) = dual { cleanup = combine(cleanup, owner.close()); }
+    if let Some(owner) = dual {
+        cleanup = combine(cleanup, owner.close());
+    }
     combine(operation, cleanup)
 }
 fn foreign_and_shape(
-    context: &Context<'_>, foreign: &Context<'_>, workspace: &mut RoutedGroupWorkspace<'_>,
+    context: &Context<'_>,
+    foreign: &Context<'_>,
+    workspace: &mut RoutedGroupWorkspace<'_>,
     report: &mut Report,
 ) -> Result<()> {
     let matrix = upload(context, &weights(RoutedFormat::IQ4_NL))?;
@@ -238,7 +275,8 @@ fn foreign_and_shape(
         let local = upload(context, &values(640, 1, false))?;
         let shape = (|| {
             let mut short = context.allocate(10236)?;
-            let result = refused(workspace.project_down_columns(&matrix, &local, &mut short, 1, RoutedFormat::IQ4_NL), report);
+            let result =
+                refused(workspace.project_down_columns(&matrix, &local, &mut short, 1, RoutedFormat::IQ4_NL), report);
             combine(result, short.release())
         })();
         combine(shape, local.release())?;
@@ -262,7 +300,8 @@ fn run(context: &Context<'_>, foreign: &Context<'_>) -> Result<Report> {
             }
         }
         foreign_and_shape(context, foreign, owner, &mut report)?;
-        report.witness_errors += usize::from(context.allocated_bytes() != ALLOCATED_BYTES || foreign.allocated_bytes() != 0);
+        report.witness_errors +=
+            usize::from(context.allocated_bytes() != ALLOCATED_BYTES || foreign.allocated_bytes() != 0);
         Ok(report)
     })();
     let cleanup = workspace.take().map_or(Ok(()), RoutedGroupWorkspace::close);
@@ -278,7 +317,10 @@ fn original_first_group_workspace_all_products_active_spans_reset_and_cleanup() 
     let context = device.create_context(16 * 1024 * 1024).expect("bounded Context");
     let foreign = match device.create_context(16 * 1024 * 1024) {
         Ok(value) => value,
-        Err(primary) => { let cleanup = context.close(); panic!("foreign: {primary:?}; cleanup={cleanup:?}"); }
+        Err(primary) => {
+            let cleanup = context.close();
+            panic!("foreign: {primary:?}; cleanup={cleanup:?}");
+        }
     };
     let operation = (|| {
         let mut report = run(&context, &foreign)?;

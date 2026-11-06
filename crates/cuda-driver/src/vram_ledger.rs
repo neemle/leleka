@@ -17,11 +17,7 @@ const TOP_SITES: usize = 24;
 
 /// Bytes of device memory the driver is estimated to reserve for one allocation of `bytes`.
 pub fn driver_bytes(bytes: usize) -> usize {
-    if bytes > PACKED_BELOW {
-        bytes.div_ceil(GRANULE) * GRANULE
-    } else {
-        bytes.next_multiple_of(256)
-    }
+    if bytes > PACKED_BELOW { bytes.div_ceil(GRANULE) * GRANULE } else { bytes.next_multiple_of(256) }
 }
 
 #[derive(Default, Clone)]
@@ -87,7 +83,8 @@ impl Ledger {
         let driver: usize = self.driver_estimate();
         let reported_live: usize = self.sites.iter().map(|s| s.reported_live).sum();
         let reported_driver: usize = self.sites.iter().map(|s| s.reported_driver).sum();
-        let mut grown: Vec<usize> = (0..self.sites.len()).filter(|&i| self.sites[i].live != self.sites[i].reported_live).collect();
+        let mut grown: Vec<usize> =
+            (0..self.sites.len()).filter(|&i| self.sites[i].live != self.sites[i].reported_live).collect();
         grown.sort_by_key(|&i| std::cmp::Reverse(self.sites[i].live.abs_diff(self.sites[i].reported_live)));
         let mut text = format!(
             "leleka-vram-ledger [{label}]: live {:.1} MiB requested / {:.1} MiB driver-estimated in {} allocations; since the last report {:+.1} MiB requested / {:+.1} MiB driver-estimated (granularity waste in the delta {:+.1} MiB), {} sites changed",
@@ -114,7 +111,10 @@ impl Ledger {
             ));
         }
         if grown.len() > TOP_SITES {
-            let rest: f64 = grown[TOP_SITES..].iter().map(|&i| self.sites[i].live as f64 - self.sites[i].reported_live as f64).sum();
+            let rest: f64 = grown[TOP_SITES..]
+                .iter()
+                .map(|&i| self.sites[i].live as f64 - self.sites[i].reported_live as f64)
+                .sum();
             text.push_str(&format!("\n  {:+9.1} MiB req in {} more sites", rest / MIB, grown.len() - TOP_SITES));
         }
         for s in &mut self.sites {
@@ -138,13 +138,18 @@ pub(crate) fn site_key(trace: &str) -> String {
         }
         let symbol = symbol.trim();
         let symbol = match symbol.rfind("::h") {
-            Some(at) if symbol.len() - at == 19 && symbol[at + 3..].bytes().all(|b| b.is_ascii_hexdigit()) => &symbol[..at],
+            Some(at) if symbol.len() - at == 19 && symbol[at + 3..].bytes().all(|b| b.is_ascii_hexdigit()) => {
+                &symbol[..at]
+            }
             _ => symbol,
         };
         if !(symbol.starts_with("leleka_") || symbol.starts_with("<leleka_")) {
             continue;
         }
-        if symbol.contains("vram_ledger") || symbol.ends_with("Context::allocate") || symbol.ends_with("Context::allocate_inner") {
+        if symbol.contains("vram_ledger")
+            || symbol.ends_with("Context::allocate")
+            || symbol.ends_with("Context::allocate_inner")
+        {
             continue;
         }
         frames.push(symbol.replace("leleka_runtime::qwen_forward::", "rt::").replace("leleka_cuda_driver::", "drv::"));

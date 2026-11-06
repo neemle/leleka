@@ -3,14 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
     /// `identity`: whatever makes two runtimes' caches interchangeable (model digest, KV format...), hashed with the
     /// block size into the summary's namespace.
     pub(in super::super::super) fn new(cfg: PrefixConfig, capacity: usize, budget_bytes: u64, identity: &str) -> Self {
         let block_tokens = cfg.resolved_block(capacity);
-        let namespace = fingerprint(&format!("{identity}|block={block_tokens}|chain={}", crate::prefix_cache::CHAIN_VERSION));
+        let namespace =
+            fingerprint(&format!("{identity}|block={block_tokens}|chain={}", crate::prefix_cache::CHAIN_VERSION));
         let store = PrefixStore::new(StoreConfig {
             block_tokens,
             budget_bytes: usize::try_from(budget_bytes).unwrap_or(usize::MAX),
@@ -52,7 +51,11 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
 
     /// Apply the memory governor's shed directive (`Governor::directive`): `Some(bytes)` evicts down to that budget (lowest
     /// expected-value-per-byte first), `None` restores the configured one after a shed. Returns the bytes evicted.
-    pub(in super::super::super) fn apply_shed(&mut self, target: Option<u64>, governor: &leleka_memory::Governor) -> usize {
+    pub(in super::super::super) fn apply_shed(
+        &mut self,
+        target: Option<u64>,
+        governor: &leleka_memory::Governor,
+    ) -> usize {
         match target {
             Some(bytes) => {
                 let bytes = usize::try_from(bytes).unwrap_or(usize::MAX).min(self.configured_budget);
@@ -79,7 +82,6 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             }
         }
     }
-
 
     /// (import, draft re-anchoring) milliseconds of the last hit.
     pub(in super::super::super) fn last_import_split(&self) -> (f64, f64) {
@@ -185,7 +187,11 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let started = self.clock.now();
         let full = hit.tokens / g;
         let first_block = (common / g).min(full);
-        let mut blocks = if copy { self.store.blocks_from(hit.key, first_block).ok_or(Error::IdentityMismatch)? } else { Vec::new() };
+        let mut blocks = if copy {
+            self.store.blocks_from(hit.key, first_block).ok_or(Error::IdentityMismatch)?
+        } else {
+            Vec::new()
+        };
         if copy {
             // a request-end checkpoint also carries the cells after its last full block
             if let Some((tail, _, _)) = self.store.tail_of(hit.key) {

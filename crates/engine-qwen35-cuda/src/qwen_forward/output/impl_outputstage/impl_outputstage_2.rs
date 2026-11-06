@@ -3,46 +3,48 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'context, 'driver> OutputStage<'context, 'driver> {
-    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn logits_original_prompt(
-        &self,binding:&ModelBinding,completed:&super::super::super::prompt_device_rows::PromptDeviceFinal,
-        txn:&super::super::super::session::original_prompt::OriginalPromptTxn<'_, '_>,
-        cache:&super::super::super::dense_weight_cache::DenseWeightCache<'_>,
-    )->Result<FiniteLogits>{
+        &self,
+        binding: &ModelBinding,
+        completed: &super::super::super::prompt_device_rows::PromptDeviceFinal,
+        txn: &super::super::super::session::original_prompt::OriginalPromptTxn<'_, '_>,
+        cache: &super::super::super::dense_weight_cache::DenseWeightCache<'_>,
+    ) -> Result<FiniteLogits> {
         txn.validate_final(completed)?;
-        let context=txn.context()?;
-        if !self.binding.matches(&binding.identity())||!std::ptr::eq(self.context,context){return Err(Error::IdentityMismatch)}
-        let mixed=GrStage::final_mix_original_prompt(binding,completed,txn,cache)?;
-        if mixed.len()!=EMBEDDING||mixed.iter().any(|value|!value.is_finite()){return Err(Error::NonFinite)}
-        if self.sampler_wants(completed.position())? {return Err(Error::Unsupported(Stage::Output));}
-        let logits=self.project_mixed(binding.identity(),completed.token(),completed.position(),&mixed,context,false)?;
-        txn.validate_final(completed)?;logits.validate_for(&binding.identity(),completed.token(),completed.position())?;
-        if matches!(&logits.values,LogitValues::Compact(_)){self.record_compact_completion()?;}
+        let context = txn.context()?;
+        if !self.binding.matches(&binding.identity()) || !std::ptr::eq(self.context, context) {
+            return Err(Error::IdentityMismatch);
+        }
+        let mixed = GrStage::final_mix_original_prompt(binding, completed, txn, cache)?;
+        if mixed.len() != EMBEDDING || mixed.iter().any(|value| !value.is_finite()) {
+            return Err(Error::NonFinite);
+        }
+        if self.sampler_wants(completed.position())? {
+            return Err(Error::Unsupported(Stage::Output));
+        }
+        let logits =
+            self.project_mixed(binding.identity(), completed.token(), completed.position(), &mixed, context, false)?;
+        txn.validate_final(completed)?;
+        logits.validate_for(&binding.identity(), completed.token(), completed.position())?;
+        if matches!(&logits.values, LogitValues::Compact(_)) {
+            self.record_compact_completion()?;
+        }
         Ok(logits)
     }
     /// Validate and upload the one fixed output tensor once for this context.
     /// The caller retains this stage for subsequent tokens; no per-token head
     /// re-read or matrix transfer occurs.
-    pub(crate) fn load(
-        binding: &ModelBinding,
-        context: &'context Context<'driver>,
-    ) -> Result<Self> {
-        let required = context
-            .allocated_bytes()
-            .checked_add(OUTPUT_STAGE_BUDGET)
-            .ok_or(Error::Overflow)?;
+    pub(crate) fn load(binding: &ModelBinding, context: &'context Context<'driver>) -> Result<Self> {
+        let required = context.allocated_bytes().checked_add(OUTPUT_STAGE_BUDGET).ok_or(Error::Overflow)?;
         if required > context.budget_bytes() {
             return Err(Error::InputAllocation);
         }
 
         let weights = binding.output_weights().map_err(binding_error)?;
         validate_weight_owner(&weights, &binding.identity())?;
-        let mut device_weights = context
-            .allocate(OUTPUT_WEIGHT_BYTES)
-            .map_err(driver_error)?;
+        let mut device_weights = context.allocate(OUTPUT_WEIGHT_BYTES).map_err(driver_error)?;
         if let Err(error) = device_weights.copy_from(weights.bytes()) {
             let primary = driver_error(error);
             return combine(Err(primary), device_weights.release().map_err(driver_error));
@@ -66,18 +68,13 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
     // Explicit private qualification factory only. The fixed owner is charged
     // before the existing head load and before the caller's profile preload.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(crate) fn load_compact(
-        binding: &ModelBinding,
-        context: &'context Context<'driver>,
-    ) -> Result<Self> {
+    pub(crate) fn load_compact(binding: &ModelBinding, context: &'context Context<'driver>) -> Result<Self> {
         let required = context
             .allocated_bytes()
             .checked_add(OUTPUT_STAGE_BUDGET)
             .and_then(|bytes| bytes.checked_add(HEAD_GREEDY_WORKSPACE_BYTES))
             .ok_or(Error::Overflow)?;
-        let physical = HEAD_GREEDY_WORKSPACE_BYTES
-            .checked_add(128 * 1024 * 1024)
-            .ok_or(Error::Overflow)?;
+        let physical = HEAD_GREEDY_WORKSPACE_BYTES.checked_add(128 * 1024 * 1024).ok_or(Error::Overflow)?;
         if required > context.budget_bytes() {
             return Err(Error::InputAllocation);
         }
@@ -135,14 +132,8 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
 
         let token = txn.token();
         let position = txn.position();
-        let final_layer = binding
-            .layer_count()
-            .checked_sub(1)
-            .ok_or(Error::InvalidLayer)?;
-        let layer = LayerId::new(
-            u64::from(final_layer),
-            Dimension::new(u64::from(binding.layer_count()))?,
-        )?;
+        let final_layer = binding.layer_count().checked_sub(1).ok_or(Error::InvalidLayer)?;
+        let layer = LayerId::new(u64::from(final_layer), Dimension::new(u64::from(binding.layer_count()))?)?;
         residual.identity().validate(token, position, layer)?;
         txn.validate_input(token, position)?;
 
@@ -162,14 +153,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         }
         // A request sampler needs the complete vector, never the compact device argmax.
         let sampled = self.sampler_wants(position)?;
-        let mut logits = self.project_mixed(
-            identity,
-            token,
-            position,
-            &mixed,
-            txn.cuda_context()?,
-            sampled,
-        )?;
+        let mut logits = self.project_mixed(identity, token, position, &mixed, txn.cuda_context()?, sampled)?;
         if sampled {
             logits = self.sample_complete(logits)?;
         }
@@ -224,11 +208,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             if current.is_poisoned() {
                 return Err(Error::CudaExecution);
             }
-            logits.validate_for(
-                &binding.identity(),
-                mixed.frame().token(),
-                mixed.frame().position(),
-            )?;
+            logits.validate_for(&binding.identity(), mixed.frame().token(), mixed.frame().position())?;
             self.record_compact_completion()?;
         }
         greedy(logits)
@@ -236,10 +216,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
 
     /// Arm the per-request sampler for the plain decode path. One request at a time.
     pub(crate) fn arm_sampler(&self, sampler: super::super::super::step_sampler::StepSampler) -> Result<()> {
-        let mut slot = self
-            .sampler
-            .try_borrow_mut()
-            .map_err(|_| Error::IdentityMismatch)?;
+        let mut slot = self.sampler.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         if slot.is_some() {
             return Err(Error::IdentityMismatch);
         }

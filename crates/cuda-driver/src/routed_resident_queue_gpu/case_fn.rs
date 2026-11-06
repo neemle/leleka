@@ -14,11 +14,7 @@ pub(super) fn case(
     faults: bool,
     report: &mut Report,
 ) -> Result<()> {
-    let mut matrices = [
-        upload(context, &weights(gu))?,
-        upload(context, &weights(gu))?,
-        upload(context, &weights(d))?,
-    ];
+    let mut matrices = [upload(context, &weights(gu))?, upload(context, &weights(gu))?, upload(context, &weights(d))?];
     let mut buffers = [
         context.allocate(t * 2560)?,
         context.allocate(t * 2560)?,
@@ -34,25 +30,13 @@ pub(super) fn case(
             for (c, input) in inputs.iter_mut().enumerate() {
                 input.copy_from(&activation(c + 1, changed))?;
             }
-            let prepared = inputs
-                .iter()
-                .map(|x| context.prepare_routed_gate_up_q8(x))
-                .collect::<Result<Vec<_>>>()?;
+            let prepared = inputs.iter().map(|x| context.prepare_routed_gate_up_q8(x)).collect::<Result<Vec<_>>>()?;
             let step = (|| {
                 let mut columns: Vec<_> = prepared.iter().collect();
                 if changed {
                     columns.reverse();
                 }
-                let refusal = pair(
-                    context,
-                    queue,
-                    &matrices,
-                    gu,
-                    d,
-                    &columns,
-                    &mut buffers,
-                    report,
-                )?;
+                let refusal = pair(context, queue, &matrices, gu, d, &columns, &mut buffers, report)?;
                 report.errors += usize::from(refusal.is_some());
                 let saved = buffers.iter().map(read).collect::<Result<Vec<_>>>()?;
                 for count in [0usize, 65] {
@@ -60,8 +44,7 @@ pub(super) fn case(
                     let [g, u, h, o] = &mut buffers;
                     let result = queue.compose(view(&matrices, gu, d), &bad, g, u, h, o);
                     report.guards += 1;
-                    report.errors +=
-                        usize::from(!matches!(&result, Err(Error::InvalidProjectionShape)));
+                    report.errors += usize::from(!matches!(&result, Err(Error::InvalidProjectionShape)));
                     drop(result);
                 }
                 let foreign_weight = upload(foreign, &weights(gu))?;
@@ -114,21 +97,10 @@ pub(super) fn case(
                 // All actual headers except the last remain their finite baseline.
                 let at = valid.len() - width;
                 matrices[role].copy_from_range(at, &bits.to_le_bytes())?;
-                let prepared = inputs
-                    .iter()
-                    .map(|x| context.prepare_routed_gate_up_q8(x))
-                    .collect::<Result<Vec<_>>>()?;
+                let prepared =
+                    inputs.iter().map(|x| context.prepare_routed_gate_up_q8(x)).collect::<Result<Vec<_>>>()?;
                 let columns: Vec<_> = prepared.iter().collect();
-                let step = pair(
-                    context,
-                    queue,
-                    &matrices,
-                    gu,
-                    d,
-                    &columns,
-                    &mut buffers,
-                    report,
-                );
+                let step = pair(context, queue, &matrices, gu, d, &columns, &mut buffers, report);
                 let mut close = Ok(());
                 for item in prepared {
                     close = combine(close, item.close());
@@ -156,48 +128,23 @@ pub(super) fn case(
             for input in &mut inputs {
                 input.copy_from(&vec![1000f32.to_le_bytes(); 2560].concat())?;
             }
-            let prepared = inputs
-                .iter()
-                .map(|x| context.prepare_routed_gate_up_q8(x))
-                .collect::<Result<Vec<_>>>()?;
+            let prepared = inputs.iter().map(|x| context.prepare_routed_gate_up_q8(x)).collect::<Result<Vec<_>>>()?;
             let columns: Vec<_> = prepared.iter().collect();
-            let step = pair(
-                context,
-                queue,
-                &matrices,
-                gu,
-                d,
-                &columns,
-                &mut buffers,
-                report,
-            );
+            let step = pair(context, queue, &matrices, gu, d, &columns, &mut buffers, report);
             let mut close = Ok(());
             for item in prepared {
                 close = combine(close, item.close());
             }
-            report.errors +=
-                usize::from(combine(step, close)? != Some(RoutedResidentRefusal::DownQuant));
+            report.errors += usize::from(combine(step, close)? != Some(RoutedResidentRefusal::DownQuant));
             report.faults += 1;
             matrices[0].copy_from(&weights(gu))?;
             matrices[1].copy_from(&weights(gu))?;
             for (c, input) in inputs.iter_mut().enumerate() {
                 input.copy_from(&activation(c + 1, false))?;
             }
-            let prepared = inputs
-                .iter()
-                .map(|x| context.prepare_routed_gate_up_q8(x))
-                .collect::<Result<Vec<_>>>()?;
+            let prepared = inputs.iter().map(|x| context.prepare_routed_gate_up_q8(x)).collect::<Result<Vec<_>>>()?;
             let columns: Vec<_> = prepared.iter().collect();
-            let step = pair(
-                context,
-                queue,
-                &matrices,
-                gu,
-                d,
-                &columns,
-                &mut buffers,
-                report,
-            );
+            let step = pair(context, queue, &matrices, gu, d, &columns, &mut buffers, report);
             let mut close = Ok(());
             for item in prepared {
                 close = combine(close, item.close());

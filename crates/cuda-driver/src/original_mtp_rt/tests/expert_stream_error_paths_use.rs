@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 #[test]
 fn expert_stream_error_paths_use_original_order_and_text() {
     let dir = TempDir::new("experts-err");
@@ -50,28 +49,16 @@ fn expert_stream_error_paths_use_original_order_and_text() {
     );
     assert_eq!(outcome, Err(StreamError::Rt(RtError::ExpertsTruncated)));
     assert_eq!(chunks, 2); // two complete chunks were delivered before the short read
-    assert_eq!(
-        RtError::ExpertsTruncated.message(),
-        "mtp: experts.bin is truncated"
-    );
+    assert_eq!(RtError::ExpertsTruncated.message(), "mtp: experts.bin is truncated");
     // a sink failure stops the loop
-    let outcome = stream_experts(
-        &dir.0,
-        20,
-        8,
-        || Ok(()),
-        |o, _| if o == 8 { Err("h2d") } else { Ok(()) },
-    );
+    let outcome = stream_experts(&dir.0, 20, 8, || Ok(()), |o, _| if o == 8 { Err("h2d") } else { Ok(()) });
     assert_eq!(outcome, Err(StreamError::Sink("h2d")));
     assert!(matches!(
         stream_experts::<()>(&dir.0, 20, 0, || Ok(()), |_, _| Ok(())),
         Err(StreamError::Rt(RtError::Host))
     ));
     assert_eq!(expert_bank_bytes(512, 1_382_400).unwrap(), 707_788_800);
-    assert_eq!(
-        expert_bank_bytes(u64::MAX, 2),
-        Err(RtError::ExpertSizeOverflow)
-    );
+    assert_eq!(expert_bank_bytes(u64::MAX, 2), Err(RtError::ExpertSizeOverflow));
 }
 
 #[test]
@@ -82,11 +69,7 @@ fn expert_scale_scan_handles_chunk_boundaries_inside_blobs() {
         let mut offset = 0usize;
         while offset < bank.len() {
             let end = (offset + chunk).min(bank.len());
-            assert!(expert_scales_finite(
-                offset as u64,
-                &bank[offset..end],
-                blob
-            ));
+            assert!(expert_scales_finite(offset as u64, &bank[offset..end], blob));
             offset = end;
         }
     }
@@ -127,21 +110,11 @@ fn draft_vocab_follows_the_original_size_filter() {
     let ids = [5i32, 0, 9, 5];
     let raw: Vec<u8> = ids.iter().flat_map(|i| i.to_le_bytes()).collect();
     write(&dir, "draft_vocab.bin", &raw);
-    assert_eq!(
-        read_draft_vocab_with(&dir.0, &dv::Setting::Default).unwrap(),
-        DraftVocab::Subset(ids.to_vec())
-    );
+    assert_eq!(read_draft_vocab_with(&dir.0, &dv::Setting::Default).unwrap(), DraftVocab::Subset(ids.to_vec()));
     validate_subset(&ids, 10).unwrap();
     assert_eq!(validate_subset(&ids, 9), Err(RtError::DraftVocabOutOfRange));
-    assert_eq!(
-        validate_subset(&[-1], 10),
-        Err(RtError::DraftVocabOutOfRange)
-    );
+    assert_eq!(validate_subset(&[-1], 10), Err(RtError::DraftVocabOutOfRange));
     assert_eq!(validate_subset(&[], 10), Err(RtError::DraftVocabOutOfRange));
-    write(
-        &dir,
-        "draft_vocab.bin",
-        &vec![0u8; (DRAFT_VOCAB_MAX_IDS as usize + 1) * 4],
-    );
+    write(&dir, "draft_vocab.bin", &vec![0u8; (DRAFT_VOCAB_MAX_IDS as usize + 1) * 4]);
     assert_eq!(read_draft_vocab_with(&dir.0, &dv::Setting::Default), Err(RtError::DraftVocabTooLarge));
 }

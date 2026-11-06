@@ -6,26 +6,16 @@ use super::*;
 impl Context<'_> {
     /// Closed Gate/Up/Down upload. All three immutable owners become usable
     /// only after the attempted copies share one confirmed completion fence.
-    pub fn mmq_weight_triplet(
-        &self,
-        formats: [MmqFormat; 3],
-        raw: [&[u8]; 3],
-    ) -> Result<[MmqWeights<'_>; 3]> {
+    pub fn mmq_weight_triplet(&self, formats: [MmqFormat; 3], raw: [&[u8]; 3]) -> Result<[MmqWeights<'_>; 3]> {
         if self.is_poisoned() || self.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        if !formats[..2]
-            .iter()
-            .all(|format| matches!(format, MmqFormat::Iq3XxsGateUp | MmqFormat::Iq2SGateUp))
+        if !formats[..2].iter().all(|format| matches!(format, MmqFormat::Iq3XxsGateUp | MmqFormat::Iq2SGateUp))
             || !matches!(formats[2], MmqFormat::Iq4NlDown | MmqFormat::Q2Down)
         {
             return Err(Error::InvalidProjectionShape);
         }
-        let layouts = [
-            formats[0].layout(1)?,
-            formats[1].layout(1)?,
-            formats[2].layout(1)?,
-        ];
+        let layouts = [formats[0].layout(1)?, formats[1].layout(1)?, formats[2].layout(1)?];
         let mut charge = 0usize;
         // Validate every source before allocating staging or entering CUDA.
         for (source, layout) in raw.iter().zip(layouts) {
@@ -38,23 +28,12 @@ impl Context<'_> {
             {
                 return Err(Error::InvalidQ8Activation);
             }
-            charge = charge
-                .checked_add(layout.weight)
-                .ok_or(Error::BudgetExceeded)?;
+            charge = charge.checked_add(layout.weight).ok_or(Error::BudgetExceeded)?;
         }
-        if self
-            .allocated
-            .get()
-            .checked_add(charge)
-            .is_none_or(|n| n > self.budget)
-        {
+        if self.allocated.get().checked_add(charge).is_none_or(|n| n > self.budget) {
             return Err(Error::BudgetExceeded);
         }
-        let mut staging = [
-            bytes(layouts[0].weight)?,
-            bytes(layouts[1].weight)?,
-            bytes(layouts[2].weight)?,
-        ];
+        let mut staging = [bytes(layouts[0].weight)?, bytes(layouts[1].weight)?, bytes(layouts[2].weight)?];
         for (padded, source) in staging.iter_mut().zip(raw) {
             padded[..source.len()].copy_from_slice(source);
         }
@@ -67,18 +46,9 @@ impl Context<'_> {
         }
         let operation = (|| {
             let handles = [
-                buffers[0]
-                    .as_ref()
-                    .and_then(|b| b.handle)
-                    .ok_or(Error::ContextPoisoned)?,
-                buffers[1]
-                    .as_ref()
-                    .and_then(|b| b.handle)
-                    .ok_or(Error::ContextPoisoned)?,
-                buffers[2]
-                    .as_ref()
-                    .and_then(|b| b.handle)
-                    .ok_or(Error::ContextPoisoned)?,
+                buffers[0].as_ref().and_then(|b| b.handle).ok_or(Error::ContextPoisoned)?,
+                buffers[1].as_ref().and_then(|b| b.handle).ok_or(Error::ContextPoisoned)?,
+                buffers[2].as_ref().and_then(|b| b.handle).ok_or(Error::ContextPoisoned)?,
             ];
             let guard = self.enter()?;
             let mut copy = Ok(());
@@ -108,21 +78,9 @@ impl Context<'_> {
             unreachable!("all triplet allocations completed before upload")
         };
         Ok([
-            MmqWeights {
-                context: self,
-                format: formats[0],
-                buffer: Some(gate),
-            },
-            MmqWeights {
-                context: self,
-                format: formats[1],
-                buffer: Some(up),
-            },
-            MmqWeights {
-                context: self,
-                format: formats[2],
-                buffer: Some(down),
-            },
+            MmqWeights { context: self, format: formats[0], buffer: Some(gate) },
+            MmqWeights { context: self, format: formats[1], buffer: Some(up) },
+            MmqWeights { context: self, format: formats[2], buffer: Some(down) },
         ])
     }
 
@@ -150,11 +108,7 @@ impl Context<'_> {
         {
             return Err(Error::InvalidProjectionShape);
         }
-        let layouts = [
-            formats[0].layout(1)?,
-            formats[1].layout(1)?,
-            formats[2].layout(1)?,
-        ];
+        let layouts = [formats[0].layout(1)?, formats[1].layout(1)?, formats[2].layout(1)?];
         let sources = [
             raw[0].handle.ok_or(Error::ContextPoisoned)?,
             raw[1].handle.ok_or(Error::ContextPoisoned)?,
@@ -168,27 +122,16 @@ impl Context<'_> {
             if raw[i].bytes != layouts[i].raw_weight {
                 return Err(Error::InvalidProjectionShape);
             }
-            let alignment = if formats[i] == MmqFormat::Iq4XsGateUp {
-                4
-            } else {
-                2
-            };
+            let alignment = if formats[i] == MmqFormat::Iq4XsGateUp { 4 } else { 2 };
             sources[i].validate_projection_extent(raw[i].bytes, alignment)?;
             for j in 0..i {
                 if sources[i].overlaps(raw[i].bytes, sources[j], raw[j].bytes) {
                     return Err(Error::OutputAliasesInput);
                 }
             }
-            charge = charge
-                .checked_add(layouts[i].weight)
-                .ok_or(Error::BudgetExceeded)?;
+            charge = charge.checked_add(layouts[i].weight).ok_or(Error::BudgetExceeded)?;
         }
-        if self
-            .allocated
-            .get()
-            .checked_add(charge)
-            .is_none_or(|n| n > self.budget)
-        {
+        if self.allocated.get().checked_add(charge).is_none_or(|n| n > self.budget) {
             return Err(Error::BudgetExceeded);
         }
         // Only the literal over-read tails have host staging; no raw GPU weight
@@ -207,18 +150,9 @@ impl Context<'_> {
         }
         let operation = (|| {
             let targets = [
-                buffers[0]
-                    .as_ref()
-                    .and_then(|b| b.handle)
-                    .ok_or(Error::ContextPoisoned)?,
-                buffers[1]
-                    .as_ref()
-                    .and_then(|b| b.handle)
-                    .ok_or(Error::ContextPoisoned)?,
-                buffers[2]
-                    .as_ref()
-                    .and_then(|b| b.handle)
-                    .ok_or(Error::ContextPoisoned)?,
+                buffers[0].as_ref().and_then(|b| b.handle).ok_or(Error::ContextPoisoned)?,
+                buffers[1].as_ref().and_then(|b| b.handle).ok_or(Error::ContextPoisoned)?,
+                buffers[2].as_ref().and_then(|b| b.handle).ok_or(Error::ContextPoisoned)?,
             ];
             let all = [
                 (sources[0], raw[0].bytes),
@@ -239,11 +173,8 @@ impl Context<'_> {
             let mut tail_handles = [None; 3];
             for i in 0..3 {
                 if !tails[i].is_empty() {
-                    tail_handles[i] = Some(targets[i].checked_subspan(
-                        layouts[i].weight,
-                        layouts[i].raw_weight,
-                        tails[i].len(),
-                    )?);
+                    tail_handles[i] =
+                        Some(targets[i].checked_subspan(layouts[i].weight, layouts[i].raw_weight, tails[i].len())?);
                 }
             }
             let guard = self.enter()?;
@@ -255,10 +186,7 @@ impl Context<'_> {
                         break;
                     }
                 }
-                copy = self
-                    .driver
-                    .api
-                    .copy_mmq_weight(targets[i], sources[i], raw[i].bytes);
+                copy = self.driver.api.copy_mmq_weight(targets[i], sources[i], raw[i].bytes);
                 if copy.is_err() {
                     break;
                 }
@@ -280,21 +208,9 @@ impl Context<'_> {
             unreachable!("all padded triplet allocations complete before any copy")
         };
         Ok([
-            MmqWeights {
-                context: self,
-                format: formats[0],
-                buffer: Some(gate),
-            },
-            MmqWeights {
-                context: self,
-                format: formats[1],
-                buffer: Some(up),
-            },
-            MmqWeights {
-                context: self,
-                format: formats[2],
-                buffer: Some(down),
-            },
+            MmqWeights { context: self, format: formats[0], buffer: Some(gate) },
+            MmqWeights { context: self, format: formats[1], buffer: Some(up) },
+            MmqWeights { context: self, format: formats[2], buffer: Some(down) },
         ])
     }
 
@@ -315,21 +231,13 @@ impl Context<'_> {
             _ => return Err(Error::UnsupportedProjection),
         };
         let l = kind.layout(1)?;
-        if shape
-            != (ProjectionSpec {
-                kind: ProjectionKind::Routed(format),
-                rows: 640,
-                columns: 2560,
-            })
+        if shape != (ProjectionSpec { kind: ProjectionKind::Routed(format), rows: 640, columns: 2560 })
             || l.weight != l.raw_weight
             || raw.len() != l.raw_weight
         {
             return Err(Error::InvalidProjectionShape);
         }
-        if raw
-            .chunks_exact(l.block_bytes)
-            .any(|block| u16::from_le_bytes([block[0], block[1]]) & 0x7c00 == 0x7c00)
-        {
+        if raw.chunks_exact(l.block_bytes).any(|block| u16::from_le_bytes([block[0], block[1]]) & 0x7c00 == 0x7c00) {
             return Err(Error::InvalidQ8Activation);
         }
         let mut b = self.allocate(l.weight)?;
@@ -341,11 +249,7 @@ impl Context<'_> {
             }
             return combine(Err(error), cleanup);
         }
-        Ok(MmqWeights {
-            context: self,
-            format: kind,
-            buffer: Some(b),
-        })
+        Ok(MmqWeights { context: self, format: kind, buffer: Some(b) })
     }
 
     /// One producer-owned padded native/MMQ matrix. No experimental modules are loaded.
@@ -357,10 +261,7 @@ impl Context<'_> {
         if raw.len() != l.raw_weight {
             return Err(Error::InvalidProjectionShape);
         }
-        if raw
-            .chunks_exact(l.block_bytes)
-            .any(|block| u16::from_le_bytes([block[0], block[1]]) & 0x7c00 == 0x7c00)
-        {
+        if raw.chunks_exact(l.block_bytes).any(|block| u16::from_le_bytes([block[0], block[1]]) & 0x7c00 == 0x7c00) {
             return Err(Error::InvalidQ8Activation);
         }
         let mut padded = bytes(l.weight)?;
@@ -374,10 +275,6 @@ impl Context<'_> {
             }
             return combine(Err(error), cleanup);
         }
-        Ok(MmqWeights {
-            context: self,
-            format,
-            buffer: Some(b),
-        })
+        Ok(MmqWeights { context: self, format, buffer: Some(b) })
     }
 }

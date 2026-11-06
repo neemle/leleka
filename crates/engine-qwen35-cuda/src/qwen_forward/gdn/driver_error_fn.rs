@@ -4,7 +4,9 @@
 use super::*;
 
 pub(in super::super) fn driver_error(error: DriverError) -> Error {
-    if crate::driver_errors_traced(){eprintln!("driver error: {error:?}");}
+    if crate::driver_errors_traced() {
+        eprintln!("driver error: {error:?}");
+    }
     match error {
         DriverError::UnsupportedQwenOperation
         | DriverError::UnsupportedProjection

@@ -18,7 +18,8 @@ pub(crate) fn stream_k_off() -> bool {
     static PRESENT: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
     let fixed = *FIXED.get_or_init(|| std::env::var_os("LELEKA_MMQ_NO_STREAMK").is_some_and(|v| v != "0"));
     let paths = PATHS.get_or_init(|| {
-        ["LELEKA_MMQ_NO_STREAMK_FILE", "LELEKA_MMQ_STREAMK_FILE"].map(|name| std::env::var_os(name).map(std::path::PathBuf::from))
+        ["LELEKA_MMQ_NO_STREAMK_FILE", "LELEKA_MMQ_STREAMK_FILE"]
+            .map(|name| std::env::var_os(name).map(std::path::PathBuf::from))
     });
     if paths.iter().any(Option::is_some) {
         let now = CHECKED.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
@@ -43,7 +44,11 @@ pub(crate) fn stream_k_off() -> bool {
 /// EXPERIMENTAL diagnostic (STRA-235): `LELEKA_FORCE_SMS=N` makes the MMQ and MTP-prefill owners plan their stream-K grids (and size
 /// their fixup workspaces) for N SMs instead of the device's count, e.g. 48 on a 5090 to run the laptop's decomposition there.
 pub(crate) fn forced_sms(real: u32) -> u32 {
-    std::env::var("LELEKA_FORCE_SMS").ok().and_then(|v| v.parse::<u32>().ok()).filter(|n| (1..=4096).contains(n)).unwrap_or(real)
+    std::env::var("LELEKA_FORCE_SMS")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+        .filter(|n| (1..=4096).contains(n))
+        .unwrap_or(real)
 }
 
 /// EXPERIMENTAL diagnostic (STRA-235): `LELEKA_CHUNK_DRAIN=1`, or the existence of the file named by `LELEKA_CHUNK_DRAIN_FILE`
@@ -59,7 +64,9 @@ pub(crate) fn chunk_drain() -> bool {
     if *FIXED.get_or_init(|| std::env::var_os("LELEKA_CHUNK_DRAIN").is_some_and(|v| v != "0")) {
         return true;
     }
-    let Some(path) = PATH.get_or_init(|| std::env::var_os("LELEKA_CHUNK_DRAIN_FILE").map(std::path::PathBuf::from)).as_ref() else {
+    let Some(path) =
+        PATH.get_or_init(|| std::env::var_os("LELEKA_CHUNK_DRAIN_FILE").map(std::path::PathBuf::from)).as_ref()
+    else {
         return false;
     };
     let now = START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
@@ -152,11 +159,7 @@ pub(crate) fn companion_for(ptx: &[u8]) -> Option<&'static [u8]> {
     let c = &table[at];
     let pinned = crate::sealed_ptx::pinned(c.ptx, Some((c.len, c.sha)));
     if pinned.is_some() && std::env::var_os("LELEKA_SM86_TRACE").is_some() {
-        eprintln!(
-            "sm86: companion {} ({} bytes) replaces the sealed sm_120 image",
-            c.name,
-            c.len - 1
-        );
+        eprintln!("sm86: companion {} ({} bytes) replaces the sealed sm_120 image", c.name, c.len - 1);
     }
     pinned
 }

@@ -3,8 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
-
 impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
     pub fn tokens(&self) -> usize {
         self.tokens
@@ -26,12 +24,7 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         result
     }
     pub(in super::super) fn moe_function(&self, kernel: MoeKernel) -> Result<ffi::FunctionHandle> {
-        Ok(self
-            .batch
-            .functions
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .moe[kernel.index()])
+        Ok(self.batch.functions.as_ref().ok_or(Error::ContextPoisoned)?.moe[kernel.index()])
     }
     /// Admit one caller buffer under `role`. `bytes` is the exact size unless `at_least`, in which case the whole
     /// allocation is bound.
@@ -45,8 +38,7 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         if !std::ptr::eq(self.batch.context, buffer.context) {
             return Err(Error::ContextMismatch);
         }
-        if bytes == 0 || (at_least && buffer.bytes < bytes) || (!at_least && buffer.bytes != bytes)
-        {
+        if bytes == 0 || (at_least && buffer.bytes < bytes) || (!at_least && buffer.bytes != bytes) {
             return Err(Error::InvalidQwenShape);
         }
         let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
@@ -86,9 +78,7 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         Ok(())
     }
     pub(in super::super) fn status_word(&self, stage: MoeBatchStage) -> Result<ffi::BufferHandle> {
-        self.batch
-            .status_handle()?
-            .checked_subspan(STATUS_BYTES, stage.slot() * 4, 4)
+        self.batch.status_handle()?.checked_subspan(STATUS_BYTES, stage.slot() * 4, 4)
     }
     /// Complete finite scan of the whole buffer bound to `role`, into the stage's own status word. Stages are
     /// scanned strictly in program order.
@@ -102,11 +92,7 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         let status = self.status_word(stage)?;
-        let kernel = if stage.is_half() {
-            MoeKernel::FiniteF16
-        } else {
-            MoeKernel::FiniteF32
-        };
+        let kernel = if stage.is_half() { MoeKernel::FiniteF16 } else { MoeKernel::FiniteF32 };
         self.push_kernel(
             kernel,
             linear(elements)?,
@@ -124,11 +110,7 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
     }
     pub(in super::super) fn buffer_ref(&self, role: Role) -> Result<&'lease DeviceBuffer<'lease>> {
         let handle = self.handle(role)?;
-        self.held
-            .iter()
-            .copied()
-            .find(|buffer| buffer.handle == Some(handle))
-            .ok_or(Error::InvalidQwenShape)
+        self.held.iter().copied().find(|buffer| buffer.handle == Some(handle)).ok_or(Error::InvalidQwenShape)
     }
 
     // ---------------------------------------------------------------- images
@@ -148,12 +130,7 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
             let h = self.bind(Role::MixedH, mixed_h, t * N * F16, false)?;
             let bf = self.bind(Role::MixedBf, mixed_bf, t * N * F16, false)?;
             let lo = match mixed_bf_lo {
-                Some(buffer) => ffi::KernelArg::Pointer(self.bind(
-                    Role::MixedBfLo,
-                    buffer,
-                    t * N * F16,
-                    false,
-                )?),
+                Some(buffer) => ffi::KernelArg::Pointer(self.bind(Role::MixedBfLo, buffer, t * N * F16, false)?),
                 None => ffi::KernelArg::NullPointer,
             };
             self.push_kernel(
@@ -194,14 +171,7 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
             let weights_h = self.bind(Role::Weights, weights, t * SELECTED * F32, false)?;
             let x = self.buffer_ref(Role::MixedBf)?;
             let lo = self.buffer_ref(Role::MixedBfLo).ok();
-            let shape = |beta| GemmShape {
-                tokens: t,
-                rows: EXPERTS,
-                depth: N,
-                ldy: EXPERTS,
-                y_offset: 0,
-                beta,
-            };
+            let shape = |beta| GemmShape { tokens: t, rows: EXPERTS, depth: N, ldy: EXPERTS, y_offset: 0, beta };
             self.commands.push(Command::Gemm {
                 gemm: self.gemm,
                 bf16: true,

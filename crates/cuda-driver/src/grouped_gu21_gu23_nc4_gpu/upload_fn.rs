@@ -3,7 +3,6 @@
 #[allow(unused_imports)]
 use super::*;
 
-
 pub(super) fn upload<'a>(context: &'a Context<'_>, bytes: &[u8]) -> Result<DeviceBuffer<'a>> {
     let mut buffer = context.allocate(bytes.len())?;
     buffer.copy_from(bytes)?;
@@ -32,11 +31,7 @@ pub(super) fn gu_weights(format: RoutedFormat, salt: usize) -> Vec<u8> {
     raw
 }
 pub(super) fn down_weights(format: RoutedFormat) -> Vec<u8> {
-    let blocks = if format == RoutedFormat::IQ4_NL {
-        20
-    } else {
-        10
-    };
+    let blocks = if format == RoutedFormat::IQ4_NL { 20 } else { 10 };
     let mut bytes = Vec::with_capacity(2560 * blocks * 18);
     for row in 0..2560 {
         for block in 0..blocks {
@@ -52,11 +47,7 @@ pub(super) fn input(column: usize, zero: bool) -> Vec<u8> {
     (0usize..2560)
         .flat_map(|index| {
             let value = if zero {
-                f32::from_bits(if (index + column).is_multiple_of(2) {
-                    0x80000000
-                } else {
-                    0
-                })
+                f32::from_bits(if (index + column).is_multiple_of(2) { 0x80000000 } else { 0 })
             } else {
                 ((index * 13 + column * 7) % 43) as f32 / 16.0 - 1.25 + column as f32 / 256.0
             };
@@ -70,23 +61,14 @@ pub(super) fn numeric(context: &Context<'_>, checks: &mut Vec<Comparison>) -> Re
         let up_bytes = gu_weights(format, 79);
         let gate_weights = upload(context, &gate_bytes)?;
         let up_weights = upload(context, &up_bytes)?;
-        let down_raw = [
-            down_weights(RoutedFormat::IQ4_NL),
-            down_weights(RoutedFormat::Q2_0),
-        ];
-        let down_weights = [
-            upload(context, &down_raw[0])?,
-            upload(context, &down_raw[1])?,
-        ];
+        let down_raw = [down_weights(RoutedFormat::IQ4_NL), down_weights(RoutedFormat::Q2_0)];
+        let down_weights = [upload(context, &down_raw[0])?, upload(context, &down_raw[1])?];
         for total in [1usize, 2, 3, 4, 5, 63, 64] {
             for zero in [false, true] {
-                let inputs: Vec<_> = (0..total)
-                    .map(|column| upload(context, &input(column, zero)))
-                    .collect::<Result<_>>()?;
-                let prepared: Vec<_> = inputs
-                    .iter()
-                    .map(|input| context.prepare_routed_gate_up_q8(input))
-                    .collect::<Result<_>>()?;
+                let inputs: Vec<_> =
+                    (0..total).map(|column| upload(context, &input(column, zero))).collect::<Result<_>>()?;
+                let prepared: Vec<_> =
+                    inputs.iter().map(|input| context.prepare_routed_gate_up_q8(input)).collect::<Result<_>>()?;
                 let refs: Vec<_> = prepared.iter().collect();
                 let mut scalar_gate = context.allocate(2560)?;
                 let mut scalar_up = context.allocate(2560)?;
@@ -95,35 +77,18 @@ pub(super) fn numeric(context: &Context<'_>, checks: &mut Vec<Comparison>) -> Re
                 let mut expected: [Vec<u8>; 5] = std::array::from_fn(|_| Vec::new());
                 // ALL original scalar operations for this complete corpus FIRST.
                 for owner in &prepared {
-                    context.project_routed_gate_up_prepared(
-                        &gate_weights,
-                        owner,
-                        &mut scalar_gate,
-                        format,
-                    )?;
-                    context.project_routed_gate_up_prepared(
-                        &up_weights,
-                        owner,
-                        &mut scalar_up,
-                        format,
-                    )?;
+                    context.project_routed_gate_up_prepared(&gate_weights, owner, &mut scalar_gate, format)?;
+                    context.project_routed_gate_up_prepared(&up_weights, owner, &mut scalar_up, format)?;
                     expected[0].extend_from_slice(&read(&scalar_gate)?);
                     expected[1].extend_from_slice(&read(&scalar_up)?);
                     context.moe_swiglu_f32(&scalar_gate, &scalar_up, &mut scalar_hidden)?;
                     expected[2].extend_from_slice(&read(&scalar_hidden)?);
-                    for (index, down_format) in [RoutedFormat::IQ4_NL, RoutedFormat::Q2_0]
-                        .into_iter()
-                        .enumerate()
-                    {
+                    for (index, down_format) in [RoutedFormat::IQ4_NL, RoutedFormat::Q2_0].into_iter().enumerate() {
                         context.project_q8_1(
                             &down_weights[index],
                             &scalar_hidden,
                             &mut scalar_down,
-                            ProjectionSpec {
-                                kind: ProjectionKind::Routed(down_format),
-                                rows: 2560,
-                                columns: 640,
-                            },
+                            ProjectionSpec { kind: ProjectionKind::Routed(down_format), rows: 2560, columns: 640 },
                         )?;
                         expected[index + 3].extend_from_slice(&read(&scalar_down)?);
                     }
@@ -144,10 +109,7 @@ pub(super) fn numeric(context: &Context<'_>, checks: &mut Vec<Comparison>) -> Re
                 actual[1] = read(&up)?;
                 context.moe_swiglu_columns(&gate, &up, &mut hidden, total)?;
                 actual[2] = read(&hidden)?;
-                for (index, down_format) in [RoutedFormat::IQ4_NL, RoutedFormat::Q2_0]
-                    .into_iter()
-                    .enumerate()
-                {
+                for (index, down_format) in [RoutedFormat::IQ4_NL, RoutedFormat::Q2_0].into_iter().enumerate() {
                     context.project_routed_down_columns(
                         &down_weights[index],
                         &hidden,
@@ -203,17 +165,9 @@ pub(super) fn numeric(context: &Context<'_>, checks: &mut Vec<Comparison>) -> Re
             expected: gate_bytes,
             actual: read(&gate_weights)?,
         });
-        checks.push(Comparison {
-            name: "Up weights unchanged".into(),
-            expected: up_bytes,
-            actual: read(&up_weights)?,
-        });
+        checks.push(Comparison { name: "Up weights unchanged".into(), expected: up_bytes, actual: read(&up_weights)? });
         for (matrix, raw) in down_weights.into_iter().zip(down_raw) {
-            checks.push(Comparison {
-                name: "Down weights unchanged".into(),
-                expected: raw,
-                actual: read(&matrix)?,
-            });
+            checks.push(Comparison { name: "Down weights unchanged".into(), expected: raw, actual: read(&matrix)? });
             matrix.release()?;
         }
         up_weights.release()?;

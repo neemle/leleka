@@ -79,17 +79,26 @@ impl OriginalServeOptions {
         self.validate().map_err(|error| error.message)
     }
     pub(in super::super) fn validate(&self) -> Result<(), BackendError> {
-        let capacity_ok = self.prefill_capacity.is_none_or(|c| [256, 512, 1024, 2048, 3072, 4096, 6144, 8192].contains(&c));
+        let capacity_ok =
+            self.prefill_capacity.is_none_or(|c| [256, 512, 1024, 2048, 3072, 4096, 6144, 8192].contains(&c));
         let directory_ok = self.mtp_rt_directory.as_ref().is_none_or(|d| !d.as_os_str().is_empty());
         let cache_ok = self.prompt_cache <= 64 && self.turn_token.is_none_or(|t| t < 248_320);
         let prefix_ok = self.prefix_cache.as_ref().is_none_or(|p| p.block_tokens % 256 == 0 && p.block_tokens <= 8192);
-        if !capacity_ok || !directory_ok || !cache_ok || !prefix_ok || !self.spec_min_p.is_finite() || !(0.0..=1.0).contains(&self.spec_min_p) {
+        if !capacity_ok
+            || !directory_ok
+            || !cache_ok
+            || !prefix_ok
+            || !self.spec_min_p.is_finite()
+            || !(0.0..=1.0).contains(&self.spec_min_p)
+        {
             return Err(super::super::invalid("invalid Original serve options"));
         }
         Ok(())
     }
     /// The stack's conversation-cache configuration, `None` when `--prompt-cache 0`.
-    pub(in super::super) fn conversation(&self) -> Option<crate::qwen_forward::original_serve_stack::ConversationConfig> {
+    pub(in super::super) fn conversation(
+        &self,
+    ) -> Option<crate::qwen_forward::original_serve_stack::ConversationConfig> {
         (self.prompt_cache > 0).then(|| crate::qwen_forward::original_serve_stack::ConversationConfig {
             prompt_cache: self.prompt_cache,
             prompt_cache_every: self.prompt_cache_every,

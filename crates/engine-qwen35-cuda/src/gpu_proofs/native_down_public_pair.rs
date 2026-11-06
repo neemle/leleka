@@ -19,9 +19,7 @@ static ARTIFACT_BYTES: std::sync::atomic::AtomicUsize = std::sync::atomic::Atomi
 fn reserve_artifacts(bytes: usize) -> std::io::Result<()> {
     ARTIFACT_BYTES
         .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
-            current
-                .checked_add(bytes)
-                .filter(|next| *next <= ARTIFACT_CAP)
+            current.checked_add(bytes).filter(|next| *next <= ARTIFACT_CAP)
         })
         .map(|_| ())
         .map_err(|_| std::io::Error::other("whole public pair artifact cap exceeded"))
@@ -29,26 +27,16 @@ fn reserve_artifacts(bytes: usize) -> std::io::Result<()> {
 const DEVICE_BUDGET: usize = 28 * 1024 * 1024 * 1024;
 const CAP: u32 = 32;
 fn path(name: &str) -> PathBuf {
-    env::var_os(name)
-        .map(PathBuf::from)
-        .expect("missing ROOT-owned public pair path")
+    env::var_os(name).map(PathBuf::from).expect("missing ROOT-owned public pair path")
 }
 fn sha(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 fn save(root: &std::path::Path, name: &str, value: &Value) {
     let bytes = serde_json::to_vec(value).expect("public pair JSON encoding failed");
     assert!(bytes.len() <= 1024 * 1024);
-    reserve_artifacts(
-        bytes
-            .len()
-            .checked_add(1)
-            .expect("JSON newline extent overflow"),
-    )
-    .expect("whole public pair serialized budget exceeded");
+    reserve_artifacts(bytes.len().checked_add(1).expect("JSON newline extent overflow"))
+        .expect("whole public pair serialized budget exceeded");
     let mut f = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -84,9 +72,7 @@ fn request(tokenizer: &Tokenizer) -> (GenerationRequest, Vec<u32>, Value) {
             "PUBLIC deterministic evaluation document; no private agent content.\nTicket LV-17 is READY.\n",
         );
         for index in 0..lines {
-            document.push_str(&format!(
-                "Record {index}: LV-17 has priority 3; status READY; owner PUBLIC.\n"
-            ));
+            document.push_str(&format!("Record {index}: LV-17 has priority 3; status READY; owner PUBLIC.\n"));
         }
         document.push_str("Return this public sequence once, without explanation: amber birch cedar delta elm fern grove hazel iris jade kelp lake moss north oak pine quartz reed sage thyme umber vale willow xenon yew zinc amber birch cedar delta elm fern.");
         let prompt = public_renderer::render(
@@ -111,10 +97,10 @@ fn request(tokenizer: &Tokenizer) -> (GenerationRequest, Vec<u32>, Value) {
             request_id: "public-paired-owner-generation".into(),
             prompt,
             max_output_tokens: CAP,
-            temperature_milli: 0, sampling: Default::default(),
+            temperature_milli: 0,
+            sampling: Default::default(),
         };
-        let ids = prepare_prompt(tokenizer, &req, 262144)
-            .expect("actual pinned tokenizer refused public frame");
+        let ids = prepare_prompt(tokenizer, &req, 262144).expect("actual pinned tokenizer refused public frame");
         if (193..=256).contains(&ids.len()) {
             let canonical = json!({"model":"pinned-native-model","instructions":instructions,"input":document,"tools":[],"max_output_tokens":CAP,"temperature":0,"stream":true,"store":false});
             return (req, ids, canonical);
@@ -168,11 +154,9 @@ impl Inputs<'_, '_, '_> {
         );
         // Fresh genuine target state and fresh actual decoder. No position reset,
         // invented prefix, checkpoint reuse or cached-token count substitution.
-        let mut session =
-            QwenSession::for_binding_on_shared_device(self.binding, Rc::clone(self.context));
+        let mut session = QwenSession::for_binding_on_shared_device(self.binding, Rc::clone(self.context));
         let cancel = AtomicBool::new(false);
-        let (sink, mut stream) =
-            GenerationSink::bounded_channel(QUEUE).expect("actual pair channel refused");
+        let (sink, mut stream) = GenerationSink::bounded_channel(QUEUE).expect("actual pair channel refused");
         let drain = thread::spawn(move || {
             let mut text = String::new();
             let mut usage = None;
@@ -197,8 +181,7 @@ impl Inputs<'_, '_, '_> {
             (text, usage, terminal)
         });
         let before = cache(self.moe.counters(), self.dense.counters());
-        let recorder =
-            std::cell::RefCell::new(measurement::Recorder::new(ids, req.max_output_tokens));
+        let recorder = std::cell::RefCell::new(measurement::Recorder::new(ids, req.max_output_tokens));
         let mut pending = None;
         let result = generate_mtp_resume(
             Generation {
@@ -216,7 +199,8 @@ impl Inputs<'_, '_, '_> {
                 shared: &self.shared,
                 context_tokens: 262144,
                 eos: self.eos,
-                mtp: true, clock: SystemClock,
+                mtp: true,
+                clock: SystemClock,
             },
             ids,
             req.max_output_tokens,
@@ -228,11 +212,9 @@ impl Inputs<'_, '_, '_> {
             Err(failure) => {
                 let terminal = match failure {
                     GenerationFailure::Cancelled => GenerationTerminal::Cancelled,
-                    GenerationFailure::Backend(error) => GenerationTerminal::Failed {
-                        code: error.code,
-                        message: error.message,
-                        retryable: false,
-                    },
+                    GenerationFailure::Backend(error) => {
+                        GenerationTerminal::Failed { code: error.code, message: error.message, retryable: false }
+                    }
                 };
                 let diagnostic = format!("{terminal:?}");
                 let published = emit_terminal(&sink, terminal.clone(), &SystemClock).is_ok();
@@ -251,10 +233,7 @@ impl Inputs<'_, '_, '_> {
                 panic!("actual public pair generation failed; bounded failure artifact retained");
             }
         };
-        let terminal = GenerationTerminal::Completed {
-            reason: reason.clone(),
-            usage: usage.clone(),
-        };
+        let terminal = GenerationTerminal::Completed { reason: reason.clone(), usage: usage.clone() };
         let published = emit_terminal(&sink, terminal.clone(), &SystemClock).is_ok();
         drop(sink);
         let (text, seen_usage, seen_terminal) = drain.join().expect("actual pair consumer failed");
@@ -270,21 +249,12 @@ impl Inputs<'_, '_, '_> {
                 true,
                 matches!(reason, FinishReason::Stop),
                 published,
-                Some((
-                    usage.input_tokens,
-                    usage.output_tokens,
-                    usage.reused_input_tokens,
-                )),
+                Some((usage.input_tokens, usage.output_tokens, usage.reused_input_tokens)),
             )
             .expect("actual owner measurement refused");
         assert_eq!(measured.input_token_ids, ids);
         assert_eq!(measured.retained_prefix_tokens, 0);
-        Arm {
-            measurement: measured,
-            text,
-            usage,
-            reason,
-        }
+        Arm { measurement: measured, text, usage, reason }
     }
 }
 fn metadata() -> Value {
@@ -295,15 +265,11 @@ fn metadata() -> Value {
         .expect("ROOT public measurement metadata required");
     assert!(f.metadata().unwrap().is_file());
     let mut b = Vec::new();
-    std::io::Read::by_ref(&mut f)
-        .take(16385)
-        .read_to_end(&mut b)
-        .unwrap();
+    std::io::Read::by_ref(&mut f).take(16385).read_to_end(&mut b).unwrap();
     assert!(b.len() <= 16384);
     assert_eq!(
         sha(&b),
-        env::var("LELEKA_STRA169_PAIR_METADATA_SHA")
-            .expect("ROOT exact public metadata digest required")
+        env::var("LELEKA_STRA169_PAIR_METADATA_SHA").expect("ROOT exact public metadata digest required")
     );
     let value: Value = serde_json::from_slice(&b).unwrap();
     let o = value.as_object().expect("public metadata object required");
@@ -317,10 +283,7 @@ fn metadata() -> Value {
         "clocks",
         "context_tokens",
     ] {
-        assert!(
-            o.get(key).is_some_and(|v| !v.is_null()),
-            "actual hardware/profile metadata required"
-        );
+        assert!(o.get(key).is_some_and(|v| !v.is_null()), "actual hardware/profile metadata required");
     }
     assert!(o.keys().all(|k| {
         [
@@ -341,36 +304,23 @@ fn metadata() -> Value {
 #[test]
 #[ignore = "ROOT one-load public paired owner generation; no serving overlap"]
 fn pinned_single_load_public_native_vs_native_down_outer256_pair() {
-    assert_eq!(
-        env::var("LELEKA_STRA169_RUN_PUBLIC_NATIVE_DOWN_PAIR").as_deref(),
-        Ok("yes")
-    );
+    assert_eq!(env::var("LELEKA_STRA169_RUN_PUBLIC_NATIVE_DOWN_PAIR").as_deref(), Ok("yes"));
     let hardware = metadata();
     let root = path("LELEKA_STRA169_PAIR_OUTPUT");
     assert!(root.is_absolute() && !root.exists());
-    assert_eq!(
-        root.parent().unwrap().canonicalize().unwrap(),
-        root.parent().unwrap()
-    );
+    assert_eq!(root.parent().unwrap().canonicalize().unwrap(), root.parent().unwrap());
     std::fs::create_dir(&root).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
     let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").unwrap().parse().unwrap();
     assert!((3..=1048576).contains(&fd));
-    let shard0 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0)
-        .expect("pinned shard0 failed");
-    let shard1 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1)
-        .expect("pinned shard1 failed");
+    let shard0 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0).expect("pinned shard0 failed");
+    let shard1 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact failed");
     let m = artifact.tokenizer();
-    let tokenizer = Tokenizer::from_vocabulary(
-        &m.model,
-        &m.pre,
-        m.tokens.clone(),
-        m.merges.clone(),
-        m.token_types.clone(),
-    )
-    .expect("actual pinned tokenizer failed");
+    let tokenizer =
+        Tokenizer::from_vocabulary(&m.model, &m.pre, m.tokens.clone(), m.merges.clone(), m.token_types.clone())
+            .expect("actual pinned tokenizer failed");
     let eos = *m.special_ids.get("tokenizer.ggml.eos_token_id").unwrap();
     let (req, ids, canonical) = request(&tokenizer);
     save(&root, "PUBLIC-REQUEST.json", &canonical);
@@ -379,8 +329,8 @@ fn pinned_single_load_public_native_vs_native_down_outer256_pair() {
         "FRAME.json",
         &json!({"renderer_source_sha256":sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs")),"framed_prompt":req.prompt,"framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,"framed_count":ids.len(),"model_digest":MODEL_DIGEST,"max_output_tokens":CAP,"temperature_milli":0}),
     );
-    let inherited = InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE"))
-        .expect("inherited sealed KAR failed");
+    let inherited =
+        InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited sealed KAR failed");
     let binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
@@ -401,18 +351,14 @@ fn pinned_single_load_public_native_vs_native_down_outer256_pair() {
         reserve_artifacts,
     )
     .expect("actual public long preflight refused before CUDA initialization");
-    eprintln!(
-        "PUBLIC long preflight serialized_bytes={long_bytes}; whole package cap={ARTIFACT_CAP}"
-    );
+    eprintln!("PUBLIC long preflight serialized_bytes={long_bytes}; whole package cap={ARTIFACT_CAP}");
     let driver = Driver::load().expect("actual CUDA driver failed");
     let driver_version = driver.version();
     let device = driver.device(0).unwrap();
     let context = Rc::new(device.create_context(DEVICE_BUDGET).unwrap());
     let output = OutputStage::load(&binding, context.as_ref()).unwrap();
     let mut kar = KarPleCache::new(context.as_ref(), binding.kar_ple_binding().unwrap()).unwrap();
-    let mut moe =
-        MoeWeightCache::new_native_integer_iq3_mmq_retained_mtp_kv(&binding, context.as_ref())
-            .unwrap();
+    let mut moe = MoeWeightCache::new_native_integer_iq3_mmq_retained_mtp_kv(&binding, context.as_ref()).unwrap();
     let dense = DenseWeightCache::new(&binding, context.as_ref()).unwrap();
     let pair = catch_unwind(AssertUnwindSafe(|| {
         let mut inputs = Inputs {
@@ -424,20 +370,12 @@ fn pinned_single_load_public_native_vs_native_down_outer256_pair() {
             tokenizer: &tokenizer,
             context: &context,
             eos,
-            shared: Shared {
-                ready: AtomicBool::new(true),
-                shutdown: AtomicBool::new(false),
-                active: Mutex::new(None),
-            },
+            shared: Shared { ready: AtomicBool::new(true), shutdown: AtomicBool::new(false), active: Mutex::new(None) },
         };
         // Warm exact PUBLIC traffic once per policy; fresh numeric state every
         // arm. Actual misses/uploads are still recorded, never called fully hot.
         let warm_a = inputs.arm(&req, &ids, EvaluationExecution::Native, "warm-native64");
-        save(
-            &root,
-            "WARM-NATIVE64.json",
-            &warm_a.json("warm", "native64-same-dual-cache-retained-mtp-kv"),
-        );
+        save(&root, "WARM-NATIVE64.json", &warm_a.json("warm", "native64-same-dual-cache-retained-mtp-kv"));
         let warm_b = inputs.arm(
             &req,
             &ids,
@@ -447,17 +385,10 @@ fn pinned_single_load_public_native_vs_native_down_outer256_pair() {
         save(
             &root,
             "WARM-NATIVE-DOWN256.json",
-            &warm_b.json(
-                "warm",
-                "integer-gu-native-down-retained-gr256-retained-mtp-kv",
-            ),
+            &warm_b.json("warm", "integer-gu-native-down-retained-gr256-retained-mtp-kv"),
         );
         let a = inputs.arm(&req, &ids, EvaluationExecution::Native, "measured-native64");
-        save(
-            &root,
-            "MEASURED-NATIVE64.json",
-            &a.json("measured", "native64-same-dual-cache-retained-mtp-kv"),
-        );
+        save(&root, "MEASURED-NATIVE64.json", &a.json("measured", "native64-same-dual-cache-retained-mtp-kv"));
         let b = inputs.arm(
             &req,
             &ids,
@@ -467,10 +398,7 @@ fn pinned_single_load_public_native_vs_native_down_outer256_pair() {
         save(
             &root,
             "MEASURED-NATIVE-DOWN256.json",
-            &b.json(
-                "measured",
-                "integer-gu-native-down-retained-gr256-retained-mtp-kv",
-            ),
+            &b.json("measured", "integer-gu-native-down-retained-gr256-retained-mtp-kv"),
         );
         (warm_a, warm_b, a, b)
     }));
@@ -527,10 +455,7 @@ fn pinned_single_load_public_native_vs_native_down_outer256_pair() {
         "PAIR.json",
         &json!({"scope":"actual public framed owner prefill/decode; excludes HTTP/daemon/tool-task and model load","model_digest":MODEL_DIGEST,"profile":KAR_MTP_PROFILE,"device_budget_bytes":DEVICE_BUDGET,"context_tokens":262144,"hardware":hardware,"actual_cuda_driver_version":driver_version,"framed_tokens":ids.len(),"output_cap":CAP,"measured_order":["Native64","IntegerGU-nativeDown-retainedGR256"],"cache_state":"same loaded model/shared actual native-integer dual weight owner, retained MTP KV ring and counters; real MMQ transient reservation before packets; prewarmed PUBLIC request once each; fresh numeric target+draft each arm; not assumed all expert hits","greedy_output_ids_equal":parity,"actual_mtp_offered":{"baseline":a.offered(),"candidate":b.offered()},"actual_mtp_exercised":mtp,"natural_early_eos_or_no_draft_scope":!mtp,"baseline_prefill_ns":u64::try_from(a.measurement.prefill.as_nanos()).unwrap(),"candidate_prefill_ns":u64::try_from(b.measurement.prefill.as_nanos()).unwrap(),"baseline_decode_ns":u64::try_from(a.measurement.decode.as_nanos()).unwrap(),"candidate_decode_ns":u64::try_from(b.measurement.decode.as_nanos()).unwrap(),"single_descriptive_pair":true,"owner_prefill_ratio_if_equal_work":if parity && !b.measurement.prefill.is_zero() {Some(a.measurement.prefill.as_secs_f64()/b.measurement.prefill.as_secs_f64())}else{None},"owner_decode_ratio_if_equal_work":if parity && !b.measurement.decode.is_zero() {Some(a.measurement.decode.as_secs_f64()/b.measurement.decode.as_secs_f64())}else{None},"same_actual_device_context":true,"retained_mtp_kv_factory":true,"mmq_transient_reservation":true,"GateC":false,"GateD":false,"HTTP_endagent_speed_claim":false,"longcontext_170K":false,"allocated":0,"cleanup_complete":true}),
     );
-    assert!(
-        parity,
-        "actual PUBLIC output token/text/finish/Usage parity failed; no equal-work speed claim"
-    );
+    assert!(parity, "actual PUBLIC output token/text/finish/Usage parity failed; no equal-work speed claim");
     eprintln!(
         "PUBLIC native64/nativeDown-retainedGR256 owner pair recorded framed={} output={} actual_mtp={} allocated=0 GateC=false GateD=false HTTP=false longcontext=false",
         ids.len(),

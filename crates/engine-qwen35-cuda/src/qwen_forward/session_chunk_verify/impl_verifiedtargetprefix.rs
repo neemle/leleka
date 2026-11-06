@@ -20,9 +20,7 @@ pub(super) fn verification_extra_charge(tokens: usize, end: u64) -> Result<usize
         .map_err(|_| Error::Overflow)?
         .checked_mul(12 * 2 * std::mem::size_of::<Rc<()>>())
         .ok_or(Error::Overflow)?;
-    let state = (36usize * (786432 + 30720) * 4 + 9 * 10240 * 4)
-        .checked_add(qsa)
-        .ok_or(Error::Overflow)?;
+    let state = (36usize * (786432 + 30720) * 4 + 9 * 10240 * 4).checked_add(qsa).ok_or(Error::Overflow)?;
     extra
         .checked_mul(state)
         .and_then(|n| n.checked_add(tokens * std::mem::size_of::<PrefixState>()))
