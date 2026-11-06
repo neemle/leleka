@@ -59,19 +59,79 @@ Per crate (before -> after; production columns, then test columns; "wide" counts
 | **total** | 486 -> 17 | 340 -> 11 | 46 -> 0 | 756 -> 449 | 507 -> 122 | 35 -> 3 | 47 -> 4 | 332 -> 150 |
 
 
+## Pass 2 (drive the census of these crates to zero)
+
+Same method, then the owner's single-responsibility rule: one function does one action, a helper is named verb + object, a name
+that needs "and" or "then" is split again, the decision (which branch) is separate from the execution (how), a `check_*` is a
+predicate and does not mutate or compute, a test is setup, action and assertion as named steps.
+
+* `strata-desktop-core`: the 15 production functions and the 6 test functions left by pass 1 (`ToolResponse::complete` and
+  `preflight` with the new module `runtime_tool_response/preflight.rs`, `hardware::inventory`, node `respond` with the new
+  module `node/respond.rs`, `node_connection::session`, `node_proxy::respond`, `planner::plan`, `Pool::new`, `cli::node`, `main`,
+  `managed_worker` start/run, ...).
+* Test functions and examples over 30 lines in `leleka-deploy` (64), `cpu-sys`, `cpu-kernels`, `igpu`, `experimental-ref`,
+  `gptoss`, `gptoss-igpu`, `gptoss-npu`, `npu-worker`, `npu-service`: builder, step and assert helpers; test names, ids and
+  assertions unchanged. `cpu-sys/tests/attention.rs` keeps its test ids and moved its non-test helpers to
+  `tests/attention/kernel_checks.rs`; `leleka-deploy/tests/e2e_windows.rs` moved its checks to `tests/e2e_windows/checks.rs`.
+* Lines over 120 columns: 599 -> 38 in these crates. Comments are re-filled by paragraph; a long message string is broken at a
+  space with a trailing backslash (Rust strips the leading whitespace of the next line, so the evaluated text is byte-identical)
+  or split with `concat!`; JSON macros are re-wrapped. A lexer comparison of the evaluated string literals of every changed
+  file against the previous commit found identical sequences in 234 of 295 files and identical multisets in 34; the other 27
+  are files whose code changed (a helper took the format arguments, a literal moved to another function) and were read. The
+  probe script of `desktop-core/src/remote.rs` is a raw string; its `nvidia-smi` line is continued with a shell backslash
+  (the same command, not the same bytes).
+* Single responsibility (review of pass 1): about 50 two-action test helpers split (for example `assert_response_status` and
+  `assert_response_headers`); `check_*` functions that mutated or computed became a predicate plus an explicit step
+  (`trace_items::check_call` / `record_call_id`, `verify_still_attached` over `check_snapshot_is_attached`,
+  `catalog_changed_during_cold_preparation` / `abort_cold_preparation`, `check_context_budget` returning nothing); decision
+  apart from execution in `runtime_rpc` (`judge_load`, `admit_generation`), the backend worker (`fail_start`,
+  `served_after_refusal`, `judge_request`), `harmony`, `gateway-text` and `gptoss` (`softmax_scores_in_place` says it rewrites
+  the scores; `rotate_queries` is pure and `store_rotated_kv` writes the cache; arithmetic and attributes unchanged).
+* Regression of pass 1 fixed: `spawn_engine` turned a spawn error into `StartupFailed` with `map_err`, which cannot await, so
+  the status stayed `Starting`; the original set `Failed` first. Restored, with the test
+  `a_failed_engine_spawn_marks_the_worker_failed`.
+
+Per crate (pass 1 end -> pass 2; production fn>30, cx>10, wide, then test fn>30, cx>10, nesting>4, wide):
+
+| Crate | prod fn>30 | cx>10 | wide | test fn>30 | cx>10 | nest>4 | wide |
+|---|---|---|---|---|---|---|---|
+| `leleka-cpu-kernels` | 0 -> 0 | 0 -> 0 | 0 -> 0 | 6 -> 0 | 1 -> 0 | 3 -> 0 | 1 -> 0 |
+| `leleka-cpu-sys` | 0 -> 0 | 0 -> 0 | 3 -> 0 | 16 -> 0 | 0 -> 0 | 0 -> 0 | 2 -> 0 |
+| `leleka-cpu-worker` | 0 -> 0 | 0 -> 0 | 5 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 5 -> 0 |
+| `leleka-deploy` | 0 -> 0 | 0 -> 0 | 247 -> 33 | 64 -> 0 | 0 -> 0 | 0 -> 0 | 60 -> 0 |
+| `leleka-experimental-ref` | 0 -> 0 | 0 -> 0 | 4 -> 0 | 9 -> 0 | 1 -> 0 | 1 -> 0 | 37 -> 0 |
+| `leleka-gateway-domain` | 0 -> 0 | 0 -> 0 | 16 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 1 -> 0 |
+| `leleka-gateway-text` | 0 -> 0 | 0 -> 0 | 61 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 6 -> 0 |
+| `leleka-gguf` | 0 -> 0 | 0 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 1 -> 0 |
+| `leleka-gptoss` | 0 -> 0 | 0 -> 0 | 1 -> 0 | 5 -> 0 | 0 -> 0 | 0 -> 0 | 7 -> 0 |
+| `leleka-gptoss-igpu` | 0 -> 0 | 0 -> 0 | 2 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 | 3 -> 0 |
+| `leleka-gptoss-npu` | 0 -> 0 | 0 -> 0 | 2 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 | 5 -> 0 |
+| `leleka-gpu-npu-worker` | 0 -> 0 | 0 -> 0 | 2 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 1 -> 0 |
+| `leleka-igpu` | 1 -> 1 | 0 -> 0 | 5 -> 5 | 12 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 |
+| `leleka-igpu-worker` | 0 -> 0 | 0 -> 0 | 1 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| `leleka-native-parity-bench` | 0 -> 0 | 0 -> 0 | 9 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| `leleka-npu-service` | 0 -> 0 | 0 -> 0 | 3 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 1 -> 0 |
+| `leleka-npu-worker` | 0 -> 0 | 0 -> 0 | 2 -> 0 | 2 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| `leleka-openvino` | 1 -> 1 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| `leleka-runtime-client` | 0 -> 0 | 0 -> 0 | 3 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| `leleka-serving-policy` | 0 -> 0 | 0 -> 0 | 5 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 1 -> 0 |
+| `leleka-tokenizer` | 0 -> 0 | 0 -> 0 | 14 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 2 -> 0 |
+| `strata-control` | 0 -> 0 | 0 -> 0 | 50 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 | 17 -> 0 |
+| `strata-desktop-core` | 15 -> 0 | 11 -> 0 | 13 -> 0 | 6 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| **total** | 17 -> 2 | 11 -> 0 | 449 -> 38 | 122 -> 0 | 3 -> 0 | 4 -> 0 | 150 -> 0 |
+
+Allowlist entries: 133 -> 1 (`OpenVino::load`); the entries of functions that only had wide lines went when the lines were
+wrapped. `limits-baseline.json` and `architecture-baseline.json` were regenerated with `--update-baseline` only (nothing raised).
+
 ## What stays over a limit, and why
 
-* `igpu/src/shaders/gemm.rs :: gemm` (175 lines): WGSL shader text returned as one string; data, not logic.
-* `openvino/src/library.rs :: OpenVino::load` (84): FFI symbol table of about 25 `dlsym` lookups; the table is the point.
-* `strata-desktop-core` (15 production functions: `ToolResponse::complete`/`preflight`, `hardware::inventory`,
-  `node_proxy::respond`, `node_connection::session`, `Agent::respond`, `planner::plan`, `Pool::new`, `managed_worker`
-  `start`/`run`/`Owner::command`, `cli::node::serve`/`parse_mode`, `main`/`file_command`, `evaluation_measurement`, and a few
-  within 1 to 4 lines of the limit): time box. They carry allowlist entries (owner STRA-338) and are the first items of the next batch.
-* `leleka-deploy` tests (64 functions, all over 30 lines, none over complexity 10; mostly `e2e_windows`, `recipe`, the planner
-  tests and unit tests in `src/*/tests*`) and the tests/examples of `cpu-sys`, `cpu-kernels`, `igpu`, `experimental-ref`,
-  `gptoss`, `npu-worker`: time box.
-* Wide lines: 449 production lines and 150 test lines remain over 120 columns, mostly long messages and the JSON literals of
-  fake runtimes; rustfmt cannot wrap them and the text must stay byte-identical.
+* `igpu/src/shaders/gemm.rs :: gemm` (175 lines, five lines over 120 columns): WGSL shader text returned as one string; data, not
+  logic. It has no allowlist entry because no diff touches it; the census baseline holds it.
+* `openvino/src/library.rs :: OpenVino::load` (84): FFI symbol table of about 25 `dlsym` lookups; the table is the point
+  (allowlist entry, owner STRA-338).
+* `leleka-deploy/src/cli.rs` `USAGE` (33 lines over 120 columns): the `--help` text is user-visible and
+  `scripts/release/package-5090.sh` parses it by line.
+* The three `Supervisor` types are not renamed (`AttachLoop`, `SessionSupervisor`, `ServiceSupervisor`).
 
 ## Kernels
 

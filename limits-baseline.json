@@ -13,12 +13,6 @@
     "complexity": 2,
     "fn_lines": 3
    },
-   "leleka-cpu-sys": {
-    "width": 3
-   },
-   "leleka-cpu-worker": {
-    "width": 5
-   },
    "leleka-cuda-driver": {
     "fn_lines": 586,
     "width": 815,
@@ -26,7 +20,7 @@
     "nesting": 23
    },
    "leleka-deploy": {
-    "width": 247
+    "width": 33
    },
    "leleka-engine-core": {
     "fn_lines": 11,
@@ -38,36 +32,9 @@
     "complexity": 526,
     "nesting": 10
    },
-   "leleka-experimental-ref": {
-    "width": 4
-   },
-   "leleka-gateway-domain": {
-    "width": 16
-   },
-   "leleka-gateway-text": {
-    "width": 61
-   },
-   "leleka-gguf": {
-    "width": 1
-   },
-   "leleka-gptoss": {
-    "width": 1
-   },
-   "leleka-gptoss-igpu": {
-    "width": 2
-   },
-   "leleka-gptoss-npu": {
-    "width": 2
-   },
-   "leleka-gpu-npu-worker": {
-    "width": 2
-   },
    "leleka-igpu": {
     "fn_lines": 1,
     "width": 5
-   },
-   "leleka-igpu-worker": {
-    "width": 1
    },
    "leleka-libc-shim": {
     "width": 35,
@@ -80,41 +47,15 @@
     "width": 601,
     "nesting": 24
    },
-   "leleka-native-parity-bench": {
-    "width": 9
-   },
-   "leleka-npu-service": {
-    "width": 3
-   },
-   "leleka-npu-worker": {
-    "width": 2
-   },
    "leleka-openvino": {
     "fn_lines": 1
    },
    "leleka-runtime": {
     "width": 2
    },
-   "leleka-runtime-client": {
-    "width": 3
-   },
-   "leleka-serving-policy": {
-    "width": 5
-   },
-   "leleka-tokenizer": {
-    "width": 14
-   },
    "python": {
     "complexity": 1,
     "width": 2
-   },
-   "strata-control": {
-    "width": 50
-   },
-   "strata-desktop-core": {
-    "fn_lines": 15,
-    "complexity": 11,
-    "width": 13
    }
   },
   "test": {
@@ -125,28 +66,11 @@
     "fn_lines": 5,
     "complexity": 1
    },
-   "leleka-cpu-kernels": {
-    "fn_lines": 6,
-    "nesting": 3,
-    "complexity": 1,
-    "width": 1
-   },
-   "leleka-cpu-sys": {
-    "fn_lines": 16,
-    "width": 2
-   },
-   "leleka-cpu-worker": {
-    "width": 5
-   },
    "leleka-cuda-driver": {
     "fn_lines": 106,
     "complexity": 31,
     "width": 60,
     "nesting": 5
-   },
-   "leleka-deploy": {
-    "fn_lines": 64,
-    "width": 60
    },
    "leleka-engine-core": {
     "fn_lines": 11,
@@ -159,40 +83,6 @@
     "width": 77,
     "complexity": 12,
     "nesting": 6
-   },
-   "leleka-experimental-ref": {
-    "fn_lines": 9,
-    "width": 37,
-    "complexity": 1,
-    "nesting": 1
-   },
-   "leleka-gateway-domain": {
-    "width": 1
-   },
-   "leleka-gateway-text": {
-    "width": 6
-   },
-   "leleka-gguf": {
-    "width": 1
-   },
-   "leleka-gptoss": {
-    "width": 7,
-    "fn_lines": 5
-   },
-   "leleka-gptoss-igpu": {
-    "width": 3,
-    "fn_lines": 1
-   },
-   "leleka-gptoss-npu": {
-    "width": 5,
-    "fn_lines": 1
-   },
-   "leleka-gpu-npu-worker": {
-    "width": 1
-   },
-   "leleka-igpu": {
-    "fn_lines": 12,
-    "complexity": 1
    },
    "leleka-libc-shim": {
     "width": 2
@@ -215,26 +105,8 @@
     "width": 130,
     "nesting": 6
    },
-   "leleka-npu-service": {
-    "width": 1
-   },
-   "leleka-npu-worker": {
-    "fn_lines": 2
-   },
-   "leleka-serving-policy": {
-    "width": 1
-   },
-   "leleka-tokenizer": {
-    "width": 2
-   },
    "python": {
     "width": 1
-   },
-   "strata-control": {
-    "width": 17
-   },
-   "strata-desktop-core": {
-    "fn_lines": 6
    }
   }
  }
