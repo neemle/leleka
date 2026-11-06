@@ -52,19 +52,9 @@ pub(super) async fn generate(
     write_frame(pipe, request.as_bytes()).await?;
     let stop_deadline = tokio::time::sleep(STOP_DRAIN_TIMEOUT);
     tokio::pin!(stop_deadline);
-    let mut run = Generation::new(command, status, stall_timeout);
-    loop {
-        let Some(line) = run.next_line(pipe, lines, stop_deadline.as_mut()).await? else {
-            continue;
-        };
-        if run
-            .on_line(&line, pipe, stop_deadline.as_mut())
-            .await?
-            .is_break()
-        {
-            return Ok(());
-        }
-    }
+    Generation::new(command, status, stall_timeout)
+        .pump(pipe, lines, stop_deadline.as_mut())
+        .await
 }
 
 /// Hand one event to the client side (buffered or streamed).

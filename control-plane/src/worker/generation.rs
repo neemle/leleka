@@ -101,6 +101,23 @@ impl StallWatch {
     }
 }
 
+/// Reasoning budget: the thinking is wrapped up at the budget and generation goes on.
+fn reasoning_budget(
+    command: &GenerationCommand,
+) -> (Option<(BudgetTracker, wire::ReasoningPlan)>, Vec<u32>) {
+    let budget = command
+        .request
+        .reasoning
+        .clone()
+        .map(|plan| (BudgetTracker::new(plan.budget), plan));
+    let prompt = if budget.is_some() {
+        command.request.token_ids.clone()
+    } else {
+        Vec::new()
+    };
+    (budget, prompt)
+}
+
 /// The state one generation carries from line to line, including the reasoning-budget passes (issue #123).
 pub(super) struct Generation<'a> {
     pub(super) command: &'a mut GenerationCommand,
@@ -129,17 +146,7 @@ impl<'a> Generation<'a> {
     ) -> Self {
         let started = command.request.obs.now();
         let watch = StallWatch::new(stall_timeout);
-        // Reasoning budget: the thinking is wrapped up at the budget and generation goes on.
-        let budget = command
-            .request
-            .reasoning
-            .clone()
-            .map(|plan| (BudgetTracker::new(plan.budget), plan));
-        let prompt = if budget.is_some() {
-            command.request.token_ids.clone()
-        } else {
-            Vec::new()
-        };
+        let (budget, prompt) = reasoning_budget(command);
         Self {
             command,
             status,
@@ -154,6 +161,27 @@ impl<'a> Generation<'a> {
             first_pass: true,
             watch,
             started,
+        }
+    }
+
+    /// Read engine lines until the request ends: `Ok` on a terminal line, `Err` on a protocol failure.
+    pub(super) async fn pump(
+        mut self,
+        pipe: &mut ChildStdin,
+        lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+        mut deadline: Pin<&mut Sleep>,
+    ) -> Result<(), String> {
+        loop {
+            let Some(line) = self.next_line(pipe, lines, deadline.as_mut()).await? else {
+                continue;
+            };
+            if self
+                .on_line(&line, pipe, deadline.as_mut())
+                .await?
+                .is_break()
+            {
+                return Ok(());
+            }
         }
     }
 
@@ -175,13 +203,11 @@ impl<'a> Generation<'a> {
                 return Err("engine did not terminate generation within 20 seconds of STOP".to_owned());
             }
             _ = self.command.result.closed(), if !self.stopped => {
-                self.client_closed(pipe, deadline.as_mut()).await?;
-                return Ok(None);
+                return self.client_closed(pipe, deadline.as_mut()).await.map(|()| None);
             }
             _ = self.watch.ticker.tick(), if self.watch.dog.is_some() => {
                 let elapsed = self.started.elapsed().as_millis();
-                self.watch.poll(u64::try_from(elapsed).unwrap_or(u64::MAX))?;
-                return Ok(None);
+                return self.watch.poll(u64::try_from(elapsed).unwrap_or(u64::MAX)).map(|()| None);
             }
             line = lines.next_line() => line,
         };
