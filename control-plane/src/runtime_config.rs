@@ -98,70 +98,15 @@ impl FileRuntime {
     }
 
     fn resolve_with(self, env: impl Fn(&str) -> Option<String>) -> Result<RuntimeBackend, String> {
-        let address: SocketAddr = self
-            .address
-            .parse()
-            .map_err(|_| "runtime.address must be a literal ip:port".to_owned())?;
-        leleka_runtime_client::convert::literal_loopback(address)
-            .map_err(|_| "runtime.address must be a loopback address".to_owned())?;
-        let token = env(&self.token_env)
-            .ok_or_else(|| format!("runtime.token_env {} is not set", self.token_env))?;
-        if !leleka_runtime_client::convert::valid_token(&token) {
-            return Err(format!(
-                "{} must hold 32..4096 printable ASCII bytes",
-                self.token_env
-            ));
-        }
-        let model = api::ModelDescriptor {
-            family: self.model.family,
-            architecture: self.model.architecture,
-            artifact_digest: self.model.artifact_digest,
-            weight_format: self.model.weight_format,
-        };
-        model
-            .validate()
-            .map_err(|error| format!("runtime.model: {error}"))?;
-        let (inference_mode, allow_experimental) =
-            match (self.mode.r#type.as_str(), self.mode.profile_id) {
-                ("native", None) => (api::InferenceMode::Native, false),
-                ("kar_ple", Some(profile_id)) => {
-                    (api::InferenceMode::ExperimentalKarPle { profile_id }, true)
-                }
-                ("mtp", Some(profile_id)) => {
-                    (api::InferenceMode::ExperimentalMtp { profile_id }, true)
-                }
-                _ => {
-                    return Err(
-                        "runtime.mode must be native, or kar_ple / mtp with a profile_id".into(),
-                    );
-                }
-            };
-        let runtime = api::RuntimeConfig {
-            load_config_version: api::LOAD_CONFIG_VERSION,
-            inference_mode,
-            gpu_memory_limit_bytes: None,
-            allow_experimental,
-        };
-        runtime
-            .validate()
-            .map_err(|error| format!("runtime.mode: {error}"))?;
-        if !(16..=(1 << 31)).contains(&self.max_context) {
-            return Err("runtime.max_context must be between 16 and 2147483648".into());
-        }
-        let max_output_tokens = self.max_output_tokens.unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS);
-        if max_output_tokens == 0
-            || usize::try_from(max_output_tokens).is_ok_and(|n| n >= self.max_context)
-        {
-            return Err("runtime.max_output_tokens must be positive and below max_context".into());
-        }
-        for (name, value) in [
-            ("generation_timeout_s", self.generation_timeout_s),
-            ("stall_timeout_s", self.stall_timeout_s),
-        ] {
-            if value.is_some_and(|seconds| !(1..=86_400).contains(&seconds)) {
-                return Err(format!("runtime.{name} must be between 1 and 86400"));
-            }
-        }
+        let address = checked_address(&self.address)?;
+        let token = checked_token(&self.token_env, env)?;
+        let model = checked_model(self.model)?;
+        let runtime = checked_runtime(self.mode)?;
+        let max_output_tokens = checked_limits(
+            self.max_context,
+            self.max_output_tokens,
+            [self.generation_timeout_s, self.stall_timeout_s],
+        )?;
         Ok(RuntimeBackend {
             address,
             token,
@@ -178,6 +123,86 @@ impl FileRuntime {
     }
 }
 
+fn checked_address(address: &str) -> Result<SocketAddr, String> {
+    let address: SocketAddr = address
+        .parse()
+        .map_err(|_| "runtime.address must be a literal ip:port".to_owned())?;
+    leleka_runtime_client::convert::literal_loopback(address)
+        .map_err(|_| "runtime.address must be a loopback address".to_owned())?;
+    Ok(address)
+}
+
+fn checked_token(token_env: &str, env: impl Fn(&str) -> Option<String>) -> Result<String, String> {
+    let token =
+        env(token_env).ok_or_else(|| format!("runtime.token_env {token_env} is not set"))?;
+    if !leleka_runtime_client::convert::valid_token(&token) {
+        return Err(format!(
+            "{token_env} must hold 32..4096 printable ASCII bytes"
+        ));
+    }
+    Ok(token)
+}
+
+fn checked_model(file: FileModel) -> Result<api::ModelDescriptor, String> {
+    let model = api::ModelDescriptor {
+        family: file.family,
+        architecture: file.architecture,
+        artifact_digest: file.artifact_digest,
+        weight_format: file.weight_format,
+    };
+    model
+        .validate()
+        .map_err(|error| format!("runtime.model: {error}"))?;
+    Ok(model)
+}
+
+fn checked_runtime(mode: FileMode) -> Result<api::RuntimeConfig, String> {
+    let (inference_mode, allow_experimental) = match (mode.r#type.as_str(), mode.profile_id) {
+        ("native", None) => (api::InferenceMode::Native, false),
+        ("kar_ple", Some(profile_id)) => {
+            (api::InferenceMode::ExperimentalKarPle { profile_id }, true)
+        }
+        ("mtp", Some(profile_id)) => (api::InferenceMode::ExperimentalMtp { profile_id }, true),
+        _ => {
+            return Err("runtime.mode must be native, or kar_ple / mtp with a profile_id".into());
+        }
+    };
+    let runtime = api::RuntimeConfig {
+        load_config_version: api::LOAD_CONFIG_VERSION,
+        inference_mode,
+        gpu_memory_limit_bytes: None,
+        allow_experimental,
+    };
+    runtime
+        .validate()
+        .map_err(|error| format!("runtime.mode: {error}"))?;
+    Ok(runtime)
+}
+
+/// The context, output and timeout limits; returns the effective output limit.
+fn checked_limits(
+    max_context: usize,
+    max_output_tokens: Option<u32>,
+    timeouts: [Option<u64>; 2],
+) -> Result<u32, String> {
+    if !(16..=(1 << 31)).contains(&max_context) {
+        return Err("runtime.max_context must be between 16 and 2147483648".into());
+    }
+    let max_output_tokens = max_output_tokens.unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS);
+    if max_output_tokens == 0 || usize::try_from(max_output_tokens).is_ok_and(|n| n >= max_context)
+    {
+        return Err("runtime.max_output_tokens must be positive and below max_context".into());
+    }
+    for (name, value) in ["generation_timeout_s", "stall_timeout_s"]
+        .into_iter()
+        .zip(timeouts)
+    {
+        if value.is_some_and(|seconds| !(1..=86_400).contains(&seconds)) {
+            return Err(format!("runtime.{name} must be between 1 and 86400"));
+        }
+    }
+    Ok(max_output_tokens)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

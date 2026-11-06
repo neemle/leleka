@@ -28,43 +28,7 @@ pub fn extract(gguf_path: &Path, output: &Path) -> Result<PathBuf> {
     }
     let stage = output.join(format!(".tokenizer-{}.tmp", std::process::id()));
     fs::create_dir(&stage)?;
-    let result = (|| -> Result<()> {
-        let mut vocab = BTreeMap::new();
-        for (id, token) in metadata.tokens.iter().enumerate() {
-            vocab.insert(token, id);
-        }
-        write_synced(&stage.join("vocab.json"), &serde_json::to_vec(&vocab)?)?;
-        write_synced(
-            &stage.join("merges.txt"),
-            metadata.merges.join("\n").as_bytes(),
-        )?;
-        write_synced(
-            &stage.join("token_type.json"),
-            &serde_json::to_vec(&metadata.token_types)?,
-        )?;
-        let config = json!({
-            "model": metadata.model,
-            "pre": metadata.pre,
-            "vocab_size": metadata.tokens.len(),
-            "n_merges": metadata.merges.len(),
-            "special_ids": metadata.special_ids,
-            "add_bos_token": false,
-            "pre_pattern": QWEN35_PATTERN,
-            "pre_pattern_source": ".ref/llama.cpp src/llama-vocab.cpp L396 (LLAMA_VOCAB_PRE_TYPE_QWEN35)",
-        });
-        write_synced(
-            &stage.join("tokenizer.json"),
-            &serde_json::to_vec_pretty(&config)?,
-        )?;
-        write_synced(
-            &stage.join("chat_template.jinja"),
-            metadata.chat_template.as_bytes(),
-        )?;
-        sync_directory(&stage)?;
-        crate::immutable_directory::publish(&stage, &destination)?;
-        sync_directory(output)?;
-        Ok(())
-    })();
+    let result = stage_and_publish(&metadata, &stage, &destination, output);
     if result.is_err() {
         let _ = fs::remove_dir_all(&stage);
     }
@@ -72,6 +36,56 @@ pub fn extract(gguf_path: &Path, output: &Path) -> Result<PathBuf> {
     Ok(destination)
 }
 
+/// Write every asset into `stage`, then publish the directory as `destination`.
+fn stage_and_publish(
+    metadata: &gguf::TokenizerMetadata,
+    stage: &Path,
+    destination: &Path,
+    output: &Path,
+) -> Result<()> {
+    write_assets(metadata, stage)?;
+    sync_directory(stage)?;
+    crate::immutable_directory::publish(stage, destination)?;
+    sync_directory(output)?;
+    Ok(())
+}
+
+fn write_assets(metadata: &gguf::TokenizerMetadata, stage: &Path) -> Result<()> {
+    let mut vocab = BTreeMap::new();
+    for (id, token) in metadata.tokens.iter().enumerate() {
+        vocab.insert(token, id);
+    }
+    write_synced(&stage.join("vocab.json"), &serde_json::to_vec(&vocab)?)?;
+    write_synced(
+        &stage.join("merges.txt"),
+        metadata.merges.join("\n").as_bytes(),
+    )?;
+    write_synced(
+        &stage.join("token_type.json"),
+        &serde_json::to_vec(&metadata.token_types)?,
+    )?;
+    write_synced(
+        &stage.join("tokenizer.json"),
+        &serde_json::to_vec_pretty(&tokenizer_config(metadata))?,
+    )?;
+    write_synced(
+        &stage.join("chat_template.jinja"),
+        metadata.chat_template.as_bytes(),
+    )
+}
+
+fn tokenizer_config(metadata: &gguf::TokenizerMetadata) -> serde_json::Value {
+    json!({
+        "model": metadata.model,
+        "pre": metadata.pre,
+        "vocab_size": metadata.tokens.len(),
+        "n_merges": metadata.merges.len(),
+        "special_ids": metadata.special_ids,
+        "add_bos_token": false,
+        "pre_pattern": QWEN35_PATTERN,
+        "pre_pattern_source": ".ref/llama.cpp src/llama-vocab.cpp L396 (LLAMA_VOCAB_PRE_TYPE_QWEN35)",
+    })
+}
 /// fsync of a directory. Windows cannot open a directory as a file; its metadata is journaled by NTFS.
 fn sync_directory(path: &Path) -> Result<()> {
     #[cfg(not(windows))]

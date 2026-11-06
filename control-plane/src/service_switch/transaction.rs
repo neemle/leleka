@@ -28,43 +28,24 @@ struct Switch<'a> {
 pub(super) async fn switch(args: &BTreeMap<String, String>) -> Result<Value, String> {
     let bytes = read(Path::new(&args["--catalog"]), true, 65536)?;
     let catalog = parse_catalog(&bytes)?;
-    let to = &args["--to"];
-    let new = catalog.profiles.get(to).ok_or("target profile absent")?;
-    let auto = !args.contains_key("--from");
-    let auto_digests = if auto {
-        Some(validate_auto(&catalog, new)?)
-    } else {
-        None
-    };
-    let journal = Journal::open(
-        Path::new(&args["--state-dir"]),
-        json!({"schema_version":1,"from":args.get("--from"),"to":to,
-            "catalog_sha256":hex::encode(Sha256::digest(&bytes))}),
-    )?;
-    let discovered = if auto {
-        discover(&catalog).await?
-    } else {
-        None
-    };
-    let from = args
-        .get("--from")
-        .cloned()
-        .or_else(|| discovered.as_ref().map(|(id, _)| id.clone()));
-    let reuse = auto && from.as_ref() == Some(to);
-    let mut switch = Switch {
-        catalog: &catalog,
-        to,
-        new,
-        auto,
-        auto_digests,
-        discovered,
-        journal,
-    };
+    let (mut switch, from, reuse) = Switch::begin(args, &catalog, &bytes).await?;
     match from {
         _ if reuse => switch.reuse().await,
         None => switch.cold_start().await,
         Some(from) => switch.replace(from).await,
     }
+}
+
+fn open_journal(
+    args: &BTreeMap<String, String>,
+    to: &String,
+    bytes: &[u8],
+) -> Result<Journal, String> {
+    Journal::open(
+        Path::new(&args["--state-dir"]),
+        json!({"schema_version":1,"from":args.get("--from"),"to":to,
+            "catalog_sha256":hex::encode(Sha256::digest(bytes))}),
+    )
 }
 
 fn parse_catalog(bytes: &[u8]) -> Result<Catalog, String> {
@@ -100,7 +81,40 @@ fn pair_ready(old: &Profile, new: &Profile) -> Result<Waiter, String> {
     Ok(old_ready)
 }
 
-impl Switch<'_> {
+impl<'a> Switch<'a> {
+    /// Open the journal and discover the running service; returns the switch, the source profile and the reuse flag.
+    async fn begin(
+        args: &'a BTreeMap<String, String>,
+        catalog: &'a Catalog,
+        bytes: &[u8],
+    ) -> Result<(Self, Option<String>, bool), String> {
+        let to = &args["--to"];
+        let new = catalog.profiles.get(to).ok_or("target profile absent")?;
+        let auto = !args.contains_key("--from");
+        let auto_digests = if auto {
+            Some(validate_auto(catalog, new)?)
+        } else {
+            None
+        };
+        let journal = open_journal(args, to, bytes)?;
+        let discovered = if auto { discover(catalog).await? } else { None };
+        let from = args
+            .get("--from")
+            .cloned()
+            .or_else(|| discovered.as_ref().map(|(id, _)| id.clone()));
+        let reuse = auto && from.as_ref() == Some(to);
+        let switch = Switch {
+            catalog,
+            to,
+            new,
+            auto,
+            auto_digests,
+            discovered,
+            journal,
+        };
+        Ok((switch, from, reuse))
+    }
+
     /// The target is already the running service: verify it is ready and unchanged, then record it.
     async fn reuse(&mut self) -> Result<Value, String> {
         let expected_pid = self.discovered.as_ref().unwrap().1;
@@ -135,12 +149,7 @@ impl Switch<'_> {
         self.journal.value["target_config_sha256"] = json!(digest(&self.new.config)?);
         self.journal.phase("preparing")?;
         self.prepare_target().await?;
-        if discover(self.catalog).await?.is_some()
-            || Some(validate_auto(self.catalog, self.new)?) != self.auto_digests
-        {
-            self.journal.phase("needs_reconciliation")?;
-            return Err("catalog changed during cold preparation; target not started".into());
-        }
+        self.check_cold_preparation().await?;
         self.journal.phase("starting_target")?;
         if let Ok(target) = self.new.control("start-ready").await {
             self.journal.phase("committed")?;
@@ -150,6 +159,17 @@ impl Switch<'_> {
             );
         }
         self.cold_failed().await
+    }
+
+    /// Nothing may have appeared or changed in the catalog while the target was provisioned.
+    async fn check_cold_preparation(&mut self) -> Result<(), String> {
+        if discover(self.catalog).await?.is_some()
+            || Some(validate_auto(self.catalog, self.new)?) != self.auto_digests
+        {
+            self.journal.phase("needs_reconciliation")?;
+            return Err("catalog changed during cold preparation; target not started".into());
+        }
+        Ok(())
     }
 
     async fn cold_failed(&mut self) -> Result<Value, String> {
@@ -172,13 +192,7 @@ impl Switch<'_> {
         let old_ready = pair_ready(old, self.new)?;
         let snapshot = self.snapshot(old, &from).await?;
         old_ready.wait(Some(snapshot.old_pid)).await?;
-        self.journal.phase("preparing")?;
-        self.prepare_target().await?;
-        if self.changed_during_preparation(old, &snapshot).await? {
-            self.journal.phase("needs_reconciliation")?;
-            return Err("profile or service changed during preparation; no drain requested".into());
-        }
-        self.drain_previous(old).await?;
+        self.prepare_replacement(old, &snapshot).await?;
         self.journal.phase("starting_target")?;
         if let Ok(target) = self.start_target(&snapshot).await {
             self.journal.phase("committed")?;
@@ -188,6 +202,21 @@ impl Switch<'_> {
             );
         }
         self.roll_back(old, &snapshot).await
+    }
+
+    /// Provision the target, confirm nothing moved, then drain the previous service.
+    async fn prepare_replacement(
+        &mut self,
+        old: &Profile,
+        snapshot: &Snapshot,
+    ) -> Result<(), String> {
+        self.journal.phase("preparing")?;
+        self.prepare_target().await?;
+        if self.changed_during_preparation(old, snapshot).await? {
+            self.journal.phase("needs_reconciliation")?;
+            return Err("profile or service changed during preparation; no drain requested".into());
+        }
+        self.drain_previous(old).await
     }
 
     /// Record both configs in the journal; the previous service must be up and the target inactive.
