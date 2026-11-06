@@ -66,6 +66,51 @@ pub(super) fn view<'a, 'ctx>(
 pub(super) fn finite(bytes: &[u8]) -> bool {
     bytes.as_chunks::<4>().0.iter().all(|v| f32::from_le_bytes(*v).is_finite())
 }
+/// The refusal of a stage, when its product is not finite.
+type Refusal = Option<RoutedResidentRefusal>;
+/// Read a product back and keep it; a nonfinite one is the refusal `refusal`.
+fn keep(products: &mut Vec<Vec<u8>>, buffer: &DeviceBuffer<'_>, refusal: RoutedResidentRefusal) -> Result<Refusal> {
+    products.push(read(buffer)?);
+    Ok((!finite(&products[products.len() - 1])).then_some(refusal))
+}
+/// The gate and up products of the original path, stopping at the first nonfinite one.
+fn gate_up_products(
+    context: &Context<'_>,
+    weights: &RoutedResidentWeights<'_, '_>,
+    columns: &[&RoutedGateUpQ8<'_>],
+    (gate, up): (&mut DeviceBuffer<'_>, &mut DeviceBuffer<'_>),
+    products: &mut Vec<Vec<u8>>,
+) -> Result<Refusal> {
+    context.project_routed_gate_up_columns(weights.gate, columns, gate, weights.gu_formats[0])?;
+    let stop = keep(products, gate, RoutedResidentRefusal::Gate)?;
+    if stop.is_some() {
+        return Ok(stop);
+    }
+    context.project_routed_gate_up_columns(weights.up, columns, up, weights.gu_formats[1])?;
+    keep(products, up, RoutedResidentRefusal::Up)
+}
+/// The hidden and down products of the original path, stopping at the first refusal.
+fn hidden_down_products(
+    context: &Context<'_>,
+    weights: &RoutedResidentWeights<'_, '_>,
+    columns: &[&RoutedGateUpQ8<'_>],
+    (gate, up, hidden, down): (&DeviceBuffer<'_>, &DeviceBuffer<'_>, &mut DeviceBuffer<'_>, &mut DeviceBuffer<'_>),
+    products: &mut Vec<Vec<u8>>,
+) -> Result<Refusal> {
+    context.moe_swiglu_columns(gate, up, hidden, columns.len())?;
+    let stop = keep(products, hidden, RoutedResidentRefusal::Hidden)?;
+    if stop.is_some() {
+        return Ok(stop);
+    }
+    match context.project_routed_down_columns(weights.down, hidden, down, columns.len(), weights.down_format) {
+        Ok(()) => {}
+        Err(Error::InvalidQ8Activation) => {
+            return Ok(Some(RoutedResidentRefusal::DownQuant));
+        }
+        Err(e) => return Err(e),
+    }
+    keep(products, down, RoutedResidentRefusal::Down)
+}
 pub(super) fn original(
     context: &Context<'_>,
     weights: RoutedResidentWeights<'_, '_>,
@@ -74,30 +119,12 @@ pub(super) fn original(
 ) -> Result<(Option<RoutedResidentRefusal>, Vec<Vec<u8>>)> {
     let [gate, up, hidden, down] = &mut *buffers;
     let mut products = Vec::new();
-    context.project_routed_gate_up_columns(weights.gate, columns, gate, weights.gu_formats[0])?;
-    products.push(read(gate)?);
-    if !finite(&products[0]) {
-        return Ok((Some(RoutedResidentRefusal::Gate), products));
+    let stop = gate_up_products(context, &weights, columns, (&mut *gate, &mut *up), &mut products)?;
+    if stop.is_some() {
+        return Ok((stop, products));
     }
-    context.project_routed_gate_up_columns(weights.up, columns, up, weights.gu_formats[1])?;
-    products.push(read(up)?);
-    if !finite(&products[1]) {
-        return Ok((Some(RoutedResidentRefusal::Up), products));
-    }
-    context.moe_swiglu_columns(gate, up, hidden, columns.len())?;
-    products.push(read(hidden)?);
-    if !finite(&products[2]) {
-        return Ok((Some(RoutedResidentRefusal::Hidden), products));
-    }
-    match context.project_routed_down_columns(weights.down, hidden, down, columns.len(), weights.down_format) {
-        Ok(()) => {}
-        Err(Error::InvalidQ8Activation) => {
-            return Ok((Some(RoutedResidentRefusal::DownQuant), products));
-        }
-        Err(e) => return Err(e),
-    }
-    products.push(read(down)?);
-    Ok(((!finite(&products[3])).then_some(RoutedResidentRefusal::Down), products))
+    let refusal = hidden_down_products(context, &weights, columns, (&*gate, &*up, hidden, down), &mut products)?;
+    Ok((refusal, products))
 }
 pub(super) fn compare(original: &[u8], actual: &[u8], report: &mut Report) {
     report.products += 1;
@@ -126,12 +153,7 @@ pub(super) fn pair(
     if expected.is_some() || actual != expected {
         eprintln!("routed queue gu={gu:?} down={d:?} T={} original={expected:?} queued={actual:?}", columns.len());
     }
-    report.errors += usize::from(actual != expected);
-    report.errors += usize::from(completion.completed_down().is_some() != expected.is_none());
-    report.errors += usize::from(
-        completion.completed_hidden().is_some()
-            != matches!(expected, None | Some(RoutedResidentRefusal::DownQuant | RoutedResidentRefusal::Down)),
-    );
+    witness_completion(&completion, expected, actual, report);
     // Original finite-prefix products are meaningful even on refusal; later
     // speculative products are neither expected nor published.
     drop(completion);
@@ -139,4 +161,19 @@ pub(super) fn pair(
         compare(product, &read(actual)?, report);
     }
     Ok(actual)
+}
+/// The completion publishes the down product exactly when the original did not refuse, and the hidden product
+/// when it got that far.
+fn witness_completion(
+    completion: &RoutedResidentCompletion<'_, '_, '_>,
+    expected: Option<RoutedResidentRefusal>,
+    actual: Option<RoutedResidentRefusal>,
+    report: &mut Report,
+) {
+    report.errors += usize::from(actual != expected);
+    report.errors += usize::from(completion.completed_down().is_some() != expected.is_none());
+    report.errors += usize::from(
+        completion.completed_hidden().is_some()
+            != matches!(expected, None | Some(RoutedResidentRefusal::DownQuant | RoutedResidentRefusal::Down)),
+    );
 }

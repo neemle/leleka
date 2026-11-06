@@ -47,12 +47,29 @@ pub(in super::super) fn bf16_layout(rows: usize, columns: usize) -> Result<Layou
     {
         return Err(invalid);
     }
+    let [weights, activation, output] = bf16_bytes(rows, columns, &invalid)?;
+    let block = bf16_block(columns);
+    let flat = Layout::flat(
+        [weights, activation, output, 0, 0, 0, 0, 0, 0],
+        [4, 8, 4, 1, 1, 1, 1, 1, 0],
+        (3, 4),
+        (rows as u32, columns as u32),
+        (rows as u32, block as u32),
+    );
+    Ok(Layout { projection: true, ..flat })
+}
+/// The byte sizes of the weights, the activation and the output of a BF16 projection.
+fn bf16_bytes(rows: usize, columns: usize, invalid: &Error) -> Result<[usize; 3]> {
     let weights = rows.checked_mul(columns).and_then(|v| v.checked_mul(2)).ok_or_else(|| invalid.clone())?;
     let activation = columns.checked_mul(4).ok_or_else(|| invalid.clone())?;
     let output = rows.checked_mul(4).ok_or_else(|| invalid.clone())?;
     for bytes in [weights, activation, output] {
         crate::valid_size(bytes).map_err(|_| invalid.clone())?;
     }
+    Ok([weights, activation, output])
+}
+/// The block size, a multiple of 32 up to 256, with the fewest iterations over the columns.
+fn bf16_block(columns: usize) -> usize {
     let mut block = 32;
     let mut best = columns.div_ceil(64);
     for candidate in (64..=256).step_by(32) {
@@ -62,22 +79,7 @@ pub(in super::super) fn bf16_layout(rows: usize, columns: usize) -> Result<Layou
             block = candidate;
         }
     }
-    Ok(Layout {
-        bytes: [weights, activation, output, 0, 0, 0, 0, 0, 0],
-        align: [4, 8, 4, 1, 1, 1, 1, 1, 0],
-        count: 3,
-        outputs: 4,
-        rows: rows as u32,
-        columns: columns as u32,
-        grid: rows as u32,
-        grid_y: 1,
-        shared_bytes: 0,
-        integer: None,
-        grid_z: 1,
-        block: block as u32,
-        block_y: 1,
-        projection: true,
-    })
+    block
 }
 
 pub(super) fn inspect_ptx(ptx: &'static [u8]) -> Result<[u8; 32]> {
@@ -90,25 +92,31 @@ impl Asset {
     pub(in super::super) fn validate(&self, operation: Operation) -> Result<()> {
         self.validate_with_memo(operation, &PTX_PROOFS[operation as usize], inspect_ptx)
     }
+    /// The asset is for `operation`, its receipt is its pin and carries the fixed topology.
+    fn identity_admitted(&self, operation: Operation) -> bool {
+        let topology = if operation == Operation::RouteTop10 { [512, 10, 1] } else { [N as u32, HC as u32, H as u32] };
+        self.operation == operation
+            && self.receipt == self.pin
+            && self.receipt.version == 1
+            && self.receipt.abi_version == 1
+            && self.receipt.topology == topology
+    }
+    /// Every provenance field of the receipt is filled in.
+    fn receipt_complete(&self) -> bool {
+        self.receipt.source_sha256 != [0; 32]
+            && self.receipt.oracle_sha256 != [0; 32]
+            && !self.receipt.compiler.is_empty()
+            && !self.receipt.compiler_flags.is_empty()
+            && !self.receipt.qualification_receipt.is_empty()
+            && !self.receipt.comparison.is_empty()
+    }
     pub(super) fn validate_with_memo(
         &self,
         operation: Operation,
         memo: &OnceLock<PtxProof>,
         inspect: impl FnOnce(&'static [u8]) -> Result<[u8; 32]>,
     ) -> Result<()> {
-        if self.operation != operation
-            || self.receipt != self.pin
-            || self.receipt.version != 1
-            || self.receipt.abi_version != 1
-            || self.receipt.topology
-                != if operation == Operation::RouteTop10 { [512, 10, 1] } else { [N as u32, HC as u32, H as u32] }
-            || self.receipt.source_sha256 == [0; 32]
-            || self.receipt.oracle_sha256 == [0; 32]
-            || self.receipt.compiler.is_empty()
-            || self.receipt.compiler_flags.is_empty()
-            || self.receipt.qualification_receipt.is_empty()
-            || self.receipt.comparison.is_empty()
-        {
+        if !self.identity_admitted(operation) || !self.receipt_complete() {
             return Err(Error::UnsupportedQwenOperation);
         }
         // Slice pointer equality includes length. Equal bytes at another

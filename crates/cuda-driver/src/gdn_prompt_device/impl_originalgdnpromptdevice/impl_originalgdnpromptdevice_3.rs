@@ -3,6 +3,16 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Releases one buffer, or leaks it when the context is poisoned (nothing may be freed against an uncertain one).
+fn release_buffer(context: &Context<'_>, b: DeviceBuffer<'_>) -> Result<()> {
+    if context.is_poisoned() {
+        std::mem::forget(b);
+        Err(Error::ContextPoisoned)
+    } else {
+        b.release()
+    }
+}
+
 impl<'ctx> OriginalGdnPromptDevice<'ctx> {
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
@@ -11,42 +21,39 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         self.failed = true;
         let mut result = Ok(());
         for b in self.history.iter_mut().filter_map(Option::take).chain(self.scratch.take()) {
-            let r = if self.context.is_poisoned() {
-                std::mem::forget(b);
-                Err(Error::ContextPoisoned)
-            } else {
-                b.release()
-            };
-            result = combine(result, r);
+            result = combine(result, release_buffer(self.context, b));
         }
         if let Some(m) = self.stage.take() {
-            let r = if self.context.is_poisoned() {
-                std::mem::forget(m);
-                Err(Error::ContextPoisoned)
-            } else {
-                match self.context.enter() {
-                    Ok(g) => combine(m.close(), g.finish()),
-                    Err(e) => {
-                        std::mem::forget(m);
-                        Err(e)
-                    }
-                }
-            };
-            result = combine(result, r);
+            result = combine(result, self.release_stage(m));
         }
         if let Some(b) = self.batch.take() {
-            let r = if self.context.is_poisoned() {
-                std::mem::forget(b);
-                Err(Error::ContextPoisoned)
-            } else {
-                b.close()
-            };
-            result = combine(result, r);
+            result = combine(result, self.release_batch(b));
         }
         if result.is_err() {
             self.context.poison();
             self.context.retain_driver()
         }
         result
+    }
+    fn release_stage(&self, m: KernelModule) -> Result<()> {
+        if self.context.is_poisoned() {
+            std::mem::forget(m);
+            return Err(Error::ContextPoisoned);
+        }
+        match self.context.enter() {
+            Ok(g) => combine(m.close(), g.finish()),
+            Err(e) => {
+                std::mem::forget(m);
+                Err(e)
+            }
+        }
+    }
+    fn release_batch(&self, b: GdnPrefillBatch<'ctx>) -> Result<()> {
+        if self.context.is_poisoned() {
+            std::mem::forget(b);
+            Err(Error::ContextPoisoned)
+        } else {
+            b.close()
+        }
     }
 }

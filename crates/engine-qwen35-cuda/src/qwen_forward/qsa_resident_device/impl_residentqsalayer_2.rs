@@ -1,14 +1,16 @@
 //! Moved out of the parent module by STRA-338: impl ResidentQsaLayer (2), impl ResidentQsaPublication, impl ResidentQsaSeal, impl ResidentQsaSelection, impl ResidentQsaRow.
 
 #[allow(unused_imports)]
+use super::impl_residentqsalayer::rehome;
 use super::*;
 
 impl<'ctx> ResidentQsaLayer<'ctx> {
     /// Bytes of the cells `first..first + tokens` of this layer as a prefix-cache span (host K/V pages and pooled index
     /// rows). `first` and `tokens` are multiples of four and lie below the layer's end.
     pub(in crate::qwen_forward) fn export_span(&self, first: usize, tokens: usize) -> Result<ParkedLayerSpan> {
-        // `tokens` is a multiple of four for a grid block; a request-end checkpoint ends anywhere: whole pages cover its cells, and only the
-        // complete 4-cell rows of the index image are copied (the checkpoint's tail carries the partial one)
+        // `tokens` is a multiple of four for a grid block; a request-end checkpoint ends anywhere: whole pages cover
+        // its cells, and only the complete 4-cell rows of the index image are copied (the checkpoint's tail carries
+        // the partial one)
         if first % 4 != 0 || tokens == 0 || first + tokens > self.current.next_position() as usize {
             return Err(Error::InvalidPosition);
         }
@@ -47,9 +49,7 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         if !std::ptr::eq(context, self.context) || !self.current.0.binding.matches(&binding.identity()) {
             return Err(Error::IdentityMismatch);
         }
-        let index_spans: Vec<(usize, &[u8])> =
-            spans.iter().filter(|s| !s.index.is_empty()).map(|s| (s.first_token / 4, &s.index[..])).collect();
-        let kv_spans: Vec<(usize, &[u8])> = spans.iter().map(|s| (s.first_token / 4, &s.kv[..])).collect();
+        let (index_spans, kv_spans) = span_views(spans);
         let index = {
             let _p = crate::qwen_forward::original_serve_profile::span("prefix.layer_index");
             self.index.import(ws, &index_spans, tail, end).map_err(device_error)
@@ -59,15 +59,7 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
             self.kv.import_pages(ws, &kv_spans, end).map_err(device_error)
         };
         let (index, kv) = (index?, kv?);
-        self.current = ResidentQsaPrior(Rc::new(Prior {
-            binding: self.current.0.binding.clone(),
-            owner: self.current.0.owner.clone(),
-            origin,
-            layer: self.current.layer(),
-            provider: self.current.0.provider.clone(),
-            index,
-            kv,
-        }));
+        self.current = rehome(&self.current.0, origin, (index, kv));
         Ok(self.current.clone())
     }
     /// One-way handoff into the native verifier.  It moves the same resident
@@ -182,13 +174,31 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
     }
     pub(in crate::qwen_forward) fn complete(
         self,
-        binding: &ModelBinding,
+        model: &ModelBinding,
         cache: &DenseWeightCache<'ctx>,
         session: &QwenSession<'ctx>,
         ws: &mut NativeBatchWorkspace<'ctx>,
         stage: &mut OriginalQsaResidentTransport<'ctx>,
         attention: &mut OriginalQsaResidentAttention<'ctx>,
     ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, ResidentQsaCompleted<'index, 'weights, 'ctx>)> {
+        let (ctx, out, kind) = self.check_inputs(model, cache, session)?;
+        let Self { binding, origin, context, layer, prior, provider, identities, selected, kv } = self;
+        let (block, index, appended) =
+            selected.complete(ws, kv, stage, &prior.0.kv, attention, out, kind).map_err(device_error)?;
+        origin.validate(session)?;
+        cache.validate(model)?;
+        cache.retained_context(model, ctx)?;
+        let done =
+            ResidentQsaCompleted { binding, origin, context, layer, prior, provider, identities, index, kv, appended };
+        Ok((block, done))
+    }
+    /// The guards before the device completes: origin, binding, context and weights lineage, and the `Out` matrix.
+    fn check_inputs<'c>(
+        &self,
+        binding: &ModelBinding,
+        cache: &'c DenseWeightCache<'ctx>,
+        session: &QwenSession<'ctx>,
+    ) -> Result<(&'ctx Context<'ctx>, &'c DeviceBuffer<'ctx>, QsaNativeKind)> {
         self.origin.validate(session)?;
         cache.validate(binding)?;
         let context = cache.retained_context(binding, session.mtp_context()?)?;
@@ -200,28 +210,7 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
             return Err(Error::IdentityMismatch);
         }
         let (out, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
-        let (block, index, appended) = self
-            .selected
-            .complete(ws, self.kv, stage, &self.prior.0.kv, attention, out, native(kind)?)
-            .map_err(device_error)?;
-        self.origin.validate(session)?;
-        cache.validate(binding)?;
-        cache.retained_context(binding, context)?;
-        Ok((
-            block,
-            ResidentQsaCompleted {
-                binding: self.binding,
-                origin: self.origin,
-                context: self.context,
-                layer: self.layer,
-                prior: self.prior,
-                provider: self.provider,
-                identities: self.identities,
-                index,
-                kv: self.kv,
-                appended,
-            },
-        ))
+        Ok((context, out, native(kind)?))
     }
 }
 impl ResidentQsaRow<'_, '_> {
@@ -231,4 +220,11 @@ impl ResidentQsaRow<'_, '_> {
     pub(in crate::qwen_forward) fn end(&self) -> usize {
         self.kv.next_position()
     }
+}
+
+type SpanViews<'a> = Vec<(usize, &'a [u8])>;
+/// The index and K/V byte views of parked spans, keyed by their first four-cell row.
+fn span_views<'a>(spans: &[&'a ParkedLayerSpan]) -> (SpanViews<'a>, SpanViews<'a>) {
+    let index = spans.iter().filter(|s| !s.index.is_empty()).map(|s| (s.first_token / 4, &s.index[..])).collect();
+    (index, spans.iter().map(|s| (s.first_token / 4, &s.kv[..])).collect())
 }

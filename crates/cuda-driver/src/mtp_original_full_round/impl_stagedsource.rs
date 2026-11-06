@@ -77,70 +77,14 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         rows: usize,
         policy: &OriginalMtpFullPolicy,
     ) -> Result<OriginalMtpDraftProgram<'ctx>> {
-        if rows == 0
-            || rows > self.inner.max_t
-            || scalar.max_t != self.inner.max_t
-            || policy.coupled_j.is_some_and(|j| j != 0)
-        {
-            return Err(Error::InvalidQwenShape);
-        }
+        self.check_round_rows(scalar, rows, policy)?;
         let (catchup, catchup_embed) = self.prefix_commands(scalar, ring, policy, rows, 0)?;
         let ra = 2 * self.inner.max_t - 1;
-        let (mut prefix, embedding) = self.prefix_commands(scalar, ring, policy, 1, ra)?;
-        // One reset before catch-up; later flags OR into the same full-stage safety
-        // owner until the final actual drain. Never erase an earlier numerical fault.
-        if !matches!(prefix.first(), Some(ScalarCommand::Kernel { asset: 0, index: 11, .. })) {
-            return Err(Error::InvalidQwenShape);
-        }
-        prefix.remove(0);
+        let (prefix, embedding) = self.round_prefix(scalar, ring, policy, ra)?;
         let mut program = self.program(scalar, ring, prefix, policy, embedding, ra)?;
         let coupled_stage = program.coupled_stage.take();
-        let mut before = Vec::new();
-        let mut after = Vec::new();
-        let o = &self.inner;
-        mapped_i32(&mut before, scalar.address(12, rows * 4)?, o.mapped_address(0, rows * 4)?, rows)?;
-        mapped_i32(&mut before, o.address(31)?, o.mapped_address(self.inner.max_t * 4 + 64, rows * 32)?, rows * 8)?;
-        mapped_i32(&mut before, o.address(32)?, o.mapped_address(self.inner.max_t * 36 + 128, rows * 192)?, rows * 48)?;
-        mapped_i32(&mut before, o.address(33)?, o.mapped_address(self.inner.max_t * 228 + 192, 8)?, 2)?;
-        let n4 = rows * 10240 / 4;
-        push(
-            &mut before,
-            10,
-            1,
-            [n4.div_ceil(256).min(64) as u32, 1, 1],
-            [256, 1, 1],
-            0,
-            vec![
-                F::U64(scalar.address(0, rows * 40960)?),
-                F::U64(o.mapped_address(o.mapped_window_offset(), rows * 40960)?),
-                F::I64(n4 as i64),
-            ],
-        )?;
-        // Selection and late full-step records execute AFTER real catch-up kernels.
-        mtp_select(
-            &mut after,
-            scalar.address(0, rows * 40960)?,
-            scalar.address(12, rows * 4)?,
-            o.address(33)?,
-            scalar.address(0, 40960)?,
-            scalar.address(12, 4)?,
-            0,
-            0,
-            0,
-            0,
-        )?;
-        mapped_i32(
-            &mut after,
-            o.address(31)? + (ra * 16) as u64,
-            o.mapped_address(self.inner.max_t * 4 + 64 + ra * 16, 16)?,
-            4,
-        )?;
-        mapped_i32(
-            &mut after,
-            o.address(32)? + (ra * 96) as u64,
-            o.mapped_address(self.inner.max_t * 36 + 128 + ra * 96, 96)?,
-            24,
-        )?;
+        let before = self.round_before(scalar, rows)?;
+        let after = self.round_after(scalar, rows, ra)?;
         let post = post_select(&program, 0)?;
         Ok(OriginalMtpDraftProgram {
             program,
@@ -155,13 +99,107 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             direct_window: None,
         })
     }
-    pub fn prepare_step(
+    fn check_round_rows(
+        &self,
+        scalar: &OriginalMtpScalarPrefill<'ctx>,
+        rows: usize,
+        policy: &OriginalMtpFullPolicy,
+    ) -> Result<()> {
+        if rows == 0
+            || rows > self.inner.max_t
+            || scalar.max_t != self.inner.max_t
+            || policy.coupled_j.is_some_and(|j| j != 0)
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+    /// The one-row prefix at row `ra` without its leading reset.
+    fn round_prefix(
         &self,
         scalar: &OriginalMtpScalarPrefill<'ctx>,
         ring: &MtpOriginalInt8<'ctx>,
+        policy: &OriginalMtpFullPolicy,
+        ra: usize,
+    ) -> Result<(Vec<ScalarCommand>, Option<OriginalMtpNativeGather<'ctx>>)> {
+        let (mut prefix, embedding) = self.prefix_commands(scalar, ring, policy, 1, ra)?;
+        // One reset before catch-up; later flags OR into the same full-stage safety
+        // owner until the final actual drain. Never erase an earlier numerical fault.
+        if !matches!(prefix.first(), Some(ScalarCommand::Kernel { asset: 0, index: 11, .. })) {
+            return Err(Error::InvalidQwenShape);
+        }
+        prefix.remove(0);
+        Ok((prefix, embedding))
+    }
+    /// Mapped-input copies that run before the capture: ids, records, indices and the residual window.
+    fn round_before(&self, scalar: &OriginalMtpScalarPrefill<'ctx>, rows: usize) -> Result<Vec<FullCommand>> {
+        let mut before = Vec::new();
+        let o = &self.inner;
+        mapped_i32(&mut before, scalar.address(12, rows * 4)?, o.mapped_address(0, rows * 4)?, rows)?;
+        self.push_round_tables(&mut before, rows)?;
+        let n4 = rows * 10240 / 4;
+        push(
+            &mut before,
+            10,
+            1,
+            [n4.div_ceil(256).min(64) as u32, 1, 1],
+            [256, 1, 1],
+            0,
+            vec![
+                F::U64(scalar.address(0, rows * 40960)?),
+                F::U64(o.mapped_address(o.mapped_window_offset(), rows * 40960)?),
+                F::I64(n4 as i64),
+            ],
+        )?;
+        Ok(before)
+    }
+    fn push_round_tables(&self, before: &mut Vec<FullCommand>, rows: usize) -> Result<()> {
+        let o = &self.inner;
+        mapped_i32(before, o.address(31)?, o.mapped_address(self.inner.max_t * 4 + 64, rows * 32)?, rows * 8)?;
+        mapped_i32(before, o.address(32)?, o.mapped_address(self.inner.max_t * 36 + 128, rows * 192)?, rows * 48)?;
+        mapped_i32(before, o.address(33)?, o.mapped_address(self.inner.max_t * 228 + 192, 8)?, 2)
+    }
+    /// Selection and late full-step records execute AFTER real catch-up kernels.
+    fn round_after(&self, scalar: &OriginalMtpScalarPrefill<'ctx>, rows: usize, ra: usize) -> Result<Vec<FullCommand>> {
+        let mut after = Vec::new();
+        let o = &self.inner;
+        mtp_select(
+            &mut after,
+            scalar.address(0, rows * 40960)?,
+            scalar.address(12, rows * 4)?,
+            o.address(33)?,
+            scalar.address(0, 40960)?,
+            scalar.address(12, 4)?,
+            0,
+            0,
+            0,
+            0,
+        )?;
+        self.push_row_records(&mut after, ra)?;
+        Ok(after)
+    }
+    /// The step-record and index-record copies of `row`.
+    fn push_row_records(&self, v: &mut Vec<FullCommand>, row: usize) -> Result<()> {
+        let o = &self.inner;
+        mapped_i32(
+            v,
+            o.address(31)? + (row * 16) as u64,
+            o.mapped_address(self.inner.max_t * 4 + 64 + row * 16, 16)?,
+            4,
+        )?;
+        mapped_i32(
+            v,
+            o.address(32)? + (row * 96) as u64,
+            o.mapped_address(self.inner.max_t * 36 + 128 + row * 96, 96)?,
+            24,
+        )
+    }
+    fn check_step_index(
+        &self,
+        scalar: &OriginalMtpScalarPrefill<'ctx>,
         j: usize,
         policy: &OriginalMtpFullPolicy,
-    ) -> Result<OriginalMtpDraftProgram<'ctx>> {
+    ) -> Result<()> {
         if j == 0
             || j >= self.inner.max_t - 1
             || scalar.max_t != self.inner.max_t
@@ -169,23 +207,21 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         {
             return Err(Error::InvalidQwenShape);
         }
+        Ok(())
+    }
+    pub fn prepare_step(
+        &self,
+        scalar: &OriginalMtpScalarPrefill<'ctx>,
+        ring: &MtpOriginalInt8<'ctx>,
+        j: usize,
+        policy: &OriginalMtpFullPolicy,
+    ) -> Result<OriginalMtpDraftProgram<'ctx>> {
+        self.check_step_index(scalar, j, policy)?;
         let row = self.inner.max_t + j - 1;
         let (prefix, embedding) = self.prefix_commands(scalar, ring, policy, 1, row)?;
         let program = self.program(scalar, ring, prefix, policy, embedding, row)?;
-        let o = &self.inner;
         let mut before = Vec::new();
-        mapped_i32(
-            &mut before,
-            o.address(31)? + (row * 16) as u64,
-            o.mapped_address(self.inner.max_t * 4 + 64 + row * 16, 16)?,
-            4,
-        )?;
-        mapped_i32(
-            &mut before,
-            o.address(32)? + (row * 96) as u64,
-            o.mapped_address(self.inner.max_t * 36 + 128 + row * 96, 96)?,
-            24,
-        )?;
+        self.push_row_records(&mut before, row)?;
         let post = post_select(&program, j)?;
         Ok(OriginalMtpDraftProgram {
             program,
@@ -217,24 +253,7 @@ pub(super) fn mtp_select(
     prob: u64,
     outp: u64,
 ) -> Result<()> {
-    push(
-        v,
-        12,
-        2,
-        [16, 1, 1],
-        [256, 1, 1],
-        0,
-        vec![
-            F::U64(r),
-            F::I64(10240),
-            F::U64(ids),
-            F::U64(row),
-            F::U64(rin),
-            F::U64(tok),
-            F::U64(out),
-            F::I32(j as i32),
-            F::U64(prob),
-            F::U64(outp),
-        ],
-    )
+    let head = [F::U64(r), F::I64(10240), F::U64(ids), F::U64(row), F::U64(rin)];
+    let tail = [F::U64(tok), F::U64(out), F::I32(j as i32), F::U64(prob), F::U64(outp)];
+    push(v, 12, 2, [16, 1, 1], [256, 1, 1], 0, head.into_iter().chain(tail).collect())
 }

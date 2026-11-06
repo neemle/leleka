@@ -6,6 +6,9 @@ use crate::original_expert_cache::OriginalCachePrefix;
 use crate::original_prefill_layout::{OriginalPrefillLayout, PrefillLayoutOptions, PrefillPhase};
 use crate::{Context, DeviceBuffer, Error, Result, ffi};
 
+mod ple_extent;
+use ple_extent::ple_extent;
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum OriginalPromptSpan {
     R,
@@ -97,8 +100,7 @@ impl<'ctx> Context<'ctx> {
             return Err(Error::BudgetExceeded);
         }
         let buffer = self.allocate(layout.borrowed_bytes)?;
-        let kv_owned =
-            if layout.separately_owned_bytes == 0 { None } else { Some(self.allocate(layout.separately_owned_bytes)?) };
+        let kv_owned = self.allocate_separately_owned(layout.separately_owned_bytes)?;
         Ok(OriginalPrefillArena {
             context: self,
             backing: Backing::Owned(buffer),
@@ -111,6 +113,22 @@ impl<'ctx> Context<'ctx> {
             cache_prefix: None,
         })
     }
+}
+
+impl<'ctx> Context<'ctx> {
+    /// The allocation of the bytes the arena owns beside its (possibly lent) backing, if any.
+    fn allocate_separately_owned(&'ctx self, bytes: usize) -> Result<Option<DeviceBuffer<'ctx>>> {
+        if bytes == 0 { Ok(None) } else { Ok(Some(self.allocate(bytes)?)) }
+    }
+}
+
+fn validate_tail_span(buffer: &DeviceBuffer<'_>, offset: usize, bytes: usize) -> Result<()> {
+    buffer
+        .handle
+        .ok_or(Error::ContextPoisoned)?
+        .checked_subspan(buffer.bytes, offset, bytes)?
+        .validate_projection_extent(bytes, 256)?;
+    Ok(())
 }
 
 impl<'loan, 'ctx> OriginalPrefillArena<'loan, 'ctx> {
@@ -131,16 +149,8 @@ impl<'loan, 'ctx> OriginalPrefillArena<'loan, 'ctx> {
         if layout.borrowed_bytes > bytes || layout.source_bytes_needed > bytes {
             return Err(Error::BudgetExceeded);
         }
-        buffer
-            .handle
-            .ok_or(Error::ContextPoisoned)?
-            .checked_subspan(buffer.bytes, offset, bytes)?
-            .validate_projection_extent(bytes, 256)?;
-        let kv_owned = if layout.separately_owned_bytes == 0 {
-            None
-        } else {
-            Some(context.allocate(layout.separately_owned_bytes)?)
-        };
+        validate_tail_span(buffer, offset, bytes)?;
+        let kv_owned = context.allocate_separately_owned(layout.separately_owned_bytes)?;
         Ok(Self {
             context,
             backing: Backing::Borrowed(buffer),
@@ -298,6 +308,11 @@ impl<'arena, 'loan, 'ctx> OriginalPromptRows<'arena, 'loan, 'ctx> {
         Ok(capacity)
     }
     pub(crate) fn ple_span(&self, role: OriginalPleSpan, rows: usize) -> Result<(ffi::BufferHandle, usize)> {
+        self.check_ple_request(role, rows)?;
+        let (offset, bytes) = ple_extent(role, rows, self.arena.layout.shared_region_offset)?;
+        self.ple_handle(offset, bytes)
+    }
+    fn check_ple_request(&self, role: OriginalPleSpan, rows: usize) -> Result<()> {
         if self.is_failed() {
             return Err(Error::ContextPoisoned);
         }
@@ -307,41 +322,25 @@ impl<'arena, 'loan, 'ctx> OriginalPromptRows<'arena, 'loan, 'ctx> {
         if matches!(role, OriginalPleSpan::PackedEmbeddingLow) && !self.arena.bf16x2 {
             return Err(Error::InvalidQwenShape);
         }
-        let shapes = [
-            (OriginalPleSpan::Key, 10240usize, 4usize),
-            (OriginalPleSpan::Qn, 10240, 4),
-            (OriginalPleSpan::Gated, 10240, 4),
-            (OriginalPleSpan::Value, 2560, 4),
-            (OriginalPleSpan::Gate, 4, 4),
-            (OriginalPleSpan::PackedEmbedding, 2560, 2),
-            (OriginalPleSpan::PackedEmbeddingLow, 2560, 2),
-        ];
-        let mut offset = self.arena.layout.shared_region_offset;
-        for (candidate, columns, width) in shapes {
-            let bytes = rows.checked_mul(columns).and_then(|n| n.checked_mul(width)).ok_or(Error::InvalidSize)?;
-            if std::mem::discriminant(&candidate) == std::mem::discriminant(&role) {
-                let end = offset.checked_add(bytes).ok_or(Error::InvalidSize)?;
-                let limit = self
-                    .arena
-                    .layout
-                    .shared_region_offset
-                    .checked_add(self.arena.layout.shared_region_bytes)
-                    .ok_or(Error::InvalidSize)?;
-                if end > limit {
-                    return Err(Error::BudgetExceeded);
-                }
-                let b = self.arena.backing.buffer();
-                let offset = self.arena.offset.checked_add(offset).ok_or(Error::InvalidSize)?;
-                let handle = b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.bytes, offset, bytes)?;
-                handle.validate_projection_extent(bytes, 256)?;
-                return Ok((handle, bytes));
-            }
-            // Original local carve_f adds only255, unlike global Alloc::take.
-            offset = offset
-                .checked_add(bytes.checked_add(255).ok_or(Error::InvalidSize)? & !255)
-                .ok_or(Error::InvalidSize)?;
+        Ok(())
+    }
+    /// The `bytes` at region-relative `offset`, inside the shared region and the backing buffer.
+    fn ple_handle(&self, offset: usize, bytes: usize) -> Result<(ffi::BufferHandle, usize)> {
+        let end = offset.checked_add(bytes).ok_or(Error::InvalidSize)?;
+        let limit = self
+            .arena
+            .layout
+            .shared_region_offset
+            .checked_add(self.arena.layout.shared_region_bytes)
+            .ok_or(Error::InvalidSize)?;
+        if end > limit {
+            return Err(Error::BudgetExceeded);
         }
-        Err(Error::InvalidQwenShape)
+        let b = self.arena.backing.buffer();
+        let offset = self.arena.offset.checked_add(offset).ok_or(Error::InvalidSize)?;
+        let handle = b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.bytes, offset, bytes)?;
+        handle.validate_projection_extent(bytes, 256)?;
+        Ok((handle, bytes))
     }
     pub(crate) fn span(&self, phase: PrefillPhase, name: &str) -> Result<(ffi::BufferHandle, usize)> {
         if self.arena.failed || self.arena.context.is_poisoned() {

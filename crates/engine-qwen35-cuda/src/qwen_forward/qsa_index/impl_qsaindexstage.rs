@@ -48,117 +48,39 @@ impl QsaIndexStage {
         prior: &QsaPrior,
         txn: &mut QwenStepTxn,
         cache: Option<&DenseWeightCache<'_>>,
-        mut columns: Option<&mut [super::super::q6_attention_columns::ProjectionRow<'_, '_>]>,
+        columns: Option<&mut [super::super::q6_attention_columns::ProjectionRow<'_, '_>]>,
     ) -> Result<QsaPrepared> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope =
             crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Qsa);
-        txn.validate_binding(&binding.identity())?;
-        txn.validate_input(input.identity().token(), pos)?;
-        input.identity().validate(txn.token(), txn.position(), layer)?;
-        input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
-        txn.validate_qsa_prior(prior, layer)?;
-        let p = u32::try_from(pos.get()).map_err(|_| Error::InvalidPosition)?;
-        if p as usize >= context() {
-            return Err(Error::InvalidPosition);
-        }
-        validate_values(input.mixed(), 2560)?;
+        let p = Self::admit(binding, layer, input, pos, prior, txn)?;
         let context = txn.cuda_context()?;
         admit_budget(context)?;
-        let resident = cache.map(|c| c.qsa(binding, layer.get())).transpose()?;
-        let weights = if let Some(r) = resident {
-            r.weights.clone()
-        } else {
-            std::rc::Rc::new(binding.qsa_weights(layer.get()).map_err(binding_error)?)
-        };
-        if !weights.matches(&binding.identity(), layer.get()) {
-            return Err(Error::IdentityMismatch);
-        }
-        let norms = cache.zip(resident).map(|(c, r)| c.qsa_norms(r)).transpose()?;
-        let input_lease = cache.map(|c| c.qsa_input(binding, layer.get(), context, input.mixed())).transpose()?;
-        let raw = project_input(
-            context,
-            binding,
-            &weights,
-            QsaMatrixRole::IndexK,
-            input.mixed(),
-            cache,
-            input_lease.as_ref(),
-        )?;
-        let k = project_input_columns(
-            context,
-            binding,
-            &weights,
-            QsaMatrixRole::K,
-            input,
-            txn,
-            cache,
-            input_lease.as_ref(),
-            columns.as_deref_mut(),
-        )?;
-        let v = project_input_columns(
-            context,
-            binding,
-            &weights,
-            QsaMatrixRole::V,
-            input,
-            txn,
-            cache,
-            input_lease.as_ref(),
-            columns.as_deref_mut(),
-        )?;
-        let k = norm(context, &k, weights.k_norm(), Norm::K, norms.map(|v| v[1]))?;
-        let k = rope(context, &k, p, Norm::K)?;
-        let (kh, vh) = pack(context, &k, &v)?;
-        let index = append(context, &raw, weights.index_k_norm(), &prior.raw_prior()?, p, norms.map(|v| v[3]))?;
-        let pending = QsaPending::new(prior, input.identity(), &kh, &vh, &index)?;
+        let (weights, norms) = Self::layer_weights(binding, layer, cache)?;
+        let prep = QsaPrep { binding, layer, input, prior, context, pos, p, weights, norms };
+        Self::prepare_host_rows(prep, txn, cache, columns)
+    }
+    /// The projections of the host rows (or of the certified private columns), in the original order.
+    fn prepare_host_rows(
+        prep: QsaPrep<'_, '_, '_>,
+        txn: &QwenStepTxn<'_, '_>,
+        cache: Option<&DenseWeightCache<'_>>,
+        mut columns: Option<&mut [super::super::q6_attention_columns::ProjectionRow<'_, '_>]>,
+    ) -> Result<QsaPrepared> {
+        let lease = cache.map(|c| c.qsa_input(prep.binding, prep.layer.get(), prep.context, prep.input.mixed()));
+        let input_lease = lease.transpose()?;
+        let source = input_lease.as_ref();
+        let raw = prep.project(QsaMatrixRole::IndexK, cache, source)?;
+        let k = prep.project_column(QsaMatrixRole::K, txn, cache, source, columns.as_deref_mut())?;
+        let v = prep.project_column(QsaMatrixRole::V, txn, cache, source, columns.as_deref_mut())?;
+        let pending = prep.key_stage(&raw, &k, &v)?;
         let candidate = pending.next.clone();
-        let full = project_input_columns(
-            context,
-            binding,
-            &weights,
-            QsaMatrixRole::Q,
-            input,
-            txn,
-            cache,
-            input_lease.as_ref(),
-            columns,
-        )?;
-        let (q, gate) = split(context, &full)?;
-        let q = norm(context, &q, weights.q_norm(), Norm::Q, norms.map(|v| v[0]))?;
-        let q = rope(context, &q, p, Norm::Q)?;
-        let iq = project_input(
-            context,
-            binding,
-            &weights,
-            QsaMatrixRole::IndexQ,
-            input.mixed(),
-            cache,
-            input_lease.as_ref(),
-        )?;
-        let iq = norm(context, &iq, weights.index_q_norm(), Norm::Index, norms.map(|v| v[2]))?;
-        let iq = rope(context, &iq, p, Norm::Index)?;
-        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let cache = if combined_qsa_observer::bypass() { None } else { cache };
-        let ids = if let Some(cache) = cache {
-            cache.qsa_select(binding, context, &candidate, &iq, p)?
-        } else {
-            select(context, &candidate.score_keys()?, &candidate.0.dead, &iq, p)?
-        };
-        validate_ids(&ids, pos.get() + 1)?;
-        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        combined_qsa_observer::selected(cache.is_some());
+        let full = prep.project_column(QsaMatrixRole::Q, txn, cache, source, columns)?;
+        let (q, gate) = prep.query_stage(&full)?;
+        let iq = prep.index_query(&prep.project(QsaMatrixRole::IndexQ, cache, source)?)?;
+        let ids = prep.select_ids(cache, &candidate, &iq)?;
         drop(input_lease);
-        Ok(QsaPrepared {
-            binding: binding.identity(),
-            identity: input.identity(),
-            q,
-            gate,
-            ids,
-            candidate,
-            weights,
-            pending: Some(pending),
-        })
+        Ok(prep.prepared(q, gate, ids, candidate, pending))
     }
     #[allow(clippy::too_many_arguments)] // Closed native prompt product; old prepare_impl remains exact.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -176,7 +98,43 @@ impl QsaIndexStage {
         let _owner_wall_scope =
             crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Qsa);
         native.validate_fresh(binding, cache, txn, layer, input)?;
-        let cache = Some(cache);
+        let p = Self::admit(binding, layer, input, pos, prior, txn)?;
+        let context = txn.cuda_context()?;
+        admit_budget(context)?;
+        let (weights, norms) = Self::layer_weights(binding, layer, Some(cache))?;
+        let prep = QsaPrep { binding, layer, input, prior, context, pos, p, weights, norms };
+        Self::prepare_native_rows(prep, txn, cache, native)
+    }
+    /// The projections come out of the native prompt row, in the original order.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn prepare_native_rows(
+        prep: QsaPrep<'_, '_, '_>,
+        txn: &QwenStepTxn<'_, '_>,
+        cache: &DenseWeightCache<'_>,
+        native: &mut super::super::qsa_prefill_batch::NativeProjectionRow<'_, '_>,
+    ) -> Result<QsaPrepared> {
+        let (binding, layer, input) = (prep.binding, prep.layer, prep.input);
+        let mut take = |role| native.take(binding, cache, txn, layer, input, role);
+        let raw = take(QsaMatrixRole::IndexK)?;
+        let k = take(QsaMatrixRole::K)?;
+        let v = take(QsaMatrixRole::V)?;
+        let pending = prep.key_stage(&raw, &k, &v)?;
+        let candidate = pending.next.clone();
+        let full = take(QsaMatrixRole::Q)?;
+        let (q, gate) = prep.query_stage(&full)?;
+        let iq = prep.index_query(&take(QsaMatrixRole::IndexQ)?)?;
+        let ids = prep.select_ids(Some(cache), &candidate, &iq)?;
+        Ok(prep.prepared(q, gate, ids, candidate, pending))
+    }
+    /// The step, the residual and the prior describe the same attention layer at `pos`; returns the position as u32.
+    fn admit(
+        binding: &ModelBinding,
+        layer: LayerId,
+        input: &ResidualReady,
+        pos: Position,
+        prior: &QsaPrior,
+        txn: &mut QwenStepTxn,
+    ) -> Result<u32> {
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(input.identity().token(), pos)?;
         input.identity().validate(txn.token(), txn.position(), layer)?;
@@ -187,8 +145,14 @@ impl QsaIndexStage {
             return Err(Error::InvalidPosition);
         }
         validate_values(input.mixed(), 2560)?;
-        let context = txn.cuda_context()?;
-        admit_budget(context)?;
+        Ok(p)
+    }
+    /// The layer's QSA weights (the cache's resident ones when there is a cache) and their resident norms.
+    fn layer_weights<'n, 'x>(
+        binding: &ModelBinding,
+        layer: LayerId,
+        cache: Option<&'n DenseWeightCache<'x>>,
+    ) -> Result<(Rc<QsaWeights>, Option<[&'n DeviceBuffer<'x>; 4]>)> {
         let resident = cache.map(|c| c.qsa(binding, layer.get())).transpose()?;
         let weights = if let Some(r) = resident {
             r.weights.clone()
@@ -199,44 +163,92 @@ impl QsaIndexStage {
             return Err(Error::IdentityMismatch);
         }
         let norms = cache.zip(resident).map(|(c, r)| c.qsa_norms(r)).transpose()?;
-        let raw =
-            native.take(binding, cache.ok_or(Error::IdentityMismatch)?, txn, layer, input, QsaMatrixRole::IndexK)?;
-        let k = native.take(binding, cache.ok_or(Error::IdentityMismatch)?, txn, layer, input, QsaMatrixRole::K)?;
-        let v = native.take(binding, cache.ok_or(Error::IdentityMismatch)?, txn, layer, input, QsaMatrixRole::V)?;
-        let k = norm(context, &k, weights.k_norm(), Norm::K, norms.map(|v| v[1]))?;
+        Ok((weights, norms))
+    }
+}
+
+/// What the host-row and the native-row prepare paths share once their step is admitted.
+struct QsaPrep<'a, 'd, 'x> {
+    binding: &'a ModelBinding,
+    layer: LayerId,
+    input: &'a ResidualReady,
+    prior: &'a QsaPrior,
+    context: &'a Context<'d>,
+    pos: Position,
+    p: u32,
+    weights: Rc<QsaWeights>,
+    norms: Option<[&'a DeviceBuffer<'x>; 4]>,
+}
+impl QsaPrep<'_, '_, '_> {
+    fn project(
+        &self,
+        role: QsaMatrixRole,
+        cache: Option<&DenseWeightCache<'_>>,
+        source: Option<&QsaInputLease<'_, '_, '_>>,
+    ) -> Result<Box<[f32]>> {
+        project_input(self.context, self.binding, &self.weights, role, self.input.mixed(), cache, source)
+    }
+    fn project_column(
+        &self,
+        role: QsaMatrixRole,
+        txn: &QwenStepTxn<'_, '_>,
+        cache: Option<&DenseWeightCache<'_>>,
+        source: Option<&QsaInputLease<'_, '_, '_>>,
+        columns: Option<&mut [super::super::q6_attention_columns::ProjectionRow<'_, '_>]>,
+    ) -> Result<Box<[f32]>> {
+        let (context, weights, input) = (self.context, &self.weights, self.input);
+        project_input_columns(context, self.binding, weights, role, input, txn, cache, source, columns)
+    }
+    /// The key and value rows of the step packed into the next prior: the pending append of the layer's cache.
+    fn key_stage(&self, raw: &[f32], k: &[f32], v: &[f32]) -> Result<QsaPending> {
+        let (context, weights, p, norms) = (self.context, &self.weights, self.p, self.norms);
+        let k = norm(context, k, weights.k_norm(), Norm::K, norms.map(|v| v[1]))?;
         let k = rope(context, &k, p, Norm::K)?;
-        let (kh, vh) = pack(context, &k, &v)?;
-        let index = append(context, &raw, weights.index_k_norm(), &prior.raw_prior()?, p, norms.map(|v| v[3]))?;
-        let pending = QsaPending::new(prior, input.identity(), &kh, &vh, &index)?;
-        let candidate = pending.next.clone();
-        let full = native.take(binding, cache.ok_or(Error::IdentityMismatch)?, txn, layer, input, QsaMatrixRole::Q)?;
-        let (q, gate) = split(context, &full)?;
-        let q = norm(context, &q, weights.q_norm(), Norm::Q, norms.map(|v| v[0]))?;
-        let q = rope(context, &q, p, Norm::Q)?;
-        let iq =
-            native.take(binding, cache.ok_or(Error::IdentityMismatch)?, txn, layer, input, QsaMatrixRole::IndexQ)?;
-        let iq = norm(context, &iq, weights.index_q_norm(), Norm::Index, norms.map(|v| v[2]))?;
-        let iq = rope(context, &iq, p, Norm::Index)?;
+        let (kh, vh) = pack(context, &k, v)?;
+        let index = append(context, raw, weights.index_k_norm(), &self.prior.raw_prior()?, p, norms.map(|v| v[3]))?;
+        QsaPending::new(self.prior, self.input.identity(), &kh, &vh, &index)
+    }
+    /// The query and the gate out of the full Q projection.
+    fn query_stage(&self, full: &[f32]) -> Result<QGate> {
+        let (q, gate) = split(self.context, full)?;
+        let q = norm(self.context, &q, self.weights.q_norm(), Norm::Q, self.norms.map(|v| v[0]))?;
+        Ok((rope(self.context, &q, self.p, Norm::Q)?, gate))
+    }
+    fn index_query(&self, iq: &[f32]) -> Result<Box<[f32]>> {
+        let iq = norm(self.context, iq, self.weights.index_q_norm(), Norm::Index, self.norms.map(|v| v[2]))?;
+        rope(self.context, &iq, self.p, Norm::Index)
+    }
+    /// The selected blocks: by the cache's resident keys when there is one, else by the candidate's own keys.
+    fn select_ids(&self, cache: Option<&DenseWeightCache<'_>>, candidate: &QsaPrior, iq: &[f32]) -> Result<Box<[i32]>> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let cache = if combined_qsa_observer::bypass() { None } else { cache };
         let ids = if let Some(cache) = cache {
-            cache.qsa_select(binding, context, &candidate, &iq, p)?
+            cache.qsa_select(self.binding, self.context, candidate, iq, self.p)?
         } else {
-            select(context, &candidate.score_keys()?, &candidate.0.dead, &iq, p)?
+            select(self.context, &candidate.score_keys()?, &candidate.0.dead, iq, self.p)?
         };
-        validate_ids(&ids, pos.get() + 1)?;
+        validate_ids(&ids, self.pos.get() + 1)?;
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         combined_qsa_observer::selected(cache.is_some());
-
-        Ok(QsaPrepared {
-            binding: binding.identity(),
-            identity: input.identity(),
+        Ok(ids)
+    }
+    fn prepared(
+        self,
+        q: Box<[f32]>,
+        gate: Box<[f32]>,
+        ids: Box<[i32]>,
+        candidate: QsaPrior,
+        pending: QsaPending,
+    ) -> QsaPrepared {
+        QsaPrepared {
+            binding: self.binding.identity(),
+            identity: self.input.identity(),
             q,
             gate,
             ids,
             candidate,
-            weights,
+            weights: self.weights,
             pending: Some(pending),
-        })
+        }
     }
 }

@@ -1,6 +1,7 @@
 //! Moved out of the parent module by STRA-338: impl ResidentQsaCompleted.
 
 #[allow(unused_imports)]
+use super::impl_residentqsalayer::mint;
 use super::*;
 
 impl<'index, 'weights, 'ctx> ResidentQsaCompleted<'index, 'weights, 'ctx> {
@@ -89,15 +90,8 @@ impl<'index, 'weights, 'ctx> ResidentQsaCompleted<'index, 'weights, 'ctx> {
         cache.validate(binding)?;
         cache.retained_context(binding, self.context)?;
         self.origin.validate_projection_branch(session)?;
-        let next = ResidentQsaPrior(Rc::new(Prior {
-            binding: self.binding,
-            owner: self.prior.0.owner.clone(),
-            origin: self.origin,
-            layer: self.layer,
-            provider: self.provider,
-            index,
-            kv,
-        }));
+        let next =
+            mint(self.binding, self.prior.0.owner.clone(), self.origin, (self.layer, self.provider), (index, kv));
         Ok(ResidentQsaSeal { context: self.context, previous: self.prior, next, accepted })
     }
     pub(in crate::qwen_forward) fn abort(

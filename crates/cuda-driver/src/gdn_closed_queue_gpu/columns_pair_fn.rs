@@ -17,6 +17,16 @@ pub(super) fn columns_pair(
     poison_other: bool,
     report: &mut Report,
 ) -> Result<()> {
+    let image = poisoned_image(salt, tokens, used, poison_used, poison_other);
+    let mut old = Row::new(context, salt, Poison::default())?;
+    let actual = Row::new(context, salt, Poison::default())?;
+    let columns = upload(context, &image)?;
+    let operation = compare_columns(context, queue, (&mut old, &actual), (&columns, used), poison_used, report);
+    combine(combine(combine(operation, old.release()), actual.release()), columns.release())
+}
+
+/// The batched host image with a non-finite word in the used row and/or in another row.
+fn poisoned_image(salt: usize, tokens: usize, used: usize, poison_used: bool, poison_other: bool) -> Vec<f32> {
     let nan = f32::from_bits(0x7fc0_0001);
     let mut image = column_image(salt, tokens, used);
     if poison_used {
@@ -26,33 +36,45 @@ pub(super) fn columns_pair(
         let other = (used + 1) % tokens;
         image[other * CHANNELS + 3] = nan;
     }
-    let mut old = Row::new(context, salt, Poison::default())?;
-    let actual = Row::new(context, salt, Poison::default())?;
-    let columns = upload(context, &image)?;
-    let operation = (|| {
-        scalar(context, &mut old)?;
-        let expected = old.products()?;
-        let completion = queued_columns(queue, &actual, &columns, used)?;
-        report.guards += 1;
-        if poison_used {
-            if completion.numerical_refusal() == Some(GdnQueueStage::Qkv) {
-                report.refusals += 1;
-            } else {
-                report.differences += 1;
-            }
-            return Ok(());
-        }
-        let history =
-            completion.into_next_history().map_err(|_| Error::InvalidDriverValue("unexpected GDN column refusal"))?;
-        let found = actual.products()?;
-        compare(&expected, &found, report);
-        if bytes(&history) != found[0] {
-            report.differences += 1;
-        }
-        report.rows += 1;
-        Ok(())
-    })();
-    combine(combine(combine(operation, old.release()), actual.release()), columns.release())
+    image
+}
+
+/// The original sequence over `rows.0`, then the queued program over `rows.1` with `columns` (buffer, row index).
+fn compare_columns(
+    context: &Context<'_>,
+    queue: &mut GdnRowQueue<'_>,
+    rows: (&mut Row<'_>, &Row<'_>),
+    columns: (&DeviceBuffer<'_>, usize),
+    poison_used: bool,
+    report: &mut Report,
+) -> Result<()> {
+    let (old, actual) = rows;
+    scalar(context, old)?;
+    let expected = old.products()?;
+    let completion = queued_columns(queue, actual, columns.0, columns.1)?;
+    report.guards += 1;
+    if poison_used {
+        note_qkv_refusal(&completion, report);
+        return Ok(());
+    }
+    let history =
+        completion.into_next_history().map_err(|_| Error::InvalidDriverValue("unexpected GDN column refusal"))?;
+    let found = actual.products()?;
+    compare(&expected, &found, report);
+    if bytes(&history) != found[0] {
+        report.differences += 1;
+    }
+    report.rows += 1;
+    Ok(())
+}
+
+/// A poisoned used row must refuse at the first stage (the QKV scan).
+fn note_qkv_refusal(completion: &GdnRowCompletion, report: &mut Report) {
+    if completion.numerical_refusal() == Some(GdnQueueStage::Qkv) {
+        report.refusals += 1;
+    } else {
+        report.differences += 1;
+    }
 }
 
 pub(super) fn compare(old: &[Vec<u8>], actual: &[Vec<u8>], report: &mut Report) {

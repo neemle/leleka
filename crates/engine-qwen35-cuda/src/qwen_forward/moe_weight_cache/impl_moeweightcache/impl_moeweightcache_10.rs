@@ -3,96 +3,65 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// A shared owner closes only when this cache holds its last reference; any other holder counts as a failed close.
+fn close_shared<T>(owner: Rc<T>, close: impl FnOnce(T) -> bool) -> bool {
+    match Rc::try_unwrap(owner) {
+        Ok(owner) => close(owner),
+        Err(owner) => {
+            drop(owner);
+            true
+        }
+    }
+}
+
 impl<'ctx> MoeWeightCache<'ctx> {
-    pub(crate) fn close(mut self) -> Result<()> {
-        let mut failed = self.failed.get();
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn close_original_owners(&mut self) -> bool {
+        let mut failed = false;
         if let Some(owner) = self.original_copy_schedule.take() {
             failed |= owner.close().is_err();
         }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(owner) = self.original_prompt_device.take() {
             failed |= owner.close().is_err();
         }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        {
-            self.original_finite_experts = [0; 48 * 512 / 64];
-            self.original_span_cache = (0, Vec::new());
-        }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        self.original_finite_experts = [0; 48 * 512 / 64];
+        self.original_span_cache = (0, Vec::new());
         if let Some(bank) = self.original_expert_bank.take() {
-            failed |= match Rc::try_unwrap(bank) {
-                Ok(bank) => bank.close().is_err(),
-                Err(bank) => {
-                    drop(bank);
-                    true
-                }
-            };
+            failed |= close_shared(bank, |bank| bank.close().is_err());
         }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(owner) = self.ephemeral_routed.take() {
-            failed |= match Rc::try_unwrap(owner) {
-                Ok(owner) => owner.into_inner().close().is_err(),
-                Err(owner) => {
-                    drop(owner);
-                    true
-                }
-            };
+            failed |= close_shared(owner, |owner| owner.into_inner().close().is_err());
         }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(owner) = self.routed_outputs.take() {
-            failed |= match Rc::try_unwrap(owner) {
-                Ok(owner) => owner.close().is_err(),
-                Err(owner) => {
-                    drop(owner);
-                    true
-                }
-            };
+            failed |= close_shared(owner, |owner| owner.close().is_err());
         }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(adaptive) = self.adaptive.take() {
             failed |= adaptive.close().is_err();
         }
+        failed
+    }
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+    fn close_original_owners(&mut self) -> bool {
+        false
+    }
+    fn close_shared_owners(&mut self) -> bool {
+        let mut failed = false;
         if let Some(owner) = self.mtp_input_workspace.take() {
-            failed |= match Rc::try_unwrap(owner) {
-                Ok(owner) => owner.close().is_err(),
-                Err(owner) => {
-                    drop(owner);
-                    true
-                }
-            };
+            failed |= close_shared(owner, |owner| owner.close().is_err());
         }
         if let Some(owner) = self.routed_resident.take() {
-            failed |= match Rc::try_unwrap(owner) {
-                Ok(owner) => owner.close().is_err(),
-                Err(owner) => {
-                    drop(owner);
-                    true
-                }
-            };
+            failed |= close_shared(owner, |owner| owner.close().is_err());
         }
         if let Some(owner) = self.routed_workspace.take() {
-            failed |= match Rc::try_unwrap(owner) {
-                Ok(owner) => owner.close().is_err(),
-                Err(owner) => {
-                    drop(owner);
-                    true
-                }
-            };
+            failed |= close_shared(owner, |owner| owner.close().is_err());
         }
         if let Some(owner) = self.routed_finite.take() {
-            failed |= match Rc::try_unwrap(owner) {
-                Ok(owner) => owner.close().is_err(),
-                Err(owner) => {
-                    drop(owner);
-                    true
-                }
-            };
+            failed |= close_shared(owner, |owner| owner.close().is_err());
         }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if let Some(owner) = self.native_prefill.take() {
-            failed |= owner.into_inner().close().is_err();
-        }
+        failed
+    }
+    fn close_workspaces(&mut self) -> bool {
+        let mut failed = false;
         if let Some(workspace) = self.target_shared.take() {
             failed |= workspace.close().is_err();
         }
@@ -105,8 +74,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if let Some(workspace) = self.mmq_workspace.take() {
             failed |= workspace.close().is_err();
         }
-        // No more lookup/publication is possible during consuming teardown.
-        // Drop metadata before draining every actual weight owner.
+        failed
+    }
+    /// No more lookup/publication is possible during consuming teardown.
+    /// Drop metadata before draining every actual weight owner.
+    fn drain_weights(&mut self) -> bool {
+        let mut failed = false;
         drop(self.lru.take());
         for (_, entry) in self.main.drain() {
             failed |= entry.weight.close().is_err();
@@ -123,6 +96,18 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 failed |= bank.release().is_err();
             }
         }
+        failed
+    }
+    pub(crate) fn close(mut self) -> Result<()> {
+        let mut failed = self.failed.get();
+        failed |= self.close_original_owners();
+        failed |= self.close_shared_owners();
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        if let Some(owner) = self.native_prefill.take() {
+            failed |= owner.into_inner().close().is_err();
+        }
+        failed |= self.close_workspaces();
+        failed |= self.drain_weights();
         if failed { Err(Error::CudaExecution) } else { Ok(()) }
     }
 }

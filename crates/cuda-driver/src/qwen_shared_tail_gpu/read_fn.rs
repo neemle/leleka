@@ -68,27 +68,31 @@ pub(super) fn gu_payload(kind: SharedGuKind, role: usize) -> Vec<u8> {
         for (j, item) in b.iter_mut().enumerate() {
             *item = ((n * 13 + j * 29 + role * 47) % 256) as u8;
         }
-        let put = |b: &mut [u8], offset: usize, value: u16| {
-            b[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
-        };
-        match kind {
-            SharedGuKind::Q4K | SharedGuKind::Q5K => {
-                put(b, 0, 0x1000);
-                put(b, 2, 0x0800);
-                for item in &mut b[4..16] {
-                    *item &= 0x1f;
-                }
-            }
-            SharedGuKind::Q6K => {
-                for (j, item) in b[192..208].iter_mut().enumerate() {
-                    *item = if j % 2 == 0 { 3 } else { (-2i8) as u8 };
-                }
-                put(b, 208, 0x1000);
-            }
-            SharedGuKind::Iq4Xs => put(b, 0, 0x1000),
-        }
+        finite_scales(kind, b);
     }
     bytes
+}
+/// Make the scale fields of one block finite FP16.
+fn finite_scales(kind: SharedGuKind, b: &mut [u8]) {
+    let put = |b: &mut [u8], offset: usize, value: u16| {
+        b[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+    };
+    match kind {
+        SharedGuKind::Q4K | SharedGuKind::Q5K => {
+            put(b, 0, 0x1000);
+            put(b, 2, 0x0800);
+            for item in &mut b[4..16] {
+                *item &= 0x1f;
+            }
+        }
+        SharedGuKind::Q6K => {
+            for (j, item) in b[192..208].iter_mut().enumerate() {
+                *item = if j % 2 == 0 { 3 } else { (-2i8) as u8 };
+            }
+            put(b, 208, 0x1000);
+        }
+        SharedGuKind::Iq4Xs => put(b, 0, 0x1000),
+    }
 }
 pub(super) fn down_payload(kind: SharedDownKind) -> Vec<u8> {
     let block = match kind {

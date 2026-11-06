@@ -84,20 +84,7 @@ fn copy_entries<T>(entries: &[Rc<T>]) -> Result<Vec<Rc<T>>> {
 fn edit<T>(node: Option<&Rc<Node<T>>>, level: usize, index: usize, value: Rc<T>) -> Result<Rc<Node<T>>> {
     let slot = (index >> (6 * level)) & (RADIX - 1);
     if level == 0 {
-        let values = match node.map(Rc::as_ref) {
-            Some(Node::Leaf(values)) => values.as_slice(),
-            None => &[],
-            _ => return Err(Error::InvalidDimension),
-        };
-        let mut next = copy_entries(values)?;
-        if slot < next.len() {
-            next[slot] = value
-        } else if slot == next.len() {
-            next.push(value)
-        } else {
-            return Err(Error::InvalidDimension);
-        }
-        return Ok(Rc::new(Node::Leaf(next)));
+        return edit_leaf(node, slot, value);
     }
     let children = match node.map(Rc::as_ref) {
         Some(Node::Branch(children)) => children.as_slice(),
@@ -115,6 +102,22 @@ fn edit<T>(node: Option<&Rc<Node<T>>>, level: usize, index: usize, value: Rc<T>)
         next.push(child)
     }
     Ok(Rc::new(Node::Branch(next)))
+}
+fn edit_leaf<T>(node: Option<&Rc<Node<T>>>, slot: usize, value: Rc<T>) -> Result<Rc<Node<T>>> {
+    let values = match node.map(Rc::as_ref) {
+        Some(Node::Leaf(values)) => values.as_slice(),
+        None => &[],
+        _ => return Err(Error::InvalidDimension),
+    };
+    let mut next = copy_entries(values)?;
+    if slot < next.len() {
+        next[slot] = value
+    } else if slot == next.len() {
+        next.push(value)
+    } else {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(Rc::new(Node::Leaf(next)))
 }
 pub(super) struct DirectoryIter<'a, T> {
     directory: &'a Directory<T>,

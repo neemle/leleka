@@ -1,6 +1,7 @@
 //! Genuine current prompt QSA over one affine physical arena. Canonical INT8
 //! snapshots/index prefixes are the actual completed driver products; no host
 //! residual or query/selection certificate is fabricated.
+use super::super::dense_weight_cache::QsaResident;
 use super::super::session::{TargetStepOrigin, chunk::QwenChunkTxn};
 use super::*;
 use leleka_cuda_driver::{
@@ -52,26 +53,12 @@ pub(in crate::qwen_forward) struct PromptDeviceQsaState<'ctx> {
     index: QsaPromptIndexState,
     kv: CompletedQsaKvAppend,
 }
-#[allow(clippy::too_many_arguments)]
-pub(in crate::qwen_forward) fn prepare_prompt_device<'lease, 'arena, 'loan, 'ctx>(
-    binding: &ModelBinding,
-    cache: &DenseWeightCache<'ctx>,
+fn prompt_identities(
     chunk: &QwenChunkTxn<'_, '_>,
-    layer: LayerId,
     prior: &QsaPrior,
-    producer: &'lease mut OriginalQsaPromptDevice<'ctx>,
-    read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
-    workspace: &mut NativeBatchWorkspace<'ctx>,
-) -> Result<PromptDeviceQsaSelection<'lease, 'arena, 'loan, 'ctx>> {
-    let context = cache.retained_context(binding, chunk.context()?)?;
-    cache.validate(binding)?;
-    chunk.validate_prompt_qsa_prior(layer, prior)?;
-    let t = read.rows();
-    if t == 0 || t != chunk.micro_len()? || !read.context_matches(context) {
-        return Err(Error::IdentityMismatch);
-    }
-    let entry = cache.qsa(binding, layer.get())?;
-    let origin = chunk.original_session()?.target_origin()?;
+    layer: LayerId,
+    t: usize,
+) -> Result<Vec<TokenLayer>> {
     let mut identities = Vec::new();
     identities.try_reserve_exact(t).map_err(|_| Error::InputAllocation)?;
     let first = prior.next_position();
@@ -83,6 +70,9 @@ pub(in crate::qwen_forward) fn prepare_prompt_device<'lease, 'arena, 'loan, 'ctx
         }
         identities.push(TokenLayer::new(token, pos, layer));
     }
+    Ok(identities)
+}
+fn check_prompt_shapes(entry: &QsaResident) -> Result<()> {
     for (role, n, k) in [
         (QsaMatrixRole::K, 512, 2560),
         (QsaMatrixRole::V, 512, 2560),
@@ -95,6 +85,14 @@ pub(in crate::qwen_forward) fn prepare_prompt_device<'lease, 'arena, 'loan, 'ctx
             return Err(Error::InvalidDimension);
         }
     }
+    Ok(())
+}
+/// The six projection buffers (K, V, Q, IndexK, IndexQ, Out) and the kinds of K, V, Q, Out.
+type PromptProjections<'a, 'ctx> = ([&'a DeviceBuffer<'ctx>; 6], [QsaMatrixKind; 4]);
+fn prompt_projections<'a, 'ctx>(
+    cache: &'a DenseWeightCache<'ctx>,
+    entry: &QsaResident,
+) -> Result<PromptProjections<'a, 'ctx>> {
     let (k, kk) = cache.qsa_matrix(entry, ROLES[0])?;
     let (v, vk) = cache.qsa_matrix(entry, ROLES[1])?;
     let (q, qk) = cache.qsa_matrix(entry, ROLES[2])?;
@@ -104,23 +102,60 @@ pub(in crate::qwen_forward) fn prepare_prompt_device<'lease, 'arena, 'loan, 'ctx
     if ikk != QsaMatrixKind::Bf16 || iqk != QsaMatrixKind::Bf16 {
         return Err(Error::Unsupported(Stage::QsaIndex));
     }
+    Ok(([k, v, q, ik, iq, out], [kk, vk, qk, ok]))
+}
+/// The guards of `prepare_prompt_device` before any device work: the weights lineage, the step origin and one
+/// identity per micro row.
+fn prompt_guards<'c, 'ctx>(
+    binding: &ModelBinding,
+    cache: &'c DenseWeightCache<'ctx>,
+    chunk: &QwenChunkTxn<'_, '_>,
+    (layer, prior): (LayerId, &QsaPrior),
+    read: &OriginalDeviceGrRead<'_, '_, 'ctx>,
+) -> Result<(&'ctx Context<'ctx>, &'c QsaResident, TargetStepOrigin, Vec<TokenLayer>)> {
+    let context = cache.retained_context(binding, chunk.context()?)?;
+    cache.validate(binding)?;
+    chunk.validate_prompt_qsa_prior(layer, prior)?;
+    let t = read.rows();
+    if t == 0 || t != chunk.micro_len()? || !read.context_matches(context) {
+        return Err(Error::IdentityMismatch);
+    }
+    let entry = cache.qsa(binding, layer.get())?;
+    let origin = chunk.original_session()?.target_origin()?;
+    Ok((context, entry, origin, prompt_identities(chunk, prior, layer, t)?))
+}
+/// The device selection over the prior's native index image with the layer's projection weights.
+fn prompt_select<'lease, 'arena, 'loan, 'ctx>(
+    cache: &DenseWeightCache<'ctx>,
+    entry: &QsaResident,
+    prior: &QsaPrior,
+    producer: &'lease mut OriginalQsaPromptDevice<'ctx>,
+    (read, workspace): (OriginalDeviceGrRead<'arena, 'loan, 'ctx>, &mut NativeBatchWorkspace<'ctx>),
+) -> Result<OriginalQsaDeviceSelection<'lease, 'arena, 'loan, 'ctx>> {
+    let first = prior.next_position();
+    check_prompt_shapes(entry)?;
+    let (projections, [kk, vk, qk, ok]) = prompt_projections(cache, entry)?;
     let (pooled, tail, dead) = prior.native_index_image()?;
     let norms = cache.qsa_norms(entry)?;
-    let selected = producer
-        .prepare(
-            read,
-            workspace,
-            u32::try_from(first).map_err(|_| Error::InvalidPosition)?,
-            &pooled,
-            &tail,
-            &dead,
-            OriginalQsaPromptWeights {
-                projections: [k, v, q, ik, iq, out],
-                kinds: [native(kk)?, native(vk)?, native(qk)?, native(ok)?],
-                norms,
-            },
-        )
-        .map_err(device_error)?;
+    let start = u32::try_from(first).map_err(|_| Error::InvalidPosition)?;
+    let kinds = [native(kk)?, native(vk)?, native(qk)?, native(ok)?];
+    producer
+        .prepare(read, workspace, start, &pooled, &tail, &dead, OriginalQsaPromptWeights { projections, kinds, norms })
+        .map_err(device_error)
+}
+#[allow(clippy::too_many_arguments)]
+pub(in crate::qwen_forward) fn prepare_prompt_device<'lease, 'arena, 'loan, 'ctx>(
+    binding: &ModelBinding,
+    cache: &DenseWeightCache<'ctx>,
+    chunk: &QwenChunkTxn<'_, '_>,
+    layer: LayerId,
+    prior: &QsaPrior,
+    producer: &'lease mut OriginalQsaPromptDevice<'ctx>,
+    read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
+    workspace: &mut NativeBatchWorkspace<'ctx>,
+) -> Result<PromptDeviceQsaSelection<'lease, 'arena, 'loan, 'ctx>> {
+    let (context, entry, origin, identities) = prompt_guards(binding, cache, chunk, (layer, prior), &read)?;
+    let selected = prompt_select(cache, entry, prior, producer, (read, workspace))?;
     chunk.validate_prompt_qsa_prior(layer, prior)?;
     cache.validate(binding)?;
     origin.validate(chunk.original_session()?)?;
@@ -136,17 +171,12 @@ pub(in crate::qwen_forward) fn prepare_prompt_device<'lease, 'arena, 'loan, 'ctx
     })
 }
 impl<'lease, 'arena, 'loan, 'ctx> PromptDeviceQsaSelection<'lease, 'arena, 'loan, 'ctx> {
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::qwen_forward) fn complete(
-        self,
+    fn check_inputs<'c>(
+        &self,
         binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
+        cache: &'c DenseWeightCache<'ctx>,
         chunk: &QwenChunkTxn<'_, '_>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        kv: &mut QsaPromptKv<'ctx>,
-        stage: &mut QsaPromptStage<'ctx>,
-        attention: &mut QsaPromptAttention<'ctx>,
-    ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, PromptDeviceQsaState<'ctx>)> {
+    ) -> Result<(&'ctx Context<'ctx>, &'c DeviceBuffer<'ctx>, QsaMatrixKind)> {
         self.origin.validate(chunk.original_session()?)?;
         chunk.validate_prompt_qsa_prior(self.layer, &self.prior)?;
         cache.validate(binding)?;
@@ -159,41 +189,54 @@ impl<'lease, 'arena, 'loan, 'ctx> PromptDeviceQsaSelection<'lease, 'arena, 'loan
         {
             return Err(Error::IdentityMismatch);
         }
-        for (local, id) in self.identities.iter().enumerate() {
-            let (token, pos) = chunk.row_ids(chunk.micro_row_index(local)?)?;
-            id.validate(token, pos, self.layer)?;
-        }
+        check_rows(&self.identities, self.layer, chunk)?;
         let (out, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
-        let snapshot = self.prior.native_snapshot(kv)?;
-        let (block, index, appended) = self
-            .selected
-            .complete(workspace, kv, stage, snapshot, attention, out, native(kind)?)
-            .map_err(device_error)?;
+        Ok((context, out, kind))
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::qwen_forward) fn complete(
+        self,
+        model: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        chunk: &QwenChunkTxn<'_, '_>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        kv: &mut QsaPromptKv<'ctx>,
+        stage: &mut QsaPromptStage<'ctx>,
+        attention: &mut QsaPromptAttention<'ctx>,
+    ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, PromptDeviceQsaState<'ctx>)> {
+        let (ctx, out, kind) = self.check_inputs(model, cache, chunk)?;
+        let Self { binding, origin, context, layer, prior, provider, identities, selected } = self;
+        let snapshot = prior.native_snapshot(kv)?;
+        let (block, index, appended) =
+            selected.complete(workspace, kv, stage, snapshot, attention, out, native(kind)?).map_err(device_error)?;
+        let state =
+            PromptDeviceQsaState { binding, origin, context, layer, prior, provider, identities, index, kv: appended };
+        state.recheck(model, cache, chunk, ctx)?;
+        Ok((block, state))
+    }
+}
+fn check_rows(identities: &[TokenLayer], layer: LayerId, chunk: &QwenChunkTxn<'_, '_>) -> Result<()> {
+    for (local, id) in identities.iter().enumerate() {
+        let (token, pos) = chunk.row_ids(chunk.micro_row_index(local)?)?;
+        id.validate(token, pos, layer)?;
+    }
+    Ok(())
+}
+impl PromptDeviceQsaState<'_> {
+    /// The guards after the device completed: the lineage, the step origin and every row identity still hold.
+    fn recheck(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'_>,
+        chunk: &QwenChunkTxn<'_, '_>,
+        context: &Context<'_>,
+    ) -> Result<()> {
         cache.validate(binding)?;
         cache.retained_context(binding, context)?;
         self.origin.validate(chunk.original_session()?)?;
         chunk.validate_prompt_qsa_prior(self.layer, &self.prior)?;
-        for (local, id) in self.identities.iter().enumerate() {
-            let (token, pos) = chunk.row_ids(chunk.micro_row_index(local)?)?;
-            id.validate(token, pos, self.layer)?;
-        }
-        Ok((
-            block,
-            PromptDeviceQsaState {
-                binding: self.binding,
-                origin: self.origin,
-                context: self.context,
-                layer: self.layer,
-                prior: self.prior,
-                provider: self.provider,
-                identities: self.identities,
-                index,
-                kv: appended,
-            },
-        ))
+        check_rows(&self.identities, self.layer, chunk)
     }
-}
-impl PromptDeviceQsaState<'_> {
     /// Genuine chronological current transaction, true previous native prior,
     /// actual prefix after this row and actual completed INT8 snapshot. The
     /// whole final state is never relabelled as an earlier row's state.

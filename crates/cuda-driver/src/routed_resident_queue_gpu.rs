@@ -1,7 +1,7 @@
 //! New queue component only. Original synchronized pipeline completes FIRST.
 //! Does not fabricate binding/slot/row/commit or inject transport failures.
 use super::*;
-use crate::Driver;
+use crate::{Device, Driver};
 const ENABLE: &str = "LELEKA_STRA169_RUN_ROUTED_RESIDENT_QUEUE";
 #[derive(Default, Debug)]
 struct Report {
@@ -11,6 +11,17 @@ struct Report {
     guards: usize,
     faults: usize,
     errors: usize,
+}
+/// A context one charge short refuses the queue and stays empty: whether it refused, and what it held.
+fn tiny_refusal(device: &Device<'_>) -> (bool, usize) {
+    let tiny = device.create_context(CHARGE - 1).expect("tiny Context");
+    let refusal = tiny.routed_resident_queue();
+    let refused = matches!(&refusal, Err(Error::BudgetExceeded));
+    drop(refusal);
+    let allocated = tiny.allocated_bytes();
+    let close = tiny.close();
+    close.expect("tiny close");
+    (refused, allocated)
 }
 #[test]
 #[ignore = "Root sole new resident queue original-first component gate"]
@@ -38,13 +49,7 @@ fn original_first_routed_resident_pipeline_all_products_refusals_reset_and_clean
     assert_eq!(report.errors, 0, "{report:?}");
     assert_eq!(report.differences, 0, "{report:?}");
     assert!(report.words > 4_000_000 && report.guards > 0 && report.faults == 4);
-    let tiny = device.create_context(CHARGE - 1).expect("tiny Context");
-    let refusal = tiny.routed_resident_queue();
-    let refused = matches!(&refusal, Err(Error::BudgetExceeded));
-    drop(refusal);
-    let allocated = tiny.allocated_bytes();
-    let close = tiny.close();
-    close.expect("tiny close");
+    let (refused, allocated) = tiny_refusal(&device);
     assert!(refused);
     assert_eq!(allocated, 0);
     eprintln!("ROUTED-RESIDENT-QUEUE {report:?}");

@@ -23,12 +23,27 @@ impl QsaSelectedKvProducts<'_, '_> {
             return Err(Error::InvalidQwenShape);
         }
         let function = w.functions.ok_or(Error::ContextPoisoned)?[2];
-        if !std::ptr::eq(w.context, query.context) || !std::ptr::eq(w.context, output.context) {
-            return Err(Error::ContextMismatch);
-        }
-        if query.bytes != 24576 || output.bytes != 24576 {
-            return Err(Error::InvalidQwenShape);
-        }
+        let (q, o) = w.attend_io(&h, query, output)?;
+        let bytes = self.width as usize * CELL;
+        let k = h[2].checked_subspan(PACKED, 0, bytes)?;
+        let v = h[3].checked_subspan(PACKED, 0, bytes)?;
+        let layout = qwen_ffi::qsa_layout(Operation::QsaAttend, self.width)?;
+        let mut handles = [q; 9];
+        handles[..4].copy_from_slice(&[q, k, v, o]);
+        let args = qwen_ffi::Arguments::with_layout(Operation::QsaAttend, layout, handles, 0.0);
+        w.launch_attend(function, args)
+    }
+}
+impl QsaSelectedKvWorkspace<'_> {
+    /// The query and output spans of an attend, once both belong to this context, have the exact size and overlap
+    /// neither each other nor any buffer of the workspace.
+    fn attend_io(
+        &self,
+        h: &[ffi::BufferHandle; 8],
+        query: &DeviceBuffer<'_>,
+        output: &DeviceBuffer<'_>,
+    ) -> Result<(ffi::BufferHandle, ffi::BufferHandle)> {
+        self.check_attend_buffers(query, output)?;
         let q = query.handle.ok_or(Error::ContextPoisoned)?;
         let o = output.handle.ok_or(Error::ContextPoisoned)?;
         q.validate_projection_extent(24576, 4)?;
@@ -41,28 +56,34 @@ impl QsaSelectedKvProducts<'_, '_> {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        let bytes = self.width as usize * CELL;
-        let k = h[2].checked_subspan(PACKED, 0, bytes)?;
-        let v = h[3].checked_subspan(PACKED, 0, bytes)?;
-        let layout = qwen_ffi::qsa_layout(Operation::QsaAttend, self.width)?;
-        let mut handles = [q; 9];
-        handles[..4].copy_from_slice(&[q, k, v, o]);
-        let mut args = qwen_ffi::Arguments::with_layout(Operation::QsaAttend, layout, handles, 0.0);
-        let guard = match w.context.enter() {
+        Ok((q, o))
+    }
+    /// Both buffers belong to this context and have the exact query size.
+    fn check_attend_buffers(&self, query: &DeviceBuffer<'_>, output: &DeviceBuffer<'_>) -> Result<()> {
+        if !std::ptr::eq(self.context, query.context) || !std::ptr::eq(self.context, output.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if query.bytes != 24576 || output.bytes != 24576 {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+    fn launch_attend(&self, function: ffi::FunctionHandle, mut args: qwen_ffi::Arguments) -> Result<()> {
+        let guard = match self.context.enter() {
             Ok(guard) => guard,
             Err(error) => {
-                w.failed.set(true);
+                self.failed.set(true);
                 return Err(error);
             }
         };
-        let launch = w.context.driver.api.launch_qwen(function, Operation::QsaAttend, &mut args);
-        let sync = w.context.driver.api.synchronize();
+        let launch = self.context.driver.api.launch_qwen(function, Operation::QsaAttend, &mut args);
+        let sync = self.context.driver.api.synchronize();
         let pop = guard.finish();
         if launch.is_err() || sync.is_err() || pop.is_err() {
-            w.failed.set(true);
+            self.failed.set(true);
         }
         if sync.is_err() || pop.is_err() {
-            w.context.poisoned.set(true);
+            self.context.poisoned.set(true);
             std::mem::forget(args);
         }
         combine(combine(launch, sync), pop)

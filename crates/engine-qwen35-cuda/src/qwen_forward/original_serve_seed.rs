@@ -108,37 +108,42 @@ pub(super) fn restore_placement<'ctx>(
     let mut made = 0usize;
     for _round in 0..64 {
         cache.wait_swaps().map_err(|e| driver_error(&e))?;
-        let mut mapped = vec![false; LAYERS * EXPERTS];
-        for slot in 0..cache.slots() {
-            if let Some((layer, expert)) = cache.slot_owner(slot) {
-                mapped[layer * EXPERTS + expert] = true;
-            }
-        }
-        let mut swaps = Vec::new();
-        let mut stuck = None;
-        for (slot, target) in initial.iter().enumerate() {
-            let (Some((layer, want)), Some((_, have))) = (*target, cache.slot_owner(slot)) else { continue };
-            if have == want {
-                continue;
-            }
-            if mapped[layer * EXPERTS + want] {
-                stuck.get_or_insert((layer, have));
-                continue;
-            }
-            swaps.push(Swap { gain: 0.0, layer, incoming: want, outgoing: have });
-            mapped[layer * EXPERTS + have] = false;
-            mapped[layer * EXPERTS + want] = true;
-        }
-        if swaps.is_empty() {
-            let Some((layer, have)) = stuck else { return Ok(made) };
-            // only cycles are left: move one slot to an expert nobody holds, the next round resolves the rest
-            let temporary = (0..EXPERTS).find(|&e| !mapped[layer * EXPERTS + e]).ok_or(Error::IdentityMismatch)?;
-            swaps.push(Swap { gain: 0.0, layer, incoming: temporary, outgoing: have });
-        }
+        let Some(swaps) = restore_round(cache, initial)? else { return Ok(made) };
         made += swaps.len();
         queue_swaps(binding, moe, cache, cpu, known, &swaps)?;
     }
     Err(Error::IdentityMismatch)
+}
+/// The swaps of one restore round; `None` when every slot already holds its starting expert.
+fn restore_round(cache: &OriginalExpertCache<'_>, initial: &[Option<(usize, usize)>]) -> Result<Option<Vec<Swap>>> {
+    let mut mapped = vec![false; LAYERS * EXPERTS];
+    for slot in 0..cache.slots() {
+        if let Some((layer, expert)) = cache.slot_owner(slot) {
+            mapped[layer * EXPERTS + expert] = true;
+        }
+    }
+    let mut swaps = Vec::new();
+    let mut stuck = None;
+    for (slot, target) in initial.iter().enumerate() {
+        let (Some((layer, want)), Some((_, have))) = (*target, cache.slot_owner(slot)) else { continue };
+        if have == want {
+            continue;
+        }
+        if mapped[layer * EXPERTS + want] {
+            stuck.get_or_insert((layer, have));
+            continue;
+        }
+        swaps.push(Swap { gain: 0.0, layer, incoming: want, outgoing: have });
+        mapped[layer * EXPERTS + have] = false;
+        mapped[layer * EXPERTS + want] = true;
+    }
+    if swaps.is_empty() {
+        let Some((layer, have)) = stuck else { return Ok(None) };
+        // only cycles are left: move one slot to an expert nobody holds, the next round resolves the rest
+        let temporary = (0..EXPERTS).find(|&e| !mapped[layer * EXPERTS + e]).ok_or(Error::IdentityMismatch)?;
+        swaps.push(Swap { gain: 0.0, layer, incoming: temporary, outgoing: have });
+    }
+    Ok(Some(swaps))
 }
 
 /// The report of a planned batch (`rows`: from the counts).

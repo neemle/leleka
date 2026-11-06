@@ -1,16 +1,24 @@
 //! Moved out of the parent module by STRA-338: impl QwenChunkTxn (8).
 
+use super::super::super::super::gdn::chunk_device::ChunkEdge;
 #[allow(unused_imports)]
 use super::*;
 
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
-    pub(in crate::qwen_forward) fn layer(
-        &mut self,
+    /// The step of row `index` over a fresh stage view: its input and completed-layer count come from the row.
+    pub(super) fn row_step<'v>(
+        &self,
+        view: &'v mut QwenSession<'driver>,
         index: usize,
-        layer: LayerId,
-        execute: impl FnOnce(&mut QwenStepTxn<'_, 'driver>) -> Result<InjectedResidual>,
-    ) -> Result<InjectedResidual> {
-        self.check()?;
+    ) -> Result<QwenStepTxn<'v, 'driver>> {
+        let row = &self.rows[index];
+        let mut step = view.begin(row.token, row.position)?;
+        step.input = Some(row.input.clone().ok_or(Error::Unsupported(Stage::Input))?);
+        step.completed_layers = row.completed;
+        Ok(step)
+    }
+    /// The unwindowed layer pass runs the next row of the current layer with no batch or attention phase open.
+    fn check_layer_row(&self, index: usize, layer: LayerId) -> Result<()> {
         if self.windowed || self.batch_layer.is_some() || self.attention_layer.is_some() {
             return Err(Error::IdentityMismatch);
         }
@@ -21,33 +29,34 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::IdentityMismatch);
         }
+        Ok(())
+    }
+    pub(in crate::qwen_forward) fn layer(
+        &mut self,
+        index: usize,
+        layer: LayerId,
+        execute: impl FnOnce(&mut QwenStepTxn<'_, 'driver>) -> Result<InjectedResidual>,
+    ) -> Result<InjectedResidual> {
+        self.check()?;
+        self.check_layer_row(index, layer)?;
         let mut view = self.stage_view(index)?;
-        let row = &self.rows[index];
-        let mut step = view.begin(row.token, row.position)?;
-        step.input = Some(row.input.clone().ok_or(Error::Unsupported(Stage::Input))?);
-        step.completed_layers = row.completed;
+        let mut step = self.row_step(&mut view, index)?;
         let result = execute(&mut step).and_then(|residual| {
             step.mark_layer_complete(&residual)?;
             let position = step.position();
             self.roll_actual_pending(&mut step, layer, position)?;
             Ok(residual)
         });
-        match result {
-            Ok(residual) => {
-                self.rows[index].completed += 1;
-                self.next_row += 1;
-                if self.next_row == self.rows.len() {
-                    self.next_row = 0;
-                    self.next_layer += 1;
-                }
-                Ok(residual)
-            }
-            Err(error) => {
-                self.session.note_mtp_failure(&error);
-                self.aborted = true;
-                Err(error)
+        self.settle_failure(&result);
+        if result.is_ok() {
+            self.rows[index].completed += 1;
+            self.next_row += 1;
+            if self.next_row == self.rows.len() {
+                self.next_row = 0;
+                self.next_layer += 1;
             }
         }
+        result
     }
     pub(in crate::qwen_forward) fn prepare_layer_batch<T>(
         &mut self,
@@ -57,15 +66,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     ) -> Result<(T, PreparedLayerRow)> {
         self.prepare_layer_batch_internal(index, layer, |step| execute(step).map(|prepared| (prepared, None)))
     }
-    pub(in super::super) fn prepare_layer_batch_internal<T>(
-        &mut self,
-        index: usize,
-        layer: LayerId,
-        execute: impl FnOnce(
-            &mut QwenStepTxn<'_, 'driver>,
-        ) -> Result<(T, Option<super::super::super::super::gdn::chunk_device::ChunkEdge>)>,
-    ) -> Result<(T, PreparedLayerRow)> {
-        let (first, end) = self.phase_span()?;
+    /// The row is inside the active phase and is the next one of `layer`, whose batch it may open or continue.
+    fn check_batch_row(&self, index: usize, layer: LayerId, (first, end): (usize, usize)) -> Result<()> {
         if index < first || index >= end {
             return Err(Error::IdentityMismatch);
         }
@@ -82,6 +84,10 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::IdentityMismatch);
         }
+        Ok(())
+    }
+    /// The first row of a layer opens its batch.
+    fn open_batch(&mut self, index: usize, layer: LayerId, first: usize) -> Result<()> {
         if self.batch_layer.is_none() {
             if index != first {
                 return Err(Error::IdentityMismatch);
@@ -91,50 +97,59 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             self.batch_layer = Some(layer);
             self.batch_completed = first;
         }
+        Ok(())
+    }
+    /// A device-GDN row rolls its edge; any other row rolls its actual pending states and may not follow a GDN chunk.
+    fn roll_batch_row(
+        &mut self,
+        step: &mut QwenStepTxn<'_, 'driver>,
+        (index, layer, position): (usize, LayerId, Position),
+        edge: Option<ChunkEdge>,
+    ) -> Result<()> {
+        if let Some(edge) = edge {
+            return self.roll_device_gdn(step, index, layer, edge);
+        }
+        if self.gdn_chunk.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        self.roll_actual_pending(step, layer, position)
+    }
+    /// Record the prepared row in its batch and mint its capability.
+    fn mint_batch_row(&mut self, index: usize, layer: LayerId) -> PreparedLayerRow {
+        let proof = Rc::new(());
+        self.batch_rows[index] = Some(Rc::clone(&proof));
+        self.next_row += 1;
+        PreparedLayerRow {
+            chunk: Rc::clone(&self.chunk),
+            proof,
+            index,
+            layer,
+            window: self.window_proof(),
+            attention_source: self
+                .attention_sources
+                .get(index)
+                .and_then(Option::as_ref)
+                .map(|source| Rc::clone(&source.read)),
+        }
+    }
+    pub(in super::super) fn prepare_layer_batch_internal<T>(
+        &mut self,
+        index: usize,
+        layer: LayerId,
+        execute: impl FnOnce(&mut QwenStepTxn<'_, 'driver>) -> Result<(T, Option<ChunkEdge>)>,
+    ) -> Result<(T, PreparedLayerRow)> {
+        let (first, end) = self.phase_span()?;
+        self.check_batch_row(index, layer, (first, end))?;
+        self.open_batch(index, layer, first)?;
         let mut view = self.stage_view(index)?;
-        let row = &self.rows[index];
-        let position = row.position;
-        let mut step = view.begin(row.token, row.position)?;
-        step.input = Some(row.input.clone().ok_or(Error::Unsupported(Stage::Input))?);
-        step.completed_layers = row.completed;
+        let position = self.rows[index].position;
+        let mut step = self.row_step(&mut view, index)?;
         let result = execute(&mut step).and_then(|(prepared, edge)| {
-            if let Some(edge) = edge {
-                self.roll_device_gdn(&step, index, layer, edge)?;
-            } else {
-                if self.gdn_chunk.is_some() {
-                    return Err(Error::IdentityMismatch);
-                }
-                self.roll_actual_pending(&mut step, layer, position)?;
-            }
+            self.roll_batch_row(&mut step, (index, layer, position), edge)?;
             Ok(prepared)
         });
-        match result {
-            Ok(prepared) => {
-                let proof = Rc::new(());
-                self.batch_rows[index] = Some(Rc::clone(&proof));
-                self.next_row += 1;
-                Ok((
-                    prepared,
-                    PreparedLayerRow {
-                        chunk: Rc::clone(&self.chunk),
-                        proof,
-                        index,
-                        layer,
-                        window: self.window_proof(),
-                        attention_source: self
-                            .attention_sources
-                            .get(index)
-                            .and_then(Option::as_ref)
-                            .map(|source| Rc::clone(&source.read)),
-                    },
-                ))
-            }
-            Err(error) => {
-                self.session.note_mtp_failure(&error);
-                self.aborted = true;
-                Err(error)
-            }
-        }
+        self.settle_failure(&result);
+        result.map(|prepared| (prepared, self.mint_batch_row(index, layer)))
     }
     pub(in crate::qwen_forward) fn batch_outputs<T>(
         &mut self,
@@ -180,13 +195,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         result
     }
-    pub(in crate::qwen_forward) fn complete_layer_batch(
-        &mut self,
-        proof: PreparedLayerRow,
-        residual: InjectedResidual,
-    ) -> Result<InjectedResidual> {
-        let (first, end) = self.phase_span()?;
-        self.validate_window_proof(&proof.window)?;
+    /// The proof is the next uncompleted row of the live batch, and every row of the window has been prepared.
+    fn check_complete_row(&self, proof: &PreparedLayerRow, (first, end): (usize, usize)) -> Result<()> {
         if proof.index < first
             || proof.index >= end
             || self.batch_layer != Some(proof.layer)
@@ -197,34 +207,43 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         {
             return Err(Error::IdentityMismatch);
         }
-        let mut view = self.stage_view(proof.index)?;
-        let row = &self.rows[proof.index];
-        let mut step = view.begin(row.token, row.position)?;
-        step.input = Some(row.input.clone().ok_or(Error::Unsupported(Stage::Input))?);
-        step.completed_layers = row.completed;
-        // Only actual GR producer-owned finite FFN residual completes the row.
-        if let Err(error) = step.mark_layer_complete(&residual) {
-            self.session.note_mtp_failure(&error);
-            self.aborted = true;
-            return Err(error);
+        Ok(())
+    }
+    /// The last completed row closes the batch and the attention phase; the transaction moves to the next layer.
+    fn close_batch(&mut self, end: usize) {
+        if self.windowed {
+            self.next_row = end;
+        } else {
+            self.next_row = 0;
+            self.next_layer += 1;
         }
+        self.batch_layer = None;
+        self.batch_rows.clear();
+        self.batch_completed = 0;
+        self.attention_layer = None;
+        self.attention_next = if self.windowed { end } else { 0 };
+        self.attention_sources.clear();
+        self.attention_authorized = None;
+    }
+    pub(in crate::qwen_forward) fn complete_layer_batch(
+        &mut self,
+        proof: PreparedLayerRow,
+        residual: InjectedResidual,
+    ) -> Result<InjectedResidual> {
+        let span = self.phase_span()?;
+        self.validate_window_proof(&proof.window)?;
+        self.check_complete_row(&proof, span)?;
+        let mut view = self.stage_view(proof.index)?;
+        let mut step = self.row_step(&mut view, proof.index)?;
+        // Only actual GR producer-owned finite FFN residual completes the row.
+        let marked = step.mark_layer_complete(&residual);
+        self.settle_failure(&marked);
+        marked?;
         self.rows[proof.index].completed += 1;
         self.batch_rows[proof.index] = None;
         self.batch_completed += 1;
-        if self.batch_completed == end {
-            if self.windowed {
-                self.next_row = end;
-            } else {
-                self.next_row = 0;
-                self.next_layer += 1;
-            }
-            self.batch_layer = None;
-            self.batch_rows.clear();
-            self.batch_completed = 0;
-            self.attention_layer = None;
-            self.attention_next = if self.windowed { end } else { 0 };
-            self.attention_sources.clear();
-            self.attention_authorized = None;
+        if self.batch_completed == span.1 {
+            self.close_batch(span.1);
         }
         Ok(residual)
     }

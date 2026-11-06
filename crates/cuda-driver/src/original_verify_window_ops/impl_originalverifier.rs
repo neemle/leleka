@@ -16,40 +16,11 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
         if resources.rows() != t {
             return Err(Error::InvalidQwenShape);
         }
-        // the cluster top-k needs sm_90+ and a sealed module; anything else keeps the Original's qsa_topk_ref
         let mut policy = policy;
-        if policy.qsa.cluster_topk {
-            let cc = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
-            policy.qsa.cluster_topk = cc >= 9 && qsa::CLUSTER.sealed().is_ok();
-            static SAID: std::sync::Once = std::sync::Once::new();
-            SAID.call_once(|| {
-                eprintln!(
-                    "leleka-serve qsa decode top-k: {} (compute capability {cc})",
-                    if policy.qsa.cluster_topk { "thread-block cluster" } else { "qsa_topk_ref (cluster refused)" }
-                )
-            });
-        }
-        // the sm_120 decode switches (original_verify_window_sm120.rs): resolved from the card and the environment, once per recording
-        {
-            let major = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
-            let minor = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MINOR)?;
-            let want = sm120::Sm120Switches::from_env(major, minor);
-            policy.qsa.attn_daily = (policy.qsa.attn_daily || want.attn_daily) && sm120::ATTN_DAILY.sealed().is_ok();
-            policy.gu_swiglu = (policy.gu_swiglu || want.gu_swiglu) && sm120::GU_SWIGLU.sealed().is_ok();
-            policy.side_mixer = policy.side_mixer || want.side_mixer;
-            static SAID: std::sync::Once = std::sync::Once::new();
-            SAID.call_once(|| eprintln!("leleka-serve sm120 switches: attn_daily={} gu_swiglu={} side_mixer={} (compute capability {major}.{minor}, requested {want:?})", policy.qsa.attn_daily, policy.gu_swiglu, policy.side_mixer));
-        }
+        resolve_cluster_topk(&resources, &mut policy)?;
+        resolve_sm120_switches(&resources, &mut policy)?;
         let ple = resources.verifier_journal().has_ple();
-        let roles = if policy.pcie_mode == 2 {
-            let mut roles = [[0usize; 3]; WINDOW_LAYERS];
-            for (layer, r) in roles.iter_mut().enumerate() {
-                *r = resources.experts.role_bytes(layer)?;
-            }
-            Some(roles)
-        } else {
-            None
-        };
+        let roles = pcie_role_bytes(&resources, policy.pcie_mode)?;
         self.set_pcie_mode(policy.pcie_mode, roles)?;
         // Sealed modules load before capture begins (cuModuleLoadData is not a capturable call).
         let mut resources = resources;
@@ -83,6 +54,56 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
         // graph itself is GDN layer replay + QSA tail restore + re-append (+ PLE history).
         self.record_commit(commit, |_, _, _| Ok(())).map_err(|e| graph_oom_at(e, 0))
     }
+}
+
+/// The cluster top-k needs sm_90+ and a sealed module; anything else keeps the Original's qsa_topk_ref.
+fn resolve_cluster_topk(resources: &OriginalVerifyWindowResources<'_, '_>, policy: &mut WindowPolicy) -> Result<()> {
+    if policy.qsa.cluster_topk {
+        let cc = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
+        policy.qsa.cluster_topk = cc >= 9 && qsa::CLUSTER.sealed().is_ok();
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| {
+            eprintln!(
+                "leleka-serve qsa decode top-k: {} (compute capability {cc})",
+                if policy.qsa.cluster_topk { "thread-block cluster" } else { "qsa_topk_ref (cluster refused)" }
+            )
+        });
+    }
+    Ok(())
+}
+
+/// The sm_120 decode switches (original_verify_window_sm120.rs): resolved from the card and the environment, once per
+/// recording.
+fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_, '_>, policy: &mut WindowPolicy) -> Result<()> {
+    let major = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
+    let minor = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MINOR)?;
+    let want = sm120::Sm120Switches::from_env(major, minor);
+    policy.qsa.attn_daily = (policy.qsa.attn_daily || want.attn_daily) && sm120::ATTN_DAILY.sealed().is_ok();
+    policy.gu_swiglu = (policy.gu_swiglu || want.gu_swiglu) && sm120::GU_SWIGLU.sealed().is_ok();
+    policy.side_mixer = policy.side_mixer || want.side_mixer;
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        eprintln!(
+            "leleka-serve sm120 switches: attn_daily={} gu_swiglu={} side_mixer={} (compute capability {major}.{minor}, requested {want:?})",
+            policy.qsa.attn_daily, policy.gu_swiglu, policy.side_mixer
+        )
+    });
+    Ok(())
+}
+
+/// The per-layer gate/up/down role bytes of the experts for the copy-kernel pcie mode 2, else none.
+fn pcie_role_bytes(
+    resources: &OriginalVerifyWindowResources<'_, '_>,
+    pcie_mode: u8,
+) -> Result<Option<[[usize; 3]; WINDOW_LAYERS]>> {
+    if pcie_mode != 2 {
+        return Ok(None);
+    }
+    let mut roles = [[0usize; 3]; WINDOW_LAYERS];
+    for (layer, r) in roles.iter_mut().enumerate() {
+        *r = resources.experts.role_bytes(layer)?;
+    }
+    Ok(Some(roles))
 }
 
 /// A graph instantiate that ran out of device memory, named by the graph that did not fit (`window` = its T, 0 = the commit graph).

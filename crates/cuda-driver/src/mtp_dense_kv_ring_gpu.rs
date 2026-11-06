@@ -53,34 +53,37 @@ fn duplicated_ring_same_attention_reload_append_wrap() {
     let q: Vec<u8> = (0..6144).flat_map(|i| (((i % 23) as f32 - 11.0) / 32.0).to_le_bytes()).collect();
     query.copy_from(&q).unwrap();
     for start in [0, 62, 63, 32766, 32767, 65535, 170000, 190000, 262142] {
-        ring.reload(start, &window(start, false), &window(start, true)).unwrap();
-        exact(&context, &mut ring, &query, start);
-        if start == 190000 {
-            // A valid immediate successor and exact row extents reach the
-            // driver's finite check before any transfer or state mutation.
-            let before = context.allocated_bytes();
-            let mut bad = cell(start as usize + 1, false);
-            bad[..2].copy_from_slice(&0x7e00_u16.to_le_bytes());
-            assert!(matches!(
-                ring.append(start + 1, &bad, &cell(start as usize + 1, true)),
-                Err(Error::InvalidQwenShape)
-            ));
-            assert_eq!(before, context.allocated_bytes());
-            exact(&context, &mut ring, &query, start);
-        }
-        ring.append(start + 1, &cell(start as usize + 1, false), &cell(start as usize + 1, true)).unwrap();
-        exact(&context, &mut ring, &query, start + 1);
-        // Same numerical span may be read repeatedly without another publication.
-        exact(&context, &mut ring, &query, start + 1);
-        assert!(ring.append(start + 1, &cell(start as usize + 1, false), &cell(start as usize + 1, true)).is_err());
+        prove_start(&context, &mut ring, &query, start);
     }
+    prove_reload_refusals(&context, &mut ring);
+    query.release().unwrap();
+    ring.close().unwrap();
+    assert_eq!(context.allocated_bytes(), 0);
+    context.close().unwrap();
+}
+fn prove_start(context: &Context<'_>, ring: &mut MtpDenseKvRing<'_>, query: &DeviceBuffer<'_>, start: u32) {
+    ring.reload(start, &window(start, false), &window(start, true)).unwrap();
+    exact(context, ring, query, start);
+    if start == 190000 {
+        // A valid immediate successor and exact row extents reach the
+        // driver's finite check before any transfer or state mutation.
+        let before = context.allocated_bytes();
+        let mut bad = cell(start as usize + 1, false);
+        bad[..2].copy_from_slice(&0x7e00_u16.to_le_bytes());
+        assert!(matches!(ring.append(start + 1, &bad, &cell(start as usize + 1, true)), Err(Error::InvalidQwenShape)));
+        assert_eq!(before, context.allocated_bytes());
+        exact(context, ring, query, start);
+    }
+    ring.append(start + 1, &cell(start as usize + 1, false), &cell(start as usize + 1, true)).unwrap();
+    exact(context, ring, query, start + 1);
+    // Same numerical span may be read repeatedly without another publication.
+    exact(context, ring, query, start + 1);
+    assert!(ring.append(start + 1, &cell(start as usize + 1, false), &cell(start as usize + 1, true)).is_err());
+}
+fn prove_reload_refusals(context: &Context<'_>, ring: &mut MtpDenseKvRing<'_>) {
     let before = context.allocated_bytes();
     assert!(ring.reload(crate::MAX_CONTEXT_CELLS as u32, &[], &[]).is_err());
     // Mature-window reload must reject short extents independently.
     assert!(ring.reload(262143, &cell(262143, false), &cell(262143, true)).is_err());
     assert_eq!(before, context.allocated_bytes());
-    query.release().unwrap();
-    ring.close().unwrap();
-    assert_eq!(context.allocated_bytes(), 0);
-    context.close().unwrap();
 }

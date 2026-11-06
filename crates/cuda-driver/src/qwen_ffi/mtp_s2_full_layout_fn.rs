@@ -3,6 +3,35 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// bytes, align, count, outputs, grid, block of a fixed MTP launch.
+type Geometry = ([usize; 9], [u64; 9], usize, u16, u32, u32);
+impl Layout {
+    /// A launch on a single block row: `grid_y = grid_z = block_y = 1`, no shared memory and no integer scalar.
+    pub(super) fn flat(
+        bytes: [usize; 9],
+        align: [u64; 9],
+        (count, outputs): (usize, u16),
+        (rows, columns): (u32, u32),
+        (grid, block): (u32, u32),
+    ) -> Self {
+        Self {
+            bytes,
+            align,
+            count,
+            outputs,
+            rows,
+            columns,
+            grid,
+            grid_y: 1,
+            grid_z: 1,
+            shared_bytes: 0,
+            integer: None,
+            block,
+            block_y: 1,
+            projection: false,
+        }
+    }
+}
 pub(in super::super) fn mtp_s2_full_layout(operation: Operation, expert: u32) -> Result<Layout> {
     if expert >= 512 {
         return Err(Error::InvalidQwenShape);
@@ -20,26 +49,23 @@ pub(in super::super) fn mtp_s2_full_layout(operation: Operation, expert: u32) ->
         Operation::MtpS2DownFull => (680, 80, 10240),
         _ => return Err(Error::InvalidQwenShape),
     };
-    Ok(Layout {
-        bytes: [707_788_800, q, scales, out, 0, 0, 0, 0, 0],
-        align: [8, 4, 4, 4, 1, 1, 1, 1, 1],
-        count: 4,
-        outputs: 8,
-        rows: 2560,
-        columns: 1,
-        grid: 40,
-        grid_y: 1,
-        grid_z: 1,
-        shared_bytes: 0,
-        integer: Some((expert, 1)),
-        block: 256,
-        block_y: 1,
-        projection: false,
-    })
+    let flat = Layout::flat(
+        [707_788_800, q, scales, out, 0, 0, 0, 0, 0],
+        [8, 4, 4, 4, 1, 1, 1, 1, 1],
+        (4, 8),
+        (2560, 1),
+        (40, 256),
+    );
+    Ok(Layout { integer: Some((expert, 1)), ..flat })
 }
 
 pub(super) fn mtp_extended_layout(operation: Operation) -> Option<Layout> {
-    let (bytes, align, count, outputs, grid, block) = match operation {
+    let (bytes, align, count, outputs, grid, block) =
+        mtp_gr_geometry(operation).or_else(|| mtp_tile_geometry(operation))?;
+    Some(Layout::flat(bytes, align, (count, outputs), (2560, 4), (grid, block)))
+}
+fn mtp_gr_geometry(operation: Operation) -> Option<Geometry> {
+    Some(match operation {
         Operation::MtpGrAttentionDown => {
             ([40960, 40960, 6553600, 81920, 1280, 16, 16, 0, 0], [16, 16, 16, 16, 16, 4, 4, 1, 1], 7, 112, 41, 256)
         }
@@ -62,6 +88,11 @@ pub(super) fn mtp_extended_layout(operation: Operation) -> Option<Layout> {
             80,
             256,
         ),
+        _ => return None,
+    })
+}
+fn mtp_tile_geometry(operation: Operation) -> Option<Geometry> {
+    Some(match operation {
         Operation::MtpQuant2560 => ([10240, 2720, 320, 0, 0, 0, 0, 0, 0], [4, 4, 4, 1, 1, 1, 1, 1, 1], 3, 6, 1, 128),
         Operation::MtpQuant640 => ([2560, 680, 80, 0, 0, 0, 0, 0, 0], [4, 4, 4, 1, 1, 1, 1, 1, 1], 3, 6, 1, 128),
         Operation::MtpS2GateUp => {
@@ -70,22 +101,6 @@ pub(super) fn mtp_extended_layout(operation: Operation) -> Option<Layout> {
         Operation::MtpS2Down => ([10240, 1280, 680, 80, 256, 0, 0, 0, 0], [8, 2, 4, 4, 4, 1, 1, 1, 1], 5, 16, 1, 256),
         Operation::MtpS2Swiglu => ([5120, 2560, 0, 0, 0, 0, 0, 0, 0], [4, 4, 1, 1, 1, 1, 1, 1, 1], 2, 2, 3, 256),
         _ => return None,
-    };
-    Some(Layout {
-        bytes,
-        align,
-        count,
-        outputs,
-        rows: 2560,
-        columns: 4,
-        grid,
-        grid_y: 1,
-        grid_z: 1,
-        shared_bytes: 0,
-        integer: None,
-        block,
-        block_y: 1,
-        projection: false,
     })
 }
 pub(super) fn mtp_input_layout(operation: Operation) -> Option<Layout> {
@@ -95,22 +110,7 @@ pub(super) fn mtp_input_layout(operation: Operation) -> Option<Layout> {
         Operation::MtpBroadcast => ([40960, 10240, 40960, 0, 0, 0, 0, 0, 0], 3, 10240, 2560, 40, 256),
         _ => return None,
     };
-    Some(Layout {
-        bytes,
-        align: [4; 9],
-        count,
-        outputs: 4,
-        rows,
-        columns,
-        grid,
-        grid_y: 1,
-        grid_z: 1,
-        shared_bytes: 0,
-        integer: None,
-        block,
-        block_y: 1,
-        projection: false,
-    })
+    Some(Layout::flat(bytes, [4; 9], (count, 4), (rows, columns), (grid, block)))
 }
 
 /// Position derives the entire causal window and launch geometry. The caller
@@ -138,20 +138,6 @@ pub(in super::super) fn mtp_dense_layout(operation: Operation, position: u32) ->
         }
         _ => return Err(Error::InvalidQwenShape),
     };
-    Ok(Layout {
-        bytes,
-        align,
-        count,
-        outputs,
-        rows: width,
-        columns: chunks,
-        grid,
-        grid_y,
-        grid_z: 1,
-        shared_bytes: 0,
-        integer,
-        block: 256,
-        block_y: 1,
-        projection: false,
-    })
+    let flat = Layout::flat(bytes, align, (count, outputs), (width, chunks), (grid, 256));
+    Ok(Layout { grid_y, integer, ..flat })
 }

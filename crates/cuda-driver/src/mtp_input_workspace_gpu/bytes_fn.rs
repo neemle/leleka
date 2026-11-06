@@ -63,7 +63,7 @@ pub(super) fn refuse<T>(result: Result<T>, expected: Error, report: &mut Report)
         Err(error) => Err(error),
     }
 }
-// Independent original allocation/upload/projection/full readback sequence.
+/// Independent original allocation/upload/projection/full readback sequence.
 // H0..3 each use a real whole 10240B activation owner, not candidate subspans.
 pub(super) fn original(
     context: &Context<'_>,
@@ -72,70 +72,118 @@ pub(super) fn original(
     weights: [&DeviceBuffer<'_>; 7],
 ) -> Result<Observed> {
     let mut owned = Vec::new();
-    let operation = (|| {
-        owned.push(upload(context, &bytes(embedding))?);
-        owned.push(upload(context, &bytes(streams))?);
-        for size in [10240, 10240, 40960, 10240, 10240, 40960, 40960] {
-            owned.push(context.allocate(size)?);
-        }
-        let mut products = Vec::new();
-        let [e, r, en, e2, hn, h_input, h_output, h2, out] = owned.as_mut_slice() else {
-            return Err(Error::InvalidQwenShape);
-        };
-        context.mtp_embedding_norm_f32(e, weights[0], en)?;
-        let value = read(en)?;
-        if !full_finite(&value) {
-            return Ok(Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[0] }));
-        }
-        products.push(value);
-        let spec = ProjectionSpec { kind: ProjectionKind::Dense(DenseFormat::Q8_0), rows: 2560, columns: 2560 };
-        match context.project_q8_1(weights[1], en, e2, spec) {
-            Err(Error::InvalidQ8Activation) => {
-                return Ok(Err(Numeric { error: MtpInputRefusal::InvalidQ8Activation, stage: STAGES[1] }));
-            }
-            result => result?,
-        }
-        let value = read(e2)?;
-        if !full_finite(&value) {
-            return Ok(Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[2] }));
-        }
-        products.push(value);
-        context.mtp_hidden_norm_f32(r, weights[2], hn)?;
-        let hidden = read(hn)?;
-        if !full_finite(&hidden) {
-            return Ok(Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[3] }));
-        }
-        products.push(hidden.clone());
-        let mut joined = Vec::new();
-        for (i, weight) in weights[3..].iter().enumerate() {
-            h_input.copy_from(&hidden[i * 10240..(i + 1) * 10240])?;
-            match context.project_q8_1(weight, h_input, h_output, spec) {
-                Err(Error::InvalidQ8Activation) => {
-                    return Ok(Err(Numeric { error: MtpInputRefusal::InvalidQ8Activation, stage: STAGES[4 + 2 * i] }));
-                }
-                result => result?,
-            }
-            let value = read(h_output)?;
-            if !full_finite(&value) {
-                return Ok(Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[5 + 2 * i] }));
-            }
-            joined.extend_from_slice(&value);
-            products.push(value);
-        }
-        h2.copy_from(&joined)?;
-        context.mtp_broadcast_f32(h2, e2, out)?;
-        let value = read(out)?;
-        if !full_finite(&value) {
-            return Ok(Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[12] }));
-        }
-        products.push(value);
-        Ok(Ok(products))
-    })();
+    let operation = original_products(context, (embedding, streams), weights, &mut owned);
     let mut cleanup = Ok(());
     for buffer in owned {
         cleanup = combine(cleanup, buffer.release());
     }
     combine(operation, cleanup)
+}
+type Step<T> = Result<std::result::Result<T, Numeric>>;
+macro_rules! numeric {
+    ($step:expr) => {
+        match $step? {
+            Ok(value) => value,
+            Err(stop) => return Ok(Err(stop)),
+        }
+    };
+}
+const SPEC: ProjectionSpec =
+    ProjectionSpec { kind: ProjectionKind::Dense(DenseFormat::Q8_0), rows: 2560, columns: 2560 };
+fn original_products<'a>(
+    context: &'a Context<'_>,
+    (embedding, streams): (&[f32], &[f32]),
+    weights: [&DeviceBuffer<'_>; 7],
+    owned: &mut Vec<DeviceBuffer<'a>>,
+) -> Result<Observed> {
+    owned.push(upload(context, &bytes(embedding))?);
+    owned.push(upload(context, &bytes(streams))?);
+    for size in [10240, 10240, 40960, 10240, 10240, 40960, 40960] {
+        owned.push(context.allocate(size)?);
+    }
+    let [e, r, en, e2, hn, h_input, h_output, h2, out] = owned.as_mut_slice() else {
+        return Err(Error::InvalidQwenShape);
+    };
+    let mut products = Vec::new();
+    let (norm, projected) = numeric!(embedding_products(context, [e, en, e2], weights));
+    products.push(norm);
+    products.push(projected);
+    let hidden = numeric!(hidden_norm_product(context, [r, hn], weights[2]));
+    products.push(hidden.clone());
+    let (mut projections, joined) =
+        numeric!(hidden_projection_products(context, [h_input, h_output], &hidden, weights));
+    products.append(&mut projections);
+    products.push(numeric!(broadcast_product(context, [h2, e2, out], &joined)));
+    Ok(Ok(products))
+}
+fn broadcast_product(context: &Context<'_>, [h2, e2, out]: [&mut DeviceBuffer<'_>; 3], joined: &[u8]) -> Step<Vec<u8>> {
+    h2.copy_from(joined)?;
+    context.mtp_broadcast_f32(h2, e2, out)?;
+    let value = read(out)?;
+    if !full_finite(&value) {
+        return Ok(Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[12] }));
+    }
+    Ok(Ok(value))
+}
+fn embedding_products(
+    context: &Context<'_>,
+    [e, en, e2]: [&mut DeviceBuffer<'_>; 3],
+    weights: [&DeviceBuffer<'_>; 7],
+) -> Step<(Vec<u8>, Vec<u8>)> {
+    context.mtp_embedding_norm_f32(e, weights[0], en)?;
+    let norm = read(en)?;
+    if !full_finite(&norm) {
+        return Ok(Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[0] }));
+    }
+    match context.project_q8_1(weights[1], en, e2, SPEC) {
+        Err(Error::InvalidQ8Activation) => {
+            return Ok(Err(Numeric { error: MtpInputRefusal::InvalidQ8Activation, stage: STAGES[1] }));
+        }
+        result => result?,
+    }
+    let projected = read(e2)?;
+    if !full_finite(&projected) {
+        return Ok(Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[2] }));
+    }
+    Ok(Ok((norm, projected)))
+}
+fn hidden_norm_product(
+    context: &Context<'_>,
+    [r, hn]: [&mut DeviceBuffer<'_>; 2],
+    weight: &DeviceBuffer<'_>,
+) -> Step<Vec<u8>> {
+    context.mtp_hidden_norm_f32(r, weight, hn)?;
+    let hidden = read(hn)?;
+    if !full_finite(&hidden) {
+        return Ok(Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[3] }));
+    }
+    Ok(Ok(hidden))
+}
+/// The four hidden projections over whole 10240 B activation owners: their products and the joined bytes.
+fn hidden_projection_products(
+    context: &Context<'_>,
+    [h_input, h_output]: [&mut DeviceBuffer<'_>; 2],
+    hidden: &[u8],
+    weights: [&DeviceBuffer<'_>; 7],
+) -> Step<(Vec<Vec<u8>>, Vec<u8>)> {
+    let mut products = Vec::new();
+    let mut joined = Vec::new();
+    for (i, weight) in weights[3..].iter().enumerate() {
+        h_input.copy_from(&hidden[i * 10240..(i + 1) * 10240])?;
+        match context.project_q8_1(weight, h_input, h_output, SPEC) {
+            Err(Error::InvalidQ8Activation) => {
+                return Ok(Err(Numeric { error: MtpInputRefusal::InvalidQ8Activation, stage: STAGES[4 + 2 * i] }));
+            }
+            result => result?,
+        }
+        let value = read(h_output)?;
+        if !full_finite(&value) {
+            return Ok(Err(Numeric { error: MtpInputRefusal::NonFinite, stage: STAGES[5 + 2 * i] }));
+        }
+        joined.extend_from_slice(&value);
+        products.push(value);
+    }
+    Ok(Ok((products, joined)))
 }
 pub(super) fn queue<'a, 'ctx>(
     workspace: &'a mut MtpInputWorkspace<'ctx>,
@@ -165,15 +213,7 @@ pub(super) fn finite_case(
     let before = context.allocated_bytes();
     let completed = queue(workspace, &embedding, &streams, weights)?;
     report.witness_errors += usize::from(completed.numerical_refusal().is_some() || completed.statuses != [0; 13]);
-    let mut actual = Vec::new();
-    for index in [2usize, 3, 4] {
-        actual.push(read(completed.workspace.buffer(index)?)?);
-    }
-    let h2 = read(completed.workspace.buffer(5)?)?;
-    for chunk in h2.chunks_exact(10240) {
-        actual.push(chunk.to_vec());
-    }
-    actual.push(read(completed.workspace.buffer(6)?)?);
+    let actual = candidate_products(&*completed.workspace)?;
     for (old, actual) in old.iter().zip(&actual) {
         compare(old, actual, report);
     }
@@ -181,4 +221,17 @@ pub(super) fn finite_case(
     report.witness_errors +=
         usize::from(bytes(&final_values) != old[7] || context.allocated_bytes() != before || workspace.is_failed());
     Ok(())
+}
+/// The candidate's norms, projections and broadcast products, read back from its whole owners.
+fn candidate_products(workspace: &MtpInputWorkspace<'_>) -> Result<Vec<Vec<u8>>> {
+    let mut actual = Vec::new();
+    for index in [2usize, 3, 4] {
+        actual.push(read(workspace.buffer(index)?)?);
+    }
+    let h2 = read(workspace.buffer(5)?)?;
+    for chunk in h2.chunks_exact(10240) {
+        actual.push(chunk.to_vec());
+    }
+    actual.push(read(workspace.buffer(6)?)?);
+    Ok(actual)
 }

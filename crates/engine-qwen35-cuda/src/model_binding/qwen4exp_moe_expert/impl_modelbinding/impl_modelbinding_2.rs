@@ -1,7 +1,75 @@
 //! Moved out of the parent module by STRA-338: impl ModelBinding.
 
+use super::super::routed_source_descriptor_fn::validate_rows_finite;
+use super::super::routed_source_descriptor_fn::{check_matrix_tensor, check_moe_metadata, selected_expert};
 #[allow(unused_imports)]
 use super::*;
+use leleka_model_format::qwen4exp::Qwen4ExpArtifact;
+
+/// One expert matrix of a layer, admitted against its expected kind, shape and extent.
+fn moe_matrix(
+    artifact: &Qwen4ExpArtifact,
+    layer: u8,
+    role: LayerRole,
+    (routed, down): (bool, bool),
+) -> InputResult<Matrix> {
+    let role = TensorRole::Layer { layer, role };
+    let tensor = artifact.tensor(role).map_err(|_| E::Geometry)?;
+    if tensor.shard() != 0 {
+        return Err(E::Geometry);
+    }
+    let (kind, row_bytes) = descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), routed, down)?;
+    let (columns, rows) = if down { (FF, N) } else { (N, FF) };
+    Ok(Matrix { role, kind, raw_kind: tensor.kind(), columns, rows, row_bytes })
+}
+/// The shared gate scalar of a layer: one BF16 row of the model width.
+fn check_gate_scalar(artifact: &Qwen4ExpArtifact, layer: u8) -> InputResult<()> {
+    let role = TensorRole::Layer { layer, role: LayerRole::FfnGateInpShared };
+    let tensor = artifact.tensor(role).map_err(|_| E::Geometry)?;
+    if tensor.kind() != 30
+        || tensor.shard() != 0
+        || tensor.dimensions() != [N as u64]
+        || tensor.byte_length() != (N * 2) as u64
+    {
+        return Err(E::Geometry);
+    }
+    Ok(())
+}
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+/// The descriptor of one routed expert matrix, from its bound tensor.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn preload_key(
+    artifact: &Qwen4ExpArtifact,
+    tensor_role: TensorRole,
+    (layer, expert, role): (u32, u32, MoeMatrixRole),
+) -> InputResult<MoeWeightDescriptor> {
+    let tensor = artifact.tensor(tensor_role).map_err(|_| E::Geometry)?;
+    if tensor.shard() != 0 {
+        return Err(E::Geometry);
+    }
+    let (_, row_bytes) =
+        descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), true, role == MoeMatrixRole::Down)?;
+    let (columns, rows) = if role == MoeMatrixRole::Down { (FF, N) } else { (N, FF) };
+    Ok(MoeWeightDescriptor {
+        layer,
+        expert: Some(expert),
+        role: index(role) as u8,
+        raw_kind: tensor.kind(),
+        columns,
+        rows,
+        bytes: rows.checked_mul(row_bytes).ok_or(E::Geometry)?,
+    })
+}
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+/// The matrix role a preload descriptor names.
+fn preload_matrix_role(role: u8) -> InputResult<MoeMatrixRole> {
+    match role {
+        0 => Ok(MoeMatrixRole::Gate),
+        1 => Ok(MoeMatrixRole::Up),
+        2 => Ok(MoeMatrixRole::Down),
+        _ => Err(E::Range),
+    }
+}
 
 impl ModelBinding {
     pub(crate) fn moe_expert_weights(&self, layer: u32, selected: [u32; SELECTED]) -> InputResult<MoeExpertWeights> {
@@ -11,25 +79,8 @@ impl ModelBinding {
         }
         let layer_index = u8::try_from(layer).map_err(|_| E::Range)?;
         let artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
-        let t = artifact.topology();
-        if t.embedding_length() != N as u32
-            || t.expert_count() != EXPERTS as u32
-            || t.expert_used_count() != SELECTED as u32
-            || t.expert_feed_forward_length() != FF as u32
-            || t.expert_shared_feed_forward_length() != FF as u32
-        {
-            return Err(E::Metadata);
-        }
-        let make = |role: LayerRole, routed: bool, down: bool| -> InputResult<Matrix> {
-            let role = TensorRole::Layer { layer: layer_index, role };
-            let tensor = artifact.tensor(role).map_err(|_| E::Geometry)?;
-            if tensor.shard() != 0 {
-                return Err(E::Geometry);
-            }
-            let (kind, row_bytes) = descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), routed, down)?;
-            let (columns, rows) = if down { (FF, N) } else { (N, FF) };
-            Ok(Matrix { role, kind, raw_kind: tensor.kind(), columns, rows, row_bytes })
-        };
+        check_moe_metadata(&artifact)?;
+        let make = |role: LayerRole, routed: bool, down: bool| moe_matrix(&artifact, layer_index, role, (routed, down));
         let routed = [
             make(LayerRole::FfnGateExperts, true, false)?,
             make(LayerRole::FfnUpExperts, true, false)?,
@@ -40,15 +91,7 @@ impl ModelBinding {
             make(LayerRole::FfnUpShared, false, false)?,
             make(LayerRole::FfnDownShared, false, true)?,
         ];
-        let role = TensorRole::Layer { layer: layer_index, role: LayerRole::FfnGateInpShared };
-        let tensor = artifact.tensor(role).map_err(|_| E::Geometry)?;
-        if tensor.kind() != 30
-            || tensor.shard() != 0
-            || tensor.dimensions() != [N as u64]
-            || tensor.byte_length() != (N * 2) as u64
-        {
-            return Err(E::Geometry);
-        }
+        check_gate_scalar(&artifact, layer_index)?;
         Ok(MoeExpertWeights { binding: self.identity(), layer, selected, routed, shared })
     }
     /// Actual bound tensor/expert address; no synthetic selected-route object.
@@ -62,64 +105,26 @@ impl ModelBinding {
         if layer >= self.layer_count() || expert >= EXPERTS as u32 {
             return Err(E::Range);
         }
-        let tensor_role = TensorRole::Layer {
-            layer: u8::try_from(layer).map_err(|_| E::Range)?,
-            role: match role {
-                MoeMatrixRole::Gate => LayerRole::FfnGateExperts,
-                MoeMatrixRole::Up => LayerRole::FfnUpExperts,
-                MoeMatrixRole::Down => LayerRole::FfnDownExperts,
-            },
-        };
+        let tensor_role =
+            TensorRole::Layer { layer: u8::try_from(layer).map_err(|_| E::Range)?, role: routed_source_role(role) };
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
-        let t = artifact.topology();
-        if self.layer_count() != 48
-            || t.embedding_length() != N as u32
-            || t.expert_count() != EXPERTS as u32
-            || t.expert_used_count() != SELECTED as u32
-            || t.expert_feed_forward_length() != FF as u32
-            || t.expert_shared_feed_forward_length() != FF as u32
-        {
+        if self.layer_count() != 48 {
             return Err(E::Metadata);
         }
-        let tensor = artifact.tensor(tensor_role).map_err(|_| E::Geometry)?;
-        if tensor.shard() != 0 {
-            return Err(E::Geometry);
-        }
-        let (_, row_bytes) =
-            descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), true, role == MoeMatrixRole::Down)?;
-        let (columns, rows) = if role == MoeMatrixRole::Down { (FF, N) } else { (N, FF) };
-        let key = MoeWeightDescriptor {
-            layer,
-            expert: Some(expert),
-            role: index(role) as u8,
-            raw_kind: tensor.kind(),
-            columns,
-            rows,
-            bytes: rows.checked_mul(row_bytes).ok_or(E::Geometry)?,
-        };
+        check_moe_metadata(&artifact)?;
+        let key = preload_key(&artifact, tensor_role, (layer, expert, role))?;
         artifact.validate_tensor_source(tensor_role).map_err(|_| E::Read)?;
         Ok(key)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn moe_preload_block(&self, key: MoeWeightDescriptor) -> InputResult<Box<[u8]>> {
-        let role = match key.role {
-            0 => MoeMatrixRole::Gate,
-            1 => MoeMatrixRole::Up,
-            2 => MoeMatrixRole::Down,
-            _ => return Err(E::Range),
-        };
+        let role = preload_matrix_role(key.role)?;
         let expert = key.expert.ok_or(E::Range)?;
         if self.moe_preload_descriptor(key.layer, expert, role)? != key {
             return Err(E::Geometry);
         }
-        let tensor_role = TensorRole::Layer {
-            layer: u8::try_from(key.layer).map_err(|_| E::Range)?,
-            role: match role {
-                MoeMatrixRole::Gate => LayerRole::FfnGateExperts,
-                MoeMatrixRole::Up => LayerRole::FfnUpExperts,
-                MoeMatrixRole::Down => LayerRole::FfnDownExperts,
-            },
-        };
+        let tensor_role =
+            TensorRole::Layer { layer: u8::try_from(key.layer).map_err(|_| E::Range)?, role: routed_source_role(role) };
         let row_bytes = key.bytes.checked_div(key.rows).ok_or(E::Geometry)?;
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(key.bytes).map_err(|_| E::Allocation)?;
@@ -131,13 +136,7 @@ impl ModelBinding {
         if bytes.len() != key.bytes {
             return Err(E::Read);
         }
-        for row in bytes.chunks_exact(row_bytes) {
-            if matches!(key.raw_kind, 18 | 21 | 22 | 23 | 20 | 42) {
-                encoded_finite::validate_row(key.raw_kind, row, key.columns)?;
-            } else {
-                let _finite = super::super::super::decode::row(key.raw_kind, row, key.columns)?;
-            }
-        }
+        validate_rows_finite(&bytes, (row_bytes, key.raw_kind, key.columns), true)?;
         Ok(bytes)
     }
     pub(crate) fn moe_weight_descriptor(
@@ -150,22 +149,9 @@ impl ModelBinding {
             return Err(E::Metadata);
         }
         let matrix = weights.matrix(selection, role)?;
-        let expert = match selection {
-            MoeExpertSelection::Routed { slot } => Some(weights.selected[slot]),
-            MoeExpertSelection::Shared => None,
-        };
+        let expert = selected_expert(weights, selection);
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
-        let tensor = artifact.tensor(matrix.role).map_err(|_| E::Geometry)?;
-        let checked = descriptor(
-            tensor.kind(),
-            tensor.dimensions(),
-            tensor.byte_length(),
-            expert.is_some(),
-            role == MoeMatrixRole::Down,
-        )?;
-        if tensor.shard() != 0 || tensor.kind() != matrix.raw_kind || checked != (matrix.kind, matrix.row_bytes) {
-            return Err(E::Geometry);
-        }
+        check_matrix_tensor(&artifact, &matrix, (expert.is_some(), role == MoeMatrixRole::Down))?;
         artifact.validate_tensor_source(matrix.role).map_err(|_| E::Read)?;
         Ok(MoeWeightDescriptor {
             layer: weights.layer,

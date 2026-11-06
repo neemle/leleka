@@ -60,7 +60,67 @@ impl RoutedExperts {
     }
 }
 
+fn validate_ffn_inputs(
+    binding: &ModelBinding,
+    layer: LayerId,
+    residual: &ResidualReady,
+    txn: &QwenStepTxn,
+) -> Result<TokenLayer> {
+    txn.validate_binding(&binding.identity())?;
+    if layer.get() >= binding.layer_count() {
+        return Err(Error::InvalidLayer);
+    }
+    if binding.expert_count() != EXPERTS as u32 || binding.expert_used_count() != SELECTED as u32 {
+        return Err(Error::InvalidDimension);
+    }
+    residual.validate_origin(&binding.identity(), GrRole::Ffn(layer.get()))?;
+    let identity = residual.identity();
+    identity.validate(txn.token(), txn.position(), layer)?;
+    txn.validate_input(identity.token(), identity.position())?;
+    validate_activation(residual.mixed())?;
+    Ok(identity)
+}
+
+fn admitted_route_weights(binding: &ModelBinding, layer: LayerId, context: &Context<'_>) -> Result<MoeRouteWeights> {
+    admit_projection_budget(context.allocated_bytes(), context.budget_bytes())?;
+    let weights = binding.moe_route_weights(layer.get()).map_err(binding_error)?;
+    if !weights.matches(&binding.identity(), layer.get()) {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(weights)
+}
+
+fn logits_from_values(
+    binding: &ModelBinding,
+    layer: LayerId,
+    identity: TokenLayer,
+    values: [f32; EXPERTS],
+) -> Result<RouterLogits> {
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    if super::super::oracle_capture::enabled() {
+        super::super::oracle_capture::stage_current("router_logits", &values)?;
+    }
+    RouterLogits::from_preceding(binding, identity.token(), identity.position(), layer, values)
+}
+
 impl MoeRouteStage {
+    /// Routes through the retained router scratch: its own projection, routing and completion fence.
+    fn route_leased(
+        binding: &ModelBinding,
+        layer: LayerId,
+        identity: TokenLayer,
+        txn: &QwenStepTxn,
+        mut lease: crate::qwen_forward::router_scratch::RouterLease<'_, '_>,
+    ) -> Result<RoutedExperts> {
+        let values = lease.project()?;
+        let logits = logits_from_values(binding, layer, identity, values)?;
+        let current = validate_request(binding, layer, &logits, identity.token(), txn)?;
+        let routed =
+            route_with(binding.identity(), binding.expert_count(), &logits, current, |values| lease.route(values))?;
+        lease.complete()?;
+        Ok(routed)
+    }
+
     /// Native-profile router projection from the exact typed FFN GR read.
     pub(in super::super) fn route_from_ffn(
         binding: &ModelBinding,
@@ -69,49 +129,18 @@ impl MoeRouteStage {
         txn: &mut QwenStepTxn,
         cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<RoutedExperts> {
-        txn.validate_binding(&binding.identity())?;
-        if layer.get() >= binding.layer_count() {
-            return Err(Error::InvalidLayer);
-        }
-        if binding.expert_count() != EXPERTS as u32 || binding.expert_used_count() != SELECTED as u32 {
-            return Err(Error::InvalidDimension);
-        }
-        residual.validate_origin(&binding.identity(), GrRole::Ffn(layer.get()))?;
-        let identity = residual.identity();
-        identity.validate(txn.token(), txn.position(), layer)?;
-        txn.validate_input(identity.token(), identity.position())?;
-        validate_activation(residual.mixed())?;
+        let identity = validate_ffn_inputs(binding, layer, residual, txn)?;
         let context = txn.cuda_context()?;
-        admit_projection_budget(context.allocated_bytes(), context.budget_bytes())?;
-        let weights = binding.moe_route_weights(layer.get()).map_err(binding_error)?;
-        if !weights.matches(&binding.identity(), layer.get()) {
-            return Err(Error::IdentityMismatch);
-        }
+        let weights = admitted_route_weights(binding, layer, context)?;
         if let Some(cache) = cache
-            && let Some(mut lease) = cache.router_scratch(binding, context, residual)?
+            && let Some(lease) = cache.router_scratch(binding, context, residual)?
         {
-            let values = lease.project()?;
-            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            if super::super::oracle_capture::enabled() {
-                super::super::oracle_capture::stage_current("router_logits", &values)?;
-            }
-            let logits = RouterLogits::from_preceding(binding, identity.token(), identity.position(), layer, values)?;
-            let current = validate_request(binding, layer, &logits, identity.token(), txn)?;
-            let routed =
-                route_with(binding.identity(), binding.expert_count(), &logits, current, |values| lease.route(values))?;
-            lease.complete()?;
-            return Ok(routed);
+            return Self::route_leased(binding, layer, identity, txn, lease);
         }
         let values = project_logits(context, binding, &weights, residual.mixed(), layer.get(), cache)?;
-
-        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if super::super::oracle_capture::enabled() {
-            super::super::oracle_capture::stage_current("router_logits", &values)?;
-        }
-        let logits = RouterLogits::from_preceding(binding, identity.token(), identity.position(), layer, values)?;
+        let logits = logits_from_values(binding, layer, identity, values)?;
         Self::route(binding, layer, &logits, identity.token(), txn)
     }
-
     /// Route one token using the closed, fixed CUDA Driver operation. The
     /// transaction owns the device context; no kernel name or geometry is
     /// supplied here. All products remain local until output validation ends.

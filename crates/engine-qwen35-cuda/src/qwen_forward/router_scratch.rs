@@ -16,6 +16,25 @@ const RESERVE: usize = 128 * 1024 * 1024;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) const ROUTER_BYTES: usize = 14416;
 
+/// The scratch must fit the context budget and the free device memory; a failed memory query marks it failed.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn admit_router(context: &Context<'_>, failed: &Cell<bool>) -> Result<()> {
+    if failed.get() || context.is_poisoned() {
+        return Err(Error::CudaExecution);
+    }
+    let needed = ROUTER_BYTES.checked_add(RESERVE).ok_or(Error::Overflow)?;
+    if context.allocated_bytes().checked_add(needed).is_none_or(|n| n > context.budget_bytes()) {
+        return Err(Error::InputAllocation);
+    }
+    let (free, _) = context.memory_info().map_err(|error| {
+        failed.set(true);
+        map_driver_error(error)
+    })?;
+    if free < needed {
+        return Err(Error::InputAllocation);
+    }
+    Ok(())
+}
 // Numeric storage has no model certificate. Only the outer authenticated loan
 // can expose its products to the model. The test child can compare real buffers.
 struct RouterBuffers<'ctx> {
@@ -26,20 +45,7 @@ struct RouterBuffers<'ctx> {
 impl<'ctx> RouterBuffers<'ctx> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn new(context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>) -> Result<Self> {
-        if failed.get() || context.is_poisoned() {
-            return Err(Error::CudaExecution);
-        }
-        let needed = ROUTER_BYTES.checked_add(RESERVE).ok_or(Error::Overflow)?;
-        if context.allocated_bytes().checked_add(needed).is_none_or(|n| n > context.budget_bytes()) {
-            return Err(Error::InputAllocation);
-        }
-        let (free, _) = context.memory_info().map_err(|error| {
-            failed.set(true);
-            map_driver_error(error)
-        })?;
-        if free < needed {
-            return Err(Error::InputAllocation);
-        }
+        admit_router(context, &failed)?;
         let mut result = Self { context, slots: std::array::from_fn(|_| None), failed };
         for (index, bytes) in EXTENTS.into_iter().enumerate() {
             match context.allocate(bytes) {
@@ -65,6 +71,26 @@ impl<'ctx> RouterBuffers<'ctx> {
         }
         Ok(())
     }
+    /// A failed CUDA execution or a poisoned context marks the scratch failed; other refusals leave it healthy.
+    fn note_outcome<T>(&self, operation: &Result<T>) {
+        if operation.as_ref().err() == Some(&Error::CudaExecution) || self.context.is_poisoned() {
+            self.failed.set(true);
+        }
+    }
+    fn run_project(&mut self, matrix: &DeviceBuffer<'_>, input_bytes: &[u8; 10240]) -> Result<[f32; 512]> {
+        let [input, output, _, _, _] = &mut self.slots;
+        let input = input.as_mut().ok_or(Error::IdentityMismatch)?;
+        let output = output.as_mut().ok_or(Error::IdentityMismatch)?;
+        input.copy_from(input_bytes).map_err(map_driver_error)?;
+        self.context
+            .bf16_f32(matrix, input, output, Bf16ProjectionShape { rows: 512, columns: 2560 })
+            .map_err(map_driver_error)?;
+        let mut bytes = [0u8; 2048];
+        output.copy_to(&mut bytes).map_err(map_driver_error)?;
+        Ok(std::array::from_fn(|i| {
+            f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().expect("fixed router output"))
+        }))
+    }
     fn project(&mut self, matrix: &DeviceBuffer<'_>, activation: &[f32]) -> Result<[f32; 512]> {
         self.check()?;
         validate_activation(activation)?;
@@ -75,28 +101,33 @@ impl<'ctx> RouterBuffers<'ctx> {
         for (bytes, value) in input_bytes.as_chunks_mut::<4>().0.iter_mut().zip(activation) {
             *bytes = value.to_bits().to_le_bytes();
         }
-        let operation = (|| -> Result<[f32; 512]> {
-            let [input, output, _, _, _] = &mut self.slots;
-            let input = input.as_mut().ok_or(Error::IdentityMismatch)?;
-            let output = output.as_mut().ok_or(Error::IdentityMismatch)?;
-            input.copy_from(&input_bytes).map_err(map_driver_error)?;
-            self.context
-                .bf16_f32(matrix, input, output, Bf16ProjectionShape { rows: 512, columns: 2560 })
-                .map_err(map_driver_error)?;
-            let mut bytes = [0u8; 2048];
-            output.copy_to(&mut bytes).map_err(map_driver_error)?;
-            Ok(std::array::from_fn(|i| {
-                f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().expect("fixed router output"))
-            }))
-        })();
-        if operation.as_ref().err() == Some(&Error::CudaExecution) || self.context.is_poisoned() {
-            self.failed.set(true);
-        }
+        let operation = self.run_project(matrix, &input_bytes);
+        self.note_outcome(&operation);
         let values = operation?;
         // Numerical refusal leaves reusable buffers healthy; the next call fully
         // overwrites every producer role before it reads that role.
         validate_logits(&values)?;
         Ok(values)
+    }
+    fn run_route(&mut self, logits_bytes: &[u8; 2048]) -> Result<([i32; 10], [f32; 10])> {
+        let [_, _, input, ids, weights] = &mut self.slots;
+        let input = input.as_mut().ok_or(Error::IdentityMismatch)?;
+        let ids = ids.as_mut().ok_or(Error::IdentityMismatch)?;
+        let weights = weights.as_mut().ok_or(Error::IdentityMismatch)?;
+        input.copy_from(logits_bytes).map_err(map_driver_error)?;
+        self.context.qwen_route_top10(input, ids, weights).map_err(map_driver_error)?;
+        let mut ids_bytes = [0u8; 40];
+        let mut weights_bytes = [0u8; 40];
+        ids.copy_to(&mut ids_bytes).map_err(map_driver_error)?;
+        weights.copy_to(&mut weights_bytes).map_err(map_driver_error)?;
+        Ok((
+            std::array::from_fn(|i| {
+                i32::from_ne_bytes(ids_bytes[i * 4..i * 4 + 4].try_into().expect("fixed ID extent"))
+            }),
+            std::array::from_fn(|i| {
+                f32::from_ne_bytes(weights_bytes[i * 4..i * 4 + 4].try_into().expect("fixed weight extent"))
+            }),
+        ))
     }
     fn route(&mut self, values: &[f32; 512]) -> Result<([i32; 10], [f32; 10])> {
         self.check()?;
@@ -105,29 +136,8 @@ impl<'ctx> RouterBuffers<'ctx> {
         for (bytes, value) in logits_bytes.as_chunks_mut::<4>().0.iter_mut().zip(values) {
             *bytes = value.to_ne_bytes();
         }
-        let operation = (|| -> Result<([i32; 10], [f32; 10])> {
-            let [_, _, input, ids, weights] = &mut self.slots;
-            let input = input.as_mut().ok_or(Error::IdentityMismatch)?;
-            let ids = ids.as_mut().ok_or(Error::IdentityMismatch)?;
-            let weights = weights.as_mut().ok_or(Error::IdentityMismatch)?;
-            input.copy_from(&logits_bytes).map_err(map_driver_error)?;
-            self.context.qwen_route_top10(input, ids, weights).map_err(map_driver_error)?;
-            let mut ids_bytes = [0u8; 40];
-            let mut weights_bytes = [0u8; 40];
-            ids.copy_to(&mut ids_bytes).map_err(map_driver_error)?;
-            weights.copy_to(&mut weights_bytes).map_err(map_driver_error)?;
-            Ok((
-                std::array::from_fn(|i| {
-                    i32::from_ne_bytes(ids_bytes[i * 4..i * 4 + 4].try_into().expect("fixed ID extent"))
-                }),
-                std::array::from_fn(|i| {
-                    f32::from_ne_bytes(weights_bytes[i * 4..i * 4 + 4].try_into().expect("fixed weight extent"))
-                }),
-            ))
-        })();
-        if operation.as_ref().err() == Some(&Error::CudaExecution) || self.context.is_poisoned() {
-            self.failed.set(true);
-        }
+        let operation = self.run_route(&logits_bytes);
+        self.note_outcome(&operation);
         operation
     }
     fn drain(&mut self) -> Result<()> {

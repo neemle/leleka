@@ -139,30 +139,34 @@ pub(in super::super) fn choose(
 ) -> Result<OriginalServeChoice, BackendError> {
     match mode {
         OriginalServeMode::Preview => Ok(OriginalServeChoice::Preview { reason: "preview selected".to_owned() }),
-        OriginalServeMode::Auto => {
-            if let Some(why) = ineligible(facts) {
-                return Ok(OriginalServeChoice::Preview { reason: why.to_owned() });
-            }
-            if !unsealed.is_empty() {
-                return Ok(OriginalServeChoice::Preview {
-                    reason: format!("the build lacks: {}", unsealed.join(", ")),
-                });
-            }
-            Ok(OriginalServeChoice::Original)
-        }
-        OriginalServeMode::Original => {
-            if let Some(why) = ineligible(facts) {
-                return Err(super::super::invalid_dynamic(format!("Original serve cannot start: {why}")));
-            }
-            if !unsealed.is_empty() {
-                return Err(super::super::unsupported_dynamic(format!(
-                    "Original serve is selected but this build lacks: {}",
-                    unsealed.join(", ")
-                )));
-            }
-            Ok(OriginalServeChoice::Original)
-        }
+        OriginalServeMode::Auto => Ok(choose_auto(facts, unsealed)),
+        OriginalServeMode::Original => choose_original(facts, unsealed),
     }
+}
+
+/// `Auto`: the Original path when eligible and sealed, the preview path (with the reason) otherwise.
+fn choose_auto(facts: &ConfigFacts, unsealed: &[&str]) -> OriginalServeChoice {
+    if let Some(why) = ineligible(facts) {
+        return OriginalServeChoice::Preview { reason: why.to_owned() };
+    }
+    if !unsealed.is_empty() {
+        return OriginalServeChoice::Preview { reason: format!("the build lacks: {}", unsealed.join(", ")) };
+    }
+    OriginalServeChoice::Original
+}
+
+/// `Original`: the Original path or a refusal that names why it cannot start.
+fn choose_original(facts: &ConfigFacts, unsealed: &[&str]) -> Result<OriginalServeChoice, BackendError> {
+    if let Some(why) = ineligible(facts) {
+        return Err(super::super::invalid_dynamic(format!("Original serve cannot start: {why}")));
+    }
+    if !unsealed.is_empty() {
+        return Err(super::super::unsupported_dynamic(format!(
+            "Original serve is selected but this build lacks: {}",
+            unsealed.join(", ")
+        )));
+    }
+    Ok(OriginalServeChoice::Original)
 }
 
 /// Request-size admission shared with the stack: `n + max_new + 8 <= max_context`.

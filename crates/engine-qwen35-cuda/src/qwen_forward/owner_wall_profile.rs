@@ -126,32 +126,40 @@ impl Drop for Scope {
             return;
         };
         let elapsed = u64::try_from(started.elapsed().as_nanos());
-        let recorded = STATE.try_with(|cell| {
-            let Ok(mut state) = cell.try_borrow_mut() else {
-                recording_fault();
-                return;
-            };
-            if !state.active || state.generation != generation || state.in_flight == 0 {
-                state.invalid = true;
-                return;
-            }
-            state.in_flight -= 1;
-            let Ok(elapsed) = elapsed else {
-                state.invalid = true;
-                return;
-            };
-            let totals = &mut state.totals[self.stage as usize];
-            let update = totals.count.checked_add(1).zip(totals.total_ns.checked_add(elapsed));
-            if let Some((count, total_ns)) = update {
-                totals.count = count;
-                totals.total_ns = total_ns;
-                totals.max_ns = totals.max_ns.max(elapsed);
-            } else {
-                state.invalid = true;
-            }
-        });
+        let recorded = STATE.try_with(|cell| leave(cell, self.stage, generation, elapsed));
         if recorded.is_err() {
             recording_fault();
+        }
+    }
+}
+
+fn leave(cell: &RefCell<State>, stage: Stage, generation: u64, elapsed: Result<u64, std::num::TryFromIntError>) {
+    let Ok(mut state) = cell.try_borrow_mut() else {
+        recording_fault();
+        return;
+    };
+    if !state.active || state.generation != generation || state.in_flight == 0 {
+        state.invalid = true;
+        return;
+    }
+    state.in_flight -= 1;
+    let Ok(elapsed) = elapsed else {
+        state.invalid = true;
+        return;
+    };
+    state.add(stage, elapsed);
+}
+
+impl State {
+    fn add(&mut self, stage: Stage, elapsed: u64) {
+        let totals = &mut self.totals[stage as usize];
+        let update = totals.count.checked_add(1).zip(totals.total_ns.checked_add(elapsed));
+        if let Some((count, total_ns)) = update {
+            totals.count = count;
+            totals.total_ns = total_ns;
+            totals.max_ns = totals.max_ns.max(elapsed);
+        } else {
+            self.invalid = true;
         }
     }
 }

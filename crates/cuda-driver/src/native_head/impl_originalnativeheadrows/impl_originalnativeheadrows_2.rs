@@ -21,24 +21,25 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
             t,
             failed: Cell::new(false),
         };
-        let op = (|| {
-            owner.mixed = Some(owner.head.context.allocate(t * owner.head.n * 4)?);
-            owner.q8 = Some(owner.head.context.allocate(t * owner.head.n / 32 * 36)?);
-            owner.logits = Some(owner.head.context.allocate(t * owner.head.vocab * 4)?);
-            let guard = owner.head.context.enter()?;
-            let mapped = MappedAllocation::new(t * 4);
-            let pop = guard.finish();
-            if pop.is_err() {
-                owner.head.context.poison();
-                owner.head.context.retain_driver();
-            }
-            owner.mapped = Some(combine(mapped, pop)?);
-            Ok(())
-        })();
-        if let Err(primary) = op {
+        if let Err(primary) = owner.allocate_buffers() {
             return combine(Err(primary), owner.close_inner());
         }
         Ok(owner)
+    }
+    fn allocate_buffers(&mut self) -> Result<()> {
+        let (t, context) = (self.t, self.head.context);
+        self.mixed = Some(context.allocate(t * self.head.n * 4)?);
+        self.q8 = Some(context.allocate(t * self.head.n / 32 * 36)?);
+        self.logits = Some(context.allocate(t * self.head.vocab * 4)?);
+        let guard = context.enter()?;
+        let mapped = MappedAllocation::new(t * 4);
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poison();
+            context.retain_driver();
+        }
+        self.mapped = Some(combine(mapped, pop)?);
+        Ok(())
     }
     pub fn rows(&self) -> usize {
         self.t
@@ -159,6 +160,20 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
     ) -> Result<NativeHeadSelection> {
         let NativeHeadSampling { position: pos0, params, history, history_len, path, enabled: head_sampling } =
             sampling;
+        self.check_sampling_request(stream, &params, history_len, pos0)?;
+        self.commands.borrow_mut().clear();
+        if head_sampling && sampling_needed(&params, history.is_some()) {
+            self.sample_on_stream(stream, params, pos0, history, history_len, path)?;
+        }
+        self.read_selection(pos0)
+    }
+    fn check_sampling_request(
+        &self,
+        stream: &OriginalGpuStream<'ctx>,
+        params: &SamplerParams,
+        history_len: usize,
+        pos0: u64,
+    ) -> Result<()> {
         self.validate_context(self.head.context)?;
         stream.validate_context(self.head.context)?;
         params.validate()?;
@@ -168,38 +183,59 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         if pos0.checked_add(self.t as u64 - 1).is_none() {
             return Err(Error::InvalidSize);
         }
+        Ok(())
+    }
+    fn sample_on_stream(
+        &mut self,
+        stream: &mut OriginalGpuStream<'ctx>,
+        params: SamplerParams,
+        pos0: u64,
+        history: Option<&DeviceBuffer<'ctx>>,
+        history_len: usize,
+        path: SamplerPath,
+    ) -> Result<()> {
+        let mut p = params;
+        p.counter = pos0;
+        let (history, history_len) = self.penalty_history(&p, history, history_len)?;
+        let mut commands = self.sample_commands(p, history, history_len, path, stream.native_head_stream_key()?)?;
+        self.prepare_commands(&commands)?;
+        let span_sample = crate::host_profile::span("head.sample_sync");
+        let operation = stream.with_enqueue(|h| self.submit(h, std::mem::take(&mut commands)));
+        let sync = stream.synchronize();
+        drop(span_sample);
+        combine(operation, sync)?;
         self.commands.borrow_mut().clear();
-        if head_sampling && ((!params.greedy && params.temperature > 0.0) || history.is_some()) {
-            let mut p = params;
-            p.counter = pos0;
-            // Original sampler ignores the history pointer entirely with penalties off.
-            // An empty optional history must not create a zero-byte admission failure.
-            let (history, history_len) = if p.penalty_last_n > 0 {
-                let h = history.ok_or(Error::InvalidQwenShape)?;
-                if history_len == 0 {
-                    return Err(Error::InvalidQwenShape);
-                }
-                admit_history_prefix(
-                    self.head.context,
-                    h,
-                    self.t.checked_mul(history_len).and_then(|n| n.checked_mul(4)).ok_or(Error::InvalidSize)?,
-                )?;
-                disjoint(h, self.buffer(&self.mixed)?)?;
-                disjoint(h, self.buffer(&self.q8)?)?;
-                disjoint(h, self.buffer(&self.logits)?)?;
-                (Some(h), history_len)
-            } else {
-                (None, 0)
-            };
-            let mut commands = self.sample_commands(p, history, history_len, path, stream.native_head_stream_key()?)?;
-            self.prepare_commands(&commands)?;
-            let span_sample = crate::host_profile::span("head.sample_sync");
-            let operation = stream.with_enqueue(|h| self.submit(h, std::mem::take(&mut commands)));
-            let sync = stream.synchronize();
-            drop(span_sample);
-            combine(operation, sync)?;
-            self.commands.borrow_mut().clear();
+        Ok(())
+    }
+    fn penalty_history<'a>(
+        &self,
+        p: &SamplerParams,
+        history: Option<&'a DeviceBuffer<'ctx>>,
+        history_len: usize,
+    ) -> Result<(Option<&'a DeviceBuffer<'ctx>>, usize)> {
+        // Original sampler ignores the history pointer entirely with penalties off.
+        // An empty optional history must not create a zero-byte admission failure.
+        if p.penalty_last_n <= 0 {
+            return Ok((None, 0));
         }
+        let h = history.ok_or(Error::InvalidQwenShape)?;
+        if history_len == 0 {
+            return Err(Error::InvalidQwenShape);
+        }
+        self.admit_penalty_history(h, history_len)?;
+        Ok((Some(h), history_len))
+    }
+    fn admit_penalty_history(&self, h: &DeviceBuffer<'ctx>, history_len: usize) -> Result<()> {
+        admit_history_prefix(
+            self.head.context,
+            h,
+            self.t.checked_mul(history_len).and_then(|n| n.checked_mul(4)).ok_or(Error::InvalidSize)?,
+        )?;
+        disjoint(h, self.buffer(&self.mixed)?)?;
+        disjoint(h, self.buffer(&self.q8)?)?;
+        disjoint(h, self.buffer(&self.logits)?)
+    }
+    fn read_selection(&self, pos0: u64) -> Result<NativeHeadSelection> {
         let _span_ids = crate::host_profile::span("head.read_ids");
         let ids = self.mapped.as_ref().ok_or(Error::ContextPoisoned)?.read_i32(self.t)?;
         if ids.iter().any(|&id| id < 0 || id as usize >= self.head.vocab) {
@@ -207,4 +243,8 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         }
         Ok(NativeHeadSelection { ids, position: pos0, vocabulary: self.head.vocab })
     }
+}
+/// The sampler kernels run only for a stochastic request or one that carries a penalty history.
+fn sampling_needed(params: &SamplerParams, has_history: bool) -> bool {
+    (!params.greedy && params.temperature > 0.0) || has_history
 }

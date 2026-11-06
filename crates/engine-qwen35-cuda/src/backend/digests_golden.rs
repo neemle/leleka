@@ -4,10 +4,9 @@ use super::*;
 
 const BOUND: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-#[test]
-fn identity_digests_match_their_golden_values() {
+fn golden_profile_digests() -> [(&'static str, String, &'static str); 4] {
     let profile = RANKED_EXPERT_PROFILE_SHA;
-    let golden: [(&str, String, &str); 12] = [
+    [
         (
             "optimized without profile",
             optimized_execution_digest(BOUND, None),
@@ -28,6 +27,12 @@ fn identity_digests_match_their_golden_values() {
             streamed_spill_execution_digest(BOUND, profile),
             "sha256:713bf52214d58605db81c971266dae25b9e66495d52db1c76996665975d5c473",
         ),
+    ]
+}
+
+fn golden_residency_digests() -> [(&'static str, String, &'static str); 4] {
+    let profile = RANKED_EXPERT_PROFILE_SHA;
+    [
         (
             "retained scratch",
             retained_scratch_execution_digest(BOUND, profile),
@@ -48,6 +53,11 @@ fn identity_digests_match_their_golden_values() {
             original_serve_execution_digest(BOUND),
             "sha256:5e712fad69be8561f847a294460b2583dd2ae37b81d4c818c4862f154d5ff130",
         ),
+    ]
+}
+
+fn golden_mode_digests() -> [(&'static str, String, &'static str); 4] {
+    [
         (
             "kar expert mode",
             kar_expert_mode_digest(BOUND, &[7u8; 32]),
@@ -68,7 +78,12 @@ fn identity_digests_match_their_golden_values() {
             kar_mode_digest(&[1u8; 32], &[2u8; 32]),
             "sha256:8481f48e452c12ca1c2351f2079d29c1ee2459ab45e86c06f67b2fe6217530a3",
         ),
-    ];
+    ]
+}
+
+#[test]
+fn identity_digests_match_their_golden_values() {
+    let golden = golden_profile_digests().into_iter().chain(golden_residency_digests()).chain(golden_mode_digests());
     for (name, got, want) in golden {
         assert_eq!(got, want, "{name} digest changed");
     }

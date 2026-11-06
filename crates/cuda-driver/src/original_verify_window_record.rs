@@ -235,50 +235,9 @@ fn pre<O: WindowOps>(ops: &mut O, policy: &WindowPolicy, ple: bool, l: usize, ro
     ops.hc_read(l, HcHalf::Attention, pending, rows)?;
     stamp(ops, l, 1, rows)?;
     if !is_qsa_layer(l) {
-        let g = gdn_index(l).ok_or(Error::InvalidQwenShape)?;
-        ops.quantize_q8_1(l, QuantSource::Mixed, rows)?;
-        ops.mmvq(l, Projection::GdnQkv, rows)?;
-        stamp(ops, l, 2, rows)?;
-        ops.gdn_conv(g, rows)?;
-        stamp(ops, l, 3, rows)?;
-        ops.gdn_alpha_beta(g, rows)?;
-        stamp(ops, l, 4, rows)?;
-        ops.mmvq(l, Projection::GdnGate, rows)?;
-        stamp(ops, l, 5, rows)?;
-        ops.gdn_recurrence(g, rows)?;
-        stamp(ops, l, 6, rows)?;
-        ops.quantize_q8_1(l, QuantSource::GdnY, rows)?;
-        ops.mmvq(l, Projection::GdnOut, rows)?;
+        pre_gdn(ops, l, rows)?;
     } else {
-        let q = qsa_index(l).ok_or(Error::InvalidQwenShape)?;
-        let batched = policy.dec_batch && n > 1;
-        ops.quantize_q8_1(l, QuantSource::Mixed, rows)?;
-        ops.qsa_index_k(q, rows, batched)?;
-        stamp(ops, l, 7, rows)?;
-        ops.mmvq(l, Projection::QsaK, rows)?;
-        ops.mmvq(l, Projection::QsaV, rows)?;
-        ops.qsa_k_norm_rope(q, rows, batched)?;
-        stamp(ops, l, 8, rows)?;
-        if rows.group == 0 {
-            ops.qsa_tail_snapshot(q)?;
-        }
-        ops.qsa_kv_append(q, rows)?;
-        ops.qsa_indexer_append(q, rows)?;
-        stamp(ops, l, 9, rows)?;
-        ops.mmvq(l, Projection::QsaQ, rows)?;
-        ops.qsa_q_path(q, rows, batched)?;
-        ops.qsa_index_q_path(q, rows, batched)?;
-        stamp(ops, l, 10, rows)?;
-        ops.qsa_block_scores_topk(q, rows)?;
-        stamp(ops, l, 11, rows)?;
-        ops.qsa_kv_resolve(q, rows)?;
-        stamp(ops, l, 12, rows)?;
-        ops.qsa_decode_attention(q, rows)?;
-        stamp(ops, l, 13, rows)?;
-        ops.qsa_gate(q, rows, batched)?;
-        stamp(ops, l, 14, rows)?;
-        ops.quantize_q8_1(l, QuantSource::Attention, rows)?;
-        ops.mmvq(l, Projection::QsaOut, rows)?;
+        pre_qsa(ops, policy, l, rows)?;
     }
     stamp(ops, l, 16, rows)?;
     ops.hc_read(l, HcHalf::Ffn, true, rows)?;
@@ -289,6 +248,62 @@ fn pre<O: WindowOps>(ops: &mut O, policy: &WindowPolicy, ple: bool, l: usize, ro
     ops.shared_expert(l, rows, policy.dec_batch)?;
     ops.quantize_expert_input(l, rows)?;
     stamp(ops, l, 18, rows)
+}
+
+/// The gated delta-net half of `pre`: QKV and gate projections, conv, alpha/beta, recurrence, output projection.
+fn pre_gdn<O: WindowOps>(ops: &mut O, l: usize, rows: Rows) -> Result<()> {
+    let g = gdn_index(l).ok_or(Error::InvalidQwenShape)?;
+    ops.quantize_q8_1(l, QuantSource::Mixed, rows)?;
+    ops.mmvq(l, Projection::GdnQkv, rows)?;
+    stamp(ops, l, 2, rows)?;
+    ops.gdn_conv(g, rows)?;
+    stamp(ops, l, 3, rows)?;
+    ops.gdn_alpha_beta(g, rows)?;
+    stamp(ops, l, 4, rows)?;
+    ops.mmvq(l, Projection::GdnGate, rows)?;
+    stamp(ops, l, 5, rows)?;
+    ops.gdn_recurrence(g, rows)?;
+    stamp(ops, l, 6, rows)?;
+    ops.quantize_q8_1(l, QuantSource::GdnY, rows)?;
+    ops.mmvq(l, Projection::GdnOut, rows)
+}
+
+/// The sparse-attention half of `pre`: K/V and indexer projections and appends, then the query path and attention.
+fn pre_qsa<O: WindowOps>(ops: &mut O, policy: &WindowPolicy, l: usize, rows: Rows) -> Result<()> {
+    let q = qsa_index(l).ok_or(Error::InvalidQwenShape)?;
+    let batched = policy.dec_batch && rows.len() > 1;
+    ops.quantize_q8_1(l, QuantSource::Mixed, rows)?;
+    ops.qsa_index_k(q, rows, batched)?;
+    stamp(ops, l, 7, rows)?;
+    ops.mmvq(l, Projection::QsaK, rows)?;
+    ops.mmvq(l, Projection::QsaV, rows)?;
+    ops.qsa_k_norm_rope(q, rows, batched)?;
+    stamp(ops, l, 8, rows)?;
+    if rows.group == 0 {
+        ops.qsa_tail_snapshot(q)?;
+    }
+    ops.qsa_kv_append(q, rows)?;
+    ops.qsa_indexer_append(q, rows)?;
+    stamp(ops, l, 9, rows)?;
+    pre_qsa_attention(ops, l, q, (rows, batched))
+}
+
+/// The query path, block selection, resolve, decode attention, gate and output projection.
+fn pre_qsa_attention<O: WindowOps>(ops: &mut O, l: usize, q: usize, (rows, batched): (Rows, bool)) -> Result<()> {
+    ops.mmvq(l, Projection::QsaQ, rows)?;
+    ops.qsa_q_path(q, rows, batched)?;
+    ops.qsa_index_q_path(q, rows, batched)?;
+    stamp(ops, l, 10, rows)?;
+    ops.qsa_block_scores_topk(q, rows)?;
+    stamp(ops, l, 11, rows)?;
+    ops.qsa_kv_resolve(q, rows)?;
+    stamp(ops, l, 12, rows)?;
+    ops.qsa_decode_attention(q, rows)?;
+    stamp(ops, l, 13, rows)?;
+    ops.qsa_gate(q, rows, batched)?;
+    stamp(ops, l, 14, rows)?;
+    ops.quantize_q8_1(l, QuantSource::Attention, rows)?;
+    ops.mmvq(l, Projection::QsaOut, rows)
 }
 
 fn post<O: WindowOps>(ops: &mut O, policy: &WindowPolicy, groups: usize, l: usize, rows: Rows) -> Result<()> {

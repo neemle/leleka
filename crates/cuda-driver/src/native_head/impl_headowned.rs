@@ -15,26 +15,12 @@ impl HeadOwned<'_> {
         }
     }
     pub(super) fn close(&mut self) -> Result<()> {
-        if self.weights.is_none()
-            && self.scalar_q8.is_none()
-            && self.kernels.is_none()
-            && self.sampling.get_mut().is_empty()
-        {
+        if self.is_released() {
             return Ok(());
         }
         self.failed.set(true);
         if self.context.is_poisoned() {
-            if let Some(b) = self.scalar_q8.take() {
-                std::mem::forget(b);
-            }
-            if let Some(b) = self.weights.take() {
-                std::mem::forget(b);
-            }
-            if let Some(k) = self.kernels.take() {
-                std::mem::forget(k);
-            }
-            std::mem::forget(std::mem::take(self.sampling.get_mut()));
-            self.context.retain_driver();
+            self.leak_all();
             return Err(Error::ContextPoisoned);
         }
         let sync = self.context.synchronize();
@@ -42,6 +28,37 @@ impl HeadOwned<'_> {
             self.context.poison();
             return combine(sync, self.close());
         }
+        let scratch = self.release_scratch();
+        let weights = self.release_weights();
+        let guard = self.context.enter()?;
+        let module = self.kernels.take().map_or(Ok(()), Kernels::close);
+        let pop = guard.finish();
+        if module.is_err() || pop.is_err() {
+            self.context.poison();
+        }
+        combine(combine(combine(scratch, weights), module), pop)
+    }
+    fn is_released(&mut self) -> bool {
+        self.weights.is_none()
+            && self.scalar_q8.is_none()
+            && self.kernels.is_none()
+            && self.sampling.get_mut().is_empty()
+    }
+    /// An uncertain Context never frees: every owner is leaked and the driver retained.
+    fn leak_all(&mut self) {
+        if let Some(b) = self.scalar_q8.take() {
+            std::mem::forget(b);
+        }
+        if let Some(b) = self.weights.take() {
+            std::mem::forget(b);
+        }
+        if let Some(k) = self.kernels.take() {
+            std::mem::forget(k);
+        }
+        std::mem::forget(std::mem::take(self.sampling.get_mut()));
+        self.context.retain_driver();
+    }
+    fn release_scratch(&mut self) -> Result<()> {
         let mut scratch = self.scalar_q8.take().map_or(Ok(()), DeviceBuffer::release);
         for mut slot in self.sampling.get_mut().drain(..) {
             if let Some(b) = slot.buffer.take() {
@@ -51,20 +68,16 @@ impl HeadOwned<'_> {
                 scratch = combine(scratch, b.release());
             }
         }
-        let weights = self.weights.take().map_or(Ok(()), |b| match Rc::try_unwrap(b) {
+        scratch
+    }
+    fn release_weights(&mut self) -> Result<()> {
+        self.weights.take().map_or(Ok(()), |b| match Rc::try_unwrap(b) {
             Ok(b) => b.release(),
             Err(b) => {
                 drop(b);
                 Ok(())
             }
-        });
-        let guard = self.context.enter()?;
-        let module = self.kernels.take().map_or(Ok(()), Kernels::close);
-        let pop = guard.finish();
-        if module.is_err() || pop.is_err() {
-            self.context.poison();
-        }
-        combine(combine(combine(scratch, weights), module), pop)
+        })
     }
 }
 impl Drop for HeadOwned<'_> {
@@ -81,22 +94,36 @@ impl<'ctx> Context<'ctx> {
         payload: &[u8],
         dispatch: NativeHeadDispatch,
     ) -> Result<OriginalNativeHead<'ctx>> {
-        geometry(n, vocab)?;
-        if !native_head_supported(kind) {
-            return Err(Error::UnsupportedQwenOperation);
-        }
-        let bytes = native_head_row_bytes(kind, n)?.checked_mul(vocab).ok_or(Error::InvalidSize)?;
-        if payload.len() != bytes {
-            return Err(Error::ShapeMismatch { expected: bytes, actual: payload.len() });
-        }
+        let bytes = head_payload_bytes(kind, n, vocab, payload)?;
         // Unsealed assets refuse before admission/allocation; modules have a real owner
         // before pop so an uncertain Context never drops their driver dependencies.
         if native_asset().is_none() || iq_asset().is_none() || sampler_asset().is_none() {
             return Err(Error::UnsupportedQwenOperation);
         }
         admission(self, bytes.checked_add(n / 32 * 36).ok_or(Error::InvalidSize)?)?;
-        let mut owner = HeadOwned {
-            context: self,
+        let mut owner = HeadOwned::empty(self, kind, n, vocab, dispatch);
+        if let Err(primary) = owner.upload(bytes, payload) {
+            return combine(Err(primary), owner.close());
+        }
+        Ok(OriginalNativeHead { inner: Rc::new(owner) })
+    }
+}
+/// Validated byte size of the native head payload for `kind`, `n` columns and `vocab` rows.
+fn head_payload_bytes(kind: u32, n: usize, vocab: usize, payload: &[u8]) -> Result<usize> {
+    geometry(n, vocab)?;
+    if !native_head_supported(kind) {
+        return Err(Error::UnsupportedQwenOperation);
+    }
+    let bytes = native_head_row_bytes(kind, n)?.checked_mul(vocab).ok_or(Error::InvalidSize)?;
+    if payload.len() != bytes {
+        return Err(Error::ShapeMismatch { expected: bytes, actual: payload.len() });
+    }
+    Ok(bytes)
+}
+impl<'ctx> HeadOwned<'ctx> {
+    fn empty(context: &'ctx Context<'ctx>, kind: u32, n: usize, vocab: usize, dispatch: NativeHeadDispatch) -> Self {
+        Self {
+            context,
             weights: None,
             scalar_q8: None,
             kernels: None,
@@ -106,32 +133,29 @@ impl<'ctx> Context<'ctx> {
             dispatch,
             failed: Cell::new(false),
             sampling: RefCell::new(Vec::new()),
-        };
-        let op = (|| {
-            let guard = self.enter()?;
-            let load = match Kernels::load() {
-                Ok(k) => {
-                    owner.kernels = Some(k);
-                    Ok(())
-                }
-                Err(e) => Err(e),
-            };
-            let pop = guard.finish();
-            if pop.is_err() {
-                self.poison();
-                self.retain_driver();
-            }
-            combine(load, pop)?;
-            let mut weights = self.allocate(bytes)?;
-            weights.copy_from(payload)?;
-            owner.weights = Some(Rc::new(weights));
-            owner.scalar_q8 = Some(self.allocate(n / 32 * 36)?);
-            Ok(())
-        })();
-        if let Err(primary) = op {
-            return combine(Err(primary), owner.close());
         }
-        Ok(OriginalNativeHead { inner: Rc::new(owner) })
+    }
+    fn upload(&mut self, bytes: usize, payload: &[u8]) -> Result<()> {
+        let context = self.context;
+        let guard = context.enter()?;
+        let load = match Kernels::load() {
+            Ok(k) => {
+                self.kernels = Some(k);
+                Ok(())
+            }
+            Err(e) => Err(e),
+        };
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poison();
+            context.retain_driver();
+        }
+        combine(load, pop)?;
+        let mut weights = context.allocate(bytes)?;
+        weights.copy_from(payload)?;
+        self.weights = Some(Rc::new(weights));
+        self.scalar_q8 = Some(context.allocate(self.n / 32 * 36)?);
+        Ok(())
     }
 }
 impl<'ctx> OriginalNativeHead<'ctx> {
@@ -176,25 +200,9 @@ impl<'ctx> OriginalNativeHead<'ctx> {
         let q8 = self.inner.scalar_q8.as_ref().ok_or(Error::ContextPoisoned)?;
         let mut commands = projection_commands(&self.inner, mixed, q8, logits, 1)?;
         let kernels = self.inner.kernels.as_ref().ok_or(Error::ContextPoisoned)?;
-        for command in &commands {
-            kernels.module(command.name)?.admit(command)?;
-        }
-        let op = stream.with_enqueue(|h| {
-            if h == 0 {
-                return Err(Error::InvalidQwenShape);
-            }
-            for command in &mut commands {
-                kernels.module(command.name)?.launch(h, command)?;
-            }
-            Ok(())
-        });
-        if let Err(primary) = op {
-            let sync = stream.synchronize();
-            if sync.is_err() || self.inner.context.is_poisoned() {
-                self.inner.failed.set(true);
-                std::mem::forget(commands);
-            }
-            return combine(Err(primary), sync);
+        admit_all(kernels, &commands)?;
+        if let Err(primary) = launch_all(stream, kernels, &mut commands) {
+            return self.abort_run(stream, commands, primary);
         }
         Ok(NativeHeadProjectionFlight {
             head: self,
@@ -205,10 +213,36 @@ impl<'ctx> OriginalNativeHead<'ctx> {
             active: true,
         })
     }
+    /// A failed enqueue drains the stream; an uncertain drain leaks the commands the device may still read.
+    fn abort_run<T>(&self, stream: &mut OriginalGpuStream<'ctx>, commands: Vec<Command>, primary: Error) -> Result<T> {
+        let sync = stream.synchronize();
+        if sync.is_err() || self.inner.context.is_poisoned() {
+            self.inner.failed.set(true);
+            std::mem::forget(commands);
+        }
+        combine(Err(primary), sync)
+    }
     pub fn close(self) -> Result<()> {
         match Rc::try_unwrap(self.inner) {
             Ok(mut h) => h.close(),
             Err(_) => Err(Error::InvalidQwenShape),
         }
     }
+}
+fn admit_all(kernels: &Kernels, commands: &[Command]) -> Result<()> {
+    for command in commands {
+        kernels.module(command.name)?.admit(command)?;
+    }
+    Ok(())
+}
+fn launch_all(stream: &mut OriginalGpuStream<'_>, kernels: &Kernels, commands: &mut [Command]) -> Result<()> {
+    stream.with_enqueue(|h| {
+        if h == 0 {
+            return Err(Error::InvalidQwenShape);
+        }
+        for command in commands {
+            kernels.module(command.name)?.launch(h, command)?;
+        }
+        Ok(())
+    })
 }

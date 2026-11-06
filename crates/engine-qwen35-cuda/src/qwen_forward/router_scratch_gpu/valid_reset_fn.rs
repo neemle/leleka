@@ -18,131 +18,196 @@ pub(super) fn valid_reset(
     Ok(())
 }
 
-pub(super) fn numeric<'ctx>(
+type Product = ([f32; 512], [i32; 10], [f32; 10]);
+
+/// The context, workspace and report every proof step shares.
+struct Env<'a, 'ctx> {
     context: &'ctx Context<'ctx>,
-    foreign_context: &Context<'_>,
-    report: &mut Report,
-) -> Result<()> {
-    let mut buffers: [Option<DeviceBuffer<'ctx>>; 2] = std::array::from_fn(|_| None);
-    let mut foreign = None;
-    let mut workspace = None;
-    let operation: Result<()> = (|| {
-        buffers[0] = Some(context.allocate(MATRIX_BYTES).map_err(map_driver_error)?);
-        buffers[1] = Some(context.allocate(MATRIX_BYTES - 2).map_err(map_driver_error)?);
-        foreign = Some(foreign_context.allocate(MATRIX_BYTES).map_err(map_driver_error)?);
-        let baseline = matrix_bytes();
-        let [matrix, short] = &mut buffers;
-        let matrix = matrix.as_mut().ok_or(Error::IdentityMismatch)?;
-        let short = short.as_ref().ok_or(Error::IdentityMismatch)?;
-        matrix.copy_from(&baseline).map_err(map_driver_error)?;
-        foreign.as_mut().ok_or(Error::IdentityMismatch)?.copy_from(&baseline).map_err(map_driver_error)?;
-        let before = context.allocated_bytes();
-        workspace = Some(RouterBuffers::new(context, Rc::new(Cell::new(false)))?);
-        report.guard(context.allocated_bytes() == before + ROUTER_BYTES);
-        let workspace = workspace.as_mut().ok_or(Error::IdentityMismatch)?;
-        for (slot, extent) in workspace.slots.iter().zip(EXTENTS) {
-            report.guard(slot.as_ref().is_some_and(|b| b.len() == extent));
+    workspace: &'a mut RouterBuffers<'ctx>,
+    report: &'a mut Report,
+}
+impl Env<'_, '_> {
+    fn reset(&mut self, matrix: &DeviceBuffer<'_>, values: &[f32]) -> Result<()> {
+        valid_reset(self.workspace, matrix, values, self.context, self.report)
+    }
+    /// The candidate refuses `values` like the original and leaves every retained slot byte untouched.
+    fn project_refused(&mut self, matrix: &DeviceBuffer<'_>, values: &[f32], expect: Error) -> Result<()> {
+        let old = original_project(self.context, matrix, values).err();
+        let before = snapshot(self.workspace)?;
+        let actual = self.workspace.project(matrix, values).err();
+        self.report.guard(old == Some(expect) && actual == old && snapshot(self.workspace)? == before);
+        Ok(())
+    }
+    fn route_refused(&mut self, logits: &[f32; 512], expect: Error) -> Result<()> {
+        let old = original_route(self.context, logits).err();
+        let before = snapshot(self.workspace)?;
+        let actual = self.workspace.route(logits).err();
+        self.report.guard(old == Some(expect) && actual == old && snapshot(self.workspace)? == before);
+        Ok(())
+    }
+    /// The same refusal, but the driver may refuse after the scratch input upload (no prewrite provenance).
+    fn project_refused_late(&mut self, matrix: &DeviceBuffer<'_>, values: &[f32], expect: Error) {
+        let old = original_project(self.context, matrix, values).err();
+        let actual = self.workspace.project(matrix, values).err();
+        self.report.guard(old == Some(expect) && actual == old);
+        healthy(self.workspace, self.context, self.report);
+    }
+}
+
+/// The device buffers a proof run holds; released in the order workspace, matrices, foreign matrix.
+struct Held<'ctx, 'f> {
+    buffers: [Option<DeviceBuffer<'ctx>>; 2],
+    foreign: Option<DeviceBuffer<'f>>,
+    workspace: Option<RouterBuffers<'ctx>>,
+}
+impl Held<'_, '_> {
+    fn release(&mut self) -> Result<()> {
+        let mut primary_cleanup = None;
+        if let Some(owner) = self.workspace.take() {
+            if let Err(error) = owner.close() {
+                primary_cleanup = Some(error);
+            }
         }
+        if let Err(error) = close_all(&mut self.buffers) {
+            primary_cleanup.get_or_insert(error);
+        }
+        if let Some(buffer) = self.foreign.take() {
+            if let Err(error) = buffer.release() {
+                primary_cleanup.get_or_insert(map_driver_error(error));
+            }
+        }
+        primary_cleanup.map_or(Ok(()), Err)
+    }
+}
+
+struct Proof<'a, 'ctx, 'f> {
+    env: Env<'a, 'ctx>,
+    matrix: &'a mut DeviceBuffer<'ctx>,
+    short: &'a DeviceBuffer<'ctx>,
+    foreign: &'a DeviceBuffer<'f>,
+    baseline: Vec<u8>,
+}
+fn open_proof<'a, 'ctx, 'f>(
+    (context, foreign_context): (&'ctx Context<'ctx>, &'f Context<'f>),
+    report: &'a mut Report,
+    held: &'a mut Held<'ctx, 'f>,
+) -> Result<Proof<'a, 'ctx, 'f>> {
+    held.buffers[0] = Some(context.allocate(MATRIX_BYTES).map_err(map_driver_error)?);
+    held.buffers[1] = Some(context.allocate(MATRIX_BYTES - 2).map_err(map_driver_error)?);
+    held.foreign = Some(foreign_context.allocate(MATRIX_BYTES).map_err(map_driver_error)?);
+    let baseline = matrix_bytes();
+    let [matrix, short] = &mut held.buffers;
+    let matrix = matrix.as_mut().ok_or(Error::IdentityMismatch)?;
+    let short = short.as_ref().ok_or(Error::IdentityMismatch)?;
+    matrix.copy_from(&baseline).map_err(map_driver_error)?;
+    held.foreign.as_mut().ok_or(Error::IdentityMismatch)?.copy_from(&baseline).map_err(map_driver_error)?;
+    let before = context.allocated_bytes();
+    held.workspace = Some(RouterBuffers::new(context, Rc::new(Cell::new(false)))?);
+    report.guard(context.allocated_bytes() == before + ROUTER_BYTES);
+    let workspace = held.workspace.as_mut().ok_or(Error::IdentityMismatch)?;
+    for (slot, extent) in workspace.slots.iter().zip(EXTENTS) {
+        report.guard(slot.as_ref().is_some_and(|b| b.len() == extent));
+    }
+    let foreign = held.foreign.as_ref().ok_or(Error::IdentityMismatch)?;
+    Ok(Proof { env: Env { context, workspace, report }, matrix, short, foreign, baseline })
+}
+impl Proof<'_, '_, '_> {
+    fn run(&mut self) -> Result<()> {
         let inputs: [Vec<f32>; 4] = std::array::from_fn(activation);
+        let (expected, charged) = self.arms(&inputs)?;
+        self.changed_matrix(&inputs[0])?;
+        self.nonfinite(&inputs[0], &expected[0].0)?;
+        self.dimension_refusals(&inputs[0])?;
+        self.late_poison(&inputs[0])?;
+        self.foreign_and_budget(&inputs[0], charged)
+    }
+    /// The original products of all four inputs, then the candidate over the five-arm repeat/reset order.
+    fn arms(&mut self, inputs: &[Vec<f32>; 4]) -> Result<(Vec<Product>, usize)> {
         let mut expected = Vec::new();
         // All four independent original producer products exist before candidate work.
-        for values in &inputs {
-            expected.push(original(context, matrix, values)?);
+        for values in inputs {
+            expected.push(original(self.env.context, self.matrix, values)?);
         }
-        report.guard(expected[2].1 == std::array::from_fn(|i| i as i32));
-        report.ties += 1;
-        let charged = context.allocated_bytes();
+        self.env.report.guard(expected[2].1 == std::array::from_fn(|i| i as i32));
+        self.env.report.ties += 1;
+        let charged = self.env.context.allocated_bytes();
         for arm in [0, 1, 2, 3, 0] {
-            let actual = candidate(workspace, matrix, &inputs[arm])?;
-            report.compare(&expected[arm], &actual);
-            report.guard(context.allocated_bytes() == charged);
+            let actual = candidate(self.env.workspace, self.matrix, &inputs[arm])?;
+            self.env.report.compare(&expected[arm], &actual);
+            self.env.report.guard(self.env.context.allocated_bytes() == charged);
         }
-        // Change the last matrix row, independently capture it, then restore and repeat.
-        let mut changed = baseline.clone();
+        Ok((expected, charged))
+    }
+    /// Change the last matrix row, independently capture it, then restore and repeat.
+    fn changed_matrix(&mut self, input: &[f32]) -> Result<()> {
+        let mut changed = self.baseline.clone();
         for half in changed[MATRIX_BYTES - 5120..].as_chunks_mut::<2>().0.iter_mut() {
             *half = 0x3f80u16.to_le_bytes();
         }
-        matrix.copy_from(&changed).map_err(map_driver_error)?;
+        self.matrix.copy_from(&changed).map_err(map_driver_error)?;
         let changed_input = vec![1.0; 2560];
-        let changed_expected = original(context, matrix, &changed_input)?;
-        let changed_actual = candidate(workspace, matrix, &changed_input)?;
-        report.compare(&changed_expected, &changed_actual);
-        report.guard(changed_expected.1[0] == 511);
-        matrix.copy_from(&baseline).map_err(map_driver_error)?;
-        valid_reset(workspace, matrix, &inputs[0], context, report)?;
-
-        // Prewrite host/whole-extent refusal preserves every retained slot byte.
+        let changed_expected = original(self.env.context, self.matrix, &changed_input)?;
+        let changed_actual = candidate(self.env.workspace, self.matrix, &changed_input)?;
+        self.env.report.compare(&changed_expected, &changed_actual);
+        self.env.report.guard(changed_expected.1[0] == 511);
+        self.matrix.copy_from(&self.baseline).map_err(map_driver_error)?;
+        self.env.reset(self.matrix, input)
+    }
+    /// Prewrite host/whole-extent refusal preserves every retained slot byte.
+    fn nonfinite(&mut self, input: &[f32], logits: &[f32; 512]) -> Result<()> {
         for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            let mut values = inputs[0].clone();
+            let mut values = input.to_vec();
             values[2559] = bad;
-            let old = original_project(context, matrix, &values).err();
-            let before = snapshot(workspace)?;
-            let actual = workspace.project(matrix, &values).err();
-            report.guard(old == Some(Error::NonFinite) && actual == old && snapshot(workspace)? == before);
-            valid_reset(workspace, matrix, &inputs[0], context, report)?;
-            let mut logits = expected[0].0;
+            self.env.project_refused(self.matrix, &values, Error::NonFinite)?;
+            self.env.reset(self.matrix, input)?;
+            let mut logits = *logits;
             logits[511] = bad;
-            let old = original_route(context, &logits).err();
-            let before = snapshot(workspace)?;
-            let actual = workspace.route(&logits).err();
-            report.guard(old == Some(Error::NonFinite) && actual == old && snapshot(workspace)? == before);
-            valid_reset(workspace, matrix, &inputs[0], context, report)?;
+            self.env.route_refused(&logits, Error::NonFinite)?;
+            self.env.reset(self.matrix, input)?;
         }
-        for values in [&inputs[0][..2559], &inputs[0][..0]] {
-            let old = original_project(context, matrix, values).err();
-            let before = snapshot(workspace)?;
-            let actual = workspace.project(matrix, values).err();
-            report.guard(old == Some(Error::InvalidDimension) && actual == old && snapshot(workspace)? == before);
+        Ok(())
+    }
+    fn dimension_refusals(&mut self, input: &[f32]) -> Result<()> {
+        for values in [&input[..2559], &input[..0]] {
+            self.env.project_refused(self.matrix, values, Error::InvalidDimension)?;
         }
-        let old = original_project(context, short, &inputs[0]).err();
-        let before = snapshot(workspace)?;
-        let actual = workspace.project(short, &inputs[0]).err();
-        report.guard(old == Some(Error::InvalidDimension) && actual == old && snapshot(workspace)? == before);
-
-        // Actual late projection NaN/Inf is detected by full512 readback, then reset.
+        self.env.project_refused(self.short, input, Error::InvalidDimension)
+    }
+    /// Actual late projection NaN/Inf is detected by full512 readback, then reset.
+    fn late_poison(&mut self, input: &[f32]) -> Result<()> {
         for half in [0x7fc1u16, 0x7f80u16, 0xff80u16] {
-            let mut poisoned = baseline.clone();
+            let mut poisoned = self.baseline.clone();
             poisoned[MATRIX_BYTES - 2..].copy_from_slice(&half.to_le_bytes());
-            matrix.copy_from(&poisoned).map_err(map_driver_error)?;
-            let mut values = inputs[0].clone();
+            self.matrix.copy_from(&poisoned).map_err(map_driver_error)?;
+            let mut values = input.to_vec();
             values[2559] = 1.0;
-            let old = original_project(context, matrix, &values).err();
-            let actual = workspace.project(matrix, &values).err();
-            report.guard(old == Some(Error::NonFinite) && actual == old);
-            healthy(workspace, context, report);
-            matrix.copy_from(&baseline).map_err(map_driver_error)?;
-            valid_reset(workspace, matrix, &inputs[0], context, report)?;
+            self.env.project_refused_late(self.matrix, &values, Error::NonFinite);
+            self.matrix.copy_from(&self.baseline).map_err(map_driver_error)?;
+            self.env.reset(self.matrix, input)?;
         }
-        // Genuine foreign matrix: driver's refusal may follow scratch input upload.
+        Ok(())
+    }
+    fn foreign_and_budget(&mut self, input: &[f32], charged: usize) -> Result<()> {
+        // Genuine foreign matrix: driver refusal may follow scratch input upload.
         // Do not assert nonexistent prewrite provenance or fabricate a model owner.
-        let foreign_matrix = foreign.as_ref().ok_or(Error::IdentityMismatch)?;
-        let old = original_project(context, foreign_matrix, &inputs[0]).err();
-        let actual = workspace.project(foreign_matrix, &inputs[0]).err();
-        report.guard(old == Some(Error::IdentityMismatch) && actual == old);
-        healthy(workspace, context, report);
-        valid_reset(workspace, matrix, &inputs[0], context, report)?;
+        self.env.project_refused_late(self.foreign, input, Error::IdentityMismatch);
+        self.env.reset(self.matrix, input)?;
+        let (context, report) = (self.env.context, &mut *self.env.report);
         report.guard(context.allocated_bytes() == charged);
         let before = context.allocated_bytes();
         report.guard(RouterBuffers::new(context, Rc::new(Cell::new(true))).is_err());
         report.guard(context.allocated_bytes() == before);
         Ok(())
-    })();
-    let mut primary_cleanup = None;
-    if let Some(owner) = workspace.take() {
-        if let Err(error) = owner.close() {
-            primary_cleanup = Some(error);
-        }
     }
-    if let Err(error) = close_all(&mut buffers) {
-        primary_cleanup.get_or_insert(error);
-    }
-    if let Some(buffer) = foreign.take() {
-        if let Err(error) = buffer.release() {
-            primary_cleanup.get_or_insert(map_driver_error(error));
-        }
-    }
-    drop(workspace);
-    drop(foreign);
-    drop(buffers);
-    finish(operation, primary_cleanup.map_or(Ok(()), Err))
+}
+
+pub(super) fn numeric<'ctx>(
+    context: &'ctx Context<'ctx>,
+    foreign_context: &Context<'_>,
+    report: &mut Report,
+) -> Result<()> {
+    let mut held = Held { buffers: std::array::from_fn(|_| None), foreign: None, workspace: None };
+    let operation = open_proof((context, foreign_context), report, &mut held).and_then(|mut proof| proof.run());
+    let cleanup = held.release();
+    finish(operation, cleanup)
 }

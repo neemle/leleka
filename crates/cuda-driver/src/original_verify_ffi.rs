@@ -99,6 +99,15 @@ impl Module {
         if library.0.is_null() {
             return Err(Error::LibraryUnavailable);
         }
+        let (load, function, mut owner) = Self::bind(library)?;
+        owner.functions.try_reserve_exact(entries.len()).map_err(|_| Error::HostAllocation)?;
+        if let Err(primary) = owner.load_functions(load, function, ptx, entries) {
+            return combine(Err(primary), owner.close());
+        }
+        Ok(owner)
+    }
+    /// Resolves every driver symbol of the module ABI; returns the two load entry points and the empty module owner.
+    fn bind(library: Library) -> Result<(Load, Function, Self)> {
         fn sym(l: &Library, n: &'static CStr) -> Result<Handle> {
             let p = unsafe { libc::dlsym(l.0, n.as_ptr()) };
             if p.is_null() { Err(Error::MissingSymbol(n.to_str().unwrap_or("OriginalVerify ABI"))) } else { Ok(p) }
@@ -113,7 +122,7 @@ impl Module {
         let launch_ex = sym(&library, c"cuLaunchKernelEx")
             .ok()
             .map(|p| unsafe { std::mem::transmute::<Handle, crate::launch_ex::LaunchEx>(p) });
-        let mut owner = Self {
+        let owner = Self {
             launch: symbol!(c"cuLaunchKernel", Launch),
             launch_ex,
             unload: symbol!(c"cuModuleUnload", Destroy),
@@ -124,29 +133,31 @@ impl Module {
             handle: None,
             functions: Vec::new(),
         };
-        owner.functions.try_reserve_exact(entries.len()).map_err(|_| Error::HostAllocation)?;
-        let operation = (|| {
-            let mut h = std::ptr::null_mut();
-            check("cuModuleLoadData", unsafe { load(&mut h, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
-            if h.is_null() {
-                return Err(Error::InvalidDriverValue("cuModuleLoadData"));
-            }
-            owner.handle = Some(h as usize);
-            for &name in entries {
-                let c = std::ffi::CString::new(name).map_err(|_| Error::InvalidSize)?;
-                let mut f = std::ptr::null_mut();
-                check("cuModuleGetFunction", unsafe { function(&mut f, h, c.as_ptr()) })?;
-                if f.is_null() {
-                    return Err(Error::InvalidDriverValue("cuModuleGetFunction"));
-                }
-                owner.functions.push((name, f as usize));
-            }
-            Ok(())
-        })();
-        if let Err(primary) = operation {
-            return combine(Err(primary), owner.close());
+        Ok((load, function, owner))
+    }
+    fn load_functions(
+        &mut self,
+        load: Load,
+        function: Function,
+        ptx: &'static [u8],
+        entries: &[&'static str],
+    ) -> Result<()> {
+        let mut h = std::ptr::null_mut();
+        check("cuModuleLoadData", unsafe { load(&mut h, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
+        if h.is_null() {
+            return Err(Error::InvalidDriverValue("cuModuleLoadData"));
         }
-        Ok(owner)
+        self.handle = Some(h as usize);
+        for &name in entries {
+            let c = std::ffi::CString::new(name).map_err(|_| Error::InvalidSize)?;
+            let mut f = std::ptr::null_mut();
+            check("cuModuleGetFunction", unsafe { function(&mut f, h, c.as_ptr()) })?;
+            if f.is_null() {
+                return Err(Error::InvalidDriverValue("cuModuleGetFunction"));
+            }
+            self.functions.push((name, f as usize));
+        }
+        Ok(())
     }
     pub(crate) fn admit(&self, c: &Command) -> Result<()> {
         if self.handle.is_none()
@@ -166,22 +177,7 @@ impl Module {
             c.pointers.push(arg.pointer());
         }
         if c.cluster > 0 {
-            let launch_ex = self.launch_ex.ok_or(Error::MissingSymbol("cuLaunchKernelEx"))?;
-            if c.grid[0] % c.cluster != 0 {
-                return Err(Error::InvalidQwenShape);
-            }
-            let mut attribute = crate::launch_ex::LaunchAttribute::cluster_x(c.cluster);
-            let config = crate::launch_ex::LaunchConfig {
-                grid: c.grid,
-                block: c.block,
-                smem: c.shared,
-                stream: stream as Handle,
-                attrs: &mut attribute,
-                num_attrs: 1,
-            };
-            return check("cuLaunchKernelEx", unsafe {
-                launch_ex(&config, f as Handle, c.pointers.as_mut_ptr(), std::ptr::null_mut())
-            });
+            return self.launch_cluster(f, stream, c);
         }
         check("cuLaunchKernel", unsafe {
             (self.launch)(
@@ -197,6 +193,24 @@ impl Module {
                 c.pointers.as_mut_ptr(),
                 std::ptr::null_mut(),
             )
+        })
+    }
+    fn launch_cluster(&self, f: usize, stream: usize, c: &mut Command) -> Result<()> {
+        let launch_ex = self.launch_ex.ok_or(Error::MissingSymbol("cuLaunchKernelEx"))?;
+        if c.grid[0] % c.cluster != 0 {
+            return Err(Error::InvalidQwenShape);
+        }
+        let mut attribute = crate::launch_ex::LaunchAttribute::cluster_x(c.cluster);
+        let config = crate::launch_ex::LaunchConfig {
+            grid: c.grid,
+            block: c.block,
+            smem: c.shared,
+            stream: stream as Handle,
+            attrs: &mut attribute,
+            num_attrs: 1,
+        };
+        check("cuLaunchKernelEx", unsafe {
+            launch_ex(&config, f as Handle, c.pointers.as_mut_ptr(), std::ptr::null_mut())
         })
     }
     /// `cuFuncSetAttribute(CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES)` of one loaded entry (Original sets it once

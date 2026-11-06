@@ -53,28 +53,7 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
         if !(1..=8192).contains(&capacity) {
             return Err(Error::InvalidQwenShape);
         }
-        let mut sizes = SIZES;
-        for size in &mut sizes[1..7] {
-            *size = (*size / 64).checked_mul(capacity).ok_or(Error::BudgetExceeded)?;
-        }
-        // Source-only asset refuses before allocations; no fake dequant producer.
-        let dequant_ptx = DEQUANT_PTX.ok_or(Error::InvalidDriverValue("QSA native dequant unsealed"))?;
-        if PTX.starts_with(b"// UNSEALED") {
-            return Err(Error::InvalidDriverValue("QSA native asset unsealed"));
-        }
-        if context.is_poisoned() {
-            return Err(Error::ContextPoisoned);
-        }
-        let required = sizes
-            .iter()
-            .try_fold(0usize, |sum, n| sum.checked_add(*n).ok_or(Error::BudgetExceeded))?
-            .checked_add(RESERVE)
-            .ok_or(Error::BudgetExceeded)?;
-        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget_bytes())
-            || context.memory_info()?.0 < required
-        {
-            return Err(Error::BudgetExceeded);
-        }
+        let (sizes, dequant_ptx) = admit_capacity(context, capacity)?;
         let mut owner = Self {
             capacity,
             sizes,
@@ -86,40 +65,43 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
             scalars: Box::new([1., 0., 1.]),
             failed: false,
         };
-        let operation = (|| {
-            for (i, n) in sizes.into_iter().enumerate() {
-                owner.buffers[i] = Some(context.allocate(n)?);
-            }
-            let guard = context.enter()?;
-            let loaded = (|| {
-                owner.module = Some(KernelModule::load(PTX, &[c"qsa_pack", c"qsa_gate_pack", c"qsa_scan_half"])?);
-                owner.dequant = Some(KernelModule::load(
-                    dequant_ptx,
-                    &[
-                        c"leleka_native_dequant_f16_q4_k",
-                        c"leleka_native_dequant_f16_q5_k",
-                        c"leleka_native_dequant_f16_q6_k",
-                        c"leleka_native_dequant_f16_iq4_xs",
-                    ],
-                )?);
-                Ok(())
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                context.poison();
-                context.retain_driver();
-            }
-            combine(loaded, pop)?;
-            if context.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
-        if let Err(primary) = operation {
+        if let Err(primary) = owner.allocate_and_load(sizes, dequant_ptx) {
             let _ = owner.close();
             return Err(primary);
         }
         Ok(owner)
+    }
+    /// Allocates the eight buffers, loads the pack and dequant modules inside the context and checks the reserve.
+    fn allocate_and_load(&mut self, sizes: [usize; 8], dequant_ptx: &'static [u8]) -> Result<()> {
+        let context = self.context;
+        for (i, n) in sizes.into_iter().enumerate() {
+            self.buffers[i] = Some(context.allocate(n)?);
+        }
+        let guard = context.enter()?;
+        let loaded = self.load_modules(dequant_ptx);
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poison();
+            context.retain_driver();
+        }
+        combine(loaded, pop)?;
+        if context.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+    fn load_modules(&mut self, dequant_ptx: &'static [u8]) -> Result<()> {
+        self.module = Some(KernelModule::load(PTX, &[c"qsa_pack", c"qsa_gate_pack", c"qsa_scan_half"])?);
+        self.dequant = Some(KernelModule::load(
+            dequant_ptx,
+            &[
+                c"leleka_native_dequant_f16_q4_k",
+                c"leleka_native_dequant_f16_q5_k",
+                c"leleka_native_dequant_f16_q6_k",
+                c"leleka_native_dequant_f16_iq4_xs",
+            ],
+        )?);
+        Ok(())
     }
     pub fn prompt_device_bytes(capacity: usize) -> Result<usize> {
         if !(1..=8192).contains(&capacity) {
@@ -232,4 +214,32 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
         }
         Ok(values.into_boxed_slice())
     }
+}
+
+/// The per-buffer sizes at `capacity` rows and the dequant asset; the sealed assets, the poison state and the
+/// budget (buffers plus reserve) are admitted before anything is allocated.
+fn admit_capacity<'c>(context: &Context<'c>, capacity: usize) -> Result<([usize; 8], &'static [u8])> {
+    let mut sizes = SIZES;
+    for size in &mut sizes[1..7] {
+        *size = (*size / 64).checked_mul(capacity).ok_or(Error::BudgetExceeded)?;
+    }
+    // Source-only asset refuses before allocations; no fake dequant producer.
+    let dequant_ptx = DEQUANT_PTX.ok_or(Error::InvalidDriverValue("QSA native dequant unsealed"))?;
+    if PTX.starts_with(b"// UNSEALED") {
+        return Err(Error::InvalidDriverValue("QSA native asset unsealed"));
+    }
+    if context.is_poisoned() {
+        return Err(Error::ContextPoisoned);
+    }
+    let required = sizes
+        .iter()
+        .try_fold(0usize, |sum, n| sum.checked_add(*n).ok_or(Error::BudgetExceeded))?
+        .checked_add(RESERVE)
+        .ok_or(Error::BudgetExceeded)?;
+    if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget_bytes())
+        || context.memory_info()?.0 < required
+    {
+        return Err(Error::BudgetExceeded);
+    }
+    Ok((sizes, dequant_ptx))
 }

@@ -16,24 +16,8 @@ impl<'ctx> OriginalStagerBatch<'_, 'ctx> {
         if self.stager.is_failed() {
             return Err(self.stager.shared.error());
         }
-        let flight = self.stager.flight.as_ref().ok_or(Error::InvalidSize)?;
-        if job != flight.next || job >= flight.jobs.len() {
-            return Err(Error::InvalidSize);
-        }
-        let buffer = flight.destinations.get(destination).ok_or(Error::InvalidSize)?;
-        let raw = self
-            .stager
-            .source
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .job(&flight.jobs[job], self.stager.blob_bytes)?;
-        let target = buffer.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(buffer.bytes, offset, raw.bytes())?;
-        while self.stager.shared.ready[job].load(Ordering::Acquire) == 0 {
-            if self.stager.shared.failed.load(Ordering::Acquire) {
-                return Err(self.stager.shared.error());
-            }
-            thread::yield_now();
-        }
+        let (raw, target) = self.issue_target(job, destination, offset)?;
+        self.wait_ready(job)?;
         let slot = job % self.stager.slots.len();
         let host = &self.stager.slots[slot].buffer;
         let event = self.stager.slots[slot].event;
@@ -48,6 +32,37 @@ impl<'ctx> OriginalStagerBatch<'_, 'ctx> {
         }
         self.stager.shared.issued.store(job + 1, Ordering::Release);
         flight.next += 1;
+        Ok(())
+    }
+    /// The checked source job and destination span of job `job`; nothing is published yet.
+    fn issue_target(
+        &self,
+        job: usize,
+        destination: usize,
+        offset: usize,
+    ) -> Result<(abi::CopyJob, crate::ffi::BufferHandle)> {
+        let flight = self.stager.flight.as_ref().ok_or(Error::InvalidSize)?;
+        if job != flight.next || job >= flight.jobs.len() {
+            return Err(Error::InvalidSize);
+        }
+        let buffer = flight.destinations.get(destination).ok_or(Error::InvalidSize)?;
+        let raw = self
+            .stager
+            .source
+            .as_ref()
+            .ok_or(Error::ContextPoisoned)?
+            .job(&flight.jobs[job], self.stager.blob_bytes)?;
+        let target = buffer.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(buffer.bytes, offset, raw.bytes())?;
+        Ok((raw, target))
+    }
+    /// Spins until a worker has staged job `job` into its ring slot.
+    fn wait_ready(&self, job: usize) -> Result<()> {
+        while self.stager.shared.ready[job].load(Ordering::Acquire) == 0 {
+            if self.stager.shared.failed.load(Ordering::Acquire) {
+                return Err(self.stager.shared.error());
+            }
+            thread::yield_now();
+        }
         Ok(())
     }
     /// Only real destination objects can be consumed by closed GPU producers.
@@ -132,20 +147,7 @@ impl<'ctx> OriginalExpertStager<'ctx> {
         let file = source.file.as_ref().ok_or(Error::InvalidQwenShape)?;
         file.lease.validate_current().map_err(|_| Error::InvalidSize)?;
         let raw = source.raw_at(layer, expert, self.blob_bytes)?;
-        let charge = raw
-            .bytes()
-            .checked_add(size_of::<OriginalFileExpertBlob<'_>>() + 2 * size_of::<usize>())
-            .ok_or(Error::BudgetExceeded)?;
-        if source
-            .charge()
-            .checked_add(self.host_bytes as u64)
-            .and_then(|n| n.checked_add(charge as u64))
-            .is_none_or(|n| n > SOURCE_CAP)
-            || charge > host_allowance
-            || available_memory()? < charge.checked_add(HEADROOM).ok_or(Error::BudgetExceeded)?
-        {
-            return Err(Error::BudgetExceeded);
-        }
+        self.admit_blob(source, raw.bytes(), host_allowance)?;
         let bytes = raw.owned_blob()?;
         file.lease.validate_current().map_err(|_| Error::InvalidSize)?;
         let blob = OriginalFileExpertBlob {
@@ -161,6 +163,23 @@ impl<'ctx> OriginalExpertStager<'ctx> {
 }
 
 impl OriginalExpertStager<'_> {
+    /// Host charge and free-memory admission of one assembled blob of `raw_bytes`.
+    fn admit_blob(&self, source: &Source, raw_bytes: usize, host_allowance: usize) -> Result<()> {
+        let charge = raw_bytes
+            .checked_add(size_of::<OriginalFileExpertBlob<'_>>() + 2 * size_of::<usize>())
+            .ok_or(Error::BudgetExceeded)?;
+        if source
+            .charge()
+            .checked_add(self.host_bytes as u64)
+            .and_then(|n| n.checked_add(charge as u64))
+            .is_none_or(|n| n > SOURCE_CAP)
+            || charge > host_allowance
+            || available_memory()? < charge.checked_add(HEADROOM).ok_or(Error::BudgetExceeded)?
+        {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
     /// Only this actual transient source can mint its jobs; arbitrary caller
     /// layer/expert values are bounded selectors, not a source capability.
     pub fn file_job(&self, layer: u8, expert: u32) -> Result<OriginalStagerJob> {

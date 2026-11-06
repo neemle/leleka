@@ -53,46 +53,19 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         host_remaining: usize,
         windowed: bool,
     ) -> Result<Self> {
-        let limit = if windowed { 256 } else { 64 };
-        let origin = session.target_origin()?;
-        if !session.binding.matches(&binding.identity())
-            || session.layer_count != 48
-            || tokens.is_empty()
-            || tokens.len() > limit
-        {
-            return Err(Error::InvalidDimension);
-        }
-        let end = session.next_position.checked_add(tokens.len() as u64).ok_or(Error::Overflow)?;
-        let context_bound = Dimension::new(u64::from(binding.input_constants().context_length()))?;
-        if end >= u64::from(context_bound.get()) || end >= crate::qwen_forward::contract::serving_cells() {
-            return Err(Error::InvalidPosition);
-        }
-        let vocab = Dimension::new(248320)?;
-        for token in tokens.iter().copied().chain(known_next) {
-            if token != TokenId::new(u64::from(token.get()), vocab)? {
-                return Err(Error::InvalidToken);
-            }
-        }
-        let charge =
-            if windowed { host_charge_bounded(tokens.len(), end, 256)? } else { host_charge(tokens.len(), end)? };
-        if charge > host_remaining {
-            return Err(Error::InputAllocation);
-        }
-        let context = session.mtp_context()?;
-        if context.allocated_bytes().checked_add(128 * 1024 * 1024).is_none_or(|n| n > context.budget_bytes()) {
-            return Err(Error::InputAllocation);
-        }
-        let mut rows = Vec::new();
-        rows.try_reserve_exact(tokens.len()).map_err(|_| Error::InputAllocation)?;
-        let mut witnesses = Vec::new();
-        witnesses.try_reserve_exact(tokens.len()).map_err(|_| Error::InputAllocation)?;
-        let mut predecessors = session.predecessors;
-        for (index, token) in tokens.iter().copied().enumerate() {
-            let position = Position::new(session.next_position + index as u64, context_bound)?;
-            rows.push(Row { token, position, predecessors, input: None, completed: 0 });
-            predecessors = [predecessors[1], i32::try_from(token.get()).map_err(|_| Error::InvalidToken)?];
-        }
-        Ok(Self {
+        let origin = prompt_origin(session, binding, tokens.len(), windowed)?;
+        let (end, context_bound) = prompt_end(session, binding, tokens.len())?;
+        admit_prompt_host(session, tokens, known_next, (end, host_remaining, windowed))?;
+        let (rows, witnesses) = prompt_rows(session, tokens, context_bound)?;
+        Ok(Self::fresh(session, PromptInit { origin, rows, witnesses }, (known_next, end, windowed)))
+    }
+    fn fresh(
+        session: &'session mut QwenSession<'driver>,
+        init: PromptInit,
+        (known_next, end, windowed): (Option<TokenId>, u64, bool),
+    ) -> Self {
+        let PromptInit { origin, rows, witnesses } = init;
+        Self {
             verification: None,
             next_ple: session.ple_state.clone(),
             next_gdn: session.gdn_states.clone(),
@@ -126,7 +99,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             test_window_journal: Vec::new(),
             #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             test_partial_words: 0,
-        })
+        }
     }
     pub(in super::super) fn check(&self) -> Result<()> {
         self.origin.validate(self.session)?;
@@ -185,4 +158,75 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     pub(in crate::qwen_forward) fn warm_row_limit(&self) -> usize {
         if self.windowed { 256 } else { 64 }
     }
+}
+
+/// The rows, witnesses and step origin a fresh chunk transaction starts from.
+struct PromptInit {
+    origin: TargetStepOrigin,
+    rows: Vec<Row>,
+    witnesses: Vec<ChunkRowResidual>,
+}
+/// The step origin of a prompt of `count` tokens, which must fit the bound session (64 rows, 256 windowed).
+fn prompt_origin(
+    session: &QwenSession<'_>,
+    binding: &ModelBinding,
+    count: usize,
+    windowed: bool,
+) -> Result<TargetStepOrigin> {
+    let limit = if windowed { 256 } else { 64 };
+    let origin = session.target_origin()?;
+    if !session.binding.matches(&binding.identity()) || session.layer_count != 48 || count == 0 || count > limit {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(origin)
+}
+/// The end position of the prompt, which must stay below the model context and the served cells.
+fn prompt_end(session: &QwenSession<'_>, binding: &ModelBinding, count: usize) -> Result<(u64, Dimension)> {
+    let end = session.next_position.checked_add(count as u64).ok_or(Error::Overflow)?;
+    let context_bound = Dimension::new(u64::from(binding.input_constants().context_length()))?;
+    if end >= u64::from(context_bound.get()) || end >= crate::qwen_forward::contract::serving_cells() {
+        return Err(Error::InvalidPosition);
+    }
+    Ok((end, context_bound))
+}
+/// Every token is in the vocabulary, the host charge fits what remains, and the device budget keeps its reserve.
+fn admit_prompt_host(
+    session: &QwenSession<'_>,
+    tokens: &[TokenId],
+    known_next: Option<TokenId>,
+    (end, host_remaining, windowed): (u64, usize, bool),
+) -> Result<()> {
+    let vocab = Dimension::new(248320)?;
+    for token in tokens.iter().copied().chain(known_next) {
+        if token != TokenId::new(u64::from(token.get()), vocab)? {
+            return Err(Error::InvalidToken);
+        }
+    }
+    let charge = if windowed { host_charge_bounded(tokens.len(), end, 256)? } else { host_charge(tokens.len(), end)? };
+    if charge > host_remaining {
+        return Err(Error::InputAllocation);
+    }
+    let context = session.mtp_context()?;
+    if context.allocated_bytes().checked_add(128 * 1024 * 1024).is_none_or(|n| n > context.budget_bytes()) {
+        return Err(Error::InputAllocation);
+    }
+    Ok(())
+}
+/// One row per token with its position and the two tokens before it; the witnesses start empty.
+fn prompt_rows(
+    session: &QwenSession<'_>,
+    tokens: &[TokenId],
+    context_bound: Dimension,
+) -> Result<(Vec<Row>, Vec<ChunkRowResidual>)> {
+    let mut rows = Vec::new();
+    rows.try_reserve_exact(tokens.len()).map_err(|_| Error::InputAllocation)?;
+    let mut witnesses = Vec::new();
+    witnesses.try_reserve_exact(tokens.len()).map_err(|_| Error::InputAllocation)?;
+    let mut predecessors = session.predecessors;
+    for (index, token) in tokens.iter().copied().enumerate() {
+        let position = Position::new(session.next_position + index as u64, context_bound)?;
+        rows.push(Row { token, position, predecessors, input: None, completed: 0 });
+        predecessors = [predecessors[1], i32::try_from(token.get()).map_err(|_| Error::InvalidToken)?];
+    }
+    Ok((rows, witnesses))
 }

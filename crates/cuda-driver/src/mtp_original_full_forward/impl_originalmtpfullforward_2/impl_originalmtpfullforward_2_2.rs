@@ -83,15 +83,9 @@ impl OriginalMtpFullForward<'_> {
             vec![F::U64(x), F::U64(w), F::U64(y), F::I32(n as i32)],
         )
     }
-    pub(in super::super) fn mlp_gr(
-        &self,
-        v: &mut Vec<FullCommand>,
-        p: &ForwardPrefix<'_, '_>,
-        bo: u64,
-        policy: &OriginalMtpFullPolicy,
-    ) -> Result<()> {
-        let w = &self.inner.weights.roles;
-        let wa = |i: usize| w[i].handle.ok_or(Error::ContextPoisoned).map(|h| h.qwen_address());
+    /// The 114 by-value words of the fused MLP GR kernels; the tail words carry the norm output and the count.
+    fn mlp_gr_words(&self, p: &ForwardPrefix<'_, '_>, bo: u64) -> Result<Box<[u64; 114]>> {
+        let wa = |i: usize| self.gr_weight(i);
         let s = p.scalar;
         let xn = s.address(7, s.max_t * 40960)?;
         let mut words = Box::new([0u64; 114]);
@@ -112,7 +106,17 @@ impl OriginalMtpFullForward<'_> {
         a[13] = p.mixed;
         words[112] = xn;
         words[113] = 1;
-        let args = words;
+        Ok(words)
+    }
+    pub(in super::super) fn mlp_gr(
+        &self,
+        v: &mut Vec<FullCommand>,
+        p: &ForwardPrefix<'_, '_>,
+        bo: u64,
+        policy: &OriginalMtpFullPolicy,
+    ) -> Result<()> {
+        let s = p.scalar;
+        let args = self.mlp_gr_words(p, bo)?;
         // Actual same GR module as prefix, stable by-value arguments. ForwardProgram
         // carries this separate scalar-module command (no reloaded module/math).
 
@@ -130,21 +134,17 @@ impl OriginalMtpFullForward<'_> {
         if s.shared_limit < bytes {
             return Err(Error::InvalidProjectionShape);
         }
-        push(
-            v,
-            17,
-            if policy.gr == OriginalMtpGrVariant::Staged {
-                2
-            } else if s.plain_tile == 1280 {
-                4
-            } else {
-                5
-            },
-            [41, 1, 1],
-            [256, 1, 1],
-            bytes as u32,
-            vec![make()],
-        )?;
+        push(v, 17, second_mlp_entry(policy.gr, s.plain_tile), [41, 1, 1], [256, 1, 1], bytes as u32, vec![make()])?;
         push(v, 17, 3, [160, 1, 1], [256, 1, 1], 0, vec![make()])
+    }
+}
+/// The second fused MLP GR entry: the staged tile, else the 1280- or 2560-wide plain tile.
+fn second_mlp_entry(gr: OriginalMtpGrVariant, plain_tile: usize) -> usize {
+    if gr == OriginalMtpGrVariant::Staged {
+        2
+    } else if plain_tile == 1280 {
+        4
+    } else {
+        5
     }
 }

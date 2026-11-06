@@ -24,49 +24,30 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
 
     /// Close every owner in dependency order; the first failure is reported after all were attempted.
     pub(crate) fn close(self) -> Result<()> {
-        let Self {
-            conversation,
-            residency,
-            history,
-            ple_history,
-            ple_scratch,
-            arena,
-            expert_cache,
-            executor,
-            draft,
-            session,
-            pool,
-            kar,
-            moe,
-            dense,
-            output,
-            embedding,
-            ..
-        } = self;
-        drop(conversation);
+        drop(self.conversation);
         // the span cache retains registered-source spans of the bank `moe` closes below
-        drop(residency);
+        drop(self.residency);
         let mut first: Option<Error> = None;
         let mut note = |result: Result<()>| {
             if let Err(error) = result {
                 first.get_or_insert(error);
             }
         };
-        note(history.close());
-        note(ple_history.release().map_err(|_| Error::CudaExecution));
-        note(ple_scratch.release().map_err(|_| Error::CudaExecution));
-        drop(arena);
-        if let Some(cache) = expert_cache {
+        note(self.history.close());
+        note(self.ple_history.release().map_err(|_| Error::CudaExecution));
+        note(self.ple_scratch.release().map_err(|_| Error::CudaExecution));
+        drop(self.arena);
+        if let Some(cache) = self.expert_cache {
             note(cache.close().map_err(|e| super::super::super::original_serve_verifier::driver_error(&e)));
         }
-        note(executor.close());
-        note(draft.close());
-        drop((session, pool, kar));
-        note(moe.close());
-        note(dense.close());
+        note(self.executor.close());
+        note(self.draft.close());
+        drop((self.session, self.pool, self.kar));
+        note(self.moe.close());
+        note(self.dense.close());
         // the prompt path's token table may alias the native embedding's mapped copy: it goes first
-        note(embedding.close());
-        note(output.close());
+        note(self.embedding.close());
+        note(self.output.close());
         first.map_or(Ok(()), Err)
     }
 

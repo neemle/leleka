@@ -15,14 +15,7 @@ impl Context<'_> {
         if self.poisoned.get() {
             return Err(Error::ContextPoisoned);
         }
-        let mut handles = [buffers[0].handle.ok_or(Error::ContextPoisoned)?; 6];
-        for (i, b) in buffers.iter().enumerate() {
-            if !std::ptr::eq(self, b.context) {
-                return Err(Error::ContextMismatch);
-            }
-            handles[i] = b.handle.ok_or(Error::ContextPoisoned)?;
-            handles[i].validate_projection_extent(b.bytes, 4)?;
-        }
+        let handles = self.gr_read_handles(&buffers)?;
         for i in 0..5 {
             for j in 0..i {
                 if handles[i].overlaps(BYTES[i], handles[j], BYTES[j]) {
@@ -31,58 +24,63 @@ impl Context<'_> {
             }
         }
         let mut status = self.allocate(4)?;
-        let result = (|| {
-            status.copy_from(&[0; 4])?;
-            handles[5] = status.handle.ok_or(Error::ContextPoisoned)?;
-            #[cfg(all(
-                any(target_os = "linux", target_os = "windows"),
-                target_arch = "x86_64",
-                feature = "cuda-driver"
-            ))]
-            {
-                let guard = self.enter()?;
-                let kernel = match self.fixed_kernel(FixedOperation::GrReadFinite) {
-                    Ok(kernel) => kernel,
-                    Err(error) => return combine(Err(error), guard.finish()),
-                };
-                let mut arguments = ffi::GrReadGuardArguments::new(handles);
-                let launch = self.driver.api.launch_gr_read_guard(kernel.function, &mut arguments);
-                let sync = self.driver.api.synchronize();
-                if sync.is_err() {
-                    self.poisoned.set(true);
-                    std::mem::forget(Rc::clone(&self.driver.api));
-                }
-                let pop = guard.finish();
-                if sync.is_err() || pop.is_err() {
-                    std::mem::forget(arguments);
-                }
-                combine(combine(launch, sync), pop)?;
-            }
-            #[cfg(not(all(
-                any(target_os = "linux", target_os = "windows"),
-                target_arch = "x86_64",
-                feature = "cuda-driver"
-            )))]
-            {
-                return Err(Error::UnsupportedPlatform);
-            }
-            #[cfg(all(
-                any(target_os = "linux", target_os = "windows"),
-                target_arch = "x86_64",
-                feature = "cuda-driver"
-            ))]
-            {
-                let mut bytes = [0; 4];
-                status.copy_to(&mut bytes)?;
-                let mask = u32::from_le_bytes(bytes);
-                if mask & !31 != 0 {
-                    return Err(Error::InvalidDriverValue("GR finite witness"));
-                }
-                Ok(mask)
-            }
-        })();
+        let result = self.gr_read_run(&mut status, handles);
         let cleanup = status.release();
         combine(result, cleanup)
+    }
+    fn gr_read_handles(&self, buffers: &[&DeviceBuffer<'_>; 5]) -> Result<[ffi::BufferHandle; 6]> {
+        let mut handles = [buffers[0].handle.ok_or(Error::ContextPoisoned)?; 6];
+        for (i, b) in buffers.iter().enumerate() {
+            if !std::ptr::eq(self, b.context) {
+                return Err(Error::ContextMismatch);
+            }
+            handles[i] = b.handle.ok_or(Error::ContextPoisoned)?;
+            handles[i].validate_projection_extent(b.bytes, 4)?;
+        }
+        Ok(handles)
+    }
+    fn gr_read_run(&self, status: &mut DeviceBuffer<'_>, mut handles: [ffi::BufferHandle; 6]) -> Result<u32> {
+        status.copy_from(&[0; 4])?;
+        handles[5] = status.handle.ok_or(Error::ContextPoisoned)?;
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
+        {
+            self.gr_read_launch(handles)?;
+            let mut bytes = [0; 4];
+            status.copy_to(&mut bytes)?;
+            let mask = u32::from_le_bytes(bytes);
+            if mask & !31 != 0 {
+                return Err(Error::InvalidDriverValue("GR finite witness"));
+            }
+            Ok(mask)
+        }
+        #[cfg(not(all(
+            any(target_os = "linux", target_os = "windows"),
+            target_arch = "x86_64",
+            feature = "cuda-driver"
+        )))]
+        {
+            Err(Error::UnsupportedPlatform)
+        }
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
+    fn gr_read_launch(&self, handles: [ffi::BufferHandle; 6]) -> Result<()> {
+        let guard = self.enter()?;
+        let kernel = match self.fixed_kernel(FixedOperation::GrReadFinite) {
+            Ok(kernel) => kernel,
+            Err(error) => return combine(Err(error), guard.finish()),
+        };
+        let mut arguments = ffi::GrReadGuardArguments::new(handles);
+        let launch = self.driver.api.launch_gr_read_guard(kernel.function, &mut arguments);
+        let sync = self.driver.api.synchronize();
+        if sync.is_err() {
+            self.poisoned.set(true);
+            std::mem::forget(Rc::clone(&self.driver.api));
+        }
+        let pop = guard.finish();
+        if sync.is_err() || pop.is_err() {
+            std::mem::forget(arguments);
+        }
+        combine(combine(launch, sync), pop)
     }
 }
 #[cfg(test)]

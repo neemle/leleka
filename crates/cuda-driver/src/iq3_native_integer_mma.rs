@@ -81,29 +81,8 @@ impl<'ctx> NativeInteger<'ctx> {
         l: Layout,
     ) -> Result<()> {
         self.check()?;
-        // GU18's exact shape/layout; this method is private to native-policy workspace.
-        if l.rows != 640
-            || l.columns != 2560
-            || l.qk != 256
-            || l.block_bytes != 98
-            || l.raw_weight != 627200
-            || l.payload != 2880 * l.tokens as usize
-            || l.packed != l.payload + 9216
-            || l.output != 2560 * l.tokens as usize
-            || !(1..=64).contains(&l.tokens)
-        {
-            return Err(Error::UnsupportedProjection);
-        }
-        weights.validate_projection_extent(l.weight, 2)?;
-        packed.validate_projection_extent(l.packed, 16)?;
-        output.validate_projection_extent(l.output, 4)?;
-        let dh = self.dots.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?;
-        dh.validate_projection_extent(CHARGE, 4)?;
-        for (h, n) in [(weights, l.weight), (packed, l.packed), (output, l.output)] {
-            if dh.overlaps(CHARGE, h, n) {
-                return Err(Error::OutputAliasesInput);
-            }
-        }
+        Self::check_layout(&l)?;
+        let dh = self.admit_handles(weights, packed, output, &l)?;
         let fs = self.functions.ok_or(Error::ContextPoisoned)?;
         commands.push(QueuedCommand::NativeIntegerDot(
             fs[0],
@@ -116,6 +95,42 @@ impl<'ctx> NativeInteger<'ctx> {
             ffi::Iq3NativeIntegerArguments::reduce(weights, packed, dh, output, l.tokens),
         ));
         Ok(())
+    }
+    /// GU18's exact shape/layout; this method is private to native-policy workspace.
+    fn check_layout(l: &Layout) -> Result<()> {
+        if l.rows != 640
+            || l.columns != 2560
+            || l.qk != 256
+            || l.block_bytes != 98
+            || l.raw_weight != 627200
+            || l.payload != 2880 * l.tokens as usize
+            || l.packed != l.payload + 9216
+            || l.output != 2560 * l.tokens as usize
+            || !(1..=64).contains(&l.tokens)
+        {
+            return Err(Error::UnsupportedProjection);
+        }
+        Ok(())
+    }
+    /// The dots handle, after the operand extents and their non-overlap with the dots buffer are proven.
+    fn admit_handles(
+        &self,
+        weights: ffi::BufferHandle,
+        packed: ffi::BufferHandle,
+        output: ffi::BufferHandle,
+        l: &Layout,
+    ) -> Result<ffi::BufferHandle> {
+        weights.validate_projection_extent(l.weight, 2)?;
+        packed.validate_projection_extent(l.packed, 16)?;
+        output.validate_projection_extent(l.output, 4)?;
+        let dh = self.dots.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?;
+        dh.validate_projection_extent(CHARGE, 4)?;
+        for (h, n) in [(weights, l.weight), (packed, l.packed), (output, l.output)] {
+            if dh.overlaps(CHARGE, h, n) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        Ok(dh)
     }
     pub(super) fn close(mut self) -> Result<()> {
         self.close_inner()

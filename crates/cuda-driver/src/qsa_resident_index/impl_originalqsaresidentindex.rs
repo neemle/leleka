@@ -17,7 +17,14 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         {
             return Err(Error::BudgetExceeded);
         }
-        let mut s = Self {
+        let mut s = Self::empty(context);
+        if let Err(e) = s.init_image() {
+            return combine(Err(e), s.close());
+        }
+        Ok(s)
+    }
+    fn empty(context: &'ctx Context<'ctx>) -> Self {
+        Self {
             context,
             origin: Rc::new(Origin),
             epoch: 0,
@@ -29,34 +36,26 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
             in_flight: false,
             unpublished: false,
             pool: Rc::new(RefCell::new(Vec::new())),
-        };
-        let op = (|| -> Result<()> {
-            s.copy = Some(Transfer::new()?);
-            // One-time bounded initialization, never a whole host index image. Each
-            // upload owns its actual staging until completion; no 33MiB host allocation.
-            let zero = [0u8; 65536];
-            for (i, n) in [sizes()[0], 1536, 512, 4].into_iter().enumerate() {
-                s.image[i] = Some(context.allocate(n)?);
-                let b = s.image[i].as_mut().ok_or(Error::ContextPoisoned)?;
-                for offset in (0..n).step_by(zero.len()) {
-                    b.copy_from_range(offset, &zero[..(n - offset).min(zero.len())]).map_err(|e| {
-                        if !matches!(e, Error::HostAllocation) {
-                            context.poison();
-                            context.retain_driver();
-                        }
-                        e
-                    })?;
-                }
-            }
-            if context.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
-        if let Err(e) = op {
-            return combine(Err(e), s.close());
         }
-        Ok(s)
+    }
+    fn init_image(&mut self) -> Result<()> {
+        let context = self.context;
+        self.copy = Some(Transfer::new()?);
+        // One-time bounded initialization, never a whole host index image. Each
+        // upload owns its actual staging until completion; no 33MiB host allocation.
+        let zero = [0u8; 65536];
+        for (i, n) in [sizes()[0], 1536, 512, 4].into_iter().enumerate() {
+            self.image[i] = Some(context.allocate(n)?);
+            let b = self.image[i].as_mut().ok_or(Error::ContextPoisoned)?;
+            for offset in (0..n).step_by(zero.len()) {
+                b.copy_from_range(offset, &zero[..(n - offset).min(zero.len())])
+                    .map_err(|e| poison_unless_host_allocation(context, e))?;
+            }
+        }
+        if context.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
     }
     pub fn is_failed(&self) -> bool {
         self.failed || self.context.is_poisoned()
@@ -195,6 +194,28 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         indices: &mut [&mut OriginalQsaResidentIndex<'ctx>],
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<Vec<OriginalQsaIndexCheckpoint<'ctx>>> {
+        let first = Self::fenced_context(indices, ws)?;
+        let mut buffers: Vec<DeviceBuffer<'ctx>> = Vec::new();
+        buffers.try_reserve_exact(indices.len()).map_err(|_| Error::HostAllocation)?;
+        let mut copies = Vec::new();
+        copies.try_reserve_exact(4 * indices.len()).map_err(|_| Error::HostAllocation)?;
+        let staged = Self::stage_fenced(indices, &mut buffers, &mut copies);
+        let copied = staged
+            .and_then(|()| indices[0].copy.as_ref().ok_or(Error::ContextPoisoned)?.copy_fenced(first, ws, &copies));
+        if let Err(e) = copied {
+            for i in indices.iter_mut() {
+                i.failed = true
+            }
+            Self::release_fenced(first, buffers);
+            return Err(e);
+        }
+        Ok(indices.iter().zip(buffers).map(|(i, b)| i.saved(b)).collect())
+    }
+    /// The shared context of idle, valid indices that a fenced checkpoint may copy.
+    fn fenced_context(
+        indices: &[&mut OriginalQsaResidentIndex<'ctx>],
+        ws: &NativeBatchWorkspace<'ctx>,
+    ) -> Result<&'ctx Context<'ctx>> {
         let first = indices.first().ok_or(Error::InvalidQwenShape)?.context;
         for i in indices.iter() {
             i.validate()?;
@@ -206,42 +227,37 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
             }
         }
         ws.validate_context(first)?;
-        let mut buffers: Vec<DeviceBuffer<'ctx>> = Vec::new();
-        buffers.try_reserve_exact(indices.len()).map_err(|_| Error::HostAllocation)?;
-        let mut copies = Vec::new();
-        copies.try_reserve_exact(4 * indices.len()).map_err(|_| Error::HostAllocation)?;
-        let staged = (|| -> Result<()> {
-            for i in indices.iter() {
-                let b = i.checkpoint_buffer()?;
-                let h = b.handle.ok_or(Error::ContextPoisoned)?;
-                buffers.push(b);
-                for (src, dst, n) in i.save_ranges(h)? {
-                    if n == 0 || src.overlaps(n, dst, n) {
-                        return Err(Error::OutputAliasesInput);
-                    }
-                    src.validate_projection_extent(n, 1)?;
-                    dst.validate_projection_extent(n, 1)?;
-                    copies.push((src.qwen_address(), dst.qwen_address(), n));
+        Ok(first)
+    }
+    /// A checkpoint buffer per index and the copies that fill them.
+    fn stage_fenced(
+        indices: &[&mut OriginalQsaResidentIndex<'ctx>],
+        buffers: &mut Vec<DeviceBuffer<'ctx>>,
+        copies: &mut Vec<(u64, u64, usize)>,
+    ) -> Result<()> {
+        for i in indices.iter() {
+            let b = i.checkpoint_buffer()?;
+            let h = b.handle.ok_or(Error::ContextPoisoned)?;
+            buffers.push(b);
+            for (src, dst, n) in i.save_ranges(h)? {
+                if n == 0 || src.overlaps(n, dst, n) {
+                    return Err(Error::OutputAliasesInput);
                 }
+                src.validate_projection_extent(n, 1)?;
+                dst.validate_projection_extent(n, 1)?;
+                copies.push((src.qwen_address(), dst.qwen_address(), n));
             }
-            Ok(())
-        })();
-        let copied = staged
-            .and_then(|()| indices[0].copy.as_ref().ok_or(Error::ContextPoisoned)?.copy_fenced(first, ws, &copies));
-        if let Err(e) = copied {
-            for i in indices.iter_mut() {
-                i.failed = true
-            }
-            for b in buffers {
-                if first.is_poisoned() {
-                    std::mem::forget(b)
-                } else {
-                    let _ = b.release();
-                }
-            }
-            return Err(e);
         }
-        Ok(indices.iter().zip(buffers).map(|(i, b)| i.saved(b)).collect())
+        Ok(())
+    }
+    fn release_fenced(first: &Context<'_>, buffers: Vec<DeviceBuffer<'ctx>>) {
+        for b in buffers {
+            if first.is_poisoned() {
+                std::mem::forget(b)
+            } else {
+                let _ = b.release();
+            }
+        }
     }
     pub fn restore(&mut self, ws: &mut NativeBatchWorkspace<'ctx>, s: &OriginalQsaIndexCheckpoint<'ctx>) -> Result<()> {
         if self.in_flight {
@@ -249,4 +265,12 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         }
         self.restore_private(ws, s)
     }
+}
+/// Poison the context unless `e` is a host allocation failure (no device state was touched); `e` passes through.
+pub(super) fn poison_unless_host_allocation(context: &Context<'_>, e: Error) -> Error {
+    if !matches!(e, Error::HostAllocation) {
+        context.poison();
+        context.retain_driver();
+    }
+    e
 }

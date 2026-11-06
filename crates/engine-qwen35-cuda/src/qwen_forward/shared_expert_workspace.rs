@@ -64,6 +64,20 @@ pub(super) fn validate_descriptors(keys: &[MoeWeightDescriptor; 4]) -> Result<()
     }
     Ok(())
 }
+/// The shared-expert weight buffers with the kinds their descriptors name.
+fn shared_weights<'a, 'ctx>(
+    keys: &[MoeWeightDescriptor; 4],
+    buffers: [&'a DeviceBuffer<'ctx>; 4],
+) -> Result<SharedExpertWeights<'a, 'ctx>> {
+    Ok(SharedExpertWeights {
+        gate: buffers[0],
+        up: buffers[1],
+        down: buffers[2],
+        scalar: buffers[3],
+        gu_kind: [gu_kind(keys[0])?, gu_kind(keys[1])?],
+        down_kind: down_kind(keys[2])?,
+    })
+}
 impl<'ctx> TargetSharedWorkspace<'ctx> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn new(binding: BindingIdentity, owner: Rc<()>, context: &'ctx Context<'ctx>) -> Result<Self> {
@@ -74,19 +88,15 @@ impl<'ctx> TargetSharedWorkspace<'ctx> {
         }
         Ok(Self { binding, owner, context, workspace })
     }
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn compose(
-        &mut self,
+    /// The workspace belongs to this binding, owner and context, and the descriptors name `identity`'s layer with
+    /// buffers of exactly their sizes.
+    fn check_compose(
+        &self,
         binding: &ModelBinding,
-        owner: &Rc<()>,
-        context: &Context<'_>,
+        (owner, context): (&Rc<()>, &Context<'_>),
         identity: TokenLayer,
-        keys: &[MoeWeightDescriptor; 4],
-        buffers: [&DeviceBuffer<'ctx>; 4],
-        activation: &DeviceBuffer<'_>,
-        packed: &DeviceBuffer<'_>,
-        route: &[f32; 10],
-    ) -> Result<Box<[f32]>> {
+        (keys, buffers): (&[MoeWeightDescriptor; 4], &[&DeviceBuffer<'ctx>; 4]),
+    ) -> Result<()> {
         if !self.binding.matches(&binding.identity())
             || !Rc::ptr_eq(&self.owner, owner)
             || !std::ptr::eq(self.context, context)
@@ -101,22 +111,24 @@ impl<'ctx> TargetSharedWorkspace<'ctx> {
                 return Err(Error::IdentityMismatch);
             }
         }
-        let completion = self
-            .workspace
-            .compose(
-                activation,
-                SharedExpertWeights {
-                    gate: buffers[0],
-                    up: buffers[1],
-                    down: buffers[2],
-                    scalar: buffers[3],
-                    gu_kind: [gu_kind(keys[0])?, gu_kind(keys[1])?],
-                    down_kind: down_kind(keys[2])?,
-                },
-                packed,
-                route,
-            )
-            .map_err(driver_error)?;
+        Ok(())
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn compose(
+        &mut self,
+        binding: &ModelBinding,
+        owner: &Rc<()>,
+        context: &Context<'_>,
+        identity: TokenLayer,
+        keys: &[MoeWeightDescriptor; 4],
+        buffers: [&DeviceBuffer<'ctx>; 4],
+        activation: &DeviceBuffer<'_>,
+        packed: &DeviceBuffer<'_>,
+        route: &[f32; 10],
+    ) -> Result<Box<[f32]>> {
+        self.check_compose(binding, (owner, context), identity, (keys, &buffers))?;
+        let weights = shared_weights(keys, buffers)?;
+        let completion = self.workspace.compose(activation, weights, packed, route).map_err(driver_error)?;
         // All driver numeric refusals retain the original runtime NonFinite class.
         completion.into_final_values().map_err(|refusal| match refusal {
             SharedTailRefusal::InvalidQ8Activation

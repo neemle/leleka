@@ -6,6 +6,28 @@ use super::*;
 pub(super) fn check(n: &'static str, c: i32) -> Result<()> {
     if c == 0 { Ok(()) } else { Err(Error::Driver { operation: n, code: c }) }
 }
+/// The dlopen reference of a half-built `Api`; closed on every early return of `load`.
+struct Opening(P);
+impl Drop for Opening {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` is the live handle `dlopen` returned; closed once, only on the early-return paths of `load`.
+        unsafe {
+            libc::dlclose(self.0);
+        }
+    }
+}
+fn symbol(l: P, n: &'static CStr) -> Result<P> {
+    // SAFETY: live dlopen handle and a NUL-terminated static symbol name.
+    let p = unsafe { libc::dlsym(l, n.as_ptr()) };
+    if p.is_null() { Err(Error::MissingSymbol(n.to_str().unwrap_or("FileExpertSource symbol"))) } else { Ok(p) }
+}
+macro_rules! sym {
+    ($l:expr, $n:literal, $t:ty) => {
+        // SAFETY: non-null address of the named CUDA Driver symbol; every `$t` is that symbol's exact Linux64 C
+        // signature.
+        unsafe { std::mem::transmute::<P, $t>(symbol($l, $n)?) }
+    };
+}
 impl Drop for Api {
     fn drop(&mut self) {
         // SAFETY: `library` is the single dlopen reference taken by `load`; the table is shared as `Arc<Api>`, so this runs after its last user.
@@ -22,35 +44,15 @@ impl Api {
         if l.is_null() {
             return Err(Error::LibraryUnavailable);
         }
-        struct Opening(P);
-        impl Drop for Opening {
-            fn drop(&mut self) {
-                // SAFETY: `self.0` is the live handle `dlopen` returned; closed once, only on the early-return paths of `load`.
-                unsafe {
-                    libc::dlclose(self.0);
-                }
-            }
-        }
         let opening = Opening(l);
-        fn symbol(l: P, n: &'static CStr) -> Result<P> {
-            // SAFETY: live dlopen handle and a NUL-terminated static symbol name.
-            let p = unsafe { libc::dlsym(l, n.as_ptr()) };
-            if p.is_null() { Err(Error::MissingSymbol(n.to_str().unwrap_or("FileExpertSource symbol"))) } else { Ok(p) }
-        }
-        macro_rules! sym {
-            ($n:literal,$t:ty) => {
-                // SAFETY: non-null address of the named CUDA Driver symbol; every `$t` is that symbol's exact Linux64 C signature.
-                unsafe { std::mem::transmute::<P, $t>(symbol(l, $n)?) }
-            };
-        }
         let api = Arc::new(Self {
             library: l as usize,
-            alloc: sym!(c"cuMemHostAlloc", Alloc),
-            free: sym!(c"cuMemFreeHost", Free),
-            register: sym!(c"cuMemHostRegister_v2", Register),
-            unregister: sym!(c"cuMemHostUnregister", Free),
-            alias: sym!(c"cuMemHostGetDevicePointer_v2", Alias),
-            dtoh: sym!(c"cuMemcpyDtoHAsync_v2", DtoH),
+            alloc: sym!(l, c"cuMemHostAlloc", Alloc),
+            free: sym!(l, c"cuMemFreeHost", Free),
+            register: sym!(l, c"cuMemHostRegister_v2", Register),
+            unregister: sym!(l, c"cuMemHostUnregister", Free),
+            alias: sym!(l, c"cuMemHostGetDevicePointer_v2", Alias),
+            dtoh: sym!(l, c"cuMemcpyDtoHAsync_v2", DtoH),
         });
         std::mem::forget(opening);
         Ok(api)
@@ -60,32 +62,41 @@ impl Api {
             return Ok(Arena { address: 0, bytes: 0, alias: 0, full_pin: false, partial: 0, locked: 0, lock_off: 0 });
         }
         if pin {
-            let mut p = std::ptr::null_mut();
-            // SAFETY: valid out pointer and non-zero size; flags PORTABLE|DEVICEMAP. A zero code with a null pointer is treated as failure.
-            if unsafe { (self.alloc)(&mut p, bytes, 3) } == 0 && !p.is_null() {
-                let mut alias = 0;
-                // SAFETY: `p` is the live allocation just returned; valid out pointer for the device alias.
-                if unsafe { (self.alias)(&mut alias, p, 0) } == 0 && alias != 0 {
-                    return Ok(Arena {
-                        address: p as usize,
-                        bytes,
-                        alias,
-                        full_pin: true,
-                        partial: 0,
-                        locked: 0,
-                        lock_off: 0,
-                    });
-                }
-                // SAFETY: `p` is the base `cuMemHostAlloc` just returned and nothing else saw it; freed once.
-                check("cuMemFreeHost", unsafe { (self.free)(p) })?;
+            if let Some(arena) = self.try_pinned(bytes)? {
+                return Ok(arena);
             }
         }
-        // SAFETY: plain `malloc` of a non-zero size; null is checked. The block is uninitialised: `Arena::part` is only reachable after every byte was written (see its comment).
+        // SAFETY: plain `malloc` of a non-zero size; null is checked. The block is uninitialised:
+        // `Arena::part` is only reachable after every byte was written (see its comment).
         let p = unsafe { libc::malloc(bytes) };
         if p.is_null() {
             return Err(Error::HostAllocation);
         }
         Ok(Arena { address: p as usize, bytes, alias: 0, full_pin: false, partial: 0, locked: 0, lock_off: 0 })
+    }
+    /// A mapped page-locked block, or `None` when the driver refuses it or gives no device alias.
+    fn try_pinned(&self, bytes: usize) -> Result<Option<Arena>> {
+        let mut p = std::ptr::null_mut();
+        // SAFETY: valid out pointer and non-zero size; flags PORTABLE|DEVICEMAP. A zero code with a null pointer is
+        // treated as failure.
+        if unsafe { (self.alloc)(&mut p, bytes, 3) } == 0 && !p.is_null() {
+            let mut alias = 0;
+            // SAFETY: `p` is the live allocation just returned; valid out pointer for the device alias.
+            if unsafe { (self.alias)(&mut alias, p, 0) } == 0 && alias != 0 {
+                return Ok(Some(Arena {
+                    address: p as usize,
+                    bytes,
+                    alias,
+                    full_pin: true,
+                    partial: 0,
+                    locked: 0,
+                    lock_off: 0,
+                }));
+            }
+            // SAFETY: `p` is the base `cuMemHostAlloc` just returned and nothing else saw it; freed once.
+            check("cuMemFreeHost", unsafe { (self.free)(p) })?;
+        }
+        Ok(None)
     }
     pub(crate) fn exchange_allocate(&self, bytes: usize) -> Result<Arena> {
         if bytes == 0 {

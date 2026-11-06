@@ -121,51 +121,50 @@ impl<'ctx, R: OriginalGraphResources> OriginalGpuGraph<'ctx, R> {
         // Failed completion retains actual R (including host DMA sources), not just an
         // accounting receipt. A poisoned Context's finalizer likewise retains VRAM.
         if self.context.is_poisoned() {
-            if let Some(r) = self.resources.take() {
-                std::mem::forget(r);
-            }
-            std::mem::forget(self.api.clone());
-            self.exec.take();
-            self.graph.take();
-            self.done.take();
+            self.retain_after_failure();
             return Err(Error::ContextPoisoned);
         }
         if self.exec.is_none() && self.graph.is_none() && self.done.is_none() {
             return Ok(());
         }
         let stream = self.last.as_ref().and_then(|s| s.handle.get());
-        let r = call(self.context, &self.api, |a| {
-            let drained =
-                if self.launched { stream.map_or(Err(Error::ContextPoisoned), |s| a.stream_sync(s)) } else { Ok(()) };
-            if drained.is_err() {
-                return drained;
-            }
-            // Original reset order is executable -> graph -> completion event.
-            let mut result = Ok(());
-            if let Some(e) = self.exec.take() {
-                result = combine(result, a.exec_destroy(e));
-            }
-            if let Some(g) = self.graph.take() {
-                result = combine(result, a.graph_destroy(g));
-            }
-            if let Some(e) = self.done.take() {
-                result = combine(result, a.event_destroy(e));
-            }
-            result
-        });
+        let api = Rc::clone(&self.api);
+        let r = call(self.context, &api, |a| self.drain_and_destroy(a, stream));
         if r.is_err() {
-            if let Some(resources) = self.resources.take() {
-                std::mem::forget(resources);
-            }
-            std::mem::forget(self.api.clone());
-            self.exec.take();
-            self.graph.take();
-            self.done.take();
+            self.retain_after_failure();
         } else {
             self.launched = false;
             self.resources.take();
         }
         r
+    }
+    fn retain_after_failure(&mut self) {
+        if let Some(resources) = self.resources.take() {
+            std::mem::forget(resources);
+        }
+        std::mem::forget(self.api.clone());
+        self.exec.take();
+        self.graph.take();
+        self.done.take();
+    }
+    fn drain_and_destroy(&mut self, a: &abi::Api, stream: Option<usize>) -> Result<()> {
+        let drained =
+            if self.launched { stream.map_or(Err(Error::ContextPoisoned), |s| a.stream_sync(s)) } else { Ok(()) };
+        if drained.is_err() {
+            return drained;
+        }
+        // Original reset order is executable -> graph -> completion event.
+        let mut result = Ok(());
+        if let Some(e) = self.exec.take() {
+            result = combine(result, a.exec_destroy(e));
+        }
+        if let Some(g) = self.graph.take() {
+            result = combine(result, a.graph_destroy(g));
+        }
+        if let Some(e) = self.done.take() {
+            result = combine(result, a.event_destroy(e));
+        }
+        result
     }
 }
 impl<R: OriginalGraphResources> Drop for OriginalGpuGraph<'_, R> {

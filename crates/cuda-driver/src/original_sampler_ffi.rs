@@ -68,6 +68,34 @@ mod enabled {
     fn check(op: &'static str, c: c_int) -> Result<()> {
         if c == 0 { Ok(()) } else { Err(Error::Driver { operation: op, code: c }) }
     }
+    fn check_launch_shape(grid: [u32; 2], block: u32, shared: u32) -> Result<()> {
+        if grid[0] == 0 || grid[1] == 0 || !matches!(block, 32 | 128 | 256 | 1024) || shared > 32768 {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+    /// Rebuilds the parameter pointer array of `args` (and the uint64 parameter slots it points to).
+    fn bind_arguments(args: &mut Command) -> Result<()> {
+        args.pointers.clear();
+        args.pointers.try_reserve_exact(args.values.len()).map_err(|_| Error::HostAllocation)?;
+        args.addresses.clear();
+        args.addresses.try_reserve_exact(args.values.len()).map_err(|_| Error::HostAllocation)?;
+        args.addresses.resize(args.values.len(), 0);
+        for (index, arg) in args.values.iter_mut().enumerate() {
+            args.pointers.push(match arg {
+                Arg::Address(x) => {
+                    // CUDA consumes an actual uint64_t parameter, never
+                    // the unspecified Rust representation of BufferHandle.
+                    args.addresses[index] = *x;
+                    (&mut args.addresses[index] as *mut u64).cast()
+                }
+                Arg::NullAddress => (&mut args.null as *mut u64).cast(),
+                Arg::I32(x) => (x as *mut i32).cast(),
+                Arg::Params(x) => (x as *mut SamplerParams).cast(),
+            });
+        }
+        Ok(())
+    }
     pub(crate) struct KernelModule {
         _library: Option<Library>,
         module: Option<usize>,
@@ -91,27 +119,33 @@ mod enabled {
                 functions: Vec::new(),
             };
             owner.functions.try_reserve_exact(entries.len()).map_err(|_| Error::HostAllocation)?;
-            let result = (|| {
-                let mut m = std::ptr::null_mut(); // SAFETY: actual immutable pinned NUL PTX.
-                check("cuModuleLoadData", unsafe { load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
-                if m.is_null() {
-                    return Err(Error::InvalidDriverValue("cuModuleLoadData"));
-                }
-                owner.module = Some(m as usize);
-                for entry in entries {
-                    let mut f = std::ptr::null_mut(); // SAFETY: real module, static declared symbol.
-                    check("cuModuleGetFunction", unsafe { function(&mut f, m, entry.as_ptr()) })?;
-                    if f.is_null() {
-                        return Err(Error::InvalidDriverValue("cuModuleGetFunction"));
-                    }
-                    owner.functions.push(f as usize);
-                }
-                Ok(())
-            })();
-            if let Err(e) = result {
+            if let Err(e) = owner.load_functions(load, function, ptx, entries) {
                 return combine(Err(e), owner.close());
             }
             Ok(owner)
+        }
+        fn load_functions(
+            &mut self,
+            load: ModuleLoad,
+            function: ModuleFunction,
+            ptx: &'static [u8],
+            entries: &'static [&'static CStr],
+        ) -> Result<()> {
+            let mut m = std::ptr::null_mut(); // SAFETY: actual immutable pinned NUL PTX.
+            check("cuModuleLoadData", unsafe { load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
+            if m.is_null() {
+                return Err(Error::InvalidDriverValue("cuModuleLoadData"));
+            }
+            self.module = Some(m as usize);
+            for entry in entries {
+                let mut f = std::ptr::null_mut(); // SAFETY: real module, static declared symbol.
+                check("cuModuleGetFunction", unsafe { function(&mut f, m, entry.as_ptr()) })?;
+                if f.is_null() {
+                    return Err(Error::InvalidDriverValue("cuModuleGetFunction"));
+                }
+                self.functions.push(f as usize);
+            }
+            Ok(())
         }
         pub(crate) fn launch(
             &self,
@@ -121,28 +155,9 @@ mod enabled {
             shared: u32,
             args: &mut Command,
         ) -> Result<()> {
-            if grid[0] == 0 || grid[1] == 0 || !matches!(block, 32 | 128 | 256 | 1024) || shared > 32768 {
-                return Err(Error::InvalidQwenShape);
-            }
+            check_launch_shape(grid, block, shared)?;
             let function = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
-            args.pointers.clear();
-            args.pointers.try_reserve_exact(args.values.len()).map_err(|_| Error::HostAllocation)?;
-            args.addresses.clear();
-            args.addresses.try_reserve_exact(args.values.len()).map_err(|_| Error::HostAllocation)?;
-            args.addresses.resize(args.values.len(), 0);
-            for (index, arg) in args.values.iter_mut().enumerate() {
-                args.pointers.push(match arg {
-                    Arg::Address(x) => {
-                        // CUDA consumes an actual uint64_t parameter, never
-                        // the unspecified Rust representation of BufferHandle.
-                        args.addresses[index] = *x;
-                        (&mut args.addresses[index] as *mut u64).cast()
-                    }
-                    Arg::NullAddress => (&mut args.null as *mut u64).cast(),
-                    Arg::I32(x) => (x as *mut i32).cast(),
-                    Arg::Params(x) => (x as *mut SamplerParams).cast(),
-                });
-            }
+            bind_arguments(args)?;
             // SAFETY: owned boxed command fields and exact producer-declared
             // ABI persist until drain; Driver copies the parameter pointer array
             // during this call. No pointer/entry escapes to public callers.

@@ -75,30 +75,10 @@ impl MoeExpertStage {
         }
         if use_direct_packets(cache) {
             return chunk.batch_outputs_ffn(layer, rows, |actual, context| {
-                execute_bound(
-                    context,
-                    binding,
-                    rows,
-                    cache,
-                    cancelled,
-                    Some(actual),
-                    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-                    None,
-                )
+                execute_bound_unprompted(context, binding, rows, cache, cancelled, Some(actual))
             });
         }
-        chunk.batch_outputs(|context| {
-            execute_bound(
-                context,
-                binding,
-                rows,
-                cache,
-                cancelled,
-                None,
-                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-                None,
-            )
-        })
+        chunk.batch_outputs(|context| execute_bound_unprompted(context, binding, rows, cache, cancelled, None))
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn execute_chunk_native_prompt<'ctx>(
@@ -130,7 +110,26 @@ impl MoeExpertStage {
         })
     }
 }
-// Actual Strata counts/offsets algorithm, with per-row uniqueness and a checked
+/// `execute_bound` of the ordinary chunk path: no native prompt finish.
+fn execute_bound_unprompted<'ctx>(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    rows: &[ChunkFfnRow],
+    cache: &mut MoeWeightCache<'ctx>,
+    cancelled: &mut impl FnMut() -> bool,
+    actual: Option<&QwenChunkTxn<'_, 'ctx>>,
+) -> Result<Vec<ExpertReady>> {
+    execute_bound(
+        context,
+        binding,
+        rows,
+        cache,
+        cancelled,
+        actual,
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        None,
+    )
+} // Actual Strata counts/offsets algorithm, with per-row uniqueness and a checked
 // inverse mapping. Private route producers are the only production input.
 pub(super) fn grouped_pairs(ids: &[[u32; K]]) -> Result<Vec<Vec<Pair>>> {
     if !(1..=64).contains(&ids.len()) {

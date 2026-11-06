@@ -13,40 +13,42 @@ impl<'ctx> MoePrefillBatch<'ctx> {
         }
         let mut owner =
             Self { context, status: None, slots: None, modules: [None, None], functions: None, failed: false };
-        let result = (|| {
-            owner.status = Some(context.allocate(STATUS_BYTES)?);
-            owner.slots = Some(context.allocate(SLOT_BYTES)?);
-            let guard = context.enter()?;
-            let load = (|| {
-                let api = &context.driver.api;
-                let moe = api.load_moe_prefill_module()?;
-                owner.modules[0] = Some(moe);
-                let dequant = api.load_gdn_native_module(true)?;
-                owner.modules[1] = Some(dequant);
-                let mut moe_all = [None; MOE_KERNELS.len()];
-                for kernel in MOE_KERNELS {
-                    moe_all[kernel.index()] = Some(api.moe_prefill_function(moe, kernel)?);
-                }
-                let mut dequant_all = [None; DEQUANTS.len()];
-                for (slot, kernel) in DEQUANTS.into_iter().enumerate() {
-                    dequant_all[slot] = Some(api.gdn_native_function(dequant, kernel)?);
-                }
-                Ok(Functions {
-                    moe: moe_all.map(|f| f.expect("every MoE prefill kernel resolved")),
-                    dequant: dequant_all.map(|f| f.expect("every dequantizer resolved")),
-                })
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                context.poisoned.set(true);
-            }
-            owner.functions = Some(combine(load, pop)?);
-            Ok(())
-        })();
-        if let Err(error) = result {
+        if let Err(error) = owner.bring_up() {
             return combine(Err(error), owner.close_inner());
         }
         Ok(owner)
+    }
+    fn bring_up(&mut self) -> Result<()> {
+        let context = self.context;
+        self.status = Some(context.allocate(STATUS_BYTES)?);
+        self.slots = Some(context.allocate(SLOT_BYTES)?);
+        let guard = context.enter()?;
+        let load = self.load_functions();
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poisoned.set(true);
+        }
+        self.functions = Some(combine(load, pop)?);
+        Ok(())
+    }
+    fn load_functions(&mut self) -> Result<Functions> {
+        let api = &self.context.driver.api;
+        let moe = api.load_moe_prefill_module()?;
+        self.modules[0] = Some(moe);
+        let dequant = api.load_gdn_native_module(true)?;
+        self.modules[1] = Some(dequant);
+        let mut moe_all = [None; MOE_KERNELS.len()];
+        for kernel in MOE_KERNELS {
+            moe_all[kernel.index()] = Some(api.moe_prefill_function(moe, kernel)?);
+        }
+        let mut dequant_all = [None; DEQUANTS.len()];
+        for (slot, kernel) in DEQUANTS.into_iter().enumerate() {
+            dequant_all[slot] = Some(api.gdn_native_function(dequant, kernel)?);
+        }
+        Ok(Functions {
+            moe: moe_all.map(|f| f.expect("every MoE prefill kernel resolved")),
+            dequant: dequant_all.map(|f| f.expect("every dequantizer resolved")),
+        })
     }
     pub(super) fn status_handle(&self) -> Result<ffi::BufferHandle> {
         if self.is_failed() || self.functions.is_none() {
@@ -105,19 +107,10 @@ impl<'ctx> MoePrefillBatch<'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         let status = self.status_handle()?;
-        let mut held = Vec::new();
-        held.try_reserve_exact(32).map_err(|_| Error::HostAllocation)?;
-        let mut commands = Vec::new();
-        commands.try_reserve_exact(48).map_err(|_| Error::HostAllocation)?;
-        let (grid, block) = linear(SLOTS)?;
+        let held = reserved(32)?;
+        let mut commands = reserved(48)?;
         let stream = gemm.stream();
-        commands.push(Command::Kernel {
-            function: self.functions.as_ref().ok_or(Error::ContextPoisoned)?.moe[MoeKernel::Zero.index()],
-            stream,
-            grid,
-            block,
-            args: ffi::GdnPrefillArguments::new(&[ffi::KernelArg::Pointer(status), ffi::KernelArg::U32(SLOTS as u32)])?,
-        });
+        commands.push(self.zero_status_command(status, stream)?);
         Ok(MoeBatchPrefix {
             batch: self,
             tokens,
@@ -133,9 +126,24 @@ impl<'ctx> MoePrefillBatch<'ctx> {
             combine_only,
         })
     }
+    fn zero_status_command<'a>(&self, status: ffi::BufferHandle, stream: GdnStream) -> Result<Command<'a>> {
+        let (grid, block) = linear(SLOTS)?;
+        Ok(Command::Kernel {
+            function: self.functions.as_ref().ok_or(Error::ContextPoisoned)?.moe[MoeKernel::Zero.index()],
+            stream,
+            grid,
+            block,
+            args: ffi::GdnPrefillArguments::new(&[ffi::KernelArg::Pointer(status), ffi::KernelArg::U32(SLOTS as u32)])?,
+        })
+    }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
     }
+}
+fn reserved<T>(capacity: usize) -> Result<Vec<T>> {
+    let mut values = Vec::new();
+    values.try_reserve_exact(capacity).map_err(|_| Error::HostAllocation)?;
+    Ok(values)
 }
 impl Command<'_> {
     pub(super) fn launch(&mut self, context: &Context<'_>) -> Result<()> {

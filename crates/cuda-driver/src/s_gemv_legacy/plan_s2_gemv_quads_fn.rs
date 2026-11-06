@@ -173,26 +173,12 @@ pub fn split_f32(w: &Weights, x: &[f32], tpr: usize) -> Vec<f32> {
     const QE: usize = 4;
     (0..w.n_out)
         .map(|o| {
-            let mut partial = vec![0.0f32; tpr];
-            for (tid, slot) in partial.iter_mut().enumerate() {
-                let mut a = [0.0f32; QE];
-                let mut i = tid * QE;
-                while i + QE <= w.n_in {
-                    for k in 0..QE {
-                        a[k] += w.weight(o, i + k) * x[i + k];
-                    }
-                    i += tpr * QE;
-                }
-                while i < w.n_in {
-                    let mut k = 0;
-                    while k < QE && i + k < w.n_in {
-                        a[0] += w.weight(o, i + k) * x[i + k];
-                        k += 1;
-                    }
-                    i += tpr * QE;
-                }
-                *slot = (a[0] + a[1]) + (a[2] + a[3]);
-            }
+            let mut partial: Vec<f32> = (0..tpr)
+                .map(|tid| {
+                    let a = accumulate::<QE>(w, x, o, (tid * QE, tpr * QE));
+                    (a[0] + a[1]) + (a[2] + a[3])
+                })
+                .collect();
             let mut step = tpr / 2;
             while step > 0 {
                 for tid in 0..step {
@@ -204,6 +190,27 @@ pub fn split_f32(w: &Weights, x: &[f32], tpr: usize) -> Vec<f32> {
         })
         .collect()
 }
+/// The `QE` accumulators of one thread: it takes `QE` consecutive elements at `first`, then every `stride` elements on;
+/// a tail shorter than `QE` goes into the first accumulator.
+fn accumulate<const QE: usize>(w: &Weights, x: &[f32], o: usize, (first, stride): (usize, usize)) -> [f32; QE] {
+    let mut a = [0.0f32; QE];
+    let mut i = first;
+    while i + QE <= w.n_in {
+        for k in 0..QE {
+            a[k] += w.weight(o, i + k) * x[i + k];
+        }
+        i += stride;
+    }
+    while i < w.n_in {
+        let mut k = 0;
+        while k < QE && i + k < w.n_in {
+            a[0] += w.weight(o, i + k) * x[i + k];
+            k += 1;
+        }
+        i += stride;
+    }
+    a
+}
 /// Literal model of `s_gemv_q8_split_kernel` (warp per row): lane `l` takes 16 consecutive elements at `l*16 + 512*k` into
 /// sixteen accumulators; `acc = (((a0+a1)+(a2+a3))+((a4+a5)+(a6+a7))) + (((a8+a9)+(a10+a11))+((a12+a13)+(a14+a15)))`; lane 0
 /// then reads the `__shfl_down_sync` tree with steps 16, 8, 4, 2, 1. `act` holds the dequantised activations (`d * q`).
@@ -211,27 +218,11 @@ pub fn q8_split_f32(w: &Weights, act: &[f32]) -> Vec<f32> {
     const QE: usize = 16;
     (0..w.n_out)
         .map(|o| {
-            let mut lanes = [0.0f32; 32];
-            for (lane, slot) in lanes.iter_mut().enumerate() {
-                let mut a = [0.0f32; QE];
-                let mut i = lane * QE;
-                while i + QE <= w.n_in {
-                    for k in 0..QE {
-                        a[k] += w.weight(o, i + k) * act[i + k];
-                    }
-                    i += 32 * QE;
-                }
-                while i < w.n_in {
-                    let mut k = 0;
-                    while k < QE && i + k < w.n_in {
-                        a[0] += w.weight(o, i + k) * act[i + k];
-                        k += 1;
-                    }
-                    i += 32 * QE;
-                }
-                *slot = (((a[0] + a[1]) + (a[2] + a[3])) + ((a[4] + a[5]) + (a[6] + a[7])))
-                    + (((a[8] + a[9]) + (a[10] + a[11])) + ((a[12] + a[13]) + (a[14] + a[15])));
-            }
+            let mut lanes: [f32; 32] = std::array::from_fn(|lane| {
+                let a = accumulate::<QE>(w, act, o, (lane * QE, 32 * QE));
+                (((a[0] + a[1]) + (a[2] + a[3])) + ((a[4] + a[5]) + (a[6] + a[7])))
+                    + (((a[8] + a[9]) + (a[10] + a[11])) + ((a[12] + a[13]) + (a[14] + a[15])))
+            });
             for step in [16usize, 8, 4, 2, 1] {
                 let old = lanes;
                 for l in 0..32 {

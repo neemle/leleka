@@ -64,53 +64,7 @@ pub(super) fn worker(api: Arc<abi::Api>, shared: Arc<Shared>, context: usize) {
         return;
     }
     shared.started.fetch_add(1, Ordering::Release);
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let mut seen = 0;
-        loop {
-            {
-                let mut work = shared.work.lock().map_err(|_| Error::ContextPoisoned)?;
-                while !work.quit && !shared.failed.load(Ordering::Acquire) && work.generation == seen {
-                    work = shared.cv.wait(work).map_err(|_| Error::ContextPoisoned)?;
-                }
-                if work.quit || shared.failed.load(Ordering::Acquire) {
-                    return Ok(());
-                }
-                seen = work.generation;
-            }
-            loop {
-                // Active precedes the generation CAS, exactly Original finish's fence.
-                let Some((active, j)) = shared.enter_claim(seen) else {
-                    break;
-                };
-                if shared.failed.load(Ordering::Acquire) {
-                    return Err(Error::ContextPoisoned);
-                }
-                let slot = shared.slots[j % shared.slots.len()];
-                if j >= shared.slots.len() {
-                    while shared.issued.load(Ordering::Acquire) <= j - shared.slots.len() {
-                        if shared.failed.load(Ordering::Acquire) {
-                            return Err(Error::ContextPoisoned);
-                        }
-                        thread::yield_now();
-                    }
-                    if shared.failed.load(Ordering::Acquire) {
-                        return Err(Error::ContextPoisoned);
-                    }
-                    api.event_sync(slot.event)?;
-                }
-                if shared.failed.load(Ordering::Acquire) {
-                    return Err(Error::ContextPoisoned);
-                }
-                let job = {
-                    let work = shared.work.lock().map_err(|_| Error::ContextPoisoned)?;
-                    *work.jobs.get(j).ok_or(Error::InvalidSize)?
-                };
-                job.copy_to(slot)?;
-                shared.ready[j].store(1, Ordering::Release);
-                drop(active);
-            }
-        }
-    }));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| worker_loop(&api, &shared)));
     match result {
         Ok(Ok(())) => {}
         Ok(Err(error)) => shared.fail(error),
@@ -119,6 +73,66 @@ pub(super) fn worker(api: Arc<abi::Api>, shared: Arc<Shared>, context: usize) {
     if let Err(error) = api.worker_leave(context) {
         shared.fail(error);
     }
+}
+fn worker_loop(api: &abi::Api, shared: &Shared) -> Result<()> {
+    let mut seen = 0;
+    loop {
+        if !wait_generation(shared, &mut seen)? {
+            return Ok(());
+        }
+        drain_claims(api, shared, seen)?;
+    }
+}
+/// Blocks until a new generation is published; false when the worker must quit.
+fn wait_generation(shared: &Shared, seen: &mut u32) -> Result<bool> {
+    let mut work = shared.work.lock().map_err(|_| Error::ContextPoisoned)?;
+    while !work.quit && !shared.failed.load(Ordering::Acquire) && work.generation == *seen {
+        work = shared.cv.wait(work).map_err(|_| Error::ContextPoisoned)?;
+    }
+    if work.quit || shared.failed.load(Ordering::Acquire) {
+        return Ok(false);
+    }
+    *seen = work.generation;
+    Ok(true)
+}
+/// Copies every job of generation `seen` this worker can claim.
+fn drain_claims(api: &abi::Api, shared: &Shared, seen: u32) -> Result<()> {
+    loop {
+        // Active precedes the generation CAS, exactly Original finish's fence.
+        let Some((active, j)) = shared.enter_claim(seen) else {
+            return Ok(());
+        };
+        if shared.failed.load(Ordering::Acquire) {
+            return Err(Error::ContextPoisoned);
+        }
+        let slot = shared.slots[j % shared.slots.len()];
+        if j >= shared.slots.len() {
+            wait_ring_slot(api, shared, j, slot.event)?;
+        }
+        if shared.failed.load(Ordering::Acquire) {
+            return Err(Error::ContextPoisoned);
+        }
+        let job = {
+            let work = shared.work.lock().map_err(|_| Error::ContextPoisoned)?;
+            *work.jobs.get(j).ok_or(Error::InvalidSize)?
+        };
+        job.copy_to(slot)?;
+        shared.ready[j].store(1, Ordering::Release);
+        drop(active);
+    }
+}
+/// Job `j` reuses a ring slot: wait for the job that last used it to be issued, then for its event.
+fn wait_ring_slot(api: &abi::Api, shared: &Shared, j: usize, event: usize) -> Result<()> {
+    while shared.issued.load(Ordering::Acquire) <= j - shared.slots.len() {
+        if shared.failed.load(Ordering::Acquire) {
+            return Err(Error::ContextPoisoned);
+        }
+        thread::yield_now();
+    }
+    if shared.failed.load(Ordering::Acquire) {
+        return Err(Error::ContextPoisoned);
+    }
+    api.event_sync(event)
 }
 #[cfg(windows)]
 pub(super) fn available_memory() -> Result<usize> {

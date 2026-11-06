@@ -78,35 +78,10 @@ impl MtpSession {
         bound: ValidatedWarmEnd,
     ) -> Result<MtpChunkStage<'a>> {
         anchor.validate(target)?;
-        if start.get() != self.next_position
-            || self.kv.next_position != self.next_position
-            || !self.binding.matches(&self.kv.binding)
-            || !Rc::ptr_eq(&self.epoch, &self.kv.owner)
-            || self.kv.cells.len()
-                != usize::try_from(self.next_position).map_err(|_| Error::Overflow)?.min(super::super::WINDOW)
-            || self.target_owner.as_ref().is_some_and(|old| !old.same_branch(&anchor))
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        match (&self.residual, self.next_position) {
-            (None, 0) => {}
-            (Some(residual), position) if position > 0 => {
-                super::super::super::validate_values(residual, 10240)?;
-            }
-            _ => return Err(Error::IdentityMismatch),
-        }
+        self.admit_chunk_start(start.get(), &anchor)?;
+        self.admit_chunk_residual()?;
         let generation = self.epoch.get();
-        // Immutable cell payloads are shared. Only the candidate's vector and
-        // subsequent pending KV/residual change; the original remains borrowed.
-        let candidate = MtpSession {
-            binding: self.binding.clone(),
-            epoch: Rc::clone(&self.epoch),
-            next_position: self.next_position,
-            kv: self.kv.clone(),
-            residual: self.residual.clone(),
-            target_owner: self.target_owner.clone(),
-            retained: Rc::clone(&self.retained),
-        };
+        let candidate = self.fork_candidate();
         Ok(MtpChunkStage {
             original: self,
             candidate,
@@ -115,6 +90,42 @@ impl MtpSession {
             start_position: start.get(),
             max_position: bound.0,
         })
+    }
+    fn admit_chunk_start(&self, start: u64, anchor: &TargetStepOrigin) -> Result<()> {
+        if start != self.next_position
+            || self.kv.next_position != self.next_position
+            || !self.binding.matches(&self.kv.binding)
+            || !Rc::ptr_eq(&self.epoch, &self.kv.owner)
+            || self.kv.cells.len()
+                != usize::try_from(self.next_position).map_err(|_| Error::Overflow)?.min(super::super::WINDOW)
+            || self.target_owner.as_ref().is_some_and(|old| !old.same_branch(anchor))
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    fn admit_chunk_residual(&self) -> Result<()> {
+        match (&self.residual, self.next_position) {
+            (None, 0) => {}
+            (Some(residual), position) if position > 0 => {
+                super::super::super::validate_values(residual, 10240)?;
+            }
+            _ => return Err(Error::IdentityMismatch),
+        }
+        Ok(())
+    }
+    // Immutable cell payloads are shared. Only the candidate's vector and
+    // subsequent pending KV/residual change; the original remains borrowed.
+    fn fork_candidate(&self) -> MtpSession {
+        MtpSession {
+            binding: self.binding.clone(),
+            epoch: Rc::clone(&self.epoch),
+            next_position: self.next_position,
+            kv: self.kv.clone(),
+            residual: self.residual.clone(),
+            target_owner: self.target_owner.clone(),
+            retained: Rc::clone(&self.retained),
+        }
     }
 }
 
@@ -162,32 +173,34 @@ impl MtpChunkStage<'_> {
         end: u64,
     ) -> Result<()> {
         self.validate_anchor(binding, target)?;
-        if end < self.start_position
+        if self.completed_foreign(end)? {
+            return Err(Error::IdentityMismatch);
+        }
+        if end > self.start_position {
+            self.validate_completed_frame(binding, target, end)?;
+        }
+        Ok(())
+    }
+    fn completed_foreign(&self, end: u64) -> Result<bool> {
+        Ok(end < self.start_position
             || end > self.max_position
             || self.candidate.next_position != end
             || self.candidate.kv.next_position != end
             || self.candidate.kv.cells.len()
                 != usize::try_from(end).map_err(|_| Error::Overflow)?.min(super::super::WINDOW)
             || !Rc::ptr_eq(&self.candidate.kv.owner, &self.candidate.epoch)
-            || !self.candidate.kv.binding.matches(&self.original.binding)
+            || !self.candidate.kv.binding.matches(&self.original.binding))
+    }
+    fn validate_completed_frame(&self, binding: &ModelBinding, target: &QwenSession<'_>, end: u64) -> Result<()> {
+        let frame = self.candidate.kv.produced.as_ref().ok_or(Error::IdentityMismatch)?;
+        frame.validate(binding, target)?;
+        if frame.position.get().checked_add(1) != Some(end)
+            || !frame.origin.same_prefix(&self.anchor)
+            || self.candidate.target_owner.as_ref().is_none_or(|owner| !owner.same_prefix(&self.anchor))
         {
             return Err(Error::IdentityMismatch);
         }
-        if end > self.start_position {
-            let frame = self.candidate.kv.produced.as_ref().ok_or(Error::IdentityMismatch)?;
-            frame.validate(binding, target)?;
-            if frame.position.get().checked_add(1) != Some(end)
-                || !frame.origin.same_prefix(&self.anchor)
-                || self.candidate.target_owner.as_ref().is_none_or(|owner| !owner.same_prefix(&self.anchor))
-            {
-                return Err(Error::IdentityMismatch);
-            }
-            super::super::super::validate_values(
-                self.candidate.residual.as_ref().ok_or(Error::IdentityMismatch)?,
-                10240,
-            )?;
-        }
-        Ok(())
+        super::super::super::validate_values(self.candidate.residual.as_ref().ok_or(Error::IdentityMismatch)?, 10240)
     }
 
     /// Called only by ReadyMtpChunk's sealed joint-publication implementation,

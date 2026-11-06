@@ -41,7 +41,8 @@ struct HostGemm {
     calls: Cell<usize>,
 }
 
-struct Fixture<'a> {
+/// Device copies of the immutable inputs and the weights.
+struct FixtureInputs<'a> {
     mixed: DeviceBuffer<'a>,
     mixed_h: DeviceBuffer<'a>,
     mixed_bf: DeviceBuffer<'a>,
@@ -52,31 +53,41 @@ struct Fixture<'a> {
     alpha_w: DeviceBuffer<'a>,
     beta_w: DeviceBuffer<'a>,
     scratch: DeviceBuffer<'a>,
+    dt: DeviceBuffer<'a>,
+    a: DeviceBuffer<'a>,
+    history: DeviceBuffer<'a>,
+    conv_w: DeviceBuffer<'a>,
+    state: DeviceBuffer<'a>,
+    gamma: DeviceBuffer<'a>,
+}
+/// The buffers the program writes.
+struct FixtureOutputs<'a> {
     qkv: DeviceBuffer<'a>,
     z: DeviceBuffer<'a>,
     ab: DeviceBuffer<'a>,
-    dt: DeviceBuffer<'a>,
-    a: DeviceBuffer<'a>,
     gate: DeviceBuffer<'a>,
     beta: DeviceBuffer<'a>,
-    history: DeviceBuffer<'a>,
-    conv_w: DeviceBuffer<'a>,
     next_history: DeviceBuffer<'a>,
     h: DeviceBuffer<'a>,
-    state: DeviceBuffer<'a>,
     next_state: DeviceBuffer<'a>,
     y: DeviceBuffer<'a>,
-    gamma: DeviceBuffer<'a>,
     y16: DeviceBuffer<'a>,
     bo: DeviceBuffer<'a>,
-    // host copies of the immutable inputs
-    host_mixed: Vec<f32>,
-    host_history: Vec<f32>,
-    host_conv_w: Vec<f32>,
-    host_dt: Vec<f32>,
-    host_a: Vec<f32>,
-    host_gamma: Vec<f32>,
-    host_state: Vec<f32>,
+}
+/// Host copies of the immutable inputs.
+struct HostInputs {
+    mixed: Vec<f32>,
+    history: Vec<f32>,
+    conv_w: Vec<f32>,
+    dt: Vec<f32>,
+    a: Vec<f32>,
+    gamma: Vec<f32>,
+    state: Vec<f32>,
+}
+struct Fixture<'a> {
+    inp: FixtureInputs<'a>,
+    out: FixtureOutputs<'a>,
+    host: HostInputs,
 }
 
 #[test]
@@ -91,24 +102,7 @@ fn strata_prefill_gdn_program_runs_in_order_refuses_earliest_and_cleans_up() {
         if batch.allocated_bytes() != STATUS_BYTES {
             return mismatch("unexpected owner charge");
         }
-        // Serial-conv chunk, tiled-conv chunk, then the same owner again.
-        for tokens in [2, 70, 5] {
-            run_case(&context, &mut batch, tokens, Poison::default(), None)?;
-        }
-        // Earliest stage in program order wins and the owner stays usable.
-        run_case(&context, &mut batch, 4, Poison { z: true, ab: true, ..Poison::default() }, Some(GdnBatchStage::Z))?;
-        run_case(&context, &mut batch, 4, Poison { ab: true, ..Poison::default() }, Some(GdnBatchStage::Ab))?;
-        run_case(&context, &mut batch, 4, Poison { dt: true, ..Poison::default() }, Some(GdnBatchStage::Gate))?;
-        // A non-finite prior state is caught by the recurrence kernel's own witness
-        // before the final-state scan could see it.
-        run_case(
-            &context,
-            &mut batch,
-            4,
-            Poison { state: true, ..Poison::default() },
-            Some(GdnBatchStage::StateSteps),
-        )?;
-        run_case(&context, &mut batch, 3, Poison::default(), None)?;
+        run_cases(&context, &mut batch)?;
         // Admission refusals leave nothing behind.
         let idle =
             HostGemm { poison: Poison::default(), captured: RefCell::new(Captured::default()), calls: Cell::new(0) };
@@ -120,6 +114,22 @@ fn strata_prefill_gdn_program_runs_in_order_refuses_earliest_and_cleans_up() {
     let leaked = context.allocated_bytes();
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(leaked, 0, "bytes still allocated after close");
+}
+
+/// The clean chunks, the earliest-refusal cases and the clean chunk after them, all on one owner.
+fn run_cases(context: &Context<'_>, batch: &mut GdnPrefillBatch<'_>) -> Result<()> {
+    // Serial-conv chunk, tiled-conv chunk, then the same owner again.
+    for tokens in [2, 70, 5] {
+        run_case(context, batch, tokens, Poison::default(), None)?;
+    }
+    // Earliest stage in program order wins and the owner stays usable.
+    run_case(context, batch, 4, Poison { z: true, ab: true, ..Poison::default() }, Some(GdnBatchStage::Z))?;
+    run_case(context, batch, 4, Poison { ab: true, ..Poison::default() }, Some(GdnBatchStage::Ab))?;
+    run_case(context, batch, 4, Poison { dt: true, ..Poison::default() }, Some(GdnBatchStage::Gate))?;
+    // A non-finite prior state is caught by the recurrence kernel's own witness
+    // before the final-state scan could see it.
+    run_case(context, batch, 4, Poison { state: true, ..Poison::default() }, Some(GdnBatchStage::StateSteps))?;
+    run_case(context, batch, 3, Poison::default(), None)
 }
 
 #[path = "gdn_native_batch_gpu/bytes_of_fn.rs"]

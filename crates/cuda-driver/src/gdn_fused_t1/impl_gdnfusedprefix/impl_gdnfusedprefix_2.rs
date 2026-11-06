@@ -143,10 +143,7 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
     ) -> Result<()> {
         let result = (|| {
             self.ready(Step::Conv)?;
-            let qkv = self.handle(Role::Qkv)?;
-            let hist = self.bind(Role::NextHistory, next_history, GdnFusedStage::NextHistory.bytes())?;
-            let w = self.bind(Role::ConvW, conv_weights, 4 * C * F32)?;
-            let h_handle = self.bind(Role::H, h, GdnFusedStage::H.bytes())?;
+            let [hist, qkv, w, h_handle] = self.bind_conv(next_history, conv_weights, h)?;
             self.push(
                 FusedKernel::ConvL2,
                 ([(C / S) as u32, 1, 1], [S as u32, 1, 1]),
@@ -165,6 +162,19 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
         })();
         self.latch(result)
     }
+    /// The retained QKV handle and the bindings of the convolution (history, weights, H), in call order.
+    fn bind_conv(
+        &mut self,
+        next_history: &'lease DeviceBuffer<'lease>,
+        conv_weights: &'lease DeviceBuffer<'lease>,
+        h: &'lease DeviceBuffer<'lease>,
+    ) -> Result<[ffi::BufferHandle; 4]> {
+        let qkv = self.handle(Role::Qkv)?;
+        let hist = self.bind(Role::NextHistory, next_history, GdnFusedStage::NextHistory.bytes())?;
+        let w = self.bind(Role::ConvW, conv_weights, 4 * C * F32)?;
+        let h_handle = self.bind(Role::H, h, GdnFusedStage::H.bytes())?;
+        Ok([hist, qkv, w, h_handle])
+    }
     /// `fused_gdn_ab`: gate = softplus(alpha . x + dt) * ssm_a, beta = sigmoid(beta . x). `w_alpha` / `w_beta` are
     /// the exact BF16 `[48][2560]` matrices, `mixed` the exact f32 `[2560]` activation.
     #[allow(clippy::too_many_arguments)] // The Original call has the same operand list.
@@ -180,36 +190,9 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
     ) -> Result<()> {
         let result = (|| {
             self.ready(Step::Ab)?;
-            let x = self.bind(Role::Mixed, mixed, N_EMBD * F32)?;
-            let wa = self.bind(Role::WAlpha, w_alpha, HV * N_EMBD * F16)?;
-            let wb = self.bind(Role::WBeta, w_beta, HV * N_EMBD * F16)?;
-            let dt_h = self.bind(Role::Dt, dt, HV * F32)?;
-            let a_h = self.bind(Role::A, ssm_a, HV * F32)?;
-            let gate_h = self.bind(Role::Gate, gate, GdnFusedStage::Gate.bytes())?;
-            let beta_h = self.bind(Role::Beta, beta, GdnFusedStage::Beta.bytes())?;
-            if self.checks != GdnFusedStage::RawAlpha.slot() {
-                return Err(Error::InvalidQwenShape);
-            }
-            // Two adjacent private words receive only integer classifications of the original raw accumulators.
-            let raw_status = self.batch.status_handle()?.checked_subspan(
-                STATUS_BYTES,
-                GdnFusedStage::RawAlpha.slot() * F32,
-                2 * F32,
-            )?;
-            self.push(
-                FusedKernel::Ab,
-                ([((2 * HV + 7) / 8) as u32, 1, 1], [256, 1, 1]),
-                &[
-                    ffi::KernelArg::Pointer(x),
-                    ffi::KernelArg::Pointer(wa),
-                    ffi::KernelArg::Pointer(wb),
-                    ffi::KernelArg::Pointer(dt_h),
-                    ffi::KernelArg::Pointer(a_h),
-                    ffi::KernelArg::Pointer(gate_h),
-                    ffi::KernelArg::Pointer(beta_h),
-                    ffi::KernelArg::Pointer(raw_status),
-                ],
-            )?;
+            let pointers = self.bind_ab([mixed, w_alpha, w_beta, dt, ssm_a, gate, beta])?;
+            let grid = ([((2 * HV + 7) / 8) as u32, 1, 1], [256, 1, 1]);
+            self.push(FusedKernel::Ab, grid, &pointers.map(ffi::KernelArg::Pointer))?;
             self.checks = GdnFusedStage::RawBeta.slot() + 1;
             self.scan(GdnFusedStage::Gate, Role::Gate)?;
             self.scan(GdnFusedStage::Beta, Role::Beta)?;
@@ -217,5 +200,26 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
             Ok(())
         })();
         self.latch(result)
+    }
+    /// Binds the seven operands of `fused_gdn_ab` and the two private words that receive only integer
+    /// classifications of the original raw accumulators; returns the eight pointers in argument order.
+    fn bind_ab(
+        &mut self,
+        [mixed, w_alpha, w_beta, dt, ssm_a, gate, beta]: [&'lease DeviceBuffer<'lease>; 7],
+    ) -> Result<[ffi::BufferHandle; 8]> {
+        let x = self.bind(Role::Mixed, mixed, N_EMBD * F32)?;
+        let wa = self.bind(Role::WAlpha, w_alpha, HV * N_EMBD * F16)?;
+        let wb = self.bind(Role::WBeta, w_beta, HV * N_EMBD * F16)?;
+        let dt_h = self.bind(Role::Dt, dt, HV * F32)?;
+        let a_h = self.bind(Role::A, ssm_a, HV * F32)?;
+        let gate_h = self.bind(Role::Gate, gate, GdnFusedStage::Gate.bytes())?;
+        let beta_h = self.bind(Role::Beta, beta, GdnFusedStage::Beta.bytes())?;
+        if self.checks != GdnFusedStage::RawAlpha.slot() {
+            return Err(Error::InvalidQwenShape);
+        }
+        // Two adjacent private words receive only integer classifications of the original raw accumulators.
+        let raw_status =
+            self.batch.status_handle()?.checked_subspan(STATUS_BYTES, GdnFusedStage::RawAlpha.slot() * F32, 2 * F32)?;
+        Ok([x, wa, wb, dt_h, a_h, gate_h, beta_h, raw_status])
     }
 }

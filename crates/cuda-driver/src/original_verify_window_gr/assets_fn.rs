@@ -20,6 +20,10 @@ impl GrVariant {
         }
     }
 }
+/// `want` lowered to the card's opt-in limit when the card reports one.
+fn cap_to_optin(want: u32, optin: u32) -> u32 {
+    if optin > 0 && want > optin { optin } else { want }
+}
 impl GrConfig {
     /// Replicates the one-time per-device block of `down_chunk` from the four device attributes
     /// (`ATTR_*`). An attribute call is only emitted when the card reports an opt-in (Original
@@ -34,16 +38,9 @@ impl GrConfig {
     ) -> Self {
         let optin = optin.max(0) as u32;
         let per_block = per_block.max(0) as u32;
-        let small_tile = cc_major * 10 + cc_minor == 75;
-        let tile: u32 = if small_tile { 1280 } else { 2560 };
-        let mut want = MAX_T as u32 * tile * 4;
-        if optin > 0 && want > optin {
-            want = optin;
-        }
-        let mut want_staged = 2 * MAX_T as u32 * STAGED_TILE * 4;
-        if optin > 0 && want_staged > optin {
-            want_staged = optin;
-        }
+        let tile: u32 = if cc_major * 10 + cc_minor == 75 { 1280 } else { 2560 };
+        let want = cap_to_optin(MAX_T as u32 * tile * 4, optin);
+        let want_staged = cap_to_optin(2 * MAX_T as u32 * STAGED_TILE * 4, optin);
         // Below sm_70 the opt-in is a promise the card does not keep: the per-block limit counts.
         let usable = if cc_major >= 7 && optin > 0 { optin } else { per_block };
         let clamp = |capacity: u32| (capacity.max(1) as usize).min(MAX_T);

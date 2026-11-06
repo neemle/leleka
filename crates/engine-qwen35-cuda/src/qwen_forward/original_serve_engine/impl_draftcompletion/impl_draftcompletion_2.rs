@@ -101,6 +101,81 @@ impl<P: OriginalServePort> OriginalServeEngine<P> {
         }
         Ok(())
     }
+    pub(in super::super) fn admit_verify(&self, inputs: &[i32], consumed: &[i32]) -> Result<()> {
+        if inputs.is_empty()
+            || inputs.len() > self.max_t
+            || self.live_windows != 0
+            || self.commit_pending
+            || !matches!(self.draft, DraftStage::Idle)
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        if inputs.iter().chain(consumed).any(|&v| v < 0 || v as u32 >= self.vocabulary) {
+            return Err(Error::InvalidToken);
+        }
+        Ok(())
+    }
+    pub(in super::super) fn checked_outputs(
+        &self,
+        window: &P::Window,
+        position: i64,
+        inputs: &[i32],
+    ) -> Result<[i32; MAX_T]> {
+        let t = inputs.len();
+        self.port.validate_window(window, position, inputs)?;
+        let out = self.port.window_outputs(window);
+        if out.len() != t {
+            return Err(Error::IdentityMismatch);
+        }
+        let mut copy = [0; MAX_T];
+        copy[..t].copy_from_slice(out);
+        Ok(copy)
+    }
+    pub(in super::super) fn register_window(
+        &mut self,
+        window: P::Window,
+        position: i64,
+        inputs: &[i32],
+        outputs: [i32; MAX_T],
+    ) -> Result<ServedWindow<P::Window>> {
+        self.serial = self.serial.checked_add(1).ok_or(Error::Overflow)?;
+        self.live_windows += 1;
+        self.history_staged = None;
+        let t = inputs.len();
+        let mut copy_in = [0; MAX_T];
+        copy_in[..t].copy_from_slice(inputs);
+        Ok(ServedWindow {
+            window,
+            owner: Rc::clone(&self.owner),
+            serial: self.serial,
+            position,
+            inputs: copy_in,
+            outputs,
+            t,
+            committed: None,
+        })
+    }
+    pub(in super::super) fn admit_seed(
+        &self,
+        verified: &ServedWindow<P::Window>,
+        row: usize,
+        cell: i64,
+        token: i32,
+    ) -> Result<()> {
+        let keep = verified.committed.ok_or(Error::IdentityMismatch)?;
+        match self.draft {
+            DraftStage::Replayed { serial } if serial == verified.serial => {}
+            _ => return Err(Error::IdentityMismatch),
+        }
+        if row + 1 != keep
+            || row >= verified.t
+            || cell != verified.position.checked_add(row as i64).ok_or(Error::Overflow)?
+            || token != verified.outputs[row]
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
     pub(in super::super) fn after_restore(&mut self) {
         self.draft = DraftStage::Idle;
         self.first = FirstStage::Idle;
@@ -136,18 +211,7 @@ impl<P: OriginalServePort> OriginalDraftEngine<ServedWindow<P::Window>> for Orig
     ) -> Result<DraftPick> {
         self.usable()?;
         self.window_ok(verified)?;
-        let keep = verified.committed.ok_or(Error::IdentityMismatch)?;
-        match self.draft {
-            DraftStage::Replayed { serial } if serial == verified.serial => {}
-            _ => return Err(Error::IdentityMismatch),
-        }
-        if row + 1 != keep
-            || row >= verified.t
-            || cell != verified.position.checked_add(row as i64).ok_or(Error::Overflow)?
-            || token != verified.outputs[row]
-        {
-            return Err(Error::IdentityMismatch);
-        }
+        self.admit_seed(verified, row, cell, token)?;
         // A coupled draft is sampled with the staged history of THIS window.
         if coupled && self.history_staged != Some(verified.serial) {
             return Err(Error::IdentityMismatch);

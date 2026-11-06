@@ -57,6 +57,52 @@ impl MtpDecoder {
     }
 }
 
+/// The chunk's span and a private copy of its sealed rows; a chunk of an unsupported width is refused.
+fn snapshot_rows(
+    txn: &QwenChunkTxn<'_, '_>,
+) -> Result<(u64, u64, Vec<crate::qwen_forward::session::chunk::ChunkRowResidual>)> {
+    let start = txn.start_position();
+    let end = txn.end_position();
+    let count = end.checked_sub(start).ok_or(Error::InvalidPosition)?;
+    if !(1..=txn.warm_row_limit() as u64).contains(&count) || txn.rows().len() as u64 != count {
+        return Err(Error::IdentityMismatch);
+    }
+    let mut rows = reserve(txn.rows().len())?;
+    rows.extend(txn.rows().iter().cloned());
+    Ok((start, end, rows))
+}
+fn check_cancelled(cancelled: &mut impl FnMut() -> bool) -> Result<()> {
+    if cancelled() { Err(Error::Unsupported(super::super::contract::Stage::Executor)) } else { Ok(()) }
+}
+/// Warms the draft with every row that has a known next token; only the final row may lack one.
+fn warm_rows(
+    binding: &ModelBinding,
+    txn: &mut QwenChunkTxn<'_, '_>,
+    rows: &[crate::qwen_forward::session::chunk::ChunkRowResidual],
+    stage: &mut mtp::MtpChunkStage<'_>,
+    (start, cache): (u64, &MoeWeightCache<'_>),
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<usize> {
+    let mut warmed = 0;
+    for (index, row) in rows.iter().enumerate() {
+        check_cancelled(cancelled)?;
+        let (_, position, next, _) = txn.validate_row(row)?;
+        if position.get() != start.checked_add(index as u64).ok_or(Error::Overflow)? {
+            return Err(Error::IdentityMismatch);
+        }
+        if next.is_none() {
+            if index + 1 != rows.len() {
+                return Err(Error::IdentityMismatch);
+            }
+            continue;
+        }
+        mtp::warm_chunk_row(binding, txn, row, stage, cache)?;
+        check_cancelled(cancelled)?;
+        warmed += 1;
+    }
+    Ok(warmed)
+}
+
 impl MtpDecoder {
     pub(in crate::qwen_forward) fn stage_prefill_chunk<'draft, 'binding>(
         &'draft mut self,
@@ -65,36 +111,9 @@ impl MtpDecoder {
         cache: &MoeWeightCache<'_>,
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<ReadyMtpChunk<'draft, 'binding>> {
-        let start = txn.start_position();
-        let end = txn.end_position();
-        let count = end.checked_sub(start).ok_or(Error::InvalidPosition)?;
-        if !(1..=txn.warm_row_limit() as u64).contains(&count) || txn.rows().len() as u64 != count {
-            return Err(Error::IdentityMismatch);
-        }
-        let mut rows = reserve(txn.rows().len())?;
-        rows.extend(txn.rows().iter().cloned());
+        let (start, end, rows) = snapshot_rows(txn)?;
         let mut stage = self.draft.stage_chunk(binding, txn)?;
-        let mut warmed = 0;
-        for (index, row) in rows.iter().enumerate() {
-            if cancelled() {
-                return Err(Error::Unsupported(super::super::contract::Stage::Executor));
-            }
-            let (_, position, next, _) = txn.validate_row(row)?;
-            if position.get() != start.checked_add(index as u64).ok_or(Error::Overflow)? {
-                return Err(Error::IdentityMismatch);
-            }
-            if next.is_none() {
-                if index + 1 != rows.len() {
-                    return Err(Error::IdentityMismatch);
-                }
-                continue;
-            }
-            mtp::warm_chunk_row(binding, txn, row, &mut stage, cache)?;
-            if cancelled() {
-                return Err(Error::Unsupported(super::super::contract::Stage::Executor));
-            }
-            warmed += 1;
-        }
+        let warmed = warm_rows(binding, txn, &rows, &mut stage, (start, cache), &mut cancelled)?;
         let draft_end = start.checked_add(warmed as u64).ok_or(Error::Overflow)?;
         if cancelled() {
             return Err(Error::Unsupported(super::super::contract::Stage::Executor));
@@ -105,15 +124,15 @@ impl MtpDecoder {
     }
 }
 
-impl ChunkDraftPublication for ReadyMtpChunk<'_, '_> {
-    fn validate(&self, txn: &QwenChunkTxn<'_, '_>) -> Result<()> {
-        if txn.start_position() != self.start
-            || txn.end_position() != self.end
-            || txn.rows().is_empty()
-            || txn.rows().len() as u64 != self.end.checked_sub(self.start).ok_or(Error::Overflow)?
-        {
-            return Err(Error::IdentityMismatch);
-        }
+impl ReadyMtpChunk<'_, '_> {
+    fn matches_span(&self, txn: &QwenChunkTxn<'_, '_>) -> Result<bool> {
+        Ok(txn.start_position() == self.start
+            && txn.end_position() == self.end
+            && !txn.rows().is_empty()
+            && txn.rows().len() as u64 == self.end.checked_sub(self.start).ok_or(Error::Overflow)?)
+    }
+    /// The rows with a known next token; only the final row may lack one, each at its chunk position.
+    fn count_warmed(&self, txn: &QwenChunkTxn<'_, '_>) -> Result<usize> {
         let mut warmed = 0;
         for (index, row) in txn.rows().iter().enumerate() {
             let (_, position, next, _) = txn.validate_row(row)?;
@@ -126,12 +145,21 @@ impl ChunkDraftPublication for ReadyMtpChunk<'_, '_> {
                 None => return Err(Error::IdentityMismatch),
             }
         }
+        Ok(warmed)
+    }
+}
+
+impl ChunkDraftPublication for ReadyMtpChunk<'_, '_> {
+    fn validate(&self, txn: &QwenChunkTxn<'_, '_>) -> Result<()> {
+        if !self.matches_span(txn)? {
+            return Err(Error::IdentityMismatch);
+        }
+        let warmed = self.count_warmed(txn)?;
         if warmed != self.warmed || self.start.checked_add(warmed as u64) != Some(self.draft_end) {
             return Err(Error::IdentityMismatch);
         }
         self.stage.validate_completed(self.binding, txn.original_session()?, self.draft_end)
     }
-
     fn publish(self) {
         self.stage.publish();
     }

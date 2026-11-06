@@ -134,49 +134,107 @@ pub(super) fn file_words(suffix: &str, words: &[u32]) -> Result<()> {
     let bytes: Vec<u8> = words.iter().flat_map(|v| v.to_le_bytes()).collect();
     file_bytes(suffix, &bytes)
 }
-fn finish_position() -> Result<()> {
-    let required = [
-        ("gr_attention_mixed", 2560),
-        ("gr_attention_inject", 4),
-        ("attention_output", 2560),
-        ("residual_after_attention", 10240),
-        ("gr_ffn_mixed", 2560),
-        ("gr_ffn_inject", 4),
-        ("router_logits", 512),
-        ("router_weights", 10),
-        ("routed_parts", 25600),
-        ("shared_scaled", 2560),
-        ("combined_output", 2560),
-        ("residual_after_moe", 10240),
-    ];
-    with(|c| {
-        for layer in 0..48 {
-            for (role, count) in required {
-                if c.descriptors.get(&(layer, role)) != Some(&(1, count * 4)) {
-                    return Err(Error::InvalidDimension);
-                }
-            }
-            if c.descriptors.get(&(layer, "router_ids")) != Some(&(2, 40)) {
-                return Err(Error::InvalidDimension);
-            }
-        }
-        for (layer, role, count) in [
-            (-1, "input_residual", 10240),
-            (-1, "embedding", 2560),
-            (1, "ple_residual", 10240),
-            (1, "ple_normalized", 10240),
-            (-1, "final_head_mixed", 2560),
-        ] {
+const LAYER_STAGES: [(&str, usize); 12] = [
+    ("gr_attention_mixed", 2560),
+    ("gr_attention_inject", 4),
+    ("attention_output", 2560),
+    ("residual_after_attention", 10240),
+    ("gr_ffn_mixed", 2560),
+    ("gr_ffn_inject", 4),
+    ("router_logits", 512),
+    ("router_weights", 10),
+    ("routed_parts", 25600),
+    ("shared_scaled", 2560),
+    ("combined_output", 2560),
+    ("residual_after_moe", 10240),
+];
+const GLOBAL_STAGES: [(i32, &str, usize); 5] = [
+    (-1, "input_residual", 10240),
+    (-1, "embedding", 2560),
+    (1, "ple_residual", 10240),
+    (1, "ple_normalized", 10240),
+    (-1, "final_head_mixed", 2560),
+];
+const CONFIGURED_CONTEXT: u64 = 128;
+fn verify_stages(c: &Capture) -> Result<()> {
+    for layer in 0..48 {
+        for (role, count) in LAYER_STAGES {
             if c.descriptors.get(&(layer, role)) != Some(&(1, count * 4)) {
                 return Err(Error::InvalidDimension);
             }
         }
+        if c.descriptors.get(&(layer, "router_ids")) != Some(&(2, 40)) {
+            return Err(Error::InvalidDimension);
+        }
+    }
+    for (layer, role, count) in GLOBAL_STAGES {
+        if c.descriptors.get(&(layer, role)) != Some(&(1, count * 4)) {
+            return Err(Error::InvalidDimension);
+        }
+    }
+    Ok(())
+}
+fn finish_position() -> Result<()> {
+    with(|c| {
+        verify_stages(c)?;
         let mut index = String::from("layer\trole\ttype\tbytes\n");
         for ((layer, role), (ty, bytes)) in &c.descriptors {
             index.push_str(&format!("{layer}\t{role}\t{ty}\t{bytes}\n"));
         }
         write(c, &format!("p{}.stages.tsv", c.position), index.as_bytes())
     })
+}
+/// The three weight caches one captured forward step reads and fills.
+struct Caches<'a, 'k, 'm, 'd> {
+    cache: &'a mut KarPleCache<'k>,
+    moe: &'a mut MoeWeightCache<'m>,
+    dense: &'a DenseWeightCache<'d>,
+}
+fn admit_capture(binding: &ModelBinding, session: &QwenSession<'_>) -> Result<()> {
+    if binding.layer_count() != 48 || binding.kar_ple_binding().is_none() {
+        return Err(Error::InvalidDimension);
+    }
+    let fresh = session.test_reset_replay_snapshot(binding)?;
+    if !fresh.has_prefix(0, [-1, -1]) {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(())
+}
+fn capture_dimensions(binding: &ModelBinding) -> Result<(Dimension, Dimension)> {
+    let vocabulary = Dimension::new(248320)?;
+    // Operator admission is separate from the verified Position identity.
+    let verified_context = u64::from(binding.input_constants().context_length());
+    if CONFIGURED_CONTEXT > verified_context {
+        return Err(Error::InvalidPosition);
+    }
+    Ok((vocabulary, Dimension::new(verified_context)?))
+}
+fn emit_logits(output: &OutputStage<'_, '_>, greedy: u32) -> Result<()> {
+    let logits = output.test_reset_replay_take_logits()?;
+    if logits.len() != 248320 || logits.iter().any(|v| !f32::from_bits(*v).is_finite()) {
+        return Err(Error::NonFinite);
+    }
+    file_words("logits.f32", &logits)?;
+    file_words("greedy.i32", &[greedy])
+}
+fn capture_position(
+    binding: &ModelBinding,
+    session: &mut QwenSession<'_>,
+    output: &OutputStage<'_, '_>,
+    caches: &mut Caches<'_, '_, '_, '_>,
+    (vocabulary, context): (Dimension, Dimension),
+    (position, token): (u64, u64),
+) -> Result<()> {
+    if position >= CONFIGURED_CONTEXT {
+        return Err(Error::InvalidPosition);
+    }
+    begin(position, -1)?;
+    let (token, position_id) = (TokenId::new(token, vocabulary)?, Position::new(position, context)?);
+    let (cache, moe, dense) = (Some(&mut *caches.cache), &mut *caches.moe, caches.dense);
+    let greedy = QwenForward::step_cached(binding, token, position_id, session, output, cache, moe, dense)?;
+    emit_logits(output, greedy.get())?;
+    session.oracle_capture_committed(binding, position)?;
+    finish_position()
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn check_on_loaded(
@@ -188,46 +246,13 @@ pub(crate) fn check_on_loaded(
     dense_cache: &DenseWeightCache<'_>,
     directory: PathBuf,
 ) -> Result<()> {
-    if binding.layer_count() != 48 || binding.kar_ple_binding().is_none() {
-        return Err(Error::InvalidDimension);
-    }
-    let fresh = session.test_reset_replay_snapshot(binding)?;
-    if !fresh.has_prefix(0, [-1, -1]) {
-        return Err(Error::IdentityMismatch);
-    }
+    admit_capture(binding, session)?;
     initialize(directory)?;
     output.test_reset_replay_record(true)?;
-    let vocabulary = Dimension::new(248320)?;
-    // Operator admission is separate from the verified Position identity.
-    let configured_context = 128_u64;
-    let verified_context = u64::from(binding.input_constants().context_length());
-    if configured_context > verified_context {
-        return Err(Error::InvalidPosition);
-    }
-    let context = Dimension::new(verified_context)?;
+    let dimensions = capture_dimensions(binding)?;
+    let mut caches = Caches { cache, moe: moe_cache, dense: dense_cache };
     for (position, token) in [0u64, 1].into_iter().enumerate() {
-        if position as u64 >= configured_context {
-            return Err(Error::InvalidPosition);
-        }
-        begin(position as u64, -1)?;
-        let greedy = QwenForward::step_cached(
-            binding,
-            TokenId::new(token, vocabulary)?,
-            Position::new(position as u64, context)?,
-            session,
-            output,
-            Some(&mut *cache),
-            moe_cache,
-            dense_cache,
-        )?;
-        let logits = output.test_reset_replay_take_logits()?;
-        if logits.len() != 248320 || logits.iter().any(|v| !f32::from_bits(*v).is_finite()) {
-            return Err(Error::NonFinite);
-        }
-        file_words("logits.f32", &logits)?;
-        file_words("greedy.i32", &[greedy.get()])?;
-        session.oracle_capture_committed(binding, position as u64)?;
-        finish_position()?;
+        capture_position(binding, session, output, &mut caches, dimensions, (position as u64, token))?;
     }
     output.test_reset_replay_record(false)?;
     with(|c| write(c, "CAPTURE-COMPLETE.txt", b"candidate_capture_complete=2\ncomparison_performed=false\n"))?;
@@ -245,59 +270,64 @@ pub(crate) fn disable(output: &OutputStage<'_, '_>) -> Result<()> {
     output.test_reset_replay_record(false)
 }
 
-#[test]
-#[ignore = "new explicitly root-scheduled two-token candidate capture; no serving binary"]
-fn pinned_candidate_full_forward_capture_two_public_tokens() {
-    use leleka_cuda_driver::Driver;
+fn operator_path(key: &str) -> PathBuf {
+    PathBuf::from(std::env::var_os(key).expect("operator capture path required"))
+}
+fn pinned_binding() -> ModelBinding {
     use leleka_model_format::{gguf::VerifiedGgufFile, qwen4exp::Qwen4ExpArtifact};
-    let path = |key| PathBuf::from(std::env::var_os(key).expect("operator capture path required"));
     let shard0 = VerifiedGgufFile::open(
-        &path("LELEKA_STRA169_IQ3S_SHARD0"),
+        &operator_path("LELEKA_STRA169_IQ3S_SHARD0"),
         "sha256:4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3",
     )
     .expect("shard0");
     let shard1 = VerifiedGgufFile::open(
-        &path("LELEKA_STRA169_IQ3S_SHARD1"),
+        &operator_path("LELEKA_STRA169_IQ3S_SHARD1"),
         "sha256:316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113",
     )
     .expect("shard1");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact");
-    let binding = if let Some(fd) = std::env::var_os("LELEKA_STRA169_KAR_FD") {
+    if let Some(fd) = std::env::var_os("LELEKA_STRA169_KAR_FD") {
         let fd = fd.to_str().expect("fd utf8").parse::<u32>().expect("operator fd");
-        let source = crate::backend::InheritedKarArchive::open(fd, path("LELEKA_STRA169_KAR_PROVENANCE"))
+        let source = crate::backend::InheritedKarArchive::open(fd, operator_path("LELEKA_STRA169_KAR_PROVENANCE"))
             .expect("sealed source");
         ModelBinding::from_artifact_with_inherited_kar_ple(artifact, &source).expect("sealed pinned KAR")
     } else {
         ModelBinding::from_artifact_with_pinned_kar_ple(
             artifact,
-            &path("LELEKA_STRA169_KAR_ARCHIVE"),
-            &path("LELEKA_STRA169_KAR_STAGING"),
+            &operator_path("LELEKA_STRA169_KAR_ARCHIVE"),
+            &operator_path("LELEKA_STRA169_KAR_STAGING"),
         )
         .expect("pinned KAR")
-    };
-    let driver = Driver::load().expect("CUDA driver");
-    let device = driver.device(0).expect("device0");
-    let context = Rc::new(device.create_context(28 * 1024 * 1024 * 1024).expect("Context"));
-    let output = OutputStage::load(&binding, context.as_ref()).expect("head");
+    }
+}
+type Closed = (Result<()>, Result<()>, Result<()>);
+/// Loads the head and caches on `context`, runs the capture and tears them down in the original order.
+fn run_capture(binding: &ModelBinding, context: &Rc<leleka_cuda_driver::Context<'_>>) -> Closed {
+    let output = OutputStage::load(binding, context.as_ref()).expect("head");
     let mut cache =
         KarPleCache::new(context.as_ref(), binding.kar_ple_binding().expect("KAR provider")).expect("KAR cache");
-    let mut moe_cache = MoeWeightCache::new(&binding, context.as_ref()).expect("MoE cache");
-    let dense_cache = DenseWeightCache::new(&binding, context.as_ref()).expect("dense cache");
-    let mut session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
-    let captured = check_on_loaded(
-        &binding,
-        &mut session,
-        &output,
-        &mut cache,
-        &mut moe_cache,
-        &dense_cache,
-        path("LELEKA_STRA169_CANDIDATE_CAPTURE"),
-    );
+    let mut moe_cache = MoeWeightCache::new(binding, context.as_ref()).expect("MoE cache");
+    let dense_cache = DenseWeightCache::new(binding, context.as_ref()).expect("dense cache");
+    let mut session = QwenSession::for_binding_on_shared_device(binding, Rc::clone(context));
+    let directory = operator_path("LELEKA_STRA169_CANDIDATE_CAPTURE");
+    let captured = check_on_loaded(binding, &mut session, &output, &mut cache, &mut moe_cache, &dense_cache, directory);
     drop(session);
     let moe_closed = moe_cache.close();
     let dense_closed = dense_cache.close();
     drop(cache);
     drop(output);
+    (captured, moe_closed, dense_closed)
+}
+
+#[test]
+#[ignore = "new explicitly root-scheduled two-token candidate capture; no serving binary"]
+fn pinned_candidate_full_forward_capture_two_public_tokens() {
+    use leleka_cuda_driver::Driver;
+    let binding = pinned_binding();
+    let driver = Driver::load().expect("CUDA driver");
+    let device = driver.device(0).expect("device0");
+    let context = Rc::new(device.create_context(28 * 1024 * 1024 * 1024).expect("Context"));
+    let (captured, moe_closed, dense_closed) = run_capture(&binding, &context);
     let synchronized = context.synchronize();
     let allocated = context.allocated_bytes();
     let closed = Rc::try_unwrap(context).unwrap_or_else(|_| panic!("borrowed Context")).close();

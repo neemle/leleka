@@ -9,6 +9,19 @@ impl Drop for MtpOriginalInt8<'_> {
     }
 }
 
+/// The tail, KV and QSA PTX images must be sealed (no placeholder artifact).
+fn original_state_sealed() -> Result<()> {
+    for ptx in [
+        include_bytes!("../mtp_original_tail.ptx").as_slice(),
+        include_bytes!("../mtp_original_kv.ptx").as_slice(),
+        include_bytes!("../qsa_native_decode.ptx").as_slice(),
+    ] {
+        if ptx.windows(8).any(|w| w == b"UNSEALED") {
+            return Err(Error::UnsupportedQwenOperation);
+        }
+    }
+    Ok(())
+}
 impl<'ctx> MtpOriginalInt8<'ctx> {
     pub(super) fn new_original_state(
         c: &'ctx Context<'ctx>,
@@ -21,96 +34,84 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         if c.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        for ptx in [
-            include_bytes!("../mtp_original_tail.ptx").as_slice(),
-            include_bytes!("../mtp_original_kv.ptx").as_slice(),
-            include_bytes!("../qsa_native_decode.ptx").as_slice(),
-        ] {
-            if ptx.windows(8).any(|w| w == b"UNSEALED") {
-                return Err(Error::UnsupportedQwenOperation);
-            }
-        }
-        let origin = Rc::new(Origin);
-        let physical = Rc::new(PhysicalRing {
-            context: c,
-            origin: origin.clone(),
-            sizes,
-            buffers: std::array::from_fn(|_| None),
-            modules: std::array::from_fn(|_| None),
-            mapped: RefCell::new(None),
-            selected: None,
-            failed: Cell::new(false),
-            active: Cell::new(true),
-        });
-        let mut o = Self {
-            context: c,
-            origin,
-            max_t,
-            slots,
-            sizes,
-            physical: Some(physical),
-            current: None,
-            failed: false,
-            generation: 0,
-        };
-        let op = (|| {
-            let g = c.enter().inspect_err(|_| {
-                c.poison();
-                c.retain_driver();
-            })?;
-            let load = (|| {
-                for (i, (ptx, entries)) in [
-                    (include_bytes!("../mtp_original_tail.ptx").as_slice(), TAIL_ENTRIES),
-                    (include_bytes!("../mtp_original_kv.ptx").as_slice(), KV_ENTRIES),
-                    (include_bytes!("../qsa_native_decode.ptx").as_slice(), ATTN_ENTRIES),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    o.physical_mut()?.modules[i] = Some(Module::load(ptx, entries)?);
-                }
-                Ok(())
-            })();
-            let pop = g.finish();
-            if pop.is_err() {
-                o.poison();
-            }
-            combine(load, pop)?;
-            let (selected, mapped) = ring_state::Selected::from_prepared(prepared, main, spans)?;
-            if selected.layout.resident {
-                o.slots = 65536;
-                for (i, n) in [134217728, 134217728, 4194304, 4194304, 262144].into_iter().enumerate() {
-                    o.sizes[i] = n;
-                    o.physical_mut()?.sizes[i] = n;
-                }
-            }
-            o.physical_mut()?.selected = Some(selected);
-            *o.physical_mut()?.mapped.get_mut() = mapped;
-            let extras = o
-                .sizes
-                .into_iter()
-                .enumerate()
-                .filter(|(i, _)| !matches!(i,0..=9|12..=14))
-                .try_fold(0usize, |a, (_, n)| a.checked_add(n).ok_or(Error::BudgetExceeded))?;
-            let need = extras.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
-            if c.allocated_bytes().checked_add(need).is_none_or(|n| n > c.budget) || c.memory_info()?.0 < need {
-                return Err(Error::BudgetExceeded);
-            }
-            for (i, n) in o.sizes.into_iter().enumerate() {
-                if !matches!(i,0..=9|12..=14) {
-                    o.physical_mut()?.buffers[i] = Some(c.allocate(n)?);
-                }
-            }
-            o.validate()?;
-            if c.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
-        if let Err(e) = op {
+        original_state_sealed()?;
+        let mut o = Self::unloaded(c, max_t, (slots, sizes));
+        if let Err(e) = o.bring_up_state(main, spans, prepared) {
             return combine(Err(e), o.close());
         }
         Ok(o)
+    }
+    fn bring_up_state(
+        &mut self,
+        main: Rc<DeviceBuffer<'ctx>>,
+        spans: [(usize, usize); 7],
+        prepared: ring_state::PreparedState<'ctx>,
+    ) -> Result<()> {
+        let c = self.context;
+        let g = c.enter().inspect_err(|_| {
+            c.poison();
+            c.retain_driver();
+        })?;
+        let load = self.load_state_modules();
+        let pop = g.finish();
+        if pop.is_err() {
+            self.poison();
+        }
+        combine(load, pop)?;
+        let (selected, mapped) = ring_state::Selected::from_prepared(prepared, main, spans)?;
+        self.adopt_selected(selected, mapped)?;
+        self.allocate_extras()?;
+        self.validate()?;
+        if c.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+    fn load_state_modules(&mut self) -> Result<()> {
+        for (i, (ptx, entries)) in [
+            (include_bytes!("../mtp_original_tail.ptx").as_slice(), TAIL_ENTRIES),
+            (include_bytes!("../mtp_original_kv.ptx").as_slice(), KV_ENTRIES),
+            (include_bytes!("../qsa_native_decode.ptx").as_slice(), ATTN_ENTRIES),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            self.physical_mut()?.modules[i] = Some(Module::load(ptx, entries)?);
+        }
+        Ok(())
+    }
+    /// Bind the selected state; a fully resident one resizes the five state pools to their resident extents.
+    fn adopt_selected(&mut self, selected: ring_state::Selected<'ctx>, mapped: Option<MappedOwner>) -> Result<()> {
+        if selected.layout.resident {
+            self.slots = 65536;
+            for (i, n) in [134217728, 134217728, 4194304, 4194304, 262144].into_iter().enumerate() {
+                self.sizes[i] = n;
+                self.physical_mut()?.sizes[i] = n;
+            }
+        }
+        self.physical_mut()?.selected = Some(selected);
+        *self.physical_mut()?.mapped.get_mut() = mapped;
+        Ok(())
+    }
+    /// Charge and allocate the pools the selected state does not provide.
+    fn allocate_extras(&mut self) -> Result<()> {
+        let c = self.context;
+        let extras = self
+            .sizes
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| !matches!(i, 0..=9 | 12..=14))
+            .try_fold(0usize, |a, (_, n)| a.checked_add(n).ok_or(Error::BudgetExceeded))?;
+        let need = extras.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
+        if c.allocated_bytes().checked_add(need).is_none_or(|n| n > c.budget) || c.memory_info()?.0 < need {
+            return Err(Error::BudgetExceeded);
+        }
+        for (i, n) in self.sizes.into_iter().enumerate() {
+            if !matches!(i, 0..=9 | 12..=14) {
+                self.physical_mut()?.buffers[i] = Some(c.allocate(n)?);
+            }
+        }
+        Ok(())
     }
     pub fn fully_resident(&self) -> Result<bool> {
         self.validate()?;

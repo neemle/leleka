@@ -93,64 +93,60 @@ mod platform {
             if stream == 0 {
                 return Err(Error::InvalidProjectionShape);
             }
-            let (f, gx, gy, bx, by, shared, parameters) = match command {
-                Command::Gather(f, words, a) => {
-                    if *words == 0 || *words > 172800 {
-                        return Err(Error::InvalidProjectionShape);
-                    }
-                    (*f, words.div_ceil(256), 1, 256, 1, 0, a.parameters())
-                }
-                Command::Helper(f, words, a) => {
-                    if *words == 0 || *words > 209715200 {
-                        return Err(Error::InvalidProjectionShape);
-                    }
-                    (*f, words.div_ceil(256), 1, 256, 1, 0, a.parameters())
-                }
-                Command::Swiglu(f, rows, a) => {
-                    if !(1..=81920).contains(rows) {
-                        return Err(Error::InvalidProjectionShape);
-                    }
-                    (*f, (*rows * 640).div_ceil(256), 1, 256, 1, 0, a.parameters())
-                }
-                Command::Quantize(f, l, a) => {
-                    if l.tokens == 0 || l.tokens > 81920 || !l.padded_columns.is_multiple_of(512) {
-                        return Err(Error::InvalidProjectionShape);
-                    }
-                    (*f, l.tokens, l.padded_columns / 512, 128, 1, 0, a.parameters())
-                }
-                Command::Project(f, l, grid, a) => {
-                    if *grid == 0 {
-                        return Err(Error::InvalidProjectionShape);
-                    }
-                    (*f, *grid, 1, 32, 8, l.shared, a.parameters())
-                }
-                Command::Fixup(f, grid, a) => {
-                    if *grid == 0 {
-                        return Err(Error::InvalidProjectionShape);
-                    }
-                    (*f, *grid, 4, 32, 4, 0, a.parameters())
-                }
-            };
+            let g = geometry(command)?;
             // Same literal launch geometries/owned ABI as ffi.rs old methods;
             // only the genuine private scheduling stream replaces null/default.
-            // SAFETY: `f` is an admitted module function; `parameters` points into the heap-boxed argument struct of `command`, which the ring/transport
-            // keeps (`commands` Vec, capacity reserved up front) until its stream drained; the driver copies the parameter values at launch.
+            // SAFETY: `f` is an admitted module function; `parameters` points into the heap-boxed argument
+            // struct of `command`, which the ring/transport keeps (`commands` Vec, capacity reserved up
+            // front) until its stream drained; the driver copies the parameter values at launch.
             check("cuLaunchKernel", unsafe {
                 (self.launch)(
-                    f.0 as Handle,
-                    gx,
-                    gy,
+                    g.function.0 as Handle,
+                    g.grid.0,
+                    g.grid.1,
                     1,
-                    bx,
-                    by,
+                    g.block.0,
+                    g.block.1,
                     1,
-                    shared,
+                    g.shared,
                     stream as Handle,
-                    parameters,
+                    g.parameters,
                     std::ptr::null_mut(),
                 )
             })
         }
+    }
+    /// The grid, block and dynamic shared bytes of an admitted command, and its owned parameter list.
+    struct Geometry {
+        function: FunctionHandle,
+        grid: (u32, u32),
+        block: (u32, u32),
+        shared: u32,
+        parameters: *mut *mut c_void,
+    }
+    fn geometry(command: &mut Command) -> Result<Geometry> {
+        let (function, grid, block, shared, admitted, parameters) = match command {
+            Command::Gather(f, words, a) => {
+                (*f, (words.div_ceil(256), 1), (256, 1), 0, (1..=172800).contains(words), a.parameters())
+            }
+            Command::Helper(f, words, a) => {
+                (*f, (words.div_ceil(256), 1), (256, 1), 0, (1..=209715200).contains(words), a.parameters())
+            }
+            Command::Swiglu(f, rows, a) => {
+                let grid = (rows.saturating_mul(640).div_ceil(256), 1);
+                (*f, grid, (256, 1), 0, (1..=81920).contains(rows), a.parameters())
+            }
+            Command::Quantize(f, l, a) => {
+                let admitted = l.tokens != 0 && l.tokens <= 81920 && l.padded_columns.is_multiple_of(512);
+                (*f, (l.tokens, l.padded_columns / 512), (128, 1), 0, admitted, a.parameters())
+            }
+            Command::Project(f, l, grid, a) => (*f, (*grid, 1), (32, 8), l.shared, *grid != 0, a.parameters()),
+            Command::Fixup(f, grid, a) => (*f, (*grid, 4), (32, 4), 0, *grid != 0, a.parameters()),
+        };
+        if !admitted {
+            return Err(Error::InvalidProjectionShape);
+        }
+        Ok(Geometry { function, grid, block, shared, parameters })
     }
 }
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]

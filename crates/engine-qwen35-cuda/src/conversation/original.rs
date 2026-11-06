@@ -79,19 +79,43 @@ pub fn model_geometry(facts: &OriginalSessionFacts) -> ModelGeometry {
     }
 }
 
-/// One owned QSA state as snapshot validation sees it.
-pub fn qsa_desc(q: &OriginalQsaFacts, max_cells: usize) -> QsaDesc {
+/// The authoritative host copy mirrors the pool set of the format.
+fn host_pools(q: &OriginalQsaFacts) -> HostPools {
     let streamed = q.mode != 0;
     let (k_pool, v_pool) = (q.has("k_pool"), q.has("v_pool"));
     let int8 = q.kv_int8 || q.kv_hybrid;
+    HostPools {
+        k_pool: streamed && k_pool,
+        v_pool: streamed && v_pool,
+        k_q: streamed && int8 && !q.kv_q4 && q.has("k_q"),
+        v_q: streamed && q.kv_int8 && !q.kv_q4 && q.has("v_q"),
+        k_scale: streamed && q.kv_int8 && q.has("k_scale"),
+        v_scale: streamed && q.kv_int8 && q.has("v_scale"),
+        k_q4: streamed && q.kv_q4 && q.has("k_q4"),
+        v_q4: streamed && (q.kv_q4 || q.kv_hybrid) && q.has("v_q4"),
+    }
+}
+
+fn stream_map(q: &OriginalQsaFacts) -> StreamMap {
+    StreamMap {
+        n_blocks: q.pages as i64,
+        n_slots: q.slots as i64,
+        complete: ["slot_block", "slot_stamp", "slot_ref", "miss_block", "miss_slot", "ctl"]
+            .iter()
+            .all(|name| q.has(name)),
+    }
+}
+
+/// One owned QSA state as snapshot validation sees it.
+pub fn qsa_desc(q: &OriginalQsaFacts, max_cells: usize) -> QsaDesc {
     QsaDesc {
         without_key: q.without_key,
         kv_int8: q.kv_int8,
         kv_q4: q.kv_q4,
         kv_hybrid: q.kv_hybrid,
         kv_rot: q.kv_rotate,
-        k_pool,
-        v_pool,
+        k_pool: q.has("k_pool"),
+        v_pool: q.has("v_pool"),
         k_q: q.has("k_q"),
         v_q: q.has("v_q"),
         k_scale: q.has("k_scale"),
@@ -103,24 +127,8 @@ pub fn qsa_desc(q: &OriginalQsaFacts, max_cells: usize) -> QsaDesc {
         max_cells: max_cells as i64,
         kv_mode: i32::from(q.mode),
         n_slots: q.slots as i64,
-        // The authoritative host copy mirrors the pool set of the format.
-        host: HostPools {
-            k_pool: streamed && k_pool,
-            v_pool: streamed && v_pool,
-            k_q: streamed && int8 && !q.kv_q4 && q.has("k_q"),
-            v_q: streamed && q.kv_int8 && !q.kv_q4 && q.has("v_q"),
-            k_scale: streamed && q.kv_int8 && q.has("k_scale"),
-            v_scale: streamed && q.kv_int8 && q.has("v_scale"),
-            k_q4: streamed && q.kv_q4 && q.has("k_q4"),
-            v_q4: streamed && (q.kv_q4 || q.kv_hybrid) && q.has("v_q4"),
-        },
-        map: StreamMap {
-            n_blocks: q.pages as i64,
-            n_slots: q.slots as i64,
-            complete: ["slot_block", "slot_stamp", "slot_ref", "miss_block", "miss_slot", "ctl"]
-                .iter()
-                .all(|name| q.has(name)),
-        },
+        host: host_pools(q),
+        map: stream_map(q),
         idx_pooled_rows: q.pooled_rows as i64,
         idx_tail: q.has("idx_tail"),
         idx_dead: q.has("idx_dead"),

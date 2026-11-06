@@ -36,7 +36,8 @@ fn seal_json(root: &std::path::Path, name: &str, value: &Value, uid: u32) -> (Pa
     (file, sha(&actual)) // FULL actual bytes, including original newline
 }
 
-pub(super) fn prepare(inputs: &Inputs<'_, '_, '_>) -> (PathBuf, String) {
+/// The fresh, owner-only frames directory under the operator's output root; returns it with the owner's uid.
+fn fresh_frames_root() -> (PathBuf, u32) {
     assert_eq!(env::var("LELEKA_STRA169_RUN_FIVE_PUBLIC_CASES").as_deref(), Ok("yes"));
     let owner_root = path("LELEKA_STRA169_PAIR_OUTPUT");
     assert!(owner_root.is_absolute());
@@ -49,51 +50,60 @@ pub(super) fn prepare(inputs: &Inputs<'_, '_, '_>) -> (PathBuf, String) {
     let directory = std::fs::symlink_metadata(&root).unwrap();
     assert!(directory.is_dir() && directory.uid() == owner.uid());
     assert_eq!(root.canonicalize().unwrap(), root);
+    (root, owner.uid())
+}
 
-    // Case1 is the ENTIRE original request producer, without a new template or
-    // guessed tokens. Other cases reuse only its sanitized public document.
+/// Variant `index` of the public document under its own instruction prefix.
+fn variant_request(tokenizer: &Tokenizer, document: &str, index: usize) -> (GenerationRequest, Vec<u32>) {
+    let instructions = format!("{} Use only the public document. Preserve the requested word order.", VARIANTS[index]);
+    let prompt = public_renderer::render(
+        &[
+            public_renderer::Message {
+                role: public_renderer::Role::System,
+                content: &instructions,
+                reasoning: None,
+                parts: None,
+            },
+            public_renderer::Message {
+                role: public_renderer::Role::User,
+                content: document,
+                reasoning: None,
+                parts: None,
+            },
+        ],
+        public_renderer::Effort::None,
+    )
+    .expect("actual public renderer refused frame variant");
+    let req = GenerationRequest {
+        request_id: CASE_IDS[index + 1].into(),
+        prompt,
+        max_output_tokens: CAP,
+        temperature_milli: 0,
+        sampling: Default::default(),
+    };
+    let ids = prepare_prompt(tokenizer, &req, 262144).expect("actual admitted tokenizer refused public frame variant");
+    (req, ids)
+}
+
+/// The five genuine requests: case 1 is the ENTIRE original request producer, without a new template or guessed
+/// tokens; the others reuse only its sanitized public document.
+fn build_requests(inputs: &Inputs<'_, '_, '_>) -> Vec<(GenerationRequest, Vec<u32>)> {
     let (original, original_ids, canonical) = request(inputs.tokenizer);
     assert_eq!(original_ids.len(), 202);
     assert_eq!(original.max_output_tokens, CAP);
     assert_eq!(original.temperature_milli, 0);
     let document = canonical["input"].as_str().expect("public source document missing");
     let mut requests = vec![(original, original_ids)];
-    for (index, prefix) in VARIANTS.iter().enumerate() {
-        let instructions = format!("{prefix} Use only the public document. Preserve the requested word order.");
-        let prompt = public_renderer::render(
-            &[
-                public_renderer::Message {
-                    role: public_renderer::Role::System,
-                    content: &instructions,
-                    reasoning: None,
-                    parts: None,
-                },
-                public_renderer::Message {
-                    role: public_renderer::Role::User,
-                    content: document,
-                    reasoning: None,
-                    parts: None,
-                },
-            ],
-            public_renderer::Effort::None,
-        )
-        .expect("actual public renderer refused frame variant");
-        let req = GenerationRequest {
-            request_id: CASE_IDS[index + 1].into(),
-            prompt,
-            max_output_tokens: CAP,
-            temperature_milli: 0,
-            sampling: Default::default(),
-        };
-        let ids = prepare_prompt(inputs.tokenizer, &req, 262144)
-            .expect("actual admitted tokenizer refused public frame variant");
-        requests.push((req, ids));
+    for index in 0..VARIANTS.len() {
+        requests.push(variant_request(inputs.tokenizer, document, index));
     }
+    requests
+}
+
+/// Check all five genuine products BEFORE writing the first frame. The frozen consumer later independently
+/// re-tokenizes every frame again.
+fn check_requests(requests: &[(GenerationRequest, Vec<u32>)]) {
     assert_eq!(requests.len(), CASE_IDS.len());
-    let renderer = sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs"));
-    let mut entries = Vec::new();
-    // Check all five genuine products BEFORE writing the first frame. The
-    // frozen consumer later independently re-tokenizes every frame again.
     for (index, (req, ids)) in requests.iter().enumerate() {
         assert!((1..2048).contains(&ids.len()));
         assert!(ids.iter().all(|id| *id < 248320));
@@ -102,28 +112,47 @@ pub(super) fn prepare(inputs: &Inputs<'_, '_, '_>) -> (PathBuf, String) {
         assert_eq!(req.temperature_milli, 0);
         assert!(requests[..index].iter().all(|(old, old_ids)| old.prompt != req.prompt && old_ids != ids));
     }
-    for (index, (req, ids)) in requests.iter().enumerate() {
-        let frame = json!({"renderer_source_sha256":renderer,"framed_prompt":req.prompt,
-            "framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,
-            "framed_count":ids.len(),"model_digest":MODEL_DIGEST,
-            "max_output_tokens":CAP,"temperature_milli":0});
-        let (file, digest) = seal_json(&root, &format!("FRAME-{}.json", index + 1), &frame, owner.uid());
-        let mut raw = Vec::new();
-        raw.try_reserve_exact(ids.len().checked_mul(4).expect("public IDs byte extent overflow"))
-            .expect("public IDs allocation refused");
-        for id in ids {
-            raw.extend_from_slice(&id.to_le_bytes());
-        }
-        let wire = format!("GEN 32 {}\n", ids.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
-        assert!(wire.len() <= 32768);
-        entries.push(json!({"ordinal":index,"case_id":CASE_IDS[index],"frame_file":file,
-            "frame_sha256":digest,"framed_count":ids.len(),"input_ids_sha256":sha(&raw),
-            "wire_sha256":sha(wire.as_bytes()),"wire_bytes":wire.len()}));
+}
+
+/// Seal `FRAME-n.json` of one request; returns its manifest entry.
+fn write_frame(
+    root: &std::path::Path,
+    uid: u32,
+    renderer: &str,
+    (index, req, ids): (usize, &GenerationRequest, &[u32]),
+) -> Value {
+    let frame = json!({"renderer_source_sha256":renderer,"framed_prompt":req.prompt,
+        "framed_prompt_sha256":sha(req.prompt.as_bytes()),"input_token_ids":ids,
+        "framed_count":ids.len(),"model_digest":MODEL_DIGEST,
+        "max_output_tokens":CAP,"temperature_milli":0});
+    let (file, digest) = seal_json(root, &format!("FRAME-{}.json", index + 1), &frame, uid);
+    let mut raw = Vec::new();
+    raw.try_reserve_exact(ids.len().checked_mul(4).expect("public IDs byte extent overflow"))
+        .expect("public IDs allocation refused");
+    for id in ids {
+        raw.extend_from_slice(&id.to_le_bytes());
     }
+    let wire = format!("GEN 32 {}\n", ids.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
+    assert!(wire.len() <= 32768);
+    json!({"ordinal":index,"case_id":CASE_IDS[index],"frame_file":file,
+        "frame_sha256":digest,"framed_count":ids.len(),"input_ids_sha256":sha(&raw),
+        "wire_sha256":sha(wire.as_bytes()),"wire_bytes":wire.len()})
+}
+
+pub(super) fn prepare(inputs: &Inputs<'_, '_, '_>) -> (PathBuf, String) {
+    let (root, uid) = fresh_frames_root();
+    let requests = build_requests(inputs);
+    let renderer = sha(include_bytes!("../../../../crates/gateway-text/src/prompt.rs"));
+    check_requests(&requests);
+    let entries: Vec<Value> = requests
+        .iter()
+        .enumerate()
+        .map(|(index, (req, ids))| write_frame(&root, uid, &renderer, (index, req, ids)))
+        .collect();
     let manifest = json!({"schema":1,"case_count":5,"baseline_frame_sha256":BASE_FRAME_SHA,
         "model_digest":MODEL_DIGEST,"renderer_source_sha256":renderer,"cases":entries});
     assert!(serde_json::to_vec(&manifest).unwrap().len() <= 32768);
-    let sealed = seal_json(&root, "CASE-MANIFEST.json", &manifest, owner.uid());
+    let sealed = seal_json(&root, "CASE-MANIFEST.json", &manifest, uid);
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
     assert_eq!(std::fs::symlink_metadata(&root).unwrap().mode() & 0o777, 0o500);
     sealed

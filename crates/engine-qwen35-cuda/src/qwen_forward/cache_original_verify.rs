@@ -40,6 +40,38 @@ impl<'ctx> MoeWeightCache<'ctx> {
         Ok(all)
     }
 
+    fn raw_shared(&self, key: &MoeWeightDescriptor) -> Result<&DeviceBuffer<'ctx>> {
+        let entry = self.main.get(key).ok_or(Error::IdentityMismatch)?;
+        if entry.charged_bytes != key.bytes {
+            return Err(Error::IdentityMismatch);
+        }
+        match &entry.weight {
+            EncodedWeight::Raw(buffer) => Ok(buffer),
+            _ => Err(Error::IdentityMismatch),
+        }
+    }
+    fn verify_moe_layer<'a>(
+        &'a self,
+        binding: &ModelBinding,
+        dense: &'a DenseWeightCache<'ctx>,
+        layer: usize,
+        keys: &[MoeWeightDescriptor; 4],
+    ) -> Result<OriginalVerifyMoeLayerWeights<'a, 'ctx>> {
+        if keys.iter().any(|key| key.layer as usize != layer) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(OriginalVerifyMoeLayerWeights {
+            router: dense.router(binding, layer as u32)?,
+            gate_inp_shexp: self.raw_shared(&keys[3])?,
+            gate_shexp: self.raw_shared(&keys[0])?,
+            gate_shexp_type: keys[0].raw_kind,
+            up_shexp: self.raw_shared(&keys[1])?,
+            up_shexp_type: keys[1].raw_kind,
+            down_shexp: self.raw_shared(&keys[2])?,
+            down_shexp_type: keys[2].raw_kind,
+        })
+    }
+
     /// The router and shared-expert operands of the 48 layers plus the routed experts' formats.
     pub(in crate::qwen_forward) fn original_verify_moe<'a>(
         &'a self,
@@ -53,32 +85,10 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if shared.len() != 48 {
             return Err(Error::InvalidLayer);
         }
-        let raw = |key: &MoeWeightDescriptor| -> Result<&'a DeviceBuffer<'ctx>> {
-            let entry = self.main.get(key).ok_or(Error::IdentityMismatch)?;
-            if entry.charged_bytes != key.bytes {
-                return Err(Error::IdentityMismatch);
-            }
-            match &entry.weight {
-                EncodedWeight::Raw(buffer) => Ok(buffer),
-                _ => Err(Error::IdentityMismatch),
-            }
-        };
         let mut layers = Vec::new();
         layers.try_reserve_exact(48).map_err(|_| Error::InputAllocation)?;
         for (layer, keys) in shared.iter().enumerate() {
-            if keys.iter().any(|key| key.layer as usize != layer) {
-                return Err(Error::IdentityMismatch);
-            }
-            layers.push(OriginalVerifyMoeLayerWeights {
-                router: dense.router(binding, layer as u32)?,
-                gate_inp_shexp: raw(&keys[3])?,
-                gate_shexp: raw(&keys[0])?,
-                gate_shexp_type: keys[0].raw_kind,
-                up_shexp: raw(&keys[1])?,
-                up_shexp_type: keys[1].raw_kind,
-                down_shexp: raw(&keys[2])?,
-                down_shexp_type: keys[2].raw_kind,
-            });
+            layers.push(self.verify_moe_layer(binding, dense, layer, keys)?);
         }
         OriginalVerifyMoeBinding::new(self.context, geometry, layers, formats).map_err(driver_error)
     }

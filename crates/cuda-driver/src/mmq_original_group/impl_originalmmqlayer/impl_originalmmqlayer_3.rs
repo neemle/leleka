@@ -3,6 +3,29 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// What `project` decided before touching any buffer.
+pub(crate) struct ProjectPlan {
+    pub(crate) layout: Layout,
+    pub(crate) function: ffi::FunctionHandle,
+    pub(crate) fixup: ffi::FunctionHandle,
+    pub(crate) experts: u32,
+    pub(crate) nr: u32,
+    pub(crate) tokens: u32,
+    pub(crate) maxr: u32,
+    pub(crate) grid: u32,
+    pub(crate) needs_fix: bool,
+}
+
+/// The device handles one projection reads and writes.
+pub(crate) struct ProjectHandles {
+    pub(crate) weights: ffi::BufferHandle,
+    pub(crate) packed: ffi::BufferHandle,
+    pub(crate) out: ffi::BufferHandle,
+    pub(crate) ids: ffi::BufferHandle,
+    pub(crate) bounds: ffi::BufferHandle,
+    pub(crate) tmp: Option<ffi::BufferHandle>,
+}
+
 impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     pub(in super::super) fn project(
         &self,
@@ -14,20 +37,50 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         width: u32,
     ) -> Result<()> {
         let b = self.bank()?;
+        let plan = self.project_plan(b, format, down, width)?;
+        let h = self.project_handles(&plan, (weights, packed, out), (down, width))?;
+        let cmds = Self::project_commands(&plan, &h, width)?;
+        if down {
+            return self.finite(cmds, h.out, plan.nr as usize * 2560, false, "Down");
+        }
+        let source = self.handle(out, self.bounds[self.next] as usize * 1280 * 4, plan.nr as usize * 1280 * 4, 4)?;
+        self.finish_gate_up(b, cmds, source, plan.nr)
+    }
+    pub(crate) fn project_plan(
+        &self,
+        b: &OriginalGroupBank<'ctx>,
+        format: MmqFormat,
+        down: bool,
+        width: u32,
+    ) -> Result<ProjectPlan> {
         let experts = self.staged as u32;
         let nr = self.bounds[self.next + self.staged] - self.bounds[self.next];
         let rows = if down { 2560 } else { 1280 };
         let tokens = if down { nr } else { self.total };
-        let l = layout(format, rows, tokens, width)?;
-        let fi = format_index(format)?;
-        let ti = WIDTHS.iter().position(|j| *j == width).ok_or(Error::UnsupportedProjection)?;
-        let f = b.functions[fi][ti].ok_or(Error::UnsupportedProjection)?;
-        let fix = b.fixups[fi][ti].ok_or(Error::UnsupportedProjection)?;
+        let layout = layout(format, rows, tokens, width)?;
+        let (function, fixup) = Self::project_kernels(b, format, width)?;
         let maxr = self.counts[self.next..self.next + self.staged]
             .iter()
             .copied()
             .max()
             .ok_or(Error::InvalidProjectionShape)?;
+        let (grid, needs_fix) = self.project_grid(&layout, (rows, experts), (maxr, width))?;
+        Ok(ProjectPlan { layout, function, fixup, experts, nr, tokens, maxr, grid, needs_fix })
+    }
+    /// The projection and fixup kernels of a format at a tile width.
+    fn project_kernels(
+        b: &OriginalGroupBank<'ctx>,
+        format: MmqFormat,
+        width: u32,
+    ) -> Result<(ffi::FunctionHandle, ffi::FunctionHandle)> {
+        let fi = format_index(format)?;
+        let ti = WIDTHS.iter().position(|j| *j == width).ok_or(Error::UnsupportedProjection)?;
+        let f = b.functions[fi][ti].ok_or(Error::UnsupportedProjection)?;
+        let fix = b.fixups[fi][ti].ok_or(Error::UnsupportedProjection)?;
+        Ok((f, fix))
+    }
+    /// The launch grid and whether the stream-k fixup kernel is needed.
+    fn project_grid(&self, l: &Layout, (rows, experts): (u32, u32), (maxr, width): (u32, u32)) -> Result<(u32, bool)> {
         let ntx = maxr.div_ceil(width);
         let tiles =
             (rows / 128).checked_mul(ntx).and_then(|n| n.checked_mul(experts)).ok_or(Error::InvalidProjectionShape)?;
@@ -37,53 +90,76 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let sms = self.workspace.experiment.as_ref().ok_or(Error::ContextPoisoned)?.sms;
         let efficiency = 100 * tiles / (sms * tiles.div_ceil(sms));
         let grid = if efficiency >= 90 || crate::arch_ptx::stream_k_off() { tiles } else { sms };
-        let needs_fix = !tiles.is_multiple_of(grid);
+        Ok((grid, !tiles.is_multiple_of(grid)))
+    }
+    pub(crate) fn project_handles(
+        &self,
+        plan: &ProjectPlan,
+        (weights, packed, out): (usize, usize, usize),
+        (down, width): (bool, u32),
+    ) -> Result<ProjectHandles> {
+        let (l, experts) = (&plan.layout, plan.experts);
         let wh = self.handle(weights, 0, l.raw_weight * experts as usize + 4096, 4)?;
         let ph = self.handle(packed, 0, l.packed, 16)?;
         let oh = self.handle(out, 0, l.output, 4)?;
-        let ids = self.handle(IDENTITY, 0, tokens as usize * 4, 4)?;
+        let ids = self.handle(IDENTITY, 0, plan.tokens as usize * 4, 4)?;
         let offset = if down { self.counts.len() + 1 + (self.next / 16) * 17 } else { self.next };
         let bounds = self.handle(BOUNDS, offset * 4, (experts as usize + 1) * 4, 4)?;
-        let tmp =
-            if needs_fix { Some(self.handle(TMP, 0, grid as usize * width as usize * 128 * 4, 4)?) } else { None };
+        let tmp = if plan.needs_fix {
+            Some(self.handle(TMP, 0, plan.grid as usize * width as usize * 128 * 4, 4)?)
+        } else {
+            None
+        };
+        Ok(ProjectHandles { weights: wh, packed: ph, out: oh, ids, bounds, tmp })
+    }
+    fn project_commands(plan: &ProjectPlan, h: &ProjectHandles, width: u32) -> Result<Vec<QueuedCommand>> {
         let mut cmds = commands()?;
         cmds.push(QueuedCommand::Project(
-            f,
-            l,
-            grid,
-            ffi::MmqArguments::original_group(wh, ph, ids, bounds, oh, tmp, l, experts, maxr, width),
+            plan.function,
+            plan.layout,
+            plan.grid,
+            Self::project_arguments(plan, h, width),
         ));
-        if let Some(tmp) = tmp {
-            cmds.push(QueuedCommand::Fixup(
-                fix,
-                grid,
-                ffi::MmqFixupArguments::original_group(ids, bounds, oh, tmp, l, experts, maxr, width),
-            ));
+        if let Some(tmp) = h.tmp {
+            cmds.push(QueuedCommand::Fixup(plan.fixup, plan.grid, Self::fixup_arguments(plan, h, tmp, width)));
         }
-        let source = if down {
-            oh
-        } else {
-            self.handle(out, self.bounds[self.next] as usize * 1280 * 4, nr as usize * 1280 * 4, 4)?
-        };
-        if down {
-            self.finite(cmds, source, nr as usize * 2560, false, "Down")
-        } else {
-            // Same complete exponent scan with separate role bits. Gate outranks Up
-            // after the one successful GU/fixup drain, without introducing a D2H failure
-            // during numerical arbitration. All nr*1280 real words are inspected.
-            let status = self.workspace.handle(STATUS, 4, 4)?;
-            cmds.push(self.workspace.zero_command(STATUS, 4)?);
-            cmds.push(QueuedCommand::OriginalHelper(
-                b.gu_finite.ok_or(Error::ContextPoisoned)?,
-                nr * 1280,
-                ffi::MmqResidentArguments::finite(source, status, 0, nr * 1280, 0),
-            ));
-            match self.workspace.run_queued(cmds, Some(status))? {
-                0 => Ok(()),
-                1 | 3 => Err(Error::NonFiniteMmqOutput("Gate")),
-                2 => Err(Error::NonFiniteMmqOutput("Up")),
-                _ => Err(Error::InvalidDriverValue("Original GU finite witness")),
-            }
+        Ok(cmds)
+    }
+    pub(crate) fn project_arguments(plan: &ProjectPlan, h: &ProjectHandles, width: u32) -> ffi::MmqArguments {
+        let (l, experts, maxr) = (plan.layout, plan.experts, plan.maxr);
+        ffi::MmqArguments::original_group(h.weights, h.packed, h.ids, h.bounds, h.out, h.tmp, l, experts, maxr, width)
+    }
+    pub(crate) fn fixup_arguments(
+        plan: &ProjectPlan,
+        h: &ProjectHandles,
+        tmp: ffi::BufferHandle,
+        width: u32,
+    ) -> ffi::MmqFixupArguments {
+        let (l, experts, maxr) = (plan.layout, plan.experts, plan.maxr);
+        ffi::MmqFixupArguments::original_group(h.ids, h.bounds, h.out, tmp, l, experts, maxr, width)
+    }
+    /// Same complete exponent scan with separate role bits. Gate outranks Up
+    /// after the one successful GU/fixup drain, without introducing a D2H failure
+    /// during numerical arbitration. All nr*1280 real words are inspected.
+    fn finish_gate_up(
+        &self,
+        b: &OriginalGroupBank<'ctx>,
+        mut cmds: Vec<QueuedCommand>,
+        source: ffi::BufferHandle,
+        nr: u32,
+    ) -> Result<()> {
+        let status = self.workspace.handle(STATUS, 4, 4)?;
+        cmds.push(self.workspace.zero_command(STATUS, 4)?);
+        cmds.push(QueuedCommand::OriginalHelper(
+            b.gu_finite.ok_or(Error::ContextPoisoned)?,
+            nr * 1280,
+            ffi::MmqResidentArguments::finite(source, status, 0, nr * 1280, 0),
+        ));
+        match self.workspace.run_queued(cmds, Some(status))? {
+            0 => Ok(()),
+            1 | 3 => Err(Error::NonFiniteMmqOutput("Gate")),
+            2 => Err(Error::NonFiniteMmqOutput("Up")),
+            _ => Err(Error::InvalidDriverValue("Original GU finite witness")),
         }
     }
     pub(in super::super) fn width(&self, format: MmqFormat) -> Result<u32> {
@@ -117,7 +193,14 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         }
         let formats = self.formats.ok_or(Error::InvalidProjectionShape)?;
         let nr = self.bounds[self.next + self.staged] - self.bounds[self.next];
-        let b = self.bank()?;
+        self.zero_weight_slots(formats)?;
+        self.gate_up_phase(formats, nr)?;
+        self.project(formats[2], WD, HQ, D, true, self.width(formats[2])?)?;
+        self.completed = true;
+        Ok(OriginalMmqOutput { layer: self })
+    }
+    fn zero_weight_slots(&self, formats: [MmqFormat; 3]) -> Result<()> {
+        self.bank()?;
         let mut zeros = commands()?;
         for (index, bytes) in [
             (WG, formats[0].layout(1)?.raw_weight * 2 * self.staged),
@@ -131,6 +214,10 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             ));
         }
         self.workspace.run_queued(zeros, None)?;
+        Ok(())
+    }
+    /// Gate/Up projection, SwiGLU and the quantization of its hidden output.
+    fn gate_up_phase(&self, formats: [MmqFormat; 3], nr: u32) -> Result<()> {
         self.project(formats[0], WG, XQ, GU, false, self.width(formats[0])?)?;
         let b = self.bank()?;
         let gu = self.handle(GU, self.bounds[self.next] as usize * 1280 * 4, nr as usize * 1280 * 4, 4)?;
@@ -142,10 +229,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             ffi::MmqOriginalSwigluArguments::new(gu, h, nr),
         ));
         self.finite(cmds, h, nr as usize * 640, false, "SwiGLU")?;
-        self.quantize(H, HQ, nr, 640, None)?;
-        self.project(formats[2], WD, HQ, D, true, self.width(formats[2])?)?;
-        self.completed = true;
-        Ok(OriginalMmqOutput { layer: self })
+        self.quantize(H, HQ, nr, 640, None)
     }
     pub fn finish_group(&mut self) -> Result<()> {
         if !self.completed || self.staged != (self.counts.len() - self.next).min(16) || self.staged == 0 {

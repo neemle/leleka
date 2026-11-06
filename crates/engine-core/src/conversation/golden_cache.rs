@@ -119,71 +119,94 @@ fn build(spec: &Value) -> SavedConversation {
     image
 }
 
+type Cache = ConversationCache<SavedConversation>;
+
+fn op_put(cache: &mut Cache, call: &Value, res: &Value, ctx: &str) {
+    let ok = cache.put(build(&call["spec"]), u(&call["held"]) as usize).is_ok();
+    assert_eq!(ok, res["ok"].as_bool().unwrap(), "{ctx}");
+}
+
+fn op_best(cache: &mut Cache, call: &Value, res: &Value, ctx: &str) {
+    let prompt = ids(&call["prompt"]);
+    let m = cache.best(&prompt, &imgs(&call["imgs"]), call["cvec"].as_bool().unwrap());
+    assert_eq!(m.index as u64, u(&res["index"]), "{ctx}");
+    assert_eq!(m.tokens, i(&res["tokens"]), "{ctx}");
+    assert_eq!(m.live, res["live"].as_bool().unwrap(), "{ctx}");
+}
+
+fn op_take(cache: &mut Cache, call: &Value, res: &Value, ctx: &str) {
+    let taken = cache.take(u(&call["index"]) as usize);
+    match (&res["taken"], taken) {
+        (Value::Null, None) => {}
+        (expected, Some(image)) => {
+            assert_eq!(image.bytes() as u64, u(&expected["bytes"]), "{ctx}");
+            assert_eq!(image.live.ids, ids(&expected["ids"]), "{ctx}");
+        }
+        other => panic!("{ctx}: take mismatch {other:?}"),
+    }
+}
+
+fn op_room(cache: &mut Cache, call: &Value, res: &Value, ctx: &str) {
+    let (incoming, held) = (u(&call["incoming"]) as usize, u(&call["held"]) as usize);
+    assert_eq!(cache.can_fit(incoming, held), res["fit"].as_bool().unwrap(), "{ctx}");
+    assert_eq!(cache.make_room(incoming, held), res["ok"].as_bool().unwrap(), "{ctx}");
+}
+
+fn op_retain(cache: &mut Cache, call: &Value, res: &Value, ctx: &str) {
+    let sizes = call["sizes"].as_array().unwrap();
+    let mut layers = Vec::with_capacity(sizes.len());
+    for size in sizes {
+        let mut kv = ConversationKv::default();
+        kv.k.resize(u(size) as usize, 0).unwrap();
+        layers.push(kv);
+    }
+    cache.retain(layers, i(&call["tokens"]));
+    assert_eq!(cache.retained_bytes() as u64, u(&res["retained"]), "{ctx}");
+}
+
+fn op_limit(cache: &mut Cache, call: &Value, res: &Value, ctx: &str) {
+    cache.limit_reuse(i(&call["dirty"]));
+    assert_eq!(cache.retained_bytes() as u64, u(&res["retained"]), "{ctx}");
+}
+
+fn op_take_reuse(cache: &mut Cache, res: &Value, ctx: &str) {
+    let reuse = cache.take_reuse();
+    assert_eq!(reuse.kv.len() as u64, u(&res["layers"]), "{ctx}");
+    assert_eq!(reuse.unchanged_tokens, i(&res["unchanged"]), "{ctx}");
+    assert_eq!(reuse.captured_tokens, i(&res["captured"]), "{ctx}");
+}
+
+fn run_op(cache: &mut Cache, call: &Value, res: &Value, ctx: &str) {
+    match call["op"].as_str().unwrap() {
+        "put" => op_put(cache, call, res, ctx),
+        "best" => op_best(cache, call, res, ctx),
+        "take" => op_take(cache, call, res, ctx),
+        "room" => op_room(cache, call, res, ctx),
+        "retain" => op_retain(cache, call, res, ctx),
+        "limit" => op_limit(cache, call, res, ctx),
+        "take_reuse" => op_take_reuse(cache, res, ctx),
+        other => panic!("unknown op {other}"),
+    }
+}
+
+fn assert_cache_state(cache: &Cache, state: &Value, ctx: &str) {
+    assert_eq!(cache.bytes() as u64, u(&state["bytes"]), "{ctx}: bytes");
+    assert_eq!(cache.size() as u64, u(&state["size"]), "{ctx}: size");
+    assert_eq!(cache.evictions() as u64, u(&state["evictions"]), "{ctx}: evictions");
+    assert_eq!(cache.superseded() as u64, u(&state["superseded"]), "{ctx}: superseded");
+    assert_eq!(cache.retained_bytes() as u64, u(&state["retained"]), "{ctx}: retained");
+}
+
 #[test]
 fn cache_traces_match_every_observable() {
     let g = golden();
     for (t, trace) in g["cache_traces"].as_array().unwrap().iter().enumerate() {
-        let mut cache =
-            ConversationCache::<SavedConversation>::new(u(&trace["budget"]) as usize, u(&trace["slots"]) as usize);
+        let mut cache = Cache::new(u(&trace["budget"]) as usize, u(&trace["slots"]) as usize);
         for (step, entry) in trace["ops"].as_array().unwrap().iter().enumerate() {
             let (call, res, state) = (&entry["call"], &entry["res"], &entry["state"]);
             let ctx = format!("trace {t} step {step}: {call}");
-            match call["op"].as_str().unwrap() {
-                "put" => {
-                    let ok = cache.put(build(&call["spec"]), u(&call["held"]) as usize).is_ok();
-                    assert_eq!(ok, res["ok"].as_bool().unwrap(), "{ctx}");
-                }
-                "best" => {
-                    let prompt = ids(&call["prompt"]);
-                    let m = cache.best(&prompt, &imgs(&call["imgs"]), call["cvec"].as_bool().unwrap());
-                    assert_eq!(m.index as u64, u(&res["index"]), "{ctx}");
-                    assert_eq!(m.tokens, i(&res["tokens"]), "{ctx}");
-                    assert_eq!(m.live, res["live"].as_bool().unwrap(), "{ctx}");
-                }
-                "take" => {
-                    let taken = cache.take(u(&call["index"]) as usize);
-                    match (&res["taken"], taken) {
-                        (Value::Null, None) => {}
-                        (expected, Some(image)) => {
-                            assert_eq!(image.bytes() as u64, u(&expected["bytes"]), "{ctx}");
-                            assert_eq!(image.live.ids, ids(&expected["ids"]), "{ctx}");
-                        }
-                        other => panic!("{ctx}: take mismatch {other:?}"),
-                    }
-                }
-                "room" => {
-                    let (incoming, held) = (u(&call["incoming"]) as usize, u(&call["held"]) as usize);
-                    assert_eq!(cache.can_fit(incoming, held), res["fit"].as_bool().unwrap(), "{ctx}");
-                    assert_eq!(cache.make_room(incoming, held), res["ok"].as_bool().unwrap(), "{ctx}");
-                }
-                "retain" => {
-                    let sizes = call["sizes"].as_array().unwrap();
-                    let mut layers = Vec::with_capacity(sizes.len());
-                    for size in sizes {
-                        let mut kv = ConversationKv::default();
-                        kv.k.resize(u(size) as usize, 0).unwrap();
-                        layers.push(kv);
-                    }
-                    cache.retain(layers, i(&call["tokens"]));
-                    assert_eq!(cache.retained_bytes() as u64, u(&res["retained"]), "{ctx}");
-                }
-                "limit" => {
-                    cache.limit_reuse(i(&call["dirty"]));
-                    assert_eq!(cache.retained_bytes() as u64, u(&res["retained"]), "{ctx}");
-                }
-                "take_reuse" => {
-                    let reuse = cache.take_reuse();
-                    assert_eq!(reuse.kv.len() as u64, u(&res["layers"]), "{ctx}");
-                    assert_eq!(reuse.unchanged_tokens, i(&res["unchanged"]), "{ctx}");
-                    assert_eq!(reuse.captured_tokens, i(&res["captured"]), "{ctx}");
-                }
-                other => panic!("unknown op {other}"),
-            }
-            assert_eq!(cache.bytes() as u64, u(&state["bytes"]), "{ctx}: bytes");
-            assert_eq!(cache.size() as u64, u(&state["size"]), "{ctx}: size");
-            assert_eq!(cache.evictions() as u64, u(&state["evictions"]), "{ctx}: evictions");
-            assert_eq!(cache.superseded() as u64, u(&state["superseded"]), "{ctx}: superseded");
-            assert_eq!(cache.retained_bytes() as u64, u(&state["retained"]), "{ctx}: retained");
+            run_op(&mut cache, call, res, &ctx);
+            assert_cache_state(&cache, state, &ctx);
         }
     }
 }

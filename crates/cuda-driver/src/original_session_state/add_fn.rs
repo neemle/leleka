@@ -46,8 +46,8 @@ impl OriginalSessionGeometry {
             n_ff: 640,
         }
     }
-    pub(super) fn validate(self) -> Result<()> {
-        if [
+    fn dimensions(self) -> [usize; 17] {
+        [
             self.n_embd,
             self.n_layers,
             self.qsa_interval,
@@ -66,9 +66,9 @@ impl OriginalSessionGeometry {
             self.experts,
             self.n_ff,
         ]
-        .contains(&0)
-            || self.conv_width < 1
-        {
+    }
+    pub(super) fn validate(self) -> Result<()> {
+        if self.dimensions().contains(&0) || self.conv_width < 1 {
             return Err(Error::InvalidQwenShape);
         }
         // The actual linked split-K scratch kernel has HD=256, CHUNK=64.

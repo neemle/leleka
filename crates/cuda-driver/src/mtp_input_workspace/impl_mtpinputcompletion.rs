@@ -19,6 +19,31 @@ impl MtpInputCompletion<'_, '_> {
         Ok(self.values)
     }
 }
+/// The registered function of each of the three Qwen operations, in `OPERATIONS` order.
+fn qwen_functions(context: &Context<'_>) -> Result<[ffi::FunctionHandle; 3]> {
+    let mut qwen = [None; 3];
+    for (i, operation) in OPERATIONS.into_iter().enumerate() {
+        let asset = qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
+        qwen[i] = Some(registered(context, &context.qwen_kernels, asset)?.function);
+    }
+    Ok([
+        qwen[0].ok_or(Error::ContextPoisoned)?,
+        qwen[1].ok_or(Error::ContextPoisoned)?,
+        qwen[2].ok_or(Error::ContextPoisoned)?,
+    ])
+}
+/// Little-endian host staging of the embedding row and the four hidden streams.
+fn stage_inputs(embedding: &[f32], streams: &[f32]) -> Result<(Vec<u8>, Vec<u8>)> {
+    let mut e = staging(10240)?;
+    let mut r = staging(40960)?;
+    for (v, out) in embedding.iter().zip(e.as_chunks_mut::<4>().0) {
+        out.copy_from_slice(&v.to_le_bytes());
+    }
+    for (v, out) in streams.iter().zip(r.as_chunks_mut::<4>().0) {
+        out.copy_from_slice(&v.to_le_bytes());
+    }
+    Ok((e, r))
+}
 impl Context<'_> {
     pub fn mtp_input_workspace(&self) -> Result<MtpInputWorkspace<'_>> {
         MtpInputWorkspace::new(self)
@@ -26,6 +51,21 @@ impl Context<'_> {
 }
 impl<'ctx> MtpInputWorkspace<'ctx> {
     pub(super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {
+        Self::admit(context)?;
+        let mut owner = Self {
+            context,
+            buffers: std::array::from_fn(|_| None),
+            module: None,
+            kernels: None,
+            generation: 0,
+            failed: false,
+        };
+        if let Err(error) = owner.bring_up() {
+            return combine(Err(error), owner.close());
+        }
+        Ok(owner)
+    }
+    fn admit(context: &Context<'_>) -> Result<()> {
         if context.is_poisoned() || context.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
@@ -38,54 +78,33 @@ impl<'ctx> MtpInputWorkspace<'ctx> {
         {
             return Err(Error::BudgetExceeded);
         }
-        let mut owner = Self {
-            context,
-            buffers: std::array::from_fn(|_| None),
-            module: None,
-            kernels: None,
-            generation: 0,
-            failed: false,
-        };
-        let result = (|| {
-            for (i, size) in SIZES.into_iter().enumerate() {
-                owner.buffers[i] = Some(context.allocate(size)?);
-            }
-            let guard = context.enter()?;
-            let load = (|| {
-                let (quant, project) = context.common_kernels(ProjectionKind::Dense(DenseFormat::Q8_0))?;
-                let mut qwen = [None; 3];
-                for (i, operation) in OPERATIONS.into_iter().enumerate() {
-                    let asset = qwen_ffi::asset(operation).ok_or(Error::UnsupportedQwenOperation)?;
-                    qwen[i] = Some(registered(context, &context.qwen_kernels, asset)?.function);
-                }
-                let module = context.driver.api.load_mmq_resident()?;
-                owner.module = Some(module);
-                let finite = [
-                    context.driver.api.mmq_resident_function(module, 0)?,
-                    context.driver.api.mmq_resident_function(module, 1)?,
-                ];
-                Ok(Kernels {
-                    qwen: [
-                        qwen[0].ok_or(Error::ContextPoisoned)?,
-                        qwen[1].ok_or(Error::ContextPoisoned)?,
-                        qwen[2].ok_or(Error::ContextPoisoned)?,
-                    ],
-                    quant,
-                    project,
-                    guard: finite,
-                })
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                context.poisoned.set(true);
-            }
-            owner.kernels = Some(combine(load, pop)?);
-            Ok(())
-        })();
-        if let Err(error) = result {
-            return combine(Err(error), owner.close());
+        Ok(())
+    }
+    fn bring_up(&mut self) -> Result<()> {
+        let context = self.context;
+        for (i, size) in SIZES.into_iter().enumerate() {
+            self.buffers[i] = Some(context.allocate(size)?);
         }
-        Ok(owner)
+        let guard = context.enter()?;
+        let load = self.load_kernels();
+        let pop = guard.finish();
+        if pop.is_err() {
+            context.poisoned.set(true);
+        }
+        self.kernels = Some(combine(load, pop)?);
+        Ok(())
+    }
+    fn load_kernels(&mut self) -> Result<Kernels> {
+        let context = self.context;
+        let (quant, project) = context.common_kernels(ProjectionKind::Dense(DenseFormat::Q8_0))?;
+        let qwen = qwen_functions(context)?;
+        let module = context.driver.api.load_mmq_resident()?;
+        self.module = Some(module);
+        let finite = [
+            context.driver.api.mmq_resident_function(module, 0)?,
+            context.driver.api.mmq_resident_function(module, 1)?,
+        ];
+        Ok(Kernels { qwen, quant, project, guard: finite })
     }
     pub(super) fn buffer(&self, index: usize) -> Result<&DeviceBuffer<'ctx>> {
         self.buffers[index].as_ref().ok_or(Error::ContextPoisoned)
@@ -96,27 +115,32 @@ impl<'ctx> MtpInputWorkspace<'ctx> {
         }
         let first = self.buffer(0)?.handle.ok_or(Error::ContextPoisoned)?;
         let mut handles = [first; 9];
-        for (i, size) in SIZES.into_iter().enumerate() {
-            let b = self.buffer(i)?;
-            if !std::ptr::eq(self.context, b.context) {
-                return Err(Error::ContextMismatch);
-            }
-            if b.bytes != size {
-                return Err(Error::InvalidQwenShape);
-            }
-            let h = b.handle.ok_or(Error::ContextPoisoned)?;
-            h.validate_projection_extent(size, 4)?;
-            for (j, prior) in handles.iter().take(i).enumerate() {
-                if h.overlaps(size, *prior, SIZES[j]) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-            handles[i] = h;
+        for i in 0..SIZES.len() {
+            handles[i] = self.checked_handle(i, &handles[..i])?;
         }
         if self.context.allocated_bytes() > self.context.budget {
             return Err(Error::BudgetExceeded);
         }
         Ok(handles)
+    }
+    /// The validated handle of owner `i`, disjoint from the handles of the owners before it.
+    fn checked_handle(&self, i: usize, prior: &[ffi::BufferHandle]) -> Result<ffi::BufferHandle> {
+        let size = SIZES[i];
+        let b = self.buffer(i)?;
+        if !std::ptr::eq(self.context, b.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if b.bytes != size {
+            return Err(Error::InvalidQwenShape);
+        }
+        let h = b.handle.ok_or(Error::ContextPoisoned)?;
+        h.validate_projection_extent(size, 4)?;
+        for (j, earlier) in prior.iter().enumerate() {
+            if h.overlaps(size, *earlier, SIZES[j]) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        Ok(h)
     }
     pub fn is_failed(&self) -> bool {
         self.failed || self.context.is_poisoned() || self.context.handle.is_none()
@@ -134,14 +158,7 @@ impl<'ctx> MtpInputWorkspace<'ctx> {
             return Err(Error::InvalidDriverValue("MTP input finite source"));
         }
         self.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
-        let mut e = staging(10240)?;
-        let mut r = staging(40960)?;
-        for (v, out) in embedding.iter().zip(e.as_chunks_mut::<4>().0) {
-            out.copy_from_slice(&v.to_le_bytes());
-        }
-        for (v, out) in streams.iter().zip(r.as_chunks_mut::<4>().0) {
-            out.copy_from_slice(&v.to_le_bytes());
-        }
+        let (e, r) = stage_inputs(embedding, streams)?;
         let mut commands = Vec::new();
         commands.try_reserve_exact(24).map_err(|_| Error::HostAllocation)?;
         let mut weights = Vec::new();

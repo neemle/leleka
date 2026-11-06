@@ -110,57 +110,88 @@ impl Drop for RouterLookahead {
     }
 }
 
-fn run(shared: &(Mutex<Mail>, Condvar), stats: &LookaheadStats, routers: &[Box<[u16]>], layouts: &[LayerLayout]) {
-    let (lock, wake) = shared;
-    let mut x = vec![0.0f32; MAX_ROWS * HIDDEN];
-    let mut resident = vec![false; EXPERTS];
-    let mut logits = vec![0.0f32; MAX_ROWS * EXPERTS];
-    let mut order: Vec<usize> = (0..EXPERTS).collect();
-    let mut want: Vec<usize> = Vec::with_capacity(MAX_ROWS * TOP_K);
-    loop {
-        let (layer, rows) = {
-            let Ok(mut mail) = lock.lock() else { return };
-            while !mail.quit && !mail.pending {
-                mail = match wake.wait(mail) {
-                    Ok(mail) => mail,
-                    Err(_) => return,
-                };
-            }
-            if mail.quit {
-                return;
-            }
-            mail.pending = false;
-            mail.busy = true;
-            let rows = mail.rows;
-            x[..rows * HIDDEN].copy_from_slice(&mail.x[..rows * HIDDEN]);
-            resident.copy_from_slice(&mail.resident);
-            (mail.layer, rows)
-        };
-        let started = std::time::Instant::now();
-        if let (Some(router), Some(layout)) = (routers.get(layer), layouts.get(layer)) {
-            let out = &mut logits[..rows * EXPERTS];
-            if leleka_native_cpu_expert::bf16_rows_multi(router, EXPERTS, HIDDEN, &x[..rows * HIDDEN], rows, out)
-                .is_ok()
-            {
-                want.clear();
-                for t in 0..rows {
-                    let lt = &out[t * EXPERTS..(t + 1) * EXPERTS];
-                    order.iter_mut().enumerate().for_each(|(i, o)| *o = i);
-                    order.select_nth_unstable_by(TOP_K - 1, |&a, &b| lt[b].total_cmp(&lt[a]));
-                    for &e in &order[..TOP_K] {
-                        if !resident[e] && !want.contains(&e) {
-                            want.push(e);
-                        }
-                    }
+/// The worker thread's reusable buffers: the copied-out mail, the router logits and the top-k bookkeeping.
+struct Scratch {
+    x: Vec<f32>,
+    resident: Vec<bool>,
+    logits: Vec<f32>,
+    order: Vec<usize>,
+    want: Vec<usize>,
+}
+impl Scratch {
+    fn new() -> Self {
+        Self {
+            x: vec![0.0f32; MAX_ROWS * HIDDEN],
+            resident: vec![false; EXPERTS],
+            logits: vec![0.0f32; MAX_ROWS * EXPERTS],
+            order: (0..EXPERTS).collect(),
+            want: Vec::with_capacity(MAX_ROWS * TOP_K),
+        }
+    }
+    /// Blocks until a prediction is pending and copies it out; `None` when the owner quit or the mail is poisoned.
+    fn take_mail(&mut self, shared: &(Mutex<Mail>, Condvar)) -> Option<(usize, usize)> {
+        let (lock, wake) = shared;
+        let Ok(mut mail) = lock.lock() else { return None };
+        while !mail.quit && !mail.pending {
+            mail = match wake.wait(mail) {
+                Ok(mail) => mail,
+                Err(_) => return None,
+            };
+        }
+        if mail.quit {
+            return None;
+        }
+        mail.pending = false;
+        mail.busy = true;
+        let rows = mail.rows;
+        self.x[..rows * HIDDEN].copy_from_slice(&mail.x[..rows * HIDDEN]);
+        self.resident.copy_from_slice(&mail.resident);
+        Some((mail.layer, rows))
+    }
+    fn predict(
+        &mut self,
+        (layer, rows): (usize, usize),
+        routers: &[Box<[u16]>],
+        layouts: &[LayerLayout],
+        stats: &LookaheadStats,
+    ) {
+        let (Some(router), Some(layout)) = (routers.get(layer), layouts.get(layer)) else { return };
+        let out = &mut self.logits[..rows * EXPERTS];
+        if leleka_native_cpu_expert::bf16_rows_multi(router, EXPERTS, HIDDEN, &self.x[..rows * HIDDEN], rows, out)
+            .is_ok()
+        {
+            collect_wanted(out, rows, &self.resident, (&mut self.order[..], &mut self.want));
+            for &e in &self.want {
+                for &(base, bytes) in layout {
+                    leleka_native_cpu_expert::advise_will_need(base + e * bytes, bytes);
                 }
-                for &e in &want {
-                    for &(base, bytes) in layout {
-                        leleka_native_cpu_expert::advise_will_need(base + e * bytes, bytes);
-                    }
-                }
-                stats.predicted.fetch_add(want.len() as u64, Ordering::Relaxed);
+            }
+            stats.predicted.fetch_add(self.want.len() as u64, Ordering::Relaxed);
+        }
+    }
+}
+/// The experts of the rows' top-k that the VRAM tier does not hold, first-use order, each once.
+fn collect_wanted(out: &[f32], rows: usize, resident: &[bool], (order, want): (&mut [usize], &mut Vec<usize>)) {
+    want.clear();
+    for t in 0..rows {
+        let lt = &out[t * EXPERTS..(t + 1) * EXPERTS];
+        order.iter_mut().enumerate().for_each(|(i, o)| *o = i);
+        order.select_nth_unstable_by(TOP_K - 1, |&a, &b| lt[b].total_cmp(&lt[a]));
+        for &e in &order[..TOP_K] {
+            if !resident[e] && !want.contains(&e) {
+                want.push(e);
             }
         }
+    }
+}
+
+fn run(shared: &(Mutex<Mail>, Condvar), stats: &LookaheadStats, routers: &[Box<[u16]>], layouts: &[LayerLayout]) {
+    let (lock, _) = shared;
+    let mut scratch = Scratch::new();
+    loop {
+        let Some(mail) = scratch.take_mail(shared) else { return };
+        let started = std::time::Instant::now();
+        scratch.predict(mail, routers, layouts, stats);
         stats.busy_us.fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
         if let Ok(mut mail) = lock.lock() {
             mail.busy = false;

@@ -40,11 +40,17 @@ impl<'ctx> OriginalSampler<'ctx> {
         for v in base {
             bytes.extend_from_slice(&v.to_le_bytes());
         }
+        self.write_round_staging(params, &bytes)?;
+        self.launch_stage()?;
+        self.next_draft = Some(0);
+        Ok(())
+    }
+    fn write_round_staging(&mut self, params: SamplerParams, bytes: &[u8]) -> Result<()> {
         let guard = self.context.enter()?;
         let mapped = self.mapped.as_mut().ok_or(Error::ContextPoisoned)?;
         let operation = (|| {
             mapped.write(0, &params.bytes())?;
-            mapped.write(64, &bytes)?;
+            mapped.write(64, bytes)?;
             Ok(())
         })();
         let pop = guard.finish();
@@ -52,7 +58,9 @@ impl<'ctx> OriginalSampler<'ctx> {
             self.failed = true;
             self.context.poisoned.set(true);
         }
-        combine(operation, pop)?;
+        combine(operation, pop)
+    }
+    fn launch_stage(&mut self) -> Result<()> {
         let mapped = self.mapped.as_ref().ok_or(Error::ContextPoisoned)?;
         let mut commands = [Launch::new(
             5,
@@ -72,7 +80,6 @@ impl<'ctx> OriginalSampler<'ctx> {
             std::mem::forget(commands);
         }
         result?;
-        self.next_draft = Some(0);
         Ok(())
     }
     /// Actual single draft logits, genuine caller's cell, successive j in one round.
@@ -88,70 +95,92 @@ impl<'ctx> OriginalSampler<'ctx> {
             return Err(Error::BudgetExceeded);
         }
         self.upload(6, &cell.to_le_bytes())?;
-        let blocks = nv.div_ceil(4096) as i32;
-        let kpart = nv.min(64) as i32;
-        let sub = if self.subset.is_some() { Arg::Address(self.address(7)?) } else { Arg::NullAddress };
-        let inverse = if self.subset.is_some() { Arg::Address(self.address(8)?) } else { Arg::NullAddress };
+        let subset_args = self.coupled_subset_args()?;
         let l = logits.handle.ok_or(Error::ContextPoisoned)?.qwen_address();
-        let mut commands = [
-            Launch::new(
-                6,
-                [1, 1],
-                1024,
-                nv.div_ceil(32) as u32 * 4,
-                vec![
-                    Arg::Address(l),
-                    Arg::I32(nv as i32),
-                    inverse,
-                    Arg::I32(self.vocab as i32),
-                    Arg::Address(self.address(3)?),
-                    Arg::Address(self.address(4)?),
-                    Arg::I32(HIST as i32),
-                    Arg::I32(j as i32),
-                ],
-            ),
-            Launch::new(
-                3,
-                [blocks as u32, 1],
-                128,
-                0,
-                vec![
-                    Arg::Address(l),
-                    Arg::I32(nv as i32),
-                    Arg::NullAddress,
-                    Arg::I32(0),
-                    Arg::Params(SamplerParams::default()),
-                    Arg::I32(kpart),
-                    Arg::I32(blocks),
-                    Arg::Address(self.address(0)?),
-                ],
-            ),
-            Launch::new(
-                7,
-                [1, 1],
-                32,
-                0,
-                vec![
-                    Arg::Address(self.address(0)?),
-                    Arg::I32(blocks),
-                    Arg::I32(nv as i32),
-                    Arg::I32(kpart),
-                    Arg::Address(self.address(3)?),
-                    Arg::Address(self.address(6)?),
-                    sub,
-                    Arg::Address(self.address(4)?),
-                    Arg::I32(HIST as i32),
-                    Arg::I32(j as i32),
-                    Arg::Address(self.address(2)?),
-                    Arg::Address(self.address(5)?),
-                ],
-            ),
-        ];
+        let mut commands = self.coupled_launches(l, nv, j, subset_args)?;
         let result = self.run(&mut commands, true, true);
         if self.context.is_poisoned() {
             std::mem::forget(commands);
         }
         let (ids, p) = result?;
+        self.accept_coupled(&ids, p, j)
+    }
+    /// The subset id map and its inverse as launch arguments (null for the whole vocabulary).
+    fn coupled_subset_args(&self) -> Result<(Arg, Arg)> {
+        let sub = if self.subset.is_some() { Arg::Address(self.address(7)?) } else { Arg::NullAddress };
+        let inverse = if self.subset.is_some() { Arg::Address(self.address(8)?) } else { Arg::NullAddress };
+        Ok((sub, inverse))
+    }
+    /// Literal penalties -> widest split -> coupled merge.
+    fn coupled_launches(&self, l: u64, nv: usize, j: usize, (sub, inverse): (Arg, Arg)) -> Result<[Launch; 3]> {
+        let blocks = nv.div_ceil(4096) as i32;
+        let kpart = nv.min(64) as i32;
+        Ok([
+            self.coupled_penalty_launch(l, nv, j, inverse)?,
+            self.coupled_partial_launch(l, nv, (blocks, kpart))?,
+            self.coupled_merge_launch(nv, j, (blocks, kpart), sub)?,
+        ])
+    }
+    fn coupled_penalty_launch(&self, l: u64, nv: usize, j: usize, inverse: Arg) -> Result<Launch> {
+        Ok(Launch::new(
+            6,
+            [1, 1],
+            1024,
+            nv.div_ceil(32) as u32 * 4,
+            vec![
+                Arg::Address(l),
+                Arg::I32(nv as i32),
+                inverse,
+                Arg::I32(self.vocab as i32),
+                Arg::Address(self.address(3)?),
+                Arg::Address(self.address(4)?),
+                Arg::I32(HIST as i32),
+                Arg::I32(j as i32),
+            ],
+        ))
+    }
+    fn coupled_partial_launch(&self, l: u64, nv: usize, (blocks, kpart): (i32, i32)) -> Result<Launch> {
+        Ok(Launch::new(
+            3,
+            [blocks as u32, 1],
+            128,
+            0,
+            vec![
+                Arg::Address(l),
+                Arg::I32(nv as i32),
+                Arg::NullAddress,
+                Arg::I32(0),
+                Arg::Params(SamplerParams::default()),
+                Arg::I32(kpart),
+                Arg::I32(blocks),
+                Arg::Address(self.address(0)?),
+            ],
+        ))
+    }
+    fn coupled_merge_launch(&self, nv: usize, j: usize, (blocks, kpart): (i32, i32), sub: Arg) -> Result<Launch> {
+        Ok(Launch::new(
+            7,
+            [1, 1],
+            32,
+            0,
+            vec![
+                Arg::Address(self.address(0)?),
+                Arg::I32(blocks),
+                Arg::I32(nv as i32),
+                Arg::I32(kpart),
+                Arg::Address(self.address(3)?),
+                Arg::Address(self.address(6)?),
+                sub,
+                Arg::Address(self.address(4)?),
+                Arg::I32(HIST as i32),
+                Arg::I32(j as i32),
+                Arg::Address(self.address(2)?),
+                Arg::Address(self.address(5)?),
+            ],
+        ))
+    }
+    /// The coupled pick of the round's `j`-th draft; an id or probability out of range fails the sampler.
+    fn accept_coupled(&mut self, ids: &[u8], p: [u8; 4], j: usize) -> Result<(i32, f32)> {
         let id = i32::from_le_bytes(ids[..4].try_into().expect("word"));
         let probability = f32::from_le_bytes(p);
         if id < 0 || id as usize >= self.vocab || !probability.is_finite() || !(0.0..=1.0).contains(&probability) {

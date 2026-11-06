@@ -33,14 +33,8 @@ pub(super) fn read(path: &Path, max: usize) -> Vec<u8> {
     assert_eq!(b.len() as u64, before.len());
     b
 }
-pub(super) fn fixture() -> [Vec<u8>; 4] {
-    let root = PathBuf::from(std::env::var("LELEKA_REAL_GU_DIR").unwrap());
-    assert!(root.is_absolute());
-    assert_eq!(root.canonicalize().unwrap(), root);
-    let manifest = read(&root.join("ROOT-GU-DOWN.tsv"), 8192);
-    assert_eq!(digest(&manifest), std::env::var("LELEKA_REAL_GU_MANIFEST_SHA").unwrap());
-    assert_eq!(digest(&manifest), "6f3b0df514a1228340377fb3566d135ce3e7a8a4055d602db13d7250e98b89b5");
-    let text = std::str::from_utf8(&manifest).unwrap();
+/// The manifest's `file` records: name -> (size, sha256).
+fn parse_pins(text: &str) -> BTreeMap<&str, (usize, &str)> {
     let mut lines = text.lines();
     assert_eq!(lines.next(), Some("schema\tstra169-real-gu-v1"));
     let mut pins = BTreeMap::new();
@@ -51,7 +45,10 @@ pub(super) fn fixture() -> [Vec<u8>; 4] {
         assert!(matches!(p[1], "EXTRACTION.json" | "input.f32" | "gate.raw" | "up.raw" | "down.raw"));
         assert!(pins.insert(p[1], (p[2].parse::<usize>().unwrap(), p[3])).is_none());
     }
-    assert_eq!(pins.len(), 5);
+    pins
+}
+/// Read every pinned file, checking its size bound, length and digest.
+fn read_pinned<'a>(root: &Path, pins: BTreeMap<&'a str, (usize, &str)>) -> BTreeMap<&'a str, Vec<u8>> {
     let mut values = BTreeMap::new();
     for (name, (size, sha)) in pins {
         let limit = match name {
@@ -71,6 +68,18 @@ pub(super) fn fixture() -> [Vec<u8>; 4] {
         assert_eq!(digest(&b), sha);
         values.insert(name, b);
     }
+    values
+}
+pub(super) fn fixture() -> [Vec<u8>; 4] {
+    let root = PathBuf::from(std::env::var("LELEKA_REAL_GU_DIR").unwrap());
+    assert!(root.is_absolute());
+    assert_eq!(root.canonicalize().unwrap(), root);
+    let manifest = read(&root.join("ROOT-GU-DOWN.tsv"), 8192);
+    assert_eq!(digest(&manifest), std::env::var("LELEKA_REAL_GU_MANIFEST_SHA").unwrap());
+    assert_eq!(digest(&manifest), "6f3b0df514a1228340377fb3566d135ce3e7a8a4055d602db13d7250e98b89b5");
+    let pins = parse_pins(std::str::from_utf8(&manifest).unwrap());
+    assert_eq!(pins.len(), 5);
+    let mut values = read_pinned(&root, pins);
     let input = values.remove("input.f32").unwrap();
     assert_eq!(digest(&input), "db757265bb72da9435ef26bf0158b77ec661ad95e635fcb94d0025d378c0d267");
     assert_eq!(digest(&input[..10240]), "76a3b4c4db8e86b89c4966a4db6068fc46cac2648c6356811ac167e13e8fc8ea");

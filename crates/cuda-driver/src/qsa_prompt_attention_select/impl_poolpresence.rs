@@ -149,6 +149,41 @@ pub const fn smem2_bytes() -> u32 {
     (kv + sc + part + p + rest) as u32
 }
 
+/// The Q4 K pool, a head dimension or head ratio other than the Qwen one, an empty selection and a missing page table
+/// are refused before any kernel is chosen.
+fn pools_admitted(pools: &PoolPresence, shapes: &Shapes, cap: i64, have_ids_and_steps: bool) -> bool {
+    !(pools.k_q4
+        || shapes.head_dim != HD
+        || shapes.n_head != G * shapes.n_head_kv
+        || cap <= 0
+        || !have_ids_and_steps
+        || !pools.page_table)
+}
+
+/// The kernel family of the pools present (`None`: a pool or scale it needs is missing); Turing and the debug arm take v1.
+fn kernel_for_pools(pools: &PoolPresence, switches: &SelectSwitches, turing: bool) -> Option<PromptAttnKernel> {
+    if pools.k_q && pools.v_q4 {
+        if !pools.k_scale {
+            return None;
+        }
+        return Some(PromptAttnKernel::HybridK8V4);
+    }
+    if pools.k_q {
+        if !pools.v_q || !pools.k_scale || !pools.v_scale {
+            return None;
+        }
+        return Some(if switches.prompt_attn_v1 || turing {
+            PromptAttnKernel::Int8V1
+        } else {
+            PromptAttnKernel::Int8V2
+        });
+    }
+    if !pools.k_pool || !pools.v_pool {
+        return None;
+    }
+    Some(PromptAttnKernel::Fp16)
+}
+
 /// Literal port of `qsa_prompt_attn_batch`'s decision tree for CUDA. `cap` is the selection stride
 /// (`ids [n_q, cap]`), `have_ids_and_steps` the null test of the two selection arrays.
 pub fn select(
@@ -163,32 +198,10 @@ pub fn select(
     if cc < 75 {
         return None;
     }
-    let turing = cc < 80;
-    if pools.k_q4
-        || shapes.head_dim != HD
-        || shapes.n_head != G * shapes.n_head_kv
-        || cap <= 0
-        || !have_ids_and_steps
-        || !pools.page_table
-    {
+    if !pools_admitted(&pools, &shapes, cap, have_ids_and_steps) {
         return None;
     }
-    let kernel = if pools.k_q && pools.v_q4 {
-        if !pools.k_scale {
-            return None;
-        }
-        PromptAttnKernel::HybridK8V4
-    } else if pools.k_q {
-        if !pools.v_q || !pools.k_scale || !pools.v_scale {
-            return None;
-        }
-        if switches.prompt_attn_v1 || turing { PromptAttnKernel::Int8V1 } else { PromptAttnKernel::Int8V2 }
-    } else {
-        if !pools.k_pool || !pools.v_pool {
-            return None;
-        }
-        PromptAttnKernel::Fp16
-    };
+    let kernel = kernel_for_pools(&pools, &switches, cc < 80)?;
     // cudaFuncSetAttribute(MaxDynamicSharedMemorySize) refused -> the Original returns false
     if kernel.smem_bytes() > DEFAULT_SHARED_LIMIT && kernel.smem_bytes() > device.max_shared_optin {
         return None;

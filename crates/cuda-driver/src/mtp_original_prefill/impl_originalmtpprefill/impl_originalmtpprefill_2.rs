@@ -5,6 +5,22 @@ use super::*;
 
 impl<'ctx> OriginalMtpPrefill<'ctx> {
     pub(in super::super) fn new(context: &'ctx Context<'ctx>) -> Result<Self> {
+        let assets = Self::sealed_assets()?;
+        let mut owner = Self {
+            context,
+            modules: std::array::from_fn(|_| None),
+            status: None,
+            tmp: None,
+            sms: 0,
+            shared_limit: 0,
+            failed: false,
+        };
+        if let Err(e) = owner.open(&assets) {
+            return combine(Err(e), owner.close());
+        }
+        Ok(owner)
+    }
+    fn sealed_assets() -> Result<[&'static [u8]; 5]> {
         let assets = [
             include_bytes!("../../mtp_original_prefill.ptx").as_slice(),
             include_bytes!("../../mtp_original_prefill_embedding.ptx").as_slice(),
@@ -15,55 +31,48 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         if assets.iter().any(|a| a.windows(8).any(|w| w == b"UNSEALED")) {
             return Err(Error::UnsupportedQwenOperation);
         }
-        let mut owner = Self {
-            context,
-            modules: std::array::from_fn(|_| None),
-            status: None,
-            tmp: None,
-            sms: 0,
-            shared_limit: 0,
-            failed: false,
-        };
-        let result = (|| {
-            let g = context.enter()?;
-            let load = (|| {
-                owner.modules[0] = Some(Mod::load(assets[0], ENTRIES)?);
-                owner.modules[1] = Some(Mod::load(assets[1], &[c"mtp_prefill_native_embedding"])?);
-                owner.modules[2] = Some(Mod::load(assets[2], &[c"mtp_prefill_q8"])?);
-                owner.modules[3] = Some(Mod::load(assets[3], symbols::PROJECT)?);
-                owner.modules[4] = Some(Mod::load(assets[4], symbols::FIXUP)?);
-                let (sms, limit) = owner.module(0)?.info()?;
-                crate::arch_ptx::latch_stream_k_policy();
-                owner.sms = sms;
-                owner.shared_limit = limit;
-                Ok(())
-            })();
-            let pop = g.finish();
-            if pop.is_err()
-                || load.as_ref().is_err_and(|e| matches!(e, Error::Driver { .. } | Error::InvalidDriverValue(_)))
-            {
-                owner.poison();
-            }
-            combine(load, pop)?;
-            let charge = owner
-                .sms
-                .checked_mul(128 * 128 * 4)
-                .and_then(|n| n.checked_add(FLAG_WORDS * 4))
-                .ok_or(Error::BudgetExceeded)?;
-            let required = charge.checked_add(RESERVE_BYTES).ok_or(Error::BudgetExceeded)?;
-            if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget_bytes())
-                || context.memory_info()?.0 < required
-            {
-                return Err(Error::BudgetExceeded);
-            }
-            owner.status = Some(context.allocate(FLAG_WORDS * 4)?);
-            owner.tmp = Some(context.allocate(charge - FLAG_WORDS * 4)?);
-            Ok(())
-        })();
-        if let Err(e) = result {
-            return combine(Err(e), owner.close());
+        Ok(assets)
+    }
+    fn open(&mut self, assets: &[&'static [u8]; 5]) -> Result<()> {
+        let g = self.context.enter()?;
+        let load = self.load_modules(assets);
+        let pop = g.finish();
+        if pop.is_err()
+            || load.as_ref().is_err_and(|e| matches!(e, Error::Driver { .. } | Error::InvalidDriverValue(_)))
+        {
+            self.poison();
         }
-        Ok(owner)
+        combine(load, pop)?;
+        self.allocate_scratch()
+    }
+    fn load_modules(&mut self, assets: &[&'static [u8]; 5]) -> Result<()> {
+        self.modules[0] = Some(Mod::load(assets[0], ENTRIES)?);
+        self.modules[1] = Some(Mod::load(assets[1], &[c"mtp_prefill_native_embedding"])?);
+        self.modules[2] = Some(Mod::load(assets[2], &[c"mtp_prefill_q8"])?);
+        self.modules[3] = Some(Mod::load(assets[3], symbols::PROJECT)?);
+        self.modules[4] = Some(Mod::load(assets[4], symbols::FIXUP)?);
+        let (sms, limit) = self.module(0)?.info()?;
+        crate::arch_ptx::latch_stream_k_policy();
+        self.sms = sms;
+        self.shared_limit = limit;
+        Ok(())
+    }
+    fn allocate_scratch(&mut self) -> Result<()> {
+        let context = self.context;
+        let charge = self
+            .sms
+            .checked_mul(128 * 128 * 4)
+            .and_then(|n| n.checked_add(FLAG_WORDS * 4))
+            .ok_or(Error::BudgetExceeded)?;
+        let required = charge.checked_add(RESERVE_BYTES).ok_or(Error::BudgetExceeded)?;
+        if context.allocated_bytes().checked_add(required).is_none_or(|n| n > context.budget_bytes())
+            || context.memory_info()?.0 < required
+        {
+            return Err(Error::BudgetExceeded);
+        }
+        self.status = Some(context.allocate(FLAG_WORDS * 4)?);
+        self.tmp = Some(context.allocate(charge - FLAG_WORDS * 4)?);
+        Ok(())
     }
     pub fn allocated_bytes(&self) -> usize {
         self.status.as_ref().map_or(0, DeviceBuffer::len) + self.tmp.as_ref().map_or(0, DeviceBuffer::len)

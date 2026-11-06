@@ -22,26 +22,36 @@ pub(super) fn read_expert_rows(
     let mut out = allocate(bytes)?;
     let base = u64::from(expert).checked_mul(EXPERT_BLOB).ok_or(InputBindingError::Range)?;
     for r in 0..count {
-        let row = first + r;
-        let (packed_row, code_base, scale_base) = match matrix {
-            MtpExpertMatrix::Gate => (row * 2, 0, 1_228_800),
-            MtpExpertMatrix::Up => (row * 2 + 1, 0, 1_228_800),
-            MtpExpertMatrix::Down => (row, 819_200, 1_331_200),
-        };
-        let block_start = packed_row.checked_mul(blocks).ok_or(InputBindingError::Range)?;
-        let code_offset = base
-            .checked_add(code_base)
-            .and_then(|x| x.checked_add((block_start * 16) as u64))
-            .ok_or(InputBindingError::Range)?;
-        let scale_offset = base
-            .checked_add(scale_base)
-            .and_then(|x| x.checked_add((block_start * 2) as u64))
-            .ok_or(InputBindingError::Range)?;
-        let codes = read_exact_range(experts, code_offset, blocks * 16)?;
-        let scales = read_exact_range(experts, scale_offset, blocks * 2)?;
+        let (codes, scales) = read_expert_row(experts, matrix, first + r, blocks, base)?;
         interleave_q2(&codes, &scales, &mut out[r * blocks * 18..(r + 1) * blocks * 18])?;
     }
     Ok(MtpRows { kind: MtpKind::Q2_0, rows: count, columns, bytes: out })
+}
+
+fn read_expert_row(
+    experts: &File,
+    matrix: MtpExpertMatrix,
+    row: usize,
+    blocks: usize,
+    base: u64,
+) -> InputResult<(Vec<u8>, Vec<u8>)> {
+    let (packed_row, code_base, scale_base) = match matrix {
+        MtpExpertMatrix::Gate => (row * 2, 0, 1_228_800),
+        MtpExpertMatrix::Up => (row * 2 + 1, 0, 1_228_800),
+        MtpExpertMatrix::Down => (row, 819_200, 1_331_200),
+    };
+    let block_start = packed_row.checked_mul(blocks).ok_or(InputBindingError::Range)?;
+    let code_offset = base
+        .checked_add(code_base)
+        .and_then(|x| x.checked_add((block_start * 16) as u64))
+        .ok_or(InputBindingError::Range)?;
+    let scale_offset = base
+        .checked_add(scale_base)
+        .and_then(|x| x.checked_add((block_start * 2) as u64))
+        .ok_or(InputBindingError::Range)?;
+    let codes = read_exact_range(experts, code_offset, blocks * 16)?;
+    let scales = read_exact_range(experts, scale_offset, blocks * 2)?;
+    Ok((codes, scales))
 }
 
 pub(super) fn row_range(rows: usize, row_bytes: usize, first: usize, count: usize) -> InputResult<(u64, usize)> {

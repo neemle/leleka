@@ -71,6 +71,17 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         Ok(txn)
     }
 
+    /// The host charge of the rows plus the device-GDN metadata must fit what remains of the verification cap.
+    fn admit_verification_charge(&self, metadata: usize, host_remaining: usize) -> Result<()> {
+        let charged = host_charge_bounded(self.rows.len(), self.end, 256)?
+            .checked_add(verification_extra_charge(self.rows.len(), self.end)?)
+            .and_then(|n| n.checked_add(metadata))
+            .ok_or(Error::Overflow)?;
+        if charged > host_remaining.min(HOST_LIMIT) {
+            return Err(Error::InputAllocation);
+        }
+        Ok(())
+    }
     pub(in crate::qwen_forward) fn enable_device_gdn_verification(
         &mut self,
         binding: &ModelBinding,
@@ -84,13 +95,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             return Ok(());
         };
         let metadata = workspace.try_borrow().map_err(|_| Error::IdentityMismatch)?.metadata_bytes()?;
-        let charged = host_charge_bounded(self.rows.len(), self.end, 256)?
-            .checked_add(verification_extra_charge(self.rows.len(), self.end)?)
-            .and_then(|n| n.checked_add(metadata))
-            .ok_or(Error::Overflow)?;
-        if charged > host_remaining.min(HOST_LIMIT) {
-            return Err(Error::InputAllocation);
-        }
+        self.admit_verification_charge(metadata, host_remaining)?;
         let journal = self.verification.as_mut().ok_or(Error::IdentityMismatch)?;
         if journal.device_lease.is_some() || self.rows.len() > 3 || self.next_layer != 0 || self.next_row != 0 {
             return Err(Error::IdentityMismatch);
@@ -140,6 +145,49 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         state.device_gdn[layer.get() as usize] = Some(proof);
         Ok(())
     }
+    /// The device proofs of the first `count` rows for GDN layer `layer`, each validated against its row.
+    fn slot_proofs(
+        &self,
+        slot: usize,
+        layer: LayerId,
+        lease: &Rc<crate::qwen_forward::gdn::verification::ActiveLease>,
+        count: usize,
+    ) -> Result<Vec<Rc<crate::qwen_forward::gdn::verification::VerifiedRow>>> {
+        let mut proofs = Vec::new();
+        proofs.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
+        for index in 0..count {
+            let state = self.validate_verification_state(index)?;
+            let proof = state.device_gdn[slot].as_ref().ok_or(Error::IdentityMismatch)?;
+            let actual = &self.rows[index];
+            proof.validate(lease, layer, index, TokenLayer::new(actual.token, actual.position, layer))?;
+            proofs.push(proof.clone());
+        }
+        Ok(proofs)
+    }
+    /// Replay one GDN layer's device proofs into the canonical prior at the end of the first `count` rows.
+    fn replay_slot(
+        &self,
+        slot: usize,
+        count: usize,
+        (lease, workspace): (
+            &Rc<crate::qwen_forward::gdn::verification::ActiveLease>,
+            &std::cell::RefCell<crate::qwen_forward::gdn::verification::Workspace<'_>>,
+        ),
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<GdnPrior> {
+        if cancelled() {
+            return Err(Error::Unsupported(Stage::Executor));
+        }
+        self.origin.validate(self.session)?;
+        let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+        let proofs = self.slot_proofs(slot, layer, lease, count)?;
+        let prior =
+            workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.replay(lease, &proofs, cancelled)?;
+        let end = self.start_position().checked_add(count as u64).ok_or(Error::Overflow)?;
+        let end = Position::new(end, crate::qwen_forward::contract::position_dimension())?;
+        prior.validate(&self.session.binding, &self.session.gdn_owner, layer, end)?;
+        Ok(prior)
+    }
     pub(in super::super) fn replay_device_prefix(
         &self,
         binding: &ModelBinding,
@@ -158,35 +206,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             if !self.session.gdn_layers[slot] {
                 continue;
             }
-            if cancelled() {
-                return Err(Error::Unsupported(Stage::Executor));
-            }
-            self.origin.validate(self.session)?;
-            let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
-            let mut proofs = Vec::new();
-            proofs.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
-            for index in 0..count {
-                let state = self.validate_verification_state(index)?;
-                let proof = state.device_gdn[slot].as_ref().ok_or(Error::IdentityMismatch)?;
-                let actual = &self.rows[index];
-                proof.validate(&lease, layer, index, TokenLayer::new(actual.token, actual.position, layer))?;
-                proofs.push(proof.clone());
-            }
-            let prior = workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.replay(
-                &lease,
-                &proofs,
-                &mut cancelled,
-            )?;
-            prior.validate(
-                &self.session.binding,
-                &self.session.gdn_owner,
-                layer,
-                Position::new(
-                    self.start_position().checked_add(count as u64).ok_or(Error::Overflow)?,
-                    crate::qwen_forward::contract::position_dimension(),
-                )?,
-            )?;
-            *output = Some(prior);
+            *output = Some(self.replay_slot(slot, count, (&lease, &workspace), &mut cancelled)?);
         }
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
@@ -237,6 +257,33 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             crate::qwen_forward::contract::position_dimension(),
         )
     }
+    /// The row is the next PLE row of the layer-one GDN chunk: same chunk, extent and position, none ahead of it.
+    fn ple_row_in_chunk(
+        &self,
+        journal: &GdnChunkJournal,
+        row: &Row,
+        (index, position): (usize, Position),
+        (first, end): (usize, usize),
+    ) -> bool {
+        let start = &journal.start.0;
+        Rc::ptr_eq(&start.chunk, &self.chunk)
+            && start.layer.get() == 1
+            && self.next_layer == 1
+            && start.count == self.rows.len()
+            && start.end == self.end
+            && self.rows.first().is_some_and(|row| row.position == start.first)
+            && start.first.get().checked_add(index as u64) == Some(position.get())
+            && row.position == position
+            && row.completed == 1
+            && index >= first
+            && index < end
+            && self.next_row == first
+            && self.attention_layer == Some(start.layer)
+            && self.attention_next == index
+            && self.batch_layer.is_none()
+            && self.attention_authorized.is_none()
+            && journal.accepted == first
+    }
     // PLE completes before this layer's GDN recurrence consumes its rows.
     // Its genuine next prior may be journaled without claiming a GDN prior.
     pub(in super::super) fn verification_ple_row_position(&self, index: usize, position: Position) -> Result<Position> {
@@ -247,24 +294,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let row = self.rows.get(index).ok_or(Error::IdentityMismatch)?;
         let start = &journal.start.0;
         journal.start.validate_binding(&self.session.binding)?;
-        if !Rc::ptr_eq(&start.chunk, &self.chunk)
-            || start.layer.get() != 1
-            || self.next_layer != 1
-            || start.count != self.rows.len()
-            || start.end != self.end
-            || self.rows.first().is_none_or(|row| row.position != start.first)
-            || start.first.get().checked_add(index as u64) != Some(position.get())
-            || row.position != position
-            || row.completed != 1
-            || index < first
-            || index >= end
-            || self.next_row != first
-            || self.attention_layer != Some(start.layer)
-            || self.attention_next != index
-            || self.batch_layer.is_some()
-            || self.attention_authorized.is_some()
-            || journal.accepted != first
-        {
+        if !self.ple_row_in_chunk(journal, row, (index, position), (first, end)) {
             return Err(Error::IdentityMismatch);
         }
         start.prior.validate(&self.session.binding, &self.session.gdn_owner, start.layer, start.first)?;

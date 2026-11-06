@@ -98,6 +98,39 @@ impl PromptDeviceFinal {
     }
 }
 impl Sources<'_, '_> {
+    /// After the initial staging: the sources are still the ones validated, and the phase records the rows.
+    pub(super) fn finish_initialize(&self, binding: &ModelBinding, cache: &DenseWeightCache<'_>) -> Result<()> {
+        self.validate(binding, cache)?;
+        if let Some(phase) = self.original_phase()? {
+            phase.initialize(self.rows.len())?;
+        }
+        Ok(())
+    }
+    /// Before a GR read: the rows are validated and fully consumed (at `role`), and the phase
+    /// agrees that the read is next.
+    pub(in super::super) fn begin_read(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'_>,
+        role: GrRole,
+    ) -> Result<()> {
+        self.validate(binding, cache)?;
+        if self.validated != self.rows.len() || self.role != role {
+            return Err(Error::IdentityMismatch);
+        }
+        if let Some(phase) = self.original_phase()? {
+            phase.prepare_read(role)?;
+        }
+        Ok(())
+    }
+    /// Deferred inputs (staged by the driver in one pass) are all or none of the rows, and need the stage.
+    pub(super) fn check_staging(&self, staged: bool) -> Result<()> {
+        let deferred = self.rows.iter().filter(|s| s.input.is_deferred()).count();
+        if deferred != 0 && (deferred != self.rows.len() || !staged) || deferred == 0 && staged {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
     pub(in super::super) fn original_phase(&self) -> Result<Option<Rc<OriginalPromptPhase>>> {
         let first =
             self.rows.first().ok_or(Error::IdentityMismatch)?.original.as_ref().map(OriginalPromptRowKey::phase);

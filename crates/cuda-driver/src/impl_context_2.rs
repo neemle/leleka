@@ -41,64 +41,32 @@ impl Context<'_> {
 
         // Account the complete worst-case scratch/status requirement before
         // the first context push, module load, or allocation.
-        let total = self.allocated.get().checked_add(temporary_bytes).ok_or(Error::BudgetExceeded)?;
-        if total > self.budget {
-            return Err(Error::BudgetExceeded);
-        }
-
-        let scratch = self.allocate(shape.scratch_bytes)?;
-        let mut status = match self.allocate(4) {
-            Ok(status) => status,
-            Err(error) => {
-                if self.poisoned.get() {
-                    std::mem::forget(scratch);
-                    return Err(error);
-                }
-                return combine(Err(error), scratch.release());
-            }
-        };
-
-        let operation = (|| {
-            status.copy_from(&[0; 4])?;
-            let kernels = {
-                let guard = self.enter()?;
-                let kernels = match self.q5_kernels() {
-                    Ok(kernels) => kernels,
-                    Err(error) => return combine(Err(error), guard.finish()),
-                };
-                combine(Ok(kernels), guard.finish())?
-            };
-
-            let mut quant_arguments = ffi::Q8QuantizeArguments::new(
-                handles[1],
-                scratch.handle.ok_or(Error::ContextPoisoned)?,
-                status.handle.ok_or(Error::ContextPoisoned)?,
-                shape.columns,
-            );
-            let quant_guard = self.enter()?;
-            let quantize = self.driver.api.launch_q8_quantize(kernels.quantize, shape.quant_grid, &mut quant_arguments);
-            self.complete_launch(quantize, quant_arguments, quant_guard)?;
-
-            let mut native_status = [0u8; 4];
-            status.copy_to(&mut native_status)?;
-            if u32::from_le_bytes(native_status) != 0 {
-                return Err(Error::InvalidQ8Activation);
-            }
-
-            let mut project_arguments = ffi::Q5ProjectionArguments::new(
-                handles[0],
-                scratch.handle.ok_or(Error::ContextPoisoned)?,
-                handles[2],
-                shape.rows,
-                shape.columns,
-            );
-            let project_guard = self.enter()?;
-            let project =
-                self.driver.api.launch_q5_projection(kernels.project, shape.projection_grid, &mut project_arguments);
-            self.complete_launch(project, project_arguments, project_guard)
-        })();
-
+        let (scratch, mut status) = self.quantized_temporaries(temporary_bytes, shape.scratch_bytes)?;
+        let operation = self.q5_k_operation(&shape, handles, &scratch, &mut status);
         self.release_quantized_temporaries(operation, scratch, status)
+    }
+
+    fn q5_k_operation(
+        &self,
+        shape: &Q5KShape,
+        handles: [ffi::BufferHandle; 3],
+        scratch: &DeviceBuffer<'_>,
+        status: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        status.copy_from(&[0; 4])?;
+        let kernels = self.kernels_under_guard(|| self.q5_kernels())?;
+        self.run_q8_quantize(kernels.quantize, shape.quant_grid, (handles[1], shape.columns), (scratch, status))?;
+        let mut project_arguments = ffi::Q5ProjectionArguments::new(
+            handles[0],
+            scratch.handle.ok_or(Error::ContextPoisoned)?,
+            handles[2],
+            shape.rows,
+            shape.columns,
+        );
+        let project_guard = self.enter()?;
+        let project =
+            self.driver.api.launch_q5_projection(kernels.project, shape.projection_grid, &mut project_arguments);
+        self.complete_launch(project, project_arguments, project_guard)
     }
 
     /// Project one resident F32 activation through row-major Q6_K weights.
@@ -113,13 +81,44 @@ impl Context<'_> {
         let (shape, handles, temporary_bytes) = self.q6_k_admission(weights, activation, output, dimensions)?;
 
         // Charge the complete scratch/status requirement before native mutation.
-        let total = self.allocated.get().checked_add(temporary_bytes).ok_or(Error::BudgetExceeded)?;
-        if total > self.budget {
-            return Err(Error::BudgetExceeded);
-        }
+        let (scratch, mut status) = self.quantized_temporaries(temporary_bytes, shape.scratch_bytes)?;
+        let operation = self.q6_k_operation(&shape, handles, &scratch, &mut status);
+        self.release_quantized_temporaries(operation, scratch, status)
+    }
 
-        let scratch = self.allocate(shape.scratch_bytes)?;
-        let mut status = match self.allocate(4) {
+    fn q6_k_operation(
+        &self,
+        shape: &Q6KShape,
+        handles: [ffi::BufferHandle; 3],
+        scratch: &DeviceBuffer<'_>,
+        status: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        status.copy_from(&[0; 4])?;
+        let kernels = self.kernels_under_guard(|| self.q6_kernels())?;
+        self.run_q8_quantize(kernels.quantize, shape.quant_grid, (handles[1], shape.columns), (scratch, status))?;
+        let mut project_arguments = ffi::Q6ProjectionArguments::new(
+            handles[0],
+            scratch.handle.ok_or(Error::ContextPoisoned)?,
+            handles[2],
+            shape.rows,
+            shape.columns,
+        );
+        let project_guard = self.enter()?;
+        let project =
+            self.driver.api.launch_q6_projection(kernels.project, shape.projection_grid, &mut project_arguments);
+        self.complete_launch(project, project_arguments, project_guard)
+    }
+
+    /// Charge the complete scratch/status requirement, then allocate both. A failed status
+    /// allocation gives the scratch back (or retains it when the context is poisoned).
+    pub(super) fn quantized_temporaries(
+        &self,
+        temporary_bytes: usize,
+        scratch_bytes: usize,
+    ) -> Result<(DeviceBuffer<'_>, DeviceBuffer<'_>)> {
+        self.check_temporary_budget(temporary_bytes)?;
+        let scratch = self.allocate(scratch_bytes)?;
+        let status = match self.allocate(4) {
             Ok(status) => status,
             Err(error) => {
                 if self.poisoned.get() {
@@ -129,48 +128,33 @@ impl Context<'_> {
                 return combine(Err(error), scratch.release());
             }
         };
+        Ok((scratch, status))
+    }
 
-        let operation = (|| {
-            status.copy_from(&[0; 4])?;
-            let kernels = {
-                let guard = self.enter()?;
-                let kernels = match self.q6_kernels() {
-                    Ok(kernels) => kernels,
-                    Err(error) => return combine(Err(error), guard.finish()),
-                };
-                combine(Ok(kernels), guard.finish())?
-            };
+    /// Quantize the F32 activation `source` into `scratch` with the native Q8_1 kernel and require status 0.
+    pub(super) fn run_q8_quantize(
+        &self,
+        quantize: ffi::FunctionHandle,
+        grid: u32,
+        (source, columns): (ffi::BufferHandle, u32),
+        (scratch, status): (&DeviceBuffer<'_>, &DeviceBuffer<'_>),
+    ) -> Result<()> {
+        let mut quant_arguments = ffi::Q8QuantizeArguments::new(
+            source,
+            scratch.handle.ok_or(Error::ContextPoisoned)?,
+            status.handle.ok_or(Error::ContextPoisoned)?,
+            columns,
+        );
+        let quant_guard = self.enter()?;
+        let quantize = self.driver.api.launch_q8_quantize(quantize, grid, &mut quant_arguments);
+        self.complete_launch(quantize, quant_arguments, quant_guard)?;
 
-            let mut quant_arguments = ffi::Q8QuantizeArguments::new(
-                handles[1],
-                scratch.handle.ok_or(Error::ContextPoisoned)?,
-                status.handle.ok_or(Error::ContextPoisoned)?,
-                shape.columns,
-            );
-            let quant_guard = self.enter()?;
-            let quantize = self.driver.api.launch_q8_quantize(kernels.quantize, shape.quant_grid, &mut quant_arguments);
-            self.complete_launch(quantize, quant_arguments, quant_guard)?;
-
-            let mut native_status = [0u8; 4];
-            status.copy_to(&mut native_status)?;
-            if u32::from_le_bytes(native_status) != 0 {
-                return Err(Error::InvalidQ8Activation);
-            }
-
-            let mut project_arguments = ffi::Q6ProjectionArguments::new(
-                handles[0],
-                scratch.handle.ok_or(Error::ContextPoisoned)?,
-                handles[2],
-                shape.rows,
-                shape.columns,
-            );
-            let project_guard = self.enter()?;
-            let project =
-                self.driver.api.launch_q6_projection(kernels.project, shape.projection_grid, &mut project_arguments);
-            self.complete_launch(project, project_arguments, project_guard)
-        })();
-
-        self.release_quantized_temporaries(operation, scratch, status)
+        let mut native_status = [0u8; 4];
+        status.copy_to(&mut native_status)?;
+        if u32::from_le_bytes(native_status) != 0 {
+            return Err(Error::InvalidQ8Activation);
+        }
+        Ok(())
     }
 
     /// Project one resident activation using a closed packed format/role.

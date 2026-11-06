@@ -142,7 +142,7 @@ impl GdnChunkStart {
         let owner = phase.journal_owner();
         let start = Self(Rc::new(GdnChunkAnchor {
             binding: txn.original_session().binding.clone(),
-            chunk: Rc::clone(&owner),
+            chunk: owner,
             prior: prior.clone(),
             layer,
             first: Position::new(txn.start_position(), crate::qwen_forward::contract::position_dimension())?,
@@ -150,6 +150,15 @@ impl GdnChunkStart {
             count: txn.len(),
         }));
         start.validate_binding(&txn.original_session().binding)?;
+        let rows = start.prompt_rows(txn, layer)?;
+        Ok((start, rows))
+    }
+    /// One row per prompt position, each keyed and validated against the Original prompt transaction.
+    fn prompt_rows(
+        &self,
+        txn: &super::super::original_prompt::OriginalPromptTxn<'_, '_>,
+        layer: LayerId,
+    ) -> Result<Vec<GdnChunkRow>> {
         let mut rows = Vec::new();
         rows.try_reserve_exact(txn.len()).map_err(|_| Error::InputAllocation)?;
         for index in 0..txn.len() {
@@ -157,16 +166,10 @@ impl GdnChunkStart {
             let key = txn.row_key(index)?;
             let identity =
                 key.validate(&txn.original_session().binding, &input, GrRole::Attention(layer.get()), true)?;
-            rows.push(GdnChunkRow {
-                start: start.clone(),
-                index,
-                identity,
-                proof: Rc::clone(&owner),
-                window: None,
-                key: Rc::new(()),
-            });
+            let proof = Rc::clone(&self.0.chunk);
+            rows.push(GdnChunkRow { start: self.clone(), index, identity, proof, window: None, key: Rc::new(()) });
         }
-        Ok((start, rows))
+        Ok(rows)
     }
 }
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

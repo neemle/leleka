@@ -40,6 +40,27 @@ impl<C: Clock> Generation<'_, '_, '_, C> {
     pub(super) fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Acquire) || self.shared.shutdown.load(Ordering::Acquire) || self.sink.is_closed()
     }
+    fn forward_failure(&self, failure: crate::qwen_forward::contract::Error, position: Position) -> BackendError {
+        // Fixed enums and numeric position only; no token/prompt/path
+        // diagnostics. A stderr failure cannot replace the real error.
+        use std::io::Write;
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "leleka-native phase=forward position={} error={failure:?}",
+            position.get()
+        );
+        // A failed full step never commits its session. Keep the retained
+        // owners for explicit unload, but withdraw serving readiness.
+        self.shared.ready.store(false, Ordering::Release);
+        match failure {
+            crate::qwen_forward::contract::Error::InputAllocation => exhausted("native step allocation failed"),
+            crate::qwen_forward::contract::Error::Unsupported(_) => unsupported("native forward operator unavailable"),
+            crate::qwen_forward::contract::Error::NonFinite => {
+                error(ErrorCode::Internal, "native forward produced invalid values")
+            }
+            _ => unavailable("native forward failed"),
+        }
+    }
     pub(super) fn step(&mut self, token: u32, position: usize) -> Result<u32, GenerationFailure> {
         if self.cancelled() {
             return Err(GenerationFailure::Cancelled);
@@ -58,29 +79,7 @@ impl<C: Clock> Generation<'_, '_, '_, C> {
             self.moe_cache,
             self.dense_cache,
         );
-        let token = forwarded.map_err(|failure| {
-            // Fixed enums and numeric position only; no token/prompt/path
-            // diagnostics. A stderr failure cannot replace the real error.
-            use std::io::Write;
-            let _ = writeln!(
-                std::io::stderr().lock(),
-                "leleka-native phase=forward position={} error={failure:?}",
-                position.get()
-            );
-            // A failed full step never commits its session. Keep the retained
-            // owners for explicit unload, but withdraw serving readiness.
-            self.shared.ready.store(false, Ordering::Release);
-            match failure {
-                crate::qwen_forward::contract::Error::InputAllocation => exhausted("native step allocation failed"),
-                crate::qwen_forward::contract::Error::Unsupported(_) => {
-                    unsupported("native forward operator unavailable")
-                }
-                crate::qwen_forward::contract::Error::NonFinite => {
-                    error(ErrorCode::Internal, "native forward produced invalid values")
-                }
-                _ => unavailable("native forward failed"),
-            }
-        })?;
+        let token = forwarded.map_err(|failure| self.forward_failure(failure, position))?;
         if self.cancelled() {
             return Err(GenerationFailure::Cancelled);
         }
@@ -131,14 +130,8 @@ impl<C: Clock> Generation<'_, '_, '_, C> {
         }
         self.execution.prefill_tile_cap()
     }
-    pub(super) fn prefill_chunk(
-        &mut self,
-        tokens: &[u32],
-        position: usize,
-        known_next: Option<u32>,
-        draft: &mut MtpDecoder,
-        started: Instant,
-    ) -> Result<Option<TargetStepProduct>, GenerationFailure> {
+    /// The checks every prefill tile passes before any token is typed.
+    fn check_prefill_tile(&self, tokens: &[u32], started: Instant) -> Result<(), GenerationFailure> {
         if self.cancelled() {
             return Err(GenerationFailure::Cancelled);
         }
@@ -148,7 +141,14 @@ impl<C: Clock> Generation<'_, '_, '_, C> {
         if tokens.is_empty() || tokens.len() > self.prefill_tile_cap() {
             return Err(invalid("invalid prefill tile").into());
         }
-        let vocabulary = Dimension::new(248320).map_err(|e| self.mtp_error(e))?;
+        Ok(())
+    }
+    fn typed_tile(
+        &self,
+        tokens: &[u32],
+        position: usize,
+        vocabulary: Dimension,
+    ) -> Result<Vec<TokenId>, GenerationFailure> {
         let mut typed = Vec::new();
         typed.try_reserve_exact(tokens.len()).map_err(|_| exhausted("prefill tile allocation failed"))?;
         for (offset, &token) in tokens.iter().enumerate() {
@@ -156,34 +156,20 @@ impl<C: Clock> Generation<'_, '_, '_, C> {
             let _ = native_position(self.binding.input_constants(), self.context_tokens, actual)?;
             typed.push(TokenId::new(u64::from(token), vocabulary).map_err(|e| self.mtp_error(e))?);
         }
-        let next = known_next
-            .map(|token| TokenId::new(u64::from(token), vocabulary))
-            .transpose()
-            .map_err(|e| self.mtp_error(e))?;
-        let cancel = self.cancel;
-        let shared = self.shared;
-        let sink = self.sink;
-        let clock = &self.clock;
-        let stopped = || {
-            cancel.load(Ordering::Acquire)
-                || shared.shutdown.load(Ordering::Acquire)
-                || sink.is_closed()
-                || clock.since(started) > GENERATION_TIMEOUT
-        };
-        // This is an incremental transaction cap, not an unbounded host pool.
-        // Verified model and already committed KV/cache owners stay outside it.
-        let forward = match self.execution {
-            EvaluationExecution::Native => QwenForward::prefill_chunk_cached_joint,
-            EvaluationExecution::ExperimentalWindowed256RetainedGr => {
-                QwenForward::prefill_chunk_windowed256_retained_gr_joint
-            }
-            EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr => {
-                QwenForward::prefill_chunk_native_integer_iq3_windowed256_retained_gr_joint
-            }
-            EvaluationExecution::ExperimentalResidentMmq
-            | EvaluationExecution::ExperimentalNativeResidentMmq
-            | EvaluationExecution::ExperimentalNativeIntegerIq3Mmq => QwenForward::prefill_chunk_mmq_joint,
-        };
+        Ok(typed)
+    }
+    pub(super) fn prefill_chunk(
+        &mut self,
+        tokens: &[u32],
+        position: usize,
+        known_next: Option<u32>,
+        draft: &mut MtpDecoder,
+        started: Instant,
+    ) -> Result<Option<TargetStepProduct>, GenerationFailure> {
+        self.check_prefill_tile(tokens, started)?;
+        let (typed, next) = self.typed_tile_and_next(tokens, position, known_next)?;
+        let stopped = stop_check(self.cancel, self.shared, self.sink, &self.clock, started);
+        let forward = prefill_forward(self.execution);
         let host_remaining = draft.prefill_host_remaining(512 * 1024 * 1024).map_err(|e| self.mtp_error(e))?;
         let result = forward(
             self.binding,
@@ -198,6 +184,29 @@ impl<C: Clock> Generation<'_, '_, '_, C> {
             host_remaining,
             stopped,
         );
+        self.finish_prefill(result, started, stopped)
+    }
+    fn typed_tile_and_next(
+        &self,
+        tokens: &[u32],
+        position: usize,
+        known_next: Option<u32>,
+    ) -> Result<(Vec<TokenId>, Option<TokenId>), GenerationFailure> {
+        let vocabulary = Dimension::new(248320).map_err(|e| self.mtp_error(e))?;
+        let typed = self.typed_tile(tokens, position, vocabulary)?;
+        let next = known_next
+            .map(|token| TokenId::new(u64::from(token), vocabulary))
+            .transpose()
+            .map_err(|e| self.mtp_error(e))?;
+        Ok((typed, next))
+    }
+    /// A stop that interrupted the executor is a cancellation or the deadline, not an unsupported operator.
+    fn finish_prefill(
+        &self,
+        result: crate::qwen_forward::contract::Result<Option<TargetStepProduct>>,
+        started: Instant,
+        stopped: impl Fn() -> bool,
+    ) -> Result<Option<TargetStepProduct>, GenerationFailure> {
         let product = match result {
             Err(crate::qwen_forward::contract::Error::Unsupported(crate::qwen_forward::contract::Stage::Executor))
                 if stopped() =>
@@ -218,6 +227,127 @@ impl<C: Clock> Generation<'_, '_, '_, C> {
         emit_event(self.sink, &|| self.cancelled(), &self.clock, event)
     }
 }
+/// Whether the request was cancelled, the service is shutting down, the client left or the deadline passed.
+fn stop_requested<C: Clock>(
+    cancel: &AtomicBool,
+    shared: &Shared,
+    sink: &GenerationSink,
+    clock: &C,
+    started: Instant,
+) -> bool {
+    cancel.load(Ordering::Acquire)
+        || shared.shutdown.load(Ordering::Acquire)
+        || sink.is_closed()
+        || clock.since(started) > GENERATION_TIMEOUT
+}
+
+/// The stop predicate handed to the executor, which polls it between launches.
+fn stop_check<'a, C: Clock>(
+    cancel: &'a AtomicBool,
+    shared: &'a Shared,
+    sink: &'a GenerationSink,
+    clock: &'a C,
+    started: Instant,
+) -> impl Fn() -> bool + Copy + 'a {
+    move || stop_requested(cancel, shared, sink, clock, started)
+}
+
+type PrefillForward<F> = for<'d> fn(
+    &ModelBinding,
+    &[TokenId],
+    Option<TokenId>,
+    &mut QwenSession<'d>,
+    &mut MtpDecoder,
+    &OutputStage<'_, '_>,
+    Option<&mut KarPleCache<'_>>,
+    &mut MoeWeightCache<'d>,
+    &DenseWeightCache<'_>,
+    usize,
+    F,
+) -> crate::qwen_forward::contract::Result<Option<TargetStepProduct>>;
+
+/// The joint prefill-chunk entry point of the selected execution. This is an incremental transaction cap, not an
+/// unbounded host pool: verified model and already committed KV/cache owners stay outside it.
+fn prefill_forward<F: FnMut() -> bool>(execution: EvaluationExecution) -> PrefillForward<F> {
+    match execution {
+        EvaluationExecution::Native => QwenForward::prefill_chunk_cached_joint,
+        EvaluationExecution::ExperimentalWindowed256RetainedGr => {
+            QwenForward::prefill_chunk_windowed256_retained_gr_joint
+        }
+        EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr => {
+            QwenForward::prefill_chunk_native_integer_iq3_windowed256_retained_gr_joint
+        }
+        EvaluationExecution::ExperimentalResidentMmq
+        | EvaluationExecution::ExperimentalNativeResidentMmq
+        | EvaluationExecution::ExperimentalNativeIntegerIq3Mmq => QwenForward::prefill_chunk_mmq_joint,
+    }
+}
+
+/// The per-token prompt loop of the single-token path; returns the token predicted after the prompt.
+fn read_prompt_tokens<C: Clock>(
+    run: &mut Generation<'_, '_, '_, C>,
+    prompt: &[u32],
+    start: Instant,
+) -> Result<u32, GenerationFailure> {
+    let mut next = 0;
+    for (position, &token) in prompt.iter().enumerate() {
+        if run.clock.since(start) > GENERATION_TIMEOUT {
+            return Err(unavailable("generation deadline exceeded").into());
+        }
+        next = run.step(token, position)?;
+    }
+    Ok(next)
+}
+
+/// The decode loop's state: the pending UTF-8 bytes, the emitted token count and the token to emit next.
+struct Decoding {
+    utf8: Utf8Pending,
+    count: u64,
+    next: u32,
+}
+
+/// The end-of-sequence token: flush the pending bytes and publish the usage.
+fn finish_at_eos<C: Clock>(
+    run: &mut Generation<'_, '_, '_, C>,
+    state: &mut Decoding,
+    prompt_len: usize,
+) -> Result<Usage, GenerationFailure> {
+    state.utf8.finish()?;
+    let usage = Usage { input_tokens: prompt_len as u64, output_tokens: state.count + 1, reused_input_tokens: 0 };
+    run.emit(GenerationEvent::Usage(usage.clone()))?;
+    run.observe(|r| r.decoded());
+    Ok(usage)
+}
+
+/// One decode iteration; `Some(usage)` when the end-of-sequence token finished the request.
+fn decode_one<C: Clock>(
+    run: &mut Generation<'_, '_, '_, C>,
+    state: &mut Decoding,
+    (prompt_len, index, max): (usize, u32, u32),
+    start: Instant,
+) -> Result<Option<Usage>, GenerationFailure> {
+    if run.clock.since(start) > GENERATION_TIMEOUT {
+        return Err(unavailable("generation deadline exceeded").into());
+    }
+    if run.cancelled() {
+        return Err(GenerationFailure::Cancelled);
+    }
+    let next = state.next;
+    run.observe(|r| r.token(next));
+    if next == run.eos {
+        return finish_at_eos(run, state, prompt_len).map(Some);
+    }
+    let bytes = run.tokenizer.decode_bytes(&[next]).map_err(|_| unavailable("native token decoding failed"))?;
+    if let Some(text) = state.utf8.push(&bytes)? {
+        run.emit(GenerationEvent::TextDelta { text })?;
+    }
+    state.count += 1;
+    if index + 1 < max {
+        state.next = run.step(next, prompt_len + index as usize)?;
+    }
+    Ok(None)
+}
+
 pub(super) fn generate<C: Clock>(
     mut run: Generation<'_, '_, '_, C>,
     prompt: &[u32],
@@ -227,42 +357,16 @@ pub(super) fn generate<C: Clock>(
         return generate_mtp(run, prompt, max);
     }
     let start = run.clock.now();
-    let mut next = 0;
-    for (position, &token) in prompt.iter().enumerate() {
-        if run.clock.since(start) > GENERATION_TIMEOUT {
-            return Err(unavailable("generation deadline exceeded").into());
-        }
-        next = run.step(token, position)?;
-    }
+    let next = read_prompt_tokens(&mut run, prompt, start)?;
     run.observe(|r| r.prefilled());
-    let mut utf8 = Utf8Pending::default();
-    let mut count = 0;
+    let mut state = Decoding { utf8: Utf8Pending::default(), count: 0, next };
     for index in 0..max {
-        if run.clock.since(start) > GENERATION_TIMEOUT {
-            return Err(unavailable("generation deadline exceeded").into());
-        }
-        if run.cancelled() {
-            return Err(GenerationFailure::Cancelled);
-        }
-        run.observe(|r| r.token(next));
-        if next == run.eos {
-            utf8.finish()?;
-            let usage = Usage { input_tokens: prompt.len() as u64, output_tokens: count + 1, reused_input_tokens: 0 };
-            run.emit(GenerationEvent::Usage(usage.clone()))?;
-            run.observe(|r| r.decoded());
+        if let Some(usage) = decode_one(&mut run, &mut state, (prompt.len(), index, max), start)? {
             return Ok((FinishReason::Stop, usage));
         }
-        let bytes = run.tokenizer.decode_bytes(&[next]).map_err(|_| unavailable("native token decoding failed"))?;
-        if let Some(text) = utf8.push(&bytes)? {
-            run.emit(GenerationEvent::TextDelta { text })?;
-        }
-        count += 1;
-        if index + 1 < max {
-            next = run.step(next, prompt.len() + index as usize)?;
-        }
     }
-    utf8.finish_length(|text| run.emit(GenerationEvent::TextDelta { text }))?;
-    let usage = Usage { input_tokens: prompt.len() as u64, output_tokens: count, reused_input_tokens: 0 };
+    state.utf8.finish_length(|text| run.emit(GenerationEvent::TextDelta { text }))?;
+    let usage = Usage { input_tokens: prompt.len() as u64, output_tokens: state.count, reused_input_tokens: 0 };
     run.emit(GenerationEvent::Usage(usage.clone()))?;
     run.observe(|r| r.decoded());
     Ok((FinishReason::Length, usage))

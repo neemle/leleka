@@ -28,6 +28,23 @@ impl Arguments {
         Ok(Self { values: values.into_boxed_slice(), pointers })
     }
 }
+impl Arguments {
+    /// Rebuilds the pointer table over the boxed, never-resized argument storage.
+    #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+    fn fill_pointers(&mut self) {
+        self.pointers.clear();
+        for v in &mut self.values {
+            self.pointers.push(match v {
+                Arg::U64(x) => (x as *mut u64).cast(),
+                Arg::I32(x) => (x as *mut i32).cast(),
+                Arg::I64(x) => (x as *mut i64).cast(),
+                Arg::F32(x) => (x as *mut f32).cast(),
+                Arg::Words3(x) => x.as_mut_ptr().cast(),
+                Arg::GrMulti(x) => x.as_mut_ptr().cast(),
+            });
+        }
+    }
+}
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod enabled {
     use super::*;
@@ -78,6 +95,73 @@ mod enabled {
             unsafe { std::mem::transmute::<*mut c_void, $t>(p) }
         }};
     }
+    fn open_library() -> Result<Library> {
+        // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop)
+        // and null-checked next.
+        let l = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
+        if l.0.is_null() {
+            return Err(Error::LibraryUnavailable);
+        }
+        Ok(l)
+    }
+    /// Launch geometry as the caller supplied it; `validate` admits only the fixed shapes of the sealed kernels.
+    #[derive(Clone, Copy)]
+    struct Geometry {
+        grid: [u32; 3],
+        block: [u32; 3],
+        shared: u32,
+        stream: usize,
+    }
+    impl Geometry {
+        fn validate(&self) -> Result<()> {
+            if self.grid.contains(&0) || !block_ok(self.block) || !shared_ok(self.shared) || self.stream == 0 {
+                return Err(Error::InvalidQwenShape);
+            }
+            Ok(())
+        }
+    }
+    fn block_ok(block: [u32; 3]) -> bool {
+        matches!(block, [64, 1, 1] | [128, 1, 1] | [256, 1, 1] | [1024, 1, 1] | [32, 4, 1] | [32, 8, 1] | [32, 1, 1])
+    }
+    fn shared_ok(shared: u32) -> bool {
+        shared == 0 || (1..=8).any(|t| shared as usize == t * 10240 || shared as usize == t * 5120)
+    }
+    /// The device geometry checks of `Module::load`, run before any module is loaded.
+    fn probe_device(dev: Device, attr: Attr) -> Result<()> {
+        let mut device = 0;
+        // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
+        // `Context::enter` (module load / geometry probes are never called without it).
+        check("cuCtxGetDevice", unsafe { dev(&mut device) })?;
+        let mut major = 0;
+        let mut shared = 0;
+        // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
+        // `Context::enter` (module load / geometry probes are never called without it).
+        check("cuDeviceGetAttribute", unsafe { attr(&mut major, 75, device) })?;
+        // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
+        // `Context::enter` (module load / geometry probes are never called without it).
+        check("cuDeviceGetAttribute", unsafe { attr(&mut shared, 8, device) })?;
+        if !crate::arch_ptx::cc_major_ok(major) || shared < 45584 {
+            return Err(Error::UnsupportedQwenOperation);
+        }
+        Ok(())
+    }
+    /// (shared opt-in, major, minor, shared per block) of the current device.
+    fn gr_attributes(device: Device, attr: Attr) -> Result<(i32, i32, i32, i32)> {
+        // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
+        // `Context::enter` (module load / geometry probes are never called without it).
+        let mut d = 0;
+        check("cuCtxGetDevice", unsafe { device(&mut d) })?;
+        let mut optin = 0;
+        let mut major = 0;
+        let mut minor = 0;
+        let mut per_block = 0;
+        for (value, key) in [(&mut optin, 97), (&mut major, 75), (&mut minor, 76), (&mut per_block, 8)] {
+            // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs
+            // inside `Context::enter` (module load / geometry probes are never called without it).
+            check("cuDeviceGetAttribute(GR)", unsafe { attr(value, key, d) })?;
+        }
+        Ok((optin, major, minor, per_block))
+    }
     pub(crate) struct Module {
         library: Option<Library>,
         module: Option<usize>,
@@ -93,30 +177,12 @@ mod enabled {
             if ptx.windows(8).any(|w| w == b"UNSEALED") || ptx.last() != Some(&0) {
                 return Err(Error::UnsupportedQwenOperation);
             }
-            // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and null-checked next.
-            let l = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
-            if l.0.is_null() {
-                return Err(Error::LibraryUnavailable);
-            }
+            let l = open_library()?;
             let load = sym!(l, c"cuModuleLoadData", Load);
             let get = sym!(l, c"cuModuleGetFunction", Function);
             let dev = sym!(l, c"cuCtxGetDevice", Device);
             let attr = sym!(l, c"cuDeviceGetAttribute", Attr);
-            let mut device = 0;
-            // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
-            // `Context::enter` (module load / geometry probes are never called without it).
-            check("cuCtxGetDevice", unsafe { dev(&mut device) })?;
-            let mut major = 0;
-            let mut shared = 0;
-            // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
-            // `Context::enter` (module load / geometry probes are never called without it).
-            check("cuDeviceGetAttribute", unsafe { attr(&mut major, 75, device) })?;
-            // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
-            // `Context::enter` (module load / geometry probes are never called without it).
-            check("cuDeviceGetAttribute", unsafe { attr(&mut shared, 8, device) })?;
-            if !crate::arch_ptx::cc_major_ok(major) || shared < 45584 {
-                return Err(Error::UnsupportedQwenOperation);
-            }
+            probe_device(dev, attr)?;
             let mut owner = Self {
                 launch: sym!(l, c"cuLaunchKernel", Launch),
                 unload: sym!(l, c"cuModuleUnload", Unload),
@@ -128,31 +194,42 @@ mod enabled {
                 functions: Vec::new(),
             };
             owner.functions.try_reserve_exact(entries.len()).map_err(|_| Error::HostAllocation)?;
-            let result = (|| {
-                let mut m = std::ptr::null_mut();
-                // SAFETY: arch_ptx::image yields the 'static, NUL-terminated PTX (NUL checked at entry; sm86 companions come from
-                // sealed_ptx::pinned which re-checks it); `m` is a valid out-pointer and the driver is done with the image on return.
-                check("cuModuleLoadData", unsafe { load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
-                if m.is_null() {
-                    return Err(Error::InvalidDriverValue("cuModuleLoadData"));
-                }
-                owner.module = Some(m as usize);
-                for n in entries {
-                    let mut f = std::ptr::null_mut();
-                    // SAFETY: the module handle was loaded just above and is still owned by `owner`; the entry name is a 'static
-                    // NUL-terminated literal; the function out-pointer is valid.
-                    check("cuModuleGetFunction", unsafe { get(&mut f, m, n.as_ptr()) })?;
-                    if f.is_null() {
-                        return Err(Error::InvalidDriverValue("cuModuleGetFunction"));
-                    }
-                    owner.functions.push(f as usize);
-                }
-                Ok(())
-            })();
-            if let Err(e) = result {
+            if let Err(e) = owner.load_functions(load, get, ptx, entries) {
                 return combine(Err(e), owner.close());
             }
             Ok(owner)
+        }
+        fn load_functions(
+            &mut self,
+            load: Load,
+            get: Function,
+            ptx: &'static [u8],
+            entries: &'static [&'static CStr],
+        ) -> Result<()> {
+            let mut m = std::ptr::null_mut();
+            // SAFETY: arch_ptx::image yields the 'static, NUL-terminated PTX (NUL checked at entry; sm86 companions
+            // come from sealed_ptx::pinned which re-checks it); `m` is a valid out-pointer and the driver is done
+            // with the image on return.
+            check("cuModuleLoadData", unsafe { load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast()) })?;
+            if m.is_null() {
+                return Err(Error::InvalidDriverValue("cuModuleLoadData"));
+            }
+            self.module = Some(m as usize);
+            for n in entries {
+                self.push_function(get, m, n)?;
+            }
+            Ok(())
+        }
+        fn push_function(&mut self, get: Function, m: *mut c_void, n: &CStr) -> Result<()> {
+            let mut f = std::ptr::null_mut();
+            // SAFETY: the module handle was loaded just above and is still owned by `self`; the entry name is a
+            // 'static NUL-terminated literal; the function out-pointer is valid.
+            check("cuModuleGetFunction", unsafe { get(&mut f, m, n.as_ptr()) })?;
+            if f.is_null() {
+                return Err(Error::InvalidDriverValue("cuModuleGetFunction"));
+            }
+            self.functions.push(f as usize);
+            Ok(())
         }
         // Literal down_chunk geometry: sm75 uses1280, others2560; preVolta
         // uses actual per-block shared capacity rather than opt-in promise.
@@ -160,33 +237,25 @@ mod enabled {
             let l = self.library.as_ref().ok_or(Error::ContextPoisoned)?;
             let device = sym!(l, c"cuCtxGetDevice", Device);
             let attr = sym!(l, c"cuDeviceGetAttribute", Attr);
-            // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
-            // `Context::enter` (module load / geometry probes are never called without it).
-            let mut d = 0;
-            check("cuCtxGetDevice", unsafe { device(&mut d) })?;
-            let mut optin = 0;
-            let mut major = 0;
-            let mut minor = 0;
-            let mut per_block = 0;
-            for (value, key) in [(&mut optin, 97), (&mut major, 75), (&mut minor, 76), (&mut per_block, 8)] {
-                // SAFETY: valid out-pointers to live locals; the owning context is current because the caller runs inside
-                // `Context::enter` (module load / geometry probes are never called without it).
-                check("cuDeviceGetAttribute(GR)", unsafe { attr(value, key, d) })?;
-            }
+            let (optin, major, minor, per_block) = gr_attributes(device, attr)?;
             let tile = if major * 10 + minor == 75 { 1280 } else { 2560 };
             let usable = if major >= 7 && optin > 0 { optin } else { per_block };
             if usable <= 0 {
                 return Err(Error::InvalidDriverValue("Original GR shared geometry"));
             }
-            // Original sets both down-kernel attributes once, before launches.
+            self.set_down_attributes(tile, optin)?;
+            Ok((usable as usize, tile))
+        }
+        // Original sets both down-kernel attributes once, before launches.
+        fn set_down_attributes(&self, tile: usize, optin: i32) -> Result<()> {
             for (index, want) in [(if tile == 1280 { 4 } else { 5 }, 8 * tile * 4), (2, 2 * 8 * 1280 * 4)] {
                 let want = if optin > 0 { want.min(optin as usize) } else { want };
                 let function = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
-                // SAFETY: the function handle belongs to this live module and the context is current (caller holds `Context::enter`);
-                // attribute id and value are plain integers.
+                // SAFETY: the function handle belongs to this live module and the context is current (caller holds
+                // `Context::enter`); attribute id and value are plain integers.
                 check("cuFuncSetAttribute", unsafe { (self.attr)(function as *mut c_void, 8, want as i32) })?;
             }
-            Ok((usable as usize, tile))
+            Ok(())
         }
         pub(crate) fn launch(
             &self,
@@ -197,33 +266,20 @@ mod enabled {
             stream: usize,
             args: &mut Arguments,
         ) -> Result<()> {
-            if grid.contains(&0)
-                || !matches!(
-                    block,
-                    [64, 1, 1] | [128, 1, 1] | [256, 1, 1] | [1024, 1, 1] | [32, 4, 1] | [32, 8, 1] | [32, 1, 1]
-                )
-                || !(shared == 0 || (1..=8).any(|t| shared as usize == t * 10240 || shared as usize == t * 5120))
-                || stream == 0
-            {
-                return Err(Error::InvalidQwenShape);
-            }
+            let geometry = Geometry { grid, block, shared, stream };
+            geometry.validate()?;
             let f = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
-            args.pointers.clear();
-            for v in &mut args.values {
-                args.pointers.push(match v {
-                    Arg::U64(x) => (x as *mut u64).cast(),
-                    Arg::I32(x) => (x as *mut i32).cast(),
-                    Arg::I64(x) => (x as *mut i64).cast(),
-                    Arg::F32(x) => (x as *mut f32).cast(),
-                    Arg::Words3(x) => x.as_mut_ptr().cast(),
-                    Arg::GrMulti(x) => x.as_mut_ptr().cast(),
-                });
-            }
-            // SAFETY: the function belongs to the module this owner still holds (unloaded only by close_inner/Drop); `stream` is a
-            // handle of a live stream owner that is synchronized before it is destroyed; every pointer in `pointers` was rebuilt
-            // just above to point into the boxed, never-resized argument storage with the size/type the kernel's .param declares;
-            // the driver copies the parameter bytes during this call (also under stream capture), so the storage need not
-            // outlive it. Argument/PTX parameter agreement is a producer contract checked by the GPU parity tests, not here.
+            args.fill_pointers();
+            self.submit(f, &geometry, args)
+        }
+        fn submit(&self, f: usize, geometry: &Geometry, args: &mut Arguments) -> Result<()> {
+            let Geometry { grid, block, shared, stream } = *geometry;
+            // SAFETY: the function belongs to the module this owner still holds (unloaded only by close_inner/Drop);
+            // `stream` is a handle of a live stream owner that is synchronized before it is destroyed; every pointer
+            // in `pointers` was rebuilt just above to point into the boxed, never-resized argument storage with the
+            // size/type the kernel's .param declares; the driver copies the parameter bytes during this call (also
+            // under stream capture), so the storage need not outlive it. Argument/PTX parameter agreement is a
+            // producer contract checked by the GPU parity tests, not here.
             check("cuLaunchKernel", unsafe {
                 (self.launch)(
                     f as *mut c_void,

@@ -124,13 +124,7 @@ fn a_restored_conversations_retained_kv_never_serves_another_conversation() {
     let b1 = chat(2, 18, &[14]);
     let rb = w.request(&b1, &[], true, &gen_tokens(2, 6), None, 8).unwrap();
     assert_eq!(w.mgr.cache().retained_bytes(), 0, "nothing was restored yet");
-    // back to A: restored, its K/V is kept so the next park of A copies only what changed
-    let mut a2 = ra.consumed.clone();
-    a2.extend([TURN, 1, 2, 3, 4]);
-    let r = w.request(&a2, &[], true, &gen_tokens(3, 4), None, 8).unwrap();
-    assert!(r.start.restored.is_some());
-    assert!(w.mgr.cache().retained_bytes() > 0, "the restore retained A's K/V");
-    w.mgr.take_events();
+    let r = restore_a_keeping_its_kv(&mut w, &ra);
     // a third conversation takes the session from A (resume 0): A is parked, and the retained image is consumed by A's
     // own park only
     let c1 = chat(3, 16, &[12]);
@@ -144,11 +138,26 @@ fn a_restored_conversations_retained_kv_never_serves_another_conversation() {
     // every conversation comes back with exactly its own cells (the harness asserts the device state after each
     // begin_request)
     for (conv, tag) in [(r.consumed.clone(), 5), (rb.consumed.clone(), 6), (rc.consumed.clone(), 7)] {
-        let mut next = conv.clone();
-        next.extend([TURN, tag, tag, tag]);
-        let back = w.request(&next, &[], true, &gen_tokens(tag, 3), None, 8).unwrap();
-        assert_eq!(back.start.restored.map(|(tokens, _)| tokens).unwrap_or(back.start.resume), conv.len(), "tag {tag}");
+        assert_comes_back_with_its_own_cells(&mut w, &conv, tag);
     }
+}
+
+/// Back to A: restored, its K/V is kept so the next park of A copies only what changed.
+fn restore_a_keeping_its_kv(w: &mut World, ra: &Run) -> Run {
+    let mut a2 = ra.consumed.clone();
+    a2.extend([TURN, 1, 2, 3, 4]);
+    let r = w.request(&a2, &[], true, &gen_tokens(3, 4), None, 8).unwrap();
+    assert!(r.start.restored.is_some());
+    assert!(w.mgr.cache().retained_bytes() > 0, "the restore retained A's K/V");
+    w.mgr.take_events();
+    r
+}
+
+fn assert_comes_back_with_its_own_cells(w: &mut World, conv: &[i32], tag: i32) {
+    let mut next = conv.to_vec();
+    next.extend([TURN, tag, tag, tag]);
+    let back = w.request(&next, &[], true, &gen_tokens(tag, 3), None, 8).unwrap();
+    assert_eq!(back.start.restored.map(|(tokens, _)| tokens).unwrap_or(back.start.resume), conv.len(), "tag {tag}");
 }
 
 #[test]

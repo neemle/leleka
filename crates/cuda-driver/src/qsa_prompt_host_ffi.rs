@@ -39,6 +39,14 @@ mod enabled {
             unsafe { std::mem::transmute::<*mut c_void, $t>(p) }
         }};
     }
+    fn open_library() -> Result<Library> {
+        // SAFETY: fixed library name and flags; the returned handle (checked non-null next) is owned by `Library`.
+        let library = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
+        if library.0.is_null() {
+            return Err(Error::LibraryUnavailable);
+        }
+        Ok(library)
+    }
     pub(crate) struct MappedAllocation {
         library: Option<Library>,
         host: Option<usize>,
@@ -48,11 +56,7 @@ mod enabled {
     }
     impl MappedAllocation {
         pub(crate) fn new() -> Result<Self> {
-            // SAFETY: fixed library name and flags; the returned handle (checked non-null next) is owned by `Library`.
-            let library = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
-            if library.0.is_null() {
-                return Err(Error::LibraryUnavailable);
-            }
+            let library = open_library()?;
             let alloc = sym!(library, c"cuMemHostAlloc", Alloc);
             let address = sym!(library, c"cuMemHostGetDevicePointer_v2", Address);
             let free = sym!(library, c"cuMemFreeHost", Free);
@@ -64,7 +68,11 @@ mod enabled {
             if ptr.is_null() {
                 return Err(Error::InvalidDriverValue("cuMemHostAlloc"));
             }
-            let mut owner = Self { library: Some(library), host: Some(ptr as usize), alias: 0, bytes, free };
+            let owner = Self { library: Some(library), host: Some(ptr as usize), alias: 0, bytes, free };
+            Self::map_and_zero(owner, address, ptr)
+        }
+        /// Maps the allocation to its device alias (page-aligned both ways) and zeroes it; any failure closes it.
+        fn map_and_zero(mut owner: Self, address: Address, ptr: *mut c_void) -> Result<Self> {
             // SAFETY: `ptr` is the base of the live cuMemHostAlloc allocation above (DEVICEMAP), valid out pointer.
             let op = check("cuMemHostGetDevicePointer_v2", unsafe { address(&mut owner.alias, ptr, 0) });
             if let Err(primary) = op {
@@ -78,7 +86,7 @@ mod enabled {
             // SAFETY: `ptr` is the base of the live `bytes`-long host allocation, no other reference to it exists yet and
             // no GPU work has been enqueued; after this the whole allocation is initialized and never resized.
             unsafe {
-                std::ptr::write_bytes(ptr.cast::<u8>(), 0, bytes);
+                std::ptr::write_bytes(ptr.cast::<u8>(), 0, owner.bytes);
             }
             Ok(owner)
         }

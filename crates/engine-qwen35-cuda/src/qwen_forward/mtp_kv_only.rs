@@ -69,26 +69,7 @@ pub(in crate::qwen_forward) fn compare_kv_cell_on_loaded_input(
     cache: &MoeWeightCache<'_>,
 ) -> Result<usize> {
     let failed = Rc::new(Cell::new(false));
-    let result = (|| {
-        let read = super::super::mtp_gr::attention_read(binding, input, target, cache)?;
-        let reference = super::super::mtp_attention::MtpAttentionStage::run(
-            binding,
-            &read,
-            draft,
-            target,
-            cache,
-            Rc::clone(&failed),
-        )?;
-        let (expected_k, expected_v) = reference.pending_kv().ring_last(input.frame())?;
-        let read = super::super::mtp_gr::attention_read(binding, input, target, cache)?;
-        let (actual_k, actual_v) = super::super::mtp_attention::produce_kv_cell(binding, &read, target, cache)?;
-        target.finish_mtp_device()?;
-        input.frame().validate(binding, target)?;
-        if actual_k.as_ref() != expected_k || actual_v.as_ref() != expected_v {
-            return Err(Error::IdentityMismatch);
-        }
-        Ok(expected_k.len() + expected_v.len())
-    })();
+    let result = compare_kv_cell_inner(binding, target, draft, input, cache, &failed);
     if failed.get() {
         target.note_mtp_failure(&Error::CudaExecution);
     }
@@ -96,4 +77,26 @@ pub(in crate::qwen_forward) fn compare_kv_cell_on_loaded_input(
         target.note_mtp_failure(error);
     }
     result
+}
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn compare_kv_cell_inner(
+    binding: &ModelBinding,
+    target: &mut QwenSession<'_>,
+    draft: &MtpSession,
+    input: &MtpInput,
+    cache: &MoeWeightCache<'_>,
+    failed: &Rc<Cell<bool>>,
+) -> Result<usize> {
+    use super::super::{mtp_attention, mtp_gr};
+    let read = mtp_gr::attention_read(binding, input, target, cache)?;
+    let reference = mtp_attention::MtpAttentionStage::run(binding, &read, draft, target, cache, Rc::clone(failed))?;
+    let (expected_k, expected_v) = reference.pending_kv().ring_last(input.frame())?;
+    let read = mtp_gr::attention_read(binding, input, target, cache)?;
+    let (actual_k, actual_v) = mtp_attention::produce_kv_cell(binding, &read, target, cache)?;
+    target.finish_mtp_device()?;
+    input.frame().validate(binding, target)?;
+    if actual_k.as_ref() != expected_k || actual_v.as_ref() != expected_v {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(expected_k.len() + expected_v.len())
 }

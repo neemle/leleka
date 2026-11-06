@@ -25,6 +25,24 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         let blocks = self.bind(weights.0, weights.1, matrix, false)?;
         let scratch_handle = self.bind(Role::Scratch, scratch, half_bytes, true)?;
         self.bind(output.0, output.1, output_bytes, false)?;
+        self.push_dequant(format, (blocks, scratch_handle), (rows, depth))?;
+        let x = self.buffer_ref(activation)?;
+        self.commands.push(Command::Gemm {
+            gemm: self.gemm,
+            bf16: false,
+            x,
+            w: scratch,
+            y: output.1,
+            shape: GemmShape { tokens: t, rows, depth, ldy: rows, y_offset: 0, beta: 0.0 },
+        });
+        Ok(())
+    }
+    fn push_dequant(
+        &mut self,
+        format: GdnNativeFormat,
+        (blocks, scratch_handle): (ffi::BufferHandle, ffi::BufferHandle),
+        (rows, depth): (usize, usize),
+    ) -> Result<()> {
         let groups_per_row = depth / 32;
         let function = self.batch.functions.as_ref().ok_or(Error::ContextPoisoned)?.dequant[format_index(format)];
         self.push_function(
@@ -38,17 +56,7 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
                 ffi::KernelArg::I64(groups_per_row as i64),
                 ffi::KernelArg::Pointer(scratch_handle),
             ],
-        )?;
-        let x = self.buffer_ref(activation)?;
-        self.commands.push(Command::Gemm {
-            gemm: self.gemm,
-            bf16: false,
-            x,
-            w: scratch,
-            y: output.1,
-            shape: GemmShape { tokens: t, rows, depth, ldy: rows, y_offset: 0, beta: 0.0 },
-        });
-        Ok(())
+        )
     }
     /// `ffn_gate_shexp`: native dequant + FP16 GEMM from `mixed_h` into `sgate[t][640]`; then its scan.
     pub fn shared_gate(

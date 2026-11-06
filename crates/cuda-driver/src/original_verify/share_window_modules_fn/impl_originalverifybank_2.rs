@@ -90,7 +90,26 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
         if handle(owned)?.overlaps(owned.len(), handle(arena)?, arena.len()) {
             return Err(Error::OutputAliasesInput);
         }
-        for w in &weights {
+        self.check_journal_weights(&weights, owned, arena)?;
+        if let Some(history) = ple {
+            self.check_journal_ple(history, owned, arena)?;
+        }
+        Ok(OriginalVerifyGdnJournal {
+            physical: self.physical.clone(),
+            canonical: canonical.inner.clone(),
+            weights,
+            ple,
+            commands: RefCell::new(Vec::new()),
+        })
+    }
+    /// Every layer operand fits its size and overlaps neither the canonical buffer nor the arena.
+    fn check_journal_weights(
+        &self,
+        weights: &[OriginalVerifyGdnWeights<'_, 'ctx>; 36],
+        owned: &DeviceBuffer<'ctx>,
+        arena: &DeviceBuffer<'ctx>,
+    ) -> Result<()> {
+        for w in weights {
             for (b, n) in [
                 (w.conv, 10240 * 4 * 4),
                 (w.alpha, 48 * 2560 * 2),
@@ -107,21 +126,21 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
                 }
             }
         }
-        if let Some(history) = ple {
-            admit(self.physical.context, history, 9 * 10240 * 4)?;
-            if handle(history)?.overlaps(history.len(), handle(arena)?, arena.len())
-                || handle(history)?.overlaps(history.len(), handle(owned)?, owned.len())
-            {
-                return Err(Error::OutputAliasesInput);
-            }
+        Ok(())
+    }
+    fn check_journal_ple(
+        &self,
+        history: &DeviceBuffer<'ctx>,
+        owned: &DeviceBuffer<'ctx>,
+        arena: &DeviceBuffer<'ctx>,
+    ) -> Result<()> {
+        admit(self.physical.context, history, 9 * 10240 * 4)?;
+        if handle(history)?.overlaps(history.len(), handle(arena)?, arena.len())
+            || handle(history)?.overlaps(history.len(), handle(owned)?, owned.len())
+        {
+            return Err(Error::OutputAliasesInput);
         }
-        Ok(OriginalVerifyGdnJournal {
-            physical: self.physical.clone(),
-            canonical: canonical.inner.clone(),
-            weights,
-            ple,
-            commands: RefCell::new(Vec::new()),
-        })
+        Ok(())
     }
 }
 impl<'ctx> OriginalVerifyRow<'ctx> {

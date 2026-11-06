@@ -71,43 +71,20 @@ impl CpuMissWorkspace {
             return Err(CpuMissError::Identity);
         }
         source.validate_binding(binding).map_err(CpuMissError::Source)?;
-        if !(1..=leleka_native_cpu_expert::MAX_ROWS).contains(&activations.len()) {
-            return Err(CpuMissError::Shape);
-        }
-        for input in activations {
-            if input.len() != H {
-                return Err(CpuMissError::Shape);
-            }
-            if input.iter().any(|x| !x.is_finite()) {
-                return Err(CpuMissError::NonFinite);
-            }
-        }
+        check_activations(activations)?;
         let gate = source.descriptor(member, MoeMatrixRole::Gate).map_err(CpuMissError::Source)?;
         let up = source.descriptor(member, MoeMatrixRole::Up).map_err(CpuMissError::Source)?;
         let down = source.descriptor(member, MoeMatrixRole::Down).map_err(CpuMissError::Source)?;
         let (gu, dt) = validate_triplet([gate, up, down])?;
-        let gate_bytes = source.block(member, MoeMatrixRole::Gate).map_err(CpuMissError::Source)?.into_bytes();
-        let up_bytes = source.block(member, MoeMatrixRole::Up).map_err(CpuMissError::Source)?.into_bytes();
-        let down_bytes = source.block(member, MoeMatrixRole::Down).map_err(CpuMissError::Source)?.into_bytes();
-        if [gate_bytes.len(), up_bytes.len(), down_bytes.len()] != [gate.bytes, up.bytes, down.bytes] {
-            return Err(CpuMissError::Shape);
-        }
-        let mut input = Vec::new();
-        input.try_reserve_exact(activations.len() * H).map_err(|_| CpuMissError::Allocation)?;
-        for row in activations {
-            input.extend_from_slice(row);
-        }
-        let job =
-            PreparedJob::new(gu, dt, gate_bytes, up_bytes, down_bytes, input.into_boxed_slice(), activations.len())
-                .map_err(native_error)?;
+        let [gate_bytes, up_bytes, down_bytes] = read_triplet_bytes(source, member, [gate, up, down])?;
+        let input = flatten_activations(activations)?;
+        let job = PreparedJob::new(gu, dt, gate_bytes, up_bytes, down_bytes, input, activations.len())
+            .map_err(native_error)?;
         source.validate_binding(binding).map_err(CpuMissError::Source)?;
         Ok(PreparedCpuMiss { binding: binding.identity(), descriptors: [gate, up, down], job })
     }
-    /// Single bounded batch; actor metadata never crosses the coordinator thread.
-    /// Root must include all preparation peak/live owners in its host admission.
-    pub(crate) fn start(&mut self, jobs: Vec<PreparedCpuMiss>, allowance: usize) -> Result<PendingCpuMissBatch<'_>> {
-        let count = jobs.len();
-        if !(1..=leleka_native_cpu_expert::MAX_JOBS).contains(&count)
+    fn check_jobs(&self, jobs: &Vec<PreparedCpuMiss>) -> Result<()> {
+        if !(1..=leleka_native_cpu_expert::MAX_JOBS).contains(&jobs.len())
             || jobs.capacity() > leleka_native_cpu_expert::MAX_JOBS
         {
             return Err(CpuMissError::Shape);
@@ -125,28 +102,20 @@ impl CpuMissWorkspace {
                 return Err(CpuMissError::Shape);
             }
         }
+        Ok(())
+    }
+    /// Single bounded batch; actor metadata never crosses the coordinator thread.
+    /// Root must include all preparation peak/live owners in its host admission.
+    pub(crate) fn start(&mut self, jobs: Vec<PreparedCpuMiss>, allowance: usize) -> Result<PendingCpuMissBatch<'_>> {
+        let count = jobs.len();
+        self.check_jobs(&jobs)?;
         if allowance > leleka_native_cpu_expert::MAX_BATCH_BYTES {
             return Err(CpuMissError::Allocation);
         }
-        let mut descriptors = Vec::new();
-        descriptors.try_reserve_exact(count).map_err(|_| CpuMissError::Allocation)?;
-        let mut native = Vec::new();
-        native.try_reserve_exact(count).map_err(|_| CpuMissError::Allocation)?;
-        let mut results = Vec::new();
-        results.try_reserve_exact(count).map_err(|_| CpuMissError::Allocation)?;
-        let metadata = jobs
-            .capacity()
-            .checked_mul(std::mem::size_of::<PreparedCpuMiss>())
-            .and_then(|n| {
-                descriptors
-                    .capacity()
-                    .checked_mul(std::mem::size_of::<[MoeWeightDescriptor; 3]>())
-                    .and_then(|m| n.checked_add(m))
-            })
-            .and_then(|n| {
-                results.capacity().checked_mul(std::mem::size_of::<CpuMissRows>()).and_then(|m| n.checked_add(m))
-            })
-            .ok_or(CpuMissError::Allocation)?;
+        let mut descriptors = reserve_vec(count)?;
+        let mut native = reserve_vec(count)?;
+        let results = reserve_vec(count)?;
+        let metadata = batch_metadata(&jobs, &descriptors, &results)?;
         let remaining = allowance.checked_sub(metadata).ok_or(CpuMissError::Allocation)?;
         for job in jobs {
             descriptors.push(job.descriptors);
@@ -194,43 +163,109 @@ fn native_error(error: leleka_native_cpu_expert::Error) -> CpuMissError {
         E::NativeFailure | E::Closed => CpuMissError::NativeFailure,
     }
 }
+fn triplet_coordinates_match(gate: &MoeWeightDescriptor, up: &MoeWeightDescriptor, down: &MoeWeightDescriptor) -> bool {
+    gate.expert.is_some()
+        && gate.expert == up.expert
+        && gate.expert == down.expert
+        && gate.layer == up.layer
+        && gate.layer == down.layer
+        && gate.role == 0
+        && up.role == 1
+        && down.role == 2
+}
+fn triplet_geometry_matches(gate: &MoeWeightDescriptor, up: &MoeWeightDescriptor, down: &MoeWeightDescriptor) -> bool {
+    gate.columns == H
+        && up.columns == H
+        && gate.rows == FF
+        && up.rows == FF
+        && down.columns == FF
+        && down.rows == H
+        && gate.raw_kind == up.raw_kind
+        && gate.bytes == up.bytes
+}
+fn gate_up_layout(raw_kind: u32) -> Result<(GateUpFormat, usize, usize)> {
+    match raw_kind {
+        18 => Ok((GateUpFormat::Iq3Xxs, 256, 98)),
+        21 => Ok((GateUpFormat::Iq3S, 256, 110)),
+        22 => Ok((GateUpFormat::Iq2S, 256, 82)),
+        23 => Ok((GateUpFormat::Iq4Xs, 256, 136)),
+        42 => Ok((GateUpFormat::Q2_0, 64, 18)),
+        _ => Err(CpuMissError::Unsupported),
+    }
+}
+fn down_layout(raw_kind: u32) -> Result<(DownFormat, usize, usize)> {
+    match raw_kind {
+        20 => Ok((DownFormat::Iq4Nl, 32, 18)),
+        42 => Ok((DownFormat::Q2_0, 64, 18)),
+        _ => Err(CpuMissError::Unsupported),
+    }
+}
 pub(crate) fn validate_triplet([gate, up, down]: [MoeWeightDescriptor; 3]) -> Result<(GateUpFormat, DownFormat)> {
-    if gate.expert.is_none()
-        || gate.expert != up.expert
-        || gate.expert != down.expert
-        || gate.layer != up.layer
-        || gate.layer != down.layer
-        || gate.role != 0
-        || up.role != 1
-        || down.role != 2
-        || gate.columns != H
-        || up.columns != H
-        || gate.rows != FF
-        || up.rows != FF
-        || down.columns != FF
-        || down.rows != H
-        || gate.raw_kind != up.raw_kind
-        || gate.bytes != up.bytes
-    {
+    if !triplet_coordinates_match(&gate, &up, &down) || !triplet_geometry_matches(&gate, &up, &down) {
         return Err(CpuMissError::Shape);
     }
-    let (gu, block, bytes) = match gate.raw_kind {
-        18 => (GateUpFormat::Iq3Xxs, 256, 98),
-        21 => (GateUpFormat::Iq3S, 256, 110),
-        22 => (GateUpFormat::Iq2S, 256, 82),
-        23 => (GateUpFormat::Iq4Xs, 256, 136),
-        42 => (GateUpFormat::Q2_0, 64, 18),
-        _ => return Err(CpuMissError::Unsupported),
-    };
-    let (dt, dblock, dbytes) = match down.raw_kind {
-        20 => (DownFormat::Iq4Nl, 32, 18),
-        42 => (DownFormat::Q2_0, 64, 18),
-        _ => return Err(CpuMissError::Unsupported),
-    };
+    let (gu, block, bytes) = gate_up_layout(gate.raw_kind)?;
+    let (dt, dblock, dbytes) = down_layout(down.raw_kind)?;
     if gate.bytes != H / block * bytes * FF || down.bytes != FF / dblock * dbytes * H {
         return Err(CpuMissError::Shape);
     }
     Ok((gu, dt))
+}
+fn check_activations(activations: &[&[f32]]) -> Result<()> {
+    if !(1..=leleka_native_cpu_expert::MAX_ROWS).contains(&activations.len()) {
+        return Err(CpuMissError::Shape);
+    }
+    for input in activations {
+        if input.len() != H {
+            return Err(CpuMissError::Shape);
+        }
+        if input.iter().any(|x| !x.is_finite()) {
+            return Err(CpuMissError::NonFinite);
+        }
+    }
+    Ok(())
+}
+fn read_triplet_bytes(
+    source: &mut MoeRoutedSourceScope<'_, '_>,
+    member: usize,
+    [gate, up, down]: [MoeWeightDescriptor; 3],
+) -> Result<[Box<[u8]>; 3]> {
+    let gate_bytes = source.block(member, MoeMatrixRole::Gate).map_err(CpuMissError::Source)?.into_bytes();
+    let up_bytes = source.block(member, MoeMatrixRole::Up).map_err(CpuMissError::Source)?.into_bytes();
+    let down_bytes = source.block(member, MoeMatrixRole::Down).map_err(CpuMissError::Source)?.into_bytes();
+    if [gate_bytes.len(), up_bytes.len(), down_bytes.len()] != [gate.bytes, up.bytes, down.bytes] {
+        return Err(CpuMissError::Shape);
+    }
+    Ok([gate_bytes, up_bytes, down_bytes])
+}
+fn flatten_activations(activations: &[&[f32]]) -> Result<Box<[f32]>> {
+    let mut input = Vec::new();
+    input.try_reserve_exact(activations.len() * H).map_err(|_| CpuMissError::Allocation)?;
+    for row in activations {
+        input.extend_from_slice(row);
+    }
+    Ok(input.into_boxed_slice())
+}
+fn reserve_vec<T>(count: usize) -> Result<Vec<T>> {
+    let mut vec = Vec::new();
+    vec.try_reserve_exact(count).map_err(|_| CpuMissError::Allocation)?;
+    Ok(vec)
+}
+fn batch_metadata(
+    jobs: &Vec<PreparedCpuMiss>,
+    descriptors: &Vec<[MoeWeightDescriptor; 3]>,
+    results: &Vec<CpuMissRows>,
+) -> Result<usize> {
+    jobs.capacity()
+        .checked_mul(std::mem::size_of::<PreparedCpuMiss>())
+        .and_then(|n| {
+            descriptors
+                .capacity()
+                .checked_mul(std::mem::size_of::<[MoeWeightDescriptor; 3]>())
+                .and_then(|m| n.checked_add(m))
+        })
+        .and_then(|n| results.capacity().checked_mul(std::mem::size_of::<CpuMissRows>()).and_then(|m| n.checked_add(m)))
+        .ok_or(CpuMissError::Allocation)
 }
 
 pub(crate) fn runtime_error(error: CpuMissError) -> super::contract::Error {

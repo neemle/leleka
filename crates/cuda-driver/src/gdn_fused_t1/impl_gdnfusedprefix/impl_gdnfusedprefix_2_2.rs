@@ -15,33 +15,49 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
     ) -> Result<()> {
         let result = (|| {
             self.ready(Step::Norm)?;
-            let state = self.handle(Role::NextState)?;
-            let h = self.handle(Role::H)?;
-            let gate = self.handle(Role::Gate)?;
-            let beta = self.handle(Role::Beta)?;
-            let z = self.handle(Role::Z)?;
-            let gamma_h = self.bind(Role::Gamma, gamma, S * F32)?;
-            let y_h = self.bind(Role::Y, y, GdnFusedStage::Y.bytes())?;
-            self.push(
-                FusedKernel::StepNorm,
-                ([HV as u32, 1, 1], [S as u32, 4, 1]),
-                &[
-                    ffi::KernelArg::Pointer(state),
-                    ffi::KernelArg::Pointer(h),
-                    ffi::KernelArg::Pointer(gate),
-                    ffi::KernelArg::Pointer(beta),
-                    ffi::KernelArg::Pointer(z),
-                    ffi::KernelArg::Pointer(gamma_h),
-                    ffi::KernelArg::F32(epsilon),
-                    ffi::KernelArg::Pointer(y_h),
-                ],
-            )?;
+            let handles = self.step_norm_handles(gamma, y)?;
+            self.push_step_norm(handles, epsilon)?;
             self.scan(GdnFusedStage::Y, Role::Y)?;
             self.scan(GdnFusedStage::State, Role::NextState)?;
             self.step = self.step.next();
             Ok(())
         })();
         self.latch(result)
+    }
+    /// The retained state, H, gate, beta and Z handles, then the bound gamma and Y: `[state, h, gate, beta, z, gamma, y]`.
+    fn step_norm_handles(
+        &mut self,
+        gamma: &'lease DeviceBuffer<'lease>,
+        y: &'lease DeviceBuffer<'lease>,
+    ) -> Result<[ffi::BufferHandle; 7]> {
+        let state = self.handle(Role::NextState)?;
+        let h = self.handle(Role::H)?;
+        let gate = self.handle(Role::Gate)?;
+        let beta = self.handle(Role::Beta)?;
+        let z = self.handle(Role::Z)?;
+        let gamma_h = self.bind(Role::Gamma, gamma, S * F32)?;
+        let y_h = self.bind(Role::Y, y, GdnFusedStage::Y.bytes())?;
+        Ok([state, h, gate, beta, z, gamma_h, y_h])
+    }
+    fn push_step_norm(
+        &mut self,
+        [state, h, gate, beta, z, gamma_h, y_h]: [ffi::BufferHandle; 7],
+        epsilon: f32,
+    ) -> Result<()> {
+        self.push(
+            FusedKernel::StepNorm,
+            ([HV as u32, 1, 1], [S as u32, 4, 1]),
+            &[
+                ffi::KernelArg::Pointer(state),
+                ffi::KernelArg::Pointer(h),
+                ffi::KernelArg::Pointer(gate),
+                ffi::KernelArg::Pointer(beta),
+                ffi::KernelArg::Pointer(z),
+                ffi::KernelArg::Pointer(gamma_h),
+                ffi::KernelArg::F32(epsilon),
+                ffi::KernelArg::Pointer(y_h),
+            ],
+        )
     }
     /// Ask for the candidate state and history on the host after a clean complete drain.
     pub fn fetch_candidate(&mut self) -> Result<()> {
@@ -82,53 +98,14 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
         let mut fetched_state = staging(if write_fetch { GDN_FUSED_T1_STATE_BYTES } else { 0 })?;
         let mut fetched_history = staging(if write_fetch { HISTORY_WORDS * F32 } else { 0 })?;
         if self.commands.len() > 1 {
-            let context = self.batch.context;
-            let guard = context.enter().inspect_err(|_| {
-                self.batch.failed = true;
-                context.poisoned.set(true);
-            })?;
-            // The caller's inputs may have arrived by synchronous pageable H2D (candidate history/state seeds), which
-            // can return after host staging only: one real context synchronization precedes the first launch.
-            let stream = GdnStream::default_stream();
-            let mut operation = context.driver.api.synchronize();
-            if operation.is_ok() {
-                for command in &mut self.commands {
-                    operation = context.driver.api.launch_gdn_native(
-                        command.function,
-                        stream,
-                        command.grid,
-                        command.block,
-                        &mut command.args,
-                    );
-                    if operation.is_err() {
-                        break;
-                    }
-                }
-            }
-            // Every kernel ran on the default stream; the D2H below is ordered after them by this completion fence.
-            let sync = context.driver.api.synchronize();
-            if operation.is_ok() && sync.is_ok() {
-                operation = context.driver.api.copy_to(status, &mut statuses);
-            }
-            if operation.is_ok() && sync.is_ok() && write_fetch {
-                let (state, history) = self.fetch.ok_or(Error::InvalidQwenShape)?;
-                operation = context.driver.api.copy_to(state, &mut fetched_state);
-                if operation.is_ok() {
-                    operation = context.driver.api.copy_to(history, &mut fetched_history);
-                }
-            }
-            let pop = guard.finish();
-            if operation.is_err() || sync.is_err() || pop.is_err() {
-                self.batch.failed = true;
-                context.poisoned.set(true);
-            }
-            if sync.is_err() || pop.is_err() {
-                // Completion is uncertain: retain every actual argument/staging owner. The borrowed buffers are kept alive
-                // by the poisoned context (it refuses to enter, so their frees leak instead of racing the device).
+            let fetched = (&mut fetched_state[..], &mut fetched_history[..]);
+            let fenced = self.fenced(status, &mut statuses, fetched, write_fetch)?;
+            if fenced.uncertain {
+                // Completion is uncertain: retain every actual argument/staging owner (see `Fenced`).
                 std::mem::forget((self.commands, self.held, statuses, fetched_state, fetched_history));
-                return combine(combine(operation, sync), pop).map(|()| unreachable!("uncertain fused GDN T1 drain"));
+                return fenced.outcome.map(|()| unreachable!("uncertain fused GDN T1 drain"));
             }
-            combine(combine(operation, sync), pop)?;
+            fenced.outcome?;
         }
         let refusal = match decode_statuses(&statuses, self.checks) {
             Ok(refusal) => refusal,
@@ -138,14 +115,85 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
                 return Err(error);
             }
         };
-        let fetched = if write_fetch && refusal.is_none() {
-            Some((
-                words::<f32>(&fetched_state, f32::from_le_bytes)?,
-                words::<f32>(&fetched_history, f32::from_le_bytes)?,
-            ))
-        } else {
-            None
-        };
+        let fetched = (write_fetch && refusal.is_none())
+            .then(|| candidate_words(&fetched_state, &fetched_history))
+            .transpose()?;
         Ok(Drained { refusal, deferred: self.refusal, fetched })
     }
+    /// Runs the commands on the default stream under one context entry, reads the status words (and the candidate
+    /// state and history) back and synchronizes.
+    ///
+    /// The caller's inputs may have arrived by synchronous pageable H2D (candidate history/state seeds), which can
+    /// return after host staging only: one real context synchronization precedes the first launch. Every kernel ran
+    /// on the default stream; the D2H is ordered after them by the completion fence.
+    fn fenced(
+        &mut self,
+        status: ffi::BufferHandle,
+        statuses: &mut [u8],
+        fetched: (&mut [u8], &mut [u8]),
+        write_fetch: bool,
+    ) -> Result<Fenced> {
+        let context = self.batch.context;
+        let guard = context.enter().inspect_err(|_| {
+            self.batch.failed = true;
+            context.poisoned.set(true);
+        })?;
+        let mut operation = self.launch_all();
+        let api = &context.driver.api;
+        let sync = api.synchronize();
+        if operation.is_ok() && sync.is_ok() {
+            operation = api.copy_to(status, statuses);
+        }
+        if operation.is_ok() && sync.is_ok() && write_fetch {
+            let (state, history) = self.fetch.ok_or(Error::InvalidQwenShape)?;
+            operation = api.copy_to(state, fetched.0);
+            if operation.is_ok() {
+                operation = api.copy_to(history, fetched.1);
+            }
+        }
+        let pop = guard.finish();
+        Ok(self.settle([operation, sync, pop]))
+    }
+    /// One real context synchronization, then (when it succeeded) the commands in order.
+    fn launch_all(&mut self) -> Result<()> {
+        let operation = self.batch.context.driver.api.synchronize();
+        if operation.is_ok() { self.launch_commands() } else { operation }
+    }
+    /// Launches the commands in order on the default stream until one fails.
+    fn launch_commands(&mut self) -> Result<()> {
+        let stream = GdnStream::default_stream();
+        let api = &self.batch.context.driver.api;
+        let mut operation = Ok(());
+        for command in &mut self.commands {
+            operation = api.launch_gdn_native(command.function, stream, command.grid, command.block, &mut command.args);
+            if operation.is_err() {
+                break;
+            }
+        }
+        operation
+    }
+    /// Latches the batch and poisons the context on any failure; a failed fence or pop leaves completion uncertain.
+    fn settle(&mut self, [operation, sync, pop]: [Result<()>; 3]) -> Fenced {
+        let failed = operation.is_err() || sync.is_err() || pop.is_err();
+        let uncertain = sync.is_err() || pop.is_err();
+        let outcome = combine(combine(operation, sync), pop);
+        if failed {
+            self.batch.failed = true;
+            self.batch.context.poisoned.set(true);
+        }
+        Fenced { outcome, uncertain }
+    }
+}
+
+/// The candidate state and history as words, in the order fetched.
+fn candidate_words(state: &[u8], history: &[u8]) -> Result<(Box<[f32]>, Box<[f32]>)> {
+    Ok((words::<f32>(state, f32::from_le_bytes)?, words::<f32>(history, f32::from_le_bytes)?))
+}
+
+/// The result of one fenced drain: the combined outcome and whether completion is uncertain. When it is, the caller
+/// retains every actual argument/staging owner; the borrowed buffers are kept alive by the poisoned context (it
+/// refuses to enter, so their frees leak instead of racing the device).
+struct Fenced {
+    outcome: Result<()>,
+    uncertain: bool,
 }

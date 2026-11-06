@@ -172,7 +172,26 @@ impl Launch {
     fn carries_rope(self) -> bool {
         matches!(self, Self::First | Self::Blocks(_) | Self::Rope(_) | Self::DecodeAppend | Self::DecodeRope(_))
     }
+    /// Refuses the launches whose extents the Original fixes: the ScoreTC window and the decode norm/rope widths.
+    fn check_extents(self) -> Result<()> {
+        match self {
+            Self::Tc { t, reach } => {
+                if !(1..=256).contains(&t)
+                    || reach == 0
+                    || reach as usize > crate::serving_context::geometry().max_blocks()
+                {
+                    return Err(Error::InvalidQwenShape);
+                }
+            }
+            Self::DecodeRms(n) | Self::DecodeRope(n) if ![2, 4, 24].contains(&n) => {
+                return Err(Error::InvalidQwenShape);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
     fn shape(self) -> Result<(Entry, u32, u32, u32, u32)> {
+        self.check_extents()?;
         let (entry, x, y, threads, shared) = match self {
             Self::First => (Entry::First, 1, 1, 256, 0),
             Self::Blocks(n) => (Entry::Blocks, n, 1, 256, 0),
@@ -183,29 +202,11 @@ impl Launch {
             Self::Round(n) => (Entry::Round, n.div_ceil(256), 1, 256, 0),
             Self::Scan(n) => (Entry::Scan, n.div_ceil(256), 1, 256, 0),
             Self::ScoreScan(n) => (Entry::ScoreScan, n.div_ceil(256), 1, 256, 0),
-            Self::Tc { t, reach } => {
-                if !(1..=256).contains(&t)
-                    || reach == 0
-                    || reach as usize > crate::serving_context::geometry().max_blocks()
-                {
-                    return Err(Error::InvalidQwenShape);
-                }
-                (Entry::Tc, reach.div_ceil(128), t.div_ceil(16), 128, 49920)
-            }
+            Self::Tc { t, reach } => (Entry::Tc, reach.div_ceil(128), t.div_ceil(16), 128, 49920),
             Self::ScoreTail(t) => (Entry::ScoreTail, t, 1, 32, 0),
             Self::Topk(t) => (Entry::Topk, t, 1, 256, 0),
-            Self::DecodeRms(n) => {
-                if ![2, 4, 24].contains(&n) {
-                    return Err(Error::InvalidQwenShape);
-                }
-                (Entry::DecodeRms, n, 1, 256, 0)
-            }
-            Self::DecodeRope(n) => {
-                if ![2, 4, 24].contains(&n) {
-                    return Err(Error::InvalidQwenShape);
-                }
-                (Entry::DecodeRope, 1, n, 128, 0)
-            }
+            Self::DecodeRms(n) => (Entry::DecodeRms, n, 1, 256, 0),
+            Self::DecodeRope(n) => (Entry::DecodeRope, 1, n, 128, 0),
             Self::DecodeAppend => (Entry::DecodeAppend, 1, 1, 256, 0),
             Self::DecodeScores => (Entry::DecodeScores, 256, 1, 256, 0),
         };

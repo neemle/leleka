@@ -89,16 +89,26 @@ impl SimDevice {
 
     /// The device must hold exactly the state of a fresh read of `ids[..l]`.
     pub(super) fn assert_prefix_state(&self, ids: &[i32], l: usize, ctx: &str) {
-        let z = state_sizes(&self.g).unwrap();
-        let row = self.row_bytes();
-        let per = self.per();
         if l == 0 {
-            for region in [StateRegion::Gdn, idx(IdxKind::Tail), idx(IdxKind::Dead), idx(IdxKind::BlockPos)] {
-                assert!(self.mem.get(region).iter().all(|&b| b == 0), "{ctx}: {region:?} not zero");
-            }
-            assert_eq!(self.mem.ple_prev, [-1, -1], "{ctx}");
+            self.assert_zero_state(ctx);
             return;
         }
+        self.assert_state_regions(ids, l, ctx);
+        self.assert_pooled_rows(ids, l, ctx);
+        self.assert_kv_cells(ids, l, ctx);
+        self.assert_draft_ring(l, ctx);
+    }
+
+    fn assert_zero_state(&self, ctx: &str) {
+        for region in [StateRegion::Gdn, idx(IdxKind::Tail), idx(IdxKind::Dead), idx(IdxKind::BlockPos)] {
+            assert!(self.mem.get(region).iter().all(|&b| b == 0), "{ctx}: {region:?} not zero");
+        }
+        assert_eq!(self.mem.ple_prev, [-1, -1], "{ctx}");
+    }
+
+    fn assert_state_regions(&self, ids: &[i32], l: usize, ctx: &str) {
+        let z = state_sizes(&self.g).unwrap();
+        let row = self.row_bytes();
         let seed = hash(&ids[..l]);
         assert_eq!(self.mem.get(StateRegion::Gdn), &pattern(seed, 1, z.gdn)[..], "{ctx}: gdn");
         if self.ple {
@@ -109,6 +119,11 @@ impl SimDevice {
         assert_eq!(self.mem.get(idx(IdxKind::Dead)), &dead[..], "{ctx}: dead key");
         assert_eq!(self.mem.get(idx(IdxKind::BlockPos)), &((l / 4) as i32).to_le_bytes(), "{ctx}: block_pos");
         assert_eq!(self.mem.ple_prev, [if l >= 2 { ids[l - 2] } else { -1 }, ids[l - 1]], "{ctx}: ple window");
+    }
+
+    fn assert_pooled_rows(&self, ids: &[i32], l: usize, ctx: &str) {
+        let row = self.row_bytes();
+        let dead = pattern(hash(&ids[..1]), 4, row);
         let pooled = self.mem.get(kv_region(KvLayer::Main(0), KvPool::Pooled, false));
         for r in 0..l / 4 {
             assert_eq!(
@@ -118,6 +133,10 @@ impl SimDevice {
             );
         }
         assert_eq!(&pooled[(l / 4) * row..(l / 4 + 1) * row], &dead[..], "{ctx}: spare row");
+    }
+
+    fn assert_kv_cells(&self, ids: &[i32], l: usize, ctx: &str) {
+        let per = self.per();
         for layer in [KvLayer::Main(0), KvLayer::Draft] {
             for (i, pool) in [KvPool::K, KvPool::V].into_iter().enumerate() {
                 let tag = 10 + 2 * i as u64 + if layer == KvLayer::Draft { 100 } else { 0 };
@@ -132,7 +151,11 @@ impl SimDevice {
                 }
             }
         }
-        // The drafter's ring slots hold the last SLOTS pages of the prefix.
+    }
+
+    /// The drafter's ring slots hold the last SLOTS pages of the prefix.
+    fn assert_draft_ring(&self, l: usize, ctx: &str) {
+        let per = self.per();
         let end = l.div_ceil(PAGE);
         let block = PAGE * per;
         for pool in [KvPool::K, KvPool::V] {

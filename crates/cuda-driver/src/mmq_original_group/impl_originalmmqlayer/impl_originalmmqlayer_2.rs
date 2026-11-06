@@ -86,8 +86,8 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         ids: Option<usize>,
     ) -> Result<()> {
         let b = self.bank()?;
-        let f = if columns == 2560 { MmqFormat::Iq3XxsGateUp } else { MmqFormat::Iq4NlDown };
-        let l = layout(f, if columns == 2560 { 1280 } else { 2560 }, tokens, 64)?;
+        let (f, rows) = Self::quantize_format(columns);
+        let l = layout(f, rows, tokens, 64)?;
         let ih = self.handle(input, 0, if ids.is_some() { b.capacity as usize * 10240 } else { l.input }, 16)?;
         let qh = self.handle(packed, 0, l.packed, 16)?;
         let mut cmds = commands()?;
@@ -98,17 +98,15 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         ));
         let id_handle = ids.map(|i| self.handle(i, 0, tokens as usize * 4, 4)).transpose()?;
         let args = ffi::MmqQuantArguments::original_indexed(ih, id_handle, qh, l);
-        cmds.push(QueuedCommand::Quantize(
-            self.workspace
-                .experiment
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .quantizer
-                .ok_or(Error::ContextPoisoned)?,
-            l,
-            args,
-        ));
+        cmds.push(QueuedCommand::Quantize(self.quantizer()?, l, args));
         self.finite(cmds, qh, l.payload / 144, true, "Q8")
+    }
+    /// The format and row count whose Q8 layout holds activations of `columns`.
+    fn quantize_format(columns: u32) -> (MmqFormat, u32) {
+        if columns == 2560 { (MmqFormat::Iq3XxsGateUp, 1280) } else { (MmqFormat::Iq4NlDown, 2560) }
+    }
+    pub(crate) fn quantizer(&self) -> Result<ffi::FunctionHandle> {
+        self.workspace.experiment.as_ref().ok_or(Error::ContextPoisoned)?.quantizer.ok_or(Error::ContextPoisoned)
     }
     pub(in super::super) fn quantize_device_mixed(&self, input: ffi::BufferHandle) -> Result<()> {
         let b = self.bank()?;
@@ -134,6 +132,22 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         self.finite(cmds, qh, l.payload / 144, true, "Q8")
     }
     pub fn stage_expert(&mut self, formats: [MmqFormat; 3], raw: [&DeviceBuffer<'_>; 3]) -> Result<()> {
+        self.check_stage_request(formats)?;
+        let b = self.bank()?;
+        let gu = formats[0].layout(1)?;
+        let down = formats[2].layout(1)?;
+        let amounts = (gu.raw_weight, down.raw_weight);
+        self.handle(WG, self.staged * gu.raw_weight * 2, gu.raw_weight * 2, 4)?;
+        self.handle(WD, self.staged * down.raw_weight, down.raw_weight, 4)?;
+        let raw = [
+            self.stage_source(b, 0, (raw, formats), amounts)?,
+            self.stage_source(b, 1, (raw, formats), amounts)?,
+            self.stage_source(b, 2, (raw, formats), amounts)?,
+        ];
+        self.stage_raw(formats, raw)
+    }
+    /// The staging group has room and the formats are the admitted gate/up pair and down format of this group.
+    pub(in super::super) fn check_stage_request(&self, formats: [MmqFormat; 3]) -> Result<()> {
         let n = (self.counts.len() - self.next).min(16);
         if self.completed || self.staged >= n {
             return Err(Error::InvalidProjectionShape);
@@ -145,41 +159,46 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         {
             return Err(Error::UnsupportedProjection);
         }
-        let b = self.bank()?;
-        let gu = formats[0].layout(1)?;
-        let down = formats[2].layout(1)?;
-        let wh = self.handle(WG, self.staged * gu.raw_weight * 2, gu.raw_weight * 2, 4)?;
-        let dh = self.handle(WD, self.staged * down.raw_weight, down.raw_weight, 4)?;
-        let mut handles = [None; 3];
-        for (i, source) in raw.into_iter().enumerate() {
-            let expected = if i < 2 { gu.raw_weight } else { down.raw_weight };
-            let alignment = if formats[i] == MmqFormat::Iq4XsGateUp { 4 } else { 2 };
-            if source.bytes != expected {
-                return Err(Error::InvalidProjectionShape);
-            }
-            if !std::ptr::eq(b.context, source.context) {
-                return Err(Error::ContextMismatch);
-            }
-            let h = source.handle.ok_or(Error::ContextPoisoned)?;
-            h.validate_projection_extent(expected, alignment)?;
-            for prior in raw.iter().take(i) {
-                if h.overlaps(expected, prior.handle.ok_or(Error::ContextPoisoned)?, prior.bytes) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-            for owner in b.buffers.iter().chain(self.workspace.buffers.iter()).flatten() {
-                if h.overlaps(expected, owner.handle.ok_or(Error::ContextPoisoned)?, owner.bytes) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
-            self.reject_arena_alias(h, expected)?;
-            handles[i] = Some(h);
+        Ok(())
+    }
+    /// The device handle of source `i`, once its size, owner and alignment and its non-overlap are proven.
+    fn stage_source(
+        &self,
+        b: &OriginalGroupBank<'ctx>,
+        i: usize,
+        (raw, formats): ([&DeviceBuffer<'_>; 3], [MmqFormat; 3]),
+        (gu_raw, down_raw): (usize, usize),
+    ) -> Result<ffi::BufferHandle> {
+        let source = raw[i];
+        let expected = if i < 2 { gu_raw } else { down_raw };
+        let alignment = if formats[i] == MmqFormat::Iq4XsGateUp { 4 } else { 2 };
+        if source.bytes != expected {
+            return Err(Error::InvalidProjectionShape);
         }
-        let raw = [
-            handles[0].ok_or(Error::ContextPoisoned)?,
-            handles[1].ok_or(Error::ContextPoisoned)?,
-            handles[2].ok_or(Error::ContextPoisoned)?,
-        ];
-        self.stage_raw(formats, raw)
+        if !std::ptr::eq(b.context, source.context) {
+            return Err(Error::ContextMismatch);
+        }
+        let h = source.handle.ok_or(Error::ContextPoisoned)?;
+        h.validate_projection_extent(expected, alignment)?;
+        self.reject_source_overlaps(b, (i, h, expected), raw)?;
+        Ok(h)
+    }
+    fn reject_source_overlaps(
+        &self,
+        b: &OriginalGroupBank<'ctx>,
+        (i, h, expected): (usize, ffi::BufferHandle, usize),
+        raw: [&DeviceBuffer<'_>; 3],
+    ) -> Result<()> {
+        for prior in raw.iter().take(i) {
+            if h.overlaps(expected, prior.handle.ok_or(Error::ContextPoisoned)?, prior.bytes) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        for owner in b.buffers.iter().chain(self.workspace.buffers.iter()).flatten() {
+            if h.overlaps(expected, owner.handle.ok_or(Error::ContextPoisoned)?, owner.bytes) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        self.reject_arena_alias(h, expected)
     }
 }

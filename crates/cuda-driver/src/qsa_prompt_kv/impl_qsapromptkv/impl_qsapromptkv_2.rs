@@ -127,6 +127,24 @@ impl<'ctx> QsaPromptKv<'ctx> {
             m.address(offsets[3], runs[3])?,
         ])
     }
+    /// Writes the pages of `s` that `previous` (the snapshot last written) does not already hold into the mapped host.
+    fn write_pages(&mut self, previous: Option<&Rc<Snapshot>>, s: &QsaKvSnapshot) -> Result<()> {
+        let m = self.mapped.as_mut().ok_or(Error::ContextPoisoned)?;
+        let offsets = offsets()?;
+        for (p, page) in s.0.pages.iter().take(s.0.end.div_ceil(4)).enumerate() {
+            if previous.is_some_and(|old| {
+                Rc::ptr_eq(&old.origin, &s.0.origin)
+                    && p < old.end.div_ceil(4)
+                    && old.pages.get(p).is_some_and(|q| Rc::ptr_eq(q, page))
+            }) {
+                continue;
+            }
+            for i in 0..4 {
+                m.write(offsets[i] + p * PAGE[i], &page.bytes[i])?;
+            }
+        }
+        Ok(())
+    }
     pub(in super::super) fn restore(&mut self, w: &mut NativeBatchWorkspace<'ctx>, s: &QsaKvSnapshot) -> Result<()> {
         self.validate_snapshot(s)?;
         w.validate_context(self.context)?;
@@ -140,20 +158,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
         self.context.synchronize()?;
         let previous = self.mapped_current.take();
         self.current = None;
-        let m = self.mapped.as_mut().ok_or(Error::ContextPoisoned)?;
-        let offsets = offsets()?;
-        for (p, page) in s.0.pages.iter().take(s.0.end.div_ceil(4)).enumerate() {
-            if previous.as_ref().is_some_and(|old| {
-                Rc::ptr_eq(&old.origin, &s.0.origin)
-                    && p < old.end.div_ceil(4)
-                    && old.pages.get(p).is_some_and(|q| Rc::ptr_eq(q, page))
-            }) {
-                continue;
-            }
-            for i in 0..4 {
-                m.write(offsets[i] + p * PAGE[i], &page.bytes[i])?;
-            }
-        }
+        self.write_pages(previous.as_ref(), s)?;
         self.resolver.as_mut().ok_or(Error::ContextPoisoned)?.reset(w, self.pools.table()?)?;
         self.mapped_current = Some(s.0.clone());
         self.current = Some(s.0.clone());

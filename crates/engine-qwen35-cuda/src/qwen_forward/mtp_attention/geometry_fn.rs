@@ -39,6 +39,20 @@ pub(super) fn validate_window(keys: &[u8], values: &[u8], geometry: &DenseGeomet
     }
     Ok(())
 }
+fn norm_rope_launch(
+    context: &Context<'_>,
+    (x, gamma_device): (&DeviceBuffer<'_>, &DeviceBuffer<'_>),
+    (norm, rope): (&mut DeviceBuffer<'_>, &mut DeviceBuffer<'_>),
+    (position, query): (u32, bool),
+) -> Result<Box<[f32]>> {
+    let count = if query { Q } else { KV };
+    if query { context.qsa_norm_q(x, gamma_device, norm) } else { context.qsa_norm_k(x, gamma_device, norm) }
+        .map_err(attention_driver_error)?;
+    download(norm, count)?;
+    if query { context.qsa_rope_q(norm, position, rope) } else { context.qsa_rope_k(norm, position, rope) }
+        .map_err(attention_driver_error)?;
+    download(rope, count)
+}
 pub(super) fn norm_rope(
     context: &Context<'_>,
     values: &[f32],
@@ -53,26 +67,28 @@ pub(super) fn norm_rope(
     let x = upload(context, values)?;
     let mut norm = allocate(context, count)?;
     let mut rope = allocate(context, count)?;
-    let result: Result<Box<[f32]>> = (|| {
-        if query {
-            context.qsa_norm_q(&x, gamma_device, &mut norm)
-        } else {
-            context.qsa_norm_k(&x, gamma_device, &mut norm)
-        }
-        .map_err(attention_driver_error)?;
-        download(&norm, count)?;
-        if query {
-            context.qsa_rope_q(&norm, position, &mut rope)
-        } else {
-            context.qsa_rope_k(&norm, position, &mut rope)
-        }
-        .map_err(attention_driver_error)?;
-        download(&rope, count)
-    })();
+    let result = norm_rope_launch(context, (&x, gamma_device), (&mut norm, &mut rope), (position, query));
     let cleanup = release([x, norm, rope]);
     let result = result?;
     cleanup?;
     Ok(result)
+}
+fn attend_launch(
+    context: &Context<'_>,
+    (q, keys, values): (&DeviceBuffer<'_>, &DeviceBuffer<'_>, &DeviceBuffer<'_>),
+    out: &mut DeviceBuffer<'_>,
+    position: u32,
+) -> Result<Box<[f32]>> {
+    context.mtp_dense_attend_f16(q, keys, values, out, position).map_err(attention_driver_error)?;
+    download(out, Q)
+}
+fn pack_kv_launch(
+    context: &Context<'_>,
+    (k, v): (&DeviceBuffer<'_>, &DeviceBuffer<'_>),
+    (key, value): (&mut DeviceBuffer<'_>, &mut DeviceBuffer<'_>),
+) -> Result<PackedKv> {
+    context.qsa_pack_kv(k, v, key, value).map_err(attention_driver_error)?;
+    Ok((download_bytes(key, HALF_CELL)?, download_bytes(value, HALF_CELL)?))
 }
 pub(super) fn pack_kv(context: &Context<'_>, k: &[f32], v: &[f32]) -> Result<PackedKv> {
     validate_values(k, KV)?;
@@ -81,10 +97,7 @@ pub(super) fn pack_kv(context: &Context<'_>, k: &[f32], v: &[f32]) -> Result<Pac
     let v = upload(context, v)?;
     let mut key = context.allocate(HALF_CELL).map_err(attention_driver_error)?;
     let mut value = context.allocate(HALF_CELL).map_err(attention_driver_error)?;
-    let result: Result<PackedKv> = (|| {
-        context.qsa_pack_kv(&k, &v, &mut key, &mut value).map_err(attention_driver_error)?;
-        Ok((download_bytes(&key, HALF_CELL)?, download_bytes(&value, HALF_CELL)?))
-    })();
+    let result = pack_kv_launch(context, (&k, &v), (&mut key, &mut value));
     let cleanup = release([k, v, key, value]);
     let result = result?;
     cleanup?;
@@ -120,12 +133,7 @@ pub(super) fn attend(
     let keys = upload_bytes(context, keys)?;
     let values = upload_bytes(context, values)?;
     let mut out = allocate(context, Q)?;
-    let result: Result<Box<[f32]>> = (|| {
-        context
-            .mtp_dense_attend_f16(&q, &keys, &values, &mut out, geometry.position)
-            .map_err(attention_driver_error)?;
-        download(&out, Q)
-    })();
+    let result = attend_launch(context, (&q, &keys, &values), &mut out, geometry.position);
     let cleanup = release([q, keys, values, out]);
     let result = result?;
     cleanup?;

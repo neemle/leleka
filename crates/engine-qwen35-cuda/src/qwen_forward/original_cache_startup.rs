@@ -129,35 +129,46 @@ impl Plan {
             self.sizes.clear();
             return Ok(false);
         }
-        if let Some((quota, layer_bytes)) = &mut self.layers {
-            // the same quota of every layer that fits `keep` (a truncated list would shift the layers' slot ranges)
-            let sum = layer_bytes.iter().try_fold(0usize, |n, &b| n.checked_add(align(b)?).ok_or(Error::Overflow))?;
-            *quota = (keep / sum).min(512);
-            if *quota == 0 {
-                self.slots = 0;
-                self.sizes.clear();
-                return Ok(false);
-            }
-            self.sizes = Self::per_layer_sizes(*quota, layer_bytes)?;
-            self.slots = self.sizes.len();
-            return Ok(true);
+        if let Some(done) = self.shrink_layers(keep)? {
+            return Ok(done);
         }
         if self.sizes.is_empty() {
             self.slots = keep / self.blob;
         } else {
-            let (mut used, mut count) = (0usize, 0usize);
-            while count < self.sizes.len() {
-                let next = used.checked_add(align(self.sizes[count])?).ok_or(Error::Overflow)?;
-                if next > keep {
-                    break;
-                }
-                used = next;
-                count += 1;
-            }
-            self.sizes.truncate(count);
-            self.slots = count;
+            self.shrink_sizes(keep)?;
         }
         Ok(self.slots > 0)
+    }
+    /// `None` when the plan has no per-layer quota; otherwise whether any slot is left.
+    fn shrink_layers(&mut self, keep: usize) -> Result<Option<bool>> {
+        let Some((quota, layer_bytes)) = &mut self.layers else {
+            return Ok(None);
+        };
+        // the same quota of every layer that fits `keep` (a truncated list would shift the layers' slot ranges)
+        let sum = layer_bytes.iter().try_fold(0usize, |n, &b| n.checked_add(align(b)?).ok_or(Error::Overflow))?;
+        *quota = (keep / sum).min(512);
+        if *quota == 0 {
+            self.slots = 0;
+            self.sizes.clear();
+            return Ok(Some(false));
+        }
+        self.sizes = Self::per_layer_sizes(*quota, layer_bytes)?;
+        self.slots = self.sizes.len();
+        Ok(Some(true))
+    }
+    fn shrink_sizes(&mut self, keep: usize) -> Result<()> {
+        let (mut used, mut count) = (0usize, 0usize);
+        while count < self.sizes.len() {
+            let next = used.checked_add(align(self.sizes[count])?).ok_or(Error::Overflow)?;
+            if next > keep {
+                break;
+            }
+            used = next;
+            count += 1;
+        }
+        self.sizes.truncate(count);
+        self.slots = count;
+        Ok(())
     }
 }
 fn align(bytes: usize) -> Result<usize> {

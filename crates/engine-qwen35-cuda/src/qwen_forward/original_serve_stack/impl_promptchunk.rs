@@ -24,22 +24,26 @@ impl<'ctx> PromptChunk<'_, 'ctx> {
             self.scalar_policy,
             || cancel(),
         );
-        if let Err(e) = &pending {
-            crate::bringup_trace!("DBG[{:.0}s] executor.forward err {e:?}", dbg_el());
-        }
-        let pending = match pending {
-            Ok(pending) => pending,
-            Err(error) if cancel() => {
-                let _ = error;
-                return Err(SpecError::Cancelled);
-            }
-            Err(error) => return Err(SpecError::Forward(error)),
-        };
+        let pending = forward_outcome(pending, cancel)?;
         crate::bringup_trace!("DBG[{:.0}s] forward ok, publishing", dbg_el());
         let _span = super::super::prefill_profile::span(super::super::prefill_profile::Stage::Publish, None);
         pending.publish()?;
         crate::bringup_trace!("DBG[{:.0}s] published", dbg_el());
         Ok(())
+    }
+}
+/// The forward's result: a failure after a cancel request is the cancel, any other is the forward's own error.
+fn forward_outcome<P>(pending: Result<P>, cancel: &mut dyn FnMut() -> bool) -> std::result::Result<P, SpecError> {
+    if let Err(e) = &pending {
+        crate::bringup_trace!("DBG[{:.0}s] executor.forward err {e:?}", dbg_el());
+    }
+    match pending {
+        Ok(pending) => Ok(pending),
+        Err(error) if cancel() => {
+            let _ = error;
+            Err(SpecError::Cancelled)
+        }
+        Err(error) => Err(SpecError::Forward(error)),
     }
 }
 /// Bring-up tracing clock (seconds since the first call); remove together with the DBG lines.
@@ -152,45 +156,54 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     pub(super) fn prefix_resume(&mut self, request: &ServeRequest) -> Option<usize> {
         let mut prefix = self.prefix.take()?;
         let _resume_span = profile::span("request.resume");
-        let n = request.prompt.len();
         let resume = if self.broken.is_some() {
             prefix.invalidate();
             None
         } else {
-            match prefix.begin(self, &request.prompt) {
-                Ok(Some(start)) => {
-                    self.reused = start.resume;
-                    self.resume_point = start.resume;
-                    operator_text(&format!(
-                        "prefix request: n={n} hit=yes resume={} switched={} branch={} copied_tokens={} import_ms={:.1} (state+kv {:.1}, draft {:.1}) match_us={:.0} live_tokens={}",
-                        start.resume,
-                        start.switched,
-                        start.branch,
-                        start.copied_tokens,
-                        start.import_ms,
-                        prefix.last_import_split().0,
-                        prefix.last_import_split().1,
-                        start.match_us,
-                        prefix.live_tokens()
-                    ));
-                    Some(start.resume)
-                }
-                Ok(None) => {
-                    operator_text(&format!(
-                        "prefix request: n={n} hit=no resume=0 match_us={:.0}",
-                        prefix.last_match_us()
-                    ));
-                    None
-                }
-                Err(error) => {
-                    // the cache is an optimisation: drop it and start from the empty prompt (`reset`)
-                    operator_text(&format!("prefix cache: {error:?}; reading the whole prompt"));
-                    prefix.invalidate();
-                    None
-                }
-            }
+            self.prefix_begin(&mut prefix, request)
         };
         self.prefix = Some(prefix);
         resume
     }
+    fn prefix_begin(
+        &mut self,
+        prefix: &mut PrefixServe<StackState, StackBlock>,
+        request: &ServeRequest,
+    ) -> Option<usize> {
+        let n = request.prompt.len();
+        match prefix.begin(self, &request.prompt) {
+            Ok(Some(start)) => {
+                self.reused = start.resume;
+                self.resume_point = start.resume;
+                operator_text(&prefix_hit_text(n, &start, prefix));
+                Some(start.resume)
+            }
+            Ok(None) => {
+                operator_text(&format!("prefix request: n={n} hit=no resume=0 match_us={:.0}", prefix.last_match_us()));
+                None
+            }
+            Err(error) => {
+                // the cache is an optimisation: drop it and start from the empty prompt (`reset`)
+                operator_text(&format!("prefix cache: {error:?}; reading the whole prompt"));
+                prefix.invalidate();
+                None
+            }
+        }
+    }
+}
+
+fn prefix_hit_text(n: usize, start: &prefix::Start, prefix: &PrefixServe<StackState, StackBlock>) -> String {
+    format!(
+        "prefix request: n={n} hit=yes resume={} switched={} branch={} copied_tokens={} import_ms={:.1} \
+         (state+kv {:.1}, draft {:.1}) match_us={:.0} live_tokens={}",
+        start.resume,
+        start.switched,
+        start.branch,
+        start.copied_tokens,
+        start.import_ms,
+        prefix.last_import_split().0,
+        prefix.last_import_split().1,
+        start.match_us,
+        prefix.live_tokens()
+    )
 }

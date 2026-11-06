@@ -39,6 +39,13 @@ pub(super) fn blob_bytes(keys: &[MoeWeightDescriptor; 3]) -> Result<usize> {
     }
     Ok(bytes)
 }
+/// Usage counters, residency map and the initial slots of the ranked prefix.
+struct InitialSlots {
+    usage: Vec<f32>,
+    resident: Vec<i32>,
+    slots: Vec<Slot>,
+}
+
 impl AdaptivePolicy {
     /// Caller supplies actual bound descriptors, never arbitrary ready weights.
     /// Real Context/free/typed snapshots form limits. This does not upload or
@@ -48,6 +55,31 @@ impl AdaptivePolicy {
         template: [[MoeWeightDescriptor; 3]; LAYERS],
         limits: ProfileLimits,
     ) -> Result<Self> {
+        let charges = Self::template_charges(&template)?;
+        // Same full expert ranked prefix and existing 24GiB/physical/typed/
+        // window/largest-triplet/128MiB subtraction. Raw native slots do not
+        // borrow the unrelated padded MMQ layout's charges.
+        let plan = PrefixPlan::new(profile, &charges, limits)?;
+        let InitialSlots { usage, resident, slots } = Self::initial_slots_for(profile, &plan, &template)?;
+        let (candidates, victims) = (reserve(EXPERTS)?, reserve(EXPERTS)?);
+        let (ranked, pending) = (reserve(CELLS)?, reserve(ADAPT_SWAPS)?);
+        let mut owner = Self {
+            usage,
+            resident,
+            slots,
+            candidates,
+            victims,
+            ranked,
+            pending,
+            rounds: 0,
+            template,
+            charged_bytes: plan.charged_bytes,
+            metadata_bytes: 0,
+        };
+        owner.metadata_bytes = owner.measure_metadata()?;
+        Ok(owner)
+    }
+    fn template_charges(template: &[[MoeWeightDescriptor; 3]; LAYERS]) -> Result<[[usize; 3]; LAYERS]> {
         let mut charges = [[0usize; 3]; LAYERS];
         for (layer, keys) in template.iter().enumerate() {
             if keys[0].layer as usize != layer || keys[0].expert != Some(0) {
@@ -56,10 +88,13 @@ impl AdaptivePolicy {
             blob_bytes(keys)?;
             charges[layer] = keys.map(|key| key.bytes);
         }
-        // Same full expert ranked prefix and existing 24GiB/physical/typed/
-        // window/largest-triplet/128MiB subtraction. Raw native slots do not
-        // borrow the unrelated padded MMQ layout's charges.
-        let plan = PrefixPlan::new(profile, &charges, limits)?;
+        Ok(charges)
+    }
+    fn initial_slots_for(
+        profile: &RankedProfile,
+        plan: &PrefixPlan,
+        template: &[[MoeWeightDescriptor; 3]; LAYERS],
+    ) -> Result<InitialSlots> {
         let mut usage = reserve(CELLS)?;
         usage.resize(CELLS, 0.0);
         let mut resident = reserve(CELLS)?;
@@ -78,40 +113,25 @@ impl AdaptivePolicy {
             resident[index] = i32::try_from(slots.len()).map_err(|_| Error::Overflow)?;
             slots.push(Slot { keys, bytes });
         }
-        let candidates = reserve(EXPERTS)?;
-        let victims = reserve(EXPERTS)?;
-        let ranked = reserve(CELLS)?;
-        let pending = reserve(ADAPT_SWAPS)?;
-        let mut owner = Self {
-            usage,
-            resident,
-            slots,
-            candidates,
-            victims,
-            ranked,
-            pending,
-            rounds: 0,
-            template,
-            charged_bytes: plan.charged_bytes,
-            metadata_bytes: 0,
-        };
+        Ok(InitialSlots { usage, resident, slots })
+    }
+    fn measure_metadata(&self) -> Result<usize> {
         let mut metadata = std::mem::size_of::<Self>();
         for bytes in [
-            owner.usage.capacity() * std::mem::size_of::<f32>(),
-            owner.resident.capacity() * std::mem::size_of::<i32>(),
-            owner.slots.capacity() * std::mem::size_of::<Slot>(),
-            owner.candidates.capacity() * std::mem::size_of::<(f32, u32)>(),
-            owner.victims.capacity() * std::mem::size_of::<(f32, u32)>(),
-            owner.ranked.capacity() * std::mem::size_of::<Swap>(),
-            owner.pending.capacity() * std::mem::size_of::<Swap>(),
+            self.usage.capacity() * std::mem::size_of::<f32>(),
+            self.resident.capacity() * std::mem::size_of::<i32>(),
+            self.slots.capacity() * std::mem::size_of::<Slot>(),
+            self.candidates.capacity() * std::mem::size_of::<(f32, u32)>(),
+            self.victims.capacity() * std::mem::size_of::<(f32, u32)>(),
+            self.ranked.capacity() * std::mem::size_of::<Swap>(),
+            self.pending.capacity() * std::mem::size_of::<Swap>(),
         ] {
             metadata = metadata.checked_add(bytes).ok_or(Error::Overflow)?;
         }
         if metadata > HOST_CAP {
             return Err(Error::InputAllocation);
         }
-        owner.metadata_bytes = metadata;
-        Ok(owner)
+        Ok(metadata)
     }
     pub(in super::super) fn metadata_bytes(&self) -> usize {
         self.metadata_bytes
@@ -164,44 +184,53 @@ impl AdaptivePolicy {
             return Ok(&self.ranked);
         }
         for layer in 0..LAYERS {
-            self.candidates.clear();
-            self.victims.clear();
-            for expert in 0..EXPERTS {
-                let index = layer * EXPERTS + expert;
-                let value = self.usage[index];
-                if !value.is_finite() {
-                    return Err(Error::NonFinite);
-                }
-                if self.resident[index] < 0 {
-                    if value >= 2.0 {
-                        self.candidates.push((value, expert as u32));
-                    }
-                } else {
-                    self.victims.push((value, expert as u32));
-                }
-            }
-            self.candidates.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
-            self.victims.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-            for (&candidate, &victim) in self.candidates.iter().zip(&self.victims) {
-                if candidate.0 < victim.0 + 1.5 {
-                    break;
-                }
-                let slot = self.resident[layer * EXPERTS + victim.1 as usize];
-                if slot < 0 {
-                    return Err(Error::IdentityMismatch);
-                }
-                self.ranked.push(Swap {
-                    gain: candidate.0 - victim.0,
-                    layer: layer as u32,
-                    incoming: candidate.1,
-                    outgoing: victim.1,
-                    slot: slot as usize,
-                });
-            }
+            self.scan_layer(layer)?;
+            self.rank_layer_swaps(layer)?;
         }
         self.ranked.sort_unstable_by(|a, b| b.gain.total_cmp(&a.gain));
         self.ranked.truncate(ADAPT_SWAPS);
         Ok(&self.ranked)
+    }
+    /// Splits one layer's experts into swap candidates (not resident, used twice or more) and victims.
+    fn scan_layer(&mut self, layer: usize) -> Result<()> {
+        self.candidates.clear();
+        self.victims.clear();
+        for expert in 0..EXPERTS {
+            let index = layer * EXPERTS + expert;
+            let value = self.usage[index];
+            if !value.is_finite() {
+                return Err(Error::NonFinite);
+            }
+            if self.resident[index] < 0 {
+                if value >= 2.0 {
+                    self.candidates.push((value, expert as u32));
+                }
+            } else {
+                self.victims.push((value, expert as u32));
+            }
+        }
+        Ok(())
+    }
+    fn rank_layer_swaps(&mut self, layer: usize) -> Result<()> {
+        self.candidates.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+        self.victims.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        for (&candidate, &victim) in self.candidates.iter().zip(&self.victims) {
+            if candidate.0 < victim.0 + 1.5 {
+                break;
+            }
+            let slot = self.resident[layer * EXPERTS + victim.1 as usize];
+            if slot < 0 {
+                return Err(Error::IdentityMismatch);
+            }
+            self.ranked.push(Swap {
+                gain: candidate.0 - victim.0,
+                layer: layer as u32,
+                incoming: candidate.1,
+                outgoing: victim.1,
+                slot: slot as usize,
+            });
+        }
+        Ok(())
     }
     pub(in super::super) fn incoming_keys(&self, swap: Swap) -> Result<[MoeWeightDescriptor; 3]> {
         self.validate_swap(swap)?;

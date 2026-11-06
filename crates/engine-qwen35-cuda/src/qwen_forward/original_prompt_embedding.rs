@@ -18,6 +18,21 @@ impl<'ctx> OriginalPromptEmbedding<'ctx> {
         let mut table = context.allocate(bytes).map_err(driver_error)?;
         // Admit the genuine gather shape before reading any source bytes.
         OriginalMtpEmbedding::native(&table, kind, row_bytes, vocabulary).map_err(driver_error)?;
+        let source = Self::read_native_table(binding, bytes)?;
+        // One whole native table upload; file read chunks do not create new
+        // CUDA copies or synchronization boundaries.
+        table.copy_from_owned(source).map_err(driver_error)?;
+        Ok(Self {
+            binding: binding.identity(),
+            context,
+            table: Some(std::rc::Rc::new(table)),
+            kind,
+            row_bytes,
+            vocabulary,
+            failed: false,
+        })
+    }
+    fn read_native_table(binding: &ModelBinding, bytes: usize) -> Result<Vec<u8>> {
         let mut source = Vec::new();
         source.try_reserve_exact(bytes).map_err(|_| Error::InputAllocation)?;
         let read = binding.stream_native_embedding(|chunk| {
@@ -33,18 +48,7 @@ impl<'ctx> OriginalPromptEmbedding<'ctx> {
         if source.len() != bytes {
             return Err(Error::InputRead);
         }
-        // One whole native table upload; file read chunks do not create new
-        // CUDA copies or synchronization boundaries.
-        table.copy_from_owned(source).map_err(driver_error)?;
-        Ok(Self {
-            binding: binding.identity(),
-            context,
-            table: Some(std::rc::Rc::new(table)),
-            kind,
-            row_bytes,
-            vocabulary,
-            failed: false,
-        })
+        Ok(source)
     }
     /// `LELEKA_PROMPT_EMBED_ALIAS=1` (EXPERIMENTAL, off by default): the prompt path reads the same token table through the mapped
     /// host copy the native embedding already holds, instead of a second 324 MiB copy in VRAM (and a second 322 MiB read at load).

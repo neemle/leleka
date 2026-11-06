@@ -197,8 +197,43 @@ fn region_name(q: &OriginalSessionQsaLayout, pool: OriginalKvPool) -> Option<&'s
 impl OriginalSessionLayout {
     /// Facts for snapshot validation. Pure: reads the layout only.
     pub(crate) fn conversation_facts(&self) -> OriginalSessionFacts {
+        OriginalSessionFacts {
+            geometry: self.geometry_facts(),
+            max_cells: self.max_cells,
+            layer_lo: self.layer_lo,
+            layer_hi: self.layer_hi,
+            qsa_ord0: self.qsa_ord0,
+            qsa_alloc: self.qsa_alloc,
+            gdn_alloc: self.gdn_alloc,
+            gdn_state_bytes: self.gdn_state.bytes,
+            ple_hist_bytes: self.ple_hist.bytes,
+            qsa: self.qsa_facts(),
+        }
+    }
+    fn geometry_facts(&self) -> OriginalGeometryFacts {
         let g = self.geometry;
-        let qsa = (0..self.qsa_alloc)
+        OriginalGeometryFacts {
+            n_embd: g.n_embd,
+            n_layers: g.n_layers,
+            qsa_interval: g.qsa_interval,
+            state_size: g.state_size,
+            value_heads: g.value_heads,
+            conv_width: g.conv_width,
+            conv_channels: g.conv_channels,
+            value_dim: g.value_dim,
+            heads: g.heads,
+            kv_heads: g.kv_heads,
+            head_dim: g.head_dim,
+            index_heads: g.index_heads,
+            index_dim: g.index_dim,
+            hc: g.hc,
+            hc_lr: g.hc_lr,
+            experts: g.experts,
+            n_ff: g.n_ff,
+        }
+    }
+    fn qsa_facts(&self) -> Vec<OriginalQsaFacts> {
+        (0..self.qsa_alloc)
             .filter_map(|j| self.qsa.get(self.qsa_ord0 + j).and_then(Option::as_ref))
             .map(|q| OriginalQsaFacts {
                 ordinal: q.ordinal,
@@ -214,37 +249,7 @@ impl OriginalSessionLayout {
                 regions: q.regions.iter().map(|(name, _)| *name).collect(),
                 host_kv_bytes: q.host_kv_bytes,
             })
-            .collect();
-        OriginalSessionFacts {
-            geometry: OriginalGeometryFacts {
-                n_embd: g.n_embd,
-                n_layers: g.n_layers,
-                qsa_interval: g.qsa_interval,
-                state_size: g.state_size,
-                value_heads: g.value_heads,
-                conv_width: g.conv_width,
-                conv_channels: g.conv_channels,
-                value_dim: g.value_dim,
-                heads: g.heads,
-                kv_heads: g.kv_heads,
-                head_dim: g.head_dim,
-                index_heads: g.index_heads,
-                index_dim: g.index_dim,
-                hc: g.hc,
-                hc_lr: g.hc_lr,
-                experts: g.experts,
-                n_ff: g.n_ff,
-            },
-            max_cells: self.max_cells,
-            layer_lo: self.layer_lo,
-            layer_hi: self.layer_hi,
-            qsa_ord0: self.qsa_ord0,
-            qsa_alloc: self.qsa_alloc,
-            gdn_alloc: self.gdn_alloc,
-            gdn_state_bytes: self.gdn_state.bytes,
-            ple_hist_bytes: self.ple_hist.bytes,
-            qsa,
-        }
+            .collect()
     }
 
     /// The arena span of a region, or `None` when the bytes live outside the

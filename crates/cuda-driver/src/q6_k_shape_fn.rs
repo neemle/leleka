@@ -12,25 +12,12 @@ pub(super) fn q6_k_shape(rows: usize, columns: usize) -> Result<Q6KShape> {
     if rows_abi > i32::MAX as u32 || columns_abi > i32::MAX as u32 {
         return Err(Error::InvalidQ6KProjectionShape);
     }
-    let checked_bytes = |elements: usize, width: usize| -> Result<usize> {
-        let bytes = elements.checked_mul(width).ok_or(Error::InvalidQ6KProjectionShape)?;
-        valid_size(bytes).map_err(|_| Error::InvalidQ6KProjectionShape)?;
-        Ok(bytes)
-    };
     let weight_blocks = rows.checked_mul(columns / 256).ok_or(Error::InvalidQ6KProjectionShape)?;
-    let weight_bytes = checked_bytes(weight_blocks, 210)?;
-    let activation_bytes = checked_bytes(columns, 4)?;
-    let output_bytes = checked_bytes(rows, 4)?;
-    let scratch_bytes = checked_bytes(columns / 32, 36)?;
-    let quant_grid = columns / 256;
-    if quant_grid == 0 || quant_grid > i32::MAX as usize {
-        return Err(Error::InvalidQ6KProjectionShape);
-    }
-    let small_k = columns / 256 < 4;
-    let projection_ctas = if small_k { rows.div_ceil(4) } else { rows };
-    if projection_ctas == 0 || projection_ctas > i32::MAX as usize {
-        return Err(Error::InvalidQ6KProjectionShape);
-    }
+    let weight_bytes = q6_checked_bytes(weight_blocks, 210)?;
+    let activation_bytes = q6_checked_bytes(columns, 4)?;
+    let output_bytes = q6_checked_bytes(rows, 4)?;
+    let scratch_bytes = q6_checked_bytes(columns / 32, 36)?;
+    let (quant_grid, projection_ctas) = q6_grids(rows, columns)?;
     Ok(Q6KShape {
         weight_bytes,
         activation_bytes,
@@ -41,6 +28,25 @@ pub(super) fn q6_k_shape(rows: usize, columns: usize) -> Result<Q6KShape> {
         quant_grid: u32::try_from(quant_grid).map_err(|_| Error::InvalidQ6KProjectionShape)?,
         projection_grid: u32::try_from(projection_ctas).map_err(|_| Error::InvalidQ6KProjectionShape)?,
     })
+}
+/// `elements * width` bytes, within the context's size limit.
+fn q6_checked_bytes(elements: usize, width: usize) -> Result<usize> {
+    let bytes = elements.checked_mul(width).ok_or(Error::InvalidQ6KProjectionShape)?;
+    valid_size(bytes).map_err(|_| Error::InvalidQ6KProjectionShape)?;
+    Ok(bytes)
+}
+/// The quantize grid and the projection CTA count (four rows per CTA below four K blocks).
+fn q6_grids(rows: usize, columns: usize) -> Result<(usize, usize)> {
+    let quant_grid = columns / 256;
+    if quant_grid == 0 || quant_grid > i32::MAX as usize {
+        return Err(Error::InvalidQ6KProjectionShape);
+    }
+    let small_k = columns / 256 < 4;
+    let projection_ctas = if small_k { rows.div_ceil(4) } else { rows };
+    if projection_ctas == 0 || projection_ctas > i32::MAX as usize {
+        return Err(Error::InvalidQ6KProjectionShape);
+    }
+    Ok((quant_grid, projection_ctas))
 }
 pub(super) fn matvec_shape(rows: usize, columns: usize) -> Result<MatvecShape> {
     let rows_abi = u32::try_from(rows).map_err(|_| Error::InvalidMatvecShape)?;

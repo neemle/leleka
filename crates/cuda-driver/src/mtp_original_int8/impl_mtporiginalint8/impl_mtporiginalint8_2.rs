@@ -3,6 +3,18 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The ring's tail and KV PTX images must be sealed (no placeholder artifact).
+fn kv_assets_sealed() -> Result<()> {
+    for ptx in [
+        include_bytes!("../../mtp_original_tail.ptx").as_slice(),
+        include_bytes!("../../mtp_original_kv.ptx").as_slice(),
+    ] {
+        if ptx.windows(8).any(|w| w == b"UNSEALED") {
+            return Err(Error::UnsupportedQwenOperation);
+        }
+    }
+    Ok(())
+}
 impl<'ctx> MtpOriginalInt8<'ctx> {
     pub fn planned_device_bytes(max_t: usize) -> Result<usize> {
         Ok(layout(max_t)?.1.into_iter().sum())
@@ -25,18 +37,23 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             return Err(Error::ContextPoisoned);
         }
         // Refuse placeholders before any host or device owner allocation.
-        for ptx in [
-            include_bytes!("../../mtp_original_tail.ptx").as_slice(),
-            include_bytes!("../../mtp_original_kv.ptx").as_slice(),
-        ] {
-            if ptx.windows(8).any(|w| w == b"UNSEALED") {
-                return Err(Error::UnsupportedQwenOperation);
-            }
-        }
+        kv_assets_sealed()?;
         let needed = sizes.into_iter().sum::<usize>().checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
         if c.allocated_bytes().checked_add(needed).is_none_or(|n| n > c.budget) || c.memory_info()?.0 < needed {
             return Err(Error::BudgetExceeded);
         }
+        let mut o = Self::unloaded(c, max_t, (slots, sizes));
+        if let Err(e) = o.bring_up() {
+            return combine(Err(e), o.close());
+        }
+        Ok(o)
+    }
+    /// A ring that owns its (still empty) physical storage; no module, mapping or buffer exists yet.
+    pub(in super::super) fn unloaded(
+        c: &'ctx Context<'ctx>,
+        max_t: usize,
+        (slots, sizes): (usize, [usize; 15]),
+    ) -> Self {
         let origin = Rc::new(Origin);
         let physical = Rc::new(PhysicalRing {
             context: c,
@@ -49,7 +66,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             failed: Cell::new(false),
             active: Cell::new(true),
         });
-        let mut o = Self {
+        Self {
             context: c,
             origin,
             max_t,
@@ -59,51 +76,54 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             current: None,
             failed: false,
             generation: 0,
-        };
-        let operation = (|| {
-            let guard = c.enter().inspect_err(|_| {
-                c.poison();
-                c.retain_driver();
-            })?;
-            let load = (|| {
-                o.physical_mut()?.modules[0] =
-                    Some(Module::load(include_bytes!("../../mtp_original_tail.ptx"), TAIL_ENTRIES)?);
-                o.physical_mut()?.modules[1] =
-                    Some(Module::load(include_bytes!("../../mtp_original_kv.ptx"), KV_ENTRIES)?);
-                o.physical_mut()?.modules[2] =
-                    Some(Module::load(include_bytes!("../../qsa_native_decode.ptx"), ATTN_ENTRIES)?);
-                *o.physical_mut()?.mapped.get_mut() = Some(MappedOwner::new()?);
-                if o.physical()?.mapped.borrow().as_ref().is_none_or(|m| m.bytes() != MTP_ORIGINAL_PINNED_HOST_BYTES) {
-                    return Err(Error::InvalidSize);
-                }
-                Ok(())
-            })();
-            let pop = guard.finish();
-            if pop.is_err() {
-                o.poison();
-            }
-            combine(load, pop)?;
-            for (i, n) in sizes.into_iter().enumerate() {
-                o.physical_mut()?.buffers[i] = Some(c.allocate(n)?);
-            }
-            // Real initialized pools; no reader ever names an unwritten logical cell.
-            for i in 0..4 {
-                o.copy_from_physical(i, &zero_bytes(sizes[i])?)?;
-            }
-            let mut table = zero_bytes(65536 * 4)?;
-            for (p, b) in table.chunks_exact_mut(4).enumerate() {
-                b.copy_from_slice(&((p % slots) as i32).to_le_bytes());
-            }
-            o.copy_from_physical(4, &table)?;
-            if c.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
-        if let Err(e) = operation {
-            return combine(Err(e), o.close());
         }
-        Ok(o)
+    }
+    fn bring_up(&mut self) -> Result<()> {
+        let c = self.context;
+        let guard = c.enter().inspect_err(|_| {
+            c.poison();
+            c.retain_driver();
+        })?;
+        let load = self.load_modules();
+        let pop = guard.finish();
+        if pop.is_err() {
+            self.poison();
+        }
+        combine(load, pop)?;
+        for (i, n) in self.sizes.into_iter().enumerate() {
+            self.physical_mut()?.buffers[i] = Some(c.allocate(n)?);
+        }
+        self.init_pools()?;
+        if c.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+    fn load_modules(&mut self) -> Result<()> {
+        self.physical_mut()?.modules[0] =
+            Some(Module::load(include_bytes!("../../mtp_original_tail.ptx"), TAIL_ENTRIES)?);
+        self.physical_mut()?.modules[1] = Some(Module::load(include_bytes!("../../mtp_original_kv.ptx"), KV_ENTRIES)?);
+        self.physical_mut()?.modules[2] =
+            Some(Module::load(include_bytes!("../../qsa_native_decode.ptx"), ATTN_ENTRIES)?);
+        self.map_host()
+    }
+    fn map_host(&mut self) -> Result<()> {
+        *self.physical_mut()?.mapped.get_mut() = Some(MappedOwner::new()?);
+        if self.physical()?.mapped.borrow().as_ref().is_none_or(|m| m.bytes() != MTP_ORIGINAL_PINNED_HOST_BYTES) {
+            return Err(Error::InvalidSize);
+        }
+        Ok(())
+    }
+    /// Real initialized pools; no reader ever names an unwritten logical cell.
+    fn init_pools(&mut self) -> Result<()> {
+        for i in 0..4 {
+            self.copy_from_physical(i, &zero_bytes(self.sizes[i])?)?;
+        }
+        let mut table = zero_bytes(65536 * 4)?;
+        for (p, b) in table.chunks_exact_mut(4).enumerate() {
+            b.copy_from_slice(&((p % self.slots) as i32).to_le_bytes());
+        }
+        self.copy_from_physical(4, &table)
     }
     pub(in super::super) fn physical(&self) -> Result<&PhysicalRing<'ctx>> {
         self.physical.as_deref().ok_or(Error::ContextPoisoned)

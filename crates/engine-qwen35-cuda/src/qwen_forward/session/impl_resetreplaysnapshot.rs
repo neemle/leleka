@@ -51,6 +51,88 @@ impl ResetReplaySnapshot {
     }
 }
 
+/// The host products one oracle capture gathers over the 36 GDN and 12 QSA layers.
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+struct OracleParts {
+    gdn: Vec<f32>,
+    tails: Vec<f32>,
+    dead: Vec<f32>,
+    blocks: Vec<[u8; 4]>,
+}
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn capture_gdn(s: &ResetReplaySnapshot, index: usize, gdn: &mut Vec<f32>) -> Result<()> {
+    if !s.gdn_layers[index] || s.qsa_layers[index] {
+        return Err(Error::IdentityMismatch);
+    }
+    let state = s.gdn[index].as_ref().ok_or(Error::IdentityMismatch)?;
+    if state.values().len() != 786432 || state.history().len() != 30720 {
+        return Err(Error::InvalidDimension);
+    }
+    gdn.extend_from_slice(state.values());
+    gdn.extend_from_slice(state.history());
+    Ok(())
+}
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn capture_qsa(s: &ResetReplaySnapshot, index: usize, parts: &mut OracleParts) -> Result<()> {
+    if !s.qsa_layers[index] || s.gdn_layers[index] {
+        return Err(Error::IdentityMismatch);
+    }
+    let state = s.qsa[index].as_ref().ok_or(Error::IdentityMismatch)?;
+    let (k, v, pooled, tail, d) = state.oracle_capture_parts()?;
+    super::super::oracle_capture::file_bytes(&format!("layer{index}.k.f16"), &k)?;
+    super::super::oracle_capture::file_bytes(&format!("layer{index}.v.f16"), &v)?;
+    super::super::oracle_capture::file_f32(&format!("layer{index}.pooled.f32"), &pooled)?;
+    parts.tails.extend_from_slice(&tail);
+    parts.dead.extend_from_slice(&d);
+    // Original native append changes initialized -1 only upon completed block (pos 3).
+    // Fixed prefixes 1/2 have no independent candidate block-pos storage; normalize metadata only.
+    parts.blocks.push((-1i32).to_le_bytes());
+    Ok(())
+}
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn capture_layers(s: &ResetReplaySnapshot) -> Result<OracleParts> {
+    let mut gdn = Vec::new();
+    gdn.try_reserve_exact(36 * (786432 + 30720)).map_err(|_| Error::InputAllocation)?;
+    let mut parts = OracleParts { gdn, tails: Vec::new(), dead: Vec::new(), blocks: Vec::new() };
+    let mut gc = 0;
+    let mut qc = 0;
+    for index in 0..48 {
+        if index % 4 != 3 {
+            capture_gdn(s, index, &mut parts.gdn)?;
+            gc += 1;
+        } else {
+            capture_qsa(s, index, &mut parts)?;
+            qc += 1;
+        }
+    }
+    if gc != 36 || qc != 12 {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(parts)
+}
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn write_oracle_files(s: &ResetReplaySnapshot, position: u64, parts: &OracleParts) -> Result<()> {
+    super::super::oracle_capture::file_f32("gdn_recurrence_conv.f32", &parts.gdn)?;
+    super::super::oracle_capture::file_f32(
+        "ple_history.f32",
+        s.ple.as_ref().ok_or(Error::IdentityMismatch)?.oracle_history(),
+    )?;
+    super::super::oracle_capture::file_f32("qsa_tail.f32", &parts.tails)?;
+    super::super::oracle_capture::file_f32("qsa_dead.f32", &parts.dead)?;
+    super::super::oracle_capture::file_bytes("qsa_block_pos.i32", &parts.blocks.concat())?;
+    super::super::oracle_capture::file_bytes("next_position.i64", &s.next_position.to_le_bytes())?;
+    let tokens: [i32; 2] = [0, 1];
+    super::super::oracle_capture::file_bytes(
+        "tokens.i32",
+        &tokens[..(position + 1) as usize].iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(),
+    )?;
+    super::super::oracle_capture::file_bytes(
+        "ple_prev.i32",
+        &s.predecessors.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(),
+    )?;
+    Ok(())
+}
+
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl QwenSession<'_> {
     pub(in super::super) fn oracle_capture_committed(&self, binding: &ModelBinding, position: u64) -> Result<()> {
@@ -59,78 +141,11 @@ impl QwenSession<'_> {
         if position > 1 || !s.has_prefix(position + 1, prior) || s.layer_count != 48 || !s.ple_required {
             return Err(Error::IdentityMismatch);
         }
-        let mut gdn = Vec::new();
-        gdn.try_reserve_exact(36 * (786432 + 30720)).map_err(|_| Error::InputAllocation)?;
-        let mut tails = Vec::new();
-        let mut dead = Vec::new();
-        let mut blocks = Vec::new();
-        let mut gc = 0;
-        let mut qc = 0;
-        for index in 0..48 {
-            if index % 4 != 3 {
-                if !s.gdn_layers[index] || s.qsa_layers[index] {
-                    return Err(Error::IdentityMismatch);
-                }
-                let state = s.gdn[index].as_ref().ok_or(Error::IdentityMismatch)?;
-                if state.values().len() != 786432 || state.history().len() != 30720 {
-                    return Err(Error::InvalidDimension);
-                }
-                gdn.extend_from_slice(state.values());
-                gdn.extend_from_slice(state.history());
-                gc += 1;
-            } else {
-                if !s.qsa_layers[index] || s.gdn_layers[index] {
-                    return Err(Error::IdentityMismatch);
-                }
-                let state = s.qsa[index].as_ref().ok_or(Error::IdentityMismatch)?;
-                let (k, v, pooled, tail, d) = state.oracle_capture_parts()?;
-                super::super::oracle_capture::file_bytes(&format!("layer{index}.k.f16"), &k)?;
-                super::super::oracle_capture::file_bytes(&format!("layer{index}.v.f16"), &v)?;
-                super::super::oracle_capture::file_f32(&format!("layer{index}.pooled.f32"), &pooled)?;
-                tails.extend_from_slice(&tail);
-                dead.extend_from_slice(&d);
-                // Original native append changes initialized -1 only upon completed block (pos 3).
-                // Fixed prefixes 1/2 have no independent candidate block-pos storage; normalize metadata only.
-                blocks.push((-1i32).to_le_bytes());
-                qc += 1;
-            }
-        }
-        if gc != 36 || qc != 12 {
-            return Err(Error::InvalidDimension);
-        }
-        super::super::oracle_capture::file_f32("gdn_recurrence_conv.f32", &gdn)?;
-        super::super::oracle_capture::file_f32(
-            "ple_history.f32",
-            s.ple.as_ref().ok_or(Error::IdentityMismatch)?.oracle_history(),
-        )?;
-        super::super::oracle_capture::file_f32("qsa_tail.f32", &tails)?;
-        super::super::oracle_capture::file_f32("qsa_dead.f32", &dead)?;
-        super::super::oracle_capture::file_bytes("qsa_block_pos.i32", &blocks.concat())?;
-        super::super::oracle_capture::file_bytes("next_position.i64", &s.next_position.to_le_bytes())?;
-        let tokens: [i32; 2] = [0, 1];
-        super::super::oracle_capture::file_bytes(
-            "tokens.i32",
-            &tokens[..(position + 1) as usize].iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(),
-        )?;
-        super::super::oracle_capture::file_bytes(
-            "ple_prev.i32",
-            &s.predecessors.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(),
-        )?;
-        Ok(())
+        let parts = capture_layers(&s)?;
+        write_oracle_files(&s, position, &parts)
     }
-    pub(crate) fn test_reset_replay_snapshot(&self, binding: &ModelBinding) -> Result<ResetReplaySnapshot> {
-        if self.owner_thread != std::thread::current().id()
-            || !self.binding.matches(&binding.identity())
-            || self.layer_count != binding.layer_count()
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        if self.cuda_failed {
-            return Err(Error::CudaExecution);
-        }
-        let position =
-            Position::new(self.next_position, Dimension::new(u64::from(binding.input_constants().context_length()))?)?;
-        let layers = Dimension::new(u64::from(self.layer_count))?;
+    /// Every retained prior validates against the session lineage at the next position, or is absent.
+    fn validate_reset_states(&self, position: Position, layers: Dimension) -> Result<()> {
         match &self.ple_state {
             Some(state) if self.ple_required && self.next_position > 0 => {
                 state.validate(&self.binding, &self.ple_owner, position)?;
@@ -154,6 +169,22 @@ impl QwenSession<'_> {
                 _ => return Err(Error::IdentityMismatch),
             }
         }
+        Ok(())
+    }
+    pub(crate) fn test_reset_replay_snapshot(&self, binding: &ModelBinding) -> Result<ResetReplaySnapshot> {
+        if self.owner_thread != std::thread::current().id()
+            || !self.binding.matches(&binding.identity())
+            || self.layer_count != binding.layer_count()
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        if self.cuda_failed {
+            return Err(Error::CudaExecution);
+        }
+        let position =
+            Position::new(self.next_position, Dimension::new(u64::from(binding.input_constants().context_length()))?)?;
+        let layers = Dimension::new(u64::from(self.layer_count))?;
+        self.validate_reset_states(position, layers)?;
         Ok(ResetReplaySnapshot {
             binding: self.binding.clone(),
             predecessors: self.predecessors,

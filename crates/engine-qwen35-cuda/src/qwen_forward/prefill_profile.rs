@@ -184,6 +184,24 @@ pub(crate) fn begin_chunk() {
     CHUNK.with(|c| *c.borrow_mut() = Some(Instant::now()));
 }
 
+/// The top-level spans of a chunk (the nested moe.* and inject spans are excluded).
+const TOP_LEVEL: [Stage; 14] = [
+    Stage::Input,
+    Stage::Initialize,
+    Stage::Ple,
+    Stage::Validate,
+    Stage::AttnRead,
+    Stage::Gdn,
+    Stage::Qsa,
+    Stage::FfnRead,
+    Stage::Moe,
+    Stage::Final,
+    Stage::DraftKv,
+    Stage::FinishPreview,
+    Stage::Publish,
+    Stage::Lend,
+];
+
 /// Print the chunk's breakdown (`tokens` rows, starting at `first`) and reset.
 pub(crate) fn end_chunk(first: u64, tokens: usize) {
     if !enabled() {
@@ -205,24 +223,8 @@ pub(crate) fn end_chunk(first: u64, tokens: usize) {
             line.push_str(&format!(" {}={:.1}", stage.name(), ms(value)));
         }
     }
-    // Time of the chunk outside every top-level span (the nested moe.* and inject spans are excluded).
-    let top = [
-        Stage::Input,
-        Stage::Initialize,
-        Stage::Ple,
-        Stage::Validate,
-        Stage::AttnRead,
-        Stage::Gdn,
-        Stage::Qsa,
-        Stage::FfnRead,
-        Stage::Moe,
-        Stage::Final,
-        Stage::DraftKv,
-        Stage::FinishPreview,
-        Stage::Publish,
-        Stage::Lend,
-    ];
-    let covered: Duration = top.iter().map(|s| acc[s.index()]).sum();
+    let covered: Duration = TOP_LEVEL.iter().map(|s| acc[s.index()]).sum();
+    // Time of the chunk outside every top-level span.
     line.push_str(&format!(" other={:.1}", ms(total.saturating_sub(covered))));
     eprintln!("{line}");
     let commands = leleka_cuda_driver::command_profile::take_report();

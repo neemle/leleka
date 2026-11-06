@@ -192,15 +192,9 @@ pub(crate) struct CacheFacts {
     pub(crate) prefix_budget_bytes: u64,
 }
 
-/// The `build`, `model` and `config` lines (without the `leleka-serve ` prefix), in this order.
-pub(crate) fn startup_lines(
-    build: &BuildInfo,
-    profile: &ProfileInfo,
-    model: &ModelInfo,
-    config: &ConfigFacts,
-) -> Vec<String> {
-    let mut lines = Vec::with_capacity(3);
-    lines.push(line(
+/// The `build` line.
+fn build_line(build: &BuildInfo, profile: &ProfileInfo, config: &ConfigFacts) -> String {
+    line(
         "build",
         &[
             ("commit", build.commit.clone()),
@@ -212,7 +206,10 @@ pub(crate) fn startup_lines(
             ("profile_sha256", profile.sha256.clone().unwrap_or_else(|| "unset".to_owned())),
             ("values_sha256", config.values_sha256()),
         ],
-    ));
+    )
+}
+/// The `model` line.
+fn model_line(model: &ModelInfo) -> String {
     let mut model_fields = vec![
         ("digest", model.digest.clone()),
         ("mapping", MODEL_DIGEST_MAPPING.to_owned()),
@@ -229,9 +226,17 @@ pub(crate) fn startup_lines(
     }
     let owned: Vec<(&str, String)> = file_keys.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
     model_fields.extend(owned);
-    lines.push(line("model", &model_fields));
-    lines.push(line("config", &config.fields()));
-    lines
+    line("model", &model_fields)
+}
+
+/// The `build`, `model` and `config` lines (without the `leleka-serve ` prefix), in this order.
+pub(crate) fn startup_lines(
+    build: &BuildInfo,
+    profile: &ProfileInfo,
+    model: &ModelInfo,
+    config: &ConfigFacts,
+) -> Vec<String> {
+    vec![build_line(build, profile, config), model_line(model), line("config", &config.fields())]
 }
 
 /// The `cache` line.

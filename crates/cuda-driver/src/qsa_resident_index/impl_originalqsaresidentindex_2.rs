@@ -1,8 +1,26 @@
 //! Moved out of the parent module by STRA-338: impl OriginalQsaResidentIndex (2), impl OriginalQsaResidentIndex, impl Drop_for_OriginalQsaResidentIndex, impl OriginalQsaResidentIndex.
 
+use super::impl_originalqsaresidentindex::poison_unless_host_allocation;
 #[allow(unused_imports)]
 use super::*;
 
+/// The resident image swapped into a prompt-index workspace for the length of a run; dropping it swaps both back.
+struct Placement<'a, 'ctx> {
+    owner: &'a mut OriginalQsaResidentIndex<'ctx>,
+    workspace: &'a mut QsaPromptIndexWorkspace<'ctx>,
+    sizes: [usize; 4],
+}
+impl Drop for Placement<'_, '_> {
+    fn drop(&mut self) {
+        for i in 0..4 {
+            std::mem::swap(&mut self.owner.image[i], &mut self.workspace.buffers[i]);
+            self.workspace.sizes[i] = self.sizes[i];
+        }
+        if self.workspace.is_failed() {
+            self.owner.failed = true
+        }
+    }
+}
 impl<'ctx> OriginalQsaResidentIndex<'ctx> {
     pub(in super::super) fn restore_private(
         &mut self,
@@ -35,22 +53,6 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         if !std::ptr::eq(self.context, w.context) {
             return Err(Error::ContextMismatch);
         }
-        struct Placement<'a, 'ctx> {
-            owner: &'a mut OriginalQsaResidentIndex<'ctx>,
-            workspace: &'a mut QsaPromptIndexWorkspace<'ctx>,
-            sizes: [usize; 4],
-        }
-        impl Drop for Placement<'_, '_> {
-            fn drop(&mut self) {
-                for i in 0..4 {
-                    std::mem::swap(&mut self.owner.image[i], &mut self.workspace.buffers[i]);
-                    self.workspace.sizes[i] = self.sizes[i];
-                }
-                if self.workspace.is_failed() {
-                    self.owner.failed = true
-                }
-            }
-        }
         let image_sizes = [sizes()[0], 1536, 512, 4];
         let sizes = std::array::from_fn(|i| w.sizes[i]);
         for i in 0..4 {
@@ -70,21 +72,10 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         let zero = [0u8; 1536];
         for b in self.image[1..].iter_mut().flatten() {
             let n = b.len();
-            b.copy_from(&zero[..n]).map_err(|e| {
-                if !matches!(e, Error::HostAllocation) {
-                    self.context.poison();
-                    self.context.retain_driver();
-                }
-                e
-            })?;
+            b.copy_from(&zero[..n]).map_err(|e| poison_unless_host_allocation(self.context, e))?;
         }
-        self.image[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(0, &zero[..512]).map_err(|e| {
-            if !matches!(e, Error::HostAllocation) {
-                self.context.poison();
-                self.context.retain_driver();
-            }
-            e
-        })?;
+        let first = self.image[0].as_mut().ok_or(Error::ContextPoisoned)?;
+        first.copy_from_range(0, &zero[..512]).map_err(|e| poison_unless_host_allocation(self.context, e))?;
         self.coverage.end.set(0);
         self.coverage = Rc::new(Coverage { end: Cell::new(0) });
         self.end = 0;
@@ -209,6 +200,24 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         tail: &[u8],
         end: usize,
     ) -> Result<OriginalQsaIndexCheckpoint<'ctx>> {
+        self.validate_import(spans, tail, end)?;
+        for (first, bytes) in spans {
+            self.image[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(first * Self::ROW_BYTES, bytes)?;
+        }
+        let b = self.parked_tail(tail)?;
+        let parked = OriginalQsaIndexCheckpoint(Rc::new(Saved {
+            origin: self.origin.clone(),
+            epoch: self.epoch,
+            coverage: Rc::new(Coverage { end: Cell::new(end) }),
+            end,
+            bytes: b,
+            pool: Rc::downgrade(&self.pool),
+        }));
+        self.restore_private(ws, &parked)?;
+        drop(parked);
+        self.save(ws)
+    }
+    fn validate_import(&self, spans: &[(usize, &[u8])], tail: &[u8], end: usize) -> Result<()> {
         self.validate()?;
         if self.in_flight {
             return Err(Error::InvalidQwenShape);
@@ -224,9 +233,10 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
                 return Err(Error::InvalidQwenShape);
             }
         }
-        for (first, bytes) in spans {
-            self.image[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(first * Self::ROW_BYTES, bytes)?;
-        }
+        Ok(())
+    }
+    /// A checkpoint buffer holding the parked `tail`; released (or leaked on a poisoned context) when the upload fails.
+    fn parked_tail(&self, tail: &[u8]) -> Result<DeviceBuffer<'ctx>> {
         let mut b = self.checkpoint_buffer()?;
         if let Err(e) = b.copy_from(tail) {
             if self.context.is_poisoned() {
@@ -236,16 +246,6 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
             }
             return Err(e);
         }
-        let parked = OriginalQsaIndexCheckpoint(Rc::new(Saved {
-            origin: self.origin.clone(),
-            epoch: self.epoch,
-            coverage: Rc::new(Coverage { end: Cell::new(end) }),
-            end,
-            bytes: b,
-            pool: Rc::downgrade(&self.pool),
-        }));
-        self.restore_private(ws, &parked)?;
-        drop(parked);
-        self.save(ws)
+        Ok(b)
     }
 }

@@ -124,23 +124,7 @@ impl Context<'_> {
         destination: &mut DeviceBuffer<'_>,
         slot: u32,
     ) -> Result<()> {
-        if self.poisoned.get() {
-            return Err(Error::ContextPoisoned);
-        }
-        if !std::ptr::eq(self, source.context) || !std::ptr::eq(self, destination.context) {
-            return Err(Error::ContextMismatch);
-        }
-        if source.bytes != 10_240 || destination.bytes != 102_400 || slot >= 10 {
-            return Err(Error::InvalidQwenShape);
-        }
-        let source = source.handle.ok_or(Error::ContextPoisoned)?;
-        let destination = destination.handle.ok_or(Error::ContextPoisoned)?;
-        source.validate_projection_extent(10_240, 4)?;
-        destination.validate_projection_extent(102_400, 4)?;
-        if source.overlaps(10_240, destination, 102_400) {
-            return Err(Error::OutputAliasesInput);
-        }
-        let target = destination.moe_down_slot(slot)?;
+        let (source, target) = self.pack_moe_down_admission(source, destination, slot)?;
         let guard = match self.enter() {
             Ok(guard) => guard,
             Err(error) => {
@@ -157,6 +141,34 @@ impl Context<'_> {
             self.poisoned.set(true);
         }
         combine(combine(copy, sync), restore)
+    }
+    fn pack_moe_down_admission(
+        &self,
+        source: &DeviceBuffer<'_>,
+        destination: &DeviceBuffer<'_>,
+        slot: u32,
+    ) -> Result<(ffi::BufferHandle, ffi::BufferHandle)> {
+        self.check_pack_owners(source, destination, slot)?;
+        let source = source.handle.ok_or(Error::ContextPoisoned)?;
+        let destination = destination.handle.ok_or(Error::ContextPoisoned)?;
+        source.validate_projection_extent(10_240, 4)?;
+        destination.validate_projection_extent(102_400, 4)?;
+        if source.overlaps(10_240, destination, 102_400) {
+            return Err(Error::OutputAliasesInput);
+        }
+        Ok((source, destination.moe_down_slot(slot)?))
+    }
+    fn check_pack_owners(&self, source: &DeviceBuffer<'_>, destination: &DeviceBuffer<'_>, slot: u32) -> Result<()> {
+        if self.poisoned.get() {
+            return Err(Error::ContextPoisoned);
+        }
+        if !std::ptr::eq(self, source.context) || !std::ptr::eq(self, destination.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if source.bytes != 10_240 || destination.bytes != 102_400 || slot >= 10 {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
     }
     /// Add two exact f32 byte vectors with the fixed trusted kernel. The
     /// output is usable as a computed vector only after a successful return.

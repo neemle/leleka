@@ -23,24 +23,18 @@ impl<'index, 'weights, 'ctx> OriginalQsaIndexBatch<'index, 'weights, 'ctx> {
             if self.owner.end != self.start.next_position() + self.rows {
                 return Err(Error::InvalidQwenShape);
             }
-            let saved = self.owner.save(ws)?;
-            self.owner.in_flight = false;
-            self.owner.unpublished = false;
-            if let Some(raw) = self.raw.take() {
-                raw.release()?;
-            }
-            return Ok(saved);
+            return self.publish(ws);
         }
         self.owner.restore_private(ws, &self.start)?;
         if accepted > 0 {
-            let raw = self.raw.as_ref().ok_or(Error::ContextPoisoned)?;
-            let rh = raw.handle.ok_or(Error::ContextPoisoned)?;
-            let gh = self.gamma.handle.ok_or(Error::ContextPoisoned)?;
-            self.owner
-                .placed(workspace, |w| w.replay_resident_prefix(self.start.next_position(), accepted, rh, gh, ws))?;
+            self.replay_accepted(ws, workspace, accepted)?;
         }
         self.owner.end = self.start.next_position() + accepted;
         self.owner.coverage.end.set(self.owner.end);
+        self.publish(ws)
+    }
+    /// Save the image as the new checkpoint, leave the in-flight state and release the raw rows.
+    fn publish(&mut self, ws: &mut NativeBatchWorkspace<'ctx>) -> Result<OriginalQsaIndexCheckpoint<'ctx>> {
         let saved = self.owner.save(ws)?;
         self.owner.in_flight = false;
         self.owner.unpublished = false;
@@ -48,6 +42,17 @@ impl<'index, 'weights, 'ctx> OriginalQsaIndexBatch<'index, 'weights, 'ctx> {
             raw.release()?;
         }
         Ok(saved)
+    }
+    fn replay_accepted(
+        &mut self,
+        ws: &mut NativeBatchWorkspace<'ctx>,
+        workspace: &mut QsaPromptIndexWorkspace<'ctx>,
+        accepted: usize,
+    ) -> Result<()> {
+        let raw = self.raw.as_ref().ok_or(Error::ContextPoisoned)?;
+        let rh = raw.handle.ok_or(Error::ContextPoisoned)?;
+        let gh = self.gamma.handle.ok_or(Error::ContextPoisoned)?;
+        self.owner.placed(workspace, |w| w.replay_resident_prefix(self.start.next_position(), accepted, rh, gh, ws))
     }
     pub fn abort(
         &mut self,

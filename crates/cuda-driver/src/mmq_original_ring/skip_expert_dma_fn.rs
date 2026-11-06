@@ -83,11 +83,15 @@ pub(super) fn serialize_ring(which: Drain) -> bool {
         }
     }
     let both = PRESENT[0].load(Relaxed);
-    both || PRESENT[match which {
-        Drain::Copies => 1,
-        Drain::Commands => 2,
-    }]
-    .load(Relaxed)
+    both || PRESENT[which.index()].load(Relaxed)
+}
+impl Drain {
+    fn index(self) -> usize {
+        match self {
+            Drain::Copies => 1,
+            Drain::Commands => 2,
+        }
+    }
 }
 impl Context<'_> {
     pub fn original_mmq_copy_schedule(&self, slots: usize) -> Result<OriginalMmqCopySchedule<'_>> {
@@ -97,8 +101,17 @@ impl Context<'_> {
         if self.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
-        let mut owner = OriginalMmqCopySchedule {
-            context: self,
+        let mut owner = OriginalMmqCopySchedule::unopened(self);
+        if let Err(primary) = owner.open(self, slots) {
+            return combine(Err(primary), owner.close_inner());
+        }
+        Ok(owner)
+    }
+}
+impl<'ctx> OriginalMmqCopySchedule<'ctx> {
+    fn unopened(context: &'ctx Context<'ctx>) -> Self {
+        Self {
+            context,
             api: None,
             copy: None,
             compute: None,
@@ -113,33 +126,37 @@ impl Context<'_> {
             stream_events: Vec::new(),
             stream_started: None,
             status_pool: None,
-        };
-        let result = (|| {
-            owner.events.try_reserve_exact(slots).map_err(|_| Error::HostAllocation)?;
-            if owner.metadata_bytes()? > 16 * 1024 * 1024 {
-                return Err(Error::BudgetExceeded);
-            }
-            owner.api = Some(Rc::new(Api::load()?));
-            owner.copy = Some(self.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
-            owner.compute = Some(self.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
-            for _ in 0..slots {
-                owner.events.push(Events { copied: None, used: None });
-                let e = owner.events.last_mut().ok_or(Error::ContextPoisoned)?;
-                e.copied = Some(self.original_gpu_event(OriginalEventKind::Completion)?);
-                e.used = Some(self.original_gpu_event(OriginalEventKind::Completion)?);
-            }
-            // Opaque driver stream/event residency is not called zero bytes;
-            // physical headroom is queried after creation before profile fills.
-            if self.allocated_bytes().checked_add(128 * 1024 * 1024).is_none_or(|n| n > self.budget)
-                || self.memory_info()?.0 < 128 * 1024 * 1024
-            {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
-        if let Err(primary) = result {
-            return combine(Err(primary), owner.close_inner());
         }
-        Ok(owner)
+    }
+    /// Create the copy and compute streams and the copied/used events of `slots` ring slots.
+    fn open(&mut self, context: &'ctx Context<'ctx>, slots: usize) -> Result<()> {
+        self.events.try_reserve_exact(slots).map_err(|_| Error::HostAllocation)?;
+        if self.metadata_bytes()? > 16 * 1024 * 1024 {
+            return Err(Error::BudgetExceeded);
+        }
+        self.api = Some(Rc::new(Api::load()?));
+        self.copy = Some(context.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
+        self.compute = Some(context.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
+        self.open_events(context, slots)?;
+        // Opaque driver stream/event residency is not called zero bytes;
+        // physical headroom is queried after creation before profile fills.
+        Self::check_headroom(context)
+    }
+    fn open_events(&mut self, context: &'ctx Context<'ctx>, slots: usize) -> Result<()> {
+        for _ in 0..slots {
+            self.events.push(Events { copied: None, used: None });
+            let e = self.events.last_mut().ok_or(Error::ContextPoisoned)?;
+            e.copied = Some(context.original_gpu_event(OriginalEventKind::Completion)?);
+            e.used = Some(context.original_gpu_event(OriginalEventKind::Completion)?);
+        }
+        Ok(())
+    }
+    fn check_headroom(context: &Context<'_>) -> Result<()> {
+        if context.allocated_bytes().checked_add(128 * 1024 * 1024).is_none_or(|n| n > context.budget)
+            || context.memory_info()?.0 < 128 * 1024 * 1024
+        {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
     }
 }

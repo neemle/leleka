@@ -113,16 +113,14 @@ impl<'ctx> Context<'ctx> {
         }
         lease.validate_current().map_err(|_| Error::InvalidSize)?;
         let map = ExpertFileMap::open(&lease)?;
-        let mut layer_bytes = [0usize; LAYERS];
-        let mut maximum = 0usize;
-        for (l, n) in layer_bytes.iter_mut().enumerate() {
-            for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
-                *n = (*n)
-                    .checked_add(lease.member(l as u8, role).map_err(|_| Error::InvalidSize)?.expert_bytes())
-                    .ok_or(Error::InvalidSize)?;
-            }
-            maximum = maximum.max(*n);
-        }
+        let (layer_bytes, maximum) = layer_extents(&lease)?;
+        let api = self.load_file_api()?;
+        let parts = FileSourceParts { lease, map, api, layer_bytes, maximum };
+        let source = OriginalFileExpertSource::assemble(self, parts)?;
+        source.metadata_bytes()?;
+        Ok(source)
+    }
+    fn load_file_api(&self) -> Result<std::sync::Arc<abi::Api>> {
         let guard = self.enter().inspect_err(|_| {
             self.poison();
             self.retain_driver();
@@ -133,9 +131,28 @@ impl<'ctx> Context<'ctx> {
             self.poison();
             self.retain_driver();
         }
-        let api = combine(operation, pop)?;
-        let source = OriginalFileExpertSource {
-            context: self,
+        combine(operation, pop)
+    }
+}
+/// Bytes of one expert per layer and the largest of them.
+fn layer_extents(lease: &FileExpertSourceLease) -> Result<([usize; LAYERS], usize)> {
+    let mut layer_bytes = [0usize; LAYERS];
+    let mut maximum = 0usize;
+    for (l, n) in layer_bytes.iter_mut().enumerate() {
+        for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
+            *n = (*n)
+                .checked_add(lease.member(l as u8, role).map_err(|_| Error::InvalidSize)?.expert_bytes())
+                .ok_or(Error::InvalidSize)?;
+        }
+        maximum = maximum.max(*n);
+    }
+    Ok((layer_bytes, maximum))
+}
+impl<'ctx> OriginalFileExpertSource<'ctx> {
+    fn assemble(context: &'ctx Context<'ctx>, parts: FileSourceParts) -> Result<Self> {
+        let FileSourceParts { lease, map, api, layer_bytes, maximum } = parts;
+        Ok(Self {
+            context,
             lease: Rc::new(lease),
             map: Some(map),
             api: Some(api),
@@ -159,8 +176,14 @@ impl<'ctx> Context<'ctx> {
             counts: Cell::new(OriginalFileSourceCounters::default()),
             closed: false,
             failed: false,
-        };
-        source.metadata_bytes()?;
-        Ok(source)
+        })
     }
+}
+/// What a file expert source is built from once the lease, the mapping and the driver table exist.
+struct FileSourceParts {
+    lease: FileExpertSourceLease,
+    map: ExpertFileMap,
+    api: std::sync::Arc<abi::Api>,
+    layer_bytes: [usize; LAYERS],
+    maximum: usize,
 }

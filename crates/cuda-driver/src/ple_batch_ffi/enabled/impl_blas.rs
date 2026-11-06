@@ -26,34 +26,37 @@ impl Blas {
             _driver: Some(driver),
             _vendor: Some(vendor),
         };
-        let result = (|| {
-            let mut stream = std::ptr::null_mut();
-            // SAFETY: current owner Context; actual private NON_BLOCKING stream.
-            check("cuStreamCreate", unsafe { stream_create(&mut stream, 1) })?;
-            if stream.is_null() {
-                return Err(Error::InvalidDriverValue("cuStreamCreate"));
-            }
-            owner.stream = Some(stream as usize);
-            crate::compute_drain::register(stream as usize);
-            let mut h = std::ptr::null_mut();
-            // SAFETY: current owner Context, valid writable output.
-            check("cublasCreate_v2", unsafe { create(&mut h) })?;
-            if h.is_null() {
-                return Err(Error::InvalidDriverValue("cublasCreate_v2"));
-            }
-            owner.handle = Some(h as usize);
-            // SAFETY: actual owned handle/stream and admitted whole workspace.
-            check("cublasSetStream_v2", unsafe { set_stream(h, stream) })?;
-            check("cublasSetWorkspace_v2", unsafe {
-                set_workspace(h, workspace.qwen_address() as *mut c_void, bytes)
-            })?;
-            check("cublasSetMathMode", unsafe { set_math(h, 0) })?; // CUBLAS_DEFAULT_MATH
-            Ok(())
-        })();
+        let symbols = HandleSymbols { stream_create, create, set_stream, set_workspace, set_math };
+        let result = owner.init_handle(symbols, (workspace, bytes));
         if let Err(e) = result {
             return combine(Err(e), owner.close());
         }
         Ok(owner)
+    }
+    /// Creates the private stream and the cuBLAS handle, binds them and the whole workspace; both stay recorded for
+    /// `close` even when a later step fails.
+    fn init_handle(&mut self, symbols: HandleSymbols, (workspace, bytes): (BufferHandle, usize)) -> Result<()> {
+        let HandleSymbols { stream_create, create, set_stream, set_workspace, set_math } = symbols;
+        let mut stream = std::ptr::null_mut();
+        // SAFETY: current owner Context; actual private NON_BLOCKING stream.
+        check("cuStreamCreate", unsafe { stream_create(&mut stream, 1) })?;
+        if stream.is_null() {
+            return Err(Error::InvalidDriverValue("cuStreamCreate"));
+        }
+        self.stream = Some(stream as usize);
+        crate::compute_drain::register(stream as usize);
+        let mut h = std::ptr::null_mut();
+        // SAFETY: current owner Context, valid writable output.
+        check("cublasCreate_v2", unsafe { create(&mut h) })?;
+        if h.is_null() {
+            return Err(Error::InvalidDriverValue("cublasCreate_v2"));
+        }
+        self.handle = Some(h as usize);
+        // SAFETY: actual owned handle/stream and admitted whole workspace.
+        check("cublasSetStream_v2", unsafe { set_stream(h, stream) })?;
+        check("cublasSetWorkspace_v2", unsafe { set_workspace(h, workspace.qwen_address() as *mut c_void, bytes) })?;
+        check("cublasSetMathMode", unsafe { set_math(h, 0) })?; // CUBLAS_DEFAULT_MATH
+        Ok(())
     }
     pub(crate) fn stream(&self) -> usize {
         self.stream.expect("private live stream")
@@ -71,29 +74,7 @@ impl Blas {
         alpha: &f32,
         beta: &f32,
     ) -> Result<()> {
-        if !(1..=8192).contains(&t)
-            || !matches!(
-                (n, k),
-                (10240, 2560)
-                    | (2560, 2560)
-                    | (320, 10240)
-                    | (10240, 320)
-                    | (4, 10240)
-                    | (6144, 2560)
-                    | (2560, 6144)
-                    | (48, 2560)
-                    | (12288, 2560)
-                    | (512, 2560)
-                    | (128, 2560)
-                    // Literal Original shared expert and shared-router
-                    // shapes; private typed producers authenticate owners.
-                    | (640, 2560)
-                    | (2560, 640)
-                    | (1, 2560)
-            )
-            || *alpha != 1.0
-            || (*beta != 0.0 && *beta != 1.0)
-        {
+        if !gemm_shape_admitted((t, n, k), alpha, beta) {
             return Err(Error::InvalidQwenShape);
         }
         x.validate_projection_extent(t as usize * k as usize * 2, 2)?;
@@ -103,32 +84,9 @@ impl Blas {
             InputType::Bf16 => 14,
             InputType::F16 => 2,
         }; // CUDA_R_16BF/F
-        // SAFETY: only closed producers call this private ABI after whole
-        // owner Context/shape/alias checks. Actual owners and alpha/beta
-        // command storage remain live through the same stream drain.
-        check("cublasGemmEx", unsafe {
-            (self.gemm)(
-                self.handle.ok_or(Error::ContextPoisoned)? as *mut c_void,
-                1,
-                0,
-                n,
-                t,
-                k,
-                (alpha as *const f32).cast(),
-                w.qwen_address() as *const c_void,
-                dtype,
-                k,
-                x.qwen_address() as *const c_void,
-                dtype,
-                k,
-                (beta as *const f32).cast(),
-                y.qwen_address() as *mut c_void,
-                0,
-                n,
-                68,
-                -1,
-            )
-        }) // OP_T/OP_N/F32/COMPUTE32F/DEFAULT
+        // only closed producers call this private ABI after whole owner Context/shape/alias checks
+        let call = GemmEx { x, w, y, dtype, dims: (t, n, k), ldy: n, alpha, beta };
+        self.gemm_ex(call) // OP_T/OP_N/F32/COMPUTE32F/DEFAULT
     }
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn gemm_bf16(
@@ -181,31 +139,9 @@ impl Blas {
         let offset = if beta_role { 48 * 4 } else { 0 };
         let bytes = ((t as usize - 1) * 96 + 48) * 4;
         let y = ab.checked_subspan(whole, offset, bytes)?;
-        // SAFETY: fixed exact originalABstride; actual owners retained by
-        // the GDN producer until same-stream drain. No arbitrary ldy API.
-        check("cublasGemmEx", unsafe {
-            (self.gemm)(
-                self.handle.ok_or(Error::ContextPoisoned)? as *mut c_void,
-                1,
-                0,
-                48,
-                t,
-                2560,
-                (alpha as *const f32).cast(),
-                w.qwen_address() as *const c_void,
-                14,
-                2560,
-                x.qwen_address() as *const c_void,
-                14,
-                2560,
-                (beta as *const f32).cast(),
-                y.qwen_address() as *mut c_void,
-                0,
-                96,
-                68,
-                -1,
-            )
-        })
+        // fixed exact originalABstride; actual owners retained by the GDN producer until same-stream drain
+        let call = GemmEx { x, w, y, dtype: 14, dims: (t, 48, 2560), ldy: 96, alpha, beta };
+        self.gemm_ex(call)
     }
     /// Closed Original Option-B layouts. WHOLE owner checks are made by
     /// NativeGdnGemm before these private admitted addresses reach cuBLAS.
@@ -225,22 +161,7 @@ impl Blas {
         y_offset: usize,
         beta: &f32,
     ) -> Result<()> {
-        if !(1..=8192).contains(&t) {
-            return Err(Error::InvalidQwenShape);
-        }
-        if bf16 {
-            let interleaved = (n, k, ldy) == (48, 2560, 96) && matches!(y_offset, 0 | 48);
-            let moe = matches!((n, k), (512, 2560) | (1, 2560)) && ldy == n && y_offset == 0;
-            if (!interleaved && !moe) || (*beta != 0.0 && *beta != 1.0) {
-                return Err(Error::InvalidQwenShape);
-            }
-        } else if !matches!((n, k), (10240, 2560) | (6144, 2560) | (2560, 6144) | (640, 2560) | (2560, 640))
-            || ldy != n
-            || y_offset != 0
-            || *beta != 0.0
-        {
-            return Err(Error::InvalidQwenShape);
-        }
+        gdn_shape_admitted(bf16, (t, n, k), (ldy, y_offset), beta)?;
         x.validate_projection_extent(t as usize * k as usize * 2, 2)?;
         w.validate_projection_extent(n as usize * k as usize * 2, 2)?;
         let whole = t as usize * ldy as usize * 4;
@@ -249,10 +170,17 @@ impl Blas {
         let output = y.checked_subspan(whole, y_offset * 4, consumed)?;
         let dtype = if bf16 { 14 } else { 2 };
         let alpha = 1.0f32;
-        // SAFETY: fixed shapes/stride/offset from authentic WHOLE loans.
-        // The exclusive actual workspace and producer-owned arguments,
-        // buffers and weights are retained through its same-stream drain.
-        // Default cuBLAS HOST scalar mode consumes alpha/beta in this call.
+        // fixed shapes/stride/offset from authentic WHOLE loans; the exclusive actual workspace and producer-owned
+        // arguments, buffers and weights are retained through its same-stream drain
+        self.gemm_ex(GemmEx { x, w, y: output, dtype, dims: (t, n, k), ldy, alpha: &alpha, beta })
+    }
+    /// The one `cublasGemmEx` call of this module: `y[t][n] = alpha * x[t][k] w[n][k]^T + beta * y`, 16-bit inputs,
+    /// F32 output with leading dimension `ldy`, OP_T/OP_N and COMPUTE32F/DEFAULT.
+    fn gemm_ex(&self, c: GemmEx<'_>) -> Result<()> {
+        let (t, n, k) = c.dims;
+        // SAFETY: the callers admitted the shapes/strides/offsets and the whole owners; the actual owners and the
+        // alpha/beta command storage remain live through the same stream drain. Default cuBLAS HOST scalar mode
+        // consumes alpha/beta in this call.
         check("cublasGemmEx", unsafe {
             (self.gemm)(
                 self.handle.ok_or(Error::ContextPoisoned)? as *mut c_void,
@@ -261,17 +189,17 @@ impl Blas {
                 n,
                 t,
                 k,
-                (&alpha as *const f32).cast(),
-                w.qwen_address() as *const c_void,
-                dtype,
+                (c.alpha as *const f32).cast(),
+                c.w.qwen_address() as *const c_void,
+                c.dtype,
                 k,
-                x.qwen_address() as *const c_void,
-                dtype,
+                c.x.qwen_address() as *const c_void,
+                c.dtype,
                 k,
-                (beta as *const f32).cast(),
-                output.qwen_address() as *mut c_void,
+                (c.beta as *const f32).cast(),
+                c.y.qwen_address() as *mut c_void,
                 0,
-                ldy,
+                c.ldy,
                 68,
                 -1,
             )
@@ -286,4 +214,72 @@ impl Blas {
     pub(crate) fn close(mut self) -> Result<()> {
         self.close_inner()
     }
+}
+
+/// The operands and shape of one `cublasGemmEx`: `dims` is `(t, n, k)`.
+struct GemmEx<'a> {
+    x: BufferHandle,
+    w: BufferHandle,
+    y: BufferHandle,
+    dtype: i32,
+    dims: (i32, i32, i32),
+    ldy: i32,
+    alpha: &'a f32,
+    beta: &'a f32,
+}
+
+/// The literal Original shapes of `Blas::gemm`: `(n, k)` pairs of the Original shared expert and shared router
+/// included (private typed producers authenticate owners).
+fn gemm_shape_admitted((t, n, k): (i32, i32, i32), alpha: &f32, beta: &f32) -> bool {
+    (1..=8192).contains(&t)
+        && matches!(
+            (n, k),
+            (10240, 2560)
+                | (2560, 2560)
+                | (320, 10240)
+                | (10240, 320)
+                | (4, 10240)
+                | (6144, 2560)
+                | (2560, 6144)
+                | (48, 2560)
+                | (12288, 2560)
+                | (512, 2560)
+                | (128, 2560)
+                | (640, 2560)
+                | (2560, 640)
+                | (1, 2560)
+        )
+        && *alpha == 1.0
+        && (*beta == 0.0 || *beta == 1.0)
+}
+
+/// The closed Option-B layouts of `Blas::gemm_gdn`: BF16 interleaved Alpha/Beta and router/shared scalar, F16
+/// QKV/Z/Out and shared expert.
+fn gdn_shape_admitted(bf16: bool, (t, n, k): (i32, i32, i32), (ldy, y_offset): (i32, usize), beta: &f32) -> Result<()> {
+    if !(1..=8192).contains(&t) {
+        return Err(Error::InvalidQwenShape);
+    }
+    if bf16 {
+        let interleaved = (n, k, ldy) == (48, 2560, 96) && matches!(y_offset, 0 | 48);
+        let moe = matches!((n, k), (512, 2560) | (1, 2560)) && ldy == n && y_offset == 0;
+        if (!interleaved && !moe) || (*beta != 0.0 && *beta != 1.0) {
+            return Err(Error::InvalidQwenShape);
+        }
+    } else if !matches!((n, k), (10240, 2560) | (6144, 2560) | (2560, 6144) | (640, 2560) | (2560, 640))
+        || ldy != n
+        || y_offset != 0
+        || *beta != 0.0
+    {
+        return Err(Error::InvalidQwenShape);
+    }
+    Ok(())
+}
+
+/// The driver and cuBLAS entry points `Blas::init_handle` binds.
+struct HandleSymbols {
+    stream_create: StreamCreate,
+    create: Create,
+    set_stream: SetStream,
+    set_workspace: SetWorkspace,
+    set_math: SetMath,
 }

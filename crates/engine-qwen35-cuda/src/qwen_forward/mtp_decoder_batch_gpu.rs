@@ -63,10 +63,7 @@ struct Report {
     guards: usize,
 }
 
-#[test]
-#[ignore = "Root-only exact pinned binding/one load/changed GPU boundary; no live overlap"]
-fn authentic_scalar_first_mtp_batch_prefix_rejection_cancel_and_cleanup() {
-    assert!(env::var("LELEKA_STRA169_RUN_MTP_BATCH_NUMERIC").is_ok_and(|v| v == "yes"));
+fn open_binding() -> (ModelBinding, InheritedKarArchive) {
     let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("sealed FD missing").parse().unwrap();
     assert!((3..=1048576).contains(&fd));
     let shard0 = VerifiedGgufFile::open(&path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0).unwrap();
@@ -80,15 +77,24 @@ fn authentic_scalar_first_mtp_batch_prefix_rejection_cancel_and_cleanup() {
         &path("LELEKA_STRA169_MTP_STAGING"),
     )
     .unwrap();
-    let driver = Driver::load().unwrap();
-    let device = driver.device(0).unwrap();
-    let context = Rc::new(device.create_context(28 * 1024 * 1024 * 1024).unwrap());
-    let output = OutputStage::load(&binding, context.as_ref()).unwrap();
-    let mut kar = KarPleCache::new(context.as_ref(), binding.kar_ple_binding().unwrap()).unwrap();
-    let mut cache = Some(MoeWeightCache::new(&binding, context.as_ref()).unwrap());
-    let dense = DenseWeightCache::new(&binding, context.as_ref()).unwrap();
-    let numerical =
-        catch_unwind(AssertUnwindSafe(|| check_loaded(&binding, &context, &output, &mut kar, &mut cache, &dense)));
+    (binding, inherited)
+}
+
+/// What the teardown of the loaded stages established; the context itself is closed by the caller afterwards.
+struct Teardown {
+    disabled: Result<()>,
+    cache_closed: Option<Result<()>>,
+    dense_closed: Result<()>,
+    sync: std::result::Result<(), leleka_cuda_driver::Error>,
+    allocated: usize,
+}
+
+fn teardown(
+    context: &Rc<leleka_cuda_driver::Context<'_>>,
+    output: OutputStage<'_, '_>,
+    kar: KarPleCache<'_>,
+    (cache, dense): (Option<MoeWeightCache<'_>>, DenseWeightCache<'_>),
+) -> Teardown {
     COLLECTOR.with(|s| {
         s.borrow_mut().take();
     });
@@ -98,6 +104,7 @@ fn authentic_scalar_first_mtp_batch_prefix_rejection_cancel_and_cleanup() {
     let drained = output.test_reset_replay_take_logits();
     drop(drained);
     let disabled = output.test_reset_replay_record(false);
+    let mut cache = cache;
     let cache_closed = cache.take().map(MoeWeightCache::close);
     drop(cache);
     let dense_closed = dense.close();
@@ -105,17 +112,13 @@ fn authentic_scalar_first_mtp_batch_prefix_rejection_cancel_and_cleanup() {
     drop(output);
     let sync = context.synchronize();
     let allocated = context.allocated_bytes();
-    let closed = Rc::try_unwrap(context).ok().map(|c| c.close());
-    drop(binding);
-    drop(inherited);
-    let report = match numerical {
-        Ok(r) => r,
-        Err(primary) => resume_unwind(primary),
-    };
-    assert!(disabled.is_ok() && matches!(cache_closed, Some(Ok(()))) && dense_closed.is_ok());
-    assert!(sync.is_ok() && allocated == 0 && matches!(closed, Some(Ok(()))));
+    Teardown { disabled, cache_closed, dense_closed, sync, allocated }
+}
+
+fn print_report(report: &Report) {
     eprintln!(
-        "MTP_BATCH_OBSERVATION compared_head_residual_words={} predicates={} guards={} allocated_bytes=0 context_closed=true speed_claim=false",
+        "MTP_BATCH_OBSERVATION compared_head_residual_words={} predicates={} guards={} allocated_bytes=0 \
+         context_closed=true speed_claim=false",
         report.words,
         report.predicates.len(),
         report.guards
@@ -124,6 +127,32 @@ fn authentic_scalar_first_mtp_batch_prefix_rejection_cancel_and_cleanup() {
     eprintln!("MTP_BATCH_COMPLETE exact=true allocated_bytes=0 context_closed=true speed_claim=false");
 }
 
+#[test]
+#[ignore = "Root-only exact pinned binding/one load/changed GPU boundary; no live overlap"]
+fn authentic_scalar_first_mtp_batch_prefix_rejection_cancel_and_cleanup() {
+    assert!(env::var("LELEKA_STRA169_RUN_MTP_BATCH_NUMERIC").is_ok_and(|v| v == "yes"));
+    let (binding, inherited) = open_binding();
+    let driver = Driver::load().unwrap();
+    let device = driver.device(0).unwrap();
+    let context = Rc::new(device.create_context(28 * 1024 * 1024 * 1024).unwrap());
+    let output = OutputStage::load(&binding, context.as_ref()).unwrap();
+    let mut kar = KarPleCache::new(context.as_ref(), binding.kar_ple_binding().unwrap()).unwrap();
+    let mut cache = Some(MoeWeightCache::new(&binding, context.as_ref()).unwrap());
+    let dense = DenseWeightCache::new(&binding, context.as_ref()).unwrap();
+    let numerical =
+        catch_unwind(AssertUnwindSafe(|| check_loaded(&binding, &context, &output, &mut kar, &mut cache, &dense)));
+    let down = teardown(&context, output, kar, (cache, dense));
+    let closed = Rc::try_unwrap(context).ok().map(|c| c.close());
+    drop(binding);
+    drop(inherited);
+    let report = match numerical {
+        Ok(r) => r,
+        Err(primary) => resume_unwind(primary),
+    };
+    assert!(down.disabled.is_ok() && matches!(down.cache_closed, Some(Ok(()))) && down.dense_closed.is_ok());
+    assert!(down.sync.is_ok() && down.allocated == 0 && matches!(closed, Some(Ok(()))));
+    print_report(&report);
+}
 #[path = "mtp_decoder_batch_gpu/impl_collection.rs"]
 mod impl_collection;
 #[allow(unused_imports)]

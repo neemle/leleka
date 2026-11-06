@@ -117,24 +117,30 @@ impl PcieAuto {
         self.left = self.left.saturating_sub(1);
         self.since_explore += 1;
         if self.trying != self.incumbent {
-            if self.left == 0 {
-                // the trial ended: keep the cheaper of the two
-                let (a, b) = (self.ema[self.trying].unwrap_or(f64::MAX), self.ema[self.incumbent].unwrap_or(f64::MAX));
-                if a < b {
-                    self.incumbent = self.trying;
-                }
-                self.trying = self.incumbent;
-                self.left = 0;
-            }
+            self.settle_trial();
         } else if self.since_explore >= Self::EXPLORE_EVERY {
-            self.since_explore = 0;
-            let target = if self.next_probe_up { self.incumbent + 1 } else { self.incumbent.wrapping_sub(1) };
-            self.next_probe_up = !self.next_probe_up;
-            if target < self.levels.len() {
-                self.ema[target] = None;
-                self.trying = target;
-                self.left = Self::TRIAL;
+            self.explore();
+        }
+    }
+    fn settle_trial(&mut self) {
+        if self.left == 0 {
+            // the trial ended: keep the cheaper of the two
+            let (a, b) = (self.ema[self.trying].unwrap_or(f64::MAX), self.ema[self.incumbent].unwrap_or(f64::MAX));
+            if a < b {
+                self.incumbent = self.trying;
             }
+            self.trying = self.incumbent;
+            self.left = 0;
+        }
+    }
+    fn explore(&mut self) {
+        self.since_explore = 0;
+        let target = if self.next_probe_up { self.incumbent + 1 } else { self.incumbent.wrapping_sub(1) };
+        self.next_probe_up = !self.next_probe_up;
+        if target < self.levels.len() {
+            self.ema[target] = None;
+            self.trying = target;
+            self.left = Self::TRIAL;
         }
     }
 }

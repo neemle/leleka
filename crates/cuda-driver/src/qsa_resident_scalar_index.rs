@@ -1,8 +1,25 @@
 //! Literal T1 native append/FP32 decode scores over the actual live index.
 //! Host scalar projection inputs are genuine inputs, never prior-state images.
 use super::*;
+type Outputs<'ctx> = [Option<DeviceBuffer<'ctx>>; 5];
 pub struct OriginalQsaResidentScalarIndex<'ctx> {
     workspace: QsaPromptIndexWorkspace<'ctx>,
+}
+/// The index buffers of a scalar index: the image is four 4-byte placeholders.
+fn scalar_index_sizes() -> [usize; 11] {
+    let mut sizes = sizes();
+    for n in &mut sizes[..4] {
+        *n = 4;
+    }
+    sizes[4] = 608;
+    sizes[7] = 49152;
+    sizes[8] = 2048;
+    sizes[9] = max_blocks() * 4;
+    sizes
+}
+/// The sizes of the five outputs: K, V, the query, the selected ids and the finite flags.
+fn output_sizes() -> [usize; 5] {
+    [2048, 2048, 24576, CAP * 4, 16]
 }
 impl<'ctx> Context<'ctx> {
     pub fn original_qsa_resident_scalar_index(&'ctx self) -> Result<OriginalQsaResidentScalarIndex<'ctx>> {
@@ -12,21 +29,8 @@ impl<'ctx> Context<'ctx> {
         if [INDEX, SELECT, POSTOPS, DECODE_POSTOPS].iter().any(|x| x.starts_with(b"// UNSEALED")) {
             return Err(Error::UnsupportedQwenOperation);
         }
-        let mut sizes = sizes();
-        for n in &mut sizes[..4] {
-            *n = 4;
-        }
-        sizes[4] = 608;
-        sizes[7] = 49152;
-        sizes[8] = 2048;
-        sizes[9] = max_blocks() * 4;
-        let bytes = sizes.iter().try_fold(0usize, |sum, n| sum.checked_add(*n).ok_or(Error::BudgetExceeded))?;
-        let peak = bytes.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
-        if self.allocated_bytes().checked_add(peak).is_none_or(|n| n > self.budget_bytes())
-            || self.memory_info()?.0 < peak
-        {
-            return Err(Error::BudgetExceeded);
-        }
+        let sizes = scalar_index_sizes();
+        self.admit_scalar_index(&sizes)?;
         let mut workspace = QsaPromptIndexWorkspace {
             capacity: 1,
             sizes,
@@ -36,38 +40,127 @@ impl<'ctx> Context<'ctx> {
             late: None,
             failed: false,
         };
-        let operation = (|| -> Result<()> {
-            for (i, n) in sizes.into_iter().enumerate() {
-                workspace.buffers[i] = Some(self.allocate(n)?)
-            }
-            let g = self.enter().map_err(|e| {
-                self.poison();
-                self.retain_driver();
-                e
-            })?;
-            let load = Module::load(INDEX, SELECT, POSTOPS, DECODE_POSTOPS);
-            let pop = g.finish();
-            if pop.is_err() {
-                self.poison();
-                self.retain_driver()
-            }
-            workspace.module = Some(load?);
-            pop?;
-            if self.memory_info()?.0 < RESERVE {
-                return Err(Error::BudgetExceeded);
-            }
-            Ok(())
-        })();
-        if let Err(primary) = operation {
+        if let Err(primary) = self.load_scalar_index(&mut workspace, sizes) {
             return combine(Err(primary), workspace.close());
         }
         Ok(OriginalQsaResidentScalarIndex { workspace })
+    }
+    fn admit_scalar_index(&self, sizes: &[usize; 11]) -> Result<()> {
+        let bytes = sizes.iter().try_fold(0usize, |sum, n| sum.checked_add(*n).ok_or(Error::BudgetExceeded))?;
+        let peak = bytes.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
+        if self.allocated_bytes().checked_add(peak).is_none_or(|n| n > self.budget_bytes())
+            || self.memory_info()?.0 < peak
+        {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+    fn load_scalar_index(&'ctx self, workspace: &mut QsaPromptIndexWorkspace<'ctx>, sizes: [usize; 11]) -> Result<()> {
+        for (i, n) in sizes.into_iter().enumerate() {
+            workspace.buffers[i] = Some(self.allocate(n)?)
+        }
+        let g = self.enter().map_err(|e| {
+            self.poison();
+            self.retain_driver();
+            e
+        })?;
+        let load = Module::load(INDEX, SELECT, POSTOPS, DECODE_POSTOPS);
+        let pop = g.finish();
+        if pop.is_err() {
+            self.poison();
+            self.retain_driver()
+        }
+        workspace.module = Some(load?);
+        pop?;
+        if self.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
     }
 }
 pub struct OriginalQsaResidentScalarSelection<'lease, 'index, 'weights, 'ctx> {
     workspace: &'lease mut QsaPromptIndexWorkspace<'ctx>,
     outputs: [Option<DeviceBuffer<'ctx>>; 5],
     batch: Option<OriginalQsaIndexBatch<'index, 'weights, 'ctx>>,
+}
+/// The host projection inputs of one scalar step.
+struct ScalarInputs<'a> {
+    raw: &'a [f32],
+    k: &'a [f32],
+    v: &'a [f32],
+    qfull: &'a [f32],
+    index_q: &'a [f32],
+}
+impl ScalarInputs<'_> {
+    fn check(&self) -> Result<()> {
+        let Self { raw, k, v, qfull, index_q } = *self;
+        if raw.len() != 128 || k.len() != 512 || v.len() != 512 || qfull.len() != 12288 || index_q.len() != 512 {
+            return Err(Error::InvalidQwenShape);
+        }
+        if [raw, k, v, qfull, index_q].iter().any(|x| x.iter().any(|v| !v.is_finite())) {
+            return Err(Error::NonFiniteMmqOutput("QSA native scalar input"));
+        }
+        Ok(())
+    }
+}
+/// A scalar output must not overlap the workspace, the norm weights or the outputs before it.
+fn output_clear_of_others(
+    (i, h): (usize, ffi::BufferHandle),
+    gamma: &[ffi::BufferHandle; 4],
+    handles: &[ffi::BufferHandle; 5],
+) -> Result<()> {
+    let sizes = output_sizes();
+    for (j, g) in gamma.iter().enumerate() {
+        if h.overlaps(sizes[i], *g, if j < 2 { 1024 } else { 512 }) {
+            return Err(Error::OutputAliasesInput);
+        }
+    }
+    for (j, old) in handles[..i].iter().enumerate() {
+        if h.overlaps(sizes[i], *old, sizes[j]) {
+            return Err(Error::OutputAliasesInput);
+        }
+    }
+    Ok(())
+}
+fn check_outputs(
+    workspace: &QsaPromptIndexWorkspace<'_>,
+    ws: &NativeBatchWorkspace<'_>,
+    gamma: &[ffi::BufferHandle; 4],
+    handles: &[ffi::BufferHandle; 5],
+) -> Result<()> {
+    let sizes = output_sizes();
+    for (i, h) in handles.iter().enumerate() {
+        h.validate_projection_extent(sizes[i], 4)?;
+        ws.reject_alias(*h, sizes[i])?;
+        for b in workspace.buffers.iter().flatten() {
+            if h.overlaps(sizes[i], b.handle.ok_or(Error::ContextPoisoned)?, b.len()) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        output_clear_of_others((i, *h), gamma, handles)?;
+    }
+    Ok(())
+}
+/// Release the outputs after `primary`; they and the raw rows are leaked on a poisoned context.
+fn abort_scalar<'ctx, T>(
+    context: &Context<'ctx>,
+    resident: &mut OriginalQsaResidentIndex<'ctx>,
+    ws: &mut NativeBatchWorkspace<'ctx>,
+    (start, outputs, raw_rows): (&OriginalQsaIndexCheckpoint<'ctx>, Outputs<'ctx>, DeviceBuffer<'ctx>),
+    primary: Error,
+) -> Result<T> {
+    let cleanup = resident.restore_private(ws, start);
+    if cleanup.is_ok() {
+        resident.in_flight = false
+    }
+    if context.is_poisoned() {
+        std::mem::forget((outputs, raw_rows))
+    } else {
+        for b in outputs.into_iter().flatten() {
+            let _ = b.release();
+        }
+    }
+    combine(Err(primary), cleanup)
 }
 impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
     pub fn allocated_bytes(&self) -> usize {
@@ -89,9 +182,29 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
         weights: [&'weights DeviceBuffer<'ctx>; 4],
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<OriginalQsaResidentScalarSelection<'lease, 'index, 'weights, 'ctx>> {
+        let (inputs, context) = (ScalarInputs { raw, k, v, qfull, index_q }, self.workspace.context);
+        let p = Self::check_scalar(resident, prior, context, &inputs)?;
+        let gamma = resident.placed(&mut self.workspace, |w| w.weights(weights, ws))?;
+        let start = resident.checkpoint(ws)?;
+        let raw_rows = context.allocate(512)?;
+        let (outputs, handles) = self.stage_outputs(context, &inputs)?;
+        let copied = self.run_scalar(resident, ws, (p, gamma, handles), &raw_rows)?;
+        if let Err(primary) = copied {
+            return abort_scalar(context, resident, ws, (&start, outputs, raw_rows), primary);
+        }
+        resident.provisional_end(p + 1);
+        let batch = OriginalQsaIndexBatch { owner: resident, start, raw: Some(raw_rows), gamma: weights[3], rows: 1 };
+        Ok(OriginalQsaResidentScalarSelection { workspace: &mut self.workspace, outputs, batch: Some(batch) })
+    }
+    /// The position of the step, once the index, the inputs and the device budget admit it.
+    fn check_scalar(
+        resident: &OriginalQsaResidentIndex<'ctx>,
+        prior: &OriginalQsaIndexCheckpoint<'ctx>,
+        context: &'ctx Context<'ctx>,
+        inputs: &ScalarInputs<'_>,
+    ) -> Result<usize> {
         resident.validate_checkpoint(prior)?;
         let p = prior.next_position();
-        let context = self.workspace.context;
         if resident.in_flight
             || resident.unpublished
             || resident.next_position() != p
@@ -100,36 +213,27 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
         {
             return Err(Error::InvalidQwenShape);
         }
-        if raw.len() != 128 || k.len() != 512 || v.len() != 512 || qfull.len() != 12288 || index_q.len() != 512 {
-            return Err(Error::InvalidQwenShape);
-        }
-        if [raw, k, v, qfull, index_q].iter().any(|x| x.iter().any(|v| !v.is_finite())) {
-            return Err(Error::NonFiniteMmqOutput("QSA native scalar input"));
-        }
+        inputs.check()?;
+        Self::admit_scalar_budget(context)?;
+        Ok(p)
+    }
+    fn admit_scalar_budget(context: &Context<'_>) -> Result<()> {
         let peak = 2564 + 512 + (512 * 2 + 6144 + CAP + 4) * 4 + RESERVE;
         if context.allocated_bytes().checked_add(peak).is_none_or(|n| n > context.budget_bytes())
             || context.memory_info()?.0 < peak
         {
             return Err(Error::BudgetExceeded);
         }
-        let gamma = resident.placed(&mut self.workspace, |w| w.weights(weights, ws))?;
-        let start = resident.checkpoint(ws)?;
-        let raw_rows = context.allocate(512)?;
-        let mut outputs: [Option<DeviceBuffer<'ctx>>; 5] = std::array::from_fn(|_| None);
-        let sizes = [2048, 2048, 24576, CAP * 4, 16];
-        let setup = (|| -> Result<()> {
-            for (i, n) in sizes.into_iter().enumerate() {
-                outputs[i] = Some(context.allocate(n)?)
-            }
-            for (i, values) in [(0, k), (1, v)] {
-                outputs[i].as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&encode(values)?)?;
-            }
-            self.workspace.upload(4, raw)?;
-            self.workspace.upload(7, qfull)?;
-            self.workspace.upload(8, index_q)?;
-            Ok(())
-        })();
-        if let Err(primary) = setup {
+        Ok(())
+    }
+    /// The five output buffers with K and V uploaded, and the inputs uploaded into the index workspace.
+    fn stage_outputs(
+        &mut self,
+        context: &'ctx Context<'ctx>,
+        inputs: &ScalarInputs<'_>,
+    ) -> Result<(Outputs<'ctx>, [ffi::BufferHandle; 5])> {
+        let mut outputs: Outputs<'ctx> = std::array::from_fn(|_| None);
+        if let Err(primary) = self.fill_outputs(context, &mut outputs, inputs) {
             for b in outputs.into_iter().flatten() {
                 let _ = b.release();
             }
@@ -137,73 +241,47 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
         }
         let handles =
             std::array::from_fn(|i| outputs[i].as_ref().and_then(|b| b.handle).expect("allocated actual owner"));
+        Ok((outputs, handles))
+    }
+    fn fill_outputs(
+        &mut self,
+        context: &'ctx Context<'ctx>,
+        outputs: &mut Outputs<'ctx>,
+        inputs: &ScalarInputs<'_>,
+    ) -> Result<()> {
+        for (i, n) in output_sizes().into_iter().enumerate() {
+            outputs[i] = Some(context.allocate(n)?)
+        }
+        for (i, values) in [(0, inputs.k), (1, inputs.v)] {
+            outputs[i].as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&encode(values)?)?;
+        }
+        self.workspace.upload(4, inputs.raw)?;
+        self.workspace.upload(7, inputs.qfull)?;
+        self.workspace.upload(8, inputs.index_q)?;
+        Ok(())
+    }
+    /// Run the append/score program in the resident image, then copy the raw rows. The outer error leaves the image in
+    /// flight (the retained buffer or the raw span is unusable); the inner one is to be rolled back by the caller.
+    fn run_scalar(
+        &mut self,
+        resident: &mut OriginalQsaResidentIndex<'ctx>,
+        ws: &mut NativeBatchWorkspace<'ctx>,
+        (p, gamma, handles): (usize, [ffi::BufferHandle; 4], [ffi::BufferHandle; 5]),
+        raw_rows: &DeviceBuffer<'ctx>,
+    ) -> Result<Result<()>> {
         resident.in_flight = true;
         resident.unpublished = true;
         let operation = resident.placed(&mut self.workspace, |workspace| {
-            for (i, h) in handles.iter().enumerate() {
-                h.validate_projection_extent(sizes[i], 4)?;
-                ws.reject_alias(*h, sizes[i])?;
-                for b in workspace.buffers.iter().flatten() {
-                    if h.overlaps(sizes[i], b.handle.ok_or(Error::ContextPoisoned)?, b.len()) {
-                        return Err(Error::OutputAliasesInput);
-                    }
-                }
-                for (j, g) in gamma.iter().enumerate() {
-                    if h.overlaps(sizes[i], *g, if j < 2 { 1024 } else { 512 }) {
-                        return Err(Error::OutputAliasesInput);
-                    }
-                }
-                for (j, old) in handles[..i].iter().enumerate() {
-                    if h.overlaps(sizes[i], *old, sizes[j]) {
-                        return Err(Error::OutputAliasesInput);
-                    }
-                }
-            }
-            workspace.run_resident_arena(
-                p as u32,
-                1,
-                workspace.handle(4, 512)?,
-                workspace.handle(7, 49152)?,
-                workspace.handle(8, 2048)?,
-                gamma,
-                handles,
-                ws,
-                true,
-            )
+            check_outputs(workspace, ws, &gamma, &handles)?;
+            let (raw, qfull, iq) = (workspace.handle(4, 512)?, workspace.handle(7, 49152)?, workspace.handle(8, 2048)?);
+            workspace.run_resident_arena(p as u32, 1, raw, qfull, iq, gamma, handles, ws, true)
         });
         if let Err(primary) = operation {
-            let cleanup = resident.restore_private(ws, &start);
-            if cleanup.is_ok() {
-                resident.in_flight = false
-            }
-            if context.is_poisoned() {
-                std::mem::forget((outputs, raw_rows))
-            } else {
-                for b in outputs.into_iter().flatten() {
-                    let _ = b.release();
-                }
-            }
-            return combine(Err(primary), cleanup);
+            return Ok(Err(primary));
         }
         let retained = raw_rows.handle.ok_or(Error::ContextPoisoned)?;
         let raw_h = self.workspace.handle(4, 512)?;
-        if let Err(primary) = resident.copy_ranges(ws, &[(raw_h, retained, 512)]) {
-            let cleanup = resident.restore_private(ws, &start);
-            if cleanup.is_ok() {
-                resident.in_flight = false
-            }
-            if context.is_poisoned() {
-                std::mem::forget((outputs, raw_rows))
-            } else {
-                for b in outputs.into_iter().flatten() {
-                    let _ = b.release();
-                }
-            }
-            return combine(Err(primary), cleanup);
-        }
-        resident.provisional_end(p + 1);
-        let batch = OriginalQsaIndexBatch { owner: resident, start, raw: Some(raw_rows), gamma: weights[3], rows: 1 };
-        Ok(OriginalQsaResidentScalarSelection { workspace: &mut self.workspace, outputs, batch: Some(batch) })
+        Ok(resident.copy_ranges(ws, &[(raw_h, retained, 512)]))
     }
     pub fn commit_prefix(
         &mut self,

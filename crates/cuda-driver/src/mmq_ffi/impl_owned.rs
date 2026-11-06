@@ -70,43 +70,48 @@ impl MmqArguments {
     ) -> Self {
         let owner = Owned::new();
         // SAFETY: private exact upstream 24-param ABI, null unused one-expert inputs.
-        unsafe {
-            let s = &mut *owner.0.as_ptr();
-            s.addresses = [weights.0, packed.0, 0, 0, output.0, tmp.map_or(0, |p| p.0), 0];
-            s.divisors = [fastdiv(l.columns / l.qk), fastdiv(1), fastdiv(1), fastdiv(1), fastdiv(1), fastdiv(1)];
-            s.integers = [
-                l.rows as i32,
-                l.tokens as i32,
-                (l.columns / l.qk) as i32,
-                l.tokens as i32,
-                l.rows as i32,
-                (l.rows * l.columns / l.qk) as i32,
-                (l.payload / 4) as i32,
-                (l.rows * l.tokens) as i32,
-                (l.rows * l.columns / l.qk) as i32,
-                (l.payload / 4) as i32,
-                (l.rows * l.tokens) as i32,
-            ];
-            for i in 0..7 {
-                s.parameters[i] = (&raw mut s.addresses[i]).cast();
-            }
-            s.parameters[7] = (&raw mut s.divisors[0]).cast();
-            for i in 0..5 {
-                s.parameters[i + 8] = (&raw mut s.integers[i]).cast();
-            }
-            s.parameters[13] = (&raw mut s.divisors[1]).cast();
-            s.parameters[14] = (&raw mut s.divisors[2]).cast();
-            for i in 0..3 {
-                s.parameters[i + 15] = (&raw mut s.integers[i + 5]).cast();
-            }
-            s.parameters[18] = (&raw mut s.divisors[3]).cast();
-            s.parameters[19] = (&raw mut s.divisors[4]).cast();
-            for i in 0..3 {
-                s.parameters[i + 20] = (&raw mut s.integers[i + 8]).cast();
-            }
-            s.parameters[23] = (&raw mut s.divisors[5]).cast();
-        }
+        let s = unsafe { &mut *owner.0.as_ptr() };
+        s.addresses = [weights.0, packed.0, 0, 0, output.0, tmp.map_or(0, |p| p.0), 0];
+        s.divisors = [fastdiv(l.columns / l.qk), fastdiv(1), fastdiv(1), fastdiv(1), fastdiv(1), fastdiv(1)];
+        s.integers = Self::integers(&l);
+        Self::link_parameters(s);
         Self(owner)
+    }
+    fn integers(l: &Layout) -> [i32; 11] {
+        [
+            l.rows as i32,
+            l.tokens as i32,
+            (l.columns / l.qk) as i32,
+            l.tokens as i32,
+            l.rows as i32,
+            (l.rows * l.columns / l.qk) as i32,
+            (l.payload / 4) as i32,
+            (l.rows * l.tokens) as i32,
+            (l.rows * l.columns / l.qk) as i32,
+            (l.payload / 4) as i32,
+            (l.rows * l.tokens) as i32,
+        ]
+    }
+    /// Point the 24 kernel parameters at the stable address, divisor and integer slots.
+    fn link_parameters(s: &mut Storage) {
+        for i in 0..7 {
+            s.parameters[i] = (&raw mut s.addresses[i]).cast();
+        }
+        s.parameters[7] = (&raw mut s.divisors[0]).cast();
+        for i in 0..5 {
+            s.parameters[i + 8] = (&raw mut s.integers[i]).cast();
+        }
+        s.parameters[13] = (&raw mut s.divisors[1]).cast();
+        s.parameters[14] = (&raw mut s.divisors[2]).cast();
+        for i in 0..3 {
+            s.parameters[i + 15] = (&raw mut s.integers[i + 5]).cast();
+        }
+        s.parameters[18] = (&raw mut s.divisors[3]).cast();
+        s.parameters[19] = (&raw mut s.divisors[4]).cast();
+        for i in 0..3 {
+            s.parameters[i + 20] = (&raw mut s.integers[i + 8]).cast();
+        }
+        s.parameters[23] = (&raw mut s.divisors[5]).cast();
     }
     pub(crate) fn parameters(&mut self) -> *mut *mut c_void {
         self.0.parameters()

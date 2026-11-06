@@ -2,6 +2,19 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::prefix_cache::store::Match;
+
+/// Where a prefix hit lands in the positional buffer.
+struct ImportPlan {
+    /// Cells the buffer already holds for this hit.
+    common: usize,
+    /// Whether blocks are copied back from host memory.
+    copy: bool,
+    switched: bool,
+    branch: bool,
+    full: usize,
+    first_block: usize,
+}
 
 impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
     /// `identity`: whatever makes two runtimes' caches interchangeable (model digest, KV format...), hashed with the
@@ -10,12 +23,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let block_tokens = cfg.resolved_block(capacity);
         let namespace =
             fingerprint(&format!("{identity}|block={block_tokens}|chain={}", crate::prefix_cache::CHAIN_VERSION));
-        let store = PrefixStore::new(StoreConfig {
-            block_tokens,
-            budget_bytes: usize::try_from(budget_bytes).unwrap_or(usize::MAX),
-            max_nodes: cfg.max_nodes,
-            policy: cfg.policy.clone(),
-        });
+        let store = Self::new_store(&cfg, block_tokens, budget_bytes);
         Self {
             cfg,
             block_tokens,
@@ -37,6 +45,14 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             clock: Stopwatch::start(AnyClock::System),
         }
     }
+    fn new_store(cfg: &PrefixConfig, block_tokens: usize, budget_bytes: u64) -> PrefixStore<S, B> {
+        PrefixStore::new(StoreConfig {
+            block_tokens,
+            budget_bytes: usize::try_from(budget_bytes).unwrap_or(usize::MAX),
+            max_nodes: cfg.max_nodes,
+            policy: cfg.policy.clone(),
+        })
+    }
 
     /// The same cache on another clock: the retention scale and the phase timers follow it from now on.
     pub(in super::super::super) fn with_clock(mut self, clock: AnyClock) -> Self {
@@ -57,22 +73,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         governor: &leleka_memory::Governor,
     ) -> usize {
         match target {
-            Some(bytes) => {
-                let bytes = usize::try_from(bytes).unwrap_or(usize::MAX).min(self.configured_budget);
-                if bytes >= self.store.config().budget_bytes {
-                    return 0;
-                }
-                let before = self.store.bytes();
-                self.store.set_budget(bytes);
-                self.shed = true;
-                let freed = before.saturating_sub(self.store.bytes());
-                governor.note_evicted(freed as u64);
-                if freed > 0 {
-                    // the freed blocks sit in the allocator's arenas until they are returned: without this the shed would not move MemAvailable
-                    leleka_memory::heap::trim();
-                }
-                freed
-            }
+            Some(bytes) => self.shed_to(bytes, governor),
             None => {
                 if self.shed {
                     self.store.set_budget(self.configured_budget);
@@ -81,6 +82,23 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
                 0
             }
         }
+    }
+    fn shed_to(&mut self, bytes: u64, governor: &leleka_memory::Governor) -> usize {
+        let bytes = usize::try_from(bytes).unwrap_or(usize::MAX).min(self.configured_budget);
+        if bytes >= self.store.config().budget_bytes {
+            return 0;
+        }
+        let before = self.store.bytes();
+        self.store.set_budget(bytes);
+        self.shed = true;
+        let freed = before.saturating_sub(self.store.bytes());
+        governor.note_evicted(freed as u64);
+        if freed > 0 {
+            // the freed blocks sit in the allocator's arenas until they are returned: without this the shed would
+            // not move MemAvailable
+            leleka_memory::heap::trim();
+        }
+        freed
     }
 
     /// (import, draft re-anchoring) milliseconds of the last hit.
@@ -174,44 +192,83 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             self.live.clear();
             return Ok(None);
         };
-        // Cells of the positional buffer that already hold this prefix. A request that extends everything the buffer
-        // holds is the session's own continuation (no copy needed beyond what the buffer lacks); one that leaves it
-        // somewhere inside came after another session. Whether the HIT is shared evidence is a different question: it is
-        // when histories fork below the node (`is_branch_point`), whichever session ran last.
-        let common_full = lcp(&self.live, &prompt[..limit]);
+        self.import_hit(device, prompt, (hit, limit), match_us)
+    }
+    /// Where a hit lands in the positional buffer: how much of it the buffer already holds and what is copied back.
+    fn import_plan(&self, hit: &Match, head: &[i32]) -> ImportPlan {
+        let g = self.block_tokens;
+        // Cells of the positional buffer that already hold this prefix. A request that extends everything the
+        // buffer holds is the session's own continuation (no copy needed beyond what the buffer lacks); one that
+        // leaves it somewhere inside came after another session. Whether the HIT is shared evidence is a different
+        // question: it is when histories fork below the node (`is_branch_point`), whichever session ran last.
+        let common_full = lcp(&self.live, head);
         let continuation = !self.live.is_empty() && common_full == self.live.len();
-        let switched = !continuation;
         let branch = self.store.is_branch_point(hit.key);
         let common = common_full.min(hit.tokens);
-        let copy = common < hit.tokens;
-        let started = self.clock.now();
         let full = hit.tokens / g;
-        let first_block = (common / g).min(full);
-        let mut blocks = if copy {
-            self.store.blocks_from(hit.key, first_block).ok_or(Error::IdentityMismatch)?
-        } else {
-            Vec::new()
-        };
-        if copy {
-            // a request-end checkpoint also carries the cells after its last full block
-            if let Some((tail, _, _)) = self.store.tail_of(hit.key) {
-                blocks.push((full, tail));
-            }
+        ImportPlan {
+            common,
+            copy: common < hit.tokens,
+            switched: !continuation,
+            branch,
+            full,
+            first_block: (common / g).min(full),
         }
-        let state = self.store.node_payload(hit.key).ok_or(Error::IdentityMismatch)?;
-        // the import overwrites every cell from the first named block on
-        self.live.truncate(if blocks.is_empty() { common } else { first_block * g });
-        device.import(state, &blocks)?;
-        let imported_ms = self.clock.since(started).as_secs_f64() * 1e3;
-        device.restore_draft(state, hit.tokens)?;
-        let copied_tokens: usize = blocks.iter().map(|(j, _)| if *j < full { g } else { hit.tokens - full * g }).sum();
+    }
+    fn import_hit<D: PrefixDevice<State = S, Block = B>>(
+        &mut self,
+        device: &mut D,
+        prompt: &[i32],
+        (hit, limit): (Match, usize),
+        match_us: f64,
+    ) -> Result<Option<Start>, Error> {
+        let plan = self.import_plan(&hit, &prompt[..limit]);
+        let started = self.clock.now();
+        let (imported_ms, copied_tokens) = self.install_hit(device, &hit, &plan, started)?;
         let import_ms = self.clock.since(started).as_secs_f64() * 1e3;
         self.last_import_split = (imported_ms, import_ms - imported_ms);
         self.live.clear();
         self.live.extend_from_slice(&prompt[..hit.tokens]);
         self.last_match_us = match_us;
-        self.store.record_hit_as(&hit, branch);
-        Ok(Some(Start { resume: hit.tokens, switched, branch, copied_tokens, import_ms, match_us }))
+        self.store.record_hit_as(&hit, plan.branch);
+        Ok(Some(Start {
+            resume: hit.tokens,
+            switched: plan.switched,
+            branch: plan.branch,
+            copied_tokens,
+            import_ms,
+            match_us,
+        }))
+    }
+    /// Writes the hit's cells back to the device; returns the import milliseconds and the copied token count.
+    fn install_hit<D: PrefixDevice<State = S, Block = B>>(
+        &mut self,
+        device: &mut D,
+        hit: &Match,
+        plan: &ImportPlan,
+        started: std::time::Instant,
+    ) -> Result<(f64, usize), Error> {
+        let g = self.block_tokens;
+        let mut blocks = if plan.copy {
+            self.store.blocks_from(hit.key, plan.first_block).ok_or(Error::IdentityMismatch)?
+        } else {
+            Vec::new()
+        };
+        if plan.copy {
+            // a request-end checkpoint also carries the cells after its last full block
+            if let Some((tail, _, _)) = self.store.tail_of(hit.key) {
+                blocks.push((plan.full, tail));
+            }
+        }
+        let state = self.store.node_payload(hit.key).ok_or(Error::IdentityMismatch)?;
+        // the import overwrites every cell from the first named block on
+        self.live.truncate(if blocks.is_empty() { plan.common } else { plan.first_block * g });
+        device.import(state, &blocks)?;
+        let imported_ms = self.clock.since(started).as_secs_f64() * 1e3;
+        device.restore_draft(state, hit.tokens)?;
+        let copied_tokens =
+            blocks.iter().map(|(j, _)| if *j < plan.full { g } else { hit.tokens - plan.full * g }).sum();
+        Ok((imported_ms, copied_tokens))
     }
 
     /// The prefill is about to write the cells from `first` on.

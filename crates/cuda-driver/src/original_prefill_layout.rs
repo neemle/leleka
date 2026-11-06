@@ -18,6 +18,9 @@ const GEMM_WS: usize = 32 << 20;
 const MMQ_GROUP: usize = 16;
 const MMQ_TAIL: usize = 4096;
 
+mod carve_parts;
+use carve_parts::{merge_spans, take_kv_int8, take_kv_q4, take_ple};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrefillPhase {
     Common,
@@ -194,27 +197,8 @@ fn take_kv(a: &mut Alloc, stage: PrefillKvStage) -> Result<()> {
             a.rows("kv_k_pool", rows, head_dim, 2)?;
             a.rows("kv_v_pool", rows, head_dim, 2)?;
         }
-        PrefillKvStage::Q4 { rows, head_dim } => {
-            if head_dim == 0 || !head_dim.is_multiple_of(32) {
-                return Err(Error::InvalidSize);
-            }
-            let per_head = mul(head_dim / 32, 18)?;
-            a.rows("kv_k_q4", rows, per_head, 1)?;
-            a.rows("kv_v_q4", rows, per_head, 1)?;
-        }
-        PrefillKvStage::Int8 { rows, head_dim, without_key } => {
-            if head_dim == 0 || !head_dim.is_multiple_of(64) {
-                return Err(Error::InvalidSize);
-            }
-            if !without_key {
-                a.rows("kv_k_q", rows, head_dim, 1)?;
-            }
-            a.rows("kv_v_q", rows, head_dim, 1)?;
-            if !without_key {
-                a.rows("kv_k_scale", rows, head_dim / 64, 2)?;
-            }
-            a.rows("kv_v_scale", rows, head_dim / 64, 2)?;
-        }
+        PrefillKvStage::Q4 { rows, head_dim } => take_kv_q4(a, rows, head_dim)?,
+        PrefillKvStage::Int8 { rows, head_dim, without_key } => take_kv_int8(a, rows, head_dim, without_key)?,
     }
     Ok(())
 }
@@ -232,6 +216,31 @@ impl PrefillLayoutOptions {
     }
 
     pub fn carve(&self) -> Result<OriginalPrefillLayout> {
+        self.check_sizes()?;
+        let t = self.capacity;
+        let mut a = Alloc::new(PrefillPhase::Common);
+        self.take_common(&mut a, t)?;
+        let (shared_region_offset, shared_region_bytes) = self.take_shared_region(&mut a, t)?;
+        self.take_dequant_slots(&mut a)?;
+        self.take_mmq_groups(&mut a, t)?;
+        let ring_slots = self.take_ring(&mut a)?;
+        take_ple(&mut a, t)?;
+        let owned = self.take_kv_stages(&mut a)?;
+        let source_bytes_needed = self.source_bytes_needed(&a, t)?;
+        Ok(OriginalPrefillLayout {
+            capacity: t,
+            spans: a.spans,
+            borrowed_bytes: a.used,
+            separately_owned_bytes: owned.used,
+            separately_owned_spans: owned.spans,
+            source_bytes_needed,
+            shared_region_offset,
+            shared_region_bytes,
+            ring_slots,
+        })
+    }
+
+    fn check_sizes(&self) -> Result<()> {
         if self.capacity == 0
             || self.n_expert == 0
             || self.n_expert > i32::MAX as usize
@@ -244,54 +253,76 @@ impl PrefillLayoutOptions {
         {
             return Err(Error::InvalidSize);
         }
-        let t = self.capacity;
-        let mut a = Alloc::new(PrefillPhase::Common);
+        Ok(())
+    }
+
+    fn take_common(&self, a: &mut Alloc, t: usize) -> Result<()> {
         a.take("gemm_scratch", GEMM_SCRATCH, 2)?;
         a.take("gemm_workspace", GEMM_WS, 1)?;
-        a.rows("emb", t, N, 4)?;
-        a.rows("R", t, D, 4)?;
-        if self.gr_unfused {
-            a.rows("xn", t, D, 4)?;
+        let rows = [
+            ("emb", N, 4, true),
+            ("R", D, 4, true),
+            ("xn", D, 4, self.gr_unfused),
+            ("grs", HC, 4, true),
+            ("xn16", D, 2, true),
+            ("lo", LR, 4, true),
+            ("lo16", LR, 2, true),
+            ("gated", D, 4, true),
+            ("inj", HC, 4, true),
+            ("mixed", N, 4, true),
+            ("mixed_bf", N, 2, true),
+            ("mixed_h", N, 2, true),
+            ("bo", N, 4, true),
+            ("xn16_lo", D, 2, self.bf16x2_hc),
+            ("lo16_lo", LR, 2, self.bf16x2_hc),
+            ("mixed_bf_lo", N, 2, self.bf16x2),
+            ("steps_dev", 4, 4, true),
+        ];
+        for (name, columns, width, wanted) in rows {
+            if wanted {
+                a.rows(name, t, columns, width)?;
+            }
         }
-        a.rows("grs", t, HC, 4)?;
-        a.rows("xn16", t, D, 2)?;
-        a.rows("lo", t, LR, 4)?;
-        a.rows("lo16", t, LR, 2)?;
-        a.rows("gated", t, D, 4)?;
-        a.rows("inj", t, HC, 4)?;
-        a.rows("mixed", t, N, 4)?;
-        a.rows("mixed_bf", t, N, 2)?;
-        a.rows("mixed_h", t, N, 2)?;
-        a.rows("bo", t, N, 4)?;
-        if self.bf16x2_hc {
-            a.rows("xn16_lo", t, D, 2)?;
-            a.rows("lo16_lo", t, LR, 2)?;
-        }
-        if self.bf16x2 {
-            a.rows("mixed_bf_lo", t, N, 2)?;
-        }
-        a.rows("steps_dev", t, 4, 4)?;
+        Ok(())
+    }
+
+    /// The attention / MoE halves share one region; returns its `(offset, bytes)`.
+    fn take_shared_region(&self, a: &mut Alloc, t: usize) -> Result<(usize, usize)> {
         let mut shared = [gdn(t)?, qsa(self)?, moe(self)?];
         let shared_region_bytes = shared.iter().map(|x| x.used).max().ok_or(Error::InvalidSize)?;
         let shared_region_offset = a.take("attention_moe_region", shared_region_bytes, 1)?;
         for layout in &mut shared {
-            for span in &mut layout.spans {
-                span.offset = add(span.offset, shared_region_offset)?;
-            }
-            a.spans.try_reserve(layout.spans.len()).map_err(|_| Error::HostAllocation)?;
-            a.spans.append(&mut layout.spans);
+            merge_spans(a, layout, shared_region_offset)?;
         }
+        Ok((shared_region_offset, shared_region_bytes))
+    }
+
+    fn take_dequant_slots(&self, a: &mut Alloc) -> Result<()> {
         for (gu, down) in [("dq_gu0", "dq_d0"), ("dq_gu1", "dq_d1")] {
             a.take(gu, 1280 * 2560, 2)?;
             a.take(down, 2560 * 640, 2)?;
         }
+        Ok(())
+    }
+
+    fn take_mmq_groups(&self, a: &mut Alloc, t: usize) -> Result<()> {
         if self.mmq_any {
             a.rows("ids_identity", t, K, 4)?;
-            let bounds = mul(add(add(self.n_expert, self.n_expert / MMQ_GROUP)?, 2)?, 2)?;
+            let bounds = self.mmq_bounds_words()?;
             a.take("bounds_dev", bounds, 4)?;
-            a.take("grp_gu", add(mul(MMQ_GROUP, self.mmq_gu_max)?, MMQ_TAIL)?, 1)?;
-            a.take("grp_d", add(mul(MMQ_GROUP, self.mmq_down_max)?, MMQ_TAIL)?, 1)?;
+            for (name, max) in [("grp_gu", self.mmq_gu_max), ("grp_d", self.mmq_down_max)] {
+                a.take(name, add(mul(MMQ_GROUP, max)?, MMQ_TAIL)?, 1)?;
+            }
         }
+        Ok(())
+    }
+
+    fn mmq_bounds_words(&self) -> Result<usize> {
+        mul(add(add(self.n_expert, self.n_expert / MMQ_GROUP)?, 2)?, 2)
+    }
+
+    /// The expert staging ring; returns the slot count.
+    fn take_ring(&self, a: &mut Alloc) -> Result<usize> {
         let ring_slots = self.original_ring_slots()?;
         // Names intentionally share one role; the index is the span occurrence.
         // room for three page-aligned supersets (claude/ledger: LELEKA_PREFILL_ALIGNED_COPY, default on)
@@ -303,32 +334,28 @@ impl PrefillLayoutOptions {
         for _ in 0..ring_slots {
             a.take("stage_dev", slot_bytes, 1)?;
         }
-        a.rows("ple_emb", t, N, 4)?;
-        a.take("ple_norm", D, 4)?;
+        Ok(ring_slots)
+    }
+
+    /// Takes the KV staging rows into `a`, or into a separately owned allocation that is returned.
+    fn take_kv_stages(&self, a: &mut Alloc) -> Result<Alloc> {
         let mut owned = Alloc::new(PrefillPhase::Common);
         if self.kv_stage_own {
             take_kv(&mut owned, self.kv_stage)?;
         } else {
-            take_kv(&mut a, self.kv_stage)?;
+            take_kv(a, self.kv_stage)?;
         }
+        Ok(owned)
+    }
+
+    fn source_bytes_needed(&self, a: &Alloc, t: usize) -> Result<usize> {
         // Preserve Original's deliberately separate sizing sequence: it reserves
         // T*D FP32 `xn` even in fused mode, but does not count carve's T*HC `grs`.
         let xn = (add(mul(mul(t, D)?, 4)?, 511)? & !255) as usize;
         let grs = (add(mul(mul(t, HC)?, 4)?, 511)? & !255) as usize;
         let source_count = if self.gr_unfused { a.used.checked_sub(grs) } else { add(a.used, xn)?.checked_sub(grs) }
             .ok_or(Error::InvalidSize)?;
-        let source_bytes_needed = add(source_count, 8 << 20)?;
-        Ok(OriginalPrefillLayout {
-            capacity: t,
-            spans: a.spans,
-            borrowed_bytes: a.used,
-            separately_owned_bytes: owned.used,
-            separately_owned_spans: owned.spans,
-            source_bytes_needed,
-            shared_region_offset,
-            shared_region_bytes,
-            ring_slots,
-        })
+        add(source_count, 8 << 20)
     }
 }
 

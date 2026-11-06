@@ -123,14 +123,19 @@ pub(super) fn select_with_keys(
     let mut ids = context.allocate(2051 * 4).map_err(driver_error)?;
     ids.copy_from(&[0xff; 2051 * 4]).map_err(driver_error)?;
     context.qsa_block_topk(&scores, &mut ids, p).map_err(driver_error)?;
-    let bytes = download_bytes(&ids, 2051 * 4)?;
+    let out = read_ids(&ids, p)?;
+    release([dead, q, scores, ids])?;
+    Ok(out)
+}
+/// The selected block ids the top-k kernel left in `ids`, validated for position `p`.
+fn read_ids(ids: &DeviceBuffer<'_>, p: u32) -> Result<Box<[i32]>> {
+    let bytes = download_bytes(ids, 2051 * 4)?;
     let width = (p as usize + 1).min(2051);
     let mut out = reserve(width)?;
     for word in bytes[..width * 4].as_chunks::<4>().0 {
         out.push(i32::from_le_bytes(*word));
     }
     validate_ids(&out, u64::from(p) + 1)?;
-    release([dead, q, scores, ids])?;
     Ok(out.into_boxed_slice())
 }
 pub(in super::super) fn project(
@@ -149,21 +154,34 @@ pub(in super::super) fn project(
         let entry = cache.qsa(binding, w.layer())?;
         cache.qsa_matrix(entry, role)?
     } else {
-        let block = binding.qsa_matrix_block(w, role, 0, r).map_err(binding_error)?;
-        let mut buffer = context.allocate(block.bytes().len()).map_err(driver_error)?;
-        buffer.copy_from(block.bytes()).map_err(driver_error)?;
-        let kind = block.kind();
+        let (buffer, kind) = upload_matrix(context, binding, w, role, r)?;
         owned = Some(buffer);
         (owned.as_ref().ok_or(Error::IdentityMismatch)?, kind)
     };
     let mut y = allocate(context, r)?;
     dispatch_projection(context, matrix, &a, &mut y, kind, c, r).map_err(driver_error)?;
     let values = download(&y, r)?;
+    release_projection(y, owned, a)?;
+    validate_values(&values, r)?;
+    Ok(values)
+}
+/// The role's matrix from the binding, uploaded for a projection without a cache.
+fn upload_matrix<'c>(
+    context: &'c Context<'_>,
+    binding: &ModelBinding,
+    w: &QsaWeights,
+    role: QsaMatrixRole,
+    rows: usize,
+) -> Result<(DeviceBuffer<'c>, QsaMatrixKind)> {
+    let block = binding.qsa_matrix_block(w, role, 0, rows).map_err(binding_error)?;
+    let mut buffer = context.allocate(block.bytes().len()).map_err(driver_error)?;
+    buffer.copy_from(block.bytes()).map_err(driver_error)?;
+    Ok((buffer, block.kind()))
+}
+fn release_projection(y: DeviceBuffer<'_>, owned: Option<DeviceBuffer<'_>>, a: DeviceBuffer<'_>) -> Result<()> {
     y.release().map_err(driver_error)?;
     if let Some(buffer) = owned {
         buffer.release().map_err(driver_error)?;
     }
-    a.release().map_err(driver_error)?;
-    validate_values(&values, r)?;
-    Ok(values)
+    a.release().map_err(driver_error)
 }

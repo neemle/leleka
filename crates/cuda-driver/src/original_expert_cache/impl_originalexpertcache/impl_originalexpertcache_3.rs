@@ -11,34 +11,10 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         self.ensure_live()?;
         blob.validate_context(self.context)?;
         let digest = blob.source_digest();
-        if self.file_source_digest.is_some_and(|bound| bound != digest)
-            || self.file_source_digest.is_none() && self.states.iter().any(|s| *s != State::Empty)
-            || self.pending.iter().any(|fill| matches!(fill, RetainedFill::Mapped { .. }))
-        {
-            return Err(Error::InvalidSize);
-        }
-        if self.owners.get(slot).copied().flatten() != Some((usize::from(blob.layer()), blob.expert() as usize))
-            || self.states.get(slot) == Some(&State::Queued)
-        {
-            return Err(Error::InvalidSize);
-        }
-        let (handle, capacity) = self.slot_handle(slot)?;
-        if blob.bytes().len() > capacity {
-            return Err(Error::ShapeMismatch { expected: capacity, actual: blob.bytes().len() });
-        }
-        self.pending.try_reserve(1).map_err(|_| Error::HostAllocation)?;
-        let next_fills = self.fills.checked_add(1).ok_or(Error::InvalidSize)?;
-        self.pending.push(RetainedFill::File(blob));
-        self.file_source_digest = Some(digest);
+        let handle = self.check_file_queue(slot, &blob, digest)?;
+        let next_fills = self.retain_file(blob, digest)?;
         let guard = self.context.enter()?;
-        let copy = (|| {
-            let RetainedFill::File(blob) = self.pending.last().ok_or(Error::ContextPoisoned)? else {
-                return Err(Error::InvalidSize);
-            };
-            blob.validate_context(self.context)?;
-            self.attempted = true;
-            self.api.as_ref().ok_or(Error::ContextPoisoned)?.copy(handle.qwen_address(), blob.bytes(), api::Stream(0))
-        })();
+        let copy = self.copy_pending_file(handle);
         let result = combine(copy, guard.finish());
         if result.is_err() {
             self.poison();
@@ -47,6 +23,48 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         self.states[slot] = State::Queued;
         self.fills = next_fills;
         Ok(())
+    }
+    fn check_file_queue(
+        &self,
+        slot: usize,
+        blob: &crate::OriginalFileExpertBlob<'ctx>,
+        digest: [u8; 32],
+    ) -> Result<ffi::BufferHandle> {
+        if self.digest_conflict(digest) || self.pending.iter().any(|fill| matches!(fill, RetainedFill::Mapped { .. })) {
+            return Err(Error::InvalidSize);
+        }
+        if self.owner_mismatch(slot, blob) || self.states.get(slot) == Some(&State::Queued) {
+            return Err(Error::InvalidSize);
+        }
+        let (handle, capacity) = self.slot_handle(slot)?;
+        if blob.bytes().len() > capacity {
+            return Err(Error::ShapeMismatch { expected: capacity, actual: blob.bytes().len() });
+        }
+        Ok(handle)
+    }
+    /// The cache is bound to one file source: another digest, or bytes already filled from a bank, conflicts.
+    fn digest_conflict(&self, digest: [u8; 32]) -> bool {
+        self.file_source_digest.is_some_and(|bound| bound != digest)
+            || self.file_source_digest.is_none() && self.states.iter().any(|s| *s != State::Empty)
+    }
+    fn owner_mismatch(&self, slot: usize, blob: &crate::OriginalFileExpertBlob<'ctx>) -> bool {
+        self.owners.get(slot).copied().flatten() != Some((usize::from(blob.layer()), blob.expert() as usize))
+    }
+    /// Retains the assembled blob and binds the digest; returns the fill count to publish on success.
+    fn retain_file(&mut self, blob: crate::OriginalFileExpertBlob<'ctx>, digest: [u8; 32]) -> Result<u64> {
+        self.pending.try_reserve(1).map_err(|_| Error::HostAllocation)?;
+        let next_fills = self.fills.checked_add(1).ok_or(Error::InvalidSize)?;
+        self.pending.push(RetainedFill::File(blob));
+        self.file_source_digest = Some(digest);
+        Ok(next_fills)
+    }
+    fn copy_pending_file(&mut self, handle: ffi::BufferHandle) -> Result<()> {
+        let RetainedFill::File(blob) = self.pending.last().ok_or(Error::ContextPoisoned)? else {
+            return Err(Error::InvalidSize);
+        };
+        blob.validate_context(self.context)?;
+        self.attempted = true;
+        self.api.as_ref().ok_or(Error::ContextPoisoned)?.copy(handle.qwen_address(), blob.bytes(), api::Stream(0))
     }
     /// Actual retained host charge for pending owned file assemblies, so the
     /// caller subtracts it before assembling the next expert in a startup batch.
@@ -74,28 +92,11 @@ impl<'ctx> OriginalExpertCache<'ctx> {
             return Err(Error::InvalidSize);
         }
         let digest = blob.source_digest();
-        if self.file_source_digest.is_some_and(|bound| bound != digest)
-            || self.file_source_digest.is_none() && self.states.iter().any(|s| *s != State::Empty)
-            || self.owners.get(slot).copied().flatten() != Some((usize::from(blob.layer()), blob.expert() as usize))
-        {
-            return Err(Error::InvalidSize);
-        }
-        let (handle, capacity) = self.slot_handle(slot)?;
-        let count = blob.bytes().len();
-        let handle = handle.checked_subspan(capacity, 0, count)?;
-        self.pending.try_reserve(1).map_err(|_| Error::HostAllocation)?;
-        let next_fills = self.fills.checked_add(1).ok_or(Error::InvalidSize)?;
-        self.pending.push(RetainedFill::File(blob));
-        self.file_source_digest = Some(digest);
+        let handle = self.check_file_blocking(slot, &blob, digest)?;
+        let next_fills = self.retain_file(blob, digest)?;
         let guard = self.context.enter()?;
         self.attempted = true;
-        let copy = (|| {
-            let RetainedFill::File(blob) = self.pending.last().ok_or(Error::ContextPoisoned)? else {
-                return Err(Error::InvalidSize);
-            };
-            blob.validate_context(self.context)?;
-            self.context.driver.api.copy_from(handle, blob.bytes())
-        })();
+        let copy = self.copy_pending_file_blocking(handle);
         let result = combine(copy, guard.finish());
         if result.is_err() {
             self.poison();
@@ -107,11 +108,30 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         self.pending.clear();
         Ok(())
     }
+    fn check_file_blocking(
+        &self,
+        slot: usize,
+        blob: &crate::OriginalFileExpertBlob<'ctx>,
+        digest: [u8; 32],
+    ) -> Result<ffi::BufferHandle> {
+        if self.digest_conflict(digest) || self.owner_mismatch(slot, blob) {
+            return Err(Error::InvalidSize);
+        }
+        let (handle, capacity) = self.slot_handle(slot)?;
+        handle.checked_subspan(capacity, 0, blob.bytes().len())
+    }
+    fn copy_pending_file_blocking(&mut self, handle: ffi::BufferHandle) -> Result<()> {
+        let RetainedFill::File(blob) = self.pending.last().ok_or(Error::ContextPoisoned)? else {
+            return Err(Error::InvalidSize);
+        };
+        blob.validate_context(self.context)?;
+        self.context.driver.api.copy_from(handle, blob.bytes())
+    }
     pub fn verify_file_slot(&mut self, slot: usize, blob: &crate::OriginalFileExpertBlob<'ctx>) -> Result<()> {
         self.sync_queued()?;
         blob.validate_context(self.context)?;
         if self.file_source_digest != Some(blob.source_digest())
-            || self.owners.get(slot).copied().flatten() != Some((usize::from(blob.layer()), blob.expert() as usize))
+            || self.owner_mismatch(slot, blob)
             || self.states.get(slot) != Some(&State::Filled)
         {
             return Err(Error::InvalidSize);
@@ -119,6 +139,15 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         let (handle, capacity) = self.slot_handle(slot)?;
         let count = blob.bytes().len();
         let handle = handle.checked_subspan(capacity, 0, count)?;
+        let got = self.read_slot_back(handle, count)?;
+        if got.as_slice() != blob.bytes() {
+            self.states[slot] = State::NeedsRefill;
+            return Err(Error::InvalidDriverValue("Original expert cache source byte mismatch"));
+        }
+        Ok(())
+    }
+    /// Reads `count` bytes of a slot back to the host; an uncertain sync leaks the staging buffer.
+    pub(super) fn read_slot_back(&mut self, handle: ffi::BufferHandle, count: usize) -> Result<Vec<u8>> {
         let mut got = Vec::new();
         got.try_reserve_exact(count).map_err(|_| Error::HostAllocation)?;
         got.resize(count, 0);
@@ -128,14 +157,10 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         if sync.is_err() {
             self.poison();
             std::mem::forget(got);
-            return combine(combine(copy, sync), guard.finish());
+            return combine(combine(copy, sync), guard.finish()).map(|()| Vec::new());
         }
         combine(combine(copy, sync), guard.finish())?;
-        if got.as_slice() != blob.bytes() {
-            self.states[slot] = State::NeedsRefill;
-            return Err(Error::InvalidDriverValue("Original expert cache source byte mismatch"));
-        }
-        Ok(())
+        Ok(got)
     }
     /// Exactly one default-stream fence for all preceding startup/refill copies.
     /// NOT_READY/transport errors never publish the table as usable GPU weights.

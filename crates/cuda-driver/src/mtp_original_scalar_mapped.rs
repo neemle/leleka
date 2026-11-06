@@ -33,6 +33,26 @@ mod mapped_enabled {
             unsafe { std::mem::transmute::<*mut c_void, $t>(p) }
         }};
     }
+    fn open_cuda() -> Result<Library> {
+        // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and
+        // null-checked next.
+        let library = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
+        if library.0.is_null() {
+            return Err(Error::LibraryUnavailable);
+        }
+        Ok(library)
+    }
+    fn host_alloc(alloc: Alloc, bytes: usize) -> Result<*mut c_void> {
+        let mut ptr = std::ptr::null_mut();
+        // SAFETY: valid out-pointer, nonzero size, flags 3 = PORTABLE|DEVICEMAP; the pointer is null-checked below.
+        // The block is owned by this type and released only by an explicit close() (Drop deliberately leaks instead
+        // of freeing).
+        check("cuMemHostAlloc", unsafe { alloc(&mut ptr, bytes, 3) })?;
+        if ptr.is_null() {
+            return Err(Error::InvalidDriverValue("cuMemHostAlloc"));
+        }
+        Ok(ptr)
+    }
     pub(crate) struct MappedOwner {
         library: Option<Library>,
         host: Option<usize>,
@@ -47,21 +67,11 @@ mod mapped_enabled {
                 return Err(Error::InvalidQwenShape);
             }
             let bytes = max_t * 29 * 4;
-            // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and null-checked next.
-            let library = Library(unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) });
-            if library.0.is_null() {
-                return Err(Error::LibraryUnavailable);
-            }
+            let library = open_cuda()?;
             let alloc = sym!(library, c"cuMemHostAlloc", Alloc);
             let address = sym!(library, c"cuMemHostGetDevicePointer_v2", Address);
             let free = sym!(library, c"cuMemFreeHost", Free);
-            let mut ptr = std::ptr::null_mut();
-            // SAFETY: valid out-pointer, nonzero size, flags 3 = PORTABLE|DEVICEMAP; the pointer is null-checked below. The block is
-            // owned by this type and released only by an explicit close() (Drop deliberately leaks instead of freeing).
-            check("cuMemHostAlloc", unsafe { alloc(&mut ptr, bytes, 3) })?;
-            if ptr.is_null() {
-                return Err(Error::InvalidDriverValue("cuMemHostAlloc"));
-            }
+            let ptr = host_alloc(alloc, bytes)?;
             let mut owner = Self {
                 library: Some(library),
                 host: Some(ptr as usize),
@@ -70,22 +80,27 @@ mod mapped_enabled {
                 bytes,
                 shared: None,
             };
-            // SAFETY: `ptr` is the live cuMemHostAlloc block just allocated; the out-pointer is a valid u64 and flags are 0.
-            let op = check("cuMemHostGetDevicePointer_v2", unsafe { address(&mut owner.alias, ptr, 0) });
+            owner.map_and_zero(address, ptr)?;
+            Ok(owner)
+        }
+        fn map_and_zero(&mut self, address: Address, ptr: *mut c_void) -> Result<()> {
+            // SAFETY: `ptr` is the live cuMemHostAlloc block just allocated; the out-pointer is a valid u64 and flags
+            // are 0.
+            let op = check("cuMemHostGetDevicePointer_v2", unsafe { address(&mut self.alias, ptr, 0) });
             if let Err(primary) = op {
-                let _ = owner.close();
+                let _ = self.close();
                 return Err(primary);
             }
-            if owner.alias == 0 || owner.alias % 256 != 0 || owner.host.is_none_or(|p| p % 256 != 0) {
-                let _ = owner.close();
+            if self.alias == 0 || self.alias % 256 != 0 || self.host.is_none_or(|p| p % 256 != 0) {
+                let _ = self.close();
                 return Err(Error::InvalidDriverValue("mapped-host-alignment"));
             }
-            // SAFETY: `ptr` is the whole freshly allocated block of `bytes` bytes and no GPU work references it yet; zeroing makes
-            // the block fully initialized before the first CPU read.
+            // SAFETY: `ptr` is the whole freshly allocated block of `bytes` bytes and no GPU work references it yet;
+            // zeroing makes the block fully initialized before the first CPU read.
             unsafe {
-                std::ptr::write_bytes(ptr.cast::<u8>(), 0, bytes);
+                std::ptr::write_bytes(ptr.cast::<u8>(), 0, self.bytes);
             } // initialized final whole owner; never resized.
-            Ok(owner)
+            Ok(())
         }
         pub(crate) fn original(max_t: usize, shared: Rc<RefCell<Records>>) -> Self {
             let bytes = max_t * 29 * 4;

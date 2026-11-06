@@ -5,23 +5,11 @@ use super::*;
 
 impl<'ctx> OriginalMoePromptDevice<'ctx> {
     pub(in super::super) fn close_inner(&mut self) -> Result<()> {
-        if self.status.is_none() && self.scratch.is_none() && self.moe.is_none() && self.dequant.is_none() {
+        if self.is_released() {
             return Ok(());
         }
         if self.context.is_poisoned() {
-            if let Some(v) = self.status.take() {
-                std::mem::forget(v);
-            }
-            if let Some(v) = self.scratch.take() {
-                std::mem::forget(v);
-            }
-            if let Some(v) = self.moe.take() {
-                std::mem::forget(v);
-            }
-            if let Some(v) = self.dequant.take() {
-                std::mem::forget(v);
-            }
-            self.context.retain_driver();
+            self.retain_poisoned();
             return Err(Error::ContextPoisoned);
         }
         let guard = self.context.enter()?;
@@ -39,5 +27,23 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         }
         self.failed = true;
         result
+    }
+    fn is_released(&self) -> bool {
+        self.status.is_none() && self.scratch.is_none() && self.moe.is_none() && self.dequant.is_none()
+    }
+    fn retain_poisoned(&mut self) {
+        if let Some(v) = self.status.take() {
+            std::mem::forget(v);
+        }
+        if let Some(v) = self.scratch.take() {
+            std::mem::forget(v);
+        }
+        if let Some(v) = self.moe.take() {
+            std::mem::forget(v);
+        }
+        if let Some(v) = self.dequant.take() {
+            std::mem::forget(v);
+        }
+        self.context.retain_driver();
     }
 }

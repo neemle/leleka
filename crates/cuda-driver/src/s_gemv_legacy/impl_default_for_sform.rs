@@ -142,6 +142,28 @@ pub fn plan_s_gemv(n_in: i64, n_out: i64, form: &SForm, offset_present: bool) ->
     }))
 }
 
+/// The thread count, the group size and the offset of a split `s_gemv` launch must fit.
+fn split_checks(
+    who: &'static str,
+    n_in: i64,
+    form: &SForm,
+    (threads_per_row, offset_present): (i32, bool),
+) -> Result<(), Error> {
+    check_tpr(who, threads_per_row)?;
+    if form.group_elems <= 0 || (form.group_elems & (form.group_elems - 1)) != 0 {
+        return Err(Error::GroupNotPowerOfTwo { who, group: form.group_elems });
+    }
+    if form.group_elems % 4 != 0 {
+        return Err(Error::GroupNotMultiple { who, group: form.group_elems, multiple: 4 });
+    }
+    if n_in % form.group_elems as i64 != 0 {
+        return Err(Error::NInNotGroupMultiple { who, n_in, group: form.group_elems });
+    }
+    if form.has_offset && !offset_present {
+        return Err(Error::OffsetMissing { who });
+    }
+    Ok(())
+}
 /// `s_gemv_split` / `s_gemv_split_async`: one block of `threads_per_row` threads per row, `threads_per_row * 4` bytes of
 /// dynamic shared memory for the reduction tree.
 pub fn plan_s_gemv_split(
@@ -155,19 +177,7 @@ pub fn plan_s_gemv_split(
     if n_in <= 0 || n_out <= 0 {
         return Ok(None);
     }
-    check_tpr(WHO, threads_per_row)?;
-    if form.group_elems <= 0 || (form.group_elems & (form.group_elems - 1)) != 0 {
-        return Err(Error::GroupNotPowerOfTwo { who: WHO, group: form.group_elems });
-    }
-    if form.group_elems % 4 != 0 {
-        return Err(Error::GroupNotMultiple { who: WHO, group: form.group_elems, multiple: 4 });
-    }
-    if n_in % form.group_elems as i64 != 0 {
-        return Err(Error::NInNotGroupMultiple { who: WHO, n_in, group: form.group_elems });
-    }
-    if form.has_offset && !offset_present {
-        return Err(Error::OffsetMissing { who: WHO });
-    }
+    split_checks(WHO, n_in, form, (threads_per_row, offset_present))?;
     let bits = bits_u8(WHO, form.code_bits, &[2, 4, 8], false)?;
     let grid = grid_for(WHO, n_out)?;
     Ok(Some(Plan {

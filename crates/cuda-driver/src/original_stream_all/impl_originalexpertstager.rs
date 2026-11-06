@@ -29,24 +29,23 @@ impl<'ctx> OriginalExpertStager<'ctx> {
             return Err(Error::ContextMismatch);
         }
         let count = usize::from(end - first).checked_mul(512).ok_or(Error::BudgetExceeded)?;
-        let extra = count
-            .checked_mul(size_of::<Option<(BufferHandle, usize)>>())
-            .and_then(|n| n.checked_add(size_of::<OriginalStreamAllForward<'_, '_, '_, '_, '_>>()))
-            .and_then(|n| n.checked_add(crate::OriginalPromptLeaseIdentity::metadata_bytes()))
-            .ok_or(Error::BudgetExceeded)?;
-        // Add to the original run's conservative MAX_JOBS metadata before any job
-        // publication or issuer activity; physical/source caps remain shared.
-        let original = MAX_JOBS
-            .checked_mul(size_of::<Entry>())
-            .and_then(|n| {
-                n.checked_add(
-                    GPU_RING_MAX * size_of::<BufferHandle>()
-                        + size_of::<Issuer>()
-                        + size_of::<OriginalStreamAll<'_, '_, '_, '_>>()
-                        + size_of::<JoinHandle<()>>(),
-                )
-            })
-            .ok_or(Error::BudgetExceeded)?;
+        let (extra, original) = forward_costs(count)?;
+        let remaining = self.admit_forward(extra, original, host_allowance, options)?;
+        let resident = resident_spans(&rows, (first, end), count)?;
+        let lease = rows.lease_identity();
+        let row_count = rows.rows();
+        self.run_stream_all(rows, copy, compute, first, end, options, remaining, move |scope| {
+            run_forward_consumer(scope, (lease, row_count, resident), consumer)
+        })
+    }
+    /// The host metadata and the shared source and memory caps admit a forward over `extra` bytes of its own.
+    fn admit_forward(
+        &self,
+        extra: usize,
+        original: usize,
+        host_allowance: usize,
+        options: OriginalStreamAllOptions,
+    ) -> Result<usize> {
         if self.metadata_bytes.checked_add(original).and_then(|n| n.checked_add(extra)).is_none_or(|n| n > META_CAP) {
             return Err(Error::BudgetExceeded);
         }
@@ -67,48 +66,96 @@ impl<'ctx> OriginalExpertStager<'ctx> {
         {
             return Err(Error::BudgetExceeded);
         }
-        let mut resident = Vec::new();
-        resident.try_reserve_exact(count).map_err(|_| Error::HostAllocation)?;
-        if resident.capacity() > count {
-            return Err(Error::BudgetExceeded);
-        }
-        for layer in first..end {
-            for expert in 0..512 {
-                resident.push(rows.cache_expert_span(usize::from(layer), expert)?);
-            }
-        }
-        let lease = rows.lease_identity();
-        let row_count = rows.rows();
-        self.run_stream_all(rows, copy, compute, first, end, options, remaining, move |scope| {
-            let actual = scope.rows.take().ok_or(Error::ContextPoisoned)?;
-            let mut forward = OriginalStreamAllForward { scope, lease, rows: row_count, resident };
-            let invoked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| consumer(&mut forward, actual)));
-            let (result, returned) = match invoked {
-                Ok(value) => value,
-                Err(panic) => {
-                    forward.scope.stager.context.poison();
-                    forward.scope.stager.context.retain_driver();
-                    // Original outer scope catches this unwind and unconditionally joins and
-                    // drains before resuming; no successful physical lease escapes.
-                    std::panic::resume_unwind(panic)
-                }
-            };
-            match returned {
-                Some(mut actual) => {
-                    let valid = forward.validate_rows(&actual);
-                    if valid.is_err() {
-                        actual.mark_failed();
-                    }
-                    forward.scope.rows = Some(actual);
-                    combine(result, valid)
-                }
-                None => {
-                    forward.scope.stager.context.poison();
-                    forward.scope.stager.context.retain_driver();
-                    combine(result, Err(Error::ContextPoisoned))
-                }
-            }
+        Ok(remaining)
+    }
+}
+
+/// `(extra, original)` host metadata bytes: the forward's own, and the original run's conservative MAX_JOBS figure.
+fn forward_costs(count: usize) -> Result<(usize, usize)> {
+    let extra = count
+        .checked_mul(size_of::<Option<(BufferHandle, usize)>>())
+        .and_then(|n| n.checked_add(size_of::<OriginalStreamAllForward<'_, '_, '_, '_, '_>>()))
+        .and_then(|n| n.checked_add(crate::OriginalPromptLeaseIdentity::metadata_bytes()))
+        .ok_or(Error::BudgetExceeded)?;
+    // Add to the original run's conservative MAX_JOBS metadata before any job
+    // publication or issuer activity; physical/source caps remain shared.
+    let original = MAX_JOBS
+        .checked_mul(size_of::<Entry>())
+        .and_then(|n| {
+            n.checked_add(
+                GPU_RING_MAX * size_of::<BufferHandle>()
+                    + size_of::<Issuer>()
+                    + size_of::<OriginalStreamAll<'_, '_, '_, '_>>()
+                    + size_of::<JoinHandle<()>>(),
+            )
         })
+        .ok_or(Error::BudgetExceeded)?;
+    Ok((extra, original))
+}
+
+/// The cache span of every expert of the layers `first..end`, in layer then expert order.
+fn resident_spans(
+    rows: &OriginalPromptRows<'_, '_, '_>,
+    (first, end): (u8, u8),
+    count: usize,
+) -> Result<Vec<Option<(BufferHandle, usize)>>> {
+    let mut resident = Vec::new();
+    resident.try_reserve_exact(count).map_err(|_| Error::HostAllocation)?;
+    if resident.capacity() > count {
+        return Err(Error::BudgetExceeded);
+    }
+    for layer in first..end {
+        for expert in 0..512 {
+            resident.push(rows.cache_expert_span(usize::from(layer), expert)?);
+        }
+    }
+    Ok(resident)
+}
+
+/// The scope callback of `run_stream_all_forward`: runs the consumer with the lease it was given, and settles the
+/// returned rows.
+fn run_forward_consumer<'arena, 'loan, 'ctx, T>(
+    scope: &mut OriginalStreamAll<'_, 'arena, 'loan, 'ctx>,
+    (lease, rows, resident): (crate::OriginalPromptLeaseIdentity, usize, Vec<Option<(BufferHandle, usize)>>),
+    consumer: impl FnOnce(
+        &mut OriginalStreamAllForward<'_, '_, 'arena, 'loan, 'ctx>,
+        OriginalPromptRows<'arena, 'loan, 'ctx>,
+    ) -> (Result<T>, Option<OriginalPromptRows<'arena, 'loan, 'ctx>>),
+) -> Result<T> {
+    let actual = scope.rows.take().ok_or(Error::ContextPoisoned)?;
+    let mut forward = OriginalStreamAllForward { scope, lease, rows, resident };
+    let invoked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| consumer(&mut forward, actual)));
+    let (result, returned) = match invoked {
+        Ok(value) => value,
+        Err(panic) => {
+            forward.scope.stager.context.poison();
+            forward.scope.stager.context.retain_driver();
+            // Original outer scope catches this unwind and unconditionally joins and
+            // drains before resuming; no successful physical lease escapes.
+            std::panic::resume_unwind(panic)
+        }
+    };
+    forward.settle(result, returned)
+}
+
+impl<'arena, 'loan, 'ctx> OriginalStreamAllForward<'_, '_, 'arena, 'loan, 'ctx> {
+    /// The consumer's result against the rows it returned: valid rows go back to the scope, no rows poison it.
+    fn settle<T>(&mut self, result: Result<T>, returned: Option<OriginalPromptRows<'arena, 'loan, 'ctx>>) -> Result<T> {
+        match returned {
+            Some(mut actual) => {
+                let valid = self.validate_rows(&actual);
+                if valid.is_err() {
+                    actual.mark_failed();
+                }
+                self.scope.rows = Some(actual);
+                combine(result, valid)
+            }
+            None => {
+                self.scope.stager.context.poison();
+                self.scope.stager.context.retain_driver();
+                combine(result, Err(Error::ContextPoisoned))
+            }
+        }
     }
 }
 impl OriginalStreamAllForward<'_, '_, '_, '_, '_> {
@@ -144,51 +191,14 @@ impl OriginalStreamAllForward<'_, '_, '_, '_, '_> {
         rows: &OriginalPromptRows<'_, '_, '_>,
         layer: u8,
         experts: &[u32],
-        mut producer: impl FnMut(u32, BufferHandle, usize, &mut OriginalGpuStream<'_>) -> Result<()>,
+        producer: impl FnMut(u32, BufferHandle, usize, &mut OriginalGpuStream<'_>) -> Result<()>,
     ) -> Result<()> {
         self.validate_rows(rows)?;
-        let scope = &mut self.scope;
-        if layer != scope.next_layer
-            || layer < scope.first
-            || layer >= scope.end
-            || experts.len() > 512
-            || experts.windows(2).any(|p| p[0] >= p[1])
-            || experts.iter().any(|e| *e >= 512)
-        {
-            return Err(Error::InvalidQwenShape);
-        }
-        let layer_end = scope.layer_start[layer as usize + 1];
-        for &e in experts {
-            scope.release_unused(e, layer_end)?;
-            scope.healthy()?;
-            if scope.cursor < layer_end && scope.issuer.entries[scope.cursor].expert == e {
-                let k = scope.cursor;
-                let entry = scope.issuer.entries[k];
-                if entry.layer != layer {
-                    return Err(Error::InvalidQwenShape);
-                }
-                while scope.issuer.issued.load(Ordering::Acquire) <= k {
-                    scope.healthy()?;
-                    thread::yield_now();
-                }
-                let sl = k % scope.issuer.ring;
-                let api = &scope.stager.api;
-                let copied = scope.issuer.events.copied[sl];
-                let compute = scope.compute.as_mut().ok_or(Error::ContextPoisoned)?;
-                compute.with_enqueue(|s| api.wait(s, copied))?;
-                producer(e, scope.issuer.targets[sl], entry.bytes, compute)?;
-                compute.with_enqueue(|s| api.record(scope.issuer.events.used[sl], s))?;
-                scope.cursor += 1;
-                scope.give_back()?;
-            } else {
-                let index = usize::from(layer - scope.first) * 512 + e as usize;
-                let (h, n) = self.resident.get(index).copied().flatten().ok_or(Error::InvalidQwenShape)?;
-                producer(e, h, n, scope.compute.as_mut().ok_or(Error::ContextPoisoned)?)?;
-            }
-        }
-        scope.release_unused(512, layer_end)?;
-        scope.next_layer += 1;
-        Ok(())
+        self.scope.check_layer(layer, experts)?;
+        self.scope.walk_layer(layer, experts, producer, |scope, layer, e| {
+            let index = usize::from(layer - scope.first) * 512 + e as usize;
+            self.resident.get(index).copied().flatten().ok_or(Error::InvalidQwenShape)
+        })
     }
 }
 impl<'member, 'ctx> OriginalStreamAllMember<'member, 'ctx> {
@@ -224,92 +234,11 @@ impl<'f, 's, 'arena, 'loan, 'ctx> OriginalStreamAllForward<'f, 's, 'arena, 'loan
         producer: &mut P,
     ) -> Result<()> {
         self.validate_rows(rows)?;
-        let scope = &mut self.scope;
-        if layer != scope.next_layer
-            || layer < scope.first
-            || layer >= scope.end
-            || experts.len() > 512
-            || experts.windows(2).any(|p| p[0] >= p[1])
-            || experts.iter().any(|e| *e >= 512)
-        {
-            return Err(Error::InvalidQwenShape);
-        }
-        producer.validate(scope.stager.context, rows, layer)?;
-        let layer_end = scope.layer_start[layer as usize + 1];
-        let mut group_ids = [0u32; ORIGINAL_MMQ_GROUP];
-        for (j, &expert) in experts.iter().enumerate() {
-            scope.release_unused(expert, layer_end)?;
-            scope.healthy()?;
-            let group_slot = j % ORIGINAL_MMQ_GROUP;
-            group_ids[group_slot] = expert;
-            let last = group_slot + 1 == ORIGINAL_MMQ_GROUP || j + 1 == experts.len();
-            if scope.cursor < layer_end && scope.issuer.entries[scope.cursor].expert == expert {
-                let k = scope.cursor;
-                let entry = scope.issuer.entries[k];
-                if entry.layer != layer {
-                    return Err(Error::InvalidQwenShape);
-                }
-                while scope.issuer.issued.load(Ordering::Acquire) <= k {
-                    scope.healthy()?;
-                    thread::yield_now();
-                }
-                let slot = k % scope.issuer.ring;
-                let api = &scope.stager.api;
-                let compute = scope.compute.as_mut().ok_or(Error::ContextPoisoned)?;
-                compute.with_enqueue(|s| api.wait(s, scope.issuer.events.copied[slot]))?;
-                {
-                    let member = OriginalStreamAllMember {
-                        context: scope.stager.context,
-                        expert,
-                        blob: scope.issuer.targets[slot],
-                        bytes: entry.bytes,
-                        _borrow: std::marker::PhantomData,
-                    };
-                    producer.gather(&member, group_slot, compute)?;
-                }
-                // Exact Original used mark AFTER actual gather's last source read, BEFORE
-                // the grouped math for the last member. No new host/device synchronization.
-                compute.with_enqueue(|s| api.record(scope.issuer.events.used[slot], s))?;
-                if last {
-                    producer.project(
-                        &OriginalStreamAllGatheredGroup {
-                            first: j - group_slot,
-                            experts: &group_ids[..group_slot + 1],
-                        },
-                        compute,
-                    )?;
-                }
-                // Original gives back this chronological slot after its compute callback
-                // (including final-member group launches) returns.
-                scope.cursor += 1;
-                scope.give_back()?;
-            } else {
-                let index = usize::from(layer - scope.first) * 512 + expert as usize;
-                let (blob, bytes) = self.resident.get(index).copied().flatten().ok_or(Error::InvalidQwenShape)?;
-                let compute = scope.compute.as_mut().ok_or(Error::ContextPoisoned)?;
-                {
-                    let member = OriginalStreamAllMember {
-                        context: scope.stager.context,
-                        expert,
-                        blob,
-                        bytes,
-                        _borrow: std::marker::PhantomData,
-                    };
-                    producer.gather(&member, group_slot, compute)?;
-                }
-                if last {
-                    producer.project(
-                        &OriginalStreamAllGatheredGroup {
-                            first: j - group_slot,
-                            experts: &group_ids[..group_slot + 1],
-                        },
-                        compute,
-                    )?;
-                }
-            }
-        }
-        scope.release_unused(512, layer_end)?;
-        scope.next_layer += 1;
-        Ok(())
+        self.scope.check_layer(layer, experts)?;
+        producer.validate(self.scope.stager.context, rows, layer)?;
+        self.scope.walk_grouped(layer, experts, producer, |scope, layer, expert| {
+            let index = usize::from(layer - scope.first) * 512 + expert as usize;
+            self.resident.get(index).copied().flatten().ok_or(Error::InvalidQwenShape)
+        })
     }
 }

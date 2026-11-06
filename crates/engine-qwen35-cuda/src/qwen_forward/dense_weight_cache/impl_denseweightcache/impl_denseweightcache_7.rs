@@ -26,136 +26,71 @@ impl<'ctx> DenseWeightCache<'ctx> {
         self.retained_context(binding, context)?;
         self.modules.as_ref().ok_or(Error::IdentityMismatch)
     }
-    pub(crate) fn close(self) -> Result<()> {
+    pub(crate) fn close(mut self) -> Result<()> {
         let mut error = self.mirror_failed.get().then_some(Error::CudaExecution);
+        self.close_scratch_and_modules(&mut error);
+        self.close_attention_scratch(&mut error);
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+        self.close_batch_workspaces(&mut error);
+        self.close_buffers_and_slabs(&mut error);
+        error.map_or(Ok(()), Err)
+    }
+    fn close_scratch_and_modules(&mut self, error: &mut Option<Error>) {
         for guard in self.gdn_guards.take() {
-            if let Err(e) = guard.close() {
-                error.get_or_insert(driver_error(e));
-            }
+            close_into(error, Some(guard), |guard| guard.close().map_err(driver_error));
         }
         for buffer in self.gdn_scratch.take() {
-            if let Err(e) = buffer.release() {
-                error.get_or_insert(driver_error(e));
-            }
+            close_into(error, Some(buffer), |buffer| buffer.release().map_err(driver_error));
         }
-        if let Some(modules) = self.modules
-            && let Err(e) = modules.close()
-        {
-            error.get_or_insert(e);
-        }
-        if let Some(selected) = self.qsa_selected
-            && let Err(e) = selected.into_inner().close()
-        {
-            error.get_or_insert(e);
-        }
-        if let Some(keys) = self.qsa_keys
-            && let Err(e) = keys.into_inner().close()
-        {
-            error.get_or_insert(e);
-        }
-        if let Some(slot) = self.gdn_verification {
-            let result =
-                Rc::try_unwrap(slot).map_err(|_| Error::IdentityMismatch).and_then(|slot| slot.into_inner().close());
-            if let Err(failure) = result {
-                error.get_or_insert(failure);
-            }
-        }
+        close_into(error, self.modules.take(), |modules| modules.close());
+        close_into(error, self.qsa_selected.take(), |selected| selected.into_inner().close());
+        close_into(error, self.qsa_keys.take(), |keys| keys.into_inner().close());
+        close_into(error, self.gdn_verification.take(), |slot| {
+            Rc::try_unwrap(slot).map_err(|_| Error::IdentityMismatch).and_then(|slot| slot.into_inner().close())
+        });
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if let Some(owner) = self.native_gdn_fused {
-            let result = Rc::try_unwrap(owner)
+        close_into(error, self.native_gdn_fused.take(), |owner| {
+            Rc::try_unwrap(owner)
                 .map_err(|_| Error::IdentityMismatch)
-                .and_then(|owner| owner.into_inner().close().map_err(driver_error));
-            if let Err(failure) = result {
-                error.get_or_insert(failure);
-            }
+                .and_then(|owner| owner.into_inner().close().map_err(driver_error))
+        });
+    }
+    fn close_attention_scratch(&mut self, error: &mut Option<Error>) {
+        close_into(error, self.qsa_attention_workspace.take(), |slot| slot.into_inner().close());
+        close_into(error, self.qsa_input.take(), |slot| slot.into_inner().close());
+        close_into(error, self.gdn_qk_workspace.take(), QkScratch::close);
+        close_into(error, self.gdn_input.take(), |slot| slot.into_inner().close());
+        close_into(error, self.gr_scratch.take(), |slot| slot.into_inner().close());
+        close_into(error, self.router_scratch.take(), |slot| slot.into_inner().close());
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn close_batch_workspaces(&mut self, error: &mut Option<Error>) {
+        close_into(error, self.gr_batch_workspace.take(), |slot| slot.into_inner().close().map_err(driver_error));
+        close_into(error, self.ple_queue.take(), |queue| queue.into_inner().close().map_err(driver_error));
+        close_into(error, self.ple_batch_queue.take(), |queue| queue.into_inner().close().map_err(driver_error));
+        close_into(error, self.gdn_batch_resources.take(), |resources| resources.into_inner().close());
+        close_into(error, self.native_qsa.take(), |owner| owner.into_inner().close());
+        close_into(error, self.qsa_native_workspace.take(), |owner| owner.into_inner().close().map_err(driver_error));
+        close_into(error, self.native_batch_workspace.take(), |workspace| {
+            workspace.into_inner().close().map_err(driver_error)
+        });
+    }
+    fn close_buffers_and_slabs(&mut self, error: &mut Option<Error>) {
+        for mirror in std::mem::take(&mut self.gdn_mirrors).into_iter().flatten() {
+            close_into(error, Some(mirror), |mirror| mirror.into_inner().close());
         }
-        if let Some(slot) = self.qsa_attention_workspace
-            && let Err(e) = slot.into_inner().close()
-        {
-            error.get_or_insert(e);
+        for b in std::mem::take(&mut self.buffers) {
+            close_into(error, Some(b), |b| b.release().map_err(driver_error));
         }
-        if let Some(slot) = self.qsa_input
-            && let Err(e) = slot.into_inner().close()
-        {
-            error.get_or_insert(e);
-        }
-        if let Some(slot) = self.gdn_qk_workspace
-            && let Err(e) = QkScratch::close(slot)
-        {
-            error.get_or_insert(e);
-        }
-        if let Some(slot) = self.gdn_input
-            && let Err(e) = slot.into_inner().close()
-        {
-            error.get_or_insert(e);
-        }
-        if let Some(slot) = self.gr_scratch
-            && let Err(e) = slot.into_inner().close()
-        {
-            error.get_or_insert(e);
-        }
-        if let Some(slot) = self.router_scratch
-            && let Err(e) = slot.into_inner().close()
-        {
-            error.get_or_insert(e);
-        }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if let Some(slot) = self.gr_batch_workspace
-            && let Err(e) = slot.into_inner().close()
-        {
-            error.get_or_insert(driver_error(e));
-        }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if let Some(queue) = self.ple_queue
-            && let Err(e) = queue.into_inner().close()
-        {
-            error.get_or_insert(driver_error(e));
-        }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if let Some(queue) = self.ple_batch_queue
-            && let Err(e) = queue.into_inner().close()
-        {
-            error.get_or_insert(driver_error(e));
-        }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if let Some(resources) = self.gdn_batch_resources
-            && let Err(e) = resources.into_inner().close()
-        {
-            error.get_or_insert(e);
-        }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if let Some(owner) = self.native_qsa
-            && let Err(e) = owner.into_inner().close()
-        {
-            error.get_or_insert(e);
-        }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if let Some(owner) = self.qsa_native_workspace
-            && let Err(e) = owner.into_inner().close()
-        {
-            error.get_or_insert(driver_error(e));
-        }
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if let Some(workspace) = self.native_batch_workspace
-            && let Err(e) = workspace.into_inner().close()
-        {
-            error.get_or_insert(driver_error(e));
-        }
-        for mirror in self.gdn_mirrors.into_iter().flatten() {
-            if let Err(e) = mirror.into_inner().close() {
-                error.get_or_insert(e);
-            }
-        }
-        for b in self.buffers {
-            if let Err(e) = b.release() {
-                error.get_or_insert(driver_error(e));
-            }
-        }
-        if let Some(slabs) = self.slabs
-            && let Err(e) = slabs.release()
-        {
-            error.get_or_insert(driver_error(e));
-        }
-        error.map_or(Ok(()), Err)
+        close_into(error, self.slabs.take(), |slabs| slabs.release().map_err(driver_error));
+    }
+}
+
+/// Runs one release and keeps the first failure of the whole close.
+fn close_into<T>(error: &mut Option<Error>, item: Option<T>, close: impl FnOnce(T) -> Result<()>) {
+    if let Some(item) = item
+        && let Err(e) = close(item)
+    {
+        error.get_or_insert(e);
     }
 }

@@ -8,6 +8,23 @@ impl HostStage {
     /// 32 and 128 when the experts are read in place from the model files; `STRATA_STAGER_THREADS` /
     /// `STRATA_STAGER_RING` override). The caller's Context must be current (page-locking).
     pub(in super::super) fn new(buffer_bytes: usize, files: bool) -> Result<Self> {
+        let (threads, ring) = Self::stager_sizes(files);
+        if buffer_bytes == 0 {
+            return Err(Error::InvalidSize);
+        }
+        let page = api::page_size()?;
+        let bytes = buffer_bytes.next_multiple_of(page);
+        let layout = std::alloc::Layout::from_size_align(bytes, page).map_err(|_| Error::InvalidSize)?;
+        let mut owner = Self::unstarted(buffer_bytes);
+        owner.api = Some(api::MappedApi::load()?);
+        let buffers = owner.allocate_ring(layout, ring)?;
+        owner.register_ring()?;
+        Arc::get_mut(&mut owner.shared).ok_or(Error::ContextPoisoned)?.buffers = buffers.into_boxed_slice();
+        owner.spawn_helpers(threads)?;
+        Ok(owner)
+    }
+    /// (helper threads, ring buffers) from the environment and the machine.
+    fn stager_sizes(files: bool) -> (usize, usize) {
         let atoi = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<i64>().ok());
         let hw = thread::available_parallelism().map_or(1, usize::from);
         let threads = match atoi("STRATA_STAGER_THREADS") {
@@ -20,13 +37,10 @@ impl HostStage {
             None if files => 4 * threads,
             None => 16,
         };
-        if buffer_bytes == 0 {
-            return Err(Error::InvalidSize);
-        }
-        let page = api::page_size()?;
-        let bytes = buffer_bytes.next_multiple_of(page);
-        let layout = std::alloc::Layout::from_size_align(bytes, page).map_err(|_| Error::InvalidSize)?;
-        let mut owner = Self {
+        (threads, ring)
+    }
+    fn unstarted(buffer_bytes: usize) -> Self {
+        Self {
             shared: Arc::new(Shared {
                 wake: Mutex::new(Wake { generation: 0, jobs: Arc::from(Vec::new()), quit: false }),
                 cv: Condvar::new(),
@@ -48,8 +62,10 @@ impl HostStage {
             poisoned: false,
             job_list: None,
             verified: 0,
-        };
-        owner.api = Some(api::MappedApi::load()?);
+        }
+    }
+    /// `ring` page-aligned allocations of `layout`; returns their addresses.
+    fn allocate_ring(&mut self, layout: std::alloc::Layout, ring: usize) -> Result<Vec<usize>> {
         let mut buffers = Vec::with_capacity(ring);
         for _ in 0..ring {
             // SAFETY: non-zero size, valid power-of-two alignment.
@@ -57,24 +73,29 @@ impl HostStage {
             if pointer.is_null() {
                 return Err(Error::HostAllocation);
             }
-            owner.allocations.push((pointer, layout));
+            self.allocations.push((pointer, layout));
             buffers.push(pointer as usize);
         }
-        for &(pointer, layout) in &owner.allocations {
-            owner.api.as_ref().ok_or(Error::ContextPoisoned)?.register_staging(pointer as usize, layout.size())?;
-            owner.registered.push(pointer as usize);
+        Ok(buffers)
+    }
+    fn register_ring(&mut self) -> Result<()> {
+        for &(pointer, layout) in &self.allocations {
+            self.api.as_ref().ok_or(Error::ContextPoisoned)?.register_staging(pointer as usize, layout.size())?;
+            self.registered.push(pointer as usize);
         }
-        Arc::get_mut(&mut owner.shared).ok_or(Error::ContextPoisoned)?.buffers = buffers.into_boxed_slice();
+        Ok(())
+    }
+    fn spawn_helpers(&mut self, threads: usize) -> Result<()> {
         for _ in 0..threads {
-            let shared = Arc::clone(&owner.shared);
+            let shared = Arc::clone(&self.shared);
             let handle = thread::Builder::new()
                 .name("leleka-stager".into())
                 .stack_size(256 * 1024)
                 .spawn(move || shared.work())
                 .map_err(|_| Error::HostAllocation)?;
-            owner.threads.push(handle);
+            self.threads.push(handle);
         }
-        Ok(owner)
+        Ok(())
     }
     pub(in super::super) fn ring(&self) -> usize {
         self.shared.buffers.len()
@@ -90,13 +111,7 @@ impl HostStage {
         if jobs.is_empty() {
             return Ok(());
         }
-        let mut sizes = Vec::new();
-        sizes.try_reserve_exact(jobs.len()).map_err(|_| Error::HostAllocation)?;
-        for job in &jobs {
-            sizes
-                .push(job.pieces.iter().try_fold(0usize, |n, piece| n.checked_add(piece.1)).ok_or(Error::InvalidSize)?);
-        }
-        self.sizes = sizes;
+        self.sizes = Self::job_sizes(&jobs)?;
         self.generation = self.generation.wrapping_add(1) & !NON_FINITE;
         if self.generation == 0 {
             self.generation = 1;
@@ -116,6 +131,16 @@ impl HostStage {
         drop(wake);
         self.shared.cv.notify_all();
         Ok(())
+    }
+    /// The total bytes of every job's pieces.
+    fn job_sizes(jobs: &[Job]) -> Result<Vec<usize>> {
+        let mut sizes = Vec::new();
+        sizes.try_reserve_exact(jobs.len()).map_err(|_| Error::HostAllocation)?;
+        for job in jobs {
+            sizes
+                .push(job.pieces.iter().try_fold(0usize, |n, piece| n.checked_add(piece.1)).ok_or(Error::InvalidSize)?);
+        }
+        Ok(sizes)
     }
     /// Job `j`'s staged bytes (`length` of them), once its copy is ready. `release` is polled while waiting: it
     /// returns how many issued jobs' DMAs have completed, in order (the helpers wait for those buffers). `length`

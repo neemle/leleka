@@ -80,32 +80,35 @@ impl OriginalVerifyProfile {
         }
         let at = |l: usize, i: usize| stamps[profile_stamp_slot(l, i)];
         for l in 0..layers {
-            let kind = usize::from(qsa(l));
-            let mut prev = at(l, 0);
-            for i in 1..=24 {
-                let x = at(l, i);
-                if x == 0 || x < prev {
-                    continue;
-                }
-                self.sum[kind][i] += (x - prev) as f64;
-                prev = x;
-            }
-            if l + 1 < layers {
-                self.sum[kind][25] += gap(at(l + 1, 0), at(l, 24));
-            }
-            let dn = gap(at(l, 27), at(l, 0));
-            let dd = gap(at(l, 28), at(l, 27));
-            let du = gap(at(l, 1), at(l, 28));
-            if dn > 0.0 && dd > 0.0 && du > 0.0 {
-                // the split exists: show it split, not twice
-                self.sum[kind][27] += dn;
-                self.sum[kind][28] += dd;
-                self.sum[kind][29] += du;
-                self.sum[kind][1] -= gap(at(l, 1), at(l, 0));
-            }
+            self.add_layer(&at, (l, layers), usize::from(qsa(l)));
         }
         self.sum[0][26] += gap(at(layers, 1), at(layers, 0));
         self.windows += 1;
+    }
+    /// Folds layer `l` of `layers` (of the given `kind`) into the sums.
+    fn add_layer(&mut self, at: &impl Fn(usize, usize) -> u64, (l, layers): (usize, usize), kind: usize) {
+        let mut prev = at(l, 0);
+        for i in 1..=24 {
+            let x = at(l, i);
+            if x == 0 || x < prev {
+                continue;
+            }
+            self.sum[kind][i] += (x - prev) as f64;
+            prev = x;
+        }
+        if l + 1 < layers {
+            self.sum[kind][25] += gap(at(l + 1, 0), at(l, 24));
+        }
+        let dn = gap(at(l, 27), at(l, 0));
+        let dd = gap(at(l, 28), at(l, 27));
+        let du = gap(at(l, 1), at(l, 28));
+        if dn > 0.0 && dd > 0.0 && du > 0.0 {
+            // the split exists: show it split, not twice
+            self.sum[kind][27] += dn;
+            self.sum[kind][28] += dd;
+            self.sum[kind][29] += du;
+            self.sum[kind][1] -= gap(at(l, 1), at(l, 0));
+        }
     }
     /// One line; empty when nothing was accumulated. Resets, like Original.
     pub fn report(&mut self) -> String {

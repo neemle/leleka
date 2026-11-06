@@ -3,6 +3,115 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Shape and format of one expert matrix as the binding declares it.
+#[derive(Clone, Copy)]
+pub(super) struct MatrixDims {
+    pub(super) columns: usize,
+    pub(super) rows: usize,
+    pub(super) kind: MoeMatrixKind,
+}
+
+fn matrix_dims(weights: &MoeExpertWeights, selection: MoeExpertSelection, role: MoeMatrixRole) -> Result<MatrixDims> {
+    let (columns, rows) = weights.shape(selection, role).map_err(binding_error)?;
+    let kind = weights.kind(selection, role).map_err(binding_error)?;
+    Ok(MatrixDims { columns, rows, kind })
+}
+
+pub(super) fn gate_up_dims(
+    weights: &MoeExpertWeights,
+    selection: MoeExpertSelection,
+    role: MoeMatrixRole,
+) -> Result<MatrixDims> {
+    let dims = matrix_dims(weights, selection, role)?;
+    if !matches!(role, MoeMatrixRole::Gate | MoeMatrixRole::Up) || dims.rows != FF || dims.columns != N {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(dims)
+}
+
+/// The routed prepared-Q8 format of a Gate/Up matrix kind; any other kind has no prepared path.
+fn prepared_routed_format(kind: MoeMatrixKind) -> Result<RoutedFormat> {
+    Ok(match kind {
+        MoeMatrixKind::Iq3Xxs => RoutedFormat::IQ3_XXS,
+        MoeMatrixKind::Iq3S => RoutedFormat::IQ3_S,
+        MoeMatrixKind::Iq2S => RoutedFormat::IQ2_S,
+        MoeMatrixKind::RoutedIq4Xs => RoutedFormat::IQ4_XS,
+        _ => return Err(Error::Unsupported(Stage::MoeExpert)),
+    })
+}
+
+pub(super) fn gate_up_prepared_format(selection: MoeExpertSelection, kind: MoeMatrixKind) -> Result<RoutedFormat> {
+    if !matches!(selection, MoeExpertSelection::Routed { .. }) {
+        return Err(Error::InvalidDimension);
+    }
+    prepared_routed_format(kind)
+}
+
+/// Uploads the raw matrix bytes of the uncached diagnostic path after the block matches the declared shape.
+fn upload_raw_matrix<'ctx>(
+    context: &'ctx Context<'_>,
+    binding: &ModelBinding,
+    weights: &MoeExpertWeights,
+    (selection, role): (MoeExpertSelection, MoeMatrixRole),
+    dims: MatrixDims,
+) -> Result<DeviceBuffer<'ctx>> {
+    let block: MoeExpertBlock =
+        binding.moe_expert_block(weights, selection, role, 0, dims.rows).map_err(binding_error)?;
+    if block.kind() != dims.kind || block.columns() != dims.columns || block.rows() != dims.rows {
+        return Err(Error::InvalidDimension);
+    }
+    upload_bytes(context, block.bytes())
+}
+
+fn project_into(
+    context: &Context<'_>,
+    matrix: CachedMoeMatrix<'_, '_>,
+    dims: MatrixDims,
+    (selection, role): (MoeExpertSelection, MoeMatrixRole),
+    (activation, prepared): (&DeviceBuffer<'_>, Option<&RoutedGateUpQ8<'_>>),
+    output: &mut DeviceBuffer<'_>,
+) -> Result<Box<[f32]>> {
+    match prepared {
+        Some(prepared) => {
+            if !matches!(selection, MoeExpertSelection::Routed { .. })
+                || !matches!(role, MoeMatrixRole::Gate | MoeMatrixRole::Up)
+                || dims.rows != FF
+                || dims.columns != N
+            {
+                return Err(Error::InvalidDimension);
+            }
+            let format = prepared_routed_format(dims.kind)?;
+            launch_cached_prepared(context, matrix, prepared, output, format)?;
+        }
+        None => {
+            launch_cached_projection(context, dims.kind, matrix, activation, output, dims.rows, dims.columns)?;
+        }
+    }
+    download_f32(output, dims.rows)
+}
+
+/// Releases the projection output and the optional owned matrix; the primary result wins over cleanup failures.
+fn close_projection(
+    result: Result<Box<[f32]>>,
+    output: DeviceBuffer<'_>,
+    owned: Option<DeviceBuffer<'_>>,
+) -> Result<Box<[f32]>> {
+    let output_close = output.release().map_err(driver_error);
+    let matrix_close = match owned {
+        Some(matrix) => matrix.release().map_err(driver_error),
+        None => Ok(()),
+    };
+    let values = result?;
+    output_close?;
+    matrix_close?;
+    Ok(values)
+}
+
+fn allocate_output<'ctx>(context: &'ctx Context<'_>, rows: usize) -> Result<DeviceBuffer<'ctx>> {
+    let output_bytes = rows.checked_mul(4).ok_or(Error::Overflow)?;
+    context.allocate(output_bytes).map_err(driver_error)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn project_matrix(
     context: &Context<'_>,
@@ -14,9 +123,8 @@ pub(super) fn project_matrix(
     cache: Option<&mut MoeWeightCache<'_>>,
     prepared: Option<&RoutedGateUpQ8<'_>>,
 ) -> Result<Box<[f32]>> {
-    let (columns, rows) = weights.shape(selection, role).map_err(binding_error)?;
-    let expected_kind = weights.kind(selection, role).map_err(binding_error)?;
-    if ![FF, N].contains(&rows) {
+    let dims = matrix_dims(weights, selection, role)?;
+    if ![FF, N].contains(&dims.rows) {
         return Err(Error::InvalidDimension);
     }
     let owned;
@@ -27,50 +135,14 @@ pub(super) fn project_matrix(
             cache.matrix(binding, weights, selection, role)?
         }
         None => {
-            let block: MoeExpertBlock =
-                binding.moe_expert_block(weights, selection, role, 0, rows).map_err(binding_error)?;
-            if block.kind() != expected_kind || block.columns() != columns || block.rows() != rows {
-                return Err(Error::InvalidDimension);
-            }
-            owned = Some(upload_bytes(context, block.bytes())?);
+            owned = Some(upload_raw_matrix(context, binding, weights, (selection, role), dims)?);
             CachedMoeMatrix::Raw(owned.as_ref().ok_or(Error::IdentityMismatch)?)
         }
     };
-    let output_bytes = rows.checked_mul(4).ok_or(Error::Overflow)?;
-    let mut output = context.allocate(output_bytes).map_err(driver_error)?;
-    let result = (|| {
-        if let Some(prepared) = prepared {
-            if !matches!(selection, MoeExpertSelection::Routed { .. })
-                || !matches!(role, MoeMatrixRole::Gate | MoeMatrixRole::Up)
-                || rows != FF
-                || columns != N
-            {
-                return Err(Error::InvalidDimension);
-            }
-            let format = match expected_kind {
-                MoeMatrixKind::Iq3Xxs => RoutedFormat::IQ3_XXS,
-                MoeMatrixKind::Iq3S => RoutedFormat::IQ3_S,
-                MoeMatrixKind::Iq2S => RoutedFormat::IQ2_S,
-                MoeMatrixKind::RoutedIq4Xs => RoutedFormat::IQ4_XS,
-                _ => return Err(Error::Unsupported(Stage::MoeExpert)),
-            };
-            launch_cached_prepared(context, matrix, prepared, &mut output, format)?;
-        } else {
-            launch_cached_projection(context, expected_kind, matrix, activation, &mut output, rows, columns)?;
-        }
-        download_f32(&output, rows)
-    })();
-    let output_close = output.release().map_err(driver_error);
-    let matrix_close = match owned {
-        Some(matrix) => matrix.release().map_err(driver_error),
-        None => Ok(()),
-    };
-    let values = result?;
-    output_close?;
-    matrix_close?;
-    Ok(values)
-}
-// Retained legacy 64-row transport reference for its original refusal tests.
+    let mut output = allocate_output(context, dims.rows)?;
+    let result = project_into(context, matrix, dims, (selection, role), (activation, prepared), &mut output);
+    close_projection(result, output, owned)
+} // Retained legacy 64-row transport reference for its original refusal tests.
 // Production projects the complete matrix above, without host projection/math.
 #[cfg(test)]
 pub(super) fn collect_rows(
@@ -162,6 +234,46 @@ pub(super) fn launch_cached_prepared(
         }
     }
 }
+enum Launch {
+    Q5K,
+    Q6K,
+    Plain(ProjectionKind),
+}
+
+fn dense_format(kind: MoeMatrixKind) -> Option<DenseFormat> {
+    use MoeMatrixKind as K;
+    match kind {
+        K::Q4K => Some(DenseFormat::Q4_K),
+        K::DenseIq4Xs => Some(DenseFormat::IQ4_XS),
+        K::Q8_0 => Some(DenseFormat::Q8_0),
+        K::DenseIq4Nl => Some(DenseFormat::IQ4_NL),
+        _ => None,
+    }
+}
+
+fn routed_projection_format(kind: MoeMatrixKind) -> Option<RoutedFormat> {
+    use MoeMatrixKind as K;
+    match kind {
+        K::Iq3Xxs => Some(RoutedFormat::IQ3_XXS),
+        K::Iq3S => Some(RoutedFormat::IQ3_S),
+        K::Iq2S => Some(RoutedFormat::IQ2_S),
+        K::RoutedIq4Xs => Some(RoutedFormat::IQ4_XS),
+        K::RoutedIq4Nl => Some(RoutedFormat::IQ4_NL),
+        K::Q2_0 => Some(RoutedFormat::Q2_0),
+        _ => None,
+    }
+}
+
+/// How a matrix kind is launched; every kind of the binding has exactly one plan.
+fn launch_plan(kind: MoeMatrixKind) -> Option<Launch> {
+    match kind {
+        MoeMatrixKind::Q5K => Some(Launch::Q5K),
+        MoeMatrixKind::Q6K => Some(Launch::Q6K),
+        _ => dense_format(kind)
+            .map(|format| Launch::Plain(ProjectionKind::Dense(format)))
+            .or_else(|| routed_projection_format(kind).map(|format| Launch::Plain(ProjectionKind::Routed(format)))),
+    }
+}
 pub(super) fn launch_projection(
     context: &Context<'_>,
     kind: MoeMatrixKind,
@@ -171,32 +283,20 @@ pub(super) fn launch_projection(
     rows: usize,
     columns: usize,
 ) -> Result<()> {
-    use MoeMatrixKind as K;
-    let projection = match kind {
-        K::Q5K => {
-            return context
-                .q5_k_q8_1(matrix, activation, output, Q5KProjectionShape { rows, columns })
-                .map_err(driver_error);
-        }
-        K::Q6K => {
-            return context
-                .q6_k_q8_1(matrix, activation, output, Q6KProjectionShape { rows, columns })
-                .map_err(driver_error);
-        }
-        K::Q4K => ProjectionKind::Dense(DenseFormat::Q4_K),
-        K::DenseIq4Xs => ProjectionKind::Dense(DenseFormat::IQ4_XS),
-        K::Q8_0 => ProjectionKind::Dense(DenseFormat::Q8_0),
-        K::DenseIq4Nl => ProjectionKind::Dense(DenseFormat::IQ4_NL),
-        K::Iq3Xxs => ProjectionKind::Routed(RoutedFormat::IQ3_XXS),
-        K::Iq3S => ProjectionKind::Routed(RoutedFormat::IQ3_S),
-        K::Iq2S => ProjectionKind::Routed(RoutedFormat::IQ2_S),
-        K::RoutedIq4Xs => ProjectionKind::Routed(RoutedFormat::IQ4_XS),
-        K::RoutedIq4Nl => ProjectionKind::Routed(RoutedFormat::IQ4_NL),
-        K::Q2_0 => ProjectionKind::Routed(RoutedFormat::Q2_0),
+    let Some(plan) = launch_plan(kind) else {
+        return Err(Error::Unsupported(Stage::MoeExpert));
     };
-    context
-        .project_q8_1(matrix, activation, output, ProjectionSpec { kind: projection, rows, columns })
-        .map_err(driver_error)
+    match plan {
+        Launch::Q5K => {
+            context.q5_k_q8_1(matrix, activation, output, Q5KProjectionShape { rows, columns }).map_err(driver_error)
+        }
+        Launch::Q6K => {
+            context.q6_k_q8_1(matrix, activation, output, Q6KProjectionShape { rows, columns }).map_err(driver_error)
+        }
+        Launch::Plain(projection) => context
+            .project_q8_1(matrix, activation, output, ProjectionSpec { kind: projection, rows, columns })
+            .map_err(driver_error),
+    }
 }
 pub(super) fn admit_budget(allocated: usize, budget: usize) -> Result<()> {
     if allocated.checked_add(DEVICE_PEAK).ok_or(Error::Overflow)? > budget {

@@ -171,11 +171,9 @@ impl MmqFormat {
     pub(crate) fn fixup_entry(self, tile: Tile) -> &'static CStr {
         MMQ_FIXUP_ENTRIES[self.index()][tile.index()]
     }
-    pub(crate) fn layout(self, tokens: u32) -> Result<Layout> {
-        if !(1..=64).contains(&tokens) {
-            return Err(Error::InvalidProjectionShape);
-        }
-        let (rows, columns, qk, block_bytes, shared): (u32, u32, u32, usize, u32) = match self {
+    /// (rows, columns, qk, block bytes, shared bytes) of the format's matrix.
+    fn geometry(self) -> (u32, u32, u32, usize, u32) {
+        match self {
             Self::Iq3XxsGateUp => (640, 2560, 256, 98, 48384),
             Self::Iq2SGateUp => (640, 2560, 256, 82, 52480),
             Self::Iq4NlDown => (2560, 640, 32, 18, 48384),
@@ -183,7 +181,13 @@ impl MmqFormat {
             Self::Iq3SGateUp => (640, 2560, 256, 110, 48384),
             Self::Iq4XsGateUp => (640, 2560, 256, 136, 48384),
             Self::Iq4NlGateUp => (640, 2560, 32, 18, 48384),
-        };
+        }
+    }
+    pub(crate) fn layout(self, tokens: u32) -> Result<Layout> {
+        if !(1..=64).contains(&tokens) {
+            return Err(Error::InvalidProjectionShape);
+        }
+        let (rows, columns, qk, block_bytes, shared) = self.geometry();
         let padded_columns = columns.div_ceil(512) * 512;
         let raw_weight = (rows * (columns / qk)) as usize * block_bytes;
         let weight = raw_weight + ((padded_columns - columns) / qk) as usize * block_bytes;

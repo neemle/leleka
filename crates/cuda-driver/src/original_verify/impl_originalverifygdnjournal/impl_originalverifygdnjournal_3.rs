@@ -72,6 +72,16 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         let _span_validate = crate::host_profile::span("head.validate_logits");
         self.validate_context(self.physical.context)?;
         stream.validate_context(self.physical.context)?;
+        let (commands, status) = self.logits_scan_commands(logits, rows)?;
+        self.run_logits_scan(stream, commands)?;
+        self.check_scan_status(status)
+    }
+    /// The clear and scan commands over the whole head output, and the four byte status they write.
+    fn logits_scan_commands(
+        &self,
+        logits: &DeviceBuffer<'ctx>,
+        rows: usize,
+    ) -> Result<(Vec<Command>, crate::ffi::BufferHandle)> {
         let g = self.physical.layout.geometry;
         if !(1..=g.max_t).contains(&rows) {
             return Err(Error::InvalidQwenShape);
@@ -83,7 +93,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
             return Err(Error::OutputAliasesInput);
         }
         let status = self.span("hit_count", 0, 4)?;
-        let mut commands = vec![
+        let commands = vec![
             command("verify_clear_status", [1, 1, 1], [32, 1, 1], vec![Arg::Address(status.qwen_address())])?,
             command(
                 "verify_scan_logits",
@@ -92,6 +102,10 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
                 vec![Arg::Address(src), Arg::U64(words as u64), Arg::Address(status.qwen_address())],
             )?,
         ];
+        Ok((commands, status))
+    }
+    /// Admits and launches the scan on `stream` and drains it; a failed drain poisons the context and retains the commands.
+    fn run_logits_scan(&self, stream: &mut crate::OriginalGpuStream<'ctx>, mut commands: Vec<Command>) -> Result<()> {
         let module = self.physical.module.as_ref().ok_or(Error::ContextPoisoned)?;
         for c in &commands {
             module.admit(c)?;
@@ -109,9 +123,11 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
             self.physical.failed.set(true);
             poison(self.physical.context);
             std::mem::forget(commands);
-            return combine(launched, sync);
         }
-        combine(launched, sync)?;
+        combine(launched, sync)
+    }
+    /// Reads the status word back; any nonzero value is a non-finite logit.
+    fn check_scan_status(&self, status: crate::ffi::BufferHandle) -> Result<()> {
         let span_vc = crate::host_profile::span("head.validate_ctx_copy");
         let mut bytes = zero(4)?;
         let guard = self.physical.context.enter()?;

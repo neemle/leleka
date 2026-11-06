@@ -3,6 +3,31 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Resolves every entry of the program in order; the first failure is returned and nothing is kept.
+fn resolve_functions(
+    api: &ffi::Api,
+    module: ffi::ModuleHandle,
+    program: Program,
+) -> DriverResult<Vec<ffi::FunctionHandle>> {
+    let mut functions = Vec::with_capacity(program.entries().len());
+    for entry in program.entries() {
+        functions.push(api.kar_levels_function(module, entry.name)?);
+    }
+    Ok(functions)
+}
+
+/// No two admitted buffers overlap when either of them is written.
+fn reject_aliasing(admitted: &[Admitted]) -> Result<()> {
+    for (i, a) in admitted.iter().enumerate() {
+        for b in &admitted[i + 1..] {
+            if (a.writes || b.writes) && a.handle.overlaps(a.bytes, b.handle, b.bytes) {
+                return Err(Error::OutputAliasesInput.into());
+            }
+        }
+    }
+    Ok(())
+}
+
 impl<'c> ClosedKernels<'c> {
     /// Pin gate, then load the module and resolve every entry; nothing is kept unless all of them resolve.
     pub fn open(context: &'c Context<'c>, program: Program) -> Result<Self> {
@@ -16,19 +41,8 @@ impl<'c> ClosedKernels<'c> {
             Ok(module) => module,
             Err(error) => return Err(failure(error, guard.finish())),
         };
-        let mut functions = Vec::with_capacity(program.entries().len());
-        let mut resolved: DriverResult<()> = Ok(());
-        for entry in program.entries() {
-            match api.kar_levels_function(module, entry.name) {
-                Ok(function) => functions.push(function),
-                Err(error) => {
-                    resolved = Err(error);
-                    break;
-                }
-            }
-        }
-        match resolved {
-            Ok(()) => {
+        match resolve_functions(api, module, program) {
+            Ok(functions) => {
                 guard.finish()?;
                 Ok(Self { context, program, module, functions })
             }
@@ -90,39 +104,62 @@ impl<'c> ClosedKernels<'c> {
         let mut args = Vec::with_capacity(slots.len());
         let mut admitted = Vec::new();
         for slot in slots {
-            match *slot {
-                Slot::Ptr(role) => {
-                    let mut found = operands.iter().filter(|o| o.role == role);
-                    let (Some(operand), None) = (found.next(), found.next()) else {
-                        return invalid("closed launch needs exactly one buffer per pointer role");
-                    };
-                    if !std::ptr::eq(context, operand.buffer.context) {
-                        return Err(Error::ContextMismatch.into());
-                    }
-                    let handle = operand.buffer.handle.ok_or(Error::ContextPoisoned)?;
-                    let min = usize::try_from(operand.min).or_else(|_| invalid("closed buffer size exceeds usize"))?;
-                    if min == 0 || operand.buffer.bytes < min {
-                        return invalid("closed buffer is smaller than the geometry requires");
-                    }
-                    handle.validate_projection_extent(operand.buffer.bytes, 16)?;
-                    admitted.push(Admitted { handle, bytes: operand.buffer.bytes, writes: operand.writes });
-                    let at = handle.experimental_offset(operand.offset)?;
-                    args.push(ffi::KarArgument::Scalar64(at.qwen_address()));
-                }
-                Slot::Null => args.push(ffi::KarArgument::Scalar64(0)),
-                Slot::I32(value) => args.push(ffi::KarArgument::Scalar(value as u32)),
-                Slot::I64(value) => args.push(ffi::KarArgument::Scalar64(value as u64)),
-                Slot::F32(value) => args.push(ffi::KarArgument::Scalar(value.to_bits())),
-            }
+            args.push(self.slot_argument(*slot, operands, &mut admitted)?);
         }
-        for (i, a) in admitted.iter().enumerate() {
-            for b in &admitted[i + 1..] {
-                if (a.writes || b.writes) && a.handle.overlaps(a.bytes, b.handle, b.bytes) {
-                    return Err(Error::OutputAliasesInput.into());
-                }
-            }
-        }
+        reject_aliasing(&admitted)?;
         Ok(Launch { function: self.functions[entry], grid, block, shared, args: ffi::KarLevelsArgs::new(&args)? })
+    }
+
+    /// The launch argument of one slot; a pointer slot admits its operand.
+    fn slot_argument(
+        &self,
+        slot: Slot,
+        operands: &[Operand<'_, '_>],
+        admitted: &mut Vec<Admitted>,
+    ) -> Result<ffi::KarArgument> {
+        Ok(match slot {
+            Slot::Ptr(role) => self.admit_operand(role, operands, admitted)?,
+            Slot::Null => ffi::KarArgument::Scalar64(0),
+            Slot::I32(value) => ffi::KarArgument::Scalar(value as u32),
+            Slot::I64(value) => ffi::KarArgument::Scalar64(value as u64),
+            Slot::F32(value) => ffi::KarArgument::Scalar(value.to_bits()),
+        })
+    }
+
+    /// Admits the one buffer offered for `role` (this context, extent and alignment); returns its pointer argument.
+    fn admit_operand(
+        &self,
+        role: Role,
+        operands: &[Operand<'_, '_>],
+        admitted: &mut Vec<Admitted>,
+    ) -> Result<ffi::KarArgument> {
+        let mut found = operands.iter().filter(|o| o.role == role);
+        let (Some(operand), None) = (found.next(), found.next()) else {
+            return invalid("closed launch needs exactly one buffer per pointer role");
+        };
+        if !std::ptr::eq(self.context, operand.buffer.context) {
+            return Err(Error::ContextMismatch.into());
+        }
+        let handle = operand.buffer.handle.ok_or(Error::ContextPoisoned)?;
+        let min = usize::try_from(operand.min).or_else(|_| invalid("closed buffer size exceeds usize"))?;
+        if min == 0 || operand.buffer.bytes < min {
+            return invalid("closed buffer is smaller than the geometry requires");
+        }
+        handle.validate_projection_extent(operand.buffer.bytes, 16)?;
+        admitted.push(Admitted { handle, bytes: operand.buffer.bytes, writes: operand.writes });
+        let at = handle.experimental_offset(operand.offset)?;
+        Ok(ffi::KarArgument::Scalar64(at.qwen_address()))
+    }
+
+    /// The slots agree with the entry and the geometry is non-empty and within 1024 threads per block.
+    fn check_launch(&self, entry: usize, grid: [u32; 3], block: [u32; 3], slots: &[Slot]) -> Result<()> {
+        if !conforms(&self.program.entries()[entry], slots) {
+            return invalid("closed launch arguments differ from the entry's fixed signature");
+        }
+        if block.contains(&0) || grid.contains(&0) || block.iter().map(|b| u64::from(*b)).product::<u64>() > 1024 {
+            return invalid("closed launch geometry is empty or exceeds 1024 threads per block");
+        }
+        Ok(())
     }
 
     /// Launch in order and drain with exactly one synchronize.

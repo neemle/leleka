@@ -18,52 +18,9 @@ impl<'ctx> DenseWeightCache<'ctx> {
         // never allocates the legacy capacity-sized PLE/GDN/QSA row banks.
         let mut cache = startup_step("new_with_selected", Self::new_with_selected(binding, context, false))?;
         cache.native_prompt_capacity = capacity;
-        let loaded = (|| -> Result<()> {
-            cache.native_batch_workspace = Some(RefCell::new(
-                startup_step("native_batch_workspace", context.native_batch_workspace()).map_err(driver_error)?,
-            ));
-            cache.ple_queue =
-                Some(RefCell::new(startup_step("ple_closed_queue", context.ple_closed_queue()).map_err(driver_error)?));
-            cache.native_gdn_fused = Some(Rc::new(RefCell::new(
-                startup_step("gdn_fused_t1", context.gdn_fused_t1()).map_err(driver_error)?,
-            )));
-            cache.gdn_verification = Some(Rc::new(RefCell::new(startup_step(
-                "gdn verification workspace",
-                super::super::super::gdn::verification::Workspace::new(
-                    cache.binding.clone(),
-                    context,
-                    cache.mirror_failed.clone(),
-                ),
-            )?)));
-            cache.gdn_qk_workspace = Some(Rc::new(startup_step(
-                "gdn qk scratch",
-                QkScratch::new(cache.binding.clone(), context, cache.mirror_failed.clone()),
-            )?));
-            cache.router_scratch = Some(RefCell::new(startup_step(
-                "router scratch",
-                RouterScratch::new(cache.binding.clone(), context, cache.mirror_failed.clone()),
-            )?));
-            cache.gr_batch_workspace = Some(RefCell::new(
-                startup_step("gr_batch_inject_workspace", context.gr_batch_inject_workspace()).map_err(driver_error)?,
-            ));
-            cache.gdn_four_borrow = true;
-            startup_step("validate", cache.validate(binding))
-        })();
-        if loaded.is_ok()
-            && let Some(slabs) = cache.slabs.as_ref()
-        {
-            let stats = slabs.stats();
-            eprintln!(
-                "leleka-serve dense weights: {} buffers; {} slabs of {} MiB hold {} of them ({:.1} MiB), {} buffers above {} MiB keep their own allocation ({:.1} MiB driver-estimated)",
-                cache.buffers.len(),
-                stats.slabs,
-                SlabPolicy::DENSE.slab_bytes >> 20,
-                stats.carved,
-                stats.carved_bytes as f64 / 1048576.0,
-                stats.direct,
-                SlabPolicy::DENSE.direct_above >> 20,
-                stats.direct_bytes as f64 / 1048576.0,
-            );
+        let loaded = cache.load_prompt_owners(binding, context);
+        if loaded.is_ok() {
+            cache.report_dense_slabs();
         }
         match loaded {
             Ok(()) => Ok(cache),
@@ -72,6 +29,66 @@ impl<'ctx> DenseWeightCache<'ctx> {
                 Err(primary)
             }
         }
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn load_prompt_owners(&mut self, binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<()> {
+        self.load_prompt_workspaces(context)?;
+        self.load_prompt_scratch(context)?;
+        startup_step("validate", self.validate(binding))
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn load_prompt_workspaces(&mut self, context: &'ctx Context<'ctx>) -> Result<()> {
+        self.native_batch_workspace = Some(RefCell::new(
+            startup_step("native_batch_workspace", context.native_batch_workspace()).map_err(driver_error)?,
+        ));
+        self.ple_queue =
+            Some(RefCell::new(startup_step("ple_closed_queue", context.ple_closed_queue()).map_err(driver_error)?));
+        self.native_gdn_fused =
+            Some(Rc::new(RefCell::new(startup_step("gdn_fused_t1", context.gdn_fused_t1()).map_err(driver_error)?)));
+        Ok(())
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn load_prompt_scratch(&mut self, context: &'ctx Context<'ctx>) -> Result<()> {
+        self.gdn_verification = Some(Rc::new(RefCell::new(startup_step(
+            "gdn verification workspace",
+            super::super::super::gdn::verification::Workspace::new(
+                self.binding.clone(),
+                context,
+                self.mirror_failed.clone(),
+            ),
+        )?)));
+        self.gdn_qk_workspace = Some(Rc::new(startup_step(
+            "gdn qk scratch",
+            QkScratch::new(self.binding.clone(), context, self.mirror_failed.clone()),
+        )?));
+        self.router_scratch = Some(RefCell::new(startup_step(
+            "router scratch",
+            RouterScratch::new(self.binding.clone(), context, self.mirror_failed.clone()),
+        )?));
+        self.gr_batch_workspace = Some(RefCell::new(
+            startup_step("gr_batch_inject_workspace", context.gr_batch_inject_workspace()).map_err(driver_error)?,
+        ));
+        self.gdn_four_borrow = true;
+        Ok(())
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn report_dense_slabs(&self) {
+        let Some(slabs) = self.slabs.as_ref() else {
+            return;
+        };
+        let stats = slabs.stats();
+        eprintln!(
+            "leleka-serve dense weights: {} buffers; {} slabs of {} MiB hold {} of them ({:.1} MiB), {} buffers \
+             above {} MiB keep their own allocation ({:.1} MiB driver-estimated)",
+            self.buffers.len(),
+            stats.slabs,
+            SlabPolicy::DENSE.slab_bytes >> 20,
+            stats.carved,
+            stats.carved_bytes as f64 / 1048576.0,
+            stats.direct,
+            SlabPolicy::DENSE.direct_above >> 20,
+            stats.direct_bytes as f64 / 1048576.0,
+        );
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn native_prompt_capacity(

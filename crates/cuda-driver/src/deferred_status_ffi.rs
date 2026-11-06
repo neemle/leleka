@@ -57,6 +57,21 @@ impl Drop for Api {
         }
     }
 }
+/// A dlopen handle that is closed again unless `Api::load` forgets it once every symbol resolved.
+struct Opening(Handle);
+impl Drop for Opening {
+    fn drop(&mut self) {
+        // SAFETY: dlopen handle not yet transferred to `Api`.
+        unsafe {
+            libc::dlclose(self.0);
+        }
+    }
+}
+fn symbol(l: Handle, n: &'static CStr) -> Result<Handle> {
+    // SAFETY: valid dlopen handle and NUL-terminated name.
+    let p = unsafe { libc::dlsym(l, n.as_ptr()) };
+    if p.is_null() { Err(Error::MissingSymbol(n.to_str().unwrap_or("deferred status symbol"))) } else { Ok(p) }
+}
 impl Api {
     pub(crate) fn load() -> Result<Self> {
         // SAFETY: NUL-terminated literal name.
@@ -64,21 +79,7 @@ impl Api {
         if l.is_null() {
             return Err(Error::LibraryUnavailable);
         }
-        struct Opening(Handle);
-        impl Drop for Opening {
-            fn drop(&mut self) {
-                // SAFETY: dlopen handle not yet transferred to `Api`.
-                unsafe {
-                    libc::dlclose(self.0);
-                }
-            }
-        }
         let opening = Opening(l);
-        fn symbol(l: Handle, n: &'static CStr) -> Result<Handle> {
-            // SAFETY: valid dlopen handle and NUL-terminated name.
-            let p = unsafe { libc::dlsym(l, n.as_ptr()) };
-            if p.is_null() { Err(Error::MissingSymbol(n.to_str().unwrap_or("deferred status symbol"))) } else { Ok(p) }
-        }
         macro_rules! sym {
             ($n:literal,$t:ty) => {
                 // SAFETY: the CUDA driver ABI of this symbol is exactly the declared function type.

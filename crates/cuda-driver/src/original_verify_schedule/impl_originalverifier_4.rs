@@ -131,25 +131,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         let start = Instant::now();
         // Original #267 bounded release: no blocking wait on a spin kernel forever.
         for s in [self.compute.as_ref(), self.copy.as_ref()].into_iter().flatten() {
-            loop {
-                match s.query() {
-                    Ok(true) => break,
-                    Ok(false) => {
-                        if start.elapsed() > Duration::from_millis(5000) {
-                            if let Some(bank) = &self.bank {
-                                poison(bank.physical.context)
-                            }
-                            result = combine(result, Err(Error::InvalidDriverValue("Verifier release timeout")));
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(1));
-                    }
-                    Err(error) => {
-                        result = combine(result, Err(error));
-                        break;
-                    }
-                }
-            }
+            result = self.drain_bounded(s, start, result);
         }
         if result.is_ok() {
             for graph in self.window.iter_mut().filter_map(Option::as_mut) {
@@ -161,6 +143,29 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         }
         self.active = false;
         self.commit_pending = false;
+        result
+    }
+    /// Polls one stream until idle; a stuck stream poisons the context after 5 s, a query error ends the wait.
+    fn drain_bounded(&self, s: &OriginalGpuStream<'ctx>, start: Instant, mut result: Result<()>) -> Result<()> {
+        loop {
+            match s.query() {
+                Ok(true) => break,
+                Ok(false) => {
+                    if start.elapsed() > Duration::from_millis(5000) {
+                        if let Some(bank) = &self.bank {
+                            poison(bank.physical.context)
+                        }
+                        result = combine(result, Err(Error::InvalidDriverValue("Verifier release timeout")));
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(error) => {
+                    result = combine(result, Err(error));
+                    break;
+                }
+            }
+        }
         result
     }
     pub fn close(mut self) -> Result<()> {

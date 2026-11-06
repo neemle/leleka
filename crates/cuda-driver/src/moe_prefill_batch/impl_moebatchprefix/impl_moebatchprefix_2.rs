@@ -38,7 +38,7 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         if !std::ptr::eq(self.batch.context, buffer.context) {
             return Err(Error::ContextMismatch);
         }
-        if bytes == 0 || (at_least && buffer.bytes < bytes) || (!at_least && buffer.bytes != bytes) {
+        if bytes == 0 || !bind_size_admitted(buffer.bytes, bytes, at_least) {
             return Err(Error::InvalidQwenShape);
         }
         let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
@@ -123,32 +123,44 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         mixed_bf: &'lease DeviceBuffer<'lease>,
         mixed_bf_lo: Option<&'lease DeviceBuffer<'lease>>,
     ) -> Result<()> {
-        let result = (|| {
-            self.ready(Step::Images)?;
-            let t = self.tokens;
-            let source = self.bind(Role::Mixed, mixed, t * N * F32, false)?;
-            let h = self.bind(Role::MixedH, mixed_h, t * N * F16, false)?;
-            let bf = self.bind(Role::MixedBf, mixed_bf, t * N * F16, false)?;
-            let lo = match mixed_bf_lo {
-                Some(buffer) => ffi::KernelArg::Pointer(self.bind(Role::MixedBfLo, buffer, t * N * F16, false)?),
-                None => ffi::KernelArg::NullPointer,
-            };
-            self.push_kernel(
-                MoeKernel::MixedPack,
-                linear(t * N)?,
-                &[
-                    ffi::KernelArg::Pointer(source),
-                    ffi::KernelArg::Pointer(h),
-                    ffi::KernelArg::Pointer(bf),
-                    lo,
-                    ffi::KernelArg::I64(t as i64),
-                ],
-            )?;
-            self.scan(MoeBatchStage::MixedH, Role::MixedH)?;
-            self.step = self.step.next();
-            Ok(())
-        })();
+        let result = self.pack_mixed_inner(mixed, mixed_h, mixed_bf, mixed_bf_lo);
         self.latch(result)
+    }
+    fn pack_mixed_inner(
+        &mut self,
+        mixed: &'lease DeviceBuffer<'lease>,
+        mixed_h: &'lease DeviceBuffer<'lease>,
+        mixed_bf: &'lease DeviceBuffer<'lease>,
+        mixed_bf_lo: Option<&'lease DeviceBuffer<'lease>>,
+    ) -> Result<()> {
+        self.ready(Step::Images)?;
+        let t = self.tokens;
+        let source = self.bind(Role::Mixed, mixed, t * N * F32, false)?;
+        let h = self.bind(Role::MixedH, mixed_h, t * N * F16, false)?;
+        let bf = self.bind(Role::MixedBf, mixed_bf, t * N * F16, false)?;
+        let lo = self.bind_lo_image(mixed_bf_lo, t)?;
+        self.push_kernel(
+            MoeKernel::MixedPack,
+            linear(t * N)?,
+            &[
+                ffi::KernelArg::Pointer(source),
+                ffi::KernelArg::Pointer(h),
+                ffi::KernelArg::Pointer(bf),
+                lo,
+                ffi::KernelArg::I64(t as i64),
+            ],
+        )?;
+        self.scan(MoeBatchStage::MixedH, Role::MixedH)?;
+        self.step = self.step.next();
+        Ok(())
+    }
+
+    /// The BF16 lo image argument of the pack kernel: bound when given, a null pointer otherwise.
+    fn bind_lo_image(&mut self, mixed_bf_lo: Option<&'lease DeviceBuffer<'lease>>, t: usize) -> Result<ffi::KernelArg> {
+        Ok(match mixed_bf_lo {
+            Some(buffer) => ffi::KernelArg::Pointer(self.bind(Role::MixedBfLo, buffer, t * N * F16, false)?),
+            None => ffi::KernelArg::NullPointer,
+        })
     }
 
     // ---------------------------------------------------------------- router
@@ -162,50 +174,64 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
         ids: &'lease DeviceBuffer<'lease>,
         weights: &'lease DeviceBuffer<'lease>,
     ) -> Result<()> {
-        let result = (|| {
-            self.ready(Step::Router)?;
-            let t = self.tokens;
-            self.bind(Role::RouterW, router_w, EXPERTS * N * F16, false)?;
-            let logits_h = self.bind(Role::Logits, logits, t * EXPERTS * F32, false)?;
-            let ids_h = self.bind(Role::Ids, ids, t * SELECTED * F32, false)?;
-            let weights_h = self.bind(Role::Weights, weights, t * SELECTED * F32, false)?;
-            let x = self.buffer_ref(Role::MixedBf)?;
-            let lo = self.buffer_ref(Role::MixedBfLo).ok();
-            let shape = |beta| GemmShape { tokens: t, rows: EXPERTS, depth: N, ldy: EXPERTS, y_offset: 0, beta };
+        let result = self.route_inner(router_w, logits, ids, weights);
+        self.latch(result)
+    }
+    fn route_inner(
+        &mut self,
+        router_w: &'lease DeviceBuffer<'lease>,
+        logits: &'lease DeviceBuffer<'lease>,
+        ids: &'lease DeviceBuffer<'lease>,
+        weights: &'lease DeviceBuffer<'lease>,
+    ) -> Result<()> {
+        self.ready(Step::Router)?;
+        let t = self.tokens;
+        self.bind(Role::RouterW, router_w, EXPERTS * N * F16, false)?;
+        let logits_h = self.bind(Role::Logits, logits, t * EXPERTS * F32, false)?;
+        let ids_h = self.bind(Role::Ids, ids, t * SELECTED * F32, false)?;
+        let weights_h = self.bind(Role::Weights, weights, t * SELECTED * F32, false)?;
+        self.push_router_gemms(router_w, logits)?;
+        self.scan(MoeBatchStage::Logits, Role::Logits)?;
+        self.push_kernel(
+            MoeKernel::Route,
+            ([t.div_ceil(8) as u32, 1, 1], [256, 1, 1]),
+            &[
+                ffi::KernelArg::Pointer(logits_h),
+                ffi::KernelArg::Pointer(ids_h),
+                ffi::KernelArg::Pointer(weights_h),
+                ffi::KernelArg::I64(t as i64),
+            ],
+        )?;
+        self.scan(MoeBatchStage::RouteWeights, Role::Weights)?;
+        self.fetch = Some((ids_h, weights_h));
+        self.step = self.step.next();
+        Ok(())
+    }
+    /// The hi GEMM (`beta = 0`) and, when the lo image was bound, the lo GEMM accumulated with `beta = 1`.
+    fn push_router_gemms(
+        &mut self,
+        router_w: &'lease DeviceBuffer<'lease>,
+        logits: &'lease DeviceBuffer<'lease>,
+    ) -> Result<()> {
+        let t = self.tokens;
+        let x = self.buffer_ref(Role::MixedBf)?;
+        let lo = self.buffer_ref(Role::MixedBfLo).ok();
+        let shape = |beta| GemmShape { tokens: t, rows: EXPERTS, depth: N, ldy: EXPERTS, y_offset: 0, beta };
+        self.commands.push(Command::Gemm { gemm: self.gemm, bf16: true, x, w: router_w, y: logits, shape: shape(0.0) });
+        if let Some(lo) = lo {
             self.commands.push(Command::Gemm {
                 gemm: self.gemm,
                 bf16: true,
-                x,
+                x: lo,
                 w: router_w,
                 y: logits,
-                shape: shape(0.0),
+                shape: shape(1.0),
             });
-            if let Some(lo) = lo {
-                self.commands.push(Command::Gemm {
-                    gemm: self.gemm,
-                    bf16: true,
-                    x: lo,
-                    w: router_w,
-                    y: logits,
-                    shape: shape(1.0),
-                });
-            }
-            self.scan(MoeBatchStage::Logits, Role::Logits)?;
-            self.push_kernel(
-                MoeKernel::Route,
-                ([t.div_ceil(8) as u32, 1, 1], [256, 1, 1]),
-                &[
-                    ffi::KernelArg::Pointer(logits_h),
-                    ffi::KernelArg::Pointer(ids_h),
-                    ffi::KernelArg::Pointer(weights_h),
-                    ffi::KernelArg::I64(t as i64),
-                ],
-            )?;
-            self.scan(MoeBatchStage::RouteWeights, Role::Weights)?;
-            self.fetch = Some((ids_h, weights_h));
-            self.step = self.step.next();
-            Ok(())
-        })();
-        self.latch(result)
+        }
+        Ok(())
     }
+}
+/// `bytes` is the exact size unless `at_least`, in which case the allocation may be larger.
+fn bind_size_admitted(buffer_bytes: usize, bytes: usize, at_least: bool) -> bool {
+    if at_least { buffer_bytes >= bytes } else { buffer_bytes == bytes }
 }

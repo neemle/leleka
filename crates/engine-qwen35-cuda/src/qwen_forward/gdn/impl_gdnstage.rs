@@ -64,6 +64,25 @@ impl GdnStage {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope =
             crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gdn);
+        Self::validate_step_inputs(binding, layer, input, prior, txn)?;
+        let context = txn.cuda_context()?;
+        preflight_budget(context.budget_bytes(), context.allocated_bytes())?;
+        if let Some(cache) = cache {
+            return step_cached(binding, layer, input, prior, context, cache, txn, projection);
+        }
+        if projection.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        // Reaching here means no cache: no resident weights, no mirror, no input lease and no aux buffers.
+        Self::step_uncached(binding, layer, input, prior, context)
+    }
+    fn validate_step_inputs(
+        binding: &ModelBinding,
+        layer: LayerId,
+        input: &ResidualReady,
+        prior: &GdnPrior,
+        txn: &mut QwenStepTxn,
+    ) -> Result<()> {
         txn.validate_binding(&binding.identity())?;
         let expected = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(binding.layer_count()))?)?;
         if expected != layer || input.identity().layer() != layer {
@@ -76,65 +95,29 @@ impl GdnStage {
         input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
         txn.validate_input(input.identity().token(), input.identity().position())?;
         txn.validate_gdn_prior(prior, layer)?;
-        validate_values(input.mixed(), 2560)?;
-        let context = txn.cuda_context()?;
-        preflight_budget(context.budget_bytes(), context.allocated_bytes())?;
-        if let Some(cache) = cache {
-            return step_cached(binding, layer, input, prior, context, cache, txn, projection);
-        }
-        if projection.is_some() {
-            return Err(Error::IdentityMismatch);
-        }
-        let resident = cache.map(|c| c.gdn(binding, layer.get())).transpose()?;
-        let mut mirror = cache.map(|c| c.gdn_mirror(binding, layer.get(), context)).transpose()?;
-        let mut mirror_next = None;
-        let operation = (|| -> Result<GdnReady> {
-            let input_lease = cache.map(|c| c.gdn_input(binding, layer.get(), context, input.mixed())).transpose()?;
-            let weights = if let Some(r) = resident {
-                r.weights.clone()
-            } else {
-                std::rc::Rc::new(binding.gdn_weights(layer.get()).map_err(binding_error)?)
-            };
-            let aux = cache.zip(resident).map(|(c, r)| c.gdn_aux(r)).transpose()?;
-            let qkv =
-                project(context, binding, &weights, GdnMatrixRole::Qkv, input.mixed(), cache, input_lease.as_ref())?;
-            let (history, h) = convolve(context, prior.history(), &qkv, weights.conv(), aux.map(|v| v[0]))?;
-            let qk = normalize_qk(context, &h, weights.epsilon())?;
-            let alpha =
-                project(context, binding, &weights, GdnMatrixRole::Alpha, input.mixed(), cache, input_lease.as_ref())?;
-            let beta_raw =
-                project(context, binding, &weights, GdnMatrixRole::Beta, input.mixed(), cache, input_lease.as_ref())?;
-            let (gate, beta) = gates(context, &alpha, &beta_raw, weights.dt(), weights.a(), aux.map(|v| [v[1], v[2]]))?;
-            let (next_state, readout) = if let Some(mirror) = mirror.as_deref_mut() {
-                let (readout, next) = mirror.compute(prior, &qk[..2048], &qk[2048..4096], &h[4096..], &gate, &beta)?;
-                mirror_next = Some(next);
-                (None, readout)
-            } else {
-                let (state, readout) =
-                    recur(context, prior.values(), &qk[..2048], &qk[2048..4096], &h[4096..], &gate, &beta)?;
-                (Some(state), readout)
-            };
-            let z = project(context, binding, &weights, GdnMatrixRole::Z, input.mixed(), cache, input_lease.as_ref())?;
-            let normalized = out_norm(context, &readout, &z, weights.norm(), weights.epsilon(), aux.map(|v| v[3]))?;
-            let output = project(context, binding, &weights, GdnMatrixRole::Out, &normalized, cache, None)?;
-            validate_values(&output, 2560)?;
-            // No numeric/session candidate can retain the scratch borrow.
-            drop(input_lease);
-            let pending = if let Some(next) = mirror_next.take() {
-                mirror.as_deref_mut().ok_or(Error::IdentityMismatch)?.publish(next, input.identity(), history)?
-            } else {
-                GdnPending::new(prior, input.identity(), next_state.ok_or(Error::IdentityMismatch)?, history)?
-            };
-            Ok(GdnReady { identity: input.identity(), binding: binding.identity(), output, pending: Some(pending) })
-        })();
-        if let Some(next) = mirror_next {
-            // Downstream failures never publish a mirror key. Explicitly free
-            // the completed candidate; cleanup uncertainty poisons the cache.
-            let cleanup = mirror.as_deref_mut().ok_or(Error::IdentityMismatch)?.discard(next);
-            if operation.is_ok() {
-                cleanup?;
-            }
-        }
-        operation
+        validate_values(input.mixed(), 2560)
+    }
+    fn step_uncached(
+        binding: &ModelBinding,
+        layer: LayerId,
+        input: &ResidualReady,
+        prior: &GdnPrior,
+        context: &Context<'_>,
+    ) -> Result<GdnReady> {
+        let weights = std::rc::Rc::new(binding.gdn_weights(layer.get()).map_err(binding_error)?);
+        let mixed = input.mixed();
+        let qkv = project(context, binding, &weights, GdnMatrixRole::Qkv, mixed, None, None)?;
+        let (history, h) = convolve(context, prior.history(), &qkv, weights.conv(), None)?;
+        let qk = normalize_qk(context, &h, weights.epsilon())?;
+        let alpha = project(context, binding, &weights, GdnMatrixRole::Alpha, mixed, None, None)?;
+        let beta_raw = project(context, binding, &weights, GdnMatrixRole::Beta, mixed, None, None)?;
+        let (gate, beta) = gates(context, &alpha, &beta_raw, weights.dt(), weights.a(), None)?;
+        let (state, readout) = recur(context, prior.values(), &qk[..2048], &qk[2048..4096], &h[4096..], &gate, &beta)?;
+        let z = project(context, binding, &weights, GdnMatrixRole::Z, mixed, None, None)?;
+        let normalized = out_norm(context, &readout, &z, weights.norm(), weights.epsilon(), None)?;
+        let output = project(context, binding, &weights, GdnMatrixRole::Out, &normalized, None, None)?;
+        validate_values(&output, 2560)?;
+        let pending = GdnPending::new(prior, input.identity(), state, history)?;
+        Ok(GdnReady { identity: input.identity(), binding: binding.identity(), output, pending: Some(pending) })
     }
 }

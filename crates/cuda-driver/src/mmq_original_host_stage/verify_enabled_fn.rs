@@ -109,69 +109,84 @@ impl Shared {
         let mut seen = 0u32;
         let mut applied = NORMAL_PRIORITY;
         loop {
-            let jobs = {
-                let mut wake = self.wake.lock().unwrap_or_else(|p| p.into_inner());
-                while !wake.quit && wake.generation == seen {
-                    wake = self.cv.wait(wake).unwrap_or_else(|p| p.into_inner());
-                }
-                if wake.quit {
-                    return;
-                }
-                seen = wake.generation;
-                Arc::clone(&wake.jobs)
-            };
-            loop {
-                self.active.fetch_add(1, Ordering::SeqCst); // before the claim; pairs with `finish` (see `claim`)
-                let Some(j) = self.claim(seen) else {
-                    self.active.fetch_sub(1, Ordering::AcqRel);
-                    break;
-                };
-                let ring = self.buffers.len();
-                // buffer j % ring holds job j - ring until that job's DMA completed
-                let mut cancelled = false;
-                while j >= ring && self.released.load(Ordering::Acquire) <= j - ring {
-                    if self.finished(seen) {
-                        cancelled = true;
-                        break;
-                    }
-                    thread::yield_now();
-                }
-                // `finish` empties `head` BEFORE it raises `released` to "everything free": a helper that read only the
-                // raised `released` leaves the loop above without having looked at `head`, and would copy into a ring
-                // buffer whose previous DMA may still be reading it. Look once more, now that `released` was seen.
-                cancelled |= self.finished(seen);
-                if !cancelled {
-                    let job = jobs[j];
-                    let wanted = if job.priority == 0 { NORMAL_PRIORITY } else { job.priority };
-                    if wanted != applied {
-                        apply_priority(wanted);
-                        applied = wanted;
-                    }
-                    let base = self.buffers[j % ring];
-                    let mut offset = 0usize;
-                    let mut finite = true;
-                    for (address, length, kind) in job.pieces {
-                        if offset + length > self.buffer_bytes {
-                            finite = false;
-                            break;
-                        }
-                        // SAFETY: `address..+length` lies in a bank the copy ring retains until `finish` has seen
-                        // this helper leave (active == 0); the destination is this job's exclusive buffer (its
-                        // previous job's DMA completed: `released`), inside the owned allocation.
-                        let (source, destination) = unsafe {
-                            (
-                                std::slice::from_raw_parts(address as *const u8, length),
-                                std::slice::from_raw_parts_mut((base + offset) as *mut u8, length),
-                            )
-                        };
-                        destination.copy_from_slice(source);
-                        finite &= scales_finite(kind, destination);
-                        offset += length;
-                    }
-                    self.ready[j].store(if finite { seen } else { seen | NON_FINITE }, Ordering::Release);
-                }
-                self.active.fetch_sub(1, Ordering::AcqRel);
-            }
+            let Some(jobs) = self.await_jobs(&mut seen) else { return };
+            while self.work_one(&jobs, seen, &mut applied) {}
         }
+    }
+    /// Sleep until a new generation of jobs (or quit) is published; `None` means quit.
+    fn await_jobs(&self, seen: &mut u32) -> Option<Arc<[Job]>> {
+        let mut wake = self.wake.lock().unwrap_or_else(|p| p.into_inner());
+        while !wake.quit && wake.generation == *seen {
+            wake = self.cv.wait(wake).unwrap_or_else(|p| p.into_inner());
+        }
+        if wake.quit {
+            return None;
+        }
+        *seen = wake.generation;
+        Some(Arc::clone(&wake.jobs))
+    }
+    /// Claim and copy one job of generation `seen`; false once none is left.
+    fn work_one(&self, jobs: &[Job], seen: u32, applied: &mut u8) -> bool {
+        self.active.fetch_add(1, Ordering::SeqCst); // before the claim; pairs with `finish` (see `claim`)
+        let Some(j) = self.claim(seen) else {
+            self.active.fetch_sub(1, Ordering::AcqRel);
+            return false;
+        };
+        if !self.cancelled(j, seen) {
+            self.copy_job(jobs[j], j, seen, applied);
+        }
+        self.active.fetch_sub(1, Ordering::AcqRel);
+        true
+    }
+    /// Whether the layer was finished while job `j` waited for its ring buffer.
+    fn cancelled(&self, j: usize, seen: u32) -> bool {
+        let ring = self.buffers.len();
+        // buffer j % ring holds job j - ring until that job's DMA completed
+        let mut cancelled = false;
+        while j >= ring && self.released.load(Ordering::Acquire) <= j - ring {
+            if self.finished(seen) {
+                cancelled = true;
+                break;
+            }
+            thread::yield_now();
+        }
+        // `finish` empties `head` BEFORE it raises `released` to "everything free": a helper that read only the
+        // raised `released` leaves the loop above without having looked at `head`, and would copy into a ring
+        // buffer whose previous DMA may still be reading it. Look once more, now that `released` was seen.
+        cancelled | self.finished(seen)
+    }
+    fn copy_job(&self, job: Job, j: usize, seen: u32, applied: &mut u8) {
+        let wanted = if job.priority == 0 { NORMAL_PRIORITY } else { job.priority };
+        if wanted != *applied {
+            apply_priority(wanted);
+            *applied = wanted;
+        }
+        let base = self.buffers[j % self.buffers.len()];
+        let finite = self.copy_pieces(job, base);
+        self.ready[j].store(if finite { seen } else { seen | NON_FINITE }, Ordering::Release);
+    }
+    /// Copy the job's pieces into its ring buffer; false when a piece overflows the buffer or has a non-finite scale.
+    fn copy_pieces(&self, job: Job, base: usize) -> bool {
+        let mut offset = 0usize;
+        let mut finite = true;
+        for (address, length, kind) in job.pieces {
+            if offset + length > self.buffer_bytes {
+                finite = false;
+                break;
+            }
+            // SAFETY: `address..+length` lies in a bank the copy ring retains until `finish` has seen
+            // this helper leave (active == 0); the destination is this job's exclusive buffer (its
+            // previous job's DMA completed: `released`), inside the owned allocation.
+            let (source, destination) = unsafe {
+                (
+                    std::slice::from_raw_parts(address as *const u8, length),
+                    std::slice::from_raw_parts_mut((base + offset) as *mut u8, length),
+                )
+            };
+            destination.copy_from_slice(source);
+            finite &= scales_finite(kind, destination);
+            offset += length;
+        }
+        finite
     }
 }

@@ -3,6 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// Which of the bound layers (by position) are of `kind`.
+fn layers_of_kind<const N: usize>(binding: &ModelBinding, kind: BoundLayerKind) -> [bool; N] {
+    std::array::from_fn(|index| {
+        let layers = binding.ordered_layers();
+        layers.get(index).is_some_and(|d| d.index() as usize == index && d.kind() == kind)
+    })
+}
 impl<'driver> QwenSession<'driver> {
     pub(in crate::qwen_forward) fn note_mtp_failure(&mut self, error: &Error) {
         if *error == Error::CudaExecution {
@@ -38,20 +45,10 @@ impl<'driver> QwenSession<'driver> {
             ple_required: binding.ordered_layers().get(1).is_some_and(|d| d.index() == 1),
             ple_owner: PleOwner::new(),
             ple_state: None,
-            gdn_layers: std::array::from_fn(|index| {
-                binding
-                    .ordered_layers()
-                    .get(index)
-                    .is_some_and(|d| d.index() as usize == index && d.kind() == BoundLayerKind::Gdn)
-            }),
+            gdn_layers: layers_of_kind(binding, BoundLayerKind::Gdn),
             gdn_owner: GdnOwner::new(),
             gdn_states: std::array::from_fn(|_| None),
-            qsa_layers: std::array::from_fn(|index| {
-                binding
-                    .ordered_layers()
-                    .get(index)
-                    .is_some_and(|d| d.index() as usize == index && d.kind() == BoundLayerKind::Qsa)
-            }),
+            qsa_layers: layers_of_kind(binding, BoundLayerKind::Qsa),
             qsa_owner: QsaOwner::new(),
             qsa_states: std::array::from_fn(|_| None),
             state_lag: None,
@@ -81,7 +78,8 @@ impl<'driver> QwenSession<'driver> {
         session
     }
 
-    pub(super) fn begin(&mut self, token: TokenId, position: Position) -> Result<QwenStepTxn<'_, 'driver>> {
+    /// The guards of `begin`: the owning thread, a healthy device, a bound layer count and the next position.
+    fn admit_step(&self, position: Position) -> Result<()> {
         if self.owner_thread != std::thread::current().id() {
             return Err(Error::IdentityMismatch);
         }
@@ -94,6 +92,10 @@ impl<'driver> QwenSession<'driver> {
         if position.get() != self.next_position {
             return Err(Error::InvalidPosition);
         }
+        Ok(())
+    }
+    pub(super) fn begin(&mut self, token: TokenId, position: Position) -> Result<QwenStepTxn<'_, 'driver>> {
+        self.admit_step(position)?;
         Ok(QwenStepTxn {
             binding: self.binding.clone(),
             _owner: self.owner.clone(),

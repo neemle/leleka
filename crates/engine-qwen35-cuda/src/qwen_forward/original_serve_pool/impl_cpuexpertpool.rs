@@ -14,20 +14,9 @@ impl CpuExpertPool<'_> {
         include: Option<&[bool]>,
     ) -> Result<()> {
         let count = rows.ids.len() / TOP_K;
-        if rows.layer >= 48
-            || rows.activation.len() != count * HIDDEN
-            || rows.ids.len() != count * TOP_K
-            || rows.route_weights.len() != count * TOP_K
-        {
-            return Err(Error::InvalidDimension);
-        }
+        Self::admit_rows(&rows, count)?;
         let mut clock = window_trace::now();
-        let plan_span = super::super::original_serve_profile::span("cpu.plan");
-        let plan = plan_experts_where(rows.ids, count, include)?;
-        drop(plan_span);
-        window_trace::lap(window_trace::PLAN, &mut clock);
-        window_trace::add(window_trace::EXPERTS, plan.len() as f64);
-        window_trace::add(window_trace::ENTRIES, plan.iter().map(|j| j.pairs.len()).sum::<usize>() as f64);
+        let plan = Self::plan_group(&rows, count, include, &mut clock)?;
         if self.direct.is_some() {
             self.run_direct(&rows, sink, include, &plan, &mut clock)?;
             if self.legacy.is_some() {
@@ -37,27 +26,33 @@ impl CpuExpertPool<'_> {
             return Ok(());
         }
         let results = self.legacy_results(&rows, &plan, &mut clock)?;
-        let mut failure = None;
-        let written = sink.with_output(|out| {
-            if out.len() != count * TOP_K * HIDDEN {
-                failure = Some(Error::InvalidDimension);
-                return Err(leleka_cuda_driver::Error::InvalidQwenShape);
-            }
-            if let Some(mask) = include {
-                for (entry, _) in mask.iter().enumerate().filter(|(_, computed)| !**computed) {
-                    out[entry * HIDDEN..(entry + 1) * HIDDEN].fill(0.0);
-                }
-            }
-            for (job_index, values) in &results {
-                if let Err(error) = scatter(out, &plan[*job_index], values) {
-                    failure = Some(error);
-                    return Err(leleka_cuda_driver::Error::InvalidQwenShape);
-                }
-            }
-            Ok(())
-        });
+        let (written, failure) = scatter_legacy(sink, count, include, (&plan, &results));
         window_trace::lap(window_trace::SCATTER, &mut clock);
         sink_result(written, failure)
+    }
+    fn admit_rows(rows: &OriginalVerifyCpuRows<'_>, count: usize) -> Result<()> {
+        if rows.layer >= 48
+            || rows.activation.len() != count * HIDDEN
+            || rows.ids.len() != count * TOP_K
+            || rows.route_weights.len() != count * TOP_K
+        {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(())
+    }
+    fn plan_group(
+        rows: &OriginalVerifyCpuRows<'_>,
+        count: usize,
+        include: Option<&[bool]>,
+        clock: &mut Option<std::time::Instant>,
+    ) -> Result<Vec<ExpertJob>> {
+        let plan_span = super::super::original_serve_profile::span("cpu.plan");
+        let plan = plan_experts_where(rows.ids, count, include)?;
+        drop(plan_span);
+        window_trace::lap(window_trace::PLAN, clock);
+        window_trace::add(window_trace::EXPERTS, plan.len() as f64);
+        window_trace::add(window_trace::ENTRIES, plan.iter().map(|j| j.pairs.len()).sum::<usize>() as f64);
+        Ok(plan)
     }
 
     /// The direct path: per expert one source scope (`admitted_expert`), then the whole group in one
@@ -131,55 +126,8 @@ impl CpuExpertPool<'_> {
         let mut results: Vec<(usize, Box<[f32]>)> = Vec::new();
         results.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
         for (batch_index, batch) in plan.chunks(JOBS_PER_BATCH).enumerate() {
-            let mut jobs = Vec::new();
-            jobs.try_reserve_exact(batch.len()).map_err(|_| Error::InputAllocation)?;
-            for job in batch {
-                let (first_row, first_slot) = job.pairs[0];
-                let selected = selection(rows.ids, first_row)?;
-                let weights = binding.moe_expert_weights(layer, selected).map_err(binding_error)?;
-                let members = [(&weights, first_slot)];
-                let mut inputs: Vec<&[f32]> = Vec::new();
-                inputs.try_reserve_exact(job.pairs.len()).map_err(|_| Error::InputAllocation)?;
-                for &(row, _) in &job.pairs {
-                    inputs.push(&rows.activation[row * HIDDEN..(row + 1) * HIDDEN]);
-                }
-                let prepared = binding.with_moe_routed_source(&members, binding_error, |source| {
-                    let prepared = cpu.prepare_scoped(binding, source, 0, &inputs).map_err(runtime_error)?;
-                    source.finish().map_err(binding_error)?;
-                    Ok(prepared)
-                })?;
-                jobs.push(prepared);
-            }
-            window_trace::lap(window_trace::PREPARE, clock);
-            let pending = cpu.start(jobs, BATCH_ALLOWANCE).map_err(runtime_error)?;
-            window_trace::lap(window_trace::START, clock);
-            let completed = pending.join().map_err(runtime_error)?;
-            window_trace::lap(window_trace::JOIN, clock);
-            if completed.len() != batch.len() {
-                return Err(Error::IdentityMismatch);
-            }
-            for (k, (done, job)) in completed.into_iter().zip(batch).enumerate() {
-                // Re-open the source and require the finished rows to belong to exactly this expert's
-                // gate/up/down descriptors before they may reach the window.
-                let (first_row, first_slot) = job.pairs[0];
-                let weights =
-                    binding.moe_expert_weights(layer, selection(rows.ids, first_row)?).map_err(binding_error)?;
-                let members = [(&weights, first_slot)];
-                binding.with_moe_routed_source(&members, binding_error, |source| {
-                    let keys = [
-                        source.descriptor(0, MoeMatrixRole::Gate).map_err(binding_error)?,
-                        source.descriptor(0, MoeMatrixRole::Up).map_err(binding_error)?,
-                        source.descriptor(0, MoeMatrixRole::Down).map_err(binding_error)?,
-                    ];
-                    if !done.matches(binding, &keys) || done.values().len() != job.pairs.len() * HIDDEN {
-                        return Err(Error::IdentityMismatch);
-                    }
-                    source.finish().map_err(binding_error)?;
-                    Ok(())
-                })?;
-                results.push((batch_index * JOBS_PER_BATCH + k, done.into_values()));
-            }
-            window_trace::lap(window_trace::VALIDATE, clock);
+            let base = batch_index * JOBS_PER_BATCH;
+            legacy_batch(cpu, binding, (rows, layer), (batch, base), (clock, &mut results))?;
         }
         Ok(results)
     }
@@ -194,26 +142,8 @@ impl CpuExpertPool<'_> {
         let mut differing = 0usize;
         let mut compared = 0usize;
         let mut failure = None;
-        let read = sink.with_output(|out| {
-            for (job_index, values) in results {
-                let job = &plan[*job_index];
-                if values.len() != job.pairs.len() * HIDDEN {
-                    failure = Some(Error::InvalidDimension);
-                    return Err(leleka_cuda_driver::Error::InvalidQwenShape);
-                }
-                for (i, &(row, slot)) in job.pairs.iter().enumerate() {
-                    let at = output_offset(row, slot);
-                    let direct = out.get(at..at + HIDDEN).ok_or(leleka_cuda_driver::Error::InvalidQwenShape)?;
-                    differing += direct
-                        .iter()
-                        .zip(&values[i * HIDDEN..(i + 1) * HIDDEN])
-                        .filter(|(a, b)| a.to_bits() != b.to_bits())
-                        .count();
-                    compared += 1;
-                }
-            }
-            Ok(())
-        });
+        let read =
+            sink.with_output(|out| compare_rows(out, (plan, results), &mut failure, (&mut differing, &mut compared)));
         sink_result(read, failure)?;
         self.crosscheck.groups += 1;
         self.crosscheck.rows += compared as u64;
@@ -229,4 +159,133 @@ impl CpuExpertPool<'_> {
         }
         Ok(())
     }
+}
+
+/// One legacy batch: prepared, started, joined and every finished job re-validated before its rows are kept.
+fn legacy_batch(
+    cpu: &mut CpuMissWorkspace,
+    binding: &ModelBinding,
+    (rows, layer): (&OriginalVerifyCpuRows<'_>, u32),
+    (batch, base): (&[ExpertJob], usize),
+    (clock, results): (&mut Option<std::time::Instant>, &mut Vec<(usize, Box<[f32]>)>),
+) -> Result<()> {
+    let jobs = prepare_legacy_jobs(cpu, binding, (rows, layer), batch)?;
+    window_trace::lap(window_trace::PREPARE, clock);
+    let pending = cpu.start(jobs, BATCH_ALLOWANCE).map_err(runtime_error)?;
+    window_trace::lap(window_trace::START, clock);
+    let completed = pending.join().map_err(runtime_error)?;
+    window_trace::lap(window_trace::JOIN, clock);
+    if completed.len() != batch.len() {
+        return Err(Error::IdentityMismatch);
+    }
+    for (k, (done, job)) in completed.into_iter().zip(batch).enumerate() {
+        validate_legacy_job(binding, (rows, layer), &done, job)?;
+        results.push((base + k, done.into_values()));
+    }
+    window_trace::lap(window_trace::VALIDATE, clock);
+    Ok(())
+}
+fn prepare_legacy_jobs(
+    cpu: &mut CpuMissWorkspace,
+    binding: &ModelBinding,
+    (rows, layer): (&OriginalVerifyCpuRows<'_>, u32),
+    batch: &[ExpertJob],
+) -> Result<Vec<crate::qwen_forward::cpu_expert_miss::PreparedCpuMiss>> {
+    let mut jobs = Vec::new();
+    jobs.try_reserve_exact(batch.len()).map_err(|_| Error::InputAllocation)?;
+    for job in batch {
+        let (first_row, first_slot) = job.pairs[0];
+        let selected = selection(rows.ids, first_row)?;
+        let weights = binding.moe_expert_weights(layer, selected).map_err(binding_error)?;
+        let members = [(&weights, first_slot)];
+        let mut inputs: Vec<&[f32]> = Vec::new();
+        inputs.try_reserve_exact(job.pairs.len()).map_err(|_| Error::InputAllocation)?;
+        for &(row, _) in &job.pairs {
+            inputs.push(&rows.activation[row * HIDDEN..(row + 1) * HIDDEN]);
+        }
+        let prepared = binding.with_moe_routed_source(&members, binding_error, |source| {
+            let prepared = cpu.prepare_scoped(binding, source, 0, &inputs).map_err(runtime_error)?;
+            source.finish().map_err(binding_error)?;
+            Ok(prepared)
+        })?;
+        jobs.push(prepared);
+    }
+    Ok(jobs)
+}
+/// Re-open the source and require the finished rows to belong to exactly this expert's
+/// gate/up/down descriptors before they may reach the window.
+fn validate_legacy_job(
+    binding: &ModelBinding,
+    (rows, layer): (&OriginalVerifyCpuRows<'_>, u32),
+    done: &crate::qwen_forward::cpu_expert_miss::CpuMissRows,
+    job: &ExpertJob,
+) -> Result<()> {
+    let (first_row, first_slot) = job.pairs[0];
+    let weights = binding.moe_expert_weights(layer, selection(rows.ids, first_row)?).map_err(binding_error)?;
+    let members = [(&weights, first_slot)];
+    binding.with_moe_routed_source(&members, binding_error, |source| {
+        let keys = [
+            source.descriptor(0, MoeMatrixRole::Gate).map_err(binding_error)?,
+            source.descriptor(0, MoeMatrixRole::Up).map_err(binding_error)?,
+            source.descriptor(0, MoeMatrixRole::Down).map_err(binding_error)?,
+        ];
+        if !done.matches(binding, &keys) || done.values().len() != job.pairs.len() * HIDDEN {
+            return Err(Error::IdentityMismatch);
+        }
+        source.finish().map_err(binding_error)?;
+        Ok(())
+    })
+}
+fn compare_rows(
+    out: &[f32],
+    (plan, results): (&[ExpertJob], &[(usize, Box<[f32]>)]),
+    failure: &mut Option<Error>,
+    (differing, compared): (&mut usize, &mut usize),
+) -> leleka_cuda_driver::Result<()> {
+    for (job_index, values) in results {
+        let job = &plan[*job_index];
+        if values.len() != job.pairs.len() * HIDDEN {
+            *failure = Some(Error::InvalidDimension);
+            return Err(leleka_cuda_driver::Error::InvalidQwenShape);
+        }
+        for (i, &(row, slot)) in job.pairs.iter().enumerate() {
+            let at = output_offset(row, slot);
+            let direct = out.get(at..at + HIDDEN).ok_or(leleka_cuda_driver::Error::InvalidQwenShape)?;
+            *differing += direct
+                .iter()
+                .zip(&values[i * HIDDEN..(i + 1) * HIDDEN])
+                .filter(|(a, b)| a.to_bits() != b.to_bits())
+                .count();
+            *compared += 1;
+        }
+    }
+    Ok(())
+}
+/// The legacy results written into the mapped destination: every unselected entry zeroed, every computed one scattered.
+fn scatter_legacy(
+    sink: &mut OriginalVerifyCpuSink<'_, '_>,
+    count: usize,
+    include: Option<&[bool]>,
+    (plan, results): (&[ExpertJob], &[(usize, Box<[f32]>)]),
+) -> (leleka_cuda_driver::Result<()>, Option<Error>) {
+    let mut failure = None;
+    let written = sink.with_output(|out| {
+        if out.len() != count * TOP_K * HIDDEN {
+            failure = Some(Error::InvalidDimension);
+            return Err(leleka_cuda_driver::Error::InvalidQwenShape);
+        }
+        if let Some(mask) = include {
+            for (entry, _) in mask.iter().enumerate().filter(|(_, computed)| !**computed) {
+                out[entry * HIDDEN..(entry + 1) * HIDDEN].fill(0.0);
+            }
+        }
+        for (job_index, values) in results {
+            if let Err(error) = scatter(out, &plan[*job_index], values) {
+                failure = Some(error);
+                return Err(leleka_cuda_driver::Error::InvalidQwenShape);
+            }
+        }
+        Ok(())
+    });
+    (written, failure)
 }
