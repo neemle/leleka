@@ -39,8 +39,9 @@ pub(super) fn options() -> ConversationOptions {
     }
 }
 
-pub(super) fn world(options: ConversationOptions, ple: bool) -> World {
-    let g = ModelGeometry {
+/// The small model the simulated device runs.
+fn world_geometry() -> ModelGeometry {
+    ModelGeometry {
         n_layers: 4,
         ssm_state_size: 2,
         ssm_v_heads: 2,
@@ -49,7 +50,27 @@ pub(super) fn world(options: ConversationOptions, ple: bool) -> World {
         head_dim: 64,
         idx_key_dim: 8,
         ..ModelGeometry::default()
-    };
+    }
+}
+
+/// The session owning one QSA layer with the state `st`.
+fn world_session(g: &ModelGeometry, ple: bool, st: crate::conversation::model::QsaDesc) -> SessionSpec {
+    SessionSpec {
+        shape: SessionShape {
+            max_cells: MAX_CELLS as i64,
+            layer_hi: g.n_layers,
+            gdn_alloc: g.n_gdn_layers(),
+            qsa_alloc: g.n_qsa_layers(),
+            has_gdn_state: true,
+            has_ple_hist: ple,
+            ..Default::default()
+        },
+        qsa: vec![st],
+    }
+}
+
+pub(super) fn world(options: ConversationOptions, ple: bool) -> World {
+    let g = world_geometry();
     let mut mem = HostMemory::new();
     let pages = (MAX_CELLS / PAGE) as i64;
     let main = Fixture::with_geometry(&mut mem, KvLayer::Main(0), 0, 0, g, pages);
@@ -64,18 +85,7 @@ pub(super) fn world(options: ConversationOptions, ple: bool) -> World {
     st.idx_tail = true;
     st.idx_dead = true;
     st.idx_block_pos = true;
-    let ss = SessionSpec {
-        shape: SessionShape {
-            max_cells: MAX_CELLS as i64,
-            layer_hi: g.n_layers,
-            gdn_alloc: g.n_gdn_layers(),
-            qsa_alloc: g.n_qsa_layers(),
-            has_gdn_state: true,
-            has_ple_hist: ple,
-            ..Default::default()
-        },
-        qsa: vec![st],
-    };
+    let ss = world_session(&g, ple, st);
     let dev = SimDevice {
         mem,
         g,
@@ -105,6 +115,33 @@ pub(super) fn chat(salt: i32, system: usize, turns: &[usize]) -> Vec<i32> {
 }
 
 impl World {
+    /// Read the prompt per the plan with the manager's checkpoints; the position reached, or `None` when the request
+    /// was cancelled after `stop_after` actions.
+    fn read_plan(
+        &mut self,
+        ids: &[i32],
+        imgs: &[ConversationImageKey],
+        plan: PromptPlan<'_>,
+        (read_from, stop_after): (usize, Option<usize>),
+    ) -> Result<Option<usize>, String> {
+        let mut at = read_from;
+        for (done_actions, action) in plan.enumerate() {
+            if action.path == PromptPath::FinalSeed {
+                break;
+            }
+            if stop_after == Some(done_actions) {
+                return Ok(None);
+            }
+            assert_eq!(action.first, at, "plan is contiguous");
+            self.dev.read(ids, action.first, action.first + action.count);
+            at += action.count;
+            let mut engine =
+                DeviceEngine { device: &mut self.dev, geometry: &self.g, session: &self.ss, draft: &self.draft };
+            self.mgr.after_prompt_action(&mut engine, ids, imgs, &action).map_err(|e| e.0)?;
+        }
+        Ok(Some(at))
+    }
+
     /// One whole request: begin, read the prompt per the plan with the
     /// manager's checkpoints, decode `gen` (all but the last token commit),
     /// finish. `stop_after` cancels after that many prompt actions.
@@ -125,22 +162,10 @@ impl World {
         let prompt: Vec<u32> = ids.iter().map(|&i| i as u32).collect();
         let plan = PromptPlan::new(&prompt, start.resume, start.reread_to, None, prompt_options(root_min), 256)
             .map_err(|e| format!("{e:?}"))?;
-        let mut at = start.read_from;
-        for (done_actions, action) in plan.enumerate() {
-            if action.path == PromptPath::FinalSeed {
-                break;
-            }
-            if stop_after == Some(done_actions) {
-                self.mgr.finish_request(Vec::new(), imgs, true);
-                return Ok(Run { start, consumed: Vec::new() });
-            }
-            assert_eq!(action.first, at, "plan is contiguous");
-            self.dev.read(ids, action.first, action.first + action.count);
-            at += action.count;
-            let mut engine =
-                DeviceEngine { device: &mut self.dev, geometry: &self.g, session: &self.ss, draft: &self.draft };
-            self.mgr.after_prompt_action(&mut engine, ids, imgs, &action).map_err(|e| e.0)?;
-        }
+        let Some(at) = self.read_plan(ids, imgs, plan, (start.read_from, stop_after))? else {
+            self.mgr.finish_request(Vec::new(), imgs, true);
+            return Ok(Run { start, consumed: Vec::new() });
+        };
         // The last prompt token and the committed generated tokens read through verify windows.
         let mut consumed = ids.to_vec();
         consumed.extend_from_slice(&gen_tokens[..gen_tokens.len().saturating_sub(1)]);

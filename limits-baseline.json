@@ -40,7 +40,7 @@
     "nesting": 7
    },
    "leleka-engine-core": {
-    "fn_lines": 15,
+    "fn_lines": 11,
     "complexity": 8
    },
    "leleka-engine-qwen35-cuda": {
