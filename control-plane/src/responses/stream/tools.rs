@@ -1,6 +1,7 @@
 //! Streaming of tool calls (moved from responses.rs, STRA-338 S6).
 
 use super::*;
+use leleka_gateway_domain::output::OutputEvent;
 
 pub(super) struct ToolStream {
     pub(super) sender: mpsc::Sender<Value>,
@@ -89,18 +90,19 @@ impl ToolStream {
         self.event("response.output_item.done", fields).await
     }
 
-    pub(super) async fn segment(
+    pub(super) async fn event_item(
         &mut self,
         request: &CreateRequest,
-        segment: Segment,
+        event: OutputEvent,
         created_at: u64,
     ) -> Result<(), String> {
-        match segment {
-            Segment::Text(text) => self.text(text).await,
-            Segment::Call { name, arguments } => {
+        match event {
+            OutputEvent::Text(text) => self.text(text).await,
+            OutputEvent::Call { name, arguments } => {
                 self.call(request, name, arguments.to_string(), created_at)
                     .await
             }
+            OutputEvent::ReasoningDelta(_) | OutputEvent::Reasoned { .. } => Ok(()),
         }
     }
 

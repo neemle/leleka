@@ -5,6 +5,7 @@ use super::fixtures::{make_request, test_tokenizer};
 use super::live::{done, drain_sse, finish_stream};
 use crate::responses::StreamEnv as Env;
 use http_body_util::BodyExt;
+use leleka_gateway_domain::output::drain_utf8;
 use std::fs;
 use tokio::sync::mpsc;
 

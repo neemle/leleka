@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::wire::Done;
+use leleka_gateway_domain::output::{LivePlan, OutputDecoder, OutputEvent, ReadPlan};
 
 /// What the stream is doing between the worker's events: the client connection, the numbering and the text so far.
 struct TextRun {
@@ -16,7 +17,6 @@ struct TextRun {
     created_at: u64,
     pending_response: Value,
     output: String,
-    pending_bytes: Vec<u8>,
 }
 
 pub(in crate::responses) fn stream_live_text(
@@ -25,7 +25,7 @@ pub(in crate::responses) fn stream_live_text(
     source: mpsc::Receiver<Result<Event, String>>,
     env: StreamEnv,
 ) -> Response {
-    if is_structured(&request) || reasoning_enabled(&request, tokenizer.family()) {
+    if is_structured(&request) || reasoning_enabled(&request, tokenizer.as_ref()) {
         return stream_live_buffered(request, tokenizer, source, env);
     }
     if !request.tools.is_empty() {
@@ -73,7 +73,6 @@ impl TextRun {
             id,
             created_at,
             output: String::new(),
-            pending_bytes: Vec::new(),
         };
         (run, receiver, initial.events)
     }
@@ -83,12 +82,17 @@ impl TextRun {
             return;
         };
         self.sequence = sent;
-        let Some(collected) = self.collect().await else {
+        let mut decoder = self.tokenizer.output_decoder(ReadPlan::Live(LivePlan {
+            tools: None,
+            recovery: false,
+            keep_raw: false,
+        }));
+        let Some(collected) = self.collect(&mut decoder).await else {
             return;
         };
         let mut failure = collected.failure;
         if let Some(done) = collected.done.filter(|done| done.finish != Finish::Cancel) {
-            match self.complete(&done).await {
+            match self.complete(&mut decoder, &done).await {
                 Flow::Finished => return,
                 Flow::Failed(message) => failure = Some(message),
             }
@@ -97,9 +101,8 @@ impl TextRun {
     }
 
     /// Read the worker's events until DONE or a failure, streaming the text deltas. `None`: the client is gone.
-    async fn collect(&mut self) -> Option<Collected> {
+    async fn collect(&mut self, decoder: &mut OutputDecoder<'_>) -> Option<Collected> {
         let terminal = self.tokenizer.terminal_ids();
-        let mut decoder = self.tokenizer.decoder();
         let mut text_ended = false;
         while let Some(result) = tokio::select! {
             biased;
@@ -108,7 +111,7 @@ impl TextRun {
         } {
             match classify(result, text_ended) {
                 Next::Token(token) if terminal.contains(&token) => text_ended = true,
-                Next::Token(token) => match self.push_token(decoder.as_mut(), token).await {
+                Next::Token(token) => match self.push_token(decoder, token).await {
                     Ok(true) => {}
                     Ok(false) => return None,
                     Err(error) => return Some(Collected::failed(error)),
@@ -121,18 +124,29 @@ impl TextRun {
     }
 
     /// Decode one token and stream the text it completes; `Ok(false)`: the client is gone.
-    async fn push_token(&mut self, decoder: DecoderRef<'_>, token: u32) -> Result<bool, String> {
-        let bytes = decoder.push(token)?;
-        self.pending_bytes.extend_from_slice(&bytes);
-        Ok(self.send_delta(false).await)
+    async fn push_token(
+        &mut self,
+        decoder: &mut OutputDecoder<'_>,
+        token: u32,
+    ) -> Result<bool, String> {
+        let events = decoder.push(token).map_err(|error| error.to_string())?;
+        Ok(self.send_events(events).await)
     }
 
-    /// Stream the complete UTF-8 text gathered so far (all of it at the end); `false`: the client is gone.
-    async fn send_delta(&mut self, finish: bool) -> bool {
-        let delta = drain_utf8(&mut self.pending_bytes, finish);
-        if delta.is_empty() {
-            return true;
+    /// Stream the text of the events; `false`: the client is gone.
+    async fn send_events(&mut self, events: Vec<OutputEvent>) -> bool {
+        for event in events {
+            if let OutputEvent::Text(delta) = event
+                && !self.send_delta(delta).await
+            {
+                return false;
+            }
         }
+        true
+    }
+
+    /// Stream one piece of text; `false`: the client is gone.
+    async fn send_delta(&mut self, delta: String) -> bool {
         self.output.push_str(&delta);
         let fields = json!({
             "response_id": self.id, "item_id": self.item_id, "output_index": 0,
@@ -148,8 +162,12 @@ impl TextRun {
     }
 
     /// The worker is done: flush the text, assemble and store the response and send the closing events.
-    async fn complete(&mut self, done: &Done) -> Flow {
-        if !self.send_delta(true).await {
+    async fn complete(&mut self, decoder: &mut OutputDecoder<'_>, done: &Done) -> Flow {
+        let events = match decoder.finish(done.finish) {
+            Ok(events) => events,
+            Err(error) => return Flow::Failed(error.to_string()),
+        };
+        if !self.send_events(events).await {
             return Flow::Finished;
         }
         let trace = match self.final_trace(done) {
