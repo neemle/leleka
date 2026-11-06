@@ -21,15 +21,9 @@ fn log_softmax(logits: &[f32]) -> Vec<f64> {
     logits.iter().map(|l| f64::from(l - max) - z.ln()).collect()
 }
 
-fn main() {
-    let a: Vec<String> = std::env::args().skip(1).collect();
-    if a.len() < 5 {
-        eprintln!(
-            "usage: npu_prefill <model.gguf> <openvino root> <service exe> <device> <ids|synth:N> [batch] [decode]"
-        );
-        std::process::exit(2);
-    }
-    let prompt: Vec<u32> = if let Some(n) = a[4].strip_prefix("synth:") {
+/// The prompt: `synth:N` makes N deterministic pseudo-random ids, else comma separated token ids.
+fn parse_prompt(arg: &str) -> Vec<u32> {
+    if let Some(n) = arg.strip_prefix("synth:") {
         let mut s = 0x2545_F491_4F6C_DD1Du64;
         (0..n.parse::<usize>().expect("synth:N"))
             .map(|_| {
@@ -40,30 +34,25 @@ fn main() {
             })
             .collect()
     } else {
-        a[4].split(',')
-            .map(|s| s.trim().parse().expect("token id"))
-            .collect()
-    };
-    let batch: usize = a
-        .get(5)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(leleka_gptoss_npu::DEFAULT_BATCH);
-    let decode: usize = a.get(6).and_then(|s| s.parse().ok()).unwrap_or(8);
-    let path = Path::new(&a[0]);
+        arg.split(',').map(|s| s.trim().parse().expect("token id")).collect()
+    }
+}
+
+fn load_model(path: &Path) -> Model {
     let size = std::fs::metadata(path).expect("model file").len();
-    let gguf = Gguf::read(
-        BufReader::with_capacity(1 << 20, File::open(path).expect("open")),
-        size,
-    )
-    .expect("valid GGUF");
-    let model = Model::load(
+    let gguf =
+        Gguf::read(BufReader::with_capacity(1 << 20, File::open(path).expect("open")), size).expect("valid GGUF");
+    Model::load(
         std::sync::Arc::new(Mapping::open(path).expect("map model")),
         &gguf,
         Dispatch::from_env().expect("kernel level"),
         std::thread::available_parallelism().map_or(1, |n| n.get()),
     )
-    .expect("load model");
-    let capacity = prompt.len() + decode + 1;
+    .expect("load model")
+}
+
+/// The NPU service, with a shadow service on `LELEKA_SHADOW_DEVICE` when that is set.
+fn start_accelerator(a: &[String], path: &Path, batch: usize) -> NpuPrefill {
     let config = ServiceConfig {
         service: PathBuf::from(&a[2]),
         openvino_root: PathBuf::from(&a[1]),
@@ -77,33 +66,36 @@ fn main() {
             device: shadow_device,
             ..config.clone()
         };
-        accel = accel
-            .with_shadow(&shadow)
-            .expect("start the shadow service");
+        accel = accel.with_shadow(&shadow).expect("start the shadow service");
     }
-    println!("service device: {}, batch {batch}", accel.device_name());
+    accel
+}
 
+/// Prefill on the NPU and report the time; the state and the next token.
+fn npu_prefill(model: &Model, accel: &mut NpuPrefill, prompt: &[u32], capacity: usize) -> (State, u32) {
     let mut npu_state = State::new(&model.config, capacity);
     let t = Instant::now();
     let npu = model
-        .prefill_reuse_accelerated(&mut npu_state, &prompt, &mut accel, 1, &mut |_, _| true)
+        .prefill_reuse_accelerated(&mut npu_state, prompt, accel, 1, &mut |_, _| true)
         .expect("npu prefill")
         .expect("not cancelled");
     let s = t.elapsed().as_secs_f64();
     println!(
-        "npu prefill: {} tokens in {s:.2} s ({:.1} tok/s), next {}\n  {}",
+        "npu prefill: {} tokens in {s:.2} s ({:.1} tok/s), next {}
+  {}",
         prompt.len(),
         prompt.len() as f64 / s,
         npu.next,
         accel.timings().report()
     );
-    if std::env::var_os("LELEKA_SKIP_CPU").is_some() {
-        return;
-    }
+    (npu_state, npu.next)
+}
 
+/// Prefill on the CPU and report the time; the state and the next token.
+fn cpu_prefill(model: &Model, prompt: &[u32], capacity: usize) -> (State, u32) {
     let mut cpu = State::new(&model.config, capacity);
     let t = Instant::now();
-    let cpu_reuse = model.prefill_reuse(&mut cpu, &prompt).expect("cpu prefill");
+    let cpu_reuse = model.prefill_reuse(&mut cpu, prompt).expect("cpu prefill");
     let s = t.elapsed().as_secs_f64();
     println!(
         "cpu prefill: {} tokens in {s:.2} s ({:.1} tok/s), next {}",
@@ -111,6 +103,11 @@ fn main() {
         prompt.len() as f64 / s,
         cpu_reuse.next
     );
+    (cpu, cpu_reuse.next)
+}
+
+/// The last-token distributions: top-1 agreement, KL divergence and largest logit gap.
+fn compare_last_token(cpu: &State, npu_state: &State, (cpu_next, npu_next): (u32, u32)) {
     let (lc, ln) = (log_softmax(&cpu.logits), log_softmax(&npu_state.logits));
     let kl: f64 = lc.iter().zip(&ln).map(|(p, q)| p.exp() * (p - q)).sum();
     let gap = cpu
@@ -120,29 +117,65 @@ fn main() {
         .map(|(x, y)| (x - y).abs())
         .fold(0.0f32, f32::max);
     println!(
-        "last token: top-1 {} (cpu {} npu {}), KL(cpu||npu) {kl:.6}, max logit gap {gap:.4}",
-        if cpu_reuse.next == npu.next {
-            "agree"
-        } else {
-            "DIFFER"
-        },
-        cpu_reuse.next,
-        npu.next
+        "last token: top-1 {} (cpu {cpu_next} npu {npu_next}), KL(cpu||npu) {kl:.6}, max logit gap {gap:.4}",
+        if cpu_next == npu_next { "agree" } else { "DIFFER" },
     );
-    layer_report(&model, &cpu, &npu_state, prompt.len());
-    let (mut x, mut y) = (cpu_reuse.next, npu.next);
+}
+
+/// Greedy continuation of `decode` tokens from each cache.
+fn compare_continuations(
+    model: &Model,
+    (cpu, npu_state): (&mut State, &mut State),
+    (x0, y0): (u32, u32),
+    (len, decode): (usize, usize),
+) {
+    let (mut x, mut y) = (x0, y0);
     let (mut sx, mut sy) = (vec![x], vec![y]);
     for i in 0..decode {
-        x = model
-            .forward(&mut cpu, x, prompt.len() + i)
-            .expect("cpu decode");
-        y = model
-            .forward(&mut npu_state, y, prompt.len() + i)
-            .expect("npu-cache decode");
+        x = model.forward(cpu, x, len + i).expect("cpu decode");
+        y = model.forward(npu_state, y, len + i).expect("npu-cache decode");
         sx.push(x);
         sy.push(y);
     }
-    println!("continuation from cpu cache: {sx:?}\ncontinuation from npu cache: {sy:?}");
+    println!(
+        "continuation from cpu cache: {sx:?}
+continuation from npu cache: {sy:?}"
+    );
+}
+
+fn main() {
+    let a: Vec<String> = std::env::args().skip(1).collect();
+    if a.len() < 5 {
+        eprintln!(
+            "usage: npu_prefill <model.gguf> <openvino root> <service exe> <device> <ids|synth:N> [batch] [decode]"
+        );
+        std::process::exit(2);
+    }
+    let prompt = parse_prompt(&a[4]);
+    let batch: usize = a
+        .get(5)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(leleka_gptoss_npu::DEFAULT_BATCH);
+    let decode: usize = a.get(6).and_then(|s| s.parse().ok()).unwrap_or(8);
+    let path = Path::new(&a[0]);
+    let model = load_model(path);
+    let capacity = prompt.len() + decode + 1;
+    let mut accel = start_accelerator(&a, path, batch);
+    println!("service device: {}, batch {batch}", accel.device_name());
+
+    let (mut npu_state, npu_next) = npu_prefill(&model, &mut accel, &prompt, capacity);
+    if std::env::var_os("LELEKA_SKIP_CPU").is_some() {
+        return;
+    }
+    let (mut cpu, cpu_next) = cpu_prefill(&model, &prompt, capacity);
+    compare_last_token(&cpu, &npu_state, (cpu_next, npu_next));
+    layer_report(&model, &cpu, &npu_state, prompt.len());
+    compare_continuations(
+        &model,
+        (&mut cpu, &mut npu_state),
+        (cpu_next, npu_next),
+        (prompt.len(), decode),
+    );
 }
 
 fn half(bits: u16) -> f32 {
