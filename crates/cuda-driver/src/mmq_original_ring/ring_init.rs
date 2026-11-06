@@ -54,7 +54,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
     /// An owner with no slots, sources or commands yet.
     pub(super) fn empty(
         context: &'ctx Context<'ctx>,
-        read: &'read dyn RingArena,
+        read: &'read crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
         bank: Rc<crate::MappedExpertBank<'ctx>>,
         schedule: &'read mut OriginalMmqCopySchedule<'ctx>,
         layer: usize,

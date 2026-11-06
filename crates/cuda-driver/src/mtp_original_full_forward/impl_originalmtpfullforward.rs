@@ -1,6 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl OriginalMtpFullForward.
 
-use super::full_init::FullGeometry;
+use super::mtp_original_full_init::FullGeometry;
 #[allow(unused_imports)]
 use super::*;
 

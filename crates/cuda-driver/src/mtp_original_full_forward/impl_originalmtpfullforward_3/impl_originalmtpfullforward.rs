@@ -3,9 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-#[path = "prefix_parts.rs"]
 mod prefix_parts;
-#[path = "prefix_rows.rs"]
 mod prefix_rows;
 
 impl<'ctx> OriginalMtpFullForward<'ctx> {
