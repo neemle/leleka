@@ -18,7 +18,7 @@
 //!     the MTP's first draft and for those that do not (the Original only ever used the agreeing ones).
 //!   * T(t): decayed mean of (round ms - draft ms) per width, winsorised, blended with a fit `a + c (t-1)` whose slope
 //!     is ridge-regularised toward a typical value; the slope is what the expert tier / CPU pool / PCIe state shows up as.
-use super::original_spec_policy::MAX_T;
+use super::policy::MAX_T;
 
 const P_BUCKETS: usize = 8;
 const P_EDGES: [f32; P_BUCKETS + 1] = [0.0, 0.25, 0.4, 0.55, 0.7, 0.8, 0.9, 0.95, f32::INFINITY];
@@ -35,9 +35,9 @@ const S_CONT_OTHER: [f64; M_BUCKETS] = [0.75, 0.85, 0.90, 0.93, 0.95];
 /// draft round) that bar sits at the acceptance of the 0.7-0.8 bucket, so the floor flips between 0.7 and 0.8 and every flip prunes a tenth of the chain's
 /// continuations, drafts that the verify-time choice (calibrated acceptance of the actual row, a better-informed test than one draft's own probability)
 /// would have kept. A lower ceiling leaves that choice to `choose`. `LELEKA_SPEC_POLICY=legacy` restores [`FLOOR_CEILING_LEGACY`].
-pub(crate) const FLOOR_CEILING: f32 = 0.60;
+pub const FLOOR_CEILING: f32 = 0.60;
 /// The ceiling the policy shipped with (a request with `spec_min_p` 0 meant 0.9).
-pub(crate) const FLOOR_CEILING_LEGACY: f32 = 0.90;
+pub const FLOOR_CEILING_LEGACY: f32 = 0.90;
 const N0_BUCKET: f64 = 6.0;
 const N0_DEPTH: f64 = 10.0;
 const N0_SUFFIX: f64 = 4.0;
@@ -46,39 +46,39 @@ const N0_SUFFIX: f64 = 4.0;
 const PRIOR_SLOPE: f64 = 0.15;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Origin {
+pub enum Origin {
     Mtp,
     Suffix,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct AdaptiveConfig {
+pub struct AdaptiveConfig {
     /// Widest window (rows) the verifier can run.
-    pub(crate) max_t: usize,
+    pub max_t: usize,
     /// Cap of the MTP chain (drafts).
-    pub(crate) max_drafts: usize,
+    pub max_drafts: usize,
     /// Relative advantage a new width needs over the previous round's width.
-    pub(crate) margin: f64,
+    pub margin: f64,
     /// Rounds between exploration probes of an adjacent width (0 = never).
-    pub(crate) explore_period: u64,
+    pub explore_period: u64,
     /// Chain stop floor bounds. `min_p_hi` is the operator's static value (the policy only lowers it).
-    pub(crate) min_p_lo: f32,
-    pub(crate) min_p_hi: f32,
+    pub min_p_lo: f32,
+    pub min_p_hi: f32,
     /// Cost of one MTP chain step in ms (the round time contains the chain; it is not a property of the window width).
-    pub(crate) draft_step_ms: f64,
+    pub draft_step_ms: f64,
     /// Weight of a new round time in the width cost.
-    pub(crate) cost_alpha: f64,
+    pub cost_alpha: f64,
     /// Decay applied to a cell on each update.
-    pub(crate) decay: f64,
+    pub decay: f64,
     /// Rate of the fast content bias.
-    pub(crate) bias_rate: f64,
+    pub bias_rate: f64,
     /// Share of a verified row's cost that a DRAFTED row is expected to cost: a draft is produced for `draft_step_ms` and is verified (pays the row slope) only when
     /// the next round chooses it (1.0 = the earlier rule, every produced draft is verified).
-    pub(crate) row_q: f64,
+    pub row_q: f64,
     /// The draft floor follows the calibrated acceptance curve continuously (linear between the bucket centres) instead of jumping between the bucket edges.
-    pub(crate) smooth_floor: bool,
+    pub smooth_floor: bool,
     /// The draft floor's bar uses the measured token rate of the recent rounds instead of the rate the chosen candidate was predicted to have.
-    pub(crate) measured_rate: bool,
+    pub measured_rate: bool,
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -89,34 +89,34 @@ struct Cell {
 
 /// What the drafters offer this round.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Offer<'a> {
+pub struct Offer<'a> {
     /// Probabilities of the drafted MTP tokens, in chain order (so `len() + 1` rows are available).
-    pub(crate) mtp_probs: &'a [f32],
+    pub mtp_probs: &'a [f32],
     /// Suffix continuation tokens available (0 = none), the length of the match behind them, and whether the first of
     /// them equals the MTP's first draft.
-    pub(crate) suffix_k: usize,
-    pub(crate) suffix_match: usize,
-    pub(crate) suffix_agrees: bool,
+    pub suffix_k: usize,
+    pub suffix_match: usize,
+    pub suffix_agrees: bool,
 }
 
 /// The decision of one round and what `observe` needs to learn from it.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Choice {
-    pub(crate) origin: Origin,
+pub struct Choice {
+    pub origin: Origin,
     /// Rows verified (1 = the input token alone).
-    pub(crate) t: usize,
-    pub(crate) expected: f64,
-    pub(crate) rate: f64,
-    pub(crate) explored: bool,
+    pub t: usize,
+    pub expected: f64,
+    pub rate: f64,
+    pub explored: bool,
     probs: [f32; MAX_T],
     matched: usize,
     agrees: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct DraftPlan {
-    pub(crate) max_drafts: usize,
-    pub(crate) min_p: f32,
+pub struct DraftPlan {
+    pub max_drafts: usize,
+    pub min_p: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -128,7 +128,7 @@ struct Cand {
 }
 
 #[derive(Clone)]
-pub(crate) struct AdaptivePolicy {
+pub struct AdaptivePolicy {
     cfg: AdaptiveConfig,
     hi_default: f32,
     mtp_bucket: [Cell; P_BUCKETS],
@@ -159,19 +159,19 @@ pub(crate) struct AdaptivePolicy {
 /// Counters of what rounds did, kept by the controller for every policy (fixed windows included) and printed per
 /// request by `LELEKA_SPEC_STATS=1`.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct SpecStats {
-    pub(crate) rounds: u64,
-    pub(crate) tokens: u64,
-    pub(crate) lookup_rounds: u64,
-    pub(crate) explored: u64,
-    pub(crate) by_t: [u64; MAX_T + 1],
-    pub(crate) ms_by_t: [f64; MAX_T + 1],
-    pub(crate) acc_hist: [u64; MAX_T + 1],
-    pub(crate) offered: u64,
-    pub(crate) accepted: u64,
-    pub(crate) total_ms: f64,
+pub struct SpecStats {
+    pub rounds: u64,
+    pub tokens: u64,
+    pub lookup_rounds: u64,
+    pub explored: u64,
+    pub by_t: [u64; MAX_T + 1],
+    pub ms_by_t: [f64; MAX_T + 1],
+    pub acc_hist: [u64; MAX_T + 1],
+    pub offered: u64,
+    pub accepted: u64,
+    pub total_ms: f64,
     /// Windows the NaN guard ran again from their checkpoint and that then passed.
-    pub(crate) healed: u64,
+    pub healed: u64,
 }
 
 #[cfg(test)]

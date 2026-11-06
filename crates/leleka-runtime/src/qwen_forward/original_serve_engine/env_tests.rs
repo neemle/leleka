@@ -127,7 +127,7 @@ const CONSTANTS: [(&str, &str, &str); 8] = [
 ];
 
 fn adaptive_with(pairs: &[(&str, &str)]) -> AdaptiveConfig {
-    AdaptiveConfig::new(8, 7).from_environment(&MapEnv::of(pairs))
+    super::super::original_spec_adaptive_env::from_environment(AdaptiveConfig::new(8, 7), &MapEnv::of(pairs))
 }
 
 #[test]

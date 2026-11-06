@@ -5,7 +5,7 @@ use super::*;
 
 
 impl AdaptivePolicy {
-    pub(crate) fn new(cfg: AdaptiveConfig) -> Self {
+    pub fn new(cfg: AdaptiveConfig) -> Self {
         Self {
             cfg,
             hi_default: cfg.min_p_hi,
@@ -31,15 +31,15 @@ impl AdaptivePolicy {
             meas_ms: 0.0,
         }
     }
-    pub(crate) fn config(&self) -> &AdaptiveConfig {
+    pub fn config(&self) -> &AdaptiveConfig {
         &self.cfg
     }
-    pub(crate) fn rounds(&self) -> u64 {
+    pub fn rounds(&self) -> u64 {
         self.rounds
     }
     /// A new request: the content changes, so the fast biases restart (the cell statistics and the costs persist).
     /// `min_p`: the request's chain floor, the policy's upper bound (0 = none given: the default bound).
-    pub(crate) fn begin_request(&mut self, min_p: f32) {
+    pub fn begin_request(&mut self, min_p: f32) {
         self.cfg.min_p_hi = if min_p > 0.0 && min_p.is_finite() { min_p.max(self.cfg.min_p_lo) } else { self.hi_default };
         self.bias_mtp = 0.0;
         self.bias_suf = [0.0; 2];
@@ -51,7 +51,7 @@ impl AdaptivePolicy {
     // ---- acceptance -------------------------------------------------------------------------------------------
 
     /// Calibrated acceptance of MTP draft number `depth` (1-based) with own probability `p`, given the earlier ones.
-    pub(crate) fn mtp_rate(&self, depth: usize, p: f32) -> f64 {
+    pub fn mtp_rate(&self, depth: usize, p: f32) -> f64 {
         let b = p_bucket(p);
         let base = self.mtp_bucket[b].rate(P_PRIOR[b], N0_BUCKET);
         let r = self.mtp_depth[depth.min(MAX_T - 1)][b].rate(base, N0_DEPTH);
@@ -98,7 +98,7 @@ impl AdaptivePolicy {
         Some((a, c.max(0.0)))
     }
     /// Expected ms of a t-row window (excluding the chain).
-    pub(crate) fn window_ms(&self, t: usize) -> f64 {
+    pub fn window_ms(&self, t: usize) -> f64 {
         let t = t.clamp(1, MAX_T);
         let fit = self.fit().map_or(40.0 * (1.0 + PRIOR_SLOPE * (t - 1) as f64), |(a, c)| a + c * (t - 1) as f64);
         let wt = self.weight(t);
@@ -106,7 +106,7 @@ impl AdaptivePolicy {
         (w * self.cost[t] + (1.0 - w) * fit).max(1.0)
     }
     /// ms per extra row.
-    pub(crate) fn row_slope_ms(&self) -> f64 {
+    pub fn row_slope_ms(&self) -> f64 {
         self.fit().map_or(8.0, |(_, c)| c.max(0.2))
     }
 
@@ -134,7 +134,7 @@ impl AdaptivePolicy {
         }
     }
 
-    pub(crate) fn choose(&mut self, offer: &Offer<'_>) -> Choice {
+    pub fn choose(&mut self, offer: &Offer<'_>) -> Choice {
         let mut cands = Vec::with_capacity(2 * MAX_T);
         self.candidates(offer, &mut cands);
         let mut best = cands[0];
@@ -198,7 +198,7 @@ impl AdaptivePolicy {
 
     /// `accepted` of the `t-1` offered rows were accepted; `round_ms` is the whole round (verify, commit, emit, draft,
     /// adaptation) and `drafts_after` the MTP drafts that round's chain produced.
-    pub(crate) fn observe(&mut self, c: &Choice, accepted: usize, round_ms: f64, drafts_after: usize) {
+    pub fn observe(&mut self, c: &Choice, accepted: usize, round_ms: f64, drafts_after: usize) {
         self.rounds += 1;
         let tested = (accepted + 1).min(c.t - 1);
         let (decay, eta) = (self.cfg.decay, self.cfg.bias_rate);
@@ -287,7 +287,7 @@ impl AdaptivePolicy {
     // ---- next draft chain -------------------------------------------------------------------------------------
 
     /// The calibrated acceptance a further draft must promise to be worth producing: `rate * (row_q * row slope + chain step) / survival` (see `draft_plan`).
-    pub(crate) fn bar(&self) -> f64 {
+    pub fn bar(&self) -> f64 {
         let rate = if self.cfg.measured_rate && self.meas_ms > 0.0 {
             self.meas_tok / self.meas_ms
         } else if self.rate_ewma > 0.0 {
@@ -301,7 +301,7 @@ impl AdaptivePolicy {
     /// How deep the next MTP chain should go and the draft probability below which it stops. A chain step costs
     /// `draft_step_ms`; a verified row costs `row_slope_ms` and is worth it when `survival * a / slope` beats the current
     /// tokens-per-ms, so the floor is the smallest draft probability whose calibrated acceptance clears that bar.
-    pub(crate) fn draft_plan(&self) -> DraftPlan {
+    pub fn draft_plan(&self) -> DraftPlan {
         let max_drafts = ((self.hold_t.ceil() as usize).max(2)).min(self.cfg.max_drafts.max(1));
         let a_req = self.bar();
         let rates: [f64; P_BUCKETS] = std::array::from_fn(|b| sigmoid(logit(self.mtp_bucket[b].rate(P_PRIOR[b], N0_BUCKET)) + self.bias_mtp));

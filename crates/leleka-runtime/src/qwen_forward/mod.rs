@@ -67,11 +67,12 @@ pub(crate) mod prompt_device_rows;
 pub(crate) mod prefill_profile;
 
 // Literal Original serve draft/verification scheduling; actual device adapters own execution.
-pub(crate) mod original_spec_adaptive;
+pub(crate) use leleka_engine_core::spec::adaptive as original_spec_adaptive;
+pub(crate) mod original_spec_adaptive_env;
 pub(crate) mod original_spec_controller;
 pub(crate) mod original_serve_engine;
 pub(crate) mod original_spec_draft;
-pub(crate) mod original_spec_policy;
+pub(crate) use leleka_engine_core::spec::policy as original_spec_policy;
 pub(crate) mod original_spec_suffix;
 // Per-round checks over the whole token history, proportional to what was appended since the last round.
 pub(crate) mod token_memo;

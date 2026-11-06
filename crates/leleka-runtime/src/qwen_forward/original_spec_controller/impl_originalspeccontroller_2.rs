@@ -82,7 +82,7 @@ impl OriginalSpecController {
                         }
                         _=>{
                             if self.adaptive.is_none() {
-                                if let Err(e)=self.policy.observe(round.from_lookup,round.t,round.accepted,round.matched,ms) {r.finished=true;return Err(e.into());}
+                                if let Err(e)=self.policy.observe(round.from_lookup,round.t,round.accepted,round.matched,ms) {r.finished=true;return Err(crate::qwen_forward::contract::Error::from(e).into());}
                             }
                             if trace_enabled() {
                                 eprintln!("DBG spec-trace r={} t={} src={} acc={} ms={:.2} drafts={}",round.round_number,round.t,if round.from_lookup {"Lookup"} else {"Mtp"},round.accepted,ms,drafts_after);

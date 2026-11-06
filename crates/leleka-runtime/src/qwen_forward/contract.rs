@@ -39,6 +39,14 @@ pub(crate) enum Error {
 
 pub(crate) type Result<T> = std::result::Result<T, Error>;
 
+impl From<leleka_engine_core::spec::SpecError> for Error {
+    fn from(error: leleka_engine_core::spec::SpecError) -> Self {
+        match error {
+            leleka_engine_core::spec::SpecError::InvalidDimension => Self::InvalidDimension,
+        }
+    }
+}
+
 impl From<BindingError> for Error {
     fn from(error: BindingError) -> Self {
         match error {

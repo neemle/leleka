@@ -58,7 +58,7 @@ impl OriginalServeSettings {
         if Self::adaptive_wanted(explicit.as_deref(),env.is_set("LELEKA_SPEC")) {
             let max_t=num("LELEKA_SPEC_ADAPTIVE_MAX_T").unwrap_or(MAX_T).clamp(2,MAX_T);
             s.max_t=max_t;s.mtp_max_t=max_t;
-            s.adaptive=Some(AdaptiveConfig::new(max_t,max_t-1).from_environment(env));
+            s.adaptive=Some(super::super::original_spec_adaptive_env::from_environment(AdaptiveConfig::new(max_t,max_t-1),env));
         }
         s
     }
@@ -96,7 +96,7 @@ impl OriginalServeSettings {
                 let n=n.clamp(2,MAX_T);s.max_t=(n+2).min(MAX_T);s.mtp_max_t=n;s.suffix_min_match=3;
             } else if label=="adaptive" {
                 s.max_t=MAX_T;s.mtp_max_t=MAX_T;s.suffix_min_match=3;
-                let mut cfg=AdaptiveConfig::new(MAX_T,MAX_T-1).from_environment(env);
+                let mut cfg=super::super::original_spec_adaptive_env::from_environment(AdaptiveConfig::new(MAX_T,MAX_T-1),env);
                 if !options.all(|o|o.split_once('=').is_some_and(|(k,v)|cfg.set_option(k,v))) {continue;}
                 s.adaptive=Some(cfg);
             } else {continue;}

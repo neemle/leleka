@@ -4,7 +4,7 @@
 use super::*;
 
 impl SpecStats {
-    pub(crate) fn record(&mut self, t: usize, accepted: usize, lookup: bool, explored: bool, ms: f64) {
+    pub fn record(&mut self, t: usize, accepted: usize, lookup: bool, explored: bool, ms: f64) {
         self.rounds += 1;
         self.tokens += accepted as u64 + 1;
         self.offered += (t - 1) as u64;
@@ -16,7 +16,7 @@ impl SpecStats {
         self.acc_hist[accepted.min(MAX_T)] += 1;
         self.total_ms += ms;
     }
-    pub(crate) fn line(&self) -> String {
+    pub fn line(&self) -> String {
         let hist = |h: &[u64]| h.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(",");
         let mean_ms: Vec<String> = (0..=MAX_T)
             .map(|t| if self.by_t[t] > 0 { format!("{:.1}", self.ms_by_t[t] / self.by_t[t] as f64) } else { "-".into() })
