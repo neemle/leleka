@@ -1,6 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl GrNativeBatch (3).
 
-use super::impl_grnativebatch_2_2::NativeDrain;
+use super::native_command_drain::NativeDrain;
 #[allow(unused_imports)]
 use super::*;
 

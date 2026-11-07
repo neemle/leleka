@@ -153,11 +153,11 @@ use kind_fn::kind;
 use kind_fn::layout;
 #[allow(unused_imports)]
 use kind_fn::shared;
+#[path = "mmq_original_group/copy_ring_layer.rs"]
+mod copy_ring_layer;
 #[path = "mmq_original_group/impl_mmqworkspace.rs"]
 mod impl_mmqworkspace;
 #[path = "mmq_original_group/impl_originalmmqlayer.rs"]
 mod impl_originalmmqlayer;
-#[path = "mmq_original_group/impl_originalmmqlayer_2.rs"]
-mod impl_originalmmqlayer_2;
 #[path = "mmq_original_group/impl_originalmmqoutput.rs"]
 mod impl_originalmmqoutput;

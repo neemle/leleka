@@ -1,5 +1,5 @@
 //! Moved out of the parent module by STRA-338: impl OriginalMtpPrefill (4). `record` admits the call, stages the
-//! weights and walks the blocks; the commands of one block are recorded in `impl_originalmtpprefill_6.rs`.
+//! weights and walks the blocks; the commands of one block are recorded in `block_commands.rs`.
 
 #[allow(unused_imports)]
 use super::*;

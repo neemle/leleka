@@ -1,6 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl GrNativeBatch (2).
 
-use super::impl_grnativebatch_2::GemmRoles;
+use super::native_gemm_launch::GemmRoles;
 #[allow(unused_imports)]
 use super::*;
 

@@ -116,7 +116,7 @@ use impl_fixture::{Window, run_case};
 mod program_cases_fn;
 #[allow(unused_imports)]
 use program_cases_fn::run_program_cases;
-#[path = "moe_prefill_batch_gpu/check_clean_fn.rs"]
-mod check_clean_fn;
+#[path = "moe_prefill_batch_gpu/clean_window_check.rs"]
+mod clean_window_check;
 #[allow(unused_imports)]
-use check_clean_fn::check_clean;
+use clean_window_check::check_clean;

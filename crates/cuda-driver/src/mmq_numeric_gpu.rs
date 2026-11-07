@@ -185,7 +185,7 @@ use digest_fn::hex;
 use digest_fn::integer;
 #[allow(unused_imports)]
 use digest_fn::read_regular;
-#[path = "mmq_numeric_gpu/cases_fn.rs"]
-mod cases_fn;
+#[path = "mmq_numeric_gpu/format_cases.rs"]
+mod format_cases;
 #[allow(unused_imports)]
-use cases_fn::cases;
+use format_cases::cases;

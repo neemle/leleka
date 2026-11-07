@@ -3,9 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
-#[path = "impl_grnativebatch/impl_grnativebatch_2.rs"]
-mod impl_grnativebatch_2;
-#[path = "impl_grnativebatch/impl_grnativebatch_2_2.rs"]
-mod impl_grnativebatch_2_2;
-#[path = "impl_grnativebatch/impl_grnativebatch_3.rs"]
-mod impl_grnativebatch_3;
+#[path = "impl_grnativebatch/native_command_drain.rs"]
+mod native_command_drain;
+#[path = "impl_grnativebatch/native_gemm_launch.rs"]
+mod native_gemm_launch;
+#[path = "impl_grnativebatch/native_inject.rs"]
+mod native_inject;

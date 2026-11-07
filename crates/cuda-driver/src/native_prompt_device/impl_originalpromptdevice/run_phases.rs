@@ -2,8 +2,8 @@
 
 #[allow(unused_imports)]
 use super::*;
-use crate::deferred_status::DeferredStatusCheck;
 use crate::CurrentGuard;
+use crate::deferred_status::DeferredStatusCheck;
 use crate::ple_batch_ffi::Blas;
 
 /// The host buffers a run owns until the vendor stream and readback drain; leaked on an uncertain drain.

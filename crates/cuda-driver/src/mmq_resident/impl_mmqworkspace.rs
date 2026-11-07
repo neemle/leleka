@@ -5,7 +5,7 @@ use super::*;
 
 #[path = "impl_mmqworkspace/impl_mmqworkspace_2.rs"]
 mod impl_mmqworkspace_2;
-#[path = "impl_mmqworkspace/impl_mmqworkspace_2_2.rs"]
-mod impl_mmqworkspace_2_2;
 #[path = "impl_mmqworkspace/impl_mmqworkspace_3.rs"]
 mod impl_mmqworkspace_3;
+#[path = "impl_mmqworkspace/projection_plan.rs"]
+mod projection_plan;

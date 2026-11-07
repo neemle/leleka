@@ -1,6 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl GdnBatchPrefix (2).
 
-use super::impl_gdnbatchprefix_2::{NativeProjection, ProjectionOperands};
+use super::native_projection::{NativeProjection, ProjectionOperands};
 #[allow(unused_imports)]
 use super::*;
 
