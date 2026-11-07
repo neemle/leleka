@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn pinned, fn fused_asset, impl FusedKernel, fn linear, impl GdnFusedStage, fn decode_statuses ....
+//! Moved out of the parent module by STRA-338: fn pinned, fn fused_asset, impl FusedKernel, fn linear, impl
+//! GdnFusedStage, fn decode_statuses ....
 
 #[allow(unused_imports)]
 use super::*;

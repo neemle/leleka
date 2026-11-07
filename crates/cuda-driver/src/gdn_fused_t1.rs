@@ -4,7 +4,8 @@
 //! decomposed conv / L2 / alpha-beta / gate / step / out-norm launches by
 //!   `fused_gdn_conv_l2` (4-tap causal conv + SiLU + both L2 norms, history updated in place),
 //!   `fused_gdn_ab`     (BF16 alpha/beta GEMV + softplus/sigmoid epilogues),
-//!   `fused_gdn_step_norm` (state update, readout, per-head RMS norm, ssm_norm weight, sigmoid(z) gate; state in place).
+//!   `fused_gdn_step_norm` (state update, readout, per-head RMS norm, ssm_norm weight, sigmoid(z) gate; state in
+//!   place).
 //! The kernels are the verbatim text of `engine/strata/src/kernels/cuda/fused_gdn.cu` (see
 //! `offline_gdn_fused_t1_kernel.cu`). The pinned decode/T1 asset of `offline_gdn_kernel.cu` (decomposed
 //! `native_gdn = true / fused_gdn = false`) is NOT touched and keeps serving the decomposed path and MTP
@@ -42,9 +43,9 @@ pub const GDN_FUSED_T1_PERSISTENT_BYTES: usize = STATUS_BYTES;
 
 // ------------------------------------------------------------------ asset
 // A privately pinned, candidate-only PTX image produced offline by the toolchain owner from
-// `offline_gdn_fused_t1_kernel.cu`:  nvcc -ptx -O3 -arch=sm_120 offline_gdn_fused_t1_kernel.cu -o offline_gdn_fused_t1.ptx
-// It does not join the production `Operation` table. Until the pins below are filled in, `fused_asset()` refuses
-// (fail closed); no digest is invented here.
+// `offline_gdn_fused_t1_kernel.cu`:  nvcc -ptx -O3 -arch=sm_120 offline_gdn_fused_t1_kernel.cu -o
+// offline_gdn_fused_t1.ptx It does not join the production `Operation` table. Until the pins below are filled in,
+// `fused_asset()` refuses (fail closed); no digest is invented here.
 
 // TODO-ROOT: exact byte length (without the trailing NUL) of offline_gdn_fused_t1.ptx.
 const FUSED_PTX_LEN: usize = 51663;

@@ -24,7 +24,8 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
         })();
         self.latch(result)
     }
-    /// The retained state, H, gate, beta and Z handles, then the bound gamma and Y: `[state, h, gate, beta, z, gamma, y]`.
+    /// The retained state, H, gate, beta and Z handles, then the bound gamma and Y: `[state, h, gate, beta, z, gamma,
+    /// y]`.
     fn step_norm_handles(
         &mut self,
         gamma: &'lease DeviceBuffer<'lease>,

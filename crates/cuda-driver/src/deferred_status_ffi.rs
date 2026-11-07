@@ -1,8 +1,9 @@
 //! Audited child of ffi (claude/schedule): the few asynchronous driver calls the deferred guard status block needs
-//! (`LELEKA_PREFILL_DEFER_GUARDS`, see deferred_status.rs): a device memset and a device-to-host copy on a stream, pinned host
-//! buffers, and events with cross-stream waits. Nothing here owns a device allocation or a stream; the host buffers are owned
-//! by `HostBuffer` and freed by `Api::free_host`. Callers keep the context current (their `enter()` guard) and keep every
-//! device allocation alive until the event of the copy that reads it has been waited for.
+//! (`LELEKA_PREFILL_DEFER_GUARDS`, see deferred_status.rs): a device memset and a device-to-host copy on a stream,
+//! pinned host buffers, and events with cross-stream waits. Nothing here owns a device allocation or a stream; the
+//! host buffers are owned by `HostBuffer` and freed by `Api::free_host`. Callers keep the context current (their
+//! `enter()` guard) and keep every device allocation alive until the event of the copy that reads it has been waited
+//! for.
 use super::BufferHandle;
 use crate::{Error, Result};
 use std::ffi::{CStr, c_void};

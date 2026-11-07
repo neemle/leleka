@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Program, fn admit_ptx, fn admit, fn s_gemv_entry_index, impl Slot, fn conforms ....
+//! Moved out of the parent module by STRA-338: impl Program, fn admit_ptx, fn admit, fn s_gemv_entry_index, impl
+//! Slot, fn conforms ....
 
 #[allow(unused_imports)]
 use super::*;

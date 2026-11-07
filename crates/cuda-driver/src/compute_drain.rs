@@ -34,8 +34,8 @@ pub(crate) fn set_background(stream: usize) {
 pub(crate) fn background() -> usize {
     BACKGROUND.load(Ordering::SeqCst)
 }
-/// Every registered stream except `except` and the chunk's background copy stream, plus the legacy default stream (0): the
-/// streams whose later work must be ordered after a stream's deferred-guard run (deferred_status.rs).
+/// Every registered stream except `except` and the chunk's background copy stream, plus the legacy default stream
+/// (0): the streams whose later work must be ordered after a stream's deferred-guard run (deferred_status.rs).
 pub(crate) fn streams_except(except: usize) -> Vec<usize> {
     let all = STREAMS.lock().unwrap_or_else(|e| e.into_inner());
     let background = background();
@@ -87,8 +87,8 @@ static SHOWN: AtomicUsize = AtomicUsize::new(0);
 static SITES: Mutex<std::collections::BTreeMap<String, (usize, usize)>> = Mutex::new(std::collections::BTreeMap::new());
 static BLOCK_NS: [AtomicUsize; KINDS] = [const { AtomicUsize::new(0) }; KINDS];
 static BLOCK_N: [AtomicUsize; KINDS] = [const { AtomicUsize::new(0) }; KINDS];
-/// Run a host-blocking driver call (0 alloc, 1 free, 2 H2D, 3 D2H, 4 memset, 5 scoped drain, 6 D2D, 7 other stream/event sync), timing it while a chunk
-/// stream is in flight.
+/// Run a host-blocking driver call (0 alloc, 1 free, 2 H2D, 3 D2H, 4 memset, 5 scoped drain, 6 D2D, 7 other
+/// stream/event sync), timing it while a chunk stream is in flight.
 pub(crate) fn timed<T>(kind: usize, f: impl FnOnce() -> T) -> T {
     if background() == 0 {
         return f();

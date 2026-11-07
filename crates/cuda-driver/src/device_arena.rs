@@ -59,8 +59,9 @@ impl DeviceArenaPlan {
     pub fn used(&self) -> u64 {
         self.used
     }
-    /// `alloc(bytes, align)`: `Ok(None)` is the Original's `nullptr` for zero bytes; `Ok(Some(offset))` the aligned start.
-    /// Hardening over the Original: `start + bytes` is overflow-checked (the Original's wraps and would accept it).
+    /// `alloc(bytes, align)`: `Ok(None)` is the Original's `nullptr` for zero bytes; `Ok(Some(offset))` the aligned
+    /// start. Hardening over the Original: `start + bytes` is overflow-checked (the Original's wraps and would accept
+    /// it).
     pub fn alloc(&mut self, bytes: u64, align: u64) -> Result<Option<u64>, String> {
         if bytes == 0 {
             return Ok(None);
@@ -175,7 +176,8 @@ mod tests {
         let err = a.alloc(700, 8).unwrap_err();
         assert_eq!(
             err,
-            "DeviceArena out of memory: asked for 700 B at offset 376 (align 8) in a 1000 B region - the plan from P1.S9 did not close"
+            "DeviceArena out of memory: asked for 700 B at offset 376 (align 8) in a 1000 B region - \
+             the plan from P1.S9 did not close"
         );
         assert_eq!(a.used(), 369, "a refused allocation leaves the arena untouched");
         assert!(a.alloc(u64::MAX, 8).is_err());
@@ -188,7 +190,8 @@ mod tests {
         assert!(check_compute_capability("RTX 2080", 7, 5, false).is_ok());
         assert_eq!(
             check_compute_capability("V100", 7, 0, false).unwrap_err(),
-            "device V100 reports compute capability 7.0; Strata needs compute capability 7.5 or newer (RTX 20 / 30 / 40 / 50 series)"
+            "device V100 reports compute capability 7.0; Strata needs compute capability 7.5 or newer \
+             (RTX 20 / 30 / 40 / 50 series)"
         );
         assert!(check_compute_capability("V100", 7, 0, true).is_ok());
         assert!(check_compute_capability("GTX 1080", 6, 1, true).is_ok());

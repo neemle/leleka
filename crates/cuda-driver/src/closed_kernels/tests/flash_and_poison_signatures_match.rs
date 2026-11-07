@@ -1,4 +1,6 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): flash_and_poison_signatures_match_their_cuda_source, s_gemv_signatures_match_their_cuda_source, index_constants_and_planners_point_at_the_named_entries, every_planned_launch_conforms_to_its_entry ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! flash_and_poison_signatures_match_their_cuda_source, s_gemv_signatures_match_their_cuda_source,
+//! index_constants_and_planners_point_at_the_named_entries, every_planned_launch_conforms_to_its_entry ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -57,6 +59,59 @@ fn index_constants_and_planners_point_at_the_named_entries() {
     }
 }
 
+fn planned_s_gemv_kernels(form: &SForm, offset: bool) -> Vec<Plan> {
+    let (n_in, n_out) = (1024, 6);
+    let mut plans: Vec<Plan> = Vec::new();
+    plans.extend(sg::plan_s_gemv(n_in, n_out, form, offset).ok().flatten());
+    plans.extend(sg::plan_s_gemv_split(n_in, n_out, form, 64, offset).ok().flatten());
+    plans.extend(sg::plan_s_gemv_q8k(n_in, n_out, form).ok().flatten());
+    plans.extend(sg::plan_s_gemv_q8k_split(n_in, n_out, form).ok().flatten());
+    plans.extend(sg::plan_s_gemv_q8_0_split(n_in, n_out, form).ok().flatten());
+    plans
+}
+
+fn assert_plan_conforms_with_operand_sizes(plan: &Plan, form: &SForm, offset: bool) {
+    let (n_in, n_out) = (1024, 6);
+    let entry = &S_GEMV_ENTRIES[s_gemv_entry_index(plan.kernel)];
+    let slots = s_gemv_slots(plan, form, n_in, n_out, offset);
+    assert!(conforms(entry, &slots), "{:?}", plan.kernel);
+    let bytes = s_operand_bytes(plan.kernel, form, n_in, n_out).unwrap();
+    assert_eq!(bytes.offset.is_some(), form.has_offset);
+    assert_eq!(bytes.y, 24);
+}
+
+fn count_conforming_s_gemv_plans(form: &SForm) -> usize {
+    let mut planned = 0;
+    for offset in [false, true] {
+        if form.has_offset && !offset {
+            continue;
+        }
+        for plan in planned_s_gemv_kernels(form, offset) {
+            assert_plan_conforms_with_operand_sizes(&plan, form, offset);
+            planned += 1;
+        }
+    }
+    planned
+}
+
+fn count_conforming_s2_gemv_plans() -> usize {
+    let plans = [
+        sg::plan_s2_gemv(1024, 6).unwrap().unwrap(),
+        sg::plan_s2_gemv_quads(1024, 6, 64).unwrap().unwrap(),
+        sg::plan_s2_gemv_q8(1024, 6, 64).unwrap().unwrap(),
+        sg::plan_s2_gemv_fast(1024, 6, 64, true).unwrap().unwrap(),
+        sg::plan_s2_gemv_fast(1024, 6, 64, false).unwrap().unwrap(),
+    ];
+    let mut planned = 0;
+    for plan in plans {
+        let entry = &S_GEMV_ENTRIES[s_gemv_entry_index(plan.kernel)];
+        let slots = s_gemv_slots(&plan, &SForm::default(), 1024, 6, false);
+        assert!(conforms(entry, &slots), "{:?}", plan.kernel);
+        planned += 1;
+    }
+    planned
+}
+
 #[test]
 fn every_planned_launch_conforms_to_its_entry() {
     let forms = [
@@ -66,56 +121,26 @@ fn every_planned_launch_conforms_to_its_entry() {
     ];
     let mut planned = 0;
     for form in forms {
-        for offset in [false, true] {
-            if form.has_offset && !offset {
-                continue;
-            }
-            let (n_in, n_out) = (1024, 6);
-            let mut plans: Vec<Plan> = Vec::new();
-            plans.extend(sg::plan_s_gemv(n_in, n_out, &form, offset).ok().flatten());
-            plans.extend(sg::plan_s_gemv_split(n_in, n_out, &form, 64, offset).ok().flatten());
-            plans.extend(sg::plan_s_gemv_q8k(n_in, n_out, &form).ok().flatten());
-            plans.extend(sg::plan_s_gemv_q8k_split(n_in, n_out, &form).ok().flatten());
-            plans.extend(sg::plan_s_gemv_q8_0_split(n_in, n_out, &form).ok().flatten());
-            for plan in plans {
-                let entry = &S_GEMV_ENTRIES[s_gemv_entry_index(plan.kernel)];
-                let slots = s_gemv_slots(&plan, &form, n_in, n_out, offset);
-                assert!(conforms(entry, &slots), "{:?}", plan.kernel);
-                let bytes = s_operand_bytes(plan.kernel, &form, n_in, n_out).unwrap();
-                assert_eq!(bytes.offset.is_some(), form.has_offset);
-                assert_eq!(bytes.y, 24);
-                planned += 1;
-            }
-        }
+        planned += count_conforming_s_gemv_plans(&form);
     }
-    for plan in [
-        sg::plan_s2_gemv(1024, 6).unwrap().unwrap(),
-        sg::plan_s2_gemv_quads(1024, 6, 64).unwrap().unwrap(),
-        sg::plan_s2_gemv_q8(1024, 6, 64).unwrap().unwrap(),
-        sg::plan_s2_gemv_fast(1024, 6, 64, true).unwrap().unwrap(),
-        sg::plan_s2_gemv_fast(1024, 6, 64, false).unwrap().unwrap(),
-    ] {
-        let entry = &S_GEMV_ENTRIES[s_gemv_entry_index(plan.kernel)];
-        let slots = s_gemv_slots(&plan, &SForm::default(), 1024, 6, false);
-        assert!(conforms(entry, &slots), "{:?}", plan.kernel);
-        planned += 1;
-    }
+    planned += count_conforming_s2_gemv_plans();
     assert!(planned >= 20, "{planned}");
 }
 
-#[test]
-fn slot_values_follow_the_oracle_driver() {
-    // oracle/drivers/s_gemv_legacy.cpp: split passes (bias, codebook, group, shift_of(group), has_offset, tpr)
-    let form = SForm {
+fn oracle_split_form() -> SForm {
+    SForm {
         code_bits: 4,
         code_bias: -8,
         group_elems: 32,
         codebook: sg::Codebook::Iq4Nl,
         has_offset: true,
         ..SForm::default()
-    };
-    let plan = sg::plan_s_gemv_split(512, 8, &form, 64, true).unwrap().unwrap();
-    let slots = s_gemv_slots(&plan, &form, 512, 8, true);
+    }
+}
+
+fn assert_split_slots_follow_the_oracle(form: &SForm) {
+    let plan = sg::plan_s_gemv_split(512, 8, form, 64, true).unwrap().unwrap();
+    let slots = s_gemv_slots(&plan, form, 512, 8, true);
     assert_eq!(
         slots,
         vec![
@@ -135,14 +160,29 @@ fn slot_values_follow_the_oracle_driver() {
         ]
     );
     assert_eq!((plan.launch.grid, plan.launch.block, plan.launch.dynamic_shared), ([8, 1, 1], [64, 1, 1], 256));
+}
+
+fn assert_q8_split_slots_take_the_shift(form: &SForm) {
     // the Q8 split kernels take the shift in place of the group
-    let plan = sg::plan_s_gemv_q8k_split(512, 8, &form).unwrap().unwrap();
-    let slots = s_gemv_slots(&plan, &form, 512, 8, true);
+    let plan = sg::plan_s_gemv_q8k_split(512, 8, form).unwrap().unwrap();
+    let slots = s_gemv_slots(&plan, form, 512, 8, true);
     assert_eq!(&slots[7..], &[Slot::I32(-8), Slot::I32(1), Slot::I32(5), Slot::I32(1)]);
+}
+
+fn assert_a_form_without_offset_passes_null(form: &SForm) {
     // a form without an offset passes a null offset pointer
-    let none = SForm { has_offset: false, ..form };
+    let none = SForm { has_offset: false, ..*form };
     let plan = sg::plan_s_gemv(512, 8, &none, false).unwrap().unwrap();
     assert_eq!(s_gemv_slots(&plan, &none, 512, 8, false)[3], Slot::Null);
+}
+
+#[test]
+fn slot_values_follow_the_oracle_driver() {
+    // oracle/drivers/s_gemv_legacy.cpp: split passes (bias, codebook, group, shift_of(group), has_offset, tpr)
+    let form = oracle_split_form();
+    assert_split_slots_follow_the_oracle(&form);
+    assert_q8_split_slots_take_the_shift(&form);
+    assert_a_form_without_offset_passes_null(&form);
 }
 
 #[test]

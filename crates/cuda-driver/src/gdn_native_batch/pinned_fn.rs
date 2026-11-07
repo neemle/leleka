@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn pinned, fn prefill_asset, fn dequant_asset, impl Kernel, fn linear, impl GdnNativeFormat ....
+//! Moved out of the parent module by STRA-338: fn pinned, fn prefill_asset, fn dequant_asset, impl Kernel, fn linear,
+//! impl GdnNativeFormat ....
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,7 +1,8 @@
 //! Root-only GPU smokes for the closed native_flash_attn / s_gemv_legacy / device_poison programs. Compiled only on
 //! Linux x86_64 with `cuda-driver`; ignored by default because they need the compiled PTX, frozen pins and an
-//! RTX-class device. Each compares the device with the CPU model of the pure module (`native_flash_attn::reference_head`,
-//! `s_gemv_legacy`'s summation-order models and the shim-executed golden fixture, `device_arena::poison_model`).
+//! RTX-class device. Each compares the device with the CPU model of the pure module
+//! (`native_flash_attn::reference_head`, `s_gemv_legacy`'s summation-order models and the shim-executed golden
+//! fixture, `device_arena::poison_model`).
 //!
 //! Run (after TODO-ROOT: build the three PTX files and freeze `closed_kernels::PINS`):
 //!   cargo test -p leleka-cuda-driver --features cuda-driver -- --ignored closed_gpu

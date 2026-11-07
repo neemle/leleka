@@ -147,36 +147,38 @@ mod tests {
         }
     }
 
+    fn manifest_names<'a>(manifest: &'a serde_json::Value, list: &str, field: &str) -> Vec<&'a str> {
+        manifest[list].as_array().unwrap().iter().map(|v| v[field].as_str().unwrap()).collect()
+    }
+
+    fn manifest_file_names<'a>(manifest: &'a serde_json::Value, list: &str, field: Option<&str>) -> Vec<&'a str> {
+        let entries = manifest[list].as_array().unwrap().iter();
+        entries.map(|v| field.map_or(v, |f| &v[f]).as_str().unwrap().rsplit('/').next().unwrap()).collect()
+    }
+
+    fn assert_sealed_file_has_a_companion_or_a_reason(name: &str, bytes: &[u8], documented: &[&[&str]]) {
+        let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).into_owned();
+        let is_sm120 = head.lines().any(|l| l == ".target sm_120");
+        if !is_sm120 || head.contains("UNSEALED") {
+            return;
+        }
+        let key = crate::qwen_ffi::sha256(body(bytes));
+        let has = COMPANIONS.binary_search_by(|c| c.key.cmp(&key)).is_ok();
+        assert!(
+            has || documented.iter().any(|names| names.contains(&name)),
+            "{name}: sealed sm_120 PTX with no companion and no not_built record"
+        );
+    }
+
     #[test]
     fn every_sealed_sm120_file_has_a_companion_or_a_documented_reason() {
         let manifest: serde_json::Value =
             serde_json::from_slice(&std::fs::read(src().join("ptx-sm86/MANIFEST.json")).unwrap()).unwrap();
-        let not_built: Vec<&str> =
-            manifest["not_built"].as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap()).collect();
-        let portable: Vec<&str> = manifest["portable_no_companion_needed"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v["path"].as_str().unwrap().rsplit('/').next().unwrap())
-            .collect();
-        let placeholders: Vec<&str> = manifest["unsealed_sm120_placeholders"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_str().unwrap().rsplit('/').next().unwrap())
-            .collect();
+        let not_built = manifest_names(&manifest, "not_built", "name");
+        let portable = manifest_file_names(&manifest, "portable_no_companion_needed", Some("path"));
+        let placeholders = manifest_file_names(&manifest, "unsealed_sm120_placeholders", None);
         for (name, bytes) in sealed_files() {
-            let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).into_owned();
-            let is_sm120 = head.lines().any(|l| l == ".target sm_120");
-            if !is_sm120 || head.contains("UNSEALED") {
-                continue;
-            }
-            let key = crate::qwen_ffi::sha256(body(&bytes));
-            let has = COMPANIONS.binary_search_by(|c| c.key.cmp(&key)).is_ok();
-            assert!(
-                has || not_built.contains(&name.as_str()) || portable.contains(&name.as_str()),
-                "{name}: sealed sm_120 PTX with no companion and no not_built record"
-            );
+            assert_sealed_file_has_a_companion_or_a_reason(&name, &bytes, &[&not_built, &portable]);
         }
         // the placeholders have no companion by design: they cannot be loaded on any device until sealed
         assert!(placeholders.iter().all(|p| !COMPANIONS.iter().any(|c| c.name == *p)));
@@ -196,7 +198,8 @@ mod tests {
         let mut changed = stored.clone();
         changed[8] ^= 1;
         assert!(companion_for(&changed).is_none());
-        // an asset stored with a NUL and given a second one by concat!(.., "\0") (qsa_native_batch) maps to the same companion
+        // an asset stored with a NUL and given a second one by concat!(.., "\0") (qsa_native_batch) maps to the same
+        // companion
         let mut doubled = stored.clone();
         doubled.push(0);
         assert_eq!(companion_for(&doubled), Some(swapped));
@@ -205,9 +208,24 @@ mod tests {
 
     #[test]
     fn capability_gates() {
-        assert!(cc_major_ok(12) && cc_major_ok(8) && cc_major_ok(9) && !cc_major_ok(7) && !cc_major_ok(13));
-        assert!(mmq_cc_ok(12, 0) && mmq_cc_ok(8, 6) && mmq_cc_ok(8, 9) && !mmq_cc_ok(8, 0) && !mmq_cc_ok(12, 1));
-        assert!(companion_cc(8, 6) && companion_cc(9, 0) && !companion_cc(8, 0) && !companion_cc(12, 0));
+        assert_major_gate();
+        assert_mmq_gate();
+        assert_companion_gate();
+    }
+
+    fn assert_major_gate() {
+        assert!(cc_major_ok(12) && cc_major_ok(8) && cc_major_ok(9));
+        assert!(!cc_major_ok(7) && !cc_major_ok(13));
+    }
+
+    fn assert_mmq_gate() {
+        assert!(mmq_cc_ok(12, 0) && mmq_cc_ok(8, 6) && mmq_cc_ok(8, 9));
+        assert!(!mmq_cc_ok(8, 0) && !mmq_cc_ok(12, 1));
+    }
+
+    fn assert_companion_gate() {
+        assert!(companion_cc(8, 6) && companion_cc(9, 0));
+        assert!(!companion_cc(8, 0) && !companion_cc(12, 0));
     }
 }
 

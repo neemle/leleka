@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context, impl GdnPrefillBatch, impl Command, impl GdnBatchCompletion.
+//! Moved out of the parent module by STRA-338: impl Context, impl GdnPrefillBatch, impl Command, impl
+//! GdnBatchCompletion.
 
 #[allow(unused_imports)]
 use super::*;

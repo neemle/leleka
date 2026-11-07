@@ -1,6 +1,7 @@
-//! Model-free GPU proof of the deferred guard status machinery (deferred_status.rs): the stream-ordered zero, the DtoH into the pinned
-//! ring, the ordering events, the ring wrap and the poisoning, against the immediate evaluation. Enable with
-//! `LELEKA_PREFILL_STAGE_GPU=yes` (`cargo test -p leleka-cuda-driver --features cuda-driver deferred -- --ignored`).
+//! Model-free GPU proof of the deferred guard status machinery (deferred_status.rs): the stream-ordered zero, the
+//! DtoH into the pinned ring, the ordering events, the ring wrap and the poisoning, against the immediate evaluation.
+//! Enable with `LELEKA_PREFILL_STAGE_GPU=yes` (`cargo test -p leleka-cuda-driver --features cuda-driver deferred --
+//! --ignored`).
 use super::*;
 use crate::{Context, DeviceBuffer, Driver};
 

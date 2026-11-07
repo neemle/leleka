@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaSelectedArguments, impl Drop_for_QsaSelectedArguments, impl HeadGreedyArguments, impl Drop_for_HeadGreedyArguments.
+//! Moved out of the parent module by STRA-338: impl QsaSelectedArguments, impl Drop_for_QsaSelectedArguments, impl
+//! HeadGreedyArguments, impl Drop_for_HeadGreedyArguments.
 
 #[allow(unused_imports)]
 use super::*;

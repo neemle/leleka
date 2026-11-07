@@ -64,9 +64,8 @@ fn requests_above_the_direct_limit_keep_their_own_allocation() {
     assert_eq!(p.totals(), (16 * MIB, 1));
 }
 
-#[test]
-fn no_two_ranges_overlap_every_range_stays_inside_its_slab() {
-    // a deterministic mix of dense-weight sizes: tiny norms, 0.3-9 MiB matrices, the odd 2.5 MiB router
+/// A deterministic mix of dense-weight sizes: tiny norms, 0.3-9 MiB matrices, the odd 2.5 MiB router.
+fn mixed_dense_weight_sizes() -> Vec<usize> {
     let mut sizes = Vec::new();
     let mut state = 0x9e37_79b9u32;
     for i in 0..2000 {
@@ -80,19 +79,27 @@ fn no_two_ranges_overlap_every_range_stays_inside_its_slab() {
         };
         sizes.push(size.max(1));
     }
-    let mut p = packer();
-    let mut ranges: Vec<(usize, usize, usize)> = Vec::new(); // slab, start, end
-    for &size in &sizes {
+    sizes
+}
+
+/// The (slab, start, end) of every carved request, in arrival order.
+fn place_all(p: &mut Packer, sizes: &[usize]) -> Vec<(usize, usize, usize)> {
+    let mut ranges = Vec::new();
+    for &size in sizes {
         match p.place(size).unwrap() {
             Placement::Slab { slab, offset } => ranges.push((slab, offset, offset + size)),
             Placement::NewSlab { slab } => ranges.push((slab, 0, size)),
             Placement::Direct => {}
         }
     }
-    for &(_, start, end) in &ranges {
+    ranges
+}
+
+fn assert_ranges_aligned_and_disjoint(ranges: &[(usize, usize, usize)]) {
+    for &(_, start, end) in ranges {
         assert!(start % 512 == 0 && end <= SlabPolicy::DENSE.slab_bytes);
     }
-    let mut sorted = ranges.clone();
+    let mut sorted = ranges.to_vec();
     sorted.sort();
     for pair in sorted.windows(2) {
         if pair[0].0 == pair[1].0 {
@@ -102,9 +109,16 @@ fn no_two_ranges_overlap_every_range_stays_inside_its_slab() {
 }
 
 #[test]
-fn packing_the_dense_weights_takes_much_less_device_memory_than_one_allocation_each() {
-    // 36 GDN layers x (qkv 6.3 MiB, z 3.1, out 3.1, alpha/beta 0.01), 12 QSA x 6 matrices of 1.3-4.7 MiB, 48 routers of 2.5 MiB,
-    // and 97 gated-residual triples of 0.3 MiB: all sizes the driver rounds one by one
+fn no_two_ranges_overlap_every_range_stays_inside_its_slab() {
+    let sizes = mixed_dense_weight_sizes();
+    let mut p = packer();
+    let ranges = place_all(&mut p, &sizes);
+    assert_ranges_aligned_and_disjoint(&ranges);
+}
+
+/// 36 GDN layers x (qkv 6.3 MiB, z 3.1, out 3.1, alpha/beta 0.01), 12 QSA x 6 matrices of 1.3-4.7 MiB, 48 routers
+/// of 2.5 MiB, and 97 gated-residual triples of 0.3 MiB: all sizes the driver rounds one by one.
+fn model_dense_weight_sizes() -> Vec<usize> {
     let mut sizes: Vec<usize> = Vec::new();
     for _ in 0..36 {
         sizes.extend([6_600_000, 3_300_000, 3_300_000, 10_240, 10_240, 4096, 4096, 4096, 4096]);
@@ -127,21 +141,57 @@ fn packing_the_dense_weights_takes_much_less_device_memory_than_one_allocation_e
     sizes.extend(std::iter::repeat_n(330_000, 97 * 3));
     sizes.push(50 * MIB);
     sizes.push(2560 * 2560 * 2);
-    let requested: usize = sizes.iter().sum();
-    let separate: usize = sizes.iter().map(|&b| driver_bytes(b)).sum();
+    sizes
+}
+
+/// The device bytes the packer would take for `sizes`: its slabs plus the rounded direct allocations.
+fn packed_device_bytes(sizes: &[usize]) -> usize {
     let mut p = packer();
     let mut direct = 0usize;
-    for &size in &sizes {
+    for &size in sizes {
         if p.place(size).unwrap() == Placement::Direct {
             direct += driver_bytes(size);
         }
     }
     let (_, slabs) = p.totals();
-    let packed = slabs * SlabPolicy::DENSE.slab_bytes + direct;
+    slabs * SlabPolicy::DENSE.slab_bytes + direct
+}
+
+#[test]
+fn packing_the_dense_weights_takes_much_less_device_memory_than_one_allocation_each() {
+    let sizes = model_dense_weight_sizes();
+    let requested: usize = sizes.iter().sum();
+    let separate: usize = sizes.iter().map(|&b| driver_bytes(b)).sum();
+    let packed = packed_device_bytes(&sizes);
     assert!(separate > requested + 60 * MIB, "rounding must be visible in the model: {separate} vs {requested}");
     assert!(packed < separate - 60 * MIB, "packing saves the rounding: {packed} vs {separate}");
     // the holes behind the last items of each slab and the last slab's tail are the only cost
     assert!(packed <= requested + requested / 16 + SlabPolicy::DENSE.slab_bytes, "{packed} vs {requested}");
+}
+
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+type Views<'ctx> = Vec<(DeviceSlice<'ctx>, Vec<u8>)>;
+
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn allocate_and_fill<'ctx>(slabs: &mut SlabAllocator<'ctx>, sizes: &[usize]) -> Views<'ctx> {
+    let mut buffers = Vec::new();
+    for (i, &size) in sizes.iter().enumerate() {
+        let mut buffer = slabs.allocate(size).unwrap();
+        assert_eq!(buffer.len(), size);
+        let bytes: Vec<u8> = (0..size).map(|k| (k as u8).wrapping_mul(31).wrapping_add(i as u8 * 17 + 1)).collect();
+        buffer.copy_from(&bytes).unwrap();
+        buffers.push((buffer, bytes));
+    }
+    buffers
+}
+
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn assert_views_read_back(buffers: &[(DeviceSlice<'_>, Vec<u8>)], skip: usize, what: &str) {
+    for (buffer, bytes) in buffers.iter().skip(skip) {
+        let mut back = vec![0u8; bytes.len()];
+        buffer.copy_to(&mut back).unwrap();
+        assert!(&back == bytes, "{what}");
+    }
 }
 
 /// Needs a CUDA device (`cargo test -p leleka-cuda-driver --features cuda-driver --lib -- --ignored device_slab`).
@@ -153,32 +203,17 @@ fn device_slab_views_keep_their_bytes_apart_and_charge_only_the_slab() {
     let context = driver.device(0).unwrap().create_context(256 << 20).unwrap();
     let mut slabs = SlabAllocator::new(&context, SlabPolicy::DENSE).unwrap();
     let sizes = [4096usize, 3 * MIB, 700_001, 5 * MIB / 2, 17 * MIB, 1];
-    let mut buffers = Vec::new();
-    for (i, &size) in sizes.iter().enumerate() {
-        let mut buffer = slabs.allocate(size).unwrap();
-        assert_eq!(buffer.len(), size);
-        let bytes: Vec<u8> = (0..size).map(|k| (k as u8).wrapping_mul(31).wrapping_add(i as u8 * 17 + 1)).collect();
-        buffer.copy_from(&bytes).unwrap();
-        buffers.push((buffer, bytes));
-    }
+    let mut buffers = allocate_and_fill(&mut slabs, &sizes);
     // only the first five are carved: the 17 MiB request keeps its own allocation
     assert_eq!(buffers.iter().filter(|(b, _)| b.is_carved()).count(), 5);
     let stats = slabs.stats();
     assert_eq!((stats.slabs, stats.carved, stats.direct), (1, 5, 1));
     assert_eq!(context.allocated_bytes(), SlabPolicy::DENSE.slab_bytes + 17 * MIB);
-    for (buffer, bytes) in &buffers {
-        let mut back = vec![0u8; bytes.len()];
-        buffer.copy_to(&mut back).unwrap();
-        assert!(&back == bytes, "a view read back different bytes");
-    }
+    assert_views_read_back(&buffers, 0, "a view read back different bytes");
     // overwriting one view leaves its neighbours alone
     let (first, _) = &mut buffers[0];
     first.copy_from(&vec![0xAB; 4096]).unwrap();
-    for (buffer, bytes) in buffers.iter().skip(1) {
-        let mut back = vec![0u8; bytes.len()];
-        buffer.copy_to(&mut back).unwrap();
-        assert!(&back == bytes, "a neighbour changed");
-    }
+    assert_views_read_back(&buffers, 1, "a neighbour changed");
     for (buffer, _) in buffers {
         buffer.release().unwrap();
     }

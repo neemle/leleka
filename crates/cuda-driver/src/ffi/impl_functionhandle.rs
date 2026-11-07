@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl FunctionHandle, impl FunctionHandle, impl LaunchArguments, impl Drop_for_LaunchArguments, impl GrReadGuardArguments, impl Drop_for_GrReadGuardArguments ....
+//! Moved out of the parent module by STRA-338: impl FunctionHandle, impl FunctionHandle, impl LaunchArguments, impl
+//! Drop_for_LaunchArguments, impl GrReadGuardArguments, impl Drop_for_GrReadGuardArguments ....
 
 #[allow(unused_imports)]
 use super::*;
