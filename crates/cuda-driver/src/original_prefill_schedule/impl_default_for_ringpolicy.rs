@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_RingPolicy, fn ring_slots, fn chunks, impl fmt_Display_for, impl PleReadAhead, fn fuse_after_half ....
+//! Moved out of the parent module by STRA-338: impl Default_for_RingPolicy, fn ring_slots, fn chunks, impl
+//! fmt_Display_for, impl PleReadAhead, fn fuse_after_half ....
 
 #[allow(unused_imports)]
 use super::*;

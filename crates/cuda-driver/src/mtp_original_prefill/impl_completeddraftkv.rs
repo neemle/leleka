@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl CompletedDraftKv, impl OriginalMtpEmbedding, impl DraftKvPolicy, fn fastdiv, fn aligned, fn q8_bytes.
+//! Moved out of the parent module by STRA-338: impl CompletedDraftKv, impl OriginalMtpEmbedding, impl DraftKvPolicy, fn
+//! fastdiv, fn aligned, fn q8_bytes.
 
 #[allow(unused_imports)]
 use super::*;

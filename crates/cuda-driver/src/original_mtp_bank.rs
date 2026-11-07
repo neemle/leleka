@@ -8,8 +8,8 @@
 //! non-overlapping `DeviceBuffer` per role, so each indexed tensor is uploaded
 //! as its own allocation from the same whole-file read. The allocations cover only the indexed tensors, so the
 //! device total is `dense.bin` minus its inter-tensor alignment padding; `vram_bytes()` still reports the
-//! Original's `vram_` (the whole `dense.bin` length, `WeightBankPlan::dense_file_bytes`, plus the experts). The expert bank is the single `n_expert * BLOB`
-//! allocation, filled by the 64 MiB synchronous chunk loop.
+//! Original's `vram_` (the whole `dense.bin` length, `WeightBankPlan::dense_file_bytes`, plus the experts). The expert
+//! bank is the single `n_expert * BLOB` allocation, filled by the 64 MiB synchronous chunk loop.
 //!
 //! Nothing here claims numerical or role correctness beyond container facts:
 //! role names, kinds and shapes are validated by the consumer that binds them.

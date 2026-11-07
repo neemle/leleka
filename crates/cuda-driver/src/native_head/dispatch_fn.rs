@@ -2,7 +2,6 @@
 
 #[allow(unused_imports)]
 use super::*;
-
 pub(super) fn dispatch(
     kind: u32,
     n: usize,

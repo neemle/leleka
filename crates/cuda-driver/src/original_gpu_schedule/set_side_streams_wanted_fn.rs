@@ -1,9 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn set_side_streams_wanted, fn make_side, fn drop_side, impl OriginalCapture, impl Drop_for_OriginalCapture, impl OriginalGpuEvent ....
+//! Moved out of the parent module by STRA-338: fn set_side_streams_wanted, fn make_side, fn drop_side, impl
+//! OriginalCapture, impl Drop_for_OriginalCapture, impl OriginalGpuEvent ....
 
 #[allow(unused_imports)]
 use super::*;
 
-/// The next `VerifierWindow` capture creates the two side streams (SIDE_MIXER). Set by the window recorder around one recording.
+/// The next `VerifierWindow` capture creates the two side streams (SIDE_MIXER). Set by the window recorder around one
+/// recording.
 pub(crate) fn set_side_streams_wanted(on: bool) {
     SIDE_STREAMS_WANTED.store(on, std::sync::atomic::Ordering::Relaxed);
 }
@@ -18,7 +20,8 @@ pub(super) fn make_side(c: &Context<'_>, api: &abi::Api) -> Result<SideStreams> 
         Ok(out)
     })
 }
-/// Streams and events of a finished (or abandoned) capture; the side streams never ran anything, so no synchronization is owed.
+/// Streams and events of a finished (or abandoned) capture; the side streams never ran anything, so no synchronization
+/// is owed.
 pub(super) fn drop_side(c: &Context<'_>, api: &abi::Api, side: SideStreams) -> Result<()> {
     call(c, api, |a| {
         let mut r = Ok(());
@@ -34,8 +37,8 @@ impl OriginalCapture<'_, '_> {
     pub(crate) fn has_side(&self) -> bool {
         self.side.is_some()
     }
-    /// Branch the window's graph: everything captured on the capture stream so far is a dependency of what side stream `i` launches next, and
-    /// the producers launch on side stream `i` until `side_end(i)`.
+    /// Branch the window's graph: everything captured on the capture stream so far is a dependency of what side stream
+    /// `i` launches next, and the producers launch on side stream `i` until `side_end(i)`.
     pub(crate) fn side_fork(&self, i: usize) -> Result<()> {
         let side = self.side.ok_or(Error::InvalidQwenShape)?;
         let h = self.stream.validate()?;
@@ -44,7 +47,8 @@ impl OriginalCapture<'_, '_> {
         self.target.set(Some(side.streams[i]));
         Ok(())
     }
-    /// End of side stream `i`'s work: the producers go back to the capture stream; `side_join(i)` makes the capture stream depend on it.
+    /// End of side stream `i`'s work: the producers go back to the capture stream; `side_join(i)` makes the capture
+    /// stream depend on it.
     pub(crate) fn side_end(&self, i: usize) -> Result<()> {
         let side = self.side.ok_or(Error::InvalidQwenShape)?;
         self.stream.api.event_record(side.join[i], side.streams[i])?;

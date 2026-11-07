@@ -1,4 +1,6 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): expert_stream_error_paths_use_original_order_and_text, expert_scale_scan_handles_chunk_boundaries_inside_blobs, draft_vocab_follows_the_original_size_filter.
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! expert_stream_error_paths_use_original_order_and_text, expert_scale_scan_handles_chunk_boundaries_inside_blobs,
+//! draft_vocab_follows_the_original_size_filter.
 
 #[allow(unused_imports)]
 use super::*;
@@ -6,7 +8,17 @@ use super::*;
 #[test]
 fn expert_stream_error_paths_use_original_order_and_text() {
     let dir = TempDir::new("experts-err");
-    // open failure happens before the caller may allocate
+    assert_open_failure_precedes_allocation(&dir);
+    write(&dir, "experts.bin", &[7u8; 20]);
+    assert_allocation_failure_wins_before_any_read(&dir);
+    assert_truncated_file_is_reported_after_whole_chunks(&dir);
+    assert_sink_failure_stops_the_loop(&dir);
+    assert_eq!(expert_bank_bytes(512, 1_382_400).unwrap(), 707_788_800);
+    assert_eq!(expert_bank_bytes(u64::MAX, 2), Err(RtError::ExpertSizeOverflow));
+}
+
+/// Open failure happens before the caller may allocate.
+fn assert_open_failure_precedes_allocation(dir: &TempDir) {
     let mut ran = false;
     let outcome = stream_experts::<()>(
         &dir.0,
@@ -20,8 +32,10 @@ fn expert_stream_error_paths_use_original_order_and_text() {
     );
     assert_eq!(outcome, Err(StreamError::Rt(RtError::CannotOpenExperts)));
     assert!(!ran);
-    write(&dir, "experts.bin", &[7u8; 20]);
-    // allocation failure reported by the callback wins before any read
+}
+
+/// Allocation failure reported by the callback wins before any read.
+fn assert_allocation_failure_wins_before_any_read(dir: &TempDir) {
     let mut reads = 0;
     let outcome = stream_experts(
         &dir.0,
@@ -35,7 +49,10 @@ fn expert_stream_error_paths_use_original_order_and_text() {
     );
     assert_eq!(outcome, Err(StreamError::Sink("alloc")));
     assert_eq!(reads, 0);
-    // truncated: 20 bytes present, 21 requested
+}
+
+/// Truncated: 20 bytes present, 21 requested.
+fn assert_truncated_file_is_reported_after_whole_chunks(dir: &TempDir) {
     let mut chunks = 0;
     let outcome = stream_experts::<()>(
         &dir.0,
@@ -50,15 +67,16 @@ fn expert_stream_error_paths_use_original_order_and_text() {
     assert_eq!(outcome, Err(StreamError::Rt(RtError::ExpertsTruncated)));
     assert_eq!(chunks, 2); // two complete chunks were delivered before the short read
     assert_eq!(RtError::ExpertsTruncated.message(), "mtp: experts.bin is truncated");
-    // a sink failure stops the loop
+}
+
+/// A sink failure stops the loop.
+fn assert_sink_failure_stops_the_loop(dir: &TempDir) {
     let outcome = stream_experts(&dir.0, 20, 8, || Ok(()), |o, _| if o == 8 { Err("h2d") } else { Ok(()) });
     assert_eq!(outcome, Err(StreamError::Sink("h2d")));
     assert!(matches!(
         stream_experts::<()>(&dir.0, 20, 0, || Ok(()), |_, _| Ok(())),
         Err(StreamError::Rt(RtError::Host))
     ));
-    assert_eq!(expert_bank_bytes(512, 1_382_400).unwrap(), 707_788_800);
-    assert_eq!(expert_bank_bytes(u64::MAX, 2), Err(RtError::ExpertSizeOverflow));
 }
 
 #[test]
@@ -73,9 +91,19 @@ fn expert_scale_scan_handles_chunk_boundaries_inside_blobs() {
             offset = end;
         }
     }
-    // an Inf scale half in the second blob is found from any chunking
+    assert_inf_scale_is_found_from_any_chunking(&bank, blob);
+    // an Inf in the Q2 code region is not a scale and is never examined
+    let mut codes = bank.clone();
+    codes[10] = 0x00;
+    codes[11] = 0x7c;
+    assert!(expert_scales_finite(0, &codes, blob));
+    assert!(!expert_scales_finite(1, &bank[1..3], blob)); // odd offset refused
+}
+
+/// An Inf scale half in the second blob is found from any chunking.
+fn assert_inf_scale_is_found_from_any_chunking(bank: &[u8], blob: u64) {
     for chunk in [1_000_000usize, 777_776, 2_764_800] {
-        let mut broken = bank.clone();
+        let mut broken = bank.to_vec();
         let at = blob as usize + EXPERT_SCALE_OFFSET as usize + 1000;
         broken[at] = 0x00;
         broken[at + 1] = 0x7c;
@@ -88,12 +116,6 @@ fn expert_scale_scan_handles_chunk_boundaries_inside_blobs() {
         }
         assert!(found, "chunk {chunk}");
     }
-    // an Inf in the Q2 code region is not a scale and is never examined
-    let mut codes = bank.clone();
-    codes[10] = 0x00;
-    codes[11] = 0x7c;
-    assert!(expert_scales_finite(0, &codes, blob));
-    assert!(!expert_scales_finite(1, &bank[1..3], blob)); // odd offset refused
 }
 
 #[test]

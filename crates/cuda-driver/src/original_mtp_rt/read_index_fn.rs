@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn read_index, fn read_dense, fn expert_bank_bytes, fn expert_scales_finite, fn stream_experts, fn draft_vocab_path ....
+//! Moved out of the parent module by STRA-338: fn read_index, fn read_dense, fn expert_bank_bytes, fn
+//! expert_scales_finite, fn stream_experts, fn draft_vocab_path ....
 
 #[allow(unused_imports)]
 use super::*;

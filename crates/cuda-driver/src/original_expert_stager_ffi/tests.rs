@@ -25,22 +25,24 @@ fn copy_job_is_bounded_by_the_slot_and_refuses_empty_or_overlapping_parts() {
     assert!(shared.iter().all(|b| *b == 9));
 }
 
-/// `part` is the only way a worker source slice is made from the mapping.
-#[test]
-fn expert_file_map_part_is_bounded_by_the_mapping() {
-    #[cfg(windows)]
-    let ptr = {
-        use std::os::windows::io::AsRawHandle;
-        let path = std::env::temp_dir().join(format!("leleka-expert-map-{}.bin", std::process::id()));
-        std::fs::write(&path, vec![7u8; 8192]).unwrap();
-        let file = std::fs::File::open(&path).unwrap();
-        // SAFETY: a live handle; the view is unmapped by the map's own Drop (the file may be deleted afterwards).
-        let view = unsafe { libc::map_file_readonly(file.as_raw_handle().cast(), 0, 8192) };
-        drop(file);
-        let _ = std::fs::remove_file(&path);
-        view
-    };
-    #[cfg(unix)]
+/// An 8 KiB read-only view of a temporary file; the map's own Drop unmaps it.
+#[cfg(windows)]
+fn test_mapping_address() -> usize {
+    use std::os::windows::io::AsRawHandle;
+    let path = std::env::temp_dir().join(format!("leleka-expert-map-{}.bin", std::process::id()));
+    std::fs::write(&path, vec![7u8; 8192]).unwrap();
+    let file = std::fs::File::open(&path).unwrap();
+    // SAFETY: a live handle; the view is unmapped by the map's own Drop (the file may be deleted afterwards).
+    let view = unsafe { libc::map_file_readonly(file.as_raw_handle().cast(), 0, 8192) };
+    drop(file);
+    let _ = std::fs::remove_file(&path);
+    assert!(!view.is_null());
+    view as usize
+}
+
+/// An 8 KiB anonymous private mapping; the map's own Drop unmaps it.
+#[cfg(unix)]
+fn test_mapping_address() -> usize {
     // SAFETY: anonymous private mapping; unmapped by the map's own Drop.
     let ptr = unsafe {
         libc::mmap(
@@ -52,11 +54,14 @@ fn expert_file_map_part_is_bounded_by_the_mapping() {
             0,
         )
     };
-    #[cfg(unix)]
     assert_ne!(ptr, libc::MAP_FAILED);
-    #[cfg(windows)]
-    assert!(!ptr.is_null());
-    let map = ExpertFileMap { address: ptr as usize, bytes: 8192 };
+    ptr as usize
+}
+
+/// `part` is the only way a worker source slice is made from the mapping.
+#[test]
+fn expert_file_map_part_is_bounded_by_the_mapping() {
+    let map = ExpertFileMap { address: test_mapping_address(), bytes: 8192 };
     assert_eq!(map.part(0, 8192).unwrap().len(), 8192);
     assert_eq!(map.part(8191, 1).unwrap().len(), 1);
     assert!(map.part(0, 8193).is_err());

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn transport, fn poison, fn healthy, fn is_graph_out_of_memory, fn poisons, fn call ....
+//! Moved out of the parent module by STRA-338: fn transport, fn poison, fn healthy, fn is_graph_out_of_memory, fn
+//! poisons, fn call ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -17,9 +18,10 @@ pub(super) fn poison(c: &Context<'_>) {
 pub(super) fn healthy(c: &Context<'_>) -> Result<()> {
     if c.is_poisoned() || c.handle.is_none() { Err(Error::ContextPoisoned) } else { Ok(()) }
 }
-/// A graph instantiate (or upload) that ran out of device memory. Recoverable: the call did not run, no state changed, and the
-/// driver returns the memory-allocation error without a sticky error (upstream a8c1d4b7 / 2a9a67c1: their engine died on it).
-/// Only a bare driver error counts; one wrapped in `Multiple` carries a cleanup failure too, and that is fatal.
+/// A graph instantiate (or upload) that ran out of device memory. Recoverable: the call did not run, no state changed,
+/// and the driver returns the memory-allocation error without a sticky error (upstream a8c1d4b7 / 2a9a67c1: their
+/// engine died on it). Only a bare driver error counts; one wrapped in `Multiple` carries a cleanup failure too, and
+/// that is fatal.
 pub(crate) fn is_graph_out_of_memory(e: &Error) -> bool {
     matches!(
         e,
@@ -33,7 +35,8 @@ pub(super) fn poisons<T>(op: &Result<T>, pop_failed: bool, recoverable: fn(&Erro
 pub(super) fn call<T>(c: &Context<'_>, api: &abi::Api, f: impl FnOnce(&abi::Api) -> Result<T>) -> Result<T> {
     call_unless(c, api, f, |_| false)
 }
-/// `call`, except that an error `recoverable` accepts does not poison the context (the caller undoes what it did and goes on).
+/// `call`, except that an error `recoverable` accepts does not poison the context (the caller undoes what it did and
+/// goes on).
 pub(super) fn call_unless<T>(
     c: &Context<'_>,
     api: &abi::Api,
@@ -50,7 +53,8 @@ pub(super) fn call_unless<T>(
     combine(op, pop)
 }
 /// Test hook (off unless set): `LELEKA_TEST_WINDOW_INSTANTIATE_OOM_AT=N` makes the N-th (1-based) verifier-window graph
-/// instantiation of the process fail once with the driver's out-of-memory code, so the fallback can be exercised on a card with room.
+/// instantiation of the process fail once with the driver's out-of-memory code, so the fallback can be exercised on a
+/// card with room.
 pub(super) fn injected_window_oom(policy: OriginalCapturePolicy) -> bool {
     static AT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     static SEEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

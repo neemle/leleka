@@ -6,8 +6,43 @@ fn payload(bytes: usize) -> Vec<u8> {
     (0..bytes).map(|k| (k as u8).wrapping_mul(7).wrapping_add((k >> 8) as u8)).collect()
 }
 
-/// Needs any CUDA device: `cargo test -p leleka-cuda-driver --features cuda-driver --lib -- --ignored mapped_table_alias`.
-/// The alias `table_alias` returns is exactly a borrowed `DeviceBuffer` over a `cuMemHostAlloc` block's device pointer.
+fn map_payload<'c>(context: &'c crate::Context<'c>, expected: &[u8]) -> MappedAllocation {
+    let guard = context.enter().unwrap();
+    let mapped = MappedAllocation::new(expected.len());
+    guard.finish().unwrap();
+    let mut mapped = mapped.unwrap();
+    mapped.write(0, expected).unwrap();
+    mapped
+}
+
+fn alias_over<'c>(context: &'c crate::Context<'c>, handle: crate::ffi::BufferHandle, bytes: usize) -> DeviceBuffer<'c> {
+    DeviceBuffer { context, handle: Some(handle), bytes, _thread: std::marker::PhantomData, borrowed: true }
+}
+
+fn read_through_the_first_alias(context: &crate::Context<'_>, handle: crate::ffi::BufferHandle, expected: &[u8]) {
+    let bytes = expected.len();
+    let alias = alias_over(context, handle, bytes);
+    assert_eq!(context.allocated_bytes(), 0, "an alias is not charged");
+    let mut back = vec![0u8; bytes];
+    alias.copy_to(&mut back).unwrap();
+    assert!(back == expected, "the device reads the host copy through the alias");
+    // dropping or releasing an alias frees nothing: a second alias of the same block still reads it
+    drop(alias);
+}
+
+fn read_through_a_second_alias(context: &crate::Context<'_>, handle: crate::ffi::BufferHandle, expected: &[u8]) {
+    let bytes = expected.len();
+    let again = alias_over(context, handle, bytes);
+    let mut back = vec![0u8; bytes];
+    again.copy_to(&mut back).unwrap();
+    assert!(back == expected);
+    again.release().unwrap();
+    assert_eq!(context.allocated_bytes(), 0);
+}
+
+/// Needs any CUDA device: `cargo test -p leleka-cuda-driver --features cuda-driver --lib -- --ignored
+/// mapped_table_alias`. The alias `table_alias` returns is exactly a borrowed `DeviceBuffer` over a `cuMemHostAlloc`
+/// block's device pointer.
 #[test]
 #[ignore = "needs a CUDA device"]
 fn mapped_table_alias_reads_the_host_bytes_and_costs_no_device_memory() {
@@ -15,37 +50,10 @@ fn mapped_table_alias_reads_the_host_bytes_and_costs_no_device_memory() {
     let context = driver.device(0).unwrap().create_context(256 << 20).unwrap();
     let bytes = 1360 * 1024;
     let expected = payload(bytes);
-    let guard = context.enter().unwrap();
-    let mapped = MappedAllocation::new(bytes);
-    guard.finish().unwrap();
-    let mut mapped = mapped.unwrap();
-    mapped.write(0, &expected).unwrap();
+    let mut mapped = map_payload(&context, &expected);
     let handle = crate::ffi::BufferHandle::registered_bank_alias(mapped.address(0, bytes).unwrap(), bytes).unwrap();
-    let alias = DeviceBuffer {
-        context: &context,
-        handle: Some(handle),
-        bytes,
-        _thread: std::marker::PhantomData,
-        borrowed: true,
-    };
-    assert_eq!(context.allocated_bytes(), 0, "an alias is not charged");
-    let mut back = vec![0u8; bytes];
-    alias.copy_to(&mut back).unwrap();
-    assert!(back == expected, "the device reads the host copy through the alias");
-    // dropping or releasing an alias frees nothing: a second alias of the same block still reads it
-    drop(alias);
-    let again = DeviceBuffer {
-        context: &context,
-        handle: Some(handle),
-        bytes,
-        _thread: std::marker::PhantomData,
-        borrowed: true,
-    };
-    let mut back = vec![0u8; bytes];
-    again.copy_to(&mut back).unwrap();
-    assert!(back == expected);
-    again.release().unwrap();
-    assert_eq!(context.allocated_bytes(), 0);
+    read_through_the_first_alias(&context, handle, &expected);
+    read_through_a_second_alias(&context, handle, &expected);
     let guard = context.enter().unwrap();
     let closed = mapped.close();
     guard.finish().unwrap();

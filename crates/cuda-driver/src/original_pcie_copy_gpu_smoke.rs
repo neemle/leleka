@@ -1,19 +1,22 @@
-//! Model-free GPU smoke of the verify window's PCIe staging copy (`publish_gpu_plan`'s DMA arm): the expert pieces of a group
-//! travel from host memory to device staging by `OriginalGpuStream::enqueue_copy_h2d_many`, either as one driver entry per
-//! piece or as one `cuMemcpyBatchAsync`, from pageable memory, from page-locked (registered) memory and from a mix of both.
+//! Model-free GPU smoke of the verify window's PCIe staging copy (`publish_gpu_plan`'s DMA arm): the expert pieces of a
+//! group travel from host memory to device staging by `OriginalGpuStream::enqueue_copy_h2d_many`, either as one driver
+//! entry per piece or as one `cuMemcpyBatchAsync`, from pageable memory, from page-locked (registered) memory and from
+//! a mix of both.
 //!
-//! Why it exists: on the RTX 3080 laptop under Windows (driver 617.42) `cuMemcpyBatchAsync_v2` from page-locked host memory
-//! raised CUDA error 700 (illegal address) in the first decode window of every request that staged a PCIe share. The batch call
-//! faults there for a single 16-byte piece, for every source access order and every registration flag; the same pieces
-//! copied one call each are exact, and pageable sources are exact either way. `dma_options` therefore leaves the batch call off
-//! on Windows and WSL2 (docs/windows.md, "PCIe tier on the laptop"). The `raw_batch_*` cases call the batch whatever the platform
-//! default is: they are the check to repeat on a new driver, and FAIL on that laptop.
+//! Why it exists: on the RTX 3080 laptop under Windows (driver 617.42) `cuMemcpyBatchAsync_v2` from page-locked host
+//! memory raised CUDA error 700 (illegal address) in the first decode window of every request that staged a PCIe share.
+//! The batch call faults there for a single 16-byte piece, for every source access order and every registration flag;
+//! the same pieces copied one call each are exact, and pageable sources are exact either way. `dma_options` therefore
+//! leaves the batch call off on Windows and WSL2 (docs/windows.md, "PCIe tier on the laptop"). The `raw_batch_*` cases
+//! call the batch whatever the platform default is: they are the check to repeat on a new driver, and FAIL on that
+//! laptop.
 //!
-//! The piece sizes and offsets are those of the real copy (up to 640 KiB, 16-byte aligned, arbitrary page offsets); every round
-//! checks every destination byte, including that nothing outside the pieces was written.
+//! The piece sizes and offsets are those of the real copy (up to 640 KiB, 16-byte aligned, arbitrary page offsets);
+//! every round checks every destination byte, including that nothing outside the pieces was written.
 //!
 //! Run one case per process (a fault poisons the context; `PCIE_COPY_ROUNDS=N` sets the rounds, default 200):
-//!   cargo test --release -p leleka-cuda-driver --features cuda-driver,sm86 --lib -- --ignored --nocapture pcie_copy_gpu_<case>
+//!   cargo test --release -p leleka-cuda-driver --features cuda-driver,sm86 --lib -- --ignored --nocapture \
+//!     pcie_copy_gpu_<case>
 use super::dma_options;
 use crate::{Context, DeviceBuffer, Driver, OriginalGpuStream, OriginalStreamKind, api::MappedApi};
 
@@ -146,8 +149,8 @@ fn register_cuts(lo: usize, hi: usize, locked_end: usize) -> Vec<(usize, usize)>
     if lo < locked_end && hi > locked_end { vec![(lo, locked_end), (locked_end, hi)] } else { vec![(lo, hi)] }
 }
 
-/// One group: 3..24 pieces (three spans per expert in the real copy), contiguous in staging, cut at the register boundary.
-/// `bounds` is `(base, locked_end)`; the expected destination bytes are written to `expected`.
+/// One group: 3..24 pieces (three spans per expert in the real copy), contiguous in staging, cut at the register
+/// boundary. `bounds` is `(base, locked_end)`; the expected destination bytes are written to `expected`.
 fn build_group<'s>(
     rng: &mut Rng,
     source: &'s [u8],
@@ -241,9 +244,10 @@ fn pcie_copy_gpu_raw_batch_mixed() {
     run(true, Memory::Mixed);
 }
 
-/// Host-to-device throughput of the plain per-piece copy from pageable and from page-locked memory, with the piece sizes of an expert
-/// (640 KiB) and of a bulk copy (32 MiB). Prints GB/s and the time one call keeps the calling thread: a pageable source is staged
-/// by the driver inside the call, a page-locked one is queued and the call returns at once. No assertion on the numbers.
+/// Host-to-device throughput of the plain per-piece copy from pageable and from page-locked memory, with the piece
+/// sizes of an expert (640 KiB) and of a bulk copy (32 MiB). Prints GB/s and the time one call keeps the calling
+/// thread: a pageable source is staged by the driver inside the call, a page-locked one is queued and the call returns
+/// at once. No assertion on the numbers.
 #[test]
 #[ignore = "needs a CUDA device; prints a measurement"]
 fn pcie_copy_gpu_bandwidth() {

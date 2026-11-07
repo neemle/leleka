@@ -1,4 +1,6 @@
-//! Moved out of the parent module by STRA-338: impl OriginalNativeEmbed, impl NativeEmbedFlight, impl Drop_for_NativeEmbedFlight, impl OriginalNativeEmbedRows, impl Drop_for_OriginalNativeEmbedRows, impl resources_Sealed_for.
+//! Moved out of the parent module by STRA-338: impl OriginalNativeEmbed, impl NativeEmbedFlight, impl
+//! Drop_for_NativeEmbedFlight, impl OriginalNativeEmbedRows, impl Drop_for_OriginalNativeEmbedRows, impl
+//! resources_Sealed_for.
 
 #[allow(unused_imports)]
 use super::*;
@@ -16,10 +18,10 @@ impl<'ctx> OriginalNativeEmbed<'ctx> {
     pub fn is_mapped(&self) -> bool {
         self.inner.mapped.is_some()
     }
-    /// A non-owning whole-table [`DeviceBuffer`] over this embedding's table: the pinned host copy as the device sees it (kernels
-    /// read the rows over PCIe, as the decode gather does) or, when pinning failed, the device copy. It frees nothing and is not
-    /// charged to the context, so a second owner of the same token table (the prompt path's) costs no VRAM. The caller must
-    /// stop using it before `close` and must not write through it.
+    /// A non-owning whole-table [`DeviceBuffer`] over this embedding's table: the pinned host copy as the device sees
+    /// it (kernels read the rows over PCIe, as the decode gather does) or, when pinning failed, the device copy. It
+    /// frees nothing and is not charged to the context, so a second owner of the same token table (the prompt path's)
+    /// costs no VRAM. The caller must stop using it before `close` and must not write through it.
     pub fn table_alias(&self) -> Result<DeviceBuffer<'ctx>> {
         self.inner.validate(self.inner.context)?;
         let bytes = self.bytes();

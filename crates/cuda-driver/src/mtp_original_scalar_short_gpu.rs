@@ -1,6 +1,6 @@
-//! Root-only, model-free GPU proof of the short-prompt (scalar) draft K/V prefill the serve stack falls back to when the MMQ
-//! prefill reports `RegionTooSmall` (prompts under 64 rows). Weights are uninitialised stand-ins of the exact sizes; nothing is
-//! compared numerically. Enable with `LELEKA_MTP_SCALAR_SHORT_GPU=yes`.
+//! Root-only, model-free GPU proof of the short-prompt (scalar) draft K/V prefill the serve stack falls back to when
+//! the MMQ prefill reports `RegionTooSmall` (prompts under 64 rows). Weights are uninitialised stand-ins of the exact
+//! sizes; nothing is compared numerically. Enable with `LELEKA_MTP_SCALAR_SHORT_GPU=yes`.
 use super::*;
 use crate::original_prefill_arena::OriginalPrefillArena;
 use crate::{Driver, NativeHeadDispatch, PrefillKvStage, PrefillLayoutOptions};

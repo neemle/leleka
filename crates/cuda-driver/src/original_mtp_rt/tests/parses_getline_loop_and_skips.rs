@@ -1,4 +1,6 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): parses_getline_loop_and_skips_empty_lines, malformed_index_lines_carry_the_original_message, extent_validation_is_exact_and_bounded, required_names_are_checked_in_source_order_by_kind ....
+//! Tests of tests by topic (moved out of the test file by STRA-338): parses_getline_loop_and_skips_empty_lines,
+//! malformed_index_lines_carry_the_original_message, extent_validation_is_exact_and_bounded,
+//! required_names_are_checked_in_source_order_by_kind ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -165,29 +167,33 @@ fn expert_stream_matches_the_chunk_plan_and_ignores_trailing_bytes() {
     let mut file = bank.clone();
     file.extend_from_slice(b"trailing bytes Original never reads");
     write(&dir, "experts.bin", &file);
-    let total = bank.len() as u64;
     for chunk in [2usize << 20, 1 << 20, 4 << 20] {
-        let mut seen = Vec::new();
-        let mut stored = vec![0u8; bank.len()];
-        let allocated = std::cell::Cell::new(false);
-        stream_experts::<()>(
-            &dir.0,
-            total,
-            chunk,
-            || {
-                allocated.set(true);
-                Ok(())
-            },
-            |offset, data| {
-                assert!(allocated.get(), "allocation precedes the first read");
-                seen.push((offset, data.len() as u64));
-                stored[offset as usize..offset as usize + data.len()].copy_from_slice(data);
-                Ok(())
-            },
-        )
-        .unwrap();
-        assert_eq!(stored, bank);
-        let expected: Vec<_> = (0..total).step_by(chunk).map(|o| (o, (chunk as u64).min(total - o))).collect();
-        assert_eq!(seen, expected);
+        assert_stream_follows_the_chunk_plan(&dir, &bank, chunk);
     }
+}
+
+fn assert_stream_follows_the_chunk_plan(dir: &TempDir, bank: &[u8], chunk: usize) {
+    let total = bank.len() as u64;
+    let mut seen = Vec::new();
+    let mut stored = vec![0u8; bank.len()];
+    let allocated = std::cell::Cell::new(false);
+    stream_experts::<()>(
+        &dir.0,
+        total,
+        chunk,
+        || {
+            allocated.set(true);
+            Ok(())
+        },
+        |offset, data| {
+            assert!(allocated.get(), "allocation precedes the first read");
+            seen.push((offset, data.len() as u64));
+            stored[offset as usize..offset as usize + data.len()].copy_from_slice(data);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(stored, bank);
+    let expected: Vec<_> = (0..total).step_by(chunk).map(|o| (o, (chunk as u64).min(total - o))).collect();
+    assert_eq!(seen, expected);
 }

@@ -33,7 +33,8 @@ impl<'ctx> OriginalGpuStream<'ctx> {
         };
         Ok((h, g))
     }
-    /// SIDE_MIXER: the side streams and their events exist before the capture begins (stream / event creation is not a capture-time call)
+    /// SIDE_MIXER: the side streams and their events exist before the capture begins (stream / event creation is not a
+    /// capture-time call)
     fn side_streams(&self, policy: OriginalCapturePolicy) -> Result<Option<SideStreams>> {
         if policy == OriginalCapturePolicy::VerifierWindow
             && SIDE_STREAMS_WANTED.load(std::sync::atomic::Ordering::Relaxed)
@@ -105,7 +106,8 @@ impl<'ctx> OriginalGpuStream<'ctx> {
         let resource_result = g.resources.as_ref().map_or(Err(Error::ContextPoisoned), |r| r.validate_context(context));
         combine(body_result, resource_result)
     }
-    /// the side streams ran nothing (their work is in the graph); the context is entered, so the handles are destroyed here
+    /// the side streams ran nothing (their work is in the graph); the context is entered, so the handles are destroyed
+    /// here
     fn destroy_side(&self, side: Option<SideStreams>) -> Result<()> {
         match side {
             Some(side) => (0..2).fold(Ok(()), |r, i| {
@@ -131,7 +133,8 @@ pub(super) fn node_count<R: OriginalGraphResources>(
     }
 }
 
-/// Instantiates the captured graph, then completes the policy specific steps (completion event or graph release, upload).
+/// Instantiates the captured graph, then completes the policy specific steps (completion event or graph release,
+/// upload).
 pub(super) fn instantiate<R: OriginalGraphResources>(
     g: &mut OriginalGpuGraph<'_, R>,
     h: usize,
@@ -156,8 +159,9 @@ pub(super) fn instantiate<R: OriginalGraphResources>(
     instantiate
 }
 
-/// Instantiating needs device memory of its own; on a card filled to the limit it can be refused. That refusal is not sticky and
-/// changes no state, so it must not poison the context: the caller (the window recorder) can fall back to fewer windows.
+/// Instantiating needs device memory of its own; on a card filled to the limit it can be refused. That refusal is not
+/// sticky and changes no state, so it must not poison the context: the caller (the window recorder) can fall back to
+/// fewer windows.
 fn instantiate_exec<R: OriginalGraphResources>(
     g: &mut OriginalGpuGraph<'_, R>,
     graph: usize,

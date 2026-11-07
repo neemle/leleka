@@ -72,8 +72,9 @@ pub struct OriginalStreamDrained<'ctx> {
 /// actual stream handle; public callers cannot insert arbitrary kernel pointers.
 pub struct OriginalCapture<'s, 'ctx> {
     stream: &'s Stream<'ctx>,
-    /// claude/decode-sm120-switches (SIDE_MIXER): two side streams with their fork / join events, created before the capture begins when
-    /// `set_side_streams_wanted(true)` asked for them (a verifier window with the switch on), destroyed once the capture has ended.
+    /// claude/decode-sm120-switches (SIDE_MIXER): two side streams with their fork / join events, created before the
+    /// capture begins when `set_side_streams_wanted(true)` asked for them (a verifier window with the switch on),
+    /// destroyed once the capture has ended.
     side: Option<SideStreams>,
     /// While set, `stream_handle` hands out this side stream instead of the capture stream: the producers launch there.
     target: Cell<Option<usize>>,

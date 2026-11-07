@@ -40,16 +40,27 @@ fn running_state_regions_match_the_original_conversation_sizes() {
 #[test]
 fn kv_regions_follow_the_state_format_and_streaming_mode() {
     let layout = OriginalSessionLayout::new(OriginalSessionGeometry::original(), 4096, 10, 0, -1, policy()).unwrap();
+    assert_owned_kv_pools_are_arena_spans(&layout);
+    assert_draft_kv_is_not_in_the_arena(&layout);
+    // Out-of-range owned layer is refused.
+    assert!(layout.conversation_span(OriginalRegion::Idx { owned: 12, kind: OriginalIdxKind::Tail }).is_err());
+    assert_spans_lie_inside_the_session(&layout);
+}
+
+/// INT8, resident: K/V codes and both scale pools are arena spans.
+fn assert_owned_kv_pools_are_arena_spans(layout: &OriginalSessionLayout) {
     let kv = |pool, resident| {
         layout.conversation_span(OriginalRegion::Kv { layer: OriginalKvLayer::Owned(0), pool, resident })
     };
-    // INT8, resident: K/V codes and both scale pools are arena spans.
     for pool in
         [OriginalKvPool::K, OriginalKvPool::V, OriginalKvPool::KScale, OriginalKvPool::VScale, OriginalKvPool::Pooled]
     {
         assert!(kv(pool, false).unwrap().is_some(), "{pool:?}");
     }
-    // The drafter's K/V is never in the session arena.
+}
+
+/// The drafter's K/V is never in the session arena.
+fn assert_draft_kv_is_not_in_the_arena(layout: &OriginalSessionLayout) {
     assert_eq!(
         layout
             .conversation_span(OriginalRegion::Kv {
@@ -60,9 +71,10 @@ fn kv_regions_follow_the_state_format_and_streaming_mode() {
             .unwrap(),
         None
     );
-    // Out-of-range owned layer is refused.
-    assert!(layout.conversation_span(OriginalRegion::Idx { owned: 12, kind: OriginalIdxKind::Tail }).is_err());
-    // Every span lies inside the session.
+}
+
+/// Every span lies inside the session.
+fn assert_spans_lie_inside_the_session(layout: &OriginalSessionLayout) {
     for j in 0..12 {
         for pool in [OriginalKvPool::K, OriginalKvPool::V, OriginalKvPool::Pooled] {
             let s = layout

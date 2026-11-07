@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalStagerBatch, impl Drop_for_OriginalStagerBatch, impl OriginalStagerCompleted, impl OriginalFileExpertBlob, impl OriginalExpertStager, impl OriginalExpertStager.
+//! Moved out of the parent module by STRA-338: impl OriginalStagerBatch, impl Drop_for_OriginalStagerBatch, impl
+//! OriginalStagerCompleted, impl OriginalFileExpertBlob, impl OriginalExpertStager, impl OriginalExpertStager.
 
 #[allow(unused_imports)]
 use super::*;

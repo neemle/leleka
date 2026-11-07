@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPleHistory, impl Drop_for_OriginalPleHistory, fn kernel, fn scan_ple, fn scan_gr, fn bytes ....
+//! Moved out of the parent module by STRA-338: impl OriginalPleHistory, impl Drop_for_OriginalPleHistory, fn kernel, fn
+//! scan_ple, fn scan_gr, fn bytes ....
 
 #[allow(unused_imports)]
 use super::*;

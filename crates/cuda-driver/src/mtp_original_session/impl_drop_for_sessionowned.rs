@@ -1,4 +1,6 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_SessionOwned, impl crate_original_gpu_schedule_resources, impl OriginalGraphResources_for_OriginalMtpSessionRopePlan, impl OriginalMtpSessionRopePlan, fn session_assets_sealed.
+//! Moved out of the parent module by STRA-338: impl Drop_for_SessionOwned, impl crate_original_gpu_schedule_resources,
+//! impl OriginalGraphResources_for_OriginalMtpSessionRopePlan, impl OriginalMtpSessionRopePlan, fn
+//! session_assets_sealed.
 
 #[allow(unused_imports)]
 use super::*;

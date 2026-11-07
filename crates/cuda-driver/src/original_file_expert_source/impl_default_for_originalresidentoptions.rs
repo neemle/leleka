@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_OriginalResidentOptions, impl OriginalResidentOptions, fn atoi, fn key, fn vec_filled, impl OriginalFileSourceBlob ....
+//! Moved out of the parent module by STRA-338: impl Default_for_OriginalResidentOptions, impl OriginalResidentOptions,
+//! fn atoi, fn key, fn vec_filled, impl OriginalFileSourceBlob ....
 
 #[allow(unused_imports)]
 use super::*;

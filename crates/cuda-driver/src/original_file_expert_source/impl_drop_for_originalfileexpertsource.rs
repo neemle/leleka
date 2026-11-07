@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalFileExpertSource, impl OriginalFileExpertSource, fn available_memory.
+//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalFileExpertSource, impl OriginalFileExpertSource,
+//! fn available_memory.
 
 #[allow(unused_imports)]
 use super::*;

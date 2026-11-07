@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalSessionLayout, impl OriginalSessionState, impl Drop_for_OriginalSessionState.
+//! Moved out of the parent module by STRA-338: impl OriginalSessionLayout, impl OriginalSessionState, impl
+//! Drop_for_OriginalSessionState.
 
 #[allow(unused_imports)]
 use super::*;

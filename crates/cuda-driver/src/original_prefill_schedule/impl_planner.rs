@@ -152,8 +152,8 @@ impl Planner {
         }
     }
 
-    /// Copies expert `e` of layer `l` into the next staging slot (a pinned blob straight, otherwise from its stager job);
-    /// returns the slot.
+    /// Copies expert `e` of layer `l` into the next staging slot (a pinned blob straight, otherwise from its stager
+    /// job); returns the slot.
     fn stage_copy(
         &mut self,
         cfg: &StreamConfig,
