@@ -1,23 +1,28 @@
-//! Moved out of the parent module by STRA-338: fn verify_enabled, fn layer_priority, fn apply_priority, fn block_bytes, fn scales_finite, impl Shared.
+//! Moved out of the parent module by STRA-338: fn verify_enabled, fn layer_priority, fn apply_priority, fn block_bytes,
+//! fn scales_finite, impl Shared.
 
 #[allow(unused_imports)]
 use super::*;
 
-/// Bring-up: `LELEKA_BRINGUP_TRACE` and `LELEKA_STAGE_VERIFY` compare every staged buffer with its source when its DMA is released.
+/// Bring-up: `LELEKA_BRINGUP_TRACE` and `LELEKA_STAGE_VERIFY` compare every staged buffer with its source when its DMA
+/// is released.
 pub(super) fn verify_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| crate::bringup_trace_enabled() && std::env::var_os("LELEKA_STAGE_VERIFY").is_some())
 }
 
-/// Memory priority for the page-cache pages of the experts a layer's helpers read (Windows only, `LELEKA_STAGE_PRIORITY=on|off|<GiB>`).
+/// Memory priority for the page-cache pages of the experts a layer's helpers read (Windows only,
+/// `LELEKA_STAGE_PRIORITY=on|off|<GiB>`).
 ///
-/// Every chunk of a long prompt reads every expert the GPU does not hold, layer 0 to 47, then starts again at layer 0. The file cache keeps
-/// the most recently used pages, so a scan longer than the cache finds none of its pages again: with 10 GiB of cache and 40 GiB to read,
-/// every chunk reads all 40 GiB from the drive. Reading the first layers at a low memory priority makes the memory manager repurpose their
-/// pages first, so the pages of the last layers stay cached from one chunk to the next (measured with `wsrun-lvv/iobench.ps1`: a cyclic
-/// scan of 12 GiB through ~7 GiB of cache took 3.0-3.7 s per pass without it and 0.8 s with it). The first `layers - n` layers read at
-/// low priority, where `n` layers fit the budget: `LELEKA_STAGE_PRIORITY=<GiB>`, or with `on` 90 % of the available RAM less 2 GiB. Only
-/// which pages the cache keeps changes, never a byte read or its order. Off unless asked for (until measured on the laptop).
+/// Every chunk of a long prompt reads every expert the GPU does not hold, layer 0 to 47, then starts again at layer 0.
+/// The file cache keeps the most recently used pages, so a scan longer than the cache finds none of its pages again:
+/// with 10 GiB of cache and 40 GiB to read, every chunk reads all 40 GiB from the drive. Reading the first layers at a
+/// low memory priority makes the memory manager repurpose their pages first, so the pages of the last layers stay
+/// cached from one chunk to the next (measured with `wsrun-lvv/iobench.ps1`: a cyclic scan of 12 GiB through ~7 GiB of
+/// cache took 3.0-3.7 s per pass without it and 0.8 s with it). The first `layers - n` layers read at low priority,
+/// where `n` layers fit the budget: `LELEKA_STAGE_PRIORITY=<GiB>`, or with `on` 90 % of the available RAM less 2 GiB.
+/// Only which pages the cache keeps changes, never a byte read or its order. Off unless asked for (until measured on
+/// the laptop).
 pub(in super::super) fn layer_priority(layer: usize, per_layer_bytes: usize) -> u8 {
     #[cfg(windows)]
     {

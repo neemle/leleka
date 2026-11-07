@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context (6), impl Drop_for_Context, impl CurrentGuard, impl Drop_for_CurrentGuard.
+//! Moved out of the parent module by STRA-338: impl Context (6), impl Drop_for_Context, impl CurrentGuard, impl
+//! Drop_for_CurrentGuard.
 
 #[allow(unused_imports)]
 use super::*;

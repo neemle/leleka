@@ -32,8 +32,8 @@ pub struct MappedExpertBank<'ctx> {
     resident: std::cell::RefCell<Vec<(usize, usize)>>,
 }
 const PAGE: usize = 4096;
-/// Extra bytes a ring slot needs to hold three page-aligned supersets next to each other: the pieces start up to one page
-/// early and end up to one page late.
+/// Extra bytes a ring slot needs to hold three page-aligned supersets next to each other: the pieces start up to one
+/// page early and end up to one page late.
 pub(crate) const ALIGNED_COPY_SLACK: usize = 3 * 2 * PAGE;
 pub struct PendingMappedExpertCopy<'ctx> {
     bank: Option<Rc<MappedExpertBank<'ctx>>>,

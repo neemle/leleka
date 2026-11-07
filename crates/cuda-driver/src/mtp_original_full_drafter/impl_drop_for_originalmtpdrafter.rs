@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalMtpDrafter, impl OriginalMtpFullPolicy, impl OriginalMtpFullPolicy, impl OriginalMtpFullPolicy, impl OriginalMtpDrafter, impl OriginalMtpDrafter.
+//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalMtpDrafter, impl OriginalMtpFullPolicy, impl
+//! OriginalMtpFullPolicy, impl OriginalMtpFullPolicy, impl OriginalMtpDrafter, impl OriginalMtpDrafter.
 
 #[allow(unused_imports)]
 use super::*;

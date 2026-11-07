@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl crate_original_gpu_schedule_resources, impl OriginalGraphResources_for_OriginalMtpForwardProgram.
+//! Moved out of the parent module by STRA-338: impl crate_original_gpu_schedule_resources, impl
+//! OriginalGraphResources_for_OriginalMtpForwardProgram.
 
 #[allow(unused_imports)]
 use super::*;

@@ -93,7 +93,8 @@ pub mod mmq_original_prefill_misc;
 // Pure half of the Original native_flash_attn.cu (admission, geometry, step rule, FP64 specification).
 pub mod native_flash_attn;
 pub mod s_gemv_legacy;
-// Closed driver programs for native_flash_attn / s_gemv_legacy / device_poison: pins, entry signatures, argument slots (pure half).
+// Closed driver programs for native_flash_attn / s_gemv_legacy / device_poison: pins, entry signatures, argument slots
+// (pure half).
 pub mod closed_kernels;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub mod closed_kernels_gpu;
@@ -112,7 +113,8 @@ mod kar_decode_levels_gpu_smoke;
     target_pointer_width = "64"
 ))]
 mod original_prefill_schedule_crosscheck;
-// Model-free stress of DMA out of a read-only file mapping that is page-locked in place, under working-set trimming (Windows only).
+// Model-free stress of DMA out of a read-only file mapping that is page-locked in place, under working-set trimming
+// (Windows only).
 #[cfg(all(test, windows, feature = "cuda-driver", target_pointer_width = "64"))]
 #[path = "mapped_file_dma_stress_gpu.rs"]
 mod mapped_file_dma_stress_gpu;

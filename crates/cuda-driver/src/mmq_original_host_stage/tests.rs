@@ -17,8 +17,8 @@ fn scales_finite_matches_the_one_fp16_field_rule() {
     assert!(!scales_finite(8, &[0u8; 34]));
 }
 
-/// A stage over zeroed heap buffers and no CUDA: the helper protocol (claims, ring reuse, `finish`) is host code.
-fn manual_stage(ring: usize, buffer_bytes: usize, threads: usize) -> HostStage {
+/// `ring` zeroed page-aligned heap buffers: the allocations to free later and their addresses.
+fn zeroed_ring(ring: usize, buffer_bytes: usize) -> (Vec<(*mut u8, std::alloc::Layout)>, Vec<usize>) {
     let layout = std::alloc::Layout::from_size_align(buffer_bytes.next_multiple_of(4096), 4096).unwrap();
     let mut allocations = Vec::new();
     let mut buffers = Vec::new();
@@ -29,7 +29,11 @@ fn manual_stage(ring: usize, buffer_bytes: usize, threads: usize) -> HostStage {
         allocations.push((pointer, layout));
         buffers.push(pointer as usize);
     }
-    let shared = Arc::new(Shared {
+    (allocations, buffers)
+}
+/// The shared helper state over those buffers, no job published.
+fn manual_shared(buffers: Vec<usize>, buffer_bytes: usize) -> Arc<Shared> {
+    Arc::new(Shared {
         wake: Mutex::new(Wake { generation: 0, jobs: Arc::from(Vec::new()), quit: false }),
         cv: Condvar::new(),
         head: AtomicU64::new(0),
@@ -38,7 +42,12 @@ fn manual_stage(ring: usize, buffer_bytes: usize, threads: usize) -> HostStage {
         active: AtomicUsize::new(0),
         buffers: buffers.into_boxed_slice(),
         buffer_bytes,
-    });
+    })
+}
+/// A stage over zeroed heap buffers and no CUDA: the helper protocol (claims, ring reuse, `finish`) is host code.
+fn manual_stage(ring: usize, buffer_bytes: usize, threads: usize) -> HostStage {
+    let (allocations, buffers) = zeroed_ring(ring, buffer_bytes);
+    let shared = manual_shared(buffers, buffer_bytes);
     let handles = (0..threads)
         .map(|_| {
             let shared = Arc::clone(&shared);
@@ -116,11 +125,12 @@ fn finish_cancels_a_helper_that_waits_for_a_buffer_still_being_read() {
 
 /// `finish` must not return while a helper that claimed a job BEFORE it can still read the bank (the caller releases
 /// the bank right after). That is a store-buffering (Dekker) pair -- `finish`: store `head`, load `active`; helper:
-/// increment `active`, claim from `head` -- which needs SeqCst on all four accesses. The window is a few nanoseconds, so
-/// this is a statistical guard: the bank is poisoned (scale bytes 0xff) right after `finish`, and a straggler's late copy
-/// would show up as 0xff bytes in a ring buffer. HONEST LIMIT: with the four orderings reverted to AcqRel/Release/Acquire
-/// it did not fail in 80 runs x 4000 rounds on an i9-11900H, whereas deleting the `active` wait in `finish` failed 2 of 40 runs:
-/// it guards gross regressions, not the store-buffering window itself; that rests on the memory-model argument.
+/// increment `active`, claim from `head` -- which needs SeqCst on all four accesses. The window is a few nanoseconds,
+/// so this is a statistical guard: the bank is poisoned (scale bytes 0xff) right after `finish`, and a straggler's late
+/// copy would show up as 0xff bytes in a ring buffer. HONEST LIMIT: with the four orderings reverted to
+/// AcqRel/Release/Acquire it did not fail in 80 runs x 4000 rounds on an i9-11900H, whereas deleting the `active` wait
+/// in `finish` failed 2 of 40 runs: it guards gross regressions, not the store-buffering window itself; that rests on
+/// the memory-model argument.
 #[test]
 fn finish_leaves_no_helper_copying_from_a_released_bank() {
     const JOBS: usize = 8; // == ring: every claimed job copies at once (no waiting for a DMA)

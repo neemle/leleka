@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn asset, fn sizes, fn original_mmq_group_bank_bytes, impl OriginalGroupBank, impl Drop_for_OriginalGroupBank.
+//! Moved out of the parent module by STRA-338: fn asset, fn sizes, fn original_mmq_group_bank_bytes, impl
+//! OriginalGroupBank, impl Drop_for_OriginalGroupBank.
 
 #[allow(unused_imports)]
 use super::*;

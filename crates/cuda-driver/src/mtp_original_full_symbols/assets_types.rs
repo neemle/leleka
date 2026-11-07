@@ -389,8 +389,9 @@ pub(in super::super) const ASSETS: &[(&[u8], &[&CStr])] = &[
             c"chain_row_top_prob_kernel",
         ],
     ),
-    // 22: sm120_attn_daily.ptx (claude/decode-sm120-switches), loaded only for the opt-in `LELEKA_SM120_ATTN_DAILY_MTP=1` (`DAILY_ASSET`); checked against its pin
-    // (`original_verify::sm120::ATTN_DAILY`) before it is handed to the driver.
+    // 22: sm120_attn_daily.ptx (claude/decode-sm120-switches), loaded only for the opt-in
+    // `LELEKA_SM120_ATTN_DAILY_MTP=1` (`DAILY_ASSET`); checked against its pin (`original_verify::sm120::ATTN_DAILY`)
+    // before it is handed to the driver.
     (
         concat!(include_str!("../sm120_attn_daily.ptx"), " ").as_bytes(),
         &[c"leleka_qsa_decode_chunk_daily", c"leleka_qsa_decode_merge_v2"],

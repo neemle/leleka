@@ -185,12 +185,12 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         }
     }
 
-    /// End of a verifier's life (the serve stack assembles a NEW verifier bank per request). The cached round programs of the
-    /// direct mode captured the OLD bank's final-R span and keep its completed window alive, and the tail owner keeps the last
-    /// staged window: that blocks `OriginalVerifyBank::close` (the bank is still shared) and makes the next request's first
-    /// draft refuse (`stage_round`: the new bank's R is another address). Drain the draft stream, drop the cached programs and
-    /// the staged window and forget the direct mode, so the next request captures against its own bank. The ring, the scalar
-    /// prefix and the weights are untouched.
+    /// End of a verifier's life (the serve stack assembles a NEW verifier bank per request). The cached round programs
+    /// of the direct mode captured the OLD bank's final-R span and keep its completed window alive, and the tail owner
+    /// keeps the last staged window: that blocks `OriginalVerifyBank::close` (the bank is still shared) and makes the
+    /// next request's first draft refuse (`stage_round`: the new bank's R is another address). Drain the draft stream,
+    /// drop the cached programs and the staged window and forget the direct mode, so the next request captures against
+    /// its own bank. The ring, the scalar prefix and the weights are untouched.
     pub fn release_verifier_bindings(&mut self) -> Result<()> {
         self.validate_context(self.context)?;
         self.stream.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;
@@ -205,10 +205,11 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         }
         combine(cleared, source)
     }
-    /// The scalar (non-MMQ) draft K/V prefill of a short prompt, run on THIS drafter's own scalar owner. The ring of the shared
-    /// layout is paired with that owner's main arena (`validate_original_main`): a standalone `original_mtp_scalar_prefill`
-    /// owns another scratch bank and is refused with InvalidQwenShape. `Drafter::new` moved the owner's stream into the drafter,
-    /// so it is lent back for the call (the Original's `mtp.prefill` runs on the drafter's `cs_`).
+    /// The scalar (non-MMQ) draft K/V prefill of a short prompt, run on THIS drafter's own scalar owner. The ring of
+    /// the shared layout is paired with that owner's main arena (`validate_original_main`): a standalone
+    /// `original_mtp_scalar_prefill` owns another scratch bank and is refused with InvalidQwenShape. `Drafter::new`
+    /// moved the owner's stream into the drafter, so it is lent back for the call (the Original's `mtp.prefill` runs on
+    /// the drafter's `cs_`).
     #[allow(clippy::too_many_arguments)]
     pub fn record_scalar_prefill<'arena, 'loan>(
         &mut self,

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn asset, impl QueuedCommand, fn commands, impl Context, impl Context, impl Context ....
+//! Moved out of the parent module by STRA-338: fn asset, impl QueuedCommand, fn commands, impl Context, impl Context,
+//! impl Context ....
 
 #[allow(unused_imports)]
 use super::*;

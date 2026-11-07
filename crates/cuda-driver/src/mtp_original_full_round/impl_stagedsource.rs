@@ -1,4 +1,6 @@
-//! Moved out of the parent module by STRA-338: impl StagedSource, impl FullOwned, impl crate_original_gpu_schedule_resources, impl OriginalGraphResources_for_OriginalMtpDraftProgram, impl OriginalMtpFullForward, fn mapped_i32 ....
+//! Moved out of the parent module by STRA-338: impl StagedSource, impl FullOwned, impl
+//! crate_original_gpu_schedule_resources, impl OriginalGraphResources_for_OriginalMtpDraftProgram, impl
+//! OriginalMtpFullForward, fn mapped_i32 ....
 
 #[allow(unused_imports)]
 use super::*;

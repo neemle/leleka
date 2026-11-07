@@ -299,12 +299,13 @@ fn time_experts(program: &KarDecodeLevels<'_>, fixture: &ExpertFixture, input: &
     began.elapsed().as_secs_f64() * 1e6 / f64::from(n)
 }
 
-/// Cost probe (docs/design/memory-single-copy-and-elastic-state.md, candidate B): the time of one routed-expert MLP of the real
-/// shape (hidden 2560, ff 640, three matrices of 1,638,400 elements) through the existing KAR level-decode program: decode to F32
-/// scratch, multiply, SwiGLU, down, copy the result to the host. It includes the host-to-device copy of the packets of each call
-/// and one synchronisation, so it is an upper bound of the on-device cost and a lower bound of what the Original serve path
-/// would need (no 1 token window of the verify batch, no expert cache). Synthetic bit patterns: decode cost does not depend on
-/// the values. Prints one line per level: `KAR_PROBE level=L us_per_expert=.. packet_bytes=.. f32_scratch_bytes=..`.
+/// Cost probe (docs/design/memory-single-copy-and-elastic-state.md, candidate B): the time of one routed-expert MLP of
+/// the real shape (hidden 2560, ff 640, three matrices of 1,638,400 elements) through the existing KAR level-decode
+/// program: decode to F32 scratch, multiply, SwiGLU, down, copy the result to the host. It includes the host-to-device
+/// copy of the packets of each call and one synchronisation, so it is an upper bound of the on-device cost and a lower
+/// bound of what the Original serve path would need (no 1 token window of the verify batch, no expert cache). Synthetic
+/// bit patterns: decode cost does not depend on the values. Prints one line per level: `KAR_PROBE level=L
+/// us_per_expert=.. packet_bytes=.. f32_scratch_bytes=..`.
 #[test]
 #[ignore = "GPU timing probe, run by hand on the 5090 under the GPU lock"]
 fn kar_levels_expert_cost_probe() {

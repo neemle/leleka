@@ -30,10 +30,11 @@ impl<'ctx> MappedExpertBank<'ctx> {
         let end = span.offset().checked_add(span.bytes().len()).ok_or(Error::InvalidSize)?;
         bank.member.bytes().get(span.offset()..end).ok_or(Error::InvalidSize)
     }
-    /// The 4 KiB-aligned superset of `cache_source(span)` inside the same registered tensor and the offset of the span in it
-    /// (claude/ledger): the DMA engine reads host memory ~15 % faster from page-aligned runs (the expert pieces start at
-    /// `expert * piece_bytes`, i.e. at arbitrary offsets; job 907/9051 and the CUPTI ledger: 36-40 GB/s unaligned, 47-50 aligned).
-    /// The superset is clamped to the tensor (a registered range), so it never reads outside the bank.
+    /// The 4 KiB-aligned superset of `cache_source(span)` inside the same registered tensor and the offset of the span
+    /// in it (claude/ledger): the DMA engine reads host memory ~15 % faster from page-aligned runs (the expert pieces
+    /// start at `expert * piece_bytes`, i.e. at arbitrary offsets; job 907/9051 and the CUPTI ledger: 36-40 GB/s
+    /// unaligned, 47-50 aligned). The superset is clamped to the tensor (a registered range), so it never reads outside
+    /// the bank.
     pub(crate) fn cache_source_aligned(&self, span: &ResidentExpertBankSpan) -> Result<(&[u8], usize)> {
         let exact = self.cache_source(span)?;
         let layer = match span.role() {
@@ -93,8 +94,9 @@ impl<'ctx> MappedExpertBank<'ctx> {
         }
         Ok(pieces)
     }
-    /// `expert_pieces` as 4 KiB-aligned supersets clamped to the member: (address, length, lead) where `lead` is the offset of the
-    /// exact piece inside the superset (claude/ledger; the stream issuer copies the superset and reads the piece at `lead`).
+    /// `expert_pieces` as 4 KiB-aligned supersets clamped to the member: (address, length, lead) where `lead` is the
+    /// offset of the exact piece inside the superset (claude/ledger; the stream issuer copies the superset and reads
+    /// the piece at `lead`).
     pub(crate) fn expert_pieces_aligned(&self, layer: u8, expert: u32) -> Result<[(usize, usize, usize); 3]> {
         let exact = self.expert_pieces(layer, expert)?;
         let mut out = [(0usize, 0usize, 0usize); 3];
@@ -144,7 +146,8 @@ impl<'ctx> MappedExpertBank<'ctx> {
         }
         Ok(())
     }
-    /// The (address, length) spans of the experts that fit `budget_bytes`, hottest first, and how many experts they are.
+    /// The (address, length) spans of the experts that fit `budget_bytes`, hottest first, and how many experts they
+    /// are.
     fn resident_spans(&self, ranked: &[(u8, u32)], budget_bytes: u64) -> Result<(Vec<(usize, usize)>, usize)> {
         let mut ranges: Vec<(usize, usize)> = Vec::new();
         let mut used = 0u64;

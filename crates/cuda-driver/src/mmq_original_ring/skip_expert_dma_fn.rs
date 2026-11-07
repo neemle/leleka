@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn skip_expert_dma, fn prefetch_point, impl ChunkStream, impl RingArena_for_crate, fn serialize_ring, impl Context.
+//! Moved out of the parent module by STRA-338: fn skip_expert_dma, fn prefetch_point, impl ChunkStream, impl
+//! RingArena_for_crate, fn serialize_ring, impl Context.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_MmqWorkspace, impl MmqChunkActivation, impl MmqGroupActivation, impl MmqHidden, impl FiniteMmqOutput.
+//! Moved out of the parent module by STRA-338: impl Drop_for_MmqWorkspace, impl MmqChunkActivation, impl
+//! MmqGroupActivation, impl MmqHidden, impl FiniteMmqOutput.
 
 #[allow(unused_imports)]
 use super::*;

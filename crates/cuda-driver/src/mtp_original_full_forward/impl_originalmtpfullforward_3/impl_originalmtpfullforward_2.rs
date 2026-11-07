@@ -141,7 +141,8 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         Ok((scratch, sh))
     }
 
-    /// The tail scratch overlaps a weight or scalar buffer only when that buffer is the genuinely shared scalar scratch.
+    /// The tail scratch overlaps a weight or scalar buffer only when that buffer is the genuinely shared scalar
+    /// scratch.
     fn program_reject_scratch_overlap(
         &self,
         scalar: &OriginalMtpScalarPrefill<'ctx>,

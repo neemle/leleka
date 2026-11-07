@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_MappedExpertBank, impl PendingMappedExpertCopy, impl Drop_for_PendingMappedExpertCopy, impl Context, impl MappedExpertCopyScratch, impl MappedExpertCopyCompletion ....
+//! Moved out of the parent module by STRA-338: impl Drop_for_MappedExpertBank, impl PendingMappedExpertCopy, impl
+//! Drop_for_PendingMappedExpertCopy, impl Context, impl MappedExpertCopyScratch, impl MappedExpertCopyCompletion ....
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ProjectionKind, fn q4_k_native_indices_fit, fn projection_shape, fn projection_ranges, fn q5_k_shape.
+//! Moved out of the parent module by STRA-338: impl ProjectionKind, fn q4_k_native_indices_fit, fn projection_shape, fn
+//! projection_ranges, fn q5_k_shape.
 
 #[allow(unused_imports)]
 use super::*;

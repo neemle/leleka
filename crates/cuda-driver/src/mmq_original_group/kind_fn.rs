@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn kind, fn shared, fn format_index, fn layout, impl Context, impl GroupArena_for_crate.
+//! Moved out of the parent module by STRA-338: fn kind, fn shared, fn format_index, fn layout, impl Context, impl
+//! GroupArena_for_crate.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn upload, fn read, fn gu_weights, fn down_weights, fn input, fn numeric.
+//! Moved out of the parent module by STRA-338: fn upload, fn read, fn gu_weights, fn down_weights, fn input, fn
+//! numeric.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,8 +1,9 @@
 //! Start-up report of the CUDA devices and of the kernel set each one runs (operator log only, no behaviour).
 //!
-//! Every PTX asset of this crate is sealed for sm_120. A device of compute capability 12.x loads those images as they are; a device of
-//! 8.6 <= cc < 12.0 loads the pinned sm_86 companions when the build has the `sm86` feature (`arch_ptx`); anything else cannot load them.
-//! The report goes through the driver API directly (no context needed), so it lists every device of the machine, not only the one in use.
+//! Every PTX asset of this crate is sealed for sm_120. A device of compute capability 12.x loads those images as they
+//! are; a device of 8.6 <= cc < 12.0 loads the pinned sm_86 companions when the build has the `sm86` feature
+//! (`arch_ptx`); anything else cannot load them. The report goes through the driver API directly (no context needed),
+//! so it lists every device of the machine, not only the one in use.
 #![allow(unsafe_code)]
 
 /// One line per CUDA device, preceded by one line with the driver version. Empty when the driver cannot be loaded.
@@ -10,7 +11,8 @@ pub fn gpu_kernel_report() -> Vec<String> {
     imp::report()
 }
 
-/// The kernel set a device of compute capability (`major`, `minor`) runs, and the MMQ launch policy that follows from it.
+/// The kernel set a device of compute capability (`major`, `minor`) runs, and the MMQ launch policy that follows from
+/// it.
 fn kernel_set(major: i32, minor: i32, sm86_build: bool) -> (&'static str, &'static str) {
     if major >= 12 {
         ("sealed sm_120 PTX, native", "stream-K grid")

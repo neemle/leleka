@@ -126,6 +126,140 @@ mod triplet_upload_installed {
         result
     }
 
+    /// What the proof counted and whether any byte or refusal differed.
+    #[derive(Default)]
+    struct Tally {
+        mismatch: bool,
+        compared: usize,
+        guards: usize,
+    }
+    /// One triplet of formats with the raw sources it is uploaded from.
+    struct Case<'a, 'c> {
+        context: &'a Context<'c>,
+        formats: [MmqFormat; 3],
+        raw: [&'a [u8]; 3],
+    }
+
+    /// The original independently completed producer runs FIRST: three single uploads, read back and closed.
+    fn original_references(case: &Case<'_, '_>) -> Result<[Vec<u8>; 3]> {
+        let mut original = Vec::new();
+        original.try_reserve_exact(3).map_err(|_| Error::HostAllocation)?;
+        for (format, source) in case.formats.into_iter().zip(case.raw) {
+            original.push(case.context.mmq_weights(format, source)?);
+        }
+        let references = [read(&original[0])?, read(&original[1])?, read(&original[2])?];
+        let mut original_cleanup = Ok(());
+        for owner in original.into_iter().rev() {
+            let closed = owner.close();
+            if original_cleanup.is_ok() {
+                original_cleanup = closed;
+            }
+        }
+        original_cleanup?;
+        Ok(references)
+    }
+    /// The candidate owners hold the references and the sources, with exact zero padding.
+    fn compare_candidate(
+        candidate: &[MmqWeights<'_>; 3],
+        sources: &[Vec<u8>; 3],
+        references: &[Vec<u8>; 3],
+        tally: &mut Tally,
+    ) -> Result<()> {
+        for (index, owner) in candidate.iter().enumerate() {
+            let actual = read(owner)?;
+            tally.mismatch |= actual != references[index];
+            tally.compared += actual.len();
+            // Independent extent expectation includes actual Down padding.
+            tally.mismatch |= actual[..sources[index].len()] != sources[index];
+            tally.mismatch |= actual[sources[index].len()..].iter().any(|b| *b != 0);
+        }
+        Ok(())
+    }
+    /// The one-call triplet upload, compared with the references, then closed.
+    fn check_candidate(
+        case: &Case<'_, '_>,
+        sources: &[Vec<u8>; 3],
+        references: &[Vec<u8>; 3],
+        tally: &mut Tally,
+    ) -> Result<()> {
+        let candidate = case.context.mmq_weight_triplet(case.formats, case.raw)?;
+        let comparison = compare_candidate(&candidate, sources, references, tally);
+        let cleanup = close_all(candidate);
+        combine(comparison, cleanup)
+    }
+    /// A late non-finite scale, a truncated source and swapped formats refuse without leaking.
+    fn check_refusals(case: &Case<'_, '_>, tally: &mut Tally) -> Result<()> {
+        let (context, formats, raw) = (case.context, case.formats, case.raw);
+        let baseline = context.allocated_bytes();
+        let mut late = raw[2].to_vec();
+        let block = formats[2].layout(1)?.block_bytes;
+        let last = late.len() - block;
+        late[last..last + 2].copy_from_slice(&0x7c00u16.to_le_bytes());
+        tally.mismatch |=
+            !matches!(context.mmq_weight_triplet(formats, [raw[0], raw[1], &late]), Err(Error::InvalidQ8Activation));
+        tally.mismatch |= context.allocated_bytes() != baseline;
+        tally.guards += 1;
+        tally.mismatch |= !matches!(
+            context.mmq_weight_triplet(formats, [raw[0], raw[1], &raw[2][..raw[2].len() - 1]]),
+            Err(Error::InvalidProjectionShape)
+        );
+        tally.mismatch |= context.allocated_bytes() != baseline;
+        tally.guards += 1;
+        tally.mismatch |= !matches!(
+            context.mmq_weight_triplet([formats[2], formats[1], formats[2]], raw),
+            Err(Error::InvalidProjectionShape)
+        );
+        tally.mismatch |= context.allocated_bytes() != baseline;
+        tally.guards += 1;
+        Ok(())
+    }
+    /// A context one byte short of the charged size refuses with the budget error and holds nothing.
+    fn check_budget(device: &Device<'_>, case: &Case<'_, '_>, tally: &mut Tally) -> Result<()> {
+        let charged: usize = case
+            .formats
+            .into_iter()
+            .map(|f| f.layout(1).map(|l| l.weight))
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .sum();
+        let small = device.create_context(charged - 1)?;
+        tally.mismatch |= !matches!(small.mmq_weight_triplet(case.formats, case.raw), Err(Error::BudgetExceeded));
+        let small_allocated = small.allocated_bytes();
+        small.close()?;
+        tally.mismatch |= small_allocated != 0;
+        tally.guards += 1;
+        Ok(())
+    }
+    /// One format triplet: upload against the original producer, then every refusal, then a valid upload.
+    fn check_pair(
+        (device, context): (&Device<'_>, &Context<'_>),
+        (formats, signed_zero): ([MmqFormat; 3], bool),
+        tally: &mut Tally,
+    ) -> Result<()> {
+        let sources = [
+            packed(formats[0], signed_zero, 0)?,
+            packed(formats[1], signed_zero, 83)?,
+            packed(formats[2], signed_zero, 167)?,
+        ];
+        let raw = [sources[0].as_slice(), sources[1].as_slice(), sources[2].as_slice()];
+        let case = Case { context, formats, raw };
+        let references = original_references(&case)?;
+        check_candidate(&case, &sources, &references, tally)?;
+        check_refusals(&case, tally)?;
+        check_budget(device, &case, tally)?;
+        // All prior source refusals must allow a genuine valid upload.
+        close_all(context.mmq_weight_triplet(formats, raw)?)
+    }
+    fn check_pairs(device: &Device<'_>, context: &Context<'_>, tally: &mut Tally) -> Result<()> {
+        for pair in [
+            ([MmqFormat::Iq3XxsGateUp, MmqFormat::Iq3XxsGateUp, MmqFormat::Iq4NlDown], false),
+            ([MmqFormat::Iq2SGateUp, MmqFormat::Iq2SGateUp, MmqFormat::Q2Down], true),
+        ] {
+            check_pair((device, context), pair, tally)?;
+        }
+        Ok(())
+    }
+
     #[test]
     #[ignore = "Root-only closed triplet upload transport proof"]
     fn original_three_uploads_first_triplet_exact_padding_refusals_cleanup() {
@@ -133,94 +267,14 @@ mod triplet_upload_installed {
         let driver = Driver::load().expect("installed driver");
         let device = driver.device(0).expect("device0");
         let context = device.create_context(16 * 1024 * 1024).expect("bounded context");
-        let mut mismatch = false;
-        let operation: Result<(usize, usize)> = (|| {
-            let mut compared = 0;
-            let mut guards = 0;
-            for (formats, signed_zero) in [
-                ([MmqFormat::Iq3XxsGateUp, MmqFormat::Iq3XxsGateUp, MmqFormat::Iq4NlDown], false),
-                ([MmqFormat::Iq2SGateUp, MmqFormat::Iq2SGateUp, MmqFormat::Q2Down], true),
-            ] {
-                let sources = [
-                    packed(formats[0], signed_zero, 0)?,
-                    packed(formats[1], signed_zero, 83)?,
-                    packed(formats[2], signed_zero, 167)?,
-                ];
-                let raw = [sources[0].as_slice(), sources[1].as_slice(), sources[2].as_slice()];
-                // The original independently completed producer runs FIRST.
-                let mut original = Vec::new();
-                original.try_reserve_exact(3).map_err(|_| Error::HostAllocation)?;
-                for (format, source) in formats.into_iter().zip(raw) {
-                    original.push(context.mmq_weights(format, source)?);
-                }
-                let references = [read(&original[0])?, read(&original[1])?, read(&original[2])?];
-                let mut original_cleanup = Ok(());
-                for owner in original.into_iter().rev() {
-                    let closed = owner.close();
-                    if original_cleanup.is_ok() {
-                        original_cleanup = closed;
-                    }
-                }
-                original_cleanup?;
-                let candidate = context.mmq_weight_triplet(formats, raw)?;
-                let comparison: Result<()> = (|| {
-                    for (index, owner) in candidate.iter().enumerate() {
-                        let actual = read(owner)?;
-                        mismatch |= actual != references[index];
-                        compared += actual.len();
-                        // Independent extent expectation includes actual Down padding.
-                        mismatch |= actual[..sources[index].len()] != sources[index];
-                        mismatch |= actual[sources[index].len()..].iter().any(|b| *b != 0);
-                    }
-                    Ok(())
-                })();
-                let cleanup = close_all(candidate);
-                combine(comparison, cleanup)?;
-                let baseline = context.allocated_bytes();
-                let mut late = sources[2].clone();
-                let block = formats[2].layout(1)?.block_bytes;
-                let last = late.len() - block;
-                late[last..last + 2].copy_from_slice(&0x7c00u16.to_le_bytes());
-                mismatch |= !matches!(
-                    context.mmq_weight_triplet(formats, [raw[0], raw[1], &late]),
-                    Err(Error::InvalidQ8Activation)
-                );
-                mismatch |= context.allocated_bytes() != baseline;
-                guards += 1;
-                mismatch |= !matches!(
-                    context.mmq_weight_triplet(formats, [raw[0], raw[1], &raw[2][..raw[2].len() - 1]]),
-                    Err(Error::InvalidProjectionShape)
-                );
-                mismatch |= context.allocated_bytes() != baseline;
-                guards += 1;
-                mismatch |= !matches!(
-                    context.mmq_weight_triplet([formats[2], formats[1], formats[2]], raw),
-                    Err(Error::InvalidProjectionShape)
-                );
-                mismatch |= context.allocated_bytes() != baseline;
-                guards += 1;
-                let charged: usize = formats
-                    .into_iter()
-                    .map(|f| f.layout(1).map(|l| l.weight))
-                    .collect::<Result<Vec<_>>>()?
-                    .into_iter()
-                    .sum();
-                let small = device.create_context(charged - 1)?;
-                mismatch |= !matches!(small.mmq_weight_triplet(formats, raw), Err(Error::BudgetExceeded));
-                let small_allocated = small.allocated_bytes();
-                small.close()?;
-                mismatch |= small_allocated != 0;
-                guards += 1;
-                // All prior source refusals must allow a genuine valid upload.
-                close_all(context.mmq_weight_triplet(formats, raw)?)?;
-            }
-            Ok((compared, guards))
-        })();
+        let mut tally = Tally::default();
+        let operation = check_pairs(&device, &context, &mut tally);
         let allocated = context.allocated_bytes();
         let closed = context.close();
-        let (compared, guards) = combine(operation, closed).expect("closed transport proof");
+        combine(operation, closed).expect("closed transport proof");
+        let (compared, guards) = (tally.compared, tally.guards);
         assert_eq!(allocated, 0);
-        assert!(!mismatch, "padded bytes/refusal admission differ");
+        assert!(!tally.mismatch, "padded bytes/refusal admission differ");
         assert_eq!(guards, 8);
         assert_eq!(compared, 3_686_724);
         println!("MMQ_TRIPLET compared_bytes={compared} guards={guards} allocated={allocated} exact=true");

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn asset, fn original_formats_asset, fn bytes, fn finite_f32, impl Context.
+//! Moved out of the parent module by STRA-338: fn asset, fn original_formats_asset, fn bytes, fn finite_f32, impl
+//! Context.
 
 #[allow(unused_imports)]
 use super::*;

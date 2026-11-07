@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpForwardProgram, impl OriginalMtpForwardProgram, impl OriginalMtpForwardProgram.
+//! Moved out of the parent module by STRA-338: impl OriginalMtpForwardProgram, impl OriginalMtpForwardProgram, impl
+//! OriginalMtpForwardProgram.
 
 #[allow(unused_imports)]
 use super::*;

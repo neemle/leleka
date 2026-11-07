@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl DeviceBuffer, impl Drop_for_DeviceBuffer, fn chain_selects_mtp, fn chain_selects_mtp, fn set_chain_down_override.
+//! Moved out of the parent module by STRA-338: impl DeviceBuffer, impl Drop_for_DeviceBuffer, fn chain_selects_mtp, fn
+//! chain_selects_mtp, fn set_chain_down_override.
 
 #[allow(unused_imports)]
 use super::*;
@@ -155,8 +156,9 @@ impl Drop for DeviceBuffer<'_> {
     }
 }
 
-/// `LELEKA_CHAIN` selects the chain-kernel group `mtp` (claude/chain-kernels): the draft step reads the hyper-connections with the
-/// staged variant the Original runs on this card (bit-identical to the plain one) and uses the load-hoisted attention kernels.
+/// `LELEKA_CHAIN` selects the chain-kernel group `mtp` (claude/chain-kernels): the draft step reads the
+/// hyper-connections with the staged variant the Original runs on this card (bit-identical to the plain one) and uses
+/// the load-hoisted attention kernels.
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub fn chain_selects_mtp() -> bool {
     original_verify::chain::flags().mtp

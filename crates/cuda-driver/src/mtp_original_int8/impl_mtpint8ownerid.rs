@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpInt8OwnerId, fn snapshot_memo, impl Pages, impl MtpInt8Snapshot, impl MtpOriginalMixed, impl MtpOriginalQuery ....
+//! Moved out of the parent module by STRA-338: impl MtpInt8OwnerId, fn snapshot_memo, impl Pages, impl MtpInt8Snapshot,
+//! impl MtpOriginalMixed, impl MtpOriginalQuery ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -8,7 +9,8 @@ impl MtpInt8OwnerId {
         Rc::ptr_eq(&self.0, &other.0)
     }
 }
-/// `LELEKA_MTP_SNAPSHOT_MEMO=off`: scan every page of a snapshot on each `validate_snapshot` (the earlier behaviour; the A/B control).
+/// `LELEKA_MTP_SNAPSHOT_MEMO=off`: scan every page of a snapshot on each `validate_snapshot` (the earlier behaviour;
+/// the A/B control).
 pub(super) fn snapshot_memo() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| !std::env::var("LELEKA_MTP_SNAPSHOT_MEMO").is_ok_and(|v| v == "off" || v == "0"))
@@ -22,7 +24,8 @@ impl Pages {
         let chunks = pages.chunks(PAGES_PER_CHUNK).map(|c| Rc::new(c.to_vec())).collect();
         Self { chunks: Rc::new(chunks), len }
     }
-    /// The first `keep` pages of `self` (`keep <= len`), then `tail`. Whole chunks inside `keep` are shared, not copied.
+    /// The first `keep` pages of `self` (`keep <= len`), then `tail`. Whole chunks inside `keep` are shared, not
+    /// copied.
     pub(super) fn with_tail(&self, keep: usize, tail: Vec<Rc<Page>>) -> Self {
         let keep = keep.min(self.len);
         let whole = keep / PAGES_PER_CHUNK;
