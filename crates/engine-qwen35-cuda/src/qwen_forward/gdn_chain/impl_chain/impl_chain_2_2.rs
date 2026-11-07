@@ -4,6 +4,15 @@
 use super::*;
 use leleka_cuda_driver::{GdnRowCompletion, GdnRowPrefix};
 
+fn check_distinct_slots(slots: &[usize; 4]) -> Result<()> {
+    for (index, slot) in slots.iter().enumerate() {
+        if slots[..index].contains(slot) {
+            return Err(Error::IdentityMismatch);
+        }
+    }
+    Ok(())
+}
+
 // The eight chain slots one queued row writes.
 struct RowSlots {
     raw: DeviceOperand,
@@ -179,25 +188,28 @@ impl<'ctx> Chain<'ctx> {
         self.release_in_scope(&slots)?;
         Ok(RecurrenceBorrow { row: row.readout_key(), scope: Rc::clone(&self.epoch), chain: self, products })
     }
+    fn validate_scalar_txn(
+        &self,
+        prior: &super::super::super::GdnPrior,
+        txn: &super::super::super::QwenStepTxn<'_, '_>,
+    ) -> Result<()> {
+        txn.validate_binding(&self.binding)?;
+        txn.validate_input(self.identity.token(), self.identity.position())?;
+        txn.validate_gdn_prior(prior, self.identity.layer())?;
+        self.validate(txn.cuda_context()?, &self.binding, self.identity)
+    }
     pub(in super::super::super) fn borrow_scalar_recurrence<'chain>(
         &'chain mut self,
         prior: &super::super::super::GdnPrior,
         txn: &super::super::super::QwenStepTxn<'_, '_>,
         products: [&'chain Product; 4],
     ) -> Result<ScalarRecurrenceBorrow<'chain, 'ctx>> {
-        txn.validate_binding(&self.binding)?;
-        txn.validate_input(self.identity.token(), self.identity.position())?;
-        txn.validate_gdn_prior(prior, self.identity.layer())?;
-        self.validate(txn.cuda_context()?, &self.binding, self.identity)?;
+        self.validate_scalar_txn(prior, txn)?;
         for (product, role) in products.into_iter().zip([Role::Qk, Role::H, Role::Gate, Role::Beta]) {
             self.buffer(product, role)?;
         }
         let slots = products.map(|product| product.slot);
-        for (index, slot) in slots.iter().enumerate() {
-            if slots[..index].contains(slot) {
-                return Err(Error::IdentityMismatch);
-            }
-        }
+        check_distinct_slots(&slots)?;
         // All witnesses and current producer identities precede any cleanup.
         self.release_in_scope(&slots)?;
         Ok(ScalarRecurrenceBorrow { prior: prior.clone(), scope: Rc::clone(&self.epoch), chain: self, products })

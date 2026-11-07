@@ -7,8 +7,10 @@ const MODEL_SOURCE_CAP: u64 = 52 * 1024 * 1024 * 1024;
 const POOL_BYTES: u64 = 160 * 1024 * 1024;
 const FUTURE_HEADROOM: u64 = 8 * 1024 * 1024 * 1024;
 
-pub(super) fn admit_pool(binding: &ModelBinding, metadata: usize) -> Result<()> {
-    let report = binding.resident_expert_source_report().map_err(binding_error)?.ok_or(Error::IdentityMismatch)?;
+fn check_pool_report(
+    report: &leleka_model_format::qwen4exp::ResidentExpertSourceReport,
+    metadata: usize,
+) -> Result<()> {
     if report.bank_count != 144
         || report.source_cap_bytes != MODEL_SOURCE_CAP
         || report.future_headroom_bytes != FUTURE_HEADROOM
@@ -17,12 +19,16 @@ pub(super) fn admit_pool(binding: &ModelBinding, metadata: usize) -> Result<()> 
     {
         return Err(Error::IdentityMismatch);
     }
-    let metadata = u64::try_from(metadata).map_err(|_| Error::Overflow)?;
-    let charged =
-        report.charged_bytes.checked_add(metadata).and_then(|n| n.checked_add(POOL_BYTES)).ok_or(Error::Overflow)?;
+    Ok(())
+}
+fn check_pool_charge(charged_bytes: u64, metadata: u64) -> Result<()> {
+    let charged = charged_bytes.checked_add(metadata).and_then(|n| n.checked_add(POOL_BYTES)).ok_or(Error::Overflow)?;
     if charged > MODEL_SOURCE_CAP {
         return Err(Error::InputAllocation);
     }
+    Ok(())
+}
+fn check_pool_headroom(metadata: u64) -> Result<()> {
     // Existing bank/KAR/Dense owners are already reflected in MemAvailable.
     // Charge only not-yet-constructed pool/metadata and genuine future safety.
     // This is a fail-closed snapshot, not a reservation against other processes.
@@ -32,6 +38,13 @@ pub(super) fn admit_pool(binding: &ModelBinding, metadata: usize) -> Result<()> 
         return Err(Error::InputAllocation);
     }
     Ok(())
+}
+pub(super) fn admit_pool(binding: &ModelBinding, metadata: usize) -> Result<()> {
+    let report = binding.resident_expert_source_report().map_err(binding_error)?.ok_or(Error::IdentityMismatch)?;
+    check_pool_report(&report, metadata)?;
+    let metadata = u64::try_from(metadata).map_err(|_| Error::Overflow)?;
+    check_pool_charge(report.charged_bytes, metadata)?;
+    check_pool_headroom(metadata)
 }
 fn read_meminfo() -> Result<String> {
     #[cfg(not(target_os = "windows"))]

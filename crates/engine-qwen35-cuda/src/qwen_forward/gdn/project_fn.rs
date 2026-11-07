@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: fn project, fn dispatch_projection, fn project_retained, fn convolve, fn normalize_qk.
 
+use super::gates_fn::{release_with_owned, upload_unless_resident};
 #[allow(unused_imports)]
 use super::*;
 
@@ -14,20 +15,26 @@ pub(super) fn project(
 ) -> Result<Box<[f32]>> {
     let (c, _) = weights.shape(role);
     validate_values(activation, c)?;
+    let operands = ProjectionOperands { binding, weights, role, activation, cache };
     if let Some(source) = source {
-        return project_leased(context, binding, weights, role, activation, cache, source);
+        return project_leased(context, &operands, source);
     }
-    project_uploaded(context, binding, weights, role, activation, cache)
+    project_uploaded(context, &operands)
+}
+/// What one GDN projection reads besides the context and the optional input lease.
+struct ProjectionOperands<'a, 'c> {
+    binding: &'a ModelBinding,
+    weights: &'a GdnWeights,
+    role: GdnMatrixRole,
+    activation: &'a [f32],
+    cache: Option<&'a DenseWeightCache<'c>>,
 }
 fn project_leased(
     context: &Context<'_>,
-    binding: &ModelBinding,
-    weights: &GdnWeights,
-    role: GdnMatrixRole,
-    activation: &[f32],
-    cache: Option<&DenseWeightCache<'_>>,
+    operands: &ProjectionOperands<'_, '_>,
     source: &GdnInputLease<'_, '_, '_>,
 ) -> Result<Box<[f32]>> {
+    let ProjectionOperands { binding, weights, role, activation, cache } = *operands;
     let (c, r) = weights.shape(role);
     source.buffer(&binding.identity(), context, weights.layer(), role, activation)?;
     let cache = cache.ok_or(Error::IdentityMismatch)?;
@@ -38,14 +45,8 @@ fn project_leased(
     let (matrix, kind) = cache.gdn_matrix(entry, role)?;
     project_retained(context, matrix, kind, c, r, source)
 }
-fn project_uploaded(
-    context: &Context<'_>,
-    binding: &ModelBinding,
-    weights: &GdnWeights,
-    role: GdnMatrixRole,
-    activation: &[f32],
-    cache: Option<&DenseWeightCache<'_>>,
-) -> Result<Box<[f32]>> {
+fn project_uploaded(context: &Context<'_>, operands: &ProjectionOperands<'_, '_>) -> Result<Box<[f32]>> {
+    let ProjectionOperands { binding, weights, role, activation, cache } = *operands;
     let (c, r) = weights.shape(role);
     let a = upload(context, activation)?;
     let mut owned = None;
@@ -53,16 +54,24 @@ fn project_uploaded(
         let entry = cache.gdn(binding, weights.layer())?;
         cache.gdn_matrix(entry, role)?
     } else {
-        let block = binding.gdn_matrix_block(weights, role, 0, r).map_err(binding_error)?;
-        let mut buffer = context.allocate(block.bytes().len()).map_err(driver_error)?;
-        buffer.copy_from(block.bytes()).map_err(driver_error)?;
-        let kind = block.kind();
+        let (buffer, kind) = upload_matrix_block(context, binding, weights, (role, r))?;
         owned = Some(buffer);
         (owned.as_ref().ok_or(Error::IdentityMismatch)?, kind)
     };
     let mut output = allocate(context, r)?;
     dispatch_projection(context, matrix, &a, &mut output, kind, c, r).map_err(driver_error)?;
     release_projection(output, owned, a, r)
+}
+fn upload_matrix_block<'a>(
+    context: &'a Context<'_>,
+    binding: &ModelBinding,
+    weights: &GdnWeights,
+    (role, rows): (GdnMatrixRole, usize),
+) -> Result<(DeviceBuffer<'a>, GdnMatrixKind)> {
+    let block = binding.gdn_matrix_block(weights, role, 0, rows).map_err(binding_error)?;
+    let mut buffer = context.allocate(block.bytes().len()).map_err(driver_error)?;
+    buffer.copy_from(block.bytes()).map_err(driver_error)?;
+    Ok((buffer, block.kind()))
 }
 fn release_projection(
     output: DeviceBuffer<'_>,
@@ -159,25 +168,43 @@ pub(super) fn convolve(
     weights: &[f32],
     resident: Option<&DeviceBuffer<'_>>,
 ) -> Result<CandidatePair> {
+    let (hist, x) = upload_convolution_inputs(context, history, input, weights)?;
+    let owned = upload_unless_resident(context, resident, weights)?;
+    let w = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
+    let [mut next, mut raw, mut h] = allocate_convolution_outputs(context)?;
+    context.gdn_conv_silu_f32(&hist, &x, w, &mut next, &mut raw, &mut h).map_err(driver_error)?;
+    let values = download_convolution(&next, &raw, &h)?;
+    release_with_owned([hist, x, next, raw, h], owned)?;
+    Ok(values)
+}
+fn upload_convolution_inputs<'a>(
+    context: &'a Context<'_>,
+    history: &[f32],
+    input: &[f32],
+    weights: &[f32],
+) -> Result<(DeviceBuffer<'a>, DeviceBuffer<'a>)> {
     validate_values(history, HISTORY_ELEMENTS)?;
     validate_values(input, CHANNELS)?;
     validate_values(weights, 4 * CHANNELS)?;
     let hist = upload(context, history)?;
     let x = upload(context, input)?;
-    let owned = if resident.is_none() { Some(upload(context, weights)?) } else { None };
-    let w = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
-    let mut next = allocate(context, HISTORY_ELEMENTS)?;
-    let mut raw = allocate(context, CHANNELS)?;
-    let mut h = allocate(context, CHANNELS)?;
-    context.gdn_conv_silu_f32(&hist, &x, w, &mut next, &mut raw, &mut h).map_err(driver_error)?;
+    Ok((hist, x))
+}
+fn allocate_convolution_outputs<'a>(context: &'a Context<'_>) -> Result<[DeviceBuffer<'a>; 3]> {
+    let next = allocate(context, HISTORY_ELEMENTS)?;
+    let raw = allocate(context, CHANNELS)?;
+    let h = allocate(context, CHANNELS)?;
+    Ok([next, raw, h])
+}
+fn download_convolution(
+    next: &DeviceBuffer<'_>,
+    raw: &DeviceBuffer<'_>,
+    h: &DeviceBuffer<'_>,
+) -> Result<CandidatePair> {
     // Validate raw too: a later SiLU must never mask a failed convolution.
-    let _raw = download(&raw, CHANNELS)?;
-    let next_values = download(&next, HISTORY_ELEMENTS)?;
-    let h_values = download(&h, CHANNELS)?;
-    release([hist, x, next, raw, h])?;
-    if let Some(w) = owned {
-        w.release().map_err(driver_error)?;
-    }
+    let _raw = download(raw, CHANNELS)?;
+    let next_values = download(next, HISTORY_ELEMENTS)?;
+    let h_values = download(h, CHANNELS)?;
     Ok((next_values, h_values))
 }
 pub(super) fn normalize_qk(context: &Context<'_>, h: &[f32], epsilon: f32) -> Result<Box<[f32]>> {

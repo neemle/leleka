@@ -364,7 +364,8 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
 
 fn report_continuation(greedy_equal: bool, exact: &ChunkExact, head: bool, target: bool) {
     eprintln!(
-        "resident MMQ model observation continuation_greedy_equal={} head_exact={} residual_exact={}          target_exact={} draft_exact={} continued_head_exact={} continued_target_exact={}",
+        "resident MMQ model observation continuation_greedy_equal={} head_exact={} residual_exact={} \
+         target_exact={} draft_exact={} continued_head_exact={} continued_target_exact={}",
         greedy_equal, exact.head, exact.residual, exact.target, exact.draft, head, target
     );
 }

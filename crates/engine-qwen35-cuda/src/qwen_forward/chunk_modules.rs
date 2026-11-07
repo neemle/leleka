@@ -58,7 +58,8 @@ impl<'ctx> ChunkModules<'ctx> {
                 Err(error) => {
                     #[cfg(test)]
                     eprintln!(
-                        "PUBLIC CUDA stage=q6-module-new allocated={} budget={} shared_failed={} context_poisoned={} error={error:?}",
+                        "PUBLIC CUDA stage=q6-module-new allocated={} budget={} shared_failed={} \
+                         context_poisoned={} error={error:?}",
                         self.context.allocated_bytes(),
                         self.context.budget_bytes(),
                         self.failed.get(),
@@ -81,7 +82,8 @@ impl<'ctx> ChunkModules<'ctx> {
                 Err(error) => {
                     #[cfg(test)]
                     eprintln!(
-                        "PUBLIC CUDA stage=gr-module-new allocated={} budget={} shared_failed={} context_poisoned={} error={error:?}",
+                        "PUBLIC CUDA stage=gr-module-new allocated={} budget={} shared_failed={} \
+                         context_poisoned={} error={error:?}",
                         self.context.allocated_bytes(),
                         self.context.budget_bytes(),
                         self.failed.get(),

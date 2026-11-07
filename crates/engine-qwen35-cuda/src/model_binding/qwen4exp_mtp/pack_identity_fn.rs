@@ -45,21 +45,22 @@ struct IndexLine<'a> {
     bytes: u64,
 }
 
+fn parse_index_number(fields: &mut std::str::SplitAsciiWhitespace<'_>) -> InputResult<u64> {
+    let s = fields.next().ok_or(InputBindingError::Metadata)?;
+    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(InputBindingError::Metadata);
+    }
+    s.parse().map_err(|_| InputBindingError::Range)
+}
+
 fn parse_index_line(line: &str) -> InputResult<IndexLine<'_>> {
     let mut fields = line.split_ascii_whitespace();
     let name = fields.next().ok_or(InputBindingError::Metadata)?;
     let kind = fields.next().ok_or(InputBindingError::Metadata)?;
-    let mut number = || -> InputResult<u64> {
-        let s = fields.next().ok_or(InputBindingError::Metadata)?;
-        if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(InputBindingError::Metadata);
-        }
-        s.parse().map_err(|_| InputBindingError::Range)
-    };
-    let rows = number()?;
-    let columns = number()?;
-    let offset = number()?;
-    let bytes = number()?;
+    let rows = parse_index_number(&mut fields)?;
+    let columns = parse_index_number(&mut fields)?;
+    let offset = parse_index_number(&mut fields)?;
+    let bytes = parse_index_number(&mut fields)?;
     if fields.next().is_some() {
         return Err(InputBindingError::Metadata);
     }
@@ -111,6 +112,14 @@ impl IndexScan {
     }
 }
 
+impl IndexScan {
+    fn complete(&self) -> bool {
+        self.count == 29
+            && DESCRIPTORS.iter().enumerate().all(|(i, d)| d.dense.is_some() == self.seen[i])
+            && self.spans.iter().map(|s| s.1).max() == Some(DENSE_BYTES)
+    }
+}
+
 impl MtpIndex {
     pub(super) fn inspect(bytes: &[u8]) -> InputResult<Self> {
         if bytes.is_empty() || bytes.len() > INDEX_LIMIT || !bytes.is_ascii() {
@@ -121,10 +130,7 @@ impl MtpIndex {
         for line in text.lines() {
             scan.accept(&parse_index_line(line)?)?;
         }
-        if scan.count != 29
-            || DESCRIPTORS.iter().enumerate().any(|(i, d)| d.dense.is_some() != scan.seen[i])
-            || scan.spans.iter().map(|s| s.1).max() != Some(DENSE_BYTES)
-        {
+        if !scan.complete() {
             return Err(InputBindingError::Metadata);
         }
         Ok(Self)

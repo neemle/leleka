@@ -41,10 +41,7 @@ fn adaptive_idle(w: &AdaptiveWitness) -> bool {
 }
 
 pub(super) fn learned_main_moe<'c>(binding: &ModelBinding, context: &'c Context<'_>, bytes: &[u8]) -> Cache<'c> {
-    let cache = MoeWeightCache::
-        new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input_spill_floor_shared_permanent_learned_main_lru(
-            binding, context, bytes,
-        )?;
+    let cache = MoeWeightCache::new_profile_shared_permanent_learned_main_lru(binding, context, bytes)?;
     let checked = match cache.learned_main_witness(binding) {
         Ok(witness) => learned_main_check(&cache, &witness),
         Err(primary) => Err(primary),

@@ -51,6 +51,12 @@ impl CpuMissRows {
         self.values
     }
 }
+fn triplet_descriptors(source: &MoeRoutedSourceScope<'_, '_>, member: usize) -> Result<[MoeWeightDescriptor; 3]> {
+    let gate = source.descriptor(member, MoeMatrixRole::Gate).map_err(CpuMissError::Source)?;
+    let up = source.descriptor(member, MoeMatrixRole::Up).map_err(CpuMissError::Source)?;
+    let down = source.descriptor(member, MoeMatrixRole::Down).map_err(CpuMissError::Source)?;
+    Ok([gate, up, down])
+}
 impl CpuMissWorkspace {
     pub(crate) fn new(binding: &ModelBinding, workers: i32) -> Result<Self> {
         Ok(Self { binding: binding.identity(), pool: CpuPool::new(workers).map_err(native_error)? })
@@ -72,9 +78,7 @@ impl CpuMissWorkspace {
         }
         source.validate_binding(binding).map_err(CpuMissError::Source)?;
         check_activations(activations)?;
-        let gate = source.descriptor(member, MoeMatrixRole::Gate).map_err(CpuMissError::Source)?;
-        let up = source.descriptor(member, MoeMatrixRole::Up).map_err(CpuMissError::Source)?;
-        let down = source.descriptor(member, MoeMatrixRole::Down).map_err(CpuMissError::Source)?;
+        let [gate, up, down] = triplet_descriptors(source, member)?;
         let (gu, dt) = validate_triplet([gate, up, down])?;
         let [gate_bytes, up_bytes, down_bytes] = read_triplet_bytes(source, member, [gate, up, down])?;
         let input = flatten_activations(activations)?;

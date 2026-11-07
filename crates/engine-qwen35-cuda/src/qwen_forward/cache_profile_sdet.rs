@@ -11,7 +11,7 @@ fn digest(bytes: &[u8]) -> [u8; 32] {
 
 // Independent translation of expert_cache.cpp read_expert_profile's valid
 // decoding/order. The original intentionally ignores version and trailing table.
-fn original_decode(bytes: &[u8]) -> Option<Vec<(u16, u16)>> {
+fn original_header(bytes: &[u8]) -> Option<[u32; 5]> {
     if bytes.len() < 24 || &bytes[..4] != b"STRP" {
         return None;
     }
@@ -22,6 +22,10 @@ fn original_decode(bytes: &[u8]) -> Option<Vec<(u16, u16)>> {
     if header[1] != 48 || header[2] != 512 || header[4] > header[3] {
         return None;
     }
+    Some(header)
+}
+fn original_decode(bytes: &[u8]) -> Option<Vec<(u16, u16)>> {
+    let header = original_header(bytes)?;
     let count = usize::try_from(header[4]).ok()?;
     let end = count.checked_mul(4)?.checked_add(24)?;
     let raw = bytes.get(24..end)?;
