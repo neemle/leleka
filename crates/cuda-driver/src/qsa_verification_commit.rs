@@ -50,7 +50,8 @@ pub struct OriginalVerifyQsaJournal<'a, 'ctx> {
     rope: OriginalVerifyRope<'a, 'ctx>,
     live: RefCell<Live>,
     failed: Cell<bool>,
-    /// `set_window_snapshots`: the index state (12 x `WINDOW_STATE_BYTES`) and the PLE history image at the start of every window, for `discard_window`.
+    /// `set_window_snapshots`: the index state (12 x `WINDOW_STATE_BYTES`) and the PLE history image at the start of
+    /// every window, for `discard_window`.
     snapshots: Cell<bool>,
     snapshot: RefCell<Vec<u8>>,
     ple_snapshot: RefCell<Vec<u8>>,

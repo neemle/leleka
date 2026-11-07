@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaPromptDevice, impl OriginalQsaResidentSelection, fn kv_stage_spans_of.
+//! Moved out of the parent module by STRA-338: impl OriginalQsaPromptDevice, impl OriginalQsaResidentSelection, fn
+//! kv_stage_spans_of.
 
 #[allow(unused_imports)]
 use super::*;
@@ -61,8 +62,8 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         let batch = OriginalQsaIndexBatch { owner: resident, start, raw: Some(raw_rows), gamma, rows: t };
         Ok(OriginalQsaResidentSelection { owner: self, read, p0, batch })
     }
-    /// The first position `p`, its `u32` form and the row count `t` of a resident chunk, once the index, the chunk and the
-    /// device budget admit it.
+    /// The first position `p`, its `u32` form and the row count `t` of a resident chunk, once the index, the chunk and
+    /// the device budget admit it.
     fn resident_bounds(
         &self,
         read: &OriginalDeviceGrRead<'_, '_, 'ctx>,
@@ -147,8 +148,8 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
             t * 16,
         )
     }
-    /// Run the index program, then copy the raw rows into the retained buffer. A failure of either puts the private image
-    /// back to `start`.
+    /// Run the index program, then copy the raw rows into the retained buffer. A failure of either puts the private
+    /// image back to `start`.
     fn run_resident(
         &mut self,
         resident: &mut OriginalQsaResidentIndex<'ctx>,
@@ -235,8 +236,9 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
         kv_stage_spans_of(&self.read, self.rows())
     }
 }
-/// The four KV stage spans of a read lease for `rows` rows (the arena's `kv_k_q`, `kv_v_q`, `kv_k_scale`, `kv_v_scale`), each checked against the layer's
-/// working spans. The stage is the same four arena spans for every QSA layer of a chunk, so they are known before the layer's indexer runs.
+/// The four KV stage spans of a read lease for `rows` rows (the arena's `kv_k_q`, `kv_v_q`, `kv_k_scale`,
+/// `kv_v_scale`), each checked against the layer's working spans. The stage is the same four arena spans for every QSA
+/// layer of a chunk, so they are known before the layer's indexer runs.
 pub(crate) fn kv_stage_spans_of(
     read: &OriginalDeviceGrRead<'_, '_, '_>,
     rows: usize,

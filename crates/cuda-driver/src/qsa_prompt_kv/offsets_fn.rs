@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn offsets, fn stage_runs, fn resident_runs, impl QsaKvInputs, impl QsaKvOwnerId, impl QsaKvSnapshot ....
+//! Moved out of the parent module by STRA-338: fn offsets, fn stage_runs, fn resident_runs, impl QsaKvInputs, impl
+//! QsaKvOwnerId, impl QsaKvSnapshot ....
 
 #[allow(unused_imports)]
 use super::*;

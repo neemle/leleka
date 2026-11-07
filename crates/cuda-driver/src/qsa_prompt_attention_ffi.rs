@@ -195,7 +195,8 @@ mod enabled {
             }
         }
     }
-    /// The current Context's compute capability `[major, minor, opt-in shared]`; it must be sm_80+ with 45584 B of shared.
+    /// The current Context's compute capability `[major, minor, opt-in shared]`; it must be sm_80+ with 45584 B of
+    /// shared.
     fn device_caps(dev: Device, attr: Attr) -> Result<[u32; 3]> {
         let mut device = 0;
         check("cuCtxGetDevice", unsafe { dev(&mut device) })?;

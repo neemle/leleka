@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PoolPresence, impl Shapes, impl SelectSwitches, impl PromptAttnKernel, fn align_up, fn smem_bytes ....
+//! Moved out of the parent module by STRA-338: impl PoolPresence, impl Shapes, impl SelectSwitches, impl
+//! PromptAttnKernel, fn align_up, fn smem_bytes ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -160,7 +161,8 @@ fn pools_admitted(pools: &PoolPresence, shapes: &Shapes, cap: i64, have_ids_and_
         || !pools.page_table)
 }
 
-/// The kernel family of the pools present (`None`: a pool or scale it needs is missing); Turing and the debug arm take v1.
+/// The kernel family of the pools present (`None`: a pool or scale it needs is missing); Turing and the debug arm take
+/// v1.
 fn kernel_for_pools(pools: &PoolPresence, switches: &SelectSwitches, turing: bool) -> Option<PromptAttnKernel> {
     if pools.k_q && pools.v_q4 {
         return pools.k_scale.then_some(PromptAttnKernel::HybridK8V4);

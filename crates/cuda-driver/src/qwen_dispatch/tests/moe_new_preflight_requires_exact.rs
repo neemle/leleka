@@ -1,4 +1,8 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): moe_new_preflight_requires_exact_disjoint_owner_spans, moe_new_slots_cache_atomically_and_keep_launch_sync_restore_order, gdn_fixed_abi_keeps_recurrent_order_and_refuses_prior_output_alias, qwen_fixed_slots_atomic_cache_and_no_quantizer ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! moe_new_preflight_requires_exact_disjoint_owner_spans,
+//! moe_new_slots_cache_atomically_and_keep_launch_sync_restore_order,
+//! gdn_fixed_abi_keeps_recurrent_order_and_refuses_prior_output_alias, qwen_fixed_slots_atomic_cache_and_no_quantizer
+//! ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -32,40 +36,50 @@ fn moe_new_preflight_requires_exact_disjoint_owner_spans() {
 #[test]
 fn moe_new_slots_cache_atomically_and_keep_launch_sync_restore_order() {
     for operation in MOE_OPERATIONS {
-        let backend = Mock::default();
-        let cache = Cache::new();
         let asset = qwen_ffi::mock_asset(operation);
-        execute(&backend, &cache, &asset, arguments(operation)).unwrap();
-        execute(&backend, &cache, &asset, arguments(operation)).unwrap();
-        assert_eq!(
-            *backend.trace.borrow(),
-            ["push", "load", "lookup", "launch", "sync", "restore", "push", "launch", "sync", "restore"]
-        );
-        assert_eq!(ready(&cache), 1);
-
-        let backend = Mock::fault(&["lookup", "unload", "restore"]);
-        let cache = Cache::new();
-        assert_eq!(
-            execute(&backend, &cache, &asset, arguments(operation)),
-            Err(nested(nested(error("lookup"), error("unload")), error("restore")))
-        );
-        assert_eq!(ready(&cache), 0);
-        assert_eq!(*backend.trace.borrow(), ["push", "load", "lookup", "unload", "restore"]);
-        assert!(backend.poisoned());
-
-        let backend = Mock::fault(&["launch", "sync", "restore"]);
-        let cache = Cache::new();
-        assert_eq!(
-            execute(&backend, &cache, &asset, arguments(operation)),
-            Err(nested(nested(error("launch"), error("sync")), error("restore")))
-        );
-        assert_eq!(*backend.trace.borrow(), ["push", "load", "lookup", "launch", "sync", "restore"]);
-        assert!(backend.poisoned());
-        assert!(backend.retained.get() > 0);
-        let trace = backend.trace.borrow().clone();
-        assert_eq!(execute(&backend, &cache, &asset, arguments(operation)), Err(Error::ContextPoisoned));
-        assert_eq!(*backend.trace.borrow(), trace);
+        assert_second_execute_reuses_the_cached_slot(operation, &asset);
+        assert_lookup_unload_restore_faults_poison_without_publishing(operation, &asset);
+        assert_launch_sync_restore_faults_retain_and_poison(operation, &asset);
     }
+}
+
+fn assert_second_execute_reuses_the_cached_slot(operation: Operation, asset: &Asset) {
+    let backend = Mock::default();
+    let cache = Cache::new();
+    execute(&backend, &cache, asset, arguments(operation)).unwrap();
+    execute(&backend, &cache, asset, arguments(operation)).unwrap();
+    assert_eq!(
+        *backend.trace.borrow(),
+        ["push", "load", "lookup", "launch", "sync", "restore", "push", "launch", "sync", "restore"]
+    );
+    assert_eq!(ready(&cache), 1);
+}
+
+fn assert_lookup_unload_restore_faults_poison_without_publishing(operation: Operation, asset: &Asset) {
+    let backend = Mock::fault(&["lookup", "unload", "restore"]);
+    let cache = Cache::new();
+    assert_eq!(
+        execute(&backend, &cache, asset, arguments(operation)),
+        Err(nested(nested(error("lookup"), error("unload")), error("restore")))
+    );
+    assert_eq!(ready(&cache), 0);
+    assert_eq!(*backend.trace.borrow(), ["push", "load", "lookup", "unload", "restore"]);
+    assert!(backend.poisoned());
+}
+
+fn assert_launch_sync_restore_faults_retain_and_poison(operation: Operation, asset: &Asset) {
+    let backend = Mock::fault(&["launch", "sync", "restore"]);
+    let cache = Cache::new();
+    assert_eq!(
+        execute(&backend, &cache, asset, arguments(operation)),
+        Err(nested(nested(error("launch"), error("sync")), error("restore")))
+    );
+    assert_eq!(*backend.trace.borrow(), ["push", "load", "lookup", "launch", "sync", "restore"]);
+    assert!(backend.poisoned());
+    assert!(backend.retained.get() > 0);
+    let trace = backend.trace.borrow().clone();
+    assert_eq!(execute(&backend, &cache, asset, arguments(operation)), Err(Error::ContextPoisoned));
+    assert_eq!(*backend.trace.borrow(), trace);
 }
 
 #[test]

@@ -161,9 +161,9 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
         }
         Ok(ranges)
     }
-    /// `LELEKA_PREFILL_QSA_PREFETCH` (docs/upstream-port-plan.md, 256k prefill gap): the prior-KV prefix copy of a QSA layer starts on a side
-    /// stream at the beginning of the layer, under its projections and indexer, instead of between the indexer and the attention.
-    /// `1` on, `0` off; unset: `QSA_PREFETCH_DEFAULT`. A per-arm override wins.
+    /// `LELEKA_PREFILL_QSA_PREFETCH` (docs/upstream-port-plan.md, 256k prefill gap): the prior-KV prefix copy of a QSA
+    /// layer starts on a side stream at the beginning of the layer, under its projections and indexer, instead of
+    /// between the indexer and the attention. `1` on, `0` off; unset: `QSA_PREFETCH_DEFAULT`. A per-arm override wins.
     pub fn prefetch_enabled() -> bool {
         match PREFETCH_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
             0 => return false,
@@ -173,9 +173,9 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_QSA_PREFETCH").map_or(QSA_PREFETCH_DEFAULT, |v| v != "0"))
     }
-    /// Start the prefix copy of the layer that is about to run (its stage spans and host mirror are known before the indexer runs). The
-    /// layer's `copy_prefix` then only orders the compute stream after it. Falls back to nothing (the blocking copy runs later) when the
-    /// driver cannot overlap or the switch is off.
+    /// Start the prefix copy of the layer that is about to run (its stage spans and host mirror are known before the
+    /// indexer runs). The layer's `copy_prefix` then only orders the compute stream after it. Falls back to nothing
+    /// (the blocking copy runs later) when the driver cannot overlap or the switch is off.
     pub(crate) fn begin_prefix(
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,

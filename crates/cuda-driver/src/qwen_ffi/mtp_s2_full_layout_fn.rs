@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn mtp_s2_full_layout, fn mtp_extended_layout, fn mtp_input_layout, fn mtp_dense_layout.
+//! Moved out of the parent module by STRA-338: fn mtp_s2_full_layout, fn mtp_extended_layout, fn mtp_input_layout, fn
+//! mtp_dense_layout.
 
 #[allow(unused_imports)]
 use super::*;

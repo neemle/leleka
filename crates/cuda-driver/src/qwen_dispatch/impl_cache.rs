@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Cache, impl Backend_for_Context, fn restore, fn registered, fn execute, fn prepare_pair.
+//! Moved out of the parent module by STRA-338: impl Cache, impl Backend_for_Context, fn restore, fn registered, fn
+//! execute, fn prepare_pair.
 
 #[allow(unused_imports)]
 use super::*;

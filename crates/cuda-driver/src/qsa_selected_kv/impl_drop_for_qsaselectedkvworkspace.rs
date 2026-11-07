@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_QsaSelectedKvWorkspace, impl QsaSelectedKvProducts, fn owned_bytes, fn slot_bytes.
+//! Moved out of the parent module by STRA-338: impl Drop_for_QsaSelectedKvWorkspace, impl QsaSelectedKvProducts, fn
+//! owned_bytes, fn slot_bytes.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn prepare_gr_read_set, fn unload, fn ranges, fn ranges_layout, fn native_span.
+//! Moved out of the parent module by STRA-338: fn prepare_gr_read_set, fn unload, fn ranges, fn ranges_layout, fn
+//! native_span.
 
 #[allow(unused_imports)]
 use super::*;

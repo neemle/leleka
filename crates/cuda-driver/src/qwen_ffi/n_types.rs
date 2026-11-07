@@ -211,7 +211,8 @@ pub(super) const ROUTE_RECEIPT: Receipt = Receipt {
     compiler: "NVCC 12.8.93; CUDA 12.8.1; GCC 13.3",
     compiler_flags: "-ptx -O3 -std=c++17 -arch=compute_120; no --use_fast_math",
     qualification_receipt: "STRA-166 b31a40ef-50b1-4ece-8d9d-1467c1feb388",
-    comparison: "RTX5090 driver595.91.07: five synthetic cases, 50 IDs and 50 F32 weight bits exact against unchanged native oracle; model quality unqualified",
+    comparison: "RTX5090 driver595.91.07: five synthetic cases, 50 IDs and 50 F32 weight bits exact against unchanged \
+        native oracle; model quality unqualified",
     abi_version: 1,
     topology: [512, 10, 1],
 };

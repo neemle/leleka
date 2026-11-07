@@ -210,7 +210,8 @@ impl<'ctx> QsaSelectedKvWorkspace<'ctx> {
         }
         Ok(generation)
     }
-    /// Miss slots are unique and in range, selected slots are unique, in range and either missed now or already resident.
+    /// Miss slots are unique and in range, selected slots are unique, in range and either missed now or already
+    /// resident.
     fn check_slots(&self, layer: u32, miss_slots: &[u32], selected_slots: &[u32]) -> Result<()> {
         let mut missing = [false; CELLS];
         for &slot in miss_slots {

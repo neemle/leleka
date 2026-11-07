@@ -108,9 +108,10 @@ impl Transfer {
     pub(crate) fn is_pending(&self) -> bool {
         self.pending.get()
     }
-    /// Start `ranges` on a side stream that first waits for everything queued on the compute stream so far, without a host wait: the
-    /// copy then runs under the compute stream's next kernels. `wait_pending` makes the compute stream wait for its end. Row "256k prefill
-    /// gap" (docs/upstream-port-plan.md): the QSA layer's prior-KV prefix copy overlapped with the layer's own projections and indexer.
+    /// Start `ranges` on a side stream that first waits for everything queued on the compute stream so far, without a
+    /// host wait: the copy then runs under the compute stream's next kernels. `wait_pending` makes the compute stream
+    /// wait for its end. Row "256k prefill gap" (docs/upstream-port-plan.md): the QSA layer's prior-KV prefix copy
+    /// overlapped with the layer's own projections and indexer.
     pub(crate) fn begin<'ctx>(
         &self,
         c: &'ctx Context<'ctx>,
@@ -130,7 +131,8 @@ impl Transfer {
         }
         combine(op, pop)
     }
-    /// The side symbols, once the workspace, the context and the ranges admit a side copy; a still pending one is waited for.
+    /// The side symbols, once the workspace, the context and the ranges admit a side copy; a still pending one is
+    /// waited for.
     fn begin_preflight<'ctx>(
         &self,
         c: &'ctx Context<'ctx>,
@@ -293,8 +295,8 @@ impl Transfer {
         combine(combine(op, sync), pop)
     }
 }
-// SAFETY (Drop): `copy` is never called after drop; libcuda itself stays loaded (the driver holds its own reference), and
-// every `Transfer::copy*` drains its stream before returning, so no enqueued copy outlives the dlclose.
+// SAFETY (Drop): `copy` is never called after drop; libcuda itself stays loaded (the driver holds its own reference),
+// and every `Transfer::copy*` drains its stream before returning, so no enqueued copy outlives the dlclose.
 impl Drop for Transfer {
     fn drop(&mut self) {
         // the side copy is waited for by `cancel` before a context goes away; here only the handles are

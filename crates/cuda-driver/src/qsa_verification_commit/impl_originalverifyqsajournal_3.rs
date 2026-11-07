@@ -55,12 +55,14 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         }
         Ok(())
     }
-    /// Switch on the per-window snapshots `discard_window` needs (the NaN guard, `LELEKA_ORIGINAL_SERVE_NAN_GUARD=on`). They cost twelve small
-    /// device-to-host reads and one of the 360 KB PLE history at the start of every window, so they are off unless asked for.
+    /// Switch on the per-window snapshots `discard_window` needs (the NaN guard, `LELEKA_ORIGINAL_SERVE_NAN_GUARD=on`).
+    /// They cost twelve small device-to-host reads and one of the 360 KB PLE history at the start of every window, so
+    /// they are off unless asked for.
     pub fn set_window_snapshots(&self, on: bool) {
         self.snapshots.set(on);
     }
-    /// The PLE history image as it stands when a window begins (called right after `begin_window`, device idle); nothing unless the snapshots are on.
+    /// The PLE history image as it stands when a window begins (called right after `begin_window`, device idle);
+    /// nothing unless the snapshots are on.
     pub(crate) fn snapshot_ple(&self, ple: &DeviceBuffer<'ctx>) -> Result<()> {
         if !self.snapshots.get() {
             return Ok(());
@@ -71,15 +73,17 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         bytes.resize(ple.len(), 0);
         ple.copy_to_range(0, &mut bytes)
     }
-    /// Undo the armed window that completed on the GPU and that nothing was committed for (the serve loop's NaN guard refused it and wants
-    /// the same rows run again). What a window disturbs in the index images and the accepted-prefix graph would not put back is the tail,
-    /// `dead`, the pooled row of the block in progress and the block position (a checkpoint's four pieces; the rows read the spare and the
-    /// tail from them, so the same rows staged again at the same position read different values if the window left its own), and the PLE
-    /// history, which every window row advances and only the commit graph sets from the kept row's snapshot (the first live attempt that
-    /// restored the index state alone got a rerun that differed from the refused window, deterministically, a different one each time): they
-    /// are written back from the snapshots taken when the window began. Each index then stands at `position` again, published, and the journal can arm
-    /// the next window. The K/V cells and pooled rows above the block in progress that the window wrote lie beyond every coverage, as after
-    /// a rejected suffix, and the rerun writes them again before it reads them. The device is idle (the window drained). An error leaves the
+    /// Undo the armed window that completed on the GPU and that nothing was committed for (the serve loop's NaN guard
+    /// refused it and wants the same rows run again). What a window disturbs in the index images and the
+    /// accepted-prefix graph would not put back is the tail, `dead`, the pooled row of the block in progress and the
+    /// block position (a checkpoint's four pieces; the rows read the spare and the tail from them, so the same rows
+    /// staged again at the same position read different values if the window left its own), and the PLE history, which
+    /// every window row advances and only the commit graph sets from the kept row's snapshot (the first live attempt
+    /// that restored the index state alone got a rerun that differed from the refused window, deterministically, a
+    /// different one each time): they are written back from the snapshots taken when the window began. Each index then
+    /// stands at `position` again, published, and the journal can arm the next window. The K/V cells and pooled rows
+    /// above the block in progress that the window wrote lie beyond every coverage, as after a rejected suffix, and the
+    /// rerun writes them again before it reads them. The device is idle (the window drained). An error leaves the
     /// journal armed.
     pub(crate) fn discard_window(
         &self,

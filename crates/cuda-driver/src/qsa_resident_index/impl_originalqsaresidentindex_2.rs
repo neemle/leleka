@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaResidentIndex (2), impl OriginalQsaResidentIndex, impl Drop_for_OriginalQsaResidentIndex, impl OriginalQsaResidentIndex.
+//! Moved out of the parent module by STRA-338: impl OriginalQsaResidentIndex (2), impl OriginalQsaResidentIndex, impl
+//! Drop_for_OriginalQsaResidentIndex, impl OriginalQsaResidentIndex.
 
 use super::impl_originalqsaresidentindex::poison_unless_host_allocation;
 #[allow(unused_imports)]
@@ -138,9 +139,10 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         result
     }
 }
-/// The part of the image a verifier window can disturb and the accepted-prefix graph does not put back (a checkpoint's four pieces):
-/// the tail, `dead`, the pooled row of the block in progress (`end / 4`, the spare) and the block position. Read before a window
-/// and written back to undo it (`OriginalVerifyQsaJournal::discard_window`); the device must be idle.
+/// The part of the image a verifier window can disturb and the accepted-prefix graph does not put back (a checkpoint's
+/// four pieces): the tail, `dead`, the pooled row of the block in progress (`end / 4`, the spare) and the block
+/// position. Read before a window and written back to undo it (`OriginalVerifyQsaJournal::discard_window`); the device
+/// must be idle.
 impl<'ctx> OriginalQsaResidentIndex<'ctx> {
     pub(crate) const WINDOW_STATE_BYTES: usize = CHECKPOINT_BYTES;
     pub(crate) fn read_window_state(&self, out: &mut [u8]) -> Result<()> {
@@ -211,8 +213,9 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         s.0.bytes.copy_to_range(0, &mut out)?;
         Ok(out)
     }
-    /// Write the parked spans `(first_row, bytes)` and the tail `tail` (exported at position `end`), set the image's end
-    /// and return a fresh checkpoint of it. The rows below `end / 4` that no span names must already hold the prefix.
+    /// Write the parked spans `(first_row, bytes)` and the tail `tail` (exported at position `end`), set the image's
+    /// end and return a fresh checkpoint of it. The rows below `end / 4` that no span names must already hold the
+    /// prefix.
     pub fn import(
         &mut self,
         ws: &mut NativeBatchWorkspace<'ctx>,

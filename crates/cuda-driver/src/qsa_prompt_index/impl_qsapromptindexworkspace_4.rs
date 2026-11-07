@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QsaPromptIndexWorkspace (4), impl Drop_for_QsaPromptIndexWorkspace, impl QsaPromptIndexPrefix, impl QsaPromptIndexState, impl QsaPromptSelection, impl QsaPromptSelection ....
+//! Moved out of the parent module by STRA-338: impl QsaPromptIndexWorkspace (4), impl Drop_for_QsaPromptIndexWorkspace,
+//! impl QsaPromptIndexPrefix, impl QsaPromptIndexState, impl QsaPromptSelection, impl QsaPromptSelection ....
 
 #[allow(unused_imports)]
 use super::*;

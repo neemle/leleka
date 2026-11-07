@@ -36,8 +36,10 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         drop(i);
         self.capture_append(journal, capture, layer, 0, t, true)
     }
-    /// draft-round (`LELEKA_DRAFT_FUSED_COMMIT=on`): the twelve layers' `capture_commit_layer` (tail restore + all `max_t` row appends) in ONE launch (`draft_commit_qsa_layers`,
-    /// one block per layer, rows in order). Only the analytic RoPE variant (`verify_qsa_append_analytic`) is fused: with retained angle tables it returns `Ok(false)` and records nothing.
+    /// draft-round (`LELEKA_DRAFT_FUSED_COMMIT=on`): the twelve layers' `capture_commit_layer` (tail restore + all
+    /// `max_t` row appends) in ONE launch (`draft_commit_qsa_layers`, one block per layer, rows in order). Only the
+    /// analytic RoPE variant (`verify_qsa_append_analytic`) is fused: with retained angle tables it returns `Ok(false)`
+    /// and records nothing.
     pub(crate) fn capture_commit_fused(
         &self,
         journal: &OriginalVerifyGdnJournal<'_, 'ctx>,
@@ -81,7 +83,8 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         }
         Ok(layers)
     }
-    /// The launch words: the layer tables, the journal addresses, the positions, the sizes and the packed RoPE constants.
+    /// The launch words: the layer tables, the journal addresses, the positions, the sizes and the packed RoPE
+    /// constants.
     fn fused_words(&self, layers: &[[u64; 12]; 5], io: [u64; 3], (t, max_cells): (usize, usize)) -> Result<Vec<u64>> {
         let r = self.rope;
         let positions = self.positions_address()?;
@@ -231,8 +234,8 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         }
         Ok(())
     }
-    /// The append receipts must be those of the armed window, and each journal must accept its final prefix. Returns the
-    /// number of rows to keep.
+    /// The append receipts must be those of the armed window, and each journal must accept its final prefix. Returns
+    /// the number of rows to keep.
     fn check_appended(
         &self,
         bank: &OriginalVerifyBank<'ctx>,
