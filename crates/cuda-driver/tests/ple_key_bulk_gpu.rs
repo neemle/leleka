@@ -65,25 +65,22 @@ fn word(bytes: &[u8]) -> u32 {
     u32::from_le_bytes(bytes.try_into().unwrap())
 }
 
-fn compare(context: &Context<'_>, whole: &DeviceBuffer<'_>, encoded: &[u8], zero: bool) {
-    let input = activation(zero);
-    let x = upload(context, &input);
-    let mut output = upload(context, &[0xa5; OUTPUT_BYTES]);
-    let initial = context.allocated_bytes();
-    project(context, whole, &x, &mut output, ROWS);
-    assert_eq!(context.allocated_bytes(), initial);
-    let actual = read(&output, OUTPUT_BYTES);
+fn legacy_tiles(context: &Context<'_>, x: &DeviceBuffer<'_>, encoded: &[u8], initial: usize) -> Vec<u8> {
     let mut legacy = Vec::with_capacity(OUTPUT_BYTES);
     for first in (0..ROWS).step_by(TILE_ROWS) {
         let tile = upload(context, &encoded[first * STRIDE..(first + TILE_ROWS) * STRIDE]);
         let mut tile_output = upload(context, &[0x5a; TILE_ROWS * 4]);
         assert_eq!(context.allocated_bytes(), initial + TILE_BYTES + TILE_ROWS * 4);
-        project(context, &tile, &x, &mut tile_output, TILE_ROWS);
+        project(context, &tile, x, &mut tile_output, TILE_ROWS);
         legacy.extend_from_slice(&read(&tile_output, TILE_ROWS * 4));
         tile_output.release().unwrap();
         tile.release().unwrap();
         assert_eq!(context.allocated_bytes(), initial);
     }
+    legacy
+}
+
+fn assert_rows_match(actual: &[u8], legacy: &[u8], zero: bool) {
     assert_eq!(actual.len(), OUTPUT_BYTES);
     assert_eq!(legacy.len(), OUTPUT_BYTES);
     for (row, (actual, reference)) in actual.as_chunks::<4>().0.iter().zip(legacy.as_chunks::<4>().0.iter()).enumerate()
@@ -95,12 +92,40 @@ fn compare(context: &Context<'_>, whole: &DeviceBuffer<'_>, encoded: &[u8], zero
         assert_eq!(actual, reference, "PLE Key zero={zero} row={row}");
     }
     assert_eq!(&actual[OUTPUT_BYTES - 4..], &legacy[OUTPUT_BYTES - 4..]);
+}
+
+fn compare(context: &Context<'_>, whole: &DeviceBuffer<'_>, encoded: &[u8], zero: bool) {
+    let input = activation(zero);
+    let x = upload(context, &input);
+    let mut output = upload(context, &[0xa5; OUTPUT_BYTES]);
+    let initial = context.allocated_bytes();
+    project(context, whole, &x, &mut output, ROWS);
+    assert_eq!(context.allocated_bytes(), initial);
+    let actual = read(&output, OUTPUT_BYTES);
+    let legacy = legacy_tiles(context, &x, encoded, initial);
+    assert_rows_match(&actual, &legacy, zero);
     assert_eq!(read(&x, INPUT_BYTES), input);
     assert_eq!(read(whole, WEIGHT_BYTES), encoded);
     output.release().unwrap();
     x.release().unwrap();
     assert_eq!(context.allocated_bytes(), WEIGHT_BYTES);
     println!("PLE_KEY_BULK PASS zero={zero} tiles=160 exact_words=10240");
+}
+
+fn assert_late_nonfinite_outputs(actual: &[u8], legacy: &[u8]) {
+    assert!(actual[..OUTPUT_BYTES - 4].as_chunks::<4>().0.iter().all(|bytes| f32::from_bits(word(bytes)).is_finite()));
+    assert!(f32::from_bits(word(&actual[OUTPUT_BYTES - 4..])).is_nan());
+    for (actual, reference) in actual[OUTPUT_BYTES - TILE_ROWS * 4..OUTPUT_BYTES - 4]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(legacy[..TILE_ROWS * 4 - 4].as_chunks::<4>().0.iter())
+    {
+        assert!(f32::from_bits(word(reference)).is_finite());
+        assert_eq!(word(actual), word(reference));
+    }
+    assert!(f32::from_bits(word(&legacy[TILE_ROWS * 4 - 4..])).is_nan());
+    assert!(!actual.as_chunks::<4>().0.iter().all(|bytes| f32::from_bits(word(bytes)).is_finite()));
 }
 
 fn late_nonfinite(context: &Context<'_>, whole: &mut DeviceBuffer<'_>, encoded: &mut [u8]) {
@@ -121,19 +146,7 @@ fn late_nonfinite(context: &Context<'_>, whole: &mut DeviceBuffer<'_>, encoded: 
     project(context, &tile, &x, &mut tile_output, TILE_ROWS);
     let legacy = read(&tile_output, TILE_ROWS * 4);
     assert_eq!(context.allocated_bytes(), initial + TILE_BYTES + TILE_ROWS * 4);
-    assert!(actual[..OUTPUT_BYTES - 4].as_chunks::<4>().0.iter().all(|bytes| f32::from_bits(word(bytes)).is_finite()));
-    assert!(f32::from_bits(word(&actual[OUTPUT_BYTES - 4..])).is_nan());
-    for (actual, reference) in actual[OUTPUT_BYTES - TILE_ROWS * 4..OUTPUT_BYTES - 4]
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(legacy[..TILE_ROWS * 4 - 4].as_chunks::<4>().0.iter())
-    {
-        assert!(f32::from_bits(word(reference)).is_finite());
-        assert_eq!(word(actual), word(reference));
-    }
-    assert!(f32::from_bits(word(&legacy[TILE_ROWS * 4 - 4..])).is_nan());
-    assert!(!actual.as_chunks::<4>().0.iter().all(|bytes| f32::from_bits(word(bytes)).is_finite()));
+    assert_late_nonfinite_outputs(&actual, &legacy);
     assert_eq!(read(&x, INPUT_BYTES), input);
     assert_eq!(read(whole, WEIGHT_BYTES), encoded);
     tile_output.release().unwrap();
