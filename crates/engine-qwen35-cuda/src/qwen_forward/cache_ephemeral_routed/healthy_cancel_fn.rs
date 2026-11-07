@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn healthy_cancel, fn observe_cancel, fn combine, fn close_buffers, fn close_slot, fn empty_slot.
+//! Moved out of the parent module by STRA-338: fn healthy_cancel, fn observe_cancel, fn combine, fn close_buffers, fn
+//! close_slot, fn empty_slot.
 
 #[allow(unused_imports)]
 use super::*;

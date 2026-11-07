@@ -1,12 +1,12 @@
-//! Shared by the Original serve smokes: first-request A/B arms for the expert tier (static or adaptive residency, with or
-//! without the prompt-routing seed `LELEKA_ORIGINAL_SERVE_SEED`) inside ONE process.
+//! Shared by the Original serve smokes: first-request A/B arms for the expert tier (static or adaptive residency, with
+//! or without the prompt-routing seed `LELEKA_ORIGINAL_SERVE_SEED`) inside ONE process.
 //!
 //! An arm is a `+`-joined spec: `static` | `adaptive` (the adaptive tier's `adapt_every`, 0 for static) plus optional
-//! `seed` / `seed=N` (max swaps), `keep=F` (resident credit), `usage=F` (the prompt's counts added to the adaptive counts)
-//! and `every=N`. `static+seed`, `adaptive`, `static+seed=512+keep=1`. Before every request of an arm the stack is put in a
-//! first-request state (`reset_expert_tier`: starting profile set, empty adaptive counts, fresh controller), so a request
-//! never sees the placement an earlier request adapted; the arms of one prompt run back to back, the order reversed on
-//! alternate prompts (ABBA drift balance).
+//! `seed` / `seed=N` (max swaps), `keep=F` (resident credit), `usage=F` (the prompt's counts added to the adaptive
+//! counts) and `every=N`. `static+seed`, `adaptive`, `static+seed=512+keep=1`. Before every request of an arm the stack
+//! is put in a first-request state (`reset_expert_tier`: starting profile set, empty adaptive counts, fresh
+//! controller), so a request never sees the placement an earlier request adapted; the arms of one prompt run back to
+//! back, the order reversed on alternate prompts (ABBA drift balance).
 use crate::qwen_forward::{original_serve_request::ServeRequest, original_serve_stack::OriginalServeStack};
 
 #[derive(Clone, Debug)]

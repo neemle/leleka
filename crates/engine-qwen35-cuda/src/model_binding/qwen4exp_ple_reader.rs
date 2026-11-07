@@ -229,7 +229,8 @@ mod tests {
         let mut bytes = Vec::new();
         for r in 0..HEADS {
             for k in 0..ROW_BYTES {
-                bytes.push(if k % 18 < 2 { [0x00, 0x3C][k % 18] } else { (r * 5 + k) as u8 }); // f16 1.0 scale per 18-byte block
+                // f16 1.0 scale per 18-byte block
+                bytes.push(if k % 18 < 2 { [0x00, 0x3C][k % 18] } else { (r * 5 + k) as u8 });
             }
         }
         let batch = decode_batch(&bytes).unwrap();

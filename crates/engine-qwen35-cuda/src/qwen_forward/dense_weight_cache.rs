@@ -68,8 +68,8 @@ pub(crate) struct DenseWeightCache<'ctx> {
     binding: BindingIdentity,
     owner: Rc<()>,
     context: &'ctx Context<'ctx>,
-    /// Every resident weight, in `add` order. Small ones are sub-ranges of 64 MiB slabs (`dense_slab_policy`): the driver rounds each
-    /// separate allocation above 1 MiB up to 2 MiB, which took 688 MiB for about 700 buffers.
+    /// Every resident weight, in `add` order. Small ones are sub-ranges of 64 MiB slabs (`dense_slab_policy`): the
+    /// driver rounds each separate allocation above 1 MiB up to 2 MiB, which took 688 MiB for about 700 buffers.
     buffers: Vec<DeviceSlice<'ctx>>,
     slabs: Option<SlabAllocator<'ctx>>,
     gdn: Vec<Option<GdnResident>>,
@@ -83,8 +83,9 @@ pub(crate) struct DenseWeightCache<'ctx> {
     /// Idle GDN next-state finite guards (each owns a loaded module and a status word): a prompt chunk's GDN
     /// layer borrows one and gives it back, instead of loading the module once per layer and chunk.
     gdn_guards: RefCell<Vec<leleka_cuda_driver::GdnStateFiniteGuard<'ctx>>>,
-    /// Idle 3.1 MB GDN state buffers (`LELEKA_PREFILL_GDN_POOL`): the chunk device's ping-pong scratch and the mirror's spare used to be a
-    /// cuMemAlloc / cuMemFree pair each per GDN layer and chunk (4 driver calls x 36 layers, each free a device-wide synchronization).
+    /// Idle 3.1 MB GDN state buffers (`LELEKA_PREFILL_GDN_POOL`): the chunk device's ping-pong scratch and the mirror's
+    /// spare used to be a cuMemAlloc / cuMemFree pair each per GDN layer and chunk (4 driver calls x 36 layers, each
+    /// free a device-wide synchronization).
     gdn_scratch: RefCell<Vec<DeviceBuffer<'ctx>>>,
     gr_scratch: Option<RefCell<GrScratch<'ctx>>>,
     qsa_input: Option<RefCell<QsaInputScratch<'ctx>>>,

@@ -8,9 +8,11 @@ pub(super) fn dense_copies_equal(a: (MtpKind, usize, usize, &[u8]), b: (MtpKind,
     (a.0, a.1, a.2) == (b.0, b.1, b.2) && a.3 == b.3
 }
 impl<'ctx> MoeWeightCache<'ctx> {
-    /// The RT-directory serve path holds the MTP layer's dense roles twice: the pinned pack's copy that this cache uploaded (read by the prompt path's draft-KV recording through
-    /// `mtp_matrix`) and the RT bank's own. When a role's two device copies are proven byte-equal here (both read back and compared), this cache adopts the RT bank's allocation
-    /// and releases its own, so the model holds one copy. Values read by any kernel do not change. Roles the RT bank lacks (the indexer roles) and roles that differ are left alone.
+    /// The RT-directory serve path holds the MTP layer's dense roles twice: the pinned pack's copy that this cache
+    /// uploaded (read by the prompt path's draft-KV recording through `mtp_matrix`) and the RT bank's own. When a
+    /// role's two device copies are proven byte-equal here (both read back and compared), this cache adopts the RT
+    /// bank's allocation and releases its own, so the model holds one copy. Values read by any kernel do not change.
+    /// Roles the RT bank lacks (the indexer roles) and roles that differ are left alone.
     pub(in crate::qwen_forward) fn share_rt_mtp_dense(
         &mut self,
         retained: &RetainedOriginalMtpWeights<'ctx>,

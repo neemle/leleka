@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn pack_identity, fn descriptor, fn pinned_dense_bytes, fn rt_dense_roles, fn rt_dense_name, fn rt_dense_shape ....
+//! Moved out of the parent module by STRA-338: fn pack_identity, fn descriptor, fn pinned_dense_bytes, fn
+//! rt_dense_roles, fn rt_dense_name, fn rt_dense_shape ....
 
 #[allow(unused_imports)]
 use super::*;

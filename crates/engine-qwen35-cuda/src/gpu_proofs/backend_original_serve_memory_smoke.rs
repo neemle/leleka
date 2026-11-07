@@ -1,23 +1,28 @@
-//! Opt-in GPU measurement of the memory governor on the real model (`docs/memory-safety.md`): the allocation inventory and the load
-//! ledger at idle, after a long request and with the prefix cache full; a soak of mixed requests (cancels, refusals, long prompts,
-//! prefix-cache churn) judged flat after warm-up; and the shed path (prefix cache evicted, requests refused, budget restored) driven by
-//! floors moved next to the memory the host has now, so the real limit is never approached.
+//! Opt-in GPU measurement of the memory governor on the real model (`docs/memory-safety.md`): the allocation inventory
+//! and the load ledger at idle, after a long request and with the prefix cache full; a soak of mixed requests (cancels,
+//! refusals, long prompts, prefix-cache churn) judged flat after warm-up; and the shed path (prefix cache evicted,
+//! requests refused, budget restored) driven by floors moved next to the memory the host has now, so the real limit is
+//! never approached.
 //!
 //! Same model inputs as the other serve smokes (`LELEKA_STRA169_*`, `LELEKA_ORIGINAL_SERVE_*`), plus:
 //! * `LELEKA_MEM_SMOKE=yes`                  opt-in;
 //! * `LELEKA_MEM_SCENARIO`                   `inventory` (default) | `soak` | `shed` | `reader`;
-//! * `LELEKA_MEM_EXPERTS`                    `mapped` (default: file-mapped experts, MemAvailable stays high) | `resident`;
+//! * `LELEKA_MEM_EXPERTS`                    `mapped` (default: file-mapped experts, MemAvailable stays high) |
+//!   `resident`;
 //! * `LELEKA_MEM_PREFIX_MIB`                 prefix-cache budget (`auto` | MiB; default 4096);
 //! * `LELEKA_MEM_ABORT_GIB`                  abort the process (panic) when MemAvailable falls below this (default 15);
-//! * inventory: `LELEKA_MEM_TOKENS` (comma list, default 180000), `LELEKA_MEM_FILL_TOKENS` (default 20000) / `LELEKA_MEM_FILL_MAX` (80);
+//! * inventory: `LELEKA_MEM_TOKENS` (comma list, default 180000), `LELEKA_MEM_FILL_TOKENS` (default 20000) /
+//!   `LELEKA_MEM_FILL_MAX` (80);
 //! * soak: `LELEKA_MEM_REQUESTS` (220), `LELEKA_MEM_BIG` (comma list of big prompt sizes, default 100000,180000),
 //!   `LELEKA_MEM_BIG_EVERY` (55), `LELEKA_MEM_SESSIONS` (6), `LELEKA_MEM_WARMUP` (30);
 //! * reader: `LELEKA_MEM_READER_FILE` (a big file, e.g. the KAR archive), `_GIB` (40), `_REQS` (6), `_NEW` (96 tokens);
-//! * leak: `LELEKA_MEM_LEAK_SECS` (10800), `_SAMPLE_S` (30), `_WARMUP_PCT` (25), `_TSV` (file), `LELEKA_MEM_SESSIONS` (8), `_SESSION_CAP` (40000), `_BIG`, `_BIG_EVERY` (120);
-//! * shed: `LELEKA_MEM_SOFT_BELOW_MIB` / `_HARD_BELOW_MIB` (floors this far below the MemAvailable at start, 1536 / 3072),
-//!   `LELEKA_MEM_BALLAST_MIB` (3584).
+//! * leak: `LELEKA_MEM_LEAK_SECS` (10800), `_SAMPLE_S` (30), `_WARMUP_PCT` (25), `_TSV` (file), `LELEKA_MEM_SESSIONS`
+//!   (8), `_SESSION_CAP` (40000), `_BIG`, `_BIG_EVERY` (120);
+//! * shed: `LELEKA_MEM_SOFT_BELOW_MIB` / `_HARD_BELOW_MIB` (floors this far below the MemAvailable at start, 1536 /
+//!   3072), `LELEKA_MEM_BALLAST_MIB` (3584).
 //!
-//! Output lines: `MEM-REPORT <tag> <json>` (the governor's full report), `MEM-CENSUS <json>`, `MEM-SOAK ...`, `MEM-SHED ...`, `MEM-RESULT`.
+//! Output lines: `MEM-REPORT <tag> <json>` (the governor's full report), `MEM-CENSUS <json>`, `MEM-SOAK ...`, `MEM-SHED
+//! ...`, `MEM-RESULT`.
 use super::*;
 use crate::qwen_forward::original_serve_stack::dbg_el;
 use crate::qwen_forward::{

@@ -19,7 +19,9 @@ const OUTPUT: usize = 128;
 const MODEL: &str = "sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3";
 const INSTRUCTIONS: &str =
     "Use only the public document. Return only the six-digit code for PUBLIC-LONG-17, without explanation.";
-const PREFIX: &str = "PUBLIC deterministic retrieval fixture; no private agent data.\nPUBLIC-LONG-17 code: 314159\nThe following public filler has no other code:\n";
+const PREFIX: &str = "PUBLIC deterministic retrieval fixture; no private agent data.\n\
+    PUBLIC-LONG-17 code: 314159\n\
+    The following public filler has no other code:\n";
 const SUFFIX: &str =
     "\nEnd of public filler. What is the six-digit code for PUBLIC-LONG-17? Reply only with that code.";
 fn refused(message: &'static str) -> io::Error {

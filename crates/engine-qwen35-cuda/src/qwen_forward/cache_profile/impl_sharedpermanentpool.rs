@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl SharedPermanentPool, fn remaining_shared_main, fn learned_main_slot_bound.
+//! Moved out of the parent module by STRA-338: impl SharedPermanentPool, fn remaining_shared_main, fn
+//! learned_main_slot_bound.
 
 #[allow(unused_imports)]
 use super::*;

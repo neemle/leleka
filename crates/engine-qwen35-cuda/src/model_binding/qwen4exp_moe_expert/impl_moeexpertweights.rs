@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoeExpertWeights, impl MoeExpertBlock, fn index, fn matrix_kind, fn descriptor, fn validate_selected ....
+//! Moved out of the parent module by STRA-338: impl MoeExpertWeights, impl MoeExpertBlock, fn index, fn matrix_kind, fn
+//! descriptor, fn validate_selected ....
 
 #[allow(unused_imports)]
 use super::*;

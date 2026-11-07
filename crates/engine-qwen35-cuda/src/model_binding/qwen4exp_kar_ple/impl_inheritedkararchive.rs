@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl InheritedKarArchive, fn open_sealed_archive_fd, fn open_read_only_archive, fn check_read_only_archive, fn reopen_read_only_archive, fn verify_open_provenance.
+//! Moved out of the parent module by STRA-338: impl InheritedKarArchive, fn open_sealed_archive_fd, fn
+//! open_read_only_archive, fn check_read_only_archive, fn reopen_read_only_archive, fn verify_open_provenance.
 
 #[allow(unused_imports)]
 use super::*;
@@ -19,11 +20,11 @@ impl InheritedKarArchive {
         Ok(Self { archive, provenance, file_backed: false, sparse: None })
     }
 
-    /// `open` for a memfd that holds only the extents the serve path reads (`memfd_extents: ple_only`; **experimental**, off by
-    /// default). Admission is the same (a sealed, unlinked memfd of the pinned length); what changes is the verification
-    /// (`load_pinned_inherited_archive`): the digest of the extents stands in for the archive's SHA-256, and the memory governor
-    /// locks and heals the extents only. `extents_sha256` comes from the supervisor (`--kar-sparse-extents-sha256`); when the
-    /// binary carries a pinned digest the two must agree.
+    /// `open` for a memfd that holds only the extents the serve path reads (`memfd_extents: ple_only`;
+    /// **experimental**, off by default). Admission is the same (a sealed, unlinked memfd of the pinned length); what
+    /// changes is the verification (`load_pinned_inherited_archive`): the digest of the extents stands in for the
+    /// archive's SHA-256, and the memory governor locks and heals the extents only. `extents_sha256` comes from the
+    /// supervisor (`--kar-sparse-extents-sha256`); when the binary carries a pinned digest the two must agree.
     #[cfg(target_os = "linux")]
     pub fn open_sparse(fd: u32, provenance: PathBuf, extents_sha256: [u8; 32]) -> Result<Self, &'static str> {
         let compiled = leleka_model_format::kar::PLE_EXTENTS_SHA256;
@@ -96,8 +97,8 @@ impl InheritedKarArchive {
         FileWeightSource::new(&self.archive, identity)
     }
 
-    /// The admitted archive handle, for the memory governor's mapping (it is never read through it: the governor maps the
-    /// descriptor only to lock it and to count its swapped pages).
+    /// The admitted archive handle, for the memory governor's mapping (it is never read through it: the governor maps
+    /// the descriptor only to lock it and to count its swapped pages).
     pub(crate) fn archive_handle(&self) -> &File {
         &self.archive
     }

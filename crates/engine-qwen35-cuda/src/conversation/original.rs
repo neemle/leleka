@@ -226,59 +226,69 @@ mod tests {
     use crate::conversation::state::{checkpoint_targets, session_sizes, state_sizes};
     use leleka_cuda_driver::OriginalGeometryFacts;
 
+    fn qsa_regions(streamed: bool) -> Vec<&'static str> {
+        [
+            "k_q",
+            "v_q",
+            "k_scale",
+            "v_scale",
+            "page_table",
+            "idx_tail",
+            "idx_dead",
+            "idx_pooled",
+            "idx_block_pos",
+            "step",
+            "attention_status",
+            "pos_dev",
+        ]
+        .into_iter()
+        .chain(streamed.then_some("slot_block"))
+        .collect()
+    }
+
+    fn qsa_facts(ordinal: usize, streamed: bool) -> OriginalQsaFacts {
+        OriginalQsaFacts {
+            ordinal,
+            mode: u8::from(streamed),
+            pages: 1024,
+            slots: if streamed { 80 } else { 1024 },
+            pooled_rows: 1026,
+            kv_int8: true,
+            kv_q4: false,
+            kv_hybrid: false,
+            kv_rotate: false,
+            without_key: false,
+            regions: qsa_regions(streamed),
+            host_kv_bytes: if streamed { 1 << 20 } else { 0 },
+        }
+    }
+
+    fn geometry_facts() -> OriginalGeometryFacts {
+        OriginalGeometryFacts {
+            n_embd: 2560,
+            n_layers: 48,
+            qsa_interval: 4,
+            state_size: 128,
+            value_heads: 48,
+            conv_width: 4,
+            conv_channels: 10240,
+            value_dim: 6144,
+            heads: 24,
+            kv_heads: 2,
+            head_dim: 256,
+            index_heads: 4,
+            index_dim: 128,
+            hc: 4,
+            hc_lr: 320,
+            experts: 512,
+            n_ff: 640,
+        }
+    }
+
     fn facts(streamed: bool) -> OriginalSessionFacts {
-        let qsa = (0..12)
-            .map(|j| OriginalQsaFacts {
-                ordinal: j,
-                mode: u8::from(streamed),
-                pages: 1024,
-                slots: if streamed { 80 } else { 1024 },
-                pooled_rows: 1026,
-                kv_int8: true,
-                kv_q4: false,
-                kv_hybrid: false,
-                kv_rotate: false,
-                without_key: false,
-                regions: [
-                    "k_q",
-                    "v_q",
-                    "k_scale",
-                    "v_scale",
-                    "page_table",
-                    "idx_tail",
-                    "idx_dead",
-                    "idx_pooled",
-                    "idx_block_pos",
-                    "step",
-                    "attention_status",
-                    "pos_dev",
-                ]
-                .into_iter()
-                .chain(streamed.then_some("slot_block"))
-                .collect(),
-                host_kv_bytes: if streamed { 1 << 20 } else { 0 },
-            })
-            .collect();
+        let qsa = (0..12).map(|j| qsa_facts(j, streamed)).collect();
         OriginalSessionFacts {
-            geometry: OriginalGeometryFacts {
-                n_embd: 2560,
-                n_layers: 48,
-                qsa_interval: 4,
-                state_size: 128,
-                value_heads: 48,
-                conv_width: 4,
-                conv_channels: 10240,
-                value_dim: 6144,
-                heads: 24,
-                kv_heads: 2,
-                head_dim: 256,
-                index_heads: 4,
-                index_dim: 128,
-                hc: 4,
-                hc_lr: 320,
-                experts: 512,
-                n_ff: 640,
-            },
+            geometry: geometry_facts(),
             max_cells: 4096,
             layer_lo: 0,
             layer_hi: 48,

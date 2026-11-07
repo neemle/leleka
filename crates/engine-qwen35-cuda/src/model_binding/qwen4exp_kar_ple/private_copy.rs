@@ -63,52 +63,47 @@ mod private_loader_tests {
     use std::io::{Cursor, Seek, SeekFrom};
     use std::os::unix::fs::symlink;
 
-    #[test]
-    fn short_write_diagnostics_preserve_error_and_redact_source() {
-        struct ShortWriter {
-            bytes: Vec<u8>,
-            failure: Option<std::io::Error>,
-        }
-        impl Write for ShortWriter {
-            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-                if self.bytes.is_empty() {
-                    let count = bytes.len().min(3);
-                    self.bytes.extend_from_slice(&bytes[..count]);
-                    Ok(count)
-                } else {
-                    Err(self.failure.take().expect("one injected write failure"))
-                }
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
+    struct ShortWriter {
+        bytes: Vec<u8>,
+        failure: Option<std::io::Error>,
+    }
+    impl Write for ShortWriter {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if self.bytes.is_empty() {
+                let count = bytes.len().min(3);
+                self.bytes.extend_from_slice(&bytes[..count]);
+                Ok(count)
+            } else {
+                Err(self.failure.take().expect("one injected write failure"))
             }
         }
-        struct BrokenSink;
-        impl Write for BrokenSink {
-            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-                Err(std::io::ErrorKind::BrokenPipe.into())
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
         }
-        for (error, expected) in [
-            (
-                std::io::Error::other("SECRET_OPERATOR_PATH_AND_CAPTURE"),
-                "leleka-kar phase=CopyWrite kind=Other errno=None\n",
-            ),
-            (std::io::Error::from_raw_os_error(28), "leleka-kar phase=CopyWrite kind=StorageFull errno=Some(28)\n"),
-        ] {
-            let mut writer = ShortWriter { bytes: Vec::new(), failure: Some(error) };
-            let mut captured = Vec::new();
-            let result = copy_exact_reporting(&mut Cursor::new(b"abcdef"), &mut writer, 6, |phase, error| {
-                diagnostic(&mut captured, phase, error)
-            });
-            assert!(matches!(result, Err(InputBindingError::Read)));
-            assert_eq!(writer.bytes, b"abc");
-            assert_eq!(captured, expected.as_bytes());
-            assert!(!captured.windows(6).any(|w| w == b"SECRET"));
+    }
+    struct BrokenSink;
+    impl Write for BrokenSink {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
         }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn assert_short_write_is_redacted(error: std::io::Error, expected: &str) {
+        let mut writer = ShortWriter { bytes: Vec::new(), failure: Some(error) };
+        let mut captured = Vec::new();
+        let result = copy_exact_reporting(&mut Cursor::new(b"abcdef"), &mut writer, 6, |phase, error| {
+            diagnostic(&mut captured, phase, error)
+        });
+        assert!(matches!(result, Err(InputBindingError::Read)));
+        assert_eq!(writer.bytes, b"abc");
+        assert_eq!(captured, expected.as_bytes());
+        assert!(!captured.windows(6).any(|w| w == b"SECRET"));
+    }
+
+    fn assert_broken_sink_keeps_the_copy_error() {
         let mut writer =
             ShortWriter { bytes: Vec::new(), failure: Some(std::io::Error::other("PRIVATE_ERROR_DETAIL")) };
         let result = copy_exact_reporting(&mut Cursor::new(b"abcdef"), &mut writer, 6, |phase, error| {
@@ -116,6 +111,20 @@ mod private_loader_tests {
         });
         assert!(matches!(result, Err(InputBindingError::Read)));
         assert_eq!(writer.bytes, b"abc");
+    }
+
+    #[test]
+    fn short_write_diagnostics_preserve_error_and_redact_source() {
+        for (error, expected) in [
+            (
+                std::io::Error::other("SECRET_OPERATOR_PATH_AND_CAPTURE"),
+                "leleka-kar phase=CopyWrite kind=Other errno=None\n",
+            ),
+            (std::io::Error::from_raw_os_error(28), "leleka-kar phase=CopyWrite kind=StorageFull errno=Some(28)\n"),
+        ] {
+            assert_short_write_is_redacted(error, expected);
+        }
+        assert_broken_sink_keeps_the_copy_error();
     }
 
     struct Fixture(PathBuf);

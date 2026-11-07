@@ -103,7 +103,8 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
 /// * `LELEKA_ORIGINAL_SERVE_LONG_REPEAT`             serve the same request N times (default 1); every pass
 ///   prints its prompt-phase time (`long-smoke prefill`) and its output ids.
 ///
-/// Run: `cargo test -p leleka-engine-qwen35-cuda --features cuda-driver -- --ignored --nocapture original_serve_long_context`.
+/// Run: `cargo test -p leleka-engine-qwen35-cuda --features cuda-driver -- --ignored --nocapture
+/// original_serve_long_context`.
 #[test]
 #[ignore = "one explicitly scheduled inherited KAR+MTP load and GPU; long prompt"]
 fn original_serve_long_context_streamed_kv_smoke() {

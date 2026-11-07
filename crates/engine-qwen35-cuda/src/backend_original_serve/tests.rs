@@ -23,27 +23,36 @@ fn modes_parse_and_print_symmetrically() {
     assert_eq!(OriginalServeMode::parse(""), None);
 }
 
-#[test]
-fn auto_takes_the_original_path_only_when_everything_is_sealed_and_fed() {
-    assert_eq!(choose(OriginalServeMode::Auto, &facts(), &[]).unwrap(), OriginalServeChoice::Original);
+fn assert_original(mode: OriginalServeMode, facts: &ConfigFacts) {
+    assert_eq!(choose(mode, facts, &[]).unwrap(), OriginalServeChoice::Original);
+}
+
+fn assert_auto_previews(facts: &ConfigFacts) {
+    assert!(
+        matches!(choose(OriginalServeMode::Auto, facts, &[]).unwrap(), OriginalServeChoice::Preview { .. }),
+        "{facts:?}"
+    );
+}
+
+fn assert_unsealed_build_stays_on_preview() {
     let OriginalServeChoice::Preview { reason } =
         choose(OriginalServeMode::Auto, &facts(), &["router", "head"]).unwrap()
     else {
         panic!("an unsealed build must stay on the preview path");
     };
     assert!(reason.contains("router") && reason.contains("head"), "{reason}");
+}
+
+#[test]
+fn auto_takes_the_original_path_only_when_everything_is_sealed_and_fed() {
+    assert_original(OriginalServeMode::Auto, &facts());
+    assert_unsealed_build_stays_on_preview();
     // the experimental GGUF-PLE opt-in lets the Original path start without an archive, and only that
     let gguf = ConfigFacts { kar_inherited: false, gguf_ple: true, ..facts() };
-    assert_eq!(choose(OriginalServeMode::Auto, &gguf, &[]).unwrap(), OriginalServeChoice::Original);
-    assert_eq!(choose(OriginalServeMode::Original, &gguf, &[]).unwrap(), OriginalServeChoice::Original);
-    assert!(matches!(
-        choose(OriginalServeMode::Auto, &ConfigFacts { kar_staged: true, ..gguf }, &[]).unwrap(),
-        OriginalServeChoice::Preview { .. }
-    ));
-    assert!(matches!(
-        choose(OriginalServeMode::Auto, &ConfigFacts { mtp: false, ..gguf }, &[]).unwrap(),
-        OriginalServeChoice::Preview { .. }
-    ));
+    assert_original(OriginalServeMode::Auto, &gguf);
+    assert_original(OriginalServeMode::Original, &gguf);
+    assert_auto_previews(&ConfigFacts { kar_staged: true, ..gguf });
+    assert_auto_previews(&ConfigFacts { mtp: false, ..gguf });
     for broken in [
         ConfigFacts { kar_inherited: false, ..facts() },
         ConfigFacts { kar_staged: true, ..facts() },
@@ -53,10 +62,7 @@ fn auto_takes_the_original_path_only_when_everything_is_sealed_and_fed() {
         ConfigFacts { context_tokens: 0, ..facts() },
         ConfigFacts { context_tokens: 262_145, ..facts() },
     ] {
-        assert!(
-            matches!(choose(OriginalServeMode::Auto, &broken, &[]).unwrap(), OriginalServeChoice::Preview { .. }),
-            "{broken:?}"
-        );
+        assert_auto_previews(&broken);
     }
 }
 

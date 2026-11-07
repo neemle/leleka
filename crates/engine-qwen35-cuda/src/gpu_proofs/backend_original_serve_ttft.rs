@@ -1,11 +1,12 @@
-//! Time-to-first-token study of the agent regime on the real model (`claude/ttft`): the cost of a short prompt suffix after a cache
-//! hit, by suffix length, with every stage of the request timed (`OriginalServeStack::ttft_marks`).
+//! Time-to-first-token study of the agent regime on the real model (`claude/ttft`): the cost of a short prompt suffix
+//! after a cache hit, by suffix length, with every stage of the request timed (`OriginalServeStack::ttft_marks`).
 //!
-//! `original_serve_ttft_sweep`: one captured prompt of at least `LELEKA_SWEEP_CONTEXT` tokens (default 52000; from the capture
-//! directory `LELEKA_REPLAY_DIR`) is read cold once up to a node of the cache; then requests that extend the node by `k` tokens
-//! (`LELEKA_SWEEP_KS`, default 1,16,64,128,256,340,512,1024) are served three times each, so every one resumes at the same node and
-//! reads exactly `k + 1` tokens. Per request: `SWEEP k= rep= reused= reprefill= ttft_ms= marks...`, and the stack's own
-//! `DBG profile request:` lines (with `LELEKA_SERVE_PROFILE=1`) give the spans inside each stage.
+//! `original_serve_ttft_sweep`: one captured prompt of at least `LELEKA_SWEEP_CONTEXT` tokens (default 52000; from the
+//! capture directory `LELEKA_REPLAY_DIR`) is read cold once up to a node of the cache; then requests that extend the
+//! node by `k` tokens (`LELEKA_SWEEP_KS`, default 1,16,64,128,256,340,512,1024) are served three times each, so every
+//! one resumes at the same node and reads exactly `k + 1` tokens. Per request: `SWEEP k= rep= reused= reprefill=
+//! ttft_ms= marks...`, and the stack's own `DBG profile request:` lines (with `LELEKA_SERVE_PROFILE=1`) give the spans
+//! inside each stage.
 //!
 //! Inputs: those of the replay (`LELEKA_ORIGINAL_SERVE_REPLAY=yes`, model, expert tier, `LELEKA_REPLAY_CAPACITY`,
 //! `LELEKA_REPLAY_PREFIX_MIB`, `LELEKA_ORIGINAL_SERVE_RT_DIR`), `LELEKA_SWEEP_MAX_NEW` (4).

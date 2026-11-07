@@ -91,10 +91,11 @@ pub(in crate::qwen_forward) enum MappedStageShape {
 }
 use leleka_cuda_driver::{MappedExpertBank, MappedExpertCopyScratch, PendingMappedExpertCopy};
 use std::rc::Rc;
+type CopyScratch<'ctx> = Option<MappedExpertCopyScratch<'ctx>>;
 enum MappedSlot<'ctx> {
-    Idle { buffers: Buffers<'ctx>, scratch: Option<MappedExpertCopyScratch<'ctx>> },
+    Idle { buffers: Buffers<'ctx>, scratch: CopyScratch<'ctx> },
     Pending { keys: [MoeWeightDescriptor; 3], copy: PendingMappedExpertCopy<'ctx> },
-    Completed { keys: [MoeWeightDescriptor; 3], buffers: Buffers<'ctx>, scratch: Option<MappedExpertCopyScratch<'ctx>> },
+    Completed { keys: [MoeWeightDescriptor; 3], buffers: Buffers<'ctx>, scratch: CopyScratch<'ctx> },
     InUse,
 }
 struct MappedStage<'ctx> {

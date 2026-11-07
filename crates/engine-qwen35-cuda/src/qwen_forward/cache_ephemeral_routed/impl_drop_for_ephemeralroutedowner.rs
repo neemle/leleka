@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_EphemeralRoutedOwner, impl MappedStageShape, impl EphemeralRoutedOwner, impl MappedStage, impl Drop_for_MappedStage.
+//! Moved out of the parent module by STRA-338: impl Drop_for_EphemeralRoutedOwner, impl MappedStageShape, impl
+//! EphemeralRoutedOwner, impl MappedStage, impl Drop_for_MappedStage.
 
 #[allow(unused_imports)]
 use super::*;

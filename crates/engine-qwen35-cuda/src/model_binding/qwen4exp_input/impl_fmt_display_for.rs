@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl fmt_Display_for, impl std_error_Error, impl BindingIdentity, impl BoundLayer, impl InputConstants.
+//! Moved out of the parent module by STRA-338: impl fmt_Display_for, impl std_error_Error, impl BindingIdentity, impl
+//! BoundLayer, impl InputConstants.
 
 #[allow(unused_imports)]
 use super::*;

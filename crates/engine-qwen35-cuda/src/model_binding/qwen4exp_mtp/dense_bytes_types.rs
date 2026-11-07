@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: DENSE_BYTES, EXPERT_BYTES, EXPERT_BLOB, INDEX_BYTES, MAX_ROWS, MAX_READ ....
+//! Moved out of the parent module by STRA-338: DENSE_BYTES, EXPERT_BYTES, EXPERT_BLOB, INDEX_BYTES, MAX_ROWS, MAX_READ
+//! ....
 
 #[allow(unused_imports)]
 use super::*;

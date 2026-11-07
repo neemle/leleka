@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn read_expert_rows, fn row_range, fn allocate, fn read_exact_range, fn interleave_q2, fn validate_numeric.
+//! Moved out of the parent module by STRA-338: fn read_expert_rows, fn row_range, fn allocate, fn read_exact_range, fn
+//! interleave_q2, fn validate_numeric.
 
 #[allow(unused_imports)]
 use super::*;
