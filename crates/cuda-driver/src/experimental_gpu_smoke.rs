@@ -254,15 +254,21 @@ fn resolve_inputs() -> (Vec<i32>, Vec<i32>) {
     (ids, steps)
 }
 
+/// The arrays of one resolve: the host arrays the blocks are copied from and the slot arrays they land in.
+struct CopyArrays<'a, 'c> {
+    host: &'a [DeviceBuffer<'c>],
+    slots: &'a mut [DeviceBuffer<'c>],
+}
+
 /// Uploads the ids and step records and runs `stream_resolve` (+ copy) over the host arrays into the slot arrays.
 fn resolve_on_device<'c>(
     ctx: &'c Context<'c>,
     gpu: &Experimental<'c>,
     buffers: &mut MapBuffers<'c>,
-    host: &[DeviceBuffer<'c>],
-    slots: &mut [DeviceBuffer<'c>],
+    arrays: CopyArrays<'_, 'c>,
     inputs: (&[i32], &[i32]),
 ) {
+    let CopyArrays { host, slots } = arrays;
     let (ids_b, steps_b) = (upload(ctx, &i32_bytes(inputs.0)), upload(ctx, &i32_bytes(inputs.1)));
     let host_refs: Vec<&DeviceBuffer<'_>> = host.iter().collect();
     let mut slot_refs: Vec<&mut DeviceBuffer<'_>> = slots.iter_mut().collect();
@@ -344,7 +350,7 @@ fn experimental_gpu_stream_resolve_copies_missed_blocks() {
         let mut buffers = MapBuffers::new(&ctx);
         gpu.stream_reset(&mut buffers.map(), STREAM_BLOCKS, STREAM_SLOTS).unwrap();
         let (ids, steps) = resolve_inputs();
-        resolve_on_device(&ctx, &gpu, &mut buffers, &host, &mut slots, (&ids, &steps));
+        resolve_on_device(&ctx, &gpu, &mut buffers, CopyArrays { host: &host, slots: &mut slots }, (&ids, &steps));
         assert_resolved_like_cpu(&buffers, &slots, &host_bytes, &runs, (&ids, &steps));
         gpu.close().unwrap();
     }
