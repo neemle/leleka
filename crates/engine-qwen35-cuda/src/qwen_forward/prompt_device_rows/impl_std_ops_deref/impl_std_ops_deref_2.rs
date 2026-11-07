@@ -25,13 +25,17 @@ impl<'source, 'ctx> PromptDeviceSource<'source, 'ctx> {
         if !std::ptr::eq(context, txn.cuda_context()?) || !std::ptr::eq(txn.input()?.as_ref(), input) {
             return Err(Error::IdentityMismatch);
         }
+        Self::check_input_values(input)?;
+        Ok(Self { binding: binding.identity(), context, input: SourceInput::Borrowed(input), original: None })
+    }
+    fn check_input_values(input: &InputReady) -> Result<()> {
         if input.streams().values().len() != 10240 || input.ple_embedding().len() != 2560 {
             return Err(Error::InvalidDimension);
         }
         if input.streams().values().iter().chain(input.ple_embedding()).any(|x| !x.is_finite()) {
             return Err(Error::NonFinite);
         }
-        Ok(Self { binding: binding.identity(), context, input: SourceInput::Borrowed(input), original: None })
+        Ok(())
     }
     pub(in crate::qwen_forward) fn from_original(
         binding: &ModelBinding,
@@ -206,13 +210,16 @@ impl Sources<'_, '_> {
         txn.validate_binding(&self.binding)?;
         let s = self.rows.get(index).ok_or(Error::IdentityMismatch)?;
         txn.validate_input(s.input.token(), s.input.position())?;
+        let layer = Self::role_layer(binding, role)?;
+        let identity = TokenLayer::new(s.input.token(), s.input.position(), layer);
+        identity.validate(txn.token(), txn.position(), layer)?;
+        Ok(identity)
+    }
+    fn role_layer(binding: &ModelBinding, role: GrRole) -> Result<LayerId> {
         let layer = match role {
             GrRole::Attention(l) | GrRole::Ffn(l) => l,
             GrRole::Final => return Err(Error::IdentityMismatch),
         };
-        let layer = LayerId::new(u64::from(layer), Dimension::new(u64::from(binding.layer_count()))?)?;
-        let identity = TokenLayer::new(s.input.token(), s.input.position(), layer);
-        identity.validate(txn.token(), txn.position(), layer)?;
-        Ok(identity)
+        LayerId::new(u64::from(layer), Dimension::new(u64::from(binding.layer_count()))?)
     }
 }

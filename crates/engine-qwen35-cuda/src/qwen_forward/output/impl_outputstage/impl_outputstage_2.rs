@@ -17,15 +17,35 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         if !self.binding.matches(&binding.identity()) || !std::ptr::eq(self.context, context) {
             return Err(Error::IdentityMismatch);
         }
-        let mixed = GrStage::final_mix_original_prompt(binding, completed, txn, cache)?;
-        if mixed.len() != EMBEDDING || mixed.iter().any(|value| !value.is_finite()) {
-            return Err(Error::NonFinite);
-        }
+        let mixed = Self::finite_final_mix(binding, completed, txn, cache)?;
         if self.sampler_wants(completed.position())? {
             return Err(Error::Unsupported(Stage::Output));
         }
         let logits =
             self.project_mixed(binding.identity(), completed.token(), completed.position(), &mixed, context, false)?;
+        self.certify_prompt_logits(binding, completed, txn, logits)
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn finite_final_mix(
+        binding: &ModelBinding,
+        completed: &super::super::super::prompt_device_rows::PromptDeviceFinal,
+        txn: &super::super::super::session::original_prompt::OriginalPromptTxn<'_, '_>,
+        cache: &super::super::super::dense_weight_cache::DenseWeightCache<'_>,
+    ) -> Result<Box<[f32]>> {
+        let mixed = GrStage::final_mix_original_prompt(binding, completed, txn, cache)?;
+        if mixed.len() != EMBEDDING || mixed.iter().any(|value| !value.is_finite()) {
+            return Err(Error::NonFinite);
+        }
+        Ok(mixed)
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn certify_prompt_logits(
+        &self,
+        binding: &ModelBinding,
+        completed: &super::super::super::prompt_device_rows::PromptDeviceFinal,
+        txn: &super::super::super::session::original_prompt::OriginalPromptTxn<'_, '_>,
+        logits: FiniteLogits,
+    ) -> Result<FiniteLogits> {
         txn.validate_final(completed)?;
         logits.validate_for(&binding.identity(), completed.token(), completed.position())?;
         if matches!(&logits.values, LogitValues::Compact(_)) {

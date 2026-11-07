@@ -42,27 +42,42 @@ impl QsaPrior {
     pub(in super::super) fn test_reset_replay_numeric_eq(&self, other: &Self) -> bool {
         self.layer() == other.layer()
             && self.next_position() == other.next_position()
-            && match (&self.0.native_kv, &other.0.native_kv) {
-                (Some(a), Some(b)) => a.logical_payload_eq(b),
-                (None, None) => true,
-                _ => false,
-            }
-            && self.0.pages.len() == other.0.pages.len()
-            && self.0.pooled.len() == other.0.pooled.len()
+            && self.same_native_kv(other)
+            && self.same_pages(other)
+            && self.same_pooled(other)
+            && self.0.tail.iter().zip(other.0.tail.iter()).all(|(a, b)| a.to_bits() == b.to_bits())
+            && self.0.dead.iter().zip(other.0.dead.iter()).all(|(a, b)| a.to_bits() == b.to_bits())
+    }
+
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn same_native_kv(&self, other: &Self) -> bool {
+        match (&self.0.native_kv, &other.0.native_kv) {
+            (Some(a), Some(b)) => a.logical_payload_eq(b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn same_pages(&self, other: &Self) -> bool {
+        self.0.pages.len() == other.0.pages.len()
             && self
                 .0
                 .pages
                 .iter()
                 .zip(other.0.pages.iter())
                 .all(|(a, b)| a.k.as_ref() == b.k.as_ref() && a.v.as_ref() == b.v.as_ref())
+    }
+
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn same_pooled(&self, other: &Self) -> bool {
+        self.0.pooled.len() == other.0.pooled.len()
             && self
                 .0
                 .pooled
                 .iter()
                 .zip(other.0.pooled.iter())
                 .all(|(a, b)| a.iter().zip(b.iter()).all(|(x, y)| x.to_bits() == y.to_bits()))
-            && self.0.tail.iter().zip(other.0.tail.iter()).all(|(a, b)| a.to_bits() == b.to_bits())
-            && self.0.dead.iter().zip(other.0.dead.iter()).all(|(a, b)| a.to_bits() == b.to_bits())
     }
 
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -173,23 +188,28 @@ impl QsaPrior {
         }
         validate_ids(ids, self.0.next_position)?;
         let bytes = ids.len().checked_mul(KV * 2).ok_or(Error::Overflow)?;
-        let mut k = reserve(bytes)?;
-        let mut v = reserve(bytes)?;
+        let mut k: Vec<u8> = reserve(bytes)?;
+        let mut v: Vec<u8> = reserve(bytes)?;
         for &id in ids {
-            let cell = usize::try_from(id).map_err(|_| Error::InvalidPosition)?;
-            let page = self.0.pages.get(cell / 4).ok_or(Error::InvalidPosition)?;
-            for h in 0..2 {
-                let start = (h * 4 + cell % 4) * 256;
-                for i in start..start + 256 {
-                    let kh = page.k[i];
-                    let vh = page.v[i];
-                    validate_half(kh)?;
-                    validate_half(vh)?;
-                    k.extend_from_slice(&kh.to_le_bytes());
-                    v.extend_from_slice(&vh.to_le_bytes());
-                }
-            }
+            self.gather_cell(id, (&mut k, &mut v))?;
         }
         Ok((k.into_boxed_slice(), v.into_boxed_slice()))
+    }
+    /// The halfwords of the two heads of cell `id`, checked finite, appended to `k` and `v`.
+    fn gather_cell(&self, id: i32, (k, v): (&mut Vec<u8>, &mut Vec<u8>)) -> Result<()> {
+        let cell = usize::try_from(id).map_err(|_| Error::InvalidPosition)?;
+        let page = self.0.pages.get(cell / 4).ok_or(Error::InvalidPosition)?;
+        for h in 0..2 {
+            let start = (h * 4 + cell % 4) * 256;
+            for i in start..start + 256 {
+                let kh = page.k[i];
+                let vh = page.v[i];
+                validate_half(kh)?;
+                validate_half(vh)?;
+                k.extend_from_slice(&kh.to_le_bytes());
+                v.extend_from_slice(&vh.to_le_bytes());
+            }
+        }
+        Ok(())
     }
 }

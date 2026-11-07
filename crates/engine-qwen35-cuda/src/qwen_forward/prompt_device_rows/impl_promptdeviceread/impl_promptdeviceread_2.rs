@@ -1,6 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl PromptDeviceRead.
 
-use super::produce_original_gdn_fn::{GdnLayer, Lap, QsaLayerDevices, inject_span, produce_block};
+use super::produce_original_gdn_fn::{DeviceBlockResult, GdnLayer, Lap, QsaLayerDevices, inject_span, produce_block};
 #[allow(unused_imports)]
 use super::*;
 
@@ -30,7 +30,8 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
     pub(in crate::qwen_forward) fn device(&self) -> &OriginalDeviceGrRead<'arena, 'loan, 'ctx> {
         &self.device
     }
-    /// The attention layer these rows are at (the producer's layer id) and the context, in the phase `same_phase` accepts.
+    /// The attention layer these rows are at (the producer's layer id) and the context, in the phase `same_phase`
+    /// accepts.
     fn attention_layer(
         &self,
         same_phase: impl FnOnce(&OriginalPromptPhase) -> bool,
@@ -166,7 +167,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         cache: &DenseWeightCache<'ctx>,
         producer: &mut OriginalPromptDevice<'ctx>,
         next_role: GrRole,
-        produce: impl FnOnce(OriginalDeviceGrRead<'arena, 'loan, 'ctx>) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>>,
+        produce: impl FnOnce(OriginalDeviceGrRead<'arena, 'loan, 'ctx>) -> DeviceBlockResult<'arena, 'loan, 'ctx>,
     ) -> Result<PromptDeviceRows<'source, 'arena, 'loan, 'ctx>> {
         self.check_next_role(binding, cache, next_role)?;
         let block = produce_block(self.device, produce)?;

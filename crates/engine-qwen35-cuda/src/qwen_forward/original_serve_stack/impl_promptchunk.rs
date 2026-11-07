@@ -47,13 +47,16 @@ fn forward_outcome<P>(pending: Result<P>, cancel: &mut dyn FnMut() -> bool) -> s
     }
 }
 /// Bring-up tracing clock (seconds since the first call); remove together with the DBG lines.
-/// `LELEKA_SERVE_PROFILE=1`: the card's free VRAM at a point of the stack's life (where the auto-sized cache's room goes).
+/// `LELEKA_SERVE_PROFILE=1`: the card's free VRAM at a point of the stack's life (where the auto-sized cache's room
+/// goes).
 pub(super) fn vram_note(context: &Context<'_>, label: &str) {
-    // LELEKA_VRAM_LEDGER=1: the device allocations that appeared since the previous note, per call site (nothing when off)
+    // LELEKA_VRAM_LEDGER=1: the device allocations that appeared since the previous note, per call site (nothing when
+    // off)
     leleka_cuda_driver::vram_ledger::report(label);
     if profile::enabled() {
         if let Ok((free, total)) = context.memory_info() {
-            // the low-water mark of the card's free VRAM over every note of this process: the number the reserve must cover
+            // the low-water mark of the card's free VRAM over every note of this process: the number the reserve must
+            // cover
             static LOWEST_FREE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
             let lowest = LOWEST_FREE.fetch_min(free, std::sync::atomic::Ordering::Relaxed).min(free);
             eprintln!(

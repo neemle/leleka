@@ -30,8 +30,7 @@ impl NativeAttended<'_, '_> {
         self.origin.validate_projection_branch(chunk.original_session()?)?;
         chunk.validate_prepared_attention_input(proof, self.source)?;
         cache.retained_context(binding, context)?;
-        let (token, pos) = chunk.row_ids(chunk.micro_row_index(local)?)?;
-        self.identity.validate(token, pos, layer)?;
+        self.check_prompt_identity(chunk, local, layer)?;
         let entry = cache.qsa(binding, layer.get())?;
         if !self.binding.matches(&binding.identity())
             || !std::ptr::eq(self.context, context)
@@ -39,6 +38,20 @@ impl NativeAttended<'_, '_> {
         {
             return Err(Error::IdentityMismatch);
         }
+        self.validate_source_values(binding, layer)
+    }
+    /// The identity of the prompt row `local` of the chunk, checked against this attended row.
+    fn check_prompt_identity(
+        &self,
+        chunk: &super::super::session::chunk::QwenChunkTxn<'_, '_>,
+        local: usize,
+        layer: LayerId,
+    ) -> Result<()> {
+        let (token, pos) = chunk.row_ids(chunk.micro_row_index(local)?)?;
+        self.identity.validate(token, pos, layer)
+    }
+    /// The source row belongs to the attention layer, and the attended values and the gate are finite.
+    fn validate_source_values(&self, binding: &ModelBinding, layer: LayerId) -> Result<()> {
         self.source.validate_origin(
             &binding.identity(),
             crate::model_binding::qwen4exp_input::GrRole::Attention(layer.get()),
@@ -95,8 +108,7 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
         attention: &mut leleka_cuda_driver::QsaPromptAttention<'ctx>,
         workspace: &mut leleka_cuda_driver::NativeBatchWorkspace<'ctx>,
     ) -> Result<Self> {
-        let context = cache.retained_context(binding, chunk.context()?)?;
-        let origin = chunk.original_session()?.target_origin()?;
+        let (context, origin) = Self::owner(binding, cache, chunk)?;
         chunk.validate_prompt_qsa_prior(layer, prior)?;
         let snapshot = prior.native_snapshot(kv)?.clone();
         let t = index.rows();
@@ -107,6 +119,16 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
         chunk.validate_prompt_qsa_prior(layer, prior)?;
         let provider = cache.qsa(binding, layer.get())?.weights.clone();
         Ok(Self { index, append, values, binding: binding.identity(), layer, context, origin, provider })
+    }
+    /// The context the cache retains for the chunk, and the origin of the chunk's target step.
+    fn owner(
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        chunk: &super::super::session::chunk::QwenChunkTxn<'_, '_>,
+    ) -> Result<(&'ctx Context<'ctx>, super::super::session::TargetStepOrigin)> {
+        let context = cache.retained_context(binding, chunk.context()?)?;
+        let origin = chunk.original_session()?.target_origin()?;
+        Ok((context, origin))
     }
     /// This is the genuine causal row callback, never a batch-final relabel.
     pub(in super::super) fn publish_row(
@@ -140,16 +162,24 @@ impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
         txn.validate_projection_branch(&self.origin)?;
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
         let local = self.local_index(txn)?;
-        if !self.binding.matches(&binding.identity())
-            || layer != self.layer
-            || !std::ptr::eq(context, self.context)
-            || !std::ptr::eq(input, self.index.source(local)?)
-            || !Rc::ptr_eq(&self.provider, &cache.qsa(binding, layer.get())?.weights)
-        {
+        if !self.owns_context(binding, layer, context) || !self.owns_row(binding, cache, layer, (input, local))? {
             return Err(Error::IdentityMismatch);
         }
         input.identity().validate(txn.token(), txn.position(), layer)?;
         Ok(local)
+    }
+    fn owns_context(&self, binding: &ModelBinding, layer: LayerId, context: &Context<'_>) -> bool {
+        self.binding.matches(&binding.identity()) && layer == self.layer && std::ptr::eq(context, self.context)
+    }
+    fn owns_row(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        layer: LayerId,
+        (input, local): (&super::super::gr::ResidualReady, usize),
+    ) -> Result<bool> {
+        Ok(std::ptr::eq(input, self.index.source(local)?)
+            && Rc::ptr_eq(&self.provider, &cache.qsa(binding, layer.get())?.weights))
     }
     /// The step's position as a row of the batch.
     fn local_index(&self, txn: &QwenStepTxn<'_, '_>) -> Result<usize> {

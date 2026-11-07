@@ -74,7 +74,8 @@ fn trace_adaptive(round: &RoundFacts, c: &Choice, ms: f64, drafts_after: usize, 
     }
     let plan = pol.draft_plan();
     eprintln!(
-        "DBG spec-trace r={} t={} src={:?} acc={} ms={:.2} E={:.2} rate={:.4} explored={} drafts={} next_plan={}/{:.2} bar={:.3} slope={:.2}",
+        "DBG spec-trace r={} t={} src={:?} acc={} ms={:.2} E={:.2} rate={:.4} explored={} drafts={} \
+         next_plan={}/{:.2} bar={:.3} slope={:.2}",
         round.round_number,
         round.t,
         c.origin,

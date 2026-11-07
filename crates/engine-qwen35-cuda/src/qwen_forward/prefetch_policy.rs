@@ -97,7 +97,8 @@ impl PrefetchPolicy {
             return None;
         }
         Some(format!(
-            "leleka-serve cpu expert pool: page-touch pass {} (groups {}; ms per expert: pass {:.3} over {} groups, skip {:.3} over {})",
+            "leleka-serve cpu expert pool: page-touch pass {} (groups {}; ms per expert: pass {:.3} over {} groups, \
+             skip {:.3} over {})",
             if self.preferred == PASS { "preferred" } else { "skipped" },
             self.groups,
             self.cost[PASS],

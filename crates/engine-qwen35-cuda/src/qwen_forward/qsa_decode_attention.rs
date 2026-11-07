@@ -48,11 +48,25 @@ impl NativeDecodeAttentionRow<'_, '_> {
         layer: LayerId,
         input: &ResidualReady,
     ) -> Result<(TokenLayer, Box<[f32]>, QsaPending)> {
+        let env = Env { binding, cache, txn };
+        self.check_step(env, layer, input)?;
+        self.check_owners(env, layer, input)?;
+        self.pending.validate(&self.prior, self.identity)?;
+        validate_values(&self.values, 2560)?;
+        Ok((self.identity, self.values, self.pending))
+    }
+    /// The input row, the step and the prior are the ones this row was attended at.
+    fn check_step(&self, env: Env<'_, '_, '_, '_>, layer: LayerId, input: &ResidualReady) -> Result<()> {
+        let Env { binding, txn, .. } = env;
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(input.identity().token(), input.identity().position())?;
         self.identity.validate(txn.token(), txn.position(), layer)?;
         input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
-        txn.validate_qsa_prior(&self.prior, layer)?;
+        txn.validate_qsa_prior(&self.prior, layer)
+    }
+    /// The context, the source row, the weights and the transaction owner are the row's own.
+    fn check_owners(&self, env: Env<'_, '_, '_, '_>, layer: LayerId, input: &ResidualReady) -> Result<()> {
+        let Env { binding, cache, txn } = env;
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
         let entry = cache.qsa(binding, layer.get())?;
         if !self.binding.matches(&binding.identity())
@@ -63,9 +77,7 @@ impl NativeDecodeAttentionRow<'_, '_> {
         {
             return Err(Error::IdentityMismatch);
         }
-        self.pending.validate(&self.prior, self.identity)?;
-        validate_values(&self.values, 2560)?;
-        Ok((self.identity, self.values, self.pending))
+        Ok(())
     }
 }
 
@@ -191,8 +203,20 @@ fn append_attend(
     index: &QsaDecodeIndex<'_, '_, '_>,
     devices: &mut NativeDecodeDevices<'_, '_>,
 ) -> Result<(CompletedQsaKvAppend, Box<[f32]>)> {
+    let append = append_kv(env, prior, index, devices)?;
+    let attended = attend_selected(env, index, devices, &append)?;
+    Ok((append, attended))
+}
+
+/// The step's K/V appended to the owner-bound canonical INT8 prior.
+fn append_kv(
+    env: Env<'_, '_, '_, '_>,
+    prior: &QsaPrior,
+    index: &QsaDecodeIndex<'_, '_, '_>,
+    devices: &mut NativeDecodeDevices<'_, '_>,
+) -> Result<CompletedQsaKvAppend> {
     let Env { binding, cache, txn } = env;
-    let NativeDecodeDevices { attention, kv, stage, workspace, .. } = devices;
+    let NativeDecodeDevices { kv, stage, workspace, .. } = devices;
     // Owner-bound canonical INT8 prior; no arbitrary end or halfword conversion.
     let snapshot = prior.native_snapshot(kv)?;
     let append = index.with_completed_kv(binding, cache, txn, |k, v| {
@@ -202,6 +226,18 @@ fn append_attend(
     if append.rows() != 1 {
         return Err(Error::IdentityMismatch);
     }
+    Ok(append)
+}
+
+/// The appended K/V attended over the selected blocks; the attended values and the gate are finite.
+fn attend_selected(
+    env: Env<'_, '_, '_, '_>,
+    index: &QsaDecodeIndex<'_, '_, '_>,
+    devices: &mut NativeDecodeDevices<'_, '_>,
+    append: &CompletedQsaKvAppend,
+) -> Result<Box<[f32]>> {
+    let Env { binding, cache, txn } = env;
+    let NativeDecodeDevices { attention, kv, workspace, .. } = devices;
     let attended = index.with_completed_buffers(binding, cache, txn, |q, ids, steps| {
         let inputs = QsaAttentionInputs::new(q, ids, steps, 1).map_err(driver)?;
         let actual = attention.attend(workspace, kv, append.final_snapshot(), &inputs).map_err(driver)?;
@@ -212,7 +248,7 @@ fn append_attend(
     })?;
     validate_values(&attended, 6144)?;
     validate_values(index.gate(), 6144)?;
-    Ok((append, attended))
+    Ok(attended)
 }
 
 /// Native decode gate F32 expf/multiply; Out is the original scalar Q8_1

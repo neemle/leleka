@@ -65,7 +65,7 @@ impl<'ctx> ProjectionRow<'_, 'ctx> {
         input: &ResidualReady,
         role: Role,
     ) -> Result<()> {
-        self.check_identity(binding, cache, txn, layer, input, role)?;
+        self.check_identity(binding, cache, txn, input, (layer, role))?;
         self.check_provider(binding, cache, layer, role)?;
         self.check_row(role)
     }
@@ -74,25 +74,32 @@ impl<'ctx> ProjectionRow<'_, 'ctx> {
         binding: &ModelBinding,
         cache: &DenseWeightCache<'_>,
         txn: &QwenStepTxn<'_, '_>,
-        layer: LayerId,
         input: &ResidualReady,
-        role: Role,
+        key: (LayerId, Role),
     ) -> Result<()> {
         txn.validate_projection_branch(&self.origin)?;
         txn.validate_input(input.identity().token(), input.identity().position())?;
         let context = txn.cuda_context()?;
         cache.retained_context(binding, context)?;
-        if !self.binding.matches(&binding.identity())
-            || !std::ptr::eq(self.context, context)
-            || self.layer != layer
-            || self.role != role
-            || !std::ptr::eq(self.source, input)
-            || self.source.identity() != input.identity()
-        {
+        if !self.same_row(binding, context, input, key) {
             return Err(Error::IdentityMismatch);
         }
-        input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
+        input.validate_origin(&binding.identity(), GrRole::Attention(key.0.get()))?;
         Ok(())
+    }
+    fn same_row(
+        &self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+        input: &ResidualReady,
+        (layer, role): (LayerId, Role),
+    ) -> bool {
+        self.binding.matches(&binding.identity())
+            && std::ptr::eq(self.context, context)
+            && self.layer == layer
+            && self.role == role
+            && std::ptr::eq(self.source, input)
+            && self.source.identity() == input.identity()
     }
     fn check_provider(
         &self,

@@ -162,12 +162,16 @@ impl<'ctx> OriginalNativeOutput<'ctx> {
         let selected = graph.native_head_after_launch(stream, sampling).map_err(driver)?;
         self.validate(binding, self.context)?;
         authenticate()?;
-        if selected.position() != sampling.position
+        self.check_selected(&selected, sampling.position)?;
+        Ok(selected)
+    }
+    fn check_selected(&self, selected: &NativeHeadSelection, position: u64) -> Result<()> {
+        if selected.position() != position
             || selected.vocabulary() != self.head.as_ref().ok_or(Error::IdentityMismatch)?.vocabulary()
         {
             return Err(Error::IdentityMismatch);
         }
-        Ok(selected)
+        Ok(())
     }
     pub(in crate::qwen_forward) fn close(mut self) -> Result<()> {
         let embed = self.embed.take().map_or(Ok(()), |e| e.close().map_err(driver));

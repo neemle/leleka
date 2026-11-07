@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use leleka_cuda_driver::NativeBatchWorkspace;
 
 impl<'ctx> PromptPleHistory<'ctx> {
     pub(in super::super) fn from_prior(
@@ -63,7 +64,7 @@ pub(super) fn run_transfer<'ctx, T>(
     context: &Context<'_>,
     producer: &mut OriginalPromptDevice<'ctx>,
     span: impl Sized,
-    transfer: impl FnOnce(&mut OriginalPromptDevice<'ctx>, &mut leleka_cuda_driver::NativeBatchWorkspace<'ctx>) -> Result<T>,
+    transfer: impl FnOnce(&mut OriginalPromptDevice<'ctx>, &mut NativeBatchWorkspace<'ctx>) -> Result<T>,
 ) -> Result<T> {
     let result = (|| {
         let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;

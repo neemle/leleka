@@ -303,7 +303,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         cache: &'weight DenseWeightCache<'ctx>,
         producer: &mut OriginalPromptDevice<'ctx>,
         next_role: GrRole,
-        produce: impl FnOnce(OriginalDeviceGrRead<'arena, 'loan, 'ctx>) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>>,
+        produce: impl FnOnce(OriginalDeviceGrRead<'arena, 'loan, 'ctx>) -> DeviceBlockResult<'arena, 'loan, 'ctx>,
     ) -> Result<PromptDeviceNormedRows<'weight, 'source, 'arena, 'loan, 'ctx>> {
         self.check_normed_step(binding, cache, next_role)?;
         let (gamma, epsilon) = normed_gamma(binding, cache, next_role)?;
@@ -363,11 +363,14 @@ fn normed_gamma<'w, 'ctx>(
     Ok((gamma, resident.weights.epsilon()))
 }
 
+/// What a block producer returns: the block of the device read's lease.
+pub(super) type DeviceBlockResult<'arena, 'loan, 'ctx> = Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>>;
+
 /// The producer consumes the device read and must return a block of the very same lease.
 pub(super) fn produce_block<'arena, 'loan, 'ctx>(
     device: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
-    produce: impl FnOnce(OriginalDeviceGrRead<'arena, 'loan, 'ctx>) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>>,
-) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>> {
+    produce: impl FnOnce(OriginalDeviceGrRead<'arena, 'loan, 'ctx>) -> DeviceBlockResult<'arena, 'loan, 'ctx>,
+) -> DeviceBlockResult<'arena, 'loan, 'ctx> {
     let identity = device.lease_identity();
     let block = produce(device)?;
     if !identity.same_lease(&block.lease_identity()) {

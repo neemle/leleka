@@ -70,6 +70,20 @@ struct AttendBuffers<'ctx> {
     y: Option<DeviceBuffer<'ctx>>,
 }
 impl<'ctx> AttendBuffers<'ctx> {
+    /// Query, keys and values uploaded, then the output allocated.
+    fn upload(
+        &mut self,
+        context: &'ctx Context<'ctx>,
+        query: &[f32],
+        (keys, values): (&[u8], &[u8]),
+        failed: &Cell<bool>,
+    ) -> Result<()> {
+        self.q = Some(upload_retained_f32(context, query, failed)?);
+        self.k = Some(upload_retained_bytes(context, keys, failed)?);
+        self.v = Some(upload_retained_bytes(context, values, failed)?);
+        self.y = Some(allocate(context, Q)?);
+        Ok(())
+    }
     fn launch(
         &mut self,
         context: &'ctx Context<'ctx>,
@@ -78,10 +92,7 @@ impl<'ctx> AttendBuffers<'ctx> {
         width: u32,
         failed: &Cell<bool>,
     ) -> Result<Box<[f32]>> {
-        self.q = Some(upload_retained_f32(context, query, failed)?);
-        self.k = Some(upload_retained_bytes(context, keys, failed)?);
-        self.v = Some(upload_retained_bytes(context, values, failed)?);
-        self.y = Some(allocate(context, Q)?);
+        self.upload(context, query, (keys, values), failed)?;
         let (q, k, v) = (self.q.as_ref(), self.k.as_ref(), self.v.as_ref());
         let (q, k, v) =
             (q.ok_or(Error::CudaExecution)?, k.ok_or(Error::CudaExecution)?, v.ok_or(Error::CudaExecution)?);
@@ -138,12 +149,12 @@ pub(super) fn gate_retained<'ctx>(
     let read = settle_retained(result, cleanup, &mut gated, &attended.failed)?;
     Ok(QsaGated { context, buffer: gated, values: read, failed: attended.failed })
 }
-fn launch_gate<'ctx>(
+/// The attended row is this context's own, healthy and finite, with a full output buffer: that buffer.
+fn check_gate_inputs<'a, 'ctx>(
     context: &'ctx Context<'ctx>,
-    attended: &QsaAttended<'ctx>,
+    attended: &'a QsaAttended<'ctx>,
     gate_values: &[f32],
-    (gate, gated): (&mut Option<DeviceBuffer<'ctx>>, &mut Option<DeviceBuffer<'ctx>>),
-) -> Result<Box<[f32]>> {
+) -> Result<&'a DeviceBuffer<'ctx>> {
     if !std::ptr::eq(context, attended.context) {
         return Err(Error::IdentityMismatch);
     }
@@ -156,6 +167,15 @@ fn launch_gate<'ctx>(
     if actual.len() != Q * 4 {
         return Err(Error::InvalidDimension);
     }
+    Ok(actual)
+}
+fn launch_gate<'ctx>(
+    context: &'ctx Context<'ctx>,
+    attended: &QsaAttended<'ctx>,
+    gate_values: &[f32],
+    (gate, gated): (&mut Option<DeviceBuffer<'ctx>>, &mut Option<DeviceBuffer<'ctx>>),
+) -> Result<Box<[f32]>> {
+    let actual = check_gate_inputs(context, attended, gate_values)?;
     *gate = Some(upload_retained_f32(context, gate_values, &attended.failed)?);
     *gated = Some(allocate(context, Q)?);
     let (gate_buffer, output) =

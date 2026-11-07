@@ -132,16 +132,9 @@ fn conv_history(
     let context = transport.context;
     let conv = transport.allocate(PLE_HC * 4)?;
     let next = transport.allocate(PLE_HISTORY * 4)?;
-    let (inputs, outputs) = transport.buffers.split_at_mut(conv);
-    let (conv_output, next_output) = outputs.split_at_mut(1);
+    let operands = conv_operands(&mut transport.buffers, conv, prior, normalized_index)?;
     let result = context
-        .ple_conv_history_f32(
-            at(inputs, prior)?,
-            at(inputs, normalized_index)?,
-            conv_weights,
-            conv_output[0].as_mut().ok_or(Error::IdentityMismatch)?,
-            next_output[0].as_mut().ok_or(Error::IdentityMismatch)?,
-        )
+        .ple_conv_history_f32(operands.prior, operands.normalized, conv_weights, operands.conv, operands.next)
         .map_err(ple_driver_error);
     transport.note(&result);
     result?;
@@ -149,6 +142,30 @@ fn conv_history(
     let next = transport.certify(next, Role::History)?;
     let conv_index = transport.validate(&conv, Role::Conv)?;
     Ok((conv_index, next))
+}
+
+/// The four buffers of the conv-and-history kernel: two inputs read, two outputs written.
+struct ConvOperands<'a, 'ctx> {
+    prior: &'a DeviceBuffer<'ctx>,
+    normalized: &'a DeviceBuffer<'ctx>,
+    conv: &'a mut DeviceBuffer<'ctx>,
+    next: &'a mut DeviceBuffer<'ctx>,
+}
+
+fn conv_operands<'a, 'ctx>(
+    buffers: &'a mut [Option<DeviceBuffer<'ctx>>],
+    conv: usize,
+    prior: usize,
+    normalized_index: usize,
+) -> Result<ConvOperands<'a, 'ctx>> {
+    let (inputs, outputs) = buffers.split_at_mut(conv);
+    let (conv_output, next_output) = outputs.split_at_mut(1);
+    Ok(ConvOperands {
+        prior: at(inputs, prior)?,
+        normalized: at(inputs, normalized_index)?,
+        conv: conv_output[0].as_mut().ok_or(Error::IdentityMismatch)?,
+        next: next_output[0].as_mut().ok_or(Error::IdentityMismatch)?,
+    })
 }
 
 #[cfg(test)]
