@@ -3,15 +3,86 @@
 #[allow(unused_imports)]
 use super::*;
 
-/// `kernel_ab time ...`: one fresh process, one case, the resident and the streamed regime, JSON written by tmp +
-/// rename. Exit codes as
-/// `kab time`: 0 ok; 1 usage / refused input; 3 a regime kept no slice or a slice migrated off the pin; 4 the final
-/// output differs.
-pub(super) fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
-    let t = parse_time_args(args)?;
-    let wall0 = mono_ns();
-    // pin first (before any buffer or pool exists, so the pool's threads inherit the mask), then the facts about the
-    // pin
+mod doc;
+
+/// What the pinned CPU looked like before the run (read from sysfs and /proc, Linux only).
+struct PinStart {
+    cpu_dir: String,
+    sib_text: String,
+    sibling: Option<usize>,
+    sib0: Option<(u64, u64)>,
+    pin0: Option<(u64, u64)>,
+    load0: String,
+}
+
+/// What it looked like after the run, and the threads of the process with the CPU each last ran on.
+struct PinEnd {
+    threads: Vec<(String, Option<usize>)>,
+    sib1: Option<(u64, u64)>,
+    pin1: Option<(u64, u64)>,
+}
+
+/// The case of the run directory: the manifest hash, its entry and the verified input.
+struct LoadedCase {
+    manifest_sha: String,
+    entry: CaseEntry,
+    case: CaseIn,
+}
+
+impl LoadedCase {
+    /// The bytes of one expert (gate, up and down weights).
+    fn expert_bytes(&self) -> usize {
+        self.case.header.input_at() - IN_HEADER
+    }
+}
+
+/// The managed environment, the kernel report and the tree of this process.
+struct HostInfo {
+    env: BTreeMap<String, String>,
+    report: Vec<String>,
+    tree: &'static str,
+}
+
+/// The streamed set: K copies, K x stride at least 2 x the last-level cache of the pinned CPU (the design choice of
+/// kab_time.cpp).
+struct StreamPlan {
+    llc: Llc,
+    stride: usize,
+    copies_k: usize,
+}
+
+/// Everything known before the first timed call.
+struct TimeRun<'a> {
+    args: &'a [String],
+    t: TimeArgs,
+    wall0: u64,
+    start: PinStart,
+    loaded: LoadedCase,
+    host: HostInfo,
+    plan: StreamPlan,
+}
+
+/// The timed regimes: JSON of each, whether all are ok, and the kept slices of the two regimes.
+struct RegimeResults {
+    json: Vec<String>,
+    all_ok: bool,
+    kept_res: usize,
+    kept_stm: usize,
+}
+
+/// What the timed calls found.
+struct Measured {
+    selfcheck: bool,
+    regimes: RegimeResults,
+    ghz: (f64, f64),
+    final_same: bool,
+    output_sha: String,
+}
+
+/// Pins the process to `t.pin` before any buffer or pool exists (so the pool's threads inherit the mask), then reads
+/// the
+/// facts about the pin.
+fn pin_and_probe(t: &TimeArgs) -> Result<PinStart, String> {
     if rust_topology::pin_current_thread(t.pin as i32) < 0 {
         return Err(format!("the pin to CPU {} was refused", t.pin));
     }
@@ -24,24 +95,30 @@ pub(super) fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
     let sib0 = sibling.and_then(proc_stat_cpu);
     let pin0 = proc_stat_cpu(t.pin);
     let load0 = read_text("/proc/loadavg");
+    Ok(PinStart { cpu_dir, sib_text, sibling, sib0, pin0, load0 })
+}
 
-    // the case: the KAB1 reader rule (validate, then use) and the manifest and case input hashes
+/// The case: the KAB1 reader rule (validate, then use) and the manifest and case input hashes.
+fn load_case(t: &TimeArgs) -> Result<LoadedCase, String> {
     let (manifest_bytes, _provenance, cases, _files) = read_manifest(&t.dir).map_err(|e| e.to_string())?;
     let manifest_sha = sha_hex(&manifest_bytes);
     let entry =
         cases.iter().find(|c| c.id == t.case).ok_or_else(|| format!("case {} is not in the manifest", t.case))?;
-    let case = read_case_in(&t.dir, entry).map_err(|e| e.to_string())?;
-    let header = case.header;
-    let weights = &case.blob[IN_HEADER..header.input_at()];
-    let expert_bytes = weights.len();
+    let entry = entry.clone();
+    let case = read_case_in(&t.dir, &entry).map_err(|e| e.to_string())?;
+    Ok(LoadedCase { manifest_sha, entry, case })
+}
 
-    // environment and tree
+/// The environment and the tree of this process.
+fn host_info() -> Result<HostInfo, String> {
     let env = managed_env_now();
     let report = cpu_kernel_report();
     let tree = family_of(&report).ok_or("no process kernel family line in cpu_kernel_report")?;
+    Ok(HostInfo { env, report, tree })
+}
 
-    // the streamed set: K copies, K x stride at least 2 x the last-level cache of the pinned CPU (the design choice of
-    // kab_time.cpp)
+/// The last-level cache of the pinned CPU: the override of `--llc-bytes`, else sysfs.
+fn llc_for(t: &TimeArgs) -> Result<Llc, String> {
     let llc = match (t.llc_bytes, llc_of_cpu(t.pin)) {
         (Some(bytes), found) => {
             Llc { level: found.map_or(0, |l| l.level), bytes, source: "--llc-bytes (override)".to_owned() }
@@ -54,223 +131,210 @@ pub(super) fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
     if llc.bytes == 0 {
         return Err("--llc-bytes must be positive".to_owned());
     }
+    Ok(llc)
+}
+
+fn plan_stream(t: &TimeArgs, expert_bytes: usize) -> Result<StreamPlan, String> {
+    let llc = llc_for(t)?;
     let stride = expert_bytes.div_ceil(ALIGN) * ALIGN;
     let copies_k = ((2 * llc.bytes) / stride as u64) as usize + 1;
     if copies_k * stride > (4usize << 30) {
         return Err("the streamed working set would exceed 4 GiB; check --llc-bytes".to_owned());
     }
+    Ok(StreamPlan { llc, stride, copies_k })
+}
 
-    // the pool is created AFTER the pin: its worker inherits the one-CPU mask (rust_platform::cores sees a one-CPU
-    // affinity)
-    let mut pool = DirectCpuPool::new(1).map_err(|e| format!("DirectCpuPool::new(1) failed: {e:?}"))?;
-    let want = compute_case(&mut pool, &case)?;
-    let want_bits: Vec<u32> = want.iter().map(|v| v.to_bits()).collect();
-    let output_sha = f32_bits_sha(&want);
-
-    let mut tokens = Arena::<f32>::new(header.rows * H);
-    tokens.slice_mut(header.rows * H).copy_from_slice(&case.input());
-    let mut resident = Arena::<u8>::new(stride);
-    resident.slice_mut(expert_bytes).copy_from_slice(weights);
-    let mut streamed = Arena::<u8>::new(stride * copies_k);
-    for k in 0..copies_k {
-        streamed.slice_mut(stride * copies_k)[k * stride..k * stride + expert_bytes].copy_from_slice(weights);
+impl<'a> TimeRun<'a> {
+    fn prepare(args: &'a [String]) -> Result<Self, String> {
+        let t = parse_time_args(args)?;
+        let wall0 = mono_ns();
+        let start = pin_and_probe(&t)?;
+        let loaded = load_case(&t)?;
+        let host = host_info()?;
+        let plan = plan_stream(&t, loaded.expert_bytes())?;
+        Ok(Self { args, t, wall0, start, loaded, host, plan })
     }
-    let res_copies: Vec<&[u8]> = vec![resident.slice(expert_bytes)];
-    let stm_all = streamed.slice(stride * copies_k);
-    let stm_copies: Vec<&[u8]> = (0..copies_k).map(|k| &stm_all[k * stride..k * stride + expert_bytes]).collect();
 
-    let mut timed = Timed {
+    /// Writes the document by tmp + rename.
+    fn write_report(&self, end: &PinEnd, m: &Measured) -> Result<(), String> {
+        let j = doc::TimeDoc { run: self, end, m }.document();
+        let t = &self.t;
+        let tmp = PathBuf::from(format!("{}.tmp", t.out.display()));
+        fs::write(&tmp, j.as_bytes()).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        fs::rename(&tmp, &t.out).map_err(|e| format!("rename to {}: {e}", t.out.display()))
+    }
+
+    /// Prints the summary line and maps the findings to the exit code.
+    fn finish(&self, m: &Measured) -> ExitCode {
+        let (t, tree, copies_k) = (&self.t, self.host.tree, self.plan.copies_k);
+        let (kept_res, kept_stm) = (m.regimes.kept_res, m.regimes.kept_stm);
+        println!(
+            "kernel_ab time: case={} tree={tree} pin={} slices={} resident_kept={kept_res} streamed_kept={kept_stm} \
+            K={copies_k} out={}",
+            t.case,
+            t.pin,
+            t.slices,
+            t.out.display()
+        );
+        if !m.regimes.all_ok {
+            eprintln!("kernel_ab time: a regime has no kept slice or a slice migrated off CPU {}", t.pin);
+            return ExitCode::from(3);
+        }
+        if !m.final_same {
+            eprintln!("kernel_ab time: the final output differs from the first call's");
+            return ExitCode::from(4);
+        }
+        ExitCode::SUCCESS
+    }
+}
+
+impl PinEnd {
+    fn read(run: &TimeRun) -> Self {
+        let threads = observed_threads();
+        let sib1 = run.start.sibling.and_then(proc_stat_cpu);
+        let pin1 = proc_stat_cpu(run.t.pin);
+        Self { threads, sib1, pin1 }
+    }
+}
+
+/// The aligned buffers of the run: the activations, the one resident expert copy and the K streamed copies.
+struct Buffers {
+    tokens: Arena<f32>,
+    resident: Arena<u8>,
+    streamed: Arena<u8>,
+}
+
+impl Buffers {
+    fn new(case: &CaseIn, plan: &StreamPlan) -> Self {
+        let header = case.header;
+        let weights = &case.blob[IN_HEADER..header.input_at()];
+        let (expert_bytes, stride, all) = (weights.len(), plan.stride, plan.stride * plan.copies_k);
+        let mut tokens = Arena::<f32>::new(header.rows * H);
+        tokens.slice_mut(header.rows * H).copy_from_slice(&case.input());
+        let mut resident = Arena::<u8>::new(stride);
+        resident.slice_mut(expert_bytes).copy_from_slice(weights);
+        let mut streamed = Arena::<u8>::new(all);
+        for k in 0..plan.copies_k {
+            streamed.slice_mut(all)[k * stride..k * stride + expert_bytes].copy_from_slice(weights);
+        }
+        Self { tokens, resident, streamed }
+    }
+}
+
+/// The weight copies the timed calls cycle over, per regime.
+struct CopySets<'a> {
+    resident: Vec<&'a [u8]>,
+    streamed: Vec<&'a [u8]>,
+    expert_bytes: usize,
+    plan: &'a StreamPlan,
+}
+
+impl<'a> CopySets<'a> {
+    fn new(bufs: &'a Buffers, plan: &'a StreamPlan, expert_bytes: usize) -> Self {
+        let resident: Vec<&[u8]> = vec![bufs.resident.slice(expert_bytes)];
+        let stm_all = bufs.streamed.slice(plan.stride * plan.copies_k);
+        let streamed: Vec<&[u8]> =
+            (0..plan.copies_k).map(|k| &stm_all[k * plan.stride..k * plan.stride + expert_bytes]).collect();
+        Self { resident, streamed, expert_bytes, plan }
+    }
+
+    /// The copies the selfcheck calls: the first resident one and the first and last streamed ones.
+    fn probes(&self) -> [&'a [u8]; 3] {
+        [self.resident[0], self.streamed[0], self.streamed[self.plan.copies_k - 1]]
+    }
+
+    fn spec(&self, t: &TimeArgs, label: &'a str, copies: &[&'a [u8]], selfcheck: bool) -> RegimeSpec<'a> {
+        RegimeSpec {
+            label,
+            copies: copies.to_vec(),
+            expert_bytes: self.expert_bytes,
+            stride: self.plan.stride,
+            llc: &self.plan.llc,
+            slices: t.slices,
+            slice_ms: t.slice_ms,
+            pin: t.pin,
+            selfcheck,
+        }
+    }
+}
+
+fn new_timed(pool: DirectCpuPool, header: InHeader, tokens: &[f32]) -> Result<Timed<'_>, String> {
+    Ok(Timed {
         pool,
         gu: gate_up_row(header.gu).ok_or("gate/up type")?.1,
         down: down_row(header.down).ok_or("down type")?.1,
         header,
         pairs: (0..header.rows).map(|r| (r, 0)).collect(),
-        tokens: tokens.slice(header.rows * H),
+        tokens,
         out: vec![0.0f32; header.rows * H],
-    };
-    // selfcheck: the timed call's output on every aligned copy is bit-identical to the first (unaligned) call's
+    })
+}
+
+fn same_bits(out: &[f32], want_bits: &[u32]) -> bool {
+    out.iter().map(|v| v.to_bits()).eq(want_bits.iter().copied())
+}
+
+/// The timed call's output on every aligned copy is bit-identical to the first (unaligned) call's.
+fn selfcheck(timed: &mut Timed, want_bits: &[u32], weights: [&[u8]; 3]) -> Result<bool, String> {
     let mut selfcheck = true;
-    for w in [res_copies[0], stm_copies[0], stm_copies[copies_k - 1]] {
+    for w in weights {
         timed.call(w)?;
-        selfcheck &= timed.out.iter().map(|v| v.to_bits()).eq(want_bits.iter().copied());
+        selfcheck &= same_bits(&timed.out, want_bits);
     }
     if !selfcheck {
         return Err("selfcheck failed: the timed call differs from the first call".to_owned());
     }
+    Ok(selfcheck)
+}
 
-    let ghz0 = core_ghz();
-    let mut regimes = Vec::new();
-    let mut all_ok = true;
-    let (mut kept_res, mut kept_stm) = (0, 0);
+fn run_regimes(t: &TimeArgs, timed: &mut Timed, sets: &CopySets, selfcheck: bool) -> Result<RegimeResults, String> {
+    let mut res = RegimeResults { json: Vec::new(), all_ok: true, kept_res: 0, kept_stm: 0 };
     for (label, copies, sel) in
-        [("RESIDENT", &res_copies, RegimeSel::Resident), ("STREAMED", &stm_copies, RegimeSel::Streamed)]
+        [("RESIDENT", &sets.resident, RegimeSel::Resident), ("STREAMED", &sets.streamed, RegimeSel::Streamed)]
     {
         if t.regime != RegimeSel::Both && t.regime != sel {
             continue;
         }
-        let spec = RegimeSpec {
-            label,
-            copies: copies.clone(),
-            expert_bytes,
-            stride,
-            llc: &llc,
-            slices: t.slices,
-            slice_ms: t.slice_ms,
-            pin: t.pin,
-            selfcheck,
-        };
-        let r = run_regime(&mut timed, &spec)?;
-        all_ok &= r.ok;
+        let r = run_regime(timed, &sets.spec(t, label, copies, selfcheck))?;
+        res.all_ok &= r.ok;
         if sel == RegimeSel::Resident {
-            kept_res = r.kept
+            res.kept_res = r.kept
         } else {
-            kept_stm = r.kept
+            res.kept_stm = r.kept
         }
-        regimes.push(r.json);
+        res.json.push(r.json);
     }
-    let ghz1 = core_ghz();
-    timed.call(res_copies[0])?;
-    let final_same = timed.out.iter().map(|v| v.to_bits()).eq(want_bits.iter().copied());
+    Ok(res)
+}
 
-    let threads = observed_threads();
-    let sib1 = sibling.and_then(proc_stat_cpu);
-    let pin1 = proc_stat_cpu(t.pin);
-    let frac = |f: Option<f64>| f.map_or("null".to_owned(), |v| jnum(v, 4));
-    let rust_fmt = |l: &str| jstr(l);
-    let (gu_name, down_name) =
-        (gate_up_row(header.gu).map_or("?", |x| x.4), down_row(header.down).map_or("?", |x| x.4));
-    let in_name = format!("case-{}.in", t.case);
-    let command_line = format!(
-        "time --run-dir {} --case {} --slices {} --pin {} --out {}{}{}",
-        t.dir.display(),
-        t.case,
-        t.slices,
-        t.pin,
-        t.out.display(),
-        if args.iter().any(|a| a == "--slice-ms") { format!(" --slice-ms {}", t.slice_ms) } else { String::new() },
-        match t.regime {
-            RegimeSel::Both => String::new(),
-            RegimeSel::Resident => " --regime resident".to_owned(),
-            RegimeSel::Streamed => " --regime streamed".to_owned(),
-        }
-    );
-    let mut j = String::from(
-        "{\n  \"format\": \"KAB1-time\",\n  \"version\": 1,\n  \"mode\": \"time\",\n  \"writer\": \"rust\",\n",
-    );
-    j += &format!(
-        "  \"command_line\": {},\n  \"run_dir\": {},\n  \"manifest_sha256\": {},\n",
-        jstr(&command_line),
-        jstr(&t.dir.display().to_string()),
-        jstr(&manifest_sha)
-    );
-    j += &format!(
-        "  \"case\": {{\"id\": {}, \"gu_type\": {}, \"down_type\": {}, \"gu_name\": {}, \"down_name\": {}, \"rows\": \
-        {}, \"input_file\": {}, \"input_sha256\": {}, \"input_sha256_matches_manifest\": true, \"expert_bytes\": \
-        {}}},\n",
-        jstr(&t.case),
-        header.gu,
-        header.down,
-        jstr(gu_name),
-        jstr(down_name),
-        header.rows,
-        jstr(&in_name),
-        jstr(&entry.in_sha256),
-        expert_bytes
-    );
-    j += &format!(
-        "  \"tree\": {},\n  \"tree_detail\": {{\"tree\": {}, \"cpu_report\": [{}], \"strata_env\": {}}},\n  \
-        \"effective_env\": {},\n",
-        jstr(tree),
-        jstr(tree),
-        report.iter().map(|l| rust_fmt(l)).collect::<Vec<_>>().join(", "),
-        json_env(&env),
-        json_env(&env)
-    );
-    j += &format!(
-        "  \"pool\": {{\"workers\": 1, \"host_drains\": true, \"threads_observed\": [{}], \"note\": \
-        \"DirectCpuPool::new(1): one worker thread plus the calling thread that drains beside it (pool.cpp \
-        host_works_); both inherit the one-CPU mask of the pin\"}},\n",
-        threads
-            .iter()
-            .map(|(n, c)| format!(
-                "{{\"name\": {}, \"cpu\": {}}}",
-                jstr(n),
-                c.map_or("null".to_owned(), |c| c.to_string())
-            ))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    j += &format!(
-        "  \"pin\": {{\"cpu\": {}, \"thread_siblings_list\": {}, \"sibling_cpu\": {}, \"physical_core_id\": {}, \
-        \"pin_busy_fraction_during_run\": {}, \"sibling_busy_fraction_during_run\": {}, \"sibling_busy_note\": \
-        \"/proc/stat jiffies of the sibling logical CPU between the start and the end of this process; it is recorded, \
-        no threshold is applied here\", \"scaling_governor\": {}, \"cpufreq_boost\": {}, \"loadavg_start\": {}, \
-        \"loadavg_end\": {}, \"final_cpu\": {}}},\n",
-        t.pin,
-        jstr(&sib_text),
-        sibling.map_or("null".to_owned(), |s| s.to_string()),
-        jstr(&read_text(&format!("{cpu_dir}/topology/core_id"))),
-        frac(busy_fraction(pin0, pin1)),
-        if sibling.is_some() { frac(busy_fraction(sib0, sib1)) } else { "null".to_owned() },
-        jstr(&read_text(&format!("{cpu_dir}/cpufreq/scaling_governor"))),
-        jstr(&read_text("/sys/devices/system/cpu/cpufreq/boost")),
-        jstr(&load0),
-        jstr(&read_text("/proc/loadavg")),
-        current_cpu().map_or("null".to_owned(), |c| c.to_string())
-    );
-    j += &format!(
-        "  \"buffers\": {{\"alignment_bytes\": {ALIGN}, \"expert_copy_stride_bytes\": {stride}, \
-        \"activations_aligned\": true, \"scratch_aligned\": false, \"scratch_note\": \"the pool's own scratch is \
-        allocated inside the crate\"}},\n"
-    );
-    j += &format!(
-        "  \"clock_calibration\": {{\"method\": {}, \"source\": \"engine/strata/src/kernels/cpu/tq_cpu_parity.cpp \
-        --bench: core_ghz() lines 273-284, time_slice() lines 290-304; the dependent-add chain needs inline assembly, \
-        so the safe Rust twin chains multiplies\", \"drop_rule\": {{\"source_file\": \
-        \"engine/strata/src/kernels/cpu/tq_cpu_parity.cpp\", \"source_line\": 303, \"source_text\": \"std::fabs(g1 - \
-        g0) > 0.05 * g0\", \"fraction\": {}, \"meaning\": \"a slice whose calibrated clock moved by more than 5 \
-        percent between its before and after calibration is dropped\"}}, \"slice_ms_source\": \"tq_cpu_parity.cpp:461 \
-        slice_ms = quick ? 40 : 60\", \"ghz_at_start\": {}, \"ghz_at_end\": {}, \"tsc_invariant\": null, \"clocks\": \
-        \"monotonic ns (std::time::Instant); no TSC read: rdtsc and lfence are unsafe intrinsics and the crate keeps \
-        unsafe_code = deny\"}},\n",
-        jstr(CLOCK_METHOD),
-        jnum(CLOCK_MOVED_FRACTION, 2),
-        jnum(ghz0, 6),
-        jnum(ghz1, 6)
-    );
-    j += &format!(
-        "  \"build\": {{\"profile\": {}, \"rustflags\": {}, \"example\": \
-        \"crates/native-cpu-expert/examples/kernel_ab.rs\"}},\n",
-        jstr(if cfg!(debug_assertions) { "dev" } else { "release" }),
-        jstr(&std::env::var("RUSTFLAGS").unwrap_or_default())
-    );
-    j += &format!(
-        "  \"selfcheck_bitwise_equal_first_call\": {selfcheck},\n  \"final_output_unchanged\": {final_same},\n  \
-        \"output_sha256\": {},\n  \"duration_ns\": {},\n  \"timing_caveat\": \"numbers from a shared host are not \
-        evidence by themselves; loadavg and the sibling busy fraction are recorded above\",\n  \"regimes\": [\n    \
-        {}\n  ]\n}}\n",
-        jstr(&output_sha),
-        mono_ns() - wall0,
-        regimes.join(",\n    ")
-    );
-    let tmp = PathBuf::from(format!("{}.tmp", t.out.display()));
-    fs::write(&tmp, j.as_bytes()).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    fs::rename(&tmp, &t.out).map_err(|e| format!("rename to {}: {e}", t.out.display()))?;
-    println!(
-        "kernel_ab time: case={} tree={tree} pin={} slices={} resident_kept={kept_res} streamed_kept={kept_stm} \
-        K={copies_k} out={}",
-        t.case,
-        t.pin,
-        t.slices,
-        t.out.display()
-    );
-    if !all_ok {
-        eprintln!("kernel_ab time: a regime has no kept slice or a slice migrated off CPU {}", t.pin);
-        return Ok(ExitCode::from(3));
-    }
-    if !final_same {
-        eprintln!("kernel_ab time: the final output differs from the first call's");
-        return Ok(ExitCode::from(4));
-    }
-    Ok(ExitCode::SUCCESS)
+/// The selfcheck, the two calibrated regimes and the final unchanged-output check.
+fn measure(run: &TimeRun, pool: DirectCpuPool, want: &[f32]) -> Result<Measured, String> {
+    let (header, expert_bytes) = (run.loaded.case.header, run.loaded.expert_bytes());
+    let want_bits: Vec<u32> = want.iter().map(|v| v.to_bits()).collect();
+    let bufs = Buffers::new(&run.loaded.case, &run.plan);
+    let mut timed = new_timed(pool, header, bufs.tokens.slice(header.rows * H))?;
+    let sets = CopySets::new(&bufs, &run.plan, expert_bytes);
+    let selfcheck = selfcheck(&mut timed, &want_bits, sets.probes())?;
+    let ghz0 = core_ghz();
+    let regimes = run_regimes(&run.t, &mut timed, &sets, selfcheck)?;
+    let ghz1 = core_ghz();
+    timed.call(sets.resident[0])?;
+    let final_same = same_bits(&timed.out, &want_bits);
+    Ok(Measured { selfcheck, regimes, ghz: (ghz0, ghz1), final_same, output_sha: f32_bits_sha(want) })
+}
+
+/// `kernel_ab time ...`: one fresh process, one case, the resident and the streamed regime, JSON written by tmp +
+/// rename.
+/// Exit codes as `kab time`: 0 ok; 1 usage / refused input; 3 a regime kept no slice or a slice migrated off the pin; 4
+/// the final output differs.
+pub(super) fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
+    let run = TimeRun::prepare(args)?;
+    // the pool is created AFTER the pin: its worker inherits the one-CPU mask (rust_platform::cores sees a one-CPU
+    // affinity)
+    let mut pool = DirectCpuPool::new(1).map_err(|e| format!("DirectCpuPool::new(1) failed: {e:?}"))?;
+    let want = compute_case(&mut pool, &run.loaded.case)?;
+    let m = measure(&run, pool, &want)?;
+    let end = PinEnd::read(&run);
+    run.write_report(&end, &m)?;
+    Ok(run.finish(&m))
 }
