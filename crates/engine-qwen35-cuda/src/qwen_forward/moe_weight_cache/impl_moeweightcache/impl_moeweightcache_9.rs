@@ -23,7 +23,14 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 .ok_or(Error::Unsupported(super::super::super::contract::Stage::MoeExpert));
         }
         self.main_entry(key, || {
-            let block = binding.moe_expert_block(weights, selection, role, 0, key.rows).map_err(binding_error)?;
+            let block = binding
+                .moe_expert_block(
+                    weights,
+                    selection,
+                    role,
+                    crate::model_binding::qwen4exp_input::MoeRows { first: 0, count: key.rows },
+                )
+                .map_err(binding_error)?;
             Ok(block.into_bytes())
         })
     }

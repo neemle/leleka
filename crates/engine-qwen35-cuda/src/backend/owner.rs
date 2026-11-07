@@ -56,16 +56,19 @@ struct OwnerCtx<'a> {
     observer: Option<&'a EvaluationObserver>,
     selection: &'a OwnerExecution,
 }
+/// What the owner thread is built from. The fields are in the order they are dropped (the reverse of the order in
+/// which they were once passed as separate parameters).
+pub(super) struct OwnerSetup {
+    pub(super) selection: OwnerExecution,
+    pub(super) observer: Option<EvaluationObserver>,
+    pub(super) rx: Receiver<Command>,
+    pub(super) config: NativeBackendConfig,
+    pub(super) instance: u64,
+}
 impl<'a> OwnerCtx<'a> {
-    fn new(
-        config: &'a NativeBackendConfig,
-        rx: &'a Receiver<Command>,
-        shared: &'a Shared,
-        instance: u64,
-        observer: Option<&'a EvaluationObserver>,
-        selection: &'a OwnerExecution,
-    ) -> Self {
-        Self { config, rx, shared, instance, observer, selection }
+    fn new(setup: &'a OwnerSetup, shared: &'a Shared) -> Self {
+        let OwnerSetup { selection, observer, rx, config, instance } = setup;
+        Self { config, rx, shared, instance: *instance, observer: observer.as_ref(), selection }
     }
     fn run(&self) {
         let mut serial = 0_u64;
@@ -124,13 +127,6 @@ fn refuse_unloaded(shared: &Shared, command: Command) {
     }
 }
 
-pub(super) fn owner(
-    config: NativeBackendConfig,
-    rx: Receiver<Command>,
-    shared: &Shared,
-    instance: u64,
-    observer: Option<EvaluationObserver>,
-    selection: OwnerExecution,
-) {
-    OwnerCtx::new(&config, &rx, shared, instance, observer.as_ref(), &selection).run();
+pub(super) fn owner(setup: OwnerSetup, shared: &Shared) {
+    OwnerCtx::new(&setup, shared).run();
 }

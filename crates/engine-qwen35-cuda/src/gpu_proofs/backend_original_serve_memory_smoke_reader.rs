@@ -53,20 +53,27 @@ fn print_means(a: &[f64], b: &[f64], c: &[f64]) {
         mean(b) / mean(a).max(1e-9)
     );
 }
+/// One measured phase of the reader scenario: its label and the prompt each of its requests extends.
+#[derive(Clone, Copy)]
+struct Phase<'a> {
+    label: &'a str,
+    prompt: &'a [u32],
+}
 impl Mem<'_, '_> {
     pub(super) fn reader(&mut self) {
         let cfg = Reader::from_env();
         let prompt = self.prompt("<|im_start|>user\nExplain.\n", 1, 3000);
         NO_STOP.store(true, Ordering::Relaxed);
         let (mut a, mut b, mut c) = (Vec::new(), Vec::new(), Vec::new());
-        self.reader_phase("A-no-reader", &prompt, &cfg, &mut a, &|| true);
+        self.reader_phase(Phase { label: "A-no-reader", prompt: &prompt }, &cfg, &mut a, &|| true);
         let stop = Arc::new(AtomicBool::new(false));
         let read_bytes = Arc::new(AtomicU64::new(0));
         let reader = spawn_reader(cfg.path.clone(), cfg.gib, stop.clone(), read_bytes.clone());
         // B lasts until the reader has streamed its volume (or finished): a request every ~1-2 s, minutes of
         // page-cache churn
         let (rb, st, gib) = (read_bytes.clone(), stop.clone(), cfg.gib);
-        self.reader_phase("B-reader", &prompt, &cfg, &mut b, &move || {
+        let phase = Phase { label: "B-reader", prompt: &prompt };
+        self.reader_phase(phase, &cfg, &mut b, &move || {
             rb.load(Ordering::Relaxed) >= gib << 30 || st.load(Ordering::Relaxed)
         });
         stop.store(true, Ordering::Relaxed);
@@ -75,7 +82,7 @@ impl Mem<'_, '_> {
             "MEM-READER the reader streamed {} GiB through the page cache",
             read_bytes.load(Ordering::Relaxed) >> 30
         );
-        self.reader_phase("C-after", &prompt, &cfg, &mut c, &|| true);
+        self.reader_phase(Phase { label: "C-after", prompt: &prompt }, &cfg, &mut c, &|| true);
         NO_STOP.store(false, Ordering::Relaxed);
         print_means(&a, &b, &c);
         print_report("reader-end");
@@ -84,14 +91,7 @@ impl Mem<'_, '_> {
         let f = self.governor.probe();
         (f.pswpin.unwrap_or(0), f.pswpout.unwrap_or(0))
     }
-    fn reader_phase(
-        &mut self,
-        label: &str,
-        prompt: &[u32],
-        cfg: &Reader,
-        rates: &mut Vec<f64>,
-        until: &dyn Fn() -> bool,
-    ) {
+    fn reader_phase(&mut self, phase: Phase<'_>, cfg: &Reader, rates: &mut Vec<f64>, until: &dyn Fn() -> bool) {
         for i in 0..usize::MAX {
             if i >= cfg.n && until() {
                 break;
@@ -99,10 +99,11 @@ impl Mem<'_, '_> {
             if i >= 4 * cfg.n + 400 {
                 break;
             }
-            self.reader_request(label, prompt, i, cfg.new_tokens, rates);
+            self.reader_request(phase, i, cfg.new_tokens, rates);
         }
     }
-    fn reader_request(&mut self, label: &str, prompt: &[u32], i: usize, new_tokens: usize, rates: &mut Vec<f64>) {
+    fn reader_request(&mut self, phase: Phase<'_>, i: usize, new_tokens: usize, rates: &mut Vec<f64>) {
+        let Phase { label, prompt } = phase;
         let (in0, out0) = self.swap_counters();
         let mut p = prompt.to_vec();
         p.extend(self.tok(&format!("<|im_start|>user\nvariant {label} {i}\n")));

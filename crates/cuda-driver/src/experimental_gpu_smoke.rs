@@ -6,7 +6,10 @@
 //! Run (after TODO-ROOT: build the six PTX files and freeze `experimental::PINS`):
 //!   cargo test -p leleka-cuda-driver --features cuda-driver -- --ignored experimental_gpu
 use super::experimental::{KvShape, Mode, OptIn, Program};
-use super::experimental_gpu::{Experimental, Paged, StreamMap};
+use super::experimental_gpu::{
+    Experimental, GatherIndex, KvPair, PageStep, Paged, ResolveBuffers, ResolveDims, ResolveGeometry, StreamDims,
+    StreamMap,
+};
 use super::{Context, DeviceBuffer, Driver};
 use leleka_experimental_ref::{
     cache::{PoolSet, append_cell, gather_q4},
@@ -105,7 +108,13 @@ fn append_cells<'c>(
         let vc: Vec<f32> = (0..n).map(|_| rng.unit()).collect();
         let step = upload(ctx, &i32_bytes(&[pos, 0, 0, 0]));
         let (kb, vb) = (upload(ctx, &f32_bytes(&kc)), upload(ctx, &f32_bytes(&vc)));
-        gpu.q4_append_step(p, &mut k_b, &mut v_b, table_b, &step, &kb, &vb).unwrap();
+        gpu.q4_append_step(
+            p,
+            KvPair { k: &mut k_b, v: &mut v_b },
+            PageStep { table: table_b, step: &step },
+            KvPair { k: &kb, v: &vb },
+        )
+        .unwrap();
         cells.push((pos, kc, vc));
     }
     (k_b, v_b, cells)
@@ -145,7 +154,8 @@ fn assert_q4_gather<'c>(
     let step = upload(ctx, &i32_bytes(&[0, 13, 0, 6]));
     let scratch = p.shape.gather_scratch_bytes(6) as usize;
     let (mut ks, mut vs) = (zeroed(ctx, scratch), zeroed(ctx, scratch));
-    gpu.q4_gather_step(p, k_b, v_b, table_b, ids_b, &step, 6, &mut ks, &mut vs).unwrap();
+    let index = GatherIndex { table: table_b, ids: ids_b, step: &step, max_ids: 6 };
+    gpu.q4_gather_step(p, KvPair { k: k_b, v: v_b }, index, KvPair { k: &mut ks, v: &mut vs }).unwrap();
     let want_k = gather_q4(&cpu.0.k_q4, cpu.1, &ids, cpu.2).unwrap();
     let got: Vec<u16> = download(&ks, scratch).chunks(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
     assert_eq!(got, want_k, "gathered fp16 K bits");
@@ -254,32 +264,30 @@ fn resolve_inputs() -> (Vec<i32>, Vec<i32>) {
     (ids, steps)
 }
 
+/// The host-tier arrays and the slot arrays of a streamed layer, in the order of `stream_runs`.
+struct StreamArrays<'a, 'c> {
+    host: &'a [DeviceBuffer<'c>],
+    slots: &'a mut [DeviceBuffer<'c>],
+}
+
 /// Uploads the ids and step records and runs `stream_resolve` (+ copy) over the host arrays into the slot arrays.
 fn resolve_on_device<'c>(
     ctx: &'c Context<'c>,
     gpu: &Experimental<'c>,
     buffers: &mut MapBuffers<'c>,
-    host: &[DeviceBuffer<'c>],
-    slots: &mut [DeviceBuffer<'c>],
+    arrays: StreamArrays<'_, 'c>,
     inputs: (&[i32], &[i32]),
 ) {
+    let StreamArrays { host, slots } = arrays;
     let (ids_b, steps_b) = (upload(ctx, &i32_bytes(inputs.0)), upload(ctx, &i32_bytes(inputs.1)));
     let host_refs: Vec<&DeviceBuffer<'_>> = host.iter().collect();
     let mut slot_refs: Vec<&mut DeviceBuffer<'_>> = slots.iter_mut().collect();
-    gpu.stream_resolve(
-        &mut buffers.map(),
-        StreamFormat::F16,
-        &KvShape::real(),
-        STREAM_BLOCKS,
-        STREAM_SLOTS,
-        &ids_b,
-        &steps_b,
-        STREAM_QUERIES,
-        STREAM_CAP,
-        &host_refs,
-        &mut slot_refs,
-    )
-    .unwrap();
+    let stream = StreamDims { n_blocks: STREAM_BLOCKS, n_slots: STREAM_SLOTS };
+    let dims = ResolveDims { stream, n_q: STREAM_QUERIES, cap: STREAM_CAP };
+    let shape = KvShape::real();
+    let geometry = ResolveGeometry { format: StreamFormat::F16, shape: &shape, dims };
+    let bufs = ResolveBuffers { ids: &ids_b, steps: &steps_b, host: &host_refs, slots: &mut slot_refs };
+    gpu.stream_resolve(&mut buffers.map(), geometry, bufs).unwrap();
 }
 
 /// Block `b` sits in slot `slot` of every array, byte for byte as in the host array.
@@ -344,7 +352,7 @@ fn experimental_gpu_stream_resolve_copies_missed_blocks() {
         let mut buffers = MapBuffers::new(&ctx);
         gpu.stream_reset(&mut buffers.map(), STREAM_BLOCKS, STREAM_SLOTS).unwrap();
         let (ids, steps) = resolve_inputs();
-        resolve_on_device(&ctx, &gpu, &mut buffers, &host, &mut slots, (&ids, &steps));
+        resolve_on_device(&ctx, &gpu, &mut buffers, StreamArrays { host: &host, slots: &mut slots }, (&ids, &steps));
         assert_resolved_like_cpu(&buffers, &slots, &host_bytes, &runs, (&ids, &steps));
         gpu.close().unwrap();
     }

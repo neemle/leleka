@@ -83,35 +83,18 @@ fn serve_request_for(
 }
 
 /// What one request reads besides the stack: the tokenizer, the stream, the stop flags and the clock.
-struct RequestIo<'x, C: Clock> {
-    tokenizer: &'x Tokenizer,
-    sink: &'x GenerationSink,
-    cancel: &'x AtomicBool,
-    shared: &'x Shared,
-    eos: u32,
-    spec_min_p: f32,
-    clock: &'x C,
+pub(in super::super::super) struct RequestIo<'x, C: Clock> {
+    pub(in super::super::super) tokenizer: &'x Tokenizer,
+    pub(in super::super::super) sink: &'x GenerationSink,
+    pub(in super::super::super) cancel: &'x AtomicBool,
+    pub(in super::super::super) shared: &'x Shared,
+    pub(in super::super::super) eos: u32,
+    pub(in super::super::super) spec_min_p: f32,
+    pub(in super::super::super) clock: &'x C,
 }
 
 /// One request over the stack; the caller owns the stream/terminal bookkeeping.
-#[allow(clippy::too_many_arguments)]
-pub(in super::super::super) fn generate(
-    stack: &mut impl ServeDevice,
-    tokenizer: &Tokenizer,
-    sink: &GenerationSink,
-    cancel: &AtomicBool,
-    shared: &Shared,
-    eos: u32,
-    prompt: &[u32],
-    request: &GenerationRequest,
-    spec_min_p: f32,
-    clock: &impl Clock,
-) -> Result<(FinishReason, Usage), GenerationFailure> {
-    let io = RequestIo { tokenizer, sink, cancel, shared, eos, spec_min_p, clock };
-    generate_with(stack, &io, prompt, request)
-}
-
-fn generate_with<C: Clock>(
+pub(in super::super::super) fn generate<C: Clock>(
     stack: &mut impl ServeDevice,
     io: &RequestIo<'_, C>,
     prompt: &[u32],
@@ -143,7 +126,8 @@ fn capture_if_configured(
     if let Some(directory) = crate::settings::process().serve.capture_dir.as_ref() {
         let (prompt, generated) = ids;
         let reused = stack.reused_tokens() as u64;
-        capture_request(std::path::Path::new(directory), prompt, generated, request, outcome.rounds as u64, reused);
+        let ids = CapturedIds { prompt, generated };
+        capture_request(std::path::Path::new(directory), ids, request, outcome.rounds as u64, reused);
     }
 }
 
@@ -170,7 +154,7 @@ fn finish_request<F: Fn() -> bool, C: Clock>(
     }
     let reused_input_tokens = stack.reused_tokens() as u64;
     let usage = Usage { input_tokens: prompt.len() as u64, output_tokens: delivery.count, reused_input_tokens };
-    report_completed(stack, sink, cancelled, env.clock, request, &usage, outcome)?;
+    report_completed(stack, &delivery, request, &usage, outcome)?;
     if cancelled() {
         return Err(GenerationFailure::Cancelled);
     }
@@ -213,28 +197,19 @@ fn operator_class(what: &str, class: impl std::fmt::Debug) {
 }
 
 /// The telemetry, the usage event and the operator lines of a request that completed.
-fn report_completed(
+fn report_completed<F: Fn() -> bool, C: Clock>(
     stack: &impl ServeDevice,
-    sink: &GenerationSink,
-    cancelled: &impl Fn() -> bool,
-    clock: &impl Clock,
+    delivery: &Delivery<'_, F, C>,
     request: &GenerationRequest,
     usage: &Usage,
     outcome: ServeOutcome,
 ) -> Result<(), GenerationFailure> {
+    let (sink, cancelled, clock) = (delivery.sink, delivery.cancelled, delivery.clock);
     let (prompt_ms, decode_ms) = stack.last_timing();
     let tier_stats = stack.expert_tier_stats();
     let tier = record_request_telemetry(request, usage, (prompt_ms, decode_ms), (outcome, tier_stats));
     emit_event(sink, cancelled, clock, GenerationEvent::Usage(usage.clone()))?;
-    log_request_end(
-        &request.request_id,
-        usage,
-        prompt_ms,
-        decode_ms,
-        outcome.produced as u64,
-        outcome.rounds as u64,
-        tier,
-    );
+    log_request_end(&request.request_id, usage, PhaseMs { prefill_ms: prompt_ms, decode_ms }, outcome, tier);
     log_legacy_outcome(stack.reused_tokens(), outcome, tier_stats);
     Ok(())
 }

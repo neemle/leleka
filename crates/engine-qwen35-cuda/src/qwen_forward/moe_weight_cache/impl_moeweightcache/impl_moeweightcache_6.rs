@@ -225,7 +225,14 @@ impl<'ctx> MoeWeightCache<'ctx> {
     ) -> Result<()> {
         for (role, key) in TRIPLET_ROLES.into_iter().zip(&plan.keys) {
             let _ = self.main_entry_protected(*key, &plan.keys, || {
-                let block = binding.moe_expert_block(weights, selection, role, 0, key.rows).map_err(binding_error)?;
+                let block = binding
+                    .moe_expert_block(
+                        weights,
+                        selection,
+                        role,
+                        crate::model_binding::qwen4exp_input::MoeRows { first: 0, count: key.rows },
+                    )
+                    .map_err(binding_error)?;
                 Ok(block.into_bytes())
             })?;
         }
@@ -300,7 +307,14 @@ fn read_triplet(
     let mut raw: [Box<[u8]>; 3] = std::array::from_fn(|_| Box::default());
     let mut read_bytes = 0usize;
     for (index, (role, key)) in TRIPLET_ROLES.into_iter().zip(keys).enumerate() {
-        let block = binding.moe_expert_block(weights, selection, role, 0, key.rows).map_err(binding_error)?;
+        let block = binding
+            .moe_expert_block(
+                weights,
+                selection,
+                role,
+                crate::model_binding::qwen4exp_input::MoeRows { first: 0, count: key.rows },
+            )
+            .map_err(binding_error)?;
         if block.bytes().len() != key.bytes {
             return Err(Error::InvalidDimension);
         }

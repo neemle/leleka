@@ -43,18 +43,8 @@ fn combined_prefix<'d>(
 ) {
     let mut resumed = QwenSession::for_binding_on_shared_device(binding, Rc::clone(context));
     let mut fresh = QwenSession::for_binding_on_shared_device(binding, Rc::clone(context));
-    let o = owners;
-    super::combined_prefix_numeric::check_on_loaded(
-        binding,
-        &o.output,
-        &mut o.kar,
-        &mut o.moe,
-        &o.dense,
-        tokenizer,
-        eos,
-        &mut resumed,
-        &mut fresh,
-    );
+    let sessions = super::combined_prefix_numeric::Sessions { resumed: &mut resumed, fresh: &mut fresh };
+    super::combined_prefix_numeric::check_on_loaded(binding, owners, tokenizer, eos, sessions);
     drop(resumed);
     drop(fresh);
 }

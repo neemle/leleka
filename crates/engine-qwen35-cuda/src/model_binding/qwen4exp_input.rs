@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use leleka_model_format::qwen4exp::{GlobalRole, LayerRole, Qwen4ExpArtifact, TensorRole};
+use leleka_model_format::qwen4exp::{GlobalRole, LayerRole, Qwen4ExpArtifact, ResolvedTensor, TensorRole};
 use std::{cell::RefCell, fmt, rc::Rc};
 
 #[path = "qwen4exp_input_decode.rs"]
@@ -41,7 +41,7 @@ mod qsa;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use moe_expert::MoeRoutedSourceScope;
 pub(crate) use moe_expert::{
-    MoeExpertBlock, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole, MoeWeightDescriptor,
+    MoeExpertBlock, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole, MoeRows, MoeWeightDescriptor,
 };
 pub(crate) use qsa::{QsaMatrixKind, QsaMatrixRole, QsaWeights};
 
@@ -67,6 +67,20 @@ pub(crate) enum InputBindingError {
     NonFinite,
 }
 pub(crate) type InputResult<T> = Result<T, InputBindingError>;
+
+/// The kind, shape and byte length of a tensor: what the artifact publishes, or what a matrix must have.
+#[derive(Clone, Copy)]
+pub(crate) struct TensorFacts<'a> {
+    pub(crate) kind: u32,
+    pub(crate) shape: &'a [u64],
+    pub(crate) bytes: u64,
+}
+impl<'a> TensorFacts<'a> {
+    /// What the artifact publishes for `tensor`.
+    pub(crate) fn of(tensor: &'a ResolvedTensor) -> Self {
+        Self { kind: tensor.kind(), shape: tensor.dimensions(), bytes: tensor.byte_length() }
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct BindingIdentity(Rc<()>);

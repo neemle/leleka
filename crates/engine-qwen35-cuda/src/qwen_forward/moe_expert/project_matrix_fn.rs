@@ -56,8 +56,14 @@ fn upload_raw_matrix<'ctx>(
     (selection, role): (MoeExpertSelection, MoeMatrixRole),
     dims: MatrixDims,
 ) -> Result<DeviceBuffer<'ctx>> {
-    let block: MoeExpertBlock =
-        binding.moe_expert_block(weights, selection, role, 0, dims.rows).map_err(binding_error)?;
+    let block: MoeExpertBlock = binding
+        .moe_expert_block(
+            weights,
+            selection,
+            role,
+            crate::model_binding::qwen4exp_input::MoeRows { first: 0, count: dims.rows },
+        )
+        .map_err(binding_error)?;
     if block.kind() != dims.kind || block.columns() != dims.columns || block.rows() != dims.rows {
         return Err(Error::InvalidDimension);
     }

@@ -123,7 +123,16 @@ impl Rig {
     ) -> Result<(FinishReason, Usage), GenerationFailure> {
         let Self { stack, tokenizer, cancel, shared, clock, .. } = self;
         let generate = original_serve::runner::generate;
-        generate(stack, tokenizer, sink, cancel, shared, eos as u32, ids, request, 0.0, &*clock)
+        let io = original_serve::runner::RequestIo {
+            tokenizer,
+            sink,
+            cancel,
+            shared,
+            eos: eos as u32,
+            spec_min_p: 0.0,
+            clock: &*clock,
+        };
+        generate(stack, &io, ids, request)
     }
 
     /// One request straight through `run_request`, for the outcome `generate` does not return.

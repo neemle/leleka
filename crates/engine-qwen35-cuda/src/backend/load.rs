@@ -33,9 +33,9 @@ pub(super) fn serve_load(
     let driver = open_driver()?;
     let context = open_checked_context(env, &driver, governed, &bound.binding)?;
     if let Some(options) = env.original {
-        return launch_original(env, options, &requested, identity, bound, context);
+        return launch_original(env, options, Published { identity, requested: &requested }, bound, context);
     }
-    serve_preview(env, &requested, identity, &bound, context, experimental_plan.as_ref())
+    serve_preview(env, Published { identity, requested: &requested }, &bound, context, experimental_plan.as_ref())
 }
 
 /// The preview (Rust-native) serve path of a Load that is not the Original serve: the experimental probe, then the
@@ -43,12 +43,12 @@ pub(super) fn serve_load(
 #[cfg(feature = "preview-path")]
 fn serve_preview<'d>(
     env: &LoadEnv<'_>,
-    requested: &RuntimeConfig,
-    identity: Identity,
+    published: Published<'_>,
     bound: &Bound,
     context: Rc<Context<'d>>,
     experimental_plan: Option<&experimental_modes::Plan>,
 ) -> Result<(), BackendError> {
+    let Published { identity, requested } = published;
     probe_experimental_plan(env, &context, experimental_plan)?;
     match serve_native(env, requested, identity, bound, &context)? {
         Some(closed) => close_context(env.shared, context, closed),
@@ -60,8 +60,7 @@ fn serve_preview<'d>(
 #[cfg(not(feature = "preview-path"))]
 fn serve_preview(
     _: &LoadEnv<'_>,
-    _: &RuntimeConfig,
-    _: Identity,
+    _: Published<'_>,
     _: &Bound,
     _: Rc<Context<'_>>,
     _: Option<&experimental_modes::Plan>,

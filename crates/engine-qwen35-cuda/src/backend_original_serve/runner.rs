@@ -75,8 +75,8 @@ mod capture_tests {
             temperature_milli: 0,
             sampling: Default::default(),
         };
-        capture_request(&dir, &[1, 2, 3], &[7, 8], &request, 2, 1);
-        capture_request(&dir, &[1, 2, 3, 7, 8, 9], &[5], &request, 1, 4);
+        capture_request(&dir, CapturedIds { prompt: &[1, 2, 3], generated: &[7, 8] }, &request, 2, 1);
+        capture_request(&dir, CapturedIds { prompt: &[1, 2, 3, 7, 8, 9], generated: &[5] }, &request, 1, 4);
         let names: Vec<String> =
             std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         let first = names.iter().filter(|n| n.starts_with("req-")).min().cloned().unwrap();
@@ -94,6 +94,10 @@ mod capture_tests {
 
 #[path = "runner/gpu_probe_fn.rs"]
 mod gpu_probe_fn;
+#[allow(unused_imports)]
+use gpu_probe_fn::CapturedIds;
+#[allow(unused_imports)]
+use gpu_probe_fn::PhaseMs;
 #[allow(unused_imports)]
 use gpu_probe_fn::admission_error;
 #[allow(unused_imports)]
@@ -113,12 +117,15 @@ use gpu_probe_fn::stack_config;
 #[path = "runner/generate_fn.rs"]
 mod generate_fn;
 #[allow(unused_imports)]
+pub(in super::super) use generate_fn::RequestIo;
+#[allow(unused_imports)]
 pub(in super::super) use generate_fn::generate;
 #[path = "runner/run_parts.rs"]
 mod run_parts;
 #[allow(unused_imports)]
 use run_parts::{
-    GenerateEnv, abandon_stack, close_context, close_stack, open_run_stack, publish_open, serve_generate, sweep_idle,
+    GenerateEnv, ModelFiles, abandon_stack, close_context, close_stack, open_run_stack, publish_open, serve_generate,
+    sweep_idle,
 };
 #[path = "runner/command_loop.rs"]
 mod command_loop;

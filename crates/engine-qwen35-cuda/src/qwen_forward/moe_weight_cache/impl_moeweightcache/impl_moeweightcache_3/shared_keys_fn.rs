@@ -32,7 +32,12 @@ fn shared_bytes(
         binding.moe_shared_scalar(weights).map_err(binding_error)
     } else {
         Ok(binding
-            .moe_expert_block(weights, MoeExpertSelection::Shared, SHARED_ROLES[index], 0, key.rows)
+            .moe_expert_block(
+                weights,
+                MoeExpertSelection::Shared,
+                SHARED_ROLES[index],
+                crate::model_binding::qwen4exp_input::MoeRows { first: 0, count: key.rows },
+            )
             .map_err(binding_error)?
             .into_bytes())
     }

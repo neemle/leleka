@@ -16,6 +16,12 @@ pub(crate) enum MtpExpertMatrix {
     Up,
     Down,
 }
+/// One matrix of one expert of the MTP expert bank.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct MtpExpertRef {
+    pub(crate) expert: u32,
+    pub(crate) matrix: MtpExpertMatrix,
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MtpRole {
     FcEmbedding,

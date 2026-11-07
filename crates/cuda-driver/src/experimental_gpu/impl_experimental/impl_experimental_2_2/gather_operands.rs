@@ -1,4 +1,4 @@
-//! The operands of the INT8 gather and the geometry of the KV-stream resolve, bundled so that each launch chain lives
+//! The operands of the INT8 gather and the launch of the KV-stream resolve, bundled so that each launch chain lives
 //! in a method of its own.
 
 #[allow(unused_imports)]
@@ -40,31 +40,16 @@ impl Q8Gather<'_, '_> {
     }
 }
 
-/// The block and slot counts of a streamed layer's residency map.
-#[derive(Clone, Copy)]
-pub(super) struct StreamDims {
-    pub(super) n_blocks: u64,
-    pub(super) n_slots: u64,
-}
-
-/// The extent of one `kv_stream_resolve`: the map dimensions plus the query count and the per-query id capacity.
-#[derive(Clone, Copy)]
-pub(super) struct ResolveDims {
-    pub(super) stream: StreamDims,
-    pub(super) n_q: u64,
-    pub(super) cap: u64,
-}
-
 impl<'c> Experimental<'c> {
     /// The `kv_stream_resolve` launch of `stream_resolve`: the map, the block ids, the step records, the scalars.
     pub(super) fn resolve_launch(
         &self,
         map: &StreamMap<'_, '_>,
-        shape: &KvShape,
+        geometry: ResolveGeometry<'_>,
         ids: &DeviceBuffer<'_>,
         steps: &DeviceBuffer<'_>,
-        dims: ResolveDims,
     ) -> Result<Launch> {
+        let ResolveGeometry { shape, dims, .. } = geometry;
         let ResolveDims { stream: StreamDims { n_blocks, n_slots }, n_q, cap } = dims;
         let call = map.bind(self.call(STREAM_RESOLVE), n_blocks, n_slots, true)?;
         let call = call.i64(i64_of(n_slots)?).ro(ids, n_q * cap * 4)?.ro(steps, n_q * STEP_BYTES)?;

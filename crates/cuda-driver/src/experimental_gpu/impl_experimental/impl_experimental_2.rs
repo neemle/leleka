@@ -63,17 +63,14 @@ impl<'c> Experimental<'c> {
 
     /// `kv_append_q4_step`: quantize one new cell (position and page table from the device `step` record) into
     /// the Q4_0 pools. Host write-through is off (null mapped pointers).
-    #[allow(clippy::too_many_arguments)] // closed ABI operands
     pub fn q4_append_step(
         &self,
         p: &Paged,
-        k_q4: &mut DeviceBuffer<'_>,
-        v_q4: &mut DeviceBuffer<'_>,
-        table: &DeviceBuffer<'_>,
-        step: &DeviceBuffer<'_>,
-        kcur: &DeviceBuffer<'_>,
-        vcur: &DeviceBuffer<'_>,
+        pools: KvPair<&mut DeviceBuffer<'_>>,
+        at: PageStep<'_, '_>,
+        cur: KvPair<&DeviceBuffer<'_>>,
     ) -> Result<()> {
+        let (KvPair { k: k_q4, v: v_q4 }, PageStep { table, step }, KvPair { k: kcur, v: vcur }) = (pools, at, cur);
         self.expect(Program::KvQ4)?;
         let grid = experimental::q4_step_grid(&p.shape)?;
         let cell = p.shape.kv_heads as u64 * p.shape.head_dim as u64 * 4;
@@ -96,25 +93,21 @@ impl<'c> Experimental<'c> {
 
     /// `kv_append_q4` (prefill): `tokens` cells starting at `pos0`; K and V are `[token][kv_head][head_dim]`.
     /// Two launches (`is_v` 0 then 1) under one drain, as the Original does.
-    #[allow(clippy::too_many_arguments)] // closed ABI operands
     pub fn q4_append_batch(
         &self,
         p: &Paged,
-        k_q4: &mut DeviceBuffer<'_>,
-        v_q4: &mut DeviceBuffer<'_>,
+        pools: KvPair<&mut DeviceBuffer<'_>>,
         table: &DeviceBuffer<'_>,
-        pos0: i64,
-        tokens: u64,
-        k: &DeviceBuffer<'_>,
-        v: &DeviceBuffer<'_>,
+        rows: BatchRows<'_, '_>,
     ) -> Result<()> {
+        let (KvPair { k: k_q4, v: v_q4 }, BatchRows { pos0, tokens, k, v }) = (pools, rows);
         self.expect(Program::KvQ4)?;
         if pos0 < 0 {
             return invalid("q4 append: negative start position");
         }
         let grid = experimental::q4_batch_grid(tokens, &p.shape)?;
-        let rows = tokens * p.shape.kv_heads as u64 * p.shape.head_dim as u64 * 4;
-        let batch = Q4Batch { p, k_q4: &*k_q4, v_q4: &*v_q4, table, k, v, pos0, rows, grid };
+        let row_bytes = tokens * p.shape.kv_heads as u64 * p.shape.head_dim as u64 * 4;
+        let batch = Q4Batch { p, k_q4: &*k_q4, v_q4: &*v_q4, table, k, v, pos0, rows: row_bytes, grid };
         let mut launches = Vec::new();
         for is_v in 0..2 {
             launches.push(batch.launch(self, is_v)?);
@@ -123,19 +116,15 @@ impl<'c> Experimental<'c> {
     }
 
     /// `kv_gather_q4_step`: dequantize the selected cells (device `ids`) into fp16 `[id][kv_head][head_dim]`.
-    #[allow(clippy::too_many_arguments)] // closed ABI operands
     pub fn q4_gather_step(
         &self,
         p: &Paged,
-        k_q4: &DeviceBuffer<'_>,
-        v_q4: &DeviceBuffer<'_>,
-        table: &DeviceBuffer<'_>,
-        ids: &DeviceBuffer<'_>,
-        step: &DeviceBuffer<'_>,
-        max_ids: u64,
-        k_scratch: &mut DeviceBuffer<'_>,
-        v_scratch: &mut DeviceBuffer<'_>,
+        pools: KvPair<&DeviceBuffer<'_>>,
+        index: GatherIndex<'_, '_>,
+        scratch: KvPair<&mut DeviceBuffer<'_>>,
     ) -> Result<()> {
+        let (KvPair { k: k_q4, v: v_q4 }, GatherIndex { table, ids, step, max_ids }) = (pools, index);
+        let KvPair { k: k_scratch, v: v_scratch } = scratch;
         self.expect(Program::KvQ4)?;
         let grid = experimental::q4_gather_grid(max_ids, &p.shape)?;
         let gather =
@@ -146,23 +135,20 @@ impl<'c> Experimental<'c> {
     // ------------------------------------------------------------------------------------ INT8 pool
 
     /// `kv_append_q8_step`. With `keys == None` the cache is V-only (keyless): no K codes, scales or K input.
-    #[allow(clippy::too_many_arguments)] // closed ABI operands
     pub fn q8_append_step(
         &self,
         p: &Paged,
-        keys: Option<(&mut DeviceBuffer<'_>, &mut DeviceBuffer<'_>, &DeviceBuffer<'_>)>,
-        v_q: &mut DeviceBuffer<'_>,
-        v_scale: &mut DeviceBuffer<'_>,
-        table: &DeviceBuffer<'_>,
-        step: &DeviceBuffer<'_>,
-        vcur: &DeviceBuffer<'_>,
+        keys: Option<Q8Append<'_, '_>>,
+        values: Q8Append<'_, '_>,
+        at: PageStep<'_, '_>,
     ) -> Result<()> {
+        let (Q8Append { q: v_q, scale: v_scale, cur: vcur }, PageStep { table, step }) = (values, at);
         self.expect(Program::KvQ8)?;
         let grid = experimental::q8_step_grid(&p.shape, keys.is_some())?;
         let operands = Q8Step { p, v_q: &*v_q, v_scale: &*v_scale, table, step };
         let c = self.call(Q8_APPEND_STEP);
         let c = match keys {
-            Some((k_q, k_scale, kcur)) => operands.keyed(c, k_q, k_scale, kcur)?,
+            Some(Q8Append { q: k_q, scale: k_scale, cur: kcur }) => operands.keyed(c, k_q, k_scale, kcur)?,
             None => operands.keyless(c)?,
         };
         let launch = c.ro(vcur, operands.cell())?.shape_scalars(&p.shape).nulls(4).finish(grid)?;

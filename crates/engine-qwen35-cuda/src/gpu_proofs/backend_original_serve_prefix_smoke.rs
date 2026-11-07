@@ -166,14 +166,21 @@ fn served_from(stack: &OriginalServeStack<'_, '_>, watch: &Watch, tokens: Vec<i3
     }
 }
 
+/// When a request is cancelled: at its n-th cancellation probe, or after its n-th round.
+#[derive(Clone, Copy)]
+struct CancelAt {
+    probes: Option<usize>,
+    rounds: Option<usize>,
+}
+
 fn serve_one(
     stack: &mut OriginalServeStack<'_, '_>,
     prompt: &[u32],
     max_new: usize,
     eos: u32,
-    cancel_probes: Option<usize>,
-    cancel_rounds: Option<usize>,
+    cancel: CancelAt,
 ) -> Result<Served, ServeError> {
+    let CancelAt { probes: cancel_probes, rounds: cancel_rounds } = cancel;
     let request =
         ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, None, 7, 0.0, vec![eos as i32]);
     let watch = Watch::new();

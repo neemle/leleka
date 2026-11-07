@@ -68,8 +68,8 @@ use env_usize_fn::geometry;
 #[allow(unused_imports)]
 use env_usize_fn::layout_options;
 #[allow(unused_imports)]
-use env_usize_fn::synthetic_mtp;
+use env_usize_fn::{MtpShape, synthetic_mtp};
 #[path = "original_serve_preflight_probe/synthetic_verifier_fn.rs"]
 mod synthetic_verifier_fn;
 #[allow(unused_imports)]
-use synthetic_verifier_fn::synthetic_verifier;
+use synthetic_verifier_fn::{Drafting, Sizes, synthetic_verifier};

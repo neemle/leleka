@@ -111,6 +111,12 @@ fn terminal_of(failure: GenerationFailure) -> GenerationTerminal {
         }
     }
 }
+/// What an arm started from: the cache counters before the request and the request's input ids.
+#[derive(Clone, Copy)]
+struct Baseline<'a> {
+    before: CacheCounts,
+    ids: &'a [u32],
+}
 impl<'ctx, 'driver> Inputs<'_, 'ctx, 'driver> {
     fn announce(&self, phase: &str, execution: EvaluationExecution) {
         eprintln!(
@@ -183,7 +189,7 @@ impl<'ctx, 'driver> Inputs<'_, 'ctx, 'driver> {
             Ok(value) => value,
             Err(failure) => self.fail(run, failure, phase, execution),
         };
-        self.finish(run, (reason, usage), (pending, session), before, ids)
+        self.finish(run, (reason, usage), (pending, session), Baseline { before, ids })
     }
     fn measure(
         &self,
@@ -197,7 +203,11 @@ impl<'ctx, 'driver> Inputs<'_, 'ctx, 'driver> {
         let after = cache(self.moe.counters(), self.dense.counters());
         recorder
             .into_inner()
-            .finish(before, after, true, stopped, published, usage_ids)
+            .finish(
+                measurement::CacheSpan { before, after },
+                measurement::Ending { completed: true, stopped, published },
+                usage_ids,
+            )
             .expect("actual owner measurement refused")
     }
     fn finish(
@@ -205,9 +215,9 @@ impl<'ctx, 'driver> Inputs<'_, 'ctx, 'driver> {
         run: Running,
         (reason, usage): (FinishReason, Usage),
         (pending, session): (Option<MtpContinuation>, QwenSession<'ctx>),
-        before: CacheCounts,
-        ids: &[u32],
+        baseline: Baseline<'_>,
     ) -> Arm {
+        let Baseline { before, ids } = baseline;
         let terminal = GenerationTerminal::Completed { reason: reason.clone(), usage: usage.clone() };
         let published = emit_terminal(&run.sink, terminal.clone(), &SystemClock).is_ok();
         drop(run.sink);

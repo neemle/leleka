@@ -15,9 +15,21 @@ fn gr_binding_accepts_only_exact_finite_bf16_containers() {
 fn gr_binding_freezes_role_shapes_and_final_has_no_injection() {
     assert!(role_set(GrRole::Final, 48).unwrap()[3].is_none());
     assert_eq!(role_set(GrRole::Attention(48), 48), Err(InputBindingError::Range));
-    assert_eq!(validate_descriptor(30, &[10240, 320], 6553600, 10240, 320, false), Ok(()));
-    assert_eq!(validate_descriptor(0, &[10240, 320], 13107200, 10240, 320, false), Ok(()));
-    assert_eq!(validate_descriptor(30, &[320, 10240], 6553600, 10240, 320, false), Err(InputBindingError::Geometry));
-    assert_eq!(validate_descriptor(0, &[10240], 40960, 10240, 1, true), Ok(()));
-    assert_eq!(validate_descriptor(30, &[10240], 20480, 10240, 1, true), Err(InputBindingError::UnsupportedKind));
+    assert_eq!(
+        validate_descriptor(TensorFacts { kind: 30, shape: &[10240, 320], bytes: 6553600 }, 10240, 320, false),
+        Ok(())
+    );
+    assert_eq!(
+        validate_descriptor(TensorFacts { kind: 0, shape: &[10240, 320], bytes: 13107200 }, 10240, 320, false),
+        Ok(())
+    );
+    assert_eq!(
+        validate_descriptor(TensorFacts { kind: 30, shape: &[320, 10240], bytes: 6553600 }, 10240, 320, false),
+        Err(InputBindingError::Geometry)
+    );
+    assert_eq!(validate_descriptor(TensorFacts { kind: 0, shape: &[10240], bytes: 40960 }, 10240, 1, true), Ok(()));
+    assert_eq!(
+        validate_descriptor(TensorFacts { kind: 30, shape: &[10240], bytes: 20480 }, 10240, 1, true),
+        Err(InputBindingError::UnsupportedKind)
+    );
 }

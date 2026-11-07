@@ -175,15 +175,16 @@ fn conclude(
     // Terminal publication is bounded too; after transport loss,
     // closing without a terminal is reported as MissingTerminal.
     let published = emit_terminal(&admitted.sink, terminal_of(outcome), &sv.env.clock).is_ok();
-    let continuation = terminal_admit(
-        x.pending_prefix.take(),
-        verdict.stopped,
+    let candidate = x.pending_prefix.take();
+    let gates = TerminalGates {
+        completed: verdict.stopped,
         published,
-        job.cancel.load(Ordering::Acquire),
-        shared.shutdown.load(Ordering::Acquire),
-        admitted.sink.is_closed(),
-        shared.ready.load(Ordering::Acquire),
-    );
+        cancelled: job.cancel.load(Ordering::Acquire),
+        shutdown: shared.shutdown.load(Ordering::Acquire),
+        closed: admitted.sink.is_closed(),
+        ready: shared.ready.load(Ordering::Acquire),
+    };
+    let continuation = terminal_admit(candidate, gates);
     deliver_measurement(sv, x, &verdict, published);
     continuation
 }

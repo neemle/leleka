@@ -127,9 +127,9 @@ impl ModelBinding {
         weights: &MoeExpertWeights,
         selection: MoeExpertSelection,
         role: MoeMatrixRole,
-        first: usize,
-        count: usize,
+        rows: MoeRows,
     ) -> InputResult<MoeExpertBlock> {
+        let MoeRows { first, count } = rows;
         let (matrix, expert) = self.block_request(weights, selection, role, (first, count))?;
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         check_matrix_tensor(&artifact, &matrix, (expert.is_some(), role == MoeMatrixRole::Down))?;

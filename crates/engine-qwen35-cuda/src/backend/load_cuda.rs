@@ -74,11 +74,11 @@ pub(super) fn probe_experimental_plan(
 pub(super) fn launch_original<'d>(
     env: &LoadEnv<'_>,
     options: &original_serve::OriginalServeOptions,
-    requested: &RuntimeConfig,
-    identity: Identity,
+    published: Published<'_>,
     bound: Bound,
     context: Rc<Context<'d>>,
 ) -> Result<(), BackendError> {
+    let Published { identity, requested } = published;
     let loaded = build_loaded(env, identity, requested)?;
     original_serve::run(original_serve::Run {
         context_tokens: env.config.context_tokens,
@@ -100,8 +100,7 @@ pub(super) fn launch_original<'d>(
 pub(super) fn launch_original(
     _: &LoadEnv<'_>,
     _: &original_serve::OriginalServeOptions,
-    _: &RuntimeConfig,
-    _: Identity,
+    _: Published<'_>,
     _: Bound,
     _: Rc<Context<'_>>,
 ) -> Result<(), BackendError> {

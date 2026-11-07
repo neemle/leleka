@@ -1,6 +1,6 @@
 //! Independent bookkeeping proof only; no model, timing or throughput oracle.
 use super::measurement::{
-    CacheCounts, EvaluationMeasurement, EvaluationObserver, MeasurementFailure, Recorder, notify,
+    CacheCounts, CacheSpan, Ending, EvaluationMeasurement, EvaluationObserver, MeasurementFailure, Recorder, notify,
 };
 use std::sync::{
     Arc,
@@ -18,6 +18,15 @@ fn counts(values: [u64; 8]) -> CacheCounts {
         dense_source_bytes: values[6],
         dense_upload_bytes: values[7],
     }
+}
+
+/// The counters before and after a request, each filled with one value per field.
+fn span(before: [u64; 8], after: [u64; 8]) -> CacheSpan {
+    CacheSpan { before: counts(before), after: counts(after) }
+}
+
+fn ending(completed: bool, stopped: bool, published: bool) -> Ending {
+    Ending { completed, stopped, published }
 }
 
 fn finished_one() -> Recorder {
@@ -53,11 +62,8 @@ fn framed_eos_is_an_output_token_not_a_draft() {
     record.decoded();
     let measured = record
         .finish(
-            counts([11, 12, 13, 14, 15, 16, 17, 18]),
-            counts([12, 12, 33, 34, 15, 18, 17, 18]),
-            true,
-            true,
-            true,
+            span([11, 12, 13, 14, 15, 16, 17, 18], [12, 12, 33, 34, 15, 18, 17, 18]),
+            ending(true, true, true),
             Some((3, 4, 2)),
         )
         .expect("literal complete framed measurement");
@@ -93,7 +99,7 @@ fn out_of_bounds_recordings_are_refused() {
     bounds.push(unverified_drafts);
     for record in bounds {
         assert_eq!(
-            record.finish(counts([0; 8]), counts([0; 8]), true, false, true, None).err(),
+            record.finish(span([0; 8], [0; 8]), ending(true, false, true), None).err(),
             Some(MeasurementFailure::Bounds)
         );
     }
@@ -105,7 +111,7 @@ fn usage_must_reconcile_and_incomplete_recordings_fail() {
     // usage; failures never become a successful measurement by default.
     for usage in [None, Some((2, 1, 0)), Some((3, 2, 0)), Some((3, 1, 1))] {
         assert_eq!(
-            finished_one().finish(counts([0; 8]), counts([0; 8]), true, false, true, usage).err(),
+            finished_one().finish(span([0; 8], [0; 8]), ending(true, false, true), usage).err(),
             Some(MeasurementFailure::Incomplete)
         );
     }
@@ -117,7 +123,7 @@ fn usage_must_reconcile_and_incomplete_recordings_fail() {
     twice_prefilled.prefilled();
     for record in [missing, no_decode, twice_prefilled] {
         assert_eq!(
-            record.finish(counts([0; 8]), counts([0; 8]), false, false, false, Some((3, 1, 0)),).err(),
+            record.finish(span([0; 8], [0; 8]), ending(false, false, false), Some((3, 1, 0))).err(),
             Some(MeasurementFailure::Incomplete)
         );
     }
@@ -129,13 +135,13 @@ fn rewound_counters_fail_and_flags_never_invent_completion() {
         let mut rewound = [10; 8];
         rewound[field] = 9;
         assert_eq!(
-            finished_one().finish(counts([10; 8]), counts(rewound), true, false, true, Some((3, 1, 0)),).err(),
+            finished_one().finish(span([10; 8], rewound), ending(true, false, true), Some((3, 1, 0))).err(),
             Some(MeasurementFailure::CounterRewind)
         );
     }
 
     let unpublished = finished_one()
-        .finish(counts([0; 8]), counts([0; 8]), false, false, false, Some((3, 1, 0)))
+        .finish(span([0; 8], [0; 8]), ending(false, false, false), Some((3, 1, 0)))
         .expect("flags describe outcome, never invent completion");
     assert!(!unpublished.completed && !unpublished.stopped && !unpublished.terminal_published);
 }

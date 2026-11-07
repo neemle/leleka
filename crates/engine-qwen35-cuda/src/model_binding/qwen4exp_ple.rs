@@ -1,7 +1,8 @@
 //! Retained layer-one PLE weights. Closed matrices may be read once in full;
 //! compute still uses the original exact 64-row operations.
 use super::{
-    BindingIdentity, InputBindingError as E, InputResult, LayerRole, ModelBinding, Qwen4ExpArtifact, TensorRole,
+    BindingIdentity, InputBindingError as E, InputResult, LayerRole, ModelBinding, Qwen4ExpArtifact, TensorFacts,
+    TensorRole,
 };
 
 const N: usize = 2560;
@@ -56,21 +57,24 @@ fn matrix(r: PleMatrixRole) -> (TensorRole, usize) {
         PleMatrixRole::Value => (role(LayerRole::PleValue), N),
     }
 }
-fn descriptor(
-    kind: u32,
-    shape: &[u64],
-    bytes: u64,
-    expected_kind: u32,
-    expected_shape: &[u64],
-    expected_bytes: usize,
-) -> InputResult<()> {
-    if kind != expected_kind {
+fn descriptor(actual: TensorFacts<'_>, expected: TensorFacts<'_>) -> InputResult<()> {
+    if actual.kind != expected.kind {
         return Err(E::UnsupportedKind);
     }
-    if shape != expected_shape || bytes != expected_bytes as u64 {
+    if actual.shape != expected.shape || actual.bytes != expected.bytes {
         return Err(E::Geometry);
     }
     Ok(())
+}
+/// The rows `[first, first + count)` of a matrix.
+#[derive(Clone, Copy)]
+struct RowSpan {
+    first: usize,
+    count: usize,
+}
+/// The BF16 matrix a PLE key or value matrix must be: kind 30, the given shape and byte length.
+fn matrix_facts(shape: &[u64], bytes: usize) -> TensorFacts<'_> {
+    TensorFacts { kind: 30, shape, bytes: bytes as u64 }
 }
 fn range(first: usize, count: usize, rows: usize) -> InputResult<()> {
     if count == 0 || count > 64 || first.checked_add(count).is_none_or(|end| end > rows) {
@@ -94,17 +98,17 @@ fn admit_ple_matrices(a: &mut Qwen4ExpArtifact) -> InputResult<()> {
     for r in [PleMatrixRole::Key, PleMatrixRole::Value] {
         let (r, rows) = matrix(r);
         let d = a.tensor(r).map_err(|_| E::Geometry)?;
-        descriptor(d.kind(), d.dimensions(), d.byte_length(), 30, &[N as u64, rows as u64], N * rows * 2)?;
+        descriptor(TensorFacts::of(d), matrix_facts(&[N as u64, rows as u64], N * rows * 2))?;
     }
     Ok(())
 }
 fn admit_ple_norms(a: &mut Qwen4ExpArtifact) -> InputResult<()> {
     for r in [LayerRole::PleNormKey, LayerRole::PleNormQuery, LayerRole::PleNormConv] {
         let d = a.tensor(role(r)).map_err(|_| E::Geometry)?;
-        descriptor(d.kind(), d.dimensions(), d.byte_length(), 0, &[HC as u64], HC * 4)?;
+        descriptor(TensorFacts::of(d), TensorFacts { kind: 0, shape: &[HC as u64], bytes: (HC * 4) as u64 })?;
     }
     let d = a.tensor(role(LayerRole::PleConv1d)).map_err(|_| E::Geometry)?;
-    descriptor(d.kind(), d.dimensions(), d.byte_length(), 1, &[4, HC as u64], HC * 4 * 2)
+    descriptor(TensorFacts::of(d), TensorFacts { kind: 1, shape: &[4, HC as u64], bytes: (HC * 4 * 2) as u64 })
 }
 fn admit_ple(a: &mut Qwen4ExpArtifact) -> InputResult<()> {
     check_ple_topology(a)?;
@@ -147,29 +151,29 @@ impl ModelBinding {
         }
         let (r, rows) = matrix(r);
         range(first, count, rows)?;
-        self.ple_matrix_span(weights, r, first, count, rows)
+        self.ple_matrix_span(weights, r, RowSpan { first, count }, rows)
     }
     pub(crate) fn ple_matrix_full(&self, weights: &PleWeights, r: PleMatrixRole) -> InputResult<PleWeightBlock> {
         if !weights.matches(&self.identity()) {
             return Err(E::Geometry);
         }
         let (r, rows) = matrix(r);
-        self.ple_matrix_span(weights, r, 0, rows, rows)
+        self.ple_matrix_span(weights, r, RowSpan { first: 0, count: rows }, rows)
     }
     fn ple_matrix_span(
         &self,
         weights: &PleWeights,
         r: TensorRole,
-        first: usize,
-        count: usize,
+        span: RowSpan,
         rows: usize,
     ) -> InputResult<PleWeightBlock> {
+        let RowSpan { first, count } = span;
         if !weights.matches(&self.identity()) {
             return Err(E::Geometry);
         }
         let mut a = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         let d = a.tensor(r).map_err(|_| E::Geometry)?;
-        descriptor(d.kind(), d.dimensions(), d.byte_length(), 30, &[N as u64, rows as u64], N * rows * 2)?;
+        descriptor(TensorFacts::of(d), matrix_facts(&[N as u64, rows as u64], N * rows * 2))?;
         let values = read_rows(&mut a, r, first, count, N * 2 * count)?;
         for bits in values.as_chunks::<2>().0 {
             if !f32::from_bits(u32::from(u16::from_le_bytes(*bits)) << 16).is_finite() {
@@ -254,11 +258,17 @@ fn norm(a: &mut Qwen4ExpArtifact, r: LayerRole) -> InputResult<Box<[f32]>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn facts(kind: u32, shape: &[u64], bytes: u64) -> TensorFacts<'_> {
+        TensorFacts { kind, shape, bytes }
+    }
     #[test]
     fn ple_inventory_requires_original_formats_and_geometry() {
-        assert_eq!(descriptor(30, &[2560, 10240], 52_428_800, 30, &[2560, 10240], 52_428_800), Ok(()));
-        assert_eq!(descriptor(0, &[2560, 10240], 104_857_600, 30, &[2560, 10240], 52_428_800), Err(E::UnsupportedKind));
-        assert_eq!(descriptor(1, &[10240, 4], 81920, 1, &[4, 10240], 81920), Err(E::Geometry));
+        assert_eq!(descriptor(facts(30, &[2560, 10240], 52_428_800), facts(30, &[2560, 10240], 52_428_800)), Ok(()));
+        assert_eq!(
+            descriptor(facts(0, &[2560, 10240], 104_857_600), facts(30, &[2560, 10240], 52_428_800)),
+            Err(E::UnsupportedKind)
+        );
+        assert_eq!(descriptor(facts(1, &[10240, 4], 81920), facts(1, &[4, 10240], 81920)), Err(E::Geometry));
     }
     #[test]
     fn ple_blocks_refuse_zero_large_overflow_and_end_before_read() {

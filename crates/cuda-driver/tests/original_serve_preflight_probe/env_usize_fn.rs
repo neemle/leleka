@@ -125,11 +125,11 @@ const FULL_EXTENTS: [usize; 15] = [
 ];
 
 /// The shape knobs of one synthetic MTP assembly.
-struct MtpShape {
-    max_t: usize,
-    capacity: usize,
-    vocab: usize,
-    coupled: bool,
+pub(super) struct MtpShape {
+    pub(super) max_t: usize,
+    pub(super) capacity: usize,
+    pub(super) vocab: usize,
+    pub(super) coupled: bool,
 }
 
 fn alloc_rc<'ctx>(
@@ -307,22 +307,18 @@ fn adopt_actor<'ctx>(
 /// bank, `original_mtp_shared_layout_with_ring` (every `mtp_original_*` module load and pin), the drafter, the
 /// load plan/meter and `OriginalMtpActor::adopt`. Nothing is launched; the bytes are not model weights.
 /// `head` lends the native-head allocation (as `OriginalNativeOutput::mtp_head` does); `None` allocates one.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn synthetic_mtp<'ctx>(
     context: &'ctx Context<'ctx>,
     head: Option<std::rc::Rc<DeviceBuffer<'ctx>>>,
     head_kind: u32,
-    vocab: usize,
-    mtp_max_t: usize,
-    capacity: usize,
-    coupled: bool,
+    shape: MtpShape,
 ) -> Option<SyntheticMtp<'ctx>> {
+    let vocab = shape.vocab;
     let prefix = scalar_prefix(context, vocab)?;
     // ---- full-forward bank
     let bank = full_bank(context, head, head_kind, vocab)?;
     let weights = retain_full_weights(context, prefix, bank, head_kind, vocab)?;
     // ---- plan + meter exactly as OriginalMtpFullOwner::assemble does
-    let shape = MtpShape { max_t: mtp_max_t, capacity, vocab, coupled };
     let (plan, layout_coupled) = load_plan(context, &shape)?;
     let opened = open_layout(context, &weights, layout_coupled, &shape)?;
     adopt_actor(context, plan, opened, weights)

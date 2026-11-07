@@ -1,5 +1,5 @@
 //! Loads the pinned model, opens the stack in the mode asked for and serves the scripted workload.
-use super::extras::Tally;
+use super::extras::{RequestAt, Tally};
 use super::workload::{Plan, Workload};
 use super::*;
 
@@ -126,7 +126,7 @@ impl Pfx<'_, '_> {
         cancel_probes: Option<usize>,
         cancel_rounds: Option<usize>,
     ) -> Result<Served, ServeError> {
-        serve_one(&mut self.stack, prompt, max_new, self.eos, cancel_probes, cancel_rounds)
+        serve_one(&mut self.stack, prompt, max_new, self.eos, CancelAt { probes: cancel_probes, rounds: cancel_rounds })
     }
     /// The agent's next step for session `s`: the (synthetic) reply, then a tool output.
     fn advance(&mut self, s: usize) {
@@ -161,7 +161,7 @@ impl Pfx<'_, '_> {
                 .unwrap_or_else(|e| panic!("PFX request {i} failed: {e:?} health={:?}", self.stack.health()));
             assert_eq!(self.stack.health(), None);
             self.account(i, s, &prompt, &served);
-            self.verify(i, s, &prompt, &served, last_of[s]);
+            self.verify(RequestAt { i, s }, &prompt, &served, last_of[s]);
             if let Some(line) = self.stack.prefix_metrics() {
                 eprintln!("PFX-STATS after req={i}: {line}");
             }

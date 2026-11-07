@@ -99,7 +99,8 @@ pub(super) fn prefill_tiles<C: Clock>(
             // Other policies keep the original lone-row actual-head producer.
             Some(run.target_step(prompt[position], position)?)
         } else {
-            run.prefill_chunk(&prompt[position..end], position, next, decoder, start)?
+            let tile = PrefillTile { tokens: &prompt[position..end], position, known_next: next };
+            run.prefill_chunk(tile, decoder, start)?
         };
         keep_final_product(latest, product, next.is_none())?;
         committed.extend_from_slice(&prompt[position..end]);

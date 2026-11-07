@@ -7,13 +7,13 @@ use super::*;
 /// target, as `serve_load` does after its loop.
 pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError> {
     #[rustfmt::skip]
-    let Run { context_tokens, rx, shared, binding, context, tokenizer, eos, loaded, reply, options, model_files,
+    let Run { mut context_tokens, rx, shared, binding, context, tokenizer, eos, loaded, reply, options, model_files,
         clock, gpu_ordinal } = args;
     // the settings can change at run time (`Command::Reconfigure`): this thread owns the current copy
     let mut options = options.clone();
-    let mut context_tokens = context_tokens;
     options.validate()?;
-    let (stack, mut workers) = open_run_stack(&binding, &context, &options, context_tokens, &loaded, &model_files)?;
+    let model = ModelFiles { loaded: &loaded, files: &model_files };
+    let (stack, mut workers) = open_run_stack(&binding, &context, &options, context_tokens, model)?;
     publish_open(&stack, shared, (&options, &model_files), (context_tokens, workers));
     let _telemetry = leleka_memory::telemetry::start(gpu_probe(gpu_ordinal), Duration::from_secs(1));
     let mut stack = Some(stack);

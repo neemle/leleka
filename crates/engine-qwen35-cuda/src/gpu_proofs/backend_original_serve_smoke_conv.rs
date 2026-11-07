@@ -39,17 +39,31 @@ impl Watch {
     }
 }
 
-/// One request with an optional sampler and cancellation (after `cancel_rounds` committed rounds, or after
-/// `cancel_probes` calls of the cancel flag, which the prefill polls before and during every chunk).
+/// The request `serve_once` serves: the prompt, the token budget, an optional sampler and the EOS token.
+#[derive(Clone, Copy)]
+pub(super) struct Ask<'a> {
+    pub(super) prompt: &'a [u32],
+    pub(super) max_new: usize,
+    pub(super) sampler: Option<&'a leleka_sampler_ref::SamplerParams>,
+    pub(super) eos: u32,
+}
+
+/// When a request is cancelled: after `rounds` committed rounds, or after `probes` calls of the cancel flag, which
+/// the prefill polls before and during every chunk.
+#[derive(Clone, Copy, Default)]
+pub(super) struct CancelAfter {
+    pub(super) rounds: Option<usize>,
+    pub(super) probes: Option<usize>,
+}
+
+/// One request with an optional sampler and cancellation.
 pub(super) fn serve_once(
     stack: &mut OriginalServeStack<'_, '_>,
-    prompt: &[u32],
-    max_new: usize,
-    sampler: Option<&leleka_sampler_ref::SamplerParams>,
-    eos: u32,
-    cancel_rounds: Option<usize>,
-    cancel_probes: Option<usize>,
+    ask: Ask<'_>,
+    cancel: CancelAfter,
 ) -> Result<Served, ServeError> {
+    let Ask { prompt, max_new, sampler, eos } = ask;
+    let CancelAfter { rounds: cancel_rounds, probes: cancel_probes } = cancel;
     let watch = Watch::new();
     let mut tokens = Vec::new();
     let result = stack.serve(

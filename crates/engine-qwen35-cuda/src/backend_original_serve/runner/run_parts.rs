@@ -10,15 +10,22 @@ use std::sync::Arc;
 
 type Stack<'a, 'ctx> = OriginalServeStack<'a, 'ctx>;
 
+/// The loaded model's handle and the files it was read from, as the start-up report names them.
+#[derive(Clone, Copy)]
+pub(super) struct ModelFiles<'a> {
+    pub(super) loaded: &'a LoadedModel,
+    pub(super) files: &'a [PathBuf],
+}
+
 /// Open the stack over the binding, with the start-up report before it. Returns the stack and its worker count.
 pub(super) fn open_run_stack<'a, 'ctx>(
     binding: &'a ModelBinding,
     context: &'ctx Rc<Context<'ctx>>,
     options: &OriginalServeOptions,
     context_tokens: u32,
-    loaded: &LoadedModel,
-    model_files: &[PathBuf],
+    model: ModelFiles<'_>,
 ) -> Result<(Stack<'a, 'ctx>, i32), BackendError> {
+    let ModelFiles { loaded, files: model_files } = model;
     let config = stack_config(options, context_tokens)?;
     let workers = config.cpu_workers;
     // STRA-325: build id, recorded model digest and effective tuning, once, before the stack opens (operator log only;
@@ -117,6 +124,21 @@ pub(super) struct GenerateEnv<'r> {
     pub(super) context_tokens: u32,
 }
 
+impl<'r> GenerateEnv<'r> {
+    /// What one request reads besides the stack, over this environment and the request's stream and stop flag.
+    fn request_io<'x>(&'x self, sink: &'x GenerationSink, cancel: &'x AtomicBool) -> RequestIo<'x, SystemClock> {
+        RequestIo {
+            tokenizer: self.tokenizer,
+            sink,
+            cancel,
+            shared: self.shared,
+            eos: self.eos,
+            spec_min_p: self.spec_min_p,
+            clock: self.clock,
+        }
+    }
+}
+
 /// Memory admission: refuse before the first byte of work when the host is under pressure (the front end
 /// answers 503 `memory_pressure` with Retry-After; the text is the contract: `<code>: retry_after=<s>: <why>`)
 fn memory_refusal(prompt_tokens: usize, request: &GenerationRequest, context_tokens: u32) -> Option<BackendError> {
@@ -204,7 +226,7 @@ fn run_generation(
 ) {
     let (sink, cancel) = channel;
     let (shared, clock) = (env.shared, env.clock);
-    let result = generate(owner, env.tokenizer, sink, cancel, shared, env.eos, prompt, request, env.spec_min_p, clock);
+    let result = generate(owner, &env.request_io(sink, cancel), prompt, request);
     let terminal = match result {
         Ok((reason, usage)) => GenerationTerminal::Completed { reason, usage },
         Err(GenerationFailure::Cancelled) => GenerationTerminal::Cancelled,

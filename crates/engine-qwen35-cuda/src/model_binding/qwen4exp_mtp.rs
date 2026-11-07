@@ -64,6 +64,8 @@ use mtp_kind_types::Descriptor;
 #[allow(unused_imports)]
 pub(crate) use mtp_kind_types::MtpExpertMatrix;
 #[allow(unused_imports)]
+pub(crate) use mtp_kind_types::MtpExpertRef;
+#[allow(unused_imports)]
 pub(crate) use mtp_kind_types::MtpKind;
 #[allow(unused_imports)]
 pub(crate) use mtp_kind_types::MtpRole;

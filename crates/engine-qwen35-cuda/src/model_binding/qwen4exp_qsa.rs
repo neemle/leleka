@@ -1,7 +1,7 @@
 //! Closed QSA descriptors and bounded rows from the retained verified artifact.
 use super::{
     BindingIdentity, BoundLayerKind, InputBindingError as E, InputResult, LayerRole, ModelBinding, Qwen4ExpArtifact,
-    TensorRole,
+    TensorFacts, TensorRole,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -114,14 +114,8 @@ fn kind(value: u32, role: QsaMatrixRole) -> InputResult<QsaMatrixKind> {
         _ => return Err(E::UnsupportedKind),
     })
 }
-fn descriptor(
-    value: u32,
-    shape: &[u64],
-    bytes: u64,
-    role: QsaMatrixRole,
-    columns: usize,
-    rows: usize,
-) -> InputResult<()> {
+fn descriptor(tensor: TensorFacts<'_>, role: QsaMatrixRole, columns: usize, rows: usize) -> InputResult<()> {
+    let TensorFacts { kind: value, shape, bytes } = tensor;
     kind(value, role)?;
     if shape != [columns as u64, rows as u64] {
         return Err(E::Geometry);
@@ -182,7 +176,7 @@ fn admit_qsa_matrices(a: &mut Qwen4ExpArtifact, layer8: u8) -> InputResult<[Matr
     let mut matrices = [Matrix { role: qsa_role(layer8, LayerRole::AttnQ), kind: 0, columns: 0, rows: 0 }; 6];
     for (r, l, c, n) in definitions {
         let tensor = a.tensor(qsa_role(layer8, l)).map_err(|_| E::Geometry)?;
-        descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), r, c, n)?;
+        descriptor(TensorFacts::of(tensor), r, c, n)?;
         matrices[index(r)] = Matrix { role: qsa_role(layer8, l), kind: tensor.kind(), columns: c, rows: n };
     }
     Ok(matrices)
@@ -234,7 +228,7 @@ fn check_qsa_block_tensor(a: &mut Qwen4ExpArtifact, m: &Matrix, role: QsaMatrixR
     if tensor.kind() != m.kind {
         return Err(E::Geometry);
     }
-    descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), role, m.columns, m.rows)
+    descriptor(TensorFacts::of(tensor), role, m.columns, m.rows)
 }
 impl ModelBinding {
     pub(crate) fn qsa_weights(&self, layer: u32) -> InputResult<QsaWeights> {
@@ -320,9 +314,18 @@ mod tests {
     }
     #[test]
     fn descriptor_extent_and_tile_boundaries_fail_without_reads() {
-        assert_eq!(descriptor(30, &[2560, 128], 655360, QsaMatrixRole::IndexK, 2560, 128), Ok(()));
-        assert_eq!(descriptor(30, &[128, 2560], 655360, QsaMatrixRole::IndexK, 2560, 128), Err(E::Geometry));
-        assert_eq!(descriptor(30, &[2560, 128], 655359, QsaMatrixRole::IndexK, 2560, 128), Err(E::Geometry));
+        assert_eq!(
+            descriptor(TensorFacts { kind: 30, shape: &[2560, 128], bytes: 655360 }, QsaMatrixRole::IndexK, 2560, 128),
+            Ok(())
+        );
+        assert_eq!(
+            descriptor(TensorFacts { kind: 30, shape: &[128, 2560], bytes: 655360 }, QsaMatrixRole::IndexK, 2560, 128),
+            Err(E::Geometry)
+        );
+        assert_eq!(
+            descriptor(TensorFacts { kind: 30, shape: &[2560, 128], bytes: 655359 }, QsaMatrixRole::IndexK, 2560, 128),
+            Err(E::Geometry)
+        );
         assert_eq!(block_range(12224, 64, 12288), Ok(()));
         for (f, n) in [(0, 0), (0, 65), (12225, 64), (usize::MAX, 1)] {
             assert_eq!(block_range(f, n, 12288), Err(E::Range));
