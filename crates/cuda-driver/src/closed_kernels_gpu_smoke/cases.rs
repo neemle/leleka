@@ -48,19 +48,9 @@ impl FlashCase {
         let mut out_b = upload(ctx, &vec![0xffu8; 24 * 256 * 4]);
         let mut status_b = upload(ctx, &(-1i32).to_le_bytes());
         let mask = self.with_mask.then_some(&mask_b);
-        gpu.native_flash_attn_short(
-            &q_b,
-            &k_b,
-            &v_b,
-            &step_b,
-            mask,
-            CAPACITY as i64,
-            2051,
-            256,
-            &mut out_b,
-            &mut status_b,
-        )
-        .unwrap();
+        let buffers =
+            FlashStepBuffers { q: &q_b, k: &k_b, v: &v_b, step: &step_b, mask, out: &mut out_b, status: &mut status_b };
+        gpu.native_flash_attn_short(buffers, CAPACITY as i64, 2051, 256).unwrap();
         let status = i32::from_le_bytes(download(&status_b, 4)[..4].try_into().unwrap());
         (status, f32s(&download(&out_b, 24 * 256 * 4)))
     }
@@ -92,8 +82,17 @@ pub(super) fn assert_invalid_step_refused<'c>(ctx: &'c Context<'c>, gpu: &Closed
     let (q_b, kv_b) = (upload(ctx, &zeros), upload(ctx, &vec![0u8; 256 * 1024]));
     let step_b = upload(ctx, &[0u8; 16]);
     let (mut out_b, mut status_b) = (upload(ctx, &zeros), upload(ctx, &0i32.to_le_bytes()));
-    gpu.native_flash_attn_short(&q_b, &kv_b, &zero_kv(ctx), &step_b, None, 256, 2051, 256, &mut out_b, &mut status_b)
-        .unwrap();
+    let zero_v = zero_kv(ctx);
+    let buffers = FlashStepBuffers {
+        q: &q_b,
+        k: &kv_b,
+        v: &zero_v,
+        step: &step_b,
+        mask: None,
+        out: &mut out_b,
+        status: &mut status_b,
+    };
+    gpu.native_flash_attn_short(buffers, 256, 2051, 256).unwrap();
     assert_eq!(i32::from_le_bytes(download(&status_b, 4)[..4].try_into().unwrap()), flash::STATUS_UNSUPPORTED_STEP);
     assert!(f32s(&download(&out_b, 24 * 256 * 4)).iter().all(|x| x.is_nan()));
 }
@@ -140,13 +139,16 @@ impl<'a, 'c> Replay<'a, 'c> {
     /// Launches the planned kernel on activation `x` and compares with `want`: bit for bit when the case is exact.
     fn check(&mut self, what: &str, plan: sg::Plan, x: &DeviceBuffer<'_>, want: &[f32]) {
         let (n_in, n_out) = (self.n_in, self.n_out);
+        let dims = SGemvDims { n_in, n_out };
         let mut y = upload(self.ctx, &vec![0xffu8; n_out as usize * 4]);
         let s2 = matches!(plan.kernel, Kernel::S2Gemv | Kernel::S2GemvQuads | Kernel::S2GemvQ8);
         if self.form.code_bits == 2 && s2 {
-            self.gpu.s2_gemv(&plan, n_in, n_out, x, &self.codes, &self.scales, &mut y).unwrap();
+            let buffers = SGemvBuffers { x, codes: &self.codes, scales: &self.scales, offset: None, y: &mut y };
+            self.gpu.s2_gemv(&plan, dims, buffers).unwrap();
         } else {
             let offset = self.offset.as_ref();
-            self.gpu.s_gemv(&plan, &self.form, n_in, n_out, x, &self.codes, &self.scales, offset, &mut y).unwrap();
+            let buffers = SGemvBuffers { x, codes: &self.codes, scales: &self.scales, offset, y: &mut y };
+            self.gpu.s_gemv(&plan, &self.form, dims, buffers).unwrap();
         }
         let got = f32s(&download(&y, n_out as usize * 4));
         let magnitude = want.iter().fold(1e-6f64, |a, w| a.max(f64::from(w.abs())));

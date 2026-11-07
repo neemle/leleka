@@ -65,12 +65,12 @@ impl<'a, 'b> FlashBuffers<'a, 'b> {
 fn s_gemv_operands<'a, 'b>(
     plan: &Plan,
     form: &SForm,
-    n_in: i64,
-    n_out: i64,
-    [x, codes, scales]: [&'a DeviceBuffer<'b>; 3],
-    offset: Option<&'a DeviceBuffer<'b>>,
-    y: &'a DeviceBuffer<'b>,
+    dims: SGemvDims,
+    buffers: SGemvBuffers<'a, 'b>,
 ) -> Result<Vec<Operand<'a, 'b>>> {
+    let SGemvDims { n_in, n_out } = dims;
+    let SGemvBuffers { x, codes, scales, offset, y } = buffers;
+    let y: &'a DeviceBuffer<'b> = y;
     let bytes = s_operand_bytes(plan.kernel, form, n_in, n_out)?;
     if bytes.offset.is_some() != offset.is_some() {
         return invalid("the S-form has an offset exactly when an offset buffer is passed");
@@ -95,27 +95,21 @@ impl<'c> ClosedKernels<'c> {
     /// `status` one i32 (0 = success, 1 = the step record is not a valid short step: `out` is then NaN). Launch
     /// geometry is the Original's `<<<24, dim3(32, 4)>>>`; the argument admission is `native_flash_attn::admit`
     /// verbatim (`idx_top_k` is the QSA index's top-k, which the Original also checks).
-    #[allow(clippy::too_many_arguments)] // closed ABI operands
     pub fn native_flash_attn_short(
         &self,
-        q: &DeviceBuffer<'_>,
-        k: &DeviceBuffer<'_>,
-        v: &DeviceBuffer<'_>,
-        step: &DeviceBuffer<'_>,
-        mask: Option<&DeviceBuffer<'_>>,
+        buffers: FlashStepBuffers<'_, '_>,
         capacity: i64,
         idx_top_k: i64,
         max_context: i32,
-        out: &mut DeviceBuffer<'_>,
-        status: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
+        let FlashStepBuffers { q, k, v, step, mask, out, status } = buffers;
         self.expect(Program::NativeFlashAttn)?;
         let bytes = flash_bytes(capacity)?;
         let buffers = FlashBuffers { q, k, v, step, mask, out, status };
         let (grid, block, shared) = buffers.admit(capacity, idx_top_k, max_context)?;
         let operands = buffers.operands(&bytes);
         let slots = flash_slots(max_context, mask.is_some());
-        let launch = self.build(FLASH_SHORT, grid, block, shared, &slots, &operands)?;
+        let launch = self.build(FLASH_SHORT, Geometry { grid, block, shared }, &slots, &operands)?;
         self.run(vec![launch])
     }
 
@@ -139,14 +133,8 @@ impl<'c> ClosedKernels<'c> {
                 writes: true,
             }];
             let grid = [u32::try_from(slice.blocks).or_else(|_| invalid("poison slice exceeds the grid"))?, 1, 1];
-            launches.push(self.build(
-                POISON_F32,
-                grid,
-                [device_arena::POISON_THREADS as u32, 1, 1],
-                0,
-                &poison_slots(slice.n_floats)?,
-                &operands,
-            )?);
+            let geometry = Geometry { grid, block: [device_arena::POISON_THREADS as u32, 1, 1], shared: 0 };
+            launches.push(self.build(POISON_F32, geometry, &poison_slots(slice.n_floats)?, &operands)?);
         }
         self.run(launches)
     }
@@ -156,45 +144,20 @@ impl<'c> ClosedKernels<'c> {
     /// Launch a planned S-form GEMV (`plan_s_gemv*` of `s_gemv_legacy`) over admitted operands: fp16, `block_q8_K` or
     /// `block_q8_0` activation `x` (as the plan's kernel reads it), the packed `codes`, `scales` and (when the form has
     /// one) `offset`, and `y` of `n_out` floats.
-    #[allow(clippy::too_many_arguments)] // closed ABI operands
-    pub fn s_gemv(
-        &self,
-        plan: &Plan,
-        form: &SForm,
-        n_in: i64,
-        n_out: i64,
-        x: &DeviceBuffer<'_>,
-        codes: &DeviceBuffer<'_>,
-        scales: &DeviceBuffer<'_>,
-        offset: Option<&DeviceBuffer<'_>>,
-        y: &mut DeviceBuffer<'_>,
-    ) -> Result<()> {
+    pub fn s_gemv(&self, plan: &Plan, form: &SForm, dims: SGemvDims, buffers: SGemvBuffers<'_, '_>) -> Result<()> {
         self.expect(Program::SGemvLegacy)?;
-        let operands = s_gemv_operands(plan, form, n_in, n_out, [x, codes, scales], offset, y)?;
-        let slots = s_gemv_slots(plan, form, n_in, n_out, offset.is_some());
-        let launch = self.build(
-            s_gemv_entry_index(plan.kernel),
-            plan.launch.grid,
-            plan.launch.block,
-            plan.launch.dynamic_shared,
-            &slots,
-            &operands,
-        )?;
+        let SGemvDims { n_in, n_out } = dims;
+        let has_offset = buffers.offset.is_some();
+        let operands = s_gemv_operands(plan, form, dims, buffers)?;
+        let slots = s_gemv_slots(plan, form, n_in, n_out, has_offset);
+        let geometry =
+            Geometry { grid: plan.launch.grid, block: plan.launch.block, shared: plan.launch.dynamic_shared };
+        let launch = self.build(s_gemv_entry_index(plan.kernel), geometry, &slots, &operands)?;
         self.run(vec![launch])
     }
 
     /// The S2 kernels (`plan_s2_gemv*`): the 2-bit, group-64 form without offsets.
-    #[allow(clippy::too_many_arguments)] // closed ABI operands
-    pub fn s2_gemv(
-        &self,
-        plan: &Plan,
-        n_in: i64,
-        n_out: i64,
-        x: &DeviceBuffer<'_>,
-        codes: &DeviceBuffer<'_>,
-        scales: &DeviceBuffer<'_>,
-        y: &mut DeviceBuffer<'_>,
-    ) -> Result<()> {
-        self.s_gemv(plan, &SForm::default(), n_in, n_out, x, codes, scales, None, y)
+    pub fn s2_gemv(&self, plan: &Plan, dims: SGemvDims, buffers: SGemvBuffers<'_, '_>) -> Result<()> {
+        self.s_gemv(plan, &SForm::default(), dims, buffers)
     }
 }

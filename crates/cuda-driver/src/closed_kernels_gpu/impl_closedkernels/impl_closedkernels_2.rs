@@ -84,12 +84,11 @@ impl<'c> ClosedKernels<'c> {
     pub(in super::super) fn build(
         &self,
         entry: usize,
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
+        geometry: Geometry,
         slots: &[Slot],
         operands: &[Operand<'_, '_>],
     ) -> Result<Launch> {
+        let Geometry { grid, block, shared } = geometry;
         let spec = &self.program.entries()[entry];
         if !conforms(spec, slots) {
             return invalid("closed launch arguments differ from the entry's fixed signature");

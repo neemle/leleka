@@ -59,6 +59,42 @@ struct Admitted {
     writes: bool,
 }
 
+/// Grid, block and dynamic shared memory of one launch.
+#[derive(Clone, Copy)]
+struct Geometry {
+    grid: [u32; 3],
+    block: [u32; 3],
+    shared: u32,
+}
+
+/// The buffers of one short FlashAttention step: `q`, `k`, `v`, the device `step` record, the optional mask, `out` and
+/// `status`.
+pub struct FlashStepBuffers<'a, 'b> {
+    pub q: &'a DeviceBuffer<'b>,
+    pub k: &'a DeviceBuffer<'b>,
+    pub v: &'a DeviceBuffer<'b>,
+    pub step: &'a DeviceBuffer<'b>,
+    pub mask: Option<&'a DeviceBuffer<'b>>,
+    pub out: &'a mut DeviceBuffer<'b>,
+    pub status: &'a mut DeviceBuffer<'b>,
+}
+
+/// The input and output widths of an S-form GEMV.
+#[derive(Clone, Copy)]
+pub struct SGemvDims {
+    pub n_in: i64,
+    pub n_out: i64,
+}
+
+/// The buffers of an S-form GEMV: activation `x`, packed `codes`, `scales`, the optional `offset` and the output `y`.
+pub struct SGemvBuffers<'a, 'b> {
+    pub x: &'a DeviceBuffer<'b>,
+    pub codes: &'a DeviceBuffer<'b>,
+    pub scales: &'a DeviceBuffer<'b>,
+    pub offset: Option<&'a DeviceBuffer<'b>>,
+    pub y: &'a mut DeviceBuffer<'b>,
+}
+
 struct Launch {
     function: ffi::FunctionHandle,
     grid: [u32; 3],
