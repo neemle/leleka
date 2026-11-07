@@ -95,7 +95,11 @@ fn three_dialect_bodies() -> [(serde_json::Value, &'static str, &'static str); 3
     let responses = json!({"object": "response", "output": [
         {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "x"}], "summary": [{"text": "y"}]},
         {"type": "message", "content": [{"type": "output_text", "text": "C"}]}], "usage": {"output_tokens": 3}});
-    [(chat, "A", "r"), (messages, "B", "t"), (responses, "C", "xy")]
+    [
+        (chat, "A", "r"),
+        (messages, "B", "t"),
+        (responses, "C", "xy"),
+    ]
 }
 
 #[test]

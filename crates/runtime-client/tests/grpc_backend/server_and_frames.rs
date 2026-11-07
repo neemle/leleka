@@ -13,9 +13,12 @@ impl Server {
         let task = tokio::spawn(async move {
             tonic::transport::Server::builder()
                 .add_service(proto::runtime_server::RuntimeServer::new(service))
-                .serve_with_incoming_shutdown(tokio_stream::wrappers::TcpListenerStream::new(listener), async {
-                    let _ = stopped.await;
-                })
+                .serve_with_incoming_shutdown(
+                    tokio_stream::wrappers::TcpListenerStream::new(listener),
+                    async {
+                        let _ = stopped.await;
+                    },
+                )
                 .await
                 .unwrap();
         });
@@ -28,7 +31,11 @@ impl Server {
     }
 
     pub(super) fn backend(&self) -> GrpcBackend {
-        GrpcBackend::new(tokio::runtime::Handle::current(), self.address, TOKEN.into())
+        GrpcBackend::new(
+            tokio::runtime::Handle::current(),
+            self.address,
+            TOKEN.into(),
+        )
     }
 
     pub(super) async fn finish(mut self) {
@@ -104,7 +111,9 @@ pub(super) fn id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
-pub(super) fn drain(stream: &mut leleka_backend_api::GenerationStream) -> (Vec<GenerationEvent>, bool) {
+pub(super) fn drain(
+    stream: &mut leleka_backend_api::GenerationStream,
+) -> (Vec<GenerationEvent>, bool) {
     let mut events = Vec::new();
     loop {
         match stream.recv() {

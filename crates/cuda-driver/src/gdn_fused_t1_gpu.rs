@@ -304,11 +304,7 @@ fn drive<'c>(
 }
 
 /// The six stages of the program, in order, up to the candidate fetch.
-fn queue_program<'c>(
-    prefix: &mut GdnFusedPrefix<'c, '_>,
-    b: &'c RunBuffers<'c>,
-    from_resident: bool,
-) -> Result<()> {
+fn queue_program<'c>(prefix: &mut GdnFusedPrefix<'c, '_>, b: &'c RunBuffers<'c>, from_resident: bool) -> Result<()> {
     prefix.scan_inputs(&b.qkv, &b.z)?;
     prefix.seed_state(if from_resident { Some(&b.resident) } else { None }, &b.next_state)?;
     prefix.conv_l2(&b.hist, &b.conv, &b.h, EPS)?;

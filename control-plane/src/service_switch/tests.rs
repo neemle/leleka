@@ -23,7 +23,17 @@ fn reconciliation_requires_explicit_exact_digest_arguments() {
     assert!(reconcile_arguments(&duplicate).is_err());
 }
 fn strict_catalog_arguments() -> [String; 8] {
-    ["--catalog", "/catalog", "--from", "a", "--to", "b", "--state-dir", "/state"].map(str::to_owned)
+    [
+        "--catalog",
+        "/catalog",
+        "--from",
+        "a",
+        "--to",
+        "b",
+        "--state-dir",
+        "/state",
+    ]
+    .map(str::to_owned)
 }
 
 #[test]

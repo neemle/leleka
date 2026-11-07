@@ -16,8 +16,9 @@ use std::{
 
 use futures_util::Stream;
 use leleka_backend_api::{
-    Backend, ErrorCode, FinishReason, GenerationEvent, GenerationRequest, GenerationTerminal, InferenceMode,
-    LoadedModel, ModelDescriptor, RuntimeConfig, SamplingOptions, StreamError, Usage,
+    Backend, ErrorCode, FinishReason, GenerationEvent, GenerationRequest, GenerationTerminal,
+    InferenceMode, LoadedModel, ModelDescriptor, RuntimeConfig, SamplingOptions, StreamError,
+    Usage,
 };
 use leleka_runtime_client::{
     backend::GrpcBackend,

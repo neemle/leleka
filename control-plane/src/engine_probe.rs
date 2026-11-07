@@ -25,8 +25,11 @@ pub async fn check(executable: &OsStr) -> Result<(), crate::BoxError> {
     let mut child = spawn_help(executable)?;
     match timeout(Duration::from_secs(10), child.wait()).await {
         Ok(Ok(status)) if status.success() => Ok(()),
-        Ok(Ok(status)) => Err(format!("engine --help probe failed ({status}); check loader/shared-library dependencies \
-            or use a profile with a working --help command").into()),
+        Ok(Ok(status)) => Err(format!(
+            "engine --help probe failed ({status}); check loader/shared-library dependencies \
+            or use a profile with a working --help command"
+        )
+        .into()),
         failure => {
             let _ = child.kill().await;
             Err(match failure {

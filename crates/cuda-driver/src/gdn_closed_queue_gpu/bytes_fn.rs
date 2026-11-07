@@ -27,8 +27,7 @@ pub(super) fn pattern(count: usize, salt: usize, modulus: usize, scale: f32, off
 impl<'a> Row<'a> {
     pub(super) fn new(context: &'a Context<'_>, salt: usize, poison: Poison) -> Result<Self> {
         let (host_alpha, host_weights, host_state, host_z) = Self::host_inputs(salt, poison);
-        let [history, qkv, weights, alpha, beta_raw] =
-            Self::upload_front(context, salt, [&host_weights, &host_alpha])?;
+        let [history, qkv, weights, alpha, beta_raw] = Self::upload_front(context, salt, [&host_weights, &host_alpha])?;
         let [dt, a, gamma, z, state] = Self::upload_constants(context, [&host_z, &host_state])?;
         let [next_history, raw, h, qk, sigmoid] = Self::blank_products(context)?;
         let [gate, next_state, readout, normalized] = Self::blank_tail(context)?;

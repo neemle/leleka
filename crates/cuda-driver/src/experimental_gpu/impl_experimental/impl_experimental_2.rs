@@ -138,7 +138,8 @@ impl<'c> Experimental<'c> {
     ) -> Result<()> {
         self.expect(Program::KvQ4)?;
         let grid = experimental::q4_gather_grid(max_ids, &p.shape)?;
-        let gather = Q4Gather { p, k_q4, v_q4, table, ids, step, max_ids, k_scratch: &*k_scratch, v_scratch: &*v_scratch };
+        let gather =
+            Q4Gather { p, k_q4, v_q4, table, ids, step, max_ids, k_scratch: &*k_scratch, v_scratch: &*v_scratch };
         self.run(vec![gather.launch(self, grid)?])
     }
 

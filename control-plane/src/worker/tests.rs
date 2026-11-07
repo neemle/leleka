@@ -194,6 +194,6 @@ mod reasoning;
 mod restart;
 
 use harness::{
-    Rig, answer_within, assert_one_request_cancelled, assert_worker_is_ready, first_streamed_token, generate_command,
-    join_within, marker_config, start_rig, wait_for_file,
+    Rig, answer_within, assert_one_request_cancelled, assert_worker_is_ready, first_streamed_token,
+    generate_command, join_within, marker_config, start_rig, wait_for_file,
 };

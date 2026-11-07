@@ -152,6 +152,6 @@ mod admission;
 mod engine_io;
 mod generation;
 #[allow(unused_imports)]
-use generation::*;
-#[allow(unused_imports)]
 use admission::admit_request;
+#[allow(unused_imports)]
+use generation::*;
