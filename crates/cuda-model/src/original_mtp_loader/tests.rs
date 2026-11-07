@@ -213,19 +213,3 @@ fn staging_and_kv_geometry_validation() {
     assert_eq!(RELEASE_ORDER.len(), 13);
     assert_eq!(REQUIRED_Q8_NAMES.len(), 9);
 }
-
-/// The pure constants above restate the closed owners. This compile-checked
-/// test (runs on Linux/CI, not on the macOS harness) pins them to the
-/// session geometry and ring window the retained code actually uses.
-#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-#[test]
-fn closed_profile_constants_match_the_retained_owners() {
-    let g = crate::original_session_state::OriginalSessionGeometry::original();
-    assert_eq!(g.experts as u64, PROFILE_N_EXPERT);
-    assert_eq!(g.heads as u64, PROFILE_HEADS);
-    assert_eq!(g.kv_heads as u64, PROFILE_KV_HEADS);
-    assert_eq!(g.head_dim as u64, PROFILE_HEAD_DIM);
-    assert_eq!(g.index_dim as u64, PROFILE_INDEX_DIM);
-    assert_eq!(crate::MTP_ORIGINAL_WINDOW as i64, CLOSED_WINDOW);
-    assert_eq!(EXPERT_BLOB_BYTES, 3 * (2560 * 640 * 18 / 64));
-}

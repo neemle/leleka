@@ -19,6 +19,7 @@
   "strata-control",
   "strata-desktop-core",
   "leleka-cuda-driver",
+  "leleka-cuda-model",
   "leleka-engine-core",
   "leleka-engine-fake",
   "leleka-engine-qwen35-cuda",

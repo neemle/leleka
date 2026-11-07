@@ -36,7 +36,7 @@ while (( $# )); do
     *) echo "unknown argument: $1 (use -p <crate> and/or -- <libtest args>)" >&2; exit 2 ;;
   esac
 done
-(( ${#packages[@]} )) || packages=(leleka-cuda-driver leleka-engine-qwen35-cuda leleka-native-cpu-expert)
+(( ${#packages[@]} )) || packages=(leleka-cuda-model leleka-cuda-driver leleka-engine-qwen35-cuda leleka-native-cpu-expert)
 if [[ -n "${LELEKA_TEST_FILTER:-}" ]]; then extra=("$LELEKA_TEST_FILTER" ${extra[@]+"${extra[@]}"}); fi
 
 command -v docker >/dev/null || { echo "docker not found" >&2; exit 2; }

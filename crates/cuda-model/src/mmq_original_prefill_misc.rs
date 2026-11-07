@@ -126,7 +126,7 @@ mod tests {
     use serde_json::Value;
 
     fn golden() -> Value {
-        serde_json::from_str(include_str!("../oracle/fixtures/misc_kernels_golden.json")).unwrap()
+        serde_json::from_str(driver_source!("oracle/fixtures/misc_kernels_golden.json")).unwrap()
     }
     fn hex(v: &Value) -> u64 {
         u64::from_str_radix(v.as_str().unwrap(), 16).unwrap()
@@ -227,11 +227,11 @@ mod tests {
 
     #[test]
     fn cuda_source_exports_the_names_the_host_uses() {
-        let src = include_str!("mmq_original_prefill_misc.cu");
+        let src = driver_source!("src/mmq_original_prefill_misc.cu");
         for name in [ENTRY_COPY1, ENTRY_STRATA_Q2, ENTRY_IOTA] {
             assert!(src.contains(&format!("void {name}(")), "{name}");
         }
-        assert!(include_str!("mmq_original_group_swiglu.cu").contains(&format!("void {ENTRY_COPY16}(")));
+        assert!(driver_source!("src/mmq_original_group_swiglu.cu").contains(&format!("void {ENTRY_COPY16}(")));
         assert!(src.contains("constexpr size_t O_D_CODES = (size_t) 1280 * 640"));
     }
 }

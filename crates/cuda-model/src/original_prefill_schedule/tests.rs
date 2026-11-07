@@ -3,7 +3,7 @@
 use super::*;
 use serde_json::Value;
 
-const GOLDEN: &str = include_str!("../../oracle/fixtures/prefill_schedule_golden.json");
+const GOLDEN: &str = driver_source!("oracle/fixtures/prefill_schedule_golden.json");
 
 fn golden() -> Value {
     serde_json::from_str(GOLDEN).expect("golden fixture parses")

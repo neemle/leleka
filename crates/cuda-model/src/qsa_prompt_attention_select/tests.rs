@@ -123,7 +123,7 @@ fn pool_rows_follow_the_page_table() {
 
 #[test]
 fn entry_table_matches_the_cuda_source() {
-    let source = include_str!("../qsa_prompt_attention_variants.cu");
+    let source = driver_source!("src/qsa_prompt_attention_variants.cu");
     for kernel in [PromptAttnKernel::Int8V1, PromptAttnKernel::Fp16, PromptAttnKernel::HybridK8V4] {
         let name = kernel.entry().to_str().unwrap();
         assert!(source.contains(&format!("{name}(")), "{name}");
@@ -139,7 +139,7 @@ fn entry_table_matches_the_cuda_source() {
     assert!(source.contains("#define D1_CH 32"));
     assert!(source.contains("constexpr int QS = HD + 8;"));
     // the v2 module's entry is the sibling file
-    assert!(include_str!("../qsa_prompt_attention.cu").contains("leleka_qsa_prompt_attn("));
+    assert!(driver_source!("src/qsa_prompt_attention.cu").contains("leleka_qsa_prompt_attn("));
     assert_eq!(PromptAttnKernel::Int8V2.entry(), ENTRY_V2_INT8);
 }
 

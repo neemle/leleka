@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::time::Instant;
 
 /// `LELEKA_SERVE_PROFILE` set to anything but `0`, read once.
+#[inline]
 pub fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LELEKA_SERVE_PROFILE").is_ok_and(|v| !v.is_empty() && v != "0"))
@@ -20,6 +21,7 @@ pub struct Span {
     started: Option<Instant>,
 }
 impl Span {
+    #[inline]
     pub fn stop(&mut self) {
         if let Some(started) = self.started.take() {
             add(self.name, started.elapsed().as_secs_f64() * 1e3);
@@ -27,6 +29,7 @@ impl Span {
     }
 }
 impl Drop for Span {
+    #[inline]
     fn drop(&mut self) {
         if let Some(started) = self.started {
             add(self.name, started.elapsed().as_secs_f64() * 1e3);
@@ -35,15 +38,19 @@ impl Drop for Span {
 }
 
 /// Start a span (a no-op unless the profile is on).
+#[inline]
 pub fn span(name: &'static str) -> Span {
     Span { name, started: enabled().then(Instant::now) }
 }
 
 /// Add `ms` to `name` (one call).
+#[inline]
 pub fn add(name: &'static str, ms: f64) {
-    if !enabled() {
-        return;
+    if enabled() {
+        add_enabled(name, ms);
     }
+}
+fn add_enabled(name: &'static str, ms: f64) {
     SUMS.with(|sums| {
         let mut sums = sums.borrow_mut();
         match sums.iter_mut().find(|(n, _, _)| *n == name) {

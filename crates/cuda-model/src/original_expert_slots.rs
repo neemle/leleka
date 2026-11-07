@@ -2,7 +2,7 @@
 //! generate.cpp. This table never certifies device bytes or a completed refill.
 use crate::{Error, Result};
 
-pub(crate) struct OriginalExpertSlots {
+pub struct OriginalExpertSlots {
     n_layers: usize,
     n_expert: usize,
     slots: usize,
@@ -23,7 +23,7 @@ fn vec_of<T: Clone>(count: usize, value: T) -> Result<Vec<T>> {
 }
 
 impl OriginalExpertSlots {
-    pub(crate) fn uniform(slots: usize, layers: usize, experts: usize, blob: usize) -> Result<Self> {
+    pub fn uniform(slots: usize, layers: usize, experts: usize, blob: usize) -> Result<Self> {
         if slots == 0 || layers == 0 || experts == 0 || blob == 0 || slots > i32::MAX as usize {
             return Err(Error::InvalidSize);
         }
@@ -45,7 +45,7 @@ impl OriginalExpertSlots {
         result.reset_layer_cursors();
         Ok(result)
     }
-    pub(crate) fn sized(sizes: &[usize], layers: usize, experts: usize) -> Result<Self> {
+    pub fn sized(sizes: &[usize], layers: usize, experts: usize) -> Result<Self> {
         if sizes.is_empty() || sizes.contains(&0) {
             return Err(Error::InvalidSize);
         }
@@ -75,35 +75,35 @@ impl OriginalExpertSlots {
             *cursor = layer * q;
         }
     }
-    pub(crate) fn bytes(&self) -> usize {
+    pub fn bytes(&self) -> usize {
         self.offsets.as_ref().map_or(self.slots * self.blob, |v| *v.last().unwrap())
     }
-    pub(crate) fn slots(&self) -> usize {
+    pub fn slots(&self) -> usize {
         self.slots
     }
-    pub(crate) fn resident(&self) -> usize {
+    pub fn resident(&self) -> usize {
         if self.per_layer { self.admitted } else { self.next_free }
     }
-    pub(crate) fn set_per_layer_admission(&mut self, on: bool) {
+    pub fn set_per_layer_admission(&mut self, on: bool) {
         self.per_layer = on;
     }
-    pub(crate) fn per_layer_admission(&self) -> bool {
+    pub fn per_layer_admission(&self) -> bool {
         self.per_layer
     }
-    pub(crate) fn layer_slot_range(&self, layer: usize) -> (usize, usize) {
+    pub fn layer_slot_range(&self, layer: usize) -> (usize, usize) {
         if layer >= self.n_layers {
             return (0, 0);
         }
         let q = self.slots / self.n_layers;
         (layer * q, if layer == self.n_layers - 1 { self.slots } else { (layer + 1) * q })
     }
-    pub(crate) fn slot_of(&self, layer: usize, expert: usize) -> i32 {
+    pub fn slot_of(&self, layer: usize, expert: usize) -> i32 {
         if layer >= self.n_layers || expert >= self.n_expert {
             return -1;
         }
         self.residency[layer * self.n_expert + expert]
     }
-    pub(crate) fn admit(&mut self, layer: usize, expert: usize) -> i32 {
+    pub fn admit(&mut self, layer: usize, expert: usize) -> i32 {
         if layer >= self.n_layers || expert >= self.n_expert {
             return -1;
         }
@@ -134,7 +134,7 @@ impl OriginalExpertSlots {
     /// generate.cpp's adaptive tier: `in` takes the slot `out` held, in the same layer (`host_res[out] =
     /// kNotResident`, `host_res[in] = slot` once the copy landed). Only the residency moves; admission
     /// cursors are unchanged, so the slot stays inside its layer's range.
-    pub(crate) fn reassign(&mut self, slot: usize, from: (usize, usize), to: (usize, usize)) -> Result<()> {
+    pub fn reassign(&mut self, slot: usize, from: (usize, usize), to: (usize, usize)) -> Result<()> {
         if from.0 != to.0
             || from.0 >= self.n_layers
             || from.1 >= self.n_expert
@@ -151,7 +151,7 @@ impl OriginalExpertSlots {
         self.residency[new] = slot as i32;
         Ok(())
     }
-    pub(crate) fn slot_span(&self, slot: usize) -> Result<(usize, usize)> {
+    pub fn slot_span(&self, slot: usize) -> Result<(usize, usize)> {
         if slot >= self.slots {
             return Err(Error::InvalidSize);
         }
@@ -161,7 +161,7 @@ impl OriginalExpertSlots {
         })
     }
     /// Literal lend_slots: consume the suffix of actual physical sized slots.
-    pub(crate) fn lend_slots(&self, bytes_needed: usize) -> Result<usize> {
+    pub fn lend_slots(&self, bytes_needed: usize) -> Result<usize> {
         if bytes_needed == 0 {
             return Ok(0);
         }
@@ -177,7 +177,7 @@ impl OriginalExpertSlots {
     }
     /// Includes the exact128-slot floor and85/90-percent rule from plan_lend.
     /// `needed` computes Original's real bytes_needed for each candidate chunk.
-    pub(crate) fn choose_loan(
+    pub fn choose_loan(
         &self,
         requested: usize,
         auto: bool,
@@ -233,7 +233,7 @@ impl OriginalExpertSlots {
         }
         Ok(None)
     }
-    pub(crate) fn loan_span(&self, slots: usize) -> Result<(usize, usize)> {
+    pub fn loan_span(&self, slots: usize) -> Result<(usize, usize)> {
         if slots == 0 || slots > self.slots {
             return Err(Error::InvalidSize);
         }
