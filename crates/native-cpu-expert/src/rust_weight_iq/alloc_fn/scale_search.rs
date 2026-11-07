@@ -86,7 +86,7 @@ pub(in super::super) fn search_scale<const N: usize, const G: usize>(
         let inv = (t.centre + is as f32 * t.step) / max;
         let mut aux = [0i8; N];
         let mut ao = [true; G];
-        let target = Target { x: &b.xv, w: &b.wa };
+        let target = QuantTarget { x: &b.xv, w: &b.wa };
         let step = CandidateStep { inv, scale: 1.0 / inv, max: t.levels };
         quant_candidates(g, target, step, &mut aux, &mut ao);
         let (sx, s2) = totals(&b.xv, &b.w, &aux);

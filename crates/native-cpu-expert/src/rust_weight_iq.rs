@@ -48,7 +48,7 @@ use alloc_fn::signs;
 #[allow(unused_imports)]
 use alloc_fn::totals;
 #[allow(unused_imports)]
-use alloc_fn::{CandidateStep, Target, quant_candidates};
+use alloc_fn::{CandidateStep, QuantTarget, quant_candidates};
 mod iq2_xxs_fn;
 #[allow(unused_imports)]
 use iq2_xxs_fn::iq2_xs;
