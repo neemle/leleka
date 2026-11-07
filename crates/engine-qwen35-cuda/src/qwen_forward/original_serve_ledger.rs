@@ -43,7 +43,8 @@ pub(in crate::qwen_forward) struct ServeLedger {
     /// published; the owners must be rolled back to the session's lineage before they are reused.
     dirty: bool,
     failed: bool,
-    /// What `agrees_with` already compared: the controller's `consumed` and `committed` only grow, so each round compares the tokens
+    /// What `agrees_with` already compared: the controller's `consumed` and `committed` only grow, so each round
+    /// compares the tokens
     /// appended since the last one (a full pass every `token_memo::FULL_EVERY` rounds) instead of both whole histories.
     agreed: Cell<PrefixMemo>,
 }
@@ -66,7 +67,8 @@ impl ServeLedger {
             agreed: Cell::new(PrefixMemo::new()),
         })
     }
-    /// `committed == consumed`, examining only the tokens appended since the last successful comparison of the same buffer.
+    /// `committed == consumed`, examining only the tokens appended since the last successful comparison of the same
+    /// buffer.
     pub(in crate::qwen_forward) fn agrees_with(&self, consumed: &[i32]) -> bool {
         let mut memo = self.agreed.get();
         let equal = memo.equal(consumed, &self.committed);
@@ -242,17 +244,7 @@ mod tests {
         let mut consumed: Vec<i32> = Vec::with_capacity(64);
         consumed.extend_from_slice(&[1, 2, 3]);
         assert!(l.agrees_with(&consumed));
-        // rounds: both histories grow by the committed tokens, the memo only needs the new ones
-        for round in 0..100 {
-            let t = [10 + round, 11 + round];
-            l.committed.extend_from_slice(&t);
-            consumed.extend_from_slice(&t);
-            assert!(l.agrees_with(&consumed), "round {round}");
-            assert!(
-                l.validate_current(&consumed, 7, consumed.len() as i64, consumed.len() as u64).is_ok(),
-                "round {round}"
-            );
-        }
+        grow_both_histories_for_a_hundred_rounds(&mut l, &mut consumed);
         // the controller's newest token differs from the ledger's, or its length does
         let n = consumed.len();
         consumed[n - 1] ^= 1;
@@ -260,19 +252,39 @@ mod tests {
         consumed[n - 1] ^= 1;
         assert!(l.agrees_with(&consumed), "restored");
         assert!(!l.agrees_with(&consumed[..n - 1]));
-        // an old token rewritten in place (no owner does this) is found by the periodic full pass
-        consumed[n - 2] ^= 1;
-        let found = (1..=crate::qwen_forward::token_memo::FULL_EVERY + 1).find(|_| !l.agrees_with(&consumed));
-        assert!(found.is_some(), "the full pass must find the rewritten token");
-        consumed[n - 2] ^= 1;
+        assert_the_periodic_full_pass_finds_a_rewritten_token(&mut l, &mut consumed);
         assert!(l.agrees_with(&consumed));
-        // another buffer with the same contents agrees, another buffer with different contents does not (whatever was remembered)
+        // another buffer with the same contents agrees, another buffer with different contents does not (whatever was
+        // remembered)
         let copy = consumed.clone();
         assert!(l.agrees_with(&copy));
         let mut other = copy.clone();
         other[0] = 99;
         assert!(!l.agrees_with(&other));
         assert!(l.agrees_with(&copy));
+    }
+
+    fn grow_both_histories_for_a_hundred_rounds(l: &mut ServeLedger, consumed: &mut Vec<i32>) {
+        // rounds: both histories grow by the committed tokens, the memo only needs the new ones
+        for round in 0..100 {
+            let t = [10 + round, 11 + round];
+            l.committed.extend_from_slice(&t);
+            consumed.extend_from_slice(&t);
+            assert!(l.agrees_with(consumed), "round {round}");
+            assert!(
+                l.validate_current(consumed, 7, consumed.len() as i64, consumed.len() as u64).is_ok(),
+                "round {round}"
+            );
+        }
+    }
+
+    fn assert_the_periodic_full_pass_finds_a_rewritten_token(l: &mut ServeLedger, consumed: &mut [i32]) {
+        // an old token rewritten in place (no owner does this) is found by the periodic full pass
+        let n = consumed.len();
+        consumed[n - 2] ^= 1;
+        let found = (1..=crate::qwen_forward::token_memo::FULL_EVERY + 1).find(|_| !l.agrees_with(consumed));
+        assert!(found.is_some(), "the full pass must find the rewritten token");
+        consumed[n - 2] ^= 1;
     }
 
     #[test]

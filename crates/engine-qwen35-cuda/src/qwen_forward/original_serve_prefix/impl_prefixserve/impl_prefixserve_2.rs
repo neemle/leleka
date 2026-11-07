@@ -65,7 +65,8 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         self.clock.elapsed_ms()
     }
 
-    /// Apply the memory governor's shed directive (`Governor::directive`): `Some(bytes)` evicts down to that budget (lowest
+    /// Apply the memory governor's shed directive (`Governor::directive`): `Some(bytes)` evicts down to that budget
+    /// (lowest
     /// expected-value-per-byte first), `None` restores the configured one after a shed. Returns the bytes evicted.
     pub(in super::super::super) fn apply_shed(
         &mut self,

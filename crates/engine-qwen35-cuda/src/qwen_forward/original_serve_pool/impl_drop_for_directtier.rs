@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_DirectTier, fn admit_eager, fn sink_result, fn native_cpu_error, fn selection.
+//! Moved out of the parent module by STRA-338: impl Drop_for_DirectTier, fn admit_eager, fn sink_result, fn
+//! native_cpu_error, fn selection.
 
 #[allow(unused_imports)]
 use super::*;

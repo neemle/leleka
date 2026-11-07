@@ -107,7 +107,8 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         }
         Ok((state, blocks))
     }
-    /// The state and block sizes an admission is estimated with: what the last checkpoint measured, else the device's guess.
+    /// The state and block sizes an admission is estimated with: what the last checkpoint measured, else the device's
+    /// guess.
     fn estimate_blocks<D: PrefixDevice<State = S, Block = B>>(&self, device: &D) -> (usize, usize) {
         let (est_state, est_block) = device.estimate(self.block_tokens);
         (self.seen_state_bytes.unwrap_or(est_state), self.seen_block_bytes.unwrap_or(est_block))
@@ -140,7 +141,8 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         }
     }
 
-    /// The end of the prompt's prefill: the session stands at `prompt.len() - 1`. With `TailMode::Prompt` or `Reply`, checkpoint
+    /// The end of the prompt's prefill: the session stands at `prompt.len() - 1`. With `TailMode::Prompt` or `Reply`,
+    /// checkpoint
     /// there (a request-end checkpoint), unless that is a grid point.
     pub(in super::super::super) fn after_prefill<D: PrefixDevice<State = S, Block = B>>(
         &mut self,
@@ -161,7 +163,8 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         self.admit_tail(device, &prompt[..end], None)
     }
 
-    /// The end of the decode: the session stands at `consumed.len()` (the prompt and the committed reply), settled, with the draft
+    /// The end of the decode: the session stands at `consumed.len()` (the prompt and the committed reply), settled,
+    /// with the draft
     /// ring in step. With `TailMode::Reply`, checkpoint there; the cells past the prompt are decode-produced.
     /// The reason the last checkpoint attempt was not taken, with the numbers; read once.
     pub(in super::super::super) fn take_note(&mut self) -> Option<String> {

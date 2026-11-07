@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl RequestSampling, fn serial_publish, fn operator_line, impl OriginalServeHost, fn adapt_defer, impl OriginalServeHost.
+//! Moved out of the parent module by STRA-338: impl RequestSampling, fn serial_publish, fn operator_line, impl
+//! OriginalServeHost, fn adapt_defer, impl OriginalServeHost.
 
 #[allow(unused_imports)]
 use super::*;
@@ -165,7 +166,8 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
     }
 }
 
-/// `LELEKA_SERVE_ADAPT_DEFER=off`: plan and queue the adaptive swaps before the commit (the earlier order; the A/B control).
+/// `LELEKA_SERVE_ADAPT_DEFER=off`: plan and queue the adaptive swaps before the commit (the earlier order; the A/B
+/// control).
 pub(super) fn adapt_defer() -> bool {
     crate::settings::process().decode.adapt_defer
 }

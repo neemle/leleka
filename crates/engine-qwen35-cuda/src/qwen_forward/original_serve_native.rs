@@ -52,7 +52,8 @@ pub(in crate::qwen_forward) trait NativeServeHost<'ctx> {
         committed: &[i32],
     ) -> Result<()>;
     fn begin_adaptation(&mut self, next_round: u64) -> Result<Self::Adaptive>;
-    /// Adaptive work a host deferred at `begin_adaptation`: run it now (the draft is launched, the GPU is busy). A host that does its work
+    /// Adaptive work a host deferred at `begin_adaptation`: run it now (the draft is launched, the GPU is busy). A
+    /// host that does its work
     /// at `begin_adaptation` has nothing to run. `join_adaptation` must run whatever is still deferred.
     fn run_deferred_adaptation(&mut self) -> Result<()> {
         Ok(())

@@ -1,4 +1,7 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): restore_attempts_do_not_depend_on_engine_health_and_reset_draft_state, a_refused_window_is_taken_back_only_after_it_drained_and_a_failed_take_back_poisons, first_draft_path_is_cached_and_drains, controller_over_the_engine_emits_the_greedy_continuation ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! restore_attempts_do_not_depend_on_engine_health_and_reset_draft_state,
+//! a_refused_window_is_taken_back_only_after_it_drained_and_a_failed_take_back_poisons,
+//! first_draft_path_is_cached_and_drains, controller_over_the_engine_emits_the_greedy_continuation ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -174,11 +177,7 @@ fn a_window_cap_narrows_every_bound_and_leaves_the_rest() {
             (wide.max_context, wide.vocabulary, wide.suffix_min_match, wide.coupled)
         );
         assert_eq!(s.nan_guard, wide.nan_guard);
-        // the controller and the engine accept it
-        let c = s.controller().unwrap();
-        assert!(c.finished() && !c.is_failed());
-        let (f, _) = Fake::new(&prompt_long());
-        assert!(OriginalServeEngine::new(f, VOCAB, s.max_t, s.max_drafts()).is_ok(), "cap {cap}");
+        assert_controller_and_engine_accept(&s, cap);
     }
     // a cap above the settings changes nothing; a fixed window narrower than the cap keeps its own width
     assert_eq!(wide.with_window_cap(8), wide);
@@ -187,6 +186,14 @@ fn a_window_cap_narrows_every_bound_and_leaves_the_rest() {
     let narrow = fixed.with_window_cap(3);
     assert_eq!((narrow.max_t, narrow.mtp_max_t, narrow.max_drafts()), (3, 3, 2));
     assert!(narrow.adaptive.is_none());
+}
+
+fn assert_controller_and_engine_accept(s: &OriginalServeSettings, cap: usize) {
+    // the controller and the engine accept it
+    let c = s.controller().unwrap();
+    assert!(c.finished() && !c.is_failed());
+    let (f, _) = Fake::new(&prompt_long());
+    assert!(OriginalServeEngine::new(f, VOCAB, s.max_t, s.max_drafts()).is_ok(), "cap {cap}");
 }
 
 #[test]
@@ -203,7 +210,8 @@ fn mode17_settings_follow_generate_defaults() {
     assert!(OriginalServeSettings { vocabulary: 0, ..s }.controller().is_err());
 }
 
-/// Upstream 41cf05a0 `e85567b6`: through the real engine (plan, cap and cross-check of the chain), a request that runs to the
+/// Upstream 41cf05a0 `e85567b6`: through the real engine (plan, cap and cross-check of the chain), a request that runs
+/// to the
 /// context's end never touches a cell past it, whatever the distance of the last windows to it.
 #[test]
 fn serve_request_to_the_context_end_stays_inside_the_cells_and_ends_as_context() {

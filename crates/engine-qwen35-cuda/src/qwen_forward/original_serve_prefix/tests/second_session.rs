@@ -1,4 +1,8 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): a_second_session_with_the_same_system_prompt_resumes_from_the_shared_blocks_and_ends_in_the_full_reads_state, interleaved_sessions_each_resume_from_their_own_deepest_checkpoint, a_miss_resets_the_owners_so_nothing_is_claimed_even_if_the_request_is_cancelled_before_its_first_chunk, a_checkpoint_at_the_end_of_the_prefill_lets_the_next_turn_resume_at_the_exact_position ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! a_second_session_with_the_same_system_prompt_resumes_from_the_shared_blocks_and_ends_in_the_full_reads_state,
+//! interleaved_sessions_each_resume_from_their_own_deepest_checkpoint,
+//! a_miss_resets_the_owners_so_nothing_is_claimed_even_if_the_request_is_cancelled_before_its_first_chunk,
+//! a_checkpoint_at_the_end_of_the_prefill_lets_the_next_turn_resume_at_the_exact_position ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -223,8 +227,10 @@ fn a_cancelled_prefill_never_claims_cells_it_did_not_finish() {
     assert_eq!(digest, full_digest(&a), "restored from the 3-block checkpoint, finished, and equal to a full read");
 }
 
-/// Upstream 41cf05a0 `8824e217`: a request cancelled before its first window lost the conversation it had restored. Here the
-/// restore is the request's own `begin`: after a cancel right behind it the store still has every node, the buffer is claimed
+/// Upstream 41cf05a0 `8824e217`: a request cancelled before its first window lost the conversation it had restored.
+/// Here the
+/// restore is the request's own `begin`: after a cancel right behind it the store still has every node, the buffer is
+/// claimed
 /// up to the restored point (the import wrote exactly those cells) and the retry of the same session needs no copy.
 #[test]
 fn a_request_cancelled_right_after_restoring_its_session_keeps_it() {
@@ -233,7 +239,8 @@ fn a_request_cancelled_right_after_restoring_its_session_keeps_it() {
     let mut a = session(1, 0, 6, 10);
     request(&mut s, &mut d, &a, None);
     let nodes = s.node_count();
-    // another session scribbles over the buffer, then A's next turn restores its checkpoint and is cancelled before reading
+    // another session scribbles over the buffer, then A's next turn restores its checkpoint and is cancelled before
+    // reading
     let b = session(2, 0, 6, 10);
     request(&mut s, &mut d, &b, None);
     a.extend(doc(777, 1, 40));
@@ -250,8 +257,10 @@ fn a_request_cancelled_right_after_restoring_its_session_keeps_it() {
     assert_eq!(digest, full_digest(&a));
 }
 
-/// Upstream 41cf05a0 `940011da`: a full cache dropped the snapshot instead of evicting. Three sessions into a store with room
-/// for about two chains: the newest is cached (the session idle longest pays for it), the store stays inside its budget, and
+/// Upstream 41cf05a0 `940011da`: a full cache dropped the snapshot instead of evicting. Three sessions into a store
+/// with room
+/// for about two chains: the newest is cached (the session idle longest pays for it), the store stays inside its
+/// budget, and
 /// every later resume is exact.
 #[test]
 fn a_full_store_evicts_the_session_idle_longest_so_the_newest_request_is_cached() {

@@ -1,12 +1,17 @@
-//! Moved out of the parent module by STRA-338: fn split_group_pcie, fn pcie_locked_only, fn adapt_tuning, fn adapt_decay, fn choose_swaps, fn choose_swaps_reference ....
+//! Moved out of the parent module by STRA-338: fn split_group_pcie, fn pcie_locked_only, fn adapt_tuning, fn
+//! adapt_decay, fn choose_swaps, fn choose_swaps_reference ....
 
 #[allow(unused_imports)]
 use super::*;
 
-/// `split_group_tail` with a say in which misses may take the PCIe share: only an expert `pcie_ok` accepts is staged, the share
-/// is still `nmiss * pcie_num >> 8` of ALL the misses but capped by the number that are eligible, and it is the last eligible
-/// misses in routing order. `|_| true` is the unrestricted split. The pageable file-mapped bank uses it to keep PCIe to experts
-/// whose pages are page-locked (`LELEKA_PCIE_LOCKED_ONLY`): a copy out of pageable pages is staged by the driver on the calling
+/// `split_group_tail` with a say in which misses may take the PCIe share: only an expert `pcie_ok` accepts is staged,
+/// the share
+/// is still `nmiss * pcie_num >> 8` of ALL the misses but capped by the number that are eligible, and it is the last
+/// eligible
+/// misses in routing order. `|_| true` is the unrestricted split. The pageable file-mapped bank uses it to keep PCIe
+/// to experts
+/// whose pages are page-locked (`LELEKA_PCIE_LOCKED_ONLY`): a copy out of pageable pages is staged by the driver on
+/// the calling
 /// thread, which is the thread that drives the whole window.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::qwen_forward) fn split_group_pcie(
@@ -167,7 +172,8 @@ fn assign_kinds(
     (kinds, plan, pcie_experts)
 }
 
-/// `LELEKA_PCIE_LOCKED_ONLY=on|1` (read once): over a pageable file-mapped bank only the experts whose pages `pin_resident` locked may
+/// `LELEKA_PCIE_LOCKED_ONLY=on|1` (read once): over a pageable file-mapped bank only the experts whose pages
+/// `pin_resident` locked may
 /// take the PCIe share; every other miss stays with the CPU pool. Off by default (the unrestricted split).
 pub(in crate::qwen_forward) fn pcie_locked_only() -> bool {
     crate::settings::process().memory.pcie_locked_only
@@ -175,7 +181,8 @@ pub(in crate::qwen_forward) fn pcie_locked_only() -> bool {
 
 /// Experiment knobs of the adaptive tier (claude/decode-parity; the defaults are generate.cpp's constants):
 /// `LELEKA_ADAPT_MIN_COUNT` (2.0: the least routed count a missing expert needs to be swapped in),
-/// `LELEKA_ADAPT_MARGIN` (1.5: the count lead over the victim), `LELEKA_ADAPT_DECAY` (0.7: counts decay per adaptation).
+/// `LELEKA_ADAPT_MARGIN` (1.5: the count lead over the victim), `LELEKA_ADAPT_DECAY` (0.7: counts decay per
+/// adaptation).
 pub(super) fn adapt_tuning() -> (f32, f32, f32) {
     static TUNING: std::sync::OnceLock<(f32, f32, f32)> = std::sync::OnceLock::new();
     *TUNING.get_or_init(|| {
@@ -188,8 +195,10 @@ pub(super) fn adapt_tuning() -> (f32, f32, f32) {
     })
 }
 
-/// `LELEKA_ADAPT_DECAY` must lie in 0..=1 (upstream 4a7e373d): above 1 the usage counts grow without end (inf after a few hundred
-/// adaptations) and the swap gains turn NaN, which breaks the swap sort; below 0 the counts flip sign. Anything else (out of range,
+/// `LELEKA_ADAPT_DECAY` must lie in 0..=1 (upstream 4a7e373d): above 1 the usage counts grow without end (inf after a
+/// few hundred
+/// adaptations) and the swap gains turn NaN, which breaks the swap sort; below 0 the counts flip sign. Anything else
+/// (out of range,
 /// not a finite number) falls back to the default, with the line to log. Unset gives the default silently.
 pub(super) fn adapt_decay(raw: Option<&str>) -> (f32, Option<String>) {
     let Some(text) = raw else { return (ADAPT_DECAY_DEFAULT, None) };
@@ -274,7 +283,8 @@ fn push_pairs(cand: &[(f32, usize)], vict: &[(f32, usize)], margin: f32, layer: 
     }
 }
 
-/// The earlier implementation (full sorts), kept to prove the faster one picks exactly the same swaps in the same order.
+/// The earlier implementation (full sorts), kept to prove the faster one picks exactly the same swaps in the same
+/// order.
 #[cfg(test)]
 pub(super) fn choose_swaps_reference(
     usage: &[f32],

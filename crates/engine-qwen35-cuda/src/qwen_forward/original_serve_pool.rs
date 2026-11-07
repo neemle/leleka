@@ -151,10 +151,12 @@ struct DirectTier {
     /// Which experts of the next layer the VRAM tier holds (set by the tier before each group).
     next_resident: Vec<bool>,
     /// Admitted experts' validated spans and formats by (layer, expert): the bank spans are immutable, so a group whose
-    /// experts are all here skips the per-expert source scope (claude/decode-parity; `LELEKA_OPEN_CACHE=on` enables; not measured on a device yet).
+    /// experts are all here skips the per-expert source scope (claude/decode-parity; `LELEKA_OPEN_CACHE=on` enables;
+    /// not measured on a device yet).
     opened_cache: Vec<Option<([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat))>>,
     open_cache_on: bool,
-    /// Whether a group runs the page-touch pass over its mapped experts (`LELEKA_CPU_PREFETCH=on|off` force it; on Windows it is
+    /// Whether a group runs the page-touch pass over its mapped experts (`LELEKA_CPU_PREFETCH=on|off` force it; on
+    /// Windows it is
     /// chosen by measurement, see `prefetch_policy`).
     prefetch: super::prefetch_policy::PrefetchPolicy,
 }

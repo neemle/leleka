@@ -44,10 +44,14 @@ impl PrefixConfig {
     }
 }
 
-/// The available memory a checkpoint of `additional` bytes is judged against. On Windows the engine's touched mapped expert pages sit in its
-/// working set and count as used although they are trimmable, and the periodic trim only runs below the soft floor: a host that reads a little
-/// above the soft floor and below the admit floor (soft + reserve) refused every checkpoint (the prompt-end tail of turn 1 of the laptop session,
-/// 0.2 GiB, was refused at 8.9 GiB against a floor of 9.2 GiB, and turn 2 re-read 2,753 tokens from the last grid point). So a refusal is
+/// The available memory a checkpoint of `additional` bytes is judged against. On Windows the engine's touched mapped
+/// expert pages sit in its
+/// working set and count as used although they are trimmable, and the periodic trim only runs below the soft floor: a
+/// host that reads a little
+/// above the soft floor and below the admit floor (soft + reserve) refused every checkpoint (the prompt-end tail of
+/// turn 1 of the laptop session,
+/// 0.2 GiB, was refused at 8.9 GiB against a floor of 9.2 GiB, and turn 2 re-read 2,753 tokens from the last grid
+/// point). So a refusal is
 /// re-judged once after the governor hands the trimmable pages back.
 pub(super) fn admission_reading(reading: Option<u64>, additional: u64, floor: u64) -> Option<u64> {
     let needed = additional.saturating_add(floor);

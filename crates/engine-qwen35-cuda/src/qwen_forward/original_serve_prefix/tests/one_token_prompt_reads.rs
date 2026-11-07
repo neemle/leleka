@@ -1,9 +1,14 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): a_one_token_prompt_reads_nothing_and_claims_nothing, a_failed_import_is_an_error_for_the_caller_and_invalidate_forgets_everything, the_budget_bounds_the_store_and_the_newest_frontier_survives, a_memory_shed_evicts_to_the_target_and_the_configured_budget_comes_back ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! a_one_token_prompt_reads_nothing_and_claims_nothing,
+//! a_failed_import_is_an_error_for_the_caller_and_invalidate_forgets_everything,
+//! the_budget_bounds_the_store_and_the_newest_frontier_survives,
+//! a_memory_shed_evicts_to_the_target_and_the_configured_budget_comes_back ....
 
 #[allow(unused_imports)]
 use super::*;
 
-/// Upstream 41cf05a0 `aece46db` (a 1-token prompt with `--spec`): the prompt has no token to read (the single token is the first
+/// Upstream 41cf05a0 `aece46db` (a 1-token prompt with `--spec`): the prompt has no token to read (the single token is
+/// the first
 /// verify input), so nothing is looked up, read or checkpointed and no claim is made on the buffer.
 #[test]
 fn a_one_token_prompt_reads_nothing_and_claims_nothing() {
@@ -83,20 +88,29 @@ fn a_memory_shed_evicts_to_the_target_and_the_configured_budget_comes_back() {
     let (_, digest) = request(&mut s, &mut d, &prompts[0], None);
     assert_eq!(digest, full_digest(&prompts[0]));
     assert!(s.bytes() <= s.budget_bytes(), "the shed budget bounds the store");
+    assert_a_zero_budget_admits_nothing_and_the_configured_one_comes_back(&mut s, &mut d, &prompts, &g);
+}
+
+fn assert_a_zero_budget_admits_nothing_and_the_configured_one_comes_back(
+    s: &mut PrefixServe<State, Block>,
+    d: &mut Fake,
+    prompts: &[Vec<i32>],
+    g: &leleka_memory::Governor,
+) {
     // everything goes at reject; the next request reads from 0 and is exact
-    s.apply_shed(Some(0), &g);
+    s.apply_shed(Some(0), g);
     assert_eq!((s.bytes(), s.node_count(), s.block_count()), (0, 0, 0));
-    let (start, digest) = request(&mut s, &mut d, &prompts[1], None);
+    let (start, digest) = request(s, d, &prompts[1], None);
     assert_eq!(start, None);
     assert_eq!(digest, full_digest(&prompts[1]));
     assert_eq!(s.bytes(), 0, "nothing is admitted while the budget is zero");
     // pressure over: the configured budget is restored and the cache refills
-    assert_eq!(s.apply_shed(None, &g), 0);
+    assert_eq!(s.apply_shed(None, g), 0);
     assert_eq!(s.budget_bytes(), 1 << 30);
-    request(&mut s, &mut d, &prompts[2], None);
+    request(s, d, &prompts[2], None);
     assert!(s.bytes() > 0);
     // a directive that asks for more than the configured budget never raises it
-    s.apply_shed(Some(u64::MAX), &g);
+    s.apply_shed(Some(u64::MAX), g);
     assert_eq!(s.budget_bytes(), 1 << 30);
     s.store().check_invariants();
 }
@@ -108,44 +122,62 @@ fn churn_under_random_shed_directives_keeps_every_resume_exact_and_the_store_ins
     let mut s = PrefixServe::new(cfg(), 1024, budget as u64, "test");
     let mut d = Fake::new();
     let mut prompts: Vec<Vec<i32>> = (1..=5).map(|i| session(i, 2, 4, 10)).collect();
-    let mut x = 0x2545_f491_4f6c_dd1du64;
-    let mut next = move || {
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        x
-    };
+    let mut next = xorshift(0x2545_f491_4f6c_dd1du64);
     let mut shed_events = 0;
     for turn in 0..300 {
         let who = (next() % 5) as usize;
-        match next() % 8 {
-            0 => {
-                s.apply_shed(Some(next() % (budget as u64 + 1)), &g);
-                shed_events += 1;
-            }
-            1 => {
-                s.apply_shed(None, &g);
-            }
-            2 if s.bytes() > 0 => {
-                s.apply_shed(Some(0), &g);
-                shed_events += 1;
-            }
-            _ => {}
-        }
+        shed_events += random_shed(&mut s, &g, &mut next, budget);
         let p = &mut prompts[who];
         if p.len() < 40 * G {
             p.extend(doc(turn + 7000, 1, 3));
         }
         let (_, digest) = request(&mut s, &mut d, p, if next() % 9 == 0 { Some(1) } else { None });
         // a cancelled request ends mid-prefill: its digest is a partial read, only complete ones are compared
-        if digest == full_digest(p) {
-            assert!(s.bytes() <= s.budget_bytes(), "turn {turn}: {} > {}", s.bytes(), s.budget_bytes());
-        }
-        s.store().check_invariants();
-        assert!(s.bytes() <= budget, "turn {turn}: the store outgrew its configured budget");
+        assert_the_store_stays_inside_its_budget(&s, digest == full_digest(p), turn, budget);
     }
     assert!(shed_events > 20, "the schedule exercised shedding");
     assert!(s.stats().evicted > 0);
+}
+
+fn xorshift(mut x: u64) -> impl FnMut() -> u64 {
+    move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x
+    }
+}
+
+/// One random shed directive of the churn schedule; 1 when it counts as a shed event.
+fn random_shed(
+    s: &mut PrefixServe<State, Block>,
+    g: &leleka_memory::Governor,
+    next: &mut impl FnMut() -> u64,
+    budget: usize,
+) -> usize {
+    match next() % 8 {
+        0 => {
+            s.apply_shed(Some(next() % (budget as u64 + 1)), g);
+            1
+        }
+        1 => {
+            s.apply_shed(None, g);
+            0
+        }
+        2 if s.bytes() > 0 => {
+            s.apply_shed(Some(0), g);
+            1
+        }
+        _ => 0,
+    }
+}
+
+fn assert_the_store_stays_inside_its_budget(s: &PrefixServe<State, Block>, complete: bool, turn: i32, budget: usize) {
+    if complete {
+        assert!(s.bytes() <= s.budget_bytes(), "turn {turn}: {} > {}", s.bytes(), s.budget_bytes());
+    }
+    s.store().check_invariants();
+    assert!(s.bytes() <= budget, "turn {turn}: the store outgrew its configured budget");
 }
 
 #[test]

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_TtftMarks, impl TtftMarks, impl StackConfig, fn prefill_bytes, fn tier_for ....
+//! Moved out of the parent module by STRA-338: impl Default_for_TtftMarks, impl TtftMarks, impl StackConfig, fn
+//! prefill_bytes, fn tier_for ....
 
 #[allow(unused_imports)]
 use super::*;

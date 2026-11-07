@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn open_tier, fn pin_resident_complement, fn loan_slots, fn refill_lent, fn settle_refill, fn refill_defer_enabled.
+//! Moved out of the parent module by STRA-338: fn open_tier, fn pin_resident_complement, fn loan_slots, fn
+//! refill_lent, fn settle_refill, fn refill_defer_enabled.
 
 #[allow(unused_imports)]
 use super::*;
@@ -254,9 +255,12 @@ pub(in crate::qwen_forward) fn settle_refill(cache: &mut OriginalExpertCache<'_>
     cache.sync_queued().map_err(|e| driver_error(&e))
 }
 
-/// `LELEKA_REFILL_DEFER=on` (EXPERIMENTAL, off by default): queue the lent-slot refill inside the decode phase's assembly, after
-/// its intake uploads and before the graph capture, instead of waiting for it at the end of the prompt phase. Job 902 measured
-/// the earlier variant (queued at the end of the prompt phase, waited later) as no gain: the PLE seed upload waited for the same
+/// `LELEKA_REFILL_DEFER=on` (EXPERIMENTAL, off by default): queue the lent-slot refill inside the decode phase's
+/// assembly, after
+/// its intake uploads and before the graph capture, instead of waiting for it at the end of the prompt phase. Job 902
+/// measured
+/// the earlier variant (queued at the end of the prompt phase, waited later) as no gain: the PLE seed upload waited
+/// for the same
 /// DMA. The current variant has no GPU result yet (job 904), so it stays opt-in.
 pub(in crate::qwen_forward) fn refill_defer_enabled() -> bool {
     crate::settings::process().memory.refill_defer

@@ -117,6 +117,22 @@ pub(super) fn request(
     prompt: &[i32],
     stop_after_chunks: Option<usize>,
 ) -> (Option<Start>, u64) {
+    let (start, resume) = begin_request(s, d, prompt);
+    if read_chunks(s, d, prompt, (resume, stop_after_chunks)) {
+        // cancelled before a chunk
+        s.finish(true);
+        return (start, d.digest);
+    }
+    assert_eq!(d.position as usize, prompt.len() - 1);
+    // the invariant that matters: the cells the session reads are this prompt's
+    assert_eq!(&d.cells[..prompt.len() - 1], &prompt[..prompt.len() - 1]);
+    s.after_prefill(d, prompt).unwrap();
+    s.finish(true);
+    (start, d.digest)
+}
+
+/// `begin` of one request; the position the prompt resumes at (0 without a hit, the owners are reset).
+fn begin_request(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32]) -> (Option<Start>, usize) {
     let start = s.begin(d, prompt).unwrap();
     let resume = match &start {
         Some(st) => st.resume,
@@ -127,26 +143,35 @@ pub(super) fn request(
             0
         }
     };
-    let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
+    (start, resume)
+}
+
+fn grid_options(s: &PrefixServe<State, Block>, resume: usize) -> PromptOptions {
     // like the stack: a request that resumed between two grid points reads the way a full read of its own would
     let grid = if resume % s.block_tokens() == 0 { s.block_tokens() } else { 0 };
-    let options = PromptOptions {
+    PromptOptions {
         grid,
         prompt_cache: false,
         turn_token: None,
         root_min: 0,
         force_batched: true,
         ..PromptOptions::original_mode17(1 << 16)
-    };
+    }
+}
+
+/// Read the chunks of the prompt plan from `resume` (the first of `at`) on the grid; `true`: the request was
+/// cancelled before the chunk after which the second of `at` says to stop.
+fn read_chunks(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32], at: (usize, Option<usize>)) -> bool {
+    let (resume, stop_after_chunks) = at;
+    let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
+    let options = grid_options(s, resume);
     let mut chunks = 0;
     for action in PromptPlan::new(&tokens, resume, None, None, options, 1024).unwrap() {
         if action.path == PromptPath::FinalSeed {
             break;
         }
         if stop_after_chunks == Some(chunks) {
-            // cancelled before this chunk
-            s.finish(true);
-            return (start, d.digest);
+            return true;
         }
         s.before_chunk(action.first);
         // a chunk interrupted half way would have written part of its cells: model it by a failing chunk
@@ -154,16 +179,13 @@ pub(super) fn request(
         s.after_chunk(d, prompt, action.first + action.count).unwrap();
         chunks += 1;
     }
-    assert_eq!(d.position as usize, prompt.len() - 1);
-    // the invariant that matters: the cells the session reads are this prompt's
-    assert_eq!(&d.cells[..prompt.len() - 1], &prompt[..prompt.len() - 1]);
-    s.after_prefill(d, prompt).unwrap();
-    s.finish(true);
-    (start, d.digest)
+    false
 }
 
-/// An agent turn: `request`, then the decode of `reply` (the session consumes the last prompt token and every reply token but the
-/// last, which is the pending input) and the request-end checkpoint of `TailMode::Reply`. Returns (start, digest after the
+/// An agent turn: `request`, then the decode of `reply` (the session consumes the last prompt token and every reply
+/// token but the
+/// last, which is the pending input) and the request-end checkpoint of `TailMode::Reply`. Returns (start, digest after
+/// the
 /// prefill, the consumed tokens).
 fn turn(
     s: &mut PrefixServe<State, Block>,
@@ -171,33 +193,8 @@ fn turn(
     prompt: &[i32],
     reply: &[i32],
 ) -> (Option<Start>, u64, Vec<i32>) {
-    let start = s.begin(d, prompt).unwrap();
-    let resume = match &start {
-        Some(st) => st.resume,
-        None => {
-            d.position = 0;
-            d.digest = 0;
-            0
-        }
-    };
-    let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
-    let grid = if resume % s.block_tokens() == 0 { s.block_tokens() } else { 0 };
-    let options = PromptOptions {
-        grid,
-        prompt_cache: false,
-        turn_token: None,
-        root_min: 0,
-        force_batched: true,
-        ..PromptOptions::original_mode17(1 << 16)
-    };
-    for action in PromptPlan::new(&tokens, resume, None, None, options, 1024).unwrap() {
-        if action.path == PromptPath::FinalSeed {
-            break;
-        }
-        s.before_chunk(action.first);
-        d.read(&prompt[action.first..action.first + action.count], action.first);
-        s.after_chunk(d, prompt, action.first + action.count).unwrap();
-    }
+    let (start, resume) = begin_request(s, d, prompt);
+    read_chunks(s, d, prompt, (resume, None));
     s.after_prefill(d, prompt).unwrap();
     let digest = d.digest;
     let mut consumed = prompt[..prompt.len() - 1].to_vec();

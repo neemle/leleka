@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl std_fmt_Debug, fn span_cache_enabled, impl SpanCache, impl PcieLag, impl PcieAuto, impl ResidencyState ....
+//! Moved out of the parent module by STRA-338: impl std_fmt_Debug, fn span_cache_enabled, impl SpanCache, impl
+//! PcieLag, impl PcieAuto, impl ResidencyState ....
 
 #[allow(unused_imports)]
 use super::*;

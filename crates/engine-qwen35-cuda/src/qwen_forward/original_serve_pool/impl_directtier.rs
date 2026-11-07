@@ -1,13 +1,18 @@
-//! Moved out of the parent module by STRA-338: impl DirectTier, impl CpuExpertPool, impl OriginalServePool_for_CpuExpertPool.
+//! Moved out of the parent module by STRA-338: impl DirectTier, impl CpuExpertPool, impl
+//! OriginalServePool_for_CpuExpertPool.
 
 #[allow(unused_imports)]
 use super::*;
 
 impl DirectTier {
-    /// Admit every routed expert of every layer now (stack open), through the same `open_group` admission the decode runs at an
-    /// expert's first CPU or PCIe use (source scope, descriptor checks, the full FP16-scale scan of `mapped_span`): the checks are
-    /// unchanged, they only stop costing the decode its first use of each expert (~50 us each on the 5090 host, 1.3 ms per round
-    /// in the first request of a fresh process). Returns how many were admitted. `LELEKA_CPU_ADMIT_EAGER=off`: first use, as before.
+    /// Admit every routed expert of every layer now (stack open), through the same `open_group` admission the decode
+    /// runs at an
+    /// expert's first CPU or PCIe use (source scope, descriptor checks, the full FP16-scale scan of `mapped_span`):
+    /// the checks are
+    /// unchanged, they only stop costing the decode its first use of each expert (~50 us each on the 5090 host, 1.3 ms
+    /// per round
+    /// in the first request of a fresh process). Returns how many were admitted. `LELEKA_CPU_ADMIT_EAGER=off`: first
+    /// use, as before.
     pub(super) fn admit_all(&mut self, binding: &ModelBinding) -> Result<usize> {
         let all: Vec<u32> = (0..EXPERTS as u32).collect();
         let mut admitted = 0usize;
