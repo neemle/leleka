@@ -198,8 +198,9 @@ fn download_sources(
         }
     }
     Err(format!(
-        "the expert profile (sha256 {}) could not be obtained:\n  {}\nnothing was installed. Offline or behind a proxy: download {} on another machine, copy it here and pass --expert-profile-file PATH; \
-         to run without the ranked VRAM expert tier (slower), pass --no-expert-tier",
+        "the expert profile (sha256 {}) could not be obtained:\n  {}\nnothing was installed. \
+         Offline or behind a proxy: download {} on another machine, copy it here and pass \
+         --expert-profile-file PATH; to run without the ranked VRAM expert tier (slower), pass --no-expert-tier",
         short_digest(request.expected),
         failures.join("\n  "),
         request.sources[0]

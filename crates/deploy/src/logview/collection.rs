@@ -53,7 +53,8 @@ pub(super) fn merge_fields(base: &mut Map<String, Value>, engine: &Map<String, V
         if key == "rid" {
             continue;
         }
-        // The API's figures (`ptok`, `ctok`, `otok`, `dec_tps`...) and the engine's own differ in how they are measured: keep both.
+        // The API's figures (`ptok`, `ctok`, `otok`, `dec_tps`...) and the engine's own differ in how they
+        // are measured: keep both.
         base.insert(format!("eng_{key}"), value.clone());
     }
 }
@@ -183,7 +184,10 @@ pub fn summarize(records: &[Value]) -> Value {
     } = tally(records);
     let stat = |key: &str| {
         let values = number_list(records, key);
-        json!({"n": values.len(), "p50": percentile(&values, 0.5), "p95": percentile(&values, 0.95), "max": values.last()})
+        json!({
+            "n": values.len(), "p50": percentile(&values, 0.5),
+            "p95": percentile(&values, 0.95), "max": values.last(),
+        })
     };
     json!({
         "count": records.len(),
@@ -244,7 +248,8 @@ fn describe_recent(recent: &[Value]) -> String {
         .count();
     let p = |group: &str, which: &str| s[group][which].as_f64();
     format!(
-        "requests: {} in the last 15 min ({} failed), time to first token p50 {} / p95 {} ms, decode p50 {} tok/s, prefix cache hit {}",
+        "requests: {} in the last 15 min ({} failed), time to first token p50 {} / p95 {} ms, \
+         decode p50 {} tok/s, prefix cache hit {}",
         recent.len(),
         failed,
         p("ttft_ms", "p50").map_or("?".into(), |v| format!("{v:.0}")),
@@ -261,5 +266,10 @@ pub fn parse_since(text: &str, now: u64) -> Result<u64, String> {
     if let Some(ms) = parse_duration_ms(text) {
         return Ok(now.saturating_sub(ms));
     }
-    parse_utc_ms(text).ok_or_else(|| format!("--since {text:?}: use a duration such as 15m, 2h, 1d or a UTC time such as 2026-11-02T10:00:00Z"))
+    parse_utc_ms(text).ok_or_else(|| {
+        format!(
+            "--since {text:?}: use a duration such as 15m, 2h, 1d \
+             or a UTC time such as 2026-11-02T10:00:00Z"
+        )
+    })
 }

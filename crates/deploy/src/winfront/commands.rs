@@ -100,7 +100,8 @@ pub(super) async fn reconfigure(args: &[String]) -> i32 {
             return 2;
         }
     };
-    // A restart of the engine process or a persisted change needs the supervisor and the files inside the distribution: run the Linux command there.
+    // A restart of the engine process or a persisted change needs the supervisor and the files inside the
+    // distribution: run the Linux command there.
     if extra.needs_restart() || extra.persist {
         return forward("reconfigure", args).await;
     }
@@ -225,7 +226,8 @@ async fn wait_until_gone(bridge: &Bridge, pid_text: &str) -> i32 {
         }
     }
     note(
-        "the supervisor is still draining after 120 s; check `leleka status` (it escalates to SIGKILL itself after its grace period)",
+        "the supervisor is still draining after 120 s; check `leleka status` \
+         (it escalates to SIGKILL itself after its grace period)",
     );
     1
 }

@@ -18,8 +18,8 @@ impl RunConfig {
             "original".into(),
             "--expert-source".into(),
             self.profile.expert_source.as_str().into(),
-            // The Original drafts over the MTP pack's draft vocabulary (draft_vocab.bin, 106k rows); without this the engine
-            // drafts over the full 248k-row head, about 0.2 ms more per draft step.
+            // The Original drafts over the MTP pack's draft vocabulary (draft_vocab.bin, 106k rows); without
+            // this the engine drafts over the full 248k-row head, about 0.2 ms more per draft step.
             "--mtp-rt-dir".into(),
             paths.mtp_pack().display().to_string(),
         ]);

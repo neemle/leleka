@@ -131,7 +131,10 @@ fn gpu_finding(inputs: &Inputs) -> Finding {
     Finding {
         what: "NVIDIA GPU and driver (nvidia-smi.exe)",
         missing: if inputs.gpu_found { vec![] } else { vec!["no GPU was listed by nvidia-smi.exe".into()] },
-        fix: (!inputs.gpu_found).then(|| "install the current NVIDIA Game Ready/Studio driver (>= 595), then rerun `leleka doctor`".to_owned()),
+        fix: (!inputs.gpu_found).then(|| {
+            "install the current NVIDIA Game Ready/Studio driver (>= 595), then rerun `leleka doctor`"
+                .to_owned()
+        }),
     }
 }
 
@@ -181,7 +184,13 @@ fn wsl_finding(inputs: &Inputs) -> Finding {
         fix: match (inputs.wsl_found, inputs.linux_leleka_found) {
             (false, _) => Some("wsl --install -d Ubuntu".into()),
             (true, Some(false)) => Some(
-                "wsl -d Ubuntu -- bash -lc \"cd ~/leleka-src && cargo build --release --locked -p strata-desktop-core --features sm86 --bin leleka-inference --bin leleka-daemon --bin leleka-cli --bin leleka-seal-exec && cargo build --release --locked -p strata-control --bin strata-next && cargo build --release --locked -p leleka-deploy --bin leleka\" (docs\\windows.md, \"Linux binaries for route A\")".into(),
+                "wsl -d Ubuntu -- bash -lc \"cd ~/leleka-src \
+                 && cargo build --release --locked -p strata-desktop-core --features sm86 \
+                 --bin leleka-inference --bin leleka-daemon --bin leleka-cli --bin leleka-seal-exec \
+                 && cargo build --release --locked -p strata-control --bin strata-next \
+                 && cargo build --release --locked -p leleka-deploy --bin leleka\" \
+                 (docs\\windows.md, \"Linux binaries for route A\")"
+                    .into(),
             ),
             _ => None,
         },

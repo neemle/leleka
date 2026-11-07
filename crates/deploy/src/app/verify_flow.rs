@@ -53,7 +53,8 @@ pub(super) async fn verify(opts: UpOptions) -> i32 {
     let mut code = engine_outcome(engine, &paths) | archive_outcome(archive);
     if tier_failed {
         eprintln!(
-            "leleka: the expert profile is missing or does not match its pinned digest; rerun `leleka up` (or pass --no-expert-tier to accept the slower decode)"
+            "leleka: the expert profile is missing or does not match its pinned digest; \
+             rerun `leleka up` (or pass --no-expert-tier to accept the slower decode)"
         );
         code = 1;
     }

@@ -116,7 +116,11 @@ pub fn extents_sha256(
         return Ok((compiled, PinSource::Compiled));
     }
     let text = env("LELEKA_KAR_EXTENTS_SHA256").ok_or_else(|| {
-        "memfd_extents=ple_only needs the pinned SHA-256 of the archive's extents, which is not compiled in yet: measure it with `kar_census ARCHIVE --hash-extents` (an archive that matched its full pinned SHA-256) and either commit it as PLE_EXTENTS_SHA256 or set LELEKA_KAR_EXTENTS_SHA256 for this experiment".to_owned()
+        "memfd_extents=ple_only needs the pinned SHA-256 of the archive's extents, which is not compiled \
+         in yet: measure it with `kar_census ARCHIVE --hash-extents` (an archive that matched its full \
+         pinned SHA-256) and either commit it as PLE_EXTENTS_SHA256 or set LELEKA_KAR_EXTENTS_SHA256 \
+         for this experiment"
+            .to_owned()
     })?;
     let mut out = [0u8; 32];
     hex::decode_to_slice(text.trim(), &mut out)

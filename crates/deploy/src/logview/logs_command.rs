@@ -274,7 +274,9 @@ pub fn build_report(inputs: &ReportInputs, home: Option<&str>) -> Value {
     let mut report = json!({
         "report_version": 1,
         "created_utc": format_utc_ms(inputs.now_ms),
-        "about": "Written locally by `leleka report`. It holds versions, settings, hardware, service health, request statistics and recent warnings. It holds no prompts, no model output, no API key or token. Nothing was sent anywhere; you decide whether to attach it.",
+        "about": "Written locally by `leleka report`. It holds versions, settings, hardware, service health, \
+                  request statistics and recent warnings. It holds no prompts, no model output, no API key \
+                  or token. Nothing was sent anywhere; you decide whether to attach it.",
         "build": inputs.version.lines().map(str::to_owned).collect::<Vec<_>>(),
         "install": inputs.config,
         "expert_tier": inputs.expert_tier,
@@ -285,7 +287,11 @@ pub fn build_report(inputs: &ReportInputs, home: Option<&str>) -> Value {
             "last": inputs.recent,
         },
         "warnings": warnings,
-        "log_files": inputs.log_files.iter().map(|(name, bytes)| json!({"file": name, "bytes": bytes})).collect::<Vec<_>>(),
+        "log_files": inputs
+            .log_files
+            .iter()
+            .map(|(name, bytes)| json!({"file": name, "bytes": bytes}))
+            .collect::<Vec<_>>(),
     });
     sanitize(&mut report, home);
     report

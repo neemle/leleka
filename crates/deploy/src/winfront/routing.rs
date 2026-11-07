@@ -179,7 +179,8 @@ fn print_service_dry_run() {
         .unwrap_or_else(|_| "leleka.exe".into());
     let spec = crate::service::wsl_task(&exe, "<distribution>", &crate::winservice::current_user());
     println!(
-        "--dry-run: nothing is changed. In the distribution: `systemctl --user enable {}`; on Windows: `schtasks /Create /TN {} /XML <file> /F` with this task definition:
+        "--dry-run: nothing is changed. In the distribution: `systemctl --user enable {}`; on Windows: \
+         `schtasks /Create /TN {} /XML <file> /F` with this task definition:
 {}",
         crate::service::WSL_UNIT,
         spec.name,

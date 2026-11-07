@@ -162,7 +162,12 @@ fn answer(request: &str, path: &str, fake: &Path, state: (bool, bool)) -> (&'sta
         "/metrics" => metrics_answer(fake, ready),
         "/v1/status" if ready => (
             "200 OK",
-            "{\"loaded\":true,\"machine\":{\"phase\":\"idle\",\"gpu\":null,\"cpu\":null,\"ram\":null,\"throughput\":{},\"cache\":{},\"context\":{\"live_tokens\":0,\"max_tokens\":8192}},\"prefix_cache\":null}".to_owned(),
+            concat!(
+                "{\"loaded\":true,\"machine\":{\"phase\":\"idle\",\"gpu\":null,\"cpu\":null,\"ram\":null,",
+                "\"throughput\":{},\"cache\":{},\"context\":{\"live_tokens\":0,\"max_tokens\":8192}},",
+                "\"prefix_cache\":null}"
+            )
+            .to_owned(),
         ),
         "/v1/reconfigure" => reconfigure_answer(request, ready),
         _ => ("404 Not Found", "{}".to_owned()),

@@ -43,7 +43,11 @@ impl MemoryBudget {
         if let Some(block) = self.prefix_cache_block
             && (block % 256 != 0 || block > 8192)
         {
-            return Err("memory.prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)".into());
+            return Err(
+                "memory.prefix_cache_block must be a multiple of 256, at most 8192 \
+                        (0 = the prefill chunk)"
+                    .into(),
+            );
         }
         Ok(())
     }

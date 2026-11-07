@@ -169,7 +169,10 @@ pub fn summary_json(ctx: &Context, config: &crate::config::RunConfig) -> Value {
         "model": config.model_id,
         "model_digest": config.model_digest,
         "api_key_file": ctx.paths.api_key().display().to_string(),
-        "gpu": gpu.map(|g| json!({"index": g.index, "name": g.name, "sm": g.sm, "vram_total_mib": g.vram_total_mib, "driver": g.driver})),
+        "gpu": gpu.map(|g| json!({
+            "index": g.index, "name": g.name, "sm": g.sm,
+            "vram_total_mib": g.vram_total_mib, "driver": g.driver,
+        })),
         "profile": config.profile.name,
         "gpu_budget_bytes": config.profile.gpu_budget_bytes,
         "context_tokens": config.profile.context_tokens,
@@ -295,7 +298,10 @@ fn try_line(ctx: &Context, config: &crate::config::RunConfig, key_file: &str) ->
         );
     }
     format!(
-        "  try        curl -s -H \"Authorization: Bearer $(cat {key_file})\" -H 'content-type: application/json' \\\n               -d '{{\"model\":\"{}\",\"input\":\"hello\",\"max_output_tokens\":32}}' http://{}/v1/responses\n",
+        "  try        curl -s -H \"Authorization: Bearer $(cat {key_file})\" \
+         -H 'content-type: application/json' \\\n               \
+         -d '{{\"model\":\"{}\",\"input\":\"hello\",\"max_output_tokens\":32}}' \
+         http://{}/v1/responses\n",
         config.model_id, ctx.opts.ports.api
     )
 }
@@ -303,6 +309,9 @@ fn try_line(ctx: &Context, config: &crate::config::RunConfig, key_file: &str) ->
 /// A PowerShell one-liner that sends one request to the API (the key file may be a UNC path into WSL).
 pub fn powershell_try(key_file: &str, api: &str, model: &str) -> String {
     format!(
-        "$k=(Get-Content -Raw '{key_file}').Trim(); Invoke-RestMethod -Method Post -Uri http://{api}/v1/responses -Headers @{{Authorization=\"Bearer $k\"}} -ContentType 'application/json' -Body '{{\"model\":\"{model}\",\"input\":\"hello\",\"max_output_tokens\":32}}'"
+        "$k=(Get-Content -Raw '{key_file}').Trim(); Invoke-RestMethod -Method Post \
+         -Uri http://{api}/v1/responses -Headers @{{Authorization=\"Bearer $k\"}} \
+         -ContentType 'application/json' \
+         -Body '{{\"model\":\"{model}\",\"input\":\"hello\",\"max_output_tokens\":32}}'"
     )
 }

@@ -256,7 +256,11 @@ fn up_kar_fd(flags: &Flags, mode: ModeChoice) -> Result<Option<u32>, String> {
 /// A systemd mode needs systemd, and the system one needs root.
 fn check_mode_for_host(mode: ModeChoice, env: &Environment) -> Result<(), String> {
     if cfg!(windows) && matches!(mode, ModeChoice::System | ModeChoice::User) {
-        return Err("--mode system/user need systemd; on Windows use --foreground (or --mode none to only prepare)".into());
+        return Err(
+            "--mode system/user need systemd; on Windows use --foreground \
+                    (or --mode none to only prepare)"
+                .into(),
+        );
     }
     if mode == ModeChoice::System && !env.root {
         return Err("--mode system needs root (use sudo), or --mode user / --foreground".into());

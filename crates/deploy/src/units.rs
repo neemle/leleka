@@ -60,12 +60,12 @@ fn unit_section(state_q: &str, prefix_q: &str, lab_q: &str) -> String {
     unit.push_str("Description=Leleka runtime (engine, gateway and API on loopback)\n");
     unit.push_str("Documentation=https://github.com/paveldhq/strata-next\n");
     unit.push_str("After=network.target\n");
-    // The model volume and the state must be mounted first; `lab-mode` in the state directory keeps the service from starting while
-    // the GPU belongs to the lab queue (`docs/unattended.md`).
+    // The model volume and the state must be mounted first; `lab-mode` in the state directory keeps the
+    // service from starting while the GPU belongs to the lab queue (`docs/unattended.md`).
     unit.push_str(&format!("RequiresMountsFor={state_q} {prefix_q}\n"));
     unit.push_str(&format!("ConditionPathExists=!{lab_q}\n"));
-    // Never give up for good: an unattended host must come back by itself. The delay between starts grows (30 s up to 10 min) so
-    // that a persistent failure does not re-read 55 GB in a tight loop.
+    // Never give up for good: an unattended host must come back by itself. The delay between starts grows
+    // (30 s up to 10 min) so that a persistent failure does not re-read 55 GB in a tight loop.
     unit.push_str("StartLimitIntervalSec=0\n\n");
     unit
 }
@@ -116,7 +116,8 @@ fn limits_and_logging(scope: UnitScope) -> String {
     let mut unit = String::new();
     // Pinned host memory (cudaHostAlloc/Register) is counted against RLIMIT_MEMLOCK on some drivers.
     unit.push_str("LimitMEMLOCK=infinity\n");
-    // No core dump: the engine holds 100+ GB of RAM, and writing that to the root disk after a crash would stall the host.
+    // No core dump: the engine holds 100+ GB of RAM, and writing that to the root disk after a crash would
+    // stall the host.
     unit.push_str("LimitCORE=0\nLimitNOFILE=1048576\nTasksMax=8192\n");
     if scope == UnitScope::System {
         // The kernel's OOM killer should look at other processes first.

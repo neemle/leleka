@@ -25,8 +25,9 @@ impl Supervisor {
 
     pub(super) fn child_env(&self, command: &mut Command, extra: &BTreeMap<String, String>) {
         command.env_remove("HF_TOKEN");
-        // Observability (docs in `leleka --help`): the API writes one record per request to its own rotated file, every process logs
-        // JSON lines (their standard error is a file), and the API can read the supervisor's restart counters for /metrics.
+        // Observability (docs in `leleka --help`): the API writes one record per request to its own rotated
+        // file, every process logs JSON lines (their standard error is a file), and the API can read the
+        // supervisor's restart counters for /metrics.
         command.env("LELEKA_REQUEST_LOG", self.paths.logs().join("requests.log"));
         command.env("LELEKA_STATUS_FILE", &self.status_path);
         command.env("LELEKA_PROFILE", &self.config.profile.name);

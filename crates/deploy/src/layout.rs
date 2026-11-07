@@ -69,8 +69,9 @@ impl Dirs {
         #[cfg(windows)]
         {
             let _ = root;
-            // Everything under the user profile (`%LOCALAPPDATA%\leleka`): the key and the tokens inherit the profile's ACL,
-            // which excludes other users. The model volume (140 GB) is better put on a big disk with `--assets D:\leleka`.
+            // Everything under the user profile (`%LOCALAPPDATA%\leleka`): the key and the tokens inherit the
+            // profile's ACL, which excludes other users. The model volume (140 GB) is better put on a big disk
+            // with `--assets D:\leleka`.
             let pick =
                 |name: &str, fallback: PathBuf| env(name).map(PathBuf::from).unwrap_or(fallback);
             let local = env("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| {

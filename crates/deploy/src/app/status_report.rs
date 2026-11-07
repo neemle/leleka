@@ -163,7 +163,8 @@ pub fn render_supervisor(s: &Value, now: u64) -> String {
     let live = !matches!(s["phase"].as_str(), Some("stopped" | "failed"));
     if live && age > 120 {
         out.push_str(&format!(
-            "  WARNING: the status is {} old although the phase is {}: the supervisor is not running (crashed or killed)\n",
+            "  WARNING: the status is {} old although the phase is {}: \
+             the supervisor is not running (crashed or killed)\n",
             duration_text(age),
             s["phase"].as_str().unwrap_or("?")
         ));

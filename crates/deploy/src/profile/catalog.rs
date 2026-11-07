@@ -57,7 +57,8 @@ pub fn resolve(spec: Option<&str>, gpu: Option<&Gpu>) -> Result<Profile, String>
     match matches.len() {
         1 => Ok(matches.into_iter().next().expect("one")),
         0 => Err(format!(
-            "no built-in profile fits {} (sm_{}, {} MiB); built-in: {}; write a profile file from `leleka profiles show NAME` and pass --profile FILE",
+            "no built-in profile fits {} (sm_{}, {} MiB); built-in: {}; \
+             write a profile file from `leleka profiles show NAME` and pass --profile FILE",
             gpu.name,
             gpu.sm.map_or("?".into(), |sm| sm.to_string()),
             gpu.vram_total_mib,

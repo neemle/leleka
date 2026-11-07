@@ -260,7 +260,8 @@ fn print_volume(paths: &Paths) -> Vec<String> {
             if crate::doctor::expert_profile_present(paths) {
                 ""
             } else {
-                " (data\\expert-profile.bin is absent or not the pinned table: `leleka up` installs it, or pass --expert-profile-file; without it the VRAM expert tier is OFF)"
+                " (data\\expert-profile.bin is absent or not the pinned table: `leleka up` installs it, \
+                 or pass --expert-profile-file; without it the VRAM expert tier is OFF)"
             }
         );
     }

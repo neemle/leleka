@@ -50,7 +50,8 @@ impl Supervisor {
         match extents_sha256(&|key| std::env::var(key).ok()) {
             Ok((pin, source)) => {
                 self.log.line(&format!(
-                    "memfd_extents=ple_only: only the byte ranges the serve path reads are in the sealed memfd; the engine verifies them against the extents digest {}{}",
+                    "memfd_extents=ple_only: only the byte ranges the serve path reads are in the sealed \
+                     memfd; the engine verifies them against the extents digest {}{}",
                     pin.iter().map(|b| format!("{b:02x}")).collect::<String>(),
                     match source {
                         PinSource::Compiled => " (pinned in the binary)",

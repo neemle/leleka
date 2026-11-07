@@ -45,7 +45,8 @@ pub async fn send_reconfigure(
     persist: Option<PersistTarget<'_>>,
 ) -> i32 {
     eprintln!(
-        "leleka: reconfiguring {settings}; the engine reopens its serve stack (tens of seconds, requests wait meanwhile)"
+        "leleka: reconfiguring {settings}; the engine reopens its serve stack \
+         (tens of seconds, requests wait meanwhile)"
     );
     let response = post_settings(address, key, settings).await;
     match response {
@@ -195,19 +196,17 @@ pub(super) async fn reconfigure_by_restart(
 ) -> i32 {
     let paths = opts.dirs.paths();
     if !supervised {
-        eprintln!(
-            "leleka: --gpu-budget-gib and --preset restart the engine process under the supervisor, and no supervisor runs for {}; start the service first (`leleka up`), or change the budget there: `leleka up --gpu-budget-gib N --preset P`",
-            paths.dirs.state.display()
-        );
-        return 1;
+        return refuse_without_supervisor(&paths);
     }
     let load_timeout = crate::config::RunConfig::read(&paths.run_config())
         .map_or(1800, |config| config.load_timeout_s);
     let request = restart_request(args);
     eprintln!(
-        "leleka: asking the supervisor to restart the engine with the new settings (the model loads again; the gateway and the API keep their ports)"
+        "leleka: asking the supervisor to restart the engine with the new settings \
+         (the model loads again; the gateway and the API keep their ports)"
     );
-    // two engine starts at worst (the new one fails, the previous one is restored), plus the stop and the host checks
+    // two engine starts at worst (the new one fails, the previous one is restored),
+    // plus the stop and the host checks
     let limit = std::time::Duration::from_secs(2 * load_timeout + 300);
     match ask_supervisor(&paths, &request, limit, !opts.json).await {
         Ok(outcome) => print_restart_outcome(&outcome, opts.json),
@@ -216,6 +215,17 @@ pub(super) async fn reconfigure_by_restart(
             1
         }
     }
+}
+
+/// A restart needs a running supervisor; without one, say how to start it.
+fn refuse_without_supervisor(paths: &crate::layout::Paths) -> i32 {
+    eprintln!(
+        "leleka: --gpu-budget-gib and --preset restart the engine process under the supervisor, \
+         and no supervisor runs for {}; start the service first (`leleka up`), \
+         or change the budget there: `leleka up --gpu-budget-gib N --preset P`",
+        paths.dirs.state.display()
+    );
+    1
 }
 
 fn restart_request(args: &ReconfigureArgs) -> crate::reconfigure::Request {

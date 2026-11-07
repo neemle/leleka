@@ -161,7 +161,9 @@ fn parent_dir(path: &str) -> String {
 pub fn native_task(leleka_exe: &str, config: &str, user: &str) -> TaskSpec {
     TaskSpec {
         name: NATIVE_TASK.into(),
-        description: "Leleka runtime (engine, gateway, API) started at logon; stop it with `leleka service stop` or `leleka down`".into(),
+        description: "Leleka runtime (engine, gateway, API) started at logon; \
+                      stop it with `leleka service stop` or `leleka down`"
+            .into(),
         command: leleka_exe.into(),
         arguments: format!("run --config {} --hidden", quote_arg(config)),
         working_dir: parent_dir(leleka_exe),
@@ -174,7 +176,9 @@ pub fn native_task(leleka_exe: &str, config: &str, user: &str) -> TaskSpec {
 pub fn wsl_task(leleka_exe: &str, distro: &str, user: &str) -> TaskSpec {
     TaskSpec {
         name: WSL_TASK.into(),
-        description: "Starts the Leleka user unit in WSL2 and keeps the WSL2 VM running (WSL2 stops its VM when no wsl.exe process is left)".into(),
+        description: "Starts the Leleka user unit in WSL2 and keeps the WSL2 VM running \
+                      (WSL2 stops its VM when no wsl.exe process is left)"
+            .into(),
         command: leleka_exe.into(),
         arguments: format!("service hold --wsl-distro {} --hidden", quote_arg(distro)),
         working_dir: parent_dir(leleka_exe),
