@@ -15,7 +15,8 @@ fn the_schedule_is_reproducible_from_the_seed() {
     assert_ne!(a, make_schedule(7, 2, 30, &procs), "another batch gives another schedule");
     assert_eq!(a.len(), 30);
     // the text round-trips through the file format and names the seed
-    let text = schedule_text(7, 1, 30, "18-20-r1", 9, 1, &a);
+    let header = ScheduleHeader { seed: 7, batch: 1, rounds: 30, case: "18-20-r1", pin: 9 };
+    let text = schedule_text(header, 1, &a);
     assert!(text.contains("seed=7 batch=1 rounds=30 case=18-20-r1 pin=9"));
     let back = parse_schedule(&text).unwrap();
     assert_eq!(back.iter().map(|r| r.1.clone()).collect::<Vec<_>>(), a);
@@ -53,7 +54,8 @@ fn a_schedule_file_is_written_once_and_a_bad_one_is_refused() {
     assert!(create_new_file(&f, b"y").unwrap_err().contains("nothing is overwritten"));
     assert_eq!(fs::read(&f).unwrap(), b"x");
     let procs = procs_for(&TREES);
-    let good = schedule_text(1, 1, 3, "c", 0, 1, &make_schedule(1, 1, 3, &procs));
+    let header = ScheduleHeader { seed: 1, batch: 1, rounds: 3, case: "c", pin: 0 };
+    let good = schedule_text(header, 1, &make_schedule(1, 1, 3, &procs));
     assert!(parse_schedule(&good).is_ok());
     assert!(parse_schedule("nope").is_err());
     assert!(parse_schedule(&good.replace("cpp-avx2-a", "cpp-avx2-z")).unwrap_err().contains("unknown process"));

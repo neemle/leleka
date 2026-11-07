@@ -28,10 +28,12 @@ fn record_of(ctx: &ReqCtx) -> Record {
 fn line(record: &Record) -> String {
     leleka_obs::format_line(
         &JSON,
-        1_793_613_072_345,
-        Level::Info,
-        "api",
-        "request",
+        leleka_obs::EventHead {
+            ts_ms: 1_793_613_072_345,
+            level: Level::Info,
+            comp: "api",
+            ev: "request",
+        },
         &record.fields(),
         0,
     )

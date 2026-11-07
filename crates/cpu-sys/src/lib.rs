@@ -24,7 +24,7 @@ pub mod mapping;
 pub mod simd;
 pub mod topology;
 
-pub use simd::{MULTI_MAX, Q8rRef};
+pub use simd::{AttnShape, MULTI_MAX, Q8rRef, ScoreSpec};
 
 /// Longest vector the int32 accumulators can hold exactly (`131072 * 128 * 127 < 2^31`).
 pub const MAX_DOT_LEN: usize = 131_072;

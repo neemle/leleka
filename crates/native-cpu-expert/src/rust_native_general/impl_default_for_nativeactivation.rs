@@ -64,13 +64,14 @@ unsafe fn gate_up_row(
 ) {
     unsafe {
         let d = super::super::rust_simd::dispatch();
+        let policy = DotPolicy { route: DotRoute { d, gu: true }, nt: act.len() };
         for at in (0..act.len()).step_by(8) {
             let end = (at + 8).min(act.len());
             let chunk = &act[at..end];
             let mut g = [0.0; 8];
             let mut u = [0.0; 8];
-            group_dot_policy(f.gu, gr, chunk, &mut g[..chunk.len()], d, true, act.len());
-            group_dot_policy(f.gu, ur, chunk, &mut u[..chunk.len()], d, true, act.len());
+            group_dot_policy(f.gu, gr, chunk, &mut g[..chunk.len()], policy);
+            group_dot_policy(f.gu, ur, chunk, &mut u[..chunk.len()], policy);
             for t in 0..chunk.len() {
                 ff[at + t][r] = super::super::rust_simd::silu(g[t], u[t]);
             }
@@ -82,9 +83,9 @@ pub fn native_gu_rows(
     blob: &[u8],
     act: &[&NativeActivation],
     ff: &mut [&mut [f32]],
-    r0: usize,
-    r1: usize,
+    rows: std::ops::Range<usize>,
 ) -> Result<()> {
+    let (r0, r1) = (rows.start, rows.end);
     f.validate()?;
     if !super::super::rust_simd::avx2_ok() {
         return Err(Error::Unsupported);
@@ -118,11 +119,12 @@ unsafe fn down_row<const BYTES: usize>(
 ) {
     unsafe {
         let d = super::super::rust_simd::dispatch();
+        let policy = DotPolicy { route: DotRoute { d, gu: false }, nt: hq.len() };
         for at in (0..hq.len()).step_by(8) {
             let end = (at + 8).min(hq.len());
             let chunk = &hq[at..end];
             let mut v = [0.0; 8];
-            group_dot_policy(f.down, row, chunk, &mut v[..chunk.len()], d, false, hq.len());
+            group_dot_policy(f.down, row, chunk, &mut v[..chunk.len()], policy);
             for t in 0..chunk.len() {
                 out[at + t][r] = v[t];
             }
@@ -134,9 +136,9 @@ pub fn native_down_rows<const BYTES: usize>(
     blob: &[u8],
     hq: &[&NativeActivation<BYTES>],
     out: &mut [&mut [f32]],
-    r0: usize,
-    r1: usize,
+    rows: std::ops::Range<usize>,
 ) -> Result<()> {
+    let (r0, r1) = (rows.start, rows.end);
     f.validate()?;
     if !super::super::rust_simd::avx2_ok() {
         return Err(Error::Unsupported);
@@ -180,28 +182,19 @@ pub(in super::super) unsafe fn group_dot<const BYTES: usize>(
     row: &[u8],
     act: &[&NativeActivation<BYTES>],
     out: &mut [f32],
-    d: &super::super::rust_simd::Dispatch,
-    gu: bool,
+    route: DotRoute,
 ) {
     unsafe {
         let mut raw: [&[u8]; 8] = [&[]; 8];
         for t in 0..act.len() {
             raw[t] = act[t].raw();
         }
-        group_dot_bytes(kind, row, act[0].n, &raw[..act.len()], out, d, gu)
+        group_dot_bytes(EncodedRow { kind, bytes: row, n: act[0].n }, &raw[..act.len()], out, route)
     }
 }
-pub(in super::super) unsafe fn group_dot_bytes(
-    kind: Kind,
-    row: &[u8],
-    n: usize,
-    act: &[&[u8]],
-    out: &mut [f32],
-    d: &super::super::rust_simd::Dispatch,
-    gu: bool,
-) {
+pub(in super::super) unsafe fn group_dot_bytes(row: EncodedRow, act: &[&[u8]], out: &mut [f32], route: DotRoute) {
     unsafe {
-        group_dot_bytes_policy(kind, row, n, act, out, d, gu, act.len());
+        group_dot_bytes_policy(row, act, out, DotPolicy { route, nt: act.len() });
     }
 }
 pub(super) unsafe fn group_dot_policy<const BYTES: usize>(
@@ -209,15 +202,13 @@ pub(super) unsafe fn group_dot_policy<const BYTES: usize>(
     row: &[u8],
     act: &[&NativeActivation<BYTES>],
     out: &mut [f32],
-    d: &super::super::rust_simd::Dispatch,
-    gu: bool,
-    policy_nt: usize,
+    policy: DotPolicy,
 ) {
     unsafe {
         let mut raw: [&[u8]; 8] = [&[]; 8];
         for t in 0..act.len() {
             raw[t] = act[t].raw();
         }
-        group_dot_bytes_policy(kind, row, act[0].n, &raw[..act.len()], out, d, gu, policy_nt)
+        group_dot_bytes_policy(EncodedRow { kind, bytes: row, n: act[0].n }, &raw[..act.len()], out, policy)
     }
 }

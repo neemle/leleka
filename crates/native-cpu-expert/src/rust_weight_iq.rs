@@ -44,11 +44,11 @@ pub(super) use alloc_fn::init;
 #[allow(unused_imports)]
 use alloc_fn::put_h;
 #[allow(unused_imports)]
-use alloc_fn::quant_candidates;
-#[allow(unused_imports)]
 use alloc_fn::signs;
 #[allow(unused_imports)]
 use alloc_fn::totals;
+#[allow(unused_imports)]
+use alloc_fn::{CandidateStep, Target, quant_candidates};
 mod iq2_xxs_fn;
 #[allow(unused_imports)]
 use iq2_xxs_fn::iq2_xs;

@@ -72,7 +72,12 @@ fn the_nan_guard_reports_each_healed_and_unhealed_window() {
 fn engine_line(r: &RequestLine<'_>) -> String {
     use leleka_obs::{Format, Level, Settings};
     let json = Settings { min_level: Level::Info, format: Format::Json, debug: false, legacy: false };
-    leleka_obs::format_line(&json, 1_793_613_072_345, Level::Info, "engine", "request", &request_line_fields(r), 0)
+    leleka_obs::format_line(
+        &json,
+        leleka_obs::EventHead { ts_ms: 1_793_613_072_345, level: Level::Info, comp: "engine", ev: "request" },
+        &request_line_fields(r),
+        0,
+    )
 }
 
 fn assert_the_full_engine_line_carries_the_figures() {

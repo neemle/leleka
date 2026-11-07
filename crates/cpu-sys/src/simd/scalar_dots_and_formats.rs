@@ -135,7 +135,8 @@ pub fn dot_q8_q8r_scalar(x: &[u8], ys: &[f32], yq: &[i8]) -> f32 {
 
 /// `out[g * n + i] = scale * dot(q[g * hd ..][..hd], keys[i * stride ..][..hd])` for each head `g` and
 /// position `i < n`, with `hd = q.len() / heads`.
-pub fn attn_scores_scalar(q: &[f32], heads: usize, keys: &[f32], stride: usize, n: usize, scale: f32, out: &mut [f32]) {
+pub fn attn_scores_scalar(q: &[f32], keys: &[f32], spec: ScoreSpec, out: &mut [f32]) {
+    let ScoreSpec { shape: AttnShape { heads, n, stride }, scale } = spec;
     let hd = q.len() / heads;
     for g in 0..heads {
         let query = &q[g * hd..(g + 1) * hd];
@@ -152,14 +153,8 @@ pub fn attn_scores_scalar(q: &[f32], heads: usize, keys: &[f32], stride: usize, 
 
 /// `out[g * hd ..][..hd] = sum_i weights[g * n + i] * values[i * stride ..][..hd]`, with
 /// `hd = out.len() / heads`.
-pub fn attn_weighted_sum_scalar(
-    weights: &[f32],
-    heads: usize,
-    n: usize,
-    values: &[f32],
-    stride: usize,
-    out: &mut [f32],
-) {
+pub fn attn_weighted_sum_scalar(weights: &[f32], values: &[f32], shape: AttnShape, out: &mut [f32]) {
+    let AttnShape { heads, n, stride } = shape;
     let hd = out.len() / heads;
     out.fill(0.0);
     for g in 0..heads {
@@ -176,15 +171,8 @@ pub fn attn_weighted_sum_scalar(
 }
 
 /// As [`attn_scores_scalar`] with the keys stored as IEEE half floats (bit patterns).
-pub fn attn_scores_f16_scalar(
-    q: &[f32],
-    heads: usize,
-    keys: &[u16],
-    stride: usize,
-    n: usize,
-    scale: f32,
-    out: &mut [f32],
-) {
+pub fn attn_scores_f16_scalar(q: &[f32], keys: &[u16], spec: ScoreSpec, out: &mut [f32]) {
+    let ScoreSpec { shape: AttnShape { heads, n, stride }, scale } = spec;
     let hd = q.len() / heads;
     for g in 0..heads {
         let query = &q[g * hd..(g + 1) * hd];
@@ -200,14 +188,8 @@ pub fn attn_scores_f16_scalar(
 }
 
 /// As [`attn_weighted_sum_scalar`] with the values stored as IEEE half floats.
-pub fn attn_weighted_sum_f16_scalar(
-    weights: &[f32],
-    heads: usize,
-    n: usize,
-    values: &[u16],
-    stride: usize,
-    out: &mut [f32],
-) {
+pub fn attn_weighted_sum_f16_scalar(weights: &[f32], values: &[u16], shape: AttnShape, out: &mut [f32]) {
+    let AttnShape { heads, n, stride } = shape;
     let hd = out.len() / heads;
     out.fill(0.0);
     for g in 0..heads {

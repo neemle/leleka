@@ -33,7 +33,7 @@ use std::arch::x86_64::*;
 // block's accumulation from `-128 * sum(x)` in lane 0 (the activation's `corr`), and reads the
 // activation scale as a ready-made vector. Both give exact integer block sums.
 
-use super::ActRef;
+use super::{ActRef, AttnShape, ScoreSpec};
 
 /// Expands to a `match` over the tile shapes `1..=4` rows by `1..=4` activations.
 macro_rules! tile_shapes {

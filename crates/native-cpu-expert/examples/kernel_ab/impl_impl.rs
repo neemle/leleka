@@ -146,15 +146,17 @@ pub(super) fn make_schedule(seed: u64, batch: u32, rounds: u32, procs: &[Proc]) 
     out
 }
 
-pub(super) fn schedule_text(
-    seed: u64,
-    batch: u32,
-    rounds: u32,
-    case: &str,
-    pin: usize,
-    first_round: u32,
-    order: &[Vec<Proc>],
-) -> String {
+/// What the header line of a schedule file records about the batch.
+#[derive(Clone, Copy)]
+pub(super) struct ScheduleHeader<'a> {
+    pub(super) seed: u64,
+    pub(super) batch: u32,
+    pub(super) rounds: u32,
+    pub(super) case: &'a str,
+    pub(super) pin: usize,
+}
+pub(super) fn schedule_text(header: ScheduleHeader, first_round: u32, order: &[Vec<Proc>]) -> String {
+    let ScheduleHeader { seed, batch, rounds, case, pin } = header;
     let mut t = format!(
         "{SCHEDULE_MAGIC} (written before the first run; the runner reads this file back)\n# seed={seed} batch={batch} \
         rounds={rounds} case={case} pin={pin}\n"

@@ -5,7 +5,7 @@
 //!
 //!   PROBE_WORKERS (default 15, the serve default)   PROBE_ROWS (default 4, at most 8)
 //!   cargo test --locked --release -p leleka-native-cpu-expert --test cpu_pool_probe -- --ignored --nocapture
-use leleka_native_cpu_expert::{CpuPool, DownFormat, GateUpFormat, PreparedJob};
+use leleka_native_cpu_expert::{CpuPool, DownFormat, ExpertBytes, ExpertFormats, GateUpFormat, PreparedJob};
 
 const H: usize = 2560;
 const FF: usize = 640;
@@ -40,15 +40,12 @@ fn new_job(gu: GateUpFormat, down: DownFormat, rows: usize) -> Result<PreparedJo
     let gsize = H / gq * gb * FF;
     let dsize = FF / dq * db * H;
     let input = vec![0.5f32; rows * H].into_boxed_slice();
-    PreparedJob::new(
-        gu,
-        down,
-        vec![0u8; gsize].into_boxed_slice(),
-        vec![0u8; gsize].into_boxed_slice(),
-        vec![0u8; dsize].into_boxed_slice(),
-        input,
-        rows,
-    )
+    let bytes = ExpertBytes {
+        gate: vec![0u8; gsize].into_boxed_slice(),
+        up: vec![0u8; gsize].into_boxed_slice(),
+        down: vec![0u8; dsize].into_boxed_slice(),
+    };
+    PreparedJob::new(ExpertFormats { gu, down }, bytes, input, rows)
 }
 
 /// Runs one job of the pair through the pool and reports whether the rows come back finite.

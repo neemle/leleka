@@ -30,9 +30,9 @@ pub fn iq4nl_rows(
     width: usize,
     act: &[&NativeActivation],
     out: &mut [&mut [f32]],
-    r0: usize,
-    r1: usize,
+    rows: std::ops::Range<usize>,
 ) -> Result<()> {
+    let (r0, r1) = (rows.start, rows.end);
     let stride = admit_iq4nl(weights, width, act, out, (r0, r1))?;
     for base in (0..act.len()).step_by(8) {
         let act = &act[base..(base + 8).min(act.len())];
@@ -117,9 +117,9 @@ pub fn kq_gu_rows(
     blob: &[u8],
     act: &[&NativeActivation],
     out: &mut [&mut [f32]],
-    r0: usize,
-    r1: usize,
+    rows: std::ops::Range<usize>,
 ) -> Result<()> {
+    let (r0, r1) = (rows.start, rows.end);
     admit_kq_gu(f, blob, act, out, (r0, r1))?;
     for base in (0..act.len()).step_by(8) {
         let act = &act[base..(base + 8).min(act.len())];
@@ -168,9 +168,9 @@ pub fn q2_rows(
     width: usize,
     act: &[&super::super::rust_legacy::PlanarActivation],
     out: &mut [&mut [f32]],
-    r0: usize,
-    r1: usize,
+    rows: std::ops::Range<usize>,
 ) -> Result<()> {
+    let (r0, r1) = (rows.start, rows.end);
     let stride = check_q2_rows(weights, width, act, out, (r0, r1))?;
     let empty = super::super::rust_types::ActQ::default();
     let mut a = [&empty; 8];

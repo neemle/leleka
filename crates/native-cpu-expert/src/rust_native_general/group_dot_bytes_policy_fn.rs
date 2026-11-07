@@ -66,16 +66,28 @@ unsafe fn kq_bytes_dot(k: i32, row: &[u8], n: usize, act: &[&[u8]], out: &mut [f
         }
     }
 }
-pub(super) unsafe fn group_dot_bytes_policy(
-    kind: Kind,
-    row: &[u8],
-    n: usize,
-    act: &[&[u8]],
-    out: &mut [f32],
-    d: &super::super::rust_simd::Dispatch,
-    gu: bool,
-    policy_nt: usize,
-) {
+/// One encoded weight row of `n` weights.
+#[derive(Clone, Copy)]
+pub(in super::super) struct EncodedRow<'a> {
+    pub(in super::super) kind: Kind,
+    pub(in super::super) bytes: &'a [u8],
+    pub(in super::super) n: usize,
+}
+/// The CPU dispatch table and the role (gate/up or down) that pick the kernel of a dot.
+#[derive(Clone, Copy)]
+pub(in super::super) struct DotRoute<'a> {
+    pub(in super::super) d: &'a super::super::rust_simd::Dispatch,
+    pub(in super::super) gu: bool,
+}
+/// A route and the token count its multi-token policy is decided on (it can exceed the chunk handled).
+#[derive(Clone, Copy)]
+pub(in super::super) struct DotPolicy<'a> {
+    pub(in super::super) route: DotRoute<'a>,
+    pub(in super::super) nt: usize,
+}
+pub(super) unsafe fn group_dot_bytes_policy(row: EncodedRow, act: &[&[u8]], out: &mut [f32], policy: DotPolicy) {
+    let EncodedRow { kind, bytes: row, n } = row;
+    let DotPolicy { route: DotRoute { d, gu }, nt: policy_nt } = policy;
     unsafe {
         let nt = act.len();
         let k = kind.original_id();
@@ -123,13 +135,12 @@ pub(super) fn store(out: &mut [&mut [f32]], base: usize, r: usize, v: &[f32]) {
 }
 /// Admission of the explicit kq256 row API (shapes, activations, CPU); returns the row stride.
 fn admit_kq(
-    kind: Kind,
-    weights: &[u8],
-    width: usize,
+    matrix: EncodedRows,
     act: &[&NativeActivation],
     out: &[&mut [f32]],
     (r0, r1): (usize, usize),
 ) -> Result<usize> {
+    let EncodedRows { kind, weights, width } = matrix;
     if !matches!(kind, Kind::Q4K | Kind::Q5One | Kind::Q8Zero) {
         return Err(Error::Shape);
     }
@@ -143,17 +154,23 @@ fn admit_kq(
     }
     Ok(stride)
 }
+/// A matrix of whole encoded rows of `width` weights each, all of one kind.
+#[derive(Clone, Copy)]
+pub struct EncodedRows<'a> {
+    pub kind: Kind,
+    pub weights: &'a [u8],
+    pub width: usize,
+}
 /// The explicit Original kq256 benchmark API is independent of its env policy.
 pub fn kq_rows(
-    kind: Kind,
-    weights: &[u8],
-    width: usize,
+    matrix: EncodedRows,
     act: &[&NativeActivation],
     out: &mut [&mut [f32]],
-    r0: usize,
-    r1: usize,
+    rows: std::ops::Range<usize>,
 ) -> Result<()> {
-    let stride = admit_kq(kind, weights, width, act, out, (r0, r1))?;
+    let EncodedRows { kind, weights, width } = matrix;
+    let (r0, r1) = (rows.start, rows.end);
+    let stride = admit_kq(matrix, act, out, (r0, r1))?;
     for base in (0..act.len()).step_by(8) {
         let act = &act[base..(base + 8).min(act.len())];
         for r in r0..r1 {
@@ -191,13 +208,12 @@ pub(super) unsafe fn iq_multi(avx512: bool, id: i32, row: &[u8], a: &[&[Q8K]], o
 }
 /// Admission of the explicit IQ256/IQ512 row API (shapes, activations, CPU); returns the row stride.
 fn admit_iq(
-    kind: Kind,
-    weights: &[u8],
-    width: usize,
+    matrix: EncodedRows,
     act: &[&NativeActivation],
     out: &[&mut [f32]],
     (r0, r1, avx512): (usize, usize, bool),
 ) -> Result<usize> {
+    let EncodedRows { kind, weights, width } = matrix;
     if !matches!(kind.original_id(), 16 | 17 | 18 | 21 | 22) || width == 0 {
         return Err(Error::Shape);
     }
@@ -211,16 +227,15 @@ fn admit_iq(
 }
 /// Explicit Original IQ256/IQ512 benchmark entry, independent of MT/env policy.
 pub fn iq_rows(
-    kind: Kind,
-    weights: &[u8],
-    width: usize,
+    matrix: EncodedRows,
     act: &[&NativeActivation],
     out: &mut [&mut [f32]],
-    r0: usize,
-    r1: usize,
+    rows: std::ops::Range<usize>,
     avx512: bool,
 ) -> Result<()> {
-    let stride = admit_iq(kind, weights, width, act, out, (r0, r1, avx512))?;
+    let EncodedRows { kind, weights, width } = matrix;
+    let (r0, r1) = (rows.start, rows.end);
+    let stride = admit_iq(matrix, act, out, (r0, r1, avx512))?;
     for base in (0..act.len()).step_by(8) {
         let act = &act[base..(base + 8).min(act.len())];
         // SAFETY: module header; avx2_ok() (and avx512_ok()+dq_ok() when `avx512`) checked in admit_iq; width % 256
@@ -291,15 +306,21 @@ unsafe fn iq_gu_row(
         }
     }
 }
+/// The gate/up blob of one expert and the format that describes it.
+#[derive(Clone, Copy)]
+pub struct GateUpBlob<'a> {
+    pub format: &'a NativeFormat,
+    pub bytes: &'a [u8],
+}
 pub fn iq_gu_rows(
-    f: &NativeFormat,
-    blob: &[u8],
+    blob: GateUpBlob,
     act: &[&NativeActivation],
     out: &mut [&mut [f32]],
-    r0: usize,
-    r1: usize,
+    rows: std::ops::Range<usize>,
     avx512: bool,
 ) -> Result<()> {
+    let GateUpBlob { format: f, bytes: blob } = blob;
+    let (r0, r1) = (rows.start, rows.end);
     admit_iq_gu(f, blob, act, out, (r0, r1, avx512))?;
     for base in (0..act.len()).step_by(8) {
         let act = &act[base..(base + 8).min(act.len())];

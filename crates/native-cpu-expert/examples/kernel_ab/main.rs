@@ -44,8 +44,8 @@
 //!   cargo test -p leleka-native-cpu-expert --example kernel_ab
 
 use leleka_native_cpu_expert::{
-    BorrowedExpert, BorrowedGroup, DirectCpuPool, DownFormat, GateUpFormat, PreparedJob, cpu_kernel_report,
-    rust_topology,
+    BorrowedExpert, BorrowedGroup, DirectCpuPool, DownFormat, ExpertBytes, ExpertFormats, GateUpFormat, PreparedJob,
+    cpu_kernel_report, rust_topology,
 };
 use sha2::{Digest, Sha256};
 use std::cell::Cell;
@@ -158,8 +158,8 @@ use cmd_time_fn::cmd_time;
 mod impl_impl;
 #[allow(unused_imports)]
 use impl_impl::{
-    cell_env, inside_git_checkout, make_schedule, parse_regime, parse_schedule, procs_for, run_cell, schedule_text,
-    scrubbed_command, splitmix,
+    ScheduleHeader, cell_env, inside_git_checkout, make_schedule, parse_regime, parse_schedule, procs_for, run_cell,
+    schedule_text, scrubbed_command, splitmix,
 };
 mod describe_cpp_tree_fn;
 #[allow(unused_imports)]

@@ -99,12 +99,11 @@ pub(super) fn check_strided(count: usize, stride: usize, width: usize, data_len:
 /// Checks the shapes of a group of `heads` query heads (`q.len() = heads * hd`) over `n` positions.
 pub(super) fn check_scores(
     q: &[f32],
-    heads: usize,
     keys_len: usize,
-    stride: usize,
-    n: usize,
+    shape: AttnShape,
     out: &[f32],
 ) -> Result<(), KernelError> {
+    let AttnShape { heads, n, stride } = shape;
     if heads == 0 || q.is_empty() || !q.len().is_multiple_of(heads) {
         return Err(KernelError::LengthMismatch);
     }
@@ -117,12 +116,11 @@ pub(super) fn check_scores(
 
 pub(super) fn check_weighted_sum(
     weights: &[f32],
-    heads: usize,
-    n: usize,
     values_len: usize,
-    stride: usize,
+    shape: AttnShape,
     out: &[f32],
 ) -> Result<(), KernelError> {
+    let AttnShape { heads, n, stride } = shape;
     if heads == 0 || out.is_empty() || !out.len().is_multiple_of(heads) {
         return Err(KernelError::LengthMismatch);
     }

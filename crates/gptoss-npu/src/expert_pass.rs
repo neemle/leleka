@@ -188,8 +188,10 @@ fn swiglu_rows(dispatch: &Dispatch, gate: &[f32], up: &[f32], ff: usize) -> Vec<
             .swiglu_oai(
                 &gate[first * ff..(first + count) * ff],
                 &up[first * ff..(first + count) * ff],
-                SWIGLU_ALPHA,
-                SWIGLU_LIMIT,
+                leleka_cpu_kernels::SwigluOaiParams {
+                    alpha: SWIGLU_ALPHA,
+                    limit: SWIGLU_LIMIT,
+                },
                 out,
             )
             .expect("activation kernel");

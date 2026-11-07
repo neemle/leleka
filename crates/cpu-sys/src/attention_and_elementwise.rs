@@ -6,33 +6,17 @@ use super::*;
 /// Attention scores for a group of `heads` query heads that share the keys:
 /// `out[g * n + i] = scale * dot(q[g * hd ..][..hd], keys[i * stride ..][..hd])` with
 /// `hd = q.len() / heads` (portable). `keys` must hold every position read.
-pub fn attn_scores_scalar(
-    q: &[f32],
-    heads: usize,
-    keys: &[f32],
-    stride: usize,
-    n: usize,
-    scale: f32,
-    out: &mut [f32],
-) -> Result<(), KernelError> {
-    check_scores(q, heads, keys.len(), stride, n, out)?;
-    simd::attn_scores_scalar(q, heads, keys, stride, n, scale, out);
+pub fn attn_scores_scalar(q: &[f32], keys: &[f32], spec: ScoreSpec, out: &mut [f32]) -> Result<(), KernelError> {
+    check_scores(q, keys.len(), spec.shape, out)?;
+    simd::attn_scores_scalar(q, keys, spec, out);
     Ok(())
 }
 
 /// AVX2 + FMA level of [`attn_scores_scalar`]; equal within float summation order.
 #[cfg(target_arch = "x86_64")]
-pub fn attn_scores_avx2(
-    q: &[f32],
-    heads: usize,
-    keys: &[f32],
-    stride: usize,
-    n: usize,
-    scale: f32,
-    out: &mut [f32],
-) -> Result<(), KernelError> {
-    check_scores(q, heads, keys.len(), stride, n, out)?;
-    with_avx2!(simd::x86::attn_scores_avx2(q, heads, keys, stride, n, scale, out))
+pub fn attn_scores_avx2(q: &[f32], keys: &[f32], spec: ScoreSpec, out: &mut [f32]) -> Result<(), KernelError> {
+    check_scores(q, keys.len(), spec.shape, out)?;
+    with_avx2!(simd::x86::attn_scores_avx2(q, keys, spec, out))
 }
 
 /// Weighted sums of the values for a group of heads:
@@ -40,14 +24,12 @@ pub fn attn_scores_avx2(
 /// `hd = out.len() / heads` (portable).
 pub fn attn_weighted_sum_scalar(
     weights: &[f32],
-    heads: usize,
-    n: usize,
     values: &[f32],
-    stride: usize,
+    shape: AttnShape,
     out: &mut [f32],
 ) -> Result<(), KernelError> {
-    check_weighted_sum(weights, heads, n, values.len(), stride, out)?;
-    simd::attn_weighted_sum_scalar(weights, heads, n, values, stride, out);
+    check_weighted_sum(weights, values.len(), shape, out)?;
+    simd::attn_weighted_sum_scalar(weights, values, shape, out);
     Ok(())
 }
 
@@ -55,59 +37,37 @@ pub fn attn_weighted_sum_scalar(
 #[cfg(target_arch = "x86_64")]
 pub fn attn_weighted_sum_avx2(
     weights: &[f32],
-    heads: usize,
-    n: usize,
     values: &[f32],
-    stride: usize,
+    shape: AttnShape,
     out: &mut [f32],
 ) -> Result<(), KernelError> {
-    check_weighted_sum(weights, heads, n, values.len(), stride, out)?;
-    with_avx2!(simd::x86::attn_weighted_sum_avx2(
-        weights, heads, n, values, stride, out
-    ))
+    check_weighted_sum(weights, values.len(), shape, out)?;
+    with_avx2!(simd::x86::attn_weighted_sum_avx2(weights, values, shape, out))
 }
 
 /// As [`attn_scores_scalar`] with the keys stored as IEEE half floats (bit patterns).
-pub fn attn_scores_f16_scalar(
-    q: &[f32],
-    heads: usize,
-    keys: &[u16],
-    stride: usize,
-    n: usize,
-    scale: f32,
-    out: &mut [f32],
-) -> Result<(), KernelError> {
-    check_scores(q, heads, keys.len(), stride, n, out)?;
-    simd::attn_scores_f16_scalar(q, heads, keys, stride, n, scale, out);
+pub fn attn_scores_f16_scalar(q: &[f32], keys: &[u16], spec: ScoreSpec, out: &mut [f32]) -> Result<(), KernelError> {
+    check_scores(q, keys.len(), spec.shape, out)?;
+    simd::attn_scores_f16_scalar(q, keys, spec, out);
     Ok(())
 }
 
 /// AVX2 + FMA + F16C level of [`attn_scores_f16_scalar`]; equal within float summation order.
 #[cfg(target_arch = "x86_64")]
-pub fn attn_scores_f16_avx2(
-    q: &[f32],
-    heads: usize,
-    keys: &[u16],
-    stride: usize,
-    n: usize,
-    scale: f32,
-    out: &mut [f32],
-) -> Result<(), KernelError> {
-    check_scores(q, heads, keys.len(), stride, n, out)?;
-    with_avx2!(simd::x86::attn_scores_f16_avx2(q, heads, keys, stride, n, scale, out))
+pub fn attn_scores_f16_avx2(q: &[f32], keys: &[u16], spec: ScoreSpec, out: &mut [f32]) -> Result<(), KernelError> {
+    check_scores(q, keys.len(), spec.shape, out)?;
+    with_avx2!(simd::x86::attn_scores_f16_avx2(q, keys, spec, out))
 }
 
 /// As [`attn_weighted_sum_scalar`] with the values stored as IEEE half floats.
 pub fn attn_weighted_sum_f16_scalar(
     weights: &[f32],
-    heads: usize,
-    n: usize,
     values: &[u16],
-    stride: usize,
+    shape: AttnShape,
     out: &mut [f32],
 ) -> Result<(), KernelError> {
-    check_weighted_sum(weights, heads, n, values.len(), stride, out)?;
-    simd::attn_weighted_sum_f16_scalar(weights, heads, n, values, stride, out);
+    check_weighted_sum(weights, values.len(), shape, out)?;
+    simd::attn_weighted_sum_f16_scalar(weights, values, shape, out);
     Ok(())
 }
 
@@ -115,16 +75,12 @@ pub fn attn_weighted_sum_f16_scalar(
 #[cfg(target_arch = "x86_64")]
 pub fn attn_weighted_sum_f16_avx2(
     weights: &[f32],
-    heads: usize,
-    n: usize,
     values: &[u16],
-    stride: usize,
+    shape: AttnShape,
     out: &mut [f32],
 ) -> Result<(), KernelError> {
-    check_weighted_sum(weights, heads, n, values.len(), stride, out)?;
-    with_avx2!(simd::x86::attn_weighted_sum_f16_avx2(
-        weights, heads, n, values, stride, out
-    ))
+    check_weighted_sum(weights, values.len(), shape, out)?;
+    with_avx2!(simd::x86::attn_weighted_sum_f16_avx2(weights, values, shape, out))
 }
 
 /// The gpt-oss expert activation, element by element (portable):

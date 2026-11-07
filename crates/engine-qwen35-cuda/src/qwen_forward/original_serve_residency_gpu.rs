@@ -18,7 +18,7 @@ use leleka_cuda_driver::{
     Driver, OriginalExpertCache, OriginalExpertTierProbe, OriginalVerifyCpuRows, OriginalVerifyCpuSink,
     OriginalVerifyExpertFormats, OriginalVerifyGpuPlan,
 };
-use leleka_native_cpu_expert::{CpuPool, DownFormat, GateUpFormat, PreparedJob};
+use leleka_native_cpu_expert::{CpuPool, DownFormat, ExpertBytes, ExpertFormats, GateUpFormat, PreparedJob};
 
 const H: usize = 2560;
 const FF: usize = 640;
@@ -104,11 +104,12 @@ fn chunk_jobs(
         let blob = blobs(e);
         jobs.push(
             PreparedJob::new(
-                GateUpFormat::Iq4Xs,
-                DownFormat::Iq4Nl,
-                blob[..GATE].into(),
-                blob[GATE..2 * GATE].into(),
-                blob[2 * GATE..].into(),
+                ExpertFormats { gu: GateUpFormat::Iq4Xs, down: DownFormat::Iq4Nl },
+                ExpertBytes {
+                    gate: blob[..GATE].into(),
+                    up: blob[GATE..2 * GATE].into(),
+                    down: blob[2 * GATE..].into(),
+                },
                 input.into_boxed_slice(),
                 entries.len(),
             )

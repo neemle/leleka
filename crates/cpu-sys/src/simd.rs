@@ -27,6 +27,22 @@ pub const Q8_0_BYTES: usize = 34;
 // They work on a group of `heads` query heads that share the same keys and values (grouped-query
 // attention), so each key and value row is read once for the whole group.
 
+/// The shape of an attention call: `heads` query heads that share the keys (or values), over `n` positions that
+/// lie `stride` elements apart.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AttnShape {
+    pub heads: usize,
+    pub n: usize,
+    pub stride: usize,
+}
+
+/// An attention score call: the [`AttnShape`] and the factor applied to every dot product.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScoreSpec {
+    pub shape: AttnShape,
+    pub scale: f32,
+}
+
 /// Positions handled per block: the rows of a block stay in the L1 cache while every head uses them.
 pub const ATTN_BLOCK: usize = 16;
 /// Bias that turns signed weights into unsigned ones for the VNNI tile kernels (`w + 128`).

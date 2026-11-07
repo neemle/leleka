@@ -166,16 +166,18 @@ fn render_str(settings: &Settings, key: String, text: &str, out: &mut Vec<(Strin
     }
 }
 
+/// What names one event line: when it happened, how severe it is, who emitted it and what happened.
+#[derive(Clone, Copy, Debug)]
+pub struct EventHead<'a> {
+    pub ts_ms: u64,
+    pub level: Level,
+    pub comp: &'a str,
+    pub ev: &'a str,
+}
+
 /// The line for one event (no trailing newline). Pure: the clock and the settings are arguments.
-pub fn format_line(
-    settings: &Settings,
-    ts_ms: u64,
-    level: Level,
-    comp: &str,
-    ev: &str,
-    fields: &[Field<'_>],
-    suppressed: u64,
-) -> String {
+pub fn format_line(settings: &Settings, head: EventHead<'_>, fields: &[Field<'_>], suppressed: u64) -> String {
+    let EventHead { ts_ms, level, comp, ev } = head;
     let mut rendered = render_fields(settings, fields);
     if suppressed > 0 {
         rendered.push(("suppressed".to_owned(), Rendered::Raw(suppressed.to_string())));

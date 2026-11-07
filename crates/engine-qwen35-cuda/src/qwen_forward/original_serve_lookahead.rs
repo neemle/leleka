@@ -157,8 +157,14 @@ impl Scratch {
     ) {
         let (Some(router), Some(layout)) = (routers.get(layer), layouts.get(layer)) else { return };
         let out = &mut self.logits[..rows * EXPERTS];
-        if leleka_native_cpu_expert::bf16_rows_multi(router, EXPERTS, HIDDEN, &self.x[..rows * HIDDEN], rows, out)
-            .is_ok()
+        if leleka_native_cpu_expert::bf16_rows_multi(
+            router,
+            leleka_native_cpu_expert::MatrixDims { rows: EXPERTS, cols: HIDDEN },
+            &self.x[..rows * HIDDEN],
+            rows,
+            out,
+        )
+        .is_ok()
         {
             collect_wanted(out, rows, &self.resident, (&mut self.order[..], &mut self.want));
             for &e in &self.want {

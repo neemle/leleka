@@ -75,11 +75,12 @@ impl Model {
         let c = &self.config;
         let mut hqs = Vec::with_capacity(pass.n);
         let mut chosen: Vec<Vec<(usize, f32)>> = Vec::with_capacity(pass.n);
+        let router_rows = leleka_cpu_kernels::RowsShape { stride: c.n_embd, n: c.n_expert };
         for x in xs {
             ops::rms_norm(x, &layer.post_norm, c.rms_eps, &mut pass.h);
             let mut logits = vec![0.0f32; c.n_expert];
             self.dispatch
-                .rows_dot(&pass.h, &layer.router_w, c.n_embd, c.n_expert, &mut logits)
+                .rows_dot(&pass.h, &layer.router_w, router_rows, &mut logits)
                 .map_err(|err| ModelError::Invalid(format!("router kernel: {err}")))?;
             for (slot, bias) in logits.iter_mut().zip(&layer.router_b) {
                 *slot += bias;
@@ -142,7 +143,15 @@ impl Model {
             // the products come out as [row][token]: with one token the columns are contiguous
             let kernel = |g: &[f32], u: &[f32], out: &mut [f32]| {
                 self.dispatch
-                    .swiglu_oai(g, u, SWIGLU_ALPHA, SWIGLU_LIMIT, out)
+                    .swiglu_oai(
+                        g,
+                        u,
+                        leleka_cpu_kernels::SwigluOaiParams {
+                            alpha: SWIGLU_ALPHA,
+                            limit: SWIGLU_LIMIT,
+                        },
+                        out,
+                    )
                     .map_err(|err| ModelError::Invalid(format!("activation kernel: {err}")))
             };
             if na == 1 {

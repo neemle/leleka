@@ -19,7 +19,7 @@ pub(in super::super) fn gate_each(
     let mut g = [0.0; MAX_ROWS];
     let mut u = g;
     for r in r0..r1 {
-        gate_up_pair(blob, r, &aa[..n], &mut g[..n], &mut u[..n], false);
+        gate_up_pair(blob, r, &aa[..n], GateUpOut { g: &mut g[..n], u: &mut u[..n] }, false);
         for t in 0..n {
             write(t, r, silu(g[t], u[t]));
         }
@@ -53,7 +53,7 @@ pub(in super::super) fn whole_single(blob: &[u8], a: &PlanarActivation, out: &mu
     let mut g = [0.0];
     let mut u = [0.0];
     for r in 0..FF {
-        gate_up_pair(blob, r, &[&a.0], &mut g, &mut u, oracle);
+        gate_up_pair(blob, r, &[&a.0], GateUpOut { g: &mut g, u: &mut u }, oracle);
         s.ff[r] = silu(g[0], u[0]);
     }
     s.a2.quantize(&s.ff).expect("admitted legacy whole geometry");

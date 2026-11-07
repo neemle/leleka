@@ -69,7 +69,8 @@ fn iq2_xxs_search(g: &Grid, b: &Block<32>, start: (f32, [i8; 32]), effective: f3
     for is in -6..=6 {
         let inv = (5.0 + is as f32 * 0.1) / effective;
         let mut aux = [0i8; 32];
-        quant_candidates(g, inv, &b.xv, &b.wa, 1.0 / inv, &mut aux, 3, &mut [false; 4]);
+        let step = CandidateStep { inv, scale: 1.0 / inv, max: 3 };
+        quant_candidates(g, Target { x: &b.xv, w: &b.wa }, step, &mut aux, &mut [false; 4]);
         let (sx, s2) = totals(&b.xv, &b.w, &aux);
         if s2 > 0.0 && sx * sx > best * s2 {
             scale = sx / s2;
@@ -78,7 +79,8 @@ fn iq2_xxs_search(g: &Grid, b: &Block<32>, start: (f32, [i8; 32]), effective: f3
         }
     }
     if scale > 0.0 {
-        quant_candidates(g, 1.0 / scale, &b.xv, &b.wa, scale, &mut l, 3, &mut [false; 4]);
+        let step = CandidateStep { inv: 1.0 / scale, scale, max: 3 };
+        quant_candidates(g, Target { x: &b.xv, w: &b.wa }, step, &mut l, &mut [false; 4]);
         let (sx, s2) = totals(&b.xv, &b.w, &l);
         if s2 > 0.0 {
             scale = sx / s2;

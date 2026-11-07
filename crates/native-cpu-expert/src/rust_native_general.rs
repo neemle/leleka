@@ -42,6 +42,10 @@ pub use group_dot_bytes_policy_fn::iq_rows;
 #[allow(unused_imports)]
 pub use group_dot_bytes_policy_fn::kq_rows;
 #[allow(unused_imports)]
+pub(super) use group_dot_bytes_policy_fn::{DotPolicy, DotRoute, EncodedRow};
+#[allow(unused_imports)]
+pub use group_dot_bytes_policy_fn::{EncodedRows, GateUpBlob};
+#[allow(unused_imports)]
 use group_dot_bytes_policy_fn::{check_gu, check_rows, check_weights, kq_dot, store, typed};
 mod iq4nl_rows_fn;
 #[allow(unused_imports)]

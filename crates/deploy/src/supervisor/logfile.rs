@@ -94,19 +94,10 @@ impl Log {
         fields: &[leleka_obs::Field<'_>],
     ) {
         let now = leleka_obs::now_ms();
-        let file_line =
-            leleka_obs::format_line(&file_settings(), now, level, "supervisor", ev, fields, 0)
-                + "\n";
+        let head = leleka_obs::EventHead { ts_ms: now, level, comp: "supervisor", ev };
+        let file_line = leleka_obs::format_line(&file_settings(), head, fields, 0) + "\n";
         if level >= leleka_obs::settings().min_level {
-            let shown = leleka_obs::format_line(
-                leleka_obs::settings(),
-                now,
-                level,
-                "supervisor",
-                ev,
-                fields,
-                0,
-            ) + "\n";
+            let shown = leleka_obs::format_line(leleka_obs::settings(), head, fields, 0) + "\n";
             let _ = std::io::stderr().write_all(shown.as_bytes());
         }
         if let Ok(mut file) = self.file.lock() {

@@ -98,15 +98,9 @@ fn zeroed_output(len: usize) -> Result<Box<[f32]>> {
     Ok(output.into_boxed_slice())
 }
 impl PreparedJob {
-    pub fn new(
-        gu: GateUpFormat,
-        down: DownFormat,
-        gate: Box<[u8]>,
-        up: Box<[u8]>,
-        down_bytes: Box<[u8]>,
-        input: Box<[f32]>,
-        rows: usize,
-    ) -> Result<Self> {
+    pub fn new(formats: ExpertFormats, bytes: ExpertBytes, input: Box<[f32]>, rows: usize) -> Result<Self> {
+        let ExpertFormats { gu, down } = formats;
+        let ExpertBytes { gate, up, down: down_bytes } = bytes;
         check_job_input(rows, &input)?;
         let (gsize, gb) = gu.matrix_bytes();
         let (dsize, db) = down.matrix_bytes();

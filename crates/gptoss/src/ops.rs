@@ -3,7 +3,7 @@
 //! RoPE with the iterative angle recurrence, softmax with a learned sink, router top-k with softmax over
 //! the selected logits, and the clamped gated activation of the experts. Written for Leleka.
 
-use leleka_cpu_kernels::{Dispatch, KernelError};
+use leleka_cpu_kernels::{AttnShape, Dispatch, KernelError, ScoreSpec};
 
 /// `y = x / sqrt(mean(x^2) + eps) * weight`; the sum of squares is accumulated in f64 like ggml.
 pub fn rms_norm(x: &[f32], weight: &[f32], eps: f32, out: &mut [f32]) {
@@ -156,13 +156,14 @@ pub fn attend_group_with_sink(
     let scores = scores
         .get_mut(..heads * n)
         .ok_or(KernelError::LengthMismatch)?;
-    dispatch.attn_scores(group.queries, heads, kv.keys, kv.stride, n, group.scale, scores)?;
+    let shape = AttnShape { heads, n, stride: kv.stride };
+    dispatch.attn_scores(group.queries, kv.keys, ScoreSpec { shape, scale: group.scale }, scores)?;
     let mut inverse = [0.0f32; 32];
     let inverse = inverse
         .get_mut(..heads)
         .ok_or(KernelError::LengthMismatch)?;
     softmax_scores_in_place(dispatch, group.sinks, scores, n, inverse)?;
-    dispatch.attn_weighted_sum(scores, heads, n, kv.values, kv.stride, out)?;
+    dispatch.attn_weighted_sum(scores, kv.values, shape, out)?;
     scale_heads_by_inverse(out, inverse);
     Ok(())
 }

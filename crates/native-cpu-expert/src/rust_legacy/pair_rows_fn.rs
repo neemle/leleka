@@ -12,8 +12,14 @@ pub(super) fn act_refs<'a>(a: &'a [&PlanarActivation], empty: &'a ActQ) -> [&'a 
     }
     aa
 }
-/// Gate (`g`) and up (`u`) dot products of row pair `r` against the activations `aa`.
-pub(super) fn gate_up_pair(blob: &[u8], r: usize, aa: &[&ActQ], g: &mut [f32], u: &mut [f32], oracle: bool) {
+/// The gate and up output slices of a row pair, one value per token.
+pub(super) struct GateUpOut<'a> {
+    pub(super) g: &'a mut [f32],
+    pub(super) u: &'a mut [f32],
+}
+/// Gate (`out.g`) and up (`out.u`) dot products of row pair `r` against the activations `aa`.
+pub(super) fn gate_up_pair(blob: &[u8], r: usize, aa: &[&ActQ], out: GateUpOut<'_>, oracle: bool) {
+    let GateUpOut { g, u } = out;
     row(
         &blob[(2 * r) * 640..(2 * r + 1) * 640],
         &blob[GU_SCALES + 2 * r * 80..GU_SCALES + (2 * r + 1) * 80],

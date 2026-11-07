@@ -229,16 +229,22 @@ pub(super) fn totals(x: &[f32], w: &[f32], l: &[i8]) -> (f32, f32) {
     }
     (sx, s2)
 }
-pub(super) fn quant_candidates(
-    g: &Grid,
-    inv: f32,
-    x: &[f32],
-    w: &[f32],
-    scale: f32,
-    l: &mut [i8],
-    max: i32,
-    on: &mut [bool],
-) {
+/// The values to quantize and their weights.
+#[derive(Clone, Copy)]
+pub(super) struct Target<'a> {
+    pub(super) x: &'a [f32],
+    pub(super) w: &'a [f32],
+}
+/// One trial of `quant_candidates`: the inverse step, the scale the groups are resolved at and the level count.
+#[derive(Clone, Copy)]
+pub(super) struct CandidateStep {
+    pub(super) inv: f32,
+    pub(super) scale: f32,
+    pub(super) max: i32,
+}
+pub(super) fn quant_candidates(g: &Grid, target: Target, step: CandidateStep, l: &mut [i8], on: &mut [bool]) {
+    let Target { x, w } = target;
+    let CandidateStep { inv, scale, max } = step;
     for k in 0..x.len() / g.dim {
         let at = k * g.dim;
         for j in 0..g.dim {

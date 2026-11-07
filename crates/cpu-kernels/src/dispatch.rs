@@ -10,13 +10,27 @@ pub(super) type IsumsMx = fn(&[u8], &[u8], &mut [i32]) -> Result<(), KernelError
 pub(super) type QuantQ8 = fn(&[f32], &mut [u8]) -> Result<(), KernelError>;
 pub(super) type DotMxR = fn(&[u8], &[f32], &[i8]) -> Result<f32, KernelError>;
 pub(super) type DotMulti = fn(&[u8], &[Q8rRef], &mut [f32]) -> Result<(), KernelError>;
-pub(super) type AttnScores = fn(&[f32], usize, &[u16], usize, usize, f32, &mut [f32]) -> Result<(), KernelError>;
-pub(super) type AttnSum = fn(&[f32], usize, usize, &[u16], usize, &mut [f32]) -> Result<(), KernelError>;
+pub(super) type AttnScores = fn(&[f32], &[u16], ScoreSpec, &mut [f32]) -> Result<(), KernelError>;
+pub(super) type AttnSum = fn(&[f32], &[u16], AttnShape, &mut [f32]) -> Result<(), KernelError>;
 pub(super) type ToHalf = fn(&[f32], &mut [u16]) -> Result<(), KernelError>;
 pub(super) type FromHalf = fn(&[u16], &mut [f32]) -> Result<(), KernelError>;
 pub(super) type RowsDot = fn(&[f32], &[f32], usize, usize, &mut [f32]) -> Result<(), KernelError>;
 pub(super) type Swiglu = fn(&[f32], &[f32], f32, f32, &mut [f32]) -> Result<(), KernelError>;
 pub(super) type ExpSum = fn(&mut [f32], f32) -> Result<f32, KernelError>;
+
+/// The layout of a `rows_dot` call: `n` rows that lie `stride` floats apart.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RowsShape {
+    pub stride: usize,
+    pub n: usize,
+}
+
+/// The two constants of the gpt-oss expert activation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SwigluOaiParams {
+    pub alpha: f32,
+    pub limit: f32,
+}
 
 /// A resolved set of kernels for one level. Cheap to copy; resolve once at startup.
 #[derive(Clone, Copy)]
@@ -86,7 +100,10 @@ impl Dispatch {
             attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_scalar,
             f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_scalar,
             f16_to_f32: leleka_cpu_sys::f16_to_f32_slice_scalar,
-            rows_dot: |q, rows, stride, n, out| leleka_cpu_sys::attn_scores_scalar(q, 1, rows, stride, n, 1.0, out),
+            rows_dot: |q, rows, stride, n, out| {
+                let shape = AttnShape { heads: 1, n, stride };
+                leleka_cpu_sys::attn_scores_scalar(q, rows, ScoreSpec { shape, scale: 1.0 }, out)
+            },
             swiglu_oai: leleka_cpu_sys::swiglu_oai_scalar,
             exp_shift_sum: leleka_cpu_sys::exp_shift_sum_scalar,
         }
@@ -110,7 +127,10 @@ impl Dispatch {
             attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_avx2,
             f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_avx2,
             f16_to_f32: leleka_cpu_sys::f16_to_f32_slice_avx2,
-            rows_dot: |q, rows, stride, n, out| leleka_cpu_sys::attn_scores_avx2(q, 1, rows, stride, n, 1.0, out),
+            rows_dot: |q, rows, stride, n, out| {
+                let shape = AttnShape { heads: 1, n, stride };
+                leleka_cpu_sys::attn_scores_avx2(q, rows, ScoreSpec { shape, scale: 1.0 }, out)
+            },
             swiglu_oai: leleka_cpu_sys::swiglu_oai_avx2,
             exp_shift_sum: leleka_cpu_sys::exp_shift_sum_avx2,
         }
@@ -136,7 +156,10 @@ impl Dispatch {
             attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_avx2,
             f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_avx2,
             f16_to_f32: leleka_cpu_sys::f16_to_f32_slice_avx2,
-            rows_dot: |q, rows, stride, n, out| leleka_cpu_sys::attn_scores_avx2(q, 1, rows, stride, n, 1.0, out),
+            rows_dot: |q, rows, stride, n, out| {
+                let shape = AttnShape { heads: 1, n, stride };
+                leleka_cpu_sys::attn_scores_avx2(q, rows, ScoreSpec { shape, scale: 1.0 }, out)
+            },
             swiglu_oai: leleka_cpu_sys::swiglu_oai_avx2,
             exp_shift_sum: leleka_cpu_sys::exp_shift_sum_avx2,
         }
@@ -219,19 +242,8 @@ impl Dispatch {
     /// Attention scores for a group of `heads` query heads sharing the keys (stored as half floats):
     /// `out[g * n + i] = scale * dot(q[g * hd ..][..hd], keys[i * stride ..][..hd])`, `hd = q.len() / heads`.
     /// SIMD levels differ from the portable one only in float summation order.
-    // The argument list mirrors the kernel's, which is what its callers and tests read against.
-    #[allow(clippy::too_many_arguments)]
-    pub fn attn_scores(
-        &self,
-        q: &[f32],
-        heads: usize,
-        keys: &[u16],
-        stride: usize,
-        n: usize,
-        scale: f32,
-        out: &mut [f32],
-    ) -> Result<(), KernelError> {
-        (self.attn_scores)(q, heads, keys, stride, n, scale, out)
+    pub fn attn_scores(&self, q: &[f32], keys: &[u16], spec: ScoreSpec, out: &mut [f32]) -> Result<(), KernelError> {
+        (self.attn_scores)(q, keys, spec, out)
     }
 
     /// Weighted value sums for a group of heads:
@@ -239,25 +251,16 @@ impl Dispatch {
     pub fn attn_weighted_sum(
         &self,
         weights: &[f32],
-        heads: usize,
-        n: usize,
         values: &[u16],
-        stride: usize,
+        shape: AttnShape,
         out: &mut [f32],
     ) -> Result<(), KernelError> {
-        (self.attn_weighted_sum)(weights, heads, n, values, stride, out)
+        (self.attn_weighted_sum)(weights, values, shape, out)
     }
 
     /// `out[i] = dot(q, rows[i * stride ..][..q.len()])` for `i < n` in single precision (the router).
-    pub fn rows_dot(
-        &self,
-        q: &[f32],
-        rows: &[f32],
-        stride: usize,
-        n: usize,
-        out: &mut [f32],
-    ) -> Result<(), KernelError> {
-        (self.rows_dot)(q, rows, stride, n, out)
+    pub fn rows_dot(&self, q: &[f32], rows: &[f32], shape: RowsShape, out: &mut [f32]) -> Result<(), KernelError> {
+        (self.rows_dot)(q, rows, shape.stride, shape.n, out)
     }
 
     /// The gpt-oss expert activation for `gate` and `up` (equal lengths) into `out`.
@@ -265,11 +268,10 @@ impl Dispatch {
         &self,
         gate: &[f32],
         up: &[f32],
-        alpha: f32,
-        limit: f32,
+        params: SwigluOaiParams,
         out: &mut [f32],
     ) -> Result<(), KernelError> {
-        (self.swiglu_oai)(gate, up, alpha, limit, out)
+        (self.swiglu_oai)(gate, up, params.alpha, params.limit, out)
     }
 
     /// Floats to half-precision bit patterns (round to nearest even); the slices must be equally long.

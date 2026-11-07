@@ -95,7 +95,7 @@ pub(in super::super) fn qx(x: &[f32], nmax: i32, l: &mut [i8], mut rmse: i32, qw
     if early {
         return if s2 > 0.0 { 0.5 * (scale + 1.0 / inv) } else { 1.0 / inv };
     }
-    qx_search(x, nmax, l, (max, rmse, qw), scale, sx)
+    qx_search(x, nmax, l, (max, rmse, qw), QxStart { scale, sx })
 }
 /// The levels `nmax + clamp(round(inv * x))` as stored in `l`.
 fn qx_levels(x: &[f32], nmax: i32, l: &mut [i8], inv: f32) {
@@ -114,9 +114,16 @@ fn qx_sums(x: &[f32], nmax: i32, inv: f32, rmse: i32, qw: Option<&[f32]>) -> (f3
     }
     (sx, s2)
 }
+/// The scale of the first fit and its weighted sum `sx`, which the search tries to beat.
+#[derive(Clone, Copy)]
+struct QxStart {
+    scale: f32,
+    sx: f32,
+}
 /// Tries the 18 other scales -(nmax + 0.1 * is) / max and keeps the levels of the best fit; `fit` is (max, rmse, qw).
-fn qx_search(x: &[f32], nmax: i32, l: &mut [i8], fit: (f32, i32, Option<&[f32]>), mut scale: f32, sx: f32) -> f32 {
+fn qx_search(x: &[f32], nmax: i32, l: &mut [i8], fit: (f32, i32, Option<&[f32]>), start: QxStart) -> f32 {
     let (max, rmse, qw) = fit;
+    let QxStart { mut scale, sx } = start;
     let mut best = scale * sx;
     for is in (-9..=9).filter(|&is| is != 0) {
         let inv = -(nmax as f32 + 0.1 * is as f32) / max;
@@ -194,15 +201,15 @@ pub(super) fn qkx(x: &[f32], nmax: i32, w: &[f32], l: &mut [u8], p: Qkx) -> (f32
     let inv = nmax as f32 / (max - min);
     let mut scale = 1.0 / inv;
     qkx_fill(x, l, nmax, inv, min);
-    let mut best = qkx_error(x, w, l, scale, min, p.mad);
+    let mut best = qkx_error(x, w, l, Affine { scale, min }, p.mad);
     let mut aux = [0u8; 32];
     for is in 0..=p.nstep {
         let inv = (p.rmin + p.rdelta * is as f32 + nmax as f32) / (max - min);
-        let (sl, sl2, sxl) = qkx_trial(x, w, &mut aux, nmax, inv, min);
+        let (sl, sl2, sxl) = qkx_trial(x, w, &mut aux, LevelMap { nmax, inv, min });
         let det = sw * sl2 - sl * sl;
         if det > 0.0 {
             let (ds, dm) = qkx_solve([sw, sx, sl, sl2, sxl], det);
-            let error = qkx_error(x, w, &aux, ds, dm, p.mad);
+            let error = qkx_error(x, w, &aux, Affine { scale: ds, min: dm }, p.mad);
             if error < best {
                 l.copy_from_slice(&aux[..x.len()]);
                 best = error;
@@ -251,8 +258,15 @@ fn qkx_fill(x: &[f32], l: &mut [u8], nmax: i32, inv: f32, min: f32) {
         l[i] = nearest(inv * (x[i] - min)).clamp(0, nmax) as u8;
     }
 }
-/// Weighted error of the levels `q` against `x` under the affine map `scale * q + min`.
-fn qkx_error(x: &[f32], w: &[f32], q: &[u8], scale: f32, min: f32, mad: bool) -> f32 {
+/// The affine map `scale * q + min` from levels back to values.
+#[derive(Clone, Copy)]
+struct Affine {
+    scale: f32,
+    min: f32,
+}
+/// Weighted error of the levels `q` against `x` under the affine map `map`.
+fn qkx_error(x: &[f32], w: &[f32], q: &[u8], map: Affine, mad: bool) -> f32 {
+    let Affine { scale, min } = map;
     let mut error = 0.0;
     for i in 0..x.len() {
         let diff = scale * q[i] as f32 + min - x[i];
@@ -260,8 +274,16 @@ fn qkx_error(x: &[f32], w: &[f32], q: &[u8], scale: f32, min: f32, mad: bool) ->
     }
     error
 }
-/// Quantizes into `aux` at `inv`; the sums (sum w*q, sum w*q*q, sum w*q*x).
-fn qkx_trial(x: &[f32], w: &[f32], aux: &mut [u8; 32], nmax: i32, inv: f32, min: f32) -> (f32, f32, f32) {
+/// How values become levels in a qkx trial: `round(inv * (x - min))` clamped to `0..=nmax`.
+#[derive(Clone, Copy)]
+struct LevelMap {
+    nmax: i32,
+    inv: f32,
+    min: f32,
+}
+/// Quantizes into `aux` under `map`; the sums (sum w*q, sum w*q*q, sum w*q*x).
+fn qkx_trial(x: &[f32], w: &[f32], aux: &mut [u8; 32], map: LevelMap) -> (f32, f32, f32) {
+    let LevelMap { nmax, inv, min } = map;
     let (mut sl, mut sl2, mut sxl) = (0.0, 0.0, 0.0);
     for i in 0..x.len() {
         let q = nearest(inv * (x[i] - min)).clamp(0, nmax);

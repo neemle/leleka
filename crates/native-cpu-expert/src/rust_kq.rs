@@ -317,14 +317,14 @@ unsafe fn bf16_single(w: &[u16], rows: usize, cols: usize, x: &[f32], out: &mut 
         }
     }
 }
-pub fn bf16_rows_multi(
-    weights: &[u16],
-    rows: usize,
-    cols: usize,
-    input: &[f32],
-    nt: usize,
-    out: &mut [f32],
-) -> Result<()> {
+/// The rows and columns of a bf16 weight matrix.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MatrixDims {
+    pub rows: usize,
+    pub cols: usize,
+}
+pub fn bf16_rows_multi(weights: &[u16], dims: MatrixDims, input: &[f32], nt: usize, out: &mut [f32]) -> Result<()> {
+    let MatrixDims { rows, cols } = dims;
     if nt == 0
         || nt > 8
         || cols % 8 != 0
@@ -340,12 +340,13 @@ pub fn bf16_rows_multi(
     // SAFETY: avx2_ok() proved AVX2+FMA; cols%8==0, nt<=8 and the checked products pin w=rows*cols, x=nt*cols,
     // out=nt*rows.
     unsafe {
-        bf16_multi(weights, rows, cols, input, nt, out);
+        bf16_multi(weights, dims, input, nt, out);
     }
     Ok(())
 }
 #[target_feature(enable = "avx2,fma")]
-unsafe fn bf16_multi(w: &[u16], rows: usize, cols: usize, x: &[f32], nt: usize, out: &mut [f32]) {
+unsafe fn bf16_multi(w: &[u16], dims: MatrixDims, x: &[f32], nt: usize, out: &mut [f32]) {
+    let MatrixDims { rows, cols } = dims;
     unsafe {
         for r in 0..rows {
             let mut acc = [_mm256_setzero_ps(); 8];

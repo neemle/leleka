@@ -51,7 +51,7 @@ pub mod rust_topology;
 #[allow(unsafe_code)]
 mod rust_weight_iq;
 mod rust_weight_quant;
-pub use rust_kq::{bf16_rows, bf16_rows_multi};
+pub use rust_kq::{MatrixDims, bf16_rows, bf16_rows_multi};
 pub use rust_platform::advise_will_need;
 
 const H: usize = 2560;
@@ -85,6 +85,19 @@ pub enum GateUpFormat {
 pub enum DownFormat {
     Iq4Nl,
     Q2_0,
+}
+
+/// The block formats of one expert: its fused gate/up pair and its down matrix.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ExpertFormats {
+    pub gu: GateUpFormat,
+    pub down: DownFormat,
+}
+/// One expert's three encoded matrices as owned bytes.
+pub struct ExpertBytes {
+    pub gate: Box<[u8]>,
+    pub up: Box<[u8]>,
+    pub down: Box<[u8]>,
 }
 
 /// Owned detached bytes only. Runtime authenticates actual descriptors/source.
