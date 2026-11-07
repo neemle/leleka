@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GateUpFormat, impl DownFormat, impl PreparedJob, impl DirectCpuPool,
-//! impl Drop_for_DirectCpuPool, impl CompletedJob.
+//! Moved out of the parent module by STRA-338: impl GateUpFormat, impl DownFormat, impl PreparedJob,
+//! impl DirectCpuPool, impl Drop_for_DirectCpuPool, impl CompletedJob.
 
 #[allow(unused_imports)]
 use super::*;

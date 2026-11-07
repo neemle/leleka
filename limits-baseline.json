@@ -8,27 +8,8 @@
  },
  "census": {
   "prod": {
-   "leleka-backend-api": {
-    "width": 1
-   },
-   "leleka-cuda-driver": {
-    "width": 516,
-    "fn_lines": 1,
-    "complexity": 4
-   },
    "leleka-deploy": {
     "width": 33
-   },
-   "leleka-engine-qwen35-cuda": {
-    "width": 427,
-    "fn_lines": 5,
-    "complexity": 2
-   },
-   "leleka-libc-shim": {
-    "width": 9
-   },
-   "leleka-runtime": {
-    "width": 2
    },
    "python": {
     "complexity": 1,
@@ -36,43 +17,6 @@
    }
   },
   "test": {
-   "leleka-context": {
-    "fn_lines": 5,
-    "complexity": 1
-   },
-   "leleka-cuda-driver": {
-    "fn_lines": 106,
-    "complexity": 31,
-    "width": 60,
-    "nesting": 5
-   },
-   "leleka-engine-core": {
-    "fn_lines": 11,
-    "width": 2,
-    "complexity": 3,
-    "nesting": 1
-   },
-   "leleka-engine-qwen35-cuda": {
-    "fn_lines": 76,
-    "width": 77,
-    "complexity": 12,
-    "nesting": 6
-   },
-   "leleka-memory": {
-    "fn_lines": 5,
-    "complexity": 1,
-    "nesting": 1,
-    "width": 13
-   },
-   "leleka-model-format": {
-    "fn_lines": 69,
-    "width": 25,
-    "complexity": 13,
-    "nesting": 4
-   },
-   "leleka-runtime-client": {
-    "fn_lines": 2
-   },
    "python": {
     "width": 1
    }

@@ -1,29 +1,4 @@
 {
  "_comment": "Functions that may miss a limit of scripts/check-limits.py because they were moved verbatim from legacy code. Every recorded number may only fall; an entry whose function is back within the limits is stale and must go (scripts/check-limits.py --update-baseline). New entries: --allowlist-add --reason ... --owner ...",
- "functions": [
-  {
-   "path": "crates/cuda-driver/src/qsa_prompt_attention/impl_qsapromptattention/impl_qsapromptattention_2_2.rs",
-   "name": "QsaPromptAttention::admit_inputs",
-   "fn_lines": 21,
-   "complexity": 11,
-   "nesting": 1,
-   "width": 0,
-   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
-   "owner": "STRA-338"
-  },
-  {
-   "path": "crates/engine-qwen35-cuda/src/qwen_forward/original_mtp_full_owner/impl_originalmtpfullowner.rs",
-   "name": "<file>",
-   "width": 1,
-   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
-   "owner": "STRA-338"
-  },
-  {
-   "path": "crates/engine-qwen35-cuda/src/qwen_forward/original_serve_engine/impl_originalfirstdraftengine_for_originalservee/impl_originalservesettings.rs",
-   "name": "<file>",
-   "width": 8,
-   "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
-   "owner": "STRA-338"
-  }
- ]
+ "functions": []
 }

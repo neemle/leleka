@@ -240,12 +240,7 @@ fn combine_legacy(g: &OriginalVerifyGeometry, [parts, w, shared, bo]: [u64; 4]) 
 }
 
 /// ONE `native_moe_combine_multi` launch over all rows of the group.
-fn combine_batched(
-    arena: Arena<'_>,
-    g: &OriginalVerifyGeometry,
-    knobs: &MoeKnobs,
-    rows: Rows,
-) -> Result<Vec<Launch>> {
+fn combine_batched(arena: Arena<'_>, g: &OriginalVerifyGeometry, knobs: &MoeKnobs, rows: Rows) -> Result<Vec<Launch>> {
     let n = rows.len();
     let (n_embd, k, tb) = (g.n, g.k, rows.begin);
     if n < 2 || !knobs.native_combine {

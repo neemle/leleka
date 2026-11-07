@@ -275,22 +275,16 @@ mod tests {
         }
     }
     fn tie_pattern(n: usize, changed: bool) -> Vec<f32> {
-        let mut x = vec![0.0f32; n];
-        for (i, value) in x.iter_mut().enumerate() {
-            *value = match i % 32 {
-                0 => 127.0,
-                1 => -127.0,
-                2 => 0.5,
-                3 => -0.5,
-                4 => 1.5,
-                5 => -1.5,
-                6 => 0.0,
-                7 => -0.0,
-                _ if changed => (i % 61) as f32 - 30.0,
-                _ => (i % 47) as f32 - 23.0,
-            };
+        (0..n).map(|i| tie_value(i, changed)).collect()
+    }
+    /// Element `i` of the tie pattern: eight fixed rounding-tie values, then a ramp that depends on `changed`.
+    fn tie_value(i: usize, changed: bool) -> f32 {
+        const HEAD: [f32; 8] = [127.0, -127.0, 0.5, -0.5, 1.5, -1.5, 0.0, -0.0];
+        match HEAD.get(i % 32) {
+            Some(value) => *value,
+            None if changed => (i % 61) as f32 - 30.0,
+            None => (i % 47) as f32 - 23.0,
         }
-        x
     }
     fn check_q8_one_paths(x: &[f32], actual: &mut ActQ, with_avx512: bool) {
         let n = x.len();

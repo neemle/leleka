@@ -26,7 +26,8 @@ pub const RESERVE: usize = 1;
 pub struct PoolPlanInput {
     /// Logical processors this process may run on.
     pub logical: usize,
-    /// Physical cores this process may use per CPU package, the host thread's package first (its own core is counted); empty = unknown.
+    /// Physical cores this process may use per CPU package, the host thread's package first (its own core is
+    /// counted); empty = unknown.
     pub cores_per_package: Vec<usize>,
     /// CPUs a container quota allows (cgroup `cpu.max`); 0 = no quota.
     pub cpu_quota: f64,
