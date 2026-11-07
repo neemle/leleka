@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: fn best_fp4, fn fp4, fn ternary, fn pack_k2, fn q2k, fn pack_scale3 ....
 
+use super::nearest_fn::{Qkx, Search, sum_sq};
 #[allow(unused_imports)]
 use super::*;
 
@@ -42,28 +43,34 @@ pub(super) fn ternary(kind: Kind, x: &[f32], y: &mut [u8]) {
     let inv = if a != 0.0 { 1.0 / a } else { 0.0 };
     if kind == Kind::Tq2 {
         put_h(y, 64, a);
-        for p in 0..2 {
-            for j in 0..32 {
-                let mut q = 0;
-                for k in 0..4 {
-                    q |= ((((x[p * 128 + k * 32 + j] * inv).round() as i32 + 1) & 3) as u8) << (2 * k);
-                }
-                y[p * 32 + j] = q;
-            }
-        }
+        tq2_levels(x, y, inv);
     } else {
         put_h(y, 52, a);
-        for (start, step, out, n) in [(0, 32, 0, 32), (160, 16, 32, 16), (240, 4, 48, 4)] {
-            for j in 0..n {
-                let mut q = 0u16;
-                for k in 0..if start == 240 { 4 } else { 5 } {
-                    q = q * 3 + ((x[start + k * step + j] * inv).round() as i32 + 1) as u16;
-                }
-                if start == 240 {
-                    q *= 3;
-                }
-                y[out + j] = ((q * 256 + 242) / 243) as u8;
+        tq1_levels(x, y, inv);
+    }
+}
+fn tq2_levels(x: &[f32], y: &mut [u8], inv: f32) {
+    for p in 0..2 {
+        for j in 0..32 {
+            let mut q = 0;
+            for k in 0..4 {
+                q |= ((((x[p * 128 + k * 32 + j] * inv).round() as i32 + 1) & 3) as u8) << (2 * k);
             }
+            y[p * 32 + j] = q;
+        }
+    }
+}
+fn tq1_levels(x: &[f32], y: &mut [u8], inv: f32) {
+    for (start, step, out, n) in [(0, 32, 0, 32), (160, 16, 32, 16), (240, 4, 48, 4)] {
+        for j in 0..n {
+            let mut q = 0u16;
+            for k in 0..if start == 240 { 4 } else { 5 } {
+                q = q * 3 + ((x[start + k * step + j] * inv).round() as i32 + 1) as u16;
+            }
+            if start == 240 {
+                q *= 3;
+            }
+            y[out + j] = ((q * 256 + 242) / 243) as u8;
         }
     }
 }
@@ -77,55 +84,56 @@ pub(super) fn pack_k2(l: &[u8], y: &mut [u8]) {
 }
 pub(super) fn q2k(x: &[f32], y: &mut [u8], qw: Option<&[f32]>) {
     let mut l = [0u8; 256];
-    let mut scales = [0.0; 16];
-    let mut mins = scales;
-    let mut sw = scales;
-    let mut maxs = 0.0;
-    let mut maxm = 0.0;
-    let mut sum = 0.0;
-    for &v in x {
-        sum += v * v;
-    }
-    let sigma = sum / 256.0;
+    let search = q2k_search(x, &mut l, qw);
+    let (ls, lm, d, m) = q2k_scales(&search, qw.is_some());
+    put_h(y, 80, d);
+    put_h(y, 82, m);
+    let (d, m) = (h(y, 80), h(y, 82));
+    q2k_requantize(x, y, [&ls, &lm], (d, m), &mut l);
+    pack_k2(&l, &mut y[16..80]);
+}
+/// Best (scale, minimum) of each 16-value block, with the levels of that fit in `l`.
+fn q2k_search(x: &[f32], l: &mut [u8; 256], qw: Option<&[f32]>) -> Search<16> {
+    let sigma = sum_sq(x) / 256.0;
+    let mut s = Search::<16>::new();
+    let plain = Qkx { rmin: -0.5, rdelta: 0.1, nstep: 15, mad: true, third: false };
     for k in 0..16 {
         let xb = &x[k * 16..k * 16 + 16];
         let w: [f32; 16] = std::array::from_fn(|j| {
             if let Some(q) = qw { q[k * 16 + j] * (sigma + xb[j] * xb[j]).sqrt() } else { xb[j].abs() }
         });
         for &v in &w {
-            sw[k] += v;
+            s.sw[k] += v;
         }
         let (d, m) = if qw.is_some() {
-            qkx(xb, 3, &w, &mut l[k * 16..k * 16 + 16], -0.9, 0.05, 36, false, true)
+            qkx(xb, 3, &w, &mut l[k * 16..k * 16 + 16], Qkx::WEIGHTED)
         } else {
-            qkx(xb, 3, &w, &mut l[k * 16..k * 16 + 16], -0.5, 0.1, 15, true, false)
+            qkx(xb, 3, &w, &mut l[k * 16..k * 16 + 16], plain)
         };
-        scales[k] = d;
-        mins[k] = m;
-        if d > maxs {
-            maxs = d;
-        }
-        if m > maxm {
-            maxm = m;
-        }
+        s.record(k, d, m);
     }
+    s
+}
+/// The 4-bit scale and minimum levels of the blocks and the super-block (d, m).
+fn q2k_scales(s: &Search<16>, weighted: bool) -> ([u8; 16], [u8; 16], f32, f32) {
     let mut ls = [0u8; 16];
     let mut lm = ls;
-    let (d, m) = if qw.is_some() {
-        (qp(&scales, 15, &mut ls, &sw), qp(&mins, 15, &mut lm, &sw))
-    } else {
-        let si = if maxs > 0.0 { 15.0 / maxs } else { 0.0 };
-        let mi = if maxm > 0.0 { 15.0 / maxm } else { 0.0 };
-        for k in 0..16 {
-            ls[k] = nearest(si * scales[k]) as u8;
-            lm[k] = nearest(mi * mins[k]) as u8;
-        }
-        (maxs / 15.0, maxm / 15.0)
-    };
-    put_h(y, 80, d);
-    put_h(y, 82, m);
-    let d = h(y, 80);
-    let m = h(y, 82);
+    if weighted {
+        let (d, m) = (qp(&s.scales, 15, &mut ls, &s.sw), qp(&s.mins, 15, &mut lm, &s.sw));
+        return (ls, lm, d, m);
+    }
+    let (si, mi) = s.factors(15.0);
+    for k in 0..16 {
+        ls[k] = nearest(si * s.scales[k]) as u8;
+        lm[k] = nearest(mi * s.mins[k]) as u8;
+    }
+    let (d, m) = s.steps(15.0);
+    (ls, lm, d, m)
+}
+/// Stores the packed scales in y[..16] and requantizes the values against the stored (rounded) d and m.
+fn q2k_requantize(x: &[f32], y: &mut [u8], levels: [&[u8; 16]; 2], dm: (f32, f32), l: &mut [u8; 256]) {
+    let [ls, lm] = levels;
+    let (d, m) = dm;
     for k in 0..16 {
         y[k] = ls[k] | (lm[k] << 4);
         let ds = d * (y[k] & 15) as f32;
@@ -137,7 +145,6 @@ pub(super) fn q2k(x: &[f32], y: &mut [u8], qw: Option<&[f32]>) {
             l[k * 16 + j] = nearest((x[k * 16 + j] + dm) / ds).clamp(0, 3) as u8;
         }
     }
-    pack_k2(&l, &mut y[16..80]);
 }
 pub(super) fn pack_scale3(l: &[i8; 16], y: &mut [u8]) {
     y.fill(0);
@@ -157,15 +164,22 @@ pub(super) fn unpack_scale3(y: &[u8], j: usize) -> i32 {
 }
 pub(super) fn q3k(x: &[f32], y: &mut [u8], qw: Option<&[f32]>) {
     let mut l = [0i8; 256];
+    let (scales, sw, maxs) = q3k_search(x, &mut l, qw);
+    let mut ls = [0i8; 16];
+    let d = q3k_scale(&scales, &sw, maxs, &mut ls, qw.is_some());
+    pack_scale3(&ls, &mut y[96..108]);
+    put_h(y, 108, d);
+    let d = h(y, 108);
+    q3k_requantize(x, y, d, &mut l);
+    q3k_pack(y, &mut l);
+}
+/// The scale of each 16-value block (levels of that fit in `l`), the block weights, and the scale of largest magnitude.
+fn q3k_search(x: &[f32], l: &mut [i8; 256], qw: Option<&[f32]>) -> ([f32; 16], [f32; 16], f32) {
     let mut scales = [0.0; 16];
     let mut sw = scales;
     let mut maxs = 0.0;
     let mut amax = 0.0;
-    let mut sum = 0.0;
-    for &v in x {
-        sum += v * v;
-    }
-    let sigma = 2.0 * sum / 256.0;
+    let sigma = 2.0 * sum_sq(x) / 256.0;
     for k in 0..16 {
         let xb = &x[k * 16..k * 16 + 16];
         scales[k] = if let Some(q) = qw {
@@ -182,29 +196,36 @@ pub(super) fn q3k(x: &[f32], y: &mut [u8], qw: Option<&[f32]>) {
             maxs = scales[k];
         }
     }
-    let mut ls = [0i8; 16];
-    let d = if qw.is_some() {
-        qx(&scales, 32, &mut ls, 1, Some(&sw))
-    } else if maxs != 0.0 {
-        let inv = -32.0 / maxs;
-        for k in 0..16 {
-            ls[k] = (nearest(inv * scales[k]).clamp(-32, 31) + 32) as i8;
-        }
-        1.0 / inv
-    } else {
-        0.0
-    };
-    pack_scale3(&ls, &mut y[96..108]);
-    put_h(y, 108, d);
-    let d = h(y, 108);
+    (scales, sw, maxs)
+}
+/// The super-block scale; the 6-bit block scale levels go to `ls`.
+fn q3k_scale(scales: &[f32; 16], sw: &[f32; 16], maxs: f32, ls: &mut [i8; 16], weighted: bool) -> f32 {
+    if weighted {
+        return qx(scales, 32, ls, 1, Some(sw));
+    }
+    if maxs == 0.0 {
+        return 0.0;
+    }
+    let inv = -32.0 / maxs;
+    for k in 0..16 {
+        ls[k] = (nearest(inv * scales[k]).clamp(-32, 31) + 32) as i8;
+    }
+    1.0 / inv
+}
+/// Requantizes the values against the stored (rounded) super-block scale `d` and the packed block scales in y.
+fn q3k_requantize(x: &[f32], y: &[u8], d: f32, l: &mut [i8; 256]) {
     for k in 0..16 {
         let ds = d * unpack_scale3(&y[96..108], k) as f32;
-        if ds != 0.0 {
-            for j in 0..16 {
-                l[k * 16 + j] = (nearest(x[k * 16 + j] / ds).clamp(-4, 3) + 4) as i8;
-            }
+        if ds == 0.0 {
+            continue;
+        }
+        for j in 0..16 {
+            l[k * 16 + j] = (nearest(x[k * 16 + j] / ds).clamp(-4, 3) + 4) as i8;
         }
     }
+}
+/// High bits into y[..32], the low two bits into y[32..96].
+fn q3k_pack(y: &mut [u8], l: &mut [i8; 256]) {
     y[..32].fill(0);
     let mut low = [0u8; 256];
     for j in 0..256 {
