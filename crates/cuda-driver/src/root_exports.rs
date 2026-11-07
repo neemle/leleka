@@ -70,8 +70,8 @@ pub use qwen_dispatch::gdn_closed_queue::{
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::gdn_fused_t1::{
-    GDN_FUSED_T1_PERSISTENT_BYTES, GDN_FUSED_T1_STATE_BYTES, GdnFusedCompletion, GdnFusedPrefix, GdnFusedStage,
-    GdnFusedT1,
+    GDN_FUSED_T1_PERSISTENT_BYTES, GDN_FUSED_T1_STATE_BYTES, GdnAbBuffers, GdnFusedCompletion, GdnFusedPrefix,
+    GdnFusedStage, GdnFusedT1, GdnReplayBuffers,
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub(crate) use qwen_dispatch::gdn_native_batch::GdnGeometry;

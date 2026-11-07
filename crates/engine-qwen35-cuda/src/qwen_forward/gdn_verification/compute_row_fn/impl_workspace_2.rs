@@ -156,15 +156,15 @@ impl<'ctx> Workspace<'ctx> {
         (out, readout): (&DeviceBuffer<'ctx>, &Option<DeviceBuffer<'ctx>>),
     ) -> Result<bool> {
         program
-            .replay_state_from_products(
-                state.as_ref().ok_or(Error::IdentityMismatch)?,
-                operands[0].as_ref().ok_or(Error::IdentityMismatch)?,
-                operands[1].as_ref().ok_or(Error::IdentityMismatch)?,
-                operands[2].as_ref().ok_or(Error::IdentityMismatch)?,
-                operands[3].as_ref().ok_or(Error::IdentityMismatch)?,
-                out,
-                readout.as_ref().ok_or(Error::IdentityMismatch)?,
-            )
+            .replay_state_from_products(leleka_cuda_driver::GdnReplayBuffers {
+                state: state.as_ref().ok_or(Error::IdentityMismatch)?,
+                qk: operands[0].as_ref().ok_or(Error::IdentityMismatch)?,
+                h: operands[1].as_ref().ok_or(Error::IdentityMismatch)?,
+                gate: operands[2].as_ref().ok_or(Error::IdentityMismatch)?,
+                beta: operands[3].as_ref().ok_or(Error::IdentityMismatch)?,
+                next: out,
+                readout: readout.as_ref().ok_or(Error::IdentityMismatch)?,
+            })
             .map_err(driver_error)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

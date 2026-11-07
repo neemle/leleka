@@ -177,17 +177,8 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
     }
     /// `fused_gdn_ab`: gate = softplus(alpha . x + dt) * ssm_a, beta = sigmoid(beta . x). `w_alpha` / `w_beta` are
     /// the exact BF16 `[48][2560]` matrices, `mixed` the exact f32 `[2560]` activation.
-    #[allow(clippy::too_many_arguments)] // The Original call has the same operand list.
-    pub fn ab(
-        &mut self,
-        mixed: &'lease DeviceBuffer<'lease>,
-        w_alpha: &'lease DeviceBuffer<'lease>,
-        w_beta: &'lease DeviceBuffer<'lease>,
-        dt: &'lease DeviceBuffer<'lease>,
-        ssm_a: &'lease DeviceBuffer<'lease>,
-        gate: &'lease DeviceBuffer<'lease>,
-        beta: &'lease DeviceBuffer<'lease>,
-    ) -> Result<()> {
+    pub fn ab(&mut self, buffers: GdnAbBuffers<'lease>) -> Result<()> {
+        let GdnAbBuffers { mixed, w_alpha, w_beta, dt, ssm_a, gate, beta } = buffers;
         let result = (|| {
             self.ready(Step::Ab)?;
             let pointers = self.bind_ab([mixed, w_alpha, w_beta, dt, ssm_a, gate, beta])?;

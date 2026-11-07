@@ -72,17 +72,8 @@ impl Drop for GdnFusedT1<'_> {
 // Only completed real journal operands may be passed by the runtime. This method
 // produces state/readout numerics; it does not mint session or row authority.
 impl GdnFusedT1<'_> {
-    #[allow(clippy::too_many_arguments)]
-    pub fn replay_state_from_products(
-        &mut self,
-        state: &DeviceBuffer<'_>,
-        qk: &DeviceBuffer<'_>,
-        h: &DeviceBuffer<'_>,
-        gate: &DeviceBuffer<'_>,
-        beta: &DeviceBuffer<'_>,
-        next: &DeviceBuffer<'_>,
-        readout: &DeviceBuffer<'_>,
-    ) -> Result<bool> {
+    pub fn replay_state_from_products(&mut self, buffers: GdnReplayBuffers<'_>) -> Result<bool> {
+        let GdnReplayBuffers { state, qk, h, gate, beta, next, readout } = buffers;
         let mut prefix = self.begin()?;
         let arguments = prefix.bind_replay([state, qk, h, gate, beta, next, readout])?;
         prefix.push(FusedKernel::ReplayState, ([HV as u32, 1, 1], [S as u32, 4, 1]), &arguments)?;
