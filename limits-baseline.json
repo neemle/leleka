@@ -9,9 +9,7 @@
  "census": {
   "prod": {
    "leleka-backend-api": {
-    "width": 18,
-    "complexity": 2,
-    "fn_lines": 3
+    "width": 18
    },
    "leleka-cuda-driver": {
     "width": 671,
@@ -27,23 +25,14 @@
     "complexity": 236,
     "fn_lines": 4
    },
-   "leleka-igpu": {
-    "fn_lines": 1,
-    "width": 5
-   },
    "leleka-libc-shim": {
-    "width": 35,
-    "fn_lines": 2,
-    "complexity": 2
+    "width": 16
    },
    "leleka-native-cpu-expert": {
     "fn_lines": 97,
     "complexity": 84,
     "width": 601,
     "nesting": 24
-   },
-   "leleka-openvino": {
-    "fn_lines": 1
    },
    "leleka-runtime": {
     "width": 2

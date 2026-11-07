@@ -464,16 +464,6 @@
    "width": 0,
    "reason": "moved verbatim by the mechanical splitter from an oversize legacy file (STRA-338 size2 merge); shrinks in the next size round",
    "owner": "STRA-338"
-  },
-  {
-   "path": "crates/openvino/src/library.rs",
-   "name": "OpenVino::load",
-   "fn_lines": 84,
-   "complexity": 2,
-   "nesting": 1,
-   "width": 0,
-   "reason": "FFI symbol table: about 25 dlsym lookups bound to the C API by name; the table is the point, not logic",
-   "owner": "STRA-338"
   }
  ]
 }
