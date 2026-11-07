@@ -62,8 +62,9 @@ mod enabled {
             let free = sym!(library, c"cuMemFreeHost", Free);
             let bytes = configured_bytes()?;
             let mut ptr = std::ptr::null_mut();
-            // SAFETY: valid out pointer; flags 3 = PORTABLE|DEVICEMAP; a context is current (the caller holds the Context).
-            // On success the allocation is `bytes` long, page-aligned, and owned by `MappedAllocation` until `close`.
+            // SAFETY: valid out pointer; flags 3 = PORTABLE|DEVICEMAP; a context is current (the caller holds the
+            // Context). On success the allocation is `bytes` long, page-aligned, and owned by `MappedAllocation`
+            // until `close`.
             check("cuMemHostAlloc", unsafe { alloc(&mut ptr, bytes, 3) })?;
             if ptr.is_null() {
                 return Err(Error::InvalidDriverValue("cuMemHostAlloc"));
@@ -83,8 +84,8 @@ mod enabled {
                 let _ = owner.close();
                 return Err(Error::InvalidDriverValue("mapped-host-alignment"));
             }
-            // SAFETY: `ptr` is the base of the live `bytes`-long host allocation, no other reference to it exists yet and
-            // no GPU work has been enqueued; after this the whole allocation is initialized and never resized.
+            // SAFETY: `ptr` is the base of the live `bytes`-long host allocation, no other reference to it exists yet
+            // and no GPU work has been enqueued; after this the whole allocation is initialized and never resized.
             unsafe {
                 std::ptr::write_bytes(ptr.cast::<u8>(), 0, owner.bytes);
             }

@@ -25,7 +25,8 @@ pub(super) fn time_scores_and_topk(
     let topk_us = time_warm(context, &mut || select.launch(1, nq as u32, 256, stream, &mut ta).expect("topk"));
     guard.finish().expect("finish");
     eprintln!(
-        "QSA-DECODE-SCORES pos={pos} nq={nq} n_bid={n_bid_max}: qsa_decode_scores {scores_us:.1} us, qsa_topk_ref {topk_us:.1} us (per layer, warm)"
+        "QSA-DECODE-SCORES pos={pos} nq={nq} n_bid={n_bid_max}: qsa_decode_scores {scores_us:.1} us, \
+         qsa_topk_ref {topk_us:.1} us (per layer, warm)"
     );
 }
 

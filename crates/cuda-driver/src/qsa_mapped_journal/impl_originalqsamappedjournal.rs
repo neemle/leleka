@@ -13,11 +13,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
     ) -> Result<OriginalQsaMappedAppend> {
         let t = 1;
         let end = self.admit_append(workspace, stage, prior, (inputs.first_position(), t))?;
-        let (kh, vh) = inputs.with_completed_kv(|k, v| {
-            checked(self.owner.context, k, 2048)?;
-            checked(self.owner.context, v, 2048)?;
-            Ok((k.handle.ok_or(Error::ContextPoisoned)?, v.handle.ok_or(Error::ContextPoisoned)?))
-        })?;
+        let (kh, vh) = self.completed_kv_handles(inputs)?;
         self.reject_kv_spans(workspace, stage, (kh, vh), t)?;
         let table = self.check_prior_and_table(stage, prior)?;
         // Whole original mapped storage/staging has fixed addresses. Only new
@@ -30,6 +26,17 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         let plan = AppendPlan { kv, sa, rp, sp: [0, 0, hp[2], hp[3]], hp, prior_end: prior.end, end, t };
         self.run_append(workspace, stage, &plan)?;
         Ok(self.finish_append(&plan, table, None))
+    }
+    /// The completed K and V buffers, each checked for 2048 bytes, as their raw handles.
+    fn completed_kv_handles(
+        &self,
+        inputs: &crate::qsa_prompt_index::OriginalQsaResidentScalarSelection<'_, '_, '_, 'ctx>,
+    ) -> Result<(crate::ffi::BufferHandle, crate::ffi::BufferHandle)> {
+        inputs.with_completed_kv(|k, v| {
+            checked(self.owner.context, k, 2048)?;
+            checked(self.owner.context, v, 2048)?;
+            Ok((k.handle.ok_or(Error::ContextPoisoned)?, v.handle.ok_or(Error::ContextPoisoned)?))
+        })
     }
     /// The prior prefix is the one the new cells extend, and `t` more cells fit the serving context. Returns the new end.
     pub(super) fn admit_append(
@@ -186,7 +193,8 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         if pages == 0 || first_page.checked_add(pages).is_none_or(|e| e > self.end.div_ceil(4)) {
             return Err(Error::InvalidQwenShape);
         }
-        // the GPU wrote these cells through the mapped alias; every public writer drains, this keeps the read ordered after it
+        // the GPU wrote these cells through the mapped alias; every public writer drains, this keeps the read ordered
+        // after it
         self.owner.context.synchronize()?;
         out.clear();
         out.try_reserve_exact(pages * Self::HOST_PAGE_BYTES).map_err(|_| Error::HostAllocation)?;

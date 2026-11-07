@@ -55,13 +55,7 @@ pub fn plan_s2_gemv_fast(n_in: i64, n_out: i64, threads_per_row: i32, stage_x: b
     if n_in <= 0 || n_out <= 0 {
         return Ok(None);
     }
-    if n_in % 4 != 0 || n_in % S2_QK != 0 {
-        return Err(Error::NInNotBlockMultiple { who: WHO, n_in, block: S2_QK });
-    }
-    check_tpr(WHO, threads_per_row)?;
-    if stage_x && n_in > S2_FAST_MAX_SHARED_HALVES {
-        return Err(Error::StagingLimit { n_in });
-    }
+    fast_checks(WHO, n_in, (threads_per_row, stage_x))?;
     let grid = grid_for(WHO, n_out)?;
     let smem = if stage_x { S2_FAST_MAX_SHARED_HALVES as u32 * 2 } else { 0 } + threads_per_row as u32 * 4;
     Ok(Some(Plan {
@@ -69,6 +63,18 @@ pub fn plan_s2_gemv_fast(n_in: i64, n_out: i64, threads_per_row: i32, stage_x: b
         launch: Launch { grid: [grid, 1, 1], block: [threads_per_row as u32, 1, 1], dynamic_shared: smem },
         group_shift: 0,
     }))
+}
+
+/// `n_in` fits the quad and block sizes, the thread count is legal and a staged `x` fits the shared memory.
+fn fast_checks(who: &'static str, n_in: i64, (threads_per_row, stage_x): (i32, bool)) -> Result<(), Error> {
+    if n_in % 4 != 0 || n_in % S2_QK != 0 {
+        return Err(Error::NInNotBlockMultiple { who, n_in, block: S2_QK });
+    }
+    check_tpr(who, threads_per_row)?;
+    if stage_x && n_in > S2_FAST_MAX_SHARED_HALVES {
+        return Err(Error::StagingLimit { n_in });
+    }
+    Ok(())
 }
 
 // ---- CPU models -------------------------------------------------------------------------------------------------------

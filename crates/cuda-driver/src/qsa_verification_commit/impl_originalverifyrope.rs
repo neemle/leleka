@@ -5,6 +5,17 @@ use super::*;
 
 impl OriginalVerifyRope<'_, '_> {
     pub(super) fn validate(&self, c: &Context<'_>, capacity: usize) -> Result<()> {
+        self.validate_scalars()?;
+        if let Some(p) = self.positions {
+            whole(c, p, capacity * 3 * 4)?;
+        }
+        if let Some((cos, sin, n)) = self.angles {
+            validate_angles(c, (cos, sin), n)?;
+        }
+        Ok(())
+    }
+    /// Every RoPE constant is finite and the scales and magnitude are in range.
+    fn validate_scalars(&self) -> Result<()> {
         for v in [self.theta_scale, self.freq_scale, self.corr_low, self.corr_high, self.ext_factor, self.magnitude] {
             if !v.is_finite() {
                 return Err(Error::InvalidQwenShape);
@@ -13,22 +24,21 @@ impl OriginalVerifyRope<'_, '_> {
         if self.theta_scale <= 0.0 || self.freq_scale <= 0.0 || self.ext_factor < 0.0 || self.magnitude <= 0.0 {
             return Err(Error::InvalidQwenShape);
         }
-        if let Some(p) = self.positions {
-            whole(c, p, capacity * 3 * 4)?;
-        }
-        if let Some((cos, sin, n)) = self.angles {
-            if n == 0 || n > i32::MAX as usize {
-                return Err(Error::InvalidSize);
-            }
-            let bytes = n.checked_mul(32 * 4).ok_or(Error::InvalidSize)?;
-            whole(c, cos, bytes)?;
-            whole(c, sin, bytes)?;
-            if overlaps(cos, sin)? {
-                return Err(Error::OutputAliasesInput);
-            }
-        }
         Ok(())
     }
+}
+/// The `n` retained cos and sin rows are whole, exactly sized and disjoint.
+fn validate_angles(c: &Context<'_>, (cos, sin): (&DeviceBuffer<'_>, &DeviceBuffer<'_>), n: usize) -> Result<()> {
+    if n == 0 || n > i32::MAX as usize {
+        return Err(Error::InvalidSize);
+    }
+    let bytes = n.checked_mul(32 * 4).ok_or(Error::InvalidSize)?;
+    whole(c, cos, bytes)?;
+    whole(c, sin, bytes)?;
+    if overlaps(cos, sin)? {
+        return Err(Error::OutputAliasesInput);
+    }
+    Ok(())
 }
 pub(super) fn whole(c: &Context<'_>, b: &DeviceBuffer<'_>, bytes: usize) -> Result<u64> {
     if !std::ptr::eq(c, b.context) {

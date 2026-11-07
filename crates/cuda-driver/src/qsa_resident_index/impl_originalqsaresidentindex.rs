@@ -109,6 +109,15 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
     ) -> Result<()> {
         self.validate()?;
         ws.validate_context(self.context)?;
+        let copies = Self::copy_addresses(ranges)?;
+        let result = self.copy.as_ref().ok_or(Error::ContextPoisoned)?.copy(self.context, ws, &copies);
+        if result.is_err() {
+            self.failed = true
+        }
+        result
+    }
+    /// The `(source, destination, bytes)` device addresses of the ranges, each non-empty, in bounds and disjoint.
+    fn copy_addresses(ranges: &[(ffi::BufferHandle, ffi::BufferHandle, usize)]) -> Result<Vec<(u64, u64, usize)>> {
         let mut copies = Vec::new();
         copies.try_reserve_exact(ranges.len()).map_err(|_| Error::HostAllocation)?;
         for (src, dst, n) in ranges {
@@ -119,11 +128,7 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
             dst.validate_projection_extent(*n, 1)?;
             copies.push((src.qwen_address(), dst.qwen_address(), *n));
         }
-        let result = self.copy.as_ref().ok_or(Error::ContextPoisoned)?.copy(self.context, ws, &copies);
-        if result.is_err() {
-            self.failed = true
-        }
-        result
+        Ok(copies)
     }
     pub fn checkpoint(&mut self, ws: &mut NativeBatchWorkspace<'ctx>) -> Result<OriginalQsaIndexCheckpoint<'ctx>> {
         self.validate()?;

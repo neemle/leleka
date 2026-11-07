@@ -207,6 +207,22 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         if !OriginalQsaResidentTransport::prefetch_enabled() {
             return Ok(());
         }
+        self.check_prefetch(workspace, stage, prior, read)?;
+        let stage_spans = crate::qsa_prompt_index::kv_stage_spans_of(read, read.rows())?;
+        for (i, h) in stage_spans.iter().enumerate() {
+            self.owner.reject_original_span(*h, stage_runs()?[i])?;
+        }
+        let hp = self.owner.host_addresses()?;
+        stage.begin_prefix(workspace, hp, stage_spans, prior.end.div_ceil(4))
+    }
+    /// The prefetch inputs belong to this journal's context and the prior prefix ends where the journal does.
+    fn check_prefetch(
+        &self,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        stage: &mut OriginalQsaResidentTransport<'ctx>,
+        prior: &OriginalQsaMappedPrefix,
+        read: &OriginalDeviceGrRead<'_, '_, 'ctx>,
+    ) -> Result<()> {
         self.validate_prefix(prior)?;
         stage.validate(self.owner.context)?;
         workspace.validate_context(self.owner.context)?;
@@ -216,11 +232,6 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         if prior.end != self.end {
             return Err(Error::InvalidQwenShape);
         }
-        let stage_spans = crate::qsa_prompt_index::kv_stage_spans_of(read, read.rows())?;
-        for (i, h) in stage_spans.iter().enumerate() {
-            self.owner.reject_original_span(*h, stage_runs()?[i])?;
-        }
-        let hp = self.owner.host_addresses()?;
-        stage.begin_prefix(workspace, hp, stage_spans, prior.end.div_ceil(4))
+        Ok(())
     }
 }

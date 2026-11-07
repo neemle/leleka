@@ -13,22 +13,38 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         snapshot: &'loan QsaKvSnapshot,
         inputs: &QsaAttentionInputs<'_, '_>,
     ) -> Result<QsaPromptAttentionCompletion<'loan, 'ctx>> {
+        let plan = self.ensure_plan(kernel)?;
+        let t = inputs.t;
+        self.validate_stage(w, stage)?;
+        let [qh, ih, sh] = self.admit_inputs(w, inputs, |b| stage.reject_alias(b))?;
+        let (pools, table, end) = stage.completed_addresses(kv, snapshot)?;
+        let status = self.zero_status()?;
+        let out = self.output_address()?;
+        let passes = AttnPasses { addrs: [qh, ih, sh, out, status], pools, table, end, t };
+        self.run_passes(w, &plan, &passes, Self::run_in)?;
+        Ok(QsaPromptAttentionCompletion { owner: self, _stage: stage, _snapshot: snapshot, t })
+    }
+    /// The plan of `kernel`, with the variants module loaded when the plan needs it.
+    pub(in super::super) fn ensure_plan(&mut self, kernel: PromptAttnKernel) -> Result<KernelPlan> {
         let plan = KernelPlan::of(kernel)?;
         if plan.variants {
             self.ensure_variants()?;
         }
-        let t = inputs.t;
+        Ok(plan)
+    }
+    /// This attention, the workspace and the stage are all usable in this attention's context.
+    pub(in super::super) fn validate_stage(
+        &self,
+        w: &NativeBatchWorkspace<'ctx>,
+        stage: &QsaPromptStage<'ctx>,
+    ) -> Result<()> {
         self.validate()?;
         w.validate_context(self.context)?;
-        stage.validate(self.context)?;
-        let [qh, ih, sh] = self.admit_inputs(w, inputs, |b| stage.reject_alias(b))?;
-        let (pools, table, end) = stage.completed_addresses(kv, snapshot)?;
-        let status = self.zero_status()?;
-        let out =
-            self.output.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?.qwen_address();
-        let passes = AttnPasses { addrs: [qh, ih, sh, out, status], pools, table, end, t };
-        self.run_passes(w, &plan, &passes, Self::run_in)?;
-        Ok(QsaPromptAttentionCompletion { owner: self, _stage: stage, _snapshot: snapshot, t })
+        stage.validate(self.context)
+    }
+    /// The device address of the attention output bank.
+    fn output_address(&self) -> Result<u64> {
+        Ok(self.output.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?.qwen_address())
     }
     /// The 1..=capacity query rows and the Q/IDs/steps owners: exact sizes, no alias with the stage, the workspace,
     /// this attention's own buffers or each other. Returns the three device addresses.
@@ -48,18 +64,23 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         for b in [q, ids, steps] {
             reject_stage(b)?;
             w.reject_alias(b.handle.ok_or(Error::ContextPoisoned)?, b.bytes)?;
-            for own in self.output.iter().chain(self.status.iter()) {
-                if own.handle.ok_or(Error::ContextPoisoned)?.overlaps(
-                    own.bytes,
-                    b.handle.ok_or(Error::ContextPoisoned)?,
-                    b.bytes,
-                ) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
+            self.reject_own_alias(b)?;
         }
         reject_mutual_alias([q, ids, steps])?;
         Ok([qh, ih, sh])
+    }
+    /// `b` overlaps neither this attention's output nor its status buffer.
+    fn reject_own_alias(&self, b: &DeviceBuffer<'_>) -> Result<()> {
+        for own in self.output.iter().chain(self.status.iter()) {
+            if own.handle.ok_or(Error::ContextPoisoned)?.overlaps(
+                own.bytes,
+                b.handle.ok_or(Error::ContextPoisoned)?,
+                b.bytes,
+            ) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        Ok(())
     }
     /// The query, IDs, steps and attention spans of the arena do not overlap the stage, the workspace or this
     /// attention's own buffers.

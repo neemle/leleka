@@ -14,6 +14,24 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         prior: &OriginalQsaMappedPrefix,
         inputs: &crate::qsa_prompt_index::OriginalQsaResidentSelection<'_, '_, '_, '_, '_, 'ctx>,
     ) -> Result<OriginalQsaMappedAppend> {
+        let (plan, table) = self.arena_plan(workspace, stage, prior, inputs)?;
+        let timed = crate::command_profile::enabled();
+        let started = std::time::Instant::now();
+        self.run_append(workspace, stage, &plan)?;
+        if timed {
+            crate::command_profile::add("qsa-kv", 2, "append kernels (quantize, write, scales)", started.elapsed());
+        }
+        Ok(self.finish_append(&plan, table, Some(plan.sp)))
+    }
+    /// Admits the append, resets the resolver, copies the host prefix into the stage and returns the append plan and
+    /// the stage table.
+    fn arena_plan(
+        &mut self,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        stage: &mut OriginalQsaResidentTransport<'ctx>,
+        prior: &OriginalQsaMappedPrefix,
+        inputs: &crate::qsa_prompt_index::OriginalQsaResidentSelection<'_, '_, '_, '_, '_, 'ctx>,
+    ) -> Result<(AppendPlan, u64)> {
         let t = inputs.rows();
         let end = self.admit_append(workspace, stage, prior, (inputs.first_position(), t))?;
         let (kh, vh) = inputs.kv_spans(self.owner.context)?;
@@ -21,20 +39,24 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         let table = self.check_prior_and_table(stage, prior)?;
         let sa = Self::zero_stage_status(stage, self.owner.context)?;
         let rp = self.owner.pools.addresses()?;
+        let (sp, hp) = self.stage_arena(workspace, stage, inputs, prior.end)?;
+        let kv = [kh.qwen_address(), vh.qwen_address()];
+        Ok((AppendPlan { kv, sa, rp, sp, hp, prior_end: prior.end, end, t }, table))
+    }
+    /// The stage span addresses and the host addresses, after the resolver reset and the host-to-stage prefix copy.
+    fn stage_arena(
+        &mut self,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        stage: &mut OriginalQsaResidentTransport<'ctx>,
+        inputs: &crate::qsa_prompt_index::OriginalQsaResidentSelection<'_, '_, '_, '_, '_, 'ctx>,
+        prior_end: usize,
+    ) -> Result<([u64; 4], [u64; 4])> {
         let sp = inputs.kv_stage_spans(self.owner.context)?.map(|h| h.qwen_address());
         self.reset_resolver_once(workspace)?;
         let hp = self.owner.host_addresses()?;
         let stage_spans = inputs.kv_stage_spans(self.owner.context)?;
-        self.stage_prefix_from_host(workspace, stage, (hp, stage_spans), prior.end)?;
-        let timed = crate::command_profile::enabled();
-        let started = std::time::Instant::now();
-        let kv = [kh.qwen_address(), vh.qwen_address()];
-        let plan = AppendPlan { kv, sa, rp, sp, hp, prior_end: prior.end, end, t };
-        self.run_append(workspace, stage, &plan)?;
-        if timed {
-            crate::command_profile::add("qsa-kv", 2, "append kernels (quantize, write, scales)", started.elapsed());
-        }
-        Ok(self.finish_append(&plan, table, Some(sp)))
+        self.stage_prefix_from_host(workspace, stage, (hp, stage_spans), prior_end)?;
+        Ok((sp, hp))
     }
     /// Original kv_stage_from_host: shared arena stage belongs to another layer/chunk until the authoritative real
     /// mapped prefix is copied.
@@ -69,7 +91,8 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         // page table / slot stamps) by an owner call first, exactly like the prompt paths do lazily.
         if !self.resolver_ready {
             return Err(Error::InvalidDriverValue(
-                "Original verifier producer unavailable: qsa_resolve: the streamed KV resolver was not initialised (reset) before the window capture",
+                "Original verifier producer unavailable: qsa_resolve: the streamed KV resolver was not initialised \
+                 (reset) before the window capture",
             ));
         }
         let table = self.owner.pools.table()?;
@@ -117,6 +140,16 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         let steps = checked(self.owner.context, steps, t * 16)?;
         let host = self.owner.host_addresses()?;
         let (resident, table) = (self.owner.pools.addresses()?, self.owner.pools.table()?);
+        self.resolve_streamed(w, (ids, steps, t), (host, resident, table))?;
+        Ok((resident, table, prefix.end))
+    }
+    /// Resets the resolver the first time, then resolves `(ids, steps, t)`; a poisoned context marks the journal failed.
+    fn resolve_streamed(
+        &mut self,
+        w: &mut NativeBatchWorkspace<'ctx>,
+        (ids, steps, t): (u64, u64, usize),
+        (host, resident, table): ([u64; 4], [u64; 4], u64),
+    ) -> Result<()> {
         if !self.resolver_ready {
             self.owner.resolver.as_mut().ok_or(Error::ContextPoisoned)?.reset(w, table)?;
             self.resolver_ready = true;
@@ -126,8 +159,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         if result.is_err() && self.owner.context.is_poisoned() {
             self.failed = true;
         }
-        result?;
-        Ok((resident, table, prefix.end))
+        result
     }
     pub(crate) fn reject_alias(&self, b: &DeviceBuffer<'_>) -> Result<()> {
         self.owner.reject_alias(b)

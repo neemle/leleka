@@ -56,21 +56,26 @@ pub fn f32_to_f16(x: f32) -> u16 {
         return sign | 0x7c00;
     }
     if e <= 0 {
-        if e < -10 {
-            return sign;
-        }
-        let m = mant | 0x0080_0000;
-        let shift = (14 - e) as u32;
-        let half = m >> shift;
-        let rem = m & ((1 << shift) - 1);
-        let halfway = 1 << (shift - 1);
-        let rounded = if rem > halfway || (rem == halfway && (half & 1) == 1) { half + 1 } else { half };
-        return sign | rounded as u16;
+        return sign | f16_subnormal(e, mant);
     }
     let half = ((e as u32) << 10) | (mant >> 13);
     let rem = mant & 0x1fff;
-    let rounded = if rem > 0x1000 || (rem == 0x1000 && (half & 1) == 1) { half + 1 } else { half };
-    sign | rounded as u16
+    sign | round_half_even(half, rem, 0x1000) as u16
+}
+/// The binary16 bits below the sign of a value under the normal range (`e` is the rebiased exponent, `e <= 0`).
+fn f16_subnormal(e: i32, mant: u32) -> u16 {
+    if e < -10 {
+        return 0;
+    }
+    let m = mant | 0x0080_0000;
+    let shift = (14 - e) as u32;
+    let half = m >> shift;
+    let rem = m & ((1 << shift) - 1);
+    round_half_even(half, rem, 1 << (shift - 1)) as u16
+}
+/// `half` rounded up when the dropped bits `rem` pass `halfway`, or sit on it with an odd `half`.
+fn round_half_even(half: u32, rem: u32, halfway: u32) -> u32 {
+    if rem > halfway || (rem == halfway && (half & 1) == 1) { half + 1 } else { half }
 }
 pub fn f16_to_f32(h: u16) -> f32 {
     let sign = u32::from(h & 0x8000) << 16;

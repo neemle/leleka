@@ -172,18 +172,29 @@ impl<'ctx> QsaPromptKv<'ctx> {
         steps: &DeviceBuffer<'_>,
         t: usize,
     ) -> Result<([u64; 4], u64, usize)> {
-        self.validate_snapshot(s)?;
-        if !(1..=3).contains(&t) {
-            return Err(Error::InvalidQwenShape);
-        }
-        let ids = checked(self.context, ids, t * 2051 * 4)?;
-        let steps = checked(self.context, steps, t * 16)?;
+        let (ids, steps) = self.admit_selection(s, (ids, steps), t)?;
         self.restore(w, s)?;
         let host = self.host_addresses()?;
         let resident = self.pools.addresses()?;
         let table = self.pools.table()?;
         self.resolver.as_mut().ok_or(Error::ContextPoisoned)?.resolve(w, table, ids, steps, t, host, resident)?;
         Ok((resident, table, s.0.end))
+    }
+    /// `s` belongs to this owner and the 1..=3 query rows' IDs and steps have their exact sizes; returns their
+    /// device addresses.
+    fn admit_selection(
+        &self,
+        s: &QsaKvSnapshot,
+        (ids, steps): (&DeviceBuffer<'_>, &DeviceBuffer<'_>),
+        t: usize,
+    ) -> Result<(u64, u64)> {
+        self.validate_snapshot(s)?;
+        if !(1..=3).contains(&t) {
+            return Err(Error::InvalidQwenShape);
+        }
+        let ids = checked(self.context, ids, t * 2051 * 4)?;
+        let steps = checked(self.context, steps, t * 16)?;
+        Ok((ids, steps))
     }
     pub(crate) fn reject_alias(&self, b: &DeviceBuffer<'_>) -> Result<()> {
         for own in self.pools.buffers.iter().flatten().chain(self.pools.table.iter()) {

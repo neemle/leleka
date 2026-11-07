@@ -91,6 +91,14 @@ impl<'ctx> QsaNativeGate<'ctx> {
             gate.handle.ok_or(Error::ContextPoisoned)?,
             output.handle.ok_or(Error::ContextPoisoned)?,
         ];
+        Self::reject_operand_aliases(workspace, &handles)?;
+        Ok(handles)
+    }
+    /// No operand overlaps the workspace or an earlier operand.
+    fn reject_operand_aliases(
+        workspace: &NativeBatchWorkspace<'ctx>,
+        handles: &[crate::ffi::BufferHandle; 3],
+    ) -> Result<()> {
         for (i, h) in handles.iter().enumerate() {
             workspace.reject_alias(*h, BYTES)?;
             for other in &handles[..i] {
@@ -99,7 +107,7 @@ impl<'ctx> QsaNativeGate<'ctx> {
                 }
             }
         }
-        Ok(handles)
+        Ok(())
     }
     /// Keeps the arguments alive when the stream or context state is unknown and marks the owners failed on any error.
     fn settle_launch(

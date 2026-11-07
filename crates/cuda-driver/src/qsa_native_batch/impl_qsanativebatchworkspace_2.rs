@@ -48,17 +48,8 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
         io: &ProjectIo,
         ((t, n, k), weight, kind, out_gate): ((usize, usize, usize), ffi::BufferHandle, Option<QsaNativeKind>, bool),
     ) -> Result<()> {
-        let context = self.context;
-        context.driver.api.copy_from(io.status, &args.zero)?;
-        // Pageable legacy H2D/reset must complete before nonblocking vendor stream.
-        context.driver.api.synchronize()?;
-        let module = self.module.as_ref().ok_or(Error::ContextPoisoned)?;
-        let pack = if out_gate { &mut args.gate } else { &mut args.pack };
-        module.launch(if out_gate { 1 } else { 0 }, (t * k).div_ceil(256) as u32, 256, blas.stream(), pack)?;
-        module.launch(2, (t * k).div_ceil(256) as u32, 256, blas.stream(), &mut args.input_scan)?;
-        if kind.is_none() && self.packing == QsaNativePacking::HighAndLow {
-            module.launch(2, (t * k).div_ceil(256) as u32, 256, blas.stream(), &mut args.low_scan)?;
-        }
+        self.reset_status(args, io)?;
+        let module = self.launch_pack_and_scans(blas, args, ((t, k), kind, out_gate))?;
         let [alpha, beta0, beta1] = self.scalars.as_ref();
         if let Some(kind) = kind {
             self.launch_quantized(module, blas, args, ((n, k), kind))?;
@@ -69,6 +60,30 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
             blas.gemm_bf16(io.low, weight, io.y, t as i32, n as i32, k as i32, alpha, beta1)?;
         }
         Ok(())
+    }
+    /// Zeroes the device status words and drains the pageable legacy copy.
+    fn reset_status(&self, args: &ProjectArgs, io: &ProjectIo) -> Result<()> {
+        let context = self.context;
+        context.driver.api.copy_from(io.status, &args.zero)?;
+        // Pageable legacy H2D/reset must complete before nonblocking vendor stream.
+        context.driver.api.synchronize()?;
+        Ok(())
+    }
+    /// The (gate) pack kernel and the finiteness scans of the packed inputs; returns the pack module.
+    fn launch_pack_and_scans(
+        &self,
+        blas: &crate::ple_batch_ffi::Blas,
+        args: &mut ProjectArgs,
+        ((t, k), kind, out_gate): ((usize, usize), Option<QsaNativeKind>, bool),
+    ) -> Result<&KernelModule> {
+        let module = self.module.as_ref().ok_or(Error::ContextPoisoned)?;
+        let pack = if out_gate { &mut args.gate } else { &mut args.pack };
+        module.launch(if out_gate { 1 } else { 0 }, (t * k).div_ceil(256) as u32, 256, blas.stream(), pack)?;
+        module.launch(2, (t * k).div_ceil(256) as u32, 256, blas.stream(), &mut args.input_scan)?;
+        if kind.is_none() && self.packing == QsaNativePacking::HighAndLow {
+            module.launch(2, (t * k).div_ceil(256) as u32, 256, blas.stream(), &mut args.low_scan)?;
+        }
+        Ok(module)
     }
     /// Dequantizes the weight to F16 scratch and scans it for non-finite values.
     fn launch_quantized(
@@ -142,6 +157,16 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
         if mixed.len() != t * 2560 {
             return Err(Error::InvalidQwenShape);
         }
+        let handles = self.input_handles(&weights, kinds)?;
+        self.upload(1, mixed)?;
+        self.project_all(t, handles, kinds, ws)
+    }
+    /// The five weight spans of the K, V, Q, index-K and index-Q projections, after the kind check.
+    fn input_handles(
+        &self,
+        weights: &[&DeviceBuffer<'_>; 5],
+        kinds: [QsaNativeKind; 3],
+    ) -> Result<[ffi::BufferHandle; 5]> {
         if !matches!(kinds[0], QsaNativeKind::Q6K | QsaNativeKind::Iq4Xs)
             || !matches!(kinds[1], QsaNativeKind::Q5K | QsaNativeKind::Q6K)
         {
@@ -152,7 +177,16 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
         for i in 0..5 {
             handles[i] = self.weight(weights[i], widths[i], 2560, if i < 3 { Some(kinds[i]) } else { None })?;
         }
-        self.upload(1, mixed)?;
+        Ok(handles)
+    }
+    /// The five projections of the uploaded mixed activations.
+    fn project_all(
+        &mut self,
+        t: usize,
+        handles: [ffi::BufferHandle; 5],
+        kinds: [QsaNativeKind; 3],
+        ws: &mut NativeBatchWorkspace<'ctx>,
+    ) -> Result<QsaNativeProjections> {
         let k = self.project(t, 512, 2560, handles[0], Some(kinds[0]), false, ws)?;
         let v = self.project(t, 512, 2560, handles[1], Some(kinds[1]), false, ws)?;
         let q = self.project(t, 12288, 2560, handles[2], Some(kinds[2]), false, ws)?;
