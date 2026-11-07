@@ -128,13 +128,13 @@ pub use fnv1a64_fn::shared_mapping_note;
 pub use fnv1a64_fn::sliced_note;
 #[allow(unused_imports)]
 pub use fnv1a64_fn::uniform_bounds;
-mod load_experts_fn;
+mod expert_parallel_load;
 #[cfg(unix)]
 #[allow(unused_imports)]
-pub use load_experts_fn::load_experts;
+pub use expert_parallel_load::load_experts;
 #[cfg(unix)]
 #[allow(unused_imports)]
-pub use load_experts_fn::load_experts_ranges;
+pub use expert_parallel_load::load_experts_ranges;
 #[cfg(unix)]
 #[allow(unused_imports)]
-use load_experts_fn::read_up_to;
+use expert_parallel_load::read_up_to;

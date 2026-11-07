@@ -71,7 +71,7 @@ use hash_fn::pat;
 use hash_fn::pattern;
 mod impl_sessiondevice_for_simdevice;
 #[allow(unused_imports)]
-use impl_sessiondevice_for_simdevice::Req;
+use impl_sessiondevice_for_simdevice::ReplayedRequest;
 #[allow(unused_imports)]
 use impl_sessiondevice_for_simdevice::chat;
 #[allow(unused_imports)]

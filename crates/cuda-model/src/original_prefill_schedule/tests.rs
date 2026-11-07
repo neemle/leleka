@@ -62,7 +62,7 @@ fn plan_golden_scenario(sc: &Value, name: &str) -> Planner {
     let mut planner = Planner::new();
     for chunk in 0..u(&p["chunks"]) {
         planner
-            .plan_chunk(chunk, WalkCtx { cfg: &cfg, src: &view }, lb..le, &orders)
+            .plan_chunk(chunk, ChunkStreaming { cfg: &cfg, src: &view }, lb..le, &orders)
             .unwrap_or_else(|e| panic!("{name}: {e:?}"));
     }
     planner
@@ -221,7 +221,7 @@ fn safe_trace() -> Vec<SchedOp> {
     let cfg = StreamConfig { ring: 16, stager_ring: 16, rows: 2048, stream_all_min: 1024 };
     let orders = vec![(0..40).collect::<Vec<_>>(), (0..40).collect::<Vec<_>>()];
     let mut planner = Planner::new();
-    planner.plan_chunk(0, WalkCtx { cfg: &cfg, src: &view }, 0..2, &orders).unwrap();
+    planner.plan_chunk(0, ChunkStreaming { cfg: &cfg, src: &view }, 0..2, &orders).unwrap();
     planner.ops.clone()
 }
 
@@ -280,7 +280,7 @@ fn staged_path_never_uses_more_than_eight_slots_and_keeps_the_lookahead() {
     let cfg = StreamConfig { ring: 384, stager_ring: 16, rows: 100, stream_all_min: 1024 };
     let order: Vec<usize> = (0..64).collect();
     let mut planner = Planner::new();
-    planner.plan_chunk(0, WalkCtx { cfg: &cfg, src: &view }, 0..3, &vec![order.clone(); 3]).unwrap();
+    planner.plan_chunk(0, ChunkStreaming { cfg: &cfg, src: &view }, 0..3, &vec![order.clone(); 3]).unwrap();
     assert!(planner.ops.iter().all(|o| match o {
         SchedOp::H2d { slot, .. } | SchedOp::RecordCopied(slot) | SchedOp::ComputeWaitCopied(slot) => *slot < STAGE,
         _ => true,
@@ -301,16 +301,16 @@ fn rejects_unsorted_or_out_of_range_routing() {
         SourceView { n_layers: 1, n_expert: 4, cache_present: false, resident: &none, pinned: &none, transient: &none };
     let cfg = StreamConfig { ring: 8, stager_ring: 16, rows: 10, stream_all_min: 1024 };
     assert_eq!(
-        Planner::new().plan_chunk(0, WalkCtx { cfg: &cfg, src: &view }, 0..1, &[vec![2, 1]]),
+        Planner::new().plan_chunk(0, ChunkStreaming { cfg: &cfg, src: &view }, 0..1, &[vec![2, 1]]),
         Err(PlanError::OrderNotAscending)
     );
     assert_eq!(
-        Planner::new().plan_chunk(0, WalkCtx { cfg: &cfg, src: &view }, 0..1, &[vec![0, 4]]),
+        Planner::new().plan_chunk(0, ChunkStreaming { cfg: &cfg, src: &view }, 0..1, &[vec![0, 4]]),
         Err(PlanError::RoutedIdOutOfRange)
     );
     let big = StreamConfig { ring: 513, ..cfg };
     assert_eq!(
-        Planner::new().plan_chunk(0, WalkCtx { cfg: &big, src: &view }, 0..1, &[vec![]]),
+        Planner::new().plan_chunk(0, ChunkStreaming { cfg: &big, src: &view }, 0..1, &[vec![]]),
         Err(PlanError::RingTooLarge)
     );
 }

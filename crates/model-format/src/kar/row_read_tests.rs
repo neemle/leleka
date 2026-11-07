@@ -84,6 +84,7 @@ fn check_probe_paths(
     assert!(same(&unprobed, reference), "case {case}: no probe");
 }
 
+/// The archive a test reads rows from.
 fn view<'a>(
     files: &'a [File],
     parts: &'a [VerifiedPart],
@@ -93,6 +94,7 @@ fn view<'a>(
     ArchiveView { files, parts, archive_bytes, identity }
 }
 
+/// The fan-out the tests use: up to 8 threads, 2 rows per thread.
 fn fan(warm_probe: bool) -> FanOut {
     FanOut { max_threads: 8, min_rows_per_thread: 2, warm_probe }
 }

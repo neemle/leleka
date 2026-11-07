@@ -178,7 +178,7 @@ pub struct StreamConfig {
 
 /// The stream configuration and the expert source one chunk is planned against.
 #[derive(Clone, Copy)]
-pub struct WalkCtx<'a> {
+pub struct ChunkStreaming<'a> {
     pub cfg: &'a StreamConfig,
     pub src: &'a SourceView<'a>,
 }

@@ -44,11 +44,11 @@ impl Planner {
     pub fn plan_chunk(
         &mut self,
         chunk_index: usize,
-        ctx: WalkCtx<'_>,
+        ctx: ChunkStreaming<'_>,
         layers: std::ops::Range<usize>,
         orders: &[Vec<usize>],
     ) -> Result<(), PlanError> {
-        let WalkCtx { cfg, src } = ctx;
+        let ChunkStreaming { cfg, src } = ctx;
         let (lb, le) = (layers.start, layers.end);
         check_config(cfg)?;
         self.push(SchedOp::Chunk(chunk_index));
@@ -74,11 +74,11 @@ impl Planner {
     fn plan_layer(
         &mut self,
         st: &mut IssueState<'_>,
-        ctx: WalkCtx<'_>,
+        ctx: ChunkStreaming<'_>,
         l: usize,
         order: &[usize],
     ) -> Result<(), PlanError> {
-        let WalkCtx { cfg, src } = ctx;
+        let ChunkStreaming { cfg, src } = ctx;
         let stream_all = is_stream_all(cfg);
         if order.windows(2).any(|w| w[0] >= w[1]) {
             return Err(PlanError::OrderNotAscending);
@@ -131,7 +131,7 @@ impl Planner {
     }
 
     /// The `!stream_all` layer: lookahead `STAGE - 1` staging through the 8 routed-only slots.
-    pub(super) fn staged_walk(&mut self, ctx: WalkCtx<'_>, l: usize, order: &[usize]) {
+    pub(super) fn staged_walk(&mut self, ctx: ChunkStreaming<'_>, l: usize, order: &[usize]) {
         let src = ctx.src;
         let n = order.len();
         let (job_of, jobs) = staging_jobs(src, l, order);
@@ -158,12 +158,12 @@ impl Planner {
     /// job); returns the slot.
     fn stage_copy(
         &mut self,
-        ctx: WalkCtx<'_>,
+        ctx: ChunkStreaming<'_>,
         (l, e): (usize, usize),
         stage_next: &mut usize,
         job: Option<usize>,
     ) -> usize {
-        let WalkCtx { cfg, src } = ctx;
+        let ChunkStreaming { cfg, src } = ctx;
         let slot = *stage_next;
         *stage_next = (*stage_next + 1) % STAGE;
         if (src.pinned)(l, e) {

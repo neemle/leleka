@@ -61,13 +61,13 @@ use impl_layout::transfer_err;
 use impl_layout::valid;
 #[allow(unused_imports)]
 use impl_layout::valid_extent;
-mod kv_save_fn;
+mod kv_image_save_restore;
 #[allow(unused_imports)]
-pub use kv_save_fn::kv_restore;
+pub use kv_image_save_restore::kv_restore;
 #[allow(unused_imports)]
-pub use kv_save_fn::kv_save;
+pub use kv_image_save_restore::kv_save;
 #[allow(unused_imports)]
-pub use kv_save_fn::kv_validate;
-mod kv_verify_fn;
+pub use kv_image_save_restore::kv_validate;
+mod kv_image_readback;
 #[allow(unused_imports)]
-pub use kv_verify_fn::kv_verify;
+pub use kv_image_readback::kv_verify;

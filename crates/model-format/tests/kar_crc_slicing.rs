@@ -115,6 +115,7 @@ struct IntegrityStream<'a> {
 }
 
 impl<'a> IntegrityStream<'a> {
+    /// The sections, byte count and pinned digest to verify.
     fn new(sections: &'a [Section], expected_bytes: u64, pin: &'a [u8; 32]) -> Self {
         Self { sections, expected_bytes, pin }
     }
@@ -128,6 +129,7 @@ struct ReaderPlan {
 }
 
 impl ReaderPlan {
+    /// A reader that hands out `chunk` bytes per read and fails at `fail_at` when set.
     fn new(chunk: usize, fail_at: Option<usize>) -> Self {
         Self { chunk, fail_at }
     }

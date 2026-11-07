@@ -130,6 +130,7 @@ struct Nesting {
 }
 
 impl Nesting {
+    /// The nested shape: group size, planes stored and the dial range.
     fn new(group: u32, stored: u8, min: u8, max: u8) -> Self {
         Self { group, stored, min, max }
     }
