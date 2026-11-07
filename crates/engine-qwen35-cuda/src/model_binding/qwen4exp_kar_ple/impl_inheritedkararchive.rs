@@ -192,13 +192,26 @@ pub(super) fn reopen_read_only_archive(source: &File, expected_bytes: u64) -> In
 
 #[cfg(target_os = "linux")]
 pub(super) fn verify_open_provenance(file: &File, expected_digest: [u8; 32]) -> InputResult<()> {
-    use sha2::{Digest, Sha256};
-    use std::os::unix::fs::FileExt;
+    use sha2::Digest;
     let meta = file.metadata().map_err(private_copy::provenance_error)?;
     let length = meta.len();
     if !meta.is_file() || length == 0 || length > 1024 * 1024 {
         return Err(InputBindingError::Range);
     }
+    let digest = hash_file(file, length)?;
+    if file.metadata().map_err(private_copy::provenance_error)?.len() != length
+        || digest.finalize().as_slice() != expected_digest
+    {
+        return Err(InputBindingError::Metadata);
+    }
+    Ok(())
+}
+
+/// SHA-256 state over the first `length` bytes of the file, read in 64 KiB blocks.
+#[cfg(target_os = "linux")]
+fn hash_file(file: &File, length: u64) -> InputResult<sha2::Sha256> {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::FileExt;
     let mut digest = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
     let mut offset = 0u64;
@@ -209,10 +222,5 @@ pub(super) fn verify_open_provenance(file: &File, expected_digest: [u8; 32]) -> 
         digest.update(&buffer[..count]);
         offset += count as u64;
     }
-    if file.metadata().map_err(private_copy::provenance_error)?.len() != length
-        || digest.finalize().as_slice() != expected_digest
-    {
-        return Err(InputBindingError::Metadata);
-    }
-    Ok(())
+    Ok(digest)
 }

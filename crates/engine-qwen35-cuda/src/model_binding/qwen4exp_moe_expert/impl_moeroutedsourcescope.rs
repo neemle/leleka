@@ -13,6 +13,23 @@ impl<'group> MoeRoutedSourceScope<'_, 'group> {
     /// `with_moe_routed_source` scope applies, without a new source observation. Every descriptor,
     /// span and admission request afterwards is validated as in a per-expert scope.
     pub(crate) fn retarget(&mut self, members: &'group [(&'group MoeExpertWeights, usize)]) -> InputResult<()> {
+        let (first, first_slot, expert) = self.check_first_member(members)?;
+        self.check_members(members, expert)?;
+        let source = self.source.as_mut().ok_or(E::Read)?;
+        // Preserve the first Gate geometry check of a fresh scope.
+        let tensor = source.tensor(routed_source_role(MoeMatrixRole::Gate)).map_err(|_| E::Geometry)?;
+        routed_source_descriptor(&self.binding.identity(), first, first_slot, MoeMatrixRole::Gate, tensor)?;
+        source.retarget(expert).map_err(|_| E::Range)?;
+        self.members = members;
+        self.expert = expert;
+        Ok(())
+    }
+
+    /// The first member, its slot and the expert it selects; the count and layer limits of a scope apply.
+    fn check_first_member(
+        &self,
+        members: &'group [(&'group MoeExpertWeights, usize)],
+    ) -> InputResult<(&'group MoeExpertWeights, usize, u32)> {
         let (first, first_slot) = *members.first().ok_or(E::Range)?;
         if members.len() > 64 || !first.matches(&self.binding.identity(), self.layer) {
             return Err(E::Metadata);
@@ -21,6 +38,11 @@ impl<'group> MoeRoutedSourceScope<'_, 'group> {
         if expert >= EXPERTS as u32 {
             return Err(E::Range);
         }
+        Ok((first, first_slot, expert))
+    }
+
+    /// Every member belongs to this layer and selects `expert` in its slot.
+    fn check_members(&self, members: &[(&MoeExpertWeights, usize)], expert: u32) -> InputResult<()> {
         for (weights, slot) in members {
             if !weights.matches(&self.binding.identity(), self.layer) {
                 return Err(E::Metadata);
@@ -29,13 +51,6 @@ impl<'group> MoeRoutedSourceScope<'_, 'group> {
                 return Err(E::Metadata);
             }
         }
-        let source = self.source.as_mut().ok_or(E::Read)?;
-        // Preserve the first Gate geometry check of a fresh scope.
-        let tensor = source.tensor(routed_source_role(MoeMatrixRole::Gate)).map_err(|_| E::Geometry)?;
-        routed_source_descriptor(&self.binding.identity(), first, first_slot, MoeMatrixRole::Gate, tensor)?;
-        source.retarget(expert).map_err(|_| E::Range)?;
-        self.members = members;
-        self.expert = expert;
         Ok(())
     }
 }
@@ -100,16 +115,7 @@ impl ModelBinding {
         if self.moe_shared_preload_descriptors(key.layer)?[usize::from(key.role)] != key {
             return Err(E::Geometry);
         }
-        let role = TensorRole::Layer {
-            layer: u8::try_from(key.layer).map_err(|_| E::Range)?,
-            role: match key.role {
-                0 => LayerRole::FfnGateShared,
-                1 => LayerRole::FfnUpShared,
-                2 => LayerRole::FfnDownShared,
-                3 => LayerRole::FfnGateInpShared,
-                _ => return Err(E::Range),
-            },
-        };
+        let role = shared_tensor_role(&key)?;
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(key.bytes).map_err(|_| E::Allocation)?;
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
@@ -117,6 +123,21 @@ impl ModelBinding {
         validate_shared_bytes(&key, &bytes)?;
         Ok(bytes.into_boxed_slice())
     }
+}
+
+/// The bound tensor a shared preload descriptor names.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn shared_tensor_role(key: &MoeWeightDescriptor) -> InputResult<TensorRole> {
+    Ok(TensorRole::Layer {
+        layer: u8::try_from(key.layer).map_err(|_| E::Range)?,
+        role: match key.role {
+            0 => LayerRole::FfnGateShared,
+            1 => LayerRole::FfnUpShared,
+            2 => LayerRole::FfnDownShared,
+            3 => LayerRole::FfnGateInpShared,
+            _ => return Err(E::Range),
+        },
+    })
 }
 
 /// The extent of one shared preload tensor: (columns, rows, bytes). Index 3 is the gate scalar.

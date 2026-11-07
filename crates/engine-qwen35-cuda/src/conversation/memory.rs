@@ -12,7 +12,8 @@ pub use leleka_engine_core::memory::{mem_available, memory_admit};
 /// Available host physical memory right now; `None` when unknown (any
 /// non-Linux target, unreadable or malformed `/proc/meminfo`).
 pub fn available_memory() -> Option<u64> {
-    // with the memory governor installed: MemAvailable limited by the cgroup headroom, the same number every guard decides on
+    // with the memory governor installed: MemAvailable limited by the cgroup headroom, the same number every guard
+    // decides on
     if let Some(governor) = leleka_memory::Governor::global() {
         return governor.available_now();
     }

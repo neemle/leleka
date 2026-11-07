@@ -11,25 +11,32 @@ pub(crate) use leleka_model_format::kar_levels::{
 };
 
 use leleka_cuda_driver::kar_decode_levels::{DecodeGeometry, MultiplyGeometry};
-use leleka_model_format::kar_kernel_model::WindowPlan;
+use leleka_model_format::kar_kernel_model::{DecodeParams, WindowPlan};
 
 /// The driver-side geometry for a planned window, or `None` if the driver's
 /// own derivation disagrees with the planner (planner/driver drift).
 pub(crate) fn driver_geometry(plan: &WindowPlan) -> Option<DecodeGeometry> {
     let g = DecodeGeometry::for_window(u32::from(plan.level), plan.group, plan.start, u64::from(plan.count)).ok()?;
     let p = &plan.params;
-    let same = g.level == p.level
+    let same = same_header(&g, p) && same_layout(&g, p);
+    (same && g.validate().is_ok()).then_some(g)
+}
+
+fn same_header(g: &DecodeGeometry, p: &DecodeParams) -> bool {
+    g.level == p.level
         && g.group == p.group
         && g.count == p.count
         && g.head32 == p.head32
         && g.head_group == p.head_group
-        && g.scales_offset == p.scales_offset
+}
+
+fn same_layout(g: &DecodeGeometry, p: &DecodeParams) -> bool {
+    g.scales_offset == p.scales_offset
         && g.planes_offset == p.planes_offset
         && g.plane_stride_words == p.plane_stride_words
         && g.window_words == p.window_words
         && g.window_groups == p.window_groups
-        && g.packet_bytes == p.packet_bytes;
-    (same && g.validate().is_ok()).then_some(g)
+        && g.packet_bytes == p.packet_bytes
 }
 
 pub(crate) fn driver_shape(rows: &GpuRows) -> MultiplyGeometry {

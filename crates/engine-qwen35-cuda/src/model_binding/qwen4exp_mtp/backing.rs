@@ -131,19 +131,34 @@ fn freeze(source: &mut File, owner_root: &Path, bytes: u64) -> InputResult<File>
     let mut own = OwnedCopy::create(&root, uid)?;
     let mut writer = own.writer(uid)?;
     copy_exact(source, &mut writer, bytes)?;
+    seal_copy(&writer)?;
+    let reader = regular(&own.path, bytes)?;
+    check_sealed_reader(&reader, &own)?;
+    drop(writer);
+    own.detach()?;
+    check_detached(&reader)?;
+    Ok(reader)
+}
+/// The copy reaches the disk and becomes read-only for its owner.
+fn seal_copy(writer: &File) -> InputResult<()> {
     writer.sync_all().map_err(|_| InputBindingError::Read)?;
     writer.set_permissions(Permissions::from_mode(0o400)).map_err(|_| InputBindingError::Read)?;
-    let reader = regular(&own.path, bytes)?;
+    Ok(())
+}
+/// The reopened copy is the inode this owner created: read-only and linked exactly once.
+fn check_sealed_reader(reader: &File, own: &OwnedCopy) -> InputResult<()> {
     let m = reader.metadata().map_err(|_| InputBindingError::Read)?;
     if Some(inode(&m)) != own.file_inode || m.mode() & 0o7777 != 0o400 || m.nlink() != 1 {
         return Err(InputBindingError::Metadata);
     }
-    drop(writer);
-    own.detach()?;
+    Ok(())
+}
+/// No name refers to the copy any more.
+fn check_detached(reader: &File) -> InputResult<()> {
     if reader.metadata().map_err(|_| InputBindingError::Read)?.nlink() != 0 {
         return Err(InputBindingError::Metadata);
     }
-    Ok(reader)
+    Ok(())
 }
 pub(super) fn freeze_file(source: &Path, owner_root: &Path, pin: (&str, u64, &str)) -> InputResult<File> {
     let directory = fs::symlink_metadata(source).map_err(|_| InputBindingError::Read)?;

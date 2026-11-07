@@ -31,8 +31,9 @@ pub(super) fn prepare_prompt(
     context: u32,
 ) -> Result<Vec<u32>, BackendError> {
     validate_request(request)?;
-    // The prompt may carry marks (`LiteralMarks`) for control-token text that was inside a message: that text is encoded as
-    // ordinary text, the template's own literals as special tokens. A prompt without marks encodes as before.
+    // The prompt may carry marks (`LiteralMarks`) for control-token text that was inside a message: that text is
+    // encoded as ordinary text, the template's own literals as special tokens. A prompt without marks encodes as
+    // before.
     let tokens = tokenizer.encode_marked(&request.prompt).map_err(|_| invalid("prompt tokenization failed"))?;
     if tokens.is_empty()
         || tokens.len().checked_add(request.max_output_tokens as usize).is_none_or(|total| total > context as usize)

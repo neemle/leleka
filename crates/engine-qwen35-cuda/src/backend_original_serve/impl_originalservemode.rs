@@ -113,7 +113,8 @@ impl OriginalServeOptions {
 pub(super) fn ineligible(facts: &ConfigFacts) -> Option<&'static str> {
     if facts.kar_expert {
         return Some(
-            "a KAR expert source is configured: the Original executors read the pinned model's own mapped routed experts, not a KAR level decode",
+            "a KAR expert source is configured: the Original executors read the pinned model's own mapped routed \
+             experts, not a KAR level decode",
         );
     }
     if facts.experimental {

@@ -98,16 +98,24 @@ fn index(role: GdnMatrixRole) -> usize {
     }
 }
 fn kind(kind: u32, bf16_only: bool) -> InputResult<GdnMatrixKind> {
-    Ok(match kind {
-        0 | 30 => GdnMatrixKind::Bf16,
-        8 if !bf16_only => GdnMatrixKind::Q8_0,
-        12 if !bf16_only => GdnMatrixKind::Q4K,
-        13 if !bf16_only => GdnMatrixKind::Q5K,
-        14 if !bf16_only => GdnMatrixKind::Q6K,
-        20 if !bf16_only => GdnMatrixKind::Iq4Nl,
-        23 if !bf16_only => GdnMatrixKind::Iq4Xs,
-        _ => return Err(E::UnsupportedKind),
-    })
+    if matches!(kind, 0 | 30) {
+        return Ok(GdnMatrixKind::Bf16);
+    }
+    if bf16_only {
+        return Err(E::UnsupportedKind);
+    }
+    quantised_kind(kind).ok_or(E::UnsupportedKind)
+}
+fn quantised_kind(kind: u32) -> Option<GdnMatrixKind> {
+    match kind {
+        8 => Some(GdnMatrixKind::Q8_0),
+        12 => Some(GdnMatrixKind::Q4K),
+        13 => Some(GdnMatrixKind::Q5K),
+        14 => Some(GdnMatrixKind::Q6K),
+        20 => Some(GdnMatrixKind::Iq4Nl),
+        23 => Some(GdnMatrixKind::Iq4Xs),
+        _ => None,
+    }
 }
 fn descriptor(
     kind_value: u32,
@@ -241,10 +249,7 @@ impl ModelBinding {
         let layer8 = u8::try_from(layer).map_err(|_| E::Range)?;
         let matrices = gdn_matrices(&mut artifact, layer8)?;
         admit_small_weights(&mut artifact, layer8)?;
-        let conv = read_f32(&mut artifact, gdn_role(layer8, LayerRole::SsmConv1d), 4, 10240)?;
-        let a = read_f32(&mut artifact, gdn_role(layer8, LayerRole::SsmA), 48, 1)?;
-        let dt = read_f32(&mut artifact, gdn_role(layer8, LayerRole::SsmDtBias), 48, 1)?;
-        let norm = read_f32(&mut artifact, gdn_role(layer8, LayerRole::SsmNorm), 128, 1)?;
+        let (conv, a, dt, norm) = read_small_weights(&mut artifact, layer8)?;
         Ok(GdnWeights { binding: self.identity(), layer, matrices, conv, a, dt, norm, epsilon })
     }
     pub(crate) fn gdn_matrix_block(
@@ -263,13 +268,7 @@ impl ModelBinding {
         }
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         let bf16_only = matches!(role, GdnMatrixRole::Alpha | GdnMatrixRole::Beta);
-        admit_block_tensor(&mut artifact, &m, bf16_only)?;
-        let row_size = super::decode::row_bytes(m.kind, m.columns)?;
-        let output_row = if m.kind == 0 { m.columns.checked_mul(2).ok_or(E::Geometry)? } else { row_size };
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(output_row.checked_mul(count).ok_or(E::Geometry)?).map_err(|_| E::Allocation)?;
-        let packed = read_packed_rows(&mut artifact, &m, (first, count), row_size)?;
-        append_gdn_rows(&mut bytes, &packed, &m, row_size)?;
+        let bytes = read_block_bytes(&mut artifact, &m, bf16_only, (first, count))?;
         Ok(GdnWeightBlock {
             kind: kind(m.kind, false)?,
             columns: m.columns,
@@ -277,6 +276,33 @@ impl ModelBinding {
             bytes: bytes.into_boxed_slice(),
         })
     }
+}
+/// The device bytes of the rows `[first, first + count)` of an admitted matrix.
+fn read_block_bytes(
+    artifact: &mut Qwen4ExpArtifact,
+    m: &Matrix,
+    bf16_only: bool,
+    (first, count): (usize, usize),
+) -> InputResult<Vec<u8>> {
+    admit_block_tensor(artifact, m, bf16_only)?;
+    let row_size = super::decode::row_bytes(m.kind, m.columns)?;
+    let output_row = if m.kind == 0 { m.columns.checked_mul(2).ok_or(E::Geometry)? } else { row_size };
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(output_row.checked_mul(count).ok_or(E::Geometry)?).map_err(|_| E::Allocation)?;
+    let packed = read_packed_rows(artifact, m, (first, count), row_size)?;
+    append_gdn_rows(&mut bytes, &packed, m, row_size)?;
+    Ok(bytes)
+}
+/// The conv, A, dt-bias and norm vectors of a GDN layer, read in this order.
+fn read_small_weights(
+    artifact: &mut Qwen4ExpArtifact,
+    layer: u8,
+) -> InputResult<(Box<[f32]>, Box<[f32]>, Box<[f32]>, Box<[f32]>)> {
+    let conv = read_f32(artifact, gdn_role(layer, LayerRole::SsmConv1d), 4, 10240)?;
+    let a = read_f32(artifact, gdn_role(layer, LayerRole::SsmA), 48, 1)?;
+    let dt = read_f32(artifact, gdn_role(layer, LayerRole::SsmDtBias), 48, 1)?;
+    let norm = read_f32(artifact, gdn_role(layer, LayerRole::SsmNorm), 128, 1)?;
+    Ok((conv, a, dt, norm))
 }
 fn block_range(first: usize, count: usize, rows: usize) -> InputResult<()> {
     if count == 0 || count > 64 || first.checked_add(count).is_none_or(|end| end > rows) {

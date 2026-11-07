@@ -83,8 +83,9 @@ pub(crate) fn install(laptop: bool, settings: &Settings) -> Result<&'static Gove
 fn bank_item(g: &Governor, args: &StartArgs, settings: &Settings) -> FixedItem {
     if args.expert_source_mapped {
         let total = g.probe().effective_total().unwrap_or(0);
-        // `LELEKA_MAPPED_WORKING_SET_GIB`: the hot part the plan should expect to stay resident when the desktop competes for RAM (the workstation
-        // preset on Windows sets it; the OS still decides what is really resident, this is the accounting of the start check and the cache budgets).
+        // `LELEKA_MAPPED_WORKING_SET_GIB`: the hot part the plan should expect to stay resident when the desktop
+        // competes for RAM (the workstation preset on Windows sets it; the OS still decides what is really resident,
+        // this is the accounting of the start check and the cache budgets).
         let reserve = settings.serve.mapped_working_set_gib.map_or_else(
             || mapped_working_set(total, RESIDENT_BANK_BYTES),
             |gib| ((gib * (1u64 << 30) as f64) as u64).min(RESIDENT_BANK_BYTES),
@@ -124,7 +125,8 @@ fn fixed_items(g: &Governor, args: &StartArgs, settings: &Settings) -> Vec<Fixed
         "rings_staging_pool_checkpoints",
         if args.expert_source_mapped { OTHER_FIXED_ESTIMATE } else { OTHER_FIXED_ESTIMATE_RESIDENT },
         Space::HostPinned,
-        "dense weights host side, native head, MoE arena, MTP pins, CPU pool, empty-prompt checkpoints (measured, docs/memory-safety.md section 3)",
+        "dense weights host side, native head, MoE arena, MTP pins, CPU pool, empty-prompt checkpoints (measured, \
+         docs/memory-safety.md section 3)",
     ));
     fixed
 }
@@ -186,8 +188,8 @@ pub(crate) fn guard_archive(
     if archive.file_backed() {
         return Ok(());
     }
-    // A sparse memfd (`--kar-sparse-extents-sha256`) holds only the extents the serve path reads: lock, heal and count those, never a hole
-    // (locking a hole allocates zero pages for it).
+    // A sparse memfd (`--kar-sparse-extents-sha256`) holds only the extents the serve path reads: lock, heal and
+    // count those, never a hole (locking a hole allocates zero pages for it).
     let extents = archive.sparse_extents();
     g.guard_archive_extents(
         archive.archive_handle().as_fd(),

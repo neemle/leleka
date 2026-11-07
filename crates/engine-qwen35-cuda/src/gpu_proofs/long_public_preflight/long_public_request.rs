@@ -100,13 +100,21 @@ fn request_for_band(tokenizer: &Tokenizer, lower: usize) -> io::Result<(String, 
     // Search is bounded and every count is from the complete real frame. The
     // bracket must remain monotone for this filler or we refuse, never invent IDs.
     let upper = lower.checked_add(255).ok_or_else(|| refused("band overflow"))?;
-    let mut lo = 0usize;
-    let mut hi = 480000usize; // <=960KB filler; renderer overhead separately checked.
-    let mut lo_count = encoded(tokenizer, lo)?.2.len();
-    let mut hi_count = encoded(tokenizer, hi)?.2.len();
+    let lo = 0usize;
+    let hi = 480000usize; // <=960KB filler; renderer overhead separately checked.
+    let lo_count = encoded(tokenizer, lo)?.2.len();
+    let hi_count = encoded(tokenizer, hi)?.2.len();
     if lo_count >= lower || hi_count <= upper {
         return Err(refused("public count band not bracketed"));
     }
+    bisect_band(tokenizer, (lower, upper), [(lo, lo_count), (hi, hi_count)])
+}
+/// The bounded bisection between the two bracket ends (`(filler length, framed count)` each).
+fn bisect_band(
+    tokenizer: &Tokenizer,
+    (lower, upper): (usize, usize),
+    [(mut lo, mut lo_count), (mut hi, mut hi_count)]: [(usize, usize); 2],
+) -> io::Result<(String, String, Vec<u32>)> {
     for _ in 0..22 {
         if hi <= lo + 1 {
             break;
@@ -134,7 +142,8 @@ fn json_bytes(value: &Value) -> io::Result<Vec<u8>> {
 /// The artifacts of one band: its request, framed prompt and IDs are appended to `artifacts`; returns its frame entry.
 fn band_frame(tokenizer: &Tokenizer, lower: usize, artifacts: &mut Vec<Artifact>) -> io::Result<Value> {
     let (body, prompt, ids) = request_for_band(tokenizer, lower)?;
-    let request = json!({"model":"pinned-native-model","instructions":INSTRUCTIONS,"input":body,"tools":[],"max_output_tokens":OUTPUT,"temperature":0,"stream":true,"store":false});
+    let request = json!({"model":"pinned-native-model","instructions":INSTRUCTIONS,"input":body,"tools":[],
+        "max_output_tokens":OUTPUT,"temperature":0,"stream":true,"store":false});
     let request_bytes = json_bytes(&request)?;
     if request_bytes.len() > BYTE_CAP || prompt.len() > BYTE_CAP || ids.len() + OUTPUT > CONTEXT {
         return Err(refused("actual request/prompt/context cap"));
@@ -204,6 +213,26 @@ fn write_artifacts(output: &Path, artifacts: Vec<Artifact>) -> io::Result<()> {
     }
     Ok(())
 }
+/// The band artifacts followed by the shared `FRAME.json`; returns the shared frame summary and every artifact.
+fn build_artifacts(tokenizer: &Tokenizer, bound_model_digest: &str) -> io::Result<(Value, Vec<Artifact>)> {
+    let mut artifacts = Vec::<Artifact>::new();
+    let mut frames = Vec::<Value>::new();
+    for lower in [170000usize, 190000usize] {
+        frames.push(band_frame(tokenizer, lower, &mut artifacts)?);
+    }
+    let frame = push_frame_summary(frames, bound_model_digest, &mut artifacts)?;
+    Ok((frame, artifacts))
+}
+/// The serialized total of the artifacts, refused over the aggregate cap or the caller's remaining budget.
+fn artifacts_total(artifacts: &[Artifact], remaining_artifact_bytes: usize) -> io::Result<usize> {
+    let total = artifacts
+        .iter()
+        .try_fold(0usize, |n, a| n.checked_add(a.bytes.len()).ok_or_else(|| refused("artifact total overflow")))?;
+    if total > ARTIFACT_CAP || total > remaining_artifact_bytes {
+        return Err(refused("aggregate artifacts cap"));
+    }
+    Ok(total)
+}
 /// Returns compact shared FRAME metadata after writing all public artifacts.
 /// Caller supplies the actual ModelBinding digest and its already-built tokenizer;
 /// this function does not certify a caller-supplied tokenizer's provenance.
@@ -218,18 +247,8 @@ pub(crate) fn produce_on_bound_tokenizer(
         return Err(refused("wrong bound model"));
     }
     check_fresh_output(output)?;
-    let mut artifacts = Vec::<Artifact>::new();
-    let mut frames = Vec::<Value>::new();
-    for lower in [170000usize, 190000usize] {
-        frames.push(band_frame(tokenizer, lower, &mut artifacts)?);
-    }
-    let frame = push_frame_summary(frames, bound_model_digest, &mut artifacts)?;
-    let total = artifacts
-        .iter()
-        .try_fold(0usize, |n, a| n.checked_add(a.bytes.len()).ok_or_else(|| refused("artifact total overflow")))?;
-    if total > ARTIFACT_CAP || total > remaining_artifact_bytes {
-        return Err(refused("aggregate artifacts cap"));
-    }
+    let (frame, artifacts) = build_artifacts(tokenizer, bound_model_digest)?;
+    let total = artifacts_total(&artifacts, remaining_artifact_bytes)?;
     // Atomically reserve the actual serialized total in the caller's shared
     // whole-package budget before writes, including FRAME JSON newline.
     reserve(total)?;
