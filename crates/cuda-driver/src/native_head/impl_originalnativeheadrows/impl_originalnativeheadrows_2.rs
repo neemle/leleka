@@ -163,7 +163,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         self.check_sampling_request(stream, &params, history_len, pos0)?;
         self.commands.borrow_mut().clear();
         if head_sampling && sampling_needed(&params, history.is_some()) {
-            self.sample_on_stream(stream, params, pos0, history, history_len, path)?;
+            self.sample_on_stream(stream, sampling)?;
         }
         self.read_selection(pos0)
     }
@@ -188,16 +188,14 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
     fn sample_on_stream(
         &mut self,
         stream: &mut OriginalGpuStream<'ctx>,
-        params: SamplerParams,
-        pos0: u64,
-        history: Option<&DeviceBuffer<'ctx>>,
-        history_len: usize,
-        path: SamplerPath,
+        sampling: NativeHeadSampling<'_, 'ctx>,
     ) -> Result<()> {
+        let NativeHeadSampling { position: pos0, params, history, history_len, path, .. } = sampling;
         let mut p = params;
         p.counter = pos0;
         let (history, history_len) = self.penalty_history(&p, history, history_len)?;
-        let mut commands = self.sample_commands(p, history, history_len, path, stream.native_head_stream_key()?)?;
+        let sampling = NativeHeadSampling { params: p, history, history_len, path, ..sampling };
+        let mut commands = self.sample_commands(sampling, stream.native_head_stream_key()?)?;
         self.prepare_commands(&commands)?;
         let span_sample = crate::host_profile::span("head.sample_sync");
         let operation = stream.with_enqueue(|h| self.submit(h, std::mem::take(&mut commands)));

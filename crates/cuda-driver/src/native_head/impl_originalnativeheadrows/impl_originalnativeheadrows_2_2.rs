@@ -6,12 +6,10 @@ use super::*;
 impl<'ctx> OriginalNativeHeadRows<'ctx> {
     pub(in super::super) fn sample_commands(
         &self,
-        p: SamplerParams,
-        history: Option<&DeviceBuffer<'ctx>>,
-        history_len: usize,
-        path: SamplerPath,
+        sampling: NativeHeadSampling<'_, 'ctx>,
         stream_key: usize,
     ) -> Result<Vec<Command>> {
+        let NativeHeadSampling { params: p, history, history_len, path, .. } = sampling;
         let a = self.sample_args(p, history, history_len)?;
         let mut c = Vec::new();
         c.try_reserve_exact(2).map_err(|_| Error::HostAllocation)?;

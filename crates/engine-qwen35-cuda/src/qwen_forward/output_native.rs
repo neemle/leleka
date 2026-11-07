@@ -3,8 +3,8 @@
 use super::contract::{Error, Result, Stage};
 use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, NativeOutputRole};
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, NativeHeadDispatch, NativeHeadSampling, NativeHeadSelection, OriginalGpuGraph,
-    OriginalGpuStream, OriginalNativeEmbed, OriginalNativeHead, OriginalNativeHeadGraphResources,
+    Context, DeviceBuffer, NativeHeadDispatch, NativeHeadPayload, NativeHeadSampling, NativeHeadSelection,
+    OriginalGpuGraph, OriginalGpuStream, OriginalNativeEmbed, OriginalNativeHead, OriginalNativeHeadGraphResources,
     OriginalNativeHeadRows,
 };
 use std::rc::Rc;
@@ -92,8 +92,14 @@ impl<'ctx> OriginalNativeOutput<'ctx> {
         if !weights.matches(&binding.identity()) {
             return Err(Error::IdentityMismatch);
         }
+        let head = NativeHeadPayload {
+            kind: weights.kind(),
+            columns: weights.columns(),
+            vocabulary: weights.vocabulary(),
+            bytes: weights.bytes(),
+        };
         context
-            .original_native_head(weights.kind(), weights.columns(), weights.vocabulary(), weights.bytes(), dispatch)
+            .original_native_head(head, dispatch)
             .map_err(|e| {
                 eprintln!("OriginalNativeOutput::load: native head refused: {e:?}");
                 driver(e)

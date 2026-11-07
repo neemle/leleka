@@ -89,12 +89,10 @@ impl Drop for HeadOwned<'_> {
 impl<'ctx> Context<'ctx> {
     pub fn original_native_head(
         &'ctx self,
-        kind: u32,
-        n: usize,
-        vocab: usize,
-        payload: &[u8],
+        head: NativeHeadPayload<'_>,
         dispatch: NativeHeadDispatch,
     ) -> Result<OriginalNativeHead<'ctx>> {
+        let NativeHeadPayload { kind, columns: n, vocabulary: vocab, bytes: payload } = head;
         let bytes = head_payload_bytes(kind, n, vocab, payload)?;
         // Unsealed assets refuse before admission/allocation; modules have a real owner
         // before pop so an uncertain Context never drops their driver dependencies.

@@ -12,21 +12,27 @@ pub(super) fn projection_commands(
 ) -> Result<Vec<Command>> {
     head.validate(head.context)?;
     let weights = head.weights.as_ref().ok_or(Error::ContextPoisoned)?;
-    admit_projection(head, weights, mixed, q8, logits, t)?;
+    admit_projection(head, weights, ProjectionBuffers { mixed, q8, logits }, t)?;
     let mut commands = Vec::new();
     commands.try_reserve_exact(3).map_err(|_| Error::HostAllocation)?;
     commands.push(quant_command(head, mixed, q8, t)?);
     commands.push(head_command(head, weights, q8, logits, t)?);
     Ok(commands)
 }
+/// The activation buffers one head projection touches: the mixed hidden state, its Q8 quantisation and the logits.
+#[derive(Clone, Copy)]
+struct ProjectionBuffers<'a> {
+    mixed: &'a DeviceBuffer<'a>,
+    q8: &'a DeviceBuffer<'a>,
+    logits: &'a DeviceBuffer<'a>,
+}
 fn admit_projection(
     head: &HeadOwned<'_>,
     weights: &DeviceBuffer<'_>,
-    mixed: &DeviceBuffer<'_>,
-    q8: &DeviceBuffer<'_>,
-    logits: &DeviceBuffer<'_>,
+    buffers: ProjectionBuffers<'_>,
     t: usize,
 ) -> Result<()> {
+    let ProjectionBuffers { mixed, q8, logits } = buffers;
     admit(head.context, mixed, t * head.n * 4)?;
     admit(head.context, q8, t * head.n / 32 * 36)?;
     admit(head.context, logits, t * head.vocab * 4)?;
