@@ -127,6 +127,7 @@ pub(super) struct Expect<'a> {
 // ------------------------------------------------------------------------------------------------ alternate: round
 // records
 
+#[derive(Clone)]
 pub(super) struct Tool {
     pub(super) compiler: String,
     pub(super) version: String,

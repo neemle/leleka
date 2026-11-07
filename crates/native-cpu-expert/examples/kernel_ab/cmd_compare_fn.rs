@@ -73,7 +73,7 @@ fn case_label(c: &CaseEntry, outcome: &Outcome) -> String {
 }
 
 /// The first mismatch of an outcome, or the number of compared values.
-fn mismatch_detail(outcome: &Outcome) -> String {
+pub(super) fn mismatch_detail(outcome: &Outcome) -> String {
     match outcome.first_mismatch {
         Some((i, a, b)) => format!(
             "; {} of {} values differ, first at {i}: ours {a:#010x} reference {b:#010x}, max abs error {:e}",
