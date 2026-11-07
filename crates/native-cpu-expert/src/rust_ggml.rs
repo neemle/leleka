@@ -78,13 +78,15 @@ mod tests {
     use std::panic::{AssertUnwindSafe, catch_unwind};
     #[repr(C, align(8))]
     struct Aligned([u8; 512]);
-    // quantize_raw reinterprets `dst` as Q8Zero / Q8K / u16: a short or misaligned destination must be refused, not written through.
+    // quantize_raw reinterprets `dst` as Q8Zero / Q8K / u16: a short or misaligned destination must be refused, not
+    // written through.
     #[test]
     fn quantize_raw_refuses_a_short_or_misaligned_destination() {
         let x = [0.5f32; 64];
         let k = [0.5f32; 256];
         let mut a = Aligned([0; 512]);
-        // SAFETY (all calls): the destination checks are the asserts under test; no CPU leaf runs unless they pass (last block, avx2_ok()).
+        // SAFETY (all calls): the destination checks are the asserts under test; no CPU leaf runs unless they pass
+        // (last block, avx2_ok()).
         assert!(
             catch_unwind(AssertUnwindSafe(|| unsafe { quantize_raw(Kind::Q8Zero, &x, &mut a.0[..67]) })).is_err(),
             "67 < 68 bytes"
@@ -104,7 +106,8 @@ mod tests {
             assert_ne!(&a.0[..2], &[0, 0], "FP16 block scale written");
         }
     }
-    // The generic float dot reads `row` through raw 256-bit loads sized by the activation: a row shorter than 4 bytes per f32 is refused.
+    // The generic float dot reads `row` through raw 256-bit loads sized by the activation: a row shorter than 4
+    // bytes per f32 is refused.
     #[test]
     fn float_dot_refuses_a_row_shorter_than_the_activation() {
         if !super::super::rust_simd::avx2_ok() {

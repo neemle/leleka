@@ -28,9 +28,10 @@ unsafe fn quantize_half_raw(kind: Kind, x: &[f32], dst: &mut [u8]) {
 }
 // Callers own initialized aligned banks and admit geometry before this private leaf.
 /// # Safety
-/// The CPU gate (avx2_ok()). `dst` extent and alignment are asserted here: it must hold `activation_bytes(x.len())` bytes and be
-/// aligned for the element it is reinterpreted as (2 for u16/Q8Zero/Q8One, 4 for Q8K). Callers: NativeActivation (bytes at
-/// offset 0 of a repr(C, align(64)) struct) and Split.hq rows (offset pinned by the const assert in rust_general_pool).
+/// The CPU gate (avx2_ok()). `dst` extent and alignment are asserted here: it must hold `activation_bytes(x.len())`
+/// bytes and be aligned for the element it is reinterpreted as (2 for u16/Q8Zero/Q8One, 4 for Q8K). Callers:
+/// NativeActivation (bytes at offset 0 of a repr(C, align(64)) struct) and Split.hq rows (offset pinned by the
+/// const assert in rust_general_pool).
 pub(in super::super) unsafe fn quantize_raw(kind: Kind, x: &[f32], dst: &mut [u8]) {
     unsafe {
         let need = kind.activation_bytes(x.len()).expect("admitted activation geometry");
@@ -91,10 +92,11 @@ unsafe fn dot_raw_k(kind: Kind, row: &[u8], y: &[Q8K]) -> f32 {
     }
 }
 /// # Safety
-/// The CPU gate (avx2_ok()). `raw` must hold the encoded activation of `n` elements of `kind.act()` (>= activation_bytes(n)),
-/// aligned for its element type, and `row` must be a whole weight row (>= row_bytes(n)). Every caller derives both from a
-/// NativeActivation (quantize() enforces bytes <= BYTES; check() pins n) and a NativeFormat::validate()d row slice; the
-/// 4096/1024-byte caps of NativeFormat::new keep the pool's `hq` rows (1024 B) large enough for Zero/One encodings.
+/// The CPU gate (avx2_ok()). `raw` must hold the encoded activation of `n` elements of `kind.act()` (>=
+/// activation_bytes(n)), aligned for its element type, and `row` must be a whole weight row (>= row_bytes(n)).
+/// Every caller derives both from a NativeActivation (quantize() enforces bytes <= BYTES; check() pins n) and a
+/// NativeFormat::validate()d row slice; the 4096/1024-byte caps of NativeFormat::new keep the pool's `hq` rows
+/// (1024 B) large enough for Zero/One encodings.
 pub(in super::super) unsafe fn dot_raw(kind: Kind, row: &[u8], n: usize, raw: &[u8]) -> f32 {
     unsafe {
         debug_assert!(
