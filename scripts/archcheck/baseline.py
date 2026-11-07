@@ -1,7 +1,7 @@
 """The baseline file: what may be written to it, and what a rewrite may never raise."""
 import json
 
-EMPTY = {"violations": [], "oversize": {}, "source": {}}
+EMPTY = {"violations": [], "oversize": {}, "source": {}, "mechanical_names": []}
 COMMENT = ("Debt that exists today. Every number may only fall (scripts/check-architecture.py --update-baseline "
            "refuses to raise one). Do not edit by hand; regenerate. Policy: architecture.json.")
 
@@ -16,13 +16,14 @@ def save(path, baseline):
         handle.write(json.dumps(baseline, indent=1) + "\n")
 
 
-def build(limit, violations, sizes, counts):
+def build(limit, violations, sizes, counts, names=()):
     """The baseline that describes the current state."""
     return {
         "_comment": COMMENT,
         "violations": sorted(violations),
         "oversize": {p: n for p, n in sorted(sizes.items()) if n > limit},
         "source": dict(sorted(counts.items())),
+        "mechanical_names": sorted(names),
     }
 
 
@@ -92,4 +93,7 @@ def raised_source(old, new):
 def raised(old, new):
     """Everything a baseline rewrite would raise."""
     problems = [f"new violation {v}" for v in new["violations"] if v not in old["violations"]]
-    return problems + raised_oversize(old["oversize"], new["oversize"]) + raised_source(old["source"], new["source"])
+    names = [f"new mechanical file name {p}" for p in new.get("mechanical_names", [])
+             if p not in old.get("mechanical_names", [])]
+    sections = raised_oversize(old["oversize"], new["oversize"]) + raised_source(old["source"], new["source"])
+    return problems + sections + names

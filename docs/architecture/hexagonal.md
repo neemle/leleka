@@ -154,6 +154,7 @@ chooses by its own logic, and a second family adds a second arm there.
 | adapter edges | L3 to L3 only through a listed pair | `adapter_edges` |
 | purity | L0 to L2 use none of the `forbidden_in_pure` crates | `forbidden_in_pure` |
 | size ratchet | no `.rs` file over 400 lines; a file already over may not grow past its baseline entry; a shrunk file is reported stale | `max_lines`, baseline `oversize` |
+| mechanical file names | no new `.rs` file named by a mechanical split: `impl_*.rs`, `*_fn.rs`, `*_<N>.rs` / `*_<N>_<M>.rs` (a name must say what the module is and what it is for); the baseline lists the existing 964 files (`mechanical_names`) and an entry goes away when the file is renamed; `scripts/dev/rustsplit` now names the modules it creates after what they hold (`foo`, `thing_methods`, `display_for_thing`, `thing_methods_from_<method>`) and disambiguates with a word (`_more`), never a number | `mechanical_names`, baseline `mechanical_names` |
 | source ratchets | per-crate counts of `env-read`, `instant-now`, `path-include`, `process-global`, `dyn-trait` over production code in `src/`; a count may only fall | `source_patterns`, baseline `source` |
 | baselined violations | the two known `leleka-memory` dependencies (`libc`, `windows-sys`) | baseline `violations` |
 

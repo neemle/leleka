@@ -42,7 +42,7 @@ def update_baseline(path, old, current, allow_increase):
         return 1
     bl.save(path, current)
     print(f"wrote {path.name}: {len(current['violations'])} violations, {len(current['oversize'])} oversize files, "
-          f"{len(current['source'])} ratchets")
+          f"{len(current['source'])} ratchets, {len(current['mechanical_names'])} mechanical file names")
     return 0
 
 
@@ -67,11 +67,12 @@ def main(argv, default_root):
     packages = measure.load_metadata(root)
     sizes = measure.file_lines(root, packages)
     counts = measure.count_patterns(packages, config["source_patterns"])
-    found = rules.evaluate(packages, config, old, sizes, counts)
+    names = measure.mechanical_names(root, packages, config.get("mechanical_names", {}))
+    found = rules.evaluate(packages, config, old, rules.Measured(sizes, counts, names))
     if args.report:
         report(packages, config, sizes, counts)
         return 0
     if args.update_baseline:
-        current = bl.build(config["max_lines"], found.violations, sizes, counts)
+        current = bl.build(config["max_lines"], found.violations, sizes, counts, names)
         return update_baseline(baseline_path, old, current, args.allow_increase)
     return print_findings(found)

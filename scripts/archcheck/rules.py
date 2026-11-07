@@ -117,13 +117,32 @@ def ratchet_findings(counts, baseline):
     return errors, stale
 
 
-def evaluate(packages, config, baseline, sizes, counts):
-    """Run every rule. Returns Findings."""
+def mechanical_findings(names, baseline):
+    """(errors, stale) for file names left over from mechanical splits: none may be new, the baselined ones only go."""
+    known = set(baseline.get("mechanical_names", []))
+    errors = [f"{path}: a file name from a mechanical split (impl_*, *_fn, *_<N>); name it for what it is and what "
+              f"it is for" for path in names if path not in known]
+    stale = [f"mechanical file name is gone: {path}: tighten the baseline" for path in sorted(known - set(names))]
+    return errors, stale
+
+
+@dataclass
+class Measured:
+    """What was measured in the source tree: file line counts, source pattern counts, mechanical file names."""
+    sizes: dict
+    counts: dict
+    names: tuple = ()
+
+
+def evaluate(packages, config, baseline, measured):
+    """Run every rule on the package graph and the measurements. Returns Findings."""
+    sizes, counts, names = measured.sizes, measured.counts, measured.names
     result = Findings(errors=assignment_errors(packages, config))
     result.violations = graph_violations(packages, config)
     errors, result.debt, stale = classify(result.violations, baseline)
     size_errors, size_stale = size_findings(sizes, baseline, config["max_lines"])
     ratchet_errors, ratchet_stale = ratchet_findings(counts, baseline)
-    result.errors += errors + size_errors + ratchet_errors
-    result.stale = stale + size_stale + ratchet_stale
+    name_errors, name_stale = mechanical_findings(names, baseline)
+    result.errors += errors + size_errors + ratchet_errors + name_errors
+    result.stale = stale + size_stale + ratchet_stale + name_stale
     return result

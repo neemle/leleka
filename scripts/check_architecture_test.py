@@ -39,7 +39,7 @@ def packages(**overrides):
 
 
 def run(pkgs, baseline=None, sizes=None, counts=None):
-    return rules.evaluate(pkgs, CONFIG, baseline or EMPTY, sizes or {}, counts or {})
+    return rules.evaluate(pkgs, CONFIG, baseline or EMPTY, rules.Measured(sizes or {}, counts or {}))
 
 
 def base(violations=(), oversize=None, source=None):
@@ -127,6 +127,41 @@ class BaselineRewrite(unittest.TestCase):
         old = base(oversize={"src/big.rs": 1000})
         self.assertEqual(bl.raised(old, base(oversize={"src/big.rs": 500, "src/big/part.rs": 480})), [])
         self.assertEqual(len(bl.raised(old, base(oversize={"src/big.rs": 600, "src/big/part.rs": 480}))), 1)
+
+
+class MechanicalNames(unittest.TestCase):
+    """A file named by a mechanical split (impl_*, *_fn, numbered) may not be new; the baselined ones only go."""
+
+    DOT = chr(92) + ".rs$"
+    SPEC = {"patterns": ["^impl_.*" + DOT, "_fn" + DOT, "_[0-9]+(_[0-9]+)*" + DOT], "allow": ["^q[0-9]_[0-9]" + DOT]}
+
+    def test_a_new_mechanical_name_is_an_error_and_a_baselined_one_is_debt(self):
+        known = dict(EMPTY, mechanical_names=["src/impl_old.rs"])
+        found = run(packages(), known).errors
+        self.assertEqual(found, [])
+        errors, _ = rules.mechanical_findings(["src/impl_old.rs", "src/impl_new.rs"], known)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("src/impl_new.rs", errors[0])
+
+    def test_a_file_that_was_renamed_makes_its_baseline_entry_stale(self):
+        known = dict(EMPTY, mechanical_names=["src/impl_old.rs"])
+        self.assertEqual(rules.mechanical_findings([], known)[0], [])
+        self.assertEqual(len(rules.mechanical_findings([], known)[1]), 1)
+
+    def test_the_rewrite_may_not_add_a_mechanical_name(self):
+        old = dict(base(), mechanical_names=["a/impl_x.rs"])
+        self.assertEqual(bl.raised(old, dict(base(), mechanical_names=[])), [])
+        self.assertEqual(len(bl.raised(old, dict(base(), mechanical_names=["a/impl_x.rs", "a/b_fn.rs"]))), 1)
+
+    def test_the_measurement_matches_the_patterns_and_honours_the_allow_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp) / "src"
+            src.mkdir()
+            for name in ("impl_a.rs", "b_fn.rs", "c_2.rs", "d_2_3.rs", "q4_0.rs", "plain.rs", "tests.rs"):
+                (src / name).write_text("")
+            package = dict(pkg("p"), dir=pathlib.Path(tmp))
+            found = measure.mechanical_names(pathlib.Path(tmp), [package], self.SPEC)
+            self.assertEqual(found, ["src/b_fn.rs", "src/c_2.rs", "src/d_2_3.rs", "src/impl_a.rs"])
 
 
 class Measurement(unittest.TestCase):

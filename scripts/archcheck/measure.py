@@ -45,6 +45,19 @@ def file_lines(root, packages):
     return sizes
 
 
+def mechanical_names(root, packages, config):
+    """Sorted relative paths of the .rs files whose NAME is a leftover of a mechanical split (`impl_*.rs`,
+    `*_fn.rs`, `*_<N>.rs`): a name must say what the module is and what it is for. `allow` lists legitimate stems."""
+    bad = [re.compile(p) for p in config.get("patterns", [])]
+    ok = [re.compile(p) for p in config.get("allow", [])]
+    found = set()
+    for pkg in packages:
+        for path in rust_files(pkg["dir"]):
+            if any(p.search(path.name) for p in bad) and not any(p.search(path.name) for p in ok):
+                found.add(path.relative_to(root).as_posix())
+    return sorted(found)
+
+
 def is_test_file(path, src):
     """A test module in its own file counts like the inline `#[cfg(test)]` module it replaces."""
     parts = path.relative_to(src).parts

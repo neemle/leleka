@@ -2,6 +2,7 @@
 import re
 
 from .items import parse_items, significant
+from .names import distinct
 from .lexer import tokenize
 from .retarget import INCLUDE, _path_edits, _restricted_visibility_edits
 
@@ -64,11 +65,8 @@ def topic(items):
 
 
 def unique(name, used):
-    candidate, n = name, 2
-    while candidate in used:
-        candidate, n = f"{name}_{n}", n + 1
-    used.add(candidate)
-    return candidate
+    """`name`, or `name` plus a word when it is taken (see `names.distinct`)."""
+    return distinct(name, used, MAX_NAME)
 
 
 def remove_ranges(text, ranges):

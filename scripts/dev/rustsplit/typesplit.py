@@ -4,6 +4,7 @@ import re
 from .items import _keyword, _skip_attrs, _skip_visibility, cfg_attributes, parse_items, significant, visibility_text
 from .lexer import tokenize
 from .retarget import INCLUDE, _path_edits, _restricted_visibility_edits
+from .names import distinct
 from .split import MAX_NAME
 
 TYPE_KEYWORDS = {"struct", "enum", "const", "static", "type", "union", "trait"}
@@ -89,11 +90,8 @@ def slug(name):
 
 
 def unique(name, used):
-    candidate, n = name[:MAX_NAME], 2
-    while candidate in used:
-        candidate, n = f"{name[:MAX_NAME - 3]}_{n}", n + 1
-    used.add(candidate)
-    return candidate
+    """`name`, or `name` plus a word when it is taken (see `names.distinct`)."""
+    return distinct(name, used, MAX_NAME)
 
 
 def group_picked(picked, target):

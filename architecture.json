@@ -43,6 +43,11 @@
   ["leleka-engine-qwen35-cuda", "leleka-model-format"],
   ["leleka-engine-qwen35-cuda", "leleka-native-cpu-expert"]
  ],
+ "mechanical_names": {
+  "why": "a module name must say what it is and what it is for; names left by mechanical splits (impl_*, *_fn, numbered) make the source hard to read",
+  "patterns": ["^impl_.*\\.rs$", "_fn\\.rs$", "_[0-9]+(_[0-9]+)*\\.rs$"],
+  "allow": ["^(quantize_)?q[0-9]_[0-9k]\\.rs$"]
+ },
  "source_patterns": [
   {"id": "env-read", "regex": "\\benv::var(_os)?\\(", "why": "configuration must be parsed once into a Settings struct (S13), not read all over the code"},
   {"id": "instant-now", "regex": "\\bInstant::now\\(\\)", "why": "time must come from an injected Clock in core logic (S14)"},
