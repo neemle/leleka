@@ -96,8 +96,12 @@ The levers interact: tail skip removes most of the miss leg, so lever 2 and 3 ar
 * Workload: the recorded VANL `nestng-crm-r2` requests (`proxy/rounds/NNNN.fwd.json.gz`) through `scripts/e2e/codex/compare/spd_replay_job.sh` (server copy `spd-gap/tools/spd_replay_job7.sh`), whole cell (56 requests); requests 1-3 are warm-up and dropped.
 * Design: blocks of `leleka up` per variant, order A B B A A B ..., **n >= 10 blocks per variant** in one boot (uptime drift above), GPU lock and holder queue as for all jobs; the metric per block: dec tok/s, tok/round, ms/round, end-to-end tok/s (`otok / (pf + dec)`), tier %; paired difference per adjacent block pair with a 95 % CI.
 * Record per run: GPU, driver, CUDA, host, model digest (`8f59b4aa...` profile, model files), binary sha256 and commit, the switches, cache state (prefix cache and expert tier start state: engine restarted per block, prefix cache empty at start), token counts and the distributions (per-request dec tok/s).
-* Base build for phase 2: the hexagonal head `e4993d151` (not the codex-compare release package), so the baseline is the current product.
+* Binary: lever 1 is a pure switch (`LELEKA_SM120_ATTN_DAILY`, `LELEKA_SM120_GU_SWIGLU`), so its paired A/B runs the same codex-compare release package on and off (sha256 in the job log); the default flip itself is a commit on the hexagonal head `e4993d151` and needs one confirmation block pair on that head. Levers that change code (2, 4, 5) are measured as head build against head build with the same switch off.
+* Tools (this branch, `scripts/e2e/codex/speed/`): `spd_ab_job.sh` (holder job; variant names `NAME.BLOCK`, new variant `L`), `replay_hash.py` (adds `out_sha` per request), `ab_report.py RUN_DIR BASE VAR` (paired differences with 95 % t intervals and the identity count). Copies live in `/data/leleka-e2e/spd-gap/tools/`.
 
 ## 6. Phase 2 results
 
-Not started: the GPU queue still holds the hexagonal identity/A-B jobs (`hx-*`) ahead of this program. Entries are added below, one per lever, as each paired A/B finishes.
+Not run yet: the GPU queue holds the hexagonal identity/A-B jobs (`hx-abg1` running, `hx-abc3..5`, `hx-id6`, `hx-abd1..5` behind it, ~30 min each) ahead of this program.
+Queued at the end of `PRIORITY` (2026-11-07 18:30 UTC): `spd-l1a` (blocks 1-5) and `spd-l1b` (blocks 6-10) = lever 1, A (shipped lossless) against L (A + `ATTN_DAILY` + `GU_SWIGLU`), 10 blocks per arm, 30 requests of the recorded cell per block, ~12 min per block.
+Read the result with `python3 -I - RUN_DIR A L < scripts/e2e/codex/speed/ab_report.py` on `/data/leleka-e2e/spd-gap/runs/ab-l1`. Smoke test of the report on three old block pairs (tail skip on, no hashes): L +1.9 % decode tok/s, CI -2.1..+6.0 % (n = 3, which is why n >= 10).
+Entries are added below, one per lever, as each paired A/B finishes.

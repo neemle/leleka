@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Speed program A/B driver (docs/experiments/codex-compare-speed-gap.md): copy of the spd-gap job7 with block names and the lossless variant L.
+# The SAME recorded Codex prompts replayed through the release package; a variant is named NAME or NAME.BLOCK (A.1 L.1 L.2 A.2 ...), BLOCK only names the output directory.
+# replay_hash.py (next to this file in the server tools dir) records the sha256 of each request's output, the identity record.
+# HOLDER JOB (inherits the sealed KAR memfd), like cmp_codex_job.sh with CMP_ARM=ours. Test tooling, never in serving.
+#   SPD_VARIANTS  space separated names from the table below (default "A B")
+#   SPD_CELLS     recorded cells to replay, in order (default: the two reference cells VANL/nestng-crm-r2 and VANL/ttt-r3 of the codex-compare run)
+#   SPD_OUT       result directory (default /data/leleka-e2e/spd-gap/runs/main)
+#   SPD_MAX       requests per cell (default all)
+# Variants (engine environment is set for the `leleka up` process; a window floor is set with `leleka reconfigure --spec-min-p`, not persisted):
+#   A  shipped profile (adaptive window, spec_min_p 0)
+#   B  fixed Original window: LELEKA_SPEC_ADAPTIVE=off LELEKA_SPEC=4, spec_min_p 0.5 (what vanilla runs: --spec 4 --spec-min-p 0.5)
+#   C  fixed window 4 at spec_min_p 0 (the shipped floor, no adaptive policy)
+#   D  adaptive at spec_min_p 0.5
+#   P  shipped with the step profile on (LELEKA_SERVE_PROFILE=1, STRATA_VERIFY_PROFILE=1: DBG profile / verify-profile lines per request)
+#   S  as E, and the replay is repeated once per entry of SPD_TUNES (default "none 0.35 0.30 none 0.35 0.30"): `strata_tune.pcie_frac` per request, files replay-<i>-<tune>.jsonl; the engine log is cut by request count
+#   T<NN>[b]  as E with LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.<NN> (T45 = the shipped 0.45, no override); a trailing b only names a repeat (T45b)
+#   K[b]  as T45 (E) with the sm_120 kernel sets on (LELEKA_SM120_ATTN_DAILY, _GU_SWIGLU, _SIDE_MIXER = 1): the vanilla 0.1.50 defaults (docs/upstream.md); a trailing b names a repeat
+#   KA[x] as K without SIDE_MIXER (ATTN_DAILY + GU_SWIGLU: byte-identical in the model-free probe and the 243-row replay of 2026-10-29); KS[x] as K with SIDE_MIXER only
+#   L  shipped (lossless, tail skip OFF) + sm_120 ATTN_DAILY + GU_SWIGLU (lever 1: byte-identical expected, gate = every out_sha equal to A)
+#   E  shipped + our EXPERIMENTAL route tail skip (LELEKA_ROUTE_TAIL_SKIP=7 and no cached-share cut-off: LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100), lossy
+set -uo pipefail
+CMP=/data/leleka-e2e/codex-compare
+SPD=/data/leleka-e2e/spd-gap
+RUN=${SPD_OUT:-$SPD/runs/main}
+VARS=${SPD_VARIANTS:-"A B"}
+MAXR=${SPD_MAX:-0}
+CELLS=${SPD_CELLS:-"$CMP/runs/main/VANL/nestng-crm-r2 $CMP/runs/main/VANL/ttt-r3"}
+LOCK=/data/leleka-e2e/gpu.lock
+G=$HOME/work/gpu-runs
+CUBLAS=$HOME/cuda-toolkits/cublas-12.9.1.4/lib
+FD=${LELEKA_STRA169_KAR_FD:-}
+mkdir -p "$RUN"
+exec > >(tee -a "$RUN/job-$(date -u +%H%M%S).log") 2>&1
+log() { echo "[spd $(date -u +%T)] $*"; }
+note() { echo "[$(date -u +%FT%TZ)] [DEV spd-gap] $*" >>/data/leleka-e2e/decode/notes.md; }
+readlink "/proc/self/fd/$FD" 2>/dev/null | grep -q '^/memfd:' || { echo "needs the holder's sealed memfd"; exit 3; }
+[ -d "$G/MODEL.lock" ] || { echo "MODEL.lock is not held"; exit 3; }
+P=$CMP/ours-pkg; AS=$CMP/ours-assets; ST=$CMP/ours-state; PFX=$CMP/ours-prefix; BIN=$P/bin
+[ -x "$BIN/leleka" ] && [ -f "$ST/leleka.json" ] || { echo "the codex-compare release state is not prepared"; exit 3; }
+got=0; for _ in $(seq 1 4320); do if mkdir "$LOCK" 2>/dev/null; then echo "spd-gap $(date -u +%FT%TZ) $RUN" >"$LOCK/owner"; got=1; break; fi; sleep 5; done
+[ $got = 1 ] || { echo "GPU lock held by: $(cat $LOCK/owner 2>/dev/null)"; exit 3; }
+SUP_PID=; MON_PID=
+stop_stack() { if [ -n "$SUP_PID" ] && kill -0 "$SUP_PID" 2>/dev/null; then kill -TERM "$SUP_PID" 2>/dev/null; for _ in $(seq 1 120); do kill -0 "$SUP_PID" 2>/dev/null || break; sleep 2; done; fi; SUP_PID=; }
+cleanup() { stop_stack; [ -n "$MON_PID" ] && kill "$MON_PID" 2>/dev/null; pkill -KILL -f "$PFX/bin/" 2>/dev/null; sleep 3; rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null; note "spd-gap job ended: $RUN"; }
+trap cleanup EXIT
+note "spd-gap job started: variants [$VARS] cells [$CELLS] out $RUN"
+[ -z "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" ] || { echo "something uses the GPU"; exit 3; }
+export LD_LIBRARY_PATH=$CUBLAS:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
+COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $CUBLAS --trust-archive --kar-fd $FD"
+for v in $VARS; do
+  D=$RUN/$v; mkdir -p "$D"; vb=${v%%.*}
+  [ -f "$D/replay.jsonl" ] && { log "variant $v already done: skipped"; continue; }
+  unset LELEKA_SM120_ATTN_DAILY LELEKA_SM120_GU_SWIGLU LELEKA_SM120_SIDE_MIXER LELEKA_ORIGINAL_SERVE_PCIE_FRAC LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_ROUTE_TAIL_SKIP LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED LELEKA_SPEC LELEKA_SPEC_ADAPTIVE LELEKA_SPEC_FLOOR_CEILING LELEKA_SPEC_STATS
+  FLOOR=""
+  case $vb in
+    A) ;;
+    L) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1;;
+    B) export LELEKA_SPEC_ADAPTIVE=off LELEKA_SPEC=4; FLOOR=0.5;;
+    C) export LELEKA_SPEC_ADAPTIVE=off LELEKA_SPEC=4;;
+    D) FLOOR=0.5;;
+    P) export LELEKA_SERVE_PROFILE=1 STRATA_VERIFY_PROFILE=1;;
+    S) export LELEKA_ROUTE_TAIL_SKIP=7 LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100;;
+    T*) export LELEKA_ROUTE_TAIL_SKIP=7 LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100; p=${vb#T}; p=${p%[a-z]}; [ "$p" != 45 ] && export LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.$p;;
+    KA*) export LELEKA_ROUTE_TAIL_SKIP=7 LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100 LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1;;
+    KS*) export LELEKA_ROUTE_TAIL_SKIP=7 LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100 LELEKA_SM120_SIDE_MIXER=1;;
+    K*) export LELEKA_ROUTE_TAIL_SKIP=7 LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100 LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1 LELEKA_SM120_SIDE_MIXER=1;;
+    E) export LELEKA_ROUTE_TAIL_SKIP=7 LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100;;
+    *) echo "unknown variant $v"; continue;;
+  esac
+  export LELEKA_SPEC_STATS=1
+  : >"$ST/logs/engine.log" 2>/dev/null
+  nvidia-smi --query-gpu=timestamp,temperature.gpu,clocks.sm,clocks.mem,power.draw,utilization.gpu --format=csv -l 10 >"$D/mon.csv" 2>/dev/null & MON_PID=$!
+  log "variant $v: leleka up --foreground (floor ${FLOOR:-profile})"
+  t0=$(date +%s)
+  setsid "$BIN/leleka" up --foreground $COMMON --timeout-s 1800 >"$D/up-foreground.txt" 2>&1 &
+  SUP_PID=$!
+  ready=0
+  for _ in $(seq 1 700); do "$PFX/bin/leleka" status --state-dir "$ST" >/dev/null 2>&1 && { ready=1; break; }; kill -0 "$SUP_PID" 2>/dev/null || break; sleep 3; done
+  [ $ready = 1 ] || { log "variant $v NOT READY"; tail -20 "$D/up-foreground.txt" | cut -c1-240; stop_stack; kill "$MON_PID" 2>/dev/null; continue; }
+  log "ready after $(( $(date +%s) - t0 )) s"
+  if [ -n "$FLOOR" ]; then "$PFX/bin/leleka" reconfigure --spec-min-p "$FLOOR" --state-dir "$ST" --assets "$AS" >"$D/reconfigure.txt" 2>&1; log "reconfigure --spec-min-p $FLOOR rc=$?"; fi
+  "$PFX/bin/leleka" status --state-dir "$ST" --json >"$D/status.json" 2>&1
+  args=(); for c in $CELLS; do args+=(--cell "$c"); done
+  if [ "$vb" = S ]; then
+    i=0
+    for t in ${SPD_TUNES:-none 0.35 0.30 none 0.35 0.30}; do
+      i=$((i + 1)); tj=""; [ "$t" != none ] && tj="{\"pcie_frac\":$t}"
+      python3 -I "$SPD/tools/replay_hash.py" "${args[@]}" --url http://127.0.0.1:8081 --model qwen-iq3 --key-file "$ST/api-key" --out "$D/replay-$i-$t.jsonl" --max-requests "$MAXR" ${tj:+--tune "$tj"} >"$D/replay-$i.out" 2>&1
+      log "pass $i tune=$t rc=$? $(wc -l <"$D/replay-$i-$t.jsonl") requests"
+    done
+    touch "$D/replay.jsonl"
+  else
+  python3 -I "$SPD/tools/replay_hash.py" "${args[@]}" --url http://127.0.0.1:8081 --model qwen-iq3 --key-file "$ST/api-key" --out "$D/replay.jsonl" --max-requests "$MAXR" >"$D/replay.out" 2>&1
+  log "replay rc=$? $(wc -l <"$D/replay.jsonl") requests"
+  fi
+  cp "$ST/logs/engine.log" "$D/engine.log" 2>/dev/null; cp "$ST/logs/requests.log" "$D/requests.log" 2>/dev/null
+  stop_stack; kill "$MON_PID" 2>/dev/null; MON_PID=
+  sleep 5
+done
+log "done"
