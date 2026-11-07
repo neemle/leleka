@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl RoutedGroupWorkspace, impl RoutedGroupWorkspace, impl RoutedColumnsLoan.
+//! Moved out of the parent module by STRA-338: impl RoutedGroupWorkspace, impl RoutedGroupWorkspace, impl
+//! RoutedColumnsLoan.
 
 #[allow(unused_imports)]
 use super::impl_context::{check_table, reserve_pointers};

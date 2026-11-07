@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn trace, fn valid_context_trace, fn cuda_errors, fn run_fixture_case, fn scenario_command, fn scenario_failure ....
+//! Moved out of the parent module by STRA-338: fn trace, fn valid_context_trace, fn cuda_errors, fn run_fixture_case,
+//! fn scenario_command, fn scenario_failure ....
 
 #[allow(unused_imports)]
 use super::*;

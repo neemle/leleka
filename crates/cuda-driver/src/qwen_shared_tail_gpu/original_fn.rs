@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn original, fn compare, impl RestoreHandle, impl Drop_for_RestoreHandle.
+//! Moved out of the parent module by STRA-338: fn original, fn compare, impl RestoreHandle, impl
+//! Drop_for_RestoreHandle.
 
 #[allow(unused_imports)]
 use super::*;

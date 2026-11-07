@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn vector_bounds, fn vector_error, fn vector_poison_refusals, fn vector_expected, fn vector_success, fn vector_second_context ....
+//! Moved out of the parent module by STRA-338: fn vector_bounds, fn vector_error, fn vector_poison_refusals, fn
+//! vector_expected, fn vector_success, fn vector_second_context ....
 
 #[allow(unused_imports)]
 use super::*;

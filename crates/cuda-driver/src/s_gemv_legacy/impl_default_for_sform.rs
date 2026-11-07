@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_SForm, impl Kernel, impl Error, fn grid_for, fn ceil_div, fn group_shift_of ....
+//! Moved out of the parent module by STRA-338: impl Default_for_SForm, impl Kernel, impl Error, fn grid_for, fn
+//! ceil_div, fn group_shift_of ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -150,7 +151,8 @@ pub(super) fn bits_u8(who: &'static str, bits: i32, allowed: &[i32], contract: b
     }
 }
 
-/// `s_gemv`: one thread per output row, 128 threads, `ceil(n_out / 128)` blocks. `offset_present` is `offset != nullptr`.
+/// `s_gemv`: one thread per output row, 128 threads, `ceil(n_out / 128)` blocks. `offset_present` is `offset !=
+/// nullptr`.
 pub fn plan_s_gemv(n_in: i64, n_out: i64, form: &SForm, offset_present: bool) -> Result<Option<Plan>, Error> {
     const WHO: &str = "s_gemv";
     if n_in <= 0 || n_out <= 0 {
@@ -193,8 +195,8 @@ fn split_checks(
     }
     Ok(())
 }
-/// `s_gemv_split` / `s_gemv_split_async`: one block of `threads_per_row` threads per row, `threads_per_row * 4` bytes of
-/// dynamic shared memory for the reduction tree.
+/// `s_gemv_split` / `s_gemv_split_async`: one block of `threads_per_row` threads per row, `threads_per_row * 4` bytes
+/// of dynamic shared memory for the reduction tree.
 pub fn plan_s_gemv_split(
     n_in: i64,
     n_out: i64,

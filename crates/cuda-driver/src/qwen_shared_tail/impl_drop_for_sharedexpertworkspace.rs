@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_SharedExpertWorkspace, fn staging, fn status_spans, fn first_refusal, fn append_finite, fn append_projection ....
+//! Moved out of the parent module by STRA-338: impl Drop_for_SharedExpertWorkspace, fn staging, fn status_spans, fn
+//! first_refusal, fn append_finite, fn append_projection ....
 
 #[allow(unused_imports)]
 use super::*;

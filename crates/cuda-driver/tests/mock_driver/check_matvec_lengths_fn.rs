@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn check_matvec_lengths, fn check_matvec_bad_length, fn check_matvec_error, fn matvec_poison_refusals, fn release_poisoned_fixture, fn check_poison_trace ....
+//! Moved out of the parent module by STRA-338: fn check_matvec_lengths, fn check_matvec_bad_length, fn
+//! check_matvec_error, fn matvec_poison_refusals, fn release_poisoned_fixture, fn check_poison_trace ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -110,9 +111,8 @@ pub(super) fn matvec_second_context(device: &leleka_cuda_driver::Device<'_>, f: 
     drop((x, y, z));
     second.close().unwrap();
 }
-pub(super) fn check_matvec_close(case: &str, closed: leleka_cuda_driver::Result<()>) {
-    use leleka_cuda_driver::Error;
-    let operation = if case.contains("unload") && case != "matvec_lookup_unload" {
+fn matvec_close_failing_operation(case: &str) -> Option<&'static str> {
+    if case.contains("unload") && case != "matvec_lookup_unload" {
         Some("cuModuleUnload")
     } else if case.contains("pop") && !case.contains("wrong") {
         Some("cuCtxPopCurrent_v2")
@@ -122,7 +122,11 @@ pub(super) fn check_matvec_close(case: &str, closed: leleka_cuda_driver::Result<
         Some("cuCtxDestroy_v2")
     } else {
         None
-    };
+    }
+}
+pub(super) fn check_matvec_close(case: &str, closed: leleka_cuda_driver::Result<()>) {
+    use leleka_cuda_driver::Error;
+    let operation = matvec_close_failing_operation(case);
     if case.contains("wrong_pop") {
         assert_eq!(closed, Err(Error::UnexpectedContext));
     } else if let Some(operation) = operation {

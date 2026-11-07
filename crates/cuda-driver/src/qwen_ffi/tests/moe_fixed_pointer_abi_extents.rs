@@ -1,7 +1,48 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): moe_fixed_pointer_abi_extents_and_qualified_receipts, qwen_hash_known_vectors_and_padding_boundaries, qwen_raw_abi_remains_stable_after_moves, qwen_router_has_exact_three_pointer_abi_and_32_by_8_geometry ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! moe_fixed_pointer_abi_extents_and_qualified_receipts, qwen_hash_known_vectors_and_padding_boundaries,
+//! qwen_raw_abi_remains_stable_after_moves, qwen_router_has_exact_three_pointer_abi_and_32_by_8_geometry ....
 
 #[allow(unused_imports)]
 use super::*;
+
+/// The frozen layout of one MoE entry: ABI sizes, alignments, parameter count, outputs and grid.
+struct MoeExpect {
+    bytes: [usize; 4],
+    align: [u64; 4],
+    count: usize,
+    outputs: u16,
+    grid: u32,
+}
+
+fn assert_moe_layout(operation: Operation, entry: &std::ffi::CStr, expect: &MoeExpect) {
+    let layout = operation.layout();
+    assert_eq!(operation.entry(), entry);
+    assert_eq!(layout.bytes[..4], expect.bytes);
+    assert_eq!(layout.align[..4], expect.align);
+    assert_eq!((layout.count, layout.outputs), (expect.count, expect.outputs));
+    assert_eq!((layout.grid, layout.grid_z, layout.block, layout.block_y), (expect.grid, 1, 256, 1));
+    assert!(!layout.projection);
+    assert!(!operation.has_epsilon());
+}
+
+fn assert_moe_qualified_component(operation: Operation) {
+    let qualified = asset(operation).expect("frozen167 qualified component");
+    qualified.validate(operation).unwrap();
+    assert_eq!(qualified.receipt, MOE_RECEIPT);
+}
+
+fn assert_moe_parameter_table(operation: Operation, count: usize) {
+    let handles = [101, 202, 303, 404, 505, 606, 707, 808, 0].map(ffi::BufferHandle::synthetic);
+    let mut arguments = Arguments::new(operation, handles, 0.0);
+    let parameters = arguments.parameters();
+    // SAFETY: inspect only live initialized pointer-table fields.
+    unsafe {
+        for (index, expected) in [101u64, 202, 303, 404].iter().take(count).enumerate() {
+            assert_eq!(*(*parameters.add(index)).cast::<u64>(), *expected);
+        }
+        assert!((*parameters.add(count)).is_null());
+    }
+}
 
 #[test]
 fn moe_fixed_pointer_abi_extents_and_qualified_receipts() {
@@ -12,27 +53,9 @@ fn moe_fixed_pointer_abi_extents_and_qualified_receipts() {
         (Operation::MoeSharedScale, c"leleka_moe_scale_shared_f32", [10240, 4, 10240, 0], [4, 4, 4, 4], 3, 4, 10),
         (Operation::MoeCombine, c"leleka_moe_combine_f32", [102400, 40, 10240, 10240], [4, 4, 4, 4], 4, 8, 10),
     ] {
-        let layout = operation.layout();
-        assert_eq!(operation.entry(), entry);
-        assert_eq!(layout.bytes[..4], bytes);
-        assert_eq!(layout.align[..4], align);
-        assert_eq!((layout.count, layout.outputs), (count, outputs));
-        assert_eq!((layout.grid, layout.grid_z, layout.block, layout.block_y), (grid, 1, 256, 1));
-        assert!(!layout.projection);
-        assert!(!operation.has_epsilon());
-        let qualified = asset(operation).expect("frozen167 qualified component");
-        qualified.validate(operation).unwrap();
-        assert_eq!(qualified.receipt, MOE_RECEIPT);
-        let handles = [101, 202, 303, 404, 505, 606, 707, 808, 0].map(ffi::BufferHandle::synthetic);
-        let mut arguments = Arguments::new(operation, handles, 0.0);
-        let parameters = arguments.parameters();
-        // SAFETY: inspect only live initialized pointer-table fields.
-        unsafe {
-            for (index, expected) in [101u64, 202, 303, 404].iter().take(count).enumerate() {
-                assert_eq!(*(*parameters.add(index)).cast::<u64>(), *expected);
-            }
-            assert!((*parameters.add(count)).is_null());
-        }
+        assert_moe_layout(operation, entry, &MoeExpect { bytes, align, count, outputs, grid });
+        assert_moe_qualified_component(operation);
+        assert_moe_parameter_table(operation, count);
     }
     assert_eq!(OPERATIONS.len(), 58);
 }
@@ -47,6 +70,30 @@ fn qwen_hash_known_vectors_and_padding_boundaries() {
         "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
     );
 }
+
+fn assert_raw_table_matches_layout(op: Operation, layout: &Layout, table: *mut *mut std::ffi::c_void) {
+    // SAFETY: read exactly the live owner's initialized scalar fields;
+    // private ABI pointer table is valid across the owner moves above.
+    unsafe {
+        for (i, expected) in [11u64, 22, 33, 44, 55, 66, 77, 88, 0].iter().enumerate().take(layout.count) {
+            let slot = i + usize::from(layout.integer.is_some_and(|(_, index)| index <= i));
+            assert_eq!(*(*table.add(slot)).cast::<u64>(), *expected);
+        }
+        if let Some((value, index)) = layout.integer {
+            assert_eq!(*(*table.add(index)).cast::<u32>(), value);
+        }
+        if op == Operation::MtpDenseChunk {
+            assert_eq!(*(*table.add(6)).cast::<u32>(), layout.rows);
+            assert_eq!(*(*table.add(7)).cast::<u32>(), layout.columns);
+        } else if layout.projection {
+            assert_eq!(*(*table.add(3)).cast::<u32>(), layout.rows);
+            assert_eq!(*(*table.add(4)).cast::<u32>(), layout.columns);
+        } else if op.has_epsilon() {
+            assert_eq!((*(*table.add(layout.count)).cast::<f32>()).to_bits(), 1e-6f32.to_bits());
+        }
+    }
+}
+
 #[test]
 fn qwen_raw_abi_remains_stable_after_moves() {
     for op in OPERATIONS {
@@ -59,26 +106,7 @@ fn qwen_raw_abi_remains_stable_after_moves() {
         assert_eq!(pointer, moved.storage.as_ptr());
         let layout = op.layout();
         let table = moved.parameters();
-        // SAFETY: read exactly the live owner's initialized scalar fields;
-        // private ABI pointer table is valid across the owner moves above.
-        unsafe {
-            for (i, expected) in [11u64, 22, 33, 44, 55, 66, 77, 88, 0].iter().enumerate().take(layout.count) {
-                let slot = i + usize::from(layout.integer.is_some_and(|(_, index)| index <= i));
-                assert_eq!(*(*table.add(slot)).cast::<u64>(), *expected);
-            }
-            if let Some((value, index)) = layout.integer {
-                assert_eq!(*(*table.add(index)).cast::<u32>(), value);
-            }
-            if op == Operation::MtpDenseChunk {
-                assert_eq!(*(*table.add(6)).cast::<u32>(), layout.rows);
-                assert_eq!(*(*table.add(7)).cast::<u32>(), layout.columns);
-            } else if layout.projection {
-                assert_eq!(*(*table.add(3)).cast::<u32>(), layout.rows);
-                assert_eq!(*(*table.add(4)).cast::<u32>(), layout.columns);
-            } else if op.has_epsilon() {
-                assert_eq!((*(*table.add(layout.count)).cast::<f32>()).to_bits(), 1e-6f32.to_bits());
-            }
-        }
+        assert_raw_table_matches_layout(op, &layout, table);
     }
 }
 #[test]
@@ -103,6 +131,49 @@ fn qwen_router_has_exact_three_pointer_abi_and_32_by_8_geometry() {
     assert_eq!(admitted.receipt.qualification_receipt, "STRA-166 b31a40ef-50b1-4ece-8d9d-1467c1feb388");
 }
 
+/// The frozen alignment of parameter `i`: the BF16 value matrix and the conv weights are 2-byte aligned.
+fn ple_alignment(op: Operation, i: usize) -> u64 {
+    if (op == Operation::PleValue && i == 1) || (op == Operation::PleConv && i == 2) { 2 } else { 4 }
+}
+
+fn assert_ple_layout(op: Operation, entry: &std::ffi::CStr, bytes: &[usize], (outputs, grid): (u16, u32)) {
+    let layout = op.layout();
+    assert_eq!(op.entry(), entry);
+    assert_eq!(layout.count, bytes.len());
+    assert_eq!(&layout.bytes[..layout.count], bytes);
+    assert!(layout.bytes[layout.count..].iter().all(|b| *b == 0));
+    assert_eq!(layout.outputs, outputs);
+    assert_eq!((layout.grid, layout.grid_z, layout.block, layout.block_y), (grid, 1, 256, 1));
+    assert!(!layout.projection && !op.has_epsilon());
+    for i in 0..layout.count {
+        assert_eq!(layout.align[i], ple_alignment(op, i));
+    }
+}
+
+fn assert_ple_pointer_only_table(op: Operation) {
+    let layout = op.layout();
+    let mut args = Arguments::new(op, [11, 22, 33, 44, 55, 66, 77, 88, 0].map(ffi::BufferHandle::synthetic), 0.0);
+    let pointers = args.parameters();
+    // SAFETY: table storage belongs to live args. These fixed entries
+    // have no scalar or hidden shape arguments after their pointers.
+    unsafe {
+        for i in layout.count..9 {
+            assert!((*pointers.add(i)).is_null());
+        }
+    }
+}
+
+fn assert_ple_component_receipt(op: Operation) {
+    let admitted = asset(op).expect("independently reviewed PLE component");
+    assert_eq!(admitted.validate(op), Ok(()));
+    assert_eq!(admitted.receipt.qualification_receipt, "STRA-161 ada1a470-76ad-47af-a326-e388ae592d51");
+    // A self-consistent forged pin still cannot admit different bytes.
+    let mut bad = admitted.receipt;
+    bad.ptx_sha256[0] ^= 1;
+    let corrupt = Asset { operation: op, ptx: admitted.ptx, receipt: bad, pin: bad };
+    assert_eq!(corrupt.validate(op), Err(Error::UnsupportedQwenOperation));
+}
+
 #[test]
 fn qwen_ple_fixed_geometry_has_pointer_only_abi_and_exact_component_receipt() {
     // Expectations are the independently frozen STRA-161/172 contract.
@@ -114,35 +185,8 @@ fn qwen_ple_fixed_geometry_has_pointer_only_abi_and_exact_component_receipt() {
         (Operation::PleConv, c"leleka_ple_conv_history_f32", vec![368640, 40960, 81920, 40960, 368640], 24, 40),
         (Operation::PleResidual, c"leleka_ple_residual_f32", vec![40960, 40960, 40960, 40960], 8, 40),
     ] {
-        let layout = op.layout();
-        assert_eq!(op.entry(), entry);
-        assert_eq!(layout.count, bytes.len());
-        assert_eq!(layout.bytes[..layout.count], bytes);
-        assert!(layout.bytes[layout.count..].iter().all(|b| *b == 0));
-        assert_eq!(layout.outputs, outputs);
-        assert_eq!((layout.grid, layout.grid_z, layout.block, layout.block_y), (grid, 1, 256, 1));
-        assert!(!layout.projection && !op.has_epsilon());
-        for i in 0..layout.count {
-            let expected =
-                if (op == Operation::PleValue && i == 1) || (op == Operation::PleConv && i == 2) { 2 } else { 4 };
-            assert_eq!(layout.align[i], expected);
-        }
-        let mut args = Arguments::new(op, [11, 22, 33, 44, 55, 66, 77, 88, 0].map(ffi::BufferHandle::synthetic), 0.0);
-        let pointers = args.parameters();
-        // SAFETY: table storage belongs to live args. These fixed entries
-        // have no scalar or hidden shape arguments after their pointers.
-        unsafe {
-            for i in layout.count..9 {
-                assert!((*pointers.add(i)).is_null());
-            }
-        }
-        let admitted = asset(op).expect("independently reviewed PLE component");
-        assert_eq!(admitted.validate(op), Ok(()));
-        assert_eq!(admitted.receipt.qualification_receipt, "STRA-161 ada1a470-76ad-47af-a326-e388ae592d51");
-        // A self-consistent forged pin still cannot admit different bytes.
-        let mut bad = admitted.receipt;
-        bad.ptx_sha256[0] ^= 1;
-        let corrupt = Asset { operation: op, ptx: admitted.ptx, receipt: bad, pin: bad };
-        assert_eq!(corrupt.validate(op), Err(Error::UnsupportedQwenOperation));
+        assert_ple_layout(op, entry, &bytes, (outputs, grid));
+        assert_ple_pointer_only_table(op);
+        assert_ple_component_receipt(op);
     }
 }

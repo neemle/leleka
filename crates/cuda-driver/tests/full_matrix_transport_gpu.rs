@@ -35,72 +35,96 @@ fn project(
     }
     .unwrap();
 }
-fn compare(c: &Context<'_>, format: Format, name: &str, rows: usize, columns: usize, zero: bool) {
-    let (elements, block_bytes) = match format {
+fn format_geometry(format: Format) -> (usize, usize) {
+    match format {
         Format::Common(_, e, b) => (e, b),
         Format::Q5 => (256, 176),
         Format::Q6 => (256, 210),
         Format::Bf16 => (1, 2),
-    };
-    let stride = columns / elements * block_bytes;
-    let mut encoded = vec![0; rows * stride];
-    for (row, bytes) in encoded.chunks_exact_mut(stride).enumerate() {
-        for (block, bytes) in bytes.chunks_exact_mut(block_bytes).enumerate() {
-            for (i, byte) in bytes.iter_mut().enumerate() {
-                *byte = ((row * 17 + block * 29 + i * 37 + 11) % 256) as u8;
-            }
-            match format {
-                Format::Bf16 => {
-                    let value = ((row + block * 3) % 17) as f32 / 16. - 0.5;
-                    bytes.copy_from_slice(&((value.to_bits() >> 16) as u16).to_le_bytes());
-                }
-                Format::Q6 => bytes[208..210].copy_from_slice(&0x3c00u16.to_le_bytes()),
-                _ => {
-                    bytes[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
-                    if matches!(format, Format::Q5 | Format::Common(K::Dense(D::Q4_K), _, _)) {
-                        bytes[2..4].copy_from_slice(&0x3800u16.to_le_bytes());
-                    }
-                }
+    }
+}
+fn fill_block(format: Format, (row, block): (usize, usize), bytes: &mut [u8]) {
+    for (i, byte) in bytes.iter_mut().enumerate() {
+        *byte = ((row * 17 + block * 29 + i * 37 + 11) % 256) as u8;
+    }
+    match format {
+        Format::Bf16 => {
+            let value = ((row + block * 3) % 17) as f32 / 16. - 0.5;
+            bytes.copy_from_slice(&((value.to_bits() >> 16) as u16).to_le_bytes());
+        }
+        Format::Q6 => bytes[208..210].copy_from_slice(&0x3c00u16.to_le_bytes()),
+        _ => {
+            bytes[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
+            if matches!(format, Format::Q5 | Format::Common(K::Dense(D::Q4_K), _, _)) {
+                bytes[2..4].copy_from_slice(&0x3800u16.to_le_bytes());
             }
         }
     }
-    let activation: Vec<u8> = (0..columns)
+}
+fn encode_matrix(format: Format, rows: usize, stride: usize, block_bytes: usize) -> Vec<u8> {
+    let mut encoded = vec![0; rows * stride];
+    for (row, bytes) in encoded.chunks_exact_mut(stride).enumerate() {
+        for (block, bytes) in bytes.chunks_exact_mut(block_bytes).enumerate() {
+            fill_block(format, (row, block), bytes);
+        }
+    }
+    encoded
+}
+fn activation_bytes(columns: usize, zero: bool) -> Vec<u8> {
+    (0..columns)
         .flat_map(|i| {
             let value =
                 if zero { if i.is_multiple_of(2) { -0.0f32 } else { 0.0 } } else { ((i % 31) as f32 - 15.) / 8. };
             value.to_le_bytes()
         })
-        .collect();
-    let x = upload(c, &activation);
-    let whole = upload(c, &encoded);
-    let mut output = upload(c, &vec![0xa5; rows * 4]);
-    project(c, format, &whole, &x, &mut output, rows, columns);
-    let mut actual = vec![0; rows * 4];
-    output.copy_to(&mut actual).unwrap();
-    let mut legacy = Vec::with_capacity(actual.len());
+        .collect()
+}
+/// The previously admitted path: the same matrix projected in tiles of at most 64 rows.
+fn legacy_tiles(c: &Context<'_>, format: Format, x: &DeviceBuffer<'_>, matrix: (&[u8], usize, usize)) -> Vec<u8> {
+    let (encoded, rows, columns) = matrix;
+    let stride = encoded.len() / rows;
+    let mut legacy = Vec::with_capacity(rows * 4);
     for first in (0..rows).step_by(64) {
         let count = (rows - first).min(64);
         let tile = upload(c, &encoded[first * stride..(first + count) * stride]);
         let mut tile_output = upload(c, &vec![0x5a; count * 4]);
-        project(c, format, &tile, &x, &mut tile_output, count, columns);
+        project(c, format, &tile, x, &mut tile_output, count, columns);
         let mut bytes = vec![0; count * 4];
         tile_output.copy_to(&mut bytes).unwrap();
         legacy.extend_from_slice(&bytes);
         tile_output.release().unwrap();
         tile.release().unwrap();
     }
+    legacy
+}
+fn assert_words_match(actual: &[u8], legacy: &[u8], name: &str, zero: bool) {
     for (i, (a, b)) in actual.as_chunks::<4>().0.iter().zip(legacy.as_chunks::<4>().0.iter()).enumerate() {
         let a = u32::from_le_bytes(*a);
         let b = u32::from_le_bytes(*b);
         assert!(f32::from_bits(a).is_finite(), "{name} row{i} nonfinite");
         assert_eq!(a, b, "{name} row{i} zero={zero}");
     }
-    let mut preserved = vec![0; encoded.len()];
-    whole.copy_to(&mut preserved).unwrap();
-    assert_eq!(preserved, encoded);
-    let mut preserved = vec![0; activation.len()];
-    x.copy_to(&mut preserved).unwrap();
-    assert_eq!(preserved, activation);
+}
+fn assert_preserved(buffer: &DeviceBuffer<'_>, expected: &[u8]) {
+    let mut preserved = vec![0; expected.len()];
+    buffer.copy_to(&mut preserved).unwrap();
+    assert_eq!(preserved, expected);
+}
+fn compare(c: &Context<'_>, format: Format, name: &str, (rows, columns): (usize, usize), zero: bool) {
+    let (elements, block_bytes) = format_geometry(format);
+    let stride = columns / elements * block_bytes;
+    let encoded = encode_matrix(format, rows, stride, block_bytes);
+    let activation = activation_bytes(columns, zero);
+    let x = upload(c, &activation);
+    let whole = upload(c, &encoded);
+    let mut output = upload(c, &vec![0xa5; rows * 4]);
+    project(c, format, &whole, &x, &mut output, rows, columns);
+    let mut actual = vec![0; rows * 4];
+    output.copy_to(&mut actual).unwrap();
+    let legacy = legacy_tiles(c, format, &x, (&encoded, rows, columns));
+    assert_words_match(&actual, &legacy, name, zero);
+    assert_preserved(&whole, &encoded);
+    assert_preserved(&x, &activation);
     output.release().unwrap();
     whole.release().unwrap();
     x.release().unwrap();
@@ -133,7 +157,7 @@ fn complete_selected_matrices_match_legacy_64_row_bits() {
         ("dense-bf16-gdn-z", Format::Bf16, 6144, 2560),
     ];
     for (name, format, rows, columns) in cases {
-        compare(&context, format, name, rows, columns, false);
-        compare(&context, format, name, rows, columns, true);
+        compare(&context, format, name, (rows, columns), false);
+        compare(&context, format, name, (rows, columns), true);
     }
 }

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl SharedGuKind, impl SharedDownKind, impl SharedTailCompletion, impl Context.
+//! Moved out of the parent module by STRA-338: impl SharedGuKind, impl SharedDownKind, impl SharedTailCompletion, impl
+//! Context.
 
 #[allow(unused_imports)]
 use super::*;

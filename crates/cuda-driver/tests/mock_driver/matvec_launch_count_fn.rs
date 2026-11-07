@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn matvec_launch_count, fn check_matvec_geometry, fn check_matvec_both_cleanup, fn check_launch_sync.
+//! Moved out of the parent module by STRA-338: fn matvec_launch_count, fn check_matvec_geometry, fn
+//! check_matvec_both_cleanup, fn check_launch_sync.
 
 #[allow(unused_imports)]
 use super::*;

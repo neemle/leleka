@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn plan_s2_gemv_quads, fn plan_s2_gemv_q8, fn plan_s2_gemv_fast, fn f16_to_f32, fn code_at, fn pack_codes ....
+//! Moved out of the parent module by STRA-338: fn plan_s2_gemv_quads, fn plan_s2_gemv_q8, fn plan_s2_gemv_fast, fn
+//! f16_to_f32, fn code_at, fn pack_codes ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -47,9 +48,9 @@ pub fn plan_s2_gemv_q8(n_in: i64, n_out: i64, threads_per_row: i32) -> Result<Op
     }))
 }
 
-/// `s2_gemv_fast` (measured negative in the Original; kept as the experiment record, not a fast path). The constant code
-/// table is static in the PTX, so there is no `ensure_lut` step. Dynamic shared memory: `threads_per_row * 4` plus, when
-/// `x` is staged, `4096 * 2` bytes in front.
+/// `s2_gemv_fast` (measured negative in the Original; kept as the experiment record, not a fast path). The constant
+/// code table is static in the PTX, so there is no `ensure_lut` step. Dynamic shared memory: `threads_per_row * 4`
+/// plus, when `x` is staged, `4096 * 2` bytes in front.
 pub fn plan_s2_gemv_fast(n_in: i64, n_out: i64, threads_per_row: i32, stage_x: bool) -> Result<Option<Plan>, Error> {
     const WHO: &str = "s2_gemv_fast";
     if n_in <= 0 || n_out <= 0 {
@@ -77,7 +78,8 @@ fn fast_checks(who: &'static str, n_in: i64, (threads_per_row, stage_x): (i32, b
     Ok(())
 }
 
-// ---- CPU models -------------------------------------------------------------------------------------------------------
+// ---- CPU models
+// -------------------------------------------------------------------------------------------------------
 
 /// binary16 bits to f32 (exact).
 pub fn f16_to_f32(bits: u16) -> f32 {
@@ -217,9 +219,10 @@ fn accumulate<const QE: usize>(w: &Weights, x: &[f32], o: usize, (first, stride)
     }
     a
 }
-/// Literal model of `s_gemv_q8_split_kernel` (warp per row): lane `l` takes 16 consecutive elements at `l*16 + 512*k` into
-/// sixteen accumulators; `acc = (((a0+a1)+(a2+a3))+((a4+a5)+(a6+a7))) + (((a8+a9)+(a10+a11))+((a12+a13)+(a14+a15)))`; lane 0
-/// then reads the `__shfl_down_sync` tree with steps 16, 8, 4, 2, 1. `act` holds the dequantised activations (`d * q`).
+/// Literal model of `s_gemv_q8_split_kernel` (warp per row): lane `l` takes 16 consecutive elements at `l*16 + 512*k`
+/// into sixteen accumulators; `acc = (((a0+a1)+(a2+a3))+((a4+a5)+(a6+a7))) +
+/// (((a8+a9)+(a10+a11))+((a12+a13)+(a14+a15)))`; lane 0 then reads the `__shfl_down_sync` tree with steps 16, 8, 4, 2,
+/// 1. `act` holds the dequantised activations (`d * q`).
 pub fn q8_split_f32(w: &Weights, act: &[f32]) -> Vec<f32> {
     const QE: usize = 16;
     (0..w.n_out)
