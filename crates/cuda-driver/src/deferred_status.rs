@@ -24,25 +24,27 @@ pub(crate) fn evaluate(readback: &[u8], stride: usize, order: &[usize], labels: 
             return Err(Error::InvalidDriverValue("Original prompt status"));
         }
     }
-    let word_at = |row: &[u8], stage: usize| -> Result<u32> {
-        Ok(u32::from_le_bytes(row[stage * 4..stage * 4 + 4].try_into().map_err(|_| Error::InvalidQwenShape)?))
-    };
     if stride == 10 {
         for row in readback.chunks_exact(stride * 4) {
             for &stage in order {
-                if word_at(row, stage)? != 0 {
-                    return Err(Error::NonFiniteMmqOutput(labels[stage]));
-                }
+                refuse_if_set(row, stage, labels)?;
             }
         }
     } else {
         for &stage in order {
             for row in readback.chunks_exact(stride * 4) {
-                if word_at(row, stage)? != 0 {
-                    return Err(Error::NonFiniteMmqOutput(labels[stage]));
-                }
+                refuse_if_set(row, stage, labels)?;
             }
         }
+    }
+    Ok(())
+}
+
+/// Refuses with the stage's label when the status word of `stage` in `row` is set.
+fn refuse_if_set(row: &[u8], stage: usize, labels: &[&'static str]) -> Result<()> {
+    let word = u32::from_le_bytes(row[stage * 4..stage * 4 + 4].try_into().map_err(|_| Error::InvalidQwenShape)?);
+    if word != 0 {
+        return Err(Error::NonFiniteMmqOutput(labels[stage]));
     }
     Ok(())
 }

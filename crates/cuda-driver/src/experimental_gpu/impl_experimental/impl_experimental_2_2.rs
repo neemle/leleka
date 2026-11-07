@@ -3,6 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
+mod gather_operands;
+use gather_operands::{Q8Gather, ResolveDims, StreamDims};
+
 impl<'c> Experimental<'c> {
     /// `kv_gather_q8_step`: dequantize the selected cells into fp16 scratch (K and V of the same pool).
     #[allow(clippy::too_many_arguments)] // closed ABI operands
@@ -22,13 +25,9 @@ impl<'c> Experimental<'c> {
     ) -> Result<()> {
         self.expect(Program::KvQ8)?;
         let grid = experimental::q8_gather_grid(max_ids, &p.shape)?;
-        let (codes, scales) = (p.shape.q8_code_bytes(p.pages), p.shape.q8_scale_bytes(p.pages));
-        let scratch = p.shape.gather_scratch_bytes(max_ids);
-        let reads =
-            self.call(Q8_GATHER_STEP).ro(k_q, codes)?.ro(v_q, codes)?.ro(k_scale, scales)?.ro(v_scale, scales)?;
-        let reads = reads.ro(table, p.table_entries * 4)?.ro(ids, max_ids * 4)?.ro(step, STEP_BYTES)?;
-        let launch = reads.shape_scalars(&p.shape).rw(k_scratch, scratch)?.rw(v_scratch, scratch)?.finish(grid)?;
-        self.run(vec![launch])
+        let (k_scratch, v_scratch) = (&*k_scratch, &*v_scratch);
+        let gather = Q8Gather { p, k_q, v_q, k_scale, v_scale, table, ids, step, max_ids, k_scratch, v_scratch };
+        self.run(vec![gather.launch(self, grid)?])
     }
 
     // --------------------------------------------------------------------------------- KV streaming
@@ -68,11 +67,9 @@ impl<'c> Experimental<'c> {
         if host.len() != runs.len() || slots.len() != runs.len() || runs.len() > 4 {
             return invalid("kv_stream: host/slot array counts differ from the format's runs");
         }
-        let call = map.bind(self.call(STREAM_RESOLVE), n_blocks, n_slots, true)?;
-        let call = call.i64(i64_of(n_slots)?).ro(ids, n_q * cap * 4)?.ro(steps, n_q * STEP_BYTES)?;
-        let resolve = call.i32(i32_of(n_q)?).i32(i32_of(cap)?).i32(shape.page_size as i32);
-        let resolve = resolve.finish(experimental::STREAM_RESOLVE_GRID)?;
-        let copy = self.stream_copy(map, &runs, host, slots, n_blocks, n_slots)?;
+        let stream = StreamDims { n_blocks, n_slots };
+        let resolve = self.resolve_launch(map, shape, ids, steps, ResolveDims { stream, n_q, cap })?;
+        let copy = self.stream_copy(map, &runs, (host, &*slots), stream)?;
         self.run(vec![resolve, copy])
     }
 
@@ -81,17 +78,15 @@ impl<'c> Experimental<'c> {
         &self,
         map: &StreamMap<'_, '_>,
         runs: &[(&'static str, u64)],
-        host: &[&DeviceBuffer<'_>],
-        slots: &[&mut DeviceBuffer<'_>],
-        n_blocks: u64,
-        n_slots: u64,
+        arrays: (&[&DeviceBuffer<'_>], &[&mut DeviceBuffer<'_>]),
+        dims: StreamDims,
     ) -> Result<Launch> {
         let copy = self
             .call(STREAM_COPY)
             .rw(&*map.ctl, CTL_INTS as u64 * 4)?
-            .rw(&*map.miss_block, n_slots * 4)?
-            .rw(&*map.miss_slot, n_slots * 4)?;
-        let mut copy = Self::stream_copy_arrays(copy, runs, host, slots, n_blocks, n_slots)?;
+            .rw(&*map.miss_block, dims.n_slots * 4)?
+            .rw(&*map.miss_slot, dims.n_slots * 4)?;
+        let mut copy = Self::stream_copy_arrays(copy, runs, arrays, dims)?;
         for i in 0..4 {
             copy = copy.i32(runs.get(i).map_or(0, |r| r.1 as i32));
         }
@@ -102,20 +97,18 @@ impl<'c> Experimental<'c> {
     fn stream_copy_arrays<'g>(
         mut copy: Call<'g, 'c>,
         runs: &[(&'static str, u64)],
-        host: &[&DeviceBuffer<'_>],
-        slots: &[&mut DeviceBuffer<'_>],
-        n_blocks: u64,
-        n_slots: u64,
+        (host, slots): (&[&DeviceBuffer<'_>], &[&mut DeviceBuffer<'_>]),
+        dims: StreamDims,
     ) -> Result<Call<'g, 'c>> {
         for i in 0..4 {
             copy = match (host.get(i), runs.get(i)) {
-                (Some(h), Some(run)) => copy.ro(h, n_blocks * run.1)?,
+                (Some(h), Some(run)) => copy.ro(h, dims.n_blocks * run.1)?,
                 _ => copy.null(),
             };
         }
         for i in 0..4 {
             copy = match (slots.get(i), runs.get(i)) {
-                (Some(s), Some(run)) => copy.rw(s, n_slots * run.1)?,
+                (Some(s), Some(run)) => copy.rw(s, dims.n_slots * run.1)?,
                 _ => copy.null(),
             };
         }

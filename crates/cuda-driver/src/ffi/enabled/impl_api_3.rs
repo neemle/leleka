@@ -125,7 +125,8 @@ impl Api {
         })
     }
     pub(crate) fn fixup_mmq(&self, function: FunctionHandle, grid: u32, args: &mut MmqFixupArguments) -> Result<()> {
-        // SAFETY: closed fixed 13-param ABI, actual same scratch/result after completed mul; args retained through sync.
+        // SAFETY: closed fixed 13-param ABI, actual same scratch/result after completed mul; args retained through
+        // sync.
         check("cuLaunchKernel", unsafe {
             (self.launch_kernel)(
                 function.0 as *mut c_void,

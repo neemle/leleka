@@ -103,6 +103,12 @@ impl<'ctx> GdnStateFiniteGuard<'ctx> {
         &self,
         next: &DeviceBuffer<'_>,
     ) -> Result<([ffi::FunctionHandle; 2], ffi::BufferHandle, ffi::BufferHandle)> {
+        let functions = self.admit_owner()?;
+        let (source, status) = self.admit_buffers(next)?;
+        Ok((functions, source, status))
+    }
+    /// The guard still owns a live context, its two functions and its module.
+    fn admit_owner(&self) -> Result<[ffi::FunctionHandle; 2]> {
         if self.failed || self.context.is_poisoned() || self.context.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
@@ -110,6 +116,10 @@ impl<'ctx> GdnStateFiniteGuard<'ctx> {
         if self.module.is_none() {
             return Err(Error::ContextPoisoned);
         }
+        Ok(functions)
+    }
+    /// The state and status buffers belong to the context, have the exact sizes and do not overlap.
+    fn admit_buffers(&self, next: &DeviceBuffer<'_>) -> Result<(ffi::BufferHandle, ffi::BufferHandle)> {
         let status_buffer = self.status.as_ref().ok_or(Error::ContextPoisoned)?;
         if !std::ptr::eq(self.context, next.context) || !std::ptr::eq(self.context, status_buffer.context) {
             return Err(Error::ContextMismatch);
@@ -124,7 +134,7 @@ impl<'ctx> GdnStateFiniteGuard<'ctx> {
         if source.overlaps(STATE_BYTES, status, STATUS_BYTES) {
             return Err(Error::OutputAliasesInput);
         }
-        Ok((functions, source, status))
+        Ok((source, status))
     }
     /// Zeroes the status word, scans the whole state and reads the word back.
     fn launch_scan(

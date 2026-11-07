@@ -100,10 +100,22 @@ mod installed {
             if !epsilon.is_finite() || epsilon < 0. {
                 return Err(Error::InvalidQwenShape);
             }
-            let context = self.context;
-            if context.poisoned() || self.module.is_none() {
+            if self.context.poisoned() || self.module.is_none() {
                 return Err(Error::ContextPoisoned);
             }
+            let (layout, handles) = self.admit_buffers(operation, tokens, buffers)?;
+            let kernel = self.functions[slot(operation)?];
+            let arguments = Arguments::with_layout(operation, layout, handles, epsilon);
+            self.launch_synchronized(kernel, operation, arguments)
+        }
+        /// Layout, buffer extents and budget admission of one launch; returns the layout and the buffer handles.
+        fn admit_buffers(
+            &self,
+            operation: Operation,
+            tokens: usize,
+            buffers: &[&DeviceBuffer<'_>],
+        ) -> Result<(qwen_ffi::Layout, [ffi::BufferHandle; 9])> {
+            let context = self.context;
             let layout = batch_layout(operation, tokens)?;
             if buffers.len() != layout.count {
                 return Err(Error::InvalidQwenShape);
@@ -113,9 +125,7 @@ mod installed {
             if context.allocated_bytes() > context.budget_bytes() {
                 return Err(Error::BudgetExceeded);
             }
-            let kernel = self.functions[slot(operation)?];
-            let arguments = Arguments::with_layout(operation, layout, handles, epsilon);
-            self.launch_synchronized(kernel, operation, arguments)
+            Ok((layout, handles))
         }
         fn buffer_handles(&self, buffers: &[&DeviceBuffer<'_>]) -> Result<([ffi::BufferHandle; 9], [usize; 9])> {
             let first = buffers[0].handle.ok_or(Error::ContextPoisoned)?;

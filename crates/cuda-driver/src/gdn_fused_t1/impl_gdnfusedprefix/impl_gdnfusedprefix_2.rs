@@ -210,10 +210,7 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
         let x = self.bind(Role::Mixed, mixed, N_EMBD * F32)?;
         let wa = self.bind(Role::WAlpha, w_alpha, HV * N_EMBD * F16)?;
         let wb = self.bind(Role::WBeta, w_beta, HV * N_EMBD * F16)?;
-        let dt_h = self.bind(Role::Dt, dt, HV * F32)?;
-        let a_h = self.bind(Role::A, ssm_a, HV * F32)?;
-        let gate_h = self.bind(Role::Gate, gate, GdnFusedStage::Gate.bytes())?;
-        let beta_h = self.bind(Role::Beta, beta, GdnFusedStage::Beta.bytes())?;
+        let [dt_h, a_h, gate_h, beta_h] = self.bind_ab_gates([dt, ssm_a, gate, beta])?;
         if self.checks != GdnFusedStage::RawAlpha.slot() {
             return Err(Error::InvalidQwenShape);
         }
@@ -221,5 +218,17 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
         let raw_status =
             self.batch.status_handle()?.checked_subspan(STATUS_BYTES, GdnFusedStage::RawAlpha.slot() * F32, 2 * F32)?;
         Ok([x, wa, wb, dt_h, a_h, gate_h, beta_h, raw_status])
+    }
+    /// Binds the `dt`, `ssm_a`, gate and beta operands of `fused_gdn_ab`, in argument order.
+    fn bind_ab_gates(
+        &mut self,
+        [dt, ssm_a, gate, beta]: [&'lease DeviceBuffer<'lease>; 4],
+    ) -> Result<[ffi::BufferHandle; 4]> {
+        Ok([
+            self.bind(Role::Dt, dt, HV * F32)?,
+            self.bind(Role::A, ssm_a, HV * F32)?,
+            self.bind(Role::Gate, gate, GdnFusedStage::Gate.bytes())?,
+            self.bind(Role::Beta, beta, GdnFusedStage::Beta.bytes())?,
+        ])
     }
 }

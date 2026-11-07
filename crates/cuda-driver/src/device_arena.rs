@@ -75,12 +75,16 @@ impl DeviceArenaPlan {
                 self.used = end;
                 Ok(Some(start))
             }
-            _ => Err(format!(
-                "DeviceArena out of memory: asked for {bytes} B at offset {} (align {align}) in a {} B region - the plan from P1.S9 did not close",
-                start.unwrap_or(u64::MAX),
-                self.capacity
-            )),
+            _ => Err(self.out_of_memory(bytes, align, start)),
         }
+    }
+    fn out_of_memory(&self, bytes: u64, align: u64, start: Option<u64>) -> String {
+        format!(
+            "DeviceArena out of memory: asked for {bytes} B at offset {} (align {align}) in a {} B region - \
+             the plan from P1.S9 did not close",
+            start.unwrap_or(u64::MAX),
+            self.capacity
+        )
     }
 }
 
