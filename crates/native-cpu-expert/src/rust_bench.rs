@@ -116,6 +116,12 @@ pub fn dequantize_expert(f: &NativeFormat, blob: &[u8]) -> Result<DequantizedExp
     let mut gate = zeros(n)?;
     let mut up = zeros(n)?;
     let mut down = zeros(n)?;
+    dequantize_gate_up(f, blob, (&mut gate, &mut up))?;
+    dequantize_down(f, blob, &mut down)?;
+    Ok(DequantizedExpert { gate, up, down })
+}
+fn dequantize_gate_up(f: &NativeFormat, blob: &[u8], out: (&mut [f32], &mut [f32])) -> Result<()> {
+    let (gate, up) = out;
     for r in 0..f.n_ff {
         super::rust_dequant::dequantize(
             f.gu,
@@ -128,6 +134,9 @@ pub fn dequantize_expert(f: &NativeFormat, blob: &[u8]) -> Result<DequantizedExp
             &mut up[r * f.n_embd..(r + 1) * f.n_embd],
         )?;
     }
+    Ok(())
+}
+fn dequantize_down(f: &NativeFormat, blob: &[u8], down: &mut [f32]) -> Result<()> {
     for r in 0..f.n_embd {
         super::rust_dequant::dequantize(
             f.down,
@@ -135,7 +144,7 @@ pub fn dequantize_expert(f: &NativeFormat, blob: &[u8]) -> Result<DequantizedExp
             &mut down[r * f.n_ff..(r + 1) * f.n_ff],
         )?;
     }
-    Ok(DequantizedExpert { gate, up, down })
+    Ok(())
 }
 pub fn float_oracle(f: &NativeFormat, blob: &[u8], input: &[f32]) -> Result<Vec<f32>> {
     f.validate()?;
@@ -146,23 +155,29 @@ pub fn float_oracle(f: &NativeFormat, blob: &[u8], input: &[f32]) -> Result<Vec<
     let mut out = zeros(input.len())?;
     let mut hidden = zeros(f.n_ff)?;
     for (x, o) in input.chunks_exact(f.n_embd).zip(out.chunks_exact_mut(f.n_embd)) {
-        for (r, h) in hidden.iter_mut().enumerate() {
-            let (mut g, mut u) = (0.0f64, 0.0f64);
-            for (i, &x) in x.iter().enumerate() {
-                g += w.gate[r * f.n_embd + i] as f64 * x as f64;
-                u += w.up[r * f.n_embd + i] as f64 * x as f64;
-            }
-            *h = (g / (1.0 + (-g).exp()) * u) as f32;
-        }
-        for (r, o) in o.iter_mut().enumerate() {
-            let mut value = 0.0f64;
-            for (i, &h) in hidden.iter().enumerate() {
-                value += w.down[r * f.n_ff + i] as f64 * h as f64;
-            }
-            *o = value as f32;
-        }
+        oracle_hidden(f, &w, x, &mut hidden);
+        oracle_down(f, &w, &hidden, o);
     }
     Ok(out)
+}
+fn oracle_hidden(f: &NativeFormat, w: &DequantizedExpert, x: &[f32], hidden: &mut [f32]) {
+    for (r, h) in hidden.iter_mut().enumerate() {
+        let (mut g, mut u) = (0.0f64, 0.0f64);
+        for (i, &x) in x.iter().enumerate() {
+            g += w.gate[r * f.n_embd + i] as f64 * x as f64;
+            u += w.up[r * f.n_embd + i] as f64 * x as f64;
+        }
+        *h = (g / (1.0 + (-g).exp()) * u) as f32;
+    }
+}
+fn oracle_down(f: &NativeFormat, w: &DequantizedExpert, hidden: &[f32], o: &mut [f32]) {
+    for (r, o) in o.iter_mut().enumerate() {
+        let mut value = 0.0f64;
+        for (i, &h) in hidden.iter().enumerate() {
+            value += w.down[r * f.n_ff + i] as f64 * h as f64;
+        }
+        *o = value as f32;
+    }
 }
 pub fn synthetic_blob(f: &NativeFormat, seed: u32) -> Result<Vec<u8>> {
     f.validate()?;
@@ -172,33 +187,36 @@ pub fn synthetic_blob(f: &NativeFormat, seed: u32) -> Result<Vec<u8>> {
     for (kind, rows, cols, offset) in
         [(f.gu, f.n_ff, f.n_embd, 0), (f.gu, f.n_ff, f.n_embd, f.up_offset), (f.down, f.n_embd, f.n_ff, f.down_offset)]
     {
-        let n = rows.checked_mul(cols).ok_or(Error::Shape)?;
-        let mut w = zeros(n)?;
-        for r in 0..rows {
-            let scale = 0.02f32 * (0.5f32 + (r % 7) as f32 / 7.0f32);
-            for c in 0..cols {
-                w[r * cols + c] = scale * nd.next(&mut rng);
-            }
-        }
-        let imatrix = if super::rust_model_quant::requires_imatrix(kind) {
-            let mut v = zeros(cols)?;
-            v.fill(1.0);
-            Some(v)
-        } else {
-            None
-        };
-        let bytes = kind.row_bytes(cols)?.checked_mul(rows).ok_or(Error::Shape)?;
-        super::rust_model_quant::quantize_chunk(
-            kind,
-            &w,
-            &mut out[offset..offset + bytes],
-            0,
-            rows,
-            cols,
-            imatrix.as_deref(),
-        )?;
+        let w = synthetic_weights(rows, cols, (&mut nd, &mut rng))?;
+        quantize_part(kind, &w, &mut out[offset..], (rows, cols))?;
     }
     Ok(out)
+}
+fn synthetic_weights(rows: usize, cols: usize, noise: (&mut NormalFloat, &mut Mt19937)) -> Result<Vec<f32>> {
+    let (nd, rng) = noise;
+    let n = rows.checked_mul(cols).ok_or(Error::Shape)?;
+    let mut w = zeros(n)?;
+    for r in 0..rows {
+        let scale = 0.02f32 * (0.5f32 + (r % 7) as f32 / 7.0f32);
+        for c in 0..cols {
+            w[r * cols + c] = scale * nd.next(rng);
+        }
+    }
+    Ok(w)
+}
+/// Quantises `w` into the front of `dest` (the part of the blob that starts at the tensor's offset).
+fn quantize_part(kind: Kind, w: &[f32], dest: &mut [u8], dims: (usize, usize)) -> Result<()> {
+    let (rows, cols) = dims;
+    let imatrix = if super::rust_model_quant::requires_imatrix(kind) {
+        let mut v = zeros(cols)?;
+        v.fill(1.0);
+        Some(v)
+    } else {
+        None
+    };
+    let bytes = kind.row_bytes(cols)?.checked_mul(rows).ok_or(Error::Shape)?;
+    super::rust_model_quant::quantize_chunk(kind, w, &mut dest[..bytes], 0, rows, cols, imatrix.as_deref())?;
+    Ok(())
 }
 pub fn check_inputs(seed: u32, rows: usize, width: usize) -> Result<Vec<f32>> {
     let mut rng = Mt19937::new(11u32.wrapping_add(seed));

@@ -1,8 +1,10 @@
-//! Start-up report of the CPUs the expert kernels run on and of the kernel family chosen for them (operator log only, no behaviour).
+//! Start-up report of the CPUs the expert kernels run on and of the kernel family chosen for them (operator log only,
+//! no behaviour).
 //!
-//! The kernel family (AVX-512 or AVX2) is decided once per process by `rust_simd::dispatch()`. This report probes every logical CPU the
-//! process may run on (a thread pinned to it, `cpuid`, `xgetbv`) and groups the identical ones, so a machine with several packages or
-//! with unlike cores shows each kind on its own line, and a core that cannot run the chosen family is named.
+//! The kernel family (AVX-512 or AVX2) is decided once per process by `rust_simd::dispatch()`. This report probes
+//! every logical CPU the process may run on (a thread pinned to it, `cpuid`, `xgetbv`) and groups the identical ones,
+//! so a machine with several packages or with unlike cores shows each kind on its own line, and a core that cannot run
+//! the chosen family is named.
 use core::arch::x86_64::{__cpuid, __cpuid_count, _xgetbv};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -162,7 +164,8 @@ fn process_line(dispatch: &crate::rust_simd::Dispatch) -> String {
     )
 }
 
-/// One line per kind of logical CPU, then one line with the kernel family the process chose and the switches that changed it.
+/// One line per kind of logical CPU, then one line with the kernel family the process chose and the switches that
+/// changed it.
 pub fn cpu_kernel_report() -> Vec<String> {
     let groups = probe_groups();
     let mut lines: Vec<String> = groups.iter().map(|(core, cpus)| core_line(core, cpus)).collect();

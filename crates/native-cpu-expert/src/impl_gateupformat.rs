@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GateUpFormat, impl DownFormat, impl PreparedJob, impl DirectCpuPool, impl Drop_for_DirectCpuPool, impl CompletedJob.
+//! Moved out of the parent module by STRA-338: impl GateUpFormat, impl DownFormat, impl PreparedJob, impl DirectCpuPool,
+//! impl Drop_for_DirectCpuPool, impl CompletedJob.
 
 #[allow(unused_imports)]
 use super::*;
@@ -146,7 +147,8 @@ impl DirectCpuPool {
     pub fn workers(&self) -> usize {
         self.workers
     }
-    /// `LELEKA_POOL_TIMING=1`: the host's stage times of `compute_group` summed since the last call, in ms (see `POOL_TIMING_STAGES`).
+    /// `LELEKA_POOL_TIMING=1`: the host's stage times of `compute_group` summed since the last call, in ms
+    /// (see `POOL_TIMING_STAGES`).
     pub fn take_timing(&mut self) -> Option<[f64; POOL_TIMING_STAGES]> {
         self.native.take_timing()
     }
