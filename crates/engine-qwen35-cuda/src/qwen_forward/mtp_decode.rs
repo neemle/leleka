@@ -73,63 +73,27 @@ mod tests {
 mod draft_bound_tests {
     use super::*;
 
+    struct Predictions {
+        original: [TokenId; 5],
+        candidate: [TokenId; 5],
+        absent_eos: TokenId,
+    }
+
     // Pure scheduling proof, not a ModelBinding, Session, or numerical certificate.
     // The literal original loop executes first against independent input storage.
     #[test]
     fn original_first_consumed_prefix_matches_capacity_depth_remaining_and_eos() {
         let vocabulary = Dimension::new(248320).unwrap();
-        let original_predictions = [101, 203, 307, 409, 503].map(|id| TokenId::new(id, vocabulary).unwrap());
-        let candidate_predictions = [101, 203, 307, 409, 503].map(|id| TokenId::new(id, vocabulary).unwrap());
-        let absent_eos = TokenId::new(248044, vocabulary).unwrap();
+        let predictions = Predictions {
+            original: [101, 203, 307, 409, 503].map(|id| TokenId::new(id, vocabulary).unwrap()),
+            candidate: [101, 203, 307, 409, 503].map(|id| TokenId::new(id, vocabulary).unwrap()),
+            absent_eos: TokenId::new(248044, vocabulary).unwrap(),
+        };
         for position in [0, 262140, 262142] {
             for depth in 1..=4 {
                 for remaining in 1..=6 {
                     let limit = window_limit(position, depth, remaining).unwrap();
-                    for capacity in 1..=3.min(limit) {
-                        for eos in std::iter::once(None)
-                            .chain(std::iter::once(Some(absent_eos)))
-                            .chain(original_predictions.into_iter().map(Some))
-                        {
-                            let mut original = vec![original_predictions[0]];
-                            let mut original_steps = 0;
-                            if Some(original[0]) != eos {
-                                for prediction in &original_predictions[1..limit + 1] {
-                                    if original.last().copied() == eos {
-                                        break;
-                                    }
-                                    original.push(*prediction);
-                                    original_steps += 1;
-                                }
-                            }
-                            let original_rows =
-                                if Some(original[0]) == eos { 0 } else { capacity.min(limit).min(original.len()) };
-                            let original_consumed = &original[..original_rows];
-
-                            let mut candidate = vec![candidate_predictions[0]];
-                            let mut candidate_steps = 0;
-                            let needed = needed_draft_predictions(capacity, limit).unwrap();
-                            if Some(candidate[0]) != eos {
-                                for prediction in &candidate_predictions[1..needed + 1] {
-                                    if candidate.last().copied() == eos {
-                                        break;
-                                    }
-                                    candidate.push(*prediction);
-                                    candidate_steps += 1;
-                                }
-                            }
-                            let candidate_rows =
-                                if Some(candidate[0]) == eos { 0 } else { capacity.min(limit).min(candidate.len()) };
-                            assert_eq!(&candidate[..candidate_rows], original_consumed);
-                            assert_eq!(candidate_steps, candidate.len() - 1);
-                            assert!(candidate_steps <= needed);
-                            assert!(candidate_steps <= original_steps);
-                            if candidate_rows == 0 {
-                                assert_eq!(candidate_steps, 0);
-                            } else {
-                                assert_eq!(candidate.last().copied() == eos, original_consumed.last().copied() == eos);
-                            }
-                        }
-                    }
+                    assert_capacity_cases(&predictions, limit);
                 }
             }
         }
@@ -138,6 +102,61 @@ mod draft_bound_tests {
         assert_eq!(needed_draft_predictions(0, 4), Err(Error::Overflow));
         assert_eq!(needed_draft_predictions(3, 0), Err(Error::Overflow));
         assert_eq!(needed_draft_predictions(3, 1), Ok(0));
+    }
+
+    fn assert_capacity_cases(predictions: &Predictions, limit: usize) {
+        for capacity in 1..=3.min(limit) {
+            for eos in std::iter::once(None)
+                .chain(std::iter::once(Some(predictions.absent_eos)))
+                .chain(predictions.original.into_iter().map(Some))
+            {
+                assert_candidate_matches_original(predictions, capacity, limit, eos);
+            }
+        }
+    }
+
+    // The chain a drafter produces from `predictions[0]` plus `upto` more, stopping after `eos`; and its step count.
+    fn draft_chain(predictions: &[TokenId; 5], upto: usize, eos: Option<TokenId>) -> (Vec<TokenId>, usize) {
+        let mut chain = vec![predictions[0]];
+        let mut steps = 0;
+        if Some(chain[0]) != eos {
+            for prediction in &predictions[1..upto + 1] {
+                if chain.last().copied() == eos {
+                    break;
+                }
+                chain.push(*prediction);
+                steps += 1;
+            }
+        }
+        (chain, steps)
+    }
+
+    fn consumed_rows(chain: &[TokenId], eos: Option<TokenId>, capacity: usize, limit: usize) -> usize {
+        if Some(chain[0]) == eos { 0 } else { capacity.min(limit).min(chain.len()) }
+    }
+
+    fn assert_candidate_matches_original(
+        predictions: &Predictions,
+        capacity: usize,
+        limit: usize,
+        eos: Option<TokenId>,
+    ) {
+        let (original, original_steps) = draft_chain(&predictions.original, limit, eos);
+        let original_rows = consumed_rows(&original, eos, capacity, limit);
+        let original_consumed = &original[..original_rows];
+
+        let needed = needed_draft_predictions(capacity, limit).unwrap();
+        let (candidate, candidate_steps) = draft_chain(&predictions.candidate, needed, eos);
+        let candidate_rows = consumed_rows(&candidate, eos, capacity, limit);
+        assert_eq!(&candidate[..candidate_rows], original_consumed);
+        assert_eq!(candidate_steps, candidate.len() - 1);
+        assert!(candidate_steps <= needed);
+        assert!(candidate_steps <= original_steps);
+        if candidate_rows == 0 {
+            assert_eq!(candidate_steps, 0);
+        } else {
+            assert_eq!(candidate.last().copied() == eos, original_consumed.last().copied() == eos);
+        }
     }
 }
 

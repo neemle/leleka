@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_Transport, fn at, fn routed, fn shared_project, fn shared, impl Packed ....
+//! Moved out of the parent module by STRA-338: impl Drop_for_Transport, fn at, fn routed, fn shared_project, fn shared,
+//! impl Packed ....
 
 #[allow(unused_imports)]
 use super::*;

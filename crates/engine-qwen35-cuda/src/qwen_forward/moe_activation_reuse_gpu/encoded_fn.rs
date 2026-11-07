@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn encoded, fn exact, fn bounded_gate_up, fn down_projection, fn raw, fn down ....
+//! Moved out of the parent module by STRA-338: fn encoded, fn exact, fn bounded_gate_up, fn down_projection, fn raw, fn
+//! down ....
 
 #[allow(unused_imports)]
 use super::*;

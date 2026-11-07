@@ -83,6 +83,38 @@ mod tests {
         assert!(draft.residual.is_none());
     }
 
+    fn probe_frame(stage: &MtpChunkStage<'_>, anchor: TargetStepOrigin) -> MtpFrame {
+        MtpFrame {
+            binding: stage.candidate.binding.clone(),
+            token: TokenId::new(1, Dimension::new(248320).unwrap()).unwrap(),
+            position: Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap(),
+            origin: anchor,
+            epoch: Rc::clone(&stage.candidate.epoch),
+            generation: 0,
+            depth: 0,
+        }
+    }
+
+    fn commit_private_branch(stage: &mut MtpChunkStage<'_>, frame: &MtpFrame) {
+        let pending = stage
+            .candidate
+            .kv
+            .append(frame, vec![0; 1024].into_boxed_slice(), vec![0; 1024].into_boxed_slice())
+            .unwrap();
+        let mut invalid = vec![0.0; 10240];
+        invalid[10239] = f32::NAN;
+        assert_eq!(stage.candidate.commit(frame, pending.clone(), invalid.into_boxed_slice()), Err(Error::NonFinite));
+        assert_eq!(stage.candidate.next_position, 0);
+        stage.candidate.commit(frame, pending, vec![0.0; 10240].into_boxed_slice()).unwrap();
+    }
+
+    fn assert_branch_is_private(stage: &MtpChunkStage<'_>, original_cells: &Rc<Vec<Rc<super::super::CellPair>>>) {
+        assert_eq!(stage.candidate.next_position, 1);
+        assert_eq!(stage.original.next_position, 0);
+        assert!(stage.original.residual.is_none());
+        assert!(Rc::ptr_eq(&stage.original.kv.cells, original_cells));
+    }
+
     #[test]
     fn chunk_abort_keeps_actual_original_draft_cells_epoch_and_checkpoints() {
         let (target, mut draft) = owners();
@@ -92,39 +124,11 @@ mod tests {
         let retained = draft.retained.get();
         let anchor = target.target_origin().unwrap();
         {
-            let mut stage = draft
-                .stage_chunk_bound(
-                    &target,
-                    anchor.clone(),
-                    Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap(),
-                )
-                .unwrap();
-            let frame = MtpFrame {
-                binding: stage.candidate.binding.clone(),
-                token: TokenId::new(1, Dimension::new(248320).unwrap()).unwrap(),
-                position: Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap(),
-                origin: anchor,
-                epoch: Rc::clone(&stage.candidate.epoch),
-                generation: 0,
-                depth: 0,
-            };
-            let pending = stage
-                .candidate
-                .kv
-                .append(&frame, vec![0; 1024].into_boxed_slice(), vec![0; 1024].into_boxed_slice())
-                .unwrap();
-            let mut invalid = vec![0.0; 10240];
-            invalid[10239] = f32::NAN;
-            assert_eq!(
-                stage.candidate.commit(&frame, pending.clone(), invalid.into_boxed_slice()),
-                Err(Error::NonFinite)
-            );
-            assert_eq!(stage.candidate.next_position, 0);
-            stage.candidate.commit(&frame, pending, vec![0.0; 10240].into_boxed_slice()).unwrap();
-            assert_eq!(stage.candidate.next_position, 1);
-            assert_eq!(stage.original.next_position, 0);
-            assert!(stage.original.residual.is_none());
-            assert!(Rc::ptr_eq(&stage.original.kv.cells, &original_cells));
+            let position = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
+            let mut stage = draft.stage_chunk_bound(&target, anchor.clone(), position).unwrap();
+            let frame = probe_frame(&stage, anchor);
+            commit_private_branch(&mut stage, &frame);
+            assert_branch_is_private(&stage, &original_cells);
             // Drop the actual successfully computed private branch without
             // publication, as required by a later target-stage failure.
         }

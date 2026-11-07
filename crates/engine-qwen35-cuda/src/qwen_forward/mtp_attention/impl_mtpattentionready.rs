@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpAttentionReady, impl MtpAttentionStage, fn produce_kv_cell, impl MtpGated, impl RetainedAttended, impl Drop_for_RetainedAttended ....
+//! Moved out of the parent module by STRA-338: impl MtpAttentionReady, impl MtpAttentionStage, fn produce_kv_cell, impl
+//! MtpGated, impl RetainedAttended, impl Drop_for_RetainedAttended ....
 
 #[allow(unused_imports)]
 use super::*;

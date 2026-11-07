@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn expert_mlp, fn project_cached_gate_up, fn project_retained_gate_up, fn finish_cached_mlp.
+//! Moved out of the parent module by STRA-338: fn expert_mlp, fn project_cached_gate_up, fn project_retained_gate_up,
+//! fn finish_cached_mlp.
 
 use super::project_matrix_fn::{gate_up_dims, gate_up_prepared_format};
 #[allow(unused_imports)]

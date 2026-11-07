@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn ordered_down_refusal, fn use_direct_packets, fn validate_packet_pairs, fn execute_direct_packets, fn finish_shared, fn use_shared_tail ....
+//! Moved out of the parent module by STRA-338: fn ordered_down_refusal, fn use_direct_packets, fn
+//! validate_packet_pairs, fn execute_direct_packets, fn finish_shared, fn use_shared_tail ....
 
 #[allow(unused_imports)]
 use super::direct_packets_fns::PacketRun;

@@ -107,14 +107,19 @@ impl<'ctx> MoeWeightCache<'ctx> {
     pub(crate) fn new(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<Self> {
         Self::new_with_mtp_experts(binding, context, true)
     }
-    /// Bytes `new` charges against the budget for the pinned MTP pack: the dense roles always, the 675 MiB expert bank only when it is uploaded.
+    /// Bytes `new` charges against the budget for the pinned MTP pack: the dense roles always, the 675 MiB expert bank
+    /// only when it is uploaded.
     pub(in crate::qwen_forward) const fn mtp_pack_charge(mtp_experts: bool) -> usize {
         (if mtp_experts { MTP_PACK_EXPERT_BANK_BYTES } else { 0 }) + MTP_DENSE_LIMIT
     }
-    /// `mtp_experts == false` leaves the pinned pack's EXPERT BANK (707,788,800 bytes, the draft layer's routed experts) out of VRAM. The serve stack
-    /// passes false when it loads the draft layer from an RT directory (`--mtp-rt-dir`, the product path): that path streams its own copy of the
-    /// experts (`original_mtp_rt_bank`) and never reads this one, so keeping both held 675 MiB of VRAM (and the host copy during the upload) for nothing.
-    /// The pack's dense roles are still uploaded: the draft-KV recording of the prompt path reads them through `mtp_matrix`.
+    /// `mtp_experts == false` leaves the pinned pack's EXPERT BANK (707,788,800 bytes, the draft layer's routed
+    /// experts) out of VRAM. The serve stack
+    /// passes false when it loads the draft layer from an RT directory (`--mtp-rt-dir`, the product path): that path
+    /// streams its own copy of the
+    /// experts (`original_mtp_rt_bank`) and never reads this one, so keeping both held 675 MiB of VRAM (and the host
+    /// copy during the upload) for nothing.
+    /// The pack's dense roles are still uploaded: the draft-KV recording of the prompt path reads them through
+    /// `mtp_matrix`.
     pub(crate) fn new_with_mtp_experts(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
@@ -223,7 +228,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
         *self.mtp_experts.get_mut() = Some(fixed);
         Ok(())
     }
-    /// Existing explicit NativeDown outer256 retained-GR mode only. All old    /// constructors keep the original full-window MTP transport.
+    /// Existing explicit NativeDown outer256 retained-GR mode only. All old
+    /// constructors keep the original full-window MTP transport.
     pub(crate) fn new_native_integer_iq3_mmq_retained_mtp_kv(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,

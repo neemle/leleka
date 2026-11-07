@@ -114,31 +114,43 @@ mod fixed_workspace_gpu {
         out.copy_from(values).unwrap();
         out
     }
+    // Where one quantized matrix lives inside an expert blob: `rows` x `columns` codes at `codes`, `chunks` scales per
+    // row at `scales`.
+    struct BlobMatrix {
+        rows: usize,
+        columns: usize,
+        codes: usize,
+        scales: usize,
+        chunks: usize,
+    }
     fn bank_fixture() -> Vec<u8> {
         let mut bank = vec![0; BANK_BYTES];
-        let palette = [0xe4, 0x39, 0x4e, 0x93];
         for expert in IDS {
             let base = expert as usize * BLOB_BYTES;
-            let blob = &mut bank[base..base + BLOB_BYTES];
-            for (rows, columns, codes, scales, chunks) in
-                [(1280, 640, 0, 1_228_800, 40), (2560, 160, 819_200, 1_331_200, 10)]
-            {
-                for row in 0..rows {
-                    for col in 0..columns {
-                        blob[codes + row * columns + col] =
-                            palette[(expert as usize + row * 3 + col * 5 + col / 8) % 4];
-                    }
-                    for chunk in 0..chunks {
-                        // Literal half 2^-10, alternating sign with distinct rows.
-                        let half =
-                            0x1400u16 | if (row + chunk + expert as usize).is_multiple_of(2) { 0 } else { 0x8000 };
-                        let at = scales + (row * chunks + chunk) * 2;
-                        blob[at..at + 2].copy_from_slice(&half.to_le_bytes());
-                    }
-                }
-            }
+            fill_blob(&mut bank[base..base + BLOB_BYTES], expert as usize);
         }
         bank
+    }
+    fn fill_blob(blob: &mut [u8], expert: usize) {
+        for (rows, columns, codes, scales, chunks) in
+            [(1280, 640, 0, 1_228_800, 40), (2560, 160, 819_200, 1_331_200, 10)]
+        {
+            fill_blob_matrix(blob, expert, &BlobMatrix { rows, columns, codes, scales, chunks });
+        }
+    }
+    fn fill_blob_matrix(blob: &mut [u8], expert: usize, matrix: &BlobMatrix) {
+        let palette = [0xe4, 0x39, 0x4e, 0x93];
+        for row in 0..matrix.rows {
+            for col in 0..matrix.columns {
+                blob[matrix.codes + row * matrix.columns + col] = palette[(expert + row * 3 + col * 5 + col / 8) % 4];
+            }
+            for chunk in 0..matrix.chunks {
+                // Literal half 2^-10, alternating sign with distinct rows.
+                let half = 0x1400u16 | if (row + chunk + expert).is_multiple_of(2) { 0 } else { 0x8000 };
+                let at = matrix.scales + (row * matrix.chunks + chunk) * 2;
+                blob[at..at + 2].copy_from_slice(&half.to_le_bytes());
+            }
+        }
     }
     fn matrix(rows: usize, columns: usize, half: u16, seed: usize) -> Vec<u8> {
         let mut result = Vec::with_capacity(rows * columns / 32 * 34);
@@ -190,72 +202,73 @@ mod fixed_workspace_gpu {
         let observed = t.observations.take().ok_or(Error::IdentityMismatch)?;
         t.finish(result.map(|output| (output, observed)))
     }
-    #[test]
-    #[ignore = "Root sole GPU: one new original-first fixed draft MoE storage proof"]
-    fn original_first_fixed_draft_moe_repeat_abort_and_cleanup() {
-        assert_eq!(std::env::var("LELEKA_STRA169_RUN_FIXED_DRAFT_MOE").as_deref(), Ok("yes"));
-        let driver = Driver::load().unwrap();
-        let device = driver.device(0).unwrap();
-        let ctx = device.create_context(1024 * 1024 * 1024).unwrap();
-        let mut corpus = bank_fixture();
-        let mut bank = bytes(&ctx, &corpus);
-        let gate = bytes(&ctx, &matrix(FF, N, 0x1400, 1));
-        let up = bytes(&ctx, &matrix(FF, N, 0x1400, 3));
-        let down = bytes(&ctx, &matrix(N, FF, 0x1400, 5));
-        let scalar = bytes(&ctx, &scalar_matrix());
-        let w = [&gate, &up, &down, &scalar];
-        let base = ctx.allocated_bytes();
-        let mut storage = FixedBuffers::new(&ctx).unwrap();
-        assert_eq!(ctx.allocated_bytes(), base + ALLOCATED_BYTES);
-        assert_eq!(CHARGES.into_iter().sum::<usize>(), ALLOCATED_BYTES);
-        let mut words = 0usize;
-        for pattern in 0..2 {
-            let mixed: Vec<f32> = (0..N).map(|i| ((i * 7 + pattern * 13) % 61) as f32 / 128. - 0.25).collect();
-            // Original allocation path and its direct unchanged quantizers FIRST.
-            let (expected, original) = fixed_reference(&ctx, &bank, w, &mixed, IDS, ROUTE).unwrap();
-            let mut scales = vec![reference_scales(&ctx, &mixed, false)];
-            for (role, values) in &original {
-                if role.starts_with("RoutedHidden(") {
-                    scales.push(reference_scales(&ctx, values, true));
-                }
+    // The device operands of the proof: the bank, the shared gate/up/down matrices and the scalar, uploaded once.
+    struct Rig<'ctx> {
+        ctx: &'ctx Context<'ctx>,
+        bank: DeviceBuffer<'ctx>,
+        gate: DeviceBuffer<'ctx>,
+        up: DeviceBuffer<'ctx>,
+        down: DeviceBuffer<'ctx>,
+        scalar: DeviceBuffer<'ctx>,
+        base: usize,
+    }
+    impl<'ctx> Rig<'ctx> {
+        fn upload(ctx: &'ctx Context<'ctx>, corpus: &[u8]) -> Self {
+            let bank = bytes(ctx, corpus);
+            let gate = bytes(ctx, &matrix(FF, N, 0x1400, 1));
+            let up = bytes(ctx, &matrix(FF, N, 0x1400, 3));
+            let down = bytes(ctx, &matrix(N, FF, 0x1400, 5));
+            let scalar = bytes(ctx, &scalar_matrix());
+            let base = ctx.allocated_bytes();
+            Self { ctx, bank, gate, up, down, scalar, base }
+        }
+        fn w(&self) -> [&DeviceBuffer<'ctx>; 4] {
+            [&self.gate, &self.up, &self.down, &self.scalar]
+        }
+        fn release(self) {
+            self.scalar.release().unwrap();
+            self.down.release().unwrap();
+            self.up.release().unwrap();
+            self.gate.release().unwrap();
+            self.bank.release().unwrap();
+        }
+        // Both paths, original FIRST, on two input patterns; returns the words compared.
+        fn repeat_patterns(&self, storage: &mut FixedBuffers<'ctx>) -> usize {
+            let mut words = 0usize;
+            for pattern in 0..2 {
+                let mixed: Vec<f32> = (0..N).map(|i| ((i * 7 + pattern * 13) % 61) as f32 / 128. - 0.25).collect();
+                words += self.compare_pattern(storage, &mixed);
+                assert_eq!(self.ctx.allocated_bytes(), self.base + ALLOCATED_BYTES);
             }
+            words
+        }
+        fn compare_pattern(&self, storage: &mut FixedBuffers<'ctx>, mixed: &[f32]) -> usize {
+            // Original allocation path and its direct unchanged quantizers FIRST.
+            let (expected, original) = fixed_reference(self.ctx, &self.bank, self.w(), mixed, IDS, ROUTE).unwrap();
+            let scales = reference_scale_sets(self.ctx, mixed, &original);
             assert_eq!(original.len(), 38);
             assert_eq!(scales.len(), 11);
             // Dirty every retained current slot; packet must be fully overwritten.
             for b in storage.buffers.iter_mut().flatten() {
                 b.copy_from(&vec![0xff; b.len()]).unwrap();
             }
-            let (actual, observed) = run_observed(&mut storage, &bank, w, &mixed).unwrap();
+            let (actual, observed) = run_observed(storage, &self.bank, self.w(), mixed).unwrap();
             assert_eq!(observed.len(), 49);
-            let mut scalepos = 0;
-            let mut productpos = 0;
-            for (role, values) in &observed {
-                if matches!(role, Role::InputScales | Role::HiddenScales) {
-                    exact(&scales[scalepos], values);
-                    scalepos += 1;
-                } else {
-                    let (oldrole, oldvalues) = &original[productpos];
-                    assert_eq!(*oldrole, format!("{role:?}"));
-                    exact(oldvalues, values);
-                    productpos += 1;
-                }
-                words += values.len();
-            }
-            assert_eq!(scalepos, 11);
-            assert_eq!(productpos, 38);
+            let mut words = compare_observed(&observed, &scales, &original);
             exact(&expected, &actual);
             words += actual.len();
-            assert_eq!(ctx.allocated_bytes(), base + ALLOCATED_BYTES);
+            words
         }
-        let mixed: Vec<f32> = (0..N).map(|i| (i % 23) as f32 / 256.).collect();
         // Abort after actual Gate/Up readback; no device result can escape.
-        {
-            let mut t = Transport::new(&mut storage, Rc::new(Cell::new(false))).unwrap();
-            let input = t.upload(&mixed, Slot::Input).unwrap();
+        fn abort_after_gate_up(&self, storage: &mut FixedBuffers<'ctx>, mixed: &[f32]) {
+            let ctx = self.ctx;
+            let bank = &self.bank;
+            let mut t = Transport::new(storage, Rc::new(Cell::new(false))).unwrap();
+            let input = t.upload(mixed, Slot::Input).unwrap();
             let (q, scales) = t.quantize(input, false).unwrap();
             let gu = t
                 .produce(Role::RoutedGu(0, IDS[0]), |inputs, out| {
-                    ctx.mtp_s2_gate_up_full(&bank, IDS[0], at(inputs, q)?, at(inputs, scales)?, out)
+                    ctx.mtp_s2_gate_up_full(bank, IDS[0], at(inputs, q)?, at(inputs, scales)?, out)
                         .map_err(moe_driver_error)
                 })
                 .unwrap();
@@ -264,41 +277,91 @@ mod fixed_workspace_gpu {
             assert_eq!(t.validate(&gu, Role::RoutedGu(0, IDS[0])).err(), Some(Error::IdentityMismatch));
             assert_eq!(t.finish::<()>(Err(Error::IdentityMismatch)), Err(Error::IdentityMismatch));
         }
-        storage.check().unwrap();
         // Late actual expert GU nonfinite: both original and fixed must refuse.
-        let at = IDS[9] as usize * BLOB_BYTES + 1_228_800 + (1279 * 40 + 39) * 2;
-        let saved: [u8; 2] = corpus[at..at + 2].try_into().unwrap();
-        corpus[at..at + 2].copy_from_slice(&0x7c00u16.to_le_bytes());
-        bank.copy_from(&corpus).unwrap();
-        assert_eq!(fixed_reference(&ctx, &bank, w, &mixed, IDS, ROUTE).err(), Some(Error::NonFinite));
-        assert_eq!(
-            compose(&mut storage, &bank, w, &mixed, IDS, ROUTE, Rc::new(Cell::new(false))).err(),
-            Some(Error::NonFinite)
-        );
+        fn refuse_late_nonfinite(
+            &mut self,
+            storage: &mut FixedBuffers<'ctx>,
+            corpus: &mut [u8],
+            mixed: &[f32],
+        ) -> usize {
+            let at = IDS[9] as usize * BLOB_BYTES + 1_228_800 + (1279 * 40 + 39) * 2;
+            let saved: [u8; 2] = corpus[at..at + 2].try_into().unwrap();
+            corpus[at..at + 2].copy_from_slice(&0x7c00u16.to_le_bytes());
+            self.bank.copy_from(corpus).unwrap();
+            assert_eq!(
+                fixed_reference(self.ctx, &self.bank, self.w(), mixed, IDS, ROUTE).err(),
+                Some(Error::NonFinite)
+            );
+            assert_eq!(self.compose_with(storage, mixed, false).err(), Some(Error::NonFinite));
+            storage.check().unwrap();
+            corpus[at..at + 2].copy_from_slice(&saved);
+            self.bank.copy_from(corpus).unwrap();
+            let (expected, _) = fixed_reference(self.ctx, &self.bank, self.w(), mixed, IDS, ROUTE).unwrap();
+            let actual = self.compose_with(storage, mixed, false).unwrap();
+            exact(&expected, &actual);
+            actual.len()
+        }
+        fn compose_with(&self, storage: &mut FixedBuffers<'ctx>, mixed: &[f32], failed: bool) -> Result<Box<[f32]>> {
+            compose(storage, &self.bank, self.w(), mixed, IDS, ROUTE, Rc::new(Cell::new(failed)))
+        }
+        fn refuse_bad_input_and_failed_flag(&self, storage: &mut FixedBuffers<'ctx>, mixed: &[f32]) {
+            let mut bad = mixed.to_vec();
+            bad[N - 1] = f32::NAN;
+            assert_eq!(self.compose_with(storage, &bad, false).err(), Some(Error::NonFinite));
+            assert_eq!(self.compose_with(storage, mixed, true).err(), Some(Error::CudaExecution));
+        }
+    }
+    fn reference_scale_sets(ctx: &Context<'_>, mixed: &[f32], original: &[(String, Box<[f32]>)]) -> Vec<Box<[f32]>> {
+        let mut scales = vec![reference_scales(ctx, mixed, false)];
+        for (role, values) in original {
+            if role.starts_with("RoutedHidden(") {
+                scales.push(reference_scales(ctx, values, true));
+            }
+        }
+        scales
+    }
+    // Every observed product equals the original's in order; returns the words compared.
+    fn compare_observed(observed: &Observations, scales: &[Box<[f32]>], original: &[(String, Box<[f32]>)]) -> usize {
+        let mut words = 0;
+        let mut scalepos = 0;
+        let mut productpos = 0;
+        for (role, values) in observed {
+            if matches!(role, Role::InputScales | Role::HiddenScales) {
+                exact(&scales[scalepos], values);
+                scalepos += 1;
+            } else {
+                let (oldrole, oldvalues) = &original[productpos];
+                assert_eq!(*oldrole, format!("{role:?}"));
+                exact(oldvalues, values);
+                productpos += 1;
+            }
+            words += values.len();
+        }
+        assert_eq!(scalepos, 11);
+        assert_eq!(productpos, 38);
+        words
+    }
+    #[test]
+    #[ignore = "Root sole GPU: one new original-first fixed draft MoE storage proof"]
+    fn original_first_fixed_draft_moe_repeat_abort_and_cleanup() {
+        assert_eq!(std::env::var("LELEKA_STRA169_RUN_FIXED_DRAFT_MOE").as_deref(), Ok("yes"));
+        let driver = Driver::load().unwrap();
+        let device = driver.device(0).unwrap();
+        let ctx = device.create_context(1024 * 1024 * 1024).unwrap();
+        let mut corpus = bank_fixture();
+        let mut rig = Rig::upload(&ctx, &corpus);
+        let mut storage = FixedBuffers::new(&ctx).unwrap();
+        assert_eq!(ctx.allocated_bytes(), rig.base + ALLOCATED_BYTES);
+        assert_eq!(CHARGES.into_iter().sum::<usize>(), ALLOCATED_BYTES);
+        let mut words = rig.repeat_patterns(&mut storage);
+        let mixed: Vec<f32> = (0..N).map(|i| (i % 23) as f32 / 256.).collect();
+        rig.abort_after_gate_up(&mut storage, &mixed);
         storage.check().unwrap();
-        corpus[at..at + 2].copy_from_slice(&saved);
-        bank.copy_from(&corpus).unwrap();
-        let (expected, _) = fixed_reference(&ctx, &bank, w, &mixed, IDS, ROUTE).unwrap();
-        let actual = compose(&mut storage, &bank, w, &mixed, IDS, ROUTE, Rc::new(Cell::new(false))).unwrap();
-        exact(&expected, &actual);
-        words += actual.len();
-        let mut bad = mixed.clone();
-        bad[N - 1] = f32::NAN;
-        assert_eq!(
-            compose(&mut storage, &bank, w, &bad, IDS, ROUTE, Rc::new(Cell::new(false))).err(),
-            Some(Error::NonFinite)
-        );
-        assert_eq!(
-            compose(&mut storage, &bank, w, &mixed, IDS, ROUTE, Rc::new(Cell::new(true))).err(),
-            Some(Error::CudaExecution)
-        );
+        words += rig.refuse_late_nonfinite(&mut storage, &mut corpus, &mixed);
+        rig.refuse_bad_input_and_failed_flag(&mut storage, &mixed);
         storage.close_inner().unwrap();
         drop(storage);
-        scalar.release().unwrap();
-        down.release().unwrap();
-        up.release().unwrap();
-        gate.release().unwrap();
-        bank.release().unwrap();
+        rig.release();
         assert_eq!(ctx.allocated_bytes(), 0);
         ctx.close().unwrap();
         assert_eq!(words, 168242);

@@ -14,9 +14,12 @@ const N_ROT: f32 = 64.0;
 /// `kVerifyMaxT`.
 pub(in crate::qwen_forward) const VERIFY_MAX_T: usize = 8;
 
-/// `LELEKA_FOOTPRINT_LEGACY=1` restores the two device allocations the serve path holds without ever reading them (claude/slots-footprint2):
-/// the pinned MTP pack's expert bank next to the RT-directory copy (675 MiB, `MoeWeightCache::new_with_mtp_experts`) and the legacy host-canonical
-/// QSA index-key mirror (12 x 32 MiB, `QsaIndexKeyCache`). The switch exists as the A/B baseline and as a rollback; the default is OFF (not held).
+/// `LELEKA_FOOTPRINT_LEGACY=1` restores the two device allocations the serve path holds without ever reading them
+/// (claude/slots-footprint2):
+/// the pinned MTP pack's expert bank next to the RT-directory copy (675 MiB, `MoeWeightCache::new_with_mtp_experts`)
+/// and the legacy host-canonical
+/// QSA index-key mirror (12 x 32 MiB, `QsaIndexKeyCache`). The switch exists as the A/B baseline and as a rollback; the
+/// default is OFF (not held).
 pub(in crate::qwen_forward) fn legacy_footprint() -> bool {
     crate::settings::process().kv.footprint_legacy
 }
@@ -24,7 +27,8 @@ pub(in crate::qwen_forward) fn legacy_footprint() -> bool {
 fn legacy_footprint_from(value: Option<&str>) -> bool {
     crate::settings::trimmed_text_is_one_of(value, &crate::settings::FOOTPRINT_LEGACY_ON)
 }
-/// Whether the MoE cache uploads the pinned MTP pack's expert bank: only when the draft layer is NOT loaded from an RT directory (the pack-driven draft
+/// Whether the MoE cache uploads the pinned MTP pack's expert bank: only when the draft layer is NOT loaded from an RT
+/// directory (the pack-driven draft
 /// reads it) or the legacy footprint is asked for.
 pub(in crate::qwen_forward) fn mtp_pack_experts_needed(rt_directory_set: bool) -> bool {
     !rt_directory_set || legacy_footprint()
@@ -200,7 +204,8 @@ impl RopeConstants {
 
 /// The `--native` preset of generate.cpp (native router, combine, shared scalar, final GR) with the
 /// default (plain) GR variant and FP16 final GR; INT8 draft K/V.
-/// The draft's hyper-connection read: plain (this port's historic choice), or the staged variant the Original runs on this card when
+/// The draft's hyper-connection read: plain (this port's historic choice), or the staged variant the Original runs on
+/// this card when
 /// `LELEKA_CHAIN` selects the `mtp` group (the variants are bit-identical: `fused_gr_check`).
 fn mtp_gr_variant() -> OriginalMtpGrVariant {
     if leleka_cuda_driver::chain_selects_mtp() { OriginalMtpGrVariant::Staged } else { OriginalMtpGrVariant::Plain }

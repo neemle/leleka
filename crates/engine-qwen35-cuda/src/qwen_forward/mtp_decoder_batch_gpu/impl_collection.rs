@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Collection, impl Drop_for_Collection, impl PostcommitCancellation, impl Drop_for_PostcommitCancellation, fn after_joint_publish, fn collecting ....
+//! Moved out of the parent module by STRA-338: impl Collection, impl Drop_for_Collection, impl PostcommitCancellation,
+//! impl Drop_for_PostcommitCancellation, fn after_joint_publish, fn collecting ....
 
 #[allow(unused_imports)]
 use super::*;

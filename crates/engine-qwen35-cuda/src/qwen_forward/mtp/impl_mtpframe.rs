@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpFrame, impl MtpInput, fn queued_fc_shape, fn input_refusal, impl MtpStepProduct.
+//! Moved out of the parent module by STRA-338: impl MtpFrame, impl MtpInput, fn queued_fc_shape, fn input_refusal, impl
+//! MtpStepProduct.
 
 #[allow(unused_imports)]
 use super::*;

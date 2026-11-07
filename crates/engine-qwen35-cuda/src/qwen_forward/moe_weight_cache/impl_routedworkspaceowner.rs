@@ -1,4 +1,6 @@
-//! Moved out of the parent module by STRA-338: impl RoutedWorkspaceOwner, impl Drop_for_RoutedWorkspaceOwner, impl RoutedResidentOwner, impl Drop_for_RoutedResidentOwner, impl MtpInputWorkspaceOwner, impl Drop_for_MtpInputWorkspaceOwner.
+//! Moved out of the parent module by STRA-338: impl RoutedWorkspaceOwner, impl Drop_for_RoutedWorkspaceOwner, impl
+//! RoutedResidentOwner, impl Drop_for_RoutedResidentOwner, impl MtpInputWorkspaceOwner, impl
+//! Drop_for_MtpInputWorkspaceOwner.
 
 #[allow(unused_imports)]
 use super::*;

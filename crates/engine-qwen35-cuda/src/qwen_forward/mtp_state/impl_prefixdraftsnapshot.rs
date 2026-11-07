@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PrefixDraftSnapshot, impl MtpSession, fn first_seed_retained_charge, impl Drop_for_MtpCheckpoint.
+//! Moved out of the parent module by STRA-338: impl PrefixDraftSnapshot, impl MtpSession, fn
+//! first_seed_retained_charge, impl Drop_for_MtpCheckpoint.
 
 #[allow(unused_imports)]
 use super::*;

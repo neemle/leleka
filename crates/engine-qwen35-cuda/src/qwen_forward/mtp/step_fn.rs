@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn step, fn warm_step, fn warm_chunk_row, fn step_core, impl MtpFinalMixed, fn preflight ....
+//! Moved out of the parent module by STRA-338: fn step, fn warm_step, fn warm_chunk_row, fn step_core, impl
+//! MtpFinalMixed, fn preflight ....
 
 #[allow(unused_imports)]
 use super::*;

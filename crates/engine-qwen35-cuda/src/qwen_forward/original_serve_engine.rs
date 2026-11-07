@@ -58,8 +58,10 @@ pub(crate) trait OriginalServePort {
     /// Wait the commit event and publish the session. Idempotent when nothing is pending.
     fn wait_commit(&mut self) -> Result<()>;
     fn drain_window(&mut self, window: Self::Window) -> Result<()>;
-    /// Take back the physical effects of a window nothing was committed for (it was drained, both checkpoints restored): afterwards
-    /// `run_window` can stage rows at the same position again. Nothing outstanding is not an error. The NaN guard's retry needs it.
+    /// Take back the physical effects of a window nothing was committed for (it was drained, both checkpoints
+    /// restored): afterwards
+    /// `run_window` can stage rows at the same position again. Nothing outstanding is not an error. The NaN guard's
+    /// retry needs it.
     fn discard_window(&mut self) -> Result<()>;
     fn begin_adaptation(&mut self, next_round: u64) -> Result<Self::Adaptive>;
     fn join_adaptation(&mut self, work: Self::Adaptive) -> Result<()>;
@@ -123,7 +125,8 @@ pub(crate) struct OriginalServeEngine<P: OriginalServePort> {
     max_t: usize,
     max_drafts: usize,
     min_p: f32,
-    /// The chain length of the NEXT draft stage (<= `max_drafts`, the cap); equal to the cap unless an adaptive plan lowers it.
+    /// The chain length of the NEXT draft stage (<= `max_drafts`, the cap); equal to the cap unless an adaptive plan
+    /// lowers it.
     plan_drafts: usize,
     serial: u64,
     live_windows: usize,
@@ -153,7 +156,8 @@ pub(crate) struct OriginalServeSettings {
     pub(crate) adaptive: Option<AdaptiveConfig>,
     /// Re-run a verify window with non-finite output from its round's checkpoint (`NanGuard`); off in mode17 itself.
     pub(crate) nan_guard: NanGuard,
-    /// An arm's own `spec_min_p` for the requests it serves (`fixed4@0`), overriding the harness default; `None` = the harness's.
+    /// An arm's own `spec_min_p` for the requests it serves (`fixed4@0`), overriding the harness default; `None` = the
+    /// harness's.
     pub(crate) request_min_p: Option<f32>,
 }
 

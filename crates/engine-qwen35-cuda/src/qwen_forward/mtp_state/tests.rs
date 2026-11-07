@@ -29,120 +29,178 @@ fn draft() -> (MtpSession, MtpFrame) {
 fn pending(draft: &MtpSession, frame: &MtpFrame) -> DenseKv {
     draft.kv.append(frame, vec![0; HALF_ROW].into_boxed_slice(), vec![0; HALF_ROW].into_boxed_slice()).unwrap()
 }
+struct SeedRestore {
+    seed: MtpCheckpoint,
+    original: MtpCheckpoint,
+    frame: MtpFrame,
+    draft: MtpSession,
+    initial_cells: Rc<Vec<Rc<CellPair>>>,
+    seed_cells: Rc<Vec<Rc<CellPair>>>,
+    seed_residual: Rc<Box<[f32]>>,
+}
+
+fn arrange_first_seed(extra_prediction: bool) -> SeedRestore {
+    let (mut draft, frame) = draft();
+    let original = draft.checkpoint().unwrap();
+    let initial_cells = Rc::clone(&original.kv.cells);
+    let admitted = draft.first_seed_host_charge().unwrap();
+    let first = pending(&draft, &frame);
+    draft.commit(&frame, first, vec![1.0; 10240].into_boxed_slice()).unwrap();
+    let seed = draft.checkpoint_first_seed(admitted).unwrap();
+    let seed_cells = Rc::clone(&seed.kv.cells);
+    let seed_residual = Rc::clone(seed.residual.as_ref().unwrap());
+    if extra_prediction {
+        let mut next = frame.clone();
+        next.position = Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap();
+        next.depth = 1;
+        let tail = pending(&draft, &next);
+        draft.commit(&next, tail, vec![2.0; 10240].into_boxed_slice()).unwrap();
+    }
+    SeedRestore { seed, original, frame, draft, initial_cells, seed_cells, seed_residual }
+}
+
+fn assert_first_seed_restored(s: &SeedRestore) {
+    assert_eq!(s.draft.next_position, 1);
+    assert_eq!(s.draft.epoch.get(), 1);
+    assert_eq!(s.original.generation, 1);
+    assert!(Rc::ptr_eq(&s.draft.kv.cells, &s.seed_cells));
+    assert!(Rc::ptr_eq(s.draft.residual.as_ref().unwrap(), &s.seed_residual));
+    let mut restored_frame = s.frame.clone();
+    restored_frame.generation = 1;
+    assert!(s.draft.kv.ring_validate(&restored_frame).is_ok());
+    let (keys, values) = s.draft.kv.window(&restored_frame).unwrap();
+    assert_eq!(keys.as_ref(), &[0; HALF_ROW]);
+    assert_eq!(values.as_ref(), &[0; HALF_ROW]);
+    assert_eq!(s.draft.kv.produced.as_ref().unwrap().token, s.frame.token);
+}
+
+fn assert_original_rolls_back(mut s: SeedRestore) {
+    // Seed/other old snapshots remain stale; only coupled original is reminted.
+    assert_eq!(s.draft.restore(&s.seed), Err(Error::IdentityMismatch));
+    s.draft.restore(&s.original).unwrap();
+    assert_eq!(s.draft.next_position, 0);
+    assert!(Rc::ptr_eq(&s.draft.kv.cells, &s.initial_cells));
+    assert!(s.draft.residual.is_none());
+    assert!(s.draft.target_owner.is_none());
+    drop(s.seed);
+    drop(s.original);
+    assert_eq!(s.draft.retained.get(), 0);
+}
+
 // Metadata/lineage tests only: these synthetic sessions do not certify a
 // real target producer, CUDA completion or numerical model equivalence.
 #[test]
 fn first_seed_restore_keeps_real_snapshot_and_original_rollback() {
     for extra_prediction in [false, true] {
-        let (mut draft, frame) = draft();
-        let mut original = draft.checkpoint().unwrap();
-        let initial_cells = Rc::clone(&original.kv.cells);
-        let admitted = draft.first_seed_host_charge().unwrap();
-        let first = pending(&draft, &frame);
-        draft.commit(&frame, first, vec![1.0; 10240].into_boxed_slice()).unwrap();
-        let seed = draft.checkpoint_first_seed(admitted).unwrap();
-        let seed_cells = Rc::clone(&seed.kv.cells);
-        let seed_residual = Rc::clone(seed.residual.as_ref().unwrap());
-        if extra_prediction {
-            let mut next = frame.clone();
-            next.position = Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap();
-            next.depth = 1;
-            let tail = pending(&draft, &next);
-            draft.commit(&next, tail, vec![2.0; 10240].into_boxed_slice()).unwrap();
-        }
-        draft.restore_first_seed_checked(&frame, &seed, &mut original).unwrap();
-        assert_eq!(draft.next_position, 1);
-        assert_eq!(draft.epoch.get(), 1);
-        assert_eq!(original.generation, 1);
-        assert!(Rc::ptr_eq(&draft.kv.cells, &seed_cells));
-        assert!(Rc::ptr_eq(draft.residual.as_ref().unwrap(), &seed_residual));
-        let mut restored_frame = frame.clone();
-        restored_frame.generation = 1;
-        assert!(draft.kv.ring_validate(&restored_frame).is_ok());
-        let (keys, values) = draft.kv.window(&restored_frame).unwrap();
-        assert_eq!(keys.as_ref(), &[0; HALF_ROW]);
-        assert_eq!(values.as_ref(), &[0; HALF_ROW]);
-        assert_eq!(draft.kv.produced.as_ref().unwrap().token, frame.token);
-        // Seed/other old snapshots remain stale; only coupled original is reminted.
-        assert_eq!(draft.restore(&seed), Err(Error::IdentityMismatch));
-        draft.restore(&original).unwrap();
-        assert_eq!(draft.next_position, 0);
-        assert!(Rc::ptr_eq(&draft.kv.cells, &initial_cells));
-        assert!(draft.residual.is_none());
-        assert!(draft.target_owner.is_none());
-        drop(seed);
-        drop(original);
-        assert_eq!(draft.retained.get(), 0);
+        let mut s = arrange_first_seed(extra_prediction);
+        s.draft.restore_first_seed_checked(&s.frame, &s.seed, &mut s.original).unwrap();
+        assert_first_seed_restored(&s);
+        assert_original_rolls_back(s);
     }
+}
+
+struct CoupledRefusal {
+    expected: MtpFrame,
+    seed: MtpCheckpoint,
+    original: MtpCheckpoint,
+    frame: MtpFrame,
+    draft: MtpSession,
+    real_retained: Rc<Cell<usize>>,
+}
+
+fn arrange_coupled_refusal() -> CoupledRefusal {
+    let (mut draft, frame) = draft();
+    let original = draft.checkpoint().unwrap();
+    let first = pending(&draft, &frame);
+    draft.commit(&frame, first, vec![0.0; 10240].into_boxed_slice()).unwrap();
+    let seed = draft.checkpoint().unwrap();
+    let real_retained = Rc::clone(&seed.retained);
+    let expected = frame.clone();
+    CoupledRefusal { expected, seed, original, frame, draft, real_retained }
+}
+
+fn inject_field_fault(fault: u32, rig: &mut CoupledRefusal) {
+    match fault {
+        0 => rig.original.generation = 1,
+        1 => rig.seed.retained = Rc::new(Cell::new(1)),
+        2 => rig.seed.kv.parent = Weak::new(),
+        3 => rig.expected.token = TokenId::new(2, Dimension::new(248320).unwrap()).unwrap(),
+        4 => rig.original.binding = BindingIdentity::test_identity(),
+        5 => rig.seed.next_position = 2,
+        _ => unreachable!(),
+    }
+}
+
+fn inject_unrelated_kv(rig: &mut CoupledRefusal) {
+    let unrelated = pending(
+        &MtpSession {
+            binding: rig.draft.binding.clone(),
+            epoch: Rc::clone(&rig.draft.epoch),
+            next_position: 0,
+            kv: rig.original.kv.clone(),
+            residual: None,
+            target_owner: None,
+            retained: Rc::clone(&rig.draft.retained),
+        },
+        &rig.frame,
+    );
+    rig.draft.kv = unrelated;
+}
+
+fn inject_generation_overflow(rig: &mut CoupledRefusal) {
+    rig.draft.epoch.set(u64::MAX);
+    rig.original.generation = u64::MAX;
+    rig.seed.generation = u64::MAX;
+    rig.expected.generation = u64::MAX;
+    rig.seed.kv.produced.as_mut().unwrap().generation = u64::MAX;
+    rig.draft.kv.produced.as_mut().unwrap().generation = u64::MAX;
+}
+
+fn inject_nonfinite_residual(rig: &mut CoupledRefusal) {
+    let mut invalid = vec![0.0; 10240];
+    invalid[10239] = f32::NAN;
+    rig.seed.residual = Some(Rc::new(invalid.into_boxed_slice()));
+    rig.draft.residual = rig.seed.residual.clone();
+}
+
+fn inject_fault(fault: u32, rig: &mut CoupledRefusal) {
+    match fault {
+        0..=5 => inject_field_fault(fault, rig),
+        6 => inject_unrelated_kv(rig),
+        7 => inject_generation_overflow(rig),
+        8 => rig.seed.epoch = Rc::new(Cell::new(0)),
+        9 => rig.expected.origin = QwenSession::test_session(rig.frame.binding.clone()).target_origin().unwrap(),
+        10 => inject_nonfinite_residual(rig),
+        _ => unreachable!(),
+    }
+}
+
+fn assert_refused_without_mutation(fault: u32, rig: &mut CoupledRefusal) {
+    let cells = Rc::clone(&rig.draft.kv.cells);
+    let residual = Rc::clone(rig.draft.residual.as_ref().unwrap());
+    let generation = rig.draft.epoch.get();
+    let original_generation = rig.original.generation;
+    let result = rig.draft.restore_first_seed_checked(&rig.expected, &rig.seed, &mut rig.original);
+    let expected_error = match fault {
+        7 => Error::Overflow,
+        10 => Error::NonFinite,
+        _ => Error::IdentityMismatch,
+    };
+    assert_eq!(result, Err(expected_error));
+    assert_eq!(rig.draft.epoch.get(), generation);
+    assert_eq!(rig.original.generation, original_generation);
+    assert_eq!(rig.draft.next_position, 1);
+    assert!(Rc::ptr_eq(&rig.draft.kv.cells, &cells));
+    assert!(Rc::ptr_eq(rig.draft.residual.as_ref().unwrap(), &residual));
 }
 
 #[test]
 fn first_seed_coupled_refusal_never_remints_or_mutates() {
     for fault in 0..11 {
-        let (mut draft, frame) = draft();
-        let mut original = draft.checkpoint().unwrap();
-        let first = pending(&draft, &frame);
-        draft.commit(&frame, first, vec![0.0; 10240].into_boxed_slice()).unwrap();
-        let mut seed = draft.checkpoint().unwrap();
-        let real_retained = Rc::clone(&seed.retained);
-        let mut expected = frame.clone();
-        match fault {
-            0 => original.generation = 1,
-            1 => seed.retained = Rc::new(Cell::new(1)),
-            2 => seed.kv.parent = Weak::new(),
-            3 => expected.token = TokenId::new(2, Dimension::new(248320).unwrap()).unwrap(),
-            4 => original.binding = BindingIdentity::test_identity(),
-            5 => seed.next_position = 2,
-            6 => {
-                let unrelated = pending(
-                    &MtpSession {
-                        binding: draft.binding.clone(),
-                        epoch: Rc::clone(&draft.epoch),
-                        next_position: 0,
-                        kv: original.kv.clone(),
-                        residual: None,
-                        target_owner: None,
-                        retained: Rc::clone(&draft.retained),
-                    },
-                    &frame,
-                );
-                draft.kv = unrelated;
-            }
-            7 => {
-                draft.epoch.set(u64::MAX);
-                original.generation = u64::MAX;
-                seed.generation = u64::MAX;
-                expected.generation = u64::MAX;
-                seed.kv.produced.as_mut().unwrap().generation = u64::MAX;
-                draft.kv.produced.as_mut().unwrap().generation = u64::MAX;
-            }
-            8 => seed.epoch = Rc::new(Cell::new(0)),
-            9 => expected.origin = QwenSession::test_session(frame.binding.clone()).target_origin().unwrap(),
-            10 => {
-                let mut invalid = vec![0.0; 10240];
-                invalid[10239] = f32::NAN;
-                seed.residual = Some(Rc::new(invalid.into_boxed_slice()));
-                draft.residual = seed.residual.clone();
-            }
-            _ => unreachable!(),
-        }
-        let cells = Rc::clone(&draft.kv.cells);
-        let residual = Rc::clone(draft.residual.as_ref().unwrap());
-        let generation = draft.epoch.get();
-        let original_generation = original.generation;
-        let result = draft.restore_first_seed_checked(&expected, &seed, &mut original);
-        let expected_error = match fault {
-            7 => Error::Overflow,
-            10 => Error::NonFinite,
-            _ => Error::IdentityMismatch,
-        };
-        assert_eq!(result, Err(expected_error));
-        assert_eq!(draft.epoch.get(), generation);
-        assert_eq!(original.generation, original_generation);
-        assert_eq!(draft.next_position, 1);
-        assert!(Rc::ptr_eq(&draft.kv.cells, &cells));
-        assert!(Rc::ptr_eq(draft.residual.as_ref().unwrap(), &residual));
-        seed.retained = real_retained;
+        let mut rig = arrange_coupled_refusal();
+        inject_fault(fault, &mut rig);
+        assert_refused_without_mutation(fault, &mut rig);
+        rig.seed.retained = rig.real_retained;
     }
 }
 

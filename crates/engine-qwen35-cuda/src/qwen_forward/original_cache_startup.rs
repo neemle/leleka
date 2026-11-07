@@ -93,9 +93,12 @@ impl Geometry {
         Ok(Self { layer_bytes, max_blob })
     }
 }
-/// `layers`: the per-layer plan (`--expert-cache-per-layer` on a native pack, generate.cpp ~6333): `quota` slots of EACH layer's own blob
-/// size, in layer order (layer l owns slots l * quota .. (l + 1) * quota, the table's ranges), instead of `slots` slots of the largest blob.
-/// Per-arm override of `LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED` for paired passes in one process (-1: none, 0: uniform slots, 1: each layer's own blob size).
+/// `layers`: the per-layer plan (`--expert-cache-per-layer` on a native pack, generate.cpp ~6333): `quota` slots of
+/// EACH layer's own blob
+/// size, in layer order (layer l owns slots l * quota .. (l + 1) * quota, the table's ranges), instead of `slots` slots
+/// of the largest blob.
+/// Per-arm override of `LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED` for paired passes in one process (-1: none, 0: uniform
+/// slots, 1: each layer's own blob size).
 static SIZED_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 pub(crate) fn set_sized_override(value: i8) {
     SIZED_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
@@ -191,11 +194,16 @@ fn driver(error: leleka_cuda_driver::Error) -> Error {
     }
 }
 
-/// Bytes the cache may be sized against: the card's free VRAM, but never more than the Context budget still allows. The Context charges
-/// every allocation (`allocated_bytes`) against `budget_bytes` and refuses past it with `BudgetExceeded`; the owners that allocate after
-/// the cache (the QSA/prefill buffers of the first chunk, the per-request verifier) need the reserve under the BUDGET as well as on the card.
-/// Sized from the card alone, a build that saved physical memory without saving accounted bytes (the dense slabs: the driver's rounding is
-/// not charged) grew the cache to 305 MiB under a 30 GiB budget and the first 8192-token chunk died in layer 27 with `BudgetExceeded`.
+/// Bytes the cache may be sized against: the card's free VRAM, but never more than the Context budget still allows. The
+/// Context charges
+/// every allocation (`allocated_bytes`) against `budget_bytes` and refuses past it with `BudgetExceeded`; the owners
+/// that allocate after
+/// the cache (the QSA/prefill buffers of the first chunk, the per-request verifier) need the reserve under the BUDGET
+/// as well as on the card.
+/// Sized from the card alone, a build that saved physical memory without saving accounted bytes (the dense slabs: the
+/// driver's rounding is
+/// not charged) grew the cache to 305 MiB under a 30 GiB budget and the first 8192-token chunk died in layer 27 with
+/// `BudgetExceeded`.
 pub(crate) fn usable_room(card_free: usize, budget: usize, allocated: usize) -> usize {
     card_free.min(budget.saturating_sub(allocated))
 }
@@ -251,8 +259,10 @@ mod budget_room_tests {
         );
     }
 
-    /// The failed 5090 run (slots-noseed-r2): 23,633 MiB free on the card, 7,650 MiB already charged, a 30 GiB budget, reserves 700 + 130.
-    /// Sized from the card the cache took 22,765 MiB and left 305 MiB of budget for the first chunk's lazy buffers; sized from the room
+    /// The failed 5090 run (slots-noseed-r2): 23,633 MiB free on the card, 7,650 MiB already charged, a 30 GiB budget,
+    /// reserves 700 + 130.
+    /// Sized from the card the cache took 22,765 MiB and left 305 MiB of budget for the first chunk's lazy buffers;
+    /// sized from the room
     /// it leaves the whole reserve under the budget.
     #[test]
     fn the_reserve_stays_under_the_budget_as_well_as_on_the_card() {

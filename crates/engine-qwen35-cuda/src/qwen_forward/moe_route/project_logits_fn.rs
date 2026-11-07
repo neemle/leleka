@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn project_logits, fn collect_logits, fn binding_error, fn validate_request, fn validate_logits, fn route_with ....
+//! Moved out of the parent module by STRA-338: fn project_logits, fn collect_logits, fn binding_error, fn
+//! validate_request, fn validate_logits, fn route_with ....
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn project_matrix, fn collect_rows, fn dual_format_kind, fn dual_routed_format, fn launch_cached_projection, fn launch_cached_prepared ....
+//! Moved out of the parent module by STRA-338: fn project_matrix, fn collect_rows, fn dual_format_kind, fn
+//! dual_routed_format, fn launch_cached_projection, fn launch_cached_prepared ....
 
 #[allow(unused_imports)]
 use super::*;
