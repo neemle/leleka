@@ -1,4 +1,7 @@
-//! Tests of mod by topic (moved out of the test file by STRA-338): scratch_budget_reserves_releases_and_reports_reuse_peak, random_windows_plan_valid_device_parameters, stager_matches_the_reference_packet_and_refuses_short_or_changed_sources, expert_map_validation_and_cpu_reference_pipeline.
+//! Tests of mod by topic (moved out of the test file by STRA-338):
+//! scratch_budget_reserves_releases_and_reports_reuse_peak, random_windows_plan_valid_device_parameters,
+//! stager_matches_the_reference_packet_and_refuses_short_or_changed_sources,
+//! expert_map_validation_and_cpu_reference_pipeline.
 
 #[allow(unused_imports)]
 use super::*;
@@ -24,6 +27,22 @@ fn scratch_budget_reserves_releases_and_reports_reuse_peak() {
     assert!(small.aligned >= small.raw);
 }
 
+fn assert_random_window_plans_valid_parameters(next: &mut impl FnMut() -> u64, level: u8) {
+    let groups = [32u32, 64, 96, 128, 256, 1024];
+    let group = groups[(next() % groups.len() as u64) as usize];
+    let n = 1 + next() % 100_000;
+    let spec: &[Spec] = &[("t.weight", &[n], group, level, 2, level)];
+    let selector =
+        KarLevelSelector::new(archive(1, spec), None, LevelPolicy { base: uniform(level), overlay: uniform(level) })
+            .unwrap();
+    let selection = selector.resolve("t.weight").unwrap();
+    let start = next() % n;
+    let count = 1 + next() % (n - start);
+    let window = selection.window(start, count).unwrap();
+    assert!(model::decode_params_valid(&window.plan.params));
+    assert_eq!(window.plan.params.count as u64, count);
+}
+
 #[test]
 fn random_windows_plan_valid_device_parameters() {
     let mut seed = 0x1234_5678_9abc_def1u64;
@@ -33,25 +52,10 @@ fn random_windows_plan_valid_device_parameters() {
         seed ^= seed >> 27;
         seed.wrapping_mul(0x2545_f491_4f6c_dd1d)
     };
-    let groups = [32u32, 64, 96, 128, 256, 1024];
     let mut checked = 0;
     for level in 2u8..=5 {
         for _ in 0..200 {
-            let group = groups[(next() % groups.len() as u64) as usize];
-            let n = 1 + next() % 100_000;
-            let spec: &[Spec] = &[("t.weight", &[n], group, level, 2, level)];
-            let selector = KarLevelSelector::new(
-                archive(1, spec),
-                None,
-                LevelPolicy { base: uniform(level), overlay: uniform(level) },
-            )
-            .unwrap();
-            let selection = selector.resolve("t.weight").unwrap();
-            let start = next() % n;
-            let count = 1 + next() % (n - start);
-            let window = selection.window(start, count).unwrap();
-            assert!(model::decode_params_valid(&window.plan.params));
-            assert_eq!(window.plan.params.count as u64, count);
+            assert_random_window_plans_valid_parameters(&mut next, level);
             checked += 1;
         }
     }
@@ -70,10 +74,8 @@ fn stager_matches_the_reference_packet_and_refuses_short_or_changed_sources() {
     assert_eq!(stage_window(&image[..2000], &rows.window.plan), Err(KarLevelsError::Read));
 }
 
-#[test]
-fn expert_map_validation_and_cpu_reference_pipeline() {
-    // Two layers, tiny shapes: hidden 64, ff 32, 4 experts.
-    let (hidden, ff) = (64u64, 32u64);
+/// Two layers, tiny shapes: hidden 64, ff 32, 4 experts.
+fn expert_map_archive(hidden: u64, ff: u64) -> ArchiveView {
     let mut specs: Vec<Spec> = Vec::new();
     let names: Vec<String> = (0..2).flat_map(|l| (0..3).map(move |r| expert_tensor_name(l, r))).collect();
     let gate_dims = [hidden, ff, 4];
@@ -82,7 +84,31 @@ fn expert_map_validation_and_cpu_reference_pipeline() {
         let dims: &[u64] = if i % 3 == 2 { &down_dims } else { &gate_dims };
         specs.push((name.as_str(), dims, 32, 5, 2, 5));
     }
-    let base = archive(1, &specs);
+    archive(1, &specs)
+}
+
+/// Independent f64 recomputation from straight decodes of the same windows.
+fn f64_reference_mlp(rows: &[GpuRows; 3], packets: &[Vec<u8>; 3], x: &[f32], hidden: usize, ff: usize) -> Vec<f64> {
+    let decode = |i: usize| {
+        let r = &rows[i];
+        let mut w = vec![0f32; r.window.plan.params.count as usize];
+        assert_eq!(model::kernel_decode(&r.window.plan.params, &packets[i], &mut w), 0);
+        w
+    };
+    let (wg, wu, wd) = (decode(0), decode(1), decode(2));
+    let matvec = |w: &[f32], x: &[f64], cols: usize| -> Vec<f64> {
+        w.chunks(cols).map(|row| row.iter().zip(x).map(|(a, b)| f64::from(*a) * b).sum()).collect()
+    };
+    let xd: Vec<f64> = x.iter().map(|v| f64::from(*v)).collect();
+    let (g, u) = (matvec(&wg, &xd, hidden), matvec(&wu, &xd, hidden));
+    let act: Vec<f64> = g.iter().zip(&u).map(|(g, u)| g / (1.0 + (-g).exp()) * u).collect();
+    matvec(&wd, &act, ff)
+}
+
+#[test]
+fn expert_map_validation_and_cpu_reference_pipeline() {
+    let (hidden, ff) = (64u64, 32u64);
+    let base = expert_map_archive(hidden, ff);
     let image = finite_image(&base, 9);
     let selector = KarLevelSelector::new(
         base,
@@ -96,32 +122,23 @@ fn expert_map_validation_and_cpu_reference_pipeline() {
     assert!(selector.validate_expert_map(2, 4, hidden + 32, ff).is_err());
     assert!(selector.validate_expert_map(2, 5, hidden, ff).is_err());
 
+    assert_expert_pipeline_matches_the_references(&selector, &image, (hidden, ff));
+}
+
+fn assert_expert_pipeline_matches_the_references(selector: &KarLevelSelector, image: &[u8], dims: (u64, u64)) {
+    let (hidden, ff) = dims;
     let rows = selector.plan_expert(1, 2).unwrap();
     assert!(rows.iter().all(|r| r.window.plan.level == 4));
     let packets = [
-        stage_window(image.as_slice(), &rows[0].window.plan).unwrap(),
-        stage_window(image.as_slice(), &rows[1].window.plan).unwrap(),
-        stage_window(image.as_slice(), &rows[2].window.plan).unwrap(),
+        stage_window(image, &rows[0].window.plan).unwrap(),
+        stage_window(image, &rows[1].window.plan).unwrap(),
+        stage_window(image, &rows[2].window.plan).unwrap(),
     ];
     let x: Vec<f32> = (0..hidden).map(|i| ((i % 9) as f32 - 4.0) / 8.0).collect();
     let got = cpu_reference_mlp(&rows, &packets, &x).unwrap();
     assert_eq!(got.len(), hidden as usize);
     assert!(got.iter().all(|v| v.is_finite()));
-    // Independent f64 recomputation from straight decodes of the same windows.
-    let decode = |i: usize| {
-        let r = &rows[i];
-        let mut w = vec![0f32; r.window.plan.params.count as usize];
-        assert_eq!(model::kernel_decode(&r.window.plan.params, &packets[i], &mut w), 0);
-        w
-    };
-    let (wg, wu, wd) = (decode(0), decode(1), decode(2));
-    let matvec = |w: &[f32], x: &[f64], cols: usize| -> Vec<f64> {
-        w.chunks(cols).map(|row| row.iter().zip(x).map(|(a, b)| f64::from(*a) * b).sum()).collect()
-    };
-    let xd: Vec<f64> = x.iter().map(|v| f64::from(*v)).collect();
-    let (g, u) = (matvec(&wg, &xd, hidden as usize), matvec(&wu, &xd, hidden as usize));
-    let act: Vec<f64> = g.iter().zip(&u).map(|(g, u)| g / (1.0 + (-g).exp()) * u).collect();
-    let want = matvec(&wd, &act, ff as usize);
+    let want = f64_reference_mlp(&rows, &packets, &x, hidden as usize, ff as usize);
     for (a, b) in got.iter().zip(&want) {
         assert!((f64::from(*a) - b).abs() <= b.abs() * 1e-4 + 1e-6, "{a} {b}");
     }

@@ -8,7 +8,19 @@ fn round16(value: u64) -> u64 {
     value.div_ceil(16) * 16
 }
 
-fn record(name: &str, dims: &[u64], group: u32, stored: u8, min: u8, max: u8, section_offset: u64) -> KarNestedRecord {
+/// Byte layout of one synthetic record's section.
+struct RecordLayout {
+    n_elements: u64,
+    n_padded: u64,
+    scales_bytes: u64,
+    books_offset: u64,
+    books_bytes: u64,
+    planes_offset: u64,
+    stride: u64,
+    end: u64,
+}
+
+fn record_layout(dims: &[u64], group: u32, stored: u8, section_offset: u64) -> RecordLayout {
     let n_elements: u64 = dims.iter().product();
     let n_padded = n_elements.div_ceil(u64::from(group)) * u64::from(group);
     let scales_bytes = n_padded / u64::from(group) * 2;
@@ -17,24 +29,29 @@ fn record(name: &str, dims: &[u64], group: u32, stored: u8, min: u8, max: u8, se
     let planes_offset = round16(books_offset + books_bytes);
     let stride = round16(n_padded / 32 * 4);
     let end = planes_offset + u64::from(stored) * stride;
+    RecordLayout { n_elements, n_padded, scales_bytes, books_offset, books_bytes, planes_offset, stride, end }
+}
+
+fn record(name: &str, dims: &[u64], group: u32, stored: u8, min: u8, max: u8, section_offset: u64) -> KarNestedRecord {
+    let l = record_layout(dims, group, stored, section_offset);
     let record = KarNestedRecord {
         name: name.into(),
         dimensions: dims.to_vec(),
-        n_elements,
-        n_padded,
+        n_elements: l.n_elements,
+        n_padded: l.n_padded,
         group,
         planes_stored: stored,
         planes_min: min,
         planes_max: max,
         nesting: 0,
         section_offset,
-        section_bytes: end - section_offset,
+        section_bytes: l.end - section_offset,
         scales_offset: section_offset,
-        scales_bytes,
-        books_offset,
-        books_bytes,
-        planes_offset,
-        plane_stride_bytes: stride as u32,
+        scales_bytes: l.scales_bytes,
+        books_offset: l.books_offset,
+        books_bytes: l.books_bytes,
+        planes_offset: l.planes_offset,
+        plane_stride_bytes: l.stride as u32,
     };
     record.validate().unwrap();
     record

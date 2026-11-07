@@ -43,9 +43,22 @@ fn round16(value: u64) -> u64 {
     round_up(value, 16)
 }
 
-/// Build a section laid out exactly as the inspector's formulas require, with
-/// random finite scales/books/planes and random garbage in every padding gap.
-fn fixture(rng: &mut Rng, name: &str, dims: &[u64], group: u32, stored: u8, min: u8, max: u8) -> Fixture {
+/// Byte layout of one synthetic section.
+struct Geometry {
+    n_elements: u64,
+    n_padded: u64,
+    group: u32,
+    stored: u8,
+    levels: (u8, u8),
+    scales_bytes: u64,
+    books_offset: u64,
+    books_bytes: u64,
+    planes_offset: u64,
+    stride: u64,
+    section_end: u64,
+}
+
+fn geometry(dims: &[u64], group: u32, stored: u8, levels: (u8, u8)) -> Geometry {
     let n_elements: u64 = dims.iter().product();
     let n_padded = n_elements.div_ceil(u64::from(group)) * u64::from(group);
     let scales_bytes = n_padded / u64::from(group) * 2;
@@ -54,37 +67,79 @@ fn fixture(rng: &mut Rng, name: &str, dims: &[u64], group: u32, stored: u8, min:
     let planes_offset = round16(books_offset + books_bytes);
     let stride = round16(n_padded / 32 * 4);
     let section_end = planes_offset + u64::from(stored) * stride;
-    let mut archive: Vec<u8> = (0..section_end).map(|_| rng.next() as u8).collect();
-    for s in 0..(scales_bytes / 2) as usize {
-        let at = SECTION_OFFSET as usize + 2 * s;
-        archive[at..at + 2].copy_from_slice(&rng.finite_f16().to_le_bytes());
-    }
-    for e in 0..(books_bytes / 2) as usize {
-        let at = books_offset as usize + 2 * e;
-        archive[at..at + 2].copy_from_slice(&rng.finite_f16().to_le_bytes());
-    }
-    // Plane words stay random, padding bytes after them stay garbage.
-    let record = KarNestedRecord {
-        name: name.into(),
-        dimensions: dims.to_vec(),
+    Geometry {
         n_elements,
         n_padded,
         group,
-        planes_stored: stored,
-        planes_min: min,
-        planes_max: max,
-        nesting: 0,
-        section_offset: SECTION_OFFSET,
-        section_bytes: section_end - SECTION_OFFSET,
-        scales_offset: SECTION_OFFSET,
+        stored,
+        levels,
         scales_bytes,
         books_offset,
         books_bytes,
         planes_offset,
-        plane_stride_bytes: stride as u32,
-    };
+        stride,
+        section_end,
+    }
+}
+
+/// Random bytes everywhere, then random finite scales and books.
+fn random_archive(rng: &mut Rng, g: &Geometry) -> Vec<u8> {
+    let mut archive: Vec<u8> = (0..g.section_end).map(|_| rng.next() as u8).collect();
+    for s in 0..(g.scales_bytes / 2) as usize {
+        let at = SECTION_OFFSET as usize + 2 * s;
+        archive[at..at + 2].copy_from_slice(&rng.finite_f16().to_le_bytes());
+    }
+    for e in 0..(g.books_bytes / 2) as usize {
+        let at = g.books_offset as usize + 2 * e;
+        archive[at..at + 2].copy_from_slice(&rng.finite_f16().to_le_bytes());
+    }
+    archive
+}
+
+fn nested_record(name: &str, dims: &[u64], g: &Geometry) -> KarNestedRecord {
+    KarNestedRecord {
+        name: name.into(),
+        dimensions: dims.to_vec(),
+        n_elements: g.n_elements,
+        n_padded: g.n_padded,
+        group: g.group,
+        planes_stored: g.stored,
+        planes_min: g.levels.0,
+        planes_max: g.levels.1,
+        nesting: 0,
+        section_offset: SECTION_OFFSET,
+        section_bytes: g.section_end - SECTION_OFFSET,
+        scales_offset: SECTION_OFFSET,
+        scales_bytes: g.scales_bytes,
+        books_offset: g.books_offset,
+        books_bytes: g.books_bytes,
+        planes_offset: g.planes_offset,
+        plane_stride_bytes: g.stride as u32,
+    }
+}
+
+/// Build a section laid out exactly as the inspector's formulas require, with
+/// random finite scales/books/planes and random garbage in every padding gap.
+fn fixture(rng: &mut Rng, name: &str, dims: &[u64], group: u32, stored: u8, min: u8, max: u8) -> Fixture {
+    let g = geometry(dims, group, stored, (min, max));
+    let archive = random_archive(rng, &g);
+    // Plane words stay random, padding bytes after them stay garbage.
+    let record = nested_record(name, dims, &g);
     record.validate().unwrap();
-    Fixture { archive, record, n_padded: n_padded as usize }
+    Fixture { archive, record, n_padded: g.n_padded as usize }
+}
+
+fn oracle_geometry_is_valid(group: usize, planes: &[&[u32]], book: &[u16]) -> bool {
+    !(group == 0
+        || group > 1024
+        || group % 32 != 0
+        || !(1..=16).contains(&planes.len())
+        || book.len() != 1usize << planes.len())
+}
+
+fn oracle_has_nonfinite(scales: &[u16], book: &[u16], group: usize, span: std::ops::Range<usize>) -> bool {
+    scales[span.start / group..span.end.div_ceil(group)].iter().any(|bits| bits & 0x7c00 == 0x7c00)
+        || book.iter().any(|bits| bits & 0x7c00 == 0x7c00)
 }
 
 // --------------------------------------------------------------- oracle
@@ -98,12 +153,7 @@ fn oracle_decode_range(
     output: &mut [f32],
 ) -> std::result::Result<(), String> {
     let group = usize::from(group);
-    if group == 0
-        || group > 1024
-        || group % 32 != 0
-        || !(1..=16).contains(&planes.len())
-        || book.len() != 1usize << planes.len()
-    {
+    if !oracle_geometry_is_valid(group, planes, book) {
         return Err("invalid KAR decoder geometry or book".into());
     }
     let padded = scales.len() * group;
@@ -111,21 +161,66 @@ fn oracle_decode_range(
     if end > padded || planes.iter().any(|plane| plane.len() != padded / 32) {
         return Err("KAR decoder range or plane length is invalid".into());
     }
-    if scales[start / group..end.div_ceil(group)].iter().any(|bits| bits & 0x7c00 == 0x7c00)
-        || book.iter().any(|bits| bits & 0x7c00 == 0x7c00)
-    {
+    if oracle_has_nonfinite(scales, book, group, start..end) {
         return Err("KAR decoder received non-finite f16 data".into());
     }
     for (relative, value) in output.iter_mut().enumerate() {
-        let position = start + relative;
-        let mut index = 0usize;
-        for plane in planes {
-            let bit = (plane[position / 32] >> (position % 32)) & 1;
-            index = (index << 1) | bit as usize;
-        }
-        *value = f16_to_f32(book[index]) * f16_to_f32(scales[position / group]);
+        *value = oracle_element(scales, book, planes, group, start + relative);
     }
     Ok(())
+}
+
+/// One decoded element: the book entry its plane bits select, scaled by its group.
+fn oracle_element(scales: &[u16], book: &[u16], planes: &[&[u32]], group: usize, position: usize) -> f32 {
+    let mut index = 0usize;
+    for plane in planes {
+        let bit = (plane[position / 32] >> (position % 32)) & 1;
+        index = (index << 1) | bit as usize;
+    }
+    f16_to_f32(book[index]) * f16_to_f32(scales[position / group])
+}
+
+fn region(archive: &[u8], offset: u64, len: usize) -> &[u8] {
+    &archive[offset as usize..offset as usize + len]
+}
+
+/// The little-endian words of `bytes`.
+fn words_u16(bytes: &[u8]) -> Vec<u16> {
+    bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]])).collect()
+}
+
+/// The byte windows `oracle` reads: the groups covering the range, and the base element of the first.
+struct OracleWindow {
+    base_group: usize,
+    end_group: usize,
+    base_element: usize,
+    local_padded: usize,
+}
+
+fn oracle_window(r: &KarNestedRecord, start: usize, count: usize) -> OracleWindow {
+    let group_size = r.group as usize;
+    let end = start + count;
+    let base_group = start / group_size;
+    let end_group = end.div_ceil(group_size);
+    let base_element = base_group * group_size;
+    let local_padded = (end_group - base_group) * group_size;
+    assert!(base_element + local_padded <= r.n_padded as usize);
+    OracleWindow { base_group, end_group, base_element, local_padded }
+}
+
+fn oracle_planes(archive: &[u8], r: &KarNestedRecord, level: u8, w: &OracleWindow) -> Vec<Vec<u32>> {
+    let plane_bytes = w.local_padded / 32 * 4;
+    let plane_base = (w.base_element / 32 * 4) as u64;
+    (0..u64::from(level))
+        .map(|plane| {
+            region(archive, r.planes_offset + plane * u64::from(r.plane_stride_bytes) + plane_base, plane_bytes)
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                .collect()
+        })
+        .collect()
 }
 
 /// `model-format/src/kar.rs::decode_record_range` byte arithmetic, over an
@@ -137,43 +232,15 @@ fn oracle(
     start: usize,
     count: usize,
 ) -> std::result::Result<Vec<f32>, String> {
-    let group_size = r.group as usize;
-    let end = start + count;
-    let padded = r.n_padded as usize;
-    let base_group = start / group_size;
-    let end_group = end.div_ceil(group_size);
-    let base_element = base_group * group_size;
-    let local_padded = (end_group - base_group) * group_size;
-    assert!(base_element + local_padded <= padded);
-    let region = |offset: u64, len: usize| &archive[offset as usize..offset as usize + len];
-    let scales: Vec<u16> = region(r.scales_offset + base_group as u64 * 2, (end_group - base_group) * 2)
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|b| u16::from_le_bytes([b[0], b[1]]))
-        .collect();
+    let w = oracle_window(r, start, count);
+    let scales =
+        words_u16(region(archive, r.scales_offset + w.base_group as u64 * 2, (w.end_group - w.base_group) * 2));
     let book_offset = r.books_offset + (1u64 << (u32::from(level) + 1)) - 4;
-    let book: Vec<u16> = region(book_offset, (1usize << level) * 2)
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|b| u16::from_le_bytes([b[0], b[1]]))
-        .collect();
-    let plane_bytes = local_padded / 32 * 4;
-    let plane_base = (base_element / 32 * 4) as u64;
-    let planes: Vec<Vec<u32>> = (0..u64::from(level))
-        .map(|plane| {
-            region(r.planes_offset + plane * u64::from(r.plane_stride_bytes) + plane_base, plane_bytes)
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-                .collect()
-        })
-        .collect();
+    let book = words_u16(region(archive, book_offset, (1usize << level) * 2));
+    let planes = oracle_planes(archive, r, level, &w);
     let refs: Vec<&[u32]> = planes.iter().map(Vec::as_slice).collect();
     let mut out = vec![0f32; count];
-    oracle_decode_range(&scales, &book, &refs, r.group as u16, start - base_element, &mut out)?;
+    oracle_decode_range(&scales, &book, &refs, r.group as u16, start - w.base_element, &mut out)?;
     Ok(out)
 }
 

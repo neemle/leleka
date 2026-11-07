@@ -18,7 +18,7 @@ struct OwnedFixture {
 }
 
 impl OwnedFixture {
-    fn new() -> Self {
+    fn directory() -> std::path::PathBuf {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let directory = std::env::temp_dir().join(format!(
@@ -27,9 +27,11 @@ impl OwnedFixture {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir(&directory).unwrap();
-        let path = directory.join("fixture.gguf");
-        let small = (0..16).collect::<Vec<u8>>();
-        let large = (0..STREAM_BUFFER_BYTES * 3 + 11).map(|at| (at % 251) as u8).collect::<Vec<_>>();
+        directory
+    }
+
+    /// The artifact bytes with the positions of the large tensor's kind and offset fields.
+    fn artifact(small: &[u8], large: &[u8]) -> (Vec<u8>, usize, usize) {
         let mut bytes = b"GGUF".to_vec();
         bytes.extend(3u32.to_le_bytes());
         bytes.extend(2u64.to_le_bytes());
@@ -47,9 +49,18 @@ impl OwnedFixture {
         let offset_at = bytes.len();
         bytes.extend(32u64.to_le_bytes());
         bytes.resize(bytes.len().div_ceil(32) * 32, 0);
-        bytes.extend(&small);
+        bytes.extend(small);
         bytes.extend([0u8; 16]);
-        bytes.extend(&large);
+        bytes.extend(large);
+        (bytes, kind_at, offset_at)
+    }
+
+    fn new() -> Self {
+        let directory = Self::directory();
+        let path = directory.join("fixture.gguf");
+        let small = (0..16).collect::<Vec<u8>>();
+        let large = (0..STREAM_BUFFER_BYTES * 3 + 11).map(|at| (at % 251) as u8).collect::<Vec<_>>();
+        let (bytes, kind_at, offset_at) = Self::artifact(&small, &large);
         std::fs::write(&path, &bytes).unwrap();
         Self { directory, path, bytes, small, large, kind_at, offset_at }
     }

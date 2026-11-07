@@ -1,4 +1,7 @@
-//! Tests of kar_extents by topic (moved out of the test file by STRA-338): the_builder_makes_archives_the_inspector_admits, normalization_aligns_outwards_merges_and_clamps_to_the_archive, serve_reads_are_the_scales_and_two_planes_of_the_partitions_and_nothing_else, every_row_reads_the_same_bytes_through_a_copy_that_holds_only_the_extents ....
+//! Tests of kar_extents by topic (moved out of the test file by STRA-338):
+//! the_builder_makes_archives_the_inspector_admits, normalization_aligns_outwards_merges_and_clamps_to_the_archive,
+//! serve_reads_are_the_scales_and_two_planes_of_the_partitions_and_nothing_else,
+//! every_row_reads_the_same_bytes_through_a_copy_that_holds_only_the_extents ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -39,12 +42,7 @@ fn normalization_aligns_outwards_merges_and_clamps_to_the_archive() {
     assert_eq!(extents_bytes(&list), 2 * PAGE);
 }
 
-#[test]
-fn serve_reads_are_the_scales_and_two_planes_of_the_partitions_and_nothing_else() {
-    let bytes = build(&standard());
-    let t = Temp::file("reads", &bytes);
-    let i = inspect(&t);
-    let reads = i.serve_reads(&[PART0, PART1]).unwrap();
+fn assert_partition_reads_are_scales_books_and_two_planes(i: &KarInspection, reads: &ServeReads) {
     for (p, rows) in reads.parts.iter().zip([1000u64, 777]) {
         let rec = i.nested_record(&p.name).unwrap();
         assert_eq!(p.rows, rows);
@@ -54,8 +52,11 @@ fn serve_reads_are_the_scales_and_two_planes_of_the_partitions_and_nothing_else(
         assert_eq!(p.planes[1], Extent::new(rec.planes_offset + stride, rows * 20));
         assert_eq!(p.book, Extent::new(rec.books_offset + 4, 8));
     }
+}
+
+fn assert_extents_keep_the_metadata_and_skip_unread_records(i: &KarInspection, reads: &ServeReads, archive: u64) {
     // page aligned, sorted, disjoint
-    assert!(reads.extents.iter().all(|e| e.offset % PAGE == 0 && (e.len % PAGE == 0 || e.end() == bytes.len() as u64)));
+    assert!(reads.extents.iter().all(|e| e.offset % PAGE == 0 && (e.len % PAGE == 0 || e.end() == archive)));
     assert!(reads.extents.windows(2).all(|w| w[0].end() < w[1].offset));
     // the metadata is in, the unread records are out (a page of slack at the edges is allowed)
     assert!(extents_cover(&reads.extents, 0, i.payload_offset()));
@@ -63,6 +64,9 @@ fn serve_reads_are_the_scales_and_two_planes_of_the_partitions_and_nothing_else(
     let tail = i.nested_record("tail.nested").unwrap();
     assert!(extents_overlap(&reads.extents, dense.section_offset, dense.section_bytes) <= PAGE);
     assert!(extents_overlap(&reads.extents, tail.section_offset, tail.section_bytes) <= PAGE);
+}
+
+fn assert_unread_plane_is_a_hole_and_exact_is_covered(i: &KarInspection, reads: &ServeReads) {
     // the third stored plane of part 0 is a hole
     let p0 = i.nested_record(PART0).unwrap();
     let third = p0.planes_offset + 2 * u64::from(p0.plane_stride_bytes);
@@ -78,19 +82,28 @@ fn serve_reads_are_the_scales_and_two_planes_of_the_partitions_and_nothing_else(
 }
 
 #[test]
-fn every_row_reads_the_same_bytes_through_a_copy_that_holds_only_the_extents() {
+fn serve_reads_are_the_scales_and_two_planes_of_the_partitions_and_nothing_else() {
     let bytes = build(&standard());
-    let full = Temp::file("full", &bytes);
-    let reads = inspect(&full).serve_reads(&[PART0, PART1]).unwrap();
-    let sparse = sparse_copy("sparse", &bytes, &reads.extents);
+    let t = Temp::file("reads", &bytes);
+    let i = inspect(&t);
+    let reads = i.serve_reads(&[PART0, PART1]).unwrap();
+    assert_partition_reads_are_scales_books_and_two_planes(&i, &reads);
+    assert_extents_keep_the_metadata_and_skip_unread_records(&i, &reads, bytes.len() as u64);
+    assert_unread_plane_is_a_hole_and_exact_is_covered(&i, &reads);
+}
+
+fn assert_sparse_copy_differs_only_in_the_holes(full: &Temp, sparse: &Temp, reads: &ServeReads) {
     // the copy really differs from the file in the holes
     let (a, b) = (std::fs::read(&full.0).unwrap(), std::fs::read(&sparse.0).unwrap());
     assert_ne!(a, b);
     let in_holes = (0..a.len() as u64).filter(|o| !extents_cover(&reads.extents, *o, 1)).count();
     assert!(in_holes > 50_000, "{in_holes}");
     assert!(a.iter().zip(&b).enumerate().all(|(o, (x, y))| x == y || !extents_cover(&reads.extents, o as u64, 1)));
+}
+
+fn assert_row_reader_sees_the_same_rows_through_the_sparse_copy(full: &Temp, sparse: &Temp) {
     // the partitions as the row reader sees them
-    let i = inspect(&full);
+    let i = inspect(full);
     let mut parts = Vec::new();
     let mut base = 0;
     for name in [PART0, PART1] {
@@ -113,10 +126,16 @@ fn every_row_reads_the_same_bytes_through_a_copy_that_holds_only_the_extents() {
 }
 
 #[test]
-fn the_census_totals_every_record_once_and_matches_the_reads() {
+fn every_row_reads_the_same_bytes_through_a_copy_that_holds_only_the_extents() {
     let bytes = build(&standard());
-    let t = Temp::file("census", &bytes);
-    let c = inspect(&t).census(&[PART0, PART1]).unwrap();
+    let full = Temp::file("full", &bytes);
+    let reads = inspect(&full).serve_reads(&[PART0, PART1]).unwrap();
+    let sparse = sparse_copy("sparse", &bytes, &reads.extents);
+    assert_sparse_copy_differs_only_in_the_holes(&full, &sparse, &reads);
+    assert_row_reader_sees_the_same_rows_through_the_sparse_copy(&full, &sparse);
+}
+
+fn assert_census_totals_match_the_reads(c: &KarCensus) {
     assert_eq!(c.records.len(), 5);
     let ple = c.totals(RecordClass::PleRows);
     let nested = c.totals(RecordClass::NestedUnread);
@@ -134,6 +153,9 @@ fn the_census_totals_every_record_once_and_matches_the_reads() {
     assert!(ple.extent_bytes >= ple.exact_read_bytes);
     assert!(c.serve.extent_bytes() < c.archive_bytes);
     assert_eq!(c.unread_extent_bytes(), c.archive_bytes - c.serve.extent_bytes());
+}
+
+fn assert_census_renders_every_total(c: &KarCensus) {
     let text = c.render(true);
     for needle in [
         "archive_bytes=",
@@ -152,12 +174,16 @@ fn the_census_totals_every_record_once_and_matches_the_reads() {
 }
 
 #[test]
-fn a_sparse_copy_has_the_same_pinned_digest_as_the_archive_and_verifies() {
+fn the_census_totals_every_record_once_and_matches_the_reads() {
     let bytes = build(&standard());
-    let full = Temp::file("dfull", &bytes);
-    let i = inspect(&full);
-    let reads = i.serve_reads(&[PART0, PART1]).unwrap();
-    let sparse = sparse_copy("dsparse", &bytes, &reads.extents);
+    let t = Temp::file("census", &bytes);
+    let c = inspect(&t).census(&[PART0, PART1]).unwrap();
+    assert_census_totals_match_the_reads(&c);
+    assert_census_renders_every_total(&c);
+}
+
+/// The digest over the extents of the full archive; the holes of the sparse copy are ignored, the list is bound.
+fn pinned_extents_digest(full: &Temp, sparse: &Temp, reads: &ServeReads) -> [u8; 32] {
     let pin = digest_extents(&full.open(), &reads.extents, |_| {}).unwrap();
     assert_eq!(digest_extents(&sparse.open(), &reads.extents, |_| {}).unwrap(), pin, "holes are never hashed");
     // the digest binds the extent list, not only the bytes
@@ -168,43 +194,55 @@ fn a_sparse_copy_has_the_same_pinned_digest_as_the_archive_and_verifies() {
     let mut seen = 0;
     digest_extents(&sparse.open(), &reads.extents, |n| seen += n).unwrap();
     assert_eq!(seen, reads.extent_bytes());
+    pin
+}
 
+fn assert_sparse_verifies_and_full_verifies_too(full: &Temp, sparse: &Temp, bytes: &[u8]) {
+    let i = inspect(full);
+    let reads = i.serve_reads(&[PART0, PART1]).unwrap();
+    let pin = pinned_extents_digest(full, sparse, &reads);
     let ok =
-        VerifiedKarPleArtifact::verify_sparse(inspect(&sparse).into_owner_controlled(), standard_profile(&bytes), &pin)
+        VerifiedKarPleArtifact::verify_sparse(inspect(sparse).into_owner_controlled(), standard_profile(bytes), &pin)
             .unwrap();
     assert!(ok.is_sparse());
     assert_eq!(ok.serve_extents(), &reads.extents[..], "the artifact reads exactly the extents the census lists");
     // the full-archive verifier does not accept a sparse copy (its SHA-256 is different)
-    let refused = VerifiedKarPleArtifact::verify(inspect(&sparse).into_owner_controlled(), standard_profile(&bytes))
-        .err()
-        .unwrap();
+    let refused =
+        VerifiedKarPleArtifact::verify(inspect(sparse).into_owner_controlled(), standard_profile(bytes)).err().unwrap();
     assert!(refused.to_string().contains("full archive SHA"), "{refused}");
     // ... and it still accepts the full file
     let full_ok =
-        VerifiedKarPleArtifact::verify(inspect(&full).into_owner_controlled(), standard_profile(&bytes)).unwrap();
+        VerifiedKarPleArtifact::verify(inspect(full).into_owner_controlled(), standard_profile(bytes)).unwrap();
     assert!(!full_ok.is_sparse());
     assert_eq!(full_ok.serve_extents(), ok.serve_extents());
 }
 
 #[test]
-fn a_sparse_copy_is_refused_for_a_wrong_pin_a_changed_extent_byte_or_a_changed_length() {
+fn a_sparse_copy_has_the_same_pinned_digest_as_the_archive_and_verifies() {
     let bytes = build(&standard());
-    let full = Temp::file("rfull", &bytes);
+    let full = Temp::file("dfull", &bytes);
     let i = inspect(&full);
     let reads = i.serve_reads(&[PART0, PART1]).unwrap();
-    let pin = digest_extents(&full.open(), &reads.extents, |_| {}).unwrap();
-    let verify = |t: &Temp, pin: &[u8; 32]| {
-        VerifiedKarPleArtifact::verify_sparse(inspect(t).into_owner_controlled(), standard_profile(&bytes), pin)
-    };
-    // wrong pin
-    let sparse = sparse_copy("rs0", &bytes, &reads.extents);
+    let sparse = sparse_copy("dsparse", &bytes, &reads.extents);
+    assert_sparse_verifies_and_full_verifies_too(&full, &sparse, &bytes);
+}
+
+fn verify_sparse_copy(t: &Temp, bytes: &[u8], pin: &[u8; 32]) -> Result<VerifiedKarPleArtifact, KarError> {
+    VerifiedKarPleArtifact::verify_sparse(inspect(t).into_owner_controlled(), standard_profile(bytes), pin)
+}
+
+fn assert_wrong_pin_is_refused(bytes: &[u8], reads: &ServeReads, pin: [u8; 32]) {
+    let sparse = sparse_copy("rs0", bytes, &reads.extents);
     let mut wrong = pin;
     wrong[0] ^= 1;
     assert!(matches!(
-        verify(&sparse, &wrong).err().unwrap(),
+        verify_sparse_copy(&sparse, bytes, &wrong).err().unwrap(),
         KarError::Integrity("KAR sparse extents SHA-256 mismatch")
     ));
-    assert!(verify(&sparse, &[0; 32]).is_err(), "the unpinned (all zero) digest never matches");
+    assert!(verify_sparse_copy(&sparse, bytes, &[0; 32]).is_err(), "the unpinned (all zero) digest never matches");
+}
+
+fn assert_changed_extent_bytes_are_refused(i: &KarInspection, bytes: &[u8], reads: &ServeReads, pin: &[u8; 32]) {
     // one flipped byte in each kind of extent: a scale, a plane of part 0, a plane of part 1, a book
     let p0 = i.nested_record(PART0).unwrap();
     let p1 = i.nested_record(PART1).unwrap();
@@ -215,26 +253,29 @@ fn a_sparse_copy_is_refused_for_a_wrong_pin_a_changed_extent_byte_or_a_changed_l
         p1.books_offset + 5,
         p1.scales_offset + p1.scales_bytes - 1,
     ] {
-        let mut changed = bytes.clone();
+        let mut changed = bytes.to_vec();
         changed[at as usize] ^= 0x01;
         let t = sparse_copy("rs1", &changed, &reads.extents);
-        let e = verify(&t, &pin).err().unwrap_or_else(|| panic!("a change at {at} was accepted"));
+        let e = verify_sparse_copy(&t, bytes, pin).err().unwrap_or_else(|| panic!("a change at {at} was accepted"));
         assert!(matches!(e, KarError::Integrity(_)), "{at}: {e}");
     }
+}
+
+fn assert_header_hole_and_length_changes(bytes: &[u8], reads: &ServeReads, pin: &[u8; 32]) {
     // a changed header byte is caught by the header CRC or the digest, never accepted
-    let mut changed = bytes.clone();
+    let mut changed = bytes.to_vec();
     changed[100] ^= 0x01;
     let t = sparse_copy("rs2", &changed, &reads.extents);
     assert!(KarInspection::inspect(t.open()).is_err());
     // a byte in a hole is by design not covered (nothing reads it): the copy is accepted
     let hole = (0..bytes.len() as u64).rev().find(|o| !extents_cover(&reads.extents, *o, 1)).unwrap();
-    let mut changed = bytes.clone();
+    let mut changed = bytes.to_vec();
     changed[hole as usize] ^= 0xff;
     let t = sparse_copy("rs3", &changed, &reads.extents);
-    assert!(verify(&t, &pin).is_ok());
+    assert!(verify_sparse_copy(&t, bytes, pin).is_ok());
     // a longer or shorter copy is refused by the inspector (the length is part of the header)
     for delta in [PAGE as i64, -(PAGE as i64)] {
-        let t = sparse_copy("rs4", &bytes, &reads.extents);
+        let t = sparse_copy("rs4", bytes, &reads.extents);
         std::fs::OpenOptions::new()
             .write(true)
             .open(&t.0)
@@ -243,6 +284,18 @@ fn a_sparse_copy_is_refused_for_a_wrong_pin_a_changed_extent_byte_or_a_changed_l
             .unwrap();
         assert!(KarInspection::inspect(t.open()).is_err(), "{delta}");
     }
+}
+
+#[test]
+fn a_sparse_copy_is_refused_for_a_wrong_pin_a_changed_extent_byte_or_a_changed_length() {
+    let bytes = build(&standard());
+    let full = Temp::file("rfull", &bytes);
+    let i = inspect(&full);
+    let reads = i.serve_reads(&[PART0, PART1]).unwrap();
+    let pin = digest_extents(&full.open(), &reads.extents, |_| {}).unwrap();
+    assert_wrong_pin_is_refused(&bytes, &reads, pin);
+    assert_changed_extent_bytes_are_refused(&i, &bytes, &reads, &pin);
+    assert_header_hole_and_length_changes(&bytes, &reads, &pin);
 }
 
 #[test]

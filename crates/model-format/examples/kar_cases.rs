@@ -27,6 +27,11 @@ impl Out {
     fn w(&mut self, v: u32) {
         self.0.push(v);
     }
+    fn floats(&mut self, values: &[f32]) {
+        for v in values {
+            self.w(v.to_bits());
+        }
+    }
     fn bytes(&mut self, b: &[u8]) {
         for c in b.chunks(4) {
             let mut x = [0u8; 4];
@@ -36,7 +41,18 @@ impl Out {
     }
 }
 
-fn fixture(rng: &mut Rng, n: u64, group: u32, stored: u8) -> (Vec<u8>, KarNestedRecord) {
+/// Byte layout of one synthetic record.
+struct Layout {
+    n_padded: u64,
+    scales_bytes: u64,
+    books_offset: u64,
+    books_bytes: u64,
+    planes_offset: u64,
+    stride: u64,
+    end: u64,
+}
+
+fn layout(n: u64, group: u32, stored: u8) -> Layout {
     let n_padded = n.div_ceil(u64::from(group)) * u64::from(group);
     let scales_bytes = n_padded / u64::from(group) * 2;
     let books_offset = r16(256 + scales_bytes);
@@ -44,40 +60,55 @@ fn fixture(rng: &mut Rng, n: u64, group: u32, stored: u8) -> (Vec<u8>, KarNested
     let planes_offset = r16(books_offset + books_bytes);
     let stride = r16(n_padded / 32 * 4);
     let end = planes_offset + u64::from(stored) * stride;
-    let mut a: Vec<u8> = (0..end).map(|_| rng.next() as u8).collect();
-    let fin = |rng: &mut Rng| loop {
+    Layout { n_padded, scales_bytes, books_offset, books_bytes, planes_offset, stride, end }
+}
+
+/// A random half-precision pattern that is finite.
+fn finite_half(rng: &mut Rng) -> u16 {
+    loop {
         let b = (rng.next() >> 20) as u16;
         if b & 0x7c00 != 0x7c00 {
             return b;
         }
-    };
-    for s in 0..(scales_bytes / 2) as usize {
-        let at = 256 + 2 * s;
-        a[at..at + 2].copy_from_slice(&fin(rng).to_le_bytes());
     }
-    for e in 0..(books_bytes / 2) as usize {
-        let at = books_offset as usize + 2 * e;
-        a[at..at + 2].copy_from_slice(&fin(rng).to_le_bytes());
+}
+
+/// Overwrites `count` consecutive halves starting at byte `first` with finite values.
+fn fill_finite(a: &mut [u8], rng: &mut Rng, first: usize, count: usize) {
+    for s in 0..count {
+        let at = first + 2 * s;
+        a[at..at + 2].copy_from_slice(&finite_half(rng).to_le_bytes());
     }
-    let rec = KarNestedRecord {
+}
+
+fn record(n: u64, group: u32, stored: u8, l: &Layout) -> KarNestedRecord {
+    KarNestedRecord {
         name: "t".into(),
         dimensions: vec![n],
         n_elements: n,
-        n_padded,
+        n_padded: l.n_padded,
         group,
         planes_stored: stored,
         planes_min: 2,
         planes_max: stored,
         nesting: 0,
         section_offset: 256,
-        section_bytes: end - 256,
+        section_bytes: l.end - 256,
         scales_offset: 256,
-        scales_bytes,
-        books_offset,
-        books_bytes,
-        planes_offset,
-        plane_stride_bytes: stride as u32,
-    };
+        scales_bytes: l.scales_bytes,
+        books_offset: l.books_offset,
+        books_bytes: l.books_bytes,
+        planes_offset: l.planes_offset,
+        plane_stride_bytes: l.stride as u32,
+    }
+}
+
+fn fixture(rng: &mut Rng, n: u64, group: u32, stored: u8) -> (Vec<u8>, KarNestedRecord) {
+    let l = layout(n, group, stored);
+    let mut a: Vec<u8> = (0..l.end).map(|_| rng.next() as u8).collect();
+    fill_finite(&mut a, rng, 256, (l.scales_bytes / 2) as usize);
+    fill_finite(&mut a, rng, l.books_offset as usize, (l.books_bytes / 2) as usize);
+    let rec = record(n, group, stored, &l);
     rec.validate().unwrap();
     (a, rec)
 }
@@ -136,105 +167,142 @@ fn decode_case(o: &mut Out, p: &DecodeParams, packet: &[u8], grid: u32, out_word
     o.bytes(packet);
     o.w(out.len() as u32);
     o.w(status);
-    for v in &out {
-        o.w(v.to_bits());
+    o.floats(&out);
+}
+
+/// One staged window: its plan and the packet cut from the archive.
+struct Staged {
+    plan: WindowPlan,
+    packet: Vec<u8>,
+}
+
+/// Copy of the packet with one nonfinite value injected: a scale, or a book entry.
+fn poisoned_packet(rng: &mut Rng, st: &Staged, level: u8) -> Vec<u8> {
+    let p = st.plan.params;
+    let which = rng.below(2);
+    let mut q = st.packet.clone();
+    if which == 0 {
+        let g = rng.below(u64::from(p.window_groups)) as usize;
+        let at = p.scales_offset as usize + 2 * g;
+        q[at..at + 2].copy_from_slice(&0x7c00u16.to_le_bytes());
+    } else {
+        let e = rng.below(1 << level) as usize;
+        q[2 * e..2 * e + 2].copy_from_slice(&0xfe01u16.to_le_bytes());
+    }
+    q
+}
+
+fn corrupted_field(base: [u32; 12], field: usize, delta: u32) -> [u32; 12] {
+    let mut s = base;
+    s[field] = if delta % 2 == 0 && delta != 0 { s[field].wrapping_add(delta) } else { s[field].wrapping_sub(delta) };
+    if delta == 0x8000_0000 {
+        s[field] = base[field] ^ 0x8000_0000;
+    }
+    s
+}
+
+fn corrupted_cases(o: &mut Out, st: &Staged) {
+    let base = scalars(&st.plan.params);
+    for field in (0..12).filter(|f| *f != 2) {
+        for delta in [1u32, 2, 4, 32, u32::MAX, 0x8000_0000] {
+            let q = from_scalars(corrupted_field(base, field, delta));
+            decode_case(o, &q, &st.packet, st.plan.grid_blocks(), st.plan.count as usize);
+        }
     }
 }
 
-fn main() {
-    let mut rng = Rng(0xfeed_f00d_1234_5678);
-    let mut o = Out(vec![0], 0);
+fn decode_window(rng: &mut Rng, o: &mut Out, fx: &(Vec<u8>, KarNestedRecord), level: u8) {
+    let (arch, rec) = fx;
+    let n = rec.n_elements;
+    let start = rng.below(n);
+    let count = rng.range(1, n - start);
+    let plan = plan_window(rec, level, start, count).unwrap();
+    let packet = stage_packet(&plan, arch).unwrap();
+    // Poison everything the kernel must not read (padding gaps).
+    let p = plan.params;
+    decode_case(o, &p, &packet, plan.grid_blocks(), plan.count as usize);
+    let st = Staged { plan, packet };
+    // nonfinite injection: a scale, and a book entry.
+    if rng.below(3) == 0 {
+        let q = poisoned_packet(rng, &st, level);
+        decode_case(o, &p, &q, st.plan.grid_blocks(), st.plan.count as usize);
+    }
+    // corrupted params
+    if st.packet.len() < 3000 && rng.below(25) == 0 {
+        corrupted_cases(o, &st);
+    }
+}
+
+fn decode_round(rng: &mut Rng, o: &mut Out, level: u8, round: u32) {
     let groups = [32u32, 64, 96, 128, 256, 1024];
+    let group = groups[rng.below(6) as usize];
+    let n = match round % 4 {
+        0 => rng.range(1, 70),
+        1 => rng.range(1, 3 * u64::from(group) + 5),
+        2 => rng.range(300, 2600),
+        _ => rng.range(700, 12000),
+    };
+    let stored = rng.range(u64::from(level), 5) as u8;
+    let fx = fixture(rng, n, group, stored);
+    for _ in 0..4 {
+        decode_window(rng, o, &fx, level);
+    }
+}
+
+fn decode_cases(rng: &mut Rng, o: &mut Out) {
     for level in 2u8..=5 {
         for round in 0..150 {
-            let group = groups[rng.below(6) as usize];
-            let n = match round % 4 {
-                0 => rng.range(1, 70),
-                1 => rng.range(1, 3 * u64::from(group) + 5),
-                2 => rng.range(300, 2600),
-                _ => rng.range(700, 12000),
-            };
-            let stored = rng.range(u64::from(level), 5) as u8;
-            let (arch, rec) = fixture(&mut rng, n, group, stored);
-            for _ in 0..4 {
-                let start = rng.below(n);
-                let count = rng.range(1, n - start);
-                let plan = plan_window(&rec, level, start, count).unwrap();
-                let mut packet = stage_packet(&plan, &arch).unwrap();
-                // Poison everything the kernel must not read (padding gaps).
-                let p = plan.params;
-                decode_case(&mut o, &p, &packet, plan.grid_blocks(), plan.count as usize);
-                // nonfinite injection: a scale, and a book entry.
-                if rng.below(3) == 0 {
-                    let which = rng.below(2);
-                    let mut q = packet.clone();
-                    if which == 0 {
-                        let g = rng.below(u64::from(p.window_groups)) as usize;
-                        let at = p.scales_offset as usize + 2 * g;
-                        q[at..at + 2].copy_from_slice(&0x7c00u16.to_le_bytes());
-                    } else {
-                        let e = rng.below(1 << level) as usize;
-                        q[2 * e..2 * e + 2].copy_from_slice(&0xfe01u16.to_le_bytes());
-                    }
-                    decode_case(&mut o, &p, &q, plan.grid_blocks(), plan.count as usize);
-                }
-                // corrupted params
-                if packet.len() < 3000 && rng.below(25) == 0 {
-                    let base = scalars(&p);
-                    for field in (0..12).filter(|f| *f != 2) {
-                        for delta in [1u32, 2, 4, 32, u32::MAX, 0x8000_0000] {
-                            let mut s = base;
-                            s[field] = if delta % 2 == 0 && delta != 0 {
-                                s[field].wrapping_add(delta)
-                            } else {
-                                s[field].wrapping_sub(delta)
-                            };
-                            if delta == 0x8000_0000 {
-                                s[field] = base[field] ^ 0x8000_0000;
-                            }
-                            let q = from_scalars(s);
-                            decode_case(&mut o, &q, &packet, plan.grid_blocks(), plan.count as usize);
-                        }
-                    }
-                }
-                packet.clear();
-            }
+            decode_round(rng, o, level, round);
         }
     }
-    // multiply cases
+}
+
+/// One random multiply problem and the model result.
+struct Product {
+    cols: u32,
+    rows: u32,
+    tokens: u32,
+    w: Vec<f32>,
+    x: Vec<f32>,
+    out: Vec<f32>,
+    status: u32,
+}
+
+fn multiply_problem(rng: &mut Rng) -> Product {
+    let cols = rng.range(1, 700) as u32;
+    let rows = rng.range(1, 9) as u32;
+    let tokens = rng.range(1, 3) as u32;
+    let big = rng.below(10) == 0;
+    let genf = |rng: &mut Rng| {
+        let m = (rng.next() as i32 as f32) / 2147483648.0;
+        if big { m * 3e19 } else { m * 4.0 }
+    };
+    let w: Vec<f32> = (0..cols * rows).map(|_| genf(rng)).collect();
+    let x: Vec<f32> = (0..cols * tokens).map(|_| genf(rng)).collect();
+    let mut out = vec![0f32; (rows * tokens) as usize];
+    let status = kernel_multiply(&w, &x, cols, rows, tokens, &mut out);
+    Product { cols, rows, tokens, w, x, out, status }
+}
+
+fn multiply_cases(rng: &mut Rng, o: &mut Out) {
     for _ in 0..200 {
-        let cols = rng.range(1, 700) as u32;
-        let rows = rng.range(1, 9) as u32;
-        let tokens = rng.range(1, 3) as u32;
-        let big = rng.below(10) == 0;
-        let genf = |rng: &mut Rng| {
-            let m = (rng.next() as i32 as f32) / 2147483648.0;
-            if big { m * 3e19 } else { m * 4.0 }
-        };
-        let w: Vec<f32> = (0..cols * rows).map(|_| genf(&mut rng)).collect();
-        let x: Vec<f32> = (0..cols * tokens).map(|_| genf(&mut rng)).collect();
-        let mut out = vec![0f32; (rows * tokens) as usize];
-        let status = kernel_multiply(&w, &x, cols, rows, tokens, &mut out);
+        let c = multiply_problem(rng);
         o.1 += 1;
         o.w(1);
-        o.w(cols);
-        o.w(rows);
-        o.w(tokens);
+        o.w(c.cols);
+        o.w(c.rows);
+        o.w(c.tokens);
         o.w(0);
         o.w(0);
-        for v in &w {
-            o.w(v.to_bits());
-        }
-        for v in &x {
-            o.w(v.to_bits());
-        }
-        o.w(status);
-        o.w(out.len() as u32);
-        for v in &out {
-            o.w(v.to_bits());
-        }
+        o.floats(&c.w);
+        o.floats(&c.x);
+        o.w(c.status);
+        o.w(c.out.len() as u32);
+        o.floats(&c.out);
     }
-    // swiglu
+}
+
+fn swiglu_cases(rng: &mut Rng, o: &mut Out) {
     for _ in 0..30 {
         let values = rng.range(1, 700) as usize;
         let g: Vec<f32> = (0..values)
@@ -246,17 +314,21 @@ fn main() {
         o.1 += 1;
         o.w(2);
         o.w(values as u32);
-        for v in &g {
-            o.w(v.to_bits());
-        }
-        for v in &u {
-            o.w(v.to_bits());
-        }
+        o.floats(&g);
+        o.floats(&u);
         o.w(status);
-        for v in &act {
-            o.w(v.to_bits());
-        }
+        o.floats(&act);
     }
+}
+
+fn main() {
+    let mut rng = Rng(0xfeed_f00d_1234_5678);
+    let mut o = Out(vec![0], 0);
+    decode_cases(&mut rng, &mut o);
+    // multiply cases
+    multiply_cases(&mut rng, &mut o);
+    // swiglu
+    swiglu_cases(&mut rng, &mut o);
     o.0[0] = o.1;
     let path = std::env::args().nth(1).unwrap();
     let mut f = std::fs::File::create(path).unwrap();

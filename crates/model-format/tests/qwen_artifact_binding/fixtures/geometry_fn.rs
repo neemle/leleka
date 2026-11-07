@@ -14,111 +14,136 @@ pub fn byte_len(kind: u32, dims: &[u64]) -> u64 {
     (dims[0] / elements) * bytes * dims[1..].iter().product::<u64>()
 }
 
-/// Actual dimensions, synthetic packed kinds/ranges. No private inventory payload.
-pub fn logical_indexes() -> [TensorIndex; 2] {
-    let mut tensors = Vec::new();
-    let mut next_kind = [8, 12, 13, 14, 18, 21, 23, 42].into_iter();
-    let mut add = |name: String, dims: &[u64], required: Option<u32>| {
+/// (name, dimensions, required kind) of one tensor; no required kind picks a packed kind from the shape.
+type Row = (&'static str, &'static [u64], Option<u32>);
+
+const GLOBAL_ROWS: [Row; 5] = [
+    ("token_embd.weight", &[2560, 248320], None),
+    ("output.weight", &[2560, 248320], None),
+    ("output_hc_down.weight", &[10240, 320], None),
+    ("output_hc_norm.weight", &[10240], Some(0)),
+    ("output_hc_up.weight", &[320, 10240], None),
+];
+
+const COMMON_LAYER_ROWS: [Row; 16] = [
+    ("hc_attn_down.weight", &[10240, 320], None),
+    ("hc_ffn_down.weight", &[10240, 320], None),
+    ("hc_attn_up.weight", &[320, 10240], None),
+    ("hc_ffn_up.weight", &[320, 10240], None),
+    ("hc_attn_inject.weight", &[10240, 4], None),
+    ("hc_ffn_inject.weight", &[10240, 4], None),
+    ("hc_attn_norm.weight", &[10240], Some(0)),
+    ("hc_ffn_norm.weight", &[10240], Some(0)),
+    ("ffn_gate_inp.weight", &[2560, 512], Some(30)),
+    ("ffn_gate_inp_shexp.weight", &[2560], Some(30)),
+    ("ffn_gate_shexp.weight", &[2560, 640], None),
+    ("ffn_up_shexp.weight", &[2560, 640], None),
+    ("ffn_down_shexp.weight", &[640, 2560], None),
+    ("ffn_gate_exps.weight", &[2560, 640, 512], None),
+    ("ffn_up_exps.weight", &[2560, 640, 512], None),
+    ("ffn_down_exps.weight", &[640, 2560, 512], None),
+];
+
+const ATTENTION_LAYER_ROWS: [Row; 10] = [
+    ("attn_q.weight", &[2560, 12288], None),
+    ("attn_k.weight", &[2560, 512], None),
+    ("attn_v.weight", &[2560, 512], None),
+    ("attn_output.weight", &[6144, 2560], None),
+    ("attn_q_norm.weight", &[256], Some(0)),
+    ("attn_k_norm.weight", &[256], Some(0)),
+    ("indexer.q_proj.weight", &[2560, 512], None),
+    ("indexer.k_proj.weight", &[2560, 128], None),
+    ("indexer.q_norm.weight", &[128], Some(0)),
+    ("indexer.k_norm.weight", &[128], Some(0)),
+];
+
+const LINEAR_LAYER_ROWS: [Row; 9] = [
+    ("attn_qkv.weight", &[2560, 10240], None),
+    ("attn_gate.weight", &[2560, 6144], None),
+    ("ssm_out.weight", &[6144, 2560], None),
+    ("ssm_conv1d.weight", &[4, 10240], Some(1)),
+    ("ssm_alpha.weight", &[2560, 48], None),
+    ("ssm_beta.weight", &[2560, 48], None),
+    ("ssm_a", &[48], Some(0)),
+    ("ssm_dt.bias", &[48], Some(0)),
+    ("ssm_norm.weight", &[128], Some(0)),
+];
+
+const PLE_LAYER_ROWS: [Row; 6] = [
+    ("ple_conv1d.weight", &[4, 10240], Some(1)),
+    ("ple_key.weight", &[2560, 10240], Some(30)),
+    ("ple_norm_conv.weight", &[10240], Some(0)),
+    ("ple_norm_key.weight", &[10240], Some(0)),
+    ("ple_norm_query.weight", &[10240], Some(0)),
+    ("ple_value.weight", &[2560, 2560], Some(30)),
+];
+
+/// The tensors of shard 0 in table order; a kind that is not required cycles through the packed kinds.
+struct TensorTable {
+    tensors: Vec<TensorInfo>,
+    next_kind: std::array::IntoIter<u32, 8>,
+}
+
+impl TensorTable {
+    fn add(&mut self, name: String, dims: &[u64], required: Option<u32>) {
         let kind = required.unwrap_or_else(|| {
             if dims[0].is_multiple_of(256) {
-                next_kind.next().unwrap_or(22)
+                self.next_kind.next().unwrap_or(22)
             } else if dims[0].is_multiple_of(32) {
                 20
             } else {
                 1
             }
         });
-        tensors.push(TensorInfo { name, dimensions: dims.to_vec(), kind, offset: 0, bytes: byte_len(kind, dims) });
-    };
-    for (name, dims) in [
-        ("token_embd.weight", vec![2560, 248320]),
-        ("output.weight", vec![2560, 248320]),
-        ("output_hc_down.weight", vec![10240, 320]),
-        ("output_hc_norm.weight", vec![10240]),
-        ("output_hc_up.weight", vec![320, 10240]),
-    ] {
-        add(name.to_owned(), &dims, if dims.len() == 1 { Some(0) } else { None });
+        self.tensors.push(TensorInfo { name, dimensions: dims.to_vec(), kind, offset: 0, bytes: byte_len(kind, dims) });
     }
-    for layer in 0..48 {
-        for (name, dims, required) in [
-            ("hc_attn_down.weight", vec![10240, 320], None),
-            ("hc_ffn_down.weight", vec![10240, 320], None),
-            ("hc_attn_up.weight", vec![320, 10240], None),
-            ("hc_ffn_up.weight", vec![320, 10240], None),
-            ("hc_attn_inject.weight", vec![10240, 4], None),
-            ("hc_ffn_inject.weight", vec![10240, 4], None),
-            ("hc_attn_norm.weight", vec![10240], Some(0)),
-            ("hc_ffn_norm.weight", vec![10240], Some(0)),
-            ("ffn_gate_inp.weight", vec![2560, 512], Some(30)),
-            ("ffn_gate_inp_shexp.weight", vec![2560], Some(30)),
-            ("ffn_gate_shexp.weight", vec![2560, 640], None),
-            ("ffn_up_shexp.weight", vec![2560, 640], None),
-            ("ffn_down_shexp.weight", vec![640, 2560], None),
-            ("ffn_gate_exps.weight", vec![2560, 640, 512], None),
-            ("ffn_up_exps.weight", vec![2560, 640, 512], None),
-            ("ffn_down_exps.weight", vec![640, 2560, 512], None),
-        ] {
-            add(format!("blk.{layer}.{name}"), &dims, required);
+
+    /// Adds `rows`, named `blk.<layer>.<name>` when a layer is given.
+    fn add_rows(&mut self, layer: Option<usize>, rows: &[Row]) {
+        for &(name, dims, required) in rows {
+            let name = layer.map_or_else(|| name.to_owned(), |layer| format!("blk.{layer}.{name}"));
+            self.add(name, dims, required);
         }
-        if layer % 4 == 3 {
-            for (name, dims, required) in [
-                ("attn_q.weight", vec![2560, 12288], None),
-                ("attn_k.weight", vec![2560, 512], None),
-                ("attn_v.weight", vec![2560, 512], None),
-                ("attn_output.weight", vec![6144, 2560], None),
-                ("attn_q_norm.weight", vec![256], Some(0)),
-                ("attn_k_norm.weight", vec![256], Some(0)),
-                ("indexer.q_proj.weight", vec![2560, 512], None),
-                ("indexer.k_proj.weight", vec![2560, 128], None),
-                ("indexer.q_norm.weight", vec![128], Some(0)),
-                ("indexer.k_norm.weight", vec![128], Some(0)),
-            ] {
-                add(format!("blk.{layer}.{name}"), &dims, required);
-            }
-        } else {
-            for (name, dims, required) in [
-                ("attn_qkv.weight", vec![2560, 10240], None),
-                ("attn_gate.weight", vec![2560, 6144], None),
-                ("ssm_out.weight", vec![6144, 2560], None),
-                ("ssm_conv1d.weight", vec![4, 10240], Some(1)),
-                ("ssm_alpha.weight", vec![2560, 48], None),
-                ("ssm_beta.weight", vec![2560, 48], None),
-                ("ssm_a", vec![48], Some(0)),
-                ("ssm_dt.bias", vec![48], Some(0)),
-                ("ssm_norm.weight", vec![128], Some(0)),
-            ] {
-                add(format!("blk.{layer}.{name}"), &dims, required);
-            }
-        }
+    }
+
+    fn add_layer(&mut self, layer: usize) {
+        self.add_rows(Some(layer), &COMMON_LAYER_ROWS);
+        let rows: &[Row] = if layer % 4 == 3 { &ATTENTION_LAYER_ROWS } else { &LINEAR_LAYER_ROWS };
+        self.add_rows(Some(layer), rows);
         if layer == 1 {
-            for (name, dims, kind) in [
-                ("ple_conv1d.weight", vec![4, 10240], 1),
-                ("ple_key.weight", vec![2560, 10240], 30),
-                ("ple_norm_conv.weight", vec![10240], 0),
-                ("ple_norm_key.weight", vec![10240], 0),
-                ("ple_norm_query.weight", vec![10240], 0),
-                ("ple_value.weight", vec![2560, 2560], 30),
-            ] {
-                add(format!("blk.{layer}.{name}"), &dims, Some(kind));
-            }
+            self.add_rows(Some(layer), &PLE_LAYER_ROWS);
         }
     }
-    assert_eq!(tensors.len(), 1223);
-    let mut offset = 0u64;
-    for tensor in &mut tensors {
-        offset = offset.div_ceil(32) * 32;
-        tensor.offset = offset;
-        offset += tensor.bytes;
+
+    /// Payload offsets: 32-byte aligned, contiguous after the previous tensor.
+    fn assign_offsets(&mut self) {
+        let mut offset = 0u64;
+        for tensor in &mut self.tensors {
+            offset = offset.div_ceil(32) * 32;
+            tensor.offset = offset;
+            offset += tensor.bytes;
+        }
+        assert!(offset + 4096 < 54_817_524_224);
     }
-    assert!(offset + 4096 < 54_817_524_224);
-    let table = TensorInfo {
+}
+
+/// Actual dimensions, synthetic packed kinds/ranges. No private inventory payload.
+pub fn logical_indexes() -> [TensorIndex; 2] {
+    let mut table = TensorTable { tensors: Vec::new(), next_kind: [8, 12, 13, 14, 18, 21, 23, 42].into_iter() };
+    table.add_rows(None, &GLOBAL_ROWS);
+    for layer in 0..48 {
+        table.add_layer(layer);
+    }
+    assert_eq!(table.tensors.len(), 1223);
+    table.assign_offsets();
+    let per_layer = TensorInfo {
         name: "per_layer_token_embd.weight".to_owned(),
         dimensions: vec![160, 320001536],
         kind: 20,
         offset: 0,
         bytes: 28_800_138_240,
     };
-    [index(0, tensors, 4096, 54_817_524_224), index(1, vec![table], 192, 28_800_138_432)]
+    [index(0, table.tensors, 4096, 54_817_524_224), index(1, vec![per_layer], 192, 28_800_138_432)]
 }
 
 pub fn index(shard: u64, tensors: Vec<TensorInfo>, data_start: u64, file_size: u64) -> TensorIndex {

@@ -1,48 +1,66 @@
-//! Tests of mod by topic (moved out of the test file by STRA-338): matrix_and_secondary_spans_equal_literal_and_legacy_rows_for_all_encoded_kinds, every_expert_first_tail_and_last_span_stays_in_its_own_encoded_plane, retained_fd_and_chunked_streams_preserve_large_tiles_after_both_paths_are_replaced, invalid_count_rank_indices_and_cross_expert_spans_never_invoke_consumer ....
+//! Tests of mod by topic (moved out of the test file by STRA-338):
+//! matrix_and_secondary_spans_equal_literal_and_legacy_rows_for_all_encoded_kinds,
+//! every_expert_first_tail_and_last_span_stays_in_its_own_encoded_plane,
+//! retained_fd_and_chunked_streams_preserve_large_tiles_after_both_paths_are_replaced,
+//! invalid_count_rank_indices_and_cross_expert_spans_never_invoke_consumer ....
 
 #[allow(unused_imports)]
 use super::*;
 
-#[test]
-fn matrix_and_secondary_spans_equal_literal_and_legacy_rows_for_all_encoded_kinds() {
-    let (mut artifact, _owners) = tiny_tiles();
+/// The rows one at a time through `stream_row`, concatenated: what the legacy reader delivered.
+fn legacy_rows(artifact: &mut Qwen4ExpArtifact, role: TensorRole, first: u64, count: u64) -> Vec<u8> {
+    let mut old = Vec::new();
+    for row in first..first + count {
+        artifact
+            .stream_row(role, row, |chunk| {
+                old.extend_from_slice(chunk);
+                Ok(())
+            })
+            .unwrap();
+    }
+    old
+}
+
+/// The chunk sizes and the bytes `stream_rows` delivers for a span.
+fn collect_tiles(artifact: &mut Qwen4ExpArtifact, role: TensorRole, first: u64, count: u64) -> (Vec<usize>, Vec<u8>) {
+    let mut sizes = Vec::new();
+    let mut actual = Vec::new();
+    artifact
+        .stream_rows(role, first, count, |chunk| {
+            sizes.push(chunk.len());
+            actual.extend_from_slice(chunk);
+            Ok(())
+        })
+        .unwrap();
+    (sizes, actual)
+}
+
+fn assert_matrix_spans_equal_literal_and_legacy_rows(artifact: &mut Qwen4ExpArtifact) {
     for (number, &(_, width)) in FORMATS.iter().enumerate() {
         for (first, count) in SPANS {
-            let actual = rows(&mut artifact, matrix(number), first, count);
-            let mut old = Vec::new();
-            for row in first..first + count {
-                artifact
-                    .stream_row(matrix(number), row, |chunk| {
-                        old.extend_from_slice(chunk);
-                        Ok(())
-                    })
-                    .unwrap();
-            }
+            let actual = rows(artifact, matrix(number), first, count);
+            let old = legacy_rows(artifact, matrix(number), first, count);
             assert_eq!(actual, old, "kind {}, span {first}+{count}", FORMATS[number].0);
             assert_eq!(actual, literal_bytes(first * width, count * width, number as u64, 0));
         }
     }
+}
+
+fn assert_secondary_ple_spans_equal_literal_and_legacy_rows(artifact: &mut Qwen4ExpArtifact) {
     for (first, count) in SPANS {
-        let actual = rows(&mut artifact, PLE, first, count);
-        let mut old = Vec::new();
-        for row in first..first + count {
-            artifact
-                .stream_row(PLE, row, |chunk| {
-                    old.extend_from_slice(chunk);
-                    Ok(())
-                })
-                .unwrap();
-        }
+        let actual = rows(artifact, PLE, first, count);
+        let old = legacy_rows(artifact, PLE, first, count);
         assert_eq!(actual, old);
         assert_eq!(actual, literal_bytes(first * 90, count * 90, 0, 1));
     }
-    let mut old = Vec::new();
-    artifact
-        .stream_row(VECTOR, 0, |chunk| {
-            old.extend_from_slice(chunk);
-            Ok(())
-        })
-        .unwrap();
+}
+
+#[test]
+fn matrix_and_secondary_spans_equal_literal_and_legacy_rows_for_all_encoded_kinds() {
+    let (mut artifact, _owners) = tiny_tiles();
+    assert_matrix_spans_equal_literal_and_legacy_rows(&mut artifact);
+    assert_secondary_ple_spans_equal_literal_and_legacy_rows(&mut artifact);
+    let old = legacy_rows(&mut artifact, VECTOR, 0, 1);
     assert_eq!(rows(&mut artifact, VECTOR, 0, 1), old);
     assert_eq!(old, literal_bytes(0, 1024, 15, 0));
 }
@@ -81,40 +99,57 @@ fn retained_fd_and_chunked_streams_preserve_large_tiles_after_both_paths_are_rep
     for owner in &owners {
         owner.replace_path();
     }
-    let mut sizes = Vec::new();
-    let mut actual = Vec::new();
     // Production buffers 16 MiB, so this 128 KiB tile arrives as one chunk.
-    artifact
-        .stream_rows(LARGE, 0, 64, |chunk| {
-            sizes.push(chunk.len());
-            actual.extend_from_slice(chunk);
-            Ok(())
-        })
-        .unwrap();
+    let (sizes, actual) = collect_tiles(&mut artifact, LARGE, 0, 64);
     assert_eq!(sizes, [131072]);
     assert_eq!(actual, literal_bytes(0, 131072, 13, 0));
     // Same retained descriptor with the stream buffer shrunk to 64 KiB.
-    sizes.clear();
-    actual.clear();
-    with_test_stream_buffer(65536, || {
-        artifact
-            .stream_rows(LARGE, 0, 64, |chunk| {
-                sizes.push(chunk.len());
-                actual.extend_from_slice(chunk);
-                Ok(())
-            })
-            .unwrap();
-    });
+    let (sizes, actual) = with_test_stream_buffer(65536, || collect_tiles(&mut artifact, LARGE, 0, 64));
     assert_eq!(sizes, [65536, 65536]);
     assert_eq!(actual, literal_bytes(0, 131072, 13, 0));
     assert_eq!(rows(&mut artifact, LARGE, 64, 6), literal_bytes(131072, 12288, 13, 0));
     assert_eq!(rows(&mut artifact, PLE, 63, 7), literal_bytes(5670, 630, 0, 1));
 }
 
+fn assert_rows_refused(artifact: &mut Qwen4ExpArtifact, role: TensorRole, span: (u64, u64), calls: &mut usize) {
+    assert!(
+        artifact
+            .stream_rows(role, span.0, span.1, |_| {
+                *calls += 1;
+                Ok(())
+            })
+            .is_err()
+    );
+    assert_eq!(*calls, 0);
+}
+
+fn assert_expert_rows_refused(
+    artifact: &mut Qwen4ExpArtifact,
+    role: TensorRole,
+    expert: u64,
+    span: (u64, u64),
+    calls: &mut usize,
+) {
+    assert!(
+        artifact
+            .stream_expert_rows(role, expert, span.0, span.1, |_| {
+                *calls += 1;
+                Ok(())
+            })
+            .is_err()
+    );
+    assert_eq!(*calls, 0);
+}
+
 #[test]
 fn invalid_count_rank_indices_and_cross_expert_spans_never_invoke_consumer() {
     let (mut artifact, _owners) = tiny_tiles();
     let mut calls = 0;
+    assert_invalid_row_spans_refused(&mut artifact, &mut calls);
+    assert_invalid_expert_spans_refused(&mut artifact, &mut calls);
+}
+
+fn assert_invalid_row_spans_refused(artifact: &mut Qwen4ExpArtifact, calls: &mut usize) {
     for (role, first, count) in [
         (LARGE, 0, 0),
         (LARGE, 0, 65),
@@ -127,16 +162,11 @@ fn invalid_count_rank_indices_and_cross_expert_spans_never_invoke_consumer() {
         (EXPERT, 0, 1),
         (TensorRole::Layer { layer: 48, role: LayerRole::SsmA }, 0, 1),
     ] {
-        assert!(
-            artifact
-                .stream_rows(role, first, count, |_| {
-                    calls += 1;
-                    Ok(())
-                })
-                .is_err()
-        );
-        assert_eq!(calls, 0);
+        assert_rows_refused(artifact, role, (first, count), calls);
     }
+}
+
+fn assert_invalid_expert_spans_refused(artifact: &mut Qwen4ExpArtifact, calls: &mut usize) {
     for (role, expert, first, count) in [
         (EXPERT, 0, 0, 0),
         (EXPERT, 0, 0, 65),
@@ -150,37 +180,31 @@ fn invalid_count_rank_indices_and_cross_expert_spans_never_invoke_consumer() {
         (LARGE, 0, 0, 1),
         (VECTOR, 0, 0, 1),
     ] {
-        assert!(
-            artifact
-                .stream_expert_rows(role, expert, first, count, |_| {
-                    calls += 1;
-                    Ok(())
-                })
-                .is_err()
-        );
-        assert_eq!(calls, 0);
+        assert_expert_rows_refused(artifact, role, expert, (first, count), calls);
     }
 }
+
+/// Corruptions of the large tile's complete descriptor, each of which must be refused before any byte is read.
+const TILE_CORRUPTIONS: [fn(&mut ResolvedTensor); 10] = [
+    |t| t.kind = u32::MAX,
+    |t| t.dimensions[0] = 0,
+    |t| t.dimensions[1] = 0,
+    |t| t.dimensions[0] = u64::MAX,
+    |t| t.dimensions[1] = u64::MAX,
+    |t| t.byte_length -= 1,
+    |t| t.byte_length = u64::MAX,
+    |t| t.absolute_start = u64::MAX,
+    |t| t.file_size = 0,
+    |t| t.tensor_number = usize::MAX,
+];
 
 #[test]
 fn corrupted_complete_descriptor_extents_refuse_before_any_span_bytes() {
     let (mut artifact, _owners) = tiny_tiles();
     let original = artifact.roles[&LARGE].clone();
-    for case in 0..10 {
+    for (case, corrupt) in TILE_CORRUPTIONS.iter().enumerate() {
         let mut broken = original.clone();
-        match case {
-            0 => broken.kind = u32::MAX,
-            1 => broken.dimensions[0] = 0,
-            2 => broken.dimensions[1] = 0,
-            3 => broken.dimensions[0] = u64::MAX,
-            4 => broken.dimensions[1] = u64::MAX,
-            5 => broken.byte_length -= 1,
-            6 => broken.byte_length = u64::MAX,
-            7 => broken.absolute_start = u64::MAX,
-            8 => broken.file_size = 0,
-            9 => broken.tensor_number = usize::MAX,
-            _ => unreachable!(),
-        }
+        corrupt(&mut broken);
         artifact.roles.insert(LARGE, broken);
         let mut calls = 0;
         assert!(
@@ -198,15 +222,7 @@ fn corrupted_complete_descriptor_extents_refuse_before_any_span_bytes() {
     // Quant-block misalignment is independently refused on a packed matrix.
     artifact.roles.get_mut(&matrix(5)).unwrap().dimensions[0] = 255;
     let mut calls = 0;
-    assert!(
-        artifact
-            .stream_rows(matrix(5), 0, 2, |_| {
-                calls += 1;
-                Ok(())
-            })
-            .is_err()
-    );
-    assert_eq!(calls, 0);
+    assert_rows_refused(&mut artifact, matrix(5), (0, 2), &mut calls);
 }
 
 #[test]

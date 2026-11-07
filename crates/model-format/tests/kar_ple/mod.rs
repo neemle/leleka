@@ -51,11 +51,10 @@ fn payload_integrity(b: &mut [u8]) {
     put32(b, 448 + 108, oracle_crc(&b[1024..1280]));
     directory_digest(b);
 }
-pub(super) fn tiny_archive() -> Vec<u8> {
-    let mut b = vec![0u8; 1280];
+fn tiny_header(b: &mut [u8]) {
     b[..8].copy_from_slice(b"KARCHIV2");
     for (at, v) in [(8, 2), (12, 0x04030201), (16, 256), (20, 192), (32, 2)] {
-        put32(&mut b, at, v);
+        put32(b, at, v);
     }
     for (at, v) in [
         (24, 256),
@@ -68,54 +67,81 @@ pub(super) fn tiny_archive() -> Vec<u8> {
         (88, 480),
         (120, 320_001_536 * 640),
     ] {
-        put64(&mut b, at, v);
+        put64(b, at, v);
     }
     b[96..104].copy_from_slice(&(1280f64 * 8.0 / 480.0).to_le_bytes());
     b[104..107].copy_from_slice(&[1, 2, 1]);
     b[128..160].fill(0x11);
     b[640..640 + NAMES.len()].copy_from_slice(NAMES);
-    for (part, record, rows, section, books, planes, stride) in
-        [(0, 256, 2u64, 768, 800, 816, 48), (1, 448, 1, 1024, 1040, 1056, 32)]
-    {
-        put32(&mut b, record, part as u32 * 14);
-        put16(&mut b, record + 4, 13);
-        b[record + 6] = 2;
-        for (at, v) in [
-            (8, 160),
-            (16, rows),
-            (24, 1),
-            (32, 1),
-            (48, rows * 160),
-            (56, rows * 160),
-            (64, section),
-            (72, rows * 10),
-            (80, books),
-            (88, 12),
-            (96, planes),
-            (112, section),
-            (120, 256),
-            (160, part as u64 * 1280),
-        ] {
-            put64(&mut b, record + at, v);
+}
+
+/// Where one partition's directory record and sections sit in the tiny archive.
+struct TinyPart {
+    part: usize,
+    record: usize,
+    rows: u64,
+    section: u64,
+    books: u64,
+    planes: u64,
+    stride: usize,
+}
+
+fn tiny_record(b: &mut [u8], p: &TinyPart) {
+    let (part, record, rows) = (p.part, p.record, p.rows);
+    put32(b, record, part as u32 * 14);
+    put16(b, record + 4, 13);
+    b[record + 6] = 2;
+    for (at, v) in [
+        (8, 160),
+        (16, rows),
+        (24, 1),
+        (32, 1),
+        (48, rows * 160),
+        (56, rows * 160),
+        (64, p.section),
+        (72, rows * 10),
+        (80, p.books),
+        (88, 12),
+        (96, p.planes),
+        (112, p.section),
+        (120, 256),
+        (160, part as u64 * 1280),
+    ] {
+        put64(b, record + at, v);
+    }
+    b[record + 42..record + 45].copy_from_slice(&[2, 1, 2]);
+    put16(b, record + 46, 32);
+    put32(b, record + 104, p.stride as u32);
+    b[record + 128..record + 160].fill(0x22 + part as u8);
+}
+
+fn tiny_section(b: &mut [u8], p: &TinyPart) {
+    let (books, section, planes, stride) = (p.books, p.section, p.planes, p.stride);
+    put16(b, books as usize, 0xbc00);
+    put16(b, books as usize + 2, 0x3c00);
+    for (i, word) in BOOKS[p.part].iter().enumerate() {
+        put16(b, books as usize + 4 + i * 2, *word);
+    }
+    for row in 0..p.rows as usize {
+        for (i, scale) in SCALES.iter().enumerate() {
+            put16(b, section as usize + row * 10 + i * 2, *scale);
         }
-        b[record + 42..record + 45].copy_from_slice(&[2, 1, 2]);
-        put16(&mut b, record + 46, 32);
-        put32(&mut b, record + 104, stride as u32);
-        b[record + 128..record + 160].fill(0x22 + part as u8);
-        put16(&mut b, books as usize, 0xbc00);
-        put16(&mut b, books as usize + 2, 0x3c00);
-        for (i, word) in BOOKS[part].iter().enumerate() {
-            put16(&mut b, books as usize + 4 + i * 2, *word);
+        for group in 0..5 {
+            put32(b, planes as usize + row * 20 + group * 4, 0xcccc_cccc);
+            put32(b, planes as usize + stride + row * 20 + group * 4, 0xaaaa_aaaa);
         }
-        for row in 0..rows as usize {
-            for (i, scale) in SCALES.iter().enumerate() {
-                put16(&mut b, section as usize + row * 10 + i * 2, *scale);
-            }
-            for group in 0..5 {
-                put32(&mut b, planes as usize + row * 20 + group * 4, 0xcccc_cccc);
-                put32(&mut b, planes as usize + stride + row * 20 + group * 4, 0xaaaa_aaaa);
-            }
-        }
+    }
+}
+
+pub(super) fn tiny_archive() -> Vec<u8> {
+    let mut b = vec![0u8; 1280];
+    tiny_header(&mut b);
+    for p in [
+        TinyPart { part: 0, record: 256, rows: 2, section: 768, books: 800, planes: 816, stride: 48 },
+        TinyPart { part: 1, record: 448, rows: 1, section: 1024, books: 1040, planes: 1056, stride: 32 },
+    ] {
+        tiny_record(&mut b, &p);
+        tiny_section(&mut b, &p);
     }
     payload_integrity(&mut b);
     b
