@@ -1,13 +1,13 @@
 # Limits gate (STRA-367)
 
 Lawbook chapter 301 limits the size of code: a function has at most 30 lines, cyclomatic complexity at most 10 and
-nesting at most 4, and a line is at most 120 columns wide. The workspace does not meet them today (see the census
+nesting at most 4, a function has at most 5 parameters (`self` counted) and a line is at most 120 columns wide. The workspace does not meet them today (see the census
 below), so the gate is erroring for **new and changed code** and a **falling ratchet for legacy**. It is offline tooling
 (stdlib Python, no cargo needed for the diff part, no network, no GPU); the production build does not depend on it.
 
 ```
 scripts/check-limits.py                      diff gate + allowlist ratchet + census ratchet (what check-local.sh --product runs)
-scripts/check_limits_test.py                 the self-tests (56 tests)
+scripts/check_limits_test.py                 the self-tests (64 tests)
 scripts/check-limits.py --report             census per crate and the worst functions
 scripts/check-limits.py --base REF           diff against REF instead of the default base (env LIMITS_BASE does the same)
 scripts/check-limits.py --update-baseline    rewrite limits-baseline.json (never raises a total) and tighten the allowlist
@@ -19,7 +19,7 @@ scripts/check-clippy-limits.sh               opt-in Clippy ratchet (check-local.
 Files: `limits.json` (the policy), `limits-allowlist.json`, `limits-baseline.json`, `clippy-limits-baseline.json`,
 `clippy.toml`, `scripts/limits/` (the tool). The tool holds itself to the limits: `scripts/limits/`,
 `scripts/check-limits.py`, `scripts/check_limits_test.py` and the architecture gate scripts are in `python_include`,
-so they are measured with the same four measures (Python measures below) and the gate runs on its own commits.
+so they are measured with the same five measures (Python measures below) and the gate runs on its own commits.
 
 ## What is enforced
 
@@ -58,6 +58,12 @@ A function is found from the Rust tokens (the lexer of `scripts/dev/rustsplit`, 
 * **nesting**: the deepest chain of blocks inside the body (the body is depth 0). The block of `if`, `else`, `while`,
   `for`, `loop`, `match`, `unsafe`, `async`, a closure `{ }` and a bare block each add one. A match arm block `=> { }`, a
   struct literal or pattern `Foo { .. }` and a macro `name! { .. }` add nothing.
+* **params**: the number of parameters in the signature, `self` (any form: `self`, `&self`, `&mut self`, `self: Box<Self>`)
+  counted like the others. Only the top-level, non-empty comma-separated parts of the list count, so commas inside
+  generics, tuples, arrays, patterns (`Foo { x, y }: Foo`) and `impl Fn(A, B)` types do not; a trailing comma is free;
+  generics before the list are skipped. `extern "C" fn` with a body and test functions count like any other function
+  (a declaration without a body, such as the ones in an `extern "C" { }` block, is not a function and is not counted).
+  In Python it is the number of positional, keyword-only, `*args` and `**kwargs` parameters, `self` and `cls` included.
 * **width**: the columns of a line; a tab is 4, the line ending is not counted, 120 is allowed, 121 is not. For a
   function `width` is the number of its lines wider than 120.
 
@@ -79,12 +85,12 @@ inside `macro_rules!` bodies are not modelled. It errs by a point or two, never 
 `limits-allowlist.json` lists functions that may miss a limit, with the numbers they have today:
 
 ```json
-{"path": "crates/x/src/a.rs", "name": "Type::method", "fn_lines": 120, "complexity": 31, "nesting": 5, "width": 2,
+{"path": "crates/x/src/a.rs", "name": "Type::method", "fn_lines": 120, "complexity": 31, "nesting": 5, "width": 2, "params": 7,
  "reason": "moved verbatim from backend.rs by S19", "owner": "STRA-367"}
 ```
 
 * `reason` and `owner` (the work item that removes the debt) are mandatory; an entry without them is an error.
-* A recorded number may only fall. The function growing in any of the four measures is an error, touched or not; the
+* A recorded number may only fall. The function growing in any of the five measures is an error, touched or not; the
   entry also covers the wide lines inside the function.
 * The entry named `<file>` covers the wide lines that are in no function (consts, attributes, imports); only `width`.
 * An entry whose function is within the limits (or gone) is **stale**: the gate says so and
@@ -102,7 +108,7 @@ once; it is not committed here, because the entries would only describe code tha
 
 ## The census (legacy)
 
-`limits-baseline.json` counts, per scope and crate, the functions over each limit (`fn_lines`, `complexity`, `nesting`)
+`limits-baseline.json` counts, per scope and crate, the functions over each limit (`fn_lines`, `complexity`, `nesting`, `params`)
 and the lines over the width. Only the **total over all crates** is ratcheted (code that moves between crates keeps its
 total, like the source ratchets of the architecture gate), and `--update-baseline` refuses to raise a total unless
 `--allow-increase` is given and justified in review. The tool reads the package list from `cargo metadata`; a file belongs
@@ -196,7 +202,7 @@ open branch. The 120-column rule is enforced by the diff gate on added and chang
 Owner order of 2026-11-06: encode the chapter 301 limits as machine-enforced gates, without asking.
 
 * **Erroring for new and changed code.** A function that is added or touched, and a line that is added or changed, must
-  be within 30 lines, complexity 10, nesting 4 and 120 columns. Legacy that is moved verbatim is exempt only through an
+  be within 30 lines, complexity 10, nesting 4, 5 parameters and 120 columns. Legacy that is moved verbatim is exempt only through an
   allowlist entry with a reason and an owner, and the entry can only shrink.
 * **Ratchet for legacy.** The census of what already misses the limits is recorded and its totals may only fall.
 * **No workspace reformat.** No `rustfmt.toml` with `max_width = 120`; the width rule applies to changed lines only.

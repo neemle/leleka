@@ -18,7 +18,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from limits import allow, baseline, census, cli, clippy_ratchet, diffs, files, gate  # noqa: E402
 from limits import model, policy, pyscan, rscan  # noqa: E402
 
-POLICY = policy.Policy({"fn_lines": 30, "complexity": 10, "nesting": 4, "width": 120}, 4, ("engine/strata/",),
+POLICY = policy.Policy({"fn_lines": 30, "complexity": 10, "nesting": 4, "width": 120, "params": 5}, 4,
+                       ("engine/strata/",),
                        ("scripts/limits/",), ("claude/hexagonal-integ", "main"))
 LIMITS = POLICY.limits
 
@@ -441,10 +442,57 @@ class ClippyConfig(unittest.TestCase):
         self.assertEqual(opt_in["too-many-arguments-threshold"], "5")
 
 
+class Parameters(unittest.TestCase):
+    """Lawbook 301: at most 5 parameters, `self` counted; FFI and test functions count like the rest."""
+
+    def count(self, signature):
+        return one(signature + " {}").params
+
+    def test_counts_every_parameter_and_self(self):
+        self.assertEqual(self.count("fn a()"), 0)
+        self.assertEqual(self.count("fn a(&self)"), 1)
+        self.assertEqual(self.count("fn a(&mut self, x: u8, y: u8)"), 3)
+        self.assertEqual(self.count("fn a(self: Box<Self>, x: u8)"), 2)
+
+    def test_a_trailing_comma_and_multiline_lists_are_free(self):
+        self.assertEqual(self.count("fn a(\n    x: u8,\n    y: u8,\n)"), 2)
+
+    def test_commas_inside_types_patterns_and_closures_do_not_count(self):
+        self.assertEqual(self.count("fn a(m: HashMap<K, V>, t: (u8, u8), s: [u8; 4])"), 3)
+        self.assertEqual(self.count("fn a(f: impl Fn(u8, u8) -> Result<u8, E>, g: &dyn Fn(A, B))"), 2)
+        self.assertEqual(self.count("fn a(Foo { x, y }: Foo, (p, q): (u8, u8))"), 2)
+
+    def test_generics_before_the_list_are_skipped(self):
+        self.assertEqual(self.count("fn a<T: Into<u8>, U>(x: T, y: U) -> Option<(u8, u8)>"), 2)
+
+    def test_ffi_and_test_functions_count_like_any_other(self):
+        ffi = 'pub unsafe extern "C" fn a(a: *mut u8, b: i32, c: i32, d: i32, e: i32, f: i32)'
+        self.assertEqual(self.count(ffi), 6)
+        text = "#[cfg(test)]\nmod t {\n    fn a(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8) {}\n}\n"
+        (fn,) = rscan.scan(text, set())
+        self.assertEqual((fn.params, fn.test), (6, True))
+
+    def test_python_counts_self_keyword_only_and_star_arguments(self):
+        (fn,) = pyscan.scan("def f(self, a, /, b, *args, c, **kw):\n    pass\n", set())
+        self.assertEqual(fn.params, 6)
+
+    def test_the_diff_gate_rejects_a_changed_function_with_six_parameters(self):
+        six = "fn a(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8) {}\n"
+        errors = gate.check_changed([state("a.rs", six, added=[1])], {}, LIMITS, 4).errors
+        self.assertEqual(errors, ["a.rs:1: a: parameters 6 > 5"])
+        five = "fn a(a: u8, b: u8, c: u8, d: u8, e: u8) {}\n"
+        self.assertEqual(gate.check_changed([state("a.rs", five, added=[1])], {}, LIMITS, 4).errors, [])
+
+    def test_the_census_counts_functions_over_the_limit(self):
+        (fn,) = rscan.scan("fn a(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8) {}\n", set())
+        self.assertEqual(census.tally("src/a.rs", [fn], set(), LIMITS), [("prod", "params", 1)])
+
+
 class PolicyFile(unittest.TestCase):
     def test_the_committed_policy_matches_lawbook_301(self):
         root = pathlib.Path(__file__).resolve().parent.parent
-        self.assertEqual(policy.load(root).limits, {"fn_lines": 30, "complexity": 10, "nesting": 4, "width": 120})
+        want = {"fn_lines": 30, "complexity": 10, "nesting": 4, "width": 120, "params": 5}
+        self.assertEqual(policy.load(root).limits, want)
 
 
 if __name__ == "__main__":

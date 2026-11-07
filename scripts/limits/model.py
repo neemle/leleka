@@ -1,12 +1,12 @@
 """What is measured, and the dispatch from a file to its language scanner."""
 from dataclasses import dataclass
 
-KINDS = ("fn_lines", "complexity", "nesting", "width")
+KINDS = ("fn_lines", "complexity", "nesting", "width", "params")
 
 
 @dataclass(frozen=True)
 class Fn:
-    """One function: its qualified key, its span (1-based, inclusive) and its four measures."""
+    """One function: its qualified key, its span (1-based, inclusive) and its five measures."""
     key: str
     start: int
     end: int
@@ -15,6 +15,7 @@ class Fn:
     nesting: int
     width: int   # lines wider than the limit inside the span
     test: bool
+    params: int = 0   # parameters in the signature, `self` included
 
     def measures(self):
         return {kind: getattr(self, kind) for kind in KINDS}

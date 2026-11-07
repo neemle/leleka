@@ -4,10 +4,133 @@
   "fn_lines": 30,
   "complexity": 10,
   "nesting": 4,
-  "width": 120
+  "width": 120,
+  "params": 5
  },
  "census": {
-  "prod": {},
-  "test": {}
+  "prod": {
+   "leleka-context": {
+    "params": 2
+   },
+   "leleka-cpu-kernels": {
+    "params": 4
+   },
+   "leleka-cpu-sys": {
+    "params": 18
+   },
+   "leleka-cpu-worker": {
+    "params": 1
+   },
+   "leleka-cuda-driver": {
+    "params": 337
+   },
+   "leleka-cuda-model": {
+    "params": 7
+   },
+   "leleka-deploy": {
+    "params": 4
+   },
+   "leleka-engine-core": {
+    "params": 16
+   },
+   "leleka-engine-qwen35-cuda": {
+    "params": 600
+   },
+   "leleka-experimental-ref": {
+    "params": 14
+   },
+   "leleka-gateway-domain": {
+    "params": 2
+   },
+   "leleka-gateway-text": {
+    "params": 1
+   },
+   "leleka-gptoss": {
+    "params": 4
+   },
+   "leleka-gptoss-igpu": {
+    "params": 3
+   },
+   "leleka-gptoss-npu": {
+    "params": 8
+   },
+   "leleka-gpu-npu-worker": {
+    "params": 2
+   },
+   "leleka-igpu": {
+    "params": 10
+   },
+   "leleka-kar-codec": {
+    "params": 2
+   },
+   "leleka-libc-shim": {
+    "params": 1
+   },
+   "leleka-model-format": {
+    "params": 11
+   },
+   "leleka-native-cpu-expert": {
+    "params": 28
+   },
+   "leleka-obs": {
+    "params": 1
+   },
+   "leleka-quant-core": {
+    "params": 1
+   },
+   "leleka-sampler-ref": {
+    "params": 2
+   },
+   "leleka-tokenizer": {
+    "params": 1
+   },
+   "leleka-worker-protocol": {
+    "params": 1
+   },
+   "strata-control": {
+    "params": 32
+   },
+   "strata-desktop-core": {
+    "params": 6
+   }
+  },
+  "test": {
+   "leleka-cpu-sys": {
+    "params": 1
+   },
+   "leleka-cuda-driver": {
+    "params": 5
+   },
+   "leleka-deploy": {
+    "params": 1
+   },
+   "leleka-engine-core": {
+    "params": 1
+   },
+   "leleka-engine-qwen35-cuda": {
+    "params": 5
+   },
+   "leleka-experimental-ref": {
+    "params": 3
+   },
+   "leleka-gptoss": {
+    "params": 1
+   },
+   "leleka-igpu": {
+    "params": 2
+   },
+   "leleka-model-format": {
+    "params": 8
+   },
+   "leleka-native-cpu-expert": {
+    "params": 1
+   },
+   "leleka-npu-service": {
+    "params": 1
+   },
+   "leleka-sampler-ref": {
+    "params": 1
+   }
+  }
  }
 }

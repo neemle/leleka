@@ -1,4 +1,4 @@
-"""Rust functions of a source text: qualified key, span and the four measures (see rmetrics for the rules).
+"""Rust functions of a source text: qualified key, span and the five measures (see rmetrics for the rules).
 
 A function runs from its `fn` keyword to the closing brace of its body, so its line count is signature plus body. Its
 key is the chain of enclosing `impl`/`trait`/`mod`/`fn` names and its own name (`Type::method`, `Trait for
@@ -130,6 +130,43 @@ def _open_bracket(toks, j):
     return -1
 
 
+def _list_start(toks, j):
+    """Index of the `(` that opens the parameter list after the fn name (past generics `<...>`); None without one."""
+    depth = 0
+    for k in range(j, len(toks)):
+        depth += _angle(toks, k)
+        if depth == 0 and _punct(toks[k]) == "(":
+            return k
+        if depth == 0 and _punct(toks[k]) in ("{", ";"):
+            return None
+    return None
+
+
+def _depth_step(toks, k):
+    """+1 for an opening `( [ { <`, -1 for the closing one (not the `>` of `->`), else 0."""
+    text = _punct(toks[k])
+    if text and text in "([{":
+        return 1
+    return -1 if text and text in ")]}" else _angle(toks, k)
+
+
+def param_count(toks, j):
+    """Parameters of the fn whose name is before `j`, `self` included: the non-empty comma-separated parts."""
+    start = _list_start(toks, j)
+    if start is None:
+        return 0
+    depth, count, part = 1, 0, False
+    for k in range(start + 1, len(toks)):
+        depth += _depth_step(toks, k)
+        if depth == 0:
+            break
+        if depth == 1 and _punct(toks[k]) == ",":
+            count, part = count + part, False
+        else:
+            part = True
+    return count + part
+
+
 def _is_test_attr(attr):
     return "cfg(" in attr and re.search(r"\btest\b", attr) is not None and "not(test" not in attr
 
@@ -150,8 +187,9 @@ def has_test_cfg(toks, i):
 
 
 class _Rec:
-    def __init__(self, name, key, start, body, test):
-        self.name, self.key, self.start, self.body, self.test = name, key, start, body, test
+    def __init__(self, name, key, start, body):
+        self.name, self.key, self.start, self.body = name, key, start, body
+        self.test, self.params = False, 0
         self.end = -1
         self.children = []
 
@@ -192,7 +230,10 @@ class _Scanner:
         key = "::".join([f.label for f in self.stack if f.label] + [name])
         self.counts[key] = self.counts.get(key, 0) + 1
         key += f"#{self.counts[key]}" if self.counts[key] > 1 else ""
-        self.fn_at[body] = _Rec(name, key, i, body, any(f.test for f in self.stack))
+        rec = _Rec(name, key, i, body)
+        rec.test = any(f.test for f in self.stack)
+        rec.params = param_count(self.toks, i + 2)
+        self.fn_at[body] = rec
 
     def on_item(self, i):
         header = item_header(self.toks, i)
@@ -226,5 +267,5 @@ def scan(text, wide):
         complexity, nesting = rmetrics.metrics(toks, rec.body + 1, rec.end, rec.children)
         first, last = toks[rec.start].line, toks[rec.end].line
         result.append(model.Fn(rec.key, first, last, last - first + 1, complexity, nesting,
-                               model.count_wide(wide, first, last), rec.test))
+                               model.count_wide(wide, first, last), rec.test, rec.params))
     return sorted(result, key=lambda fn: fn.start)

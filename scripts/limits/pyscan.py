@@ -1,4 +1,4 @@
-"""Python functions of a source text, measured with the same four measures as the Rust ones (see rmetrics).
+"""Python functions of a source text, measured with the same five measures as the Rust ones (see rmetrics).
 
 complexity = 1 + `if`, conditional expression, `for`, `while`, `except`, `match` case, comprehension (and each of its
 `if`s) and every extra operand of `and`/`or`. nesting = the deepest chain of compound statements (`if`, loops, `try`,
@@ -58,6 +58,13 @@ def nesting(stmts, depth=0):
     inner = [nesting(block, depth + extra) for stmt in compound for block, extra in _blocks(stmt)]
     return max([depth] + inner)
 
+def param_count(fn):
+    """Parameters of a def: positional, keyword-only, `*args` and `**kwargs`; `self` and `cls` count."""
+    args = fn.args
+    named = len(args.posonlyargs) + len(args.args) + len(args.kwonlyargs)
+    return named + (args.vararg is not None) + (args.kwarg is not None)
+
+
 def _collect(body, chain, test, found):
     for node in body:
         if isinstance(node, SCOPES):
@@ -76,5 +83,5 @@ def scan(text, wide, test=False):
         key = name + (f"#{seen[name]}" if seen[name] > 1 else "")
         end = node.end_lineno
         result.append(Fn(key, node.lineno, end, end - node.lineno + 1, complexity(node), nesting(node.body),
-                         count_wide(wide, node.lineno, end), is_test))
+                         count_wide(wide, node.lineno, end), is_test, param_count(node)))
     return result

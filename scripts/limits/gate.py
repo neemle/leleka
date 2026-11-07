@@ -8,7 +8,8 @@ from dataclasses import dataclass, field
 from . import allow, model
 from .diffs import Changes
 
-LABELS = (("fn_lines", "lines"), ("complexity", "complexity"), ("nesting", "nesting"))
+LABELS = (("fn_lines", "lines"), ("complexity", "complexity"), ("nesting", "nesting"),
+          ("params", "parameters"))
 
 
 @dataclass
