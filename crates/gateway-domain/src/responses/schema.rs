@@ -3,9 +3,9 @@
 use serde_json::Value;
 use std::collections::HashMap;
 
-/// Whether a tool's `parameters` is a local, valid object schema. The answer depends on the schema alone, and a coding agent
-/// sends the same dozen tool schemas with every request (validated three times per request), so it is remembered by the
-/// schema's compact text instead of compiling a validator each time.
+/// Whether a tool's `parameters` is a local, valid object schema. The answer depends on the schema alone, and a coding
+/// agent sends the same dozen tool schemas with every request (validated three times per request), so it is remembered
+/// by the schema's compact text instead of compiling a validator each time.
 pub fn tool_schema_accepted(parameters: &Value) -> bool {
     use std::sync::{Mutex, OnceLock};
     static MEMO: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();

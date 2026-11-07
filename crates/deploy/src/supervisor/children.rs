@@ -3,14 +3,15 @@
 use super::*;
 
 /// Windows: the long-lived children (engine, gateway, API) get their own process group, so that Ctrl-C typed in the
-/// supervisor's terminal reaches only the supervisor, which then stops them in order with Ctrl-Break (`interrupt`). No-op elsewhere.
+/// supervisor's terminal reaches only the supervisor, which then stops them in order with Ctrl-Break (`interrupt`).
+/// No-op elsewhere.
 pub fn own_group(command: &mut Command) {
     #[cfg(windows)]
     command.creation_flags(0x0000_0200);
     #[cfg(not(windows))]
     let _ = command;
 }
-impl Supervisor {
+impl ServiceSupervisor {
     pub(super) fn stopping(&self) -> bool {
         *self.shutdown.borrow()
     }
@@ -25,8 +26,9 @@ impl Supervisor {
 
     pub(super) fn child_env(&self, command: &mut Command, extra: &BTreeMap<String, String>) {
         command.env_remove("HF_TOKEN");
-        // Observability (docs in `leleka --help`): the API writes one record per request to its own rotated file, every process logs
-        // JSON lines (their standard error is a file), and the API can read the supervisor's restart counters for /metrics.
+        // Observability (docs in `leleka --help`): the API writes one record per request to its own rotated file, every
+        // process logs JSON lines (their standard error is a file), and the API can read the supervisor's restart
+        // counters for /metrics.
         command.env("LELEKA_REQUEST_LOG", self.paths.logs().join("requests.log"));
         command.env("LELEKA_STATUS_FILE", &self.status_path);
         command.env("LELEKA_PROFILE", &self.config.profile.name);

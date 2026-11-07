@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl Supervisor {
+impl ServiceSupervisor {
     /// Are both shards stamped as verified in their present state? (Then an engine start hashes neither.)
     pub(super) fn shard_stamps_current(&self) -> bool {
         (0..2).all(|index| {
@@ -42,7 +42,8 @@ impl Supervisor {
         }
     }
 
-    /// The pin of the extents when the profile asks for a sparse memfd (`None` for the full copy); refuses to start without one.
+    /// The pin of the extents when the profile asks for a sparse memfd (`None` for the full copy); refuses to start
+    /// without one.
     pub(super) fn sparse_pin(&self) -> Result<Option<[u8; 32]>, Flow> {
         if self.config.profile.memfd_extents != MemfdExtents::PleOnly {
             return Ok(None);
@@ -50,7 +51,8 @@ impl Supervisor {
         match extents_sha256(&|key| std::env::var(key).ok()) {
             Ok((pin, source)) => {
                 self.log.line(&format!(
-                    "memfd_extents=ple_only: only the byte ranges the serve path reads are in the sealed memfd; the engine verifies them against the extents digest {}{}",
+                    "memfd_extents=ple_only: only the byte ranges the serve path reads are in the sealed memfd; the \
+                    engine verifies them against the extents digest {}{}",
                     pin.iter().map(|b| format!("{b:02x}")).collect::<String>(),
                     match source {
                         PinSource::Compiled => " (pinned in the binary)",
@@ -63,7 +65,8 @@ impl Supervisor {
         }
     }
 
-    /// The page-aligned ranges of the archive file the serve path reads, from its header and directory (about a megabyte of reads).
+    /// The page-aligned ranges of the archive file the serve path reads, from its header and directory (about a
+    /// megabyte of reads).
     pub(super) fn serve_extents(kar: &Path) -> Result<Vec<leleka_model_format::kar::Extent>, Flow> {
         match sealed::archive_serve_extents(kar, ARCHIVE_BYTES) {
             Ok(extents) => Ok(extents),

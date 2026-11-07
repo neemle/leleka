@@ -1,4 +1,5 @@
-//! `leleka-cpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate] [--cache-slots N]`
+//! `leleka-cpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate]
+//! [--cache-slots N]`
 //!
 //! Started by the control plane, which writes requests to its standard input and reads protocol lines
 //! from its standard output (see `protocol`). Logs go to standard error.
@@ -22,7 +23,8 @@ struct Args {
 }
 
 fn usage() -> &'static str {
-    "usage: leleka-cpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate] [--cache-slots N]"
+    "usage: leleka-cpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N] \
+        [--speculate] [--cache-slots N]"
 }
 
 /// The options as they are read, before the required ones are checked.

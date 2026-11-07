@@ -44,6 +44,11 @@ fn a_hung_engine_is_killed_and_restarted_by_the_health_check() {
     let hung_pid = ready["engine_pid"].as_u64().unwrap();
     // The process lives and the API answers, but a request has been active for ten minutes.
     fs::write(fixture.fake_dir().join("hang-decode"), "").unwrap();
+    check_the_stalled_engine_is_replaced_once(&fixture, hung_pid);
+    stop_cleanly(&mut supervisor);
+}
+
+fn check_the_stalled_engine_is_replaced_once(fixture: &Fixture, hung_pid: u64) {
     let again = fixture.wait_for("restart after the stall", Duration::from_secs(60), |s| {
         s["phase"] == "ready"
             && s["restarts_total"] == 1
@@ -63,7 +68,6 @@ fn a_hung_engine_is_killed_and_restarted_by_the_health_check() {
         healthy["restarts_total"], 1,
         "no second restart without a second stall"
     );
-    stop_cleanly(&mut supervisor);
 }
 
 #[test]
@@ -71,7 +75,9 @@ fn engine_restarts_back_off_survive_failed_attempts_and_give_up_in_the_end() {
     let (fixture, config) = file_service("backoff");
     tune(&config, |c| {
         c["health"]["enabled"] = serde_json::json!(false);
-        c["restart"] = serde_json::json!({"max_engine_restarts": 3, "stable_after_s": 600, "backoff_initial_s": 1, "backoff_max_s": 2});
+        c["restart"] = serde_json::json!({
+            "max_engine_restarts": 3, "stable_after_s": 600, "backoff_initial_s": 1, "backoff_max_s": 2
+        });
     });
     let mut supervisor = start_supervisor(&fixture, &config, None);
     let ready = fixture.wait_for("ready", Duration::from_secs(60), |s| s["phase"] == "ready");
@@ -91,12 +97,17 @@ fn engine_restarts_back_off_survive_failed_attempts_and_give_up_in_the_end() {
         log.matches("the engine did not come back").count() >= 3,
         "{log}"
     );
+    check_a_restart_that_fails_once_is_just_a_slower_restart();
+}
 
+fn check_a_restart_that_fails_once_is_just_a_slower_restart() {
     // A restart that fails once and then works is just a slower restart.
     let (fixture, config) = file_service("backoff2");
     tune(&config, |c| {
         c["health"]["enabled"] = serde_json::json!(false);
-        c["restart"] = serde_json::json!({"max_engine_restarts": 5, "stable_after_s": 600, "backoff_initial_s": 1, "backoff_max_s": 2});
+        c["restart"] = serde_json::json!({
+            "max_engine_restarts": 5, "stable_after_s": 600, "backoff_initial_s": 1, "backoff_max_s": 2
+        });
     });
     let mut supervisor = start_supervisor(&fixture, &config, None);
     let ready = fixture.wait_for("ready", Duration::from_secs(60), |s| s["phase"] == "ready");
@@ -166,6 +177,11 @@ fn a_killed_api_or_gateway_is_restarted_in_place_and_the_engine_is_left_alone() 
         after_api["restarts_total"], 0,
         "an API restart is not an engine restart"
     );
+    check_a_killed_gateway_is_restarted(&fixture, gateway, engine);
+    stop_cleanly(&mut supervisor);
+}
+
+fn check_a_killed_gateway_is_restarted(fixture: &Fixture, gateway: u64, engine: u64) {
     signal(gateway, "KILL");
     let after_gateway = fixture.wait_for("a new gateway", Duration::from_secs(30), |s| {
         s["gateway_pid"].as_u64().is_some_and(|p| p != gateway)
@@ -176,20 +192,25 @@ fn a_killed_api_or_gateway_is_restarted_in_place_and_the_engine_is_left_alone() 
         std::thread::sleep(Duration::from_millis(200));
     }
     assert_eq!(fixture.http_status("/ready"), 200);
-    stop_cleanly(&mut supervisor);
 }
 
-#[test]
-fn an_engine_that_cannot_start_fails_the_service_and_names_the_log() {
-    let fixture = Fixture::new("fail");
+/// The laptop profile with a file archive and the fake engine told to fail through the `marker` file.
+fn failing_service(name: &str, marker: &str) -> (Fixture, std::path::PathBuf) {
+    let fixture = Fixture::new(name);
     fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
     fs::create_dir_all(fixture.fake_dir()).unwrap();
-    fs::write(fixture.fake_dir().join("fail-engine"), "").unwrap();
+    fs::write(fixture.fake_dir().join(marker), "").unwrap();
     let mut profile = Profile::builtin("rtx3080-16g").unwrap();
     profile.kar_source = KarSource::File;
     let config = fixture.write_state(profile);
     fs::create_dir_all(&fixture.dirs.assets).unwrap();
     fs::write(fixture.dirs.paths().kar(), b"archive").unwrap();
+    (fixture, config)
+}
+
+#[test]
+fn an_engine_that_cannot_start_fails_the_service_and_names_the_log() {
+    let (fixture, config) = failing_service("fail", "fail-engine");
     let mut supervisor = start_supervisor(&fixture, &config, None);
     let status =
         wait_exit(&mut supervisor, Duration::from_secs(60)).expect("the supervisor must give up");
@@ -210,15 +231,7 @@ fn an_engine_that_cannot_start_fails_the_service_and_names_the_log() {
 #[test]
 fn a_refused_load_fails_fast_and_shows_the_engine_log() {
     // The real engine stays alive when its load fails; only the operation record says so.
-    let fixture = Fixture::new("refused");
-    fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
-    fs::create_dir_all(fixture.fake_dir()).unwrap();
-    fs::write(fixture.fake_dir().join("fail-load"), "").unwrap();
-    let mut profile = Profile::builtin("rtx3080-16g").unwrap();
-    profile.kar_source = KarSource::File;
-    let config = fixture.write_state(profile);
-    fs::create_dir_all(&fixture.dirs.assets).unwrap();
-    fs::write(fixture.dirs.paths().kar(), b"archive").unwrap();
+    let (fixture, config) = failing_service("refused", "fail-load");
     let started = Instant::now();
     let mut supervisor = start_supervisor(&fixture, &config, None);
     let status =

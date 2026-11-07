@@ -66,7 +66,8 @@ impl ResponseTrace {
         }
         writer.check_text_format(request)?;
         let (mut emitter, output) = writer.into_parts();
-        finish_response(&mut response, output, &usage, stamp)?;
+        let total_tokens = total_tokens(&usage)?;
+        fill_final_response(&mut response, output, &usage, total_tokens, stamp);
         emitter.push(stamp.terminal_event(), json!({"response": response}));
         Ok(Self::from_parts(response, emitter))
     }
@@ -86,6 +87,7 @@ fn validate_inputs(
     usage: &Usage,
     stamp: Stamp<'_>,
 ) -> Result<(), String> {
+    validate_request(request)?;
     validate_calls(request, items, stamp.incomplete)?;
     if items.is_empty() {
         return Err("a completed response needs an output item".to_owned());
@@ -97,14 +99,18 @@ fn validate_inputs(
     Ok(())
 }
 
+fn validate_request(request: &CreateRequest) -> Result<(), String> {
+    request
+        .validate()
+        .map_err(|(param, message)| format!("{param}: {message}"))
+}
+
+/// The function calls among the items must be declared, within the count limit, and present when required.
 fn validate_calls(
     request: &CreateRequest,
     items: &[OutputItem],
     incomplete: bool,
 ) -> Result<(), String> {
-    request
-        .validate()
-        .map_err(|(param, message)| format!("{param}: {message}"))?;
     let mut call_count = 0;
     for item in items {
         if let OutputItem::FunctionCall { name, .. } = item {
@@ -173,17 +179,21 @@ fn response_object(request: &CreateRequest, stamp: Stamp<'_>, text: Value) -> Va
     })
 }
 
+fn total_tokens(usage: &Usage) -> Result<u64, String> {
+    usage
+        .input_tokens
+        .checked_add(usage.output_tokens)
+        .ok_or_else(|| "total token count overflows u64".to_owned())
+}
+
 /// The response object after the last item: status, output and usage.
-fn finish_response(
+fn fill_final_response(
     response: &mut Value,
     output: Vec<Value>,
     usage: &Usage,
+    total_tokens: u64,
     stamp: Stamp<'_>,
-) -> Result<(), String> {
-    let total_tokens = usage
-        .input_tokens
-        .checked_add(usage.output_tokens)
-        .ok_or("total token count overflows u64")?;
+) {
     response["status"] = json!(if stamp.incomplete {
         "incomplete"
     } else {
@@ -202,7 +212,6 @@ fn finish_response(
         "output_tokens_details": {"reasoning_tokens": usage.reasoning_tokens},
         "total_tokens": total_tokens,
     });
-    Ok(())
 }
 
 impl ResponseTrace {

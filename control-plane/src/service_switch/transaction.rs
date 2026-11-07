@@ -145,7 +145,9 @@ impl<'a> Switch<'a> {
         self.journal.value["target_config_sha256"] = json!(digest(&self.new.config)?);
         self.journal.phase("preparing")?;
         self.prepare_target().await?;
-        self.check_cold_preparation().await?;
+        if self.catalog_changed().await? {
+            return self.abort_cold_preparation().await;
+        }
         self.journal.phase("starting_target")?;
         if let Ok(target) = self.new.control("start-ready").await {
             self.journal.phase("committed")?;
@@ -157,15 +159,10 @@ impl<'a> Switch<'a> {
         self.cold_failed().await
     }
 
-    /// Nothing may have appeared or changed in the catalog while the target was provisioned.
-    async fn check_cold_preparation(&mut self) -> Result<(), String> {
-        if discover(self.catalog).await?.is_some()
-            || Some(validate_auto(self.catalog, self.new)?) != self.auto_digests
-        {
-            self.journal.phase("needs_reconciliation")?;
-            return Err("catalog changed during cold preparation; target not started".into());
-        }
-        Ok(())
+    /// Record that the catalog needs reconciling and refuse to start the target.
+    async fn abort_cold_preparation(&mut self) -> Result<Value, String> {
+        self.journal.phase("needs_reconciliation")?;
+        Err("catalog changed during cold preparation; target not started".into())
     }
 
     async fn cold_failed(&mut self) -> Result<Value, String> {

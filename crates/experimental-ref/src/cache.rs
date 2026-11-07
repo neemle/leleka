@@ -262,7 +262,8 @@ pub fn append_cell(
             append_q8_half(&mut pools.v_q, &mut pools.v_scale, hv, table, pos, v, s)
         }
         KvFormat::K8V4 => {
-            // layer.cpp: fwht256(vcur); kv_append_q8_step(k_q, k_q, ..., kcur, kcur); kv_append_q4_step(v_q4, v_q4, ..., vcur, vcur)
+            // layer.cpp: fwht256(vcur); kv_append_q8_step(k_q, k_q, ..., kcur, kcur); kv_append_q4_step(v_q4, v_q4,
+            // ..., vcur, vcur)
             // mode 0 only: no host mirror ("K8V4 does not support streaming")
             append_q8_half(&mut pools.k_q, &mut pools.k_scale, None, table, pos, k, s)?;
             append_q4_half(&mut pools.v_q4, None, table, pos, v, s, c)

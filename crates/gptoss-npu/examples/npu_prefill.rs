@@ -1,7 +1,8 @@
 //! Prefill the same prompt on the CPU and with the NPU service and compare what they leave behind (last-token
 //! distribution, KV caches, greedy continuation) and the times.
 //!
-//! Run: `cargo run --release -p leleka-gptoss-npu --example npu_prefill -- <model.gguf> <openvino root> <service exe> <device> <ids|synth:N> [batch] [decode]`
+//! Run: `cargo run --release -p leleka-gptoss-npu --example npu_prefill -- <model.gguf> <openvino root> <service exe>
+//! <device> <ids|synth:N> [batch] [decode]`
 //! Set `LELEKA_SKIP_CPU=1` to time the NPU path only.
 
 use leleka_cpu_kernels::Dispatch;

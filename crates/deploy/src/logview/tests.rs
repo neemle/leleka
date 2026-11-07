@@ -4,7 +4,9 @@ use super::*;
 
 fn api_line(rid: &str, ts: &str, fin: &str, ttft: u64, tps: f64) -> String {
     format!(
-        "{{\"ts\":\"{ts}\",\"lvl\":\"info\",\"comp\":\"api\",\"ev\":\"request\",\"rid\":\"{rid}\",\"sid\":\"s-1\",\"ep\":\"responses\",\"fin\":\"{fin}\",\"ptok\":1000,\"ctok\":900,\"otok\":50,\"ttft_ms\":{ttft},\"dec_tps\":{tps},\"ms\":5000,\"restart\":false,\"err\":\"none\"}}"
+        "{{\"ts\":\"{ts}\",\"lvl\":\"info\",\"comp\":\"api\",\"ev\":\"request\",\"rid\":\"{rid}\",\"sid\":\"s-1\",\
+        \"ep\":\"responses\",\"fin\":\"{fin}\",\"ptok\":1000,\"ctok\":900,\"otok\":50,\"ttft_ms\":{ttft},\
+        \"dec_tps\":{tps},\"ms\":5000,\"restart\":false,\"err\":\"none\"}}"
     )
 }
 
@@ -51,8 +53,11 @@ fn json_lines_old_supervisor_lines_and_free_text_all_parse() {
 fn rotated_generations_are_read_oldest_first_and_filters_apply() {
     let dir = scratch("gens");
     write_generations(&dir);
-    check_order_and_levels(&dir);
-    check_since_tail_and_request(&dir);
+    check_requests_come_in_time_order(&dir);
+    check_the_minimum_level_filter(&dir);
+    check_the_since_filter(&dir);
+    check_the_tail_limit(&dir);
+    check_the_request_filter(&dir);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -78,14 +83,15 @@ fn write_generations(dir: &Path) {
     std::fs::write(
         name("api.log"),
         format!(
-            "{}\n{{\"ts\":\"2026-11-02T10:05:00.000Z\",\"lvl\":\"warn\",\"comp\":\"api\",\"ev\":\"engine_lost\",\"reason\":\"gone\"}}\nnot json at all\n",
+            "{}\n{{\"ts\":\"2026-11-02T10:05:00.000Z\",\"lvl\":\"warn\",\"comp\":\"api\",\
+            \"ev\":\"engine_lost\",\"reason\":\"gone\"}}\nnot json at all\n",
             api_line("req-c", "2026-11-02T10:00:00.000Z", "error", 3, 3.0)
         ),
     )
     .unwrap();
 }
 
-fn check_order_and_levels(dir: &Path) {
+fn check_requests_come_in_time_order(dir: &Path) {
     let all = collect(
         dir,
         &Filter {
@@ -103,6 +109,9 @@ fn check_order_and_levels(dir: &Path) {
         5,
         "the free-text line is kept, next to its neighbours in time"
     );
+}
+
+fn check_the_minimum_level_filter(dir: &Path) {
     let warn = collect(
         dir,
         &Filter {
@@ -116,7 +125,7 @@ fn check_order_and_levels(dir: &Path) {
     );
 }
 
-fn check_since_tail_and_request(dir: &Path) {
+fn check_the_since_filter(dir: &Path) {
     let since = parse_utc_ms("2026-11-02T09:45:00Z").unwrap();
     let recent = collect(
         dir,
@@ -130,10 +139,9 @@ fn check_since_tail_and_request(dir: &Path) {
         recent.iter().all(|e| e.ts_ms.unwrap() >= since) && recent.len() == 3,
         "{recent:?}"
     );
-    check_tail_and_request(dir);
 }
 
-fn check_tail_and_request(dir: &Path) {
+fn check_the_tail_limit(dir: &Path) {
     let tail = collect(
         dir,
         &Filter {
@@ -142,6 +150,9 @@ fn check_tail_and_request(dir: &Path) {
         },
     );
     assert_eq!(tail.len(), 2);
+}
+
+fn check_the_request_filter(dir: &Path) {
     let by_id = collect(
         dir,
         &Filter {
@@ -155,7 +166,8 @@ fn check_tail_and_request(dir: &Path) {
 
 #[test]
 fn the_api_record_and_the_engine_line_of_a_request_join_by_id() {
-    let engine = "{\"ts\":\"2026-11-02T10:00:00.100Z\",\"lvl\":\"info\",\"comp\":\"engine\",\"ev\":\"request\",\"rid\":\"req-1\",\"rounds\":10,\"tok_per_round\":3.2,\"tier_vram_pct\":91.5}";
+    let engine = "{\"ts\":\"2026-11-02T10:00:00.100Z\",\"lvl\":\"info\",\"comp\":\"engine\",\"ev\":\"request\",\
+        \"rid\":\"req-1\",\"rounds\":10,\"tok_per_round\":3.2,\"tier_vram_pct\":91.5}";
     let entries = vec![
         parse_line(
             &api_line("req-1", "2026-11-02T10:00:01.000Z", "stop", 800, 70.0),
@@ -178,7 +190,12 @@ fn the_api_record_and_the_engine_line_of_a_request_join_by_id() {
 #[test]
 fn the_summary_has_percentiles_outcomes_and_the_cache_ratio() {
     let records: Vec<Value> = (1..=10)
-        .map(|i| json!({"fin": if i == 10 { "error" } else { "stop" }, "err": if i == 10 { "stall" } else { "none" }, "ptok": 1000, "ctok": 900, "ttft_ms": i * 100, "dec_tps": 60.0, "restart": i == 10}))
+        .map(|i| {
+            json!({
+                "fin": if i == 10 { "error" } else { "stop" }, "err": if i == 10 { "stall" } else { "none" },
+                "ptok": 1000, "ctok": 900, "ttft_ms": i * 100, "dec_tps": 60.0, "restart": i == 10
+            })
+        })
         .collect();
     let s = summarize(&records);
     assert_eq!(s["count"], 10);
@@ -195,7 +212,8 @@ fn the_summary_has_percentiles_outcomes_and_the_cache_ratio() {
 fn the_display_scrubs_a_credential_that_an_older_writer_left_in_a_line() {
     leleka_obs::register_secret("tok-display-secret-0123456789abcdef");
     let entry = parse_line(
-        "{\"ts\":\"2026-11-02T10:00:00.000Z\",\"lvl\":\"warn\",\"comp\":\"engine\",\"ev\":\"msg\",\"msg\":\"reply said tok-display-secret-0123456789abcdef\"}",
+        "{\"ts\":\"2026-11-02T10:00:00.000Z\",\"lvl\":\"warn\",\"comp\":\"engine\",\"ev\":\"msg\",\"msg\":\"reply said \
+        tok-display-secret-0123456789abcdef\"}",
         "engine",
     );
     let shown = redact::scrub(&render_entry(&entry)).into_owned();
@@ -215,6 +233,10 @@ fn since_takes_durations_and_times() {
         parse_utc_ms("2026-11-02T08:00:00Z").unwrap()
     );
     assert!(parse_since("yesterday", now).is_err());
+    check_filter_refusals(now);
+}
+
+fn check_filter_refusals(now: u64) {
     assert!(
         filter_from(
             &LogsArgs {
@@ -239,21 +261,24 @@ fn since_takes_durations_and_times() {
 
 fn inputs_with_secrets() -> ReportInputs {
     let leaked_warning = parse_line(
-        "{\"ts\":\"2026-11-02T10:05:00.000Z\",\"lvl\":\"warn\",\"comp\":\"api\",\"ev\":\"msg\",\"msg\":\"upstream said Authorization: Bearer abcdef0123456789abcdef0123456789 and the key sk-report-secret-key-0123456789\"}",
+        "{\"ts\":\"2026-11-02T10:05:00.000Z\",\"lvl\":\"warn\",\"comp\":\"api\",\"ev\":\"msg\",\"msg\":\"upstream said \
+        Authorization: Bearer abcdef0123456789abcdef0123456789 and the key sk-report-secret-key-0123456789\"}",
         "api",
     );
     ReportInputs {
         now_ms: parse_utc_ms("2026-11-02T10:10:00Z").unwrap(),
         version: "leleka 0.1.0\ncommit       abc (clean)".into(),
-        config: Some(
-            json!({"profile": "workstation", "assets_hint": "/home/para/work/leleka/models", "prompt": "my private prompt text", "api_key": "sk-report-secret-key-0123456789"}),
-        ),
+        config: Some(json!({
+            "profile": "workstation", "assets_hint": "/home/para/work/leleka/models",
+            "prompt": "my private prompt text", "api_key": "sk-report-secret-key-0123456789"
+        })),
         expert_tier: Some(json!({"on": true, "sha256": "8f59b4aa", "reason": ""})),
         host: json!({"os": "linux", "gpus": [{"name": "NVIDIA GeForce RTX 5090"}]}),
         service: Some(json!({"phase": "ready", "engine_restarts_total": 2})),
-        recent: vec![
-            json!({"rid": "req-1", "fin": "stop", "ptok": 10, "ttft_ms": 5, "content": "model said hello", "note": "see /home/para/x"}),
-        ],
+        recent: vec![json!({
+            "rid": "req-1", "fin": "stop", "ptok": 10, "ttft_ms": 5,
+            "content": "model said hello", "note": "see /home/para/x"
+        })],
         warnings: vec![leaked_warning],
         log_files: vec![("api.log".into(), 123)],
     }
@@ -290,9 +315,7 @@ fn the_report_holds_no_secret_no_text_and_no_home_directory() {
     assert!(text.len() < 8 * 1024, "{} bytes", text.len());
 }
 
-#[test]
-fn the_report_is_written_only_with_the_opt_in_and_never_over_a_network() {
-    let dir = scratch("report");
+fn report_options_with_one_request(dir: &Path) -> crate::cli::UpOptions {
     let state = dir.join("state");
     std::fs::create_dir_all(state.join("logs")).unwrap();
     std::fs::write(
@@ -305,10 +328,16 @@ fn the_report_is_written_only_with_the_opt_in_and_never_over_a_network() {
     .unwrap();
     let dirs = crate::layout::Dirs {
         prefix: dir.join("prefix"),
-        state: state.clone(),
+        state,
         assets: dir.join("assets"),
     };
-    let opts = crate::cli::tests_options(dirs);
+    crate::cli::tests_options(dirs)
+}
+
+#[test]
+fn the_report_is_written_only_with_the_opt_in_and_never_over_a_network() {
+    let dir = scratch("report");
+    let opts = report_options_with_one_request(&dir);
     let out = dir.join("out.json");
     let without_opt_in = ReportArgs {
         out: Some(out.display().to_string()),
@@ -329,10 +358,7 @@ fn the_report_is_written_only_with_the_opt_in_and_never_over_a_network() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn the_status_line_summarises_the_last_quarter_hour() {
-    let dir = scratch("statusline");
-    let now = now_ms();
+fn write_three_recent_requests(dir: &Path, now: u64) {
     let line = |i: u64, fin: &str| {
         api_line(
             &format!("req-{i}"),
@@ -352,6 +378,13 @@ fn the_status_line_summarises_the_last_quarter_hour() {
         ),
     )
     .unwrap();
+}
+
+#[test]
+fn the_status_line_summarises_the_last_quarter_hour() {
+    let dir = scratch("statusline");
+    let now = now_ms();
+    write_three_recent_requests(&dir, now);
     let text = recent_requests_line(&dir, now).unwrap();
     assert!(
         text.contains("3 in the last 15 min (1 failed)")

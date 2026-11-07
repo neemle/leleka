@@ -11,6 +11,7 @@ mod answer;
 use admit::{
     WorkerLimits, apply_sampling_defaults, build_generate, check_context_budget,
     check_live_features, check_text_level_engine, ensure_ready, inference_adapters,
+    remaining_tokens,
 };
 use answer::{finish_buffered, generate_buffered, submit_streaming};
 
@@ -37,7 +38,8 @@ async fn create_response(
         .await
         .map_err(|error| *error)?;
     let limits = WorkerLimits::read(state).await;
-    let remaining = check_context_budget(&request, prepared.token_ids.len(), &limits)?;
+    check_context_budget(&request, prepared.token_ids.len(), &limits)?;
+    let remaining = remaining_tokens(limits.max_context, prepared.token_ids.len());
     let generate = build_generate(state, &request, tokenizer, prepared, (&limits, remaining));
     check_text_level_engine(&generate, &limits)?;
     if request.stream {

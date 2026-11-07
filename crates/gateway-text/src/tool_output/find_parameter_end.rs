@@ -3,15 +3,15 @@
 #[allow(unused_imports)]
 use super::*;
 
-/// Where a parameter value in `text` (which starts at the value) ends, and whether the call's `</function>` was left out.
-/// The value ends at the first `</parameter>` that is followed, after whitespace, by the next `<parameter=` or
-/// `</function>`. The same text inside a value (a file that documents the call format) is part of the value, and so is a close
-/// that belongs to a call the value itself quotes (upstream #4078): a `</parameter>` counts only when the quoted openers
-/// (`<function=NAME>` followed by `<parameter=` or `</function>`) before it are no more than the `</function>` closers before
-/// it. (A value that reopens its own parameter, `</parameter><parameter=NAME>` of the same name, still ends at the first close:
-/// it is indistinguishable from a parameter written twice, which is refused as `duplicate tool parameter`, not merged.)
-/// Only when no such close exists, and `closes_call` is set, a `</parameter>` followed by `</tool_call>` ends the value and the
-/// call (the `</function>` was left out).
+/// Where a parameter value in `text` (which starts at the value) ends, and whether the call's `</function>` was left
+/// out. The value ends at the first `</parameter>` that is followed, after whitespace, by the next `<parameter=` or
+/// `</function>`. The same text inside a value (a file that documents the call format) is part of the value, and so is
+/// a close that belongs to a call the value itself quotes (upstream #4078): a `</parameter>` counts only when the
+/// quoted openers (`<function=NAME>` followed by `<parameter=` or `</function>`) before it are no more than the
+/// `</function>` closers before it. (A value that reopens its own parameter, `</parameter><parameter=NAME>` of the same
+/// name, still ends at the first close: it is indistinguishable from a parameter written twice, which is refused as
+/// `duplicate tool parameter`, not merged.) Only when no such close exists, and `closes_call` is set, a `</parameter>`
+/// followed by `</tool_call>` ends the value and the call (the `</function>` was left out).
 pub(super) fn find_parameter_end(text: &str, closes_call: bool) -> Option<(usize, bool)> {
     scan_parameter_end(text, false)
         .map(|at| (at, false))

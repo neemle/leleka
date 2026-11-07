@@ -79,11 +79,12 @@ fn declares_kind(kind: &Value, parsed: &Value) -> bool {
     }
 }
 
-/// A reader for the mechanical slips a model makes inside an array or object argument: a trailing or doubled comma, single
-/// quotes, Python's `True`/`False`/`None`, and extra closing brackets at the end. It is only asked about text that is not valid
-/// JSON. It never guesses a value and never drops or invents one: a string cut short, an unknown word, a bare string where a
-/// member belongs, a missing colon: anything else is not repaired. With `lossy` (`Options::recovery`) it also closes brackets
-/// left open at the end of the text and drops a bare string where an object member belongs.
+/// A reader for the mechanical slips a model makes inside an array or object argument: a trailing or doubled comma,
+/// single quotes, Python's `True`/`False`/`None`, and extra closing brackets at the end. It is only asked about text
+/// that is not valid JSON. It never guesses a value and never drops or invents one: a string cut short, an unknown
+/// word, a bare string where a member belongs, a missing colon: anything else is not repaired. With `lossy`
+/// (`Options::recovery`) it also closes brackets left open at the end of the text and drops a bare string where an
+/// object member belongs.
 pub(super) fn repair_json(raw: &str, lossy: bool) -> Option<Value> {
     let text = raw.trim();
     if !text.starts_with(['[', '{']) || text.len() > 1 << 20 {

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn lock, fn uuid, fn backend_status, fn bounded, fn operation_digest, fn fence ....
+//! Moved out of the parent module by STRA-338: fn lock, fn uuid, fn backend_status, fn bounded, fn operation_digest,
+//! fn fence ....
 
 #[allow(unused_imports)]
 use super::*;

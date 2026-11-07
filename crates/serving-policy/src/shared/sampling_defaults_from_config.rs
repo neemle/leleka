@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn sampling_defaults_from_config, fn normalize_aliases, fn merged_defaults, impl MergedDefaults, fn shared_max_tokens.
+//! Moved out of the parent module by STRA-338: fn sampling_defaults_from_config, fn normalize_aliases, fn
+//! merged_defaults, impl MergedDefaults, fn shared_max_tokens.
 
 #[allow(unused_imports)]
 use super::*;

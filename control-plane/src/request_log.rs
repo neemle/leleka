@@ -8,8 +8,8 @@
 //! The record lives in a [`ReqCtx`] that the `observe` middleware creates when a generation route is entered. The
 //! handler copies it into the [`Generate`](crate::wire::Generate) it queues (an [`ObsHandle`]), the worker marks the
 //! engine start, the first token and the terminal event on it, and the line is written exactly once: when the worker
-//! finalises the request, or, for a request that never reached the engine (a rejection, a client that left the queue), when the
-//! last reference is dropped.
+//! finalises the request, or, for a request that never reached the engine (a rejection, a client that left the queue),
+//! when the last reference is dropped.
 //!
 //! The same moment feeds the Prometheus histograms and counters of [`render_prometheus`], whose labels are enums of
 //! fixed size (endpoint x outcome, error class): there is no label whose value comes from a client.

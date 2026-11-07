@@ -2,7 +2,8 @@
 //! top-N log-probabilities of the next token (one JSON object per line), for comparison with another
 //! implementation fed the same tokens.
 //!
-//! Run: `cargo run --release -p leleka-gptoss --example dump_logprobs -- <model.gguf> <ids.txt> <out.jsonl> [threads] [top_n]`
+//! Run: `cargo run --release -p leleka-gptoss --example dump_logprobs -- <model.gguf> <ids.txt> <out.jsonl> [threads]
+//! [top_n]`
 //! `ids.txt` holds comma-separated token ids. Line `i` of the output describes the distribution after
 //! token `i` (so it predicts token `i + 1`): `{"pos":i,"next":<id of token i+1 or null>,"top":[[id,logprob],...]}`.
 

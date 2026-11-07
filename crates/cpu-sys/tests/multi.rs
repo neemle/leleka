@@ -68,37 +68,46 @@ type OneQ8 = fn(&[u8], &[u8]) -> Result<f32, sys::KernelError>;
 /// Row lengths around the four-block groups and the 64-block segments, and the model's 90 and 128.
 const BLOCKS: [usize; 13] = [1, 2, 3, 4, 5, 7, 8, 63, 64, 65, 90, 128, 131];
 
+fn q8r_refs(acts: &[Act]) -> Vec<sys::Q8rRef<'_>> {
+    acts.iter()
+        .map(|a| sys::Q8rRef {
+            scales: &a.scales,
+            quants: &a.quants,
+        })
+        .collect()
+}
+
+fn assert_same_bits(
+    label: &str,
+    kind: &str,
+    (blocks, n, a): (usize, usize, usize),
+    got: f32,
+    want: f32,
+) {
+    assert_eq!(
+        got.to_bits(),
+        want.to_bits(),
+        "{label} {kind}: {blocks} blocks, {n} activations, activation {a}: {got} vs {want}"
+    );
+}
+
 fn check(multi_mx: Multi, one_mx: OneMx, multi_q8: Multi, one_q8: OneQ8, label: &str) {
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     for blocks in BLOCKS {
         let acts: Vec<Act> = (0..sys::MULTI_MAX).map(|_| act(&mut rng, blocks)).collect();
-        let refs: Vec<sys::Q8rRef> = acts
-            .iter()
-            .map(|a| sys::Q8rRef {
-                scales: &a.scales,
-                quants: &a.quants,
-            })
-            .collect();
+        let refs = q8r_refs(&acts);
         let (mx, q8) = (mx_row(&mut rng, blocks), q8_row(&mut rng, blocks));
         for n in 1..=sys::MULTI_MAX {
             let mut out = vec![0f32; n];
             multi_mx(&mx, &refs[..n], &mut out).unwrap();
             for (a, got) in out.iter().enumerate() {
                 let want = one_mx(&mx, &acts[a].scales, &acts[a].quants).unwrap();
-                assert_eq!(
-                    got.to_bits(),
-                    want.to_bits(),
-                    "{label} MXFP4: {blocks} blocks, {n} activations, activation {a}: {got} vs {want}"
-                );
+                assert_same_bits(label, "MXFP4", (blocks, n, a), *got, want);
             }
             multi_q8(&q8, &refs[..n], &mut out).unwrap();
             for (a, got) in out.iter().enumerate() {
                 let want = one_q8(&q8, &acts[a].blocks).unwrap();
-                assert_eq!(
-                    got.to_bits(),
-                    want.to_bits(),
-                    "{label} Q8_0: {blocks} blocks, {n} activations, activation {a}: {got} vs {want}"
-                );
+                assert_same_bits(label, "Q8_0", (blocks, n, a), *got, want);
             }
         }
     }
@@ -156,17 +165,25 @@ fn bad_counts_and_lengths_are_refused() {
         scales: &a.scales,
         quants: &a.quants,
     };
+    refuse_bad_counts(&row, one);
+    refuse_bad_lengths(&row, &a, one);
+}
+
+fn refuse_bad_counts(row: &[u8], one: sys::Q8rRef) {
     assert_eq!(
-        sys::dot_mxfp4_q8r_multi_scalar(&row, &[], &mut []),
+        sys::dot_mxfp4_q8r_multi_scalar(row, &[], &mut []),
         Err(sys::KernelError::ActivationCount)
     );
     let too_many = vec![one; sys::MULTI_MAX + 1];
     assert_eq!(
-        sys::dot_mxfp4_q8r_multi_scalar(&row, &too_many, &mut [0.0; sys::MULTI_MAX + 1]),
+        sys::dot_mxfp4_q8r_multi_scalar(row, &too_many, &mut [0.0; sys::MULTI_MAX + 1]),
         Err(sys::KernelError::ActivationCount)
     );
+}
+
+fn refuse_bad_lengths(row: &[u8], a: &Act, one: sys::Q8rRef) {
     assert_eq!(
-        sys::dot_mxfp4_q8r_multi_scalar(&row, &[one], &mut [0.0; 2]),
+        sys::dot_mxfp4_q8r_multi_scalar(row, &[one], &mut [0.0; 2]),
         Err(sys::KernelError::LengthMismatch)
     );
     let short = sys::Q8rRef {
@@ -174,7 +191,7 @@ fn bad_counts_and_lengths_are_refused() {
         quants: &a.quants[..64],
     };
     assert_eq!(
-        sys::dot_mxfp4_q8r_multi_scalar(&row, &[short], &mut [0.0]),
+        sys::dot_mxfp4_q8r_multi_scalar(row, &[short], &mut [0.0]),
         Err(sys::KernelError::LengthMismatch)
     );
     assert_eq!(

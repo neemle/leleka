@@ -3,7 +3,8 @@
 //! decoded by the CPU from each cache. Also reports the times. Correctness probe, not a benchmark: one
 //! run, the machine state is not controlled.
 //!
-//! Run: `cargo run --release -p leleka-gptoss-igpu --example gpu_prefill -- <model.gguf> <ids|synth:N> [decode_tokens] [batch]`
+//! Run: `cargo run --release -p leleka-gptoss-igpu --example gpu_prefill -- <model.gguf> <ids|synth:N> [decode_tokens]
+//! [batch]`
 
 use leleka_cpu_kernels::Dispatch;
 use leleka_cpu_sys::mapping::Mapping;

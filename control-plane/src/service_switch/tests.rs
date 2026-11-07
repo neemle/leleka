@@ -22,20 +22,14 @@ fn reconciliation_requires_explicit_exact_digest_arguments() {
     duplicate.extend(args[..2].iter().cloned());
     assert!(reconcile_arguments(&duplicate).is_err());
 }
+fn strict_catalog_arguments() -> [String; 8] {
+    ["--catalog", "/catalog", "--from", "a", "--to", "b", "--state-dir", "/state"].map(str::to_owned)
+}
+
 #[test]
 fn explicit_distinct_profiles_and_strict_catalog() {
     assert!(arguments(&[]).is_err());
-    let mut args = [
-        "--catalog",
-        "/catalog",
-        "--from",
-        "a",
-        "--to",
-        "b",
-        "--state-dir",
-        "/state",
-    ]
-    .map(str::to_owned);
+    let mut args = strict_catalog_arguments();
     assert!(arguments(&args).is_ok());
     assert!(
         arguments(&[
@@ -50,7 +44,11 @@ fn explicit_distinct_profiles_and_strict_catalog() {
     );
     args[5] = "a".into();
     assert!(arguments(&args).is_err());
-    assert!(serde_json::from_value::<Profile>(json!({"unit":"a","config":"/a","working_dir":"/a","url":"http://127.0.0.1","model":"a","env_file":"/unsupported"})).is_err());
+    let unsupported_env_file = json!({
+        "unit": "a", "config": "/a", "working_dir": "/a", "url": "http://127.0.0.1", "model": "a",
+        "env_file": "/unsupported",
+    });
+    assert!(serde_json::from_value::<Profile>(unsupported_env_file).is_err());
 }
 #[test]
 fn selection_refuses_ambiguous_or_unsettled_manager_state() {

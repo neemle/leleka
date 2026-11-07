@@ -193,17 +193,21 @@ impl<'a> ItemWriter<'a> {
             .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name))
     }
 
-    fn check_call(&mut self, name: &str, call_id: &str) -> Result<(), String> {
+    fn check_call(&self, name: &str, call_id: &str) -> Result<(), String> {
         if name.is_empty() || call_id.is_empty() {
             return Err("function calls need a name and call_id".to_owned());
         }
         if self.declared_tool(name).is_none() {
             return Err(format!("function call names an undeclared tool: {name}"));
         }
-        if !self.call_ids.insert(call_id.to_owned()) {
+        if self.call_ids.contains(call_id) {
             return Err("function call_id must be unique".to_owned());
         }
         Ok(())
+    }
+
+    fn record_call_id(&mut self, call_id: &str) {
+        self.call_ids.insert(call_id.to_owned());
     }
 
     /// The arguments must be a JSON object that satisfies the declared parameter schema.
@@ -235,6 +239,7 @@ impl<'a> ItemWriter<'a> {
         argument_deltas: &[String],
     ) -> Result<(), String> {
         self.check_call(name, call_id)?;
+        self.record_call_id(call_id);
         let custom = self.catalog.is_custom(name);
         let slot = Slot::new(if custom { "ctc" } else { "fc" }, self.id, index);
         let arguments = argument_deltas.concat();

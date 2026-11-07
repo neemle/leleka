@@ -1,8 +1,8 @@
-//! `leleka.exe` on Windows: the commands of the WSL2 route (`up`, `preflight`, `verify`, `status`, `reconfigure`, `down`,
-//! `doctor`). `dispatch` returns `None` for everything that the ordinary (native) command code handles.
+//! `leleka.exe` on Windows: the commands of the WSL2 route (`up`, `preflight`, `verify`, `status`, `reconfigure`,
+//! `down`, `doctor`). `dispatch` returns `None` for everything that the ordinary (native) command code handles.
 //!
-//! The Linux `leleka` inside the distribution does the deployment work, exactly as it does on a Linux host; this file only
-//! starts it through `wsl.exe`, translates paths, and reads state and talks to the engine from the Windows side.
+//! The Linux `leleka` inside the distribution does the deployment work, exactly as it does on a Linux host; this file
+//! only starts it through `wsl.exe`, translates paths, and reads state and talks to the engine from the Windows side.
 use crate::{
     app::{print_status, send_reconfigure},
     cli::split_reconfigure,

@@ -160,14 +160,20 @@ mod queued_owner_operator_tests {
         }
     }
 
-    fn assert_empty_unknown_and_duplicate_profiles() {
+    fn assert_empty_arguments_select_no_profile() {
         let (_, empty) = operator_queued_owners_execution(&[QUEUED_OWNERS_FLAG.into()]).unwrap();
         let (_, profile, _) = operator_optimized_execution(&empty).unwrap();
         assert!(profile.is_none()); // main refuses this before spawning the owner.
+    }
+
+    fn assert_unknown_arguments_stay_ordinary() {
         let unknown = ["--unknown", "x", "--other", "y"].map(String::from);
         let (_, parsed) = operator_queued_owners_execution(&unknown).unwrap();
         let (_, _, ordinary) = operator_optimized_execution(&parsed).unwrap();
         assert!(operator_sources_with_inherited(&ordinary).is_err());
+    }
+
+    fn assert_duplicate_profiles_are_refused() {
         let mut duplicated = vec![QUEUED_OWNERS_FLAG.to_owned()];
         duplicated.extend(profile_tuple());
         duplicated.extend(profile_tuple());
@@ -184,7 +190,9 @@ mod queued_owner_operator_tests {
         assert_eq!(ordinary, mtp);
         assert_selection_feeds_the_optimized_parser(&profile, &mtp);
         assert_other_execution_flags_conflict();
-        assert_empty_unknown_and_duplicate_profiles();
+        assert_empty_arguments_select_no_profile();
+        assert_unknown_arguments_stay_ordinary();
+        assert_duplicate_profiles_are_refused();
     }
 }
 
@@ -212,7 +220,7 @@ mod optimized_operator_tests {
         [String::from(flag)].into_iter().chain(rest).collect()
     }
 
-    fn assert_selected_profile_and_duplicates(tuple: &[String; 4], mtp: &[String; 4]) {
+    fn assert_the_optimized_profile_is_selected(tuple: &[String; 4], mtp: &[String; 4]) {
         let args = with_flag(OPTIMIZED_FLAG, tuple.clone().into_iter().chain(mtp.clone()));
         let (selected, profile, ordinary) = operator_optimized_execution(&args).unwrap();
         assert!(selected);
@@ -220,6 +228,10 @@ mod optimized_operator_tests {
         assert_eq!(profile.path, PathBuf::from("synthetic-profile"));
         assert_eq!(profile.sha256, SHA);
         assert_eq!(ordinary, *mtp);
+    }
+
+    fn assert_repeated_optimized_flags_are_refused(tuple: &[String; 4], mtp: &[String; 4]) {
+        let args = with_flag(OPTIMIZED_FLAG, tuple.clone().into_iter().chain(mtp.clone()));
         assert!(
             operator_optimized_execution(&[OPTIMIZED_FLAG.into(), OPTIMIZED_FLAG.into()]).is_err()
         );
@@ -227,11 +239,14 @@ mod optimized_operator_tests {
         assert!(operator_optimized_execution(&duplicate).is_err());
     }
 
-    fn assert_incomplete_and_wrong_digests_refused(tuple: &[String; 4]) {
+    fn assert_incomplete_tuples_are_refused(tuple: &[String; 4]) {
         for length in 1..4 {
             let incomplete = with_flag(OPTIMIZED_FLAG, tuple[..length].iter().cloned());
             assert!(operator_optimized_execution(&incomplete).is_err());
         }
+    }
+
+    fn assert_wrong_digests_are_refused(tuple: &[String; 4]) {
         for wrong_sha in ["", "G", "0123", &"F".repeat(64)] {
             let mut bad = tuple.clone();
             bad[3] = wrong_sha.into();
@@ -257,8 +272,10 @@ mod optimized_operator_tests {
         assert!(profile.is_none());
         assert_eq!(ordinary, mtp);
         assert!(operator_optimized_execution(&tuple).is_err());
-        assert_selected_profile_and_duplicates(&tuple, &mtp);
-        assert_incomplete_and_wrong_digests_refused(&tuple);
+        assert_the_optimized_profile_is_selected(&tuple, &mtp);
+        assert_repeated_optimized_flags_are_refused(&tuple, &mtp);
+        assert_incomplete_tuples_are_refused(&tuple);
+        assert_wrong_digests_are_refused(&tuple);
         assert_old_flag_is_left_alone(&mtp);
     }
 }

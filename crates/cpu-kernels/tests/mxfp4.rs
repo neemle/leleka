@@ -248,23 +248,33 @@ fn experimental_q8r_layout_matches_the_ggml_layout_kernel() {
             ("realistic", realistic(&mut rng, blocks)),
             ("raw", raw(&mut rng, blocks)),
         ] {
-            let (ys, yq) = split_q8(&y);
-            let ggml_layout = leleka_cpu_sys::dot_mxfp4_q8_0_avx2(&x, &y).unwrap();
-            let r = leleka_cpu_sys::dot_mxfp4_q8r_avx2(&x, &ys, &yq).unwrap();
-            assert_eq!(
-                r.to_bits(),
-                ggml_layout.to_bits(),
-                "q8r {name} blocks {blocks}"
-            );
-            let (expected, abs_sum) = reference(&x, &y);
-            let r4 = f64::from(leleka_cpu_sys::dot_mxfp4_q8r4_avx2(&x, &ys, &yq).unwrap());
-            assert!(
-                (r4 - expected).abs() <= tolerance(blocks, abs_sum),
-                "q8r4 {name} blocks {blocks}: got {r4}, expected {expected}"
-            );
+            check_q8r_case(name, blocks, &x, &y);
         }
     }
-    // Shape errors.
+    assert_q8r_shape_errors();
+}
+
+/// One input: `q8r` is bit-identical to the ggml-layout kernel, `q8r4` meets the tolerance.
+#[cfg(target_arch = "x86_64")]
+fn check_q8r_case(name: &str, blocks: usize, x: &[u8], y: &[u8]) {
+    let (ys, yq) = split_q8(y);
+    let ggml_layout = leleka_cpu_sys::dot_mxfp4_q8_0_avx2(x, y).unwrap();
+    let r = leleka_cpu_sys::dot_mxfp4_q8r_avx2(x, &ys, &yq).unwrap();
+    assert_eq!(
+        r.to_bits(),
+        ggml_layout.to_bits(),
+        "q8r {name} blocks {blocks}"
+    );
+    let (expected, abs_sum) = reference(x, y);
+    let r4 = f64::from(leleka_cpu_sys::dot_mxfp4_q8r4_avx2(x, &ys, &yq).unwrap());
+    assert!(
+        (r4 - expected).abs() <= tolerance(blocks, abs_sum),
+        "q8r4 {name} blocks {blocks}: got {r4}, expected {expected}"
+    );
+}
+
+#[cfg(target_arch = "x86_64")]
+fn assert_q8r_shape_errors() {
     assert_eq!(
         leleka_cpu_sys::dot_mxfp4_q8r_avx2(&[0; 17], &[1.0], &[0; 31]),
         Err(KernelError::LengthMismatch)

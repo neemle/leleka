@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Weights, fn ov_error, impl Runtime, fn two_mut, fn load, fn io_error ....
+//! Moved out of the parent module by STRA-338: impl Weights, fn ov_error, impl Runtime, fn two_mut, fn load, fn
+//! io_error ....
 
 #[allow(unused_imports)]
 use super::*;

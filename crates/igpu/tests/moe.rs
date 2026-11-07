@@ -6,7 +6,7 @@
 use leleka_cpu_kernels::Dispatch;
 use leleka_cpu_sys::simd::{e8m0_half, f16_to_f32};
 use leleka_gptoss::ops;
-use leleka_igpu::{Gpu, SwigluParams, WeightKind};
+use leleka_igpu::{Gpu, MoePlan, SwigluParams, WeightKind};
 
 struct Rng(u64);
 
@@ -128,15 +128,19 @@ fn router_picks_the_cpu_experts_and_weights() {
         for (l, b) in logits.iter_mut().zip(&bias) {
             *l += b;
         }
-        let want = ops::route_top_k(&logits, 4);
-        for (slot, (ex, weight)) in want.iter().enumerate() {
-            assert_eq!(got_ids[t * 4 + slot] as usize, *ex, "token {t} slot {slot}");
-            assert!(
-                (got_w[t * 4 + slot] - weight).abs() <= 1e-5,
-                "token {t} slot {slot}: {} vs {weight}",
-                got_w[t * 4 + slot]
-            );
-        }
+        check_route(t, &ops::route_top_k(&logits, 4), &got_ids, &got_w);
+    }
+}
+
+/// The CPU route of token `t` (expert, weight per slot) against the GPU's ids and weights.
+fn check_route(t: usize, want: &[(usize, f32)], got_ids: &[u32], got_w: &[f32]) {
+    for (slot, (ex, weight)) in want.iter().enumerate() {
+        assert_eq!(got_ids[t * 4 + slot] as usize, *ex, "token {t} slot {slot}");
+        assert!(
+            (got_w[t * 4 + slot] - weight).abs() <= 1e-5,
+            "token {t} slot {slot}: {} vs {weight}",
+            got_w[t * 4 + slot]
+        );
     }
 }
 
@@ -163,84 +167,95 @@ fn reference(d: &Dispatch, w: &[u8], a: &[u8], blocks: usize) -> (f64, f64) {
     (exact, magnitude)
 }
 
-#[test]
-fn grouped_expert_products_and_combine_match_the_cpu() {
-    let Some(gpu) = gpu() else { return };
-    let d = Dispatch::best();
-    let mut rng = Rng(14);
-    let (experts, n, blocks, m, used) = (6usize, 40usize, 5usize, 70usize, 4usize);
-    let e = 64usize; // width of the expert outputs for the combine
-    let w = mxfp4_rows(&mut rng, experts * n, blocks);
-    let wm = gpu
-        .upload_matrix(WeightKind::Mxfp4, experts * n, blocks * 32, &w)
-        .unwrap();
-    let bias: Vec<f32> = (0..experts * n).map(|_| rng.unit()).collect();
-    let bb = gpu.buf_f32(&bias);
-    let x: Vec<f32> = (0..m * blocks * 32).map(|_| rng.unit() * 4.0).collect();
-    let mut a = vec![0u8; m * blocks * 34];
+const EXPERTS: usize = 6;
+const N: usize = 40;
+const BLOCKS: usize = 5;
+const M: usize = 70;
+const USED: usize = 4;
+/// Width of the expert outputs for the combine.
+const E: usize = 64;
+
+/// Random expert weights, biases, quantized activations and the experts each token picks.
+struct MoeInputs {
+    w: Vec<u8>,
+    bias: Vec<f32>,
+    a: Vec<u8>,
+    chosen: Vec<u32>,
+}
+
+fn moe_inputs(d: &Dispatch, rng: &mut Rng) -> MoeInputs {
+    let w = mxfp4_rows(rng, EXPERTS * N, BLOCKS);
+    let bias: Vec<f32> = (0..EXPERTS * N).map(|_| rng.unit()).collect();
+    let x: Vec<f32> = (0..M * BLOCKS * 32).map(|_| rng.unit() * 4.0).collect();
+    let mut a = vec![0u8; M * BLOCKS * 34];
     d.quantize_q8_0(&x, &mut a).unwrap();
-    let am = gpu.upload_activations(m, blocks * 32, &a).unwrap();
-    // each token picks `used` distinct experts
+    // each token picks `USED` distinct experts
     let mut chosen = Vec::new();
-    for _ in 0..m {
+    for _ in 0..M {
         let mut picks = Vec::new();
-        while picks.len() < used {
-            let ex = (rng.next() % experts as u64) as u32;
+        while picks.len() < USED {
+            let ex = (rng.next() % EXPERTS as u64) as u32;
             if !picks.contains(&ex) {
                 picks.push(ex);
             }
         }
         chosen.extend(picks);
     }
-    let plan = gpu.plan_moe(&chosen, used, experts).unwrap();
-    assert_eq!(plan.entries(), m * used);
-    let out = gpu.zeros(plan.entries() * n);
+    MoeInputs { w, bias, a, chosen }
+}
+
+/// One output column of one entry against the exact reference.
+fn check_column(
+    d: &Dispatch,
+    inp: &MoeInputs,
+    got: &[f32],
+    (entry, ex, t, c): (usize, usize, usize, usize),
+) {
+    let wrow = &inp.w[(ex * N + c) * BLOCKS * 17..(ex * N + c + 1) * BLOCKS * 17];
+    let arow = &inp.a[t * BLOCKS * 34..(t + 1) * BLOCKS * 34];
+    let (exact, magnitude) = reference(d, wrow, arow, BLOCKS);
+    let want = exact + f64::from(inp.bias[ex * N + c]);
+    let tolerance = magnitude * (BLOCKS as f64 + 8.0) * 2f64.powi(-23) + 1e-6;
+    let g = f64::from(got[entry * N + c]);
+    assert!(
+        (g - want).abs() <= tolerance,
+        "expert {ex} token {t} column {c}: gpu {g} vs {want} (tolerance {tolerance})"
+    );
+}
+
+/// The grouped expert products against the exact references, in entry order.
+fn check_expert_products(gpu: &Gpu, d: &Dispatch, inp: &MoeInputs, plan: &MoePlan) {
+    let wm = gpu
+        .upload_matrix(WeightKind::Mxfp4, EXPERTS * N, BLOCKS * 32, &inp.w)
+        .unwrap();
+    let bb = gpu.buf_f32(&inp.bias);
+    let am = gpu.upload_activations(M, BLOCKS * 32, &inp.a).unwrap();
+    let out = gpu.zeros(plan.entries() * N);
     let mut rec = gpu.recorder();
-    rec.moe_matmul(&wm, &am, &plan, true, Some(&bb), &out)
+    rec.moe_matmul(&wm, &am, plan, true, Some(&bb), &out)
         .unwrap();
     rec.submit().unwrap();
     let got = gpu.read_f32(&out).unwrap();
     // entry order: by expert, tokens ascending, slots ascending
     let mut entry = 0usize;
-    for ex in 0..experts {
-        for (i, pick) in chosen.iter().enumerate() {
+    for ex in 0..EXPERTS {
+        for (i, pick) in inp.chosen.iter().enumerate() {
             if *pick as usize != ex {
                 continue;
             }
-            let t = i / used;
-            for c in 0..n {
-                let wrow = &w[(ex * n + c) * blocks * 17..(ex * n + c + 1) * blocks * 17];
-                let arow = &a[t * blocks * 34..(t + 1) * blocks * 34];
-                let (exact, magnitude) = reference(&d, wrow, arow, blocks);
-                let want = exact + f64::from(bias[ex * n + c]);
-                let tolerance = magnitude * (blocks as f64 + 8.0) * 2f64.powi(-23) + 1e-6;
-                let g = f64::from(got[entry * n + c]);
-                assert!(
-                    (g - want).abs() <= tolerance,
-                    "expert {ex} token {t} column {c}: gpu {g} vs {want} (tolerance {tolerance})"
-                );
+            for c in 0..N {
+                check_column(d, inp, &got, (entry, ex, i / USED, c));
             }
             entry += 1;
         }
     }
     assert_eq!(entry, plan.entries());
+}
 
-    // the combine: down outputs are random, weights random; result = x + sum over slots in order
-    let down: Vec<f32> = (0..plan.entries() * e).map(|_| rng.unit()).collect();
-    let weights: Vec<f32> = (0..m * used).map(|_| rng.unit().abs()).collect();
-    let resid: Vec<f32> = (0..m * e).map(|_| rng.unit()).collect();
-    let (db, wb, xb) = (
-        gpu.buf_f32(&down),
-        gpu.buf_f32(&weights),
-        gpu.buf_f32(&resid),
-    );
-    let mut rec = gpu.recorder();
-    rec.moe_combine(&db, &plan, &wb, &xb, e).unwrap();
-    rec.submit().unwrap();
-    let got = gpu.read_f32(&xb).unwrap();
-    // entry index of each (token, slot): count earlier picks of the same expert
-    let mut next = vec![0usize; experts];
-    let mut start = vec![0usize; experts];
+/// Entry index of each (token, slot): the first entry of its expert plus the earlier picks of that expert.
+fn entry_indices(chosen: &[u32]) -> Vec<usize> {
+    let mut next = [0usize; EXPERTS];
+    let mut start = [0usize; EXPERTS];
     let mut total = 0;
     for (ex, first) in start.iter_mut().enumerate() {
         *first = total;
@@ -251,20 +266,50 @@ fn grouped_expert_products_and_combine_match_the_cpu() {
         entry_of[i] = start[*pick as usize] + next[*pick as usize];
         next[*pick as usize] += 1;
     }
-    for t in 0..m {
-        for r in 0..e {
+    entry_of
+}
+
+/// The combine: down outputs are random, weights random; result = x + sum over slots in order.
+fn check_combine(gpu: &Gpu, rng: &mut Rng, inp: &MoeInputs, plan: &MoePlan) {
+    let down: Vec<f32> = (0..plan.entries() * E).map(|_| rng.unit()).collect();
+    let weights: Vec<f32> = (0..M * USED).map(|_| rng.unit().abs()).collect();
+    let resid: Vec<f32> = (0..M * E).map(|_| rng.unit()).collect();
+    let (db, wb, xb) = (
+        gpu.buf_f32(&down),
+        gpu.buf_f32(&weights),
+        gpu.buf_f32(&resid),
+    );
+    let mut rec = gpu.recorder();
+    rec.moe_combine(&db, plan, &wb, &xb, E).unwrap();
+    rec.submit().unwrap();
+    let got = gpu.read_f32(&xb).unwrap();
+    let entry_of = entry_indices(&inp.chosen);
+    for t in 0..M {
+        for r in 0..E {
             let mut acc = 0.0f32;
-            for s in 0..used {
-                acc += weights[t * used + s] * down[entry_of[t * used + s] * e + r];
+            for s in 0..USED {
+                acc += weights[t * USED + s] * down[entry_of[t * USED + s] * E + r];
             }
-            let want = resid[t * e + r] + acc;
+            let want = resid[t * E + r] + acc;
             assert!(
-                (got[t * e + r] - want).abs() <= 1e-5 * (1.0 + want.abs()),
+                (got[t * E + r] - want).abs() <= 1e-5 * (1.0 + want.abs()),
                 "token {t} element {r}: {} vs {want}",
-                got[t * e + r]
+                got[t * E + r]
             );
         }
     }
+}
+
+#[test]
+fn grouped_expert_products_and_combine_match_the_cpu() {
+    let Some(gpu) = gpu() else { return };
+    let d = Dispatch::best();
+    let mut rng = Rng(14);
+    let inp = moe_inputs(&d, &mut rng);
+    let plan = gpu.plan_moe(&inp.chosen, USED, EXPERTS).unwrap();
+    assert_eq!(plan.entries(), M * USED);
+    check_expert_products(&gpu, &d, &inp, &plan);
+    check_combine(&gpu, &mut rng, &inp, &plan);
 }
 
 #[test]

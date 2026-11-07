@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn enabled, fn state, fn lock, fn done_callback, fn queue_callback, fn set_sync ....
+//! Moved out of the parent module by STRA-338: fn enabled, fn state, fn lock, fn done_callback, fn queue_callback,
+//! fn set_sync ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -69,13 +70,19 @@ pub(super) fn queue_callback(stream: usize, seq: u64) {
 /// decode windows launch polling kernels that a per-launch synchronization would deadlock, exactly like
 /// `CUDA_LAUNCH_BLOCKING`. Returns whether it is now on.
 pub fn set_sync(on: bool) -> bool {
-    static ALLOWED: OnceLock<bool> = OnceLock::new();
-    static CALLBACK_ALLOWED: OnceLock<bool> = OnceLock::new();
-    let allowed = *ALLOWED.get_or_init(|| enabled() && std::env::var_os("LELEKA_CUDA_TRACE_SYNC").is_some());
-    let callbacks = *CALLBACK_ALLOWED.get_or_init(|| enabled() && std::env::var_os("LELEKA_CUDA_TRACE_CALLBACKS").is_some());
+    let allowed = env_allowed(&ALLOWED, "LELEKA_CUDA_TRACE_SYNC");
+    let callbacks = env_allowed(&CALLBACK_ALLOWED, "LELEKA_CUDA_TRACE_CALLBACKS");
     SYNC.store(on && allowed, Ordering::Relaxed);
     CALLBACKS.store(on && callbacks, Ordering::Relaxed);
     on && (allowed || callbacks)
+}
+
+static ALLOWED: OnceLock<bool> = OnceLock::new();
+static CALLBACK_ALLOWED: OnceLock<bool> = OnceLock::new();
+
+/// Whether the tracing is on and `variable` is set (decided once per `cell`).
+fn env_allowed(cell: &'static OnceLock<bool>, variable: &str) -> bool {
+    *cell.get_or_init(|| enabled() && std::env::var_os(variable).is_some())
 }
 
 pub(super) fn real_stream_synchronize() -> Option<unsafe extern "C" fn(usize) -> c_int> {
@@ -127,9 +134,18 @@ pub(super) fn describe(state: &State, e: &Entry) -> String {
             e.grid[0], e.grid[1], e.grid[2], e.block[0], e.block[1], e.block[2], e.smem, e.stream, c
         ),
         "graph" => format!("#{} graph-launch exec {:#x} stream {:#x}", e.seq, e.a, e.stream),
-        "batch-async" => format!("#{} batch-async copies {} dsts {:#x} srcs {:#x} stream {:#x}{}", e.seq, e.n, e.a, e.b, e.stream, c),
-        "set" => format!("#{} memset dst {:#x} value {:#x} bytes {} stream {:#x}{}", e.seq, e.a, e.b & 0xff, e.n, e.stream, c),
-        k => format!("#{} {} dst {:#x} src {:#x} bytes {} stream {:#x}{}", e.seq, k, e.a, e.b, e.n, e.stream, c),
+        "batch-async" => format!(
+            "#{} batch-async copies {} dsts {:#x} srcs {:#x} stream {:#x}{}",
+            e.seq, e.n, e.a, e.b, e.stream, c
+        ),
+        "set" => format!(
+            "#{} memset dst {:#x} value {:#x} bytes {} stream {:#x}{}",
+            e.seq, e.a, e.b & 0xff, e.n, e.stream, c
+        ),
+        k => format!(
+            "#{} {} dst {:#x} src {:#x} bytes {} stream {:#x}{}",
+            e.seq, k, e.a, e.b, e.n, e.stream, c
+        ),
     }
 }
 
@@ -159,13 +175,27 @@ pub(super) fn failed(op: &str, code: c_int, stream: Option<usize>) {
         return;
     }
     if CALLBACKS.load(Ordering::Relaxed) || DONE.iter().any(|d| d.load(Ordering::Relaxed) != 0) {
-        for (index, st) in s.streams.clone().into_iter().enumerate() {
-            let done = DONE[index].load(Ordering::Relaxed);
-            let next = (done + 1..s.next).find_map(|q| s.ring[(q as usize) % RING].filter(|e| e.seq == q && e.stream == st));
-            eprintln!("CUDA-TRACE stream {st:#x}: last completed operation #{done}, the next one queued on it (the fault is at or after it): {}",
-                next.map_or_else(|| "none".to_string(), |e| describe(&s, &e)));
-        }
+        report_streams(&s);
     }
+    report_queued(&s, stream);
+}
+
+/// Per stream seen by the completion callbacks: the last completed operation and the one queued behind it.
+fn report_streams(s: &State) {
+    for (index, st) in s.streams.iter().copied().enumerate() {
+        let done = DONE[index].load(Ordering::Relaxed);
+        let on_stream = |q: u64| s.ring[(q as usize) % RING].filter(|e| e.seq == q && e.stream == st);
+        let next = (done + 1..s.next).find_map(on_stream);
+        eprintln!(
+            "CUDA-TRACE stream {st:#x}: last completed operation #{done}, \
+             the next one queued on it (the fault is at or after it): {}",
+            next.map_or_else(|| "none".to_string(), |e| describe(s, &e))
+        );
+    }
+}
+
+/// The operations queued since the last successful synchronization of `stream`: the count, the head and the tail.
+fn report_queued(s: &State, stream: Option<usize>) {
     let newest = s.next.saturating_sub(1);
     let from = match stream {
         Some(st) => s.stream_ok.get(&st).copied().unwrap_or(0).max(s.ctx_ok),
@@ -175,18 +205,25 @@ pub(super) fn failed(op: &str, code: c_int, stream: Option<usize>) {
     let begin = (from + 1).max(oldest);
     let pending = newest.saturating_sub(from);
     eprintln!(
-        "CUDA-TRACE launches so far {} (graph launches {}), operations queued since the last successful synchronization of this stream: {}{}",
+        "CUDA-TRACE launches so far {} (graph launches {}), \
+         operations queued since the last successful synchronization of this stream: {}{}",
         LAUNCHES.load(Ordering::Relaxed),
         GRAPH_LAUNCHES.load(Ordering::Relaxed),
         pending,
         if begin > from + 1 { " (older ones fell out of the ring)" } else { "" }
     );
-    let list: Vec<Entry> = (begin..=newest).filter_map(|q| s.ring[(q as usize) % RING].filter(|e| e.seq == q)).collect();
+    print_ring(s, begin, newest);
+}
+
+/// The ring entries `begin..=newest`: the first 40, a gap line, the last 40.
+fn print_ring(s: &State, begin: u64, newest: u64) {
+    let at = |q: u64| s.ring[(q as usize) % RING].filter(|e| e.seq == q);
+    let list: Vec<Entry> = (begin..=newest).filter_map(at).collect();
     let head = 40usize;
     let tail = 40usize;
     for (i, e) in list.iter().enumerate() {
         if i < head || i + tail >= list.len() {
-            eprintln!("CUDA-TRACE   {}", describe(&s, e));
+            eprintln!("CUDA-TRACE   {}", describe(s, e));
         } else if i == head {
             eprintln!("CUDA-TRACE   ... {} more ...", list.len() - head - tail);
         }
@@ -208,7 +245,8 @@ pub(super) fn nothing(_: Option<usize>) {}
 
 pub(super) unsafe extern "C" fn w_graph_launch(a0: usize, a1: usize) -> c_int {
     // SAFETY: slot 16 holds cuGraphLaunch.
-    let real: unsafe extern "C" fn(usize, usize) -> c_int = unsafe { std::mem::transmute(REAL[16].load(Ordering::Relaxed)) };
+    let real: unsafe extern "C" fn(usize, usize) -> c_int =
+        unsafe { std::mem::transmute(REAL[16].load(Ordering::Relaxed)) };
     GRAPH_LAUNCHES.fetch_add(1, Ordering::Relaxed);
     push(Entry { a: a0, stream: a1, ..blank("graph") });
     let code = unsafe { real(a0, a1) };

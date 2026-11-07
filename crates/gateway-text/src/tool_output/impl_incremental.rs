@@ -47,14 +47,15 @@ impl<'a> Incremental<'a> {
         self.bare = bare;
     }
 
-    /// A wrapped call that is whole in the buffer: its calls, how much of the buffer they used, what was accepted beyond the form.
+    /// A wrapped call that is whole in the buffer: its calls, how much of the buffer they used, what was accepted
+    /// beyond the form.
     pub(super) fn complete_wrapped(&mut self) -> Option<(Vec<Segment>, usize, Notes)> {
         let mut search = self.tried;
         while let Some(relative) = self.buffer[search..].find("</tool_call>") {
             let end = search + relative + "</tool_call>".len();
             let mut found = Notes::default();
-            // A `</function>` left out is not accepted while streaming: the `</tool_call>` found may be text inside a value, and
-            // only the end of the generation can tell (see `finish_after`).
+            // A `</function>` left out is not accepted while streaming: the `</tool_call>` found may be text inside a
+            // value, and only the end of the generation can tell (see `finish_after`).
             if let Ok((calls, used)) = read_wrapped(
                 &self.buffer[..end],
                 self.tools,
@@ -70,7 +71,8 @@ impl<'a> Incremental<'a> {
         None
     }
 
-    /// The same for a call with no `<tool_call>`: it ends at its `</function>`, and a `</tool_call>` after it is dropped.
+    /// The same for a call with no `<tool_call>`: it ends at its `</function>`, and a `</tool_call>` after it is
+    /// dropped.
     pub(super) fn complete_bare(&mut self) -> Option<(Vec<Segment>, usize, Notes)> {
         let mut search = self.tried;
         while let Some(relative) = self.buffer[search..].find("</function>") {

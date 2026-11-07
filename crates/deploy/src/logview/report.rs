@@ -12,7 +12,9 @@ pub(super) fn host_facts() -> Value {
         "ram_total_mib": facts.memory.total >> 20,
         "ram_available_mib": facts.memory.available >> 20,
         "swap_total_mib": facts.memory.swap_total >> 20,
-        "gpus": facts.gpus.iter().map(|g| json!({"name": g.name, "driver": g.driver, "vram_total_mib": g.vram_total_mib, "sm": g.sm})).collect::<Vec<_>>(),
+        "gpus": facts.gpus.iter().map(|g| {
+            json!({"name": g.name, "driver": g.driver, "vram_total_mib": g.vram_total_mib, "sm": g.sm})
+        }).collect::<Vec<_>>(),
     })
 }
 

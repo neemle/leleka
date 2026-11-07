@@ -39,10 +39,17 @@ pub(super) fn lifecycle_precondition(headers: &HeaderMap) -> Option<Response> {
         .and_then(|s| s.parse::<u32>().ok())
         .filter(|n| *n > 0);
     if values.next().is_some() || pid.is_none() {
-        return Some((StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":{"code":"invalid_expected_pid","message":"expected PID must be one positive integer"}}))).into_response());
+        let body = serde_json::json!({"error": {
+            "code": "invalid_expected_pid", "message": "expected PID must be one positive integer",
+        }});
+        return Some((StatusCode::BAD_REQUEST, Json(body)).into_response());
     }
     if pid != Some(std::process::id()) {
-        return Some((StatusCode::CONFLICT, Json(serde_json::json!({"error":{"code":"process_identity_changed","message":"native process no longer matches expected PID; admission unchanged"}}))).into_response());
+        let body = serde_json::json!({"error": {
+            "code": "process_identity_changed",
+            "message": "native process no longer matches expected PID; admission unchanged",
+        }});
+        return Some((StatusCode::CONFLICT, Json(body)).into_response());
     }
     None
 }
@@ -63,8 +70,9 @@ pub(super) async fn resume(State(state): State<AppState>, headers: HeaderMap) ->
     lifecycle_status(State(state)).await.into_response()
 }
 
-/// `GET /metrics`: the native JSON document, or its Prometheus text exposition (`?format=prometheus`, or an `Accept` that asks
-/// for `text/plain` / OpenMetrics, as a Prometheus scraper sends). `?requests=all` lists every kept generation, not the last 12.
+/// `GET /metrics`: the native JSON document, or its Prometheus text exposition (`?format=prometheus`, or an `Accept`
+/// that asks for `text/plain` / OpenMetrics, as a Prometheus scraper sends). `?requests=all` lists every kept
+/// generation, not the last 12.
 pub(super) async fn metrics(
     State(state): State<AppState>,
     RawQuery(query): RawQuery,

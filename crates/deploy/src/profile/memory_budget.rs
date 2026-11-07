@@ -43,7 +43,8 @@ impl MemoryBudget {
         if let Some(block) = self.prefix_cache_block
             && (block % 256 != 0 || block > 8192)
         {
-            return Err("memory.prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)".into());
+            return Err("memory.prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill \
+                chunk)".into());
         }
         Ok(())
     }
@@ -65,9 +66,9 @@ impl MemoryBudget {
         args
     }
 
-    /// The explicit MiB cap of the prefix cache: `Some(n)` for a number above zero, `None` for `auto`, off or unset. An `auto` cache
-    /// is sized from the memory that is free when the stack opens (75 % of it, ceiling 96 GiB), so it grows whenever RAM is freed
-    /// elsewhere; a number never does (`leleka_memory::plan::explicit_prefix_budget`).
+    /// The explicit MiB cap of the prefix cache: `Some(n)` for a number above zero, `None` for `auto`, off or unset. An
+    /// `auto` cache is sized from the memory that is free when the stack opens (75 % of it, ceiling 96 GiB), so it
+    /// grows whenever RAM is freed elsewhere; a number never does (`leleka_memory::plan::explicit_prefix_budget`).
     pub fn prefix_cache_cap_mib(&self) -> Option<u64> {
         self.prefix_cache_mib
             .as_deref()?

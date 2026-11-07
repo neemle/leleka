@@ -24,8 +24,8 @@ pub(super) fn enable_prefix_cache(profile: &mut Profile) {
     }
 }
 
-/// Apply runtime `settings` to a profile the way the engine's `Tuning::apply` does (same members, same ranges); returns the
-/// names that changed value. The profile is left untouched on error.
+/// Apply runtime `settings` to a profile the way the engine's `Tuning::apply` does (same members, same ranges); returns
+/// the names that changed value. The profile is left untouched on error.
 pub fn apply_settings(
     profile: &mut Profile,
     settings: &Map<String, Value>,
@@ -230,8 +230,9 @@ pub fn effective(config: &RunConfig) -> Value {
     Value::Object(out)
 }
 
-/// What the host would offer once the engine is stopped: its VRAM and RAM are free again. Used before the engine is stopped,
-/// so that only what is impossible even then is refused without disturbing the service; the exact check follows the stop.
+/// What the host would offer once the engine is stopped: its VRAM and RAM are free again. Used before the engine is
+/// stopped, so that only what is impossible even then is refused without disturbing the service; the exact check
+/// follows the stop.
 pub fn optimistic(facts: &Facts) -> Facts {
     let mut facts = facts.clone();
     for gpu in &mut facts.gpus {

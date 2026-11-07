@@ -52,8 +52,23 @@ pub async fn inventory() -> Hardware {
     let mut system = sysinfo::System::new();
     system.refresh_memory();
     system.refresh_cpu_all();
+    let mut h = read_host_figures(&system);
+    if cfg!(target_os = "macos") {
+        add_apple_accelerators(&mut h).await;
+    } else {
+        add_nvidia_accelerators(&mut h).await;
+        h.warnings.push(
+            "Non-NVIDIA GPU inventory is not implemented; an empty list does not mean no GPU."
+                .into(),
+        );
+    }
+    h
+}
+
+/// The host figures that need no external probe; the accelerator list starts empty.
+fn read_host_figures(system: &sysinfo::System) -> Hardware {
     let total = system.total_memory();
-    let mut h = Hardware {
+    Hardware {
         schema_version: 1,
         sampled_at_unix_ms: SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -76,46 +91,44 @@ pub async fn inventory() -> Hardware {
         warnings: vec![
             "NPU and inference provider availability are not probed in this version.".into(),
         ],
-    };
-    if cfg!(target_os = "macos") {
-        match probe(
-            "/usr/sbin/system_profiler",
-            &["SPDisplaysDataType", "-json"],
-            Duration::from_secs(5),
-        )
-        .await
-        {
-            Ok(data) => match parse_macos(&data, cfg!(target_arch = "aarch64")) {
-                Ok(gpus) => h.accelerators = gpus,
-                Err(e) => h.warnings.push(e),
-            },
-            Err(e) => h.warnings.push(format!("Apple display inventory: {e}")),
-        }
-    } else {
-        match probe(
-            "nvidia-smi",
-            &[
-                "--query-gpu=name,memory.total,memory.free,driver_version",
-                "--format=csv,noheader,nounits",
-            ],
-            Duration::from_secs(3),
-        )
-        .await
-        {
-            Ok(data) => match parse_nvidia(&data) {
-                Ok(gpus) => h.accelerators = gpus,
-                Err(e) => h.warnings.push(e),
-            },
-            Err(e) => h
-                .warnings
-                .push(format!("NVIDIA inventory unavailable: {e}")),
-        }
-        h.warnings.push(
-            "Non-NVIDIA GPU inventory is not implemented; an empty list does not mean no GPU."
-                .into(),
-        );
     }
-    h
+}
+
+async fn add_apple_accelerators(h: &mut Hardware) {
+    match probe(
+        "/usr/sbin/system_profiler",
+        &["SPDisplaysDataType", "-json"],
+        Duration::from_secs(5),
+    )
+    .await
+    {
+        Ok(data) => match parse_macos(&data, cfg!(target_arch = "aarch64")) {
+            Ok(gpus) => h.accelerators = gpus,
+            Err(e) => h.warnings.push(e),
+        },
+        Err(e) => h.warnings.push(format!("Apple display inventory: {e}")),
+    }
+}
+
+async fn add_nvidia_accelerators(h: &mut Hardware) {
+    match probe(
+        "nvidia-smi",
+        &[
+            "--query-gpu=name,memory.total,memory.free,driver_version",
+            "--format=csv,noheader,nounits",
+        ],
+        Duration::from_secs(3),
+    )
+    .await
+    {
+        Ok(data) => match parse_nvidia(&data) {
+            Ok(gpus) => h.accelerators = gpus,
+            Err(e) => h.warnings.push(e),
+        },
+        Err(e) => h
+            .warnings
+            .push(format!("NVIDIA inventory unavailable: {e}")),
+    }
 }
 
 fn cpu_features() -> Vec<String> {

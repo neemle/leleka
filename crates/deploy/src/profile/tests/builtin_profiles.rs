@@ -131,7 +131,8 @@ fn check_ple_reader_family_only(ggufp: &Profile) {
 
 #[test]
 fn only_the_server_profile_turns_the_prompt_routing_seed_off() {
-    // placement-class setting (docs/experiments/decode-tail-5090.md): off for the 5090 profile, the engine default and the laptop profile are unchanged
+    // placement-class setting (docs/experiments/decode-tail-5090.md): off for the 5090 profile, the engine default and
+    // the laptop profile are unchanged
     let server = Profile::builtin("rtx5090-32g").unwrap();
     assert_eq!(
         server
@@ -146,7 +147,8 @@ fn only_the_server_profile_turns_the_prompt_routing_seed_off() {
 
 #[test]
 fn only_the_server_profile_enables_the_mtp_draft_attention_switch() {
-    // bitwise draft-attention kernels of the compute capability 12 card (docs/experiments/draft-round-5090.md); the laptop (sm_86) has no companion for them
+    // bitwise draft-attention kernels of the compute capability 12 card (docs/experiments/draft-round-5090.md); the
+    // laptop (sm_86) has no companion for them
     let server = Profile::builtin("rtx5090-32g").unwrap();
     assert_eq!(
         server

@@ -81,7 +81,7 @@ async fn get_json(stack: &Stack, path: &str) -> Value {
     .unwrap()
 }
 
-async fn assert_shed_and_normal_serve(stack: &Stack) {
+async fn assert_shedding_still_serves(stack: &Stack) {
     stack.set_level("shed").await;
     stack.engine.push(Script::stop_with(&["ok"], usage()));
     assert_eq!(
@@ -89,6 +89,9 @@ async fn assert_shed_and_normal_serve(stack: &Stack) {
         200,
         "shedding still serves"
     );
+}
+
+async fn assert_normal_level_serves(stack: &Stack) {
     stack.set_level("normal").await;
     stack.engine.push(Script::stop_with(&["ok"], usage()));
     assert_eq!(stack.post(&request(false)).await.status(), 200);
@@ -111,7 +114,8 @@ async fn a_reject_report_closes_the_gate_with_503_and_retry_after_and_shed_still
         "a refused request never reaches the engine"
     );
 
-    assert_shed_and_normal_serve(&stack).await;
+    assert_shedding_still_serves(&stack).await;
+    assert_normal_level_serves(&stack).await;
 
     let status = get_json(&stack, "/v1/status").await;
     assert_eq!(status["memory"]["gate"]["level"], "normal");

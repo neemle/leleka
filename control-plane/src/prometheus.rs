@@ -1,7 +1,7 @@
-//! `GET /metrics?format=prometheus` (or an `Accept` that asks for `text/plain` / OpenMetrics): the same document as the JSON
-//! `/metrics`, as Prometheus text exposition. A figure the document leaves `null` or does not have is not exposed (Prometheus
-//! has no null; a missing series is the honest answer for "not measured"). Counters carry the `_total` suffix and
-//! count since the control plane started; everything else is a gauge sampled when the endpoint is read.
+//! `GET /metrics?format=prometheus` (or an `Accept` that asks for `text/plain` / OpenMetrics): the same document as the
+//! JSON `/metrics`, as Prometheus text exposition. A figure the document leaves `null` or does not have is not exposed
+//! (Prometheus has no null; a missing series is the honest answer for "not measured"). Counters carry the `_total`
+//! suffix and count since the control plane started; everything else is a gauge sampled when the endpoint is read.
 //!
 //! The table below is the contract: metric name, type, help, where it comes from in the JSON document, and a scale.
 

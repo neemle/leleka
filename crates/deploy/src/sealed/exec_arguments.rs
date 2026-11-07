@@ -1,9 +1,10 @@
-//! The portable parts of `leleka seal-exec`: the sparse serve extents, the argument parser and the descriptor substitution.
+//! The portable parts of `leleka seal-exec`: the sparse serve extents, the argument parser and the descriptor
+//! substitution.
 
 use super::*;
 
-/// The page-aligned ranges of the archive file at `kar` that the serve path reads, from its header and directory (about a megabyte of
-/// reads, none of the payload). Refuses a file that is not a valid KAR archive of `expect_bytes`.
+/// The page-aligned ranges of the archive file at `kar` that the serve path reads, from its header and directory (about
+/// a megabyte of reads, none of the payload). Refuses a file that is not a valid KAR archive of `expect_bytes`.
 pub fn archive_serve_extents(
     kar: &std::path::Path,
     expect_bytes: u64,

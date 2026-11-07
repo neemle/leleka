@@ -3,8 +3,8 @@
 use super::flag_parsing::{next_value, split_inline};
 use super::*;
 
-/// The settings flags of a `reconfigure` command line: returns the other arguments (they locate the service) and the JSON
-/// document the engine validates. Numbers stay numbers; the two cache members stay text.
+/// The settings flags of a `reconfigure` command line: returns the other arguments (they locate the service) and the
+/// JSON document the engine validates. Numbers stay numbers; the two cache members stay text.
 pub fn split_reconfigure(args: &[String]) -> Result<(Vec<String>, ReconfigureArgs), String> {
     let mut parse = ReconfigureParse {
         rest: Vec::new(),
@@ -94,7 +94,8 @@ impl ReconfigureParse {
     }
 }
 
-/// Take the flags of `table` out of `args`; the other arguments (they locate the service) are returned for `up_options`.
+/// Take the flags of `table` out of `args`; the other arguments (they locate the service) are returned for
+/// `up_options`.
 pub(super) fn split_flags(
     args: &[String],
     table: &[(&str, bool)],

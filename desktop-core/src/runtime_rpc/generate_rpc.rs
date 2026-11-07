@@ -42,6 +42,31 @@ fn backend_request(
     }
 }
 
+/// Whether the request may take the generation slot; returns the model it would run on.
+fn admit_generation(
+    state: &State,
+    command: &proto::GenerateRequest,
+) -> Result<api::LoadedModel, Status> {
+    fence(state, &command.expected_epoch)?;
+    if state.requests.contains(&command.request_id) {
+        // An old ID may have accepted/visible effects. Its rejection
+        // cannot authorize a retry of that identity on another member,
+        // including when this member's registry or slot is full.
+        return Err(Status::already_exists("generation_not_replayed"));
+    }
+    if generation_full(state) {
+        return Err(refusal(
+            tonic::Code::ResourceExhausted,
+            "generation_capacity",
+        ));
+    }
+    let loaded = loaded_with_handle(state, &command.handle)?;
+    if !state.capabilities.supports(&loaded.descriptor) {
+        return Err(refusal(tonic::Code::FailedPrecondition, "model_not_ready"));
+    }
+    Ok(loaded)
+}
+
 impl RuntimeServer {
     pub(super) async fn handle_generate(
         &self,
@@ -75,23 +100,7 @@ impl RuntimeServer {
         command: &proto::GenerateRequest,
     ) -> Result<api::LoadedModel, Status> {
         let mut state = lock(&self.inner.state)?;
-        fence(&state, &command.expected_epoch)?;
-        if state.requests.contains(&command.request_id) {
-            // An old ID may have accepted/visible effects. Its rejection
-            // cannot authorize a retry of that identity on another member,
-            // including when this member's registry or slot is full.
-            return Err(Status::already_exists("generation_not_replayed"));
-        }
-        if generation_full(&state) {
-            return Err(refusal(
-                tonic::Code::ResourceExhausted,
-                "generation_capacity",
-            ));
-        }
-        let loaded = loaded_with_handle(&state, &command.handle)?;
-        if !state.capabilities.supports(&loaded.descriptor) {
-            return Err(refusal(tonic::Code::FailedPrecondition, "model_not_ready"));
-        }
+        let loaded = admit_generation(&state, command)?;
         state.requests.insert(&command.request_id);
         state.active = Some(command.request_id.clone());
         publish(&self.inner, &mut state);
@@ -120,23 +129,18 @@ impl RuntimeServer {
                     Ok(Err(status)) => status,
                     _ => Status::internal("generation_acceptance_uncertain"),
                 };
-                self.settle_rejection(&status, &id, guard)?;
+                if proves_nonacceptance(&status) {
+                    self.release_reservation(&id, guard)?;
+                } else {
+                    close_admission(&self.inner);
+                }
                 Err(status)
             }
         }
     }
 
-    /// A proven nonacceptance releases the reservation; anything else closes admission.
-    fn settle_rejection(
-        &self,
-        status: &Status,
-        id: &str,
-        guard: &mut AcceptanceGuard,
-    ) -> Result<(), Status> {
-        if !proves_nonacceptance(status) {
-            close_admission(&self.inner);
-            return Ok(());
-        }
+    /// Releases the reservation of a request proved not to have been accepted.
+    fn release_reservation(&self, id: &str, guard: &mut AcceptanceGuard) -> Result<(), Status> {
         guard.armed = false;
         // This reservation is proved to have produced no accepted
         // effects. Release only it, so the daemon's bounded retry

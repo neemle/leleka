@@ -17,8 +17,9 @@ pub struct TracedJson(pub Json<Value>);
 /// pictures, the embeddings file `GENI` takes.
 pub(super) struct Prepared {
     pub(super) token_ids: Vec<u32>,
-    /// What `token_ids` is the encoding of (absent once pictures were expanded into the ids). Control-token text inside the
-    /// messages is still marked (`LiteralMarks`); a consumer that tokenizes it again must use `Tokenizer::encode_marked`.
+    /// What `token_ids` is the encoding of (absent once pictures were expanded into the ids). Control-token text inside
+    /// the messages is still marked (`LiteralMarks`); a consumer that tokenizes it again must use
+    /// `Tokenizer::encode_marked`.
     pub(super) prompt_text: Option<Arc<str>>,
     pub(super) embeddings: Option<String>,
     pub(super) keep: crate::vision::Keep,

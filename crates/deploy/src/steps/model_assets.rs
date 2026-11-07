@@ -91,7 +91,8 @@ fn check_archive_built(ctx: &Context) -> Result<(), String> {
         .len();
     if size != ARCHIVE_BYTES {
         return Err(format!(
-            "{} has {size} bytes but the engine only admits the pinned {ARCHIVE_BYTES}-byte level-2 archive; the engine would refuse it (do not use another --levels or an overlay here)",
+            "{} has {size} bytes but the engine only admits the pinned {ARCHIVE_BYTES}-byte level-2 archive; the \
+            engine would refuse it (do not use another --levels or an overlay here)",
             ctx.paths.kar().display()
         ));
     }

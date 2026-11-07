@@ -226,7 +226,8 @@ impl GpuPrefill {
             Ok(())
         } else {
             Err(ModelError::Unsupported(
-                "the GPU prefill is written for head dimension 64, 8 query heads per KV head and 32 experts with 4 used".into(),
+                "the GPU prefill is written for head dimension 64, 8 query heads per KV head and 32 experts with 4 \
+                    used".into(),
             ))
         }
     }
@@ -278,7 +279,8 @@ impl PrefillAccelerator for GpuPrefill {
         if !admitted {
             self.refused += 1;
             eprintln!(
-                "leleka-gptoss-igpu: GPU prefill of {tokens} tokens needs about {} MiB and {} MiB are available; using the CPU for this prompt",
+                "leleka-gptoss-igpu: GPU prefill of {tokens} tokens needs about {} MiB and {} MiB are available; using \
+                    the CPU for this prompt",
                 needed >> 20,
                 available >> 20
             );

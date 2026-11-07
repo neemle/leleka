@@ -3,7 +3,8 @@
 //! the page cache and the machine state are shared. Warm only: each path is run once untimed first. Prints
 //! every run, the distribution per path and the paired speed-up with a 95% confidence interval.
 //!
-//! Run: `cargo run --release -p leleka-gptoss-igpu --example ab_prefill -- <model.gguf> <tokens[,tokens...]> <pairs> [batch]`
+//! Run: `cargo run --release -p leleka-gptoss-igpu --example ab_prefill -- <model.gguf> <tokens[,tokens...]> <pairs>
+//! [batch]`
 //! Set `LELEKA_MODEL_SHA256` to record the model digest in the report.
 
 use leleka_cpu_kernels::Dispatch;

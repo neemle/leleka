@@ -70,6 +70,12 @@ fn provisions_the_pinned_table_from_upstream() {
     assert_eq!(file_state(&dest, PINNED_SHA256), FileState::Valid);
     assert_eq!(std::fs::metadata(&dest).unwrap().len(), PINNED_BYTES);
     assert!(!dest.with_extension("bin.part").exists());
+    check_a_source_answering_something_else_fails_closed(&dir, tool, &log);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_a_source_answering_something_else_fails_closed(dir: &Path, tool: &str, log: &Path) {
+    use crate::expert_profile::{PINNED_SHA256, Request, provision};
     // A source that answers with something else fails closed: an https URL that is not the table.
     let other = dir.join("other.bin");
     let bad = Request {
@@ -81,13 +87,11 @@ fn provisions_the_pinned_table_from_upstream() {
             "https://raw.githubusercontent.com/Niko1221/Strata/41cf05a06a25dd29103b7b27a2279a3f60c21876/LICENSE",
         ],
     };
-    let error =
-        provision(&bad, &mut |url, part| download_small(tool, url, part, &log)).unwrap_err();
+    let error = provision(&bad, &mut |url, part| download_small(tool, url, part, log)).unwrap_err();
     assert!(
         error.contains("is not the expected") && !other.exists(),
         "{error}"
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

@@ -40,41 +40,57 @@ fn activations_get_float_scales() {
     assert_eq!(quants.len(), 8);
 }
 
-/// The straightforward definitions, to check the threaded repackers against on inputs large enough to be
-/// split (ragged sizes included).
-#[test]
-fn threaded_repacking_equals_the_plain_definition() {
-    let mut seed = 0x1234_5678_9ABC_DEF1u64;
-    let mut next = move || {
+fn xorshift_bytes(seed: u64) -> impl FnMut() -> u8 {
+    let mut seed = seed;
+    move || {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
         seed as u8
-    };
+    }
+}
+
+/// The straightforward Q8_0 definition: the quants as words, the half scales packed in pairs.
+fn plain_q8_0(q8: &[u8]) -> (Vec<u32>, Vec<u32>) {
+    let mut want_q = Vec::new();
+    let mut halves = Vec::new();
+    for b in q8.as_chunks::<Q8_0_BYTES>().0 {
+        halves.push(u16::from_le_bytes([b[0], b[1]]));
+        want_q.extend(le_words(&b[2..]));
+    }
+    let want_s: Vec<u32> = halves
+        .chunks(2)
+        .map(|p| u32::from(p[0]) | (u32::from(*p.get(1).unwrap_or(&0)) << 16))
+        .collect();
+    (want_q, want_s)
+}
+
+/// The straightforward MXFP4 definition: the nibbles as words, the exponents packed as words.
+fn plain_mxfp4(mx: &[u8]) -> (Vec<u32>, Vec<u32>) {
+    let mut want_n = Vec::new();
+    let mut want_e = Vec::new();
+    for b in mx.as_chunks::<MXFP4_BYTES>().0 {
+        want_e.push(b[0]);
+        want_n.extend(le_words(&b[1..]));
+    }
+    (want_n, le_words(&want_e))
+}
+
+/// The straightforward definitions, to check the threaded repackers against on inputs large enough to be
+/// split (ragged sizes included).
+#[test]
+fn threaded_repacking_equals_the_plain_definition() {
+    let mut next = xorshift_bytes(0x1234_5678_9ABC_DEF1u64);
     for n in [20_000usize, 40_001, 65_536 + 3] {
         let q8: Vec<u8> = (0..n * Q8_0_BYTES).map(|_| next()).collect();
         let (quants, scales) = repack_q8_0(&q8);
-        let mut want_q = Vec::new();
-        let mut halves = Vec::new();
-        for b in q8.as_chunks::<Q8_0_BYTES>().0 {
-            halves.push(u16::from_le_bytes([b[0], b[1]]));
-            want_q.extend(le_words(&b[2..]));
-        }
-        let want_s: Vec<u32> = halves
-            .chunks(2)
-            .map(|p| u32::from(p[0]) | (u32::from(*p.get(1).unwrap_or(&0)) << 16))
-            .collect();
+        let (want_q, want_s) = plain_q8_0(&q8);
         assert!(quants == want_q && scales == want_s, "q8_0, {n} blocks");
 
         let mx: Vec<u8> = (0..n * MXFP4_BYTES).map(|_| next()).collect();
         let (nibbles, exponents) = repack_mxfp4(&mx);
-        let mut want_n = Vec::new();
-        let mut want_e = Vec::new();
-        for b in mx.as_chunks::<MXFP4_BYTES>().0 {
-            want_e.push(b[0]);
-            want_n.extend(le_words(&b[1..]));
-        }
-        assert!(nibbles == want_n && exponents == le_words(&want_e), "mxfp4, {n} blocks");
+        let (want_n, want_e) = plain_mxfp4(&mx);
+        assert!(nibbles == want_n && exponents == want_e, "mxfp4, {n} blocks");
     }
 }
 

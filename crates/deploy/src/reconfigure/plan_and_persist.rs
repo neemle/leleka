@@ -4,10 +4,10 @@ use super::*;
 
 /// The new configuration for `request`, or why the host cannot take it.
 ///
-/// `archive_resident`: the supervisor holds the sealed archive memfd. Its pages already count against the host's available RAM,
-/// so the planner is told they are there (it would otherwise charge the archive twice and decide the host is too small), and
-/// a plan that would switch to the file-backed form is refused: the held memfd would be wasted and the new form was never
-/// verified for this installation (`leleka up` decides that).
+/// `archive_resident`: the supervisor holds the sealed archive memfd. Its pages already count against the host's
+/// available RAM, so the planner is told they are there (it would otherwise charge the archive twice and decide the
+/// host is too small), and a plan that would switch to the file-backed form is refused: the held memfd would be wasted
+/// and the new form was never verified for this installation (`leleka up` decides that).
 pub fn plan(
     config: &RunConfig,
     request: &Request,
@@ -82,7 +82,8 @@ fn requested_base(
         Some(base) => base.clone(),
         None if config.preset == Preset::Workstation && preset != Preset::Workstation => {
             return Err(format!(
-                "this installation did not record its profile before the {} preset changed it, so {} cannot be restored here: run `leleka up --preset {}`",
+                "this installation did not record its profile before the {} preset changed it, so {} cannot be \
+                restored here: run `leleka up --preset {}`",
                 config.preset.as_str(),
                 preset.as_str(),
                 preset.as_str()
@@ -118,14 +119,16 @@ fn check_resources(
         && resources.gpu_budget_bytes < requested * GIB
     {
         return Err(format!(
-            "the {} preset leaves {:.1} GiB of VRAM to the engine and --gpu-budget-gib {requested} asks for more: lower the budget or use --preset dedicated",
+            "the {} preset leaves {:.1} GiB of VRAM to the engine and --gpu-budget-gib {requested} asks for more: \
+            lower the budget or use --preset dedicated",
             preset.as_str(),
             resources.gpu_budget_bytes as f64 / GIB as f64
         ));
     }
     if resources.mapped_resident_gib.is_some() && archive_resident {
         return Err(format!(
-            "this host cannot keep the sealed archive and the {} preset's free memory at once, which would need the file-backed form; run `leleka up --preset {}` to change the form",
+            "this host cannot keep the sealed archive and the {} preset's free memory at once, which would need the \
+            file-backed form; run `leleka up --preset {}` to change the form",
             preset.as_str(),
             preset.as_str()
         ));
@@ -152,8 +155,8 @@ fn check_gpu_fits(profile: &Profile, gpu: &Gpu) -> Result<(), String> {
     Ok(())
 }
 
-/// `--persist` without a restart: the live engine already runs with `settings`; fold them into the configuration. Returns
-/// the names that changed.
+/// `--persist` without a restart: the live engine already runs with `settings`; fold them into the configuration.
+/// Returns the names that changed.
 pub fn record_settings(
     config: &mut RunConfig,
     settings: &Map<String, Value>,

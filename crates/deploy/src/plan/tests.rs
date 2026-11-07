@@ -34,16 +34,32 @@ fn options(extra: &[&str]) -> UpOptions {
     }
 }
 
-fn context(opts: UpOptions, mode: Mode, gpu_name: &str, sm: u32) -> Context {
-    let paths = opts.dirs.paths();
-    let gpu = Gpu {
+fn test_gpu(gpu_name: &str, sm: u32) -> Gpu {
+    Gpu {
         index: 0,
         name: gpu_name.into(),
         driver: "595.99.02".into(),
         vram_total_mib: if sm == 120 { 32607 } else { 16384 },
         vram_free_mib: if sm == 120 { 32000 } else { 15500 },
         sm: Some(sm),
-    };
+    }
+}
+
+fn run_config_of(profile: &Result<Profile, String>, opts: &UpOptions) -> Option<RunConfig> {
+    profile.as_ref().ok().map(|p| {
+        RunConfig::new(
+            &opts.dirs,
+            opts.ports.clone(),
+            0,
+            p.clone(),
+            BTreeMap::new(),
+        )
+    })
+}
+
+fn context(opts: UpOptions, mode: Mode, gpu_name: &str, sm: u32) -> Context {
+    let paths = opts.dirs.paths();
+    let gpu = test_gpu(gpu_name, sm);
     let facts = finished_host(gpu.clone());
     let profile = resolve(opts.profile.as_deref(), Some(&gpu));
     let expert_profile = expert_state(&profile, &opts);
@@ -53,15 +69,7 @@ fn context(opts: UpOptions, mode: Mode, gpu_name: &str, sm: u32) -> Context {
         expert_profile,
         ..Needs::default()
     };
-    let config = profile.as_ref().ok().map(|p| {
-        RunConfig::new(
-            &opts.dirs,
-            opts.ports.clone(),
-            0,
-            p.clone(),
-            BTreeMap::new(),
-        )
-    });
+    let config = run_config_of(&profile, &opts);
     let report = profile.as_ref().ok().map(|p| evaluate(&facts, p, &needs));
     Context {
         service_user: "leleka".into(),

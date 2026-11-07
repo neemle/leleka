@@ -2,10 +2,11 @@
 //!
 //! The children (engine, gateway, API) write straight into `STATE/logs/NAME.log`, opened by the supervisor in append
 //! mode and handed over as their standard output and error. Nothing in the children rotates them, so over weeks a
-//! chatty engine would fill the disk. The supervisor therefore checks the directory every few seconds and *copy-truncates*
-//! a file that passed its limit: the last `limit` bytes go to `NAME.log.1` (older generations shift to `.2`, `.3`, ...,
-//! the oldest is deleted) and the live file is truncated in place. A writer with `O_APPEND` continues at the new end of
-//! file, so no child has to be told; the only loss is the few lines written between the copy and the truncate.
+//! chatty engine would fill the disk. The supervisor therefore checks the directory every few seconds and
+//! *copy-truncates* a file that passed its limit: the last `limit` bytes go to `NAME.log.1` (older generations shift to
+//! `.2`, `.3`, ..., the oldest is deleted) and the live file is truncated in place. A writer with `O_APPEND` continues
+//! at the new end of file, so no child has to be told; the only loss is the few lines written between the copy and the
+//! truncate.
 //!
 //! The write volume is small by construction (one copy of at most `limit` bytes per rotation, and the engine is quiet
 //! unless a trace switch is on), which matters on a root NVMe that stalls under long writes. The total on disk is
@@ -210,13 +211,18 @@ mod tests {
             }
         }
         assert!(total > 50_000);
+        check_generations_hold_whole_lines_in_order(&p, policy);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    fn check_generations_hold_whole_lines_in_order(p: &Path, policy: Policy) {
         // Generations exist, are bounded, hold whole lines, and the newest generation ends before the live file starts.
-        let first = std::fs::read_to_string(generation(&p, 1)).unwrap();
+        let first = std::fs::read_to_string(generation(p, 1)).unwrap();
         assert!(first.len() as u64 <= policy.limit);
         assert!(first.lines().all(|l| l.starts_with("line ")), "{first:?}");
-        assert!(generation(&p, 2).exists());
-        assert!(!generation(&p, 3).exists());
-        let live = std::fs::read_to_string(&p).unwrap();
+        assert!(generation(p, 2).exists());
+        assert!(!generation(p, 3).exists());
+        let live = std::fs::read_to_string(p).unwrap();
         let last_of_first: u32 = first.lines().last().unwrap()[5..10].parse().unwrap();
         if let Some(first_live) = live.lines().next() {
             let n: u32 = first_live[5..10].parse().unwrap();
@@ -224,7 +230,6 @@ mod tests {
         }
         // The very last line is in the live file or the newest generation.
         assert!(live.contains("line 01999") || first.contains("line 01999"));
-        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

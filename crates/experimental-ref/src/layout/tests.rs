@@ -73,16 +73,19 @@ fn stream_run_lengths_are_multiples_of_16_for_the_uint4_copy() {
     }
 }
 
-#[test]
-fn selection_rules_are_those_of_generate_cpp() {
-    let req = |kv| KvRequest {
+fn req(kv: &'static str) -> KvRequest<'static> {
+    KvRequest {
         kv,
         kv_rot: false,
         keyless_routing: false,
         kv_resident: 0,
         gpu_stages: false,
         diagnostic_dumps: false,
-    };
+    }
+}
+
+#[test]
+fn selection_rules_are_those_of_generate_cpp() {
     assert_eq!(select_format(&req("fp16")), Ok(KvFormat::Fp16));
     assert_eq!(select_format(&req("q4")), Ok(KvFormat::Q4_0));
     assert_eq!(select_format(&req("q4_0")), Ok(KvFormat::Q4_0));
@@ -92,6 +95,11 @@ fn selection_rules_are_those_of_generate_cpp() {
         select_format(&KvRequest { kv_rot: true, ..req("int8") }),
         Ok(KvFormat::Int8Rotated)
     );
+    assert_keyless_selection_rules();
+    assert_resident_selection_rules();
+}
+
+fn assert_keyless_selection_rules() {
     let keyless = KvRequest { keyless_routing: true, ..req("int8") };
     assert_eq!(select_format(&keyless), Ok(KvFormat::Int8Keyless));
     for bad in [
@@ -103,6 +111,9 @@ fn selection_rules_are_those_of_generate_cpp() {
     ] {
         assert_eq!(select_format(&bad), Err(KvSelectionError::KeylessRequiresPlainInt8));
     }
+}
+
+fn assert_resident_selection_rules() {
     assert_eq!(
         select_format(&KvRequest { kv_resident: -1, ..req("int8") }),
         Err(KvSelectionError::NegativeResident)

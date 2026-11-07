@@ -1,14 +1,15 @@
 //! A bounded cache of the token ids of text segments.
 //!
-//! A chat prompt is split at the special tokens (`<|im_start|>`, `<think>`, `<tool_call>`, ...) before byte-level BPE, so
-//! the ids of the text *between* two special tokens depend on that text alone. A coding agent sends its whole history
-//! again on every turn; all of the history except the last few segments is text this process tokenized on an earlier turn.
-//! Keyed by the exact segment text, the cache returns those ids without the pre-tokenizer or the merges, and a hit is
-//! verified byte for byte against the stored text, so a hash collision can only cost a miss, never a wrong id.
+//! A chat prompt is split at the special tokens (`<|im_start|>`, `<think>`, `<tool_call>`, ...) before byte-level BPE,
+//! so the ids of the text *between* two special tokens depend on that text alone. A coding agent sends its whole
+//! history again on every turn; all of the history except the last few segments is text this process tokenized on an
+//! earlier turn. Keyed by the exact segment text, the cache returns those ids without the pre-tokenizer or the merges,
+//! and a hit is verified byte for byte against the stored text, so a hash collision can only cost a miss, never a wrong
+//! id.
 //!
-//! The bound is a two-generation scheme: inserts go to the young generation; when it has taken half the budget it becomes
-//! the old generation and the previous old one is dropped. A hit in the old generation is promoted. That evicts what has
-//! not been used for a whole generation, in O(1), without an LRU list.
+//! The bound is a two-generation scheme: inserts go to the young generation; when it has taken half the budget it
+//! becomes the old generation and the previous old one is dropped. A hit in the old generation is promoted. That evicts
+//! what has not been used for a whole generation, in O(1), without an LRU list.
 
 use std::{
     collections::HashMap,
@@ -72,7 +73,8 @@ impl SegmentCache {
         }
     }
 
-    /// `(hash, ids)` for a segment seen before; the hash is returned either way so the caller can insert without hashing again.
+    /// `(hash, ids)` for a segment seen before; the hash is returned either way so the caller can insert without
+    /// hashing again.
     pub fn lookup(&self, text: &str) -> (u64, Option<Arc<[u32]>>) {
         let key = digest(text);
         let Ok(mut cache) = self.inner.lock() else {

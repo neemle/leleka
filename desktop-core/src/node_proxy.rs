@@ -75,43 +75,70 @@ async fn respond(State(p): State<Proxy>, h: HeaderMap, body: Bytes) -> Response 
     let Ok(mut client) = p.connection.client("responses.gateway.v1") else {
         return failure(StatusCode::SERVICE_UNAVAILABLE, "node_not_ready");
     };
+    let request = respond_request(body, &p.token);
+    let mut stream = match client.respond(request).await {
+        Ok(r) => r.into_inner(),
+        Err(e) => return failure(refusal_status(&e), "node_request_failed"),
+    };
+    let Some(headers) = read_headers(&mut stream).await else {
+        return failure(StatusCode::BAD_GATEWAY, "missing_node_headers");
+    };
+    let Ok(code) = node_status(&headers) else {
+        return failure(StatusCode::BAD_GATEWAY, "invalid_node_status");
+    };
+    build_response(code, headers, relay_body(stream))
+}
+
+fn respond_request(body: Bytes, token: &str) -> tonic::Request<proto::ResponseRequest> {
     let mut request = node::authorized(
         proto::ResponseRequest {
             json: body.to_vec(),
         },
-        &p.token,
+        token,
     )
     .expect("validated credential");
     request.set_timeout(Duration::from_secs(86400));
-    let mut stream = match client.respond(request).await {
-        Ok(r) => r.into_inner(),
-        Err(e) => {
-            return failure(
-                if e.code() == tonic::Code::ResourceExhausted {
-                    StatusCode::TOO_MANY_REQUESTS
-                } else {
-                    StatusCode::BAD_GATEWAY
-                },
-                "node_request_failed",
-            );
-        }
-    };
-    let headers = match stream.message().await {
+    request
+}
+
+/// A node that is out of capacity is a 429 for the harness; every other refusal is a bad gateway.
+fn refusal_status(e: &tonic::Status) -> StatusCode {
+    if e.code() == tonic::Code::ResourceExhausted {
+        StatusCode::TOO_MANY_REQUESTS
+    } else {
+        StatusCode::BAD_GATEWAY
+    }
+}
+
+/// The first frame of a response must carry the headers.
+async fn read_headers(
+    stream: &mut tonic::Streaming<proto::ResponseFrame>,
+) -> Option<proto::ResponseHeaders> {
+    match stream.message().await {
         Ok(Some(proto::ResponseFrame {
             payload: Some(Payload::Headers(h)),
-        })) => h,
-        _ => return failure(StatusCode::BAD_GATEWAY, "missing_node_headers"),
-    };
-    let Ok(code) = u16::try_from(headers.status)
+        })) => Some(h),
+        _ => None,
+    }
+}
+
+fn node_status(headers: &proto::ResponseHeaders) -> Result<StatusCode, ()> {
+    u16::try_from(headers.status)
         .ok()
         .and_then(|s| StatusCode::from_u16(s).ok())
         .ok_or(())
-    else {
-        return failure(StatusCode::BAD_GATEWAY, "invalid_node_status");
-    };
+}
+
+type ByteStream =
+    std::pin::Pin<Box<dyn futures_util::Stream<Item = Result<Bytes, std::io::Error>> + Send>>;
+
+/// The data frames up to exactly one end marker; a broken stream is never replayed.
+fn relay_body(mut stream: tonic::Streaming<proto::ResponseFrame>) -> ByteStream {
     let body = async_stream::try_stream! {
         let mut ended=false;
-        while let Some(frame)=stream.message().await.map_err(|_|std::io::Error::other("node stream interrupted; do not replay"))? {
+        while let Some(frame)=stream.message().await.map_err(|_|{
+            std::io::Error::other("node stream interrupted; do not replay")
+        })? {
             match frame.payload {
                 Some(Payload::Data(bytes)) if !ended=>{yield Bytes::from(bytes);},
                 Some(Payload::End(_)) if !ended=>ended=true,
@@ -120,6 +147,10 @@ async fn respond(State(p): State<Proxy>, h: HeaderMap, body: Bytes) -> Response 
         }
         if !ended {Err(std::io::Error::other("missing node end marker"))?;}
     };
+    Box::pin(body)
+}
+
+fn build_response(code: StatusCode, headers: proto::ResponseHeaders, body: ByteStream) -> Response {
     let mut response = Response::builder().status(code);
     if !headers.content_type.is_empty() {
         response = response.header("content-type", headers.content_type);
@@ -128,10 +159,7 @@ async fn respond(State(p): State<Proxy>, h: HeaderMap, body: Bytes) -> Response 
         response = response.header("retry-after", headers.retry_after);
     }
     response
-        .body(Body::from_stream(Box::pin(body)
-            as std::pin::Pin<
-                Box<dyn futures_util::Stream<Item = Result<Bytes, std::io::Error>> + Send>,
-            >))
+        .body(Body::from_stream(body))
         .unwrap_or_else(|_| failure(StatusCode::BAD_GATEWAY, "invalid_node_headers"))
 }
 

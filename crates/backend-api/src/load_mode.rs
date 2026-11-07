@@ -120,22 +120,36 @@ impl LoadedModel {
         if &self.descriptor != requested {
             return Err(ContractError::InvalidField("loaded_model_identity"));
         }
+        self.validate_handle()?;
+        self.validate_effective_mode(config)?;
+        validate_mode_digest(&self.mode_identity_digest)
+    }
+
+    fn validate_handle(&self) -> Result<(), ContractError> {
         if self.handle.is_empty() || self.handle.chars().any(char::is_control) {
             return Err(ContractError::InvalidField("loaded_handle"));
         }
+        Ok(())
+    }
+
+    fn validate_effective_mode(&self, config: &RuntimeConfig) -> Result<(), ContractError> {
         if self.load_config_version != config.load_config_version
             || self.effective_mode != config.inference_mode
         {
             return Err(ContractError::InvalidField("loaded_inference_mode"));
         }
-        let Some(hex) = self.mode_identity_digest.strip_prefix("sha256:") else {
-            return Err(ContractError::InvalidField("mode_identity_digest"));
-        };
-        if hex.len() != 64 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(ContractError::InvalidField("mode_identity_digest"));
-        }
         Ok(())
     }
+}
+
+fn validate_mode_digest(digest: &str) -> Result<(), ContractError> {
+    let Some(hex) = digest.strip_prefix("sha256:") else {
+        return Err(ContractError::InvalidField("mode_identity_digest"));
+    };
+    if hex.len() != 64 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(ContractError::InvalidField("mode_identity_digest"));
+    }
+    Ok(())
 }
 
 fn validate_name(value: &str, field: &'static str) -> Result<(), ContractError> {
