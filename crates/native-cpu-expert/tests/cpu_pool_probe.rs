@@ -33,6 +33,47 @@ fn down_block(f: DownFormat) -> (usize, usize) {
     }
 }
 
+/// A zero-filled job of one format pair (valid FP16 headers, so finite) over a constant activation.
+fn new_job(gu: GateUpFormat, down: DownFormat, rows: usize) -> Result<PreparedJob, impl std::fmt::Debug> {
+    let (gq, gb) = gate_up_block(gu);
+    let (dq, db) = down_block(down);
+    let gsize = H / gq * gb * FF;
+    let dsize = FF / dq * db * H;
+    let input = vec![0.5f32; rows * H].into_boxed_slice();
+    PreparedJob::new(
+        gu,
+        down,
+        vec![0u8; gsize].into_boxed_slice(),
+        vec![0u8; gsize].into_boxed_slice(),
+        vec![0u8; dsize].into_boxed_slice(),
+        input,
+        rows,
+    )
+}
+
+/// Runs one job of the pair through the pool and reports whether the rows come back finite.
+fn probe_pair(pool: &mut CpuPool, rows: usize, gu: GateUpFormat, down: DownFormat) {
+    let job = match new_job(gu, down, rows) {
+        Ok(job) => job,
+        Err(e) => {
+            eprintln!("PREFLIGHT PreparedJob::new({gu:?}, {down:?}) ERR: {e:?}");
+            return;
+        }
+    };
+    let started = std::time::Instant::now();
+    let result = pool.start(vec![job], 48 << 20).and_then(|pending| pending.join());
+    match result {
+        Ok(done) => {
+            let finite = done.into_iter().all(|j| j.into_values().iter().all(|v| v.is_finite()));
+            eprintln!(
+                "PREFLIGHT cpu expert {gu:?} x {down:?} rows={rows} ok finite={finite} in {:?}",
+                started.elapsed()
+            );
+        }
+        Err(e) => eprintln!("PREFLIGHT cpu expert {gu:?} x {down:?} ERR: {e:?}"),
+    }
+}
+
 #[test]
 #[ignore = "bring-up probe; no model"]
 fn cpu_pool_runs_every_expert_format_pair() {
@@ -47,38 +88,7 @@ fn cpu_pool_runs_every_expert_format_pair() {
     let downs = [DownFormat::Iq4Nl, DownFormat::Q2_0];
     for gu in gates {
         for down in downs {
-            let (gq, gb) = gate_up_block(gu);
-            let (dq, db) = down_block(down);
-            let gsize = H / gq * gb * FF;
-            let dsize = FF / dq * db * H;
-            let input = vec![0.5f32; rows * H].into_boxed_slice();
-            let job = match PreparedJob::new(
-                gu,
-                down,
-                vec![0u8; gsize].into_boxed_slice(),
-                vec![0u8; gsize].into_boxed_slice(),
-                vec![0u8; dsize].into_boxed_slice(),
-                input,
-                rows,
-            ) {
-                Ok(job) => job,
-                Err(e) => {
-                    eprintln!("PREFLIGHT PreparedJob::new({gu:?}, {down:?}) ERR: {e:?}");
-                    continue;
-                }
-            };
-            let started = std::time::Instant::now();
-            let result = pool.start(vec![job], 48 << 20).and_then(|pending| pending.join());
-            match result {
-                Ok(done) => {
-                    let finite = done.into_iter().all(|j| j.into_values().iter().all(|v| v.is_finite()));
-                    eprintln!(
-                        "PREFLIGHT cpu expert {gu:?} x {down:?} rows={rows} ok finite={finite} in {:?}",
-                        started.elapsed()
-                    );
-                }
-                Err(e) => eprintln!("PREFLIGHT cpu expert {gu:?} x {down:?} ERR: {e:?}"),
-            }
+            probe_pair(&mut pool, rows, gu, down);
         }
     }
 }

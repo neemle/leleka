@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn gate_up_row, fn down_row, impl Refusal, impl std_fmt_Display, fn sha_hex, fn take_buffer ....
+//! Moved out of the parent module by STRA-338: fn gate_up_row, fn down_row, impl Refusal, impl std_fmt_Display, fn
+//! sha_hex, fn take_buffer ....
 
 #[allow(unused_imports)]
 use super::*;

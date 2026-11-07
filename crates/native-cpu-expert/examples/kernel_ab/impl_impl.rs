@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Impl, impl Proc, fn procs_for, fn cell_env, fn scrubbed_command, fn run_cell ....
+//! Moved out of the parent module by STRA-338: impl Impl, impl Proc, fn procs_for, fn cell_env, fn scrubbed_command, fn
+//! run_cell ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -46,10 +47,12 @@ pub(super) fn procs_for(trees: &[&'static str]) -> Vec<Proc> {
     v
 }
 
-/// The environment a cell needs and nothing else. The avx2 trees set `STRATA_FORCE_AVX2=1`, which both implementations honour. The
-/// Rust cells run `DirectCpuPool::new(1)`, a worker thread plus the draining caller, both confined to the one pinned CPU: the pool must
-/// not re-pin its caller (`LELEKA_CPU_POOL_PIN_HOST=off`, so the pin is the requested one) and its worker must not spin after a batch
-/// (`STRATA_POOL_SPIN_US=0`; with the 20 ms default the worker spins on the caller's only CPU and costs it half its time).
+/// The environment a cell needs and nothing else. The avx2 trees set `STRATA_FORCE_AVX2=1`, which both
+/// implementations honour. The Rust cells run `DirectCpuPool::new(1)`, a worker thread plus the draining
+/// caller, both confined to the one pinned CPU: the pool must not re-pin its caller
+/// (`LELEKA_CPU_POOL_PIN_HOST=off`, so the pin is the requested one) and its worker must not spin after a batch
+/// (`STRATA_POOL_SPIN_US=0`; with the 20 ms default the worker spins on the caller's only CPU and costs it half its
+/// time).
 pub(super) fn cell_env(p: &Proc) -> Vec<(String, String)> {
     let mut v = Vec::new();
     if p.tree == "avx2" {
@@ -63,7 +66,8 @@ pub(super) fn cell_env(p: &Proc) -> Vec<(String, String)> {
     v
 }
 
-/// A command whose environment is exactly: the parent's variables minus every STRATA_* / LELEKA_* one, plus the cell's variables.
+/// A command whose environment is exactly: the parent's variables minus every STRATA_* / LELEKA_* one, plus the cell's
+/// variables.
 pub(super) fn scrubbed_command(
     program: &Path,
     parent_env: &[(OsString, OsString)],
@@ -115,8 +119,9 @@ pub(super) fn splitmix(state: &mut u64) -> u64 {
     z ^ (z >> 31)
 }
 
-/// The schedule of one batch: round `i` (0-based) rotates a seeded permutation by `i mod n`; every block of `n` rounds draws a fresh
-/// permutation, so each process takes each position equally often within a block. A pure function of (seed, batch, rounds, procs).
+/// The schedule of one batch: round `i` (0-based) rotates a seeded permutation by `i mod n`; every block of `n`
+/// rounds draws a fresh permutation, so each process takes each position equally often within a block. A pure
+/// function of (seed, batch, rounds, procs).
 pub(super) fn make_schedule(seed: u64, batch: u32, rounds: u32, procs: &[Proc]) -> Vec<Vec<Proc>> {
     let n = procs.len();
     let mut out = Vec::new();
@@ -151,7 +156,8 @@ pub(super) fn schedule_text(
     order: &[Vec<Proc>],
 ) -> String {
     let mut t = format!(
-        "{SCHEDULE_MAGIC} (written before the first run; the runner reads this file back)\n# seed={seed} batch={batch} rounds={rounds} case={case} pin={pin}\n"
+        "{SCHEDULE_MAGIC} (written before the first run; the runner reads this file back)\n# seed={seed} batch={batch} \
+        rounds={rounds} case={case} pin={pin}\n"
     );
     for (i, o) in order.iter().enumerate() {
         t += &format!("{}\t{}\n", first_round + i as u32, o.iter().map(Proc::name).collect::<Vec<_>>().join(","));
@@ -159,7 +165,8 @@ pub(super) fn schedule_text(
     t
 }
 
-/// Reads a schedule back: (round number, processes in order) per round. Every round must name each process of the first round once.
+/// Reads a schedule back: (round number, processes in order) per round. Every round must name each process of the first
+/// round once.
 pub(super) fn parse_schedule(text: &str) -> Result<Vec<(u32, Vec<Proc>)>, String> {
     let mut lines = text.lines();
     if !lines.next().is_some_and(|l| l.starts_with(SCHEDULE_MAGIC)) {
@@ -167,16 +174,9 @@ pub(super) fn parse_schedule(text: &str) -> Result<Vec<(u32, Vec<Proc>)>, String
     }
     let mut rounds: Vec<(u32, Vec<Proc>)> = Vec::new();
     for l in lines.filter(|l| !l.starts_with('#') && !l.is_empty()) {
-        let (no, list) = l.split_once('\t').ok_or_else(|| format!("bad schedule line {l:?}"))?;
-        let no = no.parse::<u32>().map_err(|_| format!("bad round number in {l:?}"))?;
-        let order: Vec<Proc> = list
-            .split(',')
-            .map(|n| Proc::parse(n).ok_or_else(|| format!("unknown process {n:?} in the schedule")))
-            .collect::<Result<_, _>>()?;
+        let (no, order) = parse_schedule_line(l)?;
         if let Some(prev) = rounds.last()
-            && (no != prev.0 + 1
-                || BTreeSet::from_iter(order.iter()) != BTreeSet::from_iter(prev.1.iter())
-                || order.len() != prev.1.len())
+            && !round_follows(prev, no, &order)
         {
             return Err(format!("round {no} does not follow round {} with the same processes", prev.0));
         }
@@ -188,34 +188,74 @@ pub(super) fn parse_schedule(text: &str) -> Result<Vec<(u32, Vec<Proc>)>, String
     Ok(rounds)
 }
 
+/// One schedule line: the round number, a tab, the comma-separated processes.
+fn parse_schedule_line(l: &str) -> Result<(u32, Vec<Proc>), String> {
+    let (no, list) = l.split_once('\t').ok_or_else(|| format!("bad schedule line {l:?}"))?;
+    let no = no.parse::<u32>().map_err(|_| format!("bad round number in {l:?}"))?;
+    let order: Vec<Proc> = list
+        .split(',')
+        .map(|n| Proc::parse(n).ok_or_else(|| format!("unknown process {n:?} in the schedule")))
+        .collect::<Result<_, _>>()?;
+    Ok((no, order))
+}
+
+/// Round `no` follows `prev`: the next number and the same set of processes.
+fn round_follows(prev: &(u32, Vec<Proc>), no: u32, order: &[Proc]) -> bool {
+    no == prev.0 + 1
+        && BTreeSet::from_iter(order.iter()) == BTreeSet::from_iter(prev.1.iter())
+        && order.len() == prev.1.len()
+}
+
 /// Refuses a path that is, or lies inside, a Git checkout (generated artifacts stay out of Git).
 pub(super) fn inside_git_checkout(path: &Path) -> bool {
     let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     abs.ancestors().any(|a| a.join(".git").exists())
 }
 
-pub(super) fn parse_regime(r: &Json, imp: Impl) -> Result<RegimeStat, String> {
-    let mut ns = Vec::new();
-    let mut cycles = Vec::new();
-    let mut max_drift = 0.0f64;
+/// The slice series of one regime: the kept slices' timings and the largest clock drift over kept and dropped slices.
+struct SliceSeries {
+    ns: Vec<f64>,
+    cycles: Vec<f64>,
+    max_drift: f64,
+}
+
+fn read_slice(s: &Json, keep: bool, acc: &mut SliceSeries) -> Result<(), String> {
+    let (g0, g1) = (s.float("ghz_before")?, s.float("ghz_after")?);
+    if g0 > 0.0 {
+        acc.max_drift = acc.max_drift.max(((g1 - g0).abs() / g0).min(1.0));
+    }
+    if keep {
+        acc.ns.push(s.float("ns_per_call")?);
+        acc.cycles.push(s.float("cycles_per_call")?);
+    }
+    Ok(())
+}
+
+fn read_series(r: &Json) -> Result<SliceSeries, String> {
+    let mut acc = SliceSeries { ns: Vec::new(), cycles: Vec::new(), max_drift: 0.0f64 };
     for (key, keep) in [("slices", true), ("dropped", false)] {
         for s in r.array(key)? {
-            let (g0, g1) = (s.float("ghz_before")?, s.float("ghz_after")?);
-            if g0 > 0.0 {
-                max_drift = max_drift.max(((g1 - g0).abs() / g0).min(1.0));
-            }
-            if keep {
-                ns.push(s.float("ns_per_call")?);
-                cycles.push(s.float("cycles_per_call")?);
-            }
+            read_slice(s, keep, &mut acc)?;
         }
     }
+    Ok(acc)
+}
+
+pub(super) fn parse_regime(r: &Json, imp: Impl) -> Result<RegimeStat, String> {
+    let series = read_series(r)?;
     let selfcheck_key =
         if imp == Impl::Cpp { "selfcheck_bitwise_equal_compose_expert" } else { "selfcheck_bitwise_equal_first_call" };
     let kept = r.uint("slices_kept")? as usize;
-    if kept != ns.len() || kept == 0 {
-        return Err(format!("slices_kept {kept} disagrees with the {} kept slices (or none was kept)", ns.len()));
+    if kept != series.ns.len() || kept == 0 {
+        return Err(format!(
+            "slices_kept {kept} disagrees with the {} kept slices (or none was kept)",
+            series.ns.len()
+        ));
     }
+    regime_stat(r, series, selfcheck_key)
+}
+
+fn regime_stat(r: &Json, series: SliceSeries, selfcheck_key: &str) -> Result<RegimeStat, String> {
     Ok(RegimeStat {
         copies_k: r.uint("copies_k")? as usize,
         expert_bytes: r.uint("expert_bytes")? as usize,
@@ -224,9 +264,9 @@ pub(super) fn parse_regime(r: &Json, imp: Impl) -> Result<RegimeStat, String> {
         dropped: r.uint("dropped_count")? as usize,
         median_ns: r.float("median_ns_per_call")?,
         median_cycles: r.float("median_cycles_per_call")?,
-        ns,
-        cycles,
-        max_drift,
+        ns: series.ns,
+        cycles: series.cycles,
+        max_drift: series.max_drift,
         selfcheck: r.flag(selfcheck_key)?,
     })
 }
