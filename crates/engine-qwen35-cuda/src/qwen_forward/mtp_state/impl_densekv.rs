@@ -34,13 +34,7 @@ impl DenseKv {
     // Closed mirror admission. Authoritative append() already validated each
     // immutable cell; reload still calls window() for complete finite validation.
     pub(in crate::qwen_forward) fn ring_validate(&self, frame: &MtpFrame) -> Result<()> {
-        if !self.binding.matches(&frame.binding)
-            || !Rc::ptr_eq(&self.owner, &frame.epoch)
-            || frame.generation != frame.epoch.get()
-            || self.next_position != frame.position.get() + 1
-            || self.cells.len() != usize::try_from(self.next_position).map_err(|_| Error::Overflow)?.min(WINDOW)
-            || self.produced.as_ref().is_none_or(|source| !source.same(frame))
-        {
+        if self.window_header_mismatch(frame) || self.window_cells_mismatch(frame)? {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
@@ -72,14 +66,18 @@ impl DenseKv {
         validate_half(&cell.value)?;
         Ok((&cell.key, &cell.value))
     }
-    pub(in crate::qwen_forward) fn window(&self, frame: &MtpFrame) -> Result<HalfWindow> {
-        if !self.binding.matches(&frame.binding)
+    fn window_header_mismatch(&self, frame: &MtpFrame) -> bool {
+        !self.binding.matches(&frame.binding)
             || !Rc::ptr_eq(&self.owner, &frame.epoch)
             || frame.generation != frame.epoch.get()
             || self.next_position != frame.position.get() + 1
-            || self.cells.len() != usize::try_from(self.next_position).map_err(|_| Error::Overflow)?.min(WINDOW)
-            || self.produced.as_ref().is_none_or(|source| !source.same(frame))
-        {
+    }
+    fn window_cells_mismatch(&self, frame: &MtpFrame) -> Result<bool> {
+        Ok(self.cells.len() != usize::try_from(self.next_position).map_err(|_| Error::Overflow)?.min(WINDOW)
+            || self.produced.as_ref().is_none_or(|source| !source.same(frame)))
+    }
+    pub(in crate::qwen_forward) fn window(&self, frame: &MtpFrame) -> Result<HalfWindow> {
+        if self.window_header_mismatch(frame) || self.window_cells_mismatch(frame)? {
             return Err(Error::IdentityMismatch);
         }
         let bytes = self.cells.len().checked_mul(HALF_ROW).ok_or(Error::Overflow)?;

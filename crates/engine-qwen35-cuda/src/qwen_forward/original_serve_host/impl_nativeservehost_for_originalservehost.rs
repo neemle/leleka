@@ -84,9 +84,10 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
     fn begin_adaptation(&mut self, next_round: u64) -> Result<()> {
         // generate.cpp `adapt()` when `(rounds + 1) % adapt_every == 0`, issued before the commit; its copies
         // run on the tier's own stream beside the commit and the draft (no work for the all-CPU tier).
-        // The planning and the queueing are host work (0.6 ms on an adaptation round) that sat between the window and the commit/draft
-        // launch; with the deferral they run once the draft is launched (`run_deferred_adaptation`) or, at the latest, at the join,
-        // always before the next round's `apply_pending`. LELEKA_SERVE_ADAPT_DEFER=off runs them here as before.
+        // The planning and the queueing are host work (0.6 ms on an adaptation round) that sat between the window
+        // and the commit/draft launch; with the deferral they run once the draft is launched
+        // (`run_deferred_adaptation`) or, at the latest, at the join, always before the next round's
+        // `apply_pending`. LELEKA_SERVE_ADAPT_DEFER=off runs them here as before.
         if adapt_defer() {
             if self.deferred_adaptation.is_some() {
                 return Err(Error::IdentityMismatch);

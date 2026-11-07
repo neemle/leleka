@@ -40,21 +40,29 @@ pub(in crate::qwen_forward) fn produce_chunk_kv_only(
         if frame.position != position || frame.token != next || !frame.origin.same_prefix(&origin) {
             return Err(Error::IdentityMismatch);
         }
-        let result = (|| {
-            let input = MtpInput::compute(binding, target, frame.clone(), streams, cache)?;
-            let read = super::super::mtp_gr::attention_read(binding, &input, target, cache)?;
-            let (key, value) = super::super::mtp_attention::produce_kv_cell(binding, &read, target, cache)?;
-            target.finish_mtp_device()?;
-            frame.validate(binding, target)?;
-            product = Some(MtpKvOnlyProduct { frame: frame.clone(), key, value });
-            Ok(())
-        })();
+        let result = compute_kv_product(binding, target, (frame, streams), cache).map(|computed| {
+            product = Some(computed);
+        });
         if let Err(error) = &result {
             target.note_mtp_failure(error);
         }
         result
     })?;
     product.ok_or(Error::IdentityMismatch)
+}
+
+fn compute_kv_product(
+    binding: &ModelBinding,
+    target: &mut QwenSession<'_>,
+    (frame, streams): (&MtpFrame, &[f32]),
+    cache: &MoeWeightCache<'_>,
+) -> Result<MtpKvOnlyProduct> {
+    let input = MtpInput::compute(binding, target, frame.clone(), streams, cache)?;
+    let read = super::super::mtp_gr::attention_read(binding, &input, target, cache)?;
+    let (key, value) = super::super::mtp_attention::produce_kv_cell(binding, &read, target, cache)?;
+    target.finish_mtp_device()?;
+    frame.validate(binding, target)?;
+    Ok(MtpKvOnlyProduct { frame: frame.clone(), key, value })
 }
 
 /// Changed-boundary numerical seam for a real loaded row. Original full

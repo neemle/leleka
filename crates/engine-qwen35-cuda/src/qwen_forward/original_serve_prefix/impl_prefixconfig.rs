@@ -12,8 +12,8 @@ impl PrefixConfig {
             max_nodes: 1024,
             memory_floor: 3 << 30,
             policy: {
-                // LELEKA_PREFIX_RETENTION_S: session retention in seconds (default 3600 = 60 minutes; 0 = no time limit); a
-                // diagnostic knob so the expiry path can be exercised in minutes
+                // LELEKA_PREFIX_RETENTION_S: session retention in seconds (default 3600 = 60 minutes; 0 = no time
+                // limit); a diagnostic knob so the expiry path can be exercised in minutes
                 let mut policy = PolicyParams::default();
                 if let Some(seconds) = crate::settings::process().kv.prefix_retention_s {
                     policy.retention_ms = seconds.saturating_mul(1000);

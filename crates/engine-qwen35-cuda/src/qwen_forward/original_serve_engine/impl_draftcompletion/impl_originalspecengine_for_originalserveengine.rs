@@ -108,7 +108,8 @@ impl<P: OriginalServePort> OriginalSpecEngine for OriginalServeEngine<P> {
         Ok(())
     }
     fn discard_window(&mut self) -> Result<()> {
-        // after the drain of the refused window, before the checkpoints' round starts again: no window may be alive, no commit outstanding
+        // after the drain of the refused window, before the checkpoints' round starts again: no window may be
+        // alive, no commit outstanding
         if self.live_windows != 0 || self.commit_pending {
             return Err(Error::IdentityMismatch);
         }

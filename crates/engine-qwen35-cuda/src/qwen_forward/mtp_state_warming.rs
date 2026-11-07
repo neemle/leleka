@@ -84,24 +84,33 @@ impl MtpKvPrefill {
         let origin = target.target_origin()?;
         origin.validate(target)?;
         if self.complete
-            || !self.binding.matches(&binding.identity())
-            || !original.binding.matches(&self.binding)
-            || !self.anchor.same_branch(&origin)
-            || !Rc::ptr_eq(&self.epoch, &original.epoch)
-            || self.epoch.get() != self.generation
-            || original.next_position != 0
-            || original.kv.next_position != 0
-            || !original.kv.binding.matches(&self.binding)
-            || !Rc::ptr_eq(&original.kv.owner, &self.epoch)
-            || !Rc::ptr_eq(&original.kv.cells, &self.original_cells)
-            || !original.kv.cells.is_empty()
-            || original.kv.produced.is_some()
-            || original.residual.is_some()
-            || original.target_owner.is_some()
+            || self.owner_foreign(binding, original, &origin)
+            || self.original_not_fresh(original)
+            || self.original_kv_foreign(original)
         {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
+    }
+    fn owner_foreign(&self, binding: &ModelBinding, original: &MtpSession, origin: &TargetStepOrigin) -> bool {
+        !self.binding.matches(&binding.identity())
+            || !original.binding.matches(&self.binding)
+            || !self.anchor.same_branch(origin)
+            || !Rc::ptr_eq(&self.epoch, &original.epoch)
+            || self.epoch.get() != self.generation
+    }
+    fn original_not_fresh(&self, original: &MtpSession) -> bool {
+        original.next_position != 0
+            || original.kv.next_position != 0
+            || original.residual.is_some()
+            || original.target_owner.is_some()
+    }
+    fn original_kv_foreign(&self, original: &MtpSession) -> bool {
+        !original.kv.binding.matches(&self.binding)
+            || !Rc::ptr_eq(&original.kv.owner, &self.epoch)
+            || !Rc::ptr_eq(&original.kv.cells, &self.original_cells)
+            || !original.kv.cells.is_empty()
+            || original.kv.produced.is_some()
     }
     /// Actual final publication certificate; positions/booleans alone cannot
     /// admit a replacement draft with numerically equal but unrelated cells.

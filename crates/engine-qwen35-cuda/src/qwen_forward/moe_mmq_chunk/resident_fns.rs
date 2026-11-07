@@ -117,7 +117,8 @@ impl<'ctx> Resident<'_, '_, 'ctx> {
     #[cfg(test)]
     fn trace_reserve_failure(&self, first_row: usize, allocated_before: usize, extra: usize, _error: &Error) {
         eprintln!(
-            "PUBLIC MMQ allocation stage=reserve-transient layer={} first={} rows={} allocated_before={} allocated_after={} extra={} reserve={} budget={} error={_error:?}",
+            "PUBLIC MMQ allocation stage=reserve-transient layer={} first={} rows={} allocated_before={} \
+             allocated_after={} extra={} reserve={} budget={} error={_error:?}",
             self.layer.get(),
             first_row,
             self.rows.len(),
@@ -132,7 +133,8 @@ impl<'ctx> Resident<'_, '_, 'ctx> {
     #[cfg(test)]
     fn trace_guard_failure(&self, extra: usize) -> Result<()> {
         eprintln!(
-            "PUBLIC MMQ allocation stage=post-reservation-guard layer={} first={} rows={} allocated={} extra={} reserve={} budget={}",
+            "PUBLIC MMQ allocation stage=post-reservation-guard layer={} first={} rows={} allocated={} \
+             extra={} reserve={} budget={}",
             self.layer.get(),
             self.txn.micro_row_index(0)?,
             self.rows.len(),

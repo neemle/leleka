@@ -84,16 +84,7 @@ where
         // A capture-only or already-superseded window cannot pass: the driver mints
         // `completed_window` only for the genuinely completed current generation.
         let completed = self.verifier.completed_window().map_err(|_| Error::IdentityMismatch)?;
-        if completed.generation() != window.generation
-            || completed.rows() != window.rows
-            || completed.first_position() != usize::try_from(position).map_err(|_| Error::InvalidPosition)?
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        if let Some(selection) = window.selection.borrow().as_ref() {
-            completed.validate_selection(selection).map_err(|_| Error::IdentityMismatch)?;
-        }
-        Ok(())
+        check_completed(&completed, window, position)
     }
     fn window_outputs<'a>(&self, window: &'a NativeWindow) -> &'a [i32] {
         &window.ids
@@ -125,7 +116,8 @@ where
         Ok(())
     }
     fn discard_window(&mut self) -> Result<()> {
-        // an enqueued commit cannot be undone; the controller restores the checkpoints first (which clears `pending_publish`)
+        // an enqueued commit cannot be undone; the controller restores the checkpoints first (which clears
+        // `pending_publish`)
         if self.pending_publish.is_some() {
             self.failed = true;
             return Err(Error::IdentityMismatch);
@@ -196,4 +188,20 @@ where
     fn drain_first(&mut self) -> Result<()> {
         self.host.drain_first()
     }
+}
+fn start_foreign(first: usize, position: i64) -> Result<bool> {
+    Ok(first != usize::try_from(position).map_err(|_| Error::InvalidPosition)?)
+}
+// The completed window is the one `window` stands for, started at `position`, with the same head selection.
+fn check_completed(completed: &OriginalVerifyWindow<'_>, window: &NativeWindow, position: i64) -> Result<()> {
+    if completed.generation() != window.generation
+        || completed.rows() != window.rows
+        || start_foreign(completed.first_position(), position)?
+    {
+        return Err(Error::IdentityMismatch);
+    }
+    if let Some(selection) = window.selection.borrow().as_ref() {
+        completed.validate_selection(selection).map_err(|_| Error::IdentityMismatch)?;
+    }
+    Ok(())
 }

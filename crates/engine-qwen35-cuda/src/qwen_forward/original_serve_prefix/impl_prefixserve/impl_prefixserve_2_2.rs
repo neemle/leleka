@@ -177,8 +177,8 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         if self.cfg.tail != TailMode::Reply || self.bypass || self.req.is_none() {
             return Ok(ChunkOutcome::Nothing);
         }
-        // the prompt-end checkpoint of this request stays: a client that resends the history without the reasoning of the reply
-        // continues from the prompt, not from the decode end
+        // the prompt-end checkpoint of this request stays: a client that resends the history without the reasoning
+        // of the reply continues from the prompt, not from the decode end
         let keep = self.req.as_ref().map(|r| r.limit);
         let outcome = self.admit_tail(device, consumed, keep)?;
         if matches!(outcome, ChunkOutcome::Admitted { .. } | ChunkOutcome::Exists) {
@@ -287,7 +287,9 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
     pub(in super::super::super) fn describe(&self) -> String {
         let s = self.store.stats();
         format!(
-            "prefix stats: nodes={} blocks={} used_mib={} budget_mib={} requests={} hits={} shared_hits={} misses={} reused_tokens={} prompt_tokens={} admitted={} rejected={} evicted={} expired={} already_cached={} live_tokens={}",
+            "prefix stats: nodes={} blocks={} used_mib={} budget_mib={} requests={} hits={} shared_hits={} \
+             misses={} reused_tokens={} prompt_tokens={} admitted={} rejected={} evicted={} expired={} \
+             already_cached={} live_tokens={}",
             self.store.node_count(),
             self.store.block_count(),
             self.store.bytes() >> 20,

@@ -7,17 +7,22 @@ pub(super) fn route(context: &Context<'_>, logits: &[f32]) -> Result<([u32; K], 
     let x = upload(context, logits)?;
     let mut ids = context.allocate(K * 4).map_err(moe_driver_error)?;
     let mut weights = allocate(context, K)?;
-    let result: Result<([u32; K], [f32; K])> = (|| {
-        context.qwen_route_top10(&x, &mut ids, &mut weights).map_err(moe_driver_error)?;
-        let raw = download_bytes(&ids, K * 4)?;
-        let ids = std::array::from_fn(|i| i32::from_le_bytes(raw[i * 4..(i + 1) * 4].try_into().expect("fixed IDs")));
-        let weights: [f32; K] = download(&weights, K)?.as_ref().try_into().map_err(|_| Error::InvalidDimension)?;
-        Ok((validate_route(ids, &weights)?, weights))
-    })();
+    let result = route_on_device(context, &x, (&mut ids, &mut weights));
     let cleanup = release([x, ids, weights]);
     let value = result?;
     cleanup?;
     Ok(value)
+}
+fn route_on_device(
+    context: &Context<'_>,
+    x: &DeviceBuffer<'_>,
+    (ids, weights): (&mut DeviceBuffer<'_>, &mut DeviceBuffer<'_>),
+) -> Result<([u32; K], [f32; K])> {
+    context.qwen_route_top10(x, ids, weights).map_err(moe_driver_error)?;
+    let raw = download_bytes(ids, K * 4)?;
+    let ids = std::array::from_fn(|i| i32::from_le_bytes(raw[i * 4..(i + 1) * 4].try_into().expect("fixed IDs")));
+    let weights: [f32; K] = download(weights, K)?.as_ref().try_into().map_err(|_| Error::InvalidDimension)?;
+    Ok((validate_route(ids, &weights)?, weights))
 }
 pub(super) fn compose(
     context: &Context<'_>,

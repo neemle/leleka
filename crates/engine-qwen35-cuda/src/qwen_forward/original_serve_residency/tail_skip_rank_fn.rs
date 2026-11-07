@@ -33,11 +33,14 @@ pub(crate) fn effective_tail_rank(cache: &OriginalExpertCache<'_>) -> u32 {
     if ANNOUNCED.swap(effective, Ordering::Relaxed) != effective {
         if effective == 0 {
             eprintln!(
-                "leleka-serve: route tail skip {rank} is OFF: {percent:.1}% of the experts are in VRAM (limit {limit:.0}%)"
+                "leleka-serve: route tail skip {rank} is OFF: {percent:.1}% of the experts are in VRAM \
+                 (limit {limit:.0}%)"
             );
         } else {
             eprintln!(
-                "leleka-serve: EXPERIMENTAL route tail skip is ON (LELEKA_ROUTE_TAIL_SKIP={rank}, {percent:.1}% of the experts in VRAM): a missed expert every token of a window routes at rank {rank} or lower is skipped; the OUTPUT CHANGES"
+                "leleka-serve: EXPERIMENTAL route tail skip is ON (LELEKA_ROUTE_TAIL_SKIP={rank}, {percent:.1}% of \
+                 the experts in VRAM): a missed expert every token of a window routes at rank {rank} or lower is \
+                 skipped; the OUTPUT CHANGES"
             );
         }
     }
@@ -67,14 +70,16 @@ impl ExpertTierConfig {
             per_layer: false,
             profile: None,
             reserve_mib: 700,
-            // measured (jobs 989/990/988): the per-request verifier needs ~450 MiB, so 1024 left ~550 MiB idle (180k smoke
-            // included); 300 gives the auto-sized cache ~+330 slots. 5090, 5 x 245k session (speedtrain-ab): with 300 the card
-            // never had less than 563 MiB free (vanilla runs down to 315), so 130 would be safe on the card (E: +87 slots),
-            // but the first slots-footprint A/B showed the Context BUDGET is a second ceiling the planner now respects
-            // (`usable_room`); 130 stays an opt-in (`LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130`) until its own arm measures it.
+            // measured (jobs 989/990/988): the per-request verifier needs ~450 MiB, so 1024 left ~550 MiB idle
+            // (180k smoke included); 300 gives the auto-sized cache ~+330 slots. 5090, 5 x 245k session
+            // (speedtrain-ab): with 300 the card never had less than 563 MiB free (vanilla runs down to 315), so
+            // 130 would be safe on the card (E: +87 slots), but the first slots-footprint A/B showed the Context
+            // BUDGET is a second ceiling the planner now respects (`usable_room`); 130 stays an opt-in
+            // (`LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130`) until its own arm measures it.
             decode_reserve_mib: 300,
             // the PCIe share that equalises the legs when the CPU pool and the DMA share the host's memory ceiling
-            // (P/(P+C) = 0.45, job 987-b/909; 0.45 vs 0.55: +0.5 % / +4.7 % at the auto-sized cache, equal at 2048 slots)
+            // (P/(P+C) = 0.45, job 987-b/909; 0.45 vs 0.55: +0.5 % / +4.7 % at the auto-sized cache, equal at
+            // 2048 slots)
             pcie_frac: 0.45,
             pcie_frac_set: false,
             pcie_mode: PcieMode::Auto,
@@ -98,22 +103,26 @@ impl ExpertTierConfig {
         if self.slots == 0 && self.profile.is_some() { -1 } else { self.slots }
     }
     pub(crate) fn validate(&self) -> Result<()> {
-        if self.slots < -1
+        if self.cache_shape_invalid() || self.seed_invalid() {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(())
+    }
+    fn cache_shape_invalid(&self) -> bool {
+        self.slots < -1
             || !self.pcie_frac.is_finite()
             || !(0.0..=1.0).contains(&self.pcie_frac)
             || self.adapt_swaps > 4096
             || !self.resident_budget_gib.is_finite()
             || self.resident_budget_gib < 0.0
-            || !self.seed_keep.is_finite()
+    }
+    fn seed_invalid(&self) -> bool {
+        !self.seed_keep.is_finite()
             || self.seed_keep < 0.0
             || !self.seed_usage.is_finite()
             || self.seed_usage < 0.0
             || !(0.0..=1.0).contains(&self.seed_decay)
             || self.seed_swaps > LAYERS * EXPERTS
-        {
-            return Err(Error::InvalidDimension);
-        }
-        Ok(())
     }
     /// `pcie_num = clamp(round(pcie_frac * 256), 0, 256)`.
     pub(crate) fn pcie_num(&self) -> u32 {

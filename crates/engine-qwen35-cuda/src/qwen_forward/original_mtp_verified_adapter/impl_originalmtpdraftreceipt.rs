@@ -58,6 +58,17 @@ impl<'ctx> OriginalVerifiedMtpReceipt<'ctx> {
         }
         Ok(Self { binding: binding.identity(), context, window, selection, before, first, accepted_row })
     }
+    fn commit_origin_foreign(
+        &self,
+        binding: &ModelBinding,
+        session: &QwenSession<'ctx>,
+        (committed, source_origin): (&TargetStepOrigin, &TargetStepOrigin),
+    ) -> Result<bool> {
+        Ok(!self.binding.matches(&binding.identity())
+            || !std::ptr::eq(self.context, session.mtp_context()?)
+            || !self.before.same_session(committed)
+            || !source_origin.same_prefix(committed))
+    }
     /// Must be called after the genuine verifier has committed exactly the
     /// source accept count through `QwenChunkTxn::publish_verified_joint`.
     /// The resulting `TargetStepProduct` rejects skipped, extra, manually
@@ -71,14 +82,9 @@ impl<'ctx> OriginalVerifiedMtpReceipt<'ctx> {
         let committed = session.target_origin()?;
         let (_, source_position, _, source_origin) = committed_source.mtp_source(binding, session)?;
         self.before.validate_projection_branch(session)?;
-        let expected =
-            self.first.checked_add(self.accepted_row).and_then(|n| n.checked_add(1)).ok_or(Error::Overflow)?;
-        if !self.binding.matches(&binding.identity())
-            || !std::ptr::eq(self.context, session.mtp_context()?)
-            || !self.before.same_session(&committed)
-            || !source_origin.same_prefix(&committed)
-            || source_position.get().checked_add(1).ok_or(Error::Overflow)? != committed.next_position()
-            || usize::try_from(committed.next_position()).map_err(|_| Error::Overflow)? != expected
+        let expected = window_end_row(self.first, self.accepted_row)?;
+        if self.commit_origin_foreign(binding, session, (&committed, &source_origin))?
+            || committed_position_foreign(source_position.get(), &committed, expected)?
         {
             return Err(Error::IdentityMismatch);
         }
@@ -112,15 +118,11 @@ impl<'ctx> OriginalCommittedMtpReceipt<'ctx> {
         accepted_row: usize,
     ) -> Result<Self> {
         let committed = session.target_origin()?;
-        window.validate_context(context).map_err(driver_error)?;
-        window.validate_selection(&selection).map_err(driver_error)?;
-        let first = u64::try_from(window.first_position()).map_err(|_| Error::Overflow)?;
-        let expected = first.checked_add(accepted_row as u64).and_then(|n| n.checked_add(1)).ok_or(Error::Overflow)?;
+        check_window(&window, context, &selection)?;
+        let (first, expected) = published_bounds(&window, accepted_row)?;
         if !std::ptr::eq(context, session.mtp_context()?)
             || accepted_row >= window.rows()
-            || !before.same_session(&committed)
-            || before.next_position() != first
-            || committed.next_position() != expected
+            || published_origins_foreign(&before, &committed, (first, expected))
         {
             return Err(Error::IdentityMismatch);
         }
@@ -133,25 +135,55 @@ impl<'ctx> OriginalCommittedMtpReceipt<'ctx> {
         session: &QwenSession<'ctx>,
         context: &Context<'ctx>,
     ) -> Result<()> {
-        self.window.validate_context(context).map_err(driver_error)?;
-        self.window.validate_selection(&self.selection).map_err(driver_error)?;
-        let expected = self
-            .window
-            .first_position()
-            .checked_add(self.accepted_row)
-            .and_then(|n| n.checked_add(1))
-            .ok_or(Error::Overflow)?;
+        let expected = self.checked_window_end(context)?;
         self.before.validate_projection_branch(session)?;
         self.committed.validate(session)?;
         if !self.binding.matches(&binding.identity())
             || !std::ptr::eq(self.context, context)
             || !std::ptr::eq(context, session.mtp_context()?)
-            || !self.before.same_session(&self.committed)
-            || usize::try_from(self.committed.next_position()).map_err(|_| Error::Overflow)? != expected
-            || self.accepted_row >= self.window.rows()
+            || self.committed_foreign(expected)?
         {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
     }
+    fn checked_window_end(&self, context: &Context<'ctx>) -> Result<usize> {
+        check_window(&self.window, context, &self.selection)?;
+        window_end_row(self.window.first_position(), self.accepted_row)
+    }
+    fn committed_foreign(&self, expected: usize) -> Result<bool> {
+        Ok(!self.before.same_session(&self.committed)
+            || usize::try_from(self.committed.next_position()).map_err(|_| Error::Overflow)? != expected
+            || self.accepted_row >= self.window.rows())
+    }
+}
+
+fn check_window(
+    window: &OriginalVerifyWindow<'_>,
+    context: &Context<'_>,
+    selection: &NativeHeadSelection,
+) -> Result<()> {
+    window.validate_context(context).map_err(driver_error)?;
+    window.validate_selection(selection).map_err(driver_error)?;
+    Ok(())
+}
+// The row count after `accepted_row` more rows from `first`, and one past it.
+fn window_end_row(first: usize, accepted_row: usize) -> Result<usize> {
+    first.checked_add(accepted_row).and_then(|n| n.checked_add(1)).ok_or(Error::Overflow)
+}
+fn published_origins_foreign(
+    before: &TargetStepOrigin,
+    committed: &TargetStepOrigin,
+    (first, expected): (u64, u64),
+) -> bool {
+    !before.same_session(committed) || before.next_position() != first || committed.next_position() != expected
+}
+fn published_bounds(window: &OriginalVerifyWindow<'_>, accepted_row: usize) -> Result<(u64, u64)> {
+    let first = u64::try_from(window.first_position()).map_err(|_| Error::Overflow)?;
+    let expected = first.checked_add(accepted_row as u64).and_then(|n| n.checked_add(1)).ok_or(Error::Overflow)?;
+    Ok((first, expected))
+}
+fn committed_position_foreign(source_position: u64, committed: &TargetStepOrigin, expected: usize) -> Result<bool> {
+    Ok(source_position.checked_add(1).ok_or(Error::Overflow)? != committed.next_position()
+        || usize::try_from(committed.next_position()).map_err(|_| Error::Overflow)? != expected)
 }

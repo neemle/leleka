@@ -181,7 +181,8 @@ impl DirectTier {
             match self.start_lookahead(binding) {
                 Ok(lookahead) => {
                     eprintln!(
-                        "leleka-serve cpu expert pool: router lookahead on (mapped experts, LELEKA_CPU_POOL_LOOKAHEAD=on)"
+                        "leleka-serve cpu expert pool: router lookahead on \
+                         (mapped experts, LELEKA_CPU_POOL_LOOKAHEAD=on)"
                     );
                     self.lookahead = Some(lookahead);
                 }
