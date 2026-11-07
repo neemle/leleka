@@ -43,16 +43,30 @@ pub struct PoolPlan {
     pub limit: &'static str,
 }
 
-pub fn plan_pool_workers(input: &PoolPlanInput) -> PoolPlan {
+/// A worker count and what bounded it.
+#[derive(Clone, Copy)]
+struct Bound {
+    n: usize,
+    limit: &'static str,
+}
+
+/// Physical cores counted, those of the host's package, the package count and whether the layout was known.
+fn core_layout(input: &PoolPlanInput) -> (usize, usize, usize, bool) {
     let mut cores: usize = input.cores_per_package.iter().sum();
     let mut local = input.cores_per_package.first().copied().unwrap_or(0);
     let packages = input.cores_per_package.len().max(1);
     let known = !input.cores_per_package.is_empty() && cores > 0;
     if !known {
-        // The OS did not say which logical processors share a core: counting every one as a core is what put a 256-thread machine at 255 workers.
+        // The OS did not say which logical processors share a core: counting every one as a core is what put a
+        // 256-thread machine at 255 workers.
         cores = if input.logical >= 16 { input.logical / 2 } else { input.logical };
         local = cores;
     }
+    (cores, local, packages, known)
+}
+
+/// Every physical core of the host's package but the host's, minus the reserve on a big CPU.
+fn base_bound(local: usize, packages: usize, known: bool) -> Bound {
     let mut limit = "every physical core but the host's";
     let mut n = local.saturating_sub(1).max(1); // the host thread has the first core
     if !known {
@@ -66,26 +80,38 @@ pub fn plan_pool_workers(input: &PoolPlanInput) -> PoolPlan {
             limit = "physical cores, one kept free";
         }
     }
+    Bound { n, limit }
+}
+
+/// A hybrid CPU with more E-cores than P-cores: the P-cores but the host's plus half of the E-cores.
+fn cap_hybrid(input: &PoolPlanInput, b: Bound) -> Bound {
     if input.p_cores > 0 && input.e_cores > input.p_cores {
-        // a hybrid CPU with more E-cores than P-cores: the P-cores but the host's plus half of the E-cores
         let h = (input.p_cores - 1 + input.e_cores / 2).max(1);
-        if h < n {
-            n = h;
-            limit = "the performance cores and half of the efficiency cores";
+        if h < b.n {
+            return Bound { n: h, limit: "the performance cores and half of the efficiency cores" };
         }
     }
+    b
+}
+
+/// A container CPU quota below the count.
+fn cap_quota(input: &PoolPlanInput, b: Bound) -> Bound {
     if input.cpu_quota > 0.0 {
         let q = ((input.cpu_quota as usize).saturating_sub(1)).max(1);
-        if q < n {
-            n = q;
-            limit = "the container's CPU quota";
+        if q < b.n {
+            return Bound { n: q, limit: "the container's CPU quota" };
         }
     }
-    if n > WORKERS_CAP {
-        n = WORKERS_CAP;
-        limit = "the measured cap";
+    b
+}
+
+pub fn plan_pool_workers(input: &PoolPlanInput) -> PoolPlan {
+    let (cores, local, packages, known) = core_layout(input);
+    let mut b = cap_quota(input, cap_hybrid(input, base_bound(local, packages, known)));
+    if b.n > WORKERS_CAP {
+        b = Bound { n: WORKERS_CAP, limit: "the measured cap" };
     }
-    PoolPlan { workers: n.max(1), cores, cores_local: local, packages, topology_known: known, limit }
+    PoolPlan { workers: b.n.max(1), cores, cores_local: local, packages, topology_known: known, limit: b.limit }
 }
 
 /// The CPU this process runs on, as far as this build can read it.

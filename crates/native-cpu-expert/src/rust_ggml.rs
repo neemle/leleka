@@ -124,11 +124,15 @@ mod tests {
 mod impl_kind;
 #[allow(unused_imports)]
 use impl_kind::alloc;
+#[allow(unused_imports)]
+use impl_kind::bf16_bits;
 mod impl_nativeformat;
 #[allow(unused_imports)]
 pub use impl_nativeformat::dot;
 #[allow(unused_imports)]
 use impl_nativeformat::float_dot;
+#[allow(unused_imports)]
+use impl_nativeformat::iq4nl_dot;
 #[allow(unused_imports)]
 use impl_nativeformat::q1_dot;
 #[allow(unused_imports)]

@@ -21,24 +21,21 @@ unsafe extern "C" {
     fn sysconf(name: i32) -> i64;
     fn madvise(addr: *mut u8, len: usize, advice: i32) -> i32;
 }
-pub(super) fn stack_size() -> Result<usize> {
-    #[cfg(not(target_env = "gnu"))]
-    {
-        return Err(Error::Unsupported);
-    }
-    // SAFETY: `limit`/`attr`/`size` are live, writable locals of the exact glibc layouts (struct rlimit = 2*u64,
-    // pthread_attr_t = 56 bytes, align 8); the attr is destroyed exactly once, only after a successful getattr.
-    #[cfg(target_env = "gnu")]
+/// The soft stack limit is finite and within 8 MiB.
+#[cfg(target_env = "gnu")]
+fn stack_limit_ok() -> bool {
+    let mut limit = Limit { current: 0, max: 0 };
+    // SAFETY: `limit` is a live, writable local of the exact glibc layout (struct rlimit = 2*u64).
+    let rc = unsafe { getrlimit(3, &mut limit) };
+    rc == 0 && limit.current != 0 && limit.current != u64::MAX && limit.current <= 8 * 1024 * 1024
+}
+/// The default pthread stack size, if it is within 8 MiB.
+#[cfg(target_env = "gnu")]
+fn default_stack() -> Result<usize> {
+    let mut attr = Attr { words: [0; 7] };
+    // SAFETY: `attr`/`size` are live, writable locals of the exact glibc layouts (pthread_attr_t = 56 bytes, align
+    // 8); the attr is destroyed exactly once, only after a successful getattr.
     unsafe {
-        let mut limit = Limit { current: 0, max: 0 };
-        if getrlimit(3, &mut limit) != 0
-            || limit.current == 0
-            || limit.current == u64::MAX
-            || limit.current > 8 * 1024 * 1024
-        {
-            return Err(Error::Unsupported);
-        }
-        let mut attr = Attr { words: [0; 7] };
         if pthread_getattr_default_np(&mut attr) != 0 {
             return Err(Error::Unsupported);
         }
@@ -52,13 +49,27 @@ pub(super) fn stack_size() -> Result<usize> {
         }
     }
 }
+pub(super) fn stack_size() -> Result<usize> {
+    #[cfg(not(target_env = "gnu"))]
+    {
+        return Err(Error::Unsupported);
+    }
+    #[cfg(target_env = "gnu")]
+    {
+        if !stack_limit_ok() {
+            return Err(Error::Unsupported);
+        }
+        default_stack()
+    }
+}
 fn read_cpu(cpu: i32, key: &str) -> i64 {
     std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/topology/{key}"))
         .ok()
         .and_then(|s| s.split_whitespace().next()?.parse().ok())
         .unwrap_or(-1)
 }
-pub(super) fn cores(skip_first: bool) -> Vec<i32> {
+/// The CPUs this process may run on (affinity mask, else every configured processor).
+fn allowed_cpus() -> Vec<i32> {
     let mut set = [0usize; 16];
     let mut allowed = Vec::new();
     // SAFETY: initialized Linux cpu_set_t-sized mask, no pointer retention.
@@ -69,14 +80,18 @@ pub(super) fn cores(skip_first: bool) -> Vec<i32> {
             }
         }
     } else {
+        // SAFETY: sysconf(_SC_NPROCESSORS_CONF) reads no caller memory.
         let n = unsafe { sysconf(84) };
         for i in 0..n.max(0) {
             allowed.push(i as i32);
         }
     }
+    allowed
+}
+pub(super) fn cores(skip_first: bool) -> Vec<i32> {
     let mut seen = Vec::new();
     let mut physical = Vec::new();
-    for cpu in allowed {
+    for cpu in allowed_cpus() {
         let key = (read_cpu(cpu, "physical_package_id"), read_cpu(cpu, "core_id"));
         if key.0 >= 0 && key.1 >= 0 {
             if seen.contains(&key) {

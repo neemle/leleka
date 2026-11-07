@@ -13,28 +13,13 @@ pub(in super::super) fn gate_each(
     mut write: impl FnMut(usize, usize, f32),
 ) {
     let empty = ActQ::default();
-    let mut aa = [&empty; MAX_ROWS];
-    for t in 0..a.len() {
-        aa[t] = &a[t].0;
-    }
+    let aa = act_refs(a, &empty);
+    let n = a.len();
     let mut g = [0.0; MAX_ROWS];
     let mut u = g;
     for r in r0..r1 {
-        row(
-            &blob[(2 * r) * 640..(2 * r + 1) * 640],
-            &blob[GU_SCALES + 2 * r * 80..GU_SCALES + (2 * r + 1) * 80],
-            &aa[..a.len()],
-            &mut g[..a.len()],
-            false,
-        );
-        row(
-            &blob[(2 * r + 1) * 640..(2 * r + 2) * 640],
-            &blob[GU_SCALES + (2 * r + 1) * 80..GU_SCALES + (2 * r + 2) * 80],
-            &aa[..a.len()],
-            &mut u[..a.len()],
-            false,
-        );
-        for t in 0..a.len() {
+        gate_up_pair(blob, r, &aa[..n], &mut g[..n], &mut u[..n], false);
+        for t in 0..n {
             write(t, r, silu(g[t], u[t]));
         }
     }
@@ -47,20 +32,12 @@ pub(in super::super) fn down_each(
     mut write: impl FnMut(usize, usize, f32),
 ) {
     let empty = ActQ::default();
-    let mut aa = [&empty; MAX_ROWS];
-    for t in 0..a.len() {
-        aa[t] = &a[t].0;
-    }
+    let aa = act_refs(a, &empty);
+    let n = a.len();
     let mut v = [0.0; MAX_ROWS];
     for r in r0..r1 {
-        row(
-            &blob[D_CODES + r * 160..D_CODES + (r + 1) * 160],
-            &blob[D_SCALES + r * 20..D_SCALES + (r + 1) * 20],
-            &aa[..a.len()],
-            &mut v[..a.len()],
-            false,
-        );
-        for t in 0..a.len() {
+        down_row(blob, r, &aa[..n], &mut v[..n], false);
+        for t in 0..n {
             write(t, r, v[t]);
         }
     }
@@ -75,31 +52,12 @@ pub(in super::super) fn whole_single(blob: &[u8], a: &PlanarActivation, out: &mu
     let mut g = [0.0];
     let mut u = [0.0];
     for r in 0..FF {
-        row(
-            &blob[(2 * r) * 640..(2 * r + 1) * 640],
-            &blob[GU_SCALES + 2 * r * 80..GU_SCALES + (2 * r + 1) * 80],
-            &[&a.0],
-            &mut g,
-            oracle,
-        );
-        row(
-            &blob[(2 * r + 1) * 640..(2 * r + 2) * 640],
-            &blob[GU_SCALES + (2 * r + 1) * 80..GU_SCALES + (2 * r + 2) * 80],
-            &[&a.0],
-            &mut u,
-            oracle,
-        );
+        gate_up_pair(blob, r, &[&a.0], &mut g, &mut u, oracle);
         s.ff[r] = silu(g[0], u[0]);
     }
     s.a2.quantize(&s.ff).expect("admitted legacy whole geometry");
     for (r, o) in out.iter_mut().enumerate() {
-        row(
-            &blob[D_CODES + r * 160..D_CODES + (r + 1) * 160],
-            &blob[D_SCALES + r * 20..D_SCALES + (r + 1) * 20],
-            &[&s.a2.0],
-            &mut g,
-            oracle,
-        );
+        down_row(blob, r, &[&s.a2.0], &mut g, oracle);
         *o = g[0];
     }
 }

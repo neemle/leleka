@@ -77,47 +77,64 @@ pub(super) unsafe fn dot512(row: &[u8], a: &[&ActQ], r: &mut [f32]) {
         }
     }
 }
+/// The block scales of blocks `b0..b0 + n` duplicated per half-block lane, with the lane mask of the `n` blocks.
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vbmi,avx512vnni,avx2,fma,f16c")]
+unsafe fn block_scales512(row: &[u8], b0: usize, n: usize) -> (u16, __m512) {
+    unsafe {
+        let dup = _mm512_setr_epi32(0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7);
+        let mask = if n == 8 { 0xffff } else { ((1u32 << (2 * n)) - 1) as u16 };
+        let mut sc = [0u16; 8];
+        for i in 0..n {
+            sc[i] = u16::from_le_bytes([row[(b0 + i) * 18], row[(b0 + i) * 18 + 1]]);
+        }
+        let d8 = _mm512_castps256_ps512(_mm256_cvtph_ps(_mm_loadu_si128(sc.as_ptr().cast())));
+        (mask, _mm512_maskz_mov_ps(mask, _mm512_permutexvar_ps(dup, d8)))
+    }
+}
+/// The `n` blocks from `b0` of one row against `N` tokens: `acc[t] += scale lane * dpbusd(weights, token bytes)`.
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vbmi,avx512vnni,avx2,fma,f16c")]
+unsafe fn blocks512<const N: usize>(
+    row: &[u8],
+    a: &[&ActQ],
+    (b0, n): (usize, usize),
+    p: &[__m512; 8],
+    acc: &mut [__m512; 8],
+) {
+    unsafe {
+        let base = _mm512_setr_epi32(0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1);
+        for i in 0..n {
+            let b = b0 + i;
+            let packed = _mm_loadu_si128(row.as_ptr().add(b * 18 + 2).cast());
+            let lanes = _mm512_cvtepu16_epi64(packed);
+            let ctrl = _mm512_set1_epi64(0x0e0c0a0806040200);
+            let w = _mm512_and_si512(_mm512_multishift_epi64_epi8(ctrl, lanes), _mm512_set1_epi8(3));
+            let idx = _mm512_add_epi32(base, _mm512_set1_epi32(2 * i as i32));
+            for t in 0..N {
+                let a = a[t];
+                let dot =
+                    _mm512_dpbusd_epi32(_mm512_setzero_si512(), w, _mm512_loadu_si512(a.q.as_ptr().add(b * 64).cast()));
+                acc[t] = _mm512_fmadd_ps(_mm512_permutexvar_ps(idx, p[t]), _mm512_cvtepi32_ps(dot), acc[t]);
+            }
+        }
+    }
+}
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vbmi,avx512vnni,avx2,fma,f16c")]
 unsafe fn dot512_n<const N: usize>(row: &[u8], a: &[&ActQ], r: &mut [f32]) {
     unsafe {
         assert!(N <= 8 && a.len() == N && r.len() == N && row.len() <= 40 * 18);
         let mut acc = [_mm512_setzero_ps(); 8];
         let mut corr = [_mm512_setzero_ps(); 8];
-        let base = _mm512_setr_epi32(0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1);
-        let dup = _mm512_setr_epi32(0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7);
         let nb = row.len() / 18;
         for b0 in (0..nb).step_by(8) {
             let n = (nb - b0).min(8);
-            let mask = if n == 8 { 0xffff } else { ((1u32 << (2 * n)) - 1) as u16 };
-            let mut sc = [0u16; 8];
-            for i in 0..n {
-                sc[i] = u16::from_le_bytes([row[(b0 + i) * 18], row[(b0 + i) * 18 + 1]]);
-            }
-            let d8 = _mm512_castps256_ps512(_mm256_cvtph_ps(_mm_loadu_si128(sc.as_ptr().cast())));
-            let dd = _mm512_maskz_mov_ps(mask, _mm512_permutexvar_ps(dup, d8));
+            let (mask, dd) = block_scales512(row, b0, n);
             let mut p = [_mm512_setzero_ps(); 8];
             for t in 0..N {
                 let a = a[t];
                 p[t] = _mm512_mul_ps(dd, _mm512_maskz_loadu_ps(mask, a.scale.as_ptr().add(2 * b0)));
                 corr[t] = _mm512_fmadd_ps(dd, _mm512_maskz_loadu_ps(mask, a.hx.as_ptr().add(2 * b0)), corr[t]);
             }
-            for i in 0..n {
-                let b = b0 + i;
-                let packed = _mm_loadu_si128(row.as_ptr().add(b * 18 + 2).cast());
-                let lanes = _mm512_cvtepu16_epi64(packed);
-                let ctrl = _mm512_set1_epi64(0x0e0c0a0806040200);
-                let w = _mm512_and_si512(_mm512_multishift_epi64_epi8(ctrl, lanes), _mm512_set1_epi8(3));
-                let idx = _mm512_add_epi32(base, _mm512_set1_epi32(2 * i as i32));
-                for t in 0..N {
-                    let a = a[t];
-                    let dot = _mm512_dpbusd_epi32(
-                        _mm512_setzero_si512(),
-                        w,
-                        _mm512_loadu_si512(a.q.as_ptr().add(b * 64).cast()),
-                    );
-                    acc[t] = _mm512_fmadd_ps(_mm512_permutexvar_ps(idx, p[t]), _mm512_cvtepi32_ps(dot), acc[t]);
-                }
-            }
+            blocks512::<N>(row, a, (b0, n), &p, &mut acc);
         }
         for t in 0..N {
             r[t] = _mm512_reduce_add_ps(acc[t]) - _mm512_reduce_add_ps(corr[t]);

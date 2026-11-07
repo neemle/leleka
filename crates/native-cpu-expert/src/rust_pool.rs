@@ -85,12 +85,14 @@ pub(super) struct NativePool {
     timing: Option<[f64; TIMING_STAGES]>,
 }
 
+mod exec;
 mod impl_default_for_nativeact;
 #[allow(unused_imports)]
 use impl_default_for_nativeact::all_finite;
 #[allow(unused_imports)]
 use impl_default_for_nativeact::allocated;
 mod impl_shared;
+mod stage;
 #[allow(unused_imports)]
 use impl_shared::tasks_per_thread;
 mod impl_nativepool;

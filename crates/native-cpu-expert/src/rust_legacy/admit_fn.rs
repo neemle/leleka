@@ -31,29 +31,14 @@ pub(super) fn admit(
 pub fn gate_up_rows(blob: &[u8], a: &[&PlanarActivation], out: &mut [&mut [f32]], r0: usize, r1: usize) -> Result<()> {
     admit(blob, a, out, FF, 80, r0, r1)?;
     let empty = ActQ::default();
-    let mut aa = [&empty; MAX_ROWS];
-    for t in 0..a.len() {
-        aa[t] = &a[t].0;
-    }
+    let aa = act_refs(a, &empty);
+    let n = a.len();
     let mut g = [0.0; MAX_ROWS];
     let mut u = [0.0; MAX_ROWS];
     // Original row-range APIs always use row_dot, even in oracle activation mode.
     for r in r0..r1 {
-        row(
-            &blob[(2 * r) * 640..(2 * r + 1) * 640],
-            &blob[GU_SCALES + 2 * r * 80..GU_SCALES + (2 * r + 1) * 80],
-            &aa[..a.len()],
-            &mut g[..a.len()],
-            false,
-        );
-        row(
-            &blob[(2 * r + 1) * 640..(2 * r + 2) * 640],
-            &blob[GU_SCALES + (2 * r + 1) * 80..GU_SCALES + (2 * r + 2) * 80],
-            &aa[..a.len()],
-            &mut u[..a.len()],
-            false,
-        );
-        for t in 0..a.len() {
+        gate_up_pair(blob, r, &aa[..n], &mut g[..n], &mut u[..n], false);
+        for t in 0..n {
             out[t][r] = silu(g[t], u[t]);
         }
     }
@@ -62,33 +47,19 @@ pub fn gate_up_rows(blob: &[u8], a: &[&PlanarActivation], out: &mut [&mut [f32]]
 pub fn down_rows(blob: &[u8], a: &[&PlanarActivation], out: &mut [&mut [f32]], r0: usize, r1: usize) -> Result<()> {
     admit(blob, a, out, H, 20, r0, r1)?;
     let empty = ActQ::default();
-    let mut aa = [&empty; MAX_ROWS];
-    for t in 0..a.len() {
-        aa[t] = &a[t].0;
-    }
+    let aa = act_refs(a, &empty);
+    let n = a.len();
     let mut v = [0.0; MAX_ROWS];
     for r in r0..r1 {
-        row(
-            &blob[D_CODES + r * 160..D_CODES + (r + 1) * 160],
-            &blob[D_SCALES + r * 20..D_SCALES + (r + 1) * 20],
-            &aa[..a.len()],
-            &mut v[..a.len()],
-            false,
-        );
-        for t in 0..a.len() {
+        down_row(blob, r, &aa[..n], &mut v[..n], false);
+        for t in 0..n {
             out[t][r] = v[t];
         }
     }
     Ok(())
 }
-pub fn expert_quantized(
-    blob: &[u8],
-    a: &[&PlanarActivation],
-    out: &mut [&mut [f32]],
-    scratch: &mut PlanarScratch,
-) -> Result<()> {
-    // The Original multi entry falls back to complete per-token experts for
-    // oracle mode or a call wider than its eight-row multi scratch.
+/// Shape and CPU admission of a whole multi-token expert call.
+fn admit_expert(blob: &[u8], a: &[&PlanarActivation], out: &[&mut [f32]]) -> Result<()> {
     if blob.len() != BLOB
         || a.is_empty()
         || a.len() > i32::MAX as usize
@@ -101,6 +72,40 @@ pub fn expert_quantized(
     if !legacy_supported() {
         return Err(Error::Unsupported);
     }
+    Ok(())
+}
+/// Gate/up pass of an eight-row-or-fewer multi call: the SiLU product of every hidden row into `scratch.ff`.
+fn hidden_rows(blob: &[u8], aa: &[&ActQ], scratch: &mut PlanarScratch, oracle: bool) {
+    let n = aa.len();
+    let mut g = [0.0; MAX_ROWS];
+    let mut u = [0.0; MAX_ROWS];
+    for r in 0..FF {
+        gate_up_pair(blob, r, aa, &mut g[..n], &mut u[..n], oracle);
+        for t in 0..n {
+            scratch.ff[t][r] = silu(g[t], u[t]);
+        }
+    }
+}
+/// Down pass of a multi call against the requantized hidden rows `aa`, into the token outputs.
+fn output_rows(blob: &[u8], aa: &[&ActQ], out: &mut [&mut [f32]], oracle: bool) {
+    let n = aa.len();
+    let mut g = [0.0; MAX_ROWS];
+    for r in 0..H {
+        down_row(blob, r, aa, &mut g[..n], oracle);
+        for t in 0..n {
+            out[t][r] = g[t];
+        }
+    }
+}
+pub fn expert_quantized(
+    blob: &[u8],
+    a: &[&PlanarActivation],
+    out: &mut [&mut [f32]],
+    scratch: &mut PlanarScratch,
+) -> Result<()> {
+    // The Original multi entry falls back to complete per-token experts for
+    // oracle mode or a call wider than its eight-row multi scratch.
+    admit_expert(blob, a, out)?;
     let oracle = oracle_q8_zero_enabled();
     if oracle || a.len() > MAX_ROWS {
         for t in 0..a.len() {
@@ -108,50 +113,17 @@ pub fn expert_quantized(
         }
         return Ok(());
     }
+    let n = a.len();
     let empty = ActQ::default();
-    let mut aa = [&empty; MAX_ROWS];
-    for t in 0..a.len() {
-        aa[t] = &a[t].0;
-    }
-    let mut g = [0.0; MAX_ROWS];
-    let mut u = [0.0; MAX_ROWS];
-    for r in 0..FF {
-        row(
-            &blob[(2 * r) * 640..(2 * r + 1) * 640],
-            &blob[GU_SCALES + 2 * r * 80..GU_SCALES + (2 * r + 1) * 80],
-            &aa[..a.len()],
-            &mut g[..a.len()],
-            oracle,
-        );
-        row(
-            &blob[(2 * r + 1) * 640..(2 * r + 2) * 640],
-            &blob[GU_SCALES + (2 * r + 1) * 80..GU_SCALES + (2 * r + 2) * 80],
-            &aa[..a.len()],
-            &mut u[..a.len()],
-            oracle,
-        );
-        for t in 0..a.len() {
-            scratch.ff[t][r] = silu(g[t], u[t]);
-        }
-    }
-    for t in 0..a.len() {
+    let mut aa = act_refs(a, &empty);
+    hidden_rows(blob, &aa[..n], scratch, oracle);
+    for t in 0..n {
         scratch.a2[t].quantize(&scratch.ff[t])?;
     }
-    for t in 0..a.len() {
+    for t in 0..n {
         aa[t] = &scratch.a2[t].0;
     }
-    for r in 0..H {
-        row(
-            &blob[D_CODES + r * 160..D_CODES + (r + 1) * 160],
-            &blob[D_SCALES + r * 20..D_SCALES + (r + 1) * 20],
-            &aa[..a.len()],
-            &mut g[..a.len()],
-            oracle,
-        );
-        for t in 0..a.len() {
-            out[t][r] = g[t];
-        }
-    }
+    output_rows(blob, &aa[..n], out, oracle);
     Ok(())
 }
 pub fn expert(blob: &[u8], x: &[f32], out: &mut [f32], scratch: &mut PlanarScratch) -> Result<()> {
@@ -162,22 +134,18 @@ pub fn expert(blob: &[u8], x: &[f32], out: &mut [f32], scratch: &mut PlanarScrat
     a.quantize(x)?;
     expert_quantized(blob, &[&a], &mut [out], scratch)
 }
-/// Original scalar benchmark, deliberately distinct from VNNI evaluation order.
-pub fn expert_scalar(blob: &[u8], x: &[f32], out: &mut [f32], quantized: bool) -> Result<()> {
-    if blob.len() != BLOB || x.len() != H || out.len() != H {
-        return Err(Error::Shape);
+/// Overwrite `values` with the dequantized activation `scale * q` (the scalar reference's quantized operand).
+fn dequantize(a: &PlanarActivation, values: &mut [f32]) {
+    for (i, v) in values.iter_mut().enumerate() {
+        *v = a.0.scale[i / 32] * a.0.q[i] as f32;
     }
-    let mut xq = [0.0; H];
-    let mut a = PlanarActivation::default();
-    let input = if quantized {
-        a.quantize(x)?;
-        for (i, v) in xq.iter_mut().enumerate() {
-            *v = a.0.scale[i / 32] * a.0.q[i] as f32;
-        }
-        &xq[..]
-    } else {
-        x
-    };
+}
+/// Ternary weight `{-1, 0, 1, 2}` (as a float) at position `j` of block `b` of the row starting at `row_at`.
+fn trit(blob: &[u8], row_at: usize, b: usize, j: usize) -> f32 {
+    (((blob[row_at + b * 16 + j / 4] >> (2 * (j % 4))) & 3) as i32 - 1) as f32
+}
+/// The scalar gate/up pass: `silu(gate . input, up . input)` of every hidden row.
+fn scalar_gate_up(blob: &[u8], input: &[f32]) -> [f32; FF] {
     let mut ff = [0.0; FF];
     for r in 0..FF {
         let mut sg = 0.0;
@@ -187,31 +155,46 @@ pub fn expert_scalar(blob: &[u8], x: &[f32], out: &mut [f32], quantized: bool) -
             let du = half(&blob[GU_SCALES + (2 * r + 1) * 80 + 2 * b..]);
             for j in 0..64 {
                 let o = b * 64 + j;
-                sg += (((blob[2 * r * 640 + b * 16 + j / 4] >> (2 * (j % 4))) & 3) as i32 - 1) as f32 * dg * input[o];
-                su += (((blob[(2 * r + 1) * 640 + b * 16 + j / 4] >> (2 * (j % 4))) & 3) as i32 - 1) as f32
-                    * du
-                    * input[o];
+                sg += trit(blob, 2 * r * 640, b, j) * dg * input[o];
+                su += trit(blob, (2 * r + 1) * 640, b, j) * du * input[o];
             }
         }
         ff[r] = silu(sg, su);
     }
-    if quantized {
-        a.quantize(&ff)?;
-        for (i, v) in ff.iter_mut().enumerate() {
-            *v = a.0.scale[i / 32] * a.0.q[i] as f32;
-        }
-    }
+    ff
+}
+/// The scalar down pass over the hidden row `ff`.
+fn scalar_down(blob: &[u8], ff: &[f32; FF], out: &mut [f32]) {
     for (r, value) in out.iter_mut().enumerate() {
         let mut sum = 0.0;
         for b in 0..10 {
             let d = half(&blob[D_SCALES + r * 20 + 2 * b..]);
             for j in 0..64 {
-                sum += (((blob[D_CODES + r * 160 + b * 16 + j / 4] >> (2 * (j % 4))) & 3) as i32 - 1) as f32
-                    * d
-                    * ff[b * 64 + j];
+                sum += trit(blob, D_CODES + r * 160, b, j) * d * ff[b * 64 + j];
             }
         }
         *value = sum;
     }
+}
+/// Original scalar benchmark, deliberately distinct from VNNI evaluation order.
+pub fn expert_scalar(blob: &[u8], x: &[f32], out: &mut [f32], quantized: bool) -> Result<()> {
+    if blob.len() != BLOB || x.len() != H || out.len() != H {
+        return Err(Error::Shape);
+    }
+    let mut xq = [0.0; H];
+    let mut a = PlanarActivation::default();
+    let input = if quantized {
+        a.quantize(x)?;
+        dequantize(&a, &mut xq);
+        &xq[..]
+    } else {
+        x
+    };
+    let mut ff = scalar_gate_up(blob, input);
+    if quantized {
+        a.quantize(&ff)?;
+        dequantize(&a, &mut ff);
+    }
+    scalar_down(blob, &ff, out);
     Ok(())
 }

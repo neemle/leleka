@@ -43,6 +43,50 @@ pub(super) fn q8k_fast() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LELEKA_Q8K").as_deref() != Ok("legacy"))
 }
+/// Horizontal maximum of the 8 lanes of `m` (high half first, then the pairwise reductions).
+#[target_feature(enable = "avx2,fma,f16c")]
+unsafe fn hmax_ps(m: __m256) -> f32 {
+    let mut h = _mm_max_ps(_mm256_extractf128_ps::<1>(m), _mm256_castps256_ps128(m));
+    h = _mm_max_ps(h, _mm_movehl_ps(h, h));
+    h = _mm_max_ss(h, _mm_movehdup_ps(h));
+    _mm_cvtss_f32(h)
+}
+/// Largest magnitude of the 256 floats of `xb`.
+#[target_feature(enable = "avx2,fma,f16c")]
+unsafe fn absmax256(xb: &[f32]) -> f32 {
+    unsafe {
+        let sign = _mm256_set1_ps(-0.0);
+        let mut m = _mm256_setzero_ps();
+        for c in 0..32 {
+            m = _mm256_max_ps(m, _mm256_andnot_ps(sign, _mm256_loadu_ps(xb.as_ptr().add(8 * c))));
+        }
+        hmax_ps(m)
+    }
+}
+/// Quantize the 256 floats of `xb` with `iscale` into `y.qs` and rebuild `y.bsums`.
+#[target_feature(enable = "avx2,fma,f16c")]
+unsafe fn q8_k_store(xb: &[f32], iscale: f32, y: &mut Q8K) {
+    unsafe {
+        let vs = _mm256_set1_ps(iscale);
+        let magic = _mm256_set1_ps(12_582_912.0);
+        let mant = _mm256_set1_epi32(0x007f_ffff);
+        let bias = _mm256_set1_epi32(0x0040_0000);
+        let top = _mm256_set1_epi32(127);
+        let q = |c: usize| {
+            let v = _mm256_add_ps(_mm256_mul_ps(vs, _mm256_loadu_ps(xb.as_ptr().add(8 * c))), magic);
+            _mm256_min_epi32(_mm256_sub_epi32(_mm256_and_si256(_mm256_castps_si256(v), mant), bias), top)
+        };
+        for g in 0..8 {
+            let a = _mm256_packs_epi32(q(4 * g), q(4 * g + 1));
+            let b = _mm256_packs_epi32(q(4 * g + 2), q(4 * g + 3));
+            let p = _mm256_permutevar8x32_epi32(_mm256_packs_epi16(a, b), _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7));
+            _mm256_storeu_si256(y.qs.as_mut_ptr().add(32 * g).cast(), p);
+        }
+        for (sum, q) in y.bsums.iter_mut().zip(y.qs.chunks_exact(16)) {
+            *sum = q.iter().map(|&v| v as i32).sum::<i32>() as i16;
+        }
+    }
+}
 /// `q8_k` with the 256 products, roundings and the clamp in 256-bit lanes: the same IEEE multiply `iscale*x`, the same magic-number
 /// `nearest_int` (add 12582912, mantissa bits), `min(127)`; the signed maximum is the FIRST element of largest magnitude (the scalar loop's
 /// strict `>`), `d = 1/iscale`, `bsums` summed as before, and an all-zero block leaves `bsums` as the scalar one does. Inputs must be finite
@@ -52,15 +96,7 @@ pub(super) unsafe fn q8_k_avx2(x: &[f32], y: &mut [Q8K]) {
     unsafe {
         assert_eq!(x.len(), 256 * y.len());
         for (xb, y) in x.chunks_exact(256).zip(y) {
-            let sign = _mm256_set1_ps(-0.0);
-            let mut m = _mm256_setzero_ps();
-            for c in 0..32 {
-                m = _mm256_max_ps(m, _mm256_andnot_ps(sign, _mm256_loadu_ps(xb.as_ptr().add(8 * c))));
-            }
-            let mut h = _mm_max_ps(_mm256_extractf128_ps::<1>(m), _mm256_castps256_ps128(m));
-            h = _mm_max_ps(h, _mm_movehl_ps(h, h));
-            h = _mm_max_ss(h, _mm_movehdup_ps(h));
-            let amax = _mm_cvtss_f32(h);
+            let amax = absmax256(xb);
             if amax == 0.0 {
                 y.d = 0.0;
                 y.qs.fill(0);
@@ -68,25 +104,7 @@ pub(super) unsafe fn q8_k_avx2(x: &[f32], y: &mut [Q8K]) {
             }
             let max = *xb.iter().find(|v| v.abs() == amax).unwrap_or(&amax);
             let iscale = -127.0 / max;
-            let vs = _mm256_set1_ps(iscale);
-            let magic = _mm256_set1_ps(12_582_912.0);
-            let mant = _mm256_set1_epi32(0x007f_ffff);
-            let bias = _mm256_set1_epi32(0x0040_0000);
-            let top = _mm256_set1_epi32(127);
-            let q = |c: usize| {
-                let v = _mm256_add_ps(_mm256_mul_ps(vs, _mm256_loadu_ps(xb.as_ptr().add(8 * c))), magic);
-                _mm256_min_epi32(_mm256_sub_epi32(_mm256_and_si256(_mm256_castps_si256(v), mant), bias), top)
-            };
-            for g in 0..8 {
-                let a = _mm256_packs_epi32(q(4 * g), q(4 * g + 1));
-                let b = _mm256_packs_epi32(q(4 * g + 2), q(4 * g + 3));
-                let p =
-                    _mm256_permutevar8x32_epi32(_mm256_packs_epi16(a, b), _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7));
-                _mm256_storeu_si256(y.qs.as_mut_ptr().add(32 * g).cast(), p);
-            }
-            for (sum, q) in y.bsums.iter_mut().zip(y.qs.chunks_exact(16)) {
-                *sum = q.iter().map(|&v| v as i32).sum::<i32>() as i16;
-            }
+            q8_k_store(xb, iscale, y);
             y.d = 1.0 / iscale;
         }
     }
@@ -105,10 +123,7 @@ pub(super) unsafe fn q8_zero(x: &[f32], y: &mut [Q8Zero]) {
             m = _mm256_max_ps(m, _mm256_andnot_ps(sign, v1));
             m = _mm256_max_ps(m, _mm256_andnot_ps(sign, v2));
             m = _mm256_max_ps(m, _mm256_andnot_ps(sign, v3));
-            let mut h = _mm_max_ps(_mm256_extractf128_ps::<1>(m), _mm256_castps256_ps128(m));
-            h = _mm_max_ps(h, _mm_movehl_ps(h, h));
-            h = _mm_max_ss(h, _mm_movehdup_ps(h));
-            let amax = _mm_cvtss_f32(h);
+            let amax = hmax_ps(m);
             let d = amax / 127.0;
             y.d = to_half(d);
             let inv = _mm256_set1_ps(if amax != 0.0 { 127.0 / amax } else { 0.0 });
@@ -124,39 +139,51 @@ pub(super) unsafe fn q8_zero(x: &[f32], y: &mut [Q8Zero]) {
         }
     }
 }
+/// Scale (`amax / 127`, 0 for an all-zero block) of the 32 floats `v` of a Q8 one-block.
 #[target_feature(enable = "avx2,fma,f16c")]
-pub(super) unsafe fn q8_one_avx2(x: &[f32], a: &mut ActQ) {
+unsafe fn q8_one_scale(v: &[__m256; 4]) -> f32 {
+    let absmask = _mm256_castsi256_ps(_mm256_set1_epi32(0x7fffffff));
+    let mut m = _mm256_setzero_ps();
+    for x in v {
+        m = _mm256_max_ps(m, _mm256_and_ps(*x, absmask));
+    }
+    let mut h = _mm_max_ps(_mm256_castps256_ps128(m), _mm256_extractf128_ps::<1>(m));
+    h = _mm_max_ps(h, _mm_movehl_ps(h, h));
+    let amax = _mm_cvtss_f32(_mm_max_ss(h, _mm_movehdup_ps(h)));
+    if amax > 0.0 { amax / 127.0 } else { 0.0 }
+}
+/// Round-half-away, clamp to +-127 and store the 32 quantized values of `v` into `qi`; returns their lane sums.
+#[target_feature(enable = "avx2,fma,f16c")]
+unsafe fn q8_one_round(v: &[__m256; 4], inv: f32, qi: &mut [i32; 32]) -> __m256i {
     unsafe {
-        assert!(x.len() <= 2560 && x.len() % 32 == 0);
-        a.nchunks = (x.len() / 32) as i32;
-        let absmask = _mm256_castsi256_ps(_mm256_set1_epi32(0x7fffffff));
         let half = _mm256_set1_ps(0.5);
         let mhalf = _mm256_set1_ps(-0.5);
         let zero = _mm256_setzero_ps();
         let lo = _mm256_set1_epi32(-127);
         let hi = _mm256_set1_epi32(127);
+        let vinv = _mm256_set1_ps(inv);
+        let mut sum = _mm256_setzero_si256();
+        for i in 0..4 {
+            let t = _mm256_mul_ps(v[i], vinv);
+            let r = _mm256_add_ps(t, _mm256_blendv_ps(mhalf, half, _mm256_cmp_ps::<_CMP_GE_OQ>(t, zero)));
+            let q = _mm256_min_epi32(_mm256_max_epi32(_mm256_cvttps_epi32(r), lo), hi);
+            sum = _mm256_add_epi32(sum, q);
+            _mm256_storeu_si256(qi.as_mut_ptr().add(8 * i).cast(), q);
+        }
+        sum
+    }
+}
+#[target_feature(enable = "avx2,fma,f16c")]
+pub(super) unsafe fn q8_one_avx2(x: &[f32], a: &mut ActQ) {
+    unsafe {
+        assert!(x.len() <= 2560 && x.len() % 32 == 0);
+        a.nchunks = (x.len() / 32) as i32;
         for (k, xb) in x.chunks_exact(32).enumerate() {
-            let mut v = [_mm256_setzero_ps(); 4];
-            let mut m = _mm256_setzero_ps();
-            for i in 0..4 {
-                v[i] = _mm256_loadu_ps(xb.as_ptr().add(8 * i));
-                m = _mm256_max_ps(m, _mm256_and_ps(v[i], absmask));
-            }
-            let mut h = _mm_max_ps(_mm256_castps256_ps128(m), _mm256_extractf128_ps::<1>(m));
-            h = _mm_max_ps(h, _mm_movehl_ps(h, h));
-            let amax = _mm_cvtss_f32(_mm_max_ss(h, _mm_movehdup_ps(h)));
-            let s = if amax > 0.0 { amax / 127.0 } else { 0.0 };
+            let v: [__m256; 4] = std::array::from_fn(|i| _mm256_loadu_ps(xb.as_ptr().add(8 * i)));
+            let s = q8_one_scale(&v);
             let inv = if s > 0.0 { 1.0 / s } else { 0.0 };
-            let vinv = _mm256_set1_ps(inv);
-            let mut sum = _mm256_setzero_si256();
             let mut qi = [0i32; 32];
-            for i in 0..4 {
-                let t = _mm256_mul_ps(v[i], vinv);
-                let r = _mm256_add_ps(t, _mm256_blendv_ps(mhalf, half, _mm256_cmp_ps::<_CMP_GE_OQ>(t, zero)));
-                let q = _mm256_min_epi32(_mm256_max_epi32(_mm256_cvttps_epi32(r), lo), hi);
-                sum = _mm256_add_epi32(sum, q);
-                _mm256_storeu_si256(qi.as_mut_ptr().add(8 * i).cast(), q);
-            }
+            let sum = q8_one_round(&v, inv, &mut qi);
             for (j, &q) in qi.iter().enumerate() {
                 a.q[k * 32 + j] = q as i8;
             }
@@ -170,16 +197,23 @@ pub(super) unsafe fn q8_one_avx2(x: &[f32], a: &mut ActQ) {
         }
     }
 }
+/// Round-half-away and clamp to +-127 of the 16 floats `x * vinv`.
+#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,f16c,fma")]
+unsafe fn quant16(x: __m512, vinv: __m512) -> __m512i {
+    let half = _mm512_set1_ps(0.5);
+    let mhalf = _mm512_set1_ps(-0.5);
+    let zero = _mm512_setzero_ps();
+    let lo = _mm512_set1_epi32(-127);
+    let hi = _mm512_set1_epi32(127);
+    let t = _mm512_mul_ps(x, vinv);
+    let r = _mm512_add_ps(t, _mm512_mask_blend_ps(_mm512_cmp_ps_mask::<_CMP_GE_OQ>(t, zero), mhalf, half));
+    _mm512_min_epi32(_mm512_max_epi32(_mm512_cvttps_epi32(r), lo), hi)
+}
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,f16c,fma")]
 pub(super) unsafe fn q8_one_avx512(x: &[f32], a: &mut ActQ) {
     unsafe {
         assert!(x.len() <= 2560 && x.len() % 32 == 0);
         a.nchunks = (x.len() / 32) as i32;
-        let half = _mm512_set1_ps(0.5);
-        let mhalf = _mm512_set1_ps(-0.5);
-        let zero = _mm512_setzero_ps();
-        let lo = _mm512_set1_epi32(-127);
-        let hi = _mm512_set1_epi32(127);
         let absmask = _mm512_castsi512_ps(_mm512_set1_epi32(0x7fffffff));
         for (k, xb) in x.chunks_exact(32).enumerate() {
             let x0 = _mm512_loadu_ps(xb.as_ptr());
@@ -188,12 +222,8 @@ pub(super) unsafe fn q8_one_avx512(x: &[f32], a: &mut ActQ) {
             let s = if amax > 0.0 { amax / 127.0 } else { 0.0 };
             let inv = if s > 0.0 { 1.0 / s } else { 0.0 };
             let vinv = _mm512_set1_ps(inv);
-            let t0 = _mm512_mul_ps(x0, vinv);
-            let t1 = _mm512_mul_ps(x1, vinv);
-            let r0 = _mm512_add_ps(t0, _mm512_mask_blend_ps(_mm512_cmp_ps_mask::<_CMP_GE_OQ>(t0, zero), mhalf, half));
-            let r1 = _mm512_add_ps(t1, _mm512_mask_blend_ps(_mm512_cmp_ps_mask::<_CMP_GE_OQ>(t1, zero), mhalf, half));
-            let v0 = _mm512_min_epi32(_mm512_max_epi32(_mm512_cvttps_epi32(r0), lo), hi);
-            let v1 = _mm512_min_epi32(_mm512_max_epi32(_mm512_cvttps_epi32(r1), lo), hi);
+            let v0 = quant16(x0, vinv);
+            let v1 = quant16(x1, vinv);
             _mm_storeu_si128(a.q.as_mut_ptr().add(k * 32).cast(), _mm512_cvtepi32_epi8(v0));
             _mm_storeu_si128(a.q.as_mut_ptr().add(k * 32 + 16).cast(), _mm512_cvtepi32_epi8(v1));
             let sum = _mm512_reduce_add_epi32(_mm512_add_epi32(v0, v1));

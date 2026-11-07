@@ -28,13 +28,12 @@ fn number(path: String) -> i64 {
     std::fs::read_to_string(path).ok().and_then(|s| s.split_whitespace().next()?.parse().ok()).unwrap_or(-1)
 }
 #[cfg(unix)]
-pub fn detect_cpu_topology(skip_first: bool, affinity: PoolAffinity) -> CpuTopology {
-    let mut t = CpuTopology { host_core: -1, ..CpuTopology::default() };
+fn allowed_cpus() -> Vec<i32> {
     let mut mask = [0usize; 16];
     let mut allowed = Vec::new();
-    if
-    /* SAFETY: `mask` is a live, writable 128-byte cpu_set_t-sized buffer; no pointer is retained. */
-    unsafe { sched_getaffinity(0, std::mem::size_of_val(&mask), mask.as_mut_ptr()) } == 0 {
+    // SAFETY: `mask` is a live, writable 128-byte cpu_set_t-sized buffer; no pointer is retained.
+    let read = unsafe { sched_getaffinity(0, std::mem::size_of_val(&mask), mask.as_mut_ptr()) } == 0;
+    if read {
         for i in 0..1024 {
             if mask[i / 64] & (1usize << (i % 64)) != 0 {
                 allowed.push(i as i32);
@@ -43,6 +42,31 @@ pub fn detect_cpu_topology(skip_first: bool, affinity: PoolAffinity) -> CpuTopol
     } else {
         allowed.extend(0..std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0) as i32);
     }
+    allowed
+}
+/// Per-CPU (id, capacity, is-SMT-sibling) plus the distinct physical-core count and the capacity range.
+#[cfg(unix)]
+struct CpuScan {
+    all: Vec<(i32, i64, bool)>,
+    cores: usize,
+    max: i64,
+    min: i64,
+}
+/// True when `(package, core)` was already seen (an SMT sibling); records it otherwise. Unknown ids are never siblings.
+#[cfg(unix)]
+fn is_sibling(seen: &mut Vec<(i64, i64)>, package: i64, core: i64) -> bool {
+    if package < 0 || core < 0 {
+        return false;
+    }
+    let key = (package, core);
+    if seen.contains(&key) {
+        return true;
+    }
+    seen.push(key);
+    false
+}
+#[cfg(unix)]
+fn scan_cpus(allowed: Vec<i32>) -> CpuScan {
     let mut seen = Vec::new();
     let mut all = Vec::new();
     let mut max = 0;
@@ -55,47 +79,38 @@ pub fn detect_cpu_topology(skip_first: bool, affinity: PoolAffinity) -> CpuTopol
             max = max.max(cap);
             min = min.min(cap);
         }
-        let sibling = if package >= 0 && core >= 0 {
-            let key = (package, core);
-            if seen.contains(&key) {
-                true
-            } else {
-                seen.push(key);
-                false
-            }
-        } else {
-            false
-        };
+        let sibling = is_sibling(&mut seen, package, core);
         all.push((cpu, cap, sibling));
     }
-    t.is_hybrid = max > 0 && max > min;
-    if t.is_hybrid {
-        for &(_, cap, sibling) in &all {
-            if cap == max {
-                if !sibling {
-                    t.p_cores += 1;
-                }
-                t.p_threads += 1;
-            } else if !sibling {
-                t.e_cores += 1;
+    CpuScan { all, cores: seen.len(), max, min }
+}
+/// Fill the core/thread counts of `t` from the scan (`t.is_hybrid` already set).
+#[cfg(unix)]
+fn count_cores(t: &mut CpuTopology, scan: &CpuScan) {
+    if !t.is_hybrid {
+        t.p_cores = scan.cores;
+        t.p_threads = scan.all.len();
+        return;
+    }
+    for &(_, cap, sibling) in &scan.all {
+        if cap == scan.max {
+            if !sibling {
+                t.p_cores += 1;
             }
+            t.p_threads += 1;
+        } else if !sibling {
+            t.e_cores += 1;
         }
-    } else {
-        t.p_cores = seen.len();
-        t.p_threads = all.len();
     }
-    if affinity == PoolAffinity::All || !t.is_hybrid {
-        t.worker_cores = all.iter().filter_map(|&(cpu, _, sib)| (!sib).then_some(cpu)).collect();
-        if skip_first && !t.worker_cores.is_empty() {
-            t.host_core = t.worker_cores.remove(0);
-        }
-        return t;
-    }
+}
+/// Hybrid worker order: primary P threads, then P siblings, then (unless P-cores only) the efficient cores.
+#[cfg(unix)]
+fn order_hybrid_workers(t: &mut CpuTopology, scan: CpuScan, skip_first: bool, affinity: PoolAffinity) {
     let mut primary = Vec::new();
     let mut siblings = Vec::new();
     let mut efficient = Vec::new();
-    for (cpu, cap, sib) in all {
-        if cap == max {
+    for (cpu, cap, sib) in scan.all {
+        if cap == scan.max {
             if sib {
                 siblings.push(cpu);
             } else {
@@ -113,6 +128,21 @@ pub fn detect_cpu_topology(skip_first: bool, affinity: PoolAffinity) -> CpuTopol
     if affinity != PoolAffinity::PCores {
         t.worker_cores.extend(efficient);
     }
+}
+#[cfg(unix)]
+pub fn detect_cpu_topology(skip_first: bool, affinity: PoolAffinity) -> CpuTopology {
+    let mut t = CpuTopology { host_core: -1, ..CpuTopology::default() };
+    let scan = scan_cpus(allowed_cpus());
+    t.is_hybrid = scan.max > 0 && scan.max > scan.min;
+    count_cores(&mut t, &scan);
+    if affinity == PoolAffinity::All || !t.is_hybrid {
+        t.worker_cores = scan.all.iter().filter_map(|&(cpu, _, sib)| (!sib).then_some(cpu)).collect();
+        if skip_first && !t.worker_cores.is_empty() {
+            t.host_core = t.worker_cores.remove(0);
+        }
+        return t;
+    }
+    order_hybrid_workers(&mut t, scan, skip_first, affinity);
     t
 }
 #[cfg(unix)]
@@ -121,9 +151,9 @@ pub fn pin_current_thread(core: i32) -> i64 {
         return -1;
     }
     let mut old = [0usize; 16];
-    if
-    /* SAFETY: `old` is a live 128-byte cpu_set_t-sized buffer for the calling thread. */
-    unsafe { pthread_getaffinity_np(pthread_self(), std::mem::size_of_val(&old), old.as_mut_ptr()) } != 0 {
+    // SAFETY: `old` is a live 128-byte cpu_set_t-sized buffer for the calling thread.
+    let failed = unsafe { pthread_getaffinity_np(pthread_self(), std::mem::size_of_val(&old), old.as_mut_ptr()) } != 0;
+    if failed {
         return -1;
     }
     let previous = old[0] as i64;
@@ -136,7 +166,8 @@ pub fn restore_thread_affinity(previous: i64) {
         return;
     }
     let mut mask = [0usize; 16];
-    mask[0] = previous as usize; /* SAFETY: `mask` is a live 128-byte mask; a refusal leaves the thread where it is. */
+    mask[0] = previous as usize;
+    // SAFETY: `mask` is a live 128-byte mask; a refusal leaves the thread where it is.
     unsafe {
         let _ = pthread_setaffinity_np(pthread_self(), std::mem::size_of_val(&mask), mask.as_ptr());
     }

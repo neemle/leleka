@@ -72,70 +72,103 @@ impl ExpertLayout {
         l.bytes = filled(n_layers, 0)?;
         for line in data.split('\n') {
             if line.is_empty() || line.starts_with('#') {
-                if let Some(v) = line.strip_prefix("# strata native experts v") {
-                    l.version = super::rust_simd::atoi(v);
-                    if l.version > 4 {
-                        return Err(Error::Unsupported);
-                    }
-                }
-                if let Some(at) = line.find("(n_expert ") {
-                    l.n_expert = atoll(&line[at + 10..]);
-                }
+                l.comment_line(line)?;
                 continue;
             }
-            let mut fields = DecimalStream::new(line);
-            let layer = fields.signed().ok_or(Error::Shape)?;
-            let gu = fields.signed().ok_or(Error::Shape)?;
-            let down = fields.signed().ok_or(Error::Shape)?;
-            let offset = fields.unsigned().ok_or(Error::Shape)?;
-            let bytes = fields.unsigned().ok_or(Error::Shape)?;
-            if layer < 0 || layer as usize >= n_layers {
-                return Err(Error::Shape);
-            }
-            let f = NativeFormat::new(Kind::from_original(gu as i32)?, Kind::from_original(down as i32)?, H, FF)?;
-            if f.bytes as u64 != bytes {
-                return Err(Error::Shape);
-            }
-            let layer = layer as usize;
-            let a = fields.unsigned();
-            let b = fields.unsigned();
-            let c = fields.unsigned();
-            if let (Some(a), Some(b), Some(c)) = (a, b, c) {
-                if l.gguf_offset.is_empty() {
-                    l.gguf_offset = filled(n_layers.checked_mul(3).ok_or(Error::Shape)?, 0)?;
-                }
-                l.gguf_offset[layer * 3..layer * 3 + 3].copy_from_slice(&[a, b, c]);
-                if let Some(file) = fields.word() {
-                    let parts: Vec<&str> = file.split(',').collect();
-                    if (parts.len() != 1 && parts.len() != 3) || fields.word().is_some() {
-                        return Err(Error::Shape);
-                    }
-                    if l.gguf_file.is_empty() {
-                        l.gguf_file = filled(n_layers.checked_mul(3).ok_or(Error::Shape)?, String::new())?;
-                    }
-                    for r in 0..3 {
-                        l.gguf_file[layer * 3 + r] = parts[if parts.len() == 1 { 0 } else { r }].to_string();
-                    }
-                }
-            }
-            fmt[layer] = Some(f);
-            l.offset[layer] = offset;
-            l.bytes[layer] = bytes;
-            l.max_blob = l.max_blob.max(bytes);
+            l.record_line(line, n_layers, &mut fmt)?;
         }
+        l.finish(n_layers, fmt)
+    }
+    /// A `#` comment line: the version header (`# strata native experts vN`) and the `(n_expert N)` count.
+    fn comment_line(&mut self, line: &str) -> Result<()> {
+        if let Some(v) = line.strip_prefix("# strata native experts v") {
+            self.version = super::rust_simd::atoi(v);
+            if self.version > 4 {
+                return Err(Error::Unsupported);
+            }
+        }
+        if let Some(at) = line.find("(n_expert ") {
+            self.n_expert = atoll(&line[at + 10..]);
+        }
+        Ok(())
+    }
+    /// The five leading fields of a layer record: `layer gu down offset bytes`.
+    fn record_head(fields: &mut DecimalStream<'_>) -> Result<(i64, i64, i64, u64, u64)> {
+        let layer = fields.signed().ok_or(Error::Shape)?;
+        let gu = fields.signed().ok_or(Error::Shape)?;
+        let down = fields.signed().ok_or(Error::Shape)?;
+        let offset = fields.unsigned().ok_or(Error::Shape)?;
+        let bytes = fields.unsigned().ok_or(Error::Shape)?;
+        Ok((layer, gu, down, offset, bytes))
+    }
+    /// The native format named by a record's kinds; its size must equal the record's `bytes`.
+    fn record_format(gu: i64, down: i64, bytes: u64) -> Result<NativeFormat> {
+        let f = NativeFormat::new(Kind::from_original(gu as i32)?, Kind::from_original(down as i32)?, H, FF)?;
+        if f.bytes as u64 != bytes {
+            return Err(Error::Shape);
+        }
+        Ok(f)
+    }
+    /// One layer record: `layer gu down offset bytes [gguf offsets [file]]`.
+    fn record_line(&mut self, line: &str, n_layers: usize, fmt: &mut [Option<NativeFormat>]) -> Result<()> {
+        let mut fields = DecimalStream::new(line);
+        let (layer, gu, down, offset, bytes) = Self::record_head(&mut fields)?;
+        if layer < 0 || layer as usize >= n_layers {
+            return Err(Error::Shape);
+        }
+        let f = Self::record_format(gu, down, bytes)?;
+        let layer = layer as usize;
+        self.gguf_fields(&mut fields, layer, n_layers)?;
+        fmt[layer] = Some(f);
+        self.offset[layer] = offset;
+        self.bytes[layer] = bytes;
+        self.max_blob = self.max_blob.max(bytes);
+        Ok(())
+    }
+    /// The optional trailing three GGUF offsets (and file name or three names) of a layer record.
+    fn gguf_fields(&mut self, fields: &mut DecimalStream<'_>, layer: usize, n_layers: usize) -> Result<()> {
+        let a = fields.unsigned();
+        let b = fields.unsigned();
+        let c = fields.unsigned();
+        let (Some(a), Some(b), Some(c)) = (a, b, c) else { return Ok(()) };
+        if self.gguf_offset.is_empty() {
+            self.gguf_offset = filled(n_layers.checked_mul(3).ok_or(Error::Shape)?, 0)?;
+        }
+        self.gguf_offset[layer * 3..layer * 3 + 3].copy_from_slice(&[a, b, c]);
+        match fields.word() {
+            Some(file) => self.gguf_names(fields, file, layer, n_layers),
+            None => Ok(()),
+        }
+    }
+    /// The GGUF file name of a layer record: one name for all three matrices or three comma-separated names.
+    fn gguf_names(&mut self, fields: &mut DecimalStream<'_>, file: &str, layer: usize, n_layers: usize) -> Result<()> {
+        let parts: Vec<&str> = file.split(',').collect();
+        if (parts.len() != 1 && parts.len() != 3) || fields.word().is_some() {
+            return Err(Error::Shape);
+        }
+        if self.gguf_file.is_empty() {
+            self.gguf_file = filled(n_layers.checked_mul(3).ok_or(Error::Shape)?, String::new())?;
+        }
+        for r in 0..3 {
+            self.gguf_file[layer * 3 + r] = parts[if parts.len() == 1 { 0 } else { r }].to_string();
+        }
+        Ok(())
+    }
+    /// Check the layer offsets are contiguous, total them and move the per-layer formats in.
+    fn finish(mut self, n_layers: usize, fmt: Vec<Option<NativeFormat>>) -> Result<Self> {
         let mut at = 0u64;
         for i in 0..n_layers {
-            if l.offset[i] != at {
+            if self.offset[i] != at {
                 return Err(Error::Shape);
             }
-            at = at.wrapping_add(l.bytes[i].wrapping_mul(l.n_expert as u64));
+            at = at.wrapping_add(self.bytes[i].wrapping_mul(self.n_expert as u64));
         }
-        l.total = at;
-        l.format.try_reserve_exact(n_layers).map_err(|_| Error::Allocation)?;
+        self.total = at;
+        self.format.try_reserve_exact(n_layers).map_err(|_| Error::Allocation)?;
         for f in fmt {
-            l.format.push(f.ok_or(Error::Shape)?);
+            self.format.push(f.ok_or(Error::Shape)?);
         }
-        Ok(l)
+        Ok(self)
     }
 }
 fn filled<T: Clone>(n: usize, value: T) -> Result<Vec<T>> {
@@ -179,7 +212,8 @@ pub fn expert_layout() -> ExpertLayout {
         .clone()
 }
 pub fn cpu_name() -> String {
-    /* SAFETY: CPUID is architectural on x86_64; leaves 0x80000002..=4 are queried only after leaf 0x80000000 reported them. */
+    // SAFETY: CPUID is architectural on x86_64; leaves 0x80000002..=4 are queried only after leaf 0x80000000 reported
+    // them.
     unsafe {
         use std::arch::x86_64::__cpuid;
         if __cpuid(0x80000000).eax < 0x80000004 {
@@ -212,25 +246,35 @@ impl<'a> DecimalStream<'a> {
     fn new(text: &'a str) -> Self {
         Self { text, at: 0, failed: false }
     }
-    fn number(&mut self) -> Option<(bool, u64)> {
-        if self.failed {
-            return None;
-        }
+    fn skip_space(&mut self) {
         let b = self.text.as_bytes();
         while self.at < b.len() && b[self.at].is_ascii_whitespace() {
             self.at += 1;
         }
+    }
+    /// Consume decimal digits; `None` once the value overflows `u64` (the digits are still consumed).
+    fn digits(&mut self) -> Option<u64> {
+        let b = self.text.as_bytes();
+        let mut n = Some(0u64);
+        while self.at < b.len() && b[self.at].is_ascii_digit() {
+            n = n.and_then(|n| n.checked_mul(10)?.checked_add((b[self.at] - b'0') as u64));
+            self.at += 1;
+        }
+        n
+    }
+    fn number(&mut self) -> Option<(bool, u64)> {
+        if self.failed {
+            return None;
+        }
+        self.skip_space();
+        let b = self.text.as_bytes();
         let mut neg = false;
         if self.at < b.len() && matches!(b[self.at], b'+' | b'-') {
             neg = b[self.at] == b'-';
             self.at += 1;
         }
         let start = self.at;
-        let mut n = Some(0u64);
-        while self.at < b.len() && b[self.at].is_ascii_digit() {
-            n = n.and_then(|n| n.checked_mul(10)?.checked_add((b[self.at] - b'0') as u64));
-            self.at += 1;
-        }
+        let n = self.digits();
         if self.at == start || n.is_none() {
             self.failed = true;
             return None;
@@ -254,10 +298,8 @@ impl<'a> DecimalStream<'a> {
         if self.failed {
             return None;
         }
+        self.skip_space();
         let b = self.text.as_bytes();
-        while self.at < b.len() && b[self.at].is_ascii_whitespace() {
-            self.at += 1;
-        }
         let start = self.at;
         while self.at < b.len() && !b[self.at].is_ascii_whitespace() {
             self.at += 1;

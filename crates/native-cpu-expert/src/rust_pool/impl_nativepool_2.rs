@@ -4,6 +4,78 @@
 use super::*;
 
 impl NativePool {
+    /// Shape, extent, destination and bounds checks of a whole borrowed group before anything is quantized or
+    /// published: every `(token, slot)` pair names a distinct output row. Returns which tokens are used.
+    fn validate_group(
+        f: &NativeFmt,
+        group: &super::super::BorrowedGroup<'_>,
+        out_len: usize,
+    ) -> Result<[bool; MAX_ROWS]> {
+        let (ntok, out_rows) = Self::group_shape(group, out_len)?;
+        let stride = group.stride;
+        let mut written = [0u64; super::super::MAX_OUT_ROWS / 64];
+        let mut used = [false; MAX_ROWS];
+        for x in group.experts {
+            Self::check_expert(f, x)?;
+            for &(token, slot) in x.pairs {
+                if token >= ntok || slot >= stride {
+                    return Err(Error::Shape);
+                }
+                Self::claim_row(&mut written, token, slot, stride, out_rows)?;
+                used[token] = true;
+            }
+        }
+        Ok(used)
+    }
+    /// Token and output row counts of a borrowed group, or a shape error for an unusable layout.
+    fn group_shape(group: &super::super::BorrowedGroup<'_>, out_len: usize) -> Result<(usize, usize)> {
+        let (experts, tokens) = (group.experts, group.tokens);
+        if !(1..=MAX_JOBS).contains(&experts.len())
+            || tokens.len() % H != 0
+            || !(1..=MAX_ROWS).contains(&(tokens.len() / H))
+            || group.stride == 0
+            || out_len % H != 0
+        {
+            return Err(Error::Shape);
+        }
+        let out_rows = out_len / H;
+        if out_rows > super::super::MAX_OUT_ROWS {
+            return Err(Error::Shape);
+        }
+        Ok((tokens.len() / H, out_rows))
+    }
+    /// Extents of one borrowed expert's matrices and pair count.
+    fn check_expert(f: &NativeFmt, x: &super::super::BorrowedExpert<'_>) -> Result<()> {
+        if x.gate.len() != f.up_off
+            || x.up.len() != f.up_off
+            || x.down.len() != f.bytes - f.down_off
+            || !(1..=MAX_ROWS).contains(&x.pairs.len())
+        {
+            return Err(Error::Shape);
+        }
+        Ok(())
+    }
+    /// Mark output row `token * stride + slot` as written; an overflow, out-of-range or repeated row is a shape error.
+    fn claim_row(written: &mut [u64], token: usize, slot: usize, stride: usize, out_rows: usize) -> Result<()> {
+        let row = token.checked_mul(stride).and_then(|r| r.checked_add(slot)).ok_or(Error::Shape)?;
+        if row >= out_rows || written[row / 64] >> (row % 64) & 1 != 0 {
+            return Err(Error::Shape);
+        }
+        written[row / 64] |= 1 << (row % 64);
+        Ok(())
+    }
+    /// Every output row the group's pairs wrote is finite.
+    fn check_group_outputs(group: &super::super::BorrowedGroup<'_>, out: &[f32]) -> Result<()> {
+        for x in group.experts {
+            for &(token, slot) in x.pairs {
+                let at = (token * group.stride + slot) * H;
+                if !all_finite(&out[at..at + H]) {
+                    return Err(Error::NonFinite);
+                }
+            }
+        }
+        Ok(())
+    }
     /// One whole group straight from borrowed encoded matrices into the caller's output rows: a single
     /// two-phase dispatch, no copy of expert bytes or activations. Every borrow ends before this returns;
     /// the caller holds `group` and `out` exclusively for the call. `out` row `token * stride + slot` of
@@ -17,103 +89,23 @@ impl NativePool {
     ) -> Result<()> {
         let t_pre = self.timing.is_some().then(Instant::now);
         let f = NativeFmt::new(gu, down)?;
-        let experts = group.experts;
-        let tokens = group.tokens;
-        let stride = group.stride;
-        if !(1..=MAX_JOBS).contains(&experts.len())
-            || tokens.len() % H != 0
-            || !(1..=MAX_ROWS).contains(&(tokens.len() / H))
-            || stride == 0
-            || out.len() % H != 0
-        {
-            return Err(Error::Shape);
-        }
-        let ntok = tokens.len() / H;
-        let out_rows = out.len() / H;
-        if out_rows > super::super::MAX_OUT_ROWS {
-            return Err(Error::Shape);
-        }
         // Validate the ENTIRE group (extents, pair bounds, disjoint destinations, finite inputs) first.
-        let mut written = [0u64; super::super::MAX_OUT_ROWS / 64];
-        let mut used = [false; MAX_ROWS];
-        for x in experts {
-            if x.gate.len() != f.up_off
-                || x.up.len() != f.up_off
-                || x.down.len() != f.bytes - f.down_off
-                || !(1..=MAX_ROWS).contains(&x.pairs.len())
-            {
-                return Err(Error::Shape);
-            }
-            for &(token, slot) in x.pairs {
-                if token >= ntok || slot >= stride {
-                    return Err(Error::Shape);
-                }
-                let row = token.checked_mul(stride).and_then(|r| r.checked_add(slot)).ok_or(Error::Shape)?;
-                if row >= out_rows || written[row / 64] >> (row % 64) & 1 != 0 {
-                    return Err(Error::Shape);
-                }
-                written[row / 64] |= 1 << (row % 64);
-                used[token] = true;
-            }
-        }
-        if !all_finite(tokens) {
+        let used = Self::validate_group(&f, group, out.len())?;
+        if !all_finite(group.tokens) {
             return Err(Error::NonFinite);
         }
         self.shared.wait_parked();
         // SAFETY: all workers parked; the borrowed matrices, tokens and `out` outlive this call, which returns
         // only after both phases finished and the workers parked again. Destinations are pairwise disjoint rows.
         unsafe {
-            let ta = &mut *self.shared.tok_act[0].get();
-            let tn = &mut *self.shared.tok_nact[0].get();
-            for t in (0..ntok).filter(|&t| used[t]) {
-                let x = &tokens[t * H..(t + 1) * H];
-                if f.gu == 42 {
-                    if dispatch().avx512 {
-                        super::super::rust_quant::q8_one_avx512(x, &mut ta[t]);
-                    } else {
-                        super::super::rust_quant::q8_one_avx2(x, &mut ta[t]);
-                    }
-                } else if super::super::rust_quant::q8k_fast() {
-                    super::super::rust_quant::q8_k_avx2(x, &mut tn[t].q);
-                } else {
-                    super::super::rust_quant::q8_k(x, &mut tn[t].q);
-                }
-            }
-            let b = &mut *self.shared.batch.get();
-            b.format = f;
-            b.count = experts.len();
-            let base = out.as_mut_ptr();
-            for (e, x) in experts.iter().enumerate() {
-                b.jobs[e] = Job {
-                    gate: x.gate.as_ptr(),
-                    up: x.up.as_ptr(),
-                    down: x.down.as_ptr(),
-                    rows: x.pairs.len() as i32,
-                    ..Job::default()
-                };
-                for (t, &(token, slot)) in x.pairs.iter().enumerate() {
-                    b.jobs[e].act[t] = ta.as_ptr().add(token);
-                    b.jobs[e].nact[t] = tn.as_ptr().add(token).cast();
-                    b.jobs[e].output[t] = base.add((token * stride + slot) * H);
-                }
-            }
+            self.shared.quantize_tokens(f, group.tokens, &used);
+            self.shared.describe_borrowed(f, group.experts, group.stride, out.as_mut_ptr());
         }
-        if let (Some(t), Some(acc)) = (t_pre, self.timing.as_mut()) {
-            acc[0] += t.elapsed().as_secs_f64() * 1e3;
-        }
-        self.run_published(f, experts.len());
+        self.lap_since(t_pre, 0);
+        self.run_published(f, group.experts.len());
         let t_post = self.timing.is_some().then(Instant::now);
-        for x in experts {
-            for &(token, slot) in x.pairs {
-                let at = (token * stride + slot) * H;
-                if !all_finite(&out[at..at + H]) {
-                    return Err(Error::NonFinite);
-                }
-            }
-        }
-        if let (Some(t), Some(acc)) = (t_post, self.timing.as_mut()) {
-            acc[12] += t.elapsed().as_secs_f64() * 1e3;
-        }
+        Self::check_group_outputs(group, out)?;
+        self.lap_since(t_post, 12);
         Ok(())
     }
 }

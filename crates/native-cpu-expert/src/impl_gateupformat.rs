@@ -15,6 +15,11 @@ impl GateUpFormat {
             Self::Iq2Xs => 17,
         }
     }
+    /// Bytes of one gate or up matrix (`FF` rows of `H` weights) and the bytes per block.
+    pub(super) fn matrix_bytes(self) -> (usize, usize) {
+        let (q, b) = self.block();
+        (H / q * b * FF, b)
+    }
     pub(super) fn block(self) -> (usize, usize) {
         match self {
             Self::Iq3Xxs => (256, 98),
@@ -34,12 +39,62 @@ impl DownFormat {
             Self::Q2_0 => 42,
         }
     }
+    /// Bytes of the down matrix (`H` rows of `FF` weights) and the bytes per block.
+    pub(super) fn matrix_bytes(self) -> (usize, usize) {
+        let (q, b) = self.block();
+        (FF / q * b * H, b)
+    }
     pub(super) fn block(self) -> (usize, usize) {
         match self {
             Self::Iq4Nl => (32, 18),
             Self::Q2_0 => (64, 18),
         }
     }
+}
+/// Row count in range, one `H`-float input row per job row, every input finite.
+fn check_job_input(rows: usize, input: &[f32]) -> Result<()> {
+    if !(1..=MAX_ROWS).contains(&rows) || input.len() != rows * H {
+        return Err(Error::Shape);
+    }
+    if input.iter().any(|x| !x.is_finite()) {
+        return Err(Error::NonFinite);
+    }
+    Ok(())
+}
+// Every admitted family has one FP16 header at each original block start.
+// Integer multipliers are bounded; this is a guard, never a source proof.
+fn check_fp16_headers(parts: [(&[u8], usize); 3]) -> Result<()> {
+    for (bytes, block) in parts {
+        for at in (0..bytes.len()).step_by(block) {
+            if u16::from_le_bytes([bytes[at], bytes[at + 1]]) & 0x7c00 == 0x7c00 {
+                return Err(Error::NonFinite);
+            }
+        }
+    }
+    Ok(())
+}
+/// The gate/up and down matrices concatenated into one immutable G|U|D owner; the role owners are dropped before
+/// the caller allocates its output.
+fn concat_blob(gate: Box<[u8]>, up: Box<[u8]>, down: Box<[u8]>, (gsize, dsize): (usize, usize)) -> Result<Box<[u8]>> {
+    let size = gsize.checked_mul(2).and_then(|n| n.checked_add(dsize)).ok_or(Error::Shape)?;
+    let mut blob = Vec::new();
+    blob.try_reserve_exact(size).map_err(|_| Error::Allocation)?;
+    blob.extend_from_slice(&gate);
+    blob.extend_from_slice(&up);
+    blob.extend_from_slice(&down);
+    // Drop original role owners before output allocation; all numerical
+    // consumers will use this immutable complete native G|U|D owner.
+    drop(gate);
+    drop(up);
+    drop(down);
+    Ok(blob.into_boxed_slice())
+}
+/// `len` zeroed output floats.
+fn zeroed_output(len: usize) -> Result<Box<[f32]>> {
+    let mut output = Vec::new();
+    output.try_reserve_exact(len).map_err(|_| Error::Allocation)?;
+    output.resize(len, 0.0);
+    Ok(output.into_boxed_slice())
 }
 impl PreparedJob {
     pub fn new(
@@ -51,53 +106,16 @@ impl PreparedJob {
         input: Box<[f32]>,
         rows: usize,
     ) -> Result<Self> {
-        if !(1..=MAX_ROWS).contains(&rows) || input.len() != rows * H {
-            return Err(Error::Shape);
-        }
-        if input.iter().any(|x| !x.is_finite()) {
-            return Err(Error::NonFinite);
-        }
-        let (gq, gb) = gu.block();
-        let (dq, db) = down.block();
-        let gsize = H / gq * gb * FF;
-        let dsize = FF / dq * db * H;
+        check_job_input(rows, &input)?;
+        let (gsize, gb) = gu.matrix_bytes();
+        let (dsize, db) = down.matrix_bytes();
         if gate.len() != gsize || up.len() != gsize || down_bytes.len() != dsize {
             return Err(Error::Shape);
         }
-        // Every admitted family has one FP16 header at each original block start.
-        // Integer multipliers are bounded; this is a guard, never a source proof.
-        for (bytes, block) in [(&gate, gb), (&up, gb), (&down_bytes, db)] {
-            for at in (0..bytes.len()).step_by(block) {
-                if u16::from_le_bytes([bytes[at], bytes[at + 1]]) & 0x7c00 == 0x7c00 {
-                    return Err(Error::NonFinite);
-                }
-            }
-        }
-        let size = gsize.checked_mul(2).and_then(|n| n.checked_add(dsize)).ok_or(Error::Shape)?;
-        let mut blob = Vec::new();
-        blob.try_reserve_exact(size).map_err(|_| Error::Allocation)?;
-        blob.extend_from_slice(&gate);
-        blob.extend_from_slice(&up);
-        blob.extend_from_slice(&down_bytes);
-        // Drop original role owners before output allocation; all numerical
-        // consumers will use this immutable complete native G|U|D owner.
-        drop(gate);
-        drop(up);
-        drop(down_bytes);
-        let mut output = Vec::new();
-        output.try_reserve_exact(rows * H).map_err(|_| Error::Allocation)?;
-        output.resize(rows * H, 0.0);
-        Ok(Self {
-            gu,
-            down,
-            gate_bytes: gsize,
-            up_bytes: gsize,
-            down_bytes: dsize,
-            rows,
-            blob: blob.into_boxed_slice(),
-            input,
-            output: output.into_boxed_slice(),
-        })
+        check_fp16_headers([(&gate, gb), (&up, gb), (&down_bytes, db)])?;
+        let blob = concat_blob(gate, up, down_bytes, (gsize, dsize))?;
+        let output = zeroed_output(rows * H)?;
+        Ok(Self { gu, down, gate_bytes: gsize, up_bytes: gsize, down_bytes: dsize, rows, blob, input, output })
     }
     pub fn owned_bytes(&self) -> Result<usize> {
         self.input

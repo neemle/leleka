@@ -16,7 +16,9 @@ impl<const BYTES: usize> NativeActivation<BYTES> {
         let bytes = kind.activation_bytes(input.len())?;
         if input.is_empty() || bytes > BYTES {
             return Err(Error::Shape);
-        } /* SAFETY: avx2_ok() above; `bytes == activation_bytes(len) <= BYTES`, and `self.bytes` is at offset 0 of a 64-aligned repr(C) struct. */
+        }
+        // SAFETY: avx2_ok() above; `bytes == activation_bytes(len) <= BYTES`, and `self.bytes` is at offset 0 of a
+        // 64-aligned repr(C) struct.
         unsafe {
             super::super::rust_ggml::quantize_raw(kind, input, &mut self.bytes[..bytes]);
         }
@@ -37,6 +39,43 @@ impl<const BYTES: usize> NativeActivation<BYTES> {
         &self.bytes
     }
 }
+/// The 512-bit IQ kernel needs AVX-512 DQ; a multi-token IQ gate/up call on a CPU without it is refused.
+fn check_iq512_dq(f: &NativeFormat, nt: usize, d: &super::super::rust_simd::Dispatch) -> Result<()> {
+    if d.iq512
+        && (nt as i32) >= d.mt_min
+        && matches!(f.gu.original_id(), 16 | 17 | 18 | 21 | 22)
+        && !super::super::rust_simd::dq_ok()
+    {
+        return Err(Error::Unsupported);
+    }
+    Ok(())
+}
+/// Gate/up rows `gr`/`ur` against every activation, eight at a time, SiLU-combined into `ff[token][r]`.
+///
+/// # Safety
+/// avx2_ok() and (iq512 && dq_ok) checked; `gr`/`ur` are whole rows of a validated blob.
+unsafe fn gate_up_row(
+    f: &NativeFormat,
+    (gr, ur): (&[u8], &[u8]),
+    r: usize,
+    act: &[&NativeActivation],
+    ff: &mut [&mut [f32]],
+) {
+    unsafe {
+        let d = super::super::rust_simd::dispatch();
+        for at in (0..act.len()).step_by(8) {
+            let end = (at + 8).min(act.len());
+            let chunk = &act[at..end];
+            let mut g = [0.0; 8];
+            let mut u = [0.0; 8];
+            group_dot_policy(f.gu, gr, chunk, &mut g[..chunk.len()], d, true, act.len());
+            group_dot_policy(f.gu, ur, chunk, &mut u[..chunk.len()], d, true, act.len());
+            for t in 0..chunk.len() {
+                ff[at + t][r] = super::super::rust_simd::silu(g[t], u[t]);
+            }
+        }
+    }
+}
 pub fn native_gu_rows(
     f: &NativeFormat,
     blob: &[u8],
@@ -49,45 +88,45 @@ pub fn native_gu_rows(
     if !super::super::rust_simd::avx2_ok() {
         return Err(Error::Unsupported);
     }
-    if blob.len() != f.bytes
-        || act.is_empty()
-        || act.len() > i32::MAX as usize
-        || act.len() != ff.len()
-        || r0 > r1
-        || r1 > f.n_ff
-        || ff.iter().any(|v| v.len() != f.n_ff)
-    {
-        return Err(Error::Shape);
-    }
+    check_gu(f, blob, act.len(), ff, (r0, r1))?;
     for a in act {
         a.check(f.gu, f.n_embd)?;
     }
-    let d = super::super::rust_simd::dispatch();
-    if d.iq512
-        && (act.len() as i32) >= d.mt_min
-        && matches!(f.gu.original_id(), 16 | 17 | 18 | 21 | 22)
-        && !super::super::rust_simd::dq_ok()
-    {
-        return Err(Error::Unsupported);
-    }
+    check_iq512_dq(f, act.len(), super::super::rust_simd::dispatch())?;
     for r in r0..r1 {
         let gr = &blob[r * f.gu_row..(r + 1) * f.gu_row];
         let ur = &blob[f.up_offset + r * f.gu_row..f.up_offset + (r + 1) * f.gu_row];
-        for at in (0..act.len()).step_by(8) {
-            let end = (at + 8).min(act.len());
-            let chunk = &act[at..end];
-            let mut g = [0.0; 8];
-            let mut u = [0.0; 8]; /* SAFETY: module header; avx2_ok() and (iq512 && dq_ok) checked above, gr/ur are whole rows of a validated blob. */
-            unsafe {
-                group_dot_policy(f.gu, gr, chunk, &mut g[..chunk.len()], d, true, act.len());
-                group_dot_policy(f.gu, ur, chunk, &mut u[..chunk.len()], d, true, act.len());
-            }
-            for t in 0..chunk.len() {
-                ff[at + t][r] = super::super::rust_simd::silu(g[t], u[t]);
-            }
+        // SAFETY: module header; avx2_ok() and (iq512 && dq_ok) checked above, gr/ur are whole rows of a validated
+        // blob.
+        unsafe {
+            gate_up_row(f, (gr, ur), r, act, ff);
         }
     }
     Ok(())
+}
+/// Down row `row` against every hidden activation, eight at a time, into `out[token][r]`.
+///
+/// # Safety
+/// avx2_ok() checked; `row` is a whole down row of a validated blob.
+unsafe fn down_row<const BYTES: usize>(
+    f: &NativeFormat,
+    row: &[u8],
+    r: usize,
+    hq: &[&NativeActivation<BYTES>],
+    out: &mut [&mut [f32]],
+) {
+    unsafe {
+        let d = super::super::rust_simd::dispatch();
+        for at in (0..hq.len()).step_by(8) {
+            let end = (at + 8).min(hq.len());
+            let chunk = &hq[at..end];
+            let mut v = [0.0; 8];
+            group_dot_policy(f.down, row, chunk, &mut v[..chunk.len()], d, false, hq.len());
+            for t in 0..chunk.len() {
+                out[at + t][r] = v[t];
+            }
+        }
+    }
 }
 pub fn native_down_rows<const BYTES: usize>(
     f: &NativeFormat,
@@ -101,32 +140,18 @@ pub fn native_down_rows<const BYTES: usize>(
     if !super::super::rust_simd::avx2_ok() {
         return Err(Error::Unsupported);
     }
-    if blob.len() != f.bytes
-        || hq.is_empty()
-        || hq.len() > i32::MAX as usize
-        || hq.len() != out.len()
-        || r0 > r1
-        || r1 > f.n_embd
-        || out.iter().any(|v| v.len() != f.n_embd)
-    {
+    check_rows(hq.len(), out.len(), r0, r1)?;
+    if blob.len() != f.bytes || r1 > f.n_embd || out.iter().any(|v| v.len() != f.n_embd) {
         return Err(Error::Shape);
     }
     for a in hq {
         a.check(f.down, f.n_ff)?;
     }
-    let d = super::super::rust_simd::dispatch();
     for r in r0..r1 {
         let row = &blob[f.down_offset + r * f.down_row..f.down_offset + (r + 1) * f.down_row];
-        for at in (0..hq.len()).step_by(8) {
-            let end = (at + 8).min(hq.len());
-            let chunk = &hq[at..end];
-            let mut v = [0.0; 8]; /* SAFETY: module header; avx2_ok() checked above, `row` is a whole down row of a validated blob. */
-            unsafe {
-                group_dot_policy(f.down, row, chunk, &mut v[..chunk.len()], d, false, hq.len());
-            }
-            for t in 0..chunk.len() {
-                out[at + t][r] = v[t];
-            }
+        // SAFETY: module header; avx2_ok() checked above, `row` is a whole down row of a validated blob.
+        unsafe {
+            down_row(f, row, r, hq, out);
         }
     }
     Ok(())

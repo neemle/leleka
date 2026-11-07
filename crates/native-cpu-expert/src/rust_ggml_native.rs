@@ -17,52 +17,62 @@ pub(super) fn compiled_admitted() -> bool {
     static ADMITTED: OnceLock<bool> = OnceLock::new();
     *ADMITTED.get_or_init(probe)
 }
+/// The baseline AVX2 gate: CPUID leaf 7 present, AVX/OSXSAVE/FMA/F16C bits, XCR0 enabling XMM+YMM, AVX2 bit.
+/// Returns XCR0 and the leaf-7 registers when it holds.
+///
+/// # Safety
+/// CPUID is available on x86_64; XGETBV is executed only after the OSXSAVE bit was seen.
+unsafe fn baseline() -> Option<(u64, CpuidResult)> {
+    unsafe {
+        if __cpuid(0).eax < 7 {
+            return None;
+        }
+        let c = __cpuid(1).ecx;
+        if [12, 27, 28, 29].iter().any(|b| c & (1 << b) == 0) {
+            return None;
+        }
+        let xcr = _xgetbv(0);
+        if xcr & 6 != 6 {
+            return None;
+        }
+        let p = __cpuid_count(7, 0);
+        if p.ebx & (1 << 5) == 0 { None } else { Some((xcr, p)) }
+    }
+}
+/// The AVX-512 / AVX-512-VNNI / FP16 bits the compiled branches above need.
+fn wide_ok(xcr: u64, p: &CpuidResult) -> bool {
+    let wide = F || BF || PH || V512;
+    if wide && (xcr & 0xe6 != 0xe6 || p.ebx & (1 << 16) == 0) {
+        return false;
+    }
+    fp16_ok(p) && vnni512_ok(p)
+}
+/// The AVX512-FP16 bit, when the FP16 branch is compiled.
+fn fp16_ok(p: &CpuidResult) -> bool {
+    !(PH && p.edx & (1 << 23) == 0)
+}
+/// The AVX512-VL and AVX512-VNNI bits, when the 512-bit VNNI branches are compiled.
+fn vnni512_ok(p: &CpuidResult) -> bool {
+    !(V512 && (p.ebx & (1 << 31) == 0 || p.ecx & (1 << 11) == 0))
+}
+/// The leaf 7 sub-leaf 1 bits for the BF16 / AVX-VNNI / AVX-VNNI-INT8 branches.
+fn leaf1_ok(p: &CpuidResult) -> bool {
+    if !(BF || V256 || SIGNED) {
+        return true;
+    }
+    if p.eax < 1 {
+        return false;
+    }
+    let p1 = __cpuid_count(7, 1);
+    !(BF && p1.eax & (1 << 5) == 0 || V256 && p1.eax & (1 << 4) == 0 || SIGNED && p1.edx & (1 << 4) == 0)
+}
 fn probe() -> bool {
     // SAFETY: CPUID is available on x86_64; XGETBV follows OSXSAVE.
     // No STRATA_FORCE_AVX2 read here: that flag only controls Original explicit
     // IQ/Q2 dispatch and does not change compiled GGML type-trait arithmetic.
     unsafe {
-        if __cpuid(0).eax < 7 {
-            return false;
-        }
-        let c = __cpuid(1).ecx;
-        if [12, 27, 28, 29].iter().any(|b| c & (1 << b) == 0) {
-            return false;
-        }
-        let xcr = _xgetbv(0);
-        if xcr & 6 != 6 {
-            return false;
-        }
-        let p = __cpuid_count(7, 0);
-        if p.ebx & (1 << 5) == 0 {
-            return false;
-        }
-        let wide = F || BF || PH || V512;
-        if wide && (xcr & 0xe6 != 0xe6 || p.ebx & (1 << 16) == 0) {
-            return false;
-        }
-        if PH && p.edx & (1 << 23) == 0 {
-            return false;
-        }
-        if V512 && (p.ebx & (1 << 31) == 0 || p.ecx & (1 << 11) == 0) {
-            return false;
-        }
-        if BF || V256 || SIGNED {
-            if p.eax < 1 {
-                return false;
-            }
-            let p1 = __cpuid_count(7, 1);
-            if BF && p1.eax & (1 << 5) == 0 {
-                return false;
-            }
-            if V256 && p1.eax & (1 << 4) == 0 {
-                return false;
-            }
-            if SIGNED && p1.edx & (1 << 4) == 0 {
-                return false;
-            }
-        }
-        true
+        let Some((xcr, p)) = baseline() else { return false };
+        wide_ok(xcr, &p) && leaf1_ok(&p)
     }
 }
 
@@ -72,11 +82,33 @@ pub(super) unsafe fn float_dot(kind: Kind, row: &[u8], f: &[f32], h: &[u16]) -> 
     unsafe {
         match kind {
             Kind::F32 if F => Some(f32_dot(row, f)),
-            Kind::F16 if F && PH => Some(f16_ph_dot(row, h)),
-            Kind::F16 if F => Some(f16_dot(row, h)),
-            Kind::Bf16 if BF => Some(bf16_dot(row, h)),
-            Kind::Bf16 if F => Some(bf16_f_dot(row, h)),
+            Kind::F16 => f16_native(row, h),
+            Kind::Bf16 => bf16_native(row, h),
             _ => None,
+        }
+    }
+}
+/// The compiled F16 branch (AVX512-FP16, else AVX-512F), if any.
+unsafe fn f16_native(row: &[u8], h: &[u16]) -> Option<f32> {
+    unsafe {
+        if F && PH {
+            Some(f16_ph_dot(row, h))
+        } else if F {
+            Some(f16_dot(row, h))
+        } else {
+            None
+        }
+    }
+}
+/// The compiled BF16 branch (AVX512-BF16, else AVX-512F), if any.
+unsafe fn bf16_native(row: &[u8], h: &[u16]) -> Option<f32> {
+    unsafe {
+        if BF {
+            Some(bf16_dot(row, h))
+        } else if F {
+            Some(bf16_f_dot(row, h))
+        } else {
+            None
         }
     }
 }
