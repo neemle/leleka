@@ -34,7 +34,7 @@
   "env-read:leleka-gptoss-npu": 1,
   "env-read:leleka-gpu-npu-worker": 2,
   "env-read:leleka-igpu": 1,
-  "env-read:leleka-libc-shim": 4,
+  "env-read:leleka-libc-shim": 3,
   "env-read:leleka-memory": 3,
   "env-read:leleka-model-format": 5,
   "env-read:leleka-native-cpu-expert": 19,

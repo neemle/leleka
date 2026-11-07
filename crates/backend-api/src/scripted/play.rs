@@ -3,70 +3,23 @@
 #[allow(unused_imports)]
 use super::*;
 
-/// What the play loop does after a step.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// What the player does after one step.
 enum Flow {
-    Next,
-    Stop,
+    /// Play the next step.
+    Continue,
+    /// Release the slot and stop; the sink drops without a terminal event.
+    End,
+    /// Release the slot, publish `Terminal(Cancelled)` and stop.
+    EndCancelled,
+    /// Release the slot, publish this terminal event and stop.
+    EndWith(GenerationTerminal),
 }
 
-/// Why a generation is cut short before its next step.
-#[derive(Clone, Copy)]
-enum Interrupt {
-    /// The engine was killed: the sink drops without a terminal event.
-    Killed,
-    /// The caller cancelled or dropped the stream: the generation ends with `Terminal(Cancelled)`.
-    Cancelled,
-}
-
-impl Step {
-    /// The event a delta step publishes; any other step comes back unchanged.
-    fn into_event(self) -> Result<GenerationEvent, Step> {
-        match self {
-            Step::Text(text) => Ok(GenerationEvent::TextDelta { text }),
-            Step::Usage(usage) => Ok(GenerationEvent::Usage(usage)),
-            Step::ToolCall {
-                index,
-                id,
-                name,
-                arguments_delta,
-            } => Ok(GenerationEvent::ToolCallDelta {
-                index,
-                id,
-                name,
-                arguments_delta,
-            }),
-            other => Err(other),
-        }
-    }
-}
-
-/// The running generation: the engine state it releases, its cancel flag and its sink.
+/// The state one script is played with.
 struct Player<'a> {
     shared: &'a Shared,
     cancel: &'a AtomicBool,
     sink: GenerationSink,
-}
-
-/// Plays one script. The active slot is released before the terminal event is published, so a
-/// caller that reacts to the terminal can start the next generation at once.
-pub(super) fn play(shared: &Shared, cancel: &AtomicBool, sink: GenerationSink, script: Script) {
-    let player = Player {
-        shared,
-        cancel,
-        sink,
-    };
-    for step in script.steps {
-        if let Some(interrupt) = player.interrupt() {
-            player.apply(interrupt);
-            return;
-        }
-        if player.perform(step) == Flow::Stop {
-            return;
-        }
-    }
-    // A script that ends without a terminal step is an engine that died.
-    player.release();
 }
 
 impl Player<'_> {
@@ -78,105 +31,139 @@ impl Player<'_> {
         self.shared.kill.load(Ordering::Acquire)
     }
 
-    /// Whether a sleeping step must wake up: cancelled, killed or the stream is gone.
-    fn awake(&self) -> bool {
+    /// Whether the generation was cancelled, the engine killed or the stream dropped.
+    fn halted(&self) -> bool {
         self.cancel.load(Ordering::Acquire) || self.killed() || self.sink.is_closed()
     }
 
-    fn interrupt(&self) -> Option<Interrupt> {
+    /// The flow that ends the script when the engine was killed, the generation cancelled or the stream dropped.
+    fn interrupted(&self) -> Option<Flow> {
         if self.killed() {
-            Some(Interrupt::Killed)
-        } else if self.cancel.load(Ordering::Acquire) || self.sink.is_closed() {
-            Some(Interrupt::Cancelled)
+            return Some(Flow::End);
+        }
+        (self.cancel.load(Ordering::Acquire) || self.sink.is_closed()).then_some(Flow::EndCancelled)
+    }
+
+    fn emitted(&self, event: GenerationEvent) -> Flow {
+        match self.sink.emit(event) {
+            Ok(()) => Flow::Continue,
+            Err(_) => Flow::End,
+        }
+    }
+
+    /// Sleeps for `duration`, ending early when the generation is halted.
+    fn pause(&self, duration: Duration) -> Flow {
+        let until = Instant::now() + duration;
+        while Instant::now() < until && !self.halted() {
+            thread::sleep(Duration::from_millis(2));
+        }
+        Flow::Continue
+    }
+
+    /// Blocks until the generation is halted: a kill ends silently, a cancel publishes `Terminal(Cancelled)`.
+    fn await_cancel(&self) -> Flow {
+        while !self.halted() {
+            thread::sleep(Duration::from_millis(2));
+        }
+        if self.killed() {
+            Flow::End
         } else {
-            None
+            Flow::EndCancelled
         }
     }
 
-    fn apply(&self, interrupt: Interrupt) {
-        self.release();
-        if let Interrupt::Cancelled = interrupt {
-            let _ = self.sink.cancel();
-        }
-    }
-
-    fn perform(&self, step: Step) -> Flow {
-        match step.into_event() {
-            Ok(event) => self.emit(event),
-            Err(control) => self.perform_control(control),
-        }
-    }
-
-    /// Runs a step that publishes no delta: a sleep, a wait or the end of the generation.
-    fn perform_control(&self, step: Step) -> Flow {
+    fn step(&self, step: Step) -> Flow {
         match step {
             Step::Pause(duration) => self.pause(duration),
             Step::Unresponsive(duration) => {
                 thread::sleep(duration);
-                Flow::Next
+                Flow::Continue
             }
             Step::AwaitCancel => self.await_cancel(),
-            Step::Finish { reason, usage } => {
-                self.end_with(GenerationTerminal::Completed { reason, usage })
+            other => match streamed(other) {
+                Ok(event) => self.emitted(event),
+                Err(ending) => ended(ending),
+            },
+        }
+    }
+
+    /// Releases the slot, then publishes what the ending flow asks for.
+    fn end(&self, flow: Flow) {
+        self.release();
+        match flow {
+            Flow::Continue | Flow::End => {}
+            Flow::EndCancelled => {
+                let _ = self.sink.cancel();
             }
-            Step::Fail {
-                code,
-                message,
-                retryable,
-            } => self.end_with(GenerationTerminal::Failed {
-                code,
-                message,
-                retryable,
-            }),
-            Step::CancelledUnasked => self.end_cancelled(),
-            Step::DropWithoutTerminal => self.end_silently(),
-            Step::Text(_) | Step::Usage(_) | Step::ToolCall { .. } => {
-                unreachable!("delta steps are published by `emit`")
+            Flow::EndWith(terminal) => {
+                let _ = self.sink.emit(GenerationEvent::Terminal(terminal));
             }
         }
     }
+}
 
-    /// Publishes one non-terminal event; a closed stream ends the generation.
-    fn emit(&self, event: GenerationEvent) -> Flow {
-        if self.sink.emit(event).is_err() {
-            self.release();
-            return Flow::Stop;
+/// The event a step streams, or the step itself when it streams none.
+fn streamed(step: Step) -> Result<GenerationEvent, Step> {
+    match step {
+        Step::Text(text) => Ok(GenerationEvent::TextDelta { text }),
+        Step::Usage(usage) => Ok(GenerationEvent::Usage(usage)),
+        Step::ToolCall {
+            index,
+            id,
+            name,
+            arguments_delta,
+        } => Ok(GenerationEvent::ToolCallDelta {
+            index,
+            id,
+            name,
+            arguments_delta,
+        }),
+        other => Err(other),
+    }
+}
+
+/// How a step that neither streams nor waits ends the script.
+fn ended(step: Step) -> Flow {
+    match step {
+        Step::Finish { reason, usage } => {
+            Flow::EndWith(GenerationTerminal::Completed { reason, usage })
         }
-        Flow::Next
+        Step::Fail {
+            code,
+            message,
+            retryable,
+        } => Flow::EndWith(GenerationTerminal::Failed {
+            code,
+            message,
+            retryable,
+        }),
+        Step::CancelledUnasked => Flow::EndCancelled,
+        Step::DropWithoutTerminal => Flow::End,
+        // Handled by `Player::step` and `streamed` before this is reached.
+        Step::Text(_)
+        | Step::Usage(_)
+        | Step::ToolCall { .. }
+        | Step::Pause(_)
+        | Step::Unresponsive(_)
+        | Step::AwaitCancel => Flow::Continue,
     }
+}
 
-    fn pause(&self, duration: Duration) -> Flow {
-        let until = Instant::now() + duration;
-        while Instant::now() < until && !self.awake() {
-            thread::sleep(Duration::from_millis(2));
+/// Plays one script. The active slot is released before the terminal event is published, so a
+/// caller that reacts to the terminal can start the next generation at once.
+pub(super) fn play(shared: &Shared, cancel: &AtomicBool, sink: GenerationSink, script: Script) {
+    let player = Player {
+        shared,
+        cancel,
+        sink,
+    };
+    for step in script.steps {
+        let flow = player.interrupted().unwrap_or_else(|| player.step(step));
+        if !matches!(flow, Flow::Continue) {
+            player.end(flow);
+            return;
         }
-        Flow::Next
     }
-
-    fn await_cancel(&self) -> Flow {
-        while !self.awake() {
-            thread::sleep(Duration::from_millis(2));
-        }
-        if self.killed() {
-            return self.end_silently();
-        }
-        self.end_cancelled()
-    }
-
-    fn end_with(&self, terminal: GenerationTerminal) -> Flow {
-        self.release();
-        let _ = self.sink.emit(GenerationEvent::Terminal(terminal));
-        Flow::Stop
-    }
-
-    fn end_cancelled(&self) -> Flow {
-        self.release();
-        let _ = self.sink.cancel();
-        Flow::Stop
-    }
-
-    fn end_silently(&self) -> Flow {
-        self.release();
-        Flow::Stop
-    }
+    // A script that ends without a terminal step is an engine that died.
+    player.release();
 }

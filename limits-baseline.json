@@ -8,26 +8,24 @@
  },
  "census": {
   "prod": {
+   "leleka-backend-api": {
+    "width": 1
+   },
    "leleka-cuda-driver": {
-    "width": 671,
-    "complexity": 193,
-    "fn_lines": 3,
-    "nesting": 1
+    "width": 516,
+    "fn_lines": 1,
+    "complexity": 4
    },
    "leleka-deploy": {
     "width": 33
    },
    "leleka-engine-qwen35-cuda": {
-    "width": 499,
-    "complexity": 236,
-    "fn_lines": 4
+    "width": 427,
+    "fn_lines": 5,
+    "complexity": 2
    },
-   "leleka-igpu": {
-    "fn_lines": 1,
-    "width": 5
-   },
-   "leleka-openvino": {
-    "fn_lines": 1
+   "leleka-libc-shim": {
+    "width": 9
    },
    "leleka-runtime": {
     "width": 2
@@ -71,6 +69,9 @@
     "width": 25,
     "complexity": 13,
     "nesting": 4
+   },
+   "leleka-runtime-client": {
+    "fn_lines": 2
    },
    "python": {
     "width": 1

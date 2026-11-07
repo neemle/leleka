@@ -3,6 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
+mod scale_search;
+pub(super) use scale_search::{Block, Trial, fix_groups, flip, search_scale, sum_sq, vmax, weights};
+
 pub(super) fn alloc<T: Default>(n: usize) -> Result<Vec<T>> {
     let mut v = Vec::new();
     v.try_reserve_exact(n).map_err(|_| Error::Allocation)?;
@@ -12,14 +15,29 @@ pub(super) fn alloc<T: Default>(n: usize) -> Result<Vec<T>> {
 impl Grid {
     pub(super) fn new(codes: &[u16], dim: usize, bits: usize, want: usize) -> Result<Self> {
         let size = if dim == 8 { 43692 } else { 4096 };
-        let (points, mut map) = Self::index_codes(codes, dim, bits, size)?;
+        let (points, mut map) = Self::index_points(codes, dim, bits, size)?;
         let mut dist = alloc::<(i32, u16)>(codes.len())?;
-        let (counts, total) = Self::count_neighbors(&map, &points, (dim, bits, want), &mut dist)?;
-        let neighbors = Self::index_neighbors(&mut map, &points, (dim, bits), (&counts, total), &mut dist)?;
+        let (counts, total) = Self::neighbor_counts(&points, &map, (dim, bits, want), &mut dist)?;
+        let mut neighbors = alloc::<u16>(total)?;
+        let mut at = 0;
+        for i in 0..size {
+            if map[i] >= 0 {
+                continue;
+            }
+            Self::distances(i, dim, bits, &points, &mut dist);
+            dist.sort_unstable();
+            let n = counts[i];
+            map[i] = -((at + 1) as i32);
+            neighbors[at] = n as u16;
+            for j in 0..n {
+                neighbors[at + 1 + j] = dist[j].1;
+            }
+            at += n + 1;
+        }
         Ok(Self { points, map, neighbors, dim, bits })
     }
-    /// The lattice points of the codes, and the table from a code to its point (or -1 when off the grid).
-    fn index_codes(codes: &[u16], dim: usize, bits: usize, size: usize) -> Result<(Vec<[i8; 8]>, Vec<i32>)> {
+    /// The grid points of the codes, and the map from code to point index (-1 for codes that are not on the grid).
+    fn index_points(codes: &[u16], dim: usize, bits: usize, size: usize) -> Result<(Vec<[i8; 8]>, Vec<i32>)> {
         let mut points = alloc::<[i8; 8]>(codes.len())?;
         let mut map = alloc::<i32>(size)?;
         map.fill(-1);
@@ -31,55 +49,28 @@ impl Grid {
         }
         Ok((points, map))
     }
-    /// Fills `dist` with the grid points ordered by distance from lattice position `i`.
-    fn sort_by_distance(i: usize, dim: usize, bits: usize, points: &[[i8; 8]], dist: &mut [(i32, u16)]) {
-        Self::distances(i, dim, bits, points, dist);
-        dist.sort_unstable();
-    }
-    /// The neighbour count of every off-grid position, and the length of the neighbour table.
-    fn count_neighbors(
-        map: &[i32],
+    /// How many nearest points each off-grid code keeps, and the length of the neighbor table;
+    /// `shape` is (dim, bits, want).
+    fn neighbor_counts(
         points: &[[i8; 8]],
-        (dim, bits, want): (usize, usize, usize),
+        map: &[i32],
+        shape: (usize, usize, usize),
         dist: &mut [(i32, u16)],
     ) -> Result<(Vec<usize>, usize)> {
+        let (dim, bits, want) = shape;
         let mut counts = alloc::<usize>(map.len())?;
         let mut total = 0usize;
         for i in 0..map.len() {
             if map[i] >= 0 {
                 continue;
             }
-            Self::sort_by_distance(i, dim, bits, points, dist);
+            Self::distances(i, dim, bits, points, dist);
+            dist.sort_unstable();
             let n = Self::count(dist, want);
             counts[i] = n;
             total = total.checked_add(n + 1).ok_or(Error::Allocation)?;
         }
         Ok((counts, total))
-    }
-    /// Builds the neighbour table and points every off-grid map entry at its slot as `-(slot + 1)`.
-    fn index_neighbors(
-        map: &mut [i32],
-        points: &[[i8; 8]],
-        (dim, bits): (usize, usize),
-        (counts, total): (&[usize], usize),
-        dist: &mut [(i32, u16)],
-    ) -> Result<Vec<u16>> {
-        let mut neighbors = alloc::<u16>(total)?;
-        let mut at = 0;
-        for i in 0..map.len() {
-            if map[i] >= 0 {
-                continue;
-            }
-            Self::sort_by_distance(i, dim, bits, points, dist);
-            let n = counts[i];
-            map[i] = -((at + 1) as i32);
-            neighbors[at] = n as u16;
-            for j in 0..n {
-                neighbors[at + 1 + j] = dist[j].1;
-            }
-            at += n + 1;
-        }
-        Ok(neighbors)
     }
     pub(super) fn distances(i: usize, dim: usize, bits: usize, p: &[[i8; 8]], dist: &mut [(i32, u16)]) {
         for (j, pg) in p.iter().enumerate() {
@@ -117,30 +108,26 @@ impl Grid {
         let i = self.map[self.key(l)];
         if i < 0 { Err(Error::NativeFailure) } else { Ok(i as usize) }
     }
-    /// The neighbour of the off-grid slot `at` with the smallest weighted error for `scale`.
-    fn best_neighbor(&self, at: usize, scale: f32, x: &[f32], w: &[f32]) -> usize {
-        let mut best = f32::MAX;
-        let mut index = usize::MAX;
-        for &g in &self.neighbors[at + 1..at + 1 + self.neighbors[at] as usize] {
-            let p = &self.points[g as usize];
-            let mut err = 0.0;
-            for i in 0..self.dim {
-                let d = scale * p[i] as f32 - x[i];
-                err += w[i] * d * d;
-            }
-            if err < best {
-                best = err;
-                index = g as usize;
-            }
-        }
-        index
-    }
     pub(super) fn resolve(&self, l: &mut [i8], x: &[f32], w: &[f32], scale: f32) -> bool {
         let mapped = self.map[self.key(l)];
         let index = if mapped >= 0 {
             mapped as usize
         } else {
-            let index = self.best_neighbor((-mapped - 1) as usize, scale, x, w);
+            let at = (-mapped - 1) as usize;
+            let mut best = f32::MAX;
+            let mut index = usize::MAX;
+            for &g in &self.neighbors[at + 1..at + 1 + self.neighbors[at] as usize] {
+                let p = &self.points[g as usize];
+                let mut err = 0.0;
+                for i in 0..self.dim {
+                    let d = scale * p[i] as f32 - x[i];
+                    err += w[i] * d * d;
+                }
+                if err < best {
+                    best = err;
+                    index = g as usize;
+                }
+            }
             assert_ne!(index, usize::MAX);
             index
         };
@@ -194,29 +181,37 @@ pub(in super::super) fn free(k: Kind) -> Result<()> {
 pub(super) fn put_h(y: &mut [u8], d: f32) {
     y[..2].copy_from_slice(&half_rn(d).to_le_bytes());
 }
-/// The sign mask of the 8-element group starting at `base` (bit `j` set for a negative value), with the flip count;
-/// `xv` receives the magnitudes.
-fn fold_group<const N: usize>(xb: &[f32], xv: &mut [f32; N], base: usize) -> (u8, usize) {
-    let mut flips = 0;
-    let mut s = 0u8;
-    for j in 0..8 {
-        let at = base + j;
-        if xb[at] >= 0.0 {
-            xv[at] = xb[at];
-        } else {
-            xv[at] = -xb[at];
-            flips += 1;
-            s |= 1 << j;
+pub(super) fn signs<const N: usize>(xb: &[f32], w: &[f32], parity: bool) -> ([f32; N], [u8; 4]) {
+    let mut xv = [0.0; N];
+    let mut signs = [0u8; 4];
+    for k in 0..N / 8 {
+        let mut flips = 0;
+        let mut s = 0;
+        for j in 0..8 {
+            let at = k * 8 + j;
+            if xb[at] >= 0.0 {
+                xv[at] = xb[at];
+            } else {
+                xv[at] = -xb[at];
+                flips += 1;
+                s |= 1 << j;
+            }
         }
+        if parity && flips % 2 == 1 {
+            let least = least_error(xb, w, k * 8);
+            xv[k * 8 + least] = -xv[k * 8 + least];
+            s ^= 1 << least;
+        }
+        signs[k] = if parity { s & 127 } else { s };
     }
-    (s, flips)
+    (xv, signs)
 }
-/// The position in the group at `base` whose weighted energy is smallest (the first on ties).
-fn least_energy_index(xb: &[f32], w: &[f32], base: usize) -> usize {
+/// The position (0..8) in the group at `first` with the smallest weighted square, first one winning ties.
+fn least_error(xb: &[f32], w: &[f32], first: usize) -> usize {
     let mut least = 0;
-    let mut error = w[base] * xb[base] * xb[base];
+    let mut error = w[first] * xb[first] * xb[first];
     for j in 1..8 {
-        let at = base + j;
+        let at = first + j;
         let e = w[at] * xb[at] * xb[at];
         if e < error {
             least = j;
@@ -224,20 +219,6 @@ fn least_energy_index(xb: &[f32], w: &[f32], base: usize) -> usize {
         }
     }
     least
-}
-pub(super) fn signs<const N: usize>(xb: &[f32], w: &[f32], parity: bool) -> ([f32; N], [u8; 4]) {
-    let mut xv = [0.0; N];
-    let mut signs = [0u8; 4];
-    for k in 0..N / 8 {
-        let (mut s, flips) = fold_group(xb, &mut xv, k * 8);
-        if parity && flips % 2 == 1 {
-            let least = least_energy_index(xb, w, k * 8);
-            xv[k * 8 + least] = -xv[k * 8 + least];
-            s ^= 1 << least;
-        }
-        signs[k] = if parity { s & 127 } else { s };
-    }
-    (xv, signs)
 }
 pub(super) fn totals(x: &[f32], w: &[f32], l: &[i8]) -> (f32, f32) {
     let (mut sx, mut s2) = (0.0, 0.0);

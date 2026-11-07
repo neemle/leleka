@@ -117,17 +117,12 @@ impl LoadedModel {
         config.validate()?;
         requested.validate()?;
         self.descriptor.validate()?;
-        self.validate_identity(requested)?;
-        self.validate_handle()?;
-        self.validate_mode(config)?;
-        self.validate_mode_digest()
-    }
-
-    fn validate_identity(&self, requested: &ModelDescriptor) -> Result<(), ContractError> {
         if &self.descriptor != requested {
             return Err(ContractError::InvalidField("loaded_model_identity"));
         }
-        Ok(())
+        self.validate_handle()?;
+        self.validate_effective_mode(config)?;
+        validate_mode_digest(&self.mode_identity_digest)
     }
 
     fn validate_handle(&self) -> Result<(), ContractError> {
@@ -137,7 +132,7 @@ impl LoadedModel {
         Ok(())
     }
 
-    fn validate_mode(&self, config: &RuntimeConfig) -> Result<(), ContractError> {
+    fn validate_effective_mode(&self, config: &RuntimeConfig) -> Result<(), ContractError> {
         if self.load_config_version != config.load_config_version
             || self.effective_mode != config.inference_mode
         {
@@ -145,16 +140,16 @@ impl LoadedModel {
         }
         Ok(())
     }
+}
 
-    fn validate_mode_digest(&self) -> Result<(), ContractError> {
-        let Some(hex) = self.mode_identity_digest.strip_prefix("sha256:") else {
-            return Err(ContractError::InvalidField("mode_identity_digest"));
-        };
-        if hex.len() != 64 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(ContractError::InvalidField("mode_identity_digest"));
-        }
-        Ok(())
+fn validate_mode_digest(digest: &str) -> Result<(), ContractError> {
+    let Some(hex) = digest.strip_prefix("sha256:") else {
+        return Err(ContractError::InvalidField("mode_identity_digest"));
+    };
+    if hex.len() != 64 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(ContractError::InvalidField("mode_identity_digest"));
     }
+    Ok(())
 }
 
 fn validate_name(value: &str, field: &'static str) -> Result<(), ContractError> {
