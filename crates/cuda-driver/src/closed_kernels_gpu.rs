@@ -61,10 +61,10 @@ struct Admitted {
 
 /// Grid, block and dynamic shared memory of one launch.
 #[derive(Clone, Copy)]
-struct Geometry {
-    grid: [u32; 3],
-    block: [u32; 3],
-    shared: u32,
+pub(crate) struct Geometry {
+    pub(crate) grid: [u32; 3],
+    pub(crate) block: [u32; 3],
+    pub(crate) shared: u32,
 }
 
 /// The buffers of one short FlashAttention step: `q`, `k`, `v`, the device `step` record, the optional mask, `out` and

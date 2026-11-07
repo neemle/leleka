@@ -87,14 +87,8 @@ impl<'c> KarDecodeLevels<'c> {
         ))
     }
 
-    pub(super) fn multiply_launch(
-        &self,
-        weights: &Admitted,
-        input: &Admitted,
-        output: &Admitted,
-        status: &Admitted,
-        m: &MultiplyGeometry,
-    ) -> Result<Launch> {
+    pub(super) fn multiply_launch(&self, operands: MultiplyOperands<'_>, m: &MultiplyGeometry) -> Result<Launch> {
+        let MultiplyOperands { weights, input, output, status } = operands;
         Ok((
             self.kernels.multiply,
             [m.rows, m.tokens, 1],
@@ -126,17 +120,13 @@ impl<'c> KarDecodeLevels<'c> {
     /// Decode a whole-row window into `weights` and multiply it by `input`
     /// (`[tokens][columns]`) into `output` (`[tokens][rows]`), both kernels
     /// under one drain. `decode.count` must equal `columns * rows`.
-    #[allow(clippy::too_many_arguments)] // closed ABI operands, not caller-selected geometry
     pub fn decode_multiply(
         &self,
-        packet: &DeviceBuffer<'_>,
-        weights: &mut DeviceBuffer<'_>,
-        input: &DeviceBuffer<'_>,
-        output: &mut DeviceBuffer<'_>,
-        status: &mut DeviceBuffer<'_>,
+        buffers: DecodeMultiplyBuffers<'_, '_>,
         decode: &DecodeGeometry,
         multiply: &MultiplyGeometry,
     ) -> Result<()> {
+        let DecodeMultiplyBuffers { packet, weights, input, output, status } = buffers;
         Self::check_window(decode, multiply)?;
         let packet = self.admit(packet, decode.packet_len(), false)?;
         let weights = self.admit(weights, multiply.weights_len(), false)?;
@@ -145,7 +135,10 @@ impl<'c> KarDecodeLevels<'c> {
         let status = self.admit(status, STATUS_BYTES, true)?;
         Self::disjoint(&[&packet, &weights, &input, &output, &status])?;
         let first = self.decode_launch(&packet, &weights, &status, decode)?;
-        let second = self.multiply_launch(&weights, &input, &output, &status, multiply)?;
+        let second = self.multiply_launch(
+            MultiplyOperands { weights: &weights, input: &input, output: &output, status: &status },
+            multiply,
+        )?;
         self.launch_all(vec![first, second])
     }
 
@@ -270,15 +263,14 @@ impl<'c> KarDecodeLevels<'c> {
         decode: &DecodeGeometry,
         multiply: &MultiplyGeometry,
     ) -> Result<()> {
-        self.decode_multiply(
-            &buffers.packet,
-            &mut buffers.weights,
-            &buffers.input,
-            &mut buffers.output,
-            &mut buffers.status,
-            decode,
-            multiply,
-        )
+        let operands = DecodeMultiplyBuffers {
+            packet: &buffers.packet,
+            weights: &mut buffers.weights,
+            input: &buffers.input,
+            output: &mut buffers.output,
+            status: &mut buffers.status,
+        };
+        self.decode_multiply(operands, decode, multiply)
     }
 }
 

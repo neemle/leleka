@@ -170,7 +170,8 @@ impl<'c> ClosedKernels<'c> {
         let guard = context.enter()?;
         let mut launch = Ok(());
         for l in &mut launches {
-            launch = context.driver.api.launch_closed(l.function, l.grid, l.block, l.shared, &mut l.args);
+            let geometry = Geometry { grid: l.grid, block: l.block, shared: l.shared };
+            launch = context.driver.api.launch_closed(l.function, geometry, &mut l.args);
             if launch.is_err() {
                 break;
             }
