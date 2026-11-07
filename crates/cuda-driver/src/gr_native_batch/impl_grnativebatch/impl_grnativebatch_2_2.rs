@@ -1,20 +1,27 @@
 //! Moved out of the parent module by STRA-338: impl GrNativeBatch (2).
 
+use super::impl_grnativebatch_2::GemmRoles;
 #[allow(unused_imports)]
 use super::*;
 
+/// The retained host ABI and staging of one drain: the eligible stages, the zeroed status words, the kernel
+/// arguments and the status readback.
+pub(in super::super) struct NativeDrain {
+    pub(in super::super) eligible: [bool; 8],
+    pub(in super::super) zero: Vec<u8>,
+    pub(in super::super) arguments: Vec<KernelArguments>,
+    pub(in super::super) readback: Vec<u8>,
+}
+
 impl<'ctx> GrNativeBatch<'ctx> {
-    #[allow(clippy::too_many_arguments)] // One complete retained command/drain ownership set.
     pub(in super::super) fn finish(
         &mut self,
         blas: &Blas,
         commands: Result<()>,
-        eligible: [bool; 8],
-        zero: Vec<u8>,
-        arguments: Vec<KernelArguments>,
-        mut readback: Vec<u8>,
+        drain: NativeDrain,
         guard: CurrentGuard<'_, 'ctx>,
     ) -> Result<()> {
+        let NativeDrain { eligible, zero, arguments, mut readback } = drain;
         let sync = blas.synchronize();
         let status = self.native_status(sync.is_ok(), &mut readback);
         let pop = guard.finish();
@@ -111,7 +118,7 @@ impl<'ctx> GrNativeBatch<'ctx> {
         let guard = context.enter()?;
         let mut eligible = [false; 8];
         let commands = self.native_commands(blas, (w, flags, scalars), (&zero, &mut args, &mut eligible));
-        self.finish(blas, commands, eligible, zero, args, readback, guard)?;
+        self.finish(blas, commands, NativeDrain { eligible, zero, arguments: args, readback }, guard)?;
         self.native_values()
     }
 
@@ -272,7 +279,6 @@ impl<'ctx> GrNativeBatch<'ctx> {
         (w, flags, scalars): ([ffi::BufferHandle; 4], ffi::BufferHandle, &[f32; 3]),
         (zero, args, eligible): (&[u8], &mut [KernelArguments], &mut [bool; 8]),
     ) -> Result<()> {
-        let (alpha, beta0, beta1) = (&scalars[0], &scalars[1], &scalars[2]);
         self.context.driver.api.copy_from(flags, zero)?;
         // The private vendor stream is NON_BLOCKING: drain all actual
         // legacy uploads/reset before any stream consumer is enqueued.
@@ -287,7 +293,7 @@ impl<'ctx> GrNativeBatch<'ctx> {
         )?;
         self.launch(blas, 5, self.tokens * 10240, &mut args[1])?;
         eligible[0] = true;
-        self.gemm(blas, 2, 3, w[1], 4, 320, 10240, alpha, beta0, beta1)?;
+        self.gemm(blas, GemmRoles { input: 2, low: 3, weight: w[1], output: 4, n: 320, k: 10240 }, scalars)?;
         self.launch(blas, 4, self.tokens * 320, &mut args[2])?;
         eligible[1] = true;
         self.launch(blas, 1, self.tokens * 320, &mut args[3])?;
@@ -303,12 +309,11 @@ impl<'ctx> GrNativeBatch<'ctx> {
         (w, scalars): ([ffi::BufferHandle; 4], &[f32; 3]),
         (args, eligible): (&mut [KernelArguments], &mut [bool; 8]),
     ) -> Result<()> {
-        let (alpha, beta0, beta1) = (&scalars[0], &scalars[1], &scalars[2]);
-        self.gemm(blas, 5, 6, w[2], 7, 10240, 320, alpha, beta0, beta1)?;
+        self.gemm(blas, GemmRoles { input: 5, low: 6, weight: w[2], output: 7, n: 10240, k: 320 }, scalars)?;
         self.launch(blas, 4, self.tokens * 10240, &mut args[5])?;
         eligible[3] = true;
         // Literal Original executes inject GEMM BEFORE gr_mix_r.
-        self.gemm(blas, 2, 3, w[3], 12, 4, 10240, alpha, beta0, beta1)?;
+        self.gemm(blas, GemmRoles { input: 2, low: 3, weight: w[3], output: 12, n: 4, k: 10240 }, scalars)?;
         self.launch(blas, 4, self.tokens * 4, &mut args[6])?;
         eligible[6] = true;
         self.launch(blas, 2, self.tokens * 2560, &mut args[7])?;

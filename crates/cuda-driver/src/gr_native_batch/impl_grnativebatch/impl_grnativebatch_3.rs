@@ -1,7 +1,15 @@
 //! Moved out of the parent module by STRA-338: impl GrNativeBatch (3).
 
+use super::impl_grnativebatch_2_2::NativeDrain;
 #[allow(unused_imports)]
 use super::*;
+
+/// The status words of one command list: their device handle and the zero image that resets them.
+#[derive(Clone, Copy)]
+struct StatusReset<'a> {
+    flags: ffi::BufferHandle,
+    zero: &'a [u8],
+}
 
 impl<'ctx> GrNativeBatch<'ctx> {
     pub fn inject(&mut self, blocks: &[f32], workspace: &mut NativeBatchWorkspace<'ctx>) -> Result<Box<[f32]>> {
@@ -14,12 +22,12 @@ impl<'ctx> GrNativeBatch<'ctx> {
         let context = self.context;
         let guard = context.enter()?;
         let mut eligible = [false; 8];
-        let commands = self.inject_commands(blas, flags, &zero, &mut args, &mut eligible);
+        let commands = self.inject_commands(blas, StatusReset { flags, zero: &zero }, &mut args, &mut eligible);
         // Original writes the real R bank in place. Any attempted failure
         // retires this bank phase; no retry can add the same block twice.
         // Mere completed numerical refusal does not poison the Context.
         self.phase = 2;
-        self.finish(blas, commands, eligible, zero, args, readback, guard)?;
+        self.finish(blas, commands, NativeDrain { eligible, zero, arguments: args, readback }, guard)?;
         self.take_injected()
     }
     fn check_inject<'w>(&self, blocks: &[f32], workspace: &'w NativeBatchWorkspace<'ctx>) -> Result<&'w Blas> {
@@ -58,11 +66,11 @@ impl<'ctx> GrNativeBatch<'ctx> {
     fn inject_commands(
         &self,
         blas: &Blas,
-        flags: ffi::BufferHandle,
-        zero: &[u8],
+        reset: StatusReset<'_>,
         args: &mut [KernelArguments],
         eligible: &mut [bool; 8],
     ) -> Result<()> {
+        let StatusReset { flags, zero } = reset;
         self.context.driver.api.copy_from(flags, zero)?;
         // The private vendor stream is NON_BLOCKING: drain all actual
         // legacy uploads/reset before any stream consumer is enqueued.
