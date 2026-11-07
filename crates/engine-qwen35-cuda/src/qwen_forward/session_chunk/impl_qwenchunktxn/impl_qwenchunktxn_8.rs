@@ -19,7 +19,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     /// The unwindowed layer pass runs the next row of the current layer with no batch or attention phase open.
     fn check_layer_row(&self, index: usize, layer: LayerId) -> Result<()> {
-        if self.windowed || self.batch_layer.is_some() || self.attention_layer.is_some() {
+        if self.windowed || self.batch.layer.is_some() || self.attention.layer.is_some() {
             return Err(Error::IdentityMismatch);
         }
         if layer.get() != self.next_layer
@@ -68,8 +68,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     /// The attention phase does not authorise this row for a batch.
     fn batch_gate_closed(&self, index: usize) -> bool {
-        (self.windowed && self.attention_layer.is_none())
-            || (self.attention_layer.is_some() && self.attention_authorized != Some(index))
+        (self.windowed && self.attention.layer.is_none())
+            || (self.attention.layer.is_some() && self.attention.authorized != Some(index))
     }
     /// The row is not the next row of `layer`, or the open batch belongs to another layer.
     fn batch_cursor_off(&self, index: usize, layer: LayerId) -> bool {
@@ -77,7 +77,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             || index != self.next_row
             || layer.get() >= 48
             || self.rows.get(index).is_none_or(|r| r.completed != layer.get())
-            || self.batch_layer.is_some_and(|current| current != layer)
+            || self.batch.layer.is_some_and(|current| current != layer)
     }
     /// The row is inside the active phase and is the next one of `layer`, whose batch it may open or continue.
     fn check_batch_row(&self, index: usize, layer: LayerId, (first, end): (usize, usize)) -> Result<()> {
@@ -94,14 +94,14 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     /// The first row of a layer opens its batch.
     fn open_batch(&mut self, index: usize, layer: LayerId, first: usize) -> Result<()> {
-        if self.batch_layer.is_none() {
+        if self.batch.layer.is_none() {
             if index != first {
                 return Err(Error::IdentityMismatch);
             }
-            self.batch_rows.try_reserve_exact(self.rows.len()).map_err(|_| Error::InputAllocation)?;
-            self.batch_rows.resize_with(self.rows.len(), || None);
-            self.batch_layer = Some(layer);
-            self.batch_completed = first;
+            self.batch.rows.try_reserve_exact(self.rows.len()).map_err(|_| Error::InputAllocation)?;
+            self.batch.rows.resize_with(self.rows.len(), || None);
+            self.batch.layer = Some(layer);
+            self.batch.completed = first;
         }
         Ok(())
     }
@@ -123,7 +123,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// Record the prepared row in its batch and mint its capability.
     fn mint_batch_row(&mut self, index: usize, layer: LayerId) -> PreparedLayerRow {
         let proof = Rc::new(());
-        self.batch_rows[index] = Some(Rc::clone(&proof));
+        self.batch.rows[index] = Some(Rc::clone(&proof));
         self.next_row += 1;
         PreparedLayerRow {
             chunk: Rc::clone(&self.chunk),
@@ -132,7 +132,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             layer,
             window: self.window_proof(),
             attention_source: self
-                .attention_sources
+                .attention
+                .sources
                 .get(index)
                 .and_then(Option::as_ref)
                 .map(|source| Rc::clone(&source.read)),
@@ -162,9 +163,9 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         execute: impl FnOnce(&Context<'driver>) -> Result<T>,
     ) -> Result<T> {
         let (first, end) = self.phase_span()?;
-        if self.batch_layer.is_none()
+        if self.batch.layer.is_none()
             || self.next_row != end
-            || self.batch_rows.get(first..end).is_none_or(|rows| rows.iter().any(Option::is_none))
+            || self.batch.rows.get(first..end).is_none_or(|rows| rows.iter().any(Option::is_none))
         {
             return Err(Error::IdentityMismatch);
         }
@@ -208,11 +209,11 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     fn check_complete_row(&self, proof: &PreparedLayerRow, (first, end): (usize, usize)) -> Result<()> {
         if proof.index < first
             || proof.index >= end
-            || self.batch_layer != Some(proof.layer)
+            || self.batch.layer != Some(proof.layer)
             || !Rc::ptr_eq(&self.chunk, &proof.chunk)
-            || proof.index != self.batch_completed
+            || proof.index != self.batch.completed
             || self.next_row != end
-            || self.batch_rows.get(proof.index).and_then(Option::as_ref).is_none_or(|p| !Rc::ptr_eq(p, &proof.proof))
+            || self.batch.rows.get(proof.index).and_then(Option::as_ref).is_none_or(|p| !Rc::ptr_eq(p, &proof.proof))
         {
             return Err(Error::IdentityMismatch);
         }
@@ -226,13 +227,13 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             self.next_row = 0;
             self.next_layer += 1;
         }
-        self.batch_layer = None;
-        self.batch_rows.clear();
-        self.batch_completed = 0;
-        self.attention_layer = None;
-        self.attention_next = if self.windowed { end } else { 0 };
-        self.attention_sources.clear();
-        self.attention_authorized = None;
+        self.batch.layer = None;
+        self.batch.rows.clear();
+        self.batch.completed = 0;
+        self.attention.layer = None;
+        self.attention.next = if self.windowed { end } else { 0 };
+        self.attention.sources.clear();
+        self.attention.authorized = None;
     }
     pub(in crate::qwen_forward) fn complete_layer_batch(
         &mut self,
@@ -249,9 +250,9 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         self.settle_failure(&marked);
         marked?;
         self.rows[proof.index].completed += 1;
-        self.batch_rows[proof.index] = None;
-        self.batch_completed += 1;
-        if self.batch_completed == span.1 {
+        self.batch.rows[proof.index] = None;
+        self.batch.completed += 1;
+        if self.batch.completed == span.1 {
             self.close_batch(span.1);
         }
         Ok(residual)

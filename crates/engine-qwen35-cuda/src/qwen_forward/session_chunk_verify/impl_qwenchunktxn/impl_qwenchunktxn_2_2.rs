@@ -150,8 +150,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             || self.verification.as_ref().is_none_or(|j| j.states.len() != self.rows.len())
             || self.next_layer != 48
             || self.next_row != 0
-            || self.active_micro.is_some()
-            || self.micro_cursor != 0
+            || self.micro.active.is_some()
+            || self.micro.cursor != 0
             || residuals.len() != self.rows.len()
             || !self.witnesses.is_empty()
         {

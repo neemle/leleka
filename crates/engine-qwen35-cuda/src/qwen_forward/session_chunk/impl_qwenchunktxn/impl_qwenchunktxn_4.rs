@@ -43,9 +43,9 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         layer.get() != 1
             || self.next_layer != 1
             || self.next_row != first
-            || self.attention_next != first
-            || self.batch_layer.is_some()
-            || self.attention_layer.is_some()
+            || self.attention.next != first
+            || self.batch.layer.is_some()
+            || self.attention.layer.is_some()
     }
     /// The layer-one PLE window is complete, idle and has no device GDN lease.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -116,9 +116,9 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         if layer.get() != self.next_layer
             || layer.get() >= 48
             || self.next_row != first
-            || self.attention_next != first
-            || self.batch_layer.is_some()
-            || self.attention_layer.is_some_and(|old| old != layer)
+            || self.attention.next != first
+            || self.batch.layer.is_some()
+            || self.attention.layer.is_some_and(|old| old != layer)
             || !(1..=64).contains(&(end - first))
             || self.rows[first..end].iter().any(|row| row.completed != layer.get())
         {
@@ -130,8 +130,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn admit_attention_sources(&mut self, layer: LayerId, first: usize, end: usize) -> Result<()> {
         self.open_attention_sources(layer)?;
-        if self.attention_sources.len() != self.rows.len()
-            || self.attention_sources[first..end].iter().any(Option::is_some)
+        if self.attention.sources.len() != self.rows.len()
+            || self.attention.sources[first..end].iter().any(Option::is_some)
         {
             return Err(Error::IdentityMismatch);
         }
@@ -144,7 +144,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         index: usize,
         prepare: &mut impl FnMut(usize, &mut QwenStepTxn<'_, 'driver>) -> Result<GrMicroInput>,
     ) -> Result<GrMicroInput> {
-        if self.attention_next != index {
+        if self.attention.next != index {
             return Err(Error::IdentityMismatch);
         }
         let mut view = self.stage_view(index)?;
@@ -158,7 +158,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         input.validate_origin(&self.session.binding, GrRole::Attention(layer.get()))?;
         input.identity().validate(token, position, layer)?;
         self.admit_row_ple(&mut step, layer, (index, position))?;
-        self.attention_next += 1;
+        self.attention.next += 1;
         Ok(input)
     }
     /// Every row of the window is prepared chronologically; the device batch has not run yet.
@@ -185,7 +185,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         (first, end): (usize, usize),
         reads: &[DetachedGrRead],
     ) -> Result<()> {
-        if reads.len() != end - first || self.attention_next != end {
+        if reads.len() != end - first || self.attention.next != end {
             return Err(Error::IdentityMismatch);
         }
         for (row, read) in self.rows[first..end].iter().zip(reads) {

@@ -2,8 +2,11 @@
 #![allow(dead_code)]
 use super::*;
 
+#[path = "session_chunk/txn_groups.rs"]
+mod txn_groups;
 #[path = "session_chunk_verify.rs"]
 mod verify;
+use txn_groups::{AttentionProgress, BatchProgress, MicroProgress};
 pub(in crate::qwen_forward) use verify::{VerifiedDraftPublication, VerifiedTargetPrefix};
 
 // Genuine chunk/layer anchor; ordinary GdnPrior stays at the canonical boundary.
@@ -143,27 +146,15 @@ pub(in crate::qwen_forward) struct QwenChunkTxn<'session, 'driver> {
     next_qsa: [Option<QsaIndexPrior>; STATE_CAPACITY],
     next_layer: u32,
     next_row: usize,
-    batch_layer: Option<LayerId>,
-    batch_rows: Vec<Option<Rc<()>>>,
-    batch_completed: usize,
-    attention_layer: Option<LayerId>,
-    attention_next: usize,
-    attention_sources: Vec<Option<AttentionSource>>,
-    attention_authorized: Option<usize>,
+    batch: BatchProgress,
+    attention: AttentionProgress,
     known_next: Option<TokenId>,
     output: Option<TokenId>,
     finished: bool,
     aborted: bool,
     end: u64,
     windowed: bool,
-    micro_cursor: usize,
-    active_micro: Option<ActiveMicroWindow>,
-    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    test_micro_width: usize,
-    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    test_window_journal: Vec<(u32, usize, usize)>,
-    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    test_partial_words: usize,
+    micro: MicroProgress,
 }
 
 #[cfg(test)]
@@ -219,7 +210,7 @@ mod refusal_tests {
             txn.read_attention_column(1, layer, |_| panic!("wrong row must not execute")),
             Err(Error::IdentityMismatch)
         ));
-        txn.attention_layer = Some(layer);
+        txn.attention.layer = Some(layer);
         assert!(matches!(
             txn.prepare_layer_batch::<()>(0, layer, |_| panic!("unsealed phase must not execute")),
             Err(Error::IdentityMismatch)
@@ -284,10 +275,10 @@ mod refusal_tests {
             ));
             // A synthetic phase flag is a negative challenge only, never a
             // fabricated actual pending producer or completed residual.
-            txn.batch_layer = Some(layer);
+            txn.batch.layer = Some(layer);
             assert!(matches!(txn.layer(0, layer, |_| panic!("mixed scalar completes")), Err(Error::IdentityMismatch)));
             txn.next_row = 1;
-            txn.batch_rows = vec![None];
+            txn.batch.rows = vec![None];
             assert!(matches!(
                 txn.batch_outputs(|_| -> Result<()> { panic!("missing proof executes") }),
                 Err(Error::IdentityMismatch)

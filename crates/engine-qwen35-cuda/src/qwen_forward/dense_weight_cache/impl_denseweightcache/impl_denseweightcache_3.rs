@@ -43,37 +43,9 @@ impl<'ctx> DenseWeightCache<'ctx> {
             gdn_mirrors: Vec::new(),
             mirror_failed: Rc::new(Cell::new(false)),
             gdn_four_borrow: false,
-            gdn_input: None,
-            gdn_qk_workspace: None,
-            qsa_attention_workspace: None,
-            gdn_verification: None,
-            gdn_guards: RefCell::new(Vec::new()),
-            gdn_scratch: RefCell::new(Vec::new()),
-            gr_scratch: None,
-            qsa_input: None,
-            qsa_keys: None,
-            qsa_selected: None,
-            router_scratch: None,
-            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            gr_batch_workspace: None,
-            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            ple_queue: None,
+            workspaces: Workspaces::default(),
             #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             native_prompt_capacity: 64,
-            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            native_batch_workspace: None,
-            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            ple_batch_queue: None,
-            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            gdn_batch_resources: None,
-            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            qsa_native_workspace: None,
-            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            native_qsa: None,
-            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            native_gdn_fused: None,
-            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            gr_batch_completed: Cell::new(0),
             qsa: Vec::new(),
             gr: Vec::new(),
             router: Vec::new(),
@@ -111,17 +83,17 @@ impl<'ctx> DenseWeightCache<'ctx> {
         let context = self.context;
         // Optional fixed byte workspace is eagerly charged before lazy MoE growth.
         if selected {
-            self.qsa_selected =
+            self.workspaces.qsa_selected =
                 Some(RefCell::new(QsaSelectedCache::new(self.binding.clone(), context, self.mirror_failed.clone())?));
         }
-        self.qsa_keys =
+        self.workspaces.qsa_keys =
             Some(RefCell::new(QsaIndexKeyCache::new(self.binding.clone(), context, self.mirror_failed.clone())?));
-        self.qsa_input =
+        self.workspaces.qsa_input =
             Some(RefCell::new(QsaInputScratch::new(self.binding.clone(), context, self.mirror_failed.clone())?));
         // Fixed activation scratch is charged before any lazy MoE growth.
-        self.gdn_input =
+        self.workspaces.gdn_input =
             Some(RefCell::new(GdnInputScratch::new(self.binding.clone(), context, self.mirror_failed.clone())?));
-        self.gr_scratch = Some(RefCell::new(GrScratch::new(binding, context, self.mirror_failed.clone())?));
+        self.workspaces.gr_scratch = Some(RefCell::new(GrScratch::new(binding, context, self.mirror_failed.clone())?));
         Ok(())
     }
     fn add_layer(&mut self, binding: &ModelBinding, id: u32, kind: BoundLayerKind) -> Result<()> {

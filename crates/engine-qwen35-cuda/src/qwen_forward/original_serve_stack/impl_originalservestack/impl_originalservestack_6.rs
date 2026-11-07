@@ -23,12 +23,12 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             moe: &mut self.moe,
             draft: &mut self.draft,
             embedding: &self.embedding,
-            scalar_policy: &self.scalar_policy,
+            scalar_policy: &self.policy.scalar_policy,
         };
         let first = chunk.session.target_origin().map(|o| o.next_position()).unwrap_or(0);
         super::super::super::prefill_profile::begin_chunk();
-        let ran = match (self.loan, self.expert_cache.as_mut(), self.arena.as_mut()) {
-            (Some(slots), Some(cache), _) => match lend_tail(cache, &self.loan_tiers, self.layout, slots, count) {
+        let ran = match (self.tier.loan, self.expert_cache.as_mut(), self.arena.as_mut()) {
+            (Some(slots), Some(cache), _) => match lend_tail(cache, &self.tier, slots, count) {
                 Ok(mut lent) => chunk.run(count, &mut lent, cancel),
                 Err(e) => Err(SpecError::Forward(super::super::super::original_serve_verifier::driver_error(&e))),
             },
@@ -153,12 +153,11 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
 /// The chunk's loan from the expert cache: the smallest rung of the ladder that holds `count` rows, else the full loan.
 fn lend_tail<'l, 'ctx>(
     cache: &'l mut OriginalExpertCache<'ctx>,
-    tiers: &[LoanTier],
-    layout: PrefillLayoutOptions,
+    tier: &TierState,
     slots: usize,
     count: usize,
 ) -> std::result::Result<OriginalPrefillArena<'l, 'ctx>, leleka_cuda_driver::Error> {
     let _span = super::super::super::prefill_profile::span(super::super::super::prefill_profile::Stage::Lend, None);
-    let (slots, options) = tier_for(tiers, count).map_or((slots, layout), |t| (t.slots, t.layout));
+    let (slots, options) = tier_for(&tier.loan_tiers, count).map_or((slots, tier.layout), |t| (t.slots, t.layout));
     cache.lend_prefill_tail(slots, options)
 }

@@ -327,10 +327,10 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// The cursors and the journal stand at the first row of the window, with no batch or authorisation open.
     fn ple_cursors_at(&self, journal: &GdnChunkJournal, (first, index): (usize, usize)) -> bool {
         self.next_row == first
-            && self.attention_layer == Some(journal.start.0.layer)
-            && self.attention_next == index
-            && self.batch_layer.is_none()
-            && self.attention_authorized.is_none()
+            && self.attention.layer == Some(journal.start.0.layer)
+            && self.attention.next == index
+            && self.batch.layer.is_none()
+            && self.attention.authorized.is_none()
             && journal.accepted == first
     }
     /// The row is the next PLE row of the layer-one GDN chunk: same chunk, extent and position, none ahead of it.

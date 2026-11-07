@@ -176,23 +176,7 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     binding: &'a ModelBinding,
     context: &'ctx Context<'ctx>,
     config: StackConfig,
-    settings: OriginalServeSettings,
-    max_cells: usize,
-    rope: RopeConstants,
-    blobs: ExpertBlobSizes,
-    formats: OriginalVerifyExpertFormats,
-    full_policy: OriginalMtpFullPolicy,
-    scalar_policy: OriginalMtpScalarPolicy,
-    controller: OriginalSpecController,
-    /// Window policies other than the live one (`LELEKA_SPEC_ARMS`), parked with their controllers (each keeps its
-    /// learned
-    /// state across requests), and the live one's label. The verifier is built for `verifier_max_t`, the widest arm.
-    parked: Vec<(String, OriginalServeSettings, OriginalSpecController)>,
-    arm_label: String,
-    arm_order: Vec<String>,
-    verifier_max_t: usize,
-    /// Why the stack can serve no more (a lost physical owner); `None` while healthy.
-    broken: Option<Error>,
+    policy: ServePolicy,
     // The empty-prompt lineage taken at load: the reset target of every request.
     empty_session: OriginalSessionCheckpoint<'ctx>,
     empty_draft: OriginalDraftCheckpoint,
@@ -200,48 +184,16 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     conversation: Option<ServeConversation<StackPoint<'ctx>>>,
     /// The prefix cache (`StackConfig::prefix`); replaces `conversation` when set.
     prefix: Option<PrefixServe<StackState, StackBlock>>,
-    /// The tokens the session holds at the end of a decode that left it settled with the draft ring in step
-    /// (`TailMode::Reply`).
-    tail_consumed: Option<Vec<i32>>,
-    /// Prompt tokens the last request did not read again.
-    reused: usize,
-    /// Where the conversation cache placed the last request (`reused`, or the re-read checkpoint's length).
-    resume_point: usize,
+    state: RequestState,
     // Owners, dependents first (fields drop in declaration order).
     history: OriginalNativePenaltyHistory<'ctx>,
     ple_history: DeviceBuffer<'ctx>,
     ple_scratch: DeviceBuffer<'ctx>,
     /// The prompt path's own buffers; `None` while it borrows the expert cache's last slots instead.
     arena: Option<OriginalPrefillArena<'ctx, 'ctx>>,
-    layout: PrefillLayoutOptions,
-    /// The VRAM expert tier (`None`: off), the slots the prompt path borrows per chunk, the adaptive counts
-    /// that survive requests.
+    /// The VRAM expert tier (`None`: off).
     expert_cache: Option<OriginalExpertCache<'ctx>>,
-    loan: Option<usize>,
-    /// Smaller loans for smaller chunks, ascending by rows (empty unless `LELEKA_PREFILL_LOAN_TIERS=1`: only `loan`):
-    /// a chunk of at most
-    /// `rows` rows borrows `slots` slots instead of the full loan, so a request that reads a few hundred tokens
-    /// refills a few
-    /// hundred slots, not the 1.9 GB of an 8192-row arena.
-    loan_tiers: Vec<LoanTier>,
-    residency: ResidencyState,
-    /// The (layer, expert) pairs the tier held right after the profile fill (`reset_expert_tier`).
-    initial_owners: Vec<Option<(usize, usize)>>,
-    /// The last request's prompt-routing seed (`LELEKA_ORIGINAL_SERVE_SEED`), if one was made.
-    seed_report: Option<SeedReport>,
-    /// The prompt counts of the last seed (kept for the `LELEKA_SEED_TRACE` coverage line).
-    seed_counts: Option<Vec<f32>>,
-    /// Lent-slot refill copies are queued and not yet waited (`LELEKA_REFILL_DEFER`): the decode phase waits before any
-    /// window reads the cache; every other user of the cache waits inside its own entry points.
-    refill_pending: bool,
-    /// The lent slots still have to be refilled: the decode phase queues the copies right after its host-side intake
-    /// uploads (so they overlap the graph capture instead of queueing small uploads behind 1.4 GB of DMA).
-    refill_due: bool,
-    /// Wall-clock milliseconds of the last request's prompt and decode phases (operator measurements).
-    timing: (f64, f64),
-    /// Milliseconds since the request entered `serve` at which each stage of the time to first token ended
-    /// (`ttft_marks`).
-    marks: TtftMarks,
+    tier: TierState,
     executor: OriginalPromptExecutor<'ctx>,
     draft: super::session::original_prompt::draft::OriginalDraftSession<'ctx>,
     session: QwenSession<'ctx>,
@@ -275,6 +227,8 @@ mod tests;
 #[cfg(test)]
 pub(crate) mod lifecycle_fake;
 
+mod stack_groups;
+use stack_groups::{RequestState, ServePolicy, TierState};
 mod impl_default_for_ttftmarks;
 #[allow(unused_imports)]
 use impl_default_for_ttftmarks::at;

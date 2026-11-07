@@ -15,7 +15,7 @@ impl<'a, 'ctx> PrefixDevice for OriginalServeStack<'a, 'ctx> {
         (PARKED_STATE_ESTIMATE, block_tokens * PARKED_BYTES_PER_TOKEN)
     }
     fn park_state(&mut self) -> Result<StackState> {
-        if let Some(error) = self.broken {
+        if let Some(error) = self.state.broken {
             return Err(error);
         }
         let _p = profile::span("prefix.park_state");
@@ -24,21 +24,21 @@ impl<'a, 'ctx> PrefixDevice for OriginalServeStack<'a, 'ctx> {
         Ok(StackState { session, draft })
     }
     fn park_block(&mut self, first: usize, tokens: usize) -> Result<StackBlock> {
-        if let Some(error) = self.broken {
+        if let Some(error) = self.state.broken {
             return Err(error);
         }
         let _p = profile::span("prefix.park_block");
         self.executor.park_block(&self.session, first, tokens).map(StackBlock)
     }
     fn park_tail(&mut self, first: usize, tokens: usize) -> Result<StackBlock> {
-        if let Some(error) = self.broken {
+        if let Some(error) = self.state.broken {
             return Err(error);
         }
         let _p = profile::span("prefix.park_tail");
         self.executor.park_block(&self.session, first, tokens).map(StackBlock)
     }
     fn import(&mut self, state: &StackState, blocks: &[(usize, &StackBlock)]) -> Result<()> {
-        if let Some(error) = self.broken {
+        if let Some(error) = self.state.broken {
             return Err(error);
         }
         let blocks: Vec<&ParkedBlock> = blocks.iter().map(|(_, block)| &block.0).collect();
@@ -52,7 +52,7 @@ impl<'a, 'ctx> PrefixDevice for OriginalServeStack<'a, 'ctx> {
         imported
     }
     fn restore_draft(&mut self, state: &StackState, resume: usize) -> Result<()> {
-        if let Some(error) = self.broken {
+        if let Some(error) = self.state.broken {
             return Err(error);
         }
         let result = (|| {
@@ -73,12 +73,12 @@ impl<'a, 'ctx> PrefixDevice for OriginalServeStack<'a, 'ctx> {
 
 impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
     fn is_fresh(&self) -> bool {
-        self.broken.is_none()
+        self.state.broken.is_none()
             && self.session.original_state_lag().is_none()
             && self.session.target_origin().is_ok_and(|origin| origin.next_position() == 0)
     }
     fn reset(&mut self) -> std::result::Result<(), Error> {
-        if let Some(error) = self.broken {
+        if let Some(error) = self.state.broken {
             return Err(error);
         }
         let _p = profile::span("request.reset");
@@ -93,21 +93,21 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         result
     }
     fn resume(&mut self, request: &ServeRequest) -> Option<usize> {
-        self.reused = 0;
-        self.resume_point = 0;
+        self.state.reused = 0;
+        self.state.resume_point = 0;
         if self.prefix.is_some() {
             return self.prefix_resume(request);
         }
         let mut conversation = self.conversation.take()?;
         let _resume_span = profile::span("request.resume");
-        let resume = if self.broken.is_some() {
+        let resume = if self.state.broken.is_some() {
             conversation.invalidate();
             None
         } else {
             match conversation.begin(self, &request.prompt) {
                 Ok(start) => {
-                    self.reused = start.read_from;
-                    self.resume_point = start.resume;
+                    self.state.reused = start.read_from;
+                    self.state.resume_point = start.resume;
                     Some(start.resume)
                 }
                 Err(error) => {
@@ -128,14 +128,14 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
         let started = self.config.clock.now();
-        self.timing = (0.0, 0.0);
-        self.marks.resumed = self.marks.since(&self.config.clock);
+        self.state.timing = (0.0, 0.0);
+        self.state.marks.resumed = self.state.marks.since(&self.config.clock);
         let result = self.prefill_phase(request, resume, cancel);
         if matches!(result, Err(SpecError::Cancelled)) {
             self.keep_conversation_after_cancelled_prefill(request);
         }
-        self.marks.prefilled = self.marks.since(&self.config.clock);
-        self.timing.0 = self.config.clock.since(started).as_secs_f64() * 1e3;
+        self.state.marks.prefilled = self.state.marks.since(&self.config.clock);
+        self.state.timing.0 = self.config.clock.since(started).as_secs_f64() * 1e3;
         result
     }
     fn decode(
@@ -145,21 +145,21 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<ServeOutcome, SpecError> {
         let started = self.config.clock.now();
-        let tier0 = self.residency.stats;
+        let tier0 = self.tier.residency.stats;
         let result = self.decode_phase(request, emit, cancel);
-        match (result.is_ok(), self.tail_consumed.take()) {
-            (true, Some(consumed)) if self.broken.is_none() => self.prefix_after_decode(&consumed),
+        match (result.is_ok(), self.state.tail_consumed.take()) {
+            (true, Some(consumed)) if self.state.broken.is_none() => self.prefix_after_decode(&consumed),
             _ => {}
         }
         self.settle_lent_refills();
-        self.timing.1 = self.config.clock.since(started).as_secs_f64() * 1e3;
-        profile::add("decode.phase", self.timing.1);
+        self.state.timing.1 = self.config.clock.since(started).as_secs_f64() * 1e3;
+        profile::add("decode.phase", self.state.timing.1);
         self.report_tier_request(tier0);
         self.report_request_profile();
         result
     }
     fn finish(&mut self, ended: std::result::Result<(), ServeError>) {
-        let completed = self.broken.is_none() && matches!(ended, Ok(()) | Err(ServeError::Cancelled));
+        let completed = self.state.broken.is_none() && matches!(ended, Ok(()) | Err(ServeError::Cancelled));
         if let Some(conversation) = self.conversation.as_mut() {
             conversation.finish(completed);
         }
@@ -202,20 +202,20 @@ impl<'a, 'ctx> ServeDevice for OriginalServeStack<'a, 'ctx> {
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// An exit before the decode phase queued the refill still refills now; one before it waited still waits.
     fn settle_lent_refills(&mut self) {
-        if std::mem::take(&mut self.refill_due) {
+        if std::mem::take(&mut self.state.refill_due) {
             if let Some(cache) = self.expert_cache.as_mut() {
                 if let Err(error) = original_serve_residency::refill_lent(
                     self.binding,
                     &self.moe,
                     cache,
-                    &mut self.residency.spans,
+                    &mut self.tier.residency.spans,
                     false,
                 ) {
                     self.mark_broken(error);
                 }
             }
         }
-        if std::mem::take(&mut self.refill_pending) {
+        if std::mem::take(&mut self.state.refill_pending) {
             if let Some(cache) = self.expert_cache.as_mut() {
                 if let Err(error) = original_serve_residency::settle_refill(cache) {
                     self.mark_broken(error);
@@ -225,7 +225,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     }
     fn report_tier_request(&self, tier0: original_serve_residency::ResidencyStats) {
         if profile::enabled() {
-            let t1 = self.residency.stats;
+            let t1 = self.tier.residency.stats;
             let (v, p, c) = (
                 t1.vram_entries - tier0.vram_entries,
                 t1.pcie_entries - tier0.pcie_entries,
@@ -247,11 +247,12 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         }
     }
     fn pcie_num_for_report(&self) -> u32 {
-        self.residency
+        self.tier
+            .residency
             .pcie_lag
             .as_ref()
             .map(|l| l.pcie_num())
-            .or_else(|| self.residency.pcie_auto.as_ref().map(|a| a.pcie_num()))
+            .or_else(|| self.tier.residency.pcie_auto.as_ref().map(|a| a.pcie_num()))
             .unwrap_or(self.config.expert_tier.pcie_num())
     }
     fn report_request_profile(&mut self) {
@@ -259,9 +260,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let (capture_ms, instantiate_ms, _) = leleka_cuda_driver::original_capture_timing::take();
         profile::add("mtp.capture", capture_ms);
         profile::add("mtp.instantiate", instantiate_ms);
-        profile::add("prefill.phase", self.timing.0);
+        profile::add("prefill.phase", self.state.timing.0);
         profile::report("request");
-        self.residency.flush_routing();
+        self.tier.residency.flush_routing();
         self.seed_coverage_trace();
     }
 }

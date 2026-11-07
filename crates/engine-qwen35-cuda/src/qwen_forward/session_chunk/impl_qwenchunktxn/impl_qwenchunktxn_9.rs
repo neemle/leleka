@@ -18,8 +18,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         if self.finished
             || self.next_layer != 48
             || self.next_row != 0
-            || self.active_micro.is_some()
-            || self.micro_cursor != 0
+            || self.micro.active.is_some()
+            || self.micro.cursor != 0
             || residuals.len() != self.rows.len()
         {
             return Err(Error::IdentityMismatch);
@@ -93,8 +93,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// The transaction finished every row and holds one validated witness per row.
     fn check_publishable(&self) -> Result<()> {
         if !self.finished
-            || self.active_micro.is_some()
-            || self.micro_cursor != 0
+            || self.micro.active.is_some()
+            || self.micro.cursor != 0
             || self.next_layer != 48
             || self.next_row != 0
             || self.witnesses.len() != self.rows.len()

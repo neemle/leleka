@@ -52,7 +52,7 @@ impl Context<'_> {
     /// The shared verify-window modules: unloaded (current context) once no bank holds them; a module a live
     /// bank still shares is left to that bank's own unload.
     pub(super) fn unload_window_modules(&mut self) -> Result<()> {
-        let modules = std::mem::take(self.window_modules.get_mut());
+        let modules = std::mem::take(self.retained.window_modules.get_mut());
         if modules.is_empty() {
             return Ok(());
         }

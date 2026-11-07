@@ -6,7 +6,7 @@ use super::*;
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// `Some` once a physical owner was lost: the stack must be closed and rebuilt.
     pub(crate) fn health(&self) -> Option<Error> {
-        self.broken
+        self.state.broken
     }
 
     /// One request. Admission, reset, prompt conditioning and decode in order; see `run_request`.
@@ -17,7 +17,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<ServeOutcome, ServeError> {
         self.apply_memory_directive();
-        self.marks = TtftMarks::start(&self.config.clock);
+        self.state.marks = TtftMarks::start(&self.config.clock);
         let max_context = self.config.max_context;
         let result = run_request(self, request, max_context, emit, cancel);
         self.note_memory();
@@ -114,18 +114,18 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     }
     fn register_device_classes(&self) {
         use leleka_memory::{Space, When};
-        if let Ok(bytes) = prefill_bytes(self.layout) {
+        if let Ok(bytes) = prefill_bytes(self.tier.layout) {
             crate::memory_governor::account(
                 "prefill",
-                if self.loan.is_some() { "arena_borrowed" } else { "arena" },
+                if self.tier.loan.is_some() { "arena_borrowed" } else { "arena" },
                 Space::Device,
                 When::Startup,
-                if self.loan.is_some() {
+                if self.tier.loan.is_some() {
                     "carve of the prefill arena, borrowed from the last slots of the expert cache (not additional)"
                 } else {
                     "carve of the prefill arena at the chunk capacity"
                 },
-                if self.loan.is_some() { 0 } else { bytes as u64 },
+                if self.tier.loan.is_some() { 0 } else { bytes as u64 },
             );
         }
     }
@@ -187,37 +187,37 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// included.
     #[allow(dead_code)]
     pub(crate) fn spec_arms(&self) -> Vec<String> {
-        self.arm_order.clone()
+        self.policy.arm_order.clone()
     }
     /// Make `label` the window policy of the following requests (between requests only). Returns false for an unknown
     /// label.
     #[allow(dead_code)]
     pub(crate) fn select_spec_arm(&mut self, label: &str) -> bool {
-        if self.arm_label == label {
+        if self.policy.arm_label == label {
             return true;
         }
-        let Some(at) = self.parked.iter().position(|(l, _, _)| l == label) else { return false };
-        let (new_label, new_settings, new_controller) = self.parked.swap_remove(at);
-        let old_label = std::mem::replace(&mut self.arm_label, new_label);
-        let old_settings = std::mem::replace(&mut self.settings, new_settings);
-        let old_controller = std::mem::replace(&mut self.controller, new_controller);
-        self.parked.push((old_label, old_settings, old_controller));
+        let Some(at) = self.policy.parked.iter().position(|(l, _, _)| l == label) else { return false };
+        let (new_label, new_settings, new_controller) = self.policy.parked.swap_remove(at);
+        let old_label = std::mem::replace(&mut self.policy.arm_label, new_label);
+        let old_settings = std::mem::replace(&mut self.policy.settings, new_settings);
+        let old_controller = std::mem::replace(&mut self.policy.controller, new_controller);
+        self.policy.parked.push((old_label, old_settings, old_controller));
         true
     }
     /// The live arm's own request floor, if its label pinned one (`fixed4@0`).
     #[allow(dead_code)]
     pub(crate) fn spec_arm_min_p(&self) -> Option<f32> {
-        self.settings.request_min_p
+        self.policy.settings.request_min_p
     }
     #[allow(dead_code)]
     pub(crate) fn spec_arm(&self) -> &str {
-        &self.arm_label
+        &self.policy.arm_label
     }
 
     /// Wall-clock milliseconds of the last request's prompt phase and decode phase.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn last_timing(&self) -> (f64, f64) {
-        self.timing
+        self.state.timing
     }
 
     /// Where the last request's time to first token went: `(resumed, prefilled, assembled, first_round)`, each the
@@ -226,13 +226,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// state upload); `first_round`: the first verified round was emitted). NaN for a stage the request did not reach.
     #[allow(dead_code)]
     pub(crate) fn ttft_marks(&self) -> [f64; 4] {
-        self.marks.as_array()
+        self.state.marks.as_array()
     }
 
     /// The VRAM expert tier's counters (`None` when the tier is off).
     pub(crate) fn expert_tier_stats(&self) -> Option<original_serve_residency::ResidencyStats> {
         self.expert_cache.as_ref().map(|cache| {
-            let mut stats = self.residency.stats;
+            let mut stats = self.tier.residency.stats;
             stats.swaps = cache.swaps();
             stats
         })
@@ -248,32 +248,32 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// The last request's seed from the prompt's routing (`None`: seed off, or no prompt rows were read).
     #[allow(dead_code)]
     pub(crate) fn last_seed(&self) -> Option<SeedReport> {
-        self.seed_report
+        self.state.seed_report
     }
 
     /// Cumulative (vram, pcie, cpu) window entries after each verified round of the last request.
     #[allow(dead_code)]
     pub(crate) fn round_marks(&self) -> Vec<[u64; 3]> {
-        self.residency.round_marks()
+        self.tier.residency.round_marks()
     }
 
     /// A first-request state for an experiment: the tier back on the starting profile's set, the adaptive counts and
     /// the draft/adaptation controller as in a new process. Returns the swaps the restore needed.
     #[allow(dead_code)]
     pub(crate) fn reset_expert_tier(&mut self) -> Result<usize> {
-        if let Some(error) = self.broken {
+        if let Some(error) = self.state.broken {
             return Err(error);
         }
-        self.residency.clear_usage();
-        self.controller = self.settings.controller()?;
+        self.tier.residency.clear_usage();
+        self.policy.controller = self.policy.settings.controller()?;
         match self.expert_cache.as_mut() {
             Some(cache) => original_serve_seed::restore_placement(
                 self.binding,
                 &self.moe,
                 cache,
                 &mut self.pool,
-                &mut self.residency.spans,
-                &self.initial_owners,
+                &mut self.tier.residency.spans,
+                &self.tier.initial_owners,
             ),
             None => Ok(0),
         }
@@ -281,14 +281,14 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
 
     /// Prompt tokens the last request reused from the conversation cache (generate.cpp `REUSED`).
     pub(crate) fn reused_tokens(&self) -> usize {
-        self.reused
+        self.state.reused
     }
 
     /// The position the conversation cache resumed the last request at (equals `reused_tokens` unless
     /// `STRATA_CKPT_REREAD` re-read that prefix from 0).
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn resume_point(&self) -> usize {
-        self.resume_point
+        self.state.resume_point
     }
 
     /// Drop every conversation checkpoint and the live state: the next request reads its whole prompt.

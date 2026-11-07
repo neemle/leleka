@@ -98,22 +98,28 @@ pub(super) struct DecodeView<'s, 'a, 'ctx> {
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// Borrow the fields of a decode, each by itself. `shared` is the shared-expert key table the stage loaded.
     pub(super) fn decode_view<'s>(&'s mut self, shared: &'s SharedKeys) -> DecodeView<'s, 'a, 'ctx> {
+        let (policy, state, tier) = (&mut self.policy, &mut self.state, &mut self.tier);
         DecodeView {
-            ids: Ids { binding: self.binding, context: self.context, max_cells: self.max_cells, shared },
-            reads: Reads { dense: &self.dense, moe: &self.moe, formats: &self.formats, ple_scratch: &self.ple_scratch },
-            consts: Consts { output: &self.output, rope: &self.rope, blobs: &self.blobs },
+            ids: Ids { binding: self.binding, context: self.context, max_cells: policy.max_cells, shared },
+            reads: Reads {
+                dense: &self.dense,
+                moe: &self.moe,
+                formats: &policy.formats,
+                ple_scratch: &self.ple_scratch,
+            },
+            consts: Consts { output: &self.output, rope: &policy.rope, blobs: &policy.blobs },
             owners: Owners { session: &mut self.session, draft: &mut self.draft, executor: &mut self.executor },
-            extra: Extra { history: &mut self.history, kar: self.kar.as_mut(), policy: &self.full_policy },
-            tier: Tier { expert_cache: &mut self.expert_cache, pool: &mut self.pool, residency: &mut self.residency },
-            refill: Refill { pending: &mut self.refill_pending, due: &mut self.refill_due },
-            policy: Policy { config: &self.config, settings: &mut self.settings, controller: &mut self.controller },
-            arms: Arms { parked: &mut self.parked, verifier_max_t: &mut self.verifier_max_t },
+            extra: Extra { history: &mut self.history, kar: self.kar.as_mut(), policy: &policy.full_policy },
+            tier: Tier { expert_cache: &mut self.expert_cache, pool: &mut self.pool, residency: &mut tier.residency },
+            refill: Refill { pending: &mut state.refill_pending, due: &mut state.refill_due },
+            policy: Policy { config: &self.config, settings: &mut policy.settings, controller: &mut policy.controller },
+            arms: Arms { parked: &mut policy.parked, verifier_max_t: &mut policy.verifier_max_t },
             book: Book {
                 conversation: &mut self.conversation,
-                tail_consumed: &mut self.tail_consumed,
-                marks: &mut self.marks,
-                broken: &mut self.broken,
-                arm_label: &self.arm_label,
+                tail_consumed: &mut state.tail_consumed,
+                marks: &mut state.marks,
+                broken: &mut state.broken,
+                arm_label: &policy.arm_label,
                 prefix_live: self.prefix.is_some(),
             },
             ple_history: &self.ple_history,

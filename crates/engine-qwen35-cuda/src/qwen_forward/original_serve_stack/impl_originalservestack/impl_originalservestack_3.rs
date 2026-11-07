@@ -26,7 +26,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     pub(crate) fn close(self) -> Result<()> {
         drop(self.conversation);
         // the span cache retains registered-source spans of the bank `moe` closes below
-        drop(self.residency);
+        drop(self.tier.residency);
         let mut first: Option<Error> = None;
         let mut note = |result: Result<()>| {
             if let Err(error) = result {
@@ -52,6 +52,6 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     }
 
     pub(in super::super) fn mark_broken(&mut self, error: Error) {
-        self.broken.get_or_insert(error);
+        self.state.broken.get_or_insert(error);
     }
 }

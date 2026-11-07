@@ -19,13 +19,13 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         self.validate_attention_input(index, layer, read.ready())?;
         self.validate_window_proof(&read.window)?;
         let row = self.gdn_ffn_row(index, layer, read)?;
-        self.attention_authorized = Some(index);
+        self.attention.authorized = Some(index);
         let result = self.prepare_layer_batch_internal(index, layer, |step| {
             execute(step, &read.read, row).map(|(value, edge)| (value, Some(edge)))
         });
-        self.attention_authorized = None;
+        self.attention.authorized = None;
         if result.is_ok() {
-            self.attention_sources[index] = None;
+            self.attention.sources[index] = None;
         }
         result
     }
@@ -35,10 +35,10 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     fn gdn_micro_cursors_off(&self, layer: LayerId, (first, end): (usize, usize), accepted: usize) -> bool {
         self.next_layer != layer.get()
             || self.next_row != first
-            || self.attention_next != end
-            || self.batch_layer.is_some()
-            || self.attention_layer != Some(layer)
-            || self.attention_authorized.is_some()
+            || self.attention.next != end
+            || self.batch.layer.is_some()
+            || self.attention.layer != Some(layer)
+            || self.attention.authorized.is_some()
             || accepted != first
     }
     /// The GDN journal stands at the window's first row, the attention reads of the window are complete and
@@ -95,13 +95,13 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         if self.gdn_chunk.as_ref().is_none_or(|journal| journal.accepted != index) {
             return Err(Error::IdentityMismatch);
         }
-        self.attention_authorized = Some(index);
+        self.attention.authorized = Some(index);
         let prepared = self.prepare_layer_batch_internal(index, layer, |step| {
             consume(local, step, &read.read, product).map(|(value, edge)| (value, Some(edge)))
         });
-        self.attention_authorized = None;
+        self.attention.authorized = None;
         let prepared = prepared?;
-        self.attention_sources[index] = None;
+        self.attention.sources[index] = None;
         Ok(prepared)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -148,13 +148,14 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     pub(super) fn check_prepared_row(&self, proof: &PreparedLayerRow, (first, end): (usize, usize)) -> Result<()> {
         if proof.index < first
             || proof.index >= end
-            || self.batch_layer != Some(proof.layer)
+            || self.batch.layer != Some(proof.layer)
             || self.next_layer != proof.layer.get()
             || self.next_row != end
-            || self.batch_completed != first
+            || self.batch.completed != first
             || !Rc::ptr_eq(&self.chunk, &proof.chunk)
             || self
-                .batch_rows
+                .batch
+                .rows
                 .get(proof.index)
                 .and_then(Option::as_ref)
                 .is_none_or(|stored| !Rc::ptr_eq(stored, &proof.proof))

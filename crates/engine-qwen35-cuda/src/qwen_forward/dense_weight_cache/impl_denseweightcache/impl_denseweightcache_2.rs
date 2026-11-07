@@ -15,7 +15,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
     pub(crate) fn new_qsa_selected_router(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<Self> {
         let mut result = Self::new_qsa_selected(binding, context)?;
         match RouterScratch::new(result.binding.clone(), context, result.mirror_failed.clone()) {
-            Ok(slot) => result.router_scratch = Some(RefCell::new(slot)),
+            Ok(slot) => result.workspaces.router_scratch = Some(RefCell::new(slot)),
             Err(primary) => {
                 let _ = result.close();
                 return Err(primary);
@@ -31,7 +31,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
     ) -> Result<Self> {
         let mut result = Self::new_qsa_selected_router(binding, context)?;
         match context.gr_batch_inject_workspace() {
-            Ok(slot) => result.gr_batch_workspace = Some(RefCell::new(slot)),
+            Ok(slot) => result.workspaces.gr_batch_workspace = Some(RefCell::new(slot)),
             Err(error) => {
                 let primary = driver_error(error);
                 let _ = result.close();
@@ -47,7 +47,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
     ) -> Result<Self> {
         let mut result = Self::new_qsa_selected_router_gr_batch(binding, context)?;
         match QkScratch::new(result.binding.clone(), context, result.mirror_failed.clone()) {
-            Ok(slot) => result.gdn_qk_workspace = Some(Rc::new(slot)),
+            Ok(slot) => result.workspaces.gdn_qk_workspace = Some(Rc::new(slot)),
             Err(primary) => {
                 let _ = result.close();
                 return Err(primary);
@@ -93,7 +93,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             let _ = slot.close();
             return Err(Error::InvalidDimension);
         }
-        self.qsa_attention_workspace = Some(RefCell::new(slot));
+        self.workspaces.qsa_attention_workspace = Some(RefCell::new(slot));
         self.attach_prompt_queues(context, capacity)?;
         self.attach_prompt_resources(context, capacity)
     }
@@ -101,11 +101,12 @@ impl<'ctx> DenseWeightCache<'ctx> {
     fn attach_prompt_queues(&mut self, context: &'ctx Context<'ctx>, capacity: usize) -> Result<()> {
         // This selected actor eagerly owns the actual PLE queue before any
         // expert cache budget is admitted. Default actors retain their path.
-        self.ple_queue = Some(RefCell::new(context.ple_closed_queue().map_err(driver_error)?));
+        self.workspaces.ple_queue = Some(RefCell::new(context.ple_closed_queue().map_err(driver_error)?));
         // Literal prefill GEMM has one model-lifetime vendor handle, stream and
         // actual 32 MiB workspace. Each producer releases its exclusive loan
         // after completion; a row bank never carries it across attention.
-        self.native_batch_workspace = Some(RefCell::new(context.native_batch_workspace().map_err(driver_error)?));
+        self.workspaces.native_batch_workspace =
+            Some(RefCell::new(context.native_batch_workspace().map_err(driver_error)?));
         // Original selected mode17 profile has STRATA_PREFILL_BF16X2 absent.
         // HighOnly is explicit. Hi+Lo is a separately qualified load profile.
         let queue = if capacity == 64 {
@@ -114,7 +115,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             context.ple_batch_queue_for_prompt(leleka_cuda_driver::PleBf16Mode::HighOnly, capacity)
         }
         .map_err(driver_error)?;
-        self.ple_batch_queue = Some(RefCell::new(queue));
+        self.workspaces.ple_batch_queue = Some(RefCell::new(queue));
         Ok(())
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -131,14 +132,14 @@ impl<'ctx> DenseWeightCache<'ctx> {
                 capacity,
             )
         }?;
-        self.gdn_batch_resources = Some(RefCell::new(resources));
+        self.workspaces.gdn_batch_resources = Some(RefCell::new(resources));
         let owner = if capacity == 64 {
             context.qsa_native_batch_workspace(leleka_cuda_driver::QsaNativePacking::HighOnly)
         } else {
             context.qsa_native_batch_workspace_for_prompt(leleka_cuda_driver::QsaNativePacking::HighOnly, capacity)
         }
         .map_err(driver_error)?;
-        self.qsa_native_workspace = Some(RefCell::new(owner));
+        self.workspaces.qsa_native_workspace = Some(RefCell::new(owner));
         self.attach_native_qsa_resources(context, capacity)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -152,10 +153,10 @@ impl<'ctx> DenseWeightCache<'ctx> {
                 capacity,
             )
         }?;
-        self.native_qsa = Some(RefCell::new(owner));
+        self.workspaces.native_qsa = Some(RefCell::new(owner));
         // The selected native target and verification journal share one actual
         // closed fused program owner, charged before any routed PrefixPlan.
-        self.native_gdn_fused = Some(Rc::new(RefCell::new(context.gdn_fused_t1().map_err(driver_error)?)));
+        self.workspaces.native_gdn_fused = Some(Rc::new(RefCell::new(context.gdn_fused_t1().map_err(driver_error)?)));
         Ok(())
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -165,14 +166,14 @@ impl<'ctx> DenseWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<std::cell::RefMut<'_, super::super::super::qsa_native_resources::NativeQsaResources<'ctx>>> {
         self.retained_context(binding, context)?;
-        let resource = self.native_qsa.as_ref().ok_or(Error::IdentityMismatch)?;
+        let resource = self.workspaces.native_qsa.as_ref().ok_or(Error::IdentityMismatch)?;
         let owner = resource.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         owner.validate(context)?;
         Ok(owner)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in super::super::super) fn has_native_qsa(&self) -> bool {
-        self.native_qsa.is_some()
+        self.workspaces.native_qsa.is_some()
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn native_gdn_fused(
@@ -181,7 +182,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<Rc<RefCell<leleka_cuda_driver::GdnFusedT1<'ctx>>>> {
         self.retained_context(binding, context)?;
-        let owner = self.native_gdn_fused.as_ref().ok_or(Error::IdentityMismatch)?;
+        let owner = self.workspaces.native_gdn_fused.as_ref().ok_or(Error::IdentityMismatch)?;
         if owner.try_borrow().map_err(|_| Error::IdentityMismatch)?.is_failed() {
             self.mirror_failed.set(true);
             return Err(Error::CudaExecution);
@@ -189,12 +190,13 @@ impl<'ctx> DenseWeightCache<'ctx> {
         Ok(owner.clone())
     }
     pub(in super::super::super) fn qsa_attention_workspace(&self) -> Option<&RefCell<QsaAttentionScratch<'ctx>>> {
-        self.qsa_attention_workspace.as_ref()
+        self.workspaces.qsa_attention_workspace.as_ref()
     }
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn test_retained_scratch_witness(&self) -> Result<(usize, u64)> {
-        let qk = self.gdn_qk_workspace.as_ref().ok_or(Error::IdentityMismatch)?.test_slot_bytes()?;
+        let qk = self.workspaces.gdn_qk_workspace.as_ref().ok_or(Error::IdentityMismatch)?.test_slot_bytes()?;
         let qsa = self
+            .workspaces
             .qsa_attention_workspace
             .as_ref()
             .ok_or(Error::IdentityMismatch)?
@@ -213,7 +215,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             context,
             cache.mirror_failed.clone(),
         ) {
-            Ok(workspace) => cache.gdn_verification = Some(Rc::new(RefCell::new(workspace))),
+            Ok(workspace) => cache.workspaces.gdn_verification = Some(Rc::new(RefCell::new(workspace))),
             Err(primary) => {
                 let _ = cache.close();
                 return Err(primary);
