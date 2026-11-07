@@ -1,9 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn llc_of_cpu, fn proc_stat_cpu, fn busy_fraction, fn current_cpu, fn observed_threads, fn is_managed_name ....
+//! Moved out of the parent module by STRA-338: fn llc_of_cpu, fn proc_stat_cpu, fn busy_fraction, fn current_cpu, fn
+//! observed_threads, fn is_managed_name ....
 
 #[allow(unused_imports)]
 use super::*;
 
-/// Linux: the highest-level data or unified cache of `cpu` from sysfs. Elsewhere: None (the caller passes `--llc-bytes`).
+/// Linux: the highest-level data or unified cache of `cpu` from sysfs. Elsewhere: None (the caller passes
+/// `--llc-bytes`).
 pub(super) fn llc_of_cpu(cpu: usize) -> Option<Llc> {
     let mut best: Option<Llc> = None;
     for i in 0..16 {
@@ -145,7 +147,8 @@ impl Timed<'_> {
     }
 }
 
-/// One slice of `ms` milliseconds cycling over the copies; the shape of `time_slice()` in tq_cpu_parity.cpp (lines 290-304).
+/// One slice of `ms` milliseconds cycling over the copies; the shape of `time_slice()` in tq_cpu_parity.cpp (lines
+/// 290-304).
 pub(super) fn time_slice(t: &mut Timed, copies: &[&[u8]], ms: f64, next: &mut usize) -> Result<Slice, String> {
     let ghz_before = core_ghz();
     let mut calls = 0u64;
@@ -177,7 +180,8 @@ pub(super) fn time_slice(t: &mut Timed, copies: &[&[u8]], ms: f64, next: &mut us
 
 pub(super) fn slice_json(s: &Slice, idx: usize) -> String {
     format!(
-        "{{\"i\": {idx}, \"calls\": {}, \"wall_ns\": {}, \"ns_per_call\": {}, \"ghz_before\": {}, \"ghz_after\": {}, \"cycles_per_call\": {}}}",
+        "{{\"i\": {idx}, \"calls\": {}, \"wall_ns\": {}, \"ns_per_call\": {}, \"ghz_before\": {}, \"ghz_after\": {}, \
+        \"cycles_per_call\": {}}}",
         s.calls,
         s.wall_ns,
         jnum(s.ns_per_call, 3),

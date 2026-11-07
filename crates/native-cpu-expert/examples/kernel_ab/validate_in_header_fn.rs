@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn validate_in_header, fn validate_out_header, fn fp16_finite, fn parse_manifest, fn case_files, impl CaseIn.
+//! Moved out of the parent module by STRA-338: fn validate_in_header, fn validate_out_header, fn fp16_finite, fn
+//! parse_manifest, fn case_files, impl CaseIn.
 
 #[allow(unused_imports)]
 use super::*;

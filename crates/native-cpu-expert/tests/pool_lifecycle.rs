@@ -108,7 +108,8 @@ fn run(
     pool.compute_group(GU, DOWN, &BorrowedGroup { tokens, experts: &experts, stride: STRIDE }, out)
 }
 
-/// Dropping the pool must stop AND join every worker: no thread may outlive it (a worker that survived `Drop` could still
+/// Dropping the pool must stop AND join every worker: no thread may outlive it (a worker that survived `Drop` could
+/// still
 /// hold raw pointers into caller memory), including after a refused (non-finite) group.
 #[test]
 fn dropping_the_pool_joins_every_worker() {
@@ -129,9 +130,11 @@ fn dropping_the_pool_joins_every_worker() {
     }
 }
 
-/// Back-to-back groups separated by idle gaps shorter and longer than the 20 ms spin window (workers spinning, then asleep
+/// Back-to-back groups separated by idle gaps shorter and longer than the 20 ms spin window (workers spinning, then
+/// asleep
 /// on the condvar, then woken while a new epoch is published) must stay bit-identical to the first result. A delayed
-/// sleeper carrying an old epoch into the claim, or a host that mutated the batch before every worker parked, would show
+/// sleeper carrying an old epoch into the claim, or a host that mutated the batch before every worker parked, would
+/// show
 /// up as a changed or missing output row.
 #[test]
 fn repeated_groups_across_idle_gaps_are_bit_identical() {
@@ -174,7 +177,8 @@ fn settles_named(prefix: &str, expected: usize) -> bool {
     threads_named(prefix) == expected
 }
 
-/// The owned-batch coordinator (`CpuPool`: a coordinator thread that owns the native pool, jobs moved by value) must join the
+/// The owned-batch coordinator (`CpuPool`: a coordinator thread that owns the native pool, jobs moved by value) must
+/// join the
 /// coordinator and all its workers on drop, after a completed batch.
 #[test]
 fn owned_pool_drop_joins_coordinator_and_workers() {

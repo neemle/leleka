@@ -5,7 +5,8 @@ use super::*;
 
 pub(super) fn run_regime(t: &mut Timed, spec: &RegimeSpec) -> Result<RegimeRun, String> {
     let mut next = 0usize;
-    // warm-up (not recorded): tables and buffers, and for STREAMED one full pass over the copies so every page is resident
+    // warm-up (not recorded): tables and buffers, and for STREAMED one full pass over the copies so every page is
+    // resident
     for _ in 0..3 {
         t.call(spec.copies[next % spec.copies.len()])?;
         next += 1;
@@ -33,7 +34,11 @@ pub(super) fn run_regime(t: &mut Timed, spec: &RegimeSpec) -> Result<RegimeRun, 
     let med = |v: &[f64], d: usize| if v.is_empty() { "null".to_owned() } else { jnum(median_of(v), d) };
     let list = |v: &[(usize, Slice)]| v.iter().map(|(i, s)| slice_json(s, *i)).collect::<Vec<_>>().join(",\n        ");
     let json = format!(
-        "{{\"regime\": {}, \"copies_k\": {}, \"expert_bytes\": {}, \"copy_stride_bytes\": {}, \"working_set_bytes\": {}, \"llc_level\": {}, \"llc_bytes\": {}, \"llc_source\": {}, \"working_set_over_llc\": {}, \"slice_ms\": {}, \"slices_requested\": {}, \"slices_kept\": {}, \"dropped_count\": {}, \"selfcheck_bitwise_equal_first_call\": {}, \"migrated_slices\": {}, \"median_ns_per_call\": {}, \"median_cycles_per_call\": {},\n      \"slices\": [\n        {}],\n      \"dropped\": [\n        {}]}}",
+        "{{\"regime\": {}, \"copies_k\": {}, \"expert_bytes\": {}, \"copy_stride_bytes\": {}, \"working_set_bytes\": \
+        {}, \"llc_level\": {}, \"llc_bytes\": {}, \"llc_source\": {}, \"working_set_over_llc\": {}, \"slice_ms\": {}, \
+        \"slices_requested\": {}, \"slices_kept\": {}, \"dropped_count\": {}, \"selfcheck_bitwise_equal_first_call\": \
+        {}, \"migrated_slices\": {}, \"median_ns_per_call\": {}, \"median_cycles_per_call\": {},\n      \"slices\": \
+        [\n        {}],\n      \"dropped\": [\n        {}]}}",
         jstr(spec.label),
         spec.copies.len(),
         spec.expert_bytes,

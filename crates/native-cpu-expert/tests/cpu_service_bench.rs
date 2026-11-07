@@ -1,10 +1,14 @@
-//! Model-free timing of the serve path's CPU expert dispatch (`DirectCpuPool::compute_group`, the call one verify-window layer makes):
-//! IQ3_S gate/up and IQ4_NL down experts of the Flash-Next shape (H 2560, FF 640) with random valid blocks, cycled over EXPERTS distinct
-//! experts (default 256, ~600 MB, past every L3) so every call reads its weights from DRAM as the decode does. Prints microseconds per call
+//! Model-free timing of the serve path's CPU expert dispatch (`DirectCpuPool::compute_group`, the call one
+//! verify-window layer makes):
+//! IQ3_S gate/up and IQ4_NL down experts of the Flash-Next shape (H 2560, FF 640) with random valid blocks, cycled over
+//! EXPERTS distinct
+//! experts (default 256, ~600 MB, past every L3) so every call reads its weights from DRAM as the decode does. Prints
+//! microseconds per call
 //! and, with LELEKA_POOL_TIMING=1, the host's stage split (see `POOL_TIMING_NAMES`).
 //!
 //!   BENCH_WORKERS (default 15)  BENCH_EXPERTS (default 256)  BENCH_CALLS (default 2000)
-//!   LELEKA_POOL_TIMING=1 cargo test --release -p leleka-native-cpu-expert --test cpu_service_bench -- --ignored --nocapture
+//!   LELEKA_POOL_TIMING=1 cargo test --release -p leleka-native-cpu-expert --test cpu_service_bench -- --ignored
+//!   --nocapture
 use leleka_native_cpu_expert::{
     BorrowedExpert, BorrowedGroup, DirectCpuPool, DownFormat, GateUpFormat, POOL_TIMING_NAMES,
 };
@@ -115,7 +119,8 @@ fn cpu_service_bench() {
             eprintln!("{line}");
         }
         // First use of an expert in the serve path: the single-threaded admission scan (every block's FP16 scale, as
-        // `encoded_finite::validate_row`) then the compute; the scan written with an early-exit branch per block (main) and branch-free.
+        // `encoded_finite::validate_row`) then the compute; the scan written with an early-exit branch per block (main)
+        // and branch-free.
         for branch_free in [false, true] {
             let mut next = 0usize;
             let pairs = [(0usize, 0usize)];

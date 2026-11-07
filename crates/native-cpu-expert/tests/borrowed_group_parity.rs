@@ -365,7 +365,8 @@ fn group_path_cost() {
         let ms = started.elapsed().as_secs_f64() * 1e3;
         let gb = experts as f64 * (bank[0].gate.len() * 2 + bank[0].down.len()) as f64 / 1e9;
         eprintln!(
-            "BENCH {arm:>18}: workers={workers} rows={rows} share={share}% {:.2} experts/group, {:.2} ms/round (48 groups), {:.1} GB/s of expert bytes",
+            "BENCH {arm:>18}: workers={workers} rows={rows} share={share}% {:.2} experts/group, {:.2} ms/round (48 \
+            groups), {:.1} GB/s of expert bytes",
             experts as f64 / groups.len() as f64,
             ms / rounds as f64,
             gb / (ms / 1e3)

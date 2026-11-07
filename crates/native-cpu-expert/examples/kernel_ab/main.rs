@@ -1,34 +1,53 @@
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-// This file is its own lint gate: `cargo clippy -- -D warnings` also lints the other workspace crates, which carry warnings of their own.
+// This file is its own lint gate: `cargo clippy -- -D warnings` also lints the other workspace crates, which carry
+// warnings of their own.
 #![deny(warnings, clippy::all)]
-//! Rust half of the CPU kernel A/B, part 1 (STRA-289, S0.8b): the KAB1 reader, the comparison against the C++ reference outputs and
-//! the COMPONENT_KERNEL record writer. The C++ driver (`tools/kernel-ab`, STRA-248) writes a run directory `D`; this example only
-//! reads it. C++ and Rust meet through files: no FFI, no unsafe, public API of the crate only, no module in the production library.
+//! Rust half of the CPU kernel A/B, part 1 (STRA-289, S0.8b): the KAB1 reader, the comparison against the C++ reference
+//! outputs and
+//! the COMPONENT_KERNEL record writer. The C++ driver (`tools/kernel-ab`, STRA-248) writes a run directory `D`; this
+//! example only
+//! reads it. C++ and Rust meet through files: no FFI, no unsafe, public API of the crate only, no module in the
+//! production library.
 //!
-//!   kernel_ab verify  D                       the reader rule: manifest, every sha256 and length, header-derived sizes, finite
-//!                                             FP16 block headers and activations; any mismatch refuses the WHOLE directory
+//!   kernel_ab verify  D                       the reader rule: manifest, every sha256 and length, header-derived
+//!   sizes, finite
+//!                                             FP16 block headers and activations; any mismatch refuses the WHOLE
+//!                                             directory
 //!   kernel_ab compare D [--out R] [--pin CPU] [--machine-role NAME] [--trees avx512,avx2]
-//!                                             verify D, run our trees in fresh processes (`run-tree`), compare with the C++
-//!                                             `.out` files (bitwise on the f32 bit patterns, or the tolerance the manifest case
+//!                                             verify D, run our trees in fresh processes (`run-tree`), compare with
+//!                                             the C++
+//!                                             `.out` files (bitwise on the f32 bit patterns, or the tolerance the
+//!                                             manifest case
 //!                                             declares with its basis), write `R/case-<id>.rust-<tree>.out` and one
 //!                                             COMPONENT_KERNEL record per case and tree to `R/records/`
 //!   kernel_ab run-tree D --tree T --out R [--pin CPU] [--case ID]
-//!                                             internal: one fresh process, one tree (T = avx512 | avx2), all cases or only ID
+//!                                             internal: one fresh process, one tree (T = avx512 | avx2), all cases or
+//!                                             only ID
 //!
-//! Timing is not in `verify` / `compare`. The records written by `compare` carry the fields the schema requires for timing with the
-//! explicit NOT_MEASURED marker (see `NOT_MEASURED`), never a measurement. Timing is the second half (STRA-318, S0.8b2):
+//! Timing is not in `verify` / `compare`. The records written by `compare` carry the fields the schema requires for
+//! timing with the
+//! explicit NOT_MEASURED marker (see `NOT_MEASURED`), never a measurement. Timing is the second half (STRA-318,
+//! S0.8b2):
 //!
-//!   kernel_ab time --run-dir D --case ID --slices N --pin CPU --out F.json [--slice-ms 60] [--regime both|resident|streamed]
+//!   kernel_ab time --run-dir D --case ID --slices N --pin CPU --out F.json [--slice-ms 60] [--regime
+//!   both|resident|streamed]
 //!                  [--llc-bytes B]
-//!                                             the Rust twin of `kab time` (tools/kernel-ab, STRA-317): ONE fresh process times ONE
-//!                                             case in the resident and the streamed regime on the pinned CPU and writes the KAB1-time
+//!                                             the Rust twin of `kab time` (tools/kernel-ab, STRA-317): ONE fresh
+//!                                             process times ONE
+//!                                             case in the resident and the streamed regime on the pinned CPU and
+//!                                             writes the KAB1-time
 //!                                             JSON (writer "rust"); no statistics
-//!   kernel_ab alternate --run-dir D --case ID --rounds N --batch K --pin CPU --schedule FILE [--seed S] [--out R] [--slices N]
+//!   kernel_ab alternate --run-dir D --case ID --rounds N --batch K --pin CPU --schedule FILE [--seed S] [--out R]
+//!   [--slices N]
 //!                  [--slice-ms MS] [--llc-bytes B] [--machine-role NAME] [--kab PATH]
-//!                                             the alternation runner (ARCHITECT 395f0394 sec 1.3): std::process::Command only. Per
-//!                                             round it starts FRESH processes for the cells {cpp, rust} x {avx512, avx2} (each twice,
-//!                                             a and b, for the A/A pairs) in the order of a seeded schedule file written before the
-//!                                             first run, and writes COMPONENT_KERNEL round records. It computes NO statistics: no
+//!                                             the alternation runner (ARCHITECT 395f0394 sec 1.3):
+//!                                             std::process::Command only. Per
+//!                                             round it starts FRESH processes for the cells {cpp, rust} x {avx512,
+//!                                             avx2} (each twice,
+//!                                             a and b, for the A/A pairs) in the order of a seeded schedule file
+//!                                             written before the
+//!                                             first run, and writes COMPONENT_KERNEL round records. It computes NO
+//!                                             statistics: no
 //!                                             class, no interval, no A/A verdict (those are S0.10b, STRA-313).
 //!
 //!   cargo run --release -p leleka-native-cpu-expert --example kernel_ab -- compare D
@@ -53,7 +72,8 @@ thread_local! { static BUFFERS: Cell<usize> = const { Cell::new(0) }; }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // `time` and `alternate` take flags only (the command line of `kab time`); the older commands take the directory first
+    // `time` and `alternate` take flags only (the command line of `kab time`); the older commands take the directory
+    // first
     if let Some(cmd @ ("time" | "alternate")) = args.first().map(String::as_str) {
         let result = if cmd == "time" { cmd_time(&args[1..]) } else { cmd_alternate(&args[1..]) };
         return result.unwrap_or_else(|e| {

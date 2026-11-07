@@ -15,7 +15,8 @@ pub(super) const MAX_FILE_BYTES: u64 = 16 << 20;
 pub(super) const MAX_MANIFEST_BYTES: u64 = 8 << 20;
 pub(super) const MAX_CASES: usize = 1024;
 pub(super) const TOLERANCE_METRIC: &str = "max_abs_error_over_max_abs_reference";
-/// Marker of every schema-required timing field this part does not measure (STRA-318 fills them): a text marker where the schema takes
+/// Marker of every schema-required timing field this part does not measure (STRA-318 fills them): a text marker where
+/// the schema takes
 /// text, the smallest positive double (`5e-324`) where it takes a positive number, 1 where it takes a positive count.
 pub(super) const NOT_MEASURED: &str = "NOT_MEASURED (filled by STRA-318, the alternation runner)";
 pub(super) const TREES: [&str; 2] = ["avx512", "avx2"];
@@ -173,20 +174,24 @@ pub(super) struct Options {
     pub(super) case: Option<String>,
 }
 
-// ------------------------------------------------------------------------------------------------ flags (time, alternate)
+// ------------------------------------------------------------------------------------------------ flags (time,
+// alternate)
 
 pub(super) struct Flags(pub(super) Vec<(String, String)>);
 
-// ------------------------------------------------------------------------------------------------ clocks and host facts
+// ------------------------------------------------------------------------------------------------ clocks and host
+// facts
 
 /// The 60 ms slice of `tq_cpu_parity.cpp:461` (`slice_ms = quick ? 40 : 60`), the same value `kab time` uses.
 pub(super) const DEFAULT_SLICE_MS: f64 = 60.0;
-/// `tq_cpu_parity.cpp:303`: a slice whose calibrated clock moved by more than this fraction is dropped. Copied, not chosen here.
+/// `tq_cpu_parity.cpp:303`: a slice whose calibrated clock moved by more than this fraction is dropped. Copied, not
+/// chosen here.
 pub(super) const CLOCK_MOVED_FRACTION: f64 = 0.05;
 /// An SMT sibling busier than this fraction is not idle (the 5 percent rule of `sibling_idle`).
 pub(super) const SIBLING_BUSY_LIMIT: f64 = 0.05;
 pub(super) const ALIGN: usize = 4096;
-/// Cycles of one step of the calibration chain `x = (x * k) ^ (x >> 17)`: a 64-bit multiply (3 cycles on Intel Skylake to Golden Cove
+/// Cycles of one step of the calibration chain `x = (x * k) ^ (x >> 17)`: a 64-bit multiply (3 cycles on Intel Skylake
+/// to Golden Cove
 /// and AMD Zen 1 to 5) then an xor (1 cycle); the shift runs beside the multiply.
 pub(super) const CHAIN_STEP_CYCLES: f64 = 4.0;
 pub(super) const CLOCK_METHOD: &str = "chain of dependent steps x = (x * k) ^ (x >> 17), 4 cycles per step (3 multiply + 1 xor), 1000000 iterations of 4 steps, ghz = 4 * 4e6 / (elapsed ns); before and after every slice";
@@ -197,7 +202,8 @@ pub(super) struct Llc {
     pub(super) source: String,
 }
 
-// ------------------------------------------------------------------------------------------------ time (one fresh process)
+// ------------------------------------------------------------------------------------------------ time (one fresh
+// process)
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum RegimeSel {

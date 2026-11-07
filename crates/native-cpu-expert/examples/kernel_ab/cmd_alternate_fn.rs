@@ -83,7 +83,8 @@ pub(super) fn cmd_alternate(args: &[String]) -> Result<ExitCode, String> {
         .unwrap_or_else(|| "unknown".to_owned());
     let (rustc_version, triple) = rustc_info();
 
-    // equality phase: our tree against the C++ reference .out file, per tree, in fresh processes (the kernels are not touched by timing)
+    // equality phase: our tree against the C++ reference .out file, per tree, in fresh processes (the kernels are not
+    // touched by timing)
     let eq_dir = out.join(format!("equality-b{:04}", a.batch));
     let mut equality: BTreeMap<&'static str, Outcome> = BTreeMap::new();
     for tree in &trees {
@@ -119,7 +120,8 @@ pub(super) fn cmd_alternate(args: &[String]) -> Result<ExitCode, String> {
             .iter()
             .map(|(t, o)| {
                 format!(
-                    "{{\"tree\": {}, \"verdict\": \"{}\", \"mode\": \"{}\", \"compared_values\": {}, \"mismatches\": {}}}",
+                    "{{\"tree\": {}, \"verdict\": \"{}\", \"mode\": \"{}\", \"compared_values\": {}, \"mismatches\": \
+                    {}}}",
                     jstr(t),
                     if o.equal() { "EQUAL" } else { "NOT_EQUAL" },
                     if case.tolerance.is_some() { "tolerance" } else { "bitwise" },
@@ -135,7 +137,15 @@ pub(super) fn cmd_alternate(args: &[String]) -> Result<ExitCode, String> {
             .collect::<Vec<_>>()
             .join(", ");
         Ok(format!(
-            "{{\n  \"format\": \"KAB1-alt\",\n  \"version\": 1,\n  \"batch\": {},\n  \"rounds\": {},\n  \"first_round\": {first_round},\n  \"run_started_utc\": {},\n  \"case\": {},\n  \"run_dir\": {},\n  \"manifest_sha256\": {},\n  \"input_sha256\": {},\n  \"pin\": {{\"logical_cpu\": {}, \"sibling_idle_at_start\": {sibling_at_start}}},\n  \"pool\": {{\"workers\": 1}},\n  \"machine\": {{\"machine_role\": {}, \"cpu_model\": {}, \"os\": {}}},\n  \"seed\": {},\n  \"schedule\": {{\"file\": {}, \"sha256\": {}}},\n  \"kab\": {{\"path\": {}, \"sha256\": {}}},\n  \"rust_example\": {{\"path\": {}, \"sha256\": {}}},\n  \"slices_per_regime\": {},\n  \"slice_ms\": {},\n  \"equality\": [{eq}],\n  \"cells\": [{cells}],\n  \"no_statistics\": \"this file computes no class, no interval and no A/A verdict (S0.10b, STRA-313)\"\n}}\n",
+            "{{\n  \"format\": \"KAB1-alt\",\n  \"version\": 1,\n  \"batch\": {},\n  \"rounds\": {},\n  \
+            \"first_round\": {first_round},\n  \"run_started_utc\": {},\n  \"case\": {},\n  \"run_dir\": {},\n  \
+            \"manifest_sha256\": {},\n  \"input_sha256\": {},\n  \"pin\": {{\"logical_cpu\": {}, \
+            \"sibling_idle_at_start\": {sibling_at_start}}},\n  \"pool\": {{\"workers\": 1}},\n  \"machine\": \
+            {{\"machine_role\": {}, \"cpu_model\": {}, \"os\": {}}},\n  \"seed\": {},\n  \"schedule\": {{\"file\": {}, \
+            \"sha256\": {}}},\n  \"kab\": {{\"path\": {}, \"sha256\": {}}},\n  \"rust_example\": {{\"path\": {}, \
+            \"sha256\": {}}},\n  \"slices_per_regime\": {},\n  \"slice_ms\": {},\n  \"equality\": [{eq}],\n  \
+            \"cells\": [{cells}],\n  \"no_statistics\": \"this file computes no class, no interval and no A/A verdict \
+            (S0.10b, STRA-313)\"\n}}\n",
             a.batch,
             a.rounds,
             jstr(&started),
@@ -229,13 +239,16 @@ pub(super) fn cmd_alternate(args: &[String]) -> Result<ExitCode, String> {
 
 pub(super) fn usage() -> ExitCode {
     eprintln!(
-        "usage: kernel_ab verify D | compare D [--out R] [--pin CPU] [--machine-role NAME] [--trees avx512,avx2] | run-tree D --tree T --out R [--pin CPU] [--case ID]"
+        "usage: kernel_ab verify D | compare D [--out R] [--pin CPU] [--machine-role NAME] [--trees avx512,avx2] | \
+        run-tree D --tree T --out R [--pin CPU] [--case ID]"
     );
     eprintln!(
-        "       kernel_ab time --run-dir D --case ID --slices N --pin CPU --out F.json [--slice-ms 60] [--regime both|resident|streamed] [--llc-bytes B]"
+        "       kernel_ab time --run-dir D --case ID --slices N --pin CPU --out F.json [--slice-ms 60] [--regime \
+        both|resident|streamed] [--llc-bytes B]"
     );
     eprintln!(
-        "       kernel_ab alternate --run-dir D --case ID --rounds N --batch K --pin CPU --schedule FILE [--seed S] [--out R] [--slices N] [--slice-ms MS] [--llc-bytes B] [--machine-role NAME] [--kab PATH]"
+        "       kernel_ab alternate --run-dir D --case ID --rounds N --batch K --pin CPU --schedule FILE [--seed S] \
+        [--out R] [--slices N] [--slice-ms MS] [--llc-bytes B] [--machine-role NAME] [--kab PATH]"
     );
     ExitCode::from(64)
 }

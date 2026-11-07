@@ -3,12 +3,15 @@
 #[allow(unused_imports)]
 use super::*;
 
-/// `kernel_ab time ...`: one fresh process, one case, the resident and the streamed regime, JSON written by tmp + rename. Exit codes as
-/// `kab time`: 0 ok; 1 usage / refused input; 3 a regime kept no slice or a slice migrated off the pin; 4 the final output differs.
+/// `kernel_ab time ...`: one fresh process, one case, the resident and the streamed regime, JSON written by tmp +
+/// rename. Exit codes as
+/// `kab time`: 0 ok; 1 usage / refused input; 3 a regime kept no slice or a slice migrated off the pin; 4 the final
+/// output differs.
 pub(super) fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
     let t = parse_time_args(args)?;
     let wall0 = mono_ns();
-    // pin first (before any buffer or pool exists, so the pool's threads inherit the mask), then the facts about the pin
+    // pin first (before any buffer or pool exists, so the pool's threads inherit the mask), then the facts about the
+    // pin
     if rust_topology::pin_current_thread(t.pin as i32) < 0 {
         return Err(format!("the pin to CPU {} was refused", t.pin));
     }
@@ -37,7 +40,8 @@ pub(super) fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
     let report = cpu_kernel_report();
     let tree = family_of(&report).ok_or("no process kernel family line in cpu_kernel_report")?;
 
-    // the streamed set: K copies, K x stride at least 2 x the last-level cache of the pinned CPU (the design choice of kab_time.cpp)
+    // the streamed set: K copies, K x stride at least 2 x the last-level cache of the pinned CPU (the design choice of
+    // kab_time.cpp)
     let llc = match (t.llc_bytes, llc_of_cpu(t.pin)) {
         (Some(bytes), found) => {
             Llc { level: found.map_or(0, |l| l.level), bytes, source: "--llc-bytes (override)".to_owned() }
@@ -56,7 +60,8 @@ pub(super) fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
         return Err("the streamed working set would exceed 4 GiB; check --llc-bytes".to_owned());
     }
 
-    // the pool is created AFTER the pin: its worker inherits the one-CPU mask (rust_platform::cores sees a one-CPU affinity)
+    // the pool is created AFTER the pin: its worker inherits the one-CPU mask (rust_platform::cores sees a one-CPU
+    // affinity)
     let mut pool = DirectCpuPool::new(1).map_err(|e| format!("DirectCpuPool::new(1) failed: {e:?}"))?;
     let want = compute_case(&mut pool, &case)?;
     let want_bits: Vec<u32> = want.iter().map(|v| v.to_bits()).collect();
@@ -159,7 +164,9 @@ pub(super) fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
         jstr(&manifest_sha)
     );
     j += &format!(
-        "  \"case\": {{\"id\": {}, \"gu_type\": {}, \"down_type\": {}, \"gu_name\": {}, \"down_name\": {}, \"rows\": {}, \"input_file\": {}, \"input_sha256\": {}, \"input_sha256_matches_manifest\": true, \"expert_bytes\": {}}},\n",
+        "  \"case\": {{\"id\": {}, \"gu_type\": {}, \"down_type\": {}, \"gu_name\": {}, \"down_name\": {}, \"rows\": \
+        {}, \"input_file\": {}, \"input_sha256\": {}, \"input_sha256_matches_manifest\": true, \"expert_bytes\": \
+        {}}},\n",
         jstr(&t.case),
         header.gu,
         header.down,
@@ -171,7 +178,8 @@ pub(super) fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
         expert_bytes
     );
     j += &format!(
-        "  \"tree\": {},\n  \"tree_detail\": {{\"tree\": {}, \"cpu_report\": [{}], \"strata_env\": {}}},\n  \"effective_env\": {},\n",
+        "  \"tree\": {},\n  \"tree_detail\": {{\"tree\": {}, \"cpu_report\": [{}], \"strata_env\": {}}},\n  \
+        \"effective_env\": {},\n",
         jstr(tree),
         jstr(tree),
         report.iter().map(|l| rust_fmt(l)).collect::<Vec<_>>().join(", "),
@@ -179,7 +187,9 @@ pub(super) fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
         json_env(&env)
     );
     j += &format!(
-        "  \"pool\": {{\"workers\": 1, \"host_drains\": true, \"threads_observed\": [{}], \"note\": \"DirectCpuPool::new(1): one worker thread plus the calling thread that drains beside it (pool.cpp host_works_); both inherit the one-CPU mask of the pin\"}},\n",
+        "  \"pool\": {{\"workers\": 1, \"host_drains\": true, \"threads_observed\": [{}], \"note\": \
+        \"DirectCpuPool::new(1): one worker thread plus the calling thread that drains beside it (pool.cpp \
+        host_works_); both inherit the one-CPU mask of the pin\"}},\n",
         threads
             .iter()
             .map(|(n, c)| format!(
@@ -191,7 +201,11 @@ pub(super) fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
             .join(", ")
     );
     j += &format!(
-        "  \"pin\": {{\"cpu\": {}, \"thread_siblings_list\": {}, \"sibling_cpu\": {}, \"physical_core_id\": {}, \"pin_busy_fraction_during_run\": {}, \"sibling_busy_fraction_during_run\": {}, \"sibling_busy_note\": \"/proc/stat jiffies of the sibling logical CPU between the start and the end of this process; it is recorded, no threshold is applied here\", \"scaling_governor\": {}, \"cpufreq_boost\": {}, \"loadavg_start\": {}, \"loadavg_end\": {}, \"final_cpu\": {}}},\n",
+        "  \"pin\": {{\"cpu\": {}, \"thread_siblings_list\": {}, \"sibling_cpu\": {}, \"physical_core_id\": {}, \
+        \"pin_busy_fraction_during_run\": {}, \"sibling_busy_fraction_during_run\": {}, \"sibling_busy_note\": \
+        \"/proc/stat jiffies of the sibling logical CPU between the start and the end of this process; it is recorded, \
+        no threshold is applied here\", \"scaling_governor\": {}, \"cpufreq_boost\": {}, \"loadavg_start\": {}, \
+        \"loadavg_end\": {}, \"final_cpu\": {}}},\n",
         t.pin,
         jstr(&sib_text),
         sibling.map_or("null".to_owned(), |s| s.to_string()),
@@ -205,22 +219,36 @@ pub(super) fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
         current_cpu().map_or("null".to_owned(), |c| c.to_string())
     );
     j += &format!(
-        "  \"buffers\": {{\"alignment_bytes\": {ALIGN}, \"expert_copy_stride_bytes\": {stride}, \"activations_aligned\": true, \"scratch_aligned\": false, \"scratch_note\": \"the pool's own scratch is allocated inside the crate\"}},\n"
+        "  \"buffers\": {{\"alignment_bytes\": {ALIGN}, \"expert_copy_stride_bytes\": {stride}, \
+        \"activations_aligned\": true, \"scratch_aligned\": false, \"scratch_note\": \"the pool's own scratch is \
+        allocated inside the crate\"}},\n"
     );
     j += &format!(
-        "  \"clock_calibration\": {{\"method\": {}, \"source\": \"engine/strata/src/kernels/cpu/tq_cpu_parity.cpp --bench: core_ghz() lines 273-284, time_slice() lines 290-304; the dependent-add chain needs inline assembly, so the safe Rust twin chains multiplies\", \"drop_rule\": {{\"source_file\": \"engine/strata/src/kernels/cpu/tq_cpu_parity.cpp\", \"source_line\": 303, \"source_text\": \"std::fabs(g1 - g0) > 0.05 * g0\", \"fraction\": {}, \"meaning\": \"a slice whose calibrated clock moved by more than 5 percent between its before and after calibration is dropped\"}}, \"slice_ms_source\": \"tq_cpu_parity.cpp:461 slice_ms = quick ? 40 : 60\", \"ghz_at_start\": {}, \"ghz_at_end\": {}, \"tsc_invariant\": null, \"clocks\": \"monotonic ns (std::time::Instant); no TSC read: rdtsc and lfence are unsafe intrinsics and the crate keeps unsafe_code = deny\"}},\n",
+        "  \"clock_calibration\": {{\"method\": {}, \"source\": \"engine/strata/src/kernels/cpu/tq_cpu_parity.cpp \
+        --bench: core_ghz() lines 273-284, time_slice() lines 290-304; the dependent-add chain needs inline assembly, \
+        so the safe Rust twin chains multiplies\", \"drop_rule\": {{\"source_file\": \
+        \"engine/strata/src/kernels/cpu/tq_cpu_parity.cpp\", \"source_line\": 303, \"source_text\": \"std::fabs(g1 - \
+        g0) > 0.05 * g0\", \"fraction\": {}, \"meaning\": \"a slice whose calibrated clock moved by more than 5 \
+        percent between its before and after calibration is dropped\"}}, \"slice_ms_source\": \"tq_cpu_parity.cpp:461 \
+        slice_ms = quick ? 40 : 60\", \"ghz_at_start\": {}, \"ghz_at_end\": {}, \"tsc_invariant\": null, \"clocks\": \
+        \"monotonic ns (std::time::Instant); no TSC read: rdtsc and lfence are unsafe intrinsics and the crate keeps \
+        unsafe_code = deny\"}},\n",
         jstr(CLOCK_METHOD),
         jnum(CLOCK_MOVED_FRACTION, 2),
         jnum(ghz0, 6),
         jnum(ghz1, 6)
     );
     j += &format!(
-        "  \"build\": {{\"profile\": {}, \"rustflags\": {}, \"example\": \"crates/native-cpu-expert/examples/kernel_ab.rs\"}},\n",
+        "  \"build\": {{\"profile\": {}, \"rustflags\": {}, \"example\": \
+        \"crates/native-cpu-expert/examples/kernel_ab.rs\"}},\n",
         jstr(if cfg!(debug_assertions) { "dev" } else { "release" }),
         jstr(&std::env::var("RUSTFLAGS").unwrap_or_default())
     );
     j += &format!(
-        "  \"selfcheck_bitwise_equal_first_call\": {selfcheck},\n  \"final_output_unchanged\": {final_same},\n  \"output_sha256\": {},\n  \"duration_ns\": {},\n  \"timing_caveat\": \"numbers from a shared host are not evidence by themselves; loadavg and the sibling busy fraction are recorded above\",\n  \"regimes\": [\n    {}\n  ]\n}}\n",
+        "  \"selfcheck_bitwise_equal_first_call\": {selfcheck},\n  \"final_output_unchanged\": {final_same},\n  \
+        \"output_sha256\": {},\n  \"duration_ns\": {},\n  \"timing_caveat\": \"numbers from a shared host are not \
+        evidence by themselves; loadavg and the sibling busy fraction are recorded above\",\n  \"regimes\": [\n    \
+        {}\n  ]\n}}\n",
         jstr(&output_sha),
         mono_ns() - wall0,
         regimes.join(",\n    ")
@@ -229,7 +257,8 @@ pub(super) fn cmd_time(args: &[String]) -> Result<ExitCode, String> {
     fs::write(&tmp, j.as_bytes()).map_err(|e| format!("{}: {e}", tmp.display()))?;
     fs::rename(&tmp, &t.out).map_err(|e| format!("rename to {}: {e}", t.out.display()))?;
     println!(
-        "kernel_ab time: case={} tree={tree} pin={} slices={} resident_kept={kept_res} streamed_kept={kept_stm} K={copies_k} out={}",
+        "kernel_ab time: case={} tree={tree} pin={} slices={} resident_kept={kept_res} streamed_kept={kept_stm} \
+        K={copies_k} out={}",
         t.case,
         t.pin,
         t.slices,

@@ -1,9 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn round_records, fn aa_equality_block, fn parse_alt_args, fn create_new_file, fn file_sha, fn ours_flags.
+//! Moved out of the parent module by STRA-338: fn round_records, fn aa_equality_block, fn parse_alt_args, fn
+//! create_new_file, fn file_sha, fn ours_flags.
 
 #[allow(unused_imports)]
 use super::*;
 
-/// The records of one round: per tree and regime the A/B record (ours = Rust `a`, reference = C++ `a`) and the two A/A records.
+/// The records of one round: per tree and regime the A/B record (ours = Rust `a`, reference = C++ `a`) and the two A/A
+/// records.
 pub(super) fn round_records(ctx: &BatchCtx, round_no: u32, done: &[ProcOut]) -> Result<Vec<(String, String)>, String> {
     let find = |imp: Impl, tree: &str, rep: char| {
         done.iter()
@@ -42,7 +44,8 @@ pub(super) fn round_records(ctx: &BatchCtx, round_no: u32, done: &[ProcOut]) -> 
                 let (o, r) = (&ours.regimes[regime], &reference.regimes[regime]);
                 if (o.copies_k, o.expert_bytes, o.llc_bytes) != (r.copies_k, r.expert_bytes, r.llc_bytes) {
                     return Err(format!(
-                        "round {round_no} {tree} {regime}: the streamed set differs between {} and {} (K {} vs {}, LLC {} vs {})",
+                        "round {round_no} {tree} {regime}: the streamed set differs between {} and {} (K {} vs {}, LLC \
+                        {} vs {})",
                         ours.proc.name(),
                         reference.proc.name(),
                         o.copies_k,
@@ -59,7 +62,10 @@ pub(super) fn round_records(ctx: &BatchCtx, round_no: u32, done: &[ProcOut]) -> 
                     }
                 };
                 let kernel = format!(
-                    "routed-expert-gate-up-down {gu}+{down} rows={} regime {regime} ROUND RECORD {} (batch {}, round {round_no}); ours-slot process {}, reference-slot process {}; tree ours: {}; tree reference: {}; equality: {equality_note}; aa_noise_floor is a PLACEHOLDER (n=1, CI 0): the A/A evaluation is S0.10b, this record carries one round's medians only",
+                    "routed-expert-gate-up-down {gu}+{down} rows={} regime {regime} ROUND RECORD {} (batch {}, round \
+                    {round_no}); ours-slot process {}, reference-slot process {}; tree ours: {}; tree reference: {}; \
+                    equality: {equality_note}; aa_noise_floor is a PLACEHOLDER (n=1, CI 0): the A/A evaluation is \
+                    S0.10b, this record carries one round's medians only",
                     c.rows,
                     match kind {
                         Kind::Ab => "A/B (ours = Rust, reference = C++)",
@@ -73,7 +79,8 @@ pub(super) fn round_records(ctx: &BatchCtx, round_no: u32, done: &[ProcOut]) -> 
                     reference.tree_text
                 );
                 let drift = o.max_drift.max(r.max_drift);
-                // the two processes of this record, earliest first: the clock before the earlier one, after the later one
+                // the two processes of this record, earliest first: the clock before the earlier one, after the later
+                // one
                 let (earlier, later) =
                     if position(ours) <= position(reference) { (ours, reference) } else { (reference, ours) };
                 let sibling_idle = ours.sibling_idle == Some(true) && reference.sibling_idle == Some(true);
@@ -88,7 +95,20 @@ pub(super) fn round_records(ctx: &BatchCtx, round_no: u32, done: &[ProcOut]) -> 
                 let rowtype =
                     |unit: &str| format!("{gu}+{down} rows={} {} [{unit}]", c.rows, regime.to_ascii_lowercase());
                 let json = format!(
-                    "{{\n  \"schema_version\": \"1\",\n  \"level\": \"COMPONENT_KERNEL\",\n  \"record_id\": {rid},\n  \"created_utc\": {created},\n  \"run_started_utc\": {started},\n  \"machine\": {{\"machine_role\": {role}, \"cpu_model\": {cpu}, \"gpu_name\": \"none\", \"os\": {os}}},\n  \"kernel\": {kernel},\n  \"toolchain\": {{\n    \"ours\": {ot},\n    \"reference\": {rt}\n  }},\n  \"case_id\": {cid},\n  \"input_sha256\": {insha},\n  \"kab1_manifest_sha256\": {msha},\n  \"tree\": {{\"ours\": {tree_q}, \"reference\": {tree_q}}},\n  \"regime\": {regime_q}{streamed},\n  \"pin\": {{\"logical_cpu\": {pin}, \"sibling_idle\": {sib}}},\n  \"strata_upstream_commit\": {commit},\n  \"clock_calibration\": {{\"method\": {method}, \"ghz_before\": {g0}, \"ghz_after\": {g1}, \"max_drift_fraction\": {drift}, \"slices_total\": {total}, \"slices_dropped\": {dropped}}},\n  \"rows\": [\n    {{\"row_type\": {rt_ns}, \"unit\": \"ns\", \"rounds\": 1, \"ours\": {on}, \"reference\": {rn}}},\n    {{\"row_type\": {rt_cy}, \"unit\": \"cycles\", \"rounds\": 1, \"ours\": {oc}, \"reference\": {rc}}}\n  ],\n  \"aa_noise_floor\": {{\"ours_vs_ours\": {{\"n\": 1, \"ci95_low\": 0, \"ci95_high\": 0}}, \"reference_vs_reference\": {{\"n\": 1, \"ci95_low\": 0, \"ci95_high\": 0}}, \"floor_fraction\": 0}},\n  \"equality\": {equality}\n}}\n",
+                    "{{\n  \"schema_version\": \"1\",\n  \"level\": \"COMPONENT_KERNEL\",\n  \"record_id\": {rid},\n  \
+                    \"created_utc\": {created},\n  \"run_started_utc\": {started},\n  \"machine\": {{\"machine_role\": \
+                    {role}, \"cpu_model\": {cpu}, \"gpu_name\": \"none\", \"os\": {os}}},\n  \"kernel\": {kernel},\n  \
+                    \"toolchain\": {{\n    \"ours\": {ot},\n    \"reference\": {rt}\n  }},\n  \"case_id\": {cid},\n  \
+                    \"input_sha256\": {insha},\n  \"kab1_manifest_sha256\": {msha},\n  \"tree\": {{\"ours\": {tree_q}, \
+                    \"reference\": {tree_q}}},\n  \"regime\": {regime_q}{streamed},\n  \"pin\": {{\"logical_cpu\": \
+                    {pin}, \"sibling_idle\": {sib}}},\n  \"strata_upstream_commit\": {commit},\n  \
+                    \"clock_calibration\": {{\"method\": {method}, \"ghz_before\": {g0}, \"ghz_after\": {g1}, \
+                    \"max_drift_fraction\": {drift}, \"slices_total\": {total}, \"slices_dropped\": {dropped}}},\n  \
+                    \"rows\": [\n    {{\"row_type\": {rt_ns}, \"unit\": \"ns\", \"rounds\": 1, \"ours\": {on}, \
+                    \"reference\": {rn}}},\n    {{\"row_type\": {rt_cy}, \"unit\": \"cycles\", \"rounds\": 1, \
+                    \"ours\": {oc}, \"reference\": {rc}}}\n  ],\n  \"aa_noise_floor\": {{\"ours_vs_ours\": {{\"n\": 1, \
+                    \"ci95_low\": 0, \"ci95_high\": 0}}, \"reference_vs_reference\": {{\"n\": 1, \"ci95_low\": 0, \
+                    \"ci95_high\": 0}}, \"floor_fraction\": 0}},\n  \"equality\": {equality}\n}}\n",
                     rid = jstr(&format!(
                         "kab1alt-{}-{}-b{}-r{round_no:05}-{}-{tree}-{}",
                         ctx.verified.provenance.run_id,
@@ -114,7 +134,11 @@ pub(super) fn round_records(ctx: &BatchCtx, round_no: u32, done: &[ProcOut]) -> 
                     sib = sibling_idle,
                     commit = jstr(&p.engine_strata_pin),
                     method = jstr(&format!(
-                        "{CLOCK_METHOD}; ghz_before is the ghz_at_start of the earlier process of this record ({}), ghz_after the ghz_at_end of the later one ({}); sibling_idle: the SMT sibling stayed under 5 percent busy during both processes; max_drift_fraction is the largest |g1 - g0| / g0 over every slice of the two processes of this record, slices_total and slices_dropped count their requested and dropped slices",
+                        "{CLOCK_METHOD}; ghz_before is the ghz_at_start of the earlier process of this record ({}), \
+                        ghz_after the ghz_at_end of the later one ({}); sibling_idle: the SMT sibling stayed under 5 \
+                        percent busy during both processes; max_drift_fraction is the largest |g1 - g0| / g0 over \
+                        every slice of the two processes of this record, slices_total and slices_dropped count their \
+                        requested and dropped slices",
                         earlier.proc.name(),
                         later.proc.name()
                     )),
@@ -142,7 +166,8 @@ pub(super) fn round_records(ctx: &BatchCtx, round_no: u32, done: &[ProcOut]) -> 
 
 pub(super) fn aa_equality_block(o: &Outcome) -> String {
     format!(
-        "{{\n    \"mode\": \"bitwise\",\n    \"verdict\": \"{}\",\n    \"compared_values\": {},\n    \"mismatches\": {}\n  }}",
+        "{{\n    \"mode\": \"bitwise\",\n    \"verdict\": \"{}\",\n    \"compared_values\": {},\n    \"mismatches\": \
+        {}\n  }}",
         if o.equal() { "EQUAL" } else { "NOT_EQUAL" },
         o.compared,
         o.mismatches

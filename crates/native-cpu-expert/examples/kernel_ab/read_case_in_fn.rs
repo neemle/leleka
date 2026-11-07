@@ -1,9 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn read_case_in, fn read_out, fn read_manifest, fn verify_dir, impl Outcome, fn compare_bits ....
+//! Moved out of the parent module by STRA-338: fn read_case_in, fn read_out, fn read_manifest, fn verify_dir, impl
+//! Outcome, fn compare_bits ....
 
 #[allow(unused_imports)]
 use super::*;
 
-/// Reads one case input: length against the manifest and the limit, header decision, THEN the buffer, then sha256, FP16 headers and
+/// Reads one case input: length against the manifest and the limit, header decision, THEN the buffer, then sha256, FP16
+/// headers and
 /// finite activations. Any failure names the file.
 pub(super) fn read_case_in(dir: &Path, c: &CaseEntry) -> Result<CaseIn, Refusal> {
     let name = c.in_name.as_str();
@@ -78,7 +80,8 @@ pub(super) fn read_out(
     Ok(bits)
 }
 
-/// Reads and parses `manifest.json` (size cap first). Returns its bytes (the caller hashes them), the provenance, the cases and the flat
+/// Reads and parses `manifest.json` (size cap first). Returns its bytes (the caller hashes them), the provenance, the
+/// cases and the flat
 /// files table. A missing manifest is the `incomplete` refusal.
 pub(super) fn read_manifest(dir: &Path) -> Result<(Vec<u8>, Provenance, Vec<CaseEntry>, FileTable), Refusal> {
     let mpath = dir.join("manifest.json");
@@ -101,7 +104,8 @@ pub(super) fn read_manifest(dir: &Path) -> Result<(Vec<u8>, Provenance, Vec<Case
     Ok((mbytes, provenance, cases, files))
 }
 
-/// The reader rule. Everything in the directory is checked before anything is used; any problem refuses the whole directory.
+/// The reader rule. Everything in the directory is checked before anything is used; any problem refuses the whole
+/// directory.
 pub(super) fn verify_dir(dir: &Path) -> Result<Verified, Refusal> {
     let mname = "manifest.json";
     let r = |reason: String| Refusal::new(mname, reason);
@@ -138,7 +142,8 @@ impl Outcome {
     }
 }
 
-/// Bitwise on the f32 bit patterns (so -0 and +0 differ) when `tol` is None; otherwise `|ours - ref| <= value * max|ref|` per value
+/// Bitwise on the f32 bit patterns (so -0 and +0 differ) when `tol` is None; otherwise `|ours - ref| <= value *
+/// max|ref|` per value
 /// (the one metric the reader knows, `TOLERANCE_METRIC`).
 pub(super) fn compare_bits(ours: &[u32], reference: &[u32], tol: Option<&Tolerance>) -> Outcome {
     let scale = reference.iter().map(|b| f64::from(f32::from_bits(*b)).abs()).fold(0.0, f64::max);
@@ -172,7 +177,8 @@ pub(super) fn compare_bits(ours: &[u32], reference: &[u32], tol: Option<&Toleran
     o
 }
 
-// ------------------------------------------------------------------------------------------------ record (hand-written JSON)
+// ------------------------------------------------------------------------------------------------ record (hand-written
+// JSON)
 
 pub(super) fn jstr(s: &str) -> String {
     let mut o = String::with_capacity(s.len() + 2);
@@ -207,7 +213,21 @@ pub(super) fn record_json(r: &RecordInput) -> String {
     let tiny = format!("{:e}", f64::from_bits(1));
     let (gu, down) = (gate_up_row(c.gu).map_or("?", |x| x.4), down_row(c.down).map_or("?", |x| x.4));
     format!(
-        "{{\n  \"schema_version\": \"1\",\n  \"level\": \"COMPONENT_KERNEL\",\n  \"record_id\": {rid},\n  \"created_utc\": {created},\n  \"run_started_utc\": {started},\n  \"machine\": {{\"machine_role\": {role}, \"cpu_model\": {cpu}, \"gpu_name\": \"none\", \"os\": {os}}},\n  \"kernel\": {kernel},\n  \"toolchain\": {{\n    \"ours\": {{\"compiler\": {oc}, \"version\": {ov}, \"target_triple\": {ot}, \"flags\": {of}}},\n    \"reference\": {{\"compiler\": {rc}, \"version\": {rv}, \"target_triple\": {rt}, \"flags\": {rf}}}\n  }},\n  \"case_id\": {cid},\n  \"input_sha256\": {insha},\n  \"kab1_manifest_sha256\": {msha},\n  \"tree\": {{\"ours\": {tree}, \"reference\": {tree}}},\n  \"regime\": \"resident\",\n  \"pin\": {{\"logical_cpu\": {pin}, \"sibling_idle\": {sib}}},\n  \"strata_upstream_commit\": {commit},\n  \"clock_calibration\": {{\"method\": {nm}, \"ghz_before\": {tiny}, \"ghz_after\": {tiny}, \"max_drift_fraction\": 0, \"slices_total\": 1, \"slices_dropped\": 0}},\n  \"rows\": [\n    {{\"row_type\": {rowtype}, \"unit\": \"ns\", \"rounds\": 1, \"ours\": {{\"median\": {tiny}, \"p05\": {tiny}, \"p95\": {tiny}}}, \"reference\": {{\"median\": {tiny}, \"p05\": {tiny}, \"p95\": {tiny}}}}}\n  ],\n  \"aa_noise_floor\": {{\"ours_vs_ours\": {{\"n\": 1, \"ci95_low\": 0, \"ci95_high\": 0}}, \"reference_vs_reference\": {{\"n\": 1, \"ci95_low\": 0, \"ci95_high\": 0}}, \"floor_fraction\": 0}},\n  \"equality\": {{\n    \"mode\": \"{mode}\",\n    \"verdict\": \"{verdict}\",\n    \"compared_values\": {compared},\n    \"mismatches\": {mism}{tolerance}\n  }}\n}}\n",
+        "{{\n  \"schema_version\": \"1\",\n  \"level\": \"COMPONENT_KERNEL\",\n  \"record_id\": {rid},\n  \
+        \"created_utc\": {created},\n  \"run_started_utc\": {started},\n  \"machine\": {{\"machine_role\": {role}, \
+        \"cpu_model\": {cpu}, \"gpu_name\": \"none\", \"os\": {os}}},\n  \"kernel\": {kernel},\n  \"toolchain\": \
+        {{\n    \"ours\": {{\"compiler\": {oc}, \"version\": {ov}, \"target_triple\": {ot}, \"flags\": {of}}},\n    \
+        \"reference\": {{\"compiler\": {rc}, \"version\": {rv}, \"target_triple\": {rt}, \"flags\": {rf}}}\n  }},\n  \
+        \"case_id\": {cid},\n  \"input_sha256\": {insha},\n  \"kab1_manifest_sha256\": {msha},\n  \"tree\": \
+        {{\"ours\": {tree}, \"reference\": {tree}}},\n  \"regime\": \"resident\",\n  \"pin\": {{\"logical_cpu\": \
+        {pin}, \"sibling_idle\": {sib}}},\n  \"strata_upstream_commit\": {commit},\n  \"clock_calibration\": \
+        {{\"method\": {nm}, \"ghz_before\": {tiny}, \"ghz_after\": {tiny}, \"max_drift_fraction\": 0, \
+        \"slices_total\": 1, \"slices_dropped\": 0}},\n  \"rows\": [\n    {{\"row_type\": {rowtype}, \"unit\": \"ns\", \
+        \"rounds\": 1, \"ours\": {{\"median\": {tiny}, \"p05\": {tiny}, \"p95\": {tiny}}}, \"reference\": \
+        {{\"median\": {tiny}, \"p05\": {tiny}, \"p95\": {tiny}}}}}\n  ],\n  \"aa_noise_floor\": {{\"ours_vs_ours\": \
+        {{\"n\": 1, \"ci95_low\": 0, \"ci95_high\": 0}}, \"reference_vs_reference\": {{\"n\": 1, \"ci95_low\": 0, \
+        \"ci95_high\": 0}}, \"floor_fraction\": 0}},\n  \"equality\": {{\n    \"mode\": \"{mode}\",\n    \"verdict\": \
+        \"{verdict}\",\n    \"compared_values\": {compared},\n    \"mismatches\": {mism}{tolerance}\n  }}\n}}\n",
         rid = jstr(&r.record_id),
         created = jstr(&r.created_utc),
         started = jstr(&r.run_started_utc),

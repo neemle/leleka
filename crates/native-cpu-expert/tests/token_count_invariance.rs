@@ -1,8 +1,13 @@
-//! STRA-329: a token's expert output must not depend on how many other tokens share its expert once the multi-token kernels are in
-//! (from `STRATA_IQ_MT_MIN`, default 2 tokens; native_expert.cpp native_gu_rows "#152"). Checks every gate/up x down pair, including the
-//! IQ2_XXS / IQ2_XS gate/up the KAB1 `ext` case set adds, at every token count 2..=8: the first two tokens of a group of n tokens must
-//! equal, bit for bit, the same two tokens run as a group of two. One token is excluded on purpose (ggml's per-token dot rounds
-//! differently, the very reason for the rule). Rust only: no C++ reference, no GPU. Synthetic blobs: random codes, finite FP16 scales.
+//! STRA-329: a token's expert output must not depend on how many other tokens share its expert once the multi-token
+//! kernels are in
+//! (from `STRATA_IQ_MT_MIN`, default 2 tokens; native_expert.cpp native_gu_rows "#152"). Checks every gate/up x down
+//! pair, including the
+//! IQ2_XXS / IQ2_XS gate/up the KAB1 `ext` case set adds, at every token count 2..=8: the first two tokens of a group
+//! of n tokens must
+//! equal, bit for bit, the same two tokens run as a group of two. One token is excluded on purpose (ggml's per-token
+//! dot rounds
+//! differently, the very reason for the rule). Rust only: no C++ reference, no GPU. Synthetic blobs: random codes,
+//! finite FP16 scales.
 //!
 //!   cargo test -p leleka-native-cpu-expert --test token_count_invariance
 use leleka_native_cpu_expert::{CpuPool, DownFormat, GateUpFormat, PreparedJob};

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn cmd_compare, impl Flags, fn mono_ns, fn core_ghz, fn median_of, fn percentile_of ....
+//! Moved out of the parent module by STRA-338: fn cmd_compare, impl Flags, fn mono_ns, fn core_ghz, fn median_of, fn
+//! percentile_of ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -62,7 +63,8 @@ pub(super) fn cmd_compare(dir: &Path, opts: &Options) -> Result<ExitCode, String
             Some(0) => {}
             Some(3) if tree == "avx512" && verified.provenance.avx512_ok == Some(false) => {
                 println!(
-                    "tree avx512: SKIPPED, this host has no AVX-512 (manifest avx512_ok=false; the reference trees are identical by construction)"
+                    "tree avx512: SKIPPED, this host has no AVX-512 (manifest avx512_ok=false; the reference trees are \
+                    identical by construction)"
                 );
                 continue;
             }
@@ -172,8 +174,10 @@ pub(super) fn mono_ns() -> u64 {
     ORIGIN.get_or_init(Instant::now).elapsed().as_nanos() as u64
 }
 
-/// The core clock in GHz from a chain of dependent steps (safe code: the C++ chain of dependent adds needs inline assembly). A plain
-/// chain of multiplies by an opaque constant is folded by LLVM (measured: 175 GHz), so every step also xors in a shifted copy of the
+/// The core clock in GHz from a chain of dependent steps (safe code: the C++ chain of dependent adds needs inline
+/// assembly). A plain
+/// chain of multiplies by an opaque constant is folded by LLVM (measured: 175 GHz), so every step also xors in a
+/// shifted copy of the
 /// running value, which no reassociation can remove.
 pub(super) fn core_ghz() -> f64 {
     let k = std::hint::black_box(0x9E37_79B9_7F4A_7C15u64 | 1);

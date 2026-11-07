@@ -1,9 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn write_out, fn compute_case, fn family_of, fn cmd_run_tree, fn sibling_idle, fn rustc_info ....
+//! Moved out of the parent module by STRA-338: fn write_out, fn compute_case, fn family_of, fn cmd_run_tree, fn
+//! sibling_idle, fn rustc_info ....
 
 #[allow(unused_imports)]
 use super::*;
 
-// ------------------------------------------------------------------------------------------------ run-tree (one fresh process)
+// ------------------------------------------------------------------------------------------------ run-tree (one fresh
+// process)
 
 pub(super) fn write_out(path: &Path, rows: usize, tree: &str, values: &[f32]) -> Result<(), String> {
     let tree_id = TREES.iter().position(|t| *t == tree).ok_or("unknown tree")? as u32;
@@ -17,7 +19,8 @@ pub(super) fn write_out(path: &Path, rows: usize, tree: &str, values: &[f32]) ->
     File::create(path).and_then(|mut f| f.write_all(&b)).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Our kernels on one verified case through the public API: PreparedJob only for the input validation it performs, then one
+/// Our kernels on one verified case through the public API: PreparedJob only for the input validation it performs, then
+/// one
 /// `compute_group` over borrowed bytes (one expert, `rows` tokens, pairs `(t, 0)`, stride 1).
 pub(super) fn compute_case(pool: &mut DirectCpuPool, case: &CaseIn) -> Result<Vec<f32>, String> {
     let (gu, down) =
@@ -88,7 +91,8 @@ pub(super) fn cmd_run_tree(
 
 // ------------------------------------------------------------------------------------------------ compare driver
 
-/// Linux: is the SMT sibling of `cpu` idle (below 5 percent busy over 200 ms)? No sibling counts as idle. Elsewhere: false (unknown).
+/// Linux: is the SMT sibling of `cpu` idle (below 5 percent busy over 200 ms)? No sibling counts as idle. Elsewhere:
+/// false (unknown).
 pub(super) fn sibling_idle(cpu: usize) -> bool {
     if !cfg!(target_os = "linux") {
         return false;
@@ -125,7 +129,8 @@ pub(super) fn sibling_idle(cpu: usize) -> bool {
 }
 
 pub(super) fn rustc_info() -> (String, String) {
-    // $RUSTC, then `rustc` on the PATH, then the rustup shim of the user (a non-login shell has no cargo bin directory on its PATH)
+    // $RUSTC, then `rustc` on the PATH, then the rustup shim of the user (a non-login shell has no cargo bin directory
+    // on its PATH)
     let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
     let shim = format!("{home}/.cargo/bin/{}", if cfg!(windows) { "rustc.exe" } else { "rustc" });
     let candidates = [std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_owned()), "rustc".to_owned(), shim];
