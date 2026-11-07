@@ -241,10 +241,14 @@ impl<P> ServeConversation<P> {
     pub(super) fn note_live(&mut self, consumed: Vec<i32>) {
         self.live = Some(consumed);
     }
-    /// A request cancelled while its prompt was read (between two chunks, or before the first one): the session stands at
-    /// `reached` published prompt tokens and, when `in_step`, the draft ring with it. The conversation the request restored
-    /// stays the live one (upstream 41cf05a0 `8824e217`, generate.cpp #1620: "a cancelled request that had restored a parked
-    /// conversation dropped it"); before this the request's start had cleared the live claim and nothing gave it back, so the
+    /// A request cancelled while its prompt was read (between two chunks, or before the first one): the session stands
+    /// at
+    /// `reached` published prompt tokens and, when `in_step`, the draft ring with it. The conversation the request
+    /// restored
+    /// stays the live one (upstream 41cf05a0 `8824e217`, generate.cpp #1620: "a cancelled request that had restored a
+    /// parked
+    /// conversation dropped it"); before this the request's start had cleared the live claim and nothing gave it back,
+    /// so the
     /// next request of the conversation read from its last checkpoint. Returns whether the claim was kept.
     pub(super) fn note_cancelled_prefill(&mut self, prompt: &[i32], reached: u64, in_step: bool) -> bool {
         let Ok(reached) = usize::try_from(reached) else { return false };

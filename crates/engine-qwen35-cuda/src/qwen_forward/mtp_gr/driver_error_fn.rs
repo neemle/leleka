@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn driver_error, impl MtpAttentionRead, impl MtpMlpReady, impl MtpDraftFinal, fn attention_read, fn mlp_read ....
+//! Moved out of the parent module by STRA-338: fn driver_error, impl MtpAttentionRead, impl MtpMlpReady, impl
+//! MtpDraftFinal, fn attention_read, fn mlp_read ....
 
 #[allow(unused_imports)]
 use super::*;

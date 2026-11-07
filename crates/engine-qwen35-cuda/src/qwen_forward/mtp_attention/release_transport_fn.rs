@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn release_transport, fn close_transport, fn note_transport, fn upload_transport, fn upload_transport_f32, fn attend_retained ....
+//! Moved out of the parent module by STRA-338: fn release_transport, fn close_transport, fn note_transport, fn
+//! upload_transport, fn upload_transport_f32, fn attend_retained ....
 
 #[allow(unused_imports)]
 use super::*;

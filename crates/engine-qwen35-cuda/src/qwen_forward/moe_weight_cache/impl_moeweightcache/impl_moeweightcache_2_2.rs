@@ -52,7 +52,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
         )?);
         self.validate(binding, context)
     }
-    /// Only this private changed-model candidate creates bounded host index    /// metadata. Every prior constructor retains its original unindexed policy.
+    /// Only this private changed-model candidate creates bounded host index
+    /// metadata. Every prior constructor retains its original unindexed policy.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_lru(
         binding: &ModelBinding,

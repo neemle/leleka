@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl RouterLogits, impl RoutedExperts, impl MoeRouteStage, fn validate_activation, fn admit_projection_budget.
+//! Moved out of the parent module by STRA-338: impl RouterLogits, impl RoutedExperts, impl MoeRouteStage, fn
+//! validate_activation, fn admit_projection_budget.
 
 #[allow(unused_imports)]
 use super::*;

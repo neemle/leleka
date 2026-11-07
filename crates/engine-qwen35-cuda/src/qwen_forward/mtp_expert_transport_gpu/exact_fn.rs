@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn exact, fn bytes, fn bank_fixture, fn matrix, fn scalar_matrix, fn original_project ....
+//! Moved out of the parent module by STRA-338: fn exact, fn bytes, fn bank_fixture, fn matrix, fn scalar_matrix, fn
+//! original_project ....
 
 #[allow(unused_imports)]
 use super::*;

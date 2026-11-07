@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MoePrefillResources, impl Drop_for_MoePrefillResources, fn admit, fn gate_up_format, fn down_format, impl RouteRow ....
+//! Moved out of the parent module by STRA-338: impl MoePrefillResources, impl Drop_for_MoePrefillResources, fn admit,
+//! fn gate_up_format, fn down_format, impl RouteRow ....
 
 #[allow(unused_imports)]
 use super::*;

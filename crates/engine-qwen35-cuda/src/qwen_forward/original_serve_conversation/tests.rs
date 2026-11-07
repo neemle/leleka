@@ -70,6 +70,20 @@ fn serve(
 ) -> RequestStart {
     let start = c.begin(d, prompt).unwrap();
     assert_eq!(d.held.len(), start.read_from);
+    read_batched_chunks(c, d, prompt, &start);
+    assert_eq!(d.held.len(), prompt.len() - 1);
+    decode_reply(c, d, prompt, reply, live);
+    c.finish(true);
+    start
+}
+
+/// Read every batched chunk of the plan of `prompt` after `begin` (up to the final seed).
+fn read_batched_chunks(
+    c: &mut ServeConversation<(Vec<i32>, usize)>,
+    d: &mut Fake,
+    prompt: &[i32],
+    start: &RequestStart,
+) {
     let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
     let options =
         c.config().plan_options(PromptOptions { force_batched: true, ..PromptOptions::original_mode17(1 << 16) });
@@ -83,8 +97,10 @@ fn serve(
         d.draft_at = Some(d.held.len());
         c.after_action(d, prompt, &action).unwrap();
     }
-    assert_eq!(d.held.len(), prompt.len() - 1);
-    // decode: the last prompt token and the reply join the session; the ring lags unless `live`
+}
+
+/// The decode of a request: the last prompt token and the reply join the session; the ring lags unless `live`.
+fn decode_reply(c: &mut ServeConversation<(Vec<i32>, usize)>, d: &mut Fake, prompt: &[i32], reply: &[i32], live: bool) {
     d.held.push(prompt[prompt.len() - 1]);
     d.held.extend_from_slice(reply);
     d.settled = live;
@@ -92,8 +108,6 @@ fn serve(
     if live {
         c.note_live(d.held.clone());
     }
-    c.finish(true);
-    start
 }
 
 fn chat(system: usize, turns: &[usize]) -> Vec<i32> {
@@ -146,7 +160,8 @@ fn a_settled_in_step_session_continues_live_without_a_restore() {
     assert!(d.log.iter().all(|l| !l.starts_with("restore") && l != "zero"), "{:?}", d.log);
 }
 
-/// Read the first `chunks` batched chunks of the plan of `prompt` after `begin` (the device then holds them, the ring in step).
+/// Read the first `chunks` batched chunks of the plan of `prompt` after `begin` (the device then holds them, the ring
+/// in step).
 fn read_chunks(
     c: &mut ServeConversation<(Vec<i32>, usize)>,
     d: &mut Fake,
@@ -166,9 +181,23 @@ fn read_chunks(
     }
 }
 
-/// Upstream 41cf05a0 `8824e217` (generate.cpp #1620): a request cancelled between two prompt windows lost the conversation
-/// it had restored. Here the request's start clears the live claim; a cancel in the prompt must give back what the
-/// session holds (the restored tokens plus the published chunks), and the conversation's next request continues from it.
+/// The same state without the fix: the cancel finishes with nothing noted.
+fn assert_cancel_without_the_fix_restores_a_checkpoint(first: &[i32], second: &[i32], reached: usize) {
+    let (mut lost, mut lost_d) = (ServeConversation::new(config()), Fake::default());
+    serve(&mut lost, &mut lost_d, first, &[42, 43], true);
+    let s = lost.begin(&mut lost_d, second).unwrap();
+    read_chunks(&mut lost, &mut lost_d, second, &s, 2);
+    lost.finish(true);
+    let mut third = second[..reached].to_vec();
+    third.extend([1, 2, 3]);
+    let s = lost.begin(&mut lost_d, &third).unwrap();
+    assert!(!s.from_live && s.resume < reached, "without the claim the request restores a checkpoint: {s:?}");
+}
+
+/// Upstream 41cf05a0 `8824e217` (generate.cpp #1620): a request cancelled between two prompt windows lost the
+/// conversation it had restored. Here the request's start clears the live claim; a cancel in the prompt must give
+/// back what the session holds (the restored tokens plus the published chunks), and the conversation's next request
+/// continues from it.
 #[test]
 fn a_request_cancelled_between_prompt_chunks_leaves_its_conversation_live() {
     let mut c = ServeConversation::new(config());
@@ -185,18 +214,7 @@ fn a_request_cancelled_between_prompt_chunks_leaves_its_conversation_live() {
     read_chunks(&mut c, &mut d, &second, &start, 2);
     let reached = d.held.len();
     assert_eq!(reached, held.len() + 512);
-    let (mut lost, mut lost_d) = (ServeConversation::new(config()), Fake::default());
-    {
-        // the same state without the fix: the cancel finishes with nothing noted
-        serve(&mut lost, &mut lost_d, &first, &[42, 43], true);
-        let s = lost.begin(&mut lost_d, &second).unwrap();
-        read_chunks(&mut lost, &mut lost_d, &second, &s, 2);
-        lost.finish(true);
-        let mut third = second[..reached].to_vec();
-        third.extend([1, 2, 3]);
-        let s = lost.begin(&mut lost_d, &third).unwrap();
-        assert!(!s.from_live && s.resume < reached, "without the claim the request restores a checkpoint: {s:?}");
-    }
+    assert_cancel_without_the_fix_restores_a_checkpoint(&first, &second, reached);
     assert!(c.note_cancelled_prefill(&second, d.position().unwrap(), d.live_in_step()));
     c.finish(true);
     let mut third = second[..reached].to_vec();
@@ -226,7 +244,8 @@ fn a_cancel_before_the_first_chunk_keeps_the_restored_session_and_a_session_that
     c.finish(true);
     let start = c.begin(&mut d, &second).unwrap();
     assert_eq!((start.resume, start.from_live), (held.len(), true));
-    // the draft ring does not stand at the session's position: nothing is claimed (the next request restores a checkpoint)
+    // the draft ring does not stand at the session's position: nothing is claimed (the next request restores a
+    // checkpoint)
     read_chunks(&mut c, &mut d, &second, &start, 1);
     d.draft_at = Some(held.len());
     assert!(!d.live_in_step());
@@ -234,16 +253,24 @@ fn a_cancel_before_the_first_chunk_keeps_the_restored_session_and_a_session_that
     c.finish(true);
     let start = c.begin(&mut d, &second).unwrap();
     assert!(!start.from_live && start.resume < held.len() + 256, "{start:?}");
-    // never a claim for a position that is not a prompt prefix: zero, the whole prompt, or a request that was not placed
-    assert!(!c.note_cancelled_prefill(&second, 0, true));
-    assert!(!c.note_cancelled_prefill(&second, second.len() as u64, true));
-    assert!(!c.note_cancelled_prefill(&second, u64::MAX, true));
-    c.finish(true);
-    assert!(!c.note_cancelled_prefill(&second, 10, true), "no request in progress");
+    assert_no_claim_for_a_position_that_is_not_a_prompt_prefix(&mut c, &second);
 }
 
-/// Upstream 41cf05a0 `aece46db`: a prompt of one token is entirely the first verify input; nothing is read, restored or
-/// checkpointed, whatever the cache holds (the buffer is zeroed for it, which drops the cells the old checkpoints name).
+/// Never a claim for a position that is not a prompt prefix: zero, the whole prompt, or a request that was not placed.
+fn assert_no_claim_for_a_position_that_is_not_a_prompt_prefix(
+    c: &mut ServeConversation<(Vec<i32>, usize)>,
+    second: &[i32],
+) {
+    assert!(!c.note_cancelled_prefill(second, 0, true));
+    assert!(!c.note_cancelled_prefill(second, second.len() as u64, true));
+    assert!(!c.note_cancelled_prefill(second, u64::MAX, true));
+    c.finish(true);
+    assert!(!c.note_cancelled_prefill(second, 10, true), "no request in progress");
+}
+
+/// Upstream 41cf05a0 `aece46db`: a prompt of one token is entirely the first verify input; nothing is read, restored
+/// or checkpointed, whatever the cache holds (the buffer is zeroed for it, which drops the cells the old checkpoints
+/// name).
 #[test]
 fn a_one_token_prompt_starts_empty_reads_nothing_and_checkpoints_nothing() {
     let mut c = ServeConversation::new(config());
@@ -263,7 +290,8 @@ fn a_one_token_prompt_starts_empty_reads_nothing_and_checkpoints_nothing() {
     let plan = PromptPlan::new(&tokens, 0, None, None, options, 256).unwrap();
     assert!(plan.into_iter().all(|a| a.path == PromptPath::FinalSeed));
     c.finish(true);
-    // the buffer was zeroed for it, so the displaced conversation's checkpoints (cells that are gone) are dropped with it
+    // the buffer was zeroed for it, so the displaced conversation's checkpoints (cells that are gone) are dropped
+    // with it
     assert!(c.checkpoint_lengths().is_empty());
 }
 

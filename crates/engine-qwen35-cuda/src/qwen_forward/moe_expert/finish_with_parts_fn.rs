@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn finish_with_parts, impl ActualSlotPacket, impl ActualDown, fn execute_cuda_cached.
+//! Moved out of the parent module by STRA-338: fn finish_with_parts, impl ActualSlotPacket, impl ActualDown, fn
+//! execute_cuda_cached.
 
 #[allow(unused_imports)]
 use super::moe_down::{RetainedScalar, ScaledDown};

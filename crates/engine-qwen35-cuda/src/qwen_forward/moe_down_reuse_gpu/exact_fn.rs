@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn exact, fn down_weights, fn scalar_weights, fn project, fn original_down, fn retained ....
+//! Moved out of the parent module by STRA-338: fn exact, fn down_weights, fn scalar_weights, fn project, fn
+//! original_down, fn retained ....
 
 #[allow(unused_imports)]
 use super::*;

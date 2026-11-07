@@ -51,7 +51,8 @@ use std::rc::Rc;
 pub(crate) const WORKING_RESERVE: usize = 128 * 1024 * 1024;
 const MAIN_LIMIT: usize = 24 * 1024 * 1024 * 1024;
 const MTP_DENSE_LIMIT: usize = 116_099_072;
-/// The pinned MTP pack's expert bank (`pack.expert_bank`): the draft layer's 256 routed experts, uploaded once at construction.
+/// The pinned MTP pack's expert bank (`pack.expert_bank`): the draft layer's 256 routed experts, uploaded once at
+/// construction.
 const MTP_PACK_EXPERT_BANK_BYTES: usize = 707_788_800;
 
 #[derive(Default, Clone, Copy, Debug)]
@@ -186,12 +187,15 @@ pub(crate) struct MoeWeightCache<'ctx> {
     /// chunk resolves the same expert's spans without rescanning ~2.3 MB per expert on the host.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     original_finite_experts: [u64; 48 * 512 / 64],
-    /// `LELEKA_PREFILL_MOE_SPAN_CACHE`: the resolved bank spans and formats of every admitted (layer, expert), keyed like `original_finite_experts`
-    /// and valid for the same bank (its address is kept); a later chunk takes them without re-walking the binding (descriptors, bank spans).
+    /// `LELEKA_PREFILL_MOE_SPAN_CACHE`: the resolved bank spans and formats of every admitted (layer, expert), keyed
+    /// like `original_finite_experts`
+    /// and valid for the same bank (its address is kept); a later chunk takes them without re-walking the binding
+    /// (descriptors, bank spans).
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     original_span_cache:
         (usize, Vec<Option<([leleka_model_format::qwen4exp::ResidentExpertBankSpan; 3], [MmqFormat; 3])>>),
-    /// `LELEKA_ORIGINAL_SERVE_SEED`: routed rows per (layer, expert) the prompt chunks produced, collected from the host
+    /// `LELEKA_ORIGINAL_SERVE_SEED`: routed rows per (layer, expert) the prompt chunks produced, collected from the
+    /// host
     /// route counts the MoE stage already reads (no device work); `None` while no capture is requested.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     prompt_routing: Option<(Vec<f32>, f32)>,
@@ -218,7 +222,8 @@ mod cache_policy_sdet {
 
     #[test]
     fn leaving_the_pinned_mtp_expert_bank_out_saves_exactly_the_bank() {
-        // the RT-directory serve path never reads the pack's expert bank: its 675 MiB are not charged, the dense roles still are
+        // the RT-directory serve path never reads the pack's expert bank: its 675 MiB are not charged, the dense roles
+        // still are
         assert_eq!(MoeWeightCache::mtp_pack_charge(true) - MoeWeightCache::mtp_pack_charge(false), 707_788_800);
         assert_eq!(MoeWeightCache::mtp_pack_charge(false), 116_099_072);
         assert_eq!(707_788_800 % (1 << 20), 0, "675 MiB");
@@ -245,6 +250,14 @@ mod cache_policy_sdet {
         // Independent policy literals: 128 MiB scratch and 24 GiB main LRU.
         // These cases call the real admission predicate, without a fake CUDA
         // context or a manufactured verified model capability.
+        assert_room_fits_cases();
+
+        assert_eq!(oldest_weight(std::iter::empty()), None);
+        let (routed, keys) = closed_matrix_keys();
+        assert_lru_picks_the_oldest_whole_descriptor(routed, keys);
+    }
+
+    fn assert_room_fits_cases() {
         for (allocated, budget, main, extra, expected) in [
             (0, 134_217_728, 0, 0, true),
             (0, 134_217_727, 0, 0, false),
@@ -269,10 +282,11 @@ mod cache_policy_sdet {
                 "allocated={allocated} budget={budget} main={main} extra={extra}"
             );
         }
+    }
 
-        assert_eq!(oldest_weight(std::iter::empty()), None);
-        // Literal closed matrix geometries. These are only cache metadata;
-        // they do not bypass binding identity, descriptor or retained-FD checks.
+    // Literal closed matrix geometries. These are only cache metadata;
+    // they do not bypass binding identity, descriptor or retained-FD checks.
+    fn closed_matrix_keys() -> (MoeWeightDescriptor, [MoeWeightDescriptor; 9]) {
         let routed = MoeWeightDescriptor {
             layer: 12,
             expert: Some(257),
@@ -293,6 +307,10 @@ mod cache_policy_sdet {
             MoeWeightDescriptor { role: 2, raw_kind: 42, columns: 640, rows: 2560, bytes: 460_800, ..routed },
             MoeWeightDescriptor { expert: None, role: 3, raw_kind: 30, rows: 1, bytes: 5120, ..routed },
         ];
+        (routed, keys)
+    }
+
+    fn assert_lru_picks_the_oldest_whole_descriptor(routed: MoeWeightDescriptor, keys: [MoeWeightDescriptor; 9]) {
         let mut ages: HashMap<_, _> = keys.into_iter().enumerate().map(|(i, key)| (key, (i + 1) as u64)).collect();
         assert_eq!(ages.len(), 9);
         assert_eq!(oldest_weight(ages.iter().map(|(key, age)| (*key, *age))), Some(routed));

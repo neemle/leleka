@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn first_seed_reuse_enabled, fn needed_draft_predictions, fn window_limit, fn window_stage_error.
+//! Moved out of the parent module by STRA-338: fn first_seed_reuse_enabled, fn needed_draft_predictions, fn
+//! window_limit, fn window_stage_error.
 
 #[allow(unused_imports)]
 use super::*;

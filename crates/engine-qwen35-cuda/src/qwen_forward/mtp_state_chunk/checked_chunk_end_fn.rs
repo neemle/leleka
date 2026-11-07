@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn checked_chunk_end, impl ValidatedWarmEnd, impl MtpSession, impl MtpChunkStage.
+//! Moved out of the parent module by STRA-338: fn checked_chunk_end, impl ValidatedWarmEnd, impl MtpSession, impl
+//! MtpChunkStage.
 
 #[allow(unused_imports)]
 use super::*;

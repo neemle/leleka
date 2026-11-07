@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn validate_ranked_profile, fn room_fits, fn oldest_weight, impl EncodedWeight, fn dual_layout, fn original_dual_layout ....
+//! Moved out of the parent module by STRA-338: fn validate_ranked_profile, fn room_fits, fn oldest_weight, impl
+//! EncodedWeight, fn dual_layout, fn original_dual_layout ....
 
 #[allow(unused_imports)]
 use super::*;

@@ -166,7 +166,8 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
             }
         }
     }
-    /// Meters the finished load and adopts drafter, ring and weights into the actor; the failure paths close what exists.
+    /// Meters the finished load and adopts drafter, ring and weights into the actor; the failure paths close what
+    /// exists.
     pub(super) fn adopt_actor(
         context: &'ctx Context<'ctx>,
         prepared: PreparedLoad<'ctx>,

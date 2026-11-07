@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn geometry, fn validate_window, fn norm_rope, fn pack_kv, fn split, fn attend ....
+//! Moved out of the parent module by STRA-338: fn geometry, fn validate_window, fn norm_rope, fn pack_kv, fn split, fn
+//! attend ....
 
 #[allow(unused_imports)]
 use super::*;

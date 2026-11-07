@@ -162,8 +162,15 @@ fn fixed_driver_errors_map_to_closed_runtime_categories() {
     assert_eq!(map_driver_error(DriverError::ContextPoisoned), Error::CudaExecution);
 }
 
-#[test]
-fn returned_rank_weights_refuse_increases_and_preserve_equal_zero_order() {
+struct RankFixture {
+    ids: [i32; SELECTED],
+    binding: BindingIdentity,
+    logits: RouterLogits,
+    identity: TokenLayer,
+    input_bits: [u32; EXPERTS],
+}
+
+fn rank_fixture() -> RankFixture {
     // Independent literals: IDs intentionally are not sorted. Equal final
     // weights need not represent equal pre-normalization probabilities.
     let ids = [511, 2, 63, 128, 7, 320, 44, 91, 256, 13];
@@ -175,44 +182,58 @@ fn returned_rank_weights_refuse_increases_and_preserve_equal_zero_order() {
     let input_bits = values.map(f32::to_bits);
     let logits = RouterLogits::fixture(binding.clone(), token(7), position(0), layer(3), values).unwrap();
     let identity = logits.identity;
+    RankFixture { ids, binding, logits, identity, input_bits }
+}
 
+fn assert_rank_increase_refused(fixture: &RankFixture, weights: [f32; SELECTED]) {
+    let mut calls = 0;
+    let result = route_with(fixture.binding.clone(), EXPERTS as u32, &fixture.logits, fixture.identity, |input| {
+        calls += 1;
+        assert_eq!(input.map(f32::to_bits), fixture.input_bits);
+        Ok((fixture.ids, weights))
+    });
+    assert!(matches!(result, Err(Error::InvalidDimension)));
+    assert_eq!(calls, 1);
+    assert_rank_inputs_untouched(fixture);
+}
+
+fn assert_rank_weights_kept(fixture: &RankFixture, weights: [f32; SELECTED]) {
+    let mut calls = 0;
+    let routed = route_with(fixture.binding.clone(), EXPERTS as u32, &fixture.logits, fixture.identity, |input| {
+        calls += 1;
+        assert_eq!(input.map(f32::to_bits), fixture.input_bits);
+        Ok((fixture.ids, weights))
+    })
+    .unwrap();
+    assert_eq!(calls, 1);
+    assert_eq!(routed.experts().map(ExpertId::get), fixture.ids.map(|id| id as u32));
+    assert_eq!(routed.weights().map(|weight| weight.get().to_bits()), weights.map(f32::to_bits));
+    assert_eq!(routed.identity(), fixture.identity);
+    assert_eq!(routed.validate_binding(&fixture.binding), Ok(()));
+    assert_rank_inputs_untouched(fixture);
+}
+
+fn assert_rank_inputs_untouched(fixture: &RankFixture) {
+    assert_eq!(fixture.logits.values.map(f32::to_bits), fixture.input_bits);
+    assert_eq!(fixture.logits.identity, fixture.identity);
+    assert!(fixture.logits.binding.matches(&fixture.binding));
+}
+
+#[test]
+fn returned_rank_weights_refuse_increases_and_preserve_equal_zero_order() {
+    let fixture = rank_fixture();
     for weights in [
         [0.125, 0.25, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125],
         [0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625, 0.0, 0.0, 0.0, 0.125],
     ] {
-        let mut calls = 0;
-        let result = route_with(binding.clone(), EXPERTS as u32, &logits, identity, |input| {
-            calls += 1;
-            assert_eq!(input.map(f32::to_bits), input_bits);
-            Ok((ids, weights))
-        });
-        assert!(matches!(result, Err(Error::InvalidDimension)));
-        assert_eq!(calls, 1);
-        assert_eq!(logits.values.map(f32::to_bits), input_bits);
-        assert_eq!(logits.identity, identity);
-        assert!(logits.binding.matches(&binding));
+        assert_rank_increase_refused(&fixture, weights);
     }
-
     for weights in [
         [0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625, 0.0078125, 0.00390625, 0.0, -0.0],
         [0.1; SELECTED],
         [0.0; SELECTED],
         [-0.0, 0.0, -0.0, 0.0, -0.0, 0.0, -0.0, 0.0, -0.0, 0.0],
     ] {
-        let mut calls = 0;
-        let routed = route_with(binding.clone(), EXPERTS as u32, &logits, identity, |input| {
-            calls += 1;
-            assert_eq!(input.map(f32::to_bits), input_bits);
-            Ok((ids, weights))
-        })
-        .unwrap();
-        assert_eq!(calls, 1);
-        assert_eq!(routed.experts().map(ExpertId::get), ids.map(|id| id as u32));
-        assert_eq!(routed.weights().map(|weight| weight.get().to_bits()), weights.map(f32::to_bits));
-        assert_eq!(routed.identity(), identity);
-        assert_eq!(routed.validate_binding(&binding), Ok(()));
-        assert_eq!(logits.values.map(f32::to_bits), input_bits);
-        assert_eq!(logits.identity, identity);
-        assert!(logits.binding.matches(&binding));
+        assert_rank_weights_kept(&fixture, weights);
     }
 }

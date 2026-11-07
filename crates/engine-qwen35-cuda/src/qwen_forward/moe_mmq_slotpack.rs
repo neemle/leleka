@@ -170,7 +170,8 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
         }
         Ok(())
     }
-    /// A column of a published group still names its own row, origin and expert; returns the row and origin to re-validate.
+    /// A column of a published group still names its own row, origin and expert; returns the row and origin to
+    /// re-validate.
     fn admit_group_column(
         &self,
         group: &GroupOrigin,

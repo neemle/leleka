@@ -22,7 +22,8 @@ impl OriginalServeSettings {
     /// Mode17 with the operator's overrides from the environment (read once per stack):
     /// `LELEKA_SPEC` (the Original's `--spec`: MTP window, verify windows up to `spec + 2`, at most 8),
     /// `LELEKA_SPEC_MTP_MAX_T` (`--mtp-max-t`, 0 = spec), `LELEKA_SPEC_SUFFIX` (`--suffix-draft`, 0 = off), and
-    /// `LELEKA_SPEC_ADAPTIVE=on` (adaptive window; widest window `LELEKA_SPEC_ADAPTIVE_MAX_T`, default 8 rows, MTP chain up
+    /// `LELEKA_SPEC_ADAPTIVE=on` (adaptive window; widest window `LELEKA_SPEC_ADAPTIVE_MAX_T`, default 8 rows, MTP
+    /// chain up
     /// to `max_t - 1` drafts). Unset = mode17 exactly.
     pub(crate) fn from_environment(max_context: i64, vocabulary: u32, coupled: bool, env: &impl EnvSource) -> Self {
         let num = |name: &str| env.get(name).and_then(|v| v.trim().parse::<usize>().ok());
@@ -51,7 +52,8 @@ impl OriginalServeSettings {
         }
         s
     }
-    /// Adaptive window or the fixed mode17 window: an explicit `LELEKA_SPEC_ADAPTIVE` (`on`/`1`/`yes` or `off`/`0`/`no`) decides; otherwise
+    /// Adaptive window or the fixed mode17 window: an explicit `LELEKA_SPEC_ADAPTIVE` (`on`/`1`/`yes` or
+    /// `off`/`0`/`no`) decides; otherwise
     /// a fixed `LELEKA_SPEC=N` means the fixed window and nothing set means [`ADAPTIVE_DEFAULT`].
     pub(crate) fn adaptive_wanted(explicit: Option<&str>, fixed_spec_set: bool) -> bool {
         match explicit {
@@ -60,8 +62,10 @@ impl OriginalServeSettings {
             _ => !fixed_spec_set && ADAPTIVE_DEFAULT,
         }
     }
-    /// `LELEKA_SPEC_ARMS=fixed3,fixed4,fixed6,adaptive`: named window policies one process can switch between per request (an
-    /// A/B inside one model load, same tier and caches). `fixedN` is the Original's `--spec N` (suffix 3), `adaptive` the
+    /// `LELEKA_SPEC_ARMS=fixed3,fixed4,fixed6,adaptive`: named window policies one process can switch between per
+    /// request (an
+    /// A/B inside one model load, same tier and caches). `fixedN` is the Original's `--spec N` (suffix 3), `adaptive`
+    /// the
     /// adaptive window; the verifier is built for the widest arm. Empty when unset.
     pub(crate) fn arms_from_environment(
         max_context: i64,
@@ -126,7 +130,8 @@ impl OriginalServeSettings {
             false
         }
     }
-    /// The same policy for a verifier that records windows only up to `cap` rows (a window graph did not fit in device memory): the
+    /// The same policy for a verifier that records windows only up to `cap` rows (a window graph did not fit in device
+    /// memory): the
     /// widest window, the MTP chain and the adaptive policy's bounds are cut to it, everything else is unchanged.
     pub(crate) fn with_window_cap(mut self, cap: usize) -> Self {
         let cap = cap.clamp(1, MAX_T);
@@ -142,9 +147,12 @@ impl OriginalServeSettings {
     pub(crate) fn max_drafts(&self) -> usize {
         self.mtp_max_t.min(self.max_t).saturating_sub(1)
     }
-    /// The width the MTP drafter is LOADED with: generate.cpp rewrites `o.spec` to the verify width (`min(spec+2, 8)`, line 1537)
-    /// before `mtp.load(..., o.spec, ...)` (line 2610), so the drafter accepts every window the verifier runs (suffix drafts go up to
-    /// `max_t`) while its own chain stays capped by `max_drafts()` (`set_max_drafts(S_mtp - 1)`). Loading it at `mtp_max_t` made every
+    /// The width the MTP drafter is LOADED with: generate.cpp rewrites `o.spec` to the verify width (`min(spec+2, 8)`,
+    /// line 1537)
+    /// before `mtp.load(..., o.spec, ...)` (line 2610), so the drafter accepts every window the verifier runs (suffix
+    /// drafts go up to
+    /// `max_t`) while its own chain stays capped by `max_drafts()` (`set_max_drafts(S_mtp - 1)`). Loading it at
+    /// `mtp_max_t` made every
     /// window wider than that fail `draft` (`T > max_t_`) with InvalidQwenShape.
     pub(crate) fn mtp_load_t(&self) -> usize {
         self.max_t

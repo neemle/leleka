@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpWindowSpec, impl From_for_MtpWindowError, impl MtpVerifiedWindow, fn kv_prefill_host_charge.
+//! Moved out of the parent module by STRA-338: impl MtpWindowSpec, impl From_for_MtpWindowError, impl
+//! MtpVerifiedWindow, fn kv_prefill_host_charge.
 
 #[allow(unused_imports)]
 use super::*;

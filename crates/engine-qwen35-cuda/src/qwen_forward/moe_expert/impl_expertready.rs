@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ExpertReady, impl MoeExpertStage, fn execute_cuda, fn execute_cuda_kar, fn kar_error.
+//! Moved out of the parent module by STRA-338: impl ExpertReady, impl MoeExpertStage, fn execute_cuda, fn
+//! execute_cuda_kar, fn kar_error.
 
 #[allow(unused_imports)]
 use super::*;

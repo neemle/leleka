@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn finalize, fn finalize_legacy, fn inject_residual, fn down_silu, fn final_gate.
+//! Moved out of the parent module by STRA-338: fn finalize, fn finalize_legacy, fn inject_residual, fn down_silu, fn
+//! final_gate.
 
 #[allow(unused_imports)]
 use super::*;

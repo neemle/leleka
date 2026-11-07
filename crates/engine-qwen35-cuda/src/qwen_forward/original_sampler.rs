@@ -80,12 +80,8 @@ pub(crate) fn coupled_hist_start(j: usize, h: usize) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn original_history_first_coupled_absolute_counter_and_request_boundary() {
-        let tail = [3, 7, 3, 11];
-        let window = [19, 7, 23];
-        let h = 7;
-        // Independent concatenate/take-last specification before candidate.
+    // Independent concatenate/take-last specification before candidate.
+    fn expected_penalty_rows(tail: &[i32], window: &[i32], h: usize) -> Vec<i32> {
         let mut expected = Vec::new();
         for t in 0..window.len() {
             let mut consumed = tail.to_vec();
@@ -94,21 +90,35 @@ mod tests {
             expected.extend(std::iter::repeat_n(-1, h - (consumed.len() - start)));
             expected.extend_from_slice(&consumed[start..]);
         }
-        assert_eq!(&*penalty_rows(&tail, &window, h).expect("rows"), expected);
-        let base = coupled_hist_base(&tail, 19, h as i32).expect("base");
-        assert_eq!(&base[PENALTY_WINDOW_CAP - h..], &expected[..h]);
+        expected
+    }
+    fn assert_absolute_counters() {
         for accepted in 0..=8 {
             for j in 0..8 {
                 let cell = coupled_draft_cell(123, accepted, j).expect("cell");
                 assert_eq!(coupled_draft_counter(cell).expect("counter"), 124 + accepted as u64 + j as u64);
             }
         }
+    }
+    fn assert_penalty_row_refusals() {
         assert_eq!(&*penalty_rows(&[], &[5, 9], 3).expect("front pad"), &[-1, -1, 5, -1, 5, 9]);
         assert!(penalty_rows(&[], &[], 1).is_err());
         assert!(penalty_rows(&[], &[1], 4097).is_err());
         assert!(coupled_draft_cell(usize::MAX, 1, 0).is_err());
         assert_eq!(coupled_draft_counter(-1).expect("draft_first at p=0"), 0);
         assert!(coupled_draft_counter(-2).is_err());
+    }
+    #[test]
+    fn original_history_first_coupled_absolute_counter_and_request_boundary() {
+        let tail = [3, 7, 3, 11];
+        let window = [19, 7, 23];
+        let h = 7;
+        let expected = expected_penalty_rows(&tail, &window, h);
+        assert_eq!(&*penalty_rows(&tail, &window, h).expect("rows"), expected);
+        let base = coupled_hist_base(&tail, 19, h as i32).expect("base");
+        assert_eq!(&base[PENALTY_WINDOW_CAP - h..], &expected[..h]);
+        assert_absolute_counters();
+        assert_penalty_row_refusals();
         let mut params = SamplerParams::default();
         params.temperature = 0.0;
         let p = request_params(params, 77).expect("request");
@@ -124,39 +134,35 @@ mod tests {
     fn ints(v: &serde_json::Value) -> Vec<i32> {
         v.as_array().expect("array").iter().map(|x| x.as_i64().expect("int") as i32).collect()
     }
-    /// The existing host helpers against the Original's own headers (`penalty_rows`,
-    /// `coupled_hist_base`, `coupled_hist_len/start`, `coupled_draft_cell/counter`).
-    #[test]
-    fn host_helpers_match_the_original_headers_fixture() {
-        let f = fixture();
-        let rows = f["penalty_rows"].as_array().expect("rows");
-        assert!(rows.len() >= 50);
-        for c in rows {
-            let tail = ints(&c["tail"]);
-            let window = ints(&c["window"]);
-            let h = c["h"].as_u64().expect("h") as usize;
-            assert_eq!(&*penalty_rows(&tail, &window, h).expect("rows"), &ints(&c["rows"])[..]);
-            let next = c["next"].as_i64().expect("next") as i32;
-            let base = coupled_hist_base(&tail, next, h as i32).expect("base");
-            assert_eq!(&base[PENALTY_WINDOW_CAP - h..], &ints(&c["base"])[..]);
-            assert!(base[..PENALTY_WINDOW_CAP - h].iter().all(|&v| v == -1));
+    fn assert_fixture_penalty_row(c: &serde_json::Value) {
+        let tail = ints(&c["tail"]);
+        let window = ints(&c["window"]);
+        let h = c["h"].as_u64().expect("h") as usize;
+        assert_eq!(&*penalty_rows(&tail, &window, h).expect("rows"), &ints(&c["rows"])[..]);
+        let next = c["next"].as_i64().expect("next") as i32;
+        let base = coupled_hist_base(&tail, next, h as i32).expect("base");
+        assert_eq!(&base[PENALTY_WINDOW_CAP - h..], &ints(&c["base"])[..]);
+        assert!(base[..PENALTY_WINDOW_CAP - h].iter().all(|&v| v == -1));
+    }
+    fn assert_fixture_cell(r: &serde_json::Value) {
+        let (p, a, j, cell, counter) = (
+            r[0].as_i64().expect("p"),
+            r[1].as_u64().expect("a") as usize,
+            r[2].as_u64().expect("j") as usize,
+            r[3].as_i64().expect("cell"),
+            r[4].as_u64().expect("c"),
+        );
+        if p > i64::from(i32::MAX) / 2 {
+            assert!(coupled_draft_cell(p as usize, a, j).is_err() || cell <= i64::from(i32::MAX));
+            return;
         }
-        let counters = &f["counters"];
+        let got = coupled_draft_cell(p as usize, a, j).expect("cell");
+        assert_eq!(i64::from(got), cell);
+        assert_eq!(coupled_draft_counter(got).expect("counter"), counter);
+    }
+    fn assert_fixture_counters(counters: &serde_json::Value) {
         for r in counters["cells"].as_array().expect("cells") {
-            let (p, a, j, cell, counter) = (
-                r[0].as_i64().expect("p"),
-                r[1].as_u64().expect("a") as usize,
-                r[2].as_u64().expect("j") as usize,
-                r[3].as_i64().expect("cell"),
-                r[4].as_u64().expect("c"),
-            );
-            if p > i64::from(i32::MAX) / 2 {
-                assert!(coupled_draft_cell(p as usize, a, j).is_err() || cell <= i64::from(i32::MAX));
-                continue;
-            }
-            let got = coupled_draft_cell(p as usize, a, j).expect("cell");
-            assert_eq!(i64::from(got), cell);
-            assert_eq!(coupled_draft_counter(got).expect("counter"), counter);
+            assert_fixture_cell(r);
         }
         for r in counters["hist_len"].as_array().expect("hist_len") {
             let v = ints(r);
@@ -170,5 +176,17 @@ mod tests {
                 assert_eq!(coupled_hist_start(v[1] as usize, v[2] as usize).expect("start") as i32, v[3]);
             }
         }
+    }
+    /// The existing host helpers against the Original's own headers (`penalty_rows`,
+    /// `coupled_hist_base`, `coupled_hist_len/start`, `coupled_draft_cell/counter`).
+    #[test]
+    fn host_helpers_match_the_original_headers_fixture() {
+        let f = fixture();
+        let rows = f["penalty_rows"].as_array().expect("rows");
+        assert!(rows.len() >= 50);
+        for c in rows {
+            assert_fixture_penalty_row(c);
+        }
+        assert_fixture_counters(&f["counters"]);
     }
 }

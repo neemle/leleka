@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn shared_project, fn shared, impl Packed, fn compose, fn compose_inner, fn compose_observed ....
+//! Moved out of the parent module by STRA-338: fn shared_project, fn shared, impl Packed, fn compose, fn compose_inner,
+//! fn compose_observed ....
 
 #[allow(unused_imports)]
 use super::*;
