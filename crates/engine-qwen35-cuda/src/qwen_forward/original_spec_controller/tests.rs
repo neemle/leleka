@@ -33,8 +33,8 @@ struct Fake {
     fail_n: u32,
     /// every restore of the target fails (the checkpoint cannot be reached)
     fail_restore_target: bool,
-    /// a window completed and nothing was committed for it yet: like the driver's `window_ready`, it refuses the next window until
-    /// the commit or `discard_window` takes it back (the live stack answered `InvalidDimension`)
+    /// a window completed and nothing was committed for it yet: like the driver's `window_ready`, it refuses the next
+    /// window until the commit or `discard_window` takes it back (the live stack answered `InvalidDimension`)
     open: bool,
 }
 impl Fake {
@@ -220,8 +220,8 @@ fn begin(c: &mut OriginalSpecController, p: &[i32], max_new: usize, eos: &[i32])
     c.begin_request(p, max_new, 0.0, eos).unwrap();
 }
 
-/// Upstream 41cf05a0 `e85567b6`: the window and the MTP chain near the context's end must stay inside `max_context` cells
-/// (before: the whole request died with "ran out of context", or the draft wrote cells that do not exist).
+/// Upstream 41cf05a0 `e85567b6`: the window and the MTP chain near the context's end must stay inside `max_context`
+/// cells (before: the whole request died with "ran out of context", or the draft wrote cells that do not exist).
 fn run_to_the_end(
     max_context: i64,
     prompt_len: usize,
@@ -247,8 +247,9 @@ fn run_to_the_end(
     (e, out, c)
 }
 
-/// Upstream 41cf05a0 `f332a855` / `894f133b` (STRATA_NAN_GUARD, #879): a window whose output is not finite is not emitted; upstream ends the
-/// request and its gateway repeats it. Here the window itself is run again from its round's checkpoint.
+/// Upstream 41cf05a0 `f332a855` / `894f133b` (STRATA_NAN_GUARD, #879): a window whose output is not finite is not
+/// emitted; upstream ends the request and its gateway repeats it. Here the window itself is run again from its
+/// round's checkpoint.
 fn guarded(guard: NanGuard, max_new: usize) -> (Fake, OriginalSpecController, Vec<i32>) {
     let p = prompt(6);
     let e = Fake::new(&p[..5]);

@@ -40,8 +40,9 @@ pub(crate) trait OriginalSpecEngine: OriginalDraftEngine<Self::Verified> {
     /// Real verified-prefix replay/publication; no position-only truncation.
     fn commit_verified(&mut self, verified: &mut Self::Verified, input_rows: usize) -> Result<()>;
     fn drain_verified(&mut self, verified: Self::Verified) -> Result<()>;
-    /// Take back the physical effects of a window that was drained without a commit (and whose checkpoints were restored), so that
-    /// `verify` accepts the same position again. Nothing outstanding is not an error. Only the NaN guard's retry calls it.
+    /// Take back the physical effects of a window that was drained without a commit (and whose checkpoints were
+    /// restored), so that `verify` accepts the same position again. Nothing outstanding is not an error. Only the NaN
+    /// guard's retry calls it.
     fn discard_window(&mut self) -> Result<()>;
     /// Starts host adaptive work beside commit/draft at actual completed-round
     /// cadence. Return a real pending owner even for an empty/no-work round.
@@ -51,11 +52,12 @@ pub(crate) trait OriginalSpecEngine: OriginalDraftEngine<Self::Verified> {
     fn wait_commit(&mut self) -> Result<()>;
 }
 
-/// Upstream's NaN guard with self-healing (`STRATA_NAN_GUARD`, f332a855 / 894f133b): how many times a verify window whose logits or stage
-/// outputs are not finite (`Error::NonFinite`) is run again from its round's checkpoint before the request fails. Upstream ends the request
-/// and lets its gateway send it again from token 0; here the window itself is repeated, which costs one window and keeps the request.
-/// `LELEKA_ORIGINAL_SERVE_NAN_GUARD=on|off` (a profile `engine_env` key), `..._NAN_GUARD_RETRIES=N` (default 2),
-/// `..._NAN_INJECT=n[xK]` (debug: the n-th checked window reads as non-finite K times, default 1, to exercise the path).
+/// Upstream's NaN guard with self-healing (`STRATA_NAN_GUARD`, f332a855 / 894f133b): how many times a verify window
+/// whose logits or stage outputs are not finite (`Error::NonFinite`) is run again from its round's checkpoint before
+/// the request fails. Upstream ends the request and lets its gateway send it again from token 0; here the window
+/// itself is repeated, which costs one window and keeps the request. `LELEKA_ORIGINAL_SERVE_NAN_GUARD=on|off` (a
+/// profile `engine_env` key), `..._NAN_GUARD_RETRIES=N` (default 2), `..._NAN_INJECT=n[xK]` (debug: the n-th checked
+/// window reads as non-finite K times, default 1, to exercise the path).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct NanGuard {
     pub(crate) retries: u32,
@@ -86,7 +88,8 @@ struct Request {
     drafts: DraftBatch,
     pending_draft: bool,
     finished: bool,
-    /// The part of `consumed` the draft stage already range-checked (`consumed` only grows within a request; see `token_memo`).
+    /// The part of `consumed` the draft stage already range-checked (`consumed` only grows within a request; see
+    /// `token_memo`).
     vetted: PrefixMemo,
 }
 pub(crate) struct OriginalSpecController {
@@ -97,13 +100,15 @@ pub(crate) struct OriginalSpecController {
     rounds: u64,
     failed: bool,
     owner: Rc<()>,
-    /// Draft the window after the LAST round too (generate.cpp skips it on EOS/length), so the draft ring stands at the session's
-    /// position when the request ends and a checkpoint of both can be taken there. Off unless the caller asks, per request.
+    /// Draft the window after the LAST round too (generate.cpp skips it on EOS/length), so the draft ring stands at
+    /// the session's position when the request ends and a checkpoint of both can be taken there. Off unless the
+    /// caller asks, per request.
     final_draft: bool,
     adaptive: Option<AdaptivePolicy>,
     plan: Option<DraftPlan>,
     stats: SpecStats,
-    /// The last draft stage ran a chain shortened by the context's end: the next stage restores the full chain in the engine's plan.
+    /// The last draft stage ran a chain shortened by the context's end: the next stage restores the full chain in the
+    /// engine's plan.
     chain_clamped: bool,
     /// Verify windows checked by the NaN guard so far (the injection counts them).
     windows_checked: u64,

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Report, fn valid_product, fn float_bytes, fn close_all, fn finish, fn original_project ....
+//! Moved out of the parent module by STRA-338: impl Report, fn valid_product, fn float_bytes, fn close_all, fn
+//! finish, fn original_project ....
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,13 +1,16 @@
-//! Moved out of the parent module by STRA-338: fn trace_enabled, fn stats_enabled, impl From_for_SpecError, impl NanGuard, impl SpecConfig, impl CommittedRound.
+//! Moved out of the parent module by STRA-338: fn trace_enabled, fn stats_enabled, impl From_for_SpecError, impl
+//! NanGuard, impl SpecConfig, impl CommittedRound.
 
 #[allow(unused_imports)]
 use super::*;
 
-/// `LELEKA_SPEC_TRACE`: one `DBG spec-trace` line per timed round (width, source, accepted, round ms, the policy's expectation).
+/// `LELEKA_SPEC_TRACE`: one `DBG spec-trace` line per timed round (width, source, accepted, round ms, the policy's
+/// expectation).
 pub(crate) fn trace_enabled() -> bool {
     crate::settings::process().decode.spec_trace
 }
-/// `LELEKA_SPEC_STATS`: one `DBG spec-stats` line per request (rounds, tokens per round, T and accepted histograms, ms per T).
+/// `LELEKA_SPEC_STATS`: one `DBG spec-stats` line per request (rounds, tokens per round, T and accepted histograms,
+/// ms per T).
 pub(crate) fn stats_enabled() -> bool {
     crate::settings::process().decode.spec_stats
 }
@@ -61,7 +64,8 @@ impl NanGuard {
             times.parse::<u32>().ok().filter(|&n| n > 0).ok_or_else(bad)?,
         ))
     }
-    /// From the three values; a malformed one is refused with its name (a guard that silently differs from what the operator wrote is worse than none).
+    /// From the three values; a malformed one is refused with its name (a guard that silently differs from what the
+    /// operator wrote is worse than none).
     pub(crate) fn parse(
         switch: Option<&str>,
         retries: Option<&str>,

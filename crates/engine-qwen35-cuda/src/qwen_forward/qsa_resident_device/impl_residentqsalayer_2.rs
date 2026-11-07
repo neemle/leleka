@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ResidentQsaLayer (2), impl ResidentQsaPublication, impl ResidentQsaSeal, impl ResidentQsaSelection, impl ResidentQsaRow.
+//! Moved out of the parent module by STRA-338: impl ResidentQsaLayer (2), impl ResidentQsaPublication, impl
+//! ResidentQsaSeal, impl ResidentQsaSelection, impl ResidentQsaRow.
 
 #[allow(unused_imports)]
 use super::impl_residentqsalayer::rehome;

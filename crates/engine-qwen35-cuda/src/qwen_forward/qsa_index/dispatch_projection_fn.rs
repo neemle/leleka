@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn dispatch_projection, fn project_input_columns, fn project_input, fn project_input_numeric, fn project_cached_out, fn project_out_numeric ....
+//! Moved out of the parent module by STRA-338: fn dispatch_projection, fn project_input_columns, fn project_input, fn
+//! project_input_numeric, fn project_cached_out, fn project_out_numeric ....
 
 #[allow(unused_imports)]
 use super::*;

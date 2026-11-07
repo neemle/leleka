@@ -1,10 +1,11 @@
 //! Round-by-round transcripts of the speculative controller driven through the fake device (STRA-338 S2).
 //!
-//! Each scenario runs whole requests against `Fake` and compares the operations the controller issued, the draft plans it asked
-//! for and the tokens it emitted with a golden file in `golden/`. The goldens were recorded on the code before the engine
-//! extraction (S19..S22) and give those steps a GPU-free identity check: a refactor that changes the order, the number or the
-//! arguments of the port calls fails here before it reaches the 5090.
-//! Re-record after an intended change with `LELEKA_UPDATE_GOLDEN=1 cargo test -p leleka-engine-qwen35-cuda --lib golden` and review the diff.
+//! Each scenario runs whole requests against `Fake` and compares the operations the controller issued, the draft
+//! plans it asked for and the tokens it emitted with a golden file in `golden/`. The goldens were recorded on the
+//! code before the engine extraction (S19..S22) and give those steps a GPU-free identity check: a refactor that
+//! changes the order, the number or the arguments of the port calls fails here before it reaches the 5090.
+//! Re-record after an intended change with `LELEKA_UPDATE_GOLDEN=1 cargo test -p leleka-engine-qwen35-cuda --lib
+//! golden` and review the diff.
 
 use super::super::super::original_spec_adaptive::AdaptiveConfig;
 use super::*;

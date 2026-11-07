@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Role, impl Transport, impl Drop_for_Transport, fn at, fn compose, fn admit.
+//! Moved out of the parent module by STRA-338: impl Role, impl Transport, impl Drop_for_Transport, fn at, fn compose,
+//! fn admit.
 
 #[allow(unused_imports)]
 use super::*;

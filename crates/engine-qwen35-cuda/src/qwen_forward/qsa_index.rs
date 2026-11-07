@@ -128,6 +128,10 @@ mod tests {
         assert_eq!(prior.0.pages[0].k[(4 + 2) * 256], 0x3c02);
         assert_eq!(prior.0.pooled.len(), 1);
         assert_eq!(*prior.0.pooled[0], [-0.5; 128]);
+        assert_head_major_cells(&prior);
+        assert!(!Rc::ptr_eq(&first.0.pages[0], &prior.0.pages[0]));
+    }
+    fn assert_head_major_cells(prior: &QsaPrior) {
         let (k, v) = prior.gather(&[0, 1, 2, 3]).unwrap();
         for cell in 0..4 {
             for head in 0..2 {
@@ -136,7 +140,6 @@ mod tests {
                 assert_eq!(&v[start..start + 2], &0x8000u16.to_le_bytes());
             }
         }
-        assert!(!Rc::ptr_eq(&first.0.pages[0], &prior.0.pages[0]));
     }
     #[test]
     fn pending_is_exact_prior_bound_and_failed_append_rolls_back() {

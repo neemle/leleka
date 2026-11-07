@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn native_error, fn native, impl NativeProjectionRow, fn project, fn chunk_owners, fn check_batch ....
+//! Moved out of the parent module by STRA-338: fn native_error, fn native, impl NativeProjectionRow, fn project, fn
+//! chunk_owners, fn check_batch ....
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Role, impl RetainedColumns, impl Drop_for_RetainedColumns, impl RetainedRow, impl ProjectionRow, fn project ....
+//! Moved out of the parent module by STRA-338: impl Role, impl RetainedColumns, impl Drop_for_RetainedColumns, impl
+//! RetainedRow, impl ProjectionRow, fn project ....
 
 #[allow(unused_imports)]
 use super::*;

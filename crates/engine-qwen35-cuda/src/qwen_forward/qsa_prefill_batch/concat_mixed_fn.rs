@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn concat_mixed, fn check_batches, fn check_shapes, fn retained_matrices, fn split_rows, fn row_values ....
+//! Moved out of the parent module by STRA-338: fn concat_mixed, fn check_batches, fn check_shapes, fn
+//! retained_matrices, fn split_rows, fn row_values ....
 
 #[allow(unused_imports)]
 use super::*;

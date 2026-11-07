@@ -38,8 +38,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         ran.inspect(|()| super::super::super::prefill_profile::end_chunk(first, count))
     }
 
-    /// The prefix cache at the end of the prefill: with `TailMode::Prompt` or `Reply` a checkpoint at `n - 1`, where the next turn of
-    /// the session resumes (its prompt starts with this one). A checkpoint that cannot be taken costs only itself.
+    /// The prefix cache at the end of the prefill: with `TailMode::Prompt` or `Reply` a checkpoint at `n - 1`, where
+    /// the next turn of the session resumes (its prompt starts with this one). A checkpoint that cannot be taken
+    /// costs only itself.
     pub(in super::super) fn prefix_after_prefill(&mut self, prompt: &[i32]) {
         let Some(mut prefix) = self.prefix.take() else { return };
         let _span = profile::span("prefix.after_prefill");
@@ -62,8 +63,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         self.prefix = Some(prefix);
     }
 
-    /// The end of the decode (`TailMode::Reply`): a checkpoint at the end of the prompt and the committed reply. The session is settled and the
-    /// draft ring stands at its position (`decode_phase` made sure); the cells past the prompt were produced by the decode.
+    /// The end of the decode (`TailMode::Reply`): a checkpoint at the end of the prompt and the committed reply. The
+    /// session is settled and the draft ring stands at its position (`decode_phase` made sure); the cells past the
+    /// prompt were produced by the decode.
     pub(in super::super) fn prefix_after_decode(&mut self, consumed: &[i32]) {
         let Some(mut prefix) = self.prefix.take() else { return };
         let _span = profile::span("prefix.after_decode");
@@ -116,9 +118,10 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         self.prefix = Some(prefix);
     }
 
-    /// A cancel between two prompt chunks leaves the session at the last published one: that is still the request's conversation
-    /// (`ServeConversation::note_cancelled_prefill`). The claim needs the same state a live continuation needs at the next
-    /// request: nothing lost, the recurrent state settled and the draft ring at the session's position.
+    /// A cancel between two prompt chunks leaves the session at the last published one: that is still the request's
+    /// conversation (`ServeConversation::note_cancelled_prefill`). The claim needs the same state a live continuation
+    /// needs at the next request: nothing lost, the recurrent state settled and the draft ring at the session's
+    /// position.
     pub(in super::super) fn keep_conversation_after_cancelled_prefill(&mut self, request: &ServeRequest) {
         let Some(mut conversation) = self.conversation.take() else { return };
         if let Ok(position) = ResumeDevice::position(self) {

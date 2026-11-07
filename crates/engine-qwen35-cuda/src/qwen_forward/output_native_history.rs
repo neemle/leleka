@@ -15,8 +15,8 @@ pub(in crate::qwen_forward) struct OriginalNativePenaltyHistory<'ctx> {
     device: Option<DeviceBuffer<'ctx>>,
     staging: Box<[u8]>,
     failed: bool,
-    /// The part of the controller's `consumed` already range-checked (it only grows within a request): each window checks the tokens
-    /// appended since, not the whole history again (`token_memo`).
+    /// The part of the controller's `consumed` already range-checked (it only grows within a request): each window
+    /// checks the tokens appended since, not the whole history again (`token_memo`).
     tail_checked: PrefixMemo,
 }
 impl<'ctx> OriginalNativePenaltyHistory<'ctx> {

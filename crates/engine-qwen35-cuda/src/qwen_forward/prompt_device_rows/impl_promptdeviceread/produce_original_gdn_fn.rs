@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn produce_original_gdn, fn produce_original_qsa, impl PromptDeviceNormedRows, impl PromptDeviceRead.
+//! Moved out of the parent module by STRA-338: fn produce_original_gdn, fn produce_original_qsa, impl
+//! PromptDeviceNormedRows, impl PromptDeviceRead.
 
 #[allow(unused_imports)]
 use super::*;

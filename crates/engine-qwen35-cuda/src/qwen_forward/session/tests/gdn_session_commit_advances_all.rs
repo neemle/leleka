@@ -1,4 +1,8 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): gdn_session_commit_advances_all_state_once_and_failed_reset_preserves_owner, full_forward_guard_refuses_skipped_layers_missing_logits_and_wrong_callback_token, context_seam_missing_owner_refuses_after_identity_checks, context_seam_wrong_thread_refuses_before_backend_access ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! gdn_session_commit_advances_all_state_once_and_failed_reset_preserves_owner,
+//! full_forward_guard_refuses_skipped_layers_missing_logits_and_wrong_callback_token,
+//! context_seam_missing_owner_refuses_after_identity_checks, context_seam_wrong_thread_refuses_before_backend_access
+//! ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -34,6 +38,25 @@ fn gdn_session_commit_advances_all_state_once_and_failed_reset_preserves_owner()
     assert_eq!(committed.validate(&binding, &session.gdn_owner, layer, position(1)), Err(Error::IdentityMismatch));
 }
 
+fn assert_guard_refuses(
+    binding: &BindingIdentity,
+    (completed, proved_output): (u32, Option<TokenId>),
+    expected: Error,
+) {
+    let mut session = QwenSession::test_session(binding.clone());
+    session.layer_count = 1;
+    assert_eq!(
+        session.transact(token(3), position(0), binding, |txn| {
+            txn.stage_input(InputReady::test_fixture(token(3), position(0), binding.clone()))?;
+            txn.completed_layers = completed;
+            txn.forward_output = proved_output;
+            Ok(token(4))
+        }),
+        Err(expected)
+    );
+    assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
+}
+
 #[test]
 fn full_forward_guard_refuses_skipped_layers_missing_logits_and_wrong_callback_token() {
     let binding = BindingIdentity::test_identity();
@@ -42,18 +65,7 @@ fn full_forward_guard_refuses_skipped_layers_missing_logits_and_wrong_callback_t
         (1, None, Error::Unsupported(Stage::Executor)),
         (1, Some(token(5)), Error::IdentityMismatch),
     ] {
-        let mut session = QwenSession::test_session(binding.clone());
-        session.layer_count = 1;
-        assert_eq!(
-            session.transact(token(3), position(0), &binding, |txn| {
-                txn.stage_input(InputReady::test_fixture(token(3), position(0), binding.clone()))?;
-                txn.completed_layers = completed;
-                txn.forward_output = proved_output;
-                Ok(token(4))
-            }),
-            Err(expected)
-        );
-        assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
+        assert_guard_refuses(&binding, (completed, proved_output), expected);
     }
     let mut session = QwenSession::test_session(binding);
     session.layer_count = 2;
