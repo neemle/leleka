@@ -7,14 +7,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-#[test]
-fn corrupt_launch_parameters_fail_closed_before_any_write() {
-    let mut rng = Rng(0xbad);
-    let f = fixture(&mut rng, "t", &[500], 64, 3, 2, 3);
-    let plan = plan_window(&f.record, 3, 37, 301).unwrap();
-    let packet = stage_packet(&plan, &f.archive).unwrap();
-    let good = plan.params;
-    let mutations: Vec<(&str, DecodeParams)> = vec![
+fn corrupt_mutations(good: DecodeParams) -> Vec<(&'static str, DecodeParams)> {
+    vec![
         ("level 1", DecodeParams { level: 1, ..good }),
         ("level 6", DecodeParams { level: 6, ..good }),
         ("level above staged", DecodeParams { staged_planes: 2, ..good }),
@@ -30,49 +24,57 @@ fn corrupt_launch_parameters_fail_closed_before_any_write() {
         ("misaligned planes", DecodeParams { planes_offset: good.planes_offset + 2, ..good }),
         ("packet too small", DecodeParams { packet_bytes: good.packet_bytes - 4, ..good }),
         ("scales outside", DecodeParams { scales_offset: good.packet_bytes, ..good }),
-    ];
-    for (name, bad) in mutations {
-        let mut out = vec![f32::from_bits(0xdead_beef); good.count.max(1) as usize + 8];
-        let before = out.clone();
-        let short_packet = &packet[..(bad.packet_bytes.min(good.packet_bytes)) as usize];
-        let status = kernel_decode(&bad, short_packet, &mut out);
-        assert_eq!(status, STATUS_BAD_ARGUMENT, "{name}");
-        assert_eq!(
-            out.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-            before.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-            "{name} wrote output"
-        );
+    ]
+}
+
+fn assert_mutation_fails_closed(name: &str, bad: &DecodeParams, good: &DecodeParams, packet: &[u8]) {
+    let mut out = vec![f32::from_bits(0xdead_beef); good.count.max(1) as usize + 8];
+    let before = out.clone();
+    let short_packet = &packet[..(bad.packet_bytes.min(good.packet_bytes)) as usize];
+    let status = kernel_decode(bad, short_packet, &mut out);
+    assert_eq!(status, STATUS_BAD_ARGUMENT, "{name}");
+    assert_eq!(
+        out.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        before.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        "{name} wrote output"
+    );
+}
+
+#[test]
+fn corrupt_launch_parameters_fail_closed_before_any_write() {
+    let mut rng = Rng(0xbad);
+    let f = fixture(&mut rng, "t", &[500], 64, 3, 2, 3);
+    let plan = plan_window(&f.record, 3, 37, 301).unwrap();
+    let packet = stage_packet(&plan, &f.archive).unwrap();
+    let good = plan.params;
+    for (name, bad) in corrupt_mutations(good) {
+        assert_mutation_fails_closed(name, &bad, &good, &packet);
     }
     // The unmodified parameters pass.
     let mut out = vec![0f32; good.count as usize];
     assert_eq!(kernel_decode(&good, &packet, &mut out), 0);
 }
 
-#[test]
-fn nonfinite_scales_and_books_flag_exactly_when_the_oracle_rejects() {
-    let mut rng = Rng(0xf1f1);
-    let mut f = fixture(&mut rng, "t", &[256], 32, 3, 2, 3);
-    let r = f.record.clone();
-    // Poison group 5 (elements 160..192) with an Inf scale.
-    let at = (r.scales_offset + 5 * 2) as usize;
-    f.archive[at..at + 2].copy_from_slice(&0x7c00u16.to_le_bytes());
-    // Ranges avoiding group 5 are clean and match the oracle.
+fn assert_ranges_avoiding_the_poisoned_group_are_clean(f: &Fixture, r: &KarNestedRecord) {
     for (start, count) in [(0u64, 160u64), (192, 64), (100, 60)] {
-        let (_, out, status) = run_kernel(&f, 3, start, count);
+        let (_, out, status) = run_kernel(f, 3, start, count);
         assert_eq!(status, 0, "{start}+{count}");
-        let want = oracle(&f.archive, &r, 3, start as usize, count as usize).unwrap();
+        let want = oracle(&f.archive, r, 3, start as usize, count as usize).unwrap();
         assert_bits_eq(&out, &want, "clean range");
     }
-    // Any range touching group 5 is flagged, and the oracle errors too.
+}
+
+fn assert_ranges_touching_the_poisoned_group_are_flagged(f: &Fixture, r: &KarNestedRecord) {
     for (start, count) in [(160u64, 32u64), (159, 2), (0, 256), (191, 1)] {
-        let (_, out, status) = run_kernel(&f, 3, start, count);
+        let (_, out, status) = run_kernel(f, 3, start, count);
         assert_eq!(status, STATUS_NONFINITE_INPUT, "{start}+{count}");
-        assert!(oracle(&f.archive, &r, 3, start as usize, count as usize).is_err());
+        assert!(oracle(&f.archive, r, 3, start as usize, count as usize).is_err());
         assert!(out.iter().any(|v| v.is_nan()));
     }
-    // A NaN in the level-2 table flags a level-2 decode of any range, but a
-    // level-3 decode (different table) is unaffected.
-    let mut g = fixture(&mut rng, "t", &[256], 32, 3, 2, 3);
+}
+
+fn assert_nan_book_flags_only_its_own_level(rng: &mut Rng) {
+    let mut g = fixture(rng, "t", &[256], 32, 3, 2, 3);
     let gr = g.record.clone();
     let at = gr.books_offset as usize; // first entry of the level-1 table
     let level2 = gr.books_offset as usize + 2 * 2; // first entry of level-2 table
@@ -84,6 +86,23 @@ fn nonfinite_scales_and_books_flag_exactly_when_the_oracle_rejects() {
     let (_, out, status) = run_kernel(&g, 3, 0, 8);
     assert_eq!(status, 0);
     assert_bits_eq(&out, &oracle(&g.archive, &gr, 3, 0, 8).unwrap(), "L3 clean");
+}
+
+#[test]
+fn nonfinite_scales_and_books_flag_exactly_when_the_oracle_rejects() {
+    let mut rng = Rng(0xf1f1);
+    let mut f = fixture(&mut rng, "t", &[256], 32, 3, 2, 3);
+    let r = f.record.clone();
+    // Poison group 5 (elements 160..192) with an Inf scale.
+    let at = (r.scales_offset + 5 * 2) as usize;
+    f.archive[at..at + 2].copy_from_slice(&0x7c00u16.to_le_bytes());
+    // Ranges avoiding group 5 are clean and match the oracle.
+    assert_ranges_avoiding_the_poisoned_group_are_clean(&f, &r);
+    // Any range touching group 5 is flagged, and the oracle errors too.
+    assert_ranges_touching_the_poisoned_group_are_flagged(&f, &r);
+    // A NaN in the level-2 table flags a level-2 decode of any range, but a
+    // level-3 decode (different table) is unaffected.
+    assert_nan_book_flags_only_its_own_level(&mut rng);
 }
 
 #[test]
@@ -112,8 +131,7 @@ fn rows_and_experts_decode_like_flat_ranges_for_unaligned_row_lengths() {
     assert!(expert_rows(&two_d.record, 0).is_err());
 }
 
-#[test]
-fn multiply_model_is_exact_for_integer_data_and_close_to_f64_otherwise() {
+fn assert_integer_multiply_is_exact() {
     // Exactly representable small integers: any summation order is exact.
     let (cols, rows, tokens) = (700u32, 5u32, 3u32);
     let weights: Vec<f32> = (0..cols * rows).map(|i| (i % 7) as f32 - 3.0).collect();
@@ -128,6 +146,9 @@ fn multiply_model_is_exact_for_integer_data_and_close_to_f64_otherwise() {
             assert_eq!(out[t * rows as usize + r], exact as f32);
         }
     }
+}
+
+fn assert_float_multiply_is_close_to_f64() {
     // Non-integer data: tolerance against an f64 reference (documented bound:
     // 256-lane tree of binary32 sums stays within cols * 2^-24 relative to
     // the L1 mass; this is a sanity bound, not a parity claim).
@@ -146,6 +167,12 @@ fn multiply_model_is_exact_for_integer_data_and_close_to_f64_otherwise() {
         }
         assert!((f64::from(y[r]) - reference).abs() <= mass * f64::from(cols) * 2f64.powi(-24));
     }
+}
+
+#[test]
+fn multiply_model_is_exact_for_integer_data_and_close_to_f64_otherwise() {
+    assert_integer_multiply_is_exact();
+    assert_float_multiply_is_close_to_f64();
 }
 
 #[test]

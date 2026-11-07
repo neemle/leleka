@@ -28,46 +28,62 @@ fn f16_widening_matches_exact_reference_for_every_bit_pattern() {
     }
 }
 
+/// One random record: tiny, group-straddling and multi-block tensors alternate with the round.
+struct RandomRecord {
+    fixture: Fixture,
+    n: u64,
+    group: u32,
+}
+
+fn random_record(rng: &mut Rng, level: u8, round: u32) -> RandomRecord {
+    let groups = [32u32, 64, 96, 128, 256, 1024];
+    let group = groups[rng.below(groups.len() as u64) as usize];
+    // Mix tiny, group-straddling and multi-block tensors.
+    let n = match round % 4 {
+        0 => rng.range(1, 70),
+        1 => rng.range(1, 3 * u64::from(group) + 5),
+        2 => rng.range(300, 2600),
+        _ => rng.range(700, 6000),
+    };
+    let stored = rng.range(u64::from(level), 5) as u8;
+    let min = rng.range(2, u64::from(level)) as u8;
+    let max = rng.range(u64::from(level), u64::from(stored)) as u8;
+    let fixture = fixture(rng, "t", &[n], group, stored, min, max);
+    RandomRecord { fixture, n, group }
+}
+
+/// Twelve random windows of one record, each equal to the oracle; returns the number of cases.
+fn assert_random_windows_match_the_oracle(rng: &mut Rng, rec: &RandomRecord, level: u8) -> usize {
+    let (f, n, group) = (&rec.fixture, rec.n, rec.group);
+    let mut cases = 0usize;
+    for _ in 0..12 {
+        let start = rng.below(n);
+        let count = rng.range(1, n - start);
+        let (plan, got, status) = run_kernel(f, level, start, count);
+        assert_eq!(status, 0);
+        let want = oracle(&f.archive, &f.record, level, start as usize, count as usize).unwrap();
+        assert_bits_eq(&got, &want, &format!("L{level} g{group} n{n} start{start} count{count}"));
+        assert_eq!(plan.params.level, u32::from(level));
+        cases += 1;
+    }
+    cases
+}
+
 #[test]
 fn kernel_matches_cpu_oracle_over_random_records_levels_2_to_5() {
     let mut rng = Rng(0x5eed_0001_cafe_f00d);
-    let groups = [32u32, 64, 96, 128, 256, 1024];
     let mut cases = 0usize;
     for level in MIN_LEVEL..=MAX_LEVEL {
         for round in 0..60 {
-            let group = groups[rng.below(groups.len() as u64) as usize];
-            // Mix tiny, group-straddling and multi-block tensors.
-            let n = match round % 4 {
-                0 => rng.range(1, 70),
-                1 => rng.range(1, 3 * u64::from(group) + 5),
-                2 => rng.range(300, 2600),
-                _ => rng.range(700, 6000),
-            };
-            let stored = rng.range(u64::from(level), 5) as u8;
-            let min = rng.range(2, u64::from(level)) as u8;
-            let max = rng.range(u64::from(level), u64::from(stored)) as u8;
-            let f = fixture(&mut rng, "t", &[n], group, stored, min, max);
-            for _ in 0..12 {
-                let start = rng.below(n);
-                let count = rng.range(1, n - start);
-                let (plan, got, status) = run_kernel(&f, level, start, count);
-                assert_eq!(status, 0);
-                let want = oracle(&f.archive, &f.record, level, start as usize, count as usize).unwrap();
-                assert_bits_eq(&got, &want, &format!("L{level} g{group} n{n} start{start} count{count}"));
-                assert_eq!(plan.params.level, u32::from(level));
-                cases += 1;
-            }
+            let rec = random_record(&mut rng, level, round);
+            cases += assert_random_windows_match_the_oracle(&mut rng, &rec, level);
         }
     }
     assert_eq!(cases, 4 * 60 * 12);
 }
 
-#[test]
-fn kernel_matches_oracle_on_alignment_edges_and_partial_last_group() {
-    let mut rng = Rng(0x000e_d9e5);
-    // n = 200 with group 96: groups of 96, 96, and a last group holding 8.
-    let f = fixture(&mut rng, "edge", &[200], 96, 5, 2, 5);
-    let n = 200u64;
+/// Windows around every 32-element word and 96-element group edge of a 200-element record.
+fn alignment_edge_windows(n: u64) -> Vec<(u64, u64)> {
     let mut edges = vec![
         (0, 1),
         (0, 32),
@@ -89,6 +105,15 @@ fn kernel_matches_oracle_on_alignment_edges_and_partial_last_group() {
     for start in 0..n {
         edges.push((start, (n - start).min(1 + start % 7)));
     }
+    edges
+}
+
+#[test]
+fn kernel_matches_oracle_on_alignment_edges_and_partial_last_group() {
+    let mut rng = Rng(0x000e_d9e5);
+    // n = 200 with group 96: groups of 96, 96, and a last group holding 8.
+    let f = fixture(&mut rng, "edge", &[200], 96, 5, 2, 5);
+    let edges = alignment_edge_windows(200);
     for level in MIN_LEVEL..=MAX_LEVEL {
         for &(start, count) in &edges {
             let (_, got, status) = run_kernel(&f, level, start, count);
@@ -140,10 +165,7 @@ fn overlay_selected_levels_decode_from_their_own_archive() {
     assert!(plan_window(&overlay.record, 5, 0, 8).is_err());
 }
 
-#[test]
-fn level_bounds_dial_and_stored_planes_are_enforced() {
-    let mut rng = Rng(7);
-    let f = fixture(&mut rng, "t", &[100], 32, 4, 3, 4);
+fn assert_levels_outside_the_dial_are_refused(f: &Fixture) {
     for level in [0u8, 1, 6, 8, 16, 255] {
         assert_eq!(
             plan_window(&f.record, level, 0, 8).unwrap_err(),
@@ -156,9 +178,12 @@ fn level_bounds_dial_and_stored_planes_are_enforced() {
     let mut lying = f.record.clone();
     lying.planes_max = 5;
     assert!(plan_window(&lying, 5, 0, 8).is_err());
+}
+
+fn assert_levels_above_the_stored_planes_and_nesting_are_refused(rng: &mut Rng) {
     // A well-formed record whose dial allows 5 but stores only 4 is impossible;
     // a stored-4 record asked for 5 is rejected before the dial check.
-    let mut four = fixture(&mut rng, "t", &[100], 32, 4, 2, 4);
+    let mut four = fixture(rng, "t", &[100], 32, 4, 2, 4);
     assert_eq!(
         plan_window(&four.record, 5, 0, 8).unwrap_err(),
         KernelModelError::Rejected("KAR level exceeds the planes stored in the record")
@@ -168,6 +193,14 @@ fn level_bounds_dial_and_stored_planes_are_enforced() {
         plan_window(&four.record, 3, 0, 8).unwrap_err(),
         KernelModelError::Rejected("KAR GPU decode supports top-down nesting only")
     );
+}
+
+#[test]
+fn level_bounds_dial_and_stored_planes_are_enforced() {
+    let mut rng = Rng(7);
+    let f = fixture(&mut rng, "t", &[100], 32, 4, 3, 4);
+    assert_levels_outside_the_dial_are_refused(&f);
+    assert_levels_above_the_stored_planes_and_nesting_are_refused(&mut rng);
     for level in 2..=4 {
         assert!(plan_window(&f.record, level.max(3), 0, 8).is_ok());
     }
@@ -193,41 +226,39 @@ fn range_bounds_are_enforced_without_overflow() {
     }
 }
 
+/// Synthetic metadata-only record: layout validates, no payload needed.
+fn metadata_only_record(n: u64) -> KarNestedRecord {
+    let scales_bytes = n / 32 * 2;
+    let books_offset = round16(SECTION_OFFSET + scales_bytes);
+    let books_bytes = (1u64 << 4) - 4;
+    let planes_offset = round16(books_offset + books_bytes);
+    let stride = round16(n / 32 * 4);
+    KarNestedRecord {
+        name: "big".into(),
+        dimensions: vec![n],
+        n_elements: n,
+        n_padded: n,
+        group: 32,
+        planes_stored: 2,
+        planes_min: 2,
+        planes_max: 2,
+        nesting: 0,
+        section_offset: SECTION_OFFSET,
+        section_bytes: planes_offset - SECTION_OFFSET + 2 * stride,
+        scales_offset: SECTION_OFFSET,
+        scales_bytes,
+        books_offset,
+        books_bytes,
+        planes_offset,
+        plane_stride_bytes: stride as u32,
+    }
+}
+
 #[test]
 fn oversize_count_is_rejected_even_when_the_tensor_is_larger() {
     let mut rng = Rng(9);
-    // Synthetic metadata-only record: layout validates, no payload needed.
     let n = MAX_RANGE_ELEMENTS + 4096;
-    let f = Fixture {
-        archive: Vec::new(),
-        n_padded: n as usize,
-        record: {
-            let scales_bytes = n / 32 * 2;
-            let books_offset = round16(SECTION_OFFSET + scales_bytes);
-            let books_bytes = (1u64 << 4) - 4;
-            let planes_offset = round16(books_offset + books_bytes);
-            let stride = round16(n / 32 * 4);
-            KarNestedRecord {
-                name: "big".into(),
-                dimensions: vec![n],
-                n_elements: n,
-                n_padded: n,
-                group: 32,
-                planes_stored: 2,
-                planes_min: 2,
-                planes_max: 2,
-                nesting: 0,
-                section_offset: SECTION_OFFSET,
-                section_bytes: planes_offset - SECTION_OFFSET + 2 * stride,
-                scales_offset: SECTION_OFFSET,
-                scales_bytes,
-                books_offset,
-                books_bytes,
-                planes_offset,
-                plane_stride_bytes: stride as u32,
-            }
-        },
-    };
+    let f = Fixture { archive: Vec::new(), n_padded: n as usize, record: metadata_only_record(n) };
     let _ = (&mut rng, f.n_padded);
     f.record.validate().unwrap();
     assert!(plan_window(&f.record, 2, 0, MAX_RANGE_ELEMENTS).is_ok());
@@ -235,6 +266,35 @@ fn oversize_count_is_rejected_even_when_the_tensor_is_larger() {
     // Far offsets of a >4G-element tensor stay in 64-bit until head values.
     let plan = plan_window(&f.record, 2, MAX_RANGE_ELEMENTS - 100, 100).unwrap();
     assert_eq!(plan.params.head32, ((MAX_RANGE_ELEMENTS - 100) % 32) as u32);
+}
+
+/// Every staged range lies inside the record's section and the image, and inside the packet; no two overlap.
+fn assert_plan_ranges_are_bounded_aligned_and_disjoint(f: &Fixture, plan: &WindowPlan) {
+    let r = &f.record;
+    let section_end = r.section_offset + r.section_bytes;
+    let mut spans: Vec<(u64, u64)> = Vec::new();
+    for range in plan.ranges() {
+        // Source lies inside this record's section and inside the image.
+        assert!(range.archive_offset >= r.section_offset);
+        assert!(range.archive_offset + range.len <= section_end);
+        assert!(range.archive_offset + range.len <= f.archive.len() as u64);
+        // Destination lies inside the packet; regions are 16-byte aligned.
+        assert!(range.packet_offset + range.len <= plan.packet_bytes());
+        assert_eq!(range.packet_offset % 16, 0);
+        spans.push((range.packet_offset, range.packet_offset + range.len));
+    }
+    spans.sort_unstable();
+    assert!(spans.windows(2).all(|w| w[0].1 <= w[1].0), "overlap");
+}
+
+/// Only what the range touches is staged.
+fn assert_plan_stages_only_the_touched_words_and_groups(plan: &WindowPlan, level: u8, group: u32, span: (u64, u64)) {
+    let (start, count) = span;
+    let words = (start + count).div_ceil(32) - start / 32;
+    let groups = (start + count).div_ceil(u64::from(group)) - start / u64::from(group);
+    assert_eq!(plan.params.window_words as u64, words);
+    assert_eq!(plan.params.window_groups as u64, groups);
+    assert_eq!(plan.staged_source_bytes(), (1u64 << level) * 2 + groups * 2 + u64::from(level) * words * 4);
 }
 
 #[test]
@@ -248,29 +308,10 @@ fn plan_ranges_are_in_bounds_aligned_disjoint_and_minimal() {
             let start = rng.below(n);
             let count = rng.range(1, n - start);
             let plan = plan_window(&f.record, level, start, count).unwrap();
-            let r = &f.record;
-            let section_end = r.section_offset + r.section_bytes;
-            let mut spans: Vec<(u64, u64)> = Vec::new();
-            for range in plan.ranges() {
-                // Source lies inside this record's section and inside the image.
-                assert!(range.archive_offset >= r.section_offset);
-                assert!(range.archive_offset + range.len <= section_end);
-                assert!(range.archive_offset + range.len <= f.archive.len() as u64);
-                // Destination lies inside the packet; regions are 16-byte aligned.
-                assert!(range.packet_offset + range.len <= plan.packet_bytes());
-                assert_eq!(range.packet_offset % 16, 0);
-                spans.push((range.packet_offset, range.packet_offset + range.len));
-            }
-            spans.sort_unstable();
-            assert!(spans.windows(2).all(|w| w[0].1 <= w[1].0), "overlap");
+            assert_plan_ranges_are_bounded_aligned_and_disjoint(&f, &plan);
             assert_eq!(plan.planes.len(), usize::from(level));
             assert!(decode_params_valid(&plan.params));
-            // Only what the range touches is staged.
-            let words = (start + count).div_ceil(32) - start / 32;
-            let groups = (start + count).div_ceil(u64::from(group)) - start / u64::from(group);
-            assert_eq!(plan.params.window_words as u64, words);
-            assert_eq!(plan.params.window_groups as u64, groups);
-            assert_eq!(plan.staged_source_bytes(), (1u64 << level) * 2 + groups * 2 + u64::from(level) * words * 4);
+            assert_plan_stages_only_the_touched_words_and_groups(&plan, level, group, (start, count));
         }
     }
 }

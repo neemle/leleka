@@ -37,18 +37,7 @@ fn policy_levels_are_bounded_to_2_through_5() {
     assert_eq!(levels.level_for(TensorClass::DenseFfn), 2);
 }
 
-#[test]
-fn base_only_selection_hand_computed_expert_window_and_scratch() {
-    let base = archive(1, &[(EXPERT, &[64, 32, 4], 32, 4, 2, 4), ("blk.3.attn_q.weight", &[64, 16], 32, 3, 2, 3)]);
-    let selector = KarLevelSelector::new(
-        base,
-        None,
-        LevelPolicy { base: uniform(2).with(TensorClass::RoutedExpert, 3).unwrap(), overlay: uniform(4) },
-    )
-    .unwrap();
-    let selection = selector.resolve(EXPERT).unwrap();
-    assert_eq!((selection.class, selection.slot, selection.level), (TensorClass::RoutedExpert, ArchiveSlot::Base, 3));
-    let rows = selection.expert(1, 2).unwrap();
+fn assert_expert_window_parameters(rows: &GpuRows) {
     // Expert 1 = elements 2048..4096: 64 words, 64 groups (group 32).
     let g = rows.window.plan.params;
     assert_eq!((g.level, g.count, g.head32, g.head_group), (3, 2048, 0, 0));
@@ -57,8 +46,10 @@ fn base_only_selection_hand_computed_expert_window_and_scratch() {
     assert_eq!((g.plane_stride_words, g.packet_bytes), (64, 192 + 3 * 64 * 4));
     assert_eq!(rows.window.plan.start, 2048);
     assert_eq!((rows.shape.columns, rows.shape.rows, rows.shape.tokens), (64, 32, 2));
+}
+
+fn assert_expert_source_ranges_and_scratch(rows: &GpuRows, r: &KarNestedRecord) {
     // Source ranges: book skip (2^3-2)*2 = 12 bytes into the books section.
-    let r = selection.record;
     assert_eq!(rows.window.plan.book.archive_offset, r.books_offset + 12);
     assert_eq!(rows.window.plan.book.len, 16);
     assert_eq!(rows.window.plan.scales.archive_offset, r.scales_offset + 64 * 2);
@@ -72,6 +63,22 @@ fn base_only_selection_hand_computed_expert_window_and_scratch() {
     assert_eq!(scratch.aligned, 1024 + 8192 + 512 + 256 + 256);
     // Decode-only scratch for the same window.
     assert_eq!(rows.window.scratch().raw, 960 + 8192 + 4);
+}
+
+#[test]
+fn base_only_selection_hand_computed_expert_window_and_scratch() {
+    let base = archive(1, &[(EXPERT, &[64, 32, 4], 32, 4, 2, 4), ("blk.3.attn_q.weight", &[64, 16], 32, 3, 2, 3)]);
+    let selector = KarLevelSelector::new(
+        base,
+        None,
+        LevelPolicy { base: uniform(2).with(TensorClass::RoutedExpert, 3).unwrap(), overlay: uniform(4) },
+    )
+    .unwrap();
+    let selection = selector.resolve(EXPERT).unwrap();
+    assert_eq!((selection.class, selection.slot, selection.level), (TensorClass::RoutedExpert, ArchiveSlot::Base, 3));
+    let rows = selection.expert(1, 2).unwrap();
+    assert_expert_window_parameters(&rows);
+    assert_expert_source_ranges_and_scratch(&rows, selection.record);
     // An expert outside the tensor and an out-of-dial class are refused.
     assert!(selection.expert(4, 1).is_err());
     assert!(selection.rows(0, 32, 9).is_err()); // more than 8 tokens
@@ -81,13 +88,11 @@ fn base_only_selection_hand_computed_expert_window_and_scratch() {
     assert!(matches!(selector.resolve("blk.9.nothing.weight"), Err(KarLevelsError::UnknownTensor(_))));
 }
 
-#[test]
-fn overlay_replaces_by_name_with_its_own_level_and_dial() {
-    let specs: &[Spec] = &[(EXPERT, &[64, 32, 4], 32, 2, 2, 2), ("blk.3.ffn_down.weight", &[64, 32], 32, 2, 2, 2)];
-    let base = archive(1, specs);
-    let overlay = archive(2, &[(EXPERT, &[64, 32, 4], 32, 4, 3, 4), ("blk.3.ffn_down.weight", &[64, 32], 32, 4, 3, 4)]);
-    let policy = LevelPolicy { base: uniform(2), overlay: uniform(3).with(TensorClass::RoutedExpert, 4).unwrap() };
-    let selector = KarLevelSelector::new(base, Some(overlay), policy).unwrap();
+fn overlay_archive() -> ArchiveView {
+    archive(2, &[(EXPERT, &[64, 32, 4], 32, 4, 3, 4), ("blk.3.ffn_down.weight", &[64, 32], 32, 4, 3, 4)])
+}
+
+fn assert_overlay_wins_by_name_with_its_own_geometry(selector: &KarLevelSelector) {
     let expert = selector.resolve(EXPERT).unwrap();
     assert_eq!((expert.slot, expert.level), (ArchiveSlot::Overlay, 4));
     let dense = selector.resolve("blk.3.ffn_down.weight").unwrap();
@@ -98,11 +103,13 @@ fn overlay_replaces_by_name_with_its_own_level_and_dial() {
     assert_eq!(from_overlay.plan.planes.len(), 4);
     assert_eq!(selector.archive(ArchiveSlot::Overlay).unwrap().sha256(), &[2; 32]);
     assert_eq!(selector.archive(ArchiveSlot::Base).unwrap().sha256(), &[1; 32]);
+}
 
+fn assert_levels_outside_the_dial_are_refused_at_plan_time(specs: &[Spec]) {
     // A policy level outside the serving record's dial is refused at plan time.
     let strict = KarLevelSelector::new(
         archive(1, specs),
-        Some(archive(2, &[(EXPERT, &[64, 32, 4], 32, 4, 3, 4), ("blk.3.ffn_down.weight", &[64, 32], 32, 4, 3, 4)])),
+        Some(overlay_archive()),
         LevelPolicy {
             base: uniform(2),
             overlay: uniform(2), // below the overlay dial 3..=4
@@ -114,6 +121,17 @@ fn overlay_replaces_by_name_with_its_own_level_and_dial() {
     let high =
         KarLevelSelector::new(archive(1, specs), None, LevelPolicy { base: uniform(3), overlay: uniform(3) }).unwrap();
     assert!(high.resolve(EXPERT).unwrap().window(0, 64).is_err());
+}
+
+#[test]
+fn overlay_replaces_by_name_with_its_own_level_and_dial() {
+    let specs: &[Spec] = &[(EXPERT, &[64, 32, 4], 32, 2, 2, 2), ("blk.3.ffn_down.weight", &[64, 32], 32, 2, 2, 2)];
+    let base = archive(1, specs);
+    let policy = LevelPolicy { base: uniform(2), overlay: uniform(3).with(TensorClass::RoutedExpert, 4).unwrap() };
+    let selector = KarLevelSelector::new(base, Some(overlay_archive()), policy).unwrap();
+    assert_overlay_wins_by_name_with_its_own_geometry(&selector);
+
+    assert_levels_outside_the_dial_are_refused_at_plan_time(specs);
 }
 
 #[test]
@@ -135,11 +153,8 @@ fn inconsistent_overlays_are_rejected_before_any_selection() {
     assert!(ArchiveView::from_records([1; 32], 1100, vec![r]).is_err());
 }
 
-#[test]
-fn resident_prefix_matches_the_control_plane_formula_and_budget() {
-    let base = archive(1, &[(EXPERT, &[64, 32, 4], 32, 4, 2, 4), ("blk.3.attn_q.weight", &[96, 7], 64, 3, 2, 3)]);
-    let sources: Vec<KarTensorSource> = base
-        .records
+fn tensor_sources(base: &ArchiveView) -> Vec<KarTensorSource> {
+    base.records
         .values()
         .map(|r| KarTensorSource {
             name: r.name.clone(),
@@ -156,7 +171,13 @@ fn resident_prefix_matches_the_control_plane_formula_and_budget() {
             planes_offset: r.planes_offset,
             plane_stride_bytes: r.plane_stride_bytes,
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn resident_prefix_matches_the_control_plane_formula_and_budget() {
+    let base = archive(1, &[(EXPERT, &[64, 32, 4], 32, 4, 2, 4), ("blk.3.attn_q.weight", &[96, 7], 64, 3, 2, 3)]);
+    let sources = tensor_sources(&base);
     let selector = KarLevelSelector::new(base, None, LevelPolicy { base: uniform(3), overlay: uniform(3) }).unwrap();
     let mut total = 0;
     for source in &sources {
