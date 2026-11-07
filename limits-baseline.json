@@ -8,18 +8,11 @@
  },
  "census": {
   "prod": {
-   "leleka-deploy": {
-    "width": 33
-   },
    "python": {
     "complexity": 1,
-    "width": 2
-   }
-  },
-  "test": {
-   "python": {
     "width": 1
    }
-  }
+  },
+  "test": {}
  }
 }

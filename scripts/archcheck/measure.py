@@ -63,7 +63,8 @@ def production_lines(text):
         following = lines[index + 1] if index + 1 < len(lines) else ""
         if line.startswith("#[cfg(test)]") and following.startswith("mod "):
             break
-        if _is_test_cfg(line) and line.startswith("#[cfg(") and following.startswith("mod ") and following.rstrip().endswith("{"):
+        opens_test_block = following.startswith("mod ") and following.rstrip().endswith("{")
+        if _is_test_cfg(line) and line.startswith("#[cfg(") and opens_test_block:
             index = _after_block(lines, index + 1)
             continue
         if not line.lstrip().startswith("//"):
@@ -81,7 +82,8 @@ def _after_block(lines, start):
 
 
 def count_patterns(packages, patterns):
-    """{"<pattern id>:<crate>": n} for the non-zero counts, over production code in src/ only (test files and modules declared under a test cfg are skipped)."""
+    """{"<pattern id>:<crate>": n} for the non-zero counts, over production code in src/ only (test files and modules declared under a test cfg
+    are skipped)."""
     compiled = [(p["id"], re.compile(p["regex"])) for p in patterns]
     counts = {}
     for pkg in packages:
@@ -100,19 +102,20 @@ def test_only_modules(src):
     such a module."""
     declared = {path.resolve(): _declarations(_text(path)) for path in rust_files(src)}
     found = set()
-    queue = []
-    for path, decls in declared.items():
-        for name, explicit, tested in decls:
-            target = _module_file(path, name, explicit) if tested else None
-            if target is not None and target not in found:
-                found.add(target)
-                queue.append(target)
+    queue = [
+        target
+        for path, decls in declared.items()
+        for name, explicit, tested in decls
+        if tested and (target := _module_file(path, name, explicit)) is not None
+    ]
     while queue:
         owner = queue.pop()
+        if owner in found:
+            continue
+        found.add(owner)
         for name, explicit, _ in declared.get(owner, []):
             target = _module_file(owner, name, explicit)
             if target is not None and target not in found:
-                found.add(target)
                 queue.append(target)
     return found
 

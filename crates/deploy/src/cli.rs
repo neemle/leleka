@@ -6,30 +6,43 @@ pub const USAGE: &str = "\
 leleka - one-command deployment of the Leleka runtime
 
 USAGE
-  leleka up [OPTIONS]            preflight, fetch+verify the model, build the KAR archive, install, start, wait for ready
+  leleka up [OPTIONS]            preflight, fetch+verify the model, build the KAR archive, install, start, wait for \
+ready
   leleka preflight [OPTIONS]     only the host checks (exit 1 when one fails)
   leleka run --config FILE       the foreground supervisor that systemd starts (engine + gateway + API)
   leleka status [OPTIONS]        service state and readiness
   leleka reconfigure [OPTIONS]   change the inference settings of the running engine without reloading the model
-  leleka logs [OPTIONS]          read the service's structured logs: --tail N (default 50), --since 15m|2h|1d|UTC time, --level warn,
-                                 --component api|engine|supervisor|runtime-client|gateway|memory, --source requests|api|engine|gateway|leleka,
-                                 --request ID (any 6+ characters of a request id: every line of that request, API and engine joined),
+  leleka logs [OPTIONS]          read the service's structured logs: --tail N (default 50), --since 15m|2h|1d|UTC \
+time, --level warn,
+                                 --component api|engine|supervisor|runtime-client|gateway|memory, --source \
+requests|api|engine|gateway|leleka,
+                                 --request ID (any 6+ characters of a request id: every line of that request, API \
+and engine joined),
                                  --follow, --json (the stored JSON lines as they are)
-  leleka report [OPTIONS]        a sanitized support bundle in one small JSON file you can attach to feedback: versions, commit, Strata pin,
-                                 profile, expert tier ON/OFF with its digest, hardware, service health, request statistics, the last
-                                 --last N (default 50) request records and recent warnings. No prompts, no model output, no API key or token.
-                                 It shows what it would contain and writes nothing until you add --yes; --out FILE|- chooses the place.
+  leleka report [OPTIONS]        a sanitized support bundle in one small JSON file you can attach to feedback: \
+versions, commit, Strata pin,
+                                 profile, expert tier ON/OFF with its digest, hardware, service health, request \
+statistics, the last
+                                 --last N (default 50) request records and recent warnings. No prompts, no model \
+output, no API key or token.
+                                 It shows what it would contain and writes nothing until you add --yes; --out \
+FILE|- chooses the place.
                                  Nothing is ever sent anywhere by Leleka: no telemetry upload exists
   leleka down [OPTIONS]          stop the systemd service
   leleka service install|uninstall|status|start|stop [OPTIONS]
-                                 keep the service running without a terminal: a Task Scheduler task at logon on Windows (native route),
+                                 keep the service running without a terminal: a Task Scheduler task at logon on \
+Windows (native route),
                                  the user unit in the distribution (+ a task that keeps the VM alive) on the WSL route
-  leleka verify [OPTIONS]        hash both shards and the archive in full (in parallel), check the pinned digests, renew the
+  leleka verify [OPTIONS]        hash both shards and the archive in full (in parallel), check the pinned digests, \
+renew the
                                  verification stamps that let a restart skip the hashing (needs a prepared state);
-                                 --quick hashes nothing: it reports the health of the installation (stamps, service, disk, logs)
+                                 --quick hashes nothing: it reports the health of the installation (stamps, \
+service, disk, logs)
   leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG...
-                                 copy the archive into a sealed memfd (--sparse-ple: only the byte ranges the serve path reads, as rtx5090-32g does)
-                                 and run COMMAND with the descriptor; {FD} in an argument is its number (Linux; for A/B runs outside `leleka run`)
+                                 copy the archive into a sealed memfd (--sparse-ple: only the byte ranges the serve \
+path reads, as rtx5090-32g does)
+                                 and run COMMAND with the descriptor; {FD} in an argument is its number (Linux; for \
+A/B runs outside `leleka run`)
   leleka profiles [show NAME]    list the memory profiles, or print one as JSON
   leleka version
 
@@ -71,46 +84,66 @@ UP / PREFLIGHT OPTIONS
                             its RAM is not required (foreground / --mode none only)
   --service-user NAME       system unit only: account the service runs as (default leleka, created if missing)
 
-RECONFIGURE OPTIONS (any of them; the call waits for the request in flight, the engine reopens its serve stack in a few seconds, the weights stay
+RECONFIGURE OPTIONS (any of them; the call waits for the request in flight, the engine reopens its serve stack in a \
+few seconds, the weights stay
 loaded; a refused change keeps the previous settings; --kv-resident is fixed per process and needs `leleka up`)
   --context-tokens N        tokens of context (1..262144)
   --prefill-capacity N      prefill chunk: 256 512 1024 2048 3072 4096 6144 8192
-  --kv-resident N           only the value in force is accepted (the K/V window is fixed per process; restart to change it)
+  --kv-resident N           only the value in force is accepted (the K/V window is fixed per process; restart to \
+change it)
   --prefix-cache-mib auto|off|N   host-RAM budget of the cross-session prefix cache
   --prefix-cache-tail off|prompt|reply   request-end checkpoints
   --prefix-cache-block N    tokens per prefix block (multiple of 256; 0 = the prefill chunk)
   --prefix-retention-min N  minutes an idle cached session is kept (0 = no limit)
   --cpu-workers N           CPU expert workers (1..15)
   --spec-min-p P            draft-probability floor (0..1)
-  --gpu-budget-gib N        VRAM budget of the engine (1..1024). Fixed when the CUDA context is created: the supervisor restarts
-                            the engine process (the model loads again, minutes), the gateway and the API keep their ports
+  --gpu-budget-gib N        VRAM budget of the engine (1..1024). Fixed when the CUDA context is created: the \
+supervisor restarts
+                            the engine process (the model loads again, minutes), the gateway and the API keep their \
+ports
   --preset dedicated|workstation   resource preset (same restart); refused when the host cannot hold it
   --persist                 keep the change across restarts of the service (writes leleka.json)
   --assets/--state-dir/--prefix/--api-port/--json as for `up`; `leleka status` prints the settings in force
 
 WINDOWS
   leleka.exe runs the engine in one of two ways (docs/windows.md):
-  --wsl / --native          route for up, preflight, verify, status, reconfigure, down: `--wsl` (the default for `up`) runs the Linux
-                            `leleka` inside WSL2 through wsl.exe and talks to it over loopback HTTP; `--native` runs engine, gateway
+  --wsl / --native          route for up, preflight, verify, status, reconfigure, down: `--wsl` (the default for \
+`up`) runs the Linux
+                            `leleka` inside WSL2 through wsl.exe and talks to it over loopback HTTP; `--native` \
+runs engine, gateway
                             and API as Windows processes (the model volume must already be on a Windows disk)
-  --wsl-distro NAME         WSL2 distribution to use (default: the default one that is not Docker's) [$LELEKA_WSL_DISTRO]
+  --wsl-distro NAME         WSL2 distribution to use (default: the default one that is not Docker's) \
+[$LELEKA_WSL_DISTRO]
   --wsl-bin PATH            the Linux `leleka` inside the distribution (default: searched in the usual places)
-  leleka doctor             what this Windows machine offers: GPU, RAM, .wslconfig advice, WSL distributions, the Linux leleka
-  Paths for the WSL route may be Linux paths (/home/me/leleka), \\\\wsl.localhost\\Ubuntu\\... paths or Windows paths (C:\\...; they become
-  /mnt/c/..., which is far too slow for the model, so --assets is refused there). Native defaults live in %LOCALAPPDATA%\\leleka.
+  leleka doctor             what this Windows machine offers: GPU, RAM, .wslconfig advice, WSL distributions, the \
+Linux leleka
+  Paths for the WSL route may be Linux paths (/home/me/leleka), \\\\wsl.localhost\\Ubuntu\\... paths or Windows \
+paths (C:\\...; they become
+  /mnt/c/..., which is far too slow for the model, so --assets is refused there). Native defaults live in \
+%LOCALAPPDATA%\\leleka.
 
 LOGS
-  Every process writes one JSON object per line to STATE/logs/{leleka,engine,gateway,api,requests}.log (timestamp in UTC with milliseconds,
-  level, component, event, flat fields); a terminal gets the same event as key=value text. `requests.log` has one record per generation
-  request: request id and session tag (a hash of the client's session header), dialect, model, profile, prompt / cached / output tokens,
-  queue wait, time to first token, prefill and decode tok/s, finish reason, error class, whether the engine was lost meanwhile, the GPU
-  clock, temperature and throttle reasons. The same id is in the `x-leleka-request-id` response header and in the engine's own line
-  (tokens per speculative round, expert-tier share served from VRAM / PCIe / CPU). Prompts and answers are never logged; the API key and
-  tokens are scrubbed from every line. Files are size-capped and rotated by the supervisor (leleka.json `logs`), and a repeating event
-  is sampled (burst, then one line per 10 s with a `suppressed` count). `/metrics?format=prometheus` exposes the same figures as counters,
+  Every process writes one JSON object per line to STATE/logs/{leleka,engine,gateway,api,requests}.log (timestamp \
+in UTC with milliseconds,
+  level, component, event, flat fields); a terminal gets the same event as key=value text. `requests.log` has one \
+record per generation
+  request: request id and session tag (a hash of the client's session header), dialect, model, profile, prompt / \
+cached / output tokens,
+  queue wait, time to first token, prefill and decode tok/s, finish reason, error class, whether the engine was \
+lost meanwhile, the GPU
+  clock, temperature and throttle reasons. The same id is in the `x-leleka-request-id` response header and in the \
+engine's own line
+  (tokens per speculative round, expert-tier share served from VRAM / PCIe / CPU). Prompts and answers are never \
+logged; the API key and
+  tokens are scrubbed from every line. Files are size-capped and rotated by the supervisor (leleka.json `logs`), \
+and a repeating event
+  is sampled (burst, then one line per 10 s with a `suppressed` count). `/metrics?format=prometheus` exposes the \
+same figures as counters,
   histograms and gauges.
-  LELEKA_LOG_LEVEL=debug|info|warn|error, LELEKA_LOG_FORMAT=json|text|legacy, LELEKA_LOG_DEBUG=1 (debug level + the length of redacted text)
-  are read by every process. `leleka run` starts its children with JSON; a binary started by hand writes key=value text on a terminal and,
+  LELEKA_LOG_LEVEL=debug|info|warn|error, LELEKA_LOG_FORMAT=json|text|legacy, LELEKA_LOG_DEBUG=1 (debug level + the \
+length of redacted text)
+  are read by every process. `leleka run` starts its children with JSON; a binary started by hand writes key=value \
+text on a terminal and,
   into a file, the plain lines that the lab scripts (scripts/e2e) parse (also LELEKA_LOG_LEGACY=1).
 
 ENVIRONMENT

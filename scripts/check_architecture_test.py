@@ -150,7 +150,8 @@ class Measurement(unittest.TestCase):
             src = pathlib.Path(tmp) / "src"
             (src / "proofs" / "top").mkdir(parents=True)
             (src / "lib.rs").write_text('let a = env::var("A");\n#[cfg(test)]\n#[path = "proofs/top.rs"]\nmod top;\n')
-            (src / "proofs" / "top.rs").write_text('#[path = "nested.rs"]\nmod nested;\nmod sibling;\nlet b = env::var("B");\n')
+            top = '#[path = "nested.rs"]\nmod nested;\nmod sibling;\nlet b = env::var("B");\n'
+            (src / "proofs" / "top.rs").write_text(top)
             (src / "proofs" / "nested.rs").write_text('let c = env::var("C");\n')
             (src / "proofs" / "top" / "sibling.rs").write_text('let d = env::var("D");\n')
             package = dict(pkg("p"), dir=pathlib.Path(tmp))
