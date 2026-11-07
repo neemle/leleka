@@ -3,6 +3,14 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// What the prompt stream copies: the first layer, the ring size, the entries in stream order and the ring slots.
+pub(super) struct StreamPlan {
+    pub(super) first: u8,
+    pub(super) ring: usize,
+    pub(super) entries: Vec<StreamEntry>,
+    pub(super) targets: Vec<(ffi::BufferHandle, usize)>,
+}
+
 impl<'ctx> OriginalMmqCopySchedule<'ctx> {
     pub(super) fn stream_admit(
         &self,
@@ -111,18 +119,31 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         &mut self,
         api: crate::ffi::original_stager::Api,
         bank: &Rc<crate::MappedExpertBank<'ctx>>,
-        (first, ring): (u8, usize),
-        (entries, targets): (Vec<StreamEntry>, Vec<(ffi::BufferHandle, usize)>),
+        plan: StreamPlan,
         events: Vec<usize>,
     ) -> Result<()> {
         use crate::ffi::original_stager::Api as StagerApi;
+        let StreamPlan { first, ring, entries, targets } = plan;
         let (copied, used, starts) = Self::split_events(&events, ring);
         let copy = self.copy.as_mut().ok_or(Error::ContextPoisoned)?.with_enqueue(Ok)?;
         // the copies must follow everything the compute path queued so far on its own streams
         self.context.synchronize()?;
         let context_token = StagerApi::context_token(self.context.handle.ok_or(Error::ContextPoisoned)?);
         let topup = Self::prefill_topup();
-        match ChunkStream::start(api, copy, first, entries, targets, copied, used, starts, topup, context_token) {
+        let context = context_token;
+        let parts = chunk_stream::CoreParts { api, entries, targets, copied, used, starts, copy, topup, context };
+        self.start_stream(first, parts, (bank, events))
+    }
+
+    /// Starts the issuer thread over `parts`; on failure destroys the events.
+    fn start_stream(
+        &mut self,
+        first: u8,
+        parts: chunk_stream::CoreParts,
+        (bank, events): (&Rc<crate::MappedExpertBank<'ctx>>, Vec<usize>),
+    ) -> Result<()> {
+        let copy = parts.copy;
+        match ChunkStream::start(first, parts) {
             Ok(stream) => {
                 self.adopt_stream(stream, bank, events, copy);
                 Ok(())

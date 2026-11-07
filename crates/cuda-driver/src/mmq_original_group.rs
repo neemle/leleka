@@ -78,6 +78,35 @@ pub struct OriginalMmqLayer<'lease, 'ctx> {
     formats: Option<[MmqFormat; 3]>,
     completed: bool,
 }
+/// Which projection to run: the format, whether it is the Down projection, and the tile width.
+#[derive(Clone, Copy)]
+struct ProjectSpec {
+    format: MmqFormat,
+    down: bool,
+    width: u32,
+}
+/// The workspace slots one projection reads and writes: the weights, the packed activation and the output.
+#[derive(Clone, Copy)]
+struct ProjectSlots {
+    weights: usize,
+    packed: usize,
+    out: usize,
+}
+/// One finite scan: the scanned buffer, its element count, whether it is a Q8 image, and the refusal label.
+#[derive(Clone, Copy)]
+struct FiniteScan {
+    source: ffi::BufferHandle,
+    amount: usize,
+    q8: bool,
+    label: &'static str,
+}
+/// The workspace slots of one quantization: the input, the packed output and the optional row ids.
+#[derive(Clone, Copy)]
+struct QuantizeSlots {
+    input: usize,
+    packed: usize,
+    ids: Option<usize>,
+}
 pub struct OriginalMmqOutput<'lease, 'layer, 'ctx> {
     layer: &'lease mut OriginalMmqLayer<'layer, 'ctx>,
 }
@@ -86,8 +115,9 @@ pub struct OriginalMmqOutput<'lease, 'layer, 'ctx> {
 // remain whole-byte unchanged, including their original default finite errors.
 #[path = "mmq_original_ring.rs"]
 mod copy_ring;
-pub use copy_ring::OriginalMmqCopySchedule;
+use copy_ring::GatherDest;
 pub(crate) use copy_ring::prefetch_point;
+pub use copy_ring::{OriginalMmqCopySchedule, RingExperts};
 
 // Closed global issuer consumer. Old per-layer/synchronous producers unchanged.
 #[path = "mmq_original_stream_all.rs"]

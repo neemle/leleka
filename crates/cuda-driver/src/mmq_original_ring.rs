@@ -22,6 +22,20 @@ use chunk_stream::{ChunkStream, Entry as StreamEntry};
 )))]
 struct ChunkStream;
 const COMMAND_CAP: usize = 2048;
+/// The experts one layer streams through the copy ring: the layer, the registered bank, the three formats and the
+/// per-expert bank spans.
+pub struct RingExperts<'read, 'ctx> {
+    pub layer: usize,
+    pub bank: Rc<crate::MappedExpertBank<'ctx>>,
+    pub formats: [MmqFormat; 3],
+    pub sources: &'read [[ResidentExpertBankSpan; 3]],
+}
+/// The destinations of one gather: the gate/up weight slot and the down weight slot.
+#[derive(Clone, Copy)]
+pub(crate) struct GatherDest {
+    pub(crate) gate_up: ffi::BufferHandle,
+    pub(crate) down_out: ffi::BufferHandle,
+}
 trait RingArena: GroupArena {
     fn stage_slots(&self) -> Result<usize>;
     fn stage_span(&self, index: usize) -> Result<(ffi::BufferHandle, usize)>;

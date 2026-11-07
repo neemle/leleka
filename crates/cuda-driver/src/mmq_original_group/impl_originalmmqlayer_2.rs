@@ -10,16 +10,13 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     pub fn execute_original_copy_ring(
         &mut self,
         read: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
-        layer: usize,
         schedule: &mut OriginalMmqCopySchedule<'ctx>,
-        bank: std::rc::Rc<crate::MappedExpertBank<'ctx>>,
-        formats: [MmqFormat; 3],
-        sources: &[[leleka_model_format::qwen4exp::ResidentExpertBankSpan; 3]],
+        experts: RingExperts<'_, 'ctx>,
     ) -> Result<()> {
+        let (formats, sources) = (experts.formats, experts.sources);
         self.copy_ring_preflight(read, sources.len())?;
         let groups = self.counts.len().div_ceil(16);
-        let mut ring =
-            copy_ring::Ring::new(self.workspace.context, read, layer, schedule, bank, formats, sources, groups)?;
+        let mut ring = copy_ring::Ring::new(self.workspace.context, read, schedule, experts, groups)?;
         let operation = self.stream_through_ring(&mut ring, read, formats, sources.len());
         let close = ring.close();
         if operation.is_err() || close.is_err() {
@@ -101,7 +98,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let down = formats[2].layout(1)?.raw_weight;
         let wh = self.handle(WG, self.staged * gu * 2, gu * 2, 16)?;
         let dh = self.handle(WD, self.staged * down, down, 16)?;
-        ring.gather(j, formats, b.gather.ok_or(Error::ContextPoisoned)?, wh, dh)?;
+        ring.gather(j, formats, b.gather.ok_or(Error::ContextPoisoned)?, GatherDest { gate_up: wh, down_out: dh })?;
         self.formats = Some(formats);
         self.staged += 1;
         Ok(())
@@ -114,7 +111,11 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let group = self.next / 16;
         let nr = self.bounds[self.next + self.staged] - self.bounds[self.next];
         self.ring_enqueue_zeroes(ring, group, (gu, down))?;
-        self.enqueue_ring_project(ring, formats[0], WG, XQ, GU, false, self.width(formats[0])?)?;
+        self.enqueue_ring_project(
+            ring,
+            ProjectSpec { format: formats[0], down: false, width: self.width(formats[0])? },
+            ProjectSlots { weights: WG, packed: XQ, out: GU },
+        )?;
         let h = self.ring_enqueue_swiglu(ring, group, nr)?;
         self.ring_enqueue_down(ring, formats, (group, nr, h))?;
         // These are private enqueue cursors, NOT ready/finite publication. All
@@ -197,7 +198,11 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     ) -> Result<()> {
         use crate::ffi::original_enqueue::Command;
         self.ring_enqueue_quantize(ring, group, (nr, h))?;
-        self.enqueue_ring_project(ring, formats[2], WD, HQ, D, true, self.width(formats[2])?)?;
+        self.enqueue_ring_project(
+            ring,
+            ProjectSpec { format: formats[2], down: true, width: self.width(formats[2])? },
+            ProjectSlots { weights: WD, packed: HQ, out: D },
+        )?;
         let d = self.handle(D, 0, nr as usize * 2560 * 4, 4)?;
         let d_flag = ring.flag(group, 3)?;
         ring.enqueue(Command::Helper(
@@ -282,13 +287,11 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     pub(super) fn enqueue_ring_project(
         &self,
         ring: &mut copy_ring::Ring<'_, 'ctx>,
-        format: MmqFormat,
-        weights: usize,
-        packed: usize,
-        out: usize,
-        down: bool,
-        width: u32,
+        spec: ProjectSpec,
+        slots: ProjectSlots,
     ) -> Result<()> {
+        let ProjectSpec { format, down, width } = spec;
+        let ProjectSlots { weights, packed, out } = slots;
         let b = self.bank()?;
         let experts = self.staged as u32;
         let nr = self.bounds[self.next + self.staged] - self.bounds[self.next];
@@ -301,7 +304,13 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let (grid, needs_fix) = self.ring_project_grid(&l, rows, (experts, maxr, width))?;
         let hs = self.ring_project_handles(&l, (weights, packed, out), (down, tokens, experts))?;
         let tmp = self.ring_project_tmp(needs_fix, grid, width)?;
-        Self::ring_project_commands(ring, functions, (l, grid), (hs, tmp), (experts, maxr, width))
+        Self::ring_project_commands(
+            ring,
+            functions,
+            (l, grid),
+            (hs, tmp),
+            ffi::MmqGroupShape { experts, max_rows: maxr, width },
+        )
     }
 
     /// The projection and fixup function of `format` at tile `width`.
@@ -359,21 +368,15 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         (f, fix): (ffi::FunctionHandle, ffi::FunctionHandle),
         (l, grid): (Layout, u32),
         ([wh, ph, oh, ids, bounds], tmp): ([ffi::BufferHandle; 5], Option<ffi::BufferHandle>),
-        (experts, maxr, width): (u32, u32, u32),
+        shape: ffi::MmqGroupShape,
     ) -> Result<()> {
         use crate::ffi::original_enqueue::Command;
-        ring.enqueue(Command::Project(
-            f,
-            l,
-            grid,
-            ffi::MmqArguments::original_group(wh, ph, ids, bounds, oh, tmp, l, experts, maxr, width),
-        ))?;
+        let routing = ffi::MmqGroupRouting { ids, bounds };
+        let buffers = ffi::MmqGroupBuffers { weights: wh, packed: ph, output: oh, tmp };
+        ring.enqueue(Command::Project(f, l, grid, ffi::MmqArguments::original_group(buffers, routing, l, shape)))?;
         if let Some(tmp) = tmp {
-            ring.enqueue(Command::Fixup(
-                fix,
-                grid,
-                ffi::MmqFixupArguments::original_group(ids, bounds, oh, tmp, l, experts, maxr, width),
-            ))?;
+            let args = ffi::MmqFixupArguments::original_group(routing, oh, tmp, l, shape);
+            ring.enqueue(Command::Fixup(fix, grid, args))?;
         }
         Ok(())
     }

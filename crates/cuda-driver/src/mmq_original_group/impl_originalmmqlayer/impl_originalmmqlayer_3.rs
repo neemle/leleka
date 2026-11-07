@@ -27,21 +27,16 @@ pub(crate) struct ProjectHandles {
 }
 
 impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
-    pub(in super::super) fn project(
-        &self,
-        format: MmqFormat,
-        weights: usize,
-        packed: usize,
-        out: usize,
-        down: bool,
-        width: u32,
-    ) -> Result<()> {
+    pub(in super::super) fn project(&self, spec: ProjectSpec, slots: ProjectSlots) -> Result<()> {
+        let ProjectSpec { format, down, width } = spec;
+        let ProjectSlots { weights, packed, out } = slots;
         let b = self.bank()?;
         let plan = self.project_plan(b, format, down, width)?;
         let h = self.project_handles(&plan, (weights, packed, out), (down, width))?;
         let cmds = Self::project_commands(&plan, &h, width)?;
         if down {
-            return self.finite(cmds, h.out, plan.nr as usize * 2560, false, "Down");
+            let scan = FiniteScan { source: h.out, amount: plan.nr as usize * 2560, q8: false, label: "Down" };
+            return self.finite(cmds, scan);
         }
         let source = self.handle(out, self.bounds[self.next] as usize * 1280 * 4, plan.nr as usize * 1280 * 4, 4)?;
         self.finish_gate_up(b, cmds, source, plan.nr)
@@ -127,7 +122,9 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     }
     pub(crate) fn project_arguments(plan: &ProjectPlan, h: &ProjectHandles, width: u32) -> ffi::MmqArguments {
         let (l, experts, maxr) = (plan.layout, plan.experts, plan.maxr);
-        ffi::MmqArguments::original_group(h.weights, h.packed, h.ids, h.bounds, h.out, h.tmp, l, experts, maxr, width)
+        let buffers = ffi::MmqGroupBuffers { weights: h.weights, packed: h.packed, output: h.out, tmp: h.tmp };
+        let routing = ffi::MmqGroupRouting { ids: h.ids, bounds: h.bounds };
+        ffi::MmqArguments::original_group(buffers, routing, l, ffi::MmqGroupShape { experts, max_rows: maxr, width })
     }
     pub(crate) fn fixup_arguments(
         plan: &ProjectPlan,
@@ -136,7 +133,14 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         width: u32,
     ) -> ffi::MmqFixupArguments {
         let (l, experts, maxr) = (plan.layout, plan.experts, plan.maxr);
-        ffi::MmqFixupArguments::original_group(h.ids, h.bounds, h.out, tmp, l, experts, maxr, width)
+        let routing = ffi::MmqGroupRouting { ids: h.ids, bounds: h.bounds };
+        ffi::MmqFixupArguments::original_group(
+            routing,
+            h.out,
+            tmp,
+            l,
+            ffi::MmqGroupShape { experts, max_rows: maxr, width },
+        )
     }
     /// Same complete exponent scan with separate role bits. Gate outranks Up
     /// after the one successful GU/fixup drain, without introducing a D2H failure
@@ -195,7 +199,10 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         let nr = self.bounds[self.next + self.staged] - self.bounds[self.next];
         self.zero_weight_slots(formats)?;
         self.gate_up_phase(formats, nr)?;
-        self.project(formats[2], WD, HQ, D, true, self.width(formats[2])?)?;
+        self.project(
+            ProjectSpec { format: formats[2], down: true, width: self.width(formats[2])? },
+            ProjectSlots { weights: WD, packed: HQ, out: D },
+        )?;
         self.completed = true;
         Ok(OriginalMmqOutput { layer: self })
     }
@@ -218,7 +225,10 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     }
     /// Gate/Up projection, SwiGLU and the quantization of its hidden output.
     fn gate_up_phase(&self, formats: [MmqFormat; 3], nr: u32) -> Result<()> {
-        self.project(formats[0], WG, XQ, GU, false, self.width(formats[0])?)?;
+        self.project(
+            ProjectSpec { format: formats[0], down: false, width: self.width(formats[0])? },
+            ProjectSlots { weights: WG, packed: XQ, out: GU },
+        )?;
         let b = self.bank()?;
         let gu = self.handle(GU, self.bounds[self.next] as usize * 1280 * 4, nr as usize * 1280 * 4, 4)?;
         let h = self.handle(H, 0, nr as usize * 640 * 4, 4)?;
@@ -228,8 +238,8 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             nr,
             ffi::MmqOriginalSwigluArguments::new(gu, h, nr),
         ));
-        self.finite(cmds, h, nr as usize * 640, false, "SwiGLU")?;
-        self.quantize(H, HQ, nr, 640, None)
+        self.finite(cmds, FiniteScan { source: h, amount: nr as usize * 640, q8: false, label: "SwiGLU" })?;
+        self.quantize(QuantizeSlots { input: H, packed: HQ, ids: None }, nr, 640)
     }
     pub fn finish_group(&mut self) -> Result<()> {
         if !self.completed || self.staged != (self.counts.len() - self.next).min(16) || self.staged == 0 {

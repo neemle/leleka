@@ -91,7 +91,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
     ) -> Result<Vec<QueuedCommand>> {
         let mut cmds = commands()?;
         cmds.push(self.zero_command(STATUS, 4)?);
-        n.append(&mut cmds, ih, qh, sh, l)?;
+        n.append(&mut cmds, [ih, qh, sh], l)?;
         // Preserve native status bits: never zero between native quantize and proof.
         cmds.push(QueuedCommand::Helper(
             self.kernel(1)?,
@@ -136,21 +136,21 @@ impl<'ctx> MmqWorkspace<'ctx> {
         out: usize,
         tokens: u32,
     ) -> Result<()> {
-        self.project_with_operator(weights, packed, out, tokens, false)
+        self.project_with_operator(weights, ProjectionSlots { packed, out }, tokens, false)
     }
     pub(in super::super) fn project_with_operator(
         &self,
         weights: &MmqWeights<'_>,
-        packed: usize,
-        out: usize,
+        slots: ProjectionSlots,
         tokens: u32,
         original: bool,
     ) -> Result<()> {
+        let ProjectionSlots { packed, out } = slots;
         let plan = self.project_plan(weights, packed, out, tokens)?;
         self.check_project_alias(&plan, packed, out)?;
         if let Some(integer) = &self.native_integer
             && !original
-            && self.project_integer(integer, weights, packed, out, &plan)?
+            && self.project_integer(integer, weights, ProjectionSlots { packed, out }, &plan)?
         {
             return Ok(());
         }
@@ -186,10 +186,10 @@ impl<'ctx> MmqWorkspace<'ctx> {
         &self,
         integer: &native_integer::NativeInteger<'ctx>,
         weights: &MmqWeights<'_>,
-        packed: usize,
-        out: usize,
+        slots: ProjectionSlots,
         plan: &ProjectPlan,
     ) -> Result<bool> {
+        let ProjectionSlots { packed, out } = slots;
         if matches!(weights.format, MmqFormat::Iq2SGateUp) {
             return Err(Error::UnsupportedProjection);
         }
@@ -201,7 +201,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
         }
         self.check_integer_buffers(integer)?;
         let mut queued = commands()?;
-        integer.append(&mut queued, plan.wh, plan.ph, plan.oh, plan.l)?;
+        integer.append(&mut queued, [plan.wh, plan.ph, plan.oh], plan.l)?;
         self.finish_finite(queued, out, plan.l.output / 4, false)?;
         Ok(true)
     }
@@ -222,7 +222,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
         let grid = if efficiency >= 90 || crate::arch_ptx::stream_k_off() { tiles } else { e.sms };
         let fixup = !tiles.is_multiple_of(grid);
         let temp = if fixup { Some(self.fixup_scratch(grid, plan, packed, out)?) } else { None };
-        let commands = self.project_commands(e, weights.format, plan, grid, temp)?;
+        let commands = self.project_commands(e, weights.format, plan, StreamKLaunch { grid, temp })?;
         self.finish_finite(commands, out, l.output / 4, false)
     }
     fn fixup_scratch(&self, grid: u32, plan: &ProjectPlan, packed: usize, out: usize) -> Result<ffi::BufferHandle> {
@@ -241,10 +241,10 @@ impl<'ctx> MmqWorkspace<'ctx> {
         e: &MmqExperiment<'ctx>,
         format: MmqFormat,
         plan: &ProjectPlan,
-        grid: u32,
-        temp: Option<ffi::BufferHandle>,
+        launch: StreamKLaunch,
     ) -> Result<Vec<QueuedCommand>> {
         let ProjectPlan { l, wh, ph, oh, .. } = *plan;
+        let StreamKLaunch { grid, temp } = launch;
         let mut commands = commands()?;
         if temp.is_some() {
             commands.push(self.zero_command(SCRATCH, grid as usize * l.tile.width() as usize * 128 * 4)?);
@@ -266,6 +266,12 @@ impl<'ctx> MmqWorkspace<'ctx> {
     }
 }
 
+/// The launch grid of a stream-k projection and its optional fixup scratch.
+#[derive(Clone, Copy)]
+struct StreamKLaunch {
+    grid: u32,
+    temp: Option<ffi::BufferHandle>,
+}
 /// Validated handles and layout of one projection; the weight allocation is `w_bytes` long.
 #[derive(Clone, Copy)]
 struct ProjectPlan {

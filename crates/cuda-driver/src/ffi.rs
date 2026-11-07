@@ -97,8 +97,8 @@ pub(crate) struct Q5ProjectionArguments {
 #[path = "mmq_ffi.rs"]
 mod mmq_abi;
 pub(crate) use mmq_abi::{
-    Iq3NativeIntegerArguments, MmqArguments, MmqFixupArguments, MmqOriginalGatherArguments, MmqOriginalSwigluArguments,
-    MmqQuantArguments, MmqResidentArguments,
+    Iq3NativeIntegerArguments, MmqArguments, MmqFixupArguments, MmqGatherShape, MmqGroupBuffers, MmqGroupRouting,
+    MmqGroupShape, MmqOriginalGatherArguments, MmqOriginalSwigluArguments, MmqQuantArguments, MmqResidentArguments,
 };
 
 // Closed kernel-parameter storage of the Strata-prefill GDN / native dequant modules.

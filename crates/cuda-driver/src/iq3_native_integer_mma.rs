@@ -76,9 +76,7 @@ impl<'ctx> NativeInteger<'ctx> {
     pub(super) fn append(
         &self,
         commands: &mut Vec<QueuedCommand>,
-        weights: ffi::BufferHandle,
-        packed: ffi::BufferHandle,
-        output: ffi::BufferHandle,
+        [weights, packed, output]: [ffi::BufferHandle; 3],
         l: Layout,
     ) -> Result<()> {
         self.check()?;

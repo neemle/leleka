@@ -92,3 +92,4 @@ mod impl_core;
 pub(crate) use impl_core::prefetch_point;
 #[path = "mmq_original_chunk_stream/impl_chunkstream.rs"]
 mod impl_chunkstream;
+pub(crate) use impl_chunkstream::CoreParts;

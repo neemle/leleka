@@ -8,16 +8,16 @@ fn env_number(name: &str) -> Option<usize> {
 }
 
 /// Everything `Core::new` takes besides the layer bounds, the first layer and the issue depth.
-struct CoreParts {
-    api: Api,
-    entries: Vec<Entry>,
-    targets: Vec<(BufferHandle, usize)>,
-    copied: Vec<usize>,
-    used: Vec<usize>,
-    starts: Vec<usize>,
-    copy: usize,
-    topup: usize,
-    context: usize,
+pub(crate) struct CoreParts {
+    pub(crate) api: Api,
+    pub(crate) entries: Vec<Entry>,
+    pub(crate) targets: Vec<(BufferHandle, usize)>,
+    pub(crate) copied: Vec<usize>,
+    pub(crate) used: Vec<usize>,
+    pub(crate) starts: Vec<usize>,
+    pub(crate) copy: usize,
+    pub(crate) topup: usize,
+    pub(crate) context: usize,
 }
 
 impl Stats {
@@ -66,24 +66,11 @@ impl ChunkStream {
     /// `targets` the ring slots; `copied`/`used` one raw event per slot (created by the caller on this Context);
     /// `starts` the per-slot timing events of LELEKA_PREFILL_COPY_STATS (empty without it); `context` the raw
     /// context token for the issuer thread.
-    #[allow(clippy::too_many_arguments)]
-    pub(in super::super) fn start(
-        api: Api,
-        copy: usize,
-        first: u8,
-        entries: Vec<Entry>,
-        targets: Vec<(BufferHandle, usize)>,
-        copied: Vec<usize>,
-        used: Vec<usize>,
-        starts: Vec<usize>,
-        topup: usize,
-        context: usize,
-    ) -> Result<Self> {
-        Self::check_shapes(first, (&targets, &copied, &used, &starts))?;
-        Self::check_entries(first, &entries)?;
-        let layer_start = Self::layer_starts(&entries);
-        let depth = Self::issue_depth(targets.len());
-        let parts = CoreParts { api, entries, targets, copied, used, starts, copy, topup, context };
+    pub(in super::super) fn start(first: u8, parts: CoreParts) -> Result<Self> {
+        Self::check_shapes(first, (&parts.targets, &parts.copied, &parts.used, &parts.starts))?;
+        Self::check_entries(first, &parts.entries)?;
+        let layer_start = Self::layer_starts(&parts.entries);
+        let depth = Self::issue_depth(parts.targets.len());
         let core = Arc::new(Core::new(parts, layer_start, (first, depth)));
         let thread = Self::spawn_issuer(&core, depth)?;
         Ok(Self { core, thread })

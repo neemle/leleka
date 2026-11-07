@@ -7,7 +7,7 @@ pub use device_slab::{DeviceSlice, SlabAllocator, SlabPolicy, SlabStats};
 pub use gdn_state_finite_guard::GdnStateFiniteGuard;
 pub use head_greedy::{HEAD_GREEDY_WORKSPACE_BYTES, HeadGreedySelection, HeadGreedyWorkspace};
 pub use mmq::resident::original_group::{
-    OriginalMmqCopySchedule, OriginalMmqLayer, OriginalMmqOutput, original_mmq_group_bank_bytes,
+    OriginalMmqCopySchedule, OriginalMmqLayer, OriginalMmqOutput, RingExperts, original_mmq_group_bank_bytes,
 };
 pub use mmq::resident::{FiniteMmqOutput, MmqChunkActivation, MmqGroupActivation, MmqHidden, MmqWorkspace};
 pub use mmq::{MmqExperiment, MmqFormat, MmqProfile, MmqRequest, MmqWeights};

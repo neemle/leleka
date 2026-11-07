@@ -85,5 +85,11 @@ pub(crate) use asset_fn::asset;
 use asset_fn::commands;
 #[path = "mmq_resident/impl_drop_for_mmqworkspace.rs"]
 mod impl_drop_for_mmqworkspace;
+/// The workspace slots of one projection: the packed activation and the output.
+#[derive(Clone, Copy)]
+struct ProjectionSlots {
+    packed: usize,
+    out: usize,
+}
 #[path = "mmq_resident/impl_mmqworkspace.rs"]
 mod impl_mmqworkspace;
