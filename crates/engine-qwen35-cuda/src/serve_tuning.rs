@@ -1,11 +1,13 @@
-//! Run-time tuning of the Original serve path: the settings an operator changes on a running engine, which reopens the serve
-//! stack (not the weights, the CUDA context or the KAR binding) with new values. `docs/deploy.md`, "Changing the runtime settings".
+//! Run-time tuning of the Original serve path: the settings an operator changes on a running engine, which reopens the
+//! serve stack (not the weights, the CUDA context or the KAR binding) with new values. `docs/deploy.md`, "Changing the
+//! runtime settings".
 //!
-//! The document is a JSON object whose members are all optional; an absent member keeps its current value. What can change without
-//! reloading the model: the context length, the prefill chunk, the resident K/V window, the prefix cache (host RAM budget, request-end
-//! checkpoints, block, retention), the CPU expert workers (1..=15, the native pool's limit) and the draft-probability floor. What cannot:
-//! the VRAM budget (fixed when the CUDA context is created) and the resident K/V window (`kv_resident`, configured once per process,
-//! live job 9r1); those take a restart (`leleka up`).
+//! The document is a JSON object whose members are all optional; an absent member keeps its current value. What can
+//! change without reloading the model: the context length, the prefill chunk, the resident K/V window, the prefix cache
+//! (host RAM budget, request-end checkpoints, block, retention), the CPU expert workers (1..=15, the native pool's
+//! limit) and the draft-probability floor. What cannot: the VRAM budget (fixed when the CUDA context is created) and
+//! the resident K/V window (`kv_resident`, configured once per process, live job 9r1); those take a restart (`leleka
+//! up`).
 use crate::backend::{OriginalServeOptions, PrefixCacheOptions, PrefixTail};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -24,8 +26,8 @@ pub struct Tuning {
     pub context_tokens: Option<u32>,
     /// Prompt chunk of the batched prefill; also the default prefix-cache block.
     pub prefill_capacity: Option<usize>,
-    /// QSA K/V cells kept in VRAM per layer (0 = the whole context; at least 20480 otherwise). Fixed for the life of the process:
-    /// only the value already in force is accepted; a different one needs a restart.
+    /// QSA K/V cells kept in VRAM per layer (0 = the whole context; at least 20480 otherwise). Fixed for the life of
+    /// the process: only the value already in force is accepted; a different one needs a restart.
     pub kv_resident: Option<usize>,
     /// Host-RAM budget of the prefix cache: `"auto"`, `"off"` (or `"0"`), or a size in MiB.
     pub prefix_cache_mib: Option<String>,
@@ -55,7 +57,8 @@ impl Tuning {
         Ok(tuning)
     }
 
-    /// Apply to the current options and context; returns the names of the members that changed value. Nothing is modified on error.
+    /// Apply to the current options and context; returns the names of the members that changed value. Nothing is
+    /// modified on error.
     pub fn apply(
         &self,
         options: &mut OriginalServeOptions,

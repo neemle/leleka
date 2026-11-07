@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalPromptInput, impl QwenSession, impl QwenSession, impl OriginalSessionCheckpoint.
+//! Moved out of the parent module by STRA-338: impl OriginalPromptInput, impl QwenSession, impl QwenSession, impl
+//! OriginalSessionCheckpoint.
 
 #[allow(unused_imports)]
 use super::*;

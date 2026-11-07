@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnChunkStart, impl GdnChunkRow, impl GdnChunkMicro, fn same_window_proof, impl GdnChunkSeal, impl GdnChunkStart ....
+//! Moved out of the parent module by STRA-338: impl GdnChunkStart, impl GdnChunkRow, impl GdnChunkMicro, fn
+//! same_window_proof, impl GdnChunkSeal, impl GdnChunkStart ....
 
 #[allow(unused_imports)]
 use super::*;

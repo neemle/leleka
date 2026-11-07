@@ -1,20 +1,23 @@
 //! Per-round checks over the request's whole token history, made proportional to what changed since the last round.
 //!
-//! The serve loop keeps the committed tokens of a request twice (the controller's `consumed` and the ledger's `committed`) and,
-//! every round, authenticated them against each other and range-checked all of them again: five passes over up to 262,144 `i32`
-//! per round (about 0.15 ms at 247k tokens, growing linearly with the context). Both sequences only ever GROW inside one request
-//! (a token is appended when a window commits; nothing rewrites a committed token), so a pass that succeeded over the first `n`
-//! tokens of a buffer stays true for them and only the tokens appended since need examining.
+//! The serve loop keeps the committed tokens of a request twice (the controller's `consumed` and the ledger's
+//! `committed`) and, every round, authenticated them against each other and range-checked all of them again: five
+//! passes over up to 262,144 `i32` per round (about 0.15 ms at 247k tokens, growing linearly with the context). Both
+//! sequences only ever GROW inside one request (a token is appended when a window commits; nothing rewrites a committed
+//! token), so a pass that succeeded over the first `n` tokens of a buffer stays true for them and only the tokens
+//! appended since need examining.
 //!
-//! A [`PrefixMemo`] records `(address, length)` of the buffer a check last passed over, plus three of its tokens (first, middle, last)
-//! as a cheap identity probe against a different buffer that happens to reuse the address. The next check starts at that length when
-//! it sees the same address, the same probe tokens and a buffer at least as long (a reallocated, shorter or different buffer starts
-//! over at 0), and every `FULL_EVERY`-th use examines everything again, so an in-place rewrite of an old token (nothing does this; the
-//! owners are append-only) would still be found within a bounded number of rounds. The checks are assertions: an answer that passes is the
-//! same answer as before; the only difference is that a corrupted old prefix, which cannot happen through the owners' interfaces,
-//! is reported up to `FULL_EVERY` rounds later instead of at once.
+//! A [`PrefixMemo`] records `(address, length)` of the buffer a check last passed over, plus three of its tokens
+//! (first, middle, last) as a cheap identity probe against a different buffer that happens to reuse the address. The
+//! next check starts at that length when it sees the same address, the same probe tokens and a buffer at least as long
+//! (a reallocated, shorter or different buffer starts over at 0), and every `FULL_EVERY`-th use examines everything
+//! again, so an in-place rewrite of an old token (nothing does this; the owners are append-only) would still be found
+//! within a bounded number of rounds. The checks are assertions: an answer that passes is the same answer as before;
+//! the only difference is that a corrupted old prefix, which cannot happen through the owners' interfaces, is reported
+//! up to `FULL_EVERY` rounds later instead of at once.
 
-/// How many consecutive partial checks may pass before the whole history is examined again (about 1/32 of the former cost).
+/// How many consecutive partial checks may pass before the whole history is examined again (about 1/32 of the former
+/// cost).
 pub(crate) const FULL_EVERY: u32 = 32;
 /// The `key` of an equality memo (a range memo is keyed by its vocabulary, which is positive).
 const EQUAL_KEY: i32 = -1;
@@ -25,7 +28,8 @@ pub(crate) struct PrefixMemo {
     len: usize,
     partial: u32,
     probe: [i32; 3],
-    /// What the remembered pass checked (the vocabulary of a range check): a pass for another criterion does not carry over.
+    /// What the remembered pass checked (the vocabulary of a range check): a pass for another criterion does not carry
+    /// over.
     key: i32,
 }
 
@@ -40,7 +44,8 @@ impl PrefixMemo {
     pub(crate) const fn new() -> Self {
         Self { address: 0, len: 0, partial: 0, probe: [0; 3], key: 0 }
     }
-    /// The index the next check of `tokens` would start at: everything before it passed on an earlier use of the same buffer.
+    /// The index the next check of `tokens` would start at: everything before it passed on an earlier use of the same
+    /// buffer.
     #[cfg(test)]
     pub(crate) fn start(&self, tokens: &[i32]) -> usize {
         self.start_for(tokens, self.key)
@@ -80,8 +85,8 @@ impl PrefixMemo {
         self.passed_for(tokens, start, vocabulary);
         true
     }
-    /// `a == b`, examining only what the memo has not seen. The memo follows `a` (the longer-lived buffer is the caller's choice);
-    /// `b` is the other owner's buffer, only appended to as well.
+    /// `a == b`, examining only what the memo has not seen. The memo follows `a` (the longer-lived buffer is the
+    /// caller's choice); `b` is the other owner's buffer, only appended to as well.
     pub(crate) fn equal(&mut self, a: &[i32], b: &[i32]) -> bool {
         if a.len() != b.len() {
             return false;
@@ -170,39 +175,50 @@ mod tests {
         assert!(round > 1, "a partial pass does not re-read the old prefix");
     }
 
+    fn xorshift(x: &mut u64) -> u64 {
+        *x ^= *x << 13;
+        *x ^= *x >> 7;
+        *x ^= *x << 17;
+        *x
+    }
+
+    /// Appends the same 1 to 7 random tokens to both buffers.
+    fn grow_both(a: &mut Vec<i32>, b: &mut Vec<i32>, state: &mut u64) {
+        let grow = 1 + (xorshift(state) % 7) as usize;
+        for _ in 0..grow {
+            let t = (xorshift(state) % 1000) as i32;
+            a.push(t);
+            b.push(t);
+        }
+    }
+
+    fn assert_equality_follows_the_slices(m: &mut PrefixMemo, a: &[i32], b: &mut Vec<i32>, at: (i32, i32)) {
+        let (case, round) = at;
+        // a different token appended to one side only is a mismatch of the examined tail
+        if round % 17 == 5 {
+            let n = a.len();
+            b[n - 1] ^= 1;
+            assert!(!m.equal(a, b), "case {case} round {round}: the new tail differs");
+            b[n - 1] ^= 1;
+        }
+        assert!(m.equal(a, b), "case {case} round {round}: equal buffers");
+        assert_eq!(m.equal(a, b), a == b.as_slice());
+        // lengths differ: never equal, whatever was remembered
+        b.push(1);
+        assert!(!m.equal(a, b));
+        b.pop();
+    }
+
     #[test]
     fn equality_examines_the_tail_and_agrees_with_the_slice_comparison_on_random_growth() {
-        let mut x = 0x2545F4914F6CDD1Du64;
-        let mut next = move || {
-            x ^= x << 13;
-            x ^= x >> 7;
-            x ^= x << 17;
-            x
-        };
+        let mut state = 0x2545F4914F6CDD1Du64;
         for case in 0..50 {
             let mut a: Vec<i32> = Vec::with_capacity(5000);
             let mut b: Vec<i32> = Vec::with_capacity(5000);
             let mut m = PrefixMemo::new();
             for round in 0..200 {
-                let grow = 1 + (next() % 7) as usize;
-                for _ in 0..grow {
-                    let t = (next() % 1000) as i32;
-                    a.push(t);
-                    b.push(t);
-                }
-                // a different token appended to one side only is a mismatch of the examined tail
-                if round % 17 == 5 {
-                    let n = a.len();
-                    b[n - 1] ^= 1;
-                    assert!(!m.equal(&a, &b), "case {case} round {round}: the new tail differs");
-                    b[n - 1] ^= 1;
-                }
-                assert!(m.equal(&a, &b), "case {case} round {round}: equal buffers");
-                assert_eq!(m.equal(&a, &b), a == b);
-                // lengths differ: never equal, whatever was remembered
-                b.push(1);
-                assert!(!m.equal(&a, &b));
-                b.pop();
+                grow_both(&mut a, &mut b, &mut state);
+                assert_equality_follows_the_slices(&mut m, &a, &mut b, (case, round));
             }
         }
     }

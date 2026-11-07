@@ -4,7 +4,8 @@
 use super::*;
 
 impl OriginalDraftCheckpoint {
-    /// Host bytes of the ring image (prefix-cache accounting; pages shared with neighbouring points are counted in full).
+    /// Host bytes of the ring image (prefix-cache accounting; pages shared with neighbouring points are counted in
+    /// full).
     pub(in crate::qwen_forward) fn host_bytes(&self) -> usize {
         self.snapshot.encoded_bytes()
     }

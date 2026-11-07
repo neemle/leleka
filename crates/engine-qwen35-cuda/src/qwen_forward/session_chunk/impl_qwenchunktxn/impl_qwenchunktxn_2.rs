@@ -59,7 +59,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let (rows, witnesses) = prompt_rows(session, tokens, context_bound)?;
         Ok(Self::fresh(session, PromptInit { origin, rows, witnesses }, (known_next, end, windowed)))
     }
-    fn fresh(
+    pub(in crate::qwen_forward::session::chunk) fn fresh(
         session: &'session mut QwenSession<'driver>,
         init: PromptInit,
         (known_next, end, windowed): (Option<TokenId>, u64, bool),
@@ -160,12 +160,6 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
 }
 
-/// The rows, witnesses and step origin a fresh chunk transaction starts from.
-struct PromptInit {
-    origin: TargetStepOrigin,
-    rows: Vec<Row>,
-    witnesses: Vec<ChunkRowResidual>,
-}
 /// The step origin of a prompt of `count` tokens, which must fit the bound session (64 rows, 256 windowed).
 fn prompt_origin(
     session: &QwenSession<'_>,

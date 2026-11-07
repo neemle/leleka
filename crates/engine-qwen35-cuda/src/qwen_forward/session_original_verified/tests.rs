@@ -66,29 +66,36 @@ fn base_at_position_zero_is_the_zero_priors_and_publication_advances_exactly_the
     assert_eq!((origin.next_position(), session.predecessors), (4, [13, 14]));
 }
 
-#[test]
-fn a_refused_publication_leaves_the_session_untouched() {
-    let mut session = session(&[0, 1], true);
+fn assert_wrong_counts_refused(session: &mut QwenSession<'static>) {
     // wrong row count for the priors: the priors end at 2, the accepted prefix at 3
-    let lineage = state_after(&session, 2);
+    let lineage = state_after(session, 2);
     assert_eq!(session.publish_original_verified(&[1, 2, 3], 1000, lineage).err(), Some(Error::IdentityMismatch));
     // beyond the context bound
-    let lineage = state_after(&session, 2);
+    let lineage = state_after(session, 2);
     assert_eq!(session.publish_original_verified(&[1, 2], 1, lineage).err(), Some(Error::InvalidPosition));
+}
+
+fn assert_missing_priors_refused(session: &mut QwenSession<'static>) {
     // a missing GDN prior
-    let mut lineage = state_after(&session, 1);
+    let mut lineage = state_after(session, 1);
     lineage.gdn[1] = None;
     assert_eq!(session.publish_original_verified(&[1], 1000, lineage).err(), Some(Error::IdentityMismatch));
     // a missing PLE prior while PLE is required, and a spurious one while it is not
-    let mut lineage = state_after(&session, 1);
+    let mut lineage = state_after(session, 1);
     lineage.ple = None;
     assert_eq!(session.publish_original_verified(&[1], 1000, lineage).err(), Some(Error::IdentityMismatch));
-    let mut plain = self::session(&[0], false);
+}
+
+fn assert_spurious_ple_refused() {
+    let mut plain = session(&[0], false);
     let mut lineage = state_after(&plain, 1);
     lineage.ple = Some(PlePrior::zero(plain.binding.clone(), &plain.ple_owner).unwrap());
     assert_eq!(plain.publish_original_verified(&[1], 1000, lineage).err(), Some(Error::IdentityMismatch));
+}
+
+fn assert_bad_token_and_window_shapes_refused(session: &mut QwenSession<'static>) {
     // out-of-range token / window shape
-    let lineage = state_after(&session, 1);
+    let lineage = state_after(session, 1);
     assert_eq!(session.publish_original_verified(&[248_320], 1000, lineage).err(), Some(Error::InvalidToken));
     assert_eq!(
         session.publish_original_verified(&[], 1000, OriginalVerifiedLineage::empty()).err(),
@@ -98,6 +105,15 @@ fn a_refused_publication_leaves_the_session_untouched() {
         session.publish_original_verified(&[1; 9], 1000, OriginalVerifiedLineage::empty()).err(),
         Some(Error::IdentityMismatch)
     );
+}
+
+#[test]
+fn a_refused_publication_leaves_the_session_untouched() {
+    let mut session = session(&[0, 1], true);
+    assert_wrong_counts_refused(&mut session);
+    assert_missing_priors_refused(&mut session);
+    assert_spurious_ple_refused();
+    assert_bad_token_and_window_shapes_refused(&mut session);
     assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
     assert!(session.ple_state.is_none() && session.gdn_states.iter().all(Option::is_none));
 }
@@ -121,6 +137,19 @@ fn priors_of_another_owner_or_layer_are_refused() {
     assert_eq!(other.next_position, 1);
 }
 
+fn assert_end_of_phase_publication_closes_the_lag(session: &mut QwenSession<'static>) {
+    // priors at the wrong position are refused; the exact position closes the lag
+    let wrong = state_after(session, 5);
+    assert_eq!(session.publish_original_resident_state(wrong.gdn, wrong.ple).err(), Some(Error::IdentityMismatch));
+    assert_eq!(session.original_state_lag(), Some(0));
+    let right = state_after(session, 6);
+    session.publish_original_resident_state(right.gdn, right.ple).unwrap();
+    assert_eq!(session.original_state_lag(), None);
+    let base = session.original_verified_base().unwrap();
+    assert_eq!((base.position, base.state_position), (6, 6));
+    assert_eq!(base.gdn[0].as_ref().unwrap().next_position(), 6);
+}
+
 #[test]
 fn rounds_advance_the_lineage_while_the_recurrent_state_lags_and_the_end_of_phase_publication_closes_it() {
     let mut session = session(&[0, 1], true);
@@ -135,16 +164,7 @@ fn rounds_advance_the_lineage_while_the_recurrent_state_lags_and_the_end_of_phas
     // the host priors still stand at 0 and the base says so
     let base = session.original_verified_base().unwrap();
     assert_eq!((base.position, base.state_position), (6, 0));
-    // priors at the wrong position are refused; the exact position closes the lag
-    let wrong = state_after(&session, 5);
-    assert_eq!(session.publish_original_resident_state(wrong.gdn, wrong.ple).err(), Some(Error::IdentityMismatch));
-    assert_eq!(session.original_state_lag(), Some(0));
-    let right = state_after(&session, 6);
-    session.publish_original_resident_state(right.gdn, right.ple).unwrap();
-    assert_eq!(session.original_state_lag(), None);
-    let base = session.original_verified_base().unwrap();
-    assert_eq!((base.position, base.state_position), (6, 6));
-    assert_eq!(base.gdn[0].as_ref().unwrap().next_position(), 6);
+    assert_end_of_phase_publication_closes_the_lag(&mut session);
     // nothing to close any more
     let again = state_after(&session, 1);
     assert_eq!(session.publish_original_resident_state(again.gdn, again.ple).err(), Some(Error::IdentityMismatch));

@@ -20,11 +20,13 @@ fn an_empty_or_unknown_document_is_refused() {
     assert!(Tuning::parse("not json").is_err());
 }
 
-#[test]
-fn values_apply_and_the_changed_members_are_named() {
-    let (mut options, mut context) = base();
-    let tuning = Tuning::parse(r#"{"context_tokens":65536,"prefix_cache_tail":"reply","prefix_cache_mib":"20480","prefill_capacity":8192,"prefix_cache_block":8192,"prefix_retention_min":30,"cpu_workers":8,"spec_min_p":0.5}"#).unwrap();
-    let changed = tuning.apply(&mut options, &mut context).unwrap();
+const FULL_DOCUMENT: &str = concat!(
+    r#"{"context_tokens":65536,"prefix_cache_tail":"reply","prefix_cache_mib":"20480","#,
+    r#""prefill_capacity":8192,"prefix_cache_block":8192,"prefix_retention_min":30,"#,
+    r#""cpu_workers":8,"spec_min_p":0.5}"#
+);
+
+fn assert_full_document_applied(options: &OriginalServeOptions, context: u32) {
     assert_eq!(context, 65_536);
     assert_eq!(options.prefill_capacity, Some(8192));
     assert_eq!(options.cpu_workers, Some(8));
@@ -34,6 +36,9 @@ fn values_apply_and_the_changed_members_are_named() {
         (prefix.tail, prefix.budget_bytes, prefix.block_tokens, prefix.retention_s),
         (PrefixTail::Reply, Some(20_480 << 20), 8192, Some(1800))
     );
+}
+
+fn assert_every_member_named(changed: &[&str]) {
     for name in [
         "context_tokens",
         "prefill_capacity",
@@ -46,6 +51,15 @@ fn values_apply_and_the_changed_members_are_named() {
     ] {
         assert!(changed.contains(&name), "{name} in {changed:?}");
     }
+}
+
+#[test]
+fn values_apply_and_the_changed_members_are_named() {
+    let (mut options, mut context) = base();
+    let tuning = Tuning::parse(FULL_DOCUMENT).unwrap();
+    let changed = tuning.apply(&mut options, &mut context).unwrap();
+    assert_full_document_applied(&options, context);
+    assert_every_member_named(&changed);
     // the same document again changes nothing
     assert!(tuning.apply(&mut options, &mut context).unwrap().is_empty());
 }

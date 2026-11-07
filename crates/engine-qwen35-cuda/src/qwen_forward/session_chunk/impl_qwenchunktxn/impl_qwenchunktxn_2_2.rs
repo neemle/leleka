@@ -59,19 +59,26 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// The window is exactly the minted capability, the range is fully computed and no phase is in flight.
     fn check_micro_close(&self, window: &ChunkMicroWindow, first: usize, end: usize) -> Result<()> {
         let active = self.active_micro.as_ref().ok_or(Error::IdentityMismatch)?;
-        if !Rc::ptr_eq(&self.chunk, &window.chunk)
-            || !Rc::ptr_eq(&active.proof, &window.proof)
-            || window.first != first
-            || window.end != end
-            || window.layer != active.layer
-            || self.next_row != end
-            || self.attention_next != end
-            || self.phase_in_flight()
-            || self.rows[first..end].iter().any(|r| r.completed != self.next_layer + 1)
-        {
+        if !self.is_minted_window(active, window, (first, end)) || !self.window_fully_computed(first, end) {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
+    }
+    /// The window is the capability minted for the active micro window over exactly this range.
+    fn is_minted_window(&self, active: &ActiveMicroWindow, window: &ChunkMicroWindow, span: (usize, usize)) -> bool {
+        let (first, end) = span;
+        Rc::ptr_eq(&self.chunk, &window.chunk)
+            && Rc::ptr_eq(&active.proof, &window.proof)
+            && window.first == first
+            && window.end == end
+            && window.layer == active.layer
+    }
+    /// Every row of the range is computed through the current layer and no phase is in flight.
+    fn window_fully_computed(&self, first: usize, end: usize) -> bool {
+        self.next_row == end
+            && self.attention_next == end
+            && !self.phase_in_flight()
+            && self.rows[first..end].iter().all(|r| r.completed == self.next_layer + 1)
     }
     /// The infallible cursor transition after a window closed; the last window moves to the next layer.
     fn advance_micro(&mut self, end: usize) {
