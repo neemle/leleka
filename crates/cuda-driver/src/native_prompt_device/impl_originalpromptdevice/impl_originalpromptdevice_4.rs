@@ -11,7 +11,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         weights: [&DeviceBuffer<'_>; 4],
         epsilon: f32,
     ) -> Result<OriginalDeviceGrRead<'arena, 'loan, 'ctx>> {
-        self.read_gr_impl(residual, workspace, weights, epsilon, false)
+        self.read_gr_impl(residual, workspace, weights, GrNormRequest { epsilon, is_normed: false })
     }
     pub fn read_gr_normed<'weight, 'arena, 'loan>(
         &mut self,
@@ -23,6 +23,6 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         if !std::ptr::eq(normed.gamma, weights[0]) || normed.epsilon.to_bits() != epsilon.to_bits() {
             return Err(Error::InvalidQwenShape);
         }
-        self.read_gr_impl(normed.residual, workspace, weights, epsilon, true)
+        self.read_gr_impl(normed.residual, workspace, weights, GrNormRequest { epsilon, is_normed: true })
     }
 }

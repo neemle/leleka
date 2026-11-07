@@ -75,12 +75,12 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         workspace: &NativeBatchWorkspace<'ctx>,
         weights: &PleClosedWeights<'_, '_>,
     ) -> Result<PleWeights> {
-        let key = self.weight(lease, workspace, weights.key, 52428800, 2)?;
-        let value = self.weight(lease, workspace, weights.value, 13107200, 2)?;
+        let key = self.weight(lease, workspace, weights.key, WeightExtent::new(52428800, 2))?;
+        let value = self.weight(lease, workspace, weights.value, WeightExtent::new(13107200, 2))?;
         let mut aux = [key; 4];
         for (i, w) in weights.aux.iter().enumerate() {
             let (bytes, alignment) = if i == 3 { (81920, 2) } else { (40960, 4) };
-            aux[i] = self.weight(lease, workspace, w, bytes, alignment)?;
+            aux[i] = self.weight(lease, workspace, w, WeightExtent::new(bytes, alignment))?;
         }
         Ok(PleWeights { key, value, aux })
     }
@@ -152,7 +152,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         v: Vec<C>,
         t: usize,
     ) -> Result<()> {
-        self.run(lease, workspace, v, t, 10, &PLE_ORDER, &PLE_NAMES)
+        self.run(lease, workspace, v, PhaseGuards { rows: t, stride: 10, order: &PLE_ORDER, labels: &PLE_NAMES })
     }
 }
 
@@ -169,16 +169,16 @@ pub(super) fn ple_commands(c: &PleChunk, pw: &PleWeights, hist: BufferHandle, t:
 fn push_ple_projections(v: &mut Vec<C>, c: &PleChunk, pw: &PleWeights, hist: BufferHandle, t: usize) {
     let [kh, _, _, val, _, packed] = c.roles;
     // Candidate history is source bytes, never a caller finite witness.
-    scan_ple(v, hist, c.flags, 92160, 1, 8);
+    scan_ple(v, hist, c.flags, ScanExtent::new(92160, 1), 8);
     let pack =
         vec![A::Address(c.eh), A::Address(packed), c.low.map_or(A::NullAddress, A::Address), A::I64((t * 2560) as i64)];
-    kernel(v, 0, 0, (t * 2560).div_ceil(256), 256, pack);
+    kernel(v, 0, 0, LaunchGeometry::new((t * 2560).div_ceil(256), 256), pack);
     for (out, n, w, role) in [(kh, 10240, pw.key, 0), (val, 2560, pw.value, 1)] {
         v.push(C::Gemm { input: packed, weight: w, output: out, t: t as i32, n, k: 2560, alpha: 1., beta: 0. });
         if let Some(l) = c.low {
             v.push(C::Gemm { input: l, weight: w, output: out, t: t as i32, n, k: 2560, alpha: 1., beta: 1. })
         }
-        scan_ple(v, out, c.flags, n as usize, t, role);
+        scan_ple(v, out, c.flags, ScanExtent::new(n as usize, t), role);
     }
 }
 
@@ -186,23 +186,23 @@ fn push_ple_projections(v: &mut Vec<C>, c: &PleChunk, pw: &PleWeights, hist: Buf
 fn push_ple_norms(v: &mut Vec<C>, c: &PleChunk, pw: &PleWeights, t: usize) {
     let [kh, qn, _, _, gate, _] = c.roles;
     let (aux, flags, rh) = (&pw.aux, c.flags, c.rh);
-    kernel(v, 1, 0, t * 4, 1024, vec![A::Address(kh), A::Address(aux[0]), A::Address(kh)]);
-    scan_ple(v, kh, flags, 10240, t, 2);
-    kernel(v, 1, 0, t * 4, 1024, vec![A::Address(rh), A::Address(aux[1]), A::Address(qn)]);
-    scan_ple(v, qn, flags, 10240, t, 3);
+    kernel(v, 1, 0, LaunchGeometry::new(t * 4, 1024), vec![A::Address(kh), A::Address(aux[0]), A::Address(kh)]);
+    scan_ple(v, kh, flags, ScanExtent::new(10240, t), 2);
+    kernel(v, 1, 0, LaunchGeometry::new(t * 4, 1024), vec![A::Address(rh), A::Address(aux[1]), A::Address(qn)]);
+    scan_ple(v, qn, flags, ScanExtent::new(10240, t), 3);
     let gate_args = vec![A::Address(kh), A::Address(qn), A::Address(gate), A::F32(1. / 2560.0f32.sqrt())];
-    kernel(v, 1, 1, t * 4, 512, gate_args);
-    scan_ple(v, gate, flags, 4, t, 4);
+    kernel(v, 1, 1, LaunchGeometry::new(t * 4, 512), gate_args);
+    scan_ple(v, gate, flags, ScanExtent::new(4, t), 4);
 }
 
 fn push_ple_tail(v: &mut Vec<C>, c: &PleChunk, pw: &PleWeights, hist: BufferHandle, t: usize) {
     let [_, qn, gated, val, gate, _] = c.roles;
     let (aux, flags, rh) = (&pw.aux, c.flags, c.rh);
     let gated_args = vec![A::Address(val), A::Address(gate), A::Address(gated), A::I32(t as i32)];
-    kernel(v, 1, 2, t * 40, 256, gated_args);
-    scan_ple(v, gated, flags, 10240, t, 5);
-    kernel(v, 1, 0, t * 4, 1024, vec![A::Address(gated), A::Address(aux[2]), A::Address(qn)]);
-    scan_ple(v, qn, flags, 10240, t, 6);
+    kernel(v, 1, 2, LaunchGeometry::new(t * 40, 256), gated_args);
+    scan_ple(v, gated, flags, ScanExtent::new(10240, t), 5);
+    kernel(v, 1, 0, LaunchGeometry::new(t * 4, 1024), vec![A::Address(gated), A::Address(aux[2]), A::Address(qn)]);
+    scan_ple(v, qn, flags, ScanExtent::new(10240, t), 6);
     let conv = vec![
         A::Address(hist),
         A::Address(qn),
@@ -212,8 +212,8 @@ fn push_ple_tail(v: &mut Vec<C>, c: &PleChunk, pw: &PleWeights, hist: BufferHand
         A::Address(flags),
         A::I32(t as i32),
     ];
-    kernel(v, 1, 3, t * 40, 256, conv);
-    kernel(v, 1, 4, 40, 256, vec![A::Address(hist), A::Address(qn), A::I32(t as i32)]);
-    scan_ple(v, hist, flags, 92160, 1, 8);
-    scan_ple(v, rh, flags, 10240, t, 9);
+    kernel(v, 1, 3, LaunchGeometry::new(t * 40, 256), conv);
+    kernel(v, 1, 4, LaunchGeometry::new(40, 256), vec![A::Address(hist), A::Address(qn), A::I32(t as i32)]);
+    scan_ple(v, hist, flags, ScanExtent::new(92160, 1), 8);
+    scan_ple(v, rh, flags, ScanExtent::new(10240, t), 9);
 }

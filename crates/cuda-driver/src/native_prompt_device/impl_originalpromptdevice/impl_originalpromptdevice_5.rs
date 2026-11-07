@@ -10,9 +10,9 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         mut residual: OriginalDeviceResidual<'arena, 'loan, 'ctx>,
         workspace: &mut NativeBatchWorkspace<'ctx>,
         weights: [&DeviceBuffer<'_>; 4],
-        epsilon: f32,
-        normed: bool,
+        norm: GrNormRequest,
     ) -> Result<OriginalDeviceGrRead<'arena, 'loan, 'ctx>> {
+        let GrNormRequest { epsilon, is_normed: normed } = norm;
         self.profile_tag = if normed { "readn" } else { "read" };
         let lease = &mut residual.lease;
         self.validate(lease, workspace)?;
@@ -22,7 +22,12 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         let t = lease.rows();
         let plan = self.gr_read_plan(lease, workspace, weights)?;
         let v = plan.commands(epsilon, normed)?;
-        self.run(lease, workspace, v, t, 8, &GR_READ_ORDER, &GR_READ_NAMES)?;
+        self.run(
+            lease,
+            workspace,
+            v,
+            PhaseGuards { rows: t, stride: 8, order: &GR_READ_ORDER, labels: &GR_READ_NAMES },
+        )?;
         Ok(OriginalDeviceGrRead { lease: residual.lease })
     }
     /// The spans and weights of a GR read of the lease's rows.
@@ -35,7 +40,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         let h = self.gr_read_spans(lease)?;
         let mut w = [h[0]; 4];
         for (i, n) in [40960, 6553600, 6553600, 81920].into_iter().enumerate() {
-            w[i] = self.weight(lease, workspace, weights[i], n, if i == 0 { 4 } else { 2 })?;
+            w[i] = self.weight(lease, workspace, weights[i], WeightExtent::new(n, if i == 0 { 4 } else { 2 }))?;
         }
         let low_half = self.profile == GrNativeProfile::HighAndLow;
         Ok(GrReadPlan::new(h, w, self.status()?, lease.rows(), low_half))

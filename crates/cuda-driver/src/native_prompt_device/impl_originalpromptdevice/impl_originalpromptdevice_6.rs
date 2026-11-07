@@ -35,7 +35,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         if !epsilon.is_finite() || epsilon < 0. {
             return Err(Error::InvalidQwenShape);
         }
-        let w = self.weight(lease, workspace, gamma, 40960, 4)?;
+        let w = self.weight(lease, workspace, gamma, WeightExtent::new(40960, 4))?;
         let t = lease.rows();
         let sp = self.inject_spans(lease)?;
         let fs = self.fused_spans(lease, w)?;

@@ -70,11 +70,9 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         lease: &mut OriginalPromptRows<'_, '_, '_>,
         workspace: &mut NativeBatchWorkspace<'ctx>,
         commands: Vec<C>,
-        t: usize,
-        stride: usize,
-        order: &[usize],
-        labels: &[&'static str],
+        guards: PhaseGuards<'_>,
     ) -> Result<()> {
+        let PhaseGuards { rows: t, stride, order, labels } = guards;
         let status = self.status()?;
         let mut buffers = RunBuffers::new(commands, t * stride * 4)?;
         let blas = workspace.blas()?;

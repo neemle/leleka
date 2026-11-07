@@ -55,8 +55,8 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
     ) -> Result<()> {
         let mut check = Vec::new();
         check.try_reserve_exact(1).map_err(|_| Error::HostAllocation)?;
-        scan_gr(&mut check, b, flags, 2560, t, 7);
-        self.run(lease, workspace, check, t, 8, &[7], &BLOCK_NAMES)
+        scan_gr(&mut check, b, flags, ScanExtent::new(2560, t), 7);
+        self.run(lease, workspace, check, PhaseGuards { rows: t, stride: 8, order: &[7], labels: &BLOCK_NAMES })
     }
 
     pub(super) fn run_inject(
@@ -66,7 +66,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         v: Vec<C>,
         t: usize,
     ) -> Result<()> {
-        self.run(lease, workspace, v, t, 8, &[7], &INJECT_NAMES)
+        self.run(lease, workspace, v, PhaseGuards { rows: t, stride: 8, order: &[7], labels: &INJECT_NAMES })
     }
 
     pub(super) fn run_inject_fused(
@@ -76,7 +76,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         v: Vec<C>,
         t: usize,
     ) -> Result<()> {
-        self.run(lease, workspace, v, t, 8, &[7, 0], &FUSED_NAMES)
+        self.run(lease, workspace, v, PhaseGuards { rows: t, stride: 8, order: &[7, 0], labels: &FUSED_NAMES })
     }
 }
 
@@ -87,11 +87,11 @@ pub(super) fn inject_commands(sp: &InjectSpans, t: usize) -> Result<Vec<C>> {
     v.try_reserve_exact(2).map_err(|_| Error::HostAllocation)?;
     if fused_scans() {
         let args = vec![A::Address(r), A::Address(b), A::Address(inj), A::I64(4), A::I64(t as i64), A::Address(flags)];
-        kernel(&mut v, 3, 6, (t * 10240).div_ceil(256), 256, args);
+        kernel(&mut v, 3, 6, LaunchGeometry::new((t * 10240).div_ceil(256), 256), args);
     } else {
         let args = vec![A::Address(r), A::Address(b), A::Address(inj), A::I64(4), A::I64(t as i64)];
-        kernel(&mut v, 2, 3, (t * 10240).div_ceil(256), 256, args);
-        scan_gr(&mut v, r, flags, 10240, t, 7);
+        kernel(&mut v, 2, 3, LaunchGeometry::new((t * 10240).div_ceil(256), 256), args);
+        scan_gr(&mut v, r, flags, ScanExtent::new(10240, t), 7);
     }
     Ok(v)
 }
@@ -116,12 +116,12 @@ pub(super) fn inject_fused_commands(sp: &InjectSpans, fs: &FusedSpans, epsilon: 
     if fused_scans() {
         // write + the guards of R after the write (7) and of the next half's norm (0)
         args.push(A::Address(flags));
-        kernel(&mut v, 3, 5, t * 4, 256, args);
+        kernel(&mut v, 3, 5, LaunchGeometry::new(t * 4, 256), args);
     } else {
-        kernel(&mut v, 2, 8, t * 4, 256, args);
-        scan_gr(&mut v, r, flags, 10240, t, 7);
+        kernel(&mut v, 2, 8, LaunchGeometry::new(t * 4, 256), args);
+        scan_gr(&mut v, r, flags, ScanExtent::new(10240, t), 7);
         let norm = vec![A::Address(r), A::Address(fs.rs), A::Address(fs.w), A::Address(flags), A::I64(t as i64)];
-        kernel(&mut v, 2, 5, (t * 10240).div_ceil(256), 256, norm);
+        kernel(&mut v, 2, 5, LaunchGeometry::new((t * 10240).div_ceil(256), 256), norm);
     }
     Ok(v)
 }
