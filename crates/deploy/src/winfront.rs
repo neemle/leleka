@@ -4,7 +4,7 @@
 //! The Linux `leleka` inside the distribution does the deployment work, exactly as it does on a Linux host; this file
 //! only starts it through `wsl.exe`, translates paths, and reads state and talks to the engine from the Windows side.
 use crate::{
-    app::{print_status, send_reconfigure},
+    app::{StatusReport, print_status, send_reconfigure},
     cli::split_reconfigure,
     facts::{ProbeRequest, probe},
     steps::{fetch_status_with_key, probe_ready_with_key},

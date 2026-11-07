@@ -11,6 +11,30 @@ pub fn own_group(command: &mut Command) {
     #[cfg(not(windows))]
     let _ = command;
 }
+
+/// The environment of a child that adds nothing to the supervisor's.
+static NO_ENV: BTreeMap<String, String> = BTreeMap::new();
+
+/// What a child process runs: its program and arguments, the environment it adds, and what it reads as standard input.
+pub(super) struct ChildSpec<'a> {
+    pub(super) program: &'a Path,
+    pub(super) args: &'a [String],
+    pub(super) extra: &'a BTreeMap<String, String>,
+    pub(super) stdin: Option<File>,
+}
+
+impl<'a> ChildSpec<'a> {
+    /// A child with the supervisor's environment and no standard input.
+    pub(super) fn plain(program: &'a Path, args: &'a [String]) -> Self {
+        Self {
+            program,
+            args,
+            extra: &NO_ENV,
+            stdin: None,
+        }
+    }
+}
+
 impl ServiceSupervisor {
     pub(super) fn stopping(&self) -> bool {
         *self.shutdown.borrow()
@@ -68,14 +92,13 @@ impl ServiceSupervisor {
         }
     }
 
-    pub(super) fn spawn(
-        &self,
-        name: &str,
-        program: &Path,
-        args: &[String],
-        extra: &BTreeMap<String, String>,
-        stdin: Option<File>,
-    ) -> Result<Child, Flow> {
+    pub(super) fn spawn(&self, name: &str, spec: ChildSpec<'_>) -> Result<Child, Flow> {
+        let ChildSpec {
+            program,
+            args,
+            extra,
+            stdin,
+        } = spec;
         let (out, err) = match self.open_child_log(name) {
             Ok(pair) => pair,
             Err(message) => return fail(1, message),

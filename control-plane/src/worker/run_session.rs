@@ -33,7 +33,7 @@ struct Session<'a> {
 
 /// What a supervised session listens on besides its engine: the shutdown signal, the request queue, the control
 /// messages, the command parked for the next session and the `Load` requests that wait for READY.
-pub(super) struct SessionInputs<'a> {
+pub(super) struct SessionChannels<'a> {
     pub(super) shutdown: &'a mut watch::Receiver<bool>,
     pub(super) requests: &'a mut mpsc::Receiver<GenerationCommand>,
     pub(super) control: &'a mut mpsc::Receiver<Control>,
@@ -44,7 +44,7 @@ pub(super) struct SessionInputs<'a> {
 pub(super) async fn run_session(
     config: &WorkerConfig,
     status: &RwLock<WorkerStatus>,
-    inputs: SessionInputs<'_>,
+    inputs: SessionChannels<'_>,
 ) -> SessionExit {
     let mut session = match Session::open(config, status, inputs).await {
         Ok(session) => session,
@@ -61,7 +61,7 @@ impl<'a> Session<'a> {
     async fn open(
         config: &'a WorkerConfig,
         status: &'a RwLock<WorkerStatus>,
-        inputs: SessionInputs<'a>,
+        inputs: SessionChannels<'a>,
     ) -> Result<Self, SessionExit> {
         let mut child = spawn_engine(config, status, inputs.shutdown).await?;
         // Keep stdin outside Child: Child::wait closes any stdin it still owns.

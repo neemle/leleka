@@ -20,16 +20,17 @@ pub(super) async fn status(args: &[String]) -> i32 {
         ));
     }
     let expert_tier = expert_tier_of(&session, &state_dir);
-    print_status(
-        json,
+    let run_dir = linux_to_unc(&session.bridge.distro, &format!("{state_dir}/run"));
+    let report = StatusReport {
         ready,
-        None,
+        unit: None,
         supervisor,
-        gateway.as_ref(),
-        expert_tier.as_ref(),
-        &linux_to_unc(&session.bridge.distro, &format!("{state_dir}/run")),
-        None,
-    )
+        gateway: gateway.as_ref(),
+        expert_tier: expert_tier.as_ref(),
+        run_dir: &run_dir,
+        requests: None,
+    };
+    print_status(json, report)
 }
 
 /// Is the API ready, and what does the gateway say (only asked when it is)?

@@ -41,9 +41,7 @@ fn initial_trace(request: &CreateRequest, id: &str, created_at: u64) -> Response
         request,
         &[OutputItem::Text { deltas: vec![] }],
         zero_usage(),
-        id,
-        created_at,
-        created_at,
+        ResponseIdentity::new(id, created_at, created_at),
     )
     .expect("validated text request has a valid initial trace")
 }
@@ -194,9 +192,7 @@ impl TextRun {
                 deltas: vec![std::mem::take(&mut self.output)],
             }],
             done_usage(done),
-            &self.id,
-            self.created_at,
-            completed_at,
+            ResponseIdentity::new(&self.id, self.created_at, completed_at),
             done.finish == Finish::Length,
         )
     }

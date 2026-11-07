@@ -1,7 +1,7 @@
 //! Sampling and reasoning controls: engine default, forwarding of every Original generation field, range refusal.
 
 use super::super::*;
-use super::fixtures::{make_request, test_tokenizer, usage};
+use super::fixtures::{make_request, test_identity, test_tokenizer, usage};
 use super::live::{done, ready_state};
 use crate::wire::Done;
 use axum::body::to_bytes;
@@ -21,9 +21,7 @@ fn response_reports_the_engines_greedy_default_sampling() {
                 deltas: vec!["OK".into()],
             }],
             usage(),
-            "resp_sampling",
-            1,
-            2,
+            test_identity("resp_sampling"),
         )
         .unwrap();
         assert_eq!(trace.response["temperature"], temperature);

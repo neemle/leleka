@@ -13,14 +13,14 @@ pub(super) struct Encoder<'a> {
 }
 
 /// One candidate tensor being encoded: its policy record, its source, and the checked element count and digest.
-struct Job<'a> {
+struct CandidateEncoding<'a> {
     candidate: &'a Candidate,
     selected: &'a CandidateSource<'a>,
     elements: u64,
     source_sha256: [u8; 32],
 }
 
-impl Job<'_> {
+impl CandidateEncoding<'_> {
     fn span(&self) -> gguf_f32_stream::TensorSpan {
         let location = &self.selected.location;
         gguf_f32_stream::TensorSpan {
@@ -55,7 +55,7 @@ impl Encoder<'_> {
         let source_sha256 = parse_digest(selected.source_sha256)?;
         let f32_sha256 = parse_digest(selected.f32_sha256)?;
         let section_path = self.staging.0.join(format!("{ordinal:06}.section"));
-        let job = Job {
+        let job = CandidateEncoding {
             candidate,
             selected: &selected,
             elements,
@@ -103,7 +103,7 @@ impl Encoder<'_> {
 
     fn encode_selected(
         &self,
-        job: &Job<'_>,
+        job: &CandidateEncoding<'_>,
         section_path: &Path,
     ) -> Result<kar_stream_encode::SectionResult, String> {
         let mut source =
@@ -115,7 +115,7 @@ impl Encoder<'_> {
     fn fit_calibration(
         &self,
         source: &mut File,
-        job: &Job<'_>,
+        job: &CandidateEncoding<'_>,
     ) -> Result<kar_codec::Calibration, String> {
         let sample = kar_sample::sample_normalized(
             source,

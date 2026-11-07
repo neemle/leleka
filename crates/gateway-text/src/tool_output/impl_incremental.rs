@@ -82,8 +82,7 @@ impl<'a> Incremental<'a> {
                 &self.buffer[..end],
                 self.tools,
                 self.options,
-                false,
-                true,
+                Wrapping::bare(false),
                 &mut found,
             ) {
                 let after = &self.buffer[end..];

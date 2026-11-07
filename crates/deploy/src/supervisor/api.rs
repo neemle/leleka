@@ -86,13 +86,8 @@ impl ServiceSupervisor {
             "--config".to_owned(),
             self.paths.strata_config().display().to_string(),
         ];
-        *api = self.spawn(
-            "api",
-            &self.paths.bin("strata-next"),
-            &args,
-            &BTreeMap::new(),
-            None,
-        )?;
+        let program = self.paths.bin("strata-next");
+        *api = self.spawn("api", ChildSpec::plain(&program, &args))?;
         self.pids[2] = api.id();
         self.wait_api_ready(api).await
     }

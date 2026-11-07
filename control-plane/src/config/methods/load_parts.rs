@@ -31,7 +31,7 @@ pub(super) struct Surface {
 }
 
 /// The checked sections of the file, each read once before the `Config` is built.
-pub(super) struct Sections {
+pub(super) struct CheckedSections {
     pub(super) limits: Limits,
     pub(super) engine: EngineSection,
     pub(super) side: EngineSide,
@@ -42,8 +42,8 @@ pub(super) struct Sections {
 impl Config {
     /// The `Config` of a checked file; every field is named once, in the order of the struct.
     #[rustfmt::skip]
-    pub(super) fn assemble(file: FileConfig, sections: Sections, tool_call_recovery: bool) -> Self {
-        let Sections { limits, engine, side, identity, surface } = sections;
+    pub(super) fn assemble(file: FileConfig, sections: CheckedSections, tool_call_recovery: bool) -> Self {
+        let CheckedSections { limits, engine, side, identity, surface } = sections;
         Self {
             queue_timeout: limits.queue_timeout_s.map(Duration::from_secs),
             response_history_dir: identity.response_history_dir,

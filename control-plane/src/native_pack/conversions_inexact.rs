@@ -257,12 +257,12 @@ impl Rebuild {
             || !same_bytes(
                 FileRun {
                     file: &mut self.new_file,
-                    at: self.new_start + t.offset,
+                    offset: self.new_start + t.offset,
                     len: t.bytes,
                 },
                 FileRun {
                     file: &mut self.old_file,
-                    at: self.old_start + bt.offset,
+                    offset: self.old_start + bt.offset,
                     len: bt.bytes,
                 },
             )?

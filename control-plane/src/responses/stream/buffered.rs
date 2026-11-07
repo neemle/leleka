@@ -52,9 +52,7 @@ fn initial_trace(
         request,
         &[initial_item],
         zero_usage(),
-        id,
-        created_at,
-        created_at,
+        ResponseIdentity::new(id, created_at, created_at),
         true,
     )
     .expect("validated structured request has a valid initial envelope")
@@ -222,9 +220,7 @@ impl BufferedRun {
             &self.request,
             &items,
             usage,
-            &self.id,
-            self.created_at,
-            self.env.now().as_secs(),
+            ResponseIdentity::new(&self.id, self.created_at, self.env.now().as_secs()),
             done.finish == Finish::Length,
         )
     }

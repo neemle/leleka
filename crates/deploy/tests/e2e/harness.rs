@@ -251,19 +251,30 @@ pub(super) fn up_options(
 ) -> UpOptions {
     let mut all = vec!["--no-expert-tier"];
     all.extend_from_slice(extra);
-    up_options_with(fixture, bin_src, cublas, mtp, "rtx3080-16g", &all)
+    let sources = UpSources {
+        bin_src,
+        cublas,
+        mtp,
+    };
+    up_options_with(fixture, sources, "rtx3080-16g", &all)
+}
+
+/// The places an `up` installs from: the binaries, the cuBLAS directory and the MTP pack.
+#[derive(Clone, Copy)]
+pub(super) struct UpSources<'a> {
+    pub(super) bin_src: &'a Path,
+    pub(super) cublas: &'a Path,
+    pub(super) mtp: &'a Path,
 }
 
 pub(super) fn up_options_with(
     fixture: &Fixture,
-    bin_src: &Path,
-    cublas: &Path,
-    mtp: &Path,
+    sources: UpSources<'_>,
     profile: &str,
     extra: &[&str],
 ) -> UpOptions {
     let var = |_: &str| None;
-    let mut args = up_arguments(fixture, [bin_src, cublas, mtp], profile);
+    let mut args = up_arguments(fixture, sources, profile);
     args.extend(extra.iter().map(|s| s.to_string()));
     match parse(
         &args,
@@ -280,10 +291,8 @@ pub(super) fn up_options_with(
     }
 }
 
-/// The command line of an `up` that locates the fixture's directories, ports and sources. `sources`: the binaries,
-/// the cuBLAS directory and the MTP pack.
-fn up_arguments(fixture: &Fixture, sources: [&Path; 3], profile: &str) -> Vec<String> {
-    let [bin_src, cublas, mtp] = sources;
+/// The command line of an `up` that locates the fixture's directories, ports and sources.
+fn up_arguments(fixture: &Fixture, sources: UpSources<'_>, profile: &str) -> Vec<String> {
     let port = |address: &str| address.rsplit(':').next().unwrap().to_owned();
     [
         "up".to_owned(),
@@ -294,11 +303,11 @@ fn up_arguments(fixture: &Fixture, sources: [&Path; 3], profile: &str) -> Vec<St
         "--prefix".to_owned(),
         fixture.dirs.prefix.display().to_string(),
         "--bin-src".to_owned(),
-        bin_src.display().to_string(),
+        sources.bin_src.display().to_string(),
         "--cublas-dir".to_owned(),
-        cublas.display().to_string(),
+        sources.cublas.display().to_string(),
         "--mtp-pack".to_owned(),
-        mtp.display().to_string(),
+        sources.mtp.display().to_string(),
         "--api-port".to_owned(),
         port(&fixture.ports.api),
         "--engine-port".to_owned(),

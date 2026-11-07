@@ -26,6 +26,36 @@ struct CallEvents {
     id_prefix: &'static str,
 }
 
+/// An output item of the response: its id and its position in the output.
+#[derive(Clone, Copy)]
+struct ItemRef<'a> {
+    id: &'a str,
+    index: usize,
+}
+
+/// The event that carries a text delta and whether it is a content-part delta (with `content_index` and `logprobs`).
+#[derive(Clone, Copy)]
+struct DeltaKind<'a> {
+    event: &'a str,
+    is_content_part: bool,
+}
+
+impl<'a> DeltaKind<'a> {
+    /// The delta of an assistant message's text.
+    const TEXT: DeltaKind<'static> = DeltaKind {
+        event: "response.output_text.delta",
+        is_content_part: true,
+    };
+
+    /// The delta of a tool call's arguments or input.
+    fn call(event: &'a str) -> Self {
+        Self {
+            event,
+            is_content_part: false,
+        }
+    }
+}
+
 impl ToolResponse {
     pub fn new(id: String, model: String) -> Self {
         Self {
@@ -109,8 +139,8 @@ impl ToolResponse {
     ) -> Value {
         let id = format!("msg_{}", uuid::Uuid::new_v4());
         self.open_text_item(events, index, &id);
-        self.deltas(events, "response.output_text.delta", &id, index, text, true);
-        self.close_text_item(events, index, &id, text, status)
+        self.deltas(events, DeltaKind::TEXT, ItemRef { id: &id, index }, text);
+        self.close_text_item(events, ItemRef { id: &id, index }, text, status)
     }
 
     /// Item added and the still empty content part added.
@@ -132,11 +162,11 @@ impl ToolResponse {
     fn close_text_item(
         &mut self,
         events: &mut Vec<Bytes>,
-        index: usize,
-        id: &str,
+        item: ItemRef<'_>,
         text: &str,
         status: &str,
     ) -> Value {
+        let ItemRef { id, index } = item;
         events.push(self.event(
             "response.output_text.done",
             json!({"item_id":id,"output_index":index,"content_index":0,"text":text,"logprobs":[]}),
@@ -174,7 +204,8 @@ impl ToolResponse {
         ));
         // The string type was checked before publication.
         let content = item[kind.field].as_str().expect("preflight call string");
-        self.deltas(events, kind.delta, &id, index, content, false);
+        let delta = DeltaKind::call(kind.delta);
+        self.deltas(events, delta, ItemRef { id: &id, index }, content);
         let mut done_value = json!({"item_id":id,"output_index":index});
         done_value[kind.field] = item[kind.field].clone();
         events.push(self.event(kind.done, done_value));
@@ -225,14 +256,17 @@ impl ToolResponse {
     fn deltas(
         &mut self,
         events: &mut Vec<Bytes>,
-        kind: &str,
-        id: &str,
-        index: usize,
+        delta: DeltaKind<'_>,
+        item: ItemRef<'_>,
         text: &str,
-        content: bool,
     ) {
+        let DeltaKind {
+            event: kind,
+            is_content_part,
+        } = delta;
+        let ItemRef { id, index } = item;
         let mut rest = text;
-        if rest.is_empty() && !content {
+        if rest.is_empty() && !is_content_part {
             events.push(self.event(kind, json!({"item_id":id,"output_index":index,"delta":""})));
         }
         while !rest.is_empty() {
@@ -241,7 +275,7 @@ impl ToolResponse {
                 end -= 1;
             }
             let mut value = json!({"item_id":id,"output_index":index,"delta":&rest[..end]});
-            if content {
+            if is_content_part {
                 value["content_index"] = json!(0);
                 value["logprobs"] = json!([]);
             }

@@ -267,7 +267,7 @@ fn nested_geometry(
     let TensorData::Nested { group, nesting, planes_min, planes_max, scales, books, planes } =
         &tensor.data else { unreachable!() };
     let levels = u8::try_from(planes.len()).map_err(|_| "too many KAR planes")?;
-    let params = NestedParams {
+    let params = NestedGeometry {
         group: *group,
         nesting: *nesting,
         planes_min: *planes_min,
@@ -294,7 +294,7 @@ fn nested_file_geometry(
     #[rustfmt::skip]
     let TensorData::NestedFile { group, nesting, planes_min, planes_max, levels, bytes, .. } =
         &tensor.data else { unreachable!() };
-    let params = NestedParams {
+    let params = NestedGeometry {
         group: *group,
         nesting: *nesting,
         planes_min: *planes_min,

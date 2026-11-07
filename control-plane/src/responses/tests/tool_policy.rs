@@ -1,7 +1,7 @@
 //! Tool policies: allowed_tools, forced custom tools and the cap on new calls.
 
 use super::super::*;
-use super::fixtures::{make_request, usage};
+use super::fixtures::{make_request, test_identity, usage};
 
 fn policy_request() -> CreateRequest {
     make_request(json!({"reasoning":{"effort":"none"},"tools":[
@@ -33,7 +33,7 @@ fn ok_text() -> [OutputItem; 1] {
 
 /// The response trace of `items` under the policy of `request`.
 fn build_policy(request: &CreateRequest, items: &[OutputItem]) -> Result<ResponseTrace, String> {
-    ResponseTrace::build(request, items, usage(), "resp_policy", 1, 2)
+    ResponseTrace::build(request, items, usage(), test_identity("resp_policy"))
 }
 
 /// Like [`build_policy`] for an answer that ended at the output limit.
@@ -41,7 +41,7 @@ fn build_policy_incomplete(
     request: &CreateRequest,
     items: &[OutputItem],
 ) -> Result<ResponseTrace, String> {
-    ResponseTrace::build_with_terminal(request, items, usage(), "resp_policy", 1, 2, true)
+    ResponseTrace::build_with_terminal(request, items, usage(), test_identity("resp_policy"), true)
 }
 
 fn assert_prompt_contains(request: &CreateRequest, needle: &str) {
@@ -140,7 +140,7 @@ fn allowed_tools_request() -> CreateRequest {
 
 /// A trace of `items` under the `resp_subset` id.
 fn build_subset(request: &CreateRequest, items: &[OutputItem]) -> Result<ResponseTrace, String> {
-    ResponseTrace::build(request, items, usage(), "resp_subset", 1, 2)
+    ResponseTrace::build(request, items, usage(), test_identity("resp_subset"))
 }
 
 fn assert_allowed_tools_prompt(request: &CreateRequest) {
@@ -203,7 +203,8 @@ fn forced_custom_preserves_input_and_enforces_declared_kind() {
         call_id: "custom1".into(),
         argument_deltas: vec![json!({"input":input}).to_string()],
     }];
-    let trace = ResponseTrace::build(&request, &calls, usage(), "resp_custom", 1, 2).unwrap();
+    let trace =
+        ResponseTrace::build(&request, &calls, usage(), test_identity("resp_custom")).unwrap();
     assert_eq!(trace.response["output"][0]["type"], "custom_tool_call");
     assert_eq!(trace.response["output"][0]["input"], input);
     assert_eq!(trace.response["output"][0]["call_id"], "custom1");

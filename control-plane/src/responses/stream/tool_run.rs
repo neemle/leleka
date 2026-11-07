@@ -52,9 +52,7 @@ fn initial_trace(request: &CreateRequest, id: &str, created_at: u64) -> Response
         request,
         &[OutputItem::Text { deltas: vec![] }],
         zero_usage(),
-        id,
-        created_at,
-        created_at,
+        ResponseIdentity::new(id, created_at, created_at),
         true,
     )
     .expect("validated request has a valid initial trace")
@@ -166,9 +164,7 @@ impl ToolsRun {
             &self.request,
             &self.stream.items,
             done_usage(done),
-            &self.stream.response_id,
-            self.created_at,
-            completed_at,
+            ResponseIdentity::new(&self.stream.response_id, self.created_at, completed_at),
             done.finish == Finish::Length,
         );
         let trace = match trace {

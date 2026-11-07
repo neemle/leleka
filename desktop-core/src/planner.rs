@@ -101,6 +101,14 @@ impl Sizing<'_> {
         g.memory.available_bytes.map(|n| n.saturating_sub(reserve))
     }
 
+    /// The host budget and the device budget of `g`.
+    fn budgets(&self, g: &Accelerator) -> Budgets {
+        Budgets {
+            host: self.host_budget,
+            device: self.device_budget(g),
+        }
+    }
+
     /// Memory the device shares with the host: weights and runtime are counted ONCE in the host peak, and the
     /// device ceiling is enforced as well.
     fn shared(&self, g: &Accelerator) -> Result<Candidate, String> {
@@ -111,16 +119,17 @@ impl Sizing<'_> {
             0
         };
         let shared_peak = sum(&[self.cpu_peak, retained])?;
-        let mut c = candidate(
-            &g.id,
-            "shared",
-            100,
-            shared_peak,
-            sum(&[r.weights_bytes, self.runtime])?,
-            self.host_budget,
-            self.device_budget(g),
-            true,
-        );
+        let placement = Placement {
+            device: &g.id,
+            kind: "shared",
+            percent: 100,
+            needs_device: true,
+        };
+        let peaks = Peaks {
+            host: shared_peak,
+            device: sum(&[r.weights_bytes, self.runtime])?,
+        };
+        let mut c = candidate(placement, peaks, self.budgets(g));
         if g.memory_kind == MemoryKind::Unknown {
             c.fit = "unknown".into();
             c.reasons.push("memory topology unknown".into());
@@ -141,16 +150,17 @@ impl Sizing<'_> {
             // Conservative: reserve scratch on host too for upload/decode staging.
             let host_peak = sum(&[host_weights, r.host_overhead_bytes, r.load_scratch_bytes])?;
             let device_peak = sum(&[device_weights, self.runtime])?;
-            out.push(candidate(
-                &g.id,
-                if percent == 100 { "device" } else { "offload" },
+            let placement = Placement {
+                device: &g.id,
+                kind: if percent == 100 { "device" } else { "offload" },
                 percent,
-                host_peak,
-                device_peak,
-                self.host_budget,
-                self.device_budget(g),
-                true,
-            ));
+                needs_device: true,
+            };
+            let peaks = Peaks {
+                host: host_peak,
+                device: device_peak,
+            };
+            out.push(candidate(placement, peaks, self.budgets(g)));
         }
         Ok(())
     }
@@ -178,16 +188,7 @@ pub fn plan(h: &Hardware, r: &Requirements) -> Result<Plan, String> {
         cpu_peak,
         host_budget,
     };
-    let mut candidates = vec![candidate(
-        "cpu",
-        "host",
-        0,
-        cpu_peak,
-        0,
-        host_budget,
-        None,
-        false,
-    )];
+    let mut candidates = vec![host_candidate(cpu_peak, host_budget)];
     add_accelerator_candidates(&sizing, h, &mut candidates)?;
     Ok(build_estimated_plan(r, candidates))
 }
@@ -270,32 +271,62 @@ fn budget_findings(
     (reasons, unknown, insufficient)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn candidate(
-    device: &str,
-    placement: &str,
+/// Where a placement puts the weights: the device, the placement kind, the percent of weights on the device, and
+/// whether the placement needs the device's budget at all.
+struct Placement<'a> {
+    device: &'a str,
+    kind: &'a str,
     percent: u32,
-    host_peak: u64,
-    device_peak: u64,
-    host_budget: Option<u64>,
-    device_budget: Option<u64>,
     needs_device: bool,
-) -> Candidate {
+}
+
+/// The peak bytes a placement needs on the host and on the device.
+struct Peaks {
+    host: u64,
+    device: u64,
+}
+
+/// The bytes available to a placement on the host and on the device, when known.
+struct Budgets {
+    host: Option<u64>,
+    device: Option<u64>,
+}
+
+/// The candidate that runs everything on the CPU.
+fn host_candidate(cpu_peak: u64, host_budget: Option<u64>) -> Candidate {
+    let placement = Placement {
+        device: "cpu",
+        kind: "host",
+        percent: 0,
+        needs_device: false,
+    };
+    let peaks = Peaks {
+        host: cpu_peak,
+        device: 0,
+    };
+    let budgets = Budgets {
+        host: host_budget,
+        device: None,
+    };
+    candidate(placement, peaks, budgets)
+}
+
+fn candidate(placement: Placement<'_>, peaks: Peaks, budgets: Budgets) -> Candidate {
     let (reasons, unknown, insufficient) = budget_findings(
         [
-            ("host", host_peak, host_budget),
-            ("device", device_peak, device_budget),
+            ("host", peaks.host, budgets.host),
+            ("device", peaks.device, budgets.device),
         ],
-        needs_device,
+        placement.needs_device,
     );
     Candidate {
-        device: device.into(),
-        placement: placement.into(),
-        device_weight_percent: percent,
-        host_peak_bytes: host_peak,
-        device_peak_bytes: device_peak,
-        host_budget_bytes: host_budget,
-        device_budget_bytes: device_budget,
+        device: placement.device.into(),
+        placement: placement.kind.into(),
+        device_weight_percent: placement.percent,
+        host_peak_bytes: peaks.host,
+        device_peak_bytes: peaks.device,
+        host_budget_bytes: budgets.host,
+        device_budget_bytes: budgets.device,
         fit: fit_name(insufficient, unknown).into(),
         reasons,
     }

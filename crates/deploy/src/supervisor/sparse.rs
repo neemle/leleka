@@ -31,7 +31,7 @@ impl ServiceSupervisor {
         }
         let program = self.paths.bin("leleka-inference");
         let args = self.config.verify_args(false);
-        match self.spawn("preverify", &program, &args, &BTreeMap::new(), None) {
+        match self.spawn("preverify", ChildSpec::plain(&program, &args)) {
             Ok(child) => {
                 self.log.line(
                     "hashing the shards while the archive is copied (stamps are not current)",

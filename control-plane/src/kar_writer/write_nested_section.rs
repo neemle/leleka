@@ -6,7 +6,7 @@ use super::*;
 
 /// The nesting parameters of one tensor: its group size, nesting flag, plane range and level count.
 #[derive(Clone, Copy)]
-pub(super) struct NestedParams {
+pub(super) struct NestedGeometry {
     pub(super) group: u16,
     pub(super) nesting: u8,
     pub(super) planes_min: u8,
@@ -60,7 +60,7 @@ fn spool_layout(tensor: &Tensor<'_>, n_elements: u64) -> Result<(NestedLayout, (
         return Err("KAR section spool requires in-memory NESTED tensor".into());
     };
     let levels = u8::try_from(planes.len()).map_err(|_| "too many KAR planes")?;
-    let params = NestedParams {
+    let params = NestedGeometry {
         group: *group,
         nesting: *nesting,
         planes_min: *planes_min,
@@ -238,7 +238,7 @@ fn check_nested_parameters(
 pub(super) fn nested_layout(
     cursor: u64,
     n_elements: u64,
-    params: NestedParams,
+    params: NestedGeometry,
 ) -> Result<NestedLayout, String> {
     let levels = params.levels;
     let group = u64::from(params.group);

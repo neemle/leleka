@@ -68,9 +68,7 @@ fn trace_case(case: &Value) -> Value {
         &request,
         &items,
         usage,
-        "resp_golden_1",
-        1_700_000_000,
-        1_700_000_007,
+        ResponseIdentity::new("resp_golden_1", 1_700_000_000, 1_700_000_007),
         incomplete,
     );
     match built {

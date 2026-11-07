@@ -22,7 +22,7 @@ pub fn copy_verified(
     digest: &str,
     revision: &str,
 ) -> io::Result<u64> {
-    let payload = Payload {
+    let payload = ClaimedPayload {
         arch,
         digest,
         revision,
@@ -32,7 +32,7 @@ pub fn copy_verified(
 
 /// What the payload is claimed to be: its target architecture, SHA256 and source revision.
 #[derive(Clone, Copy)]
-struct Payload<'a> {
+struct ClaimedPayload<'a> {
     arch: &'a str,
     digest: &'a str,
     revision: &'a str,
@@ -41,10 +41,10 @@ struct Payload<'a> {
 fn copy_with_limit(
     mut source: impl Read,
     mut destination: impl Write,
-    payload: Payload<'_>,
+    payload: ClaimedPayload<'_>,
     limit: u64,
 ) -> io::Result<u64> {
-    let Payload {
+    let ClaimedPayload {
         arch,
         digest,
         revision,
@@ -172,7 +172,7 @@ mod tests {
         let rev = "a".repeat(40);
         let mut output = Vec::new();
         let mut input = io::Cursor::new(&elf);
-        let payload = Payload {
+        let payload = ClaimedPayload {
             arch: "x86_64",
             digest: &digest,
             revision: &rev,

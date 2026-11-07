@@ -170,6 +170,7 @@ mod sparse;
 mod startup;
 mod status;
 mod supervise;
+use children::ChildSpec;
 pub use children::own_group;
 pub use cli_output::{
     parse_operation, parse_operation_state, parse_runtime_status, tail_of, valid_token,

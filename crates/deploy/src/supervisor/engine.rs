@@ -69,17 +69,24 @@ impl ServiceSupervisor {
         stdin: Option<File>,
     ) -> Result<Child, Flow> {
         let inference = self.paths.bin("leleka-inference");
-        if stdin.is_some() {
+        let (program, args) = if stdin.is_some() {
             let mut args = vec![
                 "exec-inherit".to_owned(),
                 "--".to_owned(),
                 inference.display().to_string(),
             ];
             args.extend(engine_args);
-            self.spawn("engine", &self.paths.bin("leleka"), &args, env, stdin)
+            (self.paths.bin("leleka"), args)
         } else {
-            self.spawn("engine", &inference, &engine_args, env, None)
-        }
+            (inference, engine_args)
+        };
+        let spec = ChildSpec {
+            program: &program,
+            args: &args,
+            extra: env,
+            stdin,
+        };
+        self.spawn("engine", spec)
     }
 
     /// The engine hashed the sealed copy (or was told it matched). Either way this memfd is known good for the

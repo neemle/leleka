@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// How to undo a refused reconfigure: the settings that ran before, and why the new ones were refused.
+struct Rollback {
+    previous: RunConfig,
+    refusal: String,
+}
+
 impl ServiceSupervisor {
     /// A `leleka reconfigure` request.
     ///
@@ -38,7 +44,7 @@ impl ServiceSupervisor {
         let Some(refusal) = failure else {
             return Ok(());
         };
-        self.restore_previous(previous, &request, refusal, engine, gateway)
+        self.restore_previous(Rollback { previous, refusal }, &request, engine, gateway)
             .await
     }
 
@@ -234,12 +240,12 @@ impl ServiceSupervisor {
     /// Refused on the stopped host, or the new engine did not come up: put the previous engine back.
     async fn restore_previous(
         &mut self,
-        previous: RunConfig,
+        rollback: Rollback,
         request: &reconfigure::Request,
-        refusal: String,
         engine: &mut Child,
         gateway: &mut Child,
     ) -> Result<(), Flow> {
+        let Rollback { previous, refusal } = rollback;
         self.config = previous;
         self.log.line(&format!(
             "reconfigure {}: {refusal}; restoring the previous settings",

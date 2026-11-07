@@ -123,7 +123,7 @@ impl ToolStream {
     ) -> Result<(), String> {
         request.validate_tool_count(self.call_count() + 1)?;
         let call_id = format!("call_{}_{}", &self.response_id[5..], self.items.len());
-        let parts = CallParts {
+        let parts = CallText {
             name: &name,
             call_id: &call_id,
             arguments: &arguments,
@@ -143,7 +143,7 @@ impl ToolStream {
     fn validate_call(
         &self,
         request: &CreateRequest,
-        parts: CallParts<'_>,
+        parts: CallText<'_>,
         created_at: u64,
     ) -> Result<(), String> {
         let item = OutputItem::FunctionCall {
@@ -151,14 +151,8 @@ impl ToolStream {
             call_id: parts.call_id.to_owned(),
             argument_deltas: vec![parts.arguments.to_owned()],
         };
-        ResponseTrace::build(
-            request,
-            &[item],
-            zero_usage(),
-            &self.response_id,
-            created_at,
-            created_at,
-        )?;
+        let identity = ResponseIdentity::new(&self.response_id, created_at, created_at);
+        ResponseTrace::build(request, &[item], zero_usage(), identity)?;
         Ok(())
     }
 
@@ -222,7 +216,7 @@ impl ToolStream {
 
 /// The name, id and complete arguments of a call.
 #[derive(Clone, Copy)]
-struct CallParts<'a> {
+struct CallText<'a> {
     name: &'a str,
     call_id: &'a str,
     arguments: &'a str,

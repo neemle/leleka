@@ -159,7 +159,7 @@ impl SessionSupervisor {
     }
 
     async fn run_one_session(&mut self) -> AfterSession {
-        let inputs = SessionInputs {
+        let inputs = SessionChannels {
             shutdown: &mut self.shutdown,
             requests: &mut self.requests,
             control: &mut self.control,

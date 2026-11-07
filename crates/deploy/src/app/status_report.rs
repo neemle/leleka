@@ -33,16 +33,16 @@ pub(super) async fn status(opts: UpOptions) -> i32 {
     };
     let unit = unit_state(&paths).await;
     let requests = crate::logview::recent_requests_line(&paths.logs(), leleka_obs::now_ms());
-    print_status(
-        opts.json,
+    let report = StatusReport {
         ready,
-        unit.map(|state| (paths.unit_name().to_owned(), state)),
-        status,
-        gateway.as_ref(),
-        expert_tier.as_ref(),
-        &paths.run_dir().display().to_string(),
-        requests.as_deref(),
-    )
+        unit: unit.map(|state| (paths.unit_name().to_owned(), state)),
+        supervisor: status,
+        gateway: gateway.as_ref(),
+        expert_tier: expert_tier.as_ref(),
+        run_dir: &paths.run_dir().display().to_string(),
+        requests: requests.as_deref(),
+    };
+    print_status(opts.json, report)
 }
 
 /// `systemctl is-active` of the installed unit, when there is one.
@@ -60,19 +60,30 @@ async fn unit_state(paths: &crate::layout::Paths) -> Option<String> {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
 }
 
+/// The pieces of a `leleka status` gathered on this host or through the WSL bridge.
+pub struct StatusReport<'a> {
+    pub ready: bool,
+    /// The installed systemd unit and its state.
+    pub unit: Option<(String, String)>,
+    pub supervisor: Option<Value>,
+    pub gateway: Option<&'a Value>,
+    pub expert_tier: Option<&'a crate::expert_profile::TierReport>,
+    pub run_dir: &'a str,
+    pub requests: Option<&'a str>,
+}
+
 /// The `leleka status` output from the pieces gathered on this host or through the WSL bridge. Exit code 1 when not
 /// ready.
-#[allow(clippy::too_many_arguments)]
-pub fn print_status(
-    json: bool,
-    ready: bool,
-    unit: Option<(String, String)>,
-    supervisor: Option<Value>,
-    gateway: Option<&Value>,
-    expert_tier: Option<&crate::expert_profile::TierReport>,
-    run_dir: &str,
-    requests: Option<&str>,
-) -> i32 {
+pub fn print_status(json: bool, report: StatusReport<'_>) -> i32 {
+    let StatusReport {
+        ready,
+        unit,
+        supervisor,
+        gateway,
+        expert_tier,
+        run_dir,
+        requests,
+    } = report;
     let machine = machine_of(gateway);
     if json {
         let document = json!({"ready": ready, "unit": unit.as_ref().map(|(_, state)| state),

@@ -1,7 +1,7 @@
 //! Stateless and stored replay of function results into the next prompt.
 
 use super::super::*;
-use super::fixtures::{make_request, test_tokenizer, usage};
+use super::fixtures::{make_request, test_identity, test_tokenizer, usage};
 use super::live::{deliver, read_json, ready_state, token_events};
 use crate::codec::QwenCodec;
 use axum::extract::State;
@@ -21,7 +21,7 @@ fn weather_trace() -> ResponseTrace {
             argument_deltas: vec!["{\"x\":".into(), "1}".into()],
         },
     ];
-    ResponseTrace::build(&request, &items, usage(), "resp_test", 1, 2).unwrap()
+    ResponseTrace::build(&request, &items, usage(), test_identity("resp_test")).unwrap()
 }
 
 #[test]

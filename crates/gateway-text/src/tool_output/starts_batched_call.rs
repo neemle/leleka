@@ -19,6 +19,31 @@ fn opens_declared_parameter(tail: &str, tools: &[Value]) -> bool {
         .is_some_and(|end| is_declared(&after[..end], tools))
 }
 
+/// How the call is framed: `closes_call` and `is_bare`, see [`parse_call`].
+#[derive(Clone, Copy)]
+pub(super) struct Wrapping {
+    pub(super) closes_call: bool,
+    pub(super) is_bare: bool,
+}
+
+impl Wrapping {
+    /// A call inside `<tool_call>` ... `</tool_call>`.
+    pub(super) fn wrapped(closes_call: bool) -> Self {
+        Self {
+            closes_call,
+            is_bare: false,
+        }
+    }
+
+    /// A call with no `<tool_call>` opener.
+    pub(super) fn bare(closes_call: bool) -> Self {
+        Self {
+            closes_call,
+            is_bare: true,
+        }
+    }
+}
+
 /// The next call, and how much of `text` (which starts after `<tool_call>`, or at `<function=` when `bare`) it used,
 /// and whether another call of the same wrapper follows (`Options::recovery`). `closes_call`: a `</parameter>` followed
 /// by `</tool_call>` may end a call whose `</function>` was left out (only when no `</parameter>` that is followed by
@@ -27,8 +52,7 @@ pub(super) fn parse_call(
     text: &str,
     tools: &[Value],
     options: Options,
-    closes_call: bool,
-    bare: bool,
+    wrapping: Wrapping,
     notes: &mut Notes,
 ) -> Result<(Segment, usize, bool), String> {
     let (name, offset) = read_opener(text, tools, options)?;
@@ -36,7 +60,7 @@ pub(super) fn parse_call(
         return Err("tool call function name is empty".to_owned());
     }
     let (tool, patch_shell) = resolve_tool(tools, name)?;
-    let mut scan = CallScan::new(text, tools, options, (closes_call, bare), offset);
+    let mut scan = CallScan::new(text, tools, options, wrapping, offset);
     while scan.step(tool)? {}
     notes.absorb(&scan.found);
     let (offset, more) = (scan.offset, scan.more);
@@ -114,20 +138,20 @@ struct CallScan<'a> {
 }
 
 impl<'a> CallScan<'a> {
-    /// `wrapping`: `(closes_call, bare)` of `parse_call`.
+    /// `wrapping`: the framing of `parse_call`.
     fn new(
         text: &'a str,
         tools: &'a [Value],
         options: Options,
-        wrapping: (bool, bool),
+        wrapping: Wrapping,
         offset: usize,
     ) -> Self {
         Self {
             text,
             tools,
             options,
-            closes_call: wrapping.0,
-            bare: wrapping.1,
+            closes_call: wrapping.closes_call,
+            bare: wrapping.is_bare,
             offset,
             arguments: Map::new(),
             found: Notes::default(),
