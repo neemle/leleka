@@ -44,82 +44,91 @@ pub fn scalar(block: &[u8], i: usize) -> f32 {
     let d = half(u16::from_le_bytes(block[208..210].try_into().unwrap()));
     d * f32::from(block[192 + i / 16] as i8) * f32::from(code(block, i))
 }
+fn set_d(b: &mut [u8], bits: u16) {
+    b[208..210].copy_from_slice(&bits.to_le_bytes());
+}
+/// The row/block dependent block of the plain patterns.
+fn varied_block(row: usize, k: usize, pattern: usize) -> [u8; 210] {
+    let mut b = [0; 210];
+    set_d(&mut b, 0x3000);
+    let scales = [-128i8, -127, -64, -1, 0, 1, 64, 127];
+    for g in 0..16 {
+        b[192 + g] = scales[(g + row + k) % 8] as u8;
+    }
+    for i in 0..256 {
+        pack_code(&mut b, i, ((i * 7 + row * 11 + k * 17 + pattern * 5) % 64) as i8 - 32);
+    }
+    b
+}
+/// All scales 2 and all codes 1; `d` is 1.0, or +/- infinity by row parity for pattern 8.
+fn constant_block(row: usize, pattern: usize) -> [u8; 210] {
+    let mut b = [0; 210];
+    let bits = if pattern == 8 { if row.is_multiple_of(2) { 0x7c00u16 } else { 0xfc00u16 } } else { 0x3c00u16 };
+    set_d(&mut b, bits);
+    b[192..208].fill(2);
+    for i in 0..256 {
+        pack_code(&mut b, i, 1);
+    }
+    b
+}
+fn pattern_block(row: usize, k: usize, pattern: usize) -> [u8; 210] {
+    let mut b = varied_block(row, k, pattern);
+    match pattern {
+        7 | 8 => b = constant_block(row, pattern),
+        9 => set_d(&mut b, 0x7e00),
+        10 => set_d(&mut b, 1),
+        12 => set_d(&mut b, 0x8000),
+        _ => {}
+    }
+    b
+}
 pub fn weights(rows: usize, columns: usize, pattern: usize) -> Vec<u8> {
     let mut out = Vec::new();
     for row in 0..rows {
         for k in 0..columns / 256 {
-            let mut b = [0; 210];
-            b[208..210].copy_from_slice(&0x3000u16.to_le_bytes());
-            let scales = [-128i8, -127, -64, -1, 0, 1, 64, 127];
-            for g in 0..16 {
-                b[192 + g] = scales[(g + row + k) % 8] as u8;
-            }
-            for i in 0..256 {
-                pack_code(&mut b, i, ((i * 7 + row * 11 + k * 17 + pattern * 5) % 64) as i8 - 32);
-            }
-            match pattern {
-                7 | 8 => {
-                    b.fill(0);
-                    b[208..210].copy_from_slice(
-                        &(if pattern == 8 {
-                            if row.is_multiple_of(2) { 0x7c00u16 } else { 0xfc00u16 }
-                        } else {
-                            0x3c00u16
-                        })
-                        .to_le_bytes(),
-                    );
-                    b[192..208].fill(2);
-                    for i in 0..256 {
-                        pack_code(&mut b, i, 1);
-                    }
-                }
-                9 => b[208..210].copy_from_slice(&0x7e00u16.to_le_bytes()),
-                10 => b[208..210].copy_from_slice(&1u16.to_le_bytes()),
-                12 => b[208..210].copy_from_slice(&0x8000u16.to_le_bytes()),
-                _ => {}
-            }
-            out.extend_from_slice(&b);
+            out.extend_from_slice(&pattern_block(row, k, pattern));
         }
     }
     out
 }
+fn ramp(i: usize) -> f32 {
+    ((i * 37 % 251) as i32 - 125) as f32 * 0.03125
+}
+fn edges(i: usize) -> f32 {
+    match i % 32 {
+        0 => 127.,
+        1 => -127.,
+        2 => 0.5,
+        3 => -0.5,
+        _ => 0.,
+    }
+}
+fn alternating(i: usize, magnitude: f32) -> f32 {
+    if i.is_multiple_of(2) { magnitude } else { -magnitude }
+}
+fn spikes(i: usize, hi: f32) -> f32 {
+    match i % 32 {
+        0 => hi,
+        1 => -hi,
+        _ => 0.,
+    }
+}
+fn sample(i: usize, pattern: usize) -> f32 {
+    match pattern {
+        0 | 9 | 10 | 12 => ramp(i),
+        1 => edges(i),
+        2 => 0.,
+        3 => -0.,
+        4 => alternating(i, 1000.),
+        5 => alternating(i, 1. / 1_048_576.),
+        6 => spikes(i, 65504.),
+        7 | 8 => 127.,
+        11 => f32::from_bits(1),
+        _ => unreachable!(),
+    }
+}
 pub fn activation(n: usize, pattern: usize) -> Vec<f32> {
-    (0..n)
-        .map(|i| match pattern {
-            0 | 9 | 10 | 12 => ((i * 37 % 251) as i32 - 125) as f32 * 0.03125,
-            1 => match i % 32 {
-                0 => 127.,
-                1 => -127.,
-                2 => 0.5,
-                3 => -0.5,
-                _ => 0.,
-            },
-            2 => 0.,
-            3 => -0.,
-            4 => {
-                if i.is_multiple_of(2) {
-                    1000.
-                } else {
-                    -1000.
-                }
-            }
-            5 => {
-                if i.is_multiple_of(2) {
-                    1. / 1_048_576.
-                } else {
-                    -1. / 1_048_576.
-                }
-            }
-            6 => match i % 32 {
-                0 => 65504.,
-                1 => -65504.,
-                _ => 0.,
-            },
-            7 | 8 => 127.,
-            11 => f32::from_bits(1),
-            _ => unreachable!(),
-        })
-        .collect()
+    (0..n).map(|i| sample(i, pattern)).collect()
 }
 pub fn f32bytes(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
