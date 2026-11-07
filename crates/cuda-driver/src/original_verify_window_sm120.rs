@@ -105,7 +105,8 @@ impl Sm120Switches {
     /// The switches for a card of compute capability `major.minor`, from an environment lookup.
     pub fn resolve(major: i32, minor: i32, get: impl Fn(&str) -> Option<String>) -> Self {
         let sm120 = major == 12 && minor == 0 && get("LELEKA_SM120_PERF").as_deref().map(str::trim) != Some("0");
-        // the kernels are sm_120 PTX (no sm_86 companion): a card below 12.x never takes a switch, whatever the variable says
+        // the kernels are sm_120 PTX (no sm_86 companion): a card below 12.x never takes a switch, whatever the
+        // variable says
         let capable = major >= 12;
         Self {
             attn_daily: capable && one(&get, "LELEKA_SM120_ATTN_DAILY", sm120 && DEFAULT_ON_ATTN_DAILY),

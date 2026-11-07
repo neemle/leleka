@@ -31,13 +31,7 @@ pub(crate) fn plan_ple_row(
     a: &PleAddrs,
     row: usize,
 ) -> Result<Vec<Launch>> {
-    check_geometry(geo)?;
-    if row >= geo.max_t {
-        return Err(Error::InvalidQwenShape);
-    }
-    if !(ple.native_value_bf16 && ple.native_postops) {
-        return Err(refuse("ple_layer1"));
-    }
+    check_ple_row(geo, ple, row)?;
     let mut out = Vec::with_capacity(14);
     out.push(write_row(arena, cfg, row, "ple_layer1")?);
 
@@ -50,6 +44,17 @@ pub(crate) fn plan_ple_row(
     out.push(plan_bf16_gemv(emb, N, a.value, scratch.value, N, N, N, 1)?);
     out.extend(plan_ple_postops(a, r, &scratch)?);
     Ok(out)
+}
+
+fn check_ple_row(geo: &OriginalVerifyGeometry, ple: &PleConfig, row: usize) -> Result<()> {
+    check_geometry(geo)?;
+    if row >= geo.max_t {
+        return Err(Error::InvalidQwenShape);
+    }
+    if !(ple.native_value_bf16 && ple.native_postops) {
+        return Err(refuse("ple_layer1"));
+    }
+    Ok(())
 }
 
 /// The `ple_block` workspace addresses carved from the scratch base.
@@ -202,12 +207,8 @@ impl<'a, 'ctx> OriginalVerifyGrBinding<'a, 'ctx> {
             }
         })
     }
-    pub(crate) fn ple_addrs(&self) -> Result<PleAddrs> {
-        let p = self.ple.as_ref().ok_or(Error::InvalidQwenShape)?;
-        let c = self.context;
-        let key = self.ple_key_addr(&p.key)?;
-        let scratch = p.scratch;
-        if !std::ptr::eq(c, scratch.context) {
+    fn ple_scratch_addr(&self, scratch: &'a DeviceBuffer<'ctx>) -> Result<u64> {
+        if !std::ptr::eq(self.context, scratch.context) {
             return Err(Error::ContextMismatch);
         }
         if scratch.len() < PLE_SCRATCH_BYTES {
@@ -215,6 +216,13 @@ impl<'a, 'ctx> OriginalVerifyGrBinding<'a, 'ctx> {
         }
         let scratch_handle = handle(scratch)?;
         scratch_handle.validate_projection_extent(PLE_SCRATCH_BYTES, 4)?;
+        Ok(scratch_handle.qwen_address())
+    }
+    pub(crate) fn ple_addrs(&self) -> Result<PleAddrs> {
+        let p = self.ple.as_ref().ok_or(Error::InvalidQwenShape)?;
+        let c = self.context;
+        let key = self.ple_key_addr(&p.key)?;
+        let scratch = self.ple_scratch_addr(p.scratch)?;
         Ok(PleAddrs {
             key,
             value: admit(c, p.value, PLE_VALUE_BYTES)?,
@@ -222,7 +230,7 @@ impl<'a, 'ctx> OriginalVerifyGrBinding<'a, 'ctx> {
             norm_query: admit(c, p.norm_query, PLE_NORM_BYTES)?,
             norm_conv: admit(c, p.norm_conv, PLE_NORM_BYTES)?,
             conv1d: admit(c, p.conv1d, PLE_CONV_BYTES)?,
-            scratch: scratch_handle.qwen_address(),
+            scratch,
             history: admit(c, p.history, PLE_HISTORY_BYTES)?,
         })
     }

@@ -133,7 +133,8 @@ pub(super) fn topk_matches_original(
     let (o, n) = (download(&ids_o, out_len), download(&ids_n, out_len));
     assert!(o == n, "case {case} (p0 {p0}, rows {rows}, style {style}): ids differ");
     eprintln!(
-        "QSA-LATE topk case {case} p0={p0} rows={rows} style={style}: ids equal ({} bytes); original {old_ms:.3} ms, fast {new_ms:.3} ms",
+        "QSA-LATE topk case {case} p0={p0} rows={rows} style={style}: ids equal ({} bytes); \
+         original {old_ms:.3} ms, fast {new_ms:.3} ms",
         out_len
     );
 }

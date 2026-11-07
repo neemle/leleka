@@ -48,11 +48,7 @@ pub(crate) fn plan_mmvq(
     rows: usize,
     dispatch: NativeHeadDispatch,
 ) -> Result<Launch> {
-    if n_in == 0 || n_in % 32 != 0 || n_out == 0 || !(1..=8).contains(&rows) {
-        return Err(Error::InvalidQwenShape);
-    }
-    let (n_in32, n_out32) =
-        (i32::try_from(n_in).map_err(|_| Error::InvalidSize)?, i32::try_from(n_out).map_err(|_| Error::InvalidSize)?);
+    let (n_in32, n_out32) = mmvq_extents(n_in, n_out, rows)?;
     let (entry, grid, block, iq) = head_dispatch::head_dispatch(w.ty, n_in, n_out, rows, dispatch)?;
     let mut args = vec![A::P(w.data)];
     if iq {
@@ -63,6 +59,14 @@ pub(crate) fn plan_mmvq(
         args.push(A::I32(rows as i32));
     }
     Launch::new(mmvq_asset(w.ty), entry, grid, block, 0, args)
+}
+
+/// The shape check of `plan_mmvq` and the `i32` kernel extents `(n_in, n_out)`.
+fn mmvq_extents(n_in: usize, n_out: usize, rows: usize) -> Result<(i32, i32)> {
+    if n_in == 0 || n_in % 32 != 0 || n_out == 0 || !(1..=8).contains(&rows) {
+        return Err(Error::InvalidQwenShape);
+    }
+    Ok((i32::try_from(n_in).map_err(|_| Error::InvalidSize)?, i32::try_from(n_out).map_err(|_| Error::InvalidSize)?))
 }
 
 /// `mmvf_block_size`: the block (32..=256 in steps of 32) with the fewest weight-row iterations.
@@ -89,6 +93,10 @@ pub(super) fn single_entry(block: u32) -> Result<&'static str> {
     BF16_ENTRIES.iter().copied().find(|e| **e == *name).ok_or(Error::UnsupportedQwenOperation)
 }
 
+fn bf16_gemv_shape_ok(x: u64, ldx: usize, (n_in, n_out): (usize, usize), n_tok: usize) -> bool {
+    (1..=8).contains(&n_tok) && n_in != 0 && n_in % 2 == 0 && n_out != 0 && ldx % 2 == 0 && x % 8 == 0
+}
+
 /// `bf16_gemv_fp32_mmvf_multi(x, ldx, w, y, ldy, n_in, n_out, n_tok)` (1..=8 rows; one row with
 /// `ldy >= n_out` is `bf16_gemv_fp32_mmvf`). Strides are in elements.
 #[allow(clippy::too_many_arguments)]
@@ -102,7 +110,7 @@ pub(crate) fn plan_bf16_gemv(
     n_out: usize,
     n_tok: usize,
 ) -> Result<Launch> {
-    if !(1..=8).contains(&n_tok) || n_in == 0 || n_in % 2 != 0 || n_out == 0 || ldx % 2 != 0 || x % 8 != 0 {
+    if !bf16_gemv_shape_ok(x, ldx, (n_in, n_out), n_tok) {
         return Err(Error::InvalidQwenShape);
     }
     let (n_in32, grid) =
@@ -164,19 +172,42 @@ pub(super) fn projection_shape(
     projection: Projection,
     layer: usize,
 ) -> Result<(usize, usize, &'static str, usize)> {
-    let (n, zv, ch) = (geo.n, geo.value_heads * 128, geo.channels);
     let gdn = gdn_index(layer);
     let qsa = qsa_index(layer);
     match projection {
-        Projection::GdnQkv if gdn.is_some() => Ok((n, ch, "qkv_L", ch)),
-        Projection::GdnGate if gdn.is_some() => Ok((n, zv, "z", zv)),
-        Projection::GdnOut if gdn.is_some() => Ok((zv, n, "bo", n)),
-        Projection::QsaK if qsa.is_some() => Ok((n, geo.kv_heads * geo.head_dim, "kcur", geo.kv_heads * geo.head_dim)),
-        Projection::QsaV if qsa.is_some() => Ok((n, geo.kv_heads * geo.head_dim, "vcur", geo.kv_heads * geo.head_dim)),
-        Projection::QsaQ if qsa.is_some() => {
-            Ok((n, geo.heads * 2 * geo.head_dim, "qfull", geo.heads * 2 * geo.head_dim))
+        Projection::GdnQkv | Projection::GdnGate | Projection::GdnOut if gdn.is_some() => {
+            gdn_projection_shape(geo, projection)
         }
-        Projection::QsaOut if qsa.is_some() => Ok((geo.heads * geo.head_dim, n, "bo", n)),
+        Projection::QsaK | Projection::QsaV | Projection::QsaQ | Projection::QsaOut if qsa.is_some() => {
+            qsa_projection_shape(geo, projection)
+        }
+        _ => Err(Error::InvalidQwenShape),
+    }
+}
+/// `projection_shape` of a GDN projection on a GDN layer.
+fn gdn_projection_shape(
+    geo: &OriginalVerifyGeometry,
+    projection: Projection,
+) -> Result<(usize, usize, &'static str, usize)> {
+    let (n, zv, ch) = (geo.n, geo.value_heads * 128, geo.channels);
+    match projection {
+        Projection::GdnQkv => Ok((n, ch, "qkv_L", ch)),
+        Projection::GdnGate => Ok((n, zv, "z", zv)),
+        Projection::GdnOut => Ok((zv, n, "bo", n)),
+        _ => Err(Error::InvalidQwenShape),
+    }
+}
+/// `projection_shape` of a QSA projection on a QSA layer.
+fn qsa_projection_shape(
+    geo: &OriginalVerifyGeometry,
+    projection: Projection,
+) -> Result<(usize, usize, &'static str, usize)> {
+    let n = geo.n;
+    match projection {
+        Projection::QsaK => Ok((n, geo.kv_heads * geo.head_dim, "kcur", geo.kv_heads * geo.head_dim)),
+        Projection::QsaV => Ok((n, geo.kv_heads * geo.head_dim, "vcur", geo.kv_heads * geo.head_dim)),
+        Projection::QsaQ => Ok((n, geo.heads * 2 * geo.head_dim, "qfull", geo.heads * 2 * geo.head_dim)),
+        Projection::QsaOut => Ok((geo.heads * geo.head_dim, n, "bo", n)),
         _ => Err(Error::InvalidQwenShape),
     }
 }

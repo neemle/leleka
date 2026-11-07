@@ -210,16 +210,7 @@ mod installed {
         pub fn project(&self, w: &DeviceBuffer<'_>, q: &Prepared<'_>, y: &mut DeviceBuffer<'_>) -> Result<()> {
             self.live()?;
             let context = self.context;
-            if !std::ptr::eq(context, w.context)
-                || !std::ptr::eq(context, q.scratch.context)
-                || !std::ptr::eq(context, y.context)
-            {
-                return Err(Error::ContextMismatch);
-            }
-            let (s, _, qbytes, ybytes) = shape(q.rows, q.columns, q.tokens)?;
-            if w.bytes != s.weight_bytes || q.scratch.bytes != qbytes || y.bytes != ybytes {
-                return Err(Error::InvalidQ6KProjectionShape);
-            }
+            let (s, qbytes, ybytes) = self.admit_projection(w, q, y)?;
             let wh = w.handle.ok_or(Error::ContextPoisoned)?;
             let qh = q.scratch.handle.ok_or(Error::ContextPoisoned)?;
             let yh = y.handle.ok_or(Error::ContextPoisoned)?;
@@ -230,6 +221,26 @@ mod installed {
                 context.driver.api.project_q6_batch(self.kernels[1], s.projection_grid, q.tokens as u32, &mut args);
             self.project_attempts.set(self.project_attempts.get() + 1);
             context.complete_launch(launched, args, guard)
+        }
+        /// The weight, activation and output belong to this context and have the exact sizes of the shape.
+        fn admit_projection(
+            &self,
+            w: &DeviceBuffer<'_>,
+            q: &Prepared<'_>,
+            y: &DeviceBuffer<'_>,
+        ) -> Result<(Q6KShape, usize, usize)> {
+            let context = self.context;
+            if !std::ptr::eq(context, w.context)
+                || !std::ptr::eq(context, q.scratch.context)
+                || !std::ptr::eq(context, y.context)
+            {
+                return Err(Error::ContextMismatch);
+            }
+            let (s, _, qbytes, ybytes) = shape(q.rows, q.columns, q.tokens)?;
+            if w.bytes != s.weight_bytes || q.scratch.bytes != qbytes || y.bytes != ybytes {
+                return Err(Error::InvalidQ6KProjectionShape);
+            }
+            Ok((s, qbytes, ybytes))
         }
         pub fn close(mut self) -> Result<()> {
             self.unload()

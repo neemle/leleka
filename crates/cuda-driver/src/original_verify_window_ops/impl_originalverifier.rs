@@ -84,7 +84,8 @@ fn resolve_sm120_switches(resources: &OriginalVerifyWindowResources<'_, '_>, pol
     static SAID: std::sync::Once = std::sync::Once::new();
     SAID.call_once(|| {
         eprintln!(
-            "leleka-serve sm120 switches: attn_daily={} gu_swiglu={} side_mixer={} (compute capability {major}.{minor}, requested {want:?})",
+            "leleka-serve sm120 switches: attn_daily={} gu_swiglu={} side_mixer={} \
+             (compute capability {major}.{minor}, requested {want:?})",
             policy.qsa.attn_daily, policy.gu_swiglu, policy.side_mixer
         )
     });

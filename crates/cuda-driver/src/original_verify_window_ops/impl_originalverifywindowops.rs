@@ -27,6 +27,34 @@ impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
         self.plan_launch(|p| p.mmvq(layer, Projection::GdnGate, rows))?;
         self.capture.side_end(1)
     }
+    /// The first half of `embed`: the verifier's staged tokens are copied (device to device, in capture order) into
+    /// the embedding rows' own staged token bank before the gather.
+    pub(super) fn embed_stage_tokens(&mut self) -> Result<()> {
+        let t = self.t;
+        let tokens = handle(self.resources.embed.tokens_mut()?)?.qwen_address();
+        let source = self.journal().address("tok", 0, t * 4)?;
+        // The embedding rows read their own staged token bank; the verifier's staged tokens are
+        // copied (device to device, in capture order) into it before the gather.
+        self.submit(vec![command(
+            "verify_copy_i32_from_mapped_kernel",
+            [1, 1, 1],
+            [128, 1, 1],
+            vec![Arg::Address(tokens), Arg::Address(source), Arg::I32(t as i32)],
+        )?])
+    }
+    /// The second half of `embed`: the embedded row is broadcast over the hyper-connection streams of `R`.
+    pub(super) fn embed_broadcast(&mut self) -> Result<()> {
+        let g = self.geometry();
+        let t = self.t;
+        let embedded = handle(self.resources.embed.output_device()?)?.qwen_address();
+        let residual = self.journal().address("R", 0, t * g.hc * g.n * 4)?;
+        self.submit(vec![command(
+            "verify_broadcast_streams_kernel",
+            [(g.n * g.hc).div_ceil(256) as u32, t as u32, 1],
+            [256, 1, 1],
+            vec![Arg::Address(embedded), Arg::Address(residual), Arg::I64(g.n as i64), Arg::I32(g.hc as i32)],
+        )?])
+    }
     pub(super) fn geometry(&self) -> OriginalVerifyGeometry {
         self.resources.base.journal.geometry()
     }

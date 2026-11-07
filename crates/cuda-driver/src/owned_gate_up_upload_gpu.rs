@@ -72,26 +72,42 @@ fn copy_bytes(context: &Context<'_>, report: &mut Report) -> Result<()> {
         Ok(buffer) => buffer,
         Err(primary) => return combine(Err(primary), original.release()),
     };
-    let operation = (|| {
-        let bytes: Vec<_> = (0u8..=255).collect();
-        original.copy_from(&bytes)?;
-        let expected = read(&original)?;
-        candidate.copy_from_owned(consumed(&bytes, report))?;
-        compare_bytes(&expected, &read(&candidate)?, report);
-        for actual in [255usize, 257] {
-            let expected = Error::ShapeMismatch { expected: 256, actual };
-            refused(original.copy_from(&vec![0; actual]), expected.clone(), report)?;
-            refused(candidate.copy_from_owned(vec![0; actual]), expected, report)?;
-            compare_bytes(&bytes, &read(&candidate)?, report);
-        }
-        let changed: Vec<_> = bytes.into_iter().rev().collect();
-        original.copy_from(&changed)?;
-        let expected = read(&original)?;
-        candidate.copy_from_owned(consumed(&changed, report))?;
-        compare_bytes(&expected, &read(&candidate)?, report);
-        Ok(())
-    })();
+    let operation = copy_bytes_operation(&mut original, &mut candidate, report);
     combine(operation, combine(original.release(), candidate.release()))
+}
+/// The copies of `copy_bytes` over the two allocated buffers.
+fn copy_bytes_operation(
+    original: &mut DeviceBuffer<'_>,
+    candidate: &mut DeviceBuffer<'_>,
+    report: &mut Report,
+) -> Result<()> {
+    let bytes: Vec<_> = (0u8..=255).collect();
+    original.copy_from(&bytes)?;
+    let expected = read(original)?;
+    candidate.copy_from_owned(consumed(&bytes, report))?;
+    compare_bytes(&expected, &read(candidate)?, report);
+    copy_wrong_sizes(original, candidate, &bytes, report)?;
+    let changed: Vec<_> = bytes.into_iter().rev().collect();
+    original.copy_from(&changed)?;
+    let expected = read(original)?;
+    candidate.copy_from_owned(consumed(&changed, report))?;
+    compare_bytes(&expected, &read(candidate)?, report);
+    Ok(())
+}
+/// Both copies refuse a source one byte short and one byte long, and the candidate keeps its bytes.
+fn copy_wrong_sizes(
+    original: &mut DeviceBuffer<'_>,
+    candidate: &mut DeviceBuffer<'_>,
+    bytes: &[u8],
+    report: &mut Report,
+) -> Result<()> {
+    for actual in [255usize, 257] {
+        let expected = Error::ShapeMismatch { expected: 256, actual };
+        refused(original.copy_from(&vec![0; actual]), expected.clone(), report)?;
+        refused(candidate.copy_from_owned(vec![0; actual]), expected, report)?;
+        compare_bytes(bytes, &read(candidate)?, report);
+    }
+    Ok(())
 }
 /// What one `products` run allocated, released by the caller whatever the operation returned.
 #[derive(Default)]
@@ -146,21 +162,42 @@ fn compare_products<'c, 'f>(
     let activation = owners.activation.as_mut().ok_or(Error::ContextPoisoned)?;
     let expected = owners.expected.as_mut().ok_or(Error::ContextPoisoned)?;
     let actual = owners.actual.as_mut().ok_or(Error::ContextPoisoned)?;
+    let others = (&mut owners.other_original, &mut owners.other);
+    let mut work = Work { candidate, activation, expected, actual, others };
     for pattern in [0usize, 1, 2] {
-        activation.copy_from(&pattern_input(pattern))?;
-        let prepared = context.prepare_routed_gate_up_q8(activation)?;
-        let projected = (|| {
-            let reference = compare_native(original, candidate, &prepared, (expected, actual), report)?;
-            if pattern == 0 {
-                let others = (&mut owners.other_original, &mut owners.other);
-                foreign_refusals(foreign, (kind, bytes), (&prepared, actual), others, report)?;
-                compare_bytes(&reference, &read(actual)?, report);
-            }
-            Ok(())
-        })();
-        combine(projected, prepared.close())?;
+        compare_pattern(pattern, (context, foreign), (kind, bytes), (original, &mut work), report)?;
     }
     Ok(())
+}
+/// What `compare_products` works on once the owners are allocated.
+struct Work<'a, 'c, 'f> {
+    candidate: &'a MmqWeights<'c>,
+    activation: &'a mut DeviceBuffer<'c>,
+    expected: &'a mut DeviceBuffer<'c>,
+    actual: &'a mut DeviceBuffer<'c>,
+    others: (&'a mut Option<MmqWeights<'f>>, &'a mut Option<MmqWeights<'f>>),
+}
+/// One activation pattern: the old and the owned projection, and (pattern 0) the foreign-context refusals.
+fn compare_pattern<'c, 'f>(
+    pattern: usize,
+    (context, foreign): (&'c Context<'_>, &'f Context<'_>),
+    (kind, bytes): (MmqFormat, &[u8]),
+    (original, work): (&MmqWeights<'_>, &mut Work<'_, 'c, 'f>),
+    report: &mut Report,
+) -> Result<()> {
+    work.activation.copy_from(&pattern_input(pattern))?;
+    let prepared = context.prepare_routed_gate_up_q8(work.activation)?;
+    let projected = (|| {
+        let outputs = (&mut *work.expected, &mut *work.actual);
+        let reference = compare_native(original, work.candidate, &prepared, outputs, report)?;
+        if pattern == 0 {
+            let others = (&mut *work.others.0, &mut *work.others.1);
+            foreign_refusals(foreign, (kind, bytes), (&prepared, work.actual), others, report)?;
+            compare_bytes(&reference, &read(work.actual)?, report);
+        }
+        Ok(())
+    })();
+    combine(projected, prepared.close())
 }
 /// The owned constructor over the same bytes: whole readback equal to the old one, layout witness.
 fn compare_candidate<'c, 'f>(

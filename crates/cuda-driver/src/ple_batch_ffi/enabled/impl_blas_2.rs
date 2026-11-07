@@ -183,8 +183,8 @@ fn launch_cluster_kernel(
         attrs: &mut attribute,
         num_attrs: 1,
     };
-    // SAFETY: owned argument storage persists until the stream drains (the driver copies the parameters during the call);
-    // the config and the attribute live across the call; the function belongs to this module.
+    // SAFETY: owned argument storage persists until the stream drains (the driver copies the parameters during
+    // the call); the config and the attribute live across the call; the function belongs to this module.
     check("cuLaunchKernelEx", unsafe {
         launch_ex(&config, function as *mut c_void, args.pointers.as_mut_ptr(), std::ptr::null_mut())
     })

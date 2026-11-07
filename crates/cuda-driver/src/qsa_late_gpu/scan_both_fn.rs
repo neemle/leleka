@@ -127,16 +127,25 @@ pub(super) fn bench_case(
             continue; // the decode kernel (the upstream dispatch uses it for at most 16 queries)
         }
         let (got, us) = time_variant(rig, run, (&scores_d, &steps_d), out_len);
-        match &reference {
-            None => reference = Some(got),
-            Some(r) => assert!(
-                *r == got,
-                "case {case} (p0 {p0}, rows {rows}, style {style}): {name} ids differ from the original"
-            ),
-        }
+        match_reference(&mut reference, got, (case, p0, rows, style), name);
         line.push_str(&format!(" {name} {us:.1} us;"));
     }
     eprintln!("{line} ids equal");
+}
+
+/// The first variant's ids are the reference; every later variant must write the same ids.
+fn match_reference(
+    reference: &mut Option<Vec<u8>>,
+    got: Vec<u8>,
+    (case, p0, rows, style): (usize, usize, usize, u8),
+    name: &str,
+) {
+    match reference {
+        None => *reference = Some(got),
+        Some(r) => {
+            assert!(*r == got, "case {case} (p0 {p0}, rows {rows}, style {style}): {name} ids differ from the original")
+        }
+    }
 }
 
 /// Runs one variant warm, then 20 launches drained once; returns the ids it wrote and the per-launch microseconds.

@@ -9,25 +9,32 @@ use super::*;
 pub(crate) fn pcie_fast_kernel() -> Option<(&'static str, [u32; 3], [u32; 3])> {
     static CHOICE: std::sync::OnceLock<Option<(&'static str, [u32; 3], [u32; 3])>> = std::sync::OnceLock::new();
     *CHOICE.get_or_init(|| {
-        let name = match std::env::var("LELEKA_PCIE_KERNEL").ok()?.as_str() {
-            "k1u4" => "verify_fetch_spans_k1u4_kernel",
-            "k1u8" => "verify_fetch_spans_k1u8_kernel",
-            "k1u16" => "verify_fetch_spans_k1u16_kernel",
-            "k2u4" => "verify_fetch_spans_k2u4_kernel",
-            "k2u8" => "verify_fetch_spans_k2u8_kernel",
-            "k2u16" => "verify_fetch_spans_k2u16_kernel",
-            _ => return None,
-        };
-        let (blocks, threads) = std::env::var("LELEKA_PCIE_GRID")
-            .ok()
-            .and_then(|v| {
-                let (b, t) = v.split_once('x')?;
-                Some((b.parse::<u32>().ok()?, t.parse::<u32>().ok()?))
-            })
-            .filter(|&(b, t)| (1..=4096).contains(&b) && (32..=1024).contains(&t) && t % 32 == 0)
-            .unwrap_or((48 * 8, 256));
+        let name = pcie_kernel_name(std::env::var("LELEKA_PCIE_KERNEL").ok()?.as_str())?;
+        let (blocks, threads) = pcie_grid(std::env::var("LELEKA_PCIE_GRID").ok());
         Some((name, [blocks, 1, 1], [threads, 1, 1]))
     })
+}
+
+fn pcie_kernel_name(choice: &str) -> Option<&'static str> {
+    Some(match choice {
+        "k1u4" => "verify_fetch_spans_k1u4_kernel",
+        "k1u8" => "verify_fetch_spans_k1u8_kernel",
+        "k1u16" => "verify_fetch_spans_k1u16_kernel",
+        "k2u4" => "verify_fetch_spans_k2u4_kernel",
+        "k2u8" => "verify_fetch_spans_k2u8_kernel",
+        "k2u16" => "verify_fetch_spans_k2u16_kernel",
+        _ => return None,
+    })
+}
+
+fn pcie_grid(value: Option<String>) -> (u32, u32) {
+    value
+        .and_then(|v| {
+            let (b, t) = v.split_once('x')?;
+            Some((b.parse::<u32>().ok()?, t.parse::<u32>().ok()?))
+        })
+        .filter(|&(b, t)| (1..=4096).contains(&b) && (32..=1024).contains(&t) && t % 32 == 0)
+        .unwrap_or((48 * 8, 256))
 }
 
 /// Every module the MoE producers may launch from (the lead loads them all before capture).
@@ -107,8 +114,7 @@ impl ExpertBlob {
 
 /// `native_expert_supported` + `native_expert_layout`.
 pub(super) fn expert_blob(gu_type: u32, d_type: u32, n_embd: usize, n_ff: usize) -> Result<ExpertBlob> {
-    let (qg, qd) = (gu_qk(gu_type), d_qk(d_type));
-    if qg == 0 || qd == 0 || n_embd % qg != 0 || n_ff % qd != 0 || n_embd % 256 != 0 || (n_ff * n_embd) % 256 != 0 {
+    if !expert_dims_supported((gu_qk(gu_type), d_qk(d_type)), n_embd, n_ff) {
         return Err(Error::UnsupportedQwenOperation);
     }
     let gu_row = native_head_row_bytes(gu_type, n_embd)?;
@@ -117,6 +123,9 @@ pub(super) fn expert_blob(gu_type: u32, d_type: u32, n_embd: usize, n_ff: usize)
     let down_off = up_off.checked_mul(2).ok_or(Error::InvalidSize)?;
     let bytes = n_embd.checked_mul(d_row).and_then(|d| d.checked_add(down_off)).ok_or(Error::InvalidSize)?;
     Ok(ExpertBlob { gu_type, d_type, n_embd, n_ff, gu_row, d_row, up_off, down_off, bytes })
+}
+fn expert_dims_supported((qg, qd): (usize, usize), n_embd: usize, n_ff: usize) -> bool {
+    qg != 0 && qd != 0 && n_embd % qg == 0 && n_ff % qd == 0 && n_embd % 256 == 0 && (n_ff * n_embd) % 256 == 0
 }
 impl OriginalVerifyExpertFormats {
     /// Every pair must be one `native_expert_grouped` has kernels for at these dimensions; anything else
@@ -149,11 +158,7 @@ impl<'a, 'ctx> OriginalVerifyMoeBinding<'a, 'ctx> {
         }
         let router_bytes = experts.checked_mul(n_embd).and_then(|x| x.checked_mul(2)).ok_or(Error::InvalidSize)?;
         for layer in &layers {
-            admit(context, layer.router, router_bytes)?;
-            admit(context, layer.gate_inp_shexp, n_embd * 2)?;
-            admit(context, layer.gate_shexp, n_ff * native_head_row_bytes(layer.gate_shexp_type, n_embd)?)?;
-            admit(context, layer.up_shexp, n_ff * native_head_row_bytes(layer.up_shexp_type, n_embd)?)?;
-            admit(context, layer.down_shexp, n_embd * native_head_row_bytes(layer.down_shexp_type, n_ff)?)?;
+            admit_layer(context, layer, (n_embd, n_ff), router_bytes)?;
         }
         Ok(Self { layers, formats, n_embd, n_ff, experts })
     }
@@ -174,29 +179,42 @@ impl<'a, 'ctx> OriginalVerifyMoeBinding<'a, 'ctx> {
     pub(crate) fn addrs(&self, layer: usize) -> Result<MoeLayerAddrs> {
         let l = self.layers.get(layer).ok_or(Error::InvalidQwenShape)?;
         let (n, f) = (self.n_embd, self.n_ff);
-        let address = |b: &DeviceBuffer<'_>, bytes: usize| -> Result<u64> {
-            if b.len() != bytes {
-                return Err(Error::ShapeMismatch { expected: bytes, actual: b.len() });
-            }
-            Ok(handle(b)?.qwen_address())
-        };
         Ok(MoeLayerAddrs {
-            router: address(l.router, self.experts * n * 2)?,
-            gate_inp_shexp: address(l.gate_inp_shexp, n * 2)?,
-            gate_shexp: NativeWeight {
-                ty: l.gate_shexp_type,
-                data: address(l.gate_shexp, f * native_head_row_bytes(l.gate_shexp_type, n)?)?,
-            },
-            up_shexp: NativeWeight {
-                ty: l.up_shexp_type,
-                data: address(l.up_shexp, f * native_head_row_bytes(l.up_shexp_type, n)?)?,
-            },
-            down_shexp: NativeWeight {
-                ty: l.down_shexp_type,
-                data: address(l.down_shexp, n * native_head_row_bytes(l.down_shexp_type, f)?)?,
-            },
+            router: exact_address(l.router, self.experts * n * 2)?,
+            gate_inp_shexp: exact_address(l.gate_inp_shexp, n * 2)?,
+            gate_shexp: shexp_address(l.gate_shexp, l.gate_shexp_type, (f, n))?,
+            up_shexp: shexp_address(l.up_shexp, l.up_shexp_type, (f, n))?,
+            down_shexp: shexp_address(l.down_shexp, l.down_shexp_type, (n, f))?,
         })
     }
+}
+
+/// The device address of `b` when it holds exactly `bytes`.
+fn exact_address(b: &DeviceBuffer<'_>, bytes: usize) -> Result<u64> {
+    if b.len() != bytes {
+        return Err(Error::ShapeMismatch { expected: bytes, actual: b.len() });
+    }
+    Ok(handle(b)?.qwen_address())
+}
+
+/// A shared-expert weight of `rows` rows of `k` values in ggml type `ty`.
+fn shexp_address(b: &DeviceBuffer<'_>, ty: u32, (rows, k): (usize, usize)) -> Result<NativeWeight> {
+    Ok(NativeWeight { ty, data: exact_address(b, rows * native_head_row_bytes(ty, k)?)? })
+}
+
+/// The `new` admission of one layer's router and shared-expert buffers.
+fn admit_layer(
+    context: &Context<'_>,
+    layer: &OriginalVerifyMoeLayerWeights<'_, '_>,
+    (n_embd, n_ff): (usize, usize),
+    router_bytes: usize,
+) -> Result<()> {
+    admit(context, layer.router, router_bytes)?;
+    admit(context, layer.gate_inp_shexp, n_embd * 2)?;
+    admit(context, layer.gate_shexp, n_ff * native_head_row_bytes(layer.gate_shexp_type, n_embd)?)?;
+    admit(context, layer.up_shexp, n_ff * native_head_row_bytes(layer.up_shexp_type, n_embd)?)?;
+    admit(context, layer.down_shexp, n_embd * native_head_row_bytes(layer.down_shexp_type, n_ff)?)?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -104,21 +104,27 @@ fn router_batched(
 
 /// `moe_route` of row `t`: the logits GEMV, then the native top-10 or the generic `router_top10_kernel`.
 fn router_row(spans: &RouterSpans<'_>, knobs: &MoeKnobs, router: u64, t: usize, out: &mut Vec<Launch>) -> Result<()> {
-    let (n_embd, ne, k) = (spans.n_embd, spans.ne, spans.k);
+    let (n_embd, ne) = (spans.n_embd, spans.ne);
     let (x, y) = (spans.mixed(t, 1)?, spans.logits(t, 1)?);
     out.push(plan_bf16_gemv(x, n_embd, router, y, ne, n_embd, ne, 1)?);
     if knobs.native_router {
         out.push(plan_route(y, spans.ids(t, 1)?, spans.weights(t, 1)?, 1)?);
     } else {
-        // router_top10(logits, 1, NE, K, ids, weights): threads = min(NE, 512) rounded to a warp,
-        // smem = taken (NE rounded to 16) + NE doubles + NE floats.
-        let smem = ((ne + 15) & !15) + ne * 8 + ne * 4;
-        let threads = ((ne.min(512) + 31) & !31) as u32;
-        let (ids, weights) = (spans.ids(t, 1)?, spans.weights(t, 1)?);
-        let args = vec![A::P(y), A::I32(1), A::I32(ne as i32), A::I32(k as i32), A::P(ids), A::P(weights)];
-        out.push(Launch::new(&ROUTER_LEGACY, E_ROUTER_TOP10, [1, 1, 1], [threads, 1, 1], smem as u32, args)?);
+        out.push(router_top10_generic(spans, y, t)?);
     }
     Ok(())
+}
+
+/// The generic `router_top10_kernel` launch of row `t` over the logits `y`.
+fn router_top10_generic(spans: &RouterSpans<'_>, y: u64, t: usize) -> Result<Launch> {
+    let (ne, k) = (spans.ne, spans.k);
+    // router_top10(logits, 1, NE, K, ids, weights): threads = min(NE, 512) rounded to a warp,
+    // smem = taken (NE rounded to 16) + NE doubles + NE floats.
+    let smem = ((ne + 15) & !15) + ne * 8 + ne * 4;
+    let threads = ((ne.min(512) + 31) & !31) as u32;
+    let (ids, weights) = (spans.ids(t, 1)?, spans.weights(t, 1)?);
+    let args = vec![A::P(y), A::I32(1), A::I32(ne as i32), A::I32(k as i32), A::P(ids), A::P(weights)];
+    Launch::new(&ROUTER_LEGACY, E_ROUTER_TOP10, [1, 1, 1], [threads, 1, 1], smem as u32, args)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -196,12 +202,19 @@ impl SharedExpert<'_> {
         out.push(plan_quantize_q8_1(self.xm, xq, n_embd, n)?);
         out.push(plan_mmvq(&w.gate_shexp, xq, gate, n_embd, n_ff, n, dispatch)?);
         out.push(plan_mmvq(&w.up_shexp, xq, up, n_embd, n_ff, n, dispatch)?);
+        self.swiglu_down([gate, up, xq, shared], out)?;
+        Ok((gscalar, shared))
+    }
+
+    /// SwiGLU of `gate` and `up` (into `gate`), then the down projection into `shared`.
+    fn swiglu_down(&self, [gate, up, xq, shared]: [u64; 4], out: &mut Vec<Launch>) -> Result<()> {
+        let (n, n_embd, n_ff) = (self.n, self.n_embd, self.n_ff);
         let count = n_ff * n;
         let args = vec![A::P(gate), A::P(up), A::P(gate), A::I32(count as i32)];
         out.push(Launch::new(&SHARED, E_NATIVE_SWIGLU, [count.div_ceil(128) as u32, 1, 1], [128, 1, 1], 0, args)?);
         out.push(plan_quantize_q8_1(gate, xq, n_ff, n)?);
-        out.push(plan_mmvq(&w.down_shexp, xq, shared, n_ff, n_embd, n, dispatch)?);
-        Ok((gscalar, shared))
+        out.push(plan_mmvq(&self.w.down_shexp, xq, shared, n_ff, n_embd, n, self.knobs.dispatch)?);
+        Ok(())
     }
 
     fn gate_scalar(&self, gscalar: u64, out: &mut Vec<Launch>) -> Result<()> {

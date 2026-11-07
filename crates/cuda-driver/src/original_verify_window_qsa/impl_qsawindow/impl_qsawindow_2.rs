@@ -171,51 +171,63 @@ impl<'a> QsaWindow<'a> {
     /// `qsa_q_path`: q/gate split, q RMS norm with `attn_q_norm.weight`, RoPE with the query positions.
     pub fn q_path(&self, q: usize, w: &QsaLayerAddrs, rows: Rows, batched: bool) -> Result<Vec<Launch>> {
         let s = self.rows(q, rows, Some(batched))?;
-        let g = &self.g;
-        let (nh, hd) = (g.heads, g.head_dim);
         let mut out = Vec::new();
         if batched {
-            out.push(self.split_q(s.tb, s.n)?);
-            let data = self.span("qcur", s.tb * nh * hd * 4, s.n * nh * hd * 4)?;
-            let pos = self.span("pos", s.tb * nh * 4, s.n * nh * 4)?;
-            out.extend(self.norm_rope(data, w.weights.q_norm, s.n * nh, hd, pos)?);
+            self.q_chunk(w, (s.tb, s.n), &mut out)?;
         } else {
             for t in s.tb..s.tb + s.n {
-                out.push(self.split_q(t, 1)?);
-                let data = self.span("qcur", t * nh * hd * 4, nh * hd * 4)?;
-                let pos = self.span("pos", t * nh * 4, nh * 4)?;
-                out.extend(self.norm_rope(data, w.weights.q_norm, nh, hd, pos)?);
+                self.q_chunk(w, (t, 1), &mut out)?;
             }
         }
         Ok(out)
+    }
+
+    /// The q path of `count` rows from row `from`: split, then norm + RoPE.
+    fn q_chunk(&self, w: &QsaLayerAddrs, (from, count): (usize, usize), out: &mut Vec<Launch>) -> Result<()> {
+        let (nh, hd) = (self.g.heads, self.g.head_dim);
+        out.push(self.split_q(from, count)?);
+        let data = self.span("qcur", from * nh * hd * 4, count * nh * hd * 4)?;
+        let pos = self.span("pos", from * nh * 4, count * nh * 4)?;
+        out.extend(self.norm_rope(data, w.weights.q_norm, count * nh, hd, pos)?);
+        Ok(())
     }
 
     /// `qsa_index_q_path`: indexer query projection, RMS norm with `indexer.q_norm.weight`, RoPE.
     pub fn index_q_path(&self, q: usize, w: &QsaLayerAddrs, rows: Rows, batched: bool) -> Result<Vec<Launch>> {
         let s = self.rows(q, rows, Some(batched))?;
         let g = &self.g;
-        let (n_in, iq, id, nh) = (g.n, g.index_heads, g.index_dim, g.heads);
-        let gemv = |from: usize, count: usize| -> Result<Launch> {
-            let x = self.span("mixed", from * n_in * 4, count * n_in * 4)?;
-            let y = self.span("qidx", from * iq * id * 4, count * iq * id * 4)?;
-            plan_bf16_gemv(x, n_in, w.weights.index_q_proj, y, iq * id, n_in, iq * id, count)
-        };
+        let (iq, nh) = (g.index_heads, g.heads);
         let mut out = Vec::new();
         if batched {
-            out.push(gemv(s.tb, s.n)?);
-            let data = self.span("qidx", s.tb * iq * id * 4, s.n * iq * id * 4)?;
             // pos_i = pos_ + MT * (NH + NKV); rows [t][IQ]
-            let pos = self.span("pos", (g.max_t * (nh + g.kv_heads) + s.tb * iq) * 4, s.n * iq * 4)?;
-            out.extend(self.norm_rope(data, w.weights.index_q_norm, s.n * iq, id, pos)?);
+            let pos = ((g.max_t * (nh + g.kv_heads) + s.tb * iq) * 4, s.n * iq * 4);
+            self.index_q_chunk(w, (s.tb, s.n), pos, &mut out)?;
         } else {
             for t in s.tb..s.tb + s.n {
-                out.push(gemv(t, 1)?);
-                let data = self.span("qidx", t * iq * id * 4, iq * id * 4)?;
-                let pos = self.span("pos", t * nh * 4, iq * 4)?;
-                out.extend(self.norm_rope(data, w.weights.index_q_norm, iq, id, pos)?);
+                self.index_q_chunk(w, (t, 1), (t * nh * 4, iq * 4), &mut out)?;
             }
         }
         Ok(out)
+    }
+
+    /// The indexer q path of `count` rows from row `from`: projection, then norm + RoPE with the `pos` span
+    /// (`(offset, bytes)`).
+    fn index_q_chunk(
+        &self,
+        w: &QsaLayerAddrs,
+        (from, count): (usize, usize),
+        pos: (usize, usize),
+        out: &mut Vec<Launch>,
+    ) -> Result<()> {
+        let g = &self.g;
+        let (n_in, iq, id) = (g.n, g.index_heads, g.index_dim);
+        let x = self.span("mixed", from * n_in * 4, count * n_in * 4)?;
+        let y = self.span("qidx", from * iq * id * 4, count * iq * id * 4)?;
+        out.push(plan_bf16_gemv(x, n_in, w.weights.index_q_proj, y, iq * id, n_in, iq * id, count)?);
+        let data = self.span("qidx", from * iq * id * 4, count * iq * id * 4)?;
+        let pos = self.span("pos", pos.0, pos.1)?;
+        out.extend(self.norm_rope(data, w.weights.index_q_norm, count * iq, id, pos)?);
+        Ok(())
     }
 }
 

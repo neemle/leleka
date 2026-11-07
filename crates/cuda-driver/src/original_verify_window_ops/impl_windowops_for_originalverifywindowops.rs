@@ -5,27 +5,9 @@ use super::*;
 
 impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
     fn embed(&mut self) -> Result<()> {
-        let g = self.geometry();
-        let t = self.t;
-        let tokens = handle(self.resources.embed.tokens_mut()?)?.qwen_address();
-        let source = self.journal().address("tok", 0, t * 4)?;
-        // The embedding rows read their own staged token bank; the verifier's staged tokens are
-        // copied (device to device, in capture order) into it before the gather.
-        self.submit(vec![command(
-            "verify_copy_i32_from_mapped_kernel",
-            [1, 1, 1],
-            [128, 1, 1],
-            vec![Arg::Address(tokens), Arg::Address(source), Arg::I32(t as i32)],
-        )?])?;
+        self.embed_stage_tokens()?;
         self.resources.embed.capture(self.capture)?;
-        let embedded = handle(self.resources.embed.output_device()?)?.qwen_address();
-        let residual = self.journal().address("R", 0, t * g.hc * g.n * 4)?;
-        self.submit(vec![command(
-            "verify_broadcast_streams_kernel",
-            [(g.n * g.hc).div_ceil(256) as u32, t as u32, 1],
-            [256, 1, 1],
-            vec![Arg::Address(embedded), Arg::Address(residual), Arg::I64(g.n as i64), Arg::I32(g.hc as i32)],
-        )?])
+        self.embed_broadcast()
     }
     fn stamp(&mut self, layer: usize, stage: usize) -> Result<()> {
         self.resources.base.journal.capture_stamp(self.capture, layer, stage)
@@ -53,7 +35,8 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
     fn mmvq(&mut self, layer: usize, projection: Projection, rows: Rows) -> Result<()> {
         if self.side_gdn() {
             match projection {
-                // SIDE_MIXER: the gates and the gate projection of this GDN layer are issued here, beside the qkv projection and the conv
+                // SIDE_MIXER: the gates and the gate projection of this GDN layer are issued here, beside the qkv
+                // projection and the conv
                 Projection::GdnQkv => self.issue_gdn_side(layer, rows)?,
                 // ... and are not issued again where the literal order has them
                 Projection::GdnGate => return Ok(()),

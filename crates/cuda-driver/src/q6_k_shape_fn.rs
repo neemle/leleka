@@ -4,6 +4,26 @@
 use super::*;
 
 pub(super) fn q6_k_shape(rows: usize, columns: usize) -> Result<Q6KShape> {
+    let (rows_abi, columns_abi) = q6_abi_extents(rows, columns)?;
+    let weight_blocks = rows.checked_mul(columns / 256).ok_or(Error::InvalidQ6KProjectionShape)?;
+    let weight_bytes = q6_checked_bytes(weight_blocks, 210)?;
+    let activation_bytes = q6_checked_bytes(columns, 4)?;
+    let output_bytes = q6_checked_bytes(rows, 4)?;
+    let scratch_bytes = q6_checked_bytes(columns / 32, 36)?;
+    let (quant_grid, projection_grid) = q6_grids(rows, columns)?;
+    Ok(Q6KShape {
+        weight_bytes,
+        activation_bytes,
+        output_bytes,
+        scratch_bytes,
+        rows: rows_abi,
+        columns: columns_abi,
+        quant_grid,
+        projection_grid,
+    })
+}
+/// The `u32` kernel extents of a Q6_K projection: non-empty, whole 256-value blocks, within `i32`.
+fn q6_abi_extents(rows: usize, columns: usize) -> Result<(u32, u32)> {
     if rows == 0 || columns == 0 || !columns.is_multiple_of(256) {
         return Err(Error::InvalidQ6KProjectionShape);
     }
@@ -12,22 +32,7 @@ pub(super) fn q6_k_shape(rows: usize, columns: usize) -> Result<Q6KShape> {
     if rows_abi > i32::MAX as u32 || columns_abi > i32::MAX as u32 {
         return Err(Error::InvalidQ6KProjectionShape);
     }
-    let weight_blocks = rows.checked_mul(columns / 256).ok_or(Error::InvalidQ6KProjectionShape)?;
-    let weight_bytes = q6_checked_bytes(weight_blocks, 210)?;
-    let activation_bytes = q6_checked_bytes(columns, 4)?;
-    let output_bytes = q6_checked_bytes(rows, 4)?;
-    let scratch_bytes = q6_checked_bytes(columns / 32, 36)?;
-    let (quant_grid, projection_ctas) = q6_grids(rows, columns)?;
-    Ok(Q6KShape {
-        weight_bytes,
-        activation_bytes,
-        output_bytes,
-        scratch_bytes,
-        rows: rows_abi,
-        columns: columns_abi,
-        quant_grid: u32::try_from(quant_grid).map_err(|_| Error::InvalidQ6KProjectionShape)?,
-        projection_grid: u32::try_from(projection_ctas).map_err(|_| Error::InvalidQ6KProjectionShape)?,
-    })
+    Ok((rows_abi, columns_abi))
 }
 /// `elements * width` bytes, within the context's size limit.
 fn q6_checked_bytes(elements: usize, width: usize) -> Result<usize> {
@@ -36,7 +41,7 @@ fn q6_checked_bytes(elements: usize, width: usize) -> Result<usize> {
     Ok(bytes)
 }
 /// The quantize grid and the projection CTA count (four rows per CTA below four K blocks).
-fn q6_grids(rows: usize, columns: usize) -> Result<(usize, usize)> {
+fn q6_grids(rows: usize, columns: usize) -> Result<(u32, u32)> {
     let quant_grid = columns / 256;
     if quant_grid == 0 || quant_grid > i32::MAX as usize {
         return Err(Error::InvalidQ6KProjectionShape);
@@ -46,19 +51,17 @@ fn q6_grids(rows: usize, columns: usize) -> Result<(usize, usize)> {
     if projection_ctas == 0 || projection_ctas > i32::MAX as usize {
         return Err(Error::InvalidQ6KProjectionShape);
     }
-    Ok((quant_grid, projection_ctas))
+    Ok((
+        u32::try_from(quant_grid).map_err(|_| Error::InvalidQ6KProjectionShape)?,
+        u32::try_from(projection_ctas).map_err(|_| Error::InvalidQ6KProjectionShape)?,
+    ))
 }
 pub(super) fn matvec_shape(rows: usize, columns: usize) -> Result<MatvecShape> {
     let rows_abi = u32::try_from(rows).map_err(|_| Error::InvalidMatvecShape)?;
     let columns_abi = u32::try_from(columns).map_err(|_| Error::InvalidMatvecShape)?;
-    let bytes = |elements: Option<usize>| -> Result<usize> {
-        let bytes = elements.and_then(|v| v.checked_mul(4)).ok_or(Error::InvalidMatvecShape)?;
-        valid_size(bytes).map_err(|_| Error::InvalidMatvecShape)?;
-        Ok(bytes)
-    };
-    let matrix_bytes = bytes(rows.checked_mul(columns))?;
-    let vector_bytes = bytes(Some(columns))?;
-    let output_bytes = bytes(Some(rows))?;
+    let matrix_bytes = matvec_bytes(rows.checked_mul(columns))?;
+    let vector_bytes = matvec_bytes(Some(columns))?;
+    let output_bytes = matvec_bytes(Some(rows))?;
     let grid = u64::from(rows_abi).div_ceil(128);
     if grid == 0 || grid > i32::MAX as u64 {
         return Err(Error::InvalidMatvecShape);
@@ -71,6 +74,13 @@ pub(super) fn matvec_shape(rows: usize, columns: usize) -> Result<MatvecShape> {
         columns: columns_abi,
         grid: u32::try_from(grid).map_err(|_| Error::InvalidMatvecShape)?,
     })
+}
+
+/// `elements * 4` bytes, within the context's size limit.
+fn matvec_bytes(elements: Option<usize>) -> Result<usize> {
+    let bytes = elements.and_then(|v| v.checked_mul(4)).ok_or(Error::InvalidMatvecShape)?;
+    valid_size(bytes).map_err(|_| Error::InvalidMatvecShape)?;
+    Ok(bytes)
 }
 
 pub(super) fn matvec_allocations(

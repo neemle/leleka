@@ -66,12 +66,7 @@ fn original_products<'c>(
     [embedding, streams, history]: [&[f32]; 3],
     buffers: &mut [Option<DeviceBuffer<'c>>; 13],
 ) -> Result<Reference> {
-    for (i, size) in SIZES[..13].iter().enumerate() {
-        buffers[i] = Some(context.allocate(*size)?);
-    }
-    for (slot, values) in [(0, embedding), (1, streams), (2, history)] {
-        buffers[slot].as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&float_staging(values)?)?;
-    }
+    allocate_role_buffers(context, buffers, [embedding, streams, history])?;
     let mut products = Vec::new();
     products.try_reserve_exact(10).map_err(|_| Error::HostAllocation)?;
     for role in 0..10 {
@@ -82,6 +77,20 @@ fn original_products<'c>(
     }
     Ok(Reference { products, refusal: None })
 }
+/// The thirteen buffers of the ten operators, with the embedding, stream and history inputs uploaded.
+fn allocate_role_buffers<'c>(
+    context: &'c Context<'_>,
+    buffers: &mut [Option<DeviceBuffer<'c>>; 13],
+    [embedding, streams, history]: [&[f32]; 3],
+) -> Result<()> {
+    for (i, size) in SIZES[..13].iter().enumerate() {
+        buffers[i] = Some(context.allocate(*size)?);
+    }
+    for (slot, values) in [(0, embedding), (1, streams), (2, history)] {
+        buffers[slot].as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&float_staging(values)?)?;
+    }
+    Ok(())
+}
 /// One operator onto its disjoint true whole output, retaining all original dependencies.
 fn run_role(
     context: &Context<'_>,
@@ -89,26 +98,63 @@ fn run_role(
     buffers: &mut [Option<DeviceBuffer<'_>>; 13],
     role: usize,
 ) -> Result<()> {
-    use crate::Bf16ProjectionShape as Shape;
     let (inputs, outputs) = buffers.split_at_mut(OUTPUTS[role]);
-    let get = |i: usize| inputs[i].as_ref().ok_or(Error::ContextPoisoned);
     if role == 7 {
-        return conv_history_role(context, weights[5], (get(2)?, get(9)?), outputs);
+        return conv_history_role(context, weights[5], (role_input(inputs, 2)?, role_input(inputs, 9)?), outputs);
     }
     let output = outputs[0].as_mut().ok_or(Error::ContextPoisoned)?;
     match role {
-        0 => context.bf16_f32(weights[0], get(0)?, output, Shape { rows: 10240, columns: 2560 })?,
-        1 => context.bf16_f32(weights[1], get(0)?, output, Shape { rows: 2560, columns: 2560 })?,
-        2 => context.ple_grouped_norm_f32(get(3)?, weights[2], output)?,
-        3 => context.ple_grouped_norm_f32(get(1)?, weights[3], output)?,
-        4 => context.ple_signed_gate_f32(get(5)?, get(6)?, output)?,
-        5 => context.ple_broadcast_f32(get(4)?, get(7)?, output)?,
-        6 => context.ple_grouped_norm_f32(get(8)?, weights[4], output)?,
-        8 => (),
-        9 => context.ple_residual_f32(get(1)?, get(8)?, get(10)?, output)?,
+        0 | 1 => projection_role(context, weights, inputs, (role, output)),
+        2 | 3 | 6 => grouped_norm_role(context, weights, inputs, (role, output)),
+        4 | 5 => elementwise_role(context, inputs, (role, output)),
+        8 => Ok(()),
+        9 => context.ple_residual_f32(role_input(inputs, 1)?, role_input(inputs, 8)?, role_input(inputs, 10)?, output),
         _ => unreachable!(),
     }
-    Ok(())
+}
+/// Input buffer `i` of a role.
+fn role_input<'a, 'c>(inputs: &'a [Option<DeviceBuffer<'c>>], i: usize) -> Result<&'a DeviceBuffer<'c>> {
+    inputs[i].as_ref().ok_or(Error::ContextPoisoned)
+}
+/// Roles 0 and 1: the key and value BF16 projections of the embedding.
+fn projection_role(
+    context: &Context<'_>,
+    weights: [&DeviceBuffer<'_>; 6],
+    inputs: &[Option<DeviceBuffer<'_>>],
+    (role, output): (usize, &mut DeviceBuffer<'_>),
+) -> Result<()> {
+    use crate::Bf16ProjectionShape as Shape;
+    match role {
+        0 => context.bf16_f32(weights[0], role_input(inputs, 0)?, output, Shape { rows: 10240, columns: 2560 }),
+        1 => context.bf16_f32(weights[1], role_input(inputs, 0)?, output, Shape { rows: 2560, columns: 2560 }),
+        _ => unreachable!(),
+    }
+}
+/// Roles 2, 3 and 6: the grouped norms.
+fn grouped_norm_role(
+    context: &Context<'_>,
+    weights: [&DeviceBuffer<'_>; 6],
+    inputs: &[Option<DeviceBuffer<'_>>],
+    (role, output): (usize, &mut DeviceBuffer<'_>),
+) -> Result<()> {
+    match role {
+        2 => context.ple_grouped_norm_f32(role_input(inputs, 3)?, weights[2], output),
+        3 => context.ple_grouped_norm_f32(role_input(inputs, 1)?, weights[3], output),
+        6 => context.ple_grouped_norm_f32(role_input(inputs, 8)?, weights[4], output),
+        _ => unreachable!(),
+    }
+}
+/// Roles 4 and 5: the signed gate and the broadcast.
+fn elementwise_role(
+    context: &Context<'_>,
+    inputs: &[Option<DeviceBuffer<'_>>],
+    (role, output): (usize, &mut DeviceBuffer<'_>),
+) -> Result<()> {
+    match role {
+        4 => context.ple_signed_gate_f32(role_input(inputs, 5)?, role_input(inputs, 6)?, output),
+        5 => context.ple_broadcast_f32(role_input(inputs, 4)?, role_input(inputs, 7)?, output),
+        _ => unreachable!(),
+    }
 }
 /// The convolution and the shifted history are two outputs of one operator.
 fn conv_history_role<'c>(
@@ -187,7 +233,8 @@ fn original_first_whole_ple_queue_causal_history_status_reset_and_cleanup() {
     assert_eq!(tally.differences, 0);
     assert_eq!(tally.guards, 16);
     eprintln!(
-        "PLE_CLOSED_QUEUE PASS words={} differences={} guards={} original_first=true causal_history=true allocated0=true",
+        "PLE_CLOSED_QUEUE PASS words={} differences={} guards={} \
+         original_first=true causal_history=true allocated0=true",
         tally.words, tally.differences, tally.guards
     );
     tiny_budget_refused(&device);
@@ -249,16 +296,26 @@ fn queue_cases<'c>(
     let q = queue.as_mut().ok_or(Error::ContextPoisoned)?;
     let mut tally = Tally::default();
     let history = causal_history_cases(context, q, weights, &mut tally)?;
+    refusal_cases(context, foreign, (q, weights, foreign_weight), (&history[..], &mut tally))?;
+    Ok(tally)
+}
+/// Everything after the causal history: corrupted weights, invalid inputs, the foreign weight, the alias and the
+/// status buffer.
+fn refusal_cases<'c>(
+    context: &'c Context<'c>,
+    foreign: &'c Context<'c>,
+    (q, weights, foreign_weight): (&mut PleClosedQueue<'c>, &mut Vec<DeviceBuffer<'c>>, &mut Option<DeviceBuffer<'c>>),
+    (history, tally): (&[f32], &mut Tally),
+) -> Result<()> {
     let embedding = values(2560, 3, false);
     let streams = values(10240, 5, false);
-    let inputs = (&embedding[..], &streams[..], &history[..]);
-    corrupted_weight_cases(context, q, weights, inputs, &mut tally)?;
+    let inputs = (&embedding[..], &streams[..], history);
+    corrupted_weight_cases(context, q, weights, inputs, tally)?;
     let before = read(q.buffer(12)?)?;
-    invalid_input_cases(q, weights, inputs, &mut tally);
+    invalid_input_cases(q, weights, inputs, tally);
     *foreign_weight = Some(foreign.allocate(1024)?);
-    foreign_weight_case(q, weights, foreign_weight.as_ref().ok_or(Error::ContextPoisoned)?, inputs, &mut tally);
-    alias_refused_and_status_unchanged(q, &before, &mut tally)?;
-    Ok(tally)
+    foreign_weight_case(q, weights, foreign_weight.as_ref().ok_or(Error::ContextPoisoned)?, inputs, tally);
+    alias_refused_and_status_unchanged(q, &before, tally)
 }
 /// A weight view of the queue's own buffer is refused, and the status buffer still holds what it held before the
 /// refusals.
@@ -322,9 +379,7 @@ fn corrupted_weight_cases<'c>(
     tally: &mut Tally,
 ) -> Result<()> {
     for (weight, offset, bytes) in corruptions() {
-        let mut saved = staging(weights[weight].bytes)?;
-        weights[weight].copy_to(&mut saved)?;
-        weights[weight].copy_from_range(offset, &bytes)?;
+        let saved = corrupt_weight(weights, (weight, offset), &bytes)?;
         let old = original(context, refs(weights), embedding, streams, history)?;
         let (refusal, _) = queued(q, refs(weights), embedding, streams, history)?;
         if old.refusal.is_none() || old.refusal != refusal {
@@ -335,6 +390,13 @@ fn corrupted_weight_cases<'c>(
         restored_weight_case(context, q, weights, (embedding, streams, history), tally)?;
     }
     Ok(())
+}
+/// Saves weight `weight` and overwrites `bytes` at `offset`; returns the saved bytes.
+fn corrupt_weight(weights: &mut [DeviceBuffer<'_>], (weight, offset): (usize, usize), bytes: &[u8]) -> Result<Vec<u8>> {
+    let mut saved = staging(weights[weight].bytes)?;
+    weights[weight].copy_to(&mut saved)?;
+    weights[weight].copy_from_range(offset, bytes)?;
+    Ok(saved)
 }
 /// With the weight restored the original and the queue give identical, finite products again.
 fn restored_weight_case<'c>(

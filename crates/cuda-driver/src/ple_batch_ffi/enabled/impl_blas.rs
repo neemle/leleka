@@ -259,20 +259,30 @@ fn gdn_shape_admitted(bf16: bool, (t, n, k): (i32, i32, i32), (ldy, y_offset): (
     if !(1..=8192).contains(&t) {
         return Err(Error::InvalidQwenShape);
     }
-    if bf16 {
-        let interleaved = (n, k, ldy) == (48, 2560, 96) && matches!(y_offset, 0 | 48);
-        let moe = matches!((n, k), (512, 2560) | (1, 2560)) && ldy == n && y_offset == 0;
-        if (!interleaved && !moe) || (*beta != 0.0 && *beta != 1.0) {
-            return Err(Error::InvalidQwenShape);
-        }
-    } else if !matches!((n, k), (10240, 2560) | (6144, 2560) | (2560, 6144) | (640, 2560) | (2560, 640))
-        || ldy != n
-        || y_offset != 0
-        || *beta != 0.0
-    {
+    let admitted = if bf16 {
+        gdn_bf16_shape_admitted((n, k), (ldy, y_offset), beta)
+    } else {
+        gdn_f16_shape_admitted((n, k), (ldy, y_offset), beta)
+    };
+    if !admitted {
         return Err(Error::InvalidQwenShape);
     }
     Ok(())
+}
+
+/// The BF16 layouts of `gdn_shape_admitted`: the interleaved Alpha/Beta and the router / shared scalar.
+fn gdn_bf16_shape_admitted((n, k): (i32, i32), (ldy, y_offset): (i32, usize), beta: &f32) -> bool {
+    let interleaved = (n, k, ldy) == (48, 2560, 96) && matches!(y_offset, 0 | 48);
+    let moe = matches!((n, k), (512, 2560) | (1, 2560)) && ldy == n && y_offset == 0;
+    (interleaved || moe) && (*beta == 0.0 || *beta == 1.0)
+}
+
+/// The F16 layouts of `gdn_shape_admitted`: QKV, Z, Out and the shared expert.
+fn gdn_f16_shape_admitted((n, k): (i32, i32), (ldy, y_offset): (i32, usize), beta: &f32) -> bool {
+    matches!((n, k), (10240, 2560) | (6144, 2560) | (2560, 6144) | (640, 2560) | (2560, 640))
+        && ldy == n
+        && y_offset == 0
+        && *beta == 0.0
 }
 
 /// The driver and cuBLAS entry points `Blas::init_handle` binds.
