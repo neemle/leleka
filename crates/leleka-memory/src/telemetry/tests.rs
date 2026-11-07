@@ -69,14 +69,13 @@ fn the_nan_guard_reports_each_healed_and_unhealed_window() {
     *lock(&STATE) = None;
 }
 
-#[test]
-fn the_engine_line_carries_the_figures_of_one_request_and_stays_small() {
+fn engine_line(r: &RequestLine<'_>) -> String {
     use leleka_obs::{Format, Level, Settings};
     let json = Settings { min_level: Level::Info, format: Format::Json, debug: false, legacy: false };
-    let line = |r: &RequestLine<'_>| format_line_for_test(&json, r);
-    fn format_line_for_test(json: &Settings, r: &RequestLine<'_>) -> String {
-        leleka_obs::format_line(json, 1_793_613_072_345, Level::Info, "engine", "request", &request_line_fields(r), 0)
-    }
+    leleka_obs::format_line(&json, 1_793_613_072_345, Level::Info, "engine", "request", &request_line_fields(r), 0)
+}
+
+fn assert_the_full_engine_line_carries_the_figures() {
     let full = RequestLine {
         request_id: "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
         input_tokens: 182_341,
@@ -88,7 +87,7 @@ fn the_engine_line_carries_the_figures_of_one_request_and_stays_small() {
         rounds: 131,
         shares: Some((91.4, 5.1, 3.5)),
     };
-    let text = line(&full);
+    let text = engine_line(&full);
     for expected in [
         "\"comp\":\"engine\"",
         "\"rid\":\"0b1c2d3e",
@@ -101,8 +100,13 @@ fn the_engine_line_carries_the_figures_of_one_request_and_stays_small() {
     }
     assert!(text.len() < 512, "{} bytes: {text}", text.len());
     eprintln!("ENGINE-LINE-BYTES {} {text}", text.len());
+}
+
+#[test]
+fn the_engine_line_carries_the_figures_of_one_request_and_stays_small() {
+    assert_the_full_engine_line_carries_the_figures();
     // without the expert tier the three shares are left out; an idle request has no rates
-    let idle = line(&RequestLine {
+    let idle = engine_line(&RequestLine {
         request_id: "r",
         input_tokens: 0,
         reused_tokens: 0,
@@ -128,14 +132,7 @@ fn the_tier_share_of_a_request_is_the_difference_to_the_previous_one() {
     assert_eq!(tier_shares(Some(&second), &first), (90.0, 6.0, 4.0));
 }
 
-#[test]
-fn the_engine_reports_the_speculative_loop_and_the_expert_tier_per_request() {
-    let _serial = lock(&SERIAL);
-    *lock(&STATE) = None;
-    let first: serde_json::Value = serde_json::from_str(&render_now(&measured())).unwrap();
-    assert!(first["last_request"].is_null() && first["expert_tier"].is_null());
-    assert_eq!(first["spec"]["rounds"], 0);
-    assert!(first["spec"]["tokens_per_round"].is_null());
+fn report_two_requests_the_second_without_tier_counters() {
     request_started(1000);
     tokens_delivered(300);
     request_finished(1000, 400, 300, 600.0, 3000.0);
@@ -154,6 +151,17 @@ fn the_engine_reports_the_speculative_loop_and_the_expert_tier_per_request() {
     request_started(1000);
     request_finished(1000, 0, 100, 1200.0, 1000.0);
     request_detail("req-2", 50, None);
+}
+
+#[test]
+fn the_engine_reports_the_speculative_loop_and_the_expert_tier_per_request() {
+    let _serial = lock(&SERIAL);
+    *lock(&STATE) = None;
+    let first: serde_json::Value = serde_json::from_str(&render_now(&measured())).unwrap();
+    assert!(first["last_request"].is_null() && first["expert_tier"].is_null());
+    assert_eq!(first["spec"]["rounds"], 0);
+    assert!(first["spec"]["tokens_per_round"].is_null());
+    report_two_requests_the_second_without_tier_counters();
     let doc: serde_json::Value = serde_json::from_str(&render_now(&measured())).unwrap();
     assert_eq!(doc["spec"]["rounds"], 150);
     assert_eq!(doc["spec"]["tokens"], 400);

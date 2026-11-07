@@ -2,9 +2,12 @@
 
 use super::*;
 
-const MEMINFO: &str = "MemTotal:       127091644 kB\nMemFree:         2612464 kB\nMemAvailable:   20699384 kB\nBuffers:           37200 kB\n\
-Cached:         73044620 kB\nSwapCached:        22052 kB\nSwapTotal:      65535996 kB\nSwapFree:       65452100 kB\nShmem:          54338244 kB\n\
-Mlocked:            8724 kB\nUnevictable:        8724 kB\nHugePages_Total:       0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\n";
+const MEMINFO: &str = "MemTotal:       127091644 kB\nMemFree:         2612464 kB\nMemAvailable:   20699384 kB\n\
+Buffers:           37200 kB\n\
+Cached:         73044620 kB\nSwapCached:        22052 kB\n\
+SwapTotal:      65535996 kB\nSwapFree:       65452100 kB\nShmem:          54338244 kB\n\
+Mlocked:            8724 kB\nUnevictable:        8724 kB\nHugePages_Total:       0\n\
+Hugepagesize:       2048 kB\nHugetlb:               0 kB\n";
 
 #[test]
 fn meminfo_reads_the_5090_server_snapshot() {
@@ -37,7 +40,8 @@ fn meminfo_never_turns_a_malformed_or_duplicated_number_into_a_value() {
 
 #[test]
 fn status_reads_pinned_locked_and_swap() {
-    let t = "Name:\tleleka\nVmPeak:\t 1 kB\nVmPin:\t 52428800 kB\nVmHWM:\t 70000000 kB\nVmRSS:\t 61000000 kB\nRssAnon:\t 1000 kB\nRssFile:\t 2000 kB\n\
+    let t = "Name:\tleleka\nVmPeak:\t 1 kB\nVmPin:\t 52428800 kB\nVmHWM:\t 70000000 kB\nVmRSS:\t 61000000 kB\n\
+RssAnon:\t 1000 kB\nRssFile:\t 2000 kB\n\
 RssShmem:\t 3000 kB\nVmSwap:\t 12 kB\nVmLck:\t 8 kB\nThreads:\t 41\nCapEff:\t0000000000004000\n";
     let s = parse_status(t);
     assert_eq!(s.vm_pin, Some(52_428_800 * 1024));
@@ -51,7 +55,9 @@ RssShmem:\t 3000 kB\nVmSwap:\t 12 kB\nVmLck:\t 8 kB\nThreads:\t 41\nCapEff:\t000
 
 #[test]
 fn memlock_limit_reads_numbers_and_unlimited() {
-    let t = "Limit                     Soft Limit           Hard Limit           Units     \nMax locked memory         8388608              8388608              bytes     \nMax address space         unlimited            unlimited            bytes     \n";
+    let t = "Limit                     Soft Limit           Hard Limit           Units     \nMax locked \
+memory         8388608              8388608              bytes     \nMax address space         unlimited            \
+unlimited            bytes     \n";
     assert_eq!(parse_memlock_limit(t), Some((8 << 20, 8 << 20)));
     let u = "Max locked memory         unlimited            unlimited            bytes     \n";
     assert_eq!(parse_memlock_limit(u), Some((u64::MAX, u64::MAX)));
@@ -60,7 +66,8 @@ fn memlock_limit_reads_numbers_and_unlimited() {
 
 #[test]
 fn psi_needs_both_lines_and_all_fields() {
-    let t = "some avg10=0.00 avg60=0.01 avg300=0.00 total=2586497190\nfull avg10=1.50 avg60=0.01 avg300=0.00 total=2572226352\n";
+    let t = "some avg10=0.00 avg60=0.01 avg300=0.00 total=2586497190\nfull avg10=1.50 avg60=0.01 avg300=0.00 \
+total=2572226352\n";
     let p = parse_psi(t).unwrap();
     assert_eq!(p.some.total_us, 2_586_497_190);
     assert!((p.full.avg10 - 1.5).abs() < 1e-9);
@@ -98,7 +105,9 @@ fn cgroup_files() {
 #[test]
 fn smaps_finds_the_memfd_mapping_with_its_swap() {
     let t = "7f0000000000-7f0100000000 r--s 00000000 00:01 4242                       /memfd:kar-archive (deleted)\n\
-Size:           4194304 kB\nKernelPageSize:        4 kB\nRss:             4000000 kB\nSwap:             194304 kB\nLocked:           0 kB\n\
+Size:           4194304 kB\n\
+KernelPageSize:        4 kB\nRss:             4000000 kB\n\
+Swap:             194304 kB\nLocked:           0 kB\n\
 55e0-55e1 r-xp 00000000 08:01 1 /usr/bin/x\nSize: 4 kB\nRss: 4 kB\nSwap: 0 kB\nLocked: 0 kB\n";
     let e = parse_smaps(t);
     assert_eq!(e.len(), 2);

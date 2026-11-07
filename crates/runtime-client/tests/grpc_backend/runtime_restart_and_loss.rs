@@ -12,6 +12,16 @@ async fn a_restarted_runtime_is_refused_before_dispatch_and_reattach_follows_the
         blocking(backend, |b| b.capabilities().supported_models.is_empty()).await;
     assert!(!empty, "a healthy attached runtime advertises its model");
 
+    let backend = assert_a_restarted_runtime_is_refused(&server, backend, attached).await;
+    assert_reattach_follows_the_new_epoch(&server, backend).await;
+    server.finish().await;
+}
+
+async fn assert_a_restarted_runtime_is_refused(
+    server: &Server,
+    backend: GrpcBackend,
+    attached: LoadedModel,
+) -> GrpcBackend {
     // The runtime process restarts and loads the same model again: same handle, new epoch.
     server.fake.restart();
     server.fake.set_loaded(Some(loaded("h-1")));
@@ -23,7 +33,10 @@ async fn a_restarted_runtime_is_refused_before_dispatch_and_reattach_follows_the
     assert_eq!(error.code, ErrorCode::BackendUnavailable);
     assert!(error.retryable);
     assert!(server.fake.state.lock().unwrap().requests.is_empty());
+    backend
+}
 
+async fn assert_reattach_follows_the_new_epoch(server: &Server, backend: GrpcBackend) {
     // The health probe reports the model as gone until the caller attaches again.
     let (backend, empty) =
         blocking(backend, |b| b.capabilities().supported_models.is_empty()).await;
@@ -34,7 +47,6 @@ async fn a_restarted_runtime_is_refused_before_dispatch_and_reattach_follows_the
     let (_backend, stream) =
         blocking(backend, move |b| b.start_generation(&again, request(&id()))).await;
     assert!(stream.is_ok());
-    server.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

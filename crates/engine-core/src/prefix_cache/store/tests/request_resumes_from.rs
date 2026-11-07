@@ -109,20 +109,20 @@ fn a_checkpoint_between_two_grid_points_is_matched_exactly_and_supersedes_the_on
     let mut other = a.clone();
     other[3 * G + 2] += 1;
     assert_eq!(s.longest_match(&other, other.len()).unwrap().tokens, 3 * G);
+    a_later_tail_supersedes_the_earlier_one(&mut s, &a);
+}
+
+fn a_later_tail_supersedes_the_earlier_one(s: &mut PrefixStore<Payload, Payload>, a: &[i32]) {
     // the next request of the session ends later: its node supersedes the first one
     let nodes = s.node_count();
-    assert_eq!(put_tail(&mut s, &a, 3 * G + 7), Consider::Exists);
+    assert_eq!(put_tail(s, a, 3 * G + 7), Consider::Exists);
     assert_eq!(s.node_count(), nodes, "one added, one superseded");
-    assert_eq!(s.longest_match(&a, a.len()).unwrap().tokens, 3 * G + 7);
+    assert_eq!(s.longest_match(a, a.len()).unwrap().tokens, 3 * G + 7);
     // a tail that starts a new block after a later grid point supersedes it too
-    put(&mut s, &a, 4, true);
-    assert_eq!(put_tail(&mut s, &a, 4 * G + 3), Consider::Exists);
-    assert_eq!(s.longest_match(&a, a.len()).unwrap().tokens, 4 * G + 3);
-    assert_eq!(
-        s.longest_match(&a, 4 * G + 2).unwrap().tokens,
-        4 * G,
-        "the older tails are gone, the grid nodes remain"
-    );
+    put(s, a, 4, true);
+    assert_eq!(put_tail(s, a, 4 * G + 3), Consider::Exists);
+    assert_eq!(s.longest_match(a, a.len()).unwrap().tokens, 4 * G + 3);
+    assert_eq!(s.longest_match(a, 4 * G + 2).unwrap().tokens, 4 * G, "the older tails are gone, the grid nodes remain");
     // summaries and router queries only know grid nodes
     assert!(s.heads().iter().all(|h| h.1 % G == 0));
     assert_eq!(s.heads_by_value().len(), s.heads().len());

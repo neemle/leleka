@@ -161,35 +161,10 @@ fn matvec_allocation_identity_and_absent_handles() {
 }
 #[cfg(not(feature = "cuda-driver"))]
 fn bare_context(driver: &Driver) -> Context<'_> {
-    Context {
-        driver,
-        handle: None,
-        ordinal: 0,
-        budget: 64,
-        allocated: Cell::new(12),
-        poisoned: PoisonCell::new(false),
-        vector_add_kernel: Cell::new(None),
-        matvec_kernel: Cell::new(None),
-        q5_k_kernel: Cell::new(None),
-        q6_k_kernel: Cell::new(None),
-        common_quantizer: Cell::new(None),
-        grouped_iq3: Cell::new(None),
-        grouped_iq2: Cell::new(None),
-        grouped_iq3_s: Cell::new(None),
-        grouped_iq4_xs: Cell::new(None),
-        grouped_iq3_s_nc4: Cell::new(None),
-        grouped_iq4_xs_nc4: Cell::new(None),
-        grouped_swiglu: Cell::new(None),
-        grouped_down_iq4: Cell::new(None),
-        grouped_down_q2: Cell::new(None),
-        gr_read_guard_kernel: Cell::new(None),
-        projection_kernels: std::array::from_fn(|_| Cell::new(None)),
-        qwen_kernels: qwen_dispatch::Cache::new(),
-        kar_levels: Cell::new(None),
-        experimental: std::array::from_fn(|_| Cell::new(None)),
-        window_modules: RefCell::new(Vec::new()),
-        deferred_frees: RefCell::new(Vec::new()),
-    }
+    let mut context = Context::fresh(driver, ffi::ContextHandle::synthetic(0), 0, 64);
+    context.handle = None;
+    context.allocated = Cell::new(12);
+    context
 }
 #[cfg(not(feature = "cuda-driver"))]
 #[test]

@@ -154,7 +154,7 @@ impl<'driver> Device<'driver> {
     }
 }
 impl<'driver> Context<'driver> {
-    fn fresh(driver: &'driver Driver, handle: ffi::ContextHandle, ordinal: i32, budget: usize) -> Self {
+    pub(super) fn fresh(driver: &'driver Driver, handle: ffi::ContextHandle, ordinal: i32, budget: usize) -> Self {
         Context {
             driver,
             handle: Some(handle),

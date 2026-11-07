@@ -5,12 +5,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-#[test]
-fn the_default_ceiling_is_the_new_one_and_the_legacy_switch_restores_the_old_policy_exactly() {
-    let new = AdaptiveConfig::new(8, 7);
-    assert_eq!(new.min_p_hi, FLOOR_CEILING);
-    let legacy = new.with_policy(Some("legacy"));
-    assert_eq!(legacy.min_p_hi, 0.90);
+fn assert_legacy_is_the_earlier_policy_but_for_the_ceiling(new: AdaptiveConfig, legacy: AdaptiveConfig) {
     // everything but the ceiling is the earlier policy's, field by field
     let earlier = AdaptiveConfig {
         max_t: 8,
@@ -31,6 +26,15 @@ fn the_default_ceiling_is_the_new_one_and_the_legacy_switch_restores_the_old_pol
     assert_eq!(new.with_policy(Some("v1")), earlier);
     assert_eq!(new.with_policy(None), new);
     assert_eq!(new.with_policy(Some("current")), new);
+}
+
+#[test]
+fn the_default_ceiling_is_the_new_one_and_the_legacy_switch_restores_the_old_policy_exactly() {
+    let new = AdaptiveConfig::new(8, 7);
+    assert_eq!(new.min_p_hi, FLOOR_CEILING);
+    let legacy = new.with_policy(Some("legacy"));
+    assert_eq!(legacy.min_p_hi, 0.90);
+    assert_legacy_is_the_earlier_policy_but_for_the_ceiling(new, legacy);
     // a request that names a ceiling keeps it in both policies; one that does not gets the policy's
     for (cfg, want) in [(new, FLOOR_CEILING), (legacy, 0.90)] {
         let mut pol = AdaptivePolicy::new(cfg);

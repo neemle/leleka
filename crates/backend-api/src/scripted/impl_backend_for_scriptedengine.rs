@@ -20,7 +20,8 @@ impl Backend for ScriptedEngine {
         self.shared.memory_report.lock().unwrap().clone()
     }
 
-    /// Accepts any document that looks like a JSON object unless it names a member `"bad"` (refused as an invalid request) and echoes it.
+    /// Accepts any document that looks like a JSON object unless it names a member `"bad"` (refused as an invalid
+    /// request) and echoes it.
     fn reconfigure(&mut self, settings_json: &str) -> Result<String, BackendError> {
         let invalid = |message: &str| BackendError {
             code: ErrorCode::InvalidRequest,

@@ -2,9 +2,17 @@ use super::*;
 
 fn server() -> FakeProc {
     FakeProc::default()
-        .with("/proc/meminfo", "MemTotal: 127091644 kB\nMemAvailable: 20699384 kB\nSwapTotal: 65535996 kB\nSwapFree: 65452100 kB\nShmem: 54338244 kB\n")
+        .with(
+            "/proc/meminfo",
+            "MemTotal: 127091644 kB\nMemAvailable: 20699384 kB\nSwapTotal: 65535996 kB\nSwapFree: \
+65452100 kB\nShmem: 54338244 kB\n",
+        )
         .with("/proc/self/status", "VmRSS: 100 kB\nVmPin: 52428800 kB\nThreads: 40\n")
-        .with("/proc/pressure/memory", "some avg10=0.00 avg60=0.01 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.01 avg300=0.00 total=1\n")
+        .with(
+            "/proc/pressure/memory",
+            "some avg10=0.00 avg60=0.01 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.01 \
+avg300=0.00 total=1\n",
+        )
         .with("/proc/self/limits", "Max locked memory         8388608              8388608              bytes     \n")
         .with("/proc/sys/kernel/osrelease", "7.0.0-38-generic\n")
         .with("/proc/vmstat", "pswpin 10\npswpout 20\n")

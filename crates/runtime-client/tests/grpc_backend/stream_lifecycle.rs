@@ -3,6 +3,29 @@
 #[allow(unused_imports)]
 use super::*;
 
+async fn assert_a_stream_has_no_terminal(
+    backend: GrpcBackend,
+    attached: &LoadedModel,
+    case: usize,
+) -> GrpcBackend {
+    let (b, stream) = {
+        let attached = attached.clone();
+        blocking(backend, move |b| {
+            b.start_generation(&attached, request(&id()))
+        })
+        .await
+    };
+    let mut stream = stream.unwrap();
+    let (_, terminated) = tokio::task::spawn_blocking(move || drain(&mut stream))
+        .await
+        .unwrap();
+    assert!(
+        !terminated,
+        "case {case}: no terminal event may be invented"
+    );
+    b
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stream_that_ends_without_a_terminal_or_with_a_transport_error_has_no_terminal() {
     let server = Server::start(Some(loaded("h-1"))).await;
@@ -16,22 +39,7 @@ async fn a_stream_that_ends_without_a_terminal_or_with_a_transport_error_has_no_
         blocking(server.backend(), |b| b.load(descriptor(), config())).await;
     let attached = attached.unwrap();
     for case in 0..3 {
-        let (b, stream) = {
-            let attached = attached.clone();
-            blocking(backend, move |b| {
-                b.start_generation(&attached, request(&id()))
-            })
-            .await
-        };
-        backend = b;
-        let mut stream = stream.unwrap();
-        let (_, terminated) = tokio::task::spawn_blocking(move || drain(&mut stream))
-            .await
-            .unwrap();
-        assert!(
-            !terminated,
-            "case {case}: no terminal event may be invented"
-        );
+        backend = assert_a_stream_has_no_terminal(backend, &attached, case).await;
     }
     server.finish().await;
 }

@@ -366,10 +366,8 @@ mod tests {
             calls += 1;
             calls <= 3
         });
-        assert!(
-            matches!(outcome, LockOutcome::Partial { locked, wanted, .. } if locked == 12 * PAGE && wanted == 16 * PAGE),
-            "{outcome:?}"
-        );
+        let LockOutcome::Partial { locked, wanted, .. } = outcome else { panic!("{outcome:?}") };
+        assert_eq!((locked, wanted), (12 * PAGE, 16 * PAGE), "{outcome:?}");
         assert_eq!(m.locked_bytes(), 12 * PAGE);
         m.unlock();
         assert_eq!(m.locked_bytes(), 0);

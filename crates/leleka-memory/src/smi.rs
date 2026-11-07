@@ -190,7 +190,8 @@ mod tests {
 
     #[test]
     fn the_requested_device_is_picked_from_several_rows() {
-        let text = "0, 10, 5, 1000, 24576, 100.0, 1500, 40, NVIDIA GeForce RTX 3090\n1, 99, 80, 20000, 32607, 450.1, 2900, 71, NVIDIA GeForce RTX 5090\n";
+        let text = "0, 10, 5, 1000, 24576, 100.0, 1500, 40, NVIDIA GeForce RTX 3090\n1, 99, 80, 20000, 32607, 450.1, \
+2900, 71, NVIDIA GeForce RTX 5090\n";
         assert_eq!(parse_csv(text, 1).unwrap().vram_used_mib, 20000);
         assert_eq!(parse_csv(text, 0).unwrap().name.as_deref(), Some("NVIDIA GeForce RTX 3090"));
         assert_eq!(parse_csv(text, 2), None);

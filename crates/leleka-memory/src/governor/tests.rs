@@ -80,15 +80,19 @@ fn shedding_runs_in_order_prefix_cache_first_then_reject_with_retry_after() {
     assert_eq!(g.directive(6 * GIB).prefix_budget, Some(6 * GIB), "no second step within the same second");
     // requests are still served while only shedding
     assert_eq!(g.admit(&SHAPE), Admission::Admit);
+    assert_the_hard_floor_rejects_and_memory_coming_back_restores(&h, &g);
+}
+
+fn assert_the_hard_floor_rejects_and_memory_coming_back_restores(h: &Live, g: &Governor) {
     // below the hard floor: everything goes, new requests are refused with Retry-After
-    set_avail(&h, 1024);
+    set_avail(h, 1024);
     assert_eq!(g.sample_at(2000).unwrap().to, Level::Reject);
     assert_eq!(g.directive(6 * GIB).prefix_budget, Some(0));
     let Admission::Refuse(r) = g.admit(&SHAPE) else { panic!("must refuse") };
     assert_eq!((r.status, r.code), (503, "memory_pressure"));
     assert!(r.retry_after_secs >= 5);
     // memory comes back: three calm samples per step down, then the configured budget is restored
-    set_avail(&h, 30 * 1024);
+    set_avail(h, 30 * 1024);
     for i in 0..3 {
         g.sample_at(3000 + i * 1000);
     }
