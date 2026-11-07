@@ -86,7 +86,8 @@ fn already_locked_pages_count_against_the_limit() {
 
 #[test]
 fn residency_is_read_from_the_mapping_that_starts_at_our_address() {
-    let smaps = "7f0000000000-7f0100000000 r--s 00000000 00:01 4242 /memfd:kar-archive (deleted)\nSize: 4194304 kB\nRss: 4000000 kB\nSwap: 194304 kB\nLocked: 0 kB\n";
+    let smaps = "7f0000000000-7f0100000000 r--s 00000000 00:01 4242 /memfd:kar-archive (deleted)\nSize: 4194304 kB\n\
+Rss: 4000000 kB\nSwap: 194304 kB\nLocked: 0 kB\n";
     let r = residency_from_smaps(smaps, 0x7f00_0000_0000, 1 << 30).unwrap();
     assert_eq!((r.swapped_bytes, r.rss_bytes), (194_304 * 1024, 4_000_000 * 1024));
     assert!(residency_from_smaps(smaps, 0x1000, 1).is_none());

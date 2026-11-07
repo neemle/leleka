@@ -32,6 +32,33 @@ fn model_table_and_contexts_are_setup_pys() {
     assert_eq!(contexts, policy::CONTEXTS);
 }
 
+fn rope_kind(name: &Value) -> Option<RopeScalingType> {
+    match name.as_str() {
+        None => None,
+        Some("none") => Some(RopeScalingType::None),
+        Some("linear") => Some(RopeScalingType::Linear),
+        Some("yarn") => Some(RopeScalingType::YaRN),
+        Some(other) => panic!("{other}"),
+    }
+}
+
+fn check_resolve_rope_row(row: &Value) {
+    let got =
+        setup_resolve_rope(row["ctx"].as_u64().unwrap(), rope_kind(&row["scaling"]), row["scale"].as_f64(), 262144);
+    if row.get("error").is_some() {
+        assert!(got.is_err(), "{row}");
+        return;
+    }
+    match (&row["result"], got.unwrap_or_else(|e| panic!("{row}: {e}"))) {
+        (Value::Null, None) => {}
+        (want, Some((scaling, factor))) => {
+            assert_eq!(rope_kind(&want[0]), Some(scaling), "{row}");
+            same(factor, &want[1], &row.to_string());
+        }
+        (want, got) => panic!("{row}: want {want}, got {got:?}"),
+    }
+}
+
 #[test]
 fn derived_factor_and_resolve_rope_match() {
     let g = golden();
@@ -42,30 +69,10 @@ fn derived_factor_and_resolve_rope_match() {
             "derived_factor",
         );
     }
-    let kind = |name: &Value| match name.as_str() {
-        None => None,
-        Some("none") => Some(RopeScalingType::None),
-        Some("linear") => Some(RopeScalingType::Linear),
-        Some("yarn") => Some(RopeScalingType::YaRN),
-        Some(other) => panic!("{other}"),
-    };
     let rows = g["resolve_rope"].as_array().unwrap();
     assert!(rows.len() > 300);
     for row in rows {
-        let got =
-            setup_resolve_rope(row["ctx"].as_u64().unwrap(), kind(&row["scaling"]), row["scale"].as_f64(), 262144);
-        if row.get("error").is_some() {
-            assert!(got.is_err(), "{row}");
-            continue;
-        }
-        match (&row["result"], got.unwrap_or_else(|e| panic!("{row}: {e}"))) {
-            (Value::Null, None) => {}
-            (want, Some((scaling, factor))) => {
-                assert_eq!(kind(&want[0]), Some(scaling), "{row}");
-                same(factor, &want[1], &row.to_string());
-            }
-            (want, got) => panic!("{row}: want {want}, got {got:?}"),
-        }
+        check_resolve_rope_row(row);
     }
 }
 

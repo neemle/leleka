@@ -100,14 +100,12 @@ fn psi_stalls_shed_and_reject_independent_of_available_memory() {
     let t =
         m.update(&Sample { at_ms: 2000, available: Some(10 * GIB), psi: psi(40.0, 9.0), ..Sample::default() }).unwrap();
     assert_eq!(t.to, Level::Reject);
-    // a quiet PSI recovers after the calm samples
+    a_quiet_psi_recovers_after_the_calm_samples(&mut m, psi(0.0, 0.0));
+}
+
+fn a_quiet_psi_recovers_after_the_calm_samples(m: &mut Monitor, quiet: Option<Psi>) {
     for i in 0..3 {
-        m.update(&Sample {
-            at_ms: 3000 + i * 1000,
-            available: Some(10 * GIB),
-            psi: psi(0.0, 0.0),
-            ..Sample::default()
-        });
+        m.update(&Sample { at_ms: 3000 + i * 1000, available: Some(10 * GIB), psi: quiet, ..Sample::default() });
     }
     assert_eq!(m.level(), Level::Shed);
 }

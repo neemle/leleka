@@ -10,6 +10,22 @@ fn cuts(tokens: &[u32], resume: usize, o: PromptOptions, capacity: usize) -> Vec
         .collect()
 }
 
+fn assert_cuts_sit_on_the_grid_and_a_resume_reads_the_rest(tokens: &[u32], o: PromptOptions, capacity: usize) {
+    let full = cuts(tokens, 0, o, capacity);
+    let (last, rest) = full.split_last().unwrap();
+    assert!(rest.iter().all(|(first, count)| (first + count) % 512 == 0), "{capacity}: {full:?}");
+    assert_eq!(last.0 + last.1, 4999);
+    assert!(full.iter().all(|(_, count)| *count <= capacity.min(512)));
+    // contiguous
+    assert!(full.windows(2).all(|w| w[0].0 + w[0].1 == w[1].0));
+    // resuming on any grid point reads exactly the remaining chunks of the full read
+    for resume in [512usize, 1024, 2560, 4608] {
+        let read = cuts(tokens, resume, o, capacity);
+        let expected: Vec<_> = full.iter().copied().filter(|(first, _)| *first >= resume).collect();
+        assert_eq!(read, expected, "capacity {capacity} resume {resume}");
+    }
+}
+
 #[test]
 fn a_grid_puts_every_chunk_end_but_the_last_on_a_multiple_and_a_resume_on_the_grid_reads_the_same_chunks() {
     let o = PromptOptions {
@@ -25,19 +41,7 @@ fn a_grid_puts_every_chunk_end_but_the_last_on_a_multiple_and_a_resume_on_the_gr
     tokens[300] = 248_045;
     tokens[3000] = 248_045;
     for capacity in [512, 1024, 2048, 8192] {
-        let full = cuts(&tokens, 0, o, capacity);
-        let (last, rest) = full.split_last().unwrap();
-        assert!(rest.iter().all(|(first, count)| (first + count) % 512 == 0), "{capacity}: {full:?}");
-        assert_eq!(last.0 + last.1, 4999);
-        assert!(full.iter().all(|(_, count)| *count <= capacity.min(512)));
-        // contiguous
-        assert!(full.windows(2).all(|w| w[0].0 + w[0].1 == w[1].0));
-        // resuming on any grid point reads exactly the remaining chunks of the full read
-        for resume in [512usize, 1024, 2560, 4608] {
-            let read = cuts(&tokens, resume, o, capacity);
-            let expected: Vec<_> = full.iter().copied().filter(|(first, _)| *first >= resume).collect();
-            assert_eq!(read, expected, "capacity {capacity} resume {resume}");
-        }
+        assert_cuts_sit_on_the_grid_and_a_resume_reads_the_rest(&tokens, o, capacity);
     }
     // a prompt that ends inside a block has a short last chunk, and a short prompt a single one
     assert_eq!(cuts(&tokens[..700], 0, o, 2048), vec![(0, 512), (512, 187)]);

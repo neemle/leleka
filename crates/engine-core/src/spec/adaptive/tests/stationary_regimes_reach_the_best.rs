@@ -25,37 +25,47 @@ fn it_widens_when_rows_are_cheap_and_narrows_when_they_are_not() {
     assert!(cheap[0] >= 6.0, "cheap windows are wide: {:.2}", cheap[0]);
 }
 
+/// The rate of the oracle that knows each segment's best fixed width.
+fn per_segment_oracle(seq: &[(World, usize)]) -> f64 {
+    let (mut tok, mut ms) = (0.0, 0.0);
+    for &(w, n) in seq {
+        let (_, r) = best_fixed(&w);
+        tok += r * n as f64 * 1.0;
+        ms += n as f64;
+    }
+    let _ = (tok, ms);
+    seq.iter().map(|(w, n)| best_fixed(w).1 * *n as f64).sum::<f64>() / seq.iter().map(|(_, n)| *n as f64).sum::<f64>()
+}
+
+/// The rate of one fixed width over the whole sequence.
+fn whole_sequence_rate(seq: &[(World, usize)], t: usize) -> f64 {
+    let mut rng = Rng(3);
+    let (mut tk, mut m) = (0usize, 0.0);
+    for &(w, n) in seq {
+        for _ in 0..n {
+            let (a, c, _) = play(&w, &mut rng, None, Some(t));
+            tk += a;
+            m += c;
+        }
+    }
+    tk as f64 / m
+}
+
 #[test]
 fn it_follows_a_change_of_content_and_of_cost() {
     let seq = [(CODE_CHEAP, 800), (PROSE_COSTLY, 800), (CODE_CHEAP, 800), (CODE_COSTLY, 800)];
     let (rate, tail) = adaptive_run(&seq, cfg());
     assert!(tail[0] > tail[1] + 2.0 && tail[2] > tail[1] + 2.0 && tail[2] > tail[3] + 1.5, "{tail:?}");
     // against the oracle that knows each segment's best fixed width
-    let (mut tok, mut ms) = (0.0, 0.0);
-    for (w, n) in seq {
-        let (_, r) = best_fixed(&w);
-        tok += r * n as f64 * 1.0;
-        ms += n as f64;
-    }
-    let _ = (tok, ms);
-    let oracle: f64 = seq.iter().map(|(w, n)| best_fixed(w).1 * *n as f64).sum::<f64>()
-        / seq.iter().map(|(_, n)| *n as f64).sum::<f64>();
+    let oracle = per_segment_oracle(&seq);
     assert!(rate >= 0.93 * oracle, "adaptive {rate:.5} vs per-segment oracle {oracle:.5}");
     // and it beats every single fixed width over the whole sequence
-    let whole = |t: usize| -> f64 {
-        let mut rng = Rng(3);
-        let (mut tk, mut m) = (0usize, 0.0);
-        for (w, n) in seq {
-            for _ in 0..n {
-                let (a, c, _) = play(&w, &mut rng, None, Some(t));
-                tk += a;
-                m += c;
-            }
-        }
-        tk as f64 / m
-    };
     for t in 1..=8 {
-        assert!(rate >= whole(t) * 0.995, "fixed {t}: {:.5} vs adaptive {rate:.5}", whole(t));
+        assert!(
+            rate >= whole_sequence_rate(&seq, t) * 0.995,
+            "fixed {t}: {:.5} vs adaptive {rate:.5}",
+            whole_sequence_rate(&seq, t)
+        );
     }
 }
 
@@ -215,35 +225,39 @@ fn replay_arm_options_set_the_named_constants_and_refuse_the_unknown() {
     assert_eq!(c, before);
 }
 
+fn assert_the_plans_follow_the_earlier_rule_in(world: World, rng: &mut Rng) {
+    let mut pol = AdaptivePolicy::new(cfg());
+    let (mut cheaper, mut smooth, mut measured) = (cfg(), cfg(), cfg());
+    cheaper.row_q = 0.5;
+    smooth.smooth_floor = true;
+    measured.measured_rate = true;
+    let (mut pc, mut ps, mut pm) =
+        (AdaptivePolicy::new(cheaper), AdaptivePolicy::new(smooth), AdaptivePolicy::new(measured));
+    for i in 0..600 {
+        let mut r2 = Rng(i + 3);
+        play(&world, rng, Some(&mut pol), None);
+        play(&world, &mut r2, Some(&mut pc), None);
+        let mut r3 = Rng(i + 3);
+        play(&world, &mut r3, Some(&mut ps), None);
+        let mut r4 = Rng(i + 3);
+        play(&world, &mut r4, Some(&mut pm), None);
+        assert_eq!(pol.draft_plan(), legacy_plan(&pol), "round {i}");
+        let l = legacy_plan(&pc);
+        assert!(
+            pc.draft_plan().min_p <= l.min_p + 1e-6 && pc.draft_plan().max_drafts == l.max_drafts,
+            "row_q 0.5 raised the floor at round {i}"
+        );
+        let sp = ps.draft_plan().min_p;
+        assert!((0.10..=0.90).contains(&sp), "smooth floor {sp} out of bounds at round {i}");
+        let pl = pm.draft_plan();
+        assert!((0.10..=0.90).contains(&pl.min_p) && (1..=7).contains(&pl.max_drafts), "{pl:?}");
+    }
+}
+
 #[test]
 fn the_default_draft_plan_is_the_earlier_rule_and_the_new_options_only_lower_or_smooth_the_floor() {
     let mut rng = Rng(8);
     for world in [CODE_CHEAP, CODE_COSTLY, PROSE_CHEAP, PROSE_COSTLY] {
-        let mut pol = AdaptivePolicy::new(cfg());
-        let (mut cheaper, mut smooth, mut measured) = (cfg(), cfg(), cfg());
-        cheaper.row_q = 0.5;
-        smooth.smooth_floor = true;
-        measured.measured_rate = true;
-        let (mut pc, mut ps, mut pm) =
-            (AdaptivePolicy::new(cheaper), AdaptivePolicy::new(smooth), AdaptivePolicy::new(measured));
-        for i in 0..600 {
-            let mut r2 = Rng(i + 3);
-            play(&world, &mut rng, Some(&mut pol), None);
-            play(&world, &mut r2, Some(&mut pc), None);
-            let mut r3 = Rng(i + 3);
-            play(&world, &mut r3, Some(&mut ps), None);
-            let mut r4 = Rng(i + 3);
-            play(&world, &mut r4, Some(&mut pm), None);
-            assert_eq!(pol.draft_plan(), legacy_plan(&pol), "round {i}");
-            let l = legacy_plan(&pc);
-            assert!(
-                pc.draft_plan().min_p <= l.min_p + 1e-6 && pc.draft_plan().max_drafts == l.max_drafts,
-                "row_q 0.5 raised the floor at round {i}"
-            );
-            let sp = ps.draft_plan().min_p;
-            assert!((0.10..=0.90).contains(&sp), "smooth floor {sp} out of bounds at round {i}");
-            let pl = pm.draft_plan();
-            assert!((0.10..=0.90).contains(&pl.min_p) && (1..=7).contains(&pl.max_drafts), "{pl:?}");
-        }
+        assert_the_plans_follow_the_earlier_rule_in(world, &mut rng);
     }
 }

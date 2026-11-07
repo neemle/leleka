@@ -15,7 +15,7 @@ use leleka_context::memory_plan::{
     Costs, Geometry, KvFormat, KvShapes, PlanError, cli_pool, kv_pool_bytes, make_plan, make_plan_with_format,
     state_bytes,
 };
-use leleka_context::rope_scaling::{RopeScaling, RopeScalingType, fill_rope_table, rope_scaled_angle};
+use leleka_context::rope_scaling::{RopeKernelArgs, RopeScaling, RopeScalingType, fill_rope_table, rope_scaled_angle};
 use serde_json::Value;
 
 const ROPE_JSON: &str = include_str!("rope_plan_golden/rope_golden.json");
@@ -102,11 +102,19 @@ fn check_scalars(c: &Value, sc: &RopeScaling, n_rot: i32) {
     // validity message, exactly
     let want = c["invalid"].as_str();
     assert_eq!(sc.validate().err().map(|e| e.reason()), want, "{name}: validity");
+    check_scalar_resolutions(c, sc, n_rot, want.is_none());
+    let a = sc.kernel_args(n_rot);
+    check_kernel_args(c, name, &a);
+    check_analytic_path(c, name, &a);
+}
+
+fn check_scalar_resolutions(c: &Value, sc: &RopeScaling, n_rot: i32, valid: bool) {
+    let name = c["name"].as_str().unwrap();
     // scalar resolutions: libm log is the only dependency
     let tol = if EXACT { 0.0 } else { 4.0 * f64::EPSILON };
     let near = |a: f64, b: f64| (a - b).abs() <= tol * b.abs().max(1.0);
     assert!(near(sc.freq_scale(), bits64(&c["freq_scale"])), "{name}: freq_scale");
-    if want.is_none() || sc.freq_scale().is_finite() {
+    if valid || sc.freq_scale().is_finite() {
         assert!(near(sc.mscale(), bits64(&c["mscale"])), "{name}: mscale");
     }
     let cd = sc.corr_dims(n_rot);
@@ -115,7 +123,9 @@ fn check_scalars(c: &Value, sc: &RopeScaling, n_rot: i32) {
         // a NaN from log(<0) of an invalid config: any NaN matches (payload/sign are libm detail)
         assert!(cd[k].to_bits() == want.to_bits() || (cd[k].is_nan() && want.is_nan()), "{name}: corr_dims[{k}]");
     }
-    let a = sc.kernel_args(n_rot);
+}
+
+fn check_kernel_args(c: &Value, name: &str, a: &RopeKernelArgs) {
     let w = &c["kernel_args"];
     assert_eq!(a.freq_scale.to_bits(), bits32(&w["freq_scale"]).to_bits(), "{name}: args.freq_scale");
     assert!(
@@ -132,6 +142,9 @@ fn check_scalars(c: &Value, sc: &RopeScaling, n_rot: i32) {
     );
     assert_eq!(a.ext_factor.to_bits(), bits32(&w["ext_factor"]).to_bits(), "{name}: args.ext_factor");
     assert_eq!(a.attn_factor.to_bits(), bits32(&w["attn_factor"]).to_bits(), "{name}: args.attn_factor");
+}
+
+fn check_analytic_path(c: &Value, name: &str, a: &RopeKernelArgs) {
     // analytic float32 path
     for s in c["analytic"].as_array().unwrap() {
         let (co, si) = rope_scaled_angle(
@@ -145,6 +158,46 @@ fn check_scalars(c: &Value, sc: &RopeScaling, n_rot: i32) {
         );
         assert_close(&format!("{name}: analytic cos"), co, bits32(&s["cos"]), 2);
         assert_close(&format!("{name}: analytic sin"), si, bits32(&s["sin"]), 2);
+    }
+}
+
+struct TableChunk<'a> {
+    name: &'a str,
+    first: usize,
+    half: usize,
+    cos: &'a [f32],
+    sin: &'a [f32],
+}
+
+fn check_sample_rows(samples: &[Value], chunk: &TableChunk) {
+    const CHUNK: usize = 4096;
+    let TableChunk { name, first, half, cos: cbuf, sin: sbuf } = *chunk;
+    for s in samples {
+        let p = s["pos"].as_u64().unwrap() as usize;
+        if p >= first && p < first + CHUNK {
+            let r = p - first;
+            for i in 0..half {
+                assert_close(&format!("{name}: row {p} cos[{i}]"), cbuf[r * half + i], bits32(&s["cos"][i]), 1);
+                assert_close(&format!("{name}: row {p} sin[{i}]"), sbuf[r * half + i], bits32(&s["sin"][i]), 1);
+            }
+        }
+    }
+}
+
+fn check_table_hashes(c: &Value, name: &str, got: [(u64, u64); 2]) {
+    let want = c["tables"].as_array().unwrap();
+    for (t, (gc, gs)) in want.iter().zip(got) {
+        let (wc, ws) = (hex64(&t["cos_fnv1a64"]), hex64(&t["sin_fnv1a64"]));
+        let n = t["n_pos"].as_u64().unwrap();
+        if EXACT {
+            assert_eq!(gc, wc, "{name}: cos table hash over {n} rows");
+            assert_eq!(gs, ws, "{name}: sin table hash over {n} rows");
+        } else if (gc, gs) != (wc, ws) {
+            eprintln!(
+                "note: {name}: table hash over {n} rows differs from the macOS fixture (non-macOS libm); \
+                 sample rows are within tolerance"
+            );
+        }
     }
 }
 
@@ -165,35 +218,12 @@ fn check_tables(c: &Value, sc: &RopeScaling, n_rot: usize) {
         if first == 262_144 {
             at_262144 = (cos_hash.0, sin_hash.0);
         }
-        for s in samples {
-            let p = s["pos"].as_u64().unwrap() as usize;
-            if p >= first && p < first + CHUNK {
-                let r = p - first;
-                for i in 0..half {
-                    assert_close(&format!("{name}: row {p} cos[{i}]"), cbuf[r * half + i], bits32(&s["cos"][i]), 1);
-                    assert_close(&format!("{name}: row {p} sin[{i}]"), sbuf[r * half + i], bits32(&s["sin"][i]), 1);
-                }
-            }
-        }
+        check_sample_rows(samples, &TableChunk { name, first, half, cos: &cbuf, sin: &sbuf });
         cos_hash.feed(&cbuf);
         sin_hash.feed(&sbuf);
         first += CHUNK;
     }
-    let want = c["tables"].as_array().unwrap();
-    let got = [(at_262144.0, at_262144.1), (cos_hash.0, sin_hash.0)];
-    for (t, (gc, gs)) in want.iter().zip(got) {
-        let (wc, ws) = (hex64(&t["cos_fnv1a64"]), hex64(&t["sin_fnv1a64"]));
-        let n = t["n_pos"].as_u64().unwrap();
-        if EXACT {
-            assert_eq!(gc, wc, "{name}: cos table hash over {n} rows");
-            assert_eq!(gs, ws, "{name}: sin table hash over {n} rows");
-        } else if (gc, gs) != (wc, ws) {
-            eprintln!(
-                "note: {name}: table hash over {n} rows differs from the macOS fixture (non-macOS libm); \
-                 sample rows are within tolerance"
-            );
-        }
-    }
+    check_table_hashes(c, name, [(at_262144.0, at_262144.1), (cos_hash.0, sin_hash.0)]);
 }
 
 fn run_case(name: &str) {
@@ -239,11 +269,15 @@ rope_cases!(
 
 // ---- memory plan -------------------------------------------------------------------------------
 
-fn interpret_cli(args: &[String]) -> Option<(i32, String, String)> {
-    let mut ctx: u64 = 20480;
-    let mut free_vram: u64 = 12_000_000_000;
-    let mut costs = Costs::default();
-    let mut state_given = false;
+struct CliArgs {
+    ctx: u64,
+    free_vram: u64,
+    costs: Costs,
+    state_given: bool,
+}
+
+fn parse_cli(args: &[String]) -> Option<CliArgs> {
+    let mut cli = CliArgs { ctx: 20480, free_vram: 12_000_000_000, costs: Costs::default(), state_given: false };
     let mut i = 0;
     while i < args.len() {
         let a = args[i].as_str();
@@ -253,19 +287,24 @@ fn interpret_cli(args: &[String]) -> Option<(i32, String, String)> {
             raw.parse().expect("fixture numbers are plain u64")
         };
         match a {
-            "--max-context" => ctx = next(&mut i),
-            "--vram" | "--pool" => free_vram = next(&mut i),
-            "--dense" => costs.dense_bytes = next(&mut i),
-            "--embd" => costs.embd_bytes = next(&mut i),
-            "--workspace" => costs.workspace_bytes = next(&mut i),
+            "--max-context" => cli.ctx = next(&mut i),
+            "--vram" | "--pool" => cli.free_vram = next(&mut i),
+            "--dense" => cli.costs.dense_bytes = next(&mut i),
+            "--embd" => cli.costs.embd_bytes = next(&mut i),
+            "--workspace" => cli.costs.workspace_bytes = next(&mut i),
             "--state" => {
-                costs.state_bytes = next(&mut i);
-                state_given = true;
+                cli.costs.state_bytes = next(&mut i);
+                cli.state_given = true;
             }
             _ => return None, // --help / unknown / missing value: argument parsing, not planner arithmetic
         }
         i += 1;
     }
+    Some(cli)
+}
+
+fn interpret_cli(args: &[String]) -> Option<(i32, String, String)> {
+    let CliArgs { ctx, free_vram, mut costs, state_given } = parse_cli(args)?;
     let g = Geometry::default();
     if !state_given {
         costs.state_bytes = state_bytes(&g).unwrap();
@@ -281,6 +320,5 @@ fn interpret_cli(args: &[String]) -> Option<(i32, String, String)> {
         Err(e) => panic!("unexpected {e}"),
     })
 }
-
 #[path = "rope_plan_golden/every_fixture_case_has.rs"]
 mod every_fixture_case_has;

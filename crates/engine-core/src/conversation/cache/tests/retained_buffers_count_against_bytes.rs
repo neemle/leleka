@@ -17,12 +17,20 @@ fn retained_buffers_count_against_bytes_but_not_slots() {
         cache.bytes() == retained + parked && cache.size() == 1,
         "active retained storage consumes bytes but no parked slot"
     );
+    take_the_retained_buffers_and_retain_them_again(&mut cache, parked);
+    assert_optional_reuse_never_evicts(&mut cache, retained, parked);
+}
+
+fn take_the_retained_buffers_and_retain_them_again(cache: &mut ConversationCache, parked: usize) {
     cache.limit_reuse(9);
     cache.limit_reuse(12);
     let reuse = cache.take_reuse();
     assert_eq!(reuse.unchanged_tokens, 9, "a later continuation cannot undo a rewind's dirty boundary");
     assert_eq!(cache.bytes(), parked, "taking retained buffers releases their budget accounting");
     cache.retain(reuse.kv, 16);
+}
+
+fn assert_optional_reuse_never_evicts(cache: &mut ConversationCache, retained: usize, parked: usize) {
     assert!(!cache.can_fit(parked, 0), "retained storage is counted when checking a capture without eviction");
     assert!(
         cache.retained_bytes() == retained && cache.size() == 1 && cache.evictions() == 0,

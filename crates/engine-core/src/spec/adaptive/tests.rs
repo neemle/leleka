@@ -50,6 +50,55 @@ const REPEAT: World = World {
     suffix_match: 40,
 };
 
+/// Number of leading draws below `q`, at most `n`.
+fn sim_hits(rng: &mut Rng, q: f64, n: usize) -> usize {
+    let mut a = 0;
+    while a < n && rng.next() < q {
+        a += 1;
+    }
+    a
+}
+
+fn sim_accept_mtp(rng: &mut Rng, world: &World, probs: &[f32], rows: usize) -> usize {
+    let mut a = 0;
+    while a < rows && rng.next() < (probs[a] as f64 * world.calib).min(0.999) {
+        a += 1;
+    }
+    a
+}
+
+fn sim_cost(world: &World, noise: f64, t: usize) -> f64 {
+    (world.base + world.slope * (t - 1) as f64) * noise
+}
+
+fn play_policy(
+    world: &World,
+    rng: &mut Rng,
+    pol: &mut AdaptivePolicy,
+    probs: &[f32],
+    noise: f64,
+) -> (usize, f64, usize) {
+    let offer =
+        Offer { mtp_probs: probs, suffix_k: world.suffix_len, suffix_match: world.suffix_match, suffix_agrees: true };
+    let c = pol.choose(&offer);
+    let a = match c.origin {
+        Origin::Mtp => sim_accept_mtp(rng, world, probs, c.t - 1),
+        Origin::Suffix => sim_hits(rng, world.suffix_q, c.t - 1),
+    };
+    let ms = sim_cost(world, noise, c.t) + 0.45 * probs.len().min(4) as f64;
+    pol.observe(&c, a, ms, probs.len().min(4));
+    (a + 1, ms, c.t)
+}
+
+fn play_fixed(world: &World, rng: &mut Rng, t: usize, probs: &[f32], noise: f64) -> (usize, f64, usize) {
+    let a = if world.suffix_len > 0 && world.suffix_q > 0.9 && t - 1 <= world.suffix_len {
+        sim_hits(rng, world.suffix_q, t - 1)
+    } else {
+        sim_accept_mtp(rng, world, probs, t - 1)
+    };
+    (a + 1, sim_cost(world, noise, t) + 0.45 * 3.0, t)
+}
+
 /// One policy-driven (`fixed == None`) or fixed-width round; returns (tokens, ms, t).
 fn play(
     world: &World,
@@ -60,47 +109,10 @@ fn play(
     let max_t = 8;
     let probs: Vec<f32> =
         (0..max_t - 1).map(|_| (world.p_lo + (world.p_hi - world.p_lo) * rng.next()) as f32).collect();
-    let hits = |rng: &mut Rng, q: f64, n: usize| -> usize {
-        let mut a = 0;
-        while a < n && rng.next() < q {
-            a += 1;
-        }
-        a
-    };
-    let accept_mtp = |rng: &mut Rng, rows: usize| -> usize {
-        let mut a = 0;
-        while a < rows && rng.next() < (probs[a] as f64 * world.calib).min(0.999) {
-            a += 1;
-        }
-        a
-    };
     let noise = 1.0 + 0.04 * (rng.next() - 0.5);
-    let cost = |t: usize| (world.base + world.slope * (t - 1) as f64) * noise;
     match (policy, fixed) {
-        (Some(pol), _) => {
-            let offer = Offer {
-                mtp_probs: &probs,
-                suffix_k: world.suffix_len,
-                suffix_match: world.suffix_match,
-                suffix_agrees: true,
-            };
-            let c = pol.choose(&offer);
-            let a = match c.origin {
-                Origin::Mtp => accept_mtp(rng, c.t - 1),
-                Origin::Suffix => hits(rng, world.suffix_q, c.t - 1),
-            };
-            let ms = cost(c.t) + 0.45 * probs.len().min(4) as f64;
-            pol.observe(&c, a, ms, probs.len().min(4));
-            (a + 1, ms, c.t)
-        }
-        (None, Some(t)) => {
-            let a = if world.suffix_len > 0 && world.suffix_q > 0.9 && t - 1 <= world.suffix_len {
-                hits(rng, world.suffix_q, t - 1)
-            } else {
-                accept_mtp(rng, t - 1)
-            };
-            (a + 1, cost(t) + 0.45 * 3.0, t)
-        }
+        (Some(pol), _) => play_policy(world, rng, pol, &probs, noise),
+        (None, Some(t)) => play_fixed(world, rng, t, &probs, noise),
         _ => unreachable!(),
     }
 }

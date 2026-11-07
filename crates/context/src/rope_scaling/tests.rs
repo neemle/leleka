@@ -104,6 +104,14 @@ fn setup_resolution_matches_setup_py() {
 
 #[test]
 fn knob_resolution_follows_generate_cpp() {
+    knobs_default_to_the_stock_model_and_derive_the_ext_factor();
+    let model = ModelRopeKeys { scaling_type: Some("yarn".into()), factor: 2.0, freq_base: 5e6, orig_ctx: 131_072.0 };
+    the_model_file_supplies_defaults_and_none_opts_out(&model);
+    refusals_name_the_failing_knob(&model);
+    a_resolved_factor_invalid_as_a_whole_is_refused();
+}
+
+fn knobs_default_to_the_stock_model_and_derive_the_ext_factor() {
     // flag absent everywhere: stock model
     let r = resolve_rope_scaling(&RopeKnobs::default(), &ModelRopeKeys::default()).unwrap();
     assert_eq!(r.scaling, RopeScaling::default());
@@ -119,32 +127,38 @@ fn knob_resolution_follows_generate_cpp() {
     // linear: ext auto = 0
     let k = RopeKnobs { scaling: Some(RopeScalingType::Linear), rope_scale: 2.0, ..RopeKnobs::default() };
     assert_eq!(resolve_rope_scaling(&k, &ModelRopeKeys::default()).unwrap().scaling.ext_factor, 0.0);
+}
 
+fn the_model_file_supplies_defaults_and_none_opts_out(model: &ModelRopeKeys) {
     // model file supplies defaults; an explicit none opts out and notes the dropped knobs
-    let model = ModelRopeKeys { scaling_type: Some("yarn".into()), factor: 2.0, freq_base: 5e6, orig_ctx: 131_072.0 };
-    let r = resolve_rope_scaling(&RopeKnobs::default(), &model).unwrap();
+    let r = resolve_rope_scaling(&RopeKnobs::default(), model).unwrap();
     assert_eq!(r.scaling.kind, RopeScalingType::YaRN);
     assert_eq!(r.scaling.factor, 2.0);
     assert_eq!(r.scaling.freq_base, 5e6);
     assert_eq!(r.scaling.orig_ctx, 131_072.0);
     let k = RopeKnobs { scaling: Some(RopeScalingType::None), rope_scale: 2.0, ..RopeKnobs::default() };
-    let r = resolve_rope_scaling(&k, &model).unwrap();
+    let r = resolve_rope_scaling(&k, model).unwrap();
     assert_eq!(r.scaling.kind, RopeScalingType::None);
     assert_eq!(r.scaling.freq_base, 5e6);
     assert_eq!(r.scaling.factor, 1.0);
     assert!(r.inert_knobs_ignored);
+}
 
+fn refusals_name_the_failing_knob(model: &ModelRopeKeys) {
     // refusals
     let bad_scale = RopeKnobs { rope_scale: 0.5, ..RopeKnobs::default() };
-    assert_eq!(resolve_rope_scaling(&bad_scale, &model), Err(RopeKnobError::ScaleBelowOne));
+    assert_eq!(resolve_rope_scaling(&bad_scale, model), Err(RopeKnobError::ScaleBelowOne));
     let nan = RopeKnobs { yarn_beta_fast: f64::NAN, ..RopeKnobs::default() };
-    assert_eq!(resolve_rope_scaling(&nan, &model), Err(RopeKnobError::NotFinite));
+    assert_eq!(resolve_rope_scaling(&nan, model), Err(RopeKnobError::NotFinite));
     let base1 = RopeKnobs { rope_freq_base: 1.0, ..RopeKnobs::default() };
-    assert_eq!(resolve_rope_scaling(&base1, &model), Err(RopeKnobError::FreqBase));
+    assert_eq!(resolve_rope_scaling(&base1, model), Err(RopeKnobError::FreqBase));
     let neg = RopeKnobs { yarn_attn_factor: 0.0, ..RopeKnobs::default() };
-    assert_eq!(resolve_rope_scaling(&neg, &model), Err(RopeKnobError::Knob));
+    assert_eq!(resolve_rope_scaling(&neg, model), Err(RopeKnobError::Knob));
     let weird = ModelRopeKeys { scaling_type: Some("longrope".into()), ..ModelRopeKeys::default() };
     assert_eq!(resolve_rope_scaling(&RopeKnobs::default(), &weird), Err(RopeKnobError::ModelType("longrope".into())));
+}
+
+fn a_resolved_factor_invalid_as_a_whole_is_refused() {
     // a resolved factor that is fine per-flag but invalid as a whole
     let k = RopeKnobs {
         scaling: Some(RopeScalingType::YaRN),
