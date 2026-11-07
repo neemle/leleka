@@ -198,23 +198,28 @@ pub(crate) fn plan_combine(
     batched: bool,
 ) -> Result<Vec<Launch>> {
     let n = check_rows(g, rows)?;
-    let (n_embd, k) = (g.n, g.k);
     if batched {
         return combine_batched(arena, g, knobs, rows);
     }
     let mut out = Vec::with_capacity(n);
     for t in rows.begin..rows.end {
-        let parts = f32s(arena, "parts", t * k * n_embd, k * n_embd)?;
-        let w = f32s(arena, "w", t * k, k)?;
-        let shared = f32s(arena, "shared", t * n_embd, n_embd)?;
-        let bo = f32s(arena, "bo", t * n_embd, n_embd)?;
-        if knobs.native_combine {
-            out.push(combine_native(g, [parts, w, shared, bo], 1)?);
-        } else {
-            out.push(combine_legacy(g, [parts, w, shared, bo])?);
-        }
+        out.push(combine_row(arena, g, knobs, t)?);
     }
     Ok(out)
+}
+
+/// The per-row combine launch of row `t`.
+fn combine_row(arena: &dyn ArenaMap, g: &OriginalVerifyGeometry, knobs: &MoeKnobs, t: usize) -> Result<Launch> {
+    let (n_embd, k) = (g.n, g.k);
+    let parts = f32s(arena, "parts", t * k * n_embd, k * n_embd)?;
+    let w = f32s(arena, "w", t * k, k)?;
+    let shared = f32s(arena, "shared", t * n_embd, n_embd)?;
+    let bo = f32s(arena, "bo", t * n_embd, n_embd)?;
+    if knobs.native_combine {
+        combine_native(g, [parts, w, shared, bo], 1)
+    } else {
+        combine_legacy(g, [parts, w, shared, bo])
+    }
 }
 
 /// `native_moe_combine` over `tokens` rows of `[parts, w, shared, bo]` (`grid.y` = token).

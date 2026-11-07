@@ -134,6 +134,12 @@ impl Entry {
             Self::Split => c"qsa_split_q",
             Self::Round => c"qsa_round_index_rows",
             Self::Scan => c"qsa_index_scan",
+            other => other.late_name(),
+        }
+    }
+    /// `name` of the entries after `Scan`.
+    fn late_name(self) -> &'static CStr {
+        match self {
             Self::ScoreScan => c"qsa_score_scan",
             Self::Tc => c"qsa_score_tc",
             Self::ScoreTail => c"qsa_score_tail",
@@ -142,6 +148,14 @@ impl Entry {
             Self::DecodeScores => c"qsa_decode_scores",
             Self::DecodeRms => c"qsa_decode_rms",
             Self::DecodeRope => c"qsa_decode_rope",
+            Self::First
+            | Self::Blocks
+            | Self::Tail
+            | Self::Rms
+            | Self::Rope
+            | Self::Split
+            | Self::Round
+            | Self::Scan => unreachable!("named by Entry::name"),
         }
     }
     fn index(self) -> usize {
@@ -192,7 +206,15 @@ impl Launch {
     }
     fn shape(self) -> Result<(Entry, u32, u32, u32, u32)> {
         self.check_extents()?;
-        let (entry, x, y, threads, shared) = match self {
+        let (entry, x, y, threads, shared) = self.raw_shape();
+        if x == 0 || y == 0 {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok((entry, x, y, threads, shared))
+    }
+    /// `(entry, grid x, grid y, threads, dynamic shared bytes)` before the empty-grid check.
+    fn raw_shape(self) -> (Entry, u32, u32, u32, u32) {
+        match self {
             Self::First => (Entry::First, 1, 1, 256, 0),
             Self::Blocks(n) => (Entry::Blocks, n, 1, 256, 0),
             Self::Tail => (Entry::Tail, 3, 1, 128, 0),
@@ -201,6 +223,12 @@ impl Launch {
             Self::Split(n) => (Entry::Split, n.div_ceil(256), 1, 256, 0),
             Self::Round(n) => (Entry::Round, n.div_ceil(256), 1, 256, 0),
             Self::Scan(n) => (Entry::Scan, n.div_ceil(256), 1, 256, 0),
+            other => other.late_raw_shape(),
+        }
+    }
+    /// `raw_shape` of the launches after `Scan`.
+    fn late_raw_shape(self) -> (Entry, u32, u32, u32, u32) {
+        match self {
             Self::ScoreScan(n) => (Entry::ScoreScan, n.div_ceil(256), 1, 256, 0),
             Self::Tc { t, reach } => (Entry::Tc, reach.div_ceil(128), t.div_ceil(16), 128, 49920),
             Self::ScoreTail(t) => (Entry::ScoreTail, t, 1, 32, 0),
@@ -209,11 +237,15 @@ impl Launch {
             Self::DecodeRope(n) => (Entry::DecodeRope, 1, n, 128, 0),
             Self::DecodeAppend => (Entry::DecodeAppend, 1, 1, 256, 0),
             Self::DecodeScores => (Entry::DecodeScores, 256, 1, 256, 0),
-        };
-        if x == 0 || y == 0 {
-            return Err(Error::InvalidQwenShape);
+            Self::First
+            | Self::Blocks(_)
+            | Self::Tail
+            | Self::Rms(_)
+            | Self::Rope(_)
+            | Self::Split(_)
+            | Self::Round(_)
+            | Self::Scan(_) => unreachable!("shaped by Launch::raw_shape"),
         }
-        Ok((entry, x, y, threads, shared))
     }
 }
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]

@@ -46,7 +46,8 @@ impl<'a> QsaWindow<'a> {
     fn topk_launch(&self, n: usize, (mb, cap): (usize, usize), [scores, steps, sel]: [u64; 3]) -> Result<Launch> {
         let args = vec![A::P(scores), A::P(steps), A::I64(mb as i64), A::I64(cap as i64), A::P(sel)];
         if self.policy.cluster_topk && n <= CLUSTER_MAX_QUERIES {
-            // block_topk_cluster_kernel<<<(8, nq), 1024, ceil(max_blocks / 8) * 4>>> as a cluster of 8 CTAs: the same ids
+            // block_topk_cluster_kernel<<<(8, nq), 1024, ceil(max_blocks / 8) * 4>>> as a cluster of 8 CTAs:
+            // the same ids
             let grid = [crate::qsa_cluster::CLUSTER_CTAS, grid_u32(n)?, 1];
             let (block, smem) = ([crate::qsa_cluster::BLOCK, 1, 1], crate::qsa_cluster::dynamic_smem(mb));
             let launch = Launch::new(&CLUSTER, CLUSTER_ENTRIES[0], grid, block, smem, args)?;
