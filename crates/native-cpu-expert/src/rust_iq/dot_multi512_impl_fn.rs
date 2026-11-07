@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn dot_multi512_impl, fn iq3_single_fast, fn dot_single, fn dot_single_generic, fn dot_single_iq3, fn iq4xs ....
+//! Moved out of the parent module by STRA-338: fn dot_multi512_impl, fn iq3_single_fast, fn dot_single, fn
+//! dot_single_generic, fn dot_single_iq3, fn iq4xs ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -70,7 +71,8 @@ unsafe fn block_acc512<const T: i32, const N: usize>(b: &[u8], ys: &[&[Q8K]], i:
         ai
     }
 }
-/// `fast`: the register-built IQ3 halves (bitwise the stack-array decode, `iq3_multi_trees_are_bitwise_equal`; slower on Zen 5, opt-in).
+/// `fast`: the register-built IQ3 halves (bitwise the stack-array decode, `iq3_multi_trees_are_bitwise_equal`;
+/// slower on Zen 5, opt-in).
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vbmi,avx512vnni,avx2,fma,f16c")]
 pub(super) unsafe fn dot_multi512_impl<const T: i32, const N: usize>(
     row: &[u8],
@@ -139,12 +141,13 @@ pub(super) unsafe fn dot_single_generic(t: i32, row: &[u8], y: &[Q8K]) -> f32 {
         factor(t) * hsum_ggml(af)
     }
 }
-/// IQ3_S (21) / IQ3_XXS (18), one token: `dot_single_generic`'s tree with the 32 magnitude bytes of a half built in a
-/// register (`_mm256_setr_epi32` of the eight grid words: lane l = grid word l, the bytes `decode` writes at 4l..4l+4),
-/// the same sign mask (`signs32`), the same per-half 16-bit scale broadcast, the same two exact i32 accumulators and the
-/// same per-block FMA and final reduction. Only where the bytes live between decode and use changes (no stack round trip,
-/// no per-half `match`), so every lane, and the result, is bit for bit the generic one's (`iq3_single_trees_are_bitwise_equal`).
-/// Bounds: `row` is walked by `chunks_exact(format_bytes(T))`, every offset below is inside a 110/98-byte block, `y[i]` is checked.
+/// IQ3_S (21) / IQ3_XXS (18), one token: `dot_single_generic`'s tree with the 32 magnitude bytes of a half built in
+/// a register (`_mm256_setr_epi32` of the eight grid words: lane l = grid word l, the bytes `decode` writes at
+/// 4l..4l+4), the same sign mask (`signs32`), the same per-half 16-bit scale broadcast, the same two exact i32
+/// accumulators and the same per-block FMA and final reduction. Only where the bytes live between decode and use
+/// changes (no stack round trip, no per-half `match`), so every lane, and the result, is bit for bit the generic
+/// one's (`iq3_single_trees_are_bitwise_equal`). Bounds: `row` is walked by `chunks_exact(format_bytes(T))`, every
+/// offset below is inside a 110/98-byte block, `y[i]` is checked.
 #[target_feature(enable = "avx2,fma,f16c")]
 pub(super) unsafe fn dot_single_iq3<const T: i32>(row: &[u8], y: &[Q8K]) -> f32 {
     unsafe {

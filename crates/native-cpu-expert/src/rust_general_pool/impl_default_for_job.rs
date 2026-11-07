@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_Job, impl Default_for_Split, impl Default_for_SingleSplit, impl Sync_for_Shared, impl Send_for_Shared, fn alloc_with ....
+//! Moved out of the parent module by STRA-338: impl Default_for_Job, impl Default_for_Split, impl
+//! Default_for_SingleSplit, impl Sync_for_Shared, impl Send_for_Shared, fn alloc_with ....
 
 #[allow(unused_imports)]
 use super::*;

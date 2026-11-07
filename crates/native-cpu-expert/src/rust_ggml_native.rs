@@ -363,8 +363,8 @@ unsafe fn signed_native(x: __m256i, y: __m256i) -> __m256 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    // bf16_convert stores 32 u16 per step through a raw pointer: a destination shorter than the source must be refused first
-    // (independent of whether this build compiles the AVX512-BF16 branch).
+    // bf16_convert stores 32 u16 per step through a raw pointer: a destination shorter than the source must be
+    // refused first (independent of whether this build compiles the AVX512-BF16 branch).
     #[test]
     fn convert_bf16_refuses_a_destination_shorter_than_the_source() {
         let x = [1.0f32; 40];
