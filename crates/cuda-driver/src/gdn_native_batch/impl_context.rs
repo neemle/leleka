@@ -142,7 +142,8 @@ impl Command<'_> {
     pub(super) fn launch(&mut self, context: &Context<'_>) -> Result<()> {
         match self {
             Self::Kernel { function, stream, grid, block, args } => {
-                context.driver.api.launch_gdn_native(*function, *stream, *grid, *block, args)
+                let geometry = crate::GdnGeometry { grid: *grid, block: *block };
+                context.driver.api.launch_gdn_native(*function, *stream, geometry, args)
             }
             Self::Gemm { gemm, bf16, x, w, y, shape } => {
                 if *bf16 {

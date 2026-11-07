@@ -174,7 +174,8 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
         let api = &self.batch.context.driver.api;
         let mut operation = Ok(());
         for command in &mut self.commands {
-            operation = api.launch_gdn_native(command.function, stream, command.grid, command.block, &mut command.args);
+            let geometry = crate::GdnGeometry { grid: command.grid, block: command.block };
+            operation = api.launch_gdn_native(command.function, stream, geometry, &mut command.args);
             if operation.is_err() {
                 break;
             }

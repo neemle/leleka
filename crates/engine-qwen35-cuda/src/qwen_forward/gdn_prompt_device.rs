@@ -156,7 +156,8 @@ fn run_prompt_producer<'arena, 'loan, 'ctx>(
     (state, next, weights, history): PromptInputs<'_, 'ctx>,
     failed: &std::cell::Cell<bool>,
 ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, Box<[f32]>)> {
-    let operation = producer.produce(read, workspace, weights, state, next, history).map_err(device_error);
+    let prior = leleka_cuda_driver::OriginalGdnPromptState { state, next_state: next, history };
+    let operation = producer.produce(read, workspace, weights, prior).map_err(device_error);
     if producer.is_failed() {
         failed.set(true)
     }

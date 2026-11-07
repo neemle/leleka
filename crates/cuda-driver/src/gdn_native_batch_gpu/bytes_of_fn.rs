@@ -99,19 +99,15 @@ pub(super) fn q8_0(rows: usize, cols: usize, salt: usize) -> (Vec<u8>, Vec<u16>)
     }
     (blocks, half)
 }
-#[allow(clippy::too_many_arguments)] // The fixed operands of the original program.
-pub(super) fn reference(
-    tokens: usize,
-    qkv: &[f32],
-    z: &[f32],
-    ab: &[f32],
-    history: &[f32],
-    conv_w: &[f32],
-    dt: &[f32],
-    a: &[f32],
-    gamma: &[f32],
-    state: &[f32],
-) -> Reference {
+/// The adapter outputs the host reference starts from: the qkv, z and (last) interleaved ab words.
+pub(super) struct Projections<'a> {
+    pub(super) qkv: &'a [f32],
+    pub(super) z: &'a [f32],
+    pub(super) ab: &'a [f32],
+}
+pub(super) fn reference(tokens: usize, projections: Projections<'_>, host: &HostInputs) -> Reference {
+    let Projections { qkv, z, ab } = projections;
+    let HostInputs { history, conv_w, dt, a, gamma, state, .. } = host;
     let (gate, beta) = reference_gates(tokens, ab, dt, a);
     let mut h = reference_conv(tokens, qkv, history, conv_w);
     let next_history = reference_next_history(tokens, qkv, history);

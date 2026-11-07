@@ -74,9 +74,12 @@ pub use qwen_dispatch::gdn_fused_t1::{
     GdnFusedT1,
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
+pub(crate) use qwen_dispatch::gdn_native_batch::GdnGeometry;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::gdn_native_batch::{
     GDN_BATCH_EPSILON, GDN_BATCH_MAX_TOKENS, GdnBatchCompletion, GdnBatchPrefix, GdnBatchStage, GdnGemm,
-    GdnNativeFormat, GdnPrefillBatch, GdnStream, GemmShape, OriginalGdnPromptDevice, OriginalGdnPromptWeights,
+    GdnNativeFormat, GdnPrefillBatch, GdnStream, GemmShape, OriginalGdnPromptDevice, OriginalGdnPromptState,
+    OriginalGdnPromptWeights,
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::moe_prefill_batch::{

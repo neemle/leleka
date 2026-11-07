@@ -153,11 +153,11 @@ use bytes_of_fn::pattern;
 #[allow(unused_imports)]
 use bytes_of_fn::q8_0;
 #[allow(unused_imports)]
-use bytes_of_fn::reference;
-#[allow(unused_imports)]
 use bytes_of_fn::sigm;
 #[allow(unused_imports)]
 use bytes_of_fn::words_of;
+#[allow(unused_imports)]
+use bytes_of_fn::{Projections, reference};
 #[path = "gdn_native_batch_gpu/impl_hostgemm.rs"]
 mod impl_hostgemm;
 #[allow(unused_imports)]

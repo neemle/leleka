@@ -123,6 +123,13 @@ pub enum GdnNativeFormat {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GdnStream(usize);
 
+/// Grid and block shape of one launch of a GDN-family kernel.
+#[derive(Clone, Copy)]
+pub(crate) struct GdnGeometry {
+    pub(crate) grid: [u32; 3],
+    pub(crate) block: [u32; 3],
+}
+
 /// One shape of a GEMM the closed adapter performs on the context's launch
 /// (null) stream: `Y[t][y_offset + n] = alpha*sum_k X[t][k] * W[n][k] + beta*Y`
 /// with `alpha = 1`, row stride `ldy` (f32 words) of `Y`, `X` row stride `depth`,
@@ -335,7 +342,7 @@ mod gpu;
 // Original physical prompt arena producer: old whole-owner API remains exact.
 #[path = "gdn_prompt_device.rs"]
 mod prompt_device;
-pub use prompt_device::{OriginalGdnPromptDevice, OriginalGdnPromptWeights};
+pub use prompt_device::{OriginalGdnPromptDevice, OriginalGdnPromptState, OriginalGdnPromptWeights};
 
 #[path = "gdn_native_batch/pinned_fn.rs"]
 mod pinned_fn;

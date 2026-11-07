@@ -8,16 +8,14 @@ use crate::OriginalPromptRows;
 impl<'ctx> OriginalGdnPromptDevice<'ctx> {
     /// Consumes the actual affine GR read. `state` is untouched prior; only
     /// `next_state` is written. Runtime alone may adopt it after this clean drain.
-    #[allow(clippy::too_many_arguments)]
     pub fn produce<'arena, 'loan>(
         &mut self,
         read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
         workspace: &mut NativeBatchWorkspace<'ctx>,
         weights: OriginalGdnPromptWeights<'_, 'ctx>,
-        state: &DeviceBuffer<'ctx>,
-        next_state: &DeviceBuffer<'ctx>,
-        history: &[f32],
+        prior: OriginalGdnPromptState<'_, 'ctx>,
     ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, Box<[f32]>)> {
+        let OriginalGdnPromptState { state, next_state, history } = prior;
         let t = read.rows();
         self.admit(&read, workspace, history)?;
         let handles = self.admit_handles(read.lease(), (workspace, t), &weights, (state, next_state))?;

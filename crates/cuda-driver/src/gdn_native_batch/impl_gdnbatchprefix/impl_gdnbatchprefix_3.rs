@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl GdnBatchPrefix (3).
 
+use super::impl_gdnbatchprefix_2::{NativeProjection, ProjectionOperands};
 #[allow(unused_imports)]
 use super::*;
 
@@ -92,7 +93,14 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         let result = (|| {
             self.ready(Step::Out)?;
             let bytes = self.tokens * N * F32;
-            self.project_native(format, (Role::OutW, weights), scratch, Role::Y16, (Role::Bo, bo), N, ZV, bytes)?;
+            let projection = NativeProjection { format, rows: N, depth: ZV, output_bytes: bytes };
+            let operands = ProjectionOperands {
+                weights: (Role::OutW, weights),
+                scratch,
+                activation: Role::Y16,
+                output: (Role::Bo, bo),
+            };
+            self.project_native(projection, operands)?;
             self.scan(GdnBatchStage::Bo, Role::Bo)?;
             self.step = self.step.next();
             Ok(())
