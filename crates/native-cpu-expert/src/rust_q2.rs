@@ -2,9 +2,10 @@
 use super::rust_simd::half;
 use super::rust_types::ActQ;
 use std::arch::x86_64::*;
-// Bounds: for each 18-byte block b of `row`, dot256/dot512 read a.q[b*64..b*64+64], a.scale/hx[2b..2b+2] and row[b*18..(b+1)*18].
-// ActQ has 2560 q and 80 scale/hx entries, so `row.len() <= 40*18 = 720` and `a.len() <= 8` are required and asserted
-// below (callers pass 720-byte gate/up rows, 180-byte down rows, or q2_rows(width <= H)). Gate: avx2_ok() / avx512_ok()+dq_ok().
+// Bounds: for each 18-byte block b of `row`, dot256/dot512 read a.q[b*64..b*64+64], a.scale/hx[2b..2b+2] and
+// row[b*18..(b+1)*18]. ActQ has 2560 q and 80 scale/hx entries, so `row.len() <= 40*18 = 720` and `a.len() <= 8` are
+// required and asserted below (callers pass 720-byte gate/up rows, 180-byte down rows, or q2_rows(width <= H)). Gate:
+// avx2_ok() / avx512_ok()+dq_ok().
 #[target_feature(enable = "avx2,fma,f16c")]
 unsafe fn unpack(c: &[u8]) -> (__m256i, __m256i) {
     unsafe {
@@ -30,10 +31,11 @@ unsafe fn unpack(c: &[u8]) -> (__m256i, __m256i) {
         )
     }
 }
-// The weight-scale times activation-sum correction `corr += d*(hx0+hx1)` is ONE fused multiply-add (vfmadd231ss), as in the pinned C++
-// q2_avx2.cpp row_multi built by GCC with -mfma (default -ffp-contract=fast contracts it; objdump of q2_avx2.o shows the scalar vfmadd) and as in the
-// AVX-512 tree's explicit `_mm512_fmadd_ps(dd,hx,corr)`. A separate mul+add rounds twice and differs in the last bits (STRA-324). Not contractible
-// by rustc, hence the explicit `mul_add`; this function enables `fma`, so it lowers to the instruction, never to a libm call.
+// The weight-scale times activation-sum correction `corr += d*(hx0+hx1)` is ONE fused multiply-add (vfmadd231ss), as in
+// the pinned C++ q2_avx2.cpp row_multi built by GCC with -mfma (default -ffp-contract=fast contracts it; objdump of
+// q2_avx2.o shows the scalar vfmadd) and as in the AVX-512 tree's explicit `_mm512_fmadd_ps(dd,hx,corr)`. A separate
+// mul+add rounds twice and differs in the last bits (STRA-324). Not contractible by rustc, hence the explicit
+// `mul_add`; this function enables `fma`, so it lowers to the instruction, never to a libm call.
 #[target_feature(enable = "avx2,fma,f16c")]
 pub(super) unsafe fn dot256(row: &[u8], a: &[&ActQ], r: &mut [f32]) {
     unsafe {
@@ -146,8 +148,8 @@ unsafe fn dot512_n<const N: usize>(row: &[u8], a: &[&ActQ], r: &mut [f32]) {
 mod tests {
     use super::*;
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    // A row longer than the 40 blocks an ActQ holds would make the kernels load past `a.q` / `a.scale`: it is refused before any load,
-    // while the exact-fit row still runs.
+    // A row longer than the 40 blocks an ActQ holds would make the kernels load past `a.q` / `a.scale`: it is refused
+    // before any load, while the exact-fit row still runs.
     fn xorshift(s: &mut u64) -> u64 {
         *s ^= *s << 13;
         *s ^= *s >> 7;
@@ -159,9 +161,10 @@ mod tests {
         assert!(e > 0 && e < 31, "finite normal FP16 only");
         f32::from_bits(((h as u32 & 0x8000) << 16) | ((e + 112) << 23) | ((h as u32 & 0x3ff) << 13))
     }
-    // Scalar model of q2_avx2.cpp row_multi (the AVX2 tree): per 32-value chunk and lane (4 consecutive code x activation products, exact in int32),
-    // `acc = fma(d*scale, float(sum), acc)` twice per block, the correction chain `corr` fused (`fused`) or as a separate mul+add, the reduction
-    // ((l0+l4)+(l2+l6)) + ((l1+l5)+(l3+l7)), result minus corr.
+    // Scalar model of q2_avx2.cpp row_multi (the AVX2 tree): per 32-value chunk and lane (4 consecutive code x
+    // activation products, exact in int32), `acc = fma(d*scale, float(sum), acc)` twice per block, the correction chain
+    // `corr` fused (`fused`) or as a separate mul+add, the reduction ((l0+l4)+(l2+l6)) + ((l1+l5)+(l3+l7)), result
+    // minus corr.
     fn model(row: &[u8], a: &ActQ, fused: bool) -> f32 {
         let mut acc = [0.0f32; 8];
         let mut corr = 0.0f32;
@@ -185,9 +188,56 @@ mod tests {
         let s = [h[0] + h[2], h[1] + h[3]];
         (s[0] + s[1]) - corr
     }
-    // The Q2_0 AVX2 tree (gate/up: 40 blocks, down: 10 blocks of the hidden), 1..8 tokens, against the scalar model of the pinned C++ AVX2 row kernel. The
-    // correction `corr += d*(hx0+hx1)` is fused there (GCC contracts it under -mfma) and in the AVX-512 tree; a separate mul+add (the first Rust port) differed in the
-    // last bits of 20 of 40 KAB1 cases (every Q2_0 down, STRA-324). The check that the unfused model differs keeps this test sensitive to that change.
+    fn random_acts(seed: &mut u64, n: usize) -> Vec<ActQ> {
+        let mut acts: Vec<ActQ> = Vec::new();
+        for tok in 0..8 {
+            let x: Vec<f32> =
+                (0..n).map(|_| ((xorshift(seed) % 20001) as f32 - 10000.0) * 0.01 * (1.0 + (tok as f32))).collect();
+            let mut a = ActQ::default();
+            // SAFETY: avx2_ok() by the caller; n <= 2560 and n % 32 == 0.
+            unsafe {
+                super::super::rust_quant::q8_one_avx2(&x, &mut a);
+            }
+            acts.push(a);
+        }
+        acts
+    }
+    fn random_q2_row(seed: &mut u64, nb: usize) -> Vec<u8> {
+        let mut row = vec![0u8; nb * 18];
+        for v in row.iter_mut() {
+            *v = xorshift(seed) as u8;
+        }
+        for b in row.chunks_exact_mut(18) {
+            let e = 8 + (xorshift(seed) % 8) as u16;
+            let m = (xorshift(seed) & 0x3ff) as u16;
+            b[..2].copy_from_slice(&((e << 10) | m).to_le_bytes());
+        }
+        row
+    }
+    // Checks the AVX2 leaf against the fused model for 1..=8 tokens; returns how often the unfused model differs.
+    fn check_row_against_model(nb: usize, row: &[u8], acts: &[ActQ]) -> usize {
+        let mut unfused_differs = 0usize;
+        for nt in 1..=8usize {
+            let refs: Vec<&ActQ> = acts[..nt].iter().collect();
+            let mut out = vec![0.0f32; nt];
+            // SAFETY: avx2_ok() by the caller; rows have at most 40 blocks and at most 8 tokens.
+            unsafe {
+                dot256(row, &refs, &mut out);
+            }
+            for t in 0..nt {
+                assert_eq!(out[t].to_bits(), model(row, &acts[t], true).to_bits(), "blocks {nb} nt {nt} token {t}");
+                if model(row, &acts[t], false).to_bits() != out[t].to_bits() {
+                    unfused_differs += 1;
+                }
+            }
+        }
+        unfused_differs
+    }
+    // The Q2_0 AVX2 tree (gate/up: 40 blocks, down: 10 blocks of the hidden), 1..8 tokens, against the scalar model of
+    // the pinned C++ AVX2 row kernel. The correction `corr += d*(hx0+hx1)` is fused there (GCC contracts it under
+    // -mfma) and in the AVX-512 tree; a separate mul+add (the first Rust port) differed in the last bits of 20 of 40
+    // KAB1 cases (every Q2_0 down, STRA-324). The check that the unfused model differs keeps this test sensitive to
+    // that change.
     #[test]
     fn avx2_tree_matches_the_pinned_cpp_row_kernel_model_for_gate_up_and_down_rows() {
         if !super::super::rust_simd::avx2_ok() {
@@ -197,46 +247,10 @@ mod tests {
         let mut seed = 0x0123_4567_89ab_cdefu64;
         let mut unfused_differs = 0usize;
         for (nb, n) in [(10usize, 640usize), (40, 2560)] {
-            let mut acts: Vec<ActQ> = Vec::new();
-            for tok in 0..8 {
-                let x: Vec<f32> = (0..n)
-                    .map(|_| ((xorshift(&mut seed) % 20001) as f32 - 10000.0) * 0.01 * (1.0 + (tok as f32)))
-                    .collect();
-                let mut a = ActQ::default();
-                // SAFETY: avx2_ok() above; n <= 2560 and n % 32 == 0.
-                unsafe {
-                    super::super::rust_quant::q8_one_avx2(&x, &mut a);
-                }
-                acts.push(a);
-            }
+            let acts = random_acts(&mut seed, n);
             for _ in 0..8 {
-                let mut row = vec![0u8; nb * 18];
-                for v in row.iter_mut() {
-                    *v = xorshift(&mut seed) as u8;
-                }
-                for b in row.chunks_exact_mut(18) {
-                    let e = 8 + (xorshift(&mut seed) % 8) as u16;
-                    let m = (xorshift(&mut seed) & 0x3ff) as u16;
-                    b[..2].copy_from_slice(&((e << 10) | m).to_le_bytes());
-                }
-                for nt in 1..=8usize {
-                    let refs: Vec<&ActQ> = acts[..nt].iter().collect();
-                    let mut out = vec![0.0f32; nt];
-                    // SAFETY: avx2_ok() above; rows have at most 40 blocks and at most 8 tokens.
-                    unsafe {
-                        dot256(&row, &refs, &mut out);
-                    }
-                    for t in 0..nt {
-                        assert_eq!(
-                            out[t].to_bits(),
-                            model(&row, &acts[t], true).to_bits(),
-                            "blocks {nb} nt {nt} token {t}"
-                        );
-                        if model(&row, &acts[t], false).to_bits() != out[t].to_bits() {
-                            unfused_differs += 1;
-                        }
-                    }
-                }
+                let row = random_q2_row(&mut seed, nb);
+                unfused_differs += check_row_against_model(nb, &row, &acts);
             }
         }
         assert!(unfused_differs > 0, "the unfused correction must be distinguishable from the fused one on this data");

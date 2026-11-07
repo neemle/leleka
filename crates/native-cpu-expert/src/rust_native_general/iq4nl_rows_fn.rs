@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn iq4nl_rows, fn native_experts_available, fn kq_supported, fn iq_supported, fn cpu_avx2_ok, fn cpu_avx512_ok ....
+//! Moved out of the parent module by STRA-338: fn iq4nl_rows, fn native_experts_available, fn kq_supported, fn
+//! iq_supported, fn cpu_avx2_ok, fn cpu_avx512_ok ....
 
 #[allow(unused_imports)]
 use super::*;

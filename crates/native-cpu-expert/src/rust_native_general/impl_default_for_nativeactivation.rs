@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Default_for_NativeActivation, impl NativeActivation, fn native_gu_rows, fn native_down_rows, fn gu_multi_route, fn group_dot ....
+//! Moved out of the parent module by STRA-338: impl Default_for_NativeActivation, impl NativeActivation, fn
+//! native_gu_rows, fn native_down_rows, fn gu_multi_route, fn group_dot ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -156,9 +157,10 @@ pub fn native_down_rows<const BYTES: usize>(
     }
     Ok(())
 }
-/// Multi-token gate/up kernel choice of native_expert.cpp native_gu_rows (`nt >= mt_min && (iq512_supported || (!cpu512 && iq256_supported))`):
-/// Some(true) = the 512-bit kernel, Some(false) = the 256-bit one, None = ggml's per-token dot. IQ4_XS (23) has only the 256-bit kernel and
-/// takes it on an AVX2-only tree (STRA-329: this site omitted it, rust_pool.rs `f.gu==23&&!d.avx512` has it since STRA-324).
+/// Multi-token gate/up kernel choice of native_expert.cpp native_gu_rows (`nt >= mt_min && (iq512_supported || (!cpu512
+/// && iq256_supported))`): Some(true) = the 512-bit kernel, Some(false) = the 256-bit one, None = ggml's per-token dot.
+/// IQ4_XS (23) has only the 256-bit kernel and takes it on an AVX2-only tree (STRA-329: this site omitted it,
+/// rust_pool.rs `f.gu==23&&!d.avx512` has it since STRA-324).
 pub(in super::super) fn gu_multi_route(k: i32, policy_nt: i32, d: &super::super::rust_simd::Dispatch) -> Option<bool> {
     if policy_nt < d.mt_min {
         return None;

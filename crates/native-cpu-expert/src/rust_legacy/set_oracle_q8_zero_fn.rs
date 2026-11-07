@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn set_oracle_q8_zero, fn oracle_q8_zero_enabled, fn half, fn legacy_supported, impl Default_for_PlanarActivation, impl PlanarActivation ....
+//! Moved out of the parent module by STRA-338: fn set_oracle_q8_zero, fn oracle_q8_zero_enabled, fn half, fn
+//! legacy_supported, impl Default_for_PlanarActivation, impl PlanarActivation ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -136,8 +137,9 @@ pub(super) unsafe fn dot32(p: *const u8, q: *const i8) -> __m256i {
 unsafe fn dot32_ps(w: __m256i, q: *const i8) -> __m256 {
     unsafe { _mm256_cvtepi32_ps(_mm256_dpbusd_epi32(_mm256_setzero_si256(), w, _mm256_loadu_si256(q.cast()))) }
 }
-// The correction `corr += d*(hx0+hx1)` is ONE fused multiply-add, as in the pinned C++ (expert.cpp row_dot line 242 and row_dot_multi line 294,
-// GCC contracts it under -mfma); a separate mul+add rounds twice (STRA-329; the same rule as rust_q2.rs, STRA-324).
+// The correction `corr += d*(hx0+hx1)` is ONE fused multiply-add, as in the pinned C++ (expert.cpp row_dot line 242 and
+// row_dot_multi line 294, GCC contracts it under -mfma); a separate mul+add rounds twice (STRA-329; the same rule as
+// rust_q2.rs, STRA-324).
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vnni,avx512vbmi,avx2,fma,f16c")]
 pub(super) unsafe fn row256(codes: &[u8], scales: &[u8], a: &[&ActQ], out: &mut [f32]) {
     unsafe {

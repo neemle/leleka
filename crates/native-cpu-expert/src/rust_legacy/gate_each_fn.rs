@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn gate_each, fn down_each, impl Default_for_SingleScratch, fn whole_single.
+//! Moved out of the parent module by STRA-338: fn gate_each, fn down_each, impl Default_for_SingleScratch, fn
+//! whole_single.
 
 #[allow(unused_imports)]
 use super::*;

@@ -4,9 +4,10 @@ use super::rust_simd::{half, hsum_ggml};
 use super::rust_types::{Q8K, Q8Zero};
 use super::{Error, Result};
 use std::arch::x86_64::*;
-// Bounds: every row walk is chunks_exact(block)/safe slicing with a `y[ib]` safe index; raw loads read 16 bytes of a block
-// at offset (2|4|6|8) <= block-16, 32 bytes of Q8One/Q8Zero.qs ([i8;32]) or Q8K.qs/bsums ([i8;256]/[i16;16] = 32 bytes).
-// bf16_* are `pub` safe wrappers: shape-checked with checked_mul, then avx2_ok() (AVX2+FMA) before the unsafe leaf.
+// Bounds: every row walk is chunks_exact(block)/safe slicing with a `y[ib]` safe index; raw loads read 16 bytes of a
+// block at offset (2|4|6|8) <= block-16, 32 bytes of Q8One/Q8Zero.qs ([i8;32]) or Q8K.qs/bsums ([i8;256]/[i16;16] = 32
+// bytes). bf16_* are `pub` safe wrappers: shape-checked with checked_mul, then avx2_ok() (AVX2+FMA) before the unsafe
+// leaf.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub(super) struct Q8One {

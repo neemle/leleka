@@ -118,8 +118,8 @@ impl Shared {
         }
     }
 }
-/// Tasks per participating thread in a phase (pool.cpp `phase_tasks`: 3). `LELEKA_POOL_TASKS_PER_THREAD` (1..=16) is an A/B knob: every row is
-/// computed by the same code whatever task holds it, so the output does not depend on it.
+/// Tasks per participating thread in a phase (pool.cpp `phase_tasks`: 3). `LELEKA_POOL_TASKS_PER_THREAD` (1..=16) is an
+/// A/B knob: every row is computed by the same code whatever task holds it, so the output does not depend on it.
 pub(super) fn tasks_per_thread() -> usize {
     static V: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *V.get_or_init(|| {

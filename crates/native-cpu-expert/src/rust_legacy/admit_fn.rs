@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn admit, fn gate_up_rows, fn down_rows, fn expert_quantized, fn expert, fn expert_scalar.
+//! Moved out of the parent module by STRA-338: fn admit, fn gate_up_rows, fn down_rows, fn expert_quantized, fn expert,
+//! fn expert_scalar.
 
 #[allow(unused_imports)]
 use super::*;

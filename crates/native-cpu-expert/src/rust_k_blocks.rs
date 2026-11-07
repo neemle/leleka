@@ -4,8 +4,9 @@
 use super::rust_simd::{half, hsum_ggml};
 use super::rust_types::Q8K;
 use std::arch::x86_64::*;
-// Bounds: `dot` asserts row.len()==ys.len()*block; all row bytes are read through safe indexing, and the only raw loads are
-// 32-byte reads of local [i16;16]/[u8;256]/[i8;256] arrays at offsets <= 224 and of y.bsums ([i16;16]). Gate: avx2_ok().
+// Bounds: `dot` asserts row.len()==ys.len()*block; all row bytes are read through safe indexing, and the only raw loads
+// are 32-byte reads of local [i16;16]/[u8;256]/[i8;256] arrays at offsets <= 224 and of y.bsums ([i16;16]). Gate:
+// avx2_ok().
 fn h(x: &[u8], p: usize) -> f32 {
     /* SAFETY: private; reached only from `dot`, whose entry gate proved F16C. */
     unsafe { half(u16::from_le_bytes([x[p], x[p + 1]])) }

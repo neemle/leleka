@@ -55,8 +55,9 @@ unsafe fn q2_dot(row: &[u8], a: &[&ActQ], r: &mut [f32]) {
 impl Shared {
     /// # Safety
     /// The caller holds a successful epoch-tagged claim of task `i` (so `batch` is published and immutable, and every
-    /// gate/up/down/activation/output pointer in `batch.jobs[..count]` is live until the done+parked barriers). Task `i`
-    /// owns the row interval `[rows*i/tasks, rows*(i+1)/tasks)`; `rows == count*per` so `at/per < count` for every row.
+    /// gate/up/down/activation/output pointer in `batch.jobs[..count]` is live until the done+parked barriers). Task
+    /// `i` owns the row interval `[rows*i/tasks, rows*(i+1)/tasks)`; `rows == count*per` so `at/per < count` for every
+    /// row.
     pub(super) unsafe fn execute(&self, i: usize) {
         unsafe {
             let b = &*self.batch.get();

@@ -87,10 +87,11 @@ unsafe fn q8_k_store(xb: &[f32], iscale: f32, y: &mut Q8K) {
         }
     }
 }
-/// `q8_k` with the 256 products, roundings and the clamp in 256-bit lanes: the same IEEE multiply `iscale*x`, the same magic-number
-/// `nearest_int` (add 12582912, mantissa bits), `min(127)`; the signed maximum is the FIRST element of largest magnitude (the scalar loop's
-/// strict `>`), `d = 1/iscale`, `bsums` summed as before, and an all-zero block leaves `bsums` as the scalar one does. Inputs must be finite
-/// (the caller's check), so no NaN reaches the maximum. Bitwise `q8_k` (`q8_k_avx2_is_bitwise_q8_k`).
+/// `q8_k` with the 256 products, roundings and the clamp in 256-bit lanes: the same IEEE multiply `iscale*x`, the same
+/// magic-number `nearest_int` (add 12582912, mantissa bits), `min(127)`; the signed maximum is the FIRST element of
+/// largest magnitude (the scalar loop's strict `>`), `d = 1/iscale`, `bsums` summed as before, and an all-zero block
+/// leaves `bsums` as the scalar one does. Inputs must be finite (the caller's check), so no NaN reaches the maximum.
+/// Bitwise `q8_k` (`q8_k_avx2_is_bitwise_q8_k`).
 #[target_feature(enable = "avx2,fma,f16c")]
 pub(super) unsafe fn q8_k_avx2(x: &[f32], y: &mut [Q8K]) {
     unsafe {
@@ -273,6 +274,39 @@ mod tests {
             assert_eq!(actual.hx[k].to_bits(), expected.hx[k].to_bits());
         }
     }
+    fn tie_pattern(n: usize, changed: bool) -> Vec<f32> {
+        let mut x = vec![0.0f32; n];
+        for (i, value) in x.iter_mut().enumerate() {
+            *value = match i % 32 {
+                0 => 127.0,
+                1 => -127.0,
+                2 => 0.5,
+                3 => -0.5,
+                4 => 1.5,
+                5 => -1.5,
+                6 => 0.0,
+                7 => -0.0,
+                _ if changed => (i % 61) as f32 - 30.0,
+                _ => (i % 47) as f32 - 23.0,
+            };
+        }
+        x
+    }
+    fn check_q8_one_paths(x: &[f32], actual: &mut ActQ, with_avx512: bool) {
+        let n = x.len();
+        let expected = original_scalar(x);
+        // SAFETY: actual CPUID/XCR0 admission by the caller; whole sanitized arrays.
+        unsafe {
+            q8_one_avx2(x, actual);
+        }
+        exact(actual, &expected, n);
+        if with_avx512 && super::super::rust_simd::avx512_ok() && super::super::rust_simd::dq_ok() {
+            unsafe {
+                q8_one_avx512(x, actual);
+            }
+            exact(actual, &expected, n);
+        }
+    }
     #[test]
     fn original_scalar_first_q8_one_ties_zero_and_full_rows() {
         if !super::super::rust_simd::avx2_ok() {
@@ -281,45 +315,11 @@ mod tests {
         }
         for n in [640usize, 2560] {
             for changed in [false, true] {
-                let mut x = vec![0.0f32; n];
-                for (i, value) in x.iter_mut().enumerate() {
-                    *value = match i % 32 {
-                        0 => 127.0,
-                        1 => -127.0,
-                        2 => 0.5,
-                        3 => -0.5,
-                        4 => 1.5,
-                        5 => -1.5,
-                        6 => 0.0,
-                        7 => -0.0,
-                        _ => {
-                            if changed {
-                                (i % 61) as f32 - 30.0
-                            } else {
-                                (i % 47) as f32 - 23.0
-                            }
-                        }
-                    };
-                }
-                let expected = original_scalar(&x);
+                let mut x = tie_pattern(n, changed);
                 let mut actual = ActQ::default();
-                // SAFETY: actual CPUID/XCR0 admission above; whole sanitized arrays.
-                unsafe {
-                    q8_one_avx2(&x, &mut actual);
-                }
-                exact(&actual, &expected, n);
-                if super::super::rust_simd::avx512_ok() && super::super::rust_simd::dq_ok() {
-                    unsafe {
-                        q8_one_avx512(&x, &mut actual);
-                    }
-                    exact(&actual, &expected, n);
-                }
+                check_q8_one_paths(&x, &mut actual, true);
                 x.fill(-0.0);
-                let expected = original_scalar(&x);
-                unsafe {
-                    q8_one_avx2(&x, &mut actual);
-                }
-                exact(&actual, &expected, n);
+                check_q8_one_paths(&x, &mut actual, false);
             }
         }
     }
@@ -334,6 +334,43 @@ mod q8k_tests {
         *s ^= *s << 17;
         *s
     }
+    fn q8k_round_input(seed: &mut u64, round: usize, nb: usize) -> Vec<f32> {
+        let scale = [1e-6f32, 1e-3, 0.5, 3.0, 1e3, 3e4][round % 6];
+        let mut x: Vec<f32> =
+            (0..nb * 256).map(|_| ((xorshift(seed) % 200001) as f32 - 100000.0) * scale / 1e5).collect();
+        // ties of magnitude with both signs, zero blocks, rounding-half cases
+        if round % 5 == 1 {
+            x[3] = 7.0 * scale;
+            x[200] = -7.0 * scale;
+            for v in x[256..512].iter_mut() {
+                *v = 0.0;
+            }
+        }
+        if round % 5 == 2 {
+            let m = x[..256].iter().fold(0.0f32, |a, v| a.max(v.abs()));
+            x[10] = -m;
+            x[11] = m;
+        }
+        if round % 5 == 3 {
+            for (i, v) in x.iter_mut().enumerate().take(256) {
+                *v = (i as f32 - 128.0) * 0.5;
+            }
+        }
+        x
+    }
+    fn quantize_both(x: &[f32], nb: usize) -> (Vec<Q8K>, Vec<Q8K>) {
+        let mut a = vec![Q8K::default(); nb];
+        let mut b = vec![Q8K::default(); nb];
+        for (i, (p, q)) in a.iter_mut().zip(b.iter_mut()).enumerate() {
+            p.bsums = [i as i16; 16];
+            q.bsums = [i as i16; 16];
+        }
+        q8_k(x, &mut a);
+        unsafe {
+            q8_k_avx2(x, &mut b);
+        }
+        (a, b)
+    }
     #[test]
     fn q8_k_avx2_is_bitwise_q8_k() {
         if !super::super::rust_simd::avx2_ok() {
@@ -343,37 +380,8 @@ mod q8k_tests {
         let mut seed = 0x7a11_5eed_0102_0304u64;
         for round in 0..400 {
             let nb = 10;
-            let scale = [1e-6f32, 1e-3, 0.5, 3.0, 1e3, 3e4][round % 6];
-            let mut x: Vec<f32> =
-                (0..nb * 256).map(|_| ((xorshift(&mut seed) % 200001) as f32 - 100000.0) * scale / 1e5).collect();
-            // ties of magnitude with both signs, zero blocks, rounding-half cases
-            if round % 5 == 1 {
-                x[3] = 7.0 * scale;
-                x[200] = -7.0 * scale;
-                for v in x[256..512].iter_mut() {
-                    *v = 0.0;
-                }
-            }
-            if round % 5 == 2 {
-                let m = x[..256].iter().fold(0.0f32, |a, v| a.max(v.abs()));
-                x[10] = -m;
-                x[11] = m;
-            }
-            if round % 5 == 3 {
-                for (i, v) in x.iter_mut().enumerate().take(256) {
-                    *v = (i as f32 - 128.0) * 0.5;
-                }
-            }
-            let mut a = vec![Q8K::default(); nb];
-            let mut b = vec![Q8K::default(); nb];
-            for (i, (p, q)) in a.iter_mut().zip(b.iter_mut()).enumerate() {
-                p.bsums = [i as i16; 16];
-                q.bsums = [i as i16; 16];
-            }
-            q8_k(&x, &mut a);
-            unsafe {
-                q8_k_avx2(&x, &mut b);
-            }
+            let x = q8k_round_input(&mut seed, round, nb);
+            let (a, b) = quantize_both(&x, nb);
             for (i, (p, q)) in a.iter().zip(&b).enumerate() {
                 assert_eq!(p.d.to_bits(), q.d.to_bits(), "d round {round} block {i}");
                 assert_eq!(p.qs, q.qs, "qs round {round} block {i}");

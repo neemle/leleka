@@ -4,10 +4,11 @@ use super::rust_ggml::{Kind, NativeFormat};
 use super::rust_kq::Q8One;
 use super::rust_types::{Q8K, Q8Zero};
 use super::{Error, Result};
-// Bounds: NativeActivation is `repr(C, align(64))` with `bytes` at offset 0, so the Q8K/Q8Zero/Q8One/u16/f32 views of `raw()`
-// are aligned; quantize() guarantees activation_bytes(n) <= BYTES and check(kind, n) pins `self.n == n` and the encoding
-// class, so every `from_raw_parts(.., n/block)` stays inside the array. Weight extents come from NativeFormat::validate()
-// (recomputed geometry) plus `blob.len() == f.bytes`, `r1 <= rows`, and `out[t].len() == rows`. Gate: avx2_ok().
+// Bounds: NativeActivation is `repr(C, align(64))` with `bytes` at offset 0, so the Q8K/Q8Zero/Q8One/u16/f32 views of
+// `raw()` are aligned; quantize() guarantees activation_bytes(n) <= BYTES and check(kind, n) pins `self.n == n` and the
+// encoding class, so every `from_raw_parts(.., n/block)` stays inside the array. Weight extents come from
+// NativeFormat::validate() (recomputed geometry) plus `blob.len() == f.bytes`, `r1 <= rows`, and `out[t].len() ==
+// rows`. Gate: avx2_ok().
 #[repr(C, align(64))]
 pub struct NativeActivation<const BYTES: usize = 4096> {
     bytes: [u8; BYTES],
