@@ -29,7 +29,7 @@ pub(super) fn with_shape<T>(
     };
     // SAFETY: `dims` is valid for its length and `shape` is a valid out pointer.
     ov.check(
-        unsafe { (ov.fns.shape_create)(dims.len() as i64, dims.as_ptr(), &mut shape) },
+        unsafe { (ov.fns.tensor.shape_create)(dims.len() as i64, dims.as_ptr(), &mut shape) },
         "ov_shape_create",
     )?;
     // The tensor constructors copy the dimensions, so the shape can be freed right after the call.
@@ -38,7 +38,7 @@ pub(super) fn with_shape<T>(
         dims: shape.dims,
     });
     // SAFETY: the shape was created above and is freed once.
-    unsafe { (ov.fns.shape_free)(&mut shape) };
+    unsafe { (ov.fns.tensor.shape_free)(&mut shape) };
     result
 }
 
@@ -49,7 +49,7 @@ impl Tensor {
         // SAFETY: the shape is valid for the call; `raw` is a valid out pointer.
         with_shape(ov, dims, |shape| {
             ov.check(
-                unsafe { (ov.fns.tensor_create)(element as u32, shape, &mut raw) },
+                unsafe { (ov.fns.tensor.tensor_create)(element as u32, shape, &mut raw) },
                 "ov_tensor_create",
             )
         })?;
@@ -79,7 +79,7 @@ impl Tensor {
         // SAFETY: forwarded from the caller's contract.
         with_shape(ov, dims, |shape| {
             ov.check(
-                unsafe { (ov.fns.tensor_from_host)(element as u32, shape, ptr.cast(), &mut raw) },
+                unsafe { (ov.fns.tensor.tensor_from_host)(element as u32, shape, ptr.cast(), &mut raw) },
                 "ov_tensor_create_from_host_ptr",
             )
         })?;
@@ -95,7 +95,7 @@ impl Tensor {
         let mut p = std::ptr::null_mut();
         // SAFETY: valid tensor and out pointer.
         self.ov
-            .check(unsafe { (self.ov.fns.tensor_data)(self.raw, &mut p) }, "ov_tensor_data")?;
+            .check(unsafe { (self.ov.fns.tensor.tensor_data)(self.raw, &mut p) }, "ov_tensor_data")?;
         Ok(p.cast())
     }
 
@@ -146,6 +146,6 @@ impl Drop for Tensor {
     fn drop(&mut self) {
         // SAFETY: created by one of the tensor constructors or ov_infer_request_get_output_tensor_by_index,
         // each of which returns a handle that is freed exactly once.
-        unsafe { (self.ov.fns.tensor_free)(self.raw) };
+        unsafe { (self.ov.fns.tensor.tensor_free)(self.raw) };
     }
 }

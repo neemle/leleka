@@ -29,7 +29,7 @@ mod error;
 pub use error::Error;
 mod c_api_types;
 pub use c_api_types::Element;
-use c_api_types::{Fns, RawDevices, RawShape, Status};
+use c_api_types::{CompileFns, CoreFns, DevicesFns, Fns, ModelFns, RawDevices, RawShape, RequestFns, Status, TensorFns};
 mod library;
 pub use library::OpenVino;
 mod compile_and_infer;
