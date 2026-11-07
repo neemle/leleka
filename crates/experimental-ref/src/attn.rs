@@ -29,9 +29,17 @@ pub fn n_chunks(cap: i64) -> i64 {
 /// The score scale of the Original (`1.0f / sqrtf((float) HD)`), exactly 1/16.
 pub const SCALE: f32 = 0.0625;
 
+/// The head counts and the number of attended cells of one reference attention.
+#[derive(Clone, Copy, Debug)]
+pub struct AttnShape {
+    pub n_head: usize,
+    pub n_head_kv: usize,
+    pub n_ids: usize,
+}
+
 /// Softmax GQA attention in f64. `q` is `[n_head][256]`; `k` and `v` are `[n_ids][n_head_kv][256]`
 /// (dequantized, already in the domain the kernel sees); `n_ids` cells are attended. Returns `[n_head][256]`.
-pub fn reference(q: &[f32], k: &[f32], v: &[f32], n_head: usize, n_head_kv: usize, n_ids: usize) -> Vec<f64> {
+pub fn reference(q: &[f32], k: &[f32], v: &[f32], AttnShape { n_head, n_head_kv, n_ids }: AttnShape) -> Vec<f64> {
     assert_eq!(n_head % n_head_kv, 0);
     assert_eq!(q.len(), n_head * HD);
     assert_eq!(k.len(), n_ids * n_head_kv * HD);
@@ -96,7 +104,7 @@ mod tests {
         for j in 0..n {
             v[j * HD] = (j + 1) as f32; // 1, 2, 3
         }
-        let out = reference(&q, &k, &v, nh, nkv, n);
+        let out = reference(&q, &k, &v, AttnShape { n_head: nh, n_head_kv: nkv, n_ids: n });
         assert!((out[0] - 2.0).abs() < 1e-12 && (out[HD] - 2.0).abs() < 1e-12);
     }
 
@@ -110,7 +118,7 @@ mod tests {
         let mut v = vec![0.0f32; n * HD];
         v[0] = 5.0;
         v[HD] = -7.0;
-        let out = reference(&q, &k, &v, nh, nkv, n);
+        let out = reference(&q, &k, &v, AttnShape { n_head: nh, n_head_kv: nkv, n_ids: n });
         assert!((out[0] - 5.0).abs() < 1e-3);
     }
 }

@@ -4,6 +4,10 @@ use super::*;
 
 const S: QsaShapes = QsaShapes::real();
 
+fn batch<'a>(ids: &'a [i32], steps: &'a [i32], n_q: usize, cap: usize) -> ResolveBatch<'a> {
+    ResolveBatch { ids, steps, n_q, cap, page_size: 4 }
+}
+
 #[test]
 fn plan_matches_the_documented_modes() {
     let sw = PlanSwitches::default();
@@ -67,7 +71,7 @@ fn run_calls(map: &mut StreamMap, calls: usize, nb: usize, n_q: usize) {
             steps.extend_from_slice(&[0, 0, 0, sel.len() as i32]);
             ids.extend_from_slice(&sel);
         }
-        let report = map.resolve(&ids, &steps, n_q, cap, 4, &MissOrder::Canonical).unwrap();
+        let report = map.resolve(batch(&ids, &steps, n_q, cap), &MissOrder::Canonical).unwrap();
         assert_eq!(report.placed, report.misses);
         assert!(map.is_consistent());
         // every selected block is resident after the call
@@ -92,9 +96,9 @@ fn eviction_keeps_the_map_consistent_and_counters_add_up() {
     // a repeated call is all hits
     let ids: Vec<i32> = (0..40).collect();
     let steps = [0, 0, 0, 40];
-    map.resolve(&ids, &steps, 1, 40, 4, &MissOrder::Canonical).unwrap();
+    map.resolve(batch(&ids, &steps, 1, 40), &MissOrder::Canonical).unwrap();
     let before = map.counters().misses;
-    let r = map.resolve(&ids, &steps, 1, 40, 4, &MissOrder::Canonical).unwrap();
+    let r = map.resolve(batch(&ids, &steps, 1, 40), &MissOrder::Canonical).unwrap();
     assert_eq!(r.misses, 0);
     assert_eq!(map.counters().misses, before);
 }
@@ -107,14 +111,14 @@ fn a_slot_used_by_the_call_is_never_a_victim() {
         let first = chunk * 40;
         let ids: Vec<i32> = (first * 4..(first + 40) * 4).collect();
         let steps = [0, 0, 0, ids.len() as i32];
-        map.resolve(&ids, &steps, 1, ids.len(), 4, &MissOrder::Canonical).unwrap();
+        map.resolve(batch(&ids, &steps, 1, ids.len()), &MissOrder::Canonical).unwrap();
     }
     assert_eq!(map.resident_blocks(), 1030);
     // one call that hits 40 resident blocks and misses 40 new ones: no hit block may be evicted
     let mut ids: Vec<i32> = (100..140).flat_map(|b| (0..4).map(move |i| b * 4 + i)).collect();
     ids.extend((2000..2040).flat_map(|b| (0..4).map(move |i| b * 4 + i)));
     let steps = [0, 0, 0, ids.len() as i32];
-    map.resolve(&ids, &steps, 1, ids.len(), 4, &MissOrder::Canonical).unwrap();
+    map.resolve(batch(&ids, &steps, 1, ids.len()), &MissOrder::Canonical).unwrap();
     for b in 100..140 {
         assert!(map.page_table[b] >= 0, "hit block {b} was evicted");
     }
@@ -132,8 +136,8 @@ fn observed_miss_order_changes_only_the_pairing_not_the_victim_set() {
     let steps = [0, 0, 0, sorted.len() as i32];
     let mut a = StreamMap::new(600, 1030);
     let mut b = a.clone();
-    a.resolve(&sorted, &steps, 1, sorted.len(), 4, &MissOrder::Canonical).unwrap();
-    b.resolve(&sorted, &steps, 1, sorted.len(), 4, &MissOrder::Observed(vec![500, 9, 3, 7])).unwrap();
+    a.resolve(batch(&sorted, &steps, 1, sorted.len()), &MissOrder::Canonical).unwrap();
+    b.resolve(batch(&sorted, &steps, 1, sorted.len()), &MissOrder::Observed(vec![500, 9, 3, 7])).unwrap();
     let mut sa = a.miss_slot[..4].to_vec();
     let mut sb = b.miss_slot[..4].to_vec();
     sa.sort_unstable();
@@ -142,7 +146,7 @@ fn observed_miss_order_changes_only_the_pairing_not_the_victim_set() {
     assert_ne!(a.page_table, b.page_table);
     assert!(a.is_consistent() && b.is_consistent());
     assert_eq!(
-        a.resolve(&sorted, &steps, 1, sorted.len(), 4, &MissOrder::Observed(vec![1, 2, 3, 4])),
+        a.resolve(batch(&sorted, &steps, 1, sorted.len()), &MissOrder::Observed(vec![1, 2, 3, 4])),
         Err(StreamError::BadMissOrder)
     );
 }
@@ -152,10 +156,7 @@ fn too_many_distinct_blocks_for_the_slots_is_refused() {
     let mut map = StreamMap::new(5000, 1024);
     let ids: Vec<i32> = (0..1025 * 4).collect();
     let steps = [0, 0, 0, ids.len() as i32];
-    assert_eq!(
-        map.resolve(&ids, &steps, 1, ids.len(), 4, &MissOrder::Canonical),
-        Err(StreamError::CallTooLarge)
-    );
+    assert_eq!(map.resolve(batch(&ids, &steps, 1, ids.len()), &MissOrder::Canonical), Err(StreamError::CallTooLarge));
 }
 
 #[test]
@@ -171,7 +172,7 @@ fn ring_table_and_restore() {
         *b = (i % 13) as u8;
     }
     let mut ring = PoolSet::new(KvFormat::Int8, &S, 4 * S.rows_per_page()).unwrap();
-    ring_restore(&mut ring, &host, &S, StreamFormat::Int8, 6, 10, 4);
+    ring_restore(&mut ring, &host, &S, StreamFormat::Int8, RingSpan { b0: 6, b1: 10, n_slots: 4 });
     let len = 2048; // k_q bytes of a block
     for b in 6..10 {
         let sl = b % 4;
@@ -182,8 +183,15 @@ fn ring_table_and_restore() {
 #[test]
 fn state_bytes_grow_with_resident_slots_only() {
     let sw = PlanSwitches::default();
-    let full = qsa_state_bytes(&S, KvFormat::Int8, 262_144, true, 0, 0, sw);
-    let streamed = qsa_state_bytes(&S, KvFormat::Int8, 262_144, true, 0, 20_480, sw);
+    let full =
+        qsa_state_bytes(&S, KvFormat::Int8, StateCells { max_cells: 262_144, ring_cells: 0, kv_resident: 0 }, true, sw);
+    let streamed = qsa_state_bytes(
+        &S,
+        KvFormat::Int8,
+        StateCells { max_cells: 262_144, ring_cells: 0, kv_resident: 20_480 },
+        true,
+        sw,
+    );
     assert!(streamed < full);
     // the streamed state is the resident one minus the evicted pages' KV, plus the map
     let removed = kv_pool_bytes(KvFormat::Int8, &S, 65_536) - kv_pool_bytes(KvFormat::Int8, &S, 5120);

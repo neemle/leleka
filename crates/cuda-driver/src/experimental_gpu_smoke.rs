@@ -9,7 +9,7 @@ use super::experimental::{KvShape, Mode, OptIn, Program};
 use super::experimental_gpu::{Experimental, Paged, StreamMap};
 use super::{Context, DeviceBuffer, Driver};
 use leleka_experimental_ref::{
-    cache::{PoolSet, append_cell, gather_q4},
+    cache::{CellAt, CellKv, PoolSet, PoolTarget, append_cell, gather_q4},
     fwht::fwht256,
     keyless,
     kv_stream::{CTL_INTS, StreamMap as CpuMap},
@@ -123,7 +123,9 @@ fn matching_model(
     for (name, c) in [("fused", Contraction::Fused), ("separate", Contraction::Separate)] {
         let mut m = PoolSet::new(KvFormat::Q4_0, q, p.shape.rows(p.pages)).unwrap();
         for (pos, kc, vc) in cells {
-            append_cell(KvFormat::Q4_0, &mut m, None, table, i64::from(*pos), kc, vc, q, c).unwrap();
+            let target = PoolTarget { pools: &mut m, host: None };
+            let at = CellAt { table, pos: i64::from(*pos), shapes: q };
+            append_cell(KvFormat::Q4_0, target, at, CellKv { k: kc, v: vc }, c).unwrap();
         }
         if m.k_q4 == got.0 && m.v_q4 == got.1 {
             return (name, m);
@@ -308,11 +310,13 @@ fn assert_resolved_like_cpu(
     let mut cpu = CpuMap::new(STREAM_BLOCKS as usize, STREAM_SLOTS as usize);
     let report = cpu
         .resolve(
-            inputs.0,
-            inputs.1,
-            STREAM_QUERIES as usize,
-            STREAM_CAP as usize,
-            4,
+            leleka_experimental_ref::kv_stream::ResolveBatch {
+                ids: inputs.0,
+                steps: inputs.1,
+                n_q: STREAM_QUERIES as usize,
+                cap: STREAM_CAP as usize,
+                page_size: 4,
+            },
             &leleka_experimental_ref::kv_stream::MissOrder::Canonical,
         )
         .expect("cpu resolve");

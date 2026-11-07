@@ -127,22 +127,41 @@ impl RemotePlan {
     }
 }
 
+/// The helper device of `plan_open`: its index, the visible device count and its free memory.
+#[derive(Clone, Copy, Debug)]
+pub struct HelperDevice {
+    pub device: i32,
+    pub device_count: i32,
+    pub free_bytes: u64,
+}
+
+/// The size of the tier `plan_open` plans: the slot count and the `layers x experts` table.
+#[derive(Clone, Copy, Debug)]
+pub struct OpenShape {
+    pub slots: i32,
+    pub layers: i64,
+    pub experts: i64,
+}
+
+/// What `plan_open` chooses from: the ranked experts, the primary's residency test (`primary_has(layer, expert)`
+/// is `primary.slot_of(..) >= 0`) and the claim table of the other tiers.
+pub struct Candidates<'a> {
+    pub ranked: &'a [(i32, i32)],
+    pub primary_has: &'a dyn Fn(i32, i32) -> bool,
+    pub claimed: &'a mut [u8],
+}
+
 /// Everything `RemoteExperts::open` decides before it touches the helper device (`preflight` and the checks of
-/// `open`). `primary_has(layer, expert)` is `primary.slot_of(..) >= 0`. On success `claimed` marks the helper's
-/// experts (only then: a failed open leaves it untouched).
-#[allow(clippy::too_many_arguments)]
+/// `open`). On success `claimed` marks the helper's experts (only then: a failed open leaves it untouched).
 pub fn plan_open(
-    device: i32,
-    device_count: i32,
-    free_bytes: u64,
-    slots: i32,
-    layers: i64,
-    experts: i64,
-    ranked: &[(i32, i32)],
-    primary_has: &dyn Fn(i32, i32) -> bool,
-    claimed: &mut [u8],
+    helper: HelperDevice,
+    shape: OpenShape,
+    candidates: Candidates,
     sizes: &ExpertSizes,
 ) -> Result<RemotePlan, RemoteError> {
+    let HelperDevice { device, device_count, free_bytes } = helper;
+    let OpenShape { slots, layers, experts } = shape;
+    let Candidates { ranked, primary_has, claimed } = candidates;
     if !valid_open_arguments((device, device_count), (slots, layers, experts), ranked.len(), claimed.len()) {
         return Err(RemoteError::BadArguments);
     }
@@ -291,18 +310,31 @@ impl Dispatch {
     }
 }
 
-/// `RemoteExperts::begin` minus staging and launches. `ids` is `[n_tok][k]`, `kind` the primary verifier's
-/// classification (-1 = CPU candidate, null on the one-token path), `primary_res` the primary's
-/// `layer x expert -> slot` table.
+/// The routing width of a dispatch: `n_tok` tokens of `k` routed experts each.
+#[derive(Clone, Copy, Debug)]
+pub struct RouteShape {
+    pub n_tok: i64,
+    pub k: i64,
+}
+
+/// What the primary verifier knows: `kind` is its classification (-1 = CPU candidate, null on the one-token
+/// path), `res` its `layer x expert -> slot` table.
+#[derive(Clone, Copy, Debug)]
+pub struct PrimaryView<'a> {
+    pub kind: Option<&'a [i32]>,
+    pub res: Option<&'a [i32]>,
+}
+
+/// `RemoteExperts::begin` minus staging and launches. `ids` is `[n_tok][k]`.
 pub fn dispatch(
     plan: &RemotePlan,
     layer: i64,
     ids: &[i32],
-    n_tok: i64,
-    k: i64,
-    kind: Option<&[i32]>,
-    primary_res: Option<&[i32]>,
+    route: RouteShape,
+    primary: PrimaryView,
 ) -> Result<Dispatch, RemoteError> {
+    let RouteShape { n_tok, k } = route;
+    let (kind, primary_res) = (primary.kind, primary.res);
     let n = dispatch_entries(plan, layer, (n_tok, k))?;
     let mut d = Dispatch::empty(n);
     if plan.layers_present[layer as usize] == 0 {

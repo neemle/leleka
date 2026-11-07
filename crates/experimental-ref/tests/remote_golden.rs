@@ -6,7 +6,8 @@ mod common;
 
 use common::fixture;
 use leleka_experimental_ref::remote_experts::{
-    Dispatch, ExpertSizes, H, RemoteError, RemoteMeta, RemotePlan, dispatch, plan_open, scatter,
+    Candidates, Dispatch, ExpertSizes, H, HelperDevice, OpenShape, PrimaryView, RemoteError, RemoteMeta, RemotePlan,
+    RouteShape, dispatch, plan_open, scatter,
 };
 use serde_json::Value;
 
@@ -45,7 +46,9 @@ fn open_with_free(c: &Value, free: u64, claimed: &mut [u8]) -> Result<RemotePlan
     let has = |l: i32, e: i32| primary[l as usize * EXPERTS + e as usize] != 0;
     let slots = c["slots"].as_i64().unwrap() as i32;
     let (layers, experts) = (LAYERS as i64, EXPERTS as i64);
-    plan_open(1, 2, free, slots, layers, experts, &ranked, &has, claimed, &sizes_of(c))
+    let helper = HelperDevice { device: 1, device_count: 2, free_bytes: free };
+    let candidates = Candidates { ranked: &ranked, primary_has: &has, claimed };
+    plan_open(helper, OpenShape { slots, layers, experts }, candidates, &sizes_of(c))
 }
 
 fn open_case(c: &Value) -> (RemotePlan, Vec<u8>) {
@@ -89,15 +92,11 @@ fn dispatch_case(plan: &RemotePlan, primary: &[u8], c: &Value) -> Result<Dispatc
     let ids: Vec<i32> = ints(&c["ids"]).iter().map(|&x| x as i32).collect();
     let kind: Vec<i32> = ints(&c["kind"]).iter().map(|&x| x as i32).collect();
     let (n_tok, k) = (c["n_tok"].as_i64().unwrap(), c["k"].as_i64().unwrap());
-    dispatch(
-        plan,
-        c["layer"].as_i64().unwrap(),
-        &ids,
-        n_tok,
-        k,
-        (c["use_kind"].as_i64() == Some(1)).then_some(&kind[..]),
-        (c["use_primary"].as_i64() == Some(1)).then_some(&pres[..]),
-    )
+    let primary = PrimaryView {
+        kind: (c["use_kind"].as_i64() == Some(1)).then_some(&kind[..]),
+        res: (c["use_primary"].as_i64() == Some(1)).then_some(&pres[..]),
+    };
+    dispatch(plan, c["layer"].as_i64().unwrap(), &ids, RouteShape { n_tok, k }, primary)
 }
 
 /// The grouping arrays of a launched dispatch equal the original's.

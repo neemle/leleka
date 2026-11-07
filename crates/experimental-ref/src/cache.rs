@@ -114,13 +114,48 @@ fn write_q4(pool: &mut [u8], row: u64, b: usize, blk: &q4_0::BlockQ4_0, blocks_p
     pool[at..at + BLOCK_BYTES].copy_from_slice(&blk.to_bytes());
 }
 
-fn write_q8(codes: &mut [u8], scales: &mut [u8], row: u64, g: usize, group: &[i8; KV_Q8_GROUP], sbits: u16, hd: usize) {
-    let at = row as usize * hd + g * KV_Q8_GROUP;
-    for (i, c) in group.iter().enumerate() {
-        codes[at + i] = *c as u8;
+/// The INT8 code and scale arrays of one half, with the `head_dim` that strides their rows.
+pub struct Q8Slabs<'a> {
+    codes: &'a mut [u8],
+    scales: &'a mut [u8],
+    hd: usize,
+}
+
+impl<'a> Q8Slabs<'a> {
+    pub fn new(codes: &'a mut [u8], scales: &'a mut [u8], s: &QsaShapes) -> Self {
+        Self { codes, scales, hd: s.head_dim as usize }
     }
-    let sat = (row as usize * (hd / KV_Q8_GROUP) + g) * 2;
-    scales[sat..sat + 2].copy_from_slice(&sbits.to_le_bytes());
+
+    fn write(&mut self, row: u64, g: usize, group: &[i8; KV_Q8_GROUP], sbits: u16) {
+        let hd = self.hd;
+        let at = row as usize * hd + g * KV_Q8_GROUP;
+        for (i, c) in group.iter().enumerate() {
+            self.codes[at + i] = *c as u8;
+        }
+        let sat = (row as usize * (hd / KV_Q8_GROUP) + g) * 2;
+        self.scales[sat..sat + 2].copy_from_slice(&sbits.to_le_bytes());
+    }
+}
+
+/// Where one cell append lands: the page table, the cell position and the pool geometry.
+#[derive(Clone, Copy)]
+pub struct CellAt<'a> {
+    pub table: &'a [i32],
+    pub pos: i64,
+    pub shapes: &'a QsaShapes,
+}
+
+/// The already-rotated K and V rows of one cell.
+#[derive(Clone, Copy)]
+pub struct CellKv<'a> {
+    pub k: &'a [f32],
+    pub v: &'a [f32],
+}
+
+/// A pool bundle and its streaming host mirror (`None` when the cache is not streaming).
+pub struct PoolTarget<'a> {
+    pub pools: &'a mut PoolSet,
+    pub host: Option<&'a mut PoolSet>,
 }
 
 /// Which half a Q4_0 / INT8 append writes (the Original launches z = 0 for K and z = 1 for V; the K8V4 and
@@ -140,16 +175,14 @@ fn cell_target(table: &[i32], pos: i64, page_size: i64) -> Result<(usize, i32, u
 }
 
 /// `kv_append_q4_kernel` for one cell and one half: `x` is `[n_head_kv][head_dim]`, already rotated.
-#[allow(clippy::too_many_arguments)]
 pub fn append_q4_half(
     pool: &mut [u8],
     host: Option<&mut [u8]>,
-    table: &[i32],
-    pos: i64,
+    at: CellAt,
     x: &[f32],
-    s: &QsaShapes,
     c: Contraction,
 ) -> Result<(), CacheError> {
+    let CellAt { table, pos, shapes: s } = at;
     let (hd, kvh, ps) = (s.head_dim as usize, s.n_head_kv as u64, s.page_size);
     if hd != 256 || x.len() != kvh as usize * hd {
         return Err(CacheError::Geometry);
@@ -174,16 +207,8 @@ pub fn append_q4_half(
 
 /// `kv_append_q8_kernel` for one cell and one half. `k_q`/`k_scale` of a value-only cache are simply never
 /// passed (the Original passes null pointers and launches z = 1 only).
-#[allow(clippy::too_many_arguments)]
-pub fn append_q8_half(
-    codes: &mut [u8],
-    scales: &mut [u8],
-    host: Option<(&mut [u8], &mut [u8])>,
-    table: &[i32],
-    pos: i64,
-    x: &[f32],
-    s: &QsaShapes,
-) -> Result<(), CacheError> {
+pub fn append_q8_half(mut slabs: Q8Slabs, host: Option<Q8Slabs>, at: CellAt, x: &[f32]) -> Result<(), CacheError> {
+    let CellAt { table, pos, shapes: s } = at;
     let (hd, kvh, ps) = (s.head_dim as usize, s.n_head_kv as u64, s.page_size);
     if hd % KV_Q8_GROUP != 0 || x.len() != kvh as usize * hd {
         return Err(CacheError::Geometry);
@@ -196,10 +221,10 @@ pub fn append_q8_half(
                 x[h as usize * hd + g * KV_Q8_GROUP..][..KV_Q8_GROUP].try_into().expect("group");
             let (q, sbits) = kv_q8::quantize_group(grp);
             if page >= 0 {
-                write_q8(codes, scales, physical_row(s, page as u64, h, slot), g, &q, sbits, hd);
+                slabs.write(physical_row(s, page as u64, h, slot), g, &q, sbits);
             }
-            if let Some((hc, hs)) = host.as_mut() {
-                write_q8(hc, hs, physical_row(s, blk_page as u64, h, slot), g, &q, sbits, hd);
+            if let Some(hs) = host.as_mut() {
+                hs.write(physical_row(s, blk_page as u64, h, slot), g, &q, sbits);
             }
         }
     }
@@ -207,66 +232,53 @@ pub fn append_q8_half(
 }
 
 /// INT8 K and V of one cell, each with its own codes and scales (and the host mirror's, when streaming).
-fn append_int8_pair(
-    pools: &mut PoolSet,
-    host: Option<&mut PoolSet>,
-    table: &[i32],
-    pos: i64,
-    (k, v): (&[f32], &[f32]),
-    s: &QsaShapes,
-) -> Result<(), CacheError> {
+fn append_int8_pair(target: PoolTarget, at: CellAt, kv: CellKv) -> Result<(), CacheError> {
+    let PoolTarget { pools, host } = target;
+    let s = at.shapes;
     let (hk, hv) = match host {
-        Some(PoolSet { k_q, v_q, k_scale, v_scale, .. }) => {
-            (Some((&mut k_q[..], &mut k_scale[..])), Some((&mut v_q[..], &mut v_scale[..])))
-        }
+        Some(PoolSet { k_q, v_q, k_scale, v_scale, .. }) => (
+            Some(Q8Slabs::new(&mut k_q[..], &mut k_scale[..], s)),
+            Some(Q8Slabs::new(&mut v_q[..], &mut v_scale[..], s)),
+        ),
         None => (None, None),
     };
-    append_q8_half(&mut pools.k_q, &mut pools.k_scale, hk, table, pos, k, s)?;
-    append_q8_half(&mut pools.v_q, &mut pools.v_scale, hv, table, pos, v, s)
+    append_q8_half(Q8Slabs::new(&mut pools.k_q, &mut pools.k_scale, s), hk, at, kv.k)?;
+    append_q8_half(Q8Slabs::new(&mut pools.v_q, &mut pools.v_scale, s), hv, at, kv.v)
 }
 
 /// Q4_0 K and V of one cell, each into its own pool (and the host mirror's, when streaming).
-fn append_q4_pair(
-    pools: &mut PoolSet,
-    mut host: Option<&mut PoolSet>,
-    table: &[i32],
-    pos: i64,
-    (k, v): (&[f32], &[f32]),
-    (s, c): (&QsaShapes, Contraction),
-) -> Result<(), CacheError> {
-    append_q4_half(&mut pools.k_q4, host.as_deref_mut().map(|h| &mut h.k_q4[..]), table, pos, k, s, c)?;
-    append_q4_half(&mut pools.v_q4, host.as_deref_mut().map(|h| &mut h.v_q4[..]), table, pos, v, s, c)
+fn append_q4_pair(target: PoolTarget, at: CellAt, kv: CellKv, c: Contraction) -> Result<(), CacheError> {
+    let PoolTarget { pools, mut host } = target;
+    append_q4_half(&mut pools.k_q4, host.as_deref_mut().map(|h| &mut h.k_q4[..]), at, kv.k, c)?;
+    append_q4_half(&mut pools.v_q4, host.as_deref_mut().map(|h| &mut h.v_q4[..]), at, kv.v, c)
 }
 
 /// The whole cell append of `layer.cpp` for `format`: rotation is the caller's (`fwht256` of K and/or V as
-/// [`KvFormat::rotates_k`] / [`KvFormat::rotates_v`] say); this writes the already-rotated `k` and `v`.
-/// K8V4 is the composed call (INT8 K, Q4_0 V); a value-only cache ignores `k`.
-#[allow(clippy::too_many_arguments)]
+/// [`KvFormat::rotates_k`] / [`KvFormat::rotates_v`] say); this writes the already-rotated `kv`.
+/// K8V4 is the composed call (INT8 K, Q4_0 V); a value-only cache ignores `kv.k`.
 pub fn append_cell(
     format: KvFormat,
-    pools: &mut PoolSet,
-    mut host: Option<&mut PoolSet>,
-    table: &[i32],
-    pos: i64,
-    k: &[f32],
-    v: &[f32],
-    s: &QsaShapes,
+    target: PoolTarget,
+    at: CellAt,
+    kv: CellKv,
     c: Contraction,
 ) -> Result<(), CacheError> {
+    let s = at.shapes;
     check_geometry(format, s)?;
+    let PoolTarget { pools, mut host } = target;
     match format {
-        KvFormat::Q4_0 => append_q4_pair(pools, host, table, pos, (k, v), (s, c)),
-        KvFormat::Int8 | KvFormat::Int8Rotated => append_int8_pair(pools, host, table, pos, (k, v), s),
+        KvFormat::Q4_0 => append_q4_pair(PoolTarget { pools, host }, at, kv, c),
+        KvFormat::Int8 | KvFormat::Int8Rotated => append_int8_pair(PoolTarget { pools, host }, at, kv),
         KvFormat::Int8Keyless => {
-            let hv = host.as_deref_mut().map(|h| (&mut h.v_q[..], &mut h.v_scale[..]));
-            append_q8_half(&mut pools.v_q, &mut pools.v_scale, hv, table, pos, v, s)
+            let hv = host.as_deref_mut().map(|h| Q8Slabs::new(&mut h.v_q[..], &mut h.v_scale[..], s));
+            append_q8_half(Q8Slabs::new(&mut pools.v_q, &mut pools.v_scale, s), hv, at, kv.v)
         }
         KvFormat::K8V4 => {
             // layer.cpp: fwht256(vcur); kv_append_q8_step(k_q, k_q, ..., kcur, kcur); kv_append_q4_step(v_q4, v_q4,
             // ..., vcur, vcur)
             // mode 0 only: no host mirror ("K8V4 does not support streaming")
-            append_q8_half(&mut pools.k_q, &mut pools.k_scale, None, table, pos, k, s)?;
-            append_q4_half(&mut pools.v_q4, None, table, pos, v, s, c)
+            append_q8_half(Q8Slabs::new(&mut pools.k_q, &mut pools.k_scale, s), None, at, kv.k)?;
+            append_q4_half(&mut pools.v_q4, None, at, kv.v, c)
         }
         KvFormat::Fp16 => Err(CacheError::UnsupportedFormat),
     }

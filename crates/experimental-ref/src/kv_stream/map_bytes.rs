@@ -42,17 +42,19 @@ pub(super) fn align16(n: u64) -> u64 {
     (n + 15) & !15
 }
 
+/// The cell counts a QSA state is sized from: `max_cells`, the drafter's `ring_cells` (`<= 0`: not a ring) and
+/// `kv_resident` (`<= 0`: fully resident).
+#[derive(Clone, Copy, Debug)]
+pub struct StateCells {
+    pub max_cells: i64,
+    pub ring_cells: i64,
+    pub kv_resident: i64,
+}
+
 /// `qsa_state_bytes(g, max_cells, with_rope, ring_cells)` of one QSA layer for `format`. `ring` selects the
 /// drafter's state (`ring_cells > 0`): K8V4 does not apply to it (the drafter is plain INT8), the other globals do.
-pub fn qsa_state_bytes(
-    s: &QsaShapes,
-    format: KvFormat,
-    max_cells: i64,
-    with_rope: bool,
-    ring_cells: i64,
-    kv_resident: i64,
-    sw: PlanSwitches,
-) -> u64 {
+pub fn qsa_state_bytes(s: &QsaShapes, format: KvFormat, cells: StateCells, with_rope: bool, sw: PlanSwitches) -> u64 {
+    let StateCells { max_cells, ring_cells, kv_resident } = cells;
     let p = kv_plan(s, max_cells, ring_cells, kv_resident, sw);
     // g_kv_hybrid && ring_cells <= 0 selects the hybrid pool; a ring state under k8v4 is INT8 (mtp.cpp)
     let pool_format = if format == KvFormat::K8V4 && ring_cells > 0 { KvFormat::Int8 } else { format };

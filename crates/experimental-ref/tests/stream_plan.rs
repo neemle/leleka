@@ -36,7 +36,8 @@ fn check_case(s: &QsaShapes, c: &serde_json::Value) -> usize {
     assert_eq!(plan.slots, c["slots"].as_i64().unwrap(), "{ctx}");
     assert_eq!(plan.pooled_rows, c["pooled_rows"].as_i64().unwrap(), "{ctx}");
     let rope = c["rope"].as_i64() == Some(1);
-    let bytes = kv_stream::qsa_state_bytes(s, format, max_cells, rope, ring, resident, sw);
+    let cells = kv_stream::StateCells { max_cells, ring_cells: ring, kv_resident: resident };
+    let bytes = kv_stream::qsa_state_bytes(s, format, cells, rope, sw);
     assert_eq!(bytes, c["state_bytes"].as_u64().unwrap(), "{ctx}");
     plan.mode as usize
 }

@@ -84,6 +84,25 @@ pub enum MissOrder {
     Observed(Vec<i32>),
 }
 
+/// The selections of one resolve call: `ids` is `[n_q][cap]` ascending cell ids, the width of query `q` is
+/// `steps[q * 4 + 3]`, and `page_size` cells make one block.
+#[derive(Clone, Copy, Debug)]
+pub struct ResolveBatch<'a> {
+    pub ids: &'a [i32],
+    pub steps: &'a [i32],
+    pub n_q: usize,
+    pub cap: usize,
+    pub page_size: i32,
+}
+
+/// The blocks `[b0, b1)` a ring restore copies, and the ring's slot count.
+#[derive(Clone, Copy, Debug)]
+pub struct RingSpan {
+    pub b0: usize,
+    pub b1: usize,
+    pub n_slots: usize,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ResolveReport {
     pub epoch: i32,

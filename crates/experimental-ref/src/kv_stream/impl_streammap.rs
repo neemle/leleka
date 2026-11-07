@@ -38,23 +38,14 @@ impl StreamMap {
         self.ctl[i + 1] = (n >> 32) as u32 as i32;
     }
 
-    /// One `resolve_kernel` call. `ids` is `[n_q][cap]` ascending cell ids, the width of query `q` is
-    /// `steps[q * 4 + 3]`.
-    pub fn resolve(
-        &mut self,
-        ids: &[i32],
-        steps: &[i32],
-        n_q: usize,
-        cap: usize,
-        page_size: i32,
-        order: &MissOrder,
-    ) -> Result<ResolveReport, StreamError> {
+    /// One `resolve_kernel` call over the selections of `batch`.
+    pub fn resolve(&mut self, batch: ResolveBatch, order: &MissOrder) -> Result<ResolveReport, StreamError> {
         let n = self.n_slots();
         if n < RT {
             return Err(StreamError::TooFewSlots);
         }
         let epoch = self.ctl[0] + 1;
-        let (lookups, misses) = self.claim_misses(ids, steps, (n_q, cap), page_size, epoch)?;
+        let (lookups, misses) = self.claim_misses(&batch, epoch)?;
         if misses.len() > n {
             return Err(StreamError::CallTooLarge);
         }
@@ -86,14 +77,8 @@ impl StreamMap {
 
     /// Step 1: hits take this epoch and their reference bit; a missing block is claimed exactly once (-1 -> -2).
     /// Returns the number of lookups and the claimed blocks in lookup order.
-    fn claim_misses(
-        &mut self,
-        ids: &[i32],
-        steps: &[i32],
-        (n_q, cap): (usize, usize),
-        page_size: i32,
-        epoch: i32,
-    ) -> Result<(usize, Vec<i32>), StreamError> {
+    fn claim_misses(&mut self, batch: &ResolveBatch, epoch: i32) -> Result<(usize, Vec<i32>), StreamError> {
+        let ResolveBatch { ids, steps, n_q, cap, page_size } = *batch;
         let mut lookups = 0usize;
         let mut misses: Vec<i32> = Vec::new();
         for q in 0..n_q {
@@ -231,15 +216,8 @@ pub fn ring_table(n_blocks: usize, n_slots: usize) -> Vec<i32> {
 
 /// `kv_ring_restore`: blocks `[b0, b1)` of the host copy into the ring slots `b % n_slots`, in runs up to the
 /// ring's end (the Original issues one copy per run per array).
-pub fn ring_restore(
-    slots: &mut PoolSet,
-    host: &PoolSet,
-    s: &QsaShapes,
-    fmt: StreamFormat,
-    b0: usize,
-    b1: usize,
-    n_slots: usize,
-) {
+pub fn ring_restore(slots: &mut PoolSet, host: &PoolSet, s: &QsaShapes, fmt: StreamFormat, span: RingSpan) {
+    let RingSpan { b0, b1, n_slots } = span;
     for (name, len) in stream_runs(s, fmt) {
         let len = len as usize;
         let src = host.array(name).expect("host array");
