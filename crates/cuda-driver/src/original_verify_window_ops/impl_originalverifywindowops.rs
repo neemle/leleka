@@ -4,14 +4,15 @@
 use super::*;
 
 impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
-    /// SIDE_MIXER (upstream `STRATA_SIDE_MIXER=2`, GDN part): the GDN gates and the gate projection run on side streams of the window's graph. Not in a
-    /// split window (two row groups), as upstream.
+    /// SIDE_MIXER (upstream `STRATA_SIDE_MIXER=2`, GDN part): the GDN gates and the gate projection run on side
+    /// streams of the window's graph. Not in a split window (two row groups), as upstream.
     pub(super) fn side_gdn(&self) -> bool {
         self.policy.side_mixer && self.groups == 1 && self.capture.has_side()
     }
-    /// The branch of one GDN layer. The gates (`gdn_alpha_beta`) read only the mixed activations, the gate projection only their q8_1 blocks; both
-    /// are complete before the qkv projection starts, and the qkv projection, the conv and the recurrence's other inputs do not touch their outputs,
-    /// so they fork right here and join before the recurrence.
+    /// The branch of one GDN layer. The gates (`gdn_alpha_beta`) read only the mixed activations, the gate projection
+    /// only their q8_1 blocks; both are complete before the qkv projection starts, and the qkv projection, the conv
+    /// and the recurrence's other inputs do not touch their outputs, so they fork right here and join before the
+    /// recurrence.
     pub(super) fn issue_gdn_side(&mut self, layer: usize, rows: Rows) -> Result<()> {
         let g = gdn_index(layer).ok_or(Error::InvalidQwenShape)?;
         self.capture.side_fork(0)?;

@@ -116,8 +116,8 @@ impl Physical<'_> {
         }
         combine(result, pop)
     }
-    /// `cuDeviceGetAttribute` of the verifier context's device (compute capability and shared-memory limits that Original
-    /// reads when it picks kernel variants).
+    /// `cuDeviceGetAttribute` of the verifier context's device (compute capability and shared-memory limits that
+    /// Original reads when it picks kernel variants).
     pub(in super::super) fn window_device_attribute(&self, attribute: i32) -> Result<i32> {
         self.validate(self.context)?;
         let guard = self.context.enter()?;

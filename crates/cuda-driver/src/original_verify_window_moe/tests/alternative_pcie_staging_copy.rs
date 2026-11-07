@@ -1,4 +1,7 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): the_alternative_pcie_staging_copy_kernels_are_sealed, sealed_assets_are_pinned_and_export_every_named_entry, expert_asset_is_sealed_and_a_corrupted_copy_still_refuses_to_load, expert_entries_match_the_cu_source_and_the_original_format_lists ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! the_alternative_pcie_staging_copy_kernels_are_sealed, sealed_assets_are_pinned_and_export_every_named_entry,
+//! expert_asset_is_sealed_and_a_corrupted_copy_still_refuses_to_load,
+//! expert_entries_match_the_cu_source_and_the_original_format_lists ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -31,20 +34,18 @@ fn expert_asset_is_sealed_and_a_corrupted_copy_still_refuses_to_load() {
     assert!(EXPERTS.unsealed.contains("original_verify_window_moe_experts.ptx"));
 }
 
-#[test]
-fn expert_entries_match_the_cu_source_and_the_original_format_lists() {
-    let cu = include_str!("../../original_verify_window_moe_experts.cu");
-    assert!(cu.contains("window_moe_gu_##T") && cu.contains("window_moe_down_##T"));
-    assert!(cu.contains("STRATA_GU_FMTS(STRATA_WINDOW_GU)") && cu.contains("STRATA_D_FMTS(STRATA_WINDOW_DOWN)"));
-    let iq = include_str!("../../mtp_original_full_head_iq.cu");
-    let parse = |macro_name: &str| -> Vec<u32> {
-        let line = iq.lines().find(|l| l.starts_with(&format!("#define {macro_name}(X)"))).expect(macro_name);
-        line.split("X(").skip(1).map(|s| s.split(')').next().unwrap().parse().unwrap()).collect()
-    };
+/// The format ids of a `#define <macro>(X) X(a) X(b) ...` line of the Original's head_iq source.
+fn parse_format_macro(iq: &str, macro_name: &str) -> Vec<u32> {
+    let line = iq.lines().find(|l| l.starts_with(&format!("#define {macro_name}(X)"))).expect(macro_name);
+    line.split("X(").skip(1).map(|s| s.split(')').next().unwrap().parse().unwrap()).collect()
+}
+
+/// The entry tables list the formats of the Original, and every entry is exported and non-trivial.
+fn assert_expert_entry_tables(iq: &str) {
     let gu: Vec<u32> = GU_ENTRIES.iter().map(|e| e.0).collect();
     let d: Vec<u32> = DOWN_ENTRIES.iter().map(|e| e.0).collect();
-    assert_eq!(gu, parse("STRATA_GU_FMTS"));
-    assert_eq!(d, parse("STRATA_D_FMTS"));
+    assert_eq!(gu, parse_format_macro(iq, "STRATA_GU_FMTS"));
+    assert_eq!(d, parse_format_macro(iq, "STRATA_D_FMTS"));
     for (t, name) in GU_ENTRIES {
         assert_eq!(*name, format!("window_moe_gu_{t}"));
         assert!(EXPERTS.has_entry(name) && gu_qk(*t) > 0);
@@ -54,7 +55,10 @@ fn expert_entries_match_the_cu_source_and_the_original_format_lists() {
         assert!(EXPERTS.has_entry(name) && d_qk(*t) > 0);
     }
     assert_eq!(EXPERTS.entries.len(), GU_ENTRIES.len() + DOWN_ENTRIES.len());
-    // the Original's per-type values-per-block (Fmt<T>::qk) used by native_expert_supported
+}
+
+/// The Original's per-type values-per-block (`Fmt<T>::qk`) used by `native_expert_supported`.
+fn assert_expert_format_qk(iq: &str) {
     for (t, _) in GU_ENTRIES {
         let want = format!("template<> struct Fmt<{t}> {{ static constexpr int qk = {},", gu_qk(*t));
         assert!(iq.contains(&want), "{want}");
@@ -63,6 +67,17 @@ fn expert_entries_match_the_cu_source_and_the_original_format_lists() {
         let want = format!("template<> struct Fmt<{t}> {{ static constexpr int qk = {},", d_qk(*t));
         assert!(iq.contains(&want), "{want}");
     }
+}
+
+#[test]
+fn expert_entries_match_the_cu_source_and_the_original_format_lists() {
+    let cu = include_str!("../../original_verify_window_moe_experts.cu");
+    assert!(cu.contains("window_moe_gu_##T") && cu.contains("window_moe_down_##T"));
+    assert!(cu.contains("STRATA_GU_FMTS(STRATA_WINDOW_GU)") && cu.contains("STRATA_D_FMTS(STRATA_WINDOW_DOWN)"));
+    let iq = include_str!("../../mtp_original_full_head_iq.cu");
+    assert_expert_entry_tables(iq);
+    // the Original's per-type values-per-block (Fmt<T>::qk) used by native_expert_supported
+    assert_expert_format_qk(iq);
     assert_eq!((gu_qk(20), gu_qk(7), d_qk(16), d_qk(12), d_qk(0)), (0, 0, 0, 0, 0));
 }
 
@@ -192,26 +207,18 @@ fn router_fails_closed_precisely_without_native_bf16_and_on_bad_shapes() {
 
 // ---- shared expert -----------------------------------------------------------------------
 
-#[test]
-fn batched_shared_expert_runs_the_shared_expert_multi_sequence_in_order() {
-    let m = map();
-    let g = test_geometry();
-    let l = plan_shared_expert(&m, &g, &MoeKnobs::mode17(), &weights(), rows(2, 6, 1), true).unwrap();
-    // f32_to_bf16_bulk(4 rows), quantize x, MMVQ gate, MMVQ up, swiglu, quantize h, MMVQ down,
-    // gate GEMV (multi), sigmoid (multi), scale rows
-    assert_eq!(l.len(), 10);
+/// The shared expert's bf16 conversion, activation quantize, gate/up projections and swiglu (launches 0..=5).
+fn assert_shared_expert_up_to_swiglu(m: &LayoutMap, l: &[Launch]) {
     assert!(l[0].entry.ends_with("to_bf16_kernelEPKfPtl"));
     assert_eq!((l[0].grid, l[0].block), ([40, 1, 1], [256, 1, 1])); // 4*2560 = 10240 elements
     assert_eq!(
         l[0].args,
-        vec![A::P(at(&m, "mixed", 2 * 2560 * 4)), A::P(at(&m, "sh_bf16", 2 * 2560 * 2)), A::I64(10240)]
+        vec![A::P(at(m, "mixed", 2 * 2560 * 4)), A::P(at(m, "sh_bf16", 2 * 2560 * 2)), A::I64(10240)]
     );
-    let xq = at(&m, "xq", 0);
-    let xm = at(&m, "mixed", 2 * 2560 * 4);
-    let gate = at(&m, "sh_gate", 2 * 640 * 4);
-    let up = at(&m, "sh_up", 2 * 640 * 4);
-    let shared = at(&m, "shared", 2 * 2560 * 4);
-    let gs = at(&m, "sh_g", 2 * 4);
+    let xq = at(m, "xq", 0);
+    let xm = at(m, "mixed", 2 * 2560 * 4);
+    let gate = at(m, "sh_gate", 2 * 640 * 4);
+    let up = at(m, "sh_up", 2 * 640 * 4);
     assert_eq!(l[1].entry, "head_quant");
     assert_eq!(l[1].args, vec![A::P(xm), A::P(xq), A::I32(4 * 2560)]);
     // gate/up: Q8_0, 4 columns: head_n8_t4_large, y rows n_ff floats apart
@@ -225,6 +232,14 @@ fn batched_shared_expert_runs_the_shared_expert_multi_sequence_in_order() {
     assert_eq!(l[4].args, vec![A::P(gate), A::P(up), A::P(gate), A::I32(2560)]);
     // quantize the activated gate (640 elements per row) in place into xq, then the down projection
     assert_eq!(l[5].args, vec![A::P(gate), A::P(xq), A::I32(4 * 640)]);
+}
+
+/// The shared expert's down projection, scalar gate, sigmoid and row scale (launches 6..=9).
+fn assert_shared_expert_down_and_gate(m: &LayoutMap, l: &[Launch]) {
+    let xq = at(m, "xq", 0);
+    let xm = at(m, "mixed", 2 * 2560 * 4);
+    let shared = at(m, "shared", 2 * 2560 * 4);
+    let gs = at(m, "sh_g", 2 * 4);
     // down: n_in = 640 values is "small" for Q8_0 (640/32 < 32 blocks per iteration)
     assert_eq!(l[6].entry, "head_n8_t4_small");
     assert_eq!(l[6].args, vec![A::P(0x9400_0000), A::P(xq), A::P(shared), A::I32(640), A::I32(2560)]);
@@ -241,6 +256,18 @@ fn batched_shared_expert_runs_the_shared_expert_multi_sequence_in_order() {
     assert!(l[9].entry.ends_with("scale_rows_kernelEPfPKfi"));
     assert_eq!((l[9].grid, l[9].block), ([20, 4, 1], [128, 1, 1]));
     assert_eq!(l[9].args, vec![A::P(shared), A::P(gs), A::I32(2560)]);
+}
+
+#[test]
+fn batched_shared_expert_runs_the_shared_expert_multi_sequence_in_order() {
+    let m = map();
+    let g = test_geometry();
+    let l = plan_shared_expert(&m, &g, &MoeKnobs::mode17(), &weights(), rows(2, 6, 1), true).unwrap();
+    // f32_to_bf16_bulk(4 rows), quantize x, MMVQ gate, MMVQ up, swiglu, quantize h, MMVQ down,
+    // gate GEMV (multi), sigmoid (multi), scale rows
+    assert_eq!(l.len(), 10);
+    assert_shared_expert_up_to_swiglu(&m, &l);
+    assert_shared_expert_down_and_gate(&m, &l);
     assert_abi(&l);
 }
 

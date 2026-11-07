@@ -238,23 +238,30 @@ mod tests {
         (b, w)
     }
 
+    fn snapshot_after_a_window(r: &Registration, cells: &[AtomicU32; 4]) -> OriginalVerifyDiag {
+        r.begin_window(4, 1234);
+        r.layer_step(7);
+        cells[0].store(6, Ordering::SeqCst);
+        cells[1].store(5, Ordering::SeqCst);
+        r.snapshot()
+    }
+
     #[test]
     fn diag_line_matches_original_format_and_tracks_window() {
         let _serial = serial();
         let (cells, w) = words();
         let r = Registration::new(w);
-        r.begin_window(4, 1234);
-        r.layer_step(7);
-        cells[0].store(6, Ordering::SeqCst);
-        cells[1].store(5, Ordering::SeqCst);
-        let d = r.snapshot();
+        let d = snapshot_after_a_window(&r, &cells);
         assert_eq!((d.rows, d.first_position, d.host_layer_step, d.gpu_rang), (4, 1234, 7, 6));
         assert!(d.current);
         let mut out = Vec::new();
         d.write_to(&mut out).unwrap();
         assert_eq!(
             String::from_utf8(out).unwrap(),
-            "  verify window: 4 tokens at position 1234, host at layer step 7; the GPU rang 6; flags: served 5, plan (A) 0, copies (B) 0\n"
+            concat!(
+                "  verify window: 4 tokens at position 1234, host at layer step 7; the GPU rang 6; ",
+                "flags: served 5, plan (A) 0, copies (B) 0\n"
+            )
         );
         r.end_window();
         let mut out = Vec::new();

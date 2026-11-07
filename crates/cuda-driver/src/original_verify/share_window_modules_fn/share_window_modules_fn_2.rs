@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn share_window_modules, fn admission, fn handle, fn admit, fn poison, fn transport ....
+//! Moved out of the parent module by STRA-338: fn share_window_modules, fn admission, fn handle, fn admit, fn poison,
+//! fn transport ....
 
 #[allow(unused_imports)]
 use super::*;

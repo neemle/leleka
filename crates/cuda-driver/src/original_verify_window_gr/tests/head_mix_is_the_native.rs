@@ -1,9 +1,50 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): head_mix_is_the_native_unfused_gr_read_per_token, ple_scratch_matches_ple_block_workspace_carving, ple_row_with_a_bf16_key_follows_ple_block_native_order, ple_row_with_a_native_key_quantizes_into_the_arena_and_runs_mmvq ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! head_mix_is_the_native_unfused_gr_read_per_token, ple_scratch_matches_ple_block_workspace_carving,
+//! ple_row_with_a_bf16_key_follows_ple_block_native_order,
+//! ple_row_with_a_native_key_quantizes_into_the_arena_and_runs_mmvq ....
 
 #[allow(unused_imports)]
 use super::*;
 
 // ------------------------------------------------------------------------------------ head
+/// The five launches of head row `t`, against the native unfused gr read.
+fn assert_head_mix_row(m: &LayoutMap, k: &[Launch], t: usize, mixed_base: u64) {
+    let r = at(m, "R", t * 40_960);
+    let xn = at(m, "xn", t * 40_960);
+    let lo = at(m, "lo", t * 1280);
+    let gated = at(m, "parts", t * 10 * 2560 * 4);
+    let mixed = mixed_base + (t * 10_240) as u64;
+    // 1. native_gr_rms_norm_weighted: hc blocks of 1024 threads
+    assert_eq!((k[0].entry, k[0].grid, k[0].block), ("mtp_full_gr_norm", [4, 1, 1], [1024, 1, 1]));
+    assert_eq!(k[0].args, vec![A::P(r), A::P(0xA000), A::P(xn), A::I32(2560), A::F32(1e-6)]);
+    // 2. bf16_gemv_fp32_mmvf(xn, down -> lo, 10240 -> 320): mmvf block 256
+    assert_eq!((k[1].entry, k[1].grid, k[1].block), ("mtp_full_mmvf256", [320, 1, 1], [256, 1, 1]));
+    assert_eq!(k[1].args, vec![A::P(xn), A::P(0xB000), A::P(lo), A::I32(10_240)]);
+    // 3. native_gr_down_silu(lo, 320, 1/4): ceil(320/256) = 2 blocks
+    assert_eq!((k[2].entry, k[2].grid, k[2].block), ("mtp_full_down_silu", [2, 1, 1], [256, 1, 1]));
+    assert_eq!(k[2].args, vec![A::P(lo), A::I32(320), A::F32(0.25)]);
+    // 4. bf16_gemv_fp32_mmvf(lo, up -> gated, 320 -> 10240): mmvf block 160 (ceil(320/320) = 1 iteration)
+    assert_eq!((k[3].entry, k[3].grid, k[3].block), ("mtp_full_mmvf160", [10_240, 1, 1], [160, 1, 1]));
+    assert_eq!(k[3].args, vec![A::P(lo), A::P(0xC000), A::P(gated), A::I32(320)]);
+    // 5. native_gr_pre_gated<false>(xn, gated, mixed, n, hc, 1/4): 10 blocks
+    assert_eq!((k[4].entry, k[4].grid, k[4].block), ("mtp_full_pre_final", [10, 1, 1], [256, 1, 1]));
+    assert_eq!(k[4].args, vec![A::P(xn), A::P(gated), A::P(mixed), A::I32(2560), A::I32(4), A::F32(0.25)]);
+}
+
+/// The whole window: 1..=8 rows; none beyond max_t; the non-native mmvf refuses.
+fn assert_head_mix_row_bounds(m: &LayoutMap, w: &HeadAddrs, mixed_base: u64) {
+    let g = test_geometry();
+    assert!(plan_head_mix(m, &g, w, &sm120(GrVariant::Staged), mixed_base, 8).is_ok());
+    assert!(plan_head_mix(m, &g, w, &sm120(GrVariant::Staged), mixed_base, 9).is_err());
+    assert!(plan_head_mix(m, &g, w, &sm120(GrVariant::Staged), mixed_base, 0).is_err());
+    let mut non_native = sm120(GrVariant::Staged);
+    non_native.native_mmvf = false;
+    assert!(matches!(
+        plan_head_mix(m, &g, w, &non_native, mixed_base, 1),
+        Err(Error::InvalidDriverValue(s)) if s.contains("head")
+    ));
+}
+
 #[test]
 fn head_mix_is_the_native_unfused_gr_read_per_token() {
     let m = arena();
@@ -13,38 +54,9 @@ fn head_mix_is_the_native_unfused_gr_read_per_token() {
     let l = plan_head_mix(&m, &g, &w, &sm120(GrVariant::Staged), mixed_base, 3).unwrap();
     assert_eq!(l.len(), 15);
     for t in 0..3usize {
-        let k = &l[t * 5..t * 5 + 5];
-        let r = at(&m, "R", t * 40_960);
-        let xn = at(&m, "xn", t * 40_960);
-        let lo = at(&m, "lo", t * 1280);
-        let gated = at(&m, "parts", t * 10 * 2560 * 4);
-        let mixed = mixed_base + (t * 10_240) as u64;
-        // 1. native_gr_rms_norm_weighted: hc blocks of 1024 threads
-        assert_eq!((k[0].entry, k[0].grid, k[0].block), ("mtp_full_gr_norm", [4, 1, 1], [1024, 1, 1]));
-        assert_eq!(k[0].args, vec![A::P(r), A::P(0xA000), A::P(xn), A::I32(2560), A::F32(1e-6)]);
-        // 2. bf16_gemv_fp32_mmvf(xn, down -> lo, 10240 -> 320): mmvf block 256
-        assert_eq!((k[1].entry, k[1].grid, k[1].block), ("mtp_full_mmvf256", [320, 1, 1], [256, 1, 1]));
-        assert_eq!(k[1].args, vec![A::P(xn), A::P(0xB000), A::P(lo), A::I32(10_240)]);
-        // 3. native_gr_down_silu(lo, 320, 1/4): ceil(320/256) = 2 blocks
-        assert_eq!((k[2].entry, k[2].grid, k[2].block), ("mtp_full_down_silu", [2, 1, 1], [256, 1, 1]));
-        assert_eq!(k[2].args, vec![A::P(lo), A::I32(320), A::F32(0.25)]);
-        // 4. bf16_gemv_fp32_mmvf(lo, up -> gated, 320 -> 10240): mmvf block 160 (ceil(320/320) = 1 iteration)
-        assert_eq!((k[3].entry, k[3].grid, k[3].block), ("mtp_full_mmvf160", [10_240, 1, 1], [160, 1, 1]));
-        assert_eq!(k[3].args, vec![A::P(lo), A::P(0xC000), A::P(gated), A::I32(320)]);
-        // 5. native_gr_pre_gated<false>(xn, gated, mixed, n, hc, 1/4): 10 blocks
-        assert_eq!((k[4].entry, k[4].grid, k[4].block), ("mtp_full_pre_final", [10, 1, 1], [256, 1, 1]));
-        assert_eq!(k[4].args, vec![A::P(xn), A::P(gated), A::P(mixed), A::I32(2560), A::I32(4), A::F32(0.25)]);
+        assert_head_mix_row(&m, &l[t * 5..t * 5 + 5], t, mixed_base);
     }
-    // the whole window: 1..=8 rows; none beyond max_t
-    assert!(plan_head_mix(&m, &g, &w, &sm120(GrVariant::Staged), mixed_base, 8).is_ok());
-    assert!(plan_head_mix(&m, &g, &w, &sm120(GrVariant::Staged), mixed_base, 9).is_err());
-    assert!(plan_head_mix(&m, &g, &w, &sm120(GrVariant::Staged), mixed_base, 0).is_err());
-    let mut non_native = sm120(GrVariant::Staged);
-    non_native.native_mmvf = false;
-    assert!(matches!(
-        plan_head_mix(&m, &g, &w, &non_native, mixed_base, 1),
-        Err(Error::InvalidDriverValue(s)) if s.contains("head")
-    ));
+    assert_head_mix_row_bounds(&m, &w, mixed_base);
 }
 
 #[test]
@@ -60,12 +72,8 @@ fn ple_scratch_matches_ple_block_workspace_carving() {
     assert_eq!(SCRATCH_GATE + 16, PLE_SCRATCH_BYTES as u64);
 }
 
-#[test]
-fn ple_row_with_a_bf16_key_follows_ple_block_native_order() {
-    let m = arena();
-    let g = test_geometry();
-    let a = ple_addrs(PleKey::Bf16(0x7000_0000));
-    let l = plan_ple_row(&m, &g, &sm120(GrVariant::Staged), &PleConfig::mode17(), &a, 2).unwrap();
+/// The ten launches of a bf16-key PLE row, by entry name.
+fn assert_ple_bf16_row_names(l: &[Launch]) {
     let names: Vec<&str> = l.iter().map(|x| x.entry).collect();
     assert_eq!(
         names,
@@ -82,8 +90,10 @@ fn ple_row_with_a_bf16_key_follows_ple_block_native_order() {
             "ple_history",
         ]
     );
-    let r = at(&m, "R", 2 * 40_960);
-    let emb = at(&m, "ple", 2 * 10_240);
+}
+
+/// The write, the two projections and the two norms of the row (`r` = the residual row, `s` = the scratch).
+fn assert_ple_bf16_row_projections(l: &[Launch], r: u64, emb: u64) {
     let s = 0x6000_0000u64;
     assert_eq!(l[0].args[0], A::P(r));
     assert_eq!(l[0].args[3], A::P(r));
@@ -97,6 +107,11 @@ fn ple_row_with_a_bf16_key_follows_ple_block_native_order() {
     assert_eq!(l[3].args, vec![A::P(s), A::P(0x5100_0000), A::P(s + 40_960)]);
     assert_eq!(l[4].args, vec![A::P(r), A::P(0x5200_0000), A::P(s + 81_920)]);
     assert_eq!((l[3].grid, l[3].block), ([4, 1, 1], [1024, 1, 1]));
+}
+
+/// The gate, broadcast, norm, conv and history launches of the row.
+fn assert_ple_bf16_row_postops(l: &[Launch], r: u64) {
+    let s = 0x6000_0000u64;
     assert_eq!((l[5].grid, l[5].block), ([4, 1, 1], [512, 1, 1]));
     assert_eq!(l[5].args, vec![A::P(s + 40_960), A::P(s + 81_920), A::P(s + 215_040), A::F32(1.0 / 2560f32.sqrt())]);
     assert_eq!((l[6].grid, l[6].block), ([40, 1, 1], [256, 1, 1]));
@@ -119,6 +134,19 @@ fn ple_row_with_a_bf16_key_follows_ple_block_native_order() {
     // history advance reads the normalized row from the workspace
     assert_eq!(l[9].args, vec![A::P(0x6100_0000), A::P(s + 81_920), A::I32(1)]);
     assert_eq!((l[9].grid, l[9].block), ([40, 1, 1], [256, 1, 1]));
+}
+
+#[test]
+fn ple_row_with_a_bf16_key_follows_ple_block_native_order() {
+    let m = arena();
+    let g = test_geometry();
+    let a = ple_addrs(PleKey::Bf16(0x7000_0000));
+    let l = plan_ple_row(&m, &g, &sm120(GrVariant::Staged), &PleConfig::mode17(), &a, 2).unwrap();
+    assert_ple_bf16_row_names(&l);
+    let r = at(&m, "R", 2 * 40_960);
+    let emb = at(&m, "ple", 2 * 10_240);
+    assert_ple_bf16_row_projections(&l, r, emb);
+    assert_ple_bf16_row_postops(&l, r);
     for launch in &l[3..] {
         assert!(std::ptr::eq(launch.asset, &PLE_BATCH));
     }

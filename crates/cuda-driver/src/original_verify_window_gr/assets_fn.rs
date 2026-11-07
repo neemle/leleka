@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn assets, impl GrVariant, impl GrConfig, fn shared_attributes, fn tiled_down_geometry, impl PleConfig ....
+//! Moved out of the parent module by STRA-338: fn assets, impl GrVariant, impl GrConfig, fn shared_attributes, fn
+//! tiled_down_geometry, impl PleConfig ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -109,8 +110,9 @@ pub(crate) fn shared_attributes(cfg: &GrConfig) -> Vec<(&'static AssetSpec, &'st
     out
 }
 
-/// Grid and dynamic shared bytes of `chain_gr_down_t2w8_nb4` for a launch of `tokens` rows: 41 blocks of 8 rows per pair of tokens (grid.y = ceil(tokens / 2)),
-/// four tile buffers of two tokens (`tools/chain-probe/chain_probe.cpp` launches it with the same formulas).
+/// Grid and dynamic shared bytes of `chain_gr_down_t2w8_nb4` for a launch of `tokens` rows: 41 blocks of 8 rows per
+/// pair of tokens (grid.y = ceil(tokens / 2)), four tile buffers of two tokens (`tools/chain-probe/chain_probe.cpp`
+/// launches it with the same formulas).
 pub(crate) fn tiled_down_geometry(tokens: usize) -> ([u32; 3], u32) {
     ([DOWN_BLOCKS, tokens.div_ceil(2) as u32, 1], 4 * tokens.min(2) as u32 * (STAGED_TILE * 4))
 }

@@ -55,15 +55,17 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
     }
 }
 
-/// DMA staging options (`--pcie-mode dma`), read once. All three are on by default except where noted (job 981: +6 % over the
-/// per-piece path on the 5090): `LELEKA_PCIE_DMA_MANY=off` goes back to one driver entry per piece, `LELEKA_PCIE_DMA_BATCH=off` to one
-/// `cuMemcpyBatchAsync`-free loop inside the entry, `LELEKA_PCIE_FLAGB=host` raises flag B with a host callback instead of
-/// `cuStreamWriteValue32`. A driver without the batch / write calls takes the loop / host callback by itself.
+/// DMA staging options (`--pcie-mode dma`), read once. All three are on by default except where noted (job 981: +6 %
+/// over the per-piece path on the 5090): `LELEKA_PCIE_DMA_MANY=off` goes back to one driver entry per piece,
+/// `LELEKA_PCIE_DMA_BATCH=off` to one `cuMemcpyBatchAsync`-free loop inside the entry, `LELEKA_PCIE_FLAGB=host`
+/// raises flag B with a host callback instead of `cuStreamWriteValue32`. A driver without the batch / write calls
+/// takes the loop / host callback by itself.
 ///
-/// The batch call is off by default on native Windows and under WSL2: on the RTX 3080 laptop `cuMemcpyBatchAsync_v2` from page-locked
-/// host memory raises CUDA error 700 for any piece, source access order or registration flag, which killed the first decode window
-/// of every request with a PCIe share (docs/windows.md, "PCIe tier on the laptop"; `pcie_copy_gpu_raw_batch_page_locked` repeats the
-/// check). The stream write of flag B is also opt-in under WSL2 only. `=on` / `=write` force either call.
+/// The batch call is off by default on native Windows and under WSL2: on the RTX 3080 laptop `cuMemcpyBatchAsync_v2`
+/// from page-locked host memory raises CUDA error 700 for any piece, source access order or registration flag, which
+/// killed the first decode window of every request with a PCIe share (docs/windows.md, "PCIe tier on the laptop";
+/// `pcie_copy_gpu_raw_batch_page_locked` repeats the check). The stream write of flag B is also opt-in under WSL2
+/// only. `=on` / `=write` force either call.
 pub(crate) fn dma_options() -> (bool, bool, bool) {
     static OPTIONS: std::sync::OnceLock<(bool, bool, bool)> = std::sync::OnceLock::new();
     *OPTIONS.get_or_init(|| {

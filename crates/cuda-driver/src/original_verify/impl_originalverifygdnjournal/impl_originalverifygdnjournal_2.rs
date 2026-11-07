@@ -4,7 +4,8 @@
 use super::*;
 
 impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
-    /// The device history image the window rows advance (and the commit graph sets from `hist_snap`): the one buffer all aggregates share.
+    /// The device history image the window rows advance (and the commit graph sets from `hist_snap`): the one buffer
+    /// all aggregates share.
     pub(crate) fn ple_buffer(&self) -> Option<&DeviceBuffer<'ctx>> {
         self.ple
     }

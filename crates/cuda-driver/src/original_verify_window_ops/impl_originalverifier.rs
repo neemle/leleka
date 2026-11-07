@@ -107,8 +107,9 @@ fn pcie_role_bytes(
     Ok(Some(roles))
 }
 
-/// A graph instantiate that ran out of device memory, named by the graph that did not fit (`window` = its T, 0 = the commit graph).
-/// Any other error, and an out-of-memory that came with a cleanup failure (`Multiple`), stays as it is.
+/// A graph instantiate that ran out of device memory, named by the graph that did not fit (`window` = its T, 0 = the
+/// commit graph). Any other error, and an out-of-memory that came with a cleanup failure (`Multiple`), stays as it
+/// is.
 pub(crate) fn graph_oom_at(error: Error, window: usize) -> Error {
     if crate::original_gpu_schedule::is_graph_out_of_memory(&error) {
         Error::GraphOutOfMemory { window }

@@ -84,8 +84,8 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
                 .map_err(|_| Error::InvalidDriverValue("window_logprobs output"))
         })
     }
-    /// Bring-up diagnostic: the final residual R (`hc*n` f32 per row, all rows) of the last completed window and its first
-    /// position. Read-only; same completion guard as the logits readers.
+    /// Bring-up diagnostic: the final residual R (`hc*n` f32 per row, all rows) of the last completed window and its
+    /// first position. Read-only; same completion guard as the logits readers.
     pub fn window_residual_rows(&self) -> Result<(usize, usize, Vec<f32>)> {
         self.require_completed_window()?;
         let bank = self.bank()?;
@@ -98,8 +98,8 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         let bytes = read_device_bytes(bank.physical.context, span, bytes_len)?;
         Ok((t, bank.last_position, decode_f32s(&bytes, bytes_len / 4)?))
     }
-    /// Bring-up diagnostic: the `dbg_ladder` frames (96 x rows x hc*n f32, frame = 2*layer + half) of the last completed window,
-    /// `None` when the region was not laid out (LELEKA_TRACE_LADDER unset at bank creation).
+    /// Bring-up diagnostic: the `dbg_ladder` frames (96 x rows x hc*n f32, frame = 2*layer + half) of the last
+    /// completed window, `None` when the region was not laid out (LELEKA_TRACE_LADDER unset at bank creation).
     pub fn window_ladder_rows(&self) -> Result<Option<Vec<f32>>> {
         self.require_completed_window()?;
         let bank = self.bank()?;

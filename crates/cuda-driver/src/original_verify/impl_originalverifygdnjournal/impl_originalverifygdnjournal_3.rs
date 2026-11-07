@@ -1,4 +1,6 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifyGdnJournal (3), impl OriginalVerifyResources, impl resources_Sealed_for, impl OriginalGraphResources_for_OriginalVerifyResources, impl OriginalVerifyGraphResources_for_OriginalVerifyResources, impl crate_OriginalNativeHeadGraphResources_for ....
+//! Moved out of the parent module by STRA-338: impl OriginalVerifyGdnJournal (3), impl OriginalVerifyResources, impl
+//! resources_Sealed_for, impl OriginalGraphResources_for_OriginalVerifyResources, impl
+//! OriginalVerifyGraphResources_for_OriginalVerifyResources, impl crate_OriginalNativeHeadGraphResources_for ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -109,7 +111,8 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         }
         Ok(())
     }
-    /// Admits and launches the scan on `stream` and drains it; a failed drain poisons the context and retains the commands.
+    /// Admits and launches the scan on `stream` and drains it; a failed drain poisons the context and retains the
+    /// commands.
     fn run_logits_scan(&self, stream: &mut crate::OriginalGpuStream<'ctx>, mut commands: Vec<Command>) -> Result<()> {
         let module = self.physical.module.as_ref().ok_or(Error::ContextPoisoned)?;
         for c in &commands {

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn commit_sync_forced, impl OriginalVerifyCpuSink, impl OriginalVerifier.
+//! Moved out of the parent module by STRA-338: fn commit_sync_forced, impl OriginalVerifyCpuSink, impl
+//! OriginalVerifier.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,7 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): hit_add_scans_the_cpu_and_gpu_hits_of_the_group, batched_combine_is_one_launch_with_the_token_on_grid_y, per_row_combine_is_native_combine_per_token_or_the_legacy_kernel, plan_word_stays_inside_the_plan_span_and_the_two_groups.
+//! Tests of tests by topic (moved out of the test file by STRA-338): hit_add_scans_the_cpu_and_gpu_hits_of_the_group,
+//! batched_combine_is_one_launch_with_the_token_on_grid_y,
+//! per_row_combine_is_native_combine_per_token_or_the_legacy_kernel,
+//! plan_word_stays_inside_the_plan_span_and_the_two_groups.
 
 #[allow(unused_imports)]
 use super::*;
@@ -56,28 +59,33 @@ fn batched_combine_is_one_launch_with_the_token_on_grid_y() {
     assert_eq!(b[0].args[3], A::P(at(&m, "bo", 4 * 2560 * 4)));
 }
 
-#[test]
-fn per_row_combine_is_native_combine_per_token_or_the_legacy_kernel() {
-    let m = map();
-    let g = test_geometry();
-    let l = plan_combine(&m, &g, &MoeKnobs::mode17(), rows(1, 3, 0), false).unwrap();
+/// The native per-token combine of rows 1..3 (the second launch is row 2's), and a single-row window.
+fn assert_native_per_row_combine(m: &LayoutMap, g: &OriginalVerifyGeometry) {
+    let l = plan_combine(m, g, &MoeKnobs::mode17(), rows(1, 3, 0), false).unwrap();
     assert_eq!(l.len(), 2);
     assert_eq!((l[1].grid, l[1].block), ([10, 1, 1], [256, 1, 1]));
     assert_eq!(
         l[1].args,
         vec![
-            A::P(at(&m, "parts", 2 * 10 * 2560 * 4)),
-            A::P(at(&m, "w", 2 * 10 * 4)),
-            A::P(at(&m, "shared", 2 * 2560 * 4)),
-            A::P(at(&m, "bo", 2 * 2560 * 4)),
+            A::P(at(m, "parts", 2 * 10 * 2560 * 4)),
+            A::P(at(m, "w", 2 * 10 * 4)),
+            A::P(at(m, "shared", 2 * 2560 * 4)),
+            A::P(at(m, "bo", 2 * 2560 * 4)),
             A::I64(2560),
             A::I32(10)
         ]
     );
     assert_abi(&l);
     // a single-row window is never batched, even with native combine on
-    let one = plan_combine(&m, &g, &MoeKnobs::mode17(), rows(0, 1, 0), false).unwrap();
+    let one = plan_combine(m, g, &MoeKnobs::mode17(), rows(0, 1, 0), false).unwrap();
     assert_eq!((one[0].entry, one[0].grid), ("mtp_full_combine", [10, 1, 1]));
+}
+
+#[test]
+fn per_row_combine_is_native_combine_per_token_or_the_legacy_kernel() {
+    let m = map();
+    let g = test_geometry();
+    assert_native_per_row_combine(&m, &g);
     // moe_combine<<<ceil(N/128), 128>>>(parts, w, shared, y, N, K, has_shared = 1)
     let mut legacy = MoeKnobs::mode17();
     legacy.native_combine = false;

@@ -31,7 +31,8 @@ pub(crate) fn plan_hc_read(
     Ok(HcReadPlan { norm, down, up })
 }
 
-/// The per-row argument spans of the window rows; the attention half reads `inj2` and writes `inj`, the FFN the reverse.
+/// The per-row argument spans of the window rows; the attention half reads `inj2` and writes `inj`, the FFN the
+/// reverse.
 fn hc_read_rows(arena: &dyn ArenaMap, half: HcHalf, rows: Rows) -> Result<Vec<RowArgs>> {
     let (inj_prev_name, inj_out_name) = match half {
         HcHalf::Attention => ("inj2", "inj"),
