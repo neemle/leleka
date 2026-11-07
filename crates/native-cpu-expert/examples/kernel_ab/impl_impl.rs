@@ -47,12 +47,10 @@ pub(super) fn procs_for(trees: &[&'static str]) -> Vec<Proc> {
     v
 }
 
-/// The environment a cell needs and nothing else. The avx2 trees set `STRATA_FORCE_AVX2=1`, which both implementations
-/// honour. The
-/// Rust cells run `DirectCpuPool::new(1)`, a worker thread plus the draining caller, both confined to the one pinned
-/// CPU: the pool must
-/// not re-pin its caller (`LELEKA_CPU_POOL_PIN_HOST=off`, so the pin is the requested one) and its worker must not spin
-/// after a batch
+/// The environment a cell needs and nothing else. The avx2 trees set `STRATA_FORCE_AVX2=1`, which both
+/// implementations honour. The Rust cells run `DirectCpuPool::new(1)`, a worker thread plus the draining
+/// caller, both confined to the one pinned CPU: the pool must not re-pin its caller
+/// (`LELEKA_CPU_POOL_PIN_HOST=off`, so the pin is the requested one) and its worker must not spin after a batch
 /// (`STRATA_POOL_SPIN_US=0`; with the 20 ms default the worker spins on the caller's only CPU and costs it half its
 /// time).
 pub(super) fn cell_env(p: &Proc) -> Vec<(String, String)> {
@@ -121,10 +119,9 @@ pub(super) fn splitmix(state: &mut u64) -> u64 {
     z ^ (z >> 31)
 }
 
-/// The schedule of one batch: round `i` (0-based) rotates a seeded permutation by `i mod n`; every block of `n` rounds
-/// draws a fresh
-/// permutation, so each process takes each position equally often within a block. A pure function of (seed, batch,
-/// rounds, procs).
+/// The schedule of one batch: round `i` (0-based) rotates a seeded permutation by `i mod n`; every block of `n`
+/// rounds draws a fresh permutation, so each process takes each position equally often within a block. A pure
+/// function of (seed, batch, rounds, procs).
 pub(super) fn make_schedule(seed: u64, batch: u32, rounds: u32, procs: &[Proc]) -> Vec<Vec<Proc>> {
     let n = procs.len();
     let mut out = Vec::new();

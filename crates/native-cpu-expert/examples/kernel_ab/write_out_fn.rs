@@ -4,8 +4,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-// ------------------------------------------------------------------------------------------------ run-tree (one fresh
-// process)
+// ---------------------------------------------------------------------------- run-tree (one fresh process)
 
 pub(super) fn write_out(path: &Path, rows: usize, tree: &str, values: &[f32]) -> Result<(), String> {
     let tree_id = TREES.iter().position(|t| *t == tree).ok_or("unknown tree")? as u32;
@@ -19,9 +18,8 @@ pub(super) fn write_out(path: &Path, rows: usize, tree: &str, values: &[f32]) ->
     File::create(path).and_then(|mut f| f.write_all(&b)).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Our kernels on one verified case through the public API: PreparedJob only for the input validation it performs, then
-/// one
-/// `compute_group` over borrowed bytes (one expert, `rows` tokens, pairs `(t, 0)`, stride 1).
+/// Our kernels on one verified case through the public API: PreparedJob only for the input validation it performs,
+/// then one `compute_group` over borrowed bytes (one expert, `rows` tokens, pairs `(t, 0)`, stride 1).
 pub(super) fn compute_case(pool: &mut DirectCpuPool, case: &CaseIn) -> Result<Vec<f32>, String> {
     let (gu, down) =
         (gate_up_row(case.header.gu).ok_or("gate/up type")?.1, down_row(case.header.down).ok_or("down type")?.1);

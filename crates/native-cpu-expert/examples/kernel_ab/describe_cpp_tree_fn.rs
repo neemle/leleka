@@ -212,10 +212,9 @@ pub(super) fn equality_block(c: &CaseEntry, o: &Outcome) -> String {
     )
 }
 
-/// The A/A equality: the same implementation in two fresh processes. Rust: the output hashes of the two processes (and
-/// each one's
-/// selfcheck); C++: each process's timed composition equals `compose_expert()` bit for bit (selfcheck), which is the
-/// same function.
+/// The A/A equality: the same implementation in two fresh processes. Rust: the output hashes of the two processes
+/// (and each one's selfcheck); C++: each process's timed composition equals `compose_expert()` bit for bit
+/// (selfcheck), which is the same function.
 pub(super) fn aa_outcome(a: &ProcOut, b: &ProcOut, rows: usize) -> (Outcome, String) {
     let compared = rows * H;
     let selfchecks =

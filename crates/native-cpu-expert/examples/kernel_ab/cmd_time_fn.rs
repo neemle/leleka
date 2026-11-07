@@ -79,9 +79,8 @@ struct Measured {
     output_sha: String,
 }
 
-/// Pins the process to `t.pin` before any buffer or pool exists (so the pool's threads inherit the mask), then reads
-/// the
-/// facts about the pin.
+/// Pins the process to `t.pin` before any buffer or pool exists (so the pool's threads inherit the mask), then
+/// reads the facts about the pin.
 fn pin_and_probe(t: &TimeArgs) -> Result<PinStart, String> {
     if rust_topology::pin_current_thread(t.pin as i32) < 0 {
         return Err(format!("the pin to CPU {} was refused", t.pin));

@@ -284,10 +284,8 @@ pub(super) fn mono_ns() -> u64 {
 }
 
 /// The core clock in GHz from a chain of dependent steps (safe code: the C++ chain of dependent adds needs inline
-/// assembly). A plain
-/// chain of multiplies by an opaque constant is folded by LLVM (measured: 175 GHz), so every step also xors in a
-/// shifted copy of the
-/// running value, which no reassociation can remove.
+/// assembly). A plain chain of multiplies by an opaque constant is folded by LLVM (measured: 175 GHz), so every
+/// step also xors in a shifted copy of the running value, which no reassociation can remove.
 pub(super) fn core_ghz() -> f64 {
     let k = std::hint::black_box(0x9E37_79B9_7F4A_7C15u64 | 1);
     let mut x = std::hint::black_box(1u64);

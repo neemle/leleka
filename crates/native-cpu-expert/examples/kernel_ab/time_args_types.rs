@@ -65,8 +65,7 @@ pub(super) struct RegimeSpec<'a> {
     pub(super) selfcheck: bool,
 }
 
-// ------------------------------------------------------------------------------------------------ alternate: cells,
-// environment, schedule
+// ----------------------------------------------------------------- alternate: cells, environment, schedule
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) enum Impl {
@@ -84,8 +83,7 @@ pub(super) struct Proc {
 
 pub(super) const SCHEDULE_MAGIC: &str = "# KAB1-alt schedule v1";
 
-// ------------------------------------------------------------------------------------------------ alternate: reading a
-// process's JSON
+// --------------------------------------------------------------------- alternate: reading a process's JSON
 
 #[derive(Debug, Clone)]
 pub(super) struct RegimeStat {
@@ -124,8 +122,7 @@ pub(super) struct Expect<'a> {
     pub(super) pin: usize,
 }
 
-// ------------------------------------------------------------------------------------------------ alternate: round
-// records
+// -------------------------------------------------------------------------------- alternate: round records
 
 #[derive(Clone)]
 pub(super) struct Tool {
@@ -163,8 +160,7 @@ pub(super) struct BatchCtx<'a> {
     pub(super) equality: &'a BTreeMap<&'static str, Outcome>,
 }
 
-// ------------------------------------------------------------------------------------------------ alternate: the
-// runner
+// ----------------------------------------------------------------------------------- alternate: the runner
 
 pub(super) const ALT_FLAGS: [&str; 13] = [
     "run-dir",
