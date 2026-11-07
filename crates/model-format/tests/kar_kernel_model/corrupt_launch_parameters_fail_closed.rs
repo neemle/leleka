@@ -1,4 +1,8 @@
-//! Tests of mod by topic (moved out of the test file by STRA-338): corrupt_launch_parameters_fail_closed_before_any_write, nonfinite_scales_and_books_flag_exactly_when_the_oracle_rejects, rows_and_experts_decode_like_flat_ranges_for_unaligned_row_lengths, multiply_model_is_exact_for_integer_data_and_close_to_f64_otherwise ....
+//! Tests of mod by topic (moved out of the test file by STRA-338):
+//! corrupt_launch_parameters_fail_closed_before_any_write,
+//! nonfinite_scales_and_books_flag_exactly_when_the_oracle_rejects,
+//! rows_and_experts_decode_like_flat_ranges_for_unaligned_row_lengths,
+//! multiply_model_is_exact_for_integer_data_and_close_to_f64_otherwise ....
 
 #[allow(unused_imports)]
 use super::*;

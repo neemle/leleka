@@ -1,4 +1,8 @@
-//! Tests of mod by topic (moved out of the test file by STRA-338): matrix_and_secondary_spans_equal_literal_and_legacy_rows_for_all_encoded_kinds, every_expert_first_tail_and_last_span_stays_in_its_own_encoded_plane, retained_fd_and_chunked_streams_preserve_large_tiles_after_both_paths_are_replaced, invalid_count_rank_indices_and_cross_expert_spans_never_invoke_consumer ....
+//! Tests of mod by topic (moved out of the test file by STRA-338):
+//! matrix_and_secondary_spans_equal_literal_and_legacy_rows_for_all_encoded_kinds,
+//! every_expert_first_tail_and_last_span_stays_in_its_own_encoded_plane,
+//! retained_fd_and_chunked_streams_preserve_large_tiles_after_both_paths_are_replaced,
+//! invalid_count_rank_indices_and_cross_expert_spans_never_invoke_consumer ....
 
 #[allow(unused_imports)]
 use super::*;

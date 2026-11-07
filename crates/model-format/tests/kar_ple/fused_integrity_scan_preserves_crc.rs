@@ -1,4 +1,6 @@
-//! Tests of mod by topic (moved out of the test file by STRA-338): fused_integrity_scan_preserves_crc_bits_boundaries_and_sha_precedence, recomputed_integrity_fuzz_admits_only_gpu_consistent_records.
+//! Tests of mod by topic (moved out of the test file by STRA-338):
+//! fused_integrity_scan_preserves_crc_bits_boundaries_and_sha_precedence,
+//! recomputed_integrity_fuzz_admits_only_gpu_consistent_records.
 
 #[allow(unused_imports)]
 use super::*;

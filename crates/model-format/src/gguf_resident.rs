@@ -47,29 +47,49 @@ mod sdet;
 #[cfg(test)]
 mod retained_lease_test {
     use super::*;
-    #[test]
-    fn original_file_first_retained_box_address_and_foreign_source_refusal() {
-        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let path = std::env::temp_dir().join(format!("strata-bank-lease-{}-{nonce}.gguf", std::process::id()));
-        let mut bytes = b"GGUF".to_vec();
-        bytes.extend(3u32.to_le_bytes());
-        bytes.extend(1u64.to_le_bytes());
-        bytes.extend(0u64.to_le_bytes());
-        let name = b"public.retained.owner";
-        bytes.extend((name.len() as u64).to_le_bytes());
-        bytes.extend(name);
-        bytes.extend(1u32.to_le_bytes());
-        bytes.extend(16u64.to_le_bytes());
-        bytes.extend(0u32.to_le_bytes());
-        bytes.extend(0u64.to_le_bytes());
-        bytes.resize(bytes.len().div_ceil(32) * 32, 0);
-        for word in [0x80000000u32, 0, 0x3f800000, 0xbf800000].into_iter().cycle().take(16) {
-            bytes.extend(word.to_le_bytes());
+
+    /// A one-tensor GGUF file on disk, its bytes and its artifact digest.
+    struct OneTensorFile {
+        path: std::path::PathBuf,
+        bytes: Vec<u8>,
+        digest: String,
+    }
+
+    impl OneTensorFile {
+        fn write(tag: &str, owner: &[u8], words: [u32; 4]) -> Self {
+            let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+            let path = std::env::temp_dir().join(format!("strata-bank-{tag}-{}-{nonce}.gguf", std::process::id()));
+            let mut bytes = b"GGUF".to_vec();
+            bytes.extend(3u32.to_le_bytes());
+            bytes.extend(1u64.to_le_bytes());
+            bytes.extend(0u64.to_le_bytes());
+            bytes.extend((owner.len() as u64).to_le_bytes());
+            bytes.extend(owner);
+            bytes.extend(1u32.to_le_bytes());
+            bytes.extend(16u64.to_le_bytes());
+            bytes.extend(0u32.to_le_bytes());
+            bytes.extend(0u64.to_le_bytes());
+            bytes.resize(bytes.len().div_ceil(32) * 32, 0);
+            for word in words.into_iter().cycle().take(16) {
+                bytes.extend(word.to_le_bytes());
+            }
+            std::fs::write(&path, &bytes).unwrap();
+            let hex = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
+            let digest = format!("sha256:{hex}");
+            Self { path, bytes, digest }
         }
-        std::fs::write(&path, &bytes).unwrap();
-        let hex = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
-        let digest = format!("sha256:{hex}");
-        let mut source = VerifiedGgufFile::open(&path, &digest).unwrap();
+
+        fn open(&self) -> VerifiedGgufFile {
+            VerifiedGgufFile::open(&self.path, &self.digest).unwrap()
+        }
+
+        fn shorten_by_one(&self) {
+            let writer = std::fs::OpenOptions::new().write(true).open(&self.path).unwrap();
+            writer.set_len((self.bytes.len() - 1) as u64).unwrap();
+        }
+    }
+
+    fn stream_whole_tensor(source: &mut VerifiedGgufFile) -> Vec<u8> {
         let mut original = Vec::new();
         source
             .stream_tensor(0, 0, 64, |part| {
@@ -77,6 +97,26 @@ mod retained_lease_test {
                 Ok(())
             })
             .unwrap();
+        original
+    }
+
+    fn assert_foreign_sources_refuse_each_others_owner(
+        file: &OneTensorFile,
+        source: &mut VerifiedGgufFile,
+        lease: &std::rc::Rc<ResidentTensor>,
+    ) -> (VerifiedGgufFile, std::rc::Rc<ResidentTensor>) {
+        let mut foreign = file.open();
+        let foreign_owner = foreign.load_resident_tensor(0, 64).unwrap().into_retained();
+        assert!(foreign.validate_retained_tensor(lease).is_err());
+        assert!(source.validate_retained_tensor(&foreign_owner).is_err());
+        (foreign, foreign_owner)
+    }
+
+    #[test]
+    fn original_file_first_retained_box_address_and_foreign_source_refusal() {
+        let file = OneTensorFile::write("lease", b"public.retained.owner", [0x80000000, 0, 0x3f800000, 0xbf800000]);
+        let mut source = file.open();
+        let original = stream_whole_tensor(&mut source);
         let tensor = source.load_resident_tensor(0, 64).unwrap();
         let address = tensor.retained_bytes().as_ptr();
         let charge = tensor.charged_bytes();
@@ -89,11 +129,8 @@ mod retained_lease_test {
         assert_eq!(lease.retained_bytes(), original);
         assert_eq!(lease.charged_bytes(), charge);
         assert_eq!(source.file.stream_position().unwrap(), 7);
-        let mut foreign = VerifiedGgufFile::open(&path, &digest).unwrap();
-        let foreign_owner = foreign.load_resident_tensor(0, 64).unwrap().into_retained();
-        assert!(foreign.validate_retained_tensor(&lease).is_err());
-        assert!(source.validate_retained_tensor(&foreign_owner).is_err());
-        std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_len((bytes.len() - 1) as u64).unwrap();
+        let (foreign, foreign_owner) = assert_foreign_sources_refuse_each_others_owner(&file, &mut source, &lease);
+        file.shorten_by_one();
         assert!(source.validate_retained_tensor(&lease).is_err());
         assert_eq!(source.file.stream_position().unwrap(), 7);
         drop(retained);
@@ -104,7 +141,7 @@ mod retained_lease_test {
         assert_eq!(lease.retained_bytes().as_ptr(), address);
         assert_eq!(lease.retained_bytes(), original);
         drop(lease);
-        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(&file.path).unwrap();
     }
 
     /// The low-RAM source maps the verified file instead of copying it: the same bytes, the same retained-owner
@@ -112,27 +149,9 @@ mod retained_lease_test {
     #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn mapped_tensor_is_the_files_bytes_and_a_retained_owner() {
-        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let path = std::env::temp_dir().join(format!("strata-bank-map-{}-{nonce}.gguf", std::process::id()));
-        let mut bytes = b"GGUF".to_vec();
-        bytes.extend(3u32.to_le_bytes());
-        bytes.extend(1u64.to_le_bytes());
-        bytes.extend(0u64.to_le_bytes());
-        let name = b"public.mapped.owner";
-        bytes.extend((name.len() as u64).to_le_bytes());
-        bytes.extend(name);
-        bytes.extend(1u32.to_le_bytes());
-        bytes.extend(16u64.to_le_bytes());
-        bytes.extend(0u32.to_le_bytes());
-        bytes.extend(0u64.to_le_bytes());
-        bytes.resize(bytes.len().div_ceil(32) * 32, 0);
-        for word in [0x80000000u32, 0x3f800000, 0xbf800000, 0x40490fdb].into_iter().cycle().take(16) {
-            bytes.extend(word.to_le_bytes());
-        }
-        std::fs::write(&path, &bytes).unwrap();
-        let hex = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
-        let digest = format!("sha256:{hex}");
-        let mut source = VerifiedGgufFile::open(&path, &digest).unwrap();
+        let file =
+            OneTensorFile::write("map", b"public.mapped.owner", [0x80000000, 0x3f800000, 0xbf800000, 0x40490fdb]);
+        let mut source = file.open();
         let copy = source.load_resident_tensor(0, 64).unwrap();
         let mapped = source.map_resident_tensor(0).unwrap();
         assert!(mapped.file_mapped() && !copy.file_mapped());
@@ -149,7 +168,7 @@ mod retained_lease_test {
         // the mapping is its own owner, like the owned copy
         assert_eq!(mapped.retained_bytes(), expected);
         drop(mapped);
-        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(&file.path).unwrap();
     }
 
     /// A shortened file must never be mapped: the mapping would extend past EOF and fault (SIGBUS) on the missing
@@ -157,31 +176,14 @@ mod retained_lease_test {
     #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn mapped_tensor_refuses_a_file_shortened_after_verification() {
-        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let path = std::env::temp_dir().join(format!("strata-bank-map-short-{}-{nonce}.gguf", std::process::id()));
-        let mut bytes = b"GGUF".to_vec();
-        bytes.extend(3u32.to_le_bytes());
-        bytes.extend(1u64.to_le_bytes());
-        bytes.extend(0u64.to_le_bytes());
-        let name = b"public.mapped.short";
-        bytes.extend((name.len() as u64).to_le_bytes());
-        bytes.extend(name);
-        bytes.extend(1u32.to_le_bytes());
-        bytes.extend(16u64.to_le_bytes());
-        bytes.extend(0u32.to_le_bytes());
-        bytes.extend(0u64.to_le_bytes());
-        bytes.resize(bytes.len().div_ceil(32) * 32, 0);
-        for word in [0x80000000u32, 0x3f800000, 0xbf800000, 0x40490fdb].into_iter().cycle().take(16) {
-            bytes.extend(word.to_le_bytes());
-        }
-        std::fs::write(&path, &bytes).unwrap();
-        let hex = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
-        let mut source = VerifiedGgufFile::open(&path, &format!("sha256:{hex}")).unwrap();
+        let file =
+            OneTensorFile::write("map-short", b"public.mapped.short", [0x80000000, 0x3f800000, 0xbf800000, 0x40490fdb]);
+        let mut source = file.open();
         assert!(source.map_resident_tensor(0).is_ok());
-        std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_len((bytes.len() - 1) as u64).unwrap();
+        file.shorten_by_one();
         assert!(source.map_resident_tensor(0).is_err());
         drop(source);
-        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(&file.path).unwrap();
     }
 }
 

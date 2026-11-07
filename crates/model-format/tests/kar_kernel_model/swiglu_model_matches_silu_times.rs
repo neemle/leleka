@@ -1,4 +1,5 @@
-//! Tests of mod by topic (moved out of the test file by STRA-338): swiglu_model_matches_silu_times_up_and_flags_nonfinite, windows_beyond_four_gib_elements_use_exact_u64_addressing.
+//! Tests of mod by topic (moved out of the test file by STRA-338):
+//! swiglu_model_matches_silu_times_up_and_flags_nonfinite, windows_beyond_four_gib_elements_use_exact_u64_addressing.
 
 #[allow(unused_imports)]
 use super::*;

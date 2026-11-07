@@ -1,4 +1,7 @@
-//! Tests of kar_extents by topic (moved out of the test file by STRA-338): the_builder_makes_archives_the_inspector_admits, normalization_aligns_outwards_merges_and_clamps_to_the_archive, serve_reads_are_the_scales_and_two_planes_of_the_partitions_and_nothing_else, every_row_reads_the_same_bytes_through_a_copy_that_holds_only_the_extents ....
+//! Tests of kar_extents by topic (moved out of the test file by STRA-338):
+//! the_builder_makes_archives_the_inspector_admits, normalization_aligns_outwards_merges_and_clamps_to_the_archive,
+//! serve_reads_are_the_scales_and_two_planes_of_the_partitions_and_nothing_else,
+//! every_row_reads_the_same_bytes_through_a_copy_that_holds_only_the_extents ....
 
 #[allow(unused_imports)]
 use super::*;

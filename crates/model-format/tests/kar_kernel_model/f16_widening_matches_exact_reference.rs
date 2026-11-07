@@ -1,4 +1,8 @@
-//! Tests of mod by topic (moved out of the test file by STRA-338): f16_widening_matches_exact_reference_for_every_bit_pattern, kernel_matches_cpu_oracle_over_random_records_levels_2_to_5, kernel_matches_oracle_on_alignment_edges_and_partial_last_group, multi_block_ranges_cross_block_boundaries_exactly ....
+//! Tests of mod by topic (moved out of the test file by STRA-338):
+//! f16_widening_matches_exact_reference_for_every_bit_pattern,
+//! kernel_matches_cpu_oracle_over_random_records_levels_2_to_5,
+//! kernel_matches_oracle_on_alignment_edges_and_partial_last_group, multi_block_ranges_cross_block_boundaries_exactly
+//! ....
 
 #[allow(unused_imports)]
 use super::*;

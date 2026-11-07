@@ -207,28 +207,27 @@ mod tests {
         (0..len).map(|i| (i.wrapping_mul(31) ^ (i >> 7)) as u8).collect()
     }
 
+    /// Everything one consumer receives, asserting that the chunks arrive in order and without gaps.
+    fn consume_in_order(rx: Receiver<io::Result<Arc<Chunk>>>) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut expected = 0u64;
+        for item in rx {
+            let chunk = item.unwrap();
+            assert_eq!(chunk.offset, expected);
+            expected += chunk.len() as u64;
+            out.extend_from_slice(&chunk);
+        }
+        out
+    }
+
     #[test]
     fn every_consumer_sees_the_whole_span_in_order() {
         let data = pattern(CHUNK_BYTES * 2 + 12345);
         let (path, file) = temp_file("span", &data);
         let collected: Vec<Vec<u8>> = with_read_ahead(&file, 100, data.len() as u64 - 100, 2, |receivers| {
             thread::scope(|scope| {
-                let handles: Vec<_> = receivers
-                    .into_iter()
-                    .map(|rx| {
-                        scope.spawn(move || {
-                            let mut out = Vec::new();
-                            let mut expected = 0u64;
-                            for item in rx {
-                                let chunk = item.unwrap();
-                                assert_eq!(chunk.offset, expected);
-                                expected += chunk.len() as u64;
-                                out.extend_from_slice(&chunk);
-                            }
-                            out
-                        })
-                    })
-                    .collect();
+                let handles: Vec<_> =
+                    receivers.into_iter().map(|rx| scope.spawn(move || consume_in_order(rx))).collect();
                 handles.into_iter().map(|h| h.join().unwrap()).collect()
             })
         });
