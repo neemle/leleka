@@ -7,8 +7,8 @@ impl Api {
     /// `cudaMemcpyAsync(H2D)` of `fetch_dma`. The caller keeps `src` (a registered bank) and `dst` alive
     /// until the stream's fence.
     pub(crate) fn copy_h2d(&self, dst: u64, src: &[u8], s: usize) -> Result<()> {
-        // SAFETY: `dst` is a validated device range; `src` is a registered bank slice the caller keeps alive and registered
-        // until this stream's next fence (documented contract of `enqueue_copy_h2d`).
+        // SAFETY: `dst` is a validated device range; `src` is a registered bank slice the caller keeps alive and
+        // registered until this stream's next fence (documented contract of `enqueue_copy_h2d`).
         check("cuMemcpyHtoDAsync_v2", unsafe { (self.copy_h2d)(dst, src.as_ptr().cast(), src.len(), s as Handle) })
     }
     /// Every `(destination, source)` piece of a group in stream order: one `cuMemcpyBatchAsync` when `batch` and the
@@ -38,8 +38,9 @@ impl Api {
         // srcAccessOrder STREAM (1): the registered bank stays valid until the stream's fence
         let mut attr = BatchAttributes { src_access_order: 1, src_loc: [0, 0], dst_loc: [0, 0], flags: 0 };
         let mut index = 0usize;
-        // SAFETY: `dsts/srcs/sizes/attr/index` are locals alive across the call and consumed by the driver during it (CUDA copies the
-        // descriptor arrays); `count`/`numAttrs` match; the source bytes stay retained by the caller until the stream fence (srcAccessOrder STREAM).
+        // SAFETY: `dsts/srcs/sizes/attr/index` are locals alive across the call and consumed by the driver during it
+        // (CUDA copies the descriptor arrays); `count`/`numAttrs` match; the source bytes stay retained by the caller
+        // until the stream fence (srcAccessOrder STREAM).
         let code = unsafe {
             f(
                 dsts.as_mut_ptr(),
@@ -61,7 +62,8 @@ impl Api {
     /// (no host callback thread). `MissingSymbol` when the driver lacks the call.
     pub(crate) fn write_u32_after(&self, s: usize, device_address: u64, value: u32) -> Result<()> {
         let f = self.write_value.ok_or(Error::MissingSymbol("cuStreamWriteValue32_v2"))?;
-        // SAFETY: `device_address` is the device alias of a live 4-byte mapped host word the caller keeps allocated past this stream's fence.
+        // SAFETY: `device_address` is the device alias of a live 4-byte mapped host word the caller keeps allocated
+        // past this stream's fence.
         check("cuStreamWriteValue32_v2", unsafe { f(s as Handle, device_address, value, 0) })
     }
     /// Flag B after the copies: a stream write of the device alias when the driver takes it, else (or after one
@@ -86,7 +88,8 @@ impl Api {
             return Err(Error::InvalidSize);
         }
         let data = Box::into_raw(Box::new(Raise { word, value }));
-        // SAFETY: `data` is a leaked `Box<Raise>` owned by the callback from here on (reclaimed there, or below if the launch is refused);
+        // SAFETY: `data` is a leaked `Box<Raise>` owned by the callback from here on (reclaimed there, or below if the
+        // launch is refused);
         // `word` is a live 4-byte-aligned mapped host word whose owner synchronizes the Context before freeing it.
         let launched =
             check("cuLaunchHostFunc", unsafe { (self.host_fn)(s as Handle, raise_after_copies, data.cast()) });

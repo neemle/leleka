@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalMoePromptDevice, impl OriginalMoePromptLayer, impl OriginalMoePromptLayer.
+//! Moved out of the parent module by STRA-338: impl Drop_for_OriginalMoePromptDevice, impl OriginalMoePromptLayer, impl
+//! OriginalMoePromptLayer.
 
 #[allow(unused_imports)]
 use super::*;
@@ -65,7 +66,8 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         self.completed_experts = self.order.len();
         Ok(())
     }
-    /// Nothing was executed yet, one source triple per routed expert, in order, all resident in `bank` and of this `layer`.
+    /// Nothing was executed yet, one source triple per routed expert, in order, all resident in `bank` and of this
+    /// `layer`.
     fn check_sources(
         &self,
         bank: &MappedExpertBank<'ctx>,
@@ -76,10 +78,7 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
             return Err(Error::InvalidQwenShape);
         }
         for (source, expert) in sources.iter().zip(&self.order) {
-            if !bank.eligible(source)
-                || source[0].expert() != *expert
-                || !matches!(source[0].role(), leleka_model_format::qwen4exp::TensorRole::Layer { layer: l, .. } if usize::from(l) == layer)
-            {
+            if !bank.eligible(source) || source[0].expert() != *expert || !source_in_layer(source, layer) {
                 return Err(Error::InvalidQwenShape);
             }
         }
@@ -193,4 +192,12 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         self.completed_experts = self.order.len();
         Ok(())
     }
+}
+
+/// Whether the first span of an expert triple is a tensor of `layer`.
+fn source_in_layer(source: &[ResidentExpertBankSpan; 3], layer: usize) -> bool {
+    matches!(
+        source[0].role(),
+        leleka_model_format::qwen4exp::TensorRole::Layer { layer: l, .. } if usize::from(l) == layer
+    )
 }

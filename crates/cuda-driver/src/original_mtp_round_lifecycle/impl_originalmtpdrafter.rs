@@ -68,18 +68,29 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         tokens: &[i32],
         cell0: usize,
     ) -> Result<()> {
+        self.check_prefill_ring(ring, prior)?;
+        if cell0.checked_add(tokens.len()).is_none_or(|e| e > MTP_ORIGINAL_MAX_CELLS) {
+            return Err(Error::InvalidProjectionShape);
+        }
+        self.check_prefill_residual(residual, tokens.len())
+    }
+    fn check_prefill_ring(&self, ring: &MtpOriginalInt8<'ctx>, prior: &MtpInt8Snapshot) -> Result<()> {
         self.validate_context(self.context)?;
         ring.validate_context(self.context)?;
         ring.validate_snapshot(prior)?;
         if ring.max_t != self.max_t {
             return Err(Error::InvalidQwenShape);
         }
-        if cell0.checked_add(tokens.len()).is_none_or(|e| e > MTP_ORIGINAL_MAX_CELLS) {
-            return Err(Error::InvalidProjectionShape);
-        }
+        Ok(())
+    }
+    fn check_prefill_residual(
+        &self,
+        residual: Option<&OriginalDeviceResidual<'_, '_, 'ctx>>,
+        token_count: usize,
+    ) -> Result<()> {
         match residual {
-            Some(r) if r.context_matches(self.context) && r.rows() == tokens.len() => {}
-            None if tokens.is_empty() => {}
+            Some(r) if r.context_matches(self.context) && r.rows() == token_count => {}
+            None if token_count == 0 => {}
             Some(r) if !r.context_matches(self.context) => return Err(Error::ContextMismatch),
             _ => return Err(Error::InvalidProjectionShape),
         }

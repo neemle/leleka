@@ -18,23 +18,31 @@ impl<'ctx, R: OriginalNativeHeadGraphResources<'ctx>> OriginalGpuGraph<'ctx, R> 
         stream: &mut OriginalGpuStream<'ctx>,
         sampling: NativeHeadSampling<'_, 'ctx>,
     ) -> Result<NativeHeadSelection> {
+        self.check_head_launched_on(stream)?;
+        self.drain_head_stream(stream)?;
+        self.resources
+            .as_mut()
+            .ok_or(Error::ContextPoisoned)?
+            .native_head_rows_mut()?
+            .finish_same_stream(stream, sampling)
+    }
+    fn check_head_launched_on(&self, stream: &OriginalGpuStream<'ctx>) -> Result<()> {
         self.validate()?;
         stream.validate_context(self.context)?;
         // A captured but never replayed graph does not contain completed logits.
         if !self.launched || !self.last.as_ref().is_some_and(|s| Rc::ptr_eq(s, &stream.inner)) {
             return Err(Error::InvalidQwenShape);
         }
+        Ok(())
+    }
+    fn drain_head_stream(&mut self, stream: &mut OriginalGpuStream<'ctx>) -> Result<()> {
         let receipt = stream.synchronize_with_receipt()?;
         if !Rc::ptr_eq(&receipt.stream, &stream.inner) || receipt.sequence < self.last_sequence {
             return Err(Error::ContextMismatch);
         }
         // Same validated graph retirement rules as the shared schedule receipt.
         self.resources_after_stream_drain(&receipt)?;
-        self.resources
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .native_head_rows_mut()?
-            .finish_same_stream(stream, sampling)
+        Ok(())
     }
     /// Diagnostic full logits only after an actual current head result. Callback
     /// borrows the real whole buffer until return; it cannot mutate graph resources.

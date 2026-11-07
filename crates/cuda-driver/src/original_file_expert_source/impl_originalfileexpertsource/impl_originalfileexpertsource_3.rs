@@ -117,27 +117,47 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         let off = self.offsets.get(k).copied().unwrap_or(NONE);
         let n = self.layer_bytes[l];
         let (bytes, alias) = if off != NONE {
-            let a = self.arena.as_ref().ok_or(Error::InvalidSize)?;
-            (a.part(off, n)?, a.alias(off, n)?)
-        } else if let Some(q) = self.overrides.get(k).copied().filter(|q| *q != NONE) {
-            (self.exchange.as_ref().ok_or(Error::InvalidSize)?.part(q * self.maximum, n)?, None)
+            self.arena_blob(off, n)?
+        } else if let Some(q) = self.override_slot(k) {
+            (self.exchange_part(q, n)?, None)
         } else {
-            let v = *self.stage_of.get(&k).ok_or(Error::InvalidSize)?;
-            let s = &self.stage[v];
-            if s.busy || s.key != k {
-                return Err(Error::InvalidSize);
-            }
-            (&s.data[..n], None)
+            (self.staged_part(k, n)?, None)
         };
+        self.count_blob_read(k, off);
+        Ok(OriginalFileSourceBlob { source: self, layer: l, expert: e, bytes, alias })
+    }
+    /// The exchange slot that holds expert key `k`, if any.
+    fn override_slot(&self, k: usize) -> Option<usize> {
+        self.overrides.get(k).copied().filter(|q| *q != NONE)
+    }
+    fn arena_blob(&self, off: usize, n: usize) -> Result<(&[u8], Option<u64>)> {
+        let a = self.arena.as_ref().ok_or(Error::InvalidSize)?;
+        Ok((a.part(off, n)?, a.alias(off, n)?))
+    }
+    fn arena_part(&self, off: usize, n: usize) -> Result<&[u8]> {
+        self.arena.as_ref().ok_or(Error::InvalidSize)?.part(off, n)
+    }
+    fn exchange_part(&self, q: usize, n: usize) -> Result<&[u8]> {
+        self.exchange.as_ref().ok_or(Error::InvalidSize)?.part(q * self.maximum, n)
+    }
+    /// The staged bytes of key `k`; an idle or re-keyed stage is an error.
+    fn staged_part(&self, k: usize, n: usize) -> Result<&[u8]> {
+        let v = *self.stage_of.get(&k).ok_or(Error::InvalidSize)?;
+        let s = &self.stage[v];
+        if s.busy || s.key != k {
+            return Err(Error::InvalidSize);
+        }
+        Ok(&s.data[..n])
+    }
+    fn count_blob_read(&self, k: usize, off: usize) {
         let mut c = self.counts.get();
         if off != NONE {
             c.ram_reads = c.ram_reads.wrapping_add(1);
-        } else if self.ready && self.overrides.get(k).copied().unwrap_or(NONE) == NONE {
+        } else if self.ready && self.override_slot(k).is_none() {
             c.file_reads = c.file_reads.wrapping_add(1);
         }
         c.reads = c.reads.wrapping_add(1);
         self.counts.set(c);
-        Ok(OriginalFileSourceBlob { source: self, layer: l, expert: e, bytes, alias })
     }
     pub fn copy_blob(&self, l: usize, e: usize, out: &mut [u8]) -> Result<()> {
         self.live()?;
@@ -148,13 +168,17 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         }
         let off = self.offsets.get(k).copied().unwrap_or(NONE);
         if off != NONE {
-            out.copy_from_slice(self.arena.as_ref().ok_or(Error::InvalidSize)?.part(off, n)?);
+            out.copy_from_slice(self.arena_part(off, n)?);
             return Ok(());
         }
-        if let Some(q) = self.overrides.get(k).copied().filter(|q| *q != NONE) {
-            out.copy_from_slice(self.exchange.as_ref().ok_or(Error::InvalidSize)?.part(q * self.maximum, n)?);
+        if let Some(q) = self.override_slot(k) {
+            out.copy_from_slice(self.exchange_part(q, n)?);
             return Ok(());
         }
+        self.copy_blob_from_file(l, e, out)
+    }
+    fn copy_blob_from_file(&self, l: usize, e: usize, out: &mut [u8]) -> Result<()> {
+        let n = self.layer_bytes[l];
         let t = Instant::now();
         let result = abi::Copy::into_slice(self.parts(l, e)?, out)?.run();
         let mut c = self.counts.get();

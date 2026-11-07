@@ -131,8 +131,9 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         outcome?;
         self.check_status(&got, labels)
     }
-    /// The device part of `run`: zero the status words, issue the commands, drain, read the status back. Returns the combined
-    /// result and whether the driver must be retained (an unconfirmed drain leaves the host buffers referenced).
+    /// The device part of `run`: zero the status words, issue the commands, drain, read the status back. Returns the
+    /// combined result and whether the driver must be retained (an unconfirmed drain leaves the host buffers
+    /// referenced).
     fn run_device(
         &mut self,
         workspace: &mut NativeBatchWorkspace<'ctx>,
@@ -150,13 +151,16 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         }
         let all = self.context.driver.api.synchronize();
         let pop = guard.finish();
-        if operation.is_err() || wait.is_err() || all.is_err() || pop.is_err() {
-            self.failed = true;
-            self.context.poison();
-            workspace.mark_failed();
-        }
         let retain = wait.is_err() || all.is_err() || pop.is_err();
+        if operation.is_err() || retain {
+            self.fail_device(workspace);
+        }
         Ok((combine(combine(combine(operation, wait), all), pop), retain))
+    }
+    fn fail_device(&mut self, workspace: &mut NativeBatchWorkspace<'ctx>) {
+        self.failed = true;
+        self.context.poison();
+        workspace.mark_failed();
     }
     fn issue(
         &self,

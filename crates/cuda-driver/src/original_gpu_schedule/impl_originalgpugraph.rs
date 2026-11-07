@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalGpuGraph, impl Drop_for_OriginalGpuGraph, impl OriginalGraphFlight, impl Drop_for_OriginalGraphFlight.
+//! Moved out of the parent module by STRA-338: impl OriginalGpuGraph, impl Drop_for_OriginalGpuGraph, impl
+//! OriginalGraphFlight, impl Drop_for_OriginalGraphFlight.
 
 #[allow(unused_imports)]
 use super::*;
@@ -24,13 +25,7 @@ impl<'ctx, R: OriginalGraphResources> OriginalGpuGraph<'ctx, R> {
     /// Enqueue without a host wait, matching Original pre/post/token replay loops.
     /// Same-executable overlapping launches are ordered on its same actual stream.
     pub fn enqueue(&mut self, s: &OriginalGpuStream<'ctx>) -> Result<()> {
-        s.validate_context(self.context)?;
-        if s.inner.capture.get() {
-            return Err(Error::InvalidQwenShape);
-        }
-        if self.launched && self.last.as_ref().is_some_and(|old| !Rc::ptr_eq(old, &s.inner)) {
-            return Err(Error::ContextMismatch);
-        }
+        self.check_enqueue_stream(s)?;
         let ex = self.validate()?;
         self.resources.as_ref().ok_or(Error::ContextPoisoned)?.validate_replay_context(self.context)?;
         let st = s.inner.validate()?;
@@ -38,6 +33,19 @@ impl<'ctx, R: OriginalGraphResources> OriginalGpuGraph<'ctx, R> {
         self.last = Some(s.inner.clone());
         self.launched = true;
         self.last_sequence = sequence;
+        self.launch_exec(ex, st)
+    }
+    fn check_enqueue_stream(&self, s: &OriginalGpuStream<'ctx>) -> Result<()> {
+        s.validate_context(self.context)?;
+        if s.inner.capture.get() {
+            return Err(Error::InvalidQwenShape);
+        }
+        if self.launched && self.last.as_ref().is_some_and(|old| !Rc::ptr_eq(old, &s.inner)) {
+            return Err(Error::ContextMismatch);
+        }
+        Ok(())
+    }
+    fn launch_exec(&self, ex: usize, st: usize) -> Result<()> {
         call(self.context, &self.api, |a| {
             a.launch(ex, st)?;
             if let Some(e) = self.done {
