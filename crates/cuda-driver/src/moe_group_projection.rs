@@ -221,6 +221,98 @@ mod installed_tests {
         buffer.copy_to(&mut values).unwrap();
         values
     }
+    /// The 640 rows of one format's gate/up weights with a finite scale per block.
+    fn weight_rows(block_bytes: usize) -> Vec<u8> {
+        let stride = 10 * block_bytes;
+        let mut raw = vec![0; 640 * stride];
+        for (row, bytes) in raw.chunks_exact_mut(stride).enumerate() {
+            for (block, bytes) in bytes.chunks_exact_mut(block_bytes).enumerate() {
+                for (i, byte) in bytes.iter_mut().enumerate() {
+                    *byte = ((row * 17 + block * 29 + i * 37 + 11) % 256) as u8;
+                }
+                bytes[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
+            }
+        }
+        raw
+    }
+    /// The F32 activation of one column; every eleventh column is all signed zeros.
+    fn input_bytes(column: usize) -> Vec<u8> {
+        (0..2560)
+            .flat_map(|i| {
+                let value = if column % 11 == 0 {
+                    if i % 2 == 0 { -0.0f32 } else { 0.0 }
+                } else {
+                    ((i % 31) as f32 - 15.0) / 8.0 + (column as f32) / 64.0
+                };
+                value.to_le_bytes()
+            })
+            .collect()
+    }
+    /// The context and the uploaded weights of one format.
+    struct Group<'a> {
+        context: &'a Context<'a>,
+        weights: &'a DeviceBuffer<'a>,
+        format: RoutedFormat,
+        raw_len: usize,
+    }
+    /// A grouped refusal with no columns and a copy past the last column leave the output untouched.
+    fn check_refusals(group: &Group<'_>, grouped: &mut DeviceBuffer<'_>, copied: &mut DeviceBuffer<'_>, total: usize) {
+        let context = group.context;
+        let saved = read(grouped, total * 2560);
+        assert_eq!(
+            context.project_routed_gate_up_columns(group.weights, &[], grouped, group.format),
+            Err(Error::InvalidProjectionShape)
+        );
+        assert_eq!(read(grouped, total * 2560), saved);
+        assert_eq!(
+            context.copy_routed_gate_up_column(grouped, total, total, copied),
+            Err(Error::InvalidProjectionShape)
+        );
+    }
+    /// Every column of the grouped output equals the scalar projection of that column; the number of words.
+    fn check_columns(group: &Group<'_>, refs: &[&RoutedGateUpQ8<'_>], grouped: &mut DeviceBuffer<'_>) -> usize {
+        let (context, total, format) = (group.context, refs.len(), group.format);
+        let actual = read(grouped, total * 2560);
+        let mut scalar = context.allocate(2560).unwrap();
+        let mut copied = context.allocate(2560).unwrap();
+        let mut words = 0;
+        for column in 0..total {
+            context.project_routed_gate_up_prepared(group.weights, refs[column], &mut scalar, format).unwrap();
+            let expected = read(&scalar, 2560);
+            for word in expected.as_chunks::<4>().0 {
+                assert!(f32::from_le_bytes(*word).is_finite());
+            }
+            assert_eq!(&actual[column * 2560..(column + 1) * 2560], expected, "{format:?} T{total} col{column}");
+            context.copy_routed_gate_up_column(grouped, total, column, &mut copied).unwrap();
+            assert_eq!(read(&copied, 2560), expected);
+            words += 640;
+        }
+        check_refusals(group, grouped, &mut copied, total);
+        scalar.release().unwrap();
+        copied.release().unwrap();
+        words
+    }
+    /// `total` columns prepared, projected as one group and compared; everything is released again.
+    fn check_total(group: &Group<'_>, total: usize) -> usize {
+        let context = group.context;
+        let inputs: Vec<_> = (0..total).map(|column| upload(context, &input_bytes(column))).collect();
+        let prepared: Vec<_> = inputs.iter().map(|input| context.prepare_routed_gate_up_q8(input).unwrap()).collect();
+        let refs: Vec<_> = prepared.iter().collect();
+        let mut grouped = upload(context, &vec![0xa5; total * 2560]);
+        let allocated = context.allocated_bytes();
+        context.project_routed_gate_up_columns(group.weights, &refs, &mut grouped, group.format).unwrap();
+        assert_eq!(context.allocated_bytes(), allocated);
+        let words = check_columns(group, &refs, &mut grouped);
+        grouped.release().unwrap();
+        for owner in prepared {
+            owner.close().unwrap();
+        }
+        for input in inputs {
+            input.release().unwrap();
+        }
+        assert_eq!(context.allocated_bytes(), group.raw_len);
+        words
+    }
     #[test]
     #[ignore = "root-only installed CUDA grouped projection gate"]
     fn installed_grouped_native_gu18_gu22_matches_actual_scalar_columns() {
@@ -229,78 +321,11 @@ mod installed_tests {
         let context = driver.device(0).unwrap().create_context(8 * 1024 * 1024).unwrap();
         let mut words = 0;
         for (format, block_bytes) in [(RoutedFormat::IQ3_XXS, 98), (RoutedFormat::IQ2_S, 82)] {
-            let stride = 10 * block_bytes;
-            let mut raw = vec![0; 640 * stride];
-            for (row, bytes) in raw.chunks_exact_mut(stride).enumerate() {
-                for (block, bytes) in bytes.chunks_exact_mut(block_bytes).enumerate() {
-                    for (i, byte) in bytes.iter_mut().enumerate() {
-                        *byte = ((row * 17 + block * 29 + i * 37 + 11) % 256) as u8;
-                    }
-                    bytes[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
-                }
-            }
+            let raw = weight_rows(block_bytes);
             let weights = upload(&context, &raw);
+            let group = Group { context: &context, weights: &weights, format, raw_len: raw.len() };
             for total in [4, 16, 64] {
-                let inputs: Vec<_> = (0..total)
-                    .map(|column| {
-                        let bytes: Vec<_> = (0..2560)
-                            .flat_map(|i| {
-                                let value = if column % 11 == 0 {
-                                    if i % 2 == 0 { -0.0f32 } else { 0.0 }
-                                } else {
-                                    ((i % 31) as f32 - 15.0) / 8.0 + (column as f32) / 64.0
-                                };
-                                value.to_le_bytes()
-                            })
-                            .collect();
-                        upload(&context, &bytes)
-                    })
-                    .collect();
-                let prepared: Vec<_> =
-                    inputs.iter().map(|input| context.prepare_routed_gate_up_q8(input).unwrap()).collect();
-                let refs: Vec<_> = prepared.iter().collect();
-                let mut grouped = upload(&context, &vec![0xa5; total * 2560]);
-                let allocated = context.allocated_bytes();
-                context.project_routed_gate_up_columns(&weights, &refs, &mut grouped, format).unwrap();
-                assert_eq!(context.allocated_bytes(), allocated);
-                let actual = read(&grouped, total * 2560);
-                let mut scalar = context.allocate(2560).unwrap();
-                let mut copied = context.allocate(2560).unwrap();
-                for column in 0..total {
-                    context.project_routed_gate_up_prepared(&weights, refs[column], &mut scalar, format).unwrap();
-                    let expected = read(&scalar, 2560);
-                    for word in expected.as_chunks::<4>().0 {
-                        assert!(f32::from_le_bytes(*word).is_finite());
-                    }
-                    assert_eq!(
-                        &actual[column * 2560..(column + 1) * 2560],
-                        expected,
-                        "{format:?} T{total} col{column}"
-                    );
-                    context.copy_routed_gate_up_column(&grouped, total, column, &mut copied).unwrap();
-                    assert_eq!(read(&copied, 2560), expected);
-                    words += 640;
-                }
-                let saved = read(&grouped, total * 2560);
-                assert_eq!(
-                    context.project_routed_gate_up_columns(&weights, &[], &mut grouped, format),
-                    Err(Error::InvalidProjectionShape)
-                );
-                assert_eq!(read(&grouped, total * 2560), saved);
-                assert_eq!(
-                    context.copy_routed_gate_up_column(&grouped, total, total, &mut copied),
-                    Err(Error::InvalidProjectionShape)
-                );
-                scalar.release().unwrap();
-                copied.release().unwrap();
-                grouped.release().unwrap();
-                for owner in prepared {
-                    owner.close().unwrap();
-                }
-                for input in inputs {
-                    input.release().unwrap();
-                }
-                assert_eq!(context.allocated_bytes(), raw.len());
+                words += check_total(&group, total);
             }
             assert_eq!(read(&weights, raw.len()), raw);
             weights.release().unwrap();

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn put, impl OriginalMtpFullForward, fn overlap, impl OriginalMtpFullForward, impl OriginalMtpDraftProgram, impl OriginalMtpFullForward ....
+//! Moved out of the parent module by STRA-338: fn put, impl OriginalMtpFullForward, fn overlap, impl
+//! OriginalMtpFullForward, impl OriginalMtpDraftProgram, impl OriginalMtpFullForward ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -204,18 +205,20 @@ impl OriginalMtpDraftProgram<'_> {
     }
 }
 impl<'ctx> OriginalMtpFullForward<'ctx> {
-    /// Drop the verifier window the last round staged (the tail owner keeps it until the next stage). The caller drained the stream.
+    /// Drop the verifier window the last round staged (the tail owner keeps it until the next stage). The caller
+    /// drained the stream.
     pub(crate) fn release_staged_source(&self) -> Result<()> {
         self.inner.source.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?.take();
         Ok(())
     }
 }
 
-/// The copies of `stage_first_residual_direct`, then the fence. `cuMemcpy` between device addresses is ordered only on the legacy default
-/// stream and does not block the host; the draft graph that reads the rows runs on a NON-blocking stream, which the legacy stream does not
-/// order against, so without the fence the graph could read a row before its copy finished (cross-stream race, docs/memory-safety-unsafe.md
-/// section 6.2). The fence is `cuStreamSynchronize(0)`: it waits for these copies only, not for a verifier commit queued on another stream.
-/// A failed copy skips the fence (the caller poisons the context); a failed fence is an error.
+/// The copies of `stage_first_residual_direct`, then the fence. `cuMemcpy` between device addresses is ordered only on
+/// the legacy default stream and does not block the host; the draft graph that reads the rows runs on a NON-blocking
+/// stream, which the legacy stream does not order against, so without the fence the graph could read a row before its
+/// copy finished (cross-stream race, docs/memory-safety-unsafe.md section 6.2). The fence is `cuStreamSynchronize(0)`:
+/// it waits for these copies only, not for a verifier commit queued on another stream. A failed copy skips the fence
+/// (the caller poisons the context); a failed fence is an error.
 pub(super) fn copy_rows_then_fence(
     rows: usize,
     dst: u64,

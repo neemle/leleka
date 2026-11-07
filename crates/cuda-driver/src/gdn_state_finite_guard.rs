@@ -127,6 +127,13 @@ impl<'ctx> GdnStateFiniteGuard<'ctx> {
         if next.bytes != STATE_BYTES || status_buffer.bytes != STATUS_BYTES {
             return Err(Error::InvalidQwenShape);
         }
+        Self::admit_handles(next, status_buffer)
+    }
+    /// The state and status handles are live, span their extents and do not overlap.
+    fn admit_handles(
+        next: &DeviceBuffer<'_>,
+        status_buffer: &DeviceBuffer<'_>,
+    ) -> Result<(ffi::BufferHandle, ffi::BufferHandle)> {
         let source = next.handle.ok_or(Error::ContextPoisoned)?;
         let status = status_buffer.handle.ok_or(Error::ContextPoisoned)?;
         source.validate_projection_extent(STATE_BYTES, 4)?;

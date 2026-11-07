@@ -179,6 +179,77 @@ pub use session_coupling::{OriginalMtpRopeForm, OriginalMtpSessionPlan, Original
 mod role_map_tests {
     use super::*;
 
+    /// (buffer index, byte offset in the arena, size)
+    type Span = (usize, usize, usize);
+
+    /// The scalar (prefix) buffers as arena spans; each must fit its physical role.
+    fn scalar_spans(arena: &physical_layout::Layout, t: usize) -> Vec<Span> {
+        let view = arena.scalar();
+        let sizes = Scratch::new(t).expect("scalar layout").sizes;
+        let mut scalar: Vec<Span> = Vec::new();
+        for (index, size) in sizes.iter().copied().enumerate() {
+            assert!(size <= arena_role_size(arena, view.offsets[index]), "scalar {index}");
+            scalar.push((index, view.offsets[index], size));
+        }
+        scalar
+    }
+    /// The tail buffers that have a physical role, as arena spans.
+    fn tail_spans(arena: &physical_layout::Layout, tail: &TailLayout) -> Vec<Span> {
+        let mut tails: Vec<Span> = Vec::new();
+        for (index, size) in tail.sizes.iter().copied().enumerate() {
+            if let Some((role, offset)) = physical_layout::Layout::full_role(index) {
+                tails.push((index, arena.offsets[role] + offset, size));
+            }
+        }
+        tails
+    }
+    /// The scalar spans are disjoint, and overlap a tail span only where Original shares the record.
+    fn assert_only_records_shared(t: usize, scalar: &[Span], tails: &[Span]) {
+        for (i, a) in scalar.iter().enumerate() {
+            for b in &scalar[..i] {
+                assert!(a.1 + a.2 <= b.1 || b.1 + b.2 <= a.1, "scalar {} and {} overlap", a.0, b.0);
+            }
+            for b in tails {
+                let overlap = a.1 < b.1 + b.2 && b.1 < a.1 + a.2;
+                let intended = matches!((a.0, b.0), (13, 31) | (14, 32));
+                assert!(!overlap || intended, "T={t}: scalar {} overlaps tail {}", a.0, b.0);
+            }
+        }
+    }
+    /// (buffer index, role, offset in the role, size)
+    type RoleSpan = (usize, usize, usize, usize);
+
+    /// Every tail buffer that has a physical role fits it.
+    fn role_spans(arena: &physical_layout::Layout, tail: &TailLayout, t: usize) -> Vec<RoleSpan> {
+        let mut spans: Vec<RoleSpan> = Vec::new();
+        for (index, size) in tail.sizes.iter().copied().enumerate() {
+            let Some((role, offset)) = physical_layout::Layout::full_role(index) else {
+                continue;
+            };
+            assert!(
+                offset + size <= arena.sizes[role],
+                "T={t} tail {index} needs {size} at {offset} of role {role} ({})",
+                arena.sizes[role]
+            );
+            spans.push((index, role, offset, size));
+        }
+        spans
+    }
+    /// No two spans of one role overlap.
+    fn assert_roles_disjoint(t: usize, spans: &[RoleSpan]) {
+        for (i, a) in spans.iter().enumerate() {
+            for b in &spans[..i] {
+                assert!(
+                    a.1 != b.1 || a.2 + a.3 <= b.2 || b.2 + b.3 <= a.2,
+                    "T={t} tail {} and {} overlap in role {}",
+                    a.0,
+                    b.0,
+                    a.1
+                );
+            }
+        }
+    }
+
     /// `handle()` places every legacy TailLayout buffer at a literal MtpDrafter
     /// role of the shared physical arena (`Layout::full_role`). Each mapped span
     /// must fit its role and no two may overlap; a permuted table (hit_dst / parts
@@ -192,29 +263,9 @@ mod role_map_tests {
         for t in 1..=8 {
             let tail = TailLayout::new(248_320, t, true).expect("tail layout");
             let arena = physical_layout::Layout::new(t).expect("physical layout");
-            let view = arena.scalar();
-            let sizes = Scratch::new(t).expect("scalar layout").sizes;
-            let mut scalar: Vec<(usize, usize, usize)> = Vec::new();
-            for (index, size) in sizes.iter().copied().enumerate() {
-                assert!(size <= arena_role_size(&arena, view.offsets[index]), "scalar {index}");
-                scalar.push((index, view.offsets[index], size));
-            }
-            let mut tails: Vec<(usize, usize, usize)> = Vec::new();
-            for (index, size) in tail.sizes.iter().copied().enumerate() {
-                if let Some((role, offset)) = physical_layout::Layout::full_role(index) {
-                    tails.push((index, arena.offsets[role] + offset, size));
-                }
-            }
-            for (i, a) in scalar.iter().enumerate() {
-                for b in &scalar[..i] {
-                    assert!(a.1 + a.2 <= b.1 || b.1 + b.2 <= a.1, "scalar {} and {} overlap", a.0, b.0);
-                }
-                for b in &tails {
-                    let overlap = a.1 < b.1 + b.2 && b.1 < a.1 + a.2;
-                    let intended = matches!((a.0, b.0), (13, 31) | (14, 32));
-                    assert!(!overlap || intended, "T={t}: scalar {} overlaps tail {}", a.0, b.0);
-                }
-            }
+            let scalar = scalar_spans(&arena, t);
+            let tails = tail_spans(&arena, &tail);
+            assert_only_records_shared(t, &scalar, &tails);
         }
     }
 
@@ -229,29 +280,8 @@ mod role_map_tests {
             for coupled in [false, true] {
                 let tail = TailLayout::new(248_320, t, coupled).expect("tail layout");
                 let arena = physical_layout::Layout::new(t).expect("physical layout");
-                let mut spans: Vec<(usize, usize, usize, usize)> = Vec::new();
-                for (index, size) in tail.sizes.iter().copied().enumerate() {
-                    let Some((role, offset)) = physical_layout::Layout::full_role(index) else {
-                        continue;
-                    };
-                    assert!(
-                        offset + size <= arena.sizes[role],
-                        "T={t} tail {index} needs {size} at {offset} of role {role} ({})",
-                        arena.sizes[role]
-                    );
-                    spans.push((index, role, offset, size));
-                }
-                for (i, a) in spans.iter().enumerate() {
-                    for b in &spans[..i] {
-                        assert!(
-                            a.1 != b.1 || a.2 + a.3 <= b.2 || b.2 + b.3 <= a.2,
-                            "T={t} tail {} and {} overlap in role {}",
-                            a.0,
-                            b.0,
-                            a.1
-                        );
-                    }
-                }
+                let spans = role_spans(&arena, &tail, t);
+                assert_roles_disjoint(t, &spans);
             }
         }
     }

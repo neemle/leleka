@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn digest, fn read, fn fixture, fn upload, fn download, fn half_bits ....
+//! Moved out of the parent module by STRA-338: fn digest, fn read, fn fixture, fn upload, fn download, fn half_bits
+//! ....
 
 #[allow(unused_imports)]
 use super::*;

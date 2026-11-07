@@ -69,7 +69,8 @@ pub(super) struct HostStage {
     sizes: Vec<usize>,
     issued: usize,
     poisoned: bool,
-    /// `LELEKA_STAGE_VERIFY` (bring-up): the layer's jobs, kept to compare each buffer with its source before the buffer is released
+    /// `LELEKA_STAGE_VERIFY` (bring-up): the layer's jobs, kept to compare each buffer with its source before the
+    /// buffer is released
     job_list: Option<Arc<[Job]>>,
     verified: usize,
 }

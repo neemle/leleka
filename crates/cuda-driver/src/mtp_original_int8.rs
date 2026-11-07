@@ -74,8 +74,9 @@ pub use prefill::{
 struct Page {
     runs: [Box<[u8]>; 4],
 }
-/// The immutable page list of a snapshot, in chunks of `PAGES_PER_CHUNK` so that the next snapshot of a speculation round shares every
-/// chunk the round did not touch: the page list is O(context / 4) long (65,536 pages at 256k) and the round changes its last few entries only.
+/// The immutable page list of a snapshot, in chunks of `PAGES_PER_CHUNK` so that the next snapshot of a speculation
+/// round shares every chunk the round did not touch: the page list is O(context / 4) long (65,536 pages at 256k) and
+/// the round changes its last few entries only.
 #[derive(Clone)]
 struct Pages {
     chunks: Rc<Vec<Rc<Vec<Rc<Page>>>>>,
@@ -86,8 +87,8 @@ struct Snapshot {
     origin: Rc<Origin>,
     pages: Pages,
     end: usize,
-    /// The pages up to `end` were checked to have the exact run sizes (`validate_snapshot`). The snapshot is immutable, so the
-    /// answer cannot change; the scan is O(context / 4) and ran several times per speculation round.
+    /// The pages up to `end` were checked to have the exact run sizes (`validate_snapshot`). The snapshot is immutable,
+    /// so the answer cannot change; the scan is O(context / 4) and ran several times per speculation round.
     checked: Cell<bool>,
 }
 /// Immutable actual encoded bytes; runtime binds these to its genuine MTP epoch.

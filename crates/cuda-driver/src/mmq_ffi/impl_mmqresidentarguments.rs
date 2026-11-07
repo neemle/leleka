@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MmqResidentArguments, impl Iq3NativeIntegerArguments, impl MmqQuantArguments, impl MmqArguments, impl MmqFixupArguments, impl MmqOriginalSwigluArguments.
+//! Moved out of the parent module by STRA-338: impl MmqResidentArguments, impl Iq3NativeIntegerArguments, impl
+//! MmqQuantArguments, impl MmqArguments, impl MmqFixupArguments, impl MmqOriginalSwigluArguments.
 
 #[allow(unused_imports)]
 use super::*;

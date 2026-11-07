@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpRetainedPrefix, impl OriginalMtpRetainedFullWeights, impl TailLayout.
+//! Moved out of the parent module by STRA-338: impl OriginalMtpRetainedPrefix, impl OriginalMtpRetainedFullWeights,
+//! impl TailLayout.
 
 #[allow(unused_imports)]
 use super::*;

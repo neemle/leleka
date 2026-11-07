@@ -145,13 +145,9 @@ fn status_word_is_fail_closed() {
     }
 }
 
-#[test]
-fn sealed_ptx_matches_its_pin_and_every_admission_deviation_fails() {
-    use crate::sealed_ptx::test_support::{
-        assert_nvcc_13_2_86, assert_real_sm120_ptx, one_byte_corrupted, one_byte_longer, one_byte_shorter,
-        with_embedded_nul, without_terminator,
-    };
-    let ptx = KAR_DECODE_LEVELS_PTX;
+/// The sealed PTX is real sm_120 nvcc 13.2.86 output and matches its pin; the pin admits it.
+fn assert_ptx_matches_its_pin(ptx: &'static [u8]) {
+    use crate::sealed_ptx::test_support::{assert_nvcc_13_2_86, assert_real_sm120_ptx};
     // Sealed with nvcc 13.2.86 on 2026-10-15; structure and pin only (no numerical claim, GPU load is
     // verified separately by the host smokes).
     assert_real_sm120_ptx(
@@ -168,7 +164,13 @@ fn sealed_ptx_matches_its_pin_and_every_admission_deviation_fails() {
         qwen_ffi::sha256(include_str!("../kar_decode_levels.cu").as_bytes())
     );
     assert_eq!(admit_ptx(ptx, &KAR_DECODE_LEVELS_PIN), Ok(()));
-    // The guard still refuses every deviation, on synthetic copies of the real PTX.
+}
+
+/// The guard still refuses every deviation, on synthetic copies of the real PTX.
+fn assert_deviations_refused(ptx: &'static [u8]) {
+    use crate::sealed_ptx::test_support::{
+        one_byte_corrupted, one_byte_longer, one_byte_shorter, with_embedded_nul, without_terminator,
+    };
     let pin = &KAR_DECODE_LEVELS_PIN;
     for copy in [
         one_byte_corrupted(ptx),
@@ -182,8 +184,11 @@ fn sealed_ptx_matches_its_pin_and_every_admission_deviation_fails() {
     let mut wrong_digest = *pin;
     wrong_digest.ptx_sha256[0] ^= 1;
     assert_eq!(admit_ptx(ptx, &wrong_digest), Err(KarDecodeError::Unpinned));
-    // A computed digest alone is not qualification: a zero source pin or a
-    // zero PTX pin still refuses, and a wrong digest refuses.
+}
+
+/// A computed digest alone is not qualification: a zero source pin or a
+/// zero PTX pin still refuses, and a wrong digest refuses.
+fn assert_incomplete_pins_refused(ptx: &'static [u8]) {
     let digest = qwen_ffi::sha256(&ptx[..ptx.len() - 1]);
     for pin in [
         PtxPin { source_sha256: [0; 32], ptx_sha256: digest },
@@ -195,7 +200,10 @@ fn sealed_ptx_matches_its_pin_and_every_admission_deviation_fails() {
     // Only a complete matching pin (a test-local one) admits these bytes.
     let matching = PtxPin { source_sha256: [1; 32], ptx_sha256: digest };
     assert_eq!(admit_ptx(ptx, &matching), Ok(()));
-    // Malformed bytes (embedded NUL, no terminator, non-ASCII) never admit.
+}
+
+/// Malformed bytes (embedded NUL, no terminator, non-ASCII) never admit.
+fn assert_malformed_bytes_refused() {
     static EMBEDDED_NUL: [u8; 4] = [b'a', 0, b'b', 0];
     static NO_TERMINATOR: [u8; 3] = *b"abc";
     static NON_ASCII: [u8; 3] = [b'a', 0xc3, 0];
@@ -203,6 +211,15 @@ fn sealed_ptx_matches_its_pin_and_every_admission_deviation_fails() {
         let pin = PtxPin { source_sha256: [1; 32], ptx_sha256: qwen_ffi::sha256(&bytes[..bytes.len() - 1]) };
         assert!(admit_ptx(bytes, &pin).is_err());
     }
+}
+
+#[test]
+fn sealed_ptx_matches_its_pin_and_every_admission_deviation_fails() {
+    let ptx = KAR_DECODE_LEVELS_PTX;
+    assert_ptx_matches_its_pin(ptx);
+    assert_deviations_refused(ptx);
+    assert_incomplete_pins_refused(ptx);
+    assert_malformed_bytes_refused();
 }
 
 #[test]

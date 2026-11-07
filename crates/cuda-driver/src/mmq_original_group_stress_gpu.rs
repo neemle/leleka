@@ -1,14 +1,16 @@
 //! Model-free stress of the grouped Original MMQ (gate/up -> SwiGLU -> down) with random routing counts (STRA-235).
 //!
-//! The failing layers of the 3080 laptop run `mul_mat_q` / `mul_mat_q_stream_k_fixup` (IQ3_S gate/up, IQ4_NL down) with the
-//! stream-K grid of `sms` = 48 blocks. This test drives the same kernels through the synchronous group path with random
-//! weights, and runs every random layer twice: with the normal grid and with one block per tile (`LELEKA_MMQ_NO_STREAMK_FILE`
-//! present). A device fault (CUDA error 700) fails the test at once; a numerical difference between the two grids beyond the
-//! summation-order tolerance fails it too. `STRESS_SMS` forces the SM count the stream-K decomposition is planned for
-//! (48 = the 3080 laptop, 170 = the 5090), so the laptop's decomposition can be exercised on any card.
+//! The failing layers of the 3080 laptop run `mul_mat_q` / `mul_mat_q_stream_k_fixup` (IQ3_S gate/up, IQ4_NL down) with
+//! the stream-K grid of `sms` = 48 blocks. This test drives the same kernels through the synchronous group path with
+//! random weights, and runs every random layer twice: with the normal grid and with one block per tile
+//! (`LELEKA_MMQ_NO_STREAMK_FILE` present). A device fault (CUDA error 700) fails the test at once; a numerical
+//! difference between the two grids beyond the summation-order tolerance fails it too. `STRESS_SMS` forces the SM count
+//! the stream-K decomposition is planned for (48 = the 3080 laptop, 170 = the 5090), so the laptop's decomposition can
+//! be exercised on any card.
 //!
-//! Run: `STRESS_SMS=48 STRESS_TRIALS=200 cargo test --release -p leleka-cuda-driver --features cuda-driver --lib -- --ignored
-//! --nocapture original_group_stream_k_stress`. Under `compute-sanitizer` the first out-of-bounds access names the kernel.
+//! Run: `STRESS_SMS=48 STRESS_TRIALS=200 cargo test --release -p leleka-cuda-driver --features cuda-driver --lib --
+//! --ignored --nocapture original_group_stream_k_stress`. Under `compute-sanitizer` the first out-of-bounds access
+//! names the kernel.
 use super::*;
 
 struct Rng(u64);
@@ -70,8 +72,8 @@ fn choose_experts(rng: &mut Rng, cumulative: &[f64], experts: usize) -> [usize; 
     chosen
 }
 
-/// (counts of the used experts in ascending id order, the source rows sorted per expert) for `tokens` rows with 10 distinct
-/// experts each, drawn from `experts` with a power-law skew `alpha` (0 = uniform).
+/// (counts of the used experts in ascending id order, the source rows sorted per expert) for `tokens` rows with 10
+/// distinct experts each, drawn from `experts` with a power-law skew `alpha` (0 = uniform).
 fn route(rng: &mut Rng, tokens: u32, experts: usize, alpha: f64) -> (Vec<u32>, Vec<u32>) {
     let cumulative = cumulative_weights(experts, alpha);
     let mut rows: Vec<Vec<u32>> = vec![Vec::new(); experts];

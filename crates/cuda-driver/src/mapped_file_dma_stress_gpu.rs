@@ -1,15 +1,19 @@
-//! Model-free stress of the host side of the expert copies on Windows (STRA-235 hypothesis): DMA out of a read-only FILE MAPPING whose
-//! pages are page-locked in place by `cuMemHostRegister(READ_ONLY)` (what `MappedExpertBank::pin_resident` does with the hottest
-//! experts of the mapped bank) and out of the same mapping left pageable, while the process working set is emptied over and over
-//! (what the memory governor's `relieve_working_set` does on the workstation preset) and another thread churns the mapping's pages.
+//! Model-free stress of the host side of the expert copies on Windows (STRA-235 hypothesis): DMA out of a read-only
+//! FILE MAPPING whose pages are page-locked in place by `cuMemHostRegister(READ_ONLY)` (what
+//! `MappedExpertBank::pin_resident` does with the hottest experts of the mapped bank) and out of the same mapping left
+//! pageable, while the process working set is emptied over and over (what the memory governor's `relieve_working_set`
+//! does on the workstation preset) and another thread churns the mapping's pages.
 //!
-//! Every copy is checked byte for byte against the file's content function (the expected bytes never come from the mapping), so a
-//! page that was reclaimed under a registration, a stale physical page, or a trim that races a staged copy shows up as a mismatch
-//! with its file offset. It is a check of the driver's and the OS's behaviour, not of Leleka code; it costs no model.
+//! Every copy is checked byte for byte against the file's content function (the expected bytes never come from the
+//! mapping), so a page that was reclaimed under a registration, a stale physical page, or a trim that races a staged
+//! copy shows up as a mismatch with its file offset. It is a check of the driver's and the OS's behaviour, not of
+//! Leleka code; it costs no model.
 //!
 //! Run (needs ~2.2 GiB of free disk in the temp directory and ~1 GiB of RAM; the file is removed at the end):
-//!   cargo test --release -p leleka-cuda-driver --features cuda-driver,sm86 --lib -- --ignored --nocapture mapped_file_dma
-//! Knobs: `MFD_SECONDS` (default 60), `MFD_REGISTER_MIB` (default 1024), `MFD_TRIM=off` (no working-set trimming), `MFD_CHURN=off`.
+//!   cargo test --release -p leleka-cuda-driver --features cuda-driver,sm86 --lib -- --ignored --nocapture
+//!   mapped_file_dma
+//! Knobs: `MFD_SECONDS` (default 60), `MFD_REGISTER_MIB` (default 1024), `MFD_TRIM=off` (no working-set trimming),
+//! `MFD_CHURN=off`.
 #![allow(unsafe_code)]
 use crate::{Context, DeviceBuffer, Driver, OriginalGpuStream, OriginalStreamKind, api::MappedApi};
 use std::io::Write;

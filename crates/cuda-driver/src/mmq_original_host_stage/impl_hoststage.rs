@@ -174,8 +174,8 @@ impl HostStage {
         // DMA the caller queues from it completed (`released`); the allocation outlives this borrow.
         Ok(unsafe { std::slice::from_raw_parts(base as *const u8, length) })
     }
-    /// `LELEKA_STAGE_VERIFY`: jobs below `done` finished their DMA; their buffers must still hold exactly the source bytes
-    /// (nothing may write a buffer between its fill and the release), else a helper or a reuse raced the DMA.
+    /// `LELEKA_STAGE_VERIFY`: jobs below `done` finished their DMA; their buffers must still hold exactly the source
+    /// bytes (nothing may write a buffer between its fill and the release), else a helper or a reuse raced the DMA.
     pub(super) fn verify_released(&mut self, done: usize) {
         let Some(list) = self.job_list.as_ref() else { return };
         let ring = self.ring();

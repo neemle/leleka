@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl MtpInputWorkspace, impl Drop_for_MtpInputWorkspace, fn staging, impl Command.
+//! Moved out of the parent module by STRA-338: impl MtpInputWorkspace, impl Drop_for_MtpInputWorkspace, fn staging,
+//! impl Command.
 
 #[allow(unused_imports)]
 use super::*;

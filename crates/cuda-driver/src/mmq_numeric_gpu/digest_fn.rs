@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn digest, fn hex, fn read_regular, impl Receipt, fn field, fn integer ....
+//! Moved out of the parent module by STRA-338: fn digest, fn hex, fn read_regular, impl Receipt, fn field, fn integer
+//! ....
 
 #[allow(unused_imports)]
 use super::*;

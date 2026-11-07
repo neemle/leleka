@@ -25,9 +25,9 @@ impl<'ctx> MappedExpertBank<'ctx> {
         let end = start + bytes.len();
         self.resident.borrow().iter().any(|&(a, n)| start >= a && end <= a + n)
     }
-    /// Which experts have all three pieces (gate, up, down) inside `pin_resident` ranges, indexed `layer * 512 + expert`: their copies
-    /// are DMA out of page-locked memory and never make the calling thread stage pageable pages. Empty for a registered
-    /// (non-pageable) bank, where every expert qualifies.
+    /// Which experts have all three pieces (gate, up, down) inside `pin_resident` ranges, indexed `layer * 512 +
+    /// expert`: their copies are DMA out of page-locked memory and never make the calling thread stage pageable pages.
+    /// Empty for a registered (non-pageable) bank, where every expert qualifies.
     pub fn locked_experts(&self) -> Vec<bool> {
         if !self.pageable {
             return Vec::new();
@@ -72,7 +72,8 @@ impl<'ctx> MappedExpertBank<'ctx> {
         }
         Ok(n)
     }
-    /// The span is unregistered in a non-pageable bank, foreign to the bank, empty, out of range or not 16-byte aligned.
+    /// The span is unregistered in a non-pageable bank, foreign to the bank, empty, out of range or not 16-byte
+    /// aligned.
     fn rejects(&self, bank: &RegisteredBank, span: &ResidentExpertBankSpan) -> bool {
         (!bank.registered && !self.pageable)
             || !span.belongs_to(&bank.member)

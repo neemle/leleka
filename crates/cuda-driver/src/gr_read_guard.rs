@@ -103,6 +103,54 @@ mod tests {
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 mod installed_tests {
     use super::*;
+    /// The finite-mask launch over all five stage buffers.
+    fn finite_mask(context: &Context<'_>, buffers: &[DeviceBuffer<'_>]) -> u32 {
+        let refs: Vec<_> = buffers.iter().collect();
+        context.gr_read_finite_mask(refs.try_into().ok().expect("exactly five actual stage buffers")).unwrap()
+    }
+    /// Alternating signed zeros, a NaN in the last word when bit `stage` of `expected` is set.
+    fn stage_values(stage: usize, expected: u32) -> Vec<u8> {
+        let mut values = vec![0u8; BYTES[stage]];
+        for (index, word) in values.chunks_exact_mut(4).enumerate() {
+            word.copy_from_slice(&(if index % 2 == 0 { 0.0f32 } else { -0.0f32 }).to_le_bytes());
+        }
+        if expected & (1 << stage) != 0 {
+            let offset = values.len() - 4;
+            values[offset..].copy_from_slice(&f32::NAN.to_le_bytes());
+        }
+        values
+    }
+    /// Every one of the 32 NaN patterns reads back as exactly that mask; the number of cases.
+    fn check_nan_masks(context: &Context<'_>, buffers: &mut [DeviceBuffer<'_>]) -> usize {
+        let mut cases = 0;
+        for expected in 0u32..32 {
+            for (stage, buffer) in buffers.iter_mut().enumerate() {
+                buffer.copy_from(&stage_values(stage, expected)).unwrap();
+            }
+            let actual = finite_mask(context, buffers);
+            assert_eq!(actual, expected);
+            if actual != 0 {
+                assert_eq!(actual.trailing_zeros(), expected.trailing_zeros());
+            }
+            cases += 1;
+        }
+        cases
+    }
+    /// An infinity in the last word of every stage sets all five bits; the number of cases.
+    fn check_infinities(context: &Context<'_>, buffers: &mut [DeviceBuffer<'_>]) -> usize {
+        let mut cases = 0;
+        for invalid in [f32::INFINITY, f32::NEG_INFINITY] {
+            for (stage, buffer) in buffers.iter_mut().enumerate() {
+                let mut bytes = vec![0; BYTES[stage]];
+                let offset = bytes.len() - 4;
+                bytes[offset..].copy_from_slice(&invalid.to_le_bytes());
+                buffer.copy_from(&bytes).unwrap();
+            }
+            assert_eq!(finite_mask(context, buffers), 31);
+            cases += 1;
+        }
+        cases
+    }
     #[test]
     #[ignore = "root-only new installed-driver finite witness gate"]
     fn installed_gr_read_guard_matches_all_stage_bits_and_first_nonfinite() {
@@ -111,49 +159,16 @@ mod installed_tests {
         let device = driver.device(0).unwrap();
         let context = device.create_context(2 * 1024 * 1024).unwrap();
         let mut buffers: Vec<_> = BYTES.into_iter().map(|b| context.allocate(b).unwrap()).collect();
-        let mut cases = 0;
-        for expected in 0u32..32 {
-            for (stage, buffer) in buffers.iter_mut().enumerate() {
-                let mut values = vec![0u8; BYTES[stage]];
-                for (index, word) in values.chunks_exact_mut(4).enumerate() {
-                    word.copy_from_slice(&(if index % 2 == 0 { 0.0f32 } else { -0.0f32 }).to_le_bytes());
-                }
-                if expected & (1 << stage) != 0 {
-                    let offset = values.len() - 4;
-                    values[offset..].copy_from_slice(&f32::NAN.to_le_bytes());
-                }
-                buffer.copy_from(&values).unwrap();
-            }
-            let refs: Vec<_> = buffers.iter().collect();
-            let actual =
-                context.gr_read_finite_mask(refs.try_into().ok().expect("exactly five actual stage buffers")).unwrap();
-            assert_eq!(actual, expected);
-            if actual != 0 {
-                assert_eq!(actual.trailing_zeros(), expected.trailing_zeros());
-            }
-            cases += 1;
-        }
-        for invalid in [f32::INFINITY, f32::NEG_INFINITY] {
-            for (stage, buffer) in buffers.iter_mut().enumerate() {
-                let mut bytes = vec![0; BYTES[stage]];
-                let offset = bytes.len() - 4;
-                bytes[offset..].copy_from_slice(&invalid.to_le_bytes());
-                buffer.copy_from(&bytes).unwrap();
-            }
-            let refs: Vec<_> = buffers.iter().collect();
-            assert_eq!(
-                context.gr_read_finite_mask(refs.try_into().ok().expect("exactly five actual stage buffers")).unwrap(),
-                31
-            );
-            cases += 1;
-        }
+        let mut cases = check_nan_masks(&context, &mut buffers);
+        cases += check_infinities(&context, &mut buffers);
         for buffer in buffers {
             buffer.release().unwrap();
         }
         assert_eq!(context.allocated_bytes(), 0);
         context.close().unwrap();
         eprintln!(
-            "GR finite witness PASS new_cases={cases} all5_stage_bits=true first_nonfinite=true signed_zero=true allocated0=true"
+            "GR finite witness PASS new_cases={cases} all5_stage_bits=true first_nonfinite=true \
+             signed_zero=true allocated0=true"
         );
     }
 }

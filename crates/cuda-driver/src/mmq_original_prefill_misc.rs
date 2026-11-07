@@ -5,8 +5,8 @@
 //! `oracle/fixtures/misc_kernels_golden.json`).
 //!
 //! Strata Q2_0 expert blob layout (prefill/kernels.cu `blob_dequant_kernel`): gate/up codes `[1280][640 B]`, down codes
-//! `[2560][160 B]`, gate/up scales `[1280][40]` f16, down scales `[2560][10]` f16 = 1,382,400 bytes. A GGUF Q2_0 block is
-//! `{f16 d; 16 code bytes}` (18 bytes = 9 u16): the kernel writes `[scale, 8 u16 of codes]` per block.
+//! `[2560][160 B]`, gate/up scales `[1280][40]` f16, down scales `[2560][10]` f16 = 1,382,400 bytes. A GGUF Q2_0 block
+//! is `{f16 d; 16 code bytes}` (18 bytes = 9 u16): the kernel writes `[scale, 8 u16 of codes]` per block.
 
 pub const THREADS: u32 = 256;
 pub const GU_ROWS: usize = 1280;
@@ -168,10 +168,8 @@ mod tests {
         assert_eq!(g(1, 2, 3, 4, 5, 6, 7), GatherNative::Copy1 { na: 3, nc: 5, blocks: 1 });
     }
 
-    #[test]
-    fn golden_kernels_executed_on_the_host_shim_match_the_literal_model() {
-        let g = golden();
-        // strata_q2
+    /// The Strata Q2 conversion of the golden blob: hashes, then block 0 of gate/up and the last block of down.
+    fn assert_strata_q2_golden(g: &Value) {
         let q = &g["strata_q2"];
         let blob = lcg_bytes(hex(&q["seed"]), STRATA_Q2_BLOB_BYTES);
         assert_eq!(fnv1a64(&blob, FNV_SEED), hex(&q["blob_hash"]), "the test input is the driver's input");
@@ -187,7 +185,9 @@ mod tests {
             &words_to_bytes(&dn[last * 9 + 1..last * 9 + 9])[..],
             &blob[O_D_CODES + 2559 * 160 + 9 * 16..O_D_CODES + 2559 * 160 + 10 * 16]
         );
-        // gather (both widths) and iota
+    }
+    /// The gather model on both copy widths.
+    fn assert_gather_golden(g: &Value) {
         for (key, width) in [("copy16", 16usize), ("copy1", 1usize)] {
             let c = &g[key];
             let (na_bytes, nc_bytes) = (u64_of(&c["half_bytes"]) as usize, u64_of(&c["down_bytes"]) as usize);
@@ -199,11 +199,21 @@ mod tests {
             assert_eq!(fnv1a64(&ab, FNV_SEED), hex(&c["ab_hash"]), "{key}");
             assert_eq!(fnv1a64(&cc, FNV_SEED), hex(&c["c_hash"]), "{key}");
         }
+    }
+    fn assert_iota_golden(g: &Value) {
         let n = u64_of(&g["iota"]["n"]) as usize;
         let iota = iota_model(n);
         let bytes: Vec<u8> = iota.iter().flat_map(|x| x.to_le_bytes()).collect();
         assert_eq!(fnv1a64(&bytes, FNV_SEED), hex(&g["iota"]["hash"]));
         assert_eq!(g["iota"]["tail_untouched"], Value::Bool(true));
+    }
+    #[test]
+    fn golden_kernels_executed_on_the_host_shim_match_the_literal_model() {
+        let g = golden();
+        assert_strata_q2_golden(&g);
+        // gather (both widths) and iota
+        assert_gather_golden(&g);
+        assert_iota_golden(&g);
     }
     fn u64_of(v: &Value) -> u64 {
         v.as_u64().unwrap()

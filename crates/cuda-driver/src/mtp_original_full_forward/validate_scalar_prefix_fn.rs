@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn validate_scalar_prefix, fn push, fn daily_mtp, fn chain_mtp_assets, fn fixed_entry, fn mmvf_block.
+//! Moved out of the parent module by STRA-338: fn validate_scalar_prefix, fn push, fn daily_mtp, fn chain_mtp_assets,
+//! fn fixed_entry, fn mmvf_block.
 
 #[allow(unused_imports)]
 use super::*;
@@ -35,9 +36,10 @@ pub(super) fn push(
     v.push(FullCommand { asset, index, grid, block, shared, args: FA::new(args)? });
     Ok(())
 }
-/// `LELEKA_SM120_ATTN_DAILY_MTP=1` (opt-in, default off, untested on the real model): the MTP draft step's attention chunk and merge are upstream's
-/// `attn_chunk_kernel_pre75` / `attn_merge_v2_kernel` (sm120_attn_daily.cu, byte-identical to the Original's by the probe) instead of the Original's chunk
-/// kernel and `chain_qsa_decode_merge_n`. sm_120 only.
+/// `LELEKA_SM120_ATTN_DAILY_MTP=1` (opt-in, default off, untested on the real model): the MTP draft step's attention
+/// chunk and merge are upstream's `attn_chunk_kernel_pre75` / `attn_merge_v2_kernel` (sm120_attn_daily.cu,
+/// byte-identical to the Original's by the probe) instead of the Original's chunk kernel and
+/// `chain_qsa_decode_merge_n`. sm_120 only.
 pub(super) fn daily_mtp() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LELEKA_SM120_ATTN_DAILY_MTP").is_ok_and(|v| v == "1"))

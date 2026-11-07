@@ -38,11 +38,12 @@ struct Events<'ctx> {
     copied: Option<OriginalGpuEvent<'ctx>>,
     used: Option<OriginalGpuEvent<'ctx>>,
 }
-/// EXPERIMENTAL diagnostic (STRA-235): drain the copy stream after every expert DMA (`Copies`) and / or the compute stream after
-/// every queued MMQ command (`Commands`) of the prompt copy ring: less overlap between copies, kernels and the host's lookahead.
-/// `LELEKA_RING_SERIALIZE=1` switches both on; so does the existence of the file named by `LELEKA_RING_SERIALIZE_FILE`; the files
-/// named by `LELEKA_RING_SERIALIZE_COPY_FILE` / `LELEKA_RING_SERIALIZE_CMD_FILE` switch one side each. The files are looked at
-/// most every 250 ms, so an A/B can switch arms inside one engine. Same work, same order; slower. Off by default.
+/// EXPERIMENTAL diagnostic (STRA-235): drain the copy stream after every expert DMA (`Copies`) and / or the compute
+/// stream after every queued MMQ command (`Commands`) of the prompt copy ring: less overlap between copies, kernels and
+/// the host's lookahead. `LELEKA_RING_SERIALIZE=1` switches both on; so does the existence of the file named by
+/// `LELEKA_RING_SERIALIZE_FILE`; the files named by `LELEKA_RING_SERIALIZE_COPY_FILE` /
+/// `LELEKA_RING_SERIALIZE_CMD_FILE` switch one side each. The files are looked at most every 250 ms, so an A/B can
+/// switch arms inside one engine. Same work, same order; slower. Off by default.
 #[derive(Clone, Copy)]
 enum Drain {
     Copies,
@@ -83,7 +84,8 @@ struct Source<'read> {
     job: Option<usize>,
     /// the chunk stream entry of an expert the issuer copies (`begin_prompt_stream`)
     entry: Option<usize>,
-    /// slot offsets of gate, up and down after a page-aligned copy (claude/ledger); `None`: the literal blob layout 0, gu, 2*gu
+    /// slot offsets of gate, up and down after a page-aligned copy (claude/ledger); `None`: the literal blob layout 0,
+    /// gu, 2*gu
     dest: Option<[usize; 3]>,
 }
 /// Private owner: no external pointer/ready event can manufacture a stage.
