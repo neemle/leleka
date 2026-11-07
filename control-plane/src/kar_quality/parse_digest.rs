@@ -10,13 +10,24 @@ pub(super) fn parse_digest(value: &str) -> Result<[u8; 32], String> {
         .map_err(|_| "SHA-256 digest is not 32 bytes".into())
 }
 
+/// The verified source of an analysis: its directory, its fingerprint and the planned parts of every tensor.
+#[derive(Clone, Copy)]
+pub(super) struct SourceShards<'a> {
+    pub(super) dir: &'a Path,
+    pub(super) identity: &'a derived_mixed::ShardedIdentity,
+    pub(super) parts: &'a [Vec<stream_parts::PartIdentity>],
+}
+
 fn sample_all(
-    source_dir: &Path,
-    identity: &derived_mixed::ShardedIdentity,
-    parts: &[Vec<stream_parts::PartIdentity>],
+    source: SourceShards<'_>,
     decoder: &mut VerifiedRangeDecoder,
     levels: u8,
 ) -> Result<Vec<RecordError>, String> {
+    let SourceShards {
+        dir: source_dir,
+        identity,
+        parts,
+    } = source;
     let mut records = Vec::with_capacity(parts.iter().map(Vec::len).sum());
     let mut number = 0usize;
     for shard in &identity.shards {
@@ -38,19 +49,17 @@ fn sample_all(
 }
 
 pub(super) fn sample_records(
-    source_dir: &Path,
-    identity: &derived_mixed::ShardedIdentity,
-    parts: &[Vec<stream_parts::PartIdentity>],
+    source: SourceShards<'_>,
     mut decoder: VerifiedRangeDecoder,
     levels: u8,
     archive_sha256: String,
     verification: &'static str,
 ) -> Result<Report, String> {
-    let records = sample_all(source_dir, identity, parts, &mut decoder, levels)?;
+    let records = sample_all(source, &mut decoder, levels)?;
     Ok(Report {
         schema: "strata-next/kar-sampled-distortion-v1",
         archive_sha256,
-        derived_f32_sha256: hex::encode(identity.derived_sha256),
+        derived_f32_sha256: hex::encode(source.identity.derived_sha256),
         levels,
         method: "nonoverlapping-first-middle-last-aligned-4096-v2",
         verification,

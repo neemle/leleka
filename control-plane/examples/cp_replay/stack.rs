@@ -101,8 +101,10 @@ fn spawn_worker(
         config,
         status,
         stop_rx,
-        requests_rx,
-        control_rx,
+        WorkerInbox {
+            requests: requests_rx,
+            control: control_rx,
+        },
     ));
     (stop, requests, control, worker)
 }

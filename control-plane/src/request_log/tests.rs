@@ -38,20 +38,25 @@ fn line(record: &Record) -> String {
 }
 
 fn ctx() -> ReqCtx {
-    ReqCtx::new(
-        "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d".into(),
-        0,
-        Some("s-0123456789".into()),
-        Some("qwen-iq3".into()),
-        None,
-        crate::adapters::SystemClock::shared(),
-    )
+    let identity = ReqIdentity {
+        id: "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d".into(),
+        endpoint: 0,
+        sid: Some("s-0123456789".into()),
+        model: Some("qwen-iq3".into()),
+    };
+    ReqCtx::new(identity, None, crate::adapters::SystemClock::shared())
 }
 
 #[test]
 fn the_record_stamps_come_from_the_injected_clock() {
     let clock = crate::ports::fakes::ManualClock::new(1_700_000_000);
-    let c = ReqCtx::new("rid".into(), 0, None, None, None, clock.clone());
+    let identity = ReqIdentity {
+        id: "rid".into(),
+        endpoint: 0,
+        sid: None,
+        model: None,
+    };
+    let c = ReqCtx::new(identity, None, clock.clone());
     clock.advance(std::time::Duration::from_millis(40));
     c.engine_start();
     clock.advance(std::time::Duration::from_millis(60));

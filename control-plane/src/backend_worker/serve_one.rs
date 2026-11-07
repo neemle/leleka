@@ -5,14 +5,12 @@ use super::*;
 
 /// One generation, from the contract request to the terminal event the HTTP layer sees, plus its record.
 pub(super) async fn serve_one(
-    engine: &Engine,
-    config: &BackendWorkerConfig,
-    status: &RwLock<WorkerStatus>,
+    ctx: Context<'_>,
     shutdown: &mut watch::Receiver<bool>,
     command: &mut GenerationCommand,
     loaded: &api::LoadedModel,
 ) -> Served {
-    let served = serve_one_inner(engine, config, status, shutdown, command, loaded).await;
+    let served = serve_one_inner(ctx, shutdown, command, loaded).await;
     let obs = &command.request.obs;
     match &served {
         Served::Lost(reason) => {
@@ -118,30 +116,24 @@ async fn start_engine(
 }
 
 pub(super) async fn serve_one_inner(
-    engine: &Engine,
-    config: &BackendWorkerConfig,
-    status: &RwLock<WorkerStatus>,
+    ctx: Context<'_>,
     shutdown: &mut watch::Receiver<bool>,
     command: &mut GenerationCommand,
     loaded: &api::LoadedModel,
 ) -> Served {
-    let request = match prepare(config, &command.request).await {
+    let request = match prepare(ctx.config, &command.request).await {
         Ok(request) => request,
         Err(message) => {
             fail_command(command, message).await;
             return Served::Done;
         }
     };
-    let (stream, started) = match start_engine(engine, status, command, loaded, request).await {
-        Ok(started) => started,
-        Err(served) => return served,
-    };
+    let (stream, started) =
+        match start_engine(ctx.engine, ctx.status, command, loaded, request).await {
+            Ok(started) => started,
+            Err(served) => return served,
+        };
     let events = pump_events(stream);
-    let ctx = Context {
-        engine,
-        config,
-        status,
-    };
     Run::new(ctx, shutdown, command, events, started)
         .run()
         .await

@@ -159,16 +159,14 @@ impl SessionSupervisor {
     }
 
     async fn run_one_session(&mut self) -> AfterSession {
-        let exit = run_session(
-            &self.config,
-            &self.status,
-            &mut self.shutdown,
-            &mut self.requests,
-            &mut self.control,
-            &mut self.inbox,
-            &mut self.waiting,
-        )
-        .await;
+        let inputs = SessionInputs {
+            shutdown: &mut self.shutdown,
+            requests: &mut self.requests,
+            control: &mut self.control,
+            inbox: &mut self.inbox,
+            waiting: &mut self.waiting,
+        };
+        let exit = run_session(&self.config, &self.status, inputs).await;
         match exit {
             SessionExit::Stopped => AfterSession::Finish,
             SessionExit::StartupFailed => {

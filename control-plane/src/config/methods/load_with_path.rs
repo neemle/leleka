@@ -1,6 +1,7 @@
 //! `Config::load_with_path`: the file, the environment, and the cross-checks between the sections.
 
 use super::load_checks as check;
+use super::load_parts::Sections;
 #[allow(unused_imports)]
 use super::*;
 
@@ -15,14 +16,13 @@ impl Config {
         let surface = check::resolve_surface(&file, config_path.as_deref())?;
         check::check_vision(&file, engine.worker.as_ref())?;
         let tool_call_recovery = check::tool_call_recovery(file.tool_call_recovery)?;
-        Ok(Self::assemble(
-            file,
+        let sections = Sections {
             limits,
             engine,
             side,
             identity,
             surface,
-            tool_call_recovery,
-        ))
+        };
+        Ok(Self::assemble(file, sections, tool_call_recovery))
     }
 }

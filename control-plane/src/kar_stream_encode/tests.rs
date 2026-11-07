@@ -109,12 +109,15 @@ fn square_wave_bytes(weights: &[f32]) -> Vec<u8> {
 
 /// Encodes `source` through the streamed encoder as `kind` with `elements` weights.
 fn encode_bytes(source: &[u8], kind: u32, elements: u64, output: &Path) -> SectionResult {
+    let span = TensorSpan {
+        absolute_offset: 0,
+        source_kind: kind,
+        source_bytes: source.len() as u64,
+        elements,
+    };
     encode_section(
         &mut Cursor::new(source),
-        0,
-        kind,
-        source.len() as u64,
-        elements,
+        span,
         &two_level_calibration(),
         output,
     )

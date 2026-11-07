@@ -33,6 +33,13 @@ struct StagedTensors {
     maximum_relative_l2: f64,
 }
 
+/// A tensor's raw source bytes, its element count and the absolute offset they were read from.
+struct RawTensor {
+    bytes: Vec<u8>,
+    elements: u64,
+    absolute: u64,
+}
+
 fn require_source_limits(index: &gguf::TensorIndex) -> Result<(), String> {
     if index.summary.file_size > MAX_SOURCE_BYTES
         || index.tensors.is_empty()
@@ -180,18 +187,21 @@ impl PreviewPlan {
         let data_start = self.index.summary.data_start;
         let absolute = checked_offset(data_start, tensor.offset, "GGUF tensor offset overflow")?;
         let raw = read_raw_tensor(source_file, absolute, tensor.bytes)?;
-        let (weights, tensor_digest, source_offset) =
-            self.source_weights(number, tensor, raw, elements, absolute)?;
+        let raw = RawTensor {
+            bytes: raw,
+            elements,
+            absolute,
+        };
+        let (weights, tensor_digest, source_offset) = self.source_weights(number, tensor, raw)?;
         let section_path = staged.staging.0.join(format!("{number:06}.section"));
-        let (coded, relative_l2) = encode_preview_tensor(
-            &tensor.name,
-            &tensor.dimensions,
-            &weights,
-            tensor_digest,
-            source_offset,
-            &section_path,
-            self.levels,
-        )?;
+        let source_tensor = SourceTensorRef {
+            name: &tensor.name,
+            dimensions: &tensor.dimensions,
+            digest: tensor_digest,
+            offset: source_offset,
+        };
+        let (coded, relative_l2) =
+            encode_preview_tensor(source_tensor, &weights, &section_path, self.levels)?;
         staged.maximum_relative_l2 = staged.maximum_relative_l2.max(relative_l2);
         staged.prepared.push(coded);
         Ok(())
@@ -202,10 +212,13 @@ impl PreviewPlan {
         &self,
         number: usize,
         tensor: &gguf::TensorInfo,
-        raw: Vec<u8>,
-        elements: u64,
-        absolute: u64,
+        raw: RawTensor,
     ) -> Result<(Vec<f32>, [u8; 32], u64), String> {
+        let RawTensor {
+            bytes: raw,
+            elements,
+            absolute,
+        } = raw;
         let Some(identity) = &self.derived_identity else {
             let digest = Sha256::digest(&raw).into();
             return Ok((f32_from_le(&raw), digest, absolute));

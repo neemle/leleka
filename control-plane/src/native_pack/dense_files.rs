@@ -77,7 +77,7 @@ impl Dense<'_> {
         let (index_kind, written, dst) = if target == tensor.kind {
             copy_verbatim(input, shard, tensor, &mut self.file)?
         } else {
-            self.convert(input, shard, shard_name, tensor, target)?
+            self.convert(input, SourceTensor { shard, tensor }, shard_name, target)?
         };
         self.rows.push(format!(
             "{} 0 {index_kind} {} {written} {} {dst} {ne0} {ne1} 0 0 1 0 0 0 0 0 0 0\n",
@@ -106,15 +106,14 @@ impl Dense<'_> {
     fn convert(
         &mut self,
         input: &mut File,
-        shard: &Shard,
+        source: SourceTensor<'_>,
         shard_name: &str,
-        tensor: &gguf::TensorInfo,
         target: u32,
     ) -> Result<(u32, u64, u64)> {
+        let tensor = source.tensor;
         let converted = convert_tensor(
             input,
-            shard,
-            tensor,
+            source,
             target,
             self.options.compat_bf16,
             &mut self.file,
@@ -272,7 +271,12 @@ pub async fn prepare_with(
     // Validate tokenizer before writing any pack files.
     tokenizer_assets_preflight(&shards[0].path)?;
     let (parent, stage) = create_stage(output)?;
-    let result = build_and_publish(manifest, &shards, &layout, options, &stage, output, &parent);
+    let paths = PackPaths {
+        stage: &stage,
+        output,
+        parent: &parent,
+    };
+    let result = build_and_publish(manifest, &shards, &layout, options, paths);
     if result.is_err() {
         let _ = fs::remove_dir_all(&stage);
     }
@@ -317,21 +321,28 @@ fn create_stage(output: &Path) -> Result<(PathBuf, PathBuf)> {
     Ok((parent.to_owned(), stage))
 }
 
+/// Where a pack is built and published: the stage directory, the final `output` and the parent holding both.
+#[derive(Clone, Copy)]
+struct PackPaths<'a> {
+    stage: &'a Path,
+    output: &'a Path,
+    parent: &'a Path,
+}
+
 /// Write every pack file into the stage, then publish it as `output`; returns whether a conversion was lossy.
 fn build_and_publish(
     manifest: &model::Manifest,
     shards: &[Shard],
     layout: &Layout,
     options: &Options,
-    stage: &Path,
-    output: &Path,
-    parent: &Path,
+    paths: PackPaths<'_>,
 ) -> Result<bool> {
+    let stage = paths.stage;
     let lossy = write_stage_files(shards, layout, options, stage)?;
     write_source_json(manifest, stage, lossy)?;
     crate::native_model::write_receipt(manifest, stage)?;
     File::open(stage)?.sync_all()?;
-    publish_stage(stage, output, parent)?;
+    publish_stage(stage, paths.output, paths.parent)?;
     Ok(lossy)
 }
 

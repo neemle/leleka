@@ -22,17 +22,33 @@ pub fn copy_verified(
     digest: &str,
     revision: &str,
 ) -> io::Result<u64> {
-    copy_with_limit(source, destination, arch, digest, revision, MAX_BYTES)
+    let payload = Payload {
+        arch,
+        digest,
+        revision,
+    };
+    copy_with_limit(source, destination, payload, MAX_BYTES)
+}
+
+/// What the payload is claimed to be: its target architecture, SHA256 and source revision.
+#[derive(Clone, Copy)]
+struct Payload<'a> {
+    arch: &'a str,
+    digest: &'a str,
+    revision: &'a str,
 }
 
 fn copy_with_limit(
     mut source: impl Read,
     mut destination: impl Write,
-    arch: &str,
-    digest: &str,
-    revision: &str,
+    payload: Payload<'_>,
     limit: u64,
 ) -> io::Result<u64> {
+    let Payload {
+        arch,
+        digest,
+        revision,
+    } = payload;
     check_provenance(digest, revision)?;
     let machine = elf_machine(arch)?;
     let header = read_header(&mut source, machine)?;
@@ -156,23 +172,20 @@ mod tests {
         let rev = "a".repeat(40);
         let mut output = Vec::new();
         let mut input = io::Cursor::new(&elf);
+        let payload = Payload {
+            arch: "x86_64",
+            digest: &digest,
+            revision: &rev,
+        };
         assert_eq!(
-            copy_with_limit(
-                &mut input,
-                &mut output,
-                "x86_64",
-                &digest,
-                &rev,
-                elf.len() as u64
-            )
-            .unwrap(),
+            copy_with_limit(&mut input, &mut output, payload, elf.len() as u64).unwrap(),
             elf.len() as u64
         );
         assert_eq!(output, elf);
         output.clear();
         input.set_position(0);
         let cap = BUFFER_BYTES as u64;
-        assert!(copy_with_limit(&mut input, &mut output, "x86_64", &digest, &rev, cap).is_err());
+        assert!(copy_with_limit(&mut input, &mut output, payload, cap).is_err());
         assert_eq!(input.position(), cap + 1);
         assert!(output.len() as u64 <= cap);
     }

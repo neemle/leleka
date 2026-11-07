@@ -9,7 +9,7 @@ use std::{
 
 use sha2::{Digest, Sha256};
 
-use crate::{gguf_f32_stream, kar_codec};
+use crate::{gguf_f32_stream, gguf_f32_stream::TensorSpan, kar_codec};
 
 pub struct SectionResult {
     pub bytes: u64,
@@ -21,22 +21,19 @@ pub struct SectionResult {
 
 pub fn encode_section<R: Read + Seek>(
     reader: &mut R,
-    absolute_offset: u64,
-    source_kind: u32,
-    source_bytes: u64,
-    elements: u64,
+    span: TensorSpan,
     calibration: &kar_codec::Calibration,
     destination: &Path,
 ) -> Result<SectionResult, String> {
-    layout::check_calibration(calibration, elements)?;
-    let layout = layout::section_layout(elements, calibration.books.len())?;
+    layout::check_calibration(calibration, span.elements)?;
+    let layout = layout::section_layout(span.elements, calibration.books.len())?;
     let section = create_section(destination)?;
     let source = Source {
         reader,
-        absolute_offset,
-        source_kind,
-        source_bytes,
-        elements,
+        absolute_offset: span.absolute_offset,
+        source_kind: span.source_kind,
+        source_bytes: span.source_bytes,
+        elements: span.elements,
     };
     let result = fill_section(&section, &layout, source, calibration, destination);
     drop(section);

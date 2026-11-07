@@ -3,26 +3,27 @@
 #[allow(unused_imports)]
 use super::*;
 
-pub(super) fn same_bytes(
-    a: &mut File,
-    a_at: u64,
-    b: &mut File,
-    b_at: u64,
-    a_len: u64,
-    b_len: u64,
-) -> Result<bool> {
-    if a_len != b_len {
+/// A byte run of a file: where it starts and how long it is.
+pub(super) struct FileRun<'a> {
+    pub(super) file: &'a mut File,
+    pub(super) at: u64,
+    pub(super) len: u64,
+}
+
+pub(super) fn same_bytes(a: FileRun<'_>, b: FileRun<'_>) -> Result<bool> {
+    if a.len != b.len {
         return Ok(false);
     }
+    let len = a.len;
     let mut left = vec![0u8; 1 << 20];
     let mut right = vec![0u8; 1 << 20];
     let mut done = 0u64;
-    while done < a_len {
-        let n = (a_len - done).min(left.len() as u64) as usize;
-        a.seek(SeekFrom::Start(a_at + done))?;
-        a.read_exact(&mut left[..n])?;
-        b.seek(SeekFrom::Start(b_at + done))?;
-        b.read_exact(&mut right[..n])?;
+    while done < len {
+        let n = (len - done).min(left.len() as u64) as usize;
+        a.file.seek(SeekFrom::Start(a.at + done))?;
+        a.file.read_exact(&mut left[..n])?;
+        b.file.seek(SeekFrom::Start(b.at + done))?;
+        b.file.read_exact(&mut right[..n])?;
         if left[..n] != right[..n] {
             return Ok(false);
         }

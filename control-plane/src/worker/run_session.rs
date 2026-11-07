@@ -1,6 +1,6 @@
 //! One engine process from spawn to exit: start, wait for READY, then serve requests and control messages.
 
-use super::engine_io::{EngineLines, generate_within_deadline, spawn_engine};
+use super::engine_io::{EngineLines, EnginePipes, generate_within_deadline, spawn_engine};
 #[allow(unused_imports)]
 use super::*;
 
@@ -31,20 +31,25 @@ struct Session<'a> {
     control_closed: bool,
 }
 
+/// What a supervised session listens on besides its engine: the shutdown signal, the request queue, the control
+/// messages, the command parked for the next session and the `Load` requests that wait for READY.
+pub(super) struct SessionInputs<'a> {
+    pub(super) shutdown: &'a mut watch::Receiver<bool>,
+    pub(super) requests: &'a mut mpsc::Receiver<GenerationCommand>,
+    pub(super) control: &'a mut mpsc::Receiver<Control>,
+    pub(super) inbox: &'a mut Option<GenerationCommand>,
+    pub(super) waiting: &'a mut Vec<LoadReply>,
+}
+
 pub(super) async fn run_session(
     config: &WorkerConfig,
     status: &RwLock<WorkerStatus>,
-    shutdown: &mut watch::Receiver<bool>,
-    requests: &mut mpsc::Receiver<GenerationCommand>,
-    control: &mut mpsc::Receiver<Control>,
-    inbox: &mut Option<GenerationCommand>,
-    waiting: &mut Vec<LoadReply>,
+    inputs: SessionInputs<'_>,
 ) -> SessionExit {
-    let mut session =
-        match Session::open(config, status, shutdown, requests, control, inbox, waiting).await {
-            Ok(session) => session,
-            Err(exit) => return exit,
-        };
+    let mut session = match Session::open(config, status, inputs).await {
+        Ok(session) => session,
+        Err(exit) => return exit,
+    };
     match session.wait_ready().await {
         Ok(max_context) => session.serve(max_context).await,
         Err(exit) => exit,
@@ -56,13 +61,9 @@ impl<'a> Session<'a> {
     async fn open(
         config: &'a WorkerConfig,
         status: &'a RwLock<WorkerStatus>,
-        shutdown: &'a mut watch::Receiver<bool>,
-        requests: &'a mut mpsc::Receiver<GenerationCommand>,
-        control: &'a mut mpsc::Receiver<Control>,
-        inbox: &'a mut Option<GenerationCommand>,
-        waiting: &'a mut Vec<LoadReply>,
+        inputs: SessionInputs<'a>,
     ) -> Result<Self, SessionExit> {
-        let mut child = spawn_engine(config, status, shutdown).await?;
+        let mut child = spawn_engine(config, status, inputs.shutdown).await?;
         // Keep stdin outside Child: Child::wait closes any stdin it still owns.
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().expect("piped engine stdout");
@@ -70,11 +71,11 @@ impl<'a> Session<'a> {
         Ok(Self {
             config,
             status,
-            shutdown,
-            requests,
-            control,
-            inbox,
-            waiting,
+            shutdown: inputs.shutdown,
+            requests: inputs.requests,
+            control: inputs.control,
+            inbox: inputs.inbox,
+            waiting: inputs.waiting,
             child,
             stdin,
             lines,
@@ -316,8 +317,10 @@ impl Session<'_> {
     ) -> Option<SessionExit> {
         tokio::select! {
             (timed_out, result) = generate_within_deadline(
-                &mut self.stdin,
-                &mut self.lines,
+                EnginePipes {
+                    stdin: &mut self.stdin,
+                    lines: &mut self.lines,
+                },
                 &mut command,
                 max_context,
                 self.status,

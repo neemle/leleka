@@ -9,6 +9,15 @@ use crate::{ggml_bridge, gguf, iq3_s, kar_codec};
 
 pub const SOURCE_CHUNK_BYTES: usize = 256 * iq3_s::BLOCK_BYTES;
 
+/// Where one tensor's source bytes sit in a reader, how they are quantized, and how many elements they decode to.
+#[derive(Clone, Copy)]
+pub struct TensorSpan {
+    pub absolute_offset: u64,
+    pub source_kind: u32,
+    pub source_bytes: u64,
+    pub elements: u64,
+}
+
 #[repr(align(16))]
 struct AlignedSource([u8; SOURCE_CHUNK_BYTES]);
 

@@ -5,7 +5,7 @@ use crate::harness::{Stack, runtime_config};
 use leleka_backend_api::scripted::{ScriptedEngine, ScriptedHandle};
 use std::sync::Arc;
 use std::time::Duration;
-use strata_control::backend_worker::{BackendWorkerConfig, run_backend_worker};
+use strata_control::backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker};
 use strata_control::wire::{Event, Generate};
 use strata_control::worker::{
     Control, GenerationCommand, GenerationResult, WorkerState, WorkerStatus,
@@ -49,8 +49,10 @@ pub(super) async fn start(stack: &Stack) -> SecondWorker {
         worker_config(stack),
         status.clone(),
         stop_rx,
-        requests_rx,
-        control_rx,
+        WorkerInbox {
+            requests: requests_rx,
+            control: control_rx,
+        },
     ));
     while status.read().await.state != WorkerState::Ready {
         tokio::time::sleep(Duration::from_millis(5)).await;

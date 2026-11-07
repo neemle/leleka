@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: fn combine_done, fn generate, fn deliver.
 
+use super::engine_io::EnginePipes;
 #[allow(unused_imports)]
 use super::*;
 
@@ -36,8 +37,7 @@ pub(super) fn combine_done(
 }
 
 pub(super) async fn generate(
-    stdin: &mut Option<ChildStdin>,
-    lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+    pipes: EnginePipes<'_>,
     command: &mut GenerationCommand,
     max_context: usize,
     status: &RwLock<WorkerStatus>,
@@ -48,12 +48,12 @@ pub(super) async fn generate(
     };
     status.write().await.metrics.start();
     command.request.obs.engine_start();
-    let pipe = stdin.as_mut().ok_or("engine stdin is closed")?;
+    let pipe = pipes.stdin.as_mut().ok_or("engine stdin is closed")?;
     write_frame(pipe, request.as_bytes()).await?;
     let stop_deadline = tokio::time::sleep(STOP_DRAIN_TIMEOUT);
     tokio::pin!(stop_deadline);
     Generation::new(command, status, stall_timeout)
-        .pump(pipe, lines, stop_deadline.as_mut())
+        .pump(pipe, pipes.lines, stop_deadline.as_mut())
         .await
 }
 

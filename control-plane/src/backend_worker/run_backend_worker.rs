@@ -9,11 +9,10 @@ pub async fn run_backend_worker(
     config: BackendWorkerConfig,
     status: Arc<RwLock<WorkerStatus>>,
     shutdown: watch::Receiver<bool>,
-    requests: mpsc::Receiver<GenerationCommand>,
-    control: mpsc::Receiver<Control>,
+    inbox: WorkerInbox,
 ) {
     let engine: Engine = Arc::new(Mutex::new(backend));
-    AttachLoop::new(engine, config, status, shutdown, requests, control)
+    AttachLoop::new(engine, config, status, shutdown, inbox)
         .run()
         .await
 }

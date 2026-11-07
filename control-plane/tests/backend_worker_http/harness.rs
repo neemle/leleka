@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 use strata_control::app::{AppState, EngineLink, ModelView, Services, router};
-use strata_control::backend_worker::{BackendWorkerConfig, run_backend_worker};
+use strata_control::backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker};
 use strata_control::tokenizer::Tokenizer;
 use strata_control::worker::{Control, GenerationCommand, WorkerState, WorkerStatus};
 use tokio::sync::{RwLock, mpsc, watch};
@@ -142,8 +142,10 @@ fn spawn_worker(
         config,
         status,
         stop_rx,
-        requests_rx,
-        control_rx,
+        WorkerInbox {
+            requests: requests_rx,
+            control: control_rx,
+        },
     ));
     (stop, requests, control, worker)
 }

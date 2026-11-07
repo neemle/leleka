@@ -95,8 +95,10 @@ pub(super) async fn start_runtime_worker(
             worker_config,
             state.engine.worker.clone(),
             shutdown.clone(),
-            receiver,
-            control_receiver,
+            strata_control::backend_worker::WorkerInbox {
+                requests: receiver,
+                control: control_receiver,
+            },
         ),
     )))
 }

@@ -12,6 +12,26 @@ pub(super) struct Encoder<'a> {
     pub(super) staging: &'a Staging,
 }
 
+/// One candidate tensor being encoded: its policy record, its source, and the checked element count and digest.
+struct Job<'a> {
+    candidate: &'a Candidate,
+    selected: &'a CandidateSource<'a>,
+    elements: u64,
+    source_sha256: [u8; 32],
+}
+
+impl Job<'_> {
+    fn span(&self) -> gguf_f32_stream::TensorSpan {
+        let location = &self.selected.location;
+        gguf_f32_stream::TensorSpan {
+            absolute_offset: location.absolute,
+            source_kind: location.kind,
+            source_bytes: location.source_bytes,
+            elements: self.elements,
+        }
+    }
+}
+
 impl Encoder<'_> {
     pub(super) fn encode_all(&self) -> Result<Vec<Prepared>, String> {
         let mut prepared = Vec::with_capacity(self.candidates.records.len());
@@ -35,8 +55,13 @@ impl Encoder<'_> {
         let source_sha256 = parse_digest(selected.source_sha256)?;
         let f32_sha256 = parse_digest(selected.f32_sha256)?;
         let section_path = self.staging.0.join(format!("{ordinal:06}.section"));
-        let section =
-            self.encode_selected(candidate, &selected, elements, source_sha256, &section_path)?;
+        let job = Job {
+            candidate,
+            selected: &selected,
+            elements,
+            source_sha256,
+        };
+        let section = self.encode_selected(&job, &section_path)?;
         if section.source_digest != source_sha256 || section.derived_digest != f32_sha256 {
             return Err(format!("{}: candidate source changed", candidate.name));
         }
@@ -78,47 +103,28 @@ impl Encoder<'_> {
 
     fn encode_selected(
         &self,
-        candidate: &Candidate,
-        selected: &CandidateSource,
-        elements: u64,
-        source_sha256: [u8; 32],
+        job: &Job<'_>,
         section_path: &Path,
     ) -> Result<kar_stream_encode::SectionResult, String> {
-        let location = &selected.location;
-        let mut source = File::open(&location.path).map_err(|error| error.to_string())?;
-        let calibration =
-            self.fit_calibration(&mut source, candidate, selected, elements, source_sha256)?;
-        kar_stream_encode::encode_section(
-            &mut source,
-            location.absolute,
-            location.kind,
-            location.source_bytes,
-            elements,
-            &calibration,
-            section_path,
-        )
+        let mut source =
+            File::open(&job.selected.location.path).map_err(|error| error.to_string())?;
+        let calibration = self.fit_calibration(&mut source, job)?;
+        kar_stream_encode::encode_section(&mut source, job.span(), &calibration, section_path)
     }
 
     fn fit_calibration(
         &self,
         source: &mut File,
-        candidate: &Candidate,
-        selected: &CandidateSource,
-        elements: u64,
-        source_sha256: [u8; 32],
+        job: &Job<'_>,
     ) -> Result<kar_codec::Calibration, String> {
-        let location = &selected.location;
         let sample = kar_sample::sample_normalized(
             source,
-            location.absolute,
-            location.kind,
-            location.source_bytes,
-            elements,
-            source_sha256,
+            job.span(),
+            job.source_sha256,
             kar_sample::MAX_SAMPLE_VALUES,
         )?;
         kar_codec::fit_topdown(&sample, self.candidates.proposed_levels)
-            .map_err(|error| format!("{}: {error}", candidate.name))
+            .map_err(|error| format!("{}: {error}", job.candidate.name))
     }
 }
 
