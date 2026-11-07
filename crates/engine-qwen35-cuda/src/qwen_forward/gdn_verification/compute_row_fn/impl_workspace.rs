@@ -41,7 +41,8 @@ impl<'ctx> Workspace<'ctx> {
             native_fused: None,
         }
     }
-    fn allocate_owners(&mut self) -> Result<()> {
+    // The slot tables, whose bounded metadata is charged separately to host admission.
+    fn reserve_slot_tables(&mut self) -> Result<()> {
         self.operands.try_reserve_exact(SLOTS).map_err(|_| Error::InputAllocation)?;
         self.ready.try_reserve_exact(SLOTS).map_err(|_| Error::InputAllocation)?;
         self.operands.resize_with(SLOTS, || [None, None, None, None]);
@@ -51,6 +52,10 @@ impl<'ctx> Workspace<'ctx> {
         if metadata > 1024 * 1024 {
             return Err(Error::InputAllocation);
         }
+        Ok(())
+    }
+    fn allocate_owners(&mut self) -> Result<()> {
+        self.reserve_slot_tables()?;
         self.allocate_operands()?;
         for state in &mut self.states {
             *state = Some(allocate(self.context, STATE_ELEMENTS)?);
@@ -157,15 +162,7 @@ impl<'ctx> Workspace<'ctx> {
         lease: &Rc<ActiveLease>,
         start: &GdnChunkStart,
     ) -> Result<LayerStorage<'ctx>> {
-        self.check(lease)?;
-        start.validate_binding(&self.binding)?;
-        if start.count() != lease.count {
-            return Err(Error::IdentityMismatch);
-        }
-        validate_values(start.prior().values(), STATE_ELEMENTS)?;
-        if self.states.iter().any(Option::is_none) || self.guard.is_none() {
-            return Err(Error::IdentityMismatch);
-        }
+        self.validate_take(lease, start)?;
         self.reupload_prior(lease, start.prior())?;
         Ok((
             [
@@ -175,6 +172,19 @@ impl<'ctx> Workspace<'ctx> {
             ],
             self.guard.take().ok_or(Error::IdentityMismatch)?,
         ))
+    }
+    // The lease is current, the chunk start matches it and the owners to hand out are all present.
+    fn validate_take(&self, lease: &Rc<ActiveLease>, start: &GdnChunkStart) -> Result<()> {
+        self.check(lease)?;
+        start.validate_binding(&self.binding)?;
+        if start.count() != lease.count {
+            return Err(Error::IdentityMismatch);
+        }
+        validate_values(start.prior().values(), STATE_ELEMENTS)?;
+        if self.states.iter().any(Option::is_none) || self.guard.is_none() {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
     }
     // Immutable device prior occupies state2; state0/1 alone roll.
     pub(in super::super) fn reupload_prior(&mut self, lease: &Rc<ActiveLease>, prior: &GdnPrior) -> Result<()> {

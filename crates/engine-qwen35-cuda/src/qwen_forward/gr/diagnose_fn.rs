@@ -92,13 +92,7 @@ impl<'ctx> GrScratch<'ctx> {
         Ok(buffer)
     }
     pub(super) fn validate_outputs(&self) -> Result<()> {
-        let outputs =
-            self.outputs.as_ref().ok_or(Error::CudaExecution)?.try_borrow().map_err(|_| Error::IdentityMismatch)?;
-        for (buffer, bytes) in outputs.iter().zip(GR_OUTPUT_BYTES) {
-            if buffer.len() != bytes {
-                return Err(Error::InvalidDimension);
-            }
-        }
+        self.validate_output_sizes()?;
         let read_inject =
             self.read_inject.as_ref().ok_or(Error::CudaExecution)?.try_borrow().map_err(|_| Error::IdentityMismatch)?;
         if read_inject.len() != 16 {
@@ -107,6 +101,17 @@ impl<'ctx> GrScratch<'ctx> {
         let injection =
             self.injection.as_ref().ok_or(Error::CudaExecution)?.try_borrow().map_err(|_| Error::IdentityMismatch)?;
         for (buffer, bytes) in injection.iter().zip([10240, 16, 40960]) {
+            if buffer.len() != bytes {
+                return Err(Error::InvalidDimension);
+            }
+        }
+        Ok(())
+    }
+    // The six fixed read outputs have their exact sizes.
+    fn validate_output_sizes(&self) -> Result<()> {
+        let outputs =
+            self.outputs.as_ref().ok_or(Error::CudaExecution)?.try_borrow().map_err(|_| Error::IdentityMismatch)?;
+        for (buffer, bytes) in outputs.iter().zip(GR_OUTPUT_BYTES) {
             if buffer.len() != bytes {
                 return Err(Error::InvalidDimension);
             }

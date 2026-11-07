@@ -103,6 +103,10 @@ impl<'ctx> GdnBatchResources<'ctx> {
             // owners; never shorten a DeviceBuffer to invent an active extent.
             return admit_batch_bytes(self.context, 0);
         }
+        self.replace_buffers(tokens)
+    }
+    // The old owners are released and a fresh set for `tokens` is admitted and allocated.
+    fn replace_buffers(&mut self, tokens: usize) -> Result<()> {
         if let Some(buffers) = self.buffers.take() {
             buffers.release()?;
         }

@@ -79,15 +79,23 @@ impl GrStage {
         read.retained_handoff_available()?;
         txn.validate_binding(&binding.identity())?;
         validate_layer(layer, binding.layer_count())?;
-        let ready = read.ready();
-        ready.validate_origin(&binding.identity(), GrRole::Ffn(layer.get()))?;
-        ready.identity().validate(txn.token(), txn.position(), layer)?;
-        validate_streams(ready.streams())?;
-        validate_values(ready.mixed(), 2560)?;
-        validate_values(&ready.inject, 4)?;
+        Self::validate_ffn_ready(binding, layer, read.ready(), txn)?;
         if txn.cuda_context()?.is_poisoned() {
             return Err(Error::CudaExecution);
         }
         Ok(())
+    }
+    // The detached row is the FFN row of this layer and token, with finite whole witnesses.
+    fn validate_ffn_ready(
+        binding: &ModelBinding,
+        layer: LayerId,
+        ready: &ResidualReady,
+        txn: &QwenStepTxn,
+    ) -> Result<()> {
+        ready.validate_origin(&binding.identity(), GrRole::Ffn(layer.get()))?;
+        ready.identity().validate(txn.token(), txn.position(), layer)?;
+        validate_streams(ready.streams())?;
+        validate_values(ready.mixed(), 2560)?;
+        validate_values(&ready.inject, 4)
     }
 }

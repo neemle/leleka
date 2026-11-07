@@ -139,11 +139,7 @@ pub(super) fn inject_cached_cuda(
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let _owner_wall_scope =
         crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gr);
-    // Preserve the original admission reserve; the actual buffers are eager.
-    admit_budget(context, 40960 + 10240 + 16)?;
-    scratch.buffer(context)?;
-    validate_values(block_out, 2560)?;
-    validate_values(inject_values, 4)?;
+    admit_inject(context, scratch, (block_out, inject_values))?;
     let mut owned = borrow_injection(&scratch.injection)?;
     let [block, inject, candidate] = &mut *owned;
     let result: Result<Box<[f32]>> = (|| {
@@ -158,6 +154,19 @@ pub(super) fn inject_cached_cuda(
         scratch.failed.set(true);
     }
     result
+}
+
+// The budget, the eager scratch and the finite block and injection coefficients of one cached injection.
+fn admit_inject(
+    context: &Context<'_>,
+    scratch: &GrScratch<'_>,
+    (block_out, inject_values): (&[f32], &[f32; 4]),
+) -> Result<()> {
+    // Preserve the original admission reserve; the actual buffers are eager.
+    admit_budget(context, 40960 + 10240 + 16)?;
+    scratch.buffer(context)?;
+    validate_values(block_out, 2560)?;
+    validate_values(inject_values, 4)
 }
 
 pub(super) fn borrow_injection<'s, 'ctx>(

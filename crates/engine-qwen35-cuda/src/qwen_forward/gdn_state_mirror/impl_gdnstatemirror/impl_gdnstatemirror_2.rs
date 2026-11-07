@@ -141,6 +141,21 @@ impl<'ctx> GdnStateMirror<'ctx> {
         }
         Ok(())
     }
+    // The prior on a miss, then the five step inputs; returns where the inputs start in `temporary`.
+    fn upload_step_inputs(
+        &self,
+        prior: &GdnPrior,
+        hit: bool,
+        inputs: [&[f32]; 5],
+        temporary: &mut Vec<DeviceBuffer<'ctx>>,
+    ) -> Result<usize> {
+        self.upload_prior_on_miss(prior, hit, temporary)?;
+        let first = temporary.len();
+        for values in inputs {
+            temporary.push(upload_checked(self.context, values, &self.failed)?);
+        }
+        Ok(first)
+    }
     fn step_uploaded(
         &self,
         prior: &GdnPrior,
@@ -149,11 +164,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
         temporary: &mut Vec<DeviceBuffer<'ctx>>,
         (next, output): (&mut Option<DeviceBuffer<'ctx>>, &mut Option<DeviceBuffer<'ctx>>),
     ) -> Result<super::super::super::CandidatePair> {
-        self.upload_prior_on_miss(prior, hit, temporary)?;
-        let first = temporary.len();
-        for values in inputs {
-            temporary.push(upload_checked(self.context, values, &self.failed)?);
-        }
+        let first = self.upload_step_inputs(prior, hit, inputs, temporary)?;
         *next = Some(allocate(self.context, STATE_ELEMENTS)?);
         *output = Some(allocate(self.context, VALUES)?);
         let state = if hit { self.resident_buffer()? } else { &temporary[0] };

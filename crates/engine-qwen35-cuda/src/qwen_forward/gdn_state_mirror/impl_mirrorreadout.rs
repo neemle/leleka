@@ -20,12 +20,7 @@ impl<'ctx> MirrorReadout<'ctx> {
         if self.failed.get() {
             return Err(Error::CudaExecution);
         }
-        if !std::ptr::eq(self.context, context)
-            || !Rc::ptr_eq(&self.failed, failed)
-            || !self.source.same_state(prior)
-            || self.identity != Some(identity)
-            || self.scope.as_ref().is_none_or(|key| !Rc::ptr_eq(key, scope))
-        {
+        if !self.same_owner(context, failed, prior, (identity, scope)) {
             return Err(Error::IdentityMismatch);
         }
         if self.buffer.as_ref().is_none_or(|b| b.len() != VALUES * 4) {
@@ -33,6 +28,19 @@ impl<'ctx> MirrorReadout<'ctx> {
         }
         validate_values(self.values.as_deref().ok_or(Error::IdentityMismatch)?, VALUES)?;
         Ok((self.buffer.take().ok_or(Error::IdentityMismatch)?, self.values.take().ok_or(Error::IdentityMismatch)?))
+    }
+    fn same_owner(
+        &self,
+        context: &Context<'_>,
+        failed: &Rc<Cell<bool>>,
+        prior: &GdnPrior,
+        (identity, scope): (TokenLayer, &Rc<()>),
+    ) -> bool {
+        std::ptr::eq(self.context, context)
+            && Rc::ptr_eq(&self.failed, failed)
+            && self.source.same_state(prior)
+            && self.identity == Some(identity)
+            && self.scope.as_ref().is_some_and(|key| Rc::ptr_eq(key, scope))
     }
     pub(super) fn into_host(mut self) -> Result<Box<[f32]>> {
         if let Some(buffer) = self.buffer.take() {

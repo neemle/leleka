@@ -37,11 +37,7 @@ impl<'ctx> ChunkReadout<'ctx> {
         if self.failed.get() {
             return Err(Error::CudaExecution);
         }
-        if !std::ptr::eq(self.context, context)
-            || !Rc::ptr_eq(&self.failed, failed)
-            || !row.matches_readout(&self.row, self.identity)
-            || !Rc::ptr_eq(&self.scope, scope)
-        {
+        if !self.same_owner(context, failed, scope) || !row.matches_readout(&self.row, self.identity) {
             return Err(Error::IdentityMismatch);
         }
         if self.buffer.as_ref().is_none_or(|b| b.len() != VALUES * 4) {
@@ -49,6 +45,10 @@ impl<'ctx> ChunkReadout<'ctx> {
         }
         validate_values(self.values.as_deref().ok_or(Error::IdentityMismatch)?, VALUES)?;
         Ok((self.buffer.take().ok_or(Error::IdentityMismatch)?, self.values.take().ok_or(Error::IdentityMismatch)?))
+    }
+
+    fn same_owner(&self, context: &Context<'_>, failed: &Rc<Cell<bool>>, scope: &Rc<()>) -> bool {
+        std::ptr::eq(self.context, context) && Rc::ptr_eq(&self.failed, failed) && Rc::ptr_eq(&self.scope, scope)
     }
 }
 impl Drop for ChunkReadout<'_> {

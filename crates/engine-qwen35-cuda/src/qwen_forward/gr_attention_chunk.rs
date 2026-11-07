@@ -60,52 +60,56 @@ impl GrStage {
         owner: GrRead<'_, '_>,
         txn: &mut QwenStepTxn,
     ) -> Result<DetachedGrRead> {
-        if owner.injected {
-            return Err(Error::IdentityMismatch);
-        }
-        let ready = &owner.ready;
-        txn.validate_binding(&binding.identity())?;
-        ready.validate_origin(&binding.identity(), GrRole::Attention(ready.identity.layer().get()))?;
-        ready.identity.validate(txn.token(), txn.position(), ready.identity.layer())?;
-        validate_streams(&ready.streams)?;
-        validate_values(&ready.mixed, 2560)?;
-        validate_values(&ready.inject, 4)?;
-        if let Some(slot) = owner.scratch.as_ref() {
-            if !slot.binding.matches(&ready.binding) {
-                return Err(Error::IdentityMismatch);
-            }
-            slot.buffer(txn.cuda_context()?)?;
-        }
-        // Move the actual producer; no float reconstruction. Dropping the
-        // exclusive actor scratch lease retains its eagerly charged allocation.
-        let transport_failed = owner.scratch.as_ref().map(|slot| Rc::clone(&slot.failed));
-        Ok(DetachedGrRead { ready: owner.ready, injected: Cell::new(false), transport_failed })
+        Self::detach(binding, owner, txn, GrRole::Attention)
     }
     pub(in crate::qwen_forward) fn detach_ffn(
         binding: &ModelBinding,
         owner: GrRead<'_, '_>,
         txn: &mut QwenStepTxn,
     ) -> Result<DetachedGrRead> {
+        Self::detach(binding, owner, txn, GrRole::Ffn)
+    }
+    // The producer moves out of its owner as a detached read of the given role.
+    fn detach(
+        binding: &ModelBinding,
+        owner: GrRead<'_, '_>,
+        txn: &mut QwenStepTxn,
+        role: fn(u32) -> GrRole,
+    ) -> Result<DetachedGrRead> {
         if owner.injected {
             return Err(Error::IdentityMismatch);
         }
         let ready = &owner.ready;
-        txn.validate_binding(&binding.identity())?;
-        ready.validate_origin(&binding.identity(), GrRole::Ffn(ready.identity.layer().get()))?;
-        ready.identity.validate(txn.token(), txn.position(), ready.identity.layer())?;
-        validate_streams(&ready.streams)?;
-        validate_values(&ready.mixed, 2560)?;
-        validate_values(&ready.inject, 4)?;
-        if let Some(slot) = owner.scratch.as_ref() {
-            if !slot.binding.matches(&ready.binding) {
-                return Err(Error::IdentityMismatch);
-            }
-            slot.buffer(txn.cuda_context()?)?;
-        }
+        Self::validate_detaching(binding, ready, role, txn)?;
+        Self::check_detach_scratch(&owner, txn)?;
         // Move the actual producer; no float reconstruction. Dropping the
         // exclusive actor scratch lease retains its eagerly charged allocation.
         let transport_failed = owner.scratch.as_ref().map(|slot| Rc::clone(&slot.failed));
         Ok(DetachedGrRead { ready: owner.ready, injected: Cell::new(false), transport_failed })
+    }
+    // The row of the role is the transaction's own, with finite whole witnesses.
+    fn validate_detaching(
+        binding: &ModelBinding,
+        ready: &ResidualReady,
+        role: fn(u32) -> GrRole,
+        txn: &mut QwenStepTxn,
+    ) -> Result<()> {
+        txn.validate_binding(&binding.identity())?;
+        ready.validate_origin(&binding.identity(), role(ready.identity.layer().get()))?;
+        ready.identity.validate(txn.token(), txn.position(), ready.identity.layer())?;
+        validate_streams(&ready.streams)?;
+        validate_values(&ready.mixed, 2560)?;
+        validate_values(&ready.inject, 4)
+    }
+    // The actor scratch lease, when there is one, belongs to this binding and the transaction's context.
+    fn check_detach_scratch(owner: &GrRead<'_, '_>, txn: &mut QwenStepTxn) -> Result<()> {
+        if let Some(slot) = owner.scratch.as_ref() {
+            if !slot.binding.matches(&owner.ready.binding) {
+                return Err(Error::IdentityMismatch);
+            }
+            slot.buffer(txn.cuda_context()?)?;
+        }
+        Ok(())
     }
     pub(in crate::qwen_forward) fn inject_detached(
         binding: &ModelBinding,
@@ -169,10 +173,7 @@ impl<'c> DetachedSlots<'c> {
         block: &[f32],
         failed: &Cell<bool>,
     ) -> Result<InjectedResidual> {
-        self.residual = Some(upload_cached_f32(context, &ready.streams, failed)?);
-        self.output = Some(upload_cached_f32(context, block, failed)?);
-        self.injection = Some(upload_cached_f32(context, &ready.inject, failed)?);
-        self.candidate = Some(context.allocate(40960).map_err(driver_error)?);
+        self.stage(context, ready, block, failed)?;
         context
             .gr_inject_residual_f32(
                 self.residual.as_ref().ok_or(Error::CudaExecution)?,
@@ -183,6 +184,20 @@ impl<'c> DetachedSlots<'c> {
             .map_err(driver_error)?;
         let values = download_f32(self.candidate.as_ref().ok_or(Error::CudaExecution)?, 10240)?;
         InjectedResidual::from_candidates(ready.identity, ready.binding.clone(), ready.role, values)
+    }
+    // The residual streams, the block and the injection coefficients are uploaded and the candidate allocated.
+    fn stage(
+        &mut self,
+        context: &'c Context<'_>,
+        ready: &ResidualReady,
+        block: &[f32],
+        failed: &Cell<bool>,
+    ) -> Result<()> {
+        self.residual = Some(upload_cached_f32(context, &ready.streams, failed)?);
+        self.output = Some(upload_cached_f32(context, block, failed)?);
+        self.injection = Some(upload_cached_f32(context, &ready.inject, failed)?);
+        self.candidate = Some(context.allocate(40960).map_err(driver_error)?);
+        Ok(())
     }
     fn release(self) -> Result<()> {
         let mut cleanup = Ok(());

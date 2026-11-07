@@ -80,15 +80,27 @@ impl Fixture {
         let row = self.rows.row(index)?;
         let scope = Rc::new(());
         let readout = owner.compute(&row, scope.clone(), [&p.q, &p.k, &h[4096..], &p.gate, &p.beta])?;
+        self.check_readout(context, owner, (index, &row, &scope), readout, counts)?;
+        Ok((row, history))
+    }
+
+    // The in-flight row is refused as a rival; its readout is compared with the reference and released.
+    fn check_readout<'c>(
+        &self,
+        context: &'c Context<'c>,
+        owner: &mut GdnChunkDevice<'c>,
+        (index, row, scope): (usize, &GdnChunkRow, &Rc<()>),
+        readout: ChunkReadout<'c>,
+        counts: &mut Counts,
+    ) -> Result<()> {
         require(owner.cursor == index && owner.inflight)?;
         require(
             owner.validate_row(&self.rows.row(index)?, &self.binding, context).err() == Some(Error::IdentityMismatch),
         )?;
-        let (buffer, values) = readout.into_parts(context, &owner.failed, &row, &scope)?;
+        let (buffer, values) = readout.into_parts(context, &owner.failed, row, scope)?;
         counts.differences += difference(&values, &self.expected.readouts[index])?;
         counts.readout += values.len();
-        buffer.release().map_err(driver_error)?;
-        Ok((row, history))
+        buffer.release().map_err(driver_error)
     }
 
     fn check_interior(&self, owner: &GdnChunkDevice<'_>, index: usize, counts: &mut Counts) -> Result<()> {
@@ -111,11 +123,20 @@ impl Fixture {
         let rival_seal = self.rival.seal(65)?;
         require(rival_seal.validate(&owner.start, owner.cursor).err() == Some(Error::IdentityMismatch))?;
         counts.guards += 1;
+        self.canonical_seal(owner, &seal, counts)?;
+        let rival_prior = GdnPrior::zero(self.binding.clone(), &self.gdn_owner, self.layer)?;
+        require(seal.validate_prior(&rival_prior).err() == Some(Error::IdentityMismatch))?;
+        counts.guards += 1;
+        Ok(())
+    }
+
+    // The sealed state and history become the canonical prior, compared with the reference at row 65.
+    fn canonical_seal(&self, owner: &mut GdnChunkDevice<'_>, seal: &GdnChunkSeal, counts: &mut Counts) -> Result<()> {
         let actual = download(owner.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?;
         // Actual canonical factory, but TEST-ONLY seal: no genuine layer/cache adoption claim.
         let canonical = GdnPrior::from_chunk_boundary(
             &self.prior,
-            &seal,
+            seal,
             actual,
             owner.history.take().ok_or(Error::IdentityMismatch)?,
         )?;
@@ -126,58 +147,62 @@ impl Fixture {
         canonical.validate(&self.binding, &self.gdn_owner, self.layer, position)?;
         counts.differences += difference(canonical.values(), &self.expected.state65)?
             + difference(canonical.history(), &self.expected.history65)?;
-        let rival_prior = GdnPrior::zero(self.binding.clone(), &self.gdn_owner, self.layer)?;
-        require(seal.validate_prior(&rival_prior).err() == Some(Error::IdentityMismatch))?;
-        counts.guards += 1;
         Ok(())
     }
 
     // Full-correct-shape scan at interior words; false then true proves status reset.
     fn finite_scan(&self, context: &Context<'_>, counts: &mut Counts) -> Result<()> {
-        let expected = &self.expected;
-        let mut state = upload(context, &expected.state64)?;
+        let mut state = upload(context, &self.expected.state64)?;
         let mut guard = context.gdn_state_finite_guard().map_err(driver_error)?;
         for word in [17usize, STATE_ELEMENTS - 17] {
-            state.copy_from_range(word * 4, &0x7fc0_0001u32.to_le_bytes()).map_err(driver_error)?;
-            require(!guard.check_next_state(&state).map_err(driver_error)?)?;
-            state.copy_from_range(word * 4, &expected.state64[word].to_bits().to_le_bytes()).map_err(driver_error)?;
-            require(guard.check_next_state(&state).map_err(driver_error)?)?;
-            require(!context.is_poisoned())?;
+            self.scan_word(context, (&mut state, &mut guard), word)?;
             counts.guards += 2;
         }
         guard.close().map_err(driver_error)?;
         state.release().map_err(driver_error)
     }
 
+    // A NaN word is caught by the guard, then restored and accepted.
+    fn scan_word(
+        &self,
+        context: &Context<'_>,
+        (state, guard): (&mut DeviceBuffer<'_>, &mut GdnStateFiniteGuard<'_>),
+        word: usize,
+    ) -> Result<()> {
+        state.copy_from_range(word * 4, &0x7fc0_0001u32.to_le_bytes()).map_err(driver_error)?;
+        require(!guard.check_next_state(state).map_err(driver_error)?)?;
+        state.copy_from_range(word * 4, &self.expected.state64[word].to_bits().to_le_bytes()).map_err(driver_error)?;
+        require(guard.check_next_state(state).map_err(driver_error)?)?;
+        require(!context.is_poisoned())
+    }
+
     // NaN in actual source state reaches recurrence and next-state guard.
     fn nan_source_rejections<'c>(&self, context: &'c Context<'c>, weights: &[f32], counts: &mut Counts) -> Result<()> {
         for word in [17usize, STATE_ELEMENTS - 17] {
-            let mut rejected = component_owner(context, self.rows.start())?;
-            rejected
-                .state
-                .as_mut()
-                .ok_or(Error::IdentityMismatch)?
-                .copy_from_range(word * 4, &0x7fc0_0001u32.to_le_bytes())
-                .map_err(driver_error)?;
-            let p = operands(0);
-            let (_, h) = convolve(context, self.prior.history(), &convolution_input(0), weights, None)?;
-            require(
-                rejected.compute(&self.rows.row(0)?, Rc::new(()), [&p.q, &p.k, &h[4096..], &p.gate, &p.beta]).err()
-                    == Some(Error::NonFinite),
-            )?;
-            require(
-                rejected.cursor == 0
-                    && !rejected.inflight
-                    && !rejected.valid
-                    && !rejected.failed.get()
-                    && !context.is_poisoned(),
-            )?;
-            rejected.cleanup()?;
-            drop(rejected);
-            require(context.allocated_bytes() == 0)?;
+            self.nan_source_word(context, weights, word)?;
             counts.guards += 1;
         }
         Ok(())
+    }
+
+    fn nan_source_word<'c>(&self, context: &'c Context<'c>, weights: &[f32], word: usize) -> Result<()> {
+        let mut rejected = component_owner(context, self.rows.start())?;
+        rejected
+            .state
+            .as_mut()
+            .ok_or(Error::IdentityMismatch)?
+            .copy_from_range(word * 4, &0x7fc0_0001u32.to_le_bytes())
+            .map_err(driver_error)?;
+        let p = operands(0);
+        let (_, h) = convolve(context, self.prior.history(), &convolution_input(0), weights, None)?;
+        require(
+            rejected.compute(&self.rows.row(0)?, Rc::new(()), [&p.q, &p.k, &h[4096..], &p.gate, &p.beta]).err()
+                == Some(Error::NonFinite),
+        )?;
+        require_rejected_clean(context, &rejected)?;
+        rejected.cleanup()?;
+        drop(rejected);
+        require(context.allocated_bytes() == 0)
     }
 
     // Real computed readout is dropped before finish_row: local abort cannot swap state/history, install a
@@ -188,6 +213,15 @@ impl Fixture {
         weights: &[f32],
         counts: &mut Counts,
     ) -> Result<(Operands, Box<[f32]>)> {
+        let (p, h) = self.abort_compute(context, weights)?;
+        counts.differences += difference(self.prior.values(), &self.original_values)?
+            + difference(self.prior.history(), &self.original_history)?;
+        require(self.prior.next_position() == 0)?;
+        Ok((p, h))
+    }
+
+    // The computed readout is dropped while the row is still in flight; the owner is then cleaned up.
+    fn abort_compute<'c>(&self, context: &'c Context<'c>, weights: &[f32]) -> Result<(Operands, Box<[f32]>)> {
         let mut aborted = component_owner(context, self.rows.start())?;
         let (_, h) = convolve(context, aborted.history()?, &convolution_input(0), weights, None)?;
         let p = operands(0);
@@ -197,10 +231,20 @@ impl Fixture {
         aborted.cleanup()?;
         drop(aborted);
         require(context.allocated_bytes() == 0)?;
-        counts.differences += difference(self.prior.values(), &self.original_values)?
-            + difference(self.prior.history(), &self.original_history)?;
-        require(self.prior.next_position() == 0)?;
         Ok((p, h))
+    }
+
+    // The row guards, all 65 rows and the seal on one owner, which is cleaned up before returning.
+    fn owner_stages<'c>(&self, context: &'c Context<'c>, weights: &[f32], counts: &mut Counts) -> Result<()> {
+        let mut owner = component_owner(context, self.rows.start())?;
+        let live_bytes = context.allocated_bytes();
+        require(live_bytes == CHUNK_DEVICE_CHARGE)?;
+        self.row_guards(context, &owner, counts)?;
+        self.run_rows(context, &mut owner, (weights, live_bytes), counts)?;
+        self.seal_stage(&mut owner, counts)?;
+        owner.cleanup()?;
+        drop(owner);
+        Ok(())
     }
 
     // Replay the same prior after abort; new actual owner must reproduce first reference.
@@ -223,18 +267,22 @@ impl Fixture {
     }
 }
 
+// A refused owner stays at row 0, not in flight, invalid, unfailed and the context is not poisoned.
+fn require_rejected_clean(context: &Context<'_>, rejected: &GdnChunkDevice<'_>) -> Result<()> {
+    require(
+        rejected.cursor == 0
+            && !rejected.inflight
+            && !rejected.valid
+            && !rejected.failed.get()
+            && !context.is_poisoned(),
+    )
+}
+
 pub(super) fn exercise(context: &Context<'_>) -> Result<Counts> {
     let fx = Fixture::new(context)?;
-    let mut owner = component_owner(context, fx.rows.start())?;
-    let live_bytes = context.allocated_bytes();
-    require(live_bytes == CHUNK_DEVICE_CHARGE)?;
     let mut counts = Counts { readout: 0, state: 0, history: 0, differences: 0, guards: 0 };
-    fx.row_guards(context, &owner, &mut counts)?;
     let weights = convolution_weights();
-    fx.run_rows(context, &mut owner, (&weights, live_bytes), &mut counts)?;
-    fx.seal_stage(&mut owner, &mut counts)?;
-    owner.cleanup()?;
-    drop(owner);
+    fx.owner_stages(context, &weights, &mut counts)?;
     require(context.allocated_bytes() == 0)?;
     fx.finite_scan(context, &mut counts)?;
     require(context.allocated_bytes() == 0)?;
@@ -259,7 +307,11 @@ pub(crate) fn run_gdn_chunk_numeric() -> Result<()> {
     close?;
     require(allocated == 0)?;
     println!(
-        "GDN_CHUNK_COMPONENT_JSON {{\"rows\":65,\"readout_words\":{},\"state64_65_words\":{},\"history64_65_words\":{},\"differences\":{},\"guard_checks\":{},\"allocated\":0,\"passed\":{},\"tagged_only\":true,\"model_gate\":false,\"base_source\":\"455558d045102df0f1bca9c7be7e70b44cdd8732aa8a35f386b17446018f450f\",\"recurrence_ptx\":\"7b2f203ce1b1b4c7e63bb56a1f7c351a213e1f5df9711ad2d8db3047aead9e25\"}}",
+        "GDN_CHUNK_COMPONENT_JSON {{\"rows\":65,\"readout_words\":{},\"state64_65_words\":{},\
+         \"history64_65_words\":{},\"differences\":{},\"guard_checks\":{},\"allocated\":0,\"passed\":{},\
+         \"tagged_only\":true,\"model_gate\":false,\
+         \"base_source\":\"455558d045102df0f1bca9c7be7e70b44cdd8732aa8a35f386b17446018f450f\",\
+         \"recurrence_ptx\":\"7b2f203ce1b1b4c7e63bb56a1f7c351a213e1f5df9711ad2d8db3047aead9e25\"}}",
         counts.readout,
         counts.state,
         counts.history,

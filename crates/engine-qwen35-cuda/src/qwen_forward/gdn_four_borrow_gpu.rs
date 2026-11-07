@@ -103,7 +103,9 @@ impl FourBorrowReport {
                 && self.reset_recovered
         );
         eprintln!(
-            "GDN four-borrow PASS rows=3 layer=0 exact_words={} original_first=true full_state_history_readout_output=true foreign_prior_refused=true actual_callback_cancel=true reset_recovered=true target_unpublished=true full_model=false speed_claim=false",
+            "GDN four-borrow PASS rows=3 layer=0 exact_words={} original_first=true \
+             full_state_history_readout_output=true foreign_prior_refused=true actual_callback_cancel=true \
+             reset_recovered=true target_unpublished=true full_model=false speed_claim=false",
             self.exact_words
         );
     }
@@ -135,34 +137,47 @@ fn compare(a: &Arm, b: &Arm) -> Result<(usize, usize)> {
     }
     Ok((differences, words))
 }
-#[allow(clippy::too_many_arguments)]
-fn arm<'ctx>(
-    binding: &ModelBinding,
-    context: &Rc<Context<'ctx>>,
-    session: &mut QwenSession<'ctx>,
-    kar: &mut KarPleCache<'_>,
-    moe: &mut MoeWeightCache<'ctx>,
-    dense: &DenseWeightCache<'ctx>,
-    old: bool,
-    cancel_at_one: bool,
+// The loaded caches and the session every arm of the proof runs against.
+struct Harness<'a, 'ctx, 'k> {
+    binding: &'a ModelBinding,
+    context: &'a Rc<Context<'ctx>>,
+    session: &'a mut QwenSession<'ctx>,
+    kar: &'a mut KarPleCache<'k>,
+    moe: &'a mut MoeWeightCache<'ctx>,
+    dense: &'a DenseWeightCache<'ctx>,
+}
+
+fn arm(
+    h: &mut Harness<'_, '_, '_>,
+    (old, cancel_at_one): (bool, bool),
     mut cancelled: impl FnMut() -> bool,
 ) -> Result<Arm> {
     let observation = Observation::begin(old)?;
     let layer = LayerId::new(0, Dimension::new(48)?)?;
-    let ids = admit_arm(binding, context, moe, dense)?;
-    let (_foreign, foreign_prior) = foreign_prior(binding, context, layer, ids[0])?;
-    let mut chunk = QwenChunkTxn::begin(session, binding, &ids, None, 512 * 1024 * 1024)?;
-    for index in 0..3 {
-        let (token, position) = chunk.row_ids(index)?;
-        chunk.input(index, |txn| InputStage::consume_kar(binding, kar, token, position, txn))?;
-    }
-    let reads = attention_reads(&mut chunk, binding, layer, dense)?;
+    let ids = admit_arm(h.binding, h.context, h.moe, h.dense)?;
+    let (_foreign, foreign_prior) = foreign_prior(h.binding, h.context, layer, ids[0])?;
+    let mut chunk = QwenChunkTxn::begin(h.session, h.binding, &ids, None, 512 * 1024 * 1024)?;
+    let reads = chunk_reads(&mut chunk, h.binding, h.kar, (layer, h.dense))?;
     let cancel = (cancel_at_one, &mut cancelled);
-    let (rows, foreign_refused) = gdn_rows(&mut chunk, &reads, (binding, layer, dense), &foreign_prior, cancel)?;
+    let (rows, foreign_refused) = gdn_rows(&mut chunk, &reads, (h.binding, layer, h.dense), &foreign_prior, cancel)?;
     let readouts = observation.take()?;
     // No FFN/head/all48 barrier: genuine completed GDN candidates stay private.
     drop(chunk);
     Ok(Arm { rows, readouts, foreign_refused })
+}
+
+// The three input rows are consumed from the KAR cache, then their attention columns are read.
+fn chunk_reads(
+    chunk: &mut QwenChunkTxn<'_, '_>,
+    binding: &ModelBinding,
+    kar: &mut KarPleCache<'_>,
+    (layer, dense): (LayerId, &DenseWeightCache<'_>),
+) -> Result<Vec<ChunkAttentionRow>> {
+    for index in 0..3 {
+        let (token, position) = chunk.row_ids(index)?;
+        chunk.input(index, |txn| InputStage::consume_kar(binding, kar, token, position, txn))?;
+    }
+    attention_reads(chunk, binding, layer, dense)
 }
 
 // The four-borrow opt-in must be admitted and its transient charged before the three token ids are minted.
@@ -287,26 +302,46 @@ impl QwenForward {
         dense: &DenseWeightCache<'ctx>,
     ) -> Result<FourBorrowReport> {
         let (initial, allocated) = loaded_baseline(binding, context, session, moe, dense)?;
-        // Original five uploaded operands first, all three rows, independent
-        // genuine priors and original kernels, before new four-owner dispatch.
-        let reference = arm(binding, context, session, kar, moe, dense, true, false, || false)?;
-        let candidate = arm(binding, context, session, kar, moe, dense, false, false, || false)?;
-        let (differences, words) = compare(&reference, &candidate)?;
-        let original_unchanged = initial.numeric_eq(&session.test_reset_replay_snapshot(binding)?);
-        let cancelled = cancelled_arm(binding, context, session, kar, moe, dense);
-        let cancelled_unchanged = initial.numeric_eq(&session.test_reset_replay_snapshot(binding)?);
+        let mut h = Harness { binding, context, session, kar, moe, dense };
+        let pair = reference_pair(&mut h, &initial)?;
+        let (cancelled, cancelled_unchanged) = cancelled_arm(&mut h, &initial)?;
         let (reset_recovered, compared, recovery_foreign_refused) =
-            recover_after_reset(binding, context, session, kar, moe, dense, (&initial, &reference))?;
+            recover_after_reset(&mut h, (&initial, &pair.reference))?;
         Ok(FourBorrowReport {
-            differences: differences + compared.0,
-            exact_words: words + compared.1,
-            foreign_refused: reference.foreign_refused && candidate.foreign_refused && recovery_foreign_refused,
+            differences: pair.differences + compared.0,
+            exact_words: pair.words + compared.1,
+            foreign_refused: pair.foreign_refused(recovery_foreign_refused),
             cancelled,
-            original_unchanged: original_unchanged && cancelled_unchanged,
+            original_unchanged: pair.unchanged && cancelled_unchanged,
             allocated_unchanged: allocated == context.allocated_bytes(),
             reset_recovered,
         })
     }
+}
+
+// The original-kernel reference and the four-owner candidate, compared word for word.
+struct Pair {
+    reference: Arm,
+    candidate: Arm,
+    differences: usize,
+    words: usize,
+    unchanged: bool,
+}
+
+impl Pair {
+    fn foreign_refused(&self, recovery: bool) -> bool {
+        self.reference.foreign_refused && self.candidate.foreign_refused && recovery
+    }
+}
+
+// Original five uploaded operands first, all three rows, independent genuine priors and original kernels, before
+// new four-owner dispatch; the session snapshot must be unchanged after both arms.
+fn reference_pair(h: &mut Harness<'_, '_, '_>, initial: &ResetReplaySnapshot) -> Result<Pair> {
+    let reference = arm(h, (true, false), || false)?;
+    let candidate = arm(h, (false, false), || false)?;
+    let (differences, words) = compare(&reference, &candidate)?;
+    let unchanged = initial.numeric_eq(&h.session.test_reset_replay_snapshot(h.binding)?);
+    Ok(Pair { reference, candidate, differences, words, unchanged })
 }
 
 // The initial snapshot (no prefix) and the allocation after any genuine cache eviction for the four-borrow transient.
@@ -329,37 +364,28 @@ fn loaded_baseline<'ctx>(
 
 // A reset restores the initial snapshot, and a fresh arm reproduces the reference; returns whether the reset
 // recovered, the (differences, words) of the comparison and whether the recovery arm refused the foreign prior.
-fn recover_after_reset<'ctx>(
-    binding: &ModelBinding,
-    context: &Rc<Context<'ctx>>,
-    session: &mut QwenSession<'ctx>,
-    kar: &mut KarPleCache<'_>,
-    moe: &mut MoeWeightCache<'ctx>,
-    dense: &DenseWeightCache<'ctx>,
+fn recover_after_reset(
+    h: &mut Harness<'_, '_, '_>,
     (initial, reference): (&ResetReplaySnapshot, &Arm),
 ) -> Result<(bool, (usize, usize), bool)> {
-    session.reset()?;
-    let reset_recovered = initial.numeric_eq(&session.test_reset_replay_snapshot(binding)?);
-    let recovery = arm(binding, context, session, kar, moe, dense, false, false, || false)?;
+    h.session.reset()?;
+    let reset_recovered = initial.numeric_eq(&h.session.test_reset_replay_snapshot(h.binding)?);
+    let recovery = arm(h, (false, false), || false)?;
     let compared = compare(reference, &recovery)?;
     Ok((reset_recovered, compared, recovery.foreign_refused))
 }
 
 // The caller callback cancels at row one: the arm is refused as an executor cancellation after the callback ran.
-fn cancelled_arm<'ctx>(
-    binding: &ModelBinding,
-    context: &Rc<Context<'ctx>>,
-    session: &mut QwenSession<'ctx>,
-    kar: &mut KarPleCache<'_>,
-    moe: &mut MoeWeightCache<'ctx>,
-    dense: &DenseWeightCache<'ctx>,
-) -> bool {
+// Returns whether it was, and whether the session snapshot is unchanged afterwards.
+fn cancelled_arm(h: &mut Harness<'_, '_, '_>, initial: &ResetReplaySnapshot) -> Result<(bool, bool)> {
     let callback_seen = Cell::new(false);
-    matches!(
-        arm(binding, context, session, kar, moe, dense, false, true, || {
+    let cancelled = matches!(
+        arm(h, (false, true), || {
             callback_seen.set(true);
             true
         }),
         Err(Error::Unsupported(Stage::Executor))
-    ) && callback_seen.get()
+    ) && callback_seen.get();
+    let unchanged = initial.numeric_eq(&h.session.test_reset_replay_snapshot(h.binding)?);
+    Ok((cancelled, unchanged))
 }

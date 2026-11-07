@@ -65,23 +65,25 @@ impl<'ctx> Buffers<'ctx> {
     }
     fn from_pool(pool: Vec<DeviceBuffer<'ctx>>, lo: bool) -> Result<Self> {
         let mut pool = pool.into_iter();
-        let mut take = || pool.next().ok_or(Error::IdentityMismatch);
+        let images = Images::take(&mut pool, lo)?;
+        let projections = Projections::take(&mut pool)?;
+        let rolling = Rolling::take(&mut pool)?;
         Ok(Self {
-            mixed: take()?,
-            mixed_h: take()?,
-            mixed_bf: take()?,
-            mixed_bf_lo: if lo { Some(take()?) } else { None },
-            qkv: take()?,
-            z: take()?,
-            ab: take()?,
-            gate: take()?,
-            beta: take()?,
-            history: take()?,
-            next_history: take()?,
-            h: take()?,
-            y: take()?,
-            y16: take()?,
-            bo: take()?,
+            mixed: images.mixed,
+            mixed_h: images.mixed_h,
+            mixed_bf: images.mixed_bf,
+            mixed_bf_lo: images.mixed_bf_lo,
+            qkv: projections.qkv,
+            z: projections.z,
+            ab: projections.ab,
+            gate: projections.gate,
+            beta: projections.beta,
+            history: rolling.history,
+            next_history: rolling.next_history,
+            h: rolling.h,
+            y: rolling.y,
+            y16: rolling.y16,
+            bo: rolling.bo,
         })
     }
     pub(super) fn release(self) -> Result<()> {
@@ -106,6 +108,64 @@ impl<'ctx> Buffers<'ctx> {
         .flatten()
         .collect::<Vec<_>>();
         release_pool(pool)
+    }
+}
+type PoolIter<'ctx> = std::vec::IntoIter<DeviceBuffer<'ctx>>;
+fn next_buffer<'ctx>(pool: &mut PoolIter<'ctx>) -> Result<DeviceBuffer<'ctx>> {
+    pool.next().ok_or(Error::IdentityMismatch)
+}
+// The activation images of the pool: f32, high BF16 and, for the high-plus-low profile, the low BF16.
+struct Images<'ctx> {
+    mixed: DeviceBuffer<'ctx>,
+    mixed_h: DeviceBuffer<'ctx>,
+    mixed_bf: DeviceBuffer<'ctx>,
+    mixed_bf_lo: Option<DeviceBuffer<'ctx>>,
+}
+impl<'ctx> Images<'ctx> {
+    fn take(pool: &mut PoolIter<'ctx>, lo: bool) -> Result<Self> {
+        let mixed = next_buffer(pool)?;
+        let mixed_h = next_buffer(pool)?;
+        let mixed_bf = next_buffer(pool)?;
+        let mixed_bf_lo = if lo { Some(next_buffer(pool)?) } else { None };
+        Ok(Self { mixed, mixed_h, mixed_bf, mixed_bf_lo })
+    }
+}
+// The projection outputs of the pool.
+struct Projections<'ctx> {
+    qkv: DeviceBuffer<'ctx>,
+    z: DeviceBuffer<'ctx>,
+    ab: DeviceBuffer<'ctx>,
+    gate: DeviceBuffer<'ctx>,
+    beta: DeviceBuffer<'ctx>,
+}
+impl<'ctx> Projections<'ctx> {
+    fn take(pool: &mut PoolIter<'ctx>) -> Result<Self> {
+        let qkv = next_buffer(pool)?;
+        let z = next_buffer(pool)?;
+        let ab = next_buffer(pool)?;
+        let gate = next_buffer(pool)?;
+        let beta = next_buffer(pool)?;
+        Ok(Self { qkv, z, ab, gate, beta })
+    }
+}
+// The rolling histories and the recurrence outputs of the pool.
+struct Rolling<'ctx> {
+    history: DeviceBuffer<'ctx>,
+    next_history: DeviceBuffer<'ctx>,
+    h: DeviceBuffer<'ctx>,
+    y: DeviceBuffer<'ctx>,
+    y16: DeviceBuffer<'ctx>,
+    bo: DeviceBuffer<'ctx>,
+}
+impl<'ctx> Rolling<'ctx> {
+    fn take(pool: &mut PoolIter<'ctx>) -> Result<Self> {
+        let history = next_buffer(pool)?;
+        let next_history = next_buffer(pool)?;
+        let h = next_buffer(pool)?;
+        let y = next_buffer(pool)?;
+        let y16 = next_buffer(pool)?;
+        let bo = next_buffer(pool)?;
+        Ok(Self { history, next_history, h, y, y16, bo })
     }
 }
 pub(super) fn release_pool(pool: Vec<DeviceBuffer<'_>>) -> Result<()> {

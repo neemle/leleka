@@ -5,17 +5,11 @@ use super::*;
 
 pub(super) fn ple_cuda(
     context: &Context<'_>,
-    binding: &ModelBinding,
-    weights: &PleWeights,
-    embedding: &[f32],
-    streams: &[f32],
-    history: &[f32],
+    (binding, weights): (&ModelBinding, &PleWeights),
+    (embedding, streams, history): (&[f32], &[f32], &[f32]),
     resident: Option<(&DenseWeightCache<'_>, &PleResident)>,
 ) -> Result<PleCandidate> {
-    let emb = ple_upload_f32(context, embedding)?;
-    let key_values = ple_project(context, binding, weights, PleMatrixRole::Key, &emb, resident)?;
-    let value_values = ple_project(context, binding, weights, PleMatrixRole::Value, &emb, resident)?;
-    emb.release().map_err(ple_driver_error)?;
+    let (key_values, value_values) = project_key_value(context, (binding, weights), embedding, resident)?;
     let uploads = PleUploads::upload(context, (&key_values, &value_values), streams, history)?;
     let aux = resident.map(|(c, r)| c.ple_aux(r)).transpose()?;
     let owned = OwnedPleAux::upload(context, weights, aux.is_none())?;
@@ -26,6 +20,20 @@ pub(super) fn ple_cuda(
     work.release(uploads)?;
     owned.release()?;
     Ok(PleCandidate { streams: result_values, history: next_values })
+}
+
+// The key and value projections of the embedding, which is uploaded for them and released afterwards.
+fn project_key_value(
+    context: &Context<'_>,
+    (binding, weights): (&ModelBinding, &PleWeights),
+    embedding: &[f32],
+    resident: Option<(&DenseWeightCache<'_>, &PleResident)>,
+) -> Result<(Box<[f32]>, Box<[f32]>)> {
+    let emb = ple_upload_f32(context, embedding)?;
+    let key_values = ple_project(context, binding, weights, PleMatrixRole::Key, &emb, resident)?;
+    let value_values = ple_project(context, binding, weights, PleMatrixRole::Value, &emb, resident)?;
+    emb.release().map_err(ple_driver_error)?;
+    Ok((key_values, value_values))
 }
 
 // The device copies of the projected key/value and the residual streams and history of one PLE step.
@@ -207,6 +215,18 @@ fn project_resident_key(
     close?;
     Ok(values)
 }
+// The 64 rows of a matrix tile, read from the binding and uploaded.
+fn upload_tile<'ctx>(
+    context: &'ctx Context<'_>,
+    (binding, weights, role): (&ModelBinding, &PleWeights, PleMatrixRole),
+    first: usize,
+) -> Result<DeviceBuffer<'ctx>> {
+    let block = binding.ple_matrix_block(weights, role, first, 64).map_err(binding_error)?;
+    if block.rows() != 64 || block.bytes().len() != 64 * 2560 * 2 {
+        return Err(Error::InvalidDimension);
+    }
+    ple_upload(context, block.bytes())
+}
 fn project_tile(
     context: &Context<'_>,
     (binding, weights, role): (&ModelBinding, &PleWeights, PleMatrixRole),
@@ -219,11 +239,7 @@ fn project_tile(
         owned = None;
         cache.ple_value_tile(entry, first)?
     } else {
-        let block = binding.ple_matrix_block(weights, role, first, 64).map_err(binding_error)?;
-        if block.rows() != 64 || block.bytes().len() != 64 * 2560 * 2 {
-            return Err(Error::InvalidDimension);
-        }
-        owned = Some(ple_upload(context, block.bytes())?);
+        owned = Some(upload_tile(context, (binding, weights, role), first)?);
         owned.as_ref().ok_or(Error::IdentityMismatch)?
     };
     context
