@@ -147,10 +147,8 @@ pub(super) fn render_native(messages: &[Message<'_>], effort: Effort, tools: &[J
 }
 
 fn message_object(message: &Message<'_>) -> Json {
-    let mut fields = vec![
-        ("role".to_owned(), Json::str(message.role.name())),
-        ("content".to_owned(), Json::str(message.content)),
-    ];
+    let mut fields =
+        vec![("role".to_owned(), Json::str(message.role.name())), ("content".to_owned(), Json::str(message.content))];
     if let Some(reasoning) = message.reasoning {
         fields.push(("reasoning_content".to_owned(), Json::str(reasoning)));
     }
