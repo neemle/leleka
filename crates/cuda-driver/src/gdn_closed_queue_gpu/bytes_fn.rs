@@ -25,6 +25,33 @@ pub(super) fn pattern(count: usize, salt: usize, modulus: usize, scale: f32, off
     (0..count).map(|i| ((i * 7 + salt * 13) % modulus) as f32 * scale - offset).collect()
 }
 impl<'a> Row<'a> {
+    /// The convolution owners of this row over the given QKV owner (the row's own or a retained columns owner).
+    pub(super) fn conv_buffers<'s>(&'s self, qkv: &'s DeviceBuffer<'s>) -> GdnConvBuffers<'s> {
+        GdnConvBuffers {
+            history: &self.history,
+            qkv,
+            weights: &self.weights,
+            next_history: &self.next_history,
+            raw: &self.raw,
+            h: &self.h,
+        }
+    }
+    /// The recurrence owners of this row writing `next_state`.
+    pub(super) fn recurrence_buffers<'s>(&'s self, next_state: &'s DeviceBuffer<'s>) -> GdnRecurrenceBuffers<'s> {
+        GdnRecurrenceBuffers {
+            state: &self.state,
+            qk: &self.qk,
+            h: &self.h,
+            gate: &self.gate,
+            beta: &self.sigmoid,
+            next_state,
+            readout: &self.readout,
+        }
+    }
+    /// The output-norm owners of this row.
+    pub(super) fn out_norm_buffers(&self) -> GdnOutNormBuffers<'_> {
+        GdnOutNormBuffers { readout: &self.readout, z: &self.z, gamma: &self.gamma, normalized: &self.normalized }
+    }
     pub(super) fn new(context: &'a Context<'_>, salt: usize, poison: Poison) -> Result<Self> {
         let (host_alpha, host_weights, host_state, host_z) = Self::host_inputs(salt, poison);
         let [history, qkv, weights, alpha, beta_raw] = Self::upload_front(context, salt, [&host_weights, &host_alpha])?;
@@ -177,7 +204,7 @@ pub(super) fn queued<'q>(queue: &'q mut GdnRowQueue<'_>, row: &'q Row<'_>) -> Re
     let mut prefix = queue.begin()?;
     prefix.scan_alpha(&row.alpha)?;
     prefix.scan_beta_raw(&row.beta_raw)?;
-    prefix.conv_silu(&row.history, &row.qkv, &row.weights, &row.next_history, &row.raw, &row.h)?;
+    prefix.conv_silu(row.conv_buffers(&row.qkv))?;
     queue_after_conv(&mut prefix, row)?;
     prefix.finish()
 }
@@ -187,9 +214,9 @@ fn queue_after_conv<'l>(prefix: &mut GdnRowPrefix<'l, '_>, row: &'l Row<'_>) -> 
     prefix.qk_l2(&row.h, &row.qk, EPSILON)?;
     prefix.beta_sigmoid(&row.beta_raw, &row.sigmoid)?;
     prefix.gate_softplus(&row.alpha, &row.dt, &row.a, &row.gate)?;
-    prefix.recurrence(&row.state, &row.qk, &row.h, &row.gate, &row.sigmoid, &row.next_state, &row.readout)?;
+    prefix.recurrence(row.recurrence_buffers(&row.next_state))?;
     prefix.scan_z(&row.z)?;
-    prefix.out_norm(&row.readout, &row.z, &row.gamma, &row.normalized, EPSILON)?;
+    prefix.out_norm(row.out_norm_buffers(), EPSILON)?;
     prefix.fetch_next_history(&row.next_history)
 }
 
@@ -205,7 +232,7 @@ pub(super) fn queued_columns<'q>(
     prefix.scan_qkv_columns(columns, index)?;
     prefix.scan_alpha(&row.alpha)?;
     prefix.scan_beta_raw(&row.beta_raw)?;
-    prefix.conv_silu_columns(&row.history, columns, index, &row.weights, &row.next_history, &row.raw, &row.h)?;
+    prefix.conv_silu_columns(row.conv_buffers(columns), index)?;
     queue_after_conv(&mut prefix, row)?;
     prefix.finish()
 }

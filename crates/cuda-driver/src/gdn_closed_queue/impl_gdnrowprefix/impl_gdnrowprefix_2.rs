@@ -153,15 +153,8 @@ impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
     }
     /// Original convolution, then the raw, next-history and H scans in the
     /// legacy readback order.
-    pub fn conv_silu(
-        &mut self,
-        history: &'lease DeviceBuffer<'lease>,
-        qkv: &'lease DeviceBuffer<'lease>,
-        weights: &'lease DeviceBuffer<'lease>,
-        next_history: &'lease DeviceBuffer<'lease>,
-        raw: &'lease DeviceBuffer<'lease>,
-        h: &'lease DeviceBuffer<'lease>,
-    ) -> Result<()> {
+    pub fn conv_silu(&mut self, buffers: GdnConvBuffers<'lease>) -> Result<()> {
+        let GdnConvBuffers { history, qkv, weights, next_history, raw, h } = buffers;
         let result = (|| {
             self.ready(Step::Conv)?;
             if self.columns.is_some() {
@@ -181,17 +174,10 @@ impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
     /// The same convolution over the retained, already scanned QKV row. The
     /// whole batched owner is admitted first; only the fixed row range is
     /// derived from it.
-    #[allow(clippy::too_many_arguments)] // Six fixed source-defined owners and the row.
-    pub fn conv_silu_columns(
-        &mut self,
-        history: &'lease DeviceBuffer<'lease>,
-        columns: &'lease DeviceBuffer<'lease>,
-        row: usize,
-        weights: &'lease DeviceBuffer<'lease>,
-        next_history: &'lease DeviceBuffer<'lease>,
-        raw: &'lease DeviceBuffer<'lease>,
-        h: &'lease DeviceBuffer<'lease>,
-    ) -> Result<()> {
+    ///
+    /// `buffers.qkv` is the whole batched columns owner here.
+    pub fn conv_silu_columns(&mut self, buffers: GdnConvBuffers<'lease>, row: usize) -> Result<()> {
+        let GdnConvBuffers { history, qkv: columns, weights, next_history, raw, h } = buffers;
         let bufs = [history, columns, weights, next_history, raw, h];
         let result = (|| {
             self.ready(Step::Conv)?;

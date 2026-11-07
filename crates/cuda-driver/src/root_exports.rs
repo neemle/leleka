@@ -65,7 +65,9 @@ pub use qwen_dispatch::qwen_shared_tail::{
 };
 
 // Additive closed MTP input transport owners.
-pub use qwen_dispatch::gdn_closed_queue::{GdnQueueStage, GdnRowCompletion, GdnRowPrefix, GdnRowQueue};
+pub use qwen_dispatch::gdn_closed_queue::{
+    GdnConvBuffers, GdnOutNormBuffers, GdnQueueStage, GdnRecurrenceBuffers, GdnRowCompletion, GdnRowPrefix, GdnRowQueue,
+};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::gdn_fused_t1::{
     GDN_FUSED_T1_PERSISTENT_BYTES, GDN_FUSED_T1_STATE_BYTES, GdnFusedCompletion, GdnFusedPrefix, GdnFusedStage,

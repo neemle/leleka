@@ -3,25 +3,39 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The batched image of one retained-row case: the salt, the number of rows and the used row.
+#[derive(Clone, Copy)]
+pub(super) struct ColumnsCase {
+    pub(super) salt: usize,
+    pub(super) tokens: usize,
+    pub(super) used: usize,
+}
+
+/// Which rows of the batched image carry a non-finite word.
+#[derive(Clone, Copy)]
+pub(super) struct ColumnsPoison {
+    pub(super) used: bool,
+    pub(super) other: bool,
+}
+
 /// Retained-row QKV must match the original sequence over the same row bit for
 /// bit; non-finite words in OTHER rows must not matter, in the used row they
 /// must refuse at the first stage.
-#[allow(clippy::too_many_arguments)] // Test case selectors, not caller geometry.
 pub(super) fn columns_pair(
     context: &Context<'_>,
     queue: &mut GdnRowQueue<'_>,
-    salt: usize,
-    tokens: usize,
-    used: usize,
-    poison_used: bool,
-    poison_other: bool,
+    case: ColumnsCase,
+    poison: ColumnsPoison,
     report: &mut Report,
 ) -> Result<()> {
+    let ColumnsCase { salt, tokens, used } = case;
+    let ColumnsPoison { used: poison_used, other: poison_other } = poison;
     let image = poisoned_image(salt, tokens, used, poison_used, poison_other);
     let mut old = Row::new(context, salt, Poison::default())?;
     let actual = Row::new(context, salt, Poison::default())?;
     let columns = upload(context, &image)?;
-    let operation = compare_columns(context, queue, (&mut old, &actual), (&columns, used), poison_used, report);
+    let retained = RetainedColumns { buffer: &columns, row: used, poisoned: poison_used };
+    let operation = compare_columns(context, queue, (&mut old, &actual), retained, report);
     combine(combine(combine(operation, old.release()), actual.release()), columns.release())
 }
 
@@ -39,19 +53,27 @@ fn poisoned_image(salt: usize, tokens: usize, used: usize, poison_used: bool, po
     image
 }
 
-/// The original sequence over `rows.0`, then the queued program over `rows.1` with `columns` (buffer, row index).
+/// The retained batched QKV owner, the used row index and whether that row is poisoned.
+#[derive(Clone, Copy)]
+struct RetainedColumns<'a> {
+    buffer: &'a DeviceBuffer<'a>,
+    row: usize,
+    poisoned: bool,
+}
+
+/// The original sequence over `rows.0`, then the queued program over `rows.1` with the retained `columns`.
 fn compare_columns(
     context: &Context<'_>,
     queue: &mut GdnRowQueue<'_>,
     rows: (&mut Row<'_>, &Row<'_>),
-    columns: (&DeviceBuffer<'_>, usize),
-    poison_used: bool,
+    columns: RetainedColumns<'_>,
     report: &mut Report,
 ) -> Result<()> {
     let (old, actual) = rows;
+    let RetainedColumns { buffer, row, poisoned: poison_used } = columns;
     scalar(context, old)?;
     let expected = old.products()?;
-    let completion = queued_columns(queue, actual, columns.0, columns.1)?;
+    let completion = queued_columns(queue, actual, buffer, row)?;
     report.guards += 1;
     if poison_used {
         note_qkv_refusal(&completion, report);

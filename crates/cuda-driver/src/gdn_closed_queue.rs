@@ -115,6 +115,40 @@ pub struct GdnRowPrefix<'lease, 'ctx> {
     fetch: Option<ffi::BufferHandle>,
 }
 
+/// The six owners of the original convolution: the history and the QKV input (for the retained-row form the whole
+/// batched columns owner), the conv weights, the next history and the raw and H outputs.
+#[derive(Clone, Copy)]
+pub struct GdnConvBuffers<'lease> {
+    pub history: &'lease DeviceBuffer<'lease>,
+    pub qkv: &'lease DeviceBuffer<'lease>,
+    pub weights: &'lease DeviceBuffer<'lease>,
+    pub next_history: &'lease DeviceBuffer<'lease>,
+    pub raw: &'lease DeviceBuffer<'lease>,
+    pub h: &'lease DeviceBuffer<'lease>,
+}
+
+/// The seven owners of the recurrence: the current state, the Q/K and H producers, the gate and the beta sigmoid, the
+/// next state and the readout.
+#[derive(Clone, Copy)]
+pub struct GdnRecurrenceBuffers<'lease> {
+    pub state: &'lease DeviceBuffer<'lease>,
+    pub qk: &'lease DeviceBuffer<'lease>,
+    pub h: &'lease DeviceBuffer<'lease>,
+    pub gate: &'lease DeviceBuffer<'lease>,
+    pub beta: &'lease DeviceBuffer<'lease>,
+    pub next_state: &'lease DeviceBuffer<'lease>,
+    pub readout: &'lease DeviceBuffer<'lease>,
+}
+
+/// The four owners of the output norm: the readout and Z inputs, the gamma weights and the normalized output.
+#[derive(Clone, Copy)]
+pub struct GdnOutNormBuffers<'lease> {
+    pub readout: &'lease DeviceBuffer<'lease>,
+    pub z: &'lease DeviceBuffer<'lease>,
+    pub gamma: &'lease DeviceBuffer<'lease>,
+    pub normalized: &'lease DeviceBuffer<'lease>,
+}
+
 /// Completed drain. A numerical refusal withholds the canonical next history.
 pub struct GdnRowCompletion {
     refusal: Option<GdnQueueStage>,

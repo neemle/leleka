@@ -101,10 +101,10 @@ mod columns_pair_fn;
 #[allow(unused_imports)]
 use columns_pair_fn::clean_pair;
 #[allow(unused_imports)]
-use columns_pair_fn::columns_pair;
-#[allow(unused_imports)]
 use columns_pair_fn::compare;
 #[allow(unused_imports)]
 use columns_pair_fn::refusal_case;
 #[allow(unused_imports)]
 use columns_pair_fn::refuse;
+#[allow(unused_imports)]
+use columns_pair_fn::{ColumnsCase, ColumnsPoison, columns_pair};

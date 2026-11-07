@@ -47,9 +47,10 @@ fn clean_and_refused_rows(context: &Context<'_>, queue: &mut GdnRowQueue<'_>, re
 /// irrelevant, the USED row refuses.
 fn column_groups(context: &Context<'_>, queue: &mut GdnRowQueue<'_>, report: &mut Report) -> Result<()> {
     for (tokens, used) in [(3usize, 0usize), (3, 1), (3, 2), (64, 63)] {
-        columns_pair(context, queue, 8, tokens, used, false, false, report)?;
-        columns_pair(context, queue, 8, tokens, used, false, true, report)?;
-        columns_pair(context, queue, 8, tokens, used, true, false, report)?;
+        let case = ColumnsCase { salt: 8, tokens, used };
+        columns_pair(context, queue, case, ColumnsPoison { used: false, other: false }, report)?;
+        columns_pair(context, queue, case, ColumnsPoison { used: false, other: true }, report)?;
+        columns_pair(context, queue, case, ColumnsPoison { used: true, other: false }, report)?;
         clean_pair(context, queue, 3, report)?;
     }
     Ok(())
@@ -71,17 +72,13 @@ fn admission_refusals(
 fn scan_order_refusals(queue: &mut GdnRowQueue<'_>, row: &Row<'_>, report: &mut Report) -> Result<()> {
     // Convolution before the two input scans.
     let mut prefix = queue.begin()?;
-    refuse(
-        prefix.conv_silu(&row.history, &row.qkv, &row.weights, &row.next_history, &row.raw, &row.h),
-        Error::InvalidQwenShape,
-        report,
-    )?;
+    refuse(prefix.conv_silu(row.conv_buffers(&row.qkv)), Error::InvalidQwenShape, report)?;
     refuse(prefix.finish(), Error::InvalidQwenShape, report)?;
     // Q/K over a buffer that is not the convolution H output.
     let mut prefix = queue.begin()?;
     prefix.scan_alpha(&row.alpha)?;
     prefix.scan_beta_raw(&row.beta_raw)?;
-    prefix.conv_silu(&row.history, &row.qkv, &row.weights, &row.next_history, &row.raw, &row.h)?;
+    prefix.conv_silu(row.conv_buffers(&row.qkv))?;
     refuse(prefix.qk_l2(&row.raw, &row.qk, EPSILON), Error::InvalidQwenShape, report)?;
     // A latched admission error still drains the admitted prefix first.
     refuse(prefix.finish(), Error::InvalidQwenShape, report)
@@ -92,15 +89,11 @@ fn recurrence_refusals(queue: &mut GdnRowQueue<'_>, row: &Row<'_>, report: &mut 
     let mut prefix = queue.begin()?;
     prefix.scan_alpha(&row.alpha)?;
     prefix.scan_beta_raw(&row.beta_raw)?;
-    prefix.conv_silu(&row.history, &row.qkv, &row.weights, &row.next_history, &row.raw, &row.h)?;
+    prefix.conv_silu(row.conv_buffers(&row.qkv))?;
     prefix.qk_l2(&row.h, &row.qk, EPSILON)?;
     prefix.beta_sigmoid(&row.beta_raw, &row.sigmoid)?;
     prefix.gate_softplus(&row.alpha, &row.dt, &row.a, &row.gate)?;
-    refuse(
-        prefix.recurrence(&row.state, &row.qk, &row.h, &row.gate, &row.sigmoid, &row.state, &row.readout),
-        Error::OutputAliasesInput,
-        report,
-    )?;
+    refuse(prefix.recurrence(row.recurrence_buffers(&row.state)), Error::OutputAliasesInput, report)?;
     refuse(prefix.finish(), Error::OutputAliasesInput, report)
 }
 
@@ -129,7 +122,7 @@ fn fetch_refusals(queue: &mut GdnRowQueue<'_>, row: &Row<'_>, report: &mut Repor
     let mut prefix = queue.begin()?;
     prefix.scan_alpha(&row.alpha)?;
     prefix.scan_beta_raw(&row.beta_raw)?;
-    prefix.conv_silu(&row.history, &row.qkv, &row.weights, &row.next_history, &row.raw, &row.h)?;
+    prefix.conv_silu(row.conv_buffers(&row.qkv))?;
     refuse(prefix.fetch_next_history(&row.history), Error::InvalidQwenShape, report)?;
     refuse(prefix.finish(), Error::InvalidQwenShape, report)?;
     let mut prefix = queue.begin()?;
@@ -194,11 +187,7 @@ fn retained_host_conv(
     prefix.scan_qkv_columns(image, 1)?;
     prefix.scan_alpha(&row.alpha)?;
     prefix.scan_beta_raw(&row.beta_raw)?;
-    refuse(
-        prefix.conv_silu(&row.history, &row.qkv, &row.weights, &row.next_history, &row.raw, &row.h),
-        Error::InvalidQwenShape,
-        report,
-    )?;
+    refuse(prefix.conv_silu(row.conv_buffers(&row.qkv)), Error::InvalidQwenShape, report)?;
     refuse(prefix.finish(), Error::InvalidQwenShape, report)
 }
 
@@ -214,10 +203,6 @@ fn retained_conv_columns(
     prefix.scan_qkv_columns(image, 1)?;
     prefix.scan_alpha(&row.alpha)?;
     prefix.scan_beta_raw(&row.beta_raw)?;
-    refuse(
-        prefix.conv_silu_columns(&row.history, conv.0, conv.1, &row.weights, &row.next_history, &row.raw, &row.h),
-        Error::InvalidQwenShape,
-        report,
-    )?;
+    refuse(prefix.conv_silu_columns(row.conv_buffers(conv.0), conv.1), Error::InvalidQwenShape, report)?;
     refuse(prefix.finish(), Error::InvalidQwenShape, report)
 }
