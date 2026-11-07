@@ -47,52 +47,38 @@ fn cpu_pool_runs_every_expert_format_pair() {
     let downs = [DownFormat::Iq4Nl, DownFormat::Q2_0];
     for gu in gates {
         for down in downs {
-            probe_pair(&mut pool, gu, down, rows);
+            let (gq, gb) = gate_up_block(gu);
+            let (dq, db) = down_block(down);
+            let gsize = H / gq * gb * FF;
+            let dsize = FF / dq * db * H;
+            let input = vec![0.5f32; rows * H].into_boxed_slice();
+            let job = match PreparedJob::new(
+                gu,
+                down,
+                vec![0u8; gsize].into_boxed_slice(),
+                vec![0u8; gsize].into_boxed_slice(),
+                vec![0u8; dsize].into_boxed_slice(),
+                input,
+                rows,
+            ) {
+                Ok(job) => job,
+                Err(e) => {
+                    eprintln!("PREFLIGHT PreparedJob::new({gu:?}, {down:?}) ERR: {e:?}");
+                    continue;
+                }
+            };
+            let started = std::time::Instant::now();
+            let result = pool.start(vec![job], 48 << 20).and_then(|pending| pending.join());
+            match result {
+                Ok(done) => {
+                    let finite = done.into_iter().all(|j| j.into_values().iter().all(|v| v.is_finite()));
+                    eprintln!(
+                        "PREFLIGHT cpu expert {gu:?} x {down:?} rows={rows} ok finite={finite} in {:?}",
+                        started.elapsed()
+                    );
+                }
+                Err(e) => eprintln!("PREFLIGHT cpu expert {gu:?} x {down:?} ERR: {e:?}"),
+            }
         }
-    }
-}
-
-/// A zero-filled job of the pair (valid FP16 headers, constant activation).
-fn zero_job(gu: GateUpFormat, down: DownFormat, rows: usize) -> Result<PreparedJob, leleka_native_cpu_expert::Error> {
-    let (gq, gb) = gate_up_block(gu);
-    let (dq, db) = down_block(down);
-    let gsize = H / gq * gb * FF;
-    let dsize = FF / dq * db * H;
-    let input = vec![0.5f32; rows * H].into_boxed_slice();
-    PreparedJob::new(
-        gu,
-        down,
-        vec![0u8; gsize].into_boxed_slice(),
-        vec![0u8; gsize].into_boxed_slice(),
-        vec![0u8; dsize].into_boxed_slice(),
-        input,
-        rows,
-    )
-}
-
-/// Starts the job on the pool and joins it: whether every returned value is finite, and how long it took.
-fn run_timed(
-    pool: &mut CpuPool,
-    job: PreparedJob,
-) -> (Result<bool, leleka_native_cpu_expert::Error>, std::time::Duration) {
-    let started = std::time::Instant::now();
-    let result = pool.start(vec![job], 48 << 20).and_then(|pending| pending.join());
-    let finite = result.map(|done| done.into_iter().all(|j| j.into_values().iter().all(|v| v.is_finite())));
-    (finite, started.elapsed())
-}
-
-fn probe_pair(pool: &mut CpuPool, gu: GateUpFormat, down: DownFormat, rows: usize) {
-    let job = match zero_job(gu, down, rows) {
-        Ok(job) => job,
-        Err(e) => {
-            eprintln!("PREFLIGHT PreparedJob::new({gu:?}, {down:?}) ERR: {e:?}");
-            return;
-        }
-    };
-    match run_timed(pool, job) {
-        (Ok(finite), elapsed) => {
-            eprintln!("PREFLIGHT cpu expert {gu:?} x {down:?} rows={rows} ok finite={finite} in {elapsed:?}");
-        }
-        (Err(e), _) => eprintln!("PREFLIGHT cpu expert {gu:?} x {down:?} ERR: {e:?}"),
     }
 }

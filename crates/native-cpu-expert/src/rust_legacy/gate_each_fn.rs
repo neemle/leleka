@@ -1,4 +1,4 @@
-//! Planar Q2 row walkers for the pool (gate/up and down, one callback per cell) and the single-token whole expert.
+//! Moved out of the parent module by STRA-338: fn gate_each, fn down_each, impl Default_for_SingleScratch, fn whole_single.
 
 #[allow(unused_imports)]
 use super::*;
@@ -13,12 +13,27 @@ pub(in super::super) fn gate_each(
     mut write: impl FnMut(usize, usize, f32),
 ) {
     let empty = ActQ::default();
-    let aa = activation_refs(a.iter().copied(), &empty);
+    let mut aa = [&empty; MAX_ROWS];
+    for t in 0..a.len() {
+        aa[t] = &a[t].0;
+    }
     let mut g = [0.0; MAX_ROWS];
     let mut u = g;
     for r in r0..r1 {
-        gate_row(blob, r, &aa[..a.len()], &mut g[..a.len()], false);
-        up_row(blob, r, &aa[..a.len()], &mut u[..a.len()], false);
+        row(
+            &blob[(2 * r) * 640..(2 * r + 1) * 640],
+            &blob[GU_SCALES + 2 * r * 80..GU_SCALES + (2 * r + 1) * 80],
+            &aa[..a.len()],
+            &mut g[..a.len()],
+            false,
+        );
+        row(
+            &blob[(2 * r + 1) * 640..(2 * r + 2) * 640],
+            &blob[GU_SCALES + (2 * r + 1) * 80..GU_SCALES + (2 * r + 2) * 80],
+            &aa[..a.len()],
+            &mut u[..a.len()],
+            false,
+        );
         for t in 0..a.len() {
             write(t, r, silu(g[t], u[t]));
         }
@@ -32,12 +47,21 @@ pub(in super::super) fn down_each(
     mut write: impl FnMut(usize, usize, f32),
 ) {
     let empty = ActQ::default();
-    let aa = activation_refs(a.iter().copied(), &empty);
+    let mut aa = [&empty; MAX_ROWS];
+    for t in 0..a.len() {
+        aa[t] = &a[t].0;
+    }
     let mut v = [0.0; MAX_ROWS];
     for r in r0..r1 {
-        down_row(blob, r, &aa[..a.len()], &mut v[..a.len()], false);
-        for (t, cell) in v[..a.len()].iter().enumerate() {
-            write(t, r, *cell);
+        row(
+            &blob[D_CODES + r * 160..D_CODES + (r + 1) * 160],
+            &blob[D_SCALES + r * 20..D_SCALES + (r + 1) * 20],
+            &aa[..a.len()],
+            &mut v[..a.len()],
+            false,
+        );
+        for t in 0..a.len() {
+            write(t, r, v[t]);
         }
     }
 }
@@ -51,13 +75,31 @@ pub(in super::super) fn whole_single(blob: &[u8], a: &PlanarActivation, out: &mu
     let mut g = [0.0];
     let mut u = [0.0];
     for r in 0..FF {
-        gate_row(blob, r, &[&a.0], &mut g, oracle);
-        up_row(blob, r, &[&a.0], &mut u, oracle);
+        row(
+            &blob[(2 * r) * 640..(2 * r + 1) * 640],
+            &blob[GU_SCALES + 2 * r * 80..GU_SCALES + (2 * r + 1) * 80],
+            &[&a.0],
+            &mut g,
+            oracle,
+        );
+        row(
+            &blob[(2 * r + 1) * 640..(2 * r + 2) * 640],
+            &blob[GU_SCALES + (2 * r + 1) * 80..GU_SCALES + (2 * r + 2) * 80],
+            &[&a.0],
+            &mut u,
+            oracle,
+        );
         s.ff[r] = silu(g[0], u[0]);
     }
     s.a2.quantize(&s.ff).expect("admitted legacy whole geometry");
     for (r, o) in out.iter_mut().enumerate() {
-        down_row(blob, r, &[&s.a2.0], &mut g, oracle);
+        row(
+            &blob[D_CODES + r * 160..D_CODES + (r + 1) * 160],
+            &blob[D_SCALES + r * 20..D_SCALES + (r + 1) * 20],
+            &[&s.a2.0],
+            &mut g,
+            oracle,
+        );
         *o = g[0];
     }
 }

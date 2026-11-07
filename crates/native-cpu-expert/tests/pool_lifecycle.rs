@@ -108,8 +108,8 @@ fn run(
     pool.compute_group(GU, DOWN, &BorrowedGroup { tokens, experts: &experts, stride: STRIDE }, out)
 }
 
-/// Dropping the pool must stop AND join every worker: no thread may outlive it (a worker that survived `Drop` could
-/// still hold raw pointers into caller memory), including after a refused (non-finite) group.
+/// Dropping the pool must stop AND join every worker: no thread may outlive it (a worker that survived `Drop` could still
+/// hold raw pointers into caller memory), including after a refused (non-finite) group.
 #[test]
 fn dropping_the_pool_joins_every_worker() {
     let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
@@ -129,10 +129,10 @@ fn dropping_the_pool_joins_every_worker() {
     }
 }
 
-/// Back-to-back groups separated by idle gaps shorter and longer than the 20 ms spin window (workers spinning, then
-/// asleep on the condvar, then woken while a new epoch is published) must stay bit-identical to the first result. A
-/// delayed sleeper carrying an old epoch into the claim, or a host that mutated the batch before every worker parked,
-/// would show up as a changed or missing output row.
+/// Back-to-back groups separated by idle gaps shorter and longer than the 20 ms spin window (workers spinning, then asleep
+/// on the condvar, then woken while a new epoch is published) must stay bit-identical to the first result. A delayed
+/// sleeper carrying an old epoch into the claim, or a host that mutated the batch before every worker parked, would show
+/// up as a changed or missing output row.
 #[test]
 fn repeated_groups_across_idle_gaps_are_bit_identical() {
     let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
@@ -174,11 +174,11 @@ fn settles_named(prefix: &str, expected: usize) -> bool {
     threads_named(prefix) == expected
 }
 
-/// The owned-batch coordinator (`CpuPool`: a coordinator thread that owns the native pool, jobs moved by value) must
-/// join the coordinator and all its workers on drop, after a completed batch.
+/// The owned-batch coordinator (`CpuPool`: a coordinator thread that owns the native pool, jobs moved by value) must join the
+/// coordinator and all its workers on drop, after a completed batch.
 #[test]
 fn owned_pool_drop_joins_coordinator_and_workers() {
-    use leleka_native_cpu_expert::CpuPool;
+    use leleka_native_cpu_expert::{CpuPool, PreparedJob};
     let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
     assert_eq!(threads_named("leleka-cpu-miss"), 0);
     let mut owned = match CpuPool::new(2) {
@@ -188,17 +188,6 @@ fn owned_pool_drop_joins_coordinator_and_workers() {
             return;
         }
     };
-    run_one_owned_job(&mut owned);
-    assert_eq!(threads_named("leleka-cpu-miss"), 1);
-    assert_eq!(expert_threads(), owned.workers());
-    drop(owned);
-    assert!(settles_named("leleka-cpu-miss", 0), "the coordinator thread survived Drop");
-    assert!(settles_to(0), "a pool worker survived the coordinator's Drop");
-}
-
-/// One expert through the owned-batch coordinator; its rows come back finite.
-fn run_one_owned_job(owned: &mut leleka_native_cpu_expert::CpuPool) {
-    use leleka_native_cpu_expert::PreparedJob;
     let bank = bank(1);
     let job = PreparedJob::new(
         GU,
@@ -213,6 +202,11 @@ fn run_one_owned_job(owned: &mut leleka_native_cpu_expert::CpuPool) {
     let done = owned.start(vec![job], 64 << 20).expect("start").join().expect("join");
     assert_eq!(done.len(), 1);
     assert!(done.into_iter().next().expect("one job").into_values().iter().all(|v| v.is_finite()));
+    assert_eq!(threads_named("leleka-cpu-miss"), 1);
+    assert_eq!(expert_threads(), owned.workers());
+    drop(owned);
+    assert!(settles_named("leleka-cpu-miss", 0), "the coordinator thread survived Drop");
+    assert!(settles_to(0), "a pool worker survived the coordinator's Drop");
 }
 
 /// The Original-style `ExpertPool` (public, not used by the serve path) has the same obligation: Drop stops and joins.
