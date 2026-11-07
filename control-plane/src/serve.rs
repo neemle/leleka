@@ -60,7 +60,7 @@ async fn boot(
     BoxError,
 > {
     let (mut config, response_history) = load_config(config_path).await?;
-    config.check_host().await?;
+    config.probe_host().await?;
     let embedded = resolve_embedded_engine(&mut config)?;
     config.provision().await?;
     let listener = tokio::net::TcpListener::bind(config.bind).await?;

@@ -35,7 +35,8 @@ impl Profile {
             + ms(self.down_region)
             + ms(self.lm_head);
         format!(
-            "per token ms: qkv {:.1} | attention {:.1} | o-proj {:.1} | router {:.1} | gate+up {:.1} | activation {:.1} | down {:.1} | lm-head {:.1} | total {:.1}",
+            "per token ms: qkv {:.1} | attention {:.1} | o-proj {:.1} | router {:.1} | gate+up {:.1} | activation \
+                {:.1} | down {:.1} | lm-head {:.1} | total {:.1}",
             ms(self.qkv_region),
             ms(self.attention),
             ms(self.o_region),

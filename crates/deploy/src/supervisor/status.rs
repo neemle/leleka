@@ -2,15 +2,15 @@
 
 use super::*;
 
-impl Supervisor {
+impl ServiceSupervisor {
     pub(super) fn set_phase(&mut self, phase: Phase, message: &str) {
         self.phase = phase;
         self.message = message.to_owned();
         self.write_status();
     }
 
-    /// Rewrite the status file as it is, so that its `updated_unix` shows that the supervisor is alive (`leleka status` calls a
-    /// status that is minutes old stale).
+    /// Rewrite the status file as it is, so that its `updated_unix` shows that the supervisor is alive (`leleka status`
+    /// calls a status that is minutes old stale).
     pub(super) fn heartbeat(&mut self) {
         self.write_status();
     }

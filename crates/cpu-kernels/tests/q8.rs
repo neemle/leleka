@@ -68,7 +68,18 @@ fn portable_half_conversion_equals_the_f16c_instruction() {
         return;
     }
     let mut rng = Lcg(0x16);
-    let mut values: Vec<f32> = vec![
+    let mut values = half_edge_values();
+    push_half_neighbourhoods(&mut values);
+    push_random_values(&mut values, &mut rng);
+    for v in values {
+        let a = leleka_cpu_sys::f32_to_f16_bits_scalar(v);
+        let b = leleka_cpu_sys::f32_to_f16_bits_f16c(v).unwrap();
+        assert_eq!(a, b, "value {v:e} (bits {:08x})", v.to_bits());
+    }
+}
+
+fn half_edge_values() -> Vec<f32> {
+    vec![
         0.0,
         -0.0,
         1.0,
@@ -88,8 +99,11 @@ fn portable_half_conversion_equals_the_f16c_instruction() {
         f32::MIN_POSITIVE,
         f32::INFINITY,
         f32::NEG_INFINITY,
-    ];
-    // Every half value, its midpoints with the next value, and values a hair either side.
+    ]
+}
+
+/// Every half value, its midpoints with the next value, and values a hair either side.
+fn push_half_neighbourhoods(values: &mut Vec<f32>) {
     for h in 0..0x7C00u32 {
         let lo = f32::from_bits(half_bits_to_f32_bits(h as u16));
         let hi = f32::from_bits(half_bits_to_f32_bits((h + 1) as u16));
@@ -99,6 +113,9 @@ fn portable_half_conversion_equals_the_f16c_instruction() {
         values.push(f32::from_bits((mid as f32).to_bits() + 1));
         values.push(f32::from_bits((mid as f32).to_bits() - 1));
     }
+}
+
+fn push_random_values(values: &mut Vec<f32>, rng: &mut Lcg) {
     for _ in 0..400_000 {
         let bits = (rng.next() as u32) & 0x7FFF_FFFF;
         let v = f32::from_bits(bits);
@@ -106,11 +123,6 @@ fn portable_half_conversion_equals_the_f16c_instruction() {
             values.push(v);
             values.push(-v);
         }
-    }
-    for v in values {
-        let a = leleka_cpu_sys::f32_to_f16_bits_scalar(v);
-        let b = leleka_cpu_sys::f32_to_f16_bits_f16c(v).unwrap();
-        assert_eq!(a, b, "value {v:e} (bits {:08x})", v.to_bits());
     }
 }
 
@@ -147,41 +159,51 @@ fn quantizer_levels_are_bit_identical_and_match_ggml_except_on_ties() {
             let reference = oracle::quantize_q8_0(&x);
             assert_eq!(reference.len(), scalar.len());
             for b in 0..blocks {
-                assert_eq!(
-                    block_scale_bits(&scalar, b),
-                    block_scale_bits(&reference, b),
-                    "{name} block {b} scale"
-                );
-                let d = leleka_half_to_f32(block_scale_bits(&reference, b));
-                // The reference derives its multiplier from the unrounded scale; recompute it the same way.
-                let amax = x[b * 32..(b + 1) * 32]
-                    .iter()
-                    .fold(0f32, |m, v| m.max(v.abs()));
-                let unrounded = amax / 127.0;
-                let id = if unrounded != 0.0 {
-                    1.0 / unrounded
-                } else {
-                    0.0
-                };
-                let _ = d;
-                for j in 0..32 {
-                    let ours = scalar[b * Q8_0_BLOCK_BYTES + 2 + j] as i8;
-                    let theirs = reference[b * Q8_0_BLOCK_BYTES + 2 + j] as i8;
-                    let scaled = x[b * 32 + j] * id;
-                    let tie = (scaled - scaled.trunc()).abs() == 0.5;
-                    if tie {
-                        assert!(
-                            (i32::from(ours) - i32::from(theirs)).abs() <= 1,
-                            "{name} tie {scaled}"
-                        );
-                    } else {
-                        assert_eq!(ours, theirs, "{name} block {b} element {j} scaled {scaled}");
-                    }
-                    assert!(ours >= -127, "quant -128 must never be produced");
-                }
+                check_quantized_block(name, b, &x, &scalar, &reference);
             }
         }
     }
+}
+
+/// One block of the scalar quantizer against the ggml oracle: same scale bits, same quants except on ties.
+fn check_quantized_block(name: &str, b: usize, x: &[f32], scalar: &[u8], reference: &[u8]) {
+    assert_eq!(
+        block_scale_bits(scalar, b),
+        block_scale_bits(reference, b),
+        "{name} block {b} scale"
+    );
+    let d = leleka_half_to_f32(block_scale_bits(reference, b));
+    // The reference derives its multiplier from the unrounded scale; recompute it the same way.
+    let amax = x[b * 32..(b + 1) * 32]
+        .iter()
+        .fold(0f32, |m, v| m.max(v.abs()));
+    let unrounded = amax / 127.0;
+    let id = if unrounded != 0.0 {
+        1.0 / unrounded
+    } else {
+        0.0
+    };
+    let _ = d;
+    for j in 0..32 {
+        let ours = scalar[b * Q8_0_BLOCK_BYTES + 2 + j] as i8;
+        let theirs = reference[b * Q8_0_BLOCK_BYTES + 2 + j] as i8;
+        let scaled = x[b * 32 + j] * id;
+        check_quant_element(name, (b, j), scaled, (ours, theirs));
+    }
+}
+
+/// One quant: equal to the oracle's, within one level on an exact tie, never -128.
+fn check_quant_element(name: &str, (b, j): (usize, usize), scaled: f32, (ours, theirs): (i8, i8)) {
+    let tie = (scaled - scaled.trunc()).abs() == 0.5;
+    if tie {
+        assert!(
+            (i32::from(ours) - i32::from(theirs)).abs() <= 1,
+            "{name} tie {scaled}"
+        );
+    } else {
+        assert_eq!(ours, theirs, "{name} block {b} element {j} scaled {scaled}");
+    }
+    assert!(ours >= -127, "quant -128 must never be produced");
 }
 
 fn leleka_half_to_f32(bits: u16) -> f32 {

@@ -110,7 +110,7 @@ async fn assert_not_drained_while_busy(state: &AppState) {
     );
 }
 
-async fn assert_resume_twice_then_parse(client: &reqwest::Client, url: &str) {
+async fn assert_resume_is_idempotent(client: &reqwest::Client, url: &str) {
     for _ in 0..2 {
         let response = client
             .post(format!("{url}/admin/resume"))
@@ -119,6 +119,9 @@ async fn assert_resume_twice_then_parse(client: &reqwest::Client, url: &str) {
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
     }
+}
+
+async fn assert_invalid_json_is_refused(client: &reqwest::Client, url: &str) {
     let response = client
         .post(format!("{url}/v1/responses"))
         .header("content-type", "application/json")
@@ -138,7 +141,8 @@ async fn drain_rejects_new_requests_before_json_parsing_and_resume_is_idempotent
     assert_drain_twice(&client, &url).await;
     assert_draining_refuses_unparsed(&client, &url, &state).await;
     assert_not_drained_while_busy(&state).await;
-    assert_resume_twice_then_parse(&client, &url).await;
+    assert_resume_is_idempotent(&client, &url).await;
+    assert_invalid_json_is_refused(&client, &url).await;
     server.abort();
 }
 async fn queue_one_command(sender: &tokio::sync::mpsc::Sender<GenerationCommand>) {

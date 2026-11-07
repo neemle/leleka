@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl fmt_Display_for, impl std_error_Error, fn byte_alphabet, fn byte_chars.
+//! Moved out of the parent module by STRA-338: impl fmt_Display_for, impl std_error_Error, fn byte_alphabet, fn
+//! byte_chars.
 
 #[allow(unused_imports)]
 use super::*;

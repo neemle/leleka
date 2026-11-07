@@ -39,7 +39,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 "#;
 
-fn main() {
+fn request_device() -> (wgpu::Device, wgpu::Queue) {
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
@@ -47,25 +47,30 @@ fn main() {
     }))
     .expect("an adapter");
     println!("adapter: {}", adapter.get_info().name);
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_limits: adapter.limits(),
         ..Default::default()
     }))
-    .expect("device");
+    .expect("device")
+}
+
+fn build_pipeline(device: &wgpu::Device) -> wgpu::ComputePipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: None,
         source: wgpu::ShaderSource::Wgsl(SHADER.into()),
     });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: None,
         layout: None,
         module: &module,
         entry_point: Some("main"),
         compilation_options: Default::default(),
         cache: None,
-    });
-    let threads = 1 << 18;
-    let iters = 4096u32;
+    })
+}
+
+/// The output storage buffer and the uniform buffer with the iteration count.
+fn buffers(device: &wgpu::Device, (threads, iters): (u64, u32)) -> (wgpu::Buffer, wgpu::Buffer) {
     let out = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: threads * 4,
@@ -77,7 +82,16 @@ fn main() {
         contents: bytemuck::cast_slice(&[iters, 0u32, 0, 0]),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    (out, params)
+}
+
+fn build_bind_group(
+    device: &wgpu::Device,
+    pipeline: &wgpu::ComputePipeline,
+    (threads, iters): (u64, u32),
+) -> wgpu::BindGroup {
+    let (out, params) = buffers(device, (threads, iters));
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
         entries: &[
@@ -90,7 +104,15 @@ fn main() {
                 resource: params.as_entire_binding(),
             },
         ],
-    });
+    })
+}
+
+fn main() {
+    let (device, queue) = request_device();
+    let pipeline = build_pipeline(&device);
+    let threads = 1 << 18;
+    let iters = 4096u32;
+    let bind = build_bind_group(&device, &pipeline, (threads, iters));
     let run = |count: usize| {
         let mut encoder = device.create_command_encoder(&Default::default());
         for _ in 0..count {

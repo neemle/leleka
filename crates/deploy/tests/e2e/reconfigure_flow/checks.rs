@@ -57,13 +57,17 @@ pub(super) fn check_new_engine_arguments(service: &Service) {
     assert_eq!(engine_log.matches("kar fd ").count(), 2, "{engine_log}");
 }
 
-pub(super) fn check_not_persisted_and_same_budget_is_a_noop(service: &Service, before: &str) {
+pub(super) fn check_the_budget_change_was_not_persisted(service: &Service, before: &str) {
     let fixture = &service.fixture;
     // not persisted: the file still has the old budget
     assert_eq!(
         fs::read_to_string(fixture.dirs.paths().run_config()).unwrap(),
         before
     );
+}
+
+pub(super) fn check_the_same_budget_is_a_noop(service: &Service) {
+    let fixture = &service.fixture;
     // asking for what is in force is answered at once, without another restart
     let same = ask(
         fixture,
@@ -86,7 +90,8 @@ pub(super) fn check_persisted_numbers_survive(
     config: &RunConfig,
 ) {
     let fixture = &service.fixture;
-    check_base_profile_and_workers(config);
+    check_the_base_profile_is_kept(config);
+    check_the_cpu_workers_are_three(config);
     // the API advertises the new context: its process was restarted on the same port, the gateway was not
     let strata: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(fixture.dirs.paths().strata_config()).unwrap())
@@ -101,11 +106,14 @@ pub(super) fn check_persisted_numbers_survive(
     check_crash_restart_keeps_the_new_numbers(service, &after);
 }
 
-fn check_base_profile_and_workers(config: &RunConfig) {
+fn check_the_base_profile_is_kept(config: &RunConfig) {
     assert!(
         config.base_profile.is_some(),
         "the unmodified profile is kept to undo the preset"
     );
+}
+
+fn check_the_cpu_workers_are_three(config: &RunConfig) {
     assert_eq!(
         config
             .engine_environment()
@@ -135,7 +143,7 @@ pub(super) fn check_crash_restart_keeps_the_new_numbers(
     );
 }
 
-pub(super) fn check_unpersisted_and_invalid_documents(service: &Service) {
+pub(super) fn check_an_unpersisted_document_is_not_stored(service: &Service) {
     let fixture = &service.fixture;
     // not persisted: in force for this supervisor only
     let quiet = ask(
@@ -146,6 +154,10 @@ pub(super) fn check_unpersisted_and_invalid_documents(service: &Service) {
     assert_eq!((quiet.state, quiet.persisted), (State::Done, false));
     let file = leleka_deploy::config::RunConfig::read(&fixture.dirs.paths().run_config()).unwrap();
     assert_ne!(file.profile.context_tokens, 2048);
+}
+
+pub(super) fn check_an_invalid_document_is_refused(service: &Service) {
+    let fixture = &service.fixture;
     // an invalid document is refused and changes nothing
     let bad = ask(
         fixture,

@@ -75,7 +75,8 @@ fn calls_the_reasoning_ends_on_are_calls_and_calls_it_quotes_are_not() {
 fn parses_typed_values_and_preserves_text_around_calls() {
     let tools =
         [json!({"name":"lookup","parameters":{"properties":{"n":{"type":"integer"},"term":{"type":"string"}}}})];
-    let output = "Let me check.\n\n<tool_call>\n<function=lookup>\n<parameter=n>\n12\n</parameter>\n<parameter=term>\n12\n</parameter>\n</function>\n</tool_call>\nanswer";
+    let output = "Let me check.\n\n<tool_call>\n<function=lookup>\n<parameter=n>\n12\n</parameter>\n\
+        <parameter=term>\n12\n</parameter>\n</function>\n</tool_call>\nanswer";
     assert_eq!(
         parse_complete(output, &tools).unwrap(),
         vec![

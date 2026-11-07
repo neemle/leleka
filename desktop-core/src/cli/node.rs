@@ -29,37 +29,58 @@ impl Mode<'_> {
 }
 
 pub(crate) async fn serve(args: &[String]) -> Result<(), Failure> {
-    let (address, token_env, mode) = match args {
+    let (address, token_env, mode) = split_listen_args(args)?;
+    let address = loopback_address(address)?;
+    check_credential_name(token_env)?;
+    let token = std::env::var(token_env).map_err(|_| "missing node credential")?;
+    let mode = parse_mode(mode, &token)?;
+    let stdio_lifetime = mode.stdio_lifetime;
+    let agent = build_agent(token, mode)?;
+    let listener = tokio::net::TcpListener::bind(address).await?;
+    announce_endpoint(&listener)?;
+    let closed = stdio_lifetime.then(super::stdin_closed);
+    agent.serve(listener, shutdown(closed)).await
+}
+
+/// `--listen ADDRESS --token-env ENV` followed by the mode arguments.
+fn split_listen_args(args: &[String]) -> Result<(&String, &String, &[String]), Failure> {
+    match args {
         [a, address, t, token_env, rest @ ..] if a == "--listen" && t == "--token-env" => {
-            (address, token_env, rest)
+            Ok((address, token_env, rest))
         }
-        _ => return Err(USAGE.into()),
-    };
+        _ => Err(USAGE.into()),
+    }
+}
+
+fn loopback_address(address: &str) -> Result<std::net::SocketAddr, Failure> {
     let address: std::net::SocketAddr = address.parse()?;
     if !address.ip().is_loopback() {
         return Err("node must bind loopback".into());
     }
-    check_credential_name(token_env)?;
-    let token = std::env::var(token_env).map_err(|_| "missing node credential")?;
+    Ok(address)
+}
+
+fn build_agent(token: String, mode: Mode<'_>) -> Result<node::Agent, Failure> {
     let Mode {
         profile,
         journal,
         gateway,
-        stdio_lifetime,
-    } = parse_mode(mode, &token)?;
-    let agent = if let Some(profile) = profile {
+        ..
+    } = mode;
+    Ok(if let Some(profile) = profile {
         node::Agent::managed_journal(token, profile, journal)?
     } else {
         node::Agent::new(token, gateway)?
-    };
-    let listener = tokio::net::TcpListener::bind(address).await?;
+    })
+}
+
+fn announce_endpoint(listener: &tokio::net::TcpListener) -> Result<(), Failure> {
     println!(
         "{}",
         serde_json::json!({"schema_version":1,"endpoint":format!("http://{}",listener.local_addr()?)})
     );
     std::io::stdout().flush()?;
-    let closed = stdio_lifetime.then(super::stdin_closed);
-    agent.serve(listener, shutdown(closed)).await
+    Ok(())
 }
 
 fn check_credential_name(name: &str) -> Result<(), Failure> {
@@ -69,30 +90,43 @@ fn check_credential_name(name: &str) -> Result<(), Failure> {
     Ok(())
 }
 
+const INVALID_MODE: &str = "invalid node mode; stdio lifetime cannot own inference";
+
 fn parse_mode<'a>(mode: &'a [String], token: &str) -> Result<Mode<'a>, Failure> {
-    Ok(match mode {
-        [p, file, j, path] if p == "--worker-profile" && j == "--journal" => Mode {
-            profile: Some(super::read_json(file)?),
-            journal: Some(std::path::Path::new(path)),
-            ..Mode::none()
-        },
-        [p, file] if p == "--worker-profile" => Mode {
-            profile: Some(super::read_json(file)?),
-            ..Mode::none()
-        },
-        [] => Mode::none(),
-        [s] if s == "--stdio-lifetime" => Mode {
+    match mode {
+        [] => Ok(Mode::none()),
+        [p, rest @ ..] if p == "--worker-profile" => worker_arguments(rest),
+        [s] if s == "--stdio-lifetime" => Ok(Mode {
             stdio_lifetime: true,
             ..Mode::none()
-        },
-        [p, file] if p == "--pool" => Mode {
-            gateway: Some(gateway::Gateway::with_token(
-                super::read_json(file)?,
-                token.to_string(),
-            )?),
-            ..Mode::none()
-        },
-        _ => return Err("invalid node mode; stdio lifetime cannot own inference".into()),
+        }),
+        [p, file] if p == "--pool" => pool_mode(file, token),
+        _ => Err(INVALID_MODE.into()),
+    }
+}
+
+/// `FILE [--journal PATH]` after `--worker-profile`.
+fn worker_arguments(rest: &[String]) -> Result<Mode<'_>, Failure> {
+    match rest {
+        [file] => worker_mode(file, None),
+        [file, j, path] if j == "--journal" => worker_mode(file, Some(std::path::Path::new(path))),
+        _ => Err(INVALID_MODE.into()),
+    }
+}
+
+fn worker_mode<'a>(file: &str, journal: Option<&'a std::path::Path>) -> Result<Mode<'a>, Failure> {
+    Ok(Mode {
+        profile: Some(super::read_json(file)?),
+        journal,
+        ..Mode::none()
+    })
+}
+
+fn pool_mode<'a>(file: &str, token: &str) -> Result<Mode<'a>, Failure> {
+    let pool = super::read_json(file)?;
+    Ok(Mode {
+        gateway: Some(gateway::Gateway::with_token(pool, token.to_string())?),
+        ..Mode::none()
     })
 }
 

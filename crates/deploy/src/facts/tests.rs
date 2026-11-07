@@ -70,7 +70,8 @@ fn filesystem_type_uses_the_longest_mount_prefix() {
 
 #[test]
 fn library_lookup_prefers_directories_then_ldconfig() {
-    let ldconfig = "\tlibcublas.so.12 (libc6,x86-64) => /usr/lib/x86_64-linux-gnu/libcublas.so.12\n\tlibcublasLt.so.13 (libc6,x86-64) => /usr/lib/libcublasLt.so.13\n";
+    let ldconfig = "\tlibcublas.so.12 (libc6,x86-64) => /usr/lib/x86_64-linux-gnu/libcublas.so.12\n\tlibcublasLt.so.13 \
+        (libc6,x86-64) => /usr/lib/libcublasLt.so.13\n";
     assert_eq!(
         find_library("libcublas.so.12", &[], ldconfig),
         Some(PathBuf::from("/usr/lib/x86_64-linux-gnu/libcublas.so.12"))

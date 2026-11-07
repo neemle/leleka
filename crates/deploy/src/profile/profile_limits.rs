@@ -12,8 +12,8 @@ impl Profile {
         }
     }
 
-    /// `min_ram_available_bytes` for this profile. The profile figure is written for the full archive copy; a `ple_only` memfd
-    /// needs that much less.
+    /// `min_ram_available_bytes` for this profile. The profile figure is written for the full archive copy; a
+    /// `ple_only` memfd needs that much less.
     pub fn min_ram_available(&self) -> u64 {
         let saved = match (self.kar_source, self.memfd_extents) {
             (KarSource::Memfd, MemfdExtents::PleOnly) => {

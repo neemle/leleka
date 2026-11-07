@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn parse_text, fn calls_at_end, fn find_bare, fn is_declared, fn is_tool_name, fn read_wrapped ....
+//! Moved out of the parent module by STRA-338: fn parse_text, fn calls_at_end, fn find_bare, fn is_declared, fn
+//! is_tool_name, fn read_wrapped ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -71,10 +72,10 @@ fn read_call(
     read_wrapped(body, tools, options, true, notes)
 }
 
-/// A generation that stopped by itself without ever closing its reasoning (`</think>`) and ended on tool calls: the offset
-/// where the calls start. The calls count only when every one of them is a whole call of a declared tool, they are the last
-/// thing in the text (whitespace aside), and the first one stands at the start of a line outside a code fence and outside
-/// inline code, so a call the reasoning only quotes is not one.
+/// A generation that stopped by itself without ever closing its reasoning (`</think>`) and ended on tool calls: the
+/// offset where the calls start. The calls count only when every one of them is a whole call of a declared tool, they
+/// are the last thing in the text (whitespace aside), and the first one stands at the start of a line outside a code
+/// fence and outside inline code, so a call the reasoning only quotes is not one.
 pub fn calls_at_end(text: &str, tools: &[Value], options: Options) -> Option<usize> {
     let options = Options {
         natural_stop: true,
@@ -139,8 +140,8 @@ pub(super) fn is_tool_name(name: &str) -> bool {
     !name.is_empty() && !name.contains(|c: char| c == '<' || c == '>' || c.is_whitespace())
 }
 
-/// The calls of a wrapped body (the text after `<tool_call>`) up to and including its `</tool_call>`, and how much it used. With
-/// `Options::recovery` the body may be a JSON call, and may hold several calls.
+/// The calls of a wrapped body (the text after `<tool_call>`) up to and including its `</tool_call>`, and how much it
+/// used. With `Options::recovery` the body may be a JSON call, and may hold several calls.
 pub(super) fn read_wrapped(
     text: &str,
     tools: &[Value],
@@ -168,8 +169,8 @@ pub(super) fn read_wrapped(
     }
 }
 
-/// `{"name": NAME, "arguments": {...}}` (or `"parameters"`, or the arguments as a JSON string) of a declared tool inside the
-/// wrapper, up to its `</tool_call>`; also inside a Markdown fence.
+/// `{"name": NAME, "arguments": {...}}` (or `"parameters"`, or the arguments as a JSON string) of a declared tool
+/// inside the wrapper, up to its `</tool_call>`; also inside a Markdown fence.
 pub(super) fn json_call(text: &str, tools: &[Value]) -> Option<(Segment, usize)> {
     let body = text.trim_start();
     if !(body.starts_with('{') || body.starts_with("```")) {
@@ -248,8 +249,8 @@ pub(super) fn read_opener<'t>(
     Err("tool call needs <function=NAME>".to_owned())
 }
 
-/// A drifted opener of a declared tool (`Options::recovery`): `<parameter=NAME>` where `<function=NAME>` belongs, or the
-/// envelope with a token off: `<=NAME>`, `<function:NAME>`, `<function =NAME>`, `<NAME>`.
+/// A drifted opener of a declared tool (`Options::recovery`): `<parameter=NAME>` where `<function=NAME>` belongs, or
+/// the envelope with a token off: `<=NAME>`, `<function:NAME>`, `<function =NAME>`, `<NAME>`.
 pub(super) fn drifted_opener<'t>(rest: &'t str, tools: &[Value]) -> Option<(&'t str, usize)> {
     if let Some(after) = rest.strip_prefix("<parameter=") {
         let end = after.find('>')?;

@@ -72,8 +72,9 @@ fn append_to_log(log: &Path, command: &str, stderr: &[u8]) {
     }
 }
 
-/// The `expert-profile` step: install the pinned upstream table from `--expert-profile-file`, else from the bytes embedded in
-/// this binary, else by download, verified against the profile's digest, atomically; fails closed (`expert_profile::provision`).
+/// The `expert-profile` step: install the pinned upstream table from `--expert-profile-file`, else from the bytes
+/// embedded in this binary, else by download, verified against the profile's digest, atomically; fails closed
+/// (`expert_profile::provision`).
 pub fn provision_expert_profile(ctx: &Context) -> Result<(), String> {
     use crate::expert_profile::{Request, SOURCES, expected_digest, provision};
     let profile = ctx.profile.as_ref().map_err(String::clone)?;

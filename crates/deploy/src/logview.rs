@@ -1,9 +1,10 @@
-//! `leleka logs` and `leleka report`: reading the service's own logs back, and bundling the facts a person needs to attach to feedback.
+//! `leleka logs` and `leleka report`: reading the service's own logs back, and bundling the facts a person needs to
+//! attach to feedback.
 //!
-//! The logs are the files `STATE/logs/{leleka,engine,gateway,api,requests}.log` (+ the rotated generations `.1`..`.N`), written by
-//! the processes as one JSON object per line (`leleka-obs`). A line that is not JSON (an engine start-up line, a library message,
-//! a line of an older build) is kept as free text of its source. Nothing here writes to the logs, contacts a network or
-//! sends anything: `report` produces one local file, and only when asked to with `--yes`.
+//! The logs are the files `STATE/logs/{leleka,engine,gateway,api,requests}.log` (+ the rotated generations `.1`..`.N`),
+//! written by the processes as one JSON object per line (`leleka-obs`). A line that is not JSON (an engine start-up
+//! line, a library message, a line of an older build) is kept as free text of its source. Nothing here writes to the
+//! logs, contacts a network or sends anything: `report` produces one local file, and only when asked to with `--yes`.
 use crate::cli::UpOptions;
 use leleka_obs::{Level, format_utc_ms, now_ms, parse_duration_ms, parse_utc_ms, redact};
 use serde_json::{Map, Value, json};

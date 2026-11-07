@@ -2,9 +2,11 @@
 //! `forward` for one token, `logits_after_each` for a batch. The cache is cut back to the prompt after every pass,
 //! sizes are interleaved in a different order each round, and the median per size is printed.
 //! With `ab` every pass runs twice back to back, without and with the multi-activation kernels
-//! ([`Model::set_multi_activation`], identical values), alternating which goes first, and the paired ratios are printed.
+//! ([`Model::set_multi_activation`], identical values), alternating which goes first, and the paired ratios are
+//! printed.
 //!
-//! Run: `cargo run --release -p leleka-gptoss --example batch_cost -- <model.gguf> [prompt_tokens] [max_n] [rounds] [threads] [ab]`
+//! Run: `cargo run --release -p leleka-gptoss --example batch_cost -- <model.gguf> [prompt_tokens] [max_n] [rounds]
+//! [threads] [ab]`
 //! The prompt is deterministic pseudo-random ids. Machine state is not controlled.
 
 use leleka_cpu_kernels::Dispatch;

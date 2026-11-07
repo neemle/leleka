@@ -38,7 +38,8 @@ pub(super) fn note(message: &str) {
     eprintln!("leleka: {message}");
 }
 
-/// Is a native (Windows) supervisor of the default state directory alive? Decides the route of `status`/`down` when no flag is given.
+/// Is a native (Windows) supervisor of the default state directory alive? Decides the route of `status`/`down` when no
+/// flag is given.
 pub(super) fn native_service_alive() -> bool {
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
@@ -179,7 +180,8 @@ fn print_service_dry_run() {
         .unwrap_or_else(|_| "leleka.exe".into());
     let spec = crate::service::wsl_task(&exe, "<distribution>", &crate::winservice::current_user());
     println!(
-        "--dry-run: nothing is changed. In the distribution: `systemctl --user enable {}`; on Windows: `schtasks /Create /TN {} /XML <file> /F` with this task definition:
+        "--dry-run: nothing is changed. In the distribution: `systemctl --user enable {}`; on Windows: \
+         `schtasks /Create /TN {} /XML <file> /F` with this task definition:
 {}",
         crate::service::WSL_UNIT,
         spec.name,

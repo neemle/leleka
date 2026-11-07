@@ -69,7 +69,8 @@ mod tests {
     fn parses_features_and_digests() {
         let digest = "a".repeat(64);
         let text = format!(
-            r#"{{"schema_version":1,"version":"0.1.0","git_commit":"abc","features":["sm86"],"binaries":{{"leleka":"{digest}"}},"extra":1}}"#
+            "{{\"schema_version\":1,\"version\":\"0.1.0\",\"git_commit\":\"abc\",\
+            \"features\":[\"sm86\"],\"binaries\":{{\"leleka\":\"{digest}\"}},\"extra\":1}}"
         );
         let manifest = Manifest::parse(&text).unwrap();
         assert!(manifest.has_sm86());

@@ -2,9 +2,8 @@
 
 use super::*;
 
-#[test]
-fn the_kar_probe_loses_less_with_more_levels_and_keeps_q8_0_layout() {
-    // pseudo-random Q8_0 blocks with varied scales
+/// Pseudo-random Q8_0 blocks with varied scales.
+fn random_q8_0_blocks() -> Vec<u8> {
     let mut s = 0x2545_F491_4F6C_DD1Du64;
     let mut next = || {
         s ^= s << 13;
@@ -17,22 +16,30 @@ fn the_kar_probe_loses_less_with_more_levels_and_keeps_q8_0_layout() {
         bytes.extend_from_slice(&f32_to_half_bits(0.001 * (1 + b % 7) as f32).to_le_bytes());
         bytes.extend((0..BLOCK).map(|_| ((next() % 255) as i32 - 127) as i8 as u8));
     }
-    let values = |bytes: &[u8]| -> Vec<f32> {
-        bytes
-            .as_chunks::<Q8_0_BYTES>()
-            .0
-            .iter()
-            .flat_map(|blk| {
-                let d = half_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
-                blk[2..].iter().map(move |q| d * f32::from(*q as i8))
-            })
-            .collect()
-    };
-    let original = values(&bytes);
+    bytes
+}
+
+/// The dequantized values of Q8_0 blocks.
+fn q8_0_values(bytes: &[u8]) -> Vec<f32> {
+    bytes
+        .as_chunks::<Q8_0_BYTES>()
+        .0
+        .iter()
+        .flat_map(|blk| {
+            let d = half_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
+            blk[2..].iter().map(move |q| d * f32::from(*q as i8))
+        })
+        .collect()
+}
+
+#[test]
+fn the_kar_probe_loses_less_with_more_levels_and_keeps_q8_0_layout() {
+    let bytes = random_q8_0_blocks();
+    let original = q8_0_values(&bytes);
     let error = |levels| {
         let out = kar_roundtrip_q8_0(&bytes, levels, "t").unwrap();
         assert_eq!(out.len(), bytes.len());
-        let got = values(&out);
+        let got = q8_0_values(&out);
         let num: f64 = original.iter().zip(&got).map(|(a, b)| f64::from(a - b).powi(2)).sum();
         let den: f64 = original.iter().map(|a| f64::from(*a).powi(2)).sum();
         (num / den).sqrt()

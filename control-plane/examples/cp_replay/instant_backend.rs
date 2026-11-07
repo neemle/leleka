@@ -39,13 +39,15 @@ pub(super) fn fnv(bytes: &[u8]) -> u64 {
 }
 
 pub(super) fn reply_text() -> String {
-    let reasoning = "The task needs a look at the current state of the repository before anything is changed. I will list the \
-files, check the git status and then open the module that the failing test exercises. The previous command output shows that the \
-test suite is red because the handler returns a 500 instead of a 404 for a missing customer, so the fix is probably in the \
-router or in the error mapping. Let me inspect both with one command and then decide on the patch. ";
+    let reasoning = "The task needs a look at the current state of the repository before anything is changed. \
+        I will list the files, check the git status and then open the module that the failing test exercises. \
+        The previous command output shows that the test suite is red because the handler returns a 500 instead \
+        of a 404 for a missing customer, so the fix is probably in the router or in the error mapping. \
+        Let me inspect both with one command and then decide on the patch. ";
     let mut text = reasoning.repeat(3);
     text.push_str(
-        "\n</think>\n\n<tool_call>\n<function=exec_command>\n<parameter=cmd>\nls -la && git status --short && sed -n '1,120p' router.py\n</parameter>\n</function>\n</tool_call>",
+        "\n</think>\n\n<tool_call>\n<function=exec_command>\n<parameter=cmd>\nls -la && git status --short && sed -n \
+        '1,120p' router.py\n</parameter>\n</function>\n</tool_call>",
     );
     text
 }

@@ -5,8 +5,8 @@ use super::*;
 // ---------------------------------------------------------------------------------------------------------------
 // wsl.exe text
 
-/// `wsl.exe` writes its own messages as UTF-16LE (with NULs between the ASCII bytes); programs run inside the distribution
-/// write UTF-8. Decode either.
+/// `wsl.exe` writes its own messages as UTF-16LE (with NULs between the ASCII bytes); programs run inside the
+/// distribution write UTF-8. Decode either.
 pub fn decode_console_text(bytes: &[u8]) -> String {
     let utf16 = bytes.len() >= 2
         && (bytes[..2] == [0xff, 0xfe] || (bytes.len() >= 4 && bytes[1] == 0 && bytes[3] == 0));
@@ -49,7 +49,8 @@ pub fn parse_distro_list(text: &str) -> Vec<Distro> {
         .collect()
 }
 
-/// The distribution to use: the requested one, else the default WSL2 distribution that can host the engine, else the first.
+/// The distribution to use: the requested one, else the default WSL2 distribution that can host the engine, else the
+/// first.
 pub fn pick_distro(list: &[Distro], requested: Option<&str>) -> Result<String, String> {
     if let Some(name) = requested {
         return named_distro(list, name);
@@ -91,8 +92,10 @@ fn named_distro(list: &[Distro], name: &str) -> Result<String, String> {
 /// A Linux path for a path the operator typed on Windows.
 ///
 /// * `/home/me/x` (already a Linux path) and `~/x` (with `home` known) pass through.
-/// * `C:\Users\me\x` or `C:/Users/me/x` becomes `/mnt/c/Users/me/x` (a Windows drive seen from WSL: slow, see [`is_drvfs`]).
-/// * `\\wsl.localhost\Ubuntu\home\me\x` and `\\wsl$\Ubuntu\home\me\x` become `/home/me/x` when `distro` is the one chosen.
+/// * `C:\Users\me\x` or `C:/Users/me/x` becomes `/mnt/c/Users/me/x` (a Windows drive seen from WSL: slow, see
+///   [`is_drvfs`]).
+/// * `\\wsl.localhost\Ubuntu\home\me\x` and `\\wsl$\Ubuntu\home\me\x` become `/home/me/x` when `distro` is the one
+///   chosen.
 pub fn to_wsl_path(path: &str, distro: &str, home: Option<&str>) -> Result<String, String> {
     let normalized = path.replace('\\', "/");
     if let Some(rest) = normalized.strip_prefix("//") {

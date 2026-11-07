@@ -9,7 +9,8 @@ pub(super) fn stream_response(mut body: Body, include_usage: bool) -> Response {
         let outcome = adapt(&mut body, &sender, include_usage).await;
         drop(body); // Release the native receiver before reporting an adapter failure.
         if let Err(message) = outcome {
-            let _=send(&sender,json!({"error":{"type":"server_error","code":"chat_stream_failed","message":message}})).await;
+            let error = json!({"error": {"type": "server_error", "code": "chat_stream_failed", "message": message}});
+            let _ = send(&sender, error).await;
             let _ = sender.send(Event::default().data("[DONE]")).await;
         }
     });

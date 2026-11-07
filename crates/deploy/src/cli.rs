@@ -142,7 +142,8 @@ pub struct UpOptions {
     pub context_tokens: Option<u32>,
     pub fetch: bool,
     pub reverify: bool,
-    /// `leleka verify --quick`: report the health of the installation from the stamps and the status file, hash nothing.
+    /// `leleka verify --quick`: report the health of the installation from the stamps and the status file, hash
+    /// nothing.
     pub quick: bool,
     /// Accept an existing archive of the pinned length without the strict F32 re-derivation.
     pub trust_archive: bool,
@@ -197,8 +198,9 @@ pub enum Command {
     ExecInherit(Vec<String>),
     /// `leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG...` (Linux).
     SealExec(Vec<String>),
-    /// `leleka seal-probe FILE` (not in `--help`): seal FILE into a memfd with the code `leleka run` uses for the archive and compare
-    /// the memfd with the file byte for byte (SHA-256 of both). A measurement and identity tool for the cold-load work.
+    /// `leleka seal-probe FILE` (not in `--help`): seal FILE into a memfd with the code `leleka run` uses for the
+    /// archive and compare the memfd with the file byte for byte (SHA-256 of both). A measurement and identity tool for
+    /// the cold-load work.
     SealProbe(PathBuf),
     Status(UpOptions),
     Down(UpOptions),

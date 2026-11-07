@@ -20,7 +20,8 @@ pub(super) fn json_indent1<T: Serialize>(value: &T) -> Result<Vec<u8>> {
 pub fn check_range(status: u16, content_range: Option<&str>, start: u64, end: u64) -> Result<()> {
     if status != 206 {
         return Err(format!(
-            "range request not honoured: HTTP {status} instead of 206 (a mirror or proxy that ignores the Range header sends the whole file)"
+            "range request not honoured: HTTP {status} instead of 206 (a mirror or proxy that ignores the Range header \
+            sends the whole file)"
         )
         .into());
     }

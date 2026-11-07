@@ -1,9 +1,10 @@
 //! Build identity for `leleka version` (release checklist docs/release/5090-v0.1-checklist.md, section 3).
 //!
-//! Embeds the git commit of the tree the binary was built from, whether that tree had uncommitted changes, and the Strata upstream pin
-//! recorded in `docs/upstream.md`. The release packager (`scripts/release/package-5090.sh`) exports `LELEKA_GIT_COMMIT` and
-//! `LELEKA_GIT_DIRTY` so the values do not depend on `git` being callable from the build script; an ordinary developer build asks git itself
-//! and falls back to `unknown` (an exported tree has no `.git`). Nothing here reads the network or changes the generated code of the engine.
+//! Embeds the git commit of the tree the binary was built from, whether that tree had uncommitted changes, and the
+//! Strata upstream pin recorded in `docs/upstream.md`. The release packager (`scripts/release/package-5090.sh`) exports
+//! `LELEKA_GIT_COMMIT` and `LELEKA_GIT_DIRTY` so the values do not depend on `git` being callable from the build
+//! script; an ordinary developer build asks git itself and falls back to `unknown` (an exported tree has no `.git`).
+//! Nothing here reads the network or changes the generated code of the engine.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

@@ -162,7 +162,8 @@ pub fn sources_in(dir: &Path) -> Vec<String> {
     found
 }
 
-/// Call `each` with every line of `path`, from the last `limit` bytes when it is longer (the partial first line is skipped).
+/// Call `each` with every line of `path`, from the last `limit` bytes when it is longer (the partial first line is
+/// skipped).
 pub fn for_each_line(
     path: &Path,
     limit: Option<u64>,

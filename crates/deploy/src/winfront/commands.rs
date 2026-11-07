@@ -100,7 +100,8 @@ pub(super) async fn reconfigure(args: &[String]) -> i32 {
             return 2;
         }
     };
-    // A restart of the engine process or a persisted change needs the supervisor and the files inside the distribution: run the Linux command there.
+    // A restart of the engine process or a persisted change needs the supervisor and the files inside the distribution:
+    // run the Linux command there.
     if extra.needs_restart() || extra.persist {
         return forward("reconfigure", args).await;
     }
@@ -225,13 +226,14 @@ async fn wait_until_gone(bridge: &Bridge, pid_text: &str) -> i32 {
         }
     }
     note(
-        "the supervisor is still draining after 120 s; check `leleka status` (it escalates to SIGKILL itself after its grace period)",
+        "the supervisor is still draining after 120 s; check `leleka status` (it escalates to SIGKILL itself after its \
+        grace period)",
     );
     1
 }
 
-/// The repository checkout that holds `scripts\windows`, found by walking up from the executable (`target\release\leleka.exe`,
-/// `dist\bin\leleka.exe`) or from the current directory.
+/// The repository checkout that holds `scripts\windows`, found by walking up from the executable
+/// (`target\release\leleka.exe`, `dist\bin\leleka.exe`) or from the current directory.
 pub(super) fn find_repo() -> Option<PathBuf> {
     let starts = [std::env::current_exe().ok(), std::env::current_dir().ok()];
     for start in starts.into_iter().flatten() {

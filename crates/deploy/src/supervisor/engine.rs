@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl Supervisor {
+impl ServiceSupervisor {
     /// Engine process -> port -> gateway connected -> typed load -> model_ready.
     pub(super) async fn start_engine(&mut self, gateway: &mut Child) -> Result<Child, Flow> {
         self.set_phase(Phase::StartingEngine, "starting the engine");
@@ -182,11 +182,9 @@ impl Supervisor {
     }
 
     /// The engine process is gone (it exited, or `hard_kill` ended it): start it again, waiting longer after each
-    /// attempt in a
-    /// row, until it is ready, or give up after `restart.max_engine_restarts` and let the caller end the service
-    /// (systemd
-    /// then starts everything afresh). A start that fails (the load is refused, the port is taken) counts as an
-    /// attempt.
+    /// attempt in a row, until it is ready, or give up after `restart.max_engine_restarts` and let the caller end
+    /// the service (systemd then starts everything afresh). A start that fails (the load is refused, the port is
+    /// taken) counts as an attempt.
     pub(super) async fn recover_engine(
         &mut self,
         engine: &mut Child,

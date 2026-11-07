@@ -35,12 +35,14 @@ pub const BUILTIN: [(&str, &str); 4] = [
         "rtx5090-32g",
         include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g.json"),
     ),
-    // Experimental variant of the server profile (the archive as a read-only file, no 55 GB memfd): never auto-selected (empty window).
+    // Experimental variant of the server profile (the archive as a read-only file, no 55 GB memfd): never auto-selected
+    // (empty window).
     (
         "rtx5090-32g-file",
         include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g-file.json"),
     ),
-    // Experimental A/B variant of the server profile without the KAR archive (the PLE rows come from GGUF shard 1): never auto-selected.
+    // Experimental A/B variant of the server profile without the KAR archive (the PLE rows come from GGUF shard 1):
+    // never auto-selected.
     (
         "rtx5090-32g-gguf-ple",
         include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g-gguf-ple.json"),
@@ -61,8 +63,9 @@ pub enum KarSource {
     Memfd,
     /// An ordinary read-only file (`--kar-archive-file`): only the pages that are read pass through the file cache.
     File,
-    /// EXPERIMENTAL (`rtx5090-32g-gguf-ple`): no KAR archive at all. The engine reads the per-layer n-gram (PLE) rows from the GGUF shard
-    /// itself (`qwen4exp-native-mtp-v1`, the exact PLE of the Original); the archive is neither required, checked nor passed.
+    /// EXPERIMENTAL (`rtx5090-32g-gguf-ple`): no KAR archive at all. The engine reads the per-layer n-gram (PLE) rows
+    /// from the GGUF shard itself (`qwen4exp-native-mtp-v1`, the exact PLE of the Original); the archive is neither
+    /// required, checked nor passed.
     None,
 }
 
@@ -76,16 +79,17 @@ impl KarSource {
     }
 }
 
-/// What the sealed memfd of a `kar_source: memfd` profile holds. `ple_only` is the form of `rtx5090-32g` (one resident copy of every model byte:
-/// the memfd holds only what the serve path reads); `full` keeps the whole archive (docs/kar-sparse-memfd.md, scripts/e2e/decode/single-copy-ab.sh).
+/// What the sealed memfd of a `kar_source: memfd` profile holds. `ple_only` is the form of `rtx5090-32g` (one resident
+/// copy of every model byte: the memfd holds only what the serve path reads); `full` keeps the whole archive
+/// (docs/kar-sparse-memfd.md, scripts/e2e/decode/single-copy-ab.sh).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MemfdExtents {
     /// The whole 55.3 GB archive (today's form).
     #[default]
     Full,
-    /// Only the byte ranges the serve path reads (the PLE rows plus header and directory, about 16 GB); the rest of the memfd is a
-    /// hole. Verified by the pinned digest of those ranges instead of the archive's SHA-256.
+    /// Only the byte ranges the serve path reads (the PLE rows plus header and directory, about 16 GB); the rest of the
+    /// memfd is a hole. Verified by the pinned digest of those ranges instead of the archive's SHA-256.
     PleOnly,
 }
 
@@ -101,13 +105,14 @@ impl MemfdExtents {
     }
 }
 
-/// Host RAM a `ple_only` memfd holds: 320,001,536 rows x 50 B = 16,000,076,800 B plus the metadata and page rounding; the exact
-/// figure of the real archive printed by `kar_census` (2 extents).
+/// Host RAM a `ple_only` memfd holds: 320,001,536 rows x 50 B = 16,000,076,800 B plus the metadata and page rounding;
+/// the exact figure of the real archive printed by `kar_census` (2 extents).
 pub const SPARSE_MEMFD_BYTES_ESTIMATE: u64 = 16_000_348_672;
 
-/// The pinned SHA-256 of the extents of the pinned archive (`leleka_model_format::kar::PLE_EXTENTS_SHA256`), or, while that is not
-/// measured yet (all zero), the operator's `LELEKA_KAR_EXTENTS_SHA256` (64 hex digits, from `kar_census --hash-extents` on an
-/// archive that matched its full pinned SHA-256). The second form is explicitly experimental and is logged as such.
+/// The pinned SHA-256 of the extents of the pinned archive (`leleka_model_format::kar::PLE_EXTENTS_SHA256`), or, while
+/// that is not measured yet (all zero), the operator's `LELEKA_KAR_EXTENTS_SHA256` (64 hex digits, from `kar_census
+/// --hash-extents` on an archive that matched its full pinned SHA-256). The second form is explicitly experimental and
+/// is logged as such.
 pub fn extents_sha256(
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<([u8; 32], PinSource), String> {
@@ -116,7 +121,9 @@ pub fn extents_sha256(
         return Ok((compiled, PinSource::Compiled));
     }
     let text = env("LELEKA_KAR_EXTENTS_SHA256").ok_or_else(|| {
-        "memfd_extents=ple_only needs the pinned SHA-256 of the archive's extents, which is not compiled in yet: measure it with `kar_census ARCHIVE --hash-extents` (an archive that matched its full pinned SHA-256) and either commit it as PLE_EXTENTS_SHA256 or set LELEKA_KAR_EXTENTS_SHA256 for this experiment".to_owned()
+        "memfd_extents=ple_only needs the pinned SHA-256 of the archive's extents, which is not compiled in yet: \
+        measure it with `kar_census ARCHIVE --hash-extents` (an archive that matched its full pinned SHA-256) and \
+        either commit it as PLE_EXTENTS_SHA256 or set LELEKA_KAR_EXTENTS_SHA256 for this experiment".to_owned()
     })?;
     let mut out = [0u8; 32];
     hex::decode_to_slice(text.trim(), &mut out)
@@ -162,15 +169,17 @@ pub struct MemoryBudget {
     /// `--prefix-cache-mib`: `auto` (a share of what the governor leaves elastic), `0` (off) or MiB.
     #[serde(default)]
     pub prefix_cache_mib: Option<String>,
-    /// `--prefix-cache-tail`: `off`, `prompt` (a checkpoint at the end of the prefill) or `reply` (also one at the end of the decode,
-    /// where the agent's next turn resumes: the slot-equivalent resume, `docs/prefix-cache.md`). Absent: the engine's default (off).
+    /// `--prefix-cache-tail`: `off`, `prompt` (a checkpoint at the end of the prefill) or `reply` (also one at the end
+    /// of the decode, where the agent's next turn resumes: the slot-equivalent resume, `docs/prefix-cache.md`). Absent:
+    /// the engine's default (off).
     #[serde(default)]
     pub prefix_cache_tail: Option<String>,
-    /// `--prefix-cache-block`: tokens per prefix block and chunk-grid step (a multiple of 256, at most 8192; 0 = the prefill chunk).
-    /// Only passed while the prefix cache is on.
+    /// `--prefix-cache-block`: tokens per prefix block and chunk-grid step (a multiple of 256, at most 8192; 0 = the
+    /// prefill chunk). Only passed while the prefix cache is on.
     #[serde(default)]
     pub prefix_cache_block: Option<u32>,
-    /// Minutes an idle cached session is kept (`LELEKA_PREFIX_RETENTION_S`; 0 = no time limit). Only passed while the cache is on.
+    /// Minutes an idle cached session is kept (`LELEKA_PREFIX_RETENTION_S`; 0 = no time limit). Only passed while the
+    /// cache is on.
     #[serde(default)]
     pub prefix_retention_min: Option<u64>,
     /// Below this much available host memory the caches shed (`LELEKA_MEMORY_SOFT_FLOOR_MIB`).
@@ -185,13 +194,15 @@ pub struct MemoryBudget {
     /// Share of the elastic memory an `auto` cache takes, percent (`LELEKA_MEMORY_CACHE_SHARE_PERCENT`).
     #[serde(default)]
     pub cache_share_percent: Option<u64>,
-    /// Keep the sealed KAR memfd resident: `off`, `try` (lock when RLIMIT_MEMLOCK allows, else guard and heal) or `require`.
+    /// Keep the sealed KAR memfd resident: `off`, `try` (lock when RLIMIT_MEMLOCK allows, else guard and heal) or
+    /// `require`.
     #[serde(default)]
     pub lock: Option<String>,
     /// Pull swapped memfd pages back in (`LELEKA_MEMORY_HEAL`).
     #[serde(default)]
     pub heal: Option<bool>,
-    /// `--resident-budget-gib` of the mapped expert source: GiB of experts page-locked in RAM (`LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB`).
+    /// `--resident-budget-gib` of the mapped expert source: GiB of experts page-locked in RAM
+    /// (`LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB`).
     #[serde(default)]
     pub resident_budget_gib: Option<u32>,
 }
@@ -223,7 +234,8 @@ pub struct Profile {
     pub kv_resident: Option<u32>,
     #[serde(default)]
     pub prompt_cache: Option<u32>,
-    /// MTP draft confidence floor (`--spec-min-p`, 0..=1). The reference agent runs used 0.5; unset keeps the engine default.
+    /// MTP draft confidence floor (`--spec-min-p`, 0..=1). The reference agent runs used 0.5; unset keeps the engine
+    /// default.
     #[serde(default)]
     pub spec_min_p: Option<f64>,
     pub kar_source: KarSource,

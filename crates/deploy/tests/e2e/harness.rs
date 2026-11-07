@@ -96,7 +96,8 @@ impl Fixture {
         let mut config =
             RunConfig::new(&self.dirs, self.ports.clone(), 0, profile, BTreeMap::new());
         config.shutdown_grace_s = 2;
-        // The flow tests are not about the expert tier (it has no table here): it is off on purpose, as after `--no-expert-tier`.
+        // The flow tests are not about the expert tier (it has no table here): it is off on purpose, as after
+        // `--no-expert-tier`.
         config.expert_tier = false;
         fs::write(paths.run_config(), to_file_text(&config)).unwrap();
         fs::write(paths.daemon_config(), to_file_text(&config.daemon_json())).unwrap();
@@ -153,7 +154,12 @@ impl Fixture {
             return 0;
         };
         let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-        write!(stream, "GET {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {KEY}\r\nConnection: close\r\n\r\n").unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {KEY}\r\nConnection: \
+            close\r\n\r\n"
+        )
+        .unwrap();
         let mut text = String::new();
         let _ = stream.read_to_string(&mut text);
         text.split_whitespace()

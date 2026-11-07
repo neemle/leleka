@@ -17,8 +17,9 @@ impl Facts {
     }
 }
 
-/// `nvidia-smi --query-gpu=index,name,driver_version,memory.total,memory.free,compute_cap --format=csv,noheader,nounits`.
-/// A missing or "[N/A]" compute capability falls back to a name table so older drivers still classify.
+/// `nvidia-smi --query-gpu=index,name,driver_version,memory.total,memory.free,compute_cap
+/// --format=csv,noheader,nounits`. A missing or "[N/A]" compute capability falls back to a name table so older drivers
+/// still classify.
 pub fn parse_nvidia_smi(csv: &str) -> Vec<Gpu> {
     csv.lines()
         .filter_map(|line| {
@@ -189,7 +190,8 @@ pub fn find_in_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-/// Is a process whose command line names `kar_holder` alive? (`/proc/*/cmdline`; the lab holder is `python3 .../kar_holder2.py`.)
+/// Is a process whose command line names `kar_holder` alive? (`/proc/*/cmdline`; the lab holder is `python3
+/// .../kar_holder2.py`.)
 #[cfg(target_os = "linux")]
 pub(super) fn lab_holder_running() -> bool {
     let me = std::process::id().to_string();

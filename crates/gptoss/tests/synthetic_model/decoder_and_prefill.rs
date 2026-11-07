@@ -1,4 +1,5 @@
-//! The decoder against the f64 reference, every instruction-set level, the sliding window, overflow, and chunked prefill.
+//! The decoder against the f64 reference, every instruction-set level, the sliding window, overflow, and chunked
+//! prefill.
 
 #[allow(unused_imports)]
 use super::*;
@@ -116,32 +117,39 @@ fn chunked_prefill_is_bit_identical_to_feeding_tokens_one_at_a_time() {
     let gguf = Gguf::read(&w.file[..], w.file.len() as u64).unwrap();
     let tokens = [5u32, 17, 3, 42, 9, 60, 11, 30, 2, 71, 8];
     for threads in [1usize, 3] {
-        let mut model = Model::load(std::sync::Arc::new(w.file.clone()), &gguf, Dispatch::best(), threads).unwrap();
+        let weights = std::sync::Arc::new(w.file.clone());
+        let mut model = Model::load(weights, &gguf, Dispatch::best(), threads).unwrap();
         let (mut seq, seq_next) = feed_one_at_a_time(&model, &tokens);
         // the continuation after the prompt exercises the cache the prefill filled
         let seq_after = model.forward(&mut seq, 13, tokens.len()).unwrap();
         for chunk in [1usize, 2, 3, 4, 11, 64] {
             model.set_prefill_chunk(chunk);
-            let mut st = State::new(&model.config, 16);
-            let next = model.prefill(&mut st, &tokens, 0).unwrap();
-            assert_eq!(next, Some(seq_next), "chunk {chunk} threads {threads}");
-            let prefill_logits = st.logits.clone();
-            let after = model.forward(&mut st, 13, tokens.len()).unwrap();
-            assert_eq!(after, seq_after, "chunk {chunk} threads {threads}");
-            assert_eq!(
-                bits(&st.logits),
-                bits(&seq.logits),
-                "logits after the continuation, chunk {chunk} threads {threads}"
-            );
-            // logits right after the prefill, against a fresh sequential run of the same tokens
-            let (again, _) = feed_one_at_a_time(&model, &tokens);
-            assert_eq!(
-                bits(&prefill_logits),
-                bits(&again.logits),
-                "logits after the prefill, chunk {chunk} threads {threads}"
-            );
+            let sequential = (&seq, seq_next, seq_after);
+            check_chunk(&model, &tokens, sequential, format!("chunk {chunk} threads {threads}"));
         }
     }
+}
+
+/// One prefill chunk size against the sequential run: next token, continuation and logits.
+fn check_chunk(model: &Model, tokens: &[u32], (seq, seq_next, seq_after): (&State, u32, u32), ctx: String) {
+    let mut st = State::new(&model.config, 16);
+    let next = model.prefill(&mut st, tokens, 0).unwrap();
+    assert_eq!(next, Some(seq_next), "{ctx}");
+    let prefill_logits = st.logits.clone();
+    let after = model.forward(&mut st, 13, tokens.len()).unwrap();
+    assert_eq!(after, seq_after, "{ctx}");
+    assert_eq!(
+        bits(&st.logits),
+        bits(&seq.logits),
+        "logits after the continuation, {ctx}"
+    );
+    // logits right after the prefill, against a fresh sequential run of the same tokens
+    let (again, _) = feed_one_at_a_time(model, tokens);
+    assert_eq!(
+        bits(&prefill_logits),
+        bits(&again.logits),
+        "logits after the prefill, {ctx}"
+    );
 }
 
 #[test]

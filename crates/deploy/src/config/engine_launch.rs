@@ -18,8 +18,8 @@ impl RunConfig {
             "original".into(),
             "--expert-source".into(),
             self.profile.expert_source.as_str().into(),
-            // The Original drafts over the MTP pack's draft vocabulary (draft_vocab.bin, 106k rows); without this the engine
-            // drafts over the full 248k-row head, about 0.2 ms more per draft step.
+            // The Original drafts over the MTP pack's draft vocabulary (draft_vocab.bin, 106k rows); without this the
+            // engine drafts over the full 248k-row head, about 0.2 ms more per draft step.
             "--mtp-rt-dir".into(),
             paths.mtp_pack().display().to_string(),
         ]);
@@ -77,8 +77,8 @@ impl RunConfig {
         args
     }
 
-    /// Arguments of `leleka-inference --verify-only --verify-rehash`: both shards hashed in full and the stamps renewed.
-    /// A file-backed archive is verified by the engine too; a sealed-memfd profile has no archive here (the
+    /// Arguments of `leleka-inference --verify-only --verify-rehash`: both shards hashed in full and the stamps
+    /// renewed. A file-backed archive is verified by the engine too; a sealed-memfd profile has no archive here (the
     /// supervisor-side hash of the archive file is `leleka verify`'s other half).
     pub fn verify_args(&self, rehash: bool) -> Vec<String> {
         let paths = self.paths();
@@ -112,7 +112,8 @@ impl RunConfig {
         }
     }
 
-    /// The typed load's profile id: the KAR PLE form, or `kar_source: none`'s native-PLE form (`qwen4exp-native-mtp-v1`).
+    /// The typed load's profile id: the KAR PLE form, or `kar_source: none`'s native-PLE form
+    /// (`qwen4exp-native-mtp-v1`).
     pub fn mtp_profile(&self) -> &'static str {
         if self.profile.kar_source == KarSource::None {
             NATIVE_MTP_PROFILE

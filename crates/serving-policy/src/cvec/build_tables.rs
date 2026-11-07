@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn build_tables, fn parse_scaled_list, fn strtof_exact, fn parse_dir, fn parse_mode.
+//! Moved out of the parent module by STRA-338: fn build_tables, fn parse_scaled_list, fn strtof_exact, fn parse_dir, fn
+//! parse_mode.
 
 #[allow(unused_imports)]
 use super::*;

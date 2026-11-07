@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn default_capabilities, impl Profile, impl Drop_for_Owner, impl Manager, fn state, fn healthy ....
+//! Moved out of the parent module by STRA-338: fn default_capabilities, impl Profile, impl Drop_for_Owner,
+//! impl Manager, fn state, fn healthy ....
 
 #[allow(unused_imports)]
 use super::*;

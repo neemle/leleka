@@ -46,8 +46,9 @@ pub struct Facts {
     pub memory: Memory,
     /// Logical CPUs this process may use (affinity and cgroup quota aware); 0 when unknown.
     pub cpu_cores: u32,
-    /// Physical cores (SMT siblings counted once) when the platform says so (Windows); 0 when unknown. The CPU expert pool's
-    /// workers spin, so a worker without a core of its own slows the ones that have one (`native-cpu-expert::pool_plan`).
+    /// Physical cores (SMT siblings counted once) when the platform says so (Windows); 0 when unknown. The CPU expert
+    /// pool's workers spin, so a worker without a core of its own slows the ones that have one
+    /// (`native-cpu-expert::pool_plan`).
     pub cpu_physical_cores: u32,
     /// `memory.max` of the cgroup this process runs in, when limited.
     pub cgroup_memory_max: Option<u64>,
@@ -61,8 +62,8 @@ pub struct Facts {
     pub busy_ports: Vec<u16>,
     pub binaries: BTreeMap<String, bool>,
     pub hf_token_set: bool,
-    /// The lab's KAR holder (`kar_holder*.py`, outside this repository) runs on this host: it keeps its own sealed copy of the
-    /// archive (51 GB of RAM) and the GPU job queue, so a product start next to it cannot fit. Linux only.
+    /// The lab's KAR holder (`kar_holder*.py`, outside this repository) runs on this host: it keeps its own sealed copy
+    /// of the archive (51 GB of RAM) and the GPU job queue, so a product start next to it cannot fit. Linux only.
     pub lab_holder: bool,
 }
 

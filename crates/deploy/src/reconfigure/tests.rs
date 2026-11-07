@@ -41,7 +41,8 @@ fn server_config() -> RunConfig {
         daemon: "127.0.0.1:18080".into(),
     };
     let mut profile = Profile::builtin("rtx5090-32g").unwrap();
-    profile.memfd_extents = crate::profile::MemfdExtents::Full; // the tests describe the full copy; the shipped profile is `ple_only`
+    // the tests describe the full copy; the shipped profile is `ple_only`
+    profile.memfd_extents = crate::profile::MemfdExtents::Full;
     // `up` resolved the dedicated preset's worker count into the environment
     let env = BTreeMap::from([(CPU_WORKERS_ENV.to_owned(), "15".to_owned())]);
     let mut config = RunConfig::new(&dirs, ports, 0, profile.clone(), env);
@@ -61,6 +62,20 @@ fn request(budget: Option<u64>, preset: Option<Preset>, settings: Value) -> Requ
 
 fn big_host() -> Facts {
     host(32, 121, 100, vec![gpu(32607, 32100)])
+}
+
+/// `plan` on the big server host with the archive resident, for a budget and a preset and no other setting.
+fn plan_on_big_host(
+    config: &RunConfig,
+    budget: Option<u64>,
+    preset: Option<Preset>,
+) -> Result<Planned, String> {
+    plan(
+        config,
+        &request(budget, preset, json!({})),
+        &big_host(),
+        true,
+    )
 }
 
 mod planning;

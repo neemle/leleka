@@ -161,16 +161,16 @@ pub fn attend_group_with_sink(
     let inverse = inverse
         .get_mut(..heads)
         .ok_or(KernelError::LengthMismatch)?;
-    softmax_inverse_denominators(dispatch, group.sinks, scores, n, inverse)?;
+    softmax_scores_in_place(dispatch, group.sinks, scores, n, inverse)?;
     dispatch.attn_weighted_sum(scores, heads, n, kv.values, kv.stride, out)?;
     scale_heads_by_inverse(out, inverse);
     Ok(())
 }
 
-/// Per head: the reciprocal of the softmax denominator over its `n` scores and its sink logit (the scores are
-/// shifted by the row maximum, in place, by `exp_shift_sum`).
+/// Per head: replaces the `n` scores by `exp(score - max)` in place (the row maximum includes the sink logit) and
+/// writes the reciprocal of the softmax denominator over those scores and the sink into `inverse`.
 #[inline(always)]
-fn softmax_inverse_denominators(
+fn softmax_scores_in_place(
     dispatch: &Dispatch,
     sinks: &[f32],
     scores: &mut [f32],

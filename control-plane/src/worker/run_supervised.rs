@@ -11,7 +11,7 @@ enum AfterSession {
 }
 
 /// The supervisor's state across sessions.
-struct Supervisor {
+struct SessionSupervisor {
     config: WorkerConfig,
     status: Arc<RwLock<WorkerStatus>>,
     shutdown: watch::Receiver<bool>,
@@ -51,7 +51,7 @@ pub async fn run_supervised(
     }
     record_configured_context(&config, &status).await;
     let unloaded = config.lazy;
-    let mut supervisor = Supervisor {
+    let mut supervisor = SessionSupervisor {
         config,
         status,
         shutdown,
@@ -66,7 +66,7 @@ pub async fn run_supervised(
     supervisor.run().await;
 }
 
-impl Supervisor {
+impl SessionSupervisor {
     async fn run(&mut self) {
         loop {
             if self.unloaded && self.wait_until_wanted().await {

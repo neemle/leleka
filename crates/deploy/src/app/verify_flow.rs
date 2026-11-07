@@ -16,9 +16,10 @@ fn read_run_config(paths: &Paths) -> Result<RunConfig, i32> {
 
 /// `leleka verify`: full hashing of both shards and the archive, in parallel, against the pinned digests; renews the
 /// stamps (`STATE/stamps/engine`) that let the next start skip the hashing. Nothing is loaded and no GPU is touched.
-/// `leleka verify --quick`: the health of the installation without reading the model. Reports, from what is on disk and what the
-/// service says: whether each model file is stamped as verified in its present state (a stamped file is not hashed again at a start),
-/// whether the service runs and answers, how old and how restarted it is, and how big the logs are. Exit 0 only when all is well.
+/// `leleka verify --quick`: the health of the installation without reading the model. Reports, from what is on disk and
+/// what the service says: whether each model file is stamped as verified in its present state (a stamped file is not
+/// hashed again at a start), whether the service runs and answers, how old and how restarted it is, and how big the
+/// logs are. Exit 0 only when all is well.
 pub(super) async fn verify_quick(opts: &UpOptions) -> i32 {
     let paths = opts.dirs.paths();
     let config = match read_run_config(&paths) {
@@ -53,7 +54,8 @@ pub(super) async fn verify(opts: UpOptions) -> i32 {
     let mut code = engine_outcome(engine, &paths) | archive_outcome(archive);
     if tier_failed {
         eprintln!(
-            "leleka: the expert profile is missing or does not match its pinned digest; rerun `leleka up` (or pass --no-expert-tier to accept the slower decode)"
+            "leleka: the expert profile is missing or does not match its pinned digest; rerun `leleka up` (or pass \
+            --no-expert-tier to accept the slower decode)"
         );
         code = 1;
     }

@@ -74,7 +74,8 @@ pub struct BackendWorkerConfig {
     pub cancel_drain_timeout: Duration,
     /// Where the engine's prefix-cache summary is copied (health tick and after every request); `None` = not shown.
     pub prefix_view: Option<Arc<crate::prefix_view::PrefixView>>,
-    /// Where the engine's memory-governor report is copied (health tick and after every request); `None` = not shown, no gate.
+    /// Where the engine's memory-governor report is copied (health tick and after every request); `None` = not shown,
+    /// no gate.
     pub memory_view: Option<Arc<crate::memory_view::MemoryView>>,
 }
 

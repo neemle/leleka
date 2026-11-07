@@ -13,7 +13,8 @@ pub(super) fn seconds(since: Instant) -> f64 {
     (since.elapsed().as_secs_f64() * 1000.0).round() / 1000.0
 }
 
-/// Append `add` to `target` without exceeding [`CAP`] bytes (cut at a character boundary); true when something was left out.
+/// Append `add` to `target` without exceeding [`CAP`] bytes (cut at a character boundary); true when something was left
+/// out.
 pub(super) fn append_clipped(target: &mut String, flag: &mut bool, add: &str) {
     let room = CAP.saturating_sub(target.len());
     if add.len() <= room {

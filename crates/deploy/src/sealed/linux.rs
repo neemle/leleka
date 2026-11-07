@@ -65,12 +65,12 @@ pub fn seal_file_report(
     seal_ranges(path, expect_bytes, None, progress)
 }
 
-/// A **sparse** sealed memfd: the final length of the archive, but only `extents` are copied; every byte outside them is
-/// a hole (no page is allocated, a read returns zeros). File offsets are identical to the archive's, so a reader needs no
-/// change. The extents must be sorted, disjoint, page-aligned at the start and inside the archive. The memfd is sealed
-/// like the full one, but it is NOT the archive: the engine verifies it against the pinned digest of the extents
-/// (`VerifiedKarPleArtifact::verify_sparse`), never against the archive's SHA-256, and the identity returned here must not be
-/// used to record a verification stamp of the archive.
+/// A **sparse** sealed memfd: the final length of the archive, but only `extents` are copied; every byte outside them
+/// is a hole (no page is allocated, a read returns zeros). File offsets are identical to the archive's, so a reader
+/// needs no change. The extents must be sorted, disjoint, page-aligned at the start and inside the archive. The memfd
+/// is sealed like the full one, but it is NOT the archive: the engine verifies it against the pinned digest of the
+/// extents (`VerifiedKarPleArtifact::verify_sparse`), never against the archive's SHA-256, and the identity returned
+/// here must not be used to record a verification stamp of the archive.
 pub fn seal_extents(
     path: &Path,
     expect_bytes: Option<u64>,
@@ -266,10 +266,11 @@ pub fn exec_inherit(args: &[String]) -> Result<Infallible, String> {
     Err(format!("cannot execute {:?}: {error}", command[0]))
 }
 
-/// `leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG...`: copy the archive (or only the extents
-/// the serve path reads) into a sealed memfd and replace this process with COMMAND, which inherits the descriptor (every `{FD}` in
-/// its arguments is the number). The Rust form of `leleka-seal-exec`, with the sparse copy. Nothing is verified here: the engine
-/// verifies the memfd it is given (the archive SHA-256, or with `--sparse-ple` the pinned digest of the extents).
+/// `leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG...`: copy the archive (or only the
+/// extents the serve path reads) into a sealed memfd and replace this process with COMMAND, which inherits the
+/// descriptor (every `{FD}` in its arguments is the number). The Rust form of `leleka-seal-exec`, with the sparse copy.
+/// Nothing is verified here: the engine verifies the memfd it is given (the archive SHA-256, or with `--sparse-ple` the
+/// pinned digest of the extents).
 pub fn seal_exec(args: &[String]) -> Result<Infallible, String> {
     let plan = super::parse_seal_exec(args)?;
     let started = std::time::Instant::now();

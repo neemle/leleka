@@ -1,6 +1,7 @@
 //! Compare two teacher-forced log-probability dumps (see `dump_logprobs`): ours and a reference.
 //!
-//! Run: `cargo run --release -p leleka-gptoss --example compare_logprobs -- <ours.jsonl> <reference.jsonl> [skip_first]`
+//! Run: `cargo run --release -p leleka-gptoss --example compare_logprobs -- <ours.jsonl> <reference.jsonl>
+//! [skip_first]`
 //! Reports, over the positions that both files describe: how often the best token agrees, the
 //! log-probability differences of tokens present in both top lists, a KL divergence restricted to the
 //! shared top tokens, and the mean negative log-likelihood of the actual next token under each side

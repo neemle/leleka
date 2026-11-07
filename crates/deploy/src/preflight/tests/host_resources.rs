@@ -2,9 +2,7 @@
 
 use super::*;
 
-#[test]
-fn laptop_under_default_wsl_memory_gets_wslconfig_advice() {
-    let profile = Profile::builtin("rtx3080-16g").unwrap();
+fn wsl_laptop_with_12_gib() -> Facts {
     let mut facts = server_facts();
     facts.wsl = true;
     facts.gpus[0] = Gpu {
@@ -20,6 +18,13 @@ fn laptop_under_default_wsl_memory_gets_wslconfig_advice() {
         available: 9 * GIB,
         swap_total: 0,
     };
+    facts
+}
+
+#[test]
+fn laptop_under_default_wsl_memory_gets_wslconfig_advice() {
+    let profile = Profile::builtin("rtx3080-16g").unwrap();
+    let mut facts = wsl_laptop_with_12_gib();
     let mut n = needs();
     n.binary_has_sm86 = Some(true);
     let report = evaluate(&facts, &profile, &n);
@@ -107,7 +112,8 @@ fn memory_is_judged_by_the_profile_kar_source() {
 #[test]
 fn an_inherited_sealed_archive_is_not_counted_twice() {
     let mut profile = Profile::builtin("rtx5090-32g").unwrap();
-    profile.memfd_extents = crate::profile::MemfdExtents::Full; // the full 55 GB copy; the shipped `ple_only` form needs about 39 GB less
+    // the full 55 GB copy; the shipped `ple_only` form needs about 39 GB less
+    profile.memfd_extents = crate::profile::MemfdExtents::Full;
     let mut facts = server_facts();
     // 70 GiB available: not enough to copy the archive and hold the 50 GB expert bank, enough when the
     // parent already holds the sealed archive.

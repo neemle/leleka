@@ -10,12 +10,7 @@ type Fields<'a> = HashMap<&'a str, &'a str>;
 
 pub(super) fn parse(profile: &SshProfile, data: &str) -> Result<RemoteInventory, String> {
     let (fields, gpus) = read_fields(data)?;
-    if fields.get("os") != Some(&"Linux") {
-        return Err("remote worker preflight currently supports Linux only".into());
-    }
-    if fields.get("end") != Some(&"ok") {
-        return Err("incomplete SSH probe".into());
-    }
+    require_complete_linux_probe(&fields)?;
     let memory = memory(&fields)?;
     let architecture = architecture(&fields)?;
     let cpus = cpu_count(&fields)?;
@@ -38,6 +33,16 @@ pub(super) fn parse(profile: &SshProfile, data: &str) -> Result<RemoteInventory,
             warnings,
         },
     })
+}
+
+fn require_complete_linux_probe(fields: &Fields) -> Result<(), String> {
+    if fields.get("os") != Some(&"Linux") {
+        return Err("remote worker preflight currently supports Linux only".into());
+    }
+    if fields.get("end") != Some(&"ok") {
+        return Err("incomplete SSH probe".into());
+    }
+    Ok(())
 }
 
 /// Splits the tab-separated lines into unique fields and the repeated `gpu` rows.

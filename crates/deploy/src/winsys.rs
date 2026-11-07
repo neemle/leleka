@@ -78,8 +78,8 @@ pub fn process_alive(pid: u32) -> bool {
     ok != 0 && code == STILL_ACTIVE as u32
 }
 
-/// Hide the console window (the process was started by the logon task and must not show a window). The console itself stays:
-/// the supervisor needs it to send Ctrl-Break to its children.
+/// Hide the console window (the process was started by the logon task and must not show a window). The console itself
+/// stays: the supervisor needs it to send Ctrl-Break to its children.
 pub fn hide_console() {
     // SAFETY: no arguments; a missing console window is a valid state (null handle).
     unsafe {

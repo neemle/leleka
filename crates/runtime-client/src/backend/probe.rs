@@ -56,30 +56,18 @@ impl GrpcBackend {
     }
 
     /// Fresh identity check: the runtime may have restarted since the last call.
-    pub(super) fn check_still_attached(
+    /// A failed check detaches this backend.
+    pub(super) fn detach_if_unattached(
         &mut self,
         attached: &Attached,
     ) -> Result<(), api::BackendError> {
-        let snapshot = match self.snapshot() {
-            Ok(snapshot) => snapshot,
-            Err(error) => {
-                self.attached = None;
-                return Err(error);
-            }
-        };
-        let still = snapshot
-            .loaded
-            .as_ref()
-            .is_some_and(|l| l.handle == attached.handle);
-        if snapshot.epoch != attached.epoch || !snapshot.model_ready || !still {
+        let verdict = self
+            .snapshot()
+            .and_then(|snapshot| check_snapshot_is_attached(&snapshot, attached));
+        if verdict.is_err() {
             self.attached = None;
-            return Err(error(
-                api::ErrorCode::BackendUnavailable,
-                "the runtime restarted or unloaded the model",
-                true,
-            ));
         }
-        Ok(())
+        verdict
     }
 
     /// Sends the generation to the runtime; nothing is retried.
@@ -187,4 +175,23 @@ pub(super) fn reconfigure_error_code(code: &str) -> api::ErrorCode {
         "unavailable" => api::ErrorCode::BackendUnavailable,
         _ => api::ErrorCode::Internal,
     }
+}
+
+/// The runtime still holds the model this backend attached to, in the same epoch.
+fn check_snapshot_is_attached(
+    snapshot: &proto::Snapshot,
+    attached: &Attached,
+) -> Result<(), api::BackendError> {
+    let still = snapshot
+        .loaded
+        .as_ref()
+        .is_some_and(|l| l.handle == attached.handle);
+    if snapshot.epoch != attached.epoch || !snapshot.model_ready || !still {
+        return Err(error(
+            api::ErrorCode::BackendUnavailable,
+            "the runtime restarted or unloaded the model",
+            true,
+        ));
+    }
+    Ok(())
 }

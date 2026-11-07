@@ -79,7 +79,12 @@ pub struct Bridge {
 }
 
 /// Where a build of the Linux `leleka` is searched for inside the distribution (after an explicit `--wsl-bin`).
-const FIND_LELEKA: &str = r#"for c in "$1" "$HOME/.local/share/leleka/bin/leleka" "$HOME/leleka/target/release/leleka" "$HOME/leleka-bin/leleka" "$HOME/.cargo/bin/leleka"; do if [ "$c" != "-" ] && [ -x "$c" ]; then echo "$c"; exit 0; fi; done; command -v leleka; true"#;
+const FIND_LELEKA: &str = concat!(
+    r#"for c in "$1" "$HOME/.local/share/leleka/bin/leleka" "#,
+    r#""$HOME/leleka/target/release/leleka" "$HOME/leleka-bin/leleka" "#,
+    r#""$HOME/.cargo/bin/leleka"; do if [ "$c" != "-" ] && [ -x "$c" ]; then echo "$c"; exit "#,
+    r#"0; fi; done; command -v leleka; true"#
+);
 
 #[cfg(test)]
 mod tests;

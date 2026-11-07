@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn write_section, fn validate_nested_file, fn check_file_region, fn write_bytes, fn pad_to.
+//! Moved out of the parent module by STRA-338: fn write_section, fn validate_nested_file, fn check_file_region, fn
+//! write_bytes, fn pad_to.
 
 #[allow(unused_imports)]
 use super::*;

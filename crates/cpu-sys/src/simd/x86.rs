@@ -80,7 +80,10 @@ const SEGMENT: usize = 64;
 /// Generates a multi-activation kernel. `$decode` fills `w[i]` and `d[i]` (the weight scale) for
 /// block `ib`; `$groups` is the number of accumulators of the one-activation kernel (4 or 2).
 macro_rules! multi_kernel {
-    ($name:ident, $features:literal, $block_bytes:expr, $p32:ident, $groups:literal, |$xb:ident, $ib:ident| $decode:expr) => {
+    (
+        $name:ident, $features:literal, $block_bytes:expr, $p32:ident, $groups:literal,
+        |$xb:ident, $ib:ident| $decode:expr
+    ) => {
         #[target_feature(enable = $features)]
         pub unsafe fn $name(x: &[u8], acts: &[Q8rRef], out: &mut [f32]) {
             let nb = x.len() / $block_bytes;

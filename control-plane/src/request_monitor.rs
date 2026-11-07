@@ -1,20 +1,21 @@
-//! The API request monitor: `GET /api/requests`, the opt-in inspection of the last requests' prompts and answers of the Python
-//! service (`api_monitor` in its config; `engine/strata/serve/server.py` `begin_request` / `request_records`, tests in
-//! `serve/test_monitor.py`).
+//! The API request monitor: `GET /api/requests`, the opt-in inspection of the last requests' prompts and answers of the
+//! Python service (`api_monitor` in its config; `engine/strata/serve/server.py` `begin_request` / `request_records`,
+//! tests in `serve/test_monitor.py`).
 //!
 //! It keeps the last [`RETENTION`] requests of the three generation dialects (`/v1/chat/completions`, `/v1/messages`,
-//! `/v1/responses`) in memory: the request body as pretty JSON, the generated text and reasoning, the usage, the error, the
-//! HTTP status and the wall-clock timings. It is off unless the config sets `"api_monitor": true`, because it holds prompts
-//! and answers in memory; nothing is written to disk and request headers (credentials) are never captured. Every captured
-//! text is bounded to [`CAP`] bytes and says so (`*_truncated`).
+//! `/v1/responses`) in memory: the request body as pretty JSON, the generated text and reasoning, the usage, the error,
+//! the HTTP status and the wall-clock timings. It is off unless the config sets `"api_monitor": true`, because it holds
+//! prompts and answers in memory; nothing is written to disk and request headers (credentials) are never captured.
+//! Every captured text is bounded to [`CAP`] bytes and says so (`*_truncated`).
 //!
-//! The capture is a middleware around the three routes: it reads the request body once (bounded by the 16 MiB route limit),
-//! hands the same bytes on, and either collects a JSON response or taps an event stream chunk by chunk without delaying it.
-//! A stream whose consumer goes away before it ends is recorded as `disconnected`.
+//! The capture is a middleware around the three routes: it reads the request body once (bounded by the 16 MiB route
+//! limit), hands the same bytes on, and either collects a JSON response or taps an event stream chunk by chunk without
+//! delaying it. A stream whose consumer goes away before it ends is recorded as `disconnected`.
 //!
-//! Differences from the Python monitor, all deliberate: `/v1/responses` is monitored too; `queue_s` and `load_s` are `null`
-//! (a request's wait for the engine is not attributed per request here: see `/metrics` `live.queued`); the state is `queued`
-//! until the first generated text, then `generating`, then `completed`, `error` or `disconnected`; there is no HTML page.
+//! Differences from the Python monitor, all deliberate: `/v1/responses` is monitored too; `queue_s` and `load_s` are
+//! `null` (a request's wait for the engine is not attributed per request here: see `/metrics` `live.queued`); the state
+//! is `queued` until the first generated text, then `generating`, then `completed`, `error` or `disconnected`; there is
+//! no HTML page.
 use std::{
     collections::VecDeque,
     pin::Pin,

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Notes, impl std_fmt_Display, impl CodeState, fn stands_outside_code.
+//! Moved out of the parent module by STRA-338: impl Notes, impl std_fmt_Display, impl CodeState, fn
+//! stands_outside_code.
 
 #[allow(unused_imports)]
 use super::*;
