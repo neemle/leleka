@@ -82,8 +82,8 @@ def _after_block(lines, start):
 
 
 def count_patterns(packages, patterns):
-    """{"<pattern id>:<crate>": n} for the non-zero counts, over production code in src/ only (test files and modules declared under a test cfg
-    are skipped)."""
+    """{"<pattern id>:<crate>": n} for the non-zero counts, over production code in src/ only
+    (test files and modules declared under a test cfg are skipped)."""
     compiled = [(p["id"], re.compile(p["regex"])) for p in patterns]
     counts = {}
     for pkg in packages:
@@ -101,23 +101,25 @@ def test_only_modules(src):
     `#[path]`), and every module those files declare in turn. `_under_test_module` extends this to the files below
     such a module."""
     declared = {path.resolve(): _declarations(_text(path)) for path in rust_files(src)}
-    found = set()
     queue = [
         target
         for path, decls in declared.items()
         for name, explicit, tested in decls
         if tested and (target := _module_file(path, name, explicit)) is not None
     ]
+    found = set()
     while queue:
         owner = queue.pop()
-        if owner in found:
-            continue
-        found.add(owner)
-        for name, explicit, _ in declared.get(owner, []):
-            target = _module_file(owner, name, explicit)
-            if target is not None and target not in found:
-                queue.append(target)
+        if owner not in found:
+            found.add(owner)
+            queue.extend(_declared_targets(owner, declared.get(owner, [])))
     return found
+
+
+def _declared_targets(owner, decls):
+    """The module files `owner` declares through `mod x;` lines."""
+    targets = (_module_file(owner, name, explicit) for name, explicit, _ in decls)
+    return [target for target in targets if target is not None]
 
 
 def _declarations(text):

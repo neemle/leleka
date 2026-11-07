@@ -7,12 +7,7 @@
   "width": 120
  },
  "census": {
-  "prod": {
-   "python": {
-    "complexity": 1,
-    "width": 1
-   }
-  },
+  "prod": {},
   "test": {}
  }
 }
