@@ -232,7 +232,8 @@ pub fn reopen_file_read(file: &std::fs::File) -> std::io::Result<std::fs::File> 
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
     use windows_sys::Win32::Foundation::{GENERIC_READ, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, ReOpenFile};
-    // SAFETY: the raw handle belongs to `file`, which outlives the call; ReOpenFile returns a new handle (or INVALID_HANDLE_VALUE).
+    // SAFETY: the raw handle belongs to `file`, which outlives the call; ReOpenFile returns a new handle (or
+    // INVALID_HANDLE_VALUE).
     let handle = unsafe { ReOpenFile(file.as_raw_handle().cast(), GENERIC_READ, FILE_SHARE_READ, 0) };
     if handle == INVALID_HANDLE_VALUE {
         return Err(std::io::Error::last_os_error());
@@ -244,7 +245,9 @@ pub fn reopen_file_read(file: &std::fs::File) -> std::io::Result<std::fs::File> 
 /// Memory priority of the calling thread (1 very low .. 5 normal, the default): the standby-list priority the file pages it faults in
 /// get, which decides what the memory manager repurposes first when it needs RAM. `false` when the call is refused.
 pub fn set_thread_memory_priority(priority: u32) -> bool {
-    use windows_sys::Win32::System::Threading::{GetCurrentThread, MEMORY_PRIORITY_INFORMATION, SetThreadInformation, ThreadMemoryPriority};
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentThread, MEMORY_PRIORITY_INFORMATION, SetThreadInformation, ThreadMemoryPriority,
+    };
     let info = MEMORY_PRIORITY_INFORMATION { MemoryPriority: priority };
     // SAFETY: the current-thread pseudo handle and a live MEMORY_PRIORITY_INFORMATION of exactly the size passed.
     unsafe {
