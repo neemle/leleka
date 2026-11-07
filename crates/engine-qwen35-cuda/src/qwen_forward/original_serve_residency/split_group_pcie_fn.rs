@@ -311,7 +311,8 @@ impl ResidencyStats {
             String::new()
         };
         format!(
-            "expert tier: {} layer groups, entries vram {} ({:.1}%) pcie {} ({:.1}%) cpu {} ({:.1}%), {} adaptations, {} swaps{}",
+            "expert tier: {} layer groups, entries vram {} ({:.1}%) pcie {} ({:.1}%) cpu {} ({:.1}%), \
+             {} adaptations, {} swaps{}",
             self.groups,
             self.vram_entries,
             100.0 * self.vram_entries as f64 / all,

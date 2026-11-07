@@ -33,22 +33,31 @@ pub(super) fn dual_layout(key: MoeWeightDescriptor) -> Result<Option<(MmqFormat,
     if key.expert.is_none() {
         return Ok(None);
     }
-    let (format, raw, tail) = match key.raw_kind {
-        18 if matches!(key.role, 0 | 1) && key.rows == 640 && key.columns == 2560 => {
-            (MmqFormat::Iq3XxsGateUp, 627_200, 0)
-        }
-        22 if matches!(key.role, 0 | 1) && key.rows == 640 && key.columns == 2560 => {
-            (MmqFormat::Iq2SGateUp, 524_800, 0)
-        }
-        20 if key.role == 2 && key.rows == 2560 && key.columns == 640 => (MmqFormat::Iq4NlDown, 921_600, 216),
-        42 if key.role == 2 && key.rows == 2560 && key.columns == 640 => (MmqFormat::Q2Down, 460_800, 108),
-        18 | 22 | 20 | 42 => return Err(Error::InvalidDimension),
-        _ => return Ok(None),
+    let Some((format, raw, tail)) = routed_dual_spec(key)? else {
+        return Ok(None);
     };
     if key.bytes != raw {
         return Err(Error::InvalidDimension);
     }
     Ok(Some((format, raw + tail)))
+}
+fn is_gate_up_shape(key: &MoeWeightDescriptor) -> bool {
+    matches!(key.role, 0 | 1) && key.rows == 640 && key.columns == 2560
+}
+fn is_down_shape(key: &MoeWeightDescriptor) -> bool {
+    key.role == 2 && key.rows == 2560 && key.columns == 640
+}
+// (format, raw bytes, padded tail bytes) of a routed fixed format with the expected geometry.
+fn routed_dual_spec(key: MoeWeightDescriptor) -> Result<Option<(MmqFormat, usize, usize)>> {
+    let spec = match (key.raw_kind, is_gate_up_shape(&key), is_down_shape(&key)) {
+        (18, true, _) => (MmqFormat::Iq3XxsGateUp, 627_200, 0),
+        (22, true, _) => (MmqFormat::Iq2SGateUp, 524_800, 0),
+        (20, _, true) => (MmqFormat::Iq4NlDown, 921_600, 216),
+        (42, _, true) => (MmqFormat::Q2Down, 460_800, 108),
+        (18 | 22 | 20 | 42, _, _) => return Err(Error::InvalidDimension),
+        _ => return Ok(None),
+    };
+    Ok(Some(spec))
 }
 /// Literal Original prompt MMQ formats, from actual bound descriptor geometry.
 /// This adds no fabricated device view and never expands the ordinary policy.
@@ -72,20 +81,28 @@ pub(in crate::qwen_forward) fn original_dual_layout(key: MoeWeightDescriptor) ->
 }
 pub(super) fn original_mmq_triplet(keys: &[MoeWeightDescriptor; 3]) -> Result<bool> {
     let [gate, up, down] = *keys;
-    if gate.role != 0
-        || up.role != 1
-        || down.role != 2
-        || gate.expert.is_none_or(|e| e >= 512)
-        || gate.expert != up.expert
-        || gate.expert != down.expert
-        || gate.layer != up.layer
-        || gate.layer != down.layer
+    if triplet_roles_mismatch(&gate, &up, &down)
+        || triplet_ids_mismatch(&gate, &up, &down)
         || gate.raw_kind != up.raw_kind
     {
         return Err(Error::IdentityMismatch);
     }
     let layouts = [original_dual_layout(gate)?, original_dual_layout(up)?, original_dual_layout(down)?];
     Ok(layouts.iter().all(Option::is_some))
+}
+fn triplet_roles_mismatch(gate: &MoeWeightDescriptor, up: &MoeWeightDescriptor, down: &MoeWeightDescriptor) -> bool {
+    gate.role != 0 || up.role != 1 || down.role != 2 || gate.expert.is_none_or(|e| e >= 512)
+}
+fn triplet_ids_mismatch(gate: &MoeWeightDescriptor, up: &MoeWeightDescriptor, down: &MoeWeightDescriptor) -> bool {
+    gate.expert != up.expert || gate.expert != down.expert || gate.layer != up.layer || gate.layer != down.layer
+}
+fn gate_up_geometry_mismatch(gate: &MoeWeightDescriptor, up: &MoeWeightDescriptor) -> bool {
+    gate.rows != 640
+        || up.rows != 640
+        || gate.columns != 2560
+        || up.columns != 2560
+        || gate.bytes != 627_200
+        || up.bytes != 627_200
 }
 pub(super) fn integer_iq3_triplet(keys: &[MoeWeightDescriptor; 3]) -> Result<bool> {
     let [gate, up, down] = *keys;
@@ -94,20 +111,9 @@ pub(super) fn integer_iq3_triplet(keys: &[MoeWeightDescriptor; 3]) -> Result<boo
     if gate.raw_kind != 18 || up.raw_kind != 18 {
         return Ok(false);
     }
-    if gate.role != 0
-        || up.role != 1
-        || down.role != 2
-        || gate.expert.is_none_or(|e| e >= 512)
-        || gate.expert != up.expert
-        || gate.expert != down.expert
-        || gate.layer != up.layer
-        || gate.layer != down.layer
-        || gate.rows != 640
-        || up.rows != 640
-        || gate.columns != 2560
-        || up.columns != 2560
-        || gate.bytes != 627_200
-        || up.bytes != 627_200
+    if triplet_roles_mismatch(&gate, &up, &down)
+        || triplet_ids_mismatch(&gate, &up, &down)
+        || gate_up_geometry_mismatch(&gate, &up)
     {
         return Err(Error::InvalidDimension);
     }

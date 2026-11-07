@@ -103,22 +103,30 @@ pub(super) fn open_job(
     held: &Option<[ResidentExpertBankSpan; 3]>,
 ) -> Result<Opened> {
     source.validate_binding(binding).map_err(binding_error)?;
-    let keys = [
-        source.descriptor(0, MoeMatrixRole::Gate).map_err(binding_error)?,
-        source.descriptor(0, MoeMatrixRole::Up).map_err(binding_error)?,
-        source.descriptor(0, MoeMatrixRole::Down).map_err(binding_error)?,
-    ];
+    let keys = job_descriptors(source)?;
     if keys.iter().any(|k| k.layer != layer || k.expert != Some(expert)) {
         return Err(Error::IdentityMismatch);
     }
     let format = validate_triplet(keys).map_err(runtime_error)?;
-    let spans = [
+    let spans = job_bank_spans(source)?;
+    let ready = held.as_ref().is_some_and(|h| same_spans(h, &spans));
+    Ok((spans, format, ready))
+}
+fn job_descriptors(
+    source: &mut MoeRoutedSourceScope<'_, '_>,
+) -> Result<[crate::model_binding::qwen4exp_input::MoeWeightDescriptor; 3]> {
+    Ok([
+        source.descriptor(0, MoeMatrixRole::Gate).map_err(binding_error)?,
+        source.descriptor(0, MoeMatrixRole::Up).map_err(binding_error)?,
+        source.descriptor(0, MoeMatrixRole::Down).map_err(binding_error)?,
+    ])
+}
+fn job_bank_spans(source: &mut MoeRoutedSourceScope<'_, '_>) -> Result<[ResidentExpertBankSpan; 3]> {
+    Ok([
         source.bank_span(0, MoeMatrixRole::Gate).map_err(binding_error)?,
         source.bank_span(0, MoeMatrixRole::Up).map_err(binding_error)?,
         source.bank_span(0, MoeMatrixRole::Down).map_err(binding_error)?,
-    ];
-    let ready = held.as_ref().is_some_and(|h| same_spans(h, &spans));
-    Ok((spans, format, ready))
+    ])
 }
 
 /// First use (or a different span): admit every row of the job's actual matrices and retain them.

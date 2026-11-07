@@ -3,6 +3,10 @@
 #[allow(unused_imports)]
 use super::*;
 
+#[path = "impl_originalservestack_2/open_phases.rs"]
+mod open_phases;
+use open_phases::{OpenCtx, load_buffers, load_core, open_tier};
+
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// `generate.cpp` startup over the binding: embedding table, native head + embedding, dense weights at
     /// the prompt capacity, the MoE arena cache, the target session, the prompt executor with the MTP
@@ -23,76 +27,15 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let formats = expert_formats(binding).map_err(at("expert_formats"))?;
         let layout = prefill_layout_options(config.capacity, max_cells, &blobs);
 
-        let weights = load_weights(binding, context, &config, layout)?;
-        let mut session = QwenSession::for_binding_on_shared_device(binding, shared);
-        let executor_stage = crate::memory_governor::begin("prompt executor + MTP drafter", Some(context));
-        let opened =
-            open_executor(binding, context, &config, &weights, &mut session, verifier_max_t, settings.coupled)?;
-        let (mut executor, draft) = opened;
-        let Weights { output, embedding, kar, dense, mut moe } = weights;
-        share_rt_dense_roles(&config, &executor, &mut moe)?;
-        vram_note(context, "after prompt executor and draft");
-        crate::memory_governor::end(executor_stage, Some(context));
-        // generate.cpp: the expert cache is sized after everything else, and the prompt path's own buffers
-        // after the cache when it cannot borrow them; without the tier the order is unchanged.
-        let tier = config.expert_tier.enabled();
-        let mut arena = staged!(
-            "prefill arena",
-            context,
-            if tier {
-                None
-            } else {
-                Some(context.original_prefill_arena(layout).map_err(at("original_prefill_arena"))?)
-            }
-        );
-        vram_note(context, "before cache");
-        let history = staged!(
-            "penalty history",
-            context,
-            OriginalNativePenaltyHistory::new(binding, context).map_err(at("OriginalNativePenaltyHistory::new"))?
-        );
-        let ple_history = context.allocate(PLE_HISTORY_BYTES).map_err(at("ple_history"))?;
-        let ple_scratch = context.allocate(PLE_SCRATCH_BYTES).map_err(at("ple_scratch"))?;
-        let pool = staged!(
-            "CPU expert pool",
-            context,
-            CpuExpertPool::new(binding, config.cpu_workers).map_err(at("CpuExpertPool::new"))?
-        );
-        let empty_session = staged!(
-            "empty-prompt session checkpoint",
-            context,
-            executor.checkpoint_session(binding, &mut session).map_err(at("checkpoint_session"))?
-        );
-        let empty_draft = staged!(
-            "empty-prompt draft checkpoint",
-            context,
-            draft.checkpoint(binding, &session).map_err(at("draft.checkpoint"))?
-        );
-        let prefix = open_prefix(&config);
-        let conversation =
-            if prefix.is_some() { None } else { config.conversation.clone().map(ServeConversation::new) };
-        let residency = ResidencyState::new(&config.expert_tier);
-        report_kernel_selection();
-        vram_note(context, "before expert tier");
-        let (expert_cache, loan) = open_expert_cache(binding, context, &moe, &config, layout)?;
-        vram_note(context, "after expert tier");
-        let loan_tiers = loan_ladder(&config, layout, loan, expert_cache.as_ref())?;
-        let initial_owners: Vec<Option<(usize, usize)>> = expert_cache
-            .as_ref()
-            .map(|cache| (0..cache.slots()).map(|slot| cache.slot_owner(slot)).collect())
-            .unwrap_or_default();
-        if arena.is_none() && loan.is_none() {
-            arena = Some(staged!(
-                "prefill arena (after the expert tier)",
-                context,
-                context.original_prefill_arena(layout).map_err(at("original_prefill_arena"))?
-            ));
-        }
+        let ctx = OpenCtx { binding, context, config: &config, layout };
+        let mut core = load_core(&ctx, shared, (verifier_max_t, settings.coupled))?;
+        let mut buffers = load_buffers(&ctx, &mut core)?;
+        let tier = open_tier(&ctx, &core.moe, &mut buffers.arena)?;
         let this = Self {
             binding,
             context,
-            conversation,
-            prefix,
+            conversation: tier.conversation,
+            prefix: tier.prefix,
             tail_consumed: None,
             reused: 0,
             resume_point: 0,
@@ -110,33 +53,33 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             arm_order,
             verifier_max_t,
             broken: None,
-            empty_session,
-            empty_draft,
-            history,
-            ple_history,
-            ple_scratch,
-            arena,
+            empty_session: buffers.empty_session,
+            empty_draft: buffers.empty_draft,
+            history: buffers.history,
+            ple_history: buffers.ple_history,
+            ple_scratch: buffers.ple_scratch,
+            arena: buffers.arena,
             layout,
-            expert_cache,
-            loan,
-            loan_tiers,
-            residency,
-            initial_owners,
+            expert_cache: tier.expert_cache,
+            loan: tier.loan,
+            loan_tiers: tier.loan_tiers,
+            residency: tier.residency,
+            initial_owners: tier.initial_owners,
             seed_report: None,
             seed_counts: None,
             refill_pending: false,
             refill_due: false,
             timing: (0.0, 0.0),
             marks: TtftMarks::default(),
-            executor,
-            draft,
-            session,
-            pool,
-            kar,
-            moe,
-            dense,
-            output,
-            embedding,
+            executor: core.executor,
+            draft: core.draft,
+            session: core.session,
+            pool: buffers.pool,
+            kar: core.kar,
+            moe: core.moe,
+            dense: core.dense,
+            output: core.output,
+            embedding: core.embedding,
         };
         this.register_memory_classes();
         crate::memory_governor::post_open();

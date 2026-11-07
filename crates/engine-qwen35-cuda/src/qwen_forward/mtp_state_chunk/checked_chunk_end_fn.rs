@@ -136,19 +136,25 @@ impl MtpChunkStage<'_> {
         target: &QwenSession<'_>,
     ) -> Result<()> {
         self.anchor.validate(target)?;
-        if !self.original.binding.matches(&binding.identity())
+        if self.lineage_mismatch(binding) || self.position_mismatch() {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+
+    fn lineage_mismatch(&self, binding: &ModelBinding) -> bool {
+        !self.original.binding.matches(&binding.identity())
             || !self.candidate.binding.matches(&self.original.binding)
             || self.original.epoch.get() != self.generation
             || !Rc::ptr_eq(&self.original.epoch, &self.candidate.epoch)
             || !Rc::ptr_eq(&self.original.retained, &self.candidate.retained)
-            || self.original.next_position != self.start_position
+    }
+
+    fn position_mismatch(&self) -> bool {
+        self.original.next_position != self.start_position
             || self.original.kv.next_position != self.start_position
             || self.candidate.next_position < self.start_position
             || self.candidate.next_position > self.max_position
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        Ok(())
     }
 
     // Only the enclosing actual chunk warmer may compute a new candidate.

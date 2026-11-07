@@ -13,6 +13,12 @@ impl Role {
             Self::SharedUp => Slot::SharedUp,
             Self::SharedHidden => Slot::SharedHidden,
             Self::SharedDown => Slot::SharedDown,
+            other => other.output_slot(),
+        }
+    }
+    // The roles that are neither routed nor a shared expert projection.
+    fn output_slot(self) -> Slot {
+        match self {
             Self::Scalar => Slot::Scalar,
             Self::Scaled => Slot::Scaled,
             Self::Combined => Slot::Combined,
@@ -22,6 +28,13 @@ impl Role {
             Self::InputScales => Slot::InputScales,
             #[cfg(test)]
             Self::HiddenScales => Slot::HiddenScales,
+            Self::RoutedGu(..)
+            | Self::RoutedHidden(..)
+            | Self::RoutedDown(..)
+            | Self::SharedGate
+            | Self::SharedUp
+            | Self::SharedHidden
+            | Self::SharedDown => unreachable!("routed and shared roles map in slot"),
         }
     }
     pub(super) fn count(self) -> usize {
@@ -179,31 +192,37 @@ impl<'lease, 'ctx> Transport<'lease, 'ctx> {
     pub(super) fn quantize(&mut self, input: usize, hidden: bool) -> Result<(usize, usize)> {
         let q = self.allocate(if hidden { Slot::HiddenQ } else { Slot::InputQ })?;
         let scales = self.allocate(if hidden { Slot::HiddenScales } else { Slot::InputScales })?;
-        let (inputs, outputs) = self.buffers.split_at_mut(q);
-        let (quant, scale) = outputs.split_at_mut(1);
-        let result = if hidden {
-            self.context.mtp_quantize_scaled_640(
-                at(inputs, input)?,
-                quant[0].as_mut().ok_or(Error::IdentityMismatch)?,
-                scale[0].as_mut().ok_or(Error::IdentityMismatch)?,
-            )
-        } else {
-            self.context.mtp_quantize_scaled_2560(
-                at(inputs, input)?,
-                quant[0].as_mut().ok_or(Error::IdentityMismatch)?,
-                scale[0].as_mut().ok_or(Error::IdentityMismatch)?,
-            )
-        }
-        .map_err(moe_driver_error)
-        .and_then(|()| {
-            let values = download(at(&self.buffers, scales)?, if hidden { 20 } else { 80 })?;
-            #[cfg(test)]
-            self.observe(if hidden { Role::HiddenScales } else { Role::InputScales }, &values)?;
-            let _ = values;
-            Ok(())
-        });
+        let launched = self.launch_quantize(input, q, hidden)?;
+        let result = launched.map_err(moe_driver_error).and_then(|()| self.read_scales(scales, hidden));
         self.note(&result);
         result?;
         Ok((q, scales))
+    }
+    // Operand lookups fail before the launch; only the launch's own driver error is returned inside.
+    fn launch_quantize(
+        &mut self,
+        input: usize,
+        q: usize,
+        hidden: bool,
+    ) -> Result<std::result::Result<(), leleka_cuda_driver::Error>> {
+        let (inputs, outputs) = self.buffers.split_at_mut(q);
+        let (quant, scale) = outputs.split_at_mut(1);
+        let operands = (
+            at(inputs, input)?,
+            quant[0].as_mut().ok_or(Error::IdentityMismatch)?,
+            scale[0].as_mut().ok_or(Error::IdentityMismatch)?,
+        );
+        Ok(if hidden {
+            self.context.mtp_quantize_scaled_640(operands.0, operands.1, operands.2)
+        } else {
+            self.context.mtp_quantize_scaled_2560(operands.0, operands.1, operands.2)
+        })
+    }
+    fn read_scales(&mut self, scales: usize, hidden: bool) -> Result<()> {
+        let values = download(at(&self.buffers, scales)?, if hidden { 20 } else { 80 })?;
+        #[cfg(test)]
+        self.observe(if hidden { Role::HiddenScales } else { Role::InputScales }, &values)?;
+        let _ = values;
+        Ok(())
     }
 }

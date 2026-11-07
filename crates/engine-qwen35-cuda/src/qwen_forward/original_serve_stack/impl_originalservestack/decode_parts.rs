@@ -51,7 +51,8 @@ impl<'ctx> RefillOwners<'_, 'ctx> {
 
 fn note_window_retry(failed: usize, next: usize) {
     operator_text(&format!(
-        "decode window graphs: out of device memory recording windows up to T={failed}; retrying with windows up to T={next}"
+        "decode window graphs: out of device memory recording windows up to T={failed}; \
+         retrying with windows up to T={next}"
     ))
 }
 
@@ -164,7 +165,8 @@ pub(super) fn narrow_window_policy(
 ) -> Result<()> {
     let (settings, controller, verifier_max_t) = stack;
     operator_text(&format!(
-        "decode window graphs: windows limited to T<={used_max_t} (were T<={}): the policy, its arms and the MTP draft cap follow",
+        "decode window graphs: windows limited to T<={used_max_t} (were T<={}): the policy, its arms and the \
+         MTP draft cap follow",
         *verifier_max_t
     ));
     *verifier_max_t = used_max_t;

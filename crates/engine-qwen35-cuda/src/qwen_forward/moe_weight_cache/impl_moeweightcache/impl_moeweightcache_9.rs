@@ -47,19 +47,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if !self.main.is_empty() || self.main_bytes != 0 || self.mtp_input_workspace.is_some() {
             return Err(Error::IdentityMismatch);
         }
-        let supported =
-            [MtpRole::FcEmbedding, MtpRole::FcHidden].into_iter().all(|role| {
-                self.dense.iter().any(|entry| {
-                    entry.role == role && (entry.kind, entry.rows, entry.columns) == (MtpKind::Q8_0, 2560, 2560)
-                })
-            }) && [(MtpRole::EmbeddingNorm, 2560), (MtpRole::HiddenNorm, 10240)].into_iter().all(|(role, words)| {
-                self.dense.iter().any(|entry| {
-                    entry.role == role
-                        && entry.kind == MtpKind::F32
-                        && entry.f32.as_ref().is_some_and(|values| values.len() == words)
-                })
-            });
-        if !supported {
+        if !self.mtp_input_workspace_supported() {
             return Ok(());
         }
         // Actual Context charge is counted once. Both admission predicates leave
@@ -68,6 +56,23 @@ impl<'ctx> MoeWeightCache<'ctx> {
         self.mtp_input_workspace = Some(Rc::new(MtpInputWorkspaceOwner::new(self.binding.clone(), self.context)?));
         self.room(0)?;
         self.validate(binding, self.context)
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn mtp_input_workspace_supported(&self) -> bool {
+        let fc_present = |role: MtpRole| {
+            self.dense.iter().any(|entry| {
+                entry.role == role && (entry.kind, entry.rows, entry.columns) == (MtpKind::Q8_0, 2560, 2560)
+            })
+        };
+        let norm_present = |(role, words): (MtpRole, usize)| {
+            self.dense.iter().any(|entry| {
+                entry.role == role
+                    && entry.kind == MtpKind::F32
+                    && entry.f32.as_ref().is_some_and(|values| values.len() == words)
+            })
+        };
+        [MtpRole::FcEmbedding, MtpRole::FcHidden].into_iter().all(fc_present)
+            && [(MtpRole::EmbeddingNorm, 2560), (MtpRole::HiddenNorm, 10240)].into_iter().all(norm_present)
     }
     #[cfg(test)]
     pub(in super::super::super) fn note_mtp_input_completed(&self) {

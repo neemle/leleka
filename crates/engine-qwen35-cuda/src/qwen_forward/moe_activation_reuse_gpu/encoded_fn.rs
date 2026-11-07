@@ -58,16 +58,10 @@ pub(super) fn exact(left: &[f32], right: &[f32]) {
 
 pub(super) fn bounded_gate_up(kind: MoeMatrixKind, variant: usize) -> Vec<u8> {
     let mut values = encoded(kind, FF, N, variant);
-    let block_bytes = match kind {
-        MoeMatrixKind::Iq3Xxs => 98,
-        MoeMatrixKind::Iq3S => 110,
-        MoeMatrixKind::Iq2S => 82,
-        MoeMatrixKind::RoutedIq4Xs | MoeMatrixKind::DenseIq4Xs => 136,
-        MoeMatrixKind::Q4K => 144,
-        MoeMatrixKind::Q5K => 176,
-        MoeMatrixKind::Q6K => 210,
-        _ => panic!("bounded fixture admits only Gate/Up formats"),
-    };
+    if matches!(kind, MoeMatrixKind::RoutedIq4Nl | MoeMatrixKind::Q8_0) {
+        panic!("bounded fixture admits only Gate/Up formats");
+    }
+    let (_, block_bytes) = block_geometry(kind);
     for block in values.chunks_exact_mut(block_bytes) {
         let scale_offset = if kind == MoeMatrixKind::Q6K { 208 } else { 0 };
         // Literal F16 2^-12; affine minima use 2^-13. Packed patterns stay

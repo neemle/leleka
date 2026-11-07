@@ -248,8 +248,8 @@ impl<P> ServeConversation<P> {
     /// next request of the conversation read from its last checkpoint. Returns whether the claim was kept.
     pub(super) fn note_cancelled_prefill(&mut self, prompt: &[i32], reached: u64, in_step: bool) -> bool {
         let Ok(reached) = usize::try_from(reached) else { return false };
-        // the cells below `reached` are this prompt's (a restored point is a prefix of it and every published chunk wrote the
-        // next ones); the last prompt token always starts the first verify window
+        // the cells below `reached` are this prompt's (a restored point is a prefix of it and every published chunk
+        // wrote the next ones); the last prompt token always starts the first verify window
         if !in_step || self.start.is_none() || reached == 0 || reached >= prompt.len() {
             return false;
         }

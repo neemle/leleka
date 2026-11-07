@@ -46,7 +46,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         match prefix.after_prefill(self, prompt) {
             Ok(ChunkOutcome::Admitted { tokens, new_blocks, bytes, park_ms }) => {
                 operator_text(&format!(
-                    "prefix tail admit (prompt end): tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}",
+                    "prefix tail admit (prompt end): tokens={tokens} new_blocks={new_blocks} mib={} \
+                     park_ms={park_ms:.1}",
                     bytes >> 20
                 ));
             }
@@ -69,7 +70,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         match prefix.after_decode(self, consumed) {
             Ok(ChunkOutcome::Admitted { tokens, new_blocks, bytes, park_ms }) => {
                 operator_text(&format!(
-                    "prefix tail admit (decode end): tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}",
+                    "prefix tail admit (decode end): tokens={tokens} new_blocks={new_blocks} mib={} \
+                     park_ms={park_ms:.1}",
                     bytes >> 20
                 ));
             }

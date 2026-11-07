@@ -34,8 +34,9 @@ impl StackConfig {
             rt_directory: None,
             coupled: crate::settings::process().decode.coupled,
             // LELEKA_ORIGINAL_SERVE_CPU_WORKERS: experiment knob (the Original's default on this host is 15)
-            // LELEKA_CPU_POOL_PLAN=on: when the count is not set, the plan of `native-cpu-expert::pool_plan` (physical cores but the host's, hybrid and quota aware;
-            // docs/upstream-port-plan.md row 2.3) instead of the constant 15 (opt-in: the same 15 on the server's 16-core CPU, not measured on any other)
+            // LELEKA_CPU_POOL_PLAN=on: when the count is not set, the plan of `native-cpu-expert::pool_plan`
+            // (physical cores but the host's, hybrid and quota aware; docs/upstream-port-plan.md row 2.3) instead
+            // of the constant 15 (opt-in: the same 15 on the server's 16-core CPU, not measured on any other)
             cpu_workers: serve.cpu_workers.unwrap_or_else(|| {
                 if serve.cpu_pool_plan { leleka_native_cpu_expert::pool_plan::default_workers() } else { CPU_WORKERS }
             }),
@@ -53,17 +54,19 @@ impl StackConfig {
     pub(crate) fn kv_footprint(&self) -> Option<leleka_context::geometry::KvStreamFootprint> {
         leleka_cuda_driver::serving_context().geometry.kv_stream_footprint(self.kv_resident).ok()
     }
+    fn capacity_invalid(&self) -> bool {
+        !ADMITTED_CAPACITIES.contains(&self.capacity) || self.kv_footprint().is_none() || self.capacity > 8192
+    }
+    fn context_invalid(&self) -> bool {
+        self.max_context < 1
+            || self.max_context as u64 > super::super::contract::serving_cells()
+            || !(1..=64).contains(&self.cpu_workers)
+    }
     pub(crate) fn validate(&self) -> Result<()> {
         if self.kv_format != KvFormat::Int8 {
             return Err(Error::Unsupported(super::super::contract::Stage::Session));
         }
-        if !ADMITTED_CAPACITIES.contains(&self.capacity)
-            || self.kv_footprint().is_none()
-            || self.capacity > 8192
-            || self.max_context < 1
-            || self.max_context as u64 > super::super::contract::serving_cells()
-            || !(1..=64).contains(&self.cpu_workers)
-        {
+        if self.capacity_invalid() || self.context_invalid() {
             return Err(Error::InvalidDimension);
         }
         if let Some(conversation) = &self.conversation {

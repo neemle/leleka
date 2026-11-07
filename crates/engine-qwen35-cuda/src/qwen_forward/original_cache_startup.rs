@@ -14,26 +14,11 @@ impl OriginalRankedExperts {
     /// and duplicate pairs. A different topology is refused before any fill.
     pub(crate) fn read(path: &Path, binding: &ModelBinding) -> Result<Self> {
         let mut file = File::open(path).map_err(|_| Error::InputRead)?;
-        let mut header = [0u8; 24];
-        file.read_exact(&mut header).map_err(|_| Error::InputRead)?;
-        if &header[..4] != b"STRP" {
-            return Err(Error::IdentityMismatch);
-        }
-        let word = |at| u32::from_le_bytes(header[at..at + 4].try_into().unwrap());
-        let (layers, experts, want, count) = (word(8), word(12), word(16), word(20));
-        if layers != binding.layer_count() || experts != 512 || count > want {
-            return Err(Error::InvalidDimension);
-        }
+        let (layers, experts, want, count) = read_header(&mut file, binding)?;
         let mut pairs = Vec::new();
         pairs.try_reserve_exact(count as usize).map_err(|_| Error::InputAllocation)?;
         for _ in 0..count {
-            let mut raw = [0u8; 4];
-            file.read_exact(&mut raw).map_err(|_| Error::InputRead)?;
-            let pair = (u16::from_le_bytes([raw[0], raw[1]]), u16::from_le_bytes([raw[2], raw[3]]));
-            if u32::from(pair.0) >= layers || u32::from(pair.1) >= experts {
-                return Err(Error::InvalidDimension);
-            }
-            pairs.push(pair);
+            pairs.push(read_pair(&mut file, layers, experts)?);
         }
         Ok(Self { pairs, requested_slots: want })
     }
@@ -46,6 +31,30 @@ impl OriginalRankedExperts {
     pub(crate) fn is_empty(&self) -> bool {
         self.pairs.is_empty()
     }
+}
+
+// (layers, experts, requested slots, pair count) of a STRP header that matches the binding.
+fn read_header(file: &mut File, binding: &ModelBinding) -> Result<(u32, u32, u32, u32)> {
+    let mut header = [0u8; 24];
+    file.read_exact(&mut header).map_err(|_| Error::InputRead)?;
+    if &header[..4] != b"STRP" {
+        return Err(Error::IdentityMismatch);
+    }
+    let word = |at| u32::from_le_bytes(header[at..at + 4].try_into().unwrap());
+    let (layers, experts, want, count) = (word(8), word(12), word(16), word(20));
+    if layers != binding.layer_count() || experts != 512 || count > want {
+        return Err(Error::InvalidDimension);
+    }
+    Ok((layers, experts, want, count))
+}
+fn read_pair(file: &mut File, layers: u32, experts: u32) -> Result<(u16, u16)> {
+    let mut raw = [0u8; 4];
+    file.read_exact(&mut raw).map_err(|_| Error::InputRead)?;
+    let pair = (u16::from_le_bytes([raw[0], raw[1]]), u16::from_le_bytes([raw[2], raw[3]]));
+    if u32::from(pair.0) >= layers || u32::from(pair.1) >= experts {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(pair)
 }
 
 #[derive(Clone, Copy)]
