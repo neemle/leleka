@@ -1,20 +1,25 @@
 //! Start-up metadata lines of the serving engine: `leleka-serve meta: <section> v=1 key=value ...` (STRA-325).
 //!
-//! Operator log only. The lines are written to stderr beside the `leleka-serve cpu:` / `gpu:` kernel lines, change no state and no result, and
-//! are machine-parsable: one line per section, the section name is the first token after `meta:`, then `key=value` tokens separated by single
-//! blanks. A value never contains a blank or `=` (see `token`). The first token after the section is `v=1`; a change of a key or of its meaning
-//! raises it. Sections:
+//! Operator log only. The lines are written to stderr beside the `leleka-serve cpu:` / `gpu:` kernel lines, change no
+//! state and no result, and are machine-parsable: one line per section, the section name is the first token after
+//! `meta:`, then `key=value` tokens separated by single blanks. A value never contains a blank or `=` (see `token`).
+//! The first token after the section is `v=1`; a change of a key or of its meaning raises it. Sections:
 //!
-//! * `build`  - the build id: git commit, dirty flag, target triple, cargo features, cargo profile, plus the effective profile name and the hashes
-//!   `profile_sha256` (of the profile file, handed in by the launcher through `LELEKA_PROFILE_SHA256`, `unset` without one) and `values_sha256`
-//!   (of the effective tuning values of the `config` section, computed here).
-//! * `model`  - the model digest as RECORDED (the pinned constant of this build; nothing is hashed here), and size and mtime of the model files.
-//! * `config` - the effective tuning: context, prompt chunk, prefix block and tail, cpu workers, KV mode, expert tier, speculation.
-//! * `cache`  - the engine's own caches at the moment the stack opened: prefix-cache entries and bytes, `engine_state=EMPTY|WARM`. The OS page
-//!   cache is not the engine's to know and is not probed here (the runner records it, `scripts/e2e/evidence/engine_meta_lines.md`).
+//! * `build` - the build id: git commit, dirty flag, target triple, cargo features, cargo profile, plus the effective
+//!   profile name and the hashes `profile_sha256` (of the profile file, handed in by the launcher through
+//!   `LELEKA_PROFILE_SHA256`, `unset` without one) and `values_sha256` (of the effective tuning values of the `config`
+//!   section, computed here).
+//! * `model` - the model digest as RECORDED (the pinned constant of this build; nothing is hashed here), and size and
+//!   mtime of the model files.
+//! * `config` - the effective tuning: context, prompt chunk, prefix block and tail, cpu workers, KV mode, expert tier,
+//!   speculation.
+//! * `cache` - the engine's own caches at the moment the stack opened: prefix-cache entries and bytes,
+//!   `engine_state=EMPTY|WARM`. The OS page cache is not the engine's to know and is not probed here (the runner
+//!   records it, `scripts/e2e/evidence/engine_meta_lines.md`).
 //!
-//! The field list and its use by `scripts/e2e/evidence/capture.py` are in `scripts/e2e/evidence/engine_meta_lines.md`; the golden sample
-//! `scripts/e2e/evidence/golden/engine_meta_sample.txt` is pinned by a test here and parsed by a test there.
+//! The field list and its use by `scripts/e2e/evidence/capture.py` are in `scripts/e2e/evidence/engine_meta_lines.md`;
+//! the golden sample `scripts/e2e/evidence/golden/engine_meta_sample.txt` is pinned by a test here and parsed by a test
+//! there.
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
@@ -68,8 +73,9 @@ impl BuildInfo {
     }
 }
 
-/// The profile the launcher selected. The engine itself only receives the profile's VALUES (arguments and environment); the name and the hash
-/// of the file come from `LELEKA_PROFILE` and `LELEKA_PROFILE_SHA256` when the launcher sets them. Unset is printed as `none` / `unset`.
+/// The profile the launcher selected. The engine itself only receives the profile's VALUES (arguments and environment);
+/// the name and the hash of the file come from `LELEKA_PROFILE` and `LELEKA_PROFILE_SHA256` when the launcher sets
+/// them. Unset is printed as `none` / `unset`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ProfileInfo {
     pub(crate) name: Option<String>,
@@ -168,7 +174,8 @@ impl ConfigFacts {
             ("pcie_frac", self.pcie_frac.to_string()),
         ]
     }
-    /// SHA-256 of `key=value\n` for every field (lower-case hex). Two runs with the same effective values have the same hash.
+    /// SHA-256 of `key=value\n` for every field (lower-case hex). Two runs with the same effective values have the same
+    /// hash.
     pub(crate) fn values_sha256(&self) -> String {
         let mut text = String::new();
         for (key, value) in self.fields() {

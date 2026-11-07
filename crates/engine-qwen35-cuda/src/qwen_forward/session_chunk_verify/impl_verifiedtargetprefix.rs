@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl VerifiedTargetPrefix, fn verification_extra_charge, fn greedy_prefix.
+//! Moved out of the parent module by STRA-338: impl VerifiedTargetPrefix, fn verification_extra_charge, fn
+//! greedy_prefix.
 
 #[allow(unused_imports)]
 use super::*;

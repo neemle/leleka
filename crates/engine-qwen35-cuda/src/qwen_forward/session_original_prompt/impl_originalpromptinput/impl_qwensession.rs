@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl QwenSession, impl ParkedSession, impl ParkedBlock, impl QwenSession.
+//! Moved out of the parent module by STRA-338: impl QwenSession, impl ParkedSession, impl ParkedBlock, impl
+//! QwenSession.
 
 #[allow(unused_imports)]
 use super::*;
@@ -111,7 +112,8 @@ impl<'driver> QwenSession<'driver> {
             None => Ok(()),
         }
     }
-    /// Every recurrent prior was just replaced: nothing lags any more, and the resident witnesses are the restored ones.
+    /// Every recurrent prior was just replaced: nothing lags any more, and the resident witnesses are the restored
+    /// ones.
     fn adopt_restored(
         &mut self,
         (next_position, predecessors): (u64, [i32; 2]),

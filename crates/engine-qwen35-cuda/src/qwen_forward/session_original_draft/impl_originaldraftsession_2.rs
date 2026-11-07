@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalDraftSession (2), impl OriginalDraftPublication, impl Drop_for_OriginalDraftSession.
+//! Moved out of the parent module by STRA-338: impl OriginalDraftSession (2), impl OriginalDraftPublication, impl
+//! Drop_for_OriginalDraftSession.
 
 #[allow(unused_imports)]
 use super::*;

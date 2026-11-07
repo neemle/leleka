@@ -123,6 +123,13 @@ pub(in crate::qwen_forward) struct ChunkCommit {
     origin: TargetStepOrigin,
 }
 
+/// The rows, witnesses and step origin a fresh chunk transaction starts from.
+struct PromptInit {
+    origin: TargetStepOrigin,
+    rows: Vec<Row>,
+    witnesses: Vec<ChunkRowResidual>,
+}
+
 pub(in crate::qwen_forward) struct QwenChunkTxn<'session, 'driver> {
     session: &'session mut QwenSession<'driver>,
     origin: TargetStepOrigin,
@@ -182,41 +189,13 @@ mod refusal_tests {
         session.layer_count = 48;
         let origin = session.target_origin().unwrap();
         let position = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
-        QwenChunkTxn {
-            verification: None,
-            next_ple: None,
-            next_gdn: std::array::from_fn(|_| None),
-            gdn_chunk: None,
-            next_qsa: std::array::from_fn(|_| None),
-            session,
-            origin,
-            chunk: Rc::new(()),
-            rows: vec![Row { token: token(3), position, predecessors: [-1, -1], input: None, completed: 0 }],
-            witnesses: Vec::new(),
-            next_layer: 0,
-            next_row: 0,
-            batch_layer: None,
-            batch_rows: Vec::new(),
-            batch_completed: 0,
-            attention_layer: None,
-            attention_next: 0,
-            attention_sources: Vec::new(),
-            attention_authorized: None,
-            known_next: Some(token(4)),
-            output: None,
-            finished: false,
-            aborted: false,
-            end: 1,
-            windowed: false,
-            micro_cursor: 0,
-            active_micro: None,
-            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            test_micro_width: 64,
-            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            test_window_journal: Vec::new(),
-            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            test_partial_words: 0,
-        }
+        let row = Row { token: token(3), position, predecessors: [-1, -1], input: None, completed: 0 };
+        let init = PromptInit { origin, rows: vec![row], witnesses: Vec::new() };
+        let mut txn = QwenChunkTxn::fresh(session, init, (Some(token(4)), 1, false));
+        txn.next_ple = None;
+        txn.next_gdn = std::array::from_fn(|_| None);
+        txn.next_qsa = std::array::from_fn(|_| None);
+        txn
     }
     #[test]
     fn chunk_phase_reader_refuses_aborted_and_reset_session_authority() {

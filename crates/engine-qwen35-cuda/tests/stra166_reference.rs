@@ -27,10 +27,7 @@ fn xor_sum(mut lanes: [f32; 32]) -> [f32; 32] {
 
 // Lane indexing deliberately mirrors the independent frozen reduction order.
 #[allow(clippy::needless_range_loop)]
-pub fn reference(logits: &[f32; EXPERTS]) -> Option<Reference> {
-    if logits.iter().any(|value| !value.is_finite()) {
-        return None;
-    }
+fn softmax(logits: &[f32; EXPERTS]) -> [f32; EXPERTS] {
     let maximum = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let mut probabilities = [0.0; EXPERTS];
     let mut lane_sums = [0.0; 32];
@@ -47,7 +44,19 @@ pub fn reference(logits: &[f32; EXPERTS]) -> Option<Reference> {
     for value in &mut probabilities {
         *value *= reciprocal;
     }
-    let mut remaining = probabilities;
+    probabilities
+}
+
+struct Winners {
+    ids: [i32; SELECTED],
+    selected: [f32; SELECTED],
+    selected_lanes: [f32; 32],
+}
+
+// Lane indexing deliberately mirrors the independent frozen reduction order.
+#[allow(clippy::needless_range_loop)]
+fn pick_winners(probabilities: &[f32; EXPERTS]) -> Option<Winners> {
+    let mut remaining = *probabilities;
     let mut ids = [0; SELECTED];
     let mut selected = [0.0; SELECTED];
     let mut selected_lanes = [0.0; 32];
@@ -65,6 +74,15 @@ pub fn reference(logits: &[f32; EXPERTS]) -> Option<Reference> {
         selected_lanes[winner & 31] += remaining[winner];
         remaining[winner] = f32::NEG_INFINITY;
     }
+    Some(Winners { ids, selected, selected_lanes })
+}
+
+pub fn reference(logits: &[f32; EXPERTS]) -> Option<Reference> {
+    if logits.iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+    let probabilities = softmax(logits);
+    let Winners { ids, selected, selected_lanes } = pick_winners(&probabilities)?;
     let selected_lane_sum = xor_sum(selected_lanes)[0];
     let inverse = 1.0 / selected_lane_sum.max(MIN_DENOMINATOR);
     let weights = selected.map(|probability| probability * inverse);
