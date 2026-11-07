@@ -52,6 +52,41 @@ pub(super) fn family_of(report: &[String]) -> Option<&'static str> {
         .map(|l| if l.starts_with("cpu: process kernel family AVX-512") { "avx512" } else { "avx2" })
 }
 
+/// Pins the calling thread; a refused pin only warns (the run goes on unpinned).
+fn pin_or_warn(pin: usize) {
+    let previous = rust_topology::pin_current_thread(pin as i32);
+    if previous < 0 {
+        eprintln!("kernel_ab: the pin to CPU {pin} was refused; running unpinned");
+    }
+}
+
+/// Prints the kernel report of this process (one `REPORT` line each) and returns it.
+fn print_kernel_report() -> Vec<String> {
+    let report = cpu_kernel_report();
+    for line in &report {
+        println!("REPORT {line}");
+    }
+    report
+}
+
+/// Our output of every selected case of the run directory, written below `target = (tree, out)`; returns the count.
+fn run_tree_cases(
+    verified: &Verified,
+    pool: &mut DirectCpuPool,
+    target: (&str, &Path),
+    only_case: Option<&str>,
+) -> Result<usize, String> {
+    let (tree, out) = target;
+    let mut done = 0usize;
+    for c in verified.cases.iter().filter(|c| only_case.is_none_or(|id| c.id == id)) {
+        let case = read_case_in(&verified.dir, c).map_err(|e| e.to_string())?;
+        let values = compute_case(pool, &case).map_err(|e| format!("case {}: {e}", c.id))?;
+        write_out(&out.join(format!("case-{}.rust-{tree}.out", c.id)), c.rows, tree, &values)?;
+        done += 1;
+    }
+    Ok(done)
+}
+
 pub(super) fn cmd_run_tree(
     dir: &Path,
     tree: &str,
@@ -60,14 +95,8 @@ pub(super) fn cmd_run_tree(
     only_case: Option<&str>,
 ) -> Result<ExitCode, String> {
     let verified = verify_dir(dir).map_err(|e| e.to_string())?;
-    let previous = rust_topology::pin_current_thread(pin as i32);
-    if previous < 0 {
-        eprintln!("kernel_ab: the pin to CPU {pin} was refused; running unpinned");
-    }
-    let report = cpu_kernel_report();
-    for line in &report {
-        println!("REPORT {line}");
-    }
+    pin_or_warn(pin);
+    let report = print_kernel_report();
     let family = family_of(&report).ok_or("no process kernel family line in cpu_kernel_report")?;
     if family != tree {
         eprintln!("kernel_ab: this process runs the {family} family, not {tree}");
@@ -75,13 +104,7 @@ pub(super) fn cmd_run_tree(
     }
     fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let mut pool = DirectCpuPool::new(1).map_err(|e| format!("DirectCpuPool::new(1) failed: {e:?}"))?;
-    let mut done = 0usize;
-    for c in verified.cases.iter().filter(|c| only_case.is_none_or(|id| c.id == id)) {
-        let case = read_case_in(&verified.dir, c).map_err(|e| e.to_string())?;
-        let values = compute_case(&mut pool, &case).map_err(|e| format!("case {}: {e}", c.id))?;
-        write_out(&out.join(format!("case-{}.rust-{tree}.out", c.id)), c.rows, tree, &values)?;
-        done += 1;
-    }
+    let done = run_tree_cases(&verified, &mut pool, (tree, out), only_case)?;
     if done == 0 {
         return Err(format!("case {} is not in the manifest", only_case.unwrap_or("?")));
     }
@@ -91,41 +114,52 @@ pub(super) fn cmd_run_tree(
 
 // ------------------------------------------------------------------------------------------------ compare driver
 
-/// Linux: is the SMT sibling of `cpu` idle (below 5 percent busy over 200 ms)? No sibling counts as idle. Elsewhere:
-/// false (unknown).
-pub(super) fn sibling_idle(cpu: usize) -> bool {
-    if !cfg!(target_os = "linux") {
-        return false;
-    }
-    let Ok(list) = fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list")) else {
-        return false;
-    };
+/// The logical CPUs that share a core with `cpu` (from sysfs); None when the list cannot be read or parsed.
+fn smt_siblings(cpu: usize) -> Option<Vec<usize>> {
+    let list = fs::read_to_string(format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list")).ok()?;
     let mut siblings = Vec::new();
     for part in list.trim().split(',') {
         let (a, b) = part.split_once('-').unwrap_or((part, part));
-        let (Ok(a), Ok(b)) = (a.trim().parse::<usize>(), b.trim().parse::<usize>()) else { return false };
+        let (Ok(a), Ok(b)) = (a.trim().parse::<usize>(), b.trim().parse::<usize>()) else { return None };
         siblings.extend((a..=b).filter(|s| *s != cpu));
     }
-    if siblings.is_empty() {
-        return true;
-    }
-    let sample = |cpu: usize| -> Option<(u64, u64)> {
-        let stat = fs::read_to_string("/proc/stat").ok()?;
-        let line = stat.lines().find(|l| l.starts_with(&format!("cpu{cpu} ")))?;
-        let f: Vec<u64> = line.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
-        let idle = f.get(3)? + f.get(4).copied().unwrap_or(0);
-        Some((f.iter().sum(), idle))
-    };
-    let before: Vec<_> = siblings.iter().map(|s| sample(*s)).collect();
-    std::thread::sleep(std::time::Duration::from_millis(200));
-    siblings.iter().zip(before).all(|(s, b)| match (b, sample(*s)) {
+    Some(siblings)
+}
+
+/// (total, idle) jiffies of one logical CPU from /proc/stat.
+fn cpu_jiffies(cpu: usize) -> Option<(u64, u64)> {
+    let stat = fs::read_to_string("/proc/stat").ok()?;
+    let line = stat.lines().find(|l| l.starts_with(&format!("cpu{cpu} ")))?;
+    let f: Vec<u64> = line.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
+    let idle = f.get(3)? + f.get(4).copied().unwrap_or(0);
+    Some((f.iter().sum(), idle))
+}
+
+/// Below 5 percent busy between two samples; a missing sample or no elapsed time is not idle.
+fn mostly_idle(before: Option<(u64, u64)>, after: Option<(u64, u64)>) -> bool {
+    match (before, after) {
         (Some(b), Some(a)) => {
             let total = a.0.saturating_sub(b.0);
             let idle = a.1.saturating_sub(b.1);
             total > 0 && (total - idle.min(total)) * 20 < total
         }
         _ => false,
-    })
+    }
+}
+
+/// Linux: is the SMT sibling of `cpu` idle (below 5 percent busy over 200 ms)? No sibling counts as idle. Elsewhere:
+/// false (unknown).
+pub(super) fn sibling_idle(cpu: usize) -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    let Some(siblings) = smt_siblings(cpu) else { return false };
+    if siblings.is_empty() {
+        return true;
+    }
+    let before: Vec<_> = siblings.iter().map(|s| cpu_jiffies(*s)).collect();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    siblings.iter().zip(before).all(|(s, b)| mostly_idle(b, cpu_jiffies(*s)))
 }
 
 pub(super) fn rustc_info() -> (String, String) {
@@ -179,19 +213,37 @@ pub(super) fn parse_options(args: &[String]) -> Result<Options, String> {
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        let mut value = |what: &str| it.next().cloned().ok_or_else(|| format!("{what} needs a value"));
-        match a.as_str() {
-            "--out" => o.out = Some(PathBuf::from(value("--out")?)),
-            "--pin" => o.pin = value("--pin")?.parse().map_err(|_| "--pin takes a logical CPU number".to_owned())?,
-            "--machine-role" => o.machine_role = Some(value("--machine-role")?),
-            "--trees" => o.trees = value("--trees")?.split(',').map(str::to_owned).collect(),
-            "--tree" => o.tree = Some(value("--tree")?),
-            "--case" => o.case = Some(value("--case")?),
-            other => return Err(format!("unknown option {other}")),
-        }
+        apply_option(&mut o, a.as_str(), &mut it)?;
     }
     if let Some(bad) = o.trees.iter().find(|t| !TREES.contains(&t.as_str())) {
         return Err(format!("unknown tree {bad} (avx512 | avx2)"));
     }
     Ok(o)
+}
+
+/// The value after an option flag.
+fn take_value(it: &mut std::slice::Iter<'_, String>, what: &str) -> Result<String, String> {
+    it.next().cloned().ok_or_else(|| format!("{what} needs a value"))
+}
+
+fn apply_option(o: &mut Options, flag: &str, it: &mut std::slice::Iter<'_, String>) -> Result<(), String> {
+    match flag {
+        "--out" => o.out = Some(PathBuf::from(take_value(it, "--out")?)),
+        "--pin" => {
+            o.pin = take_value(it, "--pin")?.parse().map_err(|_| "--pin takes a logical CPU number".to_owned())?
+        }
+        "--machine-role" => o.machine_role = Some(take_value(it, "--machine-role")?),
+        _ => return apply_tree_option(o, flag, it),
+    }
+    Ok(())
+}
+
+fn apply_tree_option(o: &mut Options, flag: &str, it: &mut std::slice::Iter<'_, String>) -> Result<(), String> {
+    match flag {
+        "--trees" => o.trees = take_value(it, "--trees")?.split(',').map(str::to_owned).collect(),
+        "--tree" => o.tree = Some(take_value(it, "--tree")?),
+        "--case" => o.case = Some(take_value(it, "--case")?),
+        other => return Err(format!("unknown option {other}")),
+    }
+    Ok(())
 }

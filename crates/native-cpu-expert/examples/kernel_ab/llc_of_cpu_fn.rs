@@ -84,21 +84,8 @@ pub(super) fn json_env(env: &BTreeMap<String, String>) -> String {
 /// The command line of `kab time` (STRA-317), checked the same way.
 pub(super) fn parse_time_args(args: &[String]) -> Result<TimeArgs, String> {
     let f = Flags::parse(args, &TIME_FLAGS)?;
-    let slices = f.number::<usize>("slices")?.ok_or("--slices is required")?;
-    let pin = f.number::<usize>("pin")?.ok_or("--pin is required")?;
-    let slice_ms = f.number::<f64>("slice-ms")?.unwrap_or(DEFAULT_SLICE_MS);
-    if !(1..=100_000).contains(&slices) {
-        return Err("--slices must be 1..100000".to_owned());
-    }
-    if !(1.0..=10_000.0).contains(&slice_ms) {
-        return Err("--slice-ms must be 1..10000".to_owned());
-    }
-    let regime = match f.get("regime").unwrap_or("both") {
-        "both" => RegimeSel::Both,
-        "resident" => RegimeSel::Resident,
-        "streamed" => RegimeSel::Streamed,
-        _ => return Err("--regime must be both, resident or streamed".to_owned()),
-    };
+    let (slices, pin, slice_ms) = time_counts(&f)?;
+    let regime = parse_regime_sel(f.get("regime").unwrap_or("both"))?;
     let case = f.req("case")?.to_owned();
     if !valid_id(&case) {
         return Err(format!("--case {case:?} is not a plain identifier"));
@@ -113,6 +100,29 @@ pub(super) fn parse_time_args(args: &[String]) -> Result<TimeArgs, String> {
         regime,
         llc_bytes: f.number::<u64>("llc-bytes")?,
     })
+}
+
+/// `--slices`, `--pin` and `--slice-ms`, range checked.
+fn time_counts(f: &Flags) -> Result<(usize, usize, f64), String> {
+    let slices = f.number::<usize>("slices")?.ok_or("--slices is required")?;
+    let pin = f.number::<usize>("pin")?.ok_or("--pin is required")?;
+    let slice_ms = f.number::<f64>("slice-ms")?.unwrap_or(DEFAULT_SLICE_MS);
+    if !(1..=100_000).contains(&slices) {
+        return Err("--slices must be 1..100000".to_owned());
+    }
+    if !(1.0..=10_000.0).contains(&slice_ms) {
+        return Err("--slice-ms must be 1..10000".to_owned());
+    }
+    Ok((slices, pin, slice_ms))
+}
+
+fn parse_regime_sel(s: &str) -> Result<RegimeSel, String> {
+    match s {
+        "both" => Ok(RegimeSel::Both),
+        "resident" => Ok(RegimeSel::Resident),
+        "streamed" => Ok(RegimeSel::Streamed),
+        _ => Err("--regime must be both, resident or streamed".to_owned()),
+    }
 }
 impl<T: Copy + Default> Arena<T> {
     pub(super) fn new(len: usize) -> Self {
