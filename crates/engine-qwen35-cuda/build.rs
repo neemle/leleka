@@ -1,14 +1,18 @@
-//! Build identity for the start-up report `leleka-serve meta: build` (STRA-325). Records facts only; it changes no code path.
+//! Build identity for the start-up report `leleka-serve meta: build` (STRA-325). Records facts only; it changes no
+//! code path.
 //!
 //! Emitted as compile-time environment values read by `src/serve_meta.rs`:
-//!   LELEKA_BUILD_COMMIT    `git rev-parse HEAD`, or the env override `LELEKA_BUILD_COMMIT` (a build from an archive without .git), else `unknown`
-//!   LELEKA_BUILD_DIRTY     `1` when tracked files differ from HEAD (`git status --porcelain -uno`), `0` when not, `unknown` without git
-//!                          (env override `LELEKA_BUILD_DIRTY`)
+//!   LELEKA_BUILD_COMMIT    `git rev-parse HEAD`, or the env override `LELEKA_BUILD_COMMIT` (a build from an archive
+//!                          without .git), else `unknown`
+//!   LELEKA_BUILD_DIRTY     `1` when tracked files differ from HEAD (`git status --porcelain -uno`), `0` when not,
+//!                          `unknown` without git (env override `LELEKA_BUILD_DIRTY`)
 //!   LELEKA_BUILD_TARGET    the target triple (`TARGET`)
-//!   LELEKA_BUILD_FEATURES  the cargo features of THIS crate, sorted, comma separated, `-` when none (`sm86` is the only one)
+//!   LELEKA_BUILD_FEATURES  the cargo features of THIS crate, sorted, comma separated, `-` when none (`sm86` is the
+//!                          only one)
 //!   LELEKA_BUILD_PROFILE   the cargo profile (`PROFILE`: release or debug)
-//! The git facts are those of the moment this script ran; it reruns when HEAD, the index or the sources of the serving crates change. A binary
-//! that is going to be recorded as evidence is built from a clean checkout (the report then says `dirty=0`).
+//! The git facts are those of the moment this script ran; it reruns when HEAD, the index or the sources of the
+//! serving crates change. A binary that is going to be recorded as evidence is built from a clean checkout (the
+//! report then says `dirty=0`).
 use std::process::Command;
 
 fn git(args: &[&str]) -> Option<String> {

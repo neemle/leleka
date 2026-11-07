@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalServeMode, impl ExpertSource, fn published_prefix_summary, impl PrefixTail, impl Default_for_OriginalServeOptions, impl OriginalServeOptions ....
+//! Moved out of the parent module by STRA-338: impl OriginalServeMode, impl ExpertSource, fn
+//! published_prefix_summary, impl PrefixTail, impl Default_for_OriginalServeOptions, impl OriginalServeOptions ....
 
 #[allow(unused_imports)]
 use super::*;

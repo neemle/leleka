@@ -26,7 +26,8 @@ pub enum OriginalServeMode {
 /// bank of the selected binding, so exactly one form must be admitted before the stack opens.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ExpertSource {
-    /// A RAM copy of the routed experts of shard 0 (about 50 GB, page-locked): the server form, as the serve smoke does.
+    /// A RAM copy of the routed experts of shard 0 (about 50 GB, page-locked): the server form, as the serve
+    /// smoke does.
     #[cfg_attr(not(target_os = "windows"), default)]
     Resident,
     /// Read-only shared mappings of shard 0, nothing copied: the low-RAM (laptop) form, `docs/laptop-profile.md`.
@@ -35,11 +36,12 @@ pub enum ExpertSource {
     Mapped,
 }
 
-/// The prefix cache's pool summary (JSON), published by the owner thread after every request and read by whichever thread answers
-/// a status query. One backend per process, so one cell.
+/// The prefix cache's pool summary (JSON), published by the owner thread after every request and read by whichever
+/// thread answers a status query. One backend per process, so one cell.
 static PREFIX_SUMMARY: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
-/// `--prefix-cache-tail`: checkpoints at the end of a request, where the agent's next turn resumes (`docs/prefix-cache.md`).
+/// `--prefix-cache-tail`: checkpoints at the end of a request, where the agent's next turn resumes
+/// (`docs/prefix-cache.md`).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum PrefixTail {
     /// Grid checkpoints only: a hit equals a full read on the chunk grid (the default).
@@ -47,7 +49,8 @@ pub enum PrefixTail {
     Off,
     /// Also one at the end of the prompt's prefill (an extra chunk boundary, a prefill state).
     Prompt,
-    /// Also one at the end of the decode (the model's own decode state, like the Original's live continuation; EXPERIMENTAL).
+    /// Also one at the end of the decode (the model's own decode state, like the Original's live continuation;
+    /// EXPERIMENTAL).
     Reply,
 }
 
@@ -58,7 +61,8 @@ pub struct PrefixCacheOptions {
     pub tail: PrefixTail,
     /// Host-RAM budget in bytes: `None` = auto from the memory available when the stack opens, `Some(0)` = off.
     pub budget_bytes: Option<u64>,
-    /// Tokens per block and per chunk-grid step (a multiple of 256, at most the prefill capacity); 0 = the prefill capacity.
+    /// Tokens per block and per chunk-grid step (a multiple of 256, at most the prefill capacity); 0 = the prefill
+    /// capacity.
     pub block_tokens: usize,
     /// Seconds an unused cached session is kept (`None` = the policy default, 60 minutes; 0 = no time limit).
     pub retention_s: Option<u64>,
@@ -111,8 +115,9 @@ pub(super) struct ConfigFacts {
     pub(super) kar_staged: bool,
     pub(super) mtp: bool,
     pub(super) kar_expert: bool,
-    /// EXPERIMENTAL (`LELEKA_ORIGINAL_SERVE_GGUF_PLE=1`, profile `rtx5090-32g-gguf-ple`): the Original path may run without any KAR archive, the PLE rows
-    /// coming from the GGUF shard (`qwen4exp-native-mtp-v1`). Off by default; a KAR load without an archive is still refused at Load.
+    /// EXPERIMENTAL (`LELEKA_ORIGINAL_SERVE_GGUF_PLE=1`, profile `rtx5090-32g-gguf-ple`): the Original path may run
+    /// without any KAR archive, the PLE rows coming from the GGUF shard (`qwen4exp-native-mtp-v1`). Off by default; a
+    /// KAR load without an archive is still refused at Load.
     pub(super) gguf_ple: bool,
     /// Any experimental mode (`NativeBackendConfig::experimental`) is enabled.
     pub(super) experimental: bool,
