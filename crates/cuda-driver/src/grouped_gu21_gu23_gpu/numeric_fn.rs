@@ -124,6 +124,15 @@ struct Grouped<'a> {
     down: DeviceBuffer<'a>,
 }
 
+/// What the repeat run compares against: the prepared inputs and their sources, the first gate product and the
+/// transient charge.
+struct Repeat<'a> {
+    refs: &'a [&'a RoutedGateUpQ8<'a>],
+    inputs: &'a [DeviceBuffer<'a>],
+    first: &'a [u8],
+    charge: usize,
+}
+
 impl<'a> Grouped<'a> {
     fn new(context: &'a Context<'_>, total: usize, zero: bool) -> Result<Self> {
         let gate = upload(context, &vec![0xa5; total * 2560])?;
@@ -148,7 +157,12 @@ impl<'a> Grouped<'a> {
         actual[2] = read(&self.hidden)?;
         for (index, down_format) in DOWN_FORMATS.into_iter().enumerate() {
             let weights = &rig.down_buffers[index];
-            context.project_routed_down_columns(weights, &self.hidden, &mut self.down, self.total, down_format)?;
+            context.project_routed_down_columns(
+                weights,
+                &self.hidden,
+                &mut self.down,
+                DownColumns { total: self.total, format: down_format },
+            )?;
             actual[index + 3] = read(&self.down)?;
         }
         Ok(actual)
@@ -159,10 +173,10 @@ impl<'a> Grouped<'a> {
         mut self,
         context: &Context<'_>,
         rig: &GuRig<'_>,
-        (refs, inputs): (&[&RoutedGateUpQ8<'_>], &[DeviceBuffer<'_>]),
-        (first, charge): (&[u8], usize),
+        repeat: Repeat<'_>,
         checks: &mut Vec<Comparison>,
     ) -> Result<()> {
+        let Repeat { refs, inputs, first, charge } = repeat;
         self.gate.copy_from(&vec![0x5a; self.total * 2560])?;
         context.project_routed_gate_up_columns(&rig.gate_weights, refs, &mut self.gate, rig.format)?;
         checks.push(Comparison {
@@ -223,7 +237,12 @@ fn corpus_case(
     let mut grouped = Grouped::new(context, total, zero)?;
     let charge = context.allocated_bytes();
     let actual = grouped.products(context, rig, &refs)?;
-    grouped.verify_and_release(context, rig, (&refs, &inputs), (&actual[0], charge), checks)?;
+    grouped.verify_and_release(
+        context,
+        rig,
+        Repeat { refs: &refs, inputs: &inputs, first: &actual[0], charge },
+        checks,
+    )?;
     drop(refs);
     close_owners(prepared)?;
     release_inputs(inputs)?;

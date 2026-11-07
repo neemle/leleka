@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use leleka_cuda_driver::MatvecDims;
 
 pub(super) fn vector_bounds(device: &leleka_cuda_driver::Device<'_>, f: &mut VectorFixture<'_>) {
     use leleka_cuda_driver::Error;
@@ -37,7 +38,10 @@ pub(super) fn vector_poison_refusals(f: &mut VectorFixture<'_>) {
     use leleka_cuda_driver::Error;
     let before = trace().len();
     assert!(vector_call(f).is_err());
-    assert_eq!(f.context.matvec_f32(&f.a, &f.b, &mut f.out, 1, f.count), Err(Error::ContextPoisoned));
+    assert_eq!(
+        f.context.matvec_f32(&f.a, &f.b, &mut f.out, MatvecDims { rows: 1, columns: f.count }),
+        Err(Error::ContextPoisoned)
+    );
     assert!(f.context.allocate(4).is_err());
     assert!(f.a.copy_from(&f32_bytes(&f.av)).is_err());
     assert!(f.context.synchronize().is_err());

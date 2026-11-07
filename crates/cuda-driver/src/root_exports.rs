@@ -215,6 +215,8 @@ pub use original_verify::{
     OriginalVerifyRow, OriginalVerifySpan, OriginalVerifyWindow, OriginalVerifyWindowResult,
 };
 // Live verifier release/diagnostic owner, profile report and completed-logit readout.
+#[allow(unused_imports)]
+pub use impl_context_2::MatvecDims;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[allow(unused_imports)]
 pub use impl_devicebuffer::chain_selects_mtp;
@@ -232,6 +234,7 @@ pub use impl_devicebuffer::chain_selects_mtp;
 )))]
 #[allow(unused_imports)]
 pub use impl_devicebuffer::set_chain_down_override;
+pub use moe_group_down_columns::DownColumns;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use original_serve_assets::{
     OriginalAssetKind, OriginalAssetStatus, original_serve_asset_status, original_serve_assets_sealed,

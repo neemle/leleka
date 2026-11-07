@@ -1,6 +1,24 @@
 //! Closed grouped native SwiGLU/Down20/42; each column retains scalar arithmetic.
 use super::*;
 type NativeDownCopyHandles = (ffi::BufferHandle, ffi::BufferHandle, ffi::BufferHandle);
+/// The number of columns and the routed format of one grouped Down projection.
+#[derive(Clone, Copy)]
+pub struct DownColumns {
+    pub total: usize,
+    pub format: RoutedFormat,
+}
+/// The completed Down output a slot copy reads from: the buffer and its admitted handle.
+#[derive(Clone, Copy)]
+struct DownSource<'a, 'b> {
+    buffer: &'a DeviceBuffer<'b>,
+    handle: ffi::BufferHandle,
+}
+/// The device scratch of the grouped Down quantization: the Q8 image and the status word.
+#[derive(Clone, Copy)]
+struct QuantScratch {
+    q8: ffi::BufferHandle,
+    flag: ffi::BufferHandle,
+}
 impl Context<'_> {
     /// Closed byte transport from completed native Down columns to whole
     /// disjoint ten-slot packets. Runtime owns the finite/route publication.
@@ -30,8 +48,7 @@ impl Context<'_> {
         handles.try_reserve_exact(total).map_err(|_| Error::HostAllocation)?;
         for (index, (column, destination, slot)) in copies.iter().enumerate() {
             let entry = self.admit_down_slot_copy(
-                source,
-                source_handle,
+                DownSource { buffer: source, handle: source_handle },
                 &handles,
                 (index, total),
                 (*column, destination, *slot),
@@ -42,12 +59,12 @@ impl Context<'_> {
     }
     fn admit_down_slot_copy(
         &self,
-        source: &DeviceBuffer<'_>,
-        source_handle: ffi::BufferHandle,
+        source: DownSource<'_, '_>,
         handles: &[NativeDownCopyHandles],
         (index, total): (usize, usize),
         (column, destination, slot): (u32, &DeviceBuffer<'_>, u32),
     ) -> Result<NativeDownCopyHandles> {
+        let DownSource { buffer: source, handle: source_handle } = source;
         if column as usize != index || slot >= 10 || destination.bytes != 102400 {
             return Err(Error::InvalidProjectionShape);
         }
@@ -131,19 +148,18 @@ impl Context<'_> {
         weights: &DeviceBuffer<'_>,
         hidden: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
-        total: usize,
-        format: RoutedFormat,
+        columns: DownColumns,
     ) -> Result<()> {
-        self.project_routed_down_columns_weight(NativeWeights::Raw(weights), hidden, output, total, format)
+        self.project_routed_down_columns_weight(NativeWeights::Raw(weights), hidden, output, columns)
     }
     pub(super) fn project_routed_down_columns_weight(
         &self,
         weight_owner: NativeWeights<'_, '_>,
         hidden: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
-        total: usize,
-        format: RoutedFormat,
+        columns: DownColumns,
     ) -> Result<()> {
+        let DownColumns { total, format } = columns;
         let weights = weight_owner.buffer()?;
         self.grouped_buffers(&[weights, hidden, output])?;
         let operation = match format {
@@ -214,7 +230,7 @@ impl Context<'_> {
         plan.check_scratch_alias(q8, flag, scratch_bytes)?;
         status.copy_from(&[0; 4])?;
         let (quantizer, projector) = self.grouped_down_kernels(plan.operation)?;
-        self.quantize_grouped_down(plan, quantizer, q8, flag, status)?;
+        self.quantize_grouped_down(plan, quantizer, QuantScratch { q8, flag }, status)?;
         let mut args = ffi::ProjectionArguments::new(plan.handles[0], q8, plan.handles[2], 2560, 640);
         let guard = self.enter()?;
         let launch = self.driver.api.launch_grouped_projection(projector.function, 640, plan.total as u32, &mut args);
@@ -231,10 +247,10 @@ impl Context<'_> {
         &self,
         plan: &GroupedDownPlan,
         quantizer: FixedKernel,
-        q8: ffi::BufferHandle,
-        flag: ffi::BufferHandle,
+        scratch: QuantScratch,
         status: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
+        let QuantScratch { q8, flag } = scratch;
         let total = plan.total;
         // 640 is a multiple of32: flattening columns preserves every Q8
         // block, lane schedule, scale/sum and per-column original order.

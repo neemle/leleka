@@ -102,7 +102,8 @@ fn hidden_down_products(
     if stop.is_some() {
         return Ok(stop);
     }
-    match context.project_routed_down_columns(weights.down, hidden, down, columns.len(), weights.down_format) {
+    let down_columns = DownColumns { total: columns.len(), format: weights.down_format };
+    match context.project_routed_down_columns(weights.down, hidden, down, down_columns) {
         Ok(()) => {}
         Err(Error::InvalidQ8Activation) => {
             return Ok(Some(RoutedResidentRefusal::DownQuant));

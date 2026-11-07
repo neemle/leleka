@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use leleka_cuda_driver::MatvecDims;
 
 pub(super) fn vector_module_context_trace(rows: &[Row]) {
     for stage in ["load", "lookup", "unload", "launch"] {
@@ -75,7 +76,7 @@ pub(super) fn check_arithmetic_fixture(device: &leleka_cuda_driver::Device<'_>, 
     let mut out = context.allocate(4).unwrap();
     a.copy_from(&f32_bytes(&matrix)).unwrap();
     b.copy_from(&f32_bytes(&vector)).unwrap();
-    context.matvec_f32(&a, &b, &mut out, 1, vector.len()).unwrap();
+    context.matvec_f32(&a, &b, &mut out, MatvecDims { rows: 1, columns: vector.len() }).unwrap();
     let mut bytes = [0u8; 4];
     out.copy_to(&mut bytes).unwrap();
     check_f32_output(&bytes, &expected);
@@ -98,7 +99,8 @@ pub(super) fn matvec_fixture<'a>(context: &'a leleka_cuda_driver::Context<'a>, c
     MatvecFixture { context, case, a, b, out, matrix, vector, rows, columns }
 }
 pub(super) fn matvec_call(f: &mut MatvecFixture<'_>) -> leleka_cuda_driver::Result<()> {
-    f.context.matvec_f32(&f.a, if f.case == "matvec_same_input" { &f.a } else { &f.b }, &mut f.out, f.rows, f.columns)
+    let vector = if f.case == "matvec_same_input" { &f.a } else { &f.b };
+    f.context.matvec_f32(&f.a, vector, &mut f.out, MatvecDims { rows: f.rows, columns: f.columns })
 }
 pub(super) fn matvec_child(case: &str) {
     let driver = Driver::load().unwrap();
@@ -150,7 +152,7 @@ pub(super) fn check_matvec_dimensions(f: &mut MatvecFixture<'_>) {
         (f.rows, 1),
     ];
     for (m, n) in dimensions {
-        assert!(f.context.matvec_f32(&f.a, &f.b, &mut f.out, m, n).is_err());
+        assert!(f.context.matvec_f32(&f.a, &f.b, &mut f.out, MatvecDims { rows: m, columns: n }).is_err());
     }
     assert_eq!(trace().len(), before);
     assert_eq!(f.context.allocated_bytes(), charged);
@@ -162,9 +164,10 @@ pub(super) fn check_matvec_foreign(device: &leleka_cuda_driver::Device<'_>, f: &
     let b = foreign.allocate(f.b.len()).unwrap();
     let mut out = foreign.allocate(f.out.len()).unwrap();
     let before = trace().len();
-    assert_eq!(f.context.matvec_f32(&a, &f.b, &mut f.out, f.rows, f.columns), Err(Error::ContextMismatch));
-    assert_eq!(f.context.matvec_f32(&f.a, &b, &mut f.out, f.rows, f.columns), Err(Error::ContextMismatch));
-    assert_eq!(f.context.matvec_f32(&f.a, &f.b, &mut out, f.rows, f.columns), Err(Error::ContextMismatch));
+    let dims = MatvecDims { rows: f.rows, columns: f.columns };
+    assert_eq!(f.context.matvec_f32(&a, &f.b, &mut f.out, dims), Err(Error::ContextMismatch));
+    assert_eq!(f.context.matvec_f32(&f.a, &b, &mut f.out, dims), Err(Error::ContextMismatch));
+    assert_eq!(f.context.matvec_f32(&f.a, &f.b, &mut out, dims), Err(Error::ContextMismatch));
     assert_eq!(trace().len(), before);
     drop((a, b, out));
     foreign.close().unwrap();
