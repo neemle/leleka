@@ -119,8 +119,8 @@ fn break_phase_state(txn: &mut Txn<'_>, refusal: u32, start: &GdnChunkStart) {
     match refusal {
         0 => txn.chunk = Rc::new(()),
         1 | 2 | 3 => replace_anchor(txn, start, refusal),
-        4 => txn.attention_layer = None,
-        5 => txn.attention_next = 1,
+        4 => txn.attention.layer = None,
+        5 => txn.attention.next = 1,
         6 => txn.rows[0].completed = 0,
         7 => txn.next_row = 1,
         _ => unreachable!(),
@@ -141,9 +141,9 @@ fn break_authority(txn: &mut Txn<'_>, refusal: u32, layer: LayerId, position: Po
         }
         11 => txn.aborted = true,
         12 => txn.session.reset().unwrap(),
-        13 => txn.active_micro = None,
-        14 => txn.batch_layer = Some(layer),
-        15 => txn.attention_authorized = Some(0),
+        13 => txn.micro.active = None,
+        14 => txn.batch.layer = Some(layer),
+        15 => txn.attention.authorized = Some(0),
         _ => unreachable!(),
     }
 }
@@ -156,7 +156,7 @@ fn refuse_with(refusal: u32) {
     // Production constructors mint this actual session's anchor/window.
     let start = txn.begin_gdn_chunk(layer).unwrap();
     let window = txn.open_micro_window(layer).unwrap();
-    txn.attention_layer = Some(layer);
+    txn.attention.layer = Some(layer);
     let next = stage_next_ple(&mut txn, layer, position);
     assert_ple_recorded_without_gdn_prior(&mut txn, layer, position, &next);
     // Restore the empty private PLE journal slot before each refusal.

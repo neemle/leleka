@@ -38,18 +38,18 @@ impl<'ctx> DenseWeightCache<'ctx> {
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn load_prompt_workspaces(&mut self, context: &'ctx Context<'ctx>) -> Result<()> {
-        self.native_batch_workspace = Some(RefCell::new(
+        self.workspaces.native_batch_workspace = Some(RefCell::new(
             startup_step("native_batch_workspace", context.native_batch_workspace()).map_err(driver_error)?,
         ));
-        self.ple_queue =
+        self.workspaces.ple_queue =
             Some(RefCell::new(startup_step("ple_closed_queue", context.ple_closed_queue()).map_err(driver_error)?));
-        self.native_gdn_fused =
+        self.workspaces.native_gdn_fused =
             Some(Rc::new(RefCell::new(startup_step("gdn_fused_t1", context.gdn_fused_t1()).map_err(driver_error)?)));
         Ok(())
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn load_prompt_scratch(&mut self, context: &'ctx Context<'ctx>) -> Result<()> {
-        self.gdn_verification = Some(Rc::new(RefCell::new(startup_step(
+        self.workspaces.gdn_verification = Some(Rc::new(RefCell::new(startup_step(
             "gdn verification workspace",
             super::super::super::gdn::verification::Workspace::new(
                 self.binding.clone(),
@@ -57,15 +57,15 @@ impl<'ctx> DenseWeightCache<'ctx> {
                 self.mirror_failed.clone(),
             ),
         )?)));
-        self.gdn_qk_workspace = Some(Rc::new(startup_step(
+        self.workspaces.gdn_qk_workspace = Some(Rc::new(startup_step(
             "gdn qk scratch",
             QkScratch::new(self.binding.clone(), context, self.mirror_failed.clone()),
         )?));
-        self.router_scratch = Some(RefCell::new(startup_step(
+        self.workspaces.router_scratch = Some(RefCell::new(startup_step(
             "router scratch",
             RouterScratch::new(self.binding.clone(), context, self.mirror_failed.clone()),
         )?));
-        self.gr_batch_workspace = Some(RefCell::new(
+        self.workspaces.gr_batch_workspace = Some(RefCell::new(
             startup_step("gr_batch_inject_workspace", context.gr_batch_inject_workspace()).map_err(driver_error)?,
         ));
         self.gdn_four_borrow = true;
@@ -97,7 +97,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<usize> {
         self.retained_context(binding, context)?;
-        if self.native_batch_workspace.is_none() || !(1..=8192).contains(&self.native_prompt_capacity) {
+        if self.workspaces.native_batch_workspace.is_none() || !(1..=8192).contains(&self.native_prompt_capacity) {
             return Err(Error::IdentityMismatch);
         }
         Ok(self.native_prompt_capacity)
@@ -120,7 +120,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<leleka_cuda_driver::GdnStateFiniteGuard<'ctx>> {
         let context = self.retained_context(binding, context)?;
-        let idle = self.gdn_guards.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.pop();
+        let idle = self.workspaces.gdn_guards.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.pop();
         match idle {
             Some(guard) if !guard.is_failed() => Ok(guard),
             Some(guard) => {
@@ -138,7 +138,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         bytes: usize,
     ) -> Result<DeviceBuffer<'ctx>> {
         if super::super::super::gdn::pool_enabled() {
-            let idle = self.gdn_scratch.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.pop();
+            let idle = self.workspaces.gdn_scratch.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.pop();
             if let Some(buffer) = idle {
                 if buffer.len() == bytes {
                     return Ok(buffer);
@@ -151,7 +151,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
     /// Give a GDN state buffer back: pooled (at most 4) when the switch is on, else released as before.
     pub(in crate::qwen_forward) fn return_gdn_scratch(&self, buffer: DeviceBuffer<'ctx>) -> Result<()> {
         if super::super::super::gdn::pool_enabled() {
-            let mut idle = self.gdn_scratch.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
+            let mut idle = self.workspaces.gdn_scratch.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
             if idle.len() < 4 {
                 idle.push(buffer);
                 return Ok(());
@@ -167,7 +167,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         if guard.is_failed() {
             return guard.close().map_err(driver_error);
         }
-        let mut idle = self.gdn_guards.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
+        let mut idle = self.workspaces.gdn_guards.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         if idle.len() >= 4 {
             drop(idle);
             return guard.close().map_err(driver_error);
@@ -176,7 +176,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         Ok(())
     }
     pub(in crate::qwen_forward) fn has_gdn_verification_workspace(&self) -> bool {
-        self.gdn_verification.is_some()
+        self.workspaces.gdn_verification.is_some()
     }
     pub(in crate::qwen_forward) fn gdn_verification_workspace(
         &self,
@@ -187,6 +187,6 @@ impl<'ctx> DenseWeightCache<'ctx> {
         if self.mirror_failed.get() {
             return Err(Error::CudaExecution);
         }
-        Ok(self.gdn_verification.clone())
+        Ok(self.workspaces.gdn_verification.clone())
     }
 }

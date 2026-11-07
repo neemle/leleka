@@ -151,7 +151,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         source: &'loan super::super::super::gr::ResidualReady,
     ) -> Result<Option<RouterLease<'loan, 'ctx>>> {
         self.retained_context(binding, context)?;
-        let Some(slot) = &self.router_scratch else {
+        let Some(slot) = &self.workspaces.router_scratch else {
             return Ok(None);
         };
         // This matrix is an actual immutable buffer created by this cache on
@@ -162,7 +162,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
     }
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn test_router_witness(&self) -> Result<u64> {
-        self.router_scratch
+        self.workspaces
+            .router_scratch
             .as_ref()
             .ok_or(Error::IdentityMismatch)?
             .try_borrow()
@@ -175,7 +176,12 @@ impl<'ctx> DenseWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<RefMut<'_, GrScratch<'ctx>>> {
         self.retained_context(binding, context)?;
-        self.gr_scratch.as_ref().ok_or(Error::IdentityMismatch)?.try_borrow_mut().map_err(|_| Error::IdentityMismatch)
+        self.workspaces
+            .gr_scratch
+            .as_ref()
+            .ok_or(Error::IdentityMismatch)?
+            .try_borrow_mut()
+            .map_err(|_| Error::IdentityMismatch)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in super::super::super) fn gr_batch_workspace(
@@ -183,7 +189,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         binding: &ModelBinding,
         context: &Context<'_>,
     ) -> Result<Option<RefMut<'_, GrBatchInjectWorkspace<'ctx>>>> {
-        let Some(slot) = &self.gr_batch_workspace else {
+        let Some(slot) = &self.workspaces.gr_batch_workspace else {
             return Ok(None);
         };
         self.retained_context(binding, context)?;
@@ -196,7 +202,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<Option<RefMut<'_, leleka_cuda_driver::PleClosedQueue<'ctx>>>> {
         self.retained_context(binding, context)?;
-        self.ple_queue.as_ref().map(|queue| queue.try_borrow_mut().map_err(|_| Error::IdentityMismatch)).transpose()
+        self.workspaces
+            .ple_queue
+            .as_ref()
+            .map(|queue| queue.try_borrow_mut().map_err(|_| Error::IdentityMismatch))
+            .transpose()
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in super::super::super) fn native_batch_workspace(
@@ -205,7 +215,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<Option<RefMut<'_, leleka_cuda_driver::NativeBatchWorkspace<'ctx>>>> {
         self.retained_context(binding, context)?;
-        self.native_batch_workspace
+        self.workspaces
+            .native_batch_workspace
             .as_ref()
             .map(|slot| slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch))
             .transpose()
@@ -217,6 +228,10 @@ impl<'ctx> DenseWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<Option<RefMut<'_, leleka_cuda_driver::PleBatchQueue<'ctx>>>> {
         self.retained_context(binding, context)?;
-        self.ple_batch_queue.as_ref().map(|slot| slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch)).transpose()
+        self.workspaces
+            .ple_batch_queue
+            .as_ref()
+            .map(|slot| slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch))
+            .transpose()
     }
 }

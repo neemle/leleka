@@ -181,8 +181,7 @@ impl<'driver> Context<'driver> {
             qwen_kernels: qwen_dispatch::Cache::new(),
             kar_levels: Cell::new(None),
             experimental: std::array::from_fn(|_| Cell::new(None)),
-            window_modules: RefCell::new(Vec::new()),
-            deferred_frees: RefCell::new(Vec::new()),
+            retained: crate::prompt_sync_trace_types::Retained::default(),
         }
     }
 }

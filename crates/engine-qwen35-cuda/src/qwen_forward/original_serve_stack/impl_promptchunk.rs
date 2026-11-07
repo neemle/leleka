@@ -112,7 +112,7 @@ impl<'a, 'ctx> ResumeDevice for OriginalServeStack<'a, 'ctx> {
         Ok(self.session.target_origin()?.next_position())
     }
     fn save(&mut self) -> Result<StackPoint<'ctx>> {
-        if let Some(error) = self.broken {
+        if let Some(error) = self.state.broken {
             return Err(error);
         }
         let session = self.executor.checkpoint_session(self.binding, &mut self.session)?;
@@ -123,7 +123,7 @@ impl<'a, 'ctx> ResumeDevice for OriginalServeStack<'a, 'ctx> {
         point.session.next_position()
     }
     fn restore(&mut self, point: &StackPoint<'ctx>) -> Result<()> {
-        if let Some(error) = self.broken {
+        if let Some(error) = self.state.broken {
             return Err(error);
         }
         // a refused re-stamp touches nothing; a failed physical restore poisons the executor
@@ -135,7 +135,7 @@ impl<'a, 'ctx> ResumeDevice for OriginalServeStack<'a, 'ctx> {
         restored
     }
     fn restore_draft(&mut self, point: &StackPoint<'ctx>, resume: usize) -> Result<()> {
-        if let Some(error) = self.broken {
+        if let Some(error) = self.state.broken {
             return Err(error);
         }
         let result = (|| {
@@ -149,7 +149,7 @@ impl<'a, 'ctx> ResumeDevice for OriginalServeStack<'a, 'ctx> {
         result
     }
     fn live_in_step(&self) -> bool {
-        self.broken.is_none()
+        self.state.broken.is_none()
             && self.session.original_state_lag().is_none()
             && self.draft.in_step(self.binding, &self.session)
     }
@@ -160,7 +160,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     pub(super) fn prefix_resume(&mut self, request: &ServeRequest) -> Option<usize> {
         let mut prefix = self.prefix.take()?;
         let _resume_span = profile::span("request.resume");
-        let resume = if self.broken.is_some() {
+        let resume = if self.state.broken.is_some() {
             prefix.invalidate();
             None
         } else {
@@ -177,8 +177,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let n = request.prompt.len();
         match prefix.begin(self, &request.prompt) {
             Ok(Some(start)) => {
-                self.reused = start.resume;
-                self.resume_point = start.resume;
+                self.state.reused = start.resume;
+                self.state.resume_point = start.resume;
                 operator_text(&prefix_hit_text(n, &start, prefix));
                 Some(start.resume)
             }

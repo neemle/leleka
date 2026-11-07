@@ -3,6 +3,9 @@
 #[allow(unused_imports)]
 use super::*;
 
+mod retained;
+pub(crate) use retained::Retained;
+
 /// Bring-up: with `LELEKA_BRINGUP_TRACE` and `LELEKA_CUDA_TRACE_SYNC` set (Windows), every kernel launched while a
 /// guard is alive is followed by a `cuStreamSynchronize`, so a device fault is named by the launch that caused it (the
 /// non-blocking replacement of `CUDA_LAUNCH_BLOCKING`, scoped to the prompt forward because the decode windows would
@@ -110,12 +113,7 @@ pub struct Context<'driver> {
     pub(super) qwen_kernels: qwen_dispatch::Cache,
     pub(super) kar_levels: Cell<Option<kar_decode_levels::KarLevelsKernels>>,
     pub(super) experimental: [Cell<Option<experimental::LoadedProgram>>; 6],
-    /// Sealed verify-window modules loaded under this context, shared by every verifier bank created later
-    /// (the serve path assembles one per request) and unloaded with the context.
-    pub(super) window_modules: RefCell<Vec<(&'static str, Rc<original_verify::abi::Module>, Vec<&'static str>)>>,
-    /// Buffers released while a prompt chunk's expert copies are in flight (cuMemFree synchronizes the whole
-    /// device and would wait for every queued copy): freed by `flush_deferred_frees`. They stay charged.
-    pub(super) deferred_frees: RefCell<Vec<(ffi::BufferHandle, usize)>>,
+    pub(super) retained: Retained,
 }
 #[derive(Clone, Copy)]
 pub(super) struct FixedKernel {

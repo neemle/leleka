@@ -36,42 +36,48 @@ impl<'ctx> DenseWeightCache<'ctx> {
         error.map_or(Ok(()), Err)
     }
     fn close_scratch_and_modules(&mut self, error: &mut Option<Error>) {
-        for guard in self.gdn_guards.take() {
+        for guard in self.workspaces.gdn_guards.take() {
             close_into(error, Some(guard), |guard| guard.close().map_err(driver_error));
         }
-        for buffer in self.gdn_scratch.take() {
+        for buffer in self.workspaces.gdn_scratch.take() {
             close_into(error, Some(buffer), |buffer| buffer.release().map_err(driver_error));
         }
         close_into(error, self.modules.take(), |modules| modules.close());
-        close_into(error, self.qsa_selected.take(), |selected| selected.into_inner().close());
-        close_into(error, self.qsa_keys.take(), |keys| keys.into_inner().close());
-        close_into(error, self.gdn_verification.take(), |slot| {
+        close_into(error, self.workspaces.qsa_selected.take(), |selected| selected.into_inner().close());
+        close_into(error, self.workspaces.qsa_keys.take(), |keys| keys.into_inner().close());
+        close_into(error, self.workspaces.gdn_verification.take(), |slot| {
             Rc::try_unwrap(slot).map_err(|_| Error::IdentityMismatch).and_then(|slot| slot.into_inner().close())
         });
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        close_into(error, self.native_gdn_fused.take(), |owner| {
+        close_into(error, self.workspaces.native_gdn_fused.take(), |owner| {
             Rc::try_unwrap(owner)
                 .map_err(|_| Error::IdentityMismatch)
                 .and_then(|owner| owner.into_inner().close().map_err(driver_error))
         });
     }
     fn close_attention_scratch(&mut self, error: &mut Option<Error>) {
-        close_into(error, self.qsa_attention_workspace.take(), |slot| slot.into_inner().close());
-        close_into(error, self.qsa_input.take(), |slot| slot.into_inner().close());
-        close_into(error, self.gdn_qk_workspace.take(), QkScratch::close);
-        close_into(error, self.gdn_input.take(), |slot| slot.into_inner().close());
-        close_into(error, self.gr_scratch.take(), |slot| slot.into_inner().close());
-        close_into(error, self.router_scratch.take(), |slot| slot.into_inner().close());
+        close_into(error, self.workspaces.qsa_attention_workspace.take(), |slot| slot.into_inner().close());
+        close_into(error, self.workspaces.qsa_input.take(), |slot| slot.into_inner().close());
+        close_into(error, self.workspaces.gdn_qk_workspace.take(), QkScratch::close);
+        close_into(error, self.workspaces.gdn_input.take(), |slot| slot.into_inner().close());
+        close_into(error, self.workspaces.gr_scratch.take(), |slot| slot.into_inner().close());
+        close_into(error, self.workspaces.router_scratch.take(), |slot| slot.into_inner().close());
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn close_batch_workspaces(&mut self, error: &mut Option<Error>) {
-        close_into(error, self.gr_batch_workspace.take(), |slot| slot.into_inner().close().map_err(driver_error));
-        close_into(error, self.ple_queue.take(), |queue| queue.into_inner().close().map_err(driver_error));
-        close_into(error, self.ple_batch_queue.take(), |queue| queue.into_inner().close().map_err(driver_error));
-        close_into(error, self.gdn_batch_resources.take(), |resources| resources.into_inner().close());
-        close_into(error, self.native_qsa.take(), |owner| owner.into_inner().close());
-        close_into(error, self.qsa_native_workspace.take(), |owner| owner.into_inner().close().map_err(driver_error));
-        close_into(error, self.native_batch_workspace.take(), |workspace| {
+        close_into(error, self.workspaces.gr_batch_workspace.take(), |slot| {
+            slot.into_inner().close().map_err(driver_error)
+        });
+        close_into(error, self.workspaces.ple_queue.take(), |queue| queue.into_inner().close().map_err(driver_error));
+        close_into(error, self.workspaces.ple_batch_queue.take(), |queue| {
+            queue.into_inner().close().map_err(driver_error)
+        });
+        close_into(error, self.workspaces.gdn_batch_resources.take(), |resources| resources.into_inner().close());
+        close_into(error, self.workspaces.native_qsa.take(), |owner| owner.into_inner().close());
+        close_into(error, self.workspaces.qsa_native_workspace.take(), |owner| {
+            owner.into_inner().close().map_err(driver_error)
+        });
+        close_into(error, self.workspaces.native_batch_workspace.take(), |workspace| {
             workspace.into_inner().close().map_err(driver_error)
         });
     }

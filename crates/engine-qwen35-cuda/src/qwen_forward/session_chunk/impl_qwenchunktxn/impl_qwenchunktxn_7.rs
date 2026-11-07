@@ -54,7 +54,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         if step.ple_pending.is_some()
             || step.gdn_pending.iter().any(Option::is_some)
             || step.qsa_pending.iter().any(Option::is_some)
-            || self.attention_authorized != Some(index)
+            || self.attention.authorized != Some(index)
         {
             return Err(Error::IdentityMismatch);
         }
@@ -65,7 +65,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let journal = self.gdn_chunk.as_ref().ok_or(Error::IdentityMismatch)?;
         row.validate(&journal.start, journal.accepted, &self.session.binding)?;
         let actual = self.rows.get(index).ok_or(Error::IdentityMismatch)?;
-        let source = self.attention_sources.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
+        let source = self.attention.sources.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
         if row.index != index
             || row.identity != TokenLayer::new(actual.token, actual.position, layer)
             || !Rc::ptr_eq(&source.proof, &row.proof)
@@ -103,11 +103,11 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         stored: &Rc<()>,
     ) -> bool {
         let proof = &row.proof;
-        self.batch_layer != Some(layer)
+        self.batch.layer != Some(layer)
             || index < first
             || index >= end
             || self.next_row != end
-            || self.batch_completed != first
+            || self.batch.completed != first
             || proof.index != index
             || proof.layer != layer
             || !Rc::ptr_eq(&self.chunk, &proof.chunk)
@@ -121,7 +121,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     ) -> Result<()> {
         let span = self.phase_span()?;
         self.validate_window_proof(&row.proof.window)?;
-        let stored = self.batch_rows.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
+        let stored = self.batch.rows.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
         if self.ffn_row_mismatch(span, (index, layer), row, stored) {
             return Err(Error::IdentityMismatch);
         }
@@ -159,8 +159,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     /// A source-owned attention row holds no PLE history of its own.
     fn check_source_owned_ple(&self, step: &QwenStepTxn<'_, 'driver>) -> Result<()> {
-        let index = self.attention_authorized.ok_or(Error::IdentityMismatch)?;
-        if self.attention_sources.get(index).and_then(Option::as_ref).is_none() || step.ple_pending.is_some() {
+        let index = self.attention.authorized.ok_or(Error::IdentityMismatch)?;
+        if self.attention.sources.get(index).and_then(Option::as_ref).is_none() || step.ple_pending.is_some() {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
@@ -185,7 +185,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         layer: LayerId,
         (position, next_position): (Position, u64),
     ) -> Result<()> {
-        if self.attention_layer == Some(layer) {
+        if self.attention.layer == Some(layer) {
             self.check_source_owned_ple(step)?;
         } else if layer.get() == 1 && self.session.ple_required {
             self.roll_ple_layer_one(step, (position, next_position))?;

@@ -64,7 +64,6 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         init: PromptInit,
         (known_next, end, windowed): (Option<TokenId>, u64, bool),
     ) -> Self {
-        let PromptInit { origin, rows, witnesses } = init;
         Self {
             verification: None,
             next_ple: session.ple_state.clone(),
@@ -72,33 +71,21 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             gdn_chunk: None,
             next_qsa: session.qsa_states.clone(),
             session,
-            origin,
+            origin: init.origin,
             chunk: Rc::new(()),
-            rows,
-            witnesses,
+            rows: init.rows,
+            witnesses: init.witnesses,
             next_layer: 0,
             next_row: 0,
-            batch_layer: None,
-            batch_rows: Vec::new(),
-            batch_completed: 0,
-            attention_layer: None,
-            attention_next: 0,
-            attention_sources: Vec::new(),
-            attention_authorized: None,
+            batch: BatchProgress::default(),
+            attention: AttentionProgress::default(),
             known_next,
             output: None,
             finished: false,
             aborted: false,
             end,
             windowed,
-            micro_cursor: 0,
-            active_micro: None,
-            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            test_micro_width: 64,
-            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            test_window_journal: Vec::new(),
-            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            test_partial_words: 0,
+            micro: MicroProgress::new(),
         }
     }
     pub(in super::super) fn check(&self) -> Result<()> {
@@ -119,9 +106,9 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         if !self.windowed {
             return Ok((0, self.rows.len()));
         }
-        let active = self.active_micro.as_ref().ok_or(Error::IdentityMismatch)?;
+        let active = self.micro.active.as_ref().ok_or(Error::IdentityMismatch)?;
         if active.layer.get() != self.next_layer
-            || active.first != self.micro_cursor
+            || active.first != self.micro.cursor
             || active.end <= active.first
             || active.end - active.first > 64
             || active.end > self.rows.len()
@@ -131,11 +118,11 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         Ok((active.first, active.end))
     }
     pub(in super::super) fn window_proof(&self) -> Option<Rc<()>> {
-        self.active_micro.as_ref().map(|a| Rc::clone(&a.proof))
+        self.micro.active.as_ref().map(|a| Rc::clone(&a.proof))
     }
     pub(in super::super) fn validate_window_proof(&self, proof: &Option<Rc<()>>) -> Result<()> {
         self.phase_span()?;
-        match (self.active_micro.as_ref(), proof) {
+        match (self.micro.active.as_ref(), proof) {
             (None, None) if !self.windowed => Ok(()),
             (Some(active), Some(proof)) if Rc::ptr_eq(&active.proof, proof) => Ok(()),
             _ => Err(Error::IdentityMismatch),

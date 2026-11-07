@@ -16,9 +16,9 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             || self.next_row != first
             || index < first
             || index >= end
-            || self.batch_layer.is_some()
-            || index != self.attention_next
-            || self.attention_layer.is_some_and(|old| old != layer)
+            || self.batch.layer.is_some()
+            || index != self.attention.next
+            || self.attention.layer.is_some_and(|old| old != layer)
             || self.rows.get(index).is_none_or(|row| row.completed != layer.get())
         {
             return Err(Error::IdentityMismatch);
@@ -27,10 +27,10 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     /// Allocate the per-row source slots on the first read of the layer.
     pub(super) fn open_attention_sources(&mut self, layer: LayerId) -> Result<()> {
-        if self.attention_layer.is_none() {
-            self.attention_sources.try_reserve_exact(self.rows.len()).map_err(|_| Error::InputAllocation)?;
-            self.attention_sources.resize_with(self.rows.len(), || None);
-            self.attention_layer = Some(layer);
+        if self.attention.layer.is_none() {
+            self.attention.sources.try_reserve_exact(self.rows.len()).map_err(|_| Error::InputAllocation)?;
+            self.attention.sources.resize_with(self.rows.len(), || None);
+            self.attention.layer = Some(layer);
         }
         Ok(())
     }
@@ -65,7 +65,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     ) -> ChunkAttentionRow {
         let proof = Rc::new(());
         let read = Rc::new(read);
-        self.attention_sources[index] = Some(AttentionSource { proof: Rc::clone(&proof), read: Rc::clone(&read) });
+        self.attention.sources[index] = Some(AttentionSource { proof: Rc::clone(&proof), read: Rc::clone(&read) });
         ChunkAttentionRow { chunk: Rc::clone(&self.chunk), proof, index, layer, read, window: self.window_proof() }
     }
     pub(in crate::qwen_forward) fn read_attention_column(
@@ -90,7 +90,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         });
         let result = result.map(|read| {
             let row = self.publish_attention_source(layer, index, read);
-            self.attention_next += 1;
+            self.attention.next += 1;
             row
         });
         self.settle_failure(&result);
@@ -103,10 +103,10 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         ready: &super::super::super::super::gr::ResidualReady,
     ) -> Result<()> {
         let (first, end) = self.phase_span()?;
-        if index < first || index >= end || self.attention_layer != Some(layer) || self.attention_next != end {
+        if index < first || index >= end || self.attention.layer != Some(layer) || self.attention.next != end {
             return Err(Error::IdentityMismatch);
         }
-        let source = self.attention_sources.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
+        let source = self.attention.sources.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
         if !std::ptr::eq(source.read.ready(), ready) {
             return Err(Error::IdentityMismatch);
         }
@@ -122,7 +122,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     ) -> Result<()> {
         self.validate_attention_input(index, layer, read.ready())?;
         self.validate_window_proof(&read.window)?;
-        let source = self.attention_sources[index].as_ref().ok_or(Error::IdentityMismatch)?;
+        let source = self.attention.sources[index].as_ref().ok_or(Error::IdentityMismatch)?;
         if !Rc::ptr_eq(&self.chunk, &read.chunk)
             || !Rc::ptr_eq(&source.proof, &read.proof)
             || !Rc::ptr_eq(&source.read, &read.read)
@@ -155,15 +155,15 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     ) -> Result<(T, PreparedLayerRow)> {
         self.validate_attention_input(index, layer, read.ready())?;
         self.validate_window_proof(&read.window)?;
-        let source = self.attention_sources[index].as_ref().ok_or(Error::IdentityMismatch)?;
-        if !self.read_is_source(source, read, (index, layer)) || self.attention_authorized.is_some() {
+        let source = self.attention.sources[index].as_ref().ok_or(Error::IdentityMismatch)?;
+        if !self.read_is_source(source, read, (index, layer)) || self.attention.authorized.is_some() {
             return Err(Error::IdentityMismatch);
         }
-        self.attention_authorized = Some(index);
+        self.attention.authorized = Some(index);
         let result = self.prepare_layer_batch(index, layer, |step| execute(step, &read.read));
-        self.attention_authorized = None;
+        self.attention.authorized = None;
         if result.is_ok() {
-            self.attention_sources[index] = None;
+            self.attention.sources[index] = None;
         }
         result
     }
@@ -183,10 +183,10 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     /// The read is the live source of `index` and the GDN journal stands at that row: mint its chunk row.
     pub(super) fn gdn_ffn_row(&self, index: usize, layer: LayerId, read: &ChunkAttentionRow) -> Result<GdnChunkRow> {
-        let source = self.attention_sources[index].as_ref().ok_or(Error::IdentityMismatch)?;
+        let source = self.attention.sources[index].as_ref().ok_or(Error::IdentityMismatch)?;
         let journal = self.gdn_chunk.as_ref().ok_or(Error::IdentityMismatch)?;
         if !self.read_is_source(source, read, (index, layer))
-            || self.attention_authorized.is_some()
+            || self.attention.authorized.is_some()
             || journal.accepted != index
         {
             return Err(Error::IdentityMismatch);
@@ -213,13 +213,13 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         self.validate_attention_input(index, layer, read.ready())?;
         self.validate_window_proof(&read.window)?;
         let row = self.gdn_ffn_row(index, layer, read)?;
-        self.attention_authorized = Some(index);
+        self.attention.authorized = Some(index);
         let result = self.prepare_layer_batch_internal(index, layer, |step| {
             execute(step, &read.read, row).map(|(v, e)| (v, Some(e)))
         });
-        self.attention_authorized = None;
+        self.attention.authorized = None;
         let (row, proof) = result?;
-        self.attention_sources[index] = None;
+        self.attention.sources[index] = None;
         row.validate(&self.session.binding, self.rows[index].token, self.rows[index].position, layer)?;
         Ok(ChunkFfnRow { proof, row })
     }

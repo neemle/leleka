@@ -27,7 +27,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let refilled = self.refill_after_read(defer);
         let routing = if seeding { self.moe.take_prompt_routing() } else { None };
         let seeded = self.seed_after_read((&read, &refilled), routing, defer);
-        self.refill_due = defer;
+        self.state.refill_due = defer;
         match (read, refilled, seeded) {
             (Ok(()), Err(error), _) | (Ok(()), Ok(()), Err(error)) => {
                 self.mark_broken(error);
@@ -43,14 +43,14 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         read_ok
             && !seeding
             && original_serve_residency::refill_defer_enabled()
-            && self.loan.is_some()
+            && self.tier.loan.is_some()
             && self.expert_cache.is_some()
     }
     /// The start of a request's prompt phase: swaps in flight land first, and the MoE stage starts counting routes
     /// when the prompt seeds the placement. Returns whether it does.
     fn begin_prefill(&mut self) -> std::result::Result<bool, SpecError> {
-        self.residency.begin_request();
-        self.seed_report = None;
+        self.tier.residency.begin_request();
+        self.state.seed_report = None;
         if let Some(cache) = self.expert_cache.as_mut() {
             let _p = profile::span("prefill.wait_swaps");
             cache
@@ -66,11 +66,15 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     }
     /// The lent slots' refill after the read, unless it is deferred into the decode phase.
     fn refill_after_read(&mut self, defer: bool) -> Result<()> {
-        match (self.loan, self.expert_cache.as_mut()) {
-            (Some(_), Some(cache)) if !defer => {
-                original_serve_residency::refill_lent(self.binding, &self.moe, cache, &mut self.residency.spans, false)
-                    .map(|_| ())
-            }
+        match (self.tier.loan, self.expert_cache.as_mut()) {
+            (Some(_), Some(cache)) if !defer => original_serve_residency::refill_lent(
+                self.binding,
+                &self.moe,
+                cache,
+                &mut self.tier.residency.spans,
+                false,
+            )
+            .map(|_| ()),
             _ => Ok(()),
         }
     }
@@ -106,16 +110,16 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             &self.moe,
             cache,
             &mut self.pool,
-            &mut self.residency.spans,
+            &mut self.tier.residency.spans,
             &swaps,
         )?;
         report.plan_ms = planned.as_secs_f64() * 1e3;
         report.queue_ms = (self.config.clock.since(started) - planned).as_secs_f64() * 1e3;
-        self.residency.add_usage(counts, usage);
+        self.tier.residency.add_usage(counts, usage);
         trace_seed_report(&report);
-        self.seed_report = Some(report);
+        self.state.seed_report = Some(report);
         if crate::settings::process().diagnostics.seed_trace {
-            self.seed_counts = Some(counts.to_vec());
+            self.state.seed_counts = Some(counts.to_vec());
         }
         Ok(())
     }
@@ -124,14 +128,14 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// resident set covers: the starting profile's set, the prompt's top experts (what the seed installs, per layer
     /// slot counts of the profile) and the best any static set could do (the decode's own top experts).
     pub(in super::super) fn seed_coverage_trace(&mut self) {
-        let Some(prompt) = self.seed_counts.take() else { return };
-        let usage = self.residency.usage();
+        let Some(prompt) = self.state.seed_counts.take() else { return };
+        let usage = self.tier.residency.usage();
         if usage.len() != prompt.len() || self.config.expert_tier.adapt_every != 0 {
             return;
         }
         let mut slots = [0usize; 48];
         let mut initial = vec![false; 48 * 512];
-        for &(layer, expert) in self.initial_owners.iter().flatten() {
+        for &(layer, expert) in self.tier.initial_owners.iter().flatten() {
             slots[layer] += 1;
             initial[layer * 512 + expert] = true;
         }
@@ -186,8 +190,10 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let binding: &ModelBinding = self.binding;
         let mtp_setup_span = profile::span("prefill.mtp_setup");
         self.executor.set_mtp_prompt_len(binding, n as i64)?;
-        self.executor
-            .set_mtp_max_drafts(binding, i32::try_from(self.settings.max_drafts()).map_err(|_| Error::Overflow)?)?;
+        self.executor.set_mtp_max_drafts(
+            binding,
+            i32::try_from(self.policy.settings.max_drafts()).map_err(|_| Error::Overflow)?,
+        )?;
         self.executor.set_mtp_draft_sampling(binding, &request.params)?;
         drop(mtp_setup_span);
         Ok(())

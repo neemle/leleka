@@ -72,7 +72,7 @@ impl Context<'_> {
     /// queued bytes pass `LELEKA_PREFILL_DEFER_FREE_MIB` (512) they are freed at once.
     pub(super) fn defer_free(&self, handle: ffi::BufferHandle, bytes: usize) -> Result<()> {
         let pending = {
-            let mut list = self.deferred_frees.borrow_mut();
+            let mut list = self.retained.deferred_frees.borrow_mut();
             list.push((handle, bytes));
             list.iter().map(|b| b.1).sum::<usize>()
         };
@@ -88,7 +88,7 @@ impl Context<'_> {
     }
     /// Free every deferred buffer (one device synchronization).
     pub(crate) fn flush_deferred_frees(&self) -> Result<()> {
-        let list = std::mem::take(&mut *self.deferred_frees.borrow_mut());
+        let list = std::mem::take(&mut *self.retained.deferred_frees.borrow_mut());
         if list.is_empty() {
             return Ok(());
         }

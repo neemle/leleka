@@ -13,10 +13,10 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             || !self.session.qsa_layers[slot]
             || self.next_layer != layer.get()
             || self.next_row != first
-            || self.attention_layer != Some(layer)
-            || self.attention_next != end
-            || self.batch_layer.is_some()
-            || self.attention_authorized.is_some()
+            || self.attention.layer != Some(layer)
+            || self.attention.next != end
+            || self.batch.layer.is_some()
+            || self.attention.authorized.is_some()
             || self.next_qsa[slot].as_ref().is_none_or(|actual| !actual.same_state(prior))
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -116,10 +116,10 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let slot = layer.get() as usize;
         if !self.windowed
             || self.gdn_chunk.is_some()
-            || self.active_micro.is_some()
+            || self.micro.active.is_some()
             || self.next_layer != layer.get()
             || self.next_row != 0
-            || self.micro_cursor != 0
+            || self.micro.cursor != 0
             || slot >= 48
             || !self.session.gdn_layers[slot]
             || self.rows.iter().any(|row| row.completed != layer.get())
@@ -159,14 +159,14 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// Every row of the chunk completed the layer and no phase is in flight.
     fn gdn_finish_ready(&self, journal: &GdnChunkJournal, layer: LayerId) -> bool {
         Rc::ptr_eq(&self.chunk, &journal.start.0.chunk)
-            && self.active_micro.is_none()
-            && self.micro_cursor == 0
+            && self.micro.active.is_none()
+            && self.micro.cursor == 0
             && self.next_row == 0
             && self.next_layer == layer.get() + 1
             && journal.accepted == self.rows.len()
-            && self.batch_layer.is_none()
-            && self.attention_layer.is_none()
-            && self.attention_authorized.is_none()
+            && self.batch.layer.is_none()
+            && self.attention.layer.is_none()
+            && self.attention.authorized.is_none()
             && self.rows.iter().all(|row| row.completed == layer.get() + 1)
     }
     /// The seal of the journaled chunk once every row completed the layer; otherwise the transaction aborts.

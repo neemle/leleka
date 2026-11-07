@@ -42,7 +42,7 @@ impl Physical<'_> {
         let mut ready = Vec::new();
         let mut unsealed: Result<()> = Ok(());
         let mut loaded = self.window.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
-        let cache = self.context.window_modules.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        let cache = self.context.retained.window_modules.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
         for (key, spec, entries) in groups {
             if reuse_loaded(&mut loaded, &cache, key, &entries)? {
                 continue;
@@ -79,7 +79,7 @@ impl Physical<'_> {
     fn load_module(&self, key: &'static str, ptx: &'static [u8], entries: Vec<&'static str>) -> Result<()> {
         let m = Rc::new(Module::load(ptx, &entries)?);
         {
-            let mut c = self.context.window_modules.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
+            let mut c = self.context.retained.window_modules.try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
             c.retain(|(n, _, _)| *n != key);
             if c.try_reserve(1).is_ok() {
                 c.push((key, Rc::clone(&m), entries.clone()))

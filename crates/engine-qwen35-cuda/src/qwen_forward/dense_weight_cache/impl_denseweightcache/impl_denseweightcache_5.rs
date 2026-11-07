@@ -14,7 +14,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
         if self.mirror_failed.get() {
             return Err(Error::CudaExecution);
         }
-        self.gdn_batch_resources
+        self.workspaces
+            .gdn_batch_resources
             .as_ref()
             .map(|slot| slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch))
             .transpose()
@@ -29,7 +30,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
         if self.mirror_failed.get() {
             return Err(Error::CudaExecution);
         }
-        self.qsa_native_workspace
+        self.workspaces
+            .qsa_native_workspace
             .as_ref()
             .map(|slot| slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch))
             .transpose()
@@ -41,19 +43,19 @@ impl<'ctx> DenseWeightCache<'ctx> {
         context: &Context<'_>,
     ) -> Result<()> {
         self.retained_context(binding, context)?;
-        if self.gr_batch_workspace.is_none() {
+        if self.workspaces.gr_batch_workspace.is_none() {
             return Err(Error::IdentityMismatch);
         }
-        let count = self.gr_batch_completed.get().checked_add(1).ok_or(Error::Overflow)?;
-        self.gr_batch_completed.set(count);
+        let count = self.workspaces.gr_batch_completed.get().checked_add(1).ok_or(Error::Overflow)?;
+        self.workspaces.gr_batch_completed.set(count);
         Ok(())
     }
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn test_gr_batch_completions(&self) -> u64 {
-        self.gr_batch_completed.get()
+        self.workspaces.gr_batch_completed.get()
     }
     pub(in super::super::super) fn has_gdn_qk_workspace(&self) -> bool {
-        self.gdn_qk_workspace.is_some()
+        self.workspaces.gdn_qk_workspace.is_some()
     }
     pub(in super::super::super) fn gdn_qk_workspace(
         &self,
@@ -70,7 +72,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        self.gdn_qk_workspace.clone().ok_or(Error::IdentityMismatch)
+        self.workspaces.gdn_qk_workspace.clone().ok_or(Error::IdentityMismatch)
     }
     pub(in super::super::super) fn gdn_four_borrow(
         &self,
@@ -101,6 +103,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         let slot = self
+            .workspaces
             .qsa_input
             .as_ref()
             .ok_or(Error::IdentityMismatch)?
@@ -109,7 +112,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         QsaInputScratch::lease(slot, &self.binding, context, layer, source)
     }
     pub(in super::super::super) fn has_qsa_selected(&self) -> bool {
-        self.qsa_selected.is_some()
+        self.workspaces.qsa_selected.is_some()
     }
     pub(in super::super::super) fn qsa_selected(
         &self,
@@ -122,7 +125,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
         if !Rc::ptr_eq(&self.owner, &resident.owner) || resident.weights.layer() != layer {
             return Err(Error::IdentityMismatch);
         }
-        self.qsa_selected.as_ref().map(|slot| slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch)).transpose()
+        self.workspaces
+            .qsa_selected
+            .as_ref()
+            .map(|slot| slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch))
+            .transpose()
     }
     pub(in super::super::super) fn qsa_select(
         &self,
@@ -133,7 +140,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
         position: u32,
     ) -> Result<Box<[i32]>> {
         self.retained_context(binding, context)?;
-        self.qsa_keys
+        self.workspaces
+            .qsa_keys
             .as_ref()
             .ok_or(Error::IdentityMismatch)?
             .try_borrow_mut()
@@ -153,6 +161,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         let slot = self
+            .workspaces
             .gdn_input
             .as_ref()
             .ok_or(Error::IdentityMismatch)?
