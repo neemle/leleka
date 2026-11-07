@@ -50,16 +50,20 @@ const MAX_WINDOW_ENTRIES: usize = 128;
 const LOAN_FLOOR: usize = 128;
 
 /// **EXPERIMENTAL, changes the output** (docs/upstream-port-plan.md row 3.1; upstream `STRATA_ROUTE_TAIL_SKIP`):
-/// `LELEKA_ROUTE_TAIL_SKIP=N` (1..=9, unset or 0 = off): a missed expert that every token of the window routes at rank `N` or
-/// lower (the rank of the router's descending top-10, 0 = the heaviest) is neither copied over PCIe nor computed on the CPU;
-/// its contribution is zero and the other weights are not renormalised. Off while at least `LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED`
+/// `LELEKA_ROUTE_TAIL_SKIP=N` (1..=9, unset or 0 = off): a missed expert that every token of the window routes at rank
+/// `N` or
+/// lower (the rank of the router's descending top-10, 0 = the heaviest) is neither copied over PCIe nor computed on
+/// the CPU;
+/// its contribution is zero and the other weights are not renormalised. Off while at least
+/// `LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED`
 /// percent (default 90) of the experts are in VRAM. Not a default of any profile until its own quality gate passes.
 const TAIL_UNRESOLVED: u32 = u32::MAX;
 static TAIL_SKIP_RANK: AtomicU32 = AtomicU32::new(TAIL_UNRESOLVED);
 
 /// generate.cpp `--pcie-mode auto|dma|kernel` (`direct`, the mapped arena, is not ported): how a window stages its
 /// PCIe share. `Auto` is DMA on the copy stream (job 981/982, RTX 5090, 6 prompts x 2 passes: +16 % static and +12-15 %
-/// adaptive over the copy kernel, which generate.cpp makes its default); `kernel` is the in-graph copy kernel, available
+/// adaptive over the copy kernel, which generate.cpp makes its default); `kernel` is the in-graph copy kernel,
+/// available
 /// wherever the expert source has device aliases (a registered resident bank).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PcieMode {
@@ -82,7 +86,8 @@ pub(crate) struct ExpertTierConfig {
     /// Port: the per-request verifier (bank, canonical GDN image, eight window graphs and the commit graph)
     /// is assembled for every decode phase, after the cache; auto sizing keeps this much more free for it.
     pub(crate) decode_reserve_mib: usize,
-    /// `--pcie-frac` (0.45 here; generate.cpp's default is 0.55): the share of a group's missed experts staged over PCIe (by the
+    /// `--pcie-frac` (0.45 here; generate.cpp's default is 0.55): the share of a group's missed experts staged over
+    /// PCIe (by the
     /// copy kernel or DMA, `pcie_mode`). Only used while the tier is on.
     pub(crate) pcie_frac: f64,
     /// `pcie_frac` was set by the operator. Unset, a pageable (low-RAM, file-mapped) bank stages nothing over PCIe:
@@ -97,9 +102,11 @@ pub(crate) struct ExpertTierConfig {
     pub(crate) prefill_borrow: bool,
     /// `--resident-budget-gib` over the low-RAM file-mapped bank (0: off): see `pin_resident_complement`.
     pub(crate) resident_budget_gib: f64,
-    /// EXPERIMENTAL, port-only (`LELEKA_ORIGINAL_SERVE_SEED`): at the end of each request's prompt phase the experts the
+    /// EXPERIMENTAL, port-only (`LELEKA_ORIGINAL_SERVE_SEED`): at the end of each request's prompt phase the experts
+    /// the
     /// prompt's own prefill routed to replace the least-routed resident ones, in one batch of at most this many swaps
-    /// (0: off). Default when the configuration comes from the environment: `DEFAULT_SEED_SWAPS` (on); `ExpertTierConfig::off()` keeps 0. See `original_serve_seed`.
+    /// (0: off). Default when the configuration comes from the environment: `DEFAULT_SEED_SWAPS` (on);
+    /// `ExpertTierConfig::off()` keeps 0. See `original_serve_seed`.
     pub(crate) seed_swaps: usize,
     /// `_SEED_KEEP`: routed-row credit given to every resident expert when ranking the seed's swaps (the blend with the
     /// starting profile; 0 = the prompt's counts alone).
@@ -110,15 +117,19 @@ pub(crate) struct ExpertTierConfig {
     /// `_SEED_DECAY`: at each prompt chunk the earlier chunks' counts are multiplied by this (1 = a plain sum over the
     /// prompt, 0 = the last chunk alone): the end of a long prompt predicts the answer better than its beginning.
     pub(crate) seed_decay: f32,
-    /// EXPERIMENTAL, off by default (0 = no cap; placement-class change, no quality gate yet). `_SEED_MAX_ROWS`: no seed for a prompt whose prefill routed more than this many rows through the experts. The
-    /// prompt's top experts cover only 9-10 % of the decode routing at 16k tokens (docs/original-serve.md), and a 100k+ prompt
+    /// EXPERIMENTAL, off by default (0 = no cap; placement-class change, no quality gate yet). `_SEED_MAX_ROWS`: no
+    /// seed for a prompt whose prefill routed more than this many rows through the experts. The
+    /// prompt's top experts cover only 9-10 % of the decode routing at 16k tokens (docs/original-serve.md), and a
+    /// 100k+ prompt
     /// replaces a good starting set with a worse one.
     pub(crate) seed_max_rows: usize,
 }
-/// VRAM the per-request verifier (bank, canonical GDN image, window graphs, commit graph) takes at the start of a decode phase,
+/// VRAM the per-request verifier (bank, canonical GDN image, window graphs, commit graph) takes at the start of a
+/// decode phase,
 /// after the expert cache: 1,077 MiB free before it, 563 after (5090, `DBG vram` lines of `runs/speedtrain-ab`).
 pub(crate) const VERIFIER_ASSEMBLY_MIB: usize = 514;
-/// The lowest free VRAM vanilla Strata 0.2.6 runs with at 256k (315 MiB after its window captures, `strata verify: capturing ...`):
+/// The lowest free VRAM vanilla Strata 0.2.6 runs with at 256k (315 MiB after its window captures, `strata verify:
+/// capturing ...`):
 /// the floor the reserve must keep for ours too, measured with the same context and graph pools.
 pub(crate) const VANILLA_FREE_FLOOR_MIB: usize = 315;
 
@@ -168,11 +179,14 @@ pub(crate) struct SpanCache {
     sets: std::collections::HashMap<u32, [ResidentExpertBankSpan; 3]>,
 }
 
-/// `LELEKA_PCIE_AUTO=lag` (claude/decode-parity): equalises the two legs of a layer's miss phase. After the CPU pool has
+/// `LELEKA_PCIE_AUTO=lag` (claude/decode-parity): equalises the two legs of a layer's miss phase. After the CPU pool
+/// has
 /// computed its share the host looks at flag B (the PCIe copies landed?) and, when they have not, spins until they do:
-/// that wait is how much longer the PCIe leg took than the CPU leg (the host would wait for the GPU there anyway, so the
+/// that wait is how much longer the PCIe leg took than the CPU leg (the host would wait for the GPU there anyway, so
+/// the
 /// measurement costs nothing). Per round the mean lag drives the share in 256ths: a PCIe leg that finishes last lowers
-/// it, a PCIe leg that finishes first (no lag at all) raises it a little, probing for the point where they meet. Only the
+/// it, a PCIe leg that finishes first (no lag at all) raises it a little, probing for the point where they meet. Only
+/// the
 /// split changes, never what an expert computes.
 #[derive(Debug)]
 pub(crate) struct PcieLag {
@@ -184,10 +198,13 @@ pub(crate) struct PcieLag {
 }
 
 /// `LELEKA_PCIE_AUTO=on` (claude/decode-parity): a hill-climbing controller of the PCIe share. The static share is a
-/// balance between the PCIe leg and the CPU pool of a layer, and the best value moves with the staging mode, the link and
+/// balance between the PCIe leg and the CPU pool of a layer, and the best value moves with the staging mode, the link
+/// and
 /// the hit rate. Rounds are timed from one `apply_pending` to the next; the cost of a round is its time per
-/// (misses + 40) entries (the entries the PCIe/CPU legs carry, plus a floor for the fixed work). Levels are shares in 256ths;
-/// every `EXPLORE_EVERY` rounds the neighbours of the incumbent are tried for `TRIAL` rounds each and the cheaper one (by
+/// (misses + 40) entries (the entries the PCIe/CPU legs carry, plus a floor for the fixed work). Levels are shares in
+/// 256ths;
+/// every `EXPLORE_EVERY` rounds the neighbours of the incumbent are tried for `TRIAL` rounds each and the cheaper one
+/// (by
 /// EMA) becomes the incumbent. Only the split changes, never what an expert computes.
 #[derive(Debug)]
 pub(crate) struct PcieAuto {
@@ -210,7 +227,8 @@ pub(crate) struct ResidencyState {
     /// generate.cpp `--dump-routing FILE` (`LELEKA_ORIGINAL_SERVE_DUMP_ROUTING`): every decode window row's routed
     /// experts, as `tools/make_profile.py` reads them (layer i32, k i32, k ids i32, k weights f32).
     routing: Option<std::io::BufWriter<std::fs::File>>,
-    /// Cumulative (vram, pcie, cpu) window entries after each verified round of the current request (for the first-rounds
+    /// Cumulative (vram, pcie, cpu) window entries after each verified round of the current request (for the
+    /// first-rounds
     /// hit rates; recorded where the adaptive tier is asked for its round).
     marks: Vec<[u64; 3]>,
     /// The counters when the current request began.
@@ -235,7 +253,8 @@ pub(in crate::qwen_forward) struct GpuExpertPool<'p, 'a, 'ctx> {
     pub(in crate::qwen_forward) adapt_swaps: usize,
     /// The route tail skip rank of this decode phase (0 = off; `effective_tail_rank`).
     pub(in crate::qwen_forward) tail_rank: u32,
-    /// `layer * 512 + expert` -> the expert's pages are page-locked (`MappedExpertBank::locked_experts`); empty = every expert may
+    /// `layer * 512 + expert` -> the expert's pages are page-locked (`MappedExpertBank::locked_experts`); empty =
+    /// every expert may
     /// take the PCIe share. Filled only under `LELEKA_PCIE_LOCKED_ONLY` on a pageable bank.
     pub(in crate::qwen_forward) pcie_locked: Vec<bool>,
 }

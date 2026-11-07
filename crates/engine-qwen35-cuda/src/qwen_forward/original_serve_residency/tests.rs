@@ -10,7 +10,8 @@ fn adapt_decay_outside_zero_to_one_falls_back_to_the_default_with_a_line() {
     for (text, want) in [("0", 0.0), ("0.25", 0.25), (" 0.9 ", 0.9), ("1", 1.0), ("1.0", 1.0)] {
         assert_eq!(adapt_decay(Some(text)), (want, None), "{text}");
     }
-    // above 1 (counts grow without end), below 0 (counts flip sign), not finite, not a number: default plus a line naming the knob
+    // above 1 (counts grow without end), below 0 (counts flip sign), not finite, not a number: default plus a line
+    // naming the knob
     for text in ["1.0001", "2", "1e30", "-0.1", "-1", "inf", "-inf", "NaN", "", "fast"] {
         let (value, line) = adapt_decay(Some(text));
         assert_eq!(value, 0.7, "{text}");
@@ -79,7 +80,8 @@ fn the_selection_based_ranking_picks_the_reference_swaps_in_the_same_order() {
 }
 
 #[test]
-#[ignore = "timing probe: cargo test --release -p leleka-engine-qwen35-cuda --lib choose_swaps_timing -- --ignored --nocapture"]
+#[ignore = "timing probe: cargo test --release -p leleka-engine-qwen35-cuda --lib choose_swaps_timing \
+            -- --ignored --nocapture"]
 fn choose_swaps_timing() {
     let mut x = 0x2545f4914f6cdd1du64;
     let mut next = move || {
@@ -194,7 +196,16 @@ fn the_tail_skip_drops_missed_experts_every_token_routes_at_or_below_the_rank() 
     assert_eq!(off.skipped_experts, 0);
     assert!(off.kinds.iter().all(|&k| k != -2));
     let on = split_group_tail(&ids, 10, 20, resident, 0, 16, 7).unwrap();
-    // 30: best rank min(7, 9) = 7 -> skipped (entries 7 and 19); 31: rank 8 -> skipped (entry 8); 15: rank 7 -> skipped (entry 17);
+    assert_tail_skip_at_rank_seven_keeps_the_rest(&on, &off);
+    // rank 8: only expert 31 (rank 8 in its only row); rank 9: nothing (the rank-9 entries are resident 40 and 30,
+    // best rank 7)
+    assert_eq!(split_group_tail(&ids, 10, 20, resident, 0, 16, 8).unwrap().skipped_experts, 1);
+    assert_eq!(split_group_tail(&ids, 10, 20, resident, 0, 16, 9).unwrap().skipped_experts, 0);
+}
+
+fn assert_tail_skip_at_rank_seven_keeps_the_rest(on: &GroupSplit, off: &GroupSplit) {
+    // 30: best rank min(7, 9) = 7 -> skipped (entries 7 and 19); 31: rank 8 -> skipped (entry 8); 15: rank 7 ->
+    // skipped (entry 17);
     // 12: best rank min(6, 8) = 6 < 7 -> kept in both rows (entries 6 and 18)
     assert_eq!(on.skipped_experts, 3);
     assert_eq!(
@@ -210,14 +221,12 @@ fn the_tail_skip_drops_missed_experts_every_token_routes_at_or_below_the_rank() 
         }
     }
     assert_eq!(on.plan.vram(), off.plan.vram());
-    // rank 8: only expert 31 (rank 8 in its only row); rank 9: nothing (the rank-9 entries are resident 40 and 30, best rank 7)
-    assert_eq!(split_group_tail(&ids, 10, 20, resident, 0, 16, 8).unwrap().skipped_experts, 1);
-    assert_eq!(split_group_tail(&ids, 10, 20, resident, 0, 16, 9).unwrap().skipped_experts, 0);
 }
 
 #[test]
 fn the_tail_skip_shrinks_the_miss_count_before_the_pcie_share_is_taken() {
-    // ten misses, rank 7..9 are three experts: 7 misses remain, pcie_num 141 -> m = 7 * 141 >> 8 = 3 (instead of 5 of ten)
+    // ten misses, rank 7..9 are three experts: 7 misses remain, pcie_num 141 -> m = 7 * 141 >> 8 = 3 (instead of 5 of
+    // ten)
     let ids = row([10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
     let none = |_: u32| None;
     let s = split_group_tail(&ids, 10, 40, none, 141, 16, 7).unwrap();

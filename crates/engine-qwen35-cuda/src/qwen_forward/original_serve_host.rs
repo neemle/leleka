@@ -86,7 +86,8 @@ pub(in crate::qwen_forward) struct OriginalServeHost<'a, 'ctx> {
     window_origin: Option<TargetStepOrigin>,
     /// A draft launched behind the enqueued commit, completed after the publication (`launch_draft`).
     launched: Option<OriginalLaunchedMtpDraft>,
-    /// The round whose adaptive swaps are still to be planned and queued (`LELEKA_SERVE_ADAPT_DEFER`, default on): the host does that
+    /// The round whose adaptive swaps are still to be planned and queued (`LELEKA_SERVE_ADAPT_DEFER`, default on): the
+    /// host does that
     /// work while the GPU runs the draft instead of before the commit and the draft are enqueued.
     deferred_adaptation: Option<u64>,
 }

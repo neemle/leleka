@@ -1,10 +1,13 @@
-//! ON by default when the configuration is read from the environment (`LELEKA_ORIGINAL_SERVE_SEED=off` disables; formerly experimental): residency seeded from the prompt's own routing.
+//! ON by default when the configuration is read from the environment (`LELEKA_ORIGINAL_SERVE_SEED=off` disables;
+//! formerly experimental): residency seeded from the prompt's own routing.
 //!
 //! The Original's adaptive tier learns which experts to keep in VRAM from the verified windows, a few rounds at a time
 //! (`ADAPT_EVERY` rounds, at most `ADAPT_SWAPS` swaps), so a first request decodes on the starting profile's placement
 //! while the adaptation catches up. The prompt's prefill already knows, per layer, how many of its rows each expert
-//! served (the MoE stage reads the route IDs on the host to group the rows by expert, `OriginalMoePromptLayer::counts`).
-//! This module adds that signal to the placement: at the end of the prompt phase, after the lent slots are refilled, the
+//! served (the MoE stage reads the route IDs on the host to group the rows by expert,
+//! `OriginalMoePromptLayer::counts`).
+//! This module adds that signal to the placement: at the end of the prompt phase, after the lent slots are refilled,
+//! the
 //! most-routed missing experts of every layer replace the least-routed resident ones (the same ranking as the adaptive
 //! tier, `choose_swaps`, with the prompt's counts as the usage) in ONE batch of swaps queued on the tier's own copy
 //! stream. The verifier assembly that follows overlaps the copies; the first round's `apply_pending` lands them.
@@ -29,7 +32,8 @@ const EXPERTS: usize = 512;
 /// What `LELEKA_ORIGINAL_SERVE_SEED=on` allows: every slot may change (the ranking's own gain floor decides).
 pub(crate) const DEFAULT_SEED_SWAPS: usize = 4096;
 
-/// A suggested cap for `LELEKA_ORIGINAL_SERVE_SEED_MAX_ROWS` (EXPERIMENTAL, not a default): the "agent-sized prompts up to a few thousand tokens" of
+/// A suggested cap for `LELEKA_ORIGINAL_SERVE_SEED_MAX_ROWS` (EXPERIMENTAL, not a default): the "agent-sized prompts
+/// up to a few thousand tokens" of
 /// docs/original-serve.md. Prompts of 45k-247k tokens measured worse than no seed on the ranked upstream profile.
 #[allow(dead_code)]
 pub(crate) const SUGGESTED_SEED_MAX_ROWS: usize = 4096;
@@ -63,7 +67,8 @@ pub(super) fn plan(counts: &[f32], cache: &OriginalExpertCache<'_>, max_swaps: u
     choose_swaps(&usage, |layer, expert| cache.resident_slot(layer, expert).is_some(), max_swaps)
 }
 
-/// Queue `swaps` (any number, one expert per slot, distinct within a layer) on the tier's copy stream and arm the batch;
+/// Queue `swaps` (any number, one expert per slot, distinct within a layer) on the tier's copy stream and arm the
+/// batch;
 /// the caller (or the next round's `apply_pending`) lands it. The source spans of a layer's incoming experts are opened
 /// under one fence (the direct CPU tier's admission when it is on).
 pub(super) fn queue_swaps<'ctx>(
@@ -95,7 +100,8 @@ pub(super) fn queue_swaps<'ctx>(
 
 /// Put the tier back on the starting placement `initial` (every slot's owner right after the profile fill, by slot):
 /// the same expert in the same slot, so a run after a restore cannot differ from a run in a new process by slot order.
-/// Swaps are queued in rounds and awaited (blocking); a slot whose target is still held by another slot waits for it, and a
+/// Swaps are queued in rounds and awaited (blocking); a slot whose target is still held by another slot waits for it,
+/// and a
 /// cycle is broken through one temporary expert. Returns the swaps made.
 pub(super) fn restore_placement<'ctx>(
     binding: &ModelBinding,

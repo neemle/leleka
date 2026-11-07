@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn tail_skip_rank, fn set_tail_skip_arm, fn effective_tail_rank, impl PcieMode, impl ExpertTierConfig, fn split_group ....
+//! Moved out of the parent module by STRA-338: fn tail_skip_rank, fn set_tail_skip_arm, fn effective_tail_rank, impl
+//! PcieMode, impl ExpertTierConfig, fn split_group ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -13,12 +14,14 @@ pub(crate) fn tail_skip_rank() -> u32 {
     TAIL_SKIP_RANK.store(rank, Ordering::Relaxed);
     rank
 }
-/// Set the rank of an A/B arm of the replay harness (`adaptive@0+tail7`; 0 or out of range = off); `None` goes back to the environment.
+/// Set the rank of an A/B arm of the replay harness (`adaptive@0+tail7`; 0 or out of range = off); `None` goes back to
+/// the environment.
 pub(crate) fn set_tail_skip_arm(rank: Option<u32>) {
     TAIL_SKIP_RANK
         .store(rank.map_or(TAIL_UNRESOLVED, |r| if (1..TOP_K as u32).contains(&r) { r } else { 0 }), Ordering::Relaxed);
 }
-/// The rank this decode phase uses: `tail_skip_rank()` unless the cache holds at least the configured share of all experts.
+/// The rank this decode phase uses: `tail_skip_rank()` unless the cache holds at least the configured share of all
+/// experts.
 pub(crate) fn effective_tail_rank(cache: &OriginalExpertCache<'_>) -> u32 {
     let rank = tail_skip_rank();
     if rank == 0 {
@@ -59,7 +62,8 @@ impl PcieMode {
     }
 }
 impl ExpertTierConfig {
-    /// Free VRAM the reserves leave at the start of a decode phase, worst case (the cache's quota rounding only adds to it): the
+    /// Free VRAM the reserves leave at the start of a decode phase, worst case (the cache's quota rounding only adds
+    /// to it): the
     /// reserves less the verifier assembly. Negative when the verifier cannot fit.
     pub(crate) fn decode_headroom_mib(&self) -> isize {
         (self.reserve_mib + self.decode_reserve_mib) as isize - VERIFIER_ASSEMBLY_MIB as isize
@@ -250,8 +254,10 @@ pub(in crate::qwen_forward) fn split_group(
     split_group_tail(ids, k, cap, resident, pcie_num, staging, 0)
 }
 
-/// `split_group` with the route tail skip: `tail_rank > 0` (1..k) leaves out every missed expert whose best rank over the
-/// entries that route it is at least `tail_rank` (expert_source.cpp `STRATA_ROUTE_TAIL_SKIP`); its entries are kind -2: not
+/// `split_group` with the route tail skip: `tail_rank > 0` (1..k) leaves out every missed expert whose best rank over
+/// the
+/// entries that route it is at least `tail_rank` (expert_source.cpp `STRATA_ROUTE_TAIL_SKIP`); its entries are kind
+/// -2: not
 /// in the plan, not staged, not computed. They are taken out of the miss count before the PCIe share is rounded.
 pub(in crate::qwen_forward) fn split_group_tail(
     ids: &[i32],

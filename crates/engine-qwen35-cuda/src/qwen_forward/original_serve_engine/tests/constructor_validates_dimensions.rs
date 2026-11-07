@@ -1,4 +1,6 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): constructor_validates_dimensions, verify_returns_all_t_outputs_and_requires_a_drained_window, out_of_range_tokens_never_reach_the_port, a_short_or_invalid_window_is_drained_not_leaked ....
+//! Tests of tests by topic (moved out of the test file by STRA-338): constructor_validates_dimensions,
+//! verify_returns_all_t_outputs_and_requires_a_drained_window, out_of_range_tokens_never_reach_the_port,
+//! a_short_or_invalid_window_is_drained_not_leaked ....
 
 #[allow(unused_imports)]
 use super::*;

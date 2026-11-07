@@ -1,9 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn prefetch_off_file_exists, fn plan_experts, fn plan_experts_where, fn output_offset, fn scatter, impl PoolPath ....
+//! Moved out of the parent module by STRA-338: fn prefetch_off_file_exists, fn plan_experts, fn plan_experts_where, fn
+//! output_offset, fn scatter, impl PoolPath ....
 
 #[allow(unused_imports)]
 use super::*;
 
-/// A bring-up file (`LELEKA_CPU_PREFETCH_OFF_FILE`, A/B inside one engine): while it exists the page-touch pass is skipped, whatever the policy says.
+/// A bring-up file (`LELEKA_CPU_PREFETCH_OFF_FILE`, A/B inside one engine): while it exists the page-touch pass is
+/// skipped, whatever the policy says.
 pub(super) fn prefetch_off_file_exists() -> bool {
     let file = crate::settings::process().memory.pool.prefetch_off_file.as_ref();
     file.is_some_and(|f| std::path::Path::new(f).exists())

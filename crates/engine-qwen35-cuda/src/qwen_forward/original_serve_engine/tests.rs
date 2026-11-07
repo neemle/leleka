@@ -300,15 +300,27 @@ fn serve_in(
     mut cancel: impl FnMut() -> bool,
     fail_emit_after: Option<usize>,
     max_context: i64,
-) -> (
+) -> ServedIn {
+    let (f, w) = Fake::new(p);
+    let s = serve_settings(max_context);
+    let mut e = OriginalServeEngine::new(f, VOCAB, s.max_t, s.max_t - 1).unwrap();
+    let mut c = s.controller().unwrap();
+    let mut out = Vec::new();
+    let emit = recording_emit(&mut out, Rc::clone(&w), fail_emit_after);
+    let r = serve_request(&mut c, &mut e, p, max_new, 0.0, eos, emit, &mut cancel, || 0.0);
+    (r, out, c, e, w)
+}
+
+type ServedIn = (
     std::result::Result<ServeOutcome, SpecError>,
     Vec<i32>,
     OriginalSpecController,
     OriginalServeEngine<Fake>,
     Rc<RefCell<World>>,
-) {
-    let (f, w) = Fake::new(p);
-    let s = OriginalServeSettings {
+);
+
+fn serve_settings(max_context: i64) -> OriginalServeSettings {
+    OriginalServeSettings {
         max_t: 4,
         mtp_max_t: 0,
         max_context,
@@ -318,30 +330,22 @@ fn serve_in(
         adaptive: None,
         nan_guard: NanGuard::off(),
         request_min_p: None,
-    };
-    let mut e = OriginalServeEngine::new(f, VOCAB, s.max_t, s.max_t - 1).unwrap();
-    let mut c = s.controller().unwrap();
-    let mut out = Vec::new();
-    let wc = Rc::clone(&w);
-    let r = serve_request(
-        &mut c,
-        &mut e,
-        p,
-        max_new,
-        0.0,
-        eos,
-        |t| {
-            if fail_emit_after.is_some_and(|n| out.len() >= n) {
-                return Err(Error::InputRead);
-            }
-            out.extend_from_slice(t);
-            wc.borrow_mut().committed.extend_from_slice(t);
-            Ok(())
-        },
-        &mut cancel,
-        || 0.0,
-    );
-    (r, out, c, e, w)
+    }
+}
+
+fn recording_emit<'a>(
+    out: &'a mut Vec<i32>,
+    world: Rc<RefCell<World>>,
+    fail_emit_after: Option<usize>,
+) -> impl FnMut(&[i32]) -> Result<()> + 'a {
+    move |t| {
+        if fail_emit_after.is_some_and(|n| out.len() >= n) {
+            return Err(Error::InputRead);
+        }
+        out.extend_from_slice(t);
+        world.borrow_mut().committed.extend_from_slice(t);
+        Ok(())
+    }
 }
 
 #[path = "tests/constructor_validates_dimensions.rs"]

@@ -35,18 +35,22 @@ pub(crate) enum PrefixBudget {
 
 /// Checkpoints between two grid points (`--prefix-cache-tail`): the position where the NEXT turn of an agent resumes.
 ///
-/// An agent resends its whole history, and the next prompt is the previous prompt, the model's reply (token for token) and
-/// about a hundred new tokens. A grid node alone makes the next turn re-read the part of the last block, the whole reply and
+/// An agent resends its whole history, and the next prompt is the previous prompt, the model's reply (token for token)
+/// and
+/// about a hundred new tokens. A grid node alone makes the next turn re-read the part of the last block, the whole
+/// reply and
 /// the new tokens; a checkpoint at the exact end of the previous request makes it read only the new tokens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TailMode {
     /// Grid nodes only: every checkpoint is a pure function of its tokens and a hit equals a full read on the grid.
     Off,
-    /// A checkpoint at the end of the PROMPT's prefill (position `n - 1`): the cut is an extra chunk boundary, the state is a
+    /// A checkpoint at the end of the PROMPT's prefill (position `n - 1`): the cut is an extra chunk boundary, the
+    /// state is a
     /// prefill state. The next turn re-reads the reply and the new tokens.
     Prompt,
     /// Also a checkpoint at the end of the DECODE (the prompt and the committed reply): the state is the one the model
-    /// generated from (the Original's live continuation), the cut and the arithmetic differ from a full read at rounding level.
+    /// generated from (the Original's live continuation), the cut and the arithmetic differ from a full read at
+    /// rounding level.
     /// The next turn re-reads only the new tokens.
     Reply,
 }
@@ -56,7 +60,8 @@ pub(crate) struct PrefixConfig {
     pub(crate) budget: PrefixBudget,
     /// Checkpoints at request ends (default off).
     pub(crate) tail: TailMode,
-    /// Tokens per block and per chunk-grid step; 0 = the prefill capacity (a grid step is then one full chunk, so the prefill runs
+    /// Tokens per block and per chunk-grid step; 0 = the prefill capacity (a grid step is then one full chunk, so the
+    /// prefill runs
     /// at the speed of the chunk size the operator chose).
     pub(crate) block_tokens: usize,
     pub(crate) max_nodes: usize,
@@ -79,7 +84,8 @@ pub(super) trait PrefixDevice {
     fn park_state(&mut self) -> Result<Self::State, Error>;
     /// Park the cells `first .. first + tokens`.
     fn park_block(&mut self, first: usize, tokens: usize) -> Result<Self::Block, Error>;
-    /// Park the cells `first .. first + tokens` where `tokens` need not be a multiple of the 4-cell page (a request-end checkpoint's
+    /// Park the cells `first .. first + tokens` where `tokens` need not be a multiple of the 4-cell page (a
+    /// request-end checkpoint's
     /// partial block: whole pages, the cells past the end are never read).
     fn park_tail(&mut self, first: usize, tokens: usize) -> Result<Self::Block, Error>;
     /// Install `state` and write `blocks` (`(block index, payload)`, each `block_tokens` cells from

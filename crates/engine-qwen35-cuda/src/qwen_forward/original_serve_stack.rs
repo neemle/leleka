@@ -134,7 +134,8 @@ pub(crate) struct StackConfig {
     /// The VRAM expert tier (`--expert-cache`, `--expert-cache-per-layer`, `--expert-profile`, `--pcie-frac`,
     /// `--adapt-every/--adapt-swaps`). Off by default: every routed expert on the CPU pool.
     pub(crate) expert_tier: ExpertTierConfig,
-    /// Smaller prompt loans for smaller chunks (`LELEKA_PREFILL_LOAN_TIERS=1`; off: every chunk borrows the full loan of `capacity`).
+    /// Smaller prompt loans for smaller chunks (`LELEKA_PREFILL_LOAN_TIERS=1`; off: every chunk borrows the full loan
+    /// of `capacity`).
     pub(crate) loan_tiers: bool,
     /// The time of the request phases, the prefix cache's retention and the seed plan (the system clock by default).
     pub(crate) clock: AnyClock,
@@ -158,7 +159,8 @@ struct StackPoint<'ctx> {
     draft: OriginalDraftCheckpoint,
 }
 
-/// A prefix-cache checkpoint of the stack: the session's recurrent state and the draft ring's snapshot at one grid point.
+/// A prefix-cache checkpoint of the stack: the session's recurrent state and the draft ring's snapshot at one grid
+/// point.
 struct StackState {
     session: ParkedSession,
     draft: OriginalDraftCheckpoint,
@@ -182,7 +184,8 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     full_policy: OriginalMtpFullPolicy,
     scalar_policy: OriginalMtpScalarPolicy,
     controller: OriginalSpecController,
-    /// Window policies other than the live one (`LELEKA_SPEC_ARMS`), parked with their controllers (each keeps its learned
+    /// Window policies other than the live one (`LELEKA_SPEC_ARMS`), parked with their controllers (each keeps its
+    /// learned
     /// state across requests), and the live one's label. The verifier is built for `verifier_max_t`, the widest arm.
     parked: Vec<(String, OriginalServeSettings, OriginalSpecController)>,
     arm_label: String,
@@ -197,7 +200,8 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     conversation: Option<ServeConversation<StackPoint<'ctx>>>,
     /// The prefix cache (`StackConfig::prefix`); replaces `conversation` when set.
     prefix: Option<PrefixServe<StackState, StackBlock>>,
-    /// The tokens the session holds at the end of a decode that left it settled with the draft ring in step (`TailMode::Reply`).
+    /// The tokens the session holds at the end of a decode that left it settled with the draft ring in step
+    /// (`TailMode::Reply`).
     tail_consumed: Option<Vec<i32>>,
     /// Prompt tokens the last request did not read again.
     reused: usize,
@@ -214,8 +218,10 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     /// that survive requests.
     expert_cache: Option<OriginalExpertCache<'ctx>>,
     loan: Option<usize>,
-    /// Smaller loans for smaller chunks, ascending by rows (empty unless `LELEKA_PREFILL_LOAN_TIERS=1`: only `loan`): a chunk of at most
-    /// `rows` rows borrows `slots` slots instead of the full loan, so a request that reads a few hundred tokens refills a few
+    /// Smaller loans for smaller chunks, ascending by rows (empty unless `LELEKA_PREFILL_LOAN_TIERS=1`: only `loan`):
+    /// a chunk of at most
+    /// `rows` rows borrows `slots` slots instead of the full loan, so a request that reads a few hundred tokens
+    /// refills a few
     /// hundred slots, not the 1.9 GB of an 8192-row arena.
     loan_tiers: Vec<LoanTier>,
     residency: ResidencyState,
@@ -233,7 +239,8 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     refill_due: bool,
     /// Wall-clock milliseconds of the last request's prompt and decode phases (operator measurements).
     timing: (f64, f64),
-    /// Milliseconds since the request entered `serve` at which each stage of the time to first token ended (`ttft_marks`).
+    /// Milliseconds since the request entered `serve` at which each stage of the time to first token ended
+    /// (`ttft_marks`).
     marks: TtftMarks,
     executor: OriginalPromptExecutor<'ctx>,
     draft: super::session::original_prompt::draft::OriginalDraftSession<'ctx>,
