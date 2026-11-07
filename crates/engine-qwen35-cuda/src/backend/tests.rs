@@ -47,6 +47,15 @@ fn request() -> GenerationRequest {
         sampling: Default::default(),
     }
 }
+fn loaded_model(handle: &str, descriptor: ModelDescriptor, mode: InferenceMode, digest: String) -> LoadedModel {
+    LoadedModel {
+        handle: handle.into(),
+        descriptor,
+        load_config_version: LOAD_CONFIG_VERSION,
+        effective_mode: mode,
+        mode_identity_digest: digest,
+    }
+}
 #[test]
 fn explicit_kar_selection_requires_source_and_binds_actual_digests() {
     let model = pinned_model_descriptor();
@@ -68,13 +77,8 @@ fn explicit_kar_selection_requires_source_and_binds_actual_digests() {
     assert_ne!(digest, MODE_DIGEST);
     assert_ne!(digest, kar_mode_digest(&[2; 32], &[1; 32]));
     assert_ne!(digest, kar_mode_digest(&[1; 32], &[3; 32]));
-    let mut loaded = LoadedModel {
-        handle: "synthetic-kar".into(),
-        descriptor: model,
-        load_config_version: LOAD_CONFIG_VERSION,
-        effective_mode: InferenceMode::ExperimentalKarPle { profile_id: KAR_PROFILE.into() },
-        mode_identity_digest: digest,
-    };
+    let kar_mode = InferenceMode::ExperimentalKarPle { profile_id: KAR_PROFILE.into() };
+    let mut loaded = loaded_model("synthetic-kar", model, kar_mode, digest);
     assert!(validate_handle(&loaded, None).is_ok());
     loaded.mode_identity_digest = "sha256:bad".into();
     assert!(validate_handle(&loaded, None).is_err());
@@ -105,13 +109,7 @@ fn fixed_identity_and_native_refusal_precede_artifact_access() {
     assert!(validate_load(&model, &config).is_ok());
     config.inference_mode = InferenceMode::ExperimentalKarPle { profile_id: "synthetic".into() };
     assert_eq!(validate_load(&model, &config).unwrap_err().code, ErrorCode::UnsupportedModel);
-    let mut loaded = LoadedModel {
-        handle: "synthetic-handle".into(),
-        descriptor: model.clone(),
-        load_config_version: LOAD_CONFIG_VERSION,
-        effective_mode: InferenceMode::Native,
-        mode_identity_digest: MODE_DIGEST.into(),
-    };
+    let mut loaded = loaded_model("synthetic-handle", model.clone(), InferenceMode::Native, MODE_DIGEST.into());
     assert!(validate_handle(&loaded, None).is_ok());
     // A KAR-expert Native Load publishes the source-bound digest, never the
     // plain Native one; each owner accepts only its own.
@@ -240,16 +238,8 @@ fn utf8_frame_bound_refuses_before_growth() {
     assert!(pending.push(&vec![b'x'; FRAME_LIMIT + 1]).is_err());
     assert!(pending.0.is_empty());
 }
-#[test]
-fn cancel_is_independent_of_full_control_queue() {
-    let (tx, _rx) = mpsc::sync_channel(1);
-    let cancel = Arc::new(AtomicBool::new(false));
-    let shared = Arc::new(Shared {
-        ready: AtomicBool::new(true),
-        shutdown: AtomicBool::new(false),
-        active: Mutex::new(Some(Active { id: "synthetic-1".into(), cancel: Arc::clone(&cancel) })),
-    });
-    let mut proxy = Proxy {
+fn native_proxy(tx: SyncSender<Command>, shared: Arc<Shared>) -> Proxy {
+    Proxy {
         tx,
         shared,
         seen: RecentIds::default(),
@@ -265,7 +255,18 @@ fn cancel_is_independent_of_full_control_queue() {
         resident_owners: false,
         adaptive_slots: false,
         original_serve: false,
-    };
+    }
+}
+#[test]
+fn cancel_is_independent_of_full_control_queue() {
+    let (tx, _rx) = mpsc::sync_channel(1);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let shared = Arc::new(Shared {
+        ready: AtomicBool::new(true),
+        shutdown: AtomicBool::new(false),
+        active: Mutex::new(Some(Active { id: "synthetic-1".into(), cancel: Arc::clone(&cancel) })),
+    });
+    let mut proxy = native_proxy(tx, shared);
     let (reply, _) = mpsc::sync_channel(1);
     proxy.send(Command::Load(pinned_model_descriptor(), native_config(), reply)).unwrap();
     proxy.cancel("synthetic-1").unwrap();

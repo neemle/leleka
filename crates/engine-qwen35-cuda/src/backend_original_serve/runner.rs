@@ -50,7 +50,8 @@ pub(in super::super) struct Run<'a, 'd> {
     pub(in super::super) gpu_ordinal: u32, // for the telemetry sampler (NVML indexes the same physical order)
 }
 
-/// Host memory a reconfigure needs beside the soft floor: the reopened stack's pinned K/V (3.1 GiB at 262,144 cells), rings and pools.
+/// Host memory a reconfigure needs beside the soft floor: the reopened stack's pinned K/V (3.1 GiB at 262,144 cells),
+/// rings and pools.
 const RECONFIGURE_HEADROOM_BYTES: u64 = 4 << 30;
 
 /// Number of checkpoint heads a pool summary carries.

@@ -19,7 +19,8 @@ pub(super) const OUTPUT_LIMIT: u32 = leleka_backend_api::MAX_OUTPUT_TOKENS;
 pub(super) const QUEUE: usize = 16;
 pub(super) const REPLY_TIMEOUT: Duration = Duration::from_secs(1200);
 /// A reconfigure reopens the serve stack (about 25 s on the server; the weights stay loaded).
-/// A reconfigure is reopening the serve stack (one engine per process): new generations are refused, retryable, meanwhile.
+/// A reconfigure is reopening the serve stack (one engine per process): new generations are refused, retryable,
+/// meanwhile.
 pub(super) static RECONFIGURING: AtomicBool = AtomicBool::new(false);
 pub(super) const RECONFIGURE_TIMEOUT: Duration = Duration::from_secs(900);
 // Explicit KAR/MTP files require private copies and complete pinned admission
@@ -102,8 +103,14 @@ pub(super) struct OwnerExecution {
 }
 pub(super) const OPTIMIZED_EXECUTION: &str =
     "experimental-iq3-integer-window256-mtp-selected-qsa-router-shared-tail-indexed-lru-v1";
-pub(super) const QUEUED_OWNERS_EXECUTION: &str = "experimental-iq3-integer-window256-mtp-selected-qsa-router-shared-tail-indexed-lru-pinned-profile-queued-input-compact-head-gr-batch-v1";
-pub(super) const ADAPTIVE_SLOTS_EXECUTION: &str = "experimental-iq3-window256-mtp-strata-adapt4-96-shared192-cpu-miss-event-refill-gdn-journal-incremental-prompt-gpu-seed-singleton-original-group16-v6";
+pub(super) const QUEUED_OWNERS_EXECUTION: &str = concat!(
+    "experimental-iq3-integer-window256-mtp-selected-qsa-router-shared-tail-indexed-lru-pinned-profile-",
+    "queued-input-compact-head-gr-batch-v1"
+);
+pub(super) const ADAPTIVE_SLOTS_EXECUTION: &str = concat!(
+    "experimental-iq3-window256-mtp-strata-adapt4-96-shared192-cpu-miss-event-refill-gdn-journal-",
+    "incremental-prompt-gpu-seed-singleton-original-group16-v6"
+);
 pub(super) const RESIDENT_OWNERS_EXECUTION: &str =
     "experimental-iq3-window256-mtp-learned-main-shared192-gdn-device-journal-incremental-capture-original-v2";
 pub(super) const RETAINED_SCRATCH_EXECUTION: &str =
