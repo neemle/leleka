@@ -218,16 +218,14 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             commands,
             0,
             0,
-            [(rows * 2560).div_ceil(256) as u32, 1, 1],
-            [256, 1, 1],
+            LaunchDims { grid: [(rows * 2560).div_ceil(256) as u32, 1, 1], block: [256, 1, 1] },
             vec![Arg::U64(mixed), Arg::U64(self.address(5)?), Arg::I32((rows * 2560) as i32)],
         )?;
         Self::push(
             commands,
             0,
             12,
-            [64, 1, 1],
-            [256, 1, 1],
+            LaunchDims { grid: [64, 1, 1], block: [256, 1, 1] },
             vec![Arg::U64(self.address(5)?), Arg::I32((rows * 80) as i32), Arg::U64(self.sub(10, 4, 4)?)],
         )
     }
@@ -242,8 +240,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             commands,
             0,
             rows,
-            [512, 1, 1],
-            [32, 4, 1],
+            LaunchDims { grid: [512, 1, 1], block: [32, 4, 1] },
             vec![
                 Arg::U64(weight),
                 Arg::U64(self.address(5)?),
@@ -261,8 +258,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             commands,
             0,
             9,
-            [2, 1, 1],
-            [256, 1, 1],
+            LaunchDims { grid: [2, 1, 1], block: [256, 1, 1] },
             vec![Arg::U64(k), Arg::U64(gamma), Arg::U64(k), Arg::I32(256), Arg::F32(1.0e-6)],
         )?;
         self.finite(commands, k, 512, 4 + 2 * t)?;
@@ -270,8 +266,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             commands,
             0,
             10,
-            [1, 2, 1],
-            [128, 1, 1],
+            LaunchDims { grid: [1, 2, 1], block: [128, 1, 1] },
             vec![
                 Arg::U64(k),
                 Arg::U64(k),
@@ -306,8 +301,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             &mut append,
             1,
             3,
-            [64, 1, 1],
-            [256, 1, 1],
+            LaunchDims { grid: [64, 1, 1], block: [256, 1, 1] },
             vec![
                 Arg::U64(self.address(2)?),
                 Arg::U64(self.address(3)?),
@@ -323,8 +317,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             append,
             1,
             0,
-            [2, 4, 2],
-            [64, 1, 1],
+            LaunchDims { grid: [2, 4, 2], block: [64, 1, 1] },
             vec![
                 Arg::U64(self.address(0)?),
                 Arg::U64(self.address(1)?),

@@ -107,6 +107,13 @@ struct QuantizeSlots {
     packed: usize,
     ids: Option<usize>,
 }
+/// The layer of one stream-all run: its id, the ascending expert ids and the three formats.
+#[derive(Clone, Copy)]
+pub struct OriginalStreamAllLayer<'a> {
+    pub layer: u8,
+    pub experts: &'a [u32],
+    pub formats: [MmqFormat; 3],
+}
 pub struct OriginalMmqOutput<'lease, 'layer, 'ctx> {
     layer: &'lease mut OriginalMmqLayer<'layer, 'ctx>,
 }

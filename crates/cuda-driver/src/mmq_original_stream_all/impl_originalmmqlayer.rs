@@ -182,11 +182,10 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
         &mut self,
         read: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
         forward: &mut crate::OriginalStreamAllForward<'_, '_, '_, '_, 'ctx>,
-        layer: u8,
-        experts: &[u32],
-        formats: [MmqFormat; 3],
+        layer: OriginalStreamAllLayer<'_>,
         host_allowance: usize,
     ) -> Result<()> {
+        let OriginalStreamAllLayer { layer, experts, formats } = layer;
         self.check_stream_all_request(read, experts)?;
         let transport = Transport::new(self.workspace.context, experts.len().div_ceil(16), host_allowance)?;
         let mut producer = Producer { layer: self, transport, formats, experts, layer_id: layer };

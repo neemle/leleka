@@ -13,6 +13,12 @@ pub struct OriginalMtpSkippedPrefix {
     first_needed: usize,
     lease: OriginalPromptLeaseIdentity,
 }
+/// The prior state of a skip: the retained physical snapshot and the logical prefix already skipped, if any.
+#[derive(Clone, Copy)]
+pub struct OriginalMtpSkipPrior<'a> {
+    pub physical: &'a MtpInt8Snapshot,
+    pub logical: Option<&'a OriginalMtpSkippedPrefix>,
+}
 impl OriginalMtpSkippedPrefix {
     /// `span` is the skipped `(start, logical_end)` cells and `prompt` the `(full_prompt_length, first_needed)` cutoff.
     fn new(
@@ -80,11 +86,11 @@ impl MtpOriginalInt8<'_> {
     pub fn skip_original_prompt_prefix(
         &mut self,
         residual: &OriginalDeviceResidual<'_, '_, '_>,
-        physical_prior: &MtpInt8Snapshot,
-        logical_prior: Option<&OriginalMtpSkippedPrefix>,
+        prior: OriginalMtpSkipPrior<'_>,
         cell0: usize,
         full_prompt_length: usize,
     ) -> Result<Option<OriginalMtpSkippedPrefix>> {
+        let OriginalMtpSkipPrior { physical: physical_prior, logical: logical_prior } = prior;
         self.validate_snapshot(physical_prior)?;
         let end = self.check_skip_range(residual, cell0, full_prompt_length)?;
         let first_needed = full_prompt_length.saturating_sub(MTP_ORIGINAL_WINDOW + 64);

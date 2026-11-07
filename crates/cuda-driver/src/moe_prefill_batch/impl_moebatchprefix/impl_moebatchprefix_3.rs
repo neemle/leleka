@@ -9,13 +9,12 @@ impl<'lease, 'ctx> MoeBatchPrefix<'lease, 'ctx> {
     /// exact `[t][2560]` f32 shared output and `sg` the exact `[t]` f32 scalar-gate logits.
     pub fn combine_from(
         &mut self,
-        route_weights: &'lease DeviceBuffer<'lease>,
-        shared: &'lease DeviceBuffer<'lease>,
-        sg: &'lease DeviceBuffer<'lease>,
+        inputs: MoeCombineInputs<'lease>,
         dm: &'lease DeviceBuffer<'lease>,
         slot: &[i32],
         bo: &'lease DeviceBuffer<'lease>,
     ) -> Result<()> {
+        let MoeCombineInputs { route_weights, shared, sg } = inputs;
         let result = (|| {
             if !self.combine_only {
                 return Err(Error::InvalidQwenShape);

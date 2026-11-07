@@ -179,7 +179,7 @@ struct Grouped<'a> {
 
 /// What the repeat run compares against: the prepared inputs and their sources, the first gate product and the
 /// transient charge.
-struct Repeat<'a> {
+struct RepeatBaseline<'a> {
     refs: &'a [&'a RoutedGateUpQ8<'a>],
     inputs: &'a [DeviceBuffer<'a>],
     first: &'a [u8],
@@ -226,10 +226,10 @@ impl<'a> Grouped<'a> {
         mut self,
         context: &Context<'_>,
         rig: &GuRig<'_>,
-        repeat: Repeat<'_>,
+        repeat: RepeatBaseline<'_>,
         checks: &mut Vec<Comparison>,
     ) -> Result<()> {
-        let Repeat { refs, inputs, first, charge } = repeat;
+        let RepeatBaseline { refs, inputs, first, charge } = repeat;
         self.gate.copy_from(&vec![0x5a; self.total * 2560])?;
         context.project_routed_gate_up_columns(&rig.gate_weights, refs, &mut self.gate, rig.format)?;
         checks.push(Comparison {
@@ -293,7 +293,7 @@ fn corpus_case(
     grouped.verify_and_release(
         context,
         rig,
-        Repeat { refs: &refs, inputs: &inputs, first: &actual[0], charge },
+        RepeatBaseline { refs: &refs, inputs: &inputs, first: &actual[0], charge },
         checks,
     )?;
     drop(refs);

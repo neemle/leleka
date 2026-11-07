@@ -124,9 +124,10 @@ impl<'ctx> OriginalMtpRetainedScalarWeights<'ctx> {
             RetainedEmbedding::Native { i, row_bytes, vocab } => {
                 OriginalMtpEmbedding::native(&self.embedding, i, row_bytes, vocab)?
             }
-            RetainedEmbedding::Compressed { bits, bias, group, vocab, offsets } => {
-                OriginalMtpEmbedding::compressed(&self.embedding, bits, bias, group, vocab, offsets)?
-            }
+            RetainedEmbedding::Compressed { bits, bias, group, vocab, offsets } => OriginalMtpEmbedding::compressed(
+                &self.embedding,
+                crate::CompressedEmbedding { bits, bias, group, vocab, offsets },
+            )?,
         };
         Ok((OriginalMtpScalarWeights { input, gr_inject: &r[10] }, embedding))
     }

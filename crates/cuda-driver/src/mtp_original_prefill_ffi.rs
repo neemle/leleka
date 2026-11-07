@@ -22,6 +22,14 @@ impl Arguments {
         Ok(Self { values: values.into_boxed_slice(), pointers })
     }
 }
+/// Launch geometry as the caller supplied it; `validate` admits only the fixed shapes of the sealed kernels.
+#[derive(Clone, Copy)]
+pub(crate) struct Geometry {
+    pub(crate) grid: [u32; 3],
+    pub(crate) block: [u32; 3],
+    pub(crate) shared: u32,
+    pub(crate) stream: usize,
+}
 impl Arguments {
     /// Rebuilds the pointer table over the boxed, never-resized argument storage.
     #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
@@ -91,14 +99,6 @@ mod enabled {
             // for).
             unsafe { std::mem::transmute::<*mut c_void, $t>(p) }
         }};
-    }
-    /// Launch geometry as the caller supplied it; `validate` admits only the fixed shapes of the sealed kernels.
-    #[derive(Clone, Copy)]
-    struct Geometry {
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-        stream: usize,
     }
     impl Geometry {
         fn validate(&self) -> Result<()> {
@@ -229,20 +229,11 @@ mod enabled {
             }
             Ok((crate::arch_ptx::forced_sms(sms as u32) as usize, shared as u32))
         }
-        pub(crate) fn launch(
-            &self,
-            index: usize,
-            grid: [u32; 3],
-            block: [u32; 3],
-            shared: u32,
-            stream: usize,
-            args: &mut Arguments,
-        ) -> Result<()> {
-            let geometry = Geometry { grid, block, shared, stream };
+        pub(crate) fn launch(&self, index: usize, geometry: Geometry, args: &mut Arguments) -> Result<()> {
             geometry.validate()?;
             let f = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
             args.fill_pointers();
-            self.set_shared(f, shared)?;
+            self.set_shared(f, geometry.shared)?;
             self.submit(f, &geometry, args)
         }
         fn set_shared(&self, f: usize, shared: u32) -> Result<()> {
@@ -334,7 +325,7 @@ impl Module {
     pub(crate) fn load(_: &'static [u8], _: &'static [&'static CStr]) -> Result<Self> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn launch(&self, _: usize, _: [u32; 3], _: [u32; 3], _: u32, _: usize, _: &mut Arguments) -> Result<()> {
+    pub(crate) fn launch(&self, _: usize, _: Geometry, _: &mut Arguments) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn copy(&self, _: u64, _: u64, _: usize, _: usize) -> Result<()> {

@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::deferred_status::DeferredStatusCheck;
 use crate::CurrentGuard;
 use crate::ple_batch_ffi::Blas;
 
@@ -116,7 +117,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         let stream = workspace.blas().map(|blas| blas.stream());
         let queued = match (op, stream) {
             (Ok(()), Ok(stream)) => {
-                let spec = crate::deferred_status::CheckSpec { status, bytes: status_bytes, stride, order, labels };
+                let spec = DeferredStatusCheck { status, bytes: status_bytes, stride, order, labels };
                 crate::deferred_status::finish(self.context, stream, spec)
             }
             (Err(error), _) | (Ok(()), Err(error)) => Err(error),

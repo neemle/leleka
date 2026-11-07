@@ -92,15 +92,9 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         let b = self.status.as_ref().ok_or(Error::ContextPoisoned)?;
         b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.bytes, i * 4, 4)
     }
-    pub(in super::super) fn kernel(
-        cmds: &mut Vec<Cmd>,
-        asset: usize,
-        index: usize,
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-        args: Vec<A>,
-    ) -> Result<()> {
+    pub(in super::super) fn kernel(cmds: &mut Vec<Cmd>, at: KernelAt, shape: KernelShape, args: Vec<A>) -> Result<()> {
+        let KernelAt { asset, index } = at;
+        let KernelShape { grid, block, shared } = shape;
         cmds.try_reserve(1).map_err(|_| Error::HostAllocation)?;
         cmds.push(Cmd::Kernel { asset, index, grid, block, shared, args: Args::new(args)? });
         Ok(())
@@ -108,11 +102,8 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
     pub(in super::super) fn finite(&self, cmds: &mut Vec<Cmd>, data: u64, words: usize, stage: usize) -> Result<()> {
         Self::kernel(
             cmds,
-            0,
-            8,
-            [(words.div_ceil(256)) as u32, 1, 1],
-            [256, 1, 1],
-            0,
+            KernelAt::new(0, 8),
+            KernelShape { grid: [(words.div_ceil(256)) as u32, 1, 1], block: [256, 1, 1], shared: 0 },
             vec![A::U64(data), A::I32(words as i32), A::U64(self.status(stage)?.qwen_address())],
         )
     }

@@ -191,10 +191,10 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         commands: &mut Vec<Command>,
         asset: usize,
         index: usize,
-        grid: [u32; 3],
-        block: [u32; 3],
+        dims: LaunchDims,
         values: Vec<Arg>,
     ) -> Result<()> {
+        let LaunchDims { grid, block } = dims;
         commands.try_reserve(1).map_err(|_| Error::HostAllocation)?;
         commands.push(Command::Kernel { asset, index, grid, block, args: Arguments::new(values)? });
         Ok(())
@@ -204,8 +204,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             commands,
             0,
             11,
-            [64, 1, 1],
-            [256, 1, 1],
+            LaunchDims { grid: [64, 1, 1], block: [256, 1, 1] },
             vec![Arg::U64(a), Arg::I32(n as i32), Arg::U64(self.sub(10, status * 4, 4)?)],
         )
     }

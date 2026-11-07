@@ -249,6 +249,15 @@ use pinned_fn::linear;
 use pinned_fn::pinned;
 #[allow(unused_imports)]
 pub(crate) use pinned_fn::prefill_asset;
+/// The three caller-lent combine inputs: the route weights `[t][10]`, the shared output `[t][2560]` and the scalar
+/// gate logits `[t]`, all f32.
+#[derive(Clone, Copy)]
+pub struct MoeCombineInputs<'lease> {
+    pub route_weights: &'lease DeviceBuffer<'lease>,
+    pub shared: &'lease DeviceBuffer<'lease>,
+    pub sg: &'lease DeviceBuffer<'lease>,
+}
+
 #[path = "moe_prefill_batch/impl_moebatchprefix.rs"]
 mod impl_moebatchprefix;
 #[path = "moe_prefill_batch/impl_moeprefillbatch.rs"]

@@ -8,7 +8,7 @@ use crate::{OriginalDeviceResidual, OriginalPromptRows};
 #[allow(unsafe_code)]
 #[path = "mtp_original_prefill_ffi.rs"]
 mod prefill_abi;
-use prefill_abi::{Arg as A, Arguments as Args, Module as Mod};
+use prefill_abi::{Arg as A, Arguments as Args, Geometry as PrefillGeometry, Module as Mod};
 use std::ffi::CStr;
 const RESERVE_BYTES: usize = 128 << 20;
 const FLAG_WORDS: usize = 24;
@@ -80,6 +80,15 @@ pub struct OriginalMtpPrefillWeights<'a, 'ctx> {
 pub struct OriginalMtpEmbedding<'a, 'ctx> {
     table: &'a DeviceBuffer<'ctx>,
     kind: EmbeddingKind,
+}
+/// The layout of a compressed embedding table: code width, bias, group size, vocabulary and whether offsets follow.
+#[derive(Clone, Copy)]
+pub struct CompressedEmbedding {
+    pub bits: i32,
+    pub bias: i32,
+    pub group: usize,
+    pub vocab: usize,
+    pub offsets: bool,
 }
 enum EmbeddingKind {
     Native { kind: i32, row_bytes: usize, vocab: usize },

@@ -12,6 +12,13 @@ pub(crate) struct Arguments {
     values: Box<[Arg]>,
     pointers: Vec<*mut c_void>,
 }
+/// Grid and block shape of one kernel launch.
+#[derive(Clone, Copy)]
+pub(crate) struct LaunchDims {
+    pub(crate) grid: [u32; 3],
+    pub(crate) block: [u32; 3],
+}
+
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[path = "mtp_original_int8_ffi/enabled.rs"]
 mod enabled;

@@ -4,19 +4,15 @@
 use super::*;
 
 impl<'ctx> OriginalMtpPrefill<'ctx> {
-    #[allow(clippy::too_many_arguments)]
     pub(in super::super) fn project(
         &self,
         cmds: &mut Vec<Cmd>,
         r: &Region,
-        x: u64,
-        w: u64,
-        y: u64,
-        rows: usize,
-        out: usize,
-        bound_slot: usize,
-        stage: usize,
+        io: ProjectionAddresses,
+        dims: ProjectionDims,
     ) -> Result<()> {
+        let ProjectionAddresses { x, w, y } = io;
+        let ProjectionDims { rows, out, bound_slot, stage } = dims;
         if rows == 0 || rows > r.b * 4 || !matches!(out, 512 | 2560) {
             return Err(Error::InvalidProjectionShape);
         }
@@ -89,11 +85,8 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
     fn project_quantize(&self, cmds: &mut Vec<Cmd>, (x, xq): (u64, u64), rows: usize, stage: usize) -> Result<()> {
         Self::kernel(
             cmds,
-            2,
-            0,
-            [rows as u32, 5, 1],
-            [128, 1, 1],
-            0,
+            KernelAt::new(2, 0),
+            KernelShape { grid: [rows as u32, 5, 1], block: [128, 1, 1], shared: 0 },
             vec![
                 A::U64(x),
                 A::U64(0),
@@ -116,20 +109,14 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         // tail before a literal vendor kernel can speculatively load it.
         Self::kernel(
             cmds,
-            0,
-            11,
-            [72, 1, 1],
-            [256, 1, 1],
-            0,
+            KernelAt::new(0, 11),
+            KernelShape { grid: [72, 1, 1], block: [256, 1, 1], shared: 0 },
             vec![A::U64(xq + (rows * 20 * 144) as u64), A::I32((128 * 144) as i32)],
         )?;
         Self::kernel(
             cmds,
-            0,
-            16,
-            [(rows * 20).div_ceil(256) as u32, 1, 1],
-            [256, 1, 1],
-            0,
+            KernelAt::new(0, 16),
+            KernelShape { grid: [(rows * 20).div_ceil(256) as u32, 1, 1], block: [256, 1, 1], shared: 0 },
             vec![A::U64(xq), A::I32((rows * 20) as i32), A::U64(self.status(stage)?.qwen_address())],
         )
     }
@@ -163,7 +150,12 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         args.extend([A::I32(out as i32), A::I32(rows as i32), A::I32(80), A::I32(rows as i32), A::I32(out as i32)]);
         args.extend([A::U3(fd(1)), A::U3(fd(1)), A::I32((out * 80) as i32), A::I32(0), A::I32(0), A::U3(fd(1))]);
         args.extend([A::U3(fd(1)), A::I32(0), A::I32(0), A::I32(0), A::U3(fd(ntx as u32))]);
-        Self::kernel(cmds, 3, index, [grid as u32, 1, 1], [32, 8, 1], shared as u32, args)
+        Self::kernel(
+            cmds,
+            KernelAt::new(3, index),
+            KernelShape { grid: [grid as u32, 1, 1], block: [32, 8, 1], shared: shared as u32 },
+            args,
+        )
     }
 
     fn project_fixup(
@@ -177,6 +169,11 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         args.extend([A::U64(ids), A::U64(bound), A::U64(y), A::U64(tmp), A::U3(fd(80)), A::I32(out as i32)]);
         args.extend([A::I32(rows as i32), A::I32(out as i32), A::U3(fd(1)), A::I32(0), A::U3(fd(1)), A::I32(0)]);
         args.push(A::U3(fd(ntx as u32)));
-        Self::kernel(cmds, 4, index, [grid as u32, 4, 1], [32, 4, 1], 0, args)
+        Self::kernel(
+            cmds,
+            KernelAt::new(4, index),
+            KernelShape { grid: [grid as u32, 4, 1], block: [32, 4, 1], shared: 0 },
+            args,
+        )
     }
 }

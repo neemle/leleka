@@ -72,8 +72,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             &mut commands,
             1,
             2,
-            [8, 1, 1],
-            [256, 1, 1],
+            LaunchDims { grid: [8, 1, 1], block: [256, 1, 1] },
             vec![Arg::U64(steps), Arg::I32(32768), Arg::U64(positions), Arg::I64(32768)],
         )?;
         let partials = self.partials()?;
@@ -96,8 +95,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             commands,
             2,
             1,
-            [CHUNKS as u32, 2, 1],
-            [256, 1, 1],
+            LaunchDims { grid: [CHUNKS as u32, 2, 1], block: [256, 1, 1] },
             vec![
                 Arg::U64(q),
                 Arg::U64(a0),
@@ -124,8 +122,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             commands,
             2,
             2,
-            [24, 1, 1],
-            [256, 1, 1],
+            LaunchDims { grid: [24, 1, 1], block: [256, 1, 1] },
             vec![
                 Arg::U64(pa),
                 Arg::U64(pm),

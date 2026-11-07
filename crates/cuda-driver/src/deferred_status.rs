@@ -66,7 +66,7 @@ pub(crate) fn enabled() -> bool {
 /// One deferred check: the status words (`bytes` of them at `status`), their `stride`, the streams to order after the
 /// readback and the labels of the guards.
 #[derive(Clone, Copy)]
-pub(crate) struct CheckSpec<'a> {
+pub(crate) struct DeferredStatusCheck<'a> {
     pub(crate) status: crate::ffi::BufferHandle,
     pub(crate) bytes: usize,
     pub(crate) stride: usize,
@@ -175,8 +175,8 @@ mod device {
 
     /// Steps 2-3: copy the words out behind the kernels, record the event, order every other stream after it,
     /// remember the check.
-    pub(crate) fn finish(context: &Context<'_>, stream: usize, spec: super::CheckSpec<'_>) -> Result<()> {
-        let super::CheckSpec { status, bytes, stride, order, labels } = spec;
+    pub(crate) fn finish(context: &Context<'_>, stream: usize, spec: super::DeferredStatusCheck<'_>) -> Result<()> {
+        let super::DeferredStatusCheck { status, bytes, stride, order, labels } = spec;
         STATE.with(|cell| {
             let mut guard = cell.borrow_mut();
             let st = guard.as_mut().ok_or(Error::ContextPoisoned)?;
@@ -240,7 +240,7 @@ mod unsupported {
     pub(crate) fn begin(_: &Context<'_>, _: BufferHandle, _: usize, _: usize, _: usize) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn finish(_: &Context<'_>, _: usize, _: super::CheckSpec<'_>) -> Result<()> {
+    pub(crate) fn finish(_: &Context<'_>, _: usize, _: super::DeferredStatusCheck<'_>) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn resolve(_: &Context<'_>) -> Result<()> {

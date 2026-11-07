@@ -179,12 +179,12 @@ pub use original_int8::MTP_ORIGINAL_WINDOW;
 pub(crate) use original_int8::session_assets_sealed;
 pub use original_int8::{
     CompletedMtpAttention, CompletedMtpKvReplay, MtpInt8OwnerId, MtpInt8Snapshot, MtpOriginalInt8, MtpOriginalMixed,
-    MtpOriginalQuery, OriginalMtpSkippedPrefix,
+    MtpOriginalQuery, OriginalMtpSkipPrior, OriginalMtpSkippedPrefix,
 };
 
 pub use original_int8::{
-    CompletedDraftKv, DraftKvFallback, DraftKvOutcome, DraftKvPolicy, OriginalMtpEmbedding, OriginalMtpPrefill,
-    OriginalMtpPrefillWeights,
+    CompletedDraftKv, CompressedEmbedding, DraftKvFallback, DraftKvOutcome, DraftKvPolicy, OriginalMtpEmbedding,
+    OriginalMtpPrefill, OriginalMtpPrefillWeights,
 };
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]

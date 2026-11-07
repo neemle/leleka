@@ -18,4 +18,7 @@ mod impl_originalmtpprefill_6;
 #[path = "impl_originalmtpprefill/impl_originalmtpprefill_7.rs"]
 mod impl_originalmtpprefill_7;
 #[allow(unused_imports)]
-use impl_originalmtpprefill_7::{Admit, Block, Call, GrBufs, PageRuns, Stage, Staged, WEIGHT_EXTENTS};
+use impl_originalmtpprefill_7::{
+    Admit, AppendBlock, Block, Call, GrBufs, KernelAt, KernelShape, PageRuns, ProjectionAddresses, ProjectionDims,
+    RecordRun, Stage, Staged, WEIGHT_EXTENTS,
+};

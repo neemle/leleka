@@ -7,7 +7,8 @@ pub use device_slab::{DeviceSlice, SlabAllocator, SlabPolicy, SlabStats};
 pub use gdn_state_finite_guard::GdnStateFiniteGuard;
 pub use head_greedy::{HEAD_GREEDY_WORKSPACE_BYTES, HeadGreedySelection, HeadGreedyWorkspace};
 pub use mmq::resident::original_group::{
-    OriginalMmqCopySchedule, OriginalMmqLayer, OriginalMmqOutput, RingExperts, original_mmq_group_bank_bytes,
+    OriginalMmqCopySchedule, OriginalMmqLayer, OriginalMmqOutput, OriginalStreamAllLayer, RingExperts,
+    original_mmq_group_bank_bytes,
 };
 pub use mmq::resident::{FiniteMmqOutput, MmqChunkActivation, MmqGroupActivation, MmqHidden, MmqWorkspace};
 pub use mmq::{MmqExperiment, MmqFormat, MmqProfile, MmqRequest, MmqWeights};
@@ -83,8 +84,8 @@ pub use qwen_dispatch::gdn_native_batch::{
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::moe_prefill_batch::{
-    MOE_BATCH_MAX_TOKENS, MOE_BATCH_SCRATCH_BYTES, MoeBatchCompletion, MoeBatchPrefix, MoeBatchStage, MoePrefillBatch,
-    MoeRouteBatch,
+    MOE_BATCH_MAX_TOKENS, MOE_BATCH_SCRATCH_BYTES, MoeBatchCompletion, MoeBatchPrefix, MoeBatchStage, MoeCombineInputs,
+    MoePrefillBatch, MoeRouteBatch,
 };
 pub use qwen_dispatch::mtp_input_workspace::{MtpInputCompletion, MtpInputPrefix, MtpInputRefusal, MtpInputWorkspace};
 
@@ -160,11 +161,9 @@ pub use qsa_prompt_kv::{
     OriginalQsaMappedAppend, OriginalQsaMappedJournal, OriginalQsaMappedPrefix, OriginalQsaResidentTransport,
 };
 
-#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-pub use mtp_dense_kv::OriginalMtpSkippedPrefix;
 pub use mtp_dense_kv::{
-    CompletedDraftKv, DraftKvFallback, DraftKvOutcome, DraftKvPolicy, OriginalMtpEmbedding, OriginalMtpPrefill,
-    OriginalMtpPrefillWeights,
+    CompletedDraftKv, CompressedEmbedding, DraftKvFallback, DraftKvOutcome, DraftKvPolicy, OriginalMtpEmbedding,
+    OriginalMtpPrefill, OriginalMtpPrefillWeights,
 };
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use mtp_dense_kv::{
@@ -172,6 +171,8 @@ pub use mtp_dense_kv::{
     OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix,
     OriginalMtpStepOutput,
 };
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+pub use mtp_dense_kv::{OriginalMtpSkipPrior, OriginalMtpSkippedPrefix};
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use native_parity::{
     NativeParity, NativeParityExpert, native_parity_embed_supported, native_parity_iq_supported,
