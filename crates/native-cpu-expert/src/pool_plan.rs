@@ -1,16 +1,21 @@
-//! How many CPU expert workers to start by default (docs/upstream-port-plan.md row 2.3; upstream `pool_plan.hpp`, commit `5ece068f`).
+//! How many CPU expert workers to start by default (docs/upstream-port-plan.md row 2.3; upstream `pool_plan.hpp`,
+//! commit `5ece068f`).
 //!
-//! Pure arithmetic on a CPU description, unit tested on mock CPUs. The plan is opt-in (`LELEKA_CPU_POOL_PLAN=on`): the stack's default stays the
-//! Original's 15 until the plan has a paired A/B on the machine it changes. On the 16-core 9950X3D of the server the plan gives 15 as well.
+//! Pure arithmetic on a CPU description, unit tested on mock CPUs. The plan is opt-in (`LELEKA_CPU_POOL_PLAN=on`):
+//! the stack's default stays the Original's 15 until the plan has a paired A/B on the machine it changes. On the
+//! 16-core 9950X3D of the server the plan gives 15 as well.
 //!
-//! Why a plan and not "every physical core but the host's": the pool's workers spin while they wait, so a worker without a core of its own takes
-//! cycles from one that has one (a bigger count is slower, not just useless); the kernel is DRAM-bound, past the memory system's width more cores
-//! add nothing and the barrier at the end of every layer waits for more threads; a container limited by a CFS quota still shows every core of the
-//! machine. The pool refuses more than 15 workers (`NativePool::new`), so the count handed to the pool is also capped at [`POOL_MAX_WORKERS`].
+//! Why a plan and not "every physical core but the host's": the pool's workers spin while they wait, so a worker
+//! without a core of its own takes cycles from one that has one (a bigger count is slower, not just useless); the
+//! kernel is DRAM-bound, past the memory system's width more cores add nothing and the barrier at the end of every
+//! layer waits for more threads; a container limited by a CFS quota still shows every core of the machine. The pool
+//! refuses more than 15 workers (`NativePool::new`), so the count handed to the pool is also capped at
+//! [`POOL_MAX_WORKERS`].
 
 /// The pool's own ceiling (`NativePool::new` refuses more).
 pub const POOL_MAX_WORKERS: usize = 15;
-/// Upstream's measured cap of a default count (`kPoolWorkersCap`); above the pool's ceiling here, kept so the mock-CPU tests match upstream's.
+/// Upstream's measured cap of a default count (`kPoolWorkersCap`); above the pool's ceiling here, kept so the
+/// mock-CPU tests match upstream's.
 pub const WORKERS_CAP: usize = 32;
 /// A CPU with at least this many workers keeps [`RESERVE`] cores free for the engine's other threads.
 pub const RESERVE_FROM: usize = 16;

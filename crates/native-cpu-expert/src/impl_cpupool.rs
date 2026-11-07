@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl CpuPool, impl PendingBatch, impl Drop_for_PendingBatch, impl Drop_for_CpuPool.
+//! Moved out of the parent module by STRA-338: impl CpuPool, impl PendingBatch, impl Drop_for_PendingBatch,
+//! impl Drop_for_CpuPool.
 
 #[allow(unused_imports)]
 use super::*;
