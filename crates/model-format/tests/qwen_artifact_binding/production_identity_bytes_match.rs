@@ -65,12 +65,7 @@ fn complete_1224_logical_manifest_matches_all_roles_locations_and_13_formats() {
     println!("complete logical manifest:1224 roles,13 formats,36GDN/12QSA; no real pinned-bind claim");
 }
 
-#[test]
-fn typed_topology_retains_all_frozen_scalar_and_array_values() {
-    let indexes = fixtures::logical_indexes();
-    let metadata = snapshots();
-    let actual = validate(&indexes, &metadata).unwrap();
-    let t = &actual.topology;
+fn assert_frozen_scalar_dimensions(t: &Qwen4ExpTopology) {
     assert_eq!(t.architecture, "qwen4exp");
     assert_eq!(t.context_length(), 262144);
     assert_eq!(
@@ -96,6 +91,9 @@ fn typed_topology_retains_all_frozen_scalar_and_array_values() {
         ],
         [24, 2, 256, 256, 4, 320]
     );
+}
+
+fn assert_frozen_rope_ssm_and_ple_values(t: &Qwen4ExpTopology) {
     assert_eq!(
         [
             t.rope_dimension_count,
@@ -115,6 +113,9 @@ fn typed_topology_retains_all_frozen_scalar_and_array_values() {
         [t.ple_ngram_size, t.ple_heads_per_ngram, t.ple_conv_kernel, t.ple_eos_token_id, t.ple_image_token_id],
         [3, 8, 4, 248044, 248056]
     );
+}
+
+fn assert_frozen_array_values(t: &Qwen4ExpTopology) {
     assert_eq!(t.compression_ratios, [0, 0, 0, 4].repeat(12));
     assert_eq!(t.rope_dimension_sections, [11, 11, 10, 0]);
     assert_eq!(t.ple_layers, [1]);
@@ -128,6 +129,17 @@ fn typed_topology_retains_all_frozen_scalar_and_array_values() {
         let Meta::U64s(expected) = fixtures::metadata().remove(&format!("qwen4exp.{key}")).unwrap() else { panic!() };
         assert_eq!(actual, &expected);
     }
+}
+
+#[test]
+fn typed_topology_retains_all_frozen_scalar_and_array_values() {
+    let indexes = fixtures::logical_indexes();
+    let metadata = snapshots();
+    let actual = validate(&indexes, &metadata).unwrap();
+    let t = &actual.topology;
+    assert_frozen_scalar_dimensions(t);
+    assert_frozen_rope_ssm_and_ple_values(t);
+    assert_frozen_array_values(t);
 }
 
 #[test]

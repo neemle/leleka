@@ -29,7 +29,8 @@ fn matrix(number: usize) -> TensorRole {
     TensorRole::Layer { layer: number as u8, role: LayerRole::FfnUpShared }
 }
 
-fn tiny_tiles() -> (Qwen4ExpArtifact, [TinyOwner; 2]) {
+/// Every packed format as a rank-2 tile, then a large tile, an expert bank and a vector.
+fn tile_tensors() -> Vec<(String, u32, Vec<u64>)> {
     let mut tensors = FORMATS
         .iter()
         .map(|&(kind, _)| (format!("fixture.tile.kind{kind}"), kind, vec![256, ROWS]))
@@ -39,7 +40,11 @@ fn tiny_tiles() -> (Qwen4ExpArtifact, [TinyOwner; 2]) {
         ("fixture.tile.experts".to_owned(), 14, vec![256, ROWS, 3]),
         ("fixture.tile.vector".to_owned(), 0, vec![256]),
     ]);
-    let first = TinyOwner::new(0, &tensors, BTreeMap::new());
+    tensors
+}
+
+fn tiny_tiles() -> (Qwen4ExpArtifact, [TinyOwner; 2]) {
+    let first = TinyOwner::new(0, &tile_tensors(), BTreeMap::new());
     let second = TinyOwner::new(1, &[("fixture.tile.ple".to_owned(), 20, vec![160, ROWS])], BTreeMap::new());
     let owners = [first.open(), second.open()];
     let mut roles = BTreeMap::new();

@@ -96,39 +96,78 @@ fn inspect_is_not_payload_verification() {
     let mut r = f.inspect();
     assert!(matches!(r.verify_payloads(), Err(KarError::Integrity(_))));
 }
+/// `base` after `mutate` must be refused by the inspector, with a message containing `needle`.
+fn assert_mutation_refused(base: &[u8], mutate: impl FnOnce(&mut Vec<u8>), needle: &str) {
+    let mut b = base.to_vec();
+    mutate(&mut b);
+    assert!(refused(&b).contains(needle));
+}
+
+fn assert_malformed_headers_refuse(base: &[u8]) {
+    assert_mutation_refused(
+        base,
+        |b| {
+            put32(b, 8, 3);
+            header_crc(b);
+        },
+        "version",
+    );
+    assert_mutation_refused(base, |b| b[120] ^= 1, "header CRC");
+    assert_mutation_refused(base, |b| b[640] ^= 1, "directory digest");
+    assert_mutation_refused(
+        base,
+        |b| {
+            put64(b, 24, u64::MAX - 127);
+            header_crc(b);
+        },
+        "overflow",
+    );
+}
+
+fn assert_malformed_directories_refuse(base: &[u8]) {
+    assert_mutation_refused(
+        base,
+        |b| {
+            put32(b, 448, 0);
+            directory_digest(b);
+        },
+        "duplicate",
+    );
+    assert_mutation_refused(
+        base,
+        |b| {
+            put16(b, 256 + 4, 100);
+            directory_digest(b);
+        },
+        "name bounds",
+    );
+}
+
+fn assert_malformed_layouts_refuse(base: &[u8]) {
+    assert_mutation_refused(
+        base,
+        |b| {
+            put64(b, 256 + 96, u64::MAX);
+            directory_digest(b);
+        },
+        "layout",
+    );
+    assert_mutation_refused(
+        base,
+        |b| {
+            put64(b, 256 + 8, u64::MAX);
+            directory_digest(b);
+        },
+        "shape overflow",
+    );
+}
+
 #[test]
 fn malformed_header_directory_names_and_checked_offsets_refuse() {
     let base = tiny_archive();
-    let mut b = base.clone();
-    put32(&mut b, 8, 3);
-    header_crc(&mut b);
-    assert!(refused(&b).contains("version"));
-    let mut b = base.clone();
-    b[120] ^= 1;
-    assert!(refused(&b).contains("header CRC"));
-    let mut b = base.clone();
-    b[640] ^= 1;
-    assert!(refused(&b).contains("directory digest"));
-    let mut b = base.clone();
-    put64(&mut b, 24, u64::MAX - 127);
-    header_crc(&mut b);
-    assert!(refused(&b).contains("overflow"));
-    let mut b = base.clone();
-    put32(&mut b, 448, 0);
-    directory_digest(&mut b);
-    assert!(refused(&b).contains("duplicate"));
-    let mut b = base.clone();
-    put16(&mut b, 256 + 4, 100);
-    directory_digest(&mut b);
-    assert!(refused(&b).contains("name bounds"));
-    let mut b = base.clone();
-    put64(&mut b, 256 + 96, u64::MAX);
-    directory_digest(&mut b);
-    assert!(refused(&b).contains("layout"));
-    let mut b = base;
-    put64(&mut b, 256 + 8, u64::MAX);
-    directory_digest(&mut b);
-    assert!(refused(&b).contains("shape overflow"));
+    assert_malformed_headers_refuse(&base);
+    assert_malformed_directories_refuse(&base);
+    assert_malformed_layouts_refuse(&base);
 }
 #[test]
 fn selected_nonfinite_scale_and_any_book_entry_refuse_scalar_publication() {
