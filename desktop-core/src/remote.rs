@@ -63,7 +63,8 @@ impl SshProfile {
     }
 }
 // Static stdin only: no profile values interpolated into this remote shell program.
-const PROBE: &str = r#"export LC_ALL=C
+const PROBE: &str = concat!(
+r#"export LC_ALL=C
 printf 'os\t'; uname -s
 if [ "$(uname -s)" != Linux ]; then exit 0; fi
 printf 'arch\t'; uname -m
@@ -73,10 +74,12 @@ awk -F: '/^(flags|Features)[ \t]*:/ {print "features\t" $2; exit}' /proc/cpuinfo
 awk '/^MemTotal:/ {print "total_kib\t" $2} /^MemAvailable:/ {print "available_kib\t" $2}' /proc/meminfo
 df -Pk . 2>/dev/null | awk 'NR==2 {print "disk_available_kib\t" $4}'
 if command -v nvidia-smi >/dev/null 2>&1; then
-  nvidia-smi --query-gpu=name,memory.total,memory.free,driver_version --format=csv,noheader,nounits 2>/dev/null | sed 's/^/gpu\t/'
+  nvidia-smi --query-gpu=name,memory.total,memory.free,driver_version "#,
+r#"--format=csv,noheader,nounits 2>/dev/null | sed 's/^/gpu\t/'
 fi
 printf 'end\tok\n'
-"#;
+"#
+);
 async fn bounded(reader: impl AsyncRead + Unpin) -> Result<Vec<u8>, String> {
     let mut data = Vec::new();
     reader
@@ -230,16 +233,20 @@ mod tests {
         assert!(bounded(&vec![b'x'; 128 * 1024 + 1][..]).await.is_err());
     }
 
+    /// A probe script on disk that is removed again when the guard is dropped.
     #[cfg(unix)]
-    #[tokio::test]
-    async fn ssh_stdin_closes_and_hung_probe_times_out() {
-        use std::{io::Write, os::unix::fs::PermissionsExt};
-        struct Temp(std::path::PathBuf);
-        impl Drop for Temp {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_file(&self.0);
-            }
+    struct Temp(std::path::PathBuf);
+    #[cfg(unix)]
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
         }
+    }
+
+    /// A fresh executable script that drains stdin and prints a complete Linux probe reply.
+    #[cfg(unix)]
+    fn probe_script() -> Temp {
+        use std::{io::Write, os::unix::fs::PermissionsExt};
         let path =
             Temp(std::env::temp_dir().join(format!("strata-ssh-test-{}", std::process::id())));
         let script = concat!(
@@ -254,6 +261,13 @@ mod tests {
         file.write_all(script.as_bytes()).unwrap();
         drop(file);
         std::fs::set_permissions(&path.0, std::fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn ssh_stdin_closes_and_hung_probe_times_out() {
+        let path = probe_script();
         let p = path.0.to_str().unwrap();
         assert!(
             inspect_with_program(&profile(), p, Duration::from_secs(2))

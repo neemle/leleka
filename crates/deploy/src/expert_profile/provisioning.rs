@@ -86,8 +86,8 @@ pub(super) fn commit(part: &Path, dest: &Path, expected: &str) -> Result<Option<
 ///
 /// Order: `local` (explicit), the `embedded` bytes, then the download sources.
 ///
-/// `fetch(url, part)` downloads one URL to `part` (the caller picks the tool; tests pass a fake). A source that fails or
-/// returns another digest is skipped; when none works the error names every failure and the two ways out
+/// `fetch(url, part)` downloads one URL to `part` (the caller picks the tool; tests pass a fake). A source that fails
+/// or returns another digest is skipped; when none works the error names every failure and the two ways out
 /// (`--expert-profile-file PATH`, `--no-expert-tier`). Nothing unverified is ever left at `dest`.
 pub fn provision(
     request: &Request,
@@ -198,7 +198,8 @@ fn download_sources(
         }
     }
     Err(format!(
-        "the expert profile (sha256 {}) could not be obtained:\n  {}\nnothing was installed. Offline or behind a proxy: download {} on another machine, copy it here and pass --expert-profile-file PATH; \
+        "the expert profile (sha256 {}) could not be obtained:\n  {}\nnothing was installed. \
+         Offline or behind a proxy: download {} on another machine, copy it here and pass --expert-profile-file PATH; \
          to run without the ranked VRAM expert tier (slower), pass --no-expert-tier",
         short_digest(request.expected),
         failures.join("\n  "),

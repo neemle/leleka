@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn json_string, fn write_json, fn tojson, fn keep_empty_turns, fn content_text, fn content_has_image ....
+//! Moved out of the parent module by STRA-338: fn json_string, fn write_json, fn tojson, fn keep_empty_turns, fn
+//! content_text, fn content_has_image ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -140,9 +141,10 @@ pub(super) fn keep_empty_turns() -> bool {
     std::env::var_os("STRATA_KEEP_EMPTY_TURNS").is_some_and(|v| v == "1")
 }
 
-/// `serve/frontend.py` `_text_of`, as far as the emptiness test needs it: the text of a message's content, or the `TypeError`
-/// Python raises for a content it cannot iterate (a number or a boolean). A string is itself, a list joins the `text` of its text
-/// parts (type `text`, `input_text` or no type), an object is iterated by key (no part is a dict, so its text is empty).
+/// `serve/frontend.py` `_text_of`, as far as the emptiness test needs it: the text of a message's content, or the
+/// `TypeError` Python raises for a content it cannot iterate (a number or a boolean). A string is itself, a list joins
+/// the `text` of its text parts (type `text`, `input_text` or no type), an object is iterated by key (no part is a
+/// dict, so its text is empty).
 pub(super) fn content_text(content: Option<&Json>) -> Result<String, String> {
     match content {
         None | Some(Json::Null) | Some(Json::Object(_)) => Ok(String::new()),
@@ -199,8 +201,8 @@ pub(super) fn truthy(value: Option<&Json>) -> bool {
     }
 }
 
-/// A completed empty assistant turn: an assistant message with no text (after `str.strip`), no picture and no tool calls.
-/// A reasoning content does not keep it.
+/// A completed empty assistant turn: an assistant message with no text (after `str.strip`), no picture and no tool
+/// calls. A reasoning content does not keep it.
 pub(super) fn is_empty_assistant_turn(message: &Json) -> Result<bool, String> {
     if !matches!(message.get("role"), Some(Json::String(role)) if role == "assistant") {
         return Ok(false);
@@ -211,8 +213,9 @@ pub(super) fn is_empty_assistant_turn(message: &Json) -> Result<bool, String> {
         && !truthy(message.get("tool_calls")))
 }
 
-/// `ChatTemplate.render` (serve/frontend.py, Strata 0.1.50, #843): "Do not use completed empty assistant turns as examples
-/// for the next reply. Keep the final message." The template sees the list without them; `STRATA_KEEP_EMPTY_TURNS=1` keeps them.
+/// `ChatTemplate.render` (serve/frontend.py, Strata 0.1.50, #843): "Do not use completed empty assistant turns as
+/// examples for the next reply. Keep the final message." The template sees the list without them;
+/// `STRATA_KEEP_EMPTY_TURNS=1` keeps them.
 pub(super) fn without_empty_assistant_turns(messages: &[Json]) -> Result<Vec<Json>, String> {
     let mut kept = Vec::with_capacity(messages.len());
     for (index, message) in messages.iter().enumerate() {

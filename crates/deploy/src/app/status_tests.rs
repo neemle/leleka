@@ -5,9 +5,12 @@ use serde_json::json;
 
 #[test]
 fn the_supervisor_part_of_status_shows_age_restarts_and_a_dead_supervisor() {
-    let s = json!({"phase": "ready", "supervisor_pid": 7, "updated_unix": 1_000_000, "started_unix": 900_000, "message": "ready",
-                   "engine_restarts": 0, "restarts_total": 3, "last_restart_unix": 990_000, "last_restart_reason": "the engine process exited (signal: 9)",
-                   "health": "healthy", "log_bytes": 5 * 1024 * 1024});
+    let s = json!({
+        "phase": "ready", "supervisor_pid": 7, "updated_unix": 1_000_000, "started_unix": 900_000,
+        "message": "ready", "engine_restarts": 0, "restarts_total": 3, "last_restart_unix": 990_000,
+        "last_restart_reason": "the engine process exited (signal: 9)",
+        "health": "healthy", "log_bytes": 5 * 1024 * 1024
+    });
     let fresh = render_supervisor(&s, 1_000_010);
     assert!(
         fresh.contains("phase ready (pid 7)") && fresh.contains("up 27 h 46 min"),

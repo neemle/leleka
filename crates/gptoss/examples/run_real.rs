@@ -1,6 +1,7 @@
 //! Run the decoder on a real gpt-oss GGUF from token ids and print the greedy continuation.
 //!
-//! Run: `cargo run --release -p leleka-gptoss --example run_real -- <model.gguf> <ids,comma,separated> [new_tokens] [threads]`
+//! Run: `cargo run --release -p leleka-gptoss --example run_real -- <model.gguf> <ids,comma,separated> [new_tokens]
+//! [threads]`
 //! Output: one line `ids: [...]` with the generated token ids, the top-5 log-probabilities of the first
 //! generated position, and the per-token timings. Correctness probe, not a benchmark: it is single
 //! stream, the first tokens page the weights in, and the machine state is not controlled.
@@ -171,7 +172,8 @@ fn print_summary(
     let mean = decode_ms.iter().sum::<f64>() / decode_ms.len().max(1) as f64;
     println!("{}", state.profile.report());
     println!(
-        "prefill {} tokens in {:.0} ms; decode mean {:.0} ms per token ({:.2} tokens/s) over {} tokens (cold start, uncontrolled machine)",
+        "prefill {} tokens in {:.0} ms; decode mean {:.0} ms per token ({:.2} tokens/s) over {} tokens (cold start, \
+            uncontrolled machine)",
         prompt_len,
         prefill_ms,
         mean,

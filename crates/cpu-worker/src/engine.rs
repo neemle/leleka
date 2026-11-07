@@ -257,7 +257,8 @@ impl Decoder for GptOssEngine {
                 Ok(done) => return Ok(done.map(|r| r.reused)),
                 Err(e) => {
                     eprintln!(
-                        "leleka-cpu-worker: accelerated prefill failed ({e}); redoing it on the CPU and disabling the accelerator"
+                        "leleka-cpu-worker: accelerated prefill failed ({e}); redoing it on the CPU and disabling the \
+                            accelerator"
                     );
                     self.accelerator = None;
                 }

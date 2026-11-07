@@ -60,7 +60,11 @@ fn fresh_server_plans_every_step() {
             state_of(&steps, id)
         );
     }
-    let text = render_plan(&ctx, &steps).replace('\\', "/");
+    check_the_plan_text_names_the_derivation(&ctx, &steps);
+}
+
+fn check_the_plan_text_names_the_derivation(ctx: &Context, steps: &[Step]) {
+    let text = render_plan(ctx, steps).replace('\\', "/");
     let derive = concat!(
         "model ensure-sharded-streamed qwen-iq3-s --source-dir /data/leleka/model ",
         "--output /data/leleka/qwen-iq3-s-l2-v4.kar --levels 2"
@@ -136,6 +140,10 @@ fn the_archive_step_covers_the_shards_and_trust_archive_does_not() {
             .why()
             .contains("inside the archive step")
     );
+    check_trusting_needs_an_archive_to_trust();
+}
+
+fn check_trusting_needs_an_archive_to_trust() {
     let trusted = context(
         options(&["--trust-archive"]),
         Mode::Foreground,
@@ -156,9 +164,13 @@ fn the_archive_step_covers_the_shards_and_trust_archive_does_not() {
             .contains("inside the archive step")
     );
     assert!(state_of(&steps, "kar").why().contains("--trust-archive"));
+    check_trusting_without_an_archive_trusts_nothing(&trusted);
+}
+
+fn check_trusting_without_an_archive_trusts_nothing(trusted: &Context) {
     // Trusting needs an archive to trust.
     let steps = plan_steps(
-        &trusted,
+        trusted,
         &FsState {
             binaries_source_ok: true,
             ..FsState::default()

@@ -8,8 +8,8 @@ fn gib(bytes: u64) -> String {
     format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64)
 }
 
-/// `leleka doctor [--assets DIR]`: everything this machine tells about the two routes, then what is missing and the one command
-/// that fixes the first missing thing.
+/// `leleka doctor [--assets DIR]`: everything this machine tells about the two routes, then what is missing and the one
+/// command that fixes the first missing thing.
 pub(super) async fn doctor(args: &[String]) -> i32 {
     let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
     let paths = doctor_dirs(home.as_deref(), args).paths();
@@ -260,7 +260,8 @@ fn print_volume(paths: &Paths) -> Vec<String> {
             if crate::doctor::expert_profile_present(paths) {
                 ""
             } else {
-                " (data\\expert-profile.bin is absent or not the pinned table: `leleka up` installs it, or pass --expert-profile-file; without it the VRAM expert tier is OFF)"
+                " (data\\expert-profile.bin is absent or not the pinned table: `leleka up` installs it, or pass \
+                --expert-profile-file; without it the VRAM expert tier is OFF)"
             }
         );
     }

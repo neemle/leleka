@@ -72,10 +72,11 @@ fn loader_errors_use_the_engines_words() {
         build_tables(&[("f".into(), none, 1.0)], 4, 3, Options::default()).unwrap_err(),
         "f: no direction.<layer> tensors"
     );
-    assert_range_and_single_errors(ok);
+    assert_empty_layer_range_is_refused(ok.clone());
+    assert_missing_single_layer_is_refused(ok);
 }
 
-fn assert_range_and_single_errors(ok: VectorFile) {
+fn assert_empty_layer_range_is_refused(ok: VectorFile) {
     assert_eq!(
         build_tables(
             &[("f".into(), ok.clone(), 1.0)],
@@ -90,6 +91,9 @@ fn assert_range_and_single_errors(ok: VectorFile) {
         .unwrap_err(),
         "the control vector has no direction in layers 3..3"
     );
+}
+
+fn assert_missing_single_layer_is_refused(ok: VectorFile) {
     assert_eq!(
         build_tables(
             &[("f".into(), ok, 1.0)],

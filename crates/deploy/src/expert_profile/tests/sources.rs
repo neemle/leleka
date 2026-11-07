@@ -19,7 +19,17 @@ fn a_download_is_verified_then_installed_and_a_present_file_is_left_alone() {
         embedded: None,
         sources: &["https://one.test/p.bin", "https://two.test/p.bin"],
     };
-    let outcome = provision(&request, &mut fetch).unwrap();
+    check_the_first_run_installs(&request, &mut fetch);
+    check_the_second_run_fetches_nothing(&request, &mut fetch, &calls);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn check_the_first_run_installs(
+    request: &Request,
+    fetch: &mut impl FnMut(&str, &Path) -> Result<(), String>,
+) {
+    let dest = request.dest;
+    let outcome = provision(request, fetch).unwrap();
     assert_eq!(
         outcome,
         Outcome::Installed {
@@ -27,18 +37,21 @@ fn a_download_is_verified_then_installed_and_a_present_file_is_left_alone() {
             moved_aside: None
         }
     );
-    assert_eq!(std::fs::read(&dest).unwrap(), FIXTURE);
+    assert_eq!(std::fs::read(dest).unwrap(), FIXTURE);
     assert!(
-        !with_suffix(&dest, ".part").exists(),
+        !with_suffix(dest, ".part").exists(),
         "the staging file is gone"
     );
+}
+
+fn check_the_second_run_fetches_nothing(
+    request: &Request,
+    fetch: &mut impl FnMut(&str, &Path) -> Result<(), String>,
+    calls: &RefCell<Vec<String>>,
+) {
     // Second run: nothing is fetched.
-    assert_eq!(
-        provision(&request, &mut fetch).unwrap(),
-        Outcome::AlreadyPresent
-    );
+    assert_eq!(provision(request, fetch).unwrap(), Outcome::AlreadyPresent);
     assert_eq!(calls.borrow().len(), 1);
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -113,15 +126,26 @@ fn a_local_file_is_installed_offline_and_a_wrong_one_is_refused() {
         panic!("offline: no download may be attempted")
     };
     check_wrong_local_file_is_refused(&dest, &bad, &digest, &mut never);
+    check_good_local_file_installs(&dest, &good, &digest, &mut never);
+    check_missing_local_file(&dir, &digest, &mut never);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn check_good_local_file_installs(
+    dest: &Path,
+    good: &Path,
+    digest: &str,
+    never: &mut impl FnMut(&str, &Path) -> Result<(), String>,
+) {
     let outcome = provision(
         &Request {
-            dest: &dest,
-            expected: &digest,
-            local: Some(&good),
+            dest,
+            expected: digest,
+            local: Some(good),
             embedded: None,
             sources: &["https://x.test/p"],
         },
-        &mut never,
+        never,
     )
     .unwrap();
     assert!(matches!(
@@ -131,9 +155,7 @@ fn a_local_file_is_installed_offline_and_a_wrong_one_is_refused() {
             ..
         }
     ));
-    assert_eq!(std::fs::read(&dest).unwrap(), FIXTURE);
-    check_missing_local_file(&dir, &digest, &mut never);
-    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(std::fs::read(dest).unwrap(), FIXTURE);
 }
 
 fn check_wrong_local_file_is_refused(

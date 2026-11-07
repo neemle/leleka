@@ -187,7 +187,7 @@ impl<'a> Run<'a> {
                     self.begin_cancel(Cancel::Failure(message.to_owned())).await;
                 }
                 Wake::ClientGone => self.begin_cancel(Cancel::Client).await,
-                Wake::StallCheck => self.check_stall().await,
+                Wake::StallCheck => self.cancel_stalled_generation().await,
                 Wake::Item(item) => {
                     if let Some(served) = self.on_item(item).await {
                         return served;
@@ -214,7 +214,7 @@ impl<'a> Run<'a> {
         trigger_cancel(self.ctx.engine, &self.id).await;
     }
 
-    async fn check_stall(&mut self) {
+    async fn cancel_stalled_generation(&mut self) {
         if let Some(limit) = self.ctx.config.stall_timeout
             && self.last_progress.elapsed() >= limit
         {

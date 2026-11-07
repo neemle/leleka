@@ -219,17 +219,8 @@ fn aliases_of(file: &FileConfig, model: Option<&str>) -> Result<Vec<String>, cra
     Ok(aliases)
 }
 
-/// The browser origins that may call the API, the trusted ones, and the sampling defaults.
-fn origins_and_sampling(
-    file: &FileConfig,
-) -> Result<
-    (
-        Vec<String>,
-        Vec<String>,
-        leleka_serving_policy::shared::ConfigSampling,
-    ),
-    crate::BoxError,
-> {
+/// The browser origins that may call the API, and the trusted ones.
+fn read_origins(file: &FileConfig) -> Result<(Vec<String>, Vec<String>), crate::BoxError> {
     let null = serde_json::Value::Null;
     let cors_origins = leleka_serving_policy::cors::origins_of(
         file.cors_origins.as_ref().unwrap_or(&null),
@@ -241,13 +232,21 @@ fn origins_and_sampling(
         "trusted_origins",
         false,
     )?;
+    Ok((cors_origins, trusted_origins))
+}
+
+/// The sampling defaults; keys the engine does not know are logged and ignored.
+fn read_sampling(
+    file: &FileConfig,
+) -> Result<leleka_serving_policy::shared::ConfigSampling, crate::BoxError> {
+    let null = serde_json::Value::Null;
     let sampling = leleka_serving_policy::shared::sampling_defaults_from_config(
         file.sampling.as_ref().unwrap_or(&null),
     )?;
     for ignored in &sampling.ignored {
         crate::elog!("config sampling.{ignored}: unknown key, ignored");
     }
-    Ok((cors_origins, trusted_origins, sampling))
+    Ok(sampling)
 }
 
 /// The vision section needs a non-lazy engine child.
@@ -338,7 +337,8 @@ pub(super) fn resolve_surface(
     file: &FileConfig,
     config_path: Option<&Path>,
 ) -> Result<Surface, crate::BoxError> {
-    let (cors_origins, trusted_origins, sampling) = origins_and_sampling(file)?;
+    let (cors_origins, trusted_origins) = read_origins(file)?;
+    let sampling = read_sampling(file)?;
     if let Some(value) = &file.reasoning_budget_tokens {
         leleka_serving_policy::reasoning::parse_budget(None, Some(value))
             .map_err(|message| format!("config {message}"))?;

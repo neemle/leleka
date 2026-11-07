@@ -1,14 +1,15 @@
-//! The tokenizer's hot path: a hand-written scanner for the pinned `qwen35` pre-tokenizer pattern and a table-driven byte-level
-//! BPE over token ids.
+//! The tokenizer's hot path: a hand-written scanner for the pinned `qwen35` pre-tokenizer pattern and a table-driven
+//! byte-level BPE over token ids.
 //!
 //! Neither changes what the tokenizer returns. The scanner is the pattern's seven alternatives written out with the
-//! backtracking they imply (see [`Classes::piece_end`]); its Unicode classes (`\p{L}`, `\p{M}`, `\p{N}`, `\s`) are read out
-//! of `regex-syntax`, the crate the regex engine resolves them with, so both agree by construction on every scalar value
-//! (`tests/fast_path.rs` checks all of them in many contexts, plus fuzzed text, against the regex). The BPE keeps the
-//! reference algorithm (repeatedly merge the lowest-ranked adjacent pair, leftmost on ties) but keeps symbols as vocabulary
-//! ids and ranks in an open-addressing table instead of re-building strings and hashing them for every comparison.
-//! A vocabulary for which the id-based merge could differ from the string-based one (a merge whose result is not a vocabulary
-//! token, a byte with no token) disables the fast path: [`Fast::build`] returns `None` and the string BPE stays in charge.
+//! backtracking they imply (see [`Classes::piece_end`]); its Unicode classes (`\p{L}`, `\p{M}`, `\p{N}`, `\s`) are read
+//! out of `regex-syntax`, the crate the regex engine resolves them with, so both agree by construction on every scalar
+//! value (`tests/fast_path.rs` checks all of them in many contexts, plus fuzzed text, against the regex). The BPE keeps
+//! the reference algorithm (repeatedly merge the lowest-ranked adjacent pair, leftmost on ties) but keeps symbols as
+//! vocabulary ids and ranks in an open-addressing table instead of re-building strings and hashing them for every
+//! comparison. A vocabulary for which the id-based merge could differ from the string-based one (a merge whose result
+//! is not a vocabulary token, a byte with no token) disables the fast path: [`Fast::build`] returns `None` and the
+//! string BPE stays in charge.
 
 use std::collections::HashMap;
 

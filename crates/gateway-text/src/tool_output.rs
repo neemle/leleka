@@ -1,12 +1,12 @@
-//! Complete Qwen tool-call parsing for the pinned Strata chat-template format.
-//! A call is publishable only after its function and outer call delimiters close. Three delimiters may be missing where
-//! something else shows that the call is whole: the `</tool_call>` after a `</function>` that ends the generation or is
-//! followed by the next call's opener, and the `</function>` before a `</tool_call>` that follows the last `</parameter>`
-//! (see `docs/api-contract.md`, "Tool-call parsing"). A call for a tool the request did not declare is an error: it is
+//! Complete Qwen tool-call parsing for the pinned Strata chat-template format. A call is publishable only after its
+//! function and outer call delimiters close. Three delimiters may be missing where something else shows that the call
+//! is whole: the `</tool_call>` after a `</function>` that ends the generation or is followed by the next call's
+//! opener, and the `</function>` before a `</tool_call>` that follows the last `</parameter>` (see
+//! `docs/api-contract.md`, "Tool-call parsing"). A call for a tool the request did not declare is an error: it is
 //! neither run nor shown as text.
 //!
-//! `Options::recovery` (the experimental `tool_call_recovery` setting, off by default) also reads the forms a model drifts
-//! into: see [`Options`].
+//! `Options::recovery` (the experimental `tool_call_recovery` setting, off by default) also reads the forms a model
+//! drifts into: see [`Options`].
 
 use serde_json::{Map, Value, json};
 
@@ -21,21 +21,24 @@ pub enum Segment {
 pub struct Options {
     /// The generation ended on its own and not at the token limit: a call whose text ends on `</function>` is whole.
     pub natural_stop: bool,
-    /// EXPERIMENTAL, off by default (`tool_call_recovery`): a declared tool's call written next to the template form is the
-    /// call. These forms: `<parameter=NAME>` where `<function=NAME>` belongs; `<=NAME>`, `<function:NAME>`, `<function =NAME>` or
-    /// `<NAME>` after `<tool_call>`; a JSON object `{"name": ..., "arguments": {...}}` inside `<tool_call>` (also in a Markdown
-    /// fence); a bare `<function=NAME>...</function>` at the start of a line outside code, with no `<tool_call>`; a second call
-    /// in the same `<tool_call>`. Also damaged JSON arguments that need a guess: brackets left open at the end and a bare string
-    /// where an object member belongs (dropped). Only for declared tools; anything else is read as without the option.
+    /// EXPERIMENTAL, off by default (`tool_call_recovery`): a declared tool's call written next to the template form is
+    /// the call. These forms: `<parameter=NAME>` where `<function=NAME>` belongs; `<=NAME>`, `<function:NAME>`,
+    /// `<function =NAME>` or `<NAME>` after `<tool_call>`; a JSON object `{"name": ..., "arguments": {...}}` inside
+    /// `<tool_call>` (also in a Markdown fence); a bare `<function=NAME>...</function>` at the start of a line outside
+    /// code, with no `<tool_call>`; a second call in the same `<tool_call>`. Also damaged JSON arguments that need a
+    /// guess: brackets left open at the end and a bare string where an object member belongs (dropped). Only for
+    /// declared tools; anything else is read as without the option.
     pub recovery: bool,
 }
 
 /// What was accepted although the template form was not followed. The caller logs it; nothing is silent.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Notes {
-    /// Calls whose `</function>` or `</tool_call>` was left out and which the next token or the end of the generation confirmed.
+    /// Calls whose `</function>` or `</tool_call>` was left out and which the next token or the end of the generation
+    /// confirmed.
     pub closers_supplied: usize,
-    /// Array or object arguments that were damaged JSON (or JSON written inside a JSON string) and were read as written.
+    /// Array or object arguments that were damaged JSON (or JSON written inside a JSON string) and were read as
+    /// written.
     pub repaired_arguments: usize,
     /// Calls read in a drifted form (`Options::recovery` only).
     pub recovered_forms: usize,
@@ -46,8 +49,9 @@ pub struct Parsed {
     pub notes: Notes,
 }
 
-/// The reading of Markdown code in the text so far: the open fence, the backticks of the current paragraph and the current line.
-/// A bare `<function=` counts as a call only at the start of a line outside a fence and outside inline code.
+/// The reading of Markdown code in the text so far: the open fence, the backticks of the current paragraph and the
+/// current line. A bare `<function=` counts as a call only at the start of a line outside a fence and outside inline
+/// code.
 #[derive(Clone, Default)]
 struct CodeState {
     fence: Option<char>,
@@ -64,14 +68,15 @@ pub struct Incremental<'a> {
     /// The call being read has no `<tool_call>` around it (`Options::recovery`); it ends at its `</function>`.
     bare: bool,
     after_call: bool,
-    /// Candidate call ends before this offset of the buffer were tried and are not the end of the call; the text before a
-    /// candidate does not change when more arrives, so they are not tried again.
+    /// Candidate call ends before this offset of the buffer were tried and are not the end of the call; the text before
+    /// a candidate does not change when more arrives, so they are not tried again.
     tried: usize,
     /// The Markdown code state of the text that has left the buffer (`Options::recovery` only).
     code: CodeState,
 }
 
-/// A call without `<tool_call>` (`Options::recovery`): where `<function=NAME>` of a declared tool starts a line outside code.
+/// A call without `<tool_call>` (`Options::recovery`): where `<function=NAME>` of a declared tool starts a line outside
+/// code.
 enum Bare {
     None,
     /// A call starts here.
@@ -83,7 +88,8 @@ enum Bare {
 /// How to run a shell command through the shell tool the agent declared.
 struct PatchShell {
     tool: String,
-    /// The argument that carries the command, and whether it is an argv array (`["bash","-lc",script]`) or the script text.
+    /// The argument that carries the command, and whether it is an argv array (`["bash","-lc",script]`) or the script
+    /// text.
     argument: &'static str,
     argv: bool,
 }
@@ -102,9 +108,9 @@ struct Lenient {
     lossy: bool,
 }
 
-/// Counts, for increasing positions, the calls a value quotes: openers `<function=NAME>` that are followed by `<parameter=` or
-/// `</function>` (a bare `<function=` in prose or code is not one), and the `</function>` closers. Both cursors only move
-/// forward, so walking every `</parameter>` candidate of a value costs one pass over it.
+/// Counts, for increasing positions, the calls a value quotes: openers `<function=NAME>` that are followed by
+/// `<parameter=` or `</function>` (a bare `<function=` in prose or code is not one), and the `</function>` closers.
+/// Both cursors only move forward, so walking every `</parameter>` candidate of a value costs one pass over it.
 struct QuoteBalance<'a> {
     text: &'a str,
     opener_at: usize,

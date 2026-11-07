@@ -21,7 +21,10 @@ use std::{
 };
 
 pub const CUBLAS_VERSION: &str = "12.9.1.4";
-pub const CUBLAS_URL: &str = "https://developer.download.nvidia.com/compute/cuda/redist/libcublas/linux-x86_64/libcublas-linux-x86_64-12.9.1.4-archive.tar.xz";
+pub const CUBLAS_URL: &str = concat!(
+    "https://developer.download.nvidia.com/compute/cuda/redist/libcublas/linux-x86_64/",
+    "libcublas-linux-x86_64-12.9.1.4-archive.tar.xz"
+);
 pub const CUBLAS_SHA256: &str = "546addc4a9d82b8f23aa9ba9274b6bc0429a63008a31c759884ac24880796057";
 pub const CUBLAS_BYTES: u64 = 933_611_504;
 pub const EXPERT_PROFILE_SHA256: &str = crate::expert_profile::PINNED_SHA256;

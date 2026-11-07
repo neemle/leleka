@@ -73,7 +73,8 @@ impl Tokenizer {
         Ok(bytes)
     }
 
-    /// Whether `ids` decode to exactly `text`, without building the decoded bytes. An id that cannot be decoded is `false`.
+    /// Whether `ids` decode to exactly `text`, without building the decoded bytes. An id that cannot be decoded is
+    /// `false`.
     pub fn decodes_to(&self, ids: &[u32], text: &[u8]) -> bool {
         let mut at = 0;
         for &id in ids {

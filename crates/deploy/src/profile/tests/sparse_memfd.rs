@@ -103,39 +103,47 @@ fn a_sparse_memfd_holds_a_third_of_the_archive_and_lowers_the_ram_the_profile_as
 
 #[test]
 fn the_extents_pin_is_the_compiled_one_or_an_explicit_operator_value_and_never_silent() {
-    let none = |_: &str| None;
-    let with = |value: &str| {
-        let value = value.to_owned();
-        move |key: &str| (key == "LELEKA_KAR_EXTENTS_SHA256").then(|| value.clone())
-    };
-    let hex64 = "ab".repeat(32);
-    let zeros = "00".repeat(32);
     let compiled = leleka_model_format::kar::PLE_EXTENTS_SHA256;
     if compiled == [0u8; 32] {
-        // not measured yet: the sparse form refuses to start without an explicit value, and says how to get one
-        let error = extents_sha256(&none).unwrap_err();
-        assert!(
-            error.contains("kar_census") && error.contains("--hash-extents"),
-            "{error}"
-        );
-        assert!(extents_sha256(&with("zz")).unwrap_err().contains("64 hex"));
-        assert!(
-            extents_sha256(&with("abcd"))
-                .unwrap_err()
-                .contains("64 hex")
-        );
-        assert!(extents_sha256(&with(&zeros)).unwrap_err().contains("zero"));
-        let (pin, source) = extents_sha256(&with(&hex64)).unwrap();
-        assert_eq!((pin, source), ([0xab; 32], PinSource::Operator));
+        check_an_unmeasured_pin_needs_an_explicit_value();
     } else {
-        // measured: the binary's value wins and an environment value cannot override it
-        assert_eq!(
-            extents_sha256(&none).unwrap(),
-            (compiled, PinSource::Compiled)
-        );
-        assert_eq!(
-            extents_sha256(&with(&hex64)).unwrap(),
-            (compiled, PinSource::Compiled)
-        );
+        check_a_measured_pin_wins_over_the_environment(compiled);
     }
+}
+
+fn pin_environment(value: &str) -> impl Fn(&str) -> Option<String> {
+    let value = value.to_owned();
+    move |key: &str| (key == "LELEKA_KAR_EXTENTS_SHA256").then(|| value.clone())
+}
+
+fn check_an_unmeasured_pin_needs_an_explicit_value() {
+    // not measured yet: the sparse form refuses to start without an explicit value, and says how to get one
+    let with = pin_environment;
+    let error = extents_sha256(&|_: &str| None).unwrap_err();
+    assert!(
+        error.contains("kar_census") && error.contains("--hash-extents"),
+        "{error}"
+    );
+    assert!(extents_sha256(&with("zz")).unwrap_err().contains("64 hex"));
+    assert!(
+        extents_sha256(&with("abcd"))
+            .unwrap_err()
+            .contains("64 hex")
+    );
+    let zeros = "00".repeat(32);
+    assert!(extents_sha256(&with(&zeros)).unwrap_err().contains("zero"));
+    let (pin, source) = extents_sha256(&with(&"ab".repeat(32))).unwrap();
+    assert_eq!((pin, source), ([0xab; 32], PinSource::Operator));
+}
+
+fn check_a_measured_pin_wins_over_the_environment(compiled: [u8; 32]) {
+    // measured: the binary's value wins and an environment value cannot override it
+    assert_eq!(
+        extents_sha256(&|_: &str| None).unwrap(),
+        (compiled, PinSource::Compiled)
+    );
+    assert_eq!(
+        extents_sha256(&pin_environment(&"ab".repeat(32))).unwrap(),
+        (compiled, PinSource::Compiled)
+    );
 }

@@ -207,13 +207,33 @@ async fn session(
     timing: Timing,
     tx: &watch::Sender<State>,
 ) -> Result<(), Status> {
-    let mut client = tokio::time::timeout(timing.deadline, node::connect(address))
-        .await
-        .map_err(|_| Status::unavailable("node connect timeout"))?
-        .map_err(|_| Status::unavailable("node unavailable"))?;
+    let mut client = connect_client(address, timing).await?;
     let first = hello(&mut client, token, timing).await?;
     let previous = tx.borrow().snapshot.clone();
     validate(&first, previous.as_ref())?;
+    let (stream, current) = open_watch_stream(&mut client, token, timing, &first).await?;
+    publish_ready(tx, &current, &client);
+    follow_updates(&mut client, stream, current, token, timing, tx).await
+}
+
+async fn connect_client(
+    address: SocketAddr,
+    timing: Timing,
+) -> Result<NodeClient<Channel>, Status> {
+    tokio::time::timeout(timing.deadline, node::connect(address))
+        .await
+        .map_err(|_| Status::unavailable("node connect timeout"))?
+        .map_err(|_| Status::unavailable("node unavailable"))
+}
+
+/// Opens the watch from the handshake cursor and reads its first snapshot.
+/// Admission stays closed until the subscription itself supplies a full snapshot.
+async fn open_watch_stream(
+    client: &mut NodeClient<Channel>,
+    token: &str,
+    timing: Timing,
+    first: &proto::Snapshot,
+) -> Result<(tonic::Streaming<proto::Snapshot>, proto::Snapshot), Status> {
     let cursor = proto::Cursor {
         agent_epoch: first.agent_epoch.clone(),
         sequence: first.sequence,
@@ -223,30 +243,45 @@ async fn session(
         .await
         .map_err(|_| Status::deadline_exceeded("node subscription timeout"))??
         .into_inner();
-    // Do not open admission until the subscription itself supplies a full snapshot.
-    let mut current = tokio::time::timeout(timing.deadline, stream.message())
+    let current = tokio::time::timeout(timing.deadline, stream.message())
         .await
         .map_err(|_| Status::deadline_exceeded("node snapshot timeout"))??
         .ok_or_else(|| Status::unavailable("node subscription closed"))?;
-    validate(&current, Some(&first))?;
+    validate(&current, Some(first))?;
+    Ok((stream, current))
+}
+
+fn publish_ready(
+    tx: &watch::Sender<State>,
+    snapshot: &proto::Snapshot,
+    client: &NodeClient<Channel>,
+) {
     tx.send_replace(State {
         phase: Phase::Ready,
-        snapshot: Some(current.clone()),
+        snapshot: Some(snapshot.clone()),
         heard: Some(Instant::now()),
         client: Some(client.clone()),
     });
+}
+
+/// Applies watch events and heartbeat handshakes until the node misbehaves or the stream ends.
+async fn follow_updates(
+    client: &mut NodeClient<Channel>,
+    mut stream: tonic::Streaming<proto::Snapshot>,
+    mut current: proto::Snapshot,
+    token: &str,
+    timing: Timing,
+    tx: &watch::Sender<State>,
+) -> Result<(), Status> {
     let mut heartbeat = tokio::time::interval(timing.heartbeat);
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     heartbeat.tick().await;
     loop {
         let (next, from_watch) = tokio::select! {
             event=stream.message()=> (event?.ok_or_else(||Status::unavailable("node subscription closed"))?,true),
-            _=heartbeat.tick()=> (hello(&mut client,token,timing).await?,false),
+            _=heartbeat.tick()=> (hello(client,token,timing).await?,false),
         };
-        // A handshake can overtake a buffered watch event. Ignore old buffered state;
-        // the independent handshake must itself never go backwards in an epoch.
-        if from_watch && next.agent_epoch == current.agent_epoch && next.sequence < current.sequence
-        {
+        if is_overtaken_watch_event(&next, from_watch, &current) {
             continue;
         }
         validate(&next, Some(&current))?;
@@ -254,13 +289,18 @@ async fn session(
             return Err(Status::unavailable("node epoch changed; resubscribe"));
         }
         current = next;
-        tx.send_replace(State {
-            phase: Phase::Ready,
-            snapshot: Some(current.clone()),
-            heard: Some(Instant::now()),
-            client: Some(client.clone()),
-        });
+        publish_ready(tx, &current, client);
     }
+}
+
+/// A handshake can overtake a buffered watch event. Ignore old buffered state;
+/// the independent handshake must itself never go backwards in an epoch.
+fn is_overtaken_watch_event(
+    next: &proto::Snapshot,
+    from_watch: bool,
+    current: &proto::Snapshot,
+) -> bool {
+    from_watch && next.agent_epoch == current.agent_epoch && next.sequence < current.sequence
 }
 async fn observe(address: SocketAddr, token: String, timing: Timing, tx: watch::Sender<State>) {
     let mut retry = timing.retry_min;

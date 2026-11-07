@@ -73,7 +73,7 @@ fn gpu_config() -> VisionConfig {
     }
 }
 
-fn assert_gpu_arguments_and_environment(config: &VisionConfig) {
+fn assert_gpu_arguments(config: &VisionConfig) {
     assert_eq!(
         config.args(),
         [
@@ -88,6 +88,9 @@ fn assert_gpu_arguments_and_environment(config: &VisionConfig) {
             "1024"
         ]
     );
+}
+
+fn assert_gpu_environment(config: &VisionConfig) {
     assert_eq!(
         config.env(),
         vec![
@@ -100,7 +103,8 @@ fn assert_gpu_arguments_and_environment(config: &VisionConfig) {
 #[test]
 fn arguments_and_environment_follow_the_python_server() {
     let mut config = gpu_config();
-    assert_gpu_arguments_and_environment(&config);
+    assert_gpu_arguments(&config);
+    assert_gpu_environment(&config);
     config.gpu = false;
     config.threads = Some(0);
     config.max_tokens = None;

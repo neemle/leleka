@@ -117,7 +117,8 @@ impl Model {
         // --- attention: region 1 computes Q, K and V of every token together ---
         let (q_out, k_out, v_out) = self.qkv_region(layer, xs, pass)?;
         state.profile.qkv_region += pass.lap();
-        let qs = self.store_rotated_qkv(state, l, pass, [&q_out, &k_out, &v_out])?;
+        let qs = self.rotate_queries(pass, &q_out);
+        self.store_rotated_kv(state, l, pass, [&k_out, &v_out])?;
         let attns = self.attention_region(state, l, pass, qs)?;
         state.profile.attention += pass.lap();
         self.add_output_projection(layer, xs, &attns)?;
@@ -157,25 +158,34 @@ impl Model {
         Ok((qkv.next().unwrap(), qkv.next().unwrap(), qkv.next().unwrap()))
     }
 
-    /// Rotate Q and K, write K and V into the half precision cache at the batch positions, return Q per token.
-    fn store_rotated_qkv(
-        &self,
-        state: &State,
-        l: usize,
-        pass: &Pass,
-        [q_out, k_out, v_out]: [&[f32]; 3],
-    ) -> Result<Vec<f32>, ModelError> {
+    /// Q per token, rotated with the rotation of its token.
+    fn rotate_queries(&self, pass: &Pass, q_out: &[f32]) -> Vec<f32> {
         let c = &self.config;
-        let (n, hd, qw, kw) = (pass.n, c.head_dim, c.q_width(), c.kv_width());
+        let (n, hd, qw) = (pass.n, c.head_dim, c.q_width());
         let mut qs = vec![0.0f32; n * qw];
-        let mut kc = state.k[l].write().expect("KV cache lock");
-        let mut vc = state.v[l].write().expect("KV cache lock");
         for t in 0..n {
             let q_t = &mut qs[t * qw..(t + 1) * qw];
             for (r, slot) in q_t.iter_mut().enumerate() {
                 *slot = q_out[r * n + t];
             }
             rotate_heads(q_t, hd, &pass.rotations[t]);
+        }
+        qs
+    }
+
+    /// Rotate K and write K and V into the half precision cache at the batch positions.
+    fn store_rotated_kv(
+        &self,
+        state: &State,
+        l: usize,
+        pass: &Pass,
+        [k_out, v_out]: [&[f32]; 2],
+    ) -> Result<(), ModelError> {
+        let c = &self.config;
+        let (n, hd, kw) = (pass.n, c.head_dim, c.kv_width());
+        let mut kc = state.k[l].write().expect("KV cache lock");
+        let mut vc = state.v[l].write().expect("KV cache lock");
+        for t in 0..n {
             let p = pass.pos0 + t;
             let mut k_t = product_column(k_out, n, t, kw);
             let v_t = product_column(v_out, n, t, kw);
@@ -184,7 +194,7 @@ impl Model {
             self.store_half(&k_t, &mut kc[p * kw..(p + 1) * kw])?;
             self.store_half(&v_t, &mut vc[p * kw..(p + 1) * kw])?;
         }
-        Ok(qs)
+        Ok(())
     }
 
     fn store_half(&self, src: &[f32], dst: &mut [u16]) -> Result<(), ModelError> {

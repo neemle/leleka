@@ -2,7 +2,8 @@
 //! the tokens through the NPU service, the rest on the GPU): the format of `dump_logprobs`, for `compare_logprobs`.
 //! Every position's hidden state comes from the split prefill; the output projection runs on the CPU.
 //!
-//! Run: `cargo run --release -p leleka-gpu-npu-worker --example dump_logprobs_split -- <model.gguf> <openvino root> <service exe> <device> <ids.txt> <out.jsonl> [top_n] [npu share]`
+//! Run: `cargo run --release -p leleka-gpu-npu-worker --example dump_logprobs_split -- <model.gguf> <openvino root>
+//! <service exe> <device> <ids.txt> <out.jsonl> [top_n] [npu share]`
 
 use leleka_cpu_kernels::Dispatch;
 use leleka_cpu_sys::mapping::Mapping;

@@ -62,9 +62,11 @@ pub struct HealthPolicy {
     pub enabled: bool,
     /// Seconds between two checks of `GET /v1/status`.
     pub interval_s: u64,
-    /// The API does not answer for this long: restart the API; its worker has lost the engine for this long: restart the engine.
+    /// The API does not answer for this long: restart the API; its worker has lost the engine for this long: restart
+    /// the engine.
     pub fail_s: u64,
-    /// A request still active after this long (the API's own deadline is shorter): the engine makes no progress, restart it.
+    /// A request still active after this long (the API's own deadline is shorter): the engine makes no progress,
+    /// restart it.
     pub max_request_s: u64,
 }
 
@@ -79,7 +81,8 @@ impl Default for HealthPolicy {
     }
 }
 
-/// What a client sees when the engine stops answering: the API cancels the request with an error instead of leaving it open.
+/// What a client sees when the engine stops answering: the API cancels the request with an error instead of leaving it
+/// open.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RequestLimits {
@@ -128,8 +131,9 @@ pub struct RunConfig {
     pub ports: Ports,
     pub gpu: u32,
     pub profile: Profile,
-    /// The profile as `up` resolved it before the resource preset changed it (flags applied): what `leleka reconfigure --preset`
-    /// recomputes the preset from, so that going back to `dedicated` undoes `workstation`. Absent in files written by older builds.
+    /// The profile as `up` resolved it before the resource preset changed it (flags applied): what `leleka reconfigure
+    /// --preset` recomputes the preset from, so that going back to `dedicated` undoes `workstation`. Absent in files
+    /// written by older builds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_profile: Option<Profile>,
     /// The resource preset `up` applied (the profile and `engine_env` already carry its numbers).
@@ -151,8 +155,9 @@ pub struct RunConfig {
     /// (`docs/deploy.md`, "Fast restarts"). `leleka verify` hashes everything and renews the stamps.
     #[serde(default = "default_true")]
     pub verify_stamps: bool,
-    /// `false` only after `leleka up --no-expert-tier`: the ranked VRAM expert tier is switched off on purpose. It is written
-    /// only when `false`, so configurations of builds without the flag stay byte-identical (`expert_profile.rs`).
+    /// `false` only after `leleka up --no-expert-tier`: the ranked VRAM expert tier is switched off on purpose. It is
+    /// written only when `false`, so configurations of builds without the flag stay byte-identical
+    /// (`expert_profile.rs`).
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub expert_tier: bool,
 }
@@ -326,7 +331,8 @@ pub fn merge_env(existing: &str, updates: &[(&str, String)]) -> String {
 }
 
 /// The header comment of a freshly created `runtime.env`.
-pub const ENV_HEADER: &str = "# Written by `leleka up`; mode 0600; never commit. Two independent secrets and the loader path.";
+pub const ENV_HEADER: &str = "# Written by `leleka up`; mode 0600; never commit. Two independent secrets and the \
+    loader path.";
 
 #[cfg(test)]
 mod tests;

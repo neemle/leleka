@@ -3,7 +3,7 @@
 use super::super::*;
 use super::fixtures::{fixture, load_fixture, loaded, request};
 use crate::runtime_client::{RuntimeClient, RuntimeGeneration};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[tokio::test(flavor = "current_thread")]
 async fn runtime_rpc_unconfirmed_terminal_after_client_loss_keeps_slot_owned() {
@@ -143,15 +143,16 @@ async fn assert_synthesized_terminal(missing: &mut RuntimeGeneration) {
     assert!(missing.message().await.unwrap().is_none());
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn runtime_rpc_disconnect_cancels_and_missing_terminal_closes_admission() {
-    let (mut client, server, stop, task, _, cancelled, _) = fixture().await;
-    let (epoch, handle) = load_fixture(&mut client).await;
-    let command = request(&epoch, &handle, "wait");
+/// Dropping the stream cancels the backend, frees the slot and keeps the identity fenced.
+async fn assert_disconnect_cancels(
+    client: &mut RuntimeClient,
+    cancelled: &AtomicBool,
+    command: proto::GenerateRequest,
+) {
     let mut stream = client.generate(command.clone()).await.unwrap();
     assert!(stream.message().await.unwrap().is_some());
     drop(stream);
-    wait_until_idle(&mut client).await;
+    wait_until_idle(client).await;
     assert!(cancelled.load(Ordering::SeqCst));
     assert!(
         client
@@ -165,8 +166,16 @@ async fn runtime_rpc_disconnect_cancels_and_missing_terminal_closes_admission() 
         client.generate(command).await.err().unwrap().code(),
         tonic::Code::AlreadyExists
     );
+}
+
+/// A stream that ends without a backend terminal gets a synthesized one and closes admission.
+async fn assert_missing_terminal_closes_admission(
+    client: &mut RuntimeClient,
+    epoch: &str,
+    handle: &str,
+) {
     let mut missing = client
-        .generate(request(&epoch, &handle, "missing"))
+        .generate(request(epoch, handle, "missing"))
         .await
         .unwrap();
     missing.message().await.unwrap();
@@ -174,7 +183,15 @@ async fn runtime_rpc_disconnect_cancels_and_missing_terminal_closes_admission() 
     let closed = client.snapshot().await.unwrap();
     assert!(!closed.model_ready);
     assert!(!closed.active_request_id.is_empty());
-    drop(missing);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn runtime_rpc_disconnect_cancels_and_missing_terminal_closes_admission() {
+    let (mut client, server, stop, task, _, cancelled, _) = fixture().await;
+    let (epoch, handle) = load_fixture(&mut client).await;
+    let command = request(&epoch, &handle, "wait");
+    assert_disconnect_cancels(&mut client, &cancelled, command).await;
+    assert_missing_terminal_closes_admission(&mut client, &epoch, &handle).await;
     drop(client);
     drop(server);
     stop.send(()).unwrap();

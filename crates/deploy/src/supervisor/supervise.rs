@@ -83,7 +83,7 @@ impl Running {
     }
 }
 
-impl Supervisor {
+impl ServiceSupervisor {
     pub(super) async fn drive(&mut self, kar_fd: Option<u32>) -> Result<(), Flow> {
         // 1. the archive
         self.archive = self.prepare_archive(kar_fd).await?;
@@ -347,7 +347,8 @@ impl Supervisor {
         Ok(Step::Go)
     }
 
-    /// One look at `GET /metrics` (the control plane's own view of the worker and the active request) for the hang detector.
+    /// One look at `GET /metrics` (the control plane's own view of the worker and the active request) for the hang
+    /// detector.
     pub(super) async fn sample_health(&self) -> watchdog::Sample {
         match http::get(
             self.api_addr,

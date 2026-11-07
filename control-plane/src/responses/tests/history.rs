@@ -107,11 +107,14 @@ fn assert_loose_permissions_are_refused(
 }
 
 #[cfg(unix)]
-fn assert_links_and_oversize_are_refused(root: &std::path::Path, snapshot: &std::path::Path) {
+fn assert_symlinked_root_is_refused(root: &std::path::Path) {
     let link = root.with_extension("symlink");
     std::os::unix::fs::symlink(root, &link).unwrap();
     assert!(ResponseHistory::open(Some(&link)).is_err());
     std::fs::remove_file(link).unwrap();
+}
+
+fn assert_damaged_snapshots_are_refused(root: &std::path::Path, snapshot: &std::path::Path) {
     let file = std::fs::OpenOptions::new()
         .write(true)
         .open(snapshot)
@@ -168,7 +171,8 @@ fn durable_history_roundtrip_delete_eviction_and_faults() {
     drop(history);
     assert_corrupt_snapshots_are_refused(&root, &snapshot, &committed);
     assert_loose_permissions_are_refused(&root, &snapshot, &committed, &before);
-    assert_links_and_oversize_are_refused(&root, &snapshot);
+    assert_symlinked_root_is_refused(&root);
+    assert_damaged_snapshots_are_refused(&root, &snapshot);
     assert_unpublished_stage_is_dropped(&root, &snapshot, &committed, &before);
     std::fs::remove_dir_all(root).unwrap();
 }

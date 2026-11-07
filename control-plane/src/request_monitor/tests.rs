@@ -81,18 +81,26 @@ fn usage_and_failure_events_are_read(r: &mut Record) {
     assert_eq!(r.state, "error");
 }
 
-#[test]
-fn whole_responses_of_the_three_dialects_are_read() {
-    let chat = json!({"choices": [{"message": {"content": "A", "reasoning_content": "r"}}], "usage": {"completion_tokens": 1}});
-    let messages = json!({"type": "message", "content": [{"type": "thinking", "thinking": "t"}, {"type": "text", "text": "B"}], "usage": {"output_tokens": 1}});
+/// A whole reply in each dialect, with the output and reasoning text that `absorb_response` must read from it.
+fn three_dialect_bodies() -> [(serde_json::Value, &'static str, &'static str); 3] {
+    let chat = json!({
+        "choices": [{"message": {"content": "A", "reasoning_content": "r"}}],
+        "usage": {"completion_tokens": 1},
+    });
+    let messages = json!({
+        "type": "message",
+        "content": [{"type": "thinking", "thinking": "t"}, {"type": "text", "text": "B"}],
+        "usage": {"output_tokens": 1},
+    });
     let responses = json!({"object": "response", "output": [
         {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "x"}], "summary": [{"text": "y"}]},
         {"type": "message", "content": [{"type": "output_text", "text": "C"}]}], "usage": {"output_tokens": 3}});
-    for (body, output, reasoning) in [
-        (chat, "A", "r"),
-        (messages, "B", "t"),
-        (responses, "C", "xy"),
-    ] {
+    [(chat, "A", "r"), (messages, "B", "t"), (responses, "C", "xy")]
+}
+
+#[test]
+fn whole_responses_of_the_three_dialects_are_read() {
+    for (body, output, reasoning) in three_dialect_bodies() {
         let shared = record();
         let mut r = shared.lock().unwrap();
         r.absorb_response(&body);

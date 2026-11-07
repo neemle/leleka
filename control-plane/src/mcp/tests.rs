@@ -4,8 +4,9 @@ use super::*;
 
 #[test]
 fn results_read_as_text_with_other_blocks_named() {
-    // An unknown block prints as written (Python's `json.dumps(block)` in the Original keeps the server's key order; the
-    // separators differ, see json_order.rs). That needs serde_json's `preserve_order`, declared in control-plane/Cargo.toml.
+    // An unknown block prints as written (Python's `json.dumps(block)` in the Original keeps the server's key order;
+    // the separators differ, see json_order.rs). That needs serde_json's `preserve_order`, declared in
+    // control-plane/Cargo.toml.
     let result = json!({"content": [
         {"type": "text", "text": "hello"},
         {"type": "resource", "resource": {"uri": "file:///a", "mimeType": "image/png"}},
@@ -17,7 +18,8 @@ fn results_read_as_text_with_other_blocks_named() {
     ]});
     assert_eq!(
         result_text(&result),
-        "hello\n[resource file:///a (image/png), not shown]\ninline\n[resource link: doc http://x]\n[image (image/png, 6 bytes): not shown to the model]\n{\"type\":\"weird\",\"k\":1}"
+        "hello\n[resource file:///a (image/png), not shown]\ninline\n[resource link: doc http://x]\n[image (image/png, \
+        6 bytes): not shown to the model]\n{\"type\":\"weird\",\"k\":1}"
     );
     assert_eq!(
         result_text(&json!({"structuredContent": {"a": 1}})),
@@ -68,7 +70,10 @@ fn server_entries_are_checked_at_start() {
 
 #[test]
 fn settings_block_is_checked() {
-    let s = settings_from(&json!({"timeout_s": 5, "max_result_chars": 100, "max_rounds": 3, "start_timeout_s": 7.5, "x": 1})).unwrap();
+    let s = settings_from(
+        &json!({"timeout_s": 5, "max_result_chars": 100, "max_rounds": 3, "start_timeout_s": 7.5, "x": 1}),
+    )
+    .unwrap();
     assert_eq!(
         s,
         Settings {

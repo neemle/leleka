@@ -11,11 +11,41 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 
-fn compare(gpu: &Gpu, kind: WeightKind, weights: &[u8], rows: usize, m: usize, label: &str) {
-    let blocks = 90;
-    let block_bytes = if kind == WeightKind::Q8_0 { 34 } else { 17 };
-    assert_eq!(weights.len(), rows * blocks * block_bytes, "{label}");
-    let d = Dispatch::best();
+/// The exact value (and the sum of the term magnitudes) of one output: the integer block sums combined with
+/// the block scales in f64.
+fn exact_output(
+    d: &Dispatch,
+    kind: WeightKind,
+    arow: &[u8],
+    wrow: &[u8],
+    sums: &mut [i32],
+) -> (f64, f64) {
+    match kind {
+        WeightKind::Q8_0 => d.q8_0_q8_0_block_sums(wrow, arow, sums).unwrap(),
+        WeightKind::Mxfp4 => d.mxfp4_q8_0_block_sums(wrow, arow, sums).unwrap(),
+    }
+    let (mut exact, mut magnitude) = (0f64, 0f64);
+    for b in 0..sums.len() {
+        let sa = f64::from(f16_to_f32(u16::from_le_bytes([
+            arow[b * 34],
+            arow[b * 34 + 1],
+        ])));
+        let sw = match kind {
+            WeightKind::Q8_0 => f64::from(f16_to_f32(u16::from_le_bytes([
+                wrow[b * 34],
+                wrow[b * 34 + 1],
+            ]))),
+            WeightKind::Mxfp4 => f64::from(e8m0_half(wrow[b * 17])),
+        };
+        let term = f64::from(sums[b]) * sa * sw;
+        exact += term;
+        magnitude += term.abs();
+    }
+    (exact, magnitude)
+}
+
+/// `m` rows of pseudo-random activations of `blocks` blocks, quantized to Q8_0.
+fn random_activations(d: &Dispatch, m: usize, blocks: usize) -> Vec<u8> {
     let mut state = 0x1234_5678_9ABC_DEF1u64;
     let x: Vec<f32> = (0..m * blocks * 32)
         .map(|_| {
@@ -27,6 +57,15 @@ fn compare(gpu: &Gpu, kind: WeightKind, weights: &[u8], rows: usize, m: usize, l
         .collect();
     let mut a = vec![0u8; m * blocks * 34];
     d.quantize_q8_0(&x, &mut a).unwrap();
+    a
+}
+
+fn compare(gpu: &Gpu, kind: WeightKind, weights: &[u8], rows: usize, m: usize, label: &str) {
+    let blocks = 90;
+    let block_bytes = if kind == WeightKind::Q8_0 { 34 } else { 17 };
+    assert_eq!(weights.len(), rows * blocks * block_bytes, "{label}");
+    let d = Dispatch::best();
+    let a = random_activations(&d, m, blocks);
     let wm = gpu.upload_matrix(kind, rows, blocks * 32, weights).unwrap();
     let am = gpu.upload_activations(m, blocks * 32, &a).unwrap();
     let got = gpu.matmul(&wm, &am).unwrap();
@@ -37,27 +76,7 @@ fn compare(gpu: &Gpu, kind: WeightKind, weights: &[u8], rows: usize, m: usize, l
         let arow = &a[i * blocks * 34..(i + 1) * blocks * 34];
         for j in (0..rows).step_by(7).chain([rows - 1]) {
             let wrow = &weights[j * blocks * block_bytes..(j + 1) * blocks * block_bytes];
-            match kind {
-                WeightKind::Q8_0 => d.q8_0_q8_0_block_sums(wrow, arow, &mut sums).unwrap(),
-                WeightKind::Mxfp4 => d.mxfp4_q8_0_block_sums(wrow, arow, &mut sums).unwrap(),
-            }
-            let (mut exact, mut magnitude) = (0f64, 0f64);
-            for b in 0..blocks {
-                let sa = f64::from(f16_to_f32(u16::from_le_bytes([
-                    arow[b * 34],
-                    arow[b * 34 + 1],
-                ])));
-                let sw = match kind {
-                    WeightKind::Q8_0 => f64::from(f16_to_f32(u16::from_le_bytes([
-                        wrow[b * 34],
-                        wrow[b * 34 + 1],
-                    ]))),
-                    WeightKind::Mxfp4 => f64::from(e8m0_half(wrow[b * 17])),
-                };
-                let term = f64::from(sums[b]) * sa * sw;
-                exact += term;
-                magnitude += term.abs();
-            }
+            let (exact, magnitude) = exact_output(&d, kind, arow, wrow, &mut sums);
             let tolerance = magnitude * (blocks as f64 + 8.0) * 2f64.powi(-23);
             let error = (f64::from(got[i * rows + j]) - exact).abs();
             worst = worst.max(error / tolerance.max(1e-30));
@@ -68,10 +87,20 @@ fn compare(gpu: &Gpu, kind: WeightKind, weights: &[u8], rows: usize, m: usize, l
             );
         }
     }
-    eprintln!(
-        "{label}: {m} x {rows} x 2880 ok, worst error {:.2} of the tolerance",
-        worst
-    );
+    eprintln!("{label}: {m} x {rows} x 2880 ok, worst error {worst:.2} of the tolerance");
+}
+
+fn open_model(path: &Path) -> (Gguf, Mapping) {
+    let size = std::fs::metadata(path).unwrap().len();
+    let gguf = Gguf::read(BufReader::new(File::open(path).unwrap()), size).unwrap();
+    (gguf, Mapping::open(path).unwrap())
+}
+
+/// One expert (2880 rows of 2880) of a stacked MXFP4 tensor.
+fn compare_expert(gpu: &Gpu, all: &[u8], index: usize, m: usize, label: &str) {
+    let expert = 2880 * 90 * 17;
+    let weights = &all[index * expert..(index + 1) * expert];
+    compare(gpu, WeightKind::Mxfp4, weights, 2880, m, label);
 }
 
 #[test]
@@ -84,10 +113,7 @@ fn real_attention_and_expert_weights_match_the_cpu_kernels() {
         eprintln!("skipped: no GPU");
         return;
     };
-    let path = Path::new(&path);
-    let size = std::fs::metadata(path).unwrap().len();
-    let gguf = Gguf::read(BufReader::new(File::open(path).unwrap()), size).unwrap();
-    let map = Mapping::open(path).unwrap();
+    let (gguf, map) = open_model(Path::new(&path));
     let bytes = map.as_bytes();
     let tensor = |name: &str| {
         let t = gguf.tensor(name).unwrap_or_else(|| panic!("tensor {name}"));
@@ -101,23 +127,8 @@ fn real_attention_and_expert_weights_match_the_cpu_kernels() {
     // one expert's gate and up projections of layer 5 (MXFP4): 2880 rows of 2880 each
     let (gate, dims) = tensor("blk.5.ffn_gate_exps.weight");
     assert_eq!(dims, vec![2880, 2880, 32]);
-    let expert = 2880 * 90 * 17;
-    compare(
-        &gpu,
-        WeightKind::Mxfp4,
-        &gate[11 * expert..12 * expert],
-        2880,
-        29,
-        "blk.5.ffn_gate_exps[11] (MXFP4)",
-    );
+    compare_expert(&gpu, gate, 11, 29, "blk.5.ffn_gate_exps[11] (MXFP4)");
     // the last layer's down projection, last expert
     let (down, _) = tensor("blk.23.ffn_down_exps.weight");
-    compare(
-        &gpu,
-        WeightKind::Mxfp4,
-        &down[31 * expert..32 * expert],
-        2880,
-        8,
-        "blk.23.ffn_down_exps[31] (MXFP4)",
-    );
+    compare_expert(&gpu, down, 31, 8, "blk.23.ffn_down_exps[31] (MXFP4)");
 }

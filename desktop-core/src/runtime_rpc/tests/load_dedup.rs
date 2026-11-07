@@ -3,7 +3,7 @@
 use super::super::*;
 use super::fixtures::{config, fixture, load_fixture, model, request};
 use crate::runtime_client::{RuntimeClient, RuntimeGeneration};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The id of the one operation the fixture load recorded.
 fn recorded_operation_id(server: &RuntimeServer) -> String {
@@ -82,14 +82,16 @@ async fn load_unqualified_mode(client: &mut RuntimeClient, epoch: &str) {
     }
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn runtime_rpc_load_dedup_preserves_mode_and_generation_order() {
-    let (mut client, server, stop, task, loads, _, _) = fixture().await;
-    let (epoch, handle) = load_fixture(&mut client).await;
-    let command = recorded_operation_id(&server);
+/// The load is recorded once; the same operation with another config is refused.
+async fn assert_load_is_deduplicated(
+    client: &mut RuntimeClient,
+    loads: &AtomicUsize,
+    command: String,
+    epoch: &str,
+) {
     let load = proto::LoadRequest {
-        operation_id: command.clone(),
-        expected_epoch: epoch.clone(),
+        operation_id: command,
+        expected_epoch: epoch.to_owned(),
         model: Some(descriptor_to_proto(&model())),
         config: Some(config_to_proto(&config())),
     };
@@ -101,6 +103,14 @@ async fn runtime_rpc_load_dedup_preserves_mode_and_generation_order() {
         client.load(conflict).await.unwrap_err().code(),
         tonic::Code::AlreadyExists
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn runtime_rpc_load_dedup_preserves_mode_and_generation_order() {
+    let (mut client, server, stop, task, loads, _, _) = fixture().await;
+    let (epoch, handle) = load_fixture(&mut client).await;
+    let command = recorded_operation_id(&server);
+    assert_load_is_deduplicated(&mut client, &loads, command, &epoch).await;
     let mut stream = client
         .generate(request(&epoch, &handle, "normal"))
         .await

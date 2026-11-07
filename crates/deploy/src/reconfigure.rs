@@ -1,14 +1,15 @@
 //! `leleka reconfigure` for the settings the running engine cannot reopen by itself, and `--persist` for all of them.
 //!
-//! The engine reopens its serve stack with a new context, prefill chunk, caches, workers or draft floor without reloading
-//! anything (`POST /v1/reconfigure`, `docs/deploy.md` 4d). What is fixed when the CUDA context is created (the VRAM budget
-//! `--gpu-budget-gib` and the resource preset `--preset`, which sets the budget, the host-RAM floors and the CPU workers)
-//! needs a new engine process. The supervisor (`supervisor.rs`) restarts only that process: the sealed archive memfd it holds
-//! is handed to the new engine as it is to a crash-restarted one, and the gateway and the API keep their processes and ports.
+//! The engine reopens its serve stack with a new context, prefill chunk, caches, workers or draft floor without
+//! reloading anything (`POST /v1/reconfigure`, `docs/deploy.md` 4d). What is fixed when the CUDA context is created
+//! (the VRAM budget `--gpu-budget-gib` and the resource preset `--preset`, which sets the budget, the host-RAM floors
+//! and the CPU workers) needs a new engine process. The supervisor (`supervisor.rs`) restarts only that process: the
+//! sealed archive memfd it holds is handed to the new engine as it is to a crash-restarted one, and the gateway and the
+//! API keep their processes and ports.
 //!
-//! The operator side (`leleka reconfigure`) and the supervisor talk through two small private files in `STATE/run/`: the CLI
-//! writes a [`Request`], the supervisor takes it, answers with an [`Outcome`] (first `running`, then `done`, `refused` or
-//! `failed`) and the CLI waits for it. Everything that decides is a pure function here and is unit-tested:
+//! The operator side (`leleka reconfigure`) and the supervisor talk through two small private files in `STATE/run/`:
+//! the CLI writes a [`Request`], the supervisor takes it, answers with an [`Outcome`] (first `running`, then `done`,
+//! `refused` or `failed`) and the CLI waits for it. Everything that decides is a pure function here and is unit-tested:
 //!
 //! * [`apply_settings`]: the runtime settings (the same members as `POST /v1/reconfigure`) as profile fields
 //! * [`plan`]: the new run configuration for a request, refused by the resource planner when the host cannot hold it

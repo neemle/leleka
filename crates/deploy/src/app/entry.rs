@@ -6,8 +6,8 @@ pub fn env_var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-/// What `leleka version` prints: the first line stays `leleka VERSION` (scripts parse it); the rest is the build identity embedded by
-/// `build.rs` (docs/release/5090-v0.1-checklist.md, section 3).
+/// What `leleka version` prints: the first line stays `leleka VERSION` (scripts parse it); the rest is the build
+/// identity embedded by `build.rs` (docs/release/5090-v0.1-checklist.md, section 3).
 pub fn version_text() -> String {
     format!(
         "leleka {}

@@ -1,10 +1,10 @@
 //! The engine's memory-governor report as this control plane last saw it, and the gate that turns it into a fast
 //! `503 memory_pressure` with `Retry-After` before a request is queued (`docs/memory-safety.md`).
 //!
-//! The engine's governor decides the level (`normal`, `shed`, `reject`) from `MemAvailable`, PSI, the cgroup events and the
-//! swap-out rate; it publishes a JSON report with every sample. The worker copies the report here on its health tick and
-//! after every request. The gate trusts only a fresh report: an old one (the engine stopped answering) never blocks traffic,
-//! because the worker's own readiness already covers an engine that is gone.
+//! The engine's governor decides the level (`normal`, `shed`, `reject`) from `MemAvailable`, PSI, the cgroup events and
+//! the swap-out rate; it publishes a JSON report with every sample. The worker copies the report here on its health
+//! tick and after every request. The gate trusts only a fresh report: an old one (the engine stopped answering) never
+//! blocks traffic, because the worker's own readiness already covers an engine that is gone.
 
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,7 +19,8 @@ use serde_json::{Value, json};
 /// A report older than this does not close the gate.
 pub const FRESH_FOR: Duration = Duration::from_secs(30);
 
-/// The text an engine-side refusal carries (`<code>: retry_after=<seconds>: <why>`), found anywhere in a failure message.
+/// The text an engine-side refusal carries (`<code>: retry_after=<seconds>: <why>`), found anywhere in a failure
+/// message.
 const MARK: &str = "memory_pressure: retry_after=";
 
 /// Why a request was refused up front.
@@ -112,7 +113,8 @@ impl MemoryView {
         })
     }
 
-    /// For `GET /v1/status` `machine`: the engine's telemetry with its age; a document older than [`FRESH_FOR`] is `null`.
+    /// For `GET /v1/status` `machine`: the engine's telemetry with its age; a document older than [`FRESH_FOR`] is
+    /// `null`.
     pub fn telemetry_status(&self) -> Value {
         let Ok(latest) = self.telemetry.read() else {
             return Value::Null;
@@ -203,7 +205,8 @@ mod tests {
     use super::*;
 
     fn report(level: &str, retry: u64) -> String {
-        json!({"version": 1, "gate": {"level": level, "retry_after_secs": retry, "reason": "available 1024 MiB below the hard floor 2048 MiB"}}).to_string()
+        json!({"version": 1, "gate": {"level": level, "retry_after_secs": retry, "reason": "available 1024 MiB below \
+            the hard floor 2048 MiB"}}).to_string()
     }
 
     #[test]
@@ -250,7 +253,8 @@ mod tests {
 
     #[test]
     fn engine_side_refusals_are_recognised_inside_wrapped_messages() {
-        let wrapped = "engine refused the generation: ResourceExhausted: runtime: memory_pressure: retry_after=15: host memory is under pressure (ResourceExhausted)";
+        let wrapped = "engine refused the generation: ResourceExhausted: runtime: memory_pressure: retry_after=15: \
+            host memory is under pressure (ResourceExhausted)";
         assert_eq!(parse_refusal(wrapped), Some(15));
         assert_eq!(failure_code(wrapped), "memory_pressure");
         assert_eq!(

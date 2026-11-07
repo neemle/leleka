@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn provision_budget, fn ready_budget, impl Profile, fn arguments, fn pid, fn inactive ....
+//! Moved out of the parent module by STRA-338: fn provision_budget, fn ready_budget, impl Profile, fn arguments, fn
+//! pid, fn inactive ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -108,7 +109,8 @@ pub(super) fn select_active(states: &[(String, Value)]) -> Result<Option<(String
         if inactive(state) {
             continue;
         }
-        let running = pid(state).map_err(|_| "catalog contains a failed, transitional or unknown service; reconcile before selection")?;
+        let running = pid(state).map_err(|_| "catalog contains a failed, transitional or unknown service; reconcile \
+            before selection")?;
         if active.replace((id.clone(), running)).is_some() {
             return Err("multiple catalog services are active; selection is ambiguous".into());
         }

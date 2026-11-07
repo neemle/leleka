@@ -102,7 +102,8 @@ fn print_types_and_ceiling(inv: &Inventory, bandwidth: f64) {
         println!("  {:<8} {:>10.1} MB", t.name(), *b as f64 / 1e6);
     }
     println!(
-        "\nstreaming every per-token byte at {bandwidth:.1} GB/s gives a decode ceiling of {:.1} tokens/s (a bound, not a prediction)",
+        "\nstreaming every per-token byte at {bandwidth:.1} GB/s gives a decode ceiling of {:.1} tokens/s (a bound, \
+            not a prediction)",
         inv.ceiling_tokens_per_second(bandwidth)
     );
     for note in &inv.notes {

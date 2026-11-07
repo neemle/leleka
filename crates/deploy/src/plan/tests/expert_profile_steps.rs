@@ -26,18 +26,26 @@ fn the_expert_profile_is_planned_before_the_big_downloads() {
 #[test]
 fn the_expert_profile_step_covers_every_state_and_never_stays_silent() {
     // present with the pinned digest: nothing to do
-    assert!(
-        matches!(expert_step(&[], ExpertProfileState::Valid), StepState::Done(why) if why.contains("8f59b4aa...388975baf"))
-    );
+    assert!(matches!(
+        expert_step(&[], ExpertProfileState::Valid),
+        StepState::Done(why) if why.contains("8f59b4aa...388975baf")
+    ));
     // missing: the table embedded in the binary is installed, with or without network
     for extra in [&[][..], &["--no-fetch"]] {
         let embedded = expert_step(extra, ExpertProfileState::Absent);
         assert!(
-            matches!(&embedded, StepState::Todo(why) if why.contains("196632-byte table embedded") && why.contains("no network")),
+            matches!(&embedded, StepState::Todo(why) if why.contains("196632-byte table embedded") && why.contains("no \
+                network")),
             "{embedded:?}"
         );
     }
-    // the offline route installs from the local file
+    check_the_offline_route_installs_from_the_local_file();
+    check_a_wrong_digest_is_blocked();
+    check_a_wrong_digest_is_replaced_on_request();
+    check_the_opt_out_is_skipped();
+}
+
+fn check_the_offline_route_installs_from_the_local_file() {
     let local = expert_step(
         &[
             "--no-fetch",
@@ -50,12 +58,18 @@ fn the_expert_profile_step_covers_every_state_and_never_stays_silent() {
         matches!(&local, StepState::Todo(why) if why.contains("/mnt/usb/expert-profile.bin")),
         "{local:?}"
     );
+}
+
+fn check_a_wrong_digest_is_blocked() {
     // a file with another digest is never used silently: blocked, or replaced (moved aside) on request
     let wrong = expert_step(&[], ExpertProfileState::WrongDigest);
     assert!(
         matches!(&wrong, StepState::Blocked(why) if why.contains("is not used") && why.contains("Move it aside")),
         "{wrong:?}"
     );
+}
+
+fn check_a_wrong_digest_is_replaced_on_request() {
     let replace = expert_step(
         &["--expert-profile-file", "/x/p.bin"],
         ExpertProfileState::WrongDigest,
@@ -64,11 +78,27 @@ fn the_expert_profile_step_covers_every_state_and_never_stays_silent() {
         matches!(&replace, StepState::Todo(why) if why.contains("moved aside")),
         "{replace:?}"
     );
+}
+
+fn check_the_opt_out_is_skipped() {
     // the explicit opt-out is a Skip that says OFF
     let off = expert_step(&["--no-expert-tier"], ExpertProfileState::OptedOut);
     assert!(
         matches!(&off, StepState::Skip(why) if why.contains("OFF")),
         "{off:?}"
+    );
+}
+
+fn check_another_digest_is_blocked_with_both_ways_out(ctx: &Context) {
+    let steps = plan_steps(ctx, &FsState::default());
+    assert!(
+        matches!(
+            state_of(&steps, "expert-profile"),
+            StepState::Blocked(why)
+                if why.contains("--expert-profile-file") && why.contains("--no-expert-tier")
+        ),
+        "{:?}",
+        state_of(&steps, "expert-profile")
     );
 }
 
@@ -89,12 +119,7 @@ fn only_a_profile_with_another_digest_needs_a_download_or_a_file() {
     );
     // a profile that pins another digest has no embedded table and no download source: blocked with both ways out
     ctx.profile.as_mut().unwrap().expert_profile_sha256 = Some("ab".repeat(32));
-    let steps = plan_steps(&ctx, &FsState::default());
-    assert!(
-        matches!(state_of(&steps, "expert-profile"), StepState::Blocked(why) if why.contains("--expert-profile-file") && why.contains("--no-expert-tier")),
-        "{:?}",
-        state_of(&steps, "expert-profile")
-    );
+    check_another_digest_is_blocked_with_both_ways_out(&ctx);
     ctx.opts.expert_profile_file = Some("/x/p.bin".into());
     let steps = plan_steps(&ctx, &FsState::default());
     assert!(matches!(
@@ -115,7 +140,8 @@ fn the_gathered_environment_names_the_table_unless_the_tier_is_opted_out() {
         opts.dirs.assets = dir.clone();
         gather(&opts, &|_| None)
     };
-    // The table is absent: the configuration still names it (the step provisions it before the configuration is written).
+    // The table is absent: the configuration still names it (the step provisions it before the configuration is
+    // written).
     let with_tier = gathered(&[]);
     let config = with_tier.config.as_ref().unwrap();
     assert!(
@@ -128,8 +154,12 @@ fn the_gathered_environment_names_the_table_unless_the_tier_is_opted_out() {
         with_tier.needs.expert_profile,
         Some(ExpertProfileState::Absent)
     );
+    check_the_opt_out_is_recorded(&gathered(&["--no-expert-tier"]));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn check_the_opt_out_is_recorded(without: &Context) {
     // The opt-out leaves the switches out and is recorded, so `status` can say "explicit opt-out".
-    let without = gathered(&["--no-expert-tier"]);
     let config = without.config.as_ref().unwrap();
     assert!(
         !config.expert_tier
@@ -141,7 +171,6 @@ fn the_gathered_environment_names_the_table_unless_the_tier_is_opted_out() {
         without.needs.expert_profile,
         Some(ExpertProfileState::OptedOut)
     );
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

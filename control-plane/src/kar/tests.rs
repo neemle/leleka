@@ -157,11 +157,14 @@ fn nested_archive(archive: &[u8]) -> Vec<u8> {
     nested
 }
 
-fn assert_raw_archive_inspects_and_decodes(path: &std::path::Path) {
+fn assert_raw_archive_summary(path: &std::path::Path) {
     let summary = inspect(path).unwrap();
     assert_eq!(summary.tensor_count, 1);
     assert_eq!(summary.accounted_bpw, 96.0);
     assert_eq!(verify(path).unwrap(), summary);
+}
+
+fn assert_raw_archive_range_decodes(path: &std::path::Path) {
     let mut decoder = VerifiedRangeDecoder::open(path).unwrap();
     assert_eq!(decoder.element_count("weight").unwrap(), 64);
     assert_eq!(
@@ -186,7 +189,8 @@ fn inspects_a_raw_archive_and_rejects_corruption() {
     let mut archive = raw_archive();
     let path = std::env::temp_dir().join(format!("strata-kar-test-{}", std::process::id()));
     fs::write(&path, &archive).unwrap();
-    assert_raw_archive_inspects_and_decodes(&path);
+    assert_raw_archive_summary(&path);
+    assert_raw_archive_range_decodes(&path);
     let mut nested = nested_archive(&archive);
     assert_nested_archive_detects_payload_corruption(&path, &mut nested);
 

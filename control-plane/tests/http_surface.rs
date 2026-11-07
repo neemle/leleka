@@ -143,13 +143,16 @@ async fn send(builder: reqwest::RequestBuilder, context: &str) -> Got {
     }
 }
 
-fn assert_status_and_headers(got: &Got, step: &Value, context: &str) {
+fn assert_response_status(got: &Got, step: &Value, context: &str) {
     assert_eq!(
         u64::from(got.status),
         step["status"].as_u64().unwrap(),
         "{context}: {}",
         got.body
     );
+}
+
+fn assert_response_headers(got: &Got, step: &Value, context: &str) {
     let got_headers = &got.headers;
     let want_headers = step["headers"].as_object().unwrap();
     assert_eq!(
@@ -192,13 +195,16 @@ fn assert_body(got: &Got, step: &Value, path: &str, context: &str) -> bool {
     }
 }
 
-async fn assert_worker_and_settings_state(harness: &Harness, step: &Value, context: &str) {
+async fn assert_worker_loaded(harness: &Harness, step: &Value, context: &str) {
     let loaded = harness.state.engine.worker.read().await.state == WorkerState::Ready;
     assert_eq!(
         loaded,
         step["state"]["loaded"].as_bool().unwrap(),
         "{context}: loaded"
     );
+}
+
+async fn assert_shared_settings(harness: &Harness, step: &Value, context: &str) {
     assert_eq!(
         harness.state.services.settings.shared().to_json(),
         step["state"]["shared"],
@@ -224,9 +230,11 @@ async fn replay_step(
     let url = format!("{}{path}", harness.base);
     let builder = request_builder(client, url, method, (&headers, &request["body"]));
     let got = send(builder, &context).await;
-    assert_status_and_headers(&got, step, &context);
+    assert_response_status(&got, step, &context);
+    assert_response_headers(&got, step, &context);
     let skipped = assert_body(&got, step, path, &context);
-    assert_worker_and_settings_state(harness, step, &context).await;
+    assert_worker_loaded(harness, step, &context).await;
+    assert_shared_settings(harness, step, &context).await;
     (1, u32::from(skipped))
 }
 

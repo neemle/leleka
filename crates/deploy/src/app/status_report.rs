@@ -60,7 +60,8 @@ async fn unit_state(paths: &crate::layout::Paths) -> Option<String> {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
 }
 
-/// The `leleka status` output from the pieces gathered on this host or through the WSL bridge. Exit code 1 when not ready.
+/// The `leleka status` output from the pieces gathered on this host or through the WSL bridge. Exit code 1 when not
+/// ready.
 #[allow(clippy::too_many_arguments)]
 pub fn print_status(
     json: bool,
@@ -163,7 +164,8 @@ pub fn render_supervisor(s: &Value, now: u64) -> String {
     let live = !matches!(s["phase"].as_str(), Some("stopped" | "failed"));
     if live && age > 120 {
         out.push_str(&format!(
-            "  WARNING: the status is {} old although the phase is {}: the supervisor is not running (crashed or killed)\n",
+            "  WARNING: the status is {} old although the phase is {}: the supervisor is not running (crashed or \
+            killed)\n",
             duration_text(age),
             s["phase"].as_str().unwrap_or("?")
         ));

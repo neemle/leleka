@@ -25,8 +25,13 @@ fn verify_quick_reports_the_health_of_the_installation_without_reading_the_model
             && text.contains("health: NOT OK"),
         "{text}"
     );
+    check_the_running_service_is_healthy(&fixture, &config);
+}
+
+fn check_the_running_service_is_healthy(fixture: &Fixture, config: &std::path::Path) {
+    let quick = || quick_verify(fixture);
     // Running: healthy.
-    let mut supervisor = start_supervisor(&fixture, &config, None);
+    let mut supervisor = start_supervisor(fixture, config, None);
     fixture.wait_for("ready", Duration::from_secs(60), |s| s["phase"] == "ready");
     let after = quick();
     let text = String::from_utf8_lossy(&after.stdout).into_owned();
@@ -37,7 +42,7 @@ fn verify_quick_reports_the_health_of_the_installation_without_reading_the_model
             && text.contains("engine restarts 0 in total"),
         "{text}"
     );
-    check_status_shows_the_same_facts(&fixture);
+    check_status_shows_the_same_facts(fixture);
     signal(u64::from(supervisor.id()), "TERM");
     assert!(
         wait_exit(&mut supervisor, Duration::from_secs(60))
@@ -99,24 +104,33 @@ fn verify_runs_the_engine_in_full_rehash_mode_and_reports_a_failure() {
     let mut profile = Profile::builtin("rtx3080-16g").unwrap();
     profile.kar_source = KarSource::File;
     fixture.write_state(profile);
-    let run = |fixture: &Fixture| {
-        Process::new(LELEKA)
-            .arg("verify")
-            .arg("--state-dir")
-            .arg(&fixture.dirs.state)
-            .arg("--prefix")
-            .arg(&fixture.dirs.prefix)
-            .arg("--assets")
-            .arg(&fixture.dirs.assets)
-            .output()
-            .unwrap()
-    };
-    let output = run(&fixture);
+    let output = full_verify(&fixture);
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    check_the_engine_got_the_rehash_switches(&fixture);
+    fs::write(fixture.fake_dir().join("fail-verify"), "").unwrap();
+    let output = full_verify(&fixture);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("verification FAILED"));
+}
+
+fn full_verify(fixture: &Fixture) -> std::process::Output {
+    Process::new(LELEKA)
+        .arg("verify")
+        .arg("--state-dir")
+        .arg(&fixture.dirs.state)
+        .arg("--prefix")
+        .arg(&fixture.dirs.prefix)
+        .arg("--assets")
+        .arg(&fixture.dirs.assets)
+        .output()
+        .unwrap()
+}
+
+fn check_the_engine_got_the_rehash_switches(fixture: &Fixture) {
     let calls = fs::read_to_string(fixture.fake_dir().join("calls.log")).unwrap();
     let line = calls
         .lines()
@@ -134,10 +148,6 @@ fn verify_runs_the_engine_in_full_rehash_mode_and_reports_a_failure() {
         "{line}"
     );
     assert!(fixture.dirs.paths().engine_stamps().is_dir());
-    fs::write(fixture.fake_dir().join("fail-verify"), "").unwrap();
-    let output = run(&fixture);
-    assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("verification FAILED"));
 }
 
 #[test]
@@ -154,7 +164,10 @@ fn a_broken_configuration_is_exit_code_two_with_a_clear_message() {
     assert_eq!(output.status.code(), Some(2));
     let text = String::from_utf8_lossy(&output.stderr);
     assert!(text.contains("run `leleka up` first"), "{text}");
-    // Weak tokens are refused before anything starts.
+    check_weak_tokens_are_refused_before_anything_starts(&fixture);
+}
+
+fn check_weak_tokens_are_refused_before_anything_starts(fixture: &Fixture) {
     fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
     let mut profile = Profile::builtin("rtx3080-16g").unwrap();
     profile.kar_source = KarSource::File;

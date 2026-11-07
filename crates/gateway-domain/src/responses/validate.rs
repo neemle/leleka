@@ -12,11 +12,13 @@ type Invalid = (&'static str, &'static str);
 
 impl CreateRequest {
     pub fn validate(&self) -> Result<(), (&'static str, &'static str)> {
-        self.check_model_and_input()?;
-        self.check_sampling_and_budget()?;
+        self.check_required_fields()?;
+        self.check_sampling()?;
+        self.check_reasoning_budget()?;
         self.check_text_schema()?;
         reasoning_effort(self)?;
-        self.check_tier_and_verbosity()?;
+        self.check_service_tier()?;
+        self.check_verbosity()?;
         self.check_field_sizes()?;
         self.check_tools()
     }
@@ -34,10 +36,21 @@ impl CreateRequest {
         check_function_tools(&catalog)
     }
 
-    fn check_model_and_input(&self) -> Result<(), Invalid> {
+    /// The model name, the input and the output budget, in that order.
+    fn check_required_fields(&self) -> Result<(), Invalid> {
+        self.check_model()?;
+        self.check_input()?;
+        self.check_max_output_tokens()
+    }
+
+    fn check_model(&self) -> Result<(), Invalid> {
         if self.model.trim().is_empty() {
             return Err(("model", "model must be a nonempty string"));
         }
+        Ok(())
+    }
+
+    fn check_input(&self) -> Result<(), Invalid> {
         if !self.input.is_string() && !self.input.is_array() {
             return Err(("input", "input must be a string or an array"));
         }
@@ -46,17 +59,25 @@ impl CreateRequest {
         {
             return Err(("input", "input cannot be empty"));
         }
+        Ok(())
+    }
+
+    fn check_max_output_tokens(&self) -> Result<(), Invalid> {
         if self.max_output_tokens == Some(0) {
             return Err(("max_output_tokens", "max_output_tokens must be positive"));
         }
         Ok(())
     }
 
-    fn check_sampling_and_budget(&self) -> Result<(), Invalid> {
+    fn check_sampling(&self) -> Result<(), Invalid> {
         crate::sampling::validate(&self.sampling())?;
         if let Some(tune) = &self.strata_tune {
             crate::sampling::validate_tune(tune)?;
         }
+        Ok(())
+    }
+
+    fn check_reasoning_budget(&self) -> Result<(), Invalid> {
         if leleka_serving_policy::reasoning::parse_budget(
             self.reasoning_budget_tokens.as_ref(),
             None,
@@ -101,7 +122,7 @@ impl CreateRequest {
         Ok(())
     }
 
-    fn check_tier_and_verbosity(&self) -> Result<(), Invalid> {
+    fn check_service_tier(&self) -> Result<(), Invalid> {
         if self
             .service_tier
             .as_deref()
@@ -109,6 +130,10 @@ impl CreateRequest {
         {
             return Err(("service_tier", "unsupported service tier"));
         }
+        Ok(())
+    }
+
+    fn check_verbosity(&self) -> Result<(), Invalid> {
         if self
             .text
             .as_ref()

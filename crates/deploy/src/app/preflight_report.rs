@@ -2,7 +2,8 @@
 
 use super::*;
 
-/// `leleka seal-probe FILE`: the archive copy of `leleka run` on any file, and the proof that the memfd equals the file.
+/// `leleka seal-probe FILE`: the archive copy of `leleka run` on any file, and the proof that the memfd equals the
+/// file.
 #[cfg(unix)]
 pub(super) fn seal_probe(file: &std::path::Path) -> i32 {
     let started = std::time::Instant::now();

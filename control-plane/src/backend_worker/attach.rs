@@ -13,7 +13,7 @@ pub(super) enum Flow {
 }
 
 /// The worker and everything its loops share.
-pub(super) struct Supervisor {
+pub(super) struct AttachLoop {
     engine: Engine,
     config: BackendWorkerConfig,
     status: Arc<RwLock<WorkerStatus>>,
@@ -45,7 +45,12 @@ async fn refuse_request(command: GenerationCommand, message: &str) {
     send_failure(command.result, message.to_owned()).await;
 }
 
-impl Supervisor {
+/// Whether the request is still wanted: the caller has not gone, and a queued ticket (if any) is claimed.
+fn claim_request(command: &mut GenerationCommand) -> bool {
+    !(command.result.is_closed() || command.queue.take().is_some_and(|ticket| !ticket.claim()))
+}
+
+impl AttachLoop {
     pub(super) fn new(
         engine: Engine,
         config: BackendWorkerConfig,
@@ -83,7 +88,7 @@ impl Supervisor {
             let Some(loaded) = self.attach().await else {
                 return;
             };
-            self.mark_ready().await;
+            self.become_ready().await;
             if let Flow::Stop = self.serve(&loaded).await {
                 return;
             }
@@ -175,9 +180,15 @@ impl Supervisor {
     }
 
     /// The engine has the model: report ready and answer the `Load` requests that waited.
-    async fn mark_ready(&mut self) {
+    async fn become_ready(&mut self) {
         self.attached_before = true;
         crate::request_log::note_engine_attached();
+        self.publish_ready_status().await;
+        self.answer_waiting_loads();
+    }
+
+    /// The status of a worker whose engine holds the model.
+    async fn publish_ready_status(&self) {
         update(
             &self.status,
             WorkerState::Ready,
@@ -187,6 +198,9 @@ impl Supervisor {
         self.status.write().await.output_cap = Some(self.config.max_output_tokens);
         self.status.write().await.text_level_engine = true;
         self.status.write().await.last_activity = Some(Instant::now());
+    }
+
+    fn answer_waiting_loads(&mut self) {
         for reply in self.waiting.drain(..) {
             let _ = reply.send(Ok(()));
         }
@@ -201,7 +215,7 @@ impl Supervisor {
             tokio::select! {
                 biased;
                 _ = self.shutdown.changed() => {
-                    update(&self.status, WorkerState::Stopping, None).await;
+                    self.report_stopping().await;
                     return Flow::Stop;
                 }
                 _ = health.tick() => {
@@ -221,20 +235,34 @@ impl Supervisor {
 
     /// An idle worker asks the engine whether the model is still loaded, so readiness drops when it is not.
     async fn on_health_tick(&self) -> Option<Flow> {
+        if !self.engine_reports_model().await {
+            let reason = "the runtime no longer reports the model as loaded";
+            self.report_engine_lost(reason).await;
+            return Some(Flow::Reattach);
+        }
+        refresh_prefix_view(&self.engine, &self.config).await;
+        None
+    }
+
+    /// Ask the engine whether the configured model is still loaded.
+    async fn engine_reports_model(&self) -> bool {
         let wanted = self.config.model.clone();
         let present = on_engine(&self.engine, move |backend| {
             backend.capabilities().supports(&wanted)
         })
         .await;
-        if present != Ok(true) {
-            crate::request_log::note_engine_lost(
-                "the runtime no longer reports the model as loaded",
-            );
-            update(&self.status, WorkerState::Failed, None).await;
-            return Some(Flow::Reattach);
-        }
-        refresh_prefix_view(&self.engine, &self.config).await;
-        None
+        present == Ok(true)
+    }
+
+    /// The service is shutting down: report it.
+    async fn report_stopping(&self) {
+        update(&self.status, WorkerState::Stopping, None).await;
+    }
+
+    /// The engine is gone: record why and fail the worker.
+    async fn report_engine_lost(&self, reason: &str) {
+        crate::request_log::note_engine_lost(reason);
+        update(&self.status, WorkerState::Failed, None).await;
     }
 
     async fn on_control(&mut self, message: Option<Control>) {
@@ -279,10 +307,18 @@ impl Supervisor {
             self.requests_closed = true;
             return None;
         };
-        if command.result.is_closed() || command.queue.take().is_some_and(|ticket| !ticket.claim())
-        {
+        if !claim_request(&mut command) {
             return None;
         }
+        self.serve_claimed(command, loaded).await
+    }
+
+    /// Serve a request nobody has abandoned and decide how the serving stretch goes on.
+    async fn serve_claimed(
+        &mut self,
+        mut command: GenerationCommand,
+        loaded: &api::LoadedModel,
+    ) -> Option<Flow> {
         self.status.write().await.last_activity = Some(command.request.obs.now());
         let _activity = command.activity.take();
         let served = serve_one(
@@ -300,19 +336,23 @@ impl Supervisor {
     async fn after_request(&self, served: Served, command: &GenerationCommand) -> Option<Flow> {
         match served {
             Served::Done => {
-                self.status.write().await.last_activity = Some(command.request.obs.now());
-                refresh_prefix_view(&self.engine, &self.config).await;
+                self.finish_request(command).await;
                 None
             }
             Served::Shutdown => {
-                update(&self.status, WorkerState::Stopping, None).await;
+                self.report_stopping().await;
                 Some(Flow::Stop)
             }
             Served::Lost(reason) => {
-                crate::request_log::note_engine_lost(&reason);
-                update(&self.status, WorkerState::Failed, None).await;
+                self.report_engine_lost(&reason).await;
                 Some(Flow::Reattach)
             }
         }
+    }
+
+    /// A served request leaves the worker idle: stamp the activity and refresh the prefix view.
+    async fn finish_request(&self, command: &GenerationCommand) {
+        self.status.write().await.last_activity = Some(command.request.obs.now());
+        refresh_prefix_view(&self.engine, &self.config).await;
     }
 }

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Renderer, fn pinned, impl Role, impl Message, impl Effort, fn render ....
+//! Moved out of the parent module by STRA-338: impl Renderer, fn pinned, impl Role, impl Message, impl Effort, fn
+//! render ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -57,8 +58,8 @@ impl Role {
 }
 
 impl<'a> Message<'a> {
-    /// A completed empty assistant turn (see [`without_empty_assistant_turns`]): no text after `str.strip`, no picture, and (the
-    /// typed messages carry none) no tool calls.
+    /// A completed empty assistant turn (see [`without_empty_assistant_turns`]): no text after `str.strip`, no picture,
+    /// and (the typed messages carry none) no tool calls.
     pub(super) fn is_empty_assistant_turn(&self) -> bool {
         if self.role != Role::Assistant {
             return false;
@@ -123,18 +124,19 @@ pub(super) fn reference_render() -> bool {
 
 /// The prompt of a text-only conversation without running the Jinja template over the history.
 ///
-/// For the pinned template a message after the leading system/developer ones renders to text that depends on that message
-/// alone, because `preserve_thinking` is never set (an assistant turn always keeps its `<think>` block):
+/// For the pinned template a message after the leading system/developer ones renders to text that depends on that
+/// message alone, because `preserve_thinking` is never set (an assistant turn always keeps its `<think>` block):
 ///
 /// ```text
 /// user:      <|im_start|>user\n{content|trim}<|im_end|>\n
 /// assistant: <|im_start|>assistant\n<think>\n{reasoning|trim}\n</think>\n\n{content|trim}<|im_end|>\n
 /// ```
 ///
-/// and what comes before them (the tools, the reasoning instruction, the merged system text) depends only on the leading
-/// system messages, the tools and the effort, so the template renders just that part, with the history left out. The
-/// generation prompt is the template's own closing lines. The result is the template's output byte for byte
-/// (`native_render_equals_the_template` renders thousands of random conversations both ways); pictures take the template.
+/// and what comes before them (the tools, the reasoning instruction, the merged system text) depends only on the
+/// leading system messages, the tools and the effort, so the template renders just that part, with the history left
+/// out. The generation prompt is the template's own closing lines. The result is the template's output byte for byte
+/// (`native_render_equals_the_template` renders thousands of random conversations both ways); pictures take the
+/// template.
 pub(super) fn render_native(messages: &[Message<'_>], effort: Effort, tools: &[Json]) -> Result<String, String> {
     let leading = messages.iter().take_while(|message| matches!(message.role, Role::System | Role::Developer)).count();
     let mut prompt = render_head(&messages[..leading], effort, tools)?;

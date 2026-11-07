@@ -64,40 +64,36 @@ fn trace() -> Trace {
         sequence: 0,
     }
 }
-#[test]
-fn runtime_gateway_sse_lifecycle_has_one_terminal_and_ordered_parts() {
-    let mut trace = trace();
-    let mut events = trace.beginning();
-    events.extend(
-        trace
-            .frame(proto::GenerationFrame {
-                payload: Some(proto::generation_frame::Payload::Text(proto::TextDelta {
-                    text: "ok".into(),
-                })),
+fn text_frame(text: &str) -> proto::GenerationFrame {
+    proto::GenerationFrame {
+        payload: Some(proto::generation_frame::Payload::Text(proto::TextDelta {
+            text: text.into(),
+        })),
+        ..Default::default()
+    }
+}
+
+fn length_terminal_frame() -> proto::GenerationFrame {
+    proto::GenerationFrame {
+        payload: Some(proto::generation_frame::Payload::Terminal(
+            proto::Terminal {
+                state: 1,
+                reason: "length".into(),
+                usage: Some(proto::Usage {
+                    input_tokens: 3,
+                    output_tokens: 2,
+                    reused_input_tokens: 0,
+                }),
                 ..Default::default()
-            })
-            .unwrap(),
-    );
-    events.extend(
-        trace
-            .frame(proto::GenerationFrame {
-                payload: Some(proto::generation_frame::Payload::Terminal(
-                    proto::Terminal {
-                        state: 1,
-                        reason: "length".into(),
-                        usage: Some(proto::Usage {
-                            input_tokens: 3,
-                            output_tokens: 2,
-                            reused_input_tokens: 0,
-                        }),
-                        ..Default::default()
-                    },
-                )),
-                ..Default::default()
-            })
-            .unwrap(),
-    );
-    let parsed = events
+            },
+        )),
+        ..Default::default()
+    }
+}
+
+/// The JSON `data:` payload of every server-sent event.
+fn parse_events(events: &[Bytes]) -> Vec<Value> {
+    events
         .iter()
         .map(|b| {
             serde_json::from_str::<Value>(
@@ -109,7 +105,10 @@ fn runtime_gateway_sse_lifecycle_has_one_terminal_and_ordered_parts() {
             )
             .unwrap()
         })
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+fn assert_lifecycle_kinds(parsed: &[Value]) {
     let kinds = parsed
         .iter()
         .map(|v| v["type"].as_str().unwrap())
@@ -128,6 +127,16 @@ fn runtime_gateway_sse_lifecycle_has_one_terminal_and_ordered_parts() {
             "response.incomplete"
         ]
     );
+}
+
+#[test]
+fn runtime_gateway_sse_lifecycle_has_one_terminal_and_ordered_parts() {
+    let mut trace = trace();
+    let mut events = trace.beginning();
+    events.extend(trace.frame(text_frame("ok")).unwrap());
+    events.extend(trace.frame(length_terminal_frame()).unwrap());
+    let parsed = parse_events(&events);
+    assert_lifecycle_kinds(&parsed);
     for (i, event) in parsed.iter().enumerate() {
         assert_eq!(event["sequence_number"], i);
     }

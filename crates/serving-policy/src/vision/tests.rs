@@ -110,10 +110,11 @@ fn sources_follow_the_frontends() {
         image_source(&json!({"type": "image", "source": {"type": "base64", "data": "QQ=="}})),
         "data:image/png;base64,QQ=="
     );
-    assert_url_and_path_sources();
+    assert_image_sources();
+    assert_image_part_detection();
 }
 
-fn assert_url_and_path_sources() {
+fn assert_image_sources() {
     assert_eq!(
         image_source(&json!({"type": "image", "source": {"type": "url", "url": "http://u"}})),
         "http://u"
@@ -123,6 +124,9 @@ fn assert_url_and_path_sources() {
         "/p.png"
     );
     assert_eq!(image_source(&json!({"type": "image"})), "");
+}
+
+fn assert_image_part_detection() {
     assert!(is_image_part(&json!({"type": "input_image"})));
     assert!(!is_image_part(&json!({"type": "text"})));
 }

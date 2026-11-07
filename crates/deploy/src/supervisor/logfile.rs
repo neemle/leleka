@@ -85,8 +85,8 @@ impl Log {
         self.event(leleka_obs::Level::Info, "msg", &[("msg", message.into())]);
     }
 
-    /// One structured event: JSON in `leleka.log`, and on standard error (the journal, or the terminal as key=value text).
-    /// Lifecycle events are rare by nature, so they are not sampled.
+    /// One structured event: JSON in `leleka.log`, and on standard error (the journal, or the terminal as key=value
+    /// text). Lifecycle events are rare by nature, so they are not sampled.
     pub(super) fn event(
         &self,
         level: leleka_obs::Level,

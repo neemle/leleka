@@ -3,8 +3,8 @@
 //!
 //! * `route`, `create`: the create handler and its route layers;
 //! * `intake`: the body, its decode and validation, and the prompt prepared for the engine;
-//! * `render`, `reasoning`, `tool_recovery`: the prompt, the reasoning split and the tool-call reading, as wrappers over
-//!   the domain functions with the process-wide switches and the log lines;
+//! * `render`, `reasoning`, `tool_recovery`: the prompt, the reasoning split and the tool-call reading, as wrappers
+//!   over the domain functions with the process-wide switches and the log lines;
 //! * `stream`: the server-sent-event loops (plain text, buffered, tool calls);
 //! * `history`, `history_adapter`, `resources`: the stored responses, the `ResponseStore` adapter and the retrieve,
 //!   input-items and delete routes;

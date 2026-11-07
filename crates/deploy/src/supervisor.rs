@@ -118,7 +118,7 @@ struct Log {
 const OPERATION_FAILED: i64 = 3;
 const OPERATION_INDETERMINATE: i64 = 4;
 
-struct Supervisor {
+struct ServiceSupervisor {
     config: RunConfig,
     paths: Paths,
     env: BTreeMap<String, String>,
@@ -132,9 +132,9 @@ struct Supervisor {
     /// The sealed archive is known to match its pinned digest (stamp of its source file, or a previous engine of
     /// this supervisor verified this very memfd): the engine is told not to hash it again.
     archive_attested: bool,
-    /// `memfd_extents: ple_only`: the pinned SHA-256 of the archive's extents. The memfd holds only those bytes (or all of them, when it
-    /// came from a holder) and the engine verifies it against this digest instead of the archive's SHA-256; no stamp or attestation
-    /// of the whole archive applies to it.
+    /// `memfd_extents: ple_only`: the pinned SHA-256 of the archive's extents. The memfd holds only those bytes (or all
+    /// of them, when it came from a holder) and the engine verifies it against this digest instead of the archive's
+    /// SHA-256; no stamp or attestation of the whole archive applies to it.
     archive_sparse_pin: Option<[u8; 32]>,
     stamps: VerifyStamps,
     api_addr: SocketAddr,

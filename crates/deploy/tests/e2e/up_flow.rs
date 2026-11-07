@@ -181,19 +181,24 @@ async fn reverify_forces_the_verification(scene: &Scene) {
     let _ = FsState::default();
 }
 
-#[tokio::test]
-async fn trust_archive_skips_the_strict_rederivation_but_still_fetches_and_verifies_the_shards() {
-    let scene = Scene::new("trust");
-    let fixture = &scene.fixture;
-    let opts = scene.options(&["--trust-archive"]);
+/// An archive of the pinned length with its provenance sidecar, as left by an earlier build.
+fn write_archive_with_provenance(fixture: &Fixture) {
     let paths = fixture.dirs.paths();
-    // An archive of the pinned length with its provenance sidecar, as left by an earlier build.
     fs::create_dir_all(&fixture.dirs.assets).unwrap();
     fs::File::create(paths.kar())
         .unwrap()
         .set_len(55_295_529_472)
         .unwrap();
     fs::write(paths.kar_provenance(), "{}").unwrap();
+}
+
+#[tokio::test]
+async fn trust_archive_skips_the_strict_rederivation_but_still_fetches_and_verifies_the_shards() {
+    let scene = Scene::new("trust");
+    let fixture = &scene.fixture;
+    let opts = scene.options(&["--trust-archive"]);
+    let paths = fixture.dirs.paths();
+    write_archive_with_provenance(fixture);
     let ctx = healthy_context(&opts);
     let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
     let kar = steps.iter().find(|s| s.id == "kar").unwrap();

@@ -86,24 +86,33 @@ pub(super) async fn start(
         };
     }
     gateway.set_managed_ready(false);
-    // Binding a temporary listener proves the endpoint was free before spawn.
+    require_free_endpoint(profile).await?;
+    gateway.clear_response_owners();
+    state(tx, "starting", 0, "");
+    let process = spawn_worker_process(profile, gateway)?;
+    let pid = process.id().unwrap_or(0);
+    *child = Some(process);
+    state(tx, "starting", pid, "");
+    await_ready(profile, gateway, tx, child, client, pid).await
+}
+
+/// Binding a temporary listener proves the endpoint was free before spawn.
+async fn require_free_endpoint(profile: &Profile) -> Result<(), &'static str> {
     let listener = tokio::net::TcpListener::bind(profile.endpoint)
         .await
         .map_err(|_| "endpoint_occupied")?;
     drop(listener);
-    gateway.clear_response_owners();
-    state(tx, "starting", 0, "");
-    let process = worker_command(profile, gateway)
+    Ok(())
+}
+
+fn spawn_worker_process(profile: &Profile, gateway: &Gateway) -> Result<Child, &'static str> {
+    worker_command(profile, gateway)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|_| "spawn_failed")?;
-    let pid = process.id().unwrap_or(0);
-    *child = Some(process);
-    state(tx, "starting", pid, "");
-    await_ready(profile, gateway, tx, child, client, pid).await
+        .map_err(|_| "spawn_failed")
 }
 pub(super) async fn stop(
     gateway: &Gateway,
@@ -177,28 +186,10 @@ struct Owner {
 impl Owner {
     /// Runs one start or stop command, recording it before and after.
     async fn command(&mut self, command: WorkerCommand) {
-        if self
-            .records
-            .lock()
-            .unwrap()
-            .update(&command, "running", "")
-            .is_err()
-        {
-            self.gateway.set_managed_ready(false);
+        if self.write_command_status(&command, "running", "").is_err() {
             return;
         }
-        let result = if command.action == 1 {
-            let (profile, gateway) = (&self.profile, &self.gateway);
-            start(profile, gateway, &self.tx, &mut self.child, &self.client).await
-        } else {
-            stop(
-                &self.gateway,
-                &self.tx,
-                &mut self.child,
-                command.drain_timeout_ms,
-            )
-            .await
-        };
+        let result = self.run_worker_command(&command).await;
         if let Err(reason) = result {
             self.gateway.set_managed_ready(false);
             let pid = self.child.as_ref().and_then(Child::id).unwrap_or(0);
@@ -209,15 +200,30 @@ impl Owner {
         } else {
             "failed"
         };
-        let reason = result.err().unwrap_or("");
-        if self
-            .records
-            .lock()
-            .unwrap()
-            .update(&command, status, reason)
-            .is_err()
-        {
+        let _ = self.write_command_status(&command, status, result.err().unwrap_or(""));
+    }
+
+    /// Writes the command's status to the records; a journal failure closes admission.
+    fn write_command_status(
+        &self,
+        command: &WorkerCommand,
+        status: &str,
+        reason: &str,
+    ) -> Result<(), ()> {
+        let updated = self.records.lock().unwrap().update(command, status, reason);
+        if updated.is_err() {
             self.gateway.set_managed_ready(false);
+        }
+        updated
+    }
+
+    async fn run_worker_command(&mut self, command: &WorkerCommand) -> Result<(), &'static str> {
+        if command.action == 1 {
+            let (profile, gateway) = (&self.profile, &self.gateway);
+            start(profile, gateway, &self.tx, &mut self.child, &self.client).await
+        } else {
+            let grace = command.drain_timeout_ms;
+            stop(&self.gateway, &self.tx, &mut self.child, grace).await
         }
     }
 
@@ -239,6 +245,15 @@ impl Owner {
     }
 }
 
+fn health_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_millis(500))
+        .build()
+        .expect("HTTP client")
+}
+
 pub(super) async fn run(
     profile: Profile,
     gateway: Gateway,
@@ -246,12 +261,7 @@ pub(super) async fn run(
     records: Records,
     mut rx: mpsc::Receiver<WorkerCommand>,
 ) {
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_millis(500))
-        .build()
-        .expect("HTTP client");
+    let client = health_client();
     let mut owner = Owner {
         profile,
         gateway,

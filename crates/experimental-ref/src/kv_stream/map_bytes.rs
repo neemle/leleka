@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn map_bytes, fn kv_plan, fn align16, fn qsa_state_bytes, fn host_copy_bytes, fn check_resolve.
+//! Moved out of the parent module by STRA-338: fn map_bytes, fn kv_plan, fn align16, fn qsa_state_bytes, fn
+//! host_copy_bytes, fn check_resolve.
 
 #[allow(unused_imports)]
 use super::*;

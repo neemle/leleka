@@ -123,8 +123,8 @@ impl RuntimeClient {
         }
         Ok(value)
     }
-    /// Change the settings of the loaded model (JSON document, `leleka_runtime::serve_tuning`); the engine reopens its serve stack,
-    /// which takes tens of seconds, so the deadline is generous.
+    /// Change the settings of the loaded model (JSON document, `leleka_runtime::serve_tuning`); the engine reopens its
+    /// serve stack, which takes tens of seconds, so the deadline is generous.
     pub async fn reconfigure(
         &mut self,
         command: proto::ReconfigureRequest,

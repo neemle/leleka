@@ -88,7 +88,8 @@ async fn dropped_generation_receiver_sends_stop_and_preserves_worker() {
     drop(result_rx);
     let events = rig.buffered_events(vec![99], 1).await;
     assert_eq!(events[0], Event::Token(42));
-    assert_one_cancelled_then_ready(&rig.status).await;
+    assert_one_request_cancelled(&rig.status).await;
+    assert_worker_is_ready(&rig.status).await;
     rig.shut_down().await;
     std::fs::remove_file(marker).unwrap();
 }
@@ -108,7 +109,8 @@ async fn dropped_stream_receiver_stops_generation_and_preserves_worker() {
     drop(events_rx);
     let next = rig.buffered_events(vec![99], 1).await;
     assert_eq!(next[0], Event::Token(42));
-    assert_one_cancelled_then_ready(&rig.status).await;
+    assert_one_request_cancelled(&rig.status).await;
+    assert_worker_is_ready(&rig.status).await;
     rig.shut_down().await;
     std::fs::remove_file(marker).unwrap();
 }
