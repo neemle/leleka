@@ -25,11 +25,12 @@ struct Entry {
 #[derive(Default)]
 struct RowHasher(u64);
 type RowMap<V> = HashMap<u64, V, BuildHasherDefault<RowHasher>>;
-/// The rows the device cache holds, with a recency queue so the least recently used rows are found without scanning the map.
-/// `order` holds `(age, row)` items in non-decreasing age (every age change pushes the new item at the back; ages only grow).
-/// An item is live when the map still holds the row at exactly that age; an older item of a row that was touched since, or of an
-/// evicted row, is stale and skipped (stale items at the front are dropped, the rest by `compact_if_loose`). A row has exactly one
-/// live item. Finding the oldest `n` rows therefore reads the front of the queue, not the ~1M entries of a full cache.
+/// The rows the device cache holds, with a recency queue so the least recently used rows are found without scanning
+/// the map. `order` holds `(age, row)` items in non-decreasing age (every age change pushes the new item at the back;
+/// ages only grow). An item is live when the map still holds the row at exactly that age; an older item of a row that
+/// was touched since, or of an evicted row, is stale and skipped (stale items at the front are dropped, the rest by
+/// `compact_if_loose`). A row has exactly one live item. Finding the oldest `n` rows therefore reads the front of the
+/// queue, not the ~1M entries of a full cache.
 #[derive(Default)]
 struct Residents {
     map: RowMap<Entry>,
@@ -54,7 +55,8 @@ struct Lookup {
     miss_rows: Vec<u64>,
     pending: Vec<(u32, u32)>,
 }
-/// One row of a gather the cache lacks: its position in the 16 rows, the slot it gets and the row evicted from that slot.
+/// One row of a gather the cache lacks: its position in the 16 rows, the slot it gets and the row evicted from that
+/// slot.
 struct PlannedMiss {
     at: usize,
     row: u64,
@@ -94,9 +96,10 @@ pub(crate) struct KarPleCache<'ctx> {
     books: DeviceBuffer<'ctx>,
     slots: DeviceBuffer<'ctx>,
     output: DeviceBuffer<'ctx>,
-    /// Staging for the scatter's update records, one buffer per miss count (`scratch[k - 1]` holds `k * 56` bytes): the scatter's
-    /// layout names the exact byte length of its update block, so one buffer of the largest size would be refused, and a buffer
-    /// allocated and freed on every token costs a `cuMemAlloc` and a `cuMemFree` (which also waits for the whole device).
+    /// Staging for the scatter's update records, one buffer per miss count (`scratch[k - 1]` holds `k * 56` bytes):
+    /// the scatter's layout names the exact byte length of its update block, so one buffer of the largest size would
+    /// be refused, and a buffer allocated and freed on every token costs a `cuMemAlloc` and a `cuMemFree` (which also
+    /// waits for the whole device).
     scratch: Vec<DeviceBuffer<'ctx>>,
     binding: BindingIdentity,
     archive: [u8; 32],

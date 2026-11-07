@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Workspace (2), impl Drop_for_Workspace, impl ReplaySeal, impl PoolRow, impl Drop_for_PoolRow.
+//! Moved out of the parent module by STRA-338: impl Workspace (2), impl Drop_for_Workspace, impl ReplaySeal, impl
+//! PoolRow, impl Drop_for_PoolRow.
 
 #[allow(unused_imports)]
 use super::*;

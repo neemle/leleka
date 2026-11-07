@@ -89,9 +89,8 @@ mod tests {
         assert_eq!(driver_error(DriverError::UnsupportedQwenOperation), Error::Unsupported(Stage::Gdn));
         assert_eq!(driver_error(DriverError::ContextPoisoned), Error::CudaExecution);
     }
-    #[test]
-    fn branch_free_finite_check_equals_is_finite() {
-        let specials = [
+    fn finite_specials() -> [f32; 12] {
+        [
             0.0f32,
             -0.0,
             1.0,
@@ -104,20 +103,27 @@ mod tests {
             f32::from_bits(0x7fc0_0001),
             f32::from_bits(0xffc0_0000),
             f32::from_bits(0x7f80_0001),
-        ];
-        for len in [0usize, 1, 3, 8191, 8192, 8193, 20000] {
-            let clean: Vec<f32> = (0..len).map(|i| specials[i % 6]).collect();
-            assert_eq!(all_finite(&clean), clean.iter().all(|v| v.is_finite()));
-            assert!(all_finite(&clean));
-            for (at, bad) in [(0usize, 6usize), (len / 2, 8), (len.saturating_sub(1), 10), (len / 3, 11)] {
-                if len == 0 {
-                    continue;
-                }
-                let mut values = clean.clone();
-                values[at.min(len - 1)] = specials[bad];
-                assert_eq!(all_finite(&values), values.iter().all(|v| v.is_finite()), "len {len} at {at}");
-                assert!(!all_finite(&values));
+        ]
+    }
+    fn assert_finite_scan_agrees(specials: &[f32; 12], len: usize) {
+        let clean: Vec<f32> = (0..len).map(|i| specials[i % 6]).collect();
+        assert_eq!(all_finite(&clean), clean.iter().all(|v| v.is_finite()));
+        assert!(all_finite(&clean));
+        for (at, bad) in [(0usize, 6usize), (len / 2, 8), (len.saturating_sub(1), 10), (len / 3, 11)] {
+            if len == 0 {
+                continue;
             }
+            let mut values = clean.clone();
+            values[at.min(len - 1)] = specials[bad];
+            assert_eq!(all_finite(&values), values.iter().all(|v| v.is_finite()), "len {len} at {at}");
+            assert!(!all_finite(&values));
+        }
+    }
+    #[test]
+    fn branch_free_finite_check_equals_is_finite() {
+        let specials = finite_specials();
+        for len in [0usize, 1, 3, 8191, 8192, 8193, 20000] {
+            assert_finite_scan_agrees(&specials, len);
         }
         assert_eq!(validate_values(&[1.0, f32::NAN], 2), Err(Error::NonFinite));
         assert_eq!(validate_values(&[1.0], 2), Err(Error::InvalidDimension));
@@ -137,40 +143,39 @@ mod tests {
         }
         assert_eq!(key_head(48), Err(Error::InvalidDimension));
     }
-    #[test]
-    fn every_candidate_validates_before_ready_publication() {
-        let prior = vec![-0.0_f32; STATE_ELEMENTS];
-        let prior_bits: Vec<_> = prior.iter().map(|v| v.to_bits()).collect();
-        for target in 0..3 {
-            let mut state = vec![0.0; STATE_ELEMENTS];
-            let mut history = vec![0.0; HISTORY_ELEMENTS];
-            let mut output = vec![0.0; 2560];
-            let values = match target {
-                0 => &mut state,
-                1 => &mut history,
-                _ => &mut output,
-            };
-            *values.last_mut().unwrap() = f32::from_bits(0x7fc0_0000);
-            assert!(matches!(
-                validate_candidates(
-                    identity(),
-                    state.into_boxed_slice(),
-                    history.into_boxed_slice(),
-                    output.into_boxed_slice()
-                ),
-                Err(Error::NonFinite)
-            ));
-            assert_eq!(prior.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), prior_bits);
-        }
+    fn assert_poisoned_candidate_refused(target: usize, prior: &[f32], prior_bits: &[u32]) {
+        let mut state = vec![0.0; STATE_ELEMENTS];
+        let mut history = vec![0.0; HISTORY_ELEMENTS];
+        let mut output = vec![0.0; 2560];
+        let values = match target {
+            0 => &mut state,
+            1 => &mut history,
+            _ => &mut output,
+        };
+        *values.last_mut().unwrap() = f32::from_bits(0x7fc0_0000);
         assert!(matches!(
             validate_candidates(
                 identity(),
-                prior.clone().into_boxed_slice(),
+                state.into_boxed_slice(),
+                history.into_boxed_slice(),
+                output.into_boxed_slice()
+            ),
+            Err(Error::NonFinite)
+        ));
+        assert_eq!(prior.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), prior_bits);
+    }
+    fn assert_short_history_refused(prior: &[f32]) {
+        assert!(matches!(
+            validate_candidates(
+                identity(),
+                prior.to_vec().into_boxed_slice(),
                 vec![0.0; HISTORY_ELEMENTS - 1].into_boxed_slice(),
                 vec![0.0; 2560].into_boxed_slice()
             ),
             Err(Error::InvalidDimension)
         ));
+    }
+    fn assert_clean_candidates_publish(prior: Vec<f32>) {
         let ready = validate_candidates(
             identity(),
             prior.into_boxed_slice(),
@@ -180,6 +185,16 @@ mod tests {
         .unwrap();
         assert_eq!(ready.0, identity());
         assert!(ready.1.iter().chain(ready.2.iter()).chain(ready.3.iter()).all(|v| v.to_bits() == 0x80000000));
+    }
+    #[test]
+    fn every_candidate_validates_before_ready_publication() {
+        let prior = vec![-0.0_f32; STATE_ELEMENTS];
+        let prior_bits: Vec<_> = prior.iter().map(|v| v.to_bits()).collect();
+        for target in 0..3 {
+            assert_poisoned_candidate_refused(target, &prior, &prior_bits);
+        }
+        assert_short_history_refused(&prior);
+        assert_clean_candidates_publish(prior);
     }
     #[test]
     fn finite_input_overflow_must_not_hide_behind_sigmoid_zero() {

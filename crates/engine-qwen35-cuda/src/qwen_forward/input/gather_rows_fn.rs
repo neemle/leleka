@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn gather_rows, fn binding_error, impl InputReady, impl PleOwner, impl PlePrior, impl PlePending ....
+//! Moved out of the parent module by STRA-338: fn gather_rows, fn binding_error, impl InputReady, impl PleOwner, impl
+//! PlePrior, impl PlePending ....
 
 #[allow(unused_imports)]
 use super::*;

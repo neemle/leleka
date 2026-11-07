@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ResidualStreams, impl InputReady, impl StagedInput, impl From_for_Error.
+//! Moved out of the parent module by STRA-338: impl ResidualStreams, impl InputReady, impl StagedInput, impl
+//! From_for_Error.
 
 #[allow(unused_imports)]
 use super::*;

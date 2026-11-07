@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn operands, fn convolution_input, fn convolution_weights, fn difference, fn require, fn reference ....
+//! Moved out of the parent module by STRA-338: fn operands, fn convolution_input, fn convolution_weights, fn
+//! difference, fn require, fn reference ....
 
 #[allow(unused_imports)]
 use super::*;

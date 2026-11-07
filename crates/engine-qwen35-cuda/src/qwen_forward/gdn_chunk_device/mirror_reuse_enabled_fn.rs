@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn mirror_reuse_enabled, impl ChunkEdge, fn micro_rows, impl ChunkReadout, impl Drop_for_ChunkReadout.
+//! Moved out of the parent module by STRA-338: fn mirror_reuse_enabled, impl ChunkEdge, fn micro_rows, impl
+//! ChunkReadout, impl Drop_for_ChunkReadout.
 
 #[allow(unused_imports)]
 use super::*;

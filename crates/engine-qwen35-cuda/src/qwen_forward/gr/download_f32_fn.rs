@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn download_f32, fn driver_error, fn binding_error, fn validate_values, fn validate_layer, fn validate_streams ....
+//! Moved out of the parent module by STRA-338: fn download_f32, fn driver_error, fn binding_error, fn
+//! validate_values, fn validate_layer, fn validate_streams ....
 
 #[allow(unused_imports)]
 use super::*;
