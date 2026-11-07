@@ -156,7 +156,8 @@ impl Parser<'_> {
             }
         }
     }
-    /// After an element: a comma continues (false), the closing byte ends the container (true), anything else is `expected`.
+    /// After an element: a comma continues (false), the closing byte ends the container (true), anything else is
+    /// `expected`.
     fn separator(&mut self, close: u8, expected: &str) -> Result<bool, String> {
         self.ws();
         match self.b.get(self.at) {

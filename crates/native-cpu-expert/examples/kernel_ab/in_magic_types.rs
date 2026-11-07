@@ -194,7 +194,9 @@ pub(super) const ALIGN: usize = 4096;
 /// to Golden Cove
 /// and AMD Zen 1 to 5) then an xor (1 cycle); the shift runs beside the multiply.
 pub(super) const CHAIN_STEP_CYCLES: f64 = 4.0;
-pub(super) const CLOCK_METHOD: &str = "chain of dependent steps x = (x * k) ^ (x >> 17), 4 cycles per step (3 multiply + 1 xor), 1000000 iterations of 4 steps, ghz = 4 * 4e6 / (elapsed ns); before and after every slice";
+pub(super) const CLOCK_METHOD: &str =
+    "chain of dependent steps x = (x * k) ^ (x >> 17), 4 cycles per step (3 multiply + 1 xor), 1000000 iterations of \
+    4 steps, ghz = 4 * 4e6 / (elapsed ns); before and after every slice";
 
 pub(super) struct Llc {
     pub(super) level: u32,
