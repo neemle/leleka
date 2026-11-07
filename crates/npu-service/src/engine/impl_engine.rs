@@ -80,7 +80,8 @@ impl Engine {
         let p = &self.profile;
         let ms = |d: Duration| d.as_secs_f64() * 1e3;
         format!(
-            "{} products: read activations {:.0} ms | slots/compile {:.0} | expand weights (not prefetched) {:.0} | run on the device incl. prefetch {:.0}",
+            "{} products: read activations {:.0} ms | slots/compile {:.0} | expand weights (not \
+             prefetched) {:.0} | run on the device incl. prefetch {:.0}",
             p.calls,
             ms(p.read_in),
             ms(p.compile),

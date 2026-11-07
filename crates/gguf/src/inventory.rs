@@ -294,7 +294,11 @@ fn per_token_bytes(
             match (expert_count, used) {
                 (Some(total), Some(used)) if total > 0 && used <= total => {
                     if t.dims.last() != Some(&total) {
-                        notes.push(format!("{}: last dimension {:?} is not the expert count {total}; counted in full", t.name, t.dims.last()));
+                        notes.push(format!(
+                            "{}: last dimension {:?} is not the expert count {total}; counted in full",
+                            t.name,
+                            t.dims.last()
+                        ));
                         return t.bytes as f64;
                     }
                     t.bytes as f64 * used as f64 / total as f64

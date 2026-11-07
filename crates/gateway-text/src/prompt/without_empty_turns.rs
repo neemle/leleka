@@ -24,8 +24,8 @@ pub fn render_with_images(
     if messages.is_empty() {
         return Err("prompt needs a message".into());
     }
-    // The template never sees a completed empty assistant turn (`without_empty_assistant_turns`); the checks below and the native
-    // renderer work on the same list.
+    // The template never sees a completed empty assistant turn (`without_empty_assistant_turns`); the checks below
+    // and the native renderer work on the same list.
     let kept = without_empty_turns(messages);
     let messages = kept.as_slice();
     let first_non_system = messages

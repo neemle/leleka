@@ -58,7 +58,9 @@ impl Timings {
     pub fn report(&self) -> String {
         let s = |d: Duration| d.as_secs_f64();
         format!(
-            "{} tokens in {:.2} s: npu {:.2} | cpu attention {:.2} | cpu other {:.2} (norm+upload {:.2}, qkv to caches {:.2}, attention upload {:.2}, residual+router {:.2}, residual add {:.2}, expert gather {:.2}, expert activation {:.2}, expert combine {:.2})",
+            "{} tokens in {:.2} s: npu {:.2} | cpu attention {:.2} | cpu other {:.2} (norm+upload {:.2}, \
+             qkv to caches {:.2}, attention upload {:.2}, residual+router {:.2}, residual add {:.2}, \
+             expert gather {:.2}, expert activation {:.2}, expert combine {:.2})",
             self.tokens,
             s(self.total),
             s(self.npu),

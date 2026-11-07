@@ -35,7 +35,9 @@ struct Args {
 }
 
 fn usage() -> &'static str {
-    "usage: leleka-npu-worker --serve --model <gpt-oss.gguf> --openvino-root <dir> [--npu-service <exe>] [--npu-device NPU] [--npu-min-tokens N] [--npu-batch N] [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate] [--cache-slots N]"
+    "usage: leleka-npu-worker --serve --model <gpt-oss.gguf> --openvino-root <dir> [--npu-service \
+     <exe>] [--npu-device NPU] [--npu-min-tokens N] [--npu-batch N] [--threads N] [--ctx N] \
+     [--no-warm] [--seed N] [--speculate] [--cache-slots N]"
 }
 
 /// The options as they are read, before the required ones are checked.

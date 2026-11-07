@@ -18,7 +18,7 @@ impl Core {
     pub fn new(ov: &Arc<OpenVino>) -> Result<Self, Error> {
         let mut raw = std::ptr::null_mut();
         // SAFETY: `raw` is a valid out pointer.
-        ov.check(unsafe { (ov.fns.core_create)(&mut raw) }, "ov_core_create")?;
+        ov.check(unsafe { (ov.fns.core.core_create)(&mut raw) }, "ov_core_create")?;
         Ok(Self {
             ov: ov.clone(),
             raw,
@@ -42,7 +42,7 @@ impl Core {
         };
         // SAFETY: valid core and out pointer.
         self.ov.check(
-            unsafe { (self.ov.fns.get_devices)(self.raw, &mut raw) },
+            unsafe { (self.ov.fns.devices.get_devices)(self.raw, &mut raw) },
             "ov_core_get_available_devices",
         )?;
         let names = (0..raw.size)
@@ -54,7 +54,7 @@ impl Core {
             })
             .collect();
         // SAFETY: the structure was filled by the call above and is freed once.
-        unsafe { (self.ov.fns.free_devices)(&mut raw) };
+        unsafe { (self.ov.fns.devices.free_devices)(&mut raw) };
         Ok(names)
     }
 
@@ -64,12 +64,12 @@ impl Core {
         let mut out = std::ptr::null_mut();
         // SAFETY: valid core, NUL-terminated strings and out pointer.
         self.ov.check(
-            unsafe { (self.ov.fns.get_property)(self.raw, d.as_ptr(), k.as_ptr(), &mut out) },
+            unsafe { (self.ov.fns.devices.get_property)(self.raw, d.as_ptr(), k.as_ptr(), &mut out) },
             "ov_core_get_property",
         )?;
         // SAFETY: on success `out` is a NUL-terminated string allocated by the library, freed once.
         let value = unsafe { CStr::from_ptr(out) }.to_string_lossy().into_owned();
-        unsafe { (self.ov.fns.free_str)(out) };
+        unsafe { (self.ov.fns.devices.free_str)(out) };
         Ok(value)
     }
 
@@ -79,12 +79,12 @@ impl Core {
         let mut model = std::ptr::null_mut();
         // SAFETY: valid core, the XML text with its length, a valid tensor and an out pointer.
         self.ov.check(
-            unsafe { (self.ov.fns.read_model_mem)(self.raw, xml.as_ptr().cast(), xml.len(), wt.raw, &mut model) },
+            unsafe { (self.ov.fns.model.read_model_mem)(self.raw, xml.as_ptr().cast(), xml.len(), wt.raw, &mut model) },
             "ov_core_read_model_from_memory_buffer",
         )?;
         let compiled = self.compile_model(model, device);
         // SAFETY: the model was created above and is not needed once compiled (or if compiling failed).
-        unsafe { (self.ov.fns.model_free)(model) };
+        unsafe { (self.ov.fns.model.model_free)(model) };
         Ok(Compiled {
             ov: self.ov.clone(),
             raw: compiled?,
@@ -101,7 +101,7 @@ impl Core {
         // arguments, not the pairs).
         let status = unsafe {
             match &self.cache_dir {
-                Some(dir) => (self.ov.fns.compile)(
+                Some(dir) => (self.ov.fns.compile.compile)(
                     self.raw,
                     model,
                     d.as_ptr(),
@@ -110,7 +110,7 @@ impl Core {
                     key.as_ptr(),
                     dir.as_ptr(),
                 ),
-                None => (self.ov.fns.compile)(self.raw, model, d.as_ptr(), 0usize, &mut compiled),
+                None => (self.ov.fns.compile.compile)(self.raw, model, d.as_ptr(), 0usize, &mut compiled),
             }
         };
         self.ov.check(status, "ov_core_compile_model")?;
@@ -121,7 +121,7 @@ impl Core {
 impl Drop for Core {
     fn drop(&mut self) {
         // SAFETY: created by ov_core_create, freed once.
-        unsafe { (self.ov.fns.core_free)(self.raw) };
+        unsafe { (self.ov.fns.core.core_free)(self.raw) };
     }
 }
 
@@ -139,7 +139,7 @@ impl Compiled {
         let mut raw = std::ptr::null_mut();
         // SAFETY: valid compiled model and out pointer.
         self.ov.check(
-            unsafe { (self.ov.fns.new_request)(self.raw, &mut raw) },
+            unsafe { (self.ov.fns.request.new_request)(self.raw, &mut raw) },
             "ov_compiled_model_create_infer_request",
         )?;
         Ok(Request {
@@ -152,7 +152,7 @@ impl Compiled {
 impl Drop for Compiled {
     fn drop(&mut self) {
         // SAFETY: created by ov_core_compile_model, freed once.
-        unsafe { (self.ov.fns.compiled_free)(self.raw) };
+        unsafe { (self.ov.fns.compile.compiled_free)(self.raw) };
     }
 }
 
@@ -171,7 +171,7 @@ impl Request {
     pub fn set_input(&mut self, index: usize, tensor: &Tensor) -> Result<(), Error> {
         // SAFETY: valid request and tensor.
         self.ov.check(
-            unsafe { (self.ov.fns.set_input)(self.raw, index, tensor.raw) },
+            unsafe { (self.ov.fns.request.set_input)(self.raw, index, tensor.raw) },
             "ov_infer_request_set_input_tensor_by_index",
         )
     }
@@ -179,7 +179,7 @@ impl Request {
     pub fn infer(&mut self) -> Result<(), Error> {
         // SAFETY: valid request.
         self.ov
-            .check(unsafe { (self.ov.fns.infer)(self.raw) }, "ov_infer_request_infer")
+            .check(unsafe { (self.ov.fns.request.infer)(self.raw) }, "ov_infer_request_infer")
     }
 
     /// Output number `index` of the last run. The tensor is owned by the caller (a handle to the request's
@@ -188,7 +188,7 @@ impl Request {
         let mut raw = std::ptr::null_mut();
         // SAFETY: valid request and out pointer.
         self.ov.check(
-            unsafe { (self.ov.fns.get_output)(self.raw, index, &mut raw) },
+            unsafe { (self.ov.fns.request.get_output)(self.raw, index, &mut raw) },
             "ov_infer_request_get_output_tensor_by_index",
         )?;
         Ok(Tensor {
@@ -202,6 +202,6 @@ impl Request {
 impl Drop for Request {
     fn drop(&mut self) {
         // SAFETY: created by ov_compiled_model_create_infer_request, freed once.
-        unsafe { (self.ov.fns.request_free)(self.raw) };
+        unsafe { (self.ov.fns.request.request_free)(self.raw) };
     }
 }

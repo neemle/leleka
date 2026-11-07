@@ -53,8 +53,8 @@ impl<'a> Incremental<'a> {
         while let Some(relative) = self.buffer[search..].find("</tool_call>") {
             let end = search + relative + "</tool_call>".len();
             let mut found = Notes::default();
-            // A `</function>` left out is not accepted while streaming: the `</tool_call>` found may be text inside a value, and
-            // only the end of the generation can tell (see `finish_after`).
+            // A `</function>` left out is not accepted while streaming: the `</tool_call>` found may be text inside a
+            // value, and only the end of the generation can tell (see `finish_after`).
             if let Ok((calls, used)) = read_wrapped(
                 &self.buffer[..end],
                 self.tools,

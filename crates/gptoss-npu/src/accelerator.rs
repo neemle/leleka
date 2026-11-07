@@ -26,7 +26,8 @@ impl PrefillAccelerator for NpuPrefill {
         let admitted = available >= needed;
         if !admitted {
             eprintln!(
-                "leleka-gptoss-npu: NPU prefill of {tokens} tokens needs about {} MiB and {} MiB are available; using the CPU for this prompt",
+                "leleka-gptoss-npu: NPU prefill of {tokens} tokens needs about {} MiB and {} MiB are available; \
+                 using the CPU for this prompt",
                 needed >> 20,
                 available >> 20
             );

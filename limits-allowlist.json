@@ -1476,26 +1476,6 @@
    "owner": "STRA-338"
   },
   {
-   "path": "crates/gptoss-npu/src/accelerator.rs",
-   "name": "PrefillAccelerator for NpuPrefill::admit",
-   "fn_lines": 18,
-   "complexity": 2,
-   "nesting": 1,
-   "width": 1,
-   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
-   "owner": "STRA-338"
-  },
-  {
-   "path": "crates/gptoss/src/profile.rs",
-   "name": "Profile::report",
-   "fn_lines": 24,
-   "complexity": 1,
-   "nesting": 0,
-   "width": 1,
-   "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
-   "owner": "STRA-338"
-  },
-  {
    "path": "crates/gptoss/src/tests.rs",
    "name": "the_kar_probe_loses_less_with_more_levels_and_keeps_q8_0_layout",
    "fn_lines": 38,
@@ -1530,16 +1510,6 @@
    "nesting": 2,
    "width": 0,
    "reason": "moved verbatim by the size split of STRA-338 (size-rest); not yet decomposed",
-   "owner": "STRA-338"
-  },
-  {
-   "path": "crates/openvino/src/library.rs",
-   "name": "OpenVino::load",
-   "fn_lines": 84,
-   "complexity": 2,
-   "nesting": 1,
-   "width": 0,
-   "reason": "FFI symbol table: about 25 dlsym lookups bound to the C API by name; the table is the point, not logic",
    "owner": "STRA-338"
   },
   {

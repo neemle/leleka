@@ -310,7 +310,8 @@ impl PrefillAccelerator for GpuNpuPrefill {
         let admitted = available >= needed;
         if !admitted {
             eprintln!(
-                "leleka-gpu-npu: prefill of {tokens} tokens needs about {} MiB and {} MiB are available; using the CPU for this prompt",
+                "leleka-gpu-npu: prefill of {tokens} tokens needs about {} MiB and {} MiB are \
+                 available; using the CPU for this prompt",
                 needed >> 20,
                 available >> 20
             );

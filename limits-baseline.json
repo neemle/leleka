@@ -34,35 +34,13 @@
     "fn_lines": 4
    },
    "leleka-experimental-ref": {
-    "width": 4
+    "width": 3
    },
    "leleka-gateway-domain": {
     "width": 16
    },
    "leleka-gateway-text": {
-    "width": 61
-   },
-   "leleka-gguf": {
-    "width": 1
-   },
-   "leleka-gptoss": {
-    "width": 1
-   },
-   "leleka-gptoss-igpu": {
-    "width": 2
-   },
-   "leleka-gptoss-npu": {
-    "width": 2
-   },
-   "leleka-gpu-npu-worker": {
-    "width": 2
-   },
-   "leleka-igpu": {
-    "fn_lines": 1,
-    "width": 5
-   },
-   "leleka-igpu-worker": {
-    "width": 1
+    "width": 59
    },
    "leleka-libc-shim": {
     "width": 35,
@@ -79,13 +57,10 @@
     "width": 9
    },
    "leleka-npu-service": {
-    "width": 3
-   },
-   "leleka-npu-worker": {
     "width": 2
    },
-   "leleka-openvino": {
-    "fn_lines": 1
+   "leleka-npu-worker": {
+    "width": 1
    },
    "leleka-runtime": {
     "width": 2
@@ -94,7 +69,7 @@
     "width": 3
    },
    "leleka-serving-policy": {
-    "width": 5
+    "width": 4
    },
    "leleka-tokenizer": {
     "width": 14

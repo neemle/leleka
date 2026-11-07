@@ -7,6 +7,7 @@
 use crate::WeightKind;
 
 mod gemm;
+mod gemm_template;
 #[allow(unused_imports)]
 pub use gemm::*;
 
