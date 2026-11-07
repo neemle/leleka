@@ -1,10 +1,11 @@
-//! Moved out of the parent module by STRA-338: fn gpu_probe, fn stack_config, fn meta_facts, fn open_error, fn publish_prefix_summary, fn admission_error ....
+//! Moved out of the parent module by STRA-338: fn gpu_probe, fn stack_config, fn meta_facts, fn open_error, fn
+//! publish_prefix_summary, fn admission_error ....
 
 #[allow(unused_imports)]
 use super::*;
 
-/// The telemetry sampler's view of the GPU: NVML when `libnvidia-ml` loads, otherwise polling `nvidia-smi` (WSL2, containers
-/// without the management library), otherwise nothing (the document then has no `gpu` block).
+/// The telemetry sampler's view of the GPU: NVML when `libnvidia-ml` loads, otherwise polling `nvidia-smi` (WSL2,
+/// containers without the management library), otherwise nothing (the document then has no `gpu` block).
 pub(super) fn gpu_probe(ordinal: u32) -> Option<GpuProbe> {
     match leleka_cuda_driver::nvml::Nvml::open(ordinal) {
         Some(nvml) => Some(Box::new(move || {
@@ -99,7 +100,8 @@ fn expert_tier_label(slots: i32) -> String {
     }
 }
 
-/// The effective tuning of a stack configuration as plain values for the start-up report (`serve_meta`); reads nothing else.
+/// The effective tuning of a stack configuration as plain values for the start-up report (`serve_meta`); reads nothing
+/// else.
 pub(super) fn meta_facts(
     config: &StackConfig,
     options: &OriginalServeOptions,

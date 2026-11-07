@@ -10,15 +10,17 @@
 //! * `LELEKA_LAPTOP_EXPERTS` = `mapped` (default: read-only shared mapping of shard 0, the Original's
 //!   `--mmap-experts` with the GGUF in place) or `resident` (the 50 GB RAM copy of the server profile);
 //! * `LELEKA_LAPTOP_PROMPT_IDS`                       file, one comma-separated token-ID line per prompt;
-//! * optional `LELEKA_LAPTOP_MAX_NEW` (128), `_REPEAT` (2), `_SPEC_MIN_P` (0.5, setup.py's), `_CPU_WORKERS` (7: the Original's default on an
-//!   8-core CPU, one core for the host loop), `_MAX_CONTEXT` (8192), `LELEKA_ORIGINAL_SERVE_CAPACITY` (2048),
-//!   `LELEKA_ORIGINAL_SERVE_BUDGET_GIB` (15), `LELEKA_ORIGINAL_SERVE_KV_RESIDENT` (default window),
-//!   `LELEKA_ORIGINAL_SERVE_RT_DIR`, and the VRAM expert tier's `LELEKA_ORIGINAL_SERVE_EXPERT_*` switches.
+//! * optional `LELEKA_LAPTOP_MAX_NEW` (128), `_REPEAT` (2), `_SPEC_MIN_P` (0.5, setup.py's), `_CPU_WORKERS` (7: the
+//!   Original's default on an 8-core CPU, one core for the host loop), `_MAX_CONTEXT` (8192),
+//!   `LELEKA_ORIGINAL_SERVE_CAPACITY` (2048), `LELEKA_ORIGINAL_SERVE_BUDGET_GIB` (15),
+//!   `LELEKA_ORIGINAL_SERVE_KV_RESIDENT` (default window), `LELEKA_ORIGINAL_SERVE_RT_DIR`, and the VRAM expert tier's
+//!   `LELEKA_ORIGINAL_SERVE_EXPERT_*` switches.
 //!
-//! * laptop-opt additions: `LELEKA_LAPTOP_PREFIX_MIB` (`auto` | MiB: the cross-session prefix cache replaces the conversation
-//!   cache), `LELEKA_LAPTOP_SEQUENCE` (comma-separated prompt indices served in this order, `repeat` times, instead of file
-//!   order) and `LELEKA_LAPTOP_SOAK_S` (keep serving the sequence until this many seconds have passed, then stop at a request
-//!   boundary), `LELEKA_LAPTOP_SKIP_FAILED=1` (log a failed request and stop instead of panicking, for soaks).
+//! * laptop-opt additions: `LELEKA_LAPTOP_PREFIX_MIB` (`auto` | MiB: the cross-session prefix cache replaces the
+//!   conversation cache), `LELEKA_LAPTOP_SEQUENCE` (comma-separated prompt indices served in this order, `repeat`
+//!   times, instead of file order) and `LELEKA_LAPTOP_SOAK_S` (keep serving the sequence until this many seconds have
+//!   passed, then stop at a request boundary), `LELEKA_LAPTOP_SKIP_FAILED=1` (log a failed request and stop instead of
+//!   panicking, for soaks).
 //!
 //! Prints one `LAPTOP request` line per request (prompt tokens, TTFT, prompt and decode phase wall time, prefill
 //! and decode tok/s) and the output IDs of the first pass. Greedy, no penalties, EOS stops.

@@ -2,19 +2,22 @@
 
 use super::*;
 
-#[test]
-#[cfg(not(target_os = "windows"))] // asserts the Linux errno 28 (ENOSPC) mapping to StorageFull
-fn load_diagnostics_redact_causes_and_preserve_typed_failures() {
-    struct BrokenSink;
-    impl std::io::Write for BrokenSink {
-        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-            Err(std::io::ErrorKind::BrokenPipe.into())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
+#[cfg(not(target_os = "windows"))]
+struct BrokenSink;
+
+#[cfg(not(target_os = "windows"))]
+impl std::io::Write for BrokenSink {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
     }
-    for (cause, expected, typed) in [
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn diagnostic_cases() -> [(KarError, &'static str, InputBindingError); 4] {
+    [
         (
             KarError::Io(std::io::Error::other("SECRET_PATH_CAPTURE")),
             "leleka-kar phase=Verify class=Io kind=Other errno=None\n",
@@ -35,13 +38,20 @@ fn load_diagnostics_redact_causes_and_preserve_typed_failures() {
             "leleka-kar phase=Verify class=Profile\n",
             InputBindingError::Metadata,
         ),
-    ] {
-        let mut bytes = Vec::new();
-        kar_diagnostic(&mut bytes, LoadPhase::Verify, &cause);
-        assert_eq!(String::from_utf8(bytes).unwrap(), expected);
-        kar_diagnostic(&mut BrokenSink, LoadPhase::Verify, &cause);
-        assert_eq!(error(cause), typed);
-    }
+    ]
+}
+
+#[cfg(not(target_os = "windows"))]
+fn assert_kar_diagnostic_redacts(cause: KarError, expected: &str, typed: InputBindingError) {
+    let mut bytes = Vec::new();
+    kar_diagnostic(&mut bytes, LoadPhase::Verify, &cause);
+    assert_eq!(String::from_utf8(bytes).unwrap(), expected);
+    kar_diagnostic(&mut BrokenSink, LoadPhase::Verify, &cause);
+    assert_eq!(error(cause), typed);
+}
+
+#[cfg(not(target_os = "windows"))]
+fn assert_input_diagnostic_survives_broken_sink() {
     let mut bytes = Vec::new();
     assert_eq!(
         input_diagnostic(&mut bytes, LoadPhase::ReaderDetached, InputBindingError::Metadata),
@@ -52,6 +62,15 @@ fn load_diagnostics_redact_causes_and_preserve_typed_failures() {
         input_diagnostic(&mut BrokenSink, LoadPhase::ReaderDetached, InputBindingError::Metadata),
         InputBindingError::Metadata
     );
+}
+
+#[test]
+#[cfg(not(target_os = "windows"))] // asserts the Linux errno 28 (ENOSPC) mapping to StorageFull
+fn load_diagnostics_redact_causes_and_preserve_typed_failures() {
+    for (cause, expected, typed) in diagnostic_cases() {
+        assert_kar_diagnostic_redacts(cause, expected, typed);
+    }
+    assert_input_diagnostic_survives_broken_sink();
 }
 
 #[test]

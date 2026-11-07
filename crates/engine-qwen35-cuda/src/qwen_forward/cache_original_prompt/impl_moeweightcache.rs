@@ -7,8 +7,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
     /// Explicit selected factory: real arena-backed MMQ, with no second
     /// X/weight/GU/H/Q8/Down payload bank or old host-window prefill owner.
     /// The caller loads/adopts the authentic model bank before this boundary.
-    /// `mtp_pack_experts`: also upload the pinned MTP pack's expert bank (675 MiB). Only the pack-driven draft (no RT directory) reads it;
-    /// see `new_with_mtp_experts`.
+    /// `mtp_pack_experts`: also upload the pinned MTP pack's expert bank (675 MiB). Only the pack-driven draft (no RT
+    /// directory) reads it; see `new_with_mtp_experts`.
     pub(crate) fn new_original_prompt_arena(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,

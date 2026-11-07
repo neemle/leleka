@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn routed_source_descriptor, fn routed_source_role, impl MoeRoutedSourceScope, impl ModelBinding.
+//! Moved out of the parent module by STRA-338: fn routed_source_descriptor, fn routed_source_role, impl
+//! MoeRoutedSourceScope, impl ModelBinding.
 
 #[allow(unused_imports)]
 use super::*;

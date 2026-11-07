@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn inode, fn diagnostic, fn report_io, fn phase_error, fn provenance_error, fn open_regular ....
+//! Moved out of the parent module by STRA-338: fn inode, fn diagnostic, fn report_io, fn phase_error, fn
+//! provenance_error, fn open_regular ....
 
 #[allow(unused_imports)]
 use super::*;

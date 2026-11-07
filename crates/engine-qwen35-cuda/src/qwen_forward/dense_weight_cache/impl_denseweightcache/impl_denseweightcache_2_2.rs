@@ -130,7 +130,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
             None => context.gdn_state_finite_guard().map_err(driver_error),
         }
     }
-    /// A 3.1 MB GDN state buffer: an idle pooled one when `LELEKA_PREFILL_GDN_POOL` is on, else a fresh allocation. Contents are never assumed.
+    /// A 3.1 MB GDN state buffer: an idle pooled one when `LELEKA_PREFILL_GDN_POOL` is on, else a fresh allocation.
+    /// Contents are never assumed.
     pub(in crate::qwen_forward) fn take_gdn_scratch(
         &self,
         context: &'ctx Context<'ctx>,

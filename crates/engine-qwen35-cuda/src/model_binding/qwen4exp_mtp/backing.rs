@@ -303,31 +303,32 @@ mod tests {
         drop(own);
         assert_eq!(fs::read(replaced).unwrap(), b"keep");
     }
-    #[test]
-    fn real_plane_reader_selects_expert_gate_up_down_and_last_rows() {
-        // An unverified synthetic plane file tests layout only; it never
-        // becomes MtpWeights or a serving capability.
-        let f = Fixture::new();
-        let file = OpenOptions::new().read(true).write(true).create_new(true).open(f.0.join("planes")).unwrap();
-        file.set_len(2 * EXPERT_BLOB).unwrap();
+    /// matrix, row, code offset, scale offset, blocks, fill value
+    type PlaneCase = (MtpExpertMatrix, usize, u64, u64, usize, u8);
+
+    const PLANE_CASES: [PlaneCase; 5] = [
+        (MtpExpertMatrix::Gate, 0, 0u64, 1_228_800u64, 40, 11u8),
+        (MtpExpertMatrix::Up, 0, 640, 1_228_880, 40, 22),
+        (MtpExpertMatrix::Gate, 639, 817_920, 1_331_040, 40, 33),
+        (MtpExpertMatrix::Up, 639, 818_560, 1_331_120, 40, 44),
+        (MtpExpertMatrix::Down, 2559, 1_228_640, 1_382_380, 10, 55),
+    ];
+
+    fn write_planes(file: &File) {
         use std::os::unix::fs::FileExt;
-        let cases = [
-            (MtpExpertMatrix::Gate, 0, 0u64, 1_228_800u64, 40, 11u8),
-            (MtpExpertMatrix::Up, 0, 640, 1_228_880, 40, 22),
-            (MtpExpertMatrix::Gate, 639, 817_920, 1_331_040, 40, 33),
-            (MtpExpertMatrix::Up, 639, 818_560, 1_331_120, 40, 44),
-            (MtpExpertMatrix::Down, 2559, 1_228_640, 1_382_380, 10, 55),
-        ];
         for expert in 0..2u32 {
             let base = u64::from(expert) * EXPERT_BLOB;
-            for &(_, _, code, scale, blocks, value) in &cases {
+            for &(_, _, code, scale, blocks, value) in &PLANE_CASES {
                 file.write_all_at(&vec![value + expert as u8; blocks * 16], base + code).unwrap();
                 file.write_all_at(&[0, 0x3c].repeat(blocks), base + scale).unwrap();
             }
         }
+    }
+
+    fn assert_plane_rows_selected(file: &File) {
         for expert in 0..2 {
-            for &(matrix, row, _, _, blocks, value) in &cases {
-                let result = read_expert_rows(&file, expert, matrix, row, 1).unwrap();
+            for &(matrix, row, _, _, blocks, value) in &PLANE_CASES {
+                let result = read_expert_rows(file, expert, matrix, row, 1).unwrap();
                 let mut one = vec![0, 0x3c];
                 one.extend(vec![value + expert as u8; 16]);
                 assert_eq!(result.bytes(), one.repeat(blocks));
@@ -335,6 +336,17 @@ mod tests {
                 assert_eq!(result.rows(), 1);
             }
         }
+    }
+
+    #[test]
+    fn real_plane_reader_selects_expert_gate_up_down_and_last_rows() {
+        // An unverified synthetic plane file tests layout only; it never
+        // becomes MtpWeights or a serving capability.
+        let f = Fixture::new();
+        let file = OpenOptions::new().read(true).write(true).create_new(true).open(f.0.join("planes")).unwrap();
+        file.set_len(2 * EXPERT_BLOB).unwrap();
+        write_planes(&file);
+        assert_plane_rows_selected(&file);
         assert!(read_expert_rows(&file, 512, MtpExpertMatrix::Gate, 0, 1).is_err());
         assert!(read_expert_rows(&file, 0, MtpExpertMatrix::Gate, 640, 1).is_err());
         assert!(read_expert_rows(&file, 0, MtpExpertMatrix::Down, 2560, 1).is_err());

@@ -4,108 +4,229 @@
 use super::*;
 use std::ffi::CStr;
 
-type Fail<T> = std::result::Result<T, String>;
-
-/// The quantized activations and the gate/up result `ff` shared by the phases of `cpu_blob`.
-struct Case<'a> {
+/// The CPU side of one expert blob check: quantized activations, the running outputs and the failure count.
+struct CpuRun<'a> {
     f: &'a NativeFormat,
     blob: &'a [u8],
+    seed: u32,
+    gn: CString,
+    dn: CString,
     act: [NativeActivation; NT],
     hq: [NativeActivation<1024>; NT],
     ff: Vec<f32>,
+    got: Vec<f32>,
+    failures: usize,
 }
-
-impl<'a> Case<'a> {
-    fn new(f: &'a NativeFormat, blob: &'a [u8], x: &[f32]) -> Fail<Self> {
-        let mut act: [NativeActivation; NT] = std::array::from_fn(|_| NativeActivation::default());
+impl<'a> CpuRun<'a> {
+    /// Quantizes the three activation rows for the gate/up format and runs the gate/up rows once.
+    fn start(f: &'a NativeFormat, blob: &'a [u8], x: &[f32], seed: u32) -> std::result::Result<Self, String> {
+        let act: [NativeActivation; NT] = std::array::from_fn(|_| NativeActivation::default());
         let hq: [NativeActivation<1024>; NT] = std::array::from_fn(|_| NativeActivation::default());
         let ff = numerical(zeros::<f32>(NT * FF))?;
-        quantize_acts(&mut act, f.gu, x, H)?;
-        let mut case = Case { f, blob, act, hq, ff };
-        case.gate_up()?;
-        Ok(case)
+        let mut run =
+            Self { f, blob, seed, gn: name(f.gu), dn: name(f.down), act, hq, ff, got: Vec::new(), failures: 0 };
+        for k in 0..NT {
+            numerical(run.act[k].quantize(f.gu, &x[k * H..(k + 1) * H]))?;
+        }
+        numerical(cpu::native_gu_rows(f, blob, &refs(&run.act), &mut outputs(&mut run.ff, FF), 0, FF))?;
+        Ok(run)
     }
-    fn gate_up(&mut self) -> Fail<()> {
-        numerical(cpu::native_gu_rows(self.f, self.blob, &refs(&self.act), &mut outputs(&mut self.ff, FF), 0, FF))
+    /// Wall time of 50 passes of the ggml dot over all gate and up rows against token 0.
+    fn time_ggml_gate_up(&self) -> std::result::Result<f64, String> {
+        let (f, blob) = (self.f, self.blob);
+        let start = Instant::now();
+        for _ in 0..50 {
+            for r in 0..FF {
+                let gate = &blob[r * f.gu_row..(r + 1) * f.gu_row];
+                std::hint::black_box(numerical(dot(f.gu, gate, &self.act[0], H))?);
+                let up = &blob[f.up_offset + r * f.gu_row..f.up_offset + (r + 1) * f.gu_row];
+                std::hint::black_box(numerical(dot(f.gu, up, &self.act[0], H))?);
+            }
+        }
+        Ok(elapsed(start, 50))
     }
-    /// Quantizes `ff` (as left by the throughput loops) into `hq`, runs down, then re-runs GU for width invariance.
-    fn down(&mut self) -> Fail<Vec<f32>> {
+    /// Wall time per pass of the gate/up kernel for one token and for all three, on one thread.
+    fn time_iq_gate_up(&mut self, is512: bool) -> std::result::Result<(f64, f64), String> {
+        let (f, blob) = (self.f, self.blob);
+        let a1 = [&self.act[0]];
+        let mut f1 = [&mut self.ff[..FF]];
+        let start = Instant::now();
+        for _ in 0..50 {
+            numerical(cpu::iq_gu_rows(f, blob, &a1, &mut f1, 0, FF, is512))?;
+        }
+        let us1 = elapsed(start, 50);
+        let aa = [&self.act[0], &self.act[1], &self.act[2]];
+        let mut views = outputs(&mut self.ff, FF);
+        let start = Instant::now();
+        for _ in 0..50 {
+            numerical(cpu::iq_gu_rows(f, blob, &aa, &mut views, 0, FF, is512))?;
+        }
+        Ok((us1, elapsed(start, 50)))
+    }
+    /// One instruction-set variant of the IQ gate kernel against the ggml dot, with its throughput lines.
+    fn check_iq_variant(&mut self, is512: bool, gref: &[f32], usg: f64) -> std::result::Result<(), String> {
+        let f = self.f;
+        let tag = if is512 { c"avx512" } else { c"avx2" };
+        let mut g = numerical(zeros::<f32>(NT * FF))?;
+        let gate = &self.blob[..f.up_offset];
+        let rows = &mut outputs(&mut g, FF);
+        numerical(cpu::iq_rows(f.gu, gate, H, &refs(&self.act), rows, 0, FF, is512))?;
+        let rg = rel(&g, gref)?;
+        report!("          %s %s gate rows vs ggml vec_dot: rel %.2e\n", self.gn.as_ptr(), tag.as_ptr(), rg);
+        if rg > 1e-5 {
+            report!("          %s %s gate rows MISMATCH (rel %.2e > 1e-5)\n", self.gn.as_ptr(), tag.as_ptr(), rg);
+            self.failures += 1;
+        }
+        let (us1, usn) = self.time_iq_gate_up(is512)?;
+        report_iq_throughput(f, tag, (us1, usn), usg);
+        Ok(())
+    }
+    /// The IQ gate/up kernels (AVX-512 when present, then AVX2) against the ggml dot.
+    fn check_iq_rows(&mut self) -> std::result::Result<(), String> {
+        let f = self.f;
+        if !cpu::iq_supported(f.gu) {
+            return Ok(());
+        }
+        let mut gref = numerical(zeros::<f32>(NT * FF))?;
+        numerical(ggml_rows(f.gu, &self.blob[..f.up_offset], H, &self.act, &mut gref))?;
+        let usg = self.time_ggml_gate_up()?;
+        for is512 in [true, false] {
+            if is512 && !cpu::cpu_avx512_ok() {
+                continue;
+            }
+            self.check_iq_variant(is512, &gref, usg)?;
+        }
+        Ok(())
+    }
+    /// Counts the tokens whose single-token gate/up and down rows differ in any bit from the batched ones.
+    fn width_differences(&self) -> std::result::Result<(usize, usize), String> {
+        let (f, blob) = (self.f, self.blob);
+        let (mut gu_diff, mut dn_diff) = (0usize, 0usize);
+        let mut one_ff = numerical(zeros::<f32>(FF))?;
+        let mut one_out = numerical(zeros::<f32>(H))?;
+        for k in 0..NT {
+            numerical(cpu::native_gu_rows(f, blob, &[&self.act[k]], &mut [&mut one_ff], 0, FF))?;
+            gu_diff += bits(&one_ff, &self.ff[k * FF..(k + 1) * FF])?;
+            numerical(cpu::native_down_rows(f, blob, &[&self.hq[k]], &mut [&mut one_out], 0, H))?;
+            dn_diff += bits(&one_out, &self.got[k * H..(k + 1) * H])?;
+        }
+        Ok((gu_diff, dn_diff))
+    }
+    /// The down rows on the activations of the ff left by the throughput loops, then the width-invariance check.
+    fn check_down_rows(&mut self) -> std::result::Result<(), String> {
+        let (f, blob) = (self.f, self.blob);
         // Original quantizes the ff left by the explicit throughput loops, BEFORE
         // re-running GU for width invariance. Do not quantize hq again afterwards.
-        quantize_acts(&mut self.hq, self.f.down, &self.ff, FF)?;
-        let mut got = numerical(zeros::<f32>(NT * H))?;
-        numerical(cpu::native_down_rows(self.f, self.blob, &refs(&self.hq), &mut outputs(&mut got, H), 0, H))?;
-        self.gate_up()?;
-        Ok(got)
-    }
-}
-
-fn quantize_acts<const B: usize>(acts: &mut [NativeActivation<B>], kind: Kind, src: &[f32], width: usize) -> Fail<()> {
-    for (k, a) in acts.iter_mut().enumerate() {
-        numerical(a.quantize(kind, &src[k * width..(k + 1) * width]))?;
-    }
-    Ok(())
-}
-
-pub(super) fn cpu_blob(f: &NativeFormat, blob: &[u8], x: &[f32], seed: u32) -> Fail<(Vec<f32>, usize)> {
-    let mut failures = 0usize;
-    let dn = name(f.down);
-    let mut case = Case::new(f, blob, x)?;
-    if cpu::iq_supported(f.gu) {
-        failures += iq_gate_up(&mut case)?;
-    }
-    let got = case.down()?;
-    failures += width_invariance(&case, &got)?;
-    failures += kq_roles(f, blob, seed)?;
-    failures += down_alternatives(&case, &got)?;
-    // Keep the Original type name owner alive through all variadic calls.
-    drop(dn);
-    Ok((got, failures))
-}
-
-// ---- IQ gate/up rows against ggml, per ISA ----
-
-fn iq_gate_up(c: &mut Case) -> Fail<usize> {
-    let f = c.f;
-    let mut gref = numerical(zeros::<f32>(NT * FF))?;
-    numerical(ggml_rows(f.gu, &c.blob[..f.up_offset], H, &c.act, &mut gref))?;
-    let usg = time_ggml_gu(c)?;
-    let mut failures = 0;
-    for is512 in [true, false] {
-        if is512 && !cpu::cpu_avx512_ok() {
-            continue;
+        for k in 0..NT {
+            numerical(self.hq[k].quantize(f.down, &self.ff[k * FF..(k + 1) * FF]))?;
         }
-        failures += iq_isa(c, &gref, usg, is512)?;
+        self.got = numerical(zeros::<f32>(NT * H))?;
+        numerical(cpu::native_down_rows(f, blob, &refs(&self.hq), &mut outputs(&mut self.got, H), 0, H))?;
+        numerical(cpu::native_gu_rows(f, blob, &refs(&self.act), &mut outputs(&mut self.ff, FF), 0, FF))?;
+        let (gu_diff, dn_diff) = self.width_differences()?;
+        report!(
+            "          width invariance (1 vs %d tokens): gate/up %zu, down %zu rows differ\n",
+            NT as c_int,
+            gu_diff,
+            dn_diff
+        );
+        if gu_diff != 0 || dn_diff != 0 {
+            self.failures += 1;
+        }
+        Ok(())
     }
-    Ok(failures)
-}
-
-fn time_ggml_gu(c: &Case) -> Fail<f64> {
-    let (f, a) = (c.f, &c.act[0]);
-    let start = Instant::now();
-    for _ in 0..50 {
-        for r in 0..FF {
-            let gate = &c.blob[r * f.gu_row..(r + 1) * f.gu_row];
-            let up = &c.blob[f.up_offset + r * f.gu_row..f.up_offset + (r + 1) * f.gu_row];
-            std::hint::black_box(numerical(dot(f.gu, gate, a, H))?);
-            std::hint::black_box(numerical(dot(f.gu, up, a, H))?);
+    /// The matrix and geometry of one role: width, rows, row stride and the role's blob bytes.
+    fn role_rows(&self, role: usize) -> (usize, usize, usize, &'a [u8]) {
+        let f = self.f;
+        if role == 0 {
+            (H, FF, f.gu_row, &self.blob[..f.up_offset])
+        } else {
+            (FF, H, f.down_row, &self.blob[f.down_offset..])
         }
     }
-    Ok(elapsed(start, 50))
+    /// The Q4_K multi-token rows of one role against the ggml dot; nothing for other formats.
+    fn check_kq_role(&mut self, role: usize) -> std::result::Result<(), String> {
+        let kind = if role == 0 { self.f.gu } else { self.f.down };
+        if !kq_role_applies(kind, role) {
+            return Ok(());
+        }
+        let (width, rows, stride, w) = self.role_rows(role);
+        let acts = kq_activations(kind, width, self.seed)?;
+        let mut reference = numerical(zeros::<f32>(8 * rows))?;
+        let mut values = numerical(zeros::<f32>(8 * rows))?;
+        numerical(ggml_rows(kind, w, width, &acts, &mut reference))?;
+        let differ = kq_differing_sets(kind, w, (width, rows), &acts, (&mut values, &reference))?;
+        let times = kq_timings(kind, w, (width, rows, stride), &acts, &mut values)?;
+        report_kq_role(kind, role, differ, times);
+        if differ != 0 {
+            self.failures += 1;
+        }
+        Ok(())
+    }
+    /// The Q2_0 down kernel against the down rows computed before.
+    fn check_q2_down(&self) -> std::result::Result<(), String> {
+        let (f, blob) = (self.f, self.blob);
+        let mut a: [crate::rust_legacy::PlanarActivation; NT] =
+            std::array::from_fn(|_| crate::rust_legacy::PlanarActivation::default());
+        for (k, act) in a.iter_mut().enumerate() {
+            numerical(act.quantize_native(&self.ff[k * FF..(k + 1) * FF]))?;
+        }
+        let mut alt = numerical(zeros::<f32>(NT * H))?;
+        let aa: Vec<_> = a.iter().collect();
+        numerical(cpu::q2_rows(&blob[f.down_offset..], FF, &aa, &mut outputs(&mut alt, H), 0, H))?;
+        let tag = if cpu::cpu_avx512_ok() { c"AVX-512" } else { c"AVX-2" };
+        report!("          q2_0 %s down vs ggml down: rel %.2e\n", tag.as_ptr(), rel(&alt, &self.got)?);
+        Ok(())
+    }
+    /// Wall time per pass of the explicit IQ4_NL kernel and of the ggml rows over the same down rows.
+    fn time_iq4nl_down(&self, alt: &mut [f32], reference: &mut [f32]) -> std::result::Result<(f64, f64), String> {
+        let (f, down) = (self.f, &self.blob[self.f.down_offset..]);
+        let start = Instant::now();
+        for _ in 0..50 {
+            numerical(iq4nl_hq(down, &self.hq, alt))?;
+        }
+        let usn = elapsed(start, 50);
+        let start = Instant::now();
+        for _ in 0..50 {
+            numerical(ggml_rows(f.down, down, FF, &self.hq, reference))?;
+        }
+        Ok((usn, elapsed(start, 50)))
+    }
+    /// The explicit IQ4_NL multi-token down kernel against the ggml rows, with its throughput line.
+    fn check_iq4nl_down(&mut self) -> std::result::Result<(), String> {
+        let f = self.f;
+        let down = &self.blob[f.down_offset..];
+        let mut alt = numerical(zeros::<f32>(NT * H))?;
+        let mut reference = numerical(zeros::<f32>(NT * H))?;
+        numerical(iq4nl_hq(down, &self.hq, &mut alt))?;
+        numerical(ggml_rows(f.down, down, FF, &self.hq, &mut reference))?;
+        let rdn = rel(&alt, &reference)?;
+        report!("          iq4_nl AVX-2 multi-token down vs ggml down: rel %.2e\n", rdn);
+        if rdn > 1e-5 {
+            report!("          iq4_nl down MISMATCH (rel %.2e > 1e-5)\n", rdn);
+            self.failures += 1;
+        }
+        let (usn, usg) = self.time_iq4nl_down(&mut alt, &mut reference)?;
+        report!(
+            "          down %d tokens one thread: avx2 %.0f us (%.2f GB/s) vs ggml %.0f us (%.2f GB/s)\n",
+            NT as c_int,
+            usn,
+            (f.bytes - f.down_offset) as f64 / usn / 1e3,
+            usg,
+            (f.bytes - f.down_offset) as f64 / usg / 1e3
+        );
+        Ok(())
+    }
 }
-
-fn iq_isa(c: &mut Case, gref: &[f32], usg: f64, is512: bool) -> Fail<usize> {
-    let tag = if is512 { c"avx512" } else { c"avx2" };
-    let failures = iq_gate_check(c, gref, tag, is512)?;
-    let (us1, usn) = time_iq_gu(c, is512)?;
-    let up = c.f.up_offset;
+/// The two throughput lines of an IQ gate/up variant: one token and all tokens, against the ggml dot.
+fn report_iq_throughput(f: &NativeFormat, tag: &CStr, (us1, usn): (f64, f64), usg: f64) {
     report!(
         "          gate+up one token one thread: %s %.0f us (%.2f GB/s), ggml %.0f us (%.2f GB/s)\n",
         tag.as_ptr(),
         us1,
-        2.0 * up as f64 / us1 / 1e3,
+        2.0 * f.up_offset as f64 / us1 / 1e3,
         usg,
-        2.0 * up as f64 / usg / 1e3
+        2.0 * f.up_offset as f64 / usg / 1e3
     );
     report!(
         "          gate+up %d tokens one thread: %s %.0f us vs ggml %d x %.0f us\n",
@@ -115,124 +236,28 @@ fn iq_isa(c: &mut Case, gref: &[f32], usg: f64, is512: bool) -> Fail<usize> {
         NT as c_int,
         usg
     );
-    Ok(failures)
 }
-
-fn iq_gate_check(c: &Case, gref: &[f32], tag: &CStr, is512: bool) -> Fail<usize> {
-    let (f, gn) = (c.f, name(c.f.gu));
-    let mut g = numerical(zeros::<f32>(NT * FF))?;
-    let weights = &c.blob[..f.up_offset];
-    numerical(cpu::iq_rows(f.gu, weights, H, &refs(&c.act), &mut outputs(&mut g, FF), 0, FF, is512))?;
-    let rg = rel(&g, gref)?;
-    report!("          %s %s gate rows vs ggml vec_dot: rel %.2e\n", gn.as_ptr(), tag.as_ptr(), rg);
-    if rg <= 1e-5 {
-        return Ok(0);
-    }
-    report!("          %s %s gate rows MISMATCH (rel %.2e > 1e-5)\n", gn.as_ptr(), tag.as_ptr(), rg);
-    Ok(1)
+/// Whether the multi-token comparison exists for the role: Q4_K gate/up rows, or any down format with a kernel.
+fn kq_role_applies(kind: Kind, role: usize) -> bool {
+    cpu::kq_supported(kind) && !(role == 0 && kind != Kind::Q4K)
 }
-
-/// Microseconds per call of the one-token and of the three-token gate+up route.
-fn time_iq_gu(c: &mut Case, is512: bool) -> Fail<(f64, f64)> {
-    let (f, blob) = (c.f, c.blob);
-    let a1 = [&c.act[0]];
-    let mut f1 = [&mut c.ff[..FF]];
-    let start = Instant::now();
-    for _ in 0..50 {
-        numerical(cpu::iq_gu_rows(f, blob, &a1, &mut f1, 0, FF, is512))?;
-    }
-    let us1 = elapsed(start, 50);
-    let aa = [&c.act[0], &c.act[1], &c.act[2]];
-    let mut views = outputs(&mut c.ff, FF);
-    let start = Instant::now();
-    for _ in 0..50 {
-        numerical(cpu::iq_gu_rows(f, blob, &aa, &mut views, 0, FF, is512))?;
-    }
-    Ok((us1, elapsed(start, 50)))
-}
-
-// ---- width invariance ----
-
-fn width_invariance(c: &Case, got: &[f32]) -> Fail<usize> {
-    let (gu_diff, dn_diff) = width_diffs(c, got)?;
-    report!(
-        "          width invariance (1 vs %d tokens): gate/up %zu, down %zu rows differ\n",
-        NT as c_int,
-        gu_diff,
-        dn_diff
-    );
-    Ok(usize::from(gu_diff != 0 || dn_diff != 0))
-}
-
-fn width_diffs(c: &Case, got: &[f32]) -> Fail<(usize, usize)> {
-    let (f, blob) = (c.f, c.blob);
-    let (mut gu_diff, mut dn_diff) = (0usize, 0usize);
-    let mut one_ff = numerical(zeros::<f32>(FF))?;
-    let mut one_out = numerical(zeros::<f32>(H))?;
-    for k in 0..NT {
-        numerical(cpu::native_gu_rows(f, blob, &[&c.act[k]], &mut [&mut one_ff], 0, FF))?;
-        gu_diff += bits(&one_ff, &c.ff[k * FF..(k + 1) * FF])?;
-        numerical(cpu::native_down_rows(f, blob, &[&c.hq[k]], &mut [&mut one_out], 0, H))?;
-        dn_diff += bits(&one_out, &got[k * H..(k + 1) * H])?;
-    }
-    Ok((gu_diff, dn_diff))
-}
-
-// ---- multi-token K-quant rows against ggml ----
-
-/// One K-quant tensor of the blob (gate/up or down) the multi-token route is compared on.
-struct KqCase<'a> {
-    kind: Kind,
-    role_name: &'static CStr,
-    w: &'a [u8],
-    width: usize,
-    rows: usize,
-    stride: usize,
-}
-
-fn kq_roles(f: &NativeFormat, blob: &[u8], seed: u32) -> Fail<usize> {
-    let mut failures = 0;
-    for role in 0..2 {
-        failures += kq_role(f, blob, seed, role)?;
-    }
-    Ok(failures)
-}
-
-fn kq_case<'a>(f: &NativeFormat, blob: &'a [u8], role: usize) -> Option<KqCase<'a>> {
-    let kind = if role == 0 { f.gu } else { f.down };
-    if !cpu::kq_supported(kind) || (role == 0 && kind != Kind::Q4K) {
-        return None;
-    }
-    Some(if role == 0 {
-        KqCase { kind, role_name: c"gate", w: &blob[..f.up_offset], width: H, rows: FF, stride: f.gu_row }
-    } else {
-        KqCase { kind, role_name: c"down", w: &blob[f.down_offset..], width: FF, rows: H, stride: f.down_row }
-    })
-}
-
-fn kq_role(f: &NativeFormat, blob: &[u8], seed: u32, role: usize) -> Fail<usize> {
-    let Some(case) = kq_case(f, blob, role) else { return Ok(0) };
-    let acts = kq_acts(case.kind, case.width, seed)?;
-    let mut reference = numerical(zeros::<f32>(8 * case.rows))?;
-    let mut values = numerical(zeros::<f32>(8 * case.rows))?;
-    numerical(ggml_rows(case.kind, case.w, case.width, &acts, &mut reference))?;
-    let differ = kq_differ(&case, &acts, &reference, &mut values)?;
-    let (usk, usg) = kq_times(&case, &acts, &mut values)?;
-    let kn = name(case.kind);
+/// The summary line of one role's multi-token rows against the ggml dot.
+fn report_kq_role(kind: Kind, role: usize, differ: usize, (usk, usg): (f64, f64)) {
+    let kn = name(kind);
+    let rn = if role == 0 { c"gate" } else { c"down" };
     report!(
         "          %s %s rows, AVX2 multi-token vs ggml vec_dot: %zu of 36 token-sets differ in any bit; \
          4 tokens one thread %.0f us vs ggml %.0f us (%.2fx)\n",
         kn.as_ptr(),
-        case.role_name.as_ptr(),
+        rn.as_ptr(),
         differ,
         usk,
         usg,
         usg / usk
     );
-    Ok(usize::from(differ != 0))
 }
-
-fn kq_acts(kind: Kind, width: usize, seed: u32) -> Fail<[NativeActivation; 8]> {
+/// Eight activations of `width` normal values, quantized for `kind`.
+fn kq_activations(kind: Kind, width: usize, seed: u32) -> std::result::Result<[NativeActivation; 8], String> {
     let mut rng = bench::Mt19937::new(77u32.wrapping_add(seed));
     let mut normal = bench::NormalFloat::default();
     let mut xs = numerical(zeros::<f32>(width))?;
@@ -245,30 +270,38 @@ fn kq_acts(kind: Kind, width: usize, seed: u32) -> Fail<[NativeActivation; 8]> {
     }
     Ok(acts)
 }
-
-/// Number of (1..=8 token) sets whose rows differ in any bit from the ggml reference.
-fn kq_differ(k: &KqCase, acts: &[NativeActivation; 8], reference: &[f32], values: &mut [f32]) -> Fail<usize> {
-    let rows = k.rows;
+/// Over thread counts 1 to 8, the tokens whose multi-token rows differ in any bit from the ggml reference.
+fn kq_differing_sets(
+    kind: Kind,
+    w: &[u8],
+    (width, rows): (usize, usize),
+    acts: &[NativeActivation; 8],
+    (values, reference): (&mut [f32], &[f32]),
+) -> std::result::Result<usize, String> {
     let mut differ = 0usize;
     for nt in 1..=8 {
-        let mut views = outputs(&mut values[..nt * rows], rows);
-        numerical(cpu::kq_rows(k.kind, k.w, k.width, &refs(&acts[..nt]), &mut views, 0, rows))?;
+        let views = &mut outputs(&mut values[..nt * rows], rows);
+        numerical(cpu::kq_rows(kind, w, width, &refs(&acts[..nt]), views, 0, rows))?;
         for t in 0..nt {
-            let (got, want) = (&values[t * rows..(t + 1) * rows], &reference[t * rows..(t + 1) * rows]);
-            differ += usize::from(bits(got, want)? != 0);
+            let got = &values[t * rows..(t + 1) * rows];
+            differ += usize::from(bits(got, &reference[t * rows..(t + 1) * rows])? != 0);
         }
     }
     Ok(differ)
 }
-
-/// Microseconds per call of the four-token route and of the same four tokens through ggml's dot.
-fn kq_times(k: &KqCase, acts: &[NativeActivation; 8], values: &mut [f32]) -> Fail<(f64, f64)> {
-    let rows = k.rows;
+/// Wall time per pass of the four-token kernel and of the ggml dot over the same rows, on one thread.
+fn kq_timings(
+    kind: Kind,
+    w: &[u8],
+    (width, rows, stride): (usize, usize, usize),
+    acts: &[NativeActivation; 8],
+    values: &mut [f32],
+) -> std::result::Result<(f64, f64), String> {
     let aa = [&acts[0], &acts[1], &acts[2], &acts[3]];
     let mut views = outputs(&mut values[..4 * rows], rows);
     let start = Instant::now();
     for _ in 0..30 {
-        numerical(cpu::kq_rows(k.kind, k.w, k.width, &aa, &mut views, 0, rows))?;
+        numerical(cpu::kq_rows(kind, w, width, &aa, &mut views, 0, rows))?;
     }
     let usk = elapsed(start, 30);
     drop(views);
@@ -276,76 +309,31 @@ fn kq_times(k: &KqCase, acts: &[NativeActivation; 8], values: &mut [f32]) -> Fai
     for _ in 0..30 {
         for r in 0..rows {
             for t in 0..4 {
-                let row = &k.w[r * k.stride..(r + 1) * k.stride];
-                values[t * rows + r] = numerical(dot(k.kind, row, &acts[t], k.width))?;
+                values[t * rows + r] = numerical(dot(kind, &w[r * stride..(r + 1) * stride], &acts[t], width))?;
             }
         }
     }
     Ok((usk, elapsed(start, 30)))
 }
-
-// ---- the Q2_0 and IQ4_NL down alternatives ----
-
-fn down_alternatives(c: &Case, got: &[f32]) -> Fail<usize> {
-    let mut failures = 0;
-    if c.f.down == Kind::Q2Zero {
-        q2_report(c, got)?;
+pub(super) fn cpu_blob(
+    f: &NativeFormat,
+    blob: &[u8],
+    x: &[f32],
+    seed: u32,
+) -> std::result::Result<(Vec<f32>, usize), String> {
+    let mut run = CpuRun::start(f, blob, x, seed)?;
+    run.check_iq_rows()?;
+    run.check_down_rows()?;
+    for role in 0..2 {
+        run.check_kq_role(role)?;
     }
-    if c.f.down == Kind::Iq4Nl {
-        failures += iq4nl_report(c)?;
+    if f.down == Kind::Q2Zero {
+        run.check_q2_down()?;
     }
-    Ok(failures)
-}
-
-fn q2_report(c: &Case, got: &[f32]) -> Fail<()> {
-    let mut a: [crate::rust_legacy::PlanarActivation; NT] =
-        std::array::from_fn(|_| crate::rust_legacy::PlanarActivation::default());
-    for k in 0..NT {
-        numerical(a[k].quantize_native(&c.ff[k * FF..(k + 1) * FF]))?;
+    if f.down == Kind::Iq4Nl {
+        run.check_iq4nl_down()?;
     }
-    let mut alt = numerical(zeros::<f32>(NT * H))?;
-    let aa: Vec<_> = a.iter().collect();
-    numerical(cpu::q2_rows(&c.blob[c.f.down_offset..], FF, &aa, &mut outputs(&mut alt, H), 0, H))?;
-    let tag = if cpu::cpu_avx512_ok() { c"AVX-512" } else { c"AVX-2" };
-    report!("          q2_0 %s down vs ggml down: rel %.2e\n", tag.as_ptr(), rel(&alt, got)?);
-    Ok(())
-}
-
-fn iq4nl_report(c: &Case) -> Fail<usize> {
-    let (f, w) = (c.f, &c.blob[c.f.down_offset..]);
-    let mut alt = numerical(zeros::<f32>(NT * H))?;
-    let mut reference = numerical(zeros::<f32>(NT * H))?;
-    numerical(iq4nl_hq(w, &c.hq, &mut alt))?;
-    numerical(ggml_rows(f.down, w, FF, &c.hq, &mut reference))?;
-    let rdn = rel(&alt, &reference)?;
-    report!("          iq4_nl AVX-2 multi-token down vs ggml down: rel %.2e\n", rdn);
-    let failures = usize::from(rdn > 1e-5);
-    if failures != 0 {
-        report!("          iq4_nl down MISMATCH (rel %.2e > 1e-5)\n", rdn);
-    }
-    let (usn, usg) = iq4nl_times(c, &mut alt, &mut reference)?;
-    let bytes = (f.bytes - f.down_offset) as f64;
-    report!(
-        "          down %d tokens one thread: avx2 %.0f us (%.2f GB/s) vs ggml %.0f us (%.2f GB/s)\n",
-        NT as c_int,
-        usn,
-        bytes / usn / 1e3,
-        usg,
-        bytes / usg / 1e3
-    );
-    Ok(failures)
-}
-
-fn iq4nl_times(c: &Case, alt: &mut [f32], reference: &mut [f32]) -> Fail<(f64, f64)> {
-    let w = &c.blob[c.f.down_offset..];
-    let start = Instant::now();
-    for _ in 0..50 {
-        numerical(iq4nl_hq(w, &c.hq, alt))?;
-    }
-    let usn = elapsed(start, 50);
-    let start = Instant::now();
-    for _ in 0..50 {
-        numerical(ggml_rows(c.f.down, w, FF, &c.hq, reference))?;
-    }
-    Ok((usn, elapsed(start, 50)))
+    // Keep the Original type name owner alive through all variadic calls.
+    drop(run.dn);
+    Ok((run.got, run.failures))
 }

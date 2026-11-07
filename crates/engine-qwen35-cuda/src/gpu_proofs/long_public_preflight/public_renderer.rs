@@ -29,8 +29,11 @@ pub enum Effort {
     XHigh,
 }
 
-const XHIGH: &str = "Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.";
-const LOW: &str = "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration.";
+const XHIGH: &str = "Reasoning effort is set to xhigh. Please think carefully through the task, validate key \
+    assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final \
+    answer.";
+const LOW: &str = "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the \
+    conclusion without unnecessary elaboration.";
 
 pub fn render(messages: &[Message<'_>], effort: Effort) -> Result<String, &'static str> {
     render_with_tools(messages, effort, &[])
@@ -234,11 +237,47 @@ mod tests {
     use super::*;
     use serde_json::{Value, json};
 
+    fn golden_cases() -> Vec<Value> {
+        serde_json::from_str(include_str!("../../../engine/strata/serve/chat_golden.json")).unwrap()
+    }
+
+    fn golden_messages(case: &Value) -> Vec<Message<'_>> {
+        case["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|message| Message {
+                role: match message["role"].as_str().unwrap() {
+                    "system" => Role::System,
+                    "developer" => Role::Developer,
+                    "user" => Role::User,
+                    "assistant" => Role::Assistant,
+                    role => panic!("unsupported role: {role}"),
+                },
+                content: message["content"].as_str().unwrap(),
+                reasoning: message["reasoning_content"].as_str(),
+            })
+            .collect::<Vec<_>>()
+    }
+
+    fn assert_text_case_matches(golden: &[Value], name: &str) {
+        let case = golden.iter().find(|case| case["name"] == name).unwrap();
+        let messages = golden_messages(case);
+        let effort = if name == "thinking disabled" {
+            Effort::None
+        } else {
+            Effort::XHigh
+        };
+        assert_eq!(
+            render(&messages, effort).unwrap(),
+            case["rendered"],
+            "{name}"
+        );
+    }
+
     #[test]
     fn text_prompt_matches_upstream_golden_bytes() {
-        let golden: Vec<Value> =
-            serde_json::from_str(include_str!("../../../engine/strata/serve/chat_golden.json"))
-                .unwrap();
+        let golden = golden_cases();
         for name in [
             "single user",
             "system + user",
@@ -249,51 +288,12 @@ mod tests {
             "whitespace and newlines",
             "thinking disabled",
         ] {
-            let case = golden.iter().find(|case| case["name"] == name).unwrap();
-            let messages = case["messages"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|message| Message {
-                    role: match message["role"].as_str().unwrap() {
-                        "system" => Role::System,
-                        "developer" => Role::Developer,
-                        "user" => Role::User,
-                        "assistant" => Role::Assistant,
-                        role => panic!("unsupported role: {role}"),
-                    },
-                    content: message["content"].as_str().unwrap(),
-                    reasoning: message["reasoning_content"].as_str(),
-                })
-                .collect::<Vec<_>>();
-            let effort = if name == "thinking disabled" {
-                Effort::None
-            } else {
-                Effort::XHigh
-            };
-            assert_eq!(
-                render(&messages, effort).unwrap(),
-                case["rendered"],
-                "{name}"
-            );
+            assert_text_case_matches(&golden, name);
         }
     }
 
-    #[test]
-    fn representative_tool_prompt_matches_upstream_golden_bytes() {
-        let golden: Vec<Value> =
-            serde_json::from_str(include_str!("../../../engine/strata/serve/chat_golden.json"))
-                .unwrap();
-        let case = golden
-            .iter()
-            .find(|case| case["name"] == "tool call and response")
-            .unwrap();
-        let function = &case["tools"][0]["function"];
-        let tools = [json!({
-            "type":"function", "name":function["name"], "description":function["description"],
-            "parameters":function["parameters"]
-        })];
-        let messages = [
+    fn weather_messages() -> [Message<'static>; 4] {
+        [
             Message {
                 role: Role::User,
                 content: "Weather in Oslo?",
@@ -301,7 +301,8 @@ mod tests {
             },
             Message {
                 role: Role::Assistant,
-                content: "<tool_call>\n<function=get_weather>\n<parameter=city>\nOslo\n</parameter>\n</function>\n</tool_call>",
+                content: "<tool_call>\n<function=get_weather>\n<parameter=city>\nOslo\n</parameter>\n\
+                    </function>\n</tool_call>",
                 reasoning: None,
             },
             Message {
@@ -314,7 +315,22 @@ mod tests {
                 content: "And in Bergen?",
                 reasoning: None,
             },
-        ];
+        ]
+    }
+
+    #[test]
+    fn representative_tool_prompt_matches_upstream_golden_bytes() {
+        let golden = golden_cases();
+        let case = golden
+            .iter()
+            .find(|case| case["name"] == "tool call and response")
+            .unwrap();
+        let function = &case["tools"][0]["function"];
+        let tools = [json!({
+            "type":"function", "name":function["name"], "description":function["description"],
+            "parameters":function["parameters"]
+        })];
+        let messages = weather_messages();
         assert_eq!(
             render_with_tools(&messages, Effort::XHigh, &tools).unwrap(),
             case["rendered"]

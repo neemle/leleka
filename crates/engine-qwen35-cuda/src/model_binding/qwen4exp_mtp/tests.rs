@@ -56,12 +56,18 @@ fn rt_contract_lists_the_consumed_dense_roles_by_name() {
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), 26);
+    assert_rt_dense_shapes();
+    assert_loader_names_are_q8_0_roles();
+}
+fn assert_rt_dense_shapes() {
     assert_eq!(rt_dense_shape(MtpRole::QueryProjection), Some((MtpKind::Q8_0, 12288, 2560)));
     assert_eq!(rt_dense_shape(MtpRole::Router), Some((MtpKind::Bf16, 512, 2560)));
     assert_eq!(rt_dense_shape(MtpRole::KeyNorm), Some((MtpKind::F32, 1, 256)));
     assert_eq!(rt_dense_shape(MtpRole::ExpertGateUp), None);
     assert_eq!(rt_dense_name(MtpRole::ExpertDown), None);
-    // every nine-name requirement of the Original loader is a q8_0 role here
+}
+/// every nine-name requirement of the Original loader is a q8_0 role here
+fn assert_loader_names_are_q8_0_roles() {
     for name in [
         "fc_embedding.weight",
         "fc_hidden.weight",

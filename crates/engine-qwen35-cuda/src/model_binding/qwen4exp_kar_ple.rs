@@ -23,9 +23,11 @@ pub struct InheritedKarArchive {
     sparse: Option<SparseArchive>,
 }
 
-/// A sealed memfd that holds only the byte ranges the serve path reads (`leleka_model_format::kar::Extent`); the rest is a hole.
+/// A sealed memfd that holds only the byte ranges the serve path reads (`leleka_model_format::kar::Extent`); the rest
+/// is a hole.
 struct SparseArchive {
-    /// Pinned SHA-256 of the extents (`digest_extents_with`): what the verifier checks instead of the archive's SHA-256.
+    /// Pinned SHA-256 of the extents (`digest_extents_with`): what the verifier checks instead of the archive's
+    /// SHA-256.
     extents_sha256: [u8; 32],
     /// The page-aligned extents, derived from the header and directory of the memfd (metadata reads only).
     extents: Vec<leleka_model_format::kar::Extent>,
