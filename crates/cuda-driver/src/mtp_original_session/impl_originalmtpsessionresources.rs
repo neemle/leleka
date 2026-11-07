@@ -4,20 +4,39 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// How the session rope is computed: the table form and the six float constants of the rope scaling.
+#[derive(Clone, Copy)]
+pub(crate) struct OriginalMtpRopeSetting {
+    pub(crate) form: OriginalMtpRopeForm,
+    pub(crate) constants: [f32; 6],
+}
+
+/// The session owner's rope tables: the shared allocation, the byte offsets of the cos and sin tables inside it, and
+/// the optional mrope table.
+pub(crate) struct OriginalMtpRopeTables<'ctx> {
+    pub(crate) tables: Rc<DeviceBuffer<'ctx>>,
+    pub(crate) table_offsets: [usize; 2],
+    pub(crate) mrope: Option<Rc<DeviceBuffer<'ctx>>>,
+}
+
+/// A byte offset into a shared device buffer: where a rope operand (the rotated data or its position slots) starts.
+pub(crate) struct OffsetBuffer<'ctx> {
+    pub(crate) buffer: Rc<DeviceBuffer<'ctx>>,
+    pub(crate) offset: usize,
+}
+
 impl<'ctx> OriginalMtpSessionResources<'ctx> {
     /// Crate-private intake called only from the real SessionState owner. Tables
     /// must be that owner's existing primary allocation, not newly generated data.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn retain_primary(
         context: &'ctx Context<'ctx>,
         plan: OriginalMtpSessionPlan,
         primary: usize,
-        form: OriginalMtpRopeForm,
-        constants: [f32; 6],
-        tables: Rc<DeviceBuffer<'ctx>>,
-        table_offsets: [usize; 2],
-        mrope: Option<Rc<DeviceBuffer<'ctx>>>,
+        setting: OriginalMtpRopeSetting,
+        rope_tables: OriginalMtpRopeTables<'ctx>,
     ) -> Result<Self> {
+        let OriginalMtpRopeSetting { form, constants } = setting;
+        let OriginalMtpRopeTables { tables, table_offsets, mrope } = rope_tables;
         Self::check_primary(primary, &constants)?;
         Self::check_plan(&plan)?;
         Self::check_tables(context, &plan, &tables, table_offsets, mrope.as_ref())?;
@@ -148,37 +167,34 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
     }
     pub(crate) fn plan_rope(
         &self,
-        data: Rc<DeviceBuffer<'ctx>>,
-        offset: usize,
+        data: OffsetBuffer<'ctx>,
+        positions: OffsetBuffer<'ctx>,
         heads: usize,
-        positions: Rc<DeviceBuffer<'ctx>>,
-        position_offset: usize,
     ) -> Result<OriginalMtpSessionRopePlan<'ctx>> {
-        let (dh, ph) = self.rope_spans(&data, offset, heads, &positions, position_offset)?;
+        let (dh, ph) = self.rope_spans(&data, heads, &positions)?;
+        let (data, positions) = (data.buffer, positions.buffer);
         let (mt, cos, sin) = self.rope_tables()?;
         let args = self.rope_args(dh.qwen_address(), ph.qwen_address(), heads, [mt, cos, sin])?;
         Ok(OriginalMtpSessionRopePlan { session: Rc::clone(&self.inner), data, positions, args, heads })
     }
     fn rope_spans(
         &self,
-        data: &Rc<DeviceBuffer<'ctx>>,
-        offset: usize,
+        data: &OffsetBuffer<'ctx>,
         heads: usize,
-        positions: &Rc<DeviceBuffer<'ctx>>,
-        position_offset: usize,
+        positions: &OffsetBuffer<'ctx>,
     ) -> Result<(BufferHandle, BufferHandle)> {
-        let (dh, ph) = self.rope_handles(data, offset, heads, positions, position_offset)?;
+        let (dh, ph) = self.rope_handles(data, heads, positions)?;
         self.reject_rope_alias(dh, ph, heads)?;
         Ok((dh, ph))
     }
     fn rope_handles(
         &self,
-        data: &Rc<DeviceBuffer<'ctx>>,
-        offset: usize,
+        data: &OffsetBuffer<'ctx>,
         heads: usize,
-        positions: &Rc<DeviceBuffer<'ctx>>,
-        position_offset: usize,
+        positions: &OffsetBuffer<'ctx>,
     ) -> Result<(BufferHandle, BufferHandle)> {
+        let (data, offset) = (&data.buffer, data.offset);
+        let (positions, position_offset) = (&positions.buffer, positions.offset);
         self.validate_context(self.inner.context)?;
         if !matches!(heads, 2 | 24) {
             return Err(Error::InvalidProjectionShape);
