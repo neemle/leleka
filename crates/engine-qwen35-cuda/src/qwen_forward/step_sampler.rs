@@ -43,14 +43,8 @@ impl StepSampler {
         self.prompt.len() as u64 - 1 + self.generated.len() as u64
     }
 
-    /// Sample the token following the fed token at `position` from its complete logits.
-    pub(crate) fn pick(&mut self, logits: &[f32], position: u64) -> Result<u32> {
-        if logits.len() != VOCABULARY {
-            return Err(Error::InvalidDimension);
-        }
-        if position != self.fed_index() {
-            return Err(Error::IdentityMismatch);
-        }
+    /// The last `penalty_last_n` tokens of the prompt and the generated tokens, oldest first.
+    fn penalty_history(&self) -> Result<Vec<i32>> {
         let h =
             usize::try_from(self.params.penalty_last_n.max(0)).map_err(|_| Error::Overflow)?.min(PENALTY_WINDOW_CAP);
         let total = self.prompt.len() + self.generated.len();
@@ -60,6 +54,18 @@ impl StepSampler {
         for i in total - take..total {
             history.push(if i < self.prompt.len() { self.prompt[i] } else { self.generated[i - self.prompt.len()] });
         }
+        Ok(history)
+    }
+
+    /// Sample the token following the fed token at `position` from its complete logits.
+    pub(crate) fn pick(&mut self, logits: &[f32], position: u64) -> Result<u32> {
+        if logits.len() != VOCABULARY {
+            return Err(Error::InvalidDimension);
+        }
+        if position != self.fed_index() {
+            return Err(Error::IdentityMismatch);
+        }
+        let history = self.penalty_history()?;
         let mut params = self.params;
         params.counter = position;
         let token = sample_row(logits, &history, &params, 0).map_err(|_| Error::InvalidDimension)?;

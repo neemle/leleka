@@ -93,6 +93,28 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             end,
         )
     }
+    /// A PLE model journals a PLE prior at the row end; other models journal none.
+    fn validate_state_ple(&self, state: &PrefixState, end: Position) -> Result<()> {
+        if self.session.ple_required {
+            state.ple.as_ref().ok_or(Error::Unsupported(Stage::Input))?.validate(
+                &self.session.binding,
+                &self.session.ple_owner,
+                end,
+            )?;
+        } else if state.ple.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    /// Every GDN and QSA slot of the journaled row state stands at the row end.
+    fn validate_state_slots(&self, state: &PrefixState, (index, row): (usize, &Row), end: Position) -> Result<()> {
+        for slot in 0..STATE_CAPACITY {
+            let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+            self.validate_state_gdn(state, (slot, layer), (index, row, end))?;
+            self.validate_state_qsa(state, (slot, layer), end)?;
+        }
+        Ok(())
+    }
     pub(in super::super::super) fn validate_verification_state(&self, index: usize) -> Result<&PrefixState> {
         self.check()?;
         let row = self.rows.get(index).ok_or(Error::IdentityMismatch)?;
@@ -104,20 +126,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             crate::qwen_forward::contract::position_dimension(),
         )?;
         let state = journal_state(&self.verification, index)?;
-        if self.session.ple_required {
-            state.ple.as_ref().ok_or(Error::Unsupported(Stage::Input))?.validate(
-                &self.session.binding,
-                &self.session.ple_owner,
-                end,
-            )?;
-        } else if state.ple.is_some() {
-            return Err(Error::IdentityMismatch);
-        }
-        for slot in 0..STATE_CAPACITY {
-            let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
-            self.validate_state_gdn(state, (slot, layer), (index, row, end))?;
-            self.validate_state_qsa(state, (slot, layer), end)?;
-        }
+        self.validate_state_ple(state, end)?;
+        self.validate_state_slots(state, (index, row), end)?;
         Ok(state)
     }
 
@@ -222,19 +232,25 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             streams: Rc::new(streams.into_boxed_slice()),
         })
     }
+    /// The last-layer residual belongs to row `index` of this session and holds finite streams.
+    fn check_row_residual(&self, index: usize, residual: &InjectedResidual) -> Result<()> {
+        let row = &self.rows[index];
+        residual.validate_origin(&self.session.binding, GrRole::Ffn(47))?;
+        residual.identity().validate(row.token, row.position, LayerId::new(47, Dimension::new(48)?)?)?;
+        if residual.streams().len() != 10240 || residual.streams().iter().any(|v| !v.is_finite()) {
+            return Err(Error::NonFinite);
+        }
+        Ok(())
+    }
     fn verify_row(
         &mut self,
         index: usize,
         residual: &Option<InjectedResidual>,
         execute_head: &mut impl FnMut(&mut QwenStepTxn<'_, 'driver>, &InjectedResidual) -> Result<TokenId>,
     ) -> Result<()> {
-        let row = &self.rows[index];
+        let _ = &self.rows[index];
         let residual = residual.as_ref().ok_or(Error::Unsupported(Stage::Executor))?;
-        residual.validate_origin(&self.session.binding, GrRole::Ffn(47))?;
-        residual.identity().validate(row.token, row.position, LayerId::new(47, Dimension::new(48)?)?)?;
-        if residual.streams().len() != 10240 || residual.streams().iter().any(|v| !v.is_finite()) {
-            return Err(Error::NonFinite);
-        }
+        self.check_row_residual(index, residual)?;
         let head = self.verification_head(index, residual, execute_head)?;
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         self.observe_verification_row(index, head, residual)?;

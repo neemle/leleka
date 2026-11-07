@@ -192,17 +192,22 @@ impl<'driver> QwenSession<'driver> {
         }
         Ok(())
     }
+    /// A PLE model holds a PLE prior valid at `at`; other models hold none.
+    fn check_state_ple(&self, ple: &Option<PlePrior>, at: Position) -> Result<()> {
+        if self.ple_required {
+            ple.as_ref().ok_or(Error::IdentityMismatch)?.validate(&self.binding, &self.ple_owner, at)?;
+        } else if ple.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
     fn check_state(
         &self,
         gdn: &[Option<GdnPrior>; STATE_CAPACITY],
         ple: &Option<PlePrior>,
         at: Position,
     ) -> Result<()> {
-        if self.ple_required {
-            ple.as_ref().ok_or(Error::IdentityMismatch)?.validate(&self.binding, &self.ple_owner, at)?;
-        } else if ple.is_some() {
-            return Err(Error::IdentityMismatch);
-        }
+        self.check_state_ple(ple, at)?;
         for slot in 0..STATE_CAPACITY {
             let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
             match (self.gdn_layers[slot], &gdn[slot]) {

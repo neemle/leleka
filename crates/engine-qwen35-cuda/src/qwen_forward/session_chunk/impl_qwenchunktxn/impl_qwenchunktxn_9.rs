@@ -133,13 +133,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             end_position,
         )
     }
-    pub(in super::super) fn validate_publish(&self) -> Result<()> {
-        self.check()?;
-        self.check_publishable()?;
-        for witness in &self.witnesses {
-            self.validate_row(witness)?;
-        }
-        let end_position = Position::new(self.end, crate::qwen_forward::contract::position_dimension())?;
+    /// The rolling PLE prior stands at the end position when the model needs one.
+    fn validate_publish_ple(&self, end_position: Position) -> Result<()> {
         if self.session.ple_required {
             self.next_ple.as_ref().ok_or(Error::Unsupported(Stage::Input))?.validate(
                 &self.session.binding,
@@ -147,6 +142,16 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
                 end_position,
             )?;
         }
+        Ok(())
+    }
+    pub(in super::super) fn validate_publish(&self) -> Result<()> {
+        self.check()?;
+        self.check_publishable()?;
+        for witness in &self.witnesses {
+            self.validate_row(witness)?;
+        }
+        let end_position = Position::new(self.end, crate::qwen_forward::contract::position_dimension())?;
+        self.validate_publish_ple(end_position)?;
         for slot in 0..STATE_CAPACITY {
             self.validate_gdn_slot(slot, end_position)?;
             self.validate_qsa_slot(slot, end_position)?;

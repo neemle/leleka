@@ -30,19 +30,24 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         result
     }
 
+    /// The cursors stand at the window's first row of `layer` with the attention reads complete and no phase open.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn gdn_micro_cursors_off(&self, layer: LayerId, (first, end): (usize, usize), accepted: usize) -> bool {
+        self.next_layer != layer.get()
+            || self.next_row != first
+            || self.attention_next != end
+            || self.batch_layer.is_some()
+            || self.attention_layer != Some(layer)
+            || self.attention_authorized.is_some()
+            || accepted != first
+    }
     /// The GDN journal stands at the window's first row, the attention reads of the window are complete and
     /// no device lease or phase is in flight: returns the chunk start.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn gdn_micro_start(&self, layer: LayerId, (first, end): (usize, usize), count: usize) -> Result<GdnChunkStart> {
         let journal = self.gdn_chunk.as_ref().ok_or(Error::IdentityMismatch)?;
         if self.device_gdn_lease()?.is_some()
-            || self.next_layer != layer.get()
-            || self.next_row != first
-            || self.attention_next != end
-            || self.batch_layer.is_some()
-            || self.attention_layer != Some(layer)
-            || self.attention_authorized.is_some()
-            || journal.accepted != first
+            || self.gdn_micro_cursors_off(layer, (first, end), journal.accepted)
             || count != end - first
             || !(1..=64).contains(&count)
         {

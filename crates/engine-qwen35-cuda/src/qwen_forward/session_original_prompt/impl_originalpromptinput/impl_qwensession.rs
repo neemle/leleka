@@ -42,6 +42,23 @@ impl<'driver> QwenSession<'driver> {
             qsa: self.resident_qsa_states.clone(),
         })
     }
+    /// One QSA slot: the saved witness validates at the checkpoint position and names the live layer's current prior.
+    fn check_restore_slot(
+        &self,
+        binding: &ModelBinding,
+        slot: usize,
+        layers: &[Option<ResidentQsaLayer<'driver>>; STATE_CAPACITY],
+        prior: &OriginalSessionCheckpoint<'driver>,
+    ) -> Result<()> {
+        let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
+        let saved = prior.qsa[slot].as_ref().ok_or(Error::IdentityMismatch)?;
+        saved.validate_for_session(binding, self, layer, prior.origin.next_position())?;
+        let actual = layers[slot].as_ref().ok_or(Error::IdentityMismatch)?.current();
+        if self.resident_qsa_states[slot].as_ref().is_none_or(|current| !current.same_prior(&actual)) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
     /// The saved witnesses validate at the checkpoint position and still name the live layers' current priors.
     fn check_restore_slots(
         &self,
@@ -51,13 +68,7 @@ impl<'driver> QwenSession<'driver> {
     ) -> Result<()> {
         for slot in 0..48 {
             if self.qsa_layers[slot] {
-                let layer = LayerId::new(slot as u64, Dimension::new(48)?)?;
-                let saved = prior.qsa[slot].as_ref().ok_or(Error::IdentityMismatch)?;
-                saved.validate_for_session(binding, self, layer, prior.origin.next_position())?;
-                let actual = layers[slot].as_ref().ok_or(Error::IdentityMismatch)?.current();
-                if self.resident_qsa_states[slot].as_ref().is_none_or(|current| !current.same_prior(&actual)) {
-                    return Err(Error::IdentityMismatch);
-                }
+                self.check_restore_slot(binding, slot, layers, prior)?;
             } else if prior.qsa[slot].is_some() || layers[slot].is_some() {
                 return Err(Error::IdentityMismatch);
             }
@@ -115,6 +126,34 @@ impl<'driver> QwenSession<'driver> {
         self.qsa_states = std::array::from_fn(|_| None);
         self.resident_qsa_states = restored;
     }
+    /// The checkpoint is on this session's branch, not ahead of it, and the binding matches.
+    fn restore_rejected(
+        &self,
+        binding: &ModelBinding,
+        prior: &OriginalSessionCheckpoint<'driver>,
+        origin: &TargetStepOrigin,
+    ) -> bool {
+        !prior.origin.same_branch(origin)
+            || prior.origin.next_position() > self.next_position
+            || !self.binding.matches(&binding.identity())
+    }
+    /// Fence the rejected branch before physical rollback. A failed rollback
+    /// cannot leave an old capability addressing the partly restored image.
+    fn fence_rejected_branch(&mut self) -> Result<()> {
+        let generation = self.checkpoint_generation.checked_add(1).ok_or(Error::Overflow)?;
+        self.complete_cuda()?;
+        self.checkpoint_generation = generation;
+        Ok(())
+    }
+    /// The native batch workspace of the retained context.
+    fn restore_workspace<'a>(
+        &self,
+        binding: &ModelBinding,
+        dense: &'a DenseWeightCache<'driver>,
+    ) -> Result<std::cell::RefMut<'a, leleka_cuda_driver::NativeBatchWorkspace<'driver>>> {
+        let context = dense.retained_context(binding, self.mtp_context()?)?;
+        dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)
+    }
     pub(in crate::qwen_forward) fn restore_original_checkpoint(
         &mut self,
         binding: &ModelBinding,
@@ -123,20 +162,12 @@ impl<'driver> QwenSession<'driver> {
         prior: &OriginalSessionCheckpoint<'driver>,
     ) -> Result<()> {
         let origin = self.target_origin()?;
-        if !prior.origin.same_branch(&origin)
-            || prior.origin.next_position() > self.next_position
-            || !self.binding.matches(&binding.identity())
-        {
+        if self.restore_rejected(binding, prior, &origin) {
             return Err(Error::IdentityMismatch);
         }
         self.check_restore_slots(binding, layers, prior)?;
-        let generation = self.checkpoint_generation.checked_add(1).ok_or(Error::Overflow)?;
-        self.complete_cuda()?;
-        // Fence the rejected branch before physical rollback. A failed rollback
-        // cannot leave an old capability addressing the partly restored image.
-        self.checkpoint_generation = generation;
-        let context = dense.retained_context(binding, self.mtp_context()?)?;
-        let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
+        self.fence_rejected_branch()?;
+        let mut workspace = self.restore_workspace(binding, dense)?;
         let (restored, first_error) = self.restore_layers(binding, dense, layers, (prior, &mut workspace))?;
         drop(workspace);
         self.fail_first(first_error)?;
@@ -272,6 +303,26 @@ impl<'driver> QwenSession<'driver> {
         }
         Ok((restored, first_error))
     }
+    /// Bump the branch generation, fencing every older checkpoint, after the device is idle.
+    fn fence_import_branch(&mut self) -> Result<()> {
+        let generation = self.checkpoint_generation.checked_add(1).ok_or(Error::Overflow)?;
+        {
+            let _p = super::super::super::super::original_serve_profile::span("prefix.import_sync");
+            self.complete_cuda()?;
+        }
+        self.checkpoint_generation = generation;
+        Ok(())
+    }
+    /// The native batch workspace of the retained context, profiled from the workspace lookup on.
+    fn import_workspace<'a>(
+        &self,
+        binding: &ModelBinding,
+        dense: &'a DenseWeightCache<'driver>,
+    ) -> Result<std::cell::RefMut<'a, leleka_cuda_driver::NativeBatchWorkspace<'driver>>> {
+        let context = dense.retained_context(binding, self.mtp_context()?)?;
+        let _p = super::super::super::super::original_serve_profile::span("prefix.import_workspace");
+        dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)
+    }
     /// Make the session and the twelve physical layers stand at `parked`, writing the cells of `blocks` (the layers'
     /// cells below the position that no block names must already hold the parked prefix; the caller knows which).
     /// Unlike `restore_original_checkpoint` this accepts a point of ANOTHER lineage, because everything a lineage
@@ -286,17 +337,8 @@ impl<'driver> QwenSession<'driver> {
         blocks: &[&ParkedBlock],
     ) -> Result<()> {
         self.check_import(binding, layers, (parked, blocks))?;
-        let generation = self.checkpoint_generation.checked_add(1).ok_or(Error::Overflow)?;
-        {
-            let _p = super::super::super::super::original_serve_profile::span("prefix.import_sync");
-            self.complete_cuda()?;
-        }
-        self.checkpoint_generation = generation;
-        let context = dense.retained_context(binding, self.mtp_context()?)?;
-        let mut workspace = {
-            let _p = super::super::super::super::original_serve_profile::span("prefix.import_workspace");
-            dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?
-        };
+        self.fence_import_branch()?;
+        let mut workspace = self.import_workspace(binding, dense)?;
         let (restored, first_error) = self.import_layers(binding, dense, layers, (parked, blocks), &mut workspace)?;
         drop(workspace);
         self.fail_first(first_error)?;

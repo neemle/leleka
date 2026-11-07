@@ -94,17 +94,16 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         self.gdn_chunk.as_mut().ok_or(Error::IdentityMismatch)?.accepted += 1;
         Ok(())
     }
-    pub(in crate::qwen_forward) fn validate_ffn_row(
+    /// The proof does not name the batch row stored for `index` at `layer`, or the window cursors are off.
+    fn ffn_row_mismatch(
         &self,
-        index: usize,
-        layer: LayerId,
+        (first, end): (usize, usize),
+        (index, layer): (usize, LayerId),
         row: &ChunkFfnRow,
-    ) -> Result<()> {
-        let (first, end) = self.phase_span()?;
+        stored: &Rc<()>,
+    ) -> bool {
         let proof = &row.proof;
-        self.validate_window_proof(&proof.window)?;
-        let stored = self.batch_rows.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
-        if self.batch_layer != Some(layer)
+        self.batch_layer != Some(layer)
             || index < first
             || index >= end
             || self.next_row != end
@@ -113,7 +112,17 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             || proof.layer != layer
             || !Rc::ptr_eq(&self.chunk, &proof.chunk)
             || !Rc::ptr_eq(stored, &proof.proof)
-        {
+    }
+    pub(in crate::qwen_forward) fn validate_ffn_row(
+        &self,
+        index: usize,
+        layer: LayerId,
+        row: &ChunkFfnRow,
+    ) -> Result<()> {
+        let span = self.phase_span()?;
+        self.validate_window_proof(&row.proof.window)?;
+        let stored = self.batch_rows.get(index).and_then(Option::as_ref).ok_or(Error::IdentityMismatch)?;
+        if self.ffn_row_mismatch(span, (index, layer), row, stored) {
             return Err(Error::IdentityMismatch);
         }
         let (token, position) = self.row_ids(index)?;
@@ -148,6 +157,27 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         Ok((result?, row.proof))
     }
+    /// A source-owned attention row holds no PLE history of its own.
+    fn check_source_owned_ple(&self, step: &QwenStepTxn<'_, 'driver>) -> Result<()> {
+        let index = self.attention_authorized.ok_or(Error::IdentityMismatch)?;
+        if self.attention_sources.get(index).and_then(Option::as_ref).is_none() || step.ple_pending.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    /// Layer one releases the pending PLE state into the rolling prior.
+    fn roll_ple_layer_one(
+        &mut self,
+        step: &mut QwenStepTxn<'_, 'driver>,
+        (position, next_position): (Position, u64),
+    ) -> Result<()> {
+        let next = step.ple_pending.take().ok_or(Error::Unsupported(Stage::Input))?.into_prior();
+        if next.next_position() != next_position {
+            return Err(Error::IdentityMismatch);
+        }
+        self.next_ple = Some(next);
+        self.record_verification_ple(self.next_row, position)
+    }
     /// Validate the PLE history of the step: a source-owned row holds none, other rows admit it at layer one only.
     fn roll_pending_ple(
         &mut self,
@@ -156,17 +186,9 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         (position, next_position): (Position, u64),
     ) -> Result<()> {
         if self.attention_layer == Some(layer) {
-            let index = self.attention_authorized.ok_or(Error::IdentityMismatch)?;
-            if self.attention_sources.get(index).and_then(Option::as_ref).is_none() || step.ple_pending.is_some() {
-                return Err(Error::IdentityMismatch);
-            }
+            self.check_source_owned_ple(step)?;
         } else if layer.get() == 1 && self.session.ple_required {
-            let next = step.ple_pending.take().ok_or(Error::Unsupported(Stage::Input))?.into_prior();
-            if next.next_position() != next_position {
-                return Err(Error::IdentityMismatch);
-            }
-            self.next_ple = Some(next);
-            self.record_verification_ple(self.next_row, position)?;
+            self.roll_ple_layer_one(step, (position, next_position))?;
         } else if step.ple_pending.is_some() {
             return Err(Error::IdentityMismatch);
         }

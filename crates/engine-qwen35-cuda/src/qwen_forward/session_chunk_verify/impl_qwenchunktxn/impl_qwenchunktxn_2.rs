@@ -3,6 +3,12 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The device lease and the verification workspace a replay runs on.
+type ReplayInputs<'ctx> = (
+    Rc<crate::qwen_forward::gdn::verification::ActiveLease>,
+    Rc<std::cell::RefCell<crate::qwen_forward::gdn::verification::Workspace<'ctx>>>,
+);
+
 impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     pub(in crate::qwen_forward) fn validate_verification_source(
         binding: &ModelBinding,
@@ -32,8 +38,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             return Err(Error::IdentityMismatch);
         }
         let end = session.next_position.checked_add(tokens as u64).ok_or(Error::Overflow)?;
-        let extra = verification_extra_charge(tokens, end)?;
-        let total = host_charge_bounded(tokens, end, 256)?.checked_add(extra).ok_or(Error::Overflow)?;
+        let total = verification_total_charge(tokens, end)?;
         if end >= u64::from(binding.input_constants().context_length())
             || end >= crate::qwen_forward::contract::serving_cells()
         {
@@ -82,22 +87,35 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         Ok(())
     }
+    /// The device-GDN verification workspace of the cache, with its metadata admitted under the host cap.
+    fn admit_device_gdn<'ctx>(
+        &self,
+        binding: &ModelBinding,
+        cache: &crate::qwen_forward::dense_weight_cache::DenseWeightCache<'ctx>,
+        host_remaining: usize,
+    ) -> Result<Option<Rc<std::cell::RefCell<crate::qwen_forward::gdn::verification::Workspace<'ctx>>>>> {
+        self.check()?;
+        self.origin.validate(self.session)?;
+        let context = self.session.mtp_context()?;
+        let Some(workspace) = cache.gdn_verification_workspace(binding, context)? else {
+            return Ok(None);
+        };
+        let metadata = workspace.try_borrow().map_err(|_| Error::IdentityMismatch)?.metadata_bytes()?;
+        self.admit_verification_charge(metadata, host_remaining)?;
+        Ok(Some(workspace))
+    }
     pub(in crate::qwen_forward) fn enable_device_gdn_verification(
         &mut self,
         binding: &ModelBinding,
         cache: &crate::qwen_forward::dense_weight_cache::DenseWeightCache<'_>,
         host_remaining: usize,
     ) -> Result<()> {
-        self.check()?;
-        self.origin.validate(self.session)?;
-        let context = self.session.mtp_context()?;
-        let Some(workspace) = cache.gdn_verification_workspace(binding, context)? else {
+        let Some(workspace) = self.admit_device_gdn(binding, cache, host_remaining)? else {
             return Ok(());
         };
-        let metadata = workspace.try_borrow().map_err(|_| Error::IdentityMismatch)?.metadata_bytes()?;
-        self.admit_verification_charge(metadata, host_remaining)?;
+        let window_off = self.rows.len() > 3 || self.next_layer != 0 || self.next_row != 0;
         let journal = self.verification.as_mut().ok_or(Error::IdentityMismatch)?;
-        if journal.device_lease.is_some() || self.rows.len() > 3 || self.next_layer != 0 || self.next_row != 0 {
+        if journal.device_lease.is_some() || window_off {
             return Err(Error::IdentityMismatch);
         }
         let lease = workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.begin(
@@ -183,10 +201,48 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let proofs = self.slot_proofs(slot, layer, lease, count)?;
         let prior =
             workspace.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.replay(lease, &proofs, cancelled)?;
+        self.validate_replayed_prior(&prior, layer, count)?;
+        Ok(prior)
+    }
+    /// The replayed prior stands at the end of the first `count` rows.
+    fn validate_replayed_prior(&self, prior: &GdnPrior, layer: LayerId, count: usize) -> Result<()> {
         let end = self.start_position().checked_add(count as u64).ok_or(Error::Overflow)?;
         let end = Position::new(end, crate::qwen_forward::contract::position_dimension())?;
-        prior.validate(&self.session.binding, &self.session.gdn_owner, layer, end)?;
-        Ok(prior)
+        prior.validate(&self.session.binding, &self.session.gdn_owner, layer, end)
+    }
+    /// Replay every GDN layer's device proofs; the other slots stay empty.
+    fn replay_all_slots(
+        &self,
+        count: usize,
+        (lease, workspace): (
+            &Rc<crate::qwen_forward::gdn::verification::ActiveLease>,
+            &std::cell::RefCell<crate::qwen_forward::gdn::verification::Workspace<'_>>,
+        ),
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<[Option<GdnPrior>; STATE_CAPACITY]> {
+        let mut sealed = std::array::from_fn(|_| None);
+        for (slot, output) in sealed.iter_mut().enumerate() {
+            if !self.session.gdn_layers[slot] {
+                continue;
+            }
+            *output = Some(self.replay_slot(slot, count, (lease, workspace), cancelled)?);
+        }
+        Ok(sealed)
+    }
+    /// The live device lease and the verification workspace, for a replay of the first `count` rows.
+    fn replay_inputs<'ctx>(
+        &self,
+        binding: &ModelBinding,
+        cache: &crate::qwen_forward::dense_weight_cache::DenseWeightCache<'ctx>,
+        count: usize,
+    ) -> Result<ReplayInputs<'ctx>> {
+        let lease = self.device_gdn_lease()?.ok_or(Error::IdentityMismatch)?;
+        if count == 0 || count > self.rows.len() {
+            return Err(Error::IdentityMismatch);
+        }
+        let workspace =
+            cache.gdn_verification_workspace(binding, self.session.mtp_context()?)?.ok_or(Error::IdentityMismatch)?;
+        Ok((lease, workspace))
     }
     pub(in super::super) fn replay_device_prefix(
         &self,
@@ -195,19 +251,8 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         count: usize,
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<[Option<GdnPrior>; STATE_CAPACITY]> {
-        let lease = self.device_gdn_lease()?.ok_or(Error::IdentityMismatch)?;
-        if count == 0 || count > self.rows.len() {
-            return Err(Error::IdentityMismatch);
-        }
-        let workspace =
-            cache.gdn_verification_workspace(binding, self.session.mtp_context()?)?.ok_or(Error::IdentityMismatch)?;
-        let mut sealed = std::array::from_fn(|_| None);
-        for (slot, output) in sealed.iter_mut().enumerate() {
-            if !self.session.gdn_layers[slot] {
-                continue;
-            }
-            *output = Some(self.replay_slot(slot, count, (&lease, &workspace), &mut cancelled)?);
-        }
+        let (lease, workspace) = self.replay_inputs(binding, cache, count)?;
+        let sealed = self.replay_all_slots(count, (&lease, &workspace), &mut cancelled)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
@@ -257,6 +302,37 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             crate::qwen_forward::contract::position_dimension(),
         )
     }
+    /// The chunk is the layer-one GDN chunk of this transaction, with the same extent and first row.
+    fn ple_chunk_extent(&self, start: &GdnChunkAnchor) -> bool {
+        Rc::ptr_eq(&start.chunk, &self.chunk)
+            && start.layer.get() == 1
+            && self.next_layer == 1
+            && start.count == self.rows.len()
+            && start.end == self.end
+            && self.rows.first().is_some_and(|row| row.position == start.first)
+    }
+    /// The row sits at `position` inside the phase window and has completed layer zero only.
+    fn ple_row_matches(
+        start: &GdnChunkAnchor,
+        row: &Row,
+        (index, position): (usize, Position),
+        (first, end): (usize, usize),
+    ) -> bool {
+        start.first.get().checked_add(index as u64) == Some(position.get())
+            && row.position == position
+            && row.completed == 1
+            && index >= first
+            && index < end
+    }
+    /// The cursors and the journal stand at the first row of the window, with no batch or authorisation open.
+    fn ple_cursors_at(&self, journal: &GdnChunkJournal, (first, index): (usize, usize)) -> bool {
+        self.next_row == first
+            && self.attention_layer == Some(journal.start.0.layer)
+            && self.attention_next == index
+            && self.batch_layer.is_none()
+            && self.attention_authorized.is_none()
+            && journal.accepted == first
+    }
     /// The row is the next PLE row of the layer-one GDN chunk: same chunk, extent and position, none ahead of it.
     fn ple_row_in_chunk(
         &self,
@@ -266,23 +342,9 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         (first, end): (usize, usize),
     ) -> bool {
         let start = &journal.start.0;
-        Rc::ptr_eq(&start.chunk, &self.chunk)
-            && start.layer.get() == 1
-            && self.next_layer == 1
-            && start.count == self.rows.len()
-            && start.end == self.end
-            && self.rows.first().is_some_and(|row| row.position == start.first)
-            && start.first.get().checked_add(index as u64) == Some(position.get())
-            && row.position == position
-            && row.completed == 1
-            && index >= first
-            && index < end
-            && self.next_row == first
-            && self.attention_layer == Some(start.layer)
-            && self.attention_next == index
-            && self.batch_layer.is_none()
-            && self.attention_authorized.is_none()
-            && journal.accepted == first
+        self.ple_chunk_extent(start)
+            && Self::ple_row_matches(start, row, (index, position), (first, end))
+            && self.ple_cursors_at(journal, (first, index))
     }
     // PLE completes before this layer's GDN recurrence consumes its rows.
     // Its genuine next prior may be journaled without claiming a GDN prior.
@@ -318,4 +380,10 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         state.ple = Some(prior.clone());
         Ok(())
     }
+}
+
+/// The host charge of `tokens` rows ending at `end` plus the verification extra charge.
+fn verification_total_charge(tokens: usize, end: u64) -> Result<usize> {
+    let extra = verification_extra_charge(tokens, end)?;
+    host_charge_bounded(tokens, end, 256)?.checked_add(extra).ok_or(Error::Overflow)
 }

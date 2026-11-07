@@ -66,22 +66,28 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     ) -> Result<(T, PreparedLayerRow)> {
         self.prepare_layer_batch_internal(index, layer, |step| execute(step).map(|prepared| (prepared, None)))
     }
+    /// The attention phase does not authorise this row for a batch.
+    fn batch_gate_closed(&self, index: usize) -> bool {
+        (self.windowed && self.attention_layer.is_none())
+            || (self.attention_layer.is_some() && self.attention_authorized != Some(index))
+    }
+    /// The row is not the next row of `layer`, or the open batch belongs to another layer.
+    fn batch_cursor_off(&self, index: usize, layer: LayerId) -> bool {
+        layer.get() != self.next_layer
+            || index != self.next_row
+            || layer.get() >= 48
+            || self.rows.get(index).is_none_or(|r| r.completed != layer.get())
+            || self.batch_layer.is_some_and(|current| current != layer)
+    }
     /// The row is inside the active phase and is the next one of `layer`, whose batch it may open or continue.
     fn check_batch_row(&self, index: usize, layer: LayerId, (first, end): (usize, usize)) -> Result<()> {
         if index < first || index >= end {
             return Err(Error::IdentityMismatch);
         }
-        if (self.windowed && self.attention_layer.is_none())
-            || (self.attention_layer.is_some() && self.attention_authorized != Some(index))
-        {
+        if self.batch_gate_closed(index) {
             return Err(Error::IdentityMismatch);
         }
-        if layer.get() != self.next_layer
-            || index != self.next_row
-            || layer.get() >= 48
-            || self.rows.get(index).is_none_or(|r| r.completed != layer.get())
-            || self.batch_layer.is_some_and(|current| current != layer)
-        {
+        if self.batch_cursor_off(index, layer) {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
@@ -169,6 +175,13 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         result
     }
+    /// Every FFN row of the micro window is still the sealed row of its index.
+    fn validate_ffn_rows(&self, layer: LayerId, rows: &[ChunkFfnRow]) -> Result<()> {
+        for (index, row) in rows.iter().enumerate() {
+            self.validate_ffn_row(self.micro_row_index(index)?, layer, row)?;
+        }
+        Ok(())
+    }
     /// Closed experimental FFN execution retains an immutable borrow of the
     /// actual transaction, so every D2D copy can revalidate its real row seal.
     pub(in crate::qwen_forward) fn batch_outputs_ffn<T>(
@@ -180,13 +193,9 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         if rows.len() != self.micro_len()? || !(1..=64).contains(&rows.len()) {
             return Err(Error::InvalidDimension);
         }
-        for (index, row) in rows.iter().enumerate() {
-            self.validate_ffn_row(self.micro_row_index(index)?, layer, row)?;
-        }
+        self.validate_ffn_rows(layer, rows)?;
         let result = execute(self, self.session.mtp_context()?).and_then(|value| {
-            for (index, row) in rows.iter().enumerate() {
-                self.validate_ffn_row(self.micro_row_index(index)?, layer, row)?;
-            }
+            self.validate_ffn_rows(layer, rows)?;
             Ok(value)
         });
         if let Err(error) = &result {

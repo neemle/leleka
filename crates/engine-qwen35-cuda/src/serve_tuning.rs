@@ -46,7 +46,11 @@ impl Tuning {
         let tuning: Tuning =
             serde_json::from_str(text).map_err(|error| format!("invalid settings document: {error}"))?;
         if tuning == Tuning::default() {
-            return Err("the settings document changes nothing (members: context_tokens, prefill_capacity, kv_resident, prefix_cache_mib, prefix_cache_tail, prefix_cache_block, prefix_retention_min, cpu_workers, spec_min_p)".into());
+            return Err(
+                "the settings document changes nothing (members: context_tokens, prefill_capacity, kv_resident, \
+                prefix_cache_mib, prefix_cache_tail, prefix_cache_block, prefix_retention_min, cpu_workers, spec_min_p)"
+                    .into(),
+            );
         }
         Ok(tuning)
     }
@@ -64,7 +68,8 @@ impl Tuning {
         self.apply_workers(&mut applied)?;
         self.apply_spec_min_p(&mut applied)?;
         self.apply_prefix(&mut applied)?;
-        // a block larger than the (possibly new) prefill chunk is refused by the stack; catch it here with a clear message
+        // a block larger than the (possibly new) prefill chunk is refused by the stack;
+        // catch it here with a clear message
         let chunk = applied.next.prefill_capacity.unwrap_or(2048);
         if let Some(prefix) = &applied.next.prefix_cache {
             if prefix.block_tokens > chunk {
@@ -114,7 +119,8 @@ impl Tuning {
             let in_force = applied.next.kv_resident.unwrap_or(DEFAULT_KV_RESIDENT);
             if cells != in_force {
                 return Err(format!(
-                    "kv_resident is fixed for the life of the process (now {in_force}); change it with a restart (`leleka up --kv-resident`)"
+                    "kv_resident is fixed for the life of the process (now {in_force}); \
+                     change it with a restart (`leleka up --kv-resident`)"
                 ));
             }
         }
@@ -171,18 +177,10 @@ impl Tuning {
             prefix.budget_bytes = prefix_budget(text)?;
         }
         if let Some(tail) = &self.prefix_cache_tail {
-            prefix.tail = match tail.as_str() {
-                "off" => PrefixTail::Off,
-                "prompt" => PrefixTail::Prompt,
-                "reply" => PrefixTail::Reply,
-                _ => return Err("prefix_cache_tail must be off, prompt or reply".into()),
-            };
+            prefix.tail = prefix_tail(tail)?;
         }
         if let Some(block) = self.prefix_cache_block {
-            if block % 256 != 0 || block > 8192 {
-                return Err("prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)".into());
-            }
-            prefix.block_tokens = block;
+            prefix.block_tokens = prefix_block(block)?;
         }
         if let Some(minutes) = self.prefix_retention_min {
             prefix.retention_s = Some(minutes.saturating_mul(60));
@@ -211,6 +209,24 @@ struct Applied {
     changed: Vec<&'static str>,
 }
 
+/// The request-end checkpoint mode named by the document.
+fn prefix_tail(tail: &str) -> Result<PrefixTail, String> {
+    match tail {
+        "off" => Ok(PrefixTail::Off),
+        "prompt" => Ok(PrefixTail::Prompt),
+        "reply" => Ok(PrefixTail::Reply),
+        _ => Err("prefix_cache_tail must be off, prompt or reply".into()),
+    }
+}
+
+/// The prefix block size named by the document: a multiple of 256, at most 8192.
+fn prefix_block(block: usize) -> Result<usize, String> {
+    if block % 256 != 0 || block > 8192 {
+        return Err("prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)".into());
+    }
+    Ok(block)
+}
+
 /// The host-RAM budget of the prefix cache: `"auto"`, `"off"` (or `"0"`), or a size in MiB.
 fn prefix_budget(text: &str) -> Result<Option<u64>, String> {
     Ok(match text.trim().to_ascii_lowercase().as_str() {
@@ -226,6 +242,26 @@ fn prefix_budget(text: &str) -> Result<Option<u64>, String> {
     })
 }
 
+/// The reported name of a request-end checkpoint mode.
+fn tail_name(tail: &PrefixTail) -> &'static str {
+    match tail {
+        PrefixTail::Off => "off",
+        PrefixTail::Prompt => "prompt",
+        PrefixTail::Reply => "reply",
+    }
+}
+
+/// The prefix-cache members of the reported settings.
+fn describe_prefix(p: &PrefixCacheOptions, prefix_budget_bytes: Option<u64>) -> Value {
+    json!({
+        "budget_mib": prefix_budget_bytes.map(|b| b >> 20),
+        "requested": p.budget_bytes.map_or(json!("auto"), |b| json!(b >> 20)),
+        "tail": tail_name(&p.tail),
+        "block_tokens": p.block_tokens,
+        "retention_min": p.retention_s.map_or(60, |s| s / 60),
+    })
+}
+
 /// The settings an engine reports (`telemetry.settings`, the reply of a reconfigure).
 pub fn describe(
     options: &OriginalServeOptions,
@@ -233,15 +269,7 @@ pub fn describe(
     cpu_workers_effective: i32,
     prefix_budget_bytes: Option<u64>,
 ) -> Value {
-    let prefix = options.prefix_cache.as_ref().map(|p: &PrefixCacheOptions| {
-        json!({
-            "budget_mib": prefix_budget_bytes.map(|b| b >> 20),
-            "requested": p.budget_bytes.map_or(json!("auto"), |b| json!(b >> 20)),
-            "tail": match p.tail { PrefixTail::Off => "off", PrefixTail::Prompt => "prompt", PrefixTail::Reply => "reply" },
-            "block_tokens": p.block_tokens,
-            "retention_min": p.retention_s.map_or(60, |s| s / 60),
-        })
-    });
+    let prefix = options.prefix_cache.as_ref().map(|p| describe_prefix(p, prefix_budget_bytes));
     json!({
         "context_tokens": context_tokens,
         "prefill_capacity": options.prefill_capacity.unwrap_or(2048),
@@ -254,128 +282,4 @@ pub fn describe(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn base() -> (OriginalServeOptions, u32) {
-        let options = OriginalServeOptions {
-            prefix_cache: Some(PrefixCacheOptions {
-                tail: PrefixTail::Off,
-                budget_bytes: None,
-                block_tokens: 0,
-                retention_s: None,
-            }),
-            ..OriginalServeOptions::default()
-        };
-        (options, 262_144)
-    }
-
-    #[test]
-    fn an_empty_or_unknown_document_is_refused() {
-        assert!(Tuning::parse("{}").is_err());
-        assert!(Tuning::parse("{\"context\": 5}").unwrap_err().contains("unknown field"));
-        assert!(Tuning::parse("not json").is_err());
-    }
-
-    #[test]
-    fn values_apply_and_the_changed_members_are_named() {
-        let (mut options, mut context) = base();
-        let tuning = Tuning::parse(r#"{"context_tokens":65536,"prefix_cache_tail":"reply","prefix_cache_mib":"20480","prefill_capacity":8192,"prefix_cache_block":8192,"prefix_retention_min":30,"cpu_workers":8,"spec_min_p":0.5}"#).unwrap();
-        let changed = tuning.apply(&mut options, &mut context).unwrap();
-        assert_eq!(context, 65_536);
-        assert_eq!(options.prefill_capacity, Some(8192));
-        assert_eq!(options.cpu_workers, Some(8));
-        assert_eq!(options.spec_min_p, 0.5);
-        let prefix = options.prefix_cache.as_ref().unwrap();
-        assert_eq!(
-            (prefix.tail, prefix.budget_bytes, prefix.block_tokens, prefix.retention_s),
-            (PrefixTail::Reply, Some(20_480 << 20), 8192, Some(1800))
-        );
-        for name in [
-            "context_tokens",
-            "prefill_capacity",
-            "cpu_workers",
-            "spec_min_p",
-            "prefix_cache_mib",
-            "prefix_cache_tail",
-            "prefix_cache_block",
-            "prefix_retention_min",
-        ] {
-            assert!(changed.contains(&name), "{name} in {changed:?}");
-        }
-        // the same document again changes nothing
-        assert!(tuning.apply(&mut options, &mut context).unwrap().is_empty());
-    }
-
-    #[test]
-    fn invalid_values_change_nothing() {
-        for bad in [
-            r#"{"context_tokens":0}"#,
-            r#"{"context_tokens":300000}"#,
-            r#"{"prefill_capacity":5000}"#,
-            r#"{"kv_resident":1000}"#,
-            r#"{"kv_resident":0}"#, // fixed per process: only the value in force is accepted
-            r#"{"cpu_workers":0}"#,
-            r#"{"cpu_workers":16}"#,
-            r#"{"spec_min_p":1.5}"#,
-            r#"{"prefix_cache_tail":"always"}"#,
-            r#"{"prefix_cache_mib":"lots"}"#,
-            r#"{"prefix_cache_block":300}"#,
-            r#"{"prefix_cache_block":8192}"#, // larger than the default 2048 chunk
-        ] {
-            let (mut options, mut context) = base();
-            let before = (options.clone().prefill_capacity, context);
-            let result = Tuning::parse(bad).and_then(|t| t.apply(&mut options, &mut context));
-            assert!(result.is_err(), "{bad}");
-            assert_eq!((options.prefill_capacity, context), before, "{bad} must change nothing");
-        }
-    }
-
-    #[test]
-    fn the_resident_kv_window_is_accepted_only_at_the_value_in_force() {
-        let (mut options, mut context) = base();
-        let changed = Tuning::parse(r#"{"kv_resident":32768,"context_tokens":100000}"#)
-            .unwrap()
-            .apply(&mut options, &mut context)
-            .unwrap();
-        assert_eq!(changed, vec!["context_tokens"]);
-        options.kv_resident = Some(40_960);
-        assert!(
-            Tuning::parse(r#"{"kv_resident":32768}"#)
-                .unwrap()
-                .apply(&mut options, &mut context)
-                .unwrap_err()
-                .contains("restart")
-        );
-        assert!(
-            Tuning::parse(r#"{"kv_resident":40960,"prefill_capacity":4096}"#)
-                .unwrap()
-                .apply(&mut options, &mut context)
-                .is_ok()
-        );
-    }
-
-    #[test]
-    fn the_prefix_cache_can_be_switched_off_and_back_on() {
-        let (mut options, mut context) = base();
-        Tuning::parse(r#"{"prefix_cache_mib":"off"}"#).unwrap().apply(&mut options, &mut context).unwrap();
-        assert!(options.prefix_cache.is_none());
-        let changed = Tuning::parse(r#"{"prefix_cache_mib":"auto","prefix_cache_tail":"prompt"}"#)
-            .unwrap()
-            .apply(&mut options, &mut context)
-            .unwrap();
-        assert_eq!(options.prefix_cache.as_ref().unwrap().tail, PrefixTail::Prompt);
-        assert!(changed.contains(&"prefix_cache_mib"));
-    }
-
-    #[test]
-    fn describe_reports_the_defaults_the_engine_applies() {
-        let (options, context) = base();
-        let doc = describe(&options, context, 16, Some(13 << 30));
-        assert_eq!(doc["prefill_capacity"], 2048);
-        assert_eq!(doc["kv_resident"], 32768);
-        assert_eq!(doc["prefix_cache"]["requested"], "auto");
-        assert_eq!(doc["prefix_cache"]["budget_mib"], 13 * 1024);
-        assert_eq!(doc["prefix_cache"]["retention_min"], 60);
-    }
-}
+mod tests;
