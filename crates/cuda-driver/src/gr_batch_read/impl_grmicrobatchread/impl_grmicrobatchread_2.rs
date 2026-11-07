@@ -104,18 +104,29 @@ impl<'ctx> GrMicrobatchRead<'ctx> {
             let buffer = buffer.as_ref().ok_or(Error::ContextPoisoned)?;
             self.handle(i, self.tokens - 1)?;
             let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
-            for prior in self.buffers[..i].iter().flatten() {
-                if handle.overlaps(buffer.bytes, prior.handle.ok_or(Error::ContextPoisoned)?, prior.bytes) {
-                    return Err(Error::OutputAliasesInput);
-                }
+            self.check_aliases(i, buffer, handle, weights)?;
+        }
+        Ok(())
+    }
+    /// Buffer `i` overlaps no earlier buffer and no weight, and every weight belongs to this context.
+    fn check_aliases(
+        &self,
+        i: usize,
+        buffer: &DeviceBuffer<'_>,
+        handle: ffi::BufferHandle,
+        weights: &[&DeviceBuffer<'_>],
+    ) -> Result<()> {
+        for prior in self.buffers[..i].iter().flatten() {
+            if handle.overlaps(buffer.bytes, prior.handle.ok_or(Error::ContextPoisoned)?, prior.bytes) {
+                return Err(Error::OutputAliasesInput);
             }
-            for weight in weights {
-                if !std::ptr::eq(self.context, weight.context) {
-                    return Err(Error::ContextMismatch);
-                }
-                if handle.overlaps(buffer.bytes, weight.handle.ok_or(Error::ContextPoisoned)?, weight.bytes) {
-                    return Err(Error::OutputAliasesInput);
-                }
+        }
+        for weight in weights {
+            if !std::ptr::eq(self.context, weight.context) {
+                return Err(Error::ContextMismatch);
+            }
+            if handle.overlaps(buffer.bytes, weight.handle.ok_or(Error::ContextPoisoned)?, weight.bytes) {
+                return Err(Error::OutputAliasesInput);
             }
         }
         Ok(())

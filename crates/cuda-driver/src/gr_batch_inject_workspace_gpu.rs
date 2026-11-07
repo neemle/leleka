@@ -40,34 +40,46 @@ fn inputs(tokens: usize, pattern: usize) -> [Vec<f32>; 3] {
 
 // All actual old owners are explicitly closed even on a comparison refusal.
 fn original(context: &Context<'_>, shape: GrBatchInjectShape, source: &[Vec<f32>; 3]) -> Result<Products> {
-    let mut buffers: [Option<DeviceBuffer<'_>>; 4] = std::array::from_fn(|_| None);
-    let result = (|| {
-        for (i, size) in ROW_BYTES.into_iter().enumerate() {
-            buffers[i] = Some(context.allocate(size * shape.tokens())?);
-        }
-        for (buffer, source) in buffers.iter_mut().zip(source).take(3) {
-            buffer.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&bytes(source))?;
-        }
-        let (sources, output) = buffers.split_at_mut(3);
-        context.gr_batch_inject_residual_f32(
-            shape.tokens(),
-            sources[0].as_ref().ok_or(Error::ContextPoisoned)?,
-            sources[1].as_ref().ok_or(Error::ContextPoisoned)?,
-            sources[2].as_ref().ok_or(Error::ContextPoisoned)?,
-            output[0].as_mut().ok_or(Error::ContextPoisoned)?,
-        )?;
-        let mut products: Products = std::array::from_fn(|_| Vec::new());
-        for (i, buffer) in buffers.iter().enumerate() {
-            products[i] =
-                buffer.as_ref().ok_or(Error::ContextPoisoned)?.copy_to_owned(ROW_BYTES[i] * shape.tokens())?;
-        }
-        Ok(products)
-    })();
+    let mut buffers: Buffers<'_> = std::array::from_fn(|_| None);
+    let result = original_run(context, shape, source, &mut buffers);
     let mut cleanup = Ok(());
     for buffer in buffers.into_iter().flatten() {
         cleanup = combine(cleanup, buffer.release());
     }
     combine(result, cleanup)
+}
+type Buffers<'c> = [Option<DeviceBuffer<'c>>; 4];
+fn original_run<'c>(
+    context: &'c Context<'_>,
+    shape: GrBatchInjectShape,
+    source: &[Vec<f32>; 3],
+    buffers: &mut Buffers<'c>,
+) -> Result<Products> {
+    for (i, size) in ROW_BYTES.into_iter().enumerate() {
+        buffers[i] = Some(context.allocate(size * shape.tokens())?);
+    }
+    for (buffer, source) in buffers.iter_mut().zip(source).take(3) {
+        buffer.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&bytes(source))?;
+    }
+    launch_original(context, shape, buffers)?;
+    read_products(buffers, shape)
+}
+fn launch_original(context: &Context<'_>, shape: GrBatchInjectShape, buffers: &mut Buffers<'_>) -> Result<()> {
+    let (sources, output) = buffers.split_at_mut(3);
+    context.gr_batch_inject_residual_f32(
+        shape.tokens(),
+        sources[0].as_ref().ok_or(Error::ContextPoisoned)?,
+        sources[1].as_ref().ok_or(Error::ContextPoisoned)?,
+        sources[2].as_ref().ok_or(Error::ContextPoisoned)?,
+        output[0].as_mut().ok_or(Error::ContextPoisoned)?,
+    )
+}
+fn read_products(buffers: &Buffers<'_>, shape: GrBatchInjectShape) -> Result<Products> {
+    let mut products: Products = std::array::from_fn(|_| Vec::new());
+    for (i, buffer) in buffers.iter().enumerate() {
+        products[i] = buffer.as_ref().ok_or(Error::ContextPoisoned)?.copy_to_owned(ROW_BYTES[i] * shape.tokens())?;
+    }
+    Ok(products)
 }
 fn products(workspace: &GrBatchInjectWorkspace<'_>, shape: GrBatchInjectShape) -> Result<Products> {
     let mut result = std::array::from_fn(|_| Vec::new());
@@ -87,14 +99,18 @@ fn original_first(
     let actual = workspace.inject(context, shape, &source[0], &source[1], &source[2])?;
     check(context.allocated_bytes() == charged && !workspace.is_failed())?;
     let observed = products(workspace, shape)?;
+    same_products(&observed, &expected, source)?;
+    check(bytes(&actual) == expected[3])?;
+    Ok(expected.iter().map(|p| p.len() / 4).sum())
+}
+fn same_products(observed: &Products, expected: &Products, source: &[Vec<f32>; 3]) -> Result<()> {
     for i in 0..4 {
         check(observed[i] == expected[i])?;
     }
     for i in 0..3 {
         check(observed[i] == bytes(&source[i]))?;
     }
-    check(bytes(&actual) == expected[3])?;
-    Ok(expected.iter().map(|p| p.len() / 4).sum())
+    Ok(())
 }
 fn refuses_without_change(
     context: &Context<'_>,
@@ -198,13 +214,18 @@ fn prove(
         role_refusals(context, workspace, shape, &mut tally)?;
         foreign_and_overflow(context, foreign, workspace, shape, &mut tally)?;
     }
-    // Switching one bank cannot overwrite a completed other whole bank.
+    bank_switch(context, workspace, &mut tally)?;
+    Ok((tally.words, tally.guards))
+}
+
+/// Switching one bank cannot overwrite a completed other whole bank.
+fn bank_switch(context: &Context<'_>, workspace: &mut GrBatchInjectWorkspace<'_>, tally: &mut Tally) -> Result<()> {
     let t1 = products(workspace, GrBatchInjectShape::T1)?;
     let t2 = products(workspace, GrBatchInjectShape::T2)?;
     tally.words += original_first(context, workspace, GrBatchInjectShape::T3, &inputs(3, 2))?;
     check(products(workspace, GrBatchInjectShape::T1)? == t1 && products(workspace, GrBatchInjectShape::T2)? == t2)?;
     tally.guards += 1;
-    Ok((tally.words, tally.guards))
+    Ok(())
 }
 
 #[test]

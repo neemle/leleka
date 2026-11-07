@@ -129,6 +129,11 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         let h = b.handle.ok_or(Error::ContextPoisoned)?;
         h.validate_projection_extent(bytes, 2)?;
         w.reject_alias(h, bytes)?;
+        self.reject_scratch_alias(rows, h, bytes)?;
+        Ok(h)
+    }
+    /// The weight overlaps neither the draft KV region, the R span, the status word nor the temporary buffer.
+    fn reject_scratch_alias(&self, rows: &OriginalPromptRows<'_, '_, '_>, h: BufferHandle, bytes: usize) -> Result<()> {
         let (region, n) = rows.draft_kv_region()?;
         let (r, rn) = rows.common_span(OriginalPromptSpan::R)?;
         for (a, len) in [
@@ -144,6 +149,6 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        Ok(h)
+        Ok(())
     }
 }

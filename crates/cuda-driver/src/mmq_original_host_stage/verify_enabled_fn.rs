@@ -91,9 +91,10 @@ impl Shared {
             if j >= n {
                 return None;
             }
-            // SeqCst: this successful claim and `HostStage::finish`'s `head` store / `active` load form a store-buffering
-            // (Dekker) pair with `work`'s `active` increment; weaker orderings let `finish` read `active == 0` while a
-            // helper's claim still read the pre-`finish` `head`, i.e. a copy from a bank the caller is about to release.
+            // SeqCst: this successful claim and `HostStage::finish`'s `head` store / `active` load form a
+            // store-buffering (Dekker) pair with `work`'s `active` increment; weaker orderings let `finish` read
+            // `active == 0` while a helper's claim still read the pre-`finish` `head`, i.e. a copy from a bank the
+            // caller is about to release.
             match self.head.compare_exchange_weak(current, current + 1, Ordering::SeqCst, Ordering::Acquire) {
                 Ok(_) => return Some(j),
                 Err(actual) => current = actual,

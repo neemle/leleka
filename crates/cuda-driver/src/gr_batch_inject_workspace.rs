@@ -187,7 +187,7 @@ impl<'ctx> GrBatchInjectWorkspace<'ctx> {
         let handles = self.handles(shape)?;
         check_inputs(shape.tokens(), [streams, blocks, injects])?;
         // Fallible initialized staging is retained through every attempted command.
-        let staging = [encode(streams)?, encode(blocks)?, encode(injects)?];
+        let staging = stage_inputs(streams, blocks, injects)?;
         let mut arguments = Box::new(Arguments::with_layout(Operation::InjectResidual, layout(shape)?, handles, 0.));
         let kernel = self.kernel.ok_or(Error::ContextPoisoned)?;
         let (outcome, uncertain) = self.fenced(handles, &staging, kernel, &mut arguments)?;
@@ -323,6 +323,9 @@ impl Drop for GrBatchInjectWorkspace<'_> {
     fn drop(&mut self) {
         let _ = self.close_inner();
     }
+}
+fn stage_inputs(streams: &[f32], blocks: &[f32], injects: &[f32]) -> Result<[Vec<u8>; 3]> {
+    Ok([encode(streams)?, encode(blocks)?, encode(injects)?])
 }
 fn encode(values: &[f32]) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();

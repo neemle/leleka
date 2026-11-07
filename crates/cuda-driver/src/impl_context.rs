@@ -200,20 +200,31 @@ impl Context<'_> {
         if self.poisoned.get() {
             return Err(Error::ContextPoisoned);
         }
-        if !std::ptr::eq(self, a.context) || !std::ptr::eq(self, b.context) || !std::ptr::eq(self, output.context) {
+        if !self.owns_all([a, b, output]) {
             return Err(Error::ContextMismatch);
         }
         let (count, grid) = vector_shape(a.bytes)?;
         if a.bytes != b.bytes || a.bytes != output.bytes {
             return Err(Error::InvalidVectorShape);
         }
+        Ok((Self::vector_handles(a, b, output)?, count, grid))
+    }
+    fn vector_handles(
+        a: &DeviceBuffer<'_>,
+        b: &DeviceBuffer<'_>,
+        output: &DeviceBuffer<'_>,
+    ) -> Result<[ffi::BufferHandle; 3]> {
         let a_handle = a.handle.ok_or(Error::ContextPoisoned)?;
         let b_handle = b.handle.ok_or(Error::ContextPoisoned)?;
         let out_handle = output.handle.ok_or(Error::ContextPoisoned)?;
         if a_handle == out_handle || b_handle == out_handle {
             return Err(Error::OutputAliasesInput);
         }
-        Ok(([a_handle, b_handle, out_handle], count, grid))
+        Ok([a_handle, b_handle, out_handle])
+    }
+    /// True when every buffer was allocated by this context.
+    pub(super) fn owns_all(&self, buffers: [&DeviceBuffer<'_>; 3]) -> bool {
+        buffers.iter().all(|buffer| std::ptr::eq(self, buffer.context))
     }
     pub(super) fn complete_launch<T>(
         &self,

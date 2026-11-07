@@ -35,12 +35,23 @@ impl QueuedCommand {
                 context.driver.api.launch_iq3_native_integer(*f, *tokens, true, args)
             }
             Self::Helper(f, words, args) => context.driver.api.launch_mmq_resident(*f, *words, args),
+            _ => self.launch_projection(context),
+        }
+    }
+    fn launch_projection(&mut self, context: &Context<'_>) -> Result<()> {
+        match self {
             Self::Quantize(f, layout, args) => context.driver.api.quantize_mmq(*f, *layout, args),
             Self::NativeQuantize(f, grid, args) => context.driver.api.launch_q8_quantize(*f, *grid, args),
             Self::Project(f, layout, grid, args) => context.driver.api.project_mmq(*f, *layout, *grid, args),
             Self::Fixup(f, grid, args) => context.driver.api.fixup_mmq(*f, *grid, args),
             Self::NativeDown(f, tokens, args) => context.driver.api.launch_grouped_projection(*f, 640, *tokens, args),
             Self::Swiglu(f, tokens, args) => context.driver.api.launch_grouped_swiglu(*f, 5, *tokens, args),
+            Self::OriginalGather(..)
+            | Self::OriginalHelper(..)
+            | Self::OriginalSwiglu(..)
+            | Self::NativeIntegerDot(..)
+            | Self::NativeIntegerReduce(..)
+            | Self::Helper(..) => unreachable!("QueuedCommand::launch answers this command"),
         }
     }
 }

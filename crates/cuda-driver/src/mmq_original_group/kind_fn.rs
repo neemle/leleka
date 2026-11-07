@@ -55,17 +55,24 @@ impl GroupArena for crate::OriginalDeviceGrRead<'_, '_, '_> {
         use crate::PrefillPhase as P;
         match index {
             X => self.lease().common_span(crate::original_prefill_arena::OriginalPromptSpan::Mixed),
-            ROW_IDS => self.lease().span(P::Moe, "src_dev"),
             IDENTITY => self.lease().span(P::Common, "ids_identity"),
             BOUNDS => self.lease().span(P::Common, "bounds_dev"),
             WG => self.lease().span(P::Common, "grp_gu"),
             WD => self.lease().span(P::Common, "grp_d"),
-            GU => self.lease().span(P::Moe, "GU"),
-            H => self.lease().span(P::Moe, "H"),
-            HQ => self.lease().span(P::Moe, "Hq"),
-            XQ => self.lease().span(P::Moe, "Xq"),
-            D => self.lease().span(P::Moe, "Dm"),
-            _ => Err(Error::InvalidProjectionShape),
+            _ => moe_span(self, index),
         }
+    }
+}
+/// The MoE-phase arena spans of a prompt read.
+fn moe_span(read: &crate::OriginalDeviceGrRead<'_, '_, '_>, index: usize) -> Result<(ffi::BufferHandle, usize)> {
+    use crate::PrefillPhase as P;
+    match index {
+        ROW_IDS => read.lease().span(P::Moe, "src_dev"),
+        GU => read.lease().span(P::Moe, "GU"),
+        H => read.lease().span(P::Moe, "H"),
+        HQ => read.lease().span(P::Moe, "Hq"),
+        XQ => read.lease().span(P::Moe, "Xq"),
+        D => read.lease().span(P::Moe, "Dm"),
+        _ => Err(Error::InvalidProjectionShape),
     }
 }

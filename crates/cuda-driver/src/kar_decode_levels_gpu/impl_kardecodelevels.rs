@@ -137,11 +137,7 @@ impl<'c> KarDecodeLevels<'c> {
         decode: &DecodeGeometry,
         multiply: &MultiplyGeometry,
     ) -> Result<()> {
-        decode.validate()?;
-        multiply.validate()?;
-        if u64::from(decode.count) != u64::from(multiply.columns) * u64::from(multiply.rows) {
-            return Err(KarDecodeError::Invalid("KAR decode window is not exactly columns * rows weights"));
-        }
+        Self::check_window(decode, multiply)?;
         let packet = self.admit(packet, decode.packet_len(), false)?;
         let weights = self.admit(weights, multiply.weights_len(), false)?;
         let input = self.admit(input, multiply.input_len(), false)?;
@@ -151,6 +147,16 @@ impl<'c> KarDecodeLevels<'c> {
         let first = self.decode_launch(&packet, &weights, &status, decode)?;
         let second = self.multiply_launch(&weights, &input, &output, &status, multiply)?;
         self.launch_all(vec![first, second])
+    }
+
+    /// Both geometries are valid and the decoded window is exactly `columns * rows` weights.
+    fn check_window(decode: &DecodeGeometry, multiply: &MultiplyGeometry) -> Result<()> {
+        decode.validate()?;
+        multiply.validate()?;
+        if u64::from(decode.count) != u64::from(multiply.columns) * u64::from(multiply.rows) {
+            return Err(KarDecodeError::Invalid("KAR decode window is not exactly columns * rows weights"));
+        }
+        Ok(())
     }
 
     /// Zero the 4-byte status word.
@@ -178,18 +184,28 @@ impl<'c> KarDecodeLevels<'c> {
         if packet.len() != geometry.packet_len() {
             return Err(KarDecodeError::Invalid("KAR packet byte length differs from the geometry"));
         }
-        let context = self.context;
-        let mut packet_buffer = context.allocate(geometry.packet_len())?;
-        let mut output_buffer = context.allocate(geometry.output_len())?;
-        let mut status_buffer = context.allocate(STATUS_BYTES)?;
-        packet_buffer.copy_from(packet)?;
-        status_buffer.copy_from(&[0; STATUS_BYTES])?;
+        let (packet_buffer, mut output_buffer, mut status_buffer) = self.stage_decode(geometry, packet)?;
         self.decode(&packet_buffer, &mut output_buffer, &mut status_buffer, geometry)?;
         let flags = self.read_status(&status_buffer)?;
         let bytes = download(&output_buffer, geometry.output_len())?;
         release_all([packet_buffer, output_buffer, status_buffer])?;
         check_status(flags)?;
         finite_f32(&bytes)
+    }
+
+    /// The packet, output and status scratch of `decode_to_host`, with the packet uploaded and the status cleared.
+    fn stage_decode(
+        &self,
+        geometry: &DecodeGeometry,
+        packet: &[u8],
+    ) -> Result<(DeviceBuffer<'_>, DeviceBuffer<'_>, DeviceBuffer<'_>)> {
+        let context = self.context;
+        let mut packet_buffer = context.allocate(geometry.packet_len())?;
+        let output_buffer = context.allocate(geometry.output_len())?;
+        let mut status_buffer = context.allocate(STATUS_BYTES)?;
+        packet_buffer.copy_from(packet)?;
+        status_buffer.copy_from(&[0; STATUS_BYTES])?;
+        Ok((packet_buffer, output_buffer, status_buffer))
     }
 
     /// `decode_to_host` plus the F32 multiply, one drain; returns

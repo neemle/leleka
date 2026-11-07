@@ -185,8 +185,8 @@ impl HostStage {
             let base = self.shared.buffers[j % ring];
             let mut offset = 0usize;
             for (piece, (address, length, _)) in list[j].pieces.iter().copied().enumerate() {
-                // SAFETY: same contract as the helpers' copy: the source lies in the bank the ring retains, the buffer is
-                // this job's (not yet released, so no helper has been allowed to reuse it).
+                // SAFETY: same contract as the helpers' copy: the source lies in the bank the ring retains, the
+                // buffer is this job's (not yet released, so no helper has been allowed to reuse it).
                 let (source, buffer) = unsafe {
                     (
                         std::slice::from_raw_parts(address as *const u8, length),
@@ -194,15 +194,23 @@ impl HostStage {
                     )
                 };
                 if source != buffer {
-                    let at = source.iter().zip(buffer).position(|(a, b)| a != b).unwrap_or(0);
-                    eprintln!(
-                        "STAGE-VERIFY MISMATCH generation {} job {j} piece {piece} (of {} bytes): first differing byte {at}, source {:#04x} buffer {:#04x}",
-                        self.generation, length, source[at], buffer[at]
-                    );
+                    self.report_mismatch((j, piece), source, buffer);
                 }
                 offset += length;
             }
         }
+    }
+    /// One STAGE-VERIFY line for the first byte where job `j`'s piece differs from its source.
+    fn report_mismatch(&self, (j, piece): (usize, usize), source: &[u8], buffer: &[u8]) {
+        let at = source.iter().zip(buffer).position(|(a, b)| a != b).unwrap_or(0);
+        eprintln!(
+            "STAGE-VERIFY MISMATCH generation {} job {j} piece {piece} (of {} bytes): first differing byte {at}, \
+             source {:#04x} buffer {:#04x}",
+            self.generation,
+            source.len(),
+            source[at],
+            buffer[at]
+        );
     }
     /// The caller queued job `j`'s DMA (and recorded its completion event).
     pub(in super::super) fn issued(&mut self, j: usize) {

@@ -53,26 +53,39 @@ impl CompletedDraftKv {
         self.snapshot_after(position)
     }
 }
+/// Per-row units (ten rows make a row of the table) of a native quantization kind.
+fn native_block_units(kind: i32) -> Result<usize> {
+    const UNITS: [(i32, usize); 15] = [
+        (16, 66),
+        (17, 74),
+        (18, 98),
+        (20, 144),
+        (21, 110),
+        (22, 82),
+        (23, 136),
+        (29, 56),
+        (11, 110),
+        (12, 144),
+        (13, 176),
+        (7, 192),
+        (8, 272),
+        (42, 72),
+        (30, 512),
+    ];
+    UNITS.iter().find(|(k, _)| *k == kind).map(|(_, units)| *units).ok_or(Error::UnsupportedProjection)
+}
+/// `(codes, scales, total)` bytes of a compressed embedding table.
+fn compressed_bytes(bits: i32, group: usize, vocab: usize, offsets: bool) -> Result<(usize, usize, usize)> {
+    let codes = vocab.checked_mul(2560 / (8 / bits as usize)).ok_or(Error::InvalidSize)?;
+    let scales = vocab.checked_mul(2560 / group).and_then(|n| n.checked_mul(4)).ok_or(Error::InvalidSize)?;
+    let total = codes
+        .checked_add(scales.checked_mul(if offsets { 2 } else { 1 }).ok_or(Error::InvalidSize)?)
+        .ok_or(Error::InvalidSize)?;
+    Ok((codes, scales, total))
+}
 impl<'a, 'ctx> OriginalMtpEmbedding<'a, 'ctx> {
     pub fn native(table: &'a DeviceBuffer<'ctx>, kind: i32, row_bytes: usize, vocab: usize) -> Result<Self> {
-        let per = match kind {
-            16 => 66,
-            17 => 74,
-            18 => 98,
-            20 => 144,
-            21 => 110,
-            22 => 82,
-            23 => 136,
-            29 => 56,
-            11 => 110,
-            12 => 144,
-            13 => 176,
-            7 => 192,
-            8 => 272,
-            42 => 72,
-            30 => 512,
-            _ => return Err(Error::UnsupportedProjection),
-        };
+        let per = native_block_units(kind)?;
         if row_bytes != 10 * per
             || vocab == 0
             || vocab > 262144
@@ -94,11 +107,7 @@ impl<'a, 'ctx> OriginalMtpEmbedding<'a, 'ctx> {
         {
             return Err(Error::InvalidProjectionShape);
         }
-        let codes = vocab.checked_mul(2560 / (8 / bits as usize)).ok_or(Error::InvalidSize)?;
-        let scales = vocab.checked_mul(2560 / group).and_then(|n| n.checked_mul(4)).ok_or(Error::InvalidSize)?;
-        let total = codes
-            .checked_add(scales.checked_mul(if offsets { 2 } else { 1 }).ok_or(Error::InvalidSize)?)
-            .ok_or(Error::InvalidSize)?;
+        let (codes, scales, total) = compressed_bytes(bits, group, vocab, offsets)?;
         if table.bytes != total {
             return Err(Error::InvalidProjectionShape);
         }

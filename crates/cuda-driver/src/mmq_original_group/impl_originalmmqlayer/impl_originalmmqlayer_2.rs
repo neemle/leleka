@@ -69,7 +69,11 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             ((if q8 { amount * 144 + tail } else { amount * 4 }) / 4) as u32,
             ffi::MmqResidentArguments::finite(source, status, u32::from(q8), amount as u32, tail as u32),
         ));
-        match w.run_queued(cmds, Some(status))? {
+        Self::finite_status(w.run_queued(cmds, Some(status))?, q8, label)
+    }
+    /// The refusal named by the finite-scan status word (`0` is clean).
+    fn finite_status(flags: u32, q8: bool, label: &'static str) -> Result<()> {
+        match flags {
             0 => Ok(()),
             1 | 3 if q8 => Err(Error::InvalidQ8Activation),
             2 if q8 => Err(Error::InvalidDriverValue("Original grouped Q8 tail")),

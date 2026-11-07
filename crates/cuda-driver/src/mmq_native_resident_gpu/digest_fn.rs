@@ -169,7 +169,8 @@ pub(super) fn measure(row: usize, role: &str, arm: &str, a: &[u8], b: &[u8]) -> 
         ulp = ulp.max(ordered(x).abs_diff(ordered(y)));
     }
     format!(
-        "{{\"row\":{row},\"role\":\"{role}\",\"arm\":\"{arm}\",\"words\":{},\"different\":{diff},\"first\":{},\"max_abs\":{abs},\"max_ulp\":{ulp},\"quality_pass\":false}}\n",
+        "{{\"row\":{row},\"role\":\"{role}\",\"arm\":\"{arm}\",\"words\":{},\"different\":{diff},\"first\":{},\
+         \"max_abs\":{abs},\"max_ulp\":{ulp},\"quality_pass\":false}}\n",
         a.len() / 4,
         first.map_or("null".to_owned(), |v| v.to_string())
     )

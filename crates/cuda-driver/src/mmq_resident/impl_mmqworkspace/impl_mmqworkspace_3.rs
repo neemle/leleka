@@ -33,17 +33,18 @@ impl<'ctx> MmqWorkspace<'ctx> {
         for (v, d) in values.iter().zip(b.as_chunks_mut::<4>().0) {
             *d = v.to_le_bytes();
         }
-        let r = (|| {
-            let dst = self.buffers[INPUT].as_mut().ok_or(Error::ContextPoisoned)?;
-            // Only the complete current source prefix is read by the closed quantizer.
-            dst.copy_from_range(0, &b)?;
-            self.quantize_with_operator(INPUT, CHUNK, l, original)
-        })();
+        let r = self.upload_and_quantize(&b, l, original);
         if matches!(&r, Err(Error::Driver { .. }) | Err(Error::Multiple { .. }) | Err(Error::UnexpectedContext)) {
             self.context.poisoned.set(true);
         }
         self.fail(r)?;
         Ok(MmqChunkActivation { workspace: self, tokens, original })
+    }
+    fn upload_and_quantize(&mut self, b: &[u8], l: Layout, original: bool) -> Result<()> {
+        let dst = self.buffers[INPUT].as_mut().ok_or(Error::ContextPoisoned)?;
+        // Only the complete current source prefix is read by the closed quantizer.
+        dst.copy_from_range(0, b)?;
+        self.quantize_with_operator(INPUT, CHUNK, l, original)
     }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
