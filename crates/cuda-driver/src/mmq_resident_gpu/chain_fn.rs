@@ -19,12 +19,12 @@ fn chain_baseline(
     (gu, down): (&MmqWeights<'_>, &MmqWeights<'_>),
 ) -> ChainBaseline {
     let old = c.mmq_experiment().unwrap();
+    let request = MmqRequest { profile: MmqProfile::OriginalAdaptive, tokens: t };
     let input_bytes = file(r, kind, t, "input.f32");
     let input = upload(c, &input_bytes);
-    let mut gate = c.allocate(t as usize * 2560).unwrap();
-    let mut up = c.allocate(t as usize * 2560).unwrap();
-    let (gate_values, q8) = old.project_observed(MmqProfile::OriginalAdaptive, gu, &input, t, &mut gate).unwrap();
-    let (up_values, _) = old.project_observed(MmqProfile::OriginalAdaptive, gu, &input, t, &mut up).unwrap();
+    let (mut gate, mut up) = (c.allocate(t as usize * 2560).unwrap(), c.allocate(t as usize * 2560).unwrap());
+    let (gate_values, q8) = old.project_observed(request, gu, &input, &mut gate).unwrap();
+    let (up_values, _) = old.project_observed(request, gu, &input, &mut up).unwrap();
     compare(&gate_values, &file(r, kind, t, "reference_streamk.f32"), "baseline GU original");
     same(&q8, &file(r, kind, t, "reference_q8.bin"), "baseline original Q8");
     let mut hidden = c.allocate(t as usize * 2560).unwrap();
@@ -32,7 +32,7 @@ fn chain_baseline(
     let hidden_values = download(&hidden, t as usize * 2560);
     finite(&hidden_values);
     let mut output = c.allocate(t as usize * 10240).unwrap();
-    let (down_values, _) = old.project_observed(MmqProfile::OriginalAdaptive, down, &hidden, t, &mut output).unwrap();
+    let (down_values, _) = old.project_observed(request, down, &hidden, &mut output).unwrap();
     let down_bytes = download(&output, t as usize * 10240);
     finite(&down_bytes);
     compare(&down_values, &down_bytes, "baseline Down actual");
@@ -45,10 +45,8 @@ fn chain_baseline(
 pub(super) fn chain(
     r: &Receipt,
     w: &mut MmqWorkspace<'_>,
-    kind: u32,
-    t: u32,
-    gu: &MmqWeights<'_>,
-    down: &MmqWeights<'_>,
+    (kind, t): (u32, u32),
+    (gu, down): (&MmqWeights<'_>, &MmqWeights<'_>),
 ) -> usize {
     let c = w.context;
     let base = chain_baseline(r, c, (kind, t), (gu, down));

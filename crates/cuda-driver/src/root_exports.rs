@@ -10,7 +10,7 @@ pub use mmq::resident::original_group::{
     OriginalMmqCopySchedule, OriginalMmqLayer, OriginalMmqOutput, original_mmq_group_bank_bytes,
 };
 pub use mmq::resident::{FiniteMmqOutput, MmqChunkActivation, MmqGroupActivation, MmqHidden, MmqWorkspace};
-pub use mmq::{MmqExperiment, MmqFormat, MmqProfile, MmqWeights};
+pub use mmq::{MmqExperiment, MmqFormat, MmqProfile, MmqRequest, MmqWeights};
 pub use mtp_dense_kv::MTP_ORIGINAL_WINDOW;
 pub use mtp_dense_kv::MtpDenseKvRing;
 pub use mtp_dense_kv::{

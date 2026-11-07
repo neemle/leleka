@@ -47,11 +47,12 @@ pub(super) fn queued_baseline<'c>(
     data: &[u8],
 ) -> Baseline {
     let old = c.mmq_experiment().unwrap();
+    let request = MmqRequest { profile: MmqProfile::OriginalAdaptive, tokens: QT };
     let input = upload(c, data);
     let mut gate = c.allocate(GU_BYTES).unwrap();
     let mut up = c.allocate(GU_BYTES).unwrap();
-    let (gate_values, q8) = old.project_observed(MmqProfile::OriginalAdaptive, gu, &input, QT, &mut gate).unwrap();
-    let (up_values, _) = old.project_observed(MmqProfile::OriginalAdaptive, gu, &input, QT, &mut up).unwrap();
+    let (gate_values, q8) = old.project_observed(request, gu, &input, &mut gate).unwrap();
+    let (up_values, _) = old.project_observed(request, gu, &input, &mut up).unwrap();
     compare(&gate_values, &file(receipt, 18, QT, "reference_streamk.f32"), "original GU");
     same(&q8, &file(receipt, 18, QT, "reference_q8.bin"), "original D4");
     let mut hidden = c.allocate(GU_BYTES).unwrap();
@@ -59,8 +60,7 @@ pub(super) fn queued_baseline<'c>(
     let hidden_bytes = download(&hidden, GU_BYTES);
     finite(&hidden_bytes);
     let mut old_output = c.allocate(DOWN_BYTES).unwrap();
-    let (down_values, down_q8) =
-        old.project_observed(MmqProfile::OriginalAdaptive, down, &hidden, QT, &mut old_output).unwrap();
+    let (down_values, down_q8) = old.project_observed(request, down, &hidden, &mut old_output).unwrap();
     let down_bytes = download(&old_output, DOWN_BYTES);
     compare(&down_values, &down_bytes, "qualified actual Down");
     same(&download(&input, data.len()), data, "baseline source immutable");

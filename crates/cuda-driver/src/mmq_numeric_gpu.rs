@@ -67,7 +67,10 @@ impl Rig<'_, '_> {
     ) {
         output.copy_from(&vec![0xff; reference.len()]).unwrap();
         let charge = self.context.allocated_bytes();
-        let (values, q8) = self.experiment.project_observed(profile, self.weights, input, case.tokens, output).unwrap();
+        let (values, q8) = self
+            .experiment
+            .project_observed(MmqRequest { profile, tokens: case.tokens }, self.weights, input, output)
+            .unwrap();
         assert_eq!(&*q8, case.q8.as_slice(), "complete original D4Q8 bytes");
         compare(&values, reference, "MMQ exact original profile");
         let mut actual = vec![0; reference.len()];
@@ -134,7 +137,7 @@ fn format_inputs(receipt: &Receipt) -> Vec<(MmqFormat, (Vec<u8>, Vec<Case>))> {
         (20, MmqFormat::Iq4NlDown, 2560, 640, 921600, 216),
         (42, MmqFormat::Q2Down, 2560, 640, 460800, 108),
     ]
-    .map(|(kind, format, rows, columns, raw, tail)| (format, cases(receipt, kind, rows, columns, raw, tail)))
+    .map(|(kind, format, rows, columns, raw, tail)| (format, cases(receipt, (kind, rows, columns, raw, tail))))
     .into()
 }
 
