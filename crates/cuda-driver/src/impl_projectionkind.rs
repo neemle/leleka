@@ -1,47 +1,8 @@
-//! Moved out of the parent module by STRA-338: impl ProjectionKind, fn q4_k_native_indices_fit, fn projection_shape, fn
+//! Moved out of the parent module by STRA-338: fn q4_k_native_indices_fit, fn projection_shape, fn
 //! projection_ranges, fn q5_k_shape.
 
 #[allow(unused_imports)]
 use super::*;
-
-impl ProjectionKind {
-    pub(super) fn layout(self) -> (usize, usize, usize, Option<usize>) {
-        use DenseFormat as D;
-        use RoutedFormat as R;
-        match self {
-            Self::Dense(D::Q8_0) => (0, 32, 34, Some(1024)),
-            Self::Dense(D::Q4_K) => (1, 256, 144, Some(2048)),
-            Self::Routed(R::IQ3_XXS) => (2, 256, 98, None),
-            Self::Routed(R::IQ3_S) => (3, 256, 110, None),
-            Self::Routed(R::IQ2_S) => (4, 256, 82, None),
-            Self::Dense(D::IQ4_NL) => (5, 32, 18, Some(2048)),
-            Self::Routed(R::IQ4_NL) => (5, 32, 18, None),
-            Self::Dense(D::IQ4_XS) => (6, 256, 136, Some(4096)),
-            Self::Routed(R::IQ4_XS) => (6, 256, 136, None),
-            Self::Routed(R::Q2_0) => (7, 64, 18, None),
-        }
-    }
-    pub(super) fn weight_alignment(self) -> u64 {
-        // Native Q4_K half2/u32 fields and IQ4_XS qs at offset8 require
-        // aligned 32-bit loads. The remaining packed blocks use halfwords.
-        match self {
-            Self::Dense(DenseFormat::Q4_K | DenseFormat::IQ4_XS) | Self::Routed(RoutedFormat::IQ4_XS) => 4,
-            _ => 2,
-        }
-    }
-    pub(super) fn required_modes(self) -> (Option<Self>, Option<Self>) {
-        match self {
-            Self::Dense(DenseFormat::IQ4_NL) | Self::Routed(RoutedFormat::IQ4_NL) => {
-                (Some(Self::Dense(DenseFormat::IQ4_NL)), Some(Self::Routed(RoutedFormat::IQ4_NL)))
-            }
-            Self::Dense(DenseFormat::IQ4_XS) | Self::Routed(RoutedFormat::IQ4_XS) => {
-                (Some(Self::Dense(DenseFormat::IQ4_XS)), Some(Self::Routed(RoutedFormat::IQ4_XS)))
-            }
-            Self::Dense(_) => (Some(self), None),
-            Self::Routed(_) => (None, Some(self)),
-        }
-    }
-}
 
 const Q4_K_BLOCK: usize = 256;
 const Q4_K_BLOCK_BYTES: usize = 144;

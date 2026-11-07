@@ -149,7 +149,7 @@ mod tests {
     #[test]
     fn golden_poison_executed_on_the_host_shim_matches_the_model() {
         let g: serde_json::Value =
-            serde_json::from_str(include_str!("../oracle/fixtures/misc_kernels_golden.json")).unwrap();
+            serde_json::from_str(driver_source!("oracle/fixtures/misc_kernels_golden.json")).unwrap();
         let p = &g["poison"];
         let (bytes, words, max_blocks) =
             (p["bytes"].as_u64().unwrap(), p["words"].as_u64().unwrap() as usize, p["max_blocks"].as_u64().unwrap());
@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn cuda_source_is_the_poison_kernel() {
-        let src = include_str!("device_poison.cu");
+        let src = driver_source!("src/device_poison.cu");
         assert!(src.contains("void leleka_poison_f32(float* p, uint64_t n_floats)"));
         assert!(src.contains("0x7fc00000"));
         assert_eq!(POISON_BITS, 0x7fc00000);

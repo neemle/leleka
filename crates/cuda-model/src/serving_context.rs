@@ -4,7 +4,7 @@
 //! This mirrors the Original, where `rope_scaling_set()` is "called once from the engine's startup ... before
 //! any graph exists" because the K already in the cache is stored post-RoPE and "a mid-run change would mix two
 //! scalings in one cache". The same holds for the cell count: sessions, host mappings and page tables are
-//! sized from it. Call [`configure_serving_context`] once before creating any [`crate::Context`] user; an
+//! sized from it. Call [`configure_serving_context`] once before creating any `Context` user; an
 //! unconfigured process behaves exactly as before (`262144` cells, identity RoPE).
 
 use crate::{Error, Result};
@@ -62,12 +62,14 @@ pub fn configure_serving_context(cells: usize, rope: &RopeScaling) -> Result<()>
 }
 
 /// The configured serving context, or the trained default when none was configured.
+#[inline]
 pub fn serving_context() -> ServingContext {
     SERVING.get().copied().unwrap_or_else(ServingContext::trained)
 }
 
 /// The geometry every context-linear size is derived from.
-pub(crate) fn geometry() -> QsaGeometry {
+#[inline]
+pub fn geometry() -> QsaGeometry {
     serving_context().geometry
 }
 
@@ -93,12 +95,13 @@ pub fn configure_kv_resident(cells: usize) -> Result<()> {
 }
 
 /// The configured resident KV window in cells (the default 32768 when none was configured).
+#[inline]
 pub fn kv_resident_cells() -> usize {
     KV_RESIDENT.get().copied().unwrap_or(KV_RESIDENT_DEFAULT_CELLS)
 }
 
 /// Resident pages (VRAM slots) a new streamed QSA owner allocates.
-pub(crate) fn kv_resident_pages() -> Result<usize> {
+pub fn kv_resident_pages() -> Result<usize> {
     geometry().resident_pages_for(kv_resident_cells()).map_err(|_| Error::InvalidDriverValue("resident KV window"))
 }
 

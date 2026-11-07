@@ -24,9 +24,9 @@
 //! sampler.cu 035497c8880a7951641fd9274b42306852fcbcff09fadb40294c9cd6ddfb8b4c.
 //! Imported source is not labelled byte-equal to historical attested live code.
 
-pub(crate) const EXPERT_READ_BYTES: u64 = 64 << 20;
-pub(crate) const EXPERT_BLOB_BYTES: u64 = 1_382_400;
-pub(crate) const COUPLED_HISTORY: u64 = 4096;
+pub const EXPERT_READ_BYTES: u64 = 64 << 20;
+pub const EXPERT_BLOB_BYTES: u64 = 1_382_400;
+pub const COUPLED_HISTORY: u64 = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoaderError {
@@ -47,7 +47,7 @@ type PlanResult<T> = std::result::Result<T, LoaderError>;
 /// scratch arena, ring mode fallback); 9 its capture stream; 10
 /// `Context::original_mtp_draft_head`; 11 the coupled layout +
 /// `OriginalMtpActor::adopt`. The list is the audit order, not an executor.
-pub(crate) const LOAD_ORDER: &[&str] = &[
+pub const LOAD_ORDER: &[&str] = &[
     "capture actual current CUDA device/session geometry",
     "dense.txt parse; whole dense.bin read; dense allocation and H2D",
     "experts.bin open; whole device bank allocation; 64MiB read/H2D loop",
@@ -63,7 +63,7 @@ pub(crate) const LOAD_ORDER: &[&str] = &[
 
 /// Destructor order from mtp.cpp:102–128. Unknown-completion retention must be
 /// supplied by the Rust driver, rather than pretending a failed drain is done.
-pub(crate) const RELEASE_ORDER: &[&str] = &[
+pub const RELEASE_ORDER: &[&str] = &[
     "capture stream synchronize",
     "prefill graph executables",
     "prefill device arena",
@@ -98,7 +98,7 @@ pub struct ExpertReads {
     offset: u64,
     end: u64,
 }
-pub(crate) const REQUIRED_Q8_NAMES: &[&str] = &[
+pub const REQUIRED_Q8_NAMES: &[&str] = &[
     "fc_embedding.weight",
     "fc_hidden.weight",
     "self_attn.q_proj.weight",
@@ -113,7 +113,7 @@ pub(crate) const REQUIRED_Q8_NAMES: &[&str] = &[
 /// Values must come from actual ModelGeometry/current primary QSA state and the
 /// already selected Original startup settings; this plan does not read env vars.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct KvInputs {
+pub struct KvInputs {
     pub max_cells: u64,
     pub max_t: u64,
     pub requested_window: i64,
@@ -177,7 +177,7 @@ pub enum CoupledPlan {
 /// setup allocation. A valid optional draft_vocab file is >=4B and divisible by4;
 /// otherwise Original ignores it. Existing actual owners add zero new charge.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct BindInputs {
+pub struct BindInputs {
     pub max_t: u64,
     pub vocabulary: u64,
     pub head_row_bytes: u64,
@@ -191,15 +191,15 @@ pub(crate) struct BindInputs {
 /// The shipped profile every retained owner is closed to. The first six equal
 /// `OriginalSessionGeometry::original()` (asserted in tests on Linux); the last
 /// two equal `MTP_ORIGINAL_MAX_CELLS` / `MTP_ORIGINAL_WINDOW`.
-pub(crate) const PROFILE_N_EXPERT: u64 = 512;
-pub(crate) const PROFILE_TOP_K: u64 = 10;
-pub(crate) const PROFILE_HEADS: u64 = 24;
-pub(crate) const PROFILE_KV_HEADS: u64 = 2;
-pub(crate) const PROFILE_HEAD_DIM: u64 = 256;
-pub(crate) const PROFILE_INDEX_DIM: u64 = 128;
-pub(crate) const CLOSED_MAX_CELLS: u64 = 262_144;
-pub(crate) const CLOSED_WINDOW: i64 = 32_768;
-pub(crate) const VOCABULARY_LIMIT: u64 = 262_144;
+pub const PROFILE_N_EXPERT: u64 = 512;
+pub const PROFILE_TOP_K: u64 = 10;
+pub const PROFILE_HEADS: u64 = 24;
+pub const PROFILE_KV_HEADS: u64 = 2;
+pub const PROFILE_HEAD_DIM: u64 = 256;
+pub const PROFILE_INDEX_DIM: u64 = 128;
+pub const CLOSED_MAX_CELLS: u64 = 262_144;
+pub const CLOSED_WINDOW: i64 = 32_768;
+pub const VOCABULARY_LIMIT: u64 = 262_144;
 
 /// Original startup globals the draft state reads (`qsa_*` settings), resolved
 /// once by the operator adapter, never inferred during load.
@@ -255,13 +255,13 @@ use impl_loadererror::add;
 #[allow(unused_imports)]
 use impl_loadererror::aligned;
 #[allow(unused_imports)]
-pub(crate) use impl_loadererror::bind_bytes;
+pub use impl_loadererror::bind_bytes;
 #[allow(unused_imports)]
 use impl_loadererror::ceil;
 #[allow(unused_imports)]
-pub(crate) use impl_loadererror::coupled_plan;
+pub use impl_loadererror::coupled_plan;
 #[allow(unused_imports)]
-pub(crate) use impl_loadererror::mapped_staging;
+pub use impl_loadererror::mapped_staging;
 #[allow(unused_imports)]
 use impl_loadererror::mul;
 #[allow(unused_imports)]

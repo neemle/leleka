@@ -23,10 +23,19 @@ pub(crate) use bringup_trace;
 
 use std::{
     cell::{Cell, RefCell},
-    fmt,
     marker::PhantomData,
     rc::Rc,
 };
+
+// STRA-338 S24: the pure host-side models live in `leleka-cuda-model`; they keep their paths in this crate.
+// Pure halves: command timing (bring-up profiling), host spans, prompt-attention selection and geometry, the
+// Original `Prefill::run` schedule, `prefill/moe_mmq.cu` and `core/device.cu` helpers, `native_flash_attn.cu`.
+pub(crate) use leleka_cuda_model::bringup_trace_enabled;
+pub use leleka_cuda_model::{
+    command_profile, device_arena, host_profile, mmq_original_prefill_misc, native_flash_attn,
+    original_prefill_schedule, qsa_prompt_attention_select, s_gemv_legacy,
+};
+use leleka_cuda_model::{original_expert_slots, original_mtp_loader, serving_context};
 
 // STRA-338: the plain `pub use` re-exports of the crate root live in `root_exports.rs`.
 mod root_exports;
@@ -44,7 +53,6 @@ mod mmq;
 mod mmq_native;
 pub mod nvml;
 mod original_expert_cache;
-mod original_expert_slots;
 #[allow(unsafe_code)]
 mod original_gpu_schedule;
 mod original_moe_prompt_device;
@@ -64,35 +72,20 @@ mod original_mtp_coupled;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod original_mtp_draft_head;
 mod original_mtp_draft_vocab;
-mod original_mtp_loader;
 mod original_mtp_rt;
 mod original_session_state;
 mod qsa_selected_kv;
 mod qwen_dispatch;
 #[allow(unsafe_code)]
 mod qwen_ffi;
-mod serving_context;
 
-/// Per-command timing of the batched prompt producers (bring-up profiling only).
-pub mod command_profile;
 pub mod experimental;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub mod experimental_gpu;
 #[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "experimental_gpu_smoke.rs"]
 mod experimental_gpu_smoke;
-pub mod host_profile;
 pub mod kar_decode_levels;
-// Pure selection/geometry half of the Original QSA prompt-attention variants (any host).
-pub mod qsa_prompt_attention_select;
-// Pure scheduling model of the Original Prefill::run (expert stream plan, PLE read-ahead, fusion, hand-off).
-pub mod original_prefill_schedule;
-// Pure halves of small Original kernels/host files: prefill/moe_mmq.cu copy1/strata_q2/iota, core/device.cu.
-pub mod device_arena;
-pub mod mmq_original_prefill_misc;
-// Pure half of the Original native_flash_attn.cu (admission, geometry, step rule, FP64 specification).
-pub mod native_flash_attn;
-pub mod s_gemv_legacy;
 // Closed driver programs for native_flash_attn / s_gemv_legacy / device_poison: pins, entry signatures, argument slots
 // (pure half).
 pub mod closed_kernels;
@@ -129,6 +122,14 @@ mod ple_value_full_gpu_tests;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+))]
+mod original_mtp_loader_profile_tests;
 
 #[cfg(test)]
 #[path = "../tests/projection_family_oracle.rs"]
@@ -244,8 +245,6 @@ mod original_serve_assets;
 mod original_serve_access;
 
 mod bringup_trace_enabled_fn;
-#[allow(unused_imports)]
-pub(crate) use bringup_trace_enabled_fn::bringup_trace_enabled;
 #[allow(unused_imports)]
 use bringup_trace_enabled_fn::combine;
 #[allow(unused_imports)]

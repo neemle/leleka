@@ -274,7 +274,7 @@ mod tests {
 
     #[test]
     fn cuda_source_is_the_pinned_kernel() {
-        let src = include_str!("native_flash_attn.cu");
+        let src = driver_source!("src/native_flash_attn.cu");
         assert!(src.contains(&format!("leleka_native_flash_attn_short")));
         assert!(src.contains("__launch_bounds__(128, 1)"));
         assert!(src.contains("kNativeFlashAttnUnsupportedStep"));

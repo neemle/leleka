@@ -4,7 +4,7 @@ use super::*;
 use serde_json::Value;
 
 fn golden() -> Value {
-    serde_json::from_str(include_str!("../../oracle/fixtures/s_gemv_legacy_golden.json")).unwrap()
+    serde_json::from_str(driver_source!("oracle/fixtures/s_gemv_legacy_golden.json")).unwrap()
 }
 fn u8s(v: &Value) -> Vec<u8> {
     v.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u8).collect()
@@ -123,7 +123,7 @@ fn assert_every_entry_in_source(src: &str) {
 
 #[test]
 fn cuda_source_carries_the_codebook_and_every_entry() {
-    let src = include_str!("../s_gemv_legacy.cu");
+    let src = driver_source!("src/s_gemv_legacy.cu");
     let table = IQ4NL.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", ");
     let squashed: String = src.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(squashed.contains(&format!("kIq4Nl[16] = {{{table}}};")), "codebook drifted from s_gemv.cu");

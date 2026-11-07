@@ -46,12 +46,12 @@ jobs:
       - name: Type-check the Linux-gated crates (no tests are run)
         run: >-
           cargo check --locked --target x86_64-unknown-linux-gnu --all-targets
-          -p leleka-cuda-driver --features cuda-driver -p leleka-engine-qwen35-cuda -p leleka-runtime
+          -p leleka-cuda-model -p leleka-cuda-driver --features cuda-driver -p leleka-engine-qwen35-cuda -p leleka-runtime
       - name: Format and Clippy debt report for the Linux-only crates (informational)
         continue-on-error: true
         run: |
-          cargo fmt -p leleka-cuda-driver -p leleka-engine-qwen35-cuda -p leleka-native-cpu-expert --check
-          cargo clippy --locked --target x86_64-unknown-linux-gnu --no-deps -p leleka-cuda-driver --features cuda-driver -p leleka-engine-qwen35-cuda -p leleka-runtime --all-targets -- -D warnings
+          cargo fmt -p leleka-cuda-model -p leleka-cuda-driver -p leleka-engine-qwen35-cuda -p leleka-native-cpu-expert --check
+          cargo clippy --locked --target x86_64-unknown-linux-gnu --no-deps -p leleka-cuda-model -p leleka-cuda-driver --features cuda-driver -p leleka-engine-qwen35-cuda -p leleka-runtime --all-targets -- -D warnings
 
   port-oracles:
     # CPU oracle differentials: the Rust side against the UNMODIFIED Python tools (docs/offline-port.md) and the

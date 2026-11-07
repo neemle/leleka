@@ -205,7 +205,7 @@ impl Placement {
 }
 
 /// Six separate Original mapped allocations; no concatenated replacement.
-pub(crate) fn mapped_staging(max_t: u64, heads: u64) -> PlanResult<[u64; 6]> {
+pub fn mapped_staging(max_t: u64, heads: u64) -> PlanResult<[u64; 6]> {
     if !(1..=8).contains(&max_t) || heads == 0 {
         return Err(LoaderError::Geometry);
     }
@@ -216,7 +216,7 @@ pub(crate) fn mapped_staging(max_t: u64, heads: u64) -> PlanResult<[u64; 6]> {
 fn padded(count: u64, unit: u64) -> PlanResult<u64> {
     add(mul(count, unit)?, 64)
 }
-pub(crate) fn coupled_plan(
+pub fn coupled_plan(
     enabled: bool,
     max_t: u64,
     vocabulary: u64,
@@ -253,7 +253,7 @@ fn coupled_allocation(ring: u64, scratch: u64, inverse_map: u64) -> PlanResult<C
         device_total: add(add(add(64, ring)?, scratch)?, inverse_map)?,
     })
 }
-pub(crate) fn bind_bytes(input: BindInputs) -> PlanResult<u64> {
+pub fn bind_bytes(input: BindInputs) -> PlanResult<u64> {
     if !(1..=8).contains(&input.max_t) {
         return Err(LoaderError::Geometry);
     }

@@ -9,7 +9,7 @@
   "L1": [
    "leleka-obs", "leleka-context", "leleka-sampler-ref", "leleka-quant-core", "leleka-serving-policy", "leleka-harmony",
    "leleka-tokenizer", "leleka-gguf", "leleka-kar-codec", "leleka-experimental-ref", "leleka-cpu-sys", "leleka-cpu-kernels",
-   "leleka-shm", "leleka-openvino", "leleka-memory", "leleka-gateway-text"
+   "leleka-shm", "leleka-openvino", "leleka-memory", "leleka-gateway-text", "leleka-cuda-model"
   ],
   "L2": ["leleka-gateway-domain", "leleka-engine-core"],
   "L3": [

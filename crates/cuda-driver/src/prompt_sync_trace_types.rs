@@ -3,6 +3,12 @@
 #[allow(unused_imports)]
 use super::*;
 
+// The plain error, format and geometry types live in `leleka-cuda-model` (STRA-338 S24); the paths are unchanged.
+pub use leleka_cuda_model::{
+    Bf16ProjectionShape, DenseFormat, Error, ProjectionKind, ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape,
+    Result, RoutedFormat,
+};
+
 mod retained;
 pub(crate) use retained::Retained;
 
@@ -11,61 +17,6 @@ pub(crate) use retained::Retained;
 /// non-blocking replacement of `CUDA_LAUNCH_BLOCKING`, scoped to the prompt forward because the decode windows would
 /// deadlock). Elsewhere the guard does nothing.
 pub struct PromptSyncTrace(pub(super) ());
-
-/// Errors retain CUDA operation names/codes and any subsequent cleanup errors.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Error {
-    Disabled,
-    UnsupportedPlatform,
-    LibraryUnavailable,
-    MissingSymbol(&'static str),
-    InvalidDriverValue(&'static str),
-    Driver {
-        operation: &'static str,
-        code: i32,
-    },
-    ContextMismatch,
-    InvalidVectorShape,
-    InvalidMatvecShape,
-    InvalidQ5KProjectionShape,
-    InvalidQ6KProjectionShape,
-    InvalidQ8Activation,
-    NonFiniteMmqOutput(&'static str),
-    UnsupportedProjection,
-    UnsupportedQwenOperation,
-    InvalidQwenShape,
-    InvalidBf16ProjectionShape,
-    InvalidProjectionShape,
-    OutputAliasesInput,
-    InvalidOrdinal,
-    InvalidSize,
-    BudgetExceeded,
-    ShapeMismatch {
-        expected: usize,
-        actual: usize,
-    },
-    HostAllocation,
-    ContextPoisoned,
-    UnexpectedContext,
-    /// A verifier graph did not fit in device memory when it was instantiated (upstream a8c1d4b7). The context is
-    /// intact and the verifier holds the windows recorded before it: `window` is the T of the window graph that did not
-    /// fit, 0 for the commit graph (recorded after every window). A caller can record again with fewer windows.
-    GraphOutOfMemory {
-        window: usize,
-    },
-    Multiple {
-        primary: Box<Error>,
-        secondary: Box<Error>,
-    },
-}
-pub type Result<T> = std::result::Result<T, Error>;
-
-/// Exact whole row-major BF16 matrix and one unchanged F32 input vector.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Bf16ProjectionShape {
-    pub rows: usize,
-    pub columns: usize,
-}
 
 /// A loaded fixed ABI. No resources can be sent or shared between threads.
 pub struct Driver {
@@ -152,38 +103,6 @@ pub(super) enum FixedOperation {
     Projection(ProjectionKind),
 }
 
-/// Closed ordinary packed matrix formats. No raw executable selector.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(non_camel_case_types)] // Canonical format spellings are the fixed public ABI.
-pub enum DenseFormat {
-    Q8_0,
-    Q4_K,
-    IQ4_NL,
-    IQ4_XS,
-}
-/// Closed preselected expert formats; output is unweighted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(non_camel_case_types)] // Canonical format spellings are the fixed public ABI.
-pub enum RoutedFormat {
-    IQ3_XXS,
-    IQ3_S,
-    IQ2_S,
-    IQ4_NL,
-    IQ4_XS,
-    Q2_0,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProjectionKind {
-    Dense(DenseFormat),
-    Routed(RoutedFormat),
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ProjectionSpec {
-    pub kind: ProjectionKind,
-    pub rows: usize,
-    pub columns: usize,
-}
-
 /// One synchronized native Q8_1 activation for fixed routed Gate/Up projections.
 /// The original activation stays immutably borrowed until this owner is closed.
 /// Callers must scope this owner to one layer/step, never a weight cache.
@@ -209,18 +128,4 @@ pub(super) struct ProjectionShape {
     pub(super) columns: u32,
     pub(super) quant_grid: u32,
     pub(super) projection_grid: u32,
-}
-
-/// Exact one-column Q5_K matrix geometry: `rows × columns` packed weights.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Q5KProjectionShape {
-    pub rows: usize,
-    pub columns: usize,
-}
-
-/// Exact one-column Q6_K matrix geometry: `rows × columns` packed weights.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Q6KProjectionShape {
-    pub rows: usize,
-    pub columns: usize,
 }

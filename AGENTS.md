@@ -25,7 +25,7 @@ The Strata source is present under `engine/strata/` at the commit recorded in `d
 reference (the "Original"); the product is the Rust/CUDA port of its Original mode17 serve path:
 
 * `crates/engine-qwen35-cuda` (the Qwen3.5 CUDA engine family: prefill, MTP speculative decode, expert tiers, KV streaming; `crates/leleka-runtime` is its facade), `crates/engine-core` (the pure engine domain: prefix cache, conversation policy, prompt plan, speculative-decoding policies, request lifecycle, the `EngineFamily` seam), `crates/engine-fake` (the scripted engine family for GPU-free tests), `crates/cuda-driver`
-  (CUDA Driver API, sealed PTX, NVML sampler), `crates/leleka-memory` (memory governor, pressure gate, telemetry), `desktop-core` and
+  (CUDA Driver API, sealed PTX, NVML sampler; its pure host-side models are `crates/cuda-model`), `crates/leleka-memory` (memory governor, pressure gate, telemetry), `desktop-core` and
   `crates/runtime-client` (the gRPC contract between the engine process and the gateway), `control-plane` (HTTP/Responses gateway), `crates/deploy`
   (the `leleka` binary: `up/run/status/verify`, memory profiles, resource presets).
 * The layers (L0 to L4), the ports, how to add an engine family and what the architecture gates check: `docs/architecture/hexagonal.md`.
