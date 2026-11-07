@@ -30,10 +30,10 @@ mod enabled {
             unsafe { std::mem::transmute::<*mut c_void, $t>(p) }
         }};
     }
-    /// Every value finite (no infinity, no NaN): the same predicate as `!any(|v| !v.is_finite())`, written as a branch-free
-    /// fold over the exponent bits so it vectorizes (the per-element early exit of `any` does not); it runs over a whole
-    /// verify group's CPU output (rows x top-10 x hidden floats) once per layer on the decode critical path.
-    /// `LELEKA_SINK_SCAN=legacy` (A/B arm) keeps the element-wise `any` scan.
+    /// Every value finite (no infinity, no NaN): the same predicate as `!any(|v| !v.is_finite())`, written as a
+    /// branch-free fold over the exponent bits so it vectorizes (the per-element early exit of `any` does not); it
+    /// runs over a whole verify group's CPU output (rows x top-10 x hidden floats) once per layer on the decode
+    /// critical path. `LELEKA_SINK_SCAN=legacy` (A/B arm) keeps the element-wise `any` scan.
     pub(crate) fn all_finite(rows: &[f32]) -> bool {
         static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         if *LEGACY.get_or_init(|| std::env::var("LELEKA_SINK_SCAN").as_deref() == Ok("legacy")) {

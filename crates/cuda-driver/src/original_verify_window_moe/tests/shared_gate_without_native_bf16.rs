@@ -1,4 +1,6 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): shared_gate_without_native_bf16_extra_reads_the_bf16_activation, shared_expert_covers_every_window_size, expert_input_is_the_q8_1_row_quantizer_into_nat_xq, expert_blob_layout_matches_native_expert_layout ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! shared_gate_without_native_bf16_extra_reads_the_bf16_activation, shared_expert_covers_every_window_size,
+//! expert_input_is_the_q8_1_row_quantizer_into_nat_xq, expert_blob_layout_matches_native_expert_layout ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -103,23 +105,20 @@ fn expert_scratch_follows_native_expert_scratch_bytes() {
     assert_eq!(expert_scratch(1, 100), (512, 3 * 512 + 256));
 }
 
-#[test]
-fn vram_tier_reads_the_first_plan_arrays() {
-    let m = map();
-    let g = test_geometry();
-    let l = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &formats(), 5, rows(0, 3, 0), ExpertTier::Vram);
-    // the plan itself is pure data
-    let l = l.unwrap();
-    assert_eq!(entries(&l).len(), 4);
-    // PlanLayout(capx = 80): start 4, dst 85, tok 165, ptr 246, ptr2 406, start2 566; device stride 664 words
-    let plan = |word: usize| at(&m, "plan", word * 4);
-    let scratch = at(&m, "hit_scratch", 0);
-    let xq = at(&m, "nat_xq", 0);
+/// PlanLayout(capx = 80): start 4, dst 85, tok 165, ptr 246, ptr2 406, start2 566; device stride 664 words.
+fn plan_word_addr(m: &LayoutMap, word: usize) -> u64 {
+    at(m, "plan", word * 4)
+}
+
+/// The gate/up launch of the Vram tier: grid ((2*640+7)/8 = 160, cap = 30), 256 threads.
+fn assert_vram_gate_up_launch(m: &LayoutMap, l: &Launch) {
+    let plan = |word: usize| plan_word_addr(m, word);
+    let scratch = at(m, "hit_scratch", 0);
+    let xq = at(m, "nat_xq", 0);
     let fa = 3 * 10 * 640 * 4;
-    // gate/up: grid ((2*640+7)/8 = 160, cap = 30), 256 threads
-    assert_eq!((l[0].entry, l[0].grid, l[0].block, l[0].shared), ("window_moe_gu_16", [160, 30, 1], [256, 1, 1], 0));
+    assert_eq!((l.entry, l.grid, l.block, l.shared), ("window_moe_gu_16", [160, 30, 1], [256, 1, 1], 0));
     assert_eq!(
-        l[0].args,
+        l.args,
         vec![
             A::P(plan(246)),
             A::P(plan(4)),
@@ -131,6 +130,13 @@ fn vram_tier_reads_the_first_plan_arrays() {
             A::P(scratch + fa as u64)
         ]
     );
+}
+
+/// The swiglu, quantize and down launches (1..=3) of the whole Vram-tier plan `l`.
+fn assert_vram_swiglu_quantize_down(m: &LayoutMap, l: &[Launch]) {
+    let plan = |word: usize| plan_word_addr(m, word);
+    let scratch = at(m, "hit_scratch", 0);
+    let fa = 3 * 10 * 640 * 4;
     // swiglu_entries and quantize over cap * n_ff = 19200 values
     assert!(l[1].entry.ends_with("swiglu_entries_kernelEPKfS3_Pfx"));
     assert_eq!((l[1].grid, l[1].block), ([75, 1, 1], [256, 1, 1]));
@@ -151,10 +157,23 @@ fn vram_tier_reads_the_first_plan_arrays() {
             A::P(plan(85)),
             A::P(scratch + 3 * fa as u64),
             A::Words(vec![16 | (20 << 32), 2560, 640, 660, 360, 422_400, 844_800, 1_766_400]),
-            A::P(at(&m, "hit_out", 0))
+            A::P(at(m, "hit_out", 0))
         ]
     );
     assert_abi(&l[1..3]);
+}
+
+#[test]
+fn vram_tier_reads_the_first_plan_arrays() {
+    let m = map();
+    let g = test_geometry();
+    let l = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &formats(), 5, rows(0, 3, 0), ExpertTier::Vram);
+    // the plan itself is pure data
+    let l = l.unwrap();
+    assert_eq!(entries(&l).len(), 4);
+    // PlanLayout(capx = 80): start 4, dst 85, tok 165, ptr 246, ptr2 406, start2 566; device stride 664 words
+    assert_vram_gate_up_launch(&m, &l[0]);
+    assert_vram_swiglu_quantize_down(&m, &l);
 }
 
 #[test]
@@ -200,21 +219,9 @@ fn expert_groups_pick_the_kernels_of_the_layers_formats() {
     }
 }
 
-#[test]
-fn gu_swiglu_replaces_gate_up_swiglu_and_quantize_by_one_launch_and_keeps_the_down_kernel() {
-    let m = map();
-    let g = test_geometry();
-    let mut fmts = [(16, 20); WINDOW_LAYERS];
-    fmts[7] = (12, 8);
-    fmts[8] = (22, 20);
-    let f = OriginalVerifyExpertFormats::new(fmts, 2560, 640).unwrap();
-    let mut on = MoeKnobs::mode17();
-    on.gu_swiglu = true;
-    let off = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &f, 0, rows(0, 3, 0), ExpertTier::Vram).unwrap();
-    let fused = plan_expert_groups(&m, &g, &on, &f, 0, rows(0, 3, 0), ExpertTier::Vram).unwrap();
-    assert_eq!(entries(&fused), ["sm120_moe_gu_swiglu_16", "window_moe_down_20"]);
-    assert_eq!((fused[0].grid, fused[0].block, fused[0].shared), ([20, 30, 1], [512, 1, 1], 0));
-    // the arguments: the same group tables, activations and q8_1 output as the three kernels, upstream's 88-byte layout
+/// The fused launch's arguments: the same group tables, activations and q8_1 output as the three kernels,
+/// upstream's 88-byte layout; the down kernel untouched.
+fn assert_gu_swiglu_arguments(fused: &[Launch], off: &[Launch]) {
     let gu = &off[0].args;
     let scratch_hq = match &off[2].args[1] {
         A::P(p) => *p,
@@ -233,15 +240,42 @@ fn gu_swiglu_replaces_gate_up_swiglu_and_quantize_by_one_launch_and_keeps_the_do
     // the down kernel is untouched (same arguments, reading the same hq)
     assert_eq!(fused[1].args, off[3].args);
     assert_eq!(fused[1].entry, off[3].entry);
-    // layers whose gate/up format has no fused kernel keep the three-kernel plan; so does a knobs set without the switch
+}
+
+/// Layers whose gate/up format has no fused kernel keep the three-kernel plan; so does a knobs set without the
+/// switch.
+fn assert_gu_swiglu_layer_fallbacks(
+    m: &LayoutMap,
+    g: &OriginalVerifyGeometry,
+    on: &MoeKnobs,
+    f: &OriginalVerifyExpertFormats,
+) {
     assert_eq!(
-        entries(&plan_expert_groups(&m, &g, &on, &f, 7, rows(0, 3, 0), ExpertTier::Vram).unwrap())[0],
+        entries(&plan_expert_groups(m, g, on, f, 7, rows(0, 3, 0), ExpertTier::Vram).unwrap())[0],
         "window_moe_gu_12"
     );
     assert_eq!(
-        entries(&plan_expert_groups(&m, &g, &on, &f, 8, rows(0, 3, 0), ExpertTier::Pcie).unwrap())[0],
+        entries(&plan_expert_groups(m, g, on, f, 8, rows(0, 3, 0), ExpertTier::Pcie).unwrap())[0],
         "sm120_moe_gu_swiglu_22"
     );
+}
+
+#[test]
+fn gu_swiglu_replaces_gate_up_swiglu_and_quantize_by_one_launch_and_keeps_the_down_kernel() {
+    let m = map();
+    let g = test_geometry();
+    let mut fmts = [(16, 20); WINDOW_LAYERS];
+    fmts[7] = (12, 8);
+    fmts[8] = (22, 20);
+    let f = OriginalVerifyExpertFormats::new(fmts, 2560, 640).unwrap();
+    let mut on = MoeKnobs::mode17();
+    on.gu_swiglu = true;
+    let off = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &f, 0, rows(0, 3, 0), ExpertTier::Vram).unwrap();
+    let fused = plan_expert_groups(&m, &g, &on, &f, 0, rows(0, 3, 0), ExpertTier::Vram).unwrap();
+    assert_eq!(entries(&fused), ["sm120_moe_gu_swiglu_16", "window_moe_down_20"]);
+    assert_eq!((fused[0].grid, fused[0].block, fused[0].shared), ([20, 30, 1], [512, 1, 1], 0));
+    assert_gu_swiglu_arguments(&fused, &off);
+    assert_gu_swiglu_layer_fallbacks(&m, &g, &on, &f);
     assert_eq!(entries(&off).len(), 4);
 }
 

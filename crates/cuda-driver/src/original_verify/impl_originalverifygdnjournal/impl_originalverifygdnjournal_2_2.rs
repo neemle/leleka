@@ -201,12 +201,14 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
             ],
         )
     }
-    /// Load the sealed `draft_commit.ptx` module before the commit graph is captured (module loading is not capturable).
+    /// Load the sealed `draft_commit.ptx` module before the commit graph is captured (module loading is not
+    /// capturable).
     pub(crate) fn load_draft_commit_asset(&self) -> Result<()> {
         self.physical.ensure_window_assets(&[&draft::DRAFT_COMMIT, &draft::DRAFT_COMMIT_QSA])
     }
-    /// draft-round (`LELEKA_DRAFT_FUSED_COMMIT=on`): the 36 GDN layers' conv history commit and recurrence replay of `capture_commit_layer` in ONE launch
-    /// (`draft_commit_gdn_layers`: grid (48 heads + 20 conv blocks, 36 layers)). The per-layer operands are affine in the layer (checked against the per-layer spans below).
+    /// draft-round (`LELEKA_DRAFT_FUSED_COMMIT=on`): the 36 GDN layers' conv history commit and recurrence replay of
+    /// `capture_commit_layer` in ONE launch (`draft_commit_gdn_layers`: grid (48 heads + 20 conv blocks, 36 layers)).
+    /// The per-layer operands are affine in the layer (checked against the per-layer spans below).
     pub(crate) fn capture_commit_gdn_fused(&self, capture: &mut OriginalCapture<'_, 'ctx>) -> Result<()> {
         self.validate_context(self.physical.context)?;
         let spans = self.fused_spans(self.physical.layout.geometry.max_t)?;

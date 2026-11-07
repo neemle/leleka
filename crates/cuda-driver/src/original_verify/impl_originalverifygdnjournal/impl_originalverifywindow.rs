@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifyWindow, impl OriginalVerifyWindow, fn verify_assets_sealed.
+//! Moved out of the parent module by STRA-338: impl OriginalVerifyWindow, impl OriginalVerifyWindow, fn
+//! verify_assets_sealed.
 
 #[allow(unused_imports)]
 use super::*;

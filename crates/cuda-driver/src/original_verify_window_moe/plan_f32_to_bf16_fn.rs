@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn plan_f32_to_bf16, fn plan_route, fn plan_router, fn plan_shared_expert, fn plan_quantize_expert_input, fn expert_scratch.
+//! Moved out of the parent module by STRA-338: fn plan_f32_to_bf16, fn plan_route, fn plan_router, fn
+//! plan_shared_expert, fn plan_quantize_expert_input, fn expert_scratch.
 
 #[allow(unused_imports)]
 use super::*;

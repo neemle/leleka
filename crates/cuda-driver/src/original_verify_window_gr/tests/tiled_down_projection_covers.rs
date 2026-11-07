@@ -1,4 +1,7 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): the_tiled_down_projection_covers_every_row_and_token_with_four_two_token_tile_buffers, assets_are_pinned_and_export_every_named_entry, struct_layout_constants_match_fused_gr_args, down_chunk_on_big_cards_runs_the_2560_tile_with_all_eight_tokens ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! the_tiled_down_projection_covers_every_row_and_token_with_four_two_token_tile_buffers,
+//! assets_are_pinned_and_export_every_named_entry, struct_layout_constants_match_fused_gr_args,
+//! down_chunk_on_big_cards_runs_the_2560_tile_with_all_eight_tokens ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -117,12 +120,8 @@ fn variant_follows_strata_hc_split() {
 }
 
 // ------------------------------------------------------------------------------- hc_read
-#[test]
-fn staged_read_of_eight_rows_is_three_launch_kinds_with_the_multi_struct() {
-    let m = arena();
-    let g = test_geometry();
-    let w = weights();
-    let plan = plan_hc_read(&m, &g, &w, &sm120(GrVariant::Staged), HcHalf::Attention, true, rows(0, 8, 0)).unwrap();
+/// The three launch kinds of a staged eight-row read, and the multi-struct all three carry.
+fn assert_staged_read_launch_kinds(plan: &HcReadPlan) -> Vec<u64> {
     // norm: split, one block per token and stream
     assert_eq!(
         (plan.norm.entry, plan.norm.grid, plan.norm.block, plan.norm.shared),
@@ -137,6 +136,16 @@ fn staged_read_of_eight_rows_is_three_launch_kinds_with_the_multi_struct() {
     let full = words(&plan.norm).to_vec();
     assert_eq!(words(&plan.up), &full[..]);
     assert_eq!(words(d), &full[..]);
+    full
+}
+
+#[test]
+fn staged_read_of_eight_rows_is_three_launch_kinds_with_the_multi_struct() {
+    let m = arena();
+    let g = test_geometry();
+    let w = weights();
+    let plan = plan_hc_read(&m, &g, &w, &sm120(GrVariant::Staged), HcHalf::Attention, true, rows(0, 8, 0)).unwrap();
+    let full = assert_staged_read_launch_kinds(&plan);
     assert_eq!(full.len(), 114);
     // trailer: xn = xn_ + tb*HC*N*4, T = 8
     assert_eq!(full[112], at(&m, "xn", 0));
@@ -266,6 +275,27 @@ fn hc_read_validates_rows_and_geometry() {
 }
 
 // ----------------------------------------------------------------------------- final write
+/// One final-write launch of row `t`: native post, in place on `R`.
+fn assert_final_write_launch(m: &LayoutMap, launch: &Launch, t: usize) {
+    assert!(std::ptr::eq(launch.asset, &GR_POST));
+    assert_eq!(
+        (launch.entry, launch.grid, launch.block, launch.shared),
+        ("mtp_full_native_write", [40, 1, 1], [256, 1, 1], 0)
+    );
+    assert_eq!(
+        launch.args,
+        vec![
+            A::P(at(m, "R", t * 40_960)),
+            A::P(at(m, "bo", t * 10_240)),
+            A::P(at(m, "inj2", t * 16)),
+            A::P(at(m, "R", t * 40_960)),
+            A::I32(2560),
+            A::I32(4),
+            A::F32(0.25),
+        ]
+    );
+}
+
 #[test]
 fn final_write_is_native_post_in_place_per_row() {
     let m = arena();
@@ -273,24 +303,7 @@ fn final_write_is_native_post_in_place_per_row() {
     let l = plan_final_write(&m, &g, &sm120(GrVariant::Staged), rows(2, 5, 0)).unwrap();
     assert_eq!(l.len(), 3);
     for (i, launch) in l.iter().enumerate() {
-        let t = 2 + i;
-        assert!(std::ptr::eq(launch.asset, &GR_POST));
-        assert_eq!(
-            (launch.entry, launch.grid, launch.block, launch.shared),
-            ("mtp_full_native_write", [40, 1, 1], [256, 1, 1], 0)
-        );
-        assert_eq!(
-            launch.args,
-            vec![
-                A::P(at(&m, "R", t * 40_960)),
-                A::P(at(&m, "bo", t * 10_240)),
-                A::P(at(&m, "inj2", t * 16)),
-                A::P(at(&m, "R", t * 40_960)),
-                A::I32(2560),
-                A::I32(4),
-                A::F32(0.25),
-            ]
-        );
+        assert_final_write_launch(&m, launch, 2 + i);
     }
     let mut non_native = sm120(GrVariant::Staged);
     non_native.native_mmvf = false;

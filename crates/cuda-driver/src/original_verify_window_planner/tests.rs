@@ -18,6 +18,38 @@ struct Fake {
 fn w(a: u64) -> NativeWeight {
     NativeWeight { ty: 14, data: a }
 }
+fn fake_qsa_weights(b: u64) -> QsaWeightAddrs {
+    QsaWeightAddrs {
+        q_norm: b,
+        k_norm: b + 0x1_0000,
+        index_q_norm: b + 0x2_0000,
+        index_k_proj: b + 0x100_0000,
+        index_q_proj: b + 0x200_0000,
+    }
+}
+
+fn fake_qsa_kv(b: u64) -> OriginalVerifyQsaKvBinding {
+    OriginalVerifyQsaKvBinding {
+        resident: [b + 0x1000_0000, b + 0x1100_0000, b + 0x1200_0000, b + 0x1210_0000],
+        table: b + 0x1300_0000,
+        host: [b + 0x2000_0000, b + 0x2100_0000, b + 0x2200_0000, b + 0x2210_0000],
+        resolver: [
+            b + 0x1300_0000,
+            b + 0x1310_0000,
+            b + 0x1320_0000,
+            b + 0x1330_0000,
+            b + 0x1340_0000,
+            b + 0x1350_0000,
+            b + 0x1360_0000,
+        ],
+        slots: 8192,
+        pooled: b + 0x1400_0000,
+        pooled_bytes: 1026 * 512,
+        dead: b + 0x1410_0000,
+        dead_bytes: 512,
+    }
+}
+
 impl WindowWeights for Fake {
     fn gdn_projections(&self, g: usize) -> Result<GdnProjectionAddrs> {
         let b = 0x10_0000_0000u64 + g as u64 * 0x1000_0000;
@@ -57,34 +89,7 @@ impl WindowWeights for Fake {
     }
     fn qsa(&self, q: usize) -> Result<QsaLayerAddrs> {
         let b = 0x50_0000_0000u64 + q as u64 * 0x1_0000_0000;
-        Ok(QsaLayerAddrs {
-            weights: QsaWeightAddrs {
-                q_norm: b,
-                k_norm: b + 0x1_0000,
-                index_q_norm: b + 0x2_0000,
-                index_k_proj: b + 0x100_0000,
-                index_q_proj: b + 0x200_0000,
-            },
-            kv: OriginalVerifyQsaKvBinding {
-                resident: [b + 0x1000_0000, b + 0x1100_0000, b + 0x1200_0000, b + 0x1210_0000],
-                table: b + 0x1300_0000,
-                host: [b + 0x2000_0000, b + 0x2100_0000, b + 0x2200_0000, b + 0x2210_0000],
-                resolver: [
-                    b + 0x1300_0000,
-                    b + 0x1310_0000,
-                    b + 0x1320_0000,
-                    b + 0x1330_0000,
-                    b + 0x1340_0000,
-                    b + 0x1350_0000,
-                    b + 0x1360_0000,
-                ],
-                slots: 8192,
-                pooled: b + 0x1400_0000,
-                pooled_bytes: 1026 * 512,
-                dead: b + 0x1410_0000,
-                dead_bytes: 512,
-            },
-        })
+        Ok(QsaLayerAddrs { weights: fake_qsa_weights(b), kv: fake_qsa_kv(b) })
     }
     fn rope(&self) -> Result<QsaRope> {
         QsaRope::new(0.7498942, 1.0, 0.0, 0.0, 0.0, 1.0)

@@ -1,11 +1,12 @@
-//! Moved out of the parent module by STRA-338: fn pcie_fast_kernel, fn assets, fn shared_attributes, impl MoeKnobs, fn gu_qk, fn d_qk ....
+//! Moved out of the parent module by STRA-338: fn pcie_fast_kernel, fn assets, fn shared_attributes, impl MoeKnobs,
+//! fn gu_qk, fn d_qk ....
 
 #[allow(unused_imports)]
 use super::*;
 
-/// `LELEKA_PCIE_KERNEL` = `k1u4|k1u8|k1u16|k2u4|k2u8|k2u16` selects an alternative staging copy kernel of the copy-kernel
-/// PCIe mode (default: the sealed `verify_fetch_spans_kernel`); `LELEKA_PCIE_GRID=BLOCKSxTHREADS` its launch shape
-/// (default 384x256, the Original's `48 * 8` blocks of 256).
+/// `LELEKA_PCIE_KERNEL` = `k1u4|k1u8|k1u16|k2u4|k2u8|k2u16` selects an alternative staging copy kernel of the
+/// copy-kernel PCIe mode (default: the sealed `verify_fetch_spans_kernel`); `LELEKA_PCIE_GRID=BLOCKSxTHREADS` its
+/// launch shape (default 384x256, the Original's `48 * 8` blocks of 256).
 pub(crate) fn pcie_fast_kernel() -> Option<(&'static str, [u32; 3], [u32; 3])> {
     static CHOICE: std::sync::OnceLock<Option<(&'static str, [u32; 3], [u32; 3])>> = std::sync::OnceLock::new();
     *CHOICE.get_or_init(|| {

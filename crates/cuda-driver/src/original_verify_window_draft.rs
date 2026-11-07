@@ -1,15 +1,18 @@
 //! claude/draft-round: the fused verifier commit graph (`draft_commit.cu`, `draft_commit_qsa.cu`).
 //!
-//! The commit graph of the Original-literal verifier is 182 serial kernel nodes (36 GDN layers x conv commit + recurrence replay, 12 QSA layers x tail restore + 8 row appends,
-//! the PLE history copy, the first mapped copy). `LELEKA_DRAFT_FUSED_COMMIT=on` records it as the same first and last node plus one launch for all GDN layers and one for all QSA
-//! layers (`draft_commit_gdn_layers`, `draft_commit_qsa_layers`): every state word is computed by the same operations in the same order (proved by the model-free probe
-//! `tools/draft-round/commit_probe.cpp` and the replay identity gate, docs/experiments/draft-round-5090.md). Off by default until its paired A/B.
+//! The commit graph of the Original-literal verifier is 182 serial kernel nodes (36 GDN layers x conv commit +
+//! recurrence replay, 12 QSA layers x tail restore + 8 row appends, the PLE history copy, the first mapped copy).
+//! `LELEKA_DRAFT_FUSED_COMMIT=on` records it as the same first and last node plus one launch for all GDN layers and
+//! one for all QSA layers (`draft_commit_gdn_layers`, `draft_commit_qsa_layers`): every state word is computed by the
+//! same operations in the same order (proved by the model-free probe `tools/draft-round/commit_probe.cpp` and the
+//! replay identity gate, docs/experiments/draft-round-5090.md). Off by default until its paired A/B.
 use super::kernels::AssetSpec;
 
 pub(crate) const E_GDN: &str = "draft_commit_gdn_layers";
 pub(crate) const E_QSA: &str = "draft_commit_qsa_layers";
 
-/// `draft_commit.cu` (GDN layers, precise math), sealed by `scripts/gpu-bringup/seal_pins.py` (extra-seal-plan.json, group draft-round).
+/// `draft_commit.cu` (GDN layers, precise math), sealed by `scripts/gpu-bringup/seal_pins.py` (extra-seal-plan.json,
+/// group draft-round).
 pub(crate) static DRAFT_COMMIT: AssetSpec = AssetSpec {
     name: "draft_commit.ptx",
     ptx: concat!(include_str!("draft_commit.ptx"), "\0").as_bytes(),
@@ -33,7 +36,8 @@ pub(crate) static DRAFT_COMMIT_QSA: AssetSpec = AssetSpec {
     unsealed: "Original verifier asset unsealed: draft_commit_qsa.ptx (fused verifier commit graph, QSA layers)",
 };
 
-/// `LELEKA_DRAFT_FUSED_COMMIT=on|1`: record the commit graph with the fused kernels. Read once per process (it decides which kernels the commit graph records).
+/// `LELEKA_DRAFT_FUSED_COMMIT=on|1`: record the commit graph with the fused kernels. Read once per process (it
+/// decides which kernels the commit graph records).
 pub(crate) fn fused_commit() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| fused_commit_from(std::env::var("LELEKA_DRAFT_FUSED_COMMIT").ok().as_deref()))

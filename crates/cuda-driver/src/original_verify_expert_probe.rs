@@ -203,7 +203,8 @@ impl<'ctx> OriginalExpertTierProbe<'ctx> {
             hit_add: moe::plan_hit_add(&arena, g, group)?,
         })
     }
-    /// quantize_expert_input | wait A | plan copy | VRAM groups | wait B | PCIe groups | wait M | copy cpu rows | hit add
+    /// quantize_expert_input | wait A | plan copy | VRAM groups | wait B | PCIe groups | wait M | copy cpu rows | hit
+    /// add
     fn enqueue_group(
         &mut self,
         physical: &Physical<'ctx>,

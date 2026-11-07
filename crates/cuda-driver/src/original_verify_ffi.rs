@@ -30,7 +30,8 @@ impl Arg {
         }
     }
 }
-/// `cluster` > 0: launched with `cuLaunchKernelEx` as a thread-block cluster of that many CTAs along x (sm_90+, row 2.5); 0: `cuLaunchKernel`.
+/// `cluster` > 0: launched with `cuLaunchKernelEx` as a thread-block cluster of that many CTAs along x (sm_90+, row
+/// 2.5); 0: `cuLaunchKernel`.
 pub(crate) struct Command {
     pub name: &'static str,
     pub grid: [u32; 3],
@@ -221,7 +222,8 @@ impl Module {
             (self.set_attr)(f as Handle, 8, i32::try_from(bytes).map_err(|_| Error::InvalidSize)?)
         })
     }
-    /// `cuDeviceGetAttribute` of the context's current device (97 = max shared per block opt-in, 8 = per block, 75/76 = cc).
+    /// `cuDeviceGetAttribute` of the context's current device (97 = max shared per block opt-in, 8 = per block, 75/76
+    /// = cc).
     pub(crate) fn device_attribute(&self, attribute: i32) -> Result<i32> {
         let mut device = 0;
         check("cuCtxGetDevice", unsafe { (self.device)(&mut device) })?;

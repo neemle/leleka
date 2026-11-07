@@ -37,7 +37,8 @@ pub struct OriginalVerifyPcieSource<'s, 'ctx> {
     pub spans: &'s [[ResidentExpertBankSpan; 3]],
 }
 
-// Model-free GPU smoke of the PCIe staging copy: pageable / page-locked / mixed sources, one call per piece and the batch call.
+// Model-free GPU smoke of the PCIe staging copy: pageable / page-locked / mixed sources, one call per piece and the
+// batch call.
 #[cfg(all(
     test,
     feature = "cuda-driver",

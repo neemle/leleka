@@ -75,7 +75,10 @@ pub(crate) static ROUTER: AssetSpec = AssetSpec {
     unsealed: "Original verifier asset unsealed: mtp_original_full_router.ptx (native router top-10)",
 };
 
-const E_ROUTER_TOP10: &str = "_ZN6strata7kernels67_GLOBAL__N__bb863e17_34_mtp_original_full_router_legacy_cu_731ba72319router_top10_kernelEPKfiiiPiPf";
+const E_ROUTER_TOP10: &str = concat!(
+    "_ZN6strata7kernels67_GLOBAL__N__bb863e17_34_mtp_original_full_router_legacy_cu_731ba72319router_top10_",
+    "kernelEPKfiiiPiPf"
+);
 /// `router_top10.cu` (`router_top10`, the generic router when the native one is off).
 pub(crate) static ROUTER_LEGACY: AssetSpec = AssetSpec {
     name: "mtp_original_full_router_legacy.ptx",
@@ -94,10 +97,16 @@ const E_SCALAR_GATE: &str =
     "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f18scalar_gate_kernelEPKtS3_Pfi";
 const E_SIGMOID: &str =
     "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f28native_scalar_sigmoid_kernelEPf";
-const E_SIGMOID_MULTI: &str = "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f34native_scalar_sigmoid_multi_kernelEPf";
+const E_SIGMOID_MULTI: &str = concat!(
+    "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f34native_scalar_sigmoid_multi_",
+    "kernelEPf"
+);
 const E_SCALE_ROWS: &str =
     "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f17scale_rows_kernelEPfPKfi";
-const E_MOE_COMBINE: &str = "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f18moe_combine_kernelEPKfS3_S3_Pfiii";
+const E_MOE_COMBINE: &str = concat!(
+    "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f18moe_combine_kernelEPKfS3_S3_",
+    "Pfiii"
+);
 /// `shared_expert.cu` (the Original TU: `shared_expert_multi`'s kernels and `moe_combine`).
 pub(crate) static SHARED: AssetSpec = AssetSpec {
     name: "mtp_original_full_shared.ptx",
@@ -110,8 +119,14 @@ pub(crate) static SHARED: AssetSpec = AssetSpec {
     unsealed: "Original verifier asset unsealed: mtp_original_full_shared.ptx (shared expert)",
 };
 
-const E_SWIGLU_ENTRIES: &str = "_ZN6strata7kernels65_GLOBAL__N__a184a76c_28_mtp_original_full_head_iq_cu_934c6f21_28421swiglu_entries_kernelEPKfS3_Pfx";
-const E_QUANTIZE_Q8_1: &str = "_ZN6strata7kernels65_GLOBAL__N__a184a76c_28_mtp_original_full_head_iq_cu_934c6f21_28420quantize_q8_1_kernelEPKfP10block_q8_1x";
+const E_SWIGLU_ENTRIES: &str = concat!(
+    "_ZN6strata7kernels65_GLOBAL__N__a184a76c_28_mtp_original_full_head_iq_cu_934c6f21_28421swiglu_entries_",
+    "kernelEPKfS3_Pfx"
+);
+const E_QUANTIZE_Q8_1: &str = concat!(
+    "_ZN6strata7kernels65_GLOBAL__N__a184a76c_28_mtp_original_full_head_iq_cu_934c6f21_28420quantize_q8_1_",
+    "kernelEPKfP10block_q8_1x"
+);
 /// `iq_kernels.cu`: the entry-wise SwiGLU and the q8_1 quantizer of `native_expert_grouped` /
 /// `quantize_q8_1_rows`. The same PTX file as `proj::HEAD_IQ` (same pin); `proj` names only the MMVQ heads,
 /// so the window's MoE owns this entry list under a distinct asset name (the lead's loader must key modules by
@@ -205,7 +220,10 @@ pub(crate) static EXPERTS: AssetSpec = AssetSpec {
         72, 140, 6, 238, 35, 130, 17, 87,
     ],
     entries: EXPERT_ENTRIES,
-    unsealed: "Original verifier asset unsealed: original_verify_window_moe_experts.ptx (grouped native expert gate/up and down)",
+    unsealed: concat!(
+        "Original verifier asset unsealed: original_verify_window_moe_experts.ptx (grouped native expert gate/up and ",
+        "down)"
+    ),
 };
 
 /// The verify window's PCIe staging copy over the three-span expert source (`original_verify_window_pcie.cu`:
@@ -263,7 +281,8 @@ pub(crate) struct MoeKnobs {
     pub native_bf16_extra: bool,
     /// `native_mmvq` dispatch of the shared expert's projections.
     pub dispatch: NativeHeadDispatch,
-    /// sm_120 `GU_SWIGLU` (`original_verify_window_sm120.rs`): the fused gate/up + SwiGLU + q8_1 kernel for the formats that have one.
+    /// sm_120 `GU_SWIGLU` (`original_verify_window_sm120.rs`): the fused gate/up + SwiGLU + q8_1 kernel for the
+    /// formats that have one.
     pub gu_swiglu: bool,
 }
 

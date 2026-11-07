@@ -36,13 +36,14 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         self.commits = self.commits.checked_add(1).ok_or(Error::InvalidSize)?;
         Ok(())
     }
-    /// Take back a completed window that no commit was enqueued for, so that `run` can stage the same rows again (the serve loop's
-    /// NaN guard: the window read as non-finite, both checkpoints were restored, the round starts over). The GDN canonical state is not
-    /// written before a commit (the commit graph recomputes it from the journal); the QSA journal writes back the index state and the PLE
-    /// history (the window advances it row by row) as they were when the window began (`discard_window` there, which needs
-    /// `OriginalVerifyQsaJournal::set_window_snapshots(true)`). No window outstanding is
-    /// not an error unless the verifier already failed or was released (then there is nothing to run the rows on). After an error
-    /// here the verifier is failed.
+    /// Take back a completed window that no commit was enqueued for, so that `run` can stage the same rows again (the
+    /// serve loop's NaN guard: the window read as non-finite, both checkpoints were restored, the round starts over).
+    /// The GDN canonical state is not written before a commit (the commit graph recomputes it from the journal); the
+    /// QSA journal writes back the index state and the PLE history (the window advances it row by row) as they were
+    /// when the window began (`discard_window` there, which needs
+    /// `OriginalVerifyQsaJournal::set_window_snapshots(true)`). No window outstanding is not an error unless the
+    /// verifier already failed or was released (then there is nothing to run the rows on). After an error here the
+    /// verifier is failed.
     pub fn discard_window(&mut self) -> Result<()> {
         if self.failed || self.released || self.active || self.commit_pending {
             return Err(Error::InvalidQwenShape);
