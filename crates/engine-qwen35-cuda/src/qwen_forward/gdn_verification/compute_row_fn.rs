@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn compute_row, impl ActiveLease, impl VerifiedRow, impl Workspace, impl Drop_for_Workspace, impl ReplaySeal ....
+//! Moved out of the parent module by STRA-338: fn compute_row, impl ActiveLease, impl VerifiedRow, impl Workspace,
+//! impl Drop_for_Workspace, impl ReplaySeal ....
 
 #[allow(unused_imports)]
 use super::*;

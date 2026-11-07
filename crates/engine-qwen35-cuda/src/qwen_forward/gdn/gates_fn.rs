@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn gates, fn recur, fn out_norm, fn allocate, fn upload, fn pool_enabled ....
+//! Moved out of the parent module by STRA-338: fn gates, fn recur, fn out_norm, fn allocate, fn upload, fn
+//! pool_enabled ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -191,8 +192,9 @@ pub(super) fn upload<'a>(context: &'a Context<'_>, values: &[f32]) -> Result<Dev
     buffer.copy_from_owned(bytes).map_err(driver_error)?;
     Ok(buffer)
 }
-/// `LELEKA_PREFILL_GDN_POOL` (on by default, `0` restores the allocation per layer): pooled 3.1 MB state buffers across GDN layers and chunks instead of an
-/// allocation and a free per layer, and one finite scan of the downloaded state instead of two. Same values, same refusals.
+/// `LELEKA_PREFILL_GDN_POOL` (on by default, `0` restores the allocation per layer): pooled 3.1 MB state buffers
+/// across GDN layers and chunks instead of an allocation and a free per layer, and one finite scan of the downloaded
+/// state instead of two. Same values, same refusals.
 pub(in super::super) fn pool_enabled() -> bool {
     match POOL_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
         0 => return false,

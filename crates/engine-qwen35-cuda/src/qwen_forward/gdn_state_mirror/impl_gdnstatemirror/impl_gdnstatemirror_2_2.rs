@@ -113,8 +113,9 @@ impl<'ctx> GdnStateMirror<'ctx> {
     }
 
     /// The device image of `prior` when this mirror holds exactly that state (identity of the producing state, never a
-    /// position): the buffer moves to the caller and a fresh one takes its place, so the chunk starts from the very bytes
-    /// it downloaded as `prior` instead of converting and uploading them again. `adopt_chunk` releases the stand-in.
+    /// position): the buffer moves to the caller and a fresh one takes its place, so the chunk starts from the very
+    /// bytes it downloaded as `prior` instead of converting and uploading them again. `adopt_chunk` releases the
+    /// stand-in.
     pub(in super::super::super) fn take_resident_for(
         &mut self,
         prior: &GdnPrior,

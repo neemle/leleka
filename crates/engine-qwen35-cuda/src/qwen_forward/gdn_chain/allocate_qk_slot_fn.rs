@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn allocate_qk_slot, fn normalize_retained_qk, impl QkScratch, impl Role, impl Product, impl RecurrenceBorrow ....
+//! Moved out of the parent module by STRA-338: fn allocate_qk_slot, fn normalize_retained_qk, impl QkScratch, impl
+//! Role, impl Product, impl RecurrenceBorrow ....
 
 #[allow(unused_imports)]
 use super::*;

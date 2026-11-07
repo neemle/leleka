@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GrMicroInput, impl GrMicroAttention, impl GrMicroDevice, fn save_micro_values, fn micro_driver_error, impl GrMicroAttentionBank ....
+//! Moved out of the parent module by STRA-338: impl GrMicroInput, impl GrMicroAttention, impl GrMicroDevice, fn
+//! save_micro_values, fn micro_driver_error, impl GrMicroAttentionBank ....
 
 #[allow(unused_imports)]
 use super::*;

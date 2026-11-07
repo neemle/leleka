@@ -138,7 +138,8 @@ impl<'ctx> KarPleCache<'ctx> {
     }
     /// Start reading, on a thread of its own, the packets of the PLE `rows` (the sixteen rows of each token of the
     /// chunk after the one being computed) that neither the device cache nor an earlier read-ahead holds. Call it
-    /// after `commit` of the current chunk. The result is used by the next `stage_batch`; nothing here can fail a request.
+    /// after `commit` of the current chunk. The result is used by the next `stage_batch`; nothing here can fail a
+    /// request.
     pub(in super::super) fn read_ahead(&mut self, binding: &KarPleBinding, rows: &[u64]) {
         if self.failed || rows.is_empty() || !ahead_enabled() {
             return;

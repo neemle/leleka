@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnBatchResources, fn admit_batch_bytes, impl Drop_for_GdnBatchResources, fn native_format, fn batch_device_bytes, fn f32_bytes.
+//! Moved out of the parent module by STRA-338: impl GdnBatchResources, fn admit_batch_bytes, impl
+//! Drop_for_GdnBatchResources, fn native_format, fn batch_device_bytes, fn f32_bytes.
 
 #[allow(unused_imports)]
 use super::*;

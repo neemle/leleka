@@ -3,8 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-/// Publish a gather the device accepted: evict the victims, map the new rows, and age the sixteen rows `age_base + 1..=16`
-/// in order (a row named twice keeps the later age), as the scan-based code did.
+/// Publish a gather the device accepted: evict the victims, map the new rows, and age the sixteen rows `age_base +
+/// 1..=16` in order (a row named twice keeps the later age), as the scan-based code did.
 pub(super) fn publish_gather(entries: &mut Residents, misses: &[PlannedMiss], rows: &[u64; 16], age_base: u64) {
     for m in misses {
         if let Some(victim) = m.victim {
@@ -16,9 +16,10 @@ pub(super) fn publish_gather(entries: &mut Residents, misses: &[PlannedMiss], ro
         entries.touch(row, age_base + i as u64 + 1).expect("completed batch mapping");
     }
 }
-/// `LELEKA_PLE_AHEAD=on|off` (read once) turns the read-ahead of the next chunk's PLE packets on or off. Unset: on for Windows, where the
-/// archive is a file the rows are read from at 20-45 k random reads a second (5 to 12 s of every 6144-token chunk); off elsewhere, where
-/// the server profile keeps the archive in a memfd and its rows are a memory read (not measured, so not changed).
+/// `LELEKA_PLE_AHEAD=on|off` (read once) turns the read-ahead of the next chunk's PLE packets on or off. Unset: on
+/// for Windows, where the archive is a file the rows are read from at 20-45 k random reads a second (5 to 12 s of
+/// every 6144-token chunk); off elsewhere, where the server profile keeps the archive in a memfd and its rows are a
+/// memory read (not measured, so not changed).
 pub(super) fn ahead_enabled() -> bool {
     crate::settings::process().kv.ple_ahead
 }

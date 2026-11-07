@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn diagnose, fn diagnose_extrema, impl GrScratch, impl Drop_for_GrScratch, impl GrRead.
+//! Moved out of the parent module by STRA-338: fn diagnose, fn diagnose_extrema, impl GrScratch, impl
+//! Drop_for_GrScratch, impl GrRead.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn read_layer_attention, fn prepare_layer_attention_micro, fn validate_layer_plan, fn validate_descriptors.
+//! Moved out of the parent module by STRA-338: fn read_layer_attention, fn prepare_layer_attention_micro, fn
+//! validate_layer_plan, fn validate_descriptors.
 
 #[allow(unused_imports)]
 use super::*;

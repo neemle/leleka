@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn scratch_bytes, impl Hasher_for_RowHasher, impl Residents, impl KarPleStaged, fn lookup_rows, fn assign_slots ....
+//! Moved out of the parent module by STRA-338: fn scratch_bytes, impl Hasher_for_RowHasher, impl Residents, impl
+//! KarPleStaged, fn lookup_rows, fn assign_slots ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -71,9 +72,10 @@ impl Residents {
             self.order.retain(|(age, row)| map.get(row).is_some_and(|e| e.age == *age));
         }
     }
-    /// The `need` least recently used rows with age below `below` that `skip` does not name, oldest first, as `(row, slot)`
-    /// (rows of equal age in queue order); fewer when the cache holds fewer. Also returns how many items were examined: the cost,
-    /// which a test bounds. The queue answers; the full scan runs only when the queue gave fewer rows than asked.
+    /// The `need` least recently used rows with age below `below` that `skip` does not name, oldest first, as `(row,
+    /// slot)` (rows of equal age in queue order); fewer when the cache holds fewer. Also returns how many items were
+    /// examined: the cost, which a test bounds. The queue answers; the full scan runs only when the queue gave fewer
+    /// rows than asked.
     pub(super) fn oldest(
         &self,
         need: usize,
@@ -204,8 +206,8 @@ pub(super) fn assign_slots(
     Ok((miss_slot, victims, next_slot + from_free as u32))
 }
 /// The slot of each of the sixteen rows of one token: held rows keep theirs, each distinct missing row gets a free slot
-/// (`next_slot..capacity`) or the slot of the least recently used row that is neither one of the sixteen nor already a victim.
-/// Nothing is mutated.
+/// (`next_slot..capacity`) or the slot of the least recently used row that is neither one of the sixteen nor already
+/// a victim. Nothing is mutated.
 pub(super) fn plan_gather(
     entries: &Residents,
     mut next_slot: u32,

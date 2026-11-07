@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn ple_upload_f32, fn ple_upload_u16, fn ple_download, fn ple_driver_error, impl InputStage.
+//! Moved out of the parent module by STRA-338: fn ple_upload_f32, fn ple_upload_u16, fn ple_download, fn
+//! ple_driver_error, impl InputStage.
 
 #[allow(unused_imports)]
 use super::*;

@@ -180,6 +180,134 @@ mod retained_qk_gpu {
             Ok(values) => cleanup.map(|()| values),
         }
     }
+    struct Fixture<'c> {
+        context: &'c Context<'c>,
+        foreign: &'c Context<'c>,
+        small: &'c Context<'c>,
+    }
+    fn bits_differ(a: &[f32], b: &[f32]) -> bool {
+        a.iter().zip(b.iter()).any(|(a, b)| a.to_bits() != b.to_bits())
+    }
+    fn proof_inputs() -> [Vec<f32>; 3] {
+        let ordinary: Vec<f32> = (0..CHANNELS).map(|i| (i % 23) as f32 / 64. - 11. / 64.).collect();
+        let mut signed = vec![0.; CHANNELS];
+        for (i, value) in signed.iter_mut().enumerate() {
+            if i % 2 == 0 {
+                *value = -0.;
+            }
+        }
+        let mut changed = ordinary.clone();
+        changed[4095] = -0.75;
+        [ordinary, signed, changed]
+    }
+    fn repeat_pair<'c>(
+        context: &'c Context<'c>,
+        h: &DeviceBuffer<'_>,
+        retained: &mut Option<DeviceBuffer<'c>>,
+    ) -> Result<usize> {
+        // Original per-call allocation/zero/projection/readback FIRST.
+        let expected = original(context, h, false)?;
+        if retained.is_none() {
+            *retained = Some(allocate_qk_slot(context)?);
+        }
+        let actual = normalize_retained_qk(context, h, retained.as_mut().ok_or(Error::IdentityMismatch)?, 1e-6)?;
+        if expected.len() != actual.len() || bits_differ(&expected, &actual) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(actual.len())
+    }
+    fn repeat_input<'c>(
+        context: &'c Context<'c>,
+        input: &[f32],
+        retained: &mut Option<DeviceBuffer<'c>>,
+    ) -> Result<usize> {
+        let h = raw_h(context, input)?;
+        let pair = repeat_pair(context, &h, retained);
+        let cleanup = h.release().map_err(driver_error);
+        let words = pair?;
+        cleanup?;
+        Ok(words)
+    }
+    fn refuse_poisoned_tail(context: &Context<'_>, h: &DeviceBuffer<'_>, slot: &mut DeviceBuffer<'_>) -> Result<()> {
+        // A private proof poisons the unused final tail word. The kernel
+        // writes only4096 words, so the full finite boundary must refuse.
+        slot.copy_from_range(QK_BYTES - 4, &f32::NAN.to_le_bytes()).map_err(driver_error)?;
+        if !matches!(normalize_retained_qk(context, h, slot, 1e-6), Err(Error::NonFinite)) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    fn restore_tail<'c>(context: &'c Context<'c>, h: &DeviceBuffer<'_>, slot: &mut DeviceBuffer<'_>) -> Result<usize> {
+        slot.copy_from_range(QK_BYTES - 4, &0f32.to_le_bytes()).map_err(driver_error)?;
+        let expected = original(context, h, false)?;
+        let actual = normalize_retained_qk(context, h, slot, 1e-6)?;
+        if bits_differ(&expected, &actual) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(actual.len())
+    }
+    fn refuse_short<'c>(context: &'c Context<'c>, slot: &mut DeviceBuffer<'_>) -> Result<()> {
+        let short = raw_h(context, &[0.; CHANNELS - 1])?;
+        let refused = matches!(normalize_retained_qk(context, &short, slot, 1e-6), Err(Error::InvalidDimension));
+        let cleanup = short.release().map_err(driver_error);
+        if !refused {
+            return Err(Error::IdentityMismatch);
+        }
+        cleanup
+    }
+    fn refuse_foreign(fixture: &Fixture<'_>, ordinary: &[f32], slot: &mut DeviceBuffer<'_>) -> Result<()> {
+        let other = raw_h(fixture.foreign, ordinary)?;
+        let refused = normalize_retained_qk(fixture.context, &other, slot, 1e-6).is_err();
+        let cleanup = other.release().map_err(driver_error);
+        if !refused {
+            return Err(Error::IdentityMismatch);
+        }
+        cleanup
+    }
+    fn refuse_rivals(fixture: &Fixture<'_>, ordinary: &[f32], slot: &mut DeviceBuffer<'_>) -> Result<()> {
+        let before = slot.copy_to_owned(QK_BYTES).map_err(driver_error)?;
+        refuse_short(fixture.context, slot)?;
+        refuse_foreign(fixture, ordinary, slot)?;
+        let after = slot.copy_to_owned(QK_BYTES).map_err(driver_error)?;
+        if before != after {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    fn fault_proof<'c>(
+        fixture: &Fixture<'c>,
+        ordinary: &[f32],
+        h: &DeviceBuffer<'_>,
+        retained: &mut Option<DeviceBuffer<'c>>,
+    ) -> Result<(usize, usize)> {
+        if !matches!(original(fixture.context, h, true), Err(Error::NonFinite)) {
+            return Err(Error::IdentityMismatch);
+        }
+        let slot = retained.as_mut().ok_or(Error::IdentityMismatch)?;
+        refuse_poisoned_tail(fixture.context, h, slot)?;
+        let mut guards = 1;
+        let words = restore_tail(fixture.context, h, slot)?;
+        refuse_rivals(fixture, ordinary, slot)?;
+        guards += 2;
+        if !matches!(allocate_qk_slot(fixture.small), Err(Error::InputAllocation)) {
+            return Err(Error::IdentityMismatch);
+        }
+        guards += 1;
+        Ok((words, guards))
+    }
+    fn run_proof<'c>(fixture: &Fixture<'c>, retained: &mut Option<DeviceBuffer<'c>>) -> Result<(usize, usize)> {
+        let [ordinary, signed, changed] = proof_inputs();
+        let mut words = 0;
+        for input in [&ordinary, &signed, &changed, &ordinary, &changed, &signed] {
+            words += repeat_input(fixture.context, input, retained)?;
+        }
+        let h = raw_h(fixture.context, &ordinary)?;
+        let faults = fault_proof(fixture, &ordinary, &h, retained);
+        let cleanup = h.release().map_err(driver_error);
+        let (fault_words, guards) = faults?;
+        cleanup?;
+        Ok((words + fault_words, guards))
+    }
     #[test]
     #[ignore = "Root runs one changed retained QK transport boundary after current model terminal"]
     fn original_first_retained_whole_qk_repeat_tail_reset_guards_cleanup() {
@@ -190,92 +318,7 @@ mod retained_qk_gpu {
         let foreign = device.create_context(160 * 1024 * 1024).unwrap();
         let small = device.create_context(16 * 1024 * 1024).unwrap();
         let mut retained = None;
-        let operation = (|| -> Result<(usize, usize)> {
-            let ordinary: Vec<f32> = (0..CHANNELS).map(|i| (i % 23) as f32 / 64. - 11. / 64.).collect();
-            let mut signed = vec![0.; CHANNELS];
-            for (i, value) in signed.iter_mut().enumerate() {
-                if i % 2 == 0 {
-                    *value = -0.;
-                }
-            }
-            let mut changed = ordinary.clone();
-            changed[4095] = -0.75;
-            let mut words = 0;
-            let mut guards = 0;
-            for input in [&ordinary, &signed, &changed, &ordinary, &changed, &signed] {
-                let h = raw_h(&context, input)?;
-                let pair = (|| -> Result<()> {
-                    // Original per-call allocation/zero/projection/readback FIRST.
-                    let expected = original(&context, &h, false)?;
-                    if retained.is_none() {
-                        retained = Some(allocate_qk_slot(&context)?);
-                    }
-                    let actual =
-                        normalize_retained_qk(&context, &h, retained.as_mut().ok_or(Error::IdentityMismatch)?, 1e-6)?;
-                    if expected.len() != actual.len()
-                        || expected.iter().zip(actual.iter()).any(|(a, b)| a.to_bits() != b.to_bits())
-                    {
-                        return Err(Error::IdentityMismatch);
-                    }
-                    words += actual.len();
-                    Ok(())
-                })();
-                let cleanup = h.release().map_err(driver_error);
-                pair?;
-                cleanup?;
-            }
-            let h = raw_h(&context, &ordinary)?;
-            let faults = (|| -> Result<()> {
-                if !matches!(original(&context, &h, true), Err(Error::NonFinite)) {
-                    return Err(Error::IdentityMismatch);
-                }
-                let slot = retained.as_mut().ok_or(Error::IdentityMismatch)?;
-                // A private proof poisons the unused final tail word. The kernel
-                // writes only4096 words, so the full finite boundary must refuse.
-                slot.copy_from_range(QK_BYTES - 4, &f32::NAN.to_le_bytes()).map_err(driver_error)?;
-                if !matches!(normalize_retained_qk(&context, &h, slot, 1e-6), Err(Error::NonFinite)) {
-                    return Err(Error::IdentityMismatch);
-                }
-                guards += 1;
-                slot.copy_from_range(QK_BYTES - 4, &0f32.to_le_bytes()).map_err(driver_error)?;
-                let expected = original(&context, &h, false)?;
-                let actual = normalize_retained_qk(&context, &h, slot, 1e-6)?;
-                if expected.iter().zip(actual.iter()).any(|(a, b)| a.to_bits() != b.to_bits()) {
-                    return Err(Error::IdentityMismatch);
-                }
-                words += actual.len();
-                let before = slot.copy_to_owned(QK_BYTES).map_err(driver_error)?;
-                let short = raw_h(&context, &[0.; CHANNELS - 1])?;
-                let refused =
-                    matches!(normalize_retained_qk(&context, &short, slot, 1e-6), Err(Error::InvalidDimension));
-                let cleanup = short.release().map_err(driver_error);
-                if !refused {
-                    return Err(Error::IdentityMismatch);
-                }
-                cleanup?;
-                let other = raw_h(&foreign, &ordinary)?;
-                let refused = normalize_retained_qk(&context, &other, slot, 1e-6).is_err();
-                let cleanup = other.release().map_err(driver_error);
-                if !refused {
-                    return Err(Error::IdentityMismatch);
-                }
-                cleanup?;
-                let after = slot.copy_to_owned(QK_BYTES).map_err(driver_error)?;
-                if before != after {
-                    return Err(Error::IdentityMismatch);
-                }
-                guards += 2;
-                if !matches!(allocate_qk_slot(&small), Err(Error::InputAllocation)) {
-                    return Err(Error::IdentityMismatch);
-                }
-                guards += 1;
-                Ok(())
-            })();
-            let cleanup = h.release().map_err(driver_error);
-            faults?;
-            cleanup?;
-            Ok((words, guards))
-        })();
+        let operation = run_proof(&Fixture { context: &context, foreign: &foreign, small: &small }, &mut retained);
         let release = retained.take().map(|buffer| buffer.release()).transpose();
         drop(retained);
         let allocated = [context.allocated_bytes(), foreign.allocated_bytes(), small.allocated_bytes()];

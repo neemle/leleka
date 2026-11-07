@@ -217,6 +217,29 @@ mod tests {
     use super::super::super::contract::{Dimension, TokenId};
     use super::*;
 
+    fn assert_prior_bound_to_owner(
+        prior: &GdnPrior,
+        binding: &BindingIdentity,
+        owner: &GdnOwner,
+        layer: LayerId,
+        pos: Position,
+    ) {
+        assert_eq!(prior.validate(binding, owner, layer, pos), Ok(()));
+        assert_eq!(prior.validate(binding, &GdnOwner::new(), layer, pos), Err(Error::IdentityMismatch));
+        assert_eq!(prior.validate(&BindingIdentity::test_identity(), owner, layer, pos), Err(Error::IdentityMismatch));
+    }
+    fn assert_nan_state_refused(prior: &GdnPrior, identity: TokenLayer) {
+        assert_eq!(
+            GdnPending::new(
+                prior,
+                identity,
+                vec![f32::NAN; STATE_ELEMENTS].into_boxed_slice(),
+                zeros(HISTORY_ELEMENTS).unwrap()
+            )
+            .err(),
+            Some(Error::NonFinite)
+        );
+    }
     #[test]
     fn pending_is_bound_to_exact_prior_owner_layer_and_position() {
         let binding = BindingIdentity::test_identity();
@@ -225,9 +248,7 @@ mod tests {
         let pos = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
         let identity = TokenLayer::new(TokenId::new(0, Dimension::new(248320).unwrap()).unwrap(), pos, layer);
         let prior = GdnPrior::zero(binding.clone(), &owner, layer).unwrap();
-        assert_eq!(prior.validate(&binding, &owner, layer, pos), Ok(()));
-        assert_eq!(prior.validate(&binding, &GdnOwner::new(), layer, pos), Err(Error::IdentityMismatch));
-        assert_eq!(prior.validate(&BindingIdentity::test_identity(), &owner, layer, pos), Err(Error::IdentityMismatch));
+        assert_prior_bound_to_owner(&prior, &binding, &owner, layer, pos);
         let rival = GdnPrior::zero(binding.clone(), &owner, layer).unwrap();
         let pending =
             GdnPending::new(&prior, identity, zeros(STATE_ELEMENTS).unwrap(), zeros(HISTORY_ELEMENTS).unwrap())
@@ -239,15 +260,6 @@ mod tests {
         assert_eq!(prior.next_position(), 0);
         assert!(prior.values().iter().chain(prior.history()).all(|v| v.to_bits() == 0));
         assert_eq!(next.validate(&binding, &owner, layer, pos), Err(Error::IdentityMismatch));
-        assert_eq!(
-            GdnPending::new(
-                &prior,
-                identity,
-                vec![f32::NAN; STATE_ELEMENTS].into_boxed_slice(),
-                zeros(HISTORY_ELEMENTS).unwrap()
-            )
-            .err(),
-            Some(Error::NonFinite)
-        );
+        assert_nan_state_refused(&prior, identity);
     }
 }

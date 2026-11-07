@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn ple_cuda, fn ple_project, fn ple_budget, fn ple_values, fn ple_zeros, fn ple_upload.
+//! Moved out of the parent module by STRA-338: fn ple_cuda, fn ple_project, fn ple_budget, fn ple_values, fn
+//! ple_zeros, fn ple_upload.
 
 #[allow(unused_imports)]
 use super::*;
