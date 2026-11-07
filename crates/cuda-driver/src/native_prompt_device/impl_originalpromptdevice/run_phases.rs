@@ -175,8 +175,8 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         Ok(buffers)
     }
 
-    /// Unknown status is never a usable finite product, including a later word after an earlier numerical flag. All actual
-    /// kernels write 0/1. The evaluation is shared with the deferred path (deferred_status::evaluate).
+    /// Unknown status is never a usable finite product, including a later word after an earlier numerical flag. All
+    /// actual kernels write 0/1. The evaluation is shared with the deferred path (deferred_status::evaluate).
     fn evaluate_status(
         &mut self,
         lease: &mut OriginalPromptRows<'_, '_, '_>,

@@ -1,4 +1,6 @@
-//! Moved out of the parent module by STRA-338: impl OriginalVerifyGdnJournal, impl OriginalVerifyResources, impl resources_Sealed_for, impl OriginalGraphResources_for_OriginalVerifyResources, impl OriginalVerifyGraphResources_for_OriginalVerifyResources, impl crate_OriginalNativeHeadGraphResources_for ....
+//! Moved out of the parent module by STRA-338: impl OriginalVerifyGdnJournal, impl OriginalVerifyResources, impl
+//! resources_Sealed_for, impl OriginalGraphResources_for_OriginalVerifyResources, impl
+//! OriginalVerifyGraphResources_for_OriginalVerifyResources, impl crate_OriginalNativeHeadGraphResources_for ....
 
 #[allow(unused_imports)]
 use super::*;

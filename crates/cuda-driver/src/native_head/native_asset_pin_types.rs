@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: NATIVE_ASSET_PIN, IQ_ASSET_PIN, SAMPLER_ASSET_PIN, RESERVE, NativeHeadSampling, NativeHeadDispatch ....
+//! Moved out of the parent module by STRA-338: NATIVE_ASSET_PIN, IQ_ASSET_PIN, SAMPLER_ASSET_PIN, RESERVE,
+//! NativeHeadSampling, NativeHeadDispatch ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -45,7 +46,8 @@ pub(super) struct Kernels {
     pub(super) native: Option<Module>,
     pub(super) iq: Option<Module>,
     pub(super) sampler: Option<Module>,
-    /// `chain_window.ptx` (claude/chain-kernels), loaded only when a chain group that launches from the head module set is on.
+    /// `chain_window.ptx` (claude/chain-kernels), loaded only when a chain group that launches from the head module set
+    /// is on.
     pub(super) chain: Option<Module>,
 }
 pub(super) struct SamplingScratch<'ctx> {

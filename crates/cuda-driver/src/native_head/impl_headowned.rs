@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl HeadOwned, impl Drop_for_HeadOwned, impl Context, impl OriginalNativeHead.
+//! Moved out of the parent module by STRA-338: impl HeadOwned, impl Drop_for_HeadOwned, impl Context, impl
+//! OriginalNativeHead.
 
 #[allow(unused_imports)]
 use super::*;

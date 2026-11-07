@@ -94,8 +94,14 @@ fn matching_digest_is_accepted_and_reads_the_selected_ids() {
     write(&dir, "draft_vocab_en.bin", &en);
     write(&dir, "elsewhere.bin", &en);
     let table = table_for(&default, &en);
+    assert_subset_is_read_by_name_and_by_path(&dir, &english_ids, &table);
+    assert_name_needs_its_own_digest(&dir, &default, &table);
+    assert_changed_byte_is_refused(&dir, &en, &table);
+}
+
+fn assert_subset_is_read_by_name_and_by_path(dir: &TempDir, english_ids: &[i32; 4], table: &[KnownSubset; 2]) {
     for setting in [Setting::Named(1), Setting::Path(dir.0.join("elsewhere.bin"))] {
-        let selection = select_in(&dir.0, &setting, &table).unwrap();
+        let selection = select_in(&dir.0, &setting, table).unwrap();
         let Selection::Verified { label, bytes, .. } = &selection else { panic!("{selection:?}") };
         assert_eq!((*label, bytes.len()), ("en", 16));
         assert_eq!(
@@ -106,17 +112,22 @@ fn matching_digest_is_accepted_and_reads_the_selected_ids() {
         let line = describe(&selection).unwrap();
         assert!(line.contains("subset=en") && line.contains("ids=4"), "{line}");
     }
-    // the digest of another recorded subset does not satisfy a name: `en` pointing at the default bytes is refused
-    write(&dir, "draft_vocab_en.bin", &default);
-    assert!(matches!(select_in(&dir.0, &Setting::Named(1), &table).unwrap_err(), RtError::DraftVocabSelection(_)));
+}
+
+/// The digest of another recorded subset does not satisfy a name: `en` pointing at the default bytes is refused.
+fn assert_name_needs_its_own_digest(dir: &TempDir, default: &[u8], table: &[KnownSubset; 2]) {
+    write(dir, "draft_vocab_en.bin", default);
+    assert!(matches!(select_in(&dir.0, &Setting::Named(1), table).unwrap_err(), RtError::DraftVocabSelection(_)));
     // but the same file given as a path is a recorded subset (the default one)
-    let by_path = select_in(&dir.0, &Setting::Path(dir.0.join("draft_vocab_en.bin")), &table).unwrap();
+    let by_path = select_in(&dir.0, &Setting::Path(dir.0.join("draft_vocab_en.bin")), table).unwrap();
     assert!(matches!(by_path, Selection::Verified { label: "default", .. }));
-    // a changed byte is refused
-    let mut changed = en.clone();
+}
+
+fn assert_changed_byte_is_refused(dir: &TempDir, en: &[u8], table: &[KnownSubset; 2]) {
+    let mut changed = en.to_vec();
     changed[0] ^= 1;
-    write(&dir, "elsewhere.bin", &changed);
-    assert!(select_in(&dir.0, &Setting::Path(dir.0.join("elsewhere.bin")), &table).is_err());
+    write(dir, "elsewhere.bin", &changed);
+    assert!(select_in(&dir.0, &Setting::Path(dir.0.join("elsewhere.bin")), table).is_err());
 }
 
 #[test]

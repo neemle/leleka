@@ -200,7 +200,8 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.idle_public()
     }
 
-    /// Scalar draft K/V prefill on the actor's own scalar owner (short prompts; see `OriginalMtpDrafter::record_scalar_prefill`).
+    /// Scalar draft K/V prefill on the actor's own scalar owner (short prompts; see
+    /// `OriginalMtpDrafter::record_scalar_prefill`).
     #[allow(clippy::too_many_arguments)]
     pub fn record_scalar_prefill<'arena, 'loan>(
         &mut self,

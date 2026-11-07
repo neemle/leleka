@@ -80,7 +80,8 @@ mod imp {
         name: Option<String>,
     }
 
-    // SAFETY: NVML's query functions are thread-safe after nvmlInit; the handle is plain data and the library stays loaded.
+    // SAFETY: NVML's query functions are thread-safe after nvmlInit; the handle is plain data and the library stays
+    // loaded.
     unsafe impl Send for Handle {}
     unsafe impl Sync for Handle {}
 

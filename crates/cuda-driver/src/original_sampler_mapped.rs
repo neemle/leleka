@@ -25,13 +25,15 @@ mod enabled {
     }
     macro_rules! sym {
         ($l:ident,$s:literal,$t:ty) => {{
-            // SAFETY: the handle is a live dlopen handle and the symbol name is a NUL-terminated literal; null is rejected right below.
+            // SAFETY: the handle is a live dlopen handle and the symbol name is a NUL-terminated literal; null is
+            // rejected right below.
             let p = unsafe { libc::dlsym($l.0, $s.as_ptr()) };
             if p.is_null() {
                 return Err(Error::MissingSymbol($s.to_str().expect("fixed ABI")));
             }
-            // SAFETY: p is the non-null address of the named libcuda export and the target type is that export's C signature
-            // (a plain pointer-sized fn pointer on 64-bit Linux, the only target this module is compiled for).
+            // SAFETY: p is the non-null address of the named libcuda export and the target type is that export's C
+            // signature (a plain pointer-sized fn pointer on 64-bit Linux, the only target this module is compiled
+            // for).
             unsafe { std::mem::transmute::<*mut c_void, $t>(p) }
         }};
     }

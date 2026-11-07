@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalStreamAllOptions, impl EventBank, impl Issuer, fn issuer_thread, impl OriginalStreamAllCompleted.
+//! Moved out of the parent module by STRA-338: impl OriginalStreamAllOptions, impl EventBank, impl Issuer, fn
+//! issuer_thread, impl OriginalStreamAllCompleted.
 
 #[allow(unused_imports)]
 use super::*;
@@ -121,7 +122,8 @@ pub(in super::super) fn issuer_thread(
         shared.fail(e);
     }
 }
-/// Issues every entry in chronological order, never more than a ring ahead of the consumer; a stop request ends it quietly.
+/// Issues every entry in chronological order, never more than a ring ahead of the consumer; a stop request ends it
+/// quietly.
 fn issue_all(api: &abi::Api, shared: &Issuer, stager: &Shared, copy: usize) -> Result<()> {
     for k in 0..shared.entries.len() {
         while k >= shared.consumed.load(Ordering::Acquire).saturating_add(shared.ring) {

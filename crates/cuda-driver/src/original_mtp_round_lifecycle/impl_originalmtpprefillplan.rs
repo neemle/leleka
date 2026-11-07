@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpPrefillPlan, fn public_step, impl Iterator_for_OriginalMtpPrefillActions, impl OriginalMtpResumePlan.
+//! Moved out of the parent module by STRA-338: impl OriginalMtpPrefillPlan, fn public_step, impl
+//! Iterator_for_OriginalMtpPrefillActions, impl OriginalMtpResumePlan.
 
 #[allow(unused_imports)]
 use super::*;

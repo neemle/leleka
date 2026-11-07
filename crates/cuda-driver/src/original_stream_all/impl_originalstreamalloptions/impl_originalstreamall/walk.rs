@@ -1,4 +1,5 @@
-//! The shared walk of the global expert stream (`consume_layer` and its grouped form), split out by STRA-338 size pass 2.
+//! The shared walk of the global expert stream (`consume_layer` and its grouped form), split out by STRA-338 size pass
+//! 2.
 
 #[allow(unused_imports)]
 use super::*;
@@ -67,8 +68,8 @@ impl<'s, 'arena, 'loan, 'ctx> OriginalStreamAll<'s, 'arena, 'loan, 'ctx> {
     fn streams_next(&self, expert: u32, layer_end: usize) -> bool {
         self.cursor < layer_end && self.issuer.entries[self.cursor].expert == expert
     }
-    /// The streamed expert under the cursor: wait for its issued copy, let `produce` read the blob on the compute stream,
-    /// then give the ring slot back.
+    /// The streamed expert under the cursor: wait for its issued copy, let `produce` read the blob on the compute
+    /// stream, then give the ring slot back.
     fn consume_streamed(
         &mut self,
         layer: u8,

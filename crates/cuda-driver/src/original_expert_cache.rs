@@ -42,8 +42,8 @@ pub struct OriginalExpertCache<'ctx> {
     /// The adaptive tier's own non-blocking stream (generate.cpp `adapt_stream`) and the completion event of
     /// its last batch (`adapt_ev`); created on the first swap.
     swap_stream: Option<api::Stream>,
-    /// Non-blocking stream of `fill_slot_queued_async` (the lent-slot refill): its copies do not order the legacy default
-    /// stream's other users behind them; `sync_queued` waits for it as well.
+    /// Non-blocking stream of `fill_slot_queued_async` (the lent-slot refill): its copies do not order the legacy
+    /// default stream's other users behind them; `sync_queued` waits for it as well.
     fill_stream: Option<api::Stream>,
     swap_event: Option<api::Event>,
     /// Slots whose swap copy is queued on `swap_stream`, with the retained sources they read.

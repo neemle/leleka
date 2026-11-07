@@ -19,50 +19,66 @@ fn golden_expert_stream_traces_match_the_extracted_original() {
     assert!(scenarios.len() >= 7);
     for sc in scenarios {
         let name = sc["name"].as_str().unwrap();
-        let p = &sc["p"];
-        let (n_layers, n_expert, lb, le) = (u(&p["n_layers"]), u(&p["n_expert"]), u(&p["lb"]), u(&p["le"]));
-        let (res_mod, res_rem) = (u(&p["resident_mod"]), u(&p["resident_rem"]));
-        let (pin_mod, tr_mod) = (u(&p["pinned_mod"]), u(&p["transient_mod"]));
-        let resident = move |_l: usize, e: usize| res_mod != 0 && e % res_mod == res_rem;
-        let pinned = move |_l: usize, e: usize| pin_mod != 0 && e % pin_mod == 0;
-        let transient =
-            move |l: usize, e: usize| !(pin_mod != 0 && e % pin_mod == 0) && tr_mod != 0 && (e + l) % tr_mod == 0;
-        let view = SourceView {
-            n_layers,
-            n_expert,
-            cache_present: u(&p["cache_present"]) != 0,
-            resident: &resident,
-            pinned: &pinned,
-            transient: &transient,
-        };
-        let orders: Vec<Vec<usize>> =
-            p["orders"].as_array().unwrap().iter().map(|o| o.as_array().unwrap().iter().map(u).collect()).collect();
-        let cfg = StreamConfig {
-            ring: u(&p["ring"]),
-            stager_ring: u(&p["stager_ring"]),
-            rows: u(&p["rows"]),
-            stream_all_min: STREAM_ALL_MIN_DEFAULT,
-        };
-        let mut planner = Planner::new();
-        for chunk in 0..u(&p["chunks"]) {
-            planner.plan_chunk(chunk, &cfg, &view, lb, le, &orders).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        }
-        let want: Vec<&str> = sc["ops"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        let got: Vec<String> = planner.ops.iter().map(ToString::to_string).collect();
-        for (i, (w, gt)) in want.iter().zip(&got).enumerate() {
-            assert_eq!(w, gt, "{name}: first difference at op {i}");
-        }
-        assert_eq!(want.len(), got.len(), "{name}: trace length");
-        let stats = sc["stats"].as_array().unwrap();
-        assert_eq!(
-            [planner.stats.experts_dma, planner.stats.experts_streamed, planner.stats.experts_resident],
-            [u(&stats[0]), u(&stats[1]), u(&stats[2])],
-            "{name}: statistics"
-        );
+        let planner = plan_golden_scenario(sc, name);
+        assert_trace_and_statistics_match(sc, name, &planner);
         let report = check_trace(&planner.ops).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(report.copies, planner.stats.experts_streamed, "{name}");
         assert_eq!(report.releases, report.copies, "{name}: every copy released once");
     }
+}
+
+fn golden_orders(p: &Value) -> Vec<Vec<usize>> {
+    p["orders"].as_array().unwrap().iter().map(|o| o.as_array().unwrap().iter().map(u).collect()).collect()
+}
+
+fn golden_stream_config(p: &Value) -> StreamConfig {
+    StreamConfig {
+        ring: u(&p["ring"]),
+        stager_ring: u(&p["stager_ring"]),
+        rows: u(&p["rows"]),
+        stream_all_min: STREAM_ALL_MIN_DEFAULT,
+    }
+}
+
+fn plan_golden_scenario(sc: &Value, name: &str) -> Planner {
+    let p = &sc["p"];
+    let (n_layers, n_expert, lb, le) = (u(&p["n_layers"]), u(&p["n_expert"]), u(&p["lb"]), u(&p["le"]));
+    let (res_mod, res_rem) = (u(&p["resident_mod"]), u(&p["resident_rem"]));
+    let (pin_mod, tr_mod) = (u(&p["pinned_mod"]), u(&p["transient_mod"]));
+    let resident = move |_l: usize, e: usize| res_mod != 0 && e % res_mod == res_rem;
+    let pinned = move |_l: usize, e: usize| pin_mod != 0 && e % pin_mod == 0;
+    let transient =
+        move |l: usize, e: usize| !(pin_mod != 0 && e % pin_mod == 0) && tr_mod != 0 && (e + l) % tr_mod == 0;
+    let view = SourceView {
+        n_layers,
+        n_expert,
+        cache_present: u(&p["cache_present"]) != 0,
+        resident: &resident,
+        pinned: &pinned,
+        transient: &transient,
+    };
+    let orders = golden_orders(p);
+    let cfg = golden_stream_config(p);
+    let mut planner = Planner::new();
+    for chunk in 0..u(&p["chunks"]) {
+        planner.plan_chunk(chunk, &cfg, &view, lb, le, &orders).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    }
+    planner
+}
+
+fn assert_trace_and_statistics_match(sc: &Value, name: &str, planner: &Planner) {
+    let want: Vec<&str> = sc["ops"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    let got: Vec<String> = planner.ops.iter().map(ToString::to_string).collect();
+    for (i, (w, gt)) in want.iter().zip(&got).enumerate() {
+        assert_eq!(w, gt, "{name}: first difference at op {i}");
+    }
+    assert_eq!(want.len(), got.len(), "{name}: trace length");
+    let stats = sc["stats"].as_array().unwrap();
+    assert_eq!(
+        [planner.stats.experts_dma, planner.stats.experts_streamed, planner.stats.experts_resident],
+        [u(&stats[0]), u(&stats[1]), u(&stats[2])],
+        "{name}: statistics"
+    );
 }
 
 #[test]
@@ -95,7 +111,8 @@ fn golden_fuse_rule_matches_the_extracted_original() {
         fused += usize::from(want);
     }
     assert!(fused > 0 && fused < table.len());
-    // the Rust executor's selection: `fused && index != 0 && index != 47` for the FFN half, always for the attention half
+    // the Rust executor's selection: `fused && index != 0 && index != 47` for the FFN half, always for the attention
+    // half
     for l in 0..48 {
         assert!(fuse_after_half(l, 0, 48, true, false, false));
         assert_eq!(fuse_after_half(l, 1, 48, true, false, false), l != 0 && l != 47, "layer {l}");
@@ -179,9 +196,8 @@ fn stream_sequence_orders_layers_then_experts_and_skips_resident() {
     assert_eq!(StreamSequence::build(&view, 0, 5).entries.len(), 40);
 }
 
-#[test]
-fn the_checker_rejects_unsafe_schedules() {
-    // build a safe trace, then break it three ways
+/// A safe trace: two layers of forty pinned experts through a ring of sixteen slots.
+fn safe_trace() -> Vec<SchedOp> {
     let none = |_: usize, _: usize| false;
     let pinned = |_: usize, _: usize| true;
     let view = SourceView {
@@ -196,27 +212,41 @@ fn the_checker_rejects_unsafe_schedules() {
     let orders = vec![(0..40).collect::<Vec<_>>(), (0..40).collect::<Vec<_>>()];
     let mut planner = Planner::new();
     planner.plan_chunk(0, &cfg, &view, 0, 2, &orders).unwrap();
-    let good = planner.ops.clone();
-    assert!(check_trace(&good).is_ok());
+    planner.ops.clone()
+}
+
+fn assert_dropped_waits_are_caught(good: &[SchedOp]) {
     // 1. drop the copy stream's wait on the previous occupant
     let first_wait = good.iter().position(|o| matches!(o, SchedOp::CopyWaitUsed(_))).unwrap();
-    let mut bad = good.clone();
+    let mut bad = good.to_vec();
     bad.remove(first_wait);
     assert!(check_trace(&bad).unwrap_err().contains("did not wait"));
     // 2. drop the compute stream's wait on the copy
     let w = good.iter().position(|o| matches!(o, SchedOp::ComputeWaitCopied(_))).unwrap();
-    let mut bad = good.clone();
+    let mut bad = good.to_vec();
     bad.remove(w);
     assert!(check_trace(&bad).unwrap_err().contains("did not wait"));
-    // 3. issue one entry too early (before the slot's occupant is released): move the first overwrite's H2D up
+}
+
+/// 3. Issue one entry too early (before the slot's occupant is released): move the first overwrite's H2D up.
+fn assert_early_issue_is_caught(good: &[SchedOp]) {
     let h = good.iter().enumerate().filter(|(_, o)| matches!(o, SchedOp::H2d { .. })).nth(16).unwrap().0;
-    let mut bad = good.clone();
+    let mut bad = good.to_vec();
     let moved: Vec<_> = bad.drain(h - 1..h + 2).collect(); // wait, h2d, record copied
     let at = bad.iter().position(|o| matches!(o, SchedOp::Layer(0))).unwrap() + 1;
     for (k, op) in moved.into_iter().enumerate() {
         bad.insert(at + k, op);
     }
     assert!(check_trace(&bad).is_err());
+}
+
+#[test]
+fn the_checker_rejects_unsafe_schedules() {
+    // build a safe trace, then break it three ways
+    let good = safe_trace();
+    assert!(check_trace(&good).is_ok());
+    assert_dropped_waits_are_caught(&good);
+    assert_early_issue_is_caught(&good);
     // 4. a final unreleased copy
     let mut bad = good;
     let last_release = bad.iter().rposition(|o| matches!(o, SchedOp::RecordUsed(_))).unwrap();

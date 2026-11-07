@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalGraphKey, impl OriginalGraphRegistry, impl Drop_for_OriginalGraphRegistry.
+//! Moved out of the parent module by STRA-338: impl OriginalGraphKey, impl OriginalGraphRegistry, impl
+//! Drop_for_OriginalGraphRegistry.
 
 #[allow(unused_imports)]
 use super::*;

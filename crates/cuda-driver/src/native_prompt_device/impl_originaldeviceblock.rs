@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalDeviceBlock, impl Context, impl OriginalDeviceResidual, impl OriginalDeviceGrRead, impl OriginalDeviceGrRead.
+//! Moved out of the parent module by STRA-338: impl OriginalDeviceBlock, impl Context, impl OriginalDeviceResidual,
+//! impl OriginalDeviceGrRead, impl OriginalDeviceGrRead.
 
 #[allow(unused_imports)]
 use super::*;
@@ -70,8 +71,8 @@ impl<'arena, 'loan, 'ctx> OriginalDeviceResidual<'arena, 'loan, 'ctx> {
     }
     /// Consume the actual retained lease only after Root validated the genuine
     /// preview identity and draft receipt. No second host row read occurs.
-    /// Look at every deferred guard status now (LELEKA_PREFILL_DEFER_GUARDS; a no-op when nothing is deferred). The runtime calls it
-    /// before it seals a phase whose rows stay on the device.
+    /// Look at every deferred guard status now (LELEKA_PREFILL_DEFER_GUARDS; a no-op when nothing is deferred). The
+    /// runtime calls it before it seals a phase whose rows stay on the device.
     pub fn resolve_guards(&self) -> Result<()> {
         crate::deferred_status::resolve(self.lease.context())
     }

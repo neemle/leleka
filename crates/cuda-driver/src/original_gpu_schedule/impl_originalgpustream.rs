@@ -49,8 +49,8 @@ impl<'ctx> OriginalGpuStream<'ctx> {
         self.inner.run(|a, h| a.copy_h2d_many(pieces, h, batch))
     }
     /// Flag B after every earlier operation of this stream: `cuStreamWriteValue32` of the word's device alias when the
-    /// driver takes it (no callback thread), else the host callback of `enqueue_raise_u32`. The word's owner must outlive
-    /// this stream's next fence.
+    /// driver takes it (no callback thread), else the host callback of `enqueue_raise_u32`. The word's owner must
+    /// outlive this stream's next fence.
     pub(crate) fn enqueue_raise_flag(&mut self, host_word: usize, device_address: u64, value: u32) -> Result<()> {
         if self.inner.capture.get() {
             return Err(Error::InvalidQwenShape);

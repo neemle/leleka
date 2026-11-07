@@ -210,6 +210,12 @@ mod tests {
         let mut a = good();
         a.mask = None;
         assert!(admit(&a).is_ok());
+        assert_unsupported_arguments_are_refused();
+        assert_span_violations_are_refused();
+        assert_eq!(AdmissionError::SpansOverlap.message(), "native FlashAttention requires disjoint buffers");
+    }
+
+    fn assert_unsupported_arguments_are_refused() {
         for mutate in [
             (|a: &mut Arguments| a.stream_present = false) as fn(&mut Arguments),
             |a| a.n_head = 32,
@@ -225,7 +231,10 @@ mod tests {
             mutate(&mut a);
             assert_eq!(admit(&a), Err(AdmissionError::Unsupported));
         }
-        // spans: null, misaligned, overlapping (every pair order), exact adjacency is fine
+    }
+
+    /// Spans: null, misaligned, overlapping (every pair order); exact adjacency is fine.
+    fn assert_span_violations_are_refused() {
         let mut a = good();
         a.q = 0;
         assert_eq!(admit(&a), Err(AdmissionError::SpanNotAdmitted));
@@ -244,7 +253,6 @@ mod tests {
         let mut a = good();
         a.v = a.k + 4096 * 1024 - 2;
         assert_eq!(admit(&a), Err(AdmissionError::SpansOverlap));
-        assert_eq!(AdmissionError::SpansOverlap.message(), "native FlashAttention requires disjoint buffers");
     }
 
     #[test]

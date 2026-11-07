@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalStreamAllOptions, impl EventBank, impl Issuer, fn issuer_thread, impl OriginalStreamAllCompleted, impl OriginalExpertStager ....
+//! Moved out of the parent module by STRA-338: impl OriginalStreamAllOptions, impl EventBank, impl Issuer, fn
+//! issuer_thread, impl OriginalStreamAllCompleted, impl OriginalExpertStager ....
 
 #[allow(unused_imports)]
 use super::*;
