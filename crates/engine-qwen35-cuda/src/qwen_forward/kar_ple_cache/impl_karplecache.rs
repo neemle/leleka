@@ -86,31 +86,23 @@ impl<'ctx> KarPleCache<'ctx> {
         rows: &[[u64; 16]],
     ) -> Result<KarPleStaged> {
         self.admit_binding(binding)?;
-        if rows.is_empty() || rows.iter().flatten().any(|r| *r >= PLE_ROWS) {
-            return Err(Error::InvalidDimension);
-        }
+        check_stage_rows(rows)?;
         let stamp = self.age.checked_add(1).ok_or(Error::Overflow)?;
         let Lookup { mut slots, miss_rows, pending } = lookup_rows(&mut self.entries, rows, stamp)?;
-        let packets = if miss_rows.is_empty() { Vec::new() } else { self.fetch_miss_packets(binding, &miss_rows)? };
+        let packets = self.fetch_miss_packets(binding, &miss_rows)?;
         let misses = miss_rows.len();
         let (miss_slot, victims, next_slot) = assign_slots(&self.entries, self.next_slot, SLOTS, stamp, misses)?;
         for (at, miss) in pending {
             slots[at as usize] = miss_slot[miss as usize];
         }
-        let mut updates = Vec::new();
-        updates.try_reserve_exact(misses * 56).map_err(|_| Error::InputAllocation)?;
-        let mut inserts = Vec::new();
-        inserts.try_reserve_exact(misses).map_err(|_| Error::InputAllocation)?;
-        for (i, packet) in packets.iter().enumerate() {
-            updates.extend_from_slice(&miss_slot[i].to_le_bytes());
-            updates.extend_from_slice(packet.payload());
-            updates.extend_from_slice(&packet.partition().to_le_bytes());
-            inserts.push((miss_rows[i], miss_slot[i], victims[i]));
-        }
+        let (updates, inserts) = encode_staged(&packets, &miss_rows, (&miss_slot, &victims))?;
         Ok(KarPleStaged { updates, slots, inserts, next_slot, stamp })
     }
     // The packet of every missing row: from the read-ahead when it holds the row, else read now.
     fn fetch_miss_packets(&mut self, binding: &KarPleBinding, miss_rows: &[u64]) -> Result<Vec<KarRowPacket>> {
+        if miss_rows.is_empty() {
+            return Ok(Vec::new());
+        }
         self.ahead.collect();
         let mut split = self.take_from_ahead(miss_rows)?;
         if !split.rest_rows.is_empty() {
@@ -155,17 +147,25 @@ impl<'ctx> KarPleCache<'ctx> {
         if self.ahead.ready.len() > AHEAD_KEEP {
             self.ahead.ready.clear();
         }
+        self.ensure_reader(binding);
+        let Some(reader) = self.ahead.reader.clone() else { return };
+        let wanted = self.wanted_rows(rows);
+        if wanted.is_empty() {
+            return;
+        }
+        self.spawn_ahead(reader, wanted);
+    }
+    // The archive reader is opened once; a failed open is remembered and not retried.
+    fn ensure_reader(&mut self, binding: &KarPleBinding) {
         if self.ahead.reader.is_none() && !self.ahead.reader_failed {
             match binding.row_reader() {
                 Ok(reader) => self.ahead.reader = Some(Arc::new(reader)),
                 Err(_) => self.ahead.reader_failed = true,
             }
         }
-        let Some(reader) = self.ahead.reader.clone() else { return };
-        let wanted = self.wanted_rows(rows);
-        if wanted.is_empty() {
-            return;
-        }
+    }
+    // The wanted rows are read on a thread of their own; a failed read or spawn leaves the cache as it was.
+    fn spawn_ahead(&mut self, reader: Arc<KarRowReader>, wanted: Vec<u64>) {
         let spawned = std::thread::Builder::new().name("ple-ahead".into()).spawn(move || {
             match reader.read_rows(&wanted, AHEAD_THREADS) {
                 Ok(packets) if packets.len() == wanted.len() => wanted.into_iter().zip(packets).collect(),
@@ -213,10 +213,7 @@ impl<'ctx> KarPleCache<'ctx> {
         let packets = self.read_missing_rows(binding, rows)?;
         let GatherPlan { misses: planned, selected, next_slot } =
             plan_gather(&self.entries, self.next_slot, SLOTS, rows)?;
-        let misses = collect_misses(&planned, packets.as_ref().map(|p| &p[..]))?;
-        let growth = misses.iter().filter(|m| m.victim.is_none()).count();
-        self.entries.try_reserve(growth).map_err(|_| Error::InputAllocation)?;
-        let updates = encode_updates(&misses)?;
+        let (misses, updates) = self.reserve_and_encode(&planned, packets.as_ref().map(|p| &p[..]))?;
         let slot_bytes = slot_table(&selected);
         let (mut output, mut values) = readback_buffers()?;
         // From the first mutating operation onward, any failure permanently invalidates
@@ -230,6 +227,18 @@ impl<'ctx> KarPleCache<'ctx> {
         self.next_slot = next_slot;
         self.age = final_age;
         Ok(values.into_boxed_slice())
+    }
+    // The misses of a gather with their packets, room for them in the map and their encoded update records.
+    fn reserve_and_encode(
+        &mut self,
+        planned: &[PlannedMiss],
+        packets: Option<&[KarRowPacket]>,
+    ) -> Result<(Vec<Miss>, Vec<u8>)> {
+        let misses = collect_misses(planned, packets)?;
+        let growth = misses.iter().filter(|m| m.victim.is_none()).count();
+        self.entries.try_reserve(growth).map_err(|_| Error::InputAllocation)?;
+        let updates = encode_updates(&misses)?;
+        Ok((misses, updates))
     }
     // The packets of the sixteen rows, read only when the cache lacks one of them.
     fn read_missing_rows(&self, binding: &KarPleBinding, rows: &[u64; 16]) -> Result<Option<[KarRowPacket; 16]>> {
@@ -267,6 +276,32 @@ impl<'ctx> KarPleCache<'ctx> {
         }
         Ok(())
     }
+}
+// A chunk names at least one row and every row is inside the archive.
+fn check_stage_rows(rows: &[[u64; 16]]) -> Result<()> {
+    if rows.is_empty() || rows.iter().flatten().any(|r| *r >= PLE_ROWS) {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(())
+}
+// The update records of the missed packets and the inserts `commit` applies to the mapping.
+fn encode_staged(
+    packets: &[KarRowPacket],
+    miss_rows: &[u64],
+    (miss_slot, victims): (&[u32], &[Option<u64>]),
+) -> Result<(Vec<u8>, Vec<(u64, u32, Option<u64>)>)> {
+    let misses = miss_rows.len();
+    let mut updates = Vec::new();
+    updates.try_reserve_exact(misses * 56).map_err(|_| Error::InputAllocation)?;
+    let mut inserts = Vec::new();
+    inserts.try_reserve_exact(misses).map_err(|_| Error::InputAllocation)?;
+    for (i, packet) in packets.iter().enumerate() {
+        updates.extend_from_slice(&miss_slot[i].to_le_bytes());
+        updates.extend_from_slice(packet.payload());
+        updates.extend_from_slice(&packet.partition().to_le_bytes());
+        inserts.push((miss_rows[i], miss_slot[i], victims[i]));
+    }
+    Ok((updates, inserts))
 }
 // The packets of a chunk's missing rows: held[i] is filled from the read-ahead or, later, from a direct read.
 #[derive(Default)]

@@ -33,6 +33,23 @@ impl GdnStage {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope =
             crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gdn);
+        Self::check_fused_layer(binding, layer, input, txn)?;
+        input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
+        txn.validate_input(input.identity().token(), input.identity().position())?;
+        txn.validate_gdn_prior(prior, layer)?;
+        validate_values(input.mixed(), 2560)?;
+        let context = txn.cuda_context()?;
+        preflight_budget(context.budget_bytes(), context.allocated_bytes())?;
+        step_cached_fused(binding, layer, input, prior, context, cache, txn, projection, fused)
+    }
+
+    // The transaction is bound to the model, and the layer is the input's own GDN layer of that binding.
+    fn check_fused_layer(
+        binding: &ModelBinding,
+        layer: LayerId,
+        input: &ResidualReady,
+        txn: &QwenStepTxn,
+    ) -> Result<()> {
         txn.validate_binding(&binding.identity())?;
         let expected = LayerId::new(u64::from(layer.get()), Dimension::new(u64::from(binding.layer_count()))?)?;
         if expected != layer || input.identity().layer() != layer {
@@ -42,13 +59,7 @@ impl GdnStage {
         if descriptor.index() != layer.get() || descriptor.kind() != BoundLayerKind::Gdn {
             return Err(Error::InvalidLayer);
         }
-        input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
-        txn.validate_input(input.identity().token(), input.identity().position())?;
-        txn.validate_gdn_prior(prior, layer)?;
-        validate_values(input.mixed(), 2560)?;
-        let context = txn.cuda_context()?;
-        preflight_budget(context.budget_bytes(), context.allocated_bytes())?;
-        step_cached_fused(binding, layer, input, prior, context, cache, txn, projection, fused)
+        Ok(())
     }
 }
 

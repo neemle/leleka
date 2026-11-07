@@ -205,6 +205,15 @@ impl PleMicroBatchReady<'_> {
         let source = self.sources.get(self.next).ok_or(Error::IdentityMismatch)?;
         let layer1 = LayerId::new(1, Dimension::new(u64::from(binding.layer_count()))?)?;
         source.identity.validate(txn.token(), txn.position(), layer1)?;
+        self.bind_source_to_input(source, residual, txn)?;
+        Ok(source.identity)
+    }
+    fn bind_source_to_input(
+        &self,
+        source: &PleMicroInput,
+        residual: &InjectedResidual,
+        txn: &QwenStepTxn<'_, '_>,
+    ) -> Result<()> {
         let input = txn.input()?;
         txn.validate_binding(input.binding_identity())?;
         txn.validate_input(input.token(), input.position())?;
@@ -216,7 +225,7 @@ impl PleMicroBatchReady<'_> {
         {
             return Err(Error::IdentityMismatch);
         }
-        Ok(source.identity)
+        Ok(())
     }
 }
 impl PleReady {

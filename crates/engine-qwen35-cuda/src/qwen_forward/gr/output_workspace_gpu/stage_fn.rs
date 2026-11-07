@@ -3,6 +3,13 @@ use super::*;
 
 type Weights<'m, 'c> = &'m [DeviceBuffer<'c>; 4];
 
+// What the cached read and injection of one pattern must reproduce: the six outputs, the block and its injection.
+struct Fresh {
+    expected: Vec<Vec<u8>>,
+    block: Vec<f32>,
+    injected: Box<[f32]>,
+}
+
 // The contexts and tags every stage of the proof uses.
 pub(super) struct Stage<'c> {
     pub(super) context: &'c Context<'c>,
@@ -46,15 +53,12 @@ impl<'c> Stage<'c> {
         let mut lease = cell.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         lease.write(self.binding, self.context, &streams(pattern))?;
         let weights = Self::weights(matrices)?;
-        let expected = fresh_read(self.context, lease.buffer(self.context)?, weights)?;
-        let block = block(pattern);
-        let expected_injected =
-            fresh_inject(self.context, lease.buffer(self.context)?, &block, &coefficients(&expected)?)?;
+        let fresh = self.fresh_expected(&lease, weights, pattern)?;
         // Poison every retained byte BEFORE candidate, proving all
         // six fixed outputs overwrite rather than reuse old results.
         poison_all(&lease)?;
         let actual = self.read_cached(&lease, weights)?;
-        self.compare_cached(&lease, (&expected, actual), (&block, &expected_injected), tally)?;
+        self.compare_cached(&lease, (&fresh.expected, actual), (&fresh.block, &fresh.injected), tally)?;
         if cell.try_borrow_mut().is_ok() || self.context.allocated_bytes() != charged {
             tally.differences += 1;
         }
@@ -62,6 +66,14 @@ impl<'c> Stage<'c> {
         // No finish/publication: dropping the genuine lease is abort.
         drop(lease);
         Ok(())
+    }
+
+    // The fresh (uncached) read and injection of a pattern, which the cached ones must reproduce.
+    fn fresh_expected(&self, lease: &GrScratch<'c>, weights: Weights<'_, 'c>, pattern: usize) -> Result<Fresh> {
+        let expected = fresh_read(self.context, lease.buffer(self.context)?, weights)?;
+        let block = block(pattern);
+        let injected = fresh_inject(self.context, lease.buffer(self.context)?, &block, &coefficients(&expected)?)?;
+        Ok(Fresh { expected, block, injected })
     }
 
     // The six fixed outputs, the mixed values, the injection coefficients and the cached injection, bit for bit.
@@ -140,17 +152,14 @@ impl<'c> Stage<'c> {
         matrices[0].copy_from(&1.0f32.to_le_bytes().repeat(10240)).map_err(driver_error)?;
         let weights = Self::weights(matrices)?;
         lease.write(self.binding, self.context, &streams(3))?;
-        let expected = fresh_read(self.context, lease.buffer(self.context)?, weights)?;
-        let block = block(3);
-        let expected_injected =
-            fresh_inject(self.context, lease.buffer(self.context)?, &block, &coefficients(&expected)?)?;
+        let fresh = self.fresh_expected(lease, weights, 3)?;
         let recovered = self.read_cached(lease, weights)?;
-        self.compare_recovered(lease, (&expected, recovered), (&block, &expected_injected), tally)?;
+        self.compare_recovered(lease, (&fresh.expected, recovered), (&fresh.block, &fresh.injected), tally)?;
         if self.context.allocated_bytes() != before {
             tally.differences += 1;
         }
         tally.guards += 1;
-        Ok((expected, block))
+        Ok((fresh.expected, fresh.block))
     }
 
     fn compare_recovered(

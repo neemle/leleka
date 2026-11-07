@@ -10,27 +10,14 @@ impl InputStage {
         residual: &InjectedResidual,
         txn: &QwenStepTxn<'_, '_>,
     ) -> Result<PleMicroInput> {
-        txn.validate_binding(&binding.identity())?;
-        residual.validate_origin(&binding.identity(), GrRole::Ffn(0))?;
-        let layer0 = LayerId::new(0, Dimension::new(u64::from(binding.layer_count()))?)?;
-        residual.identity().validate(txn.token(), txn.position(), layer0)?;
-        let input = txn.input()?;
-        txn.validate_binding(input.binding_identity())?;
-        txn.validate_input(input.token(), input.position())?;
-        ple_values(input.ple_embedding(), 2560)?;
-        ple_values(residual.streams(), PLE_HC)?;
-        let copy = |values: &[f32]| -> Result<Box<[f32]>> {
-            let mut owned = Vec::new();
-            owned.try_reserve_exact(values.len()).map_err(|_| Error::InputAllocation)?;
-            owned.extend_from_slice(values);
-            Ok(owned.into_boxed_slice())
-        };
+        check_micro_origin(binding, residual, txn)?;
+        let input = check_micro_source(residual, txn)?;
         let layer1 = LayerId::new(1, Dimension::new(u64::from(binding.layer_count()))?)?;
         Ok(PleMicroInput {
             binding: binding.identity(),
             identity: TokenLayer::new(txn.token(), txn.position(), layer1),
-            embedding: copy(input.ple_embedding())?,
-            streams: copy(residual.streams())?,
+            embedding: copy_ple_values(input.ple_embedding())?,
+            streams: copy_ple_values(residual.streams())?,
         })
     }
     /// Whole genuine micro-window, using Original BF16/GEMM PLE arithmetic.
@@ -43,15 +30,10 @@ impl InputStage {
         sources: Vec<PleMicroInput>,
         cache: &DenseWeightCache<'ctx>,
     ) -> Result<PleMicroBatchReady<'ctx>> {
-        if !(1..=64).contains(&sources.len()) || !prior.0.binding.matches(&binding.identity()) {
-            return Err(Error::IdentityMismatch);
-        }
+        check_micro_admission(binding, &prior, sources.len())?;
         let context = cache.retained_context(binding, context)?;
         let failed = cache.transport_failure_flag(binding, context)?;
-        let entry = cache.ple(binding, context)?;
-        if !entry.weights.matches(&binding.identity()) {
-            return Err(Error::IdentityMismatch);
-        }
+        let entry = micro_entry(binding, context, cache)?;
         ple_values(&prior.0.history, PLE_HISTORY)?;
         let (embedding, streams) = collect_micro_ple_inputs(binding, &prior, &sources)?;
         let result = compose_micro_rows(cache, (binding, context, entry), (&embedding, &streams), (&prior, &sources));
@@ -90,6 +72,52 @@ impl InputStage {
         Ok(PleReady { binding: binding.identity(), identity, streams: candidate.streams, pending: Some(pending) })
     }
 }
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+// The residual is the FFN row of layer 0 of this transaction's token.
+fn check_micro_origin(binding: &ModelBinding, residual: &InjectedResidual, txn: &QwenStepTxn) -> Result<()> {
+    txn.validate_binding(&binding.identity())?;
+    residual.validate_origin(&binding.identity(), GrRole::Ffn(0))?;
+    let layer0 = LayerId::new(0, Dimension::new(u64::from(binding.layer_count()))?)?;
+    residual.identity().validate(txn.token(), txn.position(), layer0)
+}
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+// The transaction's input is bound to its own binding and position, and its PLE values are finite.
+fn check_micro_source(residual: &InjectedResidual, txn: &QwenStepTxn) -> Result<Rc<InputReady>> {
+    let input = txn.input()?;
+    txn.validate_binding(input.binding_identity())?;
+    txn.validate_input(input.token(), input.position())?;
+    ple_values(input.ple_embedding(), 2560)?;
+    ple_values(residual.streams(), PLE_HC)?;
+    Ok(input)
+}
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn copy_ple_values(values: &[f32]) -> Result<Box<[f32]>> {
+    let mut owned = Vec::new();
+    owned.try_reserve_exact(values.len()).map_err(|_| Error::InputAllocation)?;
+    owned.extend_from_slice(values);
+    Ok(owned.into_boxed_slice())
+}
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+// One to 64 sources, on a prior of this binding.
+fn check_micro_admission(binding: &ModelBinding, prior: &PlePrior, sources: usize) -> Result<()> {
+    if !(1..=64).contains(&sources) || !prior.0.binding.matches(&binding.identity()) {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(())
+}
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+// The retained PLE entry of the cache, whose weights belong to the binding.
+fn micro_entry<'c>(
+    binding: &ModelBinding,
+    context: &Context<'_>,
+    cache: &'c DenseWeightCache<'_>,
+) -> Result<&'c PleResident> {
+    let entry = cache.ple(binding, context)?;
+    if !entry.weights.matches(&binding.identity()) {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(entry)
+}
 fn ple_candidate(
     context: &Context<'_>,
     (binding, weights): (&ModelBinding, &Rc<PleWeights>),
@@ -100,7 +128,7 @@ fn ple_candidate(
     if let Some((cache, entry)) = cached {
         ple_cuda_cached(context, binding, weights, entry, cache, embedding, streams, history, identity)
     } else {
-        ple_cuda(context, binding, weights, embedding, streams, history, None)
+        ple_cuda(context, (binding, weights), (embedding, streams, history), None)
     }
 }
 fn check_ple_origin(
@@ -234,22 +262,38 @@ fn compose_micro_rows(
 ) -> Result<Vec<Option<leleka_cuda_driver::PleBatchRow>>> {
     let mut queue = cache.ple_batch_queue(binding, context)?.ok_or(Error::IdentityMismatch)?;
     let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-    let weights = leleka_cuda_driver::PleClosedWeights {
+    let weights = closed_ple_weights(cache, entry)?;
+    let completed =
+        queue.compose(&mut workspace, weights, embedding, streams, &prior.0.history).map_err(ple_driver_error)?;
+    take_micro_rows(completed, sources.len())
+}
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+// The resident key, value and auxiliary matrices of the closed PLE program.
+fn closed_ple_weights<'a, 'ctx>(
+    cache: &'a DenseWeightCache<'ctx>,
+    entry: &PleResident,
+) -> Result<leleka_cuda_driver::PleClosedWeights<'a, 'ctx>> {
+    Ok(leleka_cuda_driver::PleClosedWeights {
         key: cache.ple_key(entry)?,
         value: cache.ple_value(entry)?,
         aux: cache.ple_aux(entry)?,
-    };
-    let mut completed =
-        queue.compose(&mut workspace, weights, embedding, streams, &prior.0.history).map_err(ple_driver_error)?;
-    if completed.rows() != sources.len() {
+    })
+}
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+// Every row of the completed batch, in order; a numerical refusal withholds all of them.
+fn take_micro_rows(
+    mut completed: leleka_cuda_driver::PleBatchCompletion<'_, '_>,
+    count: usize,
+) -> Result<Vec<Option<leleka_cuda_driver::PleBatchRow>>> {
+    if completed.rows() != count {
         return Err(Error::IdentityMismatch);
     }
     if completed.numerical_refusal().is_some() {
         return Err(Error::NonFinite);
     }
     let mut rows = Vec::new();
-    rows.try_reserve_exact(sources.len()).map_err(|_| Error::InputAllocation)?;
-    for row in 0..sources.len() {
+    rows.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
+    for row in 0..count {
         rows.push(Some(completed.take_row(row).map_err(ple_driver_error)?.ok_or(Error::NonFinite)?));
     }
     // Completed owner and both exclusive RefMut loans end here before

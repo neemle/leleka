@@ -327,14 +327,24 @@ fn lease_retained_scratch<'cache, 'ctx>(
     let failed = cache.transport_failure_flag(binding, context)?;
     read.validate_retained_transport(&failed)?;
     let scratch = cache.gr_scratch(binding, context)?;
-    scratch.buffer(context)?;
-    if !scratch.binding.matches(&ready.binding) || !Rc::ptr_eq(&scratch.failed, &failed) {
-        return Err(Error::IdentityMismatch);
-    }
+    check_scratch_owner(&scratch, context, (ready, &failed))?;
     // Preserve admission reserve; all eleven actor buffers are eager.
     admit_budget(context, 40960 + 10240 + 16)?;
     read.claim_retained_handoff(&failed)?;
     Ok((context, scratch))
+}
+
+// The scratch is eager on this context and belongs to the handoff's binding and transport flag.
+fn check_scratch_owner(
+    scratch: &GrScratch<'_>,
+    context: &Context<'_>,
+    (ready, failed): (&ResidualReady, &Rc<Cell<bool>>),
+) -> Result<()> {
+    scratch.buffer(context)?;
+    if !scratch.binding.matches(&ready.binding) || !Rc::ptr_eq(&scratch.failed, failed) {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(())
 }
 
 fn check_retained_actual(

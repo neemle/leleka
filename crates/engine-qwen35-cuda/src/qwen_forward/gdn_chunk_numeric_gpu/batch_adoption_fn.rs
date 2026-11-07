@@ -6,27 +6,38 @@ use super::*;
 // Batch adoption of the Strata-prefill step. Pure ownership/identity: no kernel
 // runs here, the final state is a recognisable pattern written into `next`.
 pub(super) fn batch_adoption(context: &Context<'_>) -> Result<()> {
+    let (rows, rival) = adoption_rows()?;
+    let mut owner = component_owner(context, rows.start())?;
+    let first: Vec<_> = (0..64).map(|i| rows.row(i)).collect::<Result<_>>()?;
+    batch_operand_guards(&mut owner, (&rows, &rival), &first)?;
+    adoption_phase(&mut owner, &rows, &first)?;
+    owner.cleanup()?;
+    drop(owner);
+    require(context.allocated_bytes() == 0)
+}
+
+// Two independent row sources over the same zero prior.
+fn adoption_rows() -> Result<(TestGdnComponentRows, TestGdnComponentRows)> {
     let binding = BindingIdentity::test_identity();
     let gdn_owner = super::super::super::GdnOwner::new();
     let layer = LayerId::new(0, Dimension::new(48)?)?;
     let prior = GdnPrior::zero(binding.clone(), &gdn_owner, layer)?;
     let rows = TestGdnComponentRows::new(prior.clone(), binding.clone())?;
     let rival = TestGdnComponentRows::new(prior.clone(), binding.clone())?;
-    let mut owner = component_owner(context, rows.start())?;
-    let first: Vec<_> = (0..64).map(|i| rows.row(i)).collect::<Result<_>>()?;
-    batch_operand_guards(&mut owner, (&rows, &rival), &first)?;
+    Ok((rows, rival))
+}
+
+// The device writes the final state into `next`; the batch is refused, adopted and the chunk finished.
+fn adoption_phase(owner: &mut GdnChunkDevice<'_>, rows: &TestGdnComponentRows, first: &[GdnChunkRow]) -> Result<()> {
     let before = download(owner.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?;
     // The device wrote the final state into `next`; it becomes the chunk state once.
     let pattern: Vec<f32> = (0..STATE_ELEMENTS).map(|i| (i % 29) as f32 / 64.0).collect();
-    stage_final_state(&mut owner, &pattern)?;
+    stage_final_state(owner, &pattern)?;
     let mut history = vec![0.25f32; HISTORY_ELEMENTS];
     history[7] = -0.5;
-    refused_finishes(&mut owner, &first, &history)?;
-    adopt_batch(&mut owner, &first, &history, (&pattern, &before))?;
-    finish_chunk(&mut owner, &rows, &first, &history)?;
-    owner.cleanup()?;
-    drop(owner);
-    require(context.allocated_bytes() == 0)
+    refused_finishes(owner, first, &history)?;
+    adopt_batch(owner, first, &history, (&pattern, &before))?;
+    finish_chunk(owner, rows, first, &history)
 }
 
 // Only the next consecutive rows from the cursor are a batch; a refused batch mutates nothing.
@@ -77,9 +88,17 @@ fn adopt_batch(
     for (index, edge) in edges.into_iter().enumerate() {
         require(edge.into_row().ordinal() == index)?;
     }
+    adopted_states(owner, history, (pattern, before))
+}
+
+fn adopted_states(owner: &GdnChunkDevice<'_>, history: &[f32], (pattern, before): (&[f32], &[f32])) -> Result<()> {
     let adopted = download(owner.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?;
     require(difference(&adopted, pattern)? == 0)?;
     require(difference(owner.history()?, history)? == 0)?;
+    swapped_state(owner, before)
+}
+
+fn swapped_state(owner: &GdnChunkDevice<'_>, before: &[f32]) -> Result<()> {
     // The former chunk state is now the scratch `next`; the next batch starts at row 64.
     let swapped = download(owner.next.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?;
     require(difference(&swapped, before)? == 0)

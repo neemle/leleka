@@ -68,6 +68,11 @@ impl<'ctx> Workspace<'ctx> {
         let mut out = self.states[output].take().ok_or(Error::IdentityMismatch)?;
         let operation = self.replay_step(lease, slot, input, &mut out);
         self.states[output] = Some(out);
+        self.settle_replay(lease, operation)?;
+        Ok(output)
+    }
+    // A refused replay step refuses the lease and latches a CUDA failure.
+    fn settle_replay(&self, lease: &Rc<ActiveLease>, operation: Result<()>) -> Result<()> {
         if let Err(primary) = operation {
             lease.refuse();
             if primary == Error::CudaExecution {
@@ -75,7 +80,7 @@ impl<'ctx> Workspace<'ctx> {
             }
             return Err(primary);
         }
-        Ok(output)
+        Ok(())
     }
     fn check_saved_row(&self, slot: usize, row: &Rc<VerifiedRow>) -> Result<()> {
         if self.ready[slot].as_ref().and_then(Weak::upgrade).is_none_or(|saved| !Rc::ptr_eq(&saved, row)) {

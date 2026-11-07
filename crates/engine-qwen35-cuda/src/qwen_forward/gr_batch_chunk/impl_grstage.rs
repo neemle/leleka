@@ -96,9 +96,8 @@ impl GrStage {
         );
         let env = MicroEnv { binding, cache, context };
         let result = (|| {
-            let [gamma, down, up, inject] = weights;
-            let values =
-                device.read([gamma?, down?, up?, inject?], resident.weights.epsilon()).map_err(micro_driver_error)?;
+            let weights = ready_micro_weights(weights)?;
+            let values = device.read(weights, resident.weights.epsilon()).map_err(micro_driver_error)?;
             env.detach_rows(inputs, &values, &failed)
         })();
         env.seal(batch, device, failed, result)
@@ -111,22 +110,14 @@ impl GrStage {
     ) -> Result<GrMicroAttention<'ctx>> {
         let context = cache.retained_context(binding, context)?;
         let failed = cache.transport_failure_flag(binding, context)?;
-        if inputs.is_empty() || inputs.len() > cache.native_prompt_capacity(binding, context)? {
-            return Err(Error::InvalidDimension);
-        }
+        check_native_capacity(binding, cache, context, inputs.len())?;
         let batch = collect_micro_batch(binding, &inputs)?;
         let (resident, weights) = micro_weights(cache, binding, batch.role)?;
         let mut device = open_native_micro_device(binding, cache, context, inputs.len(), &batch.streams)?;
         let env = MicroEnv { binding, cache, context };
         let result = (|| {
-            let [gamma, down, up, inject] = weights;
-            let values = device.read_native(
-                binding,
-                cache,
-                context,
-                [gamma?, down?, up?, inject?],
-                resident.weights.epsilon(),
-            )?;
+            let weights = ready_micro_weights(weights)?;
+            let values = device.read_native(binding, cache, context, weights, resident.weights.epsilon())?;
             env.detach_rows(inputs, &values, &failed)
         })();
         env.seal(batch, device, failed, result)
@@ -142,24 +133,57 @@ impl GrStage {
     ) -> Result<GrMicroAttentionBlock> {
         read.retained_handoff_available()?;
         txn.validate_binding(&binding.identity())?;
-        if !bank.binding.matches(&binding.identity())
-            || bank.failed.get()
-            || !std::ptr::eq(bank.context, txn.cuda_context()?)
-        {
-            return Err(Error::IdentityMismatch);
-        }
+        check_micro_bank(bank, binding, txn)?;
         let expected = *bank.rows.get(index).ok_or(Error::IdentityMismatch)?;
-        read.ready().validate_origin(&bank.binding, bank.role)?;
-        read.validate_retained_transport(&bank.failed)?;
-        expected.validate(txn.token(), txn.position(), expected.layer())?;
-        if identity != expected || read.ready().identity() != expected {
-            return Err(Error::IdentityMismatch);
-        }
+        check_micro_read(read, bank, (expected, identity), txn)?;
         let block = save_micro_values(block, 2560)?;
         // Original single-use detached row remains the source of publication.
         read.claim_retained_handoff(&bank.failed)?;
         Ok(GrMicroAttentionBlock { owner: Rc::clone(&bank.owner), identity, block })
     }
+}
+
+// The bank belongs to this binding, has not failed and was opened on the transaction's context.
+fn check_micro_bank(bank: &GrMicroAttentionBank<'_>, binding: &ModelBinding, txn: &QwenStepTxn) -> Result<()> {
+    if !bank.binding.matches(&binding.identity())
+        || bank.failed.get()
+        || !std::ptr::eq(bank.context, txn.cuda_context()?)
+    {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(())
+}
+// The detached read is the bank's own row: origin, transport, transaction position and expected identity.
+fn check_micro_read(
+    read: &DetachedGrRead,
+    bank: &GrMicroAttentionBank<'_>,
+    (expected, identity): (TokenLayer, TokenLayer),
+    txn: &QwenStepTxn,
+) -> Result<()> {
+    read.ready().validate_origin(&bank.binding, bank.role)?;
+    read.validate_retained_transport(&bank.failed)?;
+    expected.validate(txn.token(), txn.position(), expected.layer())?;
+    if identity != expected || read.ready().identity() != expected {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(())
+}
+// The native batch holds at least one row and no more than the prompt capacity.
+fn check_native_capacity(
+    binding: &ModelBinding,
+    cache: &DenseWeightCache<'_>,
+    context: &Context<'_>,
+    rows: usize,
+) -> Result<()> {
+    if rows == 0 || rows > cache.native_prompt_capacity(binding, context)? {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(())
+}
+// The four weight matrices, each of which must have resolved.
+fn ready_micro_weights<'c, 'ctx>(weights: MicroWeights<'c, 'ctx>) -> Result<[&'c DeviceBuffer<'ctx>; 4]> {
+    let [gamma, down, up, inject] = weights;
+    Ok([gamma?, down?, up?, inject?])
 }
 
 // The role, saved streams and row identities of one micro batch; every row must be the next position of one layer.

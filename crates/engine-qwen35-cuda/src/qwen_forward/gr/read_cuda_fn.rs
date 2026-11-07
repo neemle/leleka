@@ -18,8 +18,7 @@ pub(super) fn read_cuda(
     let (gamma, down_weights, up_weights) = owned.select(resident)?;
     let mut work = ReadWork::allocate(context)?;
     let xn_values = work.norm_down_silu(context, (&residual, gamma, down_weights), weights.epsilon())?;
-    work.up_gates(context, up_weights, final_mix)?;
-    let mixed_values = diagnose(GrPhase::GateMixed, download_f32(&work.mixed, 2560))?;
+    let mixed_values = work.up_gates(context, up_weights, final_mix)?;
     let inject_values = read_inject(context, weights, (final_mix, resident), (&work.xn, &xn_values))?;
     drop(xn_values);
     // Successful publication includes confirmed explicit resource teardown.
@@ -100,8 +99,14 @@ impl<'c> ReadWork<'c> {
         diagnose_extrema(GrPhase::Silu, download_f32(&self.activated, 320), &down_values)?;
         Ok(xn_values)
     }
-    // The up projection and the gate products; the finite gate host copy bounds the diagnostics.
-    fn up_gates(&mut self, context: &Context<'_>, up_weights: &DeviceBuffer<'_>, final_mix: bool) -> Result<()> {
+    // The up projection and the gate products; the finite gate host copy bounds the diagnostics. Returns the finite
+    // host copy of the mixed values.
+    fn up_gates(
+        &mut self,
+        context: &Context<'_>,
+        up_weights: &DeviceBuffer<'_>,
+        final_mix: bool,
+    ) -> Result<Box<[f32]>> {
         diagnose(
             GrPhase::Up,
             context.gr_up_projection_bf16_f32(up_weights, &self.activated, &mut self.gates).map_err(driver_error),
@@ -114,7 +119,7 @@ impl<'c> ReadWork<'c> {
         };
         diagnose_extrema(GrPhase::GateProducts, products.map_err(driver_error), &gate_values)?;
         diagnose_extrema(GrPhase::GateProducts, download_f32(&self.products, 10240), &gate_values)?;
-        Ok(())
+        diagnose(GrPhase::GateMixed, download_f32(&self.mixed, 2560))
     }
     fn release(self, residual: DeviceBuffer<'c>) -> Result<()> {
         for buffer in [self.mixed, self.products, self.gates, self.activated, self.down, self.xn, residual] {
@@ -139,6 +144,19 @@ fn read_inject(
     }
     let owned = if resident.is_none() { Some(upload_bf16(context, values)?) } else { None };
     let matrix = resident.and_then(|v| v[3]).or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
+    let result = Some(inject_projection(context, matrix, (xn, xn_values))?);
+    if let Some(v) = owned {
+        v.release().map_err(driver_error)?;
+    }
+    Ok(result)
+}
+
+// The four inject coefficients projected from the norm; the output buffer is released once they are read.
+fn inject_projection(
+    context: &Context<'_>,
+    matrix: &DeviceBuffer<'_>,
+    (xn, xn_values): (&DeviceBuffer<'_>, &[f32]),
+) -> Result<[f32; 4]> {
     let mut output = context.allocate(16).map_err(driver_error)?;
     diagnose_extrema(
         GrPhase::InjectProjection,
@@ -146,10 +164,7 @@ fn read_inject(
         xn_values,
     )?;
     let values = diagnose_extrema(GrPhase::InjectProjection, download_f32(&output, 4), xn_values)?;
-    let result = Some(values.as_ref().try_into().map_err(|_| Error::InvalidDimension)?);
+    let result = values.as_ref().try_into().map_err(|_| Error::InvalidDimension)?;
     output.release().map_err(driver_error)?;
-    if let Some(v) = owned {
-        v.release().map_err(driver_error)?;
-    }
     Ok(result)
 }
