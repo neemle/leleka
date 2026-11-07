@@ -117,3 +117,17 @@ Entries are added below, one per lever, as each paired A/B finishes.
 n = 5 pairs: not significant, gain below the +2-3 % of the estimate. **Identity gate cannot use two boots**: `out_sha` is equal for only 2 of 30 requests even between two runs of the *same* arm (A.1 vs A.2, A.2 vs A.3; L.1 vs L.2: 3 of 30), because the adaptive tier / placement is not reproducible run to run (as `codex-lossy-delta.md` noted). So the byte-identity of lever 1 must be shown on a frozen placement (`--adapt-every 0`, static tier, one boot, switch toggled per request or two boots with the same frozen tier), not by this A/B; the A/B above is the speed record only.
 Queue order (orchestrator request 2026-11-07): `hx-abg2..5` (cumulative refactor A/B) are on top of `PRIORITY`; the running `spd-l1b` was left to finish.
 
+
+### Lever 1, final speed result (10 pairs, `spd-l1a` + `spd-l1b`, 2026-11-08)
+
+Release package `leleka-0.1.0-17e372944279-5090`, RTX 5090, VANL `nestng-crm-r2`, 30 requests per block (27 after the 3-request warm-up skip), engine restarted per block, order alternated, only the switch differs.
+
+| metric | A (shipped lossless) | L (+ ATTN_DAILY + GU_SWIGLU) | L - A (95 % CI) |
+| --- | ---: | ---: | --- |
+| decode tok/s | 186.58 | 190.03 | **+1.85 % (+0.97..+2.73 %)** |
+| end-to-end tok/s | 168.87 | 170.07 | +0.71 % (-1.01..+2.44 %) |
+| tokens/round | 3.66 | 3.63 | -0.66 % (-3.13..+1.82 %) |
+| ms/round | 19.61 | 19.13 | -2.46 % (-4.47..-0.46 %) |
+| VRAM % of routed | 90.37 | 90.34 | -0.03 % (-0.27..+0.21 %) |
+
+Decode gain is real and small (+1.85 %, CI excludes zero), inside the +2-3 % estimate's lower end; it does not reach the end-to-end number (prefill is untouched; CI crosses zero). The cross-boot `out_sha` identity is 22 of 300 and is **not** the gate (A against A is as low, adaptive tier and window). Default stays off until the frozen-placement gate passes: `spd-l1id` (variants `FA`/`FL` = tier swaps off + fixed window 4, with and without the two sets; `FA.1` vs `FA.2` is the A/A floor, then `FA.n` vs `FL.n` must be byte-identical), output `/data/leleka-e2e/spd-gap/runs/id-l1`, queued on top of `PRIORITY`.

@@ -18,6 +18,8 @@
 #   K[b]  as T45 (E) with the sm_120 kernel sets on (LELEKA_SM120_ATTN_DAILY, _GU_SWIGLU, _SIDE_MIXER = 1): the vanilla 0.1.50 defaults (docs/upstream.md); a trailing b names a repeat
 #   KA[x] as K without SIDE_MIXER (ATTN_DAILY + GU_SWIGLU: byte-identical in the model-free probe and the 243-row replay of 2026-10-29); KS[x] as K with SIDE_MIXER only
 #   L  shipped (lossless, tail skip OFF) + sm_120 ATTN_DAILY + GU_SWIGLU (lever 1: byte-identical expected, gate = every out_sha equal to A)
+#   FA frozen placement: tier swaps off (LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0) and the fixed Original window (LELEKA_SPEC_ADAPTIVE=off LELEKA_SPEC=4, floor 0), nothing else; the identity-gate base
+#   FL as FA + sm_120 ATTN_DAILY + GU_SWIGLU. The gate is FA.1 vs FA.2 (A/A floor, must be identical) and FA.n vs FL.n (every out_sha equal)
 #   E  shipped + our EXPERIMENTAL route tail skip (LELEKA_ROUTE_TAIL_SKIP=7 and no cached-share cut-off: LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100), lossy
 set -uo pipefail
 CMP=/data/leleka-e2e/codex-compare
@@ -51,11 +53,13 @@ COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $
 for v in $VARS; do
   D=$RUN/$v; mkdir -p "$D"; vb=${v%%.*}
   [ -f "$D/replay.jsonl" ] && { log "variant $v already done: skipped"; continue; }
-  unset LELEKA_SM120_ATTN_DAILY LELEKA_SM120_GU_SWIGLU LELEKA_SM120_SIDE_MIXER LELEKA_ORIGINAL_SERVE_PCIE_FRAC LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_ROUTE_TAIL_SKIP LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED LELEKA_SPEC LELEKA_SPEC_ADAPTIVE LELEKA_SPEC_FLOOR_CEILING LELEKA_SPEC_STATS
+  unset LELEKA_ORIGINAL_SERVE_ADAPT_EVERY LELEKA_SM120_ATTN_DAILY LELEKA_SM120_GU_SWIGLU LELEKA_SM120_SIDE_MIXER LELEKA_ORIGINAL_SERVE_PCIE_FRAC LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_ROUTE_TAIL_SKIP LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED LELEKA_SPEC LELEKA_SPEC_ADAPTIVE LELEKA_SPEC_FLOOR_CEILING LELEKA_SPEC_STATS
   FLOOR=""
   case $vb in
     A) ;;
     L) export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1;;
+    FA) export LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0 LELEKA_SPEC_ADAPTIVE=off LELEKA_SPEC=4;;
+    FL) export LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0 LELEKA_SPEC_ADAPTIVE=off LELEKA_SPEC=4 LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1;;
     B) export LELEKA_SPEC_ADAPTIVE=off LELEKA_SPEC=4; FLOOR=0.5;;
     C) export LELEKA_SPEC_ADAPTIVE=off LELEKA_SPEC=4;;
     D) FLOOR=0.5;;
