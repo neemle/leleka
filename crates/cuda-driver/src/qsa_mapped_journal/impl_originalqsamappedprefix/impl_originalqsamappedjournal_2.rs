@@ -143,7 +143,8 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         self.resolve_streamed(w, (ids, steps, t), (host, resident, table))?;
         Ok((resident, table, prefix.end))
     }
-    /// Resets the resolver the first time, then resolves `(ids, steps, t)`; a poisoned context marks the journal failed.
+    /// Resets the resolver the first time, then resolves `(ids, steps, t)`; a poisoned context marks the journal
+    /// failed.
     fn resolve_streamed(
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,

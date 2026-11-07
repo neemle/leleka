@@ -3,8 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-/// Bring-up: with `LELEKA_BRINGUP_TRACE` and `LELEKA_CUDA_TRACE_SYNC` set (Windows), every kernel launched while a guard
-/// is alive is followed by a `cuStreamSynchronize`, so a device fault is named by the launch that caused it (the
+/// Bring-up: with `LELEKA_BRINGUP_TRACE` and `LELEKA_CUDA_TRACE_SYNC` set (Windows), every kernel launched while a
+/// guard is alive is followed by a `cuStreamSynchronize`, so a device fault is named by the launch that caused it (the
 /// non-blocking replacement of `CUDA_LAUNCH_BLOCKING`, scoped to the prompt forward because the decode windows would
 /// deadlock). Elsewhere the guard does nothing.
 pub struct PromptSyncTrace(pub(super) ());
@@ -44,9 +44,9 @@ pub enum Error {
     HostAllocation,
     ContextPoisoned,
     UnexpectedContext,
-    /// A verifier graph did not fit in device memory when it was instantiated (upstream a8c1d4b7). The context is intact and the
-    /// verifier holds the windows recorded before it: `window` is the T of the window graph that did not fit, 0 for the commit
-    /// graph (recorded after every window). A caller can record again with fewer windows.
+    /// A verifier graph did not fit in device memory when it was instantiated (upstream a8c1d4b7). The context is
+    /// intact and the verifier holds the windows recorded before it: `window` is the T of the window graph that did not
+    /// fit, 0 for the commit graph (recorded after every window). A caller can record again with fewer windows.
     GraphOutOfMemory {
         window: usize,
     },

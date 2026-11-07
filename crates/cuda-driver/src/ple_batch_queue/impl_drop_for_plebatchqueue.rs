@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_PleBatchQueue, impl Command, fn push, fn scan, fn staging, fn float_staging ....
+//! Moved out of the parent module by STRA-338: impl Drop_for_PleBatchQueue, impl Command, fn push, fn scan, fn staging,
+//! fn float_staging ....
 
 #[allow(unused_imports)]
 use super::*;

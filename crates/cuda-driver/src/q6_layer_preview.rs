@@ -62,7 +62,8 @@ mod installed {
             }
         }
     }
-    /// The quantized scratch and its one-word status; a failed second allocation releases (or, poisoned, forgets) the first.
+    /// The quantized scratch and its one-word status; a failed second allocation releases (or, poisoned, forgets) the
+    /// first.
     fn allocate_scratch_and_status<'c>(
         context: &'c Context<'c>,
         qbytes: usize,

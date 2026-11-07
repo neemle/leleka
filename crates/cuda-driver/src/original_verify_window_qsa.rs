@@ -17,7 +17,8 @@
 //!   `qsa_split_q` copy kernel instead. Both move the identical 32-bit words
 //!   (`q[t][h][d] = qfull[t][h][0][d]`), so the bytes are bit-identical.
 //! * gate: Original `native_qsa.cu` `gate` under `--use_fast_math`; no sealed PTX holds it with the
-//!   Original ABI, so `original_verify_window_qsa_gate.cu` carries it (PTX compiled with nvcc 13.2.86 and sealed on 2026-10-15).
+//!   Original ABI, so `original_verify_window_qsa_gate.cu` carries it (PTX compiled with nvcc 13.2.86 and sealed on
+//!   2026-10-15).
 //! * K/V append: `mtp_original_append` (Original `kv_append_q8_kernel`, step driven).
 //! * scores / top-k / resolve / attention: `qsa_decode_scores` (Original
 //!   `block_scores_multi_kernel`, the Original dispatch for 1..=8 queries), `qsa_topk_ref`,
@@ -113,7 +114,8 @@ pub(crate) static ATTENTION: AssetSpec = AssetSpec {
     entries: ATTENTION_ENTRIES,
     unsealed: "Original verifier asset unsealed: mtp_original_full_attention.ptx (QSA decode attention)",
 };
-/// Original `native_qsa.cu` `gate` under `--use_fast_math`. NEW source; PTX compiled with nvcc 13.2.86 and sealed on 2026-10-15.
+/// Original `native_qsa.cu` `gate` under `--use_fast_math`. NEW source; PTX compiled with nvcc 13.2.86 and sealed on
+/// 2026-10-15.
 pub(crate) static GATE: AssetSpec = AssetSpec {
     name: "original_verify_window_qsa_gate.ptx",
     ptx: include_bytes!("original_verify_window_qsa_gate.ptx"),
@@ -122,11 +124,13 @@ pub(crate) static GATE: AssetSpec = AssetSpec {
         220, 255, 123, 120, 83, 171, 121, 73,
     ],
     entries: GATE_ENTRIES,
-    unsealed: "Original verifier asset unsealed: original_verify_window_qsa_gate.ptx (QSA output gate, native_qsa.cu --use_fast_math)",
+    unsealed: "Original verifier asset unsealed: original_verify_window_qsa_gate.ptx (QSA output gate, \
+               native_qsa.cu --use_fast_math)",
 };
 
-/// The decode top-k on a thread-block cluster (`qsa_cluster.cu`, Strata `block_topk_cluster_kernel`; row 2.5 of docs/upstream-port-plan.md): the
-/// same ids as `qsa_topk_ref`, 8 CTAs of 1,024 threads per query instead of one CTA of 256. sm_90+ only, launched with `cuLaunchKernelEx`.
+/// The decode top-k on a thread-block cluster (`qsa_cluster.cu`, Strata `block_topk_cluster_kernel`; row 2.5 of
+/// docs/upstream-port-plan.md): the same ids as `qsa_topk_ref`, 8 CTAs of 1,024 threads per query instead of one CTA of
+/// 256. sm_90+ only, launched with `cuLaunchKernelEx`.
 pub(crate) static CLUSTER: AssetSpec = AssetSpec {
     name: "qsa_cluster.ptx",
     ptx: crate::qsa_cluster::PTX,
@@ -168,12 +172,14 @@ pub struct OriginalVerifyQsaPolicy {
     pub kv_streamed: bool,
     /// `STRATA_SCORES_MULTI` (default on): the multi-query block score kernel for at most 8 queries.
     pub scores_multi: bool,
-    /// The decode top-k as a cluster of 8 CTAs per query (`qsa_cluster.cu`, sm_90+; upstream `STRATA_QSA_CLUSTER`): the same ids as
-    /// `qsa_topk_ref`. Off in `mode17()` (the Original's launch list); the serve stack turns it on and `record_literal_window` turns it
-    /// off again on a card below sm_90.
+    /// The decode top-k as a cluster of 8 CTAs per query (`qsa_cluster.cu`, sm_90+; upstream `STRATA_QSA_CLUSTER`): the
+    /// same ids as
+    /// `qsa_topk_ref`. Off in `mode17()` (the Original's launch list); the serve stack turns it on and
+    /// `record_literal_window` turns it off again on a card below sm_90.
     pub cluster_topk: bool,
-    /// The decode attention of upstream's `STRATA_ATTN_DAILY` (`sm120_attn_daily.cu`): bitwise the same partials and merge as the Original's chunk
-    /// and merge kernels. Off in `mode17()`; `record_literal_window` resolves it from the card and `LELEKA_SM120_ATTN_DAILY`.
+    /// The decode attention of upstream's `STRATA_ATTN_DAILY` (`sm120_attn_daily.cu`): bitwise the same partials and
+    /// merge as the Original's chunk and merge kernels. Off in `mode17()`; `record_literal_window` resolves it from the
+    /// card and `LELEKA_SM120_ATTN_DAILY`.
     pub attn_daily: bool,
 }
 

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaMappedPrefix, impl OriginalQsaMappedAppend, impl QsaPromptKv, impl OriginalQsaMappedJournal.
+//! Moved out of the parent module by STRA-338: impl OriginalQsaMappedPrefix, impl OriginalQsaMappedAppend, impl
+//! QsaPromptKv, impl OriginalQsaMappedJournal.
 
 #[allow(unused_imports)]
 use super::*;
@@ -159,9 +160,10 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         self.resolver_ready = true;
         Ok(self.prefix())
     }
-    /// Host publication of the K/V rows a verifier window appended on the GPU (`mtp_original_append` writes the resident pool and
-    /// the host copy per row): the reachable end moves from `position` to `position + keep`. Rows past `keep` stay initialised but
-    /// unreachable, as after `rollback`. Only the accepted-prefix commit calls this, after its commit graph drained.
+    /// Host publication of the K/V rows a verifier window appended on the GPU (`mtp_original_append` writes the
+    /// resident pool and the host copy per row): the reachable end moves from `position` to `position + keep`. Rows
+    /// past `keep` stay initialised but unreachable, as after `rollback`. Only the accepted-prefix commit calls this,
+    /// after its commit graph drained.
     pub(crate) fn publish_window_rows(&mut self, position: usize, keep: usize) -> Result<()> {
         self.validate_context(self.owner.context)?;
         let end = position.checked_add(keep).ok_or(Error::InvalidSize)?;
@@ -194,9 +196,10 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
     pub fn close(self) -> Result<()> {
         self.owner.close()
     }
-    /// Start the KV prefix copy of the layer that is about to run on a side stream (`LELEKA_PREFILL_QSA_PREFETCH`, see `OriginalQsaResidentTransport::begin_prefix`):
-    /// the same copy `append_resident_arena` makes, from the same host mirror into the same stage spans, started before the layer's projections and indexer.
-    /// Nothing changes when the switch is off. `read` is the layer's read lease; `prior` the prefix `append_resident_arena` will be given.
+    /// Start the KV prefix copy of the layer that is about to run on a side stream (`LELEKA_PREFILL_QSA_PREFETCH`, see
+    /// `OriginalQsaResidentTransport::begin_prefix`): the same copy `append_resident_arena` makes, from the same host
+    /// mirror into the same stage spans, started before the layer's projections and indexer. Nothing changes when the
+    /// switch is off. `read` is the layer's read lease; `prior` the prefix `append_resident_arena` will be given.
     pub fn begin_stage_prefix(
         &self,
         workspace: &mut NativeBatchWorkspace<'ctx>,

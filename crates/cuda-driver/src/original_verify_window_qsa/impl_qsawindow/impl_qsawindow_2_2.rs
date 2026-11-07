@@ -163,7 +163,8 @@ impl<'a> QsaWindow<'a> {
     }
 }
 
-/// Sizes of one decode attention: `n` queries, `nh` heads over `nkv` KV heads, `chunks` partials of `cap` selected cells.
+/// Sizes of one decode attention: `n` queries, `nh` heads over `nkv` KV heads, `chunks` partials of `cap` selected
+/// cells.
 struct AttnDims {
     n: usize,
     nh: usize,
