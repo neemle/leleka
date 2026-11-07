@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn bootstrap_copies, fn bootstrap_copy_errors, fn bootstrap_htod_fault, fn bootstrap_dtoh_fault, fn bootstrap_release, fn bootstrap_close ....
+//! Moved out of the parent module by STRA-338: fn bootstrap_copies, fn bootstrap_copy_errors, fn bootstrap_htod_fault,
+//! fn bootstrap_dtoh_fault, fn bootstrap_release, fn bootstrap_close ....
 
 #[allow(unused_imports)]
 use super::*;

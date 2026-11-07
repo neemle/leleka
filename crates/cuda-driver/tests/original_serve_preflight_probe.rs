@@ -13,7 +13,8 @@
 //!   PROBE_BUDGET_GIB       context budget in GiB                            (default 6)
 //!   PROBE_CAPACITY         prompt chunk capacity of the prefill arena       (default 1024)
 //!   PROBE_VERIFY_MAX_T     verifier window width (`settings.max_t` = SPEC+2)  (default 6)
-//!   PROBE_MTP_MAX_T        MTP `max_t` = `settings.mtp_load_t()` = verify width     (default 6; 4 reproduces the T=6 draft failure)
+//!   PROBE_MTP_MAX_T        MTP `max_t` = `settings.mtp_load_t()` = verify width     (default 6)
+//!                          (4 reproduces the T=6 draft failure)
 //!   PROBE_MAX_T            max_t of the lazy-constructor sweep               (default 8)
 //!   PROBE_CELLS            serving cell count `max_cells`                   (default 262144, the trained context)
 //!   PROBE_GU_MAX/DOWN_MAX/MAX_BLOB   per-expert byte sizes the arena is carved from

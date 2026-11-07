@@ -1,6 +1,46 @@
 //! Moved out of the parent file by STRA-338 (same module path as before).
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn readback_source(size: usize, round: u32) -> Vec<u8> {
+    let words = [0u32, 0x8000_0000, 0x3f80_0000, 0xbf80_0000, 0x7f80_0000, 0xff80_0000, 0x7fc0_0101, 1];
+    let mut source = Vec::with_capacity(size);
+    for i in 0..size / 4 {
+        let word = if i < words.len() { words[i] } else { (i as u32).wrapping_mul(0x9e37_79b9).wrapping_add(round) };
+        source.extend_from_slice(&word.to_le_bytes());
+    }
+    source
+}
+
+/// One original-first round on a buffer of `size` bytes; returns (exact bytes read back, bounds refusals).
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn readback_round(buffer: &mut super::DeviceBuffer<'_>, size: usize, round: u32) -> (usize, usize) {
+    let (mut exact_bytes, mut bounds) = (0usize, 0usize);
+    let source = readback_source(size, round);
+    buffer.copy_from(&source).unwrap();
+    let mut original = vec![0; size];
+    buffer.copy_to(&mut original).unwrap();
+    assert_eq!(original, source);
+    let owned = buffer.copy_to_owned(size).unwrap();
+    assert_eq!(owned, original);
+    // The downstream original LE conversion preserves all bits,
+    // including signed zero and nonfinite values (later rejected
+    // by the unchanged GDN finite guard).
+    for (a, b) in original.as_chunks::<4>().0.iter().zip(owned.as_chunks::<4>().0) {
+        assert_eq!(f32::from_le_bytes(*a).to_bits(), f32::from_le_bytes(*b).to_bits());
+    }
+    exact_bytes += size;
+    for invalid in [0, size - 1, size + 1] {
+        assert!(matches!(buffer.copy_to_owned(invalid),
+            Err(super::Error::ShapeMismatch { expected, actual })
+            if expected == size && actual == invalid));
+        bounds += 1;
+    }
+    assert_eq!(buffer.copy_to_owned(size).unwrap(), original);
+    exact_bytes += size;
+    (exact_bytes, bounds)
+}
+
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[test]
 #[ignore = "Root-only original-first owned whole-buffer readback proof"]
 fn owned_readback_original_first_preserves_gdn_extents_and_raw_words() {
@@ -12,34 +52,9 @@ fn owned_readback_original_first_preserves_gdn_extents_and_raw_words() {
     for size in [3_145_728usize, 122_880, 24_576] {
         let mut buffer = context.allocate(size).unwrap();
         for round in 0..2u32 {
-            let words = [0u32, 0x8000_0000, 0x3f80_0000, 0xbf80_0000, 0x7f80_0000, 0xff80_0000, 0x7fc0_0101, 1];
-            let mut source = Vec::with_capacity(size);
-            for i in 0..size / 4 {
-                let word =
-                    if i < words.len() { words[i] } else { (i as u32).wrapping_mul(0x9e37_79b9).wrapping_add(round) };
-                source.extend_from_slice(&word.to_le_bytes());
-            }
-            buffer.copy_from(&source).unwrap();
-            let mut original = vec![0; size];
-            buffer.copy_to(&mut original).unwrap();
-            assert_eq!(original, source);
-            let owned = buffer.copy_to_owned(size).unwrap();
-            assert_eq!(owned, original);
-            // The downstream original LE conversion preserves all bits,
-            // including signed zero and nonfinite values (later rejected
-            // by the unchanged GDN finite guard).
-            for (a, b) in original.as_chunks::<4>().0.iter().zip(owned.as_chunks::<4>().0) {
-                assert_eq!(f32::from_le_bytes(*a).to_bits(), f32::from_le_bytes(*b).to_bits());
-            }
-            exact_bytes += size;
-            for invalid in [0, size - 1, size + 1] {
-                assert!(matches!(buffer.copy_to_owned(invalid),
-                    Err(super::Error::ShapeMismatch { expected, actual })
-                    if expected == size && actual == invalid));
-                bounds += 1;
-            }
-            assert_eq!(buffer.copy_to_owned(size).unwrap(), original);
-            exact_bytes += size;
+            let (exact, refused) = readback_round(&mut buffer, size, round);
+            exact_bytes += exact;
+            bounds += refused;
         }
         buffer.release().unwrap();
         assert_eq!(context.allocated_bytes(), 0);
@@ -49,7 +64,8 @@ fn owned_readback_original_first_preserves_gdn_extents_and_raw_words() {
     assert_eq!(context.allocated_bytes(), 0);
     context.close().unwrap();
     println!(
-        "owned_gdn_readback exact_bytes={exact_bytes} bounds={bounds} original_first=true allocated=0 raw_nonfinite_preserved=true"
+        "owned_gdn_readback exact_bytes={exact_bytes} bounds={bounds} original_first=true allocated=0 \
+         raw_nonfinite_preserved=true"
     );
 }
 
@@ -144,11 +160,9 @@ fn matvec_allocation_identity_and_absent_handles() {
     assert!(matvec_allocations(h(4), h(4), h(12), &shape).is_ok());
 }
 #[cfg(not(feature = "cuda-driver"))]
-#[test]
-fn matvec_private_admission_refuses_without_cuda() {
-    let driver = Driver { api: Rc::new(ffi::Api), version: 0 };
-    let context = Context {
-        driver: &driver,
+fn bare_context(driver: &Driver) -> Context<'_> {
+    Context {
+        driver,
         handle: None,
         ordinal: 0,
         budget: 64,
@@ -175,7 +189,13 @@ fn matvec_private_admission_refuses_without_cuda() {
         experimental: std::array::from_fn(|_| Cell::new(None)),
         window_modules: RefCell::new(Vec::new()),
         deferred_frees: RefCell::new(Vec::new()),
-    };
+    }
+}
+#[cfg(not(feature = "cuda-driver"))]
+#[test]
+fn matvec_private_admission_refuses_without_cuda() {
+    let driver = Driver { api: Rc::new(ffi::Api), version: 0 };
+    let context = bare_context(&driver);
     let make = |handle| DeviceBuffer { context: &context, handle, bytes: 4, _thread: PhantomData, borrowed: false };
     let matrix = make(Some(ffi::BufferHandle::synthetic(4)));
     let vector = make(Some(ffi::BufferHandle::synthetic(8)));

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_RoutedResidentQueue, fn gu_operation, fn scan, impl Command.
+//! Moved out of the parent module by STRA-338: impl Drop_for_RoutedResidentQueue, fn gu_operation, fn scan, impl
+//! Command.
 
 #[allow(unused_imports)]
 use super::*;

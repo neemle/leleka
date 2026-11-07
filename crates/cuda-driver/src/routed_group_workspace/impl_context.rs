@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Context, impl RoutedGroupWorkspace, impl Drop_for_RoutedGroupWorkspace, impl RoutedGroupWorkspace.
+//! Moved out of the parent module by STRA-338: impl Context, impl RoutedGroupWorkspace, impl
+//! Drop_for_RoutedGroupWorkspace, impl RoutedGroupWorkspace.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,22 +1,24 @@
-//! Pure half of the Original legacy S-form GEMV kernels (`s_gemv.cu`, `s2_gemv.cu`, `s2_gemv_quads.cu`, `s2_gemv_q8.cu`,
-//! `s2_gemv_fast.cu`): the host launchers' admission rules and launch geometry, and CPU models of the kernels' summation
-//! order. CUDA source: `s_gemv_legacy.cu`, executed on the host shim by `oracle/drivers/s_gemv_legacy.cpp` against an FP64
-//! reference; the golden fixture `oracle/fixtures/s_gemv_legacy_golden.json` (inputs and shim-kernel outputs) is checked
-//! bit-exactly by the models here.
+//! Pure half of the Original legacy S-form GEMV kernels (`s_gemv.cu`, `s2_gemv.cu`, `s2_gemv_quads.cu`,
+//! `s2_gemv_q8.cu`, `s2_gemv_fast.cu`): the host launchers' admission rules and launch geometry, and CPU models of the
+//! kernels' summation order. CUDA source: `s_gemv_legacy.cu`, executed on the host shim by
+//! `oracle/drivers/s_gemv_legacy.cpp` against an FP64 reference; the golden fixture
+//! `oracle/fixtures/s_gemv_legacy_golden.json` (inputs and shim-kernel outputs) is checked bit-exactly by the models
+//! here.
 //!
 //! Canonical S-form (docs/pack-format.md): `value = cb[code] * scale + offset`, `y[o] = sum_i value[o][i] * x[i]`; a
 //! tensor is `[n_in, n_out]` with `n_in` contiguous, row `o` holds `n_in / (8 / bits)` code bytes and `n_in / group`
-//! scales (and offsets when the form has them). Activations are fp16, `block_q8_K` (292 B / 256 elements) or `block_q8_0`
-//! (34 B / 32 elements).
+//! scales (and offsets when the form has them). Activations are fp16, `block_q8_K` (292 B / 256 elements) or
+//! `block_q8_0` (34 B / 32 elements).
 //!
-//! No Rust GPU owner launches these yet (they are the legacy path: the production S-form packs go through the MMQ/native
-//! kernels). The planners below are what such an owner calls before `Module::launch`; each returns `Err` where the Original
-//! launcher printed to stderr and called `std::exit(1)`, and `Ok(None)` where it returned early (`n_in <= 0 || n_out <= 0`).
+//! No Rust GPU owner launches these yet (they are the legacy path: the production S-form packs go through the
+//! MMQ/native kernels). The planners below are what such an owner calls before `Module::launch`; each returns `Err`
+//! where the Original launcher printed to stderr and called `std::exit(1)`, and `Ok(None)` where it returned early
+//! (`n_in <= 0 || n_out <= 0`).
 //!
-//! Checks stricter than the Original (all fail-closed, none changes a result the Original would have computed correctly):
-//! the split/quads/q8/fast launchers also require a power-of-two `threads_per_row` in `1..=1024` (the in-kernel tree
-//! reduction silently drops partial sums otherwise), and `s_gemv_split` also requires `n_in % group_elems == 0` and an
-//! offset pointer when the form has one (the Original checked these only in `s_gemv`).
+//! Checks stricter than the Original (all fail-closed, none changes a result the Original would have computed
+//! correctly): the split/quads/q8/fast launchers also require a power-of-two `threads_per_row` in `1..=1024` (the
+//! in-kernel tree reduction silently drops partial sums otherwise), and `s_gemv_split` also requires `n_in %
+//! group_elems == 0` and an offset pointer when the form has one (the Original checked these only in `s_gemv`).
 
 pub const IQ4NL: [i8; 16] = [-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113];
 pub const Q8K_BLOCK_BYTES: usize = 292;
@@ -70,8 +72,8 @@ pub enum Kernel {
     S2GemvFastUnstaged,
 }
 
-/// Everything a caller needs to launch: the entry, the geometry and the `group_shift` argument (log2 of the group; 0 where
-/// the kernel takes `group_elems` instead).
+/// Everything a caller needs to launch: the entry, the geometry and the `group_shift` argument (log2 of the group; 0
+/// where the kernel takes `group_elems` instead).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub kernel: Kernel,
@@ -87,7 +89,8 @@ pub enum Error {
     OffsetMissing { who: &'static str },
     /// "s_gemv: unsupported code_bits <b>"
     UnsupportedCodeBits { who: &'static str, bits: i32 },
-    /// "s_gemv_q8k: code_bits <b> has no Q8_K contract (S2 uses Q8_0; see docs/activation-contract.md)" and the Q8_0 twin
+    /// "s_gemv_q8k: code_bits <b> has no Q8_K contract (S2 uses Q8_0; see docs/activation-contract.md)" and the Q8_0
+    /// twin
     NoActivationContract { who: &'static str, bits: i32 },
     /// "<who>: n_in <n> is not a multiple of the Q8_K block 256" (or of 32 for Q8_0 / the S2 launchers' 64 / 4)
     NInNotBlockMultiple { who: &'static str, n_in: i64, block: i64 },
@@ -95,7 +98,8 @@ pub enum Error {
     GroupNotPowerOfTwo { who: &'static str, group: i32 },
     /// "<who>: group_elems <g> is not a multiple of <m>" (4 for the fp16 split kernel, 16 for the Q8 kernels)
     GroupNotMultiple { who: &'static str, group: i32, multiple: i32 },
-    /// "s_gemv_split: threads_per_row must be a power of two in 1..1024, got <t>" (also stricter-than-Original for s2_*)
+    /// "s_gemv_split: threads_per_row must be a power of two in 1..1024, got <t>" (also stricter-than-Original for
+    /// s2_*)
     ThreadsPerRow { who: &'static str, threads: i32 },
     /// "s2_gemv_fast: n_in <n> exceeds the 4096-half shared staging limit"
     StagingLimit { n_in: i64 },

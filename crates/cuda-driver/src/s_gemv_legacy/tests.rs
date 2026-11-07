@@ -29,6 +29,44 @@ fn bits_eq(a: &[f32], b: &[f32], what: &str) {
     }
 }
 
+fn check_fp16_case(w: &Weights, c: &Value, name: &str, exact: bool) {
+    // fp16 activations
+    let x: Vec<f32> = c["x"].as_array().unwrap().iter().map(|v| f16_to_f32(v.as_u64().unwrap() as u16)).collect();
+    let y = f32s(&c["y_fp16"]);
+    bits_eq(&split_f32(w, &x, 64), &y, &format!("{name} split64"));
+    if exact {
+        // every order is exact: the naive kernel, the FP64 spec and the split kernel coincide
+        bits_eq(&naive_f32(w, &x), &y, &format!("{name} naive"));
+        let r: Vec<f32> = reference_f64(w, &x).iter().map(|&v| v as f32).collect();
+        bits_eq(&r, &y, &format!("{name} f64"));
+    }
+}
+
+fn check_q8k_case(w: &Weights, c: &Value, name: &str) {
+    // Q8_K activations (4- and 8-bit forms with n_in % 256 == 0)
+    let q8k = u8s(&c["q8k"]);
+    if w.form.code_bits != 2 && !q8k.is_empty() {
+        let a = q8k_dequant(&q8k, w.n_in);
+        bits_eq(&q8_split_f32(w, &a), &f32s(&c["y_q8k"]), &format!("{name} q8k split"));
+    }
+}
+
+fn check_q80_case(w: &Weights, c: &Value, name: &str, exact: bool) {
+    // Q8_0 activations (the S2 entry is s2_gemv_q8, whose tree is the quad kernel's)
+    let q80 = u8s(&c["q80"]);
+    if !q80.is_empty() {
+        let a = q8_0_dequant(&q80, w.n_in);
+        let y80 = f32s(&c["y_q80"]);
+        if w.form.code_bits != 2 {
+            bits_eq(&q8_split_f32(w, &a), &y80, &format!("{name} q8_0 split"));
+        } else {
+            assert!(exact);
+            let r: Vec<f32> = reference_f64(w, &a).iter().map(|&v| v as f32).collect();
+            bits_eq(&r, &y80, &format!("{name} s2_gemv_q8"));
+        }
+    }
+}
+
 #[test]
 fn golden_cases_match_the_shim_executed_kernels_bit_for_bit() {
     let g = golden();
@@ -42,35 +80,9 @@ fn golden_cases_match_the_shim_executed_kernels_bit_for_bit() {
         let offset = if f.has_offset { Some(f32s(&c["offset"])) } else { None };
         let w = Weights { codes: &codes, scales: &scales, offset: offset.as_deref(), form: f, n_in, n_out };
         let exact = c["exact"].as_i64().unwrap() == 1;
-        // fp16 activations
-        let x: Vec<f32> = c["x"].as_array().unwrap().iter().map(|v| f16_to_f32(v.as_u64().unwrap() as u16)).collect();
-        let y = f32s(&c["y_fp16"]);
-        bits_eq(&split_f32(&w, &x, 64), &y, &format!("{name} split64"));
-        if exact {
-            // every order is exact: the naive kernel, the FP64 spec and the split kernel coincide
-            bits_eq(&naive_f32(&w, &x), &y, &format!("{name} naive"));
-            let r: Vec<f32> = reference_f64(&w, &x).iter().map(|&v| v as f32).collect();
-            bits_eq(&r, &y, &format!("{name} f64"));
-        }
-        // Q8_K activations (4- and 8-bit forms with n_in % 256 == 0)
-        let q8k = u8s(&c["q8k"]);
-        if f.code_bits != 2 && !q8k.is_empty() {
-            let a = q8k_dequant(&q8k, n_in);
-            bits_eq(&q8_split_f32(&w, &a), &f32s(&c["y_q8k"]), &format!("{name} q8k split"));
-        }
-        // Q8_0 activations (the S2 entry is s2_gemv_q8, whose tree is the quad kernel's)
-        let q80 = u8s(&c["q80"]);
-        if !q80.is_empty() {
-            let a = q8_0_dequant(&q80, n_in);
-            let y80 = f32s(&c["y_q80"]);
-            if f.code_bits != 2 {
-                bits_eq(&q8_split_f32(&w, &a), &y80, &format!("{name} q8_0 split"));
-            } else {
-                assert!(exact);
-                let r: Vec<f32> = reference_f64(&w, &a).iter().map(|&v| v as f32).collect();
-                bits_eq(&r, &y80, &format!("{name} s2_gemv_q8"));
-            }
-        }
+        check_fp16_case(&w, c, name, exact);
+        check_q8k_case(&w, c, name);
+        check_q80_case(&w, c, name, exact);
         checked += 1;
     }
     assert_eq!(checked, 8);
@@ -98,6 +110,17 @@ fn f16_conversion_covers_normal_subnormal_and_special() {
     assert!(f16_to_f32(0x7e00).is_nan());
 }
 
+fn assert_every_entry_in_source(src: &str) {
+    for e in Kernel::ALL_ENTRIES {
+        // macro-expanded entries are checked above through their invocations; the explicit ones by name
+        let direct = src.contains(&format!("void {e}("));
+        let via_macro = e.starts_with("leleka_s_gemv_") && !e.contains("q8k_split") && !e.contains("q8_0_split");
+        let split = (e.contains("q8k_split") || e.contains("q8_0_split"))
+            && src.contains(&format!("LELEKA_S_GEMV_Q8_SPLIT({e},"));
+        assert!(direct || via_macro || split, "entry {e} not found in s_gemv_legacy.cu");
+    }
+}
+
 #[test]
 fn cuda_source_carries_the_codebook_and_every_entry() {
     let src = include_str!("../s_gemv_legacy.cu");
@@ -110,14 +133,7 @@ fn cuda_source_carries_the_codebook_and_every_entry() {
     for b in [4, 8] {
         assert!(src.contains(&format!("LELEKA_S_GEMV_Q8K({b})")));
     }
-    for e in Kernel::ALL_ENTRIES {
-        // macro-expanded entries are checked above through their invocations; the explicit ones by name
-        let direct = src.contains(&format!("void {e}("));
-        let via_macro = e.starts_with("leleka_s_gemv_") && !e.contains("q8k_split") && !e.contains("q8_0_split");
-        let split = (e.contains("q8k_split") || e.contains("q8_0_split"))
-            && src.contains(&format!("LELEKA_S_GEMV_Q8_SPLIT({e},"));
-        assert!(direct || via_macro || split, "entry {e} not found in s_gemv_legacy.cu");
-    }
+    assert_every_entry_in_source(src);
     // the s2_gemv_fast code table was generated: row b is [(b>>2k & 3) - 1 for k in 0..4]
     assert!(src.contains("{-1.0f, -1.0f, -1.0f, -1.0f},"));
     assert!(src.contains("{2.0f, 2.0f, 2.0f, 2.0f}\n};"));
@@ -189,6 +205,33 @@ fn plan_split_uses_a_row_per_block_and_shift_group() {
     assert!(plan_s_gemv_split(2562, 8, &f, 32, false).is_err());
 }
 
+fn assert_q8k_plans(f: &SForm) {
+    let p = plan_s_gemv_q8k_split(2560, 10240, f).unwrap().unwrap();
+    assert_eq!(p.launch, Launch { grid: [1280, 1, 1], block: [256, 1, 1], dynamic_shared: 0 });
+    assert_eq!(p.group_shift, 5);
+    assert_eq!(plan_s_gemv_q8k(2560, 10240, f).unwrap().unwrap().launch.grid, [80, 1, 1]);
+    // 640 is a multiple of 32 but not of 256: only the Q8_0 kernel serves ffn_down_shexp
+    assert_eq!(
+        plan_s_gemv_q8k_split(640, 2560, f),
+        Err(Error::NInNotBlockMultiple { who: "s_gemv_q8k_split", n_in: 640, block: 256 })
+    );
+}
+
+fn assert_q8_0_plans(f: &SForm) {
+    let p0 = plan_s_gemv_q8_0_split(640, 2560, f).unwrap().unwrap();
+    assert_eq!(p0.kernel, Kernel::SGemvQ80Split(4));
+    assert_eq!(p0.launch.grid, [320, 1, 1]);
+    assert_eq!(
+        plan_s_gemv_q8_0_split(100, 8, f),
+        Err(Error::NInNotBlockMultiple { who: "s_gemv_q8_0_split", n_in: 100, block: 32 })
+    );
+    let g8 = SForm { group_elems: 8, ..*f };
+    assert_eq!(
+        plan_s_gemv_q8_0_split(640, 8, &g8),
+        Err(Error::GroupNotMultiple { who: "s_gemv_q8_0_split", group: 8, multiple: 16 })
+    );
+}
+
 #[test]
 fn plan_q8_kernels_enforce_the_activation_contract() {
     let f = SForm {
@@ -199,27 +242,8 @@ fn plan_q8_kernels_enforce_the_activation_contract() {
         has_offset: false,
         act_kind: 1,
     };
-    let p = plan_s_gemv_q8k_split(2560, 10240, &f).unwrap().unwrap();
-    assert_eq!(p.launch, Launch { grid: [1280, 1, 1], block: [256, 1, 1], dynamic_shared: 0 });
-    assert_eq!(p.group_shift, 5);
-    assert_eq!(plan_s_gemv_q8k(2560, 10240, &f).unwrap().unwrap().launch.grid, [80, 1, 1]);
-    // 640 is a multiple of 32 but not of 256: only the Q8_0 kernel serves ffn_down_shexp
-    assert_eq!(
-        plan_s_gemv_q8k_split(640, 2560, &f),
-        Err(Error::NInNotBlockMultiple { who: "s_gemv_q8k_split", n_in: 640, block: 256 })
-    );
-    let p0 = plan_s_gemv_q8_0_split(640, 2560, &f).unwrap().unwrap();
-    assert_eq!(p0.kernel, Kernel::SGemvQ80Split(4));
-    assert_eq!(p0.launch.grid, [320, 1, 1]);
-    assert_eq!(
-        plan_s_gemv_q8_0_split(100, 8, &f),
-        Err(Error::NInNotBlockMultiple { who: "s_gemv_q8_0_split", n_in: 100, block: 32 })
-    );
-    let g8 = SForm { group_elems: 8, ..f };
-    assert_eq!(
-        plan_s_gemv_q8_0_split(640, 8, &g8),
-        Err(Error::GroupNotMultiple { who: "s_gemv_q8_0_split", group: 8, multiple: 16 })
-    );
+    assert_q8k_plans(&f);
+    assert_q8_0_plans(&f);
     let s2 = SForm { code_bits: 2, ..f };
     assert!(matches!(plan_s_gemv_q8k(256, 8, &s2), Err(Error::NoActivationContract { bits: 2, .. })));
     assert!(matches!(plan_s_gemv_q8k_split(256, 8, &s2), Err(Error::NoActivationContract { bits: 2, .. })));

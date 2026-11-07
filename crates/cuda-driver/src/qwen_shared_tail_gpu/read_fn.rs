@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn read, fn f32_bytes, fn finite, fn input, fn packet, fn scalar_weights ....
+//! Moved out of the parent module by STRA-338: fn read, fn f32_bytes, fn finite, fn input, fn packet, fn scalar_weights
+//! ....
 
 #[allow(unused_imports)]
 use super::*;

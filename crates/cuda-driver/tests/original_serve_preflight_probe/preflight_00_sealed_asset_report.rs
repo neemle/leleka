@@ -1,4 +1,6 @@
-//! Tests of original_serve_preflight_probe by topic (moved out of the test file by STRA-338): preflight_00_sealed_asset_report, preflight_01_device_limits, preflight_10_lazy_constructors, preflight_20_prefill_arena ....
+//! Tests of original_serve_preflight_probe by topic (moved out of the test file by STRA-338):
+//! preflight_00_sealed_asset_report, preflight_01_device_limits, preflight_10_lazy_constructors,
+//! preflight_20_prefill_arena ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -43,18 +45,18 @@ fn preflight_01_device_limits() {
     drop(bank);
 }
 
-/// Every no-weight constructor that the first request builds lazily (after `open`), or `open` builds without weights.
-#[test]
-#[ignore = "GPU bring-up probe; no model"]
-fn preflight_10_lazy_constructors() {
-    let _gpu = GPU.lock().unwrap_or_else(|e| e.into_inner());
-    let driver = Driver::load().expect("driver");
-    let device = driver.device(0).expect("device 0");
-    let context = device.create_context(budget()).expect("context");
-    let capacity = env_usize("PROBE_CAPACITY", 1024);
-    let max_t = env_usize("PROBE_MAX_T", 8);
-    let vocab = env_usize("PROBE_VOCAB", 248_320);
+//// The knobs of the lazy-constructor sweep.
+#[derive(Clone, Copy)]
+struct LazyKnobs {
+    capacity: usize,
+    max_t: usize,
+    vocab: usize,
+}
 
+// The constructors are built in three stages that call the next one as their last statement: every object a stage
+// builds stays alive until the whole sweep ends and drops in reverse order of construction, as in one flat function.
+fn lazy_stage_1(context: &Context<'_>, knobs: LazyKnobs) {
+    let vocab = knobs.vocab;
     let _a = step!("original_sampler(rows 8, vocab, history 4096)", context.original_sampler(8, vocab, 4096));
     let _b =
         step!("original_gpu_stream(BlockingCapture)", context.original_gpu_stream(OriginalStreamKind::BlockingCapture));
@@ -67,6 +69,11 @@ fn preflight_10_lazy_constructors() {
     let _i = step!("gdn_row_queue", context.gdn_row_queue());
     let _j = step!("routed_stage_finite_guard", context.routed_stage_finite_guard());
     let _k = step!("routed_group_workspace", context.routed_group_workspace());
+    lazy_stage_2(context, knobs);
+}
+
+fn lazy_stage_2(context: &Context<'_>, knobs: LazyKnobs) {
+    let (capacity, max_t) = (knobs.capacity, knobs.max_t);
     let _l = step!("routed_resident_queue", context.routed_resident_queue());
     let _m = step!("mtp_input_workspace", context.mtp_input_workspace());
     let _n = step!("native_mmq_workspace", context.native_mmq_workspace());
@@ -82,6 +89,11 @@ fn preflight_10_lazy_constructors() {
     let _x = step!("qsa_prompt_stage", context.qsa_prompt_stage());
     let _y = step!("original_moe_prompt_device(capacity)", context.original_moe_prompt_device(capacity));
     let _z = step!("original_mmq_copy_schedule(32)", context.original_mmq_copy_schedule(32));
+    lazy_stage_3(context, knobs);
+}
+
+fn lazy_stage_3(context: &Context<'_>, knobs: LazyKnobs) {
+    let (capacity, vocab) = (knobs.capacity, knobs.vocab);
     let streams = vec![0.0f32; capacity * 10240];
     let _a1 = step!(
         "gr_native_prompt_batch(capacity)",
@@ -104,6 +116,21 @@ fn preflight_10_lazy_constructors() {
     let _a9 = step!("mtp_original_int8 vocabulary guard", Ok::<_, Error>(vocab));
 }
 
+/// Every no-weight constructor that the first request builds lazily (after `open`), or `open` builds without weights.
+#[test]
+#[ignore = "GPU bring-up probe; no model"]
+fn preflight_10_lazy_constructors() {
+    let _gpu = GPU.lock().unwrap_or_else(|e| e.into_inner());
+    let driver = Driver::load().expect("driver");
+    let device = driver.device(0).expect("device 0");
+    let context = device.create_context(budget()).expect("context");
+    let capacity = env_usize("PROBE_CAPACITY", 1024);
+    let max_t = env_usize("PROBE_MAX_T", 8);
+    let vocab = env_usize("PROBE_VOCAB", 248_320);
+
+    lazy_stage_1(&context, LazyKnobs { capacity, max_t, vocab });
+}
+
 /// `OriginalServeStack::open` -> `context.original_prefill_arena(layout)` (sized from the blob byte sizes).
 #[test]
 #[ignore = "GPU bring-up probe; no model"]
@@ -117,7 +144,8 @@ fn preflight_20_prefill_arena() {
     let options = layout_options(capacity, cells);
     match options.carve() {
         Ok(layout) => eprintln!(
-            "PREFLIGHT arena layout borrowed={}MiB separately_owned={}MiB source_needed={}MiB shared_region={}MiB ring_slots={}",
+            "PREFLIGHT arena layout borrowed={}MiB separately_owned={}MiB source_needed={}MiB \
+             shared_region={}MiB ring_slots={}",
             layout.borrowed_bytes >> 20,
             layout.separately_owned_bytes >> 20,
             layout.source_bytes_needed >> 20,
@@ -159,6 +187,38 @@ fn preflight_30_synthetic_mtp_full_owner() {
     }
 }
 
+//// One verifier run: projection kinds, shared-expert kinds and the routed expert formats.
+type Run = (Vec<u32>, Vec<u32>, Vec<u32>);
+
+fn projection_sets() -> Vec<Vec<u32>> {
+    match std::env::var("PROBE_PROJ_SET") {
+        Ok(_) => vec![env_list("PROBE_PROJ_SET", "8,8,8,8,8,8,8")],
+        Err(_) => env_list("PROBE_PROJ_KINDS", "8").into_iter().map(|k| vec![k; 7]).collect(),
+    }
+}
+
+/// Adds one run per `;`-separated list of `len` kinds in the environment variable `var`.
+fn push_env_runs(runs: &mut Vec<Run>, var: &str, len: usize, make: impl Fn(Vec<u32>) -> Run) {
+    if let Ok(list) = std::env::var(var) {
+        for item in list.split(';') {
+            let kinds: Vec<u32> = item.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            if kinds.len() == len {
+                runs.push(make(kinds));
+            }
+        }
+    }
+}
+
+/// One dimension varies at a time: projections, then expert formats, then shared-expert kinds.
+fn probe_runs(shared: &[u32], fmt: &[u32]) -> Vec<Run> {
+    let sets = projection_sets();
+    let mut runs: Vec<Run> = sets.into_iter().map(|p| (p, shared.to_vec(), fmt.to_vec())).collect();
+    let base = runs.first().map(|r| r.0.clone()).unwrap_or_else(|| vec![8; 7]);
+    push_env_runs(&mut runs, "PROBE_EXPERT_FMTS", 2, |f| (base.clone(), shared.to_vec(), f));
+    push_env_runs(&mut runs, "PROBE_SHARED_SETS", 3, |k| (base.clone(), k, fmt.to_vec()));
+    runs
+}
+
 /// Records the verifier window graphs over synthetic weights; one run per projection-kind set.
 /// `PROBE_PROJ_KINDS` is a list of ggml types applied to all seven projection matrices (default `8`, i.e. Q8_0);
 /// the seven kinds can also be given as `PROBE_PROJ_SET=qkv,gate,out,k,v,q,qout`.
@@ -176,31 +236,7 @@ fn preflight_40_synthetic_verifier_record_all() {
     let embed_kind = env_usize("PROBE_EMBED_KIND", 21) as u32;
     let shared = env_list("PROBE_SHARED_KINDS", "8,8,8");
     let fmt = env_list("PROBE_EXPERT_FMT", "21,20");
-    let sets: Vec<Vec<u32>> = match std::env::var("PROBE_PROJ_SET") {
-        Ok(_) => vec![env_list("PROBE_PROJ_SET", "8,8,8,8,8,8,8")],
-        Err(_) => env_list("PROBE_PROJ_KINDS", "8").into_iter().map(|k| vec![k; 7]).collect(),
-    };
-    // one dimension varies at a time: projections, then expert formats, then shared-expert kinds
-    let mut runs: Vec<(Vec<u32>, Vec<u32>, Vec<u32>)> =
-        sets.into_iter().map(|p| (p, shared.clone(), fmt.clone())).collect();
-    let base = runs.first().map(|r| r.0.clone()).unwrap_or_else(|| vec![8; 7]);
-    if let Ok(list) = std::env::var("PROBE_EXPERT_FMTS") {
-        for pair in list.split(';') {
-            let f: Vec<u32> = pair.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-            if f.len() == 2 {
-                runs.push((base.clone(), shared.clone(), f));
-            }
-        }
-    }
-    if let Ok(list) = std::env::var("PROBE_SHARED_SETS") {
-        for triple in list.split(';') {
-            let k: Vec<u32> = triple.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-            if k.len() == 3 {
-                runs.push((base.clone(), k, fmt.clone()));
-            }
-        }
-    }
-    for (set, shared, fmt) in runs {
+    for (set, shared, fmt) in probe_runs(&shared, &fmt) {
         eprintln!("PREFLIGHT ==== projection kinds {set:?} shared {shared:?} expert fmt {fmt:?}");
         synthetic_verifier(&context, &set, &shared, (fmt[0], fmt[1]), max_t, cells, vocab, head_kind, embed_kind);
         eprintln!("PREFLIGHT context allocated={}MiB", context.allocated_bytes() >> 20);

@@ -1,12 +1,12 @@
 //! Per-call-site ledger of the device allocations made through `Context::allocate`, for the VRAM footprint audit.
 //!
 //! `LELEKA_VRAM_LEDGER=1` turns it on (default off: the hot path then costs one cached `bool` read). Every allocation
-//! records its call site (the innermost `leleka_*` frames of a captured backtrace); every free removes it. `report(label)`
-//! prints the live bytes per site that appeared or grew since the previous report, so a report after each opening stage
-//! is the stage's own account. Beside the requested bytes it prints the bytes the driver is estimated to reserve:
-//! on the WDDM laptop probe (`scripts/dev/alloc-granularity-probe.py`) an allocation above 1 MiB is rounded up to a
-//! multiple of 2 MiB (3 MiB takes 4 MiB, 2.5 MiB takes 4 MiB) while smaller ones are packed; the 5090 load ledger
-//! agrees (the 322.1 MiB token table takes 324 MiB). The estimate is the "granularity waste" column.
+//! records its call site (the innermost `leleka_*` frames of a captured backtrace); every free removes it.
+//! `report(label)` prints the live bytes per site that appeared or grew since the previous report, so a report after
+//! each opening stage is the stage's own account. Beside the requested bytes it prints the bytes the driver is
+//! estimated to reserve: on the WDDM laptop probe (`scripts/dev/alloc-granularity-probe.py`) an allocation above 1 MiB
+//! is rounded up to a multiple of 2 MiB (3 MiB takes 4 MiB, 2.5 MiB takes 4 MiB) while smaller ones are packed; the
+//! 5090 load ledger agrees (the 322.1 MiB token table takes 324 MiB). The estimate is the "granularity waste" column.
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -273,16 +273,23 @@ mod tests {
 
     #[test]
     fn the_site_key_is_the_innermost_workspace_frames_past_the_allocator() {
-        let trace = "   0: leleka_cuda_driver::vram_ledger::note_alloc::h0123456789abcdef\n\
-                     \x20            at ./crates/cuda-driver/src/vram_ledger.rs:1\n\
-                     \x20  1: leleka_cuda_driver::Context::allocate::hfedcba9876543210\n\
-                     \x20  2: leleka_runtime::qwen_forward::dense_weight_cache::DenseWeightCache::add::h0011223344556677\n\
-                     \x20  3: leleka_runtime::qwen_forward::dense_weight_cache::DenseWeightCache::new_with_selected::{{closure}}::h8899aabbccddeeff\n\
-                     \x20  4: core::ops::function::FnOnce::call_once::h0000000000000000\n\
-                     \x20  5: leleka_runtime::qwen_forward::original_serve_stack::OriginalServeStack::open::h1111111111111111\n";
+        let trace = concat!(
+            "   0: leleka_cuda_driver::vram_ledger::note_alloc::h0123456789abcdef\n",
+            "             at ./crates/cuda-driver/src/vram_ledger.rs:1\n",
+            "   1: leleka_cuda_driver::Context::allocate::hfedcba9876543210\n",
+            "   2: leleka_runtime::qwen_forward::dense_weight_cache::DenseWeightCache::add::h0011223344556677\n",
+            "   3: leleka_runtime::qwen_forward::dense_weight_cache::DenseWeightCache::new_with_selected::",
+            "{{closure}}::h8899aabbccddeeff\n",
+            "   4: core::ops::function::FnOnce::call_once::h0000000000000000\n",
+            "   5: leleka_runtime::qwen_forward::original_serve_stack::OriginalServeStack::open::h1111111111111111\n",
+        );
         assert_eq!(
             site_key(trace),
-            "rt::dense_weight_cache::DenseWeightCache::add < rt::dense_weight_cache::DenseWeightCache::new_with_selected::{{closure}} < rt::original_serve_stack::OriginalServeStack::open"
+            concat!(
+                "rt::dense_weight_cache::DenseWeightCache::add < ",
+                "rt::dense_weight_cache::DenseWeightCache::new_with_selected::{{closure}} < ",
+                "rt::original_serve_stack::OriginalServeStack::open"
+            )
         );
         assert_eq!(site_key("nothing useful"), "unknown");
     }

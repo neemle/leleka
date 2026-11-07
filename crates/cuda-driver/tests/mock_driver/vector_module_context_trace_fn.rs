@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn vector_module_context_trace, fn f32_bytes, fn rounded_product, fn rounded_add, fn matvec_oracle, fn check_f32_output ....
+//! Moved out of the parent module by STRA-338: fn vector_module_context_trace, fn f32_bytes, fn rounded_product, fn
+//! rounded_add, fn matvec_oracle, fn check_f32_output ....
 
 #[allow(unused_imports)]
 use super::*;
