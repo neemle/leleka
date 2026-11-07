@@ -111,7 +111,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     }
     fn stage_scalar(
         &self,
-        rows: &OriginalPromptRows<'_, '_, '_>,
+        rows: &OriginalPromptRows<'_, '_, 'ctx>,
         workspace: &NativeBatchWorkspace<'ctx>,
         ring: &MtpOriginalInt8<'ctx>,
         operands: (&OriginalMtpScalarWeights<'_, 'ctx>, &OriginalMtpEmbedding<'_, 'ctx>),
@@ -119,7 +119,8 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         let (rh, rbytes) = rows.common_span(OriginalPromptSpan::R)?;
         self.reject_input_alias(rh, rbytes)?;
         self.reject_state_aliases(workspace, ring)?;
-        let (wh, eh) = self.stage_weights(rows, workspace, ring, operands, rh)?;
+        let owners = ExternalOwners { rows, workspace, ring };
+        let (wh, eh) = self.stage_weights(&owners, operands, rh)?;
         Ok(ScalarStaged { wh, eh, rh, rbytes })
     }
     fn reject_input_alias(&self, rh: BufferHandle, rbytes: usize) -> Result<()> {
@@ -149,9 +150,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     }
     fn stage_weights(
         &self,
-        rows: &OriginalPromptRows<'_, '_, '_>,
-        workspace: &NativeBatchWorkspace<'ctx>,
-        ring: &MtpOriginalInt8<'ctx>,
+        owners: &ExternalOwners<'_, '_, '_, 'ctx>,
         operands: (&OriginalMtpScalarWeights<'_, 'ctx>, &OriginalMtpEmbedding<'_, 'ctx>),
         rh: BufferHandle,
     ) -> Result<([BufferHandle; 11], BufferHandle)> {
@@ -171,9 +170,9 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         ];
         let mut wh = [rh; 11];
         for i in 0..11 {
-            wh[i] = self.external(rows, workspace, ring, wr[i], SCALAR_EXTENTS[i])?;
+            wh[i] = self.external(owners, wr[i], SCALAR_EXTENTS[i])?;
         }
-        let eh = self.external(rows, workspace, ring, embedding.table, embedding.table.bytes)?;
+        let eh = self.external(owners, embedding.table, embedding.table.bytes)?;
         Self::reject_overlapping_weights(&wh)?;
         Ok((wh, eh))
     }

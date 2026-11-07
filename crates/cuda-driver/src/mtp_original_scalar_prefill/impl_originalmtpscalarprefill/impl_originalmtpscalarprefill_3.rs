@@ -22,17 +22,16 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             0,
             vec![self.gr_args(0, t, wh, xn)?],
         )?;
-        self.gr_chunks(cmds, t, wh, policy, xn)?;
+        self.gr_chunks(cmds, GrRows { row_count: t, weights: wh, normalised: xn }, policy)?;
         Self::kernel(cmds, 4, 3, [160, 1, 1], [256, 1, 1], 0, vec![self.gr_args(0, t, wh, xn)?])
     }
     fn gr_chunks(
         &self,
         cmds: &mut Vec<ScalarCommand>,
-        t: usize,
-        wh: &[BufferHandle; 11],
+        rows: GrRows<'_>,
         policy: &OriginalMtpScalarPolicy,
-        xn: u64,
     ) -> Result<()> {
+        let GrRows { row_count: t, weights: wh, normalised: xn } = rows;
         let per_token = if policy.gr == OriginalMtpGrVariant::Staged { 2 * 1280 * 4 } else { self.plain_tile * 4 };
         let capacity = (self.shared_limit / per_token).clamp(1, 8);
         for c in (0..t).step_by(capacity) {

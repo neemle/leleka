@@ -49,6 +49,22 @@ pub(in super::super) struct Cap<'a, 'ctx> {
     pub(in super::super) embedding: &'a OriginalMtpEmbedding<'a, 'ctx>,
 }
 
+/// The owners a buffer supplied from outside must not alias: the prompt rows, the batch workspace and the draft ring.
+#[derive(Clone, Copy)]
+pub(in super::super) struct ExternalOwners<'a, 'arena, 'loan, 'ctx> {
+    pub(in super::super) rows: &'a OriginalPromptRows<'arena, 'loan, 'ctx>,
+    pub(in super::super) workspace: &'a NativeBatchWorkspace<'ctx>,
+    pub(in super::super) ring: &'a MtpOriginalInt8<'ctx>,
+}
+
+/// The rows of one GR launch: their count, the eleven weight handles and the address of the normalised input.
+#[derive(Clone, Copy)]
+pub(in super::super) struct GrRows<'a> {
+    pub(in super::super) row_count: usize,
+    pub(in super::super) weights: &'a [BufferHandle; 11],
+    pub(in super::super) normalised: u64,
+}
+
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     /// The addresses of several scratch slots, resolved in the order given.
     pub(in super::super) fn addresses<const N: usize>(&self, specs: [(usize, usize); N]) -> Result<[u64; N]> {
