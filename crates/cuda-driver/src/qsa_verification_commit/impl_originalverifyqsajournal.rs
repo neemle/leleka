@@ -215,22 +215,27 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         }
         let (resident, table, host, resolver, slots) =
             self.mapped[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?.window_kv_addresses()?;
-        let i = self.indices[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
-        let pooled = i.image[0].as_ref().ok_or(Error::ContextPoisoned)?;
-        let dead = i.image[2].as_ref().ok_or(Error::ContextPoisoned)?;
-        let address =
-            |b: &DeviceBuffer<'ctx>| -> Result<u64> { Ok(b.handle.ok_or(Error::ContextPoisoned)?.qwen_address()) };
+        let ((pooled, pooled_bytes), (dead, dead_bytes)) = self.index_spans(layer)?;
         Ok(OriginalVerifyQsaWindowAddresses {
             resident,
             table,
             host,
             resolver,
             slots,
-            pooled: address(pooled)?,
-            pooled_bytes: pooled.len(),
-            dead: address(dead)?,
-            dead_bytes: dead.len(),
+            pooled,
+            pooled_bytes,
+            dead,
+            dead_bytes,
         })
+    }
+    /// The device address and byte length of the index image's pooled keys and of its spare key, as `(pooled, dead)`.
+    fn index_spans(&self, layer: usize) -> Result<((u64, usize), (u64, usize))> {
+        let i = self.indices[layer].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        let pooled = i.image[0].as_ref().ok_or(Error::ContextPoisoned)?;
+        let dead = i.image[2].as_ref().ok_or(Error::ContextPoisoned)?;
+        let address =
+            |b: &DeviceBuffer<'ctx>| -> Result<u64> { Ok(b.handle.ok_or(Error::ContextPoisoned)?.qwen_address()) };
+        Ok(((address(pooled)?, pooled.len()), (address(dead)?, dead.len())))
     }
     pub fn allocated_bytes(&self) -> usize {
         self.indices.iter().map(|i| i.borrow().allocated_bytes()).sum::<usize>()

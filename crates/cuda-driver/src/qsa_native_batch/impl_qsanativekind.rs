@@ -135,23 +135,42 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
         ws.validate_context(self.context)?;
         for (i, b) in self.buffers.iter().enumerate() {
             let b = b.as_ref().ok_or(Error::ContextPoisoned)?;
-            let h = self.handle(i, b.len())?;
-            ws.reject_alias(h, b.len())?;
-            for other in self.buffers[..i].iter().flatten() {
-                if h.overlaps(b.len(), other.handle.ok_or(Error::ContextPoisoned)?, other.len()) {
-                    return Err(Error::OutputAliasesInput);
-                }
+            self.admit_buffer(i, b, (weights, ws))?;
+        }
+        Ok(())
+    }
+    /// Buffer `i` is a valid span that overlaps no earlier buffer, no weight and nothing the workspace owns.
+    fn admit_buffer(
+        &self,
+        i: usize,
+        b: &DeviceBuffer<'_>,
+        (weights, ws): (&[&DeviceBuffer<'_>], &NativeBatchWorkspace<'_>),
+    ) -> Result<()> {
+        let h = self.handle(i, b.len())?;
+        ws.reject_alias(h, b.len())?;
+        for other in self.buffers[..i].iter().flatten() {
+            if h.overlaps(b.len(), other.handle.ok_or(Error::ContextPoisoned)?, other.len()) {
+                return Err(Error::OutputAliasesInput);
             }
-            for w in weights {
-                if !std::ptr::eq(w.context, self.context) {
-                    return Err(Error::ContextMismatch);
-                }
-                let wh = w.handle.ok_or(Error::ContextPoisoned)?;
-                if h.overlaps(b.len(), wh, w.len()) {
-                    return Err(Error::OutputAliasesInput);
-                }
-                ws.reject_alias(wh, w.len())?;
+        }
+        self.reject_weight_overlaps((h, b.len()), weights, ws)
+    }
+    /// No weight belongs to another context, overlaps the span `(h, len)` or overlaps the workspace.
+    fn reject_weight_overlaps(
+        &self,
+        (h, len): (ffi::BufferHandle, usize),
+        weights: &[&DeviceBuffer<'_>],
+        ws: &NativeBatchWorkspace<'_>,
+    ) -> Result<()> {
+        for w in weights {
+            if !std::ptr::eq(w.context, self.context) {
+                return Err(Error::ContextMismatch);
             }
+            let wh = w.handle.ok_or(Error::ContextPoisoned)?;
+            if h.overlaps(len, wh, w.len()) {
+                return Err(Error::OutputAliasesInput);
+            }
+            ws.reject_alias(wh, w.len())?;
         }
         Ok(())
     }
@@ -186,12 +205,8 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
         }
         result
     }
-    pub(super) fn download(&mut self, t: usize, n: usize) -> Result<Box<[f32]>> {
-        let size = t * n * 4;
-        let handle = self.handle(6, size)?;
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(size).map_err(|_| Error::HostAllocation)?;
-        bytes.resize(size, 0);
+    /// Copies the span to `bytes` and drains; an uncertain readback poisons the context and leaks `bytes`.
+    fn read_back(&mut self, handle: ffi::BufferHandle, mut bytes: Vec<u8>) -> Result<Vec<u8>> {
         let guard = self.context.enter()?;
         let copy = self.context.driver.api.copy_to(handle, &mut bytes);
         let sync = self.context.driver.api.synchronize();
@@ -206,6 +221,15 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
             return combine(combine(copy, sync), pop).map(|()| unreachable!("uncertain readback remains primary"));
         }
         combine(combine(copy, sync), pop)?;
+        Ok(bytes)
+    }
+    pub(super) fn download(&mut self, t: usize, n: usize) -> Result<Box<[f32]>> {
+        let size = t * n * 4;
+        let handle = self.handle(6, size)?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(size).map_err(|_| Error::HostAllocation)?;
+        bytes.resize(size, 0);
+        let bytes = self.read_back(handle, bytes)?;
         let mut values = Vec::new();
         values.try_reserve_exact(t * n).map_err(|_| Error::HostAllocation)?;
         values.extend(bytes.as_chunks::<4>().0.iter().map(|v| f32::from_le_bytes(*v)));
@@ -231,6 +255,12 @@ fn admit_capacity<'c>(context: &Context<'c>, capacity: usize) -> Result<([usize;
     if context.is_poisoned() {
         return Err(Error::ContextPoisoned);
     }
+    admit_budget(context, &sizes)?;
+    Ok((sizes, dequant_ptx))
+}
+
+/// The buffers plus the reserve fit the context budget and the free device memory.
+fn admit_budget(context: &Context<'_>, sizes: &[usize; 8]) -> Result<()> {
     let required = sizes
         .iter()
         .try_fold(0usize, |sum, n| sum.checked_add(*n).ok_or(Error::BudgetExceeded))?
@@ -241,5 +271,5 @@ fn admit_capacity<'c>(context: &Context<'c>, capacity: usize) -> Result<([usize;
     {
         return Err(Error::BudgetExceeded);
     }
-    Ok((sizes, dequant_ptx))
+    Ok(())
 }

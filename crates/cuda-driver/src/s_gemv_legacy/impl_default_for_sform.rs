@@ -19,24 +19,16 @@ impl Kernel {
     /// Export name in `s_gemv_legacy.cu` / its PTX.
     pub fn entry(self) -> &'static str {
         match self {
-            Self::SGemv(2) => "leleka_s_gemv_2",
-            Self::SGemv(4) => "leleka_s_gemv_4",
-            Self::SGemv(8) => "leleka_s_gemv_8",
-            Self::SGemvSplit(2) => "leleka_s_gemv_split_2",
-            Self::SGemvSplit(4) => "leleka_s_gemv_split_4",
-            Self::SGemvSplit(8) => "leleka_s_gemv_split_8",
-            Self::SGemvQ8k(4) => "leleka_s_gemv_q8k_4",
-            Self::SGemvQ8k(8) => "leleka_s_gemv_q8k_8",
-            Self::SGemvQ8kSplit(4) => "leleka_s_gemv_q8k_split_4",
-            Self::SGemvQ8kSplit(8) => "leleka_s_gemv_q8k_split_8",
-            Self::SGemvQ80Split(4) => "leleka_s_gemv_q8_0_split_4",
-            Self::SGemvQ80Split(8) => "leleka_s_gemv_q8_0_split_8",
+            Self::SGemv(bits) => sgemv_entry(bits),
+            Self::SGemvSplit(bits) => sgemv_split_entry(bits),
+            Self::SGemvQ8k(bits) => sgemv_q8k_entry(bits),
+            Self::SGemvQ8kSplit(bits) => sgemv_q8k_split_entry(bits),
+            Self::SGemvQ80Split(bits) => sgemv_q8_0_split_entry(bits),
             Self::S2Gemv => "leleka_s2_gemv",
             Self::S2GemvQuads => "leleka_s2_gemv_quads",
             Self::S2GemvQ8 => "leleka_s2_gemv_q8",
             Self::S2GemvFastStaged => "leleka_s2_gemv_fast_staged",
             Self::S2GemvFastUnstaged => "leleka_s2_gemv_fast_unstaged",
-            _ => unreachable!("planners only construct widths the entry table has"),
         }
     }
     /// Every entry the module exports.
@@ -59,6 +51,43 @@ impl Kernel {
         "leleka_s2_gemv_fast_staged",
         "leleka_s2_gemv_fast_unstaged",
     ];
+}
+fn sgemv_entry(bits: u8) -> &'static str {
+    match bits {
+        2 => "leleka_s_gemv_2",
+        4 => "leleka_s_gemv_4",
+        8 => "leleka_s_gemv_8",
+        _ => unreachable!("planners only construct widths the entry table has"),
+    }
+}
+fn sgemv_split_entry(bits: u8) -> &'static str {
+    match bits {
+        2 => "leleka_s_gemv_split_2",
+        4 => "leleka_s_gemv_split_4",
+        8 => "leleka_s_gemv_split_8",
+        _ => unreachable!("planners only construct widths the entry table has"),
+    }
+}
+fn sgemv_q8k_entry(bits: u8) -> &'static str {
+    match bits {
+        4 => "leleka_s_gemv_q8k_4",
+        8 => "leleka_s_gemv_q8k_8",
+        _ => unreachable!("planners only construct widths the entry table has"),
+    }
+}
+fn sgemv_q8k_split_entry(bits: u8) -> &'static str {
+    match bits {
+        4 => "leleka_s_gemv_q8k_split_4",
+        8 => "leleka_s_gemv_q8k_split_8",
+        _ => unreachable!("planners only construct widths the entry table has"),
+    }
+}
+fn sgemv_q8_0_split_entry(bits: u8) -> &'static str {
+    match bits {
+        4 => "leleka_s_gemv_q8_0_split_4",
+        8 => "leleka_s_gemv_q8_0_split_8",
+        _ => unreachable!("planners only construct widths the entry table has"),
+    }
 }
 impl Error {
     pub fn message(&self) -> String {

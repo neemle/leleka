@@ -61,20 +61,19 @@ impl QsaKvSnapshot {
         }
         for page in 0..pages {
             let cells = (self.0.end - page * 4).min(4);
-            let a = &self.0.pages[page];
-            let b = &other.0.pages[page];
-            for run in 0..4 {
-                let bytes = cells * if run < 2 { 512 } else { 16 };
-                if a.bytes[run].len() < bytes
-                    || b.bytes[run].len() < bytes
-                    || a.bytes[run][..bytes] != b.bytes[run][..bytes]
-                {
-                    return false;
-                }
+            if !page_payload_eq(&self.0.pages[page], &other.0.pages[page], cells) {
+                return false;
             }
         }
         true
     }
+}
+/// The first `cells` cells of every run of the two pages are present and equal.
+fn page_payload_eq(a: &Page, b: &Page, cells: usize) -> bool {
+    (0..4).all(|run| {
+        let bytes = cells * if run < 2 { 512 } else { 16 };
+        a.bytes[run].len() >= bytes && b.bytes[run].len() >= bytes && a.bytes[run][..bytes] == b.bytes[run][..bytes]
+    })
 }
 impl CompletedQsaKvAppend {
     pub fn rows(&self) -> usize {

@@ -60,6 +60,17 @@ impl<'ctx> QsaPromptStage<'ctx> {
         Ok(())
     }
     pub fn restore(&mut self, owner: &QsaPromptKv<'_>, s: &QsaKvSnapshot) -> Result<()> {
+        self.admit_restore(owner, s)?;
+        if self.current.as_ref().is_some_and(|x| Rc::ptr_eq(x, &s.0)) {
+            return Ok(());
+        }
+        let previous = self.current.take();
+        self.copy_pages(previous.as_ref(), s)?;
+        self.current = Some(s.0.clone());
+        Ok(())
+    }
+    /// The stage and the owner are usable and `s` is a snapshot of that owner that fits the serving context.
+    fn admit_restore(&self, owner: &QsaPromptKv<'_>, s: &QsaKvSnapshot) -> Result<()> {
         self.validate(self.context)?;
         owner.validate_context(self.context)?;
         owner.validate_snapshot(s)?;
@@ -67,12 +78,12 @@ impl<'ctx> QsaPromptStage<'ctx> {
         {
             return Err(Error::InvalidQwenShape);
         }
-        if self.current.as_ref().is_some_and(|x| Rc::ptr_eq(x, &s.0)) {
-            return Ok(());
-        }
-        let previous = self.current.take();
+        Ok(())
+    }
+    /// Copies the pages of `s` that `previous` (the snapshot last copied) does not already hold into the pools.
+    fn copy_pages(&mut self, previous: Option<&Rc<Snapshot>>, s: &QsaKvSnapshot) -> Result<()> {
         for (p, page) in s.0.pages.iter().take(s.0.end.div_ceil(4)).enumerate() {
-            if previous.as_ref().is_some_and(|old| {
+            if previous.is_some_and(|old| {
                 Rc::ptr_eq(&old.origin, &s.0.origin)
                     && p < old.end.div_ceil(4)
                     && old.pages.get(p).is_some_and(|q| Rc::ptr_eq(q, page))
@@ -86,7 +97,6 @@ impl<'ctx> QsaPromptStage<'ctx> {
                     .copy_from_range(p * PAGE[i], &page.bytes[i])?;
             }
         }
-        self.current = Some(s.0.clone());
         Ok(())
     }
     pub(super) fn flags(&self) -> Result<u32> {

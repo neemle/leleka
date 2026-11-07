@@ -1,5 +1,5 @@
 //! Same literal attention on the real selected query/IDs/steps/attn arena.
-use super::impl_qsapromptattention::{AttnPasses, KernelPlan, admit_budget};
+use super::impl_qsapromptattention::{AttnPasses, admit_budget};
 use super::*;
 impl<'ctx> QsaPromptAttention<'ctx> {
     pub(crate) fn attend_resident_arena(
@@ -12,10 +12,23 @@ impl<'ctx> QsaPromptAttention<'ctx> {
     ) -> Result<()> {
         let t = inputs.rows();
         // Original qsa_prompt_attn_batch kernel choice (see qsa_prompt_attention_select): v2 unless the debug arm.
-        let plan = KernelPlan::of(self.selected_kernel()?)?;
-        if plan.variants {
-            self.ensure_variants()?;
-        }
+        let kernel = self.selected_kernel()?;
+        let plan = self.ensure_plan(kernel)?;
+        let [hq, hi, hs, out_h] = self.admit_resident_arena(w, stage, t, inputs)?;
+        let (pools, table, end) = kv.completed_addresses(stage, snapshot, inputs)?;
+        let status = self.zero_status()?;
+        let addrs = [hq.qwen_address(), hi.qwen_address(), hs.qwen_address(), out_h.qwen_address(), status];
+        self.run_passes(w, &plan, &AttnPasses { addrs, pools, table, end, t }, Self::run_resident)
+    }
+    /// The attention and its stage are usable, `t` rows fit, and the arena spans overlap neither the stage, the
+    /// workspace nor this attention's own buffers.
+    fn admit_resident_arena(
+        &self,
+        w: &NativeBatchWorkspace<'ctx>,
+        stage: &crate::qsa_prompt_kv::OriginalQsaResidentTransport<'ctx>,
+        t: usize,
+        inputs: &crate::qsa_prompt_index::OriginalQsaResidentSelection<'_, '_, '_, '_, '_, 'ctx>,
+    ) -> Result<[crate::ffi::BufferHandle; 4]> {
         self.validate_resident()?;
         w.validate_context(self.context)?;
         stage.validate(self.context)?;
@@ -24,10 +37,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         }
         let (hq, hi, hs, out_h) = inputs.attention_spans(self.context)?;
         self.reject_span_aliases(w, t, [hq, hi, hs, out_h], |h, n| stage.reject_span(h, n))?;
-        let (pools, table, end) = kv.completed_addresses(stage, snapshot, inputs)?;
-        let status = self.zero_status()?;
-        let addrs = [hq.qwen_address(), hi.qwen_address(), hs.qwen_address(), out_h.qwen_address(), status];
-        self.run_passes(w, &plan, &AttnPasses { addrs, pools, table, end, t }, Self::run_resident)
+        Ok([hq, hi, hs, out_h])
     }
 }
 

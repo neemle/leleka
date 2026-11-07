@@ -146,22 +146,33 @@ impl<'ctx> QsaSelectedKvWorkspace<'ctx> {
         list.try_reserve_exact(8).map_err(|_| Error::HostAllocation)?;
         for (i, buffer) in self.buffers.iter().enumerate() {
             let buffer = buffer.as_ref().ok_or(Error::ContextPoisoned)?;
-            if !std::ptr::eq(self.context, buffer.context) {
-                return Err(Error::ContextMismatch);
-            }
-            if buffer.bytes != SIZES[i] {
-                return Err(Error::InvalidQwenShape);
-            }
-            let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
-            handle.validate_projection_extent(buffer.bytes, if i < 6 { 2 } else { 4 })?;
-            for (j, prior) in list.iter().enumerate() {
-                if handle.overlaps(buffer.bytes, *prior, SIZES[j]) {
-                    return Err(Error::OutputAliasesInput);
-                }
-            }
+            let handle = self.buffer_handle(i, buffer, &list)?;
             list.push(handle);
         }
         list.try_into().map_err(|_| Error::InvalidQwenShape)
+    }
+    /// Buffer `i` belongs to this context, has its exact size and a valid extent, and overlaps none of the `prior`
+    /// buffers' handles.
+    fn buffer_handle(
+        &self,
+        i: usize,
+        buffer: &DeviceBuffer<'_>,
+        prior: &[ffi::BufferHandle],
+    ) -> Result<ffi::BufferHandle> {
+        if !std::ptr::eq(self.context, buffer.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if buffer.bytes != SIZES[i] {
+            return Err(Error::InvalidQwenShape);
+        }
+        let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
+        handle.validate_projection_extent(buffer.bytes, if i < 6 { 2 } else { 4 })?;
+        for (j, prior) in prior.iter().enumerate() {
+            if handle.overlaps(buffer.bytes, *prior, SIZES[j]) {
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+        Ok(handle)
     }
 
     pub fn prepare<'lease>(

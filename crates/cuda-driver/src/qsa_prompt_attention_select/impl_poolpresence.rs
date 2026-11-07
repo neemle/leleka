@@ -163,25 +163,20 @@ fn pools_admitted(pools: &PoolPresence, shapes: &Shapes, cap: i64, have_ids_and_
 /// The kernel family of the pools present (`None`: a pool or scale it needs is missing); Turing and the debug arm take v1.
 fn kernel_for_pools(pools: &PoolPresence, switches: &SelectSwitches, turing: bool) -> Option<PromptAttnKernel> {
     if pools.k_q && pools.v_q4 {
-        if !pools.k_scale {
-            return None;
-        }
-        return Some(PromptAttnKernel::HybridK8V4);
+        return pools.k_scale.then_some(PromptAttnKernel::HybridK8V4);
     }
     if pools.k_q {
-        if !pools.v_q || !pools.k_scale || !pools.v_scale {
-            return None;
-        }
-        return Some(if switches.prompt_attn_v1 || turing {
-            PromptAttnKernel::Int8V1
-        } else {
-            PromptAttnKernel::Int8V2
-        });
+        return int8_kernel(pools, switches, turing);
     }
-    if !pools.k_pool || !pools.v_pool {
+    (pools.k_pool && pools.v_pool).then_some(PromptAttnKernel::Fp16)
+}
+
+/// The INT8 kernel when the V pool and both scales are present; Turing and the debug arm take v1.
+fn int8_kernel(pools: &PoolPresence, switches: &SelectSwitches, turing: bool) -> Option<PromptAttnKernel> {
+    if !pools.v_q || !pools.k_scale || !pools.v_scale {
         return None;
     }
-    Some(PromptAttnKernel::Fp16)
+    Some(if switches.prompt_attn_v1 || turing { PromptAttnKernel::Int8V1 } else { PromptAttnKernel::Int8V2 })
 }
 
 /// Literal port of `qsa_prompt_attn_batch`'s decision tree for CUDA. `cap` is the selection stride

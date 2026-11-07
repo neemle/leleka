@@ -29,20 +29,26 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
     ) -> Result<()> {
         self.validate_checkpoint(s)?;
         let h = s.0.bytes.handle.ok_or(Error::ContextPoisoned)?;
-        self.copy_ranges(
-            ws,
-            &[
-                (h.checked_subspan(CHECKPOINT_BYTES, 0, 1536)?, self.h(1, 0, 1536)?, 1536),
-                (h.checked_subspan(CHECKPOINT_BYTES, 1536, 512)?, self.h(2, 0, 512)?, 512),
-                (h.checked_subspan(CHECKPOINT_BYTES, 2048, 512)?, self.h(0, s.0.end / 4 * 512, 512)?, 512),
-                (h.checked_subspan(CHECKPOINT_BYTES, 2560, 4)?, self.h(3, 0, 4)?, 4),
-            ],
-        )?;
+        let ranges = self.checkpoint_ranges(h, s.0.end)?;
+        self.copy_ranges(ws, &ranges)?;
         self.coverage.end.set(self.coverage.end.get().min(s.0.end));
         self.coverage = Rc::new(Coverage { end: Cell::new(s.0.end) });
         self.end = s.0.end;
         self.unpublished = false;
         Ok(())
+    }
+    /// The four `(checkpoint piece, image piece, bytes)` copies that restore an image at position `end` from `h`.
+    fn checkpoint_ranges(
+        &self,
+        h: crate::ffi::BufferHandle,
+        end: usize,
+    ) -> Result<[(crate::ffi::BufferHandle, crate::ffi::BufferHandle, usize); 4]> {
+        Ok([
+            (h.checked_subspan(CHECKPOINT_BYTES, 0, 1536)?, self.h(1, 0, 1536)?, 1536),
+            (h.checked_subspan(CHECKPOINT_BYTES, 1536, 512)?, self.h(2, 0, 512)?, 512),
+            (h.checked_subspan(CHECKPOINT_BYTES, 2048, 512)?, self.h(0, end / 4 * 512, 512)?, 512),
+            (h.checked_subspan(CHECKPOINT_BYTES, 2560, 4)?, self.h(3, 0, 4)?, 4),
+        ])
     }
     pub(in super::super) fn placed<R>(
         &mut self,
@@ -92,12 +98,21 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
     }
     pub(super) fn close_inner(&mut self) -> Result<()> {
         self.failed = true;
-        let mut result = Ok(());
+        let result = self.drain_pool(Ok(()));
+        let result = self.drop_copy(result);
+        self.release_image(result)
+    }
+    /// Releases the pooled checkpoint buffers (leaked on a poisoned context) into `result`.
+    fn drain_pool(&self, mut result: Result<()>) -> Result<()> {
         if let Ok(mut pool) = self.pool.try_borrow_mut() {
             for b in pool.drain(..) {
                 if self.context.is_poisoned() { std::mem::forget(b) } else { result = combine(result, b.release()) }
             }
         }
+        result
+    }
+    /// Drops the copy program; one that may still be in use is leaked and replaces `result` with the poison error.
+    fn drop_copy(&mut self, mut result: Result<()>) -> Result<()> {
         if let Some(m) = self.copy.take() {
             if self.context.is_poisoned() || self.in_flight {
                 std::mem::forget(m);
@@ -106,6 +121,10 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
                 drop(m)
             }
         }
+        result
+    }
+    /// Releases the four image buffers (leaked when they may still be in use) into `result`.
+    fn release_image(&mut self, mut result: Result<()>) -> Result<()> {
         for b in &mut self.image {
             if let Some(b) = b.take() {
                 if self.context.is_poisoned() || self.in_flight {
@@ -142,17 +161,18 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx> {
         if bytes.len() != CHECKPOINT_BYTES {
             return Err(Error::InvalidSize);
         }
-        let at = self.end / 4 * 512;
-        let result = (|| -> Result<()> {
-            self.image[1].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(0, &bytes[..1536])?;
-            self.image[2].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(0, &bytes[1536..2048])?;
-            self.image[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(at, &bytes[2048..2560])?;
-            self.image[3].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(0, &bytes[2560..])
-        })();
+        let result = self.write_window_pieces(bytes, self.end / 4 * 512);
         if result.is_err() {
             self.failed = true
         }
         result
+    }
+    /// Writes the four pieces of a window state; the pooled row goes to byte offset `at`.
+    fn write_window_pieces(&mut self, bytes: &[u8], at: usize) -> Result<()> {
+        self.image[1].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(0, &bytes[..1536])?;
+        self.image[2].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(0, &bytes[1536..2048])?;
+        self.image[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(at, &bytes[2048..2560])?;
+        self.image[3].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(0, &bytes[2560..])
     }
 }
 impl Drop for OriginalQsaResidentIndex<'_> {

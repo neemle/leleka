@@ -156,12 +156,21 @@ impl<'ctx> QsaNativeDecode<'ctx> {
         let ih = checked(self.context, ids, t * 2051 * 4)?;
         let sh = checked(self.context, steps, t * 4 * 4)?;
         for b in [q, ids, steps] {
-            reject_kv_alias(b)?;
-            w.reject_alias(b.handle.ok_or(Error::ContextPoisoned)?, b.bytes)?;
-            self.reject_own_alias(b)?;
+            self.reject_input_alias(w, b, &reject_kv_alias)?;
         }
         reject_mutual_alias([q, ids, steps])?;
         Ok([qh, ih, sh])
+    }
+    /// `b` overlaps neither the KV, the workspace nor this decode's own buffers.
+    fn reject_input_alias(
+        &self,
+        w: &NativeBatchWorkspace<'ctx>,
+        b: &DeviceBuffer<'_>,
+        reject_kv_alias: &impl Fn(&DeviceBuffer<'_>) -> Result<()>,
+    ) -> Result<()> {
+        reject_kv_alias(b)?;
+        w.reject_alias(b.handle.ok_or(Error::ContextPoisoned)?, b.bytes)?;
+        self.reject_own_alias(b)
     }
     /// `b` overlaps none of this decode's output, status or scratch buffers.
     fn reject_own_alias(&self, b: &DeviceBuffer<'_>) -> Result<()> {
@@ -184,10 +193,7 @@ impl<'ctx> QsaNativeDecode<'ctx> {
         [qh, ih, sh]: [u64; 3],
         (t, end): (usize, usize),
     ) -> Result<(u64, u64)> {
-        self.status.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&[0; 4])?;
-        let status = checked(self.context, self.status.as_ref().ok_or(Error::ContextPoisoned)?, 4)?;
-        let out =
-            self.output.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?.qwen_address();
+        let (status, out) = self.zero_status()?;
         let guard = Arguments::new(vec![
             Arg::U64(qh),
             Arg::U64(ih),
@@ -207,6 +213,23 @@ impl<'ctx> QsaNativeDecode<'ctx> {
         }
         Ok((status, out))
     }
+    /// Zeroes the status word; returns its address and the output bank's.
+    fn zero_status(&mut self) -> Result<(u64, u64)> {
+        self.status.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&[0; 4])?;
+        let status = checked(self.context, self.status.as_ref().ok_or(Error::ContextPoisoned)?, 4)?;
+        let out =
+            self.output.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?.qwen_address();
+        Ok((status, out))
+    }
+    /// The split-K scratch's partial-output, max and sum spans.
+    fn scratch_addresses(&self) -> Result<[u64; 3]> {
+        let scratch = self.scratch.as_ref().ok_or(Error::ContextPoisoned)?;
+        let handle = scratch.handle.ok_or(Error::ContextPoisoned)?;
+        let pa = handle.qwen_address();
+        let pm = handle.checked_subspan(scratch.bytes, 811008, 3168)?.qwen_address();
+        let pl = handle.checked_subspan(scratch.bytes, 814176, 3168)?.qwen_address();
+        Ok([pa, pm, pl])
+    }
     /// Chunk, merge and finiteness passes over the resolved pools.
     fn attention_passes(
         &mut self,
@@ -215,11 +238,7 @@ impl<'ctx> QsaNativeDecode<'ctx> {
         [qh, ih, sh]: [u64; 3],
         (status, out, t): (u64, u64, usize),
     ) -> Result<()> {
-        let scratch = self.scratch.as_ref().ok_or(Error::ContextPoisoned)?;
-        let handle = scratch.handle.ok_or(Error::ContextPoisoned)?;
-        let pa = handle.qwen_address();
-        let pm = handle.checked_subspan(scratch.bytes, 811008, 3168)?.qwen_address();
-        let pl = handle.checked_subspan(scratch.bytes, 814176, 3168)?.qwen_address();
+        let [pa, pm, pl] = self.scratch_addresses()?;
         // Each query owns817600B; internal checked offsets mirror original single scratch layout.
         let mut chunk = vec![Arg::U64(qh)];
         chunk.extend(pools.map(Arg::U64));

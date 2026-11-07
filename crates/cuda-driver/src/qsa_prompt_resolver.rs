@@ -103,25 +103,25 @@ impl<'ctx> Resolver<'ctx> {
         let ctl = checked(self.context, self.ctl.as_ref().ok_or(Error::ContextPoisoned)?, CTL_BYTES)?;
         Ok([table, slot(0)?, slot(1)?, slot(2)?, ctl, slot(3)?, slot(4)?])
     }
+    /// The device address of slot array `i`, checked for its exact size.
+    fn slot_address(&self, i: usize) -> Result<u64> {
+        checked(self.context, self.slots[i].as_ref().ok_or(Error::ContextPoisoned)?, self.n_slots * 4)
+    }
+    /// The device address of the control block, checked for its exact size.
+    fn ctl_address(&self) -> Result<u64> {
+        checked(self.context, self.ctl.as_ref().ok_or(Error::ContextPoisoned)?, CTL_BYTES)
+    }
     fn addresses(&self, table: u64) -> Result<Vec<Arg>> {
         self.validate()?;
         let mut v = Vec::new();
         v.try_reserve_exact(7).map_err(|_| Error::HostAllocation)?;
         v.push(Arg::U64(table));
         for i in 0..3 {
-            v.push(Arg::U64(checked(
-                self.context,
-                self.slots[i].as_ref().ok_or(Error::ContextPoisoned)?,
-                self.n_slots * 4,
-            )?));
+            v.push(Arg::U64(self.slot_address(i)?));
         }
-        v.push(Arg::U64(checked(self.context, self.ctl.as_ref().ok_or(Error::ContextPoisoned)?, CTL_BYTES)?));
+        v.push(Arg::U64(self.ctl_address()?));
         for i in 3..5 {
-            v.push(Arg::U64(checked(
-                self.context,
-                self.slots[i].as_ref().ok_or(Error::ContextPoisoned)?,
-                self.n_slots * 4,
-            )?));
+            v.push(Arg::U64(self.slot_address(i)?));
         }
         Ok(v)
     }
@@ -136,11 +136,30 @@ impl<'ctx> Resolver<'ctx> {
         self.validate()?;
         w.validate_context(self.context)?;
         let g = self.context.enter()?;
-        let op = self.context.driver.api.synchronize().and_then(|()| {
-            self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(i, grid, block, 0, w.blas()?.stream(), &mut a)
-        });
+        let op = self.launch_synced(w, (i, grid, block), &mut a);
         let sync = w.blas()?.synchronize();
         let pop = g.finish();
+        self.settle_run(w, a, (&op, &sync, &pop));
+        combine(combine(op, sync), pop)
+    }
+    /// Drains the stream, then launches kernel `i`.
+    fn launch_synced(
+        &self,
+        w: &NativeBatchWorkspace<'ctx>,
+        (i, grid, block): (usize, [u32; 3], u32),
+        a: &mut Arguments,
+    ) -> Result<()> {
+        self.context.driver.api.synchronize().and_then(|()| {
+            self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(i, grid, block, 0, w.blas()?.stream(), a)
+        })
+    }
+    /// Keeps the arguments alive when the stream or context state is unknown and marks the owners failed on any error.
+    fn settle_run(
+        &mut self,
+        w: &mut NativeBatchWorkspace<'ctx>,
+        a: Arguments,
+        (op, sync, pop): (&Result<()>, &Result<()>, &Result<()>),
+    ) {
         if sync.is_err() || pop.is_err() {
             std::mem::forget(a);
         }
@@ -149,7 +168,6 @@ impl<'ctx> Resolver<'ctx> {
             self.context.poisoned.set(true);
             w.mark_failed();
         }
-        combine(combine(op, sync), pop)
     }
     /// The owner's resident page count.
     pub(crate) fn n_slots(&self) -> usize {
@@ -169,13 +187,9 @@ impl<'ctx> Resolver<'ctx> {
     fn copy_arguments(&self, host: [u64; 4], resident: [u64; 4]) -> Result<Vec<Arg>> {
         let mut copy = Vec::new();
         copy.try_reserve_exact(11).map_err(|_| Error::HostAllocation)?;
-        copy.push(Arg::U64(checked(self.context, self.ctl.as_ref().ok_or(Error::ContextPoisoned)?, CTL_BYTES)?));
+        copy.push(Arg::U64(self.ctl_address()?));
         for i in 3..5 {
-            copy.push(Arg::U64(checked(
-                self.context,
-                self.slots[i].as_ref().ok_or(Error::ContextPoisoned)?,
-                self.n_slots * 4,
-            )?));
+            copy.push(Arg::U64(self.slot_address(i)?));
         }
         for x in host.into_iter().chain(resident) {
             copy.push(Arg::U64(x));
@@ -200,16 +214,26 @@ impl<'ctx> Resolver<'ctx> {
             return Err(Error::InvalidQwenShape);
         }
         let epoch = self.epoch.checked_add(1).ok_or(Error::InvalidQwenShape)?;
+        let (a, copy) = self.resolve_arguments(table, (ids, steps, t), (host, resident))?;
+        self.run(w, 1, [1, 1, 1], 1024, a)?;
+        self.run(w, 2, [96, 1, 1], 128, copy)?;
+        self.epoch = epoch;
+        Ok(())
+    }
+    /// The resolve and miss-copy kernel arguments; every ABI allocation happens before the first table mutation.
+    fn resolve_arguments(
+        &self,
+        table: u64,
+        (ids, steps, t): (u64, u64, usize),
+        (host, resident): ([u64; 4], [u64; 4]),
+    ) -> Result<(Arguments, Arguments)> {
         let mut a = self.addresses(table)?;
         a.try_reserve_exact(4).map_err(|_| Error::HostAllocation)?;
         a.extend([Arg::U64(ids), Arg::U64(steps), Arg::I32(t as i32), Arg::I64(self.n_slots as i64)]);
         let copy = self.copy_arguments(host, resident)?;
         let a = Arguments::new(a)?;
-        let copy = Arguments::new(copy)?; // all ABI allocations before first table mutation
-        self.run(w, 1, [1, 1, 1], 1024, a)?;
-        self.run(w, 2, [96, 1, 1], 128, copy)?;
-        self.epoch = epoch;
-        Ok(())
+        let copy = Arguments::new(copy)?;
+        Ok((a, copy))
     }
     /// `kv_stream_counters`: a synchronous read of the control block (debug and end-of-request summary).
     pub(crate) fn counters(&self) -> Result<KvStreamCounters> {
