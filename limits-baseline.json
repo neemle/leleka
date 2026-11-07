@@ -29,10 +29,10 @@
     "width": 16
    },
    "leleka-native-cpu-expert": {
-    "fn_lines": 97,
-    "complexity": 84,
-    "width": 601,
-    "nesting": 24
+    "fn_lines": 71,
+    "complexity": 58,
+    "width": 592,
+    "nesting": 20
    },
    "leleka-runtime": {
     "width": 2

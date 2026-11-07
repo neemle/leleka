@@ -70,19 +70,26 @@ pub(super) fn queue_callback(stream: usize, seq: u64) {
 /// decode windows launch polling kernels that a per-launch synchronization would deadlock, exactly like
 /// `CUDA_LAUNCH_BLOCKING`. Returns whether it is now on.
 pub fn set_sync(on: bool) -> bool {
-    let allowed = env_allowed(&ALLOWED, "LELEKA_CUDA_TRACE_SYNC");
-    let callbacks = env_allowed(&CALLBACK_ALLOWED, "LELEKA_CUDA_TRACE_CALLBACKS");
+    let allowed = sync_allowed();
+    let callbacks = callbacks_allowed();
     SYNC.store(on && allowed, Ordering::Relaxed);
     CALLBACKS.store(on && callbacks, Ordering::Relaxed);
     on && (allowed || callbacks)
 }
 
-static ALLOWED: OnceLock<bool> = OnceLock::new();
-static CALLBACK_ALLOWED: OnceLock<bool> = OnceLock::new();
+fn sync_allowed() -> bool {
+    static ALLOWED: OnceLock<bool> = OnceLock::new();
+    *ALLOWED.get_or_init(|| env_set("LELEKA_CUDA_TRACE_SYNC"))
+}
 
-/// Whether the tracing is on and `variable` is set (decided once per `cell`).
-fn env_allowed(cell: &'static OnceLock<bool>, variable: &str) -> bool {
-    *cell.get_or_init(|| enabled() && std::env::var_os(variable).is_some())
+fn callbacks_allowed() -> bool {
+    static CALLBACK_ALLOWED: OnceLock<bool> = OnceLock::new();
+    *CALLBACK_ALLOWED.get_or_init(|| env_set("LELEKA_CUDA_TRACE_CALLBACKS"))
+}
+
+/// Whether the tracing is on and `variable` is set.
+fn env_set(variable: &str) -> bool {
+    enabled() && std::env::var_os(variable).is_some()
 }
 
 pub(super) fn real_stream_synchronize() -> Option<unsafe extern "C" fn(usize) -> c_int> {
