@@ -147,9 +147,17 @@ impl<'c> Attention<'c> {
 
     fn attend(&self, w: &mut NativeBatchWorkspace<'_>, pools: [u64; 4], table: u64, n: usize) -> Vec<u8> {
         let args = self.chunk_args(pools, table);
-        launch(self.c, &self.module, w, 0, [self.chunks as u32, 2, n as u32], 256, args).expect("attention chunks");
+        launch(
+            self.c,
+            &self.module,
+            w,
+            KernelShape { index: 0, grid: [self.chunks as u32, 2, n as u32], block: 256 },
+            args,
+        )
+        .expect("attention chunks");
         let merge = self.merge_args();
-        launch(self.c, &self.module, w, 1, [HEADS as u32, n as u32, 1], 256, merge).expect("attention merge");
+        launch(self.c, &self.module, w, KernelShape { index: 1, grid: [HEADS as u32, n as u32, 1], block: 256 }, merge)
+            .expect("attention merge");
         self.out.copy_to_owned(3 * HEADS * HD * 4).unwrap()[..n * HEADS * HD * 4].to_vec()
     }
 }

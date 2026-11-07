@@ -48,8 +48,6 @@ mod stream_proof;
 #[allow(unused_imports)]
 use impl_rng::addr;
 #[allow(unused_imports)]
-use impl_rng::expected;
-#[allow(unused_imports)]
 use impl_rng::f32s;
 #[allow(unused_imports)]
 use impl_rng::group;
@@ -63,3 +61,5 @@ use impl_rng::load;
 use impl_rng::selection;
 #[allow(unused_imports)]
 use impl_rng::upload;
+#[allow(unused_imports)]
+use impl_rng::{ImageLayout, KernelShape, expected};

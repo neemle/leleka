@@ -44,7 +44,17 @@ impl Case {
             k.extend_from_slice(&group(rng, r));
             v.extend_from_slice(&group(rng, r + 3));
         }
-        let (ident, slots) = expected(&k, &v, POS0, ROWS, &table, IDENTITY_PAGES, RESIDENT_PAGES, 0x5a);
+        let (ident, slots) = expected(
+            &k,
+            &v,
+            (POS0, ROWS),
+            ImageLayout {
+                table: &table,
+                identity_pages: IDENTITY_PAGES,
+                resident_pages: RESIDENT_PAGES,
+                sentinel: 0x5a,
+            },
+        );
         Self { k, v, table, ident, slots }
     }
 
@@ -86,7 +96,7 @@ fn prompt_append<'c>(c: &'c Context<'c>, w: &mut NativeBatchWorkspace<'c>, case:
     let mut args =
         vec![Arg::U64(addr(&kb)), Arg::U64(addr(&vb)), Arg::I64(POS0 as i64), Arg::U64(addr(&tb)), Arg::I64(4)];
     args.extend(res.iter().chain(&stage).chain(&host).map(|b| Arg::U64(addr(b))));
-    launch(c, &m, w, 1, [ROWS as u32, 2, 8], 64, args).expect("prompt append");
+    launch(c, &m, w, KernelShape { index: 1, grid: [ROWS as u32, 2, 8], block: 64 }, args).expect("prompt append");
     let compared = case.compare_prompt(&res, &stage, &host);
     close_module(c, m);
     for b in res.into_iter().chain(stage).chain(host).chain([kb, vb, tb]) {
@@ -118,7 +128,7 @@ fn window_row(c: &Context<'_>, w: &mut NativeBatchWorkspace<'_>, m: &Module, row
         Arg::I32(4),
     ]);
     args.extend(b.host.iter().map(|x| Arg::U64(addr(x))));
-    launch(c, m, w, 0, [2, 4, 2], 64, args).expect("window append");
+    launch(c, m, w, KernelShape { index: 0, grid: [2, 4, 2], block: 64 }, args).expect("window append");
 }
 
 /// 2. verify window (`mtp_original_append`, one launch per row at step[kStepPos]): resident slots + host copy
