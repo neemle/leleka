@@ -78,30 +78,33 @@ mod tests {
     use std::panic::{AssertUnwindSafe, catch_unwind};
     #[repr(C, align(8))]
     struct Aligned([u8; 512]);
-    // quantize_raw reinterprets `dst` as Q8Zero / Q8K / u16: a short or misaligned destination must be refused, not
-    // written through.
+    // quantize_raw reinterprets `dst` as Q8Zero / Q8K / u16: a short or misaligned destination must be refused, not written through.
     #[test]
     fn quantize_raw_refuses_a_short_or_misaligned_destination() {
         let x = [0.5f32; 64];
         let k = [0.5f32; 256];
         let mut a = Aligned([0; 512]);
-        assert!(quantize_is_refused(Kind::Q8Zero, &x, &mut a.0[..67]), "67 < 68 bytes");
-        assert!(quantize_is_refused(Kind::Q8Zero, &x, &mut a.0[1..69]), "odd address");
-        assert!(quantize_is_refused(Kind::Q4K, &k, &mut a.0[2..2 + 292]), "Q8K needs 4-byte alignment");
+        // SAFETY (all calls): the destination checks are the asserts under test; no CPU leaf runs unless they pass (last block, avx2_ok()).
+        assert!(
+            catch_unwind(AssertUnwindSafe(|| unsafe { quantize_raw(Kind::Q8Zero, &x, &mut a.0[..67]) })).is_err(),
+            "67 < 68 bytes"
+        );
+        assert!(
+            catch_unwind(AssertUnwindSafe(|| unsafe { quantize_raw(Kind::Q8Zero, &x, &mut a.0[1..69]) })).is_err(),
+            "odd address"
+        );
+        assert!(
+            catch_unwind(AssertUnwindSafe(|| unsafe { quantize_raw(Kind::Q4K, &k, &mut a.0[2..2 + 292]) })).is_err(),
+            "Q8K needs 4-byte alignment"
+        );
         if super::super::rust_simd::avx2_ok() {
-            // SAFETY: avx2_ok() above; the destination holds the 68 bytes of two Q8Zero blocks and is 8-byte aligned.
             unsafe {
                 quantize_raw(Kind::Q8Zero, &x, &mut a.0[..68]);
             }
             assert_ne!(&a.0[..2], &[0, 0], "FP16 block scale written");
         }
     }
-    fn quantize_is_refused(kind: Kind, x: &[f32], dst: &mut [u8]) -> bool {
-        // SAFETY: the destination checks are the asserts under test; no CPU leaf runs unless they pass.
-        catch_unwind(AssertUnwindSafe(|| unsafe { quantize_raw(kind, x, dst) })).is_err()
-    }
-    // The generic float dot reads `row` through raw 256-bit loads sized by the activation: a row shorter than 4 bytes
-    // per f32 is refused.
+    // The generic float dot reads `row` through raw 256-bit loads sized by the activation: a row shorter than 4 bytes per f32 is refused.
     #[test]
     fn float_dot_refuses_a_row_shorter_than_the_activation() {
         if !super::super::rust_simd::avx2_ok() {
@@ -119,20 +122,17 @@ mod tests {
 }
 
 mod impl_kind;
-mod kind_table;
 #[allow(unused_imports)]
 use impl_kind::alloc;
 #[allow(unused_imports)]
-use impl_kind::round_bf16_scalar;
+use impl_kind::bf16_bits;
 mod impl_nativeformat;
 #[allow(unused_imports)]
 pub use impl_nativeformat::dot;
 #[allow(unused_imports)]
-use impl_nativeformat::dot_k_blocks;
-#[allow(unused_imports)]
-use impl_nativeformat::dot_zero_blocks;
-#[allow(unused_imports)]
 use impl_nativeformat::float_dot;
+#[allow(unused_imports)]
+use impl_nativeformat::iq4nl_dot;
 #[allow(unused_imports)]
 use impl_nativeformat::q1_dot;
 #[allow(unused_imports)]

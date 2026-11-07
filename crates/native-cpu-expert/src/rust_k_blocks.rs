@@ -4,9 +4,8 @@
 use super::rust_simd::{half, hsum_ggml};
 use super::rust_types::Q8K;
 use std::arch::x86_64::*;
-// Bounds: `dot` asserts row.len()==ys.len()*block; all row bytes are read through safe indexing, and the only raw loads
-// are 32-byte reads of local [i16;16]/[u8;256]/[i8;256] arrays at offsets <= 224 and of y.bsums ([i16;16]).
-// Gate: avx2_ok().
+// Bounds: `dot` asserts row.len()==ys.len()*block; all row bytes are read through safe indexing, and the only raw loads are
+// 32-byte reads of local [i16;16]/[u8;256]/[i8;256] arrays at offsets <= 224 and of y.bsums ([i16;16]). Gate: avx2_ok().
 fn h(x: &[u8], p: usize) -> f32 {
     /* SAFETY: private; reached only from `dot`, whose entry gate proved F16C. */
     unsafe { half(u16::from_le_bytes([x[p], x[p + 1]])) }
@@ -53,15 +52,8 @@ unsafe fn product(q: &[u8], high: Option<&[u8]>, y: &[i8], scales: __m256i) -> _
         _mm256_madd_epi16(scales, p)
     }
 }
-/// The scalar-unpacked operands of one block: 8-bit quants, the Q3_K high-bit correction, the 16 sub-block scales
-/// and the block scale already multiplied by the activation scale.
-struct Unpacked {
-    q: [u8; 256],
-    hi: [u8; 256],
-    sc: [i16; 16],
-    d: f32,
-}
-fn block_bytes(kind: i32) -> usize {
+/// Encoded bytes of one super-block of `kind` (10 Q2_K, 11 Q3_K, 13 Q5_K, 14 Q6_K).
+fn block_size(kind: i32) -> usize {
     match kind {
         10 => 84,
         11 => 110,
@@ -70,38 +62,53 @@ fn block_bytes(kind: i32) -> usize {
         _ => unreachable!(),
     }
 }
-#[inline]
-fn unpack_q2k(x: &[u8], y: &Q8K) -> Unpacked {
-    let mut q = [0u8; 256];
-    for j in 0..256 {
-        q[j] = (x[16 + (j / 128) * 32 + j % 32] >> ((j % 128 / 32) * 2)) & 3;
+/// Q2_K block: unpack the 2-bit quants into `q`, fold the mins into `acc`; returns the scales and the block scale.
+#[target_feature(enable = "avx2,fma,f16c")]
+unsafe fn decode_q2(x: &[u8], y: &Q8K, q: &mut [u8; 256], acc: &mut __m256) -> ([i16; 16], f32) {
+    unsafe {
+        for j in 0..256 {
+            q[j] = (x[16 + (j / 128) * 32 + j % 32] >> ((j % 128 / 32) * 2)) & 3;
+        }
+        let sc = std::array::from_fn(|j| (x[j] & 15) as i16);
+        let min: [i16; 16] = std::array::from_fn(|j| (x[j] >> 4) as i16);
+        let prod =
+            _mm256_madd_epi16(_mm256_loadu_si256(min.as_ptr().cast()), _mm256_loadu_si256(y.bsums.as_ptr().cast()));
+        let dm = -y.d * h(x, 82);
+        *acc = _mm256_fmadd_ps(_mm256_set1_ps(dm), _mm256_cvtepi32_ps(prod), *acc);
+        (sc, y.d * h(x, 80))
     }
-    Unpacked { q, hi: [0u8; 256], sc: std::array::from_fn(|j| (x[j] & 15) as i16), d: y.d * h(x, 80) }
 }
-#[inline]
-fn unpack_q3k(x: &[u8], y: &Q8K) -> Unpacked {
-    let mut q = [0u8; 256];
-    let mut hi = [0u8; 256];
+/// Q3_K block: unpack the low 2 bits into `q` and the high-bit correction into `hi`.
+#[target_feature(enable = "avx2,fma,f16c")]
+unsafe fn decode_q3(x: &[u8], y: &Q8K, q: &mut [u8; 256], hi: &mut [u8; 256]) -> ([i16; 16], f32) {
     for j in 0..256 {
         q[j] = (x[32 + (j / 128) * 32 + j % 32] >> ((j % 128 / 32) * 2)) & 3;
         hi[j] = if x[j % 32] & (1 << (j / 32)) == 0 { 4 } else { 0 };
     }
-    Unpacked { q, hi, sc: six_scales(&x[96..108]), d: y.d * h(x, 108) }
+    (six_scales(&x[96..108]), y.d * h(x, 108))
 }
-#[inline]
-fn unpack_q5k(x: &[u8], y: &Q8K) -> Unpacked {
-    let (s, _) = k4(&x[4..16]);
-    let mut q = [0u8; 256];
-    for j in 0..256 {
-        let chunk = j / 32;
-        q[j] = (x[48 + (chunk / 2) * 32 + j % 32] >> ((chunk % 2) * 4)) & 15;
-        q[j] += ((x[16 + j % 32] >> chunk) & 1) << 4;
+/// Q5_K block: unpack the 5-bit quants into `q`, add the mins term to `mins_sum`.
+#[target_feature(enable = "avx2,fma,f16c")]
+unsafe fn decode_q5(x: &[u8], y: &Q8K, q: &mut [u8; 256], mins_sum: &mut f32) -> ([i16; 16], f32) {
+    unsafe {
+        let (s, m) = k4(&x[4..16]);
+        for j in 0..256 {
+            let chunk = j / 32;
+            q[j] = (x[48 + (chunk / 2) * 32 + j % 32] >> ((chunk % 2) * 4)) & 15;
+            q[j] += ((x[16 + j % 32] >> chunk) & 1) << 4;
+        }
+        let mins = _mm_setr_epi16(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]);
+        let b = _mm256_loadu_si256(y.bsums.as_ptr().cast());
+        let b = _mm_hadd_epi16(_mm256_extracti128_si256::<0>(b), _mm256_extracti128_si256::<1>(b));
+        let prod = _mm_madd_epi16(mins, b);
+        let hs = _mm_hadd_epi32(_mm_hadd_epi32(prod, _mm_setzero_si128()), _mm_setzero_si128());
+        *mins_sum += (-y.d * h(x, 2)) * _mm_extract_epi32::<0>(hs) as f32;
+        (std::array::from_fn(|j| s[j / 2]), y.d * h(x, 0))
     }
-    Unpacked { q, hi: [0u8; 256], sc: std::array::from_fn(|j| s[j / 2]), d: y.d * h(x, 0) }
 }
-#[inline]
-fn unpack_q6k(x: &[u8], y: &Q8K) -> Unpacked {
-    let mut q = [0u8; 256];
+/// Q6_K block: unpack the 6-bit quants into `q`.
+#[target_feature(enable = "avx2,fma,f16c")]
+unsafe fn decode_q6(x: &[u8], y: &Q8K, q: &mut [u8; 256]) -> ([i16; 16], f32) {
     for j in 0..256 {
         let chunk = j % 128 / 32;
         q[j] = ((x[j / 128 * 64 + if chunk == 1 || chunk == 3 { 32 } else { 0 } + j % 32]
@@ -109,98 +116,46 @@ fn unpack_q6k(x: &[u8], y: &Q8K) -> Unpacked {
             & 15)
             | (((x[128 + j / 128 * 32 + j % 32] >> (chunk * 2)) & 3) << 4);
     }
-    Unpacked { q, hi: [0u8; 256], sc: std::array::from_fn(|j| x[192 + j] as i8 as i16), d: y.d * h(x, 208) }
+    (std::array::from_fn(|j| x[192 + j] as i8 as i16), y.d * h(x, 208))
 }
-#[inline]
-fn unpack(kind: i32, x: &[u8], y: &Q8K) -> Unpacked {
-    match kind {
-        10 => unpack_q2k(x, y),
-        11 => unpack_q3k(x, y),
-        13 => unpack_q5k(x, y),
-        14 => unpack_q6k(x, y),
-        _ => unreachable!(),
-    }
-}
-/// Q2_K: the accumulator with the block's min correction `-d_y * dmin * sum(min * bsums)` fused into it.
+/// The four 32-lane products of one 128-quant group starting at `at`.
 #[target_feature(enable = "avx2,fma,f16c")]
-#[inline]
-unsafe fn add_q2k_mins(x: &[u8], y: &Q8K, acc: __m256) -> __m256 {
-    let min: [i16; 16] = std::array::from_fn(|j| (x[j] >> 4) as i16);
-    // SAFETY: `min` is 16 i16 (32 bytes) and `y.bsums` is [i16; 16], both fully read by the 32-byte loads.
-    let prod = unsafe {
-        _mm256_madd_epi16(_mm256_loadu_si256(min.as_ptr().cast()), _mm256_loadu_si256(y.bsums.as_ptr().cast()))
-    };
-    let dm = -y.d * h(x, 82);
-    _mm256_fmadd_ps(_mm256_set1_ps(dm), _mm256_cvtepi32_ps(prod), acc)
-}
-/// Q5_K: the block's min correction `-d_y * dmin * sum(min * bsums)` as a float term (added to a separate sum).
-#[target_feature(enable = "avx2,fma,f16c")]
-#[inline]
-unsafe fn q5k_mins_term(x: &[u8], y: &Q8K) -> f32 {
-    let (_, m) = k4(&x[4..16]);
-    let mins = _mm_setr_epi16(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]);
-    // SAFETY: `y.bsums` is [i16; 16], fully read by the 32-byte load.
-    let b = unsafe { _mm256_loadu_si256(y.bsums.as_ptr().cast()) };
-    let b = _mm_hadd_epi16(_mm256_extracti128_si256::<0>(b), _mm256_extracti128_si256::<1>(b));
-    let prod = _mm_madd_epi16(mins, b);
-    let hs = _mm_hadd_epi32(_mm_hadd_epi32(prod, _mm_setzero_si128()), _mm_setzero_si128());
-    (-y.d * h(x, 2)) * _mm_extract_epi32::<0>(hs) as f32
-}
-/// The four 32-lane integer products of the 128 values starting at `at`.
-#[target_feature(enable = "avx2")]
-#[inline]
-unsafe fn group_products(kind: i32, u: &Unpacked, y: &Q8K, at: usize) -> [__m256i; 4] {
-    // SAFETY: this fn's target features cover the intrinsics and helpers below; the loads follow the Bounds note above.
+unsafe fn group_products(kind: i32, q: &[u8; 256], hi: &[u8; 256], y: &Q8K, sc: &[i16; 16], at: usize) -> [__m256i; 4] {
     unsafe {
         let mut p = [_mm256_setzero_si256(); 4];
         for j in 0..4 {
             let offset = at + j * 32;
             p[j] = product(
-                &u.q[offset..],
-                if kind == 11 { Some(&u.hi[offset..]) } else { None },
+                &q[offset..],
+                if kind == 11 { Some(&hi[offset..]) } else { None },
                 &y.qs[offset..],
-                pair_scale(u.sc[offset / 16], u.sc[offset / 16 + 1]),
+                pair_scale(sc[offset / 16], sc[offset / 16 + 1]),
             );
         }
         p
     }
 }
-/// `sum` plus the four products of one group (Q6_K adds them as two pairs, the others as one balanced tree).
-#[target_feature(enable = "avx2")]
-#[inline]
-unsafe fn add_group(kind: i32, sum: __m256i, p: &[__m256i; 4]) -> __m256i {
-    if kind == 14 {
-        let sum = _mm256_add_epi32(sum, _mm256_add_epi32(p[0], p[1]));
-        _mm256_add_epi32(sum, _mm256_add_epi32(p[2], p[3]))
-    } else {
-        _mm256_add_epi32(sum, _mm256_add_epi32(_mm256_add_epi32(p[0], p[1]), _mm256_add_epi32(p[2], p[3])))
-    }
-}
-/// Q6_K: the `32 * sum(scale * bsums)` offset that the unsigned quants carry.
-#[target_feature(enable = "avx2")]
-#[inline]
-unsafe fn q6k_offset(y: &Q8K, sc: &[i16; 16]) -> __m256i {
-    // SAFETY: `y.bsums` and `sc` are [i16; 16], both fully read by the 32-byte loads.
-    unsafe {
-        _mm256_slli_epi32::<5>(_mm256_madd_epi16(
-            _mm256_loadu_si256(y.bsums.as_ptr().cast()),
-            _mm256_loadu_si256(sc.as_ptr().cast()),
-        ))
-    }
-}
-/// The exact i32 sum of one block's scaled products.
-#[target_feature(enable = "avx2")]
-#[inline]
-unsafe fn sum_block(kind: i32, u: &Unpacked, y: &Q8K) -> __m256i {
-    // SAFETY: this fn's target features cover the intrinsics and helpers below; the loads follow the Bounds note above.
+/// Integer dot of one block: both groups folded into `sum` (Q6_K pairs the adds differently), minus the Q6_K bias.
+#[target_feature(enable = "avx2,fma,f16c")]
+unsafe fn block_sum(kind: i32, q: &[u8; 256], hi: &[u8; 256], y: &Q8K, sc: &[i16; 16]) -> __m256i {
     unsafe {
         let mut sum = _mm256_setzero_si256();
         for group in 0..2 {
-            let p = group_products(kind, u, y, group * 128);
-            sum = add_group(kind, sum, &p);
+            let p = group_products(kind, q, hi, y, sc, group * 128);
+            if kind == 14 {
+                sum = _mm256_add_epi32(sum, _mm256_add_epi32(p[0], p[1]));
+                sum = _mm256_add_epi32(sum, _mm256_add_epi32(p[2], p[3]));
+            } else {
+                sum =
+                    _mm256_add_epi32(sum, _mm256_add_epi32(_mm256_add_epi32(p[0], p[1]), _mm256_add_epi32(p[2], p[3])));
+            }
         }
         if kind == 14 {
-            sum = _mm256_sub_epi32(sum, q6k_offset(y, &u.sc));
+            let sub = _mm256_slli_epi32::<5>(_mm256_madd_epi16(
+                _mm256_loadu_si256(y.bsums.as_ptr().cast()),
+                _mm256_loadu_si256(sc.as_ptr().cast()),
+            ));
+            sum = _mm256_sub_epi32(sum, sub);
         }
         sum
     }
@@ -208,20 +163,22 @@ unsafe fn sum_block(kind: i32, u: &Unpacked, y: &Q8K) -> __m256i {
 #[target_feature(enable = "avx2,fma,f16c")]
 pub(super) unsafe fn dot(kind: i32, row: &[u8], ys: &[Q8K]) -> f32 {
     unsafe {
-        let size = block_bytes(kind);
+        let size = block_size(kind);
         assert_eq!(row.len(), ys.len() * size);
         let mut acc = _mm256_setzero_ps();
         let mut mins_sum = 0.0f32;
         for (x, y) in row.chunks_exact(size).zip(ys) {
-            let u = unpack(kind, x, y);
-            if kind == 10 {
-                acc = add_q2k_mins(x, y, acc);
-            }
-            if kind == 13 {
-                mins_sum += q5k_mins_term(x, y);
-            }
-            let sum = sum_block(kind, &u, y);
-            acc = _mm256_fmadd_ps(_mm256_set1_ps(u.d), _mm256_cvtepi32_ps(sum), acc);
+            let mut q = [0u8; 256];
+            let mut hi = [0u8; 256];
+            let (sc, d) = match kind {
+                10 => decode_q2(x, y, &mut q, &mut acc),
+                11 => decode_q3(x, y, &mut q, &mut hi),
+                13 => decode_q5(x, y, &mut q, &mut mins_sum),
+                14 => decode_q6(x, y, &mut q),
+                _ => unreachable!(),
+            };
+            let sum = block_sum(kind, &q, &hi, y, &sc);
+            acc = _mm256_fmadd_ps(_mm256_set1_ps(d), _mm256_cvtepi32_ps(sum), acc);
         }
         let total = hsum_ggml(acc);
         if kind == 13 { total + mins_sum } else { total }

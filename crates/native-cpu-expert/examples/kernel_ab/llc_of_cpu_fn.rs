@@ -1,11 +1,9 @@
-//! Moved out of the parent module by STRA-338: fn llc_of_cpu, fn proc_stat_cpu, fn busy_fraction, fn current_cpu, fn
-//! observed_threads, fn is_managed_name ....
+//! Moved out of the parent module by STRA-338: fn llc_of_cpu, fn proc_stat_cpu, fn busy_fraction, fn current_cpu, fn observed_threads, fn is_managed_name ....
 
 #[allow(unused_imports)]
 use super::*;
 
-/// Linux: the highest-level data or unified cache of `cpu` from sysfs. Elsewhere: None (the caller passes
-/// `--llc-bytes`).
+/// Linux: the highest-level data or unified cache of `cpu` from sysfs. Elsewhere: None (the caller passes `--llc-bytes`).
 pub(super) fn llc_of_cpu(cpu: usize) -> Option<Llc> {
     let mut best: Option<Llc> = None;
     for i in 0..16 {
@@ -84,41 +82,25 @@ pub(super) fn json_env(env: &BTreeMap<String, String>) -> String {
 /// The command line of `kab time` (STRA-317), checked the same way.
 pub(super) fn parse_time_args(args: &[String]) -> Result<TimeArgs, String> {
     let f = Flags::parse(args, &TIME_FLAGS)?;
-    let slices = f.need_number::<usize>("slices")?;
-    let pin = f.need_number::<usize>("pin")?;
+    let slices = f.number::<usize>("slices")?.ok_or("--slices is required")?;
+    let pin = f.number::<usize>("pin")?.ok_or("--pin is required")?;
     let slice_ms = f.number::<f64>("slice-ms")?.unwrap_or(DEFAULT_SLICE_MS);
-    require_time_ranges(slices, slice_ms)?;
-    let regime = parse_regime_sel(f.get("regime").unwrap_or("both"))?;
-    let case = f.case_id()?;
-    build_time_args(&f, (slices, pin, slice_ms), regime, case)
-}
-
-fn require_time_ranges(slices: usize, slice_ms: f64) -> Result<(), String> {
     if !(1..=100_000).contains(&slices) {
         return Err("--slices must be 1..100000".to_owned());
     }
     if !(1.0..=10_000.0).contains(&slice_ms) {
         return Err("--slice-ms must be 1..10000".to_owned());
     }
-    Ok(())
-}
-
-fn parse_regime_sel(text: &str) -> Result<RegimeSel, String> {
-    match text {
-        "both" => Ok(RegimeSel::Both),
-        "resident" => Ok(RegimeSel::Resident),
-        "streamed" => Ok(RegimeSel::Streamed),
-        _ => Err("--regime must be both, resident or streamed".to_owned()),
+    let regime = match f.get("regime").unwrap_or("both") {
+        "both" => RegimeSel::Both,
+        "resident" => RegimeSel::Resident,
+        "streamed" => RegimeSel::Streamed,
+        _ => return Err("--regime must be both, resident or streamed".to_owned()),
+    };
+    let case = f.req("case")?.to_owned();
+    if !valid_id(&case) {
+        return Err(format!("--case {case:?} is not a plain identifier"));
     }
-}
-
-/// The parsed command line from the values read so far and the paths and the cache override still to be read.
-fn build_time_args(
-    f: &Flags,
-    (slices, pin, slice_ms): (usize, usize, f64),
-    regime: RegimeSel,
-    case: String,
-) -> Result<TimeArgs, String> {
     Ok(TimeArgs {
         dir: PathBuf::from(f.req("run-dir")?),
         case,
@@ -130,7 +112,6 @@ fn build_time_args(
         llc_bytes: f.number::<u64>("llc-bytes")?,
     })
 }
-
 impl<T: Copy + Default> Arena<T> {
     pub(super) fn new(len: usize) -> Self {
         let size = std::mem::size_of::<T>();
@@ -164,8 +145,7 @@ impl Timed<'_> {
     }
 }
 
-/// One slice of `ms` milliseconds cycling over the copies; the shape of `time_slice()` in tq_cpu_parity.cpp (lines
-/// 290-304).
+/// One slice of `ms` milliseconds cycling over the copies; the shape of `time_slice()` in tq_cpu_parity.cpp (lines 290-304).
 pub(super) fn time_slice(t: &mut Timed, copies: &[&[u8]], ms: f64, next: &mut usize) -> Result<Slice, String> {
     let ghz_before = core_ghz();
     let mut calls = 0u64;
@@ -197,8 +177,7 @@ pub(super) fn time_slice(t: &mut Timed, copies: &[&[u8]], ms: f64, next: &mut us
 
 pub(super) fn slice_json(s: &Slice, idx: usize) -> String {
     format!(
-        "{{\"i\": {idx}, \"calls\": {}, \"wall_ns\": {}, \"ns_per_call\": {}, \"ghz_before\": {}, \"ghz_after\": {}, \
-        \"cycles_per_call\": {}}}",
+        "{{\"i\": {idx}, \"calls\": {}, \"wall_ns\": {}, \"ns_per_call\": {}, \"ghz_before\": {}, \"ghz_after\": {}, \"cycles_per_call\": {}}}",
         s.calls,
         s.wall_ns,
         jnum(s.ns_per_call, 3),

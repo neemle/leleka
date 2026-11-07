@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: the format tables, PreparedJob, DirectCpuPool and CompletedJob.
+//! Moved out of the parent module by STRA-338: impl GateUpFormat, impl DownFormat, impl PreparedJob, impl DirectCpuPool, impl Drop_for_DirectCpuPool, impl CompletedJob.
 
 #[allow(unused_imports)]
 use super::*;
@@ -14,6 +14,11 @@ impl GateUpFormat {
             Self::Iq2Xxs => 16,
             Self::Iq2Xs => 17,
         }
+    }
+    /// Bytes of one gate or up matrix (`FF` rows of `H` weights) and the bytes per block.
+    pub(super) fn matrix_bytes(self) -> (usize, usize) {
+        let (q, b) = self.block();
+        (H / q * b * FF, b)
     }
     pub(super) fn block(self) -> (usize, usize) {
         match self {
@@ -34,6 +39,11 @@ impl DownFormat {
             Self::Q2_0 => 42,
         }
     }
+    /// Bytes of the down matrix (`H` rows of `FF` weights) and the bytes per block.
+    pub(super) fn matrix_bytes(self) -> (usize, usize) {
+        let (q, b) = self.block();
+        (FF / q * b * H, b)
+    }
     pub(super) fn block(self) -> (usize, usize) {
         match self {
             Self::Iq4Nl => (32, 18),
@@ -41,42 +51,8 @@ impl DownFormat {
         }
     }
 }
-/// `NonFinite` when any block of the three role matrices starts with an FP16 header that is Inf or NaN.
-///
-/// Every admitted family has one FP16 header at each original block start. Integer multipliers are bounded; this is a
-/// guard, never a source proof.
-fn validate_headers(roles: [(&[u8], usize); 3]) -> Result<()> {
-    for (bytes, block) in roles {
-        for at in (0..bytes.len()).step_by(block) {
-            if u16::from_le_bytes([bytes[at], bytes[at + 1]]) & 0x7c00 == 0x7c00 {
-                return Err(Error::NonFinite);
-            }
-        }
-    }
-    Ok(())
-}
-
-/// The complete native G|U|D owner: the three role matrices copied one after the other into one fallible allocation.
-fn join_blob(gate: &[u8], up: &[u8], down: &[u8], gsize: usize, dsize: usize) -> Result<Box<[u8]>> {
-    let size = gsize.checked_mul(2).and_then(|n| n.checked_add(dsize)).ok_or(Error::Shape)?;
-    let mut blob = Vec::new();
-    blob.try_reserve_exact(size).map_err(|_| Error::Allocation)?;
-    blob.extend_from_slice(gate);
-    blob.extend_from_slice(up);
-    blob.extend_from_slice(down);
-    Ok(blob.into_boxed_slice())
-}
-
-/// `rows * H` zeroed output floats in one fallible allocation.
-fn zeroed_output(rows: usize) -> Result<Box<[f32]>> {
-    let mut output = Vec::new();
-    output.try_reserve_exact(rows * H).map_err(|_| Error::Allocation)?;
-    output.resize(rows * H, 0.0);
-    Ok(output.into_boxed_slice())
-}
-
-/// The rows and the input of a job: 1..=MAX_ROWS rows of `H` finite floats.
-fn validate_input(input: &[f32], rows: usize) -> Result<()> {
+/// Row count in range, one `H`-float input row per job row, every input finite.
+fn check_job_input(rows: usize, input: &[f32]) -> Result<()> {
     if !(1..=MAX_ROWS).contains(&rows) || input.len() != rows * H {
         return Err(Error::Shape);
     }
@@ -85,14 +61,41 @@ fn validate_input(input: &[f32], rows: usize) -> Result<()> {
     }
     Ok(())
 }
-
-/// The block (values, bytes) of the gate/up and down formats and the byte sizes of one gate/up and the down matrix.
-fn matrix_sizes(gu: GateUpFormat, down: DownFormat) -> ((usize, usize), (usize, usize), usize, usize) {
-    let (gq, gb) = gu.block();
-    let (dq, db) = down.block();
-    ((gq, gb), (dq, db), H / gq * gb * FF, FF / dq * db * H)
+// Every admitted family has one FP16 header at each original block start.
+// Integer multipliers are bounded; this is a guard, never a source proof.
+fn check_fp16_headers(parts: [(&[u8], usize); 3]) -> Result<()> {
+    for (bytes, block) in parts {
+        for at in (0..bytes.len()).step_by(block) {
+            if u16::from_le_bytes([bytes[at], bytes[at + 1]]) & 0x7c00 == 0x7c00 {
+                return Err(Error::NonFinite);
+            }
+        }
+    }
+    Ok(())
 }
-
+/// The gate/up and down matrices concatenated into one immutable G|U|D owner; the role owners are dropped before
+/// the caller allocates its output.
+fn concat_blob(gate: Box<[u8]>, up: Box<[u8]>, down: Box<[u8]>, (gsize, dsize): (usize, usize)) -> Result<Box<[u8]>> {
+    let size = gsize.checked_mul(2).and_then(|n| n.checked_add(dsize)).ok_or(Error::Shape)?;
+    let mut blob = Vec::new();
+    blob.try_reserve_exact(size).map_err(|_| Error::Allocation)?;
+    blob.extend_from_slice(&gate);
+    blob.extend_from_slice(&up);
+    blob.extend_from_slice(&down);
+    // Drop original role owners before output allocation; all numerical
+    // consumers will use this immutable complete native G|U|D owner.
+    drop(gate);
+    drop(up);
+    drop(down);
+    Ok(blob.into_boxed_slice())
+}
+/// `len` zeroed output floats.
+fn zeroed_output(len: usize) -> Result<Box<[f32]>> {
+    let mut output = Vec::new();
+    output.try_reserve_exact(len).map_err(|_| Error::Allocation)?;
+    output.resize(len, 0.0);
+    Ok(output.into_boxed_slice())
+}
 impl PreparedJob {
     pub fn new(
         gu: GateUpFormat,
@@ -103,19 +106,15 @@ impl PreparedJob {
         input: Box<[f32]>,
         rows: usize,
     ) -> Result<Self> {
-        validate_input(&input, rows)?;
-        let ((_, gb), (_, db), gsize, dsize) = matrix_sizes(gu, down);
+        check_job_input(rows, &input)?;
+        let (gsize, gb) = gu.matrix_bytes();
+        let (dsize, db) = down.matrix_bytes();
         if gate.len() != gsize || up.len() != gsize || down_bytes.len() != dsize {
             return Err(Error::Shape);
         }
-        validate_headers([(&gate[..], gb), (&up[..], gb), (&down_bytes[..], db)])?;
-        let blob = join_blob(&gate, &up, &down_bytes, gsize, dsize)?;
-        // Drop original role owners before output allocation; all numerical
-        // consumers will use this immutable complete native G|U|D owner.
-        drop(gate);
-        drop(up);
-        drop(down_bytes);
-        let output = zeroed_output(rows)?;
+        check_fp16_headers([(&gate, gb), (&up, gb), (&down_bytes, db)])?;
+        let blob = concat_blob(gate, up, down_bytes, (gsize, dsize))?;
+        let output = zeroed_output(rows * H)?;
         Ok(Self { gu, down, gate_bytes: gsize, up_bytes: gsize, down_bytes: dsize, rows, blob, input, output })
     }
     pub fn owned_bytes(&self) -> Result<usize> {
@@ -147,8 +146,7 @@ impl DirectCpuPool {
     pub fn workers(&self) -> usize {
         self.workers
     }
-    /// `LELEKA_POOL_TIMING=1`: the host stage times of `compute_group` summed since the last call, in ms (see
-    /// `POOL_TIMING_STAGES`).
+    /// `LELEKA_POOL_TIMING=1`: the host's stage times of `compute_group` summed since the last call, in ms (see `POOL_TIMING_STAGES`).
     pub fn take_timing(&mut self) -> Option<[f64; POOL_TIMING_STAGES]> {
         self.native.take_timing()
     }

@@ -1,10 +1,8 @@
-//! Start-up report of the CPUs the expert kernels run on and of the kernel family chosen for them (operator log only,
-//! no behaviour).
+//! Start-up report of the CPUs the expert kernels run on and of the kernel family chosen for them (operator log only, no behaviour).
 //!
-//! The kernel family (AVX-512 or AVX2) is decided once per process by `rust_simd::dispatch()`. This report probes every
-//! logical CPU the process may run on (a thread pinned to it, `cpuid`, `xgetbv`) and groups the identical ones, so a
-//! machine with several packages or with unlike cores shows each kind on its own line, and a core that cannot run the
-//! chosen family is named.
+//! The kernel family (AVX-512 or AVX2) is decided once per process by `rust_simd::dispatch()`. This report probes every logical CPU the
+//! process may run on (a thread pinned to it, `cpuid`, `xgetbv`) and groups the identical ones, so a machine with several packages or
+//! with unlike cores shows each kind on its own line, and a core that cannot run the chosen family is named.
 use core::arch::x86_64::{__cpuid, __cpuid_count, _xgetbv};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -16,13 +14,8 @@ struct Core {
 
 const AVX512_NAMES: [&str; 6] = ["F", "BW", "VL", "DQ", "VBMI", "VNNI"];
 
-/// The text of the 48 brand bytes of CPUID leaves 0x80000002..=0x80000004: NULs and blanks trimmed at both ends.
-fn brand_text(raw: &[u8]) -> String {
-    String::from_utf8_lossy(raw).trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_owned()
-}
-
-/// The brand string of the CPU the calling thread runs on; empty when the CPU has no brand leaves.
-fn read_brand() -> String {
+/// The CPU brand string from the extended leaves (empty when the CPU has none).
+fn brand_string() -> String {
     if __cpuid(0x8000_0000).eax < 0x8000_0004 {
         return String::new();
     }
@@ -33,41 +26,45 @@ fn read_brand() -> String {
             raw.extend_from_slice(&w.to_le_bytes());
         }
     }
-    brand_text(&raw)
+    String::from_utf8_lossy(&raw).trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_owned()
 }
 
-/// AVX2, FMA and F16C usable: the CPUID.1 ECX bits, the YMM state enabled in XCR0, the AVX2 bit of leaf 7.
-fn has_avx2(c1: u32, xcr0: u64, l7_ebx: u32) -> bool {
-    [12, 27, 28, 29].iter().all(|b| c1 & (1 << b) != 0) && xcr0 & 6 == 6 && l7_ebx & (1 << 5) != 0
-}
-
-/// F, BW, VL, DQ, VBMI, VNNI (in `AVX512_NAMES` order) present and the ZMM state enabled by the OS.
-fn avx512_flags(osxsave: bool, xcr0: u64, l7_ebx: u32, l7_ecx: u32) -> [bool; 6] {
-    let os512 = osxsave && xcr0 & 0xe6 == 0xe6;
-    let bits = [
-        l7_ebx & (1 << 16) != 0,
-        l7_ebx & (1 << 30) != 0,
-        l7_ebx & (1 << 31) != 0,
-        l7_ebx & (1 << 17) != 0,
-        l7_ecx & (1 << 1) != 0,
-        l7_ecx & (1 << 11) != 0,
-    ];
-    bits.map(|b| b && os512)
+/// AVX2/FMA/F16C and the six AVX-512 subsets of the calling core (leaf 7 must exist).
+///
+/// # Safety
+/// CPUID is always available on x86_64; XGETBV only after the OSXSAVE bit is seen.
+unsafe fn feature_bits() -> (bool, [bool; 6]) {
+    unsafe {
+        let c1 = __cpuid(1).ecx;
+        let osxsave = c1 & (1 << 27) != 0;
+        let xcr0 = if osxsave { _xgetbv(0) } else { 0 };
+        let l7 = __cpuid_count(7, 0);
+        let avx2 = [12, 27, 28, 29].iter().all(|b| c1 & (1 << b) != 0) && xcr0 & 6 == 6 && l7.ebx & (1 << 5) != 0;
+        let os512 = osxsave && xcr0 & 0xe6 == 0xe6;
+        let bits = [
+            l7.ebx & (1 << 16) != 0,
+            l7.ebx & (1 << 30) != 0,
+            l7.ebx & (1 << 31) != 0,
+            l7.ebx & (1 << 17) != 0,
+            l7.ecx & (1 << 1) != 0,
+            l7.ecx & (1 << 11) != 0,
+        ];
+        (avx2, bits.map(|b| b && os512))
+    }
 }
 
 /// The features of the core the calling thread runs on. The gates mirror `rust_simd::probe_avx2` / `probe_avx512`.
 fn probe() -> Core {
-    let max = __cpuid(0).eax;
-    let brand = read_brand();
-    if max < 7 {
-        return Core { brand, avx2: false, avx512: [false; 6] };
+    // SAFETY: CPUID is always available on x86_64; XGETBV only after the OSXSAVE bit is seen.
+    unsafe {
+        let max = __cpuid(0).eax;
+        let brand = brand_string();
+        if max < 7 {
+            return Core { brand, avx2: false, avx512: [false; 6] };
+        }
+        let (avx2, avx512) = feature_bits();
+        Core { brand, avx2, avx512 }
     }
-    let c1 = __cpuid(1).ecx;
-    let osxsave = c1 & (1 << 27) != 0;
-    // SAFETY: XGETBV only after the OSXSAVE bit is seen.
-    let xcr0 = if osxsave { unsafe { _xgetbv(0) } } else { 0 };
-    let l7 = __cpuid_count(7, 0);
-    Core { brand, avx2: has_avx2(c1, xcr0, l7.ebx), avx512: avx512_flags(osxsave, xcr0, l7.ebx, l7.ecx) }
 }
 
 fn avx512_complete(c: &Core) -> bool {
@@ -92,39 +89,30 @@ fn ranges(cpus: &[usize]) -> String {
     out
 }
 
-/// A pinned probe thread for logical CPU `cpu`; a refused pin probes wherever the thread runs (the line then shows
-/// that CPU kind). `None` when the probe thread panicked.
-fn probe_pinned(cpu: usize) -> Option<Core> {
-    std::thread::spawn(move || {
-        let previous = crate::rust_topology::pin_current_thread(cpu as i32);
-        let core = probe();
-        crate::rust_topology::restore_thread_affinity(previous);
-        core
-    })
-    .join()
-    .ok()
-}
-
-/// Adds `cpu` to the group of identical cores `core` belongs to, or starts a new group.
-fn push_group(groups: &mut Vec<(Core, Vec<usize>)>, core: Core, cpu: usize) {
-    match groups.iter_mut().find(|(g, _)| *g == core) {
-        Some((_, cpus)) => cpus.push(cpu),
-        None => groups.push((core, vec![cpu])),
-    }
-}
-
-/// Every logical CPU the process may run on (at most 256), probed on its own thread and grouped by identical features.
+/// The logical CPUs the process may run on, grouped by identical probe result (first-seen order).
 fn probe_groups() -> Vec<(Core, Vec<usize>)> {
     let n = std::thread::available_parallelism().map_or(1, |n| n.get()).min(256);
     let mut groups: Vec<(Core, Vec<usize>)> = Vec::new();
     for cpu in 0..n {
-        let Some(core) = probe_pinned(cpu) else { continue };
-        push_group(&mut groups, core, cpu);
+        // a pinned probe thread per logical CPU; a refused pin probes wherever the thread runs (the line then shows
+        // that CPU's kind)
+        let core = std::thread::spawn(move || {
+            let previous = crate::rust_topology::pin_current_thread(cpu as i32);
+            let core = probe();
+            crate::rust_topology::restore_thread_affinity(previous);
+            core
+        })
+        .join();
+        let Ok(core) = core else { continue };
+        match groups.iter_mut().find(|(g, _)| *g == core) {
+            Some((_, cpus)) => cpus.push(cpu),
+            None => groups.push((core, vec![cpu])),
+        }
     }
     groups
 }
 
-/// The AVX-512 part of a core line: all of the six extensions, none, or which ones the core has and lacks.
+/// The AVX-512 part of a core line: all, none, or which subsets it has and lacks.
 fn avx512_summary(core: &Core) -> String {
     let have: Vec<&str> = AVX512_NAMES.iter().zip(core.avx512).filter(|(_, b)| *b).map(|(n, _)| *n).collect();
     let lacks: Vec<&str> = AVX512_NAMES.iter().zip(core.avx512).filter(|(_, b)| !*b).map(|(n, _)| *n).collect();
@@ -137,18 +125,7 @@ fn avx512_summary(core: &Core) -> String {
     }
 }
 
-/// The kernel family the core itself can run.
-fn core_family(core: &Core) -> &'static str {
-    if avx512_complete(core) {
-        "AVX-512"
-    } else if core.avx2 {
-        "AVX2"
-    } else {
-        "none (unsupported)"
-    }
-}
-
-/// The line of one group of identical logical CPUs.
+/// The report line of one group of identical logical CPUs.
 fn core_line(core: &Core, cpus: &[usize]) -> String {
     format!(
         "cpu: logical {} ({}): {}; AVX2/FMA/F16C: {}; {}; kernel family on this core: {}",
@@ -157,23 +134,24 @@ fn core_line(core: &Core, cpus: &[usize]) -> String {
         if core.brand.is_empty() { "unknown model" } else { &core.brand },
         if core.avx2 { "yes" } else { "no" },
         avx512_summary(core),
-        core_family(core)
+        if avx512_complete(core) {
+            "AVX-512"
+        } else if core.avx2 {
+            "AVX2"
+        } else {
+            "none (unsupported)"
+        }
     )
 }
 
-/// The environment switches that change the kernel family, in the order they are reported.
-fn family_switches() -> Vec<&'static str> {
+/// The line with the kernel family the process chose and the environment switches that changed it.
+fn process_line(dispatch: &crate::rust_simd::Dispatch) -> String {
     let mut switches = Vec::new();
     for name in ["STRATA_FORCE_AVX2", "STRATA_NO_IQ512", "STRATA_NO_IQ256", "STRATA_NO_IQ4NL"] {
         if std::env::var_os(name).is_some() {
             switches.push(name);
         }
     }
-    switches
-}
-
-/// The line with the kernel family the process chose and the switches that changed it.
-fn process_line(dispatch: &crate::rust_simd::Dispatch, switches: &[&str]) -> String {
     format!(
         "cpu: process kernel family {} (IQ rows: 512-bit {}, 256-bit {}; IQ4_NL {}){}",
         if dispatch.avx512 { "AVX-512" } else { "AVX2" },
@@ -184,27 +162,22 @@ fn process_line(dispatch: &crate::rust_simd::Dispatch, switches: &[&str]) -> Str
     )
 }
 
-/// True when some group disagrees with the process family in a way that matters: the process uses AVX-512 and the
-/// group lacks it, or the group has all of it and the process does not use it.
-fn differs_in_avx512(groups: &[(Core, Vec<usize>)], dispatch: &crate::rust_simd::Dispatch) -> bool {
-    groups.len() > 1
-        && groups.iter().any(|(c, _)| avx512_complete(c) != dispatch.avx512 && (dispatch.avx512 || avx512_complete(c)))
-}
-
-const MIXED_AVX512_WARNING: &str = concat!(
-    "cpu: WARNING: the logical CPUs differ in AVX-512 support but the kernel family is chosen once per process; ",
-    "a worker pinned to a core without it would fault or be refused"
-);
-
-/// One line per kind of logical CPU, then one line with the kernel family the process chose and the switches that
-/// changed it.
+/// One line per kind of logical CPU, then one line with the kernel family the process chose and the switches that changed it.
 pub fn cpu_kernel_report() -> Vec<String> {
     let groups = probe_groups();
     let mut lines: Vec<String> = groups.iter().map(|(core, cpus)| core_line(core, cpus)).collect();
     let dispatch = crate::rust_simd::dispatch();
-    lines.push(process_line(dispatch, &family_switches()));
-    if differs_in_avx512(&groups, dispatch) {
-        lines.push(MIXED_AVX512_WARNING.to_owned());
+    lines.push(process_line(dispatch));
+    if groups.len() > 1
+        && groups.iter().any(|(c, _)| avx512_complete(c) != dispatch.avx512 && (dispatch.avx512 || avx512_complete(c)))
+    {
+        lines.push(
+            concat!(
+                "cpu: WARNING: the logical CPUs differ in AVX-512 support but the kernel family is chosen once per ",
+                "process; a worker pinned to a core without it would fault or be refused"
+            )
+            .to_owned(),
+        );
     }
     lines
 }

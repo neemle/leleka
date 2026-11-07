@@ -4,13 +4,9 @@ use super::rust_simd::{half, hsum_ggml};
 use super::rust_types::{Q8K, Q8Zero};
 use super::{Error, Result};
 use std::arch::x86_64::*;
-
-mod q4_k_block;
-use q4_k_block::{q4k_add_mins, q4k_expand, q4k_reduce, q4k_scales_mins, q4k_sum};
-// Bounds: every row walk is chunks_exact(block)/safe slicing with a `y[ib]` safe index; raw loads read 16 bytes of a
-// block at offset (2|4|6|8) <= block-16, 32 bytes of Q8One/Q8Zero.qs ([i8;32]) or Q8K.qs/bsums ([i8;256]/[i16;16] = 32
-// bytes). bf16_* are `pub` safe wrappers: shape-checked with checked_mul, then avx2_ok() (AVX2+FMA) before the unsafe
-// leaf.
+// Bounds: every row walk is chunks_exact(block)/safe slicing with a `y[ib]` safe index; raw loads read 16 bytes of a block
+// at offset (2|4|6|8) <= block-16, 32 bytes of Q8One/Q8Zero.qs ([i8;32]) or Q8K.qs/bsums ([i8;256]/[i16;16] = 32 bytes).
+// bf16_* are `pub` safe wrappers: shape-checked with checked_mul, then avx2_ok() (AVX2+FMA) before the unsafe leaf.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub(super) struct Q8One {
@@ -114,9 +110,83 @@ pub(super) unsafe fn q5_one_dot(row: &[u8], ys: &[&[Q8One]], res: &mut [f32]) {
         }
     }
 }
+/// The per-block weight tables of a Q4_K block: min scales and the low/high nibble planes with their scale shuffles.
+struct Q4kBlock {
+    mins: __m128i,
+    ql: [__m256i; 4],
+    qh: [__m256i; 4],
+    sl: [__m256i; 4],
+    sh: [__m256i; 4],
+}
+/// The 6-bit scales (as 16-bit lanes duplicated across both halves) and mins of a Q4_K block's packed scale bytes.
+#[target_feature(enable = "avx2,fma,f16c")]
+unsafe fn q4k_scales(x: &[u8]) -> (__m128i, __m256i) {
+    let mut u = [0u32; 4];
+    for j in 0..3 {
+        u[j] = u32::from_le_bytes(x[4 + j * 4..8 + j * 4].try_into().unwrap());
+    }
+    u[3] = ((u[2] >> 4) & 0x0f0f0f0f) | (((u[1] >> 6) & 0x03030303) << 4);
+    let aux = u[1] & 0x3f3f3f3f;
+    u[1] = (u[2] & 0x0f0f0f0f) | (((u[0] >> 6) & 0x03030303) << 4);
+    u[2] = aux;
+    u[0] &= 0x3f3f3f3f;
+    let ms = _mm256_cvtepu8_epi16(_mm_set_epi32(u[3] as i32, u[2] as i32, u[1] as i32, u[0] as i32));
+    let mins = _mm256_extracti128_si256::<1>(ms);
+    let s128 = _mm256_castsi256_si128(ms);
+    (mins, _mm256_inserti128_si256::<1>(_mm256_castsi128_si256(s128), s128))
+}
+/// Unpack one Q4_K weight block into its nibble planes and scale shuffles.
+#[target_feature(enable = "avx2,fma,f16c")]
+unsafe fn q4k_unpack(x: &[u8]) -> Q4kBlock {
+    unsafe {
+        let (mins, scales) = q4k_scales(x);
+        let mut ql = [_mm256_setzero_si256(); 4];
+        let mut qh = ql;
+        let mut sl = ql;
+        let mut sh = ql;
+        for j in 0..4 {
+            let mut l = [0i8; 32];
+            let mut h = [0i8; 32];
+            for k in 0..32 {
+                l[k] = (4 * j + k % 2) as i8;
+                h[k] = (4 * j + 2 + k % 2) as i8;
+            }
+            sl[j] = _mm256_shuffle_epi8(scales, _mm256_loadu_si256(l.as_ptr().cast()));
+            sh[j] = _mm256_shuffle_epi8(scales, _mm256_loadu_si256(h.as_ptr().cast()));
+            let q = _mm256_loadu_si256(x.as_ptr().add(16 + j * 32).cast());
+            ql[j] = _mm256_and_si256(q, _mm256_set1_epi8(15));
+            qh[j] = _mm256_and_si256(_mm256_srli_epi16::<4>(q), _mm256_set1_epi8(15));
+        }
+        Q4kBlock { mins, ql, qh, sl, sh }
+    }
+}
+/// One token's block: fold the mins correction into `acc_m` and the scaled integer dot into `acc`.
+#[target_feature(enable = "avx2,fma,f16c")]
+unsafe fn q4k_token(w: &Q4kBlock, y: &Q8K, (xd, xdmin): (f32, f32), acc: &mut __m256, acc_m: &mut __m128) {
+    unsafe {
+        let d = y.d * xd;
+        let dm = -y.d * xdmin;
+        let sums = _mm256_loadu_si256(y.bsums.as_ptr().cast());
+        let sums = _mm_hadd_epi16(_mm256_extracti128_si256::<0>(sums), _mm256_extracti128_si256::<1>(sums));
+        let prod = _mm_madd_epi16(w.mins, sums);
+        *acc_m = _mm_fmadd_ps(_mm_set1_ps(dm), _mm_cvtepi32_ps(prod), *acc_m);
+        let mut sumi = _mm256_setzero_si256();
+        for j in 0..4 {
+            let lo = _mm256_madd_epi16(
+                w.sl[j],
+                _mm256_maddubs_epi16(w.ql[j], _mm256_loadu_si256(y.qs.as_ptr().add(j * 64).cast())),
+            );
+            let hi = _mm256_madd_epi16(
+                w.sh[j],
+                _mm256_maddubs_epi16(w.qh[j], _mm256_loadu_si256(y.qs.as_ptr().add(j * 64 + 32).cast())),
+            );
+            sumi = _mm256_add_epi32(sumi, _mm256_add_epi32(lo, hi));
+        }
+        *acc = _mm256_fmadd_ps(_mm256_set1_ps(d), _mm256_cvtepi32_ps(sumi), *acc);
+    }
+}
 #[target_feature(enable = "avx2,fma,f16c")]
 pub(super) unsafe fn q4_k_dot(row: &[u8], ys: &[&[Q8K]], res: &mut [f32]) {
-    // SAFETY: the target features of this fn cover the intrinsics and helpers below; loads stay inside whole arrays.
     unsafe {
         let mut acc = [_mm256_setzero_ps(); 8];
         let mut acc_m = [_mm_setzero_ps(); 8];
@@ -124,23 +194,20 @@ pub(super) unsafe fn q4_k_dot(row: &[u8], ys: &[&[Q8K]], res: &mut [f32]) {
         for (ib, x) in row.chunks_exact(144).enumerate() {
             let xd = half(u16::from_le_bytes([x[0], x[1]]));
             let xdmin = half(u16::from_le_bytes([x[2], x[3]]));
-            let (scales, mins) = q4k_scales_mins(x);
-            let block = q4k_expand(x, scales);
+            let w = q4k_unpack(x);
             for t in 0..ys.len() {
-                let y = &ys[t][ib];
-                let d = y.d * xd;
-                let dm = -y.d * xdmin;
-                acc_m[t] = q4k_add_mins(mins, y, dm, acc_m[t]);
-                let sumi = q4k_sum(&block, y);
-                acc[t] = _mm256_fmadd_ps(_mm256_set1_ps(d), _mm256_cvtepi32_ps(sumi), acc[t]);
+                q4k_token(&w, &ys[t][ib], (xd, xdmin), &mut acc[t], &mut acc_m[t]);
             }
         }
         for t in 0..ys.len() {
-            res[t] = q4k_reduce(acc[t], acc_m[t]);
+            let m = _mm_add_ps(acc_m[t], _mm_movehl_ps(acc_m[t], acc_m[t]));
+            let m = _mm_add_ss(m, _mm_movehdup_ps(m));
+            res[t] = hsum_ggml(acc[t]) + _mm_cvtss_f32(m);
         }
     }
 }
-fn small_block_bytes(kind: i32) -> usize {
+/// Bytes per block of the small kinds 2 (Q4_0), 3 (Q4_1), 6 (Q5_0), 7 (Q5_1), 8 (Q8_0).
+fn small_block(kind: i32) -> usize {
     match kind {
         2 => 18,
         3 => 20,
@@ -150,31 +217,9 @@ fn small_block_bytes(kind: i32) -> usize {
         _ => unreachable!(),
     }
 }
-/// Activation block `ib`: its scale, its 32 quants and, for Q8One only, the weight-min x activation-sum term.
-#[target_feature(enable = "avx2,fma,f16c")]
-#[inline]
-unsafe fn small_activation(
-    x: &[u8],
-    zero: Option<&[Q8Zero]>,
-    one: Option<&[Q8One]>,
-    ib: usize,
-) -> (f32, __m256i, Option<f32>) {
-    // SAFETY: the 32-byte loads read the whole [i8; 32] `qs` of a safely indexed block.
-    unsafe {
-        if let Some(y) = zero {
-            (half(y[ib].d), _mm256_loadu_si256(y[ib].qs.as_ptr().cast()), None)
-        } else {
-            let y = one.unwrap();
-            let term = half(u16::from_le_bytes([x[2], x[3]])) * half(y[ib].s);
-            (half(y[ib].d), _mm256_loadu_si256(y[ib].qs.as_ptr().cast()), Some(term))
-        }
-    }
-}
-/// The 32 signed weight quants of one block `x` of format `kind`.
+/// The 32 unpacked weight bytes of one small-kind block `x`.
 #[target_feature(enable = "avx2")]
-#[inline]
 unsafe fn small_weights(kind: i32, x: &[u8]) -> __m256i {
-    // SAFETY: the target features of this fn cover the intrinsics and helpers below; loads stay inside whole arrays.
     unsafe {
         match kind {
             2 => _mm256_sub_epi8(nibbles(x.as_ptr().add(2)), _mm256_set1_epi8(8)),
@@ -192,33 +237,40 @@ unsafe fn small_weights(kind: i32, x: &[u8]) -> __m256i {
         }
     }
 }
-/// The 32 products summed in pairs: unsigned weights for the formats with a min (3, 7), signed for the others.
-#[target_feature(enable = "avx2")]
-#[inline]
-unsafe fn small_products(kind: i32, qx: __m256i, qy: __m256i) -> __m256 {
-    // SAFETY: the target features of this fn cover the intrinsics and helpers below; loads stay inside whole arrays.
+/// The activation scale and bytes of block `ib` (Q8_0 `zero` or Q8_1-style `one`); the `one` form also adds its
+/// min term to `sums`.
+#[target_feature(enable = "avx2,fma,f16c")]
+unsafe fn small_acts(
+    (zero, one): (Option<&[Q8Zero]>, Option<&[Q8One]>),
+    ib: usize,
+    x: &[u8],
+    sums: &mut f32,
+) -> (f32, __m256i) {
     unsafe {
-        if matches!(kind, 3 | 7) {
-            super::rust_ggml_native::unsigned_pairs(qx, qy).unwrap_or_else(|| unsigned_dot(qx, qy))
+        if let Some(y) = zero {
+            (half(y[ib].d), _mm256_loadu_si256(y[ib].qs.as_ptr().cast()))
         } else {
-            super::rust_ggml_native::signed_pairs(qx, qy).unwrap_or_else(|| signed_dot(qx, qy))
+            let y = one.unwrap();
+            *sums += half(u16::from_le_bytes([x[2], x[3]])) * half(y[ib].s);
+            (half(y[ib].d), _mm256_loadu_si256(y[ib].qs.as_ptr().cast()))
         }
     }
 }
 #[target_feature(enable = "avx2,fma,f16c")]
 pub(super) unsafe fn small_dot(kind: i32, row: &[u8], zero: Option<&[Q8Zero]>, one: Option<&[Q8One]>) -> f32 {
-    // SAFETY: the target features of this fn cover the intrinsics and helpers below; loads stay inside whole arrays.
     unsafe {
-        let block = small_block_bytes(kind);
+        let block = small_block(kind);
         let mut acc = _mm256_setzero_ps();
         let mut sums = 0.0;
         for (ib, x) in row.chunks_exact(block).enumerate() {
             let xd = half(u16::from_le_bytes([x[0], x[1]]));
-            let (yd, qy, term) = small_activation(x, zero, one, ib);
-            if let Some(term) = term {
-                sums += term;
-            }
-            let q = small_products(kind, small_weights(kind, x), qy);
+            let (yd, qy) = small_acts((zero, one), ib, x, &mut sums);
+            let qx = small_weights(kind, x);
+            let q = if matches!(kind, 3 | 7) {
+                super::rust_ggml_native::unsigned_pairs(qx, qy).unwrap_or_else(|| unsigned_dot(qx, qy))
+            } else {
+                super::rust_ggml_native::signed_pairs(qx, qy).unwrap_or_else(|| signed_dot(qx, qy))
+            };
             acc = if kind == 7 {
                 _mm256_fmadd_ps(q, _mm256_set1_ps(xd * yd), acc)
             } else {

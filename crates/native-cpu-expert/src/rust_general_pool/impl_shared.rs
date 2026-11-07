@@ -11,15 +11,6 @@ impl Shared {
             self.sleep_cv.notify_all();
         }
     }
-    /// Opens a phase of `tasks` tasks: resets `done`, tags `head` with the next epoch, wakes the workers; returns the
-    /// epoch.
-    pub(super) fn open_epoch(&self, tasks: usize) -> u32 {
-        self.done.0.store(0, Ordering::Relaxed);
-        let e = self.epoch.0.load(Ordering::Relaxed).wrapping_add(1);
-        self.head.0.store(((e as u64) << 32) | ((tasks as u64) << 16), Ordering::Release);
-        self.publish();
-        e
-    }
     pub(super) fn claim(&self, e: u32) -> Option<usize> {
         let mut h = self.head.0.load(Ordering::Acquire);
         loop {
@@ -58,8 +49,8 @@ impl Shared {
         super::super::rust_platform::pin(core);
         let mut seen = 0;
         self.parked.0.fetch_add(1, Ordering::AcqRel);
-        while self.await_epoch(id, seen) {
-            if self.stop.0.load(Ordering::Acquire) {
+        loop {
+            if !self.await_epoch(id, seen) || self.stop.0.load(Ordering::Acquire) {
                 return;
             }
             seen = self.epoch.0.load(Ordering::Acquire);
@@ -70,7 +61,7 @@ impl Shared {
             self.parked.0.fetch_add(1, Ordering::AcqRel);
         }
     }
-    /// Spins, then sleeps on the condvar, until the epoch moves past `seen`; `false` when the pool was told to stop.
+    /// Spin (then sleep) until the epoch moves past `seen`; false when the pool is stopping.
     fn await_epoch(&self, id: usize, seen: u32) -> bool {
         let at = Instant::now();
         let mut spins = 0u32;
@@ -87,7 +78,6 @@ impl Shared {
         }
         true
     }
-    /// The slow wait of a worker that spun past `spin`: counted as a sleeper, woken by `publish` or by `stop`.
     fn sleep_until_epoch(&self, id: usize, seen: u32) {
         let mut lk = self.sleep_mu.lock().unwrap_or_else(|p| p.into_inner());
         self.state(id, -2);

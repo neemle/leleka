@@ -37,47 +37,30 @@ pub fn quantize_row_ref(kind: Kind, x: &[f32], y: &mut [u8]) -> Result<()> {
     }
     Ok(())
 }
-/// Whether the chunk start, row width and imatrix of a `quantize_chunk` call are consistent with the format.
-fn chunk_arguments_ok(kind: Kind, start: usize, n_per_row: usize, imatrix: Option<&[f32]>) -> bool {
-    !(n_per_row == 0
+/// Argument shapes of a chunk quantization: a row length, a row-aligned block-aligned start, a matching importance
+/// matrix where the kind needs one.
+fn check_chunk_args(kind: Kind, start: usize, n_per_row: usize, imatrix: Option<&[f32]>) -> Result<()> {
+    if n_per_row == 0
         || start % kind.block().0 != 0
         || start % n_per_row != 0
         || imatrix.is_some_and(|w| w.len() != n_per_row)
-        || requires_imatrix(kind) && imatrix.is_none())
+        || requires_imatrix(kind) && imatrix.is_none()
+    {
+        return Err(Error::Shape);
+    }
+    Ok(())
 }
-/// The element end, the output byte range and the row size of a chunk.
-struct ChunkSpan {
-    end: usize,
-    at: usize,
-    outend: usize,
+/// Source end, destination start and end, and the byte count of `nrows` rows of `n_per_row` weights from `start`.
+fn chunk_extents(
+    (start, nrows, n_per_row): (usize, usize, usize),
     rowbytes: usize,
-    bytes: usize,
-}
-fn chunk_span(kind: Kind, start: usize, nrows: usize, n_per_row: usize) -> Result<ChunkSpan> {
-    let rowbytes = kind.row_bytes(n_per_row)?;
+) -> Result<(usize, usize, usize, usize)> {
     let n = nrows.checked_mul(n_per_row).ok_or(Error::Shape)?;
     let end = start.checked_add(n).ok_or(Error::Shape)?;
     let at = (start / n_per_row).checked_mul(rowbytes).ok_or(Error::Shape)?;
     let bytes = nrows.checked_mul(rowbytes).ok_or(Error::Shape)?;
     let outend = at.checked_add(bytes).ok_or(Error::Shape)?;
-    Ok(ChunkSpan { end, at, outend, rowbytes, bytes })
-}
-fn inputs_finite(x: &[f32], imatrix: Option<&[f32]>) -> bool {
-    !(x.iter().any(|x| !x.is_finite()) || imatrix.is_some_and(|w| w.iter().any(|x| !x.is_finite() || *x < 0.0)))
-}
-fn quantize_rows(
-    kind: Kind,
-    src: &[f32],
-    dst: &mut [u8],
-    (n_per_row, rowbytes): (usize, usize),
-    imatrix: Option<&[f32]>,
-) -> Result<()> {
-    for (x, y) in src.chunks_exact(n_per_row).zip(dst.chunks_exact_mut(rowbytes)) {
-        if !super::rust_weight_quant::row_without_iq(kind, x, y, imatrix, false)? {
-            super::rust_weight_iq::row(kind, x, y, imatrix)?;
-        }
-    }
-    Ok(())
+    Ok((end, at, outend, bytes))
 }
 pub fn quantize_chunk(
     kind: Kind,
@@ -88,18 +71,30 @@ pub fn quantize_chunk(
     n_per_row: usize,
     imatrix: Option<&[f32]>,
 ) -> Result<usize> {
-    if !chunk_arguments_ok(kind, start, n_per_row, imatrix) {
+    check_chunk_args(kind, start, n_per_row, imatrix)?;
+    let rowbytes = kind.row_bytes(n_per_row)?;
+    let (end, at, outend, bytes) = chunk_extents((start, nrows, n_per_row), rowbytes)?;
+    if end > src.len() || outend > dst.len() {
         return Err(Error::Shape);
     }
-    let span = chunk_span(kind, start, nrows, n_per_row)?;
-    if span.end > src.len() || span.outend > dst.len() {
-        return Err(Error::Shape);
+    check_chunk_finite(&src[start..end], imatrix)?;
+    quantize_init(kind)?;
+    for (x, y) in src[start..end].chunks_exact(n_per_row).zip(dst[at..outend].chunks_exact_mut(rowbytes)) {
+        quantize_row_chunk(kind, x, y, imatrix)?;
     }
-    if !inputs_finite(&src[start..span.end], imatrix) {
+    Ok(bytes)
+}
+/// Source weights finite; importance weights finite and non-negative.
+fn check_chunk_finite(src: &[f32], imatrix: Option<&[f32]>) -> Result<()> {
+    if src.iter().any(|x| !x.is_finite()) || imatrix.is_some_and(|w| w.iter().any(|x| !x.is_finite() || *x < 0.0)) {
         return Err(Error::NonFinite);
     }
-    quantize_init(kind)?;
-    let rows = (n_per_row, span.rowbytes);
-    quantize_rows(kind, &src[start..span.end], &mut dst[span.at..span.outend], rows, imatrix)?;
-    Ok(span.bytes)
+    Ok(())
+}
+/// One row of a chunk: the non-IQ quantizers first, the IQ family when they decline the kind.
+fn quantize_row_chunk(kind: Kind, x: &[f32], y: &mut [u8], imatrix: Option<&[f32]>) -> Result<()> {
+    if !super::rust_weight_quant::row_without_iq(kind, x, y, imatrix, false)? {
+        super::rust_weight_iq::row(kind, x, y, imatrix)?;
+    }
+    Ok(())
 }

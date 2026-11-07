@@ -54,6 +54,9 @@ use set_oracle_q8_zero_fn::row512;
 pub use set_oracle_q8_zero_fn::set_oracle_q8_zero;
 #[allow(unused_imports)]
 use set_oracle_q8_zero_fn::unpack32;
+mod pair_rows_fn;
+#[allow(unused_imports)]
+use pair_rows_fn::{act_refs, down_row, gate_up_pair};
 mod admit_fn;
 #[allow(unused_imports)]
 use admit_fn::admit;
@@ -67,9 +70,6 @@ pub use admit_fn::expert_quantized;
 pub use admit_fn::expert_scalar;
 #[allow(unused_imports)]
 pub use admit_fn::gate_up_rows;
-mod row_slices;
-#[allow(unused_imports)]
-use row_slices::{activation_refs, down_row, gate_row, store_cells, store_silu_cells, up_row};
 mod gate_each_fn;
 #[allow(unused_imports)]
 pub(super) use gate_each_fn::down_each;
