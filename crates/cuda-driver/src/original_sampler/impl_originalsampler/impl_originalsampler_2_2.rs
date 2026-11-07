@@ -149,16 +149,26 @@ impl<'ctx> OriginalSampler<'ctx> {
         let mut commands = Vec::new();
         commands.try_reserve_exact(2).map_err(|_| Error::HostAllocation)?;
         let a = SampleArgs { source, history, output, shared, rows, nv: self.vocab as i32, hist: self.history as i32 };
+        self.push_commands(&mut commands, a, params, (path, split))?;
+        Ok(commands)
+    }
+    fn push_commands(
+        &self,
+        commands: &mut Vec<Launch>,
+        a: SampleArgs,
+        params: SamplerParams,
+        (path, split): (SamplerPath, bool),
+    ) -> Result<()> {
         if params.greedy || params.temperature <= 0.0 {
             commands.push(a.greedy(params));
         } else if path == SamplerPath::Old {
             commands.push(a.old(params));
         } else if split {
-            self.push_split(&mut commands, a, params)?;
+            self.push_split(commands, a, params)?;
         } else {
             commands.push(a.fused(params));
         }
-        Ok(commands)
+        Ok(())
     }
     fn push_split(&self, commands: &mut Vec<Launch>, a: SampleArgs, params: SamplerParams) -> Result<()> {
         let k = (if params.top_k > 0 && params.top_k < 64 { params.top_k } else { 64 }).min(a.nv);

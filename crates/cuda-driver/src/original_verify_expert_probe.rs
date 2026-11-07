@@ -258,20 +258,19 @@ impl<'ctx> OriginalExpertTierProbe<'ctx> {
         rows: usize,
         ring: u32,
     ) -> Result<Vec<f32>> {
-        let a = physical.mapped[11]
-            .try_borrow()
-            .map_err(|_| Error::InvalidQwenShape)?
-            .as_ref()
-            .ok_or(Error::ContextPoisoned)?
-            .read_u32(0)?;
+        let a = published_ring(physical)?;
         if a != ring {
             self.bank.as_mut().ok_or(Error::ContextPoisoned)?.publish_empty_plan(0, ring)?;
         }
         self.flag(10, ring)?;
-        self.compute.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;
-        self.copy.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;
+        self.drain_streams()?;
         self.bank.as_mut().ok_or(Error::ContextPoisoned)?.release_pcie_sources();
         self.read_parts(context, rows)
+    }
+    fn drain_streams(&self) -> Result<()> {
+        self.compute.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;
+        self.copy.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;
+        Ok(())
     }
     fn read_parts(&self, context: &Context<'_>, rows: usize) -> Result<Vec<f32>> {
         let g = self.bank()?.geometry();
@@ -326,6 +325,16 @@ fn mapped_rows<'a>(physical: &'a Physical<'_>) -> Result<(MappedRef<'a>, MappedR
     let ids = physical.mapped[7].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
     let w = physical.mapped[8].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
     Ok((x, ids, w))
+}
+
+/// The ring number the mapped plan staging last published.
+fn published_ring(physical: &Physical<'_>) -> Result<u32> {
+    physical.mapped[11]
+        .try_borrow()
+        .map_err(|_| Error::InvalidQwenShape)?
+        .as_ref()
+        .ok_or(Error::ContextPoisoned)?
+        .read_u32(0)
 }
 
 fn f32_bytes(v: &[f32]) -> Vec<u8> {

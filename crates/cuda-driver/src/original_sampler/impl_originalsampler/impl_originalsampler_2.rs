@@ -56,6 +56,14 @@ impl<'ctx> OriginalSampler<'ctx> {
                 *slot = Some(context.allocate(bytes)?);
             }
         }
+        self.load_module_and_mapped(ptx)?;
+        if context.memory_info()?.0 < RESERVE {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok(())
+    }
+    fn load_module_and_mapped(&mut self, ptx: &'static [u8]) -> Result<()> {
+        let context = self.context;
         let guard = context.enter()?;
         let load: Result<()> = (|| {
             self.module = Some(KernelModule::load(ptx, ENTRIES)?);
@@ -66,11 +74,7 @@ impl<'ctx> OriginalSampler<'ctx> {
         if load.is_err() || pop.is_err() {
             context.poisoned.set(true);
         }
-        combine(load, pop)?;
-        if context.memory_info()?.0 < RESERVE {
-            return Err(Error::BudgetExceeded);
-        }
-        Ok(())
+        combine(load, pop)
     }
     pub fn allocated_bytes(&self) -> usize {
         self.buffers.iter().flatten().chain(self.retired.iter()).map(DeviceBuffer::len).sum()

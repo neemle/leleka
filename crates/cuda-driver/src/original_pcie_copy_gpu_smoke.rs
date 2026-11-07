@@ -299,7 +299,8 @@ fn bandwidth_case(stream: &mut OriginalGpuStream<'_>, destination: u64, source: 
 fn report_bandwidth(locked: bool, piece: usize, extent: (usize, usize), total: f64, in_calls: std::time::Duration) {
     let (size, copies) = extent;
     println!(
-        "pcie copy bandwidth: {} source, {:>5} KiB pieces: {:.2} GB/s; the calls took {:.0}% of the time on the calling thread ({:.0} us per call)",
+        "pcie copy bandwidth: {} source, {:>5} KiB pieces: {:.2} GB/s; the calls took {:.0}% of the time on the \
+         calling thread ({:.0} us per call)",
         if locked { "page-locked" } else { "pageable   " },
         piece >> 10,
         size as f64 / total / 1e9,

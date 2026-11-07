@@ -155,13 +155,22 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         if fused_commit {
             resources.verifier_journal().load_draft_commit_asset()?;
         }
-        let stream = self.compute.as_mut().ok_or(Error::ContextPoisoned)?;
-        self.commit = Some(stream.capture_owned(OriginalCapturePolicy::VerifierCommit, resources, |capture, r| {
-            capture_commit_all(capture, r, fused_commit, &mut record_extra)
-        })?);
+        self.capture_commit_graph(resources, fused_commit, &mut record_extra)?;
         if crate::host_profile::enabled() {
             eprintln!("DBG graph commit nodes={:?}", self.commit.as_ref().and_then(|g| g.nodes()));
         }
+        Ok(())
+    }
+    fn capture_commit_graph(
+        &mut self,
+        resources: R,
+        fused_commit: bool,
+        record_extra: &mut impl FnMut(&mut OriginalCapture<'_, 'ctx>, &mut R, usize) -> Result<()>,
+    ) -> Result<()> {
+        let stream = self.compute.as_mut().ok_or(Error::ContextPoisoned)?;
+        self.commit = Some(stream.capture_owned(OriginalCapturePolicy::VerifierCommit, resources, |capture, r| {
+            capture_commit_all(capture, r, fused_commit, &mut *record_extra)
+        })?);
         Ok(())
     }
 }

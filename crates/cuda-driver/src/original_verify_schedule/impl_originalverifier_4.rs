@@ -3,6 +3,48 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The device range `[offset, offset + bytes)` of the bank's arena.
+fn arena_span(bank: &OriginalVerifyBank<'_>, offset: usize, bytes: usize) -> Result<crate::ffi::BufferHandle> {
+    let b = bank.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
+    handle(b)?.checked_subspan(b.len(), offset, bytes)
+}
+
+/// Copies the device range `span` (`len` bytes) to the host and drains the stream; a failed transfer poisons the
+/// context and leaks the host buffer, which the device may still write.
+fn read_device_bytes(context: &Context<'_>, span: crate::ffi::BufferHandle, len: usize) -> Result<Vec<u8>> {
+    let mut bytes = zero(len)?;
+    let guard = context.enter()?;
+    let copy = context.driver.api.copy_to(span, &mut bytes);
+    let sync = context.driver.api.synchronize();
+    let pop = guard.finish();
+    if copy.as_ref().err().is_some_and(transport) || sync.is_err() || pop.is_err() {
+        poison(context);
+        std::mem::forget(bytes);
+        return combine(combine(copy, sync), pop).map(|()| unreachable!());
+    }
+    combine(combine(copy, sync), pop)?;
+    Ok(bytes)
+}
+
+/// `count` little endian f32 values out of `bytes`.
+fn decode_f32s(bytes: &[u8], count: usize) -> Result<Vec<f32>> {
+    let mut values = Vec::new();
+    values.try_reserve_exact(count).map_err(|_| Error::HostAllocation)?;
+    values.extend(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
+    Ok(values)
+}
+
+/// The first `t` rows of each of the 96 ladder frames of `bytes`; `shape` is `(t, max_t, row)`.
+fn decode_ladder_frames(bytes: &[u8], (t, max_t, row): (usize, usize, usize)) -> Result<Vec<f32>> {
+    let mut values = Vec::new();
+    values.try_reserve_exact(96 * t * row).map_err(|_| Error::HostAllocation)?;
+    for frame in 0..96 {
+        let at = frame * max_t * row * 4;
+        values.extend(bytes[at..at + t * row * 4].as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
+    }
+    Ok(values)
+}
+
 impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>> OriginalVerifier<'ctx, R> {
     pub(super) fn read_logit_rows(
         &self,
@@ -14,21 +56,8 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         let context = self.bank()?.physical.context;
         let bytes_len = rows.checked_mul(vocabulary).and_then(|n| n.checked_mul(4)).ok_or(Error::InvalidSize)?;
         let span = handle(logits)?.checked_subspan(logits.len(), first_row * vocabulary * 4, bytes_len)?;
-        let mut bytes = zero(bytes_len)?;
-        let guard = context.enter()?;
-        let copy = context.driver.api.copy_to(span, &mut bytes);
-        let sync = context.driver.api.synchronize();
-        let pop = guard.finish();
-        if copy.as_ref().err().is_some_and(transport) || sync.is_err() || pop.is_err() {
-            poison(context);
-            std::mem::forget(bytes);
-            return combine(combine(copy, sync), pop).map(|()| unreachable!());
-        }
-        combine(combine(copy, sync), pop)?;
-        let mut values = Vec::new();
-        values.try_reserve_exact(rows * vocabulary).map_err(|_| Error::HostAllocation)?;
-        values.extend(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
-        Ok(values)
+        let bytes = read_device_bytes(context, span, bytes_len)?;
+        decode_f32s(&bytes, rows * vocabulary)
     }
     /// `Verifier::copy_logits`: row `t` of the last completed window's head logits, `vocabulary` floats.
     pub fn copy_logits(&self, t: usize, host: &mut [f32]) -> Result<()> {
@@ -62,30 +91,12 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         let bank = self.bank()?;
         let t = bank.last_t;
         let g = bank.geometry();
-        let bytes_len = t
-            .checked_mul(g.hc)
-            .and_then(|n| n.checked_mul(g.n))
-            .and_then(|n| n.checked_mul(4))
-            .ok_or(Error::InvalidSize)?;
+        let bytes_len =
+            [t, g.hc, g.n, 4].iter().try_fold(1usize, |n, &x| n.checked_mul(x)).ok_or(Error::InvalidSize)?;
         let s = bank.physical.layout.span("R")?;
-        let b = bank.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
-        let span = handle(b)?.checked_subspan(b.len(), s.offset, bytes_len)?;
-        let context = bank.physical.context;
-        let mut bytes = zero(bytes_len)?;
-        let guard = context.enter()?;
-        let copy = context.driver.api.copy_to(span, &mut bytes);
-        let sync = context.driver.api.synchronize();
-        let pop = guard.finish();
-        if copy.as_ref().err().is_some_and(transport) || sync.is_err() || pop.is_err() {
-            poison(context);
-            std::mem::forget(bytes);
-            return combine(combine(copy, sync), pop).map(|()| unreachable!());
-        }
-        combine(combine(copy, sync), pop)?;
-        let mut values = Vec::new();
-        values.try_reserve_exact(bytes_len / 4).map_err(|_| Error::HostAllocation)?;
-        values.extend(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
-        Ok((t, bank.last_position, values))
+        let span = arena_span(bank, s.offset, bytes_len)?;
+        let bytes = read_device_bytes(bank.physical.context, span, bytes_len)?;
+        Ok((t, bank.last_position, decode_f32s(&bytes, bytes_len / 4)?))
     }
     /// Bring-up diagnostic: the `dbg_ladder` frames (96 x rows x hc*n f32, frame = 2*layer + half) of the last completed window,
     /// `None` when the region was not laid out (LELEKA_TRACE_LADDER unset at bank creation).
@@ -96,28 +107,10 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         let g = bank.geometry();
         let row = g.hc * g.n;
         let Ok(s) = bank.physical.layout.span("dbg_ladder") else { return Ok(None) };
-        let b = bank.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
         let total = 96 * g.max_t * row * 4;
-        let span = handle(b)?.checked_subspan(b.len(), s.offset, total)?;
-        let context = bank.physical.context;
-        let mut bytes = zero(total)?;
-        let guard = context.enter()?;
-        let copy = context.driver.api.copy_to(span, &mut bytes);
-        let sync = context.driver.api.synchronize();
-        let pop = guard.finish();
-        if copy.as_ref().err().is_some_and(transport) || sync.is_err() || pop.is_err() {
-            poison(context);
-            std::mem::forget(bytes);
-            return combine(combine(copy, sync), pop).map(|()| unreachable!());
-        }
-        combine(combine(copy, sync), pop)?;
-        let mut values = Vec::new();
-        values.try_reserve_exact(96 * t * row).map_err(|_| Error::HostAllocation)?;
-        for frame in 0..96 {
-            let at = frame * g.max_t * row * 4;
-            values.extend(bytes[at..at + t * row * 4].as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
-        }
-        Ok(Some(values))
+        let span = arena_span(bank, s.offset, total)?;
+        let bytes = read_device_bytes(bank.physical.context, span, total)?;
+        decode_ladder_frames(&bytes, (t, g.max_t, row)).map(Some)
     }
     pub fn windows(&self) -> u64 {
         self.windows

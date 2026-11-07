@@ -27,6 +27,33 @@ pub(crate) enum OriginalPromptSpan {
     Inject,
     Block,
 }
+impl OriginalPromptSpan {
+    fn arena_name(self) -> &'static str {
+        match self {
+            Self::R => "R",
+            Self::PleEmbedding => "ple_emb",
+            Self::GrRS => "grs",
+            Self::XHigh => "xn16",
+            Self::XLow => "xn16_lo",
+            Self::Lo => "lo",
+            Self::LoHigh => "lo16",
+            Self::LoLow => "lo16_lo",
+            _ => self.mixed_arena_name(),
+        }
+    }
+    fn mixed_arena_name(self) -> &'static str {
+        match self {
+            Self::Gated => "gated",
+            Self::Mixed => "mixed",
+            Self::MixedHigh => "mixed_bf",
+            Self::MixedLow => "mixed_bf_lo",
+            Self::MixedHalf => "mixed_h",
+            Self::Inject => "inj",
+            Self::Block => "bo",
+            _ => unreachable!("handled by arena_name"),
+        }
+    }
+}
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum OriginalPleSpan {
     Key,
@@ -240,24 +267,7 @@ impl<'arena, 'loan, 'ctx> OriginalPromptRows<'arena, 'loan, 'ctx> {
         Ok(Some((b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.bytes, offset, bytes)?, bytes)))
     }
     pub(crate) fn common_span(&self, role: OriginalPromptSpan) -> Result<(ffi::BufferHandle, usize)> {
-        let name = match role {
-            OriginalPromptSpan::R => "R",
-            OriginalPromptSpan::PleEmbedding => "ple_emb",
-            OriginalPromptSpan::GrRS => "grs",
-            OriginalPromptSpan::XHigh => "xn16",
-            OriginalPromptSpan::XLow => "xn16_lo",
-            OriginalPromptSpan::Lo => "lo",
-            OriginalPromptSpan::LoHigh => "lo16",
-            OriginalPromptSpan::LoLow => "lo16_lo",
-            OriginalPromptSpan::Gated => "gated",
-            OriginalPromptSpan::Mixed => "mixed",
-            OriginalPromptSpan::MixedHigh => "mixed_bf",
-            OriginalPromptSpan::MixedLow => "mixed_bf_lo",
-            OriginalPromptSpan::MixedHalf => "mixed_h",
-            OriginalPromptSpan::Inject => "inj",
-            OriginalPromptSpan::Block => "bo",
-        };
-        self.span(PrefillPhase::Common, name)
+        self.span(PrefillPhase::Common, role.arena_name())
     }
     /// Literal stage_dev slots in this real exclusive prompt arena. No owning
     /// device view is fabricated and the whole row lease outlives both streams.

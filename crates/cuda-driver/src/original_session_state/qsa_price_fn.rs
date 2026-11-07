@@ -159,16 +159,20 @@ impl Carver {
         let sizes = KvSizes::new(price.slots, g)?;
         let hybrid = p.hybrid && p.ring_cells <= 0;
         let flags = KvFlags { hybrid, int8: p.int8 && !p.q4 && !hybrid, q4_mode: p.q4 && !hybrid };
-        if flags.hybrid {
-            self.take_hybrid(&sizes)?;
-        } else if flags.q4_mode {
-            self.take_q4(&sizes)?;
-        } else if flags.int8 {
-            self.take_int8(&sizes, p.without_key)?;
-        } else {
-            self.take_fp16(&sizes)?;
-        }
+        self.take_kv_regions(&sizes, flags, p.without_key)?;
         Ok(flags)
+    }
+    fn take_kv_regions(&mut self, sizes: &KvSizes, flags: KvFlags, without_key: bool) -> Result<()> {
+        if flags.hybrid {
+            self.take_hybrid(sizes)?;
+        } else if flags.q4_mode {
+            self.take_q4(sizes)?;
+        } else if flags.int8 {
+            self.take_int8(sizes, without_key)?;
+        } else {
+            self.take_fp16(sizes)?;
+        }
+        Ok(())
     }
     fn take_hybrid(&mut self, sizes: &KvSizes) -> Result<()> {
         self.take("k_q", sizes.codes)?;
@@ -201,14 +205,22 @@ impl Carver {
     fn take_tables(&mut self, g: OriginalSessionGeometry, price: &QsaPrice) -> Result<()> {
         self.take("page_table", mul(price.pages, 4)?)?;
         if price.mode == 1 {
-            for n in ["slot_block", "slot_stamp", "slot_ref", "miss_block", "miss_slot"] {
-                self.take(n, mul(price.slots, 4)?)?;
-            }
-            self.take("ctl", 64)?;
+            self.take_streaming_map(price.slots)?;
         }
+        self.take_indexer(g, price.pooled_rows)
+    }
+    /// The streaming map of a mode 1 state.
+    fn take_streaming_map(&mut self, slots: usize) -> Result<()> {
+        for n in ["slot_block", "slot_stamp", "slot_ref", "miss_block", "miss_slot"] {
+            self.take(n, mul(slots, 4)?)?;
+        }
+        self.take("ctl", 64)?;
+        Ok(())
+    }
+    fn take_indexer(&mut self, g: OriginalSessionGeometry, pooled_rows: usize) -> Result<()> {
         self.take("idx_tail", product(&[3, g.index_dim, 4])?)?;
         self.take("idx_dead", mul(g.index_dim, 4)?)?;
-        self.take("idx_pooled", product(&[price.pooled_rows, g.index_dim, 4])?)?;
+        self.take("idx_pooled", product(&[pooled_rows, g.index_dim, 4])?)?;
         self.take("idx_block_pos", 4)?;
         Ok(())
     }
@@ -255,14 +267,19 @@ fn host_kv_bytes(g: OriginalSessionGeometry, price: &QsaPrice, flags: KvFlags) -
     if price.mode == 0 {
         return Ok(0);
     }
-    let block = if flags.q4_mode {
-        product(&[4, g.kv_heads, g.head_dim / 32, 18, 2])?
-    } else if flags.int8 {
-        product(&[4, g.kv_heads, add(mul(g.head_dim, 2)?, mul(g.head_dim / 64, 4)?)?])?
-    } else {
-        product(&[4, g.kv_heads, g.head_dim, 4])?
-    };
+    let block = host_kv_block(g, flags)?;
     add(mul(price.pages, block)?, 1024)
+}
+
+/// The host bytes of one page of K/V in the representation `flags` selects.
+fn host_kv_block(g: OriginalSessionGeometry, flags: KvFlags) -> Result<usize> {
+    if flags.q4_mode {
+        product(&[4, g.kv_heads, g.head_dim / 32, 18, 2])
+    } else if flags.int8 {
+        product(&[4, g.kv_heads, add(mul(g.head_dim, 2)?, mul(g.head_dim / 64, 4)?)?])
+    } else {
+        product(&[4, g.kv_heads, g.head_dim, 4])
+    }
 }
 
 /// The price, the carved regions and the two RoPE spans of a state.
@@ -303,46 +320,64 @@ pub(crate) fn session_bytes(
     g: OriginalSessionGeometry,
     cells: usize,
     k: usize,
-    lo: i64,
-    hi: i64,
+    (lo, hi): (i64, i64),
     p: OriginalSessionKvPolicy,
 ) -> Result<usize> {
     g.validate()?;
     if cells == 0 || cells > i32::MAX as usize || k == 0 || k > 64 {
         return Err(Error::InvalidQwenShape);
     }
-    let lo = usize::try_from(lo.max(0)).map_err(|_| Error::InvalidSize)?;
-    let hi = if hi < 0 || hi as u64 > g.n_layers as u64 { g.n_layers } else { hi as usize };
-    if lo > hi {
-        return Err(Error::InvalidQwenShape);
-    }
+    let (lo, hi) = clamp_layers(g, lo, hi)?;
     let i = g.qsa_interval.max(1);
     let qr = hi / i - lo / i;
     let all_q = g.n_layers / g.qsa_interval;
     let qn = qr.max(usize::from(all_q > 0));
     let gn = (hi - lo).saturating_sub(qr);
-    let qbytes = if all_q == 0 {
-        0
-    } else {
-        add(qsa_price(g, cells, p, true)?.charge, mul(qn - 1, qsa_price(g, cells, p, false)?.charge)?)?
-    };
+    let qbytes = qsa_total_bytes(g, cells, p, (all_q, qn))?;
     session_total(g, (cells, k), gn, qbytes)
 }
 
+/// The layer range `[lo, hi)` after clamping to the model's layers.
+fn clamp_layers(g: OriginalSessionGeometry, lo: i64, hi: i64) -> Result<(usize, usize)> {
+    let lo = usize::try_from(lo.max(0)).map_err(|_| Error::InvalidSize)?;
+    let hi = if hi < 0 || hi as u64 > g.n_layers as u64 { g.n_layers } else { hi as usize };
+    if lo > hi {
+        return Err(Error::InvalidQwenShape);
+    }
+    Ok((lo, hi))
+}
+
+/// The bytes of all QSA states: the first (rope owner) plus `qn - 1` of the rest. `counts` is `(all_q, qn)`.
+fn qsa_total_bytes(
+    g: OriginalSessionGeometry,
+    cells: usize,
+    p: OriginalSessionKvPolicy,
+    (all_q, qn): (usize, usize),
+) -> Result<usize> {
+    if all_q == 0 {
+        return Ok(0);
+    }
+    add(qsa_price(g, cells, p, true)?.charge, mul(qn - 1, qsa_price(g, cells, p, false)?.charge)?)
+}
+
 fn session_total(g: OriginalSessionGeometry, (cells, k): (usize, usize), gn: usize, qbytes: usize) -> Result<usize> {
-    add(
-        align(
-            sum(&[
-                sum16(&g.gdn_parts()?)?,
-                mul(gn, g.state_bytes()?)?,
-                qbytes,
-                g.qsa_scratch_charge(cells)?,
-                sum16(&g.moe_parts(k)?)?,
-                g.block_charge()?,
-                product(&[PLE_HIST, PLE_DIM, 4])?,
-            ])?,
-            ALIGN,
-        )?,
-        4096,
-    )
+    let parts = session_parts(g, (cells, k), gn, qbytes)?;
+    add(align(sum(&parts)?, ALIGN)?, 4096)
+}
+
+fn session_parts(
+    g: OriginalSessionGeometry,
+    (cells, k): (usize, usize),
+    gn: usize,
+    qbytes: usize,
+) -> Result<[usize; 7]> {
+    Ok([
+        sum16(&g.gdn_parts()?)?,
+        mul(gn, g.state_bytes()?)?,
+        qbytes,
+        g.qsa_scratch_charge(cells)?,
+        sum16(&g.moe_parts(k)?)?,
+        g.block_charge()?,
+        product(&[PLE_HIST, PLE_DIM, 4])?,
+    ])
 }

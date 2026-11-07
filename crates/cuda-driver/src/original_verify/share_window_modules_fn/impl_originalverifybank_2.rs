@@ -35,25 +35,24 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
         if group > 1 || ring == 0 || ring > 96 {
             return Err(Error::InvalidQwenShape);
         }
-        let m = &self.physical.mapped;
-        let mut slot = m[14].try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
+        self.zero_plan_header(group)?;
+        self.with_mapped_mut(11, |m| m.publish_u32(0, ring))?;
+        self.with_mapped_mut(12, |m| m.raise_u32(0, ring))
+    }
+    /// The header words of the plan of `group` are zeroed in the mapped plan staging.
+    fn zero_plan_header(&self, group: usize) -> Result<()> {
+        let mut slot = self.physical.mapped[14].try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
         let p = slot.as_mut().ok_or(Error::ContextPoisoned)?;
         let base = group * self.physical.layout.plan_i32 * 4;
         for o in [0, 4, 8, 16, (self.physical.layout.plan_i32 - self.geometry().max_t * self.geometry().k - 2) * 4] {
             p.write(base + o, &0i32.to_le_bytes())?
         }
-        m[11]
-            .try_borrow_mut()
-            .map_err(|_| Error::InvalidQwenShape)?
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .publish_u32(0, ring)?;
-        m[12]
-            .try_borrow_mut()
-            .map_err(|_| Error::InvalidQwenShape)?
-            .as_mut()
-            .ok_or(Error::ContextPoisoned)?
-            .raise_u32(0, ring)
+        Ok(())
+    }
+    /// Runs `f` on the mapped staging `index`, which is borrowed exclusively for the call.
+    fn with_mapped_mut(&self, index: usize, f: impl FnOnce(&mut MappedAllocation) -> Result<()>) -> Result<()> {
+        let mut cell = self.physical.mapped[index].try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
+        f(cell.as_mut().ok_or(Error::ContextPoisoned)?)
     }
     pub(crate) fn retain_pcie_source(&mut self, bank: Rc<crate::MappedExpertBank<'ctx>>) -> Result<()> {
         if !self.pcie_sources.iter().any(|b| Rc::ptr_eq(b, &bank)) {
@@ -83,13 +82,7 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
         weights: [OriginalVerifyGdnWeights<'a, 'ctx>; 36],
         ple: Option<&'a DeviceBuffer<'ctx>>,
     ) -> Result<OriginalVerifyGdnJournal<'a, 'ctx>> {
-        self.validate_context(self.physical.context)?;
-        canonical.validate_context(self.physical.context)?;
-        let owned = canonical.inner.buffer.as_ref().ok_or(Error::ContextPoisoned)?;
-        let arena = self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
-        if handle(owned)?.overlaps(owned.len(), handle(arena)?, arena.len()) {
-            return Err(Error::OutputAliasesInput);
-        }
+        let (owned, arena) = self.journal_buffers(canonical)?;
         self.check_journal_weights(&weights, owned, arena)?;
         if let Some(history) = ple {
             self.check_journal_ple(history, owned, arena)?;
@@ -101,6 +94,20 @@ impl<'ctx> OriginalVerifyBank<'ctx> {
             ple,
             commands: RefCell::new(Vec::new()),
         })
+    }
+    /// The canonical buffer and the arena of a journal; the two do not overlap.
+    fn journal_buffers<'b>(
+        &'b self,
+        canonical: &'b OriginalVerifyCanonicalGdn<'ctx>,
+    ) -> Result<(&'b DeviceBuffer<'ctx>, &'b DeviceBuffer<'ctx>)> {
+        self.validate_context(self.physical.context)?;
+        canonical.validate_context(self.physical.context)?;
+        let owned = canonical.inner.buffer.as_ref().ok_or(Error::ContextPoisoned)?;
+        let arena = self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
+        if handle(owned)?.overlaps(owned.len(), handle(arena)?, arena.len()) {
+            return Err(Error::OutputAliasesInput);
+        }
+        Ok((owned, arena))
     }
     /// Every layer operand fits its size and overlaps neither the canonical buffer nor the arena.
     fn check_journal_weights(

@@ -60,23 +60,15 @@ impl Issuer {
         self.error.lock().ok().and_then(|mut e| e.take()).unwrap_or(Error::ContextPoisoned)
     }
     pub(in super::super) fn issue_one(&self, api: &abi::Api, stager: &Shared, copy: usize, k: usize) -> Result<()> {
-        if self.failed.load(Ordering::Acquire) || stager.failed.load(Ordering::Acquire) {
-            return Err(Error::ContextPoisoned);
-        }
+        self.check_not_failed(stager)?;
         let entry = self.entries.get(k).ok_or(Error::InvalidSize)?;
         let sl = k % self.ring;
         // stage_live is equivalent to k>=ring for this fresh chronological sequence.
         if self.events.live[sl].load(Ordering::Acquire) {
             api.wait(copy, self.events.used[sl])?;
         }
-        while stager.ready[entry.job].load(Ordering::Acquire) == 0 {
-            if self.stop.load(Ordering::Acquire) {
-                return Ok(());
-            }
-            if stager.failed.load(Ordering::Acquire) {
-                return Err(Error::ContextPoisoned);
-            }
-            thread::yield_now();
+        if !self.await_staged(stager, entry.job)? {
+            return Ok(());
         }
         let hs = stager.slots[entry.job % stager.slots.len()];
         api.copy_slot(self.targets[sl], hs, entry.bytes, copy)?; // exactly ONE contiguous GUD H2D
@@ -86,6 +78,25 @@ impl Issuer {
         self.events.live[sl].store(true, Ordering::Release);
         self.issued.store(k + 1, Ordering::Release);
         Ok(())
+    }
+    fn check_not_failed(&self, stager: &Shared) -> Result<()> {
+        if self.failed.load(Ordering::Acquire) || stager.failed.load(Ordering::Acquire) {
+            return Err(Error::ContextPoisoned);
+        }
+        Ok(())
+    }
+    /// Spins until the stager has staged `job`; `false` when the issuer was told to stop first.
+    fn await_staged(&self, stager: &Shared, job: usize) -> Result<bool> {
+        while stager.ready[job].load(Ordering::Acquire) == 0 {
+            if self.stop.load(Ordering::Acquire) {
+                return Ok(false);
+            }
+            if stager.failed.load(Ordering::Acquire) {
+                return Err(Error::ContextPoisoned);
+            }
+            thread::yield_now();
+        }
+        Ok(true)
     }
 }
 pub(in super::super) fn issuer_thread(

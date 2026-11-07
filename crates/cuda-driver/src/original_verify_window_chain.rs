@@ -92,7 +92,8 @@ impl ChainFlags {
             glue: one("glue", "LELEKA_CHAIN_GLUE"),
             ab: one("ab", "LELEKA_CHAIN_AB"),
             gr: one("gr", "LELEKA_CHAIN_GR"),
-            // `all` leaves `qsa` out: the load-hoisted chunk measured slower than the Original's (30.2 against 29.0 us at 4 rows, job 9c1b)
+            // `all` leaves `qsa` out: the load-hoisted chunk measured slower than the Original's (30.2 against
+            // 29.0 us at 4 rows, job 9c1b)
             qsa: match get("LELEKA_CHAIN_QSA").as_deref() {
                 Some("1") | Some("on") | Some("yes") => true,
                 Some("0") | Some("off") | Some("no") => false,

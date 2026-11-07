@@ -88,29 +88,33 @@ impl OriginalRopeScaling {
         if self.kind == OriginalRopeScalingType::None {
             return Ok(());
         }
-        if !self.factor.is_finite()
-            || self.factor < 1.0
-            || !self.freq_scale_in.is_finite()
-            || self.freq_scale_in < 0.0
-            || !self.freq_scale().is_finite()
-            || self.freq_scale() <= 0.0
-            || !self.orig_ctx.is_finite()
-            || self.orig_ctx < 1.0
-            || !self.ext_factor.is_finite()
-            || self.ext_factor < 0.0
-            || !self.attn_factor.is_finite()
-            || self.attn_factor <= 0.0
-            || !self.beta_fast.is_finite()
-            || self.beta_fast <= 0.0
-            || !self.beta_slow.is_finite()
-            || self.beta_slow <= 0.0
-            || !self.mscale().is_finite()
-            || self.mscale() <= 0.0
-        {
+        if self.scaling_values_invalid() {
             return Err(Error::InvalidQwenShape);
         }
         Ok(())
     }
+
+    fn scaling_values_invalid(self) -> bool {
+        below(self.factor, 1.0)
+            || below(self.freq_scale_in, 0.0)
+            || not_above_zero(self.freq_scale())
+            || below(self.orig_ctx, 1.0)
+            || below(self.ext_factor, 0.0)
+            || not_above_zero(self.attn_factor)
+            || not_above_zero(self.beta_fast)
+            || not_above_zero(self.beta_slow)
+            || not_above_zero(self.mscale())
+    }
+}
+
+/// `!x.is_finite() || x < min`.
+fn below(x: f64, min: f64) -> bool {
+    !x.is_finite() || x < min
+}
+
+/// `!x.is_finite() || x <= 0.0`.
+fn not_above_zero(x: f64) -> bool {
+    !x.is_finite() || x <= 0.0
 }
 
 fn yarn_ramp(low: f32, high: f32, pair: usize) -> f32 {

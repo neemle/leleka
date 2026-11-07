@@ -111,28 +111,42 @@ impl fmt::Display for SchedOp {
         match self {
             Self::Chunk(c) => write!(f, "H chunk {c}"),
             Self::Layer(l) => write!(f, "H layer {l}"),
-            Self::StagerStart(jobs) => {
-                f.write_str("H stager_start")?;
-                for job in jobs {
-                    match job {
-                        JobKind::Unpinned => f.write_str(" U")?,
-                        JobKind::Transient(l, e) => write!(f, " T{l}.{e}")?,
-                    }
-                }
-                write!(f, " n={}", jobs.len())
-            }
+            Self::StagerStart(jobs) => fmt_stager_start(jobs, f),
             Self::StagerWait(j) => write!(f, "H stager_wait {j}"),
             Self::StagerFinish => f.write_str("H stager_finish"),
+            _ => self.fmt_copy_op(f),
+        }
+    }
+}
+fn fmt_stager_start(jobs: &[JobKind], f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("H stager_start")?;
+    for job in jobs {
+        match job {
+            JobKind::Unpinned => f.write_str(" U")?,
+            JobKind::Transient(l, e) => write!(f, " T{l}.{e}")?,
+        }
+    }
+    write!(f, " n={}", jobs.len())
+}
+impl SchedOp {
+    fn fmt_copy_op(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
             Self::CopyWaitUsed(s) => write!(f, "C wait used {s}"),
             Self::H2d { slot, src: CopySource::Blob(l, e) } => write!(f, "C h2d {slot} blob {l} {e}"),
             Self::H2d { slot, src: CopySource::Stage(j) } => write!(f, "C h2d {slot} stage {j}"),
             Self::RecordDma(j) => write!(f, "C record dma {j}"),
             Self::RecordCopied(s) => write!(f, "C record copied {s}"),
+            _ => self.fmt_compute_op(f),
+        }
+    }
+    fn fmt_compute_op(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
             Self::ComputeWaitCopied(s) => write!(f, "K wait copied {s}"),
             Self::Compute { expert, slot: Some(s) } => write!(f, "K compute {expert} {s}"),
             Self::Compute { expert, slot: None } => write!(f, "K compute {expert} -"),
             Self::RecordUsed(s) => write!(f, "K record used {s}"),
             Self::Combine => f.write_str("K combine"),
+            _ => unreachable!("handled by fmt"),
         }
     }
 }

@@ -17,21 +17,23 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
             return Ok(());
         }
         let _span_wait = crate::host_profile::span("drv.commit_event_wait");
-        let operation = (|| {
-            self.event.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;
-            self.commit
-                .as_mut()
-                .ok_or(Error::ContextPoisoned)?
-                .resources_after_event(self.event.as_ref().ok_or(Error::ContextPoisoned)?)?;
-            self.commit.as_ref().ok_or(Error::ContextPoisoned)?.verifier_complete_commit(self.bank()?)?;
-            self.commits = self.commits.checked_add(1).ok_or(Error::InvalidSize)?;
-            Ok(())
-        })();
+        let operation = self.complete_pending_commit();
         self.commit_pending = false;
         if let Err(primary) = operation {
             self.failed = true;
             return combine(Err(primary), self.abort_gpu_waits());
         }
+        Ok(())
+    }
+    /// Waits for the commit event, hands the resources back and counts the commit.
+    fn complete_pending_commit(&mut self) -> Result<()> {
+        self.event.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;
+        self.commit
+            .as_mut()
+            .ok_or(Error::ContextPoisoned)?
+            .resources_after_event(self.event.as_ref().ok_or(Error::ContextPoisoned)?)?;
+        self.commit.as_ref().ok_or(Error::ContextPoisoned)?.verifier_complete_commit(self.bank()?)?;
+        self.commits = self.commits.checked_add(1).ok_or(Error::InvalidSize)?;
         Ok(())
     }
     /// Take back a completed window that no commit was enqueued for, so that `run` can stage the same rows again (the serve loop's
@@ -42,21 +44,13 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
     /// not an error unless the verifier already failed or was released (then there is nothing to run the rows on). After an error
     /// here the verifier is failed.
     pub fn discard_window(&mut self) -> Result<()> {
-        if !self.window_ready {
-            return if self.failed || self.released || self.active || self.commit_pending {
-                Err(Error::InvalidQwenShape)
-            } else {
-                Ok(())
-            };
-        }
         if self.failed || self.released || self.active || self.commit_pending {
             return Err(Error::InvalidQwenShape);
         }
-        let operation = {
-            let bank = self.bank.as_ref().ok_or(Error::ContextPoisoned)?;
-            let resources = self.commit.as_mut().ok_or(Error::ContextPoisoned)?.resources_after_wait()?;
-            resources.verifier_qsa().discard_window(bank, resources.verifier_journal().ple_buffer())
-        };
+        if !self.window_ready {
+            return Ok(());
+        }
+        let operation = self.discard_window_resources();
         match operation {
             Ok(()) => {
                 self.window_ready = false;
@@ -68,6 +62,12 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
                 combine(Err(primary), self.abort_gpu_waits())
             }
         }
+    }
+    /// The QSA journal writes the window back through the resources of the commit graph.
+    fn discard_window_resources(&mut self) -> Result<()> {
+        let bank = self.bank.as_ref().ok_or(Error::ContextPoisoned)?;
+        let resources = self.commit.as_mut().ok_or(Error::ContextPoisoned)?.resources_after_wait()?;
+        resources.verifier_qsa().discard_window(bank, resources.verifier_journal().ple_buffer())
     }
     /// Original final_R row, minted only after a genuine completed window.
     pub fn final_row(&self, row: usize) -> Result<OriginalVerifyRow<'ctx>> {
