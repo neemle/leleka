@@ -28,6 +28,12 @@ fn smem_sizes_match_the_compiled_structs() {
 
 #[test]
 fn selection_follows_the_original_decision_tree() {
+    assert_architecture_arms();
+    assert_pool_arms();
+    assert_geometry_and_shared_arms();
+}
+
+fn assert_architecture_arms() {
     use PromptAttnKernel::*;
     assert_eq!(pick(PoolPresence::int8(), BLACKWELL, NONE), Some(Int8V2));
     assert_eq!(pick(PoolPresence::int8(), AMPERE, NONE), Some(Int8V2));
@@ -41,6 +47,10 @@ fn selection_follows_the_original_decision_tree() {
     assert_eq!(pick(PoolPresence::int8(), BLACKWELL, warp), Some(Int8V1));
     // sm_70 has no m16n8k8: refused
     assert_eq!(pick(PoolPresence::int8(), VOLTA, NONE), None);
+}
+
+fn assert_pool_arms() {
+    use PromptAttnKernel::*;
     assert_eq!(pick(PoolPresence::fp16(), BLACKWELL, NONE), Some(Fp16));
     assert_eq!(pick(PoolPresence::hybrid_k8v4(), BLACKWELL, NONE), Some(HybridK8V4));
     assert_eq!(pick(PoolPresence::hybrid_k8v4(), TURING, NONE), Some(HybridK8V4));
@@ -57,6 +67,10 @@ fn selection_follows_the_original_decision_tree() {
     ] {
         assert_eq!(pick(broken, BLACKWELL, NONE), None, "{broken:?}");
     }
+}
+
+fn assert_geometry_and_shared_arms() {
+    use PromptAttnKernel::*;
     // geometry and selection arrays
     let bad = Shapes { n_head: 24, n_head_kv: 4, head_dim: 256 };
     assert_eq!(select(PoolPresence::int8(), bad, 2051, true, BLACKWELL, NONE), None);

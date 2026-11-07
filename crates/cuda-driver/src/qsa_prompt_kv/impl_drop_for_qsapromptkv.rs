@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_QsaPromptKv, impl QsaPromptStage, impl Drop_for_QsaPromptStage, fn read_range.
+//! Moved out of the parent module by STRA-338: impl Drop_for_QsaPromptKv, impl QsaPromptStage, impl
+//! Drop_for_QsaPromptStage, fn read_range.
 
 #[allow(unused_imports)]
 use super::*;

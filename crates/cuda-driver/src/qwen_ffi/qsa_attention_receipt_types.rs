@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: QSA_ATTENTION_RECEIPT, QSA_GATE_RECEIPT, QSA_ASSETS, KAR_PLE_RECEIPT, KAR_PLE_ASSETS, MTP_INPUT_RECEIPT ....
+//! Moved out of the parent module by STRA-338: QSA_ATTENTION_RECEIPT, QSA_GATE_RECEIPT, QSA_ASSETS, KAR_PLE_RECEIPT,
+//! KAR_PLE_ASSETS, MTP_INPUT_RECEIPT ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -20,7 +21,8 @@ pub(super) const QSA_ATTENTION_RECEIPT: Receipt = Receipt {
     compiler: "NVCC12.8.93; SM120; installed Driver595.91.07/13020",
     compiler_flags: "-ptx -std=c++17 -O3 -arch=sm_120 --fmad=true --ftz=false",
     qualification_receipt: "STRA16400fa6c92/00487c4a-67e2-41d2-9b92-a91c22d680e2; STRA165e8c27aa7",
-    comparison: "59 original comparisons161245 exact words plus15 repair cases30336 exact words; attention DOUBLErelativeL1<=1e-5; fixed corpus/profile only, no fullmodel proof",
+    comparison: "59 original comparisons161245 exact words plus15 repair cases30336 exact words; attention \
+        DOUBLErelativeL1<=1e-5; fixed corpus/profile only, no fullmodel proof",
     abi_version: 1,
     topology: [N as u32, HC as u32, H as u32],
 };
@@ -41,7 +43,8 @@ pub(super) const QSA_GATE_RECEIPT: Receipt = Receipt {
     compiler: "NVCC12.8.93; SM120; installed Driver595.91.07/13020",
     compiler_flags: "-ptx -std=c++17 -O3 -arch=sm_120 --use_fast_math",
     qualification_receipt: "STRA16400fa6c92/00487c4a-67e2-41d2-9b92-a91c22d680e2; STRA165e8c27aa7",
-    comparison: "59 original comparisons161245 exact words plus15 repair cases30336 exact words; attention DOUBLErelativeL1<=1e-5; fixed corpus/profile only, no fullmodel proof",
+    comparison: "59 original comparisons161245 exact words plus15 repair cases30336 exact words; attention \
+        DOUBLErelativeL1<=1e-5; fixed corpus/profile only, no fullmodel proof",
     abi_version: 1,
     topology: [N as u32, HC as u32, H as u32],
 };
@@ -78,8 +81,10 @@ pub(super) const KAR_PLE_RECEIPT: Receipt = Receipt {
     ],
     compiler: "NVCC12.8.93 NVVM20.0.0 CL-35583870; cached CUDA12.8.1",
     compiler_flags: "-ptx -O3 -arch=sm_120 --ftz=false --prec-div=true --prec-sqrt=true --fmad=true",
-    qualification_receipt: "STRA161 SDET7ca247af-161d-4215-9128-f4ba19018b7b; GPUbb8d133b-2286-4b59-8ab0-876c2ca03321; DEV2df2eb3d-7d75-43a4-8019-7583921daf0d",
-    comparison: "RTX5090 driver595.91.07: 16unique updates including slot1048575, 67108864 byte sentinels/padding exact; 16reordered/repeated rows x160 F32 words/signzero/subnormal exact; selected literal domain only",
+    qualification_receipt: "STRA161 SDET7ca247af-161d-4215-9128-f4ba19018b7b; GPUbb8d133b-2286-4b59-8ab0-876c2ca03321; \
+        DEV2df2eb3d-7d75-43a4-8019-7583921daf0d",
+    comparison: "RTX5090 driver595.91.07: 16unique updates including slot1048575, 67108864 byte sentinels/padding \
+        exact; 16reordered/repeated rows x160 F32 words/signzero/subnormal exact; selected literal domain only",
     abi_version: 1,
     topology: [N as u32, HC as u32, H as u32],
 };
@@ -113,8 +118,10 @@ pub(super) const MTP_INPUT_RECEIPT: Receipt = Receipt {
     ],
     compiler: "NVCC12.8.93; installed Driver595.91.07 JIT on RTX5090",
     compiler_flags: "-std=c++17 -O3 -arch=sm_120 --use_fast_math --ftz=true --fmad=true",
-    qualification_receipt: "norm9bbd8977-7c77-44af-92f8-d2f366927e93; unchanged broadcast passing subset8dbd0ed3-7535-45e7-8c6d-c995775ab71a",
-    comparison: "Six paired norms38400 words0 mismatch; affected guards/unchanged inputs; unchanged broadcast exact; no model qualification",
+    qualification_receipt: "norm9bbd8977-7c77-44af-92f8-d2f366927e93; unchanged broadcast passing \
+        subset8dbd0ed3-7535-45e7-8c6d-c995775ab71a",
+    comparison: "Six paired norms38400 words0 mismatch; affected guards/unchanged inputs; unchanged broadcast exact; \
+        no model qualification",
     abi_version: 1,
     topology: [N as u32, HC as u32, H as u32],
 };
@@ -135,7 +142,8 @@ pub(super) const MTP_DENSE_RECEIPT: Receipt = Receipt {
     compiler: "NVCC12.8.93; installed Driver595.91.07 JIT on RTX5090",
     compiler_flags: "-std=c++17 -O3 -arch=sm_120 --fmad=true; FTZfalse; no --use_fast_math",
     qualification_receipt: "e656da6e-c02b-400e-af4f-02cd66cd090e",
-    comparison: "24 unique cases; 12 paired73728 exactwords0 mismatch; 12 component refusals; unchanged inputs/cleanup; no model qualification",
+    comparison: "24 unique cases; 12 paired73728 exactwords0 mismatch; 12 component refusals; unchanged \
+        inputs/cleanup; no model qualification",
     abi_version: 1,
     topology: [N as u32, HC as u32, H as u32],
 };
@@ -190,7 +198,8 @@ pub(super) const MTP_GR_RECEIPT: Receipt = Receipt {
     compiler: "NVCC12.8.93/GCC13.3 CUDA12.8.1",
     compiler_flags: "-ptx -std=c++17 -O3 -arch=sm_120 --fmad=true; FTZfalse nofastmath",
     qualification_receipt: "STRA-169 c1367a37-a1f4-4acd-884f-447b77373bc1",
-    comparison: "Independent original source paired exact bits; fresh finite+invalid corpus; component-only, no modelquality claim",
+    comparison: "Independent original source paired exact bits; fresh finite+invalid corpus; component-only, no \
+        modelquality claim",
     abi_version: 1,
     topology: [2560, 4, 320],
 };
@@ -211,7 +220,8 @@ pub(super) const MTP_S2_RECEIPT: Receipt = Receipt {
     compiler: "NVCC12.8.93/GCC13.3 CUDA12.8.1",
     compiler_flags: "-ptx -std=c++17 -O3 -arch=sm_120 --fmad=true; FTZfalse nofastmath",
     qualification_receipt: "STRA-169 e3771ec3-b182-4a28-8df2-9bf745c50686",
-    comparison: "Independent original source paired exact bits; fresh finite+invalid corpus; component-only, no modelquality claim",
+    comparison: "Independent original source paired exact bits; fresh finite+invalid corpus; component-only, no \
+        modelquality claim",
     abi_version: 1,
     topology: [2560, 4, 320],
 };

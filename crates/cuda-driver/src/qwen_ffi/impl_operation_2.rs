@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Operation, fn kar_ple_layout, fn bf16_layout, fn inspect_ptx, impl Asset, fn ple_asset ....
+//! Moved out of the parent module by STRA-338: impl Operation, fn kar_ple_layout, fn bf16_layout, fn inspect_ptx, impl
+//! Asset, fn ple_asset ....
 
 #[allow(unused_imports)]
 use super::*;

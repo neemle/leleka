@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaPromptDevice (3), impl Drop_for_OriginalQsaPromptDevice, impl OriginalQsaDeviceSelection.
+//! Moved out of the parent module by STRA-338: impl OriginalQsaPromptDevice (3), impl Drop_for_OriginalQsaPromptDevice,
+//! impl OriginalQsaDeviceSelection.
 
 #[allow(unused_imports)]
 use super::*;

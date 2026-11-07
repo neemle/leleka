@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: BF16_RECEIPT, BF16_ASSETS, PLE_RECEIPT, PLE_ASSETS, PLE_VALUE_FULL_RECEIPT, PLE_VALUE_FULL_ASSET ....
+//! Moved out of the parent module by STRA-338: BF16_RECEIPT, BF16_ASSETS, PLE_RECEIPT, PLE_ASSETS,
+//! PLE_VALUE_FULL_RECEIPT, PLE_VALUE_FULL_ASSET ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -19,9 +20,11 @@ pub(super) const BF16_RECEIPT: Receipt = Receipt {
         0x9a, 0x48, 0xcc, 0x38, 0xf3, 0x09, 0xd3, 0x27, 0xa2, 0x97, 0x6c, 0x3e, 0xd3, 0xda,
     ],
     compiler: "candidate manual PTX9.0, installed Driver595.91.07 JIT; unchanged original NVCC12.8.93/GCC13.3",
-    compiler_flags: "candidate two ordered fma.rn.ftz, native adaptive/XOR order; original -O3 -arch=sm_120 --use_fast_math --ftz=true --fmad=true",
+    compiler_flags: "candidate two ordered fma.rn.ftz, native adaptive/XOR order; original -O3 -arch=sm_120 \
+        --use_fast_math --ftz=true --fmad=true",
     qualification_receipt: "STRA-145 ba39263f-610a-41b2-895a-3f8fb2d404cf",
-    comparison: "independent123-case frozen corpus30313768,246pairs174024words: exact nonNaN bits/signzero/Inf, equalNaNclass and canaries; CUDA13offlineassembly/actualalpha/fullmodel open",
+    comparison: "independent123-case frozen corpus30313768,246pairs174024words: exact nonNaN bits/signzero/Inf, \
+        equalNaNclass and canaries; CUDA13offlineassembly/actualalpha/fullmodel open",
     abi_version: 1,
     topology: [N as u32, HC as u32, H as u32],
 };
@@ -69,7 +72,8 @@ pub(super) const PLE_RECEIPT: Receipt = Receipt {
     compiler: "NVCC 12.8.93; CUDA 12.8.1; installed Driver595.91.07; SM120",
     compiler_flags: "-ptx -O3 -std=c++17 -arch=sm_120 --ftz=false --prec-div=true --prec-sqrt=true --fmad=true",
     qualification_receipt: "STRA-161 ada1a470-76ad-47af-a326-e388ae592d51",
-    comparison: "Frozen default-PLE corpus:26 exact-bit comparisons709196 values;5 failure-only intermediate refusals; narrowed finite-intermediate domain; fullmodel and actual weight-payload quality open",
+    comparison: "Frozen default-PLE corpus:26 exact-bit comparisons709196 values;5 failure-only intermediate refusals; \
+        narrowed finite-intermediate domain; fullmodel and actual weight-payload quality open",
     abi_version: 1,
     topology: [N as u32, HC as u32, H as u32],
 };
@@ -91,10 +95,14 @@ pub(super) const PLE_VALUE_FULL_RECEIPT: Receipt = Receipt {
         0x61, 0x80, 0xf3, 0xde, 0xbc, 0x74, 0x34, 0x9d, 0x62, 0xe2, 0x9c, 0x17, 0xe0, 0x75, 0x17, 0xac, 0x6c, 0x15,
         0x1e, 0x71, 0xea, 0xe6, 0x72, 0x97, 0x85, 0x66, 0x49, 0x58, 0x84, 0x23, 0x25, 0xd0,
     ],
-    compiler: "NVCC 12.8.93; CUDA 12.8.1; GPU-hidden runc; pinned image520292dbb4f755fd360766059e62956e9379485d9e073bbd2f6e3c20c270ed66; SM120",
+    compiler: "NVCC 12.8.93; CUDA 12.8.1; GPU-hidden runc; pinned \
+        image520292dbb4f755fd360766059e62956e9379485d9e073bbd2f6e3c20c270ed66; SM120",
     compiler_flags: "-std=c++17 -O3 -ptx -arch=sm_120 --ftz=false --prec-div=true --prec-sqrt=true --fmad=true",
-    qualification_receipt: "STRA-172 workResult7ae0dd7c-ab21-4bcc-ba13-9dd69837714a; RTX5090 installedDriver595.91.07; logSHA9a96689d44d7b228a9ebbda46cf96561ac92ee12d8adff75d25560dc9c9e491c",
-    comparison: "Original40 admitted tile kernels FIRST versus whole2560 Value: 5120 finite exactF32bits ordinary/signedzero; last-row NaN with2559 unchanged prefix;6 guards; allocated0. Component only, no model/quality/performance/release claim",
+    qualification_receipt: "STRA-172 workResult7ae0dd7c-ab21-4bcc-ba13-9dd69837714a; RTX5090 installedDriver595.91.07; \
+        logSHA9a96689d44d7b228a9ebbda46cf96561ac92ee12d8adff75d25560dc9c9e491c",
+    comparison: "Original40 admitted tile kernels FIRST versus whole2560 Value: 5120 finite exactF32bits \
+        ordinary/signedzero; last-row NaN with2559 unchanged prefix;6 guards; allocated0. Component only, no \
+        model/quality/performance/release claim",
     ..PLE_RECEIPT
 };
 pub(super) const PLE_VALUE_FULL_ASSET: Asset = Asset {
@@ -121,8 +129,10 @@ pub(super) const GR_RECEIPT: Receipt = Receipt {
     ],
     compiler: "authored PTX9.0 norm RCP/FMA derivative; unchanged four NVCC12.8.93 postops",
     compiler_flags: "norm runtime cvt/rcp.approx.ftz/fma.rn.ftz matches actual d080 SASS DAG; postops byte unchanged",
-    qualification_receipt: "STRA-169 actual GPU norm49d3b9ca-eed1-45b1-9845-d6fbf2199612; original10240 exact bits; batch4/16/64 scalar-first860160 exact bits; unchanged postops prior evidence",
-    comparison: "Norm actual original10240 words zero differences and batch860160 words zero differences; allocated0; finite guards8; unchanged postops saturation23ae9aa8 prior; fullmodel quality/performance open",
+    qualification_receipt: "STRA-169 actual GPU norm49d3b9ca-eed1-45b1-9845-d6fbf2199612; original10240 exact bits; \
+        batch4/16/64 scalar-first860160 exact bits; unchanged postops prior evidence",
+    comparison: "Norm actual original10240 words zero differences and batch860160 words zero differences; allocated0; \
+        finite guards8; unchanged postops saturation23ae9aa8 prior; fullmodel quality/performance open",
     abi_version: 1,
     topology: [N as u32, HC as u32, H as u32],
 };
@@ -150,8 +160,11 @@ pub(super) const GDN_RECEIPT: Receipt = Receipt {
     ],
     compiler: "NVCC12.8.93 CUDA12.8.1; installed Driver595.91.07 JIT; SM120",
     compiler_flags: "-ptx -O3 -std=c++17 -arch=sm_120 --use_fast_math --fmad=true; nativeGDN=true fusedGDN=false",
-    qualification_receipt: "STRA-163 92e3e33a-0803-4a5e-8ae0-edd4ae21949e + lowering8ceaf3e8 + pairedf71ac7b2; independent70d151b7",
-    comparison: "63 same-input comparisons11808960 words exact; 14 paired primitive boundaries; identical33-op log DAG64964a52; finite-intermediate fixed-realization conditional component parity, not absolute-real/allfinite/unequal-upstream/fullmodel quality",
+    qualification_receipt: "STRA-163 92e3e33a-0803-4a5e-8ae0-edd4ae21949e + lowering8ceaf3e8 + pairedf71ac7b2; \
+        independent70d151b7",
+    comparison: "63 same-input comparisons11808960 words exact; 14 paired primitive boundaries; identical33-op log \
+        DAG64964a52; finite-intermediate fixed-realization conditional component parity, not \
+        absolute-real/allfinite/unequal-upstream/fullmodel quality",
     abi_version: 1,
     topology: [N as u32, HC as u32, H as u32],
 };
@@ -179,9 +192,11 @@ pub(super) const MOE_RECEIPT: Receipt = Receipt {
         0xf3, 0x97, 0x02, 0x17, 0xb1, 0x72, 0x9c, 0xa9, 0x7b, 0x2d, 0x84, 0xb2, 0x99, 0x48,
     ],
     compiler: "NVCC12.8.93 CUDA12.8.1; installed Driver595.91.07; SM120",
-    compiler_flags: "-ptx -O3 -std=c++17 -arch=sm_120 --fmad=true --ftz=false; explicit native SwiGLU intrinsics; legacy shared/combine ordinary flags",
+    compiler_flags: "-ptx -O3 -std=c++17 -arch=sm_120 --fmad=true --ftz=false; explicit native SwiGLU intrinsics; \
+        legacy shared/combine ordinary flags",
     qualification_receipt: "STRA-167 1999cfbd-15c8-4edd-86fe-e51378eeb1ff; rawmanifest63742810",
-    comparison: "Frozen10case corpus11524 F32words exact/signzero;3 malformed refusals; defined exponential saturation preserved; component profile only, no allfinite/fullmodel proof",
+    comparison: "Frozen10case corpus11524 F32words exact/signzero;3 malformed refusals; defined exponential saturation \
+        preserved; component profile only, no allfinite/fullmodel proof",
     abi_version: 1,
     topology: [N as u32, HC as u32, H as u32],
 };
@@ -209,7 +224,8 @@ pub(super) const QSA_NATIVE_RECEIPT: Receipt = Receipt {
     compiler: "NVCC12.8.93; SM120; installed Driver595.91.07/13020",
     compiler_flags: "-ptx -std=c++17 -O3 -arch=sm_120 --use_fast_math",
     qualification_receipt: "STRA16400fa6c92/00487c4a-67e2-41d2-9b92-a91c22d680e2; STRA165e8c27aa7",
-    comparison: "59 original comparisons161245 exact words plus15 repair cases30336 exact words; attention DOUBLErelativeL1<=1e-5; fixed corpus/profile only, no fullmodel proof",
+    comparison: "59 original comparisons161245 exact words plus15 repair cases30336 exact words; attention \
+        DOUBLErelativeL1<=1e-5; fixed corpus/profile only, no fullmodel proof",
     abi_version: 1,
     topology: [N as u32, HC as u32, H as u32],
 };
@@ -230,7 +246,8 @@ pub(super) const QSA_SELECT_RECEIPT: Receipt = Receipt {
     compiler: "NVCC12.8.93; SM120; installed Driver595.91.07/13020",
     compiler_flags: "-ptx -std=c++17 -O3 -arch=sm_120 --fmad=true --ftz=false",
     qualification_receipt: "STRA16400fa6c92/00487c4a-67e2-41d2-9b92-a91c22d680e2; STRA165e8c27aa7",
-    comparison: "59 original comparisons161245 exact words plus15 repair cases30336 exact words; attention DOUBLErelativeL1<=1e-5; fixed corpus/profile only, no fullmodel proof",
+    comparison: "59 original comparisons161245 exact words plus15 repair cases30336 exact words; attention \
+        DOUBLErelativeL1<=1e-5; fixed corpus/profile only, no fullmodel proof",
     abi_version: 1,
     topology: [N as u32, HC as u32, H as u32],
 };

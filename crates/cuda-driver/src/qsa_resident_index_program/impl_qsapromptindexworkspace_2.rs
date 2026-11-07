@@ -146,7 +146,8 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         let pop = g.finish();
         self.settle_replay(ws, (op, sync, read, pop), work)
     }
-    /// Poison the context when any step of the replay failed; the launches are leaked when the device may still read them.
+    /// Poison the context when any step of the replay failed; the launches are leaked when the device may still read
+    /// them.
     fn settle_replay(
         &mut self,
         ws: &mut NativeBatchWorkspace<'ctx>,
@@ -192,6 +193,13 @@ pub(super) fn launch_label(launch: &Launch) -> (usize, &'static str) {
         Launch::Split(_) => (6, "split"),
         Launch::Scan(_) => (7, "finite scan"),
         Launch::ScoreScan(_) => (8, "score scan"),
+        later => launch_label_later(later),
+    }
+}
+
+/// The labels of the launches after the eighth; every earlier variant is answered by `launch_label`.
+fn launch_label_later(launch: &Launch) -> (usize, &'static str) {
+    match launch {
         Launch::Round(_) => (9, "round"),
         Launch::Tc { .. } => (10, "tc scores"),
         Launch::ScoreTail(_) => (11, "score tail"),
@@ -199,6 +207,7 @@ pub(super) fn launch_label(launch: &Launch) -> (usize, &'static str) {
         Launch::DecodeAppend => (13, "decode append"),
         Launch::DecodeScores => (14, "decode scores"),
         Launch::DecodeRms(_) => (15, "decode rms"),
-        Launch::DecodeRope(_) => (16, "decode rope"),
+        // the last variant; the first eight never reach this function
+        _ => (16, "decode rope"),
     }
 }

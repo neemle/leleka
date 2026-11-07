@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn q_prescale, fn pow2f, fn f16_hi_lo, fn f16_round, fn f32_to_f16, fn f16_to_f32.
+//! Moved out of the parent module by STRA-338: fn q_prescale, fn pow2f, fn f16_hi_lo, fn f16_round, fn f32_to_f16, fn
+//! f16_to_f32.
 
 #[allow(unused_imports)]
 use super::*;

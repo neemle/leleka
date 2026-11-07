@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaResidentSelection, impl Context, impl OriginalQsaResidentPromptDevice.
+//! Moved out of the parent module by STRA-338: impl OriginalQsaResidentSelection, impl Context, impl
+//! OriginalQsaResidentPromptDevice.
 
 use super::impl_originalqsapromptdevice::lap;
 #[allow(unused_imports)]

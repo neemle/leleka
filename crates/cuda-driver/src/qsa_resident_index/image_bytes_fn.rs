@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn image_bytes, impl Drop_for_Saved, impl OriginalQsaIndexCheckpoint, impl Context.
+//! Moved out of the parent module by STRA-338: fn image_bytes, impl Drop_for_Saved, impl OriginalQsaIndexCheckpoint,
+//! impl Context.
 
 #[allow(unused_imports)]
 use super::*;
