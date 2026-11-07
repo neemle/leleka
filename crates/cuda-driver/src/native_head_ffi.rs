@@ -54,7 +54,8 @@ struct Library(Handle);
 impl Drop for Library {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            // SAFETY: self.0 is the non-null handle returned by this type's own dlopen; it is closed exactly once, here.
+            // SAFETY: self.0 is the non-null handle returned by this type's own dlopen; it is closed exactly once,
+            // here.
             unsafe {
                 libc::dlclose(self.0);
             }
@@ -164,11 +165,15 @@ impl Module {
         for arg in c.args.iter_mut() {
             c.pointers.push(arg.pointer());
         }
-        // SAFETY: the function belongs to the module this owner still holds (unloaded only by close_inner/Drop); `stream` is a
-        // handle of a live stream owner that is synchronized before it is destroyed; every pointer in `pointers` was rebuilt
-        // just above to point into the boxed, never-resized argument storage with the size/type the kernel's .param declares;
-        // the driver copies the parameter bytes during this call (also under stream capture), so the storage need not
-        // outlive it. Argument/PTX parameter agreement is a producer contract checked by the GPU parity tests, not here.
+        self.launch_raw(f, stream, c)
+    }
+    fn launch_raw(&self, f: usize, stream: usize, c: &mut Command) -> Result<()> {
+        // SAFETY: the function belongs to the module this owner still holds (unloaded only by close_inner/Drop);
+        // `stream` is a handle of a live stream owner that is synchronized before it is destroyed; every pointer in
+        // `pointers` was rebuilt just above to point into the boxed, never-resized argument storage with the size/type
+        // the kernel's .param declares; the driver copies the parameter bytes during this call (also under stream
+        // capture), so the storage need not outlive it. Argument/PTX parameter agreement is a producer contract checked
+        // by the GPU parity tests, not here.
         check("cuLaunchKernel", unsafe {
             (self.launch)(
                 f as Handle,
@@ -189,18 +194,21 @@ impl Module {
         self.close_inner()
     }
     fn close_inner(&mut self) -> Result<()> {
-        if let Some(h) = self.handle.take() {
-            // SAFETY: the handle was loaded by this owner and is taken (Option::take) so it is unloaded at most once; on failure the
-            // library is forgotten so the stored fn pointers stay valid. Callers drain the stream first; unload is not a fence.
-            let result = check("cuModuleUnload", unsafe { (self.unload)(h as Handle) });
-            if result.is_err() {
-                if let Some(l) = self.library.take() {
-                    std::mem::forget(l);
-                }
-            }
-            result
-        } else {
-            Ok(())
+        let Some(h) = self.handle.take() else {
+            return Ok(());
+        };
+        // SAFETY: the handle was loaded by this owner and is taken (Option::take) so it is unloaded at most once;
+        // on failure the library is forgotten so the stored fn pointers stay valid. Callers drain the stream first;
+        // unload is not a fence.
+        let result = check("cuModuleUnload", unsafe { (self.unload)(h as Handle) });
+        if result.is_err() {
+            self.forget_library();
+        }
+        result
+    }
+    fn forget_library(&mut self) {
+        if let Some(l) = self.library.take() {
+            std::mem::forget(l);
         }
     }
 }

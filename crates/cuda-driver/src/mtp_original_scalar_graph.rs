@@ -7,15 +7,26 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         let zeros = zero_bytes(self.status.as_ref().ok_or(Error::ContextPoisoned)?.bytes)?;
         let status = self.status.as_ref().ok_or(Error::ContextPoisoned)?.handle.ok_or(Error::ContextPoisoned)?;
         let count = staging.len();
+        let handles = self.stash_records(zeros, staging)?;
+        let base = self.pending_host.len() - count - 1;
+        self.enqueue_uploads(status, &handles, base)
+    }
+    fn stash_records(
+        &mut self,
+        zeros: Vec<u8>,
+        staging: &mut Vec<(BufferHandle, Vec<u8>)>,
+    ) -> Result<Vec<BufferHandle>> {
         let mut handles = Vec::new();
-        handles.try_reserve_exact(count).map_err(|_| Error::HostAllocation)?;
+        handles.try_reserve_exact(staging.len()).map_err(|_| Error::HostAllocation)?;
         self.pending_host.push(zeros);
         for (h, bytes) in staging.drain(..) {
             handles.push(h);
             self.pending_host.push(bytes);
         }
+        Ok(handles)
+    }
+    fn enqueue_uploads(&mut self, status: BufferHandle, handles: &[BufferHandle], base: usize) -> Result<()> {
         let module = Rc::clone(self.modules[0].as_ref().ok_or(Error::ContextPoisoned)?);
-        let base = self.pending_host.len() - count - 1;
         let host = &self.pending_host;
         let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
         self.has_pending = true;

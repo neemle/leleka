@@ -28,11 +28,13 @@ macro_rules! sym {
 }
 impl Api {
     pub(crate) fn record(&self, event: usize, stream: usize) -> Result<()> {
-        // SAFETY: C ABI call with plain handle values; the event/stream are live handles owned by the caller (never dereferenced here).
+        // SAFETY: C ABI call with plain handle values; the event/stream are live handles owned by the caller (never
+        // dereferenced here).
         check("cuEventRecord", unsafe { (self.event_record)(event as Handle, stream as Handle) })
     }
     pub(crate) fn wait(&self, stream: usize, event: usize) -> Result<()> {
-        // SAFETY: C ABI call with plain handle values; the event/stream are live handles owned by the caller (never dereferenced here).
+        // SAFETY: C ABI call with plain handle values; the event/stream are live handles owned by the caller (never
+        // dereferenced here).
         check("cuStreamWaitEvent", unsafe { (self.stream_wait)(stream as Handle, event as Handle, 0) })
     }
     pub(crate) fn copy_slot(
@@ -46,8 +48,9 @@ impl Api {
         if bytes == 0 || bytes > source.bytes || source.address == 0 {
             return Err(Error::InvalidSize);
         }
-        // SAFETY: destination extent validated, `0 < bytes <= source.bytes`, `source.address != 0`: a slot buffer the stager keeps
-        // (pinned: cuMemFreeHost'd, pageable: Vec dropped) only after the slot's recorded event was synchronized (`close_inner`).
+        // SAFETY: destination extent validated, `0 < bytes <= source.bytes`, `source.address != 0`: a slot buffer the
+        // stager keeps (pinned: cuMemFreeHost'd, pageable: Vec dropped) only after the slot's recorded event was
+        // synchronized (`close_inner`).
         check("cuMemcpyHtoDAsync_v2", unsafe {
             (self.copy)(destination.0, source.address as *const c_void, bytes, stream as Handle)
         })
@@ -84,7 +87,8 @@ impl Api {
             return Err(Error::InvalidSize);
         }
         let mut p = std::ptr::null_mut();
-        // SAFETY: valid out pointer and non-zero size; flags 0. A zero code with a null pointer is rejected right after.
+        // SAFETY: valid out pointer and non-zero size; flags 0. A zero code with a null pointer is rejected right
+        // after.
         let code = unsafe { (self.host_alloc)(&mut p, bytes, 0) };
         if code == 0 {
             if p.is_null() {
@@ -105,8 +109,9 @@ impl Api {
             return Ok(());
         }
         if buffer.pinned {
-            // SAFETY: `address` is the base `cuMemHostAlloc` returned for this (`pinned`) buffer and is freed once (zeroed after).
-            // Callers free only after every DMA from it completed (events synchronized) and the Context is entered.
+            // SAFETY: `address` is the base `cuMemHostAlloc` returned for this (`pinned`) buffer and is freed once
+            // (zeroed after). Callers free only after every DMA from it completed (events synchronized) and the Context
+            // is entered.
             check("cuMemFreeHost", unsafe { (self.host_free)(buffer.address as Handle) })?;
         }
         buffer.address = 0;
@@ -155,8 +160,8 @@ impl Api {
         if bytes == 0 || source == 0 {
             return Err(Error::InvalidSize);
         }
-        // SAFETY: destination extent validated, `source` is a page-locked bank range the caller keeps registered and alive
-        // (bank `Rc` retained) until the stream that carries this copy is drained.
+        // SAFETY: destination extent validated, `source` is a page-locked bank range the caller keeps registered and
+        // alive (bank `Rc` retained) until the stream that carries this copy is drained.
         check("cuMemcpyHtoDAsync_v2", unsafe {
             (self.copy)(destination.0, source as *const c_void, bytes, stream as Handle)
         })
@@ -165,7 +170,8 @@ impl Api {
         handle.0
     }
     pub(crate) fn worker_enter(&self, context: usize) -> Result<()> {
-        // SAFETY: `context` is the live CUcontext token of the actor's Context; popped again by `worker_leave` on the same thread.
+        // SAFETY: `context` is the live CUcontext token of the actor's Context; popped again by `worker_leave` on the
+        // same thread.
         check("cuCtxPushCurrent_v2", unsafe { (self.push)(context as Handle) })
     }
     pub(crate) fn worker_leave(&self, context: usize) -> Result<()> {
@@ -186,11 +192,13 @@ impl Api {
         if bytes == 0 || bytes > source.bytes || source.address == 0 {
             return Err(Error::InvalidSize);
         }
-        // SAFETY: as `copy_slot`: validated destination extent; `source` is a slot buffer owned by the stager until its event (recorded below) completed.
+        // SAFETY: as `copy_slot`: validated destination extent; `source` is a slot buffer owned by the stager until its
+        // event (recorded below) completed.
         check("cuMemcpyHtoDAsync_v2", unsafe {
             (self.copy)(destination.0, source.address as *const c_void, bytes, stream as Handle)
         })?;
-        // SAFETY: C ABI call with plain handle values; the event/stream are live handles owned by the caller (never dereferenced here).
+        // SAFETY: C ABI call with plain handle values; the event/stream are live handles owned by the caller (never
+        // dereferenced here).
         check("cuEventRecord", unsafe { (self.event_record)(event as Handle, stream as Handle) })
     }
 }

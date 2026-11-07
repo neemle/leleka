@@ -1,11 +1,12 @@
 //! Pure half of the Original `native_flash_attn.cu` (vector FlashAttention, short context): the launcher's argument
 //! admission (`native_flash_attn_short_step` + `validate_spans`), the launch geometry, the device-side step validity
-//! rule and an FP64 specification. CUDA source: `native_flash_attn.cu` (`leleka_native_flash_attn_short`), executed on the
-//! host shim by oracle/drivers/flash_attn.cpp against the same specification.
+//! rule and an FP64 specification. CUDA source: `native_flash_attn.cu` (`leleka_native_flash_attn_short`), executed on
+//! the host shim by oracle/drivers/flash_attn.cpp against the same specification.
 //!
 //! Explicit short-context adapter only: Q24x256, KV2x256, one query, F16 K/V, scale 1/16, no ALiBi/softcap/sink,
-//! `capacity >= 256`, context 1..=256. Not a 20K path. No Rust GPU owner launches it yet: `Module::launch` of the QSA
-//! prompt-attention ffi is one-dimensional while this kernel needs a (32, 4) block (see [`LAUNCH`]).
+//! `capacity >= 256`, context 1..=256. Not a
+//! 20K path. No Rust GPU owner launches it yet: `Module::launch` of the QSA prompt-attention ffi is one-dimensional
+//! while this kernel needs a (32, 4) block (see [`LAUNCH`]).
 
 pub const HEADS: usize = 24;
 pub const KV_HEADS: usize = 2;
@@ -68,7 +69,8 @@ impl AdmissionError {
     pub fn message(self) -> &'static str {
         match self {
             Self::Unsupported => {
-                "native FlashAttention supports only Q24x256/KV2x256, capacity>=256 and context1..256 on an explicit stream"
+                "native FlashAttention supports only Q24x256/KV2x256, capacity>=256 and context1..256 \
+                 on an explicit stream"
             }
             Self::SpanNotAdmitted => "native FlashAttention requires nonnull aligned bounded spans",
             Self::SpansOverlap => "native FlashAttention requires disjoint buffers",
@@ -98,19 +100,23 @@ pub struct Arguments {
 /// Literal `native_flash_attn_short_step` admission, including `validate_spans` (`UINTPTR_MAX` overflow, alignment,
 /// pairwise disjointness in the order of the spans array).
 pub fn admit(a: &Arguments) -> Result<Launch, AdmissionError> {
-    if !a.stream_present
-        || a.n_head != 24
-        || a.n_head_kv != 2
-        || a.head_dim != 256
-        || a.idx_block != 4
-        || a.idx_top_k < 256
-        || a.capacity < MIN_CAPACITY
-        || (a.capacity as u64) > (usize::MAX / 1024) as u64
-        || a.max_context < 1
-        || a.max_context > MAX_CONTEXT
-    {
+    if !shape_supported(a) || !limits_supported(a) {
         return Err(AdmissionError::Unsupported);
     }
+    validate_spans(&argument_spans(a))?;
+    Ok(LAUNCH)
+}
+fn shape_supported(a: &Arguments) -> bool {
+    a.stream_present && a.n_head == 24 && a.n_head_kv == 2 && a.head_dim == 256 && a.idx_block == 4
+}
+fn limits_supported(a: &Arguments) -> bool {
+    a.idx_top_k >= 256
+        && a.capacity >= MIN_CAPACITY
+        && (a.capacity as u64) <= (usize::MAX / 1024) as u64
+        && a.max_context >= 1
+        && a.max_context <= MAX_CONTEXT
+}
+fn argument_spans(a: &Arguments) -> Vec<Span> {
     let kv_bytes = a.capacity as usize * 1024;
     let mut spans = vec![
         Span { address: a.q, bytes: 24 * 256 * 4, alignment: 4 },
@@ -123,8 +129,7 @@ pub fn admit(a: &Arguments) -> Result<Launch, AdmissionError> {
     if let Some(mask) = a.mask {
         spans.push(Span { address: mask, bytes: 256 * 2, alignment: 2 });
     }
-    validate_spans(&spans)?;
-    Ok(LAUNCH)
+    spans
 }
 fn validate_spans(spans: &[Span]) -> Result<(), AdmissionError> {
     for (i, s) in spans.iter().enumerate() {
@@ -140,8 +145,9 @@ fn validate_spans(spans: &[Span]) -> Result<(), AdmissionError> {
     Ok(())
 }
 
-/// FP64 specification for one head: `q` is `[256]`, `k`/`v` are `[width][256]` of that head's KV head (already F16-rounded
-/// values), `mask` additive logits per cell (`None` = zeros). The kernel's logit is `(q * scale) . k + mask`.
+/// FP64 specification for one head: `q` is `[256]`, `k`/`v` are `[width][256]` of that head's KV head (already
+/// F16-rounded values), `mask` additive logits per cell (`None` = zeros). The kernel's logit is `(q * scale) . k +
+/// mask`.
 pub fn reference_head(q: &[f32], k: &[Vec<f32>], v: &[Vec<f32>], mask: Option<&[f32]>) -> Vec<f32> {
     let width = k.len();
     assert!(width >= 1 && q.len() == HEAD_DIM && v.len() == width);

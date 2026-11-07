@@ -12,13 +12,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
             return Ok(());
         }
         let guard = self.context.enter()?;
-        let operation = (|| {
-            let api = self.api.as_ref().ok_or(Error::ContextPoisoned)?;
-            if self.swap_event.is_none() {
-                self.swap_event = Some(api.create_event()?);
-            }
-            api.record(self.swap_event.ok_or(Error::ContextPoisoned)?, self.swap_stream.ok_or(Error::ContextPoisoned)?)
-        })();
+        let operation = self.record_swap_event();
         let result = combine(operation, guard.finish());
         if result.is_err() {
             self.poison();
@@ -26,6 +20,13 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         }
         self.swap_armed = true;
         Ok(())
+    }
+    fn record_swap_event(&mut self) -> Result<()> {
+        let api = self.api.as_ref().ok_or(Error::ContextPoisoned)?;
+        if self.swap_event.is_none() {
+            self.swap_event = Some(api.create_event()?);
+        }
+        api.record(self.swap_event.ok_or(Error::ContextPoisoned)?, self.swap_stream.ok_or(Error::ContextPoisoned)?)
     }
     /// True while swaps are queued and not yet published (`!pending.empty()`).
     pub fn swaps_pending(&self) -> bool {
@@ -94,14 +95,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
     #[cfg(any(test, feature = "expert-tier-probe"))]
     pub fn probe_fill_slot(&mut self, slot: usize, bytes: &[u8]) -> Result<()> {
         self.ensure_live()?;
-        if self.owners.get(slot).copied().flatten().is_none() || !self.pending.is_empty() || !self.swapping.is_empty() {
-            return Err(Error::InvalidSize);
-        }
-        let (handle, capacity) = self.slot_handle(slot)?;
-        if bytes.is_empty() || bytes.len() > capacity {
-            return Err(Error::InvalidSize);
-        }
-        let handle = handle.checked_subspan(capacity, 0, bytes.len())?;
+        let handle = self.probe_target(slot, bytes)?;
         let guard = self.context.enter()?;
         let copy = self.context.driver.api.copy_from(handle, bytes);
         let result = combine(copy, guard.finish());
@@ -112,6 +106,17 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         self.states[slot] = State::Filled;
         self.fills = self.fills.checked_add(1).ok_or(Error::InvalidSize)?;
         Ok(())
+    }
+    #[cfg(any(test, feature = "expert-tier-probe"))]
+    fn probe_target(&self, slot: usize, bytes: &[u8]) -> Result<ffi::BufferHandle> {
+        if self.owners.get(slot).copied().flatten().is_none() || !self.pending.is_empty() || !self.swapping.is_empty() {
+            return Err(Error::InvalidSize);
+        }
+        let (handle, capacity) = self.slot_handle(slot)?;
+        if bytes.is_empty() || bytes.len() > capacity {
+            return Err(Error::InvalidSize);
+        }
+        handle.checked_subspan(capacity, 0, bytes.len())
     }
     pub fn admit(&mut self, layer: usize, expert: usize) -> Result<i32> {
         self.ensure_live()?;

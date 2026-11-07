@@ -180,18 +180,31 @@ pub trait OriginalSessionControl {
 
 fn region_name(q: &OriginalSessionQsaLayout, pool: OriginalKvPool) -> Option<&'static str> {
     use OriginalKvPool::*;
-    Some(match pool {
-        Pooled => "idx_pooled",
-        K if q.kv_hybrid || (q.kv_int8 && !q.kv_q4) => "k_q",
-        K if q.kv_q4 => "k_q4",
-        K => "k_pool",
-        V if q.kv_hybrid || q.kv_q4 => "v_q4",
-        V if q.kv_int8 => "v_q",
-        V => "v_pool",
-        KScale if q.kv_hybrid || q.kv_int8 => "k_scale",
-        VScale if q.kv_int8 && !q.kv_hybrid && !q.kv_q4 => "v_scale",
-        KScale | VScale => return None,
-    })
+    match pool {
+        Pooled => Some("idx_pooled"),
+        K => Some(k_region(q)),
+        V => Some(v_region(q)),
+        KScale => (q.kv_hybrid || q.kv_int8).then_some("k_scale"),
+        VScale => (q.kv_int8 && !q.kv_hybrid && !q.kv_q4).then_some("v_scale"),
+    }
+}
+fn k_region(q: &OriginalSessionQsaLayout) -> &'static str {
+    if q.kv_hybrid || (q.kv_int8 && !q.kv_q4) {
+        "k_q"
+    } else if q.kv_q4 {
+        "k_q4"
+    } else {
+        "k_pool"
+    }
+}
+fn v_region(q: &OriginalSessionQsaLayout) -> &'static str {
+    if q.kv_hybrid || q.kv_q4 {
+        "v_q4"
+    } else if q.kv_int8 {
+        "v_q"
+    } else {
+        "v_pool"
+    }
 }
 
 impl OriginalSessionLayout {
@@ -258,27 +271,31 @@ impl OriginalSessionLayout {
         match region {
             OriginalRegion::Gdn => Ok(Some(self.gdn_state)),
             OriginalRegion::PleHist => Ok(Some(self.ple_hist)),
-            OriginalRegion::Idx { owned, kind } => {
-                let q = self.owned_qsa(owned)?;
-                let name = match kind {
-                    OriginalIdxKind::Tail => "idx_tail",
-                    OriginalIdxKind::Dead => "idx_dead",
-                    OriginalIdxKind::BlockPos => "idx_block_pos",
-                };
-                q.span(name).map(Some)
-            }
+            OriginalRegion::Idx { owned, kind } => self.idx_span(owned, kind),
             OriginalRegion::Kv { layer: OriginalKvLayer::Draft, .. } => Ok(None),
             OriginalRegion::Kv { layer: OriginalKvLayer::Owned(owned), pool, resident } => {
-                let q = self.owned_qsa(owned)?;
-                // A streamed layer's authoritative K/V lives in mapped host
-                // memory; its arena pools are the replaceable VRAM slots.
-                if q.mode != 0 && pool != OriginalKvPool::Pooled && !resident {
-                    return Ok(None);
-                }
-                let name = region_name(q, pool).ok_or(Error::InvalidQwenShape)?;
-                q.span(name).map(Some)
+                self.kv_span(owned, pool, resident)
             }
         }
+    }
+    fn idx_span(&self, owned: usize, kind: OriginalIdxKind) -> Result<Option<OriginalSessionSpan>> {
+        let q = self.owned_qsa(owned)?;
+        let name = match kind {
+            OriginalIdxKind::Tail => "idx_tail",
+            OriginalIdxKind::Dead => "idx_dead",
+            OriginalIdxKind::BlockPos => "idx_block_pos",
+        };
+        q.span(name).map(Some)
+    }
+    fn kv_span(&self, owned: usize, pool: OriginalKvPool, resident: bool) -> Result<Option<OriginalSessionSpan>> {
+        let q = self.owned_qsa(owned)?;
+        // A streamed layer's authoritative K/V lives in mapped host
+        // memory; its arena pools are the replaceable VRAM slots.
+        if q.mode != 0 && pool != OriginalKvPool::Pooled && !resident {
+            return Ok(None);
+        }
+        let name = region_name(q, pool).ok_or(Error::InvalidQwenShape)?;
+        q.span(name).map(Some)
     }
 
     fn owned_qsa(&self, owned: usize) -> Result<&OriginalSessionQsaLayout> {

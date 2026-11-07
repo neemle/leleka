@@ -111,23 +111,24 @@ impl<'ctx> OriginalExpertCache<'ctx> {
             return Err(Error::InvalidSize);
         }
         let guard = self.context.enter()?;
-        let result = (|| {
-            let b = self.buffer.as_ref().ok_or(Error::ContextPoisoned)?;
-            self.attempted = true;
-            self.api
-                .as_ref()
-                .ok_or(Error::ContextPoisoned)?
-                .zero(b.handle.ok_or(Error::ContextPoisoned)?.qwen_address(), b.bytes)?;
-            self.context.driver.api.synchronize()?;
-            self.attempted = false;
-            Ok(())
-        })();
+        let result = self.zero_arena();
         let result = combine(result, guard.finish());
         if result.is_err() {
             self.poison();
             return result.map(|_| 0);
         }
         self.context.memory_info().map(|(free, _)| free)
+    }
+    fn zero_arena(&mut self) -> Result<()> {
+        let b = self.buffer.as_ref().ok_or(Error::ContextPoisoned)?;
+        self.attempted = true;
+        self.api
+            .as_ref()
+            .ok_or(Error::ContextPoisoned)?
+            .zero(b.handle.ok_or(Error::ContextPoisoned)?.qwen_address(), b.bytes)?;
+        self.context.driver.api.synchronize()?;
+        self.attempted = false;
+        Ok(())
     }
     pub fn set_per_layer_admission(&mut self, enabled: bool) {
         self.table.set_per_layer_admission(enabled);

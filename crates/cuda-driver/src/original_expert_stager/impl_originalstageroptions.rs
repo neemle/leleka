@@ -67,23 +67,26 @@ impl Source {
         let roles = [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts];
         let mut parts: [&[u8]; 3] = [&[]; 3];
         for (i, r) in roles.into_iter().enumerate() {
-            if let Some(file) = &self.file {
-                let m = file.lease.member(layer, r).map_err(|_| Error::InvalidSize)?;
-                let offset = (expert as u64).checked_mul(m.expert_bytes() as u64).ok_or(Error::InvalidSize)?;
-                parts[i] = file
-                    .map
-                    .part(m.absolute_start().checked_add(offset).ok_or(Error::InvalidSize)?, m.expert_bytes())?;
-            } else {
-                let m = self.members.get(usize::from(layer) * 3 + i).ok_or(Error::InvalidSize)?;
-                if m.role() != (TensorRole::Layer { layer, role: r }) {
-                    return Err(Error::InvalidQwenShape);
-                }
-                let n = m.bytes().len() / 512;
-                let first = (expert as usize).checked_mul(n).ok_or(Error::InvalidSize)?;
-                parts[i] = m.bytes().get(first..first + n).ok_or(Error::InvalidSize)?;
-            }
+            parts[i] = match &self.file {
+                Some(file) => Self::file_part(file, layer, expert, r)?,
+                None => self.bank_part(layer, expert, (i, r))?,
+            };
         }
         abi::CopyJob::from_slices(parts, capacity)
+    }
+    fn file_part(file: &FileSource, layer: u8, expert: u32, r: LayerRole) -> Result<&[u8]> {
+        let m = file.lease.member(layer, r).map_err(|_| Error::InvalidSize)?;
+        let offset = (expert as u64).checked_mul(m.expert_bytes() as u64).ok_or(Error::InvalidSize)?;
+        file.map.part(m.absolute_start().checked_add(offset).ok_or(Error::InvalidSize)?, m.expert_bytes())
+    }
+    fn bank_part(&self, layer: u8, expert: u32, (i, r): (usize, LayerRole)) -> Result<&[u8]> {
+        let m = self.members.get(usize::from(layer) * 3 + i).ok_or(Error::InvalidSize)?;
+        if m.role() != (TensorRole::Layer { layer, role: r }) {
+            return Err(Error::InvalidQwenShape);
+        }
+        let n = m.bytes().len() / 512;
+        let first = (expert as usize).checked_mul(n).ok_or(Error::InvalidSize)?;
+        m.bytes().get(first..first + n).ok_or(Error::InvalidSize)
     }
     pub(super) fn validate(&self) -> Result<usize> {
         if let Some(f) = &self.file {

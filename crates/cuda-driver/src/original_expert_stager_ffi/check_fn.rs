@@ -8,7 +8,8 @@ pub(super) fn check(name: &'static str, code: i32) -> Result<()> {
 }
 impl Drop for Api {
     fn drop(&mut self) {
-        // SAFETY: `library` is the single dlopen reference taken by `load`; workers hold `Arc<Api>` clones, so this runs after the last user of any function pointer.
+        // SAFETY: `library` is the single dlopen reference taken by `load`; workers hold `Arc<Api>` clones, so this
+        // runs after the last user of any function pointer.
         unsafe {
             libc::dlclose(self.library as Handle);
         }

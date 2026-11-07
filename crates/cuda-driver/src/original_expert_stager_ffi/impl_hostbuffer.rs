@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl HostBuffer, impl CopyJob, impl ExpertFileMap, impl Drop_for_ExpertFileMap, impl CopyJob.
+//! Moved out of the parent module by STRA-338: impl HostBuffer, impl CopyJob, impl ExpertFileMap, impl
+//! Drop_for_ExpertFileMap, impl CopyJob.
 
 #[allow(unused_imports)]
 use super::*;
@@ -41,25 +42,29 @@ impl CopyJob {
             return Err(Error::InvalidSize);
         }
         let mut offset = 0usize;
-        for (source, bytes) in self.source {
+        for segment in self.source {
             let destination = slot.address.checked_add(offset).ok_or(Error::InvalidSize)?;
-            let source_end = source.checked_add(bytes).ok_or(Error::InvalidSize)?;
-            let destination_end = destination.checked_add(bytes).ok_or(Error::InvalidSize)?;
-            if source == 0 || (source < destination_end && destination < source_end) {
-                return Err(Error::InvalidSize);
-            }
-            // SAFETY: private construction used initialized immutable retained bank
-            // slices; actor holds them until active==0. The claimed ring slot cannot
-            // be overwritten until its recorded DMA event completes, and every active
-            // claim is generation-fenced. Buffers outlive all joined workers.
-            // Audit: after `Shared::stop` (abort/drain) the `issued` wait is released, so a late
-            // worker may write a slot whose earlier job is still being copied by another worker or
-            // whose DMA was never issued; that batch is being abandoned (never read), and the slot
-            // buffers are freed only after every worker joined, so this stays confined to dead bytes.
-            unsafe {
-                std::ptr::copy_nonoverlapping(source as *const u8, destination as *mut u8, bytes);
-            }
-            offset = offset.checked_add(bytes).ok_or(Error::InvalidSize)?;
+            Self::copy_segment(segment, destination)?;
+            offset = offset.checked_add(segment.1).ok_or(Error::InvalidSize)?;
+        }
+        Ok(())
+    }
+    fn copy_segment((source, bytes): (usize, usize), destination: usize) -> Result<()> {
+        let source_end = source.checked_add(bytes).ok_or(Error::InvalidSize)?;
+        let destination_end = destination.checked_add(bytes).ok_or(Error::InvalidSize)?;
+        if source == 0 || (source < destination_end && destination < source_end) {
+            return Err(Error::InvalidSize);
+        }
+        // SAFETY: private construction used initialized immutable retained bank
+        // slices; actor holds them until active==0. The claimed ring slot cannot
+        // be overwritten until its recorded DMA event completes, and every active
+        // claim is generation-fenced. Buffers outlive all joined workers.
+        // Audit: after `Shared::stop` (abort/drain) the `issued` wait is released, so a late
+        // worker may write a slot whose earlier job is still being copied by another worker or
+        // whose DMA was never issued; that batch is being abandoned (never read), and the slot
+        // buffers are freed only after every worker joined, so this stays confined to dead bytes.
+        unsafe {
+            std::ptr::copy_nonoverlapping(source as *const u8, destination as *mut u8, bytes);
         }
         Ok(())
     }
@@ -88,7 +93,8 @@ fn map_readonly(owner: &leleka_model_format::qwen4exp::FileExpertSourceLease, by
     }
     Ok(ptr)
 }
-/// Windows: a read-only view of the whole file (CreateFileMapping + MapViewOfFile); the same contract as the Linux mmap.
+/// Windows: a read-only view of the whole file (CreateFileMapping + MapViewOfFile); the same contract as the Linux
+/// mmap.
 #[cfg(windows)]
 fn map_readonly(owner: &leleka_model_format::qwen4exp::FileExpertSourceLease, bytes: usize) -> Result<*mut c_void> {
     use std::os::windows::io::AsRawHandle;
@@ -122,8 +128,9 @@ impl ExpertFileMap {
 }
 impl Drop for ExpertFileMap {
     fn drop(&mut self) {
-        // SAFETY: exact base/length `mmap` returned. Every `&[u8]` from `part` borrows `&self`; the raw addresses copied into worker `CopyJob`s
-        // are only dereferenced until the stager has joined its workers (`close_inner`), which happens before the `Source` holding this map drops.
+        // SAFETY: exact base/length `mmap` returned. Every `&[u8]` from `part` borrows `&self`; the raw addresses
+        // copied into worker `CopyJob`s are only dereferenced until the stager has joined its workers (`close_inner`),
+        // which happens before the `Source` holding this map drops.
         #[cfg(unix)]
         unsafe {
             libc::munmap(self.address as *mut c_void, self.bytes);

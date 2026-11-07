@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn sealed_ptx, fn message, fn first, fn native_parity_iq_supported, fn native_parity_embed_supported, fn native_parity_row_bytes ....
+//! Moved out of the parent module by STRA-338: fn sealed_ptx, fn message, fn first, fn native_parity_iq_supported, fn
+//! native_parity_embed_supported, fn native_parity_row_bytes ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -22,25 +23,28 @@ pub fn native_parity_iq_supported(t: i32) -> bool {
 pub fn native_parity_embed_supported(t: i32) -> bool {
     native_parity_iq_supported(t) || t == 30
 }
+/// `(kind, elements per block, bytes per block)` of the block-quantised parity formats.
+const ROW_FORMATS: [(i32, usize, usize); 14] = [
+    (16, 256, 66),
+    (17, 256, 74),
+    (18, 256, 98),
+    (20, 32, 18),
+    (21, 256, 110),
+    (22, 256, 82),
+    (29, 256, 56),
+    (23, 256, 136),
+    (11, 256, 110),
+    (42, 64, 18),
+    (12, 256, 144),
+    (13, 256, 176),
+    (7, 32, 24),
+    (8, 32, 34),
+];
 pub fn native_parity_row_bytes(t: i32, n: usize) -> usize {
-    match t {
-        16 => n / 256 * 66,
-        17 => n / 256 * 74,
-        18 => n / 256 * 98,
-        20 => n / 32 * 18,
-        21 => n / 256 * 110,
-        22 => n / 256 * 82,
-        29 => n / 256 * 56,
-        23 => n / 256 * 136,
-        11 => n / 256 * 110,
-        42 => n / 64 * 18,
-        12 => n / 256 * 144,
-        13 => n / 256 * 176,
-        7 => n / 32 * 24,
-        8 => n / 32 * 34,
-        30 => n * 2,
-        _ => 0,
+    if t == 30 {
+        return n * 2;
     }
+    ROW_FORMATS.iter().find(|f| f.0 == t).map_or(0, |f| n / f.1 * f.2)
 }
 pub(super) fn split(t: i32) -> bool {
     matches!(t, 16 | 17 | 18 | 20 | 21 | 22 | 23 | 29 | 42)

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Shared, impl Drop_for_Active, fn worker, fn available_memory, fn available_memory, fn metadata.
+//! Moved out of the parent module by STRA-338: impl Shared, impl Drop_for_Active, fn worker, fn available_memory, fn
+//! available_memory, fn metadata.
 
 #[allow(unused_imports)]
 use super::*;
@@ -142,7 +143,7 @@ pub(super) fn available_memory() -> Result<usize> {
         .ok_or(Error::BudgetExceeded)
 }
 #[cfg(unix)]
-pub(super) fn available_memory() -> Result<usize> {
+fn read_meminfo() -> Result<String> {
     let mut text = String::new();
     std::fs::File::open("/proc/meminfo")
         .map_err(|_| Error::BudgetExceeded)?
@@ -152,6 +153,11 @@ pub(super) fn available_memory() -> Result<usize> {
     if text.len() > 65536 {
         return Err(Error::BudgetExceeded);
     }
+    Ok(text)
+}
+#[cfg(unix)]
+pub(super) fn available_memory() -> Result<usize> {
+    let text = read_meminfo()?;
     let mut available = None;
     for line in text.lines() {
         let mut p = line.split_ascii_whitespace();
@@ -161,13 +167,18 @@ pub(super) fn available_memory() -> Result<usize> {
         if available.is_some() {
             return Err(Error::BudgetExceeded);
         }
-        let number = p.next().and_then(|n| n.parse::<usize>().ok()).ok_or(Error::BudgetExceeded)?;
-        if p.next() != Some("kB") || p.next().is_some() {
-            return Err(Error::BudgetExceeded);
-        }
-        available = Some(number.checked_mul(1024).ok_or(Error::BudgetExceeded)?);
+        available = Some(mem_available_bytes(p)?);
     }
     available.filter(|n| *n > 0).ok_or(Error::BudgetExceeded)
+}
+/// The `MemAvailable:` value in bytes, from the fields after the label (`<number> kB` and nothing else).
+#[cfg(unix)]
+fn mem_available_bytes(mut p: std::str::SplitAsciiWhitespace<'_>) -> Result<usize> {
+    let number = p.next().and_then(|n| n.parse::<usize>().ok()).ok_or(Error::BudgetExceeded)?;
+    if p.next() != Some("kB") || p.next().is_some() {
+        return Err(Error::BudgetExceeded);
+    }
+    number.checked_mul(1024).ok_or(Error::BudgetExceeded)
 }
 pub(super) fn metadata(ring: usize, threads: usize) -> Result<usize> {
     MAX_JOBS
