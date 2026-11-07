@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn words, fn staging, impl GdnFusedT1, impl Drop_for_GdnFusedT1, impl GdnFusedT1, impl GdnFusedPrefix.
+//! Moved out of the parent module by STRA-338: fn words, fn staging, impl GdnFusedT1, impl Drop_for_GdnFusedT1, impl
+//! GdnFusedT1, impl GdnFusedPrefix.
 
 #[allow(unused_imports)]
 use super::*;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl HostGemm, impl GdnGemm_for_HostGemm, fn upload, fn read, impl Fixture, fn mismatch.
+//! Moved out of the parent module by STRA-338: impl HostGemm, impl GdnGemm_for_HostGemm, fn upload, fn read, impl
+//! Fixture, fn mismatch.
 
 #[allow(unused_imports)]
 use super::*;

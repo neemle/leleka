@@ -3,10 +3,11 @@
 //! block), the legacy S-form GEMVs (`s_gemv.cu`, `s2_gemv*.cu`, dynamic shared memory) and the arena poison fill
 //! (`device.cu`). The Linux-gated driver half is `closed_kernels_gpu`.
 //!
-//! Like the experimental programs, a program refuses to open while its PTX pin is zero or does not match the bytes ([`ExperimentalError::Unpinned`]);
-//! nothing in the engine selects any of these by default. Entry names, argument layouts and launch geometry are fixed
-//! tables here, cross-checked against the checked-in `.cu` text by the unit tests; the planners and admission rules
-//! they call are the already tested pure modules (`native_flash_attn`, `s_gemv_legacy`, `device_arena`).
+//! Like the experimental programs, a program refuses to open while its PTX pin is zero or does not match the bytes
+//! ([`ExperimentalError::Unpinned`]); nothing in the engine selects any of these by default. Entry names, argument
+//! layouts and launch geometry are fixed tables here, cross-checked against the checked-in `.cu` text by the unit
+//! tests; the planners and admission rules they call are the already tested pure modules (`native_flash_attn`,
+//! `s_gemv_legacy`, `device_arena`).
 //!
 //! STATUS: the three PTX assets were compiled with nvcc 13.2.86 and sealed on 2026-10-15 (the pins match the
 //! checked-in bytes). Loading on a GPU is verified separately by the host smokes (`closed_kernels_gpu_smoke.rs`,

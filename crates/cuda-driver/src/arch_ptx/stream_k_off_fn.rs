@@ -1,14 +1,16 @@
-//! Moved out of the parent module by STRA-338: fn stream_k_off, fn forced_sms, fn chunk_drain, fn latch_stream_k_policy, fn cc_major_ok, fn mmq_cc_ok ....
+//! Moved out of the parent module by STRA-338: fn stream_k_off, fn forced_sms, fn chunk_drain, fn
+//! latch_stream_k_policy, fn cc_major_ok, fn mmq_cc_ok ....
 
 #[allow(unused_imports)]
 use super::*;
 
-/// STRA-235: the grouped / MTP / resident MMQ launch one block per tile instead of the stream-K grid of `sms` blocks (no split of
-/// the K loop, no fixup kernel). On by default for an sm_86-class device (latched by `latch_stream_k_policy`, called where the
-/// owners of those kernels are built with the device's context current); `LELEKA_MMQ_STREAMK=1` restores the stream-K grid there;
-/// `LELEKA_MMQ_NO_STREAMK=1` forces it everywhere, and so does the existence of the file named by `LELEKA_MMQ_NO_STREAMK_FILE`
-/// (looked at most every 250 ms, so an A/B can switch arms inside one engine). On a native sm_120 device with none of these set it
-/// is false and every grid is exactly the one of the sealed code.
+/// STRA-235: the grouped / MTP / resident MMQ launch one block per tile instead of the stream-K grid of `sms` blocks
+/// (no split of the K loop, no fixup kernel). On by default for an sm_86-class device (latched by
+/// `latch_stream_k_policy`, called where the owners of those kernels are built with the device's context current);
+/// `LELEKA_MMQ_STREAMK=1` restores the stream-K grid there; `LELEKA_MMQ_NO_STREAMK=1` forces it everywhere, and so
+/// does the existence of the file named by `LELEKA_MMQ_NO_STREAMK_FILE` (looked at most every 250 ms, so an A/B can
+/// switch arms inside one engine). On a native sm_120 device with none of these set it is false and every grid is
+/// exactly the one of the sealed code.
 pub(crate) fn stream_k_off() -> bool {
     use std::sync::atomic::Ordering::Relaxed;
     static FIXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -31,7 +33,8 @@ pub(crate) fn stream_k_off() -> bool {
     fixed || STREAM_K_AVOIDED.load(Relaxed)
 }
 
-/// Presence of the two marker files (`LELEKA_MMQ_NO_STREAMK_FILE`, `LELEKA_MMQ_STREAMK_FILE`), looked at most every 250 ms.
+/// Presence of the two marker files (`LELEKA_MMQ_NO_STREAMK_FILE`, `LELEKA_MMQ_STREAMK_FILE`), looked at most every
+/// 250 ms.
 fn marker_files_present(paths: &[Option<std::path::PathBuf>; 2]) -> [bool; 2] {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
     static CHECKED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -48,8 +51,9 @@ fn marker_files_present(paths: &[Option<std::path::PathBuf>; 2]) -> [bool; 2] {
     [PRESENT[0].load(Relaxed), PRESENT[1].load(Relaxed)]
 }
 
-/// EXPERIMENTAL diagnostic (STRA-235): `LELEKA_FORCE_SMS=N` makes the MMQ and MTP-prefill owners plan their stream-K grids (and size
-/// their fixup workspaces) for N SMs instead of the device's count, e.g. 48 on a 5090 to run the laptop's decomposition there.
+/// EXPERIMENTAL diagnostic (STRA-235): `LELEKA_FORCE_SMS=N` makes the MMQ and MTP-prefill owners plan their stream-K
+/// grids (and size their fixup workspaces) for N SMs instead of the device's count, e.g. 48 on a 5090 to run the
+/// laptop's decomposition there.
 pub(crate) fn forced_sms(real: u32) -> u32 {
     std::env::var("LELEKA_FORCE_SMS")
         .ok()
@@ -58,9 +62,10 @@ pub(crate) fn forced_sms(real: u32) -> u32 {
         .unwrap_or(real)
 }
 
-/// EXPERIMENTAL diagnostic (STRA-235): `LELEKA_CHUNK_DRAIN=1`, or the existence of the file named by `LELEKA_CHUNK_DRAIN_FILE`
-/// (looked at most every 250 ms), drains the whole context before the expert cache lends its tail to a prompt chunk and again
-/// when the chunk's arena is released: nothing of one chunk (or of the refill / decode before it) can overlap the next.
+/// EXPERIMENTAL diagnostic (STRA-235): `LELEKA_CHUNK_DRAIN=1`, or the existence of the file named by
+/// `LELEKA_CHUNK_DRAIN_FILE` (looked at most every 250 ms), drains the whole context before the expert cache lends
+/// its tail to a prompt chunk and again when the chunk's arena is released: nothing of one chunk (or of the refill /
+/// decode before it) can overlap the next.
 pub(crate) fn chunk_drain() -> bool {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
     static FIXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

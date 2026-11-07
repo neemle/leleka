@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ContextHandle, impl BufferHandle, fn projection_ptx, fn validate_projection_ptx, fn projection_available, fn projection_entry ....
+//! Moved out of the parent module by STRA-338: impl ContextHandle, impl BufferHandle, fn projection_ptx, fn
+//! validate_projection_ptx, fn projection_available, fn projection_entry ....
 
 #[allow(unused_imports)]
 use super::*;

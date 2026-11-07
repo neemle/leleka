@@ -1,15 +1,16 @@
 //! Slab suballocation of model-lifetime device buffers.
 //!
-//! The driver rounds every `cuMemAlloc` above 1 MiB up to a multiple of 2 MiB (probe: `scripts/dev/alloc-granularity-probe.py`;
-//! the 5090 load ledger agrees: a 322.1 MiB table takes 324 MiB). The dense weights are about 700 separate buffers of
-//! 0.5-10 MiB, so the dense-weights stage of the load ledger shows 4,578 MiB taken for 3,890 MiB requested: 688 MiB that no
-//! kernel reads. A [`SlabAllocator`] packs such buffers, in arrival order and first fit, into 64 MiB slabs (a multiple of the
-//! granule: no rounding of its own) and hands out [`DeviceSlice`]s: ordinary `&DeviceBuffer`s (they `Deref` to one) that
-//! alias a sub-range, never free it and keep their slab alive. The bytes, their order inside a buffer and every kernel's
-//! arithmetic are unchanged; only the address of the buffer moves, 512-byte aligned (cuMemAlloc guarantees 256).
+//! The driver rounds every `cuMemAlloc` above 1 MiB up to a multiple of 2 MiB (probe:
+//! `scripts/dev/alloc-granularity-probe.py`; the 5090 load ledger agrees: a 322.1 MiB table takes 324 MiB). The dense
+//! weights are about 700 separate buffers of 0.5-10 MiB, so the dense-weights stage of the load ledger shows 4,578
+//! MiB taken for 3,890 MiB requested: 688 MiB that no kernel reads. A [`SlabAllocator`] packs such buffers, in
+//! arrival order and first fit, into 64 MiB slabs (a multiple of the granule: no rounding of its own) and hands out
+//! [`DeviceSlice`]s: ordinary `&DeviceBuffer`s (they `Deref` to one) that alias a sub-range, never free it and keep
+//! their slab alive. The bytes, their order inside a buffer and every kernel's arithmetic are unchanged; only the
+//! address of the buffer moves, 512-byte aligned (cuMemAlloc guarantees 256).
 //!
-//! Buffers above `direct_above` keep their own allocation (rounding waste of at most 2 MiB on 16 MiB or more is below 12 %
-//! and a slab cannot hold them without stranding its tail).
+//! Buffers above `direct_above` keep their own allocation (rounding waste of at most 2 MiB on 16 MiB or more is below
+//! 12 % and a slab cannot hold them without stranding its tail).
 use crate::{Context, DeviceBuffer, Error, Result};
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
@@ -236,8 +237,8 @@ impl<'ctx> SlabAllocator<'ctx> {
 }
 
 impl<'ctx> DeviceBuffer<'ctx> {
-    /// A non-owning buffer aliasing `[offset, offset + len)` of this one (dropping it frees nothing). The caller keeps `self`
-    /// alive for as long as the alias is used: [`DeviceSlice`] holds the slab for it.
+    /// A non-owning buffer aliasing `[offset, offset + len)` of this one (dropping it frees nothing). The caller
+    /// keeps `self` alive for as long as the alias is used: [`DeviceSlice`] holds the slab for it.
     pub(crate) fn view(&self, offset: usize, len: usize) -> Result<DeviceBuffer<'ctx>> {
         let handle = self.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(self.bytes, offset, len)?;
         Ok(DeviceBuffer {

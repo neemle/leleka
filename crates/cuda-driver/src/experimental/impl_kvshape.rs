@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl KvShape, fn fwht_grid, fn fwht_bytes, fn q4_step_grid, fn q4_batch_grid, fn q4_gather_grid ....
+//! Moved out of the parent module by STRA-338: impl KvShape, fn fwht_grid, fn fwht_bytes, fn q4_step_grid, fn
+//! q4_batch_grid, fn q4_gather_grid ....
 
 #[allow(unused_imports)]
 use super::*;

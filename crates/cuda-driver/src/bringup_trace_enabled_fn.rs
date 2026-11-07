@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn bringup_trace_enabled, impl PromptSyncTrace, impl Drop_for_PromptSyncTrace, impl Error, impl fmt_Display_for, impl std_error_Error ....
+//! Moved out of the parent module by STRA-338: fn bringup_trace_enabled, impl PromptSyncTrace, impl
+//! Drop_for_PromptSyncTrace, impl Error, impl fmt_Display_for, impl std_error_Error ....
 
 #[allow(unused_imports)]
 use super::*;

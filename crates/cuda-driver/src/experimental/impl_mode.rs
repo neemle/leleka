@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Mode, impl OptIn, impl Program, impl fmt_Display_for, impl std_error_Error, impl From_for_ExperimentalError ....
+//! Moved out of the parent module by STRA-338: impl Mode, impl OptIn, impl Program, impl fmt_Display_for, impl
+//! std_error_Error, impl From_for_ExperimentalError ....
 
 #[allow(unused_imports)]
 use super::*;

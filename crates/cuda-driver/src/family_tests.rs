@@ -57,106 +57,168 @@ fn common_invalid_shapes_have_fixed_errors() {
     );
 }
 
-#[test]
-fn q4_k_admission_bounds_every_padded_cta_byte_offset() {
+const BLOCK_BYTES: usize = 144;
+const ROWS_PER_CTA: usize = 4;
+const MAX_BLOCK_INDEX: usize = i32::MAX as usize / BLOCK_BYTES;
+
+fn q4_k_spec(rows: usize, columns: usize) -> ProjectionSpec {
+    ProjectionSpec { kind: ProjectionKind::Dense(DenseFormat::Q4_K), rows, columns }
+}
+
+fn assert_small_n_stays_on_a_four_row_boundary() {
     // At N=256 the kernel launches four output rows per CTA and computes
     // all four row-arm offsets before guarding the final partial CTA.
     // The largest admitted padded row count therefore stays on a four
     // row boundary and its post-loop signed offset fits i32.
-    const BLOCK_BYTES: usize = 144;
-    const ROWS_PER_CTA: usize = 4;
-    let max_block_index = i32::MAX as usize / BLOCK_BYTES;
     // Include the common final +8-block PTX increment after the last
     // iteration, then round the small-N four-row CTA down to its boundary.
-    let max_padded_rows = ((max_block_index.saturating_sub(7) / ROWS_PER_CTA) * ROWS_PER_CTA).max(ROWS_PER_CTA);
+    let max_padded_rows = ((MAX_BLOCK_INDEX.saturating_sub(7) / ROWS_PER_CTA) * ROWS_PER_CTA).max(ROWS_PER_CTA);
     let at_limit_offset = (max_padded_rows + 7) * BLOCK_BYTES;
     assert!(at_limit_offset <= i32::MAX as usize);
     assert!(q4_k_native_indices_fit(max_padded_rows - ROWS_PER_CTA, 256));
     assert!(q4_k_native_indices_fit(max_padded_rows, 256));
     assert!(!q4_k_native_indices_fit(max_padded_rows + 1, 256));
-    assert!(
-        projection_shape(ProjectionSpec {
-            kind: ProjectionKind::Dense(DenseFormat::Q4_K),
-            rows: max_padded_rows,
-            columns: 256,
-        })
-        .is_ok()
-    );
+    assert!(projection_shape(q4_k_spec(max_padded_rows, 256)).is_ok());
+}
 
+fn assert_large_n_materializes_the_next_rows() {
     // The large-N launch uses one CTA per row but still materializes
     // row+1 through row+3 and the final offsets of all eight lane groups.
     let blocks_per_row = 2048 / 256;
-    let max_large_n_rows = ((max_block_index - (blocks_per_row + 7)) / blocks_per_row) - 2;
+    let max_large_n_rows = ((MAX_BLOCK_INDEX - (blocks_per_row + 7)) / blocks_per_row) - 2;
     assert!(q4_k_native_indices_fit(max_large_n_rows - 1, 2048));
     assert!(q4_k_native_indices_fit(max_large_n_rows, 2048));
     assert!(!q4_k_native_indices_fit(max_large_n_rows + 1, 2048));
-    assert!(
-        projection_shape(ProjectionSpec {
-            kind: ProjectionKind::Dense(DenseFormat::Q4_K),
-            rows: max_large_n_rows,
-            columns: 2048,
-        })
-        .is_ok()
-    );
-    assert_eq!(
-        projection_shape(ProjectionSpec {
-            kind: ProjectionKind::Dense(DenseFormat::Q4_K),
-            rows: max_large_n_rows + 1,
-            columns: 2048,
-        }),
-        Err(Error::InvalidProjectionShape)
-    );
+    assert!(projection_shape(q4_k_spec(max_large_n_rows, 2048)).is_ok());
+    assert_eq!(projection_shape(q4_k_spec(max_large_n_rows + 1, 2048)), Err(Error::InvalidProjectionShape));
+}
 
-    // N=2304 has nine blocks: lane group 0 visits 0 and 8 then reaches
-    // 16, the maximum final index across groups 0..7.
-    let blocks_per_row: usize = 2304 / 256;
+fn assert_final_loop_index_bounds_the_rows(columns: usize, expected_final_index: usize) {
+    let blocks_per_row: usize = columns / 256;
     let final_loop_index = blocks_per_row + 7;
-    assert_eq!(final_loop_index, 16);
-    let max_nonwrapping_rows = ((max_block_index - final_loop_index) / blocks_per_row) - 2;
-    assert!(q4_k_native_indices_fit(max_nonwrapping_rows, 2304));
-    assert!(!q4_k_native_indices_fit(max_nonwrapping_rows + 1, 2304));
+    assert_eq!(final_loop_index, expected_final_index);
+    let max_nonwrapping_rows = ((MAX_BLOCK_INDEX - final_loop_index) / blocks_per_row) - 2;
+    assert!(q4_k_native_indices_fit(max_nonwrapping_rows, columns));
+    assert!(!q4_k_native_indices_fit(max_nonwrapping_rows + 1, columns));
+}
 
-    // For sixteen blocks, lane group 7 visits block 15 and increments to
-    // 23; checking only the block-zero loop would miss this signed offset.
-    let blocks_per_row: usize = 4096 / 256;
-    let final_loop_index = blocks_per_row + 7;
-    assert_eq!(final_loop_index, 23);
-    let max_nonwrapping_rows = ((max_block_index - final_loop_index) / blocks_per_row) - 2;
-    assert!(q4_k_native_indices_fit(max_nonwrapping_rows, 4096));
-    assert!(!q4_k_native_indices_fit(max_nonwrapping_rows + 1, 4096));
-
+fn assert_the_qa_counterexample_is_refused() {
     // The independent QA counterexample and its adjacent valid-row
     // boundary are rejected before any context, cache, or allocation work.
     for rows in [14_913_081, 14_913_082] {
         assert!(!q4_k_native_indices_fit(rows, 256));
-        assert_eq!(
-            projection_shape(ProjectionSpec { kind: ProjectionKind::Dense(DenseFormat::Q4_K), rows, columns: 256 }),
-            Err(Error::InvalidProjectionShape)
-        );
+        assert_eq!(projection_shape(q4_k_spec(rows, 256)), Err(Error::InvalidProjectionShape));
     }
+}
 
+fn assert_one_row_and_huge_n_is_structural() {
     // With one row, a large N may have a large total extent while every
     // native signed packed-byte base remains representable. This case is
     // structural only and deliberately allocates no host or device data.
     let large_n = 256 * 3_000_000;
     assert!(q4_k_native_indices_fit(1, large_n));
-    assert!(
-        projection_shape(ProjectionSpec { kind: ProjectionKind::Dense(DenseFormat::Q4_K), rows: 1, columns: large_n })
-            .is_ok()
-    );
-
+    assert!(projection_shape(q4_k_spec(1, large_n)).is_ok());
     // Positive individually-valid M and N still refuse when their Q4_K
     // row/block product would overflow the native signed byte offset.
     let max_i32_n = (i32::MAX as usize / 256) * 256;
     assert!(!q4_k_native_indices_fit(2, max_i32_n));
-    assert_eq!(
-        projection_shape(ProjectionSpec {
-            kind: ProjectionKind::Dense(DenseFormat::Q4_K),
-            rows: 2,
-            columns: max_i32_n,
-        }),
-        Err(Error::InvalidProjectionShape)
-    );
+    assert_eq!(projection_shape(q4_k_spec(2, max_i32_n)), Err(Error::InvalidProjectionShape));
+}
+
+#[test]
+fn q4_k_admission_bounds_every_padded_cta_byte_offset() {
+    assert_small_n_stays_on_a_four_row_boundary();
+    assert_large_n_materializes_the_next_rows();
+    // N=2304 has nine blocks: lane group 0 visits 0 and 8 then reaches
+    // 16, the maximum final index across groups 0..7.
+    assert_final_loop_index_bounds_the_rows(2304, 16);
+    // For sixteen blocks, lane group 7 visits block 15 and increments to
+    // 23; checking only the block-zero loop would miss this signed offset.
+    assert_final_loop_index_bounds_the_rows(4096, 23);
+    assert_the_qa_counterexample_is_refused();
+    assert_one_row_and_huge_n_is_structural();
+}
+
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+fn assert_misaligned_ranges_are_refused_without_driver_work(context: &Context<'_>, trace_path: &str, before: &[u8]) {
+    for (kind, alignment) in KINDS.into_iter().zip([2, 4, 2, 2, 2, 2, 2, 4, 4, 2]) {
+        let shape = projection_shape(ProjectionSpec { kind, rows: 1, columns: 256 }).unwrap();
+        let addresses =
+            [ffi::BufferHandle::synthetic(2), ffi::BufferHandle::synthetic(4096), ffi::BufferHandle::synthetic(8192)];
+        assert_eq!(
+            projection_ranges(kind, &shape, addresses),
+            if alignment == 4 { Err(Error::InvalidProjectionShape) } else { Ok(()) }
+        );
+        assert_eq!(std::fs::read(trace_path).unwrap(), before);
+        assert_eq!(context.allocated_bytes(), 0);
+        assert!(context.common_quantizer.get().is_none());
+        assert!(context.projection_kernels.iter().all(|slot| slot.get().is_none()));
+    }
+}
+
+/// The three device buffers of one common-quantize launch.
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+struct QuantizeBuffers<'a, 'c> {
+    input: &'a DeviceBuffer<'c>,
+    scratch: &'a DeviceBuffer<'c>,
+    status: &'a mut DeviceBuffer<'c>,
+}
+
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+fn quantize_through_the_mock(context: &Context<'_>, buffers: QuantizeBuffers<'_, '_>, n: usize) -> Result<()> {
+    let QuantizeBuffers { input, scratch, status } = buffers;
+    status.copy_from(&[0; 4])?;
+    let guard = context.enter()?;
+    let kernel = match context.fixed_kernel(FixedOperation::CommonQuantize) {
+        Ok(k) => k,
+        Err(e) => return combine(Err(e), guard.finish()),
+    };
+    combine(Ok(()), guard.finish())?;
+    let mut args =
+        ffi::Q8QuantizeArguments::new(input.handle.unwrap(), scratch.handle.unwrap(), status.handle.unwrap(), n as u32);
+    let guard = context.enter()?;
+    let launch = context.driver.api.launch_q8_quantize(kernel.function, n.div_ceil(256) as u32, &mut args);
+    context.complete_launch(launch, args, guard)?;
+    let mut bytes = [0; 4];
+    status.copy_to(&mut bytes)?;
+    let expected = std::env::var("MOCK_FAMILY_STATUS").unwrap_or_else(|_| "0".into()).parse::<u32>().unwrap();
+    assert_eq!(u32::from_le_bytes(bytes), expected);
+    Ok(())
+}
+
+/// The bytes the context still charges after the injected failure `base` / `family`.
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+fn expected_charge_after(base: &str, family: &str, n: usize) -> usize {
+    if family.contains("quant_sync") || family.contains("quant_restore") || base == "lookup:1,unload:1" {
+        4 * n + n / 32 * 36 + 4
+    } else if base == "free:1" {
+        4 * n + 4
+    } else if base == "free:2" {
+        4 * n + n / 32 * 36
+    } else {
+        4 * n
+    }
+}
+
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+fn assert_launch_sync_restore_errors_keep_their_order(result: &Result<()>) {
+    let error = format!("{result:?}");
+    let launch = error.find("cuLaunchKernel").unwrap();
+    let sync = error.find("cuCtxSynchronize").unwrap();
+    let restore = error.find("cuCtxPopCurrent_v2").unwrap();
+    assert!(launch < sync && sync < restore);
+}
+
+/// Close the context; the injected close failure must surface, any other close must succeed unless the run failed.
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+fn close_and_check(context: Context<'_>, failure: bool) {
+    let close = context.close();
+    let close_failure = std::env::var("LELEKA_FAMILY_CLOSE_FAILURE").as_deref() == Ok("1");
+    if close_failure {
+        assert!(close.is_err());
+    } else if !failure {
+        close.unwrap();
+    }
 }
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
@@ -169,75 +231,25 @@ fn family_quantizer_transport_child() {
     let context = driver.device(0).unwrap().create_context(8192).unwrap();
     let trace_path = std::env::var("MOCK_CUDA_TRACE").unwrap();
     let before = std::fs::read(&trace_path).unwrap();
-    for (kind, alignment) in KINDS.into_iter().zip([2, 4, 2, 2, 2, 2, 2, 4, 4, 2]) {
-        let shape = projection_shape(ProjectionSpec { kind, rows: 1, columns: 256 }).unwrap();
-        let addresses =
-            [ffi::BufferHandle::synthetic(2), ffi::BufferHandle::synthetic(4096), ffi::BufferHandle::synthetic(8192)];
-        assert_eq!(
-            projection_ranges(kind, &shape, addresses),
-            if alignment == 4 { Err(Error::InvalidProjectionShape) } else { Ok(()) }
-        );
-        assert_eq!(std::fs::read(&trace_path).unwrap(), before);
-        assert_eq!(context.allocated_bytes(), 0);
-        assert!(context.common_quantizer.get().is_none());
-        assert!(context.projection_kernels.iter().all(|slot| slot.get().is_none()));
-    }
+    assert_misaligned_ranges_are_refused_without_driver_work(&context, &trace_path, &before);
     let mut input = context.allocate(4 * n).unwrap();
     input.copy_from(&vec![0; 4 * n]).unwrap();
     let scratch = context.allocate(n / 32 * 36).unwrap();
     let mut status = context.allocate(4).unwrap();
-    let operation = (|| {
-        status.copy_from(&[0; 4])?;
-        let guard = context.enter()?;
-        let kernel = match context.fixed_kernel(FixedOperation::CommonQuantize) {
-            Ok(k) => k,
-            Err(e) => return combine(Err(e), guard.finish()),
-        };
-        combine(Ok(()), guard.finish())?;
-        let mut args = ffi::Q8QuantizeArguments::new(
-            input.handle.unwrap(),
-            scratch.handle.unwrap(),
-            status.handle.unwrap(),
-            n as u32,
-        );
-        let guard = context.enter()?;
-        let launch = context.driver.api.launch_q8_quantize(kernel.function, n.div_ceil(256) as u32, &mut args);
-        context.complete_launch(launch, args, guard)?;
-        let mut bytes = [0; 4];
-        status.copy_to(&mut bytes)?;
-        let expected = std::env::var("MOCK_FAMILY_STATUS").unwrap_or_else(|_| "0".into()).parse::<u32>().unwrap();
-        assert_eq!(u32::from_le_bytes(bytes), expected);
-        Ok(())
-    })();
+    let operation = quantize_through_the_mock(
+        &context,
+        QuantizeBuffers { input: &input, scratch: &scratch, status: &mut status },
+        n,
+    );
     let result = context.release_quantized_temporaries(operation, scratch, status);
     let failure = std::env::var("LELEKA_FAMILY_EXPECT_FAILURE").as_deref() == Ok("1");
     assert_eq!(result.is_err(), failure, "result={result:?}");
     let base = std::env::var("MOCK_CUDA_FAIL").unwrap_or_default();
     let family = std::env::var("MOCK_CUDA_FAMILY_FAIL").unwrap_or_default();
-    let expected_charge =
-        if family.contains("quant_sync") || family.contains("quant_restore") || base == "lookup:1,unload:1" {
-            4 * n + n / 32 * 36 + 4
-        } else if base == "free:1" {
-            4 * n + 4
-        } else if base == "free:2" {
-            4 * n + n / 32 * 36
-        } else {
-            4 * n
-        };
-    assert_eq!(context.allocated_bytes(), expected_charge);
+    assert_eq!(context.allocated_bytes(), expected_charge_after(&base, &family, n));
     if family == "quant_launch,quant_sync,quant_restore" {
-        let error = format!("{result:?}");
-        let launch = error.find("cuLaunchKernel").unwrap();
-        let sync = error.find("cuCtxSynchronize").unwrap();
-        let restore = error.find("cuCtxPopCurrent_v2").unwrap();
-        assert!(launch < sync && sync < restore);
+        assert_launch_sync_restore_errors_keep_their_order(&result);
     }
     drop(input);
-    let close = context.close();
-    let close_failure = std::env::var("LELEKA_FAMILY_CLOSE_FAILURE").as_deref() == Ok("1");
-    if close_failure {
-        assert!(close.is_err());
-    } else if !failure {
-        close.unwrap();
-    }
+    close_and_check(context, failure);
 }

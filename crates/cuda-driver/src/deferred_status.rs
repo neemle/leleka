@@ -1,23 +1,31 @@
-//! `LELEKA_PREFILL_DEFER_GUARDS` (default on, `=0` restores the immediate guards; claude/schedule): deferred guard status for the prompt producer's `run`.
+//! `LELEKA_PREFILL_DEFER_GUARDS` (default on, `=0` restores the immediate guards; claude/schedule): deferred guard
+//! status for the prompt producer's `run`.
 //!
-//! Today every `OriginalPromptDevice::run` (the hyper-connection reads and injections: about 560 per 8192-token chunk) zeroes its status
-//! words with a synchronous upload, runs its kernels, drains the whole context, reads the words back and refuses on the first set one:
-//! three host synchronizations and two transfers per call, each one a hole in the GPU queue and a latecomer in the H2D copy FIFO.
-//! Deferred mode keeps the same words, the same kernels and the same refusal, but moves the *host's look* at them:
+//! Today every `OriginalPromptDevice::run` (the hyper-connection reads and injections: about 560 per 8192-token
+//! chunk) zeroes its status words with a synchronous upload, runs its kernels, drains the whole context, reads the
+//! words back and refuses on the first set one: three host synchronizations and two transfers per call, each one a
+//! hole in the GPU queue and a latecomer in the H2D copy FIFO. Deferred mode keeps the same words, the same kernels
+//! and the same refusal, but moves the *host's look* at them:
 //!   1. the words are zeroed by a stream-ordered memset (no upload, no wait);
-//!   2. after the kernels the words are copied by a stream-ordered DtoH into a pinned slot and an event is recorded behind the copy;
-//!   3. every other stream (and the legacy default stream) is ordered after that event on the device, which replaces the context
+//!   2. after the kernels the words are copied by a stream-ordered DtoH into a pinned slot and an event is recorded
+//!   behind the copy;
+//!   3. every other stream (and the legacy default stream) is ordered after that event on the device, which replaces
+//!   the context
 //!      drain that used to order the next producer after this one (the host does not wait);
-//!   4. the slot is evaluated by `resolve`, in order, with the unchanged evaluation (`evaluate`): when the ring of 64 slots is full, and
-//!      at the points where results leave the device (final-row reads, preview/finish of the phase, row-lease teardown).
-//! A failing slot poisons the context exactly like the immediate check does (every later driver call refuses with `ContextPoisoned`) and
-//! returns the same error class and label as the immediate path would have, only later: work enqueued after the failing run has executed
-//! on its output, but nothing of it is observable (no row is read back, no phase is sealed, no session state is published) before `resolve`.
+//!   4. the slot is evaluated by `resolve`, in order, with the unchanged evaluation (`evaluate`): when the ring of 64
+//!   slots is full, and
+//!      at the points where results leave the device (final-row reads, preview/finish of the phase, row-lease
+//!      teardown).
+//! A failing slot poisons the context exactly like the immediate check does (every later driver call refuses with
+//! `ContextPoisoned`) and returns the same error class and label as the immediate path would have, only later: work
+//! enqueued after the failing run has executed on its output, but nothing of it is observable (no row is read back,
+//! no phase is sealed, no session state is published) before `resolve`.
 use crate::Error;
 use crate::Result;
 
-/// The evaluation of one status readback, shared by the immediate and the deferred path: any word above 1 is an unknown status; then
-/// the first set word in the producer's order (`stride == 10`: PLE, row first then stage order; otherwise GR, stage first over all rows).
+/// The evaluation of one status readback, shared by the immediate and the deferred path: any word above 1 is an
+/// unknown status; then the first set word in the producer's order (`stride == 10`: PLE, row first then stage order;
+/// otherwise GR, stage first over all rows).
 pub(crate) fn evaluate(readback: &[u8], stride: usize, order: &[usize], labels: &[&'static str]) -> Result<()> {
     for word in readback.as_chunks::<4>().0 {
         if u32::from_le_bytes(*word) > 1 {
@@ -100,7 +108,8 @@ mod device {
         Ok(State { api, context: std::ptr::from_ref(context) as usize, slots, live: VecDeque::new(), head: 0 })
     }
 
-    /// Wait for the oldest live check and evaluate it. The first failure poisons the context; every other live copy is still waited for.
+    /// Wait for the oldest live check and evaluate it. The first failure poisons the context; every other live copy
+    /// is still waited for.
     fn resolve_oldest(context: &Context<'_>, st: &mut State) -> Result<()> {
         let Some(check) = st.live.pop_front() else { return Ok(()) };
         let slot = &st.slots[check.slot];
@@ -153,7 +162,8 @@ mod device {
         })
     }
 
-    /// Steps 2-3: copy the words out behind the kernels, record the event, order every other stream after it, remember the check.
+    /// Steps 2-3: copy the words out behind the kernels, record the event, order every other stream after it,
+    /// remember the check.
     pub(crate) fn finish(
         context: &Context<'_>,
         status: BufferHandle,

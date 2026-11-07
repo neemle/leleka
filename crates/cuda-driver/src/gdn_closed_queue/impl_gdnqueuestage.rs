@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl GdnQueueStage, impl Step, fn decode_statuses, fn column_row_offset, impl GdnRowCompletion, impl Context ....
+//! Moved out of the parent module by STRA-338: impl GdnQueueStage, impl Step, fn decode_statuses, fn
+//! column_row_offset, impl GdnRowCompletion, impl Context ....
 
 #[allow(unused_imports)]
 use super::*;
