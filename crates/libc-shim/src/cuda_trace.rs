@@ -13,8 +13,8 @@
 //!   operation is one of them, because CUDA reports a kernel fault at the next synchronizing call), then a shorter
 //!   line for every later failure.
 //!
-//! `CUDA_LAUNCH_BLOCKING=1` is not an option on the laptop (host callbacks and polling kernels deadlock), so this is the
-//! non-blocking replacement. Off by default: nothing is interposed unless the variable is set.
+//! `CUDA_LAUNCH_BLOCKING=1` is not an option on the laptop (host callbacks and polling kernels deadlock), so this is
+//! the non-blocking replacement. Off by default: nothing is interposed unless the variable is set.
 #![cfg(windows)]
 
 use std::collections::HashMap;
@@ -76,7 +76,8 @@ macro_rules! plain {
         unsafe extern "C" fn $fname($($a: usize),*) -> c_int {
             // SAFETY: the slot holds the driver's own address for this symbol, of this arity (usize stands for every
             // pointer-sized or narrower integer argument on the Win64 ABI).
-            let real: unsafe extern "C" fn($($a: usize),*) -> c_int = unsafe { std::mem::transmute(REAL[$slot].load(Ordering::Relaxed)) };
+            let real: unsafe extern "C" fn($($a: usize),*) -> c_int =
+                unsafe { std::mem::transmute(REAL[$slot].load(Ordering::Relaxed)) };
             let code = unsafe { real($($a),*) };
             let stream: Option<usize> = $stream;
             if code != 0 && !(code == NOT_READY && $op.ends_with("Query")) {
@@ -89,19 +90,65 @@ macro_rules! plain {
     };
 }
 
-plain!(w_ctx_sync, 0, "cuCtxSynchronize", None, |_s: Option<usize>| synced(None), ());
-plain!(w_stream_sync, 1, "cuStreamSynchronize", Some(a0), |s| synced(s), (a0));
+plain!(
+    w_ctx_sync,
+    0,
+    "cuCtxSynchronize",
+    None,
+    |_s: Option<usize>| synced(None),
+    ()
+);
+plain!(
+    w_stream_sync,
+    1,
+    "cuStreamSynchronize",
+    Some(a0),
+    |s| synced(s),
+    (a0)
+);
 plain!(w_event_sync, 2, "cuEventSynchronize", None, nothing, (a0));
 plain!(w_event_query, 3, "cuEventQuery", None, nothing, (a0));
-plain!(w_stream_query, 4, "cuStreamQuery", Some(a0), |s| synced(s), (a0));
-plain!(w_event_record, 5, "cuEventRecord", Some(a1), nothing, (a0, a1));
-plain!(w_stream_wait_event, 6, "cuStreamWaitEvent", Some(a0), nothing, (a0, a1, a2));
-plain!(w_host_func, 7, "cuLaunchHostFunc", Some(a0), nothing, (a0, a1, a2));
+plain!(
+    w_stream_query,
+    4,
+    "cuStreamQuery",
+    Some(a0),
+    |s| synced(s),
+    (a0)
+);
+plain!(
+    w_event_record,
+    5,
+    "cuEventRecord",
+    Some(a1),
+    nothing,
+    (a0, a1)
+);
+plain!(
+    w_stream_wait_event,
+    6,
+    "cuStreamWaitEvent",
+    Some(a0),
+    nothing,
+    (a0, a1, a2)
+);
+plain!(
+    w_host_func,
+    7,
+    "cuLaunchHostFunc",
+    Some(a0),
+    nothing,
+    (a0, a1, a2)
+);
 
 macro_rules! copy {
-    ($fname:ident, $slot:expr, $op:literal, $kind:literal, $stream:expr, $sync:expr, ($($a:ident),*), $dst:expr, $src:expr, $n:expr) => {
+    (
+        $fname:ident, $slot:expr, $op:literal, $kind:literal, $stream:expr, $sync:expr, ($($a:ident),*),
+        $dst:expr, $src:expr, $n:expr
+    ) => {
         unsafe extern "C" fn $fname($($a: usize),*) -> c_int {
-            let real: unsafe extern "C" fn($($a: usize),*) -> c_int = unsafe { std::mem::transmute(REAL[$slot].load(Ordering::Relaxed)) };
+            let real: unsafe extern "C" fn($($a: usize),*) -> c_int =
+                unsafe { std::mem::transmute(REAL[$slot].load(Ordering::Relaxed)) };
             let stream: usize = $stream;
             let seq = push(Entry { a: $dst, b: $src, n: $n as u64, stream, ..blank($kind) });
             let code = unsafe { real($($a),*) };
@@ -118,17 +165,117 @@ macro_rules! copy {
     };
 }
 
-copy!(w_h2d_async, 8, "cuMemcpyHtoDAsync_v2", "h2d-async", a3, false, (a0, a1, a2, a3), a0, a1, a2);
-copy!(w_d2h_async, 9, "cuMemcpyDtoHAsync_v2", "d2h-async", a3, false, (a0, a1, a2, a3), a0, a1, a2);
-copy!(w_copy_async, 10, "cuMemcpyAsync", "copy-async", a3, false, (a0, a1, a2, a3), a0, a1, a2);
-copy!(w_set_async, 11, "cuMemsetD8Async", "set", a3, false, (a0, a1, a2, a3), a0, a1, a2);
-copy!(w_h2d, 12, "cuMemcpyHtoD_v2", "h2d", 0, true, (a0, a1, a2), a0, a1, a2);
-copy!(w_d2h, 13, "cuMemcpyDtoH_v2", "d2h", 0, true, (a0, a1, a2), a0, a1, a2);
-copy!(w_d2d, 14, "cuMemcpyDtoD_v2", "d2d", 0, true, (a0, a1, a2), a0, a1, a2);
-copy!(w_set, 15, "cuMemsetD8_v2", "set", 0, true, (a0, a1, a2), a0, a1, a2);
-// cuMemcpyBatchAsync_v2(dsts, srcs, sizes, count, attrs, attrsIdxs, numAttrs, stream): the batched PCIe copy of a verify window
-// (driver 617.42 on the RTX 3080 laptop faults on it from page-locked memory, docs/windows.md "PCIe tier on the laptop")
-copy!(w_batch_async, 21, "cuMemcpyBatchAsync_v2", "batch-async", a7, false, (a0, a1, a2, a3, a4, a5, a6, a7), a0, a1, a3);
+copy!(
+    w_h2d_async,
+    8,
+    "cuMemcpyHtoDAsync_v2",
+    "h2d-async",
+    a3,
+    false,
+    (a0, a1, a2, a3),
+    a0,
+    a1,
+    a2
+);
+copy!(
+    w_d2h_async,
+    9,
+    "cuMemcpyDtoHAsync_v2",
+    "d2h-async",
+    a3,
+    false,
+    (a0, a1, a2, a3),
+    a0,
+    a1,
+    a2
+);
+copy!(
+    w_copy_async,
+    10,
+    "cuMemcpyAsync",
+    "copy-async",
+    a3,
+    false,
+    (a0, a1, a2, a3),
+    a0,
+    a1,
+    a2
+);
+copy!(
+    w_set_async,
+    11,
+    "cuMemsetD8Async",
+    "set",
+    a3,
+    false,
+    (a0, a1, a2, a3),
+    a0,
+    a1,
+    a2
+);
+copy!(
+    w_h2d,
+    12,
+    "cuMemcpyHtoD_v2",
+    "h2d",
+    0,
+    true,
+    (a0, a1, a2),
+    a0,
+    a1,
+    a2
+);
+copy!(
+    w_d2h,
+    13,
+    "cuMemcpyDtoH_v2",
+    "d2h",
+    0,
+    true,
+    (a0, a1, a2),
+    a0,
+    a1,
+    a2
+);
+copy!(
+    w_d2d,
+    14,
+    "cuMemcpyDtoD_v2",
+    "d2d",
+    0,
+    true,
+    (a0, a1, a2),
+    a0,
+    a1,
+    a2
+);
+copy!(
+    w_set,
+    15,
+    "cuMemsetD8_v2",
+    "set",
+    0,
+    true,
+    (a0, a1, a2),
+    a0,
+    a1,
+    a2
+);
+// cuMemcpyBatchAsync_v2(dsts, srcs, sizes, count, attrs, attrsIdxs, numAttrs, stream): the batched PCIe copy of a
+// verify window (driver 617.42 on the RTX 3080 laptop faults on it from page-locked memory, docs/windows.md "PCIe tier
+// on the laptop")
+copy!(
+    w_batch_async,
+    21,
+    "cuMemcpyBatchAsync_v2",
+    "batch-async",
+    a7,
+    false,
+    (a0, a1, a2, a3, a4, a5, a6, a7),
+    a0,
+    a1,
+    a3
+);
 
 #[cfg(test)]
 mod tests;

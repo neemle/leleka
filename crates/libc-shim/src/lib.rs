@@ -1,9 +1,9 @@
 //! Windows stand-in for the few `libc` symbols that the CUDA-facing crates call (`dlopen` family, `mlock`, page size,
-//! `rlimit`, `geteuid`). Consumers depend on it under the name `libc` on Windows only
-//! (`libc = { package = "leleka-libc-shim", ... }`), so the Linux call sites compile unchanged against either.
+//! `rlimit`, `geteuid`). Consumers depend on it under the name `libc` on Windows only (`libc = { package =
+//! "leleka-libc-shim", ... }`), so the Linux call sites compile unchanged against either.
 //!
-//! Library names are mapped inside [`dlopen`]: `libcuda.so.1` becomes `nvcuda.dll`, and so on ([`windows_library_name`]).
-//! On other targets the crate is empty.
+//! Library names are mapped inside [`dlopen`]: `libcuda.so.1` becomes `nvcuda.dll`, and so on
+//! ([`windows_library_name`]). On other targets the crate is empty.
 #![cfg(windows)]
 #![cfg(windows)]
 
@@ -45,7 +45,8 @@ pub fn windows_library_name(unix_name: &str) -> &str {
 
 /// Environment variable naming extra directories (`;`-separated) that `dlopen` may load DLLs from, next to the
 /// application directory and System32. `leleka run` sets it from `runtime.env` (`LD_LIBRARY_PATH`) so that the CUDA 12
-/// cuBLAS DLLs can stay where the operator keeps them; `PATH` itself is not searched by the safe loader flags used here.
+/// cuBLAS DLLs can stay where the operator keeps them; `PATH` itself is not searched by the safe loader flags used
+/// here.
 pub const DLL_DIRS_ENV: &str = "LELEKA_DLL_DIRS";
 
 /// Register the directories of [`DLL_DIRS_ENV`] with the loader once per process.
@@ -155,10 +156,17 @@ pub struct rlimit {
 /// `limit` points to a writable `rlimit`.
 pub unsafe fn getrlimit(resource: c_int, limit: *mut rlimit) -> c_int {
     // The stack answers like a default Linux shell (8 MiB) so callers that size worker threads from it keep working.
-    let current = if resource == RLIMIT_STACK { 8 << 20 } else { RLIM_INFINITY };
+    let current = if resource == RLIMIT_STACK {
+        8 << 20
+    } else {
+        RLIM_INFINITY
+    };
     // SAFETY: writable per the contract.
     unsafe {
-        *limit = rlimit { rlim_cur: current, rlim_max: RLIM_INFINITY };
+        *limit = rlimit {
+            rlim_cur: current,
+            rlim_max: RLIM_INFINITY,
+        };
     }
     0
 }
@@ -191,7 +199,11 @@ pub fn sysconf(name: c_int) -> i64 {
 /// The range is committed memory of this process.
 pub unsafe fn mlock(addr: *const c_void, len: usize) -> c_int {
     // SAFETY: VirtualLock validates the range itself and fails cleanly for foreign addresses.
-    if unsafe { VirtualLock(addr as *mut c_void, len) } == 0 { -1 } else { 0 }
+    if unsafe { VirtualLock(addr as *mut c_void, len) } == 0 {
+        -1
+    } else {
+        0
+    }
 }
 
 /// `munlock` on `VirtualUnlock`.
@@ -200,11 +212,15 @@ pub unsafe fn mlock(addr: *const c_void, len: usize) -> c_int {
 /// The range was passed to [`mlock`].
 pub unsafe fn munlock(addr: *const c_void, len: usize) -> c_int {
     // SAFETY: as for mlock.
-    if unsafe { VirtualUnlock(addr as *mut c_void, len) } == 0 { -1 } else { 0 }
+    if unsafe { VirtualUnlock(addr as *mut c_void, len) } == 0 {
+        -1
+    } else {
+        0
+    }
 }
 
-/// Physical memory the OS can hand out without paging (`ullAvailPhys` of `GlobalMemoryStatusEx`: free plus standby pages, the
-/// closest figure to Linux `MemAvailable`), and the installed total. `None` when the call fails.
+/// Physical memory the OS can hand out without paging (`ullAvailPhys` of `GlobalMemoryStatusEx`: free plus standby
+/// pages, the closest figure to Linux `MemAvailable`), and the installed total. `None` when the call fails.
 pub fn physical_memory() -> Option<(u64, u64)> {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut status = MEMORYSTATUSEX {
@@ -225,15 +241,23 @@ pub fn physical_memory() -> Option<(u64, u64)> {
     Some((status.ullTotalPhys, status.ullAvailPhys))
 }
 
-/// A new handle on the same file with its own file object (`ReOpenFile`, read access, shared with readers): positional reads through
-/// two such handles run in parallel, while two `try_clone`s of one synchronous handle share one file object and the I/O manager runs
-/// their requests one at a time, whatever the thread count.
+/// A new handle on the same file with its own file object (`ReOpenFile`, read access, shared with readers): positional
+/// reads through two such handles run in parallel, while two `try_clone`s of one synchronous handle share one file
+/// object and the I/O manager runs their requests one at a time, whatever the thread count.
 pub fn reopen_file_read(file: &std::fs::File) -> std::io::Result<std::fs::File> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
     use windows_sys::Win32::Foundation::{GENERIC_READ, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, ReOpenFile};
-    // SAFETY: the raw handle belongs to `file`, which outlives the call; ReOpenFile returns a new handle (or INVALID_HANDLE_VALUE).
-    let handle = unsafe { ReOpenFile(file.as_raw_handle().cast(), GENERIC_READ, FILE_SHARE_READ, 0) };
+    // SAFETY: the raw handle belongs to `file`, which outlives the call; ReOpenFile returns a new handle (or
+    // INVALID_HANDLE_VALUE).
+    let handle = unsafe {
+        ReOpenFile(
+            file.as_raw_handle().cast(),
+            GENERIC_READ,
+            FILE_SHARE_READ,
+            0,
+        )
+    };
     if handle == INVALID_HANDLE_VALUE {
         return Err(std::io::Error::last_os_error());
     }
@@ -241,11 +265,16 @@ pub fn reopen_file_read(file: &std::fs::File) -> std::io::Result<std::fs::File> 
     Ok(unsafe { std::fs::File::from_raw_handle(handle.cast()) })
 }
 
-/// Memory priority of the calling thread (1 very low .. 5 normal, the default): the standby-list priority the file pages it faults in
-/// get, which decides what the memory manager repurposes first when it needs RAM. `false` when the call is refused.
+/// Memory priority of the calling thread (1 very low .. 5 normal, the default): the standby-list priority the file
+/// pages it faults in get, which decides what the memory manager repurposes first when it needs RAM. `false` when the
+/// call is refused.
 pub fn set_thread_memory_priority(priority: u32) -> bool {
-    use windows_sys::Win32::System::Threading::{GetCurrentThread, MEMORY_PRIORITY_INFORMATION, SetThreadInformation, ThreadMemoryPriority};
-    let info = MEMORY_PRIORITY_INFORMATION { MemoryPriority: priority };
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentThread, MEMORY_PRIORITY_INFORMATION, SetThreadInformation, ThreadMemoryPriority,
+    };
+    let info = MEMORY_PRIORITY_INFORMATION {
+        MemoryPriority: priority,
+    };
     // SAFETY: the current-thread pseudo handle and a live MEMORY_PRIORITY_INFORMATION of exactly the size passed.
     unsafe {
         SetThreadInformation(
@@ -271,7 +300,8 @@ pub unsafe fn madvise(_addr: *mut c_void, _len: usize, _advice: c_int) -> c_int 
     0
 }
 
-/// `dwAllocationGranularity`: the alignment of a file-view offset (64 KiB), the Windows counterpart of the page size for `mmap` offsets.
+/// `dwAllocationGranularity`: the alignment of a file-view offset (64 KiB), the Windows counterpart of the page size
+/// for `mmap` offsets.
 pub fn allocation_granularity() -> u64 {
     let mut info = std::mem::MaybeUninit::<SYSTEM_INFO>::zeroed();
     // SAFETY: GetSystemInfo fills the structure it is given.
@@ -280,24 +310,65 @@ pub fn allocation_granularity() -> u64 {
     u64::from(unsafe { info.assume_init() }.dwAllocationGranularity)
 }
 
-/// Maps `len` bytes of an open file read-only and shared (the `mmap(PROT_READ, MAP_SHARED)` of the Linux code), starting at
-/// `offset` (which must be a multiple of the allocation granularity, 64 KiB). `len == 0` maps to the end of the file.
-/// Returns null on failure; see `std::io::Error::last_os_error`.
+/// Maps `len` bytes of an open file read-only and shared (the `mmap(PROT_READ, MAP_SHARED)` of the Linux code),
+/// starting at `offset` (which must be a multiple of the allocation granularity, 64 KiB). `len == 0` maps to the end of
+/// the file. Returns null on failure; see `std::io::Error::last_os_error`.
 ///
 /// # Safety
-/// `file` is a live file HANDLE opened for reading. Like any file mapping, a file truncated while mapped faults on access.
+/// `file` is a live file HANDLE opened for reading. Like any file mapping, a file truncated while mapped faults on
+/// access.
 pub unsafe fn map_file_readonly(file: *mut c_void, offset: u64, len: usize) -> *mut c_void {
-    use windows_sys::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_READ, MapViewOfFile, PAGE_READONLY};
-    // SAFETY: a live file handle per the contract; no name, no security attributes; size 0 = the whole file.
-    let mapping = unsafe { CreateFileMappingW(file, std::ptr::null(), PAGE_READONLY, 0, 0, std::ptr::null()) };
+    // SAFETY: a live file handle per the contract.
+    let mapping = unsafe { create_read_mapping(file) };
     if mapping.is_null() {
         return std::ptr::null_mut();
     }
     // SAFETY: `mapping` was just created; the view keeps the section alive after the handle is closed below.
-    let view = unsafe { MapViewOfFile(mapping, FILE_MAP_READ, (offset >> 32) as u32, offset as u32, len) };
+    let view = unsafe { map_view(mapping, offset, len) };
     // SAFETY: closing the handle we created; the view (if any) holds its own reference.
     unsafe { windows_sys::Win32::Foundation::CloseHandle(mapping) };
     view.Value
+}
+
+/// A read-only section object for the whole file (no name, no security attributes; size 0 = the whole file).
+///
+/// # Safety
+/// `file` is a live file HANDLE opened for reading.
+unsafe fn create_read_mapping(file: *mut c_void) -> *mut c_void {
+    use windows_sys::Win32::System::Memory::{CreateFileMappingW, PAGE_READONLY};
+    // SAFETY: a live file handle per the contract; no name, no security attributes; size 0 = the whole file.
+    unsafe {
+        CreateFileMappingW(
+            file,
+            std::ptr::null(),
+            PAGE_READONLY,
+            0,
+            0,
+            std::ptr::null(),
+        )
+    }
+}
+
+/// A read-only view of `len` bytes (0 = to the end) of the section at `offset`.
+///
+/// # Safety
+/// `mapping` is a live section handle; `offset` is a multiple of the allocation granularity.
+unsafe fn map_view(
+    mapping: *mut c_void,
+    offset: u64,
+    len: usize,
+) -> windows_sys::Win32::System::Memory::MEMORY_MAPPED_VIEW_ADDRESS {
+    use windows_sys::Win32::System::Memory::{FILE_MAP_READ, MapViewOfFile};
+    // SAFETY: per the contract; the offset is split into its high and low halves.
+    unsafe {
+        MapViewOfFile(
+            mapping,
+            FILE_MAP_READ,
+            (offset >> 32) as u32,
+            offset as u32,
+            len,
+        )
+    }
 }
 
 /// Unmaps a view returned by [`map_file_readonly`] (the `munmap` of the Linux code; the length is not needed).
@@ -318,7 +389,10 @@ mod tests {
     fn soname_mapping() {
         assert_eq!(windows_library_name("libcuda.so.1"), "nvcuda.dll");
         assert_eq!(windows_library_name("libnvidia-ml.so.1"), "nvml.dll");
-        assert_eq!(windows_library_name("libcublasLt.so.12"), "cublasLt64_12.dll");
+        assert_eq!(
+            windows_library_name("libcublasLt.so.12"),
+            "cublasLt64_12.dll"
+        );
         assert_eq!(windows_library_name("foo.dll"), "foo.dll");
     }
 
@@ -346,7 +420,10 @@ mod tests {
         unsafe {
             let base = map_file_readonly(file.as_raw_handle().cast(), 0, 0);
             assert!(!base.is_null());
-            assert_eq!(std::slice::from_raw_parts(base.cast::<u8>(), 12), b"mapped bytes");
+            assert_eq!(
+                std::slice::from_raw_parts(base.cast::<u8>(), 12),
+                b"mapped bytes"
+            );
             assert_eq!(unmap_file(base), 0);
         }
         drop(file);
@@ -356,7 +433,10 @@ mod tests {
     #[test]
     fn page_size_and_limits() {
         assert_eq!(sysconf(_SC_PAGESIZE), 4096);
-        let mut lim = rlimit { rlim_cur: 0, rlim_max: 0 };
+        let mut lim = rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
         // SAFETY: a writable local.
         assert_eq!(unsafe { getrlimit(RLIMIT_MEMLOCK, &mut lim) }, 0);
         assert_eq!(lim.rlim_cur, RLIM_INFINITY);

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Script, impl ScriptedEngine, impl ScriptedHandle, fn error, fn handle_name.
+//! Moved out of the parent module by STRA-338: impl Script, impl ScriptedEngine, impl ScriptedHandle, fn error, fn
+//! handle_name.
 
 #[allow(unused_imports)]
 use super::*;
