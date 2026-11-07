@@ -45,6 +45,7 @@ pub(super) fn prepare_prompt(
 
 /// The operator ceiling governs admission, while the opaque Position carries
 /// the verified model dimension used by every stage's identity validation.
+#[cfg(feature = "preview-path")]
 pub(super) fn native_position(
     constants: &InputConstants,
     configured: u32,

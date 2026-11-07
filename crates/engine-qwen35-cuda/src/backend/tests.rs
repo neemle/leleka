@@ -85,6 +85,7 @@ fn explicit_kar_selection_requires_source_and_binds_actual_digests() {
 }
 
 #[test]
+#[cfg(feature = "preview-path")]
 fn configured_context_admission_preserves_verified_position_identity() {
     let constants = InputConstants::test_fixture();
     let model_bound = Dimension::new(u64::from(constants.context_length())).unwrap();
@@ -303,4 +304,31 @@ fn marked_control_token_text_is_encoded_as_text_and_the_templates_own_literals_s
     // A prompt without marks is encoded as before.
     r.prompt = "<think>\na</think>".into();
     assert_eq!(prepare_prompt(&tokenizer, &r, 100).unwrap(), tokenizer.encode(&r.prompt, true).unwrap());
+}
+
+/// Without the `preview-path` feature the choice of the preview path (`preview`, or the fallback of `auto`) is a
+/// refusal that names the feature, not a different engine.
+#[cfg(not(feature = "preview-path"))]
+#[test]
+fn preview_and_the_auto_fallback_are_refused_without_the_preview_path_feature() {
+    let config = NativeBackendConfig {
+        shard0: "absent-shard0.gguf".into(),
+        shard1: "absent-shard1.gguf".into(),
+        gpu_device_ordinal: 0,
+        gpu_budget_bytes: 0,
+        context_tokens: 0,
+        kar_ple_source: None,
+        kar_ple_inherited: None,
+        mtp_source: None,
+        kar_expert_source: None,
+        experimental: Default::default(),
+    };
+    // No KAR/MTP source: `auto` cannot start the Original path and would have fallen back to the preview path.
+    for mode in [OriginalServeMode::Preview, OriginalServeMode::Auto] {
+        let Err(error) = original_serve_choice(mode, &config) else {
+            panic!("{mode:?} must be refused without the preview path");
+        };
+        assert_eq!(error.code, ErrorCode::UnsupportedModel);
+        assert!(error.message.contains("preview-path"), "{}", error.message);
+    }
 }

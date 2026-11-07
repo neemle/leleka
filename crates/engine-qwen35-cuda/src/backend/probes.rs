@@ -7,6 +7,7 @@ pub(super) fn experimental_error(error: experimental_modes::ExperimentalError) -
         experimental_modes::ExperimentalError::Unsupported(message) => unsupported(message),
     }
 }
+#[cfg(feature = "preview-path")]
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(super) fn probe_experimental(
     context: &leleka_cuda_driver::Context<'_>,
@@ -27,6 +28,7 @@ pub(super) fn probe_experimental(
     }
     Ok(())
 }
+#[cfg(feature = "preview-path")]
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
 pub(super) fn probe_experimental(
     _: &leleka_cuda_driver::Context<'_>,

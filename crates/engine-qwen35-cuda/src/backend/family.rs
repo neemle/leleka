@@ -8,7 +8,8 @@ pub struct Qwen35Cuda;
 
 /// How to start [`Qwen35Cuda`].
 pub enum Qwen35CudaStart {
-    /// The default native backend (`spawn_backend`).
+    /// The default native backend (`spawn_backend`); the preview path, so only with the `preview-path` feature.
+    #[cfg(feature = "preview-path")]
     Native(NativeBackendConfig),
     /// The Original serve path (`spawn_backend_original_serve`), with its options.
     OriginalServe(NativeBackendConfig, OriginalServeOptions),
@@ -20,6 +21,7 @@ impl EngineFamily for Qwen35Cuda {
 
     fn spawn(config: Qwen35CudaStart) -> Result<Box<dyn Backend>, BackendError> {
         match config {
+            #[cfg(feature = "preview-path")]
             Qwen35CudaStart::Native(native) => spawn_backend(native),
             Qwen35CudaStart::OriginalServe(native, options) => spawn_backend_original_serve(native, options),
         }

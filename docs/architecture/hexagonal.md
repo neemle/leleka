@@ -22,6 +22,10 @@ Inside L3 a crate may use another L3 crate only through an edge listed in `adapt
 `leleka-runtime` is one line, `pub use leleka_engine_qwen35_cuda::*;` (S22), so the binaries keep importing `leleka_runtime::...`.
 `leleka-engine-fake` is a dev-dependency of `strata-desktop-core` only; no production crate depends on it.
 
+`leleka-engine-qwen35-cuda` has a default-on cargo feature `preview-path` (S25) for the legacy Rust-native "preview" decoder chain
+(`docs/original-serve.md`): its spawn tier, `Qwen35CudaStart::Native` and the native serve loop. Off, the crate serves the Original path only
+and refuses `--backend-mode preview` and the `auto` fallback with a clear error; the feature adds no edge between crates.
+
 ## Dependency picture
 
 Selected edges of `python scripts/check-architecture.py --report`; every arrow points to a lower or equal layer. The dotted edge is a dev-dependency.

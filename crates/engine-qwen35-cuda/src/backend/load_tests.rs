@@ -1,7 +1,9 @@
 //! What the phase functions of the Load (STRA-338 S5b) must keep from the code they replaced: the policy flags, the
 //! execution gates and the weight-cache log line, each compared with the expressions of the former `serve_load`.
 use super::*;
+#[cfg(feature = "preview-path")]
 use crate::qwen_forward::dense_weight_cache::DenseCacheCounters;
+#[cfg(feature = "preview-path")]
 use crate::qwen_forward::moe_weight_cache::WeightCacheCounters;
 
 /// The expressions of the former `serve_load`: queued owners, streamed spill, retained scratch, resident owners,
@@ -75,15 +77,18 @@ fn execution_gates_match_the_former_sequential_checks() {
     }
 }
 
+#[cfg(feature = "preview-path")]
 fn moe(hits: u64, misses: u64, read_bytes: u64, upload_bytes: u64, eviction_bytes: u64) -> WeightCacheCounters {
     WeightCacheCounters { hits, misses, read_bytes, upload_bytes, eviction_bytes }
 }
 
+#[cfg(feature = "preview-path")]
 fn dense(hits: u64, read_bytes: u64, upload_bytes: u64) -> DenseCacheCounters {
     DenseCacheCounters { hits, read_bytes, upload_bytes, matrices: 9 }
 }
 
 #[test]
+#[cfg(feature = "preview-path")]
 fn generation_cache_line_keeps_its_text() {
     let before = Counters { moe: moe(1, 2, 3, 100, 4), dense: dense(5, 6, 7) };
     let after = Counters { moe: moe(11, 5, 30, 250, 9), dense: dense(8, 6, 70) };
@@ -96,6 +101,7 @@ fn generation_cache_line_keeps_its_text() {
 }
 
 #[test]
+#[cfg(feature = "preview-path")]
 fn generation_cache_line_reads_a_counter_that_went_down_as_zero() {
     let before = Counters { moe: moe(1, 2, 3, 100, 4), dense: dense(5, 6, 7) };
     let after = Counters { moe: moe(11, 5, 30, 250, 9), dense: dense(8, 6, 70) };

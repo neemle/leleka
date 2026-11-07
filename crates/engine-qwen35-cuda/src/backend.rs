@@ -12,9 +12,12 @@ pub use original_serve::{
 };
 #[path = "backend_measurement.rs"]
 mod measurement;
+use crate::model_binding::qwen4exp_input::{InputBindingError, ModelBinding};
+// What only the preview serve path (generation loop, weight caches, resident conversations) works with.
+#[cfg(feature = "preview-path")]
 use crate::{
     conversation::resident::{ResidentConversations, ResidentPolicy},
-    model_binding::qwen4exp_input::{InputBindingError, InputConstants, ModelBinding},
+    model_binding::qwen4exp_input::InputConstants,
     qwen_forward::{
         contract::{Dimension, Position, TokenId},
         dense_weight_cache::DenseWeightCache,
@@ -38,6 +41,8 @@ use leleka_obs::time::{Clock, SystemClock};
 use leleka_tokenizer::Tokenizer;
 pub use measurement::{CacheCounts, EvaluationMeasurement, EvaluationObserver, MeasurementFailure, WindowWitness};
 use sha2::{Digest, Sha256};
+#[cfg(feature = "preview-path")]
+use std::time::Instant;
 use std::{
     path::PathBuf,
     rc::Rc,
@@ -47,13 +52,19 @@ use std::{
         mpsc::{self, Receiver, SyncSender},
     },
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 mod config;
 pub use config::*;
 mod spawn;
-pub use spawn::*;
+use spawn::*;
+#[cfg(feature = "preview-path")]
+mod spawn_preview;
+#[cfg(feature = "preview-path")]
+pub use spawn_preview::*;
+#[cfg(feature = "preview-path")]
 mod spawn_optimized;
+#[cfg(feature = "preview-path")]
 pub use spawn_optimized::*;
 mod spawn_original;
 pub use spawn_original::*;
@@ -77,23 +88,37 @@ mod load_bind;
 use load_bind::*;
 mod load_cuda;
 use load_cuda::*;
+#[cfg(feature = "preview-path")]
 mod load_weights;
+#[cfg(feature = "preview-path")]
 use load_weights::*;
+#[cfg(feature = "preview-path")]
 mod load_moe;
+#[cfg(feature = "preview-path")]
 use load_moe::*;
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[cfg(all(feature = "preview-path", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod load_moe_gates;
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[cfg(all(feature = "preview-path", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use load_moe_gates::*;
+#[cfg(feature = "preview-path")]
 mod serve_loop;
+#[cfg(feature = "preview-path")]
 use serve_loop::*;
+#[cfg(feature = "preview-path")]
 mod serve_generate;
+#[cfg(feature = "preview-path")]
 use serve_generate::*;
+#[cfg(feature = "preview-path")]
 mod serve_report;
+#[cfg(feature = "preview-path")]
 use serve_report::*;
+#[cfg(feature = "preview-path")]
 mod serve_run;
+#[cfg(feature = "preview-path")]
 use serve_run::*;
+#[cfg(feature = "preview-path")]
 mod serve_close;
+#[cfg(feature = "preview-path")]
 use serve_close::*;
 mod validate;
 use validate::*;
@@ -103,11 +128,19 @@ mod probes;
 use probes::*;
 mod request;
 use request::*;
+#[cfg(feature = "preview-path")]
 mod session;
+#[cfg(feature = "preview-path")]
 use session::*;
+mod generation_failure;
+use generation_failure::*;
+#[cfg(feature = "preview-path")]
 mod generate;
+#[cfg(feature = "preview-path")]
 use generate::*;
+#[cfg(feature = "preview-path")]
 mod generate_mtp;
+#[cfg(feature = "preview-path")]
 use generate_mtp::*;
 mod utf8;
 use utf8::*;
@@ -125,9 +158,11 @@ mod tests;
 #[path = "gpu_proofs/backend_measurement_sdet.rs"]
 mod backend_measurement_sdet;
 
+#[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gpu_proofs/combined_prefix_numeric.rs"]
 mod combined_prefix_numeric;
+#[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gpu_proofs/combined_prefix_numeric_sdet.rs"]
 mod combined_prefix_numeric_sdet;
@@ -152,30 +187,37 @@ mod original_serve_smoke;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gpu_proofs/backend_original_serve_ttft.rs"]
 mod original_serve_ttft;
+#[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gpu_proofs/singleload_proof.rs"]
 mod singleload_proof;
 
+#[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gpu_proofs/resident_mmq_model_proof.rs"]
 mod resident_mmq_model_proof;
 
+#[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gpu_proofs/native_resident_mmq_model_proof.rs"]
 mod native_resident_mmq_model_proof;
 
+#[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gpu_proofs/layer0_native_mmq_proof.rs"]
 mod layer0_native_mmq_proof;
 
+#[cfg(feature = "preview-path")]
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gpu_proofs/combined_changed_boundary_proof.rs"]
 mod combined_changed_boundary_proof;
 
+#[cfg(feature = "preview-path")]
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "gpu_proofs/native_down_public_pair.rs"]
 mod native_down_public_pair;
 
+#[cfg(feature = "preview-path")]
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "gpu_proofs/native_down_candidate_only.rs"]
 mod native_down_candidate_only;

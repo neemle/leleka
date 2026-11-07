@@ -31,8 +31,11 @@ pub(crate) mod memory_governor;
 pub(crate) mod serve_meta;
 pub mod serve_tuning;
 
+#[cfg(feature = "preview-path")]
 pub use backend::spawn_backend_observed_native_integer_iq3_windowed256_retained_gr;
+#[cfg(feature = "preview-path")]
 pub use backend::spawn_backend_observed_native_resident_mmq;
+#[cfg(feature = "preview-path")]
 pub use backend::spawn_backend_observed_windowed256_retained_gr;
 
 pub(crate) mod model_binding;

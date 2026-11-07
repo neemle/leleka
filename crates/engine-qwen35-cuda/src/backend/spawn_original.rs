@@ -20,7 +20,28 @@ pub fn original_serve_choice(
     };
     // The probe is only consulted when the mode could select the Original path.
     let unsealed = if mode == OriginalServeMode::Preview { Vec::new() } else { original_serve::current_unsealed() };
-    original_serve::choose(mode, &facts, &unsealed)
+    refuse_without_preview(original_serve::choose(mode, &facts, &unsealed)?)
+}
+/// With the `preview-path` feature every choice stands.
+#[cfg(feature = "preview-path")]
+fn refuse_without_preview(choice: OriginalServeChoice) -> Result<OriginalServeChoice, BackendError> {
+    Ok(choice)
+}
+/// Without it a choice of the preview path (`--backend-mode preview`, or the fallback of `auto`) cannot be served:
+/// it is refused here, with the reason that led to it, instead of starting a different engine.
+#[cfg(not(feature = "preview-path"))]
+fn refuse_without_preview(choice: OriginalServeChoice) -> Result<OriginalServeChoice, BackendError> {
+    match choice {
+        OriginalServeChoice::Original => Ok(choice),
+        OriginalServeChoice::Preview { reason } => Err(no_preview_path(&reason)),
+    }
+}
+#[cfg(not(feature = "preview-path"))]
+fn no_preview_path(reason: &str) -> BackendError {
+    unsupported_dynamic(format!(
+        "the preview path is not built into this binary (cargo feature `preview-path` is off) and the Original serve \
+         path is not the selected one: {reason}; use --backend-mode original or a build with the default features"
+    ))
 }
 /// The Original-literal mode17 serve backend: the generate.cpp serve loop (`OriginalSpecController` over
 /// `OriginalServeEngine` and the native Verifier) with the Original batched prompt read and MTP drafting,

@@ -22,15 +22,6 @@ pub(super) struct Generation<'a, 'context, 'driver, C: Clock = SystemClock> {
     /// Read once per request or tile, never per kernel; the deadline checks compare against that reading.
     pub(super) clock: C,
 }
-pub(super) enum GenerationFailure {
-    Cancelled,
-    Backend(BackendError),
-}
-impl From<BackendError> for GenerationFailure {
-    fn from(error: BackendError) -> Self {
-        Self::Backend(error)
-    }
-}
 impl<C: Clock> Generation<'_, '_, '_, C> {
     pub(super) fn observe(&self, f: impl FnOnce(&mut measurement::Recorder)) {
         if let Some(recorder) = self.measurement {

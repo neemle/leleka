@@ -40,6 +40,18 @@ in VRAM, the rest streamed from pinned host memory); see `docs/kv-streaming.md`.
 
 The load must be the explicit KAR PLE MTP load, as for the windowed256 modes.
 
+### Building without the preview path (`preview-path`, STRA-338 S25)
+
+The preview path sits behind the cargo feature `preview-path` of `leleka-engine-qwen35-cuda`, **on by default**, so the default build is the
+code it always was. Gated by it: the spawn tier (`backend/spawn_preview.rs`, `spawn_optimized.rs`; the `spawn_backend_*` factories and
+`Qwen35CudaStart::Native`), the native serve loop and generation (`serve_loop`, `serve_generate`, `serve_run`, `serve_report`, `serve_close`,
+`generate`, `generate_mtp`, `session`, `load_weights`, `load_moe*`) and the tests and GPU proofs that need them. With the feature off the crate
+keeps the Original serve path only: `original_serve_choice` refuses `preview` and the fallback of `auto` with an error that names the feature
+and the reason that led to the preview path (it never starts a different engine), and a Load without Original options is refused at the owner.
+Checked only on the engine crate (`cargo check -p leleka-engine-qwen35-cuda --no-default-features`); `strata-desktop-core` still names the
+preview factories, so the `leleka-inference` binary builds with the feature on only. The experimental KV and control-vector modes
+(`experimental.rs`) are not behind it: `NativeBackendConfig` carries them and the default tests use them.
+
 ## VRAM expert tier (off by default)
 
 `StackConfig::expert_tier` (`ExpertTierConfig`), selected for `leleka-inference` and the smoke by environment:

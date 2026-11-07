@@ -55,6 +55,7 @@ fn check_vram(_: Governed, _: &Context<'_>, _: u64) -> Result<(), BackendError> 
 }
 
 /// Fail at Load, not at the first token, if an experimental PTX is unpinned or does not load.
+#[cfg(feature = "preview-path")]
 pub(super) fn probe_experimental_plan(
     env: &LoadEnv<'_>,
     context: &Context<'_>,

@@ -36,6 +36,7 @@ pub(super) fn selected_binding_failure(error: InputBindingError) -> BackendError
     let _ = writeln!(std::io::stderr().lock(), "leleka-load phase={phase:?} class={error:?}");
     invalid("selected input binding failed")
 }
+#[cfg(feature = "preview-path")]
 pub(super) fn load_forward_failure(
     phase: LoadPhase,
     error: crate::qwen_forward::contract::Error,

@@ -35,15 +35,46 @@ pub(super) fn serve_load(
     if let Some(options) = env.original {
         return launch_original(env, options, &requested, identity, bound, context);
     }
-    probe_experimental_plan(env, &context, experimental_plan.as_ref())?;
-    match serve_native(env, &requested, identity, &bound, &context)? {
+    serve_preview(env, &requested, identity, &bound, context, experimental_plan.as_ref())
+}
+
+/// The preview (Rust-native) serve path of a Load that is not the Original serve: the experimental probe, then the
+/// native serve until Unload (`preview-path`).
+#[cfg(feature = "preview-path")]
+fn serve_preview<'d>(
+    env: &LoadEnv<'_>,
+    requested: &RuntimeConfig,
+    identity: Identity,
+    bound: &Bound,
+    context: Rc<Context<'d>>,
+    experimental_plan: Option<&experimental_modes::Plan>,
+) -> Result<(), BackendError> {
+    probe_experimental_plan(env, &context, experimental_plan)?;
+    match serve_native(env, requested, identity, bound, &context)? {
         Some(closed) => close_context(env.shared, context, closed),
         None => Ok(()),
     }
 }
 
+/// Without the `preview-path` feature only the Original serve path exists; no backend of this build starts without it.
+#[cfg(not(feature = "preview-path"))]
+fn serve_preview(
+    _: &LoadEnv<'_>,
+    _: &RuntimeConfig,
+    _: Identity,
+    _: &Bound,
+    _: Rc<Context<'_>>,
+    _: Option<&experimental_modes::Plan>,
+) -> Result<(), BackendError> {
+    Err(load_failure(
+        LoadPhase::Selection,
+        unsupported("the preview serve path is not built into this binary (cargo feature `preview-path` is off)"),
+    ))
+}
+
 /// The native serve path: weights, the published handle, the command loop, the weights closed again.
 /// `None` when the caller that asked for the Load had already gone away.
+#[cfg(feature = "preview-path")]
 fn serve_native<'d>(
     env: &LoadEnv<'_>,
     requested: &RuntimeConfig,
@@ -70,6 +101,7 @@ fn serve_native<'d>(
 }
 
 /// Publish the handle; `false` (and not ready again) when the requester is gone.
+#[cfg(feature = "preview-path")]
 fn announce_ready(env: &LoadEnv<'_>, loaded: &LoadedModel) -> bool {
     env.shared.ready.store(true, Ordering::Release);
     if env.reply.send(Ok(loaded.clone())).is_err() {
