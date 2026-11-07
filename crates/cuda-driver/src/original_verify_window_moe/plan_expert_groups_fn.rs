@@ -3,10 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The row arena the planners read, as a trait object (one place names the dyn).
+type Arena<'a> = &'a dyn ArenaMap;
+
 /// `grouped(gp, gs, gn)` of `post`: `native_expert_grouped(L, ...)` for one tier, `L` the layer's native
 /// layout and `cap = n * K` groups / entries.
 pub(crate) fn plan_expert_groups(
-    arena: &dyn ArenaMap,
+    arena: Arena<'_>,
     g: &OriginalVerifyGeometry,
     knobs: &MoeKnobs,
     formats: &OriginalVerifyExpertFormats,
@@ -63,7 +66,7 @@ struct GroupPlan {
 }
 
 impl GroupPlan {
-    fn new(arena: &dyn ArenaMap, g: &OriginalVerifyGeometry, rows: Rows, tier: ExpertTier, n: usize) -> Result<Self> {
+    fn new(arena: Arena<'_>, g: &OriginalVerifyGeometry, rows: Rows, tier: ExpertTier, n: usize) -> Result<Self> {
         let layout = PlanLayout::new(g.max_t * g.k);
         let (ptr_word, start_word, count_word) = match tier {
             ExpertTier::Vram => (layout.ptr, layout.start, layout.counts),
@@ -168,7 +171,7 @@ impl GroupPlan {
 
 /// `moe_hit_add(parts_ + tb*K*N, hit_out, p_dst, p_counts + 1, cap, N)`:
 /// `add_hits_kernel<<<(min(ceil(N/256), 8), cap), 256>>>`.
-pub(crate) fn plan_hit_add(arena: &dyn ArenaMap, g: &OriginalVerifyGeometry, rows: Rows) -> Result<Vec<Launch>> {
+pub(crate) fn plan_hit_add(arena: Arena<'_>, g: &OriginalVerifyGeometry, rows: Rows) -> Result<Vec<Launch>> {
     let n = check_rows(g, rows)?;
     let layout = PlanLayout::new(g.max_t * g.k);
     let (n_embd, k, tb) = (g.n, g.k, rows.begin);
@@ -191,7 +194,7 @@ pub(crate) fn plan_hit_add(arena: &dyn ArenaMap, g: &OriginalVerifyGeometry, row
 /// `native_moe_combine_multi` launch (`grid.y` = token). Otherwise `moe_combine_parts` per row:
 /// `native_moe_combine` (same kernel, one token) or the legacy double-precision `moe_combine`.
 pub(crate) fn plan_combine(
-    arena: &dyn ArenaMap,
+    arena: Arena<'_>,
     g: &OriginalVerifyGeometry,
     knobs: &MoeKnobs,
     rows: Rows,
@@ -209,7 +212,7 @@ pub(crate) fn plan_combine(
 }
 
 /// The per-row combine launch of row `t`.
-fn combine_row(arena: &dyn ArenaMap, g: &OriginalVerifyGeometry, knobs: &MoeKnobs, t: usize) -> Result<Launch> {
+fn combine_row(arena: Arena<'_>, g: &OriginalVerifyGeometry, knobs: &MoeKnobs, t: usize) -> Result<Launch> {
     let (n_embd, k) = (g.n, g.k);
     let parts = f32s(arena, "parts", t * k * n_embd, k * n_embd)?;
     let w = f32s(arena, "w", t * k, k)?;
@@ -238,7 +241,7 @@ fn combine_legacy(g: &OriginalVerifyGeometry, [parts, w, shared, bo]: [u64; 4]) 
 
 /// ONE `native_moe_combine_multi` launch over all rows of the group.
 fn combine_batched(
-    arena: &dyn ArenaMap,
+    arena: Arena<'_>,
     g: &OriginalVerifyGeometry,
     knobs: &MoeKnobs,
     rows: Rows,

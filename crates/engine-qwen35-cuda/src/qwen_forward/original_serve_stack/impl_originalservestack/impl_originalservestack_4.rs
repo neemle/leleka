@@ -20,6 +20,6 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let mut view = self.decode_view(&staged.shared);
         let assembled = view.assemble(&staged)?;
         let resources = view.resolve(assembled)?;
-        view.serve(request, sampling, resources, emit, cancel)
+        view.serve(request, sampling, resources, (emit, cancel))
     }
 }

@@ -20,9 +20,12 @@ pub(super) struct Staged<'ctx> {
 /// The assembly's outcome: the window width it settled on and the resources or the failure.
 pub(super) type Assembled<'s, 'ctx> = (usize, std::result::Result<DecodeResources<'s, 'ctx>, AssembleFailure<'ctx>>);
 
+/// The expert pool a request runs over: the GPU share over the CPU pool, or the CPU pool alone (decided at run time).
+type PoolRef<'q, 'ctx> = &'q mut dyn OriginalServePool<'ctx>;
+
 /// The pool, the QSA journal with its layer slots, and the PLE history image a host is built over.
 type HostTail<'h, 'ctx> =
-    (&'h mut dyn OriginalServePool<'ctx>, Rc<OriginalVerifyQsaJournal<'h, 'ctx>>, [usize; 12], &'h DeviceBuffer<'ctx>);
+    (PoolRef<'h, 'ctx>, Rc<OriginalVerifyQsaJournal<'h, 'ctx>>, [usize; 12], &'h DeviceBuffer<'ctx>);
 
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// The request's start: a poisoned controller is renewed, the base position is checked, the PLE history is seeded
@@ -159,8 +162,7 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
         request: &ServeRequest,
         sampling: RequestSampling,
         resources: DecodeResources<'s, 'ctx>,
-        mut emit: &mut dyn FnMut(&[i32]) -> Result<()>,
-        mut cancel: &mut dyn FnMut() -> bool,
+        (mut emit, mut cancel): (impl FnMut(&[i32]) -> Result<()>, impl FnMut() -> bool),
     ) -> std::result::Result<ServeOutcome, SpecError> {
         let DecodeResources { verifier, qsa, slots } = resources;
         // the NaN guard's retry takes a refused window back from these (OriginalVerifier::discard_window)
@@ -197,7 +199,7 @@ fn begin_tail(policy: &mut Policy<'_>, book: &mut Book<'_, '_>) -> bool {
 fn expert_pool<'q, 'p: 'q, 'a, 'ctx>(
     groups: (&Ids<'_, 'a, 'ctx>, &Reads<'p, 'ctx>, &'p mut Tier<'_, 'a, 'ctx>, &Policy<'_>),
     slot: &'q mut Option<GpuExpertPool<'p, 'a, 'ctx>>,
-) -> std::result::Result<&'q mut dyn OriginalServePool<'ctx>, SpecError> {
+) -> std::result::Result<PoolRef<'q, 'ctx>, SpecError> {
     let (ids, reads, tier, policy) = groups;
     match tier.expert_cache.as_mut() {
         Some(cache) => {
