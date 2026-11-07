@@ -21,56 +21,48 @@ fn probe() -> bool {
     // SAFETY: CPUID is available on x86_64; XGETBV follows OSXSAVE.
     // No STRATA_FORCE_AVX2 read here: that flag only controls Original explicit
     // IQ/Q2 dispatch and does not change compiled GGML type-trait arithmetic.
-    unsafe { probe_cpu() }
-}
-/// CPUID leaf 1 ECX bits 12 (FMA), 27 (OSXSAVE), 28 (AVX) and 29 (F16C) are all set.
-fn leaf1_ok(ecx: u32) -> bool {
-    !([12, 27, 28, 29].iter().any(|b| ecx & (1 << b) == 0))
-}
-/// The compiled-in AVX-512 branches need the OS-enabled ZMM state and AVX512BW (leaf 7 EBX bit 16).
-fn wide_state_ok(xcr: u64, leaf7: &CpuidResult) -> bool {
-    let wide = F || BF || PH || V512;
-    !(wide && (xcr & 0xe6 != 0xe6 || leaf7.ebx & (1 << 16) == 0))
-}
-/// The compiled-in FP16 branch needs AVX512-FP16 (leaf 7 EDX bit 23).
-fn fp16_ok(leaf7: &CpuidResult) -> bool {
-    !(PH && leaf7.edx & (1 << 23) == 0)
-}
-/// The compiled-in AVX512-VNNI branch needs AVX512VL (EBX bit 31) and AVX512-VNNI (ECX bit 11).
-fn vnni512_ok(leaf7: &CpuidResult) -> bool {
-    !(V512 && (leaf7.ebx & (1 << 31) == 0 || leaf7.ecx & (1 << 11) == 0))
-}
-/// The compiled-in BF16 / AVX-VNNI / AVX-VNNI-INT8 branches need the matching bits of leaf 7 sub-leaf 1.
-fn subleaf1_ok(leaf7: &CpuidResult) -> bool {
-    if !(BF || V256 || SIGNED) {
-        return true;
-    }
-    if leaf7.eax < 1 {
-        return false;
-    }
-    let p1 = __cpuid_count(7, 1);
-    !(BF && p1.eax & (1 << 5) == 0) && !(V256 && p1.eax & (1 << 4) == 0) && !(SIGNED && p1.edx & (1 << 4) == 0)
-}
-/// Every CPU capability the compiled branches rely on is present and OS-enabled.
-unsafe fn probe_cpu() -> bool {
-    // SAFETY: CPUID is available on x86_64; XGETBV follows OSXSAVE (leaf 1 ECX bit 27, checked before it is read).
     unsafe {
         if __cpuid(0).eax < 7 {
             return false;
         }
-        if !leaf1_ok(__cpuid(1).ecx) {
+        let c = __cpuid(1).ecx;
+        if [12, 27, 28, 29].iter().any(|b| c & (1 << b) == 0) {
             return false;
         }
         let xcr = _xgetbv(0);
         if xcr & 6 != 6 {
             return false;
         }
-        let leaf7 = __cpuid_count(7, 0);
-        leaf7.ebx & (1 << 5) != 0
-            && wide_state_ok(xcr, &leaf7)
-            && fp16_ok(&leaf7)
-            && vnni512_ok(&leaf7)
-            && subleaf1_ok(&leaf7)
+        let p = __cpuid_count(7, 0);
+        if p.ebx & (1 << 5) == 0 {
+            return false;
+        }
+        let wide = F || BF || PH || V512;
+        if wide && (xcr & 0xe6 != 0xe6 || p.ebx & (1 << 16) == 0) {
+            return false;
+        }
+        if PH && p.edx & (1 << 23) == 0 {
+            return false;
+        }
+        if V512 && (p.ebx & (1 << 31) == 0 || p.ecx & (1 << 11) == 0) {
+            return false;
+        }
+        if BF || V256 || SIGNED {
+            if p.eax < 1 {
+                return false;
+            }
+            let p1 = __cpuid_count(7, 1);
+            if BF && p1.eax & (1 << 5) == 0 {
+                return false;
+            }
+            if V256 && p1.eax & (1 << 4) == 0 {
+                return false;
+            }
+            if SIGNED && p1.edx & (1 << 4) == 0 {
+                return false;
+            }
+        }
+        true
     }
 }
 
@@ -79,41 +71,12 @@ unsafe fn probe_cpu() -> bool {
 pub(super) unsafe fn float_dot(kind: Kind, row: &[u8], f: &[f32], h: &[u16]) -> Option<f32> {
     unsafe {
         match kind {
-            Kind::F32 => f32_dot_native(row, f),
-            Kind::F16 => f16_dot_native(row, h),
-            Kind::Bf16 => bf16_dot_native(row, h),
+            Kind::F32 if F => Some(f32_dot(row, f)),
+            Kind::F16 if F && PH => Some(f16_ph_dot(row, h)),
+            Kind::F16 if F => Some(f16_dot(row, h)),
+            Kind::Bf16 if BF => Some(bf16_dot(row, h)),
+            Kind::Bf16 if F => Some(bf16_f_dot(row, h)),
             _ => None,
-        }
-    }
-}
-/// F32 rows: the AVX-512F branch when it is compiled in.
-unsafe fn f32_dot_native(row: &[u8], f: &[f32]) -> Option<f32> {
-    // SAFETY: the contract of `float_dot` (admitted CPU, whole row, initialized activation) holds for this call too.
-    unsafe { if F { Some(f32_dot(row, f)) } else { None } }
-}
-/// F16 rows: the AVX512-FP16 branch, else the AVX-512F one, whichever is compiled in.
-unsafe fn f16_dot_native(row: &[u8], h: &[u16]) -> Option<f32> {
-    // SAFETY: the contract of `float_dot` (admitted CPU, whole row, initialized activation) holds for this call too.
-    unsafe {
-        if F && PH {
-            Some(f16_ph_dot(row, h))
-        } else if F {
-            Some(f16_dot(row, h))
-        } else {
-            None
-        }
-    }
-}
-/// BF16 rows: the AVX512-BF16 branch, else the AVX-512F one, whichever is compiled in.
-unsafe fn bf16_dot_native(row: &[u8], h: &[u16]) -> Option<f32> {
-    // SAFETY: the contract of `float_dot` (admitted CPU, whole row, initialized activation) holds for this call too.
-    unsafe {
-        if BF {
-            Some(bf16_dot(row, h))
-        } else if F {
-            Some(bf16_f_dot(row, h))
-        } else {
-            None
         }
     }
 }
@@ -368,8 +331,8 @@ unsafe fn signed_native(x: __m256i, y: __m256i) -> __m256 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    // bf16_convert stores 32 u16 per step through a raw pointer: a destination shorter than the source must be refused
-    // first (independent of whether this build compiles the AVX512-BF16 branch).
+    // bf16_convert stores 32 u16 per step through a raw pointer: a destination shorter than the source must be refused first
+    // (independent of whether this build compiles the AVX512-BF16 branch).
     #[test]
     fn convert_bf16_refuses_a_destination_shorter_than_the_source() {
         let x = [1.0f32; 40];

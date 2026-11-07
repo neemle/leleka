@@ -3,8 +3,8 @@
 //! `#[cfg_attr(windows, path = "rust_platform_win.rs")]`.
 //!
 //! * Affinity is a 64-bit mask of the processor group the process starts in (this port targets machines with at most
-//!   64 logical processors; a larger machine simply uses its first group). `current_affinity` returns the mask in
-//!   word 0 of the same 16-word array the Linux code uses.
+//!   64 logical processors; a larger machine simply uses its first group). `current_affinity` returns the mask in word 0
+//!   of the same 16-word array the Linux code uses.
 //! * `will_need` is `PrefetchVirtualMemory`: the memory manager starts reading a file-mapped range in the background.
 //!   Advice only; failure changes nothing.
 //! * `cores` lists the first logical processor of every physical core (SMT siblings are skipped), like the Linux
@@ -30,8 +30,7 @@ fn process_mask() -> Option<usize> {
         .then_some(process)
 }
 
-/// Pure: the first set bit of every group of sibling bits (`cores` are the per-physical-core masks), restricted to
-/// `allowed`.
+/// Pure: the first set bit of every group of sibling bits (`cores` are the per-physical-core masks), restricted to `allowed`.
 pub(super) fn first_of_each_core(core_masks: &[usize], allowed: usize) -> Vec<i32> {
     let mut out: Vec<i32> = core_masks
         .iter()
@@ -78,8 +77,8 @@ pub(super) fn cores(skip_first: bool) -> Vec<i32> {
     physical
 }
 
-/// `PrefetchVirtualMemory` over `[addr, addr+len)` rounded out to pages: advice only, it never reads or writes the
-/// range through a Rust reference, so any address is memory-safe (an unmapped range just fails).
+/// `PrefetchVirtualMemory` over `[addr, addr+len)` rounded out to pages: advice only, it never reads or writes the range
+/// through a Rust reference, so any address is memory-safe (an unmapped range just fails).
 pub fn advise_will_need(addr: usize, len: usize) {
     if len == 0 {
         return;
