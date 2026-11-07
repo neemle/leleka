@@ -117,17 +117,36 @@ impl LoadedModel {
         config.validate()?;
         requested.validate()?;
         self.descriptor.validate()?;
+        self.validate_identity(requested)?;
+        self.validate_handle()?;
+        self.validate_mode(config)?;
+        self.validate_mode_digest()
+    }
+
+    fn validate_identity(&self, requested: &ModelDescriptor) -> Result<(), ContractError> {
         if &self.descriptor != requested {
             return Err(ContractError::InvalidField("loaded_model_identity"));
         }
+        Ok(())
+    }
+
+    fn validate_handle(&self) -> Result<(), ContractError> {
         if self.handle.is_empty() || self.handle.chars().any(char::is_control) {
             return Err(ContractError::InvalidField("loaded_handle"));
         }
+        Ok(())
+    }
+
+    fn validate_mode(&self, config: &RuntimeConfig) -> Result<(), ContractError> {
         if self.load_config_version != config.load_config_version
             || self.effective_mode != config.inference_mode
         {
             return Err(ContractError::InvalidField("loaded_inference_mode"));
         }
+        Ok(())
+    }
+
+    fn validate_mode_digest(&self) -> Result<(), ContractError> {
         let Some(hex) = self.mode_identity_digest.strip_prefix("sha256:") else {
             return Err(ContractError::InvalidField("mode_identity_digest"));
         };

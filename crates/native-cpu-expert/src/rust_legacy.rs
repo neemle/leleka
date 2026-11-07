@@ -67,6 +67,9 @@ pub use admit_fn::expert_quantized;
 pub use admit_fn::expert_scalar;
 #[allow(unused_imports)]
 pub use admit_fn::gate_up_rows;
+mod row_slices;
+#[allow(unused_imports)]
+use row_slices::{activation_refs, down_row, gate_row, store_cells, store_silu_cells, up_row};
 mod gate_each_fn;
 #[allow(unused_imports)]
 pub(super) use gate_each_fn::down_each;

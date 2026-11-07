@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl BackendIdentity, impl ModelDescriptor, impl BackendCapabilities, impl fmt_Display_for, impl std_error_Error, impl fmt_Display_for ....
+//! Moved out of the parent module by STRA-338: impl BackendIdentity, impl ModelDescriptor, impl BackendCapabilities,
+//! impl fmt_Display_for, impl std_error_Error, impl fmt_Display_for ....
 
 #[allow(unused_imports)]
 use super::*;

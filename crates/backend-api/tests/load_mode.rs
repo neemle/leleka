@@ -114,19 +114,22 @@ fn explicit_ple_requires_consent_version_and_nonzero_requested_budget() {
     }
 }
 
+fn ple_config(profile: &str) -> RuntimeConfig {
+    config(
+        InferenceMode::ExperimentalKarPle {
+            profile_id: profile.to_owned(),
+        },
+        true,
+    )
+}
+
 #[test]
 fn sec_uc170_ple_profile_id_is_bounded_syntax_not_a_path_or_qualification() {
     // [SEC][UC-170] accepted syntax does not establish registry membership.
     for profile in ["a", "qwen-ple_l2.v1", &"a".repeat(128)] {
-        let request = config(
-            InferenceMode::ExperimentalKarPle {
-                profile_id: profile.to_owned(),
-            },
-            true,
-        );
-        assert_eq!(request.validate(), Ok(()));
+        assert_eq!(ple_config(profile).validate(), Ok(()));
     }
-    for profile in [
+    let refused = [
         "",
         ".",
         "..",
@@ -139,15 +142,10 @@ fn sec_uc170_ple_profile_id_is_bounded_syntax_not_a_path_or_qualification() {
         "a\0",
         "пле",
         &"a".repeat(129),
-    ] {
-        let request = config(
-            InferenceMode::ExperimentalKarPle {
-                profile_id: profile.to_owned(),
-            },
-            true,
-        );
+    ];
+    for profile in refused {
         assert_eq!(
-            request.validate(),
+            ple_config(profile).validate(),
             Err(ContractError::InvalidField("profile_id"))
         );
     }
@@ -211,14 +209,17 @@ fn sec_uc170_expert_names_and_missing_fields_are_rejected() {
     }
 }
 
-#[test]
-fn sec_uc170_loaded_modes_cannot_silently_fall_back_or_change_profile() {
-    // [SEC][UC-170] one exact requested/effective discriminator per load.
-    let modes = [
+fn loaded_modes() -> [InferenceMode; 3] {
+    [
         InferenceMode::Native,
         ple(),
         InferenceMode::ExperimentalKarExperts(experts()),
-    ];
+    ]
+}
+
+/// Every requested mode against every effective mode: only the same mode is accepted.
+fn assert_only_the_requested_mode_is_accepted() {
+    let modes = loaded_modes();
     for (requested_index, requested_mode) in modes.iter().enumerate() {
         let request = config(requested_mode.clone(), true);
         for (effective_index, effective_mode) in modes.iter().enumerate() {
@@ -232,21 +233,46 @@ fn sec_uc170_loaded_modes_cannot_silently_fall_back_or_change_profile() {
             );
         }
     }
+}
+
+fn assert_refused_as_mode(result: &LoadedModel, request: &RuntimeConfig) {
+    assert_eq!(
+        result.validate_for_load(&model(), request),
+        Err(ContractError::InvalidField("loaded_inference_mode"))
+    );
+}
+
+#[test]
+fn sec_uc170_loaded_modes_cannot_silently_fall_back_or_change_profile() {
+    // [SEC][UC-170] one exact requested/effective discriminator per load.
+    assert_only_the_requested_mode_is_accepted();
     let request = config(ple(), true);
     let mut result = loaded(ple());
     result.effective_mode = InferenceMode::ExperimentalKarPle {
         profile_id: "different-profile".to_owned(),
     };
-    assert_eq!(
-        result.validate_for_load(&model(), &request),
-        Err(ContractError::InvalidField("loaded_inference_mode"))
-    );
+    assert_refused_as_mode(&result, &request);
     result = loaded(ple());
     result.load_config_version = 2;
+    assert_refused_as_mode(&result, &request);
+}
+
+fn assert_refused_as(result: &LoadedModel, request: &RuntimeConfig, field: &'static str) {
     assert_eq!(
-        result.validate_for_load(&model(), &request),
-        Err(ContractError::InvalidField("loaded_inference_mode"))
+        result.validate_for_load(&model(), request),
+        Err(ContractError::InvalidField(field))
     );
+}
+
+fn loaded_with_substituted(field: &str) -> LoadedModel {
+    let mut result = loaded(ple());
+    match field {
+        "family" => result.descriptor.family = "other-family".to_owned(),
+        "architecture" => result.descriptor.architecture = "other-arch".to_owned(),
+        "artifact_digest" => result.descriptor.artifact_digest = MODE_DIGEST.to_owned(),
+        _ => result.descriptor.weight_format = "kar:other".to_owned(),
+    }
+    result
 }
 
 #[test]
@@ -254,39 +280,28 @@ fn sec_uc170_loaded_identity_handle_and_digest_cannot_be_substituted() {
     // [SEC][UC-170] literal digests are syntax fixtures, not verified artifacts.
     let request = config(ple(), true);
     for field in ["family", "architecture", "artifact_digest", "weight_format"] {
-        let mut result = loaded(ple());
-        match field {
-            "family" => result.descriptor.family = "other-family".to_owned(),
-            "architecture" => result.descriptor.architecture = "other-arch".to_owned(),
-            "artifact_digest" => result.descriptor.artifact_digest = MODE_DIGEST.to_owned(),
-            _ => result.descriptor.weight_format = "kar:other".to_owned(),
-        }
-        assert_eq!(
-            result.validate_for_load(&model(), &request),
-            Err(ContractError::InvalidField("loaded_model_identity"))
+        assert_refused_as(
+            &loaded_with_substituted(field),
+            &request,
+            "loaded_model_identity",
         );
     }
     for invalid in ["", "load\0", "load\n"] {
         let mut result = loaded(ple());
         result.handle = invalid.to_owned();
-        assert_eq!(
-            result.validate_for_load(&model(), &request),
-            Err(ContractError::InvalidField("loaded_handle"))
-        );
+        assert_refused_as(&result, &request, "loaded_handle");
     }
-    for invalid in [
+    let bad_digests = [
         "",
         "sha256:abc",
         "sha512:abcdef",
         &format!("sha256:{}", "g".repeat(64)),
         &format!("sha256:{}", "a".repeat(65)),
-    ] {
+    ];
+    for invalid in bad_digests {
         let mut result = loaded(ple());
         result.mode_identity_digest = invalid.to_owned();
-        assert_eq!(
-            result.validate_for_load(&model(), &request),
-            Err(ContractError::InvalidField("mode_identity_digest"))
-        );
+        assert_refused_as(&result, &request, "mode_identity_digest");
     }
 }
 

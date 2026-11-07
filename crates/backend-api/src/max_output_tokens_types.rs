@@ -1,11 +1,12 @@
-//! Moved out of the parent module by STRA-338: MAX_OUTPUT_TOKENS, BACKEND_API_VERSION, BackendIdentity, ModelDescriptor, SupportedModelTuple, BackendCapabilities ....
+//! Moved out of the parent module by STRA-338: MAX_OUTPUT_TOKENS, BACKEND_API_VERSION, BackendIdentity,
+//! ModelDescriptor, SupportedModelTuple, BackendCapabilities ....
 
 #[allow(unused_imports)]
 use super::*;
 
-/// The most output tokens one generation may ask for. A single agent turn that writes a whole source file in one tool call
-/// needs well over the 4,096 this used to be (found by the Codex run of the e2e job 943: three 4,096-token turns in a row
-/// ended the session); 32,768 is the default budget of the HTTP layer.
+/// The most output tokens one generation may ask for. A single agent turn that writes a whole source file in one tool
+/// call needs well over the 4,096 this used to be (found by the Codex run of the e2e job 943: three 4,096-token turns
+/// in a row ended the session); 32,768 is the default budget of the HTTP layer.
 pub const MAX_OUTPUT_TOKENS: u32 = 32_768;
 
 /// Version understood by this crate and advertised in [`BackendIdentity`].
@@ -192,21 +193,21 @@ pub trait Backend: Send {
     fn prefix_cache_summary(&self) -> Option<String> {
         None
     }
-    /// JSON report of the backend's memory governor (`docs/memory-safety.md`): the pressure level and Retry-After the front end gates
-    /// requests with, the plan, the allocation inventory and the counters. `None`: this backend has no governor (the default).
-    /// Cheap and non-blocking by contract (the text was rendered by the governor's own thread).
+    /// JSON report of the backend's memory governor (`docs/memory-safety.md`): the pressure level and Retry-After the
+    /// front end gates requests with, the plan, the allocation inventory and the counters. `None`: this backend has no
+    /// governor (the default). Cheap and non-blocking by contract (the text was rendered by the governor's own thread).
     fn memory_report(&self) -> Option<String> {
         None
     }
-    /// JSON telemetry of the backend for the operator (`leleka status`): GPU load and VRAM, host RAM, CPU cores in use, prefill and
-    /// decode tokens per second, prefix-cache hits and the context in use. `None`: this backend reports none (the default).
-    /// Cheap and non-blocking by contract (the text was rendered by the backend's sampler thread).
+    /// JSON telemetry of the backend for the operator (`leleka status`): GPU load and VRAM, host RAM, CPU cores in use,
+    /// prefill and decode tokens per second, prefix-cache hits and the context in use. `None`: this backend reports
+    /// none (the default). Cheap and non-blocking by contract (the text was rendered by the backend's sampler thread).
     fn telemetry_report(&self) -> Option<String> {
         None
     }
-    /// Change the inference settings of a running engine (context length, caches, resources) by reopening its serve stack without
-    /// reloading the model. `settings_json` is a JSON object whose members are all optional; the reply is the effective settings as
-    /// JSON. Refused while a generation is active. The default: not supported.
+    /// Change the inference settings of a running engine (context length, caches, resources) by reopening its serve
+    /// stack without reloading the model. `settings_json` is a JSON object whose members are all optional; the reply is
+    /// the effective settings as JSON. Refused while a generation is active. The default: not supported.
     fn reconfigure(&mut self, _settings_json: &str) -> Result<String, BackendError> {
         Err(BackendError {
             code: ErrorCode::UnsupportedModel,

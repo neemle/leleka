@@ -142,7 +142,8 @@ pub(super) unsafe fn signs32(m: u32) -> __m256i {
 }
 #[target_feature(enable = "avx2")]
 /// # Safety
-/// Only the target feature: PREFETCH never faults and reads nothing, so `p` may be any address (wrapping_add, no deref).
+/// Only the target feature: PREFETCH never faults and reads nothing, so `p` may be any address (wrapping_add, no
+/// deref).
 pub(super) unsafe fn prefetch(p: *const u8) {
     let n = dispatch().prefetch;
     if n > 0 {

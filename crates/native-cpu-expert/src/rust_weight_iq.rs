@@ -2,7 +2,7 @@
 use super::rust_dequant::half_rn;
 use super::rust_ggml::Kind;
 use super::rust_quant_grids::*;
-use super::rust_weight_quant::{nearest, qp};
+use super::rust_weight_quant::{nearest, qp, sum_squares};
 use super::{Error, Result};
 use std::sync::{Arc, Mutex};
 struct Grid {
@@ -30,6 +30,15 @@ unsafe extern "C" {
     );
 }
 
+mod block_stats;
+#[allow(unused_imports)]
+use block_stats::{block_weights, max_abs, max_value, negate_signs, square_roots};
+mod candidates;
+#[allow(unused_imports)]
+use candidates::{Folded, Plan, refit_off_grid, search_scale};
+mod iq1_split;
+#[allow(unused_imports)]
+use iq1_split::{Split, accumulate_group, flip_levels, three_levels};
 mod alloc_fn;
 #[allow(unused_imports)]
 use alloc_fn::alloc;
