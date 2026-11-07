@@ -144,17 +144,20 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         self.validate_binding(&self.session.binding)?;
         self.validate_input(self.token, self.position)?;
         if self.gdn_priors[index].is_none() {
-            let prior = match &self.session.gdn_states[index] {
-                Some(prior) => prior.clone(),
-                None if self.position.get() == 0 => {
-                    GdnPrior::zero(self.binding.clone(), &self.session.gdn_owner, layer)?
-                }
-                None => return Err(Error::IdentityMismatch),
-            };
-            prior.validate(&self.binding, &self.session.gdn_owner, layer, self.position)?;
+            let prior = self.initial_gdn_prior(index, layer)?;
             self.gdn_priors[index] = Some(prior);
         }
         Ok(self.gdn_priors[index].as_ref().ok_or(Error::IdentityMismatch)?.clone())
+    }
+    /// The session's retained GDN prior of the layer, or the zero prior at position 0; validated at this position.
+    fn initial_gdn_prior(&self, index: usize, layer: LayerId) -> Result<GdnPrior> {
+        let prior = match &self.session.gdn_states[index] {
+            Some(prior) => prior.clone(),
+            None if self.position.get() == 0 => GdnPrior::zero(self.binding.clone(), &self.session.gdn_owner, layer)?,
+            None => return Err(Error::IdentityMismatch),
+        };
+        prior.validate(&self.binding, &self.session.gdn_owner, layer, self.position)?;
+        Ok(prior)
     }
 
     pub(in super::super::super) fn validate_gdn_prior(&self, prior: &GdnPrior, layer: LayerId) -> Result<()> {
@@ -199,21 +202,31 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         let index = self.qsa_slot(layer)?;
         let prior = self.qsa_prior(layer)?;
         if !prior.has_native_kv() {
-            // Only the genuine empty current session can create its initial
-            // snapshot from this real KV owner. Existing FP16 state never migrates.
-            if self.position.get() != 0
-                || prior.next_position() != 0
-                || self.session.qsa_states[index].is_some()
-                || self.qsa_pending[index].is_some()
-            {
-                return Err(Error::IdentityMismatch);
-            }
-            self.qsa_priors[index] =
-                Some(QsaIndexPrior::empty_native(self.binding.clone(), &self.session.qsa_owner, layer, kv)?);
+            self.init_native_prior(index, (layer, &prior), kv)?;
         }
         let prior = self.qsa_priors[index].as_ref().ok_or(Error::IdentityMismatch)?.clone();
         self.validate_qsa_prior(&prior, layer)?;
         prior.native_snapshot(kv)?;
         Ok(prior)
+    }
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    fn init_native_prior(
+        &mut self,
+        index: usize,
+        (layer, prior): (LayerId, &QsaIndexPrior),
+        kv: &leleka_cuda_driver::QsaPromptKv<'_>,
+    ) -> Result<()> {
+        // Only the genuine empty current session can create its initial
+        // snapshot from this real KV owner. Existing FP16 state never migrates.
+        if self.position.get() != 0
+            || prior.next_position() != 0
+            || self.session.qsa_states[index].is_some()
+            || self.qsa_pending[index].is_some()
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        self.qsa_priors[index] =
+            Some(QsaIndexPrior::empty_native(self.binding.clone(), &self.session.qsa_owner, layer, kv)?);
+        Ok(())
     }
 }

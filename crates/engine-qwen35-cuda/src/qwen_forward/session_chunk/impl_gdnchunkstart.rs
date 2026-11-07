@@ -77,6 +77,13 @@ impl GdnChunkMicro {
         binding: &BindingIdentity,
     ) -> Result<()> {
         start.validate_binding(binding)?;
+        self.check_extent(start, cursor)?;
+        for (local, (row, read)) in self.rows.iter().zip(&self.reads).enumerate() {
+            self.check_row(start, binding, (cursor + local, row), read)?;
+        }
+        Ok(())
+    }
+    fn check_extent(&self, start: &GdnChunkStart, cursor: usize) -> Result<()> {
         if !Rc::ptr_eq(&self.start.0, &start.0)
             || self.first != cursor
             || !(1..=64).contains(&self.rows.len())
@@ -85,16 +92,22 @@ impl GdnChunkMicro {
         {
             return Err(Error::IdentityMismatch);
         }
-        for (local, (row, read)) in self.rows.iter().zip(&self.reads).enumerate() {
-            row.validate(start, cursor + local, binding)?;
-            if !Rc::ptr_eq(&row.start.0.chunk, &start.0.chunk) || !same_window_proof(&row.window, &self.rows[0].window)
-            {
-                return Err(Error::IdentityMismatch);
-            }
-            read.ready().validate_origin(binding, GrRole::Attention(row.identity.layer().get()))?;
-            if read.ready().identity() != row.identity {
-                return Err(Error::IdentityMismatch);
-            }
+        Ok(())
+    }
+    fn check_row(
+        &self,
+        start: &GdnChunkStart,
+        binding: &BindingIdentity,
+        (ordinal, row): (usize, &GdnChunkRow),
+        read: &Rc<super::super::super::gr::DetachedGrRead>,
+    ) -> Result<()> {
+        row.validate(start, ordinal, binding)?;
+        if !Rc::ptr_eq(&row.start.0.chunk, &start.0.chunk) || !same_window_proof(&row.window, &self.rows[0].window) {
+            return Err(Error::IdentityMismatch);
+        }
+        read.ready().validate_origin(binding, GrRole::Attention(row.identity.layer().get()))?;
+        if read.ready().identity() != row.identity {
+            return Err(Error::IdentityMismatch);
         }
         Ok(())
     }
@@ -181,27 +194,44 @@ impl GdnChunkSeal {
     ) -> Result<Self> {
         txn.validate_phase(GrRole::Attention(start.0.layer.get()), true)?;
         let owner = txn.phase().journal_owner();
-        if edges.len() != txn.len()
-            || !Rc::ptr_eq(&owner, &start.0.chunk)
+        Self::check_prompt_extent(txn, start, (&owner, edges.len()))?;
+        for (index, edge) in edges.into_iter().enumerate() {
+            Self::check_edge(txn, start, &owner, (index, edge))?;
+        }
+        Ok(Self { start: start.clone() })
+    }
+    fn check_prompt_extent(
+        txn: &super::super::original_prompt::OriginalPromptTxn<'_, '_>,
+        start: &GdnChunkStart,
+        (owner, edges): (&Rc<()>, usize),
+    ) -> Result<()> {
+        if edges != txn.len()
+            || !Rc::ptr_eq(owner, &start.0.chunk)
             || start.0.count != txn.len()
             || start.0.first.get() != txn.start_position()
             || start.0.end != txn.end_position()
         {
             return Err(Error::IdentityMismatch);
         }
-        for (index, edge) in edges.into_iter().enumerate() {
-            let (row, verified) = edge.into_parts();
-            row.validate(start, index, &txn.original_session().binding)?;
-            let input = txn.input(index)?;
-            if verified.is_some()
-                || !Rc::ptr_eq(&row.proof, &owner)
-                || row.identity.token() != input.token()
-                || row.identity.position() != input.position()
-            {
-                return Err(Error::IdentityMismatch);
-            }
+        Ok(())
+    }
+    fn check_edge(
+        txn: &super::super::original_prompt::OriginalPromptTxn<'_, '_>,
+        start: &GdnChunkStart,
+        owner: &Rc<()>,
+        (index, edge): (usize, super::super::super::gdn::chunk_device::ChunkEdge),
+    ) -> Result<()> {
+        let (row, verified) = edge.into_parts();
+        row.validate(start, index, &txn.original_session().binding)?;
+        let input = txn.input(index)?;
+        if verified.is_some()
+            || !Rc::ptr_eq(&row.proof, owner)
+            || row.identity.token() != input.token()
+            || row.identity.position() != input.position()
+        {
+            return Err(Error::IdentityMismatch);
         }
-        Ok(Self { start: start.clone() })
+        Ok(())
     }
 }
 impl ChunkFfnRow {

@@ -189,6 +189,16 @@ fn prompt_end(session: &QwenSession<'_>, binding: &ModelBinding, count: usize) -
     }
     Ok((end, context_bound))
 }
+/// Every token (and the known next one) is inside the 248320-word vocabulary.
+fn check_vocab(tokens: &[TokenId], known_next: Option<TokenId>) -> Result<()> {
+    let vocab = Dimension::new(248320)?;
+    for token in tokens.iter().copied().chain(known_next) {
+        if token != TokenId::new(u64::from(token.get()), vocab)? {
+            return Err(Error::InvalidToken);
+        }
+    }
+    Ok(())
+}
 /// Every token is in the vocabulary, the host charge fits what remains, and the device budget keeps its reserve.
 fn admit_prompt_host(
     session: &QwenSession<'_>,
@@ -196,12 +206,7 @@ fn admit_prompt_host(
     known_next: Option<TokenId>,
     (end, host_remaining, windowed): (u64, usize, bool),
 ) -> Result<()> {
-    let vocab = Dimension::new(248320)?;
-    for token in tokens.iter().copied().chain(known_next) {
-        if token != TokenId::new(u64::from(token.get()), vocab)? {
-            return Err(Error::InvalidToken);
-        }
-    }
+    check_vocab(tokens, known_next)?;
     let charge = if windowed { host_charge_bounded(tokens.len(), end, 256)? } else { host_charge(tokens.len(), end)? };
     if charge > host_remaining {
         return Err(Error::InputAllocation);

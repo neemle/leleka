@@ -25,23 +25,36 @@ impl<'index, 'weights, 'ctx> ResidentQsaCompleted<'index, 'weights, 'ctx> {
         cache.validate(binding)?;
         let context = cache.retained_context(binding, session.mtp_context()?)?;
         let entry = cache.qsa(binding, self.layer.get())?;
+        self.check_rows_identity(binding, (context, entry), inputs.len())?;
+        self.check_input_ids(binding, inputs)?;
+        self.kv.validate_prefix(self.appended.final_prefix()).map_err(device_error)
+    }
+    fn check_rows_identity(
+        &self,
+        binding: &ModelBinding,
+        (context, entry): (&Context<'_>, &QsaResident),
+        rows: usize,
+    ) -> Result<()> {
         if !self.binding.matches(&binding.identity())
             || !std::ptr::eq(context, self.context)
             || !Rc::ptr_eq(&entry.weights, &self.provider)
-            || inputs.len() != self.identities.len()
-            || self.index.rows() != inputs.len()
+            || rows != self.identities.len()
+            || self.index.rows() != rows
             || self.index.first_position() as u64 != self.first()
-            || self.appended.rows() != inputs.len()
+            || self.appended.rows() != rows
         {
             return Err(Error::IdentityMismatch);
         }
+        Ok(())
+    }
+    fn check_input_ids(&self, binding: &ModelBinding, inputs: &[&InputReady]) -> Result<()> {
         for (input, id) in inputs.iter().zip(&self.identities) {
             if !input.binding_identity().matches(&binding.identity()) {
                 return Err(Error::IdentityMismatch);
             }
             id.validate(input.token(), input.position(), self.layer)?;
         }
-        self.kv.validate_prefix(self.appended.final_prefix()).map_err(device_error)
+        Ok(())
     }
     pub(in crate::qwen_forward) fn row_for_txn(
         &self,
@@ -51,6 +64,18 @@ impl<'index, 'weights, 'ctx> ResidentQsaCompleted<'index, 'weights, 'ctx> {
     ) -> Result<ResidentQsaRow<'_, 'ctx>> {
         txn.validate_binding(&binding.identity())?;
         txn.validate_projection_branch(&self.origin)?;
+        self.check_txn_identity(binding, cache, txn)?;
+        let (local, id) = self.txn_row(txn)?;
+        let kv = self.appended.prefix_after(local).map_err(device_error)?;
+        self.kv.validate_prefix(&kv).map_err(device_error)?;
+        Ok(ResidentQsaRow { _prior: &self.prior, identity: id, kv })
+    }
+    fn check_txn_identity(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        txn: &QwenStepTxn<'_, '_>,
+    ) -> Result<()> {
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
         let entry = cache.qsa(binding, self.layer.get())?;
         if !self.binding.matches(&binding.identity())
@@ -59,14 +84,16 @@ impl<'index, 'weights, 'ctx> ResidentQsaCompleted<'index, 'weights, 'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
+        Ok(())
+    }
+    /// The local row of the transaction inside the completed rows and the identity recorded for it.
+    fn txn_row(&self, txn: &QwenStepTxn<'_, '_>) -> Result<(usize, TokenLayer)> {
         let local = usize::try_from(txn.position().get().checked_sub(self.first()).ok_or(Error::InvalidPosition)?)
             .map_err(|_| Error::InvalidPosition)?;
         let id = *self.identities.get(local).ok_or(Error::InvalidPosition)?;
         id.validate(txn.token(), txn.position(), self.layer)?;
         txn.validate_input(id.token(), id.position())?;
-        let kv = self.appended.prefix_after(local).map_err(device_error)?;
-        self.kv.validate_prefix(&kv).map_err(device_error)?;
-        Ok(ResidentQsaRow { _prior: &self.prior, identity: id, kv })
+        Ok((local, id))
     }
     #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn seal_prefix(

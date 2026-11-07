@@ -13,17 +13,22 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         self.validate_binding(&self.session.binding)?;
         self.validate_input(self.token, self.position)?;
         if self.qsa_priors[index].is_none() {
-            let prior = match &self.session.qsa_states[index] {
-                Some(prior) => prior.clone(),
-                None if self.position.get() == 0 => {
-                    QsaIndexPrior::empty(self.binding.clone(), &self.session.qsa_owner, layer)?
-                }
-                None => return Err(Error::IdentityMismatch),
-            };
-            prior.validate(&self.binding, &self.session.qsa_owner, layer, self.position)?;
+            let prior = self.initial_qsa_prior(index, layer)?;
             self.qsa_priors[index] = Some(prior);
         }
         Ok(self.qsa_priors[index].as_ref().ok_or(Error::IdentityMismatch)?.clone())
+    }
+    /// The session's retained QSA prior of the layer, or the empty prior at position 0; validated at this position.
+    fn initial_qsa_prior(&self, index: usize, layer: LayerId) -> Result<QsaIndexPrior> {
+        let prior = match &self.session.qsa_states[index] {
+            Some(prior) => prior.clone(),
+            None if self.position.get() == 0 => {
+                QsaIndexPrior::empty(self.binding.clone(), &self.session.qsa_owner, layer)?
+            }
+            None => return Err(Error::IdentityMismatch),
+        };
+        prior.validate(&self.binding, &self.session.qsa_owner, layer, self.position)?;
+        Ok(prior)
     }
 
     pub(in super::super::super) fn validate_qsa_prior(&self, prior: &QsaIndexPrior, layer: LayerId) -> Result<()> {
@@ -105,13 +110,18 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         residual.validate_origin(&self.binding, GrRole::Ffn(self.session.layer_count - 1))?;
         let identity = residual.identity();
         self.validate_input(identity.token(), identity.position())?;
+        self.check_prefill_residual(residual, identity)?;
+        self.prefill_finished = true;
+        Ok(())
+    }
+    /// The final FFN residual sits at the last layer, is the full ten-stream width and is finite.
+    fn check_prefill_residual(&self, residual: &InjectedResidual, identity: TokenLayer) -> Result<()> {
         if identity.layer().get() != self.session.layer_count - 1 || residual.streams().len() != 10240 {
             return Err(Error::IdentityMismatch);
         }
         if residual.streams().iter().any(|value| !value.is_finite()) {
             return Err(Error::NonFinite);
         }
-        self.prefill_finished = true;
         Ok(())
     }
 
@@ -119,13 +129,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
     /// the session-owned executor callback has returned success. Kept private
     /// to this module so a stage cannot commit the shared transaction.
     pub(in super::super) fn commit(self, output: Option<TokenId>) -> Result<()> {
-        self.check_owner()?;
-        if output.is_none() && (self.session.layer_count == 0 || !self.prefill_finished) {
-            return Err(Error::Unsupported(Stage::Executor));
-        }
-        if self.input.is_none() {
-            return Err(Error::Unsupported(Stage::Input));
-        }
+        self.check_commit_inputs(output)?;
         let next_position = self.position.get().checked_add(1).ok_or(Error::Overflow)?;
         let token = i32::try_from(self.token.get()).map_err(|_| Error::InvalidToken)?;
         let next_ple = next_ple(self.session.ple_required, self.ple_pending, next_position)?;
@@ -144,6 +148,18 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         session.qsa_states = next_qsa;
         session.predecessors = [session.predecessors[1], token];
         session.next_position = next_position;
+        Ok(())
+    }
+
+    /// The commit is issued by the owning thread, with a produced token or a finished prefill, over a real input.
+    fn check_commit_inputs(&self, output: Option<TokenId>) -> Result<()> {
+        self.check_owner()?;
+        if output.is_none() && (self.session.layer_count == 0 || !self.prefill_finished) {
+            return Err(Error::Unsupported(Stage::Executor));
+        }
+        if self.input.is_none() {
+            return Err(Error::Unsupported(Stage::Input));
+        }
         Ok(())
     }
 
@@ -217,16 +233,21 @@ fn check_forward_output(
         if completed_layers != session.layer_count {
             return Err(Error::Unsupported(Stage::Executor));
         }
-        match output {
-            // A token callback without a produced logits/argmax is a skipped
-            // forward (Unsupported), distinct from a wrong callback token.
-            Some(_) if !prefill_finished && forward_output.is_none() => {
-                return Err(Error::Unsupported(Stage::Executor));
-            }
-            Some(value) if !prefill_finished && forward_output == Some(value) => {}
-            None if prefill_finished && forward_output.is_none() => {}
-            _ => return Err(Error::IdentityMismatch),
-        }
+        check_output_token((prefill_finished, forward_output), output)?;
     }
     Ok(())
+}
+/// The callback token matches the forward output (or, for a finished prefill, there is no token at all).
+fn check_output_token(
+    (prefill_finished, forward_output): (bool, Option<TokenId>),
+    output: Option<TokenId>,
+) -> Result<()> {
+    match output {
+        // A token callback without a produced logits/argmax is a skipped
+        // forward (Unsupported), distinct from a wrong callback token.
+        Some(_) if !prefill_finished && forward_output.is_none() => Err(Error::Unsupported(Stage::Executor)),
+        Some(value) if !prefill_finished && forward_output == Some(value) => Ok(()),
+        None if prefill_finished && forward_output.is_none() => Ok(()),
+        _ => Err(Error::IdentityMismatch),
+    }
 }

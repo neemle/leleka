@@ -163,6 +163,13 @@ fn primary_or_health<T>(result: Result<T>, health: Result<()>) -> Result<T> {
         }
     }
 }
+/// The row count of the chunk fits the workspace capacity and the micro length.
+fn check_index_rows(chunk: &QwenChunkTxn<'_, '_>, t: usize, capacity: usize) -> Result<()> {
+    if t == 0 || t > capacity || t != chunk.micro_len()? {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(())
+}
 /// The guards of `prepare` before any role is consumed: capacity, lineage and the first position of the chunk.
 fn index_guards<'c, 'ctx>(
     binding: &ModelBinding,
@@ -171,10 +178,7 @@ fn index_guards<'c, 'ctx>(
     (layer, prior): (LayerId, &QsaPrior),
     (rows, capacity): (&[NativeProjectionRow<'_, 'ctx>], usize),
 ) -> Result<(&'ctx Context<'ctx>, &'c QsaResident, TargetStepOrigin, u64)> {
-    let t = rows.len();
-    if t == 0 || t > capacity || t != chunk.micro_len()? {
-        return Err(Error::InvalidDimension);
-    }
+    check_index_rows(chunk, rows.len(), capacity)?;
     let context = cache.retained_context(binding, chunk.context()?)?;
     // Root's authentic current next_qsa/source-owner fence. No arbitrary prior acceptance.
     chunk.validate_prompt_qsa_prior(layer, prior)?;
@@ -244,6 +248,11 @@ impl<'source, 'lease, 'ctx> PromptIndexBatch<'source, 'lease, 'ctx> {
         self.origin.validate(chunk.original_session()?)?;
         let context = cache.retained_context(binding, chunk.context()?)?;
         let entry = cache.qsa(binding, self.layer.get())?;
+        self.check_identity(binding, context, entry)?;
+        validate_values(&self.gate, self.sources.len() * 6144)?;
+        Ok(())
+    }
+    fn check_identity(&self, binding: &ModelBinding, context: &Context<'_>, entry: &QsaResident) -> Result<()> {
         if !self.binding.matches(&binding.identity())
             || !std::ptr::eq(context, self.context)
             || !Rc::ptr_eq(&entry.weights, &self.provider)
@@ -254,7 +263,6 @@ impl<'source, 'lease, 'ctx> PromptIndexBatch<'source, 'lease, 'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        validate_values(&self.gate, self.sources.len() * 6144)?;
         Ok(())
     }
     pub(super) fn rows(&self) -> usize {
@@ -327,6 +335,18 @@ impl<'source, 'lease, 'ctx> PromptIndexBatch<'source, 'lease, 'ctx> {
         txn.validate_projection_branch(&self.origin)?;
         txn.validate_input(input.identity().token(), input.identity().position())?;
         txn.validate_qsa_prior(prior, layer)?;
+        self.check_txn_identity(binding, cache, txn, layer)?;
+        let local = self.txn_local(txn, input)?;
+        input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
+        self.selected.final_index().completed_prefix((local + 1) as u32).map_err(driver)
+    }
+    fn check_txn_identity(
+        &self,
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'_>,
+        txn: &super::session::QwenStepTxn<'_, '_>,
+        layer: LayerId,
+    ) -> Result<()> {
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
         let entry = cache.qsa(binding, layer.get())?;
         if !self.binding.matches(&binding.identity())
@@ -336,13 +356,16 @@ impl<'source, 'lease, 'ctx> PromptIndexBatch<'source, 'lease, 'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
+        Ok(())
+    }
+    /// The local row of the transaction inside the chunk; it must be the very source `input`.
+    fn txn_local(&self, txn: &super::session::QwenStepTxn<'_, '_>, input: &ResidualReady) -> Result<usize> {
         let local = txn.position().get().checked_sub(self.prior.next_position()).ok_or(Error::InvalidPosition)?;
         let local = usize::try_from(local).map_err(|_| Error::InvalidPosition)?;
         if local >= self.sources.len() || !std::ptr::eq(self.sources[local], input) {
             return Err(Error::IdentityMismatch);
         }
-        input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
-        self.selected.final_index().completed_prefix((local + 1) as u32).map_err(driver)
+        Ok(local)
     }
     pub(super) fn close(self) -> Result<()> {
         self.selected.close().map_err(driver)

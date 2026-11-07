@@ -14,10 +14,7 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         kv: OriginalQsaMappedJournal<'ctx>,
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<Self> {
-        empty.validate_extent()?;
-        let origin = session.target_origin()?;
-        let context = cache.retained_context(binding, session.mtp_context()?)?;
-        cache.validate(binding)?;
+        let (origin, context) = Self::empty_guards(binding, cache, session, empty)?;
         check_empty(binding, empty, &index, &kv)?;
         index.validate_context(context).map_err(device_error)?;
         kv.validate_context(context).map_err(device_error)?;
@@ -27,6 +24,19 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         let owner = empty.0.owner.clone();
         let current = mint(binding.identity(), owner, origin, (empty.layer(), entry.weights.clone()), (saved, prefix));
         Ok(Self { context, index, kv, current })
+    }
+    /// The guards of `new` before the device handles are touched: the empty extent, the step origin and the context.
+    fn empty_guards(
+        binding: &ModelBinding,
+        cache: &DenseWeightCache<'ctx>,
+        session: &QwenSession<'ctx>,
+        empty: &QsaPrior,
+    ) -> Result<(TargetStepOrigin, &'ctx Context<'ctx>)> {
+        empty.validate_extent()?;
+        let origin = session.target_origin()?;
+        let context = cache.retained_context(binding, session.mtp_context()?)?;
+        cache.validate(binding)?;
+        Ok((origin, context))
     }
     pub(in crate::qwen_forward) fn current(&self) -> ResidentQsaPrior<'ctx> {
         self.current.clone()
@@ -42,6 +52,15 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         let context = cache.retained_context(binding, session.mtp_context()?)?;
         let entry = cache.qsa(binding, prior.layer().get())?;
         prior.0.origin.validate_projection_branch(session)?;
+        self.check_prior_identity(binding, (context, entry), prior)?;
+        self.validate_device(context, prior)
+    }
+    fn check_prior_identity(
+        &self,
+        binding: &ModelBinding,
+        (context, entry): (&Context<'_>, &QsaResident),
+        prior: &ResidentQsaPrior<'ctx>,
+    ) -> Result<()> {
         if !self.current.same_prior(prior)
             || !prior.0.binding.matches(&binding.identity())
             || !std::ptr::eq(context, self.context)
@@ -51,6 +70,9 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
+        Ok(())
+    }
+    fn validate_device(&self, context: &Context<'_>, prior: &ResidentQsaPrior<'ctx>) -> Result<()> {
         self.index.validate_context(context).map_err(device_error)?;
         self.index.validate_checkpoint(&prior.0.index).map_err(device_error)?;
         self.kv.validate_prefix(&prior.0.kv).map_err(device_error)?;
@@ -132,6 +154,15 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         seal.next.validate_for_session(binding, session, seal.next.layer(), seal.end())?;
         let context = cache.retained_context(binding, session.mtp_context()?)?;
         let entry = cache.qsa(binding, seal.next.layer().get())?;
+        self.check_seal_identity((context, entry), &seal)?;
+        self.check_seal_extent(&seal)?;
+        Ok(ResidentQsaPublication { layer: self, seal })
+    }
+    fn check_seal_identity(
+        &self,
+        (context, entry): (&Context<'_>, &QsaResident),
+        seal: &ResidentQsaSeal<'ctx>,
+    ) -> Result<()> {
         if !self.current.same_prior(&seal.previous)
             || !std::ptr::eq(context, self.context)
             || !Rc::ptr_eq(&entry.weights, &seal.next.0.provider)
@@ -139,6 +170,9 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
+        Ok(())
+    }
+    fn check_seal_extent(&self, seal: &ResidentQsaSeal<'ctx>) -> Result<()> {
         self.index.validate_checkpoint(&seal.next.0.index).map_err(device_error)?;
         self.kv.validate_prefix(&seal.next.0.kv).map_err(device_error)?;
         if self.index.next_position() != seal.next.0.index.next_position()
@@ -146,7 +180,7 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        Ok(ResidentQsaPublication { layer: self, seal })
+        Ok(())
     }
     pub(in crate::qwen_forward) fn publish(
         &mut self,
@@ -158,6 +192,22 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         Ok(self.prepare_publication(binding, cache, session, seal)?.publish_validated())
     }
 
+    fn check_restore_identity(
+        &self,
+        binding: &ModelBinding,
+        (origin, context): (&TargetStepOrigin, &Context<'_>),
+        prior: &ResidentQsaPrior<'ctx>,
+    ) -> Result<()> {
+        if !prior.0.origin.same_session(origin)
+            || !prior.0.binding.matches(&binding.identity())
+            || !prior.0.owner.matches(&self.current.0.owner)
+            || prior.layer() != self.current.layer()
+            || !std::ptr::eq(context, self.context)
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
     /// Real session-checkpoint rollback, including branch invalidation. No prior
     /// capability can address overwritten future bytes after this completion.
     pub(in crate::qwen_forward) fn restore(
@@ -171,14 +221,7 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         cache.validate(binding)?;
         let origin = session.target_origin()?;
         let context = cache.retained_context(binding, session.mtp_context()?)?;
-        if !prior.0.origin.same_session(&origin)
-            || !prior.0.binding.matches(&binding.identity())
-            || !prior.0.owner.matches(&self.current.0.owner)
-            || prior.layer() != self.current.layer()
-            || !std::ptr::eq(context, self.context)
-        {
-            return Err(Error::IdentityMismatch);
-        }
+        self.check_restore_identity(binding, (&origin, context), prior)?;
         // Attempt both real restorations; preserve the first failure.
         let index = self.index.restore(ws, &prior.0.index).map_err(device_error);
         let kv = self.kv.rollback(ws, &prior.0.kv).map_err(device_error);

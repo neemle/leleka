@@ -22,6 +22,17 @@ impl ResidentQsaPrior<'_> {
     ) -> Result<()> {
         self.validate_for_identity(&binding.identity(), session, layer, end)
     }
+    fn check_lineage(&self, identity: &BindingIdentity, layer: LayerId, end: u64) -> Result<()> {
+        if !self.0.binding.matches(identity)
+            || !self.0.provider.matches(identity, layer.get())
+            || layer != self.layer()
+            || end != self.next_position()
+            || self.0.index.next_position() != self.0.kv.next_position()
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
     /// Same check from the model identity alone (the session carries it), for callers without a `ModelBinding`.
     pub(in crate::qwen_forward) fn validate_for_identity(
         &self,
@@ -33,14 +44,7 @@ impl ResidentQsaPrior<'_> {
         self.0.origin.validate_projection_branch(session)?;
         session.validate_resident_qsa_owner(&self.0.owner)?;
         let context = session.mtp_context()?;
-        if !self.0.binding.matches(identity)
-            || !self.0.provider.matches(identity, layer.get())
-            || layer != self.layer()
-            || end != self.next_position()
-            || self.0.index.next_position() != self.0.kv.next_position()
-        {
-            return Err(Error::IdentityMismatch);
-        }
+        self.check_lineage(identity, layer, end)?;
         self.0.index.validate_retained(context).map_err(device_error)?;
         self.0.kv.validate_retained().map_err(device_error)?;
         if context.is_poisoned() {

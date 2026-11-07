@@ -10,11 +10,13 @@ impl ResetReplaySnapshot {
     }
 
     pub(crate) fn numeric_eq(&self, other: &Self) -> bool {
-        let ple_equal = match (&self.ple, &other.ple) {
-            (None, None) => true,
-            (Some(a), Some(b)) => a.test_reset_replay_numeric_eq(b),
-            _ => false,
-        };
+        self.same_shape(other)
+            && option_numeric_eq(&self.ple, &other.ple, |a, b| a.test_reset_replay_numeric_eq(b))
+            && all_numeric_eq(&self.gdn, &other.gdn, |a, b| a.test_reset_replay_numeric_eq(b))
+            && all_numeric_eq(&self.qsa, &other.qsa, |a, b| a.test_reset_replay_numeric_eq(b))
+    }
+
+    fn same_shape(&self, other: &Self) -> bool {
         self.binding.matches(&other.binding)
             && self.predecessors == other.predecessors
             && self.next_position == other.next_position
@@ -22,17 +24,6 @@ impl ResetReplaySnapshot {
             && self.ple_required == other.ple_required
             && self.gdn_layers == other.gdn_layers
             && self.qsa_layers == other.qsa_layers
-            && ple_equal
-            && self.gdn.iter().zip(other.gdn.iter()).all(|(a, b)| match (a, b) {
-                (None, None) => true,
-                (Some(a), Some(b)) => a.test_reset_replay_numeric_eq(b),
-                _ => false,
-            })
-            && self.qsa.iter().zip(other.qsa.iter()).all(|(a, b)| match (a, b) {
-                (None, None) => true,
-                (Some(a), Some(b)) => a.test_reset_replay_numeric_eq(b),
-                _ => false,
-            })
     }
 
     // Charge complete arrays even where immutable pages are physically shared.
@@ -51,6 +42,20 @@ impl ResetReplaySnapshot {
     }
 }
 
+/// Both absent, or both present and numerically equal.
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn option_numeric_eq<T>(a: &Option<T>, b: &Option<T>, eq: impl Fn(&T, &T) -> bool) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => eq(a, b),
+        _ => false,
+    }
+}
+/// Every pair of retained priors is absent on both sides or numerically equal.
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+fn all_numeric_eq<T>(a: &[Option<T>], b: &[Option<T>], eq: impl Fn(&T, &T) -> bool) -> bool {
+    a.iter().zip(b.iter()).all(|(a, b)| option_numeric_eq(a, b, &eq))
+}
 /// The host products one oracle capture gathers over the 36 GDN and 12 QSA layers.
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 struct OracleParts {
@@ -146,30 +151,39 @@ impl QwenSession<'_> {
     }
     /// Every retained prior validates against the session lineage at the next position, or is absent.
     fn validate_reset_states(&self, position: Position, layers: Dimension) -> Result<()> {
-        match &self.ple_state {
-            Some(state) if self.ple_required && self.next_position > 0 => {
-                state.validate(&self.binding, &self.ple_owner, position)?;
-            }
-            None if self.next_position == 0 || !self.ple_required => {}
-            _ => return Err(Error::IdentityMismatch),
-        }
+        self.validate_reset_ple(position)?;
         for index in 0..STATE_CAPACITY {
-            match &self.gdn_states[index] {
-                Some(state) if self.gdn_layers[index] && self.next_position > 0 => {
-                    state.validate(&self.binding, &self.gdn_owner, LayerId::new(index as u64, layers)?, position)?;
-                }
-                None if self.next_position == 0 || !self.gdn_layers[index] => {}
-                _ => return Err(Error::IdentityMismatch),
-            }
-            match &self.qsa_states[index] {
-                Some(state) if self.qsa_layers[index] && self.next_position > 0 => {
-                    state.validate(&self.binding, &self.qsa_owner, LayerId::new(index as u64, layers)?, position)?;
-                }
-                None if self.next_position == 0 || !self.qsa_layers[index] => {}
-                _ => return Err(Error::IdentityMismatch),
-            }
+            self.validate_reset_gdn(index, position, layers)?;
+            self.validate_reset_qsa(index, position, layers)?;
         }
         Ok(())
+    }
+    fn validate_reset_ple(&self, position: Position) -> Result<()> {
+        match &self.ple_state {
+            Some(state) if self.ple_required && self.next_position > 0 => {
+                state.validate(&self.binding, &self.ple_owner, position)
+            }
+            None if self.next_position == 0 || !self.ple_required => Ok(()),
+            _ => Err(Error::IdentityMismatch),
+        }
+    }
+    fn validate_reset_gdn(&self, index: usize, position: Position, layers: Dimension) -> Result<()> {
+        match &self.gdn_states[index] {
+            Some(state) if self.gdn_layers[index] && self.next_position > 0 => {
+                state.validate(&self.binding, &self.gdn_owner, LayerId::new(index as u64, layers)?, position)
+            }
+            None if self.next_position == 0 || !self.gdn_layers[index] => Ok(()),
+            _ => Err(Error::IdentityMismatch),
+        }
+    }
+    fn validate_reset_qsa(&self, index: usize, position: Position, layers: Dimension) -> Result<()> {
+        match &self.qsa_states[index] {
+            Some(state) if self.qsa_layers[index] && self.next_position > 0 => {
+                state.validate(&self.binding, &self.qsa_owner, LayerId::new(index as u64, layers)?, position)
+            }
+            None if self.next_position == 0 || !self.qsa_layers[index] => Ok(()),
+            _ => Err(Error::IdentityMismatch),
+        }
     }
     pub(crate) fn test_reset_replay_snapshot(&self, binding: &ModelBinding) -> Result<ResetReplaySnapshot> {
         if self.owner_thread != std::thread::current().id()

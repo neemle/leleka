@@ -127,6 +127,15 @@ fn plan(old: &LayerDirectory, prior: &QsaPrior, ids: &[i32]) -> Result<Plan> {
     let mut selected = filled(ids.len(), u32::MAX)?;
     mark_hits(&next, &sources, &mut protected, &mut selected);
     let miss_count = selected.iter().filter(|&&slot| slot == u32::MAX).count();
+    install_misses(next, &sources, (protected, selected), miss_count)
+}
+/// Every row that is not resident claims a slot and carries its cell bytes into the upload payload.
+fn install_misses(
+    mut next: LayerDirectory,
+    sources: &[(Rc<KvPage>, u8)],
+    (mut protected, mut selected): (Vec<bool>, Vec<u32>),
+    miss_count: usize,
+) -> Result<Plan> {
     let mut misses = reserve(miss_count)?;
     let bytes = miss_count.checked_mul(CELL_BYTES).ok_or(Error::Overflow)?;
     let (mut k, mut v) = (reserve(bytes)?, reserve(bytes)?);
@@ -207,6 +216,13 @@ impl<'ctx> QsaSelectedCache<'ctx> {
         context: &Context<'_>,
         prepared: &QsaPrepared,
     ) -> Result<(u32, usize)> {
+        self.check_healthy()?;
+        prepared.validate_binding(binding)?;
+        let layer = prepared.identity.layer().get();
+        self.check_candidate(binding, context, prepared)?;
+        Ok((layer, (layer / 4) as usize))
+    }
+    fn check_healthy(&self) -> Result<()> {
         if self.failed.get()
             || self.context.is_poisoned()
             || self.workspace.as_ref().is_none_or(|workspace| workspace.is_failed())
@@ -214,7 +230,9 @@ impl<'ctx> QsaSelectedCache<'ctx> {
             self.failed.set(true);
             return Err(Error::CudaExecution);
         }
-        prepared.validate_binding(binding)?;
+        Ok(())
+    }
+    fn check_candidate(&self, binding: &BindingIdentity, context: &Context<'_>, prepared: &QsaPrepared) -> Result<()> {
         let candidate = &prepared.candidate;
         let layer = prepared.identity.layer().get();
         if !self.binding.matches(binding)
@@ -227,7 +245,7 @@ impl<'ctx> QsaSelectedCache<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        Ok((layer, (layer / 4) as usize))
+        Ok(())
     }
     pub(in crate::qwen_forward) fn attend(
         &mut self,
