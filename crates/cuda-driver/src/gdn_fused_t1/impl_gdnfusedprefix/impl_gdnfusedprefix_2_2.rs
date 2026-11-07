@@ -92,11 +92,8 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
     }
 
     pub(in super::super) fn drain(mut self, fetch: bool) -> Result<Drained> {
-        let status = self.batch.status_handle()?;
-        let mut statuses = staging(STATUS_BYTES)?;
-        let write_fetch = fetch && self.refusal.is_none();
-        let mut fetched_state = staging(if write_fetch { GDN_FUSED_T1_STATE_BYTES } else { 0 })?;
-        let mut fetched_history = staging(if write_fetch { HISTORY_WORDS * F32 } else { 0 })?;
+        let DrainBuffers { status, mut statuses, mut fetched_state, mut fetched_history, write_fetch } =
+            self.drain_buffers(fetch)?;
         if self.commands.len() > 1 {
             let fetched = (&mut fetched_state[..], &mut fetched_history[..]);
             let fenced = self.fenced(status, &mut statuses, fetched, write_fetch)?;
@@ -107,18 +104,29 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
             }
             fenced.outcome?;
         }
-        let refusal = match decode_statuses(&statuses, self.checks) {
-            Ok(refusal) => refusal,
+        let refusal = self.decoded_refusal(&statuses)?;
+        let fetched = fetched_candidate(write_fetch, refusal.is_none(), [&fetched_state, &fetched_history])?;
+        Ok(Drained { refusal, deferred: self.refusal, fetched })
+    }
+    /// The status handle and the host staging of one drain.
+    fn drain_buffers(&self, fetch: bool) -> Result<DrainBuffers> {
+        let status = self.batch.status_handle()?;
+        let statuses = staging(STATUS_BYTES)?;
+        let write_fetch = fetch && self.refusal.is_none();
+        let fetched_state = staging(if write_fetch { GDN_FUSED_T1_STATE_BYTES } else { 0 })?;
+        let fetched_history = staging(if write_fetch { HISTORY_WORDS * F32 } else { 0 })?;
+        Ok(DrainBuffers { status, statuses, fetched_state, fetched_history, write_fetch })
+    }
+    /// Decodes the status words; an undecodable readback latches the batch and poisons the context.
+    fn decoded_refusal(&mut self, statuses: &[u8]) -> Result<Option<GdnFusedStage>> {
+        match decode_statuses(statuses, self.checks) {
+            Ok(refusal) => Ok(refusal),
             Err(error) => {
                 self.batch.failed = true;
                 self.batch.context.poisoned.set(true);
-                return Err(error);
+                Err(error)
             }
-        };
-        let fetched = (write_fetch && refusal.is_none())
-            .then(|| candidate_words(&fetched_state, &fetched_history))
-            .transpose()?;
-        Ok(Drained { refusal, deferred: self.refusal, fetched })
+        }
     }
     /// Runs the commands on the default stream under one context entry, reads the status words (and the candidate
     /// state and history) back and synchronizes.
@@ -183,6 +191,24 @@ impl<'lease, 'ctx> GdnFusedPrefix<'lease, 'ctx> {
         }
         Fenced { outcome, uncertain }
     }
+}
+
+/// The status handle and the host staging of one drain.
+struct DrainBuffers {
+    status: ffi::BufferHandle,
+    statuses: Vec<u8>,
+    fetched_state: Vec<u8>,
+    fetched_history: Vec<u8>,
+    write_fetch: bool,
+}
+
+/// The candidate words, when they were fetched and no stage refused; `staged` holds the state and history bytes.
+fn fetched_candidate(
+    write_fetch: bool,
+    no_refusal: bool,
+    staged: [&[u8]; 2],
+) -> Result<Option<(Box<[f32]>, Box<[f32]>)>> {
+    (write_fetch && no_refusal).then(|| candidate_words(staged[0], staged[1])).transpose()
 }
 
 /// The candidate state and history as words, in the order fetched.

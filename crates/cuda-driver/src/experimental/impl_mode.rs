@@ -114,7 +114,8 @@ impl fmt::Display for ExperimentalError {
             }
             Self::Unpinned(program) => write!(
                 f,
-                "experimental program {program} PTX is not pinned for its checked-in source (TODO-ROOT: pin zero, PTX bytes or source digest differ)"
+                "experimental program {program} PTX is not pinned for its checked-in source \
+                 (TODO-ROOT: pin zero, PTX bytes or source digest differ)"
             ),
             Self::Driver(error) => write!(f, "{error}"),
         }

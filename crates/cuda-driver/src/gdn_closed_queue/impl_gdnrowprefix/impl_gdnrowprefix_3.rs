@@ -5,10 +5,7 @@ use super::*;
 
 impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
     pub(in super::super) fn drain(mut self, fetch: bool) -> Result<Drained> {
-        let status = self.queue.status_handle()?;
-        let mut statuses = staging(STATUS_BYTES)?;
-        let write_fetch = fetch && self.refusal.is_none();
-        let mut fetched = staging(if write_fetch { HISTORY_BYTES } else { 0 })?;
+        let (status, mut statuses, mut fetched, write_fetch) = self.drain_buffers(fetch)?;
         if !self.commands.is_empty() {
             let fenced = self.fenced(status, &mut statuses, &mut fetched, write_fetch)?;
             if fenced.uncertain {
@@ -19,16 +16,28 @@ impl<'lease, 'ctx> GdnRowPrefix<'lease, 'ctx> {
             }
             fenced.outcome?;
         }
-        let (_, refusal) = match decode_statuses(&statuses, self.checks) {
-            Ok(decoded) => decoded,
+        let refusal = self.decoded_refusal(&statuses)?;
+        let next_history = fetched_history(write_fetch, refusal.is_none(), &fetched)?;
+        Ok(Drained { refusal, deferred: self.refusal, next_history })
+    }
+    /// The status handle and the host staging of one drain; whether the history is fetched.
+    fn drain_buffers(&self, fetch: bool) -> Result<(ffi::BufferHandle, Vec<u8>, Vec<u8>, bool)> {
+        let status = self.queue.status_handle()?;
+        let statuses = staging(STATUS_BYTES)?;
+        let write_fetch = fetch && self.refusal.is_none();
+        let fetched = staging(if write_fetch { HISTORY_BYTES } else { 0 })?;
+        Ok((status, statuses, fetched, write_fetch))
+    }
+    /// Decodes the status words; an undecodable readback latches the queue and poisons the context.
+    fn decoded_refusal(&mut self, statuses: &[u8]) -> Result<Option<GdnQueueStage>> {
+        match decode_statuses(statuses, self.checks) {
+            Ok((_, refusal)) => Ok(refusal),
             Err(error) => {
                 self.queue.failed = true;
                 self.queue.context.poisoned.set(true);
-                return Err(error);
+                Err(error)
             }
-        };
-        let next_history = if write_fetch && refusal.is_none() { Some(history_words(&fetched)?) } else { None };
-        Ok(Drained { refusal, deferred: self.refusal, next_history })
+        }
     }
     /// Resets the status words, launches every command, reads the words (and the history) back and
     /// synchronizes, all inside one context entry.
@@ -90,6 +99,11 @@ struct Fenced {
     reset: ffi::MmqResidentArguments,
     outcome: Result<()>,
     uncertain: bool,
+}
+
+/// The canonical next history, when it was fetched and no stage refused.
+fn fetched_history(write_fetch: bool, no_refusal: bool, fetched: &[u8]) -> Result<Option<Box<[f32]>>> {
+    if write_fetch && no_refusal { Ok(Some(history_words(fetched)?)) } else { Ok(None) }
 }
 
 /// The canonical next history as words, in the order fetched.

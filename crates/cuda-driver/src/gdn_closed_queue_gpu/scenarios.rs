@@ -158,12 +158,7 @@ fn retained_admission(
     [ragged, image]: [&DeviceBuffer<'_>; 2],
     report: &mut Report,
 ) -> Result<()> {
-    let mut prefix = queue.begin()?;
-    refuse(prefix.scan_qkv_columns(ragged, 0), Error::InvalidQwenShape, report)?;
-    refuse(prefix.finish(), Error::InvalidQwenShape, report)?;
-    let mut prefix = queue.begin()?;
-    refuse(prefix.scan_qkv_columns(image, 3), Error::InvalidQwenShape, report)?;
-    refuse(prefix.finish(), Error::InvalidQwenShape, report)?;
+    column_scan_refusals(queue, [ragged, image], report)?;
     retained_host_conv(queue, row, image, report)?;
     retained_conv_columns(queue, row, image, (image, 2), report)?;
     let mut prefix = queue.begin()?;
@@ -172,6 +167,20 @@ fn retained_admission(
     refuse(prefix.finish(), Error::InvalidQwenShape, report)?;
     // The retained-row conv over another owner than the scanned one.
     retained_conv_columns(queue, row, image, (ragged, 1), report)
+}
+
+/// A ragged column image and a row index past the image are refused at the scan.
+fn column_scan_refusals(
+    queue: &mut GdnRowQueue<'_>,
+    [ragged, image]: [&DeviceBuffer<'_>; 2],
+    report: &mut Report,
+) -> Result<()> {
+    let mut prefix = queue.begin()?;
+    refuse(prefix.scan_qkv_columns(ragged, 0), Error::InvalidQwenShape, report)?;
+    refuse(prefix.finish(), Error::InvalidQwenShape, report)?;
+    let mut prefix = queue.begin()?;
+    refuse(prefix.scan_qkv_columns(image, 3), Error::InvalidQwenShape, report)?;
+    refuse(prefix.finish(), Error::InvalidQwenShape, report)
 }
 
 /// The host convolution after a column scan.

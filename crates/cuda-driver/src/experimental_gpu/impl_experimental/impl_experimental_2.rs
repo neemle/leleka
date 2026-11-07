@@ -4,6 +4,8 @@
 use super::*;
 
 mod call_shape;
+mod step_operands;
+use step_operands::{Q4Batch, Q4Gather, Q8Step};
 
 impl<'c> Experimental<'c> {
     /// Load (once) and return the cached program. Fails closed with `NotEnabled` / `Unpinned`.
@@ -112,12 +114,10 @@ impl<'c> Experimental<'c> {
         }
         let grid = experimental::q4_batch_grid(tokens, &p.shape)?;
         let rows = tokens * p.shape.kv_heads as u64 * p.shape.head_dim as u64 * 4;
-        let (q4, table_bytes) = (p.shape.q4_bytes(p.pages), p.table_entries * 4);
+        let batch = Q4Batch { p, k_q4: &*k_q4, v_q4: &*v_q4, table, k, v, pos0, rows, grid };
         let mut launches = Vec::new();
         for is_v in 0..2 {
-            let call = self.call(Q4_APPEND_BATCH).rw(k_q4, q4)?.rw(v_q4, q4)?.ro(table, table_bytes)?;
-            let call = call.i64(pos0).ro(k, rows)?.ro(v, rows)?;
-            launches.push(call.shape_scalars(&p.shape).i32(is_v).nulls(4).finish(grid)?);
+            launches.push(batch.launch(self, is_v)?);
         }
         self.run(launches)
     }
@@ -138,21 +138,8 @@ impl<'c> Experimental<'c> {
     ) -> Result<()> {
         self.expect(Program::KvQ4)?;
         let grid = experimental::q4_gather_grid(max_ids, &p.shape)?;
-        let scratch = p.shape.gather_scratch_bytes(max_ids);
-        let launch = self
-            .call(Q4_GATHER_STEP)
-            .ro(k_q4, p.shape.q4_bytes(p.pages))?
-            .ro(v_q4, p.shape.q4_bytes(p.pages))?
-            .ro(table, p.table_entries * 4)?
-            .ro(ids, max_ids * 4)?
-            .ro(step, STEP_BYTES)?
-            .i32(p.shape.kv_heads as i32)
-            .i32(p.shape.head_dim as i32)
-            .i32(p.shape.page_size as i32)
-            .rw(k_scratch, scratch)?
-            .rw(v_scratch, scratch)?
-            .finish(grid)?;
-        self.run(vec![launch])
+        let gather = Q4Gather { p, k_q4, v_q4, table, ids, step, max_ids, k_scratch: &*k_scratch, v_scratch: &*v_scratch };
+        self.run(vec![gather.launch(self, grid)?])
     }
 
     // ------------------------------------------------------------------------------------ INT8 pool
@@ -171,21 +158,13 @@ impl<'c> Experimental<'c> {
     ) -> Result<()> {
         self.expect(Program::KvQ8)?;
         let grid = experimental::q8_step_grid(&p.shape, keys.is_some())?;
-        let (codes, scales) = (p.shape.q8_code_bytes(p.pages), p.shape.q8_scale_bytes(p.pages));
-        let cell = p.shape.kv_heads as u64 * p.shape.head_dim as u64 * 4;
-        let mut c = self.call(Q8_APPEND_STEP);
-        match keys {
-            Some((k_q, k_scale, kcur)) => {
-                c = c.rw(k_q, codes)?.rw(v_q, codes)?.rw(k_scale, scales)?;
-                c = c.rw(v_scale, scales)?.ro(table, p.table_entries * 4)?.ro(step, STEP_BYTES)?;
-                c = c.ro(kcur, cell)?;
-            }
-            None => {
-                c = c.null().rw(v_q, codes)?.null().rw(v_scale, scales)?;
-                c = c.ro(table, p.table_entries * 4)?.ro(step, STEP_BYTES)?.null();
-            }
-        }
-        let launch = c.ro(vcur, cell)?.shape_scalars(&p.shape).nulls(4).finish(grid)?;
+        let operands = Q8Step { p, v_q: &*v_q, v_scale: &*v_scale, table, step };
+        let c = self.call(Q8_APPEND_STEP);
+        let c = match keys {
+            Some((k_q, k_scale, kcur)) => operands.keyed(c, k_q, k_scale, kcur)?,
+            None => operands.keyless(c)?,
+        };
+        let launch = c.ro(vcur, operands.cell())?.shape_scalars(&p.shape).nulls(4).finish(grid)?;
         self.run(vec![launch])
     }
 }

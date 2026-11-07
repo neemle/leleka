@@ -3,6 +3,11 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// `actual` bytes are the exact size `bytes`, or at least `bytes` when `at_least`; a zero size is never admitted.
+fn size_admitted(actual: usize, bytes: usize, at_least: bool) -> bool {
+    bytes != 0 && if at_least { actual >= bytes } else { actual == bytes }
+}
+
 impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
     pub fn tokens(&self) -> usize {
         self.tokens
@@ -35,10 +40,19 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         bytes: usize,
         at_least: bool,
     ) -> Result<ffi::BufferHandle> {
+        let handle = self.admit_buffer(buffer, bytes, at_least)?;
+        self.bindings.bind(role, handle, buffer.bytes)?;
+        if !self.held.iter().any(|held| std::ptr::eq(*held, buffer)) {
+            self.held.push(buffer);
+        }
+        Ok(handle)
+    }
+    /// The caller buffer belongs to the context, has the admitted size, a valid extent and no alias of the status word.
+    fn admit_buffer(&self, buffer: &DeviceBuffer<'_>, bytes: usize, at_least: bool) -> Result<ffi::BufferHandle> {
         if !std::ptr::eq(self.batch.context, buffer.context) {
             return Err(Error::ContextMismatch);
         }
-        if bytes == 0 || (at_least && buffer.bytes < bytes) || (!at_least && buffer.bytes != bytes) {
+        if !size_admitted(buffer.bytes, bytes, at_least) {
             return Err(Error::InvalidQwenShape);
         }
         let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
@@ -46,10 +60,6 @@ impl<'lease, 'ctx> GdnBatchPrefix<'lease, 'ctx> {
         let status = self.batch.status_handle()?;
         if handle.overlaps(buffer.bytes, status, STATUS_BYTES) {
             return Err(Error::OutputAliasesInput);
-        }
-        self.bindings.bind(role, handle, buffer.bytes)?;
-        if !self.held.iter().any(|held| std::ptr::eq(*held, buffer)) {
-            self.held.push(buffer);
         }
         Ok(handle)
     }

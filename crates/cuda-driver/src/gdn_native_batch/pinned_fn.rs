@@ -32,27 +32,29 @@ pub(crate) fn dequant_asset() -> Result<&'static [u8]> {
         "native dequant artifact digest",
     )
 }
+/// The C entry name of every kernel, in the declaration order of `Kernel` (`Kernel::index`).
+const ENTRIES: [&std::ffi::CStr; 17] = [
+    c"leleka_gdn_prefill_zero",
+    c"leleka_gdn_prefill_finite_f32",
+    c"leleka_gdn_prefill_finite_f16",
+    c"leleka_gdn_prefill_mixed_pack",
+    c"leleka_gdn_prefill_gates",
+    c"leleka_gdn_prefill_conv",
+    c"leleka_gdn_prefill_conv_tiled",
+    c"leleka_gdn_prefill_conv_hist",
+    c"leleka_gdn_prefill_l2",
+    c"leleka_gdn_prefill_rec_cols_pipe",
+    c"leleka_gdn_prefill_out_norm",
+    c"leleka_native_dequant_f16_q8_0",
+    c"leleka_native_dequant_f16_q4_k",
+    c"leleka_native_dequant_f16_q5_k",
+    c"leleka_native_dequant_f16_q6_k",
+    c"leleka_native_dequant_f16_iq4_nl",
+    c"leleka_native_dequant_f16_iq4_xs",
+];
 impl Kernel {
     pub(crate) fn entry(self) -> &'static std::ffi::CStr {
-        match self {
-            Self::Zero => c"leleka_gdn_prefill_zero",
-            Self::FiniteF32 => c"leleka_gdn_prefill_finite_f32",
-            Self::FiniteF16 => c"leleka_gdn_prefill_finite_f16",
-            Self::MixedPack => c"leleka_gdn_prefill_mixed_pack",
-            Self::Gates => c"leleka_gdn_prefill_gates",
-            Self::Conv => c"leleka_gdn_prefill_conv",
-            Self::ConvTiled => c"leleka_gdn_prefill_conv_tiled",
-            Self::ConvHist => c"leleka_gdn_prefill_conv_hist",
-            Self::L2 => c"leleka_gdn_prefill_l2",
-            Self::RecColsPipe => c"leleka_gdn_prefill_rec_cols_pipe",
-            Self::OutNorm => c"leleka_gdn_prefill_out_norm",
-            Self::DequantQ8_0 => c"leleka_native_dequant_f16_q8_0",
-            Self::DequantQ4K => c"leleka_native_dequant_f16_q4_k",
-            Self::DequantQ5K => c"leleka_native_dequant_f16_q5_k",
-            Self::DequantQ6K => c"leleka_native_dequant_f16_q6_k",
-            Self::DequantIq4Nl => c"leleka_native_dequant_f16_iq4_nl",
-            Self::DequantIq4Xs => c"leleka_native_dequant_f16_iq4_xs",
-        }
+        ENTRIES[self.index()]
     }
     pub(super) const fn is_dequant(self) -> bool {
         matches!(

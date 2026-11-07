@@ -77,14 +77,26 @@ impl Call<'_, '_> {
 
     pub(super) fn finish(self, grid: [u32; 3]) -> Result<Launch> {
         let entry: &Entry = &self.gpu.program.entries()[self.entry];
-        let matches = entry.args.len() == self.kinds.len()
+        if !self.signature_matches(entry) {
+            return invalid("experimental launch arguments differ from the entry's fixed signature");
+        }
+        self.check_no_aliasing()?;
+        let function = self.gpu.loaded.functions[self.entry]
+            .ok_or(ExperimentalError::Invalid("experimental entry is not loaded"))?;
+        Ok(Launch { function, grid, block: entry.block, args: ffi::KarLevelsArgs::new(&self.args)? })
+    }
+
+    /// The recorded argument kinds equal the entry's fixed signature (an optional pointer takes a null or a buffer).
+    fn signature_matches(&self, entry: &Entry) -> bool {
+        entry.args.len() == self.kinds.len()
             && entry.args.iter().zip(&self.kinds).all(|(want, got)| match (want, got) {
                 (Arg::PtrOpt, Arg::Ptr | Arg::PtrOpt) => true,
                 (a, b) => a == b,
-            });
-        if !matches {
-            return invalid("experimental launch arguments differ from the entry's fixed signature");
-        }
+            })
+    }
+
+    /// No written buffer overlaps another admitted buffer.
+    fn check_no_aliasing(&self) -> Result<()> {
         for (i, a) in self.admitted.iter().enumerate() {
             for b in &self.admitted[i + 1..] {
                 // The same allocation admitted twice (attention scratch) is one buffer, not an alias.
@@ -96,9 +108,7 @@ impl Call<'_, '_> {
                 }
             }
         }
-        let function = self.gpu.loaded.functions[self.entry]
-            .ok_or(ExperimentalError::Invalid("experimental entry is not loaded"))?;
-        Ok(Launch { function, grid, block: entry.block, args: ffi::KarLevelsArgs::new(&self.args)? })
+        Ok(())
     }
 }
 

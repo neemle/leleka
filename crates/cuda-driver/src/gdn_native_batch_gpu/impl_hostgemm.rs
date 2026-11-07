@@ -17,18 +17,27 @@ impl HostGemm {
         let (xh, wh) = (halves_of(&xb), halves_of(&wb));
         let mut out = words_of(&yb);
         host_gemm(bf16, shape, [&xh, &wh], &mut out)?;
-        let GemmShape { tokens, rows, depth, ldy, .. } = shape;
+        self.poison_output(shape, &mut out);
+        y.context.driver.api.copy_from(y.handle.ok_or(Error::ContextPoisoned)?, &bytes_of(&out))?;
+        self.capture(bf16, shape, &wh, xb, out);
+        Ok(())
+    }
+    /// The configured NaN in the last output word of the Z and the alpha/beta projections.
+    fn poison_output(&self, shape: GemmShape, out: &mut [f32]) {
+        let GemmShape { tokens, rows, ldy, .. } = shape;
         if (self.poison.z && rows == ZV) || (self.poison.ab && rows == HV) {
             out[tokens * ldy - 1] = f32::from_bits(0x7fc0_0001);
         }
-        y.context.driver.api.copy_from(y.handle.ok_or(Error::ContextPoisoned)?, &bytes_of(&out))?;
+    }
+    /// Records the call: the FP16 matrix (F16 calls only), the input image and the output words.
+    fn capture(&self, bf16: bool, shape: GemmShape, wh: &[u16], xb: Vec<u8>, out: Vec<f32>) {
+        let GemmShape { rows, depth, .. } = shape;
         let mut captured = self.captured.borrow_mut();
         if !bf16 {
             captured.scratch.push((rows, wh[..rows * depth].to_vec()));
         }
         captured.x.push((depth, xb));
         captured.y.push((rows, out));
-        Ok(())
     }
 }
 
@@ -113,28 +122,62 @@ impl HostInputs {
 }
 impl<'a> FixtureInputs<'a> {
     fn new(context: &'a Context<'_>, tokens: usize, host: &HostInputs) -> Result<Self> {
+        let [mixed, mixed_h, mixed_bf, mixed_bf_lo] = Self::upload_images(context, tokens, host)?;
+        let [qkv_w, z_w, out_w, alpha_w, beta_w, scratch] = Self::upload_weights(context)?;
+        let [dt, a, history, conv_w, state, gamma] = Self::upload_host_words(context, host)?;
+        Ok(Self {
+            mixed,
+            mixed_h,
+            mixed_bf,
+            mixed_bf_lo,
+            qkv_w,
+            z_w,
+            out_w,
+            alpha_w,
+            beta_w,
+            scratch,
+            dt,
+            a,
+            history,
+            conv_w,
+            state,
+            gamma,
+        })
+    }
+    /// The mixed input and its three (blank) image buffers.
+    fn upload_images(context: &'a Context<'_>, tokens: usize, host: &HostInputs) -> Result<[DeviceBuffer<'a>; 4]> {
         let blank = |bytes: usize| upload(context, &vec![0; bytes]);
+        Ok([
+            upload(context, &bytes_of(&host.mixed))?,
+            blank(tokens * N * 2)?,
+            blank(tokens * N * 2)?,
+            blank(tokens * N * 2)?,
+        ])
+    }
+    /// The three Q8_0 projections, the alpha and beta weights and the blank dequantization scratch.
+    fn upload_weights(context: &'a Context<'_>) -> Result<[DeviceBuffer<'a>; 6]> {
         let bf16_weights = |salt: usize| -> Vec<u8> {
             pattern(HV * N, salt, 11, 1.0 / 64.0, 0.08).into_iter().flat_map(|v| bf_bits(v).to_le_bytes()).collect()
         };
-        Ok(Self {
-            mixed: upload(context, &bytes_of(&host.mixed))?,
-            mixed_h: blank(tokens * N * 2)?,
-            mixed_bf: blank(tokens * N * 2)?,
-            mixed_bf_lo: blank(tokens * N * 2)?,
-            qkv_w: upload(context, &q8_0(C, N, 1).0)?,
-            z_w: upload(context, &q8_0(ZV, N, 2).0)?,
-            out_w: upload(context, &q8_0(N, ZV, 3).0)?,
-            alpha_w: upload(context, &bf16_weights(5))?,
-            beta_w: upload(context, &bf16_weights(6))?,
-            scratch: blank(C * N * 2)?,
-            dt: upload(context, &bytes_of(&host.dt))?,
-            a: upload(context, &bytes_of(&host.a))?,
-            history: upload(context, &bytes_of(&host.history))?,
-            conv_w: upload(context, &bytes_of(&host.conv_w))?,
-            state: upload(context, &bytes_of(&host.state))?,
-            gamma: upload(context, &bytes_of(&host.gamma))?,
-        })
+        Ok([
+            upload(context, &q8_0(C, N, 1).0)?,
+            upload(context, &q8_0(ZV, N, 2).0)?,
+            upload(context, &q8_0(N, ZV, 3).0)?,
+            upload(context, &bf16_weights(5))?,
+            upload(context, &bf16_weights(6))?,
+            upload(context, &vec![0; C * N * 2])?,
+        ])
+    }
+    /// The dt, a, history, convolution weights, state and gamma words.
+    fn upload_host_words(context: &'a Context<'_>, host: &HostInputs) -> Result<[DeviceBuffer<'a>; 6]> {
+        Ok([
+            upload(context, &bytes_of(&host.dt))?,
+            upload(context, &bytes_of(&host.a))?,
+            upload(context, &bytes_of(&host.history))?,
+            upload(context, &bytes_of(&host.conv_w))?,
+            upload(context, &bytes_of(&host.state))?,
+            upload(context, &bytes_of(&host.gamma))?,
+        ])
     }
     fn release(self) -> Result<()> {
         let mut result = Ok(());
@@ -163,20 +206,32 @@ impl<'a> FixtureInputs<'a> {
 }
 impl<'a> FixtureOutputs<'a> {
     fn new(context: &'a Context<'_>, tokens: usize) -> Result<Self> {
+        let [qkv, z, ab, gate, beta] = Self::blank_projections(context, tokens)?;
+        let [next_history, h, next_state, y, y16, bo] = Self::blank_program(context, tokens)?;
+        Ok(Self { qkv, z, ab, gate, beta, next_history, h, next_state, y, y16, bo })
+    }
+    /// The blank projection outputs and the gate and beta buffers.
+    fn blank_projections(context: &'a Context<'_>, tokens: usize) -> Result<[DeviceBuffer<'a>; 5]> {
         let blank = |bytes: usize| upload(context, &vec![0; bytes]);
-        Ok(Self {
-            qkv: blank(tokens * C * 4)?,
-            z: blank(tokens * ZV * 4)?,
-            ab: blank(tokens * 2 * HV * 4)?,
-            gate: blank(tokens * HV * 4)?,
-            beta: blank(tokens * HV * 4)?,
-            next_history: blank(HISTORY_WORDS * 4)?,
-            h: blank(tokens * C * 4)?,
-            next_state: blank(STATE_WORDS * 4)?,
-            y: blank(tokens * ZV * 4)?,
-            y16: blank(tokens * ZV * 2)?,
-            bo: blank(tokens * N * 4)?,
-        })
+        Ok([
+            blank(tokens * C * 4)?,
+            blank(tokens * ZV * 4)?,
+            blank(tokens * 2 * HV * 4)?,
+            blank(tokens * HV * 4)?,
+            blank(tokens * HV * 4)?,
+        ])
+    }
+    /// The blank outputs of the recurrence program: history, convolution, state, normalized output and Out input.
+    fn blank_program(context: &'a Context<'_>, tokens: usize) -> Result<[DeviceBuffer<'a>; 6]> {
+        let blank = |bytes: usize| upload(context, &vec![0; bytes]);
+        Ok([
+            blank(HISTORY_WORDS * 4)?,
+            blank(tokens * C * 4)?,
+            blank(STATE_WORDS * 4)?,
+            blank(tokens * ZV * 4)?,
+            blank(tokens * ZV * 2)?,
+            blank(tokens * N * 4)?,
+        ])
     }
     fn release(self) -> Result<()> {
         let mut result = Ok(());

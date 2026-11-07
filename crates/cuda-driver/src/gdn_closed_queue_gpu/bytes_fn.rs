@@ -26,29 +26,68 @@ pub(super) fn pattern(count: usize, salt: usize, modulus: usize, scale: f32, off
 }
 impl<'a> Row<'a> {
     pub(super) fn new(context: &'a Context<'_>, salt: usize, poison: Poison) -> Result<Self> {
-        let (alpha, weights, state, z) = Self::host_inputs(salt, poison);
+        let (host_alpha, host_weights, host_state, host_z) = Self::host_inputs(salt, poison);
+        let [history, qkv, weights, alpha, beta_raw] =
+            Self::upload_front(context, salt, [&host_weights, &host_alpha])?;
+        let [dt, a, gamma, z, state] = Self::upload_constants(context, [&host_z, &host_state])?;
+        let [next_history, raw, h, qk, sigmoid] = Self::blank_products(context)?;
+        let [gate, next_state, readout, normalized] = Self::blank_tail(context)?;
         Ok(Self {
-            history: upload(context, &pattern(HISTORY, salt, 13, 1.0 / 256.0, 0.0234))?,
-            qkv: upload(context, &pattern(CHANNELS, salt + 1, 29, 1.0 / 64.0, 0.21))?,
-            weights: upload(context, &weights)?,
-            alpha: upload(context, &alpha)?,
-            beta_raw: upload(context, &pattern(48, salt + 3, 11, 1.0 / 16.0, 0.3))?,
-            dt: upload(context, &[-2.0; 48])?,
-            a: upload(context, &[1.0; 48])?,
-            gamma: upload(context, &[1.0; 128])?,
-            z: upload(context, &z)?,
-            state: upload(context, &state)?,
-            next_history: blank(context, HISTORY)?,
-            raw: blank(context, CHANNELS)?,
-            h: blank(context, CHANNELS)?,
-            // The retained QK slot keeps a preset positive-zero tail.
-            qk: blank(context, CHANNELS)?,
-            sigmoid: blank(context, 48)?,
-            gate: blank(context, 48)?,
-            next_state: blank(context, STATE)?,
-            readout: blank(context, VALUES)?,
-            normalized: blank(context, VALUES)?,
+            history,
+            qkv,
+            weights,
+            alpha,
+            beta_raw,
+            dt,
+            a,
+            gamma,
+            z,
+            state,
+            next_history,
+            raw,
+            h,
+            qk,
+            sigmoid,
+            gate,
+            next_state,
+            readout,
+            normalized,
         })
+    }
+    /// The history, QKV, convolution weights, alpha and raw beta uploads; `host` holds the weights and alpha words.
+    fn upload_front(context: &'a Context<'_>, salt: usize, host: [&[f32]; 2]) -> Result<[DeviceBuffer<'a>; 5]> {
+        Ok([
+            upload(context, &pattern(HISTORY, salt, 13, 1.0 / 256.0, 0.0234))?,
+            upload(context, &pattern(CHANNELS, salt + 1, 29, 1.0 / 64.0, 0.21))?,
+            upload(context, host[0])?,
+            upload(context, host[1])?,
+            upload(context, &pattern(48, salt + 3, 11, 1.0 / 16.0, 0.3))?,
+        ])
+    }
+    /// The dt, a and gamma constants, then the Z and state uploads; `host` holds the Z and state words.
+    fn upload_constants(context: &'a Context<'_>, host: [&[f32]; 2]) -> Result<[DeviceBuffer<'a>; 5]> {
+        Ok([
+            upload(context, &[-2.0; 48])?,
+            upload(context, &[1.0; 48])?,
+            upload(context, &[1.0; 128])?,
+            upload(context, host[0])?,
+            upload(context, host[1])?,
+        ])
+    }
+    /// The next history, the convolution outputs, the retained QK slot and the sigmoid.
+    fn blank_products(context: &'a Context<'_>) -> Result<[DeviceBuffer<'a>; 5]> {
+        Ok([
+            blank(context, HISTORY)?,
+            blank(context, CHANNELS)?,
+            blank(context, CHANNELS)?,
+            // The retained QK slot keeps a preset positive-zero tail.
+            blank(context, CHANNELS)?,
+            blank(context, 48)?,
+        ])
+    }
+    /// The gate, the next state, the readout and the normalized output.
+    fn blank_tail(context: &'a Context<'_>) -> Result<[DeviceBuffer<'a>; 4]> {
+        Ok([blank(context, 48)?, blank(context, STATE)?, blank(context, VALUES)?, blank(context, VALUES)?])
     }
     /// The host words of the alpha, convolution weights, state and Z inputs, each with its optional NaN tail.
     fn host_inputs(salt: usize, poison: Poison) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>) {
@@ -140,14 +179,19 @@ pub(super) fn queued<'q>(queue: &'q mut GdnRowQueue<'_>, row: &'q Row<'_>) -> Re
     prefix.scan_alpha(&row.alpha)?;
     prefix.scan_beta_raw(&row.beta_raw)?;
     prefix.conv_silu(&row.history, &row.qkv, &row.weights, &row.next_history, &row.raw, &row.h)?;
+    queue_after_conv(&mut prefix, row)?;
+    prefix.finish()
+}
+
+/// The stages that follow the convolution in both queued programs.
+fn queue_after_conv<'l>(prefix: &mut GdnRowPrefix<'l, '_>, row: &'l Row<'_>) -> Result<()> {
     prefix.qk_l2(&row.h, &row.qk, EPSILON)?;
     prefix.beta_sigmoid(&row.beta_raw, &row.sigmoid)?;
     prefix.gate_softplus(&row.alpha, &row.dt, &row.a, &row.gate)?;
     prefix.recurrence(&row.state, &row.qk, &row.h, &row.gate, &row.sigmoid, &row.next_state, &row.readout)?;
     prefix.scan_z(&row.z)?;
     prefix.out_norm(&row.readout, &row.z, &row.gamma, &row.normalized, EPSILON)?;
-    prefix.fetch_next_history(&row.next_history)?;
-    prefix.finish()
+    prefix.fetch_next_history(&row.next_history)
 }
 
 /// Same program as `queued`, but QKV is row `index` of a retained batched
@@ -163,13 +207,7 @@ pub(super) fn queued_columns<'q>(
     prefix.scan_alpha(&row.alpha)?;
     prefix.scan_beta_raw(&row.beta_raw)?;
     prefix.conv_silu_columns(&row.history, columns, index, &row.weights, &row.next_history, &row.raw, &row.h)?;
-    prefix.qk_l2(&row.h, &row.qk, EPSILON)?;
-    prefix.beta_sigmoid(&row.beta_raw, &row.sigmoid)?;
-    prefix.gate_softplus(&row.alpha, &row.dt, &row.a, &row.gate)?;
-    prefix.recurrence(&row.state, &row.qk, &row.h, &row.gate, &row.sigmoid, &row.next_state, &row.readout)?;
-    prefix.scan_z(&row.z)?;
-    prefix.out_norm(&row.readout, &row.z, &row.gamma, &row.normalized, EPSILON)?;
-    prefix.fetch_next_history(&row.next_history)?;
+    queue_after_conv(&mut prefix, row)?;
     prefix.finish()
 }
 

@@ -72,11 +72,8 @@ fn inputs_untouched(fixture: &Fixture<'_>) -> Result<()> {
 }
 
 pub(super) fn check_clean(f: &Fixture<'_>, gemm: &HostGemm, tokens: usize, next_history: &[f32]) -> Result<()> {
-    // Five projections' FP16 matrices, the images and four GEMM calls with the lo pass.
     let captured = gemm.captured.borrow();
-    if gemm.calls.get() != 3 + 4 || captured.x.len() != 7 {
-        return mismatch("unexpected GEMM call sequence");
-    }
+    check_call_sequence(gemm, &captured)?;
     check_dequantized(&captured)?;
     check_images(f)?;
     // Downstream kernels against the host reference built from the adapter's own outputs.
@@ -85,7 +82,19 @@ pub(super) fn check_clean(f: &Fixture<'_>, gemm: &HostGemm, tokens: usize, next_
         return mismatch("next history is not the exact last three inputs");
     }
     let y16 = check_outputs(f, &want)?;
-    // The Out GEMM consumed exactly the device y16.
+    check_out_gemm(&captured, &y16)
+}
+
+/// Five projections' FP16 matrices, the images and four GEMM calls with the lo pass.
+fn check_call_sequence(gemm: &HostGemm, captured: &Captured) -> Result<()> {
+    if gemm.calls.get() != 3 + 4 || captured.x.len() != 7 {
+        return mismatch("unexpected GEMM call sequence");
+    }
+    Ok(())
+}
+
+/// The Out GEMM consumed exactly the device y16.
+fn check_out_gemm(captured: &Captured, y16: &[u16]) -> Result<()> {
     let last = captured.x.last().ok_or(Error::InvalidDriverValue("out call missing"))?;
     if last.0 != ZV || halves_of(&last.1) != y16 {
         return mismatch("Out GEMM did not read the y16 image");
@@ -135,6 +144,18 @@ fn host_reference(f: &Fixture<'_>, captured: &Captured, tokens: usize) -> Result
     Ok(reference(tokens, qkv, z, ab, &host.history, &host.conv_w, &host.dt, &host.a, &host.gamma, &host.state))
 }
 
+/// The device words are finite and close to the reference words of the same name.
+fn check_words(name: &str, got: &[f32], expected: &[f32]) -> Result<()> {
+    if got.len() != expected.len() || got.iter().zip(expected).any(|(g, e)| !g.is_finite() || !close(*g, *e, 2e-4)) {
+        return Err(Error::InvalidDriverValue(match name {
+            "conv+l2" => "conv+l2 differs from the host reference",
+            "next state" => "next state differs from the host reference",
+            _ => "normalized output differs from the host reference",
+        }));
+    }
+    Ok(())
+}
+
 /// The device outputs against the reference; returns the `y16` image for the Out GEMM comparison.
 fn check_outputs(f: &Fixture<'_>, want: &Reference) -> Result<Vec<u16>> {
     let h = words_of(&read(&f.out.h)?);
@@ -144,14 +165,7 @@ fn check_outputs(f: &Fixture<'_>, want: &Reference) -> Result<Vec<u16>> {
     for (name, got, expected) in
         [("conv+l2", &h, &want.h), ("next state", &state, &want.next_state), ("normalized output", &y, &want.y)]
     {
-        if got.len() != expected.len() || got.iter().zip(expected).any(|(g, e)| !g.is_finite() || !close(*g, *e, 2e-4))
-        {
-            return Err(Error::InvalidDriverValue(match name {
-                "conv+l2" => "conv+l2 differs from the host reference",
-                "next state" => "next state differs from the host reference",
-                _ => "normalized output differs from the host reference",
-            }));
-        }
+        check_words(name, got, expected)?;
     }
     if y16.iter().zip(&want.y16).any(|(g, e)| !close(f16_value(*g), f16_value(*e), 4e-3)) {
         return mismatch("y16 differs from the host reference");

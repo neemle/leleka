@@ -37,6 +37,9 @@ impl Error {
         })
     }
     pub(super) fn validation_message(&self) -> Option<&'static str> {
+        self.shape_message().or_else(|| self.operand_message())
+    }
+    fn shape_message(&self) -> Option<&'static str> {
         Some(match self {
             Self::ContextMismatch => "buffers must belong to this exact context",
             Self::InvalidVectorShape => "vector shape must be nonempty f32 bytes with a bounded u32 count/grid",
@@ -46,6 +49,11 @@ impl Error {
             Self::UnsupportedProjection => "projection format is not integrated",
             Self::UnsupportedQwenOperation => "Qwen operation has no qualified fixed asset",
             Self::InvalidQwenShape => "Qwen operation requires its exact pinned topology and byte layout",
+            _ => return None,
+        })
+    }
+    fn operand_message(&self) -> Option<&'static str> {
+        Some(match self {
             Self::InvalidBf16ProjectionShape => "BF16 projection requires exact bounded rows and positive even columns",
             Self::InvalidProjectionShape => "projection requires exact bounded packed single-column shapes",
             Self::InvalidQ8Activation => "activation cannot be represented by native Q8_1",

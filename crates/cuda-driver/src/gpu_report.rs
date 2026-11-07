@@ -47,7 +47,8 @@ mod imp {
         if address.is_null() {
             None
         } else {
-            // SAFETY: function pointers and data pointers have the same size on the 64-bit targets; signature per the caller.
+            // SAFETY: function pointers and data pointers have the same size on the 64-bit targets; signature per
+            // the caller.
             Some(unsafe { std::mem::transmute_copy::<*mut c_void, T>(&address) })
         }
     }

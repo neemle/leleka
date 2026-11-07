@@ -214,28 +214,48 @@ struct RunBuffers<'c> {
 
 impl<'c> RunBuffers<'c> {
     fn upload(context: &'c Context<'c>, c: &Case, from_resident: bool, poison_qkv: bool) -> Result<Self> {
+        let [qkv, z, hist, conv, h] = Self::upload_signals(context, c, poison_qkv)?;
+        let [mixed, wa, wb, dt, a] = Self::upload_projections(context, c)?;
+        let [gate, beta, gamma, y, resident] = Self::upload_outputs(context, c)?;
+        let next_state = if from_resident { context.allocate(STATE_WORDS * 4)? } else { upload(context, &c.state)? };
+        Ok(Self { qkv, z, hist, conv, h, mixed, wa, wb, dt, a, gate, beta, gamma, y, resident, next_state })
+    }
+
+    /// The QKV (optionally with a NaN), Z, history and convolution uploads and the blank `h`.
+    fn upload_signals(context: &'c Context<'c>, c: &Case, poison_qkv: bool) -> Result<[DeviceBuffer<'c>; 5]> {
         let mut qkv = c.qkv.clone();
         if poison_qkv {
             qkv[17] = f32::NAN;
         }
-        Ok(Self {
-            qkv: upload(context, &qkv)?,
-            z: upload(context, &c.z)?,
-            hist: upload(context, &c.history)?,
-            conv: upload(context, &c.conv)?,
-            h: context.allocate(C * 4)?,
-            mixed: upload(context, &c.mixed)?,
-            wa: upload_bf(context, &c.wa)?,
-            wb: upload_bf(context, &c.wb)?,
-            dt: upload(context, &c.dt)?,
-            a: upload(context, &c.a)?,
-            gate: context.allocate(HV * 4)?,
-            beta: context.allocate(HV * 4)?,
-            gamma: upload(context, &c.gamma)?,
-            y: context.allocate(VALUES * 4)?,
-            resident: upload(context, &c.state)?,
-            next_state: if from_resident { context.allocate(STATE_WORDS * 4)? } else { upload(context, &c.state)? },
-        })
+        Ok([
+            upload(context, &qkv)?,
+            upload(context, &c.z)?,
+            upload(context, &c.history)?,
+            upload(context, &c.conv)?,
+            context.allocate(C * 4)?,
+        ])
+    }
+
+    /// The mixed input, the alpha and beta weights, `dt` and `a`.
+    fn upload_projections(context: &'c Context<'c>, c: &Case) -> Result<[DeviceBuffer<'c>; 5]> {
+        Ok([
+            upload(context, &c.mixed)?,
+            upload_bf(context, &c.wa)?,
+            upload_bf(context, &c.wb)?,
+            upload(context, &c.dt)?,
+            upload(context, &c.a)?,
+        ])
+    }
+
+    /// The blank gate, beta and `y`, the gamma upload and the resident prior state.
+    fn upload_outputs(context: &'c Context<'c>, c: &Case) -> Result<[DeviceBuffer<'c>; 5]> {
+        Ok([
+            context.allocate(HV * 4)?,
+            context.allocate(HV * 4)?,
+            upload(context, &c.gamma)?,
+            context.allocate(VALUES * 4)?,
+            upload(context, &c.state)?,
+        ])
     }
 
     /// Releases every buffer in upload order; failures fold in order.
@@ -273,12 +293,7 @@ fn drive<'c>(
     from_resident: bool,
 ) -> Result<Option<GdnFusedStage>> {
     let mut prefix = owner.begin()?;
-    prefix.scan_inputs(&b.qkv, &b.z)?;
-    prefix.seed_state(if from_resident { Some(&b.resident) } else { None }, &b.next_state)?;
-    prefix.conv_l2(&b.hist, &b.conv, &b.h, EPS)?;
-    prefix.ab(&b.mixed, &b.wa, &b.wb, &b.dt, &b.a, &b.gate, &b.beta)?;
-    prefix.step_norm(&b.gamma, &b.y, EPS)?;
-    prefix.fetch_candidate()?;
+    queue_program(&mut prefix, b, from_resident)?;
     let completion = prefix.finish()?;
     if let Some(stage) = completion.numerical_refusal() {
         return Ok(Some(stage));
@@ -288,15 +303,34 @@ fn drive<'c>(
     Ok(None)
 }
 
+/// The six stages of the program, in order, up to the candidate fetch.
+fn queue_program<'c>(
+    prefix: &mut GdnFusedPrefix<'c, '_>,
+    b: &'c RunBuffers<'c>,
+    from_resident: bool,
+) -> Result<()> {
+    prefix.scan_inputs(&b.qkv, &b.z)?;
+    prefix.seed_state(if from_resident { Some(&b.resident) } else { None }, &b.next_state)?;
+    prefix.conv_l2(&b.hist, &b.conv, &b.h, EPS)?;
+    prefix.ab(&b.mixed, &b.wa, &b.wb, &b.dt, &b.a, &b.gate, &b.beta)?;
+    prefix.step_norm(&b.gamma, &b.y, EPS)?;
+    prefix.fetch_candidate()
+}
+
+/// The device intermediates against the host reference.
+fn check_intermediates(b: &RunBuffers<'_>, want: &Reference) -> Result<()> {
+    close("h", &download(&b.h, C)?, &want.h)?;
+    close("gate", &download(&b.gate, HV)?, &want.gate)?;
+    close("beta", &download(&b.beta, HV)?, &want.beta)?;
+    close("y", &download(&b.y, VALUES)?, &want.y)
+}
+
 /// The fetched candidate and the device intermediates against the host reference; the resident prior is untouched.
 fn check_candidate(b: &RunBuffers<'_>, c: &Case, from_resident: bool, fetched: (&[f32], &[f32])) -> Result<()> {
     let want = reference(c);
     close("history", fetched.1, &want.history)?;
     close("state", fetched.0, &want.state)?;
-    close("h", &download(&b.h, C)?, &want.h)?;
-    close("gate", &download(&b.gate, HV)?, &want.gate)?;
-    close("beta", &download(&b.beta, HV)?, &want.beta)?;
-    close("y", &download(&b.y, VALUES)?, &want.y)?;
+    check_intermediates(b, &want)?;
     // The immutable prior (bound only on the key-hit run) is never written.
     if from_resident && download(&b.resident, STATE_WORDS)? != c.state {
         return mismatch("resident prior state was modified");

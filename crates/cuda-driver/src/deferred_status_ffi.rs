@@ -31,8 +31,8 @@ impl HostBuffer {
         if len > self.bytes {
             return Err(Error::InvalidSize);
         }
-        // SAFETY: `address` is a live pinned allocation of `bytes` bytes owned by `self`; `len <= bytes`; the protocol above
-        // guarantees no concurrent writer.
+        // SAFETY: `address` is a live pinned allocation of `bytes` bytes owned by `self`; `len <= bytes`; the
+        // protocol above guarantees no concurrent writer.
         Ok(unsafe { std::slice::from_raw_parts(self.address as *const u8, len) })
     }
 }
@@ -160,8 +160,9 @@ impl Api {
             return Err(Error::InvalidSize);
         }
         source.validate_extent(bytes)?;
-        // SAFETY: pinned destination of at least `bytes`, validated device extent, same-context stream; the caller keeps both
-        // alive and does not read or reuse the host buffer before the event recorded after this copy has completed.
+        // SAFETY: pinned destination of at least `bytes`, validated device extent, same-context stream; the caller
+        // keeps both alive and does not read or reuse the host buffer before the event recorded after this copy has
+        // completed.
         check("cuMemcpyDtoHAsync_v2", unsafe {
             (self.dtoh)(host.address as *mut c_void, source.0, bytes, stream as Handle)
         })

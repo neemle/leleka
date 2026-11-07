@@ -47,6 +47,20 @@ mod proof {
         Ok(source)
     }
 
+    /// The reference bytes of one source: the original borrowed synchronous copy on the same complete bytes.
+    fn original_reference(context: &Context<'_>, bytes: usize, source: &[u8]) -> Result<Vec<u8>> {
+        // Original borrowed synchronous copy FIRST on the same complete
+        // bytes; no candidate-derived expected outputs or ready flags.
+        let mut original = context.allocate(bytes)?;
+        original.copy_from(source)?;
+        let reference = original.copy_to_owned(bytes)?;
+        original.release()?;
+        if reference != source {
+            return Err(Error::InvalidDriverValue("original byte reference"));
+        }
+        Ok(reference)
+    }
+
     /// Stages one round: every pair's bytes go through the original borrowed synchronous copy FIRST.
     fn stage_round<'c>(context: &'c Context<'c>, round: u32) -> Result<(Vec<(DeviceBuffer<'c>, Vec<u8>)>, Reference)> {
         let mut pairs = Vec::new();
@@ -56,16 +70,7 @@ mod proof {
         let mut pointers = [0usize; 3];
         for (role, bytes) in SIZES.into_iter().enumerate() {
             let source = host_source(round, role, bytes)?;
-            // Original borrowed synchronous copy FIRST on the same complete
-            // bytes; no candidate-derived expected outputs or ready flags.
-            let mut original = context.allocate(bytes)?;
-            original.copy_from(&source)?;
-            let reference = original.copy_to_owned(bytes)?;
-            original.release()?;
-            if reference != source {
-                return Err(Error::InvalidDriverValue("original byte reference"));
-            }
-            expected.push(reference);
+            expected.push(original_reference(context, bytes, &source)?);
             pointers[role] = source.as_ptr() as usize;
             pairs.push((context.allocate(bytes)?, source));
         }
