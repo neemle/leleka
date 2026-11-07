@@ -49,7 +49,7 @@ use super::{
         },
     },
 };
-use crate::backend::original_prompt::{PlanError, PromptOptions, PromptPath, PromptPlan};
+use crate::backend::original_prompt::{PlanError, PlanLimits, PromptOptions, PromptPath, PromptPlan, ResumePoint};
 use crate::model_binding::qwen4exp_input::ModelBinding;
 use leleka_context::memory_plan::KvFormat;
 use leleka_cuda_driver::{

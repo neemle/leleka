@@ -273,7 +273,8 @@ impl Fx {
 
     fn readback(&mut self) -> ConvResult<u64> {
         let draft = self.image.kv.last().unwrap();
-        kv_verify(draft, KvLayer::Draft, &self.draft.st, &self.g, 9, false, &mut self.mem)
+        let target = KvTarget { layer: KvLayer::Draft, st: &self.draft.st, g: &self.g, upto: 9, index: false };
+        kv_verify(draft, target, &mut self.mem)
     }
 
     fn restore_and_readback(&mut self) {
@@ -303,7 +304,8 @@ impl Fx {
         self.mem.copied_bytes = 0;
         let live_view = view_of(&self.image);
         let (ss, g, st) = (&self.ss, &self.g, &self.draft.st);
-        let full = snapshot_save(&live_view, ss, g, st, &mut self.mem, Default::default(), None)
+        let session = SnapshotSession { ss, g, draft: st };
+        let full = snapshot_save(&live_view, session, &mut self.mem, Default::default(), None)
             .expect("full capture through host transfer backend");
         let full_copies = self.mem.copied_bytes;
         let reuse = Self::reuse_of(&full);
@@ -311,7 +313,7 @@ impl Fx {
             .expect("incremental capture admission without transfers");
         self.mem.copied_bytes = 0;
         let mut reused = 0;
-        let incremental = snapshot_save(&live_view, ss, g, st, &mut self.mem, reuse, Some(&mut reused))
+        let incremental = snapshot_save(&live_view, session, &mut self.mem, reuse, Some(&mut reused))
             .expect("incremental capture through host backend");
         assert!(
             reused > 0 && self.mem.copied_bytes + reused == full_copies,
@@ -330,6 +332,7 @@ impl Fx {
     fn malformed_reuse(&mut self, full: &SavedConversation) {
         let live_view = view_of(&self.image);
         let (ss, g, st) = (&self.ss, &self.g, &self.draft.st);
+        let session = SnapshotSession { ss, g, draft: st };
         let mut malformed = Self::reuse_of(full);
         malformed.kv.last_mut().unwrap().k.pop_back().unwrap();
         self.mem.copy_calls = 0;
@@ -345,7 +348,7 @@ impl Fx {
         let reuse = Self::reuse_of(full);
         self.mem.fail_copy = self.mem.copy_calls + 1;
         assert!(
-            snapshot_save(&live_view, ss, g, st, &mut self.mem, reuse, None).is_err(),
+            snapshot_save(&live_view, session, &mut self.mem, reuse, None).is_err(),
             "incremental capture copy failure is reported (nothing is published)"
         );
     }

@@ -53,7 +53,24 @@ pub struct KarTensorSource {
     pub plane_stride_bytes: u32,
 }
 
-type ScalarDecoder = fn(&[u16], &[u16], &[&[u32]], u16, usize, &mut [f32]) -> Result<(), String>;
+/// A selected KAR prefix as the scalar decoder reads it: the f16 group scales, the f16 book of exactly
+/// `planes.len()` levels, the bit planes and the group size.
+#[derive(Clone, Copy)]
+pub struct DecodeSource<'a> {
+    pub scales: &'a [u16],
+    pub book: &'a [u16],
+    pub planes: &'a [&'a [u32]],
+    pub group: u16,
+}
+
+/// `count` tensor elements from the flat element index `start`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ElementRange {
+    pub start: usize,
+    pub count: usize,
+}
+
+type ScalarDecoder = fn(&DecodeSource<'_>, usize, &mut [f32]) -> Result<(), String>;
 pub struct KarInspection {
     summary: KarSummary,
     file: File,

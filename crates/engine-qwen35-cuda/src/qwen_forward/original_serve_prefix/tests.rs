@@ -1,7 +1,7 @@
 //! Unit tests of this module (moved out of the file by STRA-338; the test ids are unchanged).
 
 use super::*;
-use crate::backend::original_prompt::{PromptOptions, PromptPath, PromptPlan};
+use crate::backend::original_prompt::{PlanLimits, PromptOptions, PromptPath, PromptPlan, ResumePoint};
 
 pub(super) const G: usize = 256;
 
@@ -166,7 +166,7 @@ fn read_chunks(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32], 
     let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
     let options = grid_options(s, resume);
     let mut chunks = 0;
-    for action in PromptPlan::new(&tokens, resume, None, None, options, 1024).unwrap() {
+    for action in PromptPlan::new(&tokens, ResumePoint::at(resume), None, PlanLimits::new(options, 1024)).unwrap() {
         if action.path == PromptPath::FinalSeed {
             break;
         }

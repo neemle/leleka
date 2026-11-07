@@ -25,6 +25,36 @@ pub struct PromptOptions {
     pub grid: usize,
 }
 
+/// Where a request restarts: the authenticated `resume` position and the optional end of the re-read prefix.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ResumePoint {
+    pub resume: usize,
+    pub reread_to: Option<usize>,
+}
+
+impl ResumePoint {
+    /// A request read from its first token, without a re-read.
+    pub const START: Self = Self { resume: 0, reread_to: None };
+
+    /// Resume at `resume` without a re-read.
+    pub const fn at(resume: usize) -> Self {
+        Self { resume, reread_to: None }
+    }
+}
+
+/// What the planner admits: the options and the admitted chunk capacity.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PlanLimits {
+    pub options: PromptOptions,
+    pub admitted_capacity: usize,
+}
+
+impl PlanLimits {
+    pub const fn new(options: PromptOptions, admitted_capacity: usize) -> Self {
+        Self { options, admitted_capacity }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PromptPath {
     Batched {

@@ -15,6 +15,16 @@ pub struct OriginalExpertSlots {
     admitted: usize,
 }
 
+/// What `choose_loan` is asked for: the requested chunk, the auto mode with its bounds, the lend percentage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoanRequest {
+    pub requested: usize,
+    pub auto: bool,
+    pub auto_max: usize,
+    pub context: usize,
+    pub lend_percent: usize,
+}
+
 fn vec_of<T: Clone>(count: usize, value: T) -> Result<Vec<T>> {
     let mut result = Vec::new();
     result.try_reserve_exact(count).map_err(|_| Error::HostAllocation)?;
@@ -179,13 +189,10 @@ impl OriginalExpertSlots {
     /// `needed` computes Original's real bytes_needed for each candidate chunk.
     pub fn choose_loan(
         &self,
-        requested: usize,
-        auto: bool,
-        auto_max: usize,
-        context: usize,
-        lend_percent: usize,
+        request: LoanRequest,
         mut needed: impl FnMut(usize) -> Result<usize>,
     ) -> Result<Option<(usize, usize)>> {
+        let LoanRequest { requested, auto, auto_max, context, lend_percent } = request;
         if auto {
             self.choose_auto_loan(auto_max, context, lend_percent, &mut needed)
         } else {

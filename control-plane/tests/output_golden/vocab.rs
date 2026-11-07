@@ -5,6 +5,7 @@
 
 use std::{fs, path::PathBuf, sync::Arc};
 
+use leleka_tokenizer::gguf_bpe::SpecialIds;
 use serde_json::{Map, json};
 use strata_control::{
     codec::{QwenCodec, qwen_codec},
@@ -101,7 +102,7 @@ fn gptoss_vocabulary() -> leleka_tokenizer::gguf_bpe::GgufBpe {
         types.push(1);
     }
     let parts: Vec<&str> = tokens.iter().map(String::as_str).collect();
-    leleka_tokenizer::gguf_bpe::GgufBpe::from_parts(&parts, &types, &[], None, None, None).unwrap()
+    leleka_tokenizer::gguf_bpe::GgufBpe::from_parts(&parts, &types, &[], SpecialIds::default()).unwrap()
 }
 
 impl Codecs {

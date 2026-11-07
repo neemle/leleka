@@ -12,11 +12,13 @@
 use super::binding::{DeviceEngine, SessionDevice};
 use super::cache::ConversationImageKey;
 use super::manager::{ConversationManager, ConversationOptions, RequestStart};
-use super::model::{IdxKind, KvLayer, KvPool, ModelGeometry, SessionShape, SessionSpec, StateMemory, StateRegion};
-use super::snapshot_tests::{Fixture, kv_region};
+use super::model::{
+    IdxKind, KvLayer, KvPool, ModelGeometry, RingBlocks, SessionShape, SessionSpec, StateMemory, StateRegion,
+};
+use super::snapshot_tests::{Fixture, FixtureGeometry, kv_region};
 use super::state::state_sizes;
 use super::testing::HostMemory;
-use crate::prompt::{PromptOptions, PromptPath, PromptPlan};
+use crate::prompt::{PlanLimits, PromptOptions, PromptPath, PromptPlan, ResumePoint};
 
 const TURN: i32 = 248045;
 const MAX_CELLS: usize = 256;
@@ -68,6 +70,8 @@ use hash_fn::pat;
 #[allow(unused_imports)]
 use hash_fn::pattern;
 mod impl_sessiondevice_for_simdevice;
+#[allow(unused_imports)]
+use impl_sessiondevice_for_simdevice::Req;
 #[allow(unused_imports)]
 use impl_sessiondevice_for_simdevice::chat;
 #[allow(unused_imports)]

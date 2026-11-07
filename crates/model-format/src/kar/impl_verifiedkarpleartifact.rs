@@ -88,16 +88,8 @@ impl VerifiedKarPleArtifact {
         // (about 0.1 ms per token of a decode window); `warm_probe` reads the first row on this thread, times it, and
         // reads the
         // other fifteen here too when it was served from memory.
-        let packets = read_rows_parallel(
-            self.row_handles(),
-            &self.parts,
-            self.archive_bytes(),
-            self.identity.as_ref(),
-            rows,
-            8,
-            2,
-            true,
-        )?;
+        let fan_out = FanOut { max_threads: 8, min_rows_per_thread: 2, warm_probe: true };
+        let packets = read_rows_parallel(self.archive_view(), rows, fan_out)?;
         let mut out = [KarPleRowPacket { payload: [0; 50], partition: 0 }; 16];
         out.copy_from_slice(&packets);
         Ok(out)
@@ -110,16 +102,17 @@ impl VerifiedKarPleArtifact {
     /// scale refusals, but positional (`pread`, no seek) and split over a few threads, because the batched prefill
     /// reads every row of a chunk the cache does not hold at once (tens of thousands on a cold chunk).
     pub fn read_rows_batch(&self, rows: &[u64]) -> Result<Vec<KarPleRowPacket>, KarError> {
-        read_rows_parallel(
-            self.row_handles(),
-            &self.parts,
-            self.archive_bytes(),
-            self.identity.as_ref(),
-            rows,
-            32,
-            512,
-            false,
-        )
+        let fan_out = FanOut { max_threads: 32, min_rows_per_thread: 512, warm_probe: false };
+        read_rows_parallel(self.archive_view(), rows, fan_out)
+    }
+    /// The archive as the row reads see it: the handles of its own (opened on first use) and the verified state.
+    fn archive_view(&self) -> ArchiveView<'_> {
+        ArchiveView {
+            files: self.row_handles(),
+            parts: &self.parts,
+            archive_bytes: self.archive_bytes(),
+            identity: self.identity.as_ref(),
+        }
     }
     /// An owned reader of the same rows (handles of its own and a copy of the partition table) that another thread
     /// can use while this artifact is busy: the prefill reads the rows of the next chunk ahead.

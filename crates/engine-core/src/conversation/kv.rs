@@ -10,7 +10,7 @@ use super::cache::ConversationKv;
 use super::checked::{add, product};
 use super::model::{
     ConvError, ConvResult, IDX_BLOCK, KV_HYBRID, KV_ROTATED, KvLayer, KvPool, ModelGeometry, PAGE_SIZE,
-    Q4_0_BLOCK_BYTES, QsaDesc, StateMemory, StateRegion, fail,
+    Q4_0_BLOCK_BYTES, QsaDesc, RingBlocks, StateMemory, StateRegion, fail,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -24,6 +24,17 @@ struct Layout {
     pooled: usize,
     value_data: usize,
     value_scales: usize,
+}
+
+/// Which layer of which session state a K/V image is saved from, restored into or verified against: the layer, its
+/// QSA descriptor, the model geometry, the token count and whether the indexer rows travel too.
+#[derive(Clone, Copy)]
+pub struct KvTarget<'a> {
+    pub layer: KvLayer,
+    pub st: &'a QsaDesc,
+    pub g: &'a ModelGeometry,
+    pub upto: i64,
+    pub index: bool,
 }
 
 struct Verifier<'a> {

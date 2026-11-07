@@ -57,14 +57,9 @@ fn original_segment(actions: &mut Vec<PromptAction>, at: &mut usize, to: usize, 
     }
 }
 
-fn original(
-    tokens: &[u32],
-    resume: usize,
-    reread: Option<usize>,
-    pictures: Option<&[bool]>,
-    o: PromptOptions,
-    cap: usize,
-) -> Vec<PromptAction> {
+fn original(tokens: &[u32], resume: ResumePoint, pictures: Option<&[bool]>, limits: PlanLimits) -> Vec<PromptAction> {
+    let ResumePoint { resume, reread_to: reread } = resume;
+    let PlanLimits { options: o, admitted_capacity: cap } = limits;
     let n = tokens.len();
     let turn = original_turn(tokens, resume, o);
     let from = if reread.is_some() { 0 } else { resume };
@@ -93,13 +88,17 @@ fn sanitized_frame() -> Vec<u32> {
 }
 
 fn assert_plan_matches_original(frame: &[u32], options: PromptOptions) {
-    let baseline = original(frame, 0, None, None, options, 8192);
-    assert_eq!(baseline, PromptPlan::new(frame, 0, None, None, options, 8192).unwrap().collect::<Vec<_>>());
+    let baseline = original(frame, ResumePoint::START, None, PlanLimits::new(options, 8192));
+    assert_eq!(
+        baseline,
+        PromptPlan::new(frame, ResumePoint::START, None, PlanLimits::new(options, 8192)).unwrap().collect::<Vec<_>>()
+    );
 }
 
 fn assert_first_frame_plan(frame: &[u32], o: PromptOptions) {
-    let baseline = original(frame, 0, None, None, o, 8192);
-    let candidate: Vec<_> = PromptPlan::new(frame, 0, None, None, o, 8192).unwrap().collect();
+    let baseline = original(frame, ResumePoint::START, None, PlanLimits::new(o, 8192));
+    let candidate: Vec<_> =
+        PromptPlan::new(frame, ResumePoint::START, None, PlanLimits::new(o, 8192)).unwrap().collect();
     assert_eq!(baseline, candidate);
     assert_eq!(
         candidate.iter().map(|a| (a.first, a.count, a.path)).collect::<Vec<_>>(),
@@ -114,8 +113,11 @@ fn assert_first_frame_plan(frame: &[u32], o: PromptOptions) {
 
 fn assert_sweep_case_matches_original(tokens: &[u32], resume: usize, reread: Option<usize>, options: PromptOptions) {
     let n = tokens.len();
-    let baseline = original(tokens, resume, reread, None, options, 8192);
-    let candidate: Vec<_> = PromptPlan::new(tokens, resume, reread, None, options, 8192).unwrap().collect();
+    let baseline = original(tokens, ResumePoint { resume, reread_to: reread }, None, PlanLimits::new(options, 8192));
+    let candidate: Vec<_> =
+        PromptPlan::new(tokens, ResumePoint { resume, reread_to: reread }, None, PlanLimits::new(options, 8192))
+            .unwrap()
+            .collect();
     assert_eq!(baseline, candidate);
     assert_eq!(candidate.last().unwrap().first, n - 1);
     assert!(candidate.iter().all(|a| a.count > 0 && a.first + a.count <= n));
@@ -164,10 +166,12 @@ fn assert_auto_capacity_and_request_capacity() {
 }
 
 fn assert_invalid_plans_are_refused(frame: &[u32], pictures: &[bool], o: PromptOptions) {
-    assert!(PromptPlan::new(frame, 202, None, None, o, 8192).is_err());
-    assert!(PromptPlan::new(frame, 0, Some(1), None, o, 8192).is_err());
-    assert!(PromptPlan::new(frame, 0, None, Some(&pictures[..201]), o, 8192).is_err());
-    assert!(PromptPlan::new(frame, 0, None, None, o, 0).is_err());
+    assert!(PromptPlan::new(frame, ResumePoint::at(202), None, PlanLimits::new(o, 8192)).is_err());
+    assert!(
+        PromptPlan::new(frame, ResumePoint { resume: 0, reread_to: Some(1) }, None, PlanLimits::new(o, 8192)).is_err()
+    );
+    assert!(PromptPlan::new(frame, ResumePoint::START, Some(&pictures[..201]), PlanLimits::new(o, 8192)).is_err());
+    assert!(PromptPlan::new(frame, ResumePoint::START, None, PlanLimits::new(o, 0)).is_err());
     assert!(choose_auto_capacity(262144, 8192, 128, 85, |_| Ok(1)).unwrap().is_none());
 }
 
@@ -179,8 +183,13 @@ fn original_first_prompt_boundaries_windows_capacity_and_final_seed() {
     assert_sweep_matches_original(o);
     let mut pictures = vec![false; 202];
     pictures[199] = true;
-    let baseline = original(&frame, 0, None, Some(&pictures), o, 8192);
-    assert_eq!(baseline, PromptPlan::new(&frame, 0, None, Some(&pictures), o, 8192).unwrap().collect::<Vec<_>>());
+    let baseline = original(&frame, ResumePoint::START, Some(&pictures), PlanLimits::new(o, 8192));
+    assert_eq!(
+        baseline,
+        PromptPlan::new(&frame, ResumePoint::START, Some(&pictures), PlanLimits::new(o, 8192))
+            .unwrap()
+            .collect::<Vec<_>>()
+    );
     assert_auto_capacity_and_request_capacity();
     for options in [PromptOptions { root_min: 1, ..o }, PromptOptions { short_read: 0, ..o }] {
         assert_plan_matches_original(&frame, options);
@@ -220,7 +229,7 @@ impl PromptRunner for Recorder {
 }
 
 fn recorded_drive(tokens: &[u32], resume: usize, o: PromptOptions) -> (Recorder, DriveSummary) {
-    let plan = PromptPlan::new(tokens, resume, None, None, o, 8192).unwrap();
+    let plan = PromptPlan::new(tokens, ResumePoint::at(resume), None, PlanLimits::new(o, 8192)).unwrap();
     let mut r = Recorder { log: vec![], stop_after: None, fail_on: None };
     let s = drive(plan, 8192, &mut r).unwrap();
     (r, s)
@@ -271,19 +280,19 @@ fn drive_stops_on_cancel_runner_error_and_contract_violations() {
     let tokens = vec![7; 20000];
     let mut r = Recorder { log: vec![], stop_after: Some(1), fail_on: None };
     assert_eq!(
-        drive(PromptPlan::new(&tokens, 0, None, None, o, 8192).unwrap(), 8192, &mut r),
+        drive(PromptPlan::new(&tokens, ResumePoint::START, None, PlanLimits::new(o, 8192)).unwrap(), 8192, &mut r),
         Err(DriveError::Cancelled { at: 8192 })
     );
     assert_eq!(r.log.len(), 1);
     let mut r = Recorder { log: vec![], stop_after: None, fail_on: Some("batched") };
     assert_eq!(
-        drive(PromptPlan::new(&tokens, 0, None, None, o, 8192).unwrap(), 8192, &mut r),
+        drive(PromptPlan::new(&tokens, ResumePoint::START, None, PlanLimits::new(o, 8192)).unwrap(), 8192, &mut r),
         Err(DriveError::Runner("batched failed"))
     );
     // an executor built for a smaller capacity than the plan was admitted with
     let mut r = Recorder { log: vec![], stop_after: None, fail_on: None };
     assert_eq!(
-        drive(PromptPlan::new(&tokens, 0, None, None, o, 8192).unwrap(), 4096, &mut r),
+        drive(PromptPlan::new(&tokens, ResumePoint::START, None, PlanLimits::new(o, 8192)).unwrap(), 4096, &mut r),
         Err(DriveError::Contract("batched chunk exceeds the admitted capacity"))
     );
     assert!(r.log.is_empty());

@@ -176,6 +176,13 @@ pub struct StreamConfig {
     pub stream_all_min: usize,
 }
 
+/// The stream configuration and the expert source one chunk is planned against.
+#[derive(Clone, Copy)]
+pub struct WalkCtx<'a> {
+    pub cfg: &'a StreamConfig,
+    pub src: &'a SourceView<'a>,
+}
+
 /// Persistent planner: `stage_live` outlives chunks and layers exactly as `m.stage_live` does.
 pub struct Planner {
     stage_live: Vec<bool>,
@@ -212,6 +219,7 @@ pub struct TraceReport {
 mod tests;
 
 mod impl_default_for_ringpolicy;
+pub use impl_default_for_ringpolicy::FuseFlags;
 #[allow(unused_imports)]
 pub use impl_default_for_ringpolicy::chunks;
 #[allow(unused_imports)]

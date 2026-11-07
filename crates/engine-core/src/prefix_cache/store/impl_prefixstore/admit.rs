@@ -175,11 +175,14 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         &mut self,
         candidate: Candidate,
         tokens: &[i32],
-        state: N,
-        blocks: Vec<(usize, B)>,
-        tail: Option<B>,
-        keep_end: Option<usize>,
+        payload: NodePayload<N, B>,
+        tail: Option<KeptTail<B>>,
     ) -> Result<(), Reject> {
+        let NodePayload { state, blocks } = payload;
+        let (tail, keep_end) = match tail {
+            Some(KeptTail { tail, keep_end }) => (Some(tail), keep_end),
+            None => (None, None),
+        };
         if !self.candidate_fits(&candidate, tokens, &blocks) {
             return Err(Reject::Mismatch);
         }

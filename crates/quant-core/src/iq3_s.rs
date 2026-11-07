@@ -47,8 +47,21 @@ fn decode_quartet_pair(
         let high_bit = usize::from((high >> part) & 1) << 8;
         let grid = IQ3S_GRID[low | high_bit].to_le_bytes();
         let first = 32 * subblock + 8 * quartet_pair;
-        store_signed_grid(output, first, 4 * half, grid, signs, scale);
+        let entry = SignedGrid {
+            grid,
+            signs,
+            scale,
+        };
+        store_signed_grid(output, first, 4 * half, entry);
     }
+}
+
+/// One grid entry's four magnitudes with the sign bits and the scale they are stored under.
+#[derive(Clone, Copy)]
+struct SignedGrid {
+    grid: [u8; 4],
+    signs: u8,
+    scale: f32,
 }
 
 /// Four magnitudes of one grid entry, scaled and signed by bits `first_local..` of `signs`, stored at `first + local`.
@@ -57,10 +70,13 @@ fn store_signed_grid(
     output: &mut [f32; BLOCK_ELEMENTS],
     first: usize,
     first_local: usize,
-    grid: [u8; 4],
-    signs: u8,
-    scale: f32,
+    entry: SignedGrid,
 ) {
+    let SignedGrid {
+        grid,
+        signs,
+        scale,
+    } = entry;
     for (within, magnitude) in grid.iter().enumerate() {
         let local = first_local + within;
         let value = scale * f32::from(*magnitude);

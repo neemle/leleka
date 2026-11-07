@@ -162,6 +162,13 @@ pub struct ResolvedTensor {
     file_size: u64,
 }
 
+/// `count` rows of an expert matrix from row `first`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowRange {
+    pub first: u64,
+    pub count: u64,
+}
+
 /// A row table inside a verified shard, readable by position.
 #[derive(Debug)]
 pub struct RowTableSource {

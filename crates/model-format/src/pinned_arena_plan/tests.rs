@@ -146,17 +146,25 @@ fn assert_slices_stop_at_the_refusal_and_the_limit() {
     assert_eq!(r.slice_starts.last(), Some(&40), "slice 50..60 would pass the limit");
 }
 
+const GPU_BUDGET: &str = "the GPU's shared-memory budget";
+
 fn assert_the_constructors_note() {
     let gib = 1u64 << 30;
     let capped = decide_pin(64 * gib, 10, 0, 24);
     let pinned = SlicedPin { slice_starts: vec![0], registered_bytes: 24 * gib, registered_slices: 24 };
     assert_eq!(
-        sliced_note(&capped, "", false, 0, "", &pinned, "MAP_PRIVATE"),
+        sliced_note(&capped, "", SliceLimit { limited: false, limit: 0, why: "" }, &pinned, "MAP_PRIVATE"),
         "cudaHostRegister limited to 24 GiB by STRATA_ARENA_PIN_GIB; 24 slices pinned (24 GiB); MAP_PRIVATE"
     );
     let refused = decide_pin(64 * gib, 10, 0, -1);
     assert_eq!(
-        sliced_note(&refused, "out of memory", true, 26 * gib, "the GPU's shared-memory budget", &pinned, "n"),
+        sliced_note(
+            &refused,
+            "out of memory",
+            SliceLimit { limited: true, limit: 26 * gib, why: GPU_BUDGET },
+            &pinned,
+            "n"
+        ),
         "cudaHostRegister of the whole arena FAILED (out of memory); slices capped at 26.0 GiB (the GPU's \
          shared-memory budget; STRATA_ARENA_PIN_GIB=auto; N sets a cap; #243); 24 slices pinned (24 GiB); n"
     );
@@ -194,7 +202,7 @@ fn write_random_file(path: &std::path::Path) -> Vec<u8> {
 fn assert_layers_match_a_serial_read(path: &std::path::Path, file: &[u8], threads: usize, chunk: u64) {
     let (off, len) = (LAYER_OFFSETS, LAYER_LENGTHS);
     let mut dst = vec![0xeeu8; 100_000];
-    let stats = load_experts_ranges(path, &mut dst, &off, &len, threads, chunk);
+    let stats = load_experts_ranges(path, &mut dst, &off, &len, ReadPlan { threads, chunk });
     assert!(stats.ok, "{}", stats.error);
     assert_eq!(stats.layers, 5);
     assert_eq!(stats.bytes, len.iter().sum::<u64>());
@@ -213,7 +221,12 @@ fn assert_layers_match_a_serial_read(path: &std::path::Path, file: &[u8], thread
 #[cfg(unix)]
 fn assert_uniform_wrapper_reads_the_prefix(path: &std::path::Path, file: &[u8]) {
     let mut dst = vec![0u8; 50_000];
-    let stats = load_experts(path, &mut dst, 1000, 10, 5, 4, 3000);
+    let stats = load_experts(
+        path,
+        &mut dst,
+        ExpertLayout { blob_bytes: 1000, blobs_per_layer: 10, layers: 5 },
+        ReadPlan { threads: 4, chunk: 3000 },
+    );
     assert!(stats.ok);
     assert_eq!(&dst[..], &file[..50_000]);
 }
@@ -221,7 +234,7 @@ fn assert_uniform_wrapper_reads_the_prefix(path: &std::path::Path, file: &[u8]) 
 #[cfg(unix)]
 fn assert_short_read_names_the_layer_and_offset(path: &std::path::Path) {
     let mut dst = vec![0u8; 200_000];
-    let stats = load_experts_ranges(path, &mut dst, &[0, 150_000], &[1000, 1000], 2, 512);
+    let stats = load_experts_ranges(path, &mut dst, &[0, 150_000], &[1000, 1000], ReadPlan { threads: 2, chunk: 512 });
     assert!(!stats.ok && stats.seconds < 0.0);
     assert_eq!(stats.error, "short read in layer 1: got 0 of 512 B at offset 150000");
 }
@@ -229,9 +242,9 @@ fn assert_short_read_names_the_layer_and_offset(path: &std::path::Path) {
 #[cfg(unix)]
 fn assert_bad_windows_are_refused_before_any_read(path: &std::path::Path) {
     let mut dst = vec![0u8; 1000];
-    assert!(!load_experts_ranges(path, &mut dst, &[0, 500], &[600, 100], 1, 64).ok);
-    assert!(!load_experts_ranges(path, &mut dst, &[900], &[200], 1, 64).ok);
-    assert!(!load_experts_ranges(&temp("missing"), &mut dst, &[0], &[10], 1, 64).ok);
+    assert!(!load_experts_ranges(path, &mut dst, &[0, 500], &[600, 100], ReadPlan { threads: 1, chunk: 64 }).ok);
+    assert!(!load_experts_ranges(path, &mut dst, &[900], &[200], ReadPlan { threads: 1, chunk: 64 }).ok);
+    assert!(!load_experts_ranges(&temp("missing"), &mut dst, &[0], &[10], ReadPlan { threads: 1, chunk: 64 }).ok);
 }
 
 #[cfg(unix)]

@@ -48,7 +48,7 @@ fn random_record(rng: &mut Rng, level: u8, round: u32) -> RandomRecord {
     let stored = rng.range(u64::from(level), 5) as u8;
     let min = rng.range(2, u64::from(level)) as u8;
     let max = rng.range(u64::from(level), u64::from(stored)) as u8;
-    let fixture = fixture(rng, "t", &[n], group, stored, min, max);
+    let fixture = fixture(rng, "t", &[n], Nesting::new(group, stored, min, max));
     RandomRecord { fixture, n, group }
 }
 
@@ -112,7 +112,7 @@ fn alignment_edge_windows(n: u64) -> Vec<(u64, u64)> {
 fn kernel_matches_oracle_on_alignment_edges_and_partial_last_group() {
     let mut rng = Rng(0x000e_d9e5);
     // n = 200 with group 96: groups of 96, 96, and a last group holding 8.
-    let f = fixture(&mut rng, "edge", &[200], 96, 5, 2, 5);
+    let f = fixture(&mut rng, "edge", &[200], Nesting::new(96, 5, 2, 5));
     let edges = alignment_edge_windows(200);
     for level in MIN_LEVEL..=MAX_LEVEL {
         for &(start, count) in &edges {
@@ -128,7 +128,7 @@ fn kernel_matches_oracle_on_alignment_edges_and_partial_last_group() {
 fn multi_block_ranges_cross_block_boundaries_exactly() {
     let mut rng = Rng(0xb10c_b10c);
     let n = 5 * u64::from(BLOCK_THREADS) + 77;
-    let f = fixture(&mut rng, "blocks", &[n], 64, 4, 2, 4);
+    let f = fixture(&mut rng, "blocks", &[n], Nesting::new(64, 4, 2, 4));
     for level in [2u8, 3, 4] {
         for (start, count) in [(0u64, n), (13, n - 13), (255, 258), (256, 256), (511, 3)] {
             let (plan, got, status) = run_kernel(&f, level, start, count);
@@ -145,8 +145,8 @@ fn overlay_selected_levels_decode_from_their_own_archive() {
     let mut rng = Rng(0x0e71_a7e5);
     // Base stores 2 planes (dial 2..=2); overlay re-encodes the same tensor
     // at 4 planes (dial 3..=4). A loader picks (archive, level) per tensor.
-    let base = fixture(&mut rng, "w", &[777], 32, 2, 2, 2);
-    let overlay = fixture(&mut rng, "w", &[777], 32, 4, 3, 4);
+    let base = fixture(&mut rng, "w", &[777], Nesting::new(32, 2, 2, 2));
+    let overlay = fixture(&mut rng, "w", &[777], Nesting::new(32, 4, 3, 4));
     let (_, base_out, s0) = run_kernel(&base, 2, 100, 400);
     assert_eq!(s0, 0);
     assert_bits_eq(&base_out, &oracle(&base.archive, &base.record, 2, 100, 400).unwrap(), "base L2");
@@ -183,7 +183,7 @@ fn assert_levels_outside_the_dial_are_refused(f: &Fixture) {
 fn assert_levels_above_the_stored_planes_and_nesting_are_refused(rng: &mut Rng) {
     // A well-formed record whose dial allows 5 but stores only 4 is impossible;
     // a stored-4 record asked for 5 is rejected before the dial check.
-    let mut four = fixture(rng, "t", &[100], 32, 4, 2, 4);
+    let mut four = fixture(rng, "t", &[100], Nesting::new(32, 4, 2, 4));
     assert_eq!(
         plan_window(&four.record, 5, 0, 8).unwrap_err(),
         KernelModelError::Rejected("KAR level exceeds the planes stored in the record")
@@ -198,7 +198,7 @@ fn assert_levels_above_the_stored_planes_and_nesting_are_refused(rng: &mut Rng) 
 #[test]
 fn level_bounds_dial_and_stored_planes_are_enforced() {
     let mut rng = Rng(7);
-    let f = fixture(&mut rng, "t", &[100], 32, 4, 3, 4);
+    let f = fixture(&mut rng, "t", &[100], Nesting::new(32, 4, 3, 4));
     assert_levels_outside_the_dial_are_refused(&f);
     assert_levels_above_the_stored_planes_and_nesting_are_refused(&mut rng);
     for level in 2..=4 {
@@ -209,7 +209,7 @@ fn level_bounds_dial_and_stored_planes_are_enforced() {
 #[test]
 fn range_bounds_are_enforced_without_overflow() {
     let mut rng = Rng(8);
-    let f = fixture(&mut rng, "t", &[100], 32, 3, 2, 3);
+    let f = fixture(&mut rng, "t", &[100], Nesting::new(32, 3, 2, 3));
     assert!(plan_window(&f.record, 2, 0, 100).is_ok());
     assert!(plan_window(&f.record, 2, 99, 1).is_ok());
     for (start, count) in [
@@ -304,7 +304,7 @@ fn plan_ranges_are_in_bounds_aligned_disjoint_and_minimal() {
         for _ in 0..80 {
             let group = [32u32, 64, 96, 256][rng.below(4) as usize];
             let n = rng.range(1, 4000);
-            let f = fixture(&mut rng, "t", &[n], group, level, 2, level);
+            let f = fixture(&mut rng, "t", &[n], Nesting::new(group, level, 2, level));
             let start = rng.below(n);
             let count = rng.range(1, n - start);
             let plan = plan_window(&f.record, level, start, count).unwrap();

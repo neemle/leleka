@@ -27,7 +27,9 @@ pub fn cpu_reference_mlp(rows: &[GpuRows; 3], packets: &[Vec<u8>; 3], input: &[f
             return Err(KarLevelsError::NonFinite);
         }
         let mut out = vec![0f32; r.shape.rows as usize];
-        if model::kernel_multiply(&weights, x, r.shape.columns, r.shape.rows, 1, &mut out) != 0 {
+        if model::kernel_multiply(&weights, x, model::MultiplyDims::new(r.shape.columns, r.shape.rows, 1), &mut out)
+            != 0
+        {
             return Err(KarLevelsError::NonFinite);
         }
         Ok(out)

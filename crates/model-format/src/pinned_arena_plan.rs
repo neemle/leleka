@@ -56,6 +56,13 @@ pub struct PinDecision {
     pub cap_why: &'static str,
     pub capped: bool,
 }
+/// The cap the slice registration ran under: whether one applied, its size in bytes and where it came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SliceLimit<'a> {
+    pub limited: bool,
+    pub limit: u64,
+    pub why: &'a str,
+}
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SlicedPin {
     pub slice_starts: Vec<u64>,
@@ -64,6 +71,23 @@ pub struct SlicedPin {
 }
 
 // -------------------------------------------------------------------------------- parallel expert load
+
+/// How the expert reads are issued: the worker threads and the bytes per read.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadPlan {
+    pub threads: usize,
+    pub chunk: u64,
+}
+
+/// The uniform layout of `load_experts`: `layers` ranges of `blobs_per_layer` blobs of `blob_bytes` each.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExpertLayout {
+    pub blob_bytes: u64,
+    pub blobs_per_layer: u64,
+    pub layers: u64,
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct LoadStats {

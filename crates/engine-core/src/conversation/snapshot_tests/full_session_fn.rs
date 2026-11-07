@@ -99,7 +99,8 @@ impl Session {
 
     fn save(&mut self, ids: &[i32]) -> ConvResult<SavedConversation> {
         let view = mk_view(ids, &self.images, &self.checkpoints);
-        snapshot_save(&view, &self.ss, &self.g, &self.draft.st, &mut self.mem, Default::default(), None)
+        let session = SnapshotSession { ss: &self.ss, g: &self.g, draft: &self.draft.st };
+        snapshot_save(&view, session, &mut self.mem, Default::default(), None)
     }
 
     fn restore(&mut self, image: &SavedConversation) -> RestoreOutcome {
@@ -151,7 +152,8 @@ impl Session {
         let (ss, g, st) = (&self.ss, &self.g, &self.draft.st);
         let peak = snapshot_capture_bytes(&reuse, &view, ss, g, st).expect("admit incremental capture peak");
         let mut reused = 0usize;
-        let incremental = snapshot_save(&view, ss, g, st, &mut self.mem, reuse, Some(&mut reused))
+        let session = SnapshotSession { ss, g, draft: st };
+        let incremental = snapshot_save(&view, session, &mut self.mem, reuse, Some(&mut reused))
             .expect("capture with retained pages");
         (peak, incremental, reused)
     }
@@ -183,9 +185,14 @@ impl Session {
         assert_eq!(dirty >= 4, reused > 0, "only complete unchanged pages or rows are retained");
         assert_eq!(incremental.kv[0].v.first_address(), original, "growth never reallocates the retained payload");
         assert_eq!(self.restore(&incremental), RestoreOutcome::Restored, "restore segmented incremental snapshot");
-        kv_verify(incremental.kv.last().unwrap(), KvLayer::Draft, &self.draft.st, &self.g, 70, false, &mut self.mem)
-            .expect("incremental draft authoritative and ring read-back");
+        self.verify_draft(incremental.kv.last().unwrap(), 70);
         ids.truncate(65);
+    }
+
+    /// Read the draft's authoritative bytes and its ring back from the device after a restore of `upto` tokens.
+    fn verify_draft(&mut self, image: &ConversationKv, upto: i64) {
+        let target = KvTarget { layer: KvLayer::Draft, st: &self.draft.st, g: &self.g, upto, index: false };
+        kv_verify(image, target, &mut self.mem).expect("incremental draft authoritative and ring read-back");
     }
 
     fn assert_checkpoint_rebuild(&mut self, a: &SavedConversation) {

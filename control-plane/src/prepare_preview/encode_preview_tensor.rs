@@ -34,14 +34,13 @@ impl Quantized {
 
     fn relative_l2(&self, weights: &[f32], plane_refs: &[&[u32]]) -> Result<f64, String> {
         let mut decoded = vec![0.0f32; weights.len()];
-        kar_codec::decode_range(
-            &self.encoded.scales,
-            &self.calibration.books[usize::from(self.levels) - 1],
-            plane_refs,
-            32,
-            0,
-            &mut decoded,
-        )?;
+        let prefix = kar_codec::KarPrefix {
+            scales: &self.encoded.scales,
+            book: &self.calibration.books[usize::from(self.levels) - 1],
+            planes: plane_refs,
+            group: 32,
+        };
+        kar_codec::decode_range(&prefix, 0, &mut decoded)?;
         Ok(relative_l2_error(weights, &decoded))
     }
 

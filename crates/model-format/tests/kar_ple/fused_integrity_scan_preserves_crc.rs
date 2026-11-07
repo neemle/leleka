@@ -67,7 +67,7 @@ fn assert_stream_reads_the_archive_once_and_decodes_the_literals(bytes: &[u8], i
         assert_eq!(input.eof, 1);
     }
     inspection.verify_integrity(bytes.len() as u64, &pin).unwrap();
-    let row = inspection.decode_range("fixture.part0", 2, 0, 160, scalar).unwrap();
+    let row = inspection.decode_range("fixture.part0", 2, ElementRange { start: 0, count: 160 }, scalar).unwrap();
     for (i, value) in row.iter().enumerate() {
         assert_eq!(value.to_bits(), EXPECTED[i / 32][i % 4]);
     }

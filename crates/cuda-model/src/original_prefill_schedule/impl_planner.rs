@@ -44,15 +44,15 @@ impl Planner {
     pub fn plan_chunk(
         &mut self,
         chunk_index: usize,
-        cfg: &StreamConfig,
-        src: &SourceView<'_>,
-        lb: usize,
-        le: usize,
+        ctx: WalkCtx<'_>,
+        layers: std::ops::Range<usize>,
         orders: &[Vec<usize>],
     ) -> Result<(), PlanError> {
+        let WalkCtx { cfg, src } = ctx;
+        let (lb, le) = (layers.start, layers.end);
         check_config(cfg)?;
         self.push(SchedOp::Chunk(chunk_index));
-        let stream_all = cfg.ring > STAGE && cfg.rows >= cfg.stream_all_min;
+        let stream_all = is_stream_all(cfg);
         let seq = chunk_sequence(src, lb, le, stream_all);
         if stream_all && !seq.jobs.is_empty() {
             self.push(SchedOp::StagerStart(seq.jobs.clone()));
@@ -62,7 +62,7 @@ impl Planner {
             self.issue_until(&mut st, cfg.ring);
         }
         for l in lb..le {
-            self.plan_layer(&mut st, (cfg, src), l, &orders[l - lb], stream_all)?;
+            self.plan_layer(&mut st, ctx, l, &orders[l - lb])?;
         }
         if stream_all {
             self.push(SchedOp::StagerFinish); // chunk_stager_done, destroyed with the chunk
@@ -74,11 +74,12 @@ impl Planner {
     fn plan_layer(
         &mut self,
         st: &mut IssueState<'_>,
-        (cfg, src): (&StreamConfig, &SourceView<'_>),
+        ctx: WalkCtx<'_>,
         l: usize,
         order: &[usize],
-        stream_all: bool,
     ) -> Result<(), PlanError> {
+        let WalkCtx { cfg, src } = ctx;
+        let stream_all = is_stream_all(cfg);
         if order.windows(2).any(|w| w[0] >= w[1]) {
             return Err(PlanError::OrderNotAscending);
         }
@@ -89,7 +90,7 @@ impl Planner {
         if stream_all {
             self.streamed_walk(st, src, l, order);
         } else {
-            self.staged_walk(cfg, src, l, order);
+            self.staged_walk(ctx, l, order);
         }
         self.push(SchedOp::Combine);
         if !stream_all {
@@ -130,7 +131,8 @@ impl Planner {
     }
 
     /// The `!stream_all` layer: lookahead `STAGE - 1` staging through the 8 routed-only slots.
-    pub(super) fn staged_walk(&mut self, cfg: &StreamConfig, src: &SourceView<'_>, l: usize, order: &[usize]) {
+    pub(super) fn staged_walk(&mut self, ctx: WalkCtx<'_>, l: usize, order: &[usize]) {
+        let src = ctx.src;
         let n = order.len();
         let (job_of, jobs) = staging_jobs(src, l, order);
         if !jobs.is_empty() {
@@ -144,7 +146,7 @@ impl Planner {
             while staged < n && staged <= j + lookahead {
                 let e = order[staged];
                 if !src.is_resident(l, e) {
-                    stage_of[staged] = Some(self.stage_copy(cfg, src, (l, e), &mut stage_next, job_of[staged]));
+                    stage_of[staged] = Some(self.stage_copy(ctx, (l, e), &mut stage_next, job_of[staged]));
                 }
                 staged += 1;
             }
@@ -156,12 +158,12 @@ impl Planner {
     /// job); returns the slot.
     fn stage_copy(
         &mut self,
-        cfg: &StreamConfig,
-        src: &SourceView<'_>,
+        ctx: WalkCtx<'_>,
         (l, e): (usize, usize),
         stage_next: &mut usize,
         job: Option<usize>,
     ) -> usize {
+        let WalkCtx { cfg, src } = ctx;
         let slot = *stage_next;
         *stage_next = (*stage_next + 1) % STAGE;
         if (src.pinned)(l, e) {
@@ -198,6 +200,11 @@ impl Planner {
             }
         }
     }
+}
+
+/// Whether the chunk takes the `stream_all` sequence: a ring beyond `STAGE` and enough rows.
+fn is_stream_all(cfg: &StreamConfig) -> bool {
+    cfg.ring > STAGE && cfg.rows >= cfg.stream_all_min
 }
 
 fn check_config(cfg: &StreamConfig) -> Result<(), PlanError> {

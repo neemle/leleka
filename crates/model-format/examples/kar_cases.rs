@@ -280,7 +280,7 @@ fn multiply_problem(rng: &mut Rng) -> Product {
     let w: Vec<f32> = (0..cols * rows).map(|_| genf(rng)).collect();
     let x: Vec<f32> = (0..cols * tokens).map(|_| genf(rng)).collect();
     let mut out = vec![0f32; (rows * tokens) as usize];
-    let status = kernel_multiply(&w, &x, cols, rows, tokens, &mut out);
+    let status = kernel_multiply(&w, &x, MultiplyDims::new(cols, rows, tokens), &mut out);
     Product { cols, rows, tokens, w, x, out, status }
 }
 

@@ -4,6 +4,8 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::original_spec_adaptive::RoundFlags;
+use crate::qwen_forward::original_spec_policy::RoundOutcome;
 
 /// The round's final result from the draft stage, the adaptive join and the drain, in the order of precedence of the
 /// Original.
@@ -213,6 +215,19 @@ impl OriginalSpecController {
         Ok(())
     }
 
+    /// The fixed-width draft policy learns from the round; a refusal ends the request.
+    fn observe_fixed(&mut self, round: &RoundFacts, ms: f64) -> SpecResult<()> {
+        let outcome =
+            RoundOutcome { lookup: round.from_lookup, t: round.t, accepted: round.accepted, matched: round.matched };
+        if let Err(e) = self.policy.observe(outcome, ms) {
+            if let Some(r) = self.request.as_mut() {
+                r.finished = true;
+            }
+            return Err(crate::qwen_forward::contract::Error::from(e).into());
+        }
+        Ok(())
+    }
+
     /// The timed round's observation: the adaptive policy (and its next plan), or the fixed-width draft policy.
     fn observe_round(&mut self, round: &RoundFacts, ms: f64, drafts_after: usize) -> SpecResult<()> {
         match (self.adaptive.as_mut(), round.choice.as_ref()) {
@@ -225,19 +240,15 @@ impl OriginalSpecController {
             }
             _ => {
                 if self.adaptive.is_none() {
-                    if let Err(e) = self.policy.observe(round.from_lookup, round.t, round.accepted, round.matched, ms) {
-                        if let Some(r) = self.request.as_mut() {
-                            r.finished = true;
-                        }
-                        return Err(crate::qwen_forward::contract::Error::from(e).into());
-                    }
+                    self.observe_fixed(round, ms)?;
                 }
                 if trace_enabled() {
                     trace_fixed(round, ms, drafts_after);
                 }
             }
         }
-        self.stats.record(round.t, round.accepted, round.from_lookup, round.choice.is_some_and(|c| c.explored), ms);
+        let flags = RoundFlags { lookup: round.from_lookup, explored: round.choice.is_some_and(|c| c.explored) };
+        self.stats.record(round.t, round.accepted, flags, ms);
         Ok(())
     }
 }

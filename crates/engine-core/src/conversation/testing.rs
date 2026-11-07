@@ -4,7 +4,7 @@
 //! It exercises the real control flow without a device; it is not a claim
 //! about hardware-failure recovery.
 
-use super::model::{KvLayer, StateMemory, StateRegion};
+use super::model::{KvLayer, RingBlocks, StateMemory, StateRegion};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -121,14 +121,7 @@ impl StateMemory for HostMemory {
         Ok(())
     }
 
-    fn restore_ring(
-        &mut self,
-        layer: KvLayer,
-        _format: i32,
-        begin_block: i64,
-        end_block: i64,
-        n_slots: i64,
-    ) -> Result<(), String> {
+    fn restore_ring(&mut self, layer: KvLayer, _format: i32, blocks: RingBlocks) -> Result<(), String> {
         let pages = *self.ring_pages.get(&layer).ok_or("not a ring layer")?;
         for pool in [
             super::model::KvPool::K,
@@ -136,7 +129,7 @@ impl StateMemory for HostMemory {
             super::model::KvPool::KScale,
             super::model::KvPool::VScale,
         ] {
-            self.restore_ring_pool(layer, pool, pages, (begin_block, end_block, n_slots));
+            self.restore_ring_pool(layer, pool, pages, (blocks.begin, blocks.end, blocks.slots));
         }
         Ok(())
     }

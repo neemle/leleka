@@ -2,7 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
-use crate::prefix_cache::store::Candidate;
+use crate::prefix_cache::store::{Candidate, KeptTail, NodePayload};
 use std::ops::ControlFlow;
 
 /// Which kind of checkpoint position a verdict is about: a grid point, or a request-end tail of that many tokens.
@@ -259,7 +259,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let bytes = state.byte_size() + tail.byte_size() + blocks.iter().map(|(_, b)| b.byte_size()).sum::<usize>();
         let park_ms = self.clock.since(started).as_secs_f64() * 1e3;
         self.store
-            .commit_tail_keeping(candidate, tokens, state, blocks, tail, keep_end)
+            .commit_tail_keeping(candidate, tokens, NodePayload { state, blocks }, KeptTail { tail, keep_end })
             .map_err(|_| Error::IdentityMismatch)?;
         self.park_ms_request += park_ms;
         self.admitted_request += 1;

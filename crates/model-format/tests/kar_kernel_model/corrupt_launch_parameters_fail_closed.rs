@@ -43,7 +43,7 @@ fn assert_mutation_fails_closed(name: &str, bad: &DecodeParams, good: &DecodePar
 #[test]
 fn corrupt_launch_parameters_fail_closed_before_any_write() {
     let mut rng = Rng(0xbad);
-    let f = fixture(&mut rng, "t", &[500], 64, 3, 2, 3);
+    let f = fixture(&mut rng, "t", &[500], Nesting::new(64, 3, 2, 3));
     let plan = plan_window(&f.record, 3, 37, 301).unwrap();
     let packet = stage_packet(&plan, &f.archive).unwrap();
     let good = plan.params;
@@ -74,7 +74,7 @@ fn assert_ranges_touching_the_poisoned_group_are_flagged(f: &Fixture, r: &KarNes
 }
 
 fn assert_nan_book_flags_only_its_own_level(rng: &mut Rng) {
-    let mut g = fixture(rng, "t", &[256], 32, 3, 2, 3);
+    let mut g = fixture(rng, "t", &[256], Nesting::new(32, 3, 2, 3));
     let gr = g.record.clone();
     let at = gr.books_offset as usize; // first entry of the level-1 table
     let level2 = gr.books_offset as usize + 2 * 2; // first entry of level-2 table
@@ -91,7 +91,7 @@ fn assert_nan_book_flags_only_its_own_level(rng: &mut Rng) {
 #[test]
 fn nonfinite_scales_and_books_flag_exactly_when_the_oracle_rejects() {
     let mut rng = Rng(0xf1f1);
-    let mut f = fixture(&mut rng, "t", &[256], 32, 3, 2, 3);
+    let mut f = fixture(&mut rng, "t", &[256], Nesting::new(32, 3, 2, 3));
     let r = f.record.clone();
     // Poison group 5 (elements 160..192) with an Inf scale.
     let at = (r.scales_offset + 5 * 2) as usize;
@@ -109,7 +109,7 @@ fn nonfinite_scales_and_books_flag_exactly_when_the_oracle_rejects() {
 fn rows_and_experts_decode_like_flat_ranges_for_unaligned_row_lengths() {
     let mut rng = Rng(0xe4e4);
     // [cols=20, rows=7, experts=5]: rows are not word aligned.
-    let f = fixture(&mut rng, "experts", &[20, 7, 5], 32, 5, 2, 5);
+    let f = fixture(&mut rng, "experts", &[20, 7, 5], Nesting::new(32, 5, 2, 5));
     for level in MIN_LEVEL..=MAX_LEVEL {
         for expert in 0..5u64 {
             let (first_row, rows) = expert_rows(&f.record, expert).unwrap();
@@ -127,7 +127,7 @@ fn rows_and_experts_decode_like_flat_ranges_for_unaligned_row_lengths() {
     assert!(plan_rows(&f.record, 2, 34, 2).is_err()); // rows 34,35 -> 35 rows total
     assert!(plan_rows(&f.record, 2, 0, 0).is_err());
     assert!(plan_rows(&f.record, 2, u64::MAX, 2).is_err());
-    let two_d = fixture(&mut rng, "m", &[20, 7], 32, 2, 2, 2);
+    let two_d = fixture(&mut rng, "m", &[20, 7], Nesting::new(32, 2, 2, 2));
     assert!(expert_rows(&two_d.record, 0).is_err());
 }
 
@@ -137,7 +137,7 @@ fn assert_integer_multiply_is_exact() {
     let weights: Vec<f32> = (0..cols * rows).map(|i| (i % 7) as f32 - 3.0).collect();
     let input: Vec<f32> = (0..cols * tokens).map(|i| (i % 5) as f32 - 2.0).collect();
     let mut out = vec![0f32; (rows * tokens) as usize];
-    assert_eq!(kernel_multiply(&weights, &input, cols, rows, tokens, &mut out), 0);
+    assert_eq!(kernel_multiply(&weights, &input, MultiplyDims::new(cols, rows, tokens), &mut out), 0);
     for t in 0..tokens as usize {
         for r in 0..rows as usize {
             let exact: i64 = (0..cols as usize)
@@ -157,7 +157,7 @@ fn assert_float_multiply_is_close_to_f64() {
     let w: Vec<f32> = (0..cols * rows).map(|_| (rng.below(2001) as f32 - 1000.0) / 640.0).collect();
     let x: Vec<f32> = (0..cols).map(|_| (rng.below(2001) as f32 - 1000.0) / 512.0).collect();
     let mut y = vec![0f32; rows as usize];
-    assert_eq!(kernel_multiply(&w, &x, cols, rows, 1, &mut y), 0);
+    assert_eq!(kernel_multiply(&w, &x, MultiplyDims::new(cols, rows, 1), &mut y), 0);
     for r in 0..rows as usize {
         let (mut reference, mut mass) = (0f64, 0f64);
         for c in 0..cols as usize {
@@ -181,7 +181,7 @@ fn multiply_model_order_is_lane_strided_then_fixed_tree() {
     // Lanes 0,1,2 hold 2^24, 2, 1. Tree: (p0 + p2) + p1 = (2^24 + 1 -> 2^24) + 2.
     // Left-to-right over lanes would give (2^24 + 2) + 1 -> 2^24 + 4.
     let mut out = [0f32];
-    assert_eq!(kernel_multiply(&[big, 2.0, 1.0], &[1f32; 3], 3, 1, 1, &mut out), 0);
+    assert_eq!(kernel_multiply(&[big, 2.0, 1.0], &[1f32; 3], MultiplyDims::new(3, 1, 1), &mut out), 0);
     assert_eq!(out[0], big + 2.0);
     // Columns stride by 256 within a lane: lane 0 sums columns 0, 256, 512 in
     // order, so 2^24 absorbs the two trailing 1.0 terms one at a time.
@@ -190,7 +190,7 @@ fn multiply_model_order_is_lane_strided_then_fixed_tree() {
     weights[256] = 1.0;
     weights[512] = 1.0;
     let mut out = [0f32];
-    assert_eq!(kernel_multiply(&weights, &vec![1f32; 513], 513, 1, 1, &mut out), 0);
+    assert_eq!(kernel_multiply(&weights, &vec![1f32; 513], MultiplyDims::new(513, 1, 1), &mut out), 0);
     assert_eq!(out[0], big);
 }
 
@@ -199,18 +199,21 @@ fn multiply_model_flags_nonfinite_and_bad_shapes() {
     let mut out = [0f32; 2];
     let weights = [f32::NAN, 1.0, 1.0, 1.0];
     let input = [1.0, 1.0];
-    assert_eq!(kernel_multiply(&weights, &input, 2, 2, 1, &mut out), STATUS_NONFINITE_OUTPUT);
+    assert_eq!(kernel_multiply(&weights, &input, MultiplyDims::new(2, 2, 1), &mut out), STATUS_NONFINITE_OUTPUT);
     for (cols, rows, tokens) in [(0, 2, 1), (2, 0, 1), (2, 2, 0), (2, 2, MAX_TOKENS + 1)] {
-        assert_eq!(kernel_multiply(&weights, &input, cols, rows, tokens, &mut out), STATUS_BAD_ARGUMENT);
+        assert_eq!(
+            kernel_multiply(&weights, &input, MultiplyDims::new(cols, rows, tokens), &mut out),
+            STATUS_BAD_ARGUMENT
+        );
     }
     // Buffers shorter than the declared geometry are refused, not read.
-    assert_eq!(kernel_multiply(&weights[..3], &input, 2, 2, 1, &mut out), STATUS_BAD_ARGUMENT);
+    assert_eq!(kernel_multiply(&weights[..3], &input, MultiplyDims::new(2, 2, 1), &mut out), STATUS_BAD_ARGUMENT);
 }
 
 #[test]
 fn decode_then_multiply_matches_oracle_decode_then_multiply() {
     let mut rng = Rng(0xd0d0);
-    let f = fixture(&mut rng, "ffn", &[48, 10, 3], 32, 4, 2, 4);
+    let f = fixture(&mut rng, "ffn", &[48, 10, 3], Nesting::new(32, 4, 2, 4));
     let x: Vec<f32> = (0..48 * 2).map(|_| (rng.below(65) as f32 - 32.0) / 16.0).collect();
     for level in [2u8, 3, 4] {
         let (first, rows) = expert_rows(&f.record, 2).unwrap();
@@ -219,10 +222,10 @@ fn decode_then_multiply_matches_oracle_decode_then_multiply() {
         let mut weights = vec![0f32; 480];
         assert_eq!(kernel_decode(&plan.window.params, &packet, &mut weights), 0);
         let mut got = vec![0f32; 20];
-        assert_eq!(kernel_multiply(&weights, &x, 48, 10, 2, &mut got), 0);
+        assert_eq!(kernel_multiply(&weights, &x, MultiplyDims::new(48, 10, 2), &mut got), 0);
         let oracle_weights = oracle(&f.archive, &f.record, level, 2 * 480, 480).unwrap();
         let mut want = vec![0f32; 20];
-        kernel_multiply(&oracle_weights, &x, 48, 10, 2, &mut want);
+        kernel_multiply(&oracle_weights, &x, MultiplyDims::new(48, 10, 2), &mut want);
         assert_bits_eq(&got, &want, &format!("L{level}"));
     }
 }

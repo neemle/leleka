@@ -74,7 +74,8 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         needed: impl FnMut(usize) -> Result<usize>,
     ) -> Result<Option<(usize, usize)>> {
         self.ensure_live()?;
-        self.table.choose_loan(requested, auto, auto_max, context, lend_percent, needed)
+        let request = crate::original_expert_slots::LoanRequest { requested, auto, auto_max, context, lend_percent };
+        self.table.choose_loan(request, needed)
     }
     /// generate.cpp `part_slots`: the slots from the end of the cache that hold `bytes_needed`.
     pub fn lend_slots(&self, bytes_needed: usize) -> Result<usize> {

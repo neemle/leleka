@@ -87,18 +87,14 @@ fn capture_layer(
 /// only for storage retained from an image actually restored into this
 /// session, bounded by every subsequent rewrite: equal token IDs alone do not
 /// establish that its K/V bytes are unchanged.
-#[allow(clippy::too_many_arguments)]
 pub fn kv_save(
     image: &mut ConversationKv,
-    layer: KvLayer,
-    st: &QsaDesc,
-    g: &ModelGeometry,
-    upto: i64,
-    index: bool,
+    target: KvTarget<'_>,
     unchanged_tokens: i64,
     mem: &mut dyn StateMemory,
     reused_bytes: Option<&mut usize>,
 ) -> ConvResult<()> {
+    let KvTarget { layer, st, g, upto, index } = target;
     let l = layout(st, g, upto, index)?;
     valid(st, &l, upto)?;
     if unchanged_tokens < 0 || unchanged_tokens > upto || unchanged_tokens > image.cells {
@@ -159,15 +155,8 @@ fn restore_buffer(
 
 /// Write the image into the layer; refills streamed residency afterwards.
 /// The caller synchronises the device before and after the whole session.
-pub fn kv_restore(
-    image: &ConversationKv,
-    layer: KvLayer,
-    st: &QsaDesc,
-    g: &ModelGeometry,
-    upto: i64,
-    index: bool,
-    mem: &mut dyn StateMemory,
-) -> ConvResult<()> {
+pub fn kv_restore(image: &ConversationKv, target: KvTarget<'_>, mem: &mut dyn StateMemory) -> ConvResult<()> {
+    let KvTarget { layer, st, g, upto, index } = target;
     kv_validate(image, st, g, upto, index)?;
     for (buffer, pool) in image.buffers().into_iter().zip(KvPool::ALL) {
         restore_buffer(buffer, (layer, pool), mem)?;
@@ -181,7 +170,8 @@ pub fn kv_restore(
     if st.kv_mode == 2 && upto > 0 {
         let end = (upto + PAGE_SIZE - 1) / PAGE_SIZE;
         let format = st.kv_format().ok_or_else(|| ConvError("conversation snapshot: hybrid ring".into()))?;
-        mem.restore_ring(layer, format, (end - st.n_slots).max(0), end, st.n_slots).map_err(residency)?;
+        let blocks = RingBlocks { begin: (end - st.n_slots).max(0), end, slots: st.n_slots };
+        mem.restore_ring(layer, format, blocks).map_err(residency)?;
     }
     Ok(())
 }

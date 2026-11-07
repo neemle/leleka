@@ -116,12 +116,11 @@ impl Qwen4ExpArtifact {
         &mut self,
         role: TensorRole,
         expert: u64,
-        first: u64,
-        count: u64,
+        rows: RowRange,
         bytes: Box<[u8]>,
     ) -> Result<Box<[u8]>, BindingError> {
         let tensor = self.roles.get(&role).ok_or(BindingError::Role("not_present"))?;
-        let range = plan_stream_rows(tensor, role, first, count, Some(expert))?;
+        let range = plan_stream_rows(tensor, role, rows.first, rows.count, Some(expert))?;
         if range.1 != bytes.len() as u64 {
             return Err(BindingError::Range("owned_expert_extent"));
         }
@@ -165,12 +164,11 @@ impl Qwen4ExpArtifact {
         &mut self,
         role: TensorRole,
         expert: u64,
-        first: u64,
-        count: u64,
+        rows: RowRange,
         consume: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> Result<(), BindingError> {
         let tensor = self.roles.get(&role).ok_or(BindingError::Role("not_present"))?;
-        let range = plan_stream_rows(tensor, role, first, count, Some(expert))?;
+        let range = plan_stream_rows(tensor, role, rows.first, rows.count, Some(expert))?;
         self.shards[tensor.shard as usize]
             .stream_tensor(tensor.tensor_number, range.0, range.1, consume)
             .map_err(BindingError::Io)

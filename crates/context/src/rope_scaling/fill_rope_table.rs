@@ -39,11 +39,11 @@ fn fill_unscaled(inv: &[f64], span: RowSpan, cos_out: &mut [f32], sin_out: &mut 
 }
 
 /// The scaled loop: linear interpolation of the angle, the YaRN ramp blend and the magnitude scale.
-fn fill_scaled(sc: &RopeScaling, n_rot: usize, inv: &[f64], span: RowSpan, cos_out: &mut [f32], sin_out: &mut [f32]) {
+fn fill_scaled(sc: &RopeScaling, inv: &[f64], span: RowSpan, cos_out: &mut [f32], sin_out: &mut [f32]) {
     let RowSpan { half, first_pos, rows } = span;
     let fs = sc.freq_scale();
     let ms = sc.mscale();
-    let cd = sc.corr_dims(n_rot as i32);
+    let cd = sc.corr_dims((2 * half) as i32);
     let correct = sc.ext_factor != 0.0;
     let (low, high) = (cd[0] as f32, cd[1] as f32);
     // the ramp depends on the pair only
@@ -86,7 +86,7 @@ pub fn fill_rope_table(
     if sc.kind == RopeScalingType::None {
         fill_unscaled(&inv, span, cos_out, sin_out);
     } else {
-        fill_scaled(sc, n_rot, &inv, span, cos_out, sin_out);
+        fill_scaled(sc, &inv, span, cos_out, sin_out);
     }
     Ok(())
 }

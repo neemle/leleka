@@ -130,27 +130,25 @@ impl<'a> PromptPlan<'a> {
     pub fn new_in_context(
         serving_cells: u64,
         prompt: &'a [u32],
-        resume: usize,
-        reread_to: Option<usize>,
+        resume: ResumePoint,
         embedding_rows: Option<&'a [bool]>,
-        options: PromptOptions,
-        admitted_capacity: usize,
+        limits: PlanLimits,
     ) -> Result<Self> {
-        if options.context_tokens as u64 > serving_cells {
+        if limits.options.context_tokens as u64 > serving_cells {
             return Err(PlanError::InvalidInput);
         }
-        Self::new(prompt, resume, reread_to, embedding_rows, options, admitted_capacity)
+        Self::new(prompt, resume, embedding_rows, limits)
     }
     /// `resume` and `reread_to` are scheduler operands, not certificates.
     /// Existing real session/draft restore must authenticate them first.
     pub fn new(
         prompt: &'a [u32],
-        resume: usize,
-        reread_to: Option<usize>,
+        resume: ResumePoint,
         embedding_rows: Option<&'a [bool]>,
-        options: PromptOptions,
-        admitted_capacity: usize,
+        limits: PlanLimits,
     ) -> Result<Self> {
+        let ResumePoint { resume, reread_to } = resume;
+        let PlanLimits { options, admitted_capacity } = limits;
         if !prompt_is_valid(prompt, (resume, embedding_rows), &options, (admitted_capacity, reread_to)) {
             return Err(PlanError::InvalidInput);
         }

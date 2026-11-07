@@ -88,10 +88,19 @@ impl PleReadAhead {
 
 // ---------------------------------------------------------------- hyper-connection write fusion
 
+/// The three switches of the fuse rule: the PLE path, `gr_unfused()` and `cvec().covers(l)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FuseFlags {
+    pub ple_on: bool,
+    pub gr_unfused: bool,
+    pub cvec_covers: bool,
+}
+
 /// `fuse` of one half after its write: `!gr_unfused() && nl < LE && !(half == 1 && nl == 1 && ple_on) &&
 /// !(half == 1 && cvec().covers(l))`, `nl = half == 0 ? l : l + 1`. A fused write also computes the next half's norm
 /// (`normed = true`), so the next read skips `gr_norm_rs`.
-pub fn fuse_after_half(l: usize, half: usize, le: usize, ple_on: bool, gr_unfused: bool, cvec_covers: bool) -> bool {
+pub fn fuse_after_half(l: usize, half: usize, le: usize, flags: FuseFlags) -> bool {
+    let FuseFlags { ple_on, gr_unfused, cvec_covers } = flags;
     let nl = if half == 0 { l } else { l + 1 };
     !gr_unfused && nl < le && !(half == 1 && nl == 1 && ple_on) && !(half == 1 && cvec_covers)
 }

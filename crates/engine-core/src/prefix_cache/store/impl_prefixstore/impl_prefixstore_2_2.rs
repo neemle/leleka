@@ -56,7 +56,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         if candidate.tail_len != 0 {
             return Err(Reject::Mismatch);
         }
-        self.insert(candidate, tokens, state, blocks, None, None)
+        self.insert(candidate, tokens, NodePayload { state, blocks }, None)
     }
 
     /// `commit` of a tail node: `tail` holds the cells of the tokens after the last full block. Tail nodes of the same
@@ -66,11 +66,10 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         &mut self,
         candidate: Candidate,
         tokens: &[i32],
-        state: N,
-        blocks: Vec<(usize, B)>,
+        payload: NodePayload<N, B>,
         tail: B,
     ) -> Result<(), Reject> {
-        self.commit_tail_keeping(candidate, tokens, state, blocks, tail, None)
+        self.commit_tail_keeping(candidate, tokens, payload, KeptTail { tail, keep_end: None })
     }
 
     /// `commit_tail` that leaves the tail node ending at `keep_end` tokens standing. The decode-end checkpoint of a
@@ -81,15 +80,13 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         &mut self,
         candidate: Candidate,
         tokens: &[i32],
-        state: N,
-        blocks: Vec<(usize, B)>,
-        tail: B,
-        keep_end: Option<usize>,
+        payload: NodePayload<N, B>,
+        tail: KeptTail<B>,
     ) -> Result<(), Reject> {
         if candidate.tail_len == 0 {
             return Err(Reject::Mismatch);
         }
-        self.insert(candidate, tokens, state, blocks, Some(tail), keep_end)
+        self.insert(candidate, tokens, payload, Some(tail))
     }
 
     /// Tail nodes whose tokens are a strict prefix of `tokens` (the history this tail node continues).

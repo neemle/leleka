@@ -186,11 +186,11 @@ fn int8_kernel(pools: &PoolPresence, switches: &SelectSwitches, turing: bool) ->
 pub fn select(
     pools: PoolPresence,
     shapes: Shapes,
-    cap: i64,
-    have_ids_and_steps: bool,
+    selection: SelectionArrays,
     device: DeviceCaps,
     switches: SelectSwitches,
 ) -> Option<PromptAttnKernel> {
+    let SelectionArrays { cap, have_ids_and_steps } = selection;
     let cc = if switches.qsa_warp_arm { 75 } else { 10 * device.cc_major + device.cc_minor };
     if cc < 75 {
         return None;

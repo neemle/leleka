@@ -32,29 +32,42 @@ pub(super) fn reopen_independent(file: &File) -> std::io::Result<File> {
 impl KarPleRowReader {
     /// `max_threads` positional-read threads at most (one per 512 rows).
     pub fn read_rows(&self, rows: &[u64], max_threads: usize) -> Result<Vec<KarPleRowPacket>, KarError> {
-        read_rows_parallel(
-            &self.files,
-            &self.parts,
-            self.archive_bytes,
-            self.identity.as_ref(),
-            rows,
-            max_threads,
-            512,
-            false,
-        )
+        let archive = ArchiveView {
+            files: &self.files,
+            parts: &self.parts,
+            archive_bytes: self.archive_bytes,
+            identity: self.identity.as_ref(),
+        };
+        read_rows_parallel(archive, rows, FanOut { max_threads, min_rows_per_thread: 512, warm_probe: false })
     }
 }
-#[allow(clippy::too_many_arguments)]
+
+/// The verified archive PLE rows are read from: handles of its own, the partition table, the pinned length and, for an
+/// ordinary file, the state it had when it was verified.
+#[derive(Clone, Copy)]
+pub(super) struct ArchiveView<'a> {
+    pub(super) files: &'a [File],
+    pub(super) parts: &'a [VerifiedPart],
+    pub(super) archive_bytes: u64,
+    pub(super) identity: Option<&'a crate::verify_stamp::FileIdentity>,
+}
+
+/// How a row read is spread over threads: the most threads, the fewest rows worth a thread, and whether the first row
+/// is timed to find out that a warm file needs no threads.
+#[derive(Clone, Copy)]
+pub(super) struct FanOut {
+    pub(super) max_threads: usize,
+    pub(super) min_rows_per_thread: usize,
+    pub(super) warm_probe: bool,
+}
+
 pub(super) fn read_rows_parallel(
-    files: &[File],
-    parts: &[VerifiedPart],
-    archive_bytes: u64,
-    identity: Option<&crate::verify_stamp::FileIdentity>,
+    archive: ArchiveView<'_>,
     rows: &[u64],
-    max_threads: usize,
-    min_rows_per_thread: usize,
-    warm_probe: bool,
+    fan_out: FanOut,
 ) -> Result<Vec<KarPleRowPacket>, KarError> {
+    let ArchiveView { files, parts, archive_bytes, identity } = archive;
+    let FanOut { max_threads, min_rows_per_thread, warm_probe } = fan_out;
     let Some(first) = files.first() else {
         return Err(KarError::Io(std::io::ErrorKind::NotFound.into()));
     };

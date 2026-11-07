@@ -95,6 +95,23 @@ pub fn accepted_drafts(window: &[i32], picks: &[i32]) -> usize {
     a
 }
 
+/// The draft head: the maps between token ids and the head's subset entries, the vocabulary size they cover and the
+/// request's sampler parameters.
+#[derive(Clone, Copy)]
+pub struct DraftHead<'a> {
+    pub sub_to_id: Option<&'a [i32]>,
+    pub id_to_sub: Option<&'a [i32]>,
+    pub id_vocab: usize,
+    pub params: &'a SamplerParams,
+}
+
+/// Draft `j` of a chain over a history ring of capacity `cap`: it is written to `ring[cap + j]`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RingSlot {
+    pub cap: i32,
+    pub j: i32,
+}
+
 /// What `coupled_draft_sample` produces for one draft.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DraftSample {
@@ -110,15 +127,14 @@ pub struct DraftSample {
 /// in place for draft `j`, over the ring window `[cap + j - h, cap + j)`. Each
 /// distinct subset entry is penalised once, with the count of its token id over
 /// the whole window. A history token outside the subset has no logit here.
-pub fn coupled_penalize(
-    logits: &mut [f32],
-    id_to_sub: Option<&[i32]>,
-    id_vocab: usize,
-    p: &SamplerParams,
-    ring: &[i32],
-    cap: i32,
-    j: i32,
-) {
+pub fn coupled_penalize(logits: &mut [f32], head: &DraftHead<'_>, ring: &[i32], slot: RingSlot) {
+    let DraftHead {
+        id_to_sub,
+        id_vocab,
+        params: p,
+        ..
+    } = *head;
+    let RingSlot { cap, j } = slot;
     let h = coupled_hist_len(p.penalty_last_n, cap);
     if h <= 0 {
         return;
@@ -154,20 +170,16 @@ fn subset_slot(v: i32, id_to_sub: Option<&[i32]>, id_vocab: usize, nv: usize) ->
 /// Writes the id to `ring[cap + j]` and returns it with its probability.
 /// Greedy parameters take the argmax with probability 1 (the Original never
 /// launches this for greedy, "defensively" it picks entry 0).
-#[allow(clippy::too_many_arguments)]
 pub fn coupled_draft_sample(
     logits: &mut [f32],
-    sub_to_id: Option<&[i32]>,
-    id_to_sub: Option<&[i32]>,
-    id_vocab: usize,
-    params: &SamplerParams,
+    head: &DraftHead<'_>,
     ring: &mut [i32],
-    cap: i32,
-    j: i32,
+    slot: RingSlot,
     step_rec0: i32,
 ) -> DraftSample {
-    coupled_penalize(logits, id_to_sub, id_vocab, params, ring, cap, j);
-    let mut p = *params;
+    coupled_penalize(logits, head, ring, slot);
+    let RingSlot { cap, j } = slot;
+    let mut p = *head.params;
     p.counter = coupled_draft_counter(i64::from(step_rec0));
     let k = sampled_k(p.top_k, logits.len());
     debug_assert!(k <= MAX_SELECT);
@@ -175,7 +187,7 @@ pub fn coupled_draft_sample(
     let sel = select_topk(logits, k);
     let pick = draft_pick(&sel, &p);
     let s = pick.token;
-    let id = sub_to_id.map_or(s, |m| m[s as usize]);
+    let id = head.sub_to_id.map_or(s, |m| m[s as usize]);
     ring[(cap + j) as usize] = id;
     DraftSample {
         id,
@@ -328,7 +340,14 @@ mod tests {
         ring[(cap - 3) as usize..cap as usize].copy_from_slice(&[3, 5, 3]);
         let cell = 99i64;
         let mut l = logits.clone();
-        let d = coupled_draft_sample(&mut l, None, None, nv, &p, &mut ring, cap, 0, cell as i32);
+        let head = DraftHead {
+            sub_to_id: None,
+            id_to_sub: None,
+            id_vocab: nv,
+            params: &p,
+        };
+        let slot = RingSlot { cap, j: 0 };
+        let d = coupled_draft_sample(&mut l, &head, &mut ring, slot, cell as i32);
         assert_eq!(ring[cap as usize], d.id);
         // the target's verify row: history row = the same window, counter = cell + 1
         let hist = &ring[(cap - 4) as usize..cap as usize];

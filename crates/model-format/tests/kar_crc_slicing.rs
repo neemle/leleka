@@ -107,15 +107,35 @@ fn outcome(result: Result<(), KarError>) -> String {
         Err(error) => format!("{error:?}"),
     }
 }
-fn compare_stream(
-    bytes: &[u8],
-    sections: &[Section],
+/// What the integrity stream verifies: the sections, the byte count and the pinned digest.
+struct IntegrityStream<'a> {
+    sections: &'a [Section],
     expected_bytes: u64,
-    pin: &[u8; 32],
+    pin: &'a [u8; 32],
+}
+
+impl<'a> IntegrityStream<'a> {
+    fn new(sections: &'a [Section], expected_bytes: u64, pin: &'a [u8; 32]) -> Self {
+        Self { sections, expected_bytes, pin }
+    }
+}
+
+/// How the test reader hands the bytes out: at most `chunk` per read, failing at offset `fail_at` when set.
+#[derive(Clone, Copy)]
+struct ReaderPlan {
     chunk: usize,
     fail_at: Option<usize>,
-    expected: &str,
-) {
+}
+
+impl ReaderPlan {
+    fn new(chunk: usize, fail_at: Option<usize>) -> Self {
+        Self { chunk, fail_at }
+    }
+}
+
+fn compare_stream(bytes: &[u8], case: IntegrityStream<'_>, reader: ReaderPlan, expected: &str) {
+    let IntegrityStream { sections, expected_bytes, pin } = case;
+    let ReaderPlan { chunk, fail_at } = reader;
     let reader = || Counted { bytes, position: 0, limit: chunk, fail_at, calls: 0 };
     let mut old = reader();
     let old_result = outcome(scalar_integrity_stream(&mut old, sections, expected_bytes, pin, &mut vec![0; chunk]));
@@ -221,22 +241,27 @@ impl StreamCase<'_> {
     fn assert_sha_precedes_crc(&self, chunk: usize) {
         let (bytes, pin) = (self.bytes, &self.pin);
         let good = crc_sections(bytes);
-        compare_stream(bytes, &good, 187, pin, chunk, None, "ok");
+        compare_stream(bytes, IntegrityStream::new(&good, 187, pin), ReaderPlan::new(chunk, None), "ok");
         let mut bad = crc_sections(bytes);
         bad[0].crc32 ^= 1;
         bad[6].crc32 ^= 1;
-        compare_stream(bytes, &bad, 187, pin, chunk, None, CRC_FAILURE);
+        compare_stream(bytes, IntegrityStream::new(&bad, 187, pin), ReaderPlan::new(chunk, None), CRC_FAILURE);
         let mut wrong_pin = self.pin;
         wrong_pin[31] ^= 1;
-        compare_stream(bytes, &bad, 187, &wrong_pin, chunk, None, SHA_FAILURE);
+        compare_stream(bytes, IntegrityStream::new(&bad, 187, &wrong_pin), ReaderPlan::new(chunk, None), SHA_FAILURE);
         let mut metadata_bad = bytes.to_vec();
         metadata_bad[3] ^= 1;
-        compare_stream(&metadata_bad, &good, 187, pin, chunk, None, SHA_FAILURE);
+        compare_stream(&metadata_bad, IntegrityStream::new(&good, 187, pin), ReaderPlan::new(chunk, None), SHA_FAILURE);
         let mut payload_bad = bytes.to_vec();
         payload_bad[186] ^= 1;
-        compare_stream(&payload_bad, &good, 187, pin, chunk, None, SHA_FAILURE);
-        compare_stream(&bytes[..186], &bad, 187, pin, chunk, None, SHA_FAILURE);
-        compare_stream(&self.domain[..188], &bad, 187, pin, chunk, None, SHA_FAILURE);
+        compare_stream(&payload_bad, IntegrityStream::new(&good, 187, pin), ReaderPlan::new(chunk, None), SHA_FAILURE);
+        compare_stream(&bytes[..186], IntegrityStream::new(&bad, 187, pin), ReaderPlan::new(chunk, None), SHA_FAILURE);
+        compare_stream(
+            &self.domain[..188],
+            IntegrityStream::new(&bad, 187, pin),
+            ReaderPlan::new(chunk, None),
+            SHA_FAILURE,
+        );
     }
 
     /// A read failure wins over a CRC mismatch; bad section bounds are refused before any read.
@@ -247,14 +272,19 @@ impl StreamCase<'_> {
         bad[6].crc32 ^= 1;
         // Even an already detected CRC mismatch cannot hide a later read failure.
         for at in [0, 17, 18, 33, 186, 187] {
-            compare_stream(bytes, &bad, 187, pin, chunk, Some(at), READ_FAILURE);
+            compare_stream(bytes, IntegrityStream::new(&bad, 187, pin), ReaderPlan::new(chunk, Some(at)), READ_FAILURE);
         }
         let mut invalid = crc_sections(bytes);
         invalid[1].offset += 1;
-        compare_stream(bytes, &invalid, 187, pin, chunk, Some(0), RANGE_FAILURE);
+        compare_stream(bytes, IntegrityStream::new(&invalid, 187, pin), ReaderPlan::new(chunk, Some(0)), RANGE_FAILURE);
         let mut overflow = crc_sections(bytes);
         overflow[6].bytes = u64::MAX;
-        compare_stream(bytes, &overflow, 187, pin, chunk, Some(0), RANGE_FAILURE);
+        compare_stream(
+            bytes,
+            IntegrityStream::new(&overflow, 187, pin),
+            ReaderPlan::new(chunk, Some(0)),
+            RANGE_FAILURE,
+        );
     }
 }
 
@@ -274,7 +304,12 @@ fn original_first_crc_slicing_states_tails_splits_and_stream_precedence() {
         case.assert_read_failures_and_bad_bounds(chunk);
         stream_comparisons += 15;
     }
-    compare_stream(bytes, &crc_sections(bytes), 187, &case.pin, 0, None, "Range(\"KAR integrity buffer is empty\")");
+    compare_stream(
+        bytes,
+        IntegrityStream::new(&crc_sections(bytes), 187, &case.pin),
+        ReaderPlan::new(0, None),
+        "Range(\"KAR integrity buffer is empty\")",
+    );
     stream_comparisons += 1;
     assert_eq!(comparisons, 163792);
     assert_eq!(stream_comparisons, 196);

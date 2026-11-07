@@ -119,10 +119,25 @@ fn decode_element(p: &DecodeParams, packet: &[u8], book: &[f32; 32], i: u32, out
     0
 }
 
+/// The launch shape of `leleka_kar_multiply_f32`: `columns` per row, `rows` of the weight matrix, `tokens` of input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MultiplyDims {
+    pub columns: u32,
+    pub rows: u32,
+    pub tokens: u32,
+}
+
+impl MultiplyDims {
+    pub const fn new(columns: u32, rows: u32, tokens: u32) -> Self {
+        Self { columns, rows, tokens }
+    }
+}
+
 /// Literal model of `leleka_kar_multiply_f32`: one block per (row, token),
 /// 256 lanes striding the columns with separately rounded multiply/add, then
 /// the fixed 128..1 shared-memory tree. Output is `[token][row]`.
-pub fn kernel_multiply(weights: &[f32], input: &[f32], columns: u32, rows: u32, tokens: u32, out: &mut [f32]) -> u32 {
+pub fn kernel_multiply(weights: &[f32], input: &[f32], dims: MultiplyDims, out: &mut [f32]) -> u32 {
+    let MultiplyDims { columns, rows, tokens } = dims;
     let (cols, nrows) = (columns as usize, rows as usize);
     if !multiply_args_ok(weights, input, (columns, rows, tokens), out.len()) {
         return STATUS_BAD_ARGUMENT;

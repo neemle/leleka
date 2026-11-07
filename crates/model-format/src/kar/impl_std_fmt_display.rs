@@ -166,14 +166,13 @@ impl KarInspection {
         &mut self,
         name: &str,
         level: u8,
-        start: usize,
-        count: usize,
+        range: ElementRange,
         decoder: ScalarDecoder,
     ) -> Result<Vec<f32>, KarError> {
         let index = self.sources.iter().position(|s| s.name == name).ok_or(KarError::Range("KAR tensor not found"))?;
         let record: [u8; RECORD_BYTES] =
             self.directory[index * RECORD_BYTES..(index + 1) * RECORD_BYTES].try_into().expect("validated directory");
-        decode_record_range(&mut self.file, &record, level, start, count, decoder).map_err(typed)
+        decode_record_range(&mut self.file, &record, level, range, decoder).map_err(typed)
     }
     /// Trusted-owner contract, not an OS/stat check: the caller establishes that
     /// the retained inode has been immutable since inspection and remains so

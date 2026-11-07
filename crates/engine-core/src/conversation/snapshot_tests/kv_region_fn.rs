@@ -152,7 +152,7 @@ fn alloc_pools(a: &mut Alloc<'_>, st: &mut QsaDesc, d: &Dims, (fmt, sizes): (i32
 
 impl Fixture {
     pub(in super::super) fn new(mem: &mut HostMemory, layer: KvLayer, fmt: i32, mode: i32) -> Self {
-        Self::with_geometry(mem, layer, fmt, mode, ModelGeometry::default(), 24)
+        Self::with_geometry(mem, layer, fmt, mode, FixtureGeometry { g: ModelGeometry::default(), n_pages: 24 })
     }
 
     /// `n_pages` four-cell pages of the layer's K/V (`max_cells = 4 * n_pages`).
@@ -161,9 +161,9 @@ impl Fixture {
         layer: KvLayer,
         fmt: i32,
         mode: i32,
-        g: ModelGeometry,
-        n_pages: i64,
+        geometry: FixtureGeometry,
     ) -> Self {
+        let FixtureGeometry { g, n_pages } = geometry;
         let mut st = fixture_desc(fmt, mode, n_pages);
         let d = fixture_dims(&g, &st, fmt);
         let mut sizes = fixture_sizes(&d, &st, fmt);

@@ -2,10 +2,12 @@
 //! Completion attests real full scans and a drained actual stream, not row provenance.
 use crate::qsa_prompt_attention_ffi::{Arg, Arguments, Module};
 use crate::qsa_prompt_attention_select::{
-    DeviceCaps, PoolPresence, PromptAttnKernel, SelectSwitches, Shapes, VARIANT_ENTRIES, select,
+    DeviceCaps, PoolPresence, PromptAttnKernel, SelectSwitches, SelectionArrays, Shapes, VARIANT_ENTRIES, select,
 };
 use crate::qsa_prompt_kv::{QsaKvSnapshot, QsaPromptKv, QsaPromptStage, checked};
 use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
+/// The selection arrays of the INT8 prompt path: stride 2051, ids and steps present.
+const QWEN_SELECTION: SelectionArrays = SelectionArrays { cap: 2051, have_ids_and_steps: true };
 /// Actual whole borrowed producer buffers; never a selection/finite certificate.
 pub struct QsaAttentionInputs<'loan, 'buffers> {
     pub(crate) q: &'loan DeviceBuffer<'buffers>,
