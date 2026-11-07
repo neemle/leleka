@@ -8,8 +8,6 @@ const FP4: [i8; 16] = [0, 1, 2, 3, 4, 6, 8, 12, 0, -1, -2, -3, -4, -6, -8, -12];
 
 mod nearest_fn;
 #[allow(unused_imports)]
-use nearest_fn::Sums;
-#[allow(unused_imports)]
 use nearest_fn::h;
 #[allow(unused_imports)]
 use nearest_fn::max_signed;
@@ -23,8 +21,6 @@ use nearest_fn::q3;
 use nearest_fn::qkx;
 #[allow(unused_imports)]
 pub(super) use nearest_fn::qx;
-#[allow(unused_imports)]
-pub(super) use nearest_fn::sum_squares;
 #[allow(unused_imports)]
 use nearest_fn::weight;
 mod qp_fn;
