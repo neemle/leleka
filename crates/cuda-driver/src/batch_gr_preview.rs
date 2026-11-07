@@ -1,6 +1,19 @@
 //! First real chunk primitive: one launch over independent GR token columns.
 //! Numerical experiment only; no production asset admission or session commit.
 use super::*;
+/// The four device buffers of one batched residual-inject launch.
+pub struct GrInjectBuffers<'a, 'b> {
+    pub residual: &'a DeviceBuffer<'b>,
+    pub output: &'a DeviceBuffer<'b>,
+    pub inject: &'a DeviceBuffer<'b>,
+    pub candidate: &'a mut DeviceBuffer<'b>,
+}
+/// The device buffers of one batched norm launch (shared gamma, per-token residual and output).
+pub struct GrNormBuffers<'a, 'b> {
+    pub residual: &'a DeviceBuffer<'b>,
+    pub gamma: &'a DeviceBuffer<'b>,
+    pub output: &'a mut DeviceBuffer<'b>,
+}
 fn batch_layout(operation: Operation, tokens: usize) -> Result<qwen_ffi::Layout> {
     if !(1..=64).contains(&tokens)
         || !matches!(
@@ -77,14 +90,8 @@ mod installed {
             }
             Ok(Self { context, module: Some(module), functions, launch_attempts: std::cell::Cell::new(0) })
         }
-        pub fn inject(
-            &self,
-            tokens: usize,
-            residual: &DeviceBuffer<'_>,
-            output: &DeviceBuffer<'_>,
-            inject: &DeviceBuffer<'_>,
-            candidate: &mut DeviceBuffer<'_>,
-        ) -> Result<()> {
+        pub fn inject(&self, tokens: usize, buffers: GrInjectBuffers<'_, '_>) -> Result<()> {
+            let GrInjectBuffers { residual, output, inject, candidate } = buffers;
             self.run(Operation::InjectResidual, tokens, &[residual, output, inject, candidate])
         }
         pub(super) fn run(&self, operation: Operation, tokens: usize, buffers: &[&DeviceBuffer<'_>]) -> Result<()> {
@@ -196,14 +203,8 @@ mod installed {
 }
 
 impl Context<'_> {
-    pub fn gr_batch_inject_residual_f32(
-        &self,
-        tokens: usize,
-        residual: &DeviceBuffer<'_>,
-        output: &DeviceBuffer<'_>,
-        inject: &DeviceBuffer<'_>,
-        candidate: &mut DeviceBuffer<'_>,
-    ) -> Result<()> {
+    pub fn gr_batch_inject_residual_f32(&self, tokens: usize, buffers: GrInjectBuffers<'_, '_>) -> Result<()> {
+        let GrInjectBuffers { residual, output, inject, candidate } = buffers;
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
         {
             let dispatcher = installed::GrBatchPreview::new(self)?;
@@ -225,14 +226,8 @@ impl Context<'_> {
 
 // Private ignored derivative proof entry; shared gamma, per-token R/output.
 impl Context<'_> {
-    pub fn gr_batch_norm_f32(
-        &self,
-        tokens: usize,
-        residual: &DeviceBuffer<'_>,
-        gamma: &DeviceBuffer<'_>,
-        epsilon: f32,
-        output: &mut DeviceBuffer<'_>,
-    ) -> Result<()> {
+    pub fn gr_batch_norm_f32(&self, tokens: usize, epsilon: f32, buffers: GrNormBuffers<'_, '_>) -> Result<()> {
+        let GrNormBuffers { residual, gamma, output } = buffers;
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
         {
             let dispatcher = installed::GrBatchPreview::new(self)?;

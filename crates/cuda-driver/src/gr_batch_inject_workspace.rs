@@ -26,6 +26,14 @@ impl GrBatchInjectShape {
     }
 }
 
+/// The three host input streams of one injection: the streams, the blocks and the injects.
+#[derive(Debug, Clone, Copy)]
+pub struct GrInjectInputs<'a> {
+    pub streams: &'a [f32],
+    pub blocks: &'a [f32],
+    pub injects: &'a [f32],
+}
+
 /// Twelve eager whole owners; exclusive `&mut self` is the operation lease.
 pub struct GrBatchInjectWorkspace<'ctx> {
     context: &'ctx Context<'ctx>,
@@ -177,10 +185,9 @@ impl<'ctx> GrBatchInjectWorkspace<'ctx> {
         &mut self,
         context: &Context<'_>,
         shape: GrBatchInjectShape,
-        streams: &[f32],
-        blocks: &[f32],
-        injects: &[f32],
+        inputs: GrInjectInputs<'_>,
     ) -> Result<Box<[f32]>> {
+        let GrInjectInputs { streams, blocks, injects } = inputs;
         if !std::ptr::eq(self.context, context) {
             return Err(Error::ContextMismatch);
         }

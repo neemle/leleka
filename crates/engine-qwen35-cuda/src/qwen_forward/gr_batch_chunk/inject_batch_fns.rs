@@ -85,10 +85,12 @@ pub(super) fn queued_inject(
         return Ok(None);
     };
     let BatchOperands { streams, blocks, injects } = operands;
-    let result = workspace.inject(context, shape, streams, blocks, injects).map_err(|error| match error {
-        leleka_cuda_driver::Error::InvalidDriverValue("GR batch injection finite input") => Error::NonFinite,
-        other => driver_error(other),
-    });
+    let result = workspace
+        .inject(context, shape, leleka_cuda_driver::GrInjectInputs { streams, blocks, injects })
+        .map_err(|error| match error {
+            leleka_cuda_driver::Error::InvalidDriverValue("GR batch injection finite input") => Error::NonFinite,
+            other => driver_error(other),
+        });
     if workspace.is_failed() || context.is_poisoned() {
         failed.set(true);
     }
@@ -177,10 +179,12 @@ fn launch_gr_inject<'c>(
         .gr(context)?
         .inject(
             tokens,
-            residual.as_ref().ok_or(Error::CudaExecution)?,
-            output.as_ref().ok_or(Error::CudaExecution)?,
-            injection.as_ref().ok_or(Error::CudaExecution)?,
-            candidate.as_mut().ok_or(Error::CudaExecution)?,
+            leleka_cuda_driver::GrInjectBuffers {
+                residual: residual.as_ref().ok_or(Error::CudaExecution)?,
+                output: output.as_ref().ok_or(Error::CudaExecution)?,
+                inject: injection.as_ref().ok_or(Error::CudaExecution)?,
+                candidate: candidate.as_mut().ok_or(Error::CudaExecution)?,
+            },
         )
         .map_err(driver_error)
 }
@@ -197,10 +201,12 @@ fn launch_gr_inject<'c>(
     context
         .gr_batch_inject_residual_f32(
             tokens,
-            residual.as_ref().ok_or(Error::CudaExecution)?,
-            output.as_ref().ok_or(Error::CudaExecution)?,
-            injection.as_ref().ok_or(Error::CudaExecution)?,
-            candidate.as_mut().ok_or(Error::CudaExecution)?,
+            leleka_cuda_driver::GrInjectBuffers {
+                residual: residual.as_ref().ok_or(Error::CudaExecution)?,
+                output: output.as_ref().ok_or(Error::CudaExecution)?,
+                inject: injection.as_ref().ok_or(Error::CudaExecution)?,
+                candidate: candidate.as_mut().ok_or(Error::CudaExecution)?,
+            },
         )
         .map_err(driver_error)
 }

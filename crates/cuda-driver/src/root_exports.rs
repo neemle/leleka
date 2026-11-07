@@ -58,6 +58,7 @@ pub use serving_context::{
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::batch_gr_preview::GrBatchModule;
+pub use qwen_dispatch::batch_gr_preview::{GrInjectBuffers, GrNormBuffers};
 
 pub use qwen_dispatch::qwen_shared_tail::{
     SharedDownKind, SharedExpertWeights, SharedExpertWorkspace, SharedGuKind, SharedTailCompletion, SharedTailRefusal,
@@ -85,7 +86,7 @@ pub use qwen_dispatch::mtp_input_workspace::{MtpInputCompletion, MtpInputPrefix,
 pub use async_owned_copy::{CompletedOwnedCopy, MAX_ASYNC_COPY_PAIRS, OwnedCopyPairs, OwnedCopyPoll, PendingOwnedCopy};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::gr_batch_inject_workspace::{
-    GR_BATCH_INJECT_WORKSPACE_BYTES, GrBatchInjectShape, GrBatchInjectWorkspace,
+    GR_BATCH_INJECT_WORKSPACE_BYTES, GrBatchInjectShape, GrBatchInjectWorkspace, GrInjectInputs,
 };
 pub use routed_resident_queue::{
     RoutedResidentCompletion, RoutedResidentQueue, RoutedResidentRefusal, RoutedResidentWeights,
