@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PrefixDevice_for_OriginalServeStack, impl RequestOwners_for_OriginalServeStack.
+//! Moved out of the parent module by STRA-338: impl PrefixDevice_for_OriginalServeStack, impl
+//! RequestOwners_for_OriginalServeStack.
 
 #[allow(unused_imports)]
 use super::*;

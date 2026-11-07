@@ -48,9 +48,9 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         Ok(())
     }
 
-    /// Upload the activation, project it through the Q6_K head into a candidate logit buffer and hand that to `consume`.
-    /// Both short-lived buffers are explicitly accounted for before the result is published; any teardown failure is a
-    /// refusal, and the first error stays primary.
+    /// Upload the activation, project it through the Q6_K head into a candidate logit buffer and hand that to
+    /// `consume`. Both short-lived buffers are explicitly accounted for before the result is published; any teardown
+    /// failure is a refusal, and the first error stays primary.
     fn with_projected(
         &self,
         context: &Context<'_>,

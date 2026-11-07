@@ -1,4 +1,7 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): adaptation_join_failure_is_reported_even_after_a_good_draft, finish_round_refuses_a_receipt_from_another_controller, a_request_cannot_restart_while_a_draft_is_pending, policy_and_adaptive_cadence_survive_across_requests ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! adaptation_join_failure_is_reported_even_after_a_good_draft,
+//! finish_round_refuses_a_receipt_from_another_controller, a_request_cannot_restart_while_a_draft_is_pending,
+//! policy_and_adaptive_cadence_survive_across_requests ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -67,9 +70,8 @@ fn policy_and_adaptive_cadence_survive_across_requests() {
     assert_eq!(e2.committed.len(), 4 + 1 + 4 + 4, "windows of 1, 4, 4 input rows for max_new=6");
 }
 
-#[test]
-fn suffix_lookup_takes_a_longer_window_when_it_agrees_with_the_first_draft() {
-    // the fake model's orbit is a cycle: the suffix index proposes the continuation the MTP also drafts
+/// The fake model's orbit is a cycle: repeated, it makes the prompt of the suffix index.
+fn cyclic_prompt() -> Vec<i32> {
     let mut x = 11;
     let mut seq = vec![x];
     let mut seen = std::collections::HashMap::new();
@@ -86,7 +88,13 @@ fn suffix_lookup_takes_a_longer_window_when_it_agrees_with_the_first_draft() {
     while seq.len() < 1200 {
         seq.extend_from_slice(&cycle);
     }
-    let prompt = seq;
+    seq
+}
+
+#[test]
+fn suffix_lookup_takes_a_longer_window_when_it_agrees_with_the_first_draft() {
+    // the fake model's orbit is a cycle: the suffix index proposes the continuation the MTP also drafts
+    let prompt = cyclic_prompt();
     let mut e = Fake::new(&prompt[..prompt.len() - 1]);
     let mut c = OriginalSpecController::new(config(8, 2, 3)).unwrap();
     begin(&mut c, &prompt, 40, &[]);
@@ -100,6 +108,78 @@ fn suffix_lookup_takes_a_longer_window_when_it_agrees_with_the_first_draft() {
     assert!(windows.iter().skip(1).any(|&(t, lookup)| lookup && t > 2), "{windows:?}");
 }
 
+/// The prompt and its greedy continuation every shape of the output-invariance test is compared with.
+struct Greedy {
+    p: Vec<i32>,
+    full: Vec<i32>,
+}
+
+/// One cell of the output-invariance matrix.
+#[derive(Clone, Copy)]
+struct Shape {
+    max_t: usize,
+    mtp: usize,
+    suffix: usize,
+    bad: Option<usize>,
+    pr: [f32; 8],
+    min_p: f32,
+    max_new: usize,
+    eos_at: Option<usize>,
+}
+
+fn check_shape(g: &Greedy, shape: Shape) {
+    let Shape { max_t, mtp, suffix, bad, pr, min_p, max_new, eos_at } = shape;
+    let eos: Vec<i32> = eos_at.map(|i| g.full[i]).into_iter().collect();
+    let mut e = Fake::new(&g.p[..g.p.len() - 1]);
+    e.bad_draft = bad;
+    e.probs = pr.to_vec();
+    let mut c = OriginalSpecController::new(SpecConfig::new(max_t, mtp, 4096, VOCAB, suffix, false).unwrap()).unwrap();
+    c.begin_request(&g.p, max_new, min_p, &eos).unwrap();
+    let out = drive(&mut c, &mut e, &mut || false).unwrap();
+    c.finish_request(&mut e).unwrap();
+    let mut want = g.full[..max_new].to_vec();
+    if let Some(i) = eos_at {
+        if i < max_new {
+            want.truncate(i + 1);
+        }
+    }
+    let ctx = format!(
+        "max_t {max_t} mtp {mtp} suffix {suffix} bad {bad:?} probs {:?} min_p {min_p} max_new {max_new} \
+         eos {eos_at:?}",
+        &pr[..3]
+    );
+    assert_greedy_run(&mut c, &e, (out, want), &ctx);
+}
+
+fn assert_greedy_run(c: &mut OriginalSpecController, e: &Fake, (out, want): (Vec<i32>, Vec<i32>), ctx: &str) {
+    assert_eq!(out, want, "{ctx}");
+    assert_eq!(c.consumed().unwrap(), e.committed.as_slice(), "{ctx}");
+    assert_eq!(e.count("begin_adaptation"), e.count("join_adaptation"), "{ctx}");
+    assert_eq!(e.count("drain_verified"), e.count("verify"), "{ctx}");
+    assert_eq!(e.count("drain_draft"), e.count("seed"), "{ctx}");
+    assert_eq!(e.count("restore_target") + e.count("restore_draft"), 0, "{ctx}");
+}
+
+fn check_stop_rules(g: &Greedy, base: Shape) {
+    for min_p in [0.0f32, 0.5] {
+        for max_new in [0usize, 1, 3, 17] {
+            for eos_at in [None, Some(2usize), Some(9)] {
+                check_shape(g, Shape { min_p, max_new, eos_at, ..base });
+            }
+        }
+    }
+}
+
+fn check_noise(g: &Greedy, base: Shape) {
+    let noisy = [None, Some(0), Some(1), Some(2), Some(5)];
+    let probs: [[f32; 8]; 3] = [[0.9; 8], [0.9, 0.1, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9], [0.02; 8]];
+    for bad in noisy {
+        for pr in probs {
+            check_stop_rules(g, Shape { bad, pr, ..base });
+        }
+    }
+}
+
 #[test]
 fn output_is_the_greedy_text_for_every_window_shape_noise_and_stop_rule() {
     // Output invariance: whatever the window sizes, the draft noise, the confidence floor, the suffix
@@ -107,81 +187,47 @@ fn output_is_the_greedy_text_for_every_window_shape_noise_and_stop_rule() {
     // max_new) and the session ends up holding exactly the consumed tokens.
     let p = prompt(40);
     let full = expected(&p, 64);
-    let noisy = [None, Some(0), Some(1), Some(2), Some(5)];
-    let probs: [[f32; 8]; 3] = [[0.9; 8], [0.9, 0.1, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9], [0.02; 8]];
+    let g = Greedy { p, full };
+    let base = Shape { max_t: 0, mtp: 0, suffix: 0, bad: None, pr: [0.9; 8], min_p: 0.0, max_new: 0, eos_at: None };
     for max_t in 1..=8usize {
         for mtp in [0usize, 1, 2, max_t, 9] {
             for suffix in [0usize, 3] {
-                for bad in noisy {
-                    for pr in probs {
-                        for min_p in [0.0f32, 0.5] {
-                            for max_new in [0usize, 1, 3, 17] {
-                                for eos_at in [None, Some(2usize), Some(9)] {
-                                    let eos: Vec<i32> = eos_at.map(|i| full[i]).into_iter().collect();
-                                    let mut e = Fake::new(&p[..p.len() - 1]);
-                                    e.bad_draft = bad;
-                                    e.probs = pr.to_vec();
-                                    let mut c = OriginalSpecController::new(
-                                        SpecConfig::new(max_t, mtp, 4096, VOCAB, suffix, false).unwrap(),
-                                    )
-                                    .unwrap();
-                                    c.begin_request(&p, max_new, min_p, &eos).unwrap();
-                                    let out = drive(&mut c, &mut e, &mut || false).unwrap();
-                                    c.finish_request(&mut e).unwrap();
-                                    let mut want = full[..max_new].to_vec();
-                                    if let Some(i) = eos_at {
-                                        if i < max_new {
-                                            want.truncate(i + 1);
-                                        }
-                                    }
-                                    let ctx = format!(
-                                        "max_t {max_t} mtp {mtp} suffix {suffix} bad {bad:?} probs {:?} min_p {min_p} max_new {max_new} eos {eos_at:?}",
-                                        &pr[..3]
-                                    );
-                                    assert_eq!(out, want, "{ctx}");
-                                    assert_eq!(c.consumed().unwrap(), e.committed.as_slice(), "{ctx}");
-                                    assert_eq!(e.count("begin_adaptation"), e.count("join_adaptation"), "{ctx}");
-                                    assert_eq!(e.count("drain_verified"), e.count("verify"), "{ctx}");
-                                    assert_eq!(e.count("drain_draft"), e.count("seed"), "{ctx}");
-                                    assert_eq!(e.count("restore_target") + e.count("restore_draft"), 0, "{ctx}");
-                                }
-                            }
-                        }
-                    }
-                }
+                check_noise(&g, Shape { max_t, mtp, suffix, ..base });
             }
         }
     }
 }
 
+struct First {
+    log: Vec<&'static str>,
+    fail: bool,
+}
+
+impl OriginalFirstDraftEngine<u8> for First {
+    fn replay_first_seed_kv(&mut self, _: &u8, t: usize, cell: i64, token: i32) -> Result<()> {
+        self.log.push("replay");
+        assert_eq!((t, cell, token), (4, 9, 5));
+        Ok(())
+    }
+    fn full_first_seed(&mut self, _: &u8, _cell: i64, token: i32, _c: bool) -> Result<DraftPick> {
+        self.log.push("seed");
+        if self.fail {
+            return Err(Error::CudaExecution);
+        }
+        Ok(DraftPick { token: next(token), probability: 0.9 })
+    }
+    fn first_chain_step(&mut self, _cell: i64, _j: usize, prev: i32, _c: bool) -> Result<DraftPick> {
+        self.log.push("chain");
+        Ok(DraftPick { token: next(prev), probability: 0.9 })
+    }
+    fn drain_first_seed(&mut self) -> Result<()> {
+        self.log.push("drain");
+        Ok(())
+    }
+}
+
 #[test]
 fn draft_first_entry_is_a_separate_literal_path_and_drains() {
-    struct First {
-        log: Vec<&'static str>,
-        fail: bool,
-    }
-    impl OriginalFirstDraftEngine<u8> for First {
-        fn replay_first_seed_kv(&mut self, _: &u8, t: usize, cell: i64, token: i32) -> Result<()> {
-            self.log.push("replay");
-            assert_eq!((t, cell, token), (4, 9, 5));
-            Ok(())
-        }
-        fn full_first_seed(&mut self, _: &u8, _cell: i64, token: i32, _c: bool) -> Result<DraftPick> {
-            self.log.push("seed");
-            if self.fail {
-                return Err(Error::CudaExecution);
-            }
-            Ok(DraftPick { token: next(token), probability: 0.9 })
-        }
-        fn first_chain_step(&mut self, _cell: i64, _j: usize, prev: i32, _c: bool) -> Result<DraftPick> {
-            self.log.push("chain");
-            Ok(DraftPick { token: next(prev), probability: 0.9 })
-        }
-        fn drain_first_seed(&mut self) -> Result<()> {
-            self.log.push("drain");
-            Ok(())
-        }
-    }
     let prep = DraftPreparation::new(4, 3, VOCAB).unwrap();
     let mut f = First { log: Vec::new(), fail: false };
     let b = prep.from_committed_seed(&mut f, &0u8, 9, 5, 0.0, false).unwrap();

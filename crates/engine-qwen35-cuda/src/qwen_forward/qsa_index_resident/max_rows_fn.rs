@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn max_rows, fn update, fn capacity, fn upload_words, fn delta, impl QsaIndexKeyCache.
+//! Moved out of the parent module by STRA-338: fn max_rows, fn update, fn capacity, fn upload_words, fn delta, impl
+//! QsaIndexKeyCache.
 
 #[allow(unused_imports)]
 use super::*;
@@ -72,9 +73,10 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
     pub(super) fn layer_bytes() -> Result<usize> {
         max_rows().checked_mul(ROW_BYTES).ok_or(Error::Overflow)
     }
-    /// The mirror serves the legacy host-canonical QSA path (`qsa_index.rs`, `QsaPrior`); the serve path keeps its keys in the resident index
-    /// (`OriginalQsaResidentIndex`) and never calls `select`, so the twelve 32 MiB buffers (384 MiB, 408 MiB for the driver) are allocated
-    /// by the first `select` of a layer instead of at construction. `LELEKA_FOOTPRINT_LEGACY=1` allocates all twelve here, as before.
+    /// The mirror serves the legacy host-canonical QSA path (`qsa_index.rs`, `QsaPrior`); the serve path keeps its
+    /// keys in the resident index (`OriginalQsaResidentIndex`) and never calls `select`, so the twelve 32 MiB buffers
+    /// (384 MiB, 408 MiB for the driver) are allocated by the first `select` of a layer instead of at construction.
+    /// `LELEKA_FOOTPRINT_LEGACY=1` allocates all twelve here, as before.
     pub(in crate::qwen_forward) fn new(
         binding: BindingIdentity,
         context: &'ctx Context<'ctx>,

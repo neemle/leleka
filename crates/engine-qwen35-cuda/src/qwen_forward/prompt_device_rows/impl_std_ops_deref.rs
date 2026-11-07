@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl std_ops_Deref, impl PromptDeviceSource, impl PromptDeviceFinal, impl Sources, impl PromptDeviceRows.
+//! Moved out of the parent module by STRA-338: impl std_ops_Deref, impl PromptDeviceSource, impl PromptDeviceFinal,
+//! impl Sources, impl PromptDeviceRows.
 
 #[allow(unused_imports)]
 use super::*;

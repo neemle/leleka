@@ -24,8 +24,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         result
     }
 
-    /// Follow the memory governor between requests: under pressure the prefix cache evicts (and restores its budget when the
-    /// pressure is over), and the conversation checkpoints are dropped. Cheap: a few atomics when nothing changed.
+    /// Follow the memory governor between requests: under pressure the prefix cache evicts (and restores its budget
+    /// when the pressure is over), and the conversation checkpoints are dropped. Cheap: a few atomics when nothing
+    /// changed.
     pub(in super::super) fn apply_memory_directive(&mut self) {
         let Some(governor) = leleka_memory::Governor::global() else { return };
         let used = self.prefix.as_ref().map_or(0, |p| p.bytes() as u64);
@@ -182,12 +183,14 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         }
     }
 
-    /// Labels of the window policies of `LELEKA_SPEC_ARMS` in the order given (empty when unset), the live one included.
+    /// Labels of the window policies of `LELEKA_SPEC_ARMS` in the order given (empty when unset), the live one
+    /// included.
     #[allow(dead_code)]
     pub(crate) fn spec_arms(&self) -> Vec<String> {
         self.arm_order.clone()
     }
-    /// Make `label` the window policy of the following requests (between requests only). Returns false for an unknown label.
+    /// Make `label` the window policy of the following requests (between requests only). Returns false for an unknown
+    /// label.
     #[allow(dead_code)]
     pub(crate) fn select_spec_arm(&mut self, label: &str) -> bool {
         if self.arm_label == label {

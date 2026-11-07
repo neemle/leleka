@@ -79,7 +79,8 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         Ok(())
     }
     #[allow(clippy::too_many_arguments)]
-    /// Start the layer's KV prefix copy on a side stream before `prepare` runs (LELEKA_PREFILL_QSA_PREFETCH; a no-op with the switch off).
+    /// Start the layer's KV prefix copy on a side stream before `prepare` runs (LELEKA_PREFILL_QSA_PREFETCH; a no-op
+    /// with the switch off).
     pub(in crate::qwen_forward) fn begin_prefix(
         &mut self,
         ws: &mut NativeBatchWorkspace<'ctx>,

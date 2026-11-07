@@ -30,6 +30,11 @@ fn a_graph_out_of_memory_names_the_widest_window_worth_recording() {
 
 #[test]
 fn the_assembly_is_repeated_with_narrower_windows_until_one_fits() {
+    assert_narrows_until_one_fits();
+    assert_fits_at_once();
+}
+
+fn assert_narrows_until_one_fits() {
     // 8 and 6 do not fit, 5 does
     let mut tried = Vec::new();
     let mut notes = Vec::new();
@@ -48,6 +53,9 @@ fn the_assembly_is_repeated_with_narrower_windows_until_one_fits() {
     assert_eq!((used, outcome), (5, Ok(50)));
     assert_eq!(tried, [8, 6, 5]);
     assert_eq!(notes, [(8, 6), (6, 5)]);
+}
+
+fn assert_fits_at_once() {
     // it fits at once: one attempt, nothing noted
     let mut calls = 0;
     let (used, outcome) = assemble_with_window_fallback::<_, &str>(

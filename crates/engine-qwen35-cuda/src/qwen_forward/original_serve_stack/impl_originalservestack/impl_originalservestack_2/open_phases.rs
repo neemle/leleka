@@ -90,8 +90,7 @@ pub(super) fn load_buffers<'a, 'ctx>(
         context,
         OriginalNativePenaltyHistory::new(binding, context).map_err(at("OriginalNativePenaltyHistory::new"))?
     );
-    let ple_history = context.allocate(PLE_HISTORY_BYTES).map_err(at("ple_history"))?;
-    let ple_scratch = context.allocate(PLE_SCRATCH_BYTES).map_err(at("ple_scratch"))?;
+    let (ple_history, ple_scratch) = ple_buffers(context)?;
     let pool = staged!(
         "CPU expert pool",
         context,
@@ -99,6 +98,14 @@ pub(super) fn load_buffers<'a, 'ctx>(
     );
     let (empty_session, empty_draft) = empty_checkpoints(ctx, core)?;
     Ok(Buffers { arena, history, ple_history, ple_scratch, pool, empty_session, empty_draft })
+}
+
+fn ple_buffers<'ctx>(
+    context: &'ctx Context<'ctx>,
+) -> std::result::Result<(DeviceBuffer<'ctx>, DeviceBuffer<'ctx>), ServeFailure> {
+    let ple_history = context.allocate(PLE_HISTORY_BYTES).map_err(at("ple_history"))?;
+    let ple_scratch = context.allocate(PLE_SCRATCH_BYTES).map_err(at("ple_scratch"))?;
+    Ok((ple_history, ple_scratch))
 }
 
 fn empty_checkpoints<'ctx>(

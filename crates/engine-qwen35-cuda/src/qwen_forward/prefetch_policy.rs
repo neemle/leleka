@@ -1,11 +1,13 @@
-//! Whether a CPU expert group runs the page-touch pass over its mapped experts before the compute (`PrefetchVirtualMemory` on the three
-//! matrices of each expert, then a touching phase on every worker), or leaves the page-ins to the compute itself.
+//! Whether a CPU expert group runs the page-touch pass over its mapped experts before the compute
+//! (`PrefetchVirtualMemory` on the three matrices of each expert, then a touching phase on every worker), or leaves
+//! the page-ins to the compute itself.
 //!
-//! Measured on the 3080 laptop (docs/laptop-vs-vanilla.md sections 7 and 8): with a warm page cache the pass is pure overhead (decode at 233k
-//! tokens: 8.70 -> 10.58 tok/s without it); with a cold one the pass's parallel page-ins win (the first decode of a fresh engine: 6.85 tok/s
-//! with it, 5.22 without). So the choice is made by measurement: the cost per expert of each mode is tracked as a moving average, the faster
-//! mode is used, and the other one is tried on every [`PROBE_EVERY`]th group so a change of the cache's state is noticed. The bytes read and the
-//! arithmetic are the same in both modes. Pure and model-free: the pool feeds it times, it answers a bool.
+//! Measured on the 3080 laptop (docs/laptop-vs-vanilla.md sections 7 and 8): with a warm page cache the pass is pure
+//! overhead (decode at 233k tokens: 8.70 -> 10.58 tok/s without it); with a cold one the pass's parallel page-ins win
+//! (the first decode of a fresh engine: 6.85 tok/s with it, 5.22 without). So the choice is made by measurement: the
+//! cost per expert of each mode is tracked as a moving average, the faster mode is used, and the other one is tried
+//! on every [`PROBE_EVERY`]th group so a change of the cache's state is noticed. The bytes read and the arithmetic
+//! are the same in both modes. Pure and model-free: the pool feeds it times, it answers a bool.
 
 /// Moving-average weight of a new sample once the first samples are in.
 const ALPHA: f64 = 0.05;
@@ -16,7 +18,8 @@ pub(super) const PROBE_EVERY: u64 = 16;
 /// The other mode takes over when its average is this much lower (3 %: near-ties keep the current mode).
 const MARGIN: f64 = 0.97;
 
-/// `LELEKA_CPU_PREFETCH`: `on` / `off` are hard overrides, anything else (or unset on Windows) is adaptive; elsewhere unset means on.
+/// `LELEKA_CPU_PREFETCH`: `on` / `off` are hard overrides, anything else (or unset on Windows) is adaptive; elsewhere
+/// unset means on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Mode {
     On,
@@ -52,7 +55,8 @@ impl PrefetchPolicy {
         Self { mode, cost: [0.0; 2], samples: [0; 2], preferred: PASS, groups: 0 }
     }
 
-    /// Run the pass for the next group? `forced_skip`: a bring-up file asks for the pass to be skipped (A/B inside one engine).
+    /// Run the pass for the next group? `forced_skip`: a bring-up file asks for the pass to be skipped (A/B inside
+    /// one engine).
     pub(super) fn decide(&mut self, forced_skip: bool) -> bool {
         if forced_skip {
             return false;
@@ -74,7 +78,8 @@ impl PrefetchPolicy {
         use_mode == PASS
     }
 
-    /// The group that just ran took `ms_per_expert` (open + compute, over the experts the CPU served) in the mode `used_pass`.
+    /// The group that just ran took `ms_per_expert` (open + compute, over the experts the CPU served) in the mode
+    /// `used_pass`.
     pub(super) fn record(&mut self, used_pass: bool, ms_per_expert: f64) {
         if self.mode != Mode::Adaptive || !ms_per_expert.is_finite() || ms_per_expert <= 0.0 {
             return;
@@ -118,7 +123,8 @@ impl PrefetchPolicy {
 mod tests {
     use super::*;
 
-    /// Drive `groups` groups where the pass costs `pass` and a skip costs `skip` ms per expert; returns how many ran the pass.
+    /// Drive `groups` groups where the pass costs `pass` and a skip costs `skip` ms per expert; returns how many ran
+    /// the pass.
     fn drive(policy: &mut PrefetchPolicy, groups: u64, pass: f64, skip: f64) -> u64 {
         let mut ran = 0;
         for _ in 0..groups {

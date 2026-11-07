@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn decode_selected_cached, fn attend_retained, fn gate_retained, fn upload_retained_bytes, fn upload_retained_f32, fn release_retained ....
+//! Moved out of the parent module by STRA-338: fn decode_selected_cached, fn attend_retained, fn gate_retained, fn
+//! upload_retained_bytes, fn upload_retained_f32, fn release_retained ....
 
 #[allow(unused_imports)]
 use super::*;

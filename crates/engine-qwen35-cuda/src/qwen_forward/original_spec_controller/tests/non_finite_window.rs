@@ -1,4 +1,7 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): a_non_finite_window_is_run_again_from_its_checkpoint_and_the_request_completes, the_guard_costs_nothing_when_nothing_is_wrong, a_window_that_stays_non_finite_fails_the_request_after_the_retries, only_a_non_finite_failure_is_retried_and_a_guard_that_is_off_retries_nothing ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! a_non_finite_window_is_run_again_from_its_checkpoint_and_the_request_completes,
+//! the_guard_costs_nothing_when_nothing_is_wrong, a_window_that_stays_non_finite_fails_the_request_after_the_retries,
+//! only_a_non_finite_failure_is_retried_and_a_guard_that_is_off_retries_nothing ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -96,6 +99,12 @@ fn a_checkpoint_that_cannot_be_restored_ends_the_healing_with_the_original_error
 
 #[test]
 fn the_injection_exercises_the_same_path_on_a_good_window_and_counts_windows_across_requests() {
+    assert_injected_window_heals_once();
+    assert_injection_retries_are_bounded();
+    assert_windows_are_counted_across_requests();
+}
+
+fn assert_injected_window_heals_once() {
     // the 3rd checked window fails once: healed, text unchanged
     let (mut e, mut c, p) = guarded(NanGuard::with_retries(2).with_injection(3, 1), 20);
     c.begin_request(&p, 20, 0.0, &[]).unwrap();
@@ -106,6 +115,9 @@ fn the_injection_exercises_the_same_path_on_a_good_window_and_counts_windows_acr
     assert_eq!(e.count("discard_window"), 1, "the injected window was taken back once");
     // the window that was injected was a real, good one: it was drained before the retry
     assert_eq!(e.count("drain_verified"), e.count("verify"));
+}
+
+fn assert_injection_retries_are_bounded() {
     // two failures in a row on one window, two retries: healed after two restarts
     let (mut e, mut c, p) = guarded(NanGuard::with_retries(2).with_injection(2, 2), 20);
     c.begin_request(&p, 20, 0.0, &[]).unwrap();
@@ -115,6 +127,9 @@ fn the_injection_exercises_the_same_path_on_a_good_window_and_counts_windows_acr
     let (mut e, mut c, p) = guarded(NanGuard::with_retries(2).with_injection(2, 3), 20);
     c.begin_request(&p, 20, 0.0, &[]).unwrap();
     assert_eq!(drive(&mut c, &mut e, &mut || false).err(), Some(SpecError::Forward(Error::NonFinite)));
+}
+
+fn assert_windows_are_counted_across_requests() {
     // windows are counted across the requests of one controller
     let (mut e, mut c, p) = guarded(NanGuard::with_retries(2).with_injection(4, 1), 6);
     c.begin_request(&p, 6, 0.0, &[]).unwrap();
@@ -130,7 +145,8 @@ fn the_injection_exercises_the_same_path_on_a_good_window_and_counts_windows_acr
 
 #[test]
 fn the_retry_takes_the_refused_window_back_before_it_stages_the_rows_again() {
-    // the live stack's first failure: a completed window that nothing was committed for refuses the next one (InvalidDimension)
+    // the live stack's first failure: a completed window that nothing was committed for refuses the next one
+    // (InvalidDimension)
     let (mut e, mut c, p) = guarded(NanGuard::with_retries(2).with_injection(1, 1), 20);
     c.begin_request(&p, 20, 0.0, &[]).unwrap();
     let _first = c.verify_commit(&mut e, &mut || false).unwrap().unwrap();

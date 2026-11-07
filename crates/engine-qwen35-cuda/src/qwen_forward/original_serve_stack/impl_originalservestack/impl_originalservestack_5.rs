@@ -36,9 +36,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             (read, _, _) => read,
         }
     }
-    /// A failed or cancelled read still refills at once (generate.cpp `refill`); a good one overlaps the copies with the
-    /// decode phase's host-side assembly (the prompt-routing seed needs the lent slots refilled first, so it turns the
-    /// deferral off for its requests).
+    /// A failed or cancelled read still refills at once (generate.cpp `refill`); a good one overlaps the copies with
+    /// the decode phase's host-side assembly (the prompt-routing seed needs the lent slots refilled first, so it
+    /// turns the deferral off for its requests).
     fn refill_deferred(&self, read_ok: bool, seeding: bool) -> bool {
         read_ok
             && !seeding
@@ -120,9 +120,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         Ok(())
     }
 
-    /// `LELEKA_SEED_TRACE`: how much of the request's decode routing (the adaptive counts, so for a static arm) the resident
-    /// set covers: the starting profile's set, the prompt's top experts (what the seed installs, per layer slot counts of the
-    /// profile) and the best any static set could do (the decode's own top experts).
+    /// `LELEKA_SEED_TRACE`: how much of the request's decode routing (the adaptive counts, so for a static arm) the
+    /// resident set covers: the starting profile's set, the prompt's top experts (what the seed installs, per layer
+    /// slot counts of the profile) and the best any static set could do (the decode's own top experts).
     pub(in super::super) fn seed_coverage_trace(&mut self) {
         let Some(prompt) = self.seed_counts.take() else { return };
         let usage = self.residency.usage();
@@ -306,7 +306,8 @@ fn trace_seed_report(report: &SeedReport) {
         );
     }
 }
-/// What the decode's routing hits per layer in the prompt's top experts, the decode's own top experts and the starting set.
+/// What the decode's routing hits per layer in the prompt's top experts, the decode's own top experts and the
+/// starting set.
 fn coverage_by_layer(usage: &[f32], prompt: &[f32], (slots, initial): (&[usize; 48], &[bool])) -> (f64, f64, f64) {
     let (mut by_prompt, mut oracle, mut by_initial) = (0f64, 0f64, 0f64);
     for layer in 0..48 {

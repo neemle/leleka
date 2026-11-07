@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OutputStage, fn greedy, fn selected_token, fn validate_weight_owner, fn encode_activation, fn decode_logits ....
+//! Moved out of the parent module by STRA-338: impl OutputStage, fn greedy, fn selected_token, fn
+//! validate_weight_owner, fn encode_activation, fn decode_logits ....
 
 #[allow(unused_imports)]
 use super::*;

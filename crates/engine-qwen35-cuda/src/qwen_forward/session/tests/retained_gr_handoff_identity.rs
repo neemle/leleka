@@ -1,4 +1,8 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): retained_gr_handoff_identity_is_lazy_and_refuses_same_position_rebegin, headfree_prefill_refuses_metadata_completion_without_actual_final_producer, headfree_prefill_refuses_zero_layer_fixture_and_preserves_history, qsa_session_prior_is_private_and_required_state_cannot_be_skipped ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! retained_gr_handoff_identity_is_lazy_and_refuses_same_position_rebegin,
+//! headfree_prefill_refuses_metadata_completion_without_actual_final_producer,
+//! headfree_prefill_refuses_zero_layer_fixture_and_preserves_history,
+//! qsa_session_prior_is_private_and_required_state_cannot_be_skipped ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -48,6 +52,17 @@ fn headfree_prefill_refuses_zero_layer_fixture_and_preserves_history() {
     assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
 }
 
+fn assert_qsa_prior_is_private(session: &mut QwenSession, binding: &BindingIdentity, layer: LayerId) {
+    let mut txn = session.begin(token(3), position(0)).unwrap();
+    let prior = txn.qsa_prior(layer).unwrap();
+    assert!(txn.qsa_prior(layer).unwrap().same_state(&prior));
+    let foreign = QsaIndexPrior::empty(binding.clone(), &QsaOwner::new(), layer).unwrap();
+    assert_eq!(txn.validate_qsa_prior(&foreign, layer), Err(Error::IdentityMismatch));
+    assert_eq!(txn.validate_qsa_prior(&prior, layer), Ok(()));
+    let gdn_layer = LayerId::new(0, Dimension::new(4).unwrap()).unwrap();
+    assert!(matches!(txn.qsa_prior(gdn_layer), Err(Error::InvalidLayer)));
+}
+
 #[test]
 fn qsa_session_prior_is_private_and_required_state_cannot_be_skipped() {
     let binding = BindingIdentity::test_identity();
@@ -55,16 +70,7 @@ fn qsa_session_prior_is_private_and_required_state_cannot_be_skipped() {
     session.layer_count = 4;
     session.qsa_layers[3] = true;
     let layer = LayerId::new(3, Dimension::new(4).unwrap()).unwrap();
-    {
-        let mut txn = session.begin(token(3), position(0)).unwrap();
-        let prior = txn.qsa_prior(layer).unwrap();
-        assert!(txn.qsa_prior(layer).unwrap().same_state(&prior));
-        let foreign = QsaIndexPrior::empty(binding.clone(), &QsaOwner::new(), layer).unwrap();
-        assert_eq!(txn.validate_qsa_prior(&foreign, layer), Err(Error::IdentityMismatch));
-        assert_eq!(txn.validate_qsa_prior(&prior, layer), Ok(()));
-        let gdn_layer = LayerId::new(0, Dimension::new(4).unwrap()).unwrap();
-        assert!(matches!(txn.qsa_prior(gdn_layer), Err(Error::InvalidLayer)));
-    }
+    assert_qsa_prior_is_private(&mut session, &binding, layer);
     assert!(session.qsa_states[3].is_none());
     assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
     assert_eq!(
@@ -97,15 +103,9 @@ fn qsa_session_reset_invalidates_old_generation_even_at_position_zero() {
     assert_eq!(txn.validate_qsa_prior(&fresh, layer), Ok(()));
 }
 
-#[test]
-fn ple_session_candidate_is_not_published_on_late_failure_or_missing_history() {
-    let binding = BindingIdentity::test_identity();
-    let mut session = QwenSession::test_session(binding.clone());
-    session.layer_count = 2;
-    session.ple_required = true;
-    let layer = LayerId::new(1, Dimension::new(2).unwrap()).unwrap();
+fn fail_late_with_staged_ple(session: &mut QwenSession, binding: &BindingIdentity, layer: LayerId) {
     let identity = TokenLayer::new(token(3), position(0), layer);
-    let result = session.transact(token(3), position(0), &binding, |txn| {
+    let result = session.transact(token(3), position(0), binding, |txn| {
         txn.stage_input(InputReady::test_fixture(token(3), position(0), binding.clone()))?;
         let prior = txn.ple_prior()?;
         let foreign = PlePrior::zero(binding.clone(), &PleOwner::new())?;
@@ -116,6 +116,16 @@ fn ple_session_candidate_is_not_published_on_late_failure_or_missing_history() {
         Err(Error::NonFinite)
     });
     assert_eq!(result, Err(Error::NonFinite));
+}
+
+#[test]
+fn ple_session_candidate_is_not_published_on_late_failure_or_missing_history() {
+    let binding = BindingIdentity::test_identity();
+    let mut session = QwenSession::test_session(binding.clone());
+    session.layer_count = 2;
+    session.ple_required = true;
+    let layer = LayerId::new(1, Dimension::new(2).unwrap()).unwrap();
+    fail_late_with_staged_ple(&mut session, &binding, layer);
     assert!(session.ple_state.is_none());
     assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
     assert_eq!(
@@ -132,15 +142,9 @@ fn ple_session_candidate_is_not_published_on_late_failure_or_missing_history() {
     assert_eq!(session.next_position, 0);
 }
 
-#[test]
-fn ple_session_commit_and_reset_preserve_exact_owner_and_prior_identity() {
-    let binding = BindingIdentity::test_identity();
-    let mut session = QwenSession::test_session(binding.clone());
-    session.layer_count = 2;
-    session.ple_required = true;
-    let layer = LayerId::new(1, Dimension::new(2).unwrap()).unwrap();
+fn commit_one_ple_token(session: &mut QwenSession, binding: &BindingIdentity, layer: LayerId) {
     session
-        .transact(token(3), position(0), &binding, |txn| {
+        .transact(token(3), position(0), binding, |txn| {
             txn.stage_input(InputReady::test_fixture(token(3), position(0), binding.clone()))?;
             let prior = txn.ple_prior()?;
             txn.stage_ple(&prior, PlePending::test_next(&prior, &TokenLayer::new(token(3), position(0), layer))?)?;
@@ -150,6 +154,16 @@ fn ple_session_commit_and_reset_preserve_exact_owner_and_prior_identity() {
             Ok(token(4))
         })
         .unwrap();
+}
+
+#[test]
+fn ple_session_commit_and_reset_preserve_exact_owner_and_prior_identity() {
+    let binding = BindingIdentity::test_identity();
+    let mut session = QwenSession::test_session(binding.clone());
+    session.layer_count = 2;
+    session.ple_required = true;
+    let layer = LayerId::new(1, Dimension::new(2).unwrap()).unwrap();
+    commit_one_ple_token(&mut session, &binding, layer);
     let committed = session.ple_state.as_ref().unwrap().clone();
     assert_eq!((session.next_position, committed.next_position()), (1, 1));
     {
@@ -165,15 +179,9 @@ fn ple_session_commit_and_reset_preserve_exact_owner_and_prior_identity() {
     assert_eq!(committed.validate(&binding, &session.ple_owner, position(1)), Err(Error::IdentityMismatch));
 }
 
-#[test]
-fn gdn_session_late_failure_discards_candidates_and_required_state_cannot_be_skipped() {
-    let binding = BindingIdentity::test_identity();
-    let mut session = QwenSession::test_session(binding.clone());
-    session.layer_count = 48;
-    session.gdn_layers[0] = true;
-    let layer = LayerId::new(0, Dimension::new(48).unwrap()).unwrap();
+fn fail_late_with_staged_gdn(session: &mut QwenSession, binding: &BindingIdentity, layer: LayerId) {
     let identity = TokenLayer::new(token(3), position(0), layer);
-    let result = session.transact(token(3), position(0), &binding, |txn| {
+    let result = session.transact(token(3), position(0), binding, |txn| {
         txn.stage_input(InputReady::test_fixture(token(3), position(0), binding.clone()))?;
         let prior = txn.gdn_prior(layer)?;
         let foreign = GdnPrior::zero(binding.clone(), &GdnOwner::new(), layer)?;
@@ -185,6 +193,16 @@ fn gdn_session_late_failure_discards_candidates_and_required_state_cannot_be_ski
         Err(Error::NonFinite)
     });
     assert_eq!(result, Err(Error::NonFinite));
+}
+
+#[test]
+fn gdn_session_late_failure_discards_candidates_and_required_state_cannot_be_skipped() {
+    let binding = BindingIdentity::test_identity();
+    let mut session = QwenSession::test_session(binding.clone());
+    session.layer_count = 48;
+    session.gdn_layers[0] = true;
+    let layer = LayerId::new(0, Dimension::new(48).unwrap()).unwrap();
+    fail_late_with_staged_gdn(&mut session, &binding, layer);
     assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
     assert!(session.gdn_states[0].is_none());
     assert_eq!(

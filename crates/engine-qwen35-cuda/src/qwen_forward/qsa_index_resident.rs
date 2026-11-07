@@ -36,15 +36,12 @@ mod tests {
         );
         QsaPending::new(prior, identity, &[0; KV * 2], &[0; KV * 2], &index).unwrap().into_prior()
     }
-    #[test]
-    fn resident_plan_exact_bytes_across_append_reuse_branch_reset() {
-        let owner = QsaOwner::new();
-        let empty = QsaPrior::empty(
-            BindingIdentity::test_identity(),
-            &owner,
-            LayerId::new(3, Dimension::new(48).unwrap()).unwrap(),
-        )
-        .unwrap();
+    fn empty_prior(owner: &QsaOwner) -> QsaPrior {
+        QsaPrior::empty(BindingIdentity::test_identity(), owner, LayerId::new(3, Dimension::new(48).unwrap()).unwrap())
+            .unwrap()
+    }
+    /// Twenty appends: the device image follows the plan exactly; returns the last prior and the bytes moved.
+    fn replay_appends(empty: &QsaPrior) -> (QsaPrior, usize) {
         let mut prior = empty.clone();
         let mut bytes = Vec::new();
         let mut transferred = 0;
@@ -68,25 +65,25 @@ mod tests {
             assert_eq!(update(&next, &next).unwrap(), Update::Reuse);
             prior = next;
         }
-        assert_eq!(transferred, 512 + 5 * 1024);
-        let reset = QsaPrior::empty(
-            BindingIdentity::test_identity(),
-            &owner,
-            LayerId::new(3, Dimension::new(48).unwrap()).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(update(&prior, &pending(&reset, 0)).unwrap(), Update::Reload);
-        let branch1 = pending(&prior, 20);
-        let branch2 = pending(&prior, 20);
+        (prior, transferred)
+    }
+    fn assert_reset_branch_and_owner_reload(owner: &QsaOwner, prior: &QsaPrior) {
+        let reset = empty_prior(owner);
+        assert_eq!(update(prior, &pending(&reset, 0)).unwrap(), Update::Reload);
+        let branch1 = pending(prior, 20);
+        let branch2 = pending(prior, 20);
         assert_eq!(update(&branch1, &branch2).unwrap(), Update::Reload);
-        assert_eq!(update(&prior, &branch1).unwrap(), Update::Reuse);
-        let other = QsaPrior::empty(
-            BindingIdentity::test_identity(),
-            &QsaOwner::new(),
-            LayerId::new(3, Dimension::new(48).unwrap()).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(update(&prior, &pending(&other, 0)).unwrap(), Update::Reload);
+        assert_eq!(update(prior, &branch1).unwrap(), Update::Reuse);
+        let other = empty_prior(&QsaOwner::new());
+        assert_eq!(update(prior, &pending(&other, 0)).unwrap(), Update::Reload);
+    }
+    #[test]
+    fn resident_plan_exact_bytes_across_append_reuse_branch_reset() {
+        let owner = QsaOwner::new();
+        let empty = empty_prior(&owner);
+        let (prior, transferred) = replay_appends(&empty);
+        assert_eq!(transferred, 512 + 5 * 1024);
+        assert_reset_branch_and_owner_reload(&owner, &prior);
     }
     #[test]
     fn resident_capacity_and_tail_guards_at_190k() {
@@ -138,24 +135,23 @@ mod gpu {
     use super::*;
     use crate::qwen_forward::contract::{Dimension, TokenId};
     use leleka_cuda_driver::Driver;
-    #[test]
-    #[ignore = "Root-only serial installed-driver QSA transport proof, no model inference"]
-    fn resident_index_transport_matches_uncached_at_190k_and_reset() {
-        let driver = Driver::load().unwrap();
-        let context = driver.device(0).unwrap().create_context(1024 * 1024 * 1024).unwrap();
-        let binding = BindingIdentity::test_identity();
-        let failed = Rc::new(Cell::new(false));
+    struct Rig<'ctx> {
+        binding: BindingIdentity,
+        context: &'ctx Context<'ctx>,
+        failed: Rc<Cell<bool>>,
+        iq: [f32; 512],
+    }
+    fn assert_eager_footprint(rig: &Rig<'_>) {
         // the legacy footprint (LELEKA_FOOTPRINT_LEGACY=1) allocates all twelve mirrors at construction
-        let eager = QsaIndexKeyCache::with_eager(binding.clone(), &context, failed.clone(), true).unwrap();
-        assert_eq!(context.allocated_bytes(), 402659328);
+        let eager = QsaIndexKeyCache::with_eager(rig.binding.clone(), rig.context, rig.failed.clone(), true).unwrap();
+        assert_eq!(rig.context.allocated_bytes(), 402659328);
         assert_eq!(eager.allocated_layers(), 12);
         eager.close().unwrap();
-        assert_eq!(context.allocated_bytes(), 0);
-        // the default holds nothing until a layer is selected
-        let mut cache = QsaIndexKeyCache::with_eager(binding.clone(), &context, failed.clone(), false).unwrap();
-        assert_eq!(context.allocated_bytes(), 0);
-        assert_eq!(cache.allocated_layers(), 0);
-        let iq = [0.1; 512];
+        assert_eq!(rig.context.allocated_bytes(), 0);
+    }
+    /// Five appends at 190k: every selection equals the uncached one; returns the selected ids.
+    fn select_appends<'ctx>(rig: &Rig<'ctx>, cache: &mut QsaIndexKeyCache<'ctx>) -> usize {
+        let (binding, context, iq) = (&rig.binding, rig.context, &rig.iq);
         let mut prior = synthetic_late_prior_for(binding.clone(), 190000);
         let mut total = 0;
         for p in 190000..190005 {
@@ -168,36 +164,68 @@ mod gpu {
                 prior.layer(),
             );
             let next = QsaPending::new(&prior, identity, &[0; KV * 2], &[0; KV * 2], &index).unwrap().into_prior();
-            let expected = select(&context, &next.score_keys().unwrap(), &next.0.dead, &iq, p as u32).unwrap();
-            let actual = cache.select(&binding, &context, &next, &iq, p as u32).unwrap();
+            let expected = select(context, &next.score_keys().unwrap(), &next.0.dead, iq, p as u32).unwrap();
+            let actual = cache.select(binding, context, &next, iq, p as u32).unwrap();
             assert_eq!(actual.as_ref(), expected.as_ref());
             total += actual.len();
             prior = next;
         }
+        total
+    }
+    /// A reset prior misses and repeats hit; returns the replacement prior and the uploads so far.
+    fn reset_then_repeat<'ctx>(rig: &Rig<'ctx>, cache: &mut QsaIndexKeyCache<'ctx>) -> (QsaPrior, usize) {
+        let (binding, context, iq) = (&rig.binding, rig.context, &rig.iq);
+        let replacement = synthetic_late_prior_for(binding.clone(), 190004);
+        let expected = select(context, &replacement.score_keys().unwrap(), &replacement.0.dead, iq, 190003).unwrap();
+        let actual = cache.select(binding, context, &replacement, iq, 190003).unwrap();
+        assert_eq!(actual.as_ref(), expected.as_ref());
+        let uploads = cache.uploads;
+        assert_eq!(cache.select(binding, context, &replacement, iq, 190003).unwrap().as_ref(), expected.as_ref());
+        assert_eq!(cache.uploads, uploads);
+        (replacement, uploads)
+    }
+    fn assert_guarded_refusals<'ctx>(
+        rig: &Rig<'ctx>,
+        cache: &mut QsaIndexKeyCache<'ctx>,
+        replacement: &QsaPrior,
+        uploads: usize,
+    ) {
+        let (binding, context, iq) = (&rig.binding, rig.context, &rig.iq);
+        let wrong = BindingIdentity::test_identity();
+        // Bound position and malformed source must refuse before any transfer.
+        assert!(cache.select(&wrong, context, replacement, iq, 190002).is_err());
+        let mut bad = *iq;
+        bad[511] = f32::NAN;
+        assert!(cache.select(binding, context, replacement, &bad, 190003).is_err());
+        assert_eq!(cache.uploads, uploads);
+    }
+    #[test]
+    #[ignore = "Root-only serial installed-driver QSA transport proof, no model inference"]
+    fn resident_index_transport_matches_uncached_at_190k_and_reset() {
+        let driver = Driver::load().unwrap();
+        let context = driver.device(0).unwrap().create_context(1024 * 1024 * 1024).unwrap();
+        let binding = BindingIdentity::test_identity();
+        let failed = Rc::new(Cell::new(false));
+        let rig = Rig { binding, context: &context, failed, iq: [0.1; 512] };
+        assert_eager_footprint(&rig);
+        // the default holds nothing until a layer is selected
+        let mut cache = QsaIndexKeyCache::with_eager(rig.binding.clone(), &context, rig.failed.clone(), false).unwrap();
+        assert_eq!(context.allocated_bytes(), 0);
+        assert_eq!(cache.allocated_layers(), 0);
+        let total = select_appends(&rig, &mut cache);
         assert_eq!(cache.uploads, (47500 + 1) * ROW_BYTES + 1024);
         // layer 3 is mirror slot 0: only that one exists
         assert_eq!(cache.allocated_layers(), 1);
         assert_eq!(context.allocated_bytes(), 402659328 / 12);
-        let replacement = synthetic_late_prior_for(binding.clone(), 190004);
-        let expected = select(&context, &replacement.score_keys().unwrap(), &replacement.0.dead, &iq, 190003).unwrap();
-        let actual = cache.select(&binding, &context, &replacement, &iq, 190003).unwrap();
-        assert_eq!(actual.as_ref(), expected.as_ref());
-        let uploads = cache.uploads;
-        assert_eq!(cache.select(&binding, &context, &replacement, &iq, 190003).unwrap().as_ref(), expected.as_ref());
-        assert_eq!(cache.uploads, uploads);
-        let wrong = BindingIdentity::test_identity();
-        // Bound position and malformed source must refuse before any transfer.
-        assert!(cache.select(&wrong, &context, &replacement, &iq, 190002).is_err());
-        let mut bad = iq;
-        bad[511] = f32::NAN;
-        assert!(cache.select(&binding, &context, &replacement, &bad, 190003).is_err());
-        assert_eq!(cache.uploads, uploads);
-        assert!(!failed.get());
+        let (replacement, uploads) = reset_then_repeat(&rig, &mut cache);
+        assert_guarded_refusals(&rig, &mut cache, &replacement, uploads);
+        assert!(!rig.failed.get());
         cache.close().unwrap();
         assert_eq!(context.allocated_bytes(), 0);
         context.close().unwrap();
         eprintln!(
-            "qsa-resident synthetic-190k exact-selected-ids={} reset-miss=true repeat-hit=true guarded-refusals=2 allocated=0 model-inference=false",
+            "qsa-resident synthetic-190k exact-selected-ids={} reset-miss=true repeat-hit=true \
+             guarded-refusals=2 allocated=0 model-inference=false",
             total
         );
     }

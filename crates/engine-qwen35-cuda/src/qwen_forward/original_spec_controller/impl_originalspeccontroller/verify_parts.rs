@@ -264,9 +264,9 @@ impl OriginalSpecController {
         Some(self.abort(engine, round.target, round.draft, e.into()))
     }
 
-    /// The window ran on the device and nothing was committed: restoring the checkpoints puts the lineage back, taking the
-    /// window back lets the verifier stage the same rows again (a completed, uncommitted window refuses the next one).
-    /// `None`: restarted; `Some`: the state is unknown and the round ends.
+    /// The window ran on the device and nothing was committed: restoring the checkpoints puts the lineage back,
+    /// taking the window back lets the verifier stage the same rows again (a completed, uncommitted window refuses
+    /// the next one). `None`: restarted; `Some`: the state is unknown and the round ends.
     fn retry_window<E: OriginalSpecEngine>(
         &mut self,
         engine: &mut E,

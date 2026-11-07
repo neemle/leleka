@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PromptChunk, fn vram_note, fn dbg_el, fn report_kernel_selection, fn operator_note, fn operator_line ....
+//! Moved out of the parent module by STRA-338: impl PromptChunk, fn vram_note, fn dbg_el, fn report_kernel_selection,
+//! fn operator_note, fn operator_line ....
 
 #[allow(unused_imports)]
 use super::*;

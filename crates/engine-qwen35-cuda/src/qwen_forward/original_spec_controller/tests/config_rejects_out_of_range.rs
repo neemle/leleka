@@ -1,4 +1,7 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): config_rejects_out_of_range_and_mtp_zero_means_max_t, host_budget_is_checked_and_grows_with_the_request, begin_request_validates_tokens_and_rejects_a_live_request, the_adaptive_window_emits_the_same_text_as_a_fixed_one_under_any_drafter ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! config_rejects_out_of_range_and_mtp_zero_means_max_t, host_budget_is_checked_and_grows_with_the_request,
+//! begin_request_validates_tokens_and_rejects_a_live_request,
+//! the_adaptive_window_emits_the_same_text_as_a_fixed_one_under_any_drafter ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -183,7 +186,8 @@ fn a_window_near_the_context_end_takes_only_the_rows_that_fit() {
     let mut c = OriginalSpecController::new(cfg).unwrap();
     begin(&mut c, &p, 100, &[]);
     let out = drive(&mut c, &mut e, &mut || false).unwrap();
-    // position 3: T=1; position 4: T=4 does not fit (4 + 4 > 6), so the window shrinks to the 2 rows left, not to "length"
+    // position 3: T=1; position 4: T=4 does not fit (4 + 4 > 6), so the window shrinks to the 2 rows left, not to
+    // "length"
     assert!(c.finished());
     assert_eq!(e.committed.len(), 6, "every cell of the context is used");
     assert_eq!(out, expected(&p, 3), "the tokens of rows 3, 4 and 5 are all emitted");
@@ -216,7 +220,8 @@ fn spec_windows_and_drafts_never_pass_max_context_at_any_distance_from_the_end()
 
 #[test]
 fn the_chain_is_shortened_near_the_end_and_restored_after_it() {
-    // fixed window, perfect drafter: 4-wide windows, 3 drafts. The last round before the end drafts only the cells left.
+    // fixed window, perfect drafter: 4-wide windows, 3 drafts. The last round before the end drafts only the cells
+    // left.
     let (e, _, _) = run_to_the_end(30, 10, 1000, 4, 4, 0, 0.0, false);
     assert!(e.max_end <= 30);
     // plans: a clamped chain is asked for explicitly, never longer than the cells left
@@ -245,38 +250,13 @@ fn a_chain_clamped_by_one_request_is_restored_for_the_next() {
     assert_eq!(e2.plans.first().map(|x| x.0), Some(3), "{:?}", e2.plans);
 }
 
-/// Upstream 41cf05a0 `aece46db`: position 0 was the CLI's "speculation not started" value, so a 1-token prompt on a native pack
-/// (its only token is the first verify input, at position 0) never speculated. Here position 0 is a real start.
+/// Upstream 41cf05a0 `aece46db`: position 0 was the CLI's "speculation not started" value, so a 1-token prompt on a
+/// native pack (its only token is the first verify input, at position 0) never speculated. Here position 0 is a real
+/// start.
 #[test]
 fn a_one_token_prompt_speculates_from_position_zero() {
     for (suffix, adaptive) in [(0usize, false), (3, false), (0, true)] {
-        use super::super::super::original_spec_adaptive::AdaptiveConfig;
-        let p = prompt(1);
-        let mut e = Fake::new(&[]);
-        let mut cfg = config(4, 4, suffix);
-        if adaptive {
-            cfg = cfg.with_adaptive(Some(AdaptiveConfig::new(4, 3)));
-        }
-        let mut c = OriginalSpecController::new(cfg).unwrap();
-        begin(&mut c, &p, 40, &[]);
-        assert_eq!(c.consumed().unwrap().len(), 0);
-        let mut widths = Vec::new();
-        while let Some(round) = c.verify_commit(&mut e, &mut || false).unwrap() {
-            widths.push(round.offered() + 1);
-            c.finish_round(&mut e, round, || 1.0, &mut || false).unwrap();
-        }
-        c.finish_request(&mut e).unwrap();
-        assert_eq!(widths[0], 1, "the first window has nothing drafted yet");
-        assert!(
-            widths[1..].iter().any(|&t| t > 1),
-            "suffix {suffix} adaptive {adaptive}: no window ever speculated: {widths:?}"
-        );
-        assert!(e.count("verify") < 40, "suffix {suffix} adaptive {adaptive}: one window per token: {widths:?}");
-        assert_eq!(
-            e.committed.len(),
-            widths.iter().sum::<usize>(),
-            "every round committed its accepted rows only: windows {widths:?}"
-        );
+        assert_one_token_prompt_speculates(suffix, adaptive);
     }
     let p = prompt(1);
     let mut e = Fake::new(&[]);
@@ -284,6 +264,36 @@ fn a_one_token_prompt_speculates_from_position_zero() {
     begin(&mut c, &p, 40, &[]);
     let out = drive(&mut c, &mut e, &mut || false).unwrap();
     assert_eq!(out, expected(&p, 40));
+}
+
+fn assert_one_token_prompt_speculates(suffix: usize, adaptive: bool) {
+    use super::super::super::original_spec_adaptive::AdaptiveConfig;
+    let p = prompt(1);
+    let mut e = Fake::new(&[]);
+    let mut cfg = config(4, 4, suffix);
+    if adaptive {
+        cfg = cfg.with_adaptive(Some(AdaptiveConfig::new(4, 3)));
+    }
+    let mut c = OriginalSpecController::new(cfg).unwrap();
+    begin(&mut c, &p, 40, &[]);
+    assert_eq!(c.consumed().unwrap().len(), 0);
+    let mut widths = Vec::new();
+    while let Some(round) = c.verify_commit(&mut e, &mut || false).unwrap() {
+        widths.push(round.offered() + 1);
+        c.finish_round(&mut e, round, || 1.0, &mut || false).unwrap();
+    }
+    c.finish_request(&mut e).unwrap();
+    assert_eq!(widths[0], 1, "the first window has nothing drafted yet");
+    assert!(
+        widths[1..].iter().any(|&t| t > 1),
+        "suffix {suffix} adaptive {adaptive}: no window ever speculated: {widths:?}"
+    );
+    assert!(e.count("verify") < 40, "suffix {suffix} adaptive {adaptive}: one window per token: {widths:?}");
+    assert_eq!(
+        e.committed.len(),
+        widths.iter().sum::<usize>(),
+        "every round committed its accepted rows only: windows {widths:?}"
+    );
 }
 
 #[test]
