@@ -1,7 +1,7 @@
-//! Model-free GPU proof of `qsa_late.cu` at real size: `leleka_qsa_topk_fast` writes the same ids (same order, same unwritten
-//! tail) as the Original's `qsa_topk_ref`, and `leleka_qsa_score_scan_fast` raises the same flag as `qsa_score_scan`, for
-//! rows at positions up to 262,000 with continuous, heavily tied, all-equal and non-finite scores.
-//! Enable with `LELEKA_QSA_LATE_GPU=yes` (needs a CUDA device; no model).
+//! Model-free GPU proof of `qsa_late.cu` at real size: `leleka_qsa_topk_fast` writes the same ids (same order, same
+//! unwritten tail) as the Original's `qsa_topk_ref`, and `leleka_qsa_score_scan_fast` raises the same flag as
+//! `qsa_score_scan`, for rows at positions up to 262,000 with continuous, heavily tied, all-equal and non-finite
+//! scores. Enable with `LELEKA_QSA_LATE_GPU=yes` (needs a CUDA device; no model).
 use super::*;
 use crate::ple_batch_ffi::{BatchArg as A, KernelArguments, KernelModule};
 use crate::{Context, DeviceBuffer, Driver};
@@ -68,10 +68,11 @@ struct BenchRig<'a> {
 
 type Run<'a> = Box<dyn Fn(&mut KernelArguments) + 'a>;
 
-/// Row 2.5: every top-k variant (`leleka_qsa_topk_fast`, `_wide`, `_sample` + `_wide_failed`, and the decode cluster kernel) writes the
-/// same ids as the Original's `qsa_topk_ref` (the whole output, tail included), on prompt-shaped tiles (256 rows) and decode-shaped
-/// calls (1..5 rows) at positions up to 262,000, with continuous, heavy-tailed, tied and all-equal scores; and the per-launch time of
-/// each variant (warm, 20 launches drained once) is printed as `QSA-TOPK-BENCH`.
+/// Row 2.5: every top-k variant (`leleka_qsa_topk_fast`, `_wide`, `_sample` + `_wide_failed`, and the decode cluster
+/// kernel) writes the same ids as the Original's `qsa_topk_ref` (the whole output, tail included), on prompt-shaped
+/// tiles (256 rows) and decode-shaped calls (1..5 rows) at positions up to 262,000, with continuous, heavy-tailed, tied
+/// and all-equal scores; and the per-launch time of each variant (warm, 20 launches drained once) is printed as
+/// `QSA-TOPK-BENCH`.
 #[test]
 #[ignore = "Root-only: needs a CUDA device"]
 fn topk_variants_equal_the_original_and_are_timed() {
@@ -93,8 +94,9 @@ fn topk_variants_equal_the_original_and_are_timed() {
 
 // ---------------------------------------------------------------------------------------------- decode scores
 
-/// Timing only (row 2.5 follow-up): the decode window's block scores (`qsa_decode_scores`, the Original's multi-query kernel, 256 CTAs) next to its
-/// top-k at the same shape, to see what the select costs per QSA layer at depth. Prints `QSA-DECODE-SCORES`.
+/// Timing only (row 2.5 follow-up): the decode window's block scores (`qsa_decode_scores`, the Original's multi-query
+/// kernel, 256 CTAs) next to its top-k at the same shape, to see what the select costs per QSA layer at depth. Prints
+/// `QSA-DECODE-SCORES`.
 #[test]
 #[ignore = "Root-only: needs a CUDA device"]
 fn decode_scores_are_timed_next_to_the_topk() {

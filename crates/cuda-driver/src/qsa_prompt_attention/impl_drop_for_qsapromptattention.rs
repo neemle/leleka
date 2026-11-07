@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Drop_for_QsaPromptAttention, impl QsaPromptAttentionCompletion, fn guard_grid.
+//! Moved out of the parent module by STRA-338: impl Drop_for_QsaPromptAttention, impl QsaPromptAttentionCompletion, fn
+//! guard_grid.
 
 #[allow(unused_imports)]
 use super::*;
@@ -33,9 +34,10 @@ impl QsaPromptAttentionCompletion<'_, '_> {
     }
 }
 
-/// Grid of the prompt attention's input and output guards (claude/ledger). Both are grid-stride loops over `t * 6144` floats (and
-/// the id-order scan over `t` rows); the literal 64 blocks left 100+ SMs idle and cost 1.8 + 1.0 ms per QSA layer of an 8192-token
-/// chunk. Any grid gives the same status words (an OR of the same per-element conditions); `LELEKA_PREFILL_GUARD_GRID=64` restores it.
+/// Grid of the prompt attention's input and output guards (claude/ledger). Both are grid-stride loops over `t * 6144`
+/// floats (and the id-order scan over `t` rows); the literal 64 blocks left 100+ SMs idle and cost 1.8 + 1.0 ms per QSA
+/// layer of an 8192-token chunk. Any grid gives the same status words (an OR of the same per-element conditions);
+/// `LELEKA_PREFILL_GUARD_GRID=64` restores it.
 pub(crate) fn guard_grid(t: usize) -> u32 {
     static FIXED: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
     let fixed = *FIXED.get_or_init(|| std::env::var("LELEKA_PREFILL_GUARD_GRID").ok().and_then(|v| v.parse().ok()));

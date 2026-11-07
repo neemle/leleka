@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn q8_1_row_bytes, fn is_iq_kind, fn mmvq_assets, fn mmvq_asset, fn plan_quantize_q8_1, fn plan_mmvq ....
+//! Moved out of the parent module by STRA-338: fn q8_1_row_bytes, fn is_iq_kind, fn mmvq_assets, fn mmvq_asset, fn
+//! plan_quantize_q8_1, fn plan_mmvq ....
 
 #[allow(unused_imports)]
 use super::*;

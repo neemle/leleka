@@ -190,46 +190,46 @@ fn gdn_layer_runs_the_literal_pre_sequence() {
     assert_eq!(log[0], "embed");
 }
 
+/// The literal pre-sequence of QSA layer 3 (the first QSA layer) of a 4-row window, from its first stamp to its last.
+const QSA_LAYER_SEQUENCE: &[&str] = &[
+    "stamp 3.0",
+    "hc 3 Attention apply=true 0..4g0",
+    "stamp 3.1",
+    "quant 3 Mixed 0..4g0",
+    "idxk q0 0..4g0 b=true",
+    "stamp 3.7",
+    "mmvq 3 QsaK 0..4g0",
+    "mmvq 3 QsaV 0..4g0",
+    "knr q0 0..4g0 b=true",
+    "stamp 3.8",
+    "tail q0",
+    "kv q0 0..4g0",
+    "iapp q0 0..4g0",
+    "stamp 3.9",
+    "mmvq 3 QsaQ 0..4g0",
+    "qpath q0 0..4g0 b=true",
+    "iqpath q0 0..4g0 b=true",
+    "stamp 3.10",
+    "scores q0 0..4g0",
+    "stamp 3.11",
+    "resolve q0 0..4g0",
+    "stamp 3.12",
+    "attn q0 0..4g0",
+    "stamp 3.13",
+    "gate q0 0..4g0 b=true",
+    "stamp 3.14",
+    "quant 3 Attention 0..4g0",
+    "mmvq 3 QsaOut 0..4g0",
+    "stamp 3.16",
+];
+
 #[test]
 fn qsa_layer_runs_the_literal_pre_sequence_with_batched_rows() {
     let log = record(4, 1, false);
     let start = index_of(&log, "stamp 3.0");
     let end = index_of(&log, "stamp 3.16") + 1;
     let seq: Vec<&str> = log[start..end].iter().map(String::as_str).collect();
-    assert_eq!(
-        seq,
-        [
-            "stamp 3.0",
-            "hc 3 Attention apply=true 0..4g0",
-            "stamp 3.1",
-            "quant 3 Mixed 0..4g0",
-            "idxk q0 0..4g0 b=true",
-            "stamp 3.7",
-            "mmvq 3 QsaK 0..4g0",
-            "mmvq 3 QsaV 0..4g0",
-            "knr q0 0..4g0 b=true",
-            "stamp 3.8",
-            "tail q0",
-            "kv q0 0..4g0",
-            "iapp q0 0..4g0",
-            "stamp 3.9",
-            "mmvq 3 QsaQ 0..4g0",
-            "qpath q0 0..4g0 b=true",
-            "iqpath q0 0..4g0 b=true",
-            "stamp 3.10",
-            "scores q0 0..4g0",
-            "stamp 3.11",
-            "resolve q0 0..4g0",
-            "stamp 3.12",
-            "attn q0 0..4g0",
-            "stamp 3.13",
-            "gate q0 0..4g0 b=true",
-            "stamp 3.14",
-            "quant 3 Attention 0..4g0",
-            "mmvq 3 QsaOut 0..4g0",
-            "stamp 3.16"
-        ]
-    );
+    assert_eq!(seq, QSA_LAYER_SEQUENCE);
 }
 
 #[test]
@@ -323,6 +323,25 @@ fn last_layer_writes_the_residual_and_the_window_ends_with_the_head() {
     assert_eq!(log.iter().filter(|s| s.starts_with("final")).count(), 1);
 }
 
+/// Every line of `order` appears in `log`, each after the one before it.
+fn assert_lines_in_order(log: &[String], order: &[&str]) {
+    let mut at = 0;
+    for want in order {
+        let found = log[at..].iter().position(|s| s == want).unwrap_or_else(|| panic!("{want} not after {at}"));
+        at += found + 1;
+    }
+}
+
+/// The profile stamps and the doorbells of a two-group window: stamps from group 0 only, one doorbell per group.
+fn assert_split_stamps_and_doorbells(log: &[String]) {
+    // profile stamps come from group 0 only
+    let stamps0 = log.iter().filter(|s| s.starts_with("stamp 5.")).count();
+    let g1_lines: Vec<&String> = log.iter().filter(|s| s.ends_with("g1")).collect();
+    assert!(stamps0 > 0 && !g1_lines.iter().any(|s| s.starts_with("stamp")));
+    // the doorbell of each group is its own rows
+    assert!(log.contains(&"doorbell 0..3g0".to_string()) && log.contains(&"doorbell 3..5g1".to_string()));
+}
+
 #[test]
 fn split_window_stamps_group_zero_only_and_interleaves_cpu_with_gpu_work() {
     let log = record(5, 2, false);
@@ -335,17 +354,8 @@ fn split_window_stamps_group_zero_only_and_interleaves_cpu_with_gpu_work() {
         "waitA 2 3..5g1",
         "hc 1 Attention apply=true 3..5g1",
     ];
-    let mut at = 0;
-    for want in order {
-        let found = log[at..].iter().position(|s| s == want).unwrap_or_else(|| panic!("{want} not after {at}"));
-        at += found + 1;
-    }
-    // profile stamps come from group 0 only
-    let stamps0 = log.iter().filter(|s| s.starts_with("stamp 5.")).count();
-    let g1_lines: Vec<&String> = log.iter().filter(|s| s.ends_with("g1")).collect();
-    assert!(stamps0 > 0 && !g1_lines.iter().any(|s| s.starts_with("stamp")));
-    // the doorbell of each group is its own rows
-    assert!(log.contains(&"doorbell 0..3g0".to_string()) && log.contains(&"doorbell 3..5g1".to_string()));
+    assert_lines_in_order(&log, &order);
+    assert_split_stamps_and_doorbells(&log);
     // only group 0 snapshots the index tail (before the first group's append)
     let tails = log.iter().filter(|s| s.starts_with("tail q0")).count();
     assert_eq!(tails, 1);

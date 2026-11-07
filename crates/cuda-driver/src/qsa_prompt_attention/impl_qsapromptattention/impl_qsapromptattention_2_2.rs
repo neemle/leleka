@@ -61,13 +61,23 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         let qh = checked(self.context, q, t * 6144 * 4)?;
         let ih = checked(self.context, ids, t * 2051 * 4)?;
         let sh = checked(self.context, steps, t * 4 * 4)?;
-        for b in [q, ids, steps] {
+        self.reject_input_aliases(w, [q, ids, steps], reject_stage)?;
+        reject_mutual_alias([q, ids, steps])?;
+        Ok([qh, ih, sh])
+    }
+    /// Each of the Q/IDs/steps owners overlaps neither the stage, the workspace nor this attention's own buffers.
+    fn reject_input_aliases(
+        &self,
+        w: &NativeBatchWorkspace<'ctx>,
+        owners: [&DeviceBuffer<'_>; 3],
+        reject_stage: impl Fn(&DeviceBuffer<'_>) -> Result<()>,
+    ) -> Result<()> {
+        for b in owners {
             reject_stage(b)?;
             w.reject_alias(b.handle.ok_or(Error::ContextPoisoned)?, b.bytes)?;
             self.reject_own_alias(b)?;
         }
-        reject_mutual_alias([q, ids, steps])?;
-        Ok([qh, ih, sh])
+        Ok(())
     }
     /// `b` overlaps neither this attention's output nor its status buffer.
     fn reject_own_alias(&self, b: &DeviceBuffer<'_>) -> Result<()> {

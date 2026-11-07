@@ -1,5 +1,6 @@
-//! Fixed asset `qsa_cluster.cu`: the decode QSA top-k on a thread-block cluster (`leleka_qsa_topk_cluster`, Strata `block_topk_cluster_kernel`,
-//! docs/upstream-port-plan.md row 2.5). sm_90+ only. Pure data: PTX bytes, entry name, pin.
+//! Fixed asset `qsa_cluster.cu`: the decode QSA top-k on a thread-block cluster (`leleka_qsa_topk_cluster`, Strata
+//! `block_topk_cluster_kernel`, docs/upstream-port-plan.md row 2.5). sm_90+ only. Pure data: PTX bytes, entry name,
+//! pin.
 use crate::kar_decode_levels::{KarDecodeError, PtxPin, admit_ptx};
 use std::ffi::CStr;
 
@@ -19,8 +20,8 @@ static OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(
 pub fn set_override(value: i8) {
     OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
 }
-/// The decode window records the cluster top-k: `LELEKA_QSA_CLUSTER=1` / `0`, the per-arm override first, else `default_on`. Read when a
-/// stack records its windows. (The driver turns it off again on a card below sm_90.)
+/// The decode window records the cluster top-k: `LELEKA_QSA_CLUSTER=1` / `0`, the per-arm override first, else
+/// `default_on`. Read when a stack records its windows. (The driver turns it off again on a card below sm_90.)
 pub fn requested(default_on: bool) -> bool {
     match OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
         0 => false,

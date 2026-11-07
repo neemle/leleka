@@ -121,45 +121,72 @@ fn window_quantize_reads_the_groups_rows_and_writes_the_start_of_xq() {
     assert!(plan_window_quantize(&m, &geo, QuantSource::Mixed, rows(6, 9)).is_err());
 }
 
-#[test]
-fn window_mmvq_addresses_follow_the_original_output_banks() {
-    let geo = test_geometry();
-    let m = LayoutMap::new(0x4000_0000, geo);
-    let off = |name: &str| m.layout.span(name).unwrap().offset as u64;
-    let w = NativeWeight { ty: 8, data: 0xAA00 };
-    let d = NativeHeadDispatch::default();
+/// The window geometry laid out at `0x4000_0000`, one weight type 8 and the default head dispatch.
+struct MmvqFixture {
+    geo: OriginalVerifyGeometry,
+    m: LayoutMap,
+    w: NativeWeight,
+}
+
+impl MmvqFixture {
+    fn new() -> Self {
+        let geo = test_geometry();
+        Self { geo, m: LayoutMap::new(0x4000_0000, geo), w: NativeWeight { ty: 8, data: 0xAA00 } }
+    }
+
+    fn off(&self, name: &str) -> u64 {
+        self.m.layout.span(name).unwrap().offset as u64
+    }
+
+    fn plan(&self, layer: usize, projection: Projection, r: Rows) -> Result<Launch> {
+        let d = NativeHeadDispatch::default();
+        plan_window_mmvq(&self.m, &self.geo, layer, projection, &self.w, r, d)
+    }
+}
+
+fn check_gdn_mmvq_banks(f: &MmvqFixture) {
     // GDN layer 4 is the fourth GDN layer (index 3); the retained qkv bank has max_t rows per GDN layer
-    let qkv = plan_window_mmvq(&m, &geo, 4, Projection::GdnQkv, &w, rows(3, 5), d).unwrap();
+    let qkv = f.plan(4, Projection::GdnQkv, rows(3, 5)).unwrap();
     assert_eq!((qkv.entry, qkv.grid, qkv.block), ("head_n8_t2_large", [10240, 1, 1], [32, 4, 1]));
     assert_eq!(
         qkv.args,
         vec![
             A::P(0xAA00),
-            A::P(0x4000_0000 + off("xq")),
-            A::P(0x4000_0000 + off("qkv_L") + (3 * 8 + 3) as u64 * 10240 * 4),
+            A::P(0x4000_0000 + f.off("xq")),
+            A::P(0x4000_0000 + f.off("qkv_L") + (3 * 8 + 3) as u64 * 10240 * 4),
             A::I32(2560),
             A::I32(10240)
         ]
     );
-    let gate = plan_window_mmvq(&m, &geo, 0, Projection::GdnGate, &w, rows(0, 1), d).unwrap();
+    let gate = f.plan(0, Projection::GdnGate, rows(0, 1)).unwrap();
     assert_eq!((gate.entry, gate.grid), ("head_n8_s0", [6144, 1, 1]));
-    assert_eq!(gate.args[2], A::P(0x4000_0000 + off("z")));
-    let out = plan_window_mmvq(&m, &geo, 0, Projection::GdnOut, &w, rows(0, 8), d).unwrap();
+    assert_eq!(gate.args[2], A::P(0x4000_0000 + f.off("z")));
+    let out = f.plan(0, Projection::GdnOut, rows(0, 8)).unwrap();
     assert_eq!(out.args[3..], [A::I32(6144), A::I32(2560)]);
-    assert_eq!(out.args[2], A::P(0x4000_0000 + off("bo")));
+    assert_eq!(out.args[2], A::P(0x4000_0000 + f.off("bo")));
+}
+
+fn check_qsa_mmvq_banks(f: &MmvqFixture) {
     // QSA layer 3 (index 0)
-    let q = plan_window_mmvq(&m, &geo, 3, Projection::QsaQ, &w, rows(1, 3), d).unwrap();
-    assert_eq!(q.args[2], A::P(0x4000_0000 + off("qfull") + 12288 * 4));
+    let q = f.plan(3, Projection::QsaQ, rows(1, 3)).unwrap();
+    assert_eq!(q.args[2], A::P(0x4000_0000 + f.off("qfull") + 12288 * 4));
     assert_eq!(q.args[4], A::I32(12288));
-    let k = plan_window_mmvq(&m, &geo, 3, Projection::QsaK, &w, rows(0, 8), d).unwrap();
+    let k = f.plan(3, Projection::QsaK, rows(0, 8)).unwrap();
     assert_eq!(k.args[4], A::I32(512));
-    assert_eq!(k.args[2], A::P(0x4000_0000 + off("kcur")));
-    let o = plan_window_mmvq(&m, &geo, 7, Projection::QsaOut, &w, rows(0, 2), d).unwrap();
+    assert_eq!(k.args[2], A::P(0x4000_0000 + f.off("kcur")));
+    let o = f.plan(7, Projection::QsaOut, rows(0, 2)).unwrap();
     assert_eq!(o.args[3..], [A::I32(6144), A::I32(2560)]);
+}
+
+#[test]
+fn window_mmvq_addresses_follow_the_original_output_banks() {
+    let f = MmvqFixture::new();
+    check_gdn_mmvq_banks(&f);
+    check_qsa_mmvq_banks(&f);
     // a projection of the other layer kind is refused
-    assert!(plan_window_mmvq(&m, &geo, 3, Projection::GdnQkv, &w, rows(0, 1), d).is_err());
-    assert!(plan_window_mmvq(&m, &geo, 4, Projection::QsaK, &w, rows(0, 1), d).is_err());
-    assert!(plan_window_mmvq(&m, &geo, 4, Projection::GdnQkv, &w, rows(0, 9), d).is_err());
+    assert!(f.plan(3, Projection::GdnQkv, rows(0, 1)).is_err());
+    assert!(f.plan(4, Projection::QsaK, rows(0, 1)).is_err());
+    assert!(f.plan(4, Projection::GdnQkv, rows(0, 9)).is_err());
 }
 
 #[test]

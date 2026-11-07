@@ -1,4 +1,7 @@
-//! Tests of tests by topic (moved out of the test file by STRA-338): sealed_assets_are_pinned_and_export_every_named_entry, the_new_gate_asset_is_sealed_with_a_matching_source, asset_set_has_distinct_names_and_the_bf16_projection_module, the_cluster_policy_replaces_only_the_topk_launch_and_keeps_its_arguments ....
+//! Tests of tests by topic (moved out of the test file by STRA-338):
+//! sealed_assets_are_pinned_and_export_every_named_entry, the_new_gate_asset_is_sealed_with_a_matching_source,
+//! asset_set_has_distinct_names_and_the_bf16_projection_module,
+//! the_cluster_policy_replaces_only_the_topk_launch_and_keeps_its_arguments ....
 
 #[allow(unused_imports)]
 use super::*;
@@ -109,30 +112,53 @@ fn rope_constants_refuse_tables_and_non_finite_values() {
     assert!(!QsaRope::new(0.7, 0.5, 0.0, 0.0, 1.0, 1.1).unwrap().is_identity());
 }
 
+/// One multi-token gemv of `n` rows: x = mixed, ldx = 2560, w, y = idx_raw layer 2 row 0, ldy = 128, n_in = 2560,
+/// n_tok.
+fn check_index_k_batched(m: &LayoutMap, l: &[Launch], n: usize) {
+    assert_eq!(l.len(), 1);
+    let nt = if n <= 4 { "ELi4EE" } else { "ELi8EE" };
+    assert!(l[0].entry.contains("ILi256") && l[0].entry.contains(nt), "{}", l[0].entry);
+    assert_eq!((l[0].grid, l[0].block), ([128, 1, 1], [256, 1, 1]));
+    assert_eq!(
+        l[0].args,
+        vec![
+            A::P(at(m, "mixed", 0)),
+            A::I64(2560),
+            A::P(W.index_k_proj),
+            A::P(at(m, "idx_raw_L", 2 * 8 * 128 * 4)),
+            A::I64(128),
+            A::I32(2560),
+            A::I32(n as i32)
+        ]
+    );
+    assert_abi(&l[0]);
+}
+
+/// One single gemv per token, each reading its own `mixed` row and writing its own index row.
+fn check_index_k_per_token(m: &LayoutMap, l: &[Launch]) {
+    assert_eq!(l.len(), 3);
+    for (t, launch) in l.iter().enumerate() {
+        assert_eq!(launch.entry, "mtp_full_mmvf256");
+        assert_eq!(
+            launch.args,
+            vec![
+                A::P(at(m, "mixed", t * 2560 * 4)),
+                A::P(W.index_k_proj),
+                A::P(at(m, "idx_raw_L", t * 128 * 4)),
+                A::I32(2560)
+            ]
+        );
+        assert_abi(launch);
+    }
+}
+
 #[test]
 fn index_k_is_one_multi_gemv_when_batched_and_a_single_gemv_per_token_otherwise() {
     let (m, g) = setup();
     let w = window(&m, g);
     for n in 2..=8usize {
         let l = w.index_k(2, &layer(), rows(0, n), true).unwrap();
-        assert_eq!(l.len(), 1);
-        let nt = if n <= 4 { "ELi4EE" } else { "ELi8EE" };
-        assert!(l[0].entry.contains("ILi256") && l[0].entry.contains(nt), "{}", l[0].entry);
-        assert_eq!((l[0].grid, l[0].block), ([128, 1, 1], [256, 1, 1]));
-        // x = mixed, ldx = 2560, w, y = idx_raw layer 2 row 0, ldy = 128, n_in = 2560, n_tok
-        assert_eq!(
-            l[0].args,
-            vec![
-                A::P(at(&m, "mixed", 0)),
-                A::I64(2560),
-                A::P(W.index_k_proj),
-                A::P(at(&m, "idx_raw_L", 2 * 8 * 128 * 4)),
-                A::I64(128),
-                A::I32(2560),
-                A::I32(n as i32)
-            ]
-        );
-        assert_abi(&l[0]);
+        check_index_k_batched(&m, &l, n);
     }
     // second group rows 3..5 of an 8 row bank: x at row 3, y at (layer 11 * 8 + 3) * 128 floats
     let l = w.index_k(11, &layer(), rows(3, 5), true).unwrap();
@@ -140,20 +166,7 @@ fn index_k_is_one_multi_gemv_when_batched_and_a_single_gemv_per_token_otherwise(
     assert_eq!(l[0].args[3], A::P(at(&m, "idx_raw_L", (11 * 8 + 3) * 128 * 4)));
     // per token
     let l = w.index_k(0, &layer(), rows(0, 3), false).unwrap();
-    assert_eq!(l.len(), 3);
-    for (t, launch) in l.iter().enumerate() {
-        assert_eq!(launch.entry, "mtp_full_mmvf256");
-        assert_eq!(
-            launch.args,
-            vec![
-                A::P(at(&m, "mixed", t * 2560 * 4)),
-                A::P(W.index_k_proj),
-                A::P(at(&m, "idx_raw_L", t * 128 * 4)),
-                A::I32(2560)
-            ]
-        );
-        assert_abi(launch);
-    }
+    check_index_k_per_token(&m, &l);
     // a lone row is never batched; layer and row bounds
     assert_eq!(w.index_k(0, &layer(), rows(0, 1), true).unwrap_err(), Error::InvalidQwenShape);
     assert_eq!(w.index_k(12, &layer(), rows(0, 2), true).unwrap_err(), Error::InvalidQwenShape);
@@ -218,41 +231,38 @@ fn the_rope_entry_follows_the_declared_abi_and_refuses_scaling_on_frozen_ptx() {
     assert!(id.rope_with(RopeAbi::Frozen, 0x1000, 4, 64, 0x2000).is_err());
 }
 
-#[test]
-fn kv_append_is_one_step_driven_launch_per_row_with_the_host_mirror() {
-    let (m, g) = setup();
-    let w = window(&m, g);
-    let l = w.kv_append(4, &layer(), rows(1, 4)).unwrap();
-    assert_eq!(l.len(), 3);
-    for (i, launch) in l.iter().enumerate() {
-        let t = 1 + i;
-        assert_eq!(
-            (launch.entry, launch.grid, launch.block, launch.shared),
-            ("mtp_original_append", [2, 4, 2], [64, 1, 1], 0)
-        );
-        assert_eq!(
-            launch.args,
-            vec![
-                A::P(KV.resident[0]),
-                A::P(KV.resident[1]),
-                A::P(KV.resident[2]),
-                A::P(KV.resident[3]),
-                A::P(KV.table),
-                A::P(at(&m, "step", t * 16)),
-                A::P(at(&m, "kcur", t * 512 * 4)),
-                A::P(at(&m, "vcur", t * 512 * 4)),
-                A::I32(2),
-                A::I32(256),
-                A::I32(4),
-                A::P(KV.host[0]),
-                A::P(KV.host[1]),
-                A::P(KV.host[2]),
-                A::P(KV.host[3]),
-            ]
-        );
-        assert_abi(launch);
-    }
-    // the binding is validated at capture: aliased owners and short index keys refuse
+/// Row `1 + i` of the window appends through one launch driven by its own step word, with the host mirror.
+fn check_kv_append_launch(m: &LayoutMap, launch: &Launch, i: usize) {
+    let t = 1 + i;
+    assert_eq!(
+        (launch.entry, launch.grid, launch.block, launch.shared),
+        ("mtp_original_append", [2, 4, 2], [64, 1, 1], 0)
+    );
+    assert_eq!(
+        launch.args,
+        vec![
+            A::P(KV.resident[0]),
+            A::P(KV.resident[1]),
+            A::P(KV.resident[2]),
+            A::P(KV.resident[3]),
+            A::P(KV.table),
+            A::P(at(m, "step", t * 16)),
+            A::P(at(m, "kcur", t * 512 * 4)),
+            A::P(at(m, "vcur", t * 512 * 4)),
+            A::I32(2),
+            A::I32(256),
+            A::I32(4),
+            A::P(KV.host[0]),
+            A::P(KV.host[1]),
+            A::P(KV.host[2]),
+            A::P(KV.host[3]),
+        ]
+    );
+    assert_abi(launch);
+}
+
+/// The binding is validated at capture: aliased owners, short index keys and an unaligned table refuse.
+fn check_kv_append_refusals(w: &QsaWindow<'_>) {
     let mut bad = layer();
     bad.kv.host[1] = bad.kv.resident[0];
     assert_eq!(w.kv_append(0, &bad, rows(0, 1)).unwrap_err(), Error::OutputAliasesInput);
@@ -268,6 +278,18 @@ fn kv_append_is_one_step_driven_launch_per_row_with_the_host_mirror() {
     let mut unaligned = layer();
     unaligned.kv.table += 4;
     assert!(w.kv_append(0, &unaligned, rows(0, 1)).is_err());
+}
+
+#[test]
+fn kv_append_is_one_step_driven_launch_per_row_with_the_host_mirror() {
+    let (m, g) = setup();
+    let w = window(&m, g);
+    let l = w.kv_append(4, &layer(), rows(1, 4)).unwrap();
+    assert_eq!(l.len(), 3);
+    for (i, launch) in l.iter().enumerate() {
+        check_kv_append_launch(&m, launch, i);
+    }
+    check_kv_append_refusals(&w);
 }
 
 #[test]

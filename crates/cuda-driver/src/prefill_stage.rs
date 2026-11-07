@@ -60,14 +60,15 @@ pub(crate) fn fast_rec() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_FAST_REC").is_ok_and(|v| v == "1"))
 }
-/// Per-arm override of the prompt recurrence for paired A/B passes in one process (-1: none, 0: the sealed Original kernel, 1: the kh kernel,
-/// 2: the two-barrier kernel).
+/// Per-arm override of the prompt recurrence for paired A/B passes in one process (-1: none, 0: the sealed Original
+/// kernel, 1: the kh kernel, 2: the two-barrier kernel).
 static GDN_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 pub fn set_gdn_override(value: i8) {
     GDN_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
 }
-/// `LELEKA_PREFILL_GDN_NOSTORE=0` keeps the store of the normalised FP32 values in the GDN output norm (the A/B arm); the default is the kernel without
-/// that dead store (`leleka_prefill_gdn_out_norm_y16`, docs/upstream-port-plan.md row 2.4). A per-arm override wins.
+/// `LELEKA_PREFILL_GDN_NOSTORE=0` keeps the store of the normalised FP32 values in the GDN output norm (the A/B arm);
+/// the default is the kernel without that dead store (`leleka_prefill_gdn_out_norm_y16`, docs/upstream-port-plan.md row
+/// 2.4). A per-arm override wins.
 pub(crate) fn gdn_nostore() -> bool {
     match NOSTORE_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
         0 => return false,
@@ -83,9 +84,11 @@ static NOSTORE_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::Atomic
 pub fn set_gdn_nostore_override(value: i8) {
     NOSTORE_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
 }
-/// `LELEKA_PREFILL_GDN_KH`: the recurrence with one thread for the three value heads of a key head (Strata `gdn_rec_kh_kernel`, upstream
-/// 4e69f974; docs/upstream-port-plan.md row 2.4). Bit-identical to the Original's recurrence (`gdn_recurrence_kh_equals_...` probe). `1` on,
-/// `0` off; unset: see `GDN_KH_DEFAULT`. It needs all 64 of its blocks resident at once, so it is used only on a native sm_120 device.
+/// `LELEKA_PREFILL_GDN_KH`: the recurrence with one thread for the three value heads of a key head (Strata
+/// `gdn_rec_kh_kernel`, upstream 4e69f974; docs/upstream-port-plan.md row 2.4). Bit-identical to the Original's
+/// recurrence (`gdn_recurrence_kh_equals_...` probe). `1` on,
+/// `0` off; unset: see `GDN_KH_DEFAULT`. It needs all 64 of its blocks resident at once, so it is used only on a native
+/// sm_120 device.
 pub(crate) fn gdn_kh_requested() -> bool {
     match GDN_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
         1 => return true,

@@ -38,7 +38,8 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
             Ok((k.handle.ok_or(Error::ContextPoisoned)?, v.handle.ok_or(Error::ContextPoisoned)?))
         })
     }
-    /// The prior prefix is the one the new cells extend, and `t` more cells fit the serving context. Returns the new end.
+    /// The prior prefix is the one the new cells extend, and `t` more cells fit the serving context. Returns the new
+    /// end.
     pub(super) fn admit_append(
         &mut self,
         workspace: &mut NativeBatchWorkspace<'ctx>,

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalQsaMappedPrefix, impl OriginalQsaMappedAppend, impl QsaPromptKv, impl OriginalQsaMappedJournal, impl OriginalQsaMappedJournal.
+//! Moved out of the parent module by STRA-338: impl OriginalQsaMappedPrefix, impl OriginalQsaMappedAppend, impl
+//! QsaPromptKv, impl OriginalQsaMappedJournal, impl OriginalQsaMappedJournal.
 
 #[allow(unused_imports)]
 use super::*;

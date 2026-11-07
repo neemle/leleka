@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl PleClosedQueue (2), impl Drop_for_PleClosedQueue, fn staging, fn float_staging.
+//! Moved out of the parent module by STRA-338: impl PleClosedQueue (2), impl Drop_for_PleClosedQueue, fn staging, fn
+//! float_staging.
 
 #[allow(unused_imports)]
 use super::compose_phases::ComposeHost;

@@ -1,10 +1,12 @@
-//! Moved out of the parent module by STRA-338: fn assets, fn cluster_assets, fn daily_assets, fn shared_attributes, impl OriginalVerifyQsaPolicy, impl QsaRope ....
+//! Moved out of the parent module by STRA-338: fn assets, fn cluster_assets, fn daily_assets, fn shared_attributes,
+//! impl OriginalVerifyQsaPolicy, impl QsaRope ....
 
 #[allow(unused_imports)]
 use super::*;
 
-/// Every module a QSA producer may launch from; the lead preloads them before capture. The cluster module is not in this list: it is
-/// loaded only when the policy asks for the cluster top-k (`cluster_assets`), since a card below sm_90 cannot load it.
+/// Every module a QSA producer may launch from; the lead preloads them before capture. The cluster module is not in
+/// this list: it is loaded only when the policy asks for the cluster top-k (`cluster_assets`), since a card below sm_90
+/// cannot load it.
 pub(crate) fn assets() -> Vec<&'static AssetSpec> {
     vec![&proj::BF16, &DECODE_POSTOPS, &SPLIT, &KV_APPEND, &SELECT, &RESOLVER, &ATTENTION, &GATE]
 }
@@ -18,8 +20,9 @@ pub(crate) fn daily_assets(policy: &OriginalVerifyQsaPolicy) -> Vec<&'static Ass
 }
 
 /// No QSA kernel needs more than the 48 KiB static shared memory (chunk kernel: 15.5 KiB, multi-query
-/// scores: 16.5 KiB), so no `cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE)` is required; the cluster top-k holds the keys of
-/// ceil(max_blocks / 8) blocks in dynamic shared memory next to ~19 KiB of static, past the 48 KiB limit, and opts in once here.
+/// scores: 16.5 KiB), so no `cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE)` is required; the cluster top-k holds the keys
+/// of ceil(max_blocks / 8) blocks in dynamic shared memory next to ~19 KiB of static, past the 48 KiB limit, and opts
+/// in once here.
 pub(crate) fn shared_attributes(
     policy: &OriginalVerifyQsaPolicy,
     g: &OriginalVerifyGeometry,

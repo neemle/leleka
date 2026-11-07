@@ -1,21 +1,29 @@
-//! claude/decode-sm120-switches: the bitwise decode switches that Strata 0.2.6 turns on by default on a compute capability 12.0 card
-//! (`engine/strata/include/strata/core/sm120_series.hpp`), as switches of the Original-literal verify window.
+//! claude/decode-sm120-switches: the bitwise decode switches that Strata 0.2.6 turns on by default on a compute
+//! capability 12.0 card (`engine/strata/include/strata/core/sm120_series.hpp`), as switches of the Original-literal
+//! verify window.
 //!
-//! Each switch replaces kernels of the window by upstream's faster kernels that compute every output byte as the replaced ones do
-//! (`tools/decode-sm120/sm120_probe.cpp` compares them byte for byte, model-free). One switch, one sealed PTX asset, one commit:
+//! Each switch replaces kernels of the window by upstream's faster kernels that compute every output byte as the
+//! replaced ones do (`tools/decode-sm120/sm120_probe.cpp` compares them byte for byte, model-free). One switch, one
+//! sealed PTX asset, one commit:
 //!
-//! * `ATTN_DAILY` (`sm120_attn_daily.cu`): the decode attention chunk of upstream's `attn_chunk_kernel_pre75` (16 shuffles per cell pair instead of
-//!   60, cell-major probabilities, four V loads in flight) and `attn_merge_v2_kernel` (bounded by the width, loads of 16 chunks in flight).
+//! * `ATTN_DAILY` (`sm120_attn_daily.cu`): the decode attention chunk of upstream's `attn_chunk_kernel_pre75` (16
+//!   shuffles per cell pair instead of 60, cell-major probabilities, four V loads in flight) and
+//!   `attn_merge_v2_kernel` (bounded by the width, loads of 16 chunks in flight).
 //!
-//! * `GU_SWIGLU` (`sm120_gu_swiglu.cu`): the routed experts' gate/up, SwiGLU and q8_1 quantization in one launch of upstream's `native_gu_swiglu_kernel`
-//!   (16-lane rows, a gate row and its up row at once) instead of `window_moe_gu_<T>` + `swiglu_entries_kernel` + `quantize_q8_1_kernel`.
+//! * `GU_SWIGLU` (`sm120_gu_swiglu.cu`): the routed experts' gate/up, SwiGLU and q8_1 quantization in one launch of
+//!   upstream's `native_gu_swiglu_kernel` (16-lane rows, a gate row and its up row at once) instead of
+//!   `window_moe_gu_<T>` + `swiglu_entries_kernel` + `quantize_q8_1_kernel`.
 //!
-//! * `SIDE_MIXER` (`original_gpu_schedule.rs` side streams, ops in `original_verify_window_ops.rs`): upstream's `STRATA_SIDE_MIXER=2`, the GDN part: each GDN layer's
-//!   alpha/beta gates and gate projection are issued on two side streams of the window's graph, beside the qkv projection and the conv, and joined before the
-//!   recurrence. No new kernel; only the graph's dependency edges change. The QSA part of upstream's switch (the indexer chain and the queries chain) is not ported.
+//! * `SIDE_MIXER` (`original_gpu_schedule.rs` side streams, ops in `original_verify_window_ops.rs`): upstream's
+//!   `STRATA_SIDE_MIXER=2`, the GDN part: each GDN layer's alpha/beta gates and gate projection are issued on two
+//!   side streams of the window's graph, beside the qkv projection and the conv, and joined before the recurrence. No
+//!   new kernel; only the graph's dependency edges change. The QSA part of upstream's switch (the indexer chain and
+//!   the queries chain) is not ported.
 //!
-//! Resolution, per window recording (`resolve`): a switch is on when its own variable says so (`LELEKA_SM120_<NAME>=1` on, `=0` off; a card below compute capability 12.x never takes a switch: the PTX is sm_120 only), and
-//! otherwise when the card is a 12.0 one, `LELEKA_SM120_PERF` is not `0`, and the switch is in the set that passed its gates (`DEFAULT_ON`).
+//! Resolution, per window recording (`resolve`): a switch is on when its own variable says so (`LELEKA_SM120_<NAME>=1`
+//! on, `=0` off; a card below compute capability 12.x never takes a switch: the PTX is sm_120 only), and otherwise when
+//! the card is a 12.0 one, `LELEKA_SM120_PERF` is not `0`, and the switch is in the set that passed its gates
+//! (`DEFAULT_ON`).
 use super::kernels::AssetSpec;
 
 pub(crate) const E_ATTN_CHUNK_DAILY: &str = "leleka_qsa_decode_chunk_daily";
@@ -61,9 +69,10 @@ pub(crate) fn gu_swiglu_entry(ty: u32) -> Option<&'static str> {
     GU_SWIGLU_TYPES.iter().position(|t| *t == ty).map(|i| E_GU_SWIGLU[i])
 }
 
-/// The switches that are on by default on a 12.0 card. ATTN_DAILY and GU_SWIGLU are opt-in (`LELEKA_SM120_ATTN_DAILY=1`, `LELEKA_SM120_GU_SWIGLU=1`):
-/// bitwise identical in the replay test, but the paired e2e A/B at 247k showed no measurable gain (switches on 127-131 tok/s, off 125-144), so they are
-/// not shipped on until a paired run shows one.
+/// The switches that are on by default on a 12.0 card. ATTN_DAILY and GU_SWIGLU are opt-in
+/// (`LELEKA_SM120_ATTN_DAILY=1`, `LELEKA_SM120_GU_SWIGLU=1`): bitwise identical in the replay test, but the paired e2e
+/// A/B at 247k showed no measurable gain (switches on 127-131 tok/s, off 125-144), so they are not shipped on until a
+/// paired run shows one.
 pub(crate) const DEFAULT_ON_ATTN_DAILY: bool = false;
 pub(crate) const DEFAULT_ON_GU_SWIGLU: bool = false;
 pub(crate) const DEFAULT_ON_SIDE_MIXER: bool = false;
@@ -83,8 +92,8 @@ fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool 
     }
 }
 
-/// Per-arm overrides for paired A/B arms inside one process (replay arm flags `!attn` / `!noattn`, `!gus` / `!nogus`, `!side` / `!noside`): -1 none, 0 off, 1 on. Read when a
-/// window graph is recorded (every request records its own).
+/// Per-arm overrides for paired A/B arms inside one process (replay arm flags `!attn` / `!noattn`, `!gus` / `!nogus`,
+/// `!side` / `!noside`): -1 none, 0 off, 1 on. Read when a window graph is recorded (every request records its own).
 static OVERRIDE_ATTN_DAILY: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 static OVERRIDE_GU_SWIGLU: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 static OVERRIDE_SIDE_MIXER: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);

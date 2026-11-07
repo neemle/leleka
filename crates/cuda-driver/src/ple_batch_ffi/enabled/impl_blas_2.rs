@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl Blas (2), impl Drop_for_Blas, impl KernelModule, impl Drop_for_KernelModule.
+//! Moved out of the parent module by STRA-338: impl Blas (2), impl Drop_for_Blas, impl KernelModule, impl
+//! Drop_for_KernelModule.
 
 #[allow(unused_imports)]
 use super::*;
@@ -98,7 +99,8 @@ impl KernelModule {
             (self.launch)(function, grid, 1, 1, block, 1, 1, 0, stream, pointers, std::ptr::null_mut())
         })
     }
-    /// `cuLaunchKernelEx` with a thread-block cluster (sm_90+): grid `[x, y, 1]`, `block` threads, cluster `[cx, 1, 1]`,
+    /// `cuLaunchKernelEx` with a thread-block cluster (sm_90+): grid `[x, y, 1]`, `block` threads, cluster `[cx, 1,
+    /// 1]`,
     /// `smem` bytes of dynamic shared memory (opted in first with `cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE_BYTES)`).
     /// Row 2.5 (`qsa_cluster.cu`). Capturable into a graph like any launch.
     pub(crate) fn launch_cluster(

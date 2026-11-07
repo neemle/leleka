@@ -49,7 +49,7 @@ pub struct DeviceBuffer<'context> {
     pub(super) handle: Option<ffi::BufferHandle>,
     pub(super) bytes: usize,
     pub(super) _thread: PhantomData<Rc<()>>,
-    /// A non-owning alias of memory somebody else owns (a sub-range of a slab, mapped host memory): dropping or releasing it
-    /// frees nothing and is never charged to the context. Its owner must outlive every use.
+    /// A non-owning alias of memory somebody else owns (a sub-range of a slab, mapped host memory): dropping or
+    /// releasing it frees nothing and is never charged to the context. Its owner must outlive every use.
     pub(super) borrowed: bool,
 }
