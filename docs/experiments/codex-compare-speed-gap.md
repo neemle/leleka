@@ -293,3 +293,19 @@ A least-squares line through the 29 post-warm-up requests gives 581 ms plus 0.13
 `ab-l3`, 10 pairs, G against A: decode +0.58 % (CI -0.15..+1.31 %), end-to-end +0.07 %, tokens/round +1.71 %, ms/round +1.10 %, VRAM share 90.33 -> 90.28 %. **Both arms logged `expert cache 12192 slots`**: the cache is sized against `min(card free, context budget - allocated)` (`usable_room`, `original_cache_startup.rs`); on the 32 GiB card the card binds, so a larger declared budget adds no slot (the engine saw +177 MiB available for the prefix cache only). The result is a null experiment, not evidence about slots.
 
 Second attempt (`ab-l3h`, jobs `spd-l3c/d`): variant H = `LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130` (opt-in of `vram-footprint-5090.md`, bitwise: it moves only the cache size) and `LELEKA_ORIGINAL_SERVE_VRAM_RESERVE_MIB=500` (from 700): 370 MiB less reserve = about +190 slots, placement class, an upper bound of what ~+200 slots are worth. The slot count has to be read from the H log before the pairs are used.
+
+### Lever 5 first A/B (R = `LELEKA_REFILL_DEFER=on`) and lever 3 H: both invalid, the job script leaked their variables
+
+`ab-l5` (10 pairs): decode -0.65 % (CI -1.60..+0.30 %), end-to-end -0.26 % (-1.52..+0.99 %), `pf_ms` per request 866 -> 870 (mean paired difference +6.9 ms, sd 17.6): **no change in the prefill time at all**. Cause found afterwards: `spd_ab_job.sh` unset a fixed list of variables between blocks and the list did not contain `LELEKA_REFILL_DEFER`, so every A block after the first R block ran with the deferral on (the pair order `A R R A A R R A` makes half of the A blocks contaminated). The same hole applied to the lever 3 variable pair of H (`DECODE_RESERVE_MIB`, `VRAM_RESERVE_MIB`) and to Q. Levers 1, 3-G, 6 and 7 were not affected (their variables, `FLOOR` and `UPX` were reset per block). The script now unsets all of them (commit of this section); the contaminated outputs are kept as `runs/ab-l5-contaminated` and `runs/ab-l3h-contaminated` and are not evidence. `spd-l3e/f` (H against A) and `spd-l5c/d` (R against A) rerun the pairs into `runs/ab-l3v2` and `runs/ab-l5v2`.
+
+### Lever 5, where a small tail's prefill goes (`prof-l5/Q.1`, `PREFILL-PROFILE` per chunk, `PREFILL_PROFILE_SYNC=1`, 31 chunks; ms)
+
+| tokens in chunk | total | moe | moe.ring | gdn | qsa | input |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 238 | 492 | 374 | 355 | 52 | 46 | 3 |
+| 278 | 558 | 424 | 404 | 66 | 42 | 8 |
+| 541 | 696 | 546 | 522 | 74 | 46 | 7 |
+| 1,242 | 738 | 516 | 475 | 108 | 56 | 18 |
+| 1,416 | 861 | 601 | 565 | 120 | 83 | 14 |
+
+For a tail under about 1,500 tokens **72-80 % of the chunk is `moe.ring`**: the per-layer expert copy ring (48 layers, about 7.4 ms per layer even for 238 tokens, 355 ms in all). It barely grows with the tokens (238 -> 1,416 tokens: +210 ms), which is the fixed cost found in the product's profile lines (about 490 ms of read). GDN, QSA and the input stage together are under 120 ms. The prompt stream (`STRATA_PREFILL_STREAM_MIN`, 4096 rows) is off for these chunks. Whether the ring is bandwidth-bound (bytes of the non-resident routed experts at 36-47 GB/s) or latency-bound (48 synchronous per-layer round trips) is not known from the existing counters: `PREFILL-COPY` is only printed for streamed chunks. Code proposal (needs the orchestrator's word): see the report of 2026-11-08.
