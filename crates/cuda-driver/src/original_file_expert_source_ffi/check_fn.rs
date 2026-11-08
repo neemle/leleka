@@ -126,11 +126,11 @@ impl Api {
     pub(crate) fn exchange_copy(
         &self,
         arena: &Arena,
-        offset: usize,
+        span: ArenaSpan,
         source: super::super::BufferHandle,
-        bytes: usize,
         stream: usize,
     ) -> Result<()> {
+        let ArenaSpan { offset, bytes } = span;
         source.validate_extent(bytes)?;
         if bytes == 0 || offset.checked_add(bytes).is_none_or(|n| n > arena.bytes) || arena.address == 0 {
             return Err(Error::InvalidSize);

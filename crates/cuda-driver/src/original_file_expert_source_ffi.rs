@@ -20,6 +20,12 @@ pub(crate) struct Api {
     alias: Alias,
     dtoh: DtoH,
 }
+/// A byte range inside an `Arena`: where a copy lands and how long it is.
+#[derive(Clone, Copy)]
+pub(crate) struct ArenaSpan {
+    pub(crate) offset: usize,
+    pub(crate) bytes: usize,
+}
 /// Raw allocation is not readable until every retained fill job has joined.
 /// No Drop CUDA call without a genuine entered Context; actor closes explicitly.
 pub(crate) struct Arena {

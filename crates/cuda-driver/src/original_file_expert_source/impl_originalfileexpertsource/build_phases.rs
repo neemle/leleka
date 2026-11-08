@@ -17,6 +17,19 @@ pub(super) struct Layout {
     pub(super) physical: usize,
 }
 
+/// The ranked experts placed so far: each one's arena offset and the byte end of the last placement.
+pub(super) struct RankedPlacement {
+    offsets: Vec<usize>,
+    end: usize,
+}
+
+/// What `fill_arena` copies into the arena: the layout, the residency options and the stack size of the fill workers.
+pub(super) struct ArenaFillPlan<'a> {
+    pub(super) layout: &'a Layout,
+    pub(super) options: OriginalResidentOptions,
+    pub(super) stack: usize,
+}
+
 /// Marks the source failed and poisons the context (disjoint fields, so a live `api` borrow stays valid).
 pub(super) fn poison_parts(failed: &mut bool, context: &Context<'_>) {
     *failed = true;
@@ -160,19 +173,18 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
         if layout.budget > (room as u64) {
             layout.budget = room.saturating_sub(256 << 20) as u64;
         }
-        let mut ranked = vec_filled(N, NONE)?;
-        let mut at = 0usize;
+        let mut placement = RankedPlacement { offsets: vec_filled(N, NONE)?, end: 0 };
         let mut held = 0;
         for &entry in rank.unwrap_or_default() {
-            if self.rank_one(entry, &layout.offsets, &mut ranked, &mut at, layout.budget)? {
+            if self.rank_one(entry, &layout.offsets, &mut placement, layout.budget)? {
                 held += 1;
             }
         }
         if options.budget_bytes == u64::MAX && held == 0 {
             return Err(Error::BudgetExceeded);
         }
-        layout.offsets = ranked;
-        layout.bytes = at;
+        layout.offsets = placement.offsets;
+        layout.bytes = placement.end;
         layout.lend = None;
         Ok(())
     }
@@ -181,18 +193,18 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
     fn rank_one(
         &self,
         (l, e): (i32, i32),
-        offsets: &[usize],
-        ranked: &mut [usize],
-        at: &mut usize,
+        planned_offsets: &[usize],
+        placement: &mut RankedPlacement,
         budget: u64,
     ) -> Result<bool> {
+        let RankedPlacement { offsets: ranked, end: at } = placement;
         if l < 0 || e < 0 {
             return Ok(false);
         }
         let Ok(i) = key(l as usize, e as usize) else {
             return Ok(false);
         };
-        if offsets[i] == NONE || ranked[i] != NONE {
+        if planned_offsets[i] == NONE || ranked[i] != NONE {
             return Ok(false);
         }
         let b = self.layer_bytes[l as usize];
@@ -280,14 +292,8 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
     }
 
     /// Pins the arena as asked, then copies every planned expert from the mapped source with worker threads.
-    pub(super) fn fill_arena(
-        &self,
-        api: &abi::Api,
-        arena: &mut abi::Arena,
-        layout: &Layout,
-        options: OriginalResidentOptions,
-        stack: usize,
-    ) -> Result<()> {
+    pub(super) fn fill_arena(&self, api: &abi::Api, arena: &mut abi::Arena, plan: ArenaFillPlan<'_>) -> Result<()> {
+        let ArenaFillPlan { layout, options, stack } = plan;
         if options.pin && arena.pin_limit() == 0 {
             if layout.budget > 0 && options.partial_pin {
                 self.pin_partial(api, arena, layout, options)?;

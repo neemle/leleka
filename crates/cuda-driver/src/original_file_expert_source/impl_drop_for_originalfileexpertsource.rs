@@ -180,7 +180,7 @@ impl OriginalFileExpertSource<'_> {
         let copies = stream.with_enqueue(|h| {
             for (x, b, capacity) in candidates {
                 let b = b.checked_subspan(*capacity, 0, x.bytes)?;
-                api.exchange_copy(arena, x.q * self.maximum, b, x.bytes, h)?;
+                api.exchange_copy(arena, abi::ArenaSpan { offset: x.q * self.maximum, bytes: x.bytes }, b, h)?;
             }
             Ok(())
         });

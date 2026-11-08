@@ -1,7 +1,7 @@
 //! Moved out of the parent module by STRA-338: impl OriginalFileExpertSource (2).
 
 #[allow(unused_imports)]
-use super::build_phases::{alloc_failed, discard_arena, leak_arena, poison_parts};
+use super::build_phases::{ArenaFillPlan, alloc_failed, discard_arena, leak_arena, poison_parts};
 use super::*;
 
 impl<'ctx> OriginalFileExpertSource<'ctx> {
@@ -24,7 +24,7 @@ impl<'ctx> OriginalFileExpertSource<'ctx> {
             Ok(a) => a,
             Err(primary) => return alloc_failed(&mut self.failed, self.context, guard, primary),
         };
-        let prepare = self.fill_arena(api, &mut arena, &layout, options, stack);
+        let prepare = self.fill_arena(api, &mut arena, ArenaFillPlan { layout: &layout, options, stack });
         let pop = guard.finish();
         if pop.is_err() {
             return leak_arena(&mut self.failed, self.context, arena, combine(prepare, pop));
