@@ -178,21 +178,6 @@ fn load_moe<'ctx>(
     Ok(moe)
 }
 
-/// How the prompt executor and its MTP drafter are opened: the stack config, the verifier's widest window and the
-/// drafter request derived from them.
-pub(super) struct ExecutorOpening<'a> {
-    config: &'a StackConfig,
-    verifier_max_t: usize,
-    request: OriginalMtpRequest,
-}
-impl<'a> ExecutorOpening<'a> {
-    /// The opening for a verifier of window width `verifier_max_t`; `coupled` is whether the policy is coupled.
-    pub(super) fn new(config: &'a StackConfig, verifier_max_t: usize, coupled: bool) -> Self {
-        let request = OriginalMtpRequest::ring_int8(verifier_max_t, config.capacity, coupled, MTP_RESIDENT_CELLS);
-        Self { config, verifier_max_t, request }
-    }
-}
-
 /// The prompt executor with its MTP drafter: from the RT directory, or the full MTP owner over the pinned pack.
 pub(super) fn open_executor<'a, 'ctx>(
     binding: &'a ModelBinding,

@@ -1,6 +1,6 @@
 //! Moved out of the parent module by STRA-338: fn cached_mlp_down, fn cached_gate_up_scoped.
 
-use super::project_matrix_fn::{MatrixDims, gate_up_dims, gate_up_prepared_format};
+use super::expert_matrix_projection::{MatrixDims, gate_up_dims, gate_up_prepared_format};
 #[allow(unused_imports)]
 use super::*;
 

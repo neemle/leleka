@@ -79,29 +79,29 @@ struct ScalarHost {
 /// The role buffers of one gate-and-Out run: attended, gate, gated, Out.
 type GateBuffers<'ctx> = [Option<DeviceBuffer<'ctx>>; 4];
 
-#[path = "qsa_resident_scalar/driver_fn.rs"]
-mod driver_fn;
+#[path = "qsa_resident_scalar/scalar_row_admission.rs"]
+mod scalar_row_admission;
 #[allow(unused_imports)]
-use driver_fn::check_scalar_shapes;
+use scalar_row_admission::check_scalar_shapes;
 #[allow(unused_imports)]
-use driver_fn::check_scalar_txn;
+use scalar_row_admission::check_scalar_txn;
 #[allow(unused_imports)]
-use driver_fn::check_txn_input;
+use scalar_row_admission::check_txn_input;
 #[allow(unused_imports)]
-use driver_fn::driver;
+use scalar_row_admission::driver;
 #[allow(unused_imports)]
-use driver_fn::scalar_gate;
-#[path = "qsa_resident_scalar/impl_residentqsascalar.rs"]
-mod impl_residentqsascalar;
+use scalar_row_admission::scalar_gate;
+#[path = "qsa_resident_scalar/scalar_row_run.rs"]
+mod scalar_row_run;
 #[allow(unused_imports)]
-use impl_residentqsascalar::apply_gate;
+use scalar_row_run::apply_gate;
 #[allow(unused_imports)]
-use impl_residentqsascalar::upload_gate_inputs;
-#[path = "qsa_resident_scalar/project_gated_out_fn.rs"]
-mod project_gated_out_fn;
+use scalar_row_run::upload_gate_inputs;
+#[path = "qsa_resident_scalar/gated_out_projection.rs"]
+mod gated_out_projection;
 #[allow(unused_imports)]
-use project_gated_out_fn::gate_and_out;
+use gated_out_projection::gate_and_out;
 #[allow(unused_imports)]
-use project_gated_out_fn::project_gated_out;
+use gated_out_projection::project_gated_out;
 #[allow(unused_imports)]
-use project_gated_out_fn::release_gate_buffers;
+use gated_out_projection::release_gate_buffers;

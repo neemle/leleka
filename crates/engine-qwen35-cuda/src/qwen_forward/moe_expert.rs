@@ -69,57 +69,57 @@ mod moe_activation_reuse_gpu;
 #[cfg(test)]
 mod tests;
 
-mod impl_expertready;
-pub(in crate::qwen_forward) use impl_expertready::ExpertRowRequest;
+mod expert_step;
+pub(in crate::qwen_forward) use expert_step::ExpertRowRequest;
 #[allow(unused_imports)]
-use impl_expertready::StepCuda;
+use expert_step::StepCuda;
 #[allow(unused_imports)]
-use impl_expertready::execute_cuda;
+use expert_step::execute_cuda;
 #[allow(unused_imports)]
-use impl_expertready::execute_cuda_kar;
+use expert_step::execute_cuda_kar;
 #[allow(unused_imports)]
-use impl_expertready::kar_error;
-mod finish_with_parts_fn;
+use expert_step::kar_error;
+mod cached_expert_run;
 #[allow(unused_imports)]
-use finish_with_parts_fn::execute_cuda_cached;
+use cached_expert_run::execute_cuda_cached;
 #[allow(unused_imports)]
-use finish_with_parts_fn::finish_with_parts;
-mod cached_mlp_down_fn;
+use cached_expert_run::finish_with_parts;
+mod scoped_expert_mlp;
 #[allow(unused_imports)]
-use cached_mlp_down_fn::DownProvenance;
+use scoped_expert_mlp::DownProvenance;
 #[allow(unused_imports)]
-use cached_mlp_down_fn::cached_gate_up_scoped;
+use scoped_expert_mlp::cached_gate_up_scoped;
 #[allow(unused_imports)]
-use cached_mlp_down_fn::cached_mlp_down;
-mod expert_mlp_fn;
+use scoped_expert_mlp::cached_mlp_down;
+mod expert_mlp_values;
 #[allow(unused_imports)]
-use expert_mlp_fn::expert_mlp;
+use expert_mlp_values::expert_mlp;
 #[allow(unused_imports)]
-use expert_mlp_fn::finish_cached_mlp;
+use expert_mlp_values::finish_cached_mlp;
 #[allow(unused_imports)]
-use expert_mlp_fn::project_cached_gate_up;
+use expert_mlp_values::project_cached_gate_up;
 #[allow(unused_imports)]
-use expert_mlp_fn::project_retained_gate_up;
-mod project_matrix_fn;
+use expert_mlp_values::project_retained_gate_up;
+mod expert_matrix_projection;
 #[allow(unused_imports)]
-use project_matrix_fn::admit_budget;
+use expert_matrix_projection::admit_budget;
 #[cfg(test)]
 #[allow(unused_imports)]
-use project_matrix_fn::collect_rows;
+use expert_matrix_projection::collect_rows;
 #[allow(unused_imports)]
-use project_matrix_fn::dual_format_kind;
+use expert_matrix_projection::dual_format_kind;
 #[allow(unused_imports)]
-use project_matrix_fn::dual_routed_format;
+use expert_matrix_projection::dual_routed_format;
 #[allow(unused_imports)]
-use project_matrix_fn::launch_cached_prepared;
+use expert_matrix_projection::launch_cached_prepared;
 #[allow(unused_imports)]
-use project_matrix_fn::launch_cached_projection;
+use expert_matrix_projection::launch_cached_projection;
 #[allow(unused_imports)]
-use project_matrix_fn::launch_projection;
+use expert_matrix_projection::launch_projection;
 #[allow(unused_imports)]
-use project_matrix_fn::project_matrix;
+use expert_matrix_projection::project_matrix;
 #[allow(unused_imports)]
-use project_matrix_fn::{DeclaredMatrix, ExpertActivation, ExpertMatrix, MatrixDims};
+use expert_matrix_projection::{DeclaredMatrix, ExpertActivation, ExpertMatrix, MatrixDims};
 mod validate_values_fn;
 #[allow(unused_imports)]
 use validate_values_fn::binding_error;
