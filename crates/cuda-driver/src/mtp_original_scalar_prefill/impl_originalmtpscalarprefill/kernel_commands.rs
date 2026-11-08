@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpScalarPrefill (2).
+//! The scratch layout accessors and the kernel command emitters (`kernel`, `finite`, `q8_guard`, `quant`, `project`,
+//! `gr_args`) of `OriginalMtpScalarPrefill` (STRA-338).
 
 #[allow(unused_imports)]
 use super::*;

@@ -15,7 +15,9 @@
 //! No state is acknowledged from metadata: a region is only readable or
 //! writable through the actual arena or the actual host owner.
 
-use super::{OriginalSessionLayout, OriginalSessionQsaLayout, OriginalSessionSpan, OriginalSessionState};
+use super::{
+    OriginalRingBlocks, OriginalSessionLayout, OriginalSessionQsaLayout, OriginalSessionSpan, OriginalSessionState,
+};
 use crate::{Context, Error, Result};
 
 // ---- plain data and traits: no CUDA types below until `OriginalSessionLayout` (begin)
@@ -44,14 +46,6 @@ pub enum OriginalIdxKind {
 pub enum OriginalKvLayer {
     Owned(usize),
     Draft,
-}
-
-/// The host blocks `[begin, end)` of a drafter ring and the number of ring slots they land in (`block % slots`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct OriginalRingBlocks {
-    pub begin: i64,
-    pub end: i64,
-    pub slots: i64,
 }
 
 /// A byte range of session state.

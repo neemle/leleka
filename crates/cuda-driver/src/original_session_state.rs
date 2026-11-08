@@ -16,9 +16,17 @@ pub(crate) use conversation::OriginalConversationAccess;
 #[allow(unused_imports)]
 pub use conversation::{
     OriginalGeometryFacts, OriginalHostKv, OriginalIdxKind, OriginalKvLayer, OriginalKvPool, OriginalQsaFacts,
-    OriginalRegion, OriginalRingBlocks, OriginalSessionBytes, OriginalSessionControl, OriginalSessionFacts,
+    OriginalRegion, OriginalSessionBytes, OriginalSessionControl, OriginalSessionFacts,
 };
 use std::rc::Rc;
+
+/// The host blocks `[begin, end)` of a drafter ring and the number of ring slots they land in (`block % slots`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct OriginalRingBlocks {
+    pub begin: i64,
+    pub end: i64,
+    pub slots: i64,
+}
 
 const ALIGN: usize = 256;
 const PLE_HIST: usize = 9;

@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpActor (2).
+//! The draft rounds of `OriginalMtpActor` (STRA-338): `draft`, `draft_first` and the verifier-window forms, each taking
+//! the draft-round DTOs of `original_mtp_draft_round.rs`.
 
 #[allow(unused_imports)]
 use super::*;

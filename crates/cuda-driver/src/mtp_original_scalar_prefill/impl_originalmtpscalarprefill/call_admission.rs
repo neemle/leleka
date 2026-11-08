@@ -1,6 +1,6 @@
-//! Moved out of the parent module by STRA-338: impl OriginalMtpScalarPrefill (4). `record_impl` admits the call,
-//! stages the weights and claims the policy; the group loop is in `impl_originalmtpscalarprefill_7.rs` and the capture
-//! of one group in `impl_originalmtpscalarprefill_8.rs`.
+//! The admission of one `OriginalMtpScalarPrefill::record_impl` call (STRA-338): the owner and prompt checks, the
+//! alias checks and weight staging, and the policy claim. The group loop is in `group_loop.rs` and the capture of one
+//! group in `group_capture.rs`.
 
 #[allow(unused_imports)]
 use super::*;
