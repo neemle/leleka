@@ -81,6 +81,27 @@ impl<'a, 'ctx, 'driver> ChunkEnv<'a, 'ctx, 'driver> {
     }
 }
 
+/// What the layers of one prefill chunk advance: the chunk transaction, the previous residuals of the rows the run
+/// covers (the whole chunk, or one window of it), the routed-expert weight cache and the cancellation probe.
+struct ChunkRun<'r, 'chunk, 'driver, Cancel: FnMut() -> bool> {
+    chunk: &'r mut QwenChunkTxn<'chunk, 'driver>,
+    previous: &'r mut [Option<InjectedResidual>],
+    moe_cache: &'r mut MoeWeightCache<'driver>,
+    cancelled: &'r mut Cancel,
+}
+
+impl<'chunk, 'driver, Cancel: FnMut() -> bool> ChunkRun<'_, 'chunk, 'driver, Cancel> {
+    /// The same run narrowed to the rows `first..end` of one window: their previous residuals only.
+    fn window(&mut self, first: usize, end: usize) -> ChunkRun<'_, 'chunk, 'driver, Cancel> {
+        ChunkRun {
+            chunk: &mut *self.chunk,
+            previous: &mut self.previous[first..end],
+            moe_cache: &mut *self.moe_cache,
+            cancelled: &mut *self.cancelled,
+        }
+    }
+}
+
 /// The contexts of the GDN device owners of a chunk and the verification lease they share.
 struct GdnPlan<'ctx> {
     recurrence: Option<&'ctx Context<'ctx>>,
@@ -136,7 +157,8 @@ impl QwenForward {
         let opened = Self::open_chunk(env, session, (tokens, known_next), host_remaining, kar_cache, &mut cancelled)?;
         let (mut chunk, mut previous, lease) = opened;
         gdn.lease = lease;
-        if Self::run_prefill_layers(env, &gdn, layer_bound, (&mut chunk, &mut previous), moe_cache, &mut cancelled)? {
+        let mut run = ChunkRun { chunk: &mut chunk, previous: &mut previous, moe_cache, cancelled: &mut cancelled };
+        if Self::run_prefill_layers(env, &gdn, layer_bound, &mut run)? {
             return Ok(chunk); // Deliberately unfinished: cannot warm or publish.
         }
         Self::finish_prefill_chunk(env, &gdn, output, (&mut chunk, &previous), &mut cancelled)?;

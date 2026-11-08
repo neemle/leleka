@@ -1,5 +1,6 @@
 //! STRA-338 size: one layer of the prefill chunk, its GDN device owner and its windows.
 
+use super::window_ffn::WindowOwners;
 #[allow(unused_imports)]
 use super::*;
 use crate::qwen_forward::gdn::chunk_device::GdnChunkDevice;
@@ -11,14 +12,12 @@ impl QwenForward {
         env: ChunkEnv<'_, 'ctx, 'driver>,
         plan: &GdnPlan<'ctx>,
         layer_bound: Dimension,
-        (chunk, previous): (&mut QwenChunkTxn<'_, 'driver>, &mut Vec<Option<InjectedResidual>>),
-        moe_cache: &mut MoeWeightCache<'driver>,
-        cancelled: &mut impl FnMut() -> bool,
+        run: &mut ChunkRun<'_, '_, 'driver, impl FnMut() -> bool>,
     ) -> Result<bool> {
         for descriptor in env.binding.ordered_layers() {
             let layer = LayerId::new(u64::from(descriptor.index()), layer_bound)?;
             let target = (layer, descriptor.kind());
-            if Self::run_prefill_layer(env, plan, target, chunk, previous, moe_cache, cancelled)? {
+            if Self::run_prefill_layer(env, plan, target, run)? {
                 return Ok(true);
             }
         }
@@ -31,26 +30,23 @@ impl QwenForward {
         env: ChunkEnv<'_, 'ctx, 'driver>,
         plan: &GdnPlan<'ctx>,
         (layer, kind): (LayerId, BoundLayerKind),
-        chunk: &mut QwenChunkTxn<'_, 'driver>,
-        previous: &mut [Option<InjectedResidual>],
-        moe_cache: &mut MoeWeightCache<'driver>,
-        cancelled: &mut impl FnMut() -> bool,
+        run: &mut ChunkRun<'_, '_, 'driver, impl FnMut() -> bool>,
     ) -> Result<bool> {
-        let mut gdn_device = Self::open_gdn_device(env, plan, (layer, kind), chunk, moe_cache)?;
+        let mut gdn_device = Self::open_gdn_device(env, plan, (layer, kind), &mut *run.chunk, &mut *run.moe_cache)?;
         // Complete all actual outer rows of this layer, releasing each
         // bounded window before the next. Kernel geometry remains<=64.
-        let stride = Self::window_stride(env, chunk.len());
-        for first in (0..chunk.len()).step_by(stride) {
-            let window = if env.windowed { Some(chunk.open_micro_window(layer)?) } else { None };
+        let stride = Self::window_stride(env, run.chunk.len());
+        for first in (0..run.chunk.len()).step_by(stride) {
+            let window = if env.windowed { Some(run.chunk.open_micro_window(layer)?) } else { None };
             let target = (layer, kind);
-            Self::run_window(env, target, chunk, previous, moe_cache, &mut gdn_device, cancelled, (first, window))?;
+            Self::run_window(env, target, run, &mut gdn_device, (first, window))?;
         }
         // The last real micro capability has closed and all actual FFN
         // rows completed. Only now materialize/adopt the canonical boundary.
         if let Some(owner) = gdn_device.take() {
-            chunk.finish_gdn_chunk(owner, env.binding, env.dense)?;
+            run.chunk.finish_gdn_chunk(owner, env.binding, env.dense)?;
         }
-        Self::stop_after_layer(env, layer, chunk, previous)
+        Self::stop_after_layer(env, layer, &mut *run.chunk, &*run.previous)
     }
 
     /// A test boundary can stop the chunk unfinished after the first layer; production chunks never stop here.
@@ -137,30 +133,26 @@ impl QwenForward {
     }
 
     /// One bounded window of the layer: attention, FFN rows, experts and the batched FFN injection.
-    #[allow(clippy::too_many_arguments)]
     fn run_window<'ctx, 'driver>(
         env: ChunkEnv<'_, 'ctx, 'driver>,
         (layer, kind): (LayerId, BoundLayerKind),
-        chunk: &mut QwenChunkTxn<'_, 'driver>,
-        previous: &mut [Option<InjectedResidual>],
-        moe_cache: &mut MoeWeightCache<'driver>,
+        run: &mut ChunkRun<'_, '_, 'driver, impl FnMut() -> bool>,
         gdn_device: &mut Option<GdnChunkDevice<'ctx>>,
-        cancelled: &mut impl FnMut() -> bool,
         (first, window): (usize, Option<ChunkMicroWindow>),
     ) -> Result<()> {
-        let count = chunk.micro_len()?;
+        let count = run.chunk.micro_len()?;
         let end = first.checked_add(count).ok_or(Error::Overflow)?;
-        if end > chunk.len() || chunk.micro_row_index(0)? != first {
+        if end > run.chunk.len() || run.chunk.micro_row_index(0)? != first {
             return Err(Error::IdentityMismatch);
         }
         let target = (layer, kind);
-        let rows =
-            Self::prepare_window_rows(env, target, chunk, (previous, moe_cache), gdn_device, cancelled, (first, end))?;
-        Self::finish_window(env, layer, chunk, (&mut previous[first..end], moe_cache), cancelled, (rows, first))?;
+        let rows = Self::prepare_window_rows(env, target, run, gdn_device, (first, end))?;
+        let window_previous = &mut run.previous[first..end];
+        Self::finish_window(env, layer, run.chunk, (window_previous, run.moe_cache), run.cancelled, (rows, first))?;
         // All temporaries/projection borrows were consumed or dropped.
         // Consuming this actual capability is the sole window transition.
         if let Some(window) = window {
-            chunk.close_micro_window(window)?;
+            run.chunk.close_micro_window(window)?;
         }
         Ok(())
     }
@@ -183,31 +175,22 @@ impl QwenForward {
     }
 
     /// The attention reads, projected columns and prepared FFN rows of the window rows `first..end`.
-    #[allow(clippy::too_many_arguments)]
     fn prepare_window_rows<'ctx, 'driver>(
         env: ChunkEnv<'_, 'ctx, 'driver>,
         (layer, kind): (LayerId, BoundLayerKind),
-        chunk: &mut QwenChunkTxn<'_, 'driver>,
-        (previous, moe_cache): (&mut [Option<InjectedResidual>], &mut MoeWeightCache<'driver>),
+        run: &mut ChunkRun<'_, '_, 'driver, impl FnMut() -> bool>,
         gdn_device: &mut Option<GdnChunkDevice<'ctx>>,
-        cancelled: &mut impl FnMut() -> bool,
         (first, end): (usize, usize),
     ) -> Result<(Vec<ChunkFfnRow>, Option<NativeMoe<'driver>>)> {
+        let (chunk, previous, moe_cache) = (&mut *run.chunk, &*run.previous, &mut *run.moe_cache);
         let (attention, bank) =
-            Self::read_window_attention(env, layer, chunk, previous, moe_cache, cancelled, (first, end))?;
+            Self::read_window_attention(env, layer, chunk, previous, moe_cache, &mut *run.cancelled, (first, end))?;
         let retain_gdn = gdn_device.is_some();
         let mut projected =
-            Self::project_window(env, (layer, kind), chunk, &attention, (retain_gdn, (first, end - first)))?;
-        let prepared = Self::prepare_window_ffn(
-            env,
-            (layer, kind),
-            chunk,
-            &mut previous[first..end],
-            (attention.as_slice(), projected.as_mut_slice()),
-            bank,
-            (gdn_device, moe_cache),
-            cancelled,
-        )?;
+            Self::project_window(env, (layer, kind), run.chunk, &attention, (retain_gdn, (first, end - first)))?;
+        let rows = (attention.as_slice(), projected.as_mut_slice());
+        let owners = WindowOwners { bank, gdn_device };
+        let prepared = Self::prepare_window_ffn(env, (layer, kind), &mut run.window(first, end), rows, owners)?;
         drop(projected);
         drop(attention);
         Ok(prepared)
