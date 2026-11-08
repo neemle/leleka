@@ -44,23 +44,23 @@ struct Verifier<'a> {
     error: Option<ConvError>,
 }
 
-mod impl_layout;
+mod layout;
 #[allow(unused_imports)]
-pub use impl_layout::kv_bytes;
+pub use layout::kv_bytes;
 #[allow(unused_imports)]
-pub use impl_layout::kv_capture_bytes;
+pub use layout::kv_capture_bytes;
 #[allow(unused_imports)]
-use impl_layout::kv_q4_bytes_per_head;
+use layout::kv_q4_bytes_per_head;
 #[allow(unused_imports)]
-use impl_layout::layout;
+use layout::layout;
 #[allow(unused_imports)]
-use impl_layout::region;
+use layout::region;
 #[allow(unused_imports)]
-use impl_layout::transfer_err;
+use layout::transfer_err;
 #[allow(unused_imports)]
-use impl_layout::valid;
+use layout::valid;
 #[allow(unused_imports)]
-use impl_layout::valid_extent;
+use layout::valid_extent;
 mod kv_image_save_restore;
 #[allow(unused_imports)]
 pub use kv_image_save_restore::kv_restore;

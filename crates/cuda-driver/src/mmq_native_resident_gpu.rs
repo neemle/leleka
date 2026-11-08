@@ -303,33 +303,33 @@ fn actual_expert215_native_resident_gu_and_same_source_down_diagnostic() {
     );
 }
 
-#[path = "mmq_native_resident_gpu/digest_fn.rs"]
-mod digest_fn;
+#[path = "mmq_native_resident_gpu/digest.rs"]
+mod digest;
 #[allow(unused_imports)]
-use digest_fn::associate;
+use digest::associate;
 #[allow(unused_imports)]
-use digest_fn::digest;
+use digest::digest;
 #[allow(unused_imports)]
-use digest_fn::download;
+use digest::download;
 #[allow(unused_imports)]
-use digest_fn::fixture;
+use digest::fixture;
 #[allow(unused_imports)]
-use digest_fn::floats;
+use digest::floats;
 #[allow(unused_imports)]
-use digest_fn::half_bits;
+use digest::half_bits;
 #[allow(unused_imports)]
-use digest_fn::measure;
+use digest::measure;
 #[allow(unused_imports)]
-use digest_fn::ordered;
+use digest::ordered;
 #[allow(unused_imports)]
-use digest_fn::prefix;
+use digest::prefix;
 #[allow(unused_imports)]
-use digest_fn::read;
+use digest::read;
 #[allow(unused_imports)]
-use digest_fn::upload;
+use digest::upload;
 #[allow(unused_imports)]
-use digest_fn::write_file;
-#[path = "mmq_native_resident_gpu/native_hidden_q8_fn.rs"]
-mod native_hidden_q8_fn;
+use digest::write_file;
+#[path = "mmq_native_resident_gpu/native_hidden_q8.rs"]
+mod native_hidden_q8;
 #[allow(unused_imports)]
-use native_hidden_q8_fn::native_hidden_q8;
+use native_hidden_q8::native_hidden_q8;

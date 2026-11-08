@@ -198,8 +198,8 @@ pub struct PrefixStore<N, B> {
 #[cfg(test)]
 mod tests;
 
-mod decayed_fn;
-mod impl_default_for_policyparams;
-mod impl_prefixstore;
+mod decayed;
+mod policy_params_default;
+mod prefix_store;
 #[allow(unused_imports)]
-use decayed_fn::decayed;
+use decayed::decayed;

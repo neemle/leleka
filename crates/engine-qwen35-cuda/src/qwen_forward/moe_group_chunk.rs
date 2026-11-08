@@ -71,55 +71,55 @@ pub(crate) use direct_gpu::LoadedArms;
 #[path = "moe_group_adaptive.rs"]
 mod adaptive;
 
-#[path = "moe_group_chunk/impl_preparedmoerow.rs"]
-mod impl_preparedmoerow;
-pub(in crate::qwen_forward) use impl_preparedmoerow::ChunkFfnLayer;
+#[path = "moe_group_chunk/prepared_moe_row.rs"]
+mod prepared_moe_row;
+pub(in crate::qwen_forward) use prepared_moe_row::ChunkFfnLayer;
 #[allow(unused_imports)]
-use impl_preparedmoerow::grouped_pairs;
-#[path = "moe_group_chunk/bound_rows_fn.rs"]
-mod bound_rows_fn;
-#[path = "moe_group_chunk/execute_bound_fn.rs"]
-mod execute_bound_fn;
+use prepared_moe_row::grouped_pairs;
+#[path = "moe_group_chunk/bound_rows.rs"]
+mod bound_rows;
+#[path = "moe_group_chunk/execute_bound.rs"]
+mod execute_bound;
 #[allow(unused_imports)]
-use execute_bound_fn::execute_bound;
-#[path = "moe_group_chunk/project_group_fn.rs"]
-mod project_group_fn;
+use execute_bound::execute_bound;
+#[path = "moe_group_chunk/project_group.rs"]
+mod project_group;
 #[allow(unused_imports)]
-use project_group_fn::{ExpertGroup, project_group};
-#[path = "moe_group_chunk/project_group_direct_fn.rs"]
-mod project_group_direct_fn;
+use project_group::{ExpertGroup, project_group};
+#[path = "moe_group_chunk/packet_run_project_group_direct.rs"]
+mod packet_run_project_group_direct;
 #[path = "moe_group_chunk/project_group_shared_fns.rs"]
 mod project_group_shared_fns;
-#[path = "moe_group_chunk/project_group_source_consumers_fn.rs"]
-mod project_group_source_consumers_fn;
-#[path = "moe_group_chunk/project_group_source_fenced_fn.rs"]
-mod project_group_source_fenced_fn;
+#[path = "moe_group_chunk/project_group_source_consumers.rs"]
+mod project_group_source_consumers;
+#[path = "moe_group_chunk/project_group_source_fenced.rs"]
+mod project_group_source_fenced;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
-use project_group_source_consumers_fn::project_group_source_consumers;
+use project_group_source_consumers::project_group_source_consumers;
 #[path = "moe_group_chunk/direct_packets_fns.rs"]
 mod direct_packets_fns;
-#[path = "moe_group_chunk/ordered_down_refusal_fn.rs"]
-mod ordered_down_refusal_fn;
+#[path = "moe_group_chunk/ordered_down_refusal.rs"]
+mod ordered_down_refusal;
 #[allow(unused_imports)]
-use ordered_down_refusal_fn::PacketGroupMembers;
+use ordered_down_refusal::PacketGroupMembers;
 #[allow(unused_imports)]
-use ordered_down_refusal_fn::finish_shared;
+use ordered_down_refusal::finish_shared;
 #[allow(unused_imports)]
-use ordered_down_refusal_fn::finish_shared_queued;
+use ordered_down_refusal::finish_shared_queued;
 #[allow(unused_imports)]
-use ordered_down_refusal_fn::ordered_down_refusal;
+use ordered_down_refusal::ordered_down_refusal;
 #[allow(unused_imports)]
-use ordered_down_refusal_fn::use_direct_packets;
+use ordered_down_refusal::use_direct_packets;
 #[allow(unused_imports)]
-use ordered_down_refusal_fn::use_shared_tail;
+use ordered_down_refusal::use_shared_tail;
 #[allow(unused_imports)]
-use ordered_down_refusal_fn::validate_packet_pairs;
-#[path = "moe_group_chunk/finish_shared_with_fn.rs"]
-mod finish_shared_with_fn;
+use ordered_down_refusal::validate_packet_pairs;
+#[path = "moe_group_chunk/finish_shared_with.rs"]
+mod finish_shared_with;
 #[allow(unused_imports)]
-use finish_shared_with_fn::RowTail;
+use finish_shared_with::RowTail;
 #[allow(unused_imports)]
-use finish_shared_with_fn::finish_shared_with;
+use finish_shared_with::finish_shared_with;
 #[allow(unused_imports)]
-use finish_shared_with_fn::uses_adaptive;
+use finish_shared_with::uses_adaptive;

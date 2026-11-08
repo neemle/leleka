@@ -265,52 +265,52 @@ mod tests;
 #[cfg(test)]
 mod tier_env_tests;
 
-mod tail_skip_rank_fn;
+mod tail_skip_rank;
 #[allow(unused_imports)]
-pub(crate) use tail_skip_rank_fn::effective_tail_rank;
+pub(crate) use tail_skip_rank::effective_tail_rank;
 #[allow(unused_imports)]
-pub(crate) use tail_skip_rank_fn::set_tail_skip_arm;
+pub(crate) use tail_skip_rank::set_tail_skip_arm;
 #[cfg(test)]
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use tail_skip_rank_fn::split_group;
+pub(in crate::qwen_forward) use tail_skip_rank::split_group;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use tail_skip_rank_fn::split_group_tail;
+pub(in crate::qwen_forward) use tail_skip_rank::split_group_tail;
 #[allow(unused_imports)]
-pub(crate) use tail_skip_rank_fn::tail_skip_rank;
-mod split_group_pcie_fn;
+pub(crate) use tail_skip_rank::tail_skip_rank;
+mod split_group_pcie;
 #[allow(unused_imports)]
-use split_group_pcie_fn::adapt_decay;
+use split_group_pcie::adapt_decay;
 #[allow(unused_imports)]
-use split_group_pcie_fn::adapt_tuning;
+use split_group_pcie::adapt_tuning;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use split_group_pcie_fn::choose_swaps;
+pub(in crate::qwen_forward) use split_group_pcie::choose_swaps;
 #[cfg(test)]
 #[allow(unused_imports)]
-use split_group_pcie_fn::choose_swaps_reference;
+use split_group_pcie::choose_swaps_reference;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use split_group_pcie_fn::pcie_locked_only;
+pub(in crate::qwen_forward) use split_group_pcie::pcie_locked_only;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use split_group_pcie_fn::split_group_pcie;
+pub(in crate::qwen_forward) use split_group_pcie::split_group_pcie;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use split_group_pcie_fn::{PcieSplitPolicy, RoutedGroup};
-mod impl_std_fmt_debug;
+pub(in crate::qwen_forward) use split_group_pcie::{PcieSplitPolicy, RoutedGroup};
+mod span_cache_and_pcie_lag;
 #[allow(unused_imports)]
-use impl_std_fmt_debug::span_cache_enabled;
-mod source_spans_fn;
+use span_cache_and_pcie_lag::span_cache_enabled;
+mod source_spans;
 #[allow(unused_imports)]
-pub(super) use source_spans_fn::source_spans;
+pub(super) use source_spans::source_spans;
 #[allow(unused_imports)]
-use source_spans_fn::swap_wait;
-mod open_tier_fn;
+use source_spans::swap_wait;
+mod open_tier;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use open_tier_fn::loan_slots;
+pub(in crate::qwen_forward) use open_tier::loan_slots;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use open_tier_fn::open_tier;
+pub(in crate::qwen_forward) use open_tier::open_tier;
 #[allow(unused_imports)]
-use open_tier_fn::pin_resident_complement;
+use open_tier::pin_resident_complement;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use open_tier_fn::refill_defer_enabled;
+pub(in crate::qwen_forward) use open_tier::refill_defer_enabled;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use open_tier_fn::refill_lent;
+pub(in crate::qwen_forward) use open_tier::refill_lent;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use open_tier_fn::settle_refill;
+pub(in crate::qwen_forward) use open_tier::settle_refill;

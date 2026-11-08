@@ -80,10 +80,10 @@ mod locked_tests {
     }
 }
 
-mod impl_context;
+mod context;
 #[allow(unused_imports)]
-pub(crate) use impl_context::aligned_copy_enabled;
-mod impl_drop_for_mappedexpertbank;
-mod impl_mappedexpertbank;
+pub(crate) use context::aligned_copy_enabled;
+mod mapped_expert_bank_drop;
+mod mapped_expert_bank_methods;
 #[allow(unused_imports)]
-use impl_drop_for_mappedexpertbank::range_covered;
+use mapped_expert_bank_drop::range_covered;

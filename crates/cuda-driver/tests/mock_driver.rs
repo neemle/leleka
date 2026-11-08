@@ -6,160 +6,160 @@ use std::{fs, path::PathBuf, process::Command};
 #[path = "mock_driver/isolated_cpu_elf_matrix.rs"]
 mod isolated_cpu_elf_matrix;
 
-#[path = "mock_driver/trace_fn.rs"]
-mod trace_fn;
+#[path = "mock_driver/trace.rs"]
+mod trace;
 #[allow(unused_imports)]
-use trace_fn::bootstrap_allocation_bounds;
+use trace::bootstrap_allocation_bounds;
 #[allow(unused_imports)]
-use trace_fn::bootstrap_buffer_bounds;
+use trace::bootstrap_buffer_bounds;
 #[allow(unused_imports)]
-use trace_fn::bootstrap_buffer_path;
+use trace::bootstrap_buffer_path;
 #[allow(unused_imports)]
-use trace_fn::bootstrap_child;
+use trace::bootstrap_child;
 #[allow(unused_imports)]
-use trace_fn::bootstrap_create;
+use trace::bootstrap_create;
 #[allow(unused_imports)]
-use trace_fn::bootstrap_early_fault;
+use trace::bootstrap_early_fault;
 #[allow(unused_imports)]
-use trace_fn::bootstrap_load_failure;
+use trace::bootstrap_load_failure;
 #[allow(unused_imports)]
-use trace_fn::configure_faults;
+use trace::configure_faults;
 #[allow(unused_imports)]
-use trace_fn::cuda_errors;
+use trace::cuda_errors;
 #[allow(unused_imports)]
-use trace_fn::run_fixture_case;
+use trace::run_fixture_case;
 #[allow(unused_imports)]
-use trace_fn::scenario_command;
+use trace::scenario_command;
 #[allow(unused_imports)]
-use trace_fn::scenario_failure;
+use trace::scenario_failure;
 #[allow(unused_imports)]
-use trace_fn::trace;
+use trace::trace;
 #[allow(unused_imports)]
-use trace_fn::valid_context_trace;
-#[path = "mock_driver/bootstrap_copies_fn.rs"]
-mod bootstrap_copies_fn;
+use trace::valid_context_trace;
+#[path = "mock_driver/bootstrap_copies.rs"]
+mod bootstrap_copies;
 #[allow(unused_imports)]
-use bootstrap_copies_fn::bootstrap_close;
+use bootstrap_copies::bootstrap_close;
 #[allow(unused_imports)]
-use bootstrap_copies_fn::bootstrap_copies;
+use bootstrap_copies::bootstrap_copies;
 #[allow(unused_imports)]
-use bootstrap_copies_fn::bootstrap_copy_errors;
+use bootstrap_copies::bootstrap_copy_errors;
 #[allow(unused_imports)]
-use bootstrap_copies_fn::bootstrap_copy_trace;
+use bootstrap_copies::bootstrap_copy_trace;
 #[allow(unused_imports)]
-use bootstrap_copies_fn::bootstrap_dtoh_fault;
+use bootstrap_copies::bootstrap_dtoh_fault;
 #[allow(unused_imports)]
-use bootstrap_copies_fn::bootstrap_failed_copy_sync;
+use bootstrap_copies::bootstrap_failed_copy_sync;
 #[allow(unused_imports)]
-use bootstrap_copies_fn::bootstrap_final_trace;
+use bootstrap_copies::bootstrap_final_trace;
 #[allow(unused_imports)]
-use bootstrap_copies_fn::bootstrap_htod_fault;
+use bootstrap_copies::bootstrap_htod_fault;
 #[allow(unused_imports)]
-use bootstrap_copies_fn::bootstrap_pending_trace;
+use bootstrap_copies::bootstrap_pending_trace;
 #[allow(unused_imports)]
-use bootstrap_copies_fn::bootstrap_release;
+use bootstrap_copies::bootstrap_release;
 #[allow(unused_imports)]
-use bootstrap_copies_fn::vector_call;
+use bootstrap_copies::vector_call;
 #[allow(unused_imports)]
-use bootstrap_copies_fn::vector_child;
+use bootstrap_copies::vector_child;
 #[allow(unused_imports)]
-use bootstrap_copies_fn::vector_count;
+use bootstrap_copies::vector_count;
 #[allow(unused_imports)]
-use bootstrap_copies_fn::vector_fixture;
-#[path = "mock_driver/vector_bounds_fn.rs"]
-mod vector_bounds_fn;
+use bootstrap_copies::vector_fixture;
+#[path = "mock_driver/vector_bounds.rs"]
+mod vector_bounds;
 #[allow(unused_imports)]
-use vector_bounds_fn::vector_bounds;
+use vector_bounds::vector_bounds;
 #[allow(unused_imports)]
-use vector_bounds_fn::vector_cache_trace;
+use vector_bounds::vector_cache_trace;
 #[allow(unused_imports)]
-use vector_bounds_fn::vector_close;
+use vector_bounds::vector_close;
 #[allow(unused_imports)]
-use vector_bounds_fn::vector_error;
+use vector_bounds::vector_error;
 #[allow(unused_imports)]
-use vector_bounds_fn::vector_expected;
+use vector_bounds::vector_expected;
 #[allow(unused_imports)]
-use vector_bounds_fn::vector_fault_trace;
+use vector_bounds::vector_fault_trace;
 #[allow(unused_imports)]
-use vector_bounds_fn::vector_launch_sync;
+use vector_bounds::vector_launch_sync;
 #[allow(unused_imports)]
-use vector_bounds_fn::vector_poison_refusals;
+use vector_bounds::vector_poison_refusals;
 #[allow(unused_imports)]
-use vector_bounds_fn::vector_second_context;
+use vector_bounds::vector_second_context;
 #[allow(unused_imports)]
-use vector_bounds_fn::vector_success;
+use vector_bounds::vector_success;
 #[allow(unused_imports)]
-use vector_bounds_fn::vector_successful_cache_trace;
+use vector_bounds::vector_successful_cache_trace;
 #[allow(unused_imports)]
-use vector_bounds_fn::vector_trace;
-#[path = "mock_driver/vector_module_context_trace_fn.rs"]
-mod vector_module_context_trace_fn;
+use vector_bounds::vector_trace;
+#[path = "mock_driver/vector_module_context_trace.rs"]
+mod vector_module_context_trace;
 #[allow(unused_imports)]
-use vector_module_context_trace_fn::check_arithmetic_fixture;
+use vector_module_context_trace::check_arithmetic_fixture;
 #[allow(unused_imports)]
-use vector_module_context_trace_fn::check_f32_output;
+use vector_module_context_trace::check_f32_output;
 #[allow(unused_imports)]
-use vector_module_context_trace_fn::check_matvec_dimensions;
+use vector_module_context_trace::check_matvec_dimensions;
 #[allow(unused_imports)]
-use vector_module_context_trace_fn::check_matvec_foreign;
+use vector_module_context_trace::check_matvec_foreign;
 #[allow(unused_imports)]
-use vector_module_context_trace_fn::f32_bytes;
+use vector_module_context_trace::f32_bytes;
 #[allow(unused_imports)]
-use vector_module_context_trace_fn::matvec_arithmetic;
+use vector_module_context_trace::matvec_arithmetic;
 #[allow(unused_imports)]
-use vector_module_context_trace_fn::matvec_bounds;
+use vector_module_context_trace::matvec_bounds;
 #[allow(unused_imports)]
-use vector_module_context_trace_fn::matvec_call;
+use vector_module_context_trace::matvec_call;
 #[allow(unused_imports)]
-use vector_module_context_trace_fn::matvec_child;
+use vector_module_context_trace::matvec_child;
 #[allow(unused_imports)]
-use vector_module_context_trace_fn::matvec_fixture;
+use vector_module_context_trace::matvec_fixture;
 #[allow(unused_imports)]
-use vector_module_context_trace_fn::matvec_oracle;
+use vector_module_context_trace::matvec_oracle;
 #[allow(unused_imports)]
-use vector_module_context_trace_fn::matvec_rows;
+use vector_module_context_trace::matvec_rows;
 #[allow(unused_imports)]
-use vector_module_context_trace_fn::rounded_add;
+use vector_module_context_trace::rounded_add;
 #[allow(unused_imports)]
-use vector_module_context_trace_fn::rounded_product;
+use vector_module_context_trace::rounded_product;
 #[allow(unused_imports)]
-use vector_module_context_trace_fn::vector_module_context_trace;
-#[path = "mock_driver/check_matvec_lengths_fn.rs"]
-mod check_matvec_lengths_fn;
+use vector_module_context_trace::vector_module_context_trace;
+#[path = "mock_driver/check_matvec_lengths.rs"]
+mod check_matvec_lengths;
 #[allow(unused_imports)]
-use check_matvec_lengths_fn::check_matvec_bad_length;
+use check_matvec_lengths::check_matvec_bad_length;
 #[allow(unused_imports)]
-use check_matvec_lengths_fn::check_matvec_cache_trace;
+use check_matvec_lengths::check_matvec_cache_trace;
 #[allow(unused_imports)]
-use check_matvec_lengths_fn::check_matvec_close;
+use check_matvec_lengths::check_matvec_close;
 #[allow(unused_imports)]
-use check_matvec_lengths_fn::check_matvec_error;
+use check_matvec_lengths::check_matvec_error;
 #[allow(unused_imports)]
-use check_matvec_lengths_fn::check_matvec_lengths;
+use check_matvec_lengths::check_matvec_lengths;
 #[allow(unused_imports)]
-use check_matvec_lengths_fn::check_matvec_trace;
+use check_matvec_lengths::check_matvec_trace;
 #[allow(unused_imports)]
-use check_matvec_lengths_fn::check_poison_trace;
+use check_matvec_lengths::check_poison_trace;
 #[allow(unused_imports)]
-use check_matvec_lengths_fn::matvec_interleave;
+use check_matvec_lengths::matvec_interleave;
 #[allow(unused_imports)]
-use check_matvec_lengths_fn::matvec_poison_refusals;
+use check_matvec_lengths::matvec_poison_refusals;
 #[allow(unused_imports)]
-use check_matvec_lengths_fn::matvec_second_context;
+use check_matvec_lengths::matvec_second_context;
 #[allow(unused_imports)]
-use check_matvec_lengths_fn::matvec_success;
+use check_matvec_lengths::matvec_success;
 #[allow(unused_imports)]
-use check_matvec_lengths_fn::release_poisoned_fixture;
-#[path = "mock_driver/matvec_launch_count_fn.rs"]
-mod matvec_launch_count_fn;
+use check_matvec_lengths::release_poisoned_fixture;
+#[path = "mock_driver/matvec_launch_count.rs"]
+mod matvec_launch_count;
 #[allow(unused_imports)]
-use matvec_launch_count_fn::check_launch_sync;
+use matvec_launch_count::check_launch_sync;
 #[allow(unused_imports)]
-use matvec_launch_count_fn::check_matvec_both_cleanup;
+use matvec_launch_count::check_matvec_both_cleanup;
 #[allow(unused_imports)]
-use matvec_launch_count_fn::check_matvec_geometry;
+use matvec_launch_count::check_matvec_geometry;
 #[allow(unused_imports)]
-use matvec_launch_count_fn::matvec_launch_count;
+use matvec_launch_count::matvec_launch_count;
 
 #[path = "mock_driver/row_types.rs"]
 mod row_types;

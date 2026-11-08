@@ -116,39 +116,39 @@ fn assert_totals(report: &Report) {
     assert_eq!((report.guards, report.faults, report.resets), (9, 10, 10));
 }
 
-#[path = "qwen_shared_tail_gpu/read_fn.rs"]
-mod read_fn;
+#[path = "qwen_shared_tail_gpu/read.rs"]
+mod read;
 #[allow(unused_imports)]
-use read_fn::down_payload;
+use read::down_payload;
 #[allow(unused_imports)]
-use read_fn::f32_bytes;
+use read::f32_bytes;
 #[allow(unused_imports)]
-use read_fn::finite;
+use read::finite;
 #[allow(unused_imports)]
-use read_fn::gu_payload;
+use read::gu_payload;
 #[allow(unused_imports)]
-use read_fn::input;
+use read::input;
 #[allow(unused_imports)]
-use read_fn::original_projection;
+use read::original_projection;
 #[allow(unused_imports)]
-use read_fn::packet;
+use read::packet;
 #[allow(unused_imports)]
-use read_fn::read;
+use read::read;
 #[allow(unused_imports)]
-use read_fn::scalar_weights;
+use read::scalar_weights;
 #[allow(unused_imports)]
-use read_fn::weights;
-#[path = "qwen_shared_tail_gpu/original_fn.rs"]
-mod original_fn;
+use read::weights;
+#[path = "qwen_shared_tail_gpu/original.rs"]
+mod original;
 #[allow(unused_imports)]
-use original_fn::compare;
+use original::compare;
 #[allow(unused_imports)]
-use original_fn::original;
+use original::original;
 #[allow(unused_imports)]
-use original_fn::{ComposeCase, ProjectionKinds};
-#[path = "qwen_shared_tail_gpu/guard_probe_fn.rs"]
-mod guard_probe_fn;
+use original::{ComposeCase, ProjectionKinds};
+#[path = "qwen_shared_tail_gpu/guard_probe.rs"]
+mod guard_probe;
 #[allow(unused_imports)]
-use guard_probe_fn::guard_probe;
+use guard_probe::guard_probe;
 #[allow(unused_imports)]
-use guard_probe_fn::run;
+use guard_probe::run;

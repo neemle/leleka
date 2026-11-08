@@ -71,19 +71,19 @@ pub(crate) struct Api {
     write_refused: std::sync::atomic::AtomicBool,
 }
 
-#[path = "platform/impl_drop_for_library.rs"]
-mod impl_drop_for_library;
+#[path = "platform/library_drop.rs"]
+mod library_drop;
 #[cfg(target_os = "linux")]
 #[allow(unused_imports)]
-use impl_drop_for_library::callback_warmup_enabled;
+use library_drop::callback_warmup_enabled;
 #[allow(unused_imports)]
-use impl_drop_for_library::check;
+use library_drop::check;
 #[cfg(target_os = "linux")]
 #[allow(unused_imports)]
-use impl_drop_for_library::noop_host_fn;
+use library_drop::noop_host_fn;
 #[allow(unused_imports)]
-use impl_drop_for_library::raise_after_copies;
-#[path = "platform/impl_api.rs"]
-mod impl_api;
-#[path = "platform/impl_api_2.rs"]
-mod impl_api_2;
+use library_drop::raise_after_copies;
+#[path = "platform/api.rs"]
+mod api;
+#[path = "platform/async_copies_and_flag_writes.rs"]
+mod async_copies_and_flag_writes;

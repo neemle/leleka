@@ -10,8 +10,8 @@ struct Tally {
     guards: usize,
 }
 
-mod stage_fn;
-use stage_fn::Stage;
+mod output_workspace_proof_stages;
+use output_workspace_proof_stages::Stage;
 
 // The proof proper: the scratch and the matrices are owned by the caller so they are released even on failure.
 fn run_proof<'c>(
@@ -91,19 +91,19 @@ fn original_first_fixed_outputs_repeat_overwrite_abort_and_cleanup() {
     );
 }
 
-mod fresh_read_fn;
+mod fresh_read;
 #[allow(unused_imports)]
-use fresh_read_fn::block;
+use fresh_read::block;
 #[allow(unused_imports)]
-use fresh_read_fn::coefficients;
+use fresh_read::coefficients;
 #[allow(unused_imports)]
-use fresh_read_fn::fresh_inject;
+use fresh_read::fresh_inject;
 #[allow(unused_imports)]
-use fresh_read_fn::fresh_read;
+use fresh_read::fresh_read;
 #[allow(unused_imports)]
-use fresh_read_fn::poison_all;
+use fresh_read::poison_all;
 #[allow(unused_imports)]
-use fresh_read_fn::streams;
-mod check_handoff_fn;
+use fresh_read::streams;
+mod check_handoff;
 #[allow(unused_imports)]
-use check_handoff_fn::check_handoff;
+use check_handoff::check_handoff;

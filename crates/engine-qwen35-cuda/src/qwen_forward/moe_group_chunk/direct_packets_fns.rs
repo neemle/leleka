@@ -1,8 +1,8 @@
 //! Phases of the direct-packet layer batch (STRA-338 size: extract-method only).
 
-use super::finish_shared_with_fn::RowTail;
-use super::ordered_down_refusal_fn::close_packets;
-use super::project_group_direct_fn::DirectRun;
+use super::finish_shared_with::RowTail;
+use super::ordered_down_refusal::close_packets;
+use super::packet_run_project_group_direct::DirectRun;
 use super::*;
 
 /// The sealed rows, their origins, expert groups and shared activations of one direct-packet layer batch.

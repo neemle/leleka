@@ -11,20 +11,20 @@ use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 pub static PREFILL_STREAM_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 static SPAN_CACHE_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 
-#[path = "cache_original_prompt/prompt_stream_settings_fn.rs"]
-mod prompt_stream_settings_fn;
+#[path = "cache_original_prompt/prompt_stream_settings.rs"]
+mod prompt_stream_settings;
 #[allow(unused_imports)]
-use prompt_stream_settings_fn::native_format;
+use prompt_stream_settings::native_format;
 #[allow(unused_imports)]
-use prompt_stream_settings_fn::prompt_stream_settings;
+use prompt_stream_settings::prompt_stream_settings;
 #[allow(unused_imports)]
-pub(crate) use prompt_stream_settings_fn::set_span_cache_override;
+pub(crate) use prompt_stream_settings::set_span_cache_override;
 #[allow(unused_imports)]
-pub(crate) use prompt_stream_settings_fn::span_cache_enabled;
-#[path = "cache_original_prompt/impl_moeweightcache.rs"]
-mod impl_moeweightcache;
-#[path = "cache_original_prompt/impl_moeweightcache_2.rs"]
-mod impl_moeweightcache_2;
+pub(crate) use prompt_stream_settings::span_cache_enabled;
+#[path = "cache_original_prompt/moe_weight_cache.rs"]
+mod moe_weight_cache;
+#[path = "cache_original_prompt/moe_weights_original_prompt.rs"]
+mod moe_weights_original_prompt;
 #[path = "cache_original_prompt/prompt_layer_fns.rs"]
 mod prompt_layer_fns;
 pub(in crate::qwen_forward) use prompt_layer_fns::PromptWeightOwners;

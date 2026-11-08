@@ -53,6 +53,6 @@ pub struct OriginalExpertCache<'ctx> {
     swaps: u64,
 }
 
-mod impl_drop_for_originalexpertcache;
-mod impl_originalcacheprefix;
-mod impl_originalexpertcache;
+mod original_cache_prefix;
+mod original_expert_cache_drop;
+mod original_expert_cache_methods;

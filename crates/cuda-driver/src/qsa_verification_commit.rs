@@ -57,15 +57,15 @@ pub struct OriginalVerifyQsaJournal<'a, 'ctx> {
     ple_snapshot: RefCell<Vec<u8>>,
 }
 
-#[path = "qsa_verification_commit/impl_originalverifyrope.rs"]
-mod impl_originalverifyrope;
+#[path = "qsa_verification_commit/original_verify_rope.rs"]
+mod original_verify_rope;
 #[allow(unused_imports)]
-use impl_originalverifyrope::overlaps;
+use original_verify_rope::overlaps;
 #[allow(unused_imports)]
-use impl_originalverifyrope::whole;
-#[path = "qsa_verification_commit/impl_originalverifyqsajournal.rs"]
-mod impl_originalverifyqsajournal;
-#[path = "qsa_verification_commit/impl_originalverifyqsajournal_2.rs"]
-mod impl_originalverifyqsajournal_2;
-#[path = "qsa_verification_commit/impl_originalverifyqsajournal_3.rs"]
-mod impl_originalverifyqsajournal_3;
+use original_verify_rope::whole;
+#[path = "qsa_verification_commit/original_verify_qsa_journal.rs"]
+mod original_verify_qsa_journal;
+#[path = "qsa_verification_commit/verify_qsa_journal_capture_commit.rs"]
+mod verify_qsa_journal_capture_commit;
+#[path = "qsa_verification_commit/verify_qsa_journal_publish_discard.rs"]
+mod verify_qsa_journal_publish_discard;

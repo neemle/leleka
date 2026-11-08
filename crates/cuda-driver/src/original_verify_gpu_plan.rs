@@ -52,19 +52,19 @@ mod pcie_copy_smoke;
 #[path = "original_verify_gpu_plan/tests.rs"]
 mod tests;
 
-#[path = "original_verify_gpu_plan/impl_originalverifygpuplan.rs"]
-mod impl_originalverifygpuplan;
+#[path = "original_verify_gpu_plan/original_verify_gpu_plan_methods.rs"]
+mod original_verify_gpu_plan_methods;
 #[allow(unused_imports)]
-use impl_originalverifygpuplan::span_layer;
+use original_verify_gpu_plan_methods::span_layer;
 #[allow(unused_imports)]
-pub(crate) use impl_originalverifygpuplan::{PlanEntryShape, encode_plan_block};
-#[path = "original_verify_gpu_plan/impl_schedule_originalverifycpusink.rs"]
-mod impl_schedule_originalverifycpusink;
+pub(crate) use original_verify_gpu_plan_methods::{PlanEntryShape, encode_plan_block};
+#[path = "original_verify_gpu_plan/cpu_sink_publish_gpu_plan.rs"]
+mod cpu_sink_publish_gpu_plan;
 #[path = "original_verify_gpu_plan/plan_phases.rs"]
 mod plan_phases;
 #[allow(unused_imports)]
-pub(crate) use impl_schedule_originalverifycpusink::dma_options;
-#[path = "original_verify_gpu_plan/dma_options_for_fn.rs"]
-mod dma_options_for_fn;
+pub(crate) use cpu_sink_publish_gpu_plan::dma_options;
+#[path = "original_verify_gpu_plan/dma_options_for.rs"]
+mod dma_options_for;
 #[allow(unused_imports)]
-use dma_options_for_fn::dma_options_for;
+use dma_options_for::dma_options_for;

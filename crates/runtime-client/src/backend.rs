@@ -58,9 +58,9 @@ mod log_status;
 mod probe;
 #[allow(unused_imports)]
 pub use log_status::*;
-mod impl_api_backend_for;
+mod grpc_backend_backend;
 #[allow(unused_imports)]
-pub use impl_api_backend_for::*;
+pub use grpc_backend_backend::*;
 mod consumer_gone;
 #[allow(unused_imports)]
 pub use consumer_gone::*;

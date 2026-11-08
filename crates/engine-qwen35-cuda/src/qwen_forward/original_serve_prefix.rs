@@ -175,11 +175,11 @@ mod tests;
 #[path = "original_serve_prefix/clock_tests.rs"]
 mod clock_tests;
 
-#[path = "original_serve_prefix/impl_prefixconfig.rs"]
-mod impl_prefixconfig;
+#[path = "original_serve_prefix/prefix_config.rs"]
+mod prefix_config;
 #[allow(unused_imports)]
-use impl_prefixconfig::admission_reading;
+use prefix_config::admission_reading;
 #[allow(unused_imports)]
-use impl_prefixconfig::lcp;
-#[path = "original_serve_prefix/impl_prefixserve.rs"]
-mod impl_prefixserve;
+use prefix_config::lcp;
+#[path = "original_serve_prefix/prefix_serve.rs"]
+mod prefix_serve;

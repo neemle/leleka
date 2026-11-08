@@ -96,14 +96,14 @@ macro_rules! symbol {
 // Closed KAR level-decode ABI; kept in its own file, same module scope.
 include!("../kar_decode_levels_ffi.rs");
 
-mod impl_drop_for_library;
+mod library_drop;
 #[allow(unused_imports)]
-use impl_drop_for_library::check;
-mod impl_api;
-mod impl_api_2;
-mod impl_api_3;
-mod impl_api_4;
-mod impl_api_5;
-mod impl_api_6;
+use library_drop::check;
+mod api;
+mod device_context_memory_copies;
+mod library_load_fixed_operations;
+mod matvec_projection_launches;
 mod mmq_group_symbols;
+mod mmq_original_group_launches;
+mod mmq_resident_qsa_selected_launches;
 use mmq_group_symbols::MMQ_ORIGINAL_GROUP_SYMBOLS;

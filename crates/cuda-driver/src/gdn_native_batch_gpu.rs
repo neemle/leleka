@@ -132,32 +132,32 @@ fn run_cases(context: &Context<'_>, batch: &mut GdnPrefillBatch<'_>) -> Result<(
     run_case(context, batch, 3, Poison::default(), None)
 }
 
-#[path = "gdn_native_batch_gpu/bytes_of_fn.rs"]
-mod bytes_of_fn;
+#[path = "gdn_native_batch_gpu/bytes_of.rs"]
+mod bytes_of;
 #[allow(unused_imports)]
-use bytes_of_fn::bf_bits;
+use bytes_of::bf_bits;
 #[allow(unused_imports)]
-use bytes_of_fn::bf_value;
+use bytes_of::bf_value;
 #[allow(unused_imports)]
-use bytes_of_fn::bytes_of;
+use bytes_of::bytes_of;
 #[allow(unused_imports)]
-use bytes_of_fn::close;
+use bytes_of::close;
 #[allow(unused_imports)]
-use bytes_of_fn::f16_bits;
+use bytes_of::f16_bits;
 #[allow(unused_imports)]
-use bytes_of_fn::f16_value;
+use bytes_of::f16_value;
 #[allow(unused_imports)]
-use bytes_of_fn::halves_of;
+use bytes_of::halves_of;
 #[allow(unused_imports)]
-use bytes_of_fn::pattern;
+use bytes_of::pattern;
 #[allow(unused_imports)]
-use bytes_of_fn::q8_0;
+use bytes_of::q8_0;
 #[allow(unused_imports)]
-use bytes_of_fn::sigm;
+use bytes_of::sigm;
 #[allow(unused_imports)]
-use bytes_of_fn::words_of;
+use bytes_of::words_of;
 #[allow(unused_imports)]
-use bytes_of_fn::{Projections, reference};
+use bytes_of::{Projections, reference};
 #[path = "gdn_native_batch_gpu/host_gemm_adapter.rs"]
 mod host_gemm_adapter;
 #[allow(unused_imports)]
@@ -166,9 +166,9 @@ use host_gemm_adapter::mismatch;
 use host_gemm_adapter::read;
 #[allow(unused_imports)]
 use host_gemm_adapter::upload;
-#[path = "gdn_native_batch_gpu/run_case_fn.rs"]
-mod run_case_fn;
+#[path = "gdn_native_batch_gpu/run_case.rs"]
+mod run_case;
 #[allow(unused_imports)]
-use run_case_fn::check_clean;
+use run_case::check_clean;
 #[allow(unused_imports)]
-use run_case_fn::run_case;
+use run_case::run_case;

@@ -34,11 +34,11 @@ pub(in crate::qwen_forward) trait VerifiedDraftPublication {
 #[path = "session_chunk_verify/tests.rs"]
 mod tests;
 
-#[path = "session_chunk_verify/impl_verifiedtargetprefix.rs"]
-mod impl_verifiedtargetprefix;
+#[path = "session_chunk_verify/verified_target_prefix.rs"]
+mod verified_target_prefix;
 #[allow(unused_imports)]
-use impl_verifiedtargetprefix::greedy_prefix;
+use verified_target_prefix::greedy_prefix;
 #[allow(unused_imports)]
-use impl_verifiedtargetprefix::verification_extra_charge;
-#[path = "session_chunk_verify/impl_qwenchunktxn.rs"]
-mod impl_qwenchunktxn;
+use verified_target_prefix::verification_extra_charge;
+#[path = "session_chunk_verify/qwen_chunk_txn.rs"]
+mod qwen_chunk_txn;

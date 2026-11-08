@@ -78,10 +78,10 @@ pub(crate) struct QwenForward;
 #[cfg(test)]
 mod tests;
 
-mod impl_prefillstepproduct;
+mod prefill_step_product;
 #[allow(unused_imports)]
-use impl_prefillstepproduct::diagnose;
-mod impl_qwenforward;
+use prefill_step_product::diagnose;
+mod qwen_forward;
 mod read_layer_attention;
 mod step_layers;
 mod step_request;

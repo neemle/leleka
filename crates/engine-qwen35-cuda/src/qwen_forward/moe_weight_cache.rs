@@ -349,23 +349,23 @@ mod original_mtp_weights;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use original_mtp_weights::{MtpHeadSources, RetainedOriginalMtpWeights};
 
-mod validate_ranked_profile_fn;
+mod validate_ranked_profile;
 #[allow(unused_imports)]
-use validate_ranked_profile_fn::dual_layout;
+use validate_ranked_profile::dual_layout;
 #[allow(unused_imports)]
-use validate_ranked_profile_fn::integer_iq3_triplet;
+use validate_ranked_profile::integer_iq3_triplet;
 #[allow(unused_imports)]
-pub(super) use validate_ranked_profile_fn::oldest_weight;
+pub(super) use validate_ranked_profile::oldest_weight;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use validate_ranked_profile_fn::original_dual_layout;
+pub(in crate::qwen_forward) use validate_ranked_profile::original_dual_layout;
 #[allow(unused_imports)]
-use validate_ranked_profile_fn::original_mmq_triplet;
+use validate_ranked_profile::original_mmq_triplet;
 #[allow(unused_imports)]
-pub(super) use validate_ranked_profile_fn::room_fits;
+pub(super) use validate_ranked_profile::room_fits;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
-pub(crate) use validate_ranked_profile_fn::validate_ranked_profile;
-mod impl_moeweightcache;
-mod impl_moeweightcache_2;
-mod impl_routedsourcehealth;
-mod impl_routedworkspaceowner;
+pub(crate) use validate_ranked_profile::validate_ranked_profile;
+mod moe_cache_routed_owners;
+mod moe_weight_cache_methods;
+mod routed_source_health;
+mod routed_workspace_owner;

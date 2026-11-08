@@ -100,27 +100,27 @@ enum C {
 }
 use crate::prefill_stage::fused_scans;
 
-mod impl_originaldeviceblock;
-mod impl_originalplehistory;
+mod original_device_block;
+mod original_ple_history;
 #[allow(unused_imports)]
-use impl_originalplehistory::GrNormRequest;
+use original_ple_history::GrNormRequest;
 #[allow(unused_imports)]
-use impl_originalplehistory::LaunchGeometry;
+use original_ple_history::LaunchGeometry;
 #[allow(unused_imports)]
-use impl_originalplehistory::PhaseGuards;
+use original_ple_history::PhaseGuards;
 #[allow(unused_imports)]
-use impl_originalplehistory::ScanExtent;
+use original_ple_history::ScanExtent;
 #[allow(unused_imports)]
-use impl_originalplehistory::WeightExtent;
+use original_ple_history::WeightExtent;
 #[allow(unused_imports)]
-use impl_originalplehistory::bytes;
+use original_ple_history::bytes;
 #[allow(unused_imports)]
-use impl_originalplehistory::encode;
+use original_ple_history::encode;
 #[allow(unused_imports)]
-use impl_originalplehistory::kernel;
+use original_ple_history::kernel;
 #[allow(unused_imports)]
-use impl_originalplehistory::scan_gr;
+use original_ple_history::scan_gr;
 #[allow(unused_imports)]
-use impl_originalplehistory::scan_ple;
-mod impl_drop_for_originalpromptdevice;
-mod impl_originalpromptdevice;
+use original_ple_history::scan_ple;
+mod original_prompt_device;
+mod original_prompt_device_drop;

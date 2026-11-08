@@ -154,25 +154,25 @@ fn authentic_scalar_first_mtp_batch_prefix_rejection_cancel_and_cleanup() {
     assert!(down.sync.is_ok() && down.allocated == 0 && matches!(closed, Some(Ok(()))));
     print_report(&report);
 }
-#[path = "mtp_decoder_batch_gpu/impl_collection.rs"]
-mod impl_collection;
+#[path = "mtp_decoder_batch_gpu/collection.rs"]
+mod collection;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use impl_collection::after_joint_publish;
+pub(in crate::qwen_forward) use collection::after_joint_publish;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use impl_collection::collect_head;
+pub(in crate::qwen_forward) use collection::collect_head;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use impl_collection::collect_row;
+pub(in crate::qwen_forward) use collection::collect_row;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use impl_collection::collecting;
+pub(in crate::qwen_forward) use collection::collecting;
 #[allow(unused_imports)]
-use impl_collection::different_token;
+use collection::different_token;
 #[allow(unused_imports)]
-use impl_collection::observe;
+use collection::observe;
 #[allow(unused_imports)]
-use impl_collection::path;
+use collection::path;
 #[allow(unused_imports)]
-use impl_collection::row_matches;
-#[path = "mtp_decoder_batch_gpu/check_loaded_fn.rs"]
-mod check_loaded_fn;
+use collection::row_matches;
+#[path = "mtp_decoder_batch_gpu/check_loaded.rs"]
+mod check_loaded;
 #[allow(unused_imports)]
-use check_loaded_fn::{Shared, check_loaded};
+use check_loaded::{Shared, check_loaded};

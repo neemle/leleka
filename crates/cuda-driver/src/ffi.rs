@@ -154,20 +154,20 @@ pub(crate) mod original_file_source;
 #[path = "deferred_status_ffi.rs"]
 pub(crate) mod deferred_status;
 
-mod impl_contexthandle;
+mod context_handle;
 #[allow(unused_imports)]
-pub(crate) use impl_contexthandle::projection_available;
+pub(crate) use context_handle::projection_available;
 #[allow(unused_imports)]
-use impl_contexthandle::projection_entry;
+use context_handle::projection_entry;
 #[allow(unused_imports)]
-use impl_contexthandle::projection_ptx;
+use context_handle::projection_ptx;
 #[cfg(any(
     test,
     all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")
 ))]
 #[allow(unused_imports)]
-use impl_contexthandle::validate_projection_ptx;
-mod impl_api;
-mod impl_drop_for_q5projectionarguments;
-mod impl_functionhandle;
-mod impl_qsaselectedarguments;
+use context_handle::validate_projection_ptx;
+mod api;
+mod function_handle;
+mod q5_projection_arguments_drop;
+mod qsa_selected_arguments;

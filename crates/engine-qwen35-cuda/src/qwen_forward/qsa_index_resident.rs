@@ -235,23 +235,23 @@ mod gpu {
     }
 }
 
-#[path = "qsa_index_resident/max_rows_fn.rs"]
-mod max_rows_fn;
+#[path = "qsa_index_resident/max_rows.rs"]
+mod max_rows;
 #[allow(unused_imports)]
-use max_rows_fn::capacity;
+use max_rows::capacity;
 #[allow(unused_imports)]
-use max_rows_fn::delta;
+use max_rows::delta;
 #[allow(unused_imports)]
-use max_rows_fn::max_rows;
+use max_rows::max_rows;
 #[allow(unused_imports)]
-use max_rows_fn::update;
+use max_rows::update;
 #[allow(unused_imports)]
-use max_rows_fn::upload_words;
-#[path = "qsa_index_resident/synthetic_late_prior_fn.rs"]
-mod synthetic_late_prior_fn;
+use max_rows::upload_words;
+#[path = "qsa_index_resident/synthetic_late_prior.rs"]
+mod synthetic_late_prior;
 #[cfg(test)]
 #[allow(unused_imports)]
-use synthetic_late_prior_fn::synthetic_late_prior;
+use synthetic_late_prior::synthetic_late_prior;
 #[cfg(test)]
 #[allow(unused_imports)]
-use synthetic_late_prior_fn::synthetic_late_prior_for;
+use synthetic_late_prior::synthetic_late_prior_for;

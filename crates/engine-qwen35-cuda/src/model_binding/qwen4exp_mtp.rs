@@ -22,38 +22,38 @@ mod backing;
 #[path = "qwen4exp_mtp/tests.rs"]
 mod tests;
 
-#[path = "qwen4exp_mtp/pack_identity_fn.rs"]
-mod pack_identity_fn;
+#[path = "qwen4exp_mtp/pack_identity.rs"]
+mod pack_identity;
 #[allow(unused_imports)]
-use pack_identity_fn::descriptor;
+use pack_identity::descriptor;
 #[allow(unused_imports)]
-pub(super) use pack_identity_fn::pack_identity;
+pub(super) use pack_identity::pack_identity;
 #[allow(unused_imports)]
-pub(crate) use pack_identity_fn::pinned_dense_bytes;
+pub(crate) use pack_identity::pinned_dense_bytes;
 #[allow(unused_imports)]
-pub(crate) use pack_identity_fn::rt_dense_name;
+pub(crate) use pack_identity::rt_dense_name;
 #[allow(unused_imports)]
-pub(crate) use pack_identity_fn::rt_dense_roles;
+pub(crate) use pack_identity::rt_dense_roles;
 #[allow(unused_imports)]
-pub(crate) use pack_identity_fn::rt_dense_shape;
+pub(crate) use pack_identity::rt_dense_shape;
 #[path = "qwen4exp_mtp/mtp_weight_reads.rs"]
 mod mtp_weight_reads;
 #[allow(unused_imports)]
 use mtp_weight_reads::validate_identity;
-#[path = "qwen4exp_mtp/read_expert_rows_fn.rs"]
-mod read_expert_rows_fn;
+#[path = "qwen4exp_mtp/read_expert_rows.rs"]
+mod read_expert_rows;
 #[allow(unused_imports)]
-use read_expert_rows_fn::allocate;
+use read_expert_rows::allocate;
 #[allow(unused_imports)]
-use read_expert_rows_fn::interleave_q2;
+use read_expert_rows::interleave_q2;
 #[allow(unused_imports)]
-use read_expert_rows_fn::read_exact_range;
+use read_expert_rows::read_exact_range;
 #[allow(unused_imports)]
-use read_expert_rows_fn::read_expert_rows;
+use read_expert_rows::read_expert_rows;
 #[allow(unused_imports)]
-use read_expert_rows_fn::row_range;
+use read_expert_rows::row_range;
 #[allow(unused_imports)]
-use read_expert_rows_fn::validate_numeric;
+use read_expert_rows::validate_numeric;
 
 #[path = "qwen4exp_mtp/mtp_kind_types.rs"]
 mod mtp_kind_types;

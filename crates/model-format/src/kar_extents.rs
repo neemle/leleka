@@ -125,11 +125,11 @@ pub struct ClassTotals {
     pub extent_bytes: u64,
 }
 
-#[path = "kar_extents/impl_extent.rs"]
-mod impl_extent;
+#[path = "kar_extents/extent.rs"]
+mod extent;
 #[allow(unused_imports)]
-pub use impl_extent::*;
-#[path = "kar_extents/impl_karinspection.rs"]
-mod impl_karinspection;
+pub use extent::*;
+#[path = "kar_extents/kar_inspection.rs"]
+mod kar_inspection;
 #[allow(unused_imports)]
-pub use impl_karinspection::*;
+pub use kar_inspection::*;

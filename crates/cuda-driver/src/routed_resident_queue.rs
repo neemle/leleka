@@ -67,10 +67,10 @@ enum Command {
 mod gpu;
 
 mod compose_phases;
-mod impl_drop_for_routedresidentqueue;
-mod impl_routedresidentcompletion;
-mod impl_routedresidentqueue;
+mod routed_resident_completion;
+mod routed_resident_queue_drop;
+mod routed_resident_queue_methods;
 #[allow(unused_imports)]
-use impl_drop_for_routedresidentqueue::gu_operation;
+use routed_resident_queue_drop::gu_operation;
 #[allow(unused_imports)]
-use impl_drop_for_routedresidentqueue::scan;
+use routed_resident_queue_drop::scan;

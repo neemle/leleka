@@ -103,7 +103,7 @@ struct Launch {
     args: ffi::KarLevelsArgs,
 }
 
-mod failure_fn;
+mod failure;
 #[allow(unused_imports)]
-use failure_fn::failure;
-mod impl_closedkernels;
+use failure::failure;
+mod closed_kernels;

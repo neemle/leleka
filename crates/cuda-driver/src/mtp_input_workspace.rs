@@ -88,11 +88,11 @@ enum Command {
 #[path = "mtp_input_workspace_gpu.rs"]
 mod gpu;
 
-#[path = "mtp_input_workspace/impl_mtpinputcompletion.rs"]
-mod impl_mtpinputcompletion;
-#[path = "mtp_input_workspace/impl_mtpinputprefix.rs"]
-mod impl_mtpinputprefix;
-#[path = "mtp_input_workspace/impl_mtpinputworkspace.rs"]
-mod impl_mtpinputworkspace;
+#[path = "mtp_input_workspace/mtp_input_completion.rs"]
+mod mtp_input_completion;
+#[path = "mtp_input_workspace/mtp_input_prefix.rs"]
+mod mtp_input_prefix;
+#[path = "mtp_input_workspace/mtp_input_workspace_methods.rs"]
+mod mtp_input_workspace_methods;
 #[allow(unused_imports)]
-use impl_mtpinputworkspace::staging;
+use mtp_input_workspace_methods::staging;

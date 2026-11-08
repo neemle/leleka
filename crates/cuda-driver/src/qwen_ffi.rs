@@ -12,56 +12,56 @@ mod asset_validation_cache_tests;
 #[cfg(test)]
 mod tests;
 
-mod impl_operation;
-mod mtp_s2_full_layout_fn;
+mod mtp_s2_full_layout;
+mod operation;
 #[allow(unused_imports)]
-pub(super) use mtp_s2_full_layout_fn::mtp_dense_layout;
+pub(super) use mtp_s2_full_layout::mtp_dense_layout;
 #[allow(unused_imports)]
-use mtp_s2_full_layout_fn::mtp_extended_layout;
+use mtp_s2_full_layout::mtp_extended_layout;
 #[allow(unused_imports)]
-use mtp_s2_full_layout_fn::mtp_input_layout;
+use mtp_s2_full_layout::mtp_input_layout;
 #[allow(unused_imports)]
-pub(super) use mtp_s2_full_layout_fn::mtp_s2_full_layout;
-mod qsa_layout_fn;
+pub(super) use mtp_s2_full_layout::mtp_s2_full_layout;
+mod qsa_layout;
 #[allow(unused_imports)]
-use qsa_layout_fn::gdn_layout;
+use qsa_layout::gdn_layout;
 #[allow(unused_imports)]
-use qsa_layout_fn::moe_layout;
+use qsa_layout::moe_layout;
 #[allow(unused_imports)]
-use qsa_layout_fn::ple_layout;
+use qsa_layout::ple_layout;
 #[allow(unused_imports)]
-pub(super) use qsa_layout_fn::qsa_layout;
-mod impl_operation_2;
+pub(super) use qsa_layout::qsa_layout;
+mod asset_validation_and_bf16_layout;
 #[allow(unused_imports)]
-pub(super) use impl_operation_2::bf16_layout;
+pub(super) use asset_validation_and_bf16_layout::bf16_layout;
 #[allow(unused_imports)]
-use impl_operation_2::gdn_asset;
+use asset_validation_and_bf16_layout::gdn_asset;
 #[allow(unused_imports)]
-use impl_operation_2::gr_asset;
+use asset_validation_and_bf16_layout::gr_asset;
 #[allow(unused_imports)]
-use impl_operation_2::inspect_ptx;
+use asset_validation_and_bf16_layout::inspect_ptx;
 #[allow(unused_imports)]
-pub(super) use impl_operation_2::kar_ple_layout;
+pub(super) use asset_validation_and_bf16_layout::kar_ple_layout;
 #[allow(unused_imports)]
-use impl_operation_2::moe_asset;
+use asset_validation_and_bf16_layout::moe_asset;
 #[allow(unused_imports)]
-use impl_operation_2::ple_asset;
+use asset_validation_and_bf16_layout::ple_asset;
 #[allow(unused_imports)]
-use impl_operation_2::qsa_asset;
-mod asset_fn;
+use asset_validation_and_bf16_layout::qsa_asset;
+mod asset;
 #[allow(unused_imports)]
-pub(super) use asset_fn::asset;
+pub(super) use asset::asset;
 #[allow(unused_imports)]
-pub(crate) use asset_fn::sha256;
-mod mock_asset_fn;
+pub(crate) use asset::sha256;
+mod mock_asset;
 #[allow(unused_imports)]
-pub(super) use mock_asset_fn::gr_batch_preview_ptx;
+pub(super) use mock_asset::gr_batch_preview_ptx;
 #[cfg(test)]
 #[allow(unused_imports)]
-pub(super) use mock_asset_fn::mock_asset;
+pub(super) use mock_asset::mock_asset;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 #[allow(unused_imports)]
-pub(crate) use mock_asset_fn::q6_batch_preview_ptx;
+pub(crate) use mock_asset::q6_batch_preview_ptx;
 
 mod n_types;
 #[allow(unused_imports)]

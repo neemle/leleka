@@ -57,7 +57,7 @@ pub struct QsaNativeBatchWorkspace<'ctx> {
     failed: bool,
 }
 
-mod impl_qsanativekind;
+mod qsa_native_kind;
 #[allow(unused_imports)]
-use impl_qsanativekind::encoded;
+use qsa_native_kind::encoded;
 mod native_projections;

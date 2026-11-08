@@ -62,32 +62,32 @@ pub(super) struct MtpFinalMixed {
     values: Box<[f32]>,
 }
 
-mod impl_mtpframe;
+mod mtp_frame;
 #[allow(unused_imports)]
-use impl_mtpframe::input_refusal;
+use mtp_frame::input_refusal;
 #[allow(unused_imports)]
-use impl_mtpframe::queued_fc_shape;
-mod step_fn;
+use mtp_frame::queued_fc_shape;
+mod step;
 #[allow(unused_imports)]
-pub(super) use step_fn::f32_weights;
+pub(super) use step::f32_weights;
 #[allow(unused_imports)]
-use step_fn::norm;
+use step::norm;
 #[allow(unused_imports)]
-pub(super) use step_fn::preflight;
+pub(super) use step::preflight;
 #[allow(unused_imports)]
-pub(super) use step_fn::project;
+pub(super) use step::project;
 #[allow(unused_imports)]
-pub(super) use step_fn::project_attention_output;
+pub(super) use step::project_attention_output;
 #[allow(unused_imports)]
-pub(super) use step_fn::reserve;
+pub(super) use step::reserve;
 #[allow(unused_imports)]
-pub(super) use step_fn::step;
+pub(super) use step::step;
 #[allow(unused_imports)]
-use step_fn::step_core;
+use step::step_core;
 #[allow(unused_imports)]
-pub(super) use step_fn::warm_chunk_row;
+pub(super) use step::warm_chunk_row;
 #[allow(unused_imports)]
-pub(super) use step_fn::warm_step;
-mod project_attention_out_numeric_fn;
+pub(super) use step::warm_step;
+mod project_attention_out_numeric;
 #[allow(unused_imports)]
-pub(super) use project_attention_out_numeric_fn::project_attention_out_numeric;
+pub(super) use project_attention_out_numeric::project_attention_out_numeric;

@@ -122,16 +122,16 @@ use expert_matrix_projection::launch_projection;
 use expert_matrix_projection::project_matrix;
 #[allow(unused_imports)]
 use expert_matrix_projection::{DeclaredMatrix, ExpertActivation, ExpertMatrix, MatrixDims};
-mod validate_values_fn;
+mod validate_values;
 #[allow(unused_imports)]
-use validate_values_fn::binding_error;
+use validate_values::binding_error;
 #[allow(unused_imports)]
-use validate_values_fn::download_f32;
+use validate_values::download_f32;
 #[allow(unused_imports)]
-use validate_values_fn::driver_error;
+use validate_values::driver_error;
 #[allow(unused_imports)]
-use validate_values_fn::upload_bytes;
+use validate_values::upload_bytes;
 #[allow(unused_imports)]
-use validate_values_fn::upload_f32;
+use validate_values::upload_f32;
 #[allow(unused_imports)]
-use validate_values_fn::validate_values;
+use validate_values::validate_values;

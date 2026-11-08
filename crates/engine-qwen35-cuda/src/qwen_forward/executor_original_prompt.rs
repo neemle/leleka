@@ -151,15 +151,15 @@ pub(in crate::qwen_forward) use prompt_chunk_operands::{
 };
 #[allow(unused_imports)]
 use prompt_chunk_operands::{ChunkInFlight, ChunkRollback, ChunkWork, OpenChunk};
-#[path = "executor_original_prompt/staged_input_enabled_fn.rs"]
-mod staged_input_enabled_fn;
+#[path = "executor_original_prompt/staged_input_enabled.rs"]
+mod staged_input_enabled;
 #[allow(unused_imports)]
-use staged_input_enabled_fn::staged_input_enabled;
-#[path = "executor_original_prompt/impl_drop_for_originalpromptexecutor.rs"]
-mod impl_drop_for_originalpromptexecutor;
-#[path = "executor_original_prompt/impl_originalpromptexecutor.rs"]
-mod impl_originalpromptexecutor;
+use staged_input_enabled::staged_input_enabled;
+#[path = "executor_original_prompt/original_prompt_executor.rs"]
+mod original_prompt_executor;
+#[path = "executor_original_prompt/original_prompt_executor_drop.rs"]
+mod original_prompt_executor_drop;
 #[allow(unused_imports)]
-use impl_drop_for_originalpromptexecutor::driver_error;
+use original_prompt_executor_drop::driver_error;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use impl_drop_for_originalpromptexecutor::run_original_prompt;
+pub(in crate::qwen_forward) use original_prompt_executor_drop::run_original_prompt;

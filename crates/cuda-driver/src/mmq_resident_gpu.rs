@@ -95,57 +95,57 @@ fn queued_finite_chain_and_bulk_down_packets_exact() {
     );
 }
 
-#[path = "mmq_resident_gpu/owner_proof_fn.rs"]
-mod owner_proof_fn;
+#[path = "mmq_resident_gpu/owner_proof.rs"]
+mod owner_proof;
 #[allow(unused_imports)]
-use owner_proof_fn::*;
-#[path = "mmq_resident_gpu/queued_proof_fn.rs"]
-mod queued_proof_fn;
+use owner_proof::*;
+#[path = "mmq_resident_gpu/queued_proof.rs"]
+mod queued_proof;
 #[allow(unused_imports)]
-use queued_proof_fn::*;
-#[path = "mmq_resident_gpu/digest_fn.rs"]
-mod digest_fn;
+use queued_proof::*;
+#[path = "mmq_resident_gpu/digest.rs"]
+mod digest;
 #[allow(unused_imports)]
-use digest_fn::compare;
+use digest::compare;
 #[allow(unused_imports)]
-use digest_fn::digest;
+use digest::digest;
 #[allow(unused_imports)]
-use digest_fn::download;
+use digest::download;
 #[allow(unused_imports)]
-use digest_fn::encoded;
+use digest::encoded;
 #[allow(unused_imports)]
-use digest_fn::field;
+use digest::field;
 #[allow(unused_imports)]
-use digest_fn::file;
+use digest::file;
 #[allow(unused_imports)]
-use digest_fn::finite;
+use digest::finite;
 #[allow(unused_imports)]
-use digest_fn::floats;
+use digest::floats;
 #[allow(unused_imports)]
-use digest_fn::hex;
+use digest::hex;
 #[allow(unused_imports)]
-use digest_fn::integer;
+use digest::integer;
 #[allow(unused_imports)]
-use digest_fn::raw_format;
+use digest::raw_format;
 #[allow(unused_imports)]
-use digest_fn::read_regular;
+use digest::read_regular;
 #[allow(unused_imports)]
-use digest_fn::same;
+use digest::same;
 #[allow(unused_imports)]
-use digest_fn::upload;
-#[path = "mmq_resident_gpu/native_owner_fn.rs"]
-mod native_owner_fn;
+use digest::upload;
+#[path = "mmq_resident_gpu/native_owner.rs"]
+mod native_owner;
 #[allow(unused_imports)]
-use native_owner_fn::direct;
+use native_owner::direct;
 #[allow(unused_imports)]
-use native_owner_fn::gather;
+use native_owner::gather;
 #[allow(unused_imports)]
-use native_owner_fn::native_owner;
+use native_owner::native_owner;
 #[path = "mmq_resident_gpu/resident_chain.rs"]
 mod resident_chain;
 #[allow(unused_imports)]
 use resident_chain::chain;
 #[allow(unused_imports)]
 use resident_chain::witness;
-#[path = "mmq_resident_gpu/impl_drop_for_livepacketalias.rs"]
-mod impl_drop_for_livepacketalias;
+#[path = "mmq_resident_gpu/live_packet_alias_drop.rs"]
+mod live_packet_alias_drop;

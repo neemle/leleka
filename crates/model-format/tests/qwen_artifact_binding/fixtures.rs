@@ -51,18 +51,18 @@ struct MetadataLocation {
     kind: u32,
 }
 
-mod geometry_fn;
+mod geometry;
 #[allow(unused_imports)]
-pub use geometry_fn::byte_len;
+pub use geometry::byte_len;
 #[allow(unused_imports)]
-pub use geometry_fn::geometry;
+pub use geometry::geometry;
 #[allow(unused_imports)]
-pub use geometry_fn::index;
+pub use geometry::index;
 #[allow(unused_imports)]
-pub use geometry_fn::logical_indexes;
-mod metadata_fn;
+pub use geometry::logical_indexes;
+mod metadata;
 #[allow(unused_imports)]
-pub use metadata_fn::metadata;
+pub use metadata::metadata;
 #[allow(unused_imports)]
-use metadata_fn::string;
-mod impl_tinyowner;
+use metadata::string;
+mod tiny_owner;

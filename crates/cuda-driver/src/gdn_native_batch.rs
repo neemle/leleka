@@ -344,23 +344,23 @@ mod gpu;
 mod prompt_device;
 pub use prompt_device::{OriginalGdnPromptDevice, OriginalGdnPromptState, OriginalGdnPromptWeights};
 
-#[path = "gdn_native_batch/pinned_fn.rs"]
-mod pinned_fn;
+#[path = "gdn_native_batch/pinned.rs"]
+mod pinned;
 #[allow(unused_imports)]
-use pinned_fn::decode_statuses;
+use pinned::decode_statuses;
 #[allow(unused_imports)]
-pub(crate) use pinned_fn::dequant_asset;
+pub(crate) use pinned::dequant_asset;
 #[allow(unused_imports)]
-use pinned_fn::linear;
+use pinned::linear;
 #[allow(unused_imports)]
-use pinned_fn::pinned;
+use pinned::pinned;
 #[allow(unused_imports)]
-pub(crate) use pinned_fn::prefill_asset;
-#[path = "gdn_native_batch/impl_context.rs"]
-mod impl_context;
-#[path = "gdn_native_batch/impl_gdnbatchprefix.rs"]
-mod impl_gdnbatchprefix;
-#[path = "gdn_native_batch/staging_fn.rs"]
-mod staging_fn;
+pub(crate) use pinned::prefill_asset;
+#[path = "gdn_native_batch/context.rs"]
+mod context;
+#[path = "gdn_native_batch/gdn_batch_prefix.rs"]
+mod gdn_batch_prefix;
+#[path = "gdn_native_batch/staging.rs"]
+mod staging;
 #[allow(unused_imports)]
-use staging_fn::staging;
+use staging::staging;

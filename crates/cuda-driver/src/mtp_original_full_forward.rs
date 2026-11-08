@@ -302,36 +302,36 @@ mod role_map_tests {
     }
 }
 
-#[path = "mtp_original_full_forward/impl_context.rs"]
-mod impl_context;
-#[path = "mtp_original_full_forward/impl_fullowned.rs"]
-mod impl_fullowned;
-#[path = "mtp_original_full_forward/impl_originalmtpfullforward.rs"]
-mod impl_originalmtpfullforward;
-#[path = "mtp_original_full_forward/impl_originalmtpretainedprefix.rs"]
-mod impl_originalmtpretainedprefix;
+#[path = "mtp_original_full_forward/context.rs"]
+mod context;
+#[path = "mtp_original_full_forward/full_owned.rs"]
+mod full_owned;
 mod mtp_original_full_init;
-#[path = "mtp_original_full_forward/validate_scalar_prefix_fn.rs"]
-mod validate_scalar_prefix_fn;
+#[path = "mtp_original_full_forward/original_mtp_full_forward.rs"]
+mod original_mtp_full_forward;
+#[path = "mtp_original_full_forward/original_mtp_retained_prefix.rs"]
+mod original_mtp_retained_prefix;
+#[path = "mtp_original_full_forward/validate_scalar_prefix.rs"]
+mod validate_scalar_prefix;
 #[allow(unused_imports)]
-use validate_scalar_prefix_fn::chain_mtp_assets;
+use validate_scalar_prefix::chain_mtp_assets;
 #[allow(unused_imports)]
-use validate_scalar_prefix_fn::daily_mtp;
+use validate_scalar_prefix::daily_mtp;
 #[allow(unused_imports)]
-use validate_scalar_prefix_fn::fixed_entry;
+use validate_scalar_prefix::fixed_entry;
 #[allow(unused_imports)]
-use validate_scalar_prefix_fn::mmvf_block;
+use validate_scalar_prefix::mmvf_block;
 #[allow(unused_imports)]
-use validate_scalar_prefix_fn::push;
+use validate_scalar_prefix::push;
 #[allow(unused_imports)]
-use validate_scalar_prefix_fn::validate_scalar_prefix;
-#[path = "mtp_original_full_forward/impl_context_2.rs"]
-mod impl_context_2;
-#[path = "mtp_original_full_forward/impl_crate_original_gpu_schedule_resources.rs"]
-mod impl_crate_original_gpu_schedule_resources;
-#[path = "mtp_original_full_forward/impl_originalmtpforwardprogram.rs"]
-mod impl_originalmtpforwardprogram;
-#[path = "mtp_original_full_forward/impl_originalmtpfullforward_2.rs"]
-mod impl_originalmtpfullforward_2;
-#[path = "mtp_original_full_forward/impl_originalmtpfullforward_3.rs"]
-mod impl_originalmtpfullforward_3;
+use validate_scalar_prefix::validate_scalar_prefix;
+#[path = "mtp_original_full_forward/context_original_mtp_shared_layout.rs"]
+mod context_original_mtp_shared_layout;
+#[path = "mtp_original_full_forward/full_forward_prefix_program.rs"]
+mod full_forward_prefix_program;
+#[path = "mtp_original_full_forward/matrix_vector_buffers_and_shape.rs"]
+mod matrix_vector_buffers_and_shape;
+#[path = "mtp_original_full_forward/original_mtp_forward_program.rs"]
+mod original_mtp_forward_program;
+#[path = "mtp_original_full_forward/original_mtp_forward_program_original_graph.rs"]
+mod original_mtp_forward_program_original_graph;

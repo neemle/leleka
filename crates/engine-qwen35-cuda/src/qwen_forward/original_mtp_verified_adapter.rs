@@ -87,8 +87,8 @@ pub(in crate::qwen_forward) struct DraftLaunch<'a, 'ctx> {
     pub(in crate::qwen_forward) after: Option<&'a mut OriginalGpuEvent<'ctx>>,
 }
 
-mod driver_error_fn;
-mod impl_originalmtpdraftreceipt;
-mod impl_originalpromptexecutor;
+mod driver_error;
+mod original_mtp_draft_receipt;
+mod original_prompt_executor;
 #[allow(unused_imports)]
-use driver_error_fn::driver_error;
+use driver_error::driver_error;

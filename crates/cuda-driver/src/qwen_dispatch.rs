@@ -85,31 +85,31 @@ pub(crate) mod ple_closed_queue;
 #[path = "gr_native_batch.rs"]
 pub(crate) mod gr_native_batch;
 
-mod impl_cache;
+mod cache;
 #[allow(unused_imports)]
-use impl_cache::execute;
+use cache::execute;
 #[allow(unused_imports)]
-use impl_cache::prepare_pair;
+use cache::prepare_pair;
 #[allow(unused_imports)]
-use impl_cache::registered;
+use cache::registered;
 #[allow(unused_imports)]
-use impl_cache::restore;
-mod prepare_gr_read_set_fn;
+use cache::restore;
+mod prepare_gr_read_set;
 #[allow(unused_imports)]
-use prepare_gr_read_set_fn::native_span;
+use prepare_gr_read_set::native_span;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 #[allow(unused_imports)]
-use prepare_gr_read_set_fn::prepare_gr_read_set;
+use prepare_gr_read_set::prepare_gr_read_set;
 #[cfg(test)]
 #[allow(unused_imports)]
-use prepare_gr_read_set_fn::ranges;
+use prepare_gr_read_set::ranges;
 #[allow(unused_imports)]
-use prepare_gr_read_set_fn::ranges_layout;
+use prepare_gr_read_set::ranges_layout;
 #[allow(unused_imports)]
-use prepare_gr_read_set_fn::unload;
-mod admission_fn;
+use prepare_gr_read_set::unload;
+mod admission;
 #[allow(unused_imports)]
-use admission_fn::admission;
+use admission::admission;
 #[allow(unused_imports)]
-use admission_fn::owned_mtp_scratch;
-mod impl_context;
+use admission::owned_mtp_scratch;
+mod context;

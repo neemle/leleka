@@ -189,5 +189,5 @@ pub struct PendingBatch<'pool> {
 #[cfg(target_os = "linux")]
 pub mod rust_bench_frontend;
 
-mod impl_cpupool;
-mod impl_gateupformat;
+mod cpu_pool;
+mod gate_up_format;

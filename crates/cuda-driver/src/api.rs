@@ -37,11 +37,11 @@ pub(crate) use enabled::{MappedApi, page_size};
 )))]
 pub(crate) struct MappedApi;
 
-mod impl_asyncapi;
+mod async_api;
 #[cfg(not(all(
     feature = "cuda-driver",
     any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 )))]
 #[allow(unused_imports)]
-pub(crate) use impl_asyncapi::page_size;
+pub(crate) use async_api::page_size;

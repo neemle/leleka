@@ -1,5 +1,5 @@
 //! Launch plan of `run_resident_arena` (STRA-338): the program is recorded here in the order of the former single
-//! function; the submission and the checks stay in `impl_qsapromptindexworkspace.rs`.
+//! function; the submission and the checks stay in `qsa_prompt_index_workspace.rs`.
 
 #[allow(unused_imports)]
 use super::*;

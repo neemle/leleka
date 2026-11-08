@@ -28,28 +28,28 @@ mod window_numeric;
 #[path = "executor_native_mmq_evaluation.rs"]
 mod native_mmq_evaluation;
 
-#[path = "executor_prefill_chunk/impl_targetstepproduct.rs"]
-mod impl_targetstepproduct;
+#[path = "executor_prefill_chunk/target_step_product.rs"]
+mod target_step_product;
 #[allow(unused_imports)]
-use impl_targetstepproduct::chunk_diagnostic;
-#[path = "executor_prefill_chunk/impl_qwenforward.rs"]
-mod impl_qwenforward;
-pub(crate) use impl_qwenforward::PrefillChunkInputs;
-use impl_qwenforward::PrefillChunkPlan;
-#[path = "executor_prefill_chunk/prepare_micro_ffn_rows_fn.rs"]
-mod prepare_micro_ffn_rows_fn;
+use target_step_product::chunk_diagnostic;
+#[path = "executor_prefill_chunk/qwen_forward.rs"]
+mod qwen_forward;
+pub(crate) use qwen_forward::PrefillChunkInputs;
+use qwen_forward::PrefillChunkPlan;
+#[path = "executor_prefill_chunk/prepare_micro_ffn_rows.rs"]
+mod prepare_micro_ffn_rows;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
-use prepare_micro_ffn_rows_fn::{MicroEnv, prepare_micro_ffn_rows};
-#[path = "executor_prefill_chunk/prepare_q6_layer_columns_fn.rs"]
-mod prepare_q6_layer_columns_fn;
+use prepare_micro_ffn_rows::{MicroEnv, prepare_micro_ffn_rows};
+#[path = "executor_prefill_chunk/prepare_q6_layer_columns.rs"]
+mod prepare_q6_layer_columns;
 #[allow(unused_imports)]
-use prepare_q6_layer_columns_fn::prepare_q6_layer_columns;
-#[path = "executor_prefill_chunk/check_chunk_on_loaded_fn.rs"]
-mod check_chunk_on_loaded_fn;
+use prepare_q6_layer_columns::prepare_q6_layer_columns;
+#[path = "executor_prefill_chunk/check_chunk_on_loaded.rs"]
+mod check_chunk_on_loaded;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use check_chunk_on_loaded_fn::check_chunk_on_loaded;
+pub(in crate::qwen_forward) use check_chunk_on_loaded::check_chunk_on_loaded;
 #[path = "executor_prefill_chunk/read_chunk_attention_ffn.rs"]
 mod read_chunk_attention_ffn;
 #[allow(unused_imports)]

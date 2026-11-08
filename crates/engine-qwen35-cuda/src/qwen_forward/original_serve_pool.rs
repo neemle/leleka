@@ -180,34 +180,34 @@ struct CrosscheckCounts {
 #[cfg(test)]
 mod tests;
 
-mod prefetch_off_file_exists_fn;
+mod prefetch_off_file_exists;
 #[allow(unused_imports)]
-use prefetch_off_file_exists_fn::admit_job;
+use prefetch_off_file_exists::admit_job;
 #[allow(unused_imports)]
-use prefetch_off_file_exists_fn::open_job;
+use prefetch_off_file_exists::open_job;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use prefetch_off_file_exists_fn::output_offset;
+pub(in crate::qwen_forward) use prefetch_off_file_exists::output_offset;
 #[cfg(test)]
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use prefetch_off_file_exists_fn::plan_experts;
+pub(in crate::qwen_forward) use prefetch_off_file_exists::plan_experts;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use prefetch_off_file_exists_fn::plan_experts_where;
+pub(in crate::qwen_forward) use prefetch_off_file_exists::plan_experts_where;
 #[allow(unused_imports)]
-use prefetch_off_file_exists_fn::prefetch_off_file_exists;
+use prefetch_off_file_exists::prefetch_off_file_exists;
 #[allow(unused_imports)]
-use prefetch_off_file_exists_fn::same_spans;
+use prefetch_off_file_exists::same_spans;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use prefetch_off_file_exists_fn::scatter;
+pub(in crate::qwen_forward) use prefetch_off_file_exists::scatter;
 mod direct_parts;
 use direct_parts::{borrow_experts, compute_into_sink, group_formats, plan_expert_ids, prefetch_group};
-mod impl_cpuexpertpool;
-mod impl_directtier;
-mod impl_drop_for_directtier;
+mod cpu_expert_pool;
+mod direct_tier;
+mod direct_tier_drop;
 #[allow(unused_imports)]
-use impl_drop_for_directtier::admit_eager;
+use direct_tier_drop::admit_eager;
 #[allow(unused_imports)]
-use impl_drop_for_directtier::native_cpu_error;
+use direct_tier_drop::native_cpu_error;
 #[allow(unused_imports)]
-use impl_drop_for_directtier::selection;
+use direct_tier_drop::selection;
 #[allow(unused_imports)]
-use impl_drop_for_directtier::sink_result;
+use direct_tier_drop::sink_result;

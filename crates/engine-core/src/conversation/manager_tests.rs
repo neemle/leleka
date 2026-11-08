@@ -60,25 +60,25 @@ mod continuing_chat_reuses;
 #[path = "manager_tests/random_conversation_traffic_always_resum.rs"]
 mod random_conversation_traffic_always_resum;
 
-mod hash_fn;
+mod hash;
 #[allow(unused_imports)]
-use hash_fn::hash;
+use hash::hash;
 #[allow(unused_imports)]
-use hash_fn::idx;
+use hash::idx;
 #[allow(unused_imports)]
-use hash_fn::pat;
+use hash::pat;
 #[allow(unused_imports)]
-use hash_fn::pattern;
-mod impl_sessiondevice_for_simdevice;
+use hash::pattern;
+mod sim_device_session_device;
 #[allow(unused_imports)]
-use impl_sessiondevice_for_simdevice::ReplayedRequest;
+use sim_device_session_device::ReplayedRequest;
 #[allow(unused_imports)]
-use impl_sessiondevice_for_simdevice::chat;
+use sim_device_session_device::chat;
 #[allow(unused_imports)]
-use impl_sessiondevice_for_simdevice::gen_tokens;
+use sim_device_session_device::gen_tokens;
 #[allow(unused_imports)]
-use impl_sessiondevice_for_simdevice::options;
+use sim_device_session_device::options;
 #[allow(unused_imports)]
-use impl_sessiondevice_for_simdevice::prompt_options;
+use sim_device_session_device::prompt_options;
 #[allow(unused_imports)]
-use impl_sessiondevice_for_simdevice::world;
+use sim_device_session_device::world;

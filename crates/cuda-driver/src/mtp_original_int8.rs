@@ -207,21 +207,21 @@ mod pages_tests {
     }
 }
 
-#[path = "mtp_original_int8/impl_mtpint8ownerid.rs"]
-mod impl_mtpint8ownerid;
+#[path = "mtp_original_int8/mtp_int8_owner_id.rs"]
+mod mtp_int8_owner_id;
 #[allow(unused_imports)]
-use impl_mtpint8ownerid::snapshot_memo;
-#[path = "mtp_original_int8/impl_physicalring.rs"]
-mod impl_physicalring;
+use mtp_int8_owner_id::snapshot_memo;
+#[path = "mtp_original_int8/physical_ring.rs"]
+mod physical_ring;
 #[allow(unused_imports)]
-use impl_physicalring::checked;
+use physical_ring::checked;
 #[allow(unused_imports)]
-use impl_physicalring::layout;
+use physical_ring::layout;
 #[allow(unused_imports)]
-use impl_physicalring::rows_range;
+use physical_ring::rows_range;
 #[allow(unused_imports)]
-use impl_physicalring::zero_bytes;
-#[path = "mtp_original_int8/impl_drop_for_mtporiginalint8.rs"]
-mod impl_drop_for_mtporiginalint8;
-#[path = "mtp_original_int8/impl_mtporiginalint8.rs"]
-mod impl_mtporiginalint8;
+use physical_ring::zero_bytes;
+#[path = "mtp_original_int8/mtp_original_int8_methods.rs"]
+mod mtp_original_int8_methods;
+#[path = "mtp_original_int8/mtp_original_int8_state_adoption.rs"]
+mod mtp_original_int8_state_adoption;

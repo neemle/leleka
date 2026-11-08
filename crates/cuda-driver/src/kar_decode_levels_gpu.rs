@@ -70,17 +70,17 @@ pub struct KarMatrix<'a> {
     pub packet: &'a [u8],
 }
 
+mod context;
 mod expert_mlp;
-mod f32_bytes_fn;
-mod impl_context;
-mod impl_kardecodelevels;
+mod f32_bytes;
+mod kar_decode_levels;
 #[allow(unused_imports)]
-use f32_bytes_fn::download;
+use f32_bytes::download;
 #[allow(unused_imports)]
-use f32_bytes_fn::f32_bytes;
+use f32_bytes::f32_bytes;
 #[allow(unused_imports)]
-use f32_bytes_fn::failure;
+use f32_bytes::failure;
 #[allow(unused_imports)]
-use f32_bytes_fn::finite_f32;
+use f32_bytes::finite_f32;
 #[allow(unused_imports)]
-use f32_bytes_fn::release_all;
+use f32_bytes::release_all;

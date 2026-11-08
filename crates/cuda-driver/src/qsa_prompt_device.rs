@@ -71,22 +71,22 @@ pub use resident_device::{
     OriginalQsaResidentAppendTarget, OriginalQsaResidentPromptDevice, OriginalQsaResidentSelection,
 };
 
-#[path = "qsa_prompt_device/impl_context.rs"]
-mod impl_context;
+#[path = "qsa_prompt_device/context.rs"]
+mod context;
 #[allow(unused_imports)]
-use impl_context::arena_span;
+use context::arena_span;
 #[allow(unused_imports)]
-use impl_context::common;
+use context::common;
 #[allow(unused_imports)]
-use impl_context::native_block;
+use context::native_block;
 #[allow(unused_imports)]
-use impl_context::native_entry;
+use context::native_entry;
 #[path = "qsa_prompt_device/device_phases.rs"]
 mod device_phases;
 #[path = "qsa_prompt_device/device_prepare.rs"]
 mod device_prepare;
-#[path = "qsa_prompt_device/impl_originalqsapromptdevice.rs"]
-mod impl_originalqsapromptdevice;
+#[path = "qsa_prompt_device/original_qsa_prompt_device.rs"]
+mod original_qsa_prompt_device;
 #[path = "qsa_prompt_device/project_phases.rs"]
 mod project_phases;
 #[path = "qsa_prompt_device/selection_completion.rs"]

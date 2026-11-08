@@ -112,11 +112,11 @@ pub struct ConversationManager {
     events: Vec<String>,
 }
 
-mod impl_default_for_conversationoptions;
+mod conversation_options_default;
 #[allow(unused_imports)]
-pub use impl_default_for_conversationoptions::images_below;
+pub use conversation_options_default::images_below;
 #[allow(unused_imports)]
-use impl_default_for_conversationoptions::is_allocation;
+use conversation_options_default::is_allocation;
 #[allow(unused_imports)]
-pub use impl_default_for_conversationoptions::starts_with;
-mod impl_conversationmanager;
+pub use conversation_options_default::starts_with;
+mod conversation_manager;

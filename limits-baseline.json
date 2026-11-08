@@ -9,19 +9,13 @@
  },
  "census": {
   "prod": {
-   "leleka-cuda-driver": {
-    "params": 45
-   },
-   "leleka-engine-qwen35-cuda": {
-    "params": 61
-   },
    "leleka-libc-shim": {
     "params": 1
    }
   },
   "test": {
-   "leleka-engine-qwen35-cuda": {
-    "params": 1
+   "leleka-deploy": {
+    "fn_lines": 1
    }
   }
  }

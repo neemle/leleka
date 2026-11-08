@@ -75,13 +75,13 @@ pub struct Utf8Stream {
 mod tests;
 
 mod build;
-mod impl_fmt_display_for;
+mod tokenizer_error_display_error;
 #[allow(unused_imports)]
-pub use impl_fmt_display_for::*;
-mod impl_ggufbpe;
+pub use tokenizer_error_display_error::*;
+mod gguf_bpe_methods;
 #[allow(unused_imports)]
-pub use impl_ggufbpe::*;
-mod impl_utf8stream;
+pub use gguf_bpe_methods::*;
 mod symbols;
+mod utf8_stream;
 #[allow(unused_imports)]
-pub use impl_utf8stream::*;
+pub use utf8_stream::*;

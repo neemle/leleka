@@ -59,49 +59,49 @@ pub(crate) struct LoadedArms<'a, 'k, 'ctx> {
     pub(crate) dense: &'a DenseWeightCache<'ctx>,
 }
 
-#[path = "moe_group_down_direct_gpu/policy_fn.rs"]
-mod policy_fn;
+#[path = "moe_group_down_direct_gpu/policy.rs"]
+mod policy;
 #[allow(unused_imports)]
-use policy_fn::arm_attention_reads;
+use policy::arm_attention_reads;
 #[allow(unused_imports)]
-use policy_fn::arm_chunk_rows;
+use policy::arm_chunk_rows;
 #[allow(unused_imports)]
-use policy_fn::arm_consume_inputs;
+use policy::arm_consume_inputs;
 #[allow(unused_imports)]
-use policy_fn::arm_ffn_rows;
+use policy::arm_ffn_rows;
 #[allow(unused_imports)]
-use policy_fn::arm_prepare_row;
+use policy::arm_prepare_row;
 #[allow(unused_imports)]
-use policy_fn::arm_tokens;
+use policy::arm_tokens;
 #[allow(unused_imports)]
-use policy_fn::cancel_probe;
+use policy::cancel_probe;
 #[allow(unused_imports)]
-use policy_fn::compare;
+use policy::compare;
 #[allow(unused_imports)]
-pub(super) use policy_fn::copy_completed;
+pub(super) use policy::copy_completed;
 #[allow(unused_imports)]
-pub(super) use policy_fn::observe_packet;
+pub(super) use policy::observe_packet;
 #[allow(unused_imports)]
-pub(super) use policy_fn::policy;
-#[path = "moe_group_down_direct_gpu/arm_fn.rs"]
-mod arm_fn;
+pub(super) use policy::policy;
+#[path = "moe_group_down_direct_gpu/arm.rs"]
+mod arm;
 #[allow(unused_imports)]
-use arm_fn::arm;
+use arm::arm;
 #[allow(unused_imports)]
-use arm_fn::corrupted_bytes;
+use arm::corrupted_bytes;
 #[allow(unused_imports)]
-use arm_fn::preflight_copy;
+use arm::preflight_copy;
 #[allow(unused_imports)]
-use arm_fn::probe_payload;
+use arm::probe_payload;
 #[allow(unused_imports)]
-use arm_fn::refuse_alien_scope;
-#[path = "moe_group_down_direct_gpu/impl_probe.rs"]
-mod impl_probe;
+use arm::refuse_alien_scope;
+#[path = "moe_group_down_direct_gpu/probe.rs"]
+mod probe;
 #[allow(unused_imports)]
-use impl_probe::output_differences;
+use probe::output_differences;
 #[allow(unused_imports)]
-use impl_probe::same_outputs;
+use probe::same_outputs;
 #[allow(unused_imports)]
-use impl_probe::transport_probe;
-#[path = "moe_group_down_direct_gpu/impl_loadedarms.rs"]
-mod impl_loadedarms;
+use probe::transport_probe;
+#[path = "moe_group_down_direct_gpu/loaded_arms.rs"]
+mod loaded_arms;

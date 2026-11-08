@@ -127,11 +127,11 @@ pub(crate) struct LearnedMainWitness {
 #[path = "cache_learned_main_sdet.rs"]
 mod learned_main_sdet;
 
-#[path = "cache_profile/impl_rankedprofile.rs"]
-mod impl_rankedprofile;
-#[path = "cache_profile/impl_sharedpermanentpool.rs"]
-mod impl_sharedpermanentpool;
+#[path = "cache_profile/ranked_profile.rs"]
+mod ranked_profile;
+#[path = "cache_profile/shared_permanent_pool.rs"]
+mod shared_permanent_pool;
 #[allow(unused_imports)]
-pub(super) use impl_sharedpermanentpool::learned_main_slot_bound;
+pub(super) use shared_permanent_pool::learned_main_slot_bound;
 #[allow(unused_imports)]
-pub(super) use impl_sharedpermanentpool::remaining_shared_main;
+pub(super) use shared_permanent_pool::remaining_shared_main;

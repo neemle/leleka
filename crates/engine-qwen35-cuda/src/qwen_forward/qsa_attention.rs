@@ -102,28 +102,28 @@ pub(super) struct NativePromptAttentionBatch<'source, 'lease, 'ctx> {
     provider: Rc<crate::model_binding::qwen4exp_input::QsaWeights>,
 }
 
-mod impl_qsaready;
+mod qsa_ready;
 #[allow(unused_imports)]
-use impl_qsaready::decode_cached;
-mod decode_selected_cached_fn;
+use qsa_ready::decode_cached;
+mod decode_selected_cached;
 #[allow(unused_imports)]
-use decode_selected_cached_fn::SelectedKvBytes;
+use decode_selected_cached::SelectedKvBytes;
 #[allow(unused_imports)]
-use decode_selected_cached_fn::attend_retained;
+use decode_selected_cached::attend_retained;
 #[allow(unused_imports)]
-use decode_selected_cached_fn::attention_driver_error;
+use decode_selected_cached::attention_driver_error;
 #[allow(unused_imports)]
-use decode_selected_cached_fn::decode_selected_cached;
+use decode_selected_cached::decode_selected_cached;
 #[allow(unused_imports)]
-use decode_selected_cached_fn::gate_retained;
+use decode_selected_cached::gate_retained;
 #[allow(unused_imports)]
-use decode_selected_cached_fn::release_retained;
+use decode_selected_cached::release_retained;
 #[allow(unused_imports)]
-use decode_selected_cached_fn::upload_retained_bytes;
+use decode_selected_cached::upload_retained_bytes;
 #[allow(unused_imports)]
-use decode_selected_cached_fn::upload_retained_f32;
-mod impl_nativeattended;
+use decode_selected_cached::upload_retained_f32;
+mod native_attended;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(super) use impl_nativeattended::PromptDevices;
+pub(super) use native_attended::PromptDevices;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(super) use impl_nativeattended::{ChunkLayer, ProvenRow};
+pub(super) use native_attended::{ChunkLayer, ProvenRow};

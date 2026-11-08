@@ -94,19 +94,19 @@ pub(crate) struct OriginalVerifyWindowOps<'c, 's, 'a, 'ctx> {
 #[path = "original_verify_window_ops/tests.rs"]
 mod tests;
 
-#[path = "original_verify_window_ops/all_window_assets_fn.rs"]
-mod all_window_assets_fn;
+#[path = "original_verify_window_ops/all_window_assets.rs"]
+mod all_window_assets;
 #[allow(unused_imports)]
-pub(super) use all_window_assets_fn::all_window_assets;
+pub(super) use all_window_assets::all_window_assets;
 #[allow(unused_imports)]
-use all_window_assets_fn::unsealed_keys;
+use all_window_assets::unsealed_keys;
 #[allow(unused_imports)]
-pub use all_window_assets_fn::unsealed_window_assets;
-#[path = "original_verify_window_ops/impl_originalverifier.rs"]
-mod impl_originalverifier;
-#[path = "original_verify_window_ops/impl_originalverifywindowops.rs"]
-mod impl_originalverifywindowops;
-#[path = "original_verify_window_ops/impl_windowops_for_originalverifywindowops.rs"]
-mod impl_windowops_for_originalverifywindowops;
+pub use all_window_assets::unsealed_window_assets;
+#[path = "original_verify_window_ops/original_verifier.rs"]
+mod original_verifier;
+#[path = "original_verify_window_ops/original_verify_window_ops_methods.rs"]
+mod original_verify_window_ops_methods;
+#[path = "original_verify_window_ops/window_ops_kernels_and_pcie_plan.rs"]
+mod window_ops_kernels_and_pcie_plan;
 #[allow(unused_imports)]
-pub(crate) use impl_originalverifier::graph_oom_at;
+pub(crate) use original_verifier::graph_oom_at;

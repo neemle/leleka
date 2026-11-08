@@ -41,5 +41,5 @@ pub struct RoutedColumnsLoan<'ws, 'cols, 'activation, 'ctx> {
 #[path = "routed_columns_loan_gpu.rs"]
 mod loan_gpu;
 
-mod impl_context;
-mod impl_routedgroupworkspace;
+mod context;
+mod routed_group_workspace_methods;

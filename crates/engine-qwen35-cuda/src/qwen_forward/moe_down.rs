@@ -66,9 +66,9 @@ pub(super) struct ResidentPackedDown<'ctx> {
 #[path = "moe_down_reuse_gpu.rs"]
 mod moe_down_reuse_gpu;
 
-#[path = "moe_down/impl_downscope.rs"]
-mod impl_downscope;
-#[path = "moe_down/impl_residentpackeddown.rs"]
-mod impl_residentpackeddown;
-#[path = "moe_down/impl_retainedscalar.rs"]
-mod impl_retainedscalar;
+#[path = "moe_down/down_scope.rs"]
+mod down_scope;
+#[path = "moe_down/resident_packed_down.rs"]
+mod resident_packed_down;
+#[path = "moe_down/retained_scalar.rs"]
+mod retained_scalar;

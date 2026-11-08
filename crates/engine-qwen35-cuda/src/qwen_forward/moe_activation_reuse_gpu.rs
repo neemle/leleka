@@ -57,27 +57,27 @@ fn small_context_refusals(device: &leleka_cuda_driver::Device<'_>) {
     small.close().unwrap();
 }
 
-#[path = "moe_activation_reuse_gpu/encoded_fn.rs"]
-mod encoded_fn;
+#[path = "moe_activation_reuse_gpu/encoded.rs"]
+mod encoded;
 #[allow(unused_imports)]
-use encoded_fn::bounded_gate_up;
+use encoded::bounded_gate_up;
 #[allow(unused_imports)]
-use encoded_fn::compare_mlp;
+use encoded::compare_mlp;
 #[allow(unused_imports)]
-use encoded_fn::down;
+use encoded::down;
 #[allow(unused_imports)]
-use encoded_fn::down_projection;
+use encoded::down_projection;
 #[allow(unused_imports)]
-use encoded_fn::encoded;
+use encoded::encoded;
 #[allow(unused_imports)]
-use encoded_fn::exact;
+use encoded::exact;
 #[allow(unused_imports)]
-use encoded_fn::format_case;
+use encoded::format_case;
 #[allow(unused_imports)]
-use encoded_fn::raw;
-#[path = "moe_activation_reuse_gpu/former_fixture_domain_refusal_fn.rs"]
-mod former_fixture_domain_refusal_fn;
+use encoded::raw;
+#[path = "moe_activation_reuse_gpu/former_fixture_domain_refusal.rs"]
+mod former_fixture_domain_refusal;
 #[allow(unused_imports)]
-use former_fixture_domain_refusal_fn::former_fixture_domain_refusal;
+use former_fixture_domain_refusal::former_fixture_domain_refusal;
 #[allow(unused_imports)]
-use former_fixture_domain_refusal_fn::saturation_and_refusals;
+use former_fixture_domain_refusal::saturation_and_refusals;

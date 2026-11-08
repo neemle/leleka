@@ -222,7 +222,7 @@ mod prompt_device;
 pub(in crate::qwen_forward) use prompt_device::{PromptLayer, PromptProgram, PromptSource};
 
 mod cached_step;
-mod impl_gdnready;
+mod gdn_ready;
 mod stage_steps;
 #[allow(unused_imports)]
 use cached_step::preflight_budget;
@@ -241,38 +241,38 @@ use projection::normalize_qk;
 use projection::project_retained;
 #[allow(unused_imports)]
 use projection::{ProjectionOperands, project};
-mod gates_fn;
+mod gates;
 #[allow(unused_imports)]
-use gates_fn::{GateHostOperands, OutNormScale};
+use gates::{GateHostOperands, OutNormScale};
 mod step_operands;
 #[allow(unused_imports)]
-use gates_fn::all_finite;
+use gates::all_finite;
 #[allow(unused_imports)]
-use gates_fn::allocate;
+use gates::allocate;
 #[allow(unused_imports)]
-use gates_fn::binding_error;
+use gates::binding_error;
 #[allow(unused_imports)]
-use gates_fn::download;
+use gates::download;
 #[allow(unused_imports)]
-use gates_fn::download_unchecked;
+use gates::download_unchecked;
 #[allow(unused_imports)]
-use gates_fn::gates;
+use gates::gates;
 #[allow(unused_imports)]
-use gates_fn::out_norm;
+use gates::out_norm;
 #[allow(unused_imports)]
-pub(super) use gates_fn::pool_enabled;
+pub(super) use gates::pool_enabled;
 #[allow(unused_imports)]
-use gates_fn::recur;
+use gates::recur;
 #[allow(unused_imports)]
-use gates_fn::release;
+use gates::release;
 #[allow(unused_imports)]
-pub(crate) use gates_fn::set_pool_override;
+pub(crate) use gates::set_pool_override;
 #[allow(unused_imports)]
-use gates_fn::upload;
+use gates::upload;
 #[allow(unused_imports)]
-use gates_fn::validate_values;
+use gates::validate_values;
 #[allow(unused_imports)]
-use gates_fn::zeros;
+use gates::zeros;
 #[allow(unused_imports)]
 use step_operands::MirrorStep;
 #[allow(unused_imports)]
@@ -280,13 +280,13 @@ pub(in crate::qwen_forward) use step_operands::{
     DeviceChunkRow, GdnLayerInput, GdnMatrixLayout, LeaseClaim, LeasedProjection, MirrorAuthority, ProjectedQkvSource,
     ReadoutClaim, RecurrenceOperands,
 };
-mod driver_error_fn;
+mod driver_error;
 #[allow(unused_imports)]
-pub(super) use driver_error_fn::driver_error;
+pub(super) use driver_error::driver_error;
 #[allow(unused_imports)]
-use driver_error_fn::key_head;
+use driver_error::key_head;
 #[allow(unused_imports)]
-use driver_error_fn::state_index;
+use driver_error::state_index;
 #[cfg(test)]
 #[allow(unused_imports)]
-use driver_error_fn::validate_candidates;
+use driver_error::validate_candidates;

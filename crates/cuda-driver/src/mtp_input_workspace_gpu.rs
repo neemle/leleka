@@ -67,33 +67,33 @@ fn check_report(report: &Report, allocated: [usize; 3], poisoned: bool) {
     assert_eq!(report.numeric, 6);
     assert_eq!(report.guards, report.refusals);
 }
-#[path = "mtp_input_workspace_gpu/bytes_fn.rs"]
-mod bytes_fn;
+#[path = "mtp_input_workspace_gpu/bytes.rs"]
+mod bytes;
 #[allow(unused_imports)]
-use bytes_fn::bytes;
+use bytes::bytes;
 #[allow(unused_imports)]
-use bytes_fn::compare;
+use bytes::compare;
 #[allow(unused_imports)]
-use bytes_fn::finite_case;
+use bytes::finite_case;
 #[allow(unused_imports)]
-use bytes_fn::full_finite;
+use bytes::full_finite;
 #[allow(unused_imports)]
-use bytes_fn::inputs;
+use bytes::inputs;
 #[allow(unused_imports)]
-use bytes_fn::original;
+use bytes::original;
 #[allow(unused_imports)]
-use bytes_fn::queue;
+use bytes::queue;
 #[allow(unused_imports)]
-use bytes_fn::raw;
+use bytes::raw;
 #[allow(unused_imports)]
-use bytes_fn::read;
+use bytes::read;
 #[allow(unused_imports)]
-use bytes_fn::refuse;
+use bytes::refuse;
 #[allow(unused_imports)]
-use bytes_fn::upload;
-#[path = "mtp_input_workspace_gpu/numeric_case_fn.rs"]
-mod numeric_case_fn;
+use bytes::upload;
+#[path = "mtp_input_workspace_gpu/numeric_case.rs"]
+mod numeric_case;
 #[allow(unused_imports)]
-use numeric_case_fn::numeric_case;
+use numeric_case::numeric_case;
 #[allow(unused_imports)]
-use numeric_case_fn::run;
+use numeric_case::run;

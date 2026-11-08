@@ -90,20 +90,20 @@ pub use mapped_journal::{OriginalQsaMappedAppend, OriginalQsaMappedJournal, Orig
 mod resident_transport;
 pub use resident_transport::{OriginalQsaResidentTransport, set_qsa_prefetch_override};
 
-mod offsets_fn;
+mod offsets;
 #[allow(unused_imports)]
-use offsets_fn::admit;
+use offsets::admit;
 #[allow(unused_imports)]
-use offsets_fn::bytes_i32;
+use offsets::bytes_i32;
 #[allow(unused_imports)]
-pub(crate) use offsets_fn::checked;
+pub(crate) use offsets::checked;
 #[allow(unused_imports)]
-use offsets_fn::offsets;
+use offsets::offsets;
 #[allow(unused_imports)]
-use offsets_fn::resident_runs;
+use offsets::resident_runs;
 #[allow(unused_imports)]
-use offsets_fn::stage_runs;
-mod impl_drop_for_qsapromptkv;
-mod impl_qsapromptkv;
+use offsets::stage_runs;
+mod qsa_prompt_kv_drop;
+mod staged_append;
 #[allow(unused_imports)]
-pub(crate) use impl_drop_for_qsapromptkv::read_range;
+pub(crate) use qsa_prompt_kv_drop::read_range;

@@ -137,11 +137,11 @@ mod tests;
 #[path = "prompt/grid_tests.rs"]
 mod grid_tests;
 
-#[path = "prompt/impl_promptoptions.rs"]
-mod impl_promptoptions;
+#[path = "prompt/prompt_options.rs"]
+mod prompt_options;
 #[allow(unused_imports)]
-pub use impl_promptoptions::choose_auto_capacity;
+pub use prompt_options::choose_auto_capacity;
 #[allow(unused_imports)]
-pub use impl_promptoptions::drive;
+pub use prompt_options::drive;
 #[allow(unused_imports)]
-pub use impl_promptoptions::request_capacity;
+pub use prompt_options::request_capacity;

@@ -200,40 +200,40 @@ pub(crate) mod fixtures {
 #[cfg(test)]
 mod tests;
 
-mod impl_rterror;
+mod rt_error;
 #[allow(unused_imports)]
-use impl_rterror::digits;
+use rt_error::digits;
 #[allow(unused_imports)]
-use impl_rterror::open_regular;
+use rt_error::open_regular;
 #[allow(unused_imports)]
-use impl_rterror::zeroed;
-mod read_index_fn;
+use rt_error::zeroed;
+mod read_index;
 #[allow(unused_imports)]
-pub(crate) use read_index_fn::draft_vocab_path;
+pub(crate) use read_index::draft_vocab_path;
 #[allow(unused_imports)]
-pub(crate) use read_index_fn::expert_bank_bytes;
+pub(crate) use read_index::expert_bank_bytes;
 #[allow(unused_imports)]
-pub(crate) use read_index_fn::expert_scales_finite;
+pub(crate) use read_index::expert_scales_finite;
 #[allow(unused_imports)]
-use read_index_fn::observed_default_bytes;
+use read_index::observed_default_bytes;
 #[allow(unused_imports)]
-pub(crate) use read_index_fn::observed_draft_vocab_bytes;
+pub(crate) use read_index::observed_draft_vocab_bytes;
 #[allow(unused_imports)]
-pub(crate) use read_index_fn::observed_draft_vocab_bytes_with;
+pub(crate) use read_index::observed_draft_vocab_bytes_with;
 #[allow(unused_imports)]
-use read_index_fn::read_default_draft_vocab;
+use read_index::read_default_draft_vocab;
 #[allow(unused_imports)]
-pub(crate) use read_index_fn::read_dense;
+pub(crate) use read_index::read_dense;
 #[allow(unused_imports)]
-pub(crate) use read_index_fn::read_draft_vocab;
+pub(crate) use read_index::read_draft_vocab;
 #[cfg(test)]
 #[allow(unused_imports)]
-pub(crate) use read_index_fn::read_draft_vocab_with;
+pub(crate) use read_index::read_draft_vocab_with;
 #[allow(unused_imports)]
-pub(crate) use read_index_fn::read_index;
+pub(crate) use read_index::read_index;
 #[allow(unused_imports)]
-pub(crate) use read_index_fn::read_selected_draft_vocab;
+pub(crate) use read_index::read_selected_draft_vocab;
 #[allow(unused_imports)]
-pub(crate) use read_index_fn::stream_experts;
+pub(crate) use read_index::stream_experts;
 #[allow(unused_imports)]
-pub(crate) use read_index_fn::validate_subset;
+pub(crate) use read_index::validate_subset;

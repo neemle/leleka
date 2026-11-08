@@ -47,15 +47,15 @@ pub(in crate::qwen_forward) struct GrBatchRow {
     block: Box<[f32]>,
 }
 
-#[path = "gr_batch_chunk/impl_grmicroinput.rs"]
-mod impl_grmicroinput;
+#[path = "gr_batch_chunk/gr_micro_input.rs"]
+mod gr_micro_input;
 #[allow(unused_imports)]
-pub(super) use impl_grmicroinput::micro_driver_error;
+pub(super) use gr_micro_input::micro_driver_error;
 #[allow(unused_imports)]
-pub(super) use impl_grmicroinput::save_micro_values;
+pub(super) use gr_micro_input::save_micro_values;
 #[path = "gr_batch_chunk/batch_inject.rs"]
 mod batch_inject;
-#[path = "gr_batch_chunk/impl_grstage.rs"]
-mod impl_grstage;
-#[path = "gr_batch_chunk/impl_grstage_2.rs"]
-mod impl_grstage_2;
+#[path = "gr_batch_chunk/gr_stage.rs"]
+mod gr_stage;
+#[path = "gr_batch_chunk/gr_stage_prepare_injection.rs"]
+mod gr_stage_prepare_injection;

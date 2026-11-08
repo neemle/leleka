@@ -56,35 +56,35 @@ struct Pools {
 #[path = "snapshot_tests/layer_snapshots_are_byte_exact.rs"]
 mod layer_snapshots_are_byte_exact;
 
-mod kv_region_fn;
+mod kv_region;
 #[allow(unused_imports)]
-use kv_region_fn::equal;
+use kv_region::equal;
 #[allow(unused_imports)]
-pub(super) use kv_region_fn::kv_region;
+pub(super) use kv_region::kv_region;
 #[allow(unused_imports)]
-use kv_region_fn::mk_view;
+use kv_region::mk_view;
 #[allow(unused_imports)]
-use kv_region_fn::q4_per_head;
-mod kv_level_fn;
+use kv_region::q4_per_head;
+mod kv_level;
 #[allow(unused_imports)]
-use kv_level_fn::kv_level;
-mod full_session_fn;
+use kv_level::kv_level;
+mod full_session;
 #[allow(unused_imports)]
-use full_session_fn::full_session;
-mod fixture_fn;
-mod impl_pools;
+use full_session::full_session;
+mod fixture;
+mod pools;
 #[allow(unused_imports)]
-use fixture_fn::fixture;
-mod golden_state_fn;
+use fixture::fixture;
+mod golden_state;
 #[allow(unused_imports)]
-use golden_state_fn::assert_checkpoint;
+use golden_state::assert_checkpoint;
 #[allow(unused_imports)]
-use golden_state_fn::assert_image;
+use golden_state::assert_image;
 #[allow(unused_imports)]
-use golden_state_fn::assert_kv;
+use golden_state::assert_kv;
 #[allow(unused_imports)]
-use golden_state_fn::fnv;
+use golden_state::fnv;
 #[allow(unused_imports)]
-use golden_state_fn::fnv_buf;
+use golden_state::fnv_buf;
 #[allow(unused_imports)]
-use golden_state_fn::golden_state;
+use golden_state::golden_state;

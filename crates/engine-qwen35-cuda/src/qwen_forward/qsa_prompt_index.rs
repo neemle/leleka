@@ -1,5 +1,4 @@
-//! Literal prompt index producer. Root owns causal native KV/prefix publication.
-//! Whole index final state is an end-only product, never a manufactured per-row prior.
+//! Literal prompt index producer; root owns causal KV/prefix publication, the final index state is end-only.
 #![allow(dead_code)]
 use super::{
     contract::{Error, LayerId, Result},
@@ -178,13 +177,7 @@ fn validate_sources(chunk: &QwenChunkTxn<'_, '_>, layer: LayerId, sources: &[&Re
 }
 /// The completed result wins when it failed; when it succeeded, the health check after it decides.
 fn primary_or_health<T>(result: Result<T>, health: Result<()>) -> Result<T> {
-    match result {
-        Err(primary) => Err(primary),
-        Ok(value) => {
-            health?;
-            Ok(value)
-        }
-    }
+    result.and_then(|value| health.map(|()| value))
 }
 /// The row count of the chunk fits the workspace capacity and the micro length.
 fn check_index_rows(chunk: &QwenChunkTxn<'_, '_>, t: usize, capacity: usize) -> Result<()> {

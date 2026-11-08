@@ -85,22 +85,22 @@ enum LogitValues {
 #[cfg(test)]
 mod tests;
 
-mod impl_originalpromptsample;
-mod impl_outputstage;
-mod impl_outputstage_2;
+mod original_prompt_sample;
+mod output_stage;
+mod output_stage_test_replay;
 #[allow(unused_imports)]
-use impl_outputstage_2::binding_error;
+use output_stage_test_replay::binding_error;
 #[allow(unused_imports)]
-use impl_outputstage_2::combine;
+use output_stage_test_replay::combine;
 #[allow(unused_imports)]
-use impl_outputstage_2::decode_logits;
+use output_stage_test_replay::decode_logits;
 #[allow(unused_imports)]
-use impl_outputstage_2::driver_error;
+use output_stage_test_replay::driver_error;
 #[allow(unused_imports)]
-use impl_outputstage_2::encode_activation;
+use output_stage_test_replay::encode_activation;
 #[allow(unused_imports)]
-pub(super) use impl_outputstage_2::greedy;
+pub(super) use output_stage_test_replay::greedy;
 #[allow(unused_imports)]
-use impl_outputstage_2::selected_token;
+use output_stage_test_replay::selected_token;
 #[allow(unused_imports)]
-use impl_outputstage_2::validate_weight_owner;
+use output_stage_test_replay::validate_weight_owner;

@@ -1,4 +1,4 @@
-//! Prompt-stream start of `OriginalMmqCopySchedule` (STRA-338 size split of `impl_originalmmqcopyschedule.rs`).
+//! Prompt-stream start of `OriginalMmqCopySchedule` (STRA-338 size split of `original_mmq_copy_schedule.rs`).
 
 #[allow(unused_imports)]
 use super::*;

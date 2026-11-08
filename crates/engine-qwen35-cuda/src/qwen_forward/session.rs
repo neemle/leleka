@@ -103,6 +103,6 @@ pub(crate) struct ResetReplaySnapshot {
 #[cfg(test)]
 mod tests;
 
-mod impl_qwensession;
-mod impl_qwensteptxn;
-mod impl_resetreplaysnapshot;
+mod qwen_session;
+mod qwen_step_txn;
+mod reset_replay_snapshot;

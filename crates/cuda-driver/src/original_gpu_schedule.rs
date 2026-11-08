@@ -209,30 +209,30 @@ mod oom_tests {
     }
 }
 
-mod transport_fn;
+mod transport;
 #[allow(unused_imports)]
-use transport_fn::call;
+use transport::call;
 #[allow(unused_imports)]
-use transport_fn::call_unless;
+use transport::call_unless;
 #[allow(unused_imports)]
-use transport_fn::healthy;
+use transport::healthy;
 #[allow(unused_imports)]
-use transport_fn::injected_window_oom;
+use transport::injected_window_oom;
 #[allow(unused_imports)]
-pub(crate) use transport_fn::is_graph_out_of_memory;
+pub(crate) use transport::is_graph_out_of_memory;
 #[allow(unused_imports)]
-use transport_fn::poison;
+use transport::poison;
 #[allow(unused_imports)]
-use transport_fn::poisons;
+use transport::poisons;
 #[allow(unused_imports)]
-use transport_fn::transport;
-mod impl_originalgpustream;
-mod set_side_streams_wanted_fn;
+use transport::transport;
+mod original_gpu_stream;
+mod set_side_streams_wanted;
 #[allow(unused_imports)]
-use set_side_streams_wanted_fn::drop_side;
+use set_side_streams_wanted::drop_side;
 #[allow(unused_imports)]
-use set_side_streams_wanted_fn::make_side;
+use set_side_streams_wanted::make_side;
 #[allow(unused_imports)]
-pub(crate) use set_side_streams_wanted_fn::set_side_streams_wanted;
-mod impl_originalgpugraph;
-mod impl_originalgraphkey;
+pub(crate) use set_side_streams_wanted::set_side_streams_wanted;
+mod original_gpu_graph;
+mod original_graph_key;

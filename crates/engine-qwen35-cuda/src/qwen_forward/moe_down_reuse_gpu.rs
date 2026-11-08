@@ -36,25 +36,25 @@ fn retained_down_pack_scale_combine_matches_old_uploads_and_fences_abort() {
     );
 }
 
-#[path = "moe_down_reuse_gpu/pair_fn.rs"]
-mod pair_fn;
-#[path = "moe_down_reuse_gpu/rig_fn.rs"]
-mod rig_fn;
-use pair_fn::Env;
-use rig_fn::Rig;
-#[path = "moe_down_reuse_gpu/exact_fn.rs"]
-mod exact_fn;
+#[path = "moe_down_reuse_gpu/down_reuse_refusal_rig.rs"]
+mod down_reuse_refusal_rig;
+#[path = "moe_down_reuse_gpu/pair.rs"]
+mod pair;
+use down_reuse_refusal_rig::Rig;
+use pair::Env;
+#[path = "moe_down_reuse_gpu/exact.rs"]
+mod exact;
 #[allow(unused_imports)]
-use exact_fn::down_weights;
+use exact::down_weights;
 #[allow(unused_imports)]
-use exact_fn::exact;
+use exact::exact;
 #[allow(unused_imports)]
-use exact_fn::original_down;
+use exact::original_down;
 #[allow(unused_imports)]
-use exact_fn::project;
+use exact::project;
 #[allow(unused_imports)]
-use exact_fn::refused;
+use exact::refused;
 #[allow(unused_imports)]
-use exact_fn::retained;
+use exact::retained;
 #[allow(unused_imports)]
-use exact_fn::scalar_weights;
+use exact::scalar_weights;

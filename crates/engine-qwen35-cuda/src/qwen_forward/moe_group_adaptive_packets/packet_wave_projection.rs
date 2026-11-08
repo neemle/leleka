@@ -1,7 +1,7 @@
 //! Moved out of the parent module by STRA-338: fn project_inner.
 
 use super::super::direct_packets_fns::PacketRun;
-use super::super::project_group_direct_fn::DirectRun;
+use super::super::packet_run_project_group_direct::DirectRun;
 use super::packet_plan::PacketPlan;
 use super::packet_wave::{GpuWave, PacketWave};
 #[allow(unused_imports)]

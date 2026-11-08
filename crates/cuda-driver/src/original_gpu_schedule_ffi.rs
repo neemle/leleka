@@ -12,5 +12,5 @@ pub(crate) use platform::Api;
 )))]
 pub(crate) struct Api;
 
-#[path = "original_gpu_schedule_ffi/impl_api.rs"]
-mod impl_api;
+#[path = "original_gpu_schedule_ffi/api.rs"]
+mod api;

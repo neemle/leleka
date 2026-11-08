@@ -70,15 +70,15 @@ pub struct OriginalVerifier<'ctx, R: OriginalVerifyGraphResources<'ctx> + Origin
     test_stall: u64,
 }
 
-#[path = "original_verify_schedule/commit_sync_forced_fn.rs"]
-mod commit_sync_forced_fn;
+#[path = "original_verify_schedule/commit_sync_forced.rs"]
+mod commit_sync_forced;
 #[allow(unused_imports)]
-use commit_sync_forced_fn::commit_sync_forced;
-#[path = "original_verify_schedule/impl_originalverifier_2.rs"]
-mod impl_originalverifier_2;
-#[path = "original_verify_schedule/impl_originalverifier_3.rs"]
-mod impl_originalverifier_3;
-#[path = "original_verify_schedule/impl_originalverifier_4.rs"]
-mod impl_originalverifier_4;
+use commit_sync_forced::commit_sync_forced;
+#[path = "original_verify_schedule/original_verifier.rs"]
+mod original_verifier;
+#[path = "original_verify_schedule/verifier_commit_window_lifecycle.rs"]
+mod verifier_commit_window_lifecycle;
+#[path = "original_verify_schedule/verifier_logits_diagnostics_close.rs"]
+mod verifier_logits_diagnostics_close;
 #[path = "original_verify_schedule/window_phases.rs"]
 mod window_phases;

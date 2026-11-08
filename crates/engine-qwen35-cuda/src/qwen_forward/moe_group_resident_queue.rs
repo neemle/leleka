@@ -1,8 +1,8 @@
 //! Closed original-kernel resident expert pipeline and genuine packet handoff.
 use super::adaptive_packets::PacketWave;
-use super::project_group_direct_fn::{DirectGroup, DirectRun, DownProjection, RefusalReplay};
+use super::packet_run_project_group_direct::{DirectGroup, DirectRun, DownProjection, RefusalReplay};
 use super::project_group_shared_fns::{down_format, gate_up_format, packet_targets};
-use super::project_group_source_consumers_fn::{SourceTail, check_source_members};
+use super::project_group_source_consumers::{SourceTail, check_source_members};
 use super::*;
 use crate::model_binding::qwen4exp_input::MoeRoutedSourceScope;
 use crate::qwen_forward::moe_weight_cache::{RoutedResidentOwner, RoutedSourceHealth, TripletLoanRequest};

@@ -229,33 +229,33 @@ mod tests {
     }
 }
 
-mod stream_k_off_fn;
+mod stream_k_off;
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::cc_major_ok;
+pub(crate) use stream_k_off::cc_major_ok;
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::chunk_drain;
+pub(crate) use stream_k_off::chunk_drain;
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::companion_cc;
+pub(crate) use stream_k_off::companion_cc;
 #[cfg(feature = "sm86")]
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::companion_for;
+pub(crate) use stream_k_off::companion_for;
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::forced_sms;
+pub(crate) use stream_k_off::forced_sms;
 #[cfg(not(feature = "sm86"))]
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::image;
+pub(crate) use stream_k_off::image;
 #[cfg(feature = "sm86")]
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::image;
+pub(crate) use stream_k_off::image;
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::latch_stream_k_policy;
+pub(crate) use stream_k_off::latch_stream_k_policy;
 #[cfg(feature = "sm86")]
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::loadable;
+pub(crate) use stream_k_off::loadable;
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::mmq_cc_ok;
+pub(crate) use stream_k_off::mmq_cc_ok;
 #[cfg(feature = "sm86")]
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::native_sm120;
+pub(crate) use stream_k_off::native_sm120;
 #[allow(unused_imports)]
-pub(crate) use stream_k_off_fn::stream_k_off;
+pub(crate) use stream_k_off::stream_k_off;

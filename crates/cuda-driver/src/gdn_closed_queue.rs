@@ -254,15 +254,15 @@ mod tests {
 #[path = "gdn_closed_queue_gpu.rs"]
 mod gpu;
 
-#[path = "gdn_closed_queue/impl_gdnqueuestage.rs"]
-mod impl_gdnqueuestage;
+#[path = "gdn_closed_queue/gdn_queue_stage.rs"]
+mod gdn_queue_stage;
 #[allow(unused_imports)]
-use impl_gdnqueuestage::column_row_offset;
+use gdn_queue_stage::column_row_offset;
 #[allow(unused_imports)]
-use impl_gdnqueuestage::decode_statuses;
-#[path = "gdn_closed_queue/impl_gdnrowprefix.rs"]
-mod impl_gdnrowprefix;
-#[path = "gdn_closed_queue/impl_gdnrowqueue.rs"]
-mod impl_gdnrowqueue;
+use gdn_queue_stage::decode_statuses;
+#[path = "gdn_closed_queue/gdn_row_prefix.rs"]
+mod gdn_row_prefix;
+#[path = "gdn_closed_queue/gdn_row_queue.rs"]
+mod gdn_row_queue;
 #[allow(unused_imports)]
-use impl_gdnrowqueue::staging;
+use gdn_row_queue::staging;

@@ -92,33 +92,33 @@ mod projection_tests {
     }
 }
 
-mod impl_routerlogits;
+mod router_logits;
 #[allow(unused_imports)]
-use impl_routerlogits::admit_projection_budget;
+use router_logits::admit_projection_budget;
 #[allow(unused_imports)]
-pub(super) use impl_routerlogits::validate_activation;
-mod project_logits_fn;
+pub(super) use router_logits::validate_activation;
+mod project_logits;
 #[allow(unused_imports)]
-use project_logits_fn::RouterInput;
+use project_logits::RouterInput;
 #[allow(unused_imports)]
-use project_logits_fn::binding_error;
+use project_logits::binding_error;
 #[allow(unused_imports)]
-use project_logits_fn::collect_logits;
+use project_logits::collect_logits;
 #[allow(unused_imports)]
-use project_logits_fn::project_logits;
+use project_logits::project_logits;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
-pub(super) use project_logits_fn::route_batch_row;
+pub(super) use project_logits::route_batch_row;
 #[allow(unused_imports)]
-use project_logits_fn::route_with;
+use project_logits::route_with;
 #[allow(unused_imports)]
-use project_logits_fn::routed_from_raw;
+use project_logits::routed_from_raw;
 #[allow(unused_imports)]
-pub(super) use project_logits_fn::validate_logits;
+pub(super) use project_logits::validate_logits;
 #[allow(unused_imports)]
-use project_logits_fn::validate_request;
-mod run_cuda_fn;
+use project_logits::validate_request;
+mod run_cuda;
 #[allow(unused_imports)]
-pub(super) use run_cuda_fn::map_driver_error;
+pub(super) use run_cuda::map_driver_error;
 #[allow(unused_imports)]
-use run_cuda_fn::run_cuda;
+use run_cuda::run_cuda;

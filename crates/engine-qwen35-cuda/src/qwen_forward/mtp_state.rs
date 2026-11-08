@@ -74,13 +74,13 @@ pub(in crate::qwen_forward) struct RetainedFirstSeed {
 #[path = "mtp_state/tests.rs"]
 mod tests;
 
-#[path = "mtp_state/impl_densekv.rs"]
-mod impl_densekv;
+#[path = "mtp_state/dense_kv.rs"]
+mod dense_kv;
 #[allow(unused_imports)]
-use impl_densekv::validate_half;
-#[path = "mtp_state/impl_mtpsession.rs"]
-mod impl_mtpsession;
-#[path = "mtp_state/impl_prefixdraftsnapshot.rs"]
-mod impl_prefixdraftsnapshot;
+use dense_kv::validate_half;
+#[path = "mtp_state/mtp_session.rs"]
+mod mtp_session;
+#[path = "mtp_state/prefix_draft_snapshot.rs"]
+mod prefix_draft_snapshot;
 #[allow(unused_imports)]
-use impl_prefixdraftsnapshot::first_seed_retained_charge;
+use prefix_draft_snapshot::first_seed_retained_charge;

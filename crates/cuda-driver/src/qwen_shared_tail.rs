@@ -109,21 +109,21 @@ enum Command {
 #[path = "qwen_shared_tail_gpu.rs"]
 mod shared_tail_gpu;
 
-#[path = "qwen_shared_tail/impl_drop_for_sharedexpertworkspace.rs"]
-mod impl_drop_for_sharedexpertworkspace;
-#[path = "qwen_shared_tail/impl_sharedexpertworkspace.rs"]
-mod impl_sharedexpertworkspace;
-#[path = "qwen_shared_tail/impl_sharedgukind.rs"]
-mod impl_sharedgukind;
+#[path = "qwen_shared_tail/shared_expert_workspace.rs"]
+mod shared_expert_workspace;
+#[path = "qwen_shared_tail/shared_expert_workspace_drop.rs"]
+mod shared_expert_workspace_drop;
+#[path = "qwen_shared_tail/shared_gu_kind.rs"]
+mod shared_gu_kind;
 #[allow(unused_imports)]
-use impl_drop_for_sharedexpertworkspace::append_finite;
+use shared_expert_workspace_drop::append_finite;
 #[allow(unused_imports)]
-use impl_drop_for_sharedexpertworkspace::append_projection;
+use shared_expert_workspace_drop::append_projection;
 #[allow(unused_imports)]
-use impl_drop_for_sharedexpertworkspace::first_refusal;
+use shared_expert_workspace_drop::first_refusal;
 #[allow(unused_imports)]
-use impl_drop_for_sharedexpertworkspace::staging;
+use shared_expert_workspace_drop::staging;
 #[allow(unused_imports)]
-use impl_drop_for_sharedexpertworkspace::status_spans;
+use shared_expert_workspace_drop::status_spans;
 #[allow(unused_imports)]
-use impl_drop_for_sharedexpertworkspace::{ProjectionDims, ProjectionScratch};
+use shared_expert_workspace_drop::{ProjectionDims, ProjectionScratch};

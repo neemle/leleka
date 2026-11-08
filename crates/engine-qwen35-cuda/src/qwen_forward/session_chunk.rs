@@ -304,18 +304,18 @@ pub(in crate::qwen_forward) struct TestGdnComponentRows {
     windows: [Rc<()>; 2],
 }
 
-#[path = "session_chunk/impl_gdnchunkstart.rs"]
-mod impl_gdnchunkstart;
+#[path = "session_chunk/gdn_chunk_start.rs"]
+mod gdn_chunk_start;
 #[allow(unused_imports)]
-use impl_gdnchunkstart::host_charge;
+use gdn_chunk_start::host_charge;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
-use impl_gdnchunkstart::same_window_proof;
-#[path = "session_chunk/host_charge_bounded_fn.rs"]
-mod host_charge_bounded_fn;
+use gdn_chunk_start::same_window_proof;
+#[path = "session_chunk/host_charge_bounded.rs"]
+mod host_charge_bounded;
 #[allow(unused_imports)]
-use host_charge_bounded_fn::host_charge_bounded;
-#[path = "session_chunk/impl_qwenchunktxn.rs"]
-mod impl_qwenchunktxn;
-#[path = "session_chunk/impl_testgdncomponentrows.rs"]
-mod impl_testgdncomponentrows;
+use host_charge_bounded::host_charge_bounded;
+#[path = "session_chunk/qwen_chunk_txn.rs"]
+mod qwen_chunk_txn;
+#[path = "session_chunk/test_gdn_component_rows.rs"]
+mod test_gdn_component_rows;

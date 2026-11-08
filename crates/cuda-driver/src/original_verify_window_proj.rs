@@ -25,48 +25,48 @@ mod head_dispatch;
 #[path = "original_verify_window_proj/tests.rs"]
 mod tests;
 
-#[path = "original_verify_window_proj/q8_1_row_bytes_fn.rs"]
-mod q8_1_row_bytes_fn;
+#[path = "original_verify_window_proj/q8_1_row_bytes.rs"]
+mod q8_1_row_bytes;
 #[allow(unused_imports)]
-pub(crate) use q8_1_row_bytes_fn::is_iq_kind;
+pub(crate) use q8_1_row_bytes::is_iq_kind;
 #[allow(unused_imports)]
-pub(crate) use q8_1_row_bytes_fn::mmvf_block_size;
+pub(crate) use q8_1_row_bytes::mmvf_block_size;
 #[allow(unused_imports)]
-pub(crate) use q8_1_row_bytes_fn::mmvq_asset;
+pub(crate) use q8_1_row_bytes::mmvq_asset;
 #[allow(unused_imports)]
-pub(crate) use q8_1_row_bytes_fn::mmvq_assets;
+pub(crate) use q8_1_row_bytes::mmvq_assets;
 #[allow(unused_imports)]
-use q8_1_row_bytes_fn::multi_entry;
+use q8_1_row_bytes::multi_entry;
 #[allow(unused_imports)]
-pub(crate) use q8_1_row_bytes_fn::native_matrix_bytes;
+pub(crate) use q8_1_row_bytes::native_matrix_bytes;
 #[allow(unused_imports)]
-pub(crate) use q8_1_row_bytes_fn::plan_bf16_gemv;
+pub(crate) use q8_1_row_bytes::plan_bf16_gemv;
 #[allow(unused_imports)]
-pub(crate) use q8_1_row_bytes_fn::plan_mmvq;
+pub(crate) use q8_1_row_bytes::plan_mmvq;
 #[allow(unused_imports)]
-pub(crate) use q8_1_row_bytes_fn::plan_quantize_q8_1;
+pub(crate) use q8_1_row_bytes::plan_quantize_q8_1;
 #[allow(unused_imports)]
-pub(crate) use q8_1_row_bytes_fn::plan_window_mmvq;
+pub(crate) use q8_1_row_bytes::plan_window_mmvq;
 #[allow(unused_imports)]
-pub(crate) use q8_1_row_bytes_fn::plan_window_quantize;
+pub(crate) use q8_1_row_bytes::plan_window_quantize;
 #[allow(unused_imports)]
-use q8_1_row_bytes_fn::projection_first_row;
+use q8_1_row_bytes::projection_first_row;
 #[allow(unused_imports)]
-use q8_1_row_bytes_fn::projection_shape;
+use q8_1_row_bytes::projection_shape;
 #[allow(unused_imports)]
-pub(crate) use q8_1_row_bytes_fn::q8_1_row_bytes;
+pub(crate) use q8_1_row_bytes::q8_1_row_bytes;
 #[allow(unused_imports)]
-use q8_1_row_bytes_fn::quant_source_span;
+use q8_1_row_bytes::quant_source_span;
 #[allow(unused_imports)]
-pub(crate) use q8_1_row_bytes_fn::quant_source_width;
+pub(crate) use q8_1_row_bytes::quant_source_width;
 #[allow(unused_imports)]
-use q8_1_row_bytes_fn::single_entry;
+use q8_1_row_bytes::single_entry;
 #[allow(unused_imports)]
-pub(crate) use q8_1_row_bytes_fn::{Bf16GemvExtents, MmvqExtents, StridedRows, WindowProjectionSite};
-#[path = "original_verify_window_proj/admit_matrix_fn.rs"]
-mod admit_matrix_fn;
+pub(crate) use q8_1_row_bytes::{Bf16GemvExtents, MmvqExtents, StridedRows, WindowProjectionSite};
+#[path = "original_verify_window_proj/admit_matrix.rs"]
+mod admit_matrix;
 #[allow(unused_imports)]
-use admit_matrix_fn::admit_matrix;
+use admit_matrix::admit_matrix;
 
 #[path = "original_verify_window_proj/head_native_entries_types.rs"]
 mod head_native_entries_types;

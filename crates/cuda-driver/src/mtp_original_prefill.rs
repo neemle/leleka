@@ -165,17 +165,17 @@ pub use scalar::{
     OriginalMtpStepOutput, ScalarDraftKvSources,
 };
 
-#[path = "mtp_original_prefill/impl_completeddraftkv.rs"]
-mod impl_completeddraftkv;
+#[path = "mtp_original_prefill/completed_draft_kv.rs"]
+mod completed_draft_kv;
 #[allow(unused_imports)]
-use impl_completeddraftkv::aligned;
+use completed_draft_kv::aligned;
 #[allow(unused_imports)]
-use impl_completeddraftkv::fastdiv;
+use completed_draft_kv::fastdiv;
 #[allow(unused_imports)]
-use impl_completeddraftkv::q8_bytes;
-#[path = "mtp_original_prefill/impl_drop_for_originalmtpprefill.rs"]
-mod impl_drop_for_originalmtpprefill;
-#[path = "mtp_original_prefill/impl_originalmtpprefill.rs"]
-mod impl_originalmtpprefill;
-#[path = "mtp_original_prefill/impl_region.rs"]
-mod impl_region;
+use completed_draft_kv::q8_bytes;
+#[path = "mtp_original_prefill/original_mtp_prefill.rs"]
+mod original_mtp_prefill;
+#[path = "mtp_original_prefill/original_mtp_prefill_drop.rs"]
+mod original_mtp_prefill_drop;
+#[path = "mtp_original_prefill/region.rs"]
+mod region;

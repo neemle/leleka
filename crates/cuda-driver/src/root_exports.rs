@@ -232,24 +232,24 @@ pub use original_verify::{
 };
 // Live verifier release/diagnostic owner, profile report and completed-logit readout.
 #[allow(unused_imports)]
-pub use impl_context_2::MatvecDims;
+pub use context_matvec_k_quant_projections::MatvecDims;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[allow(unused_imports)]
-pub use impl_devicebuffer::chain_selects_mtp;
+pub use device_buffer::chain_selects_mtp;
 #[cfg(not(all(
     feature = "cuda-driver",
     any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 )))]
 #[allow(unused_imports)]
-pub use impl_devicebuffer::chain_selects_mtp;
+pub use device_buffer::chain_selects_mtp;
 #[cfg(not(all(
     feature = "cuda-driver",
     any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 )))]
 #[allow(unused_imports)]
-pub use impl_devicebuffer::set_chain_down_override;
+pub use device_buffer::set_chain_down_override;
 pub use moe_group_down_columns::DownColumns;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use original_serve_assets::{

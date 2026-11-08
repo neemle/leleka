@@ -74,9 +74,9 @@ pub(super) struct PoolRow<'ctx> {
 #[path = "gdn_verification/numeric_gpu.rs"]
 mod numeric_gpu;
 
-#[path = "gdn_verification/compute_row_fn.rs"]
-mod compute_row_fn;
+#[path = "gdn_verification/compute_row.rs"]
+mod compute_row;
 #[allow(unused_imports)]
-pub(super) use compute_row_fn::compute_row;
-#[path = "gdn_verification/impl_workspace.rs"]
-mod impl_workspace;
+pub(super) use compute_row::compute_row;
+#[path = "gdn_verification/workspace.rs"]
+mod workspace;

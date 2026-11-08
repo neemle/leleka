@@ -114,9 +114,9 @@ pub const MAX_SWIGLU_VALUES: u64 = 1 << 20;
 #[path = "../tests/kar_kernel_model/mod.rs"]
 mod tests;
 
-mod impl_fmt_display_for;
+mod kernel_model_error_display_error;
 #[allow(unused_imports)]
-pub use impl_fmt_display_for::*;
+pub use kernel_model_error_display_error::*;
 mod decode_params_valid;
 #[allow(unused_imports)]
 pub use decode_params_valid::*;

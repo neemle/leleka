@@ -118,60 +118,60 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests;
 
-mod gate_up_row_fn;
+mod gate_up_row;
 #[allow(unused_imports)]
-use gate_up_row_fn::{
+use gate_up_row::{
     civil_from_days, down_row, gate_up_row, is_hex, is_utc, le32, now_utc, sha_hex, take_buffer, utc_of, valid_id,
     words_le,
 };
-mod impl_parser;
+mod parser;
 #[allow(unused_imports)]
-use impl_parser::parse_json;
-mod validate_in_header_fn;
+use parser::parse_json;
+mod validate_in_header;
 #[allow(unused_imports)]
-use validate_in_header_fn::{case_files, fp16_finite, parse_manifest, validate_in_header, validate_out_header};
-mod read_case_in_fn;
+use validate_in_header::{case_files, fp16_finite, parse_manifest, validate_in_header, validate_out_header};
+mod read_case_in;
 #[allow(unused_imports)]
-use read_case_in_fn::{compare_bits, jstr, read_case_in, read_manifest, read_out, record_json, verify_dir};
-mod write_out_fn;
+use read_case_in::{compare_bits, jstr, read_case_in, read_manifest, read_out, record_json, verify_dir};
+mod write_out;
 #[allow(unused_imports)]
-use write_out_fn::{
+use write_out::{
     cmd_run_tree, compute_case, cpu_model_of, family_of, host_os, parse_options, rustc_info, sibling_idle, write_out,
 };
-mod cmd_compare_fn;
+mod cmd_compare;
 #[allow(unused_imports)]
-use cmd_compare_fn::{
+use cmd_compare::{
     cmd_compare, core_ghz, jnum, median_of, mono_ns, parse_cpu_list, parse_size, percentile_of, read_text,
 };
-mod llc_of_cpu_fn;
+mod llc_of_cpu;
 #[allow(unused_imports)]
-use llc_of_cpu_fn::{
+use llc_of_cpu::{
     busy_fraction, current_cpu, is_managed_name, json_env, llc_of_cpu, managed_env_now, observed_threads,
     parse_time_args, proc_stat_cpu, slice_json, time_slice,
 };
-mod run_regime_fn;
+mod run_regime;
 #[allow(unused_imports)]
-use run_regime_fn::{f32_bits_sha, run_regime};
-mod cmd_time_fn;
+use run_regime::{f32_bits_sha, run_regime};
+mod cmd_time;
 #[allow(unused_imports)]
-use cmd_time_fn::cmd_time;
-mod impl_impl;
+use cmd_time::cmd_time;
+mod regime_schedule;
 #[allow(unused_imports)]
-use impl_impl::{
+use regime_schedule::{
     ScheduleHeader, cell_env, inside_git_checkout, make_schedule, parse_regime, parse_schedule, procs_for, run_cell,
     schedule_text, scrubbed_command, splitmix,
 };
-mod describe_cpp_tree_fn;
+mod describe_cpp_tree;
 #[allow(unused_imports)]
-use describe_cpp_tree_fn::{
+use describe_cpp_tree::{
     aa_outcome, describe_cpp_tree, equality_block, parse_proc_json, side_stat, stat_json, tool_json,
 };
-mod round_records_fn;
+mod round_records;
 #[allow(unused_imports)]
-use round_records_fn::{aa_equality_block, create_new_file, file_sha, ours_flags, parse_alt_args, round_records};
-mod cmd_alternate_fn;
+use round_records::{aa_equality_block, create_new_file, file_sha, ours_flags, parse_alt_args, round_records};
+mod cmd_alternate;
 #[allow(unused_imports)]
-use cmd_alternate_fn::{cmd_alternate, usage};
+use cmd_alternate::{cmd_alternate, usage};
 mod in_magic_types;
 #[allow(unused_imports)]
 use in_magic_types::{

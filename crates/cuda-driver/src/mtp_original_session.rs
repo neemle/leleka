@@ -64,15 +64,15 @@ pub(crate) struct OriginalMtpSessionRopePlan<'ctx> {
     heads: usize,
 }
 
-#[path = "mtp_original_session/impl_originalmtpsessionplan.rs"]
-mod impl_originalmtpsessionplan;
-#[path = "mtp_original_session/impl_originalmtpsessionresources.rs"]
-mod impl_originalmtpsessionresources;
+#[path = "mtp_original_session/original_mtp_session_plan.rs"]
+mod original_mtp_session_plan;
+#[path = "mtp_original_session/original_mtp_session_resources.rs"]
+mod original_mtp_session_resources;
 #[allow(unused_imports)]
-use impl_originalmtpsessionresources::session_legacy_asset;
+use original_mtp_session_resources::session_legacy_asset;
 #[allow(unused_imports)]
-use impl_originalmtpsessionresources::session_native_asset;
-#[path = "mtp_original_session/impl_drop_for_sessionowned.rs"]
-mod impl_drop_for_sessionowned;
+use original_mtp_session_resources::session_native_asset;
+#[path = "mtp_original_session/session_owned_drop.rs"]
+mod session_owned_drop;
 #[allow(unused_imports)]
-pub(crate) use impl_drop_for_sessionowned::session_assets_sealed;
+pub(crate) use session_owned_drop::session_assets_sealed;

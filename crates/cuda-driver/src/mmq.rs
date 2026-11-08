@@ -292,20 +292,20 @@ mod triplet_upload_installed {
 #[path = "owned_gate_up_upload_gpu.rs"]
 mod owned_gate_up_upload_gpu;
 
-mod asset_fn;
-mod impl_tile;
+mod asset;
+mod tile;
 #[allow(unused_imports)]
-pub(crate) use asset_fn::asset;
+pub(crate) use asset::asset;
 #[allow(unused_imports)]
-use asset_fn::bytes;
+use asset::bytes;
 #[allow(unused_imports)]
-use asset_fn::finite_f32;
+use asset::finite_f32;
 #[allow(unused_imports)]
-use asset_fn::original_formats_asset;
-mod impl_context;
-mod release_triplet_fn;
+use asset::original_formats_asset;
+mod context;
+mod release_triplet;
 #[allow(unused_imports)]
-use release_triplet_fn::release_triplet;
+use release_triplet::release_triplet;
 mod experiment_load;
-mod impl_drop_for_mmqexperiment;
-mod impl_mmqexperiment;
+mod mmq_experiment;
+mod mmq_experiment_drop;

@@ -187,9 +187,9 @@ pub use native_head_model::{NativeHeadGgufModel, NativeHeadTensor};
 mod stream_buffer_bytes;
 #[allow(unused_imports)]
 pub use stream_buffer_bytes::*;
-mod impl_verifiedgguffile;
+mod verified_gguf_file;
 #[allow(unused_imports)]
-pub use impl_verifiedgguffile::*;
+pub use verified_gguf_file::*;
 mod parse_artifact_digest;
 #[allow(unused_imports)]
 pub use parse_artifact_digest::*;
@@ -205,9 +205,9 @@ pub use index_parse::*;
 mod read_index_file;
 #[allow(unused_imports)]
 pub use read_index_file::*;
-mod impl_cursor;
+mod cursor;
 #[allow(unused_imports)]
-pub use impl_cursor::*;
+pub use cursor::*;
 mod value_width;
 #[allow(unused_imports)]
 pub use value_width::*;

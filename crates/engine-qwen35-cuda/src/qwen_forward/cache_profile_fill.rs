@@ -169,20 +169,20 @@ mod reusable_spill_floor_planning {
     }
 }
 
-#[path = "cache_profile_fill/impl_moeweightcache.rs"]
-mod impl_moeweightcache;
-#[path = "cache_profile_fill/profile_window_spill_fn.rs"]
-mod profile_window_spill_fn;
+#[path = "cache_profile_fill/moe_weight_cache.rs"]
+mod moe_weight_cache;
+#[path = "cache_profile_fill/profile_window_spill.rs"]
+mod profile_window_spill;
 #[allow(unused_imports)]
-use profile_window_spill_fn::profile_window_spill;
+use profile_window_spill::profile_window_spill;
 #[allow(unused_imports)]
-use profile_window_spill_fn::profile_window_spill_with_floor;
-#[path = "cache_profile_fill/impl_moeweightcache_2.rs"]
-mod impl_moeweightcache_2;
-#[path = "cache_profile_fill/impl_moeweightcache_3.rs"]
-mod impl_moeweightcache_3;
-#[path = "cache_profile_fill/impl_moeweightcache_4.rs"]
-mod impl_moeweightcache_4;
+use profile_window_spill::profile_window_spill_with_floor;
+#[path = "cache_profile_fill/learned_main_lru_profile.rs"]
+mod learned_main_lru_profile;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "cache_profile_fill/profile_build.rs"]
 mod profile_build;
+#[path = "cache_profile_fill/shared_quartet_preload.rs"]
+mod shared_quartet_preload;
+#[path = "cache_profile_fill/strata_adaptive_shared_pool.rs"]
+mod strata_adaptive_shared_pool;

@@ -96,21 +96,21 @@ fn closed_gpu_s_gemv_matches_the_shim_executed_golden() {
 
 #[path = "closed_kernels_gpu_smoke/cases.rs"]
 mod cases;
-#[path = "closed_kernels_gpu_smoke/impl_rng.rs"]
-mod impl_rng;
+#[path = "closed_kernels_gpu_smoke/rng.rs"]
+mod rng;
 #[allow(unused_imports)]
-use impl_rng::download;
+use rng::download;
 #[allow(unused_imports)]
-use impl_rng::f16_bits;
+use rng::f16_bits;
 #[allow(unused_imports)]
-use impl_rng::f32s;
+use rng::f32s;
 #[allow(unused_imports)]
-use impl_rng::json_bytes;
+use rng::json_bytes;
 #[allow(unused_imports)]
-use impl_rng::json_f32;
+use rng::json_f32;
 #[allow(unused_imports)]
-use impl_rng::open;
+use rng::open;
 #[allow(unused_imports)]
-use impl_rng::upload;
+use rng::upload;
 #[allow(unused_imports)]
-use impl_rng::zero_kv;
+use rng::zero_kv;

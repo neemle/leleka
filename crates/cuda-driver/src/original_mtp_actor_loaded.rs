@@ -75,13 +75,13 @@ pub struct OriginalMtpActor<'ctx> {
     draft_vocabulary: Option<usize>,
 }
 
-#[path = "original_mtp_actor_loaded/inconsistent_fn.rs"]
-mod inconsistent_fn;
+#[path = "original_mtp_actor_loaded/inconsistent.rs"]
+mod inconsistent;
 #[allow(unused_imports)]
-use inconsistent_fn::inconsistent;
+use inconsistent::inconsistent;
 #[allow(unused_imports)]
-use inconsistent_fn::mismatch;
-#[path = "original_mtp_actor_loaded/impl_drop_for_originalmtpactor.rs"]
-mod impl_drop_for_originalmtpactor;
-#[path = "original_mtp_actor_loaded/impl_originalmtpactor.rs"]
-mod impl_originalmtpactor;
+use inconsistent::mismatch;
+#[path = "original_mtp_actor_loaded/original_mtp_actor.rs"]
+mod original_mtp_actor;
+#[path = "original_mtp_actor_loaded/original_mtp_actor_drop.rs"]
+mod original_mtp_actor_drop;

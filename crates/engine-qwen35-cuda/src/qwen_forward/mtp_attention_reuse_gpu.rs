@@ -116,6 +116,6 @@ fn retained_mtp_attention_gate_out_matches_legacy_transfers_and_cleans_refusals(
     );
 }
 
-#[path = "mtp_attention_reuse_gpu/phases_fn.rs"]
-mod phases_fn;
-use phases_fn::{Env, Tiny};
+#[path = "mtp_attention_reuse_gpu/phases.rs"]
+mod phases;
+use phases::{Env, Tiny};

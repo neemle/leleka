@@ -114,12 +114,12 @@ pub(in crate::qwen_forward) struct ResidentQsaRow<'row, 'ctx> {
 mod scalar;
 pub(in crate::qwen_forward) use scalar::{ResidentQsaScalar, ResidentQsaScalarReady};
 
-#[path = "qsa_resident_device/impl_residentqsacompleted.rs"]
-mod impl_residentqsacompleted;
-pub(in crate::qwen_forward) use impl_residentqsacompleted::ResidentSealOwners;
-#[path = "qsa_resident_device/impl_residentqsalayer.rs"]
-mod impl_residentqsalayer;
-#[path = "qsa_resident_device/impl_residentqsalayer_2.rs"]
-mod impl_residentqsalayer_2;
-#[path = "qsa_resident_device/impl_residentqsaprior.rs"]
-mod impl_residentqsaprior;
+#[path = "qsa_resident_device/resident_qsa_completed.rs"]
+mod resident_qsa_completed;
+pub(in crate::qwen_forward) use resident_qsa_completed::ResidentSealOwners;
+#[path = "qsa_resident_device/resident_qsa_layer.rs"]
+mod resident_qsa_layer;
+#[path = "qsa_resident_device/resident_qsa_prior.rs"]
+mod resident_qsa_prior;
+#[path = "qsa_resident_device/resident_qsa_span_export_and_seal.rs"]
+mod resident_qsa_span_export_and_seal;

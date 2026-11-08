@@ -197,9 +197,9 @@ mod env_tests;
 #[cfg(test)]
 mod tests;
 
-mod impl_draftcompletion;
-mod impl_originalfirstdraftengine_for_originalservee;
+mod draft_completion;
+mod round_tally;
 #[allow(unused_imports)]
-use impl_originalfirstdraftengine_for_originalservee::tr_port;
+use round_tally::tr_port;
 #[allow(unused_imports)]
-pub(crate) use impl_originalfirstdraftengine_for_originalservee::{ServeCallbacks, SpeculativeRequest, serve_request};
+pub(crate) use round_tally::{ServeCallbacks, SpeculativeRequest, serve_request};

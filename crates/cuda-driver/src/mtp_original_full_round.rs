@@ -107,23 +107,23 @@ mod stage_fence_tests {
     }
 }
 
-#[path = "mtp_original_full_round/impl_stagedsource.rs"]
-mod impl_stagedsource;
+#[path = "mtp_original_full_round/staged_source.rs"]
+mod staged_source;
 #[allow(unused_imports)]
-use impl_stagedsource::mapped_i32;
+use staged_source::mapped_i32;
 #[allow(unused_imports)]
-use impl_stagedsource::mtp_select;
-#[path = "mtp_original_full_round/post_select_fn.rs"]
-mod post_select_fn;
+use staged_source::mtp_select;
+#[path = "mtp_original_full_round/post_select.rs"]
+mod post_select;
 #[allow(unused_imports)]
-use post_select_fn::post_select;
-#[path = "mtp_original_full_round/impl_originalmtpdraftprogram.rs"]
-mod impl_originalmtpdraftprogram;
-#[path = "mtp_original_full_round/put_fn.rs"]
-mod put_fn;
+use post_select::post_select;
+#[path = "mtp_original_full_round/original_mtp_draft_program.rs"]
+mod original_mtp_draft_program;
+#[path = "mtp_original_full_round/put.rs"]
+mod put;
 #[allow(unused_imports)]
-use put_fn::copy_rows_then_fence;
+use put::copy_rows_then_fence;
 #[allow(unused_imports)]
-use put_fn::overlap;
+use put::overlap;
 #[allow(unused_imports)]
-use put_fn::put;
+use put::put;

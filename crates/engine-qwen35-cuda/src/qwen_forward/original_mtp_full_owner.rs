@@ -125,12 +125,12 @@ mod tests {
     }
 }
 
-mod impl_originalmtprequest;
+mod original_mtp_request;
 #[allow(unused_imports)]
-use impl_originalmtprequest::capture_of;
+use original_mtp_request::capture_of;
 #[allow(unused_imports)]
-use impl_originalmtprequest::plan_error;
-mod impl_originalmtpfullowner;
-mod impl_originalmtpfullowner_2;
+use original_mtp_request::plan_error;
+mod mtp_full_owner_actor_close;
+mod original_mtp_full_owner_methods;
 #[allow(unused_imports)]
-use impl_originalmtpfullowner_2::driver_error;
+use mtp_full_owner_actor_close::driver_error;

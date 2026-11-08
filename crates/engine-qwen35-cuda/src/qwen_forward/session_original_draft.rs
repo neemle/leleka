@@ -76,13 +76,13 @@ mod first_materialized_tests {
 #[path = "session_original_draft/window_origins.rs"]
 mod window_origins;
 pub(in crate::qwen_forward) use window_origins::WindowOrigins;
-#[path = "session_original_draft/impl_originaldraftcheckpoint.rs"]
-mod impl_originaldraftcheckpoint;
-#[path = "session_original_draft/impl_originaldraftsession_2.rs"]
-mod impl_originaldraftsession_2;
-#[path = "session_original_draft/published_first_materialized_fn.rs"]
-mod published_first_materialized_fn;
+#[path = "session_original_draft/original_draft_checkpoint.rs"]
+mod original_draft_checkpoint;
+#[path = "session_original_draft/original_draft_session_ring_restore.rs"]
+mod original_draft_session_ring_restore;
+#[path = "session_original_draft/published_first_materialized.rs"]
+mod published_first_materialized;
 #[allow(unused_imports)]
-use published_first_materialized_fn::draft_driver_error;
+use published_first_materialized::draft_driver_error;
 #[allow(unused_imports)]
-use published_first_materialized_fn::published_first_materialized;
+use published_first_materialized::published_first_materialized;

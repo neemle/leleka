@@ -123,18 +123,18 @@ mod slot_tests;
 #[cfg(test)]
 mod lru_tests;
 
-mod scratch_bytes_fn;
+mod scratch_bytes;
 #[allow(unused_imports)]
-use scratch_bytes_fn::assign_slots;
+use scratch_bytes::assign_slots;
 #[allow(unused_imports)]
-use scratch_bytes_fn::lookup_rows;
+use scratch_bytes::lookup_rows;
 #[allow(unused_imports)]
-use scratch_bytes_fn::plan_gather;
+use scratch_bytes::plan_gather;
 #[allow(unused_imports)]
-use scratch_bytes_fn::scratch_bytes;
-mod publish_gather_fn;
+use scratch_bytes::scratch_bytes;
+mod publish_gather;
 #[allow(unused_imports)]
-use publish_gather_fn::ahead_enabled;
+use publish_gather::ahead_enabled;
 #[allow(unused_imports)]
-use publish_gather_fn::publish_gather;
-mod impl_karplecache;
+use publish_gather::publish_gather;
+mod kar_ple_cache_methods;

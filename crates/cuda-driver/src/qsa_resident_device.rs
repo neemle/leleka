@@ -25,11 +25,11 @@ pub struct OriginalQsaResidentPromptDevice<'ctx> {
     inner: OriginalQsaPromptDevice<'ctx>,
 }
 
-#[path = "qsa_resident_device/impl_originalqsapromptdevice.rs"]
-mod impl_originalqsapromptdevice;
+#[path = "qsa_resident_device/original_qsa_prompt_device.rs"]
+mod original_qsa_prompt_device;
 #[allow(unused_imports)]
-pub(crate) use impl_originalqsapromptdevice::kv_stage_spans_of;
-#[path = "qsa_resident_device/impl_originalqsapromptdevice_2.rs"]
-mod impl_originalqsapromptdevice_2;
-#[path = "qsa_resident_device/impl_originalqsaresidentselection.rs"]
-mod impl_originalqsaresidentselection;
+pub(crate) use original_qsa_prompt_device::kv_stage_spans_of;
+#[path = "qsa_resident_device/qsa_prompt_device_resident_bring_up.rs"]
+mod qsa_prompt_device_resident_bring_up;
+#[path = "qsa_resident_device/qsa_resident_prompt_device_prepare.rs"]
+mod qsa_resident_prompt_device_prepare;

@@ -115,21 +115,21 @@ struct MappedStage<'ctx> {
     slots: Vec<MappedSlot<'ctx>>,
 }
 
-#[path = "cache_ephemeral_routed/healthy_cancel_fn.rs"]
-mod healthy_cancel_fn;
+#[path = "cache_ephemeral_routed/healthy_cancel.rs"]
+mod healthy_cancel;
 #[allow(unused_imports)]
-use healthy_cancel_fn::close_buffers;
+use healthy_cancel::close_buffers;
 #[allow(unused_imports)]
-use healthy_cancel_fn::close_slot;
+use healthy_cancel::close_slot;
 #[allow(unused_imports)]
-use healthy_cancel_fn::combine;
+use healthy_cancel::combine;
 #[allow(unused_imports)]
-use healthy_cancel_fn::empty_slot;
+use healthy_cancel::empty_slot;
 #[allow(unused_imports)]
-use healthy_cancel_fn::healthy_cancel;
+use healthy_cancel::healthy_cancel;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use healthy_cancel_fn::observe_cancel;
-#[path = "cache_ephemeral_routed/impl_drop_for_ephemeralroutedowner.rs"]
-mod impl_drop_for_ephemeralroutedowner;
-#[path = "cache_ephemeral_routed/impl_ephemeralroutedowner.rs"]
-mod impl_ephemeralroutedowner;
+pub(in crate::qwen_forward) use healthy_cancel::observe_cancel;
+#[path = "cache_ephemeral_routed/ephemeral_mapped_stage.rs"]
+mod ephemeral_mapped_stage;
+#[path = "cache_ephemeral_routed/ephemeral_routed_owner.rs"]
+mod ephemeral_routed_owner;

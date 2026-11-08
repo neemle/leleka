@@ -165,12 +165,12 @@ pub enum SetupRopeError {
 #[cfg(test)]
 mod tests;
 
-mod impl_ropescalingtype;
+mod rope_scaling_type;
 #[allow(unused_imports)]
-pub use impl_ropescalingtype::*;
+pub use rope_scaling_type::*;
 mod fill_rope_table;
 #[allow(unused_imports)]
 pub use fill_rope_table::*;
-mod impl_fmt_display_for;
+mod setup_rope_error_display_error;
 #[allow(unused_imports)]
-pub use impl_fmt_display_for::*;
+pub use setup_rope_error_display_error::*;

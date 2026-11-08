@@ -58,25 +58,25 @@ struct Candidate {
     inject: Box<[f32]>,
 }
 
-mod driver_error_fn;
+mod driver_error;
 #[allow(unused_imports)]
-use driver_error_fn::admit_role;
+use driver_error::admit_role;
 #[allow(unused_imports)]
-pub(super) use driver_error_fn::attention_read;
+pub(super) use driver_error::attention_read;
 #[allow(unused_imports)]
-use driver_error_fn::driver_error;
+use driver_error::driver_error;
 #[allow(unused_imports)]
-use driver_error_fn::fused;
+use driver_error::fused;
 #[allow(unused_imports)]
-pub(super) use driver_error_fn::mlp_read;
-mod finalize_fn;
+pub(super) use driver_error::mlp_read;
+mod finalize;
 #[allow(unused_imports)]
-use finalize_fn::down_silu;
+use finalize::down_silu;
 #[allow(unused_imports)]
-use finalize_fn::final_gate;
+use finalize::final_gate;
 #[allow(unused_imports)]
-pub(super) use finalize_fn::finalize;
+pub(super) use finalize::finalize;
 #[allow(unused_imports)]
-use finalize_fn::finalize_legacy;
+use finalize::finalize_legacy;
 #[allow(unused_imports)]
-use finalize_fn::inject_residual;
+use finalize::inject_residual;

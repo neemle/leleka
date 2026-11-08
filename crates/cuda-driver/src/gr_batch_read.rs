@@ -374,15 +374,15 @@ mod installed {
         eprintln!("GR microbank original-FIRST words={words} bit_exact=true allocated0=true context_closed=true");
     }
 }
-#[path = "gr_batch_read/impl_context.rs"]
-mod impl_context;
+#[path = "gr_batch_read/context.rs"]
+mod context;
 #[allow(unused_imports)]
-use impl_context::checked_row;
+use context::checked_row;
 #[allow(unused_imports)]
-use impl_context::encode;
-#[path = "gr_batch_read/impl_drop_for_grmicrobatchread.rs"]
-mod impl_drop_for_grmicrobatchread;
-#[path = "gr_batch_read/impl_grmicrobatchread.rs"]
-mod impl_grmicrobatchread;
+use context::encode;
+#[path = "gr_batch_read/gr_microbatch_read.rs"]
+mod gr_microbatch_read;
+#[path = "gr_batch_read/gr_microbatch_read_drop.rs"]
+mod gr_microbatch_read_drop;
 #[allow(unused_imports)]
-use impl_drop_for_grmicrobatchread::decode;
+use gr_microbatch_read_drop::decode;

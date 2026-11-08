@@ -67,4 +67,4 @@ pub use event_sender_types::GenerationStream;
 #[allow(unused_imports)]
 pub use event_sender_types::StreamError;
 
-mod impl_backendidentity;
+mod backend_identity;

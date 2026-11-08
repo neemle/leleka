@@ -11,8 +11,7 @@
 //! ```
 //!
 //! The result is the group's `parts` rows (`rows * k * n` floats): what `combine` would weight. A runtime test
-//! drives it with synthetic expert blobs and the real CPU pool to prove placement, the hit/miss split and the
-//! GPU-vs-CPU rounding bound without a model.
+//! proves placement, the hit/miss split and the GPU-vs-CPU rounding bound with synthetic blobs and the real CPU pool.
 use super::kernels::ArenaMap;
 use super::moe::{self, MoeKnobs, OriginalVerifyExpertFormats};
 use super::window_plan::PlanLayout;

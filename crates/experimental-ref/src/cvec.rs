@@ -23,12 +23,19 @@ pub enum CvecError {
     /// `general.architecture` is not `controlvector`.
     NotAControlVector(String),
     /// A `direction.<l>` tensor is not `n_embd` f32.
-    BadTensor { file: String, tensor: String, n_embd: i64 },
+    BadTensor {
+        file: String,
+        tensor: String,
+        n_embd: i64,
+    },
     NoDirections(String),
     /// `--cvec-dir single:L` names a layer the vector has no direction for.
     NoSingleDirection(i64),
     /// No layer in `[first, last]` is steered.
-    NothingSteered { first: i64, last: i64 },
+    NothingSteered {
+        first: i64,
+        last: i64,
+    },
     UnsupportedEmbd,
     BadTables,
 }
@@ -101,9 +108,9 @@ pub struct CvecTables {
 #[cfg(test)]
 mod tests;
 
-mod impl_std_fmt_display;
+mod cvec_error_display_error;
 #[allow(unused_imports)]
-pub use impl_std_fmt_display::*;
+pub use cvec_error_display_error::*;
 mod load_control_vectors;
 #[allow(unused_imports)]
 pub use load_control_vectors::*;

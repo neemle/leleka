@@ -78,11 +78,11 @@ struct OriginalMtpResumePlan {
     slots: usize,
 }
 
-#[path = "original_mtp_round_lifecycle/impl_originalmtpprefillplan.rs"]
-mod impl_originalmtpprefillplan;
+#[path = "original_mtp_round_lifecycle/original_mtp_prefill_plan.rs"]
+mod original_mtp_prefill_plan;
 #[allow(unused_imports)]
-use impl_originalmtpprefillplan::public_step;
-#[path = "original_mtp_round_lifecycle/impl_originalmtpdrafter.rs"]
-mod impl_originalmtpdrafter;
-#[path = "original_mtp_round_lifecycle/impl_originalmtpdrafter_2.rs"]
-mod impl_originalmtpdrafter_2;
+use original_mtp_prefill_plan::public_step;
+#[path = "original_mtp_round_lifecycle/original_mtp_drafter.rs"]
+mod original_mtp_drafter;
+#[path = "original_mtp_round_lifecycle/public_draft_output_copy.rs"]
+mod public_draft_output_copy;

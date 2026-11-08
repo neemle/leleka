@@ -56,13 +56,13 @@ pub struct OriginalQsaIndexBatch<'index, 'weights, 'ctx> {
 #[path = "qsa_verification_commit.rs"]
 pub(crate) mod verification_commit;
 
-#[path = "qsa_resident_index/image_bytes_fn.rs"]
-mod image_bytes_fn;
+#[path = "qsa_resident_index/image_bytes.rs"]
+mod image_bytes;
 #[allow(unused_imports)]
-use image_bytes_fn::image_bytes;
-#[path = "qsa_resident_index/impl_originalqsaindexbatch.rs"]
-mod impl_originalqsaindexbatch;
-#[path = "qsa_resident_index/impl_originalqsaresidentindex.rs"]
-mod impl_originalqsaresidentindex;
-#[path = "qsa_resident_index/impl_originalqsaresidentindex_2.rs"]
-mod impl_originalqsaresidentindex_2;
+use image_bytes::image_bytes;
+#[path = "qsa_resident_index/original_qsa_index_batch.rs"]
+mod original_qsa_index_batch;
+#[path = "qsa_resident_index/original_qsa_resident_index.rs"]
+mod original_qsa_resident_index;
+#[path = "qsa_resident_index/qsa_resident_index_checkpoint_restore.rs"]
+mod qsa_resident_index_checkpoint_restore;

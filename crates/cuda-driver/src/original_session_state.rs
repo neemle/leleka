@@ -159,28 +159,28 @@ pub(crate) struct OriginalSessionState<'ctx> {
     registry_uncertain: bool,
 }
 
-mod add_fn;
+mod add;
 #[allow(unused_imports)]
-use add_fn::add;
+use add::add;
 #[allow(unused_imports)]
-use add_fn::align;
+use add::align;
 #[allow(unused_imports)]
-use add_fn::mul;
+use add::mul;
 #[allow(unused_imports)]
-use add_fn::parts;
+use add::parts;
 #[allow(unused_imports)]
-use add_fn::product;
+use add::product;
 #[allow(unused_imports)]
-use add_fn::q8k;
+use add::q8k;
 #[allow(unused_imports)]
-use add_fn::sum;
+use add::sum;
 #[allow(unused_imports)]
-use add_fn::sum16;
-mod qsa_price_fn;
+use add::sum16;
+mod qsa_price;
 #[allow(unused_imports)]
-use qsa_price_fn::qsa_carve;
+use qsa_price::qsa_carve;
 #[allow(unused_imports)]
-use qsa_price_fn::qsa_price;
+use qsa_price::qsa_price;
 #[allow(unused_imports)]
-pub(crate) use qsa_price_fn::session_bytes;
-mod impl_originalsessionlayout;
+pub(crate) use qsa_price::session_bytes;
+mod original_session_layout;

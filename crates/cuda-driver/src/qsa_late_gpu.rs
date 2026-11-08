@@ -113,51 +113,51 @@ fn decode_scores_are_timed_next_to_the_topk() {
     });
 }
 
-#[path = "qsa_late_gpu/impl_rng.rs"]
-mod impl_rng;
+#[path = "qsa_late_gpu/rng.rs"]
+mod rng;
 #[allow(unused_imports)]
-use impl_rng::download;
+use rng::download;
 #[allow(unused_imports)]
-use impl_rng::f32_raw;
+use rng::f32_raw;
 #[allow(unused_imports)]
-use impl_rng::handle;
+use rng::handle;
 #[allow(unused_imports)]
-use impl_rng::scan_flags_match_original;
+use rng::scan_flags_match_original;
 #[allow(unused_imports)]
-use impl_rng::scores_with_variant;
+use rng::scores_with_variant;
 #[allow(unused_imports)]
-use impl_rng::selection_case;
+use rng::selection_case;
 #[allow(unused_imports)]
-use impl_rng::selection_scores;
+use rng::selection_scores;
 #[allow(unused_imports)]
-use impl_rng::step_bytes;
+use rng::step_bytes;
 #[allow(unused_imports)]
-use impl_rng::topk_args;
+use rng::topk_args;
 #[allow(unused_imports)]
-use impl_rng::topk_matches_original;
+use rng::topk_matches_original;
 #[allow(unused_imports)]
-use impl_rng::upload;
+use rng::upload;
 #[allow(unused_imports)]
-use impl_rng::with_gpu;
-#[path = "qsa_late_gpu/scan_both_fn.rs"]
-mod scan_both_fn;
+use rng::with_gpu;
+#[path = "qsa_late_gpu/scan_both.rs"]
+mod scan_both;
 #[allow(unused_imports)]
-use scan_both_fn::bench_case;
+use scan_both::bench_case;
 #[allow(unused_imports)]
-use scan_both_fn::bench_cases;
+use scan_both::bench_cases;
 #[allow(unused_imports)]
-use scan_both_fn::bench_scores;
+use scan_both::bench_scores;
 #[allow(unused_imports)]
-use scan_both_fn::decode_inputs;
+use scan_both::decode_inputs;
 #[allow(unused_imports)]
-use scan_both_fn::scan_both;
+use scan_both::scan_both;
 #[allow(unused_imports)]
-use scan_both_fn::time_variant;
+use scan_both::time_variant;
 #[allow(unused_imports)]
-use scan_both_fn::topk_variants;
-#[path = "qsa_late_gpu/time_scores_and_topk_fn.rs"]
-mod time_scores_and_topk_fn;
+use scan_both::topk_variants;
+#[path = "qsa_late_gpu/time_scores_and_topk.rs"]
+mod time_scores_and_topk;
 #[allow(unused_imports)]
-use time_scores_and_topk_fn::time_scores_and_topk;
+use time_scores_and_topk::time_scores_and_topk;
 #[allow(unused_imports)]
-use time_scores_and_topk_fn::time_warm;
+use time_scores_and_topk::time_warm;

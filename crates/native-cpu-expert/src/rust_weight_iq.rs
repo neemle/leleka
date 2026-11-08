@@ -30,44 +30,44 @@ unsafe extern "C" {
     );
 }
 
-mod alloc_fn;
+mod alloc;
 #[allow(unused_imports)]
-use alloc_fn::alloc;
+use alloc::alloc;
 #[allow(unused_imports)]
-pub(super) use alloc_fn::free;
+pub(super) use alloc::free;
 #[allow(unused_imports)]
-use alloc_fn::grid;
+use alloc::grid;
 #[allow(unused_imports)]
-use alloc_fn::grid_kind;
+use alloc::grid_kind;
 #[allow(unused_imports)]
-pub(super) use alloc_fn::init;
+pub(super) use alloc::init;
 #[allow(unused_imports)]
-use alloc_fn::put_h;
+use alloc::put_h;
 #[allow(unused_imports)]
-use alloc_fn::signs;
+use alloc::signs;
 #[allow(unused_imports)]
-use alloc_fn::totals;
+use alloc::totals;
 #[allow(unused_imports)]
-use alloc_fn::{CandidateStep, QuantTarget, quant_candidates};
-mod iq2_xxs_fn;
+use alloc::{CandidateStep, QuantTarget, quant_candidates};
+mod iq2_xxs;
 #[allow(unused_imports)]
-use iq2_xxs_fn::iq2_xs;
+use iq2_xxs::iq2_xs;
 #[allow(unused_imports)]
-use iq2_xxs_fn::iq2_xxs;
-mod iq3_fn;
+use iq2_xxs::iq2_xxs;
+mod iq3;
 #[allow(unused_imports)]
-use iq3_fn::compare_pair;
+use iq3::compare_pair;
 #[allow(unused_imports)]
-use iq3_fn::iq2_s;
+use iq3::iq2_s;
 #[allow(unused_imports)]
-use iq3_fn::iq3;
+use iq3::iq3;
 #[allow(unused_imports)]
-use iq3_fn::pairs;
-mod impl_grid;
+use iq3::pairs;
+mod grid;
 #[allow(unused_imports)]
-use impl_grid::iq1_s;
-mod iq1_m_fn;
+use grid::iq1_s;
+mod iq1_m;
 #[allow(unused_imports)]
-use iq1_m_fn::iq1_m;
+use iq1_m::iq1_m;
 #[allow(unused_imports)]
-pub(super) use iq1_m_fn::row;
+pub(super) use iq1_m::row;

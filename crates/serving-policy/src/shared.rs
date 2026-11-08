@@ -57,9 +57,9 @@ pub struct MergedDefaults {
 #[cfg(test)]
 mod tests;
 
-mod impl_shareddefaults;
+mod shared_defaults;
 #[allow(unused_imports)]
-pub use impl_shareddefaults::*;
+pub use shared_defaults::*;
 mod sampling_defaults_from_config;
 #[allow(unused_imports)]
 pub use sampling_defaults_from_config::*;

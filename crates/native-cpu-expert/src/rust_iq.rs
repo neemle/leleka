@@ -7,44 +7,44 @@ use std::arch::x86_64::*;
 #[cfg(test)]
 mod tests;
 
-mod u16_fn;
+mod u16;
 #[allow(unused_imports)]
-use u16_fn::decode;
+use u16::decode;
 #[allow(unused_imports)]
-use u16_fn::decoded;
+use u16::decoded;
 #[allow(unused_imports)]
-pub(super) use u16_fn::dot_multi256;
+pub(super) use u16::dot_multi256;
 #[allow(unused_imports)]
-pub(super) use u16_fn::dot_multi512;
+pub(super) use u16::dot_multi512;
 #[allow(unused_imports)]
-use u16_fn::dot_multi512_tn;
+use u16::dot_multi512_tn;
 #[allow(unused_imports)]
-use u16_fn::factor;
+use u16::factor;
 #[allow(unused_imports)]
-pub(super) use u16_fn::format_bytes;
+pub(super) use u16::format_bytes;
 #[allow(unused_imports)]
-use u16_fn::iq3_half;
+use u16::iq3_half;
 #[allow(unused_imports)]
-use u16_fn::iq3_multi_fast;
+use u16::iq3_multi_fast;
 #[allow(unused_imports)]
-use u16_fn::u16;
+use u16::u16;
 #[allow(unused_imports)]
-use u16_fn::u32;
-mod dot_multi512_impl_fn;
+use u16::u32;
+mod dot_multi512_impl;
 #[allow(unused_imports)]
-use dot_multi512_impl_fn::dot_multi512_impl;
+use dot_multi512_impl::dot_multi512_impl;
 #[allow(unused_imports)]
-pub(super) use dot_multi512_impl_fn::dot_single;
+pub(super) use dot_multi512_impl::dot_single;
 #[allow(unused_imports)]
-use dot_multi512_impl_fn::dot_single_generic;
+use dot_multi512_impl::dot_single_generic;
 #[allow(unused_imports)]
-use dot_multi512_impl_fn::dot_single_iq3;
+use dot_multi512_impl::dot_single_iq3;
 #[allow(unused_imports)]
-use dot_multi512_impl_fn::iq3_single_fast;
+use dot_multi512_impl::iq3_single_fast;
 #[allow(unused_imports)]
-pub(super) use dot_multi512_impl_fn::iq4nl;
+pub(super) use dot_multi512_impl::iq4nl;
 #[allow(unused_imports)]
-use dot_multi512_impl_fn::iq4xs;
-mod iq4nl_n_fn;
+use dot_multi512_impl::iq4xs;
+mod iq4nl_n;
 #[allow(unused_imports)]
-use iq4nl_n_fn::iq4nl_n;
+use iq4nl_n::iq4nl_n;

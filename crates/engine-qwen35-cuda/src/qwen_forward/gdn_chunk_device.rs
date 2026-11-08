@@ -53,14 +53,14 @@ pub(in crate::qwen_forward) struct GdnChunkDevice<'ctx> {
 #[path = "gdn_chunk_numeric_gpu.rs"]
 pub(in crate::qwen_forward) mod numeric_gpu;
 
-#[path = "gdn_chunk_device/mirror_reuse_enabled_fn.rs"]
-mod mirror_reuse_enabled_fn;
+#[path = "gdn_chunk_device/mirror_reuse_enabled.rs"]
+mod mirror_reuse_enabled;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
-use mirror_reuse_enabled_fn::micro_rows;
+use mirror_reuse_enabled::micro_rows;
 #[allow(unused_imports)]
-use mirror_reuse_enabled_fn::mirror_reuse_enabled;
-#[path = "gdn_chunk_device/impl_drop_for_gdnchunkdevice.rs"]
-mod impl_drop_for_gdnchunkdevice;
-#[path = "gdn_chunk_device/impl_gdnchunkdevice.rs"]
-mod impl_gdnchunkdevice;
+use mirror_reuse_enabled::mirror_reuse_enabled;
+#[path = "gdn_chunk_device/gdn_chunk_device_methods.rs"]
+mod gdn_chunk_device_methods;
+#[path = "gdn_chunk_device/native_fused_step.rs"]
+mod native_fused_step;

@@ -73,10 +73,10 @@ pub struct OriginalSampler<'ctx> {
     retired: Vec<DeviceBuffer<'ctx>>,
 }
 
-mod asset_fn;
+mod asset;
 #[allow(unused_imports)]
-use asset_fn::asset;
-mod impl_drop_for_originalsampler;
-mod impl_originalsampler;
+use asset::asset;
+mod original_sampler_drop;
+mod original_sampler_methods;
 #[allow(unused_imports)]
-pub(crate) use impl_drop_for_originalsampler::sampler_asset_sealed;
+pub(crate) use original_sampler_drop::sampler_asset_sealed;

@@ -120,55 +120,55 @@ pub struct Weights<'a> {
 #[cfg(test)]
 mod tests;
 
-mod impl_default_for_sform;
+mod s_form_default;
 #[allow(unused_imports)]
-use impl_default_for_sform::bits_u8;
+use s_form_default::bits_u8;
 #[allow(unused_imports)]
-use impl_default_for_sform::ceil_div;
+use s_form_default::ceil_div;
 #[allow(unused_imports)]
-use impl_default_for_sform::check_tpr;
+use s_form_default::check_tpr;
 #[allow(unused_imports)]
-use impl_default_for_sform::grid_for;
+use s_form_default::grid_for;
 #[allow(unused_imports)]
-use impl_default_for_sform::group_shift_of;
+use s_form_default::group_shift_of;
 #[allow(unused_imports)]
-pub use impl_default_for_sform::plan_s_gemv;
+pub use s_form_default::plan_s_gemv;
 #[allow(unused_imports)]
-pub use impl_default_for_sform::plan_s_gemv_q8_0_split;
+pub use s_form_default::plan_s_gemv_q8_0_split;
 #[allow(unused_imports)]
-pub use impl_default_for_sform::plan_s_gemv_q8k;
+pub use s_form_default::plan_s_gemv_q8k;
 #[allow(unused_imports)]
-pub use impl_default_for_sform::plan_s_gemv_q8k_split;
+pub use s_form_default::plan_s_gemv_q8k_split;
 #[allow(unused_imports)]
-pub use impl_default_for_sform::plan_s_gemv_split;
+pub use s_form_default::plan_s_gemv_split;
 #[allow(unused_imports)]
-pub use impl_default_for_sform::plan_s2_gemv;
+pub use s_form_default::plan_s2_gemv;
 #[allow(unused_imports)]
-use impl_default_for_sform::q8_form_ok;
-mod plan_s2_gemv_quads_fn;
+use s_form_default::q8_form_ok;
+mod plan_s2_gemv_quads;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::code_at;
+pub use plan_s2_gemv_quads::code_at;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::decode;
+pub use plan_s2_gemv_quads::decode;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::f16_to_f32;
+pub use plan_s2_gemv_quads::f16_to_f32;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::naive_f32;
+pub use plan_s2_gemv_quads::naive_f32;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::pack_codes;
+pub use plan_s2_gemv_quads::pack_codes;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::plan_s2_gemv_fast;
+pub use plan_s2_gemv_quads::plan_s2_gemv_fast;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::plan_s2_gemv_q8;
+pub use plan_s2_gemv_quads::plan_s2_gemv_q8;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::plan_s2_gemv_quads;
+pub use plan_s2_gemv_quads::plan_s2_gemv_quads;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::q8_0_dequant;
+pub use plan_s2_gemv_quads::q8_0_dequant;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::q8_split_f32;
+pub use plan_s2_gemv_quads::q8_split_f32;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::q8k_dequant;
+pub use plan_s2_gemv_quads::q8k_dequant;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::reference_f64;
+pub use plan_s2_gemv_quads::reference_f64;
 #[allow(unused_imports)]
-pub use plan_s2_gemv_quads_fn::split_f32;
+pub use plan_s2_gemv_quads::split_f32;

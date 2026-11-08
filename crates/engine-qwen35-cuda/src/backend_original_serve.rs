@@ -135,19 +135,19 @@ pub(super) mod runner;
 #[path = "backend_original_serve/tests.rs"]
 mod tests;
 
-#[path = "backend_original_serve/impl_originalservemode.rs"]
-mod impl_originalservemode;
+#[path = "backend_original_serve/original_serve_mode.rs"]
+mod original_serve_mode;
 #[allow(unused_imports)]
-pub(super) use impl_originalservemode::choose;
+pub(super) use original_serve_mode::choose;
 #[allow(unused_imports)]
-pub(super) use impl_originalservemode::context_fits;
+pub(super) use original_serve_mode::context_fits;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
-pub(super) use impl_originalservemode::current_unsealed;
+pub(super) use original_serve_mode::current_unsealed;
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 #[allow(unused_imports)]
-pub(super) use impl_originalservemode::current_unsealed;
+pub(super) use original_serve_mode::current_unsealed;
 #[allow(unused_imports)]
-use impl_originalservemode::ineligible;
+use original_serve_mode::ineligible;
 #[allow(unused_imports)]
-pub(super) use impl_originalservemode::published_prefix_summary;
+pub(super) use original_serve_mode::published_prefix_summary;

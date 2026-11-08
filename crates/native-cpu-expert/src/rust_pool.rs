@@ -87,14 +87,14 @@ pub(super) struct NativePool {
 }
 
 mod exec;
-mod impl_default_for_nativeact;
+mod native_act_default;
 #[allow(unused_imports)]
-use impl_default_for_nativeact::all_finite;
+use native_act_default::all_finite;
 #[allow(unused_imports)]
-use impl_default_for_nativeact::allocated;
-mod impl_shared;
+use native_act_default::allocated;
+mod shared;
 mod stage;
 #[allow(unused_imports)]
-use impl_shared::tasks_per_thread;
-mod impl_nativepool;
-mod impl_nativepool_2;
+use shared::tasks_per_thread;
+mod native_pool;
+mod native_pool_group_compute;

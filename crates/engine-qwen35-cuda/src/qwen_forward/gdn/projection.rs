@@ -1,7 +1,7 @@
 //! Moved out of the parent module by STRA-338: fn project, fn dispatch_projection, fn project_retained, fn convolve,
 //! fn normalize_qk.
 
-use super::gates_fn::{release_with_owned, upload_unless_resident};
+use super::gates::{release_with_owned, upload_unless_resident};
 #[allow(unused_imports)]
 use super::*;
 

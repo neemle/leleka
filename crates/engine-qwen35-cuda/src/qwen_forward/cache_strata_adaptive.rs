@@ -95,17 +95,17 @@ pub(crate) struct AdaptiveWitness {
     pub(crate) raw_slot_bytes: usize,
 }
 
-#[path = "cache_strata_adaptive/reserve_fn.rs"]
-mod reserve_fn;
+#[path = "cache_strata_adaptive/reserve.rs"]
+mod reserve;
 #[allow(unused_imports)]
-use reserve_fn::blob_bytes;
+use reserve::blob_bytes;
 #[allow(unused_imports)]
-use reserve_fn::cell;
+use reserve::cell;
 #[allow(unused_imports)]
-use reserve_fn::reserve;
-#[path = "cache_strata_adaptive/impl_adaptivecache.rs"]
-mod impl_adaptivecache;
-#[path = "cache_strata_adaptive/transfer_metadata_bound_fn.rs"]
-mod transfer_metadata_bound_fn;
+use reserve::reserve;
+#[path = "cache_strata_adaptive/adaptive_cache.rs"]
+mod adaptive_cache;
+#[path = "cache_strata_adaptive/transfer_metadata_bound.rs"]
+mod transfer_metadata_bound;
 #[allow(unused_imports)]
-pub(super) use transfer_metadata_bound_fn::transfer_metadata_bound;
+pub(super) use transfer_metadata_bound::transfer_metadata_bound;

@@ -126,24 +126,24 @@ pub(super) struct Ring<'read, 'ctx> {
     closed: bool,
 }
 
-#[path = "mmq_original_ring/skip_expert_dma_fn.rs"]
-mod skip_expert_dma_fn;
+#[path = "mmq_original_ring/skip_expert_dma.rs"]
+mod skip_expert_dma;
 #[cfg(not(all(
     feature = "cuda-driver",
     any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 )))]
 #[allow(unused_imports)]
-pub(crate) use skip_expert_dma_fn::prefetch_point;
+pub(crate) use skip_expert_dma::prefetch_point;
 #[allow(unused_imports)]
-use skip_expert_dma_fn::serialize_ring;
+use skip_expert_dma::serialize_ring;
 #[allow(unused_imports)]
-use skip_expert_dma_fn::skip_expert_dma;
-#[path = "mmq_original_ring/impl_drop_for_originalmmqcopyschedule.rs"]
-mod impl_drop_for_originalmmqcopyschedule;
-#[path = "mmq_original_ring/impl_drop_for_ring.rs"]
-mod impl_drop_for_ring;
-#[path = "mmq_original_ring/impl_originalmmqcopyschedule.rs"]
-mod impl_originalmmqcopyschedule;
-#[path = "mmq_original_ring/impl_ring.rs"]
-mod impl_ring;
+use skip_expert_dma::skip_expert_dma;
+#[path = "mmq_original_ring/original_mmq_copy_schedule.rs"]
+mod original_mmq_copy_schedule;
+#[path = "mmq_original_ring/original_mmq_copy_schedule_drop.rs"]
+mod original_mmq_copy_schedule_drop;
+#[path = "mmq_original_ring/ring.rs"]
+mod ring;
+#[path = "mmq_original_ring/ring_drop.rs"]
+mod ring_drop;

@@ -122,12 +122,12 @@ struct QuoteBalance<'a> {
 #[cfg(test)]
 mod tests;
 
-mod impl_notes;
+mod notes;
 #[allow(unused_imports)]
-pub use impl_notes::*;
-mod impl_incremental;
+pub use notes::*;
+mod incremental;
 #[allow(unused_imports)]
-pub use impl_incremental::*;
+pub use incremental::*;
 mod parse_text;
 #[allow(unused_imports)]
 pub use parse_text::*;

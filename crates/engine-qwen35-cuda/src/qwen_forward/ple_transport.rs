@@ -50,20 +50,20 @@ struct Transport<'ctx> {
 #[path = "ple_key_retained_gpu.rs"]
 mod ple_key_retained_gpu;
 
-#[path = "ple_transport/impl_role.rs"]
-mod impl_role;
+#[path = "ple_transport/role.rs"]
+mod role;
 #[allow(unused_imports)]
-use impl_role::admit;
+use role::admit;
 #[allow(unused_imports)]
-use impl_role::at;
+use role::at;
 #[allow(unused_imports)]
-pub(super) use impl_role::compose;
-#[path = "ple_transport/compose_inner_fn.rs"]
-mod compose_inner_fn;
+pub(super) use role::compose;
+#[path = "ple_transport/compose_inner.rs"]
+mod compose_inner;
 #[allow(unused_imports)]
-use compose_inner_fn::compose_inner;
+use compose_inner::compose_inner;
 #[cfg(test)]
 #[allow(unused_imports)]
-use compose_inner_fn::compose_observed;
+use compose_inner::compose_observed;
 #[allow(unused_imports)]
-pub(super) use compose_inner_fn::compose_queued;
+pub(super) use compose_inner::compose_queued;

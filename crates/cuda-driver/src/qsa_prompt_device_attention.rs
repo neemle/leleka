@@ -1,5 +1,5 @@
 //! Same literal attention on the real selected query/IDs/steps/attn arena.
-use super::impl_qsapromptattention::AttnPasses;
+use super::attention_kernel_plan_and_passes::AttnPasses;
 use super::*;
 impl<'ctx> QsaPromptAttention<'ctx> {
     pub(crate) fn attend_original_arena(

@@ -22,51 +22,51 @@ pub use mtp_embedding::OriginalMtpNativeEmbedding;
 #[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod alias_tests;
 
-mod native_asset_fn;
+mod native_asset;
 #[allow(unused_imports)]
-use native_asset_fn::address;
+use native_asset::address;
 #[allow(unused_imports)]
-use native_asset_fn::admission;
+use native_asset::admission;
 #[allow(unused_imports)]
-use native_asset_fn::admit;
+use native_asset::admit;
 #[allow(unused_imports)]
-use native_asset_fn::admit_history_prefix;
+use native_asset::admit_history_prefix;
 #[allow(unused_imports)]
-use native_asset_fn::cmd;
+use native_asset::cmd;
 #[allow(unused_imports)]
-use native_asset_fn::disjoint;
+use native_asset::disjoint;
 #[allow(unused_imports)]
-use native_asset_fn::geometry;
+use native_asset::geometry;
 #[allow(unused_imports)]
-use native_asset_fn::greedy_entry;
+use native_asset::greedy_entry;
 #[allow(unused_imports)]
-use native_asset_fn::iq_asset;
+use native_asset::iq_asset;
 #[allow(unused_imports)]
-use native_asset_fn::native_asset;
+use native_asset::native_asset;
 #[allow(unused_imports)]
-pub use native_asset_fn::native_embed_supported;
+pub use native_asset::native_embed_supported;
 #[allow(unused_imports)]
-pub use native_asset_fn::native_head_row_bytes;
+pub use native_asset::native_head_row_bytes;
 #[allow(unused_imports)]
-pub use native_asset_fn::native_head_supported;
+pub use native_asset::native_head_supported;
 #[allow(unused_imports)]
-use native_asset_fn::sampler_asset;
+use native_asset::sampler_asset;
 #[allow(unused_imports)]
-use native_asset_fn::transport;
-mod impl_headowned;
-mod projection_commands_fn;
+use native_asset::transport;
+mod head_owned;
+mod projection_commands;
 #[allow(unused_imports)]
-use projection_commands_fn::projection_commands;
-mod dispatch_fn;
-mod impl_drop_for_originalnativeheadrows;
-mod impl_originalgraphresources_for_originalnativeem;
-mod impl_originalnativeembed;
-mod impl_originalnativeheadrows;
+use projection_commands::projection_commands;
+mod dispatch;
+mod original_native_embed;
+mod original_native_embed_rows_original_graph;
+mod original_native_head_rows;
+mod original_native_head_rows_drop_original_graph;
 #[allow(unused_imports)]
-use dispatch_fn::dispatch;
-mod impl_originalnativeheadgraphresources_for_origin;
+use dispatch::dispatch;
+mod original_native_head_rows_original_native;
 #[allow(unused_imports)]
-pub(crate) use impl_originalnativeheadgraphresources_for_origin::head_assets_sealed;
+pub(crate) use original_native_head_rows_original_native::head_assets_sealed;
 
 mod native_asset_pin_types;
 #[allow(unused_imports)]

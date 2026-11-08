@@ -55,25 +55,25 @@ mod mtp_expert_transport_gpu;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) type FixedReference = (Box<[f32]>, Vec<(String, Box<[f32]>)>);
 
-#[path = "mtp_expert_transport/impl_role.rs"]
-mod impl_role;
+#[path = "mtp_expert_transport/role.rs"]
+mod role;
 #[allow(unused_imports)]
-use impl_role::at;
+use role::at;
 #[allow(unused_imports)]
-use impl_role::{RoutedExpert, routed};
-#[path = "mtp_expert_transport/shared_project_fn.rs"]
-mod shared_project_fn;
+use role::{RoutedExpert, routed};
+#[path = "mtp_expert_transport/shared_project.rs"]
+mod shared_project;
 #[allow(unused_imports)]
-use shared_project_fn::compose_inner;
+use shared_project::compose_inner;
 #[cfg(test)]
 #[allow(unused_imports)]
-use shared_project_fn::compose_observed;
+use shared_project::compose_observed;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
-pub(super) use shared_project_fn::fixed_reference;
+pub(super) use shared_project::fixed_reference;
 #[allow(unused_imports)]
-use shared_project_fn::shared;
+use shared_project::shared;
 #[allow(unused_imports)]
-use shared_project_fn::shared_project;
+use shared_project::shared_project;
 #[allow(unused_imports)]
-pub(super) use shared_project_fn::{ExpertWeights, SelectedRoute, compose};
+pub(super) use shared_project::{ExpertWeights, SelectedRoute, compose};

@@ -95,4 +95,4 @@ pub(crate) struct Blas;
 )))]
 pub(crate) struct KernelModule;
 
-mod impl_kernelarguments;
+mod kernel_arguments;

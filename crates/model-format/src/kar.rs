@@ -268,9 +268,9 @@ mod extents_tests;
 #[path = "kar/row_read_tests.rs"]
 mod row_read_tests;
 
-mod impl_std_fmt_display;
+mod kar_error_display_error;
 #[allow(unused_imports)]
-pub use impl_std_fmt_display::*;
+pub use kar_error_display_error::*;
 mod decode_record_range;
 #[allow(unused_imports)]
 pub use decode_record_range::*;
@@ -280,12 +280,12 @@ pub use inspect_file::*;
 mod read_region;
 #[allow(unused_imports)]
 pub use read_region::*;
-mod impl_karpleprofile;
+mod kar_ple_profile;
 #[allow(unused_imports)]
-pub use impl_karpleprofile::*;
-mod impl_verifiedkarpleartifact;
+pub use kar_ple_profile::*;
+mod verified_kar_ple_artifact;
 #[allow(unused_imports)]
-pub use impl_verifiedkarpleartifact::*;
+pub use verified_kar_ple_artifact::*;
 mod independent_handles;
 #[allow(unused_imports)]
 pub use independent_handles::*;

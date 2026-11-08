@@ -46,12 +46,12 @@ pub struct QsaSelectedKvProducts<'lease, 'ctx> {
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod selected_kv_installed;
 
-mod asset_fn;
+mod asset;
 #[allow(unused_imports)]
-pub(crate) use asset_fn::asset;
-mod impl_drop_for_qsaselectedkvworkspace;
-mod impl_qsaselectedkvworkspace;
+pub(crate) use asset::asset;
+mod qsa_selected_kv_attend_io;
+mod qsa_selected_kv_workspace;
 #[allow(unused_imports)]
-use impl_drop_for_qsaselectedkvworkspace::owned_bytes;
+use qsa_selected_kv_attend_io::owned_bytes;
 #[allow(unused_imports)]
-use impl_drop_for_qsaselectedkvworkspace::slot_bytes;
+use qsa_selected_kv_attend_io::slot_bytes;

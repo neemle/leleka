@@ -114,13 +114,13 @@ pub(in crate::qwen_forward) struct HostOwners<'a, 'ctx> {
 #[cfg(test)]
 mod tests;
 
-mod impl_requestsampling;
+mod request_sampling;
 #[allow(unused_imports)]
-use impl_requestsampling::adapt_defer;
+use request_sampling::adapt_defer;
 #[allow(unused_imports)]
-use impl_requestsampling::operator_line;
+use request_sampling::operator_line;
 #[allow(unused_imports)]
-use impl_requestsampling::serial_publish;
+use request_sampling::serial_publish;
 mod window_parts;
 use window_parts::{report_window, run_pool_group};
-mod impl_nativeservehost_for_originalservehost;
+mod original_serve_host_native_serve_host;

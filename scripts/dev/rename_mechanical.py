@@ -236,7 +236,8 @@ def apply(plan_path, override_paths):
     if problems:
         print("\n".join(problems))
         sys.exit(1)
-    for old_rel, entry in table.items():
+    # deepest first: renaming a directory moves the files below it, so their own paths must already be done
+    for old_rel, entry in sorted(table.items(), key=lambda kv: (-kv[0].count("/"), kv[0])):
         old = ROOT / old_rel
         if not old.exists():
             print(f"skip (gone): {old_rel}")

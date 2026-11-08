@@ -180,18 +180,18 @@ mod batched_caller_tests {
 #[path = "mtp_decoder_batch_gpu.rs"]
 pub(in crate::qwen_forward) mod batch_gpu;
 
-mod impl_mtpwindowspec;
+mod mtp_window_spec;
 #[allow(unused_imports)]
-use impl_mtpwindowspec::kv_prefill_host_charge;
-mod first_seed_reuse_enabled_fn;
-mod impl_mtpdecoder;
+use mtp_window_spec::kv_prefill_host_charge;
+mod first_seed_reuse_enabled;
+mod mtp_decoder;
 mod window_request;
 #[allow(unused_imports)]
-use first_seed_reuse_enabled_fn::first_seed_reuse_enabled;
+use first_seed_reuse_enabled::first_seed_reuse_enabled;
 #[allow(unused_imports)]
-use first_seed_reuse_enabled_fn::needed_draft_predictions;
+use first_seed_reuse_enabled::needed_draft_predictions;
 #[allow(unused_imports)]
-use first_seed_reuse_enabled_fn::window_limit;
+use first_seed_reuse_enabled::window_limit;
 #[allow(unused_imports)]
-use first_seed_reuse_enabled_fn::window_stage_error;
+use first_seed_reuse_enabled::window_stage_error;
 pub(crate) use window_request::{DraftHeadOwners, MtpWindowRequest, WindowOwners};

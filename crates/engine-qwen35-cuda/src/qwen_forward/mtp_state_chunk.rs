@@ -218,9 +218,9 @@ mod branch_refusal {
     }
 }
 
-#[path = "mtp_state_chunk/checked_chunk_end_fn.rs"]
-mod checked_chunk_end_fn;
+#[path = "mtp_state_chunk/checked_chunk_end.rs"]
+mod checked_chunk_end;
 #[allow(unused_imports)]
-use checked_chunk_end_fn::checked_chunk_end;
-#[path = "mtp_state_chunk/impl_mtpsession.rs"]
-mod impl_mtpsession;
+use checked_chunk_end::checked_chunk_end;
+#[path = "mtp_state_chunk/mtp_session.rs"]
+mod mtp_session;

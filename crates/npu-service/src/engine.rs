@@ -119,9 +119,9 @@ struct Profile {
     infer: Duration,
 }
 
-mod impl_weights;
+mod weights;
 #[allow(unused_imports)]
-pub use impl_weights::*;
-mod impl_engine;
+pub use weights::*;
+mod engine_methods;
 #[allow(unused_imports)]
-pub use impl_engine::*;
+pub use engine_methods::*;

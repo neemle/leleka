@@ -1,6 +1,6 @@
 //! STRA-338 size: the phases of `OriginalVerifyCpuSink::publish_gpu_plan`, extracted in call order.
 
-use super::impl_schedule_originalverifycpusink::dma_options;
+use super::cpu_sink_publish_gpu_plan::dma_options;
 #[allow(unused_imports)]
 use super::*;
 

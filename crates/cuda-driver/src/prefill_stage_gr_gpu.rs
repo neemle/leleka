@@ -4,18 +4,18 @@
 use super::*;
 use crate::ple_batch_ffi::{BatchArg as A, KernelArguments, KernelModule};
 
-#[path = "prefill_stage_gr_gpu/impl_rng.rs"]
-mod impl_rng;
+#[path = "prefill_stage_gr_gpu/rng.rs"]
+mod rng;
 #[allow(unused_imports)]
-use impl_rng::download;
+use rng::download;
 #[allow(unused_imports)]
-use impl_rng::f32_bytes;
+use rng::f32_bytes;
 #[allow(unused_imports)]
-use impl_rng::h;
+use rng::h;
 #[allow(unused_imports)]
-use impl_rng::run_all;
+use rng::run_all;
 #[allow(unused_imports)]
-use impl_rng::upload;
+use rng::upload;
 
 #[path = "prefill_stage_gr_gpu/enable_types.rs"]
 mod enable_types;

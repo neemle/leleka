@@ -124,9 +124,9 @@ pub(crate) trait OriginalStreamAllGroupProducer<'ctx> {
     ) -> Result<()>;
 }
 
-#[path = "original_stream_all/impl_originalstreamalloptions.rs"]
-mod impl_originalstreamalloptions;
+#[path = "original_stream_all/original_stream_all_options.rs"]
+mod original_stream_all_options;
 #[allow(unused_imports)]
-use impl_originalstreamalloptions::issuer_thread;
-#[path = "original_stream_all/impl_originalexpertstager.rs"]
-mod impl_originalexpertstager;
+use original_stream_all_options::issuer_thread;
+#[path = "original_stream_all/original_expert_stager.rs"]
+mod original_expert_stager;

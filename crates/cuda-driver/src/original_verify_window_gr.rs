@@ -324,39 +324,39 @@ pub struct OriginalVerifyGrBinding<'a, 'ctx> {
 #[path = "original_verify_window_gr/tests.rs"]
 mod tests;
 
-#[path = "original_verify_window_gr/assets_fn.rs"]
-mod assets_fn;
+#[path = "original_verify_window_gr/assets.rs"]
+mod assets;
 #[allow(unused_imports)]
-pub(crate) use assets_fn::assets;
+pub(crate) use assets::assets;
 #[allow(unused_imports)]
-use assets_fn::check_geometry;
+use assets::check_geometry;
 #[allow(unused_imports)]
-use assets_fn::check_rows;
+use assets::check_rows;
 #[allow(unused_imports)]
-use assets_fn::chunk_words;
+use assets::chunk_words;
 #[allow(unused_imports)]
-use assets_fn::multi_words;
+use assets::multi_words;
 #[allow(unused_imports)]
-use assets_fn::refuse;
+use assets::refuse;
 #[allow(unused_imports)]
-use assets_fn::row_span;
+use assets::row_span;
 #[allow(unused_imports)]
-pub(crate) use assets_fn::shared_attributes;
+pub(crate) use assets::shared_attributes;
 #[allow(unused_imports)]
-pub(crate) use assets_fn::tiled_down_geometry;
-#[path = "original_verify_window_gr/plan_hc_read_fn.rs"]
-mod plan_hc_read_fn;
+pub(crate) use assets::tiled_down_geometry;
+#[path = "original_verify_window_gr/plan_hc_read.rs"]
+mod plan_hc_read;
 #[allow(unused_imports)]
-pub(crate) use plan_hc_read_fn::plan_final_write;
+pub(crate) use plan_hc_read::plan_final_write;
 #[allow(unused_imports)]
-pub(crate) use plan_hc_read_fn::plan_hc_read;
+pub(crate) use plan_hc_read::plan_hc_read;
 #[allow(unused_imports)]
-pub(crate) use plan_hc_read_fn::plan_head_mix;
+pub(crate) use plan_hc_read::plan_head_mix;
 #[allow(unused_imports)]
-use plan_hc_read_fn::write_row;
-#[path = "original_verify_window_gr/plan_ple_row_fn.rs"]
-mod plan_ple_row_fn;
+use plan_hc_read::write_row;
+#[path = "original_verify_window_gr/plan_ple_row.rs"]
+mod plan_ple_row;
 #[allow(unused_imports)]
-pub(crate) use plan_ple_row_fn::plan_ple_layer1;
+pub(crate) use plan_ple_row::plan_ple_layer1;
 #[allow(unused_imports)]
-pub(crate) use plan_ple_row_fn::plan_ple_row;
+pub(crate) use plan_ple_row::plan_ple_row;

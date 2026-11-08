@@ -91,9 +91,9 @@ pub struct OriginalMtpDrafter<'ctx> {
     in_flight: Option<InFlightDraft<'ctx>>,
 }
 
-#[path = "mtp_original_full_drafter/impl_completedoriginalmtpdraft.rs"]
-mod impl_completedoriginalmtpdraft;
-#[path = "mtp_original_full_drafter/impl_drop_for_originalmtpdrafter.rs"]
-mod impl_drop_for_originalmtpdrafter;
-#[path = "mtp_original_full_drafter/impl_originalmtpdrafter.rs"]
-mod impl_originalmtpdrafter;
+#[path = "mtp_original_full_drafter/completed_original_mtp_draft.rs"]
+mod completed_original_mtp_draft;
+#[path = "mtp_original_full_drafter/original_mtp_drafter.rs"]
+mod original_mtp_drafter;
+#[path = "mtp_original_full_drafter/original_mtp_drafter_from_verifier.rs"]
+mod original_mtp_drafter_from_verifier;

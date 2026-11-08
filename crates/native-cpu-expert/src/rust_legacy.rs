@@ -33,47 +33,47 @@ pub(super) struct SingleScratch {
 #[cfg(test)]
 mod tests;
 
-mod set_oracle_q8_zero_fn;
+mod set_oracle_q8_zero;
 #[allow(unused_imports)]
-use set_oracle_q8_zero_fn::dot32;
+use set_oracle_q8_zero::dot32;
 #[allow(unused_imports)]
-pub(super) use set_oracle_q8_zero_fn::half;
+pub(super) use set_oracle_q8_zero::half;
 #[allow(unused_imports)]
-pub(super) use set_oracle_q8_zero_fn::legacy_supported;
+pub(super) use set_oracle_q8_zero::legacy_supported;
 #[allow(unused_imports)]
-pub use set_oracle_q8_zero_fn::oracle_q8_zero_enabled;
+pub use set_oracle_q8_zero::oracle_q8_zero_enabled;
 #[allow(unused_imports)]
-use set_oracle_q8_zero_fn::row;
+use set_oracle_q8_zero::row;
 #[allow(unused_imports)]
-use set_oracle_q8_zero_fn::row_oracle;
+use set_oracle_q8_zero::row_oracle;
 #[allow(unused_imports)]
-use set_oracle_q8_zero_fn::row256;
+use set_oracle_q8_zero::row256;
 #[allow(unused_imports)]
-use set_oracle_q8_zero_fn::row512;
+use set_oracle_q8_zero::row512;
 #[allow(unused_imports)]
-pub use set_oracle_q8_zero_fn::set_oracle_q8_zero;
+pub use set_oracle_q8_zero::set_oracle_q8_zero;
 #[allow(unused_imports)]
-use set_oracle_q8_zero_fn::unpack32;
-mod pair_rows_fn;
+use set_oracle_q8_zero::unpack32;
+mod pair_rows;
 #[allow(unused_imports)]
-use pair_rows_fn::{GateUpOut, act_refs, down_row, gate_up_pair};
-mod admit_fn;
+use pair_rows::{GateUpOut, act_refs, down_row, gate_up_pair};
+mod admit;
 #[allow(unused_imports)]
-use admit_fn::admit;
+use admit::admit;
 #[allow(unused_imports)]
-pub use admit_fn::down_rows;
+pub use admit::down_rows;
 #[allow(unused_imports)]
-pub use admit_fn::expert;
+pub use admit::expert;
 #[allow(unused_imports)]
-pub use admit_fn::expert_quantized;
+pub use admit::expert_quantized;
 #[allow(unused_imports)]
-pub use admit_fn::expert_scalar;
+pub use admit::expert_scalar;
 #[allow(unused_imports)]
-pub use admit_fn::gate_up_rows;
-mod gate_each_fn;
+pub use admit::gate_up_rows;
+mod gate_each;
 #[allow(unused_imports)]
-pub(super) use gate_each_fn::down_each;
+pub(super) use gate_each::down_each;
 #[allow(unused_imports)]
-pub(super) use gate_each_fn::gate_each;
+pub(super) use gate_each::gate_each;
 #[allow(unused_imports)]
-pub(super) use gate_each_fn::whole_single;
+pub(super) use gate_each::whole_single;

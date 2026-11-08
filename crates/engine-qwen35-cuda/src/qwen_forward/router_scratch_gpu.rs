@@ -96,35 +96,35 @@ fn original_first_fixed_router_all_logits_routes_repeat_reset_and_cleanup() {
     assert_report(&report);
 }
 
-#[path = "router_scratch_gpu/impl_report.rs"]
-mod impl_report;
+#[path = "router_scratch_gpu/report.rs"]
+mod report;
 #[allow(unused_imports)]
-use impl_report::activation;
+use report::activation;
 #[allow(unused_imports)]
-use impl_report::candidate;
+use report::candidate;
 #[allow(unused_imports)]
-use impl_report::close_all;
+use report::close_all;
 #[allow(unused_imports)]
-use impl_report::finish;
+use report::finish;
 #[allow(unused_imports)]
-use impl_report::float_bytes;
+use report::float_bytes;
 #[allow(unused_imports)]
-use impl_report::healthy;
+use report::healthy;
 #[allow(unused_imports)]
-use impl_report::matrix_bytes;
+use report::matrix_bytes;
 #[allow(unused_imports)]
-use impl_report::original;
+use report::original;
 #[allow(unused_imports)]
-use impl_report::original_project;
+use report::original_project;
 #[allow(unused_imports)]
-use impl_report::original_route;
+use report::original_route;
 #[allow(unused_imports)]
-use impl_report::snapshot;
+use report::snapshot;
 #[allow(unused_imports)]
-use impl_report::valid_product;
-#[path = "router_scratch_gpu/valid_reset_fn.rs"]
-mod valid_reset_fn;
+use report::valid_product;
+#[path = "router_scratch_gpu/valid_reset.rs"]
+mod valid_reset;
 #[allow(unused_imports)]
-use valid_reset_fn::numeric;
+use valid_reset::numeric;
 #[allow(unused_imports)]
-use valid_reset_fn::valid_reset;
+use valid_reset::valid_reset;

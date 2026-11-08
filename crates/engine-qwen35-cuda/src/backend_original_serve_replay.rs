@@ -52,7 +52,7 @@ fn original_serve_replay_smoke() {
     run::run();
 }
 
-#[path = "backend_original_serve_replay/required_path_fn.rs"]
-mod required_path_fn;
+#[path = "backend_original_serve_replay/required_path.rs"]
+mod required_path;
 #[allow(unused_imports)]
-use required_path_fn::required_path;
+use required_path::required_path;

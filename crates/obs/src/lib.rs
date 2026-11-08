@@ -266,49 +266,49 @@ mod tests {
     }
 }
 
-mod impl_level;
+mod level;
 #[allow(unused_imports)]
-use impl_level::clean_key;
+use level::clean_key;
 #[allow(unused_imports)]
-use impl_level::clean_key_dash;
+use level::clean_key_dash;
 #[allow(unused_imports)]
-use impl_level::json_line;
+use level::json_line;
 #[allow(unused_imports)]
-use impl_level::json_string;
+use level::json_string;
 #[allow(unused_imports)]
-use impl_level::render_fields;
+use level::render_fields;
 #[allow(unused_imports)]
-pub use impl_level::settings;
+pub use level::settings;
 #[allow(unused_imports)]
-use impl_level::text_line;
+use level::text_line;
 #[allow(unused_imports)]
-pub use impl_level::{EventHead, format_line};
-mod write_stderr_fn;
+pub use level::{EventHead, format_line};
+mod write_stderr;
 #[allow(unused_imports)]
-pub use write_stderr_fn::debug;
+pub use write_stderr::debug;
 #[allow(unused_imports)]
-pub use write_stderr_fn::emit;
+pub use write_stderr::emit;
 #[allow(unused_imports)]
-pub use write_stderr_fn::emit_always;
+pub use write_stderr::emit_always;
 #[allow(unused_imports)]
-pub use write_stderr_fn::emit_keyed;
+pub use write_stderr::emit_keyed;
 #[allow(unused_imports)]
-pub use write_stderr_fn::emit_msg;
+pub use write_stderr::emit_msg;
 #[allow(unused_imports)]
-pub use write_stderr_fn::error;
+pub use write_stderr::error;
 #[allow(unused_imports)]
-pub use write_stderr_fn::info;
+pub use write_stderr::info;
 #[allow(unused_imports)]
-pub use write_stderr_fn::legacy_line;
+pub use write_stderr::legacy_line;
 #[allow(unused_imports)]
-pub use write_stderr_fn::new_request_id;
+pub use write_stderr::new_request_id;
 #[allow(unused_imports)]
-pub use write_stderr_fn::record;
+pub use write_stderr::record;
 #[allow(unused_imports)]
-use write_stderr_fn::request_sink;
+use write_stderr::request_sink;
 #[allow(unused_imports)]
-pub use write_stderr_fn::trace_msg;
+pub use write_stderr::trace_msg;
 #[allow(unused_imports)]
-pub use write_stderr_fn::warn;
+pub use write_stderr::warn;
 #[allow(unused_imports)]
-use write_stderr_fn::write_stderr;
+use write_stderr::write_stderr;

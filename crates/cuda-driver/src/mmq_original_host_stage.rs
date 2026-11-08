@@ -79,17 +79,17 @@ pub(super) struct HostStage {
 #[path = "mmq_original_host_stage/tests.rs"]
 mod tests;
 
-#[path = "mmq_original_host_stage/verify_enabled_fn.rs"]
-mod verify_enabled_fn;
+#[path = "mmq_original_host_stage/verify_enabled.rs"]
+mod verify_enabled;
 #[allow(unused_imports)]
-use verify_enabled_fn::apply_priority;
+use verify_enabled::apply_priority;
 #[allow(unused_imports)]
-use verify_enabled_fn::block_bytes;
+use verify_enabled::block_bytes;
 #[allow(unused_imports)]
-pub(super) use verify_enabled_fn::layer_priority;
+pub(super) use verify_enabled::layer_priority;
 #[allow(unused_imports)]
-pub(super) use verify_enabled_fn::scales_finite;
+pub(super) use verify_enabled::scales_finite;
 #[allow(unused_imports)]
-use verify_enabled_fn::verify_enabled;
-#[path = "mmq_original_host_stage/impl_hoststage.rs"]
-mod impl_hoststage;
+use verify_enabled::verify_enabled;
+#[path = "mmq_original_host_stage/host_stage.rs"]
+mod host_stage;

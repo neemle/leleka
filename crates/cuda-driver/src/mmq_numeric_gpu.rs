@@ -169,22 +169,22 @@ fn original_first_mmq_adaptive_and_distinct_fixed_profiles_exact() {
     );
 }
 
-#[path = "mmq_numeric_gpu/digest_fn.rs"]
-mod digest_fn;
+#[path = "mmq_numeric_gpu/digest.rs"]
+mod digest;
 #[allow(unused_imports)]
-use digest_fn::compare;
+use digest::compare;
 #[allow(unused_imports)]
-use digest_fn::digest;
+use digest::digest;
 #[allow(unused_imports)]
-use digest_fn::field;
+use digest::field;
 #[allow(unused_imports)]
-use digest_fn::finite;
+use digest::finite;
 #[allow(unused_imports)]
-use digest_fn::hex;
+use digest::hex;
 #[allow(unused_imports)]
-use digest_fn::integer;
+use digest::integer;
 #[allow(unused_imports)]
-use digest_fn::read_regular;
+use digest::read_regular;
 #[path = "mmq_numeric_gpu/format_cases.rs"]
 mod format_cases;
 #[allow(unused_imports)]

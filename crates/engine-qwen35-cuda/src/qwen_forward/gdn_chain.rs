@@ -333,13 +333,13 @@ mod retained_qk_gpu {
     }
 }
 
-#[path = "gdn_chain/allocate_qk_slot_fn.rs"]
-mod allocate_qk_slot_fn;
+#[path = "gdn_chain/allocate_qk_slot.rs"]
+mod allocate_qk_slot;
 #[allow(unused_imports)]
-use allocate_qk_slot_fn::allocate_qk_slot;
+use allocate_qk_slot::allocate_qk_slot;
 #[allow(unused_imports)]
-use allocate_qk_slot_fn::normalize_retained_qk;
-#[path = "gdn_chain/impl_chain.rs"]
-mod impl_chain;
-#[path = "gdn_chain/impl_drop_for_chain.rs"]
-mod impl_drop_for_chain;
+use allocate_qk_slot::normalize_retained_qk;
+#[path = "gdn_chain/chain.rs"]
+mod chain;
+#[path = "gdn_chain/chain_drop.rs"]
+mod chain_drop;

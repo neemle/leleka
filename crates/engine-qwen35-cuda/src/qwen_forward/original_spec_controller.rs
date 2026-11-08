@@ -151,10 +151,10 @@ mod tests;
 
 mod finish_parts;
 use finish_parts::{RoundFacts, combine_round};
-mod trace_enabled_fn;
+mod trace_enabled;
 #[allow(unused_imports)]
-pub(crate) use trace_enabled_fn::stats_enabled;
+pub(crate) use trace_enabled::stats_enabled;
 #[allow(unused_imports)]
-pub(crate) use trace_enabled_fn::trace_enabled;
-mod impl_originalspeccontroller;
-mod impl_originalspeccontroller_2;
+pub(crate) use trace_enabled::trace_enabled;
+mod original_spec_controller_finish;
+mod original_spec_controller_methods;

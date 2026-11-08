@@ -119,9 +119,9 @@ pub struct ConversationCache<E: ParkedConversation = SavedConversation> {
 #[cfg(test)]
 mod tests;
 
-mod impl_conversationcheckpoint;
+mod conversation_checkpoint;
 #[allow(unused_imports)]
-pub use impl_conversationcheckpoint::conversation_prefix;
+pub use conversation_checkpoint::conversation_prefix;
 #[allow(unused_imports)]
-pub use impl_conversationcheckpoint::prefix_len;
-mod impl_conversationcache;
+pub use conversation_checkpoint::prefix_len;
+mod conversation_cache;

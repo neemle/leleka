@@ -77,19 +77,19 @@ mod mmq_resident_gpu_tests;
 #[path = "mmq_native_resident_gpu.rs"]
 mod mmq_native_resident_gpu_tests;
 
-#[path = "mmq_resident/asset_fn.rs"]
-mod asset_fn;
+#[path = "mmq_resident/asset.rs"]
+mod asset;
 #[allow(unused_imports)]
-pub(crate) use asset_fn::asset;
+pub(crate) use asset::asset;
 #[allow(unused_imports)]
-use asset_fn::commands;
-#[path = "mmq_resident/impl_drop_for_mmqworkspace.rs"]
-mod impl_drop_for_mmqworkspace;
+use asset::commands;
+#[path = "mmq_resident/mmq_workspace_drop.rs"]
+mod mmq_workspace_drop;
 /// The workspace slots of one projection: the packed activation and the output.
 #[derive(Clone, Copy)]
 struct ProjectionSlots {
     packed: usize,
     out: usize,
 }
-#[path = "mmq_resident/impl_mmqworkspace.rs"]
-mod impl_mmqworkspace;
+#[path = "mmq_resident/mmq_workspace.rs"]
+mod mmq_workspace;

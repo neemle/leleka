@@ -32,15 +32,15 @@ pub(super) struct PreparedState<'ctx> {
     mapped: Option<MappedOwner>,
 }
 
-#[path = "mtp_original_ring_state/a16_fn.rs"]
-mod a16_fn;
+#[path = "mtp_original_ring_state/a16.rs"]
+mod a16;
 #[allow(unused_imports)]
-use a16_fn::a16;
+use a16::a16;
 #[path = "mtp_original_ring_state/cleanup_fns.rs"]
 mod cleanup_fns;
-#[path = "mtp_original_ring_state/impl_selected.rs"]
-mod impl_selected;
-#[path = "mtp_original_ring_state/pin_failure_fn.rs"]
-mod pin_failure_fn;
+#[path = "mtp_original_ring_state/pin_failure.rs"]
+mod pin_failure;
+#[path = "mtp_original_ring_state/selected.rs"]
+mod selected;
 #[allow(unused_imports)]
-pub(super) use pin_failure_fn::pin_failure;
+pub(super) use pin_failure::pin_failure;

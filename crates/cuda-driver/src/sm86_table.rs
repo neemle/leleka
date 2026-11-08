@@ -3,8 +3,9 @@
 // `key` = SHA-256 of the sealed sm_120 body (file without its terminal NUL); `len` = companion length
 // including the terminal NUL that is appended here; `sha` = SHA-256 of the companion body.
 //
-// STRA-338: the rows live in `sm86_table/part_1..5.rs` (each file stays under the 400-line limit); `COMPANIONS` is
-// their concatenation, built at compile time, so the content and the order are those of the former single table.
+// STRA-338: the rows live in `sm86_table/companion_rows_*.rs` (each file stays under the 400-line limit);
+// `COMPANIONS` is their concatenation, built at compile time, so the content and the order are those of the former
+// single table.
 
 #[derive(Clone, Copy)]
 pub(crate) struct Companion {
@@ -15,11 +16,11 @@ pub(crate) struct Companion {
     pub ptx: &'static [u8],
 }
 
-mod part_1;
-mod part_2;
-mod part_3;
-mod part_4;
-mod part_5;
+mod companion_rows_highest_keys;
+mod companion_rows_lower_keys;
+mod companion_rows_lowest_keys;
+mod companion_rows_middle_keys;
+mod companion_rows_upper_keys;
 
 /// Number of rows over all parts.
 const ROWS: usize = 131;
@@ -40,7 +41,13 @@ const fn join(parts: [&[Companion]; 5]) -> [Companion; ROWS] {
     out
 }
 
-const JOINED: [Companion; ROWS] = join([part_1::ROWS, part_2::ROWS, part_3::ROWS, part_4::ROWS, part_5::ROWS]);
+const JOINED: [Companion; ROWS] = join([
+    companion_rows_lowest_keys::ROWS,
+    companion_rows_lower_keys::ROWS,
+    companion_rows_middle_keys::ROWS,
+    companion_rows_upper_keys::ROWS,
+    companion_rows_highest_keys::ROWS,
+]);
 
 /// Sorted by `key`.
 pub(crate) static COMPANIONS: &[Companion] = &JOINED;

@@ -84,49 +84,49 @@ const USAGE: &str = concat!(
     "       native_expert_parity --bf16-embd\n",
 );
 
-mod numerical_fn;
+mod numerical;
 #[allow(unused_imports)]
-use numerical_fn::bits;
+use numerical::bits;
 #[allow(unused_imports)]
-use numerical_fn::dot;
+use numerical::dot;
 #[allow(unused_imports)]
-use numerical_fn::elapsed;
+use numerical::elapsed;
 #[allow(unused_imports)]
-use numerical_fn::ggml_rows;
+use numerical::ggml_rows;
 #[allow(unused_imports)]
-use numerical_fn::iq4nl_hq;
+use numerical::iq4nl_hq;
 #[allow(unused_imports)]
-use numerical_fn::name;
+use numerical::name;
 #[allow(unused_imports)]
-use numerical_fn::native_fmt;
+use numerical::native_fmt;
 #[allow(unused_imports)]
-use numerical_fn::numerical;
+use numerical::numerical;
 #[allow(unused_imports)]
-use numerical_fn::outputs;
+use numerical::outputs;
 #[allow(unused_imports)]
-use numerical_fn::refs;
+use numerical::refs;
 #[allow(unused_imports)]
-use numerical_fn::rel;
+use numerical::rel;
 #[allow(unused_imports)]
-use numerical_fn::type_of;
+use numerical::type_of;
 #[allow(unused_imports)]
-use numerical_fn::zeros;
-mod cpu_blob_fn;
+use numerical::zeros;
+mod cpu_blob;
 #[allow(unused_imports)]
-use cpu_blob_fn::cpu_blob;
-mod float_reference_fn;
+use cpu_blob::cpu_blob;
+mod float_reference;
 #[allow(unused_imports)]
-use float_reference_fn::check_bf16;
+use float_reference::check_bf16;
 #[allow(unused_imports)]
-use float_reference_fn::check_blob;
+use float_reference::check_blob;
 #[allow(unused_imports)]
-use float_reference_fn::check_q5_one;
+use float_reference::check_q5_one;
 #[allow(unused_imports)]
-use float_reference_fn::float_reference;
-mod run_fn;
+use float_reference::float_reference;
+mod run;
 #[allow(unused_imports)]
-pub use run_fn::run;
+pub use run::run;
 #[allow(unused_imports)]
-use run_fn::run_modes;
+use run::run_modes;
 #[allow(unused_imports)]
-pub use run_fn::unbound_main;
+pub use run::unbound_main;

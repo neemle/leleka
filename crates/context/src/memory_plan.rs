@@ -126,9 +126,9 @@ pub struct EngineResidentEstimate {
 #[cfg(test)]
 mod tests;
 
-mod impl_default_for_geometry;
+mod geometry_byte_sizes;
 #[allow(unused_imports)]
-pub use impl_default_for_geometry::*;
+pub use geometry_byte_sizes::*;
 mod plan_with_per_token;
 #[allow(unused_imports)]
 pub use plan_with_per_token::*;

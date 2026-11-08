@@ -1,6 +1,6 @@
 //! Genuine current scalar target/MTP continuation of the same live resident
 //! layer. Old scalar projection/gate/Out math is retained; no index/page image.
-use super::impl_residentqsalayer::mint;
+use super::resident_qsa_layer::mint;
 use super::*;
 use leleka_cuda_driver::{
     OriginalQsaResidentScalarIndex, OriginalQsaResidentScalarSelection, QsaAttentionInputs, QsaNativeDecode,

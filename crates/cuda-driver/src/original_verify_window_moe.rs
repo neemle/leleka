@@ -348,53 +348,53 @@ pub struct OriginalVerifyMoeBinding<'a, 'ctx> {
 #[path = "original_verify_window_moe/tests.rs"]
 mod tests;
 
-#[path = "original_verify_window_moe/pcie_fast_kernel_fn.rs"]
-mod pcie_fast_kernel_fn;
+#[path = "original_verify_window_moe/pcie_fast_kernel.rs"]
+mod pcie_fast_kernel;
 #[allow(unused_imports)]
-use pcie_fast_kernel_fn::align256;
+use pcie_fast_kernel::align256;
 #[allow(unused_imports)]
-pub(crate) use pcie_fast_kernel_fn::assets;
+pub(crate) use pcie_fast_kernel::assets;
 #[allow(unused_imports)]
-use pcie_fast_kernel_fn::check_rows;
+use pcie_fast_kernel::check_rows;
 #[allow(unused_imports)]
-use pcie_fast_kernel_fn::d_qk;
+use pcie_fast_kernel::d_qk;
 #[allow(unused_imports)]
-use pcie_fast_kernel_fn::expert_blob;
+use pcie_fast_kernel::expert_blob;
 #[allow(unused_imports)]
-use pcie_fast_kernel_fn::f32s;
+use pcie_fast_kernel::f32s;
 #[allow(unused_imports)]
-use pcie_fast_kernel_fn::gu_qk;
+use pcie_fast_kernel::gu_qk;
 #[allow(unused_imports)]
-use pcie_fast_kernel_fn::items;
+use pcie_fast_kernel::items;
 #[allow(unused_imports)]
-pub(crate) use pcie_fast_kernel_fn::pcie_fast_kernel;
+pub(crate) use pcie_fast_kernel::pcie_fast_kernel;
 #[allow(unused_imports)]
-use pcie_fast_kernel_fn::plan_word;
+use pcie_fast_kernel::plan_word;
 #[allow(unused_imports)]
-pub(crate) use pcie_fast_kernel_fn::shared_attributes;
-#[path = "original_verify_window_moe/plan_f32_to_bf16_fn.rs"]
-mod plan_f32_to_bf16_fn;
+pub(crate) use pcie_fast_kernel::shared_attributes;
+#[path = "original_verify_window_moe/plan_f32_to_bf16.rs"]
+mod plan_f32_to_bf16;
 #[allow(unused_imports)]
-pub(crate) use plan_f32_to_bf16_fn::BatchedRows;
+pub(crate) use plan_f32_to_bf16::BatchedRows;
 #[allow(unused_imports)]
-pub(crate) use plan_f32_to_bf16_fn::expert_scratch;
+pub(crate) use plan_f32_to_bf16::expert_scratch;
 #[allow(unused_imports)]
-use plan_f32_to_bf16_fn::plan_f32_to_bf16;
+use plan_f32_to_bf16::plan_f32_to_bf16;
 #[allow(unused_imports)]
-pub(crate) use plan_f32_to_bf16_fn::plan_quantize_expert_input;
+pub(crate) use plan_f32_to_bf16::plan_quantize_expert_input;
 #[allow(unused_imports)]
-use plan_f32_to_bf16_fn::plan_route;
+use plan_f32_to_bf16::plan_route;
 #[allow(unused_imports)]
-pub(crate) use plan_f32_to_bf16_fn::plan_router;
+pub(crate) use plan_f32_to_bf16::plan_router;
 #[allow(unused_imports)]
-pub(crate) use plan_f32_to_bf16_fn::plan_shared_expert;
-#[path = "original_verify_window_moe/plan_expert_groups_fn.rs"]
-mod plan_expert_groups_fn;
+pub(crate) use plan_f32_to_bf16::plan_shared_expert;
+#[path = "original_verify_window_moe/plan_expert_groups.rs"]
+mod plan_expert_groups;
 #[allow(unused_imports)]
-pub(crate) use plan_expert_groups_fn::ExpertGroupSite;
+pub(crate) use plan_expert_groups::ExpertGroupSite;
 #[allow(unused_imports)]
-pub(crate) use plan_expert_groups_fn::plan_combine;
+pub(crate) use plan_expert_groups::plan_combine;
 #[allow(unused_imports)]
-pub(crate) use plan_expert_groups_fn::plan_expert_groups;
+pub(crate) use plan_expert_groups::plan_expert_groups;
 #[allow(unused_imports)]
-pub(crate) use plan_expert_groups_fn::plan_hit_add;
+pub(crate) use plan_expert_groups::plan_hit_add;

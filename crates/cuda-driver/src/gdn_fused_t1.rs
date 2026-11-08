@@ -314,23 +314,23 @@ mod tests {
 #[path = "gdn_fused_t1_gpu.rs"]
 mod gpu;
 
-#[path = "gdn_fused_t1/pinned_fn.rs"]
-mod pinned_fn;
+#[path = "gdn_fused_t1/pinned.rs"]
+mod pinned;
 #[allow(unused_imports)]
-use pinned_fn::decode_statuses;
+use pinned::decode_statuses;
 #[allow(unused_imports)]
-pub(crate) use pinned_fn::fused_asset;
+pub(crate) use pinned::fused_asset;
 #[allow(unused_imports)]
-use pinned_fn::linear;
+use pinned::linear;
 #[allow(unused_imports)]
-use pinned_fn::pinned;
-#[path = "gdn_fused_t1/impl_gdnfusedprefix.rs"]
-mod impl_gdnfusedprefix;
-#[path = "gdn_fused_t1/impl_gdnfusedt1.rs"]
-mod impl_gdnfusedt1;
-#[path = "gdn_fused_t1/words_fn.rs"]
-mod words_fn;
+use pinned::pinned;
+#[path = "gdn_fused_t1/gdn_fused_prefix.rs"]
+mod gdn_fused_prefix;
+#[path = "gdn_fused_t1/gdn_fused_t1_methods.rs"]
+mod gdn_fused_t1_methods;
+#[path = "gdn_fused_t1/words.rs"]
+mod words;
 #[allow(unused_imports)]
-use words_fn::staging;
+use words::staging;
 #[allow(unused_imports)]
-use words_fn::words;
+use words::words;

@@ -108,14 +108,14 @@ struct Call<'g, 'c> {
     admitted: Vec<Admitted>,
 }
 
-mod impl_context;
+mod context;
 mod operands;
 #[allow(unused_imports)]
-use impl_context::i32_of;
+use context::i32_of;
 #[allow(unused_imports)]
-use impl_context::i64_of;
+use context::i64_of;
 pub use operands::*;
 mod facade_launches;
-mod impl_streammap;
+mod stream_map;
 #[allow(unused_imports)]
-use impl_streammap::failure;
+use stream_map::failure;

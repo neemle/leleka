@@ -65,11 +65,11 @@ pub(crate) struct ExpertFileMap {
 #[path = "original_expert_stager_ffi/tests.rs"]
 mod tests;
 
-#[path = "original_expert_stager_ffi/check_fn.rs"]
-mod check_fn;
+#[path = "original_expert_stager_ffi/check.rs"]
+mod check;
 #[allow(unused_imports)]
-use check_fn::check;
-#[path = "original_expert_stager_ffi/impl_api.rs"]
-mod impl_api;
-#[path = "original_expert_stager_ffi/impl_hostbuffer.rs"]
-mod impl_hostbuffer;
+use check::check;
+#[path = "original_expert_stager_ffi/api.rs"]
+mod api;
+#[path = "original_expert_stager_ffi/host_buffer.rs"]
+mod host_buffer;

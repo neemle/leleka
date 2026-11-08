@@ -73,11 +73,11 @@ pub(super) struct MirrorReadout<'ctx> {
 #[path = "gdn_state_mirror_gpu.rs"]
 mod gpu_tests;
 
-#[path = "gdn_state_mirror/impl_gdnstatemirror.rs"]
-mod impl_gdnstatemirror;
-#[path = "gdn_state_mirror/impl_mirrorreadout.rs"]
-mod impl_mirrorreadout;
-#[path = "gdn_state_mirror/upload_checked_fn.rs"]
-mod upload_checked_fn;
+#[path = "gdn_state_mirror/gdn_state_mirror_methods.rs"]
+mod gdn_state_mirror_methods;
+#[path = "gdn_state_mirror/mirror_readout.rs"]
+mod mirror_readout;
+#[path = "gdn_state_mirror/upload_checked.rs"]
+mod upload_checked;
 #[allow(unused_imports)]
-use upload_checked_fn::upload_checked;
+use upload_checked::upload_checked;

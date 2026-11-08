@@ -75,15 +75,15 @@ mod gpu;
 
 #[path = "ple_closed_queue/compose_phases.rs"]
 mod compose_phases;
-#[path = "ple_closed_queue/impl_pleclosedcompletion.rs"]
-mod impl_pleclosedcompletion;
-#[path = "ple_closed_queue/impl_pleclosedqueue_2.rs"]
-mod impl_pleclosedqueue_2;
+#[path = "ple_closed_queue/ple_closed_completion.rs"]
+mod ple_closed_completion;
+#[path = "ple_closed_queue/ple_closed_queue_compose_close.rs"]
+mod ple_closed_queue_compose_close;
 #[allow(unused_imports)]
-use impl_pleclosedqueue_2::float_staging;
+use ple_closed_queue_compose_close::float_staging;
 #[allow(unused_imports)]
-use impl_pleclosedqueue_2::staging;
-#[path = "ple_closed_queue/float_owner_fn.rs"]
-mod float_owner_fn;
+use ple_closed_queue_compose_close::staging;
+#[path = "ple_closed_queue/float_owner.rs"]
+mod float_owner;
 #[allow(unused_imports)]
-use float_owner_fn::float_owner;
+use float_owner::float_owner;

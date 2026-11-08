@@ -249,21 +249,21 @@ pub struct OriginalMtpLoadPlan {
 #[cfg(test)]
 mod tests;
 
-mod impl_loadererror;
+mod loader_error;
 #[allow(unused_imports)]
-use impl_loadererror::add;
+use loader_error::add;
 #[allow(unused_imports)]
-use impl_loadererror::aligned;
+use loader_error::aligned;
 #[allow(unused_imports)]
-pub use impl_loadererror::bind_bytes;
+pub use loader_error::bind_bytes;
 #[allow(unused_imports)]
-use impl_loadererror::ceil;
+use loader_error::ceil;
 #[allow(unused_imports)]
-pub use impl_loadererror::coupled_plan;
+pub use loader_error::coupled_plan;
 #[allow(unused_imports)]
-pub use impl_loadererror::mapped_staging;
+pub use loader_error::mapped_staging;
 #[allow(unused_imports)]
-use impl_loadererror::mul;
+use loader_error::mul;
 #[allow(unused_imports)]
-pub use impl_loadererror::original_mtp_bind_reserve;
-mod impl_originalmtploadplan;
+pub use loader_error::original_mtp_bind_reserve;
+mod original_mtp_load_plan;

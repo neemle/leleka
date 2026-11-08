@@ -111,43 +111,43 @@ pub(in crate::qwen_forward) use retained_handoff::AttentionBlockOutput;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod output_workspace_gpu;
 
-mod diagnose_fn;
+mod diagnose;
 #[allow(unused_imports)]
-use diagnose_fn::diagnose;
+use diagnose::diagnose;
 #[allow(unused_imports)]
-use diagnose_fn::diagnose_extrema;
-mod impl_grstage;
-mod impl_residualready;
-mod read_cuda_fn;
+use diagnose::diagnose_extrema;
+mod gr_stage;
+mod read_cuda;
+mod residual_ready;
 #[allow(unused_imports)]
-use read_cuda_fn::read_cuda;
-mod read_cached_cuda_fn;
+use read_cuda::read_cuda;
+mod read_cached_cuda;
 #[allow(unused_imports)]
-use read_cached_cuda_fn::admit_budget;
+use read_cached_cuda::admit_budget;
 #[allow(unused_imports)]
-use read_cached_cuda_fn::copy_cached_f32;
+use read_cached_cuda::copy_cached_f32;
 #[allow(unused_imports)]
-use read_cached_cuda_fn::inject_cached_cuda;
+use read_cached_cuda::inject_cached_cuda;
 #[allow(unused_imports)]
-use read_cached_cuda_fn::read_cached_cuda;
+use read_cached_cuda::read_cached_cuda;
 #[allow(unused_imports)]
-use read_cached_cuda_fn::release_all;
+use read_cached_cuda::release_all;
 #[allow(unused_imports)]
-use read_cached_cuda_fn::upload_bf16;
+use read_cached_cuda::upload_bf16;
 #[allow(unused_imports)]
-use read_cached_cuda_fn::upload_cached_f32;
+use read_cached_cuda::upload_cached_f32;
 #[allow(unused_imports)]
-use read_cached_cuda_fn::upload_f32;
-mod download_f32_fn;
+use read_cached_cuda::upload_f32;
+mod download_f32;
 #[allow(unused_imports)]
-use download_f32_fn::binding_error;
+use download_f32::binding_error;
 #[allow(unused_imports)]
-use download_f32_fn::download_f32;
+use download_f32::download_f32;
 #[allow(unused_imports)]
-use download_f32_fn::driver_error;
+use download_f32::driver_error;
 #[allow(unused_imports)]
-use download_f32_fn::validate_layer;
+use download_f32::validate_layer;
 #[allow(unused_imports)]
-use download_f32_fn::validate_streams;
+use download_f32::validate_streams;
 #[allow(unused_imports)]
-use download_f32_fn::validate_values;
+use download_f32::validate_values;

@@ -56,5 +56,5 @@ pub(crate) use host_enabled::MappedOwner;
 )))]
 pub(crate) struct MappedOwner;
 
-#[path = "mtp_original_int8_ffi/impl_arguments.rs"]
-mod impl_arguments;
+#[path = "mtp_original_int8_ffi/arguments.rs"]
+mod arguments;

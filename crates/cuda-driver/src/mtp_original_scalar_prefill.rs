@@ -129,9 +129,9 @@ mod graph;
 #[path = "mtp_original_scalar_short_gpu.rs"]
 mod short_prompt_gpu;
 
-#[path = "mtp_original_scalar_prefill/impl_crate_original_gpu_schedule_resources.rs"]
-mod impl_crate_original_gpu_schedule_resources;
-#[path = "mtp_original_scalar_prefill/impl_drop_for_originalmtpscalarprefill.rs"]
-mod impl_drop_for_originalmtpscalarprefill;
-#[path = "mtp_original_scalar_prefill/impl_originalmtpscalarprefill.rs"]
-mod impl_originalmtpscalarprefill;
+#[path = "mtp_original_scalar_prefill/graph_resources_original_graph_resources.rs"]
+mod graph_resources_original_graph_resources;
+#[path = "mtp_original_scalar_prefill/original_mtp_scalar_prefill.rs"]
+mod original_mtp_scalar_prefill;
+#[path = "mtp_original_scalar_prefill/original_mtp_scalar_prefill_drop.rs"]
+mod original_mtp_scalar_prefill_drop;

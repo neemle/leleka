@@ -158,14 +158,14 @@ mod native_output;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use native_output::NativeOutputRole;
 
-mod impl_fmt_display_for;
-mod impl_modelbinding;
+mod input_binding_error_display_error;
+mod model_binding;
 #[allow(unused_imports)]
-use impl_modelbinding::bind_expert_counts;
-mod validate_ple_descriptor_fn;
+use model_binding::bind_expert_counts;
+mod validate_ple_descriptor;
 #[allow(unused_imports)]
-use validate_ple_descriptor_fn::bind_layer;
+use validate_ple_descriptor::bind_layer;
 #[allow(unused_imports)]
-use validate_ple_descriptor_fn::bind_layers;
+use validate_ple_descriptor::bind_layers;
 #[allow(unused_imports)]
-use validate_ple_descriptor_fn::validate_ple_descriptor;
+use validate_ple_descriptor::validate_ple_descriptor;

@@ -1,4 +1,4 @@
-//! Moved out of impl_kardecodelevels.rs by the STRA-338 size pass: the single-token routed expert FFN.
+//! Moved out of kar_decode_levels.rs by the STRA-338 size pass: the single-token routed expert FFN.
 
 #[allow(unused_imports)]
 use super::*;

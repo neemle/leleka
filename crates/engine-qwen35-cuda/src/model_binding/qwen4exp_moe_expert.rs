@@ -150,27 +150,27 @@ pub(crate) struct MoeRoutedSourceScope<'source, 'group> {
     finished: bool,
 }
 
-#[path = "qwen4exp_moe_expert/impl_moeexpertweights.rs"]
-mod impl_moeexpertweights;
+#[path = "qwen4exp_moe_expert/moe_expert_weights.rs"]
+mod moe_expert_weights;
 #[allow(unused_imports)]
-use impl_moeexpertweights::descriptor;
+use moe_expert_weights::descriptor;
 #[allow(unused_imports)]
-use impl_moeexpertweights::index;
+use moe_expert_weights::index;
 #[allow(unused_imports)]
-use impl_moeexpertweights::matrix_kind;
+use moe_expert_weights::matrix_kind;
 #[allow(unused_imports)]
-use impl_moeexpertweights::validate_range;
+use moe_expert_weights::validate_range;
 #[allow(unused_imports)]
-use impl_moeexpertweights::validate_selected;
-#[path = "qwen4exp_moe_expert/impl_modelbinding.rs"]
-mod impl_modelbinding;
-#[path = "qwen4exp_moe_expert/routed_source_descriptor_fn.rs"]
-mod routed_source_descriptor_fn;
+use moe_expert_weights::validate_selected;
+#[path = "qwen4exp_moe_expert/model_binding.rs"]
+mod model_binding;
+#[path = "qwen4exp_moe_expert/routed_source_descriptor.rs"]
+mod routed_source_descriptor;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
-use routed_source_descriptor_fn::routed_source_descriptor;
+use routed_source_descriptor::routed_source_descriptor;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
-use routed_source_descriptor_fn::routed_source_role;
-#[path = "qwen4exp_moe_expert/impl_moeroutedsourcescope.rs"]
-mod impl_moeroutedsourcescope;
+use routed_source_descriptor::routed_source_role;
+#[path = "qwen4exp_moe_expert/moe_routed_source_scope.rs"]
+mod moe_routed_source_scope;

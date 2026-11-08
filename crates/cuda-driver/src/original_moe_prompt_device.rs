@@ -127,18 +127,18 @@ struct GemmSize {
     depth: usize,
 }
 
-mod blank_fn;
+mod blank;
 #[allow(unused_imports)]
-use blank_fn::blank;
+use blank::blank;
 #[allow(unused_imports)]
-use blank_fn::common;
+use blank::common;
 #[allow(unused_imports)]
-use blank_fn::dequant_index;
+use blank::dequant_index;
 #[allow(unused_imports)]
-use blank_fn::gemm;
+use blank::gemm;
 #[allow(unused_imports)]
-use blank_fn::kernel;
+use blank::kernel;
 #[allow(unused_imports)]
-use blank_fn::phase;
-mod impl_drop_for_originalmoepromptdevice;
-mod impl_originalmoepromptdevice;
+use blank::phase;
+mod original_moe_prompt_device_drop;
+mod original_moe_prompt_device_methods;

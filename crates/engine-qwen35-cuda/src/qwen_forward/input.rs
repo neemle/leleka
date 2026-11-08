@@ -219,42 +219,42 @@ mod ple_tests {
     }
 }
 
-mod impl_inputstage;
-mod impl_residualstreams;
-pub(super) use impl_inputstage::PositionedToken;
+mod input_stage;
+mod residual_streams;
+pub(super) use input_stage::PositionedToken;
 #[allow(unused_imports)]
-use impl_inputstage::gather_ple;
+use input_stage::gather_ple;
 #[allow(unused_imports)]
-use impl_inputstage::trace_ple;
+use input_stage::trace_ple;
 #[allow(unused_imports)]
-use impl_inputstage::validate_ids;
-mod gather_rows_fn;
+use input_stage::validate_ids;
+mod gather_rows;
 #[allow(unused_imports)]
-pub(super) use gather_rows_fn::binding_error;
+pub(super) use gather_rows::binding_error;
 #[allow(unused_imports)]
-use gather_rows_fn::gather_rows;
-mod impl_inputstage_2;
+use gather_rows::gather_rows;
+mod input_stage_ple_micro;
 #[allow(unused_imports)]
-use impl_inputstage_2::ple_cuda_cached;
-mod ple_cuda_fn;
+use input_stage_ple_micro::ple_cuda_cached;
+mod ple_cuda;
 #[allow(unused_imports)]
-use ple_cuda_fn::ple_budget;
+use ple_cuda::ple_budget;
 #[allow(unused_imports)]
-use ple_cuda_fn::ple_cuda;
+use ple_cuda::ple_cuda;
 #[allow(unused_imports)]
-use ple_cuda_fn::ple_project;
+use ple_cuda::ple_project;
 #[allow(unused_imports)]
-use ple_cuda_fn::ple_upload;
+use ple_cuda::ple_upload;
 #[allow(unused_imports)]
-use ple_cuda_fn::ple_values;
+use ple_cuda::ple_values;
 #[allow(unused_imports)]
-use ple_cuda_fn::ple_zeros;
-mod ple_upload_f32_fn;
+use ple_cuda::ple_zeros;
+mod ple_upload_f32;
 #[allow(unused_imports)]
-use ple_upload_f32_fn::ple_download;
+use ple_upload_f32::ple_download;
 #[allow(unused_imports)]
-use ple_upload_f32_fn::ple_driver_error;
+use ple_upload_f32::ple_driver_error;
 #[allow(unused_imports)]
-use ple_upload_f32_fn::ple_upload_f32;
+use ple_upload_f32::ple_upload_f32;
 #[allow(unused_imports)]
-use ple_upload_f32_fn::ple_upload_u16;
+use ple_upload_f32::ple_upload_u16;

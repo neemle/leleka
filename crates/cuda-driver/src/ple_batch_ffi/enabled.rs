@@ -76,11 +76,11 @@ pub(crate) struct KernelModule {
     unload: Destroy,
 }
 
-#[path = "enabled/impl_library.rs"]
-mod impl_library;
+#[path = "enabled/library.rs"]
+mod library;
 #[allow(unused_imports)]
-use impl_library::check;
-#[path = "enabled/impl_blas.rs"]
-mod impl_blas;
-#[path = "enabled/impl_blas_2.rs"]
-mod impl_blas_2;
+use library::check;
+#[path = "enabled/blas.rs"]
+mod blas;
+#[path = "enabled/kernel_module_launch_and_close.rs"]
+mod kernel_module_launch_and_close;

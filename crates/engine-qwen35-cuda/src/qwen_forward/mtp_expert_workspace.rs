@@ -129,21 +129,21 @@ struct QuantizedIndices {
 #[path = "mtp_expert_workspace/fixed_workspace_gpu.rs"]
 mod fixed_workspace_gpu;
 
-#[path = "mtp_expert_workspace/impl_drop_for_transport.rs"]
-mod impl_drop_for_transport;
-#[path = "mtp_expert_workspace/impl_role.rs"]
-mod impl_role;
+#[path = "mtp_expert_workspace/role.rs"]
+mod role;
+#[path = "mtp_expert_workspace/transport_drop.rs"]
+mod transport_drop;
 #[allow(unused_imports)]
-use impl_drop_for_transport::at;
+use transport_drop::at;
 #[allow(unused_imports)]
-use impl_drop_for_transport::compose;
+use transport_drop::compose;
 #[allow(unused_imports)]
-use impl_drop_for_transport::compose_inner;
+use transport_drop::compose_inner;
 #[allow(unused_imports)]
-use impl_drop_for_transport::routed;
+use transport_drop::routed;
 #[allow(unused_imports)]
-use impl_drop_for_transport::shared;
+use transport_drop::shared;
 #[allow(unused_imports)]
-use impl_drop_for_transport::shared_project;
-#[path = "mtp_expert_workspace/impl_fixedbuffers.rs"]
-mod impl_fixedbuffers;
+use transport_drop::shared_project;
+#[path = "mtp_expert_workspace/fixed_buffers.rs"]
+mod fixed_buffers;

@@ -284,23 +284,23 @@ struct Span {
 #[path = "original_verify_window_qsa/tests.rs"]
 mod tests;
 
-#[path = "original_verify_window_qsa/assets_fn.rs"]
-mod assets_fn;
+#[path = "original_verify_window_qsa/assets.rs"]
+mod assets;
 #[allow(unused_imports)]
-pub(crate) use assets_fn::assets;
+pub(crate) use assets::assets;
 #[allow(unused_imports)]
-pub(crate) use assets_fn::cluster_assets;
+pub(crate) use assets::cluster_assets;
 #[allow(unused_imports)]
-pub(crate) use assets_fn::daily_assets;
+pub(crate) use assets::daily_assets;
 #[allow(unused_imports)]
-use assets_fn::declared_i32;
+use assets::declared_i32;
 #[allow(unused_imports)]
-use assets_fn::grid_u32;
+use assets::grid_u32;
 #[allow(unused_imports)]
-use assets_fn::max_blocks;
+use assets::max_blocks;
 #[allow(unused_imports)]
-use assets_fn::scratch_floats;
+use assets::scratch_floats;
 #[allow(unused_imports)]
-pub(crate) use assets_fn::shared_attributes;
-#[path = "original_verify_window_qsa/impl_qsawindow.rs"]
-mod impl_qsawindow;
+pub(crate) use assets::shared_attributes;
+#[path = "original_verify_window_qsa/qsa_window.rs"]
+mod qsa_window;

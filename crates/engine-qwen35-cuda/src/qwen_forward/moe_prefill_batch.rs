@@ -145,23 +145,23 @@ use route_micro::{
     CombineOperands, MicroInputs, assemble_products, check_combine_window, combine_on_device, route_on_device,
     validate_micro,
 };
-#[path = "moe_prefill_batch/impl_moeprefillresources.rs"]
-mod impl_moeprefillresources;
+#[path = "moe_prefill_batch/moe_prefill_resources.rs"]
+mod moe_prefill_resources;
 #[allow(unused_imports)]
-use impl_moeprefillresources::admit;
+use moe_prefill_resources::admit;
 #[allow(unused_imports)]
-use impl_moeprefillresources::down_format;
+use moe_prefill_resources::down_format;
 #[allow(unused_imports)]
-use impl_moeprefillresources::f32_bytes;
+use moe_prefill_resources::f32_bytes;
 #[allow(unused_imports)]
-use impl_moeprefillresources::gate_up_format;
+use moe_prefill_resources::gate_up_format;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use impl_moeprefillresources::validate_route_row;
-#[path = "moe_prefill_batch/device_bytes_fn.rs"]
-mod device_bytes_fn;
+pub(in crate::qwen_forward) use moe_prefill_resources::validate_route_row;
+#[path = "moe_prefill_batch/device_bytes.rs"]
+mod device_bytes;
 #[allow(unused_imports)]
-use device_bytes_fn::device_bytes;
+use device_bytes::device_bytes;
 #[allow(unused_imports)]
-use device_bytes_fn::release_pool;
-#[path = "moe_prefill_batch/impl_moeprefillstage.rs"]
-mod impl_moeprefillstage;
+use device_bytes::release_pool;
+#[path = "moe_prefill_batch/moe_prefill_stage.rs"]
+mod moe_prefill_stage;

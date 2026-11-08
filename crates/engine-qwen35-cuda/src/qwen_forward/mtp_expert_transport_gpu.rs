@@ -71,28 +71,28 @@ impl<'c> Fixture<'c> {
         Self { bank_bytes, bank, shared_bytes, shared_buffers, charge }
     }
 }
-#[path = "mtp_expert_transport_gpu/phases_fn.rs"]
-mod phases_fn;
-use phases_fn::Env;
-#[path = "mtp_expert_transport_gpu/exact_fn.rs"]
-mod exact_fn;
+#[path = "mtp_expert_transport_gpu/phases.rs"]
+mod phases;
+use phases::Env;
+#[path = "mtp_expert_transport_gpu/exact.rs"]
+mod exact;
 #[allow(unused_imports)]
-use exact_fn::bank_fixture;
+use exact::bank_fixture;
 #[allow(unused_imports)]
-use exact_fn::bytes;
+use exact::bytes;
 #[allow(unused_imports)]
-use exact_fn::exact;
+use exact::exact;
 #[allow(unused_imports)]
-use exact_fn::matrix;
+use exact::matrix;
 #[allow(unused_imports)]
-use exact_fn::original;
+use exact::original;
 #[allow(unused_imports)]
-use exact_fn::original_project;
+use exact::original_project;
 #[allow(unused_imports)]
-use exact_fn::refusal;
+use exact::refusal;
 #[allow(unused_imports)]
-use exact_fn::scalar_matrix;
+use exact::scalar_matrix;
 #[allow(unused_imports)]
-use exact_fn::unchanged;
+use exact::unchanged;
 #[path = "mtp_expert_transport_gpu/owner_guards.rs"]
 mod owner_guards;

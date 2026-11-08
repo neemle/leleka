@@ -79,6 +79,6 @@ use routed_and_shared_experts::scale_shared;
 use routed_and_shared_experts::shared;
 #[allow(unused_imports)]
 use routed_and_shared_experts::shared_hidden;
-mod append_row_fn;
+mod append_row;
 #[allow(unused_imports)]
-use append_row_fn::append_row;
+use append_row::append_row;

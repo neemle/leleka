@@ -58,6 +58,6 @@ pub struct Scratch {
 mod unicode_ranges;
 #[allow(unused_imports)]
 pub use unicode_ranges::*;
-mod impl_fast;
+mod fast_methods;
 #[allow(unused_imports)]
-pub use impl_fast::*;
+pub use fast_methods::*;

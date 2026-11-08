@@ -210,19 +210,19 @@ fn prove_sticky_policy(ctx: &Context<'_>, device: &leleka_cuda_driver::Device<'_
     tiny.close().unwrap();
 }
 
-#[path = "ple_key_retained_gpu/bf16_fn.rs"]
-mod bf16_fn;
+#[path = "ple_key_retained_gpu/bf16.rs"]
+mod bf16;
 #[allow(unused_imports)]
-use bf16_fn::bf16;
+use bf16::bf16;
 #[allow(unused_imports)]
-use bf16_fn::exact;
+use bf16::exact;
 #[allow(unused_imports)]
-use bf16_fn::original;
+use bf16::original;
 #[allow(unused_imports)]
-use bf16_fn::owned_key;
+use bf16::owned_key;
 #[allow(unused_imports)]
-use bf16_fn::run;
+use bf16::run;
 #[allow(unused_imports)]
-use bf16_fn::source;
+use bf16::source;
 #[allow(unused_imports)]
-use bf16_fn::value_bytes;
+use bf16::value_bytes;

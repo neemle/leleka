@@ -191,12 +191,12 @@ mod pressure_tests;
 #[cfg(test)]
 mod tests;
 
-mod impl_governorconfig;
+mod governor_config;
 #[allow(unused_imports)]
-pub use impl_governorconfig::*;
-mod impl_governor;
+pub use governor_config::*;
+mod governor_methods;
 #[allow(unused_imports)]
-pub use impl_governor::*;
-mod impl_drop_for_samplerguard;
+pub use governor_methods::*;
+mod sampler_guard_drop;
 #[allow(unused_imports)]
-pub use impl_drop_for_samplerguard::*;
+pub use sampler_guard_drop::*;

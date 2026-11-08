@@ -237,18 +237,18 @@ mod tests;
 #[path = "moe_prefill_batch_gpu.rs"]
 mod gpu;
 
-#[path = "moe_prefill_batch/pinned_fn.rs"]
-mod pinned_fn;
+#[path = "moe_prefill_batch/pinned.rs"]
+mod pinned;
 #[allow(unused_imports)]
-use pinned_fn::decode_statuses;
+use pinned::decode_statuses;
 #[allow(unused_imports)]
-use pinned_fn::format_index;
+use pinned::format_index;
 #[allow(unused_imports)]
-use pinned_fn::linear;
+use pinned::linear;
 #[allow(unused_imports)]
-use pinned_fn::pinned;
+use pinned::pinned;
 #[allow(unused_imports)]
-pub(crate) use pinned_fn::prefill_asset;
+pub(crate) use pinned::prefill_asset;
 /// The three caller-lent combine inputs: the route weights `[t][10]`, the shared output `[t][2560]` and the scalar
 /// gate logits `[t]`, all f32.
 #[derive(Clone, Copy)]
@@ -258,15 +258,15 @@ pub struct MoeCombineInputs<'lease> {
     pub sg: &'lease DeviceBuffer<'lease>,
 }
 
-#[path = "moe_prefill_batch/impl_moebatchprefix.rs"]
-mod impl_moebatchprefix;
-#[path = "moe_prefill_batch/impl_moeprefillbatch.rs"]
-mod impl_moeprefillbatch;
-#[path = "moe_prefill_batch/words_fn.rs"]
-mod words_fn;
+#[path = "moe_prefill_batch/moe_batch_prefix.rs"]
+mod moe_batch_prefix;
+#[path = "moe_prefill_batch/moe_prefill_batch_methods.rs"]
+mod moe_prefill_batch_methods;
+#[path = "moe_prefill_batch/words.rs"]
+mod words;
 #[allow(unused_imports)]
-use words_fn::check_slot_map;
+use words::check_slot_map;
 #[allow(unused_imports)]
-use words_fn::staging;
+use words::staging;
 #[allow(unused_imports)]
-use words_fn::words;
+use words::words;

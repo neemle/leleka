@@ -4,10 +4,10 @@ use super::*;
 
 #[path = "qsa_resident_index_program/arena_plan.rs"]
 mod arena_plan;
-#[path = "qsa_resident_index_program/impl_qsapromptindexworkspace.rs"]
-mod impl_qsapromptindexworkspace;
 #[path = "qsa_resident_index_program/prefix_replay.rs"]
 mod prefix_replay;
+#[path = "qsa_resident_index_program/qsa_prompt_index_workspace.rs"]
+mod qsa_prompt_index_workspace;
 #[allow(unused_imports)]
 use arena_plan::{ArenaCall, ArenaIo, ArenaPlan, LateLaunch, LateQueue};
 pub(super) use prefix_replay::ReplayKeySpans;

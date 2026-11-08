@@ -174,12 +174,12 @@ pub trait RangeSource {
 }
 use crate::kar::KarError;
 
-mod impl_fmt_display_for;
+mod kar_levels_error_display_error;
 #[allow(unused_imports)]
-pub use impl_fmt_display_for::*;
-mod impl_selection;
+pub use kar_levels_error_display_error::*;
+mod selection;
 #[allow(unused_imports)]
-pub use impl_selection::*;
+pub use selection::*;
 mod expert_scratch;
 #[allow(unused_imports)]
 pub use expert_scratch::*;

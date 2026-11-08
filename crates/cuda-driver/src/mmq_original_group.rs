@@ -135,29 +135,29 @@ mod stream_all_mmq;
 #[path = "mmq_original_group_stress_gpu.rs"]
 mod stress_gpu;
 
-#[path = "mmq_original_group/asset_fn.rs"]
-mod asset_fn;
+#[path = "mmq_original_group/asset.rs"]
+mod asset;
 #[allow(unused_imports)]
-pub(crate) use asset_fn::asset;
+pub(crate) use asset::asset;
 #[allow(unused_imports)]
-pub use asset_fn::original_mmq_group_bank_bytes;
+pub use asset::original_mmq_group_bank_bytes;
 #[allow(unused_imports)]
-use asset_fn::sizes;
-#[path = "mmq_original_group/kind_fn.rs"]
-mod kind_fn;
+use asset::sizes;
+#[path = "mmq_original_group/kind.rs"]
+mod kind;
 #[allow(unused_imports)]
-use kind_fn::format_index;
+use kind::format_index;
 #[allow(unused_imports)]
-use kind_fn::kind;
+use kind::kind;
 #[allow(unused_imports)]
-use kind_fn::layout;
+use kind::layout;
 #[allow(unused_imports)]
-use kind_fn::shared;
+use kind::shared;
 #[path = "mmq_original_group/copy_ring_layer.rs"]
 mod copy_ring_layer;
-#[path = "mmq_original_group/impl_mmqworkspace.rs"]
-mod impl_mmqworkspace;
-#[path = "mmq_original_group/impl_originalmmqlayer.rs"]
-mod impl_originalmmqlayer;
-#[path = "mmq_original_group/impl_originalmmqoutput.rs"]
-mod impl_originalmmqoutput;
+#[path = "mmq_original_group/mmq_workspace.rs"]
+mod mmq_workspace;
+#[path = "mmq_original_group/original_mmq_layer.rs"]
+mod original_mmq_layer;
+#[path = "mmq_original_group/original_mmq_output.rs"]
+mod original_mmq_output;

@@ -191,16 +191,16 @@ pub struct SpecStats {
 #[cfg(test)]
 mod tests;
 
-mod impl_adaptiveconfig;
+mod adaptive_config;
 #[allow(unused_imports)]
-use impl_adaptiveconfig::logit;
+use adaptive_config::logit;
 #[allow(unused_imports)]
-use impl_adaptiveconfig::m_bucket;
+use adaptive_config::m_bucket;
 #[allow(unused_imports)]
-use impl_adaptiveconfig::p_bucket;
+use adaptive_config::p_bucket;
 #[allow(unused_imports)]
-use impl_adaptiveconfig::sigmoid;
+use adaptive_config::sigmoid;
+mod adaptive_policy;
 mod decide;
-mod impl_adaptivepolicy;
-mod impl_specstats;
 mod learn;
+mod spec_stats;

@@ -109,18 +109,18 @@ pub enum Effort {
 #[path = "prompt/tests.rs"]
 mod tests;
 
-#[path = "prompt/impl_json.rs"]
-mod impl_json;
+#[path = "prompt/json.rs"]
+mod json;
 #[allow(unused_imports)]
-pub use impl_json::*;
+pub use json::*;
 #[path = "prompt/json_string.rs"]
 mod json_string;
 #[allow(unused_imports)]
 pub use json_string::*;
-#[path = "prompt/impl_renderer.rs"]
-mod impl_renderer;
+#[path = "prompt/renderer.rs"]
+mod renderer;
 #[allow(unused_imports)]
-pub use impl_renderer::*;
+pub use renderer::*;
 #[path = "prompt/without_empty_turns.rs"]
 mod without_empty_turns;
 #[allow(unused_imports)]

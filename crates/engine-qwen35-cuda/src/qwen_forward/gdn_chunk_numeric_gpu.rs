@@ -53,29 +53,29 @@ fn batch_adoption_is_consecutive_atomic_and_swaps_the_final_state_once() {
     assert_eq!(allocated, 0);
 }
 
-#[path = "gdn_chunk_numeric_gpu/operands_fn.rs"]
-mod operands_fn;
+#[path = "gdn_chunk_numeric_gpu/operands.rs"]
+mod operands;
 #[allow(unused_imports)]
-use operands_fn::component_owner;
+use operands::component_owner;
 #[allow(unused_imports)]
-use operands_fn::convolution_input;
+use operands::convolution_input;
 #[allow(unused_imports)]
-use operands_fn::convolution_weights;
+use operands::convolution_weights;
 #[allow(unused_imports)]
-use operands_fn::difference;
+use operands::difference;
 #[allow(unused_imports)]
-use operands_fn::operands;
+use operands::operands;
 #[allow(unused_imports)]
-use operands_fn::reference;
+use operands::reference;
 #[allow(unused_imports)]
-use operands_fn::require;
-#[path = "gdn_chunk_numeric_gpu/exercise_fn.rs"]
-mod exercise_fn;
+use operands::require;
+#[path = "gdn_chunk_numeric_gpu/exercise.rs"]
+mod exercise;
 #[allow(unused_imports)]
-use exercise_fn::exercise;
+use exercise::exercise;
 #[allow(unused_imports)]
-pub(crate) use exercise_fn::run_gdn_chunk_numeric;
-#[path = "gdn_chunk_numeric_gpu/batch_adoption_fn.rs"]
-mod batch_adoption_fn;
+pub(crate) use exercise::run_gdn_chunk_numeric;
+#[path = "gdn_chunk_numeric_gpu/batch_adoption.rs"]
+mod batch_adoption;
 #[allow(unused_imports)]
-use batch_adoption_fn::batch_adoption;
+use batch_adoption::batch_adoption;

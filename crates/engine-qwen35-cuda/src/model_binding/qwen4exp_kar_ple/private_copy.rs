@@ -281,33 +281,33 @@ mod private_loader_tests {
     }
 }
 
-mod inode_fn;
+mod inode;
 #[allow(unused_imports)]
-use inode_fn::diagnostic;
+use inode::diagnostic;
 #[cfg(target_os = "linux")]
 #[allow(unused_imports)]
-pub(super) use inode_fn::freeze;
+pub(super) use inode::freeze;
 #[cfg(target_os = "macos")]
 #[allow(unused_imports)]
-pub(super) use inode_fn::freeze;
+pub(super) use inode::freeze;
 #[allow(unused_imports)]
-use inode_fn::inode;
+use inode::inode;
 #[allow(unused_imports)]
-pub(super) use inode_fn::open_regular;
+pub(super) use inode::open_regular;
 #[allow(unused_imports)]
-use inode_fn::phase_error;
+use inode::phase_error;
 #[cfg(target_os = "macos")]
 #[allow(unused_imports)]
-use inode_fn::protected_root;
+use inode::protected_root;
 #[allow(unused_imports)]
-pub(super) use inode_fn::provenance_error;
+pub(super) use inode::provenance_error;
 #[allow(unused_imports)]
-use inode_fn::report_io;
-mod checked_reader_fn;
+use inode::report_io;
+mod checked_reader;
 #[cfg(target_os = "macos")]
 #[allow(unused_imports)]
-use checked_reader_fn::checked_reader;
+use checked_reader::checked_reader;
 #[allow(unused_imports)]
-use checked_reader_fn::copy_exact;
+use checked_reader::copy_exact;
 #[allow(unused_imports)]
-use checked_reader_fn::copy_exact_reporting;
+use checked_reader::copy_exact_reporting;

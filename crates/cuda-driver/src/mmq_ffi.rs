@@ -54,11 +54,11 @@ pub(crate) struct MmqGatherShape {
     pub(crate) blocks: u32,
 }
 
-#[path = "mmq_ffi/impl_owned.rs"]
-mod impl_owned;
+#[path = "mmq_ffi/owned.rs"]
+mod owned;
 #[allow(unused_imports)]
-use impl_owned::fastdiv;
-#[path = "mmq_ffi/impl_mmqoriginalgatherarguments.rs"]
-mod impl_mmqoriginalgatherarguments;
-#[path = "mmq_ffi/impl_mmqresidentarguments.rs"]
-mod impl_mmqresidentarguments;
+use owned::fastdiv;
+#[path = "mmq_ffi/mmq_original_gather_arguments.rs"]
+mod mmq_original_gather_arguments;
+#[path = "mmq_ffi/mmq_resident_arguments.rs"]
+mod mmq_resident_arguments;

@@ -246,36 +246,36 @@ mod original_serve_assets;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod original_serve_access;
 
-mod bringup_trace_enabled_fn;
+mod bringup_trace_enabled;
 #[allow(unused_imports)]
-use bringup_trace_enabled_fn::combine;
+use bringup_trace_enabled::combine;
 #[allow(unused_imports)]
-use bringup_trace_enabled_fn::valid_size;
-mod impl_projectionkind;
+use bringup_trace_enabled::valid_size;
+mod projection_grids_and_bounds;
 #[allow(unused_imports)]
-use impl_projectionkind::projection_ranges;
+use projection_grids_and_bounds::projection_ranges;
 #[allow(unused_imports)]
-use impl_projectionkind::projection_shape;
+use projection_grids_and_bounds::projection_shape;
 #[allow(unused_imports)]
-use impl_projectionkind::q4_k_native_indices_fit;
+use projection_grids_and_bounds::q4_k_native_indices_fit;
 #[allow(unused_imports)]
-use impl_projectionkind::q5_k_shape;
-mod q6_k_shape_fn;
+use projection_grids_and_bounds::q5_k_shape;
+mod q6_k_shape;
 #[allow(unused_imports)]
-use q6_k_shape_fn::matvec_allocations;
+use q6_k_shape::matvec_allocations;
 #[allow(unused_imports)]
-use q6_k_shape_fn::matvec_shape;
+use q6_k_shape::matvec_shape;
 #[allow(unused_imports)]
-use q6_k_shape_fn::q6_k_shape;
+use q6_k_shape::q6_k_shape;
 #[allow(unused_imports)]
-use q6_k_shape_fn::vector_shape;
-mod impl_context;
-mod impl_context_2;
-mod impl_context_3;
-mod impl_context_4;
-mod impl_context_5;
-mod impl_context_6;
-mod impl_devicebuffer;
+use q6_k_shape::vector_shape;
+mod context;
+mod context_gate_up_projection_admission;
+mod context_matvec_k_quant_projections;
+mod context_projection_kernel_slots;
+mod context_q8_1_and_gate_up_projection;
+mod context_unload_close_destroy;
+mod device_buffer;
 
 mod prompt_sync_trace_types;
 #[allow(unused_imports)]

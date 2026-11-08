@@ -1,4 +1,4 @@
-//! Function-table loading of `MmqExperiment` (STRA-338 size split of `impl_mmqexperiment.rs`).
+//! Function-table loading of `MmqExperiment` (STRA-338 size split of `mmq_experiment.rs`).
 
 #[allow(unused_imports)]
 use super::*;

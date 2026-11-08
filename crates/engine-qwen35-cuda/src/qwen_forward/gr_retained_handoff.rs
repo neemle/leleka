@@ -1,7 +1,7 @@
 //! Private experimental attention-injection -> FFN GR device handoff.
 //! The actual finite host witness remains canonical; only its duplicate H2D
 //! is removed. No device-only host proof or changed arithmetic is introduced.
-use super::read_cached_cuda_fn::borrow_injection;
+use super::read_cached_cuda::borrow_injection;
 use super::*;
 /// The attention block output an attention residual is injected with, and the token and layer it was computed for.
 #[derive(Clone, Copy)]

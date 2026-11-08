@@ -19,48 +19,48 @@ pub struct NativeActivation<const BYTES: usize = 4096> {
 #[cfg(test)]
 mod tests;
 
-mod impl_default_for_nativeactivation;
+mod native_activation_quantize;
 #[allow(unused_imports)]
-pub(super) use impl_default_for_nativeactivation::group_dot;
+pub(super) use native_activation_quantize::group_dot;
 #[allow(unused_imports)]
-pub(super) use impl_default_for_nativeactivation::group_dot_bytes;
+pub(super) use native_activation_quantize::group_dot_bytes;
 #[allow(unused_imports)]
-use impl_default_for_nativeactivation::group_dot_policy;
+use native_activation_quantize::group_dot_policy;
 #[allow(unused_imports)]
-pub(super) use impl_default_for_nativeactivation::gu_multi_route;
+pub(super) use native_activation_quantize::gu_multi_route;
 #[allow(unused_imports)]
-pub use impl_default_for_nativeactivation::native_down_rows;
+pub use native_activation_quantize::native_down_rows;
 #[allow(unused_imports)]
-pub use impl_default_for_nativeactivation::native_gu_rows;
-mod group_dot_bytes_policy_fn;
+pub use native_activation_quantize::native_gu_rows;
+mod group_dot_bytes_policy;
 #[allow(unused_imports)]
-use group_dot_bytes_policy_fn::group_dot_bytes_policy;
+use group_dot_bytes_policy::group_dot_bytes_policy;
 #[allow(unused_imports)]
-pub use group_dot_bytes_policy_fn::iq_gu_rows;
+pub use group_dot_bytes_policy::iq_gu_rows;
 #[allow(unused_imports)]
-pub use group_dot_bytes_policy_fn::iq_rows;
+pub use group_dot_bytes_policy::iq_rows;
 #[allow(unused_imports)]
-pub use group_dot_bytes_policy_fn::kq_rows;
+pub use group_dot_bytes_policy::kq_rows;
 #[allow(unused_imports)]
-pub(super) use group_dot_bytes_policy_fn::{DotPolicy, DotRoute, EncodedRow};
+pub(super) use group_dot_bytes_policy::{DotPolicy, DotRoute, EncodedRow};
 #[allow(unused_imports)]
-pub use group_dot_bytes_policy_fn::{EncodedRows, GateUpBlob};
+pub use group_dot_bytes_policy::{EncodedRows, GateUpBlob};
 #[allow(unused_imports)]
-use group_dot_bytes_policy_fn::{check_gu, check_rows, check_weights, kq_dot, store, typed};
-mod iq4nl_rows_fn;
+use group_dot_bytes_policy::{check_gu, check_rows, check_weights, kq_dot, store, typed};
+mod iq4nl_rows;
 #[allow(unused_imports)]
-pub use iq4nl_rows_fn::cpu_avx2_ok;
+pub use iq4nl_rows::cpu_avx2_ok;
 #[allow(unused_imports)]
-pub use iq4nl_rows_fn::cpu_avx512_ok;
+pub use iq4nl_rows::cpu_avx512_ok;
 #[allow(unused_imports)]
-pub use iq4nl_rows_fn::iq_supported;
+pub use iq4nl_rows::iq_supported;
 #[allow(unused_imports)]
-pub use iq4nl_rows_fn::iq4nl_rows;
+pub use iq4nl_rows::iq4nl_rows;
 #[allow(unused_imports)]
-pub use iq4nl_rows_fn::kq_gu_rows;
+pub use iq4nl_rows::kq_gu_rows;
 #[allow(unused_imports)]
-pub use iq4nl_rows_fn::kq_supported;
+pub use iq4nl_rows::kq_supported;
 #[allow(unused_imports)]
-pub use iq4nl_rows_fn::native_experts_available;
+pub use iq4nl_rows::native_experts_available;
 #[allow(unused_imports)]
-pub use iq4nl_rows_fn::q2_rows;
+pub use iq4nl_rows::q2_rows;

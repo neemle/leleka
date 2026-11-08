@@ -65,7 +65,7 @@ use grouped_upload_run::numeric;
 use grouped_upload_run::read;
 #[allow(unused_imports)]
 use grouped_upload_run::upload;
-#[path = "grouped_gu21_gu23_nc4_gpu/guards_fn.rs"]
-mod guards_fn;
+#[path = "grouped_gu21_gu23_nc4_gpu/guards.rs"]
+mod guards;
 #[allow(unused_imports)]
-use guards_fn::guards;
+use guards::guards;

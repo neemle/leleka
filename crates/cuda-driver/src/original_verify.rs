@@ -246,29 +246,29 @@ pub use window_ops::{
 pub use window_plan::{PlanLayout, WINDOW_LAYERS};
 pub use window_record::{ExpertTier, HcHalf, Projection, QuantSource, Rows, WindowOps, WindowPolicy, record_window};
 
-mod share_window_modules_fn;
+mod share_window_modules;
 #[allow(unused_imports)]
-use share_window_modules_fn::admission;
+use share_window_modules::admission;
 #[allow(unused_imports)]
-use share_window_modules_fn::admit;
+use share_window_modules::admit;
 #[allow(unused_imports)]
-use share_window_modules_fn::check_commands;
+use share_window_modules::check_commands;
 #[allow(unused_imports)]
-use share_window_modules_fn::command;
+use share_window_modules::command;
 #[allow(unused_imports)]
-pub(crate) use share_window_modules_fn::gather_rows_module;
+pub(crate) use share_window_modules::gather_rows_module;
 #[allow(unused_imports)]
-use share_window_modules_fn::handle;
+use share_window_modules::handle;
 #[allow(unused_imports)]
-use share_window_modules_fn::poison;
+use share_window_modules::poison;
 #[allow(unused_imports)]
-use share_window_modules_fn::sealed_asset;
+use share_window_modules::sealed_asset;
 #[allow(unused_imports)]
-use share_window_modules_fn::share_window_modules;
+use share_window_modules::share_window_modules;
 #[allow(unused_imports)]
-use share_window_modules_fn::transport;
+use share_window_modules::transport;
 #[allow(unused_imports)]
-use share_window_modules_fn::zero;
-mod impl_originalverifygdnjournal;
+use share_window_modules::zero;
+mod original_verify_gdn_journal;
 #[allow(unused_imports)]
-pub(crate) use impl_originalverifygdnjournal::verify_assets_sealed;
+pub(crate) use original_verify_gdn_journal::verify_assets_sealed;

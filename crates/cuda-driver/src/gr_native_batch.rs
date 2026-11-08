@@ -46,13 +46,13 @@ pub struct GrNativeBatch<'ctx> {
     failed: bool,
 }
 
-#[path = "gr_native_batch/impl_context.rs"]
-mod impl_context;
+#[path = "gr_native_batch/context.rs"]
+mod context;
 #[allow(unused_imports)]
-use impl_context::decode;
+use context::decode;
 #[allow(unused_imports)]
-use impl_context::encode;
-#[path = "gr_native_batch/impl_drop_for_grnativebatch.rs"]
-mod impl_drop_for_grnativebatch;
-#[path = "gr_native_batch/impl_grnativebatch.rs"]
-mod impl_grnativebatch;
+use context::encode;
+#[path = "gr_native_batch/gr_native_batch_drop.rs"]
+mod gr_native_batch_drop;
+#[path = "gr_native_batch/gr_native_batch_methods.rs"]
+mod gr_native_batch_methods;

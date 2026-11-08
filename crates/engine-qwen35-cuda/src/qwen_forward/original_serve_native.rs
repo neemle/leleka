@@ -136,20 +136,20 @@ mod tests {
     }
 }
 
-mod impl_nativewindow;
+mod native_window;
 #[allow(unused_imports)]
-use impl_nativewindow::draft_waits_for_commit;
+use native_window::draft_waits_for_commit;
 #[cfg(test)]
 #[allow(unused_imports)]
-use impl_nativewindow::draft_waits_for_commit_from;
+use native_window::draft_waits_for_commit_from;
 #[allow(unused_imports)]
-use impl_nativewindow::overlap;
+use native_window::overlap;
 #[allow(unused_imports)]
-use impl_nativewindow::trace_draft;
+use native_window::trace_draft;
 #[allow(unused_imports)]
-use impl_nativewindow::trace_draft_line;
+use native_window::trace_draft_line;
 #[allow(unused_imports)]
-use impl_nativewindow::trace_logprobs;
+use native_window::trace_logprobs;
 #[allow(unused_imports)]
-use impl_nativewindow::trace_residual;
-mod impl_originalserveport_for_nativeserveport;
+use native_window::trace_residual;
+mod native_serve_port_original_serve_port;

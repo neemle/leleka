@@ -33,11 +33,11 @@ pub(super) struct PreparedUpdates {
 #[path = "cache_lru_index_sdet.rs"]
 mod tests;
 
-#[path = "cache_lru_index/slot_fn.rs"]
-mod slot_fn;
+#[path = "cache_lru_index/slot.rs"]
+mod slot;
 #[allow(unused_imports)]
-use slot_fn::slot;
-#[path = "cache_lru_index/impl_lruindex.rs"]
-mod impl_lruindex;
-#[path = "cache_lru_index/impl_lruindex_2.rs"]
-mod impl_lruindex_2;
+use slot::slot;
+#[path = "cache_lru_index/lru_index.rs"]
+mod lru_index;
+#[path = "cache_lru_index/lru_index_seeding.rs"]
+mod lru_index_seeding;

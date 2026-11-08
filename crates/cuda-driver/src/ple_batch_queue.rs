@@ -80,22 +80,22 @@ enum Command {
     Gemm { input: BufferHandle, weight: BufferHandle, output: BufferHandle, rows: i32, n: i32, alpha: f32, beta: f32 },
 }
 
-mod assets_fn;
+mod assets;
 #[allow(unused_imports)]
-use assets_fn::assets;
-mod impl_drop_for_plebatchqueue;
-mod impl_plebatchqueue;
+use assets::assets;
+mod ple_batch_queue_drop;
+mod ple_batch_queue_methods;
 #[allow(unused_imports)]
-use impl_drop_for_plebatchqueue::ScanExtent;
+use ple_batch_queue_drop::ScanExtent;
 #[allow(unused_imports)]
-use impl_drop_for_plebatchqueue::decode;
+use ple_batch_queue_drop::decode;
 #[allow(unused_imports)]
-use impl_drop_for_plebatchqueue::float_owner;
+use ple_batch_queue_drop::float_owner;
 #[allow(unused_imports)]
-use impl_drop_for_plebatchqueue::float_staging;
+use ple_batch_queue_drop::float_staging;
 #[allow(unused_imports)]
-use impl_drop_for_plebatchqueue::push;
+use ple_batch_queue_drop::push;
 #[allow(unused_imports)]
-use impl_drop_for_plebatchqueue::scan;
+use ple_batch_queue_drop::scan;
 #[allow(unused_imports)]
-use impl_drop_for_plebatchqueue::staging;
+use ple_batch_queue_drop::staging;

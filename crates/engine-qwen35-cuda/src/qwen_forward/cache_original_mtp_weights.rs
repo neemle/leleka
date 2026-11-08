@@ -157,11 +157,11 @@ mod share_tests {
     }
 }
 
-#[path = "cache_original_mtp_weights/dense_copies_equal_fn.rs"]
-mod dense_copies_equal_fn;
+#[path = "cache_original_mtp_weights/dense_copies_equal.rs"]
+mod dense_copies_equal;
 #[allow(unused_imports)]
-use dense_copies_equal_fn::dense_copies_equal;
-#[path = "cache_original_mtp_weights/impl_retainedoriginalmtpweights.rs"]
-mod impl_retainedoriginalmtpweights;
+use dense_copies_equal::dense_copies_equal;
+#[path = "cache_original_mtp_weights/retained_original_mtp_weights.rs"]
+mod retained_original_mtp_weights;
 #[allow(unused_imports)]
-use impl_retainedoriginalmtpweights::rt_kind;
+use retained_original_mtp_weights::rt_kind;

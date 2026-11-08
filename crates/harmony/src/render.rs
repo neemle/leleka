@@ -52,9 +52,9 @@ struct Out {
     sentinel: bool,
 }
 
-mod impl_renderoptions;
+mod render_options;
 #[allow(unused_imports)]
-pub use impl_renderoptions::*;
+pub use render_options::*;
 mod render_namespace;
 #[allow(unused_imports)]
 pub use render_namespace::*;

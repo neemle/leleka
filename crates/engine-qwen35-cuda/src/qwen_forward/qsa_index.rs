@@ -254,14 +254,14 @@ mod native_state;
 #[path = "qsa_prompt_device.rs"]
 pub(in crate::qwen_forward) mod prompt_device;
 
-mod context_fn;
+mod context;
 #[allow(unused_imports)]
-use context_fn::context;
+use context::context;
 #[allow(unused_imports)]
-use context_fn::device_peak;
-mod impl_qsapending;
+use context::device_peak;
 mod index_kernels;
 mod qsa_index_stage;
+mod qsa_pending;
 #[allow(unused_imports)]
 use index_kernels::BlockQuery;
 #[allow(unused_imports)]
@@ -299,32 +299,32 @@ use qsa_projection::project_input_numeric;
 pub(super) use qsa_projection::project_out_numeric;
 #[allow(unused_imports)]
 use qsa_projection::{ProjectionSources, QsaMatrixLayout};
-mod validate_ids_fn;
+mod validate_ids;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::allocate;
+pub(super) use validate_ids::allocate;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::binding_error;
+pub(super) use validate_ids::binding_error;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::download;
+pub(super) use validate_ids::download;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::download_bytes;
+pub(super) use validate_ids::download_bytes;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::driver_error;
+pub(super) use validate_ids::driver_error;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use validate_ids_fn::project_cached_out_scratch;
+pub(in crate::qwen_forward) use validate_ids::project_cached_out_scratch;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::project_scratch_out_numeric;
+pub(super) use validate_ids::project_scratch_out_numeric;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::release;
+pub(super) use validate_ids::release;
 #[allow(unused_imports)]
-use validate_ids_fn::reserve;
+use validate_ids::reserve;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::upload;
+pub(super) use validate_ids::upload;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::upload_bytes;
+pub(super) use validate_ids::upload_bytes;
 #[allow(unused_imports)]
-use validate_ids_fn::validate_half;
+use validate_ids::validate_half;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::validate_ids;
+pub(super) use validate_ids::validate_ids;
 #[allow(unused_imports)]
-pub(super) use validate_ids_fn::validate_values;
+pub(super) use validate_ids::validate_values;

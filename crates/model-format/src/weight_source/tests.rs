@@ -177,7 +177,7 @@ fn the_production_port_has_no_owning_copy_method() {
         ("file.rs", include_str!("file.rs")),
         ("resident.rs", include_str!("resident.rs")),
         ("range.rs", include_str!("range.rs")),
-        ("gguf/impl_verifiedgguffile/port.rs", include_str!("../gguf/impl_verifiedgguffile/port.rs")),
+        ("gguf/verified_gguf_file/port.rs", include_str!("../gguf/verified_gguf_file/port.rs")),
     ];
     for (name, text) in production {
         let code: String = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect();

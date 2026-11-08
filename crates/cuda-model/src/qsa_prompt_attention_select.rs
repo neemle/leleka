@@ -129,37 +129,37 @@ pub struct LaunchSlice {
 #[cfg(test)]
 mod tests;
 
-mod impl_poolpresence;
+mod pool_presence;
 #[allow(unused_imports)]
-use impl_poolpresence::align_up;
+use pool_presence::align_up;
 #[allow(unused_imports)]
-pub use impl_poolpresence::hip_wmma_usable;
+pub use pool_presence::hip_wmma_usable;
 #[allow(unused_imports)]
-pub use impl_poolpresence::launch_slices;
+pub use pool_presence::launch_slices;
 #[allow(unused_imports)]
-pub use impl_poolpresence::pool_row;
+pub use pool_presence::pool_row;
 #[allow(unused_imports)]
-pub use impl_poolpresence::reference_attention_f64;
+pub use pool_presence::reference_attention_f64;
 #[allow(unused_imports)]
-pub use impl_poolpresence::scale_log2;
+pub use pool_presence::scale_log2;
 #[allow(unused_imports)]
-pub use impl_poolpresence::select;
+pub use pool_presence::select;
 #[allow(unused_imports)]
-pub use impl_poolpresence::slice_offsets;
+pub use pool_presence::slice_offsets;
 #[allow(unused_imports)]
-pub use impl_poolpresence::smem_bytes;
+pub use pool_presence::smem_bytes;
 #[allow(unused_imports)]
-pub use impl_poolpresence::smem2_bytes;
-mod q_prescale_fn;
+pub use pool_presence::smem2_bytes;
+mod q_prescale;
 #[allow(unused_imports)]
-pub use q_prescale_fn::f16_hi_lo;
+pub use q_prescale::f16_hi_lo;
 #[allow(unused_imports)]
-pub use q_prescale_fn::f16_round;
+pub use q_prescale::f16_round;
 #[allow(unused_imports)]
-pub use q_prescale_fn::f16_to_f32;
+pub use q_prescale::f16_to_f32;
 #[allow(unused_imports)]
-pub use q_prescale_fn::f32_to_f16;
+pub use q_prescale::f32_to_f16;
 #[allow(unused_imports)]
-use q_prescale_fn::pow2f;
+use q_prescale::pow2f;
 #[allow(unused_imports)]
-pub use q_prescale_fn::q_prescale;
+pub use q_prescale::q_prescale;

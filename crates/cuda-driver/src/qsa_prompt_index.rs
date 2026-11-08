@@ -84,16 +84,16 @@ pub use resident_scalar_index::{OriginalQsaResidentScalarIndex, OriginalQsaResid
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use resident_index::verification_commit::{OriginalVerifyQsaJournal, OriginalVerifyRope};
 
-mod max_blocks_fn;
+mod max_blocks;
 #[allow(unused_imports)]
-use max_blocks_fn::encode;
+use max_blocks::encode;
 #[allow(unused_imports)]
-use max_blocks_fn::max_blocks;
+use max_blocks::max_blocks;
 #[allow(unused_imports)]
-use max_blocks_fn::sizes;
+use max_blocks::sizes;
 mod append_select;
-mod impl_qsapromptindexworkspace;
-mod impl_qsapromptindexworkspace_4;
 mod index_run;
+mod qsa_prompt_index_read_and_close;
+mod qsa_prompt_index_workspace;
 mod run_launches;
 mod run_phases;

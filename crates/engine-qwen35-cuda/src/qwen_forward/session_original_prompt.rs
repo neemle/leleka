@@ -103,9 +103,9 @@ pub(in crate::qwen_forward) struct OriginalPromptTxn<'session, 'driver> {
     qsa_completed: Cell<u64>,
 }
 
-#[path = "session_original_prompt/impl_originalpromptinput.rs"]
-mod impl_originalpromptinput;
-#[path = "session_original_prompt/impl_originalpromptphase.rs"]
-mod impl_originalpromptphase;
-#[path = "session_original_prompt/impl_originalprompttxn.rs"]
-mod impl_originalprompttxn;
+#[path = "session_original_prompt/original_prompt_input.rs"]
+mod original_prompt_input;
+#[path = "session_original_prompt/original_prompt_phase.rs"]
+mod original_prompt_phase;
+#[path = "session_original_prompt/original_prompt_txn.rs"]
+mod original_prompt_txn;

@@ -74,28 +74,28 @@ fn queued_gdn_row_matches_scalar_calls_orders_refusals_and_cleans_up() {
     );
 }
 
-#[path = "gdn_closed_queue_gpu/bytes_fn.rs"]
-mod bytes_fn;
+#[path = "gdn_closed_queue_gpu/bytes.rs"]
+mod bytes;
 #[path = "gdn_closed_queue_gpu/scenarios.rs"]
 mod scenarios;
 #[allow(unused_imports)]
-use bytes_fn::blank;
+use bytes::blank;
 #[allow(unused_imports)]
-use bytes_fn::bytes;
+use bytes::bytes;
 #[allow(unused_imports)]
-use bytes_fn::column_image;
+use bytes::column_image;
 #[allow(unused_imports)]
-use bytes_fn::pattern;
+use bytes::pattern;
 #[allow(unused_imports)]
-use bytes_fn::queued;
+use bytes::queued;
 #[allow(unused_imports)]
-use bytes_fn::queued_columns;
+use bytes::queued_columns;
 #[allow(unused_imports)]
-use bytes_fn::read;
+use bytes::read;
 #[allow(unused_imports)]
-use bytes_fn::scalar;
+use bytes::scalar;
 #[allow(unused_imports)]
-use bytes_fn::upload;
+use bytes::upload;
 #[path = "gdn_closed_queue_gpu/columns_pair_cases.rs"]
 mod columns_pair_cases;
 #[allow(unused_imports)]

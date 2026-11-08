@@ -202,15 +202,15 @@ pub struct PleReader {
 #[cfg(test)]
 mod tests;
 
-mod impl_pagesource_for_file;
+mod file_page_source;
 #[allow(unused_imports)]
-pub use impl_pagesource_for_file::*;
-mod impl_state;
+pub use file_page_source::*;
+mod state;
 #[allow(unused_imports)]
-pub use impl_state::*;
-mod impl_plereader;
+pub use state::*;
+mod ple_reader_methods;
 #[allow(unused_imports)]
-pub use impl_plereader::*;
-mod impl_fmt_debug_for;
+pub use ple_reader_methods::*;
+mod ple_reader_debug_drop;
 #[allow(unused_imports)]
-pub use impl_fmt_debug_for::*;
+pub use ple_reader_debug_drop::*;

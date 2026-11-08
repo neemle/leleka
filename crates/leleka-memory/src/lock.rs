@@ -87,6 +87,6 @@ mod sys;
 #[cfg(test)]
 mod tests;
 
-mod impl_lockmode;
+mod lock_mode;
 #[allow(unused_imports)]
-pub use impl_lockmode::*;
+pub use lock_mode::*;

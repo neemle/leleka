@@ -55,31 +55,31 @@ fn original_first_routed_resident_pipeline_all_products_refusals_reset_and_clean
     eprintln!("ROUTED-RESIDENT-QUEUE {report:?}");
 }
 
-#[path = "routed_resident_queue_gpu/upload_fn.rs"]
-mod upload_fn;
+#[path = "routed_resident_queue_gpu/upload.rs"]
+mod upload;
 #[allow(unused_imports)]
-use upload_fn::activation;
+use upload::activation;
 #[allow(unused_imports)]
-use upload_fn::compare;
+use upload::compare;
 #[allow(unused_imports)]
-use upload_fn::finite;
+use upload::finite;
 #[allow(unused_imports)]
-use upload_fn::original;
+use upload::original;
 #[allow(unused_imports)]
-use upload_fn::pair;
+use upload::pair;
 #[allow(unused_imports)]
-use upload_fn::read;
+use upload::read;
 #[allow(unused_imports)]
-use upload_fn::upload;
+use upload::upload;
 #[allow(unused_imports)]
-use upload_fn::view;
+use upload::view;
 #[allow(unused_imports)]
-use upload_fn::weights;
+use upload::weights;
 #[path = "routed_resident_queue_gpu/queue_cases.rs"]
 mod queue_cases;
 #[allow(unused_imports)]
 use queue_cases::{CaseSpec, QueueProof, case};
-#[path = "routed_resident_queue_gpu/run_fn.rs"]
-mod run_fn;
+#[path = "routed_resident_queue_gpu/run.rs"]
+mod run;
 #[allow(unused_imports)]
-use run_fn::run;
+use run::run;

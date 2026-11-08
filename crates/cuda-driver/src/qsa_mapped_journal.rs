@@ -220,7 +220,7 @@ mod parked_tests {
     }
 }
 
-#[path = "qsa_mapped_journal/impl_originalqsamappedjournal.rs"]
-mod impl_originalqsamappedjournal;
-#[path = "qsa_mapped_journal/impl_originalqsamappedprefix.rs"]
-mod impl_originalqsamappedprefix;
+#[path = "qsa_mapped_journal/original_qsa_mapped_journal.rs"]
+mod original_qsa_mapped_journal;
+#[path = "qsa_mapped_journal/original_qsa_mapped_prefix.rs"]
+mod original_qsa_mapped_prefix;

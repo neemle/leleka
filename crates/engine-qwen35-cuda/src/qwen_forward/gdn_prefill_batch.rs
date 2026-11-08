@@ -128,21 +128,21 @@ mod tests {
 #[path = "gdn_prefill_batch_gpu.rs"]
 mod gpu;
 
-#[path = "gdn_prefill_batch/impl_gdnbatchresources.rs"]
-mod impl_gdnbatchresources;
+#[path = "gdn_prefill_batch/gdn_batch_resources.rs"]
+mod gdn_batch_resources;
 #[allow(unused_imports)]
-use impl_gdnbatchresources::admit_batch_bytes;
+use gdn_batch_resources::admit_batch_bytes;
 #[allow(unused_imports)]
-pub(in crate::qwen_forward) use impl_gdnbatchresources::batch_device_bytes;
+pub(in crate::qwen_forward) use gdn_batch_resources::batch_device_bytes;
 #[allow(unused_imports)]
-use impl_gdnbatchresources::f32_bytes;
+use gdn_batch_resources::f32_bytes;
 #[allow(unused_imports)]
-use impl_gdnbatchresources::native_format;
-#[path = "gdn_prefill_batch/impl_buffers.rs"]
-mod impl_buffers;
+use gdn_batch_resources::native_format;
+#[path = "gdn_prefill_batch/buffers.rs"]
+mod buffers;
 #[allow(unused_imports)]
-use impl_buffers::release_pool;
-#[path = "gdn_prefill_batch/impl_gdnstage.rs"]
-mod impl_gdnstage;
+use buffers::release_pool;
+#[path = "gdn_prefill_batch/gdn_stage.rs"]
+mod gdn_stage;
 #[path = "gdn_prefill_batch/step_batch.rs"]
 mod step_batch;
