@@ -38,7 +38,7 @@ impl KarPleRowReader {
             archive_bytes: self.archive_bytes,
             identity: self.identity.as_ref(),
         };
-        read_rows_parallel(archive, rows, FanOut { max_threads, min_rows_per_thread: 512, warm_probe: false })
+        read_rows_parallel(archive, rows, FanOut { max_threads, min_rows_per_thread: 512, probes_warm_file: false })
     }
 }
 
@@ -58,7 +58,7 @@ pub(super) struct ArchiveView<'a> {
 pub(super) struct FanOut {
     pub(super) max_threads: usize,
     pub(super) min_rows_per_thread: usize,
-    pub(super) warm_probe: bool,
+    pub(super) probes_warm_file: bool,
 }
 
 pub(super) fn read_rows_parallel(
@@ -67,7 +67,7 @@ pub(super) fn read_rows_parallel(
     fan_out: FanOut,
 ) -> Result<Vec<KarPleRowPacket>, KarError> {
     let ArchiveView { files, parts, archive_bytes, identity } = archive;
-    let FanOut { max_threads, min_rows_per_thread, warm_probe } = fan_out;
+    let FanOut { max_threads, min_rows_per_thread, probes_warm_file } = fan_out;
     let Some(first) = files.first() else {
         return Err(KarError::Io(std::io::ErrorKind::NotFound.into()));
     };
@@ -80,7 +80,7 @@ pub(super) fn read_rows_parallel(
     packets.resize(rows.len(), KarPleRowPacket { payload: [0; 50], partition: 0 });
     // positional reads of a file that is not in the page cache are latency-bound: many in flight
     let workers = (rows.len() / min_rows_per_thread.max(1)).clamp(1, max_threads.max(1));
-    if warm_probe && workers > 1 && read_warm(first, parts, rows, &mut packets)? {
+    if probes_warm_file && workers > 1 && read_warm(first, parts, rows, &mut packets)? {
         return Ok(packets);
     }
     read_fanned_out(files, parts, rows, &mut packets, workers)?;

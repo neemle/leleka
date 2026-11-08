@@ -95,8 +95,8 @@ fn view<'a>(
 }
 
 /// The fan-out the tests use: up to 8 threads, 2 rows per thread.
-fn fan(warm_probe: bool) -> FanOut {
-    FanOut { max_threads: 8, min_rows_per_thread: 2, warm_probe }
+fn fan(probes_warm_file: bool) -> FanOut {
+    FanOut { max_threads: 8, min_rows_per_thread: 2, probes_warm_file }
 }
 
 /// The refusals are the same as before: a row outside the table, a changed archive length.

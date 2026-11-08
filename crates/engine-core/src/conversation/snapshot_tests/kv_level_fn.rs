@@ -16,13 +16,13 @@ struct Level {
 impl Level {
     fn save(&mut self, upto: i64, what: &str) -> ConversationKv {
         let mut kv = ConversationKv::default();
-        let target = KvTarget { layer: self.f.layer, st: &self.f.st, g: &self.f.g, upto, index: self.index };
+        let target = KvTarget { layer: self.f.layer, st: &self.f.st, g: &self.f.g, upto, has_index_rows: self.index };
         kv_save(&mut kv, target, 0, &mut self.mem, None).expect(what);
         kv
     }
 
     fn restore(&mut self, image: &ConversationKv, upto: i64) -> ConvResult<()> {
-        let target = KvTarget { layer: self.f.layer, st: &self.f.st, g: &self.f.g, upto, index: self.index };
+        let target = KvTarget { layer: self.f.layer, st: &self.f.st, g: &self.f.g, upto, has_index_rows: self.index };
         kv_restore(image, target, &mut self.mem)
     }
 
@@ -33,7 +33,7 @@ impl Level {
             let bytes = kv_bytes(&self.f.st, &self.f.g, 9, true);
             assert_eq!(bytes, 0, "hybrid streaming/ring rejected without block-mover abort");
             let mut invalid = ConversationKv::default();
-            let target = KvTarget { layer, st: &self.f.st, g: &self.f.g, upto: 9, index: true };
+            let target = KvTarget { layer, st: &self.f.st, g: &self.f.g, upto: 9, has_index_rows: true };
             assert!(
                 kv_save(&mut invalid, target, 0, &mut self.mem, None).is_err(),
                 "hybrid streaming/ring capture fails closed"
@@ -46,7 +46,7 @@ impl Level {
         let (layer, index) = (self.f.layer, self.index);
         for bad in [-1i64, 97, i64::MAX] {
             let mut invalid = ConversationKv::default();
-            let target = KvTarget { layer, st: &self.f.st, g: &self.f.g, upto: bad, index };
+            let target = KvTarget { layer, st: &self.f.st, g: &self.f.g, upto: bad, has_index_rows: index };
             assert!(
                 kv_save(&mut invalid, target, 0, &mut self.mem, None).is_err(),
                 "reject invalid save extent before allocation"
@@ -120,7 +120,7 @@ impl Level {
     fn cycle(&mut self, upto: i64) {
         let a = self.restore_round_trip(upto);
         let (layer, index) = (self.f.layer, self.index);
-        let target = KvTarget { layer, st: &self.f.st, g: &self.f.g, upto, index };
+        let target = KvTarget { layer, st: &self.f.st, g: &self.f.g, upto, has_index_rows: index };
         kv_verify(&a, target, &mut self.mem)
             .expect("verify restored authoritative and resident bytes without rewriting them");
         if self.mode == 1 {

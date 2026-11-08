@@ -8,8 +8,8 @@ const TURING: DeviceCaps = DeviceCaps { cc_major: 7, cc_minor: 5, max_shared_opt
 const VOLTA: DeviceCaps = DeviceCaps { cc_major: 7, cc_minor: 0, max_shared_optin: 98_304 };
 const NONE: SelectSwitches = SelectSwitches { qsa_warp_arm: false, prompt_attn_v1: false };
 
-fn sel(cap: i64, have_ids_and_steps: bool) -> SelectionArrays {
-    SelectionArrays { cap, have_ids_and_steps }
+fn sel(cap: i64, has_ids_and_steps: bool) -> SelectionArrays {
+    SelectionArrays { cap, has_ids_and_steps }
 }
 
 fn pick(p: PoolPresence, d: DeviceCaps, s: SelectSwitches) -> Option<PromptAttnKernel> {

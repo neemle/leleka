@@ -94,7 +94,7 @@ pub fn kv_save(
     mem: &mut dyn StateMemory,
     reused_bytes: Option<&mut usize>,
 ) -> ConvResult<()> {
-    let KvTarget { layer, st, g, upto, index } = target;
+    let KvTarget { layer, st, g, upto, has_index_rows: index } = target;
     let l = layout(st, g, upto, index)?;
     valid(st, &l, upto)?;
     if unchanged_tokens < 0 || unchanged_tokens > upto || unchanged_tokens > image.cells {
@@ -156,7 +156,7 @@ fn restore_buffer(
 /// Write the image into the layer; refills streamed residency afterwards.
 /// The caller synchronises the device before and after the whole session.
 pub fn kv_restore(image: &ConversationKv, target: KvTarget<'_>, mem: &mut dyn StateMemory) -> ConvResult<()> {
-    let KvTarget { layer, st, g, upto, index } = target;
+    let KvTarget { layer, st, g, upto, has_index_rows: index } = target;
     kv_validate(image, st, g, upto, index)?;
     for (buffer, pool) in image.buffers().into_iter().zip(KvPool::ALL) {
         restore_buffer(buffer, (layer, pool), mem)?;

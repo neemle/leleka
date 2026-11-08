@@ -254,14 +254,14 @@ fn capture_kv(
     let mut reused = 0usize;
     for j in 0..layers {
         let st = ss.owned(j).ok_or_else(|| ConvError("conversation snapshot: missing QSA state".into()))?;
-        let target = KvTarget { layer: KvLayer::Main(j), st, g, upto, index: true };
+        let target = KvTarget { layer: KvLayer::Main(j), st, g, upto, has_index_rows: true };
         kv_save(&mut captured.kv[j], target, unchanged, mem, Some(&mut reused))?;
     }
     // The draft's final cell may not have been computed when the output cap was
     // reached. Refresh that page even when the main prefix continued unchanged.
     let draft_unchanged = (unchanged - 1).max(0);
     let draft_kv = &mut captured.kv[layers];
-    let target = KvTarget { layer: KvLayer::Draft, st: draft, g, upto, index: false };
+    let target = KvTarget { layer: KvLayer::Draft, st: draft, g, upto, has_index_rows: false };
     kv_save(draft_kv, target, draft_unchanged, mem, Some(&mut reused))?;
     Ok(reused)
 }
@@ -352,9 +352,9 @@ pub fn snapshot_restore(
     let restore = |mem: &mut dyn StateMemory| -> ConvResult<()> {
         for j in 0..ss.owned_qsa() {
             let st = ss.owned(j).ok_or_else(|| ConvError("conversation snapshot: missing QSA state".into()))?;
-            kv_restore(&image.kv[j], KvTarget { layer: KvLayer::Main(j), st, g, upto, index: true }, mem)?;
+            kv_restore(&image.kv[j], KvTarget { layer: KvLayer::Main(j), st, g, upto, has_index_rows: true }, mem)?;
         }
-        let target = KvTarget { layer: KvLayer::Draft, st: draft, g, upto, index: false };
+        let target = KvTarget { layer: KvLayer::Draft, st: draft, g, upto, has_index_rows: false };
         kv_restore(&image.kv[ss.owned_qsa()], target, mem)?;
         checkpoint_restore(&image.live, ss, g, mem)
     };

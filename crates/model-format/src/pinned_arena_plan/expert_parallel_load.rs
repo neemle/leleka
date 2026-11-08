@@ -23,7 +23,7 @@ pub fn load_experts_ranges(
     layer_bytes: &[u64],
     plan: ReadPlan,
 ) -> LoadStats {
-    let ReadPlan { threads, chunk } = plan;
+    let ReadPlan { threads, chunk_bytes: chunk } = plan;
     let mut st =
         LoadStats { ok: true, layers: layer_off.len() as u64, bytes: layer_bytes.iter().sum(), ..Default::default() };
     let t0 = std::time::Instant::now();

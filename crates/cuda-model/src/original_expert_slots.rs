@@ -19,7 +19,7 @@ pub struct OriginalExpertSlots {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoanRequest {
     pub requested: usize,
-    pub auto: bool,
+    pub is_auto: bool,
     pub auto_max: usize,
     pub context: usize,
     pub lend_percent: usize,
@@ -192,8 +192,8 @@ impl OriginalExpertSlots {
         request: LoanRequest,
         mut needed: impl FnMut(usize) -> Result<usize>,
     ) -> Result<Option<(usize, usize)>> {
-        let LoanRequest { requested, auto, auto_max, context, lend_percent } = request;
-        if auto {
+        let LoanRequest { requested, is_auto, auto_max, context, lend_percent } = request;
+        if is_auto {
             self.choose_auto_loan(auto_max, context, lend_percent, &mut needed)
         } else {
             self.choose_fixed_loan(requested, lend_percent, &mut needed)

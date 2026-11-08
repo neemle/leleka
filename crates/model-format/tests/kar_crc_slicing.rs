@@ -124,20 +124,20 @@ impl<'a> IntegrityStream<'a> {
 /// How the test reader hands the bytes out: at most `chunk` per read, failing at offset `fail_at` when set.
 #[derive(Clone, Copy)]
 struct ReaderPlan {
-    chunk: usize,
+    chunk_bytes: usize,
     fail_at: Option<usize>,
 }
 
 impl ReaderPlan {
     /// A reader that hands out `chunk` bytes per read and fails at `fail_at` when set.
     fn new(chunk: usize, fail_at: Option<usize>) -> Self {
-        Self { chunk, fail_at }
+        Self { chunk_bytes: chunk, fail_at }
     }
 }
 
 fn compare_stream(bytes: &[u8], case: IntegrityStream<'_>, reader: ReaderPlan, expected: &str) {
     let IntegrityStream { sections, expected_bytes, pin } = case;
-    let ReaderPlan { chunk, fail_at } = reader;
+    let ReaderPlan { chunk_bytes: chunk, fail_at } = reader;
     let reader = || Counted { bytes, position: 0, limit: chunk, fail_at, calls: 0 };
     let mut old = reader();
     let old_result = outcome(scalar_integrity_stream(&mut old, sections, expected_bytes, pin, &mut vec![0; chunk]));

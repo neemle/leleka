@@ -166,8 +166,8 @@ pub struct AdaptivePolicy {
 /// How a recorded round was drawn: from the lookup drafter, and as an exploration round.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RoundFlags {
-    pub lookup: bool,
-    pub explored: bool,
+    pub from_lookup: bool,
+    pub was_explored: bool,
 }
 
 /// Counters of what rounds did, kept by the controller for every policy (fixed windows included) and printed per

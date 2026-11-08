@@ -74,12 +74,12 @@ pub struct Shapes {
     pub head_dim: usize,
 }
 
-/// The per-query selection arrays: `cap` is the stride of `ids [n_q, cap]`, `have_ids_and_steps` the null test of the
+/// The per-query selection arrays: `cap` is the stride of `ids [n_q, cap]`, `has_ids_and_steps` the null test of the
 /// `ids` and `steps` arrays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SelectionArrays {
     pub cap: i64,
-    pub have_ids_and_steps: bool,
+    pub has_ids_and_steps: bool,
 }
 
 /// The current device: compute capability with its minor and the opt-in shared-memory limit

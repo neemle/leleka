@@ -111,13 +111,6 @@ struct SpecRun {
     accepted: usize,
 }
 
-/// Draft `j` of a chain, drawn at KV cell `cell`.
-#[derive(Clone, Copy)]
-struct DraftStep {
-    j: usize,
-    cell: i64,
-}
-
 /// The state of the mode-17 serve loop, generate.cpp's `while (!cancelled && produced_n < max_new)`.
 struct SpecLoop<'a> {
     sampling: &'a ServeSampling,
@@ -191,14 +184,8 @@ impl<'a> SpecLoop<'a> {
     }
 
     /// One coupled draft: the subset head sees only the ids of its subset.
-    fn coupled(
-        &self,
-        params: &SamplerParams,
-        ring: &mut [i32],
-        logits: Vec<f32>,
-        step: DraftStep,
-    ) -> (i32, f32) {
-        let DraftStep { j, cell } = step;
+    fn coupled(&self, ring: &mut [i32], logits: Vec<f32>, j: usize, cell: i64) -> (i32, f32) {
+        let params = self.sampling.draft_params().expect("a coupled draft has sampling parameters");
         let (mut l, map): (Vec<f32>, Option<&[i32]>) = if self.spec.subset {
             let picked = self.sub_to_id.iter().map(|&id| logits[id as usize]).collect();
             (picked, Some(&self.sub_to_id[..]))
@@ -206,17 +193,8 @@ impl<'a> SpecLoop<'a> {
             (logits, None)
         };
         let inv = self.spec.subset.then_some(&self.id_to_sub[..]);
-        let head = DraftHead {
-            sub_to_id: map,
-            id_to_sub: inv,
-            id_vocab: V,
-            params,
-        };
-        let slot = RingSlot {
-            cap: COUPLED_HIST_CAP,
-            j: j as i32,
-        };
-        let d = coupled_draft_sample(&mut l, &head, ring, slot, cell as i32);
+        let head = DraftHead { sub_to_id: map, id_to_sub: inv, id_vocab: V, params };
+        let d = coupled_draft_sample(&mut l, &head, ring, RingSlot { cap: COUPLED_HIST_CAP, j: j as i32 }, cell as i32);
         (d.id, d.prob)
     }
 
@@ -224,7 +202,7 @@ impl<'a> SpecLoop<'a> {
         let cell = coupled_draft_cell(self.p, a as i32, j as i32);
         let logits = draft_logits(ctx, cell, self.spec.noise);
         match self.sampling.draft_params() {
-            Some(params) => self.coupled(params, ring, logits, DraftStep { j, cell }),
+            Some(_) => self.coupled(ring, logits, j, cell),
             None => argmax_draft(&logits),
         }
     }

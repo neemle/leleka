@@ -5,7 +5,7 @@ use super::*;
 
 impl SpecStats {
     pub fn record(&mut self, t: usize, accepted: usize, flags: RoundFlags, ms: f64) {
-        let RoundFlags { lookup, explored } = flags;
+        let RoundFlags { from_lookup: lookup, was_explored: explored } = flags;
         self.rounds += 1;
         self.tokens += accepted as u64 + 1;
         self.offered += (t - 1) as u64;

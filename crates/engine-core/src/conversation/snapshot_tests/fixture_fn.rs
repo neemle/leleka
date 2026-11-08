@@ -273,7 +273,7 @@ impl Fx {
 
     fn readback(&mut self) -> ConvResult<u64> {
         let draft = self.image.kv.last().unwrap();
-        let target = KvTarget { layer: KvLayer::Draft, st: &self.draft.st, g: &self.g, upto: 9, index: false };
+        let target = KvTarget { layer: KvLayer::Draft, st: &self.draft.st, g: &self.g, upto: 9, has_index_rows: false };
         kv_verify(draft, target, &mut self.mem)
     }
 

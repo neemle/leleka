@@ -34,7 +34,7 @@ pub struct KvTarget<'a> {
     pub st: &'a QsaDesc,
     pub g: &'a ModelGeometry,
     pub upto: i64,
-    pub index: bool,
+    pub has_index_rows: bool,
 }
 
 struct Verifier<'a> {

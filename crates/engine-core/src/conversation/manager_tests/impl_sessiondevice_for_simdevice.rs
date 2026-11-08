@@ -115,18 +115,18 @@ pub(super) fn chat(salt: i32, system: usize, turns: &[usize]) -> Vec<i32> {
     ids
 }
 
-/// A request to replay: its prompt ids, image keys and steering flag.
+/// A request to replay: its prompt ids, image keys and whether the control-vector steering is on.
 #[derive(Clone, Copy)]
 pub(super) struct ReplayedRequest<'a> {
     ids: &'a [i32],
-    imgs: &'a [ConversationImageKey],
-    cvec: bool,
+    image_keys: &'a [ConversationImageKey],
+    steering_enabled: bool,
 }
 
 impl<'a> ReplayedRequest<'a> {
-    /// The request that sends `ids` with the image keys `imgs` and the steering flag `cvec`.
-    pub(super) fn new(ids: &'a [i32], imgs: &'a [ConversationImageKey], cvec: bool) -> Self {
-        Self { ids, imgs, cvec }
+    /// The request that sends `ids` with the image keys `image_keys`; `steering_enabled` turns the steering on.
+    pub(super) fn new(ids: &'a [i32], image_keys: &'a [ConversationImageKey], steering_enabled: bool) -> Self {
+        Self { ids, image_keys, steering_enabled }
     }
 }
 
@@ -168,7 +168,7 @@ impl World {
         stop_after: Option<usize>,
         root_min: usize,
     ) -> Result<Run, String> {
-        let ReplayedRequest { ids, imgs, cvec } = req;
+        let ReplayedRequest { ids, image_keys: imgs, steering_enabled: cvec } = req;
         let mut engine =
             DeviceEngine { device: &mut self.dev, geometry: &self.g, session: &self.ss, draft: &self.draft };
         let start = self.mgr.begin_request(&mut engine, ids, imgs, cvec).map_err(|e| e.0)?;

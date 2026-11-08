@@ -191,7 +191,7 @@ impl Session {
 
     /// Read the draft's authoritative bytes and its ring back from the device after a restore of `upto` tokens.
     fn verify_draft(&mut self, image: &ConversationKv, upto: i64) {
-        let target = KvTarget { layer: KvLayer::Draft, st: &self.draft.st, g: &self.g, upto, index: false };
+        let target = KvTarget { layer: KvLayer::Draft, st: &self.draft.st, g: &self.g, upto, has_index_rows: false };
         kv_verify(image, target, &mut self.mem).expect("incremental draft authoritative and ring read-back");
     }
 

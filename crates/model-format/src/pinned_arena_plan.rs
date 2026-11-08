@@ -59,7 +59,7 @@ pub struct PinDecision {
 /// The cap the slice registration ran under: whether one applied, its size in bytes and where it came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SliceLimit<'a> {
-    pub limited: bool,
+    pub is_limited: bool,
     pub limit: u64,
     pub why: &'a str,
 }
@@ -77,7 +77,7 @@ pub struct SlicedPin {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadPlan {
     pub threads: usize,
-    pub chunk: u64,
+    pub chunk_bytes: u64,
 }
 
 /// The uniform layout of `load_experts`: `layers` ranges of `blobs_per_layer` blobs of `blob_bytes` each.

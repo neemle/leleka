@@ -217,8 +217,12 @@ impl OriginalSpecController {
 
     /// The fixed-width draft policy learns from the round; a refusal ends the request.
     fn observe_fixed(&mut self, round: &RoundFacts, ms: f64) -> SpecResult<()> {
-        let outcome =
-            RoundOutcome { lookup: round.from_lookup, t: round.t, accepted: round.accepted, matched: round.matched };
+        let outcome = RoundOutcome {
+            from_lookup: round.from_lookup,
+            t: round.t,
+            accepted: round.accepted,
+            matched: round.matched,
+        };
         if let Err(e) = self.policy.observe(outcome, ms) {
             if let Some(r) = self.request.as_mut() {
                 r.finished = true;
@@ -247,7 +251,8 @@ impl OriginalSpecController {
                 }
             }
         }
-        let flags = RoundFlags { lookup: round.from_lookup, explored: round.choice.is_some_and(|c| c.explored) };
+        let flags =
+            RoundFlags { from_lookup: round.from_lookup, was_explored: round.choice.is_some_and(|c| c.explored) };
         self.stats.record(round.t, round.accepted, flags, ms);
         Ok(())
     }

@@ -15,7 +15,7 @@ pub struct Pick {
 /// (`t`), the drafts accepted and the lookup match length.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoundOutcome {
-    pub lookup: bool,
+    pub from_lookup: bool,
     pub t: usize,
     pub accepted: usize,
     pub matched: usize,
@@ -108,7 +108,7 @@ impl DraftPolicy {
         p
     }
     pub fn observe(&mut self, round: RoundOutcome, round_ms: f64) -> Result<()> {
-        let RoundOutcome { lookup, t, accepted, matched } = round;
+        let RoundOutcome { from_lookup: lookup, t, accepted, matched } = round;
         if !(1..=MAX_T).contains(&t) || accepted >= t || !round_ms.is_finite() {
             return Err(Error::InvalidDimension);
         }
