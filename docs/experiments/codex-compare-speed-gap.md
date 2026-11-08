@@ -235,7 +235,7 @@ D (adaptive window with `spec_min_p` floor 0.5, `leleka reconfigure`) against sh
 
 ### Where the real-session gap goes, per request (existing cells only, no new run; `scripts/e2e/codex/speed/session_split.py`, 2026-11-08)
 
-Source: `codex-compare/runs/main/{LEL,VANL,VAN}/{nestng-crm,ttt}-r1..3`. Proxy time per request (`proxy/rounds.jsonl`, `t_end - t_start`) joined by order with the engine's own prefill and decode milliseconds (the cell's `engine_log_start_offset` slice of the stack `engine.log`; join checked: request counts equal in all 18 cells per arm). Proxy "tok/s" = output tokens / proxy time = the `decode tok/s` of `compare.md`.
+Source: `codex-compare/runs/main/{LEL,VANL,VAN}/{nestng-crm,ttt}-r1..3`. Proxy time per request (`proxy/rounds.jsonl`, `t_end - t_start`) joined by order with the engine's own prefill and decode milliseconds (the cell's `engine_log_start_offset` slice of the stack `engine.log`; join checked: request counts equal in all 6 cells per arm, 3 per task). Proxy "tok/s" = output tokens / proxy time = the `decode tok/s` of `compare.md`.
 
 | nestng-crm (3 cells per arm) | LEL | VANL | VAN | LEL - VANL |
 | --- | ---: | ---: | ---: | ---: |
