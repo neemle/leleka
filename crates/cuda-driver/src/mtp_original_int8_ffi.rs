@@ -18,6 +18,18 @@ pub(crate) struct LaunchDims {
     pub(crate) grid: [u32; 3],
     pub(crate) block: [u32; 3],
 }
+/// Grid, block and dynamic shared memory of one launch.
+#[derive(Clone, Copy)]
+pub(crate) struct LaunchShape {
+    pub(crate) dims: LaunchDims,
+    pub(crate) shared: u32,
+}
+impl LaunchShape {
+    /// The shape of a launch of `grid` blocks of `block` threads with `shared` bytes of dynamic shared memory.
+    pub(crate) const fn new(grid: [u32; 3], block: [u32; 3], shared: u32) -> Self {
+        Self { dims: LaunchDims { grid, block }, shared }
+    }
+}
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[path = "mtp_original_int8_ffi/enabled.rs"]

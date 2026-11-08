@@ -20,5 +20,5 @@ mod run_and_settle;
 #[allow(unused_imports)]
 use record_operands::{
     Admit, AppendBlock, Block, Call, GrBufs, KernelAt, KernelShape, PageRuns, ProjectionAddresses, ProjectionDims,
-    RecordRun, Stage, Staged, WEIGHT_EXTENTS,
+    Stage, Staged, WEIGHT_EXTENTS,
 };

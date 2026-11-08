@@ -261,7 +261,8 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         cancel: &mut impl FnMut() -> bool,
     ) -> Result<()> {
         let (context, pairs, scope) = (self.context, self.pairs, self.scope);
-        let result = launch_down_plain(context, matrix, args.input, out, pairs.len(), args.format)?;
+        let columns = DownColumns { total: pairs.len(), format: args.format };
+        let result = launch_down_plain(context, matrix, args.input, out, columns)?;
         down_outcome(result, || {
             let actual_values = args.refusal_values(pairs.len())?;
             ordered_down_refusal(context, args.kind, matrix, &actual_values, args.selections, scope, cancel)

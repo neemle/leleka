@@ -49,12 +49,6 @@ macro_rules! sym {
         unsafe { std::mem::transmute::<*mut c_void, $t>(p) }
     }};
 }
-/// Grid, block and dynamic shared memory of one launch.
-#[derive(Clone, Copy)]
-struct LaunchShape {
-    dims: LaunchDims,
-    shared: u32,
-}
 fn open_libcuda() -> Library {
     // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and
     // null-checked next.
@@ -166,19 +160,12 @@ impl Module {
         }
         Ok(())
     }
-    pub(crate) fn launch(
-        &self,
-        index: usize,
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-        stream: usize,
-        args: &mut Arguments,
-    ) -> Result<()> {
+    pub(crate) fn launch(&self, index: usize, shape: LaunchShape, stream: usize, args: &mut Arguments) -> Result<()> {
+        let LaunchShape { dims: LaunchDims { grid, block }, shared } = shape;
         check_launch_geometry(grid, block, shared, stream)?;
         let f = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
         rebuild_pointers(args);
-        self.launch_raw(f, LaunchShape { dims: LaunchDims { grid, block }, shared }, stream, args)
+        self.launch_raw(f, shape, stream, args)
     }
     fn launch_raw(&self, f: usize, shape: LaunchShape, stream: usize, args: &mut Arguments) -> Result<()> {
         let LaunchShape { dims: LaunchDims { grid, block }, shared } = shape;

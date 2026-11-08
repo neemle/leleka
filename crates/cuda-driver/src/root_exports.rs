@@ -162,8 +162,8 @@ pub use qsa_prompt_kv::{
 };
 
 pub use mtp_dense_kv::{
-    CompletedDraftKv, CompressedEmbedding, DraftKvFallback, DraftKvOutcome, DraftKvPolicy, OriginalMtpEmbedding,
-    OriginalMtpPrefill, OriginalMtpPrefillWeights,
+    CompletedDraftKv, CompressedEmbedding, DraftKvFallback, DraftKvOutcome, DraftKvPolicy, DraftKvSources,
+    OriginalMtpEmbedding, OriginalMtpPrefill, OriginalMtpPrefillWeights, PrefillRows, RecordRun,
 };
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use mtp_dense_kv::{

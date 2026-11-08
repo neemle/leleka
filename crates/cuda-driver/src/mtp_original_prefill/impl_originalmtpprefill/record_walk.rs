@@ -21,23 +21,19 @@ fn weight_refs<'a, 'c>(w: &OriginalMtpPrefillWeights<'a, 'c>) -> [&'a DeviceBuff
 }
 
 impl<'ctx> OriginalMtpPrefill<'ctx> {
-    #[allow(clippy::too_many_arguments)]
+    /// Records the draft KV of `rows` into the draft ring: admits the call, stages the weights and walks the blocks.
     pub fn record<'arena, 'loan>(
         &mut self,
         residual: &mut OriginalDeviceResidual<'arena, 'loan, 'ctx>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        tokens: &[i32],
-        cell0: usize,
-        first_needed: usize,
-        weights: OriginalMtpPrefillWeights<'_, '_>,
-        embedding: OriginalMtpEmbedding<'_, '_>,
-        policy: &DraftKvPolicy,
-        mut cancelled: impl FnMut() -> bool,
+        run: &mut RecordRun<'_, 'ctx, impl FnMut() -> bool>,
+        rows: PrefillRows<'_>,
+        sources: DraftKvSources<'_, '_>,
     ) -> Result<DraftKvOutcome> {
+        let DraftKvSources { prior, policy, weights, embedding } = sources;
+        let PrefillRows { tokens, cell0, first_needed } = rows;
         let call = Call { prior, tokens, cell0, first_needed, policy, weights: &weights, embedding: &embedding };
-        self.record_call(residual, RecordRun { workspace, ring, cancelled: &mut cancelled }, &call)
+        let lane = RecordRun { workspace: &mut *run.workspace, ring: &mut *run.ring, cancelled: &mut *run.cancelled };
+        self.record_call(residual, lane, &call)
     }
     fn record_call(
         &mut self,

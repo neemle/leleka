@@ -24,12 +24,48 @@ pub(super) fn project_group_direct<'ctx>(
     let selection = MoeExpertSelection::Routed { slot: first.slot };
     let group = DirectGroup { context, binding, rows, pairs, scope, origins, weights, selection };
     group.check_descriptors()?;
-    let mut gate = None;
-    let mut up = None;
-    let mut hidden = None;
-    let operation = group.run(cache, prepared, actual, packets, cancelled, &mut gate, &mut up, &mut hidden);
+    let mut buffers = GroupBuffers::default();
+    let operation = group.run(cache, prepared, DirectRun { actual, packets, cancelled }, &mut buffers);
     scope.record(&operation);
+    let GroupBuffers { gate, up, hidden } = buffers;
     operation.and(close_group_buffers(hidden, up, gate))
+}
+
+/// The Down matrix of a group: its kind, the routed format it is stored in and the cached matrix itself.
+#[derive(Clone, Copy)]
+struct DownProjection<'a> {
+    kind: MoeMatrixKind,
+    format: RoutedFormat,
+    matrix: CachedMoeMatrix<'a, 'a>,
+}
+/// The chunk transaction, the slot packets a group fills and the cancellation poll of one direct run.
+struct DirectRun<'a, 'session, 'driver, 'ctx, C> {
+    actual: &'a QwenChunkTxn<'session, 'driver>,
+    packets: &'a mut [ActualSlotPacket<'ctx>],
+    cancelled: &'a mut C,
+}
+/// The transport buffers a direct group allocates in turn: Gate, Up and the activated hidden rows.
+#[derive(Default)]
+struct GroupBuffers<'ctx> {
+    gate: Option<TransportBuffer<'ctx>>,
+    up: Option<TransportBuffer<'ctx>>,
+    hidden: Option<TransportBuffer<'ctx>>,
+}
+/// The activated hidden rows of a group: the device transport buffer and its finite host copy.
+struct SwigluHidden<'a, 'ctx> {
+    buffer: &'a Option<TransportBuffer<'ctx>>,
+    values: &'a [f32],
+}
+/// The device buffers of one grouped Down launch: the hidden activations read and the output written.
+struct DownBuffers<'a, 'ctx> {
+    input: &'a DeviceBuffer<'ctx>,
+    out: &'a mut DeviceBuffer<'ctx>,
+}
+/// What the ordered replay of a numerical Q8 refusal reads: the finite hidden values and the Down selections.
+#[derive(Clone, Copy)]
+struct RefusalReplay<'a> {
+    hidden_values: &'a [f32],
+    selections: &'a [DownSelection],
 }
 
 /// The identity of one direct group: one expert, its row/slot pairs and the actual row origins.
@@ -51,24 +87,22 @@ impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
         check_group_descriptors(self.binding, self.rows, self.pairs, self.weights, self.selection)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn run(
         &self,
         cache: &mut MoeWeightCache<'_>,
         prepared: &[RoutedGateUpQ8<'_>],
-        actual: &QwenChunkTxn<'_, '_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
-        cancelled: &mut impl FnMut() -> bool,
-        gate: &mut Option<TransportBuffer<'ctx>>,
-        up: &mut Option<TransportBuffer<'ctx>>,
-        hidden: &mut Option<TransportBuffer<'ctx>>,
+        run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
+        buffers: &mut GroupBuffers<'ctx>,
     ) -> Result<()> {
+        let GroupBuffers { gate, up, hidden } = buffers;
+        let DirectRun { actual, packets, cancelled } = run;
         self.project_gate_up(cache, prepared, cancelled, gate, up)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
         let hidden_values = self.swiglu_hidden(gate, up, hidden)?;
-        self.project_down(cache, actual, packets, cancelled, hidden, &hidden_values)
+        let hidden = SwigluHidden { buffer: hidden, values: &hidden_values };
+        self.project_down(cache, DirectRun { actual, packets, cancelled }, hidden)
     }
 
     fn project_gate_up(
@@ -121,12 +155,11 @@ impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
     fn project_down(
         &self,
         cache: &mut MoeWeightCache<'_>,
-        actual: &QwenChunkTxn<'_, '_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
-        cancelled: &mut impl FnMut() -> bool,
-        hidden: &Option<TransportBuffer<'ctx>>,
-        hidden_values: &[f32],
+        run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
+        hidden: SwigluHidden<'_, 'ctx>,
     ) -> Result<()> {
+        let DirectRun { actual, packets, cancelled } = run;
+        let SwigluHidden { buffer: hidden, values: hidden_values } = hidden;
         let (binding, pairs, selection) = (self.binding, self.pairs, self.selection);
         let kind = self.weights.kind(selection, MoeMatrixRole::Down).map_err(binding_error)?;
         let format = down_format(kind)?;
@@ -139,7 +172,9 @@ impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
             &selections,
             |out, cancel| {
                 let input = hidden_buffer(hidden)?;
-                self.down_columns(kind, format, matrix, input, out, hidden_values, &selections, cancel)
+                let projection = DownProjection { kind, format, matrix };
+                let replay = RefusalReplay { hidden_values, selections: &selections };
+                self.down_columns(projection, DownBuffers { input, out }, replay, cancel)
             },
             |source, cancel| self.copy_down_to_packets(actual, packets, source, cancel),
             cancelled,
@@ -150,19 +185,18 @@ impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
     /// A later column's quantizer refusal must not overtake an earlier column's original Down NonFinite. No grouped
     /// projection ran and these private outputs are discarded. Replay only this numerical refusal in original row
     /// order using the exact finite hidden values already read back.
-    #[allow(clippy::too_many_arguments)]
     fn down_columns(
         &self,
-        kind: MoeMatrixKind,
-        format: RoutedFormat,
-        matrix: CachedMoeMatrix<'_, '_>,
-        input: &DeviceBuffer<'ctx>,
-        out: &mut DeviceBuffer<'ctx>,
-        hidden_values: &[f32],
-        selections: &[DownSelection],
+        projection: DownProjection<'_>,
+        buffers: DownBuffers<'_, 'ctx>,
+        replay: RefusalReplay<'_>,
         cancel: &mut impl FnMut() -> bool,
     ) -> Result<()> {
-        let result = launch_down_plain(self.context, matrix, input, out, self.pairs.len(), format)?;
+        let DownProjection { kind, format, matrix } = projection;
+        let DownBuffers { input, out } = buffers;
+        let RefusalReplay { hidden_values, selections } = replay;
+        let columns = DownColumns { total: self.pairs.len(), format };
+        let result = launch_down_plain(self.context, matrix, input, out, columns)?;
         down_outcome(result, || {
             ordered_down_refusal(self.context, kind, matrix, hidden_values, selections, self.scope, cancel)
         })

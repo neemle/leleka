@@ -3,6 +3,7 @@
 use super::super::gr::{DetachedGrRead, GrStage};
 use super::super::session::chunk::{ChunkFfnRow, QwenChunkTxn};
 use super::*;
+use leleka_cuda_driver::DownColumns;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "moe_group_adaptive_packets.rs"]
 mod adaptive_packets;

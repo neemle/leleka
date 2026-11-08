@@ -74,7 +74,9 @@ pub(in crate::qwen_forward) struct PromptPleHistory<'ctx> {
 
 #[path = "original_mtp_prefill.rs"]
 mod mtp_prefill;
-pub(in crate::qwen_forward) use mtp_prefill::{OriginalDraftKvPending, OriginalPromptDraftOutcome};
+pub(in crate::qwen_forward) use mtp_prefill::{
+    DraftKvRequest, FinalPromptSources, OriginalDraftKvPending, OriginalPromptDraftOutcome,
+};
 
 mod impl_promptdeviceread;
 mod impl_std_ops_deref;

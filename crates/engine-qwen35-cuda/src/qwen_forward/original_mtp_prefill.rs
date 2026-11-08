@@ -6,8 +6,8 @@ use super::super::moe_weight_cache::MoeWeightCache;
 use super::*;
 use crate::model_binding::qwen4exp_input::{MtpKind, MtpRole};
 use leleka_cuda_driver::{
-    CompletedDraftKv, DraftKvOutcome, DraftKvPolicy, MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace,
-    OriginalMtpEmbedding, OriginalMtpPrefill, OriginalMtpPrefillWeights,
+    CompletedDraftKv, DraftKvOutcome, DraftKvPolicy, DraftKvSources, MtpInt8Snapshot, MtpOriginalInt8,
+    NativeBatchWorkspace, OriginalMtpEmbedding, OriginalMtpPrefill, OriginalMtpPrefillWeights, PrefillRows, RecordRun,
 };
 
 /// Affine runtime handoff. Does not publish either canonical target or draft.
@@ -224,38 +224,47 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         Ok(weights)
     }
 }
+/// The binding, the weight caches and the prompt transaction with its final row that the draft KV of a finished
+/// prompt is checked against and derived from; `last_next` is the prompt's known next token.
+pub(in crate::qwen_forward) struct FinalPromptSources<'a, 'ctx> {
+    pub(in crate::qwen_forward) binding: &'a ModelBinding,
+    pub(in crate::qwen_forward) dense: &'a DenseWeightCache<'ctx>,
+    pub(in crate::qwen_forward) mtp: &'a MoeWeightCache<'ctx>,
+    pub(in crate::qwen_forward) txn: &'a OriginalPromptTxn<'a, 'ctx>,
+    pub(in crate::qwen_forward) preview: &'a PromptDeviceFinal,
+    pub(in crate::qwen_forward) last_next: TokenId,
+}
+/// What the draft KV is computed from: the prior ring snapshot, the embedding table, the first prompt row that is
+/// still missing and the draft policy.
+pub(in crate::qwen_forward) struct DraftKvRequest<'a> {
+    pub(in crate::qwen_forward) prior: &'a MtpInt8Snapshot,
+    pub(in crate::qwen_forward) embedding: OriginalMtpEmbedding<'a, 'a>,
+    pub(in crate::qwen_forward) first_needed: usize,
+    pub(in crate::qwen_forward) policy: &'a DraftKvPolicy,
+}
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx> {
     /// Called after the genuine all-row conditioning phase while its physical R
     /// loan survives. `last_next` must match that phase's known next prompt ID.
     /// Original Prefill neither invokes the output head nor samples this ID.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn record_original_draft_kv(
         &mut self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
-        mtp: &MoeWeightCache<'ctx>,
-        txn: &OriginalPromptTxn<'_, '_>,
-        preview: &PromptDeviceFinal,
-        last_next: TokenId,
+        sources: FinalPromptSources<'_, 'ctx>,
         producer: &mut OriginalMtpPrefill<'ctx>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        embedding: OriginalMtpEmbedding<'_, '_>,
-        first_needed: usize,
-        policy: &DraftKvPolicy,
-        cancelled: impl FnMut() -> bool,
+        mut run: RecordRun<'_, 'ctx, impl FnMut() -> bool>,
+        request: DraftKvRequest<'_>,
     ) -> Result<OriginalPromptDraftOutcome> {
+        let FinalPromptSources { binding, dense, mtp, txn, preview, last_next } = sources;
+        let DraftKvRequest { prior, embedding, first_needed, policy } = request;
         let phase = self.check_final_sources(binding, dense, txn, preview, last_next)?;
         let next = self.shifted_next_ids(txn, last_next)?;
         let weights = self.prefill_weights(binding, mtp)?;
         let start = usize::try_from(txn.start_position()).map_err(|_| Error::Overflow)?;
         // Input/draft host policy and all ten immutable device loans are live
         // throughout drain; never mint scalar committed products for prior rows.
-        #[rustfmt::skip]
-        let result = producer.record(&mut self.device, workspace, ring, prior, &next, start, first_needed, weights,
-            embedding, policy, cancelled).map_err(micro_driver_error)?;
-        self.finish_draft_kv(binding, dense, (txn, preview, last_next), phase, result, ring)
+        let rows = PrefillRows { tokens: &next, cell0: start, first_needed };
+        let sources = DraftKvSources { prior, policy, weights, embedding };
+        let result = producer.record(&mut self.device, &mut run, rows, sources).map_err(micro_driver_error)?;
+        self.finish_draft_kv(binding, dense, (txn, preview, last_next), phase, result, run.ring)
     }
 }
 

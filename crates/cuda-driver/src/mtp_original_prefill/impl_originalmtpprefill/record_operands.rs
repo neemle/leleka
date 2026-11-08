@@ -34,13 +34,6 @@ pub(in super::super) struct Call<'a> {
     pub(in super::super) embedding: &'a OriginalMtpEmbedding<'a, 'a>,
 }
 
-/// The workspace and ring one `record` walk mutates, with its cancellation poll.
-pub(in super::super) struct RecordRun<'a, 'ctx, C> {
-    pub(in super::super) workspace: &'a mut NativeBatchWorkspace<'ctx>,
-    pub(in super::super) ring: &'a mut MtpOriginalInt8<'ctx>,
-    pub(in super::super) cancelled: &'a mut C,
-}
-
 /// A block and the addresses of its computed K and V.
 pub(in super::super) struct AppendBlock<'a> {
     pub(in super::super) blk: &'a Block<'a>,

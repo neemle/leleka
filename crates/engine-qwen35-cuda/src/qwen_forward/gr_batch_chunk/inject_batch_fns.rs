@@ -9,6 +9,12 @@ pub(super) struct BatchOperands {
     pub(super) blocks: Vec<f32>,
     pub(super) injects: Vec<f32>,
 }
+impl BatchOperands {
+    /// The number of rows gathered: every row contributes four inject scalars.
+    pub(super) fn rows(&self) -> usize {
+        self.injects.len() / 4
+    }
+}
 
 /// Genuine rows only: one origin and layer, strictly consecutive positions, finite values.
 pub(super) fn gather_batch(binding: &ModelBinding, rows: &[GrBatchRow]) -> Result<BatchOperands> {
@@ -73,9 +79,8 @@ pub(super) fn queued_inject(
     cache: &DenseWeightCache<'_>,
     failed: &Cell<bool>,
     operands: &BatchOperands,
-    tokens: usize,
 ) -> Result<Option<Box<[f32]>>> {
-    let shape = match tokens {
+    let shape = match operands.rows() {
         1 => leleka_cuda_driver::GrBatchInjectShape::T1,
         2 => leleka_cuda_driver::GrBatchInjectShape::T2,
         3 => leleka_cuda_driver::GrBatchInjectShape::T3,

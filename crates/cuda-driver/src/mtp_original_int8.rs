@@ -66,10 +66,10 @@ mod prefill;
 pub(crate) use prefill::session_assets_sealed;
 pub use prefill::{
     CompletedDraftKv, CompletedOriginalMtpDraft, CompressedEmbedding, DraftKvFallback, DraftKvOutcome, DraftKvPolicy,
-    OriginalMtpDraftProgram, OriginalMtpDrafter, OriginalMtpEmbedding, OriginalMtpForwardProgram,
+    DraftKvSources, OriginalMtpDraftProgram, OriginalMtpDrafter, OriginalMtpEmbedding, OriginalMtpForwardProgram,
     OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpPrefill, OriginalMtpPrefillWeights,
     OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix, OriginalMtpRetainedScalarWeights,
-    OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, OriginalMtpStepOutput,
+    OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, OriginalMtpStepOutput, PrefillRows, RecordRun,
 };
 struct Page {
     runs: [Box<[u8]>; 4],

@@ -170,21 +170,16 @@ pub(super) fn launch_down_plain<'ctx>(
     matrix: CachedMoeMatrix<'_, '_>,
     input: &DeviceBuffer<'ctx>,
     out: &mut DeviceBuffer<'ctx>,
-    columns: usize,
-    format: RoutedFormat,
+    columns: DownColumns,
 ) -> Result<std::result::Result<(), DriverError>> {
+    let DownColumns { total, format } = columns;
     Ok(match matrix {
-        CachedMoeMatrix::Raw(raw) => context.project_routed_down_columns(
-            raw,
-            input,
-            out,
-            leleka_cuda_driver::DownColumns { total: columns, format },
-        ),
+        CachedMoeMatrix::Raw(raw) => context.project_routed_down_columns(raw, input, out, columns),
         CachedMoeMatrix::Dual(actual, owner) => {
             if dual_routed_format(actual) != format {
                 return Err(Error::IdentityMismatch);
             }
-            owner.native_down_columns(input, u32::try_from(columns).map_err(|_| Error::Overflow)?, out)
+            owner.native_down_columns(input, u32::try_from(total).map_err(|_| Error::Overflow)?, out)
         }
     })
 }

@@ -183,8 +183,8 @@ pub use original_int8::{
 };
 
 pub use original_int8::{
-    CompletedDraftKv, CompressedEmbedding, DraftKvFallback, DraftKvOutcome, DraftKvPolicy, OriginalMtpEmbedding,
-    OriginalMtpPrefill, OriginalMtpPrefillWeights,
+    CompletedDraftKv, CompressedEmbedding, DraftKvFallback, DraftKvOutcome, DraftKvPolicy, DraftKvSources,
+    OriginalMtpEmbedding, OriginalMtpPrefill, OriginalMtpPrefillWeights, PrefillRows, RecordRun,
 };
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]

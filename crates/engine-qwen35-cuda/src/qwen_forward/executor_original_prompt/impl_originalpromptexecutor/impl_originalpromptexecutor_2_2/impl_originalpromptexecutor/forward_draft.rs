@@ -2,7 +2,8 @@
 
 #[allow(unused_imports)]
 use super::*;
-use leleka_cuda_driver::{MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace, OriginalMtpActor};
+use crate::qwen_forward::prompt_device_rows::{DraftKvRequest, FinalPromptSources};
+use leleka_cuda_driver::{MtpInt8Snapshot, MtpOriginalInt8, NativeBatchWorkspace, OriginalMtpActor, RecordRun};
 
 /// The read-only inputs both draft-KV producers (batched and scalar fallback) take from the chunk.
 struct DraftKvInputs<'a, 'ctx> {
@@ -13,6 +14,12 @@ struct DraftKvInputs<'a, 'ctx> {
     final_row: &'a PromptDeviceFinal,
     sample: &'a OriginalPromptSample,
     context: &'ctx Context<'ctx>,
+}
+
+/// The batched draft producer and the batch workspace it records through.
+struct BatchedDraftDevice<'a, 'ctx> {
+    producer: &'a mut OriginalMtpPrefill<'ctx>,
+    workspace: &'a mut NativeBatchWorkspace<'ctx>,
 }
 
 /// The ring and its snapshot the draft KV is written into, and the first position that is still needed.
@@ -124,7 +131,8 @@ impl<'ctx> DraftKvInputs<'_, 'ctx> {
             self.dense.native_batch_workspace(self.binding, self.context)?.ok_or(Error::IdentityMismatch)?;
         let batched_ring = (&mut *ring, prior, first_needed);
         let batched = (embedding, (policy, &mut *cancelled));
-        let outcome = self.record_batched(rows, producer, &mut workspace, batched_ring, batched)?;
+        let device = BatchedDraftDevice { producer, workspace: &mut workspace };
+        let outcome = self.record_batched(rows, device, batched_ring, batched)?;
         let scalar = (scalar_owners, (ring, prior, first_needed), (policy, cancelled));
         let outcome = self.scalar_fallback(outcome, rows, &mut workspace, scalar)?;
         trace_outcome("after scalar fallback", &outcome);
@@ -134,27 +142,24 @@ impl<'ctx> DraftKvInputs<'_, 'ctx> {
     fn record_batched(
         &self,
         rows: &mut PromptDeviceRows<'_, '_, '_, 'ctx>,
-        producer: &mut OriginalMtpPrefill<'ctx>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
+        device: BatchedDraftDevice<'_, 'ctx>,
         (ring, prior, first_needed): DraftRing<'_, 'ctx>,
         (embedding, (policy, cancelled)): DraftExtras<'_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<OriginalPromptDraftOutcome> {
-        let outcome = rows.record_original_draft_kv(
-            self.binding,
-            self.dense,
-            self.moe,
-            self.txn,
-            self.final_row,
-            self.sample.next(),
-            producer,
-            workspace,
-            ring,
-            prior,
-            embedding.borrow(self.binding, self.context)?,
-            first_needed,
-            &policy.kv,
-            cancelled,
-        )?;
+        let BatchedDraftDevice { producer, workspace } = device;
+        let sources = FinalPromptSources {
+            binding: self.binding,
+            dense: self.dense,
+            mtp: self.moe,
+            txn: self.txn,
+            preview: self.final_row,
+            last_next: self.sample.next(),
+        };
+        let mut cancelled = cancelled;
+        let run = RecordRun { workspace, ring, cancelled: &mut cancelled };
+        let embedding = embedding.borrow(self.binding, self.context)?;
+        let request = DraftKvRequest { prior, embedding, first_needed, policy: &policy.kv };
+        let outcome = rows.record_original_draft_kv(sources, producer, run, request)?;
         if let OriginalPromptDraftOutcome::Fallback(reason) = &outcome {
             crate::bringup_trace!("DBG fallback reason: {reason:?}");
         }

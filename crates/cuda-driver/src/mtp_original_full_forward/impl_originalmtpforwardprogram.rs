@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use abi::LaunchShape;
 
 impl OriginalMtpForwardProgram<'_> {
     /// The only public execution surface is the real typed capture token. Input,
@@ -63,14 +64,8 @@ impl OriginalMtpForwardProgram<'_> {
             tail.modules[13].copy2d(split, stream)?;
         }
         if (command.asset == 19 || command.asset == symbols::DAILY_ASSET) && command.index == 0 {
-            ring.physical.modules[1].as_ref().ok_or(Error::ContextPoisoned)?.launch(
-                2,
-                [8, 1, 1],
-                [256, 1, 1],
-                0,
-                stream,
-                window,
-            )?;
+            let shape = LaunchShape::new([8, 1, 1], [256, 1, 1], 0);
+            ring.physical.modules[1].as_ref().ok_or(Error::ContextPoisoned)?.launch(2, shape, stream, window)?;
         }
         tail.modules[command.asset].launch(
             command.index,

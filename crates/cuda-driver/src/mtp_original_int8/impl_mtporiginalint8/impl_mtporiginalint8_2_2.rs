@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use abi::LaunchShape;
 
 impl<'ctx> MtpOriginalInt8<'ctx> {
     pub(in super::super) fn validate(&self) -> Result<()> {
@@ -123,9 +124,12 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         if op.is_ok() {
             for command in commands {
                 let result = match command {
-                    Command::Kernel { asset, index, grid, block, args } => modules[*asset]
-                        .as_ref()
-                        .map_or(Err(Error::ContextPoisoned), |m| m.launch(*index, *grid, *block, 0, stream, args)),
+                    Command::Kernel { asset, index, grid, block, args } => {
+                        let shape = LaunchShape::new(*grid, *block, 0);
+                        modules[*asset]
+                            .as_ref()
+                            .map_or(Err(Error::ContextPoisoned), |m| m.launch(*index, shape, stream, args))
+                    }
                     Command::Copy { dst, src, bytes } => {
                         modules[1].as_ref().map_or(Err(Error::ContextPoisoned), |m| m.copy(*dst, *src, *bytes, stream))
                     }

@@ -65,7 +65,7 @@ impl GrStage {
         }
         let operands = gather_batch(binding, &rows)?;
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if let Some(values) = queued_inject(binding, context, cache, &failed, &operands, rows.len())? {
+        if let Some(values) = queued_inject(binding, context, cache, &failed, &operands)? {
             return finish_queued(binding, context, cache, rows, values);
         }
         device_inject(binding, context, cache, &failed, rows, &operands)

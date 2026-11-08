@@ -75,6 +75,28 @@ pub struct OriginalMtpPrefillWeights<'a, 'ctx> {
     pub value: &'a DeviceBuffer<'ctx>,
     pub key_norm: &'a DeviceBuffer<'ctx>,
 }
+/// The prompt rows whose draft KV `OriginalMtpPrefill::record` writes: their tokens, the KV cell of the first token and
+/// the first row that is still missing (earlier rows are already recorded).
+#[derive(Clone, Copy)]
+pub struct PrefillRows<'a> {
+    pub tokens: &'a [i32],
+    pub cell0: usize,
+    pub first_needed: usize,
+}
+/// What the draft KV of those rows is computed from: the prior ring snapshot, the draft policy, the MTP weights and
+/// the embedding table.
+pub struct DraftKvSources<'a, 'ctx> {
+    pub prior: &'a MtpInt8Snapshot,
+    pub policy: &'a DraftKvPolicy,
+    pub weights: OriginalMtpPrefillWeights<'a, 'ctx>,
+    pub embedding: OriginalMtpEmbedding<'a, 'ctx>,
+}
+/// The batch workspace and the draft ring that one `record` walk mutates, with its cancellation poll.
+pub struct RecordRun<'a, 'ctx, C> {
+    pub workspace: &'a mut NativeBatchWorkspace<'ctx>,
+    pub ring: &'a mut MtpOriginalInt8<'ctx>,
+    pub cancelled: &'a mut C,
+}
 /// Entire real embedding source, never a borrowed raw pointer supplied by the
 /// public protocol. Construction is private to authenticated source adapters.
 pub struct OriginalMtpEmbedding<'a, 'ctx> {
