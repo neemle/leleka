@@ -25,11 +25,11 @@ macro_rules! prepare_window {
 }
 
 /// The loan of the loaded stages every scalar step, window preparation and decoder window runs against.
-struct Shared<'a, 'o, 'p, 'k, 'd> {
-    binding: &'a ModelBinding,
-    output: &'a OutputStage<'o, 'p>,
-    dense: &'a DenseWeightCache<'d>,
-    kar: &'a mut KarPleCache<'k>,
+pub(super) struct Shared<'a, 'o, 'p, 'k, 'd> {
+    pub(super) binding: &'a ModelBinding,
+    pub(super) output: &'a OutputStage<'o, 'p>,
+    pub(super) dense: &'a DenseWeightCache<'d>,
+    pub(super) kar: &'a mut KarPleCache<'k>,
 }
 
 /// The tokens and draft snapshots every later phase compares against.

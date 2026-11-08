@@ -20,7 +20,7 @@ pub(in crate::qwen_forward) use state::MtpCheckpoint;
 pub(in crate::qwen_forward) use state::MtpChunkNumericSnapshot;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use state::PrefixDraftSnapshot;
-pub(super) use state::{DenseKv, MtpChunkStage, MtpKvPrefill, MtpSession, ReadyMtpKvPrefill};
+pub(super) use state::{ChunkModel, DenseKv, MtpChunkStage, MtpKvPrefill, MtpSession, ReadyMtpKvPrefill};
 
 /// Created only from a successful current target product or a checked draft
 /// successor. Reset/rewind invalidates every prior branch capability.

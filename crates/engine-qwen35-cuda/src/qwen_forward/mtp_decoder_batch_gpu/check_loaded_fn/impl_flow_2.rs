@@ -99,15 +99,12 @@ impl<'ctx> Flow<'_, 'ctx, '_, '_, '_, '_> {
 }
 
 pub(in super::super) fn check_loaded<'ctx>(
-    binding: &ModelBinding,
+    shared: Shared<'_, '_, '_, '_, '_>,
     context: &'ctx Rc<leleka_cuda_driver::Context<'ctx>>,
-    output: &OutputStage<'_, '_>,
-    kar: &mut KarPleCache<'_>,
     cache_slot: &mut Option<MoeWeightCache<'ctx>>,
-    dense: &DenseWeightCache<'_>,
 ) -> Report {
-    admit_binding(binding);
-    let mut flow = Flow::open(Shared { binding, output, dense, kar }, context, cache_slot);
+    admit_binding(shared.binding);
+    let mut flow = Flow::open(shared, context, cache_slot);
     let prefix = flow.reference_prefix();
     let Chain { refs, seed_expected, expected0, expected1, expected_tail, expected_continued } =
         flow.reference_tail(prefix);

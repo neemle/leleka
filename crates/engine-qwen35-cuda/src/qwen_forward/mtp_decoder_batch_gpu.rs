@@ -139,8 +139,9 @@ fn authentic_scalar_first_mtp_batch_prefix_rejection_cancel_and_cleanup() {
     let mut kar = KarPleCache::new(context.as_ref(), binding.kar_ple_binding().unwrap()).unwrap();
     let mut cache = Some(MoeWeightCache::new(&binding, context.as_ref()).unwrap());
     let dense = DenseWeightCache::new(&binding, context.as_ref()).unwrap();
-    let numerical =
-        catch_unwind(AssertUnwindSafe(|| check_loaded(&binding, &context, &output, &mut kar, &mut cache, &dense)));
+    let numerical = catch_unwind(AssertUnwindSafe(|| {
+        check_loaded(Shared { binding: &binding, output: &output, dense: &dense, kar: &mut kar }, &context, &mut cache)
+    }));
     let down = teardown(&context, output, kar, (cache, dense));
     let closed = Rc::try_unwrap(context).ok().map(|c| c.close());
     drop(binding);
@@ -174,4 +175,4 @@ use impl_collection::row_matches;
 #[path = "mtp_decoder_batch_gpu/check_loaded_fn.rs"]
 mod check_loaded_fn;
 #[allow(unused_imports)]
-use check_loaded_fn::check_loaded;
+use check_loaded_fn::{Shared, check_loaded};

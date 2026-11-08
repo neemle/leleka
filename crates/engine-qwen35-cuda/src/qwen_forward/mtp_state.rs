@@ -14,7 +14,7 @@ mod warming;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use chunk::MtpChunkNumericSnapshot;
 pub(in crate::qwen_forward) use chunk::MtpChunkStage;
-pub(in crate::qwen_forward) use warming::{MtpKvPrefill, ReadyMtpKvPrefill};
+pub(in crate::qwen_forward) use warming::{ChunkModel, MtpKvPrefill, ReadyMtpKvPrefill};
 struct CellPair {
     key: Box<[u8]>,
     value: Box<[u8]>,
