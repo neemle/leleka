@@ -205,11 +205,10 @@ impl<P: OriginalServePort> OriginalDraftEngine<ServedWindow<P::Window>> for Orig
     fn full_target_seed(
         &mut self,
         verified: &ServedWindow<P::Window>,
-        row: usize,
-        cell: i64,
-        token: i32,
+        seed: TargetSeedRow,
         coupled: bool,
     ) -> Result<DraftPick> {
+        let TargetSeedRow { row, cell, token } = seed;
         self.usable()?;
         self.window_ok(verified)?;
         self.admit_seed(verified, row, cell, token)?;
@@ -218,15 +217,14 @@ impl<P: OriginalServePort> OriginalDraftEngine<ServedWindow<P::Window>> for Orig
             return Err(Error::IdentityMismatch);
         }
         let max_picks = self.plan_drafts.max(1);
-        let completion = self.port.draft_committed(
-            &verified.window,
-            verified.position,
-            row,
-            &verified.outputs[..verified.t],
-            self.plan_drafts,
-            self.min_p,
-            coupled,
-        )?;
+        let committed = CommittedWindow {
+            window: &verified.window,
+            position: verified.position,
+            accepted_row: row,
+            outputs: &verified.outputs[..verified.t],
+        };
+        let limits = DraftLimits { max_drafts: self.plan_drafts, min_p: self.min_p };
+        let completion = self.port.draft_committed(committed, limits, coupled)?;
         completion.validate(self.vocabulary, max_picks, cell, row)?;
         let pick = self.cached_pick(&completion, 0);
         self.draft = DraftStage::Seeded { completion, next: 1 };

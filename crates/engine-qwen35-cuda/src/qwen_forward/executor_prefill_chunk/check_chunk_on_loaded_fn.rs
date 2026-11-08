@@ -5,7 +5,8 @@
 
 #[allow(unused_imports)]
 use super::*;
-use crate::qwen_forward::executor::{PrefillStepProduct, TargetStepProduct};
+use crate::qwen_forward::executor::{PrefillStepProduct, StepCaches, StepRequest, TargetStepProduct};
+use crate::qwen_forward::mtp::KnownNext;
 use crate::qwen_forward::mtp::MtpChunkNumericSnapshot;
 use crate::qwen_forward::mtp_decode::MtpDecoder;
 use crate::qwen_forward::session::ResetReplaySnapshot;
@@ -65,25 +66,15 @@ impl Rig<'_, '_, '_, '_, '_, '_> {
 
     fn prefill(&mut self, ids: &Ids, (token, n): (TokenId, u64), what: &str) -> PrefillStepProduct {
         let position = ids.position(n);
-        let kar = Some(&mut *self.kar);
-        QwenForward::prefill_for_mtp_cached(
-            self.binding,
-            token,
-            position,
-            self.session,
-            self.output,
-            kar,
-            self.moe,
-            self.dense,
-        )
-        .expect(what)
+        let request = StepRequest { binding: self.binding, token, position };
+        let caches = StepCaches { kar: Some(&mut *self.kar), moe: Some(&mut *self.moe), dense: Some(self.dense) };
+        QwenForward::prefill_for_mtp_cached(request, self.session, self.output, caches).expect(what)
     }
 
     fn step_final(&mut self, ids: &Ids) -> TargetStepProduct {
-        let (kar, moe) = (Some(&mut *self.kar), Some(&mut *self.moe));
-        let position = ids.position(3);
-        let (binding, output, dense) = (self.binding, self.output, Some(self.dense));
-        QwenForward::step_for_mtp_cached(binding, ids.ids[3], position, self.session, output, kar, moe, dense)
+        let caches = StepCaches { kar: Some(&mut *self.kar), moe: Some(&mut *self.moe), dense: Some(self.dense) };
+        let request = StepRequest { binding: self.binding, token: ids.ids[3], position: ids.position(3) };
+        QwenForward::step_for_mtp_cached(request, self.session, self.output, caches)
             .expect("scalar final target refused")
     }
 
@@ -120,7 +111,12 @@ impl Rig<'_, '_, '_, '_, '_, '_> {
             let source = self.prefill(ids, (ids.ids[index], index as u64), "scalar known-next target refused");
             let successor = ids.ids[index + 1];
             draft
-                .warm_prefill(self.binding, self.session, &source, successor, self.moe)
+                .warm_prefill(
+                    self.binding,
+                    self.session,
+                    KnownNext { source: &source, next_token: successor },
+                    self.moe,
+                )
                 .expect("scalar known-next warm refused");
         }
         let source = self.step_final(ids);
@@ -142,10 +138,12 @@ impl Rig<'_, '_, '_, '_, '_, '_> {
         source: &TargetStepProduct,
     ) -> (ResetReplaySnapshot, MtpChunkNumericSnapshot) {
         let (binding, next) = (self.binding, ids.next);
-        draft.warm_retained(binding, self.session, source, next, self.moe).expect("scalar retained edge refused");
+        draft
+            .warm_retained(binding, self.session, KnownNext { source, next_token: next }, self.moe)
+            .expect("scalar retained edge refused");
         let continuation = self.prefill(ids, (next, 4), "scalar continuation refused");
         draft
-            .warm_prefill(binding, self.session, &continuation, ids.follow, self.moe)
+            .warm_prefill(binding, self.session, KnownNext { source: &continuation, next_token: ids.follow }, self.moe)
             .expect("scalar continuation warm refused");
         let state = self.snapshot("scalar continuation state invalid");
         (state, draft.test_chunk_snapshot())
@@ -232,13 +230,20 @@ impl Rig<'_, '_, '_, '_, '_, '_> {
         assert!(candidate.test_chunk_eq(&baseline.draft), "actual draft KV/residual mismatch");
         let (binding, next) = (self.binding, ids.next);
         candidate.validate_resume(binding, self.session, &actual, &[0, 1, 0, 1]).expect("chunk resume fence refused");
-        candidate.warm_retained(binding, self.session, &actual, next, self.moe).expect("chunk retained edge refused");
+        candidate
+            .warm_retained(binding, self.session, KnownNext { source: &actual, next_token: next }, self.moe)
+            .expect("chunk retained edge refused");
     }
 
     /// The continuation row after the chunk matches the scalar continuation.
     fn compare_continuation(&mut self, ids: &Ids, baseline: &Baseline, candidate: &mut MtpDecoder) {
         let continuation = self.prefill(ids, (ids.next, 4), "chunk continuation refused");
-        let warm = candidate.warm_prefill(self.binding, self.session, &continuation, ids.follow, self.moe);
+        let warm = candidate.warm_prefill(
+            self.binding,
+            self.session,
+            KnownNext { source: &continuation, next_token: ids.follow },
+            self.moe,
+        );
         warm.expect("chunk continuation warm refused");
         let state = self.snapshot("chunk continuation invalid");
         assert!(baseline.continued_state.numeric_eq(&state), "continued target mismatch");

@@ -4,6 +4,13 @@
 use super::super::dense_weight_cache::GrResident;
 use super::*;
 
+/// What one GR read consumes: the residual role being read, whose token/layer it belongs to and its streams.
+pub(super) struct GrReadSource<'streams> {
+    role: GrRole,
+    identity: TokenLayer,
+    streams: &'streams [f32],
+}
+
 impl GrStage {
     pub(in super::super) fn apply<'cache, 'ctx>(
         binding: &ModelBinding,
@@ -22,7 +29,8 @@ impl GrStage {
             return Err(Error::IdentityMismatch);
         }
         let identity = TokenLayer::new(input.token(), input.position(), layer);
-        Self::read(binding, GrRole::Attention(layer.get()), identity, input.streams().values(), txn, cache)
+        let source = GrReadSource { role: GrRole::Attention(layer.get()), identity, streams: input.streams().values() };
+        Self::read(binding, source, txn, cache)
     }
 
     pub(in super::super) fn read_ffn<'cache, 'ctx>(
@@ -34,7 +42,9 @@ impl GrStage {
     ) -> Result<GrRead<'cache, 'ctx>> {
         residual.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
         residual.identity.validate(txn.token(), txn.position(), layer)?;
-        Self::read(binding, GrRole::Ffn(layer.get()), residual.identity, residual.streams(), txn, cache)
+        let source =
+            GrReadSource { role: GrRole::Ffn(layer.get()), identity: residual.identity, streams: residual.streams() };
+        Self::read(binding, source, txn, cache)
     }
 
     pub(in super::super) fn read_attention<'cache, 'ctx>(
@@ -54,14 +64,12 @@ impl GrStage {
         residual.validate_origin(&binding.identity(), GrRole::Ffn(previous))?;
         let previous_layer = LayerId::new(u64::from(previous), Dimension::new(u64::from(binding.layer_count()))?)?;
         residual.identity.validate(txn.token(), txn.position(), previous_layer)?;
-        Self::read(
-            binding,
-            GrRole::Attention(layer.get()),
-            TokenLayer::new(txn.token(), txn.position(), layer),
-            residual.streams(),
-            txn,
-            cache,
-        )
+        let source = GrReadSource {
+            role: GrRole::Attention(layer.get()),
+            identity: TokenLayer::new(txn.token(), txn.position(), layer),
+            streams: residual.streams(),
+        };
+        Self::read(binding, source, txn, cache)
     }
 
     pub(in super::super) fn read_attention_after_ple<'cache, 'ctx>(
@@ -78,17 +86,17 @@ impl GrStage {
         }
         ple.validate_origin(&binding.identity())?;
         ple.identity().validate(txn.token(), txn.position(), layer)?;
-        Self::read(binding, GrRole::Attention(1), ple.identity(), ple.streams(), txn, cache)
+        let source = GrReadSource { role: GrRole::Attention(1), identity: ple.identity(), streams: ple.streams() };
+        Self::read(binding, source, txn, cache)
     }
 
     pub(super) fn read<'cache, 'ctx>(
         binding: &ModelBinding,
-        role: GrRole,
-        identity: TokenLayer,
-        streams: &[f32],
+        source: GrReadSource<'_>,
         txn: &mut QwenStepTxn,
         cache: Option<&'cache DenseWeightCache<'ctx>>,
     ) -> Result<GrRead<'cache, 'ctx>> {
+        let GrReadSource { role, identity, streams } = source;
         let context = Self::admit_read(binding, identity, streams, txn)?;
         let resident = cache.map(|c| c.gr(binding, role)).transpose()?;
         let weights = resolve_gr_weights(binding, role, resident)?;

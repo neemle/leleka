@@ -214,5 +214,6 @@ impl ChunkDraftPublication for ReadyMtpKvPrefill<'_, '_> {
 }
 #[path = "mtp_state_warming/stage.rs"]
 mod stage;
+pub(in crate::qwen_forward) use stage::ChunkModel;
 #[path = "mtp_state_warming/validate.rs"]
 mod validate;

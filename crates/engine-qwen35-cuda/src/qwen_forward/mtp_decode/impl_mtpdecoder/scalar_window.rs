@@ -1,8 +1,9 @@
-//! Moved out of the parent module by STRA-338: impl MtpDecoder (3).
+//! The scalar MTP window: draft chain, rewind, then verified catch-up one target step at a time.
 
 #[allow(unused_imports)]
 use super::*;
 
+use crate::qwen_forward::executor::{StepCaches, StepRequest};
 use crate::qwen_forward::mtp::MtpCheckpoint;
 
 type WindowResult<T> = std::result::Result<T, MtpWindowError>;
@@ -15,7 +16,6 @@ struct ScalarCtx<'a, 'c, 'd, 'x> {
     eos: Option<TokenId>,
     limit: usize,
     source_position: u64,
-    first: TokenId,
 }
 
 impl ScalarCtx<'_, '_, '_, '_> {
@@ -32,6 +32,15 @@ struct ScalarState {
     candidates: Vec<TokenId>,
     tokens: Vec<TokenId>,
     latest: Option<TargetStepProduct>,
+    /// The authoritative target prediction the next candidate is checked against.
+    expected: TokenId,
+}
+
+/// The target product and the candidate token the first draft step of a chain is anchored to.
+#[derive(Clone, Copy)]
+struct DraftAnchor<'a> {
+    latest: Option<&'a TargetStepProduct>,
+    candidate: TokenId,
 }
 
 /// Validate the source and size the window. `Err(eos)` is a trivially empty window (nothing remaining, or the
@@ -73,31 +82,27 @@ fn empty_window(latest: TargetStepProduct, eos: bool) -> MtpVerifiedWindow {
 }
 
 impl MtpDecoder {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn window_scalar(
         &mut self,
-        binding: &ModelBinding,
-        source: TargetStepProduct,
-        target: &mut QwenSession<'_>,
-        output: &OutputStage<'_, '_>,
-        mut kar_cache: Option<&mut KarPleCache<'_>>,
-        cache: &mut MoeWeightCache<'_>,
-        dense_cache: &DenseWeightCache<'_>,
-        spec: MtpWindowSpec,
+        request: MtpWindowRequest<'_>,
+        mut owners: WindowOwners<'_, '_, '_, '_, '_, '_>,
         mut cancelled: impl FnMut() -> bool,
     ) -> WindowResult<MtpVerifiedWindow> {
-        let (first, source_position, limit) = match scalar_start(binding, &source, target, &spec, &mut cancelled)? {
+        let MtpWindowRequest { binding, source, spec } = request;
+        let start = scalar_start(binding, &source, owners.target, &spec, &mut cancelled)?;
+        let (first, source_position, limit) = match start {
             Ok(start) => start,
             Err(eos) => return Ok(empty_window(source, eos)),
         };
-        let (target_prior, mut state) = (target.checkpoint()?, self.scalar_state(first, source, limit)?);
-        let cx = ScalarCtx { binding, output, dense_cache, eos: spec.eos, limit, source_position, first };
-        match self.scalar_body(&cx, target, &mut kar_cache, cache, &mut cancelled, &mut state) {
+        let (target_prior, mut state) = (owners.target.checkpoint()?, self.scalar_state(first, source, limit)?);
+        let (output, dense_cache) = (owners.output, owners.dense_cache);
+        let cx = ScalarCtx { binding, output, dense_cache, eos: spec.eos, limit, source_position };
+        match self.scalar_body(&cx, &mut owners, &mut cancelled, &mut state) {
             Ok((product, eos, draft_steps)) => Ok(verified_window(state.tokens, product, eos, draft_steps)),
             Err(error) => {
                 let restore = |cause: Option<Error>| {
-                    cause.inspect(|cause| target.note_mtp_failure(cause));
-                    target.restore_checkpoint(&target_prior)
+                    cause.inspect(|cause| owners.target.note_mtp_failure(cause));
+                    owners.target.restore_checkpoint(&target_prior)
                 };
                 self.scalar_rollback(&state, error, restore)?;
                 Err(error)
@@ -111,7 +116,7 @@ impl MtpDecoder {
         let mut candidates = reserve(limit + 1)?;
         candidates.push(first);
         let tokens = reserve(limit)?;
-        Ok(ScalarState { draft_priors, candidates, tokens, latest: Some(source) })
+        Ok(ScalarState { draft_priors, candidates, tokens, latest: Some(source), expected: first })
     }
 
     /// Draft chain, rewind to a fresh-epoch checkpoint, then verified catch-up against the real target. A matching
@@ -123,18 +128,16 @@ impl MtpDecoder {
     fn scalar_body(
         &mut self,
         cx: &ScalarCtx<'_, '_, '_, '_>,
-        target: &mut QwenSession<'_>,
-        kar_cache: &mut Option<&mut KarPleCache<'_>>,
-        cache: &mut MoeWeightCache<'_>,
+        owners: &mut WindowOwners<'_, '_, '_, '_, '_, '_>,
         cancelled: &mut impl FnMut() -> bool,
         st: &mut ScalarState,
     ) -> WindowResult<(TargetStepProduct, bool, usize)> {
-        self.scalar_draft_chain(cx, target, cache, cancelled, st)?;
+        self.scalar_draft_chain(cx, owners, cancelled, st)?;
         let draft_steps = st.candidates.len() - 1;
         self.draft.restore(&st.draft_priors[0])?;
         st.draft_priors.clear();
         st.draft_priors.push(self.draft.checkpoint()?);
-        let (expected, mut eos) = self.scalar_verify(cx, target, kar_cache, cache, cancelled, st)?;
+        let (expected, mut eos) = self.scalar_verify(cx, owners, cancelled, st)?;
         if Some(expected) == cx.eos {
             eos = true;
         }
@@ -149,8 +152,7 @@ impl MtpDecoder {
     fn scalar_draft_chain(
         &mut self,
         cx: &ScalarCtx<'_, '_, '_, '_>,
-        target: &mut QwenSession<'_>,
-        cache: &mut MoeWeightCache<'_>,
+        owners: &mut WindowOwners<'_, '_, '_, '_, '_, '_>,
         cancelled: &mut impl FnMut() -> bool,
         st: &mut ScalarState,
     ) -> WindowResult<()> {
@@ -163,10 +165,11 @@ impl MtpDecoder {
             if Some(candidate) == cx.eos {
                 break;
             }
-            let input = self.scalar_chain_input(cx, target, cache, previous.as_ref(), st, candidate)?;
-            let product =
-                mtp::step(cx.binding, StepSessions { target, draft: &mut self.draft }, input, cx.output, cache)?;
-            st.candidates.push(product.predicted(cx.binding, target)?);
+            let anchor = DraftAnchor { latest: st.latest.as_ref(), candidate };
+            let input = self.scalar_chain_input(cx, owners, previous.as_ref(), anchor)?;
+            let sessions = StepSessions { target: &mut *owners.target, draft: &mut self.draft };
+            let product = mtp::step(cx.binding, sessions, input, cx.output, owners.cache)?;
+            st.candidates.push(product.predicted(cx.binding, owners.target)?);
             previous = Some(product);
         }
         Ok(())
@@ -175,23 +178,17 @@ impl MtpDecoder {
     fn scalar_chain_input(
         &self,
         cx: &ScalarCtx<'_, '_, '_, '_>,
-        target: &QwenSession<'_>,
-        cache: &MoeWeightCache<'_>,
+        owners: &WindowOwners<'_, '_, '_, '_, '_, '_>,
         previous: Option<&mtp::MtpStepProduct>,
-        st: &ScalarState,
-        candidate: TokenId,
+        anchor: DraftAnchor<'_>,
     ) -> Result<MtpInput> {
+        let (target, cache) = (&*owners.target, &*owners.cache);
         match previous {
             Some(product) => MtpInput::from_previous(cx.binding, target, &self.draft, product, cache),
             None => {
-                let latest = st.latest.as_ref().ok_or(Error::IdentityMismatch)?;
-                MtpInput::from_target(
-                    cx.binding,
-                    target,
-                    &self.draft,
-                    KnownNext { source: latest, next_token: candidate },
-                    cache,
-                )
+                let latest = anchor.latest.ok_or(Error::IdentityMismatch)?;
+                let next = KnownNext { source: latest, next_token: anchor.candidate };
+                MtpInput::from_target(cx.binding, target, &self.draft, next, cache)
             }
         }
     }
@@ -201,86 +198,65 @@ impl MtpDecoder {
     fn scalar_verify(
         &mut self,
         cx: &ScalarCtx<'_, '_, '_, '_>,
-        target: &mut QwenSession<'_>,
-        kar_cache: &mut Option<&mut KarPleCache<'_>>,
-        cache: &mut MoeWeightCache<'_>,
+        owners: &mut WindowOwners<'_, '_, '_, '_, '_, '_>,
         cancelled: &mut impl FnMut() -> bool,
         st: &mut ScalarState,
     ) -> WindowResult<(TokenId, bool)> {
-        let mut expected = cx.first;
         let mut eos = false;
         for index in 0..cx.limit.min(st.candidates.len()) {
             if cancelled() {
                 return Err(MtpWindowError::Cancelled);
             }
-            if Some(expected) == cx.eos {
+            if Some(st.expected) == cx.eos {
                 eos = true;
                 break;
             }
             let candidate = st.candidates[index];
-            if candidate != expected {
+            if candidate != st.expected {
                 break;
             }
-            expected = self.scalar_accept(cx, target, kar_cache, cache, cancelled, st, expected)?;
+            self.scalar_accept(cx, owners, cancelled, st)?;
             st.tokens.push(candidate);
         }
-        Ok((expected, eos))
+        Ok((st.expected, eos))
     }
 
     /// Rebuild persistent cell i from CURRENT actual target R_i and verified token i+1 before target advancement
     /// invalidates R_i. Do not call warm(): its nested rewind would invalidate this window's fresh-epoch rollback
-    /// checkpoint on failure. The new prediction is read while the product is still current.
-    #[allow(clippy::too_many_arguments)]
+    /// checkpoint on failure. The new prediction is read while the product is still current and becomes the next
+    /// expected token.
     fn scalar_accept(
         &mut self,
         cx: &ScalarCtx<'_, '_, '_, '_>,
-        target: &mut QwenSession<'_>,
-        kar_cache: &mut Option<&mut KarPleCache<'_>>,
-        cache: &mut MoeWeightCache<'_>,
+        owners: &mut WindowOwners<'_, '_, '_, '_, '_, '_>,
         cancelled: &mut impl FnMut() -> bool,
         st: &mut ScalarState,
-        expected: TokenId,
-    ) -> WindowResult<TokenId> {
+    ) -> WindowResult<()> {
         let binding = cx.binding;
         let position = cx.next_position(st.tokens.len())?;
-        self.scalar_warm(binding, target, cache, cancelled, st, expected)?;
+        self.scalar_warm(binding, owners, cancelled, st)?;
         let position = Position::new(position, crate::qwen_forward::contract::position_dimension())?;
-        let (output, dense) = (cx.output, cx.dense_cache);
-        let kar = kar_cache.as_deref_mut();
-        let product = QwenForward::step_for_mtp_cached(
-            binding,
-            expected,
-            position,
-            target,
-            output,
-            kar,
-            Some(cache),
-            Some(dense),
-        )?;
-        let next = product.predicted(target)?;
+        let request = StepRequest { binding, token: st.expected, position };
+        let kar = owners.kar_cache.as_deref_mut();
+        let caches = StepCaches { kar, moe: Some(&mut *owners.cache), dense: Some(cx.dense_cache) };
+        let product = QwenForward::step_for_mtp_cached(request, owners.target, cx.output, caches)?;
+        st.expected = product.predicted(owners.target)?;
         st.latest = Some(product);
-        Ok(next)
+        Ok(())
     }
 
     /// Warm the persistent draft cell from the current target product, then honour cancellation.
     fn scalar_warm(
         &mut self,
         binding: &ModelBinding,
-        target: &mut QwenSession<'_>,
-        cache: &mut MoeWeightCache<'_>,
+        owners: &mut WindowOwners<'_, '_, '_, '_, '_, '_>,
         cancelled: &mut impl FnMut() -> bool,
         st: &ScalarState,
-        expected: TokenId,
     ) -> WindowResult<()> {
         let latest = st.latest.as_ref().ok_or(Error::IdentityMismatch)?;
-        let input = MtpInput::from_target(
-            binding,
-            target,
-            &self.draft,
-            KnownNext { source: latest, next_token: expected },
-            cache,
-        )?;
-        mtp::warm_step(binding, target, &mut self.draft, input, cache)?;
+        let next = KnownNext { source: latest, next_token: st.expected };
+        let input = MtpInput::from_target(binding, owners.target, &self.draft, next, owners.cache)?;
+        mtp::warm_step(binding, owners.target, &mut self.draft, input, owners.cache)?;
         if cancelled() {
             return Err(MtpWindowError::Cancelled);
         }

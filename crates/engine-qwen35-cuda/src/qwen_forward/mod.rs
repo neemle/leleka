@@ -1,6 +1,7 @@
 //! Physical Qwen stage registry. Declaring a stage does not implement it.
 //! The shared contract and explicit incomplete shells arrive in phase B.
 
+mod bound_expert;
 pub(crate) mod contract;
 pub(crate) mod dense_weight_cache;
 pub(crate) mod executor;

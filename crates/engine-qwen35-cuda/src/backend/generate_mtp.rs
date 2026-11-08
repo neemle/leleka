@@ -1,5 +1,6 @@
 //! The MTP speculative generation loop.
 use super::*;
+use crate::qwen_forward::mtp::KnownNext;
 mod tile_parts;
 use tile_parts::{begin_decoder, commit_window, emit_token_text, prefill_tiles, verified_window};
 
@@ -50,7 +51,9 @@ fn warm_retained_edge<C: Clock>(
     }
     let (vocabulary, _) = mtp_vocabulary(run)?;
     let next = TokenId::new(u64::from(next), vocabulary).map_err(|e| run.mtp_error(e))?;
-    decoder.warm_retained(run.binding, run.session, product, next, run.moe_cache).map_err(|e| run.mtp_error(e))
+    decoder
+        .warm_retained(run.binding, run.session, KnownNext { source: product, next_token: next }, run.moe_cache)
+        .map_err(|e| run.mtp_error(e))
 }
 
 /// What one iteration of the decode loop decided.

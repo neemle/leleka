@@ -263,16 +263,15 @@ impl<'ctx> MappedStage<'ctx> {
     }
     pub(super) fn with_triplet<'source, 'group, T>(
         &mut self,
-        slot: usize,
-        binding: &ModelBinding,
+        request: TripletLoanRequest<'_>,
         source: &mut MoeRoutedSourceScope<'source, 'group>,
-        member: usize,
         consume: impl FnOnce(
             [&DeviceBuffer<'ctx>; 3],
             [MoeWeightDescriptor; 3],
             &mut MoeRoutedSourceScope<'source, 'group>,
         ) -> Result<T>,
     ) -> Result<T> {
+        let TripletLoanRequest { binding, member, slot } = request;
         self.validate(binding, slot)?;
         let fresh = EphemeralRoutedOwner::keys(binding, source, member)?;
         let (keys, buffers, scratch) = self.loan_completed(slot, &fresh)?;

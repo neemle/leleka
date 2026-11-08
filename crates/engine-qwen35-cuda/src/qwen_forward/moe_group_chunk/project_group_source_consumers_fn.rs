@@ -16,6 +16,10 @@ use crate::model_binding::qwen4exp_input::MoeRoutedSourceScope;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::qwen_forward::moe_weight_cache::RoutedSourceHealth;
 
+/// The Down matrix of the only member of the routed source scope a direct group reads.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+const ONLY_MEMBER_DOWN: SourceMatrix = SourceMatrix { member: 0, role: MoeMatrixRole::Down };
+
 /// The weight cache and the opened routed-source scope the matrices of one source-backed group are read through.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 struct SourceMatrices<'a, 'cache, 'src, 'file> {
@@ -153,20 +157,25 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
         target: GateUpTarget<'_, 'ctx>,
     ) -> Result<()> {
         let GateUpTarget { grouped, format, stage } = target;
-        matrices.cache.with_matrix_routed_source(self.binding, matrices.source, 0, role, |matrix, _, _| {
-            match matrix {
-                CachedMoeMatrix::Raw(raw) => columns.project_gate_up(raw, grouped.buffer_mut()?, format),
-                CachedMoeMatrix::Dual(actual, owner) => {
-                    if dual_routed_format(actual) != format {
-                        return Err(Error::IdentityMismatch);
+        matrices.cache.with_matrix_routed_source(
+            self.binding,
+            matrices.source,
+            SourceMatrix { member: 0, role },
+            |matrix, _, _| {
+                match matrix {
+                    CachedMoeMatrix::Raw(raw) => columns.project_gate_up(raw, grouped.buffer_mut()?, format),
+                    CachedMoeMatrix::Dual(actual, owner) => {
+                        if dual_routed_format(actual) != format {
+                            return Err(Error::IdentityMismatch);
+                        }
+                        owner.native_gate_up_columns_loan(columns, grouped.buffer_mut()?)
                     }
-                    owner.native_gate_up_columns_loan(columns, grouped.buffer_mut()?)
                 }
-            }
-            .map_err(driver_error)?;
-            self.scope.finite_stage(grouped.buffer()?, stage, self.pairs.len())?;
-            Ok(())
-        })
+                .map_err(driver_error)?;
+                self.scope.finite_stage(grouped.buffer()?, stage, self.pairs.len())?;
+                Ok(())
+            },
+        )
     }
 
     fn source_swiglu(&self, buffers: &mut GroupBuffers<'ctx>) -> Result<()> {
@@ -193,8 +202,7 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
             matrices.cache.with_matrix_routed_source(
                 binding,
                 matrices.source,
-                0,
-                MoeMatrixRole::Down,
+                ONLY_MEMBER_DOWN,
                 |matrix, health, source| {
                     let projection = DownProjection { kind, format, matrix };
                     let launch = SourceDownLaunch { workspace, projection, selections: &selections };

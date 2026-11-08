@@ -5,7 +5,7 @@ use super::project_group_shared_fns::{down_format, gate_up_format, packet_target
 use super::project_group_source_consumers_fn::{SourceTail, check_source_members};
 use super::*;
 use crate::model_binding::qwen4exp_input::MoeRoutedSourceScope;
-use crate::qwen_forward::moe_weight_cache::{RoutedResidentOwner, RoutedSourceHealth};
+use crate::qwen_forward::moe_weight_cache::{RoutedResidentOwner, RoutedSourceHealth, TripletLoanRequest};
 use leleka_cuda_driver::{RoutedResidentOutputs, RoutedResidentQueue, RoutedResidentRefusal, RoutedResidentWeights};
 
 /// Projects one expert group of a packet wave through the resident queue into the row packets.
@@ -129,12 +129,12 @@ impl<'a, 'ctx> QueueRun<'a, 'ctx> {
                 self.compose_copy(compose, observed, SourceTail { health, source })
             })
         };
-        let binding = self.group.binding;
         match ephemeral_slot {
             Some(slot) => {
-                cache.with_ephemeral_triplet_routed_source(binding, source, 0, slot, &cancel_observed, consume)
+                let loan = TripletLoanRequest { binding: self.group.binding, member: 0, slot };
+                cache.with_ephemeral_triplet_routed_source(loan, source, &cancel_observed, consume)
             }
-            None => cache.with_adaptive_triplet_routed_source(binding, source, 0, consume),
+            None => cache.with_adaptive_triplet_routed_source(self.group.binding, source, 0, consume),
         }
     }
 

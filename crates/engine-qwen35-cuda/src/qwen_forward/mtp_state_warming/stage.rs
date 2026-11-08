@@ -14,6 +14,28 @@ struct StageEnv<'a, 'c> {
     original: &'a MtpSession,
     cache: &'a MoeWeightCache<'c>,
 }
+/// What a chunk scan reads and accumulates: the borrowed model handles and the coverage collected so far.
+struct ChunkScan<'a, 'c> {
+    env: StageEnv<'a, 'c>,
+    scan: Scan,
+}
+/// The model binding and the weight cache a warming chunk is staged against.
+pub(in crate::qwen_forward) struct ChunkModel<'binding, 'cache, 'ctx> {
+    pub(in crate::qwen_forward) binding: &'binding ModelBinding,
+    pub(in crate::qwen_forward) cache: &'cache MoeWeightCache<'ctx>,
+}
+/// One chunk row to scan: the row itself, the chunk's start position and the row's index within the chunk.
+struct RowAt<'a> {
+    start: usize,
+    index: usize,
+    row: &'a ChunkRowResidual,
+}
+/// A scanned row together with the MTP frame minted for it and its global index.
+struct FramedRow<'a> {
+    row: &'a ChunkRowResidual,
+    frame: &'a MtpFrame,
+    global: usize,
+}
 /// A validated row of the scan: its global index and what the target step produced for it.
 struct ScanRow {
     global: usize,
@@ -24,20 +46,20 @@ struct ScanRow {
 impl MtpKvPrefill {
     pub(in crate::qwen_forward) fn stage_chunk<'owner, 'binding>(
         &'owner mut self,
-        binding: &'binding ModelBinding,
+        model: ChunkModel<'binding, '_, '_>,
         original: &'owner mut MtpSession,
         txn: &mut QwenChunkTxn<'_, '_>,
-        cache: &MoeWeightCache<'_>,
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<ReadyMtpKvPrefill<'owner, 'binding>> {
+        let ChunkModel { binding, cache } = model;
         self.validate_original(binding, original, txn.original_session()?)?;
         let (start, end) = self.admit_chunk_range(txn)?;
-        let (mut scan, rows) = self.begin_scan(txn)?;
-        let env = StageEnv { binding, original, cache };
+        let (scan, rows) = self.begin_scan(txn)?;
+        let mut state = ChunkScan { env: StageEnv { binding, original, cache }, scan };
         for (index, row) in rows.iter().enumerate() {
-            self.scan_row(&env, txn, &mut scan, (start, index), (row, &mut cancelled))?;
+            self.scan_row(&mut state, txn, RowAt { start, index, row }, &mut cancelled)?;
         }
-        let Scan { cells, last, full } = scan;
+        let Scan { cells, last, full } = state.scan;
         let ready = ReadyMtpKvPrefill { owner: self, original, binding, start, end, cells, last, full };
         ready.validate(txn)?;
         Ok(ready)
@@ -66,12 +88,12 @@ impl MtpKvPrefill {
     }
     fn scan_row(
         &self,
-        env: &StageEnv<'_, '_>,
+        state: &mut ChunkScan<'_, '_>,
         txn: &mut QwenChunkTxn<'_, '_>,
-        scan: &mut Scan,
-        (start, index): (usize, usize),
-        (row, cancelled): (&ChunkRowResidual, &mut impl FnMut() -> bool),
+        at: RowAt<'_>,
+        cancelled: &mut impl FnMut() -> bool,
     ) -> Result<()> {
+        let RowAt { start, index, row } = at;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
@@ -79,7 +101,7 @@ impl MtpKvPrefill {
         let (token, position, next, _) = txn.validate_row(row)?;
         self.admit_scanned_row(global, (token, position.get()), next)?;
         if let Some(next) = next {
-            self.scan_next(env, txn, scan, row, ScanRow { global, position, next })?;
+            self.scan_next(state, txn, row, ScanRow { global, position, next })?;
         }
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
@@ -94,9 +116,8 @@ impl MtpKvPrefill {
     }
     fn scan_next(
         &self,
-        env: &StageEnv<'_, '_>,
+        state: &mut ChunkScan<'_, '_>,
         txn: &mut QwenChunkTxn<'_, '_>,
-        scan: &mut Scan,
         row: &ChunkRowResidual,
         at: ScanRow,
     ) -> Result<()> {
@@ -110,11 +131,12 @@ impl MtpKvPrefill {
             generation: self.generation,
             depth: 0,
         };
-        frame.validate(env.binding, txn.original_session()?)?;
+        frame.validate(state.env.binding, txn.original_session()?)?;
+        let framed = FramedRow { row, frame: &frame, global: at.global };
         if at.global + 2 == self.tokens.len() {
-            scan.full = Some(self.hydrate(env, txn, scan, row, (&frame, at.global))?);
+            state.scan.full = Some(self.hydrate(state, txn, framed)?);
         } else if at.global >= self.first_needed {
-            self.push_cell(env, txn, scan, row, &frame)?;
+            self.push_cell(state, txn, framed)?;
         }
         Ok(())
     }
@@ -122,13 +144,13 @@ impl MtpKvPrefill {
     /// cell required by the ordinary prior window.
     fn hydrate(
         &self,
-        env: &StageEnv<'_, '_>,
+        state: &ChunkScan<'_, '_>,
         txn: &mut QwenChunkTxn<'_, '_>,
-        scan: &Scan,
-        row: &ChunkRowResidual,
-        (frame, global): (&MtpFrame, usize),
+        framed: FramedRow<'_>,
     ) -> Result<MtpSession> {
-        let mut candidate = self.seed_candidate(env.original, scan, global)?;
+        let FramedRow { row, frame, global } = framed;
+        let env = &state.env;
+        let mut candidate = self.seed_candidate(env.original, &state.scan, global)?;
         txn.with_mtp_row(row, |target, actual_position, actual_next, streams, anchor| {
             if actual_position != frame.position || actual_next != frame.token || !anchor.same_prefix(&frame.origin) {
                 return Err(Error::IdentityMismatch);
@@ -170,12 +192,12 @@ impl MtpKvPrefill {
     }
     fn push_cell(
         &self,
-        env: &StageEnv<'_, '_>,
+        state: &mut ChunkScan<'_, '_>,
         txn: &mut QwenChunkTxn<'_, '_>,
-        scan: &mut Scan,
-        row: &ChunkRowResidual,
-        frame: &MtpFrame,
+        framed: FramedRow<'_>,
     ) -> Result<()> {
+        let FramedRow { row, frame, .. } = framed;
+        let ChunkScan { env, scan } = state;
         let product = mtp::produce_chunk_kv_only(env.binding, txn, row, frame, env.cache)?;
         let (produced, key, value) = product.consume(env.binding, txn.original_session()?, frame)?;
         super::super::validate_half(&key)?;

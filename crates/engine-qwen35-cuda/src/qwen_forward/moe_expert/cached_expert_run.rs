@@ -55,8 +55,9 @@ fn scaled_shared<'ctx>(
     activation: &DeviceBuffer<'_>,
     mut cache: Option<&mut MoeWeightCache<'_>>,
 ) -> Result<DeviceBuffer<'ctx>> {
+    let expert = BoundExpert { binding, weights, selection: MoeExpertSelection::Shared };
     let shared =
-        expert_mlp(context, binding, weights, MoeExpertSelection::Shared, activation, cache.as_deref_mut(), None)?;
+        expert_mlp(context, expert, ExpertActivation { buffer: activation, prepared: None }, cache.as_deref_mut())?;
     let shared_input = upload_f32(context, &shared)?;
     let (scalar, owned_scalar) = shared_scalar_buffers(context, binding, weights, activation, cache)?;
     let mut scaled = context.allocate(N * 4).map_err(driver_error)?;
@@ -68,14 +69,11 @@ fn scaled_shared<'ctx>(
 /// Shared expert, router-weighted combine and readback over already computed
 /// routed expert outputs (`parts` is K*N values in router slot order).
 pub(super) fn finish_with_parts(
-    context: &Context<'_>,
-    binding: &ModelBinding,
-    weights: &MoeExpertWeights,
-    activation: &DeviceBuffer<'_>,
-    route: &RoutedExperts,
+    step: &StepCuda<'_, '_, '_>,
     parts: &[f32],
     cache: Option<&mut MoeWeightCache<'_>>,
 ) -> Result<Box<[f32]>> {
+    let StepCuda { context, binding, weights, activation, route } = *step;
     let scaled = scaled_shared(context, binding, weights, activation, cache)?;
     let parts = upload_f32(context, &parts)?;
     let route_values: [f32; K] = std::array::from_fn(|i| route.weights()[i].get());
@@ -137,8 +135,10 @@ impl<'ctx> CachedRun<'_, 'ctx, '_, '_> {
         cache: &mut MoeWeightCache<'_>,
         prepared: Option<&RoutedGateUpQ8<'_>>,
     ) -> Result<ActualDown<'ctx>> {
-        let (context, binding, weights, activation) = (self.context, self.binding, self.weights, self.activation);
-        cached_mlp_down(context, binding, weights, selection, activation, cache, prepared, self.scope, self.origin)
+        let expert = BoundExpert { binding: self.binding, weights: self.weights, selection };
+        let activation = ExpertActivation { buffer: self.activation, prepared };
+        let provenance = DownProvenance { scope: self.scope, origin: self.origin };
+        cached_mlp_down(self.context, expert, activation, cache, provenance)
     }
     fn take(&self, down: ActualDown<'ctx>, selection: MoeExpertSelection) -> Result<RetainedDown<'ctx>> {
         down.take(self.origin, self.binding, self.route.identity(), selection)
@@ -204,16 +204,12 @@ impl<'ctx> CachedOwners<'ctx> {
         ]
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) fn execute_cuda_cached(
-    context: &Context<'_>,
-    binding: &ModelBinding,
-    weights: &MoeExpertWeights,
-    activation: &DeviceBuffer<'_>,
-    route: &RoutedExperts,
+    step: &StepCuda<'_, '_, '_>,
     cache: &mut MoeWeightCache<'_>,
     prepared: Option<&RoutedGateUpQ8<'_>>,
 ) -> Result<Box<[f32]>> {
+    let StepCuda { context, binding, weights, activation, route } = *step;
     cache.validate(binding, context)?;
     route.validate_binding(&binding.identity())?;
     if !weights.matches(&binding.identity(), route.identity().layer().get()) {

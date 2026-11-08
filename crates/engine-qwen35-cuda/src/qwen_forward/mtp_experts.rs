@@ -34,11 +34,7 @@ struct Bound<'a, 'c, 's, 'k> {
     session: &'a QwenSession<'s>,
     cache: &'a MoeWeightCache<'k>,
 }
-/// The device-side expert bank and the four dense shared-expert matrices.
-struct BoundWeights<'a, 'k> {
-    bank: &'a DeviceBuffer<'k>,
-    shared: [&'a DeviceBuffer<'k>; 4],
-}
+use mtp_expert_transport::ExpertWeights;
 /// Lossless byte layout only: Q2_0[half2,codes16] into separate source planes.
 struct S2Tile {
     codes: Vec<u8>,

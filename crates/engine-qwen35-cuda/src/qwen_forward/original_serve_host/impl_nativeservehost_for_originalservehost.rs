@@ -2,6 +2,8 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::original_serve_engine::{DraftLimits, FirstDraftSeed};
+use crate::qwen_forward::original_serve_native::NativeCommittedWindow;
 
 impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
     type TargetCheckpoint = LedgerCheckpoint;
@@ -112,12 +114,13 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
 
     fn draft_committed(
         &mut self,
-        accepted: AcceptedWindow<'ctx>,
-        round: DraftRound,
+        committed: NativeCommittedWindow<'ctx>,
+        limits: DraftLimits,
         _coupled: bool,
     ) -> Result<DraftCompletion> {
-        let before = self.admit_draft_origin(round.position, round.max_drafts)?;
-        let AcceptedWindow { window, selection, accepted_row } = accepted;
+        let NativeCommittedWindow { window, selection, position, accepted_row } = committed;
+        let DraftLimits { max_drafts, min_p } = limits;
+        let before = self.admit_draft_origin(position, max_drafts)?;
         let p = profile::span("draft.receipt");
         let receipt = OriginalCommittedMtpReceipt::for_published_window(
             self.binding,
@@ -132,23 +135,25 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         let _p = profile::span("draft.drafter");
         let owners =
             MtpDraftOwners { binding: self.binding, session: self.session, draft: self.draft, policy: self.policy };
-        let drafted = self.executor.draft_committed_mtp(owners, receipt, round.min_p)?;
+        let drafted = self.executor.draft_committed_mtp(owners, receipt, min_p)?;
         Self::completion_of(&drafted)
     }
     fn launch_draft(
         &mut self,
-        accepted: AcceptedWindow<'ctx>,
-        round: DraftRound,
+        committed: NativeCommittedWindow<'ctx>,
+        limits: DraftLimits,
         after: Option<&mut OriginalGpuEvent<'ctx>>,
     ) -> Result<()> {
+        let NativeCommittedWindow { window, selection, position, accepted_row } = committed;
+        let DraftLimits { max_drafts, min_p } = limits;
         if self.launched.is_some() {
             return Err(Error::IdentityMismatch);
         }
-        let before = self.admit_draft_origin(round.position, round.max_drafts)?;
+        let before = self.admit_draft_origin(position, max_drafts)?;
         let owners =
             MtpDraftOwners { binding: self.binding, session: self.session, draft: self.draft, policy: self.policy };
-        let launched =
-            self.executor.launch_committing_mtp(owners, accepted, DraftLaunch { before, after }, round.min_p)?;
+        let accepted = AcceptedWindow { window, selection, accepted_row };
+        let launched = self.executor.launch_committing_mtp(owners, accepted, DraftLaunch { before, after }, min_p)?;
         self.launched = Some(launched);
         Ok(())
     }
@@ -171,12 +176,8 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
     }
     fn draft_first(
         &mut self,
-        _seed: &(),
-        _t: usize,
-        _cell: i64,
-        _token: i32,
-        _max_drafts: usize,
-        _min_p: f32,
+        _first: FirstDraftSeed<'_, ()>,
+        _limits: DraftLimits,
         _coupled: bool,
     ) -> Result<DraftCompletion> {
         // generate.cpp calls `draft_first` only on the CLI's first window; the serve loop drafts from the

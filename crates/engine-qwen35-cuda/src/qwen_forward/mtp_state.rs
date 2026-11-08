@@ -14,7 +14,7 @@ mod warming;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use chunk::MtpChunkNumericSnapshot;
 pub(in crate::qwen_forward) use chunk::MtpChunkStage;
-pub(in crate::qwen_forward) use warming::{MtpKvPrefill, ReadyMtpKvPrefill};
+pub(in crate::qwen_forward) use warming::{ChunkModel, MtpKvPrefill, ReadyMtpKvPrefill};
 struct CellPair {
     key: Box<[u8]>,
     value: Box<[u8]>,
@@ -61,6 +61,13 @@ pub(in crate::qwen_forward) struct MtpCheckpoint {
     residual: Option<Rc<Box<[f32]>>>,
     target_owner: Option<TargetStepOrigin>,
     retained: Rc<Cell<usize>>,
+}
+
+/// The draft checkpoint taken after the first draft step, kept with the frame it was taken at so a window can
+/// restore it instead of warming the draft again.
+pub(in crate::qwen_forward) struct RetainedFirstSeed {
+    pub(in crate::qwen_forward) checkpoint: MtpCheckpoint,
+    pub(in crate::qwen_forward) frame: MtpFrame,
 }
 
 #[cfg(test)]

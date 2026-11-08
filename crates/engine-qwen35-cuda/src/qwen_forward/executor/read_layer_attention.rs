@@ -53,18 +53,26 @@ fn read_layer_one<'cache, 'ctx>(
     GrStage::read_attention_after_ple(binding, layer, &ple, txn, cache)
 }
 
+/// A layer about to be read together with the residual left by the layer before it (none for the first layer).
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[derive(Clone, Copy)]
+pub(super) struct LayerEntry<'a> {
+    pub(super) layer: LayerId,
+    pub(super) previous: Option<&'a InjectedResidual>,
+}
+
 /// Mint the actual row input without performing a scalar GR read. The real
 /// layer-one PLE history still advances in chronological transaction order;
 /// the caller completes GR only after collecting the genuine micro-window.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn prepare_layer_attention_micro(
     binding: &ModelBinding,
-    layer: LayerId,
-    previous: Option<&InjectedResidual>,
+    entry: LayerEntry<'_>,
     txn: &mut QwenStepTxn,
     cache: &DenseWeightCache<'_>,
     ple_micro: Option<&mut super::super::input::PleMicroBatchReady<'_>>,
 ) -> Result<super::super::gr::GrMicroInput> {
+    let LayerEntry { layer, previous } = entry;
     match layer.get() {
         0 => {
             if previous.is_some() {
@@ -72,7 +80,7 @@ pub(super) fn prepare_layer_attention_micro(
             }
             GrStage::prepare_micro_initial(binding, layer, txn)
         }
-        1 => prepare_layer_one_micro(binding, layer, previous, txn, cache, ple_micro),
+        1 => prepare_layer_one_micro(binding, entry, txn, cache, ple_micro),
         _ => GrStage::prepare_micro_after_ffn(binding, layer, previous.ok_or(Error::IdentityMismatch)?, txn),
     }
 }
@@ -80,12 +88,12 @@ pub(super) fn prepare_layer_attention_micro(
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn prepare_layer_one_micro(
     binding: &ModelBinding,
-    layer: LayerId,
-    previous: Option<&InjectedResidual>,
+    entry: LayerEntry<'_>,
     txn: &mut QwenStepTxn,
     cache: &DenseWeightCache<'_>,
     ple_micro: Option<&mut super::super::input::PleMicroBatchReady<'_>>,
 ) -> Result<super::super::gr::GrMicroInput> {
+    let LayerEntry { layer, previous } = entry;
     let previous = previous.ok_or(Error::IdentityMismatch)?;
     let prior = txn.ple_prior()?;
     let mut ple = diagnose(

@@ -125,36 +125,24 @@ impl<P: OriginalServePort> OriginalServePort for TracePort<P> {
     fn stage_draft_history(&mut self, consumed: &[i32], next: i32) -> Result<()> {
         tr_port("stage_draft_history", || self.0.stage_draft_history(consumed, next))
     }
-    #[allow(clippy::too_many_arguments)]
     fn draft_committed(
         &mut self,
-        window: &Self::Window,
-        position: i64,
-        accepted_row: usize,
-        outputs: &[i32],
-        max_drafts: usize,
-        min_p: f32,
+        committed: CommittedWindow<'_, Self::Window>,
+        limits: DraftLimits,
         coupled: bool,
     ) -> Result<DraftCompletion> {
-        tr_port("draft_committed", || {
-            self.0.draft_committed(window, position, accepted_row, outputs, max_drafts, min_p, coupled)
-        })
+        tr_port("draft_committed", || self.0.draft_committed(committed, limits, coupled))
     }
     fn drain_draft(&mut self) -> Result<()> {
         tr_port("drain_draft", || self.0.drain_draft())
     }
-    #[allow(clippy::too_many_arguments)]
     fn draft_first(
         &mut self,
-        seed: &Self::Seed,
-        t: usize,
-        cell: i64,
-        token: i32,
-        max_drafts: usize,
-        min_p: f32,
+        first: FirstDraftSeed<'_, Self::Seed>,
+        limits: DraftLimits,
         coupled: bool,
     ) -> Result<DraftCompletion> {
-        tr_port("draft_first", || self.0.draft_first(seed, t, cell, token, max_drafts, min_p, coupled))
+        tr_port("draft_first", || self.0.draft_first(first, limits, coupled))
     }
     fn drain_first(&mut self) -> Result<()> {
         tr_port("drain_first", || self.0.drain_first())

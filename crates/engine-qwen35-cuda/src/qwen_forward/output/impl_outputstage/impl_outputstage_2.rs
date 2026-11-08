@@ -21,8 +21,8 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         if self.sampler_wants(completed.position())? {
             return Err(Error::Unsupported(Stage::Output));
         }
-        let logits =
-            self.project_mixed(binding.identity(), completed.token(), completed.position(), &mixed, context, false)?;
+        let row = LogitsRow { binding: binding.identity(), token: completed.token(), position: completed.position() };
+        let logits = self.project_mixed(row, &mixed, context, false)?;
         self.certify_prompt_logits(binding, completed, txn, logits)
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -154,7 +154,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         }
         let logits = self.head_logits(identity, (token, position), &mixed, txn)?;
         if matches!(&logits.values, LogitValues::Compact(_)) {
-            self.finish_compact_step(binding, residual, txn, layer, &logits)?;
+            self.finish_compact_step(binding, ResidualAtLayer { residual, layer }, txn, &logits)?;
         }
         Ok(logits)
     }
@@ -209,18 +209,19 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         txn: &mut QwenStepTxn,
     ) -> Result<FiniteLogits> {
         let sampled = self.sampler_wants(position)?;
-        let logits = self.project_mixed(identity, token, position, mixed, txn.cuda_context()?, sampled)?;
+        let row = LogitsRow { binding: identity, token, position };
+        let logits = self.project_mixed(row, mixed, txn.cuda_context()?, sampled)?;
         if sampled { self.sample_complete(logits) } else { Ok(logits) }
     }
     /// The compact argmax is only accepted when the step is still the one it was computed for.
     fn finish_compact_step(
         &self,
         binding: &ModelBinding,
-        residual: &InjectedResidual,
+        final_residual: ResidualAtLayer<'_>,
         txn: &mut QwenStepTxn,
-        layer: LayerId,
         logits: &FiniteLogits,
     ) -> Result<()> {
+        let ResidualAtLayer { residual, layer } = final_residual;
         let (token, position) = (txn.token(), txn.position());
         let current = binding.identity();
         txn.validate_binding(&current)?;
@@ -258,14 +259,8 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         if self.sampler_wants(mixed.frame().position())? {
             return Err(Error::Unsupported(Stage::Output));
         }
-        let logits = self.project_mixed(
-            identity,
-            mixed.frame().token(),
-            mixed.frame().position(),
-            mixed.values(),
-            context,
-            false,
-        )?;
+        let row = LogitsRow { binding: identity, token: mixed.frame().token(), position: mixed.frame().position() };
+        let logits = self.project_mixed(row, mixed.values(), context, false)?;
         if matches!(&logits.values, LogitValues::Compact(_)) {
             self.finish_compact_mtp(binding, mixed, session, &logits)?;
         }

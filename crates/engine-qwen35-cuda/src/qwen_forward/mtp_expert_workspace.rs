@@ -127,7 +127,7 @@ struct QuantizedIndices {
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod fixed_workspace_gpu {
-    use super::super::mtp_expert_transport::fixed_reference;
+    use super::super::mtp_expert_transport::{ExpertWeights, FixedReference, SelectedRoute, fixed_reference};
     use super::*;
     use leleka_cuda_driver::Driver;
     const BANK_BYTES: usize = 707_788_800;
@@ -277,7 +277,7 @@ mod fixed_workspace_gpu {
         }
         fn compare_pattern(&self, storage: &mut FixedBuffers<'ctx>, mixed: &[f32]) -> usize {
             // Original allocation path and its direct unchanged quantizers FIRST.
-            let (expected, original) = fixed_reference(self.ctx, &self.bank, self.w(), mixed, IDS, ROUTE).unwrap();
+            let (expected, original) = self.reference(mixed).unwrap();
             let scales = reference_scale_sets(self.ctx, mixed, &original);
             assert_eq!(original.len(), 38);
             assert_eq!(scales.len(), 11);
@@ -327,18 +327,20 @@ mod fixed_workspace_gpu {
             let saved: [u8; 2] = corpus[at..at + 2].try_into().unwrap();
             corpus[at..at + 2].copy_from_slice(&0x7c00u16.to_le_bytes());
             self.bank.copy_from(corpus).unwrap();
-            assert_eq!(
-                fixed_reference(self.ctx, &self.bank, self.w(), mixed, IDS, ROUTE).err(),
-                Some(Error::NonFinite)
-            );
+            assert_eq!(self.reference(mixed).err(), Some(Error::NonFinite));
             assert_eq!(self.compose_with(storage, mixed, false).err(), Some(Error::NonFinite));
             storage.check().unwrap();
             corpus[at..at + 2].copy_from_slice(&saved);
             self.bank.copy_from(corpus).unwrap();
-            let (expected, _) = fixed_reference(self.ctx, &self.bank, self.w(), mixed, IDS, ROUTE).unwrap();
+            let (expected, _) = self.reference(mixed).unwrap();
             let actual = self.compose_with(storage, mixed, false).unwrap();
             exact(&expected, &actual);
             actual.len()
+        }
+        /// The original-path reference composition over the bank and the fixed route.
+        fn reference(&self, mixed: &[f32]) -> Result<FixedReference> {
+            let weights = ExpertWeights { bank: &self.bank, shared: self.w() };
+            fixed_reference(self.ctx, weights, mixed, SelectedRoute { ids: IDS, weights: ROUTE })
         }
         fn compose_with(&self, storage: &mut FixedBuffers<'ctx>, mixed: &[f32], failed: bool) -> Result<Box<[f32]>> {
             let inputs = ExpertInputs { bank: &self.bank, shared: self.w(), mixed, ids: IDS, weights: ROUTE };

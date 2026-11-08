@@ -31,8 +31,10 @@ fn project_key_value(
     resident: Option<(&DenseWeightCache<'_>, &PleResident)>,
 ) -> Result<(Box<[f32]>, Box<[f32]>)> {
     let emb = ple_upload_f32(context, embedding)?;
-    let key_values = ple_project(context, binding, weights, PleMatrixRole::Key, &emb, resident)?;
-    let value_values = ple_project(context, binding, weights, PleMatrixRole::Value, &emb, resident)?;
+    let key = PleMatrixSelection { binding, weights, role: PleMatrixRole::Key };
+    let key_values = ple_project(context, key, &emb, resident)?;
+    let value = PleMatrixSelection { binding, weights, role: PleMatrixRole::Value };
+    let value_values = ple_project(context, value, &emb, resident)?;
     emb.release().map_err(ple_driver_error)?;
     Ok((key_values, value_values))
 }
@@ -175,14 +177,20 @@ impl<'c> PleWork<'c> {
         Ok(())
     }
 }
+/// Which PLE projection matrix is read: its role (key or value), the binding it comes from and that binding's weights.
+#[derive(Clone, Copy)]
+pub(super) struct PleMatrixSelection<'a> {
+    binding: &'a ModelBinding,
+    weights: &'a PleWeights,
+    role: PleMatrixRole,
+}
 pub(super) fn ple_project(
     context: &Context<'_>,
-    binding: &ModelBinding,
-    weights: &PleWeights,
-    role: PleMatrixRole,
+    matrix: PleMatrixSelection<'_>,
     embedding: &DeviceBuffer<'_>,
     resident: Option<(&DenseWeightCache<'_>, &PleResident)>,
 ) -> Result<Box<[f32]>> {
+    let PleMatrixSelection { binding, weights, role } = matrix;
     if role == PleMatrixRole::Key
         && let Some((cache, entry)) = resident
     {

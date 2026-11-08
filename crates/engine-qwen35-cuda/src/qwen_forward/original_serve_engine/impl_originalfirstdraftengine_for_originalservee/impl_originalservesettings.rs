@@ -173,20 +173,41 @@ impl OriginalServeSettings {
         )
     }
 }
+/// The part of a request the speculative serve loop reads: prompt, new-token budget, draft confidence floor and stop
+/// tokens.
+#[derive(Clone, Copy)]
+pub(crate) struct SpeculativeRequest<'a> {
+    pub(crate) prompt: &'a [i32],
+    pub(crate) max_new: usize,
+    pub(crate) min_p: f32,
+    pub(crate) eos: &'a [i32],
+}
+
+impl<'a> SpeculativeRequest<'a> {
+    /// The speculative view of a validated serve request: its prompt, budget, draft floor and stop tokens.
+    pub(crate) fn from_request(request: &'a crate::qwen_forward::original_serve_request::ServeRequest) -> Self {
+        Self { prompt: &request.prompt, max_new: request.max_new, min_p: request.spec_min_p, eos: &request.eos }
+    }
+}
+
+/// The three hooks of the serve loop: emit the committed tokens, poll cancellation, read the clock in milliseconds.
+pub(crate) struct ServeCallbacks<Emit, Cancel, ClockMs> {
+    pub(crate) emit: Emit,
+    pub(crate) cancel: Cancel,
+    pub(crate) clock_ms: ClockMs,
+}
+
 /// generate.cpp's serve loop for one request: begin, then verify/commit, emit the committed
 /// tokens, finish the round (draft + adaptive join + drain), repeat; `finish_request` waits the
 /// last commit before anything reads the session. `emit` runs only AFTER the commit succeeded.
 pub(crate) fn serve_request<E: OriginalSpecEngine>(
     controller: &mut OriginalSpecController,
     engine: &mut E,
-    prompt: &[i32],
-    max_new: usize,
-    min_p: f32,
-    eos: &[i32],
-    mut emit: impl FnMut(&[i32]) -> Result<()>,
-    mut cancel: impl FnMut() -> bool,
-    mut clock_ms: impl FnMut() -> f64,
+    request: SpeculativeRequest<'_>,
+    callbacks: ServeCallbacks<impl FnMut(&[i32]) -> Result<()>, impl FnMut() -> bool, impl FnMut() -> f64>,
 ) -> std::result::Result<ServeOutcome, SpecError> {
+    let SpeculativeRequest { prompt, max_new, min_p, eos } = request;
+    let ServeCallbacks { mut emit, mut cancel, mut clock_ms } = callbacks;
     let begin_span = super::super::super::original_serve_profile::span("ctrl.begin_request");
     controller.begin_request(prompt, max_new, min_p, eos)?;
     drop(begin_span);

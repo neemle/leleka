@@ -36,15 +36,20 @@ fn route_shared_micro<'driver>(
     let router = cache.router(binding, layer.get())?;
     let transient = MoePrefillStage::transient_bytes(inputs.len(), MoeBf16Profile::HighOnly)?;
     moe_cache.reserve_mmq_transient(binding, current, transient)?;
-    moe_cache.with_native_shared_weights(binding, current, layer, transient, |context, weights, resources| {
-        cache.retained_context(binding, context)?;
-        let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-        let gemm = workspace.gdn_gemm().map_err(crate::qwen_forward::qsa_index::driver_error)?;
-        let window = WindowReads { binding, layer, reads: inputs };
-        let operands = WindowOperands { router, weights: &weights, combine: None };
-        let loans = PrefillLoans { current: context, resources, gemm: &gemm };
-        MoePrefillStage::route_shared_micro(window, operands, loans)
-    })
+    moe_cache.with_native_shared_weights(
+        binding,
+        current,
+        crate::qwen_forward::moe_weight_cache::SharedWeightsRequest { layer, transient_bytes: transient },
+        |context, weights, resources| {
+            cache.retained_context(binding, context)?;
+            let mut workspace = cache.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
+            let gemm = workspace.gdn_gemm().map_err(crate::qwen_forward::qsa_index::driver_error)?;
+            let window = WindowReads { binding, layer, reads: inputs };
+            let operands = WindowOperands { router, weights: &weights, combine: None };
+            let loans = PrefillLoans { current: context, resources, gemm: &gemm };
+            MoePrefillStage::route_shared_micro(window, operands, loans)
+        },
+    )
 }
 
 /// The FFN row of every proof and detached read: routed from the shared products or from the FFN read.

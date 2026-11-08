@@ -28,7 +28,8 @@ impl<'c> Env<'c> {
         mixed: &[f32],
         (ids, route): ([u32; K], [f32; K]),
     ) -> Result<Box<[f32]>> {
-        compose(self.ctx, bank, w, mixed, ids, route, self.failed.clone())
+        let route = SelectedRoute { ids, weights: route };
+        compose(self.ctx, ExpertWeights { bank, shared: w }, mixed, route, self.failed.clone())
     }
     pub(super) fn pair_cases(&self, bank: &DeviceBuffer<'_>, w: Weights<'_, '_>) {
         let ctx = self.ctx;
@@ -113,11 +114,12 @@ impl<'c> Env<'c> {
         mixed: &[f32],
     ) {
         let foreign = device.create_context(144 * 1024 * 1024).unwrap();
-        let result = compose(&foreign, bank, w, mixed, IDS, ROUTE, Rc::new(Cell::new(false)));
+        let (weights, route) = (ExpertWeights { bank, shared: w }, SelectedRoute { ids: IDS, weights: ROUTE });
+        let result = compose(&foreign, weights, mixed, route, Rc::new(Cell::new(false)));
         refusal(result, Error::IdentityMismatch, &foreign, 0, &self.refusals);
         foreign.close().unwrap();
         let low = device.create_context(DEVICE_PEAK - 1).unwrap();
-        let result = compose(&low, bank, w, mixed, IDS, ROUTE, Rc::new(Cell::new(false)));
+        let result = compose(&low, weights, mixed, route, Rc::new(Cell::new(false)));
         refusal(result, Error::InputAllocation, &low, 0, &self.refusals);
         low.close().unwrap();
     }

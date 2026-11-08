@@ -1,7 +1,9 @@
 //! The per-round seam: `OriginalServePort` over the scripted device.
 use super::{FakeDevice, model};
 use crate::qwen_forward::contract::{Error, Result};
-use crate::qwen_forward::original_serve_engine::{DraftCompletion, OriginalServePort};
+use crate::qwen_forward::original_serve_engine::{
+    CommittedWindow, DraftCompletion, DraftLimits, FirstDraftSeed, OriginalServePort,
+};
 
 /// A verify window: the rows the engine staged and the model's answer to each.
 pub(crate) struct Window {
@@ -114,14 +116,12 @@ impl OriginalServePort for FakeDevice {
 
     fn draft_committed(
         &mut self,
-        _window: &Window,
-        position: i64,
-        accepted_row: usize,
-        outputs: &[i32],
-        max_drafts: usize,
-        min_p: f32,
+        committed: CommittedWindow<'_, Window>,
+        limits: DraftLimits,
         _coupled: bool,
     ) -> Result<DraftCompletion> {
+        let CommittedWindow { position, accepted_row, outputs, .. } = committed;
+        let DraftLimits { max_drafts, min_p } = limits;
         self.log(format!("draft a={accepted_row}"));
         let (ids, probabilities) = self.draft_chain(outputs[accepted_row], max_drafts, min_p);
         Ok(DraftCompletion { ids, probabilities, first_cell: position + accepted_row as i64, accepted_row })
@@ -133,14 +133,12 @@ impl OriginalServePort for FakeDevice {
 
     fn draft_first(
         &mut self,
-        _: &(),
-        _t: usize,
-        cell: i64,
-        token: i32,
-        max_drafts: usize,
-        min_p: f32,
+        first: FirstDraftSeed<'_, ()>,
+        limits: DraftLimits,
         _coupled: bool,
     ) -> Result<DraftCompletion> {
+        let FirstDraftSeed { cell, token, .. } = first;
+        let DraftLimits { max_drafts, min_p } = limits;
         self.log("draft-first");
         let (ids, probabilities) = self.draft_chain(token, max_drafts, min_p);
         Ok(DraftCompletion { ids, probabilities, first_cell: cell, accepted_row: 0 })

@@ -24,6 +24,15 @@ enum Slot<'ctx> {
     InUse,
 }
 
+/// Which completed slot of the ephemeral owner is loaned and which member of the routed source it must equal,
+/// under which model binding.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct TripletLoanRequest<'binding> {
+    pub(in crate::qwen_forward) binding: &'binding ModelBinding,
+    pub(in crate::qwen_forward) member: usize,
+    pub(in crate::qwen_forward) slot: usize,
+}
+
 pub(in crate::qwen_forward) struct EphemeralRoutedOwner<'ctx> {
     binding: BindingIdentity,
     context: &'ctx Context<'ctx>,

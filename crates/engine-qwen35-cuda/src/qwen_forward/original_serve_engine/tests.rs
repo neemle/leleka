@@ -162,14 +162,12 @@ impl OriginalServePort for Fake {
     }
     fn draft_committed(
         &mut self,
-        w: &Win,
-        position: i64,
-        a: usize,
-        outputs: &[i32],
-        max_drafts: usize,
-        min_p: f32,
+        committed: CommittedWindow<'_, Win>,
+        limits: DraftLimits,
         _coupled: bool,
     ) -> Result<DraftCompletion> {
+        let CommittedWindow { window: w, position, accepted_row: a, outputs } = committed;
+        let DraftLimits { max_drafts, min_p } = limits;
         self.log(format!("draft a={a}"));
         if self.fails("draft") {
             return Err(Error::CudaExecution);
@@ -195,14 +193,12 @@ impl OriginalServePort for Fake {
     }
     fn draft_first(
         &mut self,
-        _: &i32,
-        _t: usize,
-        cell: i64,
-        token: i32,
-        max_drafts: usize,
-        min_p: f32,
-        _c: bool,
+        first: FirstDraftSeed<'_, i32>,
+        limits: DraftLimits,
+        _coupled: bool,
     ) -> Result<DraftCompletion> {
+        let FirstDraftSeed { cell, token, .. } = first;
+        let DraftLimits { max_drafts, min_p } = limits;
         self.log("draft-first");
         let mut ids = vec![model(token)];
         let mut probs = vec![0.9f32];
@@ -219,6 +215,10 @@ impl OriginalServePort for Fake {
     }
 }
 
+/// The window row a draft is seeded from, as the engine tests build it.
+fn seed_row(row: usize, cell: i64, token: i32) -> TargetSeedRow {
+    TargetSeedRow { row, cell, token }
+}
 fn engine(prompt: &[i32], max_t: usize) -> (OriginalServeEngine<Fake>, Rc<RefCell<World>>) {
     let (f, w) = Fake::new(prompt);
     (OriginalServeEngine::new(f, VOCAB, max_t, max_t - 1).unwrap(), w)
@@ -290,24 +290,25 @@ fn serve(
     cancel: impl FnMut() -> bool,
     fail_emit_after: Option<usize>,
 ) -> (std::result::Result<ServeOutcome, SpecError>, Vec<i32>, OriginalSpecController, OriginalServeEngine<Fake>) {
-    let (r, out, c, e, _) = serve_in(p, max_new, eos, cancel, fail_emit_after, 4096);
+    let request = SpeculativeRequest { prompt: p, max_new, min_p: 0.0, eos };
+    let (r, out, c, e, _) = serve_in(request, cancel, fail_emit_after, 4096);
     (r, out, c, e)
 }
 fn serve_in(
-    p: &[i32],
-    max_new: usize,
-    eos: &[i32],
+    request: SpeculativeRequest<'_>,
     mut cancel: impl FnMut() -> bool,
     fail_emit_after: Option<usize>,
     max_context: i64,
 ) -> ServedIn {
+    let p = request.prompt;
     let (f, w) = Fake::new(p);
     let s = serve_settings(max_context);
     let mut e = OriginalServeEngine::new(f, VOCAB, s.max_t, s.max_t - 1).unwrap();
     let mut c = s.controller().unwrap();
     let mut out = Vec::new();
     let emit = recording_emit(&mut out, Rc::clone(&w), fail_emit_after);
-    let r = serve_request(&mut c, &mut e, p, max_new, 0.0, eos, emit, &mut cancel, || 0.0);
+    let callbacks = ServeCallbacks { emit, cancel: &mut cancel, clock_ms: || 0.0 };
+    let r = serve_request(&mut c, &mut e, request, callbacks);
     (r, out, c, e, w)
 }
 

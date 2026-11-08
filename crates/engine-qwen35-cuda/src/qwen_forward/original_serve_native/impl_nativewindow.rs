@@ -182,8 +182,8 @@ where
         let launched = {
             let _p = profile::span("draft.launch");
             let after = if draft_waits_for_commit() { self.verifier.pending_commit_event() } else { None };
-            let accepted = AcceptedWindow { window: completed, selection, accepted_row };
-            self.host.launch_draft(accepted, DraftRound { position, max_drafts, min_p }, after)
+            let committed = NativeCommittedWindow { window: completed, selection, position, accepted_row };
+            self.host.launch_draft(committed, DraftLimits { max_drafts, min_p }, after)
         };
         if let Err(e) = launched {
             self.failed = true;
@@ -211,8 +211,8 @@ where
         let (completed, selection) = self.take_window_parts(window)?;
         let draft = {
             let _p = profile::span("draft.mtp");
-            let accepted = AcceptedWindow { window: completed, selection, accepted_row };
-            self.host.draft_committed(accepted, DraftRound { position, max_drafts, min_p }, coupled)
+            let committed = NativeCommittedWindow { window: completed, selection, position, accepted_row };
+            self.host.draft_committed(committed, DraftLimits { max_drafts, min_p }, coupled)
         };
         if draft.is_err() {
             self.failed = true;

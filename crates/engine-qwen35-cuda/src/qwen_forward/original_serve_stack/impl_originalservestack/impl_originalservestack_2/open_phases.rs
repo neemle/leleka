@@ -58,7 +58,8 @@ pub(super) fn load_core<'a, 'ctx>(
     let weights = load_weights(binding, context, config, ctx.layout)?;
     let mut session = QwenSession::for_binding_on_shared_device(binding, shared);
     let executor_stage = crate::memory_governor::begin("prompt executor + MTP drafter", Some(context));
-    let opened = open_executor(binding, context, config, &weights, &mut session, verifier.0, verifier.1)?;
+    let opening = ExecutorOpening::new(config, verifier.0, verifier.1);
+    let opened = open_executor(binding, context, &opening, &weights, &mut session)?;
     let (executor, draft) = opened;
     let Weights { output, embedding, kar, dense, mut moe } = weights;
     share_rt_dense_roles(config, &executor, &mut moe)?;

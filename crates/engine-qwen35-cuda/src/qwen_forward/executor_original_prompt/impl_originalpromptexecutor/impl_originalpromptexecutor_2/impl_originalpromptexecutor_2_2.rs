@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::session::original_prompt::ParkedPoint;
 
 /// The index image and mapped K/V journal of each of the twelve resident QSA layers, by layer slot.
 type QsaOwners<'ctx> =
@@ -153,7 +154,8 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
             return Err(Error::CudaExecution);
         }
         let PromptWeights { binding, dense } = weights;
-        let imported = session.import_parked(binding, dense, &mut self.layers, parked, blocks);
+        let point = ParkedPoint { session: parked, blocks };
+        let imported = session.import_parked(PromptWeights::new(binding, dense), &mut self.layers, point);
         if imported.is_err() {
             self.failed = true;
         }

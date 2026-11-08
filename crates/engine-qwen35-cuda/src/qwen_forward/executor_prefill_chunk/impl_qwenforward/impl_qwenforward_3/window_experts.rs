@@ -3,6 +3,8 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::qwen_forward::gr::GrBatchRow;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+use crate::qwen_forward::moe_expert::NativePromptFinish;
 use crate::qwen_forward::moe_expert::{ChunkFfnLayer, ExpertReady};
 use crate::qwen_forward::session::chunk::{ChunkFfnRow, PreparedLayerRow};
 
@@ -82,9 +84,12 @@ impl QwenForward {
             }
             ChunkMoePolicy::ExperimentalResidentMmq
             | ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr
-            | ChunkMoePolicy::ExperimentalMtpVerification => {
-                MoeExpertStage::execute_chunk_mmq(binding, layer, ffn_rows, chunk, moe_cache, cancelled)
-            }
+            | ChunkMoePolicy::ExperimentalMtpVerification => MoeExpertStage::execute_chunk_mmq(
+                ChunkFfnLayer { binding, layer, rows: ffn_rows },
+                chunk,
+                moe_cache,
+                cancelled,
+            ),
         }
     }
 
@@ -104,9 +109,9 @@ impl QwenForward {
         let products = native_moe.as_mut().ok_or(Error::IdentityMismatch);
         Some(products.and_then(|products| {
             let binding = env.binding;
-            MoeExpertStage::execute_chunk_mmq_native_prompt(
-                binding, layer, ffn_rows, chunk, moe_cache, cancelled, products, env.dense,
-            )
+            let ffn = ChunkFfnLayer { binding, layer, rows: ffn_rows };
+            let finish = NativePromptFinish { products, dense: env.dense };
+            MoeExpertStage::execute_chunk_mmq_native_prompt(ffn, chunk, moe_cache, cancelled, finish)
         }))
     }
 

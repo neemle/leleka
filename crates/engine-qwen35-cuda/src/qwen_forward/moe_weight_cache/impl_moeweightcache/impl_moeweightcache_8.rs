@@ -32,14 +32,14 @@ impl<'ctx> MoeWeightCache<'ctx> {
         &mut self,
         binding: &ModelBinding,
         source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'source, 'group>,
-        member: usize,
-        role: MoeMatrixRole,
+        matrix: SourceMatrix,
         consume: impl FnOnce(
             CachedMoeMatrix<'_, 'ctx>,
             &RoutedSourceHealth<'_, 'ctx>,
             &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'source, 'group>,
         ) -> Result<T>,
     ) -> Result<T> {
+        let SourceMatrix { member, role } = matrix;
         self.validate(binding, self.context)?;
         if !self.uses_direct_native_down_packets() {
             return Err(Error::IdentityMismatch);

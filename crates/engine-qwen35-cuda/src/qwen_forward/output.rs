@@ -47,6 +47,19 @@ pub(super) struct FiniteLogits {
     values: LogitValues,
 }
 
+/// The logits row being produced: the binding it belongs to, the token it follows and the position it is for.
+pub(super) struct LogitsRow {
+    binding: BindingIdentity,
+    token: TokenId,
+    position: Position,
+}
+
+/// The injected residual of the final layer a compact argmax was computed for, with that layer.
+pub(super) struct ResidualAtLayer<'a> {
+    residual: &'a InjectedResidual,
+    layer: LayerId,
+}
+
 /// Authentic selected head result for one real pending final row. The private
 /// constructor below consumes a completed vocabulary witness; callers cannot
 /// substitute an arbitrary token as the MTP shifted final input.

@@ -94,10 +94,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
     pub(in super::super) fn with_ephemeral_triplet_routed_source<'source, 'group, T>(
         &self,
-        binding: &ModelBinding,
+        request: cache_ephemeral_routed::TripletLoanRequest<'_>,
         source: &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'source, 'group>,
-        member: usize,
-        slot: usize,
         cancel_observed: &std::cell::Cell<bool>,
         consume: impl FnOnce(
             [&DeviceBuffer<'ctx>; 3],
@@ -105,6 +103,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
             &mut crate::model_binding::qwen4exp_input::MoeRoutedSourceScope<'source, 'group>,
         ) -> Result<T>,
     ) -> Result<T> {
+        let cache_ephemeral_routed::TripletLoanRequest { binding, member, .. } = request;
         self.validate(binding, self.context)?;
         source.validate_binding(binding).map_err(binding_error)?;
         let keys = [
@@ -115,7 +114,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let health = RoutedSourceHealth { binding: &self.binding, context: self.context, failed: &self.failed };
         let owner = self.ephemeral_routed.as_ref().ok_or(Error::IdentityMismatch)?;
         let mut owner = owner.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
-        owner.with_triplet(slot, binding, source, member, cancel_observed, |raw, actual_keys, source| {
+        owner.with_triplet(request, source, cancel_observed, |raw, actual_keys, source| {
             if actual_keys != keys {
                 return Err(Error::IdentityMismatch);
             }

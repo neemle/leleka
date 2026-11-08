@@ -1,6 +1,7 @@
 //! Only the explicitly selected new full-model MMQ gate. Old observers unchanged.
 use super::*;
 use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
+use crate::qwen_forward::mtp::KnownNext;
 use crate::qwen_forward::mtp::MtpChunkNumericSnapshot;
 use crate::qwen_forward::mtp_decode::MtpDecoder;
 use crate::qwen_forward::session::ResetReplaySnapshot;
@@ -104,33 +105,24 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
     pub(super) fn warm_scalar_prefix(&mut self, scalar_draft: &mut MtpDecoder) {
         self.output.test_reset_replay_record(true).expect("head observer refused");
         for index in 0..3 {
-            let source = QwenForward::prefill_for_mtp_cached(
-                self.binding,
-                self.ids[index],
-                pos(index as u64),
-                self.session,
-                self.output,
-                Some(&mut *self.kar),
-                self.moe,
-                self.dense,
-            )
-            .expect("scalar known-next target refused");
+            let request = StepRequest { binding: self.binding, token: self.ids[index], position: pos(index as u64) };
+            let caches = StepCaches { kar: Some(&mut *self.kar), moe: Some(&mut *self.moe), dense: Some(self.dense) };
+            let source = QwenForward::prefill_for_mtp_cached(request, self.session, self.output, caches)
+                .expect("scalar known-next target refused");
             scalar_draft
-                .warm_prefill(self.binding, self.session, &source, self.ids[index + 1], self.moe)
+                .warm_prefill(
+                    self.binding,
+                    self.session,
+                    KnownNext { source: &source, next_token: self.ids[index + 1] },
+                    self.moe,
+                )
                 .expect("scalar known-next warm refused");
         }
     }
     pub(super) fn mtp_step(&mut self, token: TokenId, position: u64) -> Result<TargetStepProduct> {
-        QwenForward::step_for_mtp_cached(
-            self.binding,
-            token,
-            pos(position),
-            self.session,
-            self.output,
-            Some(&mut *self.kar),
-            Some(&mut *self.moe),
-            Some(self.dense),
-        )
+        let request = StepRequest { binding: self.binding, token, position: pos(position) };
+        let caches = StepCaches { kar: Some(&mut *self.kar), moe: Some(&mut *self.moe), dense: Some(self.dense) };
+        QwenForward::step_for_mtp_cached(request, self.session, self.output, caches)
     }
     pub(super) fn scalar_final_step(
         &mut self,
@@ -155,11 +147,16 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
         source: &TargetStepProduct,
     ) -> Observation {
         scalar_draft
-            .warm_retained(self.binding, self.session, source, self.next, self.moe)
+            .warm_retained(self.binding, self.session, KnownNext { source, next_token: self.next }, self.moe)
             .expect("scalar retained edge refused");
         let continuation = self.mtp_step(self.next, 4).expect("scalar continuation refused");
         scalar_draft
-            .warm_retained(self.binding, self.session, &continuation, self.follow, self.moe)
+            .warm_retained(
+                self.binding,
+                self.session,
+                KnownNext { source: &continuation, next_token: self.follow },
+                self.moe,
+            )
             .expect("scalar continuation warm refused");
         let greedy = continuation.predicted(self.session).expect("baseline continuation origin invalid");
         let logits = self.output.test_reset_replay_take_logits().expect("baseline continuation head missing");
@@ -323,11 +320,21 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
             .validate_resume(self.binding, self.session, &chunk.product, &[0, 1, 0, 1])
             .expect("chunk resume fence refused");
         candidate_draft
-            .warm_retained(self.binding, self.session, &chunk.product, self.next, self.moe)
+            .warm_retained(
+                self.binding,
+                self.session,
+                KnownNext { source: &chunk.product, next_token: self.next },
+                self.moe,
+            )
             .expect("chunk retained edge refused");
         let continuation = self.mtp_step(self.next, 4).expect("chunk continuation refused");
         candidate_draft
-            .warm_retained(self.binding, self.session, &continuation, self.follow, self.moe)
+            .warm_retained(
+                self.binding,
+                self.session,
+                KnownNext { source: &continuation, next_token: self.follow },
+                self.moe,
+            )
             .expect("chunk continuation warm refused");
         let actual_greedy = continuation.predicted(self.session).expect("candidate continuation origin invalid");
         let actual_logits = self.output.test_reset_replay_take_logits().expect("candidate continuation head missing");

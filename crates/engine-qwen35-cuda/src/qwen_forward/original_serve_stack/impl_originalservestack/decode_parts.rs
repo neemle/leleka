@@ -9,6 +9,28 @@ use leleka_cuda_driver::{OriginalQsaMappedJournal, OriginalQsaResidentIndex};
 
 type QsaOwners<'ctx> = [Option<(OriginalQsaResidentIndex<'ctx>, OriginalQsaMappedJournal<'ctx>)>; 48];
 
+/// The executor, binding, dense cache and session the physical QSA owners go back to when a decode phase ends.
+pub(super) struct QsaOwnerHome<'a, 'ctx> {
+    pub(super) executor: &'a mut OriginalPromptExecutor<'ctx>,
+    pub(super) binding: &'a ModelBinding,
+    pub(super) dense: &'a DenseWeightCache<'ctx>,
+    pub(super) session: &'a mut QwenSession<'ctx>,
+}
+impl<'ctx> QsaOwnerHome<'_, 'ctx> {
+    /// Hands the owners back to the executor at the session's lineage.
+    fn adopt(&mut self, owners: QsaOwners<'ctx>) -> Result<()> {
+        self.executor.adopt_qsa_owners(self.binding, self.dense, self.session, owners)
+    }
+}
+
+/// The weight cache, VRAM expert cache, CPU pool and residency state the window's expert tier is built over.
+pub(super) struct TierResources<'p, 'a, 'ctx> {
+    pub(super) moe: &'p MoeWeightCache<'ctx>,
+    pub(super) cache: &'p mut OriginalExpertCache<'ctx>,
+    pub(super) cpu: &'p mut CpuExpertPool<'a>,
+    pub(super) state: &'p mut ResidencyState,
+}
+
 /// generate.cpp `ver.set_pcie_mode`: only a window that can stage anything over PCIe records the copy kernel.
 pub(super) fn decode_pcie_mode(
     config: &StackConfig,
@@ -132,10 +154,7 @@ pub(super) fn return_owners<'a, 'ctx>(
 /// The assembly's outcome: the resources, or the failure with the owners given back (or the stack marked broken).
 pub(super) fn resolve_assembled<'a, 'ctx>(
     assembled: std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>>,
-    executor: &mut OriginalPromptExecutor<'ctx>,
-    binding: &ModelBinding,
-    dense: &DenseWeightCache<'ctx>,
-    session: &mut QwenSession<'ctx>,
+    mut home: QsaOwnerHome<'_, 'ctx>,
     broken: &mut Option<Error>,
 ) -> std::result::Result<DecodeResources<'a, 'ctx>, SpecError> {
     let lost = match assembled {
@@ -144,7 +163,7 @@ pub(super) fn resolve_assembled<'a, 'ctx>(
     };
     operator_line("assemble", &lost.failure);
     if let Some(owners) = lost.owners {
-        if let Err(error) = executor.adopt_qsa_owners(binding, dense, session, owners) {
+        if let Err(error) = home.adopt(owners) {
             broken.get_or_insert(error);
         }
     } else {
@@ -182,12 +201,10 @@ pub(super) fn narrow_window_policy(
 /// The window's expert tier over the VRAM cache: the GPU share first, the CPU pool on the rest.
 pub(super) fn gpu_expert_pool<'p, 'a, 'ctx>(
     binding: &'a ModelBinding,
-    moe: &'p MoeWeightCache<'ctx>,
-    cache: &'p mut OriginalExpertCache<'ctx>,
-    cpu: &'p mut CpuExpertPool<'a>,
-    state: &'p mut ResidencyState,
+    resources: TierResources<'p, 'a, 'ctx>,
     tier: &ExpertTierConfig,
 ) -> Result<GpuExpertPool<'p, 'a, 'ctx>> {
+    let TierResources { moe, cache, cpu, state } = resources;
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
     let pcie_num = tier.pcie_num_for(bank.pageable());
     let tail_rank = original_serve_residency::effective_tail_rank(&*cache);
@@ -211,25 +228,21 @@ pub(super) fn gpu_expert_pool<'p, 'a, 'ctx>(
 /// The end of the decode phase: release the MTP drafter's bindings to this verifier's bank, close the verifier and
 /// take the
 /// physical QSA owners back at the session's lineage (an abandoned window is rolled back there).
-#[allow(clippy::too_many_arguments)]
 pub(super) fn teardown_decode<'a, 'ctx>(
     resources: DecodeResources<'a, 'ctx>,
     outcome: Option<HostOutcome>,
-    executor: &mut OriginalPromptExecutor<'ctx>,
-    binding: &ModelBinding,
+    mut home: QsaOwnerHome<'_, 'ctx>,
     context: &'ctx Context<'ctx>,
-    dense: &DenseWeightCache<'ctx>,
-    session: &mut QwenSession<'ctx>,
     broken: &mut Option<Error>,
 ) {
-    release_mtp(executor, binding, broken);
+    release_mtp(&mut *home.executor, home.binding, broken);
     // the card at the end of the decode phase, graph pools and all windows captured: the real low-water mark of a
     // request
     vram_note(context, "decode end before disassemble");
     let p = profile::span("decode.disassemble");
     let disassembled = disassemble(resources);
     drop(p);
-    adopt_disassembled(disassembled, (executor, binding, dense, session), broken);
+    adopt_disassembled(disassembled, home, broken);
     if outcome.is_some_and(|o| o.failed) {
         broken.get_or_insert(Error::IdentityMismatch);
     }
@@ -250,14 +263,13 @@ fn release_mtp(executor: &mut OriginalPromptExecutor<'_>, binding: &ModelBinding
 /// The owners the disassembly gave back return to the executor; a lost one marks the stack broken.
 fn adopt_disassembled<'ctx>(
     disassembled: std::result::Result<QsaOwners<'ctx>, ServeFailure>,
-    host: (&mut OriginalPromptExecutor<'ctx>, &ModelBinding, &DenseWeightCache<'ctx>, &mut QwenSession<'ctx>),
+    mut home: QsaOwnerHome<'_, 'ctx>,
     broken: &mut Option<Error>,
 ) {
-    let (executor, binding, dense, session) = host;
     match disassembled {
         Ok(owners) => {
             let _p = profile::span("decode.adopt");
-            if let Err(error) = executor.adopt_qsa_owners(binding, dense, session, owners) {
+            if let Err(error) = home.adopt(owners) {
                 broken.get_or_insert(error);
             }
         }

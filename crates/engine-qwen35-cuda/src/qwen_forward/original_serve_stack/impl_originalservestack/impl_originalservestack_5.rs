@@ -105,14 +105,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let swaps = original_serve_seed::plan(counts, cache, max, keep);
         let planned = self.config.clock.since(started);
         let mut report = original_serve_seed::summarize(counts, &swaps);
-        original_serve_seed::queue_swaps(
-            self.binding,
-            &self.moe,
-            cache,
-            &mut self.pool,
-            &mut self.tier.residency.spans,
-            &swaps,
-        )?;
+        let mut sources = original_serve_seed::SwapSources {
+            binding: self.binding,
+            moe: &self.moe,
+            cpu: &mut self.pool,
+            known: &mut self.tier.residency.spans,
+        };
+        original_serve_seed::queue_swaps(&mut sources, cache, &swaps)?;
         report.plan_ms = planned.as_secs_f64() * 1e3;
         report.queue_ms = (self.config.clock.since(started) - planned).as_secs_f64() * 1e3;
         self.tier.residency.add_usage(counts, usage);

@@ -281,14 +281,15 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         self.tier.residency.clear_usage();
         self.policy.controller = self.policy.settings.controller()?;
         match self.expert_cache.as_mut() {
-            Some(cache) => original_serve_seed::restore_placement(
-                self.binding,
-                &self.moe,
-                cache,
-                &mut self.pool,
-                &mut self.tier.residency.spans,
-                &self.tier.initial_owners,
-            ),
+            Some(cache) => {
+                let mut sources = original_serve_seed::SwapSources {
+                    binding: self.binding,
+                    moe: &self.moe,
+                    cpu: &mut self.pool,
+                    known: &mut self.tier.residency.spans,
+                };
+                original_serve_seed::restore_placement(&mut sources, cache, &self.tier.initial_owners)
+            }
             None => Ok(0),
         }
     }

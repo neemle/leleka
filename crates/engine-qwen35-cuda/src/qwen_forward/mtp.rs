@@ -15,12 +15,12 @@ mod kv_only;
 #[path = "mtp_state.rs"]
 mod state;
 pub(super) use kv_only::produce_chunk_kv_only;
-pub(in crate::qwen_forward) use state::MtpCheckpoint;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use state::MtpChunkNumericSnapshot;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use state::PrefixDraftSnapshot;
-pub(super) use state::{DenseKv, MtpChunkStage, MtpKvPrefill, MtpSession, ReadyMtpKvPrefill};
+pub(super) use state::{ChunkModel, DenseKv, MtpChunkStage, MtpKvPrefill, MtpSession, ReadyMtpKvPrefill};
+pub(in crate::qwen_forward) use state::{MtpCheckpoint, RetainedFirstSeed};
 
 /// Created only from a successful current target product or a checked draft
 /// successor. Reset/rewind invalidates every prior branch capability.
@@ -39,9 +39,9 @@ pub(super) struct MtpInput {
     streams: Box<[f32]>,
 }
 /// The target step product a draft input extends together with the known next token it is conditioned on.
-pub(super) struct KnownNext<'a, P> {
-    pub(super) source: &'a P,
-    pub(super) next_token: TokenId,
+pub(crate) struct KnownNext<'a, P> {
+    pub(crate) source: &'a P,
+    pub(crate) next_token: TokenId,
 }
 /// The target session and the draft session that one MTP draft step advances together.
 pub(super) struct StepSessions<'a, 'driver, 'draft> {

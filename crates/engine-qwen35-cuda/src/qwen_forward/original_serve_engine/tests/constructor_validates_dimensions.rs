@@ -158,15 +158,15 @@ fn draft_requires_the_commit_before_and_the_literal_stage_order() {
     assert_eq!(e.replay_target_kv(&v, 3, &outs).err(), Some(Error::IdentityMismatch));
     assert_eq!(e.replay_target_kv(&v, 2, &[outs[0] + 1]).err(), Some(Error::IdentityMismatch));
     // seed before replay is refused
-    assert_eq!(e.full_target_seed(&v, 0, 2, outs[0], false).err(), Some(Error::IdentityMismatch));
+    assert_eq!(e.full_target_seed(&v, seed_row(0, 2, outs[0]), false).err(), Some(Error::IdentityMismatch));
     e.replay_target_kv(&v, 2, &outs).unwrap();
     // a second replay without drain
     assert_eq!(e.replay_target_kv(&v, 2, &outs).err(), Some(Error::IdentityMismatch));
     // seed row must be the accepted row, cell p+a, token the verified output
-    assert_eq!(e.full_target_seed(&v, 1, 3, outs[0], false).err(), Some(Error::IdentityMismatch));
-    assert_eq!(e.full_target_seed(&v, 0, 3, outs[0], false).err(), Some(Error::IdentityMismatch));
-    assert_eq!(e.full_target_seed(&v, 0, 2, outs[0] + 1, false).err(), Some(Error::IdentityMismatch));
-    let pick = e.full_target_seed(&v, 0, 2, outs[0], false).unwrap();
+    assert_eq!(e.full_target_seed(&v, seed_row(1, 3, outs[0]), false).err(), Some(Error::IdentityMismatch));
+    assert_eq!(e.full_target_seed(&v, seed_row(0, 3, outs[0]), false).err(), Some(Error::IdentityMismatch));
+    assert_eq!(e.full_target_seed(&v, seed_row(0, 2, outs[0] + 1), false).err(), Some(Error::IdentityMismatch));
+    let pick = e.full_target_seed(&v, seed_row(0, 2, outs[0]), false).unwrap();
     assert_eq!(pick.token, model(outs[0]));
     e.drain_draft().unwrap();
     e.drain_verified(v).unwrap();
@@ -181,7 +181,7 @@ fn chain_steps_are_served_from_the_one_shot_completion_with_cell_and_token_check
     let outs = e.outputs(&v).to_vec();
     e.commit_verified(&mut v, 1).unwrap();
     e.replay_target_kv(&v, 2, &outs).unwrap();
-    let s = e.full_target_seed(&v, 0, 2, outs[0], false).unwrap();
+    let s = e.full_target_seed(&v, seed_row(0, 2, outs[0]), false).unwrap();
     // chain: cell p+a+j, previous token must be the previous pick
     assert_eq!(e.full_chain_step(4, 2, s.token, false).err(), Some(Error::IdentityMismatch));
     assert_eq!(e.full_chain_step(3, 1, s.token + 1, false).err(), Some(Error::IdentityMismatch));
@@ -204,7 +204,7 @@ fn running_past_the_one_shot_completion_is_refused() {
     let outs = e.outputs(&v).to_vec();
     e.commit_verified(&mut v, 1).unwrap();
     e.replay_target_kv(&v, 2, &outs).unwrap();
-    let s = e.full_target_seed(&v, 0, 2, outs[0], false).unwrap();
+    let s = e.full_target_seed(&v, seed_row(0, 2, outs[0]), false).unwrap();
     // max_t=2 -> one draft only
     assert_eq!(e.full_chain_step(3, 1, s.token, false).err(), Some(Error::IdentityMismatch));
     e.drain_draft().unwrap();
@@ -220,10 +220,10 @@ fn coupled_draft_needs_this_windows_staged_history() {
     let outs = e.outputs(&v).to_vec();
     e.commit_verified(&mut v, 1).unwrap();
     e.replay_target_kv(&v, 2, &outs).unwrap();
-    assert_eq!(e.full_target_seed(&v, 0, 2, outs[0], true).err(), Some(Error::IdentityMismatch));
+    assert_eq!(e.full_target_seed(&v, seed_row(0, 2, outs[0]), true).err(), Some(Error::IdentityMismatch));
     e.stage_coupled_history(&p[..3], outs[0]).unwrap();
     assert!(events(&w).iter().any(|s| s.starts_with("history 3")));
-    e.full_target_seed(&v, 0, 2, outs[0], true).unwrap();
+    e.full_target_seed(&v, seed_row(0, 2, outs[0]), true).unwrap();
     e.drain_draft().unwrap();
     e.drain_verified(v).unwrap();
     // a staged history never carries into the next window
@@ -232,7 +232,7 @@ fn coupled_draft_needs_this_windows_staged_history() {
     let o2 = e.outputs(&v2).to_vec();
     e.commit_verified(&mut v2, 1).unwrap();
     e.replay_target_kv(&v2, 3, &o2).unwrap();
-    assert_eq!(e.full_target_seed(&v2, 0, 3, o2[0], true).err(), Some(Error::IdentityMismatch));
+    assert_eq!(e.full_target_seed(&v2, seed_row(0, 3, o2[0]), true).err(), Some(Error::IdentityMismatch));
     e.stage_coupled_history(&p[..3], -1).err();
     e.drain_draft().unwrap();
     e.drain_verified(v2).unwrap();
@@ -246,7 +246,7 @@ fn stopping_the_chain_without_a_literal_reason_is_detected_at_drain() {
     let outs = e.outputs(&v).to_vec();
     e.commit_verified(&mut v, 1).unwrap();
     e.replay_target_kv(&v, 2, &outs).unwrap();
-    e.full_target_seed(&v, 0, 2, outs[0], false).unwrap();
+    e.full_target_seed(&v, seed_row(0, 2, outs[0]), false).unwrap();
     // 3 picks were produced at min_p 0 and the cap is 3: stopping after one is not literal
     assert_eq!(e.drain_draft().err(), Some(Error::IdentityMismatch));
     e.drain_verified(v).unwrap();
@@ -262,7 +262,7 @@ fn a_confidence_stop_matches_the_floor() {
     e.commit_verified(&mut v, 1).unwrap();
     e.replay_target_kv(&v, 2, &outs).unwrap();
     // the fake's first pick has probability 0.9 < 0.95, so it is the only one
-    let s = e.full_target_seed(&v, 0, 2, outs[0], false).unwrap();
+    let s = e.full_target_seed(&v, seed_row(0, 2, outs[0]), false).unwrap();
     assert!(s.probability < 0.95);
     e.drain_draft().unwrap();
     e.drain_verified(v).unwrap();

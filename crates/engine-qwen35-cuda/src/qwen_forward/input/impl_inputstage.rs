@@ -3,6 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// A prompt token with the position it occupies in the transaction.
+#[derive(Clone, Copy)]
+pub(in super::super) struct PositionedToken {
+    pub(in super::super) token: TokenId,
+    pub(in super::super) position: Position,
+}
+
 impl InputStage {
     pub(in super::super) fn consume(
         binding: &ModelBinding,
@@ -48,11 +55,11 @@ impl InputStage {
     pub(in super::super) fn consume_kar_deferred(
         binding: &ModelBinding,
         cache: &kar_cache::KarPleCache<'_>,
-        token: TokenId,
-        pos: Position,
+        input: PositionedToken,
         txn: &mut QwenStepTxn,
         staged: &mut StagedInput,
     ) -> Result<InputReady> {
+        let PositionedToken { token, position: pos } = input;
         let (_, rows) = admit_kar_input(binding, cache, token, pos, txn)?;
         let unique = match staged.unique.get(&token.get()) {
             Some(&u) => u,

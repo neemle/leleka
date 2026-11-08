@@ -12,6 +12,28 @@ pub(super) struct MatrixDims {
     pub(super) kind: MoeMatrixKind,
 }
 
+/// A Gate, Up or Down matrix of a bound expert.
+#[derive(Clone, Copy)]
+pub(super) struct ExpertMatrix<'a> {
+    pub(super) expert: BoundExpert<'a>,
+    pub(super) role: MoeMatrixRole,
+}
+
+/// The activation a projection reads and, for a routed Gate/Up, its prepared Q8 form.
+#[derive(Clone, Copy)]
+pub(super) struct ExpertActivation<'a, 'ctx> {
+    pub(super) buffer: &'a DeviceBuffer<'ctx>,
+    pub(super) prepared: Option<&'a RoutedGateUpQ8<'ctx>>,
+}
+
+/// An expert matrix (which expert, which role) together with the shape the binding declares for it.
+#[derive(Clone, Copy)]
+pub(super) struct DeclaredMatrix {
+    pub(super) selection: MoeExpertSelection,
+    pub(super) role: MoeMatrixRole,
+    pub(super) dims: MatrixDims,
+}
+
 fn matrix_dims(weights: &MoeExpertWeights, selection: MoeExpertSelection, role: MoeMatrixRole) -> Result<MatrixDims> {
     let (columns, rows) = weights.shape(selection, role).map_err(binding_error)?;
     let kind = weights.kind(selection, role).map_err(binding_error)?;
@@ -73,12 +95,12 @@ fn upload_raw_matrix<'ctx>(
 fn project_into(
     context: &Context<'_>,
     matrix: CachedMoeMatrix<'_, '_>,
-    dims: MatrixDims,
-    (selection, role): (MoeExpertSelection, MoeMatrixRole),
-    (activation, prepared): (&DeviceBuffer<'_>, Option<&RoutedGateUpQ8<'_>>),
+    declared: DeclaredMatrix,
+    activation: ExpertActivation<'_, '_>,
     output: &mut DeviceBuffer<'_>,
 ) -> Result<Box<[f32]>> {
-    match prepared {
+    let DeclaredMatrix { selection, role, dims } = declared;
+    match activation.prepared {
         Some(prepared) => {
             if !matches!(selection, MoeExpertSelection::Routed { .. })
                 || !matches!(role, MoeMatrixRole::Gate | MoeMatrixRole::Up)
@@ -91,7 +113,7 @@ fn project_into(
             launch_cached_prepared(context, matrix, prepared, output, format)?;
         }
         None => {
-            launch_cached_projection(context, dims.kind, matrix, activation, output, dims.rows, dims.columns)?;
+            launch_cached_projection(context, dims, matrix, activation.buffer, output)?;
         }
     }
     download_f32(output, dims.rows)
@@ -119,17 +141,13 @@ fn allocate_output<'ctx>(context: &'ctx Context<'_>, rows: usize) -> Result<Devi
     context.allocate(output_bytes).map_err(driver_error)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn project_matrix(
     context: &Context<'_>,
-    binding: &ModelBinding,
-    weights: &MoeExpertWeights,
-    selection: MoeExpertSelection,
-    role: MoeMatrixRole,
-    activation: &DeviceBuffer<'_>,
+    requested: ExpertMatrix<'_>,
+    activation: ExpertActivation<'_, '_>,
     cache: Option<&mut MoeWeightCache<'_>>,
-    prepared: Option<&RoutedGateUpQ8<'_>>,
 ) -> Result<Box<[f32]>> {
+    let ExpertMatrix { expert: BoundExpert { binding, weights, selection }, role } = requested;
     let dims = matrix_dims(weights, selection, role)?;
     if ![FF, N].contains(&dims.rows) {
         return Err(Error::InvalidDimension);
@@ -147,7 +165,8 @@ pub(super) fn project_matrix(
         }
     };
     let mut output = allocate_output(context, dims.rows)?;
-    let result = project_into(context, matrix, dims, (selection, role), (activation, prepared), &mut output);
+    let declared = DeclaredMatrix { selection, role, dims };
+    let result = project_into(context, matrix, declared, activation, &mut output);
     close_projection(result, output, owned)
 } // Retained legacy 64-row transport reference for its original refusal tests.
 // Production projects the complete matrix above, without host projection/math.
@@ -193,20 +212,17 @@ pub(super) fn dual_routed_format(format: leleka_cuda_driver::MmqFormat) -> Route
         F::Q2Down => RoutedFormat::Q2_0,
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) fn launch_cached_projection(
     context: &Context<'_>,
-    kind: MoeMatrixKind,
+    dims: MatrixDims,
     matrix: CachedMoeMatrix<'_, '_>,
     activation: &DeviceBuffer<'_>,
     output: &mut DeviceBuffer<'_>,
-    rows: usize,
-    columns: usize,
 ) -> Result<()> {
     match matrix {
-        CachedMoeMatrix::Raw(raw) => launch_projection(context, kind, raw, activation, output, rows, columns),
+        CachedMoeMatrix::Raw(raw) => launch_projection(context, dims, raw, activation, output),
         CachedMoeMatrix::Dual(format, owner) => {
-            if dual_format_kind(format) != (kind, rows, columns) {
+            if dual_format_kind(format) != (dims.kind, dims.rows, dims.columns) {
                 return Err(Error::IdentityMismatch);
             }
             owner.native_q8_1(activation, output).map_err(driver_error)
@@ -283,13 +299,12 @@ fn launch_plan(kind: MoeMatrixKind) -> Option<Launch> {
 }
 pub(super) fn launch_projection(
     context: &Context<'_>,
-    kind: MoeMatrixKind,
+    dims: MatrixDims,
     matrix: &DeviceBuffer<'_>,
     activation: &DeviceBuffer<'_>,
     output: &mut DeviceBuffer<'_>,
-    rows: usize,
-    columns: usize,
 ) -> Result<()> {
+    let MatrixDims { columns, rows, kind } = dims;
     let Some(plan) = launch_plan(kind) else {
         return Err(Error::Unsupported(Stage::MoeExpert));
     };
