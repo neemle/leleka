@@ -98,6 +98,21 @@ struct QsaPrice {
     charge: usize,
 }
 
+/// The layer range `[lo, hi)` a session holds; `hi == -1` means up to the last layer.
+#[derive(Clone, Copy)]
+pub(crate) struct OriginalLayerBounds {
+    pub lo: i64,
+    pub hi: i64,
+}
+
+/// What a QSA state is carved against: the model geometry, the cell count and the KV policy.
+#[derive(Clone, Copy)]
+pub(crate) struct OriginalSessionShape {
+    pub geometry: OriginalSessionGeometry,
+    pub cells: usize,
+    pub policy: OriginalSessionKvPolicy,
+}
+
 /// Two distinct Original counts: advertised session_bytes vs aligned init used.
 /// Metadata describes actual byte layout; it does not certify initialized state.
 pub(crate) struct OriginalSessionLayout {

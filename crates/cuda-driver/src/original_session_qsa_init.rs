@@ -116,6 +116,13 @@ fn upload_identity_page_table<B: OriginalQsaInitBackend>(
     backend.upload(layout.span("page_table")?, &bytes_i32(&identity))
 }
 
+/// How the QSA RoPE tables are built: the rotated dimension count and the scaling.
+#[derive(Clone, Copy)]
+struct OriginalRopeSetup {
+    n_rot: usize,
+    scaling: OriginalRopeScaling,
+}
+
 impl<'ctx> OriginalSessionState<'ctx> {
     /// Initializes one pre-carved QSA state, preserving source order. `primary`
     /// has `owns_rope`; all later states share its exact two device spans.
@@ -130,7 +137,7 @@ impl<'ctx> OriginalSessionState<'ctx> {
         self.validate_context(self.context)?;
         let layout = self.checked_qsa_layout(ordinal, n_rot)?;
         let (host_step, host_pos, host_kv) = mapped_hosts(backend, &layout)?;
-        self.init_rope(backend, ordinal, &layout, n_rot, scaling)?;
+        self.init_rope(backend, ordinal, &layout, OriginalRopeSetup { n_rot, scaling })?;
         init_page_table(backend, &layout)?;
         backend.synchronize()?;
         Ok(OriginalQsaInitResources { host_step, host_pos, host_kv })
@@ -159,9 +166,9 @@ impl<'ctx> OriginalSessionState<'ctx> {
         backend: &mut B,
         ordinal: usize,
         layout: &OriginalSessionQsaLayout,
-        n_rot: usize,
-        scaling: OriginalRopeScaling,
+        rope: OriginalRopeSetup,
     ) -> Result<()> {
+        let OriginalRopeSetup { n_rot, scaling } = rope;
         if ordinal == self.layout.qsa_ord0 {
             self.upload_rope(backend, layout, n_rot, scaling)?;
             self.layout.qsa[ordinal].as_mut().ok_or(Error::InvalidQwenShape)?.owns_rope = true;

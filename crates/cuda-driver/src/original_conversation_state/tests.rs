@@ -1,6 +1,6 @@
 //! Unit tests of this module (moved out of the file by STRA-338; the test ids are unchanged).
 
-use super::super::{OriginalSessionGeometry, OriginalSessionKvPolicy, OriginalSessionLayout};
+use super::super::{OriginalLayerBounds, OriginalSessionGeometry, OriginalSessionKvPolicy, OriginalSessionLayout};
 use super::*;
 
 fn policy() -> OriginalSessionKvPolicy {
@@ -22,7 +22,8 @@ fn policy() -> OriginalSessionKvPolicy {
 // whole = [117669888, 368640, 1536, 512, 4]).
 #[test]
 fn running_state_regions_match_the_original_conversation_sizes() {
-    let layout = OriginalSessionLayout::new(OriginalSessionGeometry::original(), 4096, 10, 0, -1, policy()).unwrap();
+    let whole = OriginalLayerBounds { lo: 0, hi: -1 };
+    let layout = OriginalSessionLayout::new(OriginalSessionGeometry::original(), 4096, 10, whole, policy()).unwrap();
     let facts = layout.conversation_facts();
     assert_eq!((facts.qsa_alloc, facts.gdn_alloc), (12, 36));
     assert_eq!(facts.gdn_state_bytes, 117_669_888);
@@ -39,7 +40,8 @@ fn running_state_regions_match_the_original_conversation_sizes() {
 
 #[test]
 fn kv_regions_follow_the_state_format_and_streaming_mode() {
-    let layout = OriginalSessionLayout::new(OriginalSessionGeometry::original(), 4096, 10, 0, -1, policy()).unwrap();
+    let whole = OriginalLayerBounds { lo: 0, hi: -1 };
+    let layout = OriginalSessionLayout::new(OriginalSessionGeometry::original(), 4096, 10, whole, policy()).unwrap();
     assert_owned_kv_pools_are_arena_spans(&layout);
     assert_draft_kv_is_not_in_the_arena(&layout);
     // Out-of-range owned layer is refused.
