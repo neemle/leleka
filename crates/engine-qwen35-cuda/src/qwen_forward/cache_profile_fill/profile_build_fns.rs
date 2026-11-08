@@ -14,6 +14,35 @@ pub(super) enum ProfileKind {
     Learned,
 }
 
+/// The parsed ranked profile with the byte size of the file it came from, which is charged as host metadata.
+#[derive(Clone, Copy)]
+pub(super) struct ProfileFile<'a> {
+    pub(super) profile: &'a RankedProfile,
+    pub(super) size_bytes: usize,
+}
+
+/// A profile to build the shared-permanent cache from: the file and which sizing and seeding to use.
+#[derive(Clone, Copy)]
+pub(super) struct ProfileRequest<'a> {
+    pub(super) file: ProfileFile<'a>,
+    pub(super) kind: ProfileKind,
+}
+
+/// The shared permanent pool with the counters at the moment it was sized: what the pinned pool starts from.
+struct SharedPoolSeed {
+    pool: cache_profile::SharedPermanentPool,
+    baseline: WeightCacheCounters,
+}
+
+/// The byte limits that bound the metadata slot count: what is left of the main pool, the spill reserve and the
+/// smallest per-layer charge.
+#[derive(Clone, Copy)]
+struct MainPoolBounds {
+    remaining_main: usize,
+    spill: usize,
+    minimum_layer_charge: usize,
+}
+
 type LayerKeys = Vec<[MoeWeightDescriptor; 3]>;
 type SharedKeys = Vec<[MoeWeightDescriptor; 4]>;
 
@@ -39,20 +68,19 @@ impl<'ctx> MoeWeightCache<'ctx> {
         &mut self,
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
-        profile: &RankedProfile,
-        bytes_len: usize,
-        kind: ProfileKind,
+        request: ProfileRequest<'_>,
     ) -> Result<()> {
-        let (layers, mut shared, baseline) = self.profile_open(binding, context)?;
-        let budget = self.profile_budget(kind, profile, bytes_len, &layers, &shared)?;
+        let ProfileRequest { file, kind } = request;
+        let (layers, mut seed) = self.profile_open(binding, context)?;
+        let budget = self.profile_budget(request, &layers, &seed.pool)?;
         if kind == ProfileKind::Learned {
             self.learned_metadata_bytes = budget.metadata_bytes;
         }
         // Closed source/geometry was checked for every descriptor above. Only
         // full finite actual owned bytes from the same binding are uploaded.
-        self.profile_preload_shared(binding, &mut shared, budget.spill)?;
-        let expected_bytes = self.profile_pin(context, profile, &layers, shared, budget, baseline)?;
-        self.profile_preload_pinned(binding, profile, &layers.layer_keys, expected_bytes)?;
+        self.profile_preload_shared(binding, &mut seed.pool, budget.spill)?;
+        let expected_bytes = self.profile_pin(file.profile, &layers, seed, budget)?;
+        self.profile_preload_pinned(binding, file.profile, &layers.layer_keys, expected_bytes)?;
         if kind == ProfileKind::Learned {
             self.seed_learned_main()?;
         }
@@ -64,7 +92,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         &mut self,
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
-    ) -> Result<(ProfileLayers, cache_profile::SharedPermanentPool, WeightCacheCounters)> {
+    ) -> Result<(ProfileLayers, SharedPoolSeed)> {
         self.validate(binding, context)?;
         self.admit_mtp_input_workspace(binding)?;
         let baseline = self.counters;
@@ -72,7 +100,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let mut shared = cache_profile::SharedPermanentPool::new(std::mem::take(&mut layers.shared_keys))?;
         shared.baseline =
             [baseline.hits, baseline.misses, baseline.read_bytes, baseline.upload_bytes, baseline.eviction_bytes];
-        Ok((layers, shared, baseline))
+        Ok((layers, SharedPoolSeed { pool: shared, baseline }))
     }
 
     fn profile_layers(&self, binding: &ModelBinding) -> Result<ProfileLayers> {
@@ -98,9 +126,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
 
     fn profile_budget(
         &mut self,
-        kind: ProfileKind,
-        profile: &RankedProfile,
-        bytes_len: usize,
+        request: ProfileRequest<'_>,
         layers: &ProfileLayers,
         shared: &cache_profile::SharedPermanentPool,
     ) -> Result<ProfileBudget> {
@@ -109,24 +135,24 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let window_spill = profile_window_spill_with_floor(1usize << 30)?;
         let spill = window_spill.checked_add(largest).ok_or(Error::Overflow)?;
         // Metadata for even the largest possible selected prefix is charged BEFORE H2D.
-        let maximum_count = profile_maximum(kind, profile, &layers.charges, remaining_main, spill, minimum, shared)?;
+        let bounds = MainPoolBounds { remaining_main, spill, minimum_layer_charge: minimum };
+        let maximum_count = profile_maximum(request, &layers.charges, bounds, shared)?;
         self.main.try_reserve(maximum_count.max(1 << 15)).map_err(|_| Error::InputAllocation)?;
         let main_slot_limit = self.main.capacity();
         let selected = selected_flags()?;
-        let metadata_bytes = self.profile_metadata(kind, profile, bytes_len, layers, shared, selected.capacity())?;
+        let metadata_bytes = self.profile_metadata(request, layers, shared, selected.capacity())?;
         check_budget(metadata_bytes, maximum_count, main_slot_limit)?;
         Ok(ProfileBudget { remaining_main, window_spill, spill, main_slot_limit, selected, metadata_bytes })
     }
 
     fn profile_metadata(
         &self,
-        kind: ProfileKind,
-        profile: &RankedProfile,
-        bytes_len: usize,
+        request: ProfileRequest<'_>,
         layers: &ProfileLayers,
         shared: &cache_profile::SharedPermanentPool,
         selected_capacity: usize,
     ) -> Result<usize> {
+        let ProfileRequest { file: ProfileFile { profile, size_bytes }, kind } = request;
         let map_bytes = self.main_map_bytes()?;
         let learned_extra = if kind == ProfileKind::Learned {
             std::mem::size_of::<Self>() + std::mem::size_of::<[usize; 144]>()
@@ -139,7 +165,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
             .and_then(|n| n.checked_add(selected_capacity * std::mem::size_of::<bool>()))
             .and_then(|n| n.checked_add(std::mem::size_of::<PrefixPlan>()))
             .and_then(|n| n.checked_add(std::mem::size_of::<PinnedPool>()))
-            .and_then(|n| n.checked_add(bytes_len))
+            .and_then(|n| n.checked_add(size_bytes))
             .and_then(|n| n.checked_add(layers.layer_keys.capacity() * std::mem::size_of::<[MoeWeightDescriptor; 3]>()))
             .and_then(|n| n.checked_add(self.lru.as_ref()?.metadata_bytes().ok()?))
             .and_then(|n| n.checked_add(map_bytes))
@@ -179,14 +205,13 @@ impl<'ctx> MoeWeightCache<'ctx> {
     /// remaining main pool. Returns the byte total the pinned preload must reach.
     fn profile_pin(
         &mut self,
-        context: &'ctx Context<'ctx>,
         profile: &RankedProfile,
         layers: &ProfileLayers,
-        shared: cache_profile::SharedPermanentPool,
+        seed: SharedPoolSeed,
         budget: ProfileBudget,
-        baseline: WeightCacheCounters,
     ) -> Result<usize> {
-        let limits = profile_limits(context, budget.remaining_main, budget.window_spill)?;
+        let SharedPoolSeed { pool: shared, baseline } = seed;
+        let limits = profile_limits(self.context, budget.remaining_main, budget.window_spill)?;
         let plan = PrefixPlan::new_shared_with_storage(profile, &layers.charges, limits, budget.selected)?;
         let count = plan.prefix.checked_mul(3).ok_or(Error::Overflow)?;
         if count.checked_add(shared.descriptor_count()).is_none_or(|n| n > budget.main_slot_limit) {
@@ -286,14 +311,13 @@ fn charge_extremes(charges: &[[usize; 3]; 48]) -> Result<(usize, usize)> {
 
 /// Metadata slot bound for the fixed prefix or the learned main residency, plus the shared descriptors.
 fn profile_maximum(
-    kind: ProfileKind,
-    profile: &RankedProfile,
+    request: ProfileRequest<'_>,
     charges: &[[usize; 3]; 48],
-    remaining_main: usize,
-    spill: usize,
-    minimum: usize,
+    bounds: MainPoolBounds,
     shared: &cache_profile::SharedPermanentPool,
 ) -> Result<usize> {
+    let ProfileRequest { file: ProfileFile { profile, .. }, kind } = request;
+    let MainPoolBounds { remaining_main, spill, minimum_layer_charge: minimum } = bounds;
     if kind == ProfileKind::Learned {
         return cache_profile::learned_main_slot_bound(charges, remaining_main)?
             .checked_add(shared.descriptor_count())

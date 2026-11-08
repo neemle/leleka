@@ -2,8 +2,17 @@
 
 #[allow(unused_imports)]
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::profile_build_fns::ProfileKind;
+use super::profile_build_fns::{ProfileFile, ProfileKind, ProfileRequest};
 use super::*;
+
+/// The room a shared quartet upload must leave free: the spill allowance and the main pool size once the quartet is
+/// inserted.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[derive(Clone, Copy)]
+struct QuartetRoom {
+    spill: usize,
+    next_bytes: usize,
+}
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> MoeWeightCache<'ctx> {
@@ -16,7 +25,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
     ) -> Result<Self> {
         let profile = RankedProfile::parse(bytes, PROFILE_SHA)?;
         let mut cache = Self::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_lru(binding, context)?;
-        if let Err(primary) = cache.build_profile(binding, context, &profile, bytes.len(), ProfileKind::Fixed) {
+        let file = ProfileFile { profile: &profile, size_bytes: bytes.len() };
+        if let Err(primary) = cache.build_profile(binding, context, ProfileRequest { file, kind: ProfileKind::Fixed }) {
             let _ = cache.close();
             return Err(primary);
         }
@@ -31,7 +41,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
     ) -> Result<()> {
         let (next_bytes, next_age) = self.admit_shared_quartet(binding, &keys, shared)?;
         let mut owned: [Option<EncodedWeight<'ctx>>; 4] = std::array::from_fn(|_| None);
-        if let Err(primary) = self.upload_shared_quartet(binding, &keys, spill, next_bytes, &mut owned) {
+        if let Err(primary) = self.upload_shared_quartet(binding, &keys, QuartetRoom { spill, next_bytes }, &mut owned)
+        {
             self.discard_owned(owned);
             return Err(primary);
         }
@@ -72,10 +83,10 @@ impl<'ctx> MoeWeightCache<'ctx> {
         &mut self,
         binding: &ModelBinding,
         keys: &[MoeWeightDescriptor; 4],
-        spill: usize,
-        next_bytes: usize,
+        room: QuartetRoom,
         owned: &mut [Option<EncodedWeight<'ctx>>; 4],
     ) -> Result<()> {
+        let QuartetRoom { spill, next_bytes } = room;
         // Each role keeps its complete spill/headroom admission before source
         // read or allocation; no previous permanent weight may be evicted.
         for (index, key) in keys.iter().copied().enumerate() {

@@ -1,6 +1,7 @@
 //! Moved out of the parent module by STRA-338: impl MoeWeightCache.
 
 #[allow(unused_imports)]
+use super::profile_build_fns::ProfileFile;
 use super::*;
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -34,7 +35,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let profile = RankedProfile::parse(bytes, PROFILE_SHA)?;
         let mut cache =
             Self::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_lru_with_prompt(binding, context, mapped)?;
-        if let Err(primary) = cache.build_adaptive(binding, context, &profile, bytes.len(), mapped) {
+        let file = ProfileFile { profile: &profile, size_bytes: bytes.len() };
+        if let Err(primary) = cache.build_adaptive(binding, context, file, mapped) {
             let _ = cache.close();
             return Err(primary);
         }
@@ -45,20 +47,19 @@ impl<'ctx> MoeWeightCache<'ctx> {
         &mut self,
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
-        profile: &RankedProfile,
-        profile_len: usize,
+        file: ProfileFile<'_>,
         mapped: bool,
     ) -> Result<()> {
         self.adaptive_precheck(binding, context)?;
         let (template, shared_keys, largest) = adaptive_template(binding)?;
         self.adaptive_outputs(binding, context, &template, mapped)?;
         let mut shared = self.adaptive_shared_pool(shared_keys)?;
-        let plan = self.adaptive_plan(profile, profile_len, &mut shared, largest, template)?;
-        let adaptive_metadata = self.adaptive_admit(context, profile, &plan, &shared)?;
+        let plan = self.adaptive_plan(file, &mut shared, largest, template)?;
+        let adaptive_metadata = self.adaptive_admit(context, file.profile, &plan, &shared)?;
         // Persistent15-worker stacks/coordinator/fixed scratch belong to
         // the model source lifetime, not every request's CPU job budget.
         self.adaptive_cpu_pool(binding, adaptive_metadata)?;
-        self.adaptive_preload(binding, context, profile, plan, shared)
+        self.adaptive_preload(binding, file.profile, plan, shared)
     }
 
     fn adaptive_precheck(&mut self, binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<()> {
@@ -136,8 +137,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
     /// the actual slot map.
     fn adaptive_plan(
         &mut self,
-        profile: &RankedProfile,
-        profile_len: usize,
+        file: ProfileFile<'_>,
         shared: &mut cache_profile::SharedPermanentPool,
         largest: usize,
         template: [[MoeWeightDescriptor; 3]; 48],
@@ -146,7 +146,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let window_spill = profile_window_spill_with_floor(1usize << 30)?;
         let spill = window_spill.checked_add(largest).ok_or(Error::Overflow)?;
         self.main.try_reserve(shared.descriptor_count()).map_err(|_| Error::InputAllocation)?;
-        let metadata = self.adaptive_host_metadata(profile, profile_len, shared)?;
+        let metadata = self.adaptive_host_metadata(file.profile, file.size_bytes, shared)?;
         Ok(AdaptivePlan { template, remaining_main, window_spill, spill, metadata })
     }
 
@@ -218,11 +218,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
     fn adaptive_preload(
         &mut self,
         binding: &ModelBinding,
-        context: &'ctx Context<'ctx>,
         profile: &RankedProfile,
         plan: AdaptivePlan,
         mut shared: cache_profile::SharedPermanentPool,
     ) -> Result<()> {
+        // The context already validated against this cache by the adaptive precheck.
+        let context = self.context;
         for layer in 0..48 {
             self.preload_shared_quartet(binding, shared.quartet(layer)?, plan.spill, &mut shared)?;
         }
