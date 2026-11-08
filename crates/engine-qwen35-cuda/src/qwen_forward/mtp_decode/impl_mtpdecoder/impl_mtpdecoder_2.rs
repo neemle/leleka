@@ -98,11 +98,11 @@ impl MtpDecoder {
         &mut self,
         binding: &ModelBinding,
         target: &mut QwenSession<'_>,
-        source: &TargetStepProduct,
-        known_next: TokenId,
-        output: &OutputStage<'_, '_>,
-        cache: &MoeWeightCache<'_>,
+        edge: KnownNextEdge<'_, TargetStepProduct>,
+        head: DraftHeadOwners<'_, '_, '_, '_>,
     ) -> Result<()> {
+        let KnownNextEdge { source, known_next } = edge;
+        let DraftHeadOwners { output, cache } = head;
         let prior = self.draft.checkpoint()?;
         let result = (|| {
             let input = MtpInput::from_target(binding, target, &self.draft, source, known_next, cache)?;
@@ -123,10 +123,10 @@ impl MtpDecoder {
         &mut self,
         binding: &ModelBinding,
         target: &mut QwenSession<'_>,
-        source: &TargetStepProduct,
-        known_next: TokenId,
+        edge: KnownNextEdge<'_, TargetStepProduct>,
         cache: &MoeWeightCache<'_>,
     ) -> Result<()> {
+        let KnownNextEdge { source, known_next } = edge;
         let prior = self.draft.checkpoint()?;
         let result = (|| {
             let input = MtpInput::from_target(binding, target, &self.draft, source, known_next, cache)?;
@@ -144,10 +144,10 @@ impl MtpDecoder {
         &mut self,
         binding: &ModelBinding,
         target: &mut QwenSession<'_>,
-        source: &PrefillStepProduct,
-        known_next: TokenId,
+        edge: KnownNextEdge<'_, PrefillStepProduct>,
         cache: &MoeWeightCache<'_>,
     ) -> Result<()> {
+        let KnownNextEdge { source, known_next } = edge;
         let prior = self.draft.checkpoint()?;
         let result = (|| {
             let input = MtpInput::from_prefill(binding, target, &self.draft, source, known_next, cache)?;
@@ -161,23 +161,16 @@ impl MtpDecoder {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn window<'driver>(
         &mut self,
-        binding: &ModelBinding,
-        source: TargetStepProduct,
-        target: &mut QwenSession<'driver>,
-        output: &OutputStage<'_, '_>,
-        kar_cache: Option<&mut KarPleCache<'_>>,
-        cache: &mut MoeWeightCache<'driver>,
-        dense_cache: &DenseWeightCache<'_>,
-        spec: MtpWindowSpec,
+        request: MtpWindowRequest<'_>,
+        owners: WindowOwners<'_, 'driver, '_, '_, '_, '_>,
         cancelled: impl FnMut() -> bool,
     ) -> std::result::Result<MtpVerifiedWindow, MtpWindowError> {
-        if cache.requires_iq3_mmq_admission() {
-            self.window_batched(binding, source, target, output, kar_cache, cache, dense_cache, spec, cancelled)
+        if owners.cache.requires_iq3_mmq_admission() {
+            self.window_batched(request, owners, cancelled)
         } else {
-            self.window_scalar(binding, source, target, output, kar_cache, cache, dense_cache, spec, cancelled)
+            self.window_scalar(request, owners, cancelled)
         }
     }
 }

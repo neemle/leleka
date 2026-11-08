@@ -3,6 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::qwen_forward::mtp::MtpChunkNumericSnapshot;
+use crate::qwen_forward::mtp_decode::KnownNextEdge;
 use crate::qwen_forward::session::ResetReplaySnapshot;
 
 const HOST_BUDGET: usize = 512 * 1024 * 1024;
@@ -138,7 +139,12 @@ impl<'driver> Proof<'_, 'driver, '_, '_, '_, '_> {
         let product = self.baseline_prefill(&mut draft)?;
         let (logits, greedy, bits) = self.baseline_outputs(&product)?;
         let (target, mtp) = self.snapshots(&draft)?;
-        draft.warm_retained(self.binding, self.session, &product, self.next, self.owners.caches.moe)?;
+        draft.warm_retained(
+            self.binding,
+            self.session,
+            KnownNextEdge { source: &product, known_next: self.next },
+            self.owners.caches.moe,
+        )?;
         self.continuation(&mut draft)?;
         let (continued_target, continued_mtp) = self.snapshots(&draft)?;
         drop(product);
@@ -180,7 +186,12 @@ impl<'driver> Proof<'_, 'driver, '_, '_, '_, '_> {
         let request = StepRequest { binding: self.binding, token: self.next, position };
         let caches = self.owners.caches.step_caches();
         let step = QwenForward::prefill_for_mtp_cached(request, self.session, self.owners.output, caches)?;
-        draft.warm_prefill(self.binding, self.session, &step, self.follow, self.owners.caches.moe)?;
+        draft.warm_prefill(
+            self.binding,
+            self.session,
+            KnownNextEdge { source: &step, known_next: self.follow },
+            self.owners.caches.moe,
+        )?;
         Ok(())
     }
 
@@ -218,7 +229,12 @@ impl<'driver> Proof<'_, 'driver, '_, '_, '_, '_> {
         product: &TargetStepProduct,
     ) -> Result<(bool, bool)> {
         draft.validate_resume(self.binding, self.session, product, &[0, 1, 0, 1])?;
-        draft.warm_retained(self.binding, self.session, product, self.next, self.owners.caches.moe)?;
+        draft.warm_retained(
+            self.binding,
+            self.session,
+            KnownNextEdge { source: product, known_next: self.next },
+            self.owners.caches.moe,
+        )?;
         self.continuation(draft)?;
         let target_equal = base.continued_target.numeric_eq(&self.snapshot()?);
         Ok((target_equal, draft.test_chunk_eq(&base.continued_mtp)))

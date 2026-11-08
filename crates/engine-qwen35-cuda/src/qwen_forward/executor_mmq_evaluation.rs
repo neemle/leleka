@@ -1,7 +1,7 @@
 //! Only the explicitly selected new full-model MMQ gate. Old observers unchanged.
 use super::*;
 use crate::qwen_forward::mtp::MtpChunkNumericSnapshot;
-use crate::qwen_forward::mtp_decode::MtpDecoder;
+use crate::qwen_forward::mtp_decode::{KnownNextEdge, MtpDecoder};
 use crate::qwen_forward::session::ResetReplaySnapshot;
 impl QwenForward {
     pub(crate) fn test_mmq_on_loaded<'driver>(
@@ -120,7 +120,12 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
             let source = QwenForward::prefill_for_mtp_cached(request, self.session, self.output, caches)
                 .expect("scalar known-next target refused");
             scalar_draft
-                .warm_prefill(self.binding, self.session, &source, self.ids[index + 1], self.moe)
+                .warm_prefill(
+                    self.binding,
+                    self.session,
+                    KnownNextEdge { source: &source, known_next: self.ids[index + 1] },
+                    self.moe,
+                )
                 .expect("scalar known-next warm refused");
         }
     }
@@ -152,11 +157,16 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
         source: &TargetStepProduct,
     ) -> Observation {
         scalar_draft
-            .warm_retained(self.binding, self.session, source, self.next, self.moe)
+            .warm_retained(self.binding, self.session, KnownNextEdge { source, known_next: self.next }, self.moe)
             .expect("scalar retained edge refused");
         let continuation = self.mtp_step(self.next, 4).expect("scalar continuation refused");
         scalar_draft
-            .warm_retained(self.binding, self.session, &continuation, self.follow, self.moe)
+            .warm_retained(
+                self.binding,
+                self.session,
+                KnownNextEdge { source: &continuation, known_next: self.follow },
+                self.moe,
+            )
             .expect("scalar continuation warm refused");
         let greedy = continuation.predicted(self.session).expect("baseline continuation origin invalid");
         let logits = self.output.test_reset_replay_take_logits().expect("baseline continuation head missing");
@@ -320,11 +330,21 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
             .validate_resume(self.binding, self.session, &chunk.product, &[0, 1, 0, 1])
             .expect("chunk resume fence refused");
         candidate_draft
-            .warm_retained(self.binding, self.session, &chunk.product, self.next, self.moe)
+            .warm_retained(
+                self.binding,
+                self.session,
+                KnownNextEdge { source: &chunk.product, known_next: self.next },
+                self.moe,
+            )
             .expect("chunk retained edge refused");
         let continuation = self.mtp_step(self.next, 4).expect("chunk continuation refused");
         candidate_draft
-            .warm_retained(self.binding, self.session, &continuation, self.follow, self.moe)
+            .warm_retained(
+                self.binding,
+                self.session,
+                KnownNextEdge { source: &continuation, known_next: self.follow },
+                self.moe,
+            )
             .expect("chunk continuation warm refused");
         let actual_greedy = continuation.predicted(self.session).expect("candidate continuation origin invalid");
         let actual_logits = self.output.test_reset_replay_take_logits().expect("candidate continuation head missing");
