@@ -81,6 +81,9 @@ pub use convert_tensor::*;
 mod dense_files;
 #[allow(unused_imports)]
 pub use dense_files::*;
+mod pack_publication;
+#[allow(unused_imports)]
+pub use pack_publication::*;
 mod conversions_inexact;
 #[allow(unused_imports)]
 pub use conversions_inexact::*;
