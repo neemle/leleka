@@ -36,10 +36,10 @@ pub(crate) use pack_identity_fn::rt_dense_name;
 pub(crate) use pack_identity_fn::rt_dense_roles;
 #[allow(unused_imports)]
 pub(crate) use pack_identity_fn::rt_dense_shape;
-#[path = "qwen4exp_mtp/impl_mtpweights.rs"]
-mod impl_mtpweights;
+#[path = "qwen4exp_mtp/mtp_weight_reads.rs"]
+mod mtp_weight_reads;
 #[allow(unused_imports)]
-use impl_mtpweights::validate_identity;
+use mtp_weight_reads::validate_identity;
 #[path = "qwen4exp_mtp/read_expert_rows_fn.rs"]
 mod read_expert_rows_fn;
 #[allow(unused_imports)]
@@ -63,6 +63,8 @@ use mtp_kind_types::Dense;
 use mtp_kind_types::Descriptor;
 #[allow(unused_imports)]
 pub(crate) use mtp_kind_types::MtpExpertMatrix;
+#[allow(unused_imports)]
+pub(crate) use mtp_kind_types::MtpExpertRef;
 #[allow(unused_imports)]
 pub(crate) use mtp_kind_types::MtpKind;
 #[allow(unused_imports)]

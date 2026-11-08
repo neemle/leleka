@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: impl MtpWeights, fn validate_identity.
+//! The reads of the MTP weights: dense rows, expert rows and the binding identity check.
 
 #[allow(unused_imports)]
 use super::*;
@@ -130,13 +130,12 @@ impl MtpWeights {
     pub(crate) fn expert_rows(
         &self,
         binding: &ModelBinding,
-        expert: u32,
-        matrix: MtpExpertMatrix,
+        which: MtpExpertRef,
         first: usize,
         count: usize,
     ) -> InputResult<MtpRows> {
         self.validate_binding(binding)?;
-        read_expert_rows(&self.experts, expert, matrix, first, count)
+        read_expert_rows(&self.experts, which.expert, which.matrix, first, count)
     }
 }
 pub(super) fn validate_identity(expected: &BindingIdentity, actual: &BindingIdentity) -> InputResult<()> {

@@ -75,8 +75,8 @@ mod capture_tests {
             temperature_milli: 0,
             sampling: Default::default(),
         };
-        capture_request(&dir, &[1, 2, 3], &[7, 8], &request, 2, 1);
-        capture_request(&dir, &[1, 2, 3, 7, 8, 9], &[5], &request, 1, 4);
+        capture_request(&dir, CapturedIds { prompt: &[1, 2, 3], generated: &[7, 8] }, &request, 2, 1);
+        capture_request(&dir, CapturedIds { prompt: &[1, 2, 3, 7, 8, 9], generated: &[5] }, &request, 1, 4);
         let names: Vec<String> =
             std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         let first = names.iter().filter(|n| n.starts_with("req-")).min().cloned().unwrap();
@@ -92,33 +92,40 @@ mod capture_tests {
     }
 }
 
-#[path = "runner/gpu_probe_fn.rs"]
-mod gpu_probe_fn;
+#[path = "runner/stack_config_and_reports.rs"]
+mod stack_config_and_reports;
 #[allow(unused_imports)]
-use gpu_probe_fn::admission_error;
+use stack_config_and_reports::CapturedIds;
 #[allow(unused_imports)]
-use gpu_probe_fn::capture_request;
+use stack_config_and_reports::PhaseDurations;
 #[allow(unused_imports)]
-use gpu_probe_fn::gpu_probe;
+use stack_config_and_reports::admission_error;
 #[allow(unused_imports)]
-use gpu_probe_fn::log_request_end;
+use stack_config_and_reports::capture_request;
 #[allow(unused_imports)]
-use gpu_probe_fn::meta_facts;
+use stack_config_and_reports::gpu_probe;
 #[allow(unused_imports)]
-use gpu_probe_fn::open_error;
+use stack_config_and_reports::log_request_end;
 #[allow(unused_imports)]
-use gpu_probe_fn::publish_prefix_summary;
+use stack_config_and_reports::meta_facts;
 #[allow(unused_imports)]
-use gpu_probe_fn::stack_config;
-#[path = "runner/generate_fn.rs"]
-mod generate_fn;
+use stack_config_and_reports::open_error;
 #[allow(unused_imports)]
-pub(in super::super) use generate_fn::generate;
-#[path = "runner/run_parts.rs"]
-mod run_parts;
+use stack_config_and_reports::publish_prefix_summary;
 #[allow(unused_imports)]
-use run_parts::{
-    GenerateEnv, abandon_stack, close_context, close_stack, open_run_stack, publish_open, serve_generate, sweep_idle,
+use stack_config_and_reports::stack_config;
+#[path = "runner/request_generation.rs"]
+mod request_generation;
+#[allow(unused_imports)]
+pub(in super::super) use request_generation::generate;
+#[allow(unused_imports)]
+pub(in super::super) use request_generation::{ClientLink, RequestToServe, TokenVocabulary};
+#[path = "runner/owner_run_steps.rs"]
+mod owner_run_steps;
+#[allow(unused_imports)]
+use owner_run_steps::{
+    GenerateEnv, RecordedModel, abandon_stack, close_context, close_stack, open_run_stack, publish_open,
+    serve_generate, sweep_idle,
 };
 #[path = "runner/command_loop.rs"]
 mod command_loop;
@@ -128,7 +135,7 @@ use command_loop::{LoopCtx, announce, answer_unload, command_loop};
 mod reconfigure_parts;
 #[allow(unused_imports)]
 use reconfigure_parts::{Live, ReopenEnv, reconfigure};
-#[path = "runner/run_fn.rs"]
-mod run_fn;
+#[path = "runner/owner_run.rs"]
+mod owner_run;
 #[allow(unused_imports)]
-pub(in super::super) use run_fn::run;
+pub(in super::super) use owner_run::run;

@@ -179,7 +179,9 @@ fn preflight_30_synthetic_mtp_full_owner() {
     // the serve stack uses coupled = false unless STRATA_SPEC_COUPLED is set; run both layouts
     for coupled in [false, true] {
         eprintln!("PREFLIGHT ==== mtp owner coupled={coupled} max_t={mtp_max_t} capacity={capacity}");
-        if let Some((ring, actor)) = synthetic_mtp(&context, None, head_kind, vocab, mtp_max_t, capacity, coupled) {
+        if let Some((ring, actor)) =
+            synthetic_mtp(&context, None, head_kind, MtpShape { max_t: mtp_max_t, capacity, vocab, coupled })
+        {
             let _ = step!("actor.close", actor.close());
             let _ = step!("ring.close", ring.close());
         }
@@ -238,7 +240,13 @@ fn preflight_40_synthetic_verifier_record_all() {
     let fmt = env_list("PROBE_EXPERT_FMT", "21,20");
     for (set, shared, fmt) in probe_runs(&shared, &fmt) {
         eprintln!("PREFLIGHT ==== projection kinds {set:?} shared {shared:?} expert fmt {fmt:?}");
-        synthetic_verifier(&context, &set, &shared, (fmt[0], fmt[1]), max_t, cells, vocab, head_kind, embed_kind);
+        synthetic_verifier(
+            &context,
+            &set,
+            &shared,
+            (fmt[0], fmt[1]),
+            Sizes { max_t, cells, vocab, head_kind, embed_kind },
+        );
         eprintln!("PREFLIGHT context allocated={}MiB", context.allocated_bytes() >> 20);
     }
 }

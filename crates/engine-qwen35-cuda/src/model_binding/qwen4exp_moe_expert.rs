@@ -62,6 +62,12 @@ pub(crate) struct MoeWeightDescriptor {
     pub(crate) rows: usize,
     pub(crate) bytes: usize,
 }
+/// The rows `[first, first + count)` of a matrix.
+#[derive(Clone, Copy)]
+pub(crate) struct MoeRows {
+    pub(crate) first: usize,
+    pub(crate) count: usize,
+}
 pub(crate) struct MoeExpertBlock {
     kind: MoeMatrixKind,
     columns: usize,

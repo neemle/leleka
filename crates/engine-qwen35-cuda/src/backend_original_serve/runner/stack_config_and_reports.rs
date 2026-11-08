@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn gpu_probe, fn stack_config, fn meta_facts, fn open_error, fn
-//! publish_prefix_summary, fn admission_error ....
+//! The stack configuration and the reports around it: GPU probe, start-up facts, error classes, the per-request
+//! log line and the offline capture of served requests.
 
 #[allow(unused_imports)]
 use super::*;
@@ -164,18 +164,25 @@ fn tier_shares_since_previous(now: leleka_memory::telemetry::TierCounters) -> (f
     shares
 }
 
+/// The prefill and decode times of one request, in milliseconds.
+#[derive(Clone, Copy)]
+pub(super) struct PhaseDurations {
+    pub(super) prefill_ms: f64,
+    pub(super) decode_ms: f64,
+}
+
 /// The engine's one structured line per finished request (`engine.log`), keyed by the id the API gave the request, so
 /// `leleka logs --request ID` can join it with the API's record: tokens, the speculative loop (tokens committed per
 /// verified round), the expert tier's share served from VRAM / over PCIe / by the CPU for this request alone.
 pub(super) fn log_request_end(
     request_id: &str,
     usage: &Usage,
-    prefill_ms: f64,
-    decode_ms: f64,
-    produced: u64,
-    rounds: u64,
+    timing: PhaseDurations,
+    outcome: crate::qwen_forward::original_serve_engine::ServeOutcome,
     tier: Option<leleka_memory::telemetry::TierCounters>,
 ) {
+    let PhaseDurations { prefill_ms, decode_ms } = timing;
+    let (produced, rounds) = (outcome.produced as u64, outcome.rounds as u64);
     let shares = tier.map(tier_shares_since_previous);
     leleka_obs::emit_always(
         leleka_obs::Level::Info,
@@ -233,18 +240,25 @@ fn capture_json(
     )
 }
 
+/// The prompt ids and the generated ids of one request, as the capture records them.
+#[derive(Clone, Copy)]
+pub(super) struct CapturedIds<'a> {
+    pub(super) prompt: &'a [u32],
+    pub(super) generated: &'a [i32],
+}
+
 /// `LELEKA_CAPTURE_DIR`: keep the prompt ids and the generated ids of every completed request for offline replay
 /// (`original_serve_replay_smoke`). PRIVATE data (the prompt is the user's conversation): never in Git. One
 /// `req-NNNNNN.json` per request plus `prompts.ids` / `generated.ids`, one comma-separated line per request.
 pub(super) fn capture_request(
     dir: &std::path::Path,
-    prompt: &[u32],
-    generated: &[i32],
+    ids: CapturedIds<'_>,
     request: &GenerationRequest,
     rounds: u64,
     reused: u64,
 ) {
     use std::io::Write;
+    let CapturedIds { prompt, generated } = ids;
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let index = NEXT.fetch_add(1, Ordering::Relaxed);
     let join = |ids: &mut dyn Iterator<Item = i64>| ids.map(|t| t.to_string()).collect::<Vec<_>>().join(",");

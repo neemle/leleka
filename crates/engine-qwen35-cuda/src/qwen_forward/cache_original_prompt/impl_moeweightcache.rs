@@ -227,7 +227,12 @@ fn shared_bytes(
     }
     let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
     Ok(binding
-        .moe_expert_block(weights, MoeExpertSelection::Shared, roles[index], 0, key.rows)
+        .moe_expert_block(
+            weights,
+            MoeExpertSelection::Shared,
+            roles[index],
+            crate::model_binding::qwen4exp_input::MoeRows { first: 0, count: key.rows },
+        )
         .map_err(binding_error)?
         .into_bytes())
 }

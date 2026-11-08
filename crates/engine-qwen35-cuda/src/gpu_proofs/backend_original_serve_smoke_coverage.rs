@@ -52,8 +52,12 @@ impl Cov<'_, '_> {
         self.tokenizer.encode(text, true).expect("tokenization failed")
     }
     fn greedy(&mut self, prompt: &[u32], what: &str) -> Served {
-        let served = serve_once(&mut self.stack, prompt, self.knobs.max_new, None, self.eos, None, None)
-            .unwrap_or_else(|e| panic!("CONV {what} failed: {e:?} health={:?}", self.stack.health()));
+        let served = serve_once(
+            &mut self.stack,
+            PromptRequest { prompt, max_new: self.knobs.max_new, sampler: None, eos: self.eos },
+            CancelAfter::default(),
+        )
+        .unwrap_or_else(|e| panic!("CONV {what} failed: {e:?} health={:?}", self.stack.health()));
         eprintln!(
             "CONV {what} n={} reused={} ttft={:.1}ms out={}",
             prompt.len(),
@@ -143,15 +147,15 @@ impl Cov<'_, '_> {
         let mut q = unrelated.to_vec();
         q.extend(self.reply_ids(&u.tokens));
         q.extend(self.encode("<|im_end|>\n<|im_start|>user\nAnd of Hungary?<|im_end|>\n<|im_start|>assistant\n"));
-        let s_cached = serve_once(&mut self.stack, &q, max_new, Some(&sampler), eos, None, None)
-            .expect("sampled resumed request failed");
+        let ask = PromptRequest { prompt: &q, max_new, sampler: Some(&sampler), eos };
+        let s_cached =
+            serve_once(&mut self.stack, ask, CancelAfter::default()).expect("sampled resumed request failed");
         eprintln!("CONV S(sampled cache) n={} reused={} out={}", q.len(), s_cached.reused, ids(&s_cached.tokens));
         if self.resumes() {
             self.check("sampled_resume", s_cached.reused > 0);
         }
         self.stack.forget_conversation();
-        let s_full = serve_once(&mut self.stack, &q, max_new, Some(&sampler), eos, None, None)
-            .expect("sampled full request failed");
+        let s_full = serve_once(&mut self.stack, ask, CancelAfter::default()).expect("sampled full request failed");
         eprintln!("CONV S(sampled full) n={} reused={} out={}", q.len(), s_full.reused, ids(&s_full.tokens));
         self.compare("sampled_equal", &q, &s_cached, &s_full);
         (q, s_full)
@@ -161,7 +165,8 @@ impl Cov<'_, '_> {
         let mut q2 = q.to_vec();
         q2.extend(self.reply_ids(&s_full.tokens));
         q2.extend(self.encode("<|im_end|>\n<|im_start|>user\nAnd of Austria?<|im_end|>\n<|im_start|>assistant\n"));
-        let cancelled = serve_once(&mut self.stack, &q2, self.knobs.max_new, None, self.eos, Some(1), None);
+        let ask = PromptRequest { prompt: &q2, max_new: self.knobs.max_new, sampler: None, eos: self.eos };
+        let cancelled = serve_once(&mut self.stack, ask, CancelAfter { rounds: Some(1), probes: None });
         self.check("cancel_decode_reports_cancelled", matches!(cancelled, Err(ServeError::Cancelled)));
         self.check("cancel_decode_healthy", self.stack.health().is_none());
         let after = self.greedy(&q2, "Q2(after decode cancel)");
@@ -173,7 +178,11 @@ impl Cov<'_, '_> {
     fn cancel_prefill(&mut self, a: &[u32], a1: &Served) {
         self.stack.forget_conversation();
         let (max_new, eos, probes) = (self.knobs.max_new, self.eos, self.knobs.cancel_probes);
-        let cancelled = serve_once(&mut self.stack, a, max_new, None, eos, None, Some(probes));
+        let cancelled = serve_once(
+            &mut self.stack,
+            PromptRequest { prompt: a, max_new, sampler: None, eos },
+            CancelAfter { rounds: None, probes: Some(probes) },
+        );
         self.check("cancel_prefill_reports_cancelled", matches!(cancelled, Err(ServeError::Cancelled)));
         self.check("cancel_prefill_healthy", self.stack.health().is_none());
         let a3 = self.greedy(a, "A3(after prefill cancel)");

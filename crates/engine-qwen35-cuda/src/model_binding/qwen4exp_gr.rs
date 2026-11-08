@@ -1,5 +1,7 @@
 //! Finite GR weight access from the retained verified artifact.
-use super::{BindingIdentity, GlobalRole, InputBindingError, InputResult, LayerRole, ModelBinding, TensorRole};
+use super::{
+    BindingIdentity, GlobalRole, InputBindingError, InputResult, LayerRole, ModelBinding, TensorRole, TensorSignature,
+};
 
 const WIDTH: usize = 4 * 2560;
 const HIDDEN: usize = 320;
@@ -45,7 +47,7 @@ impl GrWeights {
 fn admit_role_set(artifact: &mut super::Qwen4ExpArtifact, roles: &[Option<RoleDescriptor>; 4]) -> InputResult<()> {
     for (tensor_role, columns, rows, norm) in roles.iter().flatten().copied() {
         let tensor = artifact.tensor(tensor_role).map_err(|_| InputBindingError::Geometry)?;
-        validate_descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length(), columns, rows, norm)?;
+        validate_descriptor(TensorSignature::of(tensor), columns, rows, norm)?;
     }
     let metadata_epsilon = artifact.topology().rms_epsilon();
     if !metadata_epsilon.is_finite() || metadata_epsilon < 0.0 {
@@ -232,14 +234,8 @@ fn role_set(role: GrRole, layer_count: u32) -> InputResult<[Option<RoleDescripto
     ])
 }
 
-fn validate_descriptor(
-    kind: u32,
-    shape: &[u64],
-    bytes: u64,
-    columns: usize,
-    rows: usize,
-    norm: bool,
-) -> InputResult<()> {
+fn validate_descriptor(tensor: TensorSignature<'_>, columns: usize, rows: usize, norm: bool) -> InputResult<()> {
+    let TensorSignature { kind, shape, bytes } = tensor;
     if (norm && kind != 0) || (!norm && ![0, 30].contains(&kind)) {
         return Err(InputBindingError::UnsupportedKind);
     }

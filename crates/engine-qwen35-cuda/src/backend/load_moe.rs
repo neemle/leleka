@@ -8,12 +8,11 @@ type Cache<'c> = Result<MoeWeightCache<'c>, ForwardError>;
 /// Build the MoE cache. On a refusal the optimized dense cache that was built first is closed.
 pub(super) fn load_moe<'c>(
     env: &LoadEnv<'_>,
-    binding: &ModelBinding,
+    bound: &Bound,
     context: &'c Context<'_>,
-    flags: PolicyFlags,
-    ranked_profile: Option<&[u8]>,
     optimized_dense: &mut Option<DenseWeightCache<'c>>,
 ) -> Result<MoeWeightCache<'c>, BackendError> {
+    let (binding, flags, ranked_profile) = (&bound.binding, bound.flags, bound.ranked_profile.as_deref());
     let built = if env.optimized.is_some() {
         optimized_moe(binding, context, flags, ranked_profile)?
     } else {

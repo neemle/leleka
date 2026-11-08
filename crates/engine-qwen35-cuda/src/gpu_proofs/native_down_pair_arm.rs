@@ -208,7 +208,10 @@ impl<'ctx, 'driver> Inputs<'_, 'ctx, 'driver> {
             Ok(value) => value,
             Err(failure) => self.fail(run, failure, phase, execution),
         };
-        self.finish(run, (reason, usage), (pending, session), before, ids)
+        let arm = self.finish(run, (reason, usage), (pending, session), before);
+        assert_eq!(arm.measurement.input_token_ids, ids);
+        assert_eq!(arm.measurement.retained_prefix_tokens, 0);
+        arm
     }
     fn assert_ready(&self, cancel: &AtomicBool) {
         assert!(!cancel.load(Ordering::Acquire));
@@ -227,7 +230,15 @@ impl<'ctx, 'driver> Inputs<'_, 'ctx, 'driver> {
         let after = cache(self.moe.counters(), self.dense.counters());
         recorder
             .into_inner()
-            .finish(before, after, true, stopped, published, usage_ids)
+            .finish(
+                measurement::CacheSpan { before, after },
+                measurement::RequestEnding {
+                    is_completed: true,
+                    is_stopped: stopped,
+                    is_terminal_published: published,
+                },
+                usage_ids,
+            )
             .expect("actual owner measurement refused")
     }
     fn finish(
@@ -236,7 +247,6 @@ impl<'ctx, 'driver> Inputs<'_, 'ctx, 'driver> {
         (reason, usage): (FinishReason, Usage),
         (pending, session): (Option<MtpContinuation>, QwenSession<'ctx>),
         before: CacheCounts,
-        ids: &[u32],
     ) -> Arm {
         let terminal = GenerationTerminal::Completed { reason: reason.clone(), usage: usage.clone() };
         let published = emit_terminal(&run.sink, terminal.clone(), &SystemClock).is_ok();
@@ -250,8 +260,6 @@ impl<'ctx, 'driver> Inputs<'_, 'ctx, 'driver> {
         drop(pending);
         drop(session);
         let measured = self.measure(run.recorder, before, (&reason, &usage), published);
-        assert_eq!(measured.input_token_ids, ids);
-        assert_eq!(measured.retained_prefix_tokens, 0);
         Arm { measurement: measured, text, usage, reason, request_wall, first_text }
     }
 }

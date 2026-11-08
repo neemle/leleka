@@ -53,23 +53,23 @@ macro_rules! need {
 #[path = "original_serve_preflight_probe/preflight_00_sealed_asset_report.rs"]
 mod preflight_00_sealed_asset_report;
 
-#[path = "original_serve_preflight_probe/env_usize_fn.rs"]
-mod env_usize_fn;
+#[path = "original_serve_preflight_probe/synthetic_mtp_owner.rs"]
+mod synthetic_mtp_owner;
 #[allow(unused_imports)]
-use env_usize_fn::budget;
+use synthetic_mtp_owner::budget;
 #[allow(unused_imports)]
-use env_usize_fn::embed_row_bytes;
+use synthetic_mtp_owner::embed_row_bytes;
 #[allow(unused_imports)]
-use env_usize_fn::env_list;
+use synthetic_mtp_owner::env_list;
 #[allow(unused_imports)]
-use env_usize_fn::env_usize;
+use synthetic_mtp_owner::env_usize;
 #[allow(unused_imports)]
-use env_usize_fn::geometry;
+use synthetic_mtp_owner::geometry;
 #[allow(unused_imports)]
-use env_usize_fn::layout_options;
+use synthetic_mtp_owner::layout_options;
 #[allow(unused_imports)]
-use env_usize_fn::synthetic_mtp;
-#[path = "original_serve_preflight_probe/synthetic_verifier_fn.rs"]
-mod synthetic_verifier_fn;
+use synthetic_mtp_owner::{MtpShape, synthetic_mtp};
+#[path = "original_serve_preflight_probe/synthetic_verifier.rs"]
+mod synthetic_verifier;
 #[allow(unused_imports)]
-use synthetic_verifier_fn::synthetic_verifier;
+use synthetic_verifier::{Drafting, Sizes, synthetic_verifier};

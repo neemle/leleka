@@ -118,8 +118,13 @@ pub(super) fn deliver_measurement(sv: &Serving<'_, '_, '_>, x: &mut Exchange<'_>
         return;
     };
     let after = Counters::of(sv.weights).counts();
-    let record =
-        measured.into_inner().finish(x.before.counts(), after, verdict.ok, verdict.stopped, published, verdict.usage);
+    let caches = measurement::CacheSpan { before: x.before.counts(), after };
+    let ending = measurement::RequestEnding {
+        is_completed: verdict.ok,
+        is_stopped: verdict.stopped,
+        is_terminal_published: published,
+    };
+    let record = measured.into_inner().finish(caches, ending, verdict.usage);
     if !measurement::notify(observer, record) {
         use std::io::Write;
         // Fixed delivery status only; no request, IDs, paths or data.

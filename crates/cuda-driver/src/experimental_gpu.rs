@@ -109,11 +109,13 @@ struct Call<'g, 'c> {
 }
 
 mod impl_context;
+mod operands;
 #[allow(unused_imports)]
 use impl_context::i32_of;
 #[allow(unused_imports)]
 use impl_context::i64_of;
-mod impl_experimental;
+pub use operands::*;
+mod facade_launches;
 mod impl_streammap;
 #[allow(unused_imports)]
 use impl_streammap::failure;

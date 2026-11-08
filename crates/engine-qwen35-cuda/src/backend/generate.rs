@@ -22,6 +22,13 @@ pub(super) struct Generation<'a, 'context, 'driver, C: Clock = SystemClock> {
     /// Read once per request or tile, never per kernel; the deadline checks compare against that reading.
     pub(super) clock: C,
 }
+/// One prefill tile: its prompt tokens, the position of the first one and the token that follows the tile (if known).
+#[derive(Clone, Copy)]
+pub(super) struct PrefillTile<'t> {
+    pub(super) tokens: &'t [u32],
+    pub(super) position: usize,
+    pub(super) known_next: Option<u32>,
+}
 impl<C: Clock> Generation<'_, '_, '_, C> {
     pub(super) fn observe(&self, f: impl FnOnce(&mut measurement::Recorder)) {
         if let Some(recorder) = self.measurement {
@@ -151,12 +158,11 @@ impl<C: Clock> Generation<'_, '_, '_, C> {
     }
     pub(super) fn prefill_chunk(
         &mut self,
-        tokens: &[u32],
-        position: usize,
-        known_next: Option<u32>,
+        tile: PrefillTile<'_>,
         draft: &mut MtpDecoder,
         started: Instant,
     ) -> Result<Option<TargetStepProduct>, GenerationFailure> {
+        let PrefillTile { tokens, position, known_next } = tile;
         self.check_prefill_tile(tokens, started)?;
         let (typed, next) = self.typed_tile_and_next(tokens, position, known_next)?;
         let stopped = stop_check(self.cancel, self.shared, self.sink, &self.clock, started);

@@ -47,30 +47,22 @@ pub(super) fn load_forward_failure(
     result
 }
 
-/// What the owner thread keeps for its whole life; one `LoadEnv` is made from it per Load.
-struct OwnerCtx<'a> {
-    config: &'a NativeBackendConfig,
-    rx: &'a Receiver<Command>,
-    shared: &'a Shared,
-    instance: u64,
-    observer: Option<&'a EvaluationObserver>,
-    selection: &'a OwnerExecution,
+/// What the owner thread keeps for its whole life: what it serves with, where its commands arrive and which backend
+/// instance it is; one `LoadEnv` is made from it per Load. The owned fields are in the order they are dropped.
+pub(super) struct OwnerThread<'a> {
+    pub(super) selection: OwnerExecution,
+    pub(super) observer: Option<EvaluationObserver>,
+    pub(super) commands: Receiver<Command>,
+    pub(super) config: NativeBackendConfig,
+    pub(super) shared: &'a Shared,
+    pub(super) instance: u64,
 }
-impl<'a> OwnerCtx<'a> {
-    fn new(
-        config: &'a NativeBackendConfig,
-        rx: &'a Receiver<Command>,
-        shared: &'a Shared,
-        instance: u64,
-        observer: Option<&'a EvaluationObserver>,
-        selection: &'a OwnerExecution,
-    ) -> Self {
-        Self { config, rx, shared, instance, observer, selection }
-    }
-    fn run(&self) {
+impl OwnerThread<'_> {
+    /// Serve the commands of the owner thread until shutdown: every Load runs its generations until Unload.
+    pub(super) fn run(&self) {
         let mut serial = 0_u64;
         while !self.shared.shutdown.load(Ordering::Acquire) {
-            let command = match self.rx.recv_timeout(Duration::from_millis(100)) {
+            let command = match self.commands.recv_timeout(Duration::from_millis(100)) {
                 Ok(command) => command,
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(_) => break,
@@ -89,13 +81,13 @@ impl<'a> OwnerCtx<'a> {
     }
     fn load(&self, serial: u64, model: ModelDescriptor, requested: RuntimeConfig, reply: Reply<LoadedModel>) {
         let env = LoadEnv {
-            config: self.config,
-            rx: self.rx,
+            config: &self.config,
+            rx: &self.commands,
             shared: self.shared,
             reply: &reply,
             instance: self.instance,
             serial,
-            observer: self.observer,
+            observer: self.observer.as_ref(),
             execution: self.selection.kind,
             optimized: self.selection.optimized.as_ref(),
             original: self.selection.original.as_ref(),
@@ -122,15 +114,4 @@ fn refuse_unloaded(shared: &Shared, command: Command) {
         Command::Reconfigure(_, reply) => reply_no_model(reply),
         Command::Load(_, _, reply) => reply_no_model(reply),
     }
-}
-
-pub(super) fn owner(
-    config: NativeBackendConfig,
-    rx: Receiver<Command>,
-    shared: &Shared,
-    instance: u64,
-    observer: Option<EvaluationObserver>,
-    selection: OwnerExecution,
-) {
-    OwnerCtx::new(&config, &rx, shared, instance, observer.as_ref(), &selection).run();
 }

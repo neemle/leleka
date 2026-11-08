@@ -100,11 +100,13 @@ fn load_bank(binding: &mut ModelBinding, mapped: bool) {
         .expect("expert source load failed");
     crate::memory_governor::end(bank_stage, None);
     crate::memory_governor::account(
-        "expert_bank",
-        if mapped { "file_mapped" } else { "resident" },
-        if mapped { leleka_memory::Space::HostMapped } else { leleka_memory::Space::HostPinned },
-        leleka_memory::When::Startup,
-        "routed experts of shard 0 (ResidentExpertSourceReport::charged_bytes)",
+        crate::memory_governor::InventoryClass {
+            component: "expert_bank",
+            class: if mapped { "file_mapped" } else { "resident" },
+            space: if mapped { leleka_memory::Space::HostMapped } else { leleka_memory::Space::HostPinned },
+            when: leleka_memory::When::Startup,
+            formula: "routed experts of shard 0 (ResidentExpertSourceReport::charged_bytes)",
+        },
         bank.charged_bytes,
     );
     if !mapped {
@@ -179,7 +181,7 @@ impl Mem<'_, '_> {
         cancel_probes: Option<usize>,
         cancel_rounds: Option<usize>,
     ) -> Result<(Vec<i32>, f64, f64, usize), ServeError> {
-        serve_one(&mut self.stack, prompt, max_new, self.eos, cancel_probes, cancel_rounds)
+        serve_one(&mut self.stack, prompt, max_new, self.eos, CancelAt { probes: cancel_probes, rounds: cancel_rounds })
     }
     pub(super) fn guard(&self, what: &str) {
         guard(self.abort_gib, what);

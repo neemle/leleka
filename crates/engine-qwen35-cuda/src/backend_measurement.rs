@@ -163,13 +163,12 @@ impl<C: Clock> Recorder<C> {
     }
     pub(super) fn finish(
         self,
-        before: CacheCounts,
-        after: CacheCounts,
-        completed: bool,
-        stopped: bool,
-        published: bool,
+        caches: CacheSpan,
+        ending: RequestEnding,
         usage: Option<(u64, u64, u64)>,
     ) -> Result<EvaluationMeasurement, MeasurementFailure> {
+        let CacheSpan { before, after } = caches;
+        let RequestEnding { is_completed: completed, is_stopped: stopped, is_terminal_published: published } = ending;
         let (prefill, decode) = self.completed_times(usage)?;
         let a = counters(&before);
         let b = counters(&after);
@@ -190,6 +189,19 @@ impl<C: Clock> Recorder<C> {
             terminal_published: published,
         })
     }
+}
+/// The cache counters at the start and at the end of one request.
+#[derive(Clone, Copy)]
+pub(super) struct CacheSpan {
+    pub(super) before: CacheCounts,
+    pub(super) after: CacheCounts,
+}
+/// How a request ended: whether it completed, whether it ended with a Stop, whether its terminal was published.
+#[derive(Clone, Copy)]
+pub(super) struct RequestEnding {
+    pub(super) is_completed: bool,
+    pub(super) is_stopped: bool,
+    pub(super) is_terminal_published: bool,
 }
 fn counters(counts: &CacheCounts) -> [u64; 8] {
     [

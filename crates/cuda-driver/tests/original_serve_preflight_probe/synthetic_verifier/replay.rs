@@ -172,10 +172,10 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
         &self,
         request: usize,
         verifier: &mut Verifier<'w, 'ctx>,
-        mtp: &mut Option<Mtp<'ctx>>,
-        reset_snapshot: &mut Option<MtpInt8Snapshot>,
+        drafting: Drafting<'_, 'ctx>,
         qsa_journal: &Rc<OriginalVerifyQsaJournal<'w, 'ctx>>,
     ) -> Option<Kept<'ctx>> {
+        let Drafting { mtp, reset_snapshot } = drafting;
         let mut replay = Replay::start(self.context)?;
         for (t, sampled, keep, draft_after) in plan(request, self.max_t) {
             let Some(window) = replay.run_window(verifier, t, sampled) else { break };

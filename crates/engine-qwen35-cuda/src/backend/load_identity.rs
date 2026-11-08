@@ -8,6 +8,13 @@ pub(super) struct Identity {
     pub(super) digest: String,
 }
 
+/// What a Load announces about itself: the identity it publishes and the configuration the caller asked for; together
+/// they make the `LoadedModel` the caller receives.
+pub(super) struct Announcement<'a> {
+    pub(super) identity: Identity,
+    pub(super) requested: &'a RuntimeConfig,
+}
+
 /// The mode the binding really implements and the digest of everything that changes the model's outputs.
 pub(super) fn effective_identity(
     env: &LoadEnv<'_>,

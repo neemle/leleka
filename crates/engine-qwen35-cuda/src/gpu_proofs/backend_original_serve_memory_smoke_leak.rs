@@ -2,7 +2,7 @@
 //! seconds it samples RSS split into anon / file / shmem, swap, meminfo (Cached, Shmem, file LRU), VRAM, the
 //! prefix store and the glibc heap, then fits the slope of each series against the request count after the
 //! warm-up and prints it with its confidence interval.
-use super::traffic::Tally;
+use super::traffic::{Tally, TrafficRequest};
 use super::*;
 
 const TSV_HEADER: &str = "t_s\treq\trss\trss_anon\trss_file\trss_shmem\tswap\tavail\tcached\tshmem_sys\t\
@@ -113,7 +113,7 @@ impl Mem<'_, '_> {
                 t.fresh += 1;
                 self.fresh(req, &mut t.served);
             }
-            _ => self.session_turn(kind, req, session, plan.session_cap, t),
+            _ => self.session_turn(TrafficRequest { kind, request_index: req }, session, plan.session_cap, t),
         }
     }
     /// One sample: the TSV row, the series point and the `MEM-LEAK` line.

@@ -18,15 +18,21 @@ fn upload<'a>(c: &'a Context<'_>, bytes: &[u8]) -> DeviceBuffer<'a> {
     buffer.copy_from(bytes).unwrap();
     buffer
 }
+/// The format and the rows and columns of one projected matrix.
+#[derive(Clone, Copy)]
+struct ProjectedMatrix {
+    format: Format,
+    rows: usize,
+    columns: usize,
+}
 fn project(
     c: &Context<'_>,
-    format: Format,
+    matrix: ProjectedMatrix,
     w: &DeviceBuffer<'_>,
     x: &DeviceBuffer<'_>,
     y: &mut DeviceBuffer<'_>,
-    rows: usize,
-    columns: usize,
 ) {
+    let ProjectedMatrix { format, rows, columns } = matrix;
     match format {
         Format::Common(kind, _, _) => c.project_q8_1(w, x, y, ProjectionSpec { rows, columns, kind }),
         Format::Q5 => c.q5_k_q8_1(w, x, y, Q5KProjectionShape { rows, columns }),
@@ -88,7 +94,7 @@ fn legacy_tiles(c: &Context<'_>, format: Format, x: &DeviceBuffer<'_>, matrix: (
         let count = (rows - first).min(64);
         let tile = upload(c, &encoded[first * stride..(first + count) * stride]);
         let mut tile_output = upload(c, &vec![0x5a; count * 4]);
-        project(c, format, &tile, x, &mut tile_output, count, columns);
+        project(c, ProjectedMatrix { format, rows: count, columns }, &tile, x, &mut tile_output);
         let mut bytes = vec![0; count * 4];
         tile_output.copy_to(&mut bytes).unwrap();
         legacy.extend_from_slice(&bytes);
@@ -118,7 +124,7 @@ fn compare(c: &Context<'_>, format: Format, name: &str, (rows, columns): (usize,
     let x = upload(c, &activation);
     let whole = upload(c, &encoded);
     let mut output = upload(c, &vec![0xa5; rows * 4]);
-    project(c, format, &whole, &x, &mut output, rows, columns);
+    project(c, ProjectedMatrix { format, rows, columns }, &whole, &x, &mut output);
     let mut actual = vec![0; rows * 4];
     output.copy_to(&mut actual).unwrap();
     let legacy = legacy_tiles(c, format, &x, (&encoded, rows, columns));

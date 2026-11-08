@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ModelBinding (2).
+//! Reading the selected rows of one MoE expert matrix from the verified artifact: request checks, resident and
+//! streamed block reads.
 
 use super::super::routed_source_descriptor_fn::{check_matrix_tensor, selected_expert, validate_rows_finite};
 #[allow(unused_imports)]
@@ -127,9 +128,9 @@ impl ModelBinding {
         weights: &MoeExpertWeights,
         selection: MoeExpertSelection,
         role: MoeMatrixRole,
-        first: usize,
-        count: usize,
+        rows: MoeRows,
     ) -> InputResult<MoeExpertBlock> {
+        let MoeRows { first, count } = rows;
         let (matrix, expert) = self.block_request(weights, selection, role, (first, count))?;
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         check_matrix_tensor(&artifact, &matrix, (expert.is_some(), role == MoeMatrixRole::Down))?;

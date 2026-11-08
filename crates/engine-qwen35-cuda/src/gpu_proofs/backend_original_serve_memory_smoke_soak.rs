@@ -1,5 +1,5 @@
 //! The soak scenario: mixed requests (cancels, refusals, long prompts, prefix-cache churn) judged flat after warm-up.
-use super::traffic::Tally;
+use super::traffic::{Tally, TrafficRequest};
 use super::*;
 
 /// The knobs of the soak.
@@ -42,7 +42,7 @@ impl Mem<'_, '_> {
         for i in 0..plan.requests {
             let s = (self.rng.next() as usize) % plan.sessions_n;
             let kind = plan.kind(i);
-            self.soak_request(&plan, kind, i, &mut sessions[s], &mut tally);
+            self.soak_request(&plan, TrafficRequest { kind, request_index: i }, &mut sessions[s], &mut tally);
             if self.stack.health().is_some() {
                 self.failed.push(format!("stack lost an owner at request {i}"));
                 break;
@@ -58,7 +58,8 @@ impl Mem<'_, '_> {
         }
         self.soak_result(&plan, &series, &tally);
     }
-    fn soak_request(&mut self, plan: &Soak, kind: &str, i: usize, session: &mut Vec<u32>, t: &mut Tally) {
+    fn soak_request(&mut self, plan: &Soak, turn: TrafficRequest<'_>, session: &mut Vec<u32>, t: &mut Tally) {
+        let TrafficRequest { kind, request_index: i } = turn;
         match kind {
             "overlong" => self.overlong(i, &mut t.refused, true),
             "big" => {
@@ -68,7 +69,7 @@ impl Mem<'_, '_> {
             }
             _ => {
                 let cap = 60_000.min(self.max_context.saturating_sub(6000));
-                self.session_turn(kind, i, session, cap, t);
+                self.session_turn(turn, session, cap, t);
             }
         }
     }

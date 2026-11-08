@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn synthetic_verifier.
+//! The synthetic verifier probe: window graphs and the commit graph recorded over uninitialised weights, then
+//! replayed request by request over the same MTP drafter.
 
 #[allow(unused_imports)]
 use super::*;
@@ -36,12 +37,22 @@ fn rope<'a, 'ctx>() -> OriginalVerifyRope<'a, 'ctx> {
 }
 
 /// The sizes of one synthetic verifier: window width, cells, vocabulary and the kinds of the head and the embedding.
-struct Sizes {
-    max_t: usize,
-    cells: usize,
-    vocab: usize,
-    head_kind: u32,
-    embed_kind: u32,
+pub(super) struct Sizes {
+    pub(super) max_t: usize,
+    pub(super) cells: usize,
+    pub(super) vocab: usize,
+    pub(super) head_kind: u32,
+    pub(super) embed_kind: u32,
+}
+/// The drafter state a request replay may update: the MTP drafter and the ring snapshot of the last reset.
+pub(super) struct Drafting<'a, 'ctx> {
+    pub(super) mtp: &'a mut Option<Mtp<'ctx>>,
+    pub(super) reset_snapshot: &'a mut Option<MtpInt8Snapshot>,
+}
+/// What a request leaves for `take_apart`: the QSA journal and the checkpoint and mapped prefix its replay ended with.
+struct QsaRequestEnd<'w, 'ctx> {
+    journal: Rc<OriginalVerifyQsaJournal<'w, 'ctx>>,
+    kept: Kept<'ctx>,
 }
 /// The expert formats, geometry and layout, and the head and embedding rows.
 struct Parts<'ctx> {
@@ -98,10 +109,12 @@ fn drafter<'ctx>(
             context,
             Some(head_weights),
             sizes.head_kind,
-            sizes.vocab,
-            env_usize("PROBE_MTP_MAX_T", 6),
-            env_usize("PROBE_CAPACITY", 1024),
-            false,
+            MtpShape {
+                max_t: env_usize("PROBE_MTP_MAX_T", 6),
+                capacity: env_usize("PROBE_CAPACITY", 1024),
+                vocab: sizes.vocab,
+                coupled: false,
+            },
         ))
     } else {
         Some(None)
@@ -111,19 +124,14 @@ fn drafter<'ctx>(
 /// (`OriginalVerifier::record_all`) over uninitialised correctly sized weights of the given ggml kinds. This is
 /// `original_serve_verifier::assemble` without the model: every sealed window module is loaded and every launch is
 /// admitted (entry names, grids, shared sizes) exactly as in the serve path. Nothing is replayed.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn synthetic_verifier<'ctx>(
     context: &'ctx Context<'ctx>,
     proj: &[u32],
     shared: &[u32],
     fmt: (u32, u32),
-    max_t: usize,
-    cells: usize,
-    vocab: usize,
-    head_kind: u32,
-    embed_kind: u32,
+    sizes: Sizes,
 ) {
-    let sizes = Sizes { max_t, cells, vocab, head_kind, embed_kind };
+    let max_t = sizes.max_t;
     let Some(parts) = Parts::build(context, fmt, &sizes) else { return };
     let Some(mtp) = drafter(context, &parts.head, &sizes) else { return };
     let Some(w) = Weights::allocate(context, proj, shared) else { return };
@@ -234,11 +242,11 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
         let windows = self.windows(&verifier, &mut canonical, &qsa_journal)?;
         let recorded = self.record(&mut verifier, windows);
         let kept = if recorded && std::env::var("PROBE_REPLAY").map_or(true, |v| v != "0") {
-            self.replay(request, &mut verifier, mtp, reset_snapshot, &qsa_journal)?
+            self.replay(request, &mut verifier, Drafting { mtp: &mut *mtp, reset_snapshot }, &qsa_journal)?
         } else {
             (None, None)
         };
-        self.take_apart(request, verifier, mtp, qsa_journal, kept)
+        self.take_apart(request, verifier, mtp, QsaRequestEnd { journal: qsa_journal, kept })
     }
     /// Records the window graphs T=1..=max_t and the commit graph; whether that worked.
     fn record<'w>(
@@ -267,9 +275,9 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
         request: usize,
         verifier: Verifier<'w, 'ctx>,
         mtp: &mut Option<Mtp<'ctx>>,
-        qsa_journal: Rc<OriginalVerifyQsaJournal<'w, 'ctx>>,
-        (last_checkpoint, last_prefix): Kept<'ctx>,
+        qsa: QsaRequestEnd<'w, 'ctx>,
     ) -> Option<()> {
+        let QsaRequestEnd { journal: qsa_journal, kept: (last_checkpoint, last_prefix) } = qsa;
         if std::env::var_os("PROBE_NO_RELEASE").is_none() {
             if let Some((_, actor)) = mtp.as_mut() {
                 let _ = step!(

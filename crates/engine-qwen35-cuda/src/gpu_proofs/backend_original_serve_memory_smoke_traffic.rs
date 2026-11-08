@@ -11,6 +11,12 @@ pub(super) struct Tally {
     pub(super) bigs: usize,
     pub(super) fresh: usize,
 }
+/// One request of a mixed workload: its kind (`normal`, `cancel`, `big` ...) and its index.
+#[derive(Clone, Copy)]
+pub(super) struct TrafficRequest<'a> {
+    pub(super) kind: &'a str,
+    pub(super) request_index: usize,
+}
 impl Mem<'_, '_> {
     /// `n` sessions that share the system text and each start their own task.
     pub(super) fn sessions(&mut self, n: usize) -> Vec<Vec<u32>> {
@@ -76,7 +82,8 @@ impl Mem<'_, '_> {
         }
     }
     /// The next turn of a session: a tool call and its response; `cancel` cuts the request short.
-    pub(super) fn session_turn(&mut self, kind: &str, i: usize, session: &mut Vec<u32>, cap: usize, t: &mut Tally) {
+    pub(super) fn session_turn(&mut self, turn: TrafficRequest<'_>, session: &mut Vec<u32>, cap: usize, t: &mut Tally) {
+        let TrafficRequest { kind, request_index: i } = turn;
         let grow = 300 + (self.rng.unit().powi(3) * 9000.0) as usize;
         let mut next = std::mem::take(session);
         next.extend(self.tok(

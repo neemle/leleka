@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn generate.
+//! One request over the Original serve stack: the token delivery to the client, the stop signals and the final
+//! usage, telemetry and operator lines.
 
 #[allow(unused_imports)]
 use super::*;
@@ -19,9 +20,9 @@ struct Delivery<'x, F: Fn() -> bool, C: Clock> {
 }
 
 impl<'x, F: Fn() -> bool, C: Clock> Delivery<'x, F, C> {
-    fn new(io: &RequestIo<'x, C>, cancelled: &'x F) -> Self {
-        let stop_tokens = crate::qwen_forward::original_serve_request::original_stop_tokens(io.eos);
-        let (tokenizer, sink, clock) = (io.tokenizer, io.sink, io.clock);
+    fn new(link: &ClientLink<'x, C>, vocabulary: &TokenVocabulary<'x>, cancelled: &'x F) -> Self {
+        let stop_tokens = crate::qwen_forward::original_serve_request::original_stop_tokens(vocabulary.eos);
+        let (tokenizer, sink, clock) = (vocabulary.tokenizer, link.sink, link.clock);
         let utf8 = Utf8Pending::default();
         Self {
             tokenizer,
@@ -65,12 +66,8 @@ impl<'x, F: Fn() -> bool, C: Clock> Delivery<'x, F, C> {
 }
 
 /// The request as the stack serves it: the prompt, the budget, the sampler and the stop tokens.
-fn serve_request_for(
-    request: &GenerationRequest,
-    prompt: &[u32],
-    eos: u32,
-    spec_min_p: f32,
-) -> Result<ServeRequest, GenerationFailure> {
+fn serve_request_for(to_serve: RequestToServe<'_>, eos: u32) -> Result<ServeRequest, GenerationFailure> {
+    let RequestToServe { request, prompt, spec_min_p } = to_serve;
     let sampler = request_sampler(request, clock_seed()).map_err(|_| invalid("unsupported generation request"))?;
     Ok(ServeRequest::new(
         prompt.iter().map(|&t| t as i32).collect(),
@@ -82,46 +79,48 @@ fn serve_request_for(
     ))
 }
 
-/// What one request reads besides the stack: the tokenizer, the stream, the stop flags and the clock.
-struct RequestIo<'x, C: Clock> {
-    tokenizer: &'x Tokenizer,
-    sink: &'x GenerationSink,
-    cancel: &'x AtomicBool,
-    shared: &'x Shared,
-    eos: u32,
-    spec_min_p: f32,
-    clock: &'x C,
+/// The client side of one request: the stream it reads, the signals that stop the request and the request clock.
+pub(in super::super::super) struct ClientLink<'x, C: Clock> {
+    pub(in super::super::super) sink: &'x GenerationSink,
+    pub(in super::super::super) cancel: &'x AtomicBool,
+    pub(in super::super::super) shared: &'x Shared,
+    pub(in super::super::super) clock: &'x C,
+}
+
+impl<C: Clock> ClientLink<'_, C> {
+    /// Whether the request must stop: it was cancelled, the backend shuts down or the client closed the stream.
+    fn should_stop(&self) -> bool {
+        self.cancel.load(Ordering::Acquire) || self.shared.shutdown.load(Ordering::Acquire) || self.sink.is_closed()
+    }
+}
+
+/// How token ids become text and which id ends a reply.
+pub(in super::super::super) struct TokenVocabulary<'x> {
+    pub(in super::super::super) tokenizer: &'x Tokenizer,
+    pub(in super::super::super) eos: u32,
+}
+
+/// The request as the engine must serve it: the client's request, its prompt ids and the speculative `min_p` floor.
+#[derive(Clone, Copy)]
+pub(in super::super::super) struct RequestToServe<'x> {
+    pub(in super::super::super) request: &'x GenerationRequest,
+    pub(in super::super::super) prompt: &'x [u32],
+    pub(in super::super::super) spec_min_p: f32,
 }
 
 /// One request over the stack; the caller owns the stream/terminal bookkeeping.
-#[allow(clippy::too_many_arguments)]
-pub(in super::super::super) fn generate(
+pub(in super::super::super) fn generate<C: Clock>(
     stack: &mut impl ServeDevice,
-    tokenizer: &Tokenizer,
-    sink: &GenerationSink,
-    cancel: &AtomicBool,
-    shared: &Shared,
-    eos: u32,
-    prompt: &[u32],
-    request: &GenerationRequest,
-    spec_min_p: f32,
-    clock: &impl Clock,
+    link: &ClientLink<'_, C>,
+    vocabulary: &TokenVocabulary<'_>,
+    to_serve: RequestToServe<'_>,
 ) -> Result<(FinishReason, Usage), GenerationFailure> {
-    let io = RequestIo { tokenizer, sink, cancel, shared, eos, spec_min_p, clock };
-    generate_with(stack, &io, prompt, request)
-}
-
-fn generate_with<C: Clock>(
-    stack: &mut impl ServeDevice,
-    io: &RequestIo<'_, C>,
-    prompt: &[u32],
-    request: &GenerationRequest,
-) -> Result<(FinishReason, Usage), GenerationFailure> {
-    let (sink, cancel, shared, clock) = (io.sink, io.cancel, io.shared, io.clock);
-    let serve_request = serve_request_for(request, prompt, io.eos, io.spec_min_p)?;
-    let cancelled = || cancel.load(Ordering::Acquire) || shared.shutdown.load(Ordering::Acquire) || sink.is_closed();
+    let RequestToServe { request, prompt, .. } = to_serve;
+    let clock = link.clock;
+    let serve_request = serve_request_for(to_serve, vocabulary.eos)?;
+    let cancelled = || link.should_stop();
     let start = clock.now();
-    let mut delivery = Delivery::new(io, &cancelled);
+    let mut delivery = Delivery::new(link, vocabulary, &cancelled);
     leleka_memory::telemetry::request_started_at(prompt.len() as u64, start);
     let mut timed_out = false;
     let mut probe = || {
@@ -130,7 +129,7 @@ fn generate_with<C: Clock>(
     };
     let result = stack.serve(&serve_request, &mut |tokens: &[i32]| delivery.deliver(tokens), &mut probe);
     let outcome = served_outcome(delivery.captured.take(), timed_out, result)?;
-    finish_request(stack, (io, (sink, cancel)), (prompt, request), (delivery, outcome))
+    finish_request(stack, link, (prompt, request), (delivery, outcome))
 }
 
 /// `LELEKA_CAPTURE_DIR`: the request is written out for the offline replay.
@@ -143,18 +142,20 @@ fn capture_if_configured(
     if let Some(directory) = crate::settings::process().serve.capture_dir.as_ref() {
         let (prompt, generated) = ids;
         let reused = stack.reused_tokens() as u64;
-        capture_request(std::path::Path::new(directory), prompt, generated, request, outcome.rounds as u64, reused);
+        let ids = CapturedIds { prompt, generated };
+        capture_request(std::path::Path::new(directory), ids, request, outcome.rounds as u64, reused);
     }
 }
 
 /// The stream's last text, the usage, the telemetry and the operator lines of a request that was served.
 fn finish_request<F: Fn() -> bool, C: Clock>(
     stack: &impl ServeDevice,
-    io: (&RequestIo<'_, C>, (&GenerationSink, &AtomicBool)),
+    link: &ClientLink<'_, C>,
     asked: (&[u32], &GenerationRequest),
     served: (Delivery<'_, F, C>, ServeOutcome),
 ) -> Result<(FinishReason, Usage), GenerationFailure> {
-    let ((env, (sink, _)), (prompt, request), (mut delivery, outcome)) = (io, asked, served);
+    let ((prompt, request), (mut delivery, outcome)) = (asked, served);
+    let (sink, clock) = (link.sink, link.clock);
     capture_if_configured(stack, (prompt, &delivery.generated_ids), request, outcome);
     let reason = match outcome.stop {
         ServeStop::Eos => FinishReason::Stop,
@@ -162,15 +163,13 @@ fn finish_request<F: Fn() -> bool, C: Clock>(
     };
     let cancelled = delivery.cancelled;
     if matches!(reason, FinishReason::Length) {
-        delivery
-            .utf8
-            .finish_length(|text| emit_event(sink, cancelled, env.clock, GenerationEvent::TextDelta { text }))?;
+        delivery.utf8.finish_length(|text| emit_event(sink, cancelled, clock, GenerationEvent::TextDelta { text }))?;
     } else {
         delivery.utf8.finish()?;
     }
     let reused_input_tokens = stack.reused_tokens() as u64;
     let usage = Usage { input_tokens: prompt.len() as u64, output_tokens: delivery.count, reused_input_tokens };
-    report_completed(stack, sink, cancelled, env.clock, request, &usage, outcome)?;
+    report_completed(stack, &delivery, request, &usage, outcome)?;
     if cancelled() {
         return Err(GenerationFailure::Cancelled);
     }
@@ -213,28 +212,19 @@ fn operator_class(what: &str, class: impl std::fmt::Debug) {
 }
 
 /// The telemetry, the usage event and the operator lines of a request that completed.
-fn report_completed(
+fn report_completed<F: Fn() -> bool, C: Clock>(
     stack: &impl ServeDevice,
-    sink: &GenerationSink,
-    cancelled: &impl Fn() -> bool,
-    clock: &impl Clock,
+    delivery: &Delivery<'_, F, C>,
     request: &GenerationRequest,
     usage: &Usage,
     outcome: ServeOutcome,
 ) -> Result<(), GenerationFailure> {
+    let (sink, cancelled, clock) = (delivery.sink, delivery.cancelled, delivery.clock);
     let (prompt_ms, decode_ms) = stack.last_timing();
     let tier_stats = stack.expert_tier_stats();
     let tier = record_request_telemetry(request, usage, (prompt_ms, decode_ms), (outcome, tier_stats));
     emit_event(sink, cancelled, clock, GenerationEvent::Usage(usage.clone()))?;
-    log_request_end(
-        &request.request_id,
-        usage,
-        prompt_ms,
-        decode_ms,
-        outcome.produced as u64,
-        outcome.rounds as u64,
-        tier,
-    );
+    log_request_end(&request.request_id, usage, PhaseDurations { prefill_ms: prompt_ms, decode_ms }, outcome, tier);
     log_legacy_outcome(stack.reused_tokens(), outcome, tier_stats);
     Ok(())
 }

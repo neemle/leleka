@@ -11,6 +11,12 @@ pub(super) struct Tally {
     prompt_total: usize,
     ttft_sum: f64,
 }
+/// Request `i` of the run, served for session `s`.
+#[derive(Clone, Copy)]
+pub(super) struct RequestAt {
+    pub(super) index: usize,
+    pub(super) session: usize,
+}
 /// The letter of session `s`.
 fn letter(s: usize) -> char {
     (b'A' + s as u8) as char
@@ -43,13 +49,9 @@ impl Pfx<'_, '_> {
     }
     /// Reads the same prompt again with the cache bypassed (a full read on the same chunk grid): the greedy ids
     /// must be identical.
-    pub(super) fn verify(&mut self, i: usize, s: usize, prompt: &[u32], served: &Served, last: usize) {
-        let wants_check = match self.plan.verify.as_str() {
-            "every" => served.reused > 0,
-            "last" => i == last,
-            _ => false,
-        };
-        if !(wants_check && self.plan.mode == "prefix") {
+    pub(super) fn verify(&mut self, request: RequestAt, prompt: &[u32], served: &Served, last: usize) {
+        let RequestAt { index: i, session: s } = request;
+        if !self.wants_verification(i, served, last) {
             return;
         }
         self.stack.prefix_bypass(true);
@@ -72,6 +74,15 @@ impl Pfx<'_, '_> {
             self.failed.push(format!("verify req {i}"));
             self.diagnose(i, prompt, served, &full);
         }
+    }
+    /// Whether request `index` is read again with the cache bypassed: by the `verify` mode, with the prefix cache on.
+    fn wants_verification(&self, index: usize, served: &Served, last: usize) -> bool {
+        let wants_check = match self.plan.verify.as_str() {
+            "every" => served.reused > 0,
+            "last" => index == last,
+            _ => false,
+        };
+        wants_check && self.plan.mode == "prefix"
     }
     /// Localises a mismatch: where the ids first differ, and whether each arm is repeatable on its own.
     fn diagnose(&mut self, i: usize, prompt: &[u32], served: &Served, full: &Served) {
@@ -160,10 +171,11 @@ impl Pfx<'_, '_> {
         }
         let (max_new, eos) = (self.plan.max_new, self.eos);
         let next = self.cancel_prompt();
-        let cancelled_prefill = serve_one(&mut self.stack, &next, max_new, eos, Some(3), None);
+        let cancelled_prefill =
+            serve_one(&mut self.stack, &next, max_new, eos, CancelAt { probes: Some(3), rounds: None });
         let ok1 = matches!(cancelled_prefill, Err(ServeError::Cancelled)) && self.stack.health().is_none();
         eprintln!("PFX-CANCEL prefill cancelled={ok1}");
-        let cancelled_decode = serve_one(&mut self.stack, &next, 64, eos, None, Some(1));
+        let cancelled_decode = serve_one(&mut self.stack, &next, 64, eos, CancelAt { probes: None, rounds: Some(1) });
         let ok2 = matches!(cancelled_decode, Err(ServeError::Cancelled)) && self.stack.health().is_none();
         eprintln!("PFX-CANCEL decode cancelled={ok2}");
         let after = self.serve(&next, max_new, None, None).expect("request after cancellation failed");

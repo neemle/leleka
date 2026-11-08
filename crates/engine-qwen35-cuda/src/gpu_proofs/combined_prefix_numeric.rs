@@ -1,5 +1,6 @@
 //! Disposable, real-owner numerical observation. Never an actor publication gate.
 //! Forced inputs are public IDs; no expected model tensors or invented state.
+use super::combined_changed_boundary_proof::rig::Owners;
 use super::*;
 use crate::qwen_forward::{mtp::PrefixDraftSnapshot, session::ResetReplaySnapshot};
 
@@ -234,22 +235,27 @@ fn candidate_observation<'ctx>(
     actual
 }
 
+/// The resumed and the fresh session a prefix comparison runs on.
+pub(super) struct PrefixSessions<'a, 'ctx> {
+    pub(super) resumed: &'a mut QwenSession<'ctx>,
+    pub(super) fresh: &'a mut QwenSession<'ctx>,
+}
+
 /// Borrow already loaded real owners; no file opening, model replacement or
 /// GPU scheduling here. Root/SDET alone select and execute an ignored GPU test.
 /// Actual actor terminal_admit remains Stop-only; this test deliberately
 /// consumes a validated mathematical pending continuation independently.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn check_on_loaded<'ctx, 'driver>(
+pub(super) fn check_on_loaded<'ctx>(
     binding: &ModelBinding,
-    output: &OutputStage<'ctx, 'driver>,
-    kar: &mut KarPleCache<'ctx>,
-    moe: &mut MoeWeightCache<'ctx>,
-    dense: &DenseWeightCache<'ctx>,
+    owners: &mut Owners<'ctx>,
     tokenizer: &Tokenizer,
     eos: u32,
-    resumed_session: &mut QwenSession<'ctx>,
-    fresh_session: &mut QwenSession<'ctx>,
+    sessions: PrefixSessions<'_, 'ctx>,
 ) {
+    let Owners { output, kar, moe, dense } = owners;
+    let output = &*output;
+    let dense = &*dense;
+    let PrefixSessions { resumed: resumed_session, fresh: fresh_session } = sessions;
     assert_loaded_preconditions(binding, [&*resumed_session, &*fresh_session]);
     let shared = Shared { ready: AtomicBool::new(true), shutdown: AtomicBool::new(false), active: Mutex::new(None) };
     let mut inputs =
