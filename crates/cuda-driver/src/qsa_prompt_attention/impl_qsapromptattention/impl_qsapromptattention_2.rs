@@ -143,12 +143,11 @@ impl<'ctx> QsaPromptAttention<'ctx> {
     pub fn attend_selected<'loan>(
         &'loan mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
-        stage: &'loan QsaPromptStage<'ctx>,
-        kv: &QsaPromptKv<'ctx>,
-        snapshot: &'loan QsaKvSnapshot,
+        sources: QsaPromptSources<'loan, 'ctx, '_>,
         inputs: &QsaAttentionInputs<'_, '_>,
         switches: SelectSwitches,
     ) -> Result<QsaPromptAttentionCompletion<'loan, 'ctx>> {
+        let QsaPromptSources { stage, kv, snapshot } = sources;
         let caps = self.module.as_ref().ok_or(Error::ContextPoisoned)?.caps();
         let device = DeviceCaps { cc_major: caps[0], cc_minor: caps[1], max_shared_optin: caps[2] };
         let kernel = select(PoolPresence::int8(), Shapes::QWEN, QWEN_SELECTION, device, switches)

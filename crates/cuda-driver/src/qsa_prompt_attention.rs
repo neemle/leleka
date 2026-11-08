@@ -15,6 +15,12 @@ pub struct QsaAttentionInputs<'loan, 'buffers> {
     pub(crate) steps: &'loan DeviceBuffer<'buffers>,
     pub(crate) t: usize,
 }
+/// What one prompt attention pass reads besides its inputs: the staged prompt, its KV and the KV snapshot.
+pub struct QsaPromptSources<'loan, 'ctx, 'kv> {
+    pub stage: &'loan QsaPromptStage<'ctx>,
+    pub kv: &'kv QsaPromptKv<'ctx>,
+    pub snapshot: &'loan QsaKvSnapshot,
+}
 pub const QSA_PROMPT_ATTENTION_BYTES: usize = 1_572_868; //64*6144 F32 +4B status
 pub struct QsaPromptAttention<'ctx> {
     capacity: usize,

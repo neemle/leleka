@@ -64,18 +64,13 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         }
         self.slot_handle(slot)
     }
+    /// The chunk and slot count the prompt may borrow from the cache tail (see `LoanRequest`).
     pub fn choose_loan(
         &self,
-        requested: usize,
-        auto: bool,
-        auto_max: usize,
-        context: usize,
-        lend_percent: usize,
+        request: crate::original_expert_slots::LoanRequest,
         needed: impl FnMut(usize) -> Result<usize>,
     ) -> Result<Option<(usize, usize)>> {
         self.ensure_live()?;
-        let request =
-            crate::original_expert_slots::LoanRequest { requested, is_auto: auto, auto_max, context, lend_percent };
         self.table.choose_loan(request, needed)
     }
     /// generate.cpp `part_slots`: the slots from the end of the cache that hold `bytes_needed`.
