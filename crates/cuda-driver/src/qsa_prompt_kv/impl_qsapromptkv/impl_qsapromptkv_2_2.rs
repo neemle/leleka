@@ -4,14 +4,15 @@
 use super::*;
 
 impl<'ctx> QsaPromptKv<'ctx> {
+    /// Appends `inputs` (at most `limit` rows) after `staged.prior` through `staged.stage`.
     pub(in super::super) fn append_bounded(
         &mut self,
         workspace: &mut NativeBatchWorkspace<'ctx>,
-        stage: &mut QsaPromptStage<'ctx>,
-        prior: &QsaKvSnapshot,
+        staged: StagedAppend<'_, 'ctx>,
         inputs: &QsaKvInputs<'_, '_>,
         limit: usize,
     ) -> Result<CompletedQsaKvAppend> {
+        let StagedAppend { stage, prior } = staged;
         let QsaKvInputs { keys, values, t } = inputs;
         let (keys, values, t) = (*keys, *values, *t);
         self.validate_snapshot(prior)?;

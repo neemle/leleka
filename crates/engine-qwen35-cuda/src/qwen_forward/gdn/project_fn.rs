@@ -173,7 +173,8 @@ pub(super) fn convolve(
     let owned = upload_unless_resident(context, resident, weights)?;
     let w = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
     let [mut next, mut raw, mut h] = allocate_convolution_outputs(context)?;
-    context.gdn_conv_silu_f32(&hist, &x, w, &mut next, &mut raw, &mut h).map_err(driver_error)?;
+    let result = leleka_cuda_driver::GdnConvResult { next_history: &mut next, raw: &mut raw, activated: &mut h };
+    context.gdn_conv_silu_f32(&hist, &x, w, result).map_err(driver_error)?;
     let values = download_convolution(&next, &raw, &h)?;
     release_with_owned([hist, x, next, raw, h], owned)?;
     Ok(values)

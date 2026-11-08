@@ -80,8 +80,10 @@ impl<'ctx> AttendBuffers<'ctx> {
         context
             .mtp_dense_attend_f16(
                 self.q.as_ref().ok_or(Error::CudaExecution)?,
-                self.k.as_ref().ok_or(Error::CudaExecution)?,
-                self.v.as_ref().ok_or(Error::CudaExecution)?,
+                leleka_cuda_driver::MtpDenseKv {
+                    keys: self.k.as_ref().ok_or(Error::CudaExecution)?,
+                    values: self.v.as_ref().ok_or(Error::CudaExecution)?,
+                },
                 self.y.as_mut().ok_or(Error::CudaExecution)?,
                 position,
             )

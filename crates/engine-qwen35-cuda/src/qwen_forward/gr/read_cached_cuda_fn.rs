@@ -88,17 +88,14 @@ fn run_queued_read(
         GrPhase::QueuedRead,
         context
             .gr_read_chain_queued(
-                scratch.buffer(context)?,
-                gamma,
-                down_weights,
-                up_weights,
+                leleka_cuda_driver::GrReadInputs {
+                    residual: scratch.buffer(context)?,
+                    gamma,
+                    down_weights,
+                    up_weights,
+                },
                 epsilon,
-                xn,
-                down,
-                activated,
-                gates,
-                products,
-                mixed,
+                leleka_cuda_driver::GrReadOutputs { normalized: xn, down, activated, gates, products, mixed },
             )
             .map_err(driver_error),
     )

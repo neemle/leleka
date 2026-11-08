@@ -1,68 +1,87 @@
 //! Moved out of the parent module by STRA-338: impl Context.
 
 #[allow(unused_imports)]
+use super::fixed_operands::{
+    MtpGrMlpOutputs, MtpGrMlpResidual, MtpGrProducts, MtpGrWeights, MtpQuantizedInput, MtpS2SelectedExpert,
+    MtpS2TileWeights,
+};
 use super::*;
 
 impl Context<'_> {
     /// Source-defined fixed 2560-value embedding RMS normalization. The
     /// producer validates finite semantic output after completed dispatch.
-    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
     pub fn mtp_gr_attention_down(
         &self,
         r: &DeviceBuffer<'_>,
-        norm: &DeviceBuffer<'_>,
-        down: &DeviceBuffer<'_>,
-        inject: &DeviceBuffer<'_>,
-        lo: &mut DeviceBuffer<'_>,
-        rs: &mut DeviceBuffer<'_>,
-        injout: &mut DeviceBuffer<'_>,
+        weights: MtpGrWeights<'_, '_>,
+        products: &mut MtpGrProducts<'_, '_>,
     ) -> Result<()> {
-        self.qwen_call(Operation::MtpGrAttentionDown, &[r, norm, down, inject, lo, rs, injout], 0.0, false)
+        let MtpGrWeights { norm, down, inject, .. } = weights;
+        let MtpGrProducts { low_rank, rms_scales, injection_scores } = products;
+        let operands = [r, norm, down, inject, &**low_rank, &**rms_scales, &**injection_scores];
+        self.qwen_call(Operation::MtpGrAttentionDown, &operands, 0.0, false)
     }
 
-    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
+    /// The GR attention up pass: mixes the residual streams through the up projection of the low-rank rows.
     pub fn mtp_gr_attention_up(
         &self,
         r: &DeviceBuffer<'_>,
-        norm: &DeviceBuffer<'_>,
-        up: &DeviceBuffer<'_>,
-        lo: &DeviceBuffer<'_>,
-        rs: &DeviceBuffer<'_>,
+        weights: MtpGrWeights<'_, '_>,
+        products: &MtpGrProducts<'_, '_>,
         mixed: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(Operation::MtpGrAttentionUp, &[r, norm, up, lo, rs, mixed], 0.0, false)
+        let MtpGrWeights { norm, up, .. } = weights;
+        let operands = [r, norm, up, &*products.low_rank, &*products.rms_scales, &*mixed];
+        self.qwen_call(Operation::MtpGrAttentionUp, &operands, 0.0, false)
     }
 
-    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
+    /// The GR MLP down pass: applies the previous block to the residual streams and projects them to the low-rank
+    /// rows.
     pub fn mtp_gr_mlp_down(
         &self,
-        r: &DeviceBuffer<'_>,
-        bo: &DeviceBuffer<'_>,
-        inj: &DeviceBuffer<'_>,
-        norm: &DeviceBuffer<'_>,
-        down: &DeviceBuffer<'_>,
-        inject: &DeviceBuffer<'_>,
-        lo: &mut DeviceBuffer<'_>,
-        rs: &mut DeviceBuffer<'_>,
-        injout: &mut DeviceBuffer<'_>,
+        residual: MtpGrMlpResidual<'_, '_>,
+        weights: MtpGrWeights<'_, '_>,
+        products: &mut MtpGrProducts<'_, '_>,
     ) -> Result<()> {
-        self.qwen_call(Operation::MtpGrMlpDown, &[r, bo, inj, norm, down, inject, lo, rs, injout], 0.0, false)
+        let MtpGrMlpResidual { streams, previous_block_output, previous_injection } = residual;
+        let MtpGrWeights { norm, down, inject, .. } = weights;
+        let MtpGrProducts { low_rank, rms_scales, injection_scores } = products;
+        let operands = [
+            streams,
+            previous_block_output,
+            previous_injection,
+            norm,
+            down,
+            inject,
+            &**low_rank,
+            &**rms_scales,
+            &**injection_scores,
+        ];
+        self.qwen_call(Operation::MtpGrMlpDown, &operands, 0.0, false)
     }
 
-    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
+    /// The GR MLP up pass: writes the updated residual streams and the mixed row from the low-rank rows.
     pub fn mtp_gr_mlp_up(
         &self,
-        r: &DeviceBuffer<'_>,
-        bo: &DeviceBuffer<'_>,
-        inj: &DeviceBuffer<'_>,
-        norm: &DeviceBuffer<'_>,
-        up: &DeviceBuffer<'_>,
-        lo: &DeviceBuffer<'_>,
-        rs: &DeviceBuffer<'_>,
-        rout: &mut DeviceBuffer<'_>,
-        mixed: &mut DeviceBuffer<'_>,
+        residual: MtpGrMlpResidual<'_, '_>,
+        weights: MtpGrWeights<'_, '_>,
+        products: &MtpGrProducts<'_, '_>,
+        outputs: &mut MtpGrMlpOutputs<'_, '_, '_>,
     ) -> Result<()> {
-        self.qwen_call(Operation::MtpGrMlpUp, &[r, bo, inj, norm, up, lo, rs, rout, mixed], 0.0, false)
+        let MtpGrMlpResidual { streams, previous_block_output, previous_injection } = residual;
+        let MtpGrWeights { norm, up, .. } = weights;
+        let operands = [
+            streams,
+            previous_block_output,
+            previous_injection,
+            norm,
+            up,
+            &*products.low_rank,
+            &*products.rms_scales,
+            &*outputs.residual_out,
+            &*outputs.mixed,
+        ];
+        self.qwen_call(Operation::MtpGrMlpUp, &operands, 0.0, false)
     }
 
     #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
@@ -85,65 +104,59 @@ impl Context<'_> {
         self.qwen_call(Operation::MtpQuant640, &[input, q, scales], 0.0, false)
     }
 
-    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
+    /// One S2 gate-up tile of the quantized expert `weights` applied to the quantized `input`.
     pub fn mtp_s2_gate_up_tile(
         &self,
-        codes: &DeviceBuffer<'_>,
-        halfscales: &DeviceBuffer<'_>,
-        q: &DeviceBuffer<'_>,
-        xscales: &DeviceBuffer<'_>,
+        weights: MtpS2TileWeights<'_, '_>,
+        input: MtpQuantizedInput<'_, '_>,
         out: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(Operation::MtpS2GateUp, &[codes, halfscales, q, xscales, out], 0.0, false)
+        let operands = [weights.codes, weights.half_scales, input.values, input.scales, &*out];
+        self.qwen_call(Operation::MtpS2GateUp, &operands, 0.0, false)
     }
 
-    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
+    /// One S2 down tile of the quantized expert `weights` applied to the quantized `input`.
     pub fn mtp_s2_down_tile(
         &self,
-        codes: &DeviceBuffer<'_>,
-        halfscales: &DeviceBuffer<'_>,
-        q: &DeviceBuffer<'_>,
-        xscales: &DeviceBuffer<'_>,
+        weights: MtpS2TileWeights<'_, '_>,
+        input: MtpQuantizedInput<'_, '_>,
         out: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.qwen_call(Operation::MtpS2Down, &[codes, halfscales, q, xscales, out], 0.0, false)
+        let operands = [weights.codes, weights.half_scales, input.values, input.scales, &*out];
+        self.qwen_call(Operation::MtpS2Down, &operands, 0.0, false)
     }
 
     /// Original512-expert S2 bank; exactly640 gate then640 up results.
     /// No row/plane slices or caller geometry are exposed.
     pub fn mtp_s2_gate_up_full(
         &self,
-        bank: &DeviceBuffer<'_>,
-        expert: u32,
-        q: &DeviceBuffer<'_>,
-        xscales: &DeviceBuffer<'_>,
+        expert: MtpS2SelectedExpert<'_, '_>,
+        input: MtpQuantizedInput<'_, '_>,
         out: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.mtp_s2_full_call(Operation::MtpS2GateUpFull, bank, expert, q, xscales, out)
+        self.mtp_s2_full_call(Operation::MtpS2GateUpFull, expert, input, out)
     }
 
     /// Original512-expert S2 bank; exactly2560 down results.
     pub fn mtp_s2_down_full(
         &self,
-        bank: &DeviceBuffer<'_>,
-        expert: u32,
-        q: &DeviceBuffer<'_>,
-        xscales: &DeviceBuffer<'_>,
+        expert: MtpS2SelectedExpert<'_, '_>,
+        input: MtpQuantizedInput<'_, '_>,
         out: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        self.mtp_s2_full_call(Operation::MtpS2DownFull, bank, expert, q, xscales, out)
+        self.mtp_s2_full_call(Operation::MtpS2DownFull, expert, input, out)
     }
 
-    #[allow(clippy::too_many_arguments)] // Two closed source ABIs, no caller geometry.
+    /// The two closed S2 full-bank ABIs (gate-up and down), no caller geometry.
     pub(in super::super) fn mtp_s2_full_call(
         &self,
         operation: Operation,
-        bank: &DeviceBuffer<'_>,
-        expert: u32,
-        q: &DeviceBuffer<'_>,
-        xscales: &DeviceBuffer<'_>,
+        selected: MtpS2SelectedExpert<'_, '_>,
+        input: MtpQuantizedInput<'_, '_>,
         out: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
+        let MtpS2SelectedExpert { bank, expert } = selected;
+        let MtpQuantizedInput { values: q, scales: xscales } = input;
         let layout = qwen_ffi::mtp_s2_full_layout(operation, expert)?;
         let (asset, layout, handles) = admission(
             self,

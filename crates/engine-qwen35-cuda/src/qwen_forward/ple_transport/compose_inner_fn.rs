@@ -134,7 +134,12 @@ fn conv_history(
     let next = transport.allocate(PLE_HISTORY * 4)?;
     let operands = conv_operands(&mut transport.buffers, conv, prior, normalized_index)?;
     let result = context
-        .ple_conv_history_f32(operands.prior, operands.normalized, conv_weights, operands.conv, operands.next)
+        .ple_conv_history_f32(
+            operands.prior,
+            operands.normalized,
+            conv_weights,
+            leleka_cuda_driver::PleConvResult { output: operands.conv, next_history: operands.next },
+        )
         .map_err(ple_driver_error);
     transport.note(&result);
     result?;

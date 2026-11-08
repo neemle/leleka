@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl Context (3).
 
+use super::fixed_operands::{QsaIndexAppendSource, QsaPooledImage};
 #[allow(unused_imports)]
 use super::*;
 
@@ -138,13 +139,12 @@ impl Context<'_> {
     /// Closed QSA index append; unqualified assets refuse before mutation.
     pub fn qsa_index_append(
         &self,
-        raw: &DeviceBuffer<'_>,
-        gamma: &DeviceBuffer<'_>,
-        prior: &DeviceBuffer<'_>,
+        source: QsaIndexAppendSource<'_, '_>,
         next: &mut DeviceBuffer<'_>,
         position: u32,
     ) -> Result<()> {
-        self.qsa_call(Operation::QsaIndexAppend, &[raw, gamma, prior, next], position)
+        let QsaIndexAppendSource { raw, gamma, prior } = source;
+        self.qsa_call(Operation::QsaIndexAppend, &[raw, gamma, prior, &*next], position)
     }
 
     /// Closed QSA pack kv; unqualified assets refuse before mutation.
@@ -161,13 +161,13 @@ impl Context<'_> {
     /// Closed QSA block scores; unqualified assets refuse before mutation.
     pub fn qsa_block_scores(
         &self,
-        pooled: &DeviceBuffer<'_>,
-        dead: &DeviceBuffer<'_>,
+        image: QsaPooledImage<'_, '_>,
         index_query: &DeviceBuffer<'_>,
         scores: &mut DeviceBuffer<'_>,
         position: u32,
     ) -> Result<()> {
-        self.qsa_call(Operation::QsaBlockScores, &[pooled, dead, index_query, scores], position)
+        let QsaPooledImage { pooled, dead } = image;
+        self.qsa_call(Operation::QsaBlockScores, &[pooled, dead, index_query, &*scores], position)
     }
 
     /// Score only the exact initialized prefix of a bounded pooled-key owner.
@@ -175,12 +175,12 @@ impl Context<'_> {
     /// qualification and budget. The scoped view never owns or frees memory.
     pub fn qsa_block_scores_prefix(
         &self,
-        pooled: &DeviceBuffer<'_>,
-        dead: &DeviceBuffer<'_>,
+        image: QsaPooledImage<'_, '_>,
         index_query: &DeviceBuffer<'_>,
         scores: &mut DeviceBuffer<'_>,
         position: u32,
     ) -> Result<()> {
+        let QsaPooledImage { pooled, dead } = image;
         let layout = qwen_ffi::qsa_layout(Operation::QsaBlockScores, position)?;
         let bytes = layout.bytes[0];
         if bytes == 0 || bytes > pooled.bytes {
@@ -193,6 +193,6 @@ impl Context<'_> {
             _thread: std::marker::PhantomData,
             borrowed: false,
         });
-        self.qsa_block_scores(&view, dead, index_query, scores, position)
+        self.qsa_block_scores(QsaPooledImage { pooled: &view, dead }, index_query, scores, position)
     }
 }

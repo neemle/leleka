@@ -120,7 +120,12 @@ fn run_gdn_step(
     readout: &mut DeviceBuffer<'_>,
 ) -> Result<CandidatePair> {
     context
-        .gdn_step_f32(&buffers[0], &buffers[1], &buffers[2], &buffers[3], &buffers[4], &buffers[5], next, readout)
+        .gdn_step_f32(
+            &buffers[0],
+            leleka_cuda_driver::GdnQkv { q: &buffers[1], k: &buffers[2], v: &buffers[3] },
+            leleka_cuda_driver::GdnGates { gate: &buffers[4], beta: &buffers[5] },
+            leleka_cuda_driver::GdnStepResult { next_state: next, output: readout },
+        )
         .map_err(driver_error)?;
     Ok((download(next, STATE_ELEMENTS)?, download(readout, VALUES)?))
 }

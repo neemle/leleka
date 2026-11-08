@@ -46,7 +46,12 @@ pub use original_session_state::{
     OriginalGeometryFacts, OriginalHostKv, OriginalIdxKind, OriginalKvLayer, OriginalKvPool, OriginalQsaFacts,
     OriginalRegion, OriginalSessionBytes, OriginalSessionControl, OriginalSessionFacts,
 };
-pub use qsa_selected_kv::{QsaSelectedKvProducts, QsaSelectedKvWorkspace};
+pub use qsa_selected_kv::{QsaKvMisses, QsaSelectedKvProducts, QsaSelectedKvWorkspace};
+pub use qwen_dispatch::fixed_operands::{
+    GdnConvResult, GdnGates, GdnOutNormInput, GdnQkv, GdnStepProducts, GdnStepResult, GrReadInputs, GrReadOutputs,
+    MtpDenseKv, MtpGrMlpOutputs, MtpGrMlpResidual, MtpGrProducts, MtpGrWeights, MtpQuantizedInput, MtpRingWindow,
+    MtpS2SelectedExpert, MtpS2TileWeights, PleConvResult, QsaIndexAppendSource, QsaPackedKv, QsaPooledImage,
+};
 pub use qwen_dispatch::gr_batch_read::{GrMicroValues, GrMicrobatchRead};
 pub use routed_group_workspace::RoutedColumnsLoan;
 pub use routed_group_workspace::RoutedGroupWorkspace;

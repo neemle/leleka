@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl Context (6).
 
+use super::fixed_operands::{GrReadInputs, GrReadOutputs};
 #[allow(unused_imports)]
 use super::*;
 
@@ -83,21 +84,14 @@ impl Context<'_> {
     /// caller uses the first set bit before publishing a stage result. This
     /// opt-in composite has one final completion fence, never a pending result
     /// or generic asynchronous capability. The old per-launch methods remain.
-    #[allow(clippy::too_many_arguments)] // Exact closed five-operation operand set.
     pub fn gr_read_chain_queued(
         &self,
-        residual: &DeviceBuffer<'_>,
-        gamma: &DeviceBuffer<'_>,
-        down_weights: &DeviceBuffer<'_>,
-        up_weights: &DeviceBuffer<'_>,
+        read: GrReadInputs<'_, '_>,
         epsilon: f32,
-        xn: &mut DeviceBuffer<'_>,
-        down: &mut DeviceBuffer<'_>,
-        activated: &mut DeviceBuffer<'_>,
-        gates: &mut DeviceBuffer<'_>,
-        products: &mut DeviceBuffer<'_>,
-        mixed: &mut DeviceBuffer<'_>,
+        written: GrReadOutputs<'_, '_>,
     ) -> Result<u32> {
+        let GrReadInputs { residual, gamma, down_weights, up_weights } = read;
+        let GrReadOutputs { normalized: xn, down, activated, gates, products, mixed } = written;
         let inputs = [residual, gamma, down_weights, up_weights];
         let outputs = [&*xn, &*down, &*activated, &*gates, &*products, &*mixed];
         // Original per-operation layout, asset, Context and native index

@@ -89,7 +89,8 @@ fn routed_expert(
     (q, scales): (&DeviceBuffer<'_>, &DeviceBuffer<'_>),
 ) -> (Box<[f32]>, Box<[f32]>, Box<[f32]>) {
     let mut gu = allocate(ctx, 2 * FF).unwrap();
-    ctx.mtp_s2_gate_up_full(bank, expert, q, scales, &mut gu).unwrap();
+    let selected = leleka_cuda_driver::MtpS2SelectedExpert { bank, expert };
+    ctx.mtp_s2_gate_up_full(selected, leleka_cuda_driver::MtpQuantizedInput { values: q, scales }, &mut gu).unwrap();
     let gu_values = download(&gu, 2 * FF).unwrap();
     let mut hidden = allocate(ctx, FF).unwrap();
     ctx.mtp_swiglu_640(&gu, &mut hidden).unwrap();
@@ -101,7 +102,8 @@ fn routed_expert(
     download(&hs, 20).unwrap();
     hidden.release().unwrap();
     let mut down = allocate(ctx, N).unwrap();
-    ctx.mtp_s2_down_full(bank, expert, &hq, &hs, &mut down).unwrap();
+    let hidden = leleka_cuda_driver::MtpQuantizedInput { values: &hq, scales: &hs };
+    ctx.mtp_s2_down_full(leleka_cuda_driver::MtpS2SelectedExpert { bank, expert }, hidden, &mut down).unwrap();
     let down_values = download(&down, N).unwrap();
     release([hq, hs, down]).unwrap();
     (gu_values, hidden_values, down_values)

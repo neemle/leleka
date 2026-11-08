@@ -130,7 +130,12 @@ impl<'a> Proof<'a> {
         let key = upload(self.env.context, images.0)?;
         let value = upload(self.env.context, images.1)?;
         let (query_owner, output_owner) = self.buffers.split_at_mut(1);
-        let reference = self.env.context.qsa_attend(&query_owner[0], &key, &value, &mut output_owner[0], width);
+        let reference = self.env.context.qsa_attend(
+            &query_owner[0],
+            crate::QsaPackedKv { key: &key, value: &value },
+            &mut output_owner[0],
+            width,
+        );
         let cleanup = combine(key.release(), value.release());
         combine(reference, cleanup)?;
         read(&self.buffers[1], 24576)
@@ -146,7 +151,7 @@ impl<'a> Proof<'a> {
         let owner = self.workspace.as_mut().ok_or(Error::ContextPoisoned)?;
         let miss_ids: Vec<usize> = misses.iter().map(|n| *n as usize).collect();
         let (miss_k, miss_v) = (packed(&miss_ids, seed), packed(&miss_ids, seed + 7));
-        let products = owner.prepare(layer, misses, &miss_k, &miss_v, selected)?;
+        let products = owner.prepare(layer, QsaKvMisses { slots: misses, keys: &miss_k, values: &miss_v }, selected)?;
         compare_prefixes(self.env.context, &products, (&keys, &values), &mut self.tally)?;
         let prior_output = attend_and_refuse(&self.env, &products, &mut self.buffers, &mut self.tally)?;
         check_output_unchanged(&self.buffers[2], (&prior_output, &expected), &mut self.tally)?;
@@ -165,8 +170,9 @@ impl<'a> Proof<'a> {
         let expected_output = self.reference_output((&keys, &values), 2051)?;
         let owner = self.workspace.as_mut().ok_or(Error::ContextPoisoned)?;
         let generation = owner.generation;
+        let (miss_keys, miss_values) = (max_packed(&missing_ids, 3), max_packed(&missing_ids, 10));
         let products =
-            owner.prepare(11, &misses, &max_packed(&missing_ids, 3), &max_packed(&missing_ids, 10), &selected)?;
+            owner.prepare(11, QsaKvMisses { slots: &misses, keys: &miss_keys, values: &miss_values }, &selected)?;
         if products.width() != 2051 || products.generation() != generation + 1 {
             return Err(Error::InvalidDriverValue("QSA max-width witness"));
         }
@@ -338,12 +344,12 @@ fn refuse_bad_prepares(
     let generation = owner.generation;
     let charged = context.allocated_bytes();
     for refused in [
-        owner.prepare(12, &[], &[], &[], &[0]).is_err(),
-        owner.prepare(layer, &[], &[], &[], &[0, 0]).is_err(),
-        owner.prepare(layer, &[0, 0], &vec![0; 2048], &vec![0; 2048], &[0]).is_err(),
-        owner.prepare(layer, &[], &[], &[], &[2051]).is_err(),
-        owner.prepare(layer, &[], &[], &[], &[18]).is_err(),
-        owner.prepare(layer, &[0], &vec![0; 1023], &vec![0; 1023], &[0]).is_err(),
+        owner.prepare(12, QsaKvMisses::default(), &[0]).is_err(),
+        owner.prepare(layer, QsaKvMisses::default(), &[0, 0]).is_err(),
+        owner.prepare(layer, QsaKvMisses { slots: &[0, 0], keys: &[0; 2048], values: &[0; 2048] }, &[0]).is_err(),
+        owner.prepare(layer, QsaKvMisses::default(), &[2051]).is_err(),
+        owner.prepare(layer, QsaKvMisses::default(), &[18]).is_err(),
+        owner.prepare(layer, QsaKvMisses { slots: &[0], keys: &[0; 1023], values: &[0; 1023] }, &[0]).is_err(),
     ] {
         if !refused {
             return Err(Error::InvalidDriverValue("QSA guard accepted"));
@@ -360,7 +366,7 @@ fn refuse_bad_prepares(
 fn refuse_nonfinite_prepare(owner: &mut QsaSelectedKvWorkspace<'_>, layer: u32, tally: &mut Tally) -> Result<()> {
     let mut nonfinite = vec![0; 1024];
     nonfinite[510..512].copy_from_slice(&0x7e00u16.to_le_bytes());
-    if owner.prepare(layer, &[0], &nonfinite, &vec![0; 1024], &[0]).is_ok() {
+    if owner.prepare(layer, QsaKvMisses { slots: &[0], keys: &nonfinite, values: &[0; 1024] }, &[0]).is_ok() {
         return Err(Error::InvalidDriverValue("QSA nonfinite accepted"));
     }
     tally.guards += 1;

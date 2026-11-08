@@ -221,7 +221,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
         prior: &QsaKvSnapshot,
         inputs: &QsaKvInputs<'_, '_>,
     ) -> Result<CompletedQsaKvAppend> {
-        self.append_bounded(workspace, stage, prior, inputs, 64)
+        self.append_bounded(workspace, StagedAppend { stage, prior }, inputs, 64)
     }
     pub fn append_for_prompt(
         &mut self,
@@ -230,7 +230,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
         prior: &QsaKvSnapshot,
         inputs: &QsaKvInputs<'_, '_>,
     ) -> Result<CompletedQsaKvAppend> {
-        self.append_bounded(workspace, stage, prior, inputs, 8192)
+        self.append_bounded(workspace, StagedAppend { stage, prior }, inputs, 8192)
     }
 }
 

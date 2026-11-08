@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl Context (2).
 
+use super::fixed_operands::{MtpDenseKv, MtpRingWindow};
 #[allow(unused_imports)]
 use super::*;
 
@@ -38,11 +39,11 @@ impl Context<'_> {
     pub fn mtp_dense_attend_f16(
         &self,
         query: &DeviceBuffer<'_>,
-        keys: &DeviceBuffer<'_>,
-        values: &DeviceBuffer<'_>,
+        kv: MtpDenseKv<'_, '_>,
         output: &mut DeviceBuffer<'_>,
         position: u32,
     ) -> Result<()> {
+        let MtpDenseKv { keys, values } = kv;
         let plan = self.dense_plan(position)?;
         let (chunk, merge) = (&plan.chunk_layout, &plan.merge_layout);
         let expected = [chunk.bytes[0], chunk.bytes[1], chunk.bytes[2], merge.bytes[3]];
@@ -58,12 +59,12 @@ impl Context<'_> {
     pub(in super::super::super) fn mtp_dense_attend_ring_f16(
         &self,
         query: &DeviceBuffer<'_>,
-        keys: &DeviceBuffer<'_>,
-        values: &DeviceBuffer<'_>,
+        kv: MtpDenseKv<'_, '_>,
         output: &mut DeviceBuffer<'_>,
-        position: u32,
-        offset: usize,
+        window: MtpRingWindow,
     ) -> Result<()> {
+        let MtpDenseKv { keys, values } = kv;
+        let MtpRingWindow { position, offset } = window;
         let plan = self.dense_plan(position)?;
         // Full allocations are owned by the opaque ring. Only checked active
         // chronological spans enter the unchanged chunk/merge ABI.

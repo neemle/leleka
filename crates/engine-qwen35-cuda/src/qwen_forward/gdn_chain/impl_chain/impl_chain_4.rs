@@ -28,8 +28,10 @@ impl<'ctx> Chain<'ctx> {
             chain
                 .context
                 .gdn_out_norm_f32(
-                    chain.buffer(readout, Role::Readout)?,
-                    chain.buffer(z, Role::Z)?,
+                    leleka_cuda_driver::GdnOutNormInput {
+                        readout: chain.buffer(readout, Role::Readout)?,
+                        z: chain.buffer(z, Role::Z)?,
+                    },
                     gamma,
                     &mut out[0],
                     epsilon,

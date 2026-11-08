@@ -12,6 +12,7 @@
 use super::full_s2_bank_extent::{platform_context, synthetic_buffer};
 #[allow(unused_imports)]
 use super::*;
+use crate::{QsaIndexAppendSource, QsaPackedKv, QsaPooledImage};
 
 #[test]
 fn qsa_new_slots_keep_atomic_lookup_and_uncertain_completion_owners() {
@@ -216,14 +217,25 @@ fn call_qsa_index_method(
     outputs: &mut [DeviceBuffer<'_>],
 ) -> Result<()> {
     match operation {
-        Operation::QsaIndexAppend => context.qsa_index_append(&inputs[0], &inputs[1], &inputs[2], &mut outputs[0], 0),
+        Operation::QsaIndexAppend => context.qsa_index_append(
+            QsaIndexAppendSource { raw: &inputs[0], gamma: &inputs[1], prior: &inputs[2] },
+            &mut outputs[0],
+            0,
+        ),
         Operation::QsaPackKv => {
             let (k, v) = outputs.split_at_mut(1);
             context.qsa_pack_kv(&inputs[0], &inputs[1], &mut k[0], &mut v[0])
         }
-        Operation::QsaBlockScores => context.qsa_block_scores(&inputs[0], &inputs[1], &inputs[2], &mut outputs[0], 0),
+        Operation::QsaBlockScores => context.qsa_block_scores(
+            QsaPooledImage { pooled: &inputs[0], dead: &inputs[1] },
+            &inputs[2],
+            &mut outputs[0],
+            0,
+        ),
         Operation::QsaBlockTopk => context.qsa_block_topk(&inputs[0], &mut outputs[0], 0),
-        Operation::QsaAttend => context.qsa_attend(&inputs[0], &inputs[1], &inputs[2], &mut outputs[0], 1),
+        Operation::QsaAttend => {
+            context.qsa_attend(&inputs[0], QsaPackedKv { key: &inputs[1], value: &inputs[2] }, &mut outputs[0], 1)
+        }
         Operation::QsaGate => context.qsa_gate_f32(&inputs[0], &inputs[1], &mut outputs[0]),
         _ => unreachable!("exact thirteen QSA methods"),
     }

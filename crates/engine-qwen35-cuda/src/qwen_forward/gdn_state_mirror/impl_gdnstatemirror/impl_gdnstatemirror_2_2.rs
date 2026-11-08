@@ -38,12 +38,12 @@ impl<'ctx> GdnStateMirror<'ctx> {
         self.context
             .gdn_step_from_products_f32(
                 state,
-                qk,
-                h,
-                gate,
-                beta,
-                next.as_mut().ok_or(Error::IdentityMismatch)?,
-                output.as_mut().ok_or(Error::IdentityMismatch)?,
+                leleka_cuda_driver::GdnStepProducts { qk_normalized: qk, conv_activated: h },
+                leleka_cuda_driver::GdnGates { gate, beta },
+                leleka_cuda_driver::GdnStepResult {
+                    next_state: next.as_mut().ok_or(Error::IdentityMismatch)?,
+                    output: output.as_mut().ok_or(Error::IdentityMismatch)?,
+                },
             )
             .map_err(driver_error)?;
         Self::read_step(next, output)

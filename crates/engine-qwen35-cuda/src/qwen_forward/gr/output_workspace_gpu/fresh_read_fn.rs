@@ -65,17 +65,14 @@ fn queue_fresh_read(
 ) -> Result<u32> {
     context
         .gr_read_chain_queued(
-            residual,
-            &weights[0],
-            &weights[1],
-            &weights[2],
+            leleka_cuda_driver::GrReadInputs {
+                residual,
+                gamma: &weights[0],
+                down_weights: &weights[1],
+                up_weights: &weights[2],
+            },
             1e-6,
-            xn,
-            down,
-            activated,
-            gates,
-            products,
-            mixed,
+            leleka_cuda_driver::GrReadOutputs { normalized: xn, down, activated, gates, products, mixed },
         )
         .map_err(driver_error)
 }

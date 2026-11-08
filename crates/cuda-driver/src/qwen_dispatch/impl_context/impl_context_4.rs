@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl Context (4).
 
+use super::fixed_operands::{GdnConvResult, GdnGates, GdnQkv, GdnStepResult, PleConvResult, QsaPackedKv};
 #[allow(unused_imports)]
 use super::*;
 
@@ -13,12 +14,12 @@ impl Context<'_> {
     pub fn qsa_attend(
         &self,
         query: &DeviceBuffer<'_>,
-        packed_key: &DeviceBuffer<'_>,
-        packed_value: &DeviceBuffer<'_>,
+        packed_kv: QsaPackedKv<'_, '_>,
         output: &mut DeviceBuffer<'_>,
         width: u32,
     ) -> Result<()> {
-        self.qsa_call(Operation::QsaAttend, &[query, packed_key, packed_value, output], width)
+        let QsaPackedKv { key, value } = packed_kv;
+        self.qsa_call(Operation::QsaAttend, &[query, key, value, &*output], width)
     }
 
     /// Closed QSA gate f32; unqualified assets refuse before mutation.
@@ -127,10 +128,10 @@ impl Context<'_> {
         prior: &DeviceBuffer<'_>,
         normalized: &DeviceBuffer<'_>,
         weights: &DeviceBuffer<'_>,
-        output: &mut DeviceBuffer<'_>,
-        next: &mut DeviceBuffer<'_>,
+        result: PleConvResult<'_, '_, '_>,
     ) -> Result<()> {
-        self.qwen_call(Operation::PleConv, &[prior, normalized, weights, output, next], 0.0, false)
+        let PleConvResult { output, next_history } = result;
+        self.qwen_call(Operation::PleConv, &[prior, normalized, weights, &*output, &*next_history], 0.0, false)
     }
 
     pub fn ple_residual_f32(
@@ -149,11 +150,11 @@ impl Context<'_> {
         history: &DeviceBuffer<'_>,
         input: &DeviceBuffer<'_>,
         weights: &DeviceBuffer<'_>,
-        next_history: &mut DeviceBuffer<'_>,
-        raw: &mut DeviceBuffer<'_>,
-        h: &mut DeviceBuffer<'_>,
+        result: GdnConvResult<'_, '_, '_, '_>,
     ) -> Result<()> {
-        self.qwen_call(Operation::GdnConv, &[history, input, weights, next_history, raw, h], 0.0, false)
+        let GdnConvResult { next_history, raw, activated } = result;
+        let operands = [history, input, weights, &*next_history, &*raw, &*activated];
+        self.qwen_call(Operation::GdnConv, &operands, 0.0, false)
     }
     /// Normalizes32 Q/K rows. Only the first4096 F32 values are written.
     pub fn gdn_qk_l2_f32(&self, h: &DeviceBuffer<'_>, normalized: &mut DeviceBuffer<'_>, epsilon: f32) -> Result<()> {
@@ -172,18 +173,17 @@ impl Context<'_> {
         self.qwen_call(Operation::GdnGate, &[alpha, dt, a, output], 0.0, false)
     }
     /// Fixed state[(row*48+head)*128+column]; outputs are disjoint candidates.
-    #[allow(clippy::too_many_arguments)] // Eight distinct source-defined pointer operands.
     pub fn gdn_step_f32(
         &self,
         state: &DeviceBuffer<'_>,
-        q: &DeviceBuffer<'_>,
-        k: &DeviceBuffer<'_>,
-        v: &DeviceBuffer<'_>,
-        gate: &DeviceBuffer<'_>,
-        beta: &DeviceBuffer<'_>,
-        next_state: &mut DeviceBuffer<'_>,
-        output: &mut DeviceBuffer<'_>,
+        qkv: GdnQkv<'_, '_>,
+        gates: GdnGates<'_, '_>,
+        result: GdnStepResult<'_, '_, '_>,
     ) -> Result<()> {
-        self.qwen_call(Operation::GdnStep, &[state, q, k, v, gate, beta, next_state, output], 0.0, false)
+        let GdnQkv { q, k, v } = qkv;
+        let GdnGates { gate, beta } = gates;
+        let GdnStepResult { next_state, output } = result;
+        let operands = [state, q, k, v, gate, beta, &*next_state, &*output];
+        self.qwen_call(Operation::GdnStep, &operands, 0.0, false)
     }
 }

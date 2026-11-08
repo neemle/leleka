@@ -132,13 +132,12 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         self.context
             .gdn_step_f32(
                 Self::step_source(&self.initial, self.cursor, &self.state)?,
-                &temporary[0],
-                &temporary[1],
-                &temporary[2],
-                &temporary[3],
-                &temporary[4],
-                self.next.as_mut().ok_or(Error::IdentityMismatch)?,
-                output.as_mut().ok_or(Error::IdentityMismatch)?,
+                leleka_cuda_driver::GdnQkv { q: &temporary[0], k: &temporary[1], v: &temporary[2] },
+                leleka_cuda_driver::GdnGates { gate: &temporary[3], beta: &temporary[4] },
+                leleka_cuda_driver::GdnStepResult {
+                    next_state: self.next.as_mut().ok_or(Error::IdentityMismatch)?,
+                    output: output.as_mut().ok_or(Error::IdentityMismatch)?,
+                },
             )
             .map_err(driver_error)?;
         // Preserve earliest full-state refusal before readout or any later operation.
@@ -201,12 +200,12 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         self.context
             .gdn_step_from_products_f32(
                 Self::step_source(&self.initial, self.cursor, &self.state)?,
-                products[0],
-                products[1],
-                products[2],
-                products[3],
-                self.next.as_mut().ok_or(Error::IdentityMismatch)?,
-                output.as_mut().ok_or(Error::IdentityMismatch)?,
+                leleka_cuda_driver::GdnStepProducts { qk_normalized: products[0], conv_activated: products[1] },
+                leleka_cuda_driver::GdnGates { gate: products[2], beta: products[3] },
+                leleka_cuda_driver::GdnStepResult {
+                    next_state: self.next.as_mut().ok_or(Error::IdentityMismatch)?,
+                    output: output.as_mut().ok_or(Error::IdentityMismatch)?,
+                },
             )
             .map_err(driver_error)?;
         // Identical full-state refusal precedes readout and all consumers.

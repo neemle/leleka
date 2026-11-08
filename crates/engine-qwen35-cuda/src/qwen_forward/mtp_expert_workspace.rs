@@ -268,8 +268,14 @@ mod fixed_workspace_gpu {
             let (q, scales) = t.quantize(input, false).unwrap();
             let gu = t
                 .produce(Role::RoutedGu(0, IDS[0]), |inputs, out| {
-                    ctx.mtp_s2_gate_up_full(bank, IDS[0], at(inputs, q)?, at(inputs, scales)?, out)
-                        .map_err(moe_driver_error)
+                    let input =
+                        leleka_cuda_driver::MtpQuantizedInput { values: at(inputs, q)?, scales: at(inputs, scales)? };
+                    ctx.mtp_s2_gate_up_full(
+                        leleka_cuda_driver::MtpS2SelectedExpert { bank, expert: IDS[0] },
+                        input,
+                        out,
+                    )
+                    .map_err(moe_driver_error)
                 })
                 .unwrap();
             assert_eq!(t.validate(&gu, Role::RoutedGu(1, IDS[1])).err(), Some(Error::IdentityMismatch));

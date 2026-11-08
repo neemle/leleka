@@ -80,7 +80,9 @@ fn attend_launch(
     out: &mut DeviceBuffer<'_>,
     position: u32,
 ) -> Result<Box<[f32]>> {
-    context.mtp_dense_attend_f16(q, keys, values, out, position).map_err(attention_driver_error)?;
+    context
+        .mtp_dense_attend_f16(q, leleka_cuda_driver::MtpDenseKv { keys, values }, out, position)
+        .map_err(attention_driver_error)?;
     download(out, Q)
 }
 fn pack_kv_launch(

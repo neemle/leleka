@@ -24,7 +24,7 @@ fn exact(context: &Context<'_>, ring: &mut MtpDenseKvRing<'_>, query: &DeviceBuf
     v.copy_from(&vb).unwrap();
     let mut old = context.allocate(6144 * 4).unwrap();
     let mut new = context.allocate(6144 * 4).unwrap();
-    context.mtp_dense_attend_f16(query, &k, &v, &mut old, position).unwrap();
+    context.mtp_dense_attend_f16(query, crate::MtpDenseKv { keys: &k, values: &v }, &mut old, position).unwrap();
     ring.attend(query, &mut new, position).unwrap();
     let mut a = vec![0; 6144 * 4];
     let mut b = vec![0; 6144 * 4];

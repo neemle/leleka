@@ -1,24 +1,24 @@
 //! Moved out of the parent module by STRA-338: impl Context (5).
 
+use super::fixed_operands::{GdnGates, GdnOutNormInput, GdnStepProducts, GdnStepResult};
 #[allow(unused_imports)]
 use super::*;
 
 impl Context<'_> {
     /// The unchanged recurrence consumes fixed Q/K/V ranges of completed
     /// producer allocations. No general buffer view or range is exposed.
-    #[allow(clippy::too_many_arguments)] // Seven fixed source-defined owners.
     pub fn gdn_step_from_products_f32(
         &self,
         state: &DeviceBuffer<'_>,
-        qk: &DeviceBuffer<'_>,
-        h: &DeviceBuffer<'_>,
-        gate: &DeviceBuffer<'_>,
-        beta: &DeviceBuffer<'_>,
-        next_state: &mut DeviceBuffer<'_>,
-        output: &mut DeviceBuffer<'_>,
+        products: GdnStepProducts<'_, '_>,
+        gates: GdnGates<'_, '_>,
+        result: GdnStepResult<'_, '_, '_>,
     ) -> Result<()> {
+        let GdnStepProducts { qk_normalized: qk, conv_activated: h } = products;
+        let GdnGates { gate, beta } = gates;
+        let GdnStepResult { next_state, output } = result;
         let original = Operation::GdnStep.layout();
-        let (asset, owners) = self.admit_gdn_step([state, qk, h, gate, beta, next_state, output])?;
+        let (asset, owners) = self.admit_gdn_step([state, qk, h, gate, beta, &*next_state, &*output])?;
         let q = owners[1].checked_subspan(40960, 0, 8192)?;
         let k = owners[1].checked_subspan(40960, 8192, 8192)?;
         let v = owners[2].checked_subspan(40960, 16384, 24576)?;
@@ -47,15 +47,16 @@ impl Context<'_> {
         let (asset, _, owners) = admission(self, &buffers, request)?;
         Ok((asset, owners))
     }
+    /// The GDN output norm of the readout gated by `z`, scaled by `gamma`.
     pub fn gdn_out_norm_f32(
         &self,
-        input: &DeviceBuffer<'_>,
-        z: &DeviceBuffer<'_>,
+        input: GdnOutNormInput<'_, '_>,
         gamma: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
         epsilon: f32,
     ) -> Result<()> {
-        self.qwen_call(Operation::GdnOutNorm, &[input, z, gamma, output], epsilon, false)
+        let GdnOutNormInput { readout, z } = input;
+        self.qwen_call(Operation::GdnOutNorm, &[readout, z, gamma, &*output], epsilon, false)
     }
     /// One fixed512-expert/top10 router. Exact whole buffers are logits2048B,
     /// IDs40B and weights40B; each is aligned4 and owned by this Context.

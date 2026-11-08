@@ -175,14 +175,14 @@ impl<'ctx> QsaSelectedKvWorkspace<'ctx> {
         Ok(handle)
     }
 
+    /// Scatters the `misses` into the cells of `layer` and gathers the `selected_slots` for the attention.
     pub fn prepare<'lease>(
         &'lease mut self,
         layer: u32,
-        miss_slots: &[u32],
-        miss_k: &[u8],
-        miss_v: &[u8],
+        misses: QsaKvMisses<'_>,
         selected_slots: &[u32],
     ) -> Result<QsaSelectedKvProducts<'lease, 'ctx>> {
+        let QsaKvMisses { slots: miss_slots, keys: miss_k, values: miss_v } = misses;
         let h = self.handles()?;
         let functions = self.functions.ok_or(Error::ContextPoisoned)?;
         let generation = self.check_request(layer, (miss_slots, miss_k, miss_v), selected_slots)?;

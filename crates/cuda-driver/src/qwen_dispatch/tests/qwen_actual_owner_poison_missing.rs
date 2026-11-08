@@ -11,6 +11,7 @@
 use super::full_s2_bank_extent::{platform_context, synthetic_buffer};
 #[allow(unused_imports)]
 use super::*;
+use crate::MtpDenseKv;
 
 #[cfg(not(all(
     feature = "cuda-driver",
@@ -180,7 +181,7 @@ fn mtp_new_public_dense_preflight_preserves_owners_on_refusal() {
 )))]
 fn assert_dense_attend_refusals(context: &Context<'_>, inputs: &[DeviceBuffer<'_>], out: &mut DeviceBuffer<'_>) {
     let attend = |out: &mut DeviceBuffer<'_>, cells: u32| {
-        context.mtp_dense_attend_f16(&inputs[0], &inputs[1], &inputs[2], out, cells)
+        context.mtp_dense_attend_f16(&inputs[0], MtpDenseKv { keys: &inputs[1], values: &inputs[2] }, out, cells)
     };
     assert_eq!(attend(out, crate::MAX_CONTEXT_CELLS as u32), Err(Error::InvalidQwenShape));
     let prior = out.bytes;

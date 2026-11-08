@@ -259,8 +259,8 @@ impl<'ctx> QsaSelectedCache<'ctx> {
         let plan = plan(&self.layers[slot], &prepared.candidate, &prepared.ids)?;
         let workspace = self.workspace.as_mut().ok_or(Error::CudaExecution)?;
         let operation = (|| {
-            let products =
-                workspace.prepare(layer / 4, &plan.misses, &plan.k, &plan.v, &plan.selected).map_err(driver_error)?;
+            let misses = leleka_cuda_driver::QsaKvMisses { slots: &plan.misses, keys: &plan.k, values: &plan.v };
+            let products = workspace.prepare(layer / 4, misses, &plan.selected).map_err(driver_error)?;
             if products.width() as usize != plan.selected.len() {
                 self.failed.set(true);
                 return Err(Error::InvalidDimension);

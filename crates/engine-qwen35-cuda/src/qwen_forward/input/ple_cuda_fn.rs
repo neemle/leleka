@@ -122,7 +122,12 @@ impl<'c> PleWork<'c> {
         context.ple_grouped_norm_f32(&self.gated, norm_conv, &mut self.normalized).map_err(ple_driver_error)?;
         let _ = ple_download(&self.normalized, PLE_HC)?;
         context
-            .ple_conv_history_f32(&uploads.prior, &self.normalized, conv_weights, &mut self.conv, &mut self.next)
+            .ple_conv_history_f32(
+                &uploads.prior,
+                &self.normalized,
+                conv_weights,
+                leleka_cuda_driver::PleConvResult { output: &mut self.conv, next_history: &mut self.next },
+            )
             .map_err(ple_driver_error)?;
         let _ = ple_download(&self.conv, PLE_HC)?;
         let next_values = ple_download(&self.next, PLE_HISTORY)?;
