@@ -118,6 +118,25 @@ fn micro_entry<'c>(
     }
     Ok(entry)
 }
+/// The PLE weights of one binding: the weights are only valid for the binding they were read from.
+#[derive(Clone, Copy)]
+struct BoundPleWeights<'a> {
+    binding: &'a ModelBinding,
+    weights: &'a Rc<PleWeights>,
+}
+/// The resident PLE entry of a dense weight cache, with the cache that retains it.
+#[derive(Clone, Copy)]
+struct ResidentPle<'a, 'ctx> {
+    cache: &'a DenseWeightCache<'ctx>,
+    entry: &'a PleResident,
+}
+/// The host rows one PLE step consumes: the token embedding, the residual streams and the conv history.
+#[derive(Clone, Copy)]
+struct PleStepRows<'a> {
+    embedding: &'a [f32],
+    streams: &'a [f32],
+    history: &'a [f32],
+}
 fn ple_candidate(
     context: &Context<'_>,
     (binding, weights): (&ModelBinding, &Rc<PleWeights>),
@@ -126,7 +145,9 @@ fn ple_candidate(
     identity: TokenLayer,
 ) -> Result<PleCandidate> {
     if let Some((cache, entry)) = cached {
-        ple_cuda_cached(context, binding, weights, entry, cache, embedding, streams, history, identity)
+        let bound = BoundPleWeights { binding, weights };
+        let resident = ResidentPle { cache, entry };
+        ple_cuda_cached(context, bound, resident, PleStepRows { embedding, streams, history }, identity)
     } else {
         ple_cuda(context, (binding, weights), (embedding, streams, history), None)
     }
@@ -168,18 +189,16 @@ fn resolve_ple_weights<'c>(
     }
     Ok((resident, weights))
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) fn ple_cuda_cached(
     context: &Context<'_>,
-    binding: &ModelBinding,
-    weights: &Rc<PleWeights>,
-    entry: &PleResident,
-    cache: &DenseWeightCache<'_>,
-    embedding: &[f32],
-    streams: &[f32],
-    history: &[f32],
+    bound: BoundPleWeights<'_>,
+    resident: ResidentPle<'_, '_>,
+    rows: PleStepRows<'_>,
     identity: TokenLayer,
 ) -> Result<PleCandidate> {
+    let BoundPleWeights { binding, weights } = bound;
+    let ResidentPle { cache, entry } = resident;
+    let PleStepRows { embedding, streams, history } = rows;
     check_cached_ple(cache, context, (binding, weights, entry), identity)?;
     let context = cache.retained_context(binding, context)?;
     let failed = cache.transport_failure_flag(binding, context)?;

@@ -221,6 +221,7 @@ mod ple_tests {
 
 mod impl_inputstage;
 mod impl_residualstreams;
+pub(super) use impl_inputstage::PositionedToken;
 #[allow(unused_imports)]
 use impl_inputstage::gather_ple;
 #[allow(unused_imports)]

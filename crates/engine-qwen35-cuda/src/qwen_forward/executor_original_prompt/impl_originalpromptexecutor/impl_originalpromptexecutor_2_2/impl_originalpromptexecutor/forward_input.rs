@@ -43,7 +43,10 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
                     first_predecessors = Some(step.input_predecessors()?);
                 }
                 match kar.as_deref() {
-                    Some(cache) => InputStage::consume_kar_deferred(binding, cache, token, pos, step, &mut staged),
+                    Some(cache) => {
+                        let input = crate::qwen_forward::input::PositionedToken { token, position: pos };
+                        InputStage::consume_kar_deferred(binding, cache, input, step, &mut staged)
+                    }
                     None => Err(Error::IdentityMismatch),
                 }
             })?;
