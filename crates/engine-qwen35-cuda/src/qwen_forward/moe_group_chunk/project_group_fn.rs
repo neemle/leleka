@@ -3,8 +3,8 @@
 use super::project_group_direct_fn::{DownProjection, GroupBuffers, RefusalReplay};
 #[allow(unused_imports)]
 use super::project_group_shared_fns::{
-    check_group_descriptors, close_group_buffers, down_kind_format, down_outcome, gate_up_format, gate_up_plain,
-    hidden_buffer, launch_down_in_workspace, launch_down_plain, prepared_refs, swiglu_into_hidden,
+    GateUpColumns, check_group_descriptors, close_group_buffers, down_kind_format, down_outcome, gate_up_format,
+    gate_up_plain, hidden_buffer, launch_down_in_workspace, launch_down_plain, prepared_refs, swiglu_into_hidden,
 };
 use super::*;
 
@@ -176,7 +176,7 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
         hidden: &mut Option<TransportBuffer<'ctx>>,
     ) -> Result<Option<Box<[f32]>>> {
         let pairs = self.pairs;
-        swiglu_into_hidden(self.context, self.scope, gate, up, hidden, pairs.len())?;
+        swiglu_into_hidden(self.context, self.scope, GateUpColumns { gate, up }, hidden, pairs.len())?;
         Ok(if uses_adaptive(cache) {
             let stage = leleka_cuda_driver::RoutedFiniteStage::Hidden;
             self.scope.finite_stage(hidden_buffer(hidden)?, stage, pairs.len())?;

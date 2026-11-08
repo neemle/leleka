@@ -6,8 +6,8 @@ use super::project_group_direct_fn::{
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::project_group_shared_fns::{
-    close_group_buffers, down_kind_format, down_outcome, gate_up_format, hidden_buffer, launch_down_in_workspace,
-    packet_targets, prepared_refs, swiglu_into_hidden,
+    GateUpColumns, close_group_buffers, down_kind_format, down_outcome, gate_up_format, hidden_buffer,
+    launch_down_in_workspace, packet_targets, prepared_refs, swiglu_into_hidden,
 };
 #[allow(unused_imports)]
 use super::*;
@@ -180,7 +180,7 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
 
     fn source_swiglu(&self, buffers: &mut GroupBuffers<'ctx>) -> Result<()> {
         let (gate, up, hidden) = (&buffers.gate, &buffers.up, &mut buffers.hidden);
-        swiglu_into_hidden(self.context, self.scope, gate, up, hidden, self.pairs.len())?;
+        swiglu_into_hidden(self.context, self.scope, GateUpColumns { gate, up }, hidden, self.pairs.len())?;
         let stage = leleka_cuda_driver::RoutedFiniteStage::Hidden;
         self.scope.finite_stage(hidden_buffer(hidden)?, stage, self.pairs.len())
     }

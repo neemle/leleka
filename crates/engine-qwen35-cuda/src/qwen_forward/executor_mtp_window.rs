@@ -197,22 +197,17 @@ impl QwenForward {
         moe_cache: &mut MoeWeightCache<'driver>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<QwenChunkTxn<'session, 'driver>> {
-        Self::prepare_prefill_chunk_with_policy_windowed(
-            inputs.binding,
-            inputs.proposals,
-            None,
-            session,
-            inputs.output,
+        let chunk_inputs = PrefillChunkInputs {
+            binding: inputs.binding,
+            tokens: inputs.proposals,
+            known_next: None,
+            output: inputs.output,
             kar_cache,
-            moe_cache,
-            inputs.dense_cache,
-            inputs.host_remaining,
-            cancelled,
-            ChunkMoePolicy::ExperimentalMtpVerification,
-            true,
-            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            None,
-        )
+            dense_cache: inputs.dense_cache,
+            host_remaining: inputs.host_remaining,
+        };
+        let plan = PrefillChunkPlan::new(ChunkMoePolicy::ExperimentalMtpVerification, true);
+        Self::prefill_chunk_planned(chunk_inputs, session, moe_cache, cancelled, plan)
     }
     /// Explicit source-only candidate. Preserves Native/scalar MTP/defaults.
     /// Existing Q6/MoE/GR batching survives; GDN uses unchanged scalar pending

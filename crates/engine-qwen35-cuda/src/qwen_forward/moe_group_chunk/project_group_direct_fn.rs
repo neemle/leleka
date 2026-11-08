@@ -101,9 +101,9 @@ impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
         run: DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
         buffers: &mut GroupBuffers<'ctx>,
     ) -> Result<()> {
-        let GroupBuffers { gate, up, hidden } = buffers;
         let DirectRun { actual, packets, cancelled } = run;
-        self.project_gate_up(cache, prepared, cancelled, gate, up)?;
+        self.project_gate_up(cache, prepared, cancelled, buffers)?;
+        let GroupBuffers { gate, up, hidden } = buffers;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
@@ -117,9 +117,9 @@ impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
         cache: &mut MoeWeightCache<'_>,
         prepared: &[RoutedGateUpQ8<'_>],
         cancelled: &mut impl FnMut() -> bool,
-        gate: &mut Option<TransportBuffer<'ctx>>,
-        up: &mut Option<TransportBuffer<'ctx>>,
+        buffers: &mut GroupBuffers<'ctx>,
     ) -> Result<()> {
+        let (gate, up) = (&mut buffers.gate, &mut buffers.up);
         let refs = prepared_refs(self.pairs, prepared)?;
         for (role, output) in [(MoeMatrixRole::Gate, gate), (MoeMatrixRole::Up, up)] {
             if cancelled() {
@@ -155,7 +155,7 @@ impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
         up: &Option<TransportBuffer<'ctx>>,
         hidden: &mut Option<TransportBuffer<'ctx>>,
     ) -> Result<Box<[f32]>> {
-        swiglu_into_hidden(self.context, self.scope, gate, up, hidden, self.pairs.len())?;
+        swiglu_into_hidden(self.context, self.scope, GateUpColumns { gate, up }, hidden, self.pairs.len())?;
         download_f32(hidden_buffer(hidden)?, self.pairs.len() * FF)
     }
 
