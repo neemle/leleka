@@ -1,6 +1,6 @@
 //! Explicit experimental adaptive MMQ chunk producer. Native T1 stays native.
 //! Real sealed rows, one source/Q8 layer batch, real group leases, one slotpack.
-use super::resident_slotpack::SlotPacks;
+use super::resident_slotpack::{SealedLayer, SlotPacks};
 use super::*;
 use leleka_cuda_driver::MmqWorkspace;
 #[path = "moe_mmq_chunk/admission_fns.rs"]
@@ -144,12 +144,10 @@ impl<'ctx> ChunkCall<'_, 'ctx, '_, '_> {
         let (binding, layer, rows) = (self.binding, self.layer, self.rows);
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(finish) = self.native {
-            let (products, dense) = (finish.products, finish.dense);
-            return MoeExpertStage::execute_chunk_native_prompt(
-                binding, layer, rows, chunk, cache, cancelled, products, dense,
-            );
+            let ffn = ChunkFfnLayer { binding, layer, rows };
+            return MoeExpertStage::execute_chunk_native_prompt(ffn, chunk, cache, cancelled, finish);
         }
-        let result = MoeExpertStage::execute_chunk(binding, layer, rows, chunk, cache, cancelled);
+        let result = MoeExpertStage::execute_chunk(ChunkFfnLayer { binding, layer, rows }, chunk, cache, cancelled);
         #[cfg(test)]
         if result.is_ok() {
             cache.note_test_mmq_dispatch(false, rows.len());

@@ -164,7 +164,8 @@ impl MtpDecoder {
                 break;
             }
             let input = self.scalar_chain_input(cx, target, cache, previous.as_ref(), st, candidate)?;
-            let product = mtp::step(cx.binding, target, &mut self.draft, input, cx.output, cache)?;
+            let product =
+                mtp::step(cx.binding, StepSessions { target, draft: &mut self.draft }, input, cx.output, cache)?;
             st.candidates.push(product.predicted(cx.binding, target)?);
             previous = Some(product);
         }
@@ -184,7 +185,13 @@ impl MtpDecoder {
             Some(product) => MtpInput::from_previous(cx.binding, target, &self.draft, product, cache),
             None => {
                 let latest = st.latest.as_ref().ok_or(Error::IdentityMismatch)?;
-                MtpInput::from_target(cx.binding, target, &self.draft, latest, candidate, cache)
+                MtpInput::from_target(
+                    cx.binding,
+                    target,
+                    &self.draft,
+                    KnownNext { source: latest, next_token: candidate },
+                    cache,
+                )
             }
         }
     }
@@ -266,7 +273,13 @@ impl MtpDecoder {
         expected: TokenId,
     ) -> WindowResult<()> {
         let latest = st.latest.as_ref().ok_or(Error::IdentityMismatch)?;
-        let input = MtpInput::from_target(binding, target, &self.draft, latest, expected, cache)?;
+        let input = MtpInput::from_target(
+            binding,
+            target,
+            &self.draft,
+            KnownNext { source: latest, next_token: expected },
+            cache,
+        )?;
         mtp::warm_step(binding, target, &mut self.draft, input, cache)?;
         if cancelled() {
             return Err(MtpWindowError::Cancelled);

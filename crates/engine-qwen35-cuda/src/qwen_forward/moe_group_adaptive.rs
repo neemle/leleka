@@ -110,7 +110,8 @@ fn project_residents<'ctx>(
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
-        project_group(context, binding, rows, pairs, cache, prepared, scope, origins, down, cancelled)?;
+        let group = ExpertGroup { context, binding, rows, pairs, scope, origins };
+        project_group(group, cache, prepared, down, cancelled)?;
     }
     Ok(())
 }

@@ -10,7 +10,7 @@
 use super::{
     contract::{Error, Result, Stage},
     executor::original_prompt::embedding::OriginalPromptEmbedding,
-    moe_weight_cache::{MoeWeightCache, RetainedOriginalMtpWeights},
+    moe_weight_cache::{MoeWeightCache, MtpHeadSources, RetainedOriginalMtpWeights},
     output_native::{OriginalMtpNativeHead, OriginalNativeOutput},
     session::{QwenSession, original_prompt::draft::OriginalDraftSession},
 };

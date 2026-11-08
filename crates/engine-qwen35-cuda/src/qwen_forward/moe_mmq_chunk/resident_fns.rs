@@ -158,7 +158,7 @@ impl<'ctx> Resident<'_, '_, 'ctx> {
     ) -> Result<Vec<ExpertReady>> {
         let (inputs, ids) = self.gather_rows()?;
         let groups = grouped_pairs(&ids)?;
-        let mut packets = SlotPacks::new(self.txn, self.binding, self.layer, self.rows, self.context, scope)?;
+        let mut packets = SlotPacks::new(self.sealed_layer(), self.rows, self.context, scope)?;
         let mut activations = reserved(self.rows.len())?;
         let operation = self.operate(
             scope,
@@ -175,6 +175,11 @@ impl<'ctx> Resident<'_, '_, 'ctx> {
         scope.record(&operation);
         let cleanup = close_resident(packets, activations);
         operation.and_then(|values| cleanup.map(|()| values))
+    }
+
+    /// The sealed transaction, binding and layer the window rows are validated against.
+    fn sealed_layer(&self) -> SealedLayer<'_, '_, 'ctx> {
+        SealedLayer { txn: self.txn, binding: self.binding, layer: self.layer }
     }
 
     fn gather_rows(&self) -> Result<(Vec<f32>, Vec<[u32; K]>)> {

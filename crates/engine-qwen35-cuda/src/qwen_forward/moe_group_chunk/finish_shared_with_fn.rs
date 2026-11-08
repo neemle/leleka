@@ -3,6 +3,18 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// What the shared-expert tail of one row reads besides the weight cache: the row, its activation, the Down scope and
+/// the row's origin.
+#[derive(Clone, Copy)]
+pub(super) struct RowTail<'a, 'ctx, 'buf> {
+    pub(super) context: &'ctx Context<'ctx>,
+    pub(super) binding: &'a ModelBinding,
+    pub(super) row: &'a PreparedMoeRow,
+    pub(super) activation: &'a DeviceBuffer<'buf>,
+    pub(super) scope: &'a DownScope<'ctx>,
+    pub(super) origin: &'a Rc<DownOrigin>,
+}
+
 /// Partial owners of the shared expert of one row; every one is closed explicitly, whatever failed.
 #[derive(Default)]
 struct SharedOwners<'ctx> {
@@ -12,15 +24,8 @@ struct SharedOwners<'ctx> {
     route_weights: Option<super::super::moe_down::TransportBuffer<'ctx>>,
 }
 impl<'ctx> SharedOwners<'ctx> {
-    fn scale_shared(
-        &mut self,
-        context: &'ctx Context<'ctx>,
-        binding: &ModelBinding,
-        row: &PreparedMoeRow,
-        activation: &DeviceBuffer<'_>,
-        cache: &mut MoeWeightCache<'_>,
-        (scope, origin): (&DownScope<'ctx>, &Rc<DownOrigin>),
-    ) -> Result<()> {
+    fn scale_shared(&mut self, tail: RowTail<'_, 'ctx, '_>, cache: &mut MoeWeightCache<'_>) -> Result<()> {
+        let RowTail { context, binding, row, activation, scope, origin } = tail;
         let selection = MoeExpertSelection::Shared;
         self.shared =
             Some(
@@ -67,25 +72,18 @@ impl<'ctx> SharedOwners<'ctx> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn finish_shared_with<'ctx>(
-    context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    row: &PreparedMoeRow,
-    activation: &DeviceBuffer<'_>,
+    tail: RowTail<'_, 'ctx, '_>,
     cache: &mut MoeWeightCache<'_>,
-    scope: &DownScope<'ctx>,
-    origin: &Rc<DownOrigin>,
     combine: impl FnOnce(&DeviceBuffer<'_>, &super::super::moe_down::ScaledDown<'_>) -> Result<Box<[f32]>>,
 ) -> Result<Box<[f32]>> {
+    let (row, scope) = (tail.row, tail.scope);
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     if crate::qwen_forward::layer0_mmq_observation::enabled() {
         crate::qwen_forward::layer0_mmq_observation::row(row.route.identity().position().get())?;
     }
     let mut owners = SharedOwners::default();
-    let operation = owners
-        .scale_shared(context, binding, row, activation, cache, (scope, origin))
-        .and_then(|()| owners.combine_with(row, scope, combine));
+    let operation = owners.scale_shared(tail, cache).and_then(|()| owners.combine_with(row, scope, combine));
     scope.record(&operation);
     let cleanup = owners.close_all();
     operation.and_then(|values| cleanup.map(|()| values))

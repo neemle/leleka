@@ -339,7 +339,7 @@ pub(super) struct RoutedSourceHealth<'cache, 'ctx> {
 #[path = "cache_original_mtp_weights.rs"]
 mod original_mtp_weights;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(in crate::qwen_forward) use original_mtp_weights::RetainedOriginalMtpWeights;
+pub(in crate::qwen_forward) use original_mtp_weights::{MtpHeadSources, RetainedOriginalMtpWeights};
 
 mod validate_ranked_profile_fn;
 #[allow(unused_imports)]

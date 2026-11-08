@@ -143,8 +143,8 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
         let head = &prepared.head;
         let scalar = retained.scalar_prefill_weights(binding, context, embedding)?;
         let prefix = Rc::new(OriginalMtpRetainedPrefix::from_scalar(scalar).map_err(driver_error)?);
-        let draft_head = prepared.draft_head.as_ref();
-        Ok(retained.full_forward_weights(binding, context, prefix, head, head.vocabulary(), draft_head)?)
+        let heads = MtpHeadSources { native: head, draft: prepared.draft_head.as_ref() };
+        Ok(retained.full_forward_weights(binding, context, prefix, heads)?)
     }
     pub(super) fn shared_drafter(
         context: &'ctx Context<'ctx>,

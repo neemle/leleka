@@ -249,9 +249,7 @@ impl<'a, 'ctx> AssembleInputs<'_, 'a, 'ctx> {
             return Err(refused(failure, owners));
         }
         let p = super::original_serve_profile::span("assemble.prepare");
-        let shape = (max_t, self.max_cells, self.blobs);
-        let prepare =
-            prepare_assembly(self.binding, self.weights.dense, self.context, self.base, self.ple_history, shape);
+        let prepare = self.prepare_assembly(max_t);
         drop(p);
         let prepared = match prepare {
             Ok(parts) => parts,
@@ -336,7 +334,7 @@ fn recover<'a, 'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'a, 'ctx>>, slots: [usize;
 }
 
 mod assemble_parts;
-use assemble_parts::{Prepared, RecordEnv, capture_verifier, prepare_assembly, split_owners};
+use assemble_parts::{Prepared, RecordEnv, capture_verifier, split_owners};
 
 #[cfg(test)]
 mod tests;

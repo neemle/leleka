@@ -20,22 +20,25 @@ pub(super) struct SlotPacks<'source, 'session, 'ctx> {
     origins: Vec<Rc<DownOrigin>>,
     packets: Vec<ResidentPackedDown<'ctx>>,
 }
-fn validate_row(
-    txn: &QwenChunkTxn<'_, '_>,
-    binding: &ModelBinding,
-    layer: LayerId,
-    index: usize,
-    row: &ChunkFfnRow,
-    origin: &Rc<DownOrigin>,
-) -> Result<()> {
-    let global = txn.micro_row_index(index)?;
-    txn.validate_ffn_row(global, layer, row)?;
-    let (token, position) = txn.row_ids(global)?;
-    if !origin.binding.matches(&binding.identity()) || origin.identity != row.row().route.identity() {
-        return Err(Error::IdentityMismatch);
+/// The sealed chunk transaction, the binding and the layer a window row is validated against.
+#[derive(Clone, Copy)]
+pub(super) struct SealedLayer<'a, 'session, 'ctx> {
+    pub(super) txn: &'a QwenChunkTxn<'session, 'ctx>,
+    pub(super) binding: &'a ModelBinding,
+    pub(super) layer: LayerId,
+}
+impl SealedLayer<'_, '_, '_> {
+    fn validate_row(&self, index: usize, row: &ChunkFfnRow, origin: &Rc<DownOrigin>) -> Result<()> {
+        let Self { txn, binding, layer } = *self;
+        let global = txn.micro_row_index(index)?;
+        txn.validate_ffn_row(global, layer, row)?;
+        let (token, position) = txn.row_ids(global)?;
+        if !origin.binding.matches(&binding.identity()) || origin.identity != row.row().route.identity() {
+            return Err(Error::IdentityMismatch);
+        }
+        origin.identity.validate(token, position, layer)?;
+        row.row().validate(&binding.identity(), token, position, layer)
     }
-    origin.identity.validate(token, position, layer)?;
-    row.row().validate(&binding.identity(), token, position, layer)
 }
 /// The sealed rows a group copy is validated against, borrowed apart from the mutable packet storage.
 struct RowsView<'a, 'session, 'ctx> {
@@ -45,7 +48,7 @@ struct RowsView<'a, 'session, 'ctx> {
     rows: &'a [ChunkFfnRow],
     origins: &'a [Rc<DownOrigin>],
 }
-impl RowsView<'_, '_, '_> {
+impl<'a, 'session, 'ctx> RowsView<'a, 'session, 'ctx> {
     fn validate_group_columns(&self, group: &GroupOrigin) -> Result<()> {
         for (column, pair) in group.pairs.iter().enumerate() {
             let row = self.rows.get(pair.row).ok_or(Error::IdentityMismatch)?;
@@ -54,9 +57,12 @@ impl RowsView<'_, '_, '_> {
             {
                 return Err(Error::IdentityMismatch);
             }
-            validate_row(self.txn, self.binding, self.layer, pair.row, row, origin)?;
+            self.sealed().validate_row(pair.row, row, origin)?;
         }
         Ok(())
+    }
+    fn sealed(&self) -> SealedLayer<'a, 'session, 'ctx> {
+        SealedLayer { txn: self.txn, binding: self.binding, layer: self.layer }
     }
 }
 /// The packets of the group rows, in ascending row order, each with the slot its column lands in.
@@ -112,19 +118,21 @@ fn reserve_packets<'ctx>(
 }
 impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
     pub(super) fn new(
-        txn: &'source QwenChunkTxn<'session, 'ctx>,
-        binding: &'source ModelBinding,
-        layer: LayerId,
+        sealed: SealedLayer<'source, 'session, 'ctx>,
         rows: &'source [ChunkFfnRow],
         context: &'ctx Context<'ctx>,
         scope: &'source DownScope<'ctx>,
     ) -> Result<Self> {
+        let SealedLayer { txn, binding, layer } = sealed;
         if rows.len() != txn.micro_len()? || !(1..=64).contains(&rows.len()) || !std::ptr::eq(context, txn.context()?) {
             return Err(Error::IdentityMismatch);
         }
         validate_phase_rows(txn, binding, layer, rows)?;
         let (origins, packets) = reserve_packets(binding, rows, scope)?;
         Ok(Self { owner: Rc::new(()), txn, binding, layer, rows, context, scope, origins, packets })
+    }
+    fn sealed(&self) -> SealedLayer<'source, 'session, 'ctx> {
+        SealedLayer { txn: self.txn, binding: self.binding, layer: self.layer }
     }
     pub(super) fn group(&self, expert: u32, pairs: &[Pair]) -> Result<GroupOrigin> {
         if expert >= 512 || !(1..=self.rows.len()).contains(&pairs.len()) {
@@ -146,7 +154,7 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
     fn admit_pair(&self, expert: u32, previous: Option<usize>, pair: &Pair) -> Result<Rc<DownOrigin>> {
         let row = self.rows.get(pair.row).ok_or(Error::IdentityMismatch)?;
         let origin = self.origins.get(pair.row).ok_or(Error::IdentityMismatch)?;
-        validate_row(self.txn, self.binding, self.layer, pair.row, row, origin)?;
+        self.sealed().validate_row(pair.row, row, origin)?;
         if pair.slot >= K
             || previous.is_some_and(|old| old >= pair.row)
             || row.row().route.experts()[pair.slot].get() != expert
@@ -165,7 +173,7 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
         let mut previous = None;
         for (column, pair) in group.pairs.iter().enumerate() {
             let origin = self.admit_group_column(group, column, previous, pair)?;
-            validate_row(self.txn, self.binding, self.layer, pair.row, origin.0, origin.1)?;
+            self.sealed().validate_row(pair.row, origin.0, origin.1)?;
             previous = Some(pair.row);
         }
         Ok(())
@@ -230,7 +238,7 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
         let mut packets = Vec::new();
         packets.try_reserve_exact(self.rows.len()).map_err(|_| Error::InputAllocation)?;
         for (index, packet) in self.packets.iter().enumerate() {
-            validate_row(self.txn, self.binding, self.layer, index, &self.rows[index], &self.origins[index])?;
+            self.sealed().validate_row(index, &self.rows[index], &self.origins[index])?;
             packet.complete(self.scope)?;
             packets.push(packet);
         }
@@ -249,21 +257,15 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
     }
     fn finish_values(
         &self,
-        row: &ChunkFfnRow,
-        origin: &Rc<DownOrigin>,
+        tail: RowTail<'_, 'ctx, '_>,
         packed: &ResidentPackedDown<'ctx>,
-        activation: &DeviceBuffer<'_>,
         cache: &mut MoeWeightCache<'_>,
     ) -> Result<Box<[f32]>> {
-        let (context, binding, scope) = (self.context, self.binding, self.scope);
+        let scope = self.scope;
         if use_shared_tail(cache) {
-            packed.with_completed(scope, |packet| {
-                finish_shared_queued(context, binding, row.row(), activation, cache, scope, origin, packet)
-            })
+            packed.with_completed(scope, |packet| finish_shared_queued(tail, cache, packet))
         } else {
-            finish_shared_with(context, binding, row.row(), activation, cache, scope, origin, |weights, scaled| {
-                packed.combine(scope, weights, scaled)
-            })
+            finish_shared_with(tail, cache, |weights, scaled| packed.combine(scope, weights, scaled))
         }
     }
     pub(super) fn finish_row(
@@ -275,14 +277,22 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
     ) -> Result<ExpertReady> {
         let row = self.rows.get(index).ok_or(Error::IdentityMismatch)?;
         let origin = self.origins.get(index).ok_or(Error::IdentityMismatch)?;
-        validate_row(self.txn, self.binding, self.layer, index, row, origin)?;
+        self.sealed().validate_row(index, row, origin)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
         let packed = self.packets.get(index).ok_or(Error::IdentityMismatch)?;
         packed.complete(self.scope)?;
-        let values = self.finish_values(row, origin, packed, activation, cache)?;
-        validate_row(self.txn, self.binding, self.layer, index, row, origin)?;
+        let tail = RowTail {
+            context: self.context,
+            binding: self.binding,
+            row: row.row(),
+            activation,
+            scope: self.scope,
+            origin,
+        };
+        let values = self.finish_values(tail, packed, cache)?;
+        self.sealed().validate_row(index, row, origin)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }

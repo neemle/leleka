@@ -97,7 +97,7 @@ fn prove_parity(context: &Context<'_>, binding: &BindingIdentity, scratch: &RefC
         (QsaMatrixRole::Q, 12288, 3),
         (QsaMatrixRole::IndexQ, 512, 4),
     ] {
-        prove_role(context, binding, &lease, &input, role, zero);
+        prove_role(context, binding, &lease, ParityInput { values: &input, zero }, role);
     }
     assert_eq!(input.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), source_bits);
     drop(lease);
@@ -105,14 +105,21 @@ fn prove_parity(context: &Context<'_>, binding: &BindingIdentity, scratch: &RefC
     assert_eq!(context.allocated_bytes(), INPUT_BYTES);
 }
 
+/// The input row of the parity proof and whether it is the signed-zero variant.
+#[derive(Clone, Copy)]
+struct ParityInput<'a> {
+    values: &'a [f32],
+    zero: bool,
+}
+
 fn prove_role(
     context: &Context<'_>,
     binding: &BindingIdentity,
     lease: &QsaInputLease<'_, '_, '_>,
-    input: &[f32],
+    source: ParityInput<'_>,
     (role, rows, seed): (QsaMatrixRole, usize, usize),
-    zero: bool,
 ) {
+    let ParityInput { values: input, zero } = source;
     let bytes = matrix_bytes(rows, seed);
     let matrix = bytes_upload(context, &bytes);
     let fresh = upload(context, input).unwrap();
