@@ -221,13 +221,19 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         let RetainedFill::Mapped { bank, spans } = self.swap_sources.last().ok_or(Error::ContextPoisoned)? else {
             return Err(Error::InvalidSize);
         };
-        queue_span_copies(api, bank, spans, handle, capacity, stream)
+        queue_span_copies(api, bank, spans, SlotRegion { handle, capacity }, stream)
     }
 }
 /// Where a swap moves a slot: the expert it holds now, the expert it receives, and the slot's bytes.
 struct SwapPlan {
     to: (usize, usize),
     from: (usize, usize),
+    handle: ffi::BufferHandle,
+    capacity: usize,
+}
+/// The device bytes of one expert slot: its buffer handle and the capacity the three spans must fit.
+#[derive(Clone, Copy)]
+struct SlotRegion {
     handle: ffi::BufferHandle,
     capacity: usize,
 }
@@ -259,10 +265,10 @@ fn queue_span_copies(
     api: &api::AsyncApi,
     bank: &MappedExpertBank<'_>,
     spans: &[ResidentExpertBankSpan; 3],
-    handle: ffi::BufferHandle,
-    capacity: usize,
+    slot: SlotRegion,
     stream: api::Stream,
 ) -> Result<()> {
+    let SlotRegion { handle, capacity } = slot;
     let mut offset = 0usize;
     for span in spans {
         let source = bank.cache_source(span)?;

@@ -55,9 +55,9 @@ mod tests;
 #[path = "original_verify_gpu_plan/impl_originalverifygpuplan.rs"]
 mod impl_originalverifygpuplan;
 #[allow(unused_imports)]
-pub(crate) use impl_originalverifygpuplan::encode_plan_block;
-#[allow(unused_imports)]
 use impl_originalverifygpuplan::span_layer;
+#[allow(unused_imports)]
+pub(crate) use impl_originalverifygpuplan::{PlanEntryShape, encode_plan_block};
 #[path = "original_verify_gpu_plan/impl_schedule_originalverifycpusink.rs"]
 mod impl_schedule_originalverifycpusink;
 #[path = "original_verify_gpu_plan/plan_phases.rs"]

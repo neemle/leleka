@@ -28,18 +28,26 @@ impl OriginalVerifyGpuPlan {
     }
 }
 
+/// The entry geometry of one group's plan block: the most entries the block holds (`cap`), the routed experts per row
+/// (`k`) and the entries the group's rows route (`n_entries`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PlanEntryShape {
+    pub cap: usize,
+    pub k: usize,
+    pub n_entries: usize,
+}
+
 /// The literal `GpuPlanSink` writes of one group into a `layout.words` int32 block (little-endian bytes):
 /// VRAM groups first (`ptr`, `start`), `start[groups] = entries`, then the PCIe groups (`ptr2`, `start2`),
 /// `start2[fetches] = entries`, and the counts. `dst[e] = i`, `tok[e] = i / k`. Refuses an entry outside the
 /// group's `n_entries`, a repeated entry, an empty group, and more groups or entries than the block holds.
 pub(crate) fn encode_plan_block(
     layout: &PlanLayout,
-    cap: usize,
-    k: usize,
-    n_entries: usize,
+    shape: PlanEntryShape,
     vram: &[(u64, &[u16])],
     pcie: &[(u64, &[u16])],
 ) -> Result<Vec<u8>> {
+    let PlanEntryShape { cap, k, n_entries } = shape;
     if k == 0 || n_entries > cap || n_entries > 128 || vram.len() > cap || pcie.len() > cap.min(MAX_PCIE_FETCHES) {
         return Err(Error::InvalidQwenShape);
     }

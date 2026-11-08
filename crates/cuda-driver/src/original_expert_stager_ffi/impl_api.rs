@@ -185,9 +185,9 @@ impl Api {
         destination: BufferHandle,
         source: &HostBuffer,
         bytes: usize,
-        stream: usize,
-        event: usize,
+        completion: StreamEvent,
     ) -> Result<()> {
+        let StreamEvent { stream, event } = completion;
         destination.validate_extent(bytes)?;
         if bytes == 0 || bytes > source.bytes || source.address == 0 {
             return Err(Error::InvalidSize);
