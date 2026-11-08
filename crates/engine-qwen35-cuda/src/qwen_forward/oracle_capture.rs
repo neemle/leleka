@@ -3,7 +3,7 @@ use super::contract::{Dimension, Position, TokenId};
 use super::{
     contract::{Error, Result},
     dense_weight_cache::DenseWeightCache,
-    executor::QwenForward,
+    executor::{QwenForward, StepCaches, StepRequest},
     kar_ple_cache::KarPleCache,
     moe_weight_cache::MoeWeightCache,
     output::OutputStage,
@@ -230,8 +230,10 @@ fn capture_position(
     }
     begin(position, -1)?;
     let (token, position_id) = (TokenId::new(token, vocabulary)?, Position::new(position, context)?);
-    let (cache, moe, dense) = (Some(&mut *caches.cache), &mut *caches.moe, caches.dense);
-    let greedy = QwenForward::step_cached(binding, token, position_id, session, output, cache, moe, dense)?;
+    let request = StepRequest { binding, token, position: position_id };
+    let step_caches =
+        StepCaches { kar: Some(&mut *caches.cache), moe: Some(&mut *caches.moe), dense: Some(caches.dense) };
+    let greedy = QwenForward::step_cached(request, session, output, step_caches)?;
     emit_logits(output, greedy.get())?;
     session.oracle_capture_committed(binding, position)?;
     finish_position()

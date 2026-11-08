@@ -115,33 +115,19 @@ impl MmqRun<'_, '_, '_, '_, '_, '_> {
     pub(super) fn warm_scalar_prefix(&mut self, scalar_draft: &mut MtpDecoder) {
         self.output.test_reset_replay_record(true).expect("head observer refused");
         for index in 0..3 {
-            let source = QwenForward::prefill_for_mtp_cached(
-                self.binding,
-                self.ids[index],
-                pos(index as u64),
-                self.session,
-                self.output,
-                Some(&mut *self.kar),
-                self.moe,
-                self.dense,
-            )
-            .expect("scalar known-next target refused");
+            let request = StepRequest { binding: self.binding, token: self.ids[index], position: pos(index as u64) };
+            let caches = StepCaches { kar: Some(&mut *self.kar), moe: Some(&mut *self.moe), dense: Some(self.dense) };
+            let source = QwenForward::prefill_for_mtp_cached(request, self.session, self.output, caches)
+                .expect("scalar known-next target refused");
             scalar_draft
                 .warm_prefill(self.binding, self.session, &source, self.ids[index + 1], self.moe)
                 .expect("scalar known-next warm refused");
         }
     }
     pub(super) fn mtp_step(&mut self, token: TokenId, position: u64) -> Result<TargetStepProduct> {
-        QwenForward::step_for_mtp_cached(
-            self.binding,
-            token,
-            pos(position),
-            self.session,
-            self.output,
-            Some(&mut *self.kar),
-            Some(&mut *self.moe),
-            Some(self.dense),
-        )
+        let request = StepRequest { binding: self.binding, token, position: pos(position) };
+        let caches = StepCaches { kar: Some(&mut *self.kar), moe: Some(&mut *self.moe), dense: Some(self.dense) };
+        QwenForward::step_for_mtp_cached(request, self.session, self.output, caches)
     }
     pub(super) fn scalar_final_step(
         &mut self,

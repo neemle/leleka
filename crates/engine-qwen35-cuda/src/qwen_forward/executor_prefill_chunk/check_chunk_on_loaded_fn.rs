@@ -5,7 +5,7 @@
 
 #[allow(unused_imports)]
 use super::*;
-use crate::qwen_forward::executor::{PrefillStepProduct, TargetStepProduct};
+use crate::qwen_forward::executor::{PrefillStepProduct, StepCaches, StepRequest, TargetStepProduct};
 use crate::qwen_forward::mtp::MtpChunkNumericSnapshot;
 use crate::qwen_forward::mtp_decode::MtpDecoder;
 use crate::qwen_forward::session::ResetReplaySnapshot;
@@ -65,25 +65,15 @@ impl Rig<'_, '_, '_, '_, '_, '_> {
 
     fn prefill(&mut self, ids: &Ids, (token, n): (TokenId, u64), what: &str) -> PrefillStepProduct {
         let position = ids.position(n);
-        let kar = Some(&mut *self.kar);
-        QwenForward::prefill_for_mtp_cached(
-            self.binding,
-            token,
-            position,
-            self.session,
-            self.output,
-            kar,
-            self.moe,
-            self.dense,
-        )
-        .expect(what)
+        let request = StepRequest { binding: self.binding, token, position };
+        let caches = StepCaches { kar: Some(&mut *self.kar), moe: Some(&mut *self.moe), dense: Some(self.dense) };
+        QwenForward::prefill_for_mtp_cached(request, self.session, self.output, caches).expect(what)
     }
 
     fn step_final(&mut self, ids: &Ids) -> TargetStepProduct {
-        let (kar, moe) = (Some(&mut *self.kar), Some(&mut *self.moe));
-        let position = ids.position(3);
-        let (binding, output, dense) = (self.binding, self.output, Some(self.dense));
-        QwenForward::step_for_mtp_cached(binding, ids.ids[3], position, self.session, output, kar, moe, dense)
+        let caches = StepCaches { kar: Some(&mut *self.kar), moe: Some(&mut *self.moe), dense: Some(self.dense) };
+        let request = StepRequest { binding: self.binding, token: ids.ids[3], position: ids.position(3) };
+        QwenForward::step_for_mtp_cached(request, self.session, self.output, caches)
             .expect("scalar final target refused")
     }
 

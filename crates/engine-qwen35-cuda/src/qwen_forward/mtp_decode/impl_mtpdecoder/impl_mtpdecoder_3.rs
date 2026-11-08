@@ -3,6 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
+use crate::qwen_forward::executor::{StepCaches, StepRequest};
 use crate::qwen_forward::mtp::MtpCheckpoint;
 
 type WindowResult<T> = std::result::Result<T, MtpWindowError>;
@@ -240,16 +241,9 @@ impl MtpDecoder {
         let position = Position::new(position, crate::qwen_forward::contract::position_dimension())?;
         let (output, dense) = (cx.output, cx.dense_cache);
         let kar = kar_cache.as_deref_mut();
-        let product = QwenForward::step_for_mtp_cached(
-            binding,
-            expected,
-            position,
-            target,
-            output,
-            kar,
-            Some(cache),
-            Some(dense),
-        )?;
+        let request = StepRequest { binding, token: expected, position };
+        let caches = StepCaches { kar, moe: Some(cache), dense: Some(dense) };
+        let product = QwenForward::step_for_mtp_cached(request, target, output, caches)?;
         let next = product.predicted(target)?;
         st.latest = Some(product);
         Ok(next)

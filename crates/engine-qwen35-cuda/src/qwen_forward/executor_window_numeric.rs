@@ -97,13 +97,11 @@ impl QwenForward {
     pub(crate) fn test_window_boundaries_on_loaded<'driver>(
         binding: &ModelBinding,
         session: &mut QwenSession<'driver>,
-        output: &OutputStage<'_, '_>,
-        kar: &mut KarPleCache<'_>,
-        moe: &mut MoeWeightCache<'driver>,
-        dense: &DenseWeightCache<'_>,
+        owners: LoadedOwners<'_, '_, '_, '_, 'driver, '_>,
     ) -> Result<WindowProofReport> {
+        let output = owners.output;
         // Early errors still return to the root-owned cleanup envelope.
-        let result = run(binding, session, output, kar, moe, dense);
+        let result = run(binding, session, owners);
         if result.is_ok() {
             output.test_reset_replay_record(false)?;
         }
@@ -133,12 +131,9 @@ use proof::{CancelReport, CandidateReport, Proof};
 fn run<'driver>(
     binding: &ModelBinding,
     session: &mut QwenSession<'driver>,
-    output: &OutputStage<'_, '_>,
-    kar: &mut KarPleCache<'_>,
-    moe: &mut MoeWeightCache<'driver>,
-    dense: &DenseWeightCache<'_>,
+    owners: LoadedOwners<'_, '_, '_, '_, 'driver, '_>,
 ) -> Result<WindowProofReport> {
-    let mut proof = Proof::open(binding, session, output, kar, moe, dense)?;
+    let mut proof = Proof::open(binding, session, owners)?;
     // A: unchanged actual Native4 target/draft path FIRST. The new candidate
     // changes only the sealed window size; no retrospective baseline policy.
     let baseline = proof.baseline()?;

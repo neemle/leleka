@@ -91,7 +91,8 @@ impl QwenForward {
                     return Err(Error::Unsupported(Stage::Executor));
                 }
                 let prior = previous[index].as_ref();
-                prepare_layer_attention_micro(env.binding, layer, prior, txn, env.dense, ple_micro.as_deref_mut())
+                let entry = LayerEntry { layer, previous: prior };
+                prepare_layer_attention_micro(env.binding, entry, txn, env.dense, ple_micro.as_deref_mut())
             },
             |inputs| {
                 let (bank, rows) = Self::read_micro_bank(env, inputs)?;
