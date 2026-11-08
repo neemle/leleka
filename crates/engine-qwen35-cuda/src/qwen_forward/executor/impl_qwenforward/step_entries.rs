@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: impl QwenForward.
+//! The forward-step entry points of QwenForward: greedy, KAR, MTP target and MTP prefill steps.
 
 #[allow(unused_imports)]
 use super::*;

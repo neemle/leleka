@@ -5,11 +5,11 @@ use crate::model_binding::qwen4exp_input::MoeWeightDescriptor;
 use crate::qwen_forward::moe_weight_cache::original_dual_layout;
 use leleka_cuda_driver::{MmqWorkspace, OriginalMmqLayer};
 
-#[path = "moe_mmq_adaptive/gather_fns.rs"]
-mod gather_fns;
-#[path = "moe_mmq_adaptive/walk_fns.rs"]
-mod walk_fns;
-use walk_fns::{SlotState, StagingPlan, Walk, WalkOwners};
+#[path = "moe_mmq_adaptive/expert_gather.rs"]
+mod expert_gather;
+#[path = "moe_mmq_adaptive/layer_walk.rs"]
+mod layer_walk;
+use layer_walk::{SlotState, StagingPlan, Walk, WalkOwners};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn execute_adaptive_groups<'ctx>(

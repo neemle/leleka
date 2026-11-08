@@ -1,6 +1,6 @@
-//! Moved out of the parent module by STRA-338: impl QwenForward (2).
+//! The shared body of every forward step: one completed transaction over the input row, the layers and the head.
 
-use super::super::step_layer_fns::{
+use super::super::step_layers::{
     LayerCtx, capture_streams, finish_step, prepare_step_caches, run_layers, stage_input_row,
 };
 #[allow(unused_imports)]

@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: impl MtpDecoder (2).
+//! The batched MTP window: draft chain, rewind, then the joint target window (IQ3 integer/native Down policy).
 
 #[allow(unused_imports)]
 use super::*;

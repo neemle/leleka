@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: impl MtpDecoder.
+//! MtpDecoder: draft warming along known-next edges, and the window entry that picks the batched or scalar window.
 
 #[allow(unused_imports)]
 use super::*;

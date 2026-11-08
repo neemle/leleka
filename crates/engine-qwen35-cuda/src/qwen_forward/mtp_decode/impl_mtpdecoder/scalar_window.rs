@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: impl MtpDecoder (3).
+//! The scalar MTP window: draft chain, rewind, then verified catch-up one target step at a time.
 
 #[allow(unused_imports)]
 use super::*;
