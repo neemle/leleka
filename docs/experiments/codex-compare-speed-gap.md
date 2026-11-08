@@ -337,3 +337,17 @@ Tools: `scripts/e2e/codex/speed/session_hit.py` and `session_ctx_gap.py` (run on
 * **VRAM hit share weighted by decode time**: nestng-crm LEL 91.38 % against VANL 92.41 % (-1.03 points), ttt 92.68 % against 93.38 % (-0.70). By output length of the request (share of decode time in brackets), nestng-crm LEL/VANL: < 600 tokens (10 %/12 %) 86.9/89.9, 600-2000 (33 %/34 %) 90.5/91.6, >= 2000 (58 %/54 %) 92.7/93.5 (-0.9). The 3-8 point gaps of the replay are in the short requests, which carry 10 % of the decode time; in the long ones the gap is about 0.9 point.
 * **Price of a point**: lever 7 raised the VRAM share by 3.5 points and took 2.0 ms off a round (19.3 -> 17.3) at equal tokens per round, so at most 0.57 ms per round per point (that figure also contains the skipped entries). One point of hit share is therefore at most 0.57 / 3.55 = 0.16 ms per output token: 2.6 % of nestng-crm's 6.14 ms request time per token (1.0 point), 1.8 % of ttt's (0.7 point). That is the ceiling for everything done about the hit rate together (tie order, tier knobs, slots).
 * **Gap by context** (decode tok/s LEL against VANL, same cells): nestng-crm 0-30k -18.2 %, 30-60k -16.6 %, 60-100k -18.7 %, 100-160k -24.6 % (3 % of the time); ttt 0-30k -16.8 %, 30-60k -20.0 %. The sessions never pass 160k; the gap is flat in context, so there is no long-context hot spot in these two tasks (a 245k session is not in the cells).
+
+### Kernel level: what vanilla has on by default and the release does not (2026-11-08; the measured per-kernel table is queued)
+
+Vanilla `sm120_series.hpp` turns five bitwise switches on for a 12.0 card (`SIDE_MIXER=2`, `ATTN_DAILY`, `GR_UP75`, `GR_DOWN_TG=1`, `GU_SWIGLU`) and its tables add the interleaved MMVQ (`MMVQ_IL`, 2-4 columns, 5-8 on sm_120). Upstream's own number for the set is 13.70 -> 12.23 ms per 4-token round on an RTX PRO 5000 (other hardware). Status in the release: `ATTN_DAILY` and `GU_SWIGLU` on since lever 1 (+1.85 % decode paired, bitwise); `SIDE_MIXER` exists (`LELEKA_SM120_SIDE_MIXER`), off, measured no gain (KS variants 209.4 against 209.1 tok/s); `GR_DOWN_TG` we have and better (`chain_gr_down_t2w8_nb4` 9.7 us against 18.4 us); `GR_UP75` partial; the rest below is missing. The remaining estimates are those of `docs/upstream-port-plan.md` rows 2.1/2.2 (estimates from our microseconds, not measurements), ms per round of about 18:
+
+| item | estimate ms/round | effort | numerics |
+| --- | ---: | --- | --- |
+| `COMMIT_BATCH` + state-only GDN commit (commit graph 158 kernels, 0.463 ms) | 0.25-0.35 | M, seal | bitwise (`gdn_parity`) |
+| `GU_SWIGLU` sub16 expert kernels beyond the fused launch (`window_moe_gu_*` are warp-per-row) | 0.20-0.35 | L, seal | bitwise (claimed) |
+| `MMVQ_IL` interleaved MMVQ 2-4 and 5-8 columns (we run the old `head_n*_t*`; dense 2.25 ms against a floor of ~2.0) | 0.10-0.40 | L, seal | bitwise (claimed) |
+| `HEAD_MIX_MULTI` (one multi-token head mix) | 0.06-0.10 | S | bitwise |
+| `GR_UP75` delta, batched K/V and indexer append, float4 combine, fused norm+rope | 0.05-0.10 each | S-M, seal | bitwise |
+
+Their sum is 1.0-1.4 ms per round, i.e. the "+1.3 ms in quiet windows" of the step profile; none is a single big defect. `spd-cuo` (ours, shipped package with the lever 1 switches) and `spd-cuv` (vanilla VANL) take one 15 s CUPTI window each over request 29 of the replay (67k context, 4,741 output tokens), `decode_rounds.py --tsv` per arm gives the measured per-kernel table.
