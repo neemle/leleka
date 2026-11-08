@@ -9,6 +9,24 @@ const HISTORY: usize = 4096;
 const ROWS: usize = 8;
 const BYTES: usize = HISTORY * ROWS * 4;
 
+/// The target-step window one sampling pass authenticates: the binding and session it must belong to, the step
+/// origin, the controller's consumed token tail and the tokens of the verify window.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct SamplingWindow<'a, 'ctx> {
+    pub(in crate::qwen_forward) binding: &'a ModelBinding,
+    pub(in crate::qwen_forward) session: &'a QwenSession<'ctx>,
+    pub(in crate::qwen_forward) origin: &'a TargetStepOrigin,
+    pub(in crate::qwen_forward) tail: &'a [i32],
+    pub(in crate::qwen_forward) tokens: &'a [i32],
+}
+
+/// How the native head samples one window: the sampler parameters and path, and whether sampling is enabled.
+pub(in crate::qwen_forward) struct HeadSamplerChoice {
+    pub(in crate::qwen_forward) params: SamplerParams,
+    pub(in crate::qwen_forward) path: SamplerPath,
+    pub(in crate::qwen_forward) enabled: bool,
+}
+
 pub(in crate::qwen_forward) struct OriginalNativePenaltyHistory<'ctx> {
     binding: BindingIdentity,
     context: &'ctx Context<'ctx>,
@@ -47,22 +65,18 @@ impl<'ctx> OriginalNativePenaltyHistory<'ctx> {
     /// window can overwrite the borrowed history while the consumer runs.
     pub(in crate::qwen_forward) fn with_sampling<R>(
         &mut self,
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        origin: &TargetStepOrigin,
-        tail: &[i32],
-        window: &[i32],
-        params: SamplerParams,
-        path: SamplerPath,
-        enabled: bool,
+        window: SamplingWindow<'_, 'ctx>,
+        sampler: HeadSamplerChoice,
         mut authenticate: impl FnMut() -> Result<()>,
         consume: impl FnOnce(NativeHeadSampling<'_, 'ctx>) -> Result<R>,
     ) -> Result<R> {
+        let SamplingWindow { session, origin, tail, tokens, .. } = window;
+        let HeadSamplerChoice { params, path, enabled } = sampler;
         origin.validate(session)?;
         authenticate()?;
-        self.admit_window(binding, session, origin, tail, window, &params)?;
+        self.admit_window(&window, &params)?;
         let h = if params.penalty_last_n <= 0 { 0 } else { (params.penalty_last_n as usize).min(HISTORY) };
-        self.upload_penalty_rows(tail, window, h)?;
+        self.upload_penalty_rows(tail, tokens, h)?;
         let history = if h == 0 { None } else { Some(self.device.as_ref().ok_or(Error::IdentityMismatch)?) };
         let position = origin.next_position();
         let operation = consume(NativeHeadSampling { position, params, history, history_len: h, path, enabled });
@@ -91,39 +105,26 @@ impl<'ctx> OriginalNativePenaltyHistory<'ctx> {
             }
         }
     }
-    fn admit_window(
-        &mut self,
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        origin: &TargetStepOrigin,
-        tail: &[i32],
-        window: &[i32],
-        params: &SamplerParams,
-    ) -> Result<()> {
+    fn admit_window(&mut self, window: &SamplingWindow<'_, 'ctx>, params: &SamplerParams) -> Result<()> {
         if self.failed || self.context.is_poisoned() {
             return Err(Error::CudaExecution);
         }
-        self.check_identity(binding, session, origin, tail, window)?;
+        self.check_identity(window)?;
         params.validate().map_err(driver)?;
         let vocabulary = 248320;
-        if window.iter().any(|&id| id < 0 || id >= vocabulary) || !self.tail_checked.in_range(tail, vocabulary) {
+        if window.tokens.iter().any(|&id| id < 0 || id >= vocabulary)
+            || !self.tail_checked.in_range(window.tail, vocabulary)
+        {
             return Err(Error::InvalidToken);
         }
-        origin.next_position().checked_add(window.len() as u64).ok_or(Error::Overflow)?;
+        window.origin.next_position().checked_add(window.tokens.len() as u64).ok_or(Error::Overflow)?;
         Ok(())
     }
-    fn check_identity(
-        &self,
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        origin: &TargetStepOrigin,
-        tail: &[i32],
-        window: &[i32],
-    ) -> Result<()> {
-        if !self.binding.matches(&binding.identity())
-            || !std::ptr::eq(self.context, session.mtp_context()?)
-            || !(1..=ROWS).contains(&window.len())
-            || tail.len() as u64 != origin.next_position()
+    fn check_identity(&self, window: &SamplingWindow<'_, 'ctx>) -> Result<()> {
+        if !self.binding.matches(&window.binding.identity())
+            || !std::ptr::eq(self.context, window.session.mtp_context()?)
+            || !(1..=ROWS).contains(&window.tokens.len())
+            || window.tail.len() as u64 != window.origin.next_position()
         {
             return Err(Error::IdentityMismatch);
         }

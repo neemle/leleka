@@ -3,6 +3,7 @@
 //! of the window in the order `run_window` ran it.
 
 use super::super::original_serve_pool::window_trace;
+use super::super::output_native::{HeadSamplerChoice, SamplingWindow};
 #[allow(unused_imports)]
 use super::*;
 use leleka_cuda_driver::{NativeHeadSampling, OriginalGpuStream, OriginalVerifyCpuRows, OriginalVerifyCpuSink};
@@ -92,6 +93,14 @@ impl WindowRun {
     fn empty() -> Self {
         Self { result: Err(Error::IdentityMismatch), pool_error: None, driver_failure: None, verifier_ms: 0.0 }
     }
+    /// The cells the verify step fills, borrowed from this run.
+    fn cells(&mut self) -> Cells<'_> {
+        Cells {
+            pool_error: &mut self.pool_error,
+            driver_failure: &mut self.driver_failure,
+            verifier_ms: &mut self.verifier_ms,
+        }
+    }
 }
 
 impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
@@ -111,13 +120,10 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
         let (params, path, enabled) = (self.sampling.params, self.sampling.path, self.sampling.enabled());
         let mut run = WindowRun::empty();
         let Self { binding, session, history, pool, ledger, .. } = &mut *self;
-        let cells = Cells {
-            pool_error: &mut run.pool_error,
-            driver_failure: &mut run.driver_failure,
-            verifier_ms: &mut run.verifier_ms,
-        };
+        let cells = run.cells();
+        let window = SamplingWindow { binding, session: &**session, origin, tail: consumed, tokens: inputs };
         #[rustfmt::skip]
-        let result = history.with_sampling(binding, &**session, origin, consumed, inputs, params, path, enabled,
+        let result = history.with_sampling(window, HeadSamplerChoice { params, path, enabled },
             || if ledger.agrees_with(consumed) { Ok(()) } else { Err(Error::IdentityMismatch) },
             |sampling| {
                 history_span.stop();
