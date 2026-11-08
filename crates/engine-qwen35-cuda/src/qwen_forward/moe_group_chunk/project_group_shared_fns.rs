@@ -71,20 +71,26 @@ pub(super) fn packet_targets<'p, 'ctx>(
     Ok(targets)
 }
 
+/// The finished Gate and Up transport buffers of a group, which the SwiGLU reads.
+#[derive(Clone, Copy)]
+pub(super) struct GateUpColumns<'a, 'ctx> {
+    pub(super) gate: &'a Option<TransportBuffer<'ctx>>,
+    pub(super) up: &'a Option<TransportBuffer<'ctx>>,
+}
+
 /// Allocate the Hidden columns and run the SwiGLU of the finished Gate and Up columns into them.
 pub(super) fn swiglu_into_hidden<'ctx>(
     context: &Context<'ctx>,
     scope: &DownScope<'ctx>,
-    gate: &Option<TransportBuffer<'ctx>>,
-    up: &Option<TransportBuffer<'ctx>>,
+    gate_up: GateUpColumns<'_, 'ctx>,
     hidden: &mut Option<TransportBuffer<'ctx>>,
     columns: usize,
 ) -> Result<()> {
     *hidden = Some(scope.allocate(columns * FF * 4)?);
     context
         .moe_swiglu_columns(
-            gate.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
-            up.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
+            gate_up.gate.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
+            gate_up.up.as_ref().ok_or(Error::IdentityMismatch)?.buffer()?,
             hidden.as_mut().ok_or(Error::IdentityMismatch)?.buffer_mut()?,
             columns,
         )
