@@ -22,15 +22,27 @@ pub(super) struct MicroInputs<'a, 'ctx> {
     pub(super) tokens: usize,
 }
 
+/// The router matrix, shared-expert weights and optional combine inputs a window is validated against.
+pub(super) struct WindowOperands<'a, 'ctx> {
+    pub(super) router: &'a DeviceBuffer<'a>,
+    pub(super) weights: &'a SharedWeights<'a, 'ctx>,
+    pub(super) combine: Option<&'a CombineInput<'a, 'ctx>>,
+}
+
+/// The routed-down inputs of the deferred combine and the output buffer it writes.
+pub(super) struct CombineOperands<'a, 'ctx> {
+    pub(super) combine: &'a CombineInput<'a, 'ctx>,
+    pub(super) bo: &'a DeviceBuffer<'ctx>,
+}
+
 /// Validate everything before the first device allocation.
 pub(super) fn validate_micro<'ctx>(
     binding: &ModelBinding,
     layer: LayerId,
     reads: &[&ResidualReady],
-    router: &DeviceBuffer<'_>,
-    weights: &SharedWeights<'_, 'ctx>,
-    combine: Option<&CombineInput<'_, 'ctx>>,
+    operands: WindowOperands<'_, 'ctx>,
 ) -> Result<MicroPlan> {
+    let WindowOperands { router, weights, combine } = operands;
     let tokens = reads.len();
     check_window(binding, layer, tokens)?;
     let (host, identities) = gather_reads(binding, layer, reads)?;
@@ -268,9 +280,9 @@ pub(super) fn combine_on_device<'ctx>(
     products: &MoeMicroProducts<'ctx>,
     tokens: usize,
     gemm: GemmRef<'_>,
-    combine: &CombineInput<'_, 'ctx>,
-    bo: &DeviceBuffer<'ctx>,
+    operands: CombineOperands<'_, 'ctx>,
 ) -> Result<()> {
+    let CombineOperands { combine, bo } = operands;
     let batch = resources.batch.as_mut().ok_or(Error::IdentityMismatch)?;
     let route_weights = products.route_weights.as_ref().ok_or(Error::IdentityMismatch)?;
     let shared = products.shared.as_ref().ok_or(Error::IdentityMismatch)?;
