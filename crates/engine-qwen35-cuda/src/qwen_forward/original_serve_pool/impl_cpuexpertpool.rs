@@ -3,6 +3,14 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// One group of CPU expert entries: its input rows, the sink their outputs are written to and which entries the CPU
+/// owns (`None`: all).
+pub(super) struct CpuGroup<'a, 'r, 'b, 'c> {
+    rows: &'a OriginalVerifyCpuRows<'r>,
+    sink: &'a mut OriginalVerifyCpuSink<'b, 'c>,
+    include: Option<&'a [bool]>,
+}
+
 impl CpuExpertPool<'_> {
     /// Compute the entries `include` selects (all when `None`) and write the group's output: every computed
     /// `(row, slot)` gets its expert's row, every other one zeros (the GPU tier owns it; expert_source.cpp
@@ -18,7 +26,7 @@ impl CpuExpertPool<'_> {
         let mut clock = window_trace::now();
         let plan = Self::plan_group(&rows, count, include, &mut clock)?;
         if self.direct.is_some() {
-            self.run_direct(&rows, sink, include, &plan, &mut clock)?;
+            self.run_direct(CpuGroup { rows: &rows, sink: &mut *sink, include }, &plan, &mut clock)?;
             if self.legacy.is_some() {
                 let results = self.legacy_results(&rows, &plan, &mut clock)?;
                 return self.compare(sink, &plan, &results);
@@ -59,12 +67,11 @@ impl CpuExpertPool<'_> {
     /// synchronous dispatch writing every computed row in place.
     pub(super) fn run_direct(
         &mut self,
-        rows: &OriginalVerifyCpuRows<'_>,
-        sink: &mut OriginalVerifyCpuSink<'_, '_>,
-        include: Option<&[bool]>,
+        entries: CpuGroup<'_, '_, '_, '_>,
         plan: &[ExpertJob],
         clock: &mut Option<std::time::Instant>,
     ) -> Result<()> {
+        let CpuGroup { rows, sink, include } = entries;
         let binding = self.binding;
         let tier = self.direct.as_mut().ok_or(Error::IdentityMismatch)?;
         let (opened, group) = tier.open_for_group(binding, rows, plan)?;

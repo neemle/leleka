@@ -111,16 +111,13 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
             dbg_el(),
             if assembled.is_ok() { "ok" } else { "ERR" }
         );
-        let executor = &mut *self.owners.executor;
-        let session = &mut *self.owners.session;
-        let resources = resolve_assembled(
-            assembled,
-            executor,
-            self.ids.binding,
-            self.reads.dense,
-            session,
-            &mut *self.book.broken,
-        )?;
+        let home = QsaOwnerHome {
+            executor: &mut *self.owners.executor,
+            binding: self.ids.binding,
+            dense: self.reads.dense,
+            session: &mut *self.owners.session,
+        };
+        let resources = resolve_assembled(assembled, home, &mut *self.book.broken)?;
         self.narrow(resources, used_max_t)
     }
 
@@ -180,9 +177,13 @@ impl<'s, 'a, 'ctx> DecodeView<'s, 'a, 'ctx> {
         let channels = (&mut emit, &mut cancel);
         let (served, verifier, outcome) = serve_over_host(verifier, host, request, channels, env)?;
         let resources = DecodeResources { verifier, qsa, slots };
-        let (executor, session) = (&mut *self.owners.executor, &mut *self.owners.session);
-        let (binding, context, dense) = (self.ids.binding, self.ids.context, self.reads.dense);
-        teardown_decode(resources, outcome, executor, binding, context, dense, session, &mut *self.book.broken);
+        let home = QsaOwnerHome {
+            executor: &mut *self.owners.executor,
+            binding: self.ids.binding,
+            dense: self.reads.dense,
+            session: &mut *self.owners.session,
+        };
+        teardown_decode(resources, outcome, home, self.ids.context, &mut *self.book.broken);
         served
     }
 }
@@ -206,7 +207,7 @@ fn expert_pool<'q, 'p: 'q, 'a, 'ctx>(
         Some(cache) => {
             let tier_config = &policy.config.expert_tier;
             let (cpu, state) = (&mut *tier.pool, &mut *tier.residency);
-            let pool = gpu_expert_pool(ids.binding, reads.moe, cache, cpu, state, tier_config);
+            let pool = gpu_expert_pool(ids.binding, TierResources { moe: reads.moe, cache, cpu, state }, tier_config);
             Ok(slot.insert(pool.map_err(SpecError::Forward)?))
         }
         None => Ok(&mut *tier.pool),

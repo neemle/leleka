@@ -178,19 +178,31 @@ fn load_moe<'ctx>(
     Ok(moe)
 }
 
+/// How the prompt executor and its MTP drafter are opened: the stack config, the verifier's widest window and the
+/// drafter request derived from them.
+pub(super) struct ExecutorOpening<'a> {
+    config: &'a StackConfig,
+    verifier_max_t: usize,
+    request: OriginalMtpRequest,
+}
+impl<'a> ExecutorOpening<'a> {
+    /// The opening for a verifier of window width `verifier_max_t`; `coupled` is whether the policy is coupled.
+    pub(super) fn new(config: &'a StackConfig, verifier_max_t: usize, coupled: bool) -> Self {
+        let request = OriginalMtpRequest::ring_int8(verifier_max_t, config.capacity, coupled, MTP_RESIDENT_CELLS);
+        Self { config, verifier_max_t, request }
+    }
+}
+
 /// The prompt executor with its MTP drafter: from the RT directory, or the full MTP owner over the pinned pack.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn open_executor<'a, 'ctx>(
     binding: &'a ModelBinding,
     context: &'ctx Context<'ctx>,
-    config: &StackConfig,
+    opening: &ExecutorOpening<'_>,
     weights: &Weights<'ctx>,
     session: &mut QwenSession<'ctx>,
-    verifier_max_t: usize,
-    coupled: bool,
 ) -> std::result::Result<(OriginalPromptExecutor<'ctx>, OriginalDraftSession<'ctx>), ServeFailure> {
     let Weights { output, embedding, dense, .. } = weights;
-    let request = OriginalMtpRequest::ring_int8(verifier_max_t, config.capacity, coupled, MTP_RESIDENT_CELLS);
+    let (config, request) = (opening.config, &opening.request);
     Ok(match &config.rt_directory {
         Some(directory) => OriginalPromptExecutor::select_rt_mtp(
             binding,
@@ -202,12 +214,10 @@ pub(super) fn open_executor<'a, 'ctx>(
             directory,
             config.capacity,
             true,
-            &request,
+            request,
         )
         .map_err(|e| ServeFailure { error: e.error, detail: e.message })?,
-        None => {
-            open_full_mtp_executor(binding, context, session, weights, (config.capacity, verifier_max_t), &request)?
-        }
+        None => open_full_mtp_executor(binding, context, session, weights, opening)?,
     })
 }
 
@@ -217,11 +227,10 @@ fn open_full_mtp_executor<'a, 'ctx>(
     context: &'ctx Context<'ctx>,
     session: &mut QwenSession<'ctx>,
     weights: &Weights<'ctx>,
-    sizes: (usize, usize),
-    request: &OriginalMtpRequest,
+    opening: &ExecutorOpening<'_>,
 ) -> std::result::Result<(OriginalPromptExecutor<'ctx>, OriginalDraftSession<'ctx>), ServeFailure> {
     let Weights { output, embedding, dense, moe, .. } = weights;
-    let (capacity, verifier_max_t) = sizes;
+    let (capacity, verifier_max_t, request) = (opening.config.capacity, opening.verifier_max_t, &opening.request);
     let mut executor =
         OriginalPromptExecutor::new(binding, dense, session, context, moe, embedding, capacity, verifier_max_t, true)
             .map_err(at("OriginalPromptExecutor::new"))?;
