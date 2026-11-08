@@ -64,7 +64,7 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
             gate,
             selected,
         };
-        result.checked(binding, cache, txn, layer, input)
+        result.checked(owners, layer, input)
     }
     /// The step, the residual and the prior describe the same attention layer.
     fn admit_step(
@@ -134,15 +134,8 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
         owner.append_select_decode(prior, rows, gamma, workspace).map_err(driver)
     }
     /// The index is closed again when it does not validate against the step it was made for.
-    fn checked(
-        self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
-        txn: &QwenStepTxn<'_, '_>,
-        layer: LayerId,
-        input: &ResidualReady,
-    ) -> Result<Self> {
-        if let Err(primary) = self.validate(binding, cache, txn, layer, input) {
+    fn checked(self, owners: DecodeStepOwners<'_, '_, '_, '_>, layer: LayerId, input: &ResidualReady) -> Result<Self> {
+        if let Err(primary) = self.validate(owners, layer, input) {
             let _ = self.close();
             return Err(primary);
         }
@@ -150,30 +143,28 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
     }
     pub(super) fn validate(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
-        txn: &QwenStepTxn<'_, '_>,
+        owners: DecodeStepOwners<'_, '_, '_, '_>,
         layer: LayerId,
         input: &ResidualReady,
     ) -> Result<()> {
+        let DecodeStepOwners { binding, txn, .. } = owners;
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(input.identity().token(), input.identity().position())?;
         input.identity().validate(txn.token(), txn.position(), layer)?;
         input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
         txn.validate_qsa_prior(&self.prior, layer)?;
-        self.check_current(binding, cache, txn, layer, input)?;
+        self.check_current(owners, layer, input)?;
         validate_values(input.mixed(), 2560)?;
         validate_values(&self.gate, 6144)
     }
     /// The index was made for this binding, layer, residual and transaction, at the position it covers.
     fn check_current(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
-        txn: &QwenStepTxn<'_, '_>,
+        owners: DecodeStepOwners<'_, '_, '_, '_>,
         layer: LayerId,
         input: &ResidualReady,
     ) -> Result<()> {
+        let DecodeStepOwners { binding, cache, txn } = owners;
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
         let entry = cache.qsa(binding, layer.get())?;
         if !self.made_for(binding, layer, (context, input), entry)
@@ -220,9 +211,9 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
         txn: &QwenStepTxn<'_, '_>,
         f: impl FnOnce(&DeviceBuffer<'_>, &DeviceBuffer<'_>) -> Result<R>,
     ) -> Result<R> {
-        self.validate(binding, cache, txn, self.layer, self.source)?;
+        self.validate(DecodeStepOwners { binding, cache, txn }, self.layer, self.source)?;
         let result = self.selected.with_completed_kv(|k, v| Ok(f(k, v))).map_err(driver)?;
-        let health = self.validate(binding, cache, txn, self.layer, self.source);
+        let health = self.validate(DecodeStepOwners { binding, cache, txn }, self.layer, self.source);
         match result {
             Err(primary) => Err(primary),
             Ok(value) => {
@@ -238,9 +229,9 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
         txn: &QwenStepTxn<'_, '_>,
         f: impl FnOnce(&DeviceBuffer<'_>, &DeviceBuffer<'_>, &DeviceBuffer<'_>) -> Result<R>,
     ) -> Result<R> {
-        self.validate(binding, cache, txn, self.layer, self.source)?;
+        self.validate(DecodeStepOwners { binding, cache, txn }, self.layer, self.source)?;
         let result = self.selected.with_completed_buffers(|q, ids, steps| Ok(f(q, ids, steps))).map_err(driver)?;
-        let health = self.validate(binding, cache, txn, self.layer, self.source);
+        let health = self.validate(DecodeStepOwners { binding, cache, txn }, self.layer, self.source);
         match result {
             Err(primary) => Err(primary),
             Ok(value) => {
@@ -255,7 +246,7 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
         cache: &DenseWeightCache<'_>,
         txn: &QwenStepTxn<'_, '_>,
     ) -> Result<QsaPromptIndexPrefix<'a>> {
-        self.validate(binding, cache, txn, self.layer, self.source)?;
+        self.validate(DecodeStepOwners { binding, cache, txn }, self.layer, self.source)?;
         self.selected.final_index().completed_prefix(1).map_err(driver)
     }
     pub(super) fn close(self) -> Result<()> {

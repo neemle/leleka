@@ -23,6 +23,14 @@ pub(super) struct Slot {
     pub(super) keys: [MoeWeightDescriptor; 3],
     pub(super) bytes: usize,
 }
+/// What an adaptive policy is sized from: the profile ranking, the first-expert descriptors of every layer and the
+/// memory limits it must fit.
+#[derive(Clone, Copy)]
+pub(super) struct AdaptiveSizing<'profile> {
+    pub(super) profile: &'profile RankedProfile,
+    pub(super) template: [[MoeWeightDescriptor; 3]; LAYERS],
+    pub(super) limits: ProfileLimits,
+}
 /// All storage is bounded and reserved before any numeric/device consumer.
 /// `resident` names metadata slots only. The cache adapter must separately own
 /// the genuine whole weight buffers; no caller receives a raw slot capability.

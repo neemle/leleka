@@ -4,7 +4,7 @@
 use super::super::dense_weight_cache::DenseWeightCache;
 use super::super::prompt_device_rows::PromptWeights;
 use super::super::qsa_index::prompt_device::resident_device::{
-    ParkedLayerSpan, ResidentQsaLayer, ResidentQsaPrior, ResidentQsaSeal,
+    ParkedLayerSpan, ParkedPrefix, ResidentQsaLayer, ResidentQsaOwners, ResidentQsaPrior, ResidentQsaSeal,
 };
 use super::*;
 use std::cell::{Cell, RefCell};

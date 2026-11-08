@@ -33,17 +33,14 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
     }
     /// Install a parked prefix ending at `end`: write the spans, then re-mint the layer's index checkpoint and mapped
     /// prefix from this layer's own lineage. Both physical halves are attempted; the first failure is returned.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn import(
         &mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        session: &QwenSession<'ctx>,
-        tail: &[u8],
-        spans: &[&ParkedLayerSpan],
-        end: usize,
+        owners: ResidentQsaOwners<'_, '_, 'ctx>,
+        prefix: ParkedPrefix<'_>,
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<ResidentQsaPrior<'ctx>> {
+        let ResidentQsaOwners { binding, cache, session } = owners;
+        let ParkedPrefix { tail, spans, end } = prefix;
         cache.validate(binding)?;
         let origin = session.target_origin()?;
         let context = cache.retained_context(binding, session.mtp_context()?)?;
@@ -90,16 +87,14 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
     /// current lineage `current`. The physical owners are always rolled back to `current` (a no-op copy when the
     /// last window committed; the repair when a window was abandoned mid-flight), so a layer never re-enters
     /// the prompt path at a position the session does not hold.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn from_verifier_owners(
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        session: &QwenSession<'ctx>,
+        owners: ResidentQsaOwners<'_, '_, 'ctx>,
         index: OriginalQsaResidentIndex<'ctx>,
         kv: OriginalQsaMappedJournal<'ctx>,
         current: ResidentQsaPrior<'ctx>,
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<Self> {
+        let ResidentQsaOwners { binding, cache, session } = owners;
         cache.validate(binding)?;
         let origin = session.target_origin()?;
         let context = cache.retained_context(binding, session.mtp_context()?)?;
@@ -107,7 +102,7 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         index.validate_context(context).map_err(device_error)?;
         kv.validate_context(context).map_err(device_error)?;
         let mut layer = Self { context, index, kv, current: current.clone() };
-        layer.restore(binding, cache, session, &current, ws)?;
+        layer.restore(owners, &current, ws)?;
         Ok(layer)
     }
     pub(in crate::qwen_forward) fn close(self) -> Result<()> {
@@ -133,13 +128,12 @@ impl<'ctx> ResidentQsaSeal<'ctx> {
 
     pub(in crate::qwen_forward) fn validate_for(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        session: &QwenSession<'ctx>,
+        owners: ResidentQsaOwners<'_, '_, 'ctx>,
         layer: LayerId,
         first: u64,
         accepted: usize,
     ) -> Result<()> {
+        let ResidentQsaOwners { binding, cache, session } = owners;
         self.next.0.origin.validate_projection_branch(session)?;
         cache.validate(binding)?;
         let context = cache.retained_context(binding, session.mtp_context()?)?;

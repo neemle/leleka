@@ -26,6 +26,7 @@ use super::{
     moe_weight_cache::MoeWeightCache,
     original_cache_startup::{self, OriginalCacheOptions, OriginalRankedExperts},
     original_serve_pool::{CpuExpertPool, OriginalServePool},
+    original_serve_seed::SwapSources,
     original_serve_verifier::driver_error,
 };
 use crate::model_binding::qwen4exp_input::ModelBinding;
@@ -290,6 +291,8 @@ use split_group_pcie_fn::choose_swaps_reference;
 pub(in crate::qwen_forward) use split_group_pcie_fn::pcie_locked_only;
 #[allow(unused_imports)]
 pub(in crate::qwen_forward) use split_group_pcie_fn::split_group_pcie;
+#[allow(unused_imports)]
+pub(in crate::qwen_forward) use split_group_pcie_fn::{PcieSplitPolicy, RoutedGroup};
 mod impl_std_fmt_debug;
 #[allow(unused_imports)]
 use impl_std_fmt_debug::span_cache_enabled;

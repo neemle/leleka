@@ -65,7 +65,8 @@ impl PrefillRecords {
     pub(crate) fn bytes(&self) -> usize {
         self.records.len() * 4
     }
-    pub(crate) fn groups(&self, max_t: usize, cell0: i64, window: i64, prompt_len: i64) -> Result<PrefillGroups> {
+    pub(crate) fn groups(&self, schedule: PrefillSchedule) -> Result<PrefillGroups> {
+        let PrefillSchedule { max_t, cell0, window, prompt_len } = schedule;
         if !(1..=MAX_T).contains(&max_t)
             || cell0 != self.cell0
             || !(0..=(crate::qwen_forward::contract::serving_cells() as i64)).contains(&window)
@@ -76,6 +77,14 @@ impl PrefillRecords {
         let first_needed = if window > 0 && prompt_len > 0 { prompt_len - window - 64 } else { 0 };
         Ok(PrefillGroups { next: 0, rows: self.rows, max_t, cell0, first_needed })
     }
+}
+/// How a prompt's draft prefill is grouped: rows per group, the first cell, the attention window and the prompt length.
+#[derive(Clone, Copy)]
+pub(crate) struct PrefillSchedule {
+    pub(crate) max_t: usize,
+    pub(crate) cell0: i64,
+    pub(crate) window: i64,
+    pub(crate) prompt_len: i64,
 }
 pub(crate) struct PrefillGroups {
     next: usize,

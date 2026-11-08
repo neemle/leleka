@@ -85,7 +85,7 @@ pub(super) fn queue_swaps<'ctx>(
     cache: &mut OriginalExpertCache<'ctx>,
     swaps: &[Swap],
 ) -> Result<()> {
-    let (binding, moe) = (sources.binding, sources.moe);
+    let moe = sources.moe;
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
     let mut layer_swaps: Vec<Vec<&Swap>> = vec![Vec::new(); LAYERS];
     for swap in swaps {
@@ -96,8 +96,7 @@ pub(super) fn queue_swaps<'ctx>(
             continue;
         }
         let incoming: Vec<u32> = group.iter().map(|s| s.incoming as u32).collect();
-        let spans: Vec<[ResidentExpertBankSpan; 3]> =
-            source_spans(sources.cpu, &bank, moe, binding, sources.known, layer, &incoming)?;
+        let spans: Vec<[ResidentExpertBankSpan; 3]> = source_spans(sources, &bank, layer, &incoming)?;
         for (swap, spans) in group.iter().zip(spans) {
             let slot = cache.resident_slot(swap.layer, swap.outgoing).ok_or(Error::IdentityMismatch)?;
             cache.swap_slot_queued(slot, Rc::clone(&bank), spans).map_err(|e| driver_error(&e))?;

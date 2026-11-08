@@ -25,7 +25,8 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         let rows = PrefillRows { tokens: &next, cell0: start, first_needed };
         let result =
             producer.record_scalar_prefill(&mut self.device, &mut run, rows, kv).map_err(micro_driver_error)?;
-        self.finish_draft_kv(binding, dense, (txn, preview, last_next), phase, result, run.ring)
+        let prompt = FinalPromptPhase { txn, preview, last_next, phase };
+        self.finish_draft_kv(PromptWeights::new(binding, dense), prompt, result, run.ring)
     }
 }
 
@@ -120,7 +121,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     /// The scalar producer also pins the lease and the prompt's known next token.
     fn check_scalar_sources(&self, sources: ScalarPromptSources<'_, 'ctx>) -> Result<Rc<OriginalPromptPhase>> {
         let ScalarPromptSources { binding, dense, txn, preview, last_next, .. } = sources;
-        let phase = self.sources_phase(binding, dense, txn, preview, last_next)?;
+        let phase = self.sources_phase(PromptWeights::new(binding, dense), txn, preview, last_next)?;
         if !self.sources_agree(txn, preview, &phase)? {
             return Err(Error::IdentityMismatch);
         }

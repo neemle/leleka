@@ -125,3 +125,5 @@ use decode_selected_cached_fn::upload_retained_f32;
 mod impl_nativeattended;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) use impl_nativeattended::PromptDevices;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(super) use impl_nativeattended::{ChunkLayer, ProvenRow};

@@ -32,6 +32,14 @@ pub(in crate::qwen_forward) struct ParkedLayerSpan {
     pub(in crate::qwen_forward) kv: Vec<u8>,
     pub(in crate::qwen_forward) index: Vec<u8>,
 }
+/// A parked prefix to install into a resident layer: the layer's spans up to the position `end`, and the tail of its
+/// index checkpoint at that position.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct ParkedPrefix<'a> {
+    pub(in crate::qwen_forward) tail: &'a [u8],
+    pub(in crate::qwen_forward) spans: &'a [&'a ParkedLayerSpan],
+    pub(in crate::qwen_forward) end: usize,
+}
 pub(in crate::qwen_forward) struct ResidentQsaLayer<'ctx> {
     context: &'ctx Context<'ctx>,
     index: OriginalQsaResidentIndex<'ctx>,

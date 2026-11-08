@@ -64,9 +64,10 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         let (layer, context) = self.attention_layer(|phase| phase.same(&txn.phase()))?;
         self.complete_with(weights, producer, GrRole::Ffn(layer.get()), |read| {
             let mut lap = Lap::off();
-            let (mut state, rows) = GdnLayer::enter(binding, dense, txn, context, layer, &mut lap)?;
+            let site = PromptLayerSite { layer, context };
+            let (mut state, rows) = GdnLayer::enter(weights, txn, site, &mut lap)?;
             let (block, edges) = state.compute(binding, dense, PromptSource { rows, read }, gdn)?;
-            state.leave(binding, dense, txn, edges, &mut lap)?;
+            state.leave(weights, txn, edges, &mut lap)?;
             Ok(block)
         })
     }
@@ -89,10 +90,9 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         producer: &mut OriginalPromptDevice<'ctx>,
         devices: QsaLayerDevices<'_, 'ctx>,
     ) -> Result<PromptDeviceRows<'source, 'arena, 'loan, 'ctx>> {
-        let PromptWeights { binding, dense } = weights;
         let (layer, context) = self.attention_layer(|phase| phase.same(&txn.phase()))?;
         self.complete_with(weights, producer, GrRole::Ffn(layer.get()), |read| {
-            produce_original_qsa(binding, dense, txn, context, layer, read, devices)
+            produce_original_qsa(weights, txn, PromptLayerSite { layer, context }, read, devices)
         })
     }
     pub(in crate::qwen_forward) fn complete_original_qsa_normed<'weight>(
@@ -102,10 +102,9 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         producer: &mut OriginalPromptDevice<'ctx>,
         devices: QsaLayerDevices<'_, 'ctx>,
     ) -> Result<PromptDeviceNormedRows<'weight, 'source, 'arena, 'loan, 'ctx>> {
-        let PromptWeights { binding, dense } = weights;
         let (layer, context) = self.attention_layer(|phase| phase.same(&txn.phase()))?;
         self.complete_with_normed(weights, producer, GrRole::Ffn(layer.get()), |read| {
-            produce_original_qsa(binding, dense, txn, context, layer, read, devices)
+            produce_original_qsa(weights, txn, PromptLayerSite { layer, context }, read, devices)
         })
     }
     /// Complete actual FFN arithmetic on the same physical arena, then the

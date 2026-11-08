@@ -9,7 +9,9 @@
 //! a missing owner is `Error::Unsupported`, never a synthesized result.
 use super::contract::{Error, Result};
 use super::original_spec_adaptive::AdaptiveConfig;
-use super::original_spec_controller::{NanGuard, OriginalSpecController, OriginalSpecEngine, SpecConfig, SpecError};
+use super::original_spec_controller::{
+    NanGuard, OriginalSpecController, OriginalSpecEngine, SpecConfig, SpecError, SpecWindow,
+};
 use super::original_spec_draft::{DraftPick, OriginalDraftEngine, OriginalFirstDraftEngine, TargetSeedRow};
 use super::original_spec_policy::MAX_T;
 use crate::settings::EnvSource;

@@ -161,8 +161,7 @@ impl OriginalServeSettings {
     pub(crate) fn controller(&self) -> Result<OriginalSpecController> {
         OriginalSpecController::new(
             SpecConfig::new(
-                self.max_t,
-                self.mtp_max_t,
+                SpecWindow { max_t: self.max_t, mtp_max_t: self.mtp_max_t },
                 self.max_context,
                 self.vocabulary,
                 self.suffix_min_match,

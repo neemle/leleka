@@ -251,15 +251,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
             working_reserve: WORKING_RESERVE,
             window_spill: plan.window_spill,
         };
-        cache_strata_adaptive::AdaptiveCache::preload(
-            binding,
-            context,
-            profile,
-            plan.template,
-            limits,
-            shared_bytes,
-            plan.metadata,
-        )
+        let sizing = cache_strata_adaptive::AdaptiveSizing { profile, template: plan.template, limits };
+        cache_strata_adaptive::AdaptiveCache::preload(binding, context, sizing, shared_bytes, plan.metadata)
     }
 
     fn adopt_adaptive(

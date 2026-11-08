@@ -10,7 +10,7 @@ use crate::qwen_forward::qsa_attention::{
 };
 use crate::qwen_forward::qsa_native_resources::NativeQsaResources;
 use crate::qwen_forward::qsa_prefill_batch::{AttendedRows, NativeProjectionRow, NativeQsaDevices};
-use crate::qwen_forward::qsa_prompt_index::{self, PromptChunkOwners, PromptIndexDevices};
+use crate::qwen_forward::qsa_prompt_index::{self, LayerResidual, PromptChunkOwners, PromptIndexDevices};
 use leleka_cuda_driver::{QsaPromptAttention, QsaPromptIndexWorkspace, QsaPromptKv, QsaPromptStage};
 
 /// The index workspace, stage, attention and KV owners of the native QSA prompt.
@@ -125,7 +125,8 @@ fn qsa_native_publish<'source, 'ctx>(
         }
         let index = chunk.micro_row_index(local)?;
         let (row, proof) = chunk.prepare_attention_layer_batch(index, env.layer, source, |txn, read| {
-            completed.publish_row(env.binding, env.cache, txn, env.layer, read.ready(), kv)
+            let row = LayerResidual { layer: env.layer, input: read.ready() };
+            completed.publish_row(PromptWeights::new(env.binding, env.cache), txn, row, kv)
         })?;
         attended.push(row);
         proofs.push(proof);

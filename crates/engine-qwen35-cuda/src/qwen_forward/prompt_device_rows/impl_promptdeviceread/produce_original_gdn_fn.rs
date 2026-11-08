@@ -45,13 +45,13 @@ pub(super) struct GdnLayer<'ctx> {
 }
 impl<'ctx> GdnLayer<'ctx> {
     pub(super) fn enter(
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         txn: &OriginalPromptTxn<'_, '_>,
-        context: &'ctx Context<'ctx>,
-        layer: LayerId,
+        site: PromptLayerSite<'ctx>,
         lap: &mut Lap,
     ) -> Result<(Self, Vec<GdnChunkRow>)> {
+        let PromptWeights { binding, dense } = weights;
+        let PromptLayerSite { layer, context } = site;
         let prior = txn.gdn_prior(layer)?;
         lap.at(1, "in: gdn_prior");
         let (start, rows) = GdnChunkStart::from_original_prompt(txn, layer, &prior)?;
@@ -75,12 +75,12 @@ impl<'ctx> GdnLayer<'ctx> {
     }
     pub(super) fn leave(
         self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         txn: &OriginalPromptTxn<'_, '_>,
         edges: Vec<ChunkEdge>,
         lap: &mut Lap,
     ) -> Result<()> {
+        let PromptWeights { binding, dense } = weights;
         let seal = GdnChunkSeal::from_original_prompt(txn, &self.start, edges)?;
         lap.at(5, "out: seal (row edges)");
         let next = self.owner.finish(seal, binding, dense)?;
@@ -108,18 +108,18 @@ pub(in super::super) fn produce_original_gdn<'arena, 'loan, 'ctx>(
 ) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>> {
     use super::super::super::prefill_profile::{Drain, Stage as P, span};
     let PromptWeights { binding, dense } = weights;
-    let PromptLayerSite { layer, context } = site;
+    let context = site.context;
     let drain = Some(context as &dyn Drain);
     let mut lap = Lap::new("gdn-host");
     let state_in = span(P::GdnStateIn, drain);
-    let (mut state, rows) = GdnLayer::enter(binding, dense, txn, context, layer, &mut lap)?;
+    let (mut state, rows) = GdnLayer::enter(weights, txn, site, &mut lap)?;
     drop(state_in);
     let compute = span(P::GdnCompute, drain);
     let (block, edges) = state.compute(binding, dense, PromptSource { rows, read }, gdn)?;
     drop(compute);
     lap.at(4, "compute: produce_prompt_device");
     let _state_out = span(P::GdnStateOut, drain);
-    state.leave(binding, dense, txn, edges, &mut lap)?;
+    state.leave(weights, txn, edges, &mut lap)?;
     Ok(block)
 }
 
@@ -214,14 +214,14 @@ impl<'a, 's, 'ctx> QsaLayerRun<'a, 's, 'ctx> {
     }
 }
 pub(in super::super) fn produce_original_qsa<'arena, 'loan, 'ctx>(
-    binding: &ModelBinding,
-    dense: &DenseWeightCache<'ctx>,
+    weights: PromptWeights<'_, 'ctx>,
     txn: &OriginalPromptTxn<'_, 'ctx>,
-    context: &'ctx Context<'ctx>,
-    layer: LayerId,
+    site: PromptLayerSite<'ctx>,
     read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
     devices: QsaLayerDevices<'_, 'ctx>,
 ) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>> {
+    let PromptWeights { binding, dense } = weights;
+    let PromptLayerSite { layer, context } = site;
     let QsaLayerDevices { layer_owner, qsa, transport, attention } = devices;
     let mut run = QsaLayerRun::new(binding, dense, txn, context, layer)?;
     let selected = run.prepare(layer_owner, qsa, transport, read)?;

@@ -45,7 +45,8 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
         seal: &ResidentQsaSeal<'driver>,
         (layer, slot): (LayerId, usize),
     ) -> Result<()> {
-        seal.validate_for(binding, dense, self.session, layer, self.phase.first, self.tokens.len())?;
+        let owners = ResidentQsaOwners { binding, cache: dense, session: self.session };
+        seal.validate_for(owners, layer, self.phase.first, self.tokens.len())?;
         let prior = self.session.resident_qsa_states[slot].as_ref().ok_or(Error::IdentityMismatch)?;
         if !seal.previous_matches(prior) {
             return Err(Error::IdentityMismatch);

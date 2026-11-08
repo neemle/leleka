@@ -17,6 +17,14 @@ use leleka_cuda_driver::{
     OriginalMtpFullPolicy, OriginalVerifyWindow, RepeatRowWindow, SamplerParams,
 };
 
+/// A completed verifier window with its head selection and the row up to which the target accepted it: what a draft
+/// receipt is made from.
+pub(in crate::qwen_forward) struct VerifiedWindow<'ctx> {
+    pub(in crate::qwen_forward) window: OriginalVerifyWindow<'ctx>,
+    pub(in crate::qwen_forward) selection: NativeHeadSelection,
+    pub(in crate::qwen_forward) accepted_row: usize,
+}
+
 /// One completed `Verifier::run` receipt, before the target commit. It owns
 /// the actual residual window and sampled target rows; the caller may only
 /// transform it into `OriginalCommittedMtpReceipt` after verifier commit has

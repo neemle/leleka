@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::original_mtp_verified_adapter::VerifiedWindow;
 use crate::qwen_forward::original_serve_engine::{DraftLimits, FirstDraftSeed};
 use crate::qwen_forward::original_serve_native::NativeCommittedWindow;
 
@@ -122,14 +123,13 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         let DraftLimits { max_drafts, min_p } = limits;
         let before = self.admit_draft_origin(position, max_drafts)?;
         let p = profile::span("draft.receipt");
+        let verified = VerifiedWindow { window, selection, accepted_row };
         let receipt = OriginalCommittedMtpReceipt::for_published_window(
             self.binding,
             self.session,
             self.context,
-            window,
-            selection,
+            verified,
             before,
-            accepted_row,
         )?;
         drop(p);
         let _p = profile::span("draft.drafter");

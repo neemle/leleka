@@ -9,6 +9,14 @@ mod preload;
 type StagedPairs<'ctx> = Vec<(DeviceBuffer<'ctx>, Vec<u8>)>;
 type Staged<'ctx> = (Swap, StagedPairs<'ctx>);
 
+/// The device bytes the admission of every slot role upload keeps free: the window spill reserve and the shared pool
+/// the adaptive tier sits beside.
+#[derive(Clone, Copy)]
+struct UploadReserve {
+    spill_reserve: usize,
+    shared_bytes: usize,
+}
+
 /// Slot buffers and transfer queue, both reserved up front so later phases never allocate.
 struct Reserved<'ctx> {
     buffers: Vec<Option<[DeviceBuffer<'ctx>; 3]>>,
@@ -19,18 +27,17 @@ impl<'ctx> AdaptiveCache<'ctx> {
     pub(in super::super) fn preload(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
-        profile: &RankedProfile,
-        template: [[MoeWeightDescriptor; 3]; LAYERS],
-        limits: ProfileLimits,
+        sizing: AdaptiveSizing<'_>,
         shared_bytes: usize,
         external_metadata: usize,
     ) -> Result<Self> {
+        let AdaptiveSizing { profile, template, limits } = sizing;
         let largest = template.iter().try_fold(0usize, |max, keys| Ok::<_, Error>(max.max(blob_bytes(keys)?)))?;
         let spill_reserve = limits.window_spill.checked_add(largest).ok_or(Error::Overflow)?;
         let policy = AdaptivePolicy::new(profile, template, limits)?;
         let reserved = Self::reserve_owners(&policy, external_metadata)?;
         let mut owner = Self::unpublished(binding, context, policy, reserved);
-        if let Err(primary) = owner.preload_slots(binding, spill_reserve, shared_bytes) {
+        if let Err(primary) = owner.preload_slots(binding, UploadReserve { spill_reserve, shared_bytes }) {
             let _ = owner.close();
             return Err(primary);
         }

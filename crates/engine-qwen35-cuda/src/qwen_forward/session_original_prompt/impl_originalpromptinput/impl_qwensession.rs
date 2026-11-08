@@ -92,7 +92,8 @@ impl<'driver> QwenSession<'driver> {
         for (slot, layer) in layers.iter_mut().enumerate() {
             if let Some(layer) = layer {
                 let saved = prior.qsa[slot].as_ref().ok_or(Error::IdentityMismatch)?;
-                match layer.restore(binding, dense, self, saved, workspace) {
+                let owners = ResidentQsaOwners { binding, cache: dense, session: self };
+                match layer.restore(owners, saved, workspace) {
                     Ok(current) => restored[slot] = Some(current),
                     Err(error) => {
                         first_error.get_or_insert(error);
@@ -297,7 +298,8 @@ impl<'driver> QwenSession<'driver> {
             if let Some(layer) = layer {
                 let spans: Vec<&ParkedLayerSpan> = blocks.iter().filter_map(|b| b.layers[slot].as_ref()).collect();
                 let tail = parked.tails[slot].as_deref().ok_or(Error::IdentityMismatch)?;
-                match layer.import(binding, dense, self, tail, &spans, end, workspace) {
+                let owners = ResidentQsaOwners { binding, cache: dense, session: self };
+                match layer.import(owners, ParkedPrefix { tail, spans: &spans, end }, workspace) {
                     Ok(current) => restored[slot] = Some(current),
                     Err(error) => {
                         first_error.get_or_insert(error);

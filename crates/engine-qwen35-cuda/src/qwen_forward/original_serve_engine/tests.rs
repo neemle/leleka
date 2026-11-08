@@ -1,6 +1,6 @@
 //! Unit tests of this module (moved out of the file by STRA-338; the test ids are unchanged).
 
-use super::super::original_spec_controller::{NanGuard, OriginalSpecController, SpecConfig, SpecError};
+use super::super::original_spec_controller::{NanGuard, OriginalSpecController, SpecConfig, SpecError, SpecWindow};
 use super::super::original_spec_draft::{DraftPreparation, DraftSampling, VerifiedWindow};
 use super::*;
 use std::cell::RefCell;
@@ -256,7 +256,10 @@ fn run_request(skew: i32, max_t: usize, max_new: usize) -> (Vec<i32>, Vec<String
     w.borrow_mut().committed = p.clone();
     w.borrow_mut().skew = skew;
     let mut e = OriginalServeEngine::new(f, VOCAB, max_t, max_t - 1).unwrap();
-    let mut c = OriginalSpecController::new(SpecConfig::new(max_t, 0, 4096, VOCAB, 0, false).unwrap()).unwrap();
+    let mut c = OriginalSpecController::new(
+        SpecConfig::new(SpecWindow { max_t: max_t, mtp_max_t: 0 }, 4096, VOCAB, 0, false).unwrap(),
+    )
+    .unwrap();
     c.begin_request(&p, max_new, 0.0, &[]).unwrap();
     e.set_min_p(0.0).unwrap();
     let mut out = Vec::new();
