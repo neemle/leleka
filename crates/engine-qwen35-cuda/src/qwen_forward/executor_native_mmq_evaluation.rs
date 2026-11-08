@@ -1,6 +1,7 @@
 //! Separate native-certified activation model observer. Original failed observer unchanged.
 use super::mmq_evaluation::{ChunkExact, ChunkRun, MmqRun, Observation, pos};
 use super::*;
+use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use crate::qwen_forward::mtp_decode::MtpDecoder;
 
 #[derive(Debug)]
@@ -45,25 +46,14 @@ pub(crate) struct NativeMmqReport {
     pub(crate) native_fallback_layers: u64,
 }
 impl QwenForward {
-    pub(crate) fn test_native_mmq_on_loaded<'driver>(
-        binding: &ModelBinding,
-        session: &mut QwenSession<'driver>,
-        output: &OutputStage<'_, '_>,
-        kar: &mut KarPleCache<'_>,
-        moe: &mut MoeWeightCache<'driver>,
-        dense: &DenseWeightCache<'_>,
-    ) -> NativeMmqReport {
-        check_native_mmq_on_loaded(binding, session, output, kar, moe, dense)
+    pub(crate) fn test_native_mmq_on_loaded(owners: LoadedTargetOwners<'_, '_, '_, '_, '_, '_>) -> NativeMmqReport {
+        check_native_mmq_on_loaded(owners)
     }
 }
-pub(in crate::qwen_forward) fn check_native_mmq_on_loaded<'driver>(
-    binding: &ModelBinding,
-    session: &mut QwenSession<'driver>,
-    output: &OutputStage<'_, '_>,
-    kar: &mut KarPleCache<'_>,
-    moe: &mut MoeWeightCache<'driver>,
-    dense: &DenseWeightCache<'_>,
+pub(in crate::qwen_forward) fn check_native_mmq_on_loaded(
+    owners: LoadedTargetOwners<'_, '_, '_, '_, '_, '_>,
 ) -> NativeMmqReport {
+    let LoadedTargetOwners { binding, session, output, kar, moe, dense } = owners;
     let mut run = MmqRun::new(binding, session, output, kar, moe, dense);
     let fresh = run.session.test_reset_replay_snapshot(binding).expect("fresh snapshot refused");
     assert!(fresh.has_prefix(0, [-1, -1]), "fresh target required");
