@@ -273,10 +273,9 @@ impl<'ctx> PromptDevices<'_, 'ctx> {
         index.with_completed_before_causal(binding, cache, chunk, |_, _, q, ids, steps| {
             let inputs =
                 leleka_cuda_driver::QsaAttentionInputs::new(q, ids, steps, t).map_err(attention_driver_error)?;
-            let completed = self
-                .attention
-                .attend(self.workspace, self.stage, self.kv, append.final_snapshot(), &inputs)
-                .map_err(attention_driver_error)?;
+            let attended =
+                leleka_cuda_driver::QsaAttendedKv { stage: self.stage, kv: self.kv, snapshot: append.final_snapshot() };
+            let completed = self.attention.attend(self.workspace, attended, &inputs).map_err(attention_driver_error)?;
             if completed.rows() != t {
                 return Err(Error::IdentityMismatch);
             }

@@ -11,7 +11,10 @@ use super::{
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, GrRole, ModelBinding, QsaMatrixKind, QsaMatrixRole, QsaWeights,
 };
-use leleka_cuda_driver::{Context, DeviceBuffer, NativeBatchWorkspace, QsaNativeBatchWorkspace, QsaNativeKind};
+use leleka_cuda_driver::{
+    Context, DeviceBuffer, NativeBatchWorkspace, QsaGatedAttention, QsaInputWeights, QsaNativeBatchWorkspace,
+    QsaNativeKind, QsaNativeWeight,
+};
 use std::rc::Rc;
 const ROLES: [QsaMatrixRole; 5] =
     [QsaMatrixRole::K, QsaMatrixRole::V, QsaMatrixRole::Q, QsaMatrixRole::IndexK, QsaMatrixRole::IndexQ];

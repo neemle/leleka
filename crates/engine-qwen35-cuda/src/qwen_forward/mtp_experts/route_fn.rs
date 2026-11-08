@@ -98,7 +98,11 @@ pub(super) fn routed_hidden<'a>(
 ) -> Result<DeviceBuffer<'a>> {
     let mut gateup = allocate(context, 2 * FF)?;
     let result = context
-        .mtp_s2_gate_up_full(bank, expert, q, scales, &mut gateup)
+        .mtp_s2_gate_up_full(
+            leleka_cuda_driver::MtpS2SelectedExpert { bank, expert },
+            leleka_cuda_driver::MtpQuantizedInput { values: q, scales },
+            &mut gateup,
+        )
         .map_err(moe_driver_error)
         .and_then(|()| download(&gateup, 2 * FF));
     let _finite = result?;
@@ -121,7 +125,11 @@ pub(super) fn routed_down(
     hidden.release().map_err(moe_driver_error)?;
     let mut out = allocate(context, N)?;
     let result = context
-        .mtp_s2_down_full(bank, expert, &q, &scales, &mut out)
+        .mtp_s2_down_full(
+            leleka_cuda_driver::MtpS2SelectedExpert { bank, expert },
+            leleka_cuda_driver::MtpQuantizedInput { values: &q, scales: &scales },
+            &mut out,
+        )
         .map_err(moe_driver_error)
         .and_then(|()| download(&out, N));
     let cleanup = release([q, scales, out]);

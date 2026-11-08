@@ -1,7 +1,7 @@
 //! Literal Original INT8 split-K decode/target-MTP attention, T1..3 (actual target/MTP miss-list bound).
 //! Completion attests real full scans and a drained actual stream, not row provenance.
 use crate::qsa_prompt_attention::QsaAttentionInputs;
-use crate::qsa_prompt_attention_ffi::{Arg, Arguments, Module};
+use crate::qsa_prompt_attention_ffi::{Arg, Arguments, LaunchGeometry, Module};
 use crate::qsa_prompt_kv::{QsaKvSnapshot, QsaPromptKv, checked};
 use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
 pub const QSA_NATIVE_DECODE_BYTES: usize = 53_899_268; //52,326,400B scratch +1,572,864B output +4B status
@@ -88,25 +88,24 @@ impl<'ctx> QsaNativeDecode<'ctx> {
     fn launch_pass(
         &self,
         w: &NativeBatchWorkspace<'ctx>,
-        (index, grid, block, shared): (usize, [u32; 3], u32, u32),
+        (index, geometry): (usize, LaunchGeometry),
         a: &mut Arguments,
     ) -> Result<()> {
-        self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(index, grid, block, shared, w.blas()?.stream(), a)
+        self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(index, geometry, w.blas()?.stream(), a)
     }
+    /// Runs kernel `index` of the decode module on the workspace stream under the failure bookkeeping of the decode.
     fn run(
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
         index: usize,
-        grid: [u32; 3],
-        block: u32,
-        shared: u32,
+        geometry: LaunchGeometry,
         mut a: Arguments,
     ) -> Result<()> {
         self.validate()?;
         w.validate_context(self.context)?;
         let g = self.enter_or_fail(w)?;
         let dependency = self.context.driver.api.synchronize();
-        let op = dependency.and_then(|()| self.launch_pass(w, (index, grid, block, shared), &mut a));
+        let op = dependency.and_then(|()| self.launch_pass(w, (index, geometry), &mut a));
         let sync = w.blas()?.synchronize();
         let pop = g.finish();
         if sync.is_err() || pop.is_err() {
@@ -129,14 +128,14 @@ impl<'ctx> QsaNativeDecode<'ctx> {
         snapshot: &'loan QsaKvSnapshot,
         inputs: &QsaAttentionInputs<'_, '_>,
     ) -> Result<QsaNativeDecodeCompletion<'loan, 'ctx>> {
-        let (ids, steps, t) = (inputs.ids, inputs.steps, inputs.t);
+        let t = inputs.t;
         self.validate()?;
         w.validate_context(self.context)?;
         kv.validate_context(self.context)?;
         kv.validate_snapshot(snapshot)?;
         let handles = self.admit_inputs(w, inputs, |b| kv.reject_alias(b))?;
         let (status, out) = self.guard_pass(w, handles, (t, snapshot.next_position()))?;
-        let (pools, table, _) = kv.resolved_addresses(w, snapshot, ids, steps, t)?;
+        let (pools, table, _) = kv.resolved_addresses(w, snapshot, inputs)?;
         self.attention_passes(w, (pools, table), handles, (status, out, t))?;
         Ok(QsaNativeDecodeCompletion { owner: self, _kv: kv, _snapshot: snapshot, t })
     }
@@ -203,7 +202,7 @@ impl<'ctx> QsaNativeDecode<'ctx> {
             Arg::I32(end as i32),
             Arg::U64(status),
         ])?;
-        self.run(w, 0, [64, 1, 1], 256, 0, guard)?;
+        self.run(w, 0, LaunchGeometry::new([64, 1, 1], 256, 0), guard)?;
         let flags = self.flags()?;
         if flags & 2 != 0 {
             return Err(Error::InvalidQwenShape);
@@ -244,11 +243,11 @@ impl<'ctx> QsaNativeDecode<'ctx> {
         chunk.extend(pools.map(Arg::U64));
         chunk.extend([Arg::U64(table), Arg::U64(ih), Arg::U64(sh), Arg::I32(2), Arg::I32(4), Arg::F32(1.0 / 16.0)]);
         chunk.extend([Arg::U64(pa), Arg::U64(pm), Arg::U64(pl), Arg::I32(33), Arg::I32(2051), Arg::I64(204400)]);
-        self.run(w, 1, [33, 2, t as u32], 256, 0, Arguments::new(chunk)?)?;
+        self.run(w, 1, LaunchGeometry::new([33, 2, t as u32], 256, 0), Arguments::new(chunk)?)?;
         let merge = vec![Arg::U64(pa), Arg::U64(pm), Arg::U64(pl), Arg::I32(33), Arg::U64(out), Arg::I64(204400)];
-        self.run(w, 2, [24, t as u32, 1], 256, 0, Arguments::new(merge)?)?;
+        self.run(w, 2, LaunchGeometry::new([24, t as u32, 1], 256, 0), Arguments::new(merge)?)?;
         let scan = Arguments::new(vec![Arg::U64(out), Arg::I32((t * 6144) as i32), Arg::U64(status)])?;
-        self.run(w, 3, [64, 1, 1], 256, 0, scan)?;
+        self.run(w, 3, LaunchGeometry::new([64, 1, 1], 256, 0), scan)?;
         if self.flags()? != 0 {
             return Err(Error::NonFiniteMmqOutput("qsa-prompt-attention"));
         }

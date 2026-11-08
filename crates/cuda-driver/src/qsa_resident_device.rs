@@ -1,9 +1,17 @@
 //! Real-arena resident continuation. No host state image or fake pending state.
 use super::*;
-use crate::qsa_prompt_index::{OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex};
+use crate::qsa_prompt_index::{
+    OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex, ResidentContinuation,
+};
 use crate::qsa_prompt_kv::{
     OriginalQsaMappedAppend, OriginalQsaMappedJournal, OriginalQsaMappedPrefix, OriginalQsaResidentTransport,
 };
+/// The mapped journal and the transport stage one resident chunk append writes, with the prefix it extends.
+pub struct OriginalQsaResidentAppendTarget<'a, 'ctx> {
+    pub kv: &'a mut OriginalQsaMappedJournal<'ctx>,
+    pub stage: &'a mut OriginalQsaResidentTransport<'ctx>,
+    pub prior: &'a OriginalQsaMappedPrefix,
+}
 pub struct OriginalQsaResidentSelection<'lease, 'index, 'weights, 'arena, 'loan, 'ctx> {
     owner: &'lease mut OriginalQsaPromptDevice<'ctx>,
     read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,

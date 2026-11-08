@@ -68,15 +68,22 @@ fn replay_append(io: &ReplayIo, key: ffi::BufferHandle, pos: ffi::BufferHandle, 
         ],
     )
 }
+/// The spans a prefix replay re-appends from: the raw key rows of the accepted rows and the key norm weight.
+#[derive(Clone, Copy)]
+pub(in super::super) struct ReplayKeySpans {
+    pub(in super::super) raw: ffi::BufferHandle,
+    pub(in super::super) gamma: ffi::BufferHandle,
+}
 impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
+    /// Re-appends the `t` accepted rows from position `p0` to the resident index image.
     pub(in super::super) fn replay_resident_prefix(
         &mut self,
         p0: usize,
         t: usize,
-        raw: ffi::BufferHandle,
-        gamma: ffi::BufferHandle,
+        keys: ReplayKeySpans,
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<()> {
+        let ReplayKeySpans { raw, gamma } = keys;
         self.check_replay(p0, t, (raw, gamma), ws)?;
         let [status, pooled, tail, dead, bp] = self.replay_handles()?;
         let step = self.upload_steps(p0, t)?;

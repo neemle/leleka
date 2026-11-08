@@ -47,10 +47,15 @@ pub use original_session_state::{
     OriginalGeometryFacts, OriginalHostKv, OriginalIdxKind, OriginalKvLayer, OriginalKvPool, OriginalQsaFacts,
     OriginalRegion, OriginalSessionBytes, OriginalSessionControl, OriginalSessionFacts,
 };
-pub use qsa_selected_kv::{QsaSelectedKvProducts, QsaSelectedKvWorkspace};
+pub use qsa_selected_kv::{QsaKvMisses, QsaSelectedKvProducts, QsaSelectedKvWorkspace};
+pub use qwen_dispatch::fixed_operands::{
+    GdnConvResult, GdnGates, GdnOutNormInput, GdnQkv, GdnStepProducts, GdnStepResult, GrReadInputs, GrReadOutputs,
+    MtpDenseKv, MtpGrMlpOutputs, MtpGrMlpResidual, MtpGrProducts, MtpGrWeights, MtpQuantizedInput, MtpRingWindow,
+    MtpS2SelectedExpert, MtpS2TileWeights, PleConvResult, QsaIndexAppendSource, QsaPackedKv, QsaPooledImage,
+};
 pub use qwen_dispatch::gr_batch_read::{GrMicroValues, GrMicrobatchRead};
 pub use routed_group_workspace::RoutedColumnsLoan;
-pub use routed_group_workspace::RoutedGroupWorkspace;
+pub use routed_group_workspace::{RoutedDownShape, RoutedGroupWorkspace};
 pub use routed_stage_finite_guard::{RoutedFiniteStage, RoutedStageFiniteGuard};
 pub use serving_context::{
     KV_RESIDENT_DEFAULT_CELLS, KV_RESIDENT_MIN_CELLS, MAX_CONTEXT_CELLS, ServingContext, TRAINED_CONTEXT_CELLS,
@@ -95,7 +100,7 @@ pub use qwen_dispatch::gr_batch_inject_workspace::{
     GR_BATCH_INJECT_WORKSPACE_BYTES, GrBatchInjectShape, GrBatchInjectWorkspace, GrInjectInputs,
 };
 pub use routed_resident_queue::{
-    RoutedResidentCompletion, RoutedResidentQueue, RoutedResidentRefusal, RoutedResidentWeights,
+    RoutedResidentCompletion, RoutedResidentOutputs, RoutedResidentQueue, RoutedResidentRefusal, RoutedResidentWeights,
 };
 
 pub use mapped_expert_bank::{
@@ -114,15 +119,17 @@ pub use qsa_native_batch::{
     QSA_NATIVE_BATCH_BYTES, QsaNativeBatchWorkspace, QsaNativeKind, QsaNativePacking, QsaNativeProjections,
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub use qsa_native_batch::{QsaGatedAttention, QsaInputWeights, QsaNativeWeight};
 pub use qsa_native_decode::{QSA_NATIVE_DECODE_BYTES, QsaNativeDecode, QsaNativeDecodeCompletion};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub use qsa_prompt_attention::{
-    QSA_PROMPT_ATTENTION_BYTES, QsaAttentionInputs, QsaPromptAttention, QsaPromptAttentionCompletion, QsaPromptSources,
+    QSA_PROMPT_ATTENTION_BYTES, QsaAttendedKv, QsaAttentionInputs, QsaPromptAttention, QsaPromptAttentionCompletion,
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub use qsa_prompt_index::{
-    OriginalQsaDeviceSelection, OriginalQsaPromptDevice, OriginalQsaPromptWeights, QSA_PROMPT_INDEX_BYTES,
-    QsaPromptIndexPrefix, QsaPromptIndexState, QsaPromptIndexWorkspace, QsaPromptSelection,
+    OriginalQsaDeviceSelection, OriginalQsaPromptDevice, OriginalQsaPromptWeights, OriginalQsaResidentAppendTarget,
+    QSA_PROMPT_INDEX_BYTES, QsaChunkPrior, QsaChunkRows, QsaIndexPrior, QsaKvAppendTarget, QsaPromptIndexPrefix,
+    QsaPromptIndexState, QsaPromptIndexWorkspace, QsaPromptSelection, ResidentContinuation, ScalarStepRows,
 };
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub use qsa_prompt_kv::{

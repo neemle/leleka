@@ -4,17 +4,15 @@
 use super::*;
 
 impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
-    #[allow(clippy::too_many_arguments)] // Closed role shapes, not arbitrary GEMM.
+    // Closed role shapes, not arbitrary GEMM.
     pub(super) fn project(
         &mut self,
-        t: usize,
-        n: usize,
-        k: usize,
-        weight: ffi::BufferHandle,
-        kind: Option<QsaNativeKind>,
-        out_gate: bool,
+        shape: ProjectionShape,
+        role: ProjectionWeight,
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<Box<[f32]>> {
+        let ProjectionShape { token_count: t, output_width: n, input_width: k } = shape;
+        let ProjectionWeight { handle: weight, kind, is_gated_out: out_gate } = role;
         let blas = ws.blas()?;
         let context = self.context;
         let io = self.project_io((t, n, k))?;
@@ -145,14 +143,15 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
         }
         Ok(())
     }
+    /// The five whole-batch input projections (K, V, Q, index-K, index-Q) of `mixed`.
     pub fn project_inputs(
         &mut self,
         t: usize,
         mixed: &[f32],
-        weights: [&DeviceBuffer<'_>; 5],
-        kinds: [QsaNativeKind; 3],
+        inputs: QsaInputWeights<'_, '_>,
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<QsaNativeProjections> {
+        let QsaInputWeights { weights, kinds } = inputs;
         self.admit(t, &weights, ws)?;
         if mixed.len() != t * 2560 {
             return Err(Error::InvalidQwenShape);
@@ -187,22 +186,26 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
         kinds: [QsaNativeKind; 3],
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<QsaNativeProjections> {
-        let k = self.project(t, 512, 2560, handles[0], Some(kinds[0]), false, ws)?;
-        let v = self.project(t, 512, 2560, handles[1], Some(kinds[1]), false, ws)?;
-        let q = self.project(t, 12288, 2560, handles[2], Some(kinds[2]), false, ws)?;
-        let index_k = self.project(t, 128, 2560, handles[3], None, false, ws)?;
-        let index_q = self.project(t, 512, 2560, handles[4], None, false, ws)?;
+        let k =
+            self.project(ProjectionShape::inputs(t, 512), ProjectionWeight::input(handles[0], Some(kinds[0])), ws)?;
+        let v =
+            self.project(ProjectionShape::inputs(t, 512), ProjectionWeight::input(handles[1], Some(kinds[1])), ws)?;
+        let q =
+            self.project(ProjectionShape::inputs(t, 12288), ProjectionWeight::input(handles[2], Some(kinds[2])), ws)?;
+        let index_k = self.project(ProjectionShape::inputs(t, 128), ProjectionWeight::input(handles[3], None), ws)?;
+        let index_q = self.project(ProjectionShape::inputs(t, 512), ProjectionWeight::input(handles[4], None), ws)?;
         Ok(QsaNativeProjections { k, v, q, index_k, index_q })
     }
+    /// The gated Out projection of the attended rows.
     pub fn project_out(
         &mut self,
         t: usize,
-        attended: &[f32],
-        gates: &[f32],
-        weight: &DeviceBuffer<'_>,
-        kind: QsaNativeKind,
+        rows: QsaGatedAttention<'_>,
+        out: QsaNativeWeight<'_, '_>,
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<Box<[f32]>> {
+        let QsaGatedAttention { attended, gates } = rows;
+        let QsaNativeWeight { buffer: weight, kind } = out;
         self.admit(t, &[weight], ws)?;
         if attended.len() != t * 6144 || gates.len() != t * 6144 {
             return Err(Error::InvalidQwenShape);
@@ -213,7 +216,7 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
         let w = self.weight(weight, 2560, 6144, Some(kind))?;
         self.upload(1, attended)?;
         self.upload(2, gates)?;
-        self.project(t, 2560, 6144, w, Some(kind), true, ws)
+        self.project(ProjectionShape::new(t, 2560, 6144), ProjectionWeight::out(w, kind), ws)
     }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
@@ -245,6 +248,44 @@ impl<'ctx> QsaNativeBatchWorkspace<'ctx> {
 impl Drop for QsaNativeBatchWorkspace<'_> {
     fn drop(&mut self) {
         let _ = self.close_inner();
+    }
+}
+
+/// The shape of one projection: `t` rows of `k` inputs to `n` outputs.
+#[derive(Clone, Copy)]
+pub(super) struct ProjectionShape {
+    token_count: usize,
+    output_width: usize,
+    input_width: usize,
+}
+
+impl ProjectionShape {
+    /// A projection of `token_count` rows of `input_width` values to `output_width` values.
+    fn new(token_count: usize, output_width: usize, input_width: usize) -> Self {
+        Self { token_count, output_width, input_width }
+    }
+    /// An input projection of the 2560-wide mixed activations.
+    fn inputs(token_count: usize, output_width: usize) -> Self {
+        Self { token_count, output_width, input_width: 2560 }
+    }
+}
+
+/// The weight of one projection, its quantization (`None`: BF16) and whether it is the gated Out projection.
+#[derive(Clone, Copy)]
+pub(super) struct ProjectionWeight {
+    handle: ffi::BufferHandle,
+    kind: Option<QsaNativeKind>,
+    is_gated_out: bool,
+}
+
+impl ProjectionWeight {
+    /// One of the five input projections (`kind` `None`: BF16 index weights).
+    fn input(handle: ffi::BufferHandle, kind: Option<QsaNativeKind>) -> Self {
+        Self { handle, kind, is_gated_out: false }
+    }
+    /// The gated Out projection.
+    fn out(handle: ffi::BufferHandle, kind: QsaNativeKind) -> Self {
+        Self { handle, kind: Some(kind), is_gated_out: true }
     }
 }
 

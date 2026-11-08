@@ -5,6 +5,7 @@ use crate::{
     qwen_ffi::{self, Arguments, Asset, OPERATIONS, Operation},
 };
 use std::{cell::Cell, rc::Rc};
+pub(crate) mod fixed_operands;
 #[path = "gr_batch_read.rs"]
 pub(crate) mod gr_batch_read;
 

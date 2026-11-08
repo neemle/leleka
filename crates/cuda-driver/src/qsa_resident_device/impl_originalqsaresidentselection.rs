@@ -4,6 +4,7 @@
 use super::impl_originalqsapromptdevice::lap;
 #[allow(unused_imports)]
 use super::*;
+use crate::qsa_prompt_attention::OriginalQsaAttendedKv;
 
 impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
     OriginalQsaResidentSelection<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
@@ -23,25 +24,21 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
     }
     /// Full INT8 append, MMA/exp2 attention, literal strided Qf gate, native
     /// FP16 Out. Only actual completed source/causal runtime may publish state.
-    #[allow(clippy::too_many_arguments)]
     pub fn complete(
         mut self,
         ws: &mut NativeBatchWorkspace<'ctx>,
-        kv: &mut OriginalQsaMappedJournal<'ctx>,
-        stage: &mut OriginalQsaResidentTransport<'ctx>,
-        prior: &OriginalQsaMappedPrefix,
+        mut target: OriginalQsaResidentAppendTarget<'_, 'ctx>,
         attention: &mut crate::qsa_prompt_attention::OriginalQsaResidentAttention<'ctx>,
-        out_weight: &DeviceBuffer<'ctx>,
-        out_kind: QsaNativeKind,
+        out: QsaNativeWeight<'_, 'ctx>,
     ) -> Result<(
         OriginalDeviceBlock<'arena, 'loan, 'ctx>,
         OriginalQsaIndexBatch<'index, 'weights, 'ctx>,
         OriginalQsaMappedAppend,
     )> {
-        match self.complete_inner(ws, kv, stage, prior, attention, out_weight, out_kind) {
+        match self.complete_inner(ws, &mut target, attention, out) {
             Ok(appended) => Ok((self.read.from_completed_block(), self.batch, appended)),
             Err(primary) => {
-                let kv_restore = kv.rollback(ws, prior);
+                let kv_restore = target.kv.rollback(ws, target.prior);
                 let index_restore = match self.owner.index.as_mut() {
                     Some(w) => self.batch.abort(ws, w).map(|_| ()),
                     None => Err(Error::ContextPoisoned),
@@ -50,17 +47,15 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
             }
         }
     }
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn complete_inner(
         &mut self,
         ws: &mut NativeBatchWorkspace<'ctx>,
-        kv: &mut OriginalQsaMappedJournal<'ctx>,
-        stage: &mut OriginalQsaResidentTransport<'ctx>,
-        prior: &OriginalQsaMappedPrefix,
+        target: &mut OriginalQsaResidentAppendTarget<'_, 'ctx>,
         attention: &mut crate::qsa_prompt_attention::OriginalQsaResidentAttention<'ctx>,
-        out_weight: &DeviceBuffer<'ctx>,
-        out_kind: QsaNativeKind,
+        out: QsaNativeWeight<'_, 'ctx>,
     ) -> Result<OriginalQsaMappedAppend> {
+        let QsaNativeWeight { buffer: out_weight, kind: out_kind } = out;
+        let OriginalQsaResidentAppendTarget { kv, stage, prior } = target;
         self.validate(self.owner.context)?;
         let bytes = 2560 * (6144 / 256) * native_block(out_kind);
         let weight = self.owner.own(out_weight, bytes, 2)?;
@@ -71,12 +66,14 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
         let mut mark = crate::command_profile::enabled().then(std::time::Instant::now);
         let appended = kv.append_resident_arena(ws, stage, prior, &self)?;
         lap(&mut mark, 11, "kv append");
-        attention.attend_resident_arena(ws, stage, kv, appended.final_prefix(), &self)?;
+        let attended = OriginalQsaAttendedKv { stage, kv, snapshot: appended.final_prefix() };
+        attention.attend_resident_arena(ws, attended, &self)?;
         lap(&mut mark, 12, "attend");
         let half = self.run_gate(ws)?;
         lap(&mut mark, 13, "gate");
         let block = common(&self.read, S::Block, 10240)?;
-        self.owner.project(&self.read, ws, weight, Some(out_kind), 2560, 6144, half, block)?;
+        let weight = ProjectionWeight { handle: weight, kind: Some(out_kind), output_width: 2560, input_width: 6144 };
+        self.owner.project(&self.read, ws, weight, ProjectionSpans { input: half, output: block })?;
         lap(&mut mark, 14, "proj out");
         Ok(appended)
     }
@@ -181,16 +178,15 @@ impl<'ctx> OriginalQsaResidentPromptDevice<'ctx> {
     pub fn is_failed(&self) -> bool {
         self.inner.is_failed()
     }
-    #[allow(clippy::too_many_arguments)]
+    /// Projects the chunk rows of `read` and runs the resident index program over them from `from`.
     pub fn prepare<'lease, 'index, 'weights, 'arena, 'loan>(
         &'lease mut self,
         read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
         ws: &mut NativeBatchWorkspace<'ctx>,
-        resident: &'index mut OriginalQsaResidentIndex<'ctx>,
-        prior: &OriginalQsaIndexCheckpoint<'ctx>,
+        from: ResidentContinuation<'index, '_, 'ctx>,
         weights: OriginalQsaPromptWeights<'weights, 'ctx>,
     ) -> Result<OriginalQsaResidentSelection<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>> {
-        self.inner.prepare_resident(read, ws, resident, prior, weights)
+        self.inner.prepare_resident(read, ws, from, weights)
     }
     pub fn commit_prefix<'index, 'weights>(
         &mut self,

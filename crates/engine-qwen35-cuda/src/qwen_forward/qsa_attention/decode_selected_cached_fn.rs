@@ -98,7 +98,9 @@ impl<'ctx> AttendBuffers<'ctx> {
         let (q, k, v) =
             (q.ok_or(Error::CudaExecution)?, k.ok_or(Error::CudaExecution)?, v.ok_or(Error::CudaExecution)?);
         let y = self.y.as_mut().ok_or(Error::CudaExecution)?;
-        context.qsa_attend(q, k, v, y, width).map_err(attention_driver_error)?;
+        context
+            .qsa_attend(q, leleka_cuda_driver::QsaPackedKv { key: k, value: v }, y, width)
+            .map_err(attention_driver_error)?;
         // Refuse failure-only NaN before a following gate could mask it.
         download(self.y.as_ref().ok_or(Error::CudaExecution)?, Q)
     }

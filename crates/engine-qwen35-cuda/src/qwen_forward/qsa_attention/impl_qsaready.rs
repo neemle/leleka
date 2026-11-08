@@ -148,7 +148,9 @@ impl QsaAttentionStage {
         let k = upload_bytes(context, k)?;
         let v = upload_bytes(context, v)?;
         let mut y = allocate(context, Q)?;
-        context.qsa_attend(&q, &k, &v, &mut y, width).map_err(attention_driver_error)?;
+        context
+            .qsa_attend(&q, leleka_cuda_driver::QsaPackedKv { key: &k, value: &v }, &mut y, width)
+            .map_err(attention_driver_error)?;
         // Refuse failure-only NaN before a following gate could mask it.
         let attended = download(&y, Q)?;
         release([q, k, v, y])?;

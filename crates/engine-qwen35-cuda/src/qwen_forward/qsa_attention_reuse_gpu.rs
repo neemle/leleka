@@ -51,7 +51,7 @@ fn original_transfer_chain(
     let k = upload_bytes(context, keys).unwrap();
     let v = upload_bytes(context, values).unwrap();
     let mut y = allocate(context, Q).unwrap();
-    context.qsa_attend(&q, &k, &v, &mut y, width).unwrap();
+    context.qsa_attend(&q, leleka_cuda_driver::QsaPackedKv { key: &k, value: &v }, &mut y, width).unwrap();
     let attended = download(&y, Q).unwrap();
     release([q, k, v, y]).unwrap();
     let a = upload(context, &attended).unwrap();

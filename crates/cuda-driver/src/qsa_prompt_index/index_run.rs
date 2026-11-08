@@ -5,29 +5,21 @@ use super::run_phases::{HostStaging, RunPlan};
 use super::*;
 
 impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
-    #[allow(clippy::too_many_arguments)]
+    /// Uploads the prior image and the rows of `request`, runs the index program over them and checks the status
+    /// words and the selected IDs.
     pub(super) fn run(
         &mut self,
-        p0: u32,
-        t: u32,
-        pooled: &[f32],
-        tail: &[f32],
-        dead: &[f32],
-        raw: &[f32],
-        k: &[f32],
-        v: &[f32],
-        qfull: &[f32],
-        iq: &[f32],
-        gamma: [ffi::BufferHandle; 4],
-        out: [ffi::BufferHandle; 5],
+        request: &SelectRequest<'_>,
+        spans: IndexProgramSpans,
         ws: &mut NativeBatchWorkspace<'ctx>,
-        decode: bool,
     ) -> Result<()> {
+        let SelectRequest { prior, rows, is_decode: decode } = *request;
+        let (t, p0, out) = (rows.row_count, rows.first_position, spans.outputs);
         let (n, p) = (t as usize, p0 as usize);
-        self.upload_run_inputs(p, pooled, tail, dead, raw, qfull, iq)?;
+        self.upload_run_inputs(prior, &rows)?;
         let mut prepared = self.prepare_run((t, p0, decode), None, out[0])?;
-        self.push_run_commands(&mut prepared.commands, &prepared.plan, None, gamma, out)?;
-        let kv = Some([encode(k)?, encode(v)?]);
+        self.push_run_commands(&mut prepared.commands, &prepared.plan, None, spans)?;
+        let kv = Some([encode(rows.keys)?, encode(rows.values)?]);
         let (mut host, plan) = HostStaging::new(prepared, kv);
         self.execute_run(&plan, out, ws, &mut host)?;
         self.check_run_flags(&host.flags)?;

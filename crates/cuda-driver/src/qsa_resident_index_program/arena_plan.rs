@@ -7,6 +7,19 @@ use super::*;
 /// A launch of `qsa_late.cu`: (position in `commands` it runs before, grid, entry, block, arguments).
 pub(super) type LateLaunch = (usize, u32, usize, u32, crate::ple_batch_ffi::KernelArguments);
 
+/// The deferred `qsa_late.cu` launches and how many of them have run: they interleave with the recorded commands.
+pub(super) struct LateQueue<'a> {
+    pub(super) launches: &'a mut [LateLaunch],
+    pub(super) next: usize,
+}
+
+/// The rotary parameters of a decode step: the angle base and the device span of the per-head position words.
+#[derive(Clone, Copy)]
+struct DecodeRope {
+    theta: f32,
+    positions: ffi::BufferHandle,
+}
+
 /// The arguments of `run_resident_arena`.
 #[derive(Clone, Copy)]
 pub(super) struct ArenaCall {
@@ -83,18 +96,18 @@ impl ArenaPlan {
         shape: [i64; 3],
     ) -> Result<()> {
         match io.positions {
-            Some(positions) => self.norm_rope_decode(io.theta, data, gamma, positions, shape),
+            Some(positions) => self.norm_rope_decode(DecodeRope { theta: io.theta, positions }, data, gamma, shape),
             None => self.norm_rope_prompt(io, data, gamma, shape),
         }
     }
     fn norm_rope_decode(
         &mut self,
-        theta: f32,
+        rope: DecodeRope,
         data: ffi::BufferHandle,
         gamma: ffi::BufferHandle,
-        positions: ffi::BufferHandle,
         shape: [i64; 3],
     ) -> Result<()> {
+        let DecodeRope { theta, positions } = rope;
         let [heads, width, _] = shape;
         let (d, g, w) = (A::Address(data), A::Address(gamma), width as i32);
         self.push(Launch::DecodeRms(heads as u32), vec![d, g, A::Address(data), A::I32(w), A::F32(1e-6)])?;

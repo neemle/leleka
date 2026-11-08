@@ -125,3 +125,5 @@ use impl_drop_for_sharedexpertworkspace::first_refusal;
 use impl_drop_for_sharedexpertworkspace::staging;
 #[allow(unused_imports)]
 use impl_drop_for_sharedexpertworkspace::status_spans;
+#[allow(unused_imports)]
+use impl_drop_for_sharedexpertworkspace::{ProjectionDims, ProjectionScratch};

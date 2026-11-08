@@ -20,7 +20,10 @@ fn routed_hidden(
 ) -> Result<usize> {
     let context = transport.context;
     let gateup = transport.produce(Role::RoutedGu(slot, expert), |inputs, out| {
-        context.mtp_s2_gate_up_full(bank, expert, at(inputs, q)?, at(inputs, scales)?, out).map_err(moe_driver_error)
+        let input = leleka_cuda_driver::MtpQuantizedInput { values: at(inputs, q)?, scales: at(inputs, scales)? };
+        context
+            .mtp_s2_gate_up_full(leleka_cuda_driver::MtpS2SelectedExpert { bank, expert }, input, out)
+            .map_err(moe_driver_error)
     })?;
     let gateup_index = transport.validate(&gateup, Role::RoutedGu(slot, expert))?;
     let hidden = transport.produce(Role::RoutedHidden(slot, expert), |inputs, out| {
@@ -39,7 +42,10 @@ fn routed_down(
     let (q, scales) = transport.quantize(hidden_index, true)?;
     transport.release(hidden_index)?;
     let result = transport.produce(Role::RoutedDown(slot, expert), |inputs, out| {
-        context.mtp_s2_down_full(bank, expert, at(inputs, q)?, at(inputs, scales)?, out).map_err(moe_driver_error)
+        let input = leleka_cuda_driver::MtpQuantizedInput { values: at(inputs, q)?, scales: at(inputs, scales)? };
+        context
+            .mtp_s2_down_full(leleka_cuda_driver::MtpS2SelectedExpert { bank, expert }, input, out)
+            .map_err(moe_driver_error)
     });
     let cleanup = transport.release_all(&[q, scales]);
     let output = result?;

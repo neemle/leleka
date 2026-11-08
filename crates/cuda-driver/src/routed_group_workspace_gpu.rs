@@ -100,12 +100,12 @@ fn foreign_and_shape(
     let hidden = upload(foreign, &values(640, 1, false))?;
     let mut output = context.allocate(10240)?;
     let operation = (|| {
-        refused(workspace.project_down_columns(&matrix, &hidden, &mut output, 1, RoutedFormat::IQ4_NL), report)?;
+        let down_shape = RoutedDownShape { columns: 1, format: RoutedFormat::IQ4_NL };
+        refused(workspace.project_down_columns(&matrix, &hidden, &mut output, down_shape), report)?;
         let local = upload(context, &values(640, 1, false))?;
         let shape = (|| {
             let mut short = context.allocate(10236)?;
-            let result =
-                refused(workspace.project_down_columns(&matrix, &local, &mut short, 1, RoutedFormat::IQ4_NL), report);
+            let result = refused(workspace.project_down_columns(&matrix, &local, &mut short, down_shape), report);
             combine(result, short.release())
         })();
         combine(shape, local.release())?;
@@ -122,10 +122,10 @@ fn run(context: &Context<'_>, foreign: &Context<'_>) -> Result<Report> {
         report.witness_errors += usize::from(owner.allocated_bytes() != ALLOCATED_BYTES);
         for total in [64usize, 5, 1, 5] {
             for format in [RoutedFormat::IQ3_XXS, RoutedFormat::IQ2_S, RoutedFormat::IQ3_S, RoutedFormat::IQ4_XS] {
-                gu_case(context, owner, format, total, total != 64, &mut report)?;
+                gu_case(context, owner, ProofCase { format, total, changed: total != 64 }, &mut report)?;
             }
             for format in [RoutedFormat::IQ4_NL, RoutedFormat::Q2_0] {
-                down_case(context, owner, format, total, total != 64, &mut report)?;
+                down_case(context, owner, ProofCase { format, total, changed: total != 64 }, &mut report)?;
             }
         }
         foreign_and_shape(context, foreign, owner, &mut report)?;
@@ -182,6 +182,18 @@ fn original_first_group_workspace_all_products_active_spans_reset_and_cleanup() 
     eprintln!("ROUTED-GROUP-WORKSPACE {report:?}; bytes={ALLOCATED_BYTES}; cleanup=0; component_only=true");
 }
 
+/// The weight format, the column count and whether the activations take the changed pattern in one proof case.
+#[derive(Clone, Copy)]
+struct ProofCase {
+    format: RoutedFormat,
+    total: usize,
+    changed: bool,
+}
+/// The context that owns the buffers of a proof case and the workspace under test.
+struct Subject<'a, 'c, 'w, 'x> {
+    context: &'a Context<'c>,
+    workspace: &'w mut RoutedGroupWorkspace<'x>,
+}
 #[path = "routed_group_workspace_gpu/gu_case.rs"]
 mod gu_case;
 use gu_case::gu_case;

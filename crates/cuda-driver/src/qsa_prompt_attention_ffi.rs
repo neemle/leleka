@@ -8,6 +8,20 @@ pub(crate) enum Arg {
     I64(i64),
     F32(f32),
 }
+/// Grid, block size and dynamic shared memory of one kernel launch: the launch extent the kernel runs with.
+#[derive(Clone, Copy)]
+pub(crate) struct LaunchGeometry {
+    pub(crate) grid: [u32; 3],
+    pub(crate) block: u32,
+    pub(crate) shared_bytes: u32,
+}
+impl LaunchGeometry {
+    /// The launch extent `grid` blocks of `block` threads with `shared_bytes` of dynamic shared memory.
+    #[inline]
+    pub(crate) const fn new(grid: [u32; 3], block: u32, shared_bytes: u32) -> Self {
+        Self { grid, block, shared_bytes }
+    }
+}
 pub(crate) struct Arguments {
     values: Box<[Arg]>,
     pointers: Vec<*mut c_void>,
@@ -153,12 +167,11 @@ mod enabled {
         pub(crate) fn launch(
             &self,
             index: usize,
-            grid: [u32; 3],
-            block: u32,
-            shared: u32,
+            geometry: LaunchGeometry,
             stream: usize,
             args: &mut Arguments,
         ) -> Result<()> {
+            let LaunchGeometry { grid, block, shared_bytes: shared } = geometry;
             if grid.contains(&0)
                 || !matches!(block, 64 | 128 | 256 | 1024)
                 || !matches!(shared, 0 | 45584 | 37904 | 46096 | 54288)
@@ -254,7 +267,7 @@ impl Module {
     pub(crate) fn caps(&self) -> [u32; 3] {
         [0; 3]
     }
-    pub(crate) fn launch(&self, _: usize, _: [u32; 3], _: u32, _: u32, _: usize, _: &mut Arguments) -> Result<()> {
+    pub(crate) fn launch(&self, _: usize, _: LaunchGeometry, _: usize, _: &mut Arguments) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn close(self) -> Result<()> {

@@ -1,7 +1,7 @@
 //! Moved out of the parent file by STRA-338 (same module path as before).
 
 use super::*;
-use crate::Driver;
+use crate::{Driver, GrReadInputs, GrReadOutputs};
 const OUTPUT_BYTES: [usize; 6] = [40960, 1280, 1280, 40960, 40960, 10240];
 fn execute_read(
     context: &Context<'_>,
@@ -13,7 +13,9 @@ fn execute_read(
     let [residual, gamma, dw, uw] = inputs;
     let [xn, down, activated, gates, products, mixed] = outputs;
     if queued {
-        context.gr_read_chain_queued(residual, gamma, dw, uw, epsilon, xn, down, activated, gates, products, mixed)
+        let read = GrReadInputs { residual, gamma, down_weights: dw, up_weights: uw };
+        let written = GrReadOutputs { normalized: xn, down, activated, gates, products, mixed };
+        context.gr_read_chain_queued(read, epsilon, written)
     } else {
         context.gr_norm_f32(residual, gamma, epsilon, xn)?;
         context.gr_down_projection_bf16_f32(dw, xn, down)?;

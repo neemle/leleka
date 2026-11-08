@@ -154,7 +154,9 @@ pub(super) fn launch_down_in_workspace<'ctx>(
     format: RoutedFormat,
 ) -> Result<std::result::Result<(), DriverError>> {
     Ok(match matrix {
-        CachedMoeMatrix::Raw(raw) => workspace.project_down_columns(raw, input, out, columns, format),
+        CachedMoeMatrix::Raw(raw) => {
+            workspace.project_down_columns(raw, input, out, leleka_cuda_driver::RoutedDownShape { columns, format })
+        }
         CachedMoeMatrix::Dual(actual, owner) => {
             if dual_routed_format(actual) != format {
                 return Err(Error::IdentityMismatch);

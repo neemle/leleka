@@ -3,7 +3,7 @@ use super::project_group_direct_fn::DirectGroup;
 use super::project_group_shared_fns::{down_format, gate_up_format, packet_targets};
 use super::project_group_source_consumers_fn::check_source_members;
 use super::*;
-use leleka_cuda_driver::{RoutedResidentQueue, RoutedResidentRefusal, RoutedResidentWeights};
+use leleka_cuda_driver::{RoutedResidentOutputs, RoutedResidentQueue, RoutedResidentRefusal, RoutedResidentWeights};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn project_group_packets<'ctx>(
@@ -154,7 +154,9 @@ impl<'a, 'ctx> QueueRun<'a, 'ctx> {
     ) -> Result<()> {
         let weights = self.resident_weights(raw);
         let [gate, up, hidden, down] = outputs;
-        let complete = queue.compose(weights, &self.refs, gate, up, hidden, down).map_err(driver_error)?;
+        let complete = queue
+            .compose(weights, &self.refs, RoutedResidentOutputs { gate, up, hidden, down })
+            .map_err(driver_error)?;
         match complete.numerical_refusal() {
             Some(RoutedResidentRefusal::DownQuant) => {
                 return self.down_refusal(complete.completed_hidden(), raw[2], observed_cancel);

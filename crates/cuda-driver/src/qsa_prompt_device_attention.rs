@@ -5,11 +5,10 @@ impl<'ctx> QsaPromptAttention<'ctx> {
     pub(crate) fn attend_original_arena(
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
-        stage: &QsaPromptStage<'ctx>,
-        kv: &QsaPromptKv<'ctx>,
-        snapshot: &QsaKvSnapshot,
+        attended: QsaAttendedKv<'_, '_, 'ctx>,
         inputs: &crate::qsa_prompt_index::OriginalQsaDeviceSelection<'_, '_, '_, 'ctx>,
     ) -> Result<()> {
+        let QsaAttendedKv { stage, kv, snapshot } = attended;
         let t = inputs.rows();
         // Original qsa_prompt_attn_batch choice over the resident INT8 pools: v2 on every sm_80+ card unless the
         // STRATA_PROMPT_ATTN_V1 debug arm was requested through `set_switches`.

@@ -1,15 +1,21 @@
 //! Same literal attention on the real selected query/IDs/steps/attn arena.
-use super::impl_qsapromptattention::{AttnPasses, admit_budget};
+use super::impl_qsapromptattention::{AttnPasses, KernelEntry, admit_budget};
 use super::*;
+/// The resident prompt KV one attention pass reads: the transport stage, the mapped journal and the prefix fixing its
+/// extent. They travel together because the attention addresses the pools through all three.
+pub(crate) struct OriginalQsaAttendedKv<'a, 'ctx> {
+    pub(crate) stage: &'a crate::qsa_prompt_kv::OriginalQsaResidentTransport<'ctx>,
+    pub(crate) kv: &'a crate::qsa_prompt_kv::OriginalQsaMappedJournal<'ctx>,
+    pub(crate) snapshot: &'a crate::qsa_prompt_kv::OriginalQsaMappedPrefix,
+}
 impl<'ctx> QsaPromptAttention<'ctx> {
     pub(crate) fn attend_resident_arena(
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
-        stage: &crate::qsa_prompt_kv::OriginalQsaResidentTransport<'ctx>,
-        kv: &crate::qsa_prompt_kv::OriginalQsaMappedJournal<'ctx>,
-        snapshot: &crate::qsa_prompt_kv::OriginalQsaMappedPrefix,
+        attended: OriginalQsaAttendedKv<'_, 'ctx>,
         inputs: &crate::qsa_prompt_index::OriginalQsaResidentSelection<'_, '_, '_, '_, '_, 'ctx>,
     ) -> Result<()> {
+        let OriginalQsaAttendedKv { stage, kv, snapshot } = attended;
         let t = inputs.rows();
         // Original qsa_prompt_attn_batch kernel choice (see qsa_prompt_attention_select): v2 unless the debug arm.
         let kernel = self.selected_kernel()?;
@@ -70,12 +76,10 @@ impl<'ctx> OriginalQsaResidentAttention<'ctx> {
     pub(crate) fn attend_resident_arena(
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
-        stage: &crate::qsa_prompt_kv::OriginalQsaResidentTransport<'ctx>,
-        kv: &crate::qsa_prompt_kv::OriginalQsaMappedJournal<'ctx>,
-        snapshot: &crate::qsa_prompt_kv::OriginalQsaMappedPrefix,
+        attended: OriginalQsaAttendedKv<'_, 'ctx>,
         inputs: &crate::qsa_prompt_index::OriginalQsaResidentSelection<'_, '_, '_, '_, '_, 'ctx>,
     ) -> Result<()> {
-        self.inner.attend_resident_arena(w, stage, kv, snapshot, inputs)
+        self.inner.attend_resident_arena(w, attended, inputs)
     }
 }
 impl<'ctx> QsaPromptAttention<'ctx> {
@@ -111,22 +115,19 @@ impl<'ctx> QsaPromptAttention<'ctx> {
             e
         })
     }
-    #[allow(clippy::too_many_arguments)]
+    /// Runs one launch of the attention module under the failure bookkeeping of the resident owner.
     fn run_resident(
         &mut self,
-        variants: bool,
+        entry: KernelEntry,
         w: &mut NativeBatchWorkspace<'ctx>,
-        index: usize,
-        grid: [u32; 3],
-        block: u32,
-        shared: u32,
+        geometry: LaunchGeometry,
         mut a: Arguments,
     ) -> Result<()> {
         self.validate_resident()?;
         w.validate_context(self.context)?;
         let g = self.enter_or_fail(w)?;
         let dependency = self.context.driver.api.synchronize();
-        let op = dependency.and_then(|()| self.launch_variant(variants, w, (index, grid, block, shared), &mut a));
+        let op = dependency.and_then(|()| self.launch_variant(entry, w, geometry, &mut a));
         let sync = w.blas()?.synchronize();
         let pop = g.finish();
         if sync.is_err() || pop.is_err() {

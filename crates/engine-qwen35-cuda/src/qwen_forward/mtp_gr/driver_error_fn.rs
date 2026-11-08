@@ -112,6 +112,12 @@ struct FusedWeights<'a, 'k> {
     up: Dev<'a, 'k>,
     weights: Dev<'a, 'k>,
 }
+impl<'a, 'k> FusedWeights<'a, 'k> {
+    /// The four weights as the driver's fused GR operand group.
+    fn driver_weights(&self) -> leleka_cuda_driver::MtpGrWeights<'a, 'k> {
+        leleka_cuda_driver::MtpGrWeights { norm: self.norm, down: self.down, up: self.up, inject: self.weights }
+    }
+}
 /// Per-call device scratch of the fused read; released together with the residual input.
 struct FusedScratch<'a> {
     lo: leleka_cuda_driver::DeviceBuffer<'a>,
@@ -192,12 +198,14 @@ fn fused_attention(
     streams: &[f32],
 ) -> Result<Candidate> {
     let FusedScratch { lo, rs, injection, mixed } = scratch;
-    context.mtp_gr_attention_down(r, w.norm, w.down, w.weights, lo, rs, injection).map_err(driver_error)?;
+    let weights = w.driver_weights();
+    let mut products = leleka_cuda_driver::MtpGrProducts { low_rank: lo, rms_scales: rs, injection_scores: injection };
+    context.mtp_gr_attention_down(r, weights, &mut products).map_err(driver_error)?;
     // Validate every completed component before the up entry consumes it.
-    let _ = download(lo, H)?;
-    let _ = download(rs, 4)?;
-    let inject = download(injection, 4)?;
-    context.mtp_gr_attention_up(r, w.norm, w.up, lo, rs, mixed).map_err(driver_error)?;
+    let _ = download(products.low_rank, H)?;
+    let _ = download(products.rms_scales, 4)?;
+    let inject = download(products.injection_scores, 4)?;
+    context.mtp_gr_attention_up(r, weights, &products, mixed).map_err(driver_error)?;
     let mut retained = reserve(STREAMS)?;
     retained.extend_from_slice(streams);
     Ok(Candidate { streams: retained.into_boxed_slice(), mixed: download(mixed, N)?, inject })
@@ -225,10 +233,15 @@ fn fused_mlp_run(
     out: &mut leleka_cuda_driver::DeviceBuffer<'_>,
 ) -> Result<Candidate> {
     let FusedScratch { lo, rs, injection, mixed } = scratch;
-    context.mtp_gr_mlp_down(r, bo, previous, w.norm, w.down, w.weights, lo, rs, injection).map_err(driver_error)?;
-    let _ = download(lo, H)?;
-    let _ = download(rs, 4)?;
-    let inject = download(injection, 4)?;
-    context.mtp_gr_mlp_up(r, bo, previous, w.norm, w.up, lo, rs, out, mixed).map_err(driver_error)?;
-    Ok(Candidate { streams: download(out, STREAMS)?, mixed: download(mixed, N)?, inject })
+    let residual =
+        leleka_cuda_driver::MtpGrMlpResidual { streams: r, previous_block_output: bo, previous_injection: previous };
+    let weights = w.driver_weights();
+    let mut products = leleka_cuda_driver::MtpGrProducts { low_rank: lo, rms_scales: rs, injection_scores: injection };
+    context.mtp_gr_mlp_down(residual, weights, &mut products).map_err(driver_error)?;
+    let _ = download(products.low_rank, H)?;
+    let _ = download(products.rms_scales, 4)?;
+    let inject = download(products.injection_scores, 4)?;
+    let mut outputs = leleka_cuda_driver::MtpGrMlpOutputs { residual_out: out, mixed };
+    context.mtp_gr_mlp_up(residual, weights, &products, &mut outputs).map_err(driver_error)?;
+    Ok(Candidate { streams: download(outputs.residual_out, STREAMS)?, mixed: download(outputs.mixed, N)?, inject })
 }

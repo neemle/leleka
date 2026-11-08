@@ -30,6 +30,13 @@ pub struct QsaSelectedKvWorkspace<'ctx> {
     failed: Cell<bool>,
 }
 
+/// The KV cells a selected-KV request fills: their slots and the packed K and V rows to scatter into them.
+#[derive(Clone, Copy, Default)]
+pub struct QsaKvMisses<'a> {
+    pub slots: &'a [u32],
+    pub keys: &'a [u8],
+    pub values: &'a [u8],
+}
 pub struct QsaSelectedKvProducts<'lease, 'ctx> {
     workspace: &'lease mut QsaSelectedKvWorkspace<'ctx>,
     width: u32,

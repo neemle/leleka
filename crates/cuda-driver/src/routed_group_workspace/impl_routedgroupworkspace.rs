@@ -73,9 +73,9 @@ impl RoutedGroupWorkspace<'_> {
         weight_owner: NativeWeights<'_, '_>,
         hidden: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
-        total: usize,
-        format: RoutedFormat,
+        shape: RoutedDownShape,
     ) -> Result<()> {
+        let RoutedDownShape { columns: total, format } = shape;
         let (operation, io) = self.admit_down(weight_owner, hidden, output, (total, format))?;
         let result = (|| {
             let (q8, flag) = self.down_scratch(&io, total * 720)?;

@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::{GdnConvResult, GdnGates, GdnOutNormInput, GdnStepProducts, GdnStepResult};
 
 pub(super) fn bytes(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
@@ -184,20 +185,17 @@ impl<'a> Row<'a> {
 
 /// Independent original sequence: every launch separately completed.
 pub(super) fn scalar(context: &Context<'_>, row: &mut Row<'_>) -> Result<()> {
-    context.gdn_conv_silu_f32(&row.history, &row.qkv, &row.weights, &mut row.next_history, &mut row.raw, &mut row.h)?;
+    let conv = GdnConvResult { next_history: &mut row.next_history, raw: &mut row.raw, activated: &mut row.h };
+    context.gdn_conv_silu_f32(&row.history, &row.qkv, &row.weights, conv)?;
     context.gdn_qk_l2_f32(&row.h, &mut row.qk, EPSILON)?;
     context.gdn_beta_sigmoid_f32(&row.beta_raw, &mut row.sigmoid)?;
     context.gdn_gate_softplus_f32(&row.alpha, &row.dt, &row.a, &mut row.gate)?;
-    context.gdn_step_from_products_f32(
-        &row.state,
-        &row.qk,
-        &row.h,
-        &row.gate,
-        &row.sigmoid,
-        &mut row.next_state,
-        &mut row.readout,
-    )?;
-    context.gdn_out_norm_f32(&row.readout, &row.z, &row.gamma, &mut row.normalized, EPSILON)
+    let products = GdnStepProducts { qk_normalized: &row.qk, conv_activated: &row.h };
+    let gates = GdnGates { gate: &row.gate, beta: &row.sigmoid };
+    let result = GdnStepResult { next_state: &mut row.next_state, output: &mut row.readout };
+    context.gdn_step_from_products_f32(&row.state, products, gates, result)?;
+    let readout = GdnOutNormInput { readout: &row.readout, z: &row.z };
+    context.gdn_out_norm_f32(readout, &row.gamma, &mut row.normalized, EPSILON)
 }
 
 pub(super) fn queued<'q>(queue: &'q mut GdnRowQueue<'_>, row: &'q Row<'_>) -> Result<GdnRowCompletion> {

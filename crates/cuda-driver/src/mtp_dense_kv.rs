@@ -127,14 +127,12 @@ impl MtpDenseKvRing<'_> {
         if self.next_position != Some(position + 1) {
             return Err(Error::InvalidQwenShape);
         }
-        let result = self.context.mtp_dense_attend_ring_f16(
-            query,
-            self.keys.as_ref().ok_or(Error::ContextPoisoned)?,
-            self.values.as_ref().ok_or(Error::ContextPoisoned)?,
-            output,
-            position,
-            start * ROW,
-        );
+        let kv = crate::MtpDenseKv {
+            keys: self.keys.as_ref().ok_or(Error::ContextPoisoned)?,
+            values: self.values.as_ref().ok_or(Error::ContextPoisoned)?,
+        };
+        let window = crate::MtpRingWindow { position, offset: start * ROW };
+        let result = self.context.mtp_dense_attend_ring_f16(query, kv, output, window);
         // Prelaunch refusal does not mutate the mirror. Transport/context failures
         // invalidate its numerical reuse along with the actor's failure flag.
         if result.is_err() {

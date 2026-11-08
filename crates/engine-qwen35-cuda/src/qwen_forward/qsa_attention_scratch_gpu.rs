@@ -115,8 +115,11 @@ impl<'a, 'c> Rig<'a, 'c> {
     }
     fn attend(&self, slot: &mut ScratchBuffers<'c>, case: &Case, k: &DeviceBuffer<'_>, v: &DeviceBuffer<'_>) {
         let width = case.width;
-        slot.attend_by(&case.query, |q, y| self.context.qsa_attend(q, k, v, y, width).map_err(attention_driver_error))
-            .unwrap();
+        let packed_kv = leleka_cuda_driver::QsaPackedKv { key: k, value: v };
+        slot.attend_by(&case.query, |q, y| {
+            self.context.qsa_attend(q, packed_kv, y, width).map_err(attention_driver_error)
+        })
+        .unwrap();
     }
     fn prove_case(&self, case: &Case) -> usize {
         let (context, matrix) = (self.context, self.matrix);
@@ -198,7 +201,7 @@ impl<'a, 'c> Rig<'a, 'c> {
         assert!(matches!(
             slot.attend_by(&case.query, |q, y| self
                 .foreign
-                .qsa_attend(q, k, v, y, width)
+                .qsa_attend(q, leleka_cuda_driver::QsaPackedKv { key: k, value: v }, y, width)
                 .map_err(attention_driver_error)),
             Err(Error::IdentityMismatch)
         ));

@@ -9,7 +9,8 @@ use super::{
 };
 use crate::model_binding::qwen4exp_input::{BindingIdentity, GrRole, ModelBinding, QsaMatrixRole, QsaWeights};
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, NativeBatchWorkspace, QsaPromptIndexPrefix, QsaPromptIndexWorkspace, QsaPromptSelection,
+    Context, DeviceBuffer, NativeBatchWorkspace, QsaChunkRows, QsaIndexPrior, QsaPromptIndexPrefix,
+    QsaPromptIndexWorkspace, QsaPromptSelection,
 };
 use std::rc::Rc;
 fn driver(error: leleka_cuda_driver::Error) -> Error {
@@ -116,7 +117,17 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
         let p = u32::try_from(txn.position().get()).map_err(|_| Error::InvalidPosition)?;
         let gamma = cache.qsa_norms(entry)?;
         let DecodeRows { raw, k, v, qfull, iq } = rows;
-        owner.append_select_decode(p, &pooled, &tail, &dead, raw, k, v, qfull, iq, gamma, workspace).map_err(driver)
+        let prior = QsaIndexPrior { pooled: &pooled, tail: &tail, dead: &dead };
+        let rows = QsaChunkRows {
+            first_position: p,
+            row_count: 1,
+            raw_scores: raw,
+            keys: k,
+            values: v,
+            full_query: qfull,
+            index_query: iq,
+        };
+        owner.append_select_decode(prior, rows, gamma, workspace).map_err(driver)
     }
     /// The index is closed again when it does not validate against the step it was made for.
     fn checked(

@@ -21,6 +21,12 @@ struct DownIo<'b, 'a> {
     total: usize,
     format: RoutedFormat,
 }
+impl DownIo<'_, '_> {
+    /// The column count and format of this case as a down projection shape.
+    fn down_shape(&self) -> RoutedDownShape {
+        RoutedDownShape { columns: self.total, format: self.format }
+    }
+}
 impl<'a> DownOwners<'a> {
     /// The owners as the buffers of a case, and the dual-format weights.
     fn split(&mut self, total: usize, format: RoutedFormat) -> Result<(DownIo<'_, 'a>, &MmqWeights<'a>)> {
@@ -45,13 +51,11 @@ fn release_down(owners: DownOwners<'_>) -> Result<()> {
 pub(super) fn down_case(
     context: &Context<'_>,
     workspace: &mut RoutedGroupWorkspace<'_>,
-    format: RoutedFormat,
-    total: usize,
-    changed: bool,
+    case: ProofCase,
     report: &mut Report,
 ) -> Result<()> {
     let mut owners = DownOwners::default();
-    let operation = down_run(context, workspace, &mut owners, (format, total, changed), report);
+    let operation = down_run(context, workspace, &mut owners, (case.format, case.total, case.changed), report);
     combine(operation, release_down(owners))
 }
 /// Upload the matrix and the hidden rows and allocate the products; the hidden rows as uploaded.
@@ -108,7 +112,7 @@ fn down_first(
     let allocated = context.allocated_bytes();
     workspace.q8.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&[0xa5; Q8_BYTES])?;
     workspace.status.as_mut().ok_or(Error::ContextPoisoned)?.copy_from(&u32::MAX.to_le_bytes())?;
-    workspace.project_down_columns(io.matrix, io.hidden, io.output, io.total, io.format)?;
+    workspace.project_down_columns(io.matrix, io.hidden, io.output, io.down_shape())?;
     compare(&original, &read(io.output)?, report);
     scratch_witnesses(workspace, io.total, report)?;
     Ok(allocated)
@@ -149,7 +153,7 @@ fn down_fault(
         io.reference,
         DownColumns { total: io.total, format: io.format },
     );
-    let new = workspace.project_down_columns(io.matrix, io.hidden, io.output, io.total, io.format);
+    let new = workspace.project_down_columns(io.matrix, io.hidden, io.output, io.down_shape());
     report.guards += 1;
     report.refusals +=
         usize::from(matches!(&old, Err(Error::InvalidQ8Activation)) && matches!(&new, Err(Error::InvalidQ8Activation)));
@@ -178,7 +182,7 @@ fn down_recover(
         DownColumns { total: io.total, format: io.format },
     )?;
     let original = read(io.reference)?;
-    workspace.project_down_columns(io.matrix, io.hidden, io.output, io.total, io.format)?;
+    workspace.project_down_columns(io.matrix, io.hidden, io.output, io.down_shape())?;
     compare(&original, &read(io.output)?, report);
     report.resets += 1;
     Ok(())
@@ -192,9 +196,25 @@ fn down_refusals(
     report: &mut Report,
 ) -> Result<()> {
     for count in [0, 65, usize::MAX] {
-        refused(workspace.project_down_columns(io.matrix, io.hidden, io.output, count, io.format), report)?;
+        refused(
+            workspace.project_down_columns(
+                io.matrix,
+                io.hidden,
+                io.output,
+                RoutedDownShape { columns: count, format: io.format },
+            ),
+            report,
+        )?;
     }
-    refused(workspace.project_down_columns(io.matrix, io.hidden, io.output, io.total, RoutedFormat::IQ3_S), report)?;
+    refused(
+        workspace.project_down_columns(
+            io.matrix,
+            io.hidden,
+            io.output,
+            RoutedDownShape { columns: io.total, format: RoutedFormat::IQ3_S },
+        ),
+        report,
+    )?;
     report.witness_errors += usize::from(context.allocated_bytes() != allocated || workspace.is_failed());
     Ok(())
 }

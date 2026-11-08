@@ -1,6 +1,6 @@
 //! Literal Original clock state and mapped-host miss copy. No selectable policy or public address.
 //! The resident page count (`n_slots`, `--kv-resident` / 4) is fixed per owner at construction.
-use crate::qsa_prompt_attention_ffi::{Arg, Arguments, Module};
+use crate::qsa_prompt_attention_ffi::{Arg, Arguments, LaunchGeometry, Module};
 use crate::qsa_prompt_kv::checked;
 use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
 use leleka_context::geometry::{RESOLVE_BLOCK, stream_map_bytes};
@@ -31,6 +31,19 @@ pub struct KvStreamCounters {
     pub calls: u64,
     /// A call named more blocks than the window holds (never with a legal window; the attention masks them).
     pub overflow: bool,
+}
+/// The device addresses of the selected block IDs and steps of the `row_count` query rows a resolve pass looks up.
+#[derive(Clone, Copy)]
+pub(crate) struct SelectedRows {
+    pub(crate) ids: u64,
+    pub(crate) steps: u64,
+    pub(crate) row_count: usize,
+}
+/// The host (pinned) and resident (VRAM) KV pool addresses a resolve pass copies missed pages between.
+#[derive(Clone, Copy)]
+pub(crate) struct PoolAddresses {
+    pub(crate) host: [u64; 4],
+    pub(crate) resident: [u64; 4],
 }
 pub(crate) struct Resolver<'ctx> {
     context: &'ctx Context<'ctx>,
@@ -125,18 +138,18 @@ impl<'ctx> Resolver<'ctx> {
         }
         Ok(v)
     }
+    /// Runs kernel `i` of the resolver module on the workspace stream; any failure marks the owners failed.
     fn run(
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
         i: usize,
-        grid: [u32; 3],
-        block: u32,
+        geometry: LaunchGeometry,
         mut a: Arguments,
     ) -> Result<()> {
         self.validate()?;
         w.validate_context(self.context)?;
         let g = self.context.enter()?;
-        let op = self.launch_synced(w, (i, grid, block), &mut a);
+        let op = self.launch_synced(w, (i, geometry), &mut a);
         let sync = w.blas()?.synchronize();
         let pop = g.finish();
         self.settle_run(w, a, (&op, &sync, &pop));
@@ -146,11 +159,11 @@ impl<'ctx> Resolver<'ctx> {
     fn launch_synced(
         &self,
         w: &NativeBatchWorkspace<'ctx>,
-        (i, grid, block): (usize, [u32; 3], u32),
+        (i, geometry): (usize, LaunchGeometry),
         a: &mut Arguments,
     ) -> Result<()> {
         self.context.driver.api.synchronize().and_then(|()| {
-            self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(i, grid, block, 0, w.blas()?.stream(), a)
+            self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(i, geometry, w.blas()?.stream(), a)
         })
     }
     /// Keeps the arguments alive when the stream or context state is unknown and marks the owners failed on any error.
@@ -179,7 +192,7 @@ impl<'ctx> Resolver<'ctx> {
         values.push(Arg::I64(pages as i64));
         values.push(Arg::I64(self.n_slots as i64));
         let a = Arguments::new(values)?;
-        self.run(w, 0, [128, 1, 1], 256, a)?;
+        self.run(w, 0, LaunchGeometry::new([128, 1, 1], 256, 0), a)?;
         self.epoch = 0;
         Ok(())
     }
@@ -204,19 +217,18 @@ impl<'ctx> Resolver<'ctx> {
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
         table: u64,
-        ids: u64,
-        steps: u64,
-        t: usize,
-        host: [u64; 4],
-        resident: [u64; 4],
+        selection: SelectedRows,
+        pools: PoolAddresses,
     ) -> Result<()> {
+        let SelectedRows { ids, steps, row_count: t } = selection;
+        let PoolAddresses { host, resident } = pools;
         if !(1..=3).contains(&t) || t * BLOCKS_PER_QUERY > self.n_slots {
             return Err(Error::InvalidQwenShape);
         }
         let epoch = self.epoch.checked_add(1).ok_or(Error::InvalidQwenShape)?;
         let (a, copy) = self.resolve_arguments(table, (ids, steps, t), (host, resident))?;
-        self.run(w, 1, [1, 1, 1], 1024, a)?;
-        self.run(w, 2, [96, 1, 1], 128, copy)?;
+        self.run(w, 1, LaunchGeometry::new([1, 1, 1], 1024, 0), a)?;
+        self.run(w, 2, LaunchGeometry::new([96, 1, 1], 128, 0), copy)?;
         self.epoch = epoch;
         Ok(())
     }

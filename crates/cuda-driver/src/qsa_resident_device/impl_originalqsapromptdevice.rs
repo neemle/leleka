@@ -11,13 +11,20 @@ struct ResidentSpans {
     qfull: ffi::BufferHandle,
     iq: ffi::BufferHandle,
 }
-/// One resident index run: the first position, the row count and the norm weights.
+/// One resident index run: the first position, the row count, the norm weights, the spans and the clock of the
+/// command profile (`None` when it is off).
 struct ResidentJob {
     p: usize,
     p0: u32,
     t: usize,
     gamma: [ffi::BufferHandle; 4],
     spans: ResidentSpans,
+    mark: Option<std::time::Instant>,
+}
+/// What a failed resident run must undo: the checkpoint to restore and the raw rows that were retained for it.
+struct ResidentRollback<'a, 'ctx> {
+    start: &'a OriginalQsaIndexCheckpoint<'ctx>,
+    raw_rows: DeviceBuffer<'ctx>,
 }
 /// Charge the time since `mark` to the `index` entry of the QSA command profile and restart the clock (a no-op when
 /// profiling is off, when `mark` is `None`).
@@ -38,26 +45,33 @@ impl ResidentJob {
         resident.in_flight = true;
         resident.unpublished = true;
         let (s, t) = (&self.spans, self.t as u32);
-        resident.placed(index, |w| w.run_resident_arena(self.p0, t, s.raw, s.qfull, s.iq, self.gamma, s.out, ws, false))
+        let rows = ArenaRows {
+            first_position: self.p0,
+            row_count: t,
+            raw_scores: s.raw,
+            full_query: s.qfull,
+            index_query: s.iq,
+        };
+        let spans = IndexProgramSpans { norm_weights: self.gamma, outputs: s.out };
+        resident.placed(index, |w| w.run_resident_arena(rows, spans, ws, false))
     }
 }
 impl<'ctx> OriginalQsaPromptDevice<'ctx> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn prepare_resident<'lease, 'index, 'weights, 'arena, 'loan>(
         &'lease mut self,
         read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
         ws: &mut NativeBatchWorkspace<'ctx>,
-        resident: &'index mut OriginalQsaResidentIndex<'ctx>,
-        prior: &OriginalQsaIndexCheckpoint<'ctx>,
+        from: ResidentContinuation<'index, '_, 'ctx>,
         weights: OriginalQsaPromptWeights<'weights, 'ctx>,
     ) -> Result<OriginalQsaResidentSelection<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>> {
+        let ResidentContinuation { resident, prior } = from;
         let (p, p0, t) = self.resident_bounds(&read, resident, prior)?;
         let start = resident.checkpoint(ws)?;
         let raw_rows = self.context.allocate(t * 512)?;
         let (w, gamma) = self.admit(&read, &weights, ws)?;
-        let mut mark = self.project_resident(&read, ws, &w, &weights)?;
-        let job = ResidentJob { p, p0, t, gamma, spans: self.run_spans(&read, t)? };
-        let raw_rows = self.run_resident(resident, ws, &job, (&start, raw_rows), &mut mark)?;
+        let mark = self.project_resident(&read, ws, &w, &weights)?;
+        let mut job = ResidentJob { p, p0, t, gamma, spans: self.run_spans(&read, t)?, mark };
+        let raw_rows = self.run_resident(resident, ws, &mut job, ResidentRollback { start: &start, raw_rows })?;
         let gamma = weights.norms[3];
         let batch = OriginalQsaIndexBatch { owner: resident, start, raw: Some(raw_rows), gamma, rows: t };
         Ok(OriginalQsaResidentSelection { owner: self, read, p0, batch })
@@ -122,7 +136,8 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         for (i, name, n) in [(0, "Kc", 512), (1, "Vc", 512), (2, "Qf", 12288), (3, "idx_raw", 128), (4, "q_idx", 512)] {
             let kind = if i < 3 { Some(weights.kinds[i]) } else { None };
             let x = if i < 3 { half } else { high };
-            self.project(read, ws, w[i], kind, n, 2560, x, arena_span(read, name, n * 4)?)?;
+            let weight = ProjectionWeight { handle: w[i], kind, output_width: n, input_width: 2560 };
+            self.project(read, ws, weight, ProjectionSpans { input: x, output: arena_span(read, name, n * 4)? })?;
             lap(&mut mark, i + 1, ["proj K", "proj V", "proj Q", "proj idxK", "proj idxQ"][i]);
         }
         Ok(mark)
@@ -154,13 +169,13 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         &mut self,
         resident: &mut OriginalQsaResidentIndex<'ctx>,
         ws: &mut NativeBatchWorkspace<'ctx>,
-        job: &ResidentJob,
-        (start, raw_rows): (&OriginalQsaIndexCheckpoint<'ctx>, DeviceBuffer<'ctx>),
-        mark: &mut Option<std::time::Instant>,
+        job: &mut ResidentJob,
+        rollback: ResidentRollback<'_, 'ctx>,
     ) -> Result<DeviceBuffer<'ctx>> {
+        let ResidentRollback { start, raw_rows } = rollback;
         let index = self.index.as_mut().ok_or(Error::ContextPoisoned)?;
         let operation = job.run_index(resident, index, ws);
-        lap(mark, 6, "index+norm+rope run");
+        lap(&mut job.mark, 6, "index+norm+rope run");
         let copied = match operation {
             Ok(()) => {
                 let retained = raw_rows.handle.ok_or(Error::ContextPoisoned)?;
@@ -169,9 +184,9 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
             Err(primary) => Err(primary),
         };
         if let Err(primary) = copied {
-            return self.abort_resident(resident, ws, start, raw_rows, primary);
+            return self.abort_resident(resident, ws, ResidentRollback { start, raw_rows }, primary);
         }
-        lap(mark, 7, "copy raw rows");
+        lap(&mut job.mark, 7, "copy raw rows");
         resident.provisional_end(job.p + job.t);
         Ok(raw_rows)
     }
@@ -180,10 +195,10 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         &self,
         resident: &mut OriginalQsaResidentIndex<'ctx>,
         ws: &mut NativeBatchWorkspace<'ctx>,
-        start: &OriginalQsaIndexCheckpoint<'ctx>,
-        raw_rows: DeviceBuffer<'ctx>,
+        rollback: ResidentRollback<'_, 'ctx>,
         primary: Error,
     ) -> Result<T> {
+        let ResidentRollback { start, raw_rows } = rollback;
         let cleanup = resident.restore_private(ws, start);
         if cleanup.is_ok() {
             resident.in_flight = false;

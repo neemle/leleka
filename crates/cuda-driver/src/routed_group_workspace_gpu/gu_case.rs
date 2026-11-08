@@ -48,23 +48,22 @@ fn release_gu(inputs: Vec<DeviceBuffer<'_>>, owners: GuOwners<'_>) -> Result<()>
 pub(super) fn gu_case(
     context: &Context<'_>,
     workspace: &mut RoutedGroupWorkspace<'_>,
-    format: RoutedFormat,
-    total: usize,
-    changed: bool,
+    case: ProofCase,
     report: &mut Report,
 ) -> Result<()> {
     let mut owners = GuOwners::default();
     let mut inputs = Vec::new();
-    let operation = gu_run(context, workspace, (&mut owners, &mut inputs), (format, total, changed), report);
+    let operation = gu_run(context, workspace, (&mut owners, &mut inputs), case, report);
     combine(operation, release_gu(inputs, owners))
 }
 fn gu_run<'a>(
     context: &'a Context<'_>,
     workspace: &mut RoutedGroupWorkspace<'_>,
     (owners, inputs): (&mut GuOwners<'a>, &mut Vec<DeviceBuffer<'a>>),
-    (format, total, changed): (RoutedFormat, usize, bool),
+    case: ProofCase,
     report: &mut Report,
 ) -> Result<()> {
+    let ProofCase { format, total, changed } = case;
     let raw = weights(format);
     owners.matrix = Some(upload(context, &raw)?);
     if let Some(kind) = dual_format(format) {
@@ -74,7 +73,7 @@ fn gu_run<'a>(
         inputs.push(upload(context, &values(2560, column, changed))?);
     }
     let prepared = inputs.iter().map(|input| context.prepare_routed_gate_up_q8(input)).collect::<Result<Vec<_>>>()?;
-    let products = gu_products(context, workspace, owners, &prepared, (format, total, changed), report);
+    let products = gu_products(Subject { context, workspace }, owners, &prepared, case, report);
     let mut cleanup = Ok(());
     for owner in prepared {
         cleanup = combine(cleanup, owner.close());
@@ -82,35 +81,36 @@ fn gu_run<'a>(
     combine(products, cleanup)
 }
 fn gu_products<'a>(
-    context: &'a Context<'_>,
-    workspace: &mut RoutedGroupWorkspace<'_>,
+    subject: Subject<'a, '_, '_, '_>,
     owners: &mut GuOwners<'a>,
     prepared: &[RoutedGateUpQ8<'_>],
-    (format, total, changed): (RoutedFormat, usize, bool),
+    case: ProofCase,
     report: &mut Report,
 ) -> Result<()> {
+    let Subject { context, workspace } = subject;
+    let ProofCase { format, total, changed } = case;
     let mut refs: Vec<_> = prepared.iter().collect();
     if changed {
         refs.reverse();
     }
     owners.allocate_products(context, total)?;
     let (mut io, dual) = owners.split()?;
-    let allocated = gu_first(context, workspace, &mut io, &refs, (format, total), report)?;
+    let allocated = gu_first(Subject { context, workspace }, &mut io, &refs, (format, total), report)?;
     if let Some(dual) = dual {
         compare_dual(workspace, dual, &refs, &mut io, report)?;
     }
-    gu_repeat(context, workspace, &mut io, &mut refs, (format, allocated), report)?;
+    gu_repeat(Subject { context, workspace }, &mut io, &mut refs, (format, allocated), report)?;
     gu_refusals(workspace, &mut io, &refs, format, report)
 }
 /// The unchanged original raw path completes and the full output is read FIRST; the workspace then agrees.
 fn gu_first(
-    context: &Context<'_>,
-    workspace: &mut RoutedGroupWorkspace<'_>,
+    subject: Subject<'_, '_, '_, '_>,
     io: &mut GuIo<'_, '_>,
     refs: &[&RoutedGateUpQ8<'_>],
     (format, total): (RoutedFormat, usize),
     report: &mut Report,
 ) -> Result<usize> {
+    let Subject { context, workspace } = subject;
     context.project_routed_gate_up_columns(io.matrix, refs, io.reference, format)?;
     let original = read(io.reference)?;
     let allocated = context.allocated_bytes();
@@ -151,13 +151,13 @@ fn compare_dual(
 }
 /// The active pointer prefix must be completely overwritten on repeat.
 fn gu_repeat(
-    context: &Context<'_>,
-    workspace: &mut RoutedGroupWorkspace<'_>,
+    subject: Subject<'_, '_, '_, '_>,
     io: &mut GuIo<'_, '_>,
     refs: &mut [&RoutedGateUpQ8<'_>],
     (format, allocated): (RoutedFormat, usize),
     report: &mut Report,
 ) -> Result<()> {
+    let Subject { context, workspace } = subject;
     refs.reverse();
     context.project_routed_gate_up_columns(io.matrix, refs, io.reference, format)?;
     let original = read(io.reference)?;

@@ -83,15 +83,16 @@ pub struct OriginalQsaResidentScalarSelection<'lease, 'index, 'weights, 'ctx> {
     outputs: [Option<DeviceBuffer<'ctx>>; 5],
     batch: Option<OriginalQsaIndexBatch<'index, 'weights, 'ctx>>,
 }
-/// The host projection inputs of one scalar step.
-struct ScalarInputs<'a> {
-    raw: &'a [f32],
-    k: &'a [f32],
-    v: &'a [f32],
-    qfull: &'a [f32],
-    index_q: &'a [f32],
+/// The host projection rows of one scalar decode step: raw index scores, K, V, full Q and the index query.
+#[derive(Clone, Copy)]
+pub struct ScalarStepRows<'a> {
+    pub raw: &'a [f32],
+    pub k: &'a [f32],
+    pub v: &'a [f32],
+    pub qfull: &'a [f32],
+    pub index_q: &'a [f32],
 }
-impl ScalarInputs<'_> {
+impl ScalarStepRows<'_> {
     fn check(&self) -> Result<()> {
         let Self { raw, k, v, qfull, index_q } = *self;
         if raw.len() != 128 || k.len() != 512 || v.len() != 512 || qfull.len() != 12288 || index_q.len() != 512 {
@@ -169,20 +170,16 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
     pub fn is_failed(&self) -> bool {
         self.workspace.is_failed()
     }
-    #[allow(clippy::too_many_arguments)]
+    /// Appends one decode row to the live index from `rows` and selects its blocks.
     pub fn prepare<'lease, 'index, 'weights>(
         &'lease mut self,
-        resident: &'index mut OriginalQsaResidentIndex<'ctx>,
-        prior: &OriginalQsaIndexCheckpoint<'ctx>,
-        raw: &[f32],
-        k: &[f32],
-        v: &[f32],
-        qfull: &[f32],
-        index_q: &[f32],
+        from: ResidentContinuation<'index, '_, 'ctx>,
+        rows: ScalarStepRows<'_>,
         weights: [&'weights DeviceBuffer<'ctx>; 4],
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<OriginalQsaResidentScalarSelection<'lease, 'index, 'weights, 'ctx>> {
-        let (inputs, context) = (ScalarInputs { raw, k, v, qfull, index_q }, self.workspace.context);
+        let ResidentContinuation { resident, prior } = from;
+        let (inputs, context) = (rows, self.workspace.context);
         let p = Self::check_scalar(resident, prior, context, &inputs)?;
         let gamma = resident.placed(&mut self.workspace, |w| w.weights(weights, ws))?;
         let start = resident.checkpoint(ws)?;
@@ -201,7 +198,7 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
         resident: &OriginalQsaResidentIndex<'ctx>,
         prior: &OriginalQsaIndexCheckpoint<'ctx>,
         context: &'ctx Context<'ctx>,
-        inputs: &ScalarInputs<'_>,
+        inputs: &ScalarStepRows<'_>,
     ) -> Result<usize> {
         resident.validate_checkpoint(prior)?;
         let p = prior.next_position();
@@ -230,7 +227,7 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
     fn stage_outputs(
         &mut self,
         context: &'ctx Context<'ctx>,
-        inputs: &ScalarInputs<'_>,
+        inputs: &ScalarStepRows<'_>,
     ) -> Result<(Outputs<'ctx>, [ffi::BufferHandle; 5])> {
         let mut outputs: Outputs<'ctx> = std::array::from_fn(|_| None);
         if let Err(primary) = self.fill_outputs(context, &mut outputs, inputs) {
@@ -247,7 +244,7 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
         &mut self,
         context: &'ctx Context<'ctx>,
         outputs: &mut Outputs<'ctx>,
-        inputs: &ScalarInputs<'_>,
+        inputs: &ScalarStepRows<'_>,
     ) -> Result<()> {
         for (i, n) in output_sizes().into_iter().enumerate() {
             outputs[i] = Some(context.allocate(n)?)
@@ -274,7 +271,14 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
         let operation = resident.placed(&mut self.workspace, |workspace| {
             check_outputs(workspace, ws, &gamma, &handles)?;
             let (raw, qfull, iq) = (workspace.handle(4, 512)?, workspace.handle(7, 49152)?, workspace.handle(8, 2048)?);
-            workspace.run_resident_arena(p as u32, 1, raw, qfull, iq, gamma, handles, ws, true)
+            let rows = ArenaRows {
+                first_position: p as u32,
+                row_count: 1,
+                raw_scores: raw,
+                full_query: qfull,
+                index_query: iq,
+            };
+            workspace.run_resident_arena(rows, IndexProgramSpans { norm_weights: gamma, outputs: handles }, ws, true)
         });
         if let Err(primary) = operation {
             return Ok(Err(primary));

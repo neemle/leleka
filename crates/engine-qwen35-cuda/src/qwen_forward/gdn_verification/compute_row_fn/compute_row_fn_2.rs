@@ -12,7 +12,12 @@ pub(in super::super::super) fn compute_row(
     guard: &mut GdnStateFiniteGuard<'_>,
 ) -> Result<Box<[f32]>> {
     context
-        .gdn_step_from_products_f32(state, operands[0], operands[1], operands[2], operands[3], next, readout)
+        .gdn_step_from_products_f32(
+            state,
+            leleka_cuda_driver::GdnStepProducts { qk_normalized: operands[0], conv_activated: operands[1] },
+            leleka_cuda_driver::GdnGates { gate: operands[2], beta: operands[3] },
+            leleka_cuda_driver::GdnStepResult { next_state: next, output: readout },
+        )
         .map_err(driver_error)?;
     if !guard.check_next_state(next).map_err(driver_error)? {
         return Err(Error::NonFinite);

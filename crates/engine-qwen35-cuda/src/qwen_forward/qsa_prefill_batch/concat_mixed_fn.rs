@@ -127,7 +127,8 @@ pub(super) fn project_rows<'ctx>(
         return Err(Error::InvalidDimension);
     }
     let (weight, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
-    let output = owner.project_out(t, attended, gates, weight, native(kind)?, workspace).map_err(native_error)?;
+    let out = QsaNativeWeight { buffer: weight, kind: native(kind)? };
+    let output = owner.project_out(t, QsaGatedAttention { attended, gates }, out, workspace).map_err(native_error)?;
     validate_values(&output, t * 2560)?;
     Ok(output)
 }

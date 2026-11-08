@@ -238,7 +238,14 @@ impl<'c> Stream<'c> {
         let named = self.attention.load_call(&mut self.rng, n, near);
         let (ids, steps) = (addr(&self.attention.ids), addr(&self.attention.steps));
         let table = addr(&self.pools.table);
-        self.resolver.resolve(&mut self.w, table, ids, steps, n, self.host, self.res_addr).expect("resolve");
+        self.resolver
+            .resolve(
+                &mut self.w,
+                table,
+                SelectedRows { ids, steps, row_count: n },
+                PoolAddresses { host: self.host, resident: self.res_addr },
+            )
+            .expect("resolve");
         self.counts.calls += 1;
         self.check_resident(call, &named);
         self.compare_attention(call, n);

@@ -34,7 +34,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
             )?],
         )?;
         drop(i);
-        self.capture_append(journal, capture, layer, 0, t, true)
+        self.capture_append(journal, capture, LayerRows { layer, rows: 0..t }, true)
     }
     /// draft-round (`LELEKA_DRAFT_FUSED_COMMIT=on`): the twelve layers' `capture_commit_layer` (tail restore + all
     /// `max_t` row appends) in ONE launch (`draft_commit_qsa_layers`, one block per layer, rows in order). Only the
@@ -121,17 +121,17 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         begin: usize,
         end: usize,
     ) -> Result<()> {
-        self.capture_append(journal, capture, layer, begin, end, false)
+        self.capture_append(journal, capture, LayerRows { layer, rows: begin..end }, false)
     }
+    /// Records the row appends of `target` (`commit`: the steps come from the accepted-position words).
     pub(super) fn capture_append(
         &self,
         journal: &OriginalVerifyGdnJournal<'_, 'ctx>,
         capture: &mut OriginalCapture<'_, 'ctx>,
-        layer: usize,
-        begin: usize,
-        end: usize,
+        target: LayerRows,
         commit: bool,
     ) -> Result<()> {
+        let LayerRows { layer, rows: std::ops::Range { start: begin, end } } = target;
         self.validate_context(journal.context())?;
         let t = journal.geometry().max_t;
         if layer >= 12 || begin >= end || end > t {
@@ -152,14 +152,14 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
     ) -> Result<Vec<Command>> {
         let mut commands = Vec::new();
         commands.try_reserve_exact(rows.len()).map_err(|_| Error::HostAllocation)?;
-        let plan = self.append_plan(gamma)?;
+        let plan = self.append_plan(gamma, commit)?;
         for row in rows {
-            commands.push(self.append_command(&plan, journal, i, (layer_rows + row, row), commit)?);
+            commands.push(self.append_command(&plan, journal, i, (layer_rows + row, row))?);
         }
         Ok(commands)
     }
     /// The kernel variant (analytic or table RoPE) and the fixed addresses of every row append of a layer.
-    fn append_plan(&self, gamma: u64) -> Result<AppendPlan> {
+    fn append_plan(&self, gamma: u64, is_commit: bool) -> Result<AppendPlan> {
         let (name, cos, sin, max_pos) = match self.rope.angles {
             Some((c, s, n)) => (
                 "verify_qsa_append_table",
@@ -170,7 +170,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
             None => ("verify_qsa_append_analytic", 0, 0, 0),
         };
         let positions = self.positions_address()?;
-        Ok(AppendPlan { name, gamma, positions, cos, sin, max_pos })
+        Ok(AppendPlan { name, gamma, positions, cos, sin, max_pos, is_commit })
     }
     fn append_command(
         &self,
@@ -178,11 +178,13 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
         journal: &OriginalVerifyGdnJournal<'_, 'ctx>,
         i: &OriginalQsaResidentIndex<'ctx>,
         (raw_row, row): (usize, usize),
-        commit: bool,
     ) -> Result<Command> {
         let raw = journal.address("idx_raw_L", raw_row * 512, 512)?;
-        let step =
-            if commit { journal.address("commit", (2 + row) * 4, 4)? } else { journal.address("step", row * 16, 4)? };
+        let step = if plan.is_commit {
+            journal.address("commit", (2 + row) * 4, 4)?
+        } else {
+            journal.address("step", row * 16, 4)?
+        };
         let [tail, dead, pooled, block_pos] = image_addresses(i)?;
         let addresses = AppendAddresses { raw, step, tail, dead, pooled, block_pos };
         let max_cells = journal.geometry().max_cells as i32;
@@ -288,6 +290,13 @@ struct AppendPlan {
     cos: u64,
     sin: u64,
     max_pos: i32,
+    /// Whether the steps come from the accepted-position words of the commit instead of the window step rows.
+    is_commit: bool,
+}
+/// The rows `rows` of one layer whose index appends a capture records.
+pub(super) struct LayerRows {
+    layer: usize,
+    rows: std::ops::Range<usize>,
 }
 /// The addresses one row append binds.
 struct AppendAddresses {

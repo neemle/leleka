@@ -52,17 +52,15 @@ impl<'lease, 'arena, 'loan, 'ctx> OriginalQsaDeviceSelection<'lease, 'arena, 'lo
     }
     /// Full INT8 append, MMA/exp2 attention, literal strided Qf gate, native
     /// FP16 Out. Only actual completed source/causal runtime may publish state.
-    #[allow(clippy::too_many_arguments)]
     pub fn complete(
         mut self,
         ws: &mut NativeBatchWorkspace<'ctx>,
-        kv: &mut QsaPromptKv<'ctx>,
-        stage: &mut QsaPromptStage<'ctx>,
-        prior: &QsaKvSnapshot,
+        target: QsaKvAppendTarget<'_, 'ctx>,
         attention: &mut QsaPromptAttention<'ctx>,
-        out_weight: &DeviceBuffer<'ctx>,
-        out_kind: QsaNativeKind,
+        out: QsaNativeWeight<'_, 'ctx>,
     ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, QsaPromptIndexState, CompletedQsaKvAppend)> {
+        let QsaKvAppendTarget { kv, stage, prior } = target;
+        let QsaNativeWeight { buffer: out_weight, kind: out_kind } = out;
         self.validate(self.owner.context)?;
         let t = self.rows();
         let bytes = 2560 * (6144 / 256) * native_block(out_kind);
@@ -72,7 +70,8 @@ impl<'lease, 'arena, 'loan, 'ctx> OriginalQsaDeviceSelection<'lease, 'arena, 'lo
         ws.reject_alias(weight, bytes)?;
         self.check_out_weight_clear(weight, bytes)?;
         let appended = kv.append_original_arena(ws, stage, prior, &self)?;
-        attention.attend_original_arena(ws, stage, kv, appended.final_snapshot(), &self)?;
+        let attended = QsaAttendedKv { stage, kv, snapshot: appended.final_snapshot() };
+        attention.attend_original_arena(ws, attended, &self)?;
         let half = self.owner.run_gate(ws, t, &self.read)?;
         self.project_out(ws, weight, (out_kind, half))?;
         Ok((self.read.from_completed_block(), self.state, appended))

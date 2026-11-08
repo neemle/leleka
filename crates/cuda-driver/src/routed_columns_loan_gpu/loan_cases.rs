@@ -56,28 +56,25 @@ fn verify_stage(
     compare(expected, &read(output)?, report);
     Ok(())
 }
+/// One gate/up case of `total` columns in `format`: the original path first, then the loan.
 pub(super) fn case(
     context: &Context<'_>,
     foreign: &Context<'_>,
-    workspace: &mut RoutedGroupWorkspace<'_>,
-    finite: &mut RoutedStageFiniteGuard<'_>,
+    proof: &mut LoanProof<'_, '_, '_>,
     format: RoutedFormat,
     total: usize,
-    report: &mut Report,
 ) -> Result<()> {
     let mut owners = CaseOwners::default();
     let mut inputs = Vec::new();
     let contexts = (context, foreign);
-    let operation = case_run(contexts, workspace, finite, (&mut owners, &mut inputs), (format, total), report);
+    let operation = case_run(contexts, proof, (&mut owners, &mut inputs), (format, total));
     combine(operation, release_case(owners, inputs))
 }
 fn case_run<'a>(
     (context, foreign): (&'a Context<'_>, &'a Context<'_>),
-    workspace: &mut RoutedGroupWorkspace<'_>,
-    finite: &mut RoutedStageFiniteGuard<'_>,
+    proof: &mut LoanProof<'_, '_, '_>,
     (owners, inputs): (&mut CaseOwners<'a>, &mut Vec<DeviceBuffer<'a>>),
     (format, total): (RoutedFormat, usize),
-    report: &mut Report,
 ) -> Result<()> {
     let gate_raw = raw(format, 11);
     let up_raw = raw(format, 79);
@@ -89,7 +86,7 @@ fn case_run<'a>(
     }
     let prepared = inputs.iter().map(|input| context.prepare_routed_gate_up_q8(input)).collect::<Result<Vec<_>>>()?;
     let raws = (&gate_raw[..], &up_raw[..]);
-    let operation = case_products(context, workspace, finite, owners, (&prepared, raws), (format, total), report);
+    let operation = case_products(context, proof, owners, (&prepared, raws), (format, total));
     let mut cleanup = Ok(());
     for owner in prepared {
         cleanup = combine(cleanup, owner.close());
@@ -98,26 +95,23 @@ fn case_run<'a>(
 }
 fn case_products<'a>(
     context: &'a Context<'_>,
-    workspace: &mut RoutedGroupWorkspace<'_>,
-    finite: &mut RoutedStageFiniteGuard<'_>,
+    proof: &mut LoanProof<'_, '_, '_>,
     owners: &mut CaseOwners<'a>,
     (prepared, raws): (&[RoutedGateUpQ8<'_>], (&[u8], &[u8])),
     (format, total): (RoutedFormat, usize),
-    report: &mut Report,
 ) -> Result<()> {
     let mut refs: Vec<_> = prepared.iter().collect();
     owners.allocate_products(context, total)?;
     let (mut io, duals) = owners.split(format, total)?;
     // Original Gate/Up completion and complete finite bytes precede loan.
     let expected = original_pair(context, &mut io, &refs)?;
-    let allocated = context.allocated_bytes();
-    check_loan(context, workspace, finite, &mut io, &refs, (&expected, allocated), report)?;
+    check_loan(context, proof, &mut io, &refs, &expected)?;
     if total == 64 {
         refs.reverse();
-        fresh_loan(context, workspace, finite, &mut io, &refs, report)?;
-        dual_loan(context, workspace, finite, (duals, &mut io), (&refs, raws), report)?;
+        fresh_loan(context, proof, &mut io, &refs)?;
+        dual_loan(context, proof, (duals, &mut io), (&refs, raws))?;
     }
-    invalid_columns(workspace, &mut io, &prepared[0], report)
+    invalid_columns(proof.workspace, &mut io, &prepared[0], proof.report)
 }
 /// The dual-format weights slots of a case: gate and up.
 type DualSlots<'b, 'a> = (&'b mut Option<MmqWeights<'a>>, &'b mut Option<MmqWeights<'a>>);
@@ -156,18 +150,17 @@ fn original_pair(
 /// keeps the device allocation unchanged.
 fn check_loan(
     context: &Context<'_>,
-    workspace: &mut RoutedGroupWorkspace<'_>,
-    finite: &mut RoutedStageFiniteGuard<'_>,
+    proof: &mut LoanProof<'_, '_, '_>,
     io: &mut LoanIo<'_, '_>,
     refs: &[&RoutedGateUpQ8<'_>],
-    (expected, allocated): (&(Vec<u8>, Vec<u8>), usize),
-    report: &mut Report,
+    expected: &(Vec<u8>, Vec<u8>),
 ) -> Result<()> {
-    let mut loan = workspace.begin_columns(refs);
-    loan_gate(&mut loan, finite, io, &expected.0, report)?;
-    loan_foreign_and_up(&mut loan, finite, io, &expected.1, report)?;
+    let allocated = context.allocated_bytes();
+    let mut loan = proof.workspace.begin_columns(refs);
+    loan_gate(&mut loan, proof.finite, io, &expected.0, proof.report)?;
+    loan_foreign_and_up(&mut loan, proof.finite, io, &expected.1, proof.report)?;
     drop(loan);
-    report.witness_errors += usize::from(context.allocated_bytes() != allocated || workspace.is_failed());
+    proof.report.witness_errors += usize::from(context.allocated_bytes() != allocated || proof.workspace.is_failed());
     Ok(())
 }
 fn loan_gate(
@@ -201,12 +194,11 @@ fn loan_foreign_and_up(
 /// A new same-count loan must overwrite all pointers, never hit by shape.
 fn fresh_loan(
     context: &Context<'_>,
-    workspace: &mut RoutedGroupWorkspace<'_>,
-    finite: &mut RoutedStageFiniteGuard<'_>,
+    proof: &mut LoanProof<'_, '_, '_>,
     io: &mut LoanIo<'_, '_>,
     refs: &[&RoutedGateUpQ8<'_>],
-    report: &mut Report,
 ) -> Result<()> {
+    let LoanProof { workspace, finite, report } = proof;
     let (expected_gate, expected_up) = original_pair(context, io, refs)?;
     let mut fresh = workspace.begin_columns(refs);
     report.witness_errors += usize::from(fresh.table_uploaded);
@@ -227,12 +219,11 @@ fn dual_format_of(format: RoutedFormat) -> Option<MmqFormat> {
 /// The native dual-format loans agree with the original path (the two gate/up formats that have one).
 fn dual_loan<'a>(
     context: &'a Context<'_>,
-    workspace: &mut RoutedGroupWorkspace<'_>,
-    finite: &mut RoutedStageFiniteGuard<'_>,
+    proof: &mut LoanProof<'_, '_, '_>,
     ((dual_gate, dual_up), io): (DualSlots<'_, 'a>, &mut LoanIo<'_, '_>),
     (refs, (gate_raw, up_raw)): (&[&RoutedGateUpQ8<'_>], (&[u8], &[u8])),
-    report: &mut Report,
 ) -> Result<()> {
+    let LoanProof { workspace, finite, report } = proof;
     let Some(kind) = dual_format_of(io.format) else { return Ok(()) };
     *dual_gate = Some(context.mmq_weights(kind, gate_raw)?);
     *dual_up = Some(context.mmq_weights(kind, up_raw)?);
@@ -272,6 +263,7 @@ fn invalid_columns(
     }
     Ok(())
 }
+/// A gate of one format and an up of another, through one loan, over one column.
 pub(super) fn mixed_pair(
     context: &Context<'_>,
     workspace: &mut RoutedGroupWorkspace<'_>,
@@ -284,7 +276,8 @@ pub(super) fn mixed_pair(
     let mut original = context.allocate(2560)?;
     let mut output = context.allocate(2560)?;
     let weights = (&gate, &up);
-    let operation = mixed_run(context, workspace, finite, (&input, weights), (&mut original, &mut output), report);
+    let mut proof = LoanProof { workspace, finite, report };
+    let operation = mixed_run(context, &mut proof, (&input, weights), (&mut original, &mut output));
     let mut cleanup = Ok(());
     for buffer in [input, gate, up, original, output] {
         cleanup = combine(cleanup, buffer.release());
@@ -293,25 +286,22 @@ pub(super) fn mixed_pair(
 }
 fn mixed_run(
     context: &Context<'_>,
-    workspace: &mut RoutedGroupWorkspace<'_>,
-    finite: &mut RoutedStageFiniteGuard<'_>,
+    proof: &mut LoanProof<'_, '_, '_>,
     (input, weights): (&DeviceBuffer<'_>, (&DeviceBuffer<'_>, &DeviceBuffer<'_>)),
     products: (&mut DeviceBuffer<'_>, &mut DeviceBuffer<'_>),
-    report: &mut Report,
 ) -> Result<()> {
     let owner = context.prepare_routed_gate_up_q8(input)?;
-    let operation = mixed_stages(context, workspace, finite, (&[&owner], weights), products, report);
+    let operation = mixed_stages(context, proof, (&[&owner], weights), products);
     combine(operation, owner.close())
 }
 /// A gate of one format and an up of another, through one loan.
 fn mixed_stages(
     context: &Context<'_>,
-    workspace: &mut RoutedGroupWorkspace<'_>,
-    finite: &mut RoutedStageFiniteGuard<'_>,
+    proof: &mut LoanProof<'_, '_, '_>,
     (refs, (gate, up)): (&[&RoutedGateUpQ8<'_>], (&DeviceBuffer<'_>, &DeviceBuffer<'_>)),
     (original, output): (&mut DeviceBuffer<'_>, &mut DeviceBuffer<'_>),
-    report: &mut Report,
 ) -> Result<()> {
+    let LoanProof { workspace, finite, report } = proof;
     context.project_routed_gate_up_columns(gate, refs, original, RoutedFormat::IQ3_S)?;
     let expected_gate = read(original)?;
     context.project_routed_gate_up_columns(up, refs, original, RoutedFormat::IQ4_XS)?;

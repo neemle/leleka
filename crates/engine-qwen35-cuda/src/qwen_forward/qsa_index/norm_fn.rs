@@ -99,7 +99,8 @@ pub(super) fn append(
     let owned = upload_gamma(context, gamma, resident)?;
     let g = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
     let (old, mut next) = append_scratch(context, prior)?;
-    context.qsa_index_append(&x, g, &old, &mut next, p).map_err(driver_error)?;
+    let source = leleka_cuda_driver::QsaIndexAppendSource { raw: &x, gamma: g, prior: &old };
+    context.qsa_index_append(source, &mut next, p).map_err(driver_error)?;
     let out = download(&next, 640)?;
     release([x, old, next])?;
     release_gamma(owned)?;
@@ -152,10 +153,11 @@ fn score_blocks<'c>(
     let dead = upload(context, dead)?;
     let q = upload(context, iq)?;
     let mut scores = allocate(context, blocks)?;
+    let image = leleka_cuda_driver::QsaPooledImage { pooled: keys, dead: &dead };
     if retained {
-        context.qsa_block_scores_prefix(keys, &dead, &q, &mut scores, p)
+        context.qsa_block_scores_prefix(image, &q, &mut scores, p)
     } else {
-        context.qsa_block_scores(keys, &dead, &q, &mut scores, p)
+        context.qsa_block_scores(image, &q, &mut scores, p)
     }
     .map_err(driver_error)?;
     let _checked = download(&scores, blocks)?;

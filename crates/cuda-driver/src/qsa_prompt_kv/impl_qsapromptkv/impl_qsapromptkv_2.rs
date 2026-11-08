@@ -168,16 +168,20 @@ impl<'ctx> QsaPromptKv<'ctx> {
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
         s: &QsaKvSnapshot,
-        ids: &DeviceBuffer<'_>,
-        steps: &DeviceBuffer<'_>,
-        t: usize,
+        inputs: &crate::QsaAttentionInputs<'_, '_>,
     ) -> Result<([u64; 4], u64, usize)> {
-        let (ids, steps) = self.admit_selection(s, (ids, steps), t)?;
+        let t = inputs.t;
+        let (ids, steps) = self.admit_selection(s, (inputs.ids, inputs.steps), t)?;
         self.restore(w, s)?;
         let host = self.host_addresses()?;
         let resident = self.pools.addresses()?;
         let table = self.pools.table()?;
-        self.resolver.as_mut().ok_or(Error::ContextPoisoned)?.resolve(w, table, ids, steps, t, host, resident)?;
+        self.resolver.as_mut().ok_or(Error::ContextPoisoned)?.resolve(
+            w,
+            table,
+            SelectedRows { ids, steps, row_count: t },
+            PoolAddresses { host, resident },
+        )?;
         Ok((resident, table, s.0.end))
     }
     /// `s` belongs to this owner and the 1..=3 query rows' IDs and steps have their exact sizes; returns their
@@ -217,7 +221,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
         prior: &QsaKvSnapshot,
         inputs: &QsaKvInputs<'_, '_>,
     ) -> Result<CompletedQsaKvAppend> {
-        self.append_bounded(workspace, stage, prior, inputs, 64)
+        self.append_bounded(workspace, StagedAppend { stage, prior }, inputs, 64)
     }
     pub fn append_for_prompt(
         &mut self,
@@ -226,7 +230,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
         prior: &QsaKvSnapshot,
         inputs: &QsaKvInputs<'_, '_>,
     ) -> Result<CompletedQsaKvAppend> {
-        self.append_bounded(workspace, stage, prior, inputs, 8192)
+        self.append_bounded(workspace, StagedAppend { stage, prior }, inputs, 8192)
     }
 }
 

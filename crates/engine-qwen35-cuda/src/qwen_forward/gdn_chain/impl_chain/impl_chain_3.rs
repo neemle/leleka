@@ -154,9 +154,11 @@ impl<'ctx> Chain<'ctx> {
                     chain.buffer(history, Role::History)?,
                     chain.buffer(qkv, Role::Qkv)?,
                     weights,
-                    &mut next[0],
-                    &mut raw[0],
-                    &mut h[0],
+                    leleka_cuda_driver::GdnConvResult {
+                        next_history: &mut next[0],
+                        raw: &mut raw[0],
+                        activated: &mut h[0],
+                    },
                 )
                 .map_err(driver_error)?;
             let raw_values = download(&raw[0], CHANNELS)?;

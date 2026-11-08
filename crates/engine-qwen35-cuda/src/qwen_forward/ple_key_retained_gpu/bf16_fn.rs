@@ -170,7 +170,8 @@ impl Chain<'_, '_, '_> {
         let normalized = ple_upload_f32(ctx, &self.trace[6].1).unwrap();
         let mut conv = ctx.allocate(40960).unwrap();
         let mut next = ctx.allocate(368640).unwrap();
-        ctx.ple_conv_history_f32(&prior, &normalized, &matrices.aux[3], &mut conv, &mut next).unwrap();
+        let result = leleka_cuda_driver::PleConvResult { output: &mut conv, next_history: &mut next };
+        ctx.ple_conv_history_f32(&prior, &normalized, &matrices.aux[3], result).unwrap();
         self.trace.push((Role::Conv, ple_download(&conv, 10240).unwrap()));
         self.trace.push((Role::History, ple_download(&next, 92160).unwrap()));
         for b in [next, conv, normalized, prior] {

@@ -1,7 +1,7 @@
 //! Moved out of the parent file by STRA-338 (same module path as before).
 
 use super::*;
-use crate::{Device, Driver};
+use crate::{Device, Driver, GdnGates, GdnQkv, GdnStepProducts, GdnStepResult};
 fn encode(values: impl Iterator<Item = f32>) -> Vec<u8> {
     values.flat_map(f32::to_le_bytes).collect()
 }
@@ -96,14 +96,26 @@ impl<'a> Rig<'a> {
         self.uploaded[4].copy_from(&host.beta)?;
         let [next, output, _, _] = &mut self.outputs;
         let [u0, u1, u2, u3, u4] = &self.uploaded;
-        context.gdn_step_f32(&self.inputs[0], u0, u1, u2, u3, u4, next, output)?;
+        let result = GdnStepResult { next_state: next, output };
+        context.gdn_step_f32(
+            &self.inputs[0],
+            GdnQkv { q: u0, k: u1, v: u2 },
+            GdnGates { gate: u3, beta: u4 },
+            result,
+        )?;
         read_pair(&self.outputs[0], &self.outputs[1])
     }
     /// The candidate step from the whole product owners.
     fn products_step(&mut self, context: &Context<'_>) -> Result<()> {
         let [_, _, next, output] = &mut self.outputs;
         let [i0, i1, i2, i3, i4] = &self.inputs;
-        context.gdn_step_from_products_f32(i0, i1, i2, i3, i4, next, output)
+        let products = GdnStepProducts { qk_normalized: i1, conv_activated: i2 };
+        context.gdn_step_from_products_f32(
+            i0,
+            products,
+            GdnGates { gate: i3, beta: i4 },
+            GdnStepResult { next_state: next, output },
+        )
     }
     fn candidate(&mut self, context: &Context<'_>, host: &Host) -> Result<[Vec<u8>; 2]> {
         self.inputs[1].copy_from(&host.qk)?;
@@ -154,10 +166,15 @@ impl<'a> Rig<'a> {
     fn refuse_shape(&mut self, context: &Context<'_>, bad: &DeviceBuffer<'_>) -> Result<()> {
         let [_, _, next, output] = &mut self.outputs;
         let [i0, i1, i2, i3, i4] = &self.inputs;
-        if context.gdn_step_from_products_f32(i0, bad, i2, i3, i4, next, output) != Err(Error::InvalidQwenShape) {
+        let gates = GdnGates { gate: i3, beta: i4 };
+        let bad_qk = GdnStepProducts { qk_normalized: bad, conv_activated: i2 };
+        let result = GdnStepResult { next_state: next, output };
+        if context.gdn_step_from_products_f32(i0, bad_qk, gates, result) != Err(Error::InvalidQwenShape) {
             self.mismatches += 1;
         }
-        if context.gdn_step_from_products_f32(i0, i1, bad, i3, i4, next, output) != Err(Error::InvalidQwenShape) {
+        let bad_h = GdnStepProducts { qk_normalized: i1, conv_activated: bad };
+        let result = GdnStepResult { next_state: next, output };
+        if context.gdn_step_from_products_f32(i0, bad_h, gates, result) != Err(Error::InvalidQwenShape) {
             self.mismatches += 1;
         }
         Ok(())
@@ -174,7 +191,10 @@ impl<'a> Rig<'a> {
     fn refuse_foreign(&mut self, context: &Context<'_>, foreign: &DeviceBuffer<'_>) -> Result<()> {
         let [_, _, next, output] = &mut self.outputs;
         let [i0, _, i2, i3, i4] = &self.inputs;
-        if context.gdn_step_from_products_f32(i0, foreign, i2, i3, i4, next, output) != Err(Error::ContextMismatch) {
+        let products = GdnStepProducts { qk_normalized: foreign, conv_activated: i2 };
+        let result = GdnStepResult { next_state: next, output };
+        let refused = context.gdn_step_from_products_f32(i0, products, GdnGates { gate: i3, beta: i4 }, result);
+        if refused != Err(Error::ContextMismatch) {
             self.mismatches += 1;
         }
         Ok(())

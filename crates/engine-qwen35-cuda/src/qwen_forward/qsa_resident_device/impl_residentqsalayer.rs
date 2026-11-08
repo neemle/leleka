@@ -127,7 +127,8 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
         let (origin, layer, identities) = self.begin_prepare(binding, cache, session, inputs, prior, &read)?;
         let entry = cache.qsa(binding, layer.get())?;
         let weights = resident_weights(cache, entry)?;
-        let selected = producer.prepare(read, ws, &mut self.index, &prior.0.index, weights).map_err(device_error)?;
+        let from = ResidentContinuation { resident: &mut self.index, prior: &prior.0.index };
+        let selected = producer.prepare(read, ws, from, weights).map_err(device_error)?;
         origin.validate(session)?;
         cache.validate(binding)?;
         Ok(ResidentQsaSelection {

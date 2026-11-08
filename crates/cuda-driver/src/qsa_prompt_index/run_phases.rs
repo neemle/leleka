@@ -76,19 +76,10 @@ pub(super) fn step_bytes(p: usize, n: usize) -> Result<Vec<u8>> {
 }
 
 impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn upload_run_inputs(
-        &mut self,
-        p: usize,
-        pooled: &[f32],
-        tail: &[f32],
-        dead: &[f32],
-        raw: &[f32],
-        qfull: &[f32],
-        iq: &[f32],
-    ) -> Result<()> {
-        self.upload_run_state(p, pooled, tail, dead)?;
-        for (i, x) in [(4, raw), (7, qfull), (8, iq)] {
+    /// Uploads the prior image at the position of `rows`, then their raw scores, full query and index query.
+    pub(super) fn upload_run_inputs(&mut self, prior: QsaIndexPrior<'_>, rows: &QsaChunkRows<'_>) -> Result<()> {
+        self.upload_run_state(rows.first_position as usize, prior.pooled, prior.tail, prior.dead)?;
+        for (i, x) in [(4, rows.raw_scores), (7, rows.full_query), (8, rows.index_query)] {
             self.upload(i, x)?;
         }
         Ok(())
@@ -196,9 +187,9 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         commands: &mut Commands,
         plan: &RunPlan,
         qfull: Option<ffi::BufferHandle>,
-        gamma: [ffi::BufferHandle; 4],
-        out: [ffi::BufferHandle; 5],
+        spans: IndexProgramSpans,
     ) -> Result<()> {
+        let IndexProgramSpans { norm_weights: gamma, outputs: out } = spans;
         let n = plan.t as usize;
         push_norm_rope(commands, plan, (plan.k, gamma[1]), (2, 256, 512))?;
         push_scan(commands, plan, plan.k, n * 512, 0)?;

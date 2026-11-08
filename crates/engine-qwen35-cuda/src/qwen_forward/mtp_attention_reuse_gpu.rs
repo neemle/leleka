@@ -47,7 +47,9 @@ fn transfer_attend(context: &Context<'_>, query: &[f32], (keys, values): (&[u8],
     let k = upload_bytes(context, keys).unwrap();
     let v = upload_bytes(context, values).unwrap();
     let mut y = allocate(context, Q).unwrap();
-    context.mtp_dense_attend_f16(&q, &k, &v, &mut y, position).unwrap();
+    context
+        .mtp_dense_attend_f16(&q, leleka_cuda_driver::MtpDenseKv { keys: &k, values: &v }, &mut y, position)
+        .unwrap();
     let attended = download(&y, Q).unwrap();
     release([q, k, v, y]).unwrap();
     attended

@@ -122,7 +122,10 @@ pub(super) fn recur(
     let [state, q, k, v, gate, beta] = host.upload_all(context)?;
     let mut next = allocate(context, STATE_ELEMENTS)?;
     let mut output = allocate(context, VALUES)?;
-    context.gdn_step_f32(&state, &q, &k, &v, &gate, &beta, &mut next, &mut output).map_err(driver_error)?;
+    let (qkv, gates) =
+        (leleka_cuda_driver::GdnQkv { q: &q, k: &k, v: &v }, leleka_cuda_driver::GdnGates { gate: &gate, beta: &beta });
+    let result = leleka_cuda_driver::GdnStepResult { next_state: &mut next, output: &mut output };
+    context.gdn_step_f32(&state, qkv, gates, result).map_err(driver_error)?;
     let next_values = download(&next, STATE_ELEMENTS)?;
     let output_values = download(&output, VALUES)?;
     release([state, q, k, v, gate, beta, next, output])?;
@@ -140,7 +143,8 @@ pub(super) fn out_norm(
     let owned = upload_unless_resident(context, resident, gamma)?;
     let gamma = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
     let mut output = allocate(context, VALUES)?;
-    context.gdn_out_norm_f32(&input, &z, gamma, &mut output, epsilon).map_err(driver_error)?;
+    let readout = leleka_cuda_driver::GdnOutNormInput { readout: &input, z: &z };
+    context.gdn_out_norm_f32(readout, gamma, &mut output, epsilon).map_err(driver_error)?;
     let values = download(&output, VALUES)?;
     release_with_owned([input, z, output], owned)?;
     Ok(values)

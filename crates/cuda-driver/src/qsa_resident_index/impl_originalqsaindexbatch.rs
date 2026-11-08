@@ -52,7 +52,8 @@ impl<'index, 'weights, 'ctx> OriginalQsaIndexBatch<'index, 'weights, 'ctx> {
         let raw = self.raw.as_ref().ok_or(Error::ContextPoisoned)?;
         let rh = raw.handle.ok_or(Error::ContextPoisoned)?;
         let gh = self.gamma.handle.ok_or(Error::ContextPoisoned)?;
-        self.owner.placed(workspace, |w| w.replay_resident_prefix(self.start.next_position(), accepted, rh, gh, ws))
+        let keys = crate::qsa_prompt_index::resident_program::ReplayKeySpans { raw: rh, gamma: gh };
+        self.owner.placed(workspace, |w| w.replay_resident_prefix(self.start.next_position(), accepted, keys, ws))
     }
     pub fn abort(
         &mut self,

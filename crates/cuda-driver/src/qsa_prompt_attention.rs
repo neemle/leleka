@@ -1,6 +1,6 @@
 //! Literal Original selected INT8 v2 MMA/exp2 prompt attention, admitted T1..8192.
 //! Completion attests real full scans and a drained actual stream, not row provenance.
-use crate::qsa_prompt_attention_ffi::{Arg, Arguments, Module};
+use crate::qsa_prompt_attention_ffi::{Arg, Arguments, LaunchGeometry, Module};
 use crate::qsa_prompt_attention_select::{
     DeviceCaps, PoolPresence, PromptAttnKernel, SelectSwitches, SelectionArrays, Shapes, VARIANT_ENTRIES, select,
 };
@@ -15,8 +15,9 @@ pub struct QsaAttentionInputs<'loan, 'buffers> {
     pub(crate) steps: &'loan DeviceBuffer<'buffers>,
     pub(crate) t: usize,
 }
-/// What one prompt attention pass reads besides its inputs: the staged prompt, its KV and the KV snapshot.
-pub struct QsaPromptSources<'loan, 'ctx, 'kv> {
+/// The prompt KV one attention pass reads: the stage owning the current pools, the KV, and the snapshot fixing its
+/// extent. They travel together because the attention addresses the pools through all three.
+pub struct QsaAttendedKv<'loan, 'kv, 'ctx> {
     pub stage: &'loan QsaPromptStage<'ctx>,
     pub kv: &'kv QsaPromptKv<'ctx>,
     pub snapshot: &'loan QsaKvSnapshot,
@@ -47,6 +48,7 @@ mod device_attention;
 #[path = "qsa_resident_attention.rs"]
 mod resident_attention;
 
+pub(crate) use resident_attention::OriginalQsaAttendedKv;
 pub use resident_attention::OriginalQsaResidentAttention;
 
 mod impl_drop_for_qsapromptattention;

@@ -173,13 +173,11 @@ fn conv_history_role<'c>(
     outputs: &mut [Option<DeviceBuffer<'c>>],
 ) -> Result<()> {
     let (conv, next) = outputs.split_at_mut(1);
-    context.ple_conv_history_f32(
-        history,
-        normed,
-        conv_weight,
-        conv[0].as_mut().ok_or(Error::ContextPoisoned)?,
-        next[0].as_mut().ok_or(Error::ContextPoisoned)?,
-    )
+    let result = crate::PleConvResult {
+        output: conv[0].as_mut().ok_or(Error::ContextPoisoned)?,
+        next_history: next[0].as_mut().ok_or(Error::ContextPoisoned)?,
+    };
+    context.ple_conv_history_f32(history, normed, conv_weight, result)
 }
 fn refs<'a, 'b>(weights: &'a [DeviceBuffer<'b>]) -> [&'a DeviceBuffer<'b>; 6] {
     [&weights[0], &weights[1], &weights[2], &weights[3], &weights[4], &weights[5]]

@@ -71,16 +71,13 @@ impl<'ctx> RoutedResidentQueue<'ctx> {
     }
     /// Every shape/format/owner/alias and all fallible host preparation precede
     /// the first write. Later transport failure conservatively outranks flags.
-    #[allow(clippy::too_many_arguments)]
     pub fn compose<'loan, 'buffer>(
         &'loan mut self,
         weights: RoutedResidentWeights<'loan, '_>,
         columns: &'loan [&'loan RoutedGateUpQ8<'_>],
-        gate: &'loan mut DeviceBuffer<'buffer>,
-        up: &'loan mut DeviceBuffer<'buffer>,
-        hidden: &'loan mut DeviceBuffer<'buffer>,
-        down: &'loan mut DeviceBuffer<'buffer>,
+        outputs: RoutedResidentOutputs<'loan, 'buffer>,
     ) -> Result<RoutedResidentCompletion<'loan, 'buffer, 'ctx>> {
+        let RoutedResidentOutputs { gate, up, hidden, down } = outputs;
         let internal = self.handles()?;
         let t = columns.len();
         let (ops, down_op) = compose_operations(&weights, t)?;

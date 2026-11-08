@@ -5,8 +5,8 @@ use crate::original_prefill_arena::OriginalPromptSpan as S;
 use crate::original_prefill_layout::PrefillPhase;
 use crate::ple_batch_ffi::{BatchArg as B, KernelArguments, KernelModule};
 use crate::{
-    CompletedQsaKvAppend, OriginalDeviceBlock, OriginalDeviceGrRead, QsaKvSnapshot, QsaNativeKind, QsaNativePacking,
-    QsaPromptAttention, QsaPromptKv, QsaPromptStage,
+    CompletedQsaKvAppend, OriginalDeviceBlock, OriginalDeviceGrRead, QsaAttendedKv, QsaKvSnapshot, QsaNativeKind,
+    QsaNativePacking, QsaNativeWeight, QsaPromptAttention, QsaPromptKv, QsaPromptStage,
 };
 const SCRATCH: usize = 64 << 20;
 const GATE_PTX: &[u8] = concat!(include_str!("qsa_prompt_device_gate.ptx"), "\0").as_bytes();
@@ -31,6 +31,32 @@ pub struct OriginalQsaPromptWeights<'w, 'ctx> {
     pub kinds: [QsaNativeKind; 4],
     pub norms: [&'w DeviceBuffer<'ctx>; 4],
 }
+/// The index image before a chunk and the position the chunk starts at.
+#[derive(Clone, Copy)]
+pub struct QsaChunkPrior<'a> {
+    pub first_position: u32,
+    pub image: QsaIndexPrior<'a>,
+}
+/// The KV and the stage one chunk append writes, with the snapshot it extends.
+pub struct QsaKvAppendTarget<'a, 'ctx> {
+    pub kv: &'a mut QsaPromptKv<'ctx>,
+    pub stage: &'a mut QsaPromptStage<'ctx>,
+    pub prior: &'a QsaKvSnapshot,
+}
+/// The weight of one native projection: its span, quantization (`None`: BF16) and `output_width x input_width` shape.
+#[derive(Clone, Copy)]
+struct ProjectionWeight {
+    handle: ffi::BufferHandle,
+    kind: Option<QsaNativeKind>,
+    output_width: usize,
+    input_width: usize,
+}
+/// The activation span a native projection reads and the span it writes.
+#[derive(Clone, Copy)]
+struct ProjectionSpans {
+    input: ffi::BufferHandle,
+    output: ffi::BufferHandle,
+}
 pub struct OriginalQsaDeviceSelection<'lease, 'arena, 'loan, 'ctx> {
     owner: &'lease mut OriginalQsaPromptDevice<'ctx>,
     read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
@@ -41,7 +67,9 @@ pub struct OriginalQsaDeviceSelection<'lease, 'arena, 'loan, 'ctx> {
 #[path = "qsa_resident_device.rs"]
 mod resident_device;
 pub(crate) use resident_device::kv_stage_spans_of;
-pub use resident_device::{OriginalQsaResidentPromptDevice, OriginalQsaResidentSelection};
+pub use resident_device::{
+    OriginalQsaResidentAppendTarget, OriginalQsaResidentPromptDevice, OriginalQsaResidentSelection,
+};
 
 #[path = "qsa_prompt_device/impl_context.rs"]
 mod impl_context;
@@ -55,11 +83,11 @@ use impl_context::native_block;
 use impl_context::native_entry;
 #[path = "qsa_prompt_device/device_phases.rs"]
 mod device_phases;
+#[path = "qsa_prompt_device/device_prepare.rs"]
+mod device_prepare;
 #[path = "qsa_prompt_device/impl_originalqsapromptdevice.rs"]
 mod impl_originalqsapromptdevice;
-#[path = "qsa_prompt_device/impl_originalqsapromptdevice_2.rs"]
-mod impl_originalqsapromptdevice_2;
-#[path = "qsa_prompt_device/impl_originalqsapromptdevice_3.rs"]
-mod impl_originalqsapromptdevice_3;
 #[path = "qsa_prompt_device/project_phases.rs"]
 mod project_phases;
+#[path = "qsa_prompt_device/selection_completion.rs"]
+mod selection_completion;

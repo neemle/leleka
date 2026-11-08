@@ -104,7 +104,12 @@ impl<'ctx> MmqWeights<'ctx> {
         tokens: u32,
         out: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        workspace.down_weight(NativeWeights::Dual(self), hidden, out, tokens as usize, self.native_format())
+        workspace.down_weight(
+            NativeWeights::Dual(self),
+            hidden,
+            out,
+            crate::RoutedDownShape { columns: tokens as usize, format: self.native_format() },
+        )
     }
 
     pub fn close(mut self) -> Result<()> {
