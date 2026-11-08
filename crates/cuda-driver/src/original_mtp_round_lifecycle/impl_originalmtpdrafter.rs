@@ -190,19 +190,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         let DraftOutput { drafts, probabilities } = output;
         self.validate_public_output_extent(drafts, probabilities.as_deref())?;
         let DraftTarget { ring, prior, policy } = target;
-        let AcceptedWindow { window, selection, accepted_row } = window;
-        let DraftSampling { min_probability, max_drafts, coupled } = sampling;
-        let completion = self.draft_from_verifier(
-            ring,
-            prior,
-            window,
-            selection,
-            accepted_row,
-            max_drafts,
-            min_probability,
-            policy,
-            coupled,
-        )?;
+        let completion = self.draft_from_verifier(DraftTarget { ring: &mut *ring, prior, policy }, window, sampling)?;
         self.complete_public(completion, ring, drafts, probabilities)
     }
 
@@ -219,19 +207,8 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         let DraftOutput { drafts, probabilities } = output;
         self.validate_first_public(drafts, probabilities.as_deref(), window.rows)?;
         let DraftTarget { ring, prior, policy } = target;
-        let RepeatRowWindow { window, selection, rows } = window;
-        let DraftSampling { min_probability, max_drafts, coupled } = sampling;
-        let completion = self.draft_first_from_verifier(
-            ring,
-            prior,
-            window,
-            selection,
-            rows,
-            max_drafts,
-            min_probability,
-            policy,
-            coupled,
-        )?;
+        let completion =
+            self.draft_first_from_verifier(DraftTarget { ring: &mut *ring, prior, policy }, window, sampling)?;
         self.complete_public(completion, ring, drafts, probabilities)
     }
     fn validate_first_public(&self, drafts: &[i32], probabilities: Option<&[f32]>, rows: usize) -> Result<()> {
