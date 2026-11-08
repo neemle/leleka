@@ -190,5 +190,5 @@ pub use original_int8::{
     CompletedOriginalMtpDraft, OriginalMtpDraftProgram, OriginalMtpDrafter, OriginalMtpForwardProgram,
     OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpRetainedFullWeights,
     OriginalMtpRetainedPrefix, OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill,
-    OriginalMtpStepOutput,
+    OriginalMtpStepOutput, ScalarDraftKvSources,
 };
