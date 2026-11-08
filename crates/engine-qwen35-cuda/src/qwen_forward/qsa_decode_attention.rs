@@ -2,17 +2,13 @@
 //! It never substitutes the prompt MMA/exp2/HALF Out program or old FP16 cache.
 use super::{
     contract::{Error, LayerId, Result, Stage, TokenLayer},
-    dense_weight_cache::DenseWeightCache,
     gr::ResidualReady,
-    qsa_decode_index::QsaDecodeIndex,
+    qsa_decode_index::{DecodeStepOwners, QsaDecodeIndex},
     qsa_index::{
         QsaPending, QsaPrior, allocate, download, driver_error, project_scratch_out_numeric, upload, validate_values,
     },
-    session::QwenStepTxn,
 };
-use crate::model_binding::qwen4exp_input::{
-    BindingIdentity, GrRole, ModelBinding, QsaMatrixKind, QsaMatrixRole, QsaWeights,
-};
+use crate::model_binding::qwen4exp_input::{BindingIdentity, GrRole, QsaMatrixKind, QsaMatrixRole, QsaWeights};
 use leleka_cuda_driver::{
     CompletedQsaKvAppend, Context, DeviceBuffer, NativeBatchWorkspace, QsaAttentionInputs, QsaKvInputs,
     QsaNativeDecode, QsaNativeGate, QsaPromptKv, QsaPromptStage,
@@ -42,22 +38,24 @@ pub(super) struct NativeDecodeAttentionRow<'source, 'ctx> {
 impl NativeDecodeAttentionRow<'_, '_> {
     pub(super) fn into_parts(
         self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
-        txn: &QwenStepTxn<'_, '_>,
+        owners: DecodeStepOwners<'_, '_, '_, '_>,
         layer: LayerId,
         input: &ResidualReady,
     ) -> Result<(TokenLayer, Box<[f32]>, QsaPending)> {
-        let env = Env { binding, cache, txn };
-        self.check_step(env, layer, input)?;
-        self.check_owners(env, layer, input)?;
+        self.check_step(owners, layer, input)?;
+        self.check_owners(owners, layer, input)?;
         self.pending.validate(&self.prior, self.identity)?;
         validate_values(&self.values, 2560)?;
         Ok((self.identity, self.values, self.pending))
     }
     /// The input row, the step and the prior are the ones this row was attended at.
-    fn check_step(&self, env: Env<'_, '_, '_, '_>, layer: LayerId, input: &ResidualReady) -> Result<()> {
-        let Env { binding, txn, .. } = env;
+    fn check_step(
+        &self,
+        owners: DecodeStepOwners<'_, '_, '_, '_>,
+        layer: LayerId,
+        input: &ResidualReady,
+    ) -> Result<()> {
+        let DecodeStepOwners { binding, txn, .. } = owners;
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(input.identity().token(), input.identity().position())?;
         self.identity.validate(txn.token(), txn.position(), layer)?;
@@ -65,8 +63,13 @@ impl NativeDecodeAttentionRow<'_, '_> {
         txn.validate_qsa_prior(&self.prior, layer)
     }
     /// The context, the source row, the weights and the transaction owner are the row's own.
-    fn check_owners(&self, env: Env<'_, '_, '_, '_>, layer: LayerId, input: &ResidualReady) -> Result<()> {
-        let Env { binding, cache, txn } = env;
+    fn check_owners(
+        &self,
+        owners: DecodeStepOwners<'_, '_, '_, '_>,
+        layer: LayerId,
+        input: &ResidualReady,
+    ) -> Result<()> {
+        let DecodeStepOwners { binding, cache, txn } = owners;
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
         let entry = cache.qsa(binding, layer.get())?;
         if !self.binding.matches(&binding.identity())
@@ -81,12 +84,20 @@ impl NativeDecodeAttentionRow<'_, '_> {
     }
 }
 
-/// The genuine current transaction with the model's binding and weight cache.
+/// The attention step one native decode completes: its layer, the certified residual input and the prior state it
+/// extends.
 #[derive(Clone, Copy)]
-struct Env<'a, 't, 'd, 'ctx> {
-    binding: &'a ModelBinding,
-    cache: &'a DenseWeightCache<'ctx>,
-    txn: &'a QwenStepTxn<'t, 'd>,
+pub(super) struct DecodeStep<'source, 'prior> {
+    pub(super) layer: LayerId,
+    pub(super) input: &'source ResidualReady,
+    pub(super) prior: &'prior QsaPrior,
+}
+
+/// What admission binds to a row before the launches: its context, the transaction owner and the layer weights.
+struct AdmittedRow<'ctx> {
+    context: &'ctx Context<'ctx>,
+    transaction: Rc<()>,
+    provider: Rc<QsaWeights>,
 }
 
 /// The separate admitted exclusive owners of one native decode step.
@@ -113,18 +124,14 @@ impl<'a, 'ctx> NativeDecodeDevices<'a, 'ctx> {
     }
 }
 
-#[allow(clippy::too_many_arguments)] // Genuine current txn plus separate admitted exclusive owners.
+/// Complete one native decode row: the genuine current transaction plus the separate admitted exclusive owners.
 pub(super) fn complete<'source, 'lease, 'ctx>(
-    binding: &ModelBinding,
-    cache: &DenseWeightCache<'ctx>,
-    txn: &QwenStepTxn<'_, '_>,
-    layer: LayerId,
-    input: &'source ResidualReady,
-    prior: &QsaPrior,
+    owners: DecodeStepOwners<'_, 'ctx, '_, '_>,
+    step: DecodeStep<'source, '_>,
     index: QsaDecodeIndex<'source, 'lease, 'ctx>,
     mut devices: NativeDecodeDevices<'_, 'ctx>,
 ) -> Result<NativeDecodeAttentionRow<'source, 'ctx>> {
-    let operation = complete_row(Env { binding, cache, txn }, layer, input, prior, &index, &mut devices);
+    let operation = complete_row(owners, step, &index, &mut devices);
     // Always close the real index product, including later gate/Out refusal.
     let cleanup = index.close();
     match operation {
@@ -137,55 +144,52 @@ pub(super) fn complete<'source, 'lease, 'ctx>(
 }
 
 fn complete_row<'source, 'ctx>(
-    env: Env<'_, '_, '_, 'ctx>,
-    layer: LayerId,
-    input: &'source ResidualReady,
-    prior: &QsaPrior,
+    owners: DecodeStepOwners<'_, 'ctx, '_, '_>,
+    step: DecodeStep<'source, '_>,
     index: &QsaDecodeIndex<'source, '_, 'ctx>,
     devices: &mut NativeDecodeDevices<'_, 'ctx>,
 ) -> Result<NativeDecodeAttentionRow<'source, 'ctx>> {
-    let (context, transaction, provider) = admit_row(env, layer, input, prior, index)?;
-    let (append, attended) = append_attend(env, prior, index, devices)?;
-    let values = gate_out(env, context, &provider, &attended, index, devices)?;
-    recheck(env, layer, input, prior, (index, &transaction))?;
-    let prefix = index.prefix_for_txn(env.binding, env.cache, env.txn)?;
+    let DecodeStep { input, prior, .. } = step;
+    let admitted = admit_row(owners, step, index)?;
+    let (append, attended) = append_attend(owners, prior, index, devices)?;
+    let values = gate_out(owners, &admitted, &attended, index, devices)?;
+    recheck(owners, step, index, &admitted.transaction)?;
+    let prefix = index.prefix_for_txn(owners.binding, owners.cache, owners.txn)?;
     let next = append.snapshot_after(0).map_err(driver)?;
     let pending = QsaPending::from_prompt_completion(prior, input.identity(), next, prefix, devices.kv)?;
     pending.validate(prior, input.identity())?;
     validate_values(&values, 2560)?;
-    let binding = env.binding.identity();
+    let binding = owners.binding.identity();
     let (identity, source, prior) = (input.identity(), input, prior.clone());
+    let AdmittedRow { context, transaction, provider } = admitted;
     Ok(NativeDecodeAttentionRow { binding, identity, context, provider, transaction, source, prior, pending, values })
 }
 
-/// The index, the prior and the residual belong to the current step: (context, transaction owner, layer weights).
+/// The index, the prior and the residual belong to the current step: the row's context, transaction owner and weights.
 fn admit_row<'ctx>(
-    env: Env<'_, '_, '_, 'ctx>,
-    layer: LayerId,
-    input: &ResidualReady,
-    prior: &QsaPrior,
+    owners: DecodeStepOwners<'_, 'ctx, '_, '_>,
+    step: DecodeStep<'_, '_>,
     index: &QsaDecodeIndex<'_, '_, 'ctx>,
-) -> Result<(&'ctx Context<'ctx>, Rc<()>, Rc<QsaWeights>)> {
-    let Env { binding, cache, txn } = env;
-    check_row_inputs(env, layer, input, prior, index)?;
+) -> Result<AdmittedRow<'ctx>> {
+    let DecodeStepOwners { binding, cache, txn } = owners;
+    check_row_inputs(owners, step, index)?;
     let context = cache.retained_context(binding, txn.cuda_context()?)?;
     super::qsa_index::admit_budget(context)?;
     let transaction = txn.residual_handoff_owner()?;
-    let entry = cache.qsa(binding, layer.get())?;
-    if !entry.weights.matches(&binding.identity(), layer.get()) {
+    let entry = cache.qsa(binding, step.layer.get())?;
+    if !entry.weights.matches(&binding.identity(), step.layer.get()) {
         return Err(Error::IdentityMismatch);
     }
-    Ok((context, transaction, entry.weights.clone()))
+    Ok(AdmittedRow { context, transaction, provider: entry.weights.clone() })
 }
 
 fn check_row_inputs(
-    env: Env<'_, '_, '_, '_>,
-    layer: LayerId,
-    input: &ResidualReady,
-    prior: &QsaPrior,
+    owners: DecodeStepOwners<'_, '_, '_, '_>,
+    step: DecodeStep<'_, '_>,
     index: &QsaDecodeIndex<'_, '_, '_>,
 ) -> Result<()> {
-    let Env { binding, cache, txn } = env;
+    let DecodeStepOwners { binding, cache, txn } = owners;
+    let DecodeStep { layer, input, prior } = step;
     index.validate(binding, cache, txn, layer, input)?;
     txn.validate_qsa_prior(prior, layer)?;
     input.identity().validate(txn.token(), txn.position(), layer)?;
@@ -198,24 +202,24 @@ fn check_row_inputs(
 
 /// The step's K/V appended to the owner-bound canonical INT8 prior, and attended over the selected blocks.
 fn append_attend(
-    env: Env<'_, '_, '_, '_>,
+    owners: DecodeStepOwners<'_, '_, '_, '_>,
     prior: &QsaPrior,
     index: &QsaDecodeIndex<'_, '_, '_>,
     devices: &mut NativeDecodeDevices<'_, '_>,
 ) -> Result<(CompletedQsaKvAppend, Box<[f32]>)> {
-    let append = append_kv(env, prior, index, devices)?;
-    let attended = attend_selected(env, index, devices, &append)?;
+    let append = append_kv(owners, prior, index, devices)?;
+    let attended = attend_selected(owners, index, devices, &append)?;
     Ok((append, attended))
 }
 
 /// The step's K/V appended to the owner-bound canonical INT8 prior.
 fn append_kv(
-    env: Env<'_, '_, '_, '_>,
+    owners: DecodeStepOwners<'_, '_, '_, '_>,
     prior: &QsaPrior,
     index: &QsaDecodeIndex<'_, '_, '_>,
     devices: &mut NativeDecodeDevices<'_, '_>,
 ) -> Result<CompletedQsaKvAppend> {
-    let Env { binding, cache, txn } = env;
+    let DecodeStepOwners { binding, cache, txn } = owners;
     let NativeDecodeDevices { kv, stage, workspace, .. } = devices;
     // Owner-bound canonical INT8 prior; no arbitrary end or halfword conversion.
     let snapshot = prior.native_snapshot(kv)?;
@@ -231,12 +235,12 @@ fn append_kv(
 
 /// The appended K/V attended over the selected blocks; the attended values and the gate are finite.
 fn attend_selected(
-    env: Env<'_, '_, '_, '_>,
+    owners: DecodeStepOwners<'_, '_, '_, '_>,
     index: &QsaDecodeIndex<'_, '_, '_>,
     devices: &mut NativeDecodeDevices<'_, '_>,
     append: &CompletedQsaKvAppend,
 ) -> Result<Box<[f32]>> {
-    let Env { binding, cache, txn } = env;
+    let DecodeStepOwners { binding, cache, txn } = owners;
     let NativeDecodeDevices { attention, kv, workspace, .. } = devices;
     let attended = index.with_completed_buffers(binding, cache, txn, |q, ids, steps| {
         let inputs = QsaAttentionInputs::new(q, ids, steps, 1).map_err(driver)?;
@@ -254,27 +258,26 @@ fn attend_selected(
 /// Native decode gate F32 expf/multiply; Out is the original scalar Q8_1
 /// projection. Prompt gate HALF/GEMM and DOUBLE fallback are not selected.
 fn gate_out<'ctx>(
-    env: Env<'_, '_, '_, 'ctx>,
-    context: &'ctx Context<'ctx>,
-    weights: &QsaWeights,
+    owners: DecodeStepOwners<'_, 'ctx, '_, '_>,
+    admitted: &AdmittedRow<'ctx>,
     attended: &[f32],
     index: &QsaDecodeIndex<'_, '_, 'ctx>,
     devices: &mut NativeDecodeDevices<'_, 'ctx>,
 ) -> Result<Box<[f32]>> {
-    let failed = env.cache.transport_failure_flag(env.binding, context)?;
-    let owners = (&mut *devices.gate_owner, &mut *devices.workspace);
-    gate_and_out(env, context, weights, (attended, index.gate()), owners, &failed)
+    let failed = owners.cache.transport_failure_flag(owners.binding, admitted.context)?;
+    let gate_devices = (&mut *devices.gate_owner, &mut *devices.workspace);
+    gate_and_out(owners, admitted, (attended, index.gate()), gate_devices, &failed)
 }
 
 /// The index, the prior and the transaction owner are still the step's own after the launches.
 fn recheck(
-    env: Env<'_, '_, '_, '_>,
-    layer: LayerId,
-    input: &ResidualReady,
-    prior: &QsaPrior,
-    (index, transaction): (&QsaDecodeIndex<'_, '_, '_>, &Rc<()>),
+    owners: DecodeStepOwners<'_, '_, '_, '_>,
+    step: DecodeStep<'_, '_>,
+    index: &QsaDecodeIndex<'_, '_, '_>,
+    transaction: &Rc<()>,
 ) -> Result<()> {
-    let Env { binding, cache, txn } = env;
+    let DecodeStepOwners { binding, cache, txn } = owners;
+    let DecodeStep { layer, input, prior } = step;
     index.validate(binding, cache, txn, layer, input)?;
     txn.validate_qsa_prior(prior, layer)?;
     if !Rc::ptr_eq(transaction, &txn.residual_handoff_owner()?) {
@@ -284,13 +287,13 @@ fn recheck(
 }
 
 fn gate_and_out<'ctx>(
-    env: Env<'_, '_, '_, 'ctx>,
-    context: &'ctx Context<'ctx>,
-    weights: &QsaWeights,
+    owners: DecodeStepOwners<'_, 'ctx, '_, '_>,
+    admitted: &AdmittedRow<'ctx>,
     (attended, gate): (&[f32], &[f32]),
-    owners: (&mut QsaNativeGate<'ctx>, &mut NativeBatchWorkspace<'ctx>),
+    gate_devices: (&mut QsaNativeGate<'ctx>, &mut NativeBatchWorkspace<'ctx>),
     failed: &Cell<bool>,
 ) -> Result<Box<[f32]>> {
+    let context = admitted.context;
     let mut buffers: [Option<DeviceBuffer<'ctx>>; 4] = std::array::from_fn(|_| None);
     let operation = (|| {
         if failed.get() {
@@ -298,8 +301,8 @@ fn gate_and_out<'ctx>(
         }
         validate_values(attended, 6144)?;
         validate_values(gate, 6144)?;
-        apply_gate(context, (attended, gate), owners, &mut buffers)?;
-        project_gated(env, context, weights, &mut buffers)
+        apply_gate(context, (attended, gate), gate_devices, &mut buffers)?;
+        project_gated(owners, context, &admitted.provider, &mut buffers)
     })();
     let cleanup = release_all(buffers);
     if matches!(&operation, Err(Error::CudaExecution)) || cleanup.is_err() || context.is_poisoned() {
@@ -351,14 +354,14 @@ fn apply_gate<'ctx>(
 /// Entire attended tensor was finite before gate, and entire gated result
 /// is finite BEFORE acquiring Out, so a later projection cannot mask it.
 fn project_gated<'ctx>(
-    env: Env<'_, '_, '_, 'ctx>,
+    owners: DecodeStepOwners<'_, 'ctx, '_, '_>,
     context: &'ctx Context<'ctx>,
     weights: &QsaWeights,
     buffers: &mut [Option<DeviceBuffer<'ctx>>; 4],
 ) -> Result<Box<[f32]>> {
     let gated = download(buffers[2].as_ref().ok_or(Error::IdentityMismatch)?, 6144)?;
     validate_values(&gated, 6144)?;
-    let (matrix, kind) = out_matrix(env, weights)?;
+    let (matrix, kind) = out_matrix(owners, weights)?;
     buffers[3] = Some(allocate(context, 2560)?);
     let (inputs, outputs) = buffers.split_at_mut(3);
     project_scratch_out_numeric(
@@ -373,14 +376,14 @@ fn project_gated<'ctx>(
 /// The layer's Out matrix; this selected literal native profile only has Original quantized kinds, and BF16 must not
 /// silently become a different decode arithmetic fallback.
 fn out_matrix<'c, 'ctx>(
-    env: Env<'c, '_, '_, 'ctx>,
+    owners: DecodeStepOwners<'c, 'ctx, '_, '_>,
     weights: &QsaWeights,
 ) -> Result<(&'c DeviceBuffer<'ctx>, QsaMatrixKind)> {
-    let entry = env.cache.qsa(env.binding, weights.layer())?;
+    let entry = owners.cache.qsa(owners.binding, weights.layer())?;
     if !std::ptr::eq(entry.weights.as_ref(), weights) || weights.shape(QsaMatrixRole::Out) != (6144, 2560) {
         return Err(Error::IdentityMismatch);
     }
-    let (matrix, kind) = env.cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
+    let (matrix, kind) = owners.cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
     if kind == QsaMatrixKind::Bf16 {
         return Err(Error::Unsupported(Stage::QsaIndex));
     }

@@ -2,7 +2,7 @@
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::{
-    qsa_decode_attention::{NativeDecodeAttentionRow, NativeDecodeDevices, complete},
+    qsa_decode_attention::{DecodeStep, NativeDecodeAttentionRow, NativeDecodeDevices, complete},
     qsa_decode_index::{DecodeStepOwners, QsaDecodeIndex},
     qsa_index::QsaPrior,
     qsa_native_resources::NativeQsaResources,
@@ -42,7 +42,8 @@ impl QsaAttentionStage {
         let slot = NativeQsaResources::layer_slot(layer.get())?;
         let owners = (&mut *resources, &mut *workspace);
         let (prior, completed) = Self::complete_native(binding, (layer, slot), input, (txn, cache), owners)?;
-        let (identity, output, pending) = completed.into_parts(binding, cache, txn, layer, input)?;
+        let (identity, output, pending) =
+            completed.into_parts(DecodeStepOwners { binding, cache, txn }, layer, input)?;
         // Only the actual native completion can reach the canonical pending
         // journal. The ordinary joint transaction still owns publication.
         txn.stage_qsa(&prior, pending)?;
@@ -65,7 +66,8 @@ impl QsaAttentionStage {
         let devices = PromptIndexDevices { owner: index, workspace: &mut *workspace };
         let selected = QsaDecodeIndex::prepare(owners, layer, input, &prior, devices)?;
         let devices = NativeDecodeDevices::bind(decode, kv, stage, gate, workspace)?;
-        let completed = complete(binding, cache, txn, layer, input, &prior, selected, devices)?;
+        let step = DecodeStep { layer, input, prior: &prior };
+        let completed = complete(DecodeStepOwners { binding, cache, txn }, step, selected, devices)?;
         Ok((prior, completed))
     }
     pub(in super::super) fn decode(
