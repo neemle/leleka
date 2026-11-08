@@ -55,15 +55,14 @@ fn routed_down(
 pub(super) fn routed(
     transport: &mut Transport<'_, '_>,
     bank: &DeviceBuffer<'_>,
-    slot: usize,
-    expert: u32,
-    q: usize,
-    scales: usize,
+    pick: RouteSlot,
+    quantized: QuantizedIndices,
 ) -> Result<Finite> {
+    let RouteSlot { slot, expert } = pick;
     if slot >= K || expert >= 512 {
         return Err(Error::InvalidExpert);
     }
-    let hidden_index = routed_hidden(transport, bank, (slot, expert), (q, scales))?;
+    let hidden_index = routed_hidden(transport, bank, (slot, expert), (quantized.values, quantized.scales))?;
     routed_down(transport, bank, (slot, expert), hidden_index)
 }
 pub(super) fn shared_project(
@@ -205,20 +204,15 @@ impl Packed {
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) fn compose(
     storage: &mut FixedBuffers<'_>,
-    bank: &DeviceBuffer<'_>,
-    shared_weights: [&DeviceBuffer<'_>; 4],
-    mixed: &[f32],
-    ids: [u32; K],
-    weights: [f32; K],
+    inputs: ExpertInputs<'_, '_, '_>,
     failed: Rc<Cell<bool>>,
 ) -> Result<Box<[f32]>> {
-    validate_values(mixed, N)?;
-    validate_route(ids.map(|id| i32::try_from(id).unwrap_or(-1)), &weights)?;
+    validate_values(inputs.mixed, N)?;
+    validate_route(inputs.ids.map(|id| i32::try_from(id).unwrap_or(-1)), &inputs.weights)?;
     let mut transport = Transport::new(storage, failed)?;
-    let result = compose_inner(&mut transport, bank, shared_weights, mixed, ids, weights);
+    let result = compose_inner(&mut transport, inputs);
     transport.finish(result)
 }
 /// Every routed expert's Down, packed in slot order; the first failure stops before any later expert runs.
@@ -230,19 +224,13 @@ fn pack_routed(
     (q, scales): (usize, usize),
 ) -> Result<()> {
     for (slot, expert) in ids.into_iter().enumerate() {
-        let down = routed(transport, bank, slot, expert, q, scales)?;
+        let down = routed(transport, bank, RouteSlot { slot, expert }, QuantizedIndices { values: q, scales })?;
         packed.pack(transport, down)?;
     }
     Ok(())
 }
-pub(super) fn compose_inner(
-    transport: &mut Transport<'_, '_>,
-    bank: &DeviceBuffer<'_>,
-    shared_weights: [&DeviceBuffer<'_>; 4],
-    mixed: &[f32],
-    ids: [u32; K],
-    weights: [f32; K],
-) -> Result<Box<[f32]>> {
+pub(super) fn compose_inner(transport: &mut Transport<'_, '_>, inputs: ExpertInputs<'_, '_, '_>) -> Result<Box<[f32]>> {
+    let ExpertInputs { bank, shared: shared_weights, mixed, ids, weights } = inputs;
     let input = transport.upload(mixed, Slot::Input)?;
     let mut packed = Packed::new(transport, ids)?;
     let (q, scales) = transport.quantize(input, false)?;

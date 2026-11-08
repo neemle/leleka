@@ -99,6 +99,8 @@ use impl_routerlogits::admit_projection_budget;
 pub(super) use impl_routerlogits::validate_activation;
 mod project_logits_fn;
 #[allow(unused_imports)]
+use project_logits_fn::RouterInput;
+#[allow(unused_imports)]
 use project_logits_fn::binding_error;
 #[allow(unused_imports)]
 use project_logits_fn::collect_logits;

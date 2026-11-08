@@ -198,12 +198,12 @@ impl Sources<'_, '_> {
     }
     pub(in super::super) fn current(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
+        weights: PromptWeights<'_, '_>,
         txn: &QwenStepTxn<'_, '_>,
         index: usize,
         role: GrRole,
     ) -> Result<TokenLayer> {
+        let PromptWeights { binding, dense: cache } = weights;
         self.validate(binding, cache)?;
         if self.role != role || !std::ptr::eq(self.context, txn.cuda_context()?) {
             return Err(Error::IdentityMismatch);

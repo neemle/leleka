@@ -146,13 +146,13 @@ impl<'session, 'driver> OriginalPromptTxn<'session, 'driver> {
     /// inferred from a requested position or the draft's end metadata.
     pub(in crate::qwen_forward) fn abort_with_draft(
         self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'driver>,
+        weights: PromptWeights<'_, 'driver>,
         layers: &mut [Option<ResidentQsaLayer<'driver>>; STATE_CAPACITY],
         checkpoint: &OriginalSessionCheckpoint<'driver>,
-        draft: &mut draft::OriginalDraftSession<'driver>,
-        prior: &draft::OriginalDraftCheckpoint,
+        rollback: DraftRollback<'_, 'driver>,
     ) -> Result<()> {
+        let PromptWeights { binding, dense } = weights;
+        let DraftRollback { draft, prior } = rollback;
         self.phase.failed.set(true);
         let mut first = draft.restore_physical(binding, dense, prior).err();
         if let Err(error) = self.session.restore_original_checkpoint(binding, dense, layers, checkpoint) {

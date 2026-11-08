@@ -217,7 +217,15 @@ pub(crate) fn complete(witness: [u64; 3]) -> Result<()> {
         Ok(())
     })
 }
-fn comparison(role: &str, row: usize, slot: Option<usize>, expert: Option<u32>, a: &[u32], b: &[u32]) -> String {
+/// Which tensor of the layer-0 capture a comparison line describes: its role, input row, route slot and expert.
+struct ComparedTensor {
+    role: &'static str,
+    row: usize,
+    slot: Option<usize>,
+    expert: Option<u32>,
+}
+fn comparison(tensor: ComparedTensor, a: &[u32], b: &[u32]) -> String {
+    let ComparedTensor { role, row, slot, expert } = tensor;
     assert_eq!(a.len(), b.len());
     let first = a.iter().zip(b).position(|(a, b)| a != b);
     let count = a.iter().zip(b).filter(|(a, b)| a != b).count();
@@ -287,29 +295,26 @@ impl Report {
     fn push_row_comparisons(&self, row: usize, comparisons: &mut String) {
         for slot in 0..SLOTS {
             let lo = (row * SLOTS + slot) * N;
-            comparisons.push_str(&comparison(
-                "packed_down",
+            let tensor = ComparedTensor {
+                role: "packed_down",
                 row,
-                Some(slot),
-                Some(self.ids[row * SLOTS + slot]),
+                slot: Some(slot),
+                expert: Some(self.ids[row * SLOTS + slot]),
+            };
+            comparisons.push_str(&comparison(
+                tensor,
                 &self.arms[0].packed[lo..lo + N],
                 &self.arms[1].packed[lo..lo + N],
             ));
         }
         let lo = row * N;
         comparisons.push_str(&comparison(
-            "shared_scaled",
-            row,
-            None,
-            None,
+            ComparedTensor { role: "shared_scaled", row, slot: None, expert: None },
             &self.arms[0].shared[lo..lo + N],
             &self.arms[1].shared[lo..lo + N],
         ));
         comparisons.push_str(&comparison(
-            "final",
-            row,
-            None,
-            None,
+            ComparedTensor { role: "final", row, slot: None, expert: None },
             &self.arms[0].final_values[lo..lo + N],
             &self.arms[1].final_values[lo..lo + N],
         ));

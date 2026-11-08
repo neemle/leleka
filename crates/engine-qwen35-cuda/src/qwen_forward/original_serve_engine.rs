@@ -10,7 +10,7 @@
 use super::contract::{Error, Result};
 use super::original_spec_adaptive::AdaptiveConfig;
 use super::original_spec_controller::{NanGuard, OriginalSpecController, OriginalSpecEngine, SpecConfig, SpecError};
-use super::original_spec_draft::{DraftPick, OriginalDraftEngine, OriginalFirstDraftEngine};
+use super::original_spec_draft::{DraftPick, OriginalDraftEngine, OriginalFirstDraftEngine, TargetSeedRow};
 use super::original_spec_policy::MAX_T;
 use crate::settings::EnvSource;
 use std::rc::Rc;
@@ -24,6 +24,29 @@ pub(crate) struct DraftCompletion {
     /// Cell of the seed (`p + accepted_row`); the chain continues at `first_cell + j`.
     pub(crate) first_cell: i64,
     pub(crate) accepted_row: usize,
+}
+
+/// The chain length cap and the confidence floor of one draft stage.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DraftLimits {
+    pub(crate) max_drafts: usize,
+    pub(crate) min_p: f32,
+}
+
+/// The committed verifier window a draft follows: where it starts, the accepted row and the verified outputs.
+pub(crate) struct CommittedWindow<'a, Window> {
+    pub(crate) window: &'a Window,
+    pub(crate) position: i64,
+    pub(crate) accepted_row: usize,
+    pub(crate) outputs: &'a [i32],
+}
+
+/// The retained prefill seed of the CLI's first draft: its `t` rows, and the cell and token the draft starts from.
+pub(crate) struct FirstDraftSeed<'a, Seed> {
+    pub(crate) seed: &'a Seed,
+    pub(crate) t: usize,
+    pub(crate) cell: i64,
+    pub(crate) token: i32,
 }
 
 /// The genuine physical owners behind the serve loop. Every method that touches
@@ -69,27 +92,17 @@ pub(crate) trait OriginalServePort {
     fn stage_draft_history(&mut self, consumed: &[i32], next: i32) -> Result<()>;
     /// Literal `draft_from_verifier`: needs the committed window (commit already
     /// enqueued, event dependency honored by the owner) and all T real rows.
-    #[allow(clippy::too_many_arguments)]
     fn draft_committed(
         &mut self,
-        window: &Self::Window,
-        position: i64,
-        accepted_row: usize,
-        outputs: &[i32],
-        max_drafts: usize,
-        min_p: f32,
+        committed: CommittedWindow<'_, Self::Window>,
+        limits: DraftLimits,
         coupled: bool,
     ) -> Result<DraftCompletion>;
     fn drain_draft(&mut self) -> Result<()>;
-    #[allow(clippy::too_many_arguments)]
     fn draft_first(
         &mut self,
-        seed: &Self::Seed,
-        t: usize,
-        cell: i64,
-        token: i32,
-        max_drafts: usize,
-        min_p: f32,
+        first: FirstDraftSeed<'_, Self::Seed>,
+        limits: DraftLimits,
         coupled: bool,
     ) -> Result<DraftCompletion>;
     fn drain_first(&mut self) -> Result<()>;
@@ -185,6 +198,6 @@ mod tests;
 mod impl_draftcompletion;
 mod impl_originalfirstdraftengine_for_originalservee;
 #[allow(unused_imports)]
-pub(crate) use impl_originalfirstdraftengine_for_originalservee::serve_request;
-#[allow(unused_imports)]
 use impl_originalfirstdraftengine_for_originalservee::tr_port;
+#[allow(unused_imports)]
+pub(crate) use impl_originalfirstdraftengine_for_originalservee::{ServeCallbacks, SpeculativeRequest, serve_request};

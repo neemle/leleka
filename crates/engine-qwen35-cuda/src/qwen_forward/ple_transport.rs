@@ -30,6 +30,13 @@ struct Finite {
     role: Role,
     invocation: Rc<()>,
 }
+/// The three host rows one PLE composition reads: the token embedding, the residual streams and the conv history.
+#[derive(Clone, Copy)]
+pub(super) struct PleRows<'a> {
+    pub(super) embedding: &'a [f32],
+    pub(super) streams: &'a [f32],
+    pub(super) history: &'a [f32],
+}
 struct Transport<'ctx> {
     context: &'ctx Context<'ctx>,
     buffers: Vec<Option<DeviceBuffer<'ctx>>>,

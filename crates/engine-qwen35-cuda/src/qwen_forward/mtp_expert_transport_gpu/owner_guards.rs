@@ -28,7 +28,7 @@ fn slot_guards(
     count: Count<'_>,
 ) {
     let (q, scales) = t.quantize(input, false).unwrap();
-    let wrong_slot = routed(t, bank, 1, IDS[1], q, scales).unwrap();
+    let wrong_slot = routed(t, bank, RoutedExpert { slot: 1, expert: IDS[1] }, q, scales).unwrap();
     let charge = ctx.allocated_bytes();
     refusal(packed.pack(t, wrong_slot), Error::IdentityMismatch, ctx, charge, count);
     assert_eq!(packed.next, 0);
@@ -50,9 +50,9 @@ impl Env<'_> {
         slot_guards(ctx, &mut t, &mut packed, (bank, w, input), count);
         let rival_input = rival.upload(mixed).unwrap();
         let (rq, rs) = rival.quantize(rival_input, false).unwrap();
-        let foreign_invocation = routed(&mut rival, bank, 0, IDS[0], rq, rs).unwrap();
+        let foreign = routed(&mut rival, bank, RoutedExpert { slot: 0, expert: IDS[0] }, rq, rs).unwrap();
         let charge = ctx.allocated_bytes();
-        refusal(packed.pack(&mut t, foreign_invocation), Error::IdentityMismatch, ctx, charge, count);
+        refusal(packed.pack(&mut t, foreign), Error::IdentityMismatch, ctx, charge, count);
         assert_eq!(packed.next, 0);
         // Abort both actual partially completed invocations; no detached constructor.
         assert_eq!(t.finish::<()>(Err(Error::IdentityMismatch)), Err(Error::IdentityMismatch));

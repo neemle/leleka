@@ -233,10 +233,8 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
     /// buffers are temporary execution owners, never adaptive cache hits.
     pub(in crate::qwen_forward) fn with_triplet<'source, 'group, T>(
         &mut self,
-        slot: usize,
-        binding: &ModelBinding,
+        request: TripletLoanRequest<'_>,
         source: &mut MoeRoutedSourceScope<'source, 'group>,
-        member: usize,
         cancel_observed: &Cell<bool>,
         consume: impl FnOnce(
             [&DeviceBuffer<'ctx>; 3],
@@ -245,9 +243,9 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
         ) -> Result<T>,
     ) -> Result<T> {
         let result = if let Some(mapped) = &mut self.mapped {
-            mapped.with_triplet(slot, binding, source, member, consume)
+            mapped.with_triplet(request, source, consume)
         } else {
-            self.with_triplet_inner(slot, binding, source, member, consume)
+            self.with_triplet_inner(request, source, consume)
         };
         #[cfg(test)]
         if self.mapped.is_some() && result.is_ok() {

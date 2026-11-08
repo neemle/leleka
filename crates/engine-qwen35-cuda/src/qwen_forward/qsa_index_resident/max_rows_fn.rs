@@ -144,18 +144,17 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
         &mut self,
         binding: &BindingIdentity,
         context: &Context<'_>,
-        next: &QsaPrior,
-        iq: &[f32],
-        p: u32,
+        request: QsaSelectionRequest<'_>,
     ) -> Result<Box<[i32]>> {
         if self.failed.get() {
             return Err(Error::CudaExecution);
         }
-        self.check_select(binding, context, next, iq, p)?;
+        self.check_select(binding, context, request)?;
+        let next = request.candidate;
         let slot = next.layer().get() as usize / 4;
         let rows = next.0.pooled.len().checked_add(1).ok_or(Error::Overflow)?;
         let action = self.plan(slot, rows, next)?;
-        let result = self.apply_action(slot, action, next, iq, p);
+        let result = self.apply_action(slot, action, request);
         if result.is_err() {
             self.failed.set(true);
         }
@@ -165,10 +164,9 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
         &self,
         binding: &BindingIdentity,
         context: &Context<'_>,
-        next: &QsaPrior,
-        iq: &[f32],
-        p: u32,
+        request: QsaSelectionRequest<'_>,
     ) -> Result<()> {
+        let QsaSelectionRequest { candidate: next, index_query: iq, position: p } = request;
         if !self.binding.matches(binding)
             || !next.0.binding.matches(binding)
             || !std::ptr::eq(self.context, context)
@@ -192,7 +190,8 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
         }
         Ok(entry.prior.as_ref().map(|old| update(old, next)).transpose()?.unwrap_or(Update::Reload))
     }
-    fn apply_action(&mut self, slot: usize, action: Update, next: &QsaPrior, iq: &[f32], p: u32) -> Result<Box<[i32]>> {
+    fn apply_action(&mut self, slot: usize, action: Update, request: QsaSelectionRequest<'_>) -> Result<Box<[i32]>> {
+        let QsaSelectionRequest { candidate: next, index_query: iq, position: p } = request;
         match action {
             Update::Reload => self.reload(slot, next)?,
             Update::Append(row) => self.append_row(slot, next, row)?,

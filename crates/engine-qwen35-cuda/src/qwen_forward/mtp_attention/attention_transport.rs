@@ -100,10 +100,12 @@ impl<'ctx> AttendBuffers<'ctx> {
         self.q = Some(upload_transport_f32(context, query, failed)?);
         self.y = Some(allocate(context, Q)?);
         ring.cache.attend_mtp_kv(
-            ring.binding,
-            context,
-            ring.pending,
-            ring.frame,
+            crate::qwen_forward::moe_weight_cache::PendingMtpKv {
+                binding: ring.binding,
+                context,
+                next: ring.pending,
+                frame: ring.frame,
+            },
             self.q.as_ref().ok_or(Error::CudaExecution)?,
             self.y.as_mut().ok_or(Error::CudaExecution)?,
         )?;

@@ -10,7 +10,7 @@
 use super::{
     contract::{Error, Result, Stage},
     executor::original_prompt::embedding::OriginalPromptEmbedding,
-    moe_weight_cache::{MoeWeightCache, RetainedOriginalMtpWeights},
+    moe_weight_cache::{MoeWeightCache, MtpHeadSources, RetainedOriginalMtpWeights},
     output_native::{OriginalMtpNativeHead, OriginalNativeOutput},
     session::{QwenSession, original_prompt::draft::OriginalDraftSession},
 };
@@ -21,6 +21,9 @@ use leleka_cuda_driver::{
     OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix,
 };
 use std::{path::Path, rc::Rc};
+
+mod draft_operands;
+pub(in crate::qwen_forward) use draft_operands::{DraftAttachmentTables, DraftAttachmentTarget, RtMtpLoad};
 
 /// Everything `MtpDrafter::load(rt_dir, g, ss, max_t, err, window)` receives
 /// besides geometry (which comes from the binding) and the RT directory.

@@ -2,6 +2,7 @@
 //! The returned report owns only counts/booleans; its assertions belong AFTER
 //! the caller has closed all actual GPU owners and checked allocated_bytes=0.
 use super::*;
+use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use crate::qwen_forward::mtp_decode::MtpDecoder;
 use std::{cell::Cell, rc::Rc};
 
@@ -94,16 +95,12 @@ impl WindowProofReport {
 }
 
 impl QwenForward {
-    pub(crate) fn test_window_boundaries_on_loaded<'driver>(
-        binding: &ModelBinding,
-        session: &mut QwenSession<'driver>,
-        output: &OutputStage<'_, '_>,
-        kar: &mut KarPleCache<'_>,
-        moe: &mut MoeWeightCache<'driver>,
-        dense: &DenseWeightCache<'_>,
+    pub(crate) fn test_window_boundaries_on_loaded(
+        owners: LoadedTargetOwners<'_, '_, '_, '_, '_, '_>,
     ) -> Result<WindowProofReport> {
+        let LoadedTargetOwners { binding, session, output, kar, moe, dense } = owners;
         // Early errors still return to the root-owned cleanup envelope.
-        let result = run(binding, session, output, kar, moe, dense);
+        let result = run(binding, session, ProofDevices { output, kar, moe, dense });
         if result.is_ok() {
             output.test_reset_replay_record(false)?;
         }
@@ -128,17 +125,14 @@ fn tokens(count: usize, vocab: Dimension) -> Result<Vec<TokenId>> {
 
 #[path = "executor_window_numeric/proof.rs"]
 mod proof;
-use proof::{CancelReport, CandidateReport, Proof};
+use proof::{CancelReport, CandidateReport, Proof, ProofDevices};
 
 fn run<'driver>(
     binding: &ModelBinding,
     session: &mut QwenSession<'driver>,
-    output: &OutputStage<'_, '_>,
-    kar: &mut KarPleCache<'_>,
-    moe: &mut MoeWeightCache<'driver>,
-    dense: &DenseWeightCache<'_>,
+    devices: ProofDevices<'_, '_, '_, '_, 'driver, '_>,
 ) -> Result<WindowProofReport> {
-    let mut proof = Proof::open(binding, session, output, kar, moe, dense)?;
+    let mut proof = Proof::open(binding, session, devices)?;
     // A: unchanged actual Native4 target/draft path FIRST. The new candidate
     // changes only the sealed window size; no retrospective baseline policy.
     let baseline = proof.baseline()?;

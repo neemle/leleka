@@ -1,6 +1,7 @@
 //! New QSA current-source lease parity; synthetic component, never ModelBinding.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::*;
+use crate::qwen_forward::gdn::LeaseClaim;
 use input_scratch::INPUT_BYTES;
 use leleka_cuda_driver::Driver;
 use std::{
@@ -97,7 +98,7 @@ fn prove_parity(context: &Context<'_>, binding: &BindingIdentity, scratch: &RefC
         (QsaMatrixRole::Q, 12288, 3),
         (QsaMatrixRole::IndexQ, 512, 4),
     ] {
-        prove_role(context, binding, &lease, &input, role, zero);
+        prove_role(context, binding, &lease, ParityInput { values: &input, zero }, role);
     }
     assert_eq!(input.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), source_bits);
     drop(lease);
@@ -110,14 +111,21 @@ fn bf16_layout(rows: usize) -> QsaMatrixLayout {
     QsaMatrixLayout { kind: QsaMatrixKind::Bf16, columns: 2560, rows }
 }
 
+/// The input row of the parity proof and whether it is the signed-zero variant.
+#[derive(Clone, Copy)]
+struct ParityInput<'a> {
+    values: &'a [f32],
+    zero: bool,
+}
+
 fn prove_role(
     context: &Context<'_>,
     binding: &BindingIdentity,
     lease: &QsaInputLease<'_, '_, '_>,
-    input: &[f32],
+    source: ParityInput<'_>,
     (role, rows, seed): (QsaMatrixRole, usize, usize),
-    zero: bool,
 ) {
+    let ParityInput { values: input, zero } = source;
     let bytes = matrix_bytes(rows, seed);
     let matrix = bytes_upload(context, &bytes);
     let fresh = upload(context, input).unwrap();
@@ -127,7 +135,7 @@ fn prove_role(
     output.release().unwrap();
     fresh.release().unwrap();
     let charged = context.allocated_bytes();
-    let admitted = lease.buffer(binding, context, 3, role, input).unwrap();
+    let admitted = lease.buffer(&LeaseClaim { binding, context, layer: 3, source: input }, role).unwrap();
     let mut retained_input = vec![0; INPUT_BYTES];
     admitted.copy_to(&mut retained_input).unwrap();
     assert_eq!(retained_input, input.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
@@ -189,7 +197,8 @@ fn prove_buffer_refusals(
         (binding, context, 3, QsaMatrixRole::IndexK, copy.as_slice(), Error::IdentityMismatch),
         (binding, context, 3, QsaMatrixRole::Out, input, Error::InvalidDimension),
     ] {
-        assert_eq!(lease.buffer(candidate_binding, candidate_context, layer, role, source).err(), Some(expected));
+        let claim = LeaseClaim { binding: candidate_binding, context: candidate_context, layer, source };
+        assert_eq!(lease.buffer(&claim, role).err(), Some(expected));
     }
     assert_eq!(lease.activation(context, 6144).err(), Some(Error::InvalidDimension));
 }
@@ -222,7 +231,8 @@ fn prove_sticky_close(
 ) {
     let replacement = vec![-0.0625; 2560];
     let lease = QsaInputScratch::lease(scratch.borrow_mut(), binding, context, 7, &replacement).unwrap();
-    assert!(lease.buffer(binding, context, 7, QsaMatrixRole::IndexQ, &replacement).is_ok());
+    let claim = LeaseClaim { binding, context, layer: 7, source: &replacement };
+    assert!(lease.buffer(&claim, QsaMatrixRole::IndexQ).is_ok());
     let mut overwritten = vec![0; INPUT_BYTES];
     lease.activation(context, 2560).unwrap().copy_to(&mut overwritten).unwrap();
     assert_eq!(overwritten, (-0.0625_f32).to_le_bytes().repeat(2560));

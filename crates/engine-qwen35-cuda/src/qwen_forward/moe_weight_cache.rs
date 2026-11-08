@@ -10,9 +10,17 @@ use leleka_cuda_driver::{
     RoutedGroupWorkspace, RoutedStageFiniteGuard,
 };
 use std::cell::{Cell, RefCell};
+#[path = "moe_weight_cache/cache_requests.rs"]
+mod cache_requests;
 #[path = "mtp_kv_resident.rs"]
 mod mtp_kv_resident;
-use mtp_kv_resident::MtpKvResident;
+pub(in crate::qwen_forward) use super::bound_expert::BoundExpert;
+pub(in crate::qwen_forward) use cache_requests::{
+    FixedMtpWeights, MmqChunkRequest, MtpExpertPicks, MtpStepSite, PendingMtpKv, SharedTailRow,
+};
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(in crate::qwen_forward) use cache_requests::{SharedWeightsRequest, SourceMatrix};
+use mtp_kv_resident::{MtpKvClaim, MtpKvResident};
 #[path = "cache_lru_index.rs"]
 mod cache_lru_index;
 use cache_lru_index::{LruIndex, PreparedUpdates};
@@ -44,7 +52,7 @@ pub(crate) use cache_strata_adaptive::AdaptiveWitness;
 #[path = "cache_original_verify.rs"]
 mod cache_original_verify;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(in crate::qwen_forward) use cache_ephemeral_routed::observe_cancel;
+pub(in crate::qwen_forward) use cache_ephemeral_routed::{TripletLoanRequest, observe_cancel};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use cache_original_verify::SharedKeys;
 use std::collections::HashMap;
@@ -339,7 +347,7 @@ pub(super) struct RoutedSourceHealth<'cache, 'ctx> {
 #[path = "cache_original_mtp_weights.rs"]
 mod original_mtp_weights;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(in crate::qwen_forward) use original_mtp_weights::RetainedOriginalMtpWeights;
+pub(in crate::qwen_forward) use original_mtp_weights::{MtpHeadSources, RetainedOriginalMtpWeights};
 
 mod validate_ranked_profile_fn;
 #[allow(unused_imports)]

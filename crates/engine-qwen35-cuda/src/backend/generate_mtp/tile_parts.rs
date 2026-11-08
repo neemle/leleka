@@ -2,7 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
-use crate::qwen_forward::mtp_decode::MtpVerifiedWindow;
+use crate::qwen_forward::mtp_decode::{MtpVerifiedWindow, MtpWindowRequest, WindowOwners};
 
 /// The decoder to continue with, the product of the retained prefix, the tokens reused and the committed tokens so far.
 pub(super) type Resumed = (MtpDecoder, Option<TargetStepProduct>, usize, Vec<u32>);
@@ -134,23 +134,21 @@ pub(super) fn verified_window<C: Clock>(
     let cancel = run.cancel;
     let shared = run.shared;
     let sink = run.sink;
+    let request = MtpWindowRequest { binding: run.binding, source: product, spec };
+    let owners = WindowOwners {
+        target: run.session,
+        output: run.output,
+        kar_cache: run.kar_cache.as_deref_mut(),
+        cache: run.moe_cache,
+        dense_cache: run.dense_cache,
+    };
     decoder
-        .window(
-            run.binding,
-            product,
-            run.session,
-            run.output,
-            run.kar_cache.as_deref_mut(),
-            run.moe_cache,
-            run.dense_cache,
-            spec,
-            || {
-                cancel.load(Ordering::Acquire)
-                    || shared.shutdown.load(Ordering::Acquire)
-                    || sink.is_closed()
-                    || run.clock.since(start) > GENERATION_TIMEOUT
-            },
-        )
+        .window(request, owners, || {
+            cancel.load(Ordering::Acquire)
+                || shared.shutdown.load(Ordering::Acquire)
+                || sink.is_closed()
+                || run.clock.since(start) > GENERATION_TIMEOUT
+        })
         .map_err(|e| window_failure(run, e, start))
 }
 

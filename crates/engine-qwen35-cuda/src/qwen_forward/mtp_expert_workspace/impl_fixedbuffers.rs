@@ -70,21 +70,15 @@ impl<'ctx> MtpExpertWorkspace<'ctx> {
     ) -> Result<Self> {
         Ok(Self { binding, owner, storage: FixedBuffers::new(context)? })
     }
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn compose(
         &mut self,
-        binding: &ModelBinding,
-        owner: &Rc<()>,
-        context: &Context<'_>,
-        frame: &MtpFrame,
-        session: &QwenSession<'_>,
-        bank: &DeviceBuffer<'_>,
-        shared: [&DeviceBuffer<'_>; 4],
-        mixed: &[f32],
-        ids: [u32; K],
-        weights: [f32; K],
+        anchor: FrameAnchor<'_, '_>,
+        claim: WorkspaceClaim<'_, '_>,
+        inputs: ExpertInputs<'_, '_, '_>,
         failed: Rc<Cell<bool>>,
     ) -> Result<Box<[f32]>> {
+        let FrameAnchor { binding, frame, session } = anchor;
+        let WorkspaceClaim { owner, context } = claim;
         frame.validate(binding, session)?;
         if !self.binding.matches(&binding.identity())
             || !Rc::ptr_eq(&self.owner, owner)
@@ -94,7 +88,7 @@ impl<'ctx> MtpExpertWorkspace<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         self.storage.check()?;
-        let result = compose(&mut self.storage, bank, shared, mixed, ids, weights, failed);
+        let result = compose(&mut self.storage, inputs, failed);
         result.and_then(|values| frame.validate(binding, session).map(|()| values))
     }
     pub(in crate::qwen_forward) fn close(mut self) -> Result<()> {

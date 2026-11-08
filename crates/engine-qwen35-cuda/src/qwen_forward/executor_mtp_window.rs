@@ -18,6 +18,17 @@ struct ReadyVerifiedDraft<'draft, 'binding> {
     count: usize,
     warmed: usize,
 }
+/// The weight caches a joint publication warms the draft against: the MoE cache always, the dense cache
+/// only when the target window leased a device GDN state that must be sealed.
+pub(in crate::qwen_forward) struct WindowCaches<'a, 'moe, 'dense> {
+    pub(in crate::qwen_forward) moe: &'a MoeWeightCache<'moe>,
+    pub(in crate::qwen_forward) dense: Option<&'a DenseWeightCache<'dense>>,
+}
+/// The draft chunk stage being warmed together with the MoE cache its rows run against.
+struct DraftWarmup<'a, 'stage, 'cache> {
+    stage: &'a mut MtpChunkStage<'stage>,
+    cache: &'a MoeWeightCache<'cache>,
+}
 impl VerifiedDraftPublication for ReadyVerifiedDraft<'_, '_> {
     fn validate(&self, txn: &QwenChunkTxn<'_, '_>, prefix: &VerifiedTargetPrefix) -> Result<()> {
         txn.validate_verified_prefix(prefix)?;
@@ -49,28 +60,28 @@ impl<'session, 'driver> PreparedMtpTargetWindow<'session, 'driver> {
         cache: &MoeWeightCache<'_>,
         cancelled: impl FnMut() -> bool,
     ) -> Result<TargetStepProduct> {
-        self.publish_joint_with_gdn_replay(binding, draft, cache, None, cancelled)
+        self.publish_joint_with_gdn_replay(binding, draft, WindowCaches { moe: cache, dense: None }, cancelled)
     }
     pub(in crate::qwen_forward) fn publish_joint_with_gdn_replay(
         mut self,
         binding: &ModelBinding,
         draft: &mut MtpSession,
-        cache: &MoeWeightCache<'_>,
-        dense: Option<&DenseWeightCache<'_>>,
+        caches: WindowCaches<'_, '_, '_>,
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<TargetStepProduct> {
         self.txn.validate_verified_prefix(&self.prefix)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
-        self.seal_leased_gdn(binding, dense, &mut cancelled)?;
+        self.seal_leased_gdn(binding, caches.dense, &mut cancelled)?;
         let start = self.txn.start_position();
         let count = self.prefix.count();
         let rows = self.copy_accepted_rows(count)?;
         // The existing stage validates actual draft KV/window/epoch/owner and
         // requires genuine draft.next_position == actual target chunk start.
         let mut stage = draft.stage_chunk(binding, &self.txn)?;
-        self.warm_accepted_rows(binding, cache, &mut stage, &rows, &mut cancelled)?;
+        let warmup = DraftWarmup { stage: &mut stage, cache: caches.moe };
+        self.warm_accepted_rows(binding, warmup, &rows, &mut cancelled)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
@@ -101,8 +112,7 @@ impl<'session, 'driver> PreparedMtpTargetWindow<'session, 'driver> {
     fn warm_accepted_rows(
         &mut self,
         binding: &ModelBinding,
-        cache: &MoeWeightCache<'_>,
-        stage: &mut MtpChunkStage<'_>,
+        warmup: DraftWarmup<'_, '_, '_>,
         rows: &[ChunkRowResidual],
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<()> {
@@ -115,18 +125,25 @@ impl<'session, 'driver> PreparedMtpTargetWindow<'session, 'driver> {
             if position.get() != start.checked_add(index as u64).ok_or(Error::Overflow)? || next.is_none() {
                 return Err(Error::IdentityMismatch);
             }
-            mtp::warm_chunk_row(binding, &mut self.txn, row, stage, cache)?;
+            mtp::warm_chunk_row(binding, &mut self.txn, row, warmup.stage, warmup.cache)?;
         }
         Ok(())
     }
 }
+/// The target step a verification window continues from, and the end-of-sequence token that closes it.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct VerificationSource<'a> {
+    pub(in crate::qwen_forward) product: &'a TargetStepProduct,
+    pub(in crate::qwen_forward) eos: Option<TokenId>,
+}
 /// The borrowed inputs of the verification chunk that the session, caches and cancel hook do not carry.
-struct VerificationChunk<'a, 'o, 'p, 'd> {
-    binding: &'a ModelBinding,
-    proposals: &'a [TokenId],
-    output: &'a OutputStage<'o, 'p>,
-    dense_cache: &'a DenseWeightCache<'d>,
-    host_remaining: usize,
+pub(in crate::qwen_forward) struct VerificationChunk<'a, 'o, 'p, 'd> {
+    pub(in crate::qwen_forward) binding: &'a ModelBinding,
+    pub(in crate::qwen_forward) source: VerificationSource<'a>,
+    pub(in crate::qwen_forward) proposals: &'a [TokenId],
+    pub(in crate::qwen_forward) output: &'a OutputStage<'o, 'p>,
+    pub(in crate::qwen_forward) dense_cache: &'a DenseWeightCache<'d>,
+    pub(in crate::qwen_forward) host_remaining: usize,
 }
 // Descending bounded admission, never a numeric/identity/poison retry.
 fn legal_target_rows(limit: usize, mut preflight: impl FnMut(usize) -> Result<()>) -> Result<usize> {
@@ -147,13 +164,12 @@ fn legal_target_rows(limit: usize, mut preflight: impl FnMut(usize) -> Result<()
 impl QwenForward {
     pub(in crate::qwen_forward) fn mtp_target_window_capacity(
         binding: &ModelBinding,
-        source: &TargetStepProduct,
-        eos: Option<TokenId>,
+        source: VerificationSource<'_>,
         target: &QwenSession<'_>,
         limit: usize,
         host_remaining: usize,
     ) -> Result<usize> {
-        QwenChunkTxn::validate_verification_source(binding, source, eos, target)?;
+        QwenChunkTxn::validate_verification_source(binding, source.product, source.eos, target)?;
         legal_target_rows(limit, |rows| QwenChunkTxn::preflight_mtp_verification(target, binding, rows, host_remaining))
     }
 
@@ -201,30 +217,23 @@ impl QwenForward {
     /// Explicit source-only candidate. Preserves Native/scalar MTP/defaults.
     /// Existing Q6/MoE/GR batching survives; GDN uses unchanged scalar pending
     /// producers here so every possible accepted prefix has actual state.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn prepare_mtp_target_window<'session, 'driver>(
-        binding: &ModelBinding,
-        source: &TargetStepProduct,
-        proposals: &[TokenId],
-        eos: Option<TokenId>,
+        inputs: VerificationChunk<'_, '_, '_, '_>,
         session: &'session mut QwenSession<'driver>,
-        output: &OutputStage<'_, '_>,
         kar_cache: Option<&mut KarPleCache<'_>>,
         moe_cache: &mut MoeWeightCache<'driver>,
-        dense_cache: &DenseWeightCache<'_>,
-        host_remaining: usize,
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<PreparedMtpTargetWindow<'session, 'driver>> {
-        let seed = QwenChunkTxn::validate_verification_source(binding, source, eos, session)?;
+        let (binding, source, proposals) = (inputs.binding, inputs.source, inputs.proposals);
+        let seed = QwenChunkTxn::validate_verification_source(binding, source.product, source.eos, session)?;
         Self::admit_mtp_window(seed, proposals, moe_cache, &mut cancelled)?;
         // Refuse the complete journal charge before cache/provider growth.
-        QwenChunkTxn::preflight_mtp_verification(session, binding, proposals.len(), host_remaining)?;
-        let inputs = VerificationChunk { binding, proposals, output, dense_cache, host_remaining };
+        QwenChunkTxn::preflight_mtp_verification(session, binding, proposals.len(), inputs.host_remaining)?;
         let txn = Self::prepare_verification_chunk(inputs, session, kar_cache, moe_cache, &mut cancelled)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
-        let prefix = txn.select_verified_prefix(binding, source, eos)?;
+        let prefix = txn.select_verified_prefix(binding, source.product, source.eos)?;
         Ok(PreparedMtpTargetWindow { txn, prefix })
     }
 }

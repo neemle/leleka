@@ -71,10 +71,9 @@ impl<'ctx> MoeWeightCache<'ctx> {
         &self,
         binding: &ModelBinding,
         context: &Context<'_>,
-        rows: usize,
-        triplets: &[[MoeWeightDescriptor; 3]],
-        original_prompt: bool,
+        request: MmqChunkRequest<'_>,
     ) -> Result<Option<MmqChunkAdmission>> {
+        let MmqChunkRequest { row_count: rows, triplets, original_prompt } = request;
         self.validate(binding, context)?;
         self.check_mmq_chunk_shape(rows, original_prompt)?;
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -122,9 +121,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
     /// missing/evicted descriptor refuses, never manufactures a weight view.
     pub(in super::super::super) fn with_mmq_triplet<T>(
         &mut self,
-        binding: &ModelBinding,
-        weights: &MoeExpertWeights,
-        selection: MoeExpertSelection,
+        expert: BoundExpert<'_>,
         original_prompt: bool,
         execute: impl FnOnce(&MmqWeights<'ctx>, &MmqWeights<'ctx>, &MmqWeights<'ctx>) -> Result<T>,
     ) -> Result<T> {
@@ -132,17 +129,16 @@ impl<'ctx> MoeWeightCache<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         if original_prompt || self.requires_iq3_mmq_admission() {
-            return self.with_integer_mmq_triplet(binding, weights, selection, original_prompt, execute);
+            return self.with_integer_mmq_triplet(expert, original_prompt, execute);
         }
-        self.with_native_mmq_triplet(binding, weights, selection, execute)
+        self.with_native_mmq_triplet(expert, execute)
     }
     fn with_native_mmq_triplet<T>(
         &mut self,
-        binding: &ModelBinding,
-        weights: &MoeExpertWeights,
-        selection: MoeExpertSelection,
+        expert: BoundExpert<'_>,
         execute: impl FnOnce(&MmqWeights<'ctx>, &MmqWeights<'ctx>, &MmqWeights<'ctx>) -> Result<T>,
     ) -> Result<T> {
+        let BoundExpert { binding, weights, selection } = expert;
         self.validate(binding, self.context)?;
         let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
         let mut keys = Vec::new();

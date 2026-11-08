@@ -228,7 +228,8 @@ impl Env<'_> {
         mixed: &[f32],
         expected: &Original,
     ) {
-        let (output, observed) = compose_observed(self.ctx, bank, w, mixed, IDS, ROUTE, self.failed.clone()).unwrap();
+        let (weights, route) = (ExpertWeights { bank, shared: w }, SelectedRoute { ids: IDS, weights: ROUTE });
+        let (output, observed) = compose_observed(self.ctx, weights, mixed, route, self.failed.clone()).unwrap();
         assert_eq!(observed.len(), 38);
         let parts: Vec<f32> = expected.routed.iter().flat_map(|v| v.iter().copied()).collect();
         let mut words = 0;

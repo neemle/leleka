@@ -2,6 +2,7 @@
 //! host inputs; the R payload then stays in one affine device arena. End-only
 //! state is never relabelled as an earlier causal row or scalar transaction.
 use super::super::dense_weight_cache::DenseWeightCache;
+use super::super::prompt_device_rows::PromptWeights;
 use super::super::qsa_index::prompt_device::resident_device::{
     ParkedLayerSpan, ResidentQsaLayer, ResidentQsaPrior, ResidentQsaSeal,
 };
@@ -9,6 +10,9 @@ use super::*;
 use std::cell::{Cell, RefCell};
 #[path = "session_original_draft.rs"]
 pub(in crate::qwen_forward) mod draft;
+#[path = "session_original_prompt/prompt_txn_owners.rs"]
+mod prompt_txn_owners;
+pub(in crate::qwen_forward) use prompt_txn_owners::{DraftRollback, PromptPublication};
 
 /// Actual tokenized request owner. Known-next conditioning IDs are read from
 /// this same immutable input, never from a sampled or caller-labelled token.
@@ -38,6 +42,12 @@ pub(in crate::qwen_forward) struct ParkedSession {
     ple: Option<PlePrior>,
     gdn: [Option<GdnPrior>; STATE_CAPACITY],
     tails: [Option<Vec<u8>>; STATE_CAPACITY],
+}
+/// A parked session point and the blocks that hold the cells below its position.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct ParkedPoint<'a> {
+    pub(in crate::qwen_forward) session: &'a ParkedSession,
+    pub(in crate::qwen_forward) blocks: &'a [&'a ParkedBlock],
 }
 /// The cells `first_token .. first_token + tokens` of every resident QSA layer, as plain bytes.
 pub(in crate::qwen_forward) struct ParkedBlock {

@@ -1,5 +1,6 @@
 //! Private sole new changed-path model gate; actual source identity/load preserved.
 use super::*;
+use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners as LoadedTarget;
 use std::env;
 #[path = "combined_changed_boundary_proof/rig.rs"]
 pub(super) mod rig;
@@ -32,16 +33,17 @@ fn pinned_single_load_layer0_and_window_boundaries() {
     let device = driver.device(0).expect("prefix CUDA device0 unavailable");
     let context = Rc::new(device.create_context(DEVICE_BUDGET).expect("bounded prefix Context unavailable"));
     let mut owners = Owners::load(&binding, context.as_ref(), (native_resident_mmq, NATIVE_MOE_REFUSAL));
-    // Both helpers use genuine fresh target owners on the one admitted
-    // binding/context/cache. No second source load or CUDA context is created.
+    // Both helpers use genuine fresh target owners on the one admitted binding/context/cache: no second load.
     let layer0 = owners.run(&binding, &context, QwenForward::test_layer0_pair_on_loaded);
-    let window = matches!(&layer0, Ok(Ok(_)))
-        .then(|| owners.run(&binding, &context, QwenForward::test_window_boundaries_on_loaded));
+    let window = matches!(&layer0, Ok(Ok(_))).then(|| {
+        owners.run(&binding, &context, |binding, session, output, kar, moe, dense| {
+            QwenForward::test_window_boundaries_on_loaded(LoadedTarget { binding, session, output, kar, moe, dense })
+        })
+    });
     let mut teardown = owners.close(true);
     teardown.close_context(context);
     drop((binding, inherited));
-    // Preserve the phase failure after every teardown attempt; a later
-    // cleanup assertion must not obscure its original diagnostic cause.
+    // Preserve the phase failure after every teardown attempt; a later cleanup must not obscure its cause.
     let report = unwrap_phase(layer0, "same-source layer0 diagnostic refused");
     let window = unwrap_phase(window.expect("window proof was not admitted"), "changed window proof refused");
     teardown.assert_clean();
@@ -49,6 +51,11 @@ fn pinned_single_load_layer0_and_window_boundaries() {
         .write_after_cleanup(&required_path("LELEKA_STRA169_LAYER0_DIR"))
         .expect("exclusive bounded layer0 diagnostic write failed");
     window.assert_success_and_print();
+    print_layer0_diagnostic_complete();
+}
+
+/// The closing line of the combined proof: what the layer0 diagnostic did and did not claim.
+fn print_layer0_diagnostic_complete() {
     eprintln!(
         "layer0 diagnostic COMPLETE native-first same-four-rows actual-origins checked packed_down shared_scaled \
          final_products raw_words=256080 allocated_bytes=0 unpublished=true mtp=false head=false quality_pass=false \

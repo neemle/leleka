@@ -21,11 +21,23 @@ impl<'ctx> DomainFixture<'ctx> {
         let up_matrix = upload_bytes(context, &encoded(MoeMatrixKind::Iq3Xxs, FF, N, 1)).unwrap();
         let down_matrix = upload_bytes(context, &encoded(MoeMatrixKind::RoutedIq4Nl, N, FF, 2)).unwrap();
         let gate = project_retained_gate_up(context, |output| {
-            launch_projection(context, MoeMatrixKind::Iq3Xxs, &gate_matrix, &x, output, FF, N)
+            launch_projection(
+                context,
+                MatrixDims { kind: MoeMatrixKind::Iq3Xxs, rows: FF, columns: N },
+                &gate_matrix,
+                &x,
+                output,
+            )
         })
         .unwrap();
         let up = project_retained_gate_up(context, |output| {
-            launch_projection(context, MoeMatrixKind::Iq3Xxs, &up_matrix, &x, output, FF, N)
+            launch_projection(
+                context,
+                MatrixDims { kind: MoeMatrixKind::Iq3Xxs, rows: FF, columns: N },
+                &up_matrix,
+                &x,
+                output,
+            )
         })
         .unwrap();
         let mut hidden = context.allocate(FF * 4).unwrap();
@@ -111,8 +123,14 @@ fn late_nan_projection_refused(context: &Context<'_>) {
     let x = upload_f32(context, &[0.25; N]).unwrap();
     let initial = context.allocated_bytes();
     assert_eq!(
-        project_retained_gate_up(context, |out| launch_projection(context, MoeMatrixKind::Q6K, &w, &x, out, FF, N))
-            .err(),
+        project_retained_gate_up(context, |out| launch_projection(
+            context,
+            MatrixDims { kind: MoeMatrixKind::Q6K, rows: FF, columns: N },
+            &w,
+            &x,
+            out
+        ))
+        .err(),
         Some(Error::NonFinite)
     );
     assert_eq!(context.allocated_bytes(), initial);
@@ -128,7 +146,13 @@ fn down_shape_refused(context: &Context<'_>) {
     wrong.copy_from(&sentinel).unwrap();
     let initial = context.allocated_bytes();
     let result = finish_cached_mlp(context, raw(context, &[0.25; FF]), raw(context, &[0.5; FF]), |hidden| {
-        launch_projection(context, MoeMatrixKind::RoutedIq4Nl, &w, hidden, &mut wrong, N, FF)?;
+        launch_projection(
+            context,
+            MatrixDims { kind: MoeMatrixKind::RoutedIq4Nl, rows: N, columns: FF },
+            &w,
+            hidden,
+            &mut wrong,
+        )?;
         panic!("wrong Down output must refuse");
     });
     assert_eq!(result.err(), Some(Error::InvalidDimension));

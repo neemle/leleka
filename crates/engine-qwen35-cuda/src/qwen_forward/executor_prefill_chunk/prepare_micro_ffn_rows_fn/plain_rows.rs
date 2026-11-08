@@ -61,7 +61,8 @@ fn device_gdn_block<'ctx>(
     result.validate_origin(&binding.identity())?;
     result.identity().validate(token, position, layer)?;
     let (output, identity) = (result.output(), result.identity());
-    let block = GrStage::prepare_micro_attention_block(binding, bank, local, read, output, identity, txn)?;
+    let request = MicroBlockRequest { index: local, read, block: output, identity };
+    let block = GrStage::prepare_micro_attention_block(binding, bank, request, txn)?;
     Ok((block, result.into_edge()))
 }
 
@@ -78,11 +79,13 @@ fn host_block<'ctx>(
         BoundLayerKind::Gdn => {
             let result =
                 QwenForward::gdn_host_attention((binding, cache), layer, ids, (txn, read), projection.first_mut())?;
-            GrStage::prepare_micro_attention_block(binding, bank, local, read, result.output(), result.identity(), txn)
+            let request = MicroBlockRequest { index: local, read, block: result.output(), identity: result.identity() };
+            GrStage::prepare_micro_attention_block(binding, bank, request, txn)
         }
         BoundLayerKind::Qsa => {
             let result = QwenForward::qsa_host_attention((binding, cache), layer, ids, (txn, read), projection)?;
-            GrStage::prepare_micro_attention_block(binding, bank, local, read, result.output(), result.identity(), txn)
+            let request = MicroBlockRequest { index: local, read, block: result.output(), identity: result.identity() };
+            GrStage::prepare_micro_attention_block(binding, bank, request, txn)
         }
     }
 }

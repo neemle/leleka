@@ -2,6 +2,8 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::executor::{StepCaches, StepRequest};
+use crate::qwen_forward::mtp_decode::{MtpWindowRequest, WindowOwners};
 
 pub(super) fn position_at(position: u64) -> Position {
     Position::new(position, crate::qwen_forward::contract::position_dimension()).unwrap()
@@ -25,16 +27,9 @@ impl Shared<'_, '_, '_, '_, '_> {
         native: &mut MoeWeightCache<'ctx>,
         (token, position): (TokenId, u64),
     ) -> Result<TargetStepProduct> {
-        QwenForward::step_for_mtp_cached(
-            self.binding,
-            token,
-            position_at(position),
-            target,
-            self.output,
-            Some(&mut *self.kar),
-            Some(native),
-            Some(self.dense),
-        )
+        let request = StepRequest { binding: self.binding, token, position: position_at(position) };
+        let caches = StepCaches { kar: Some(&mut *self.kar), moe: Some(native), dense: Some(self.dense) };
+        QwenForward::step_for_mtp_cached(request, target, self.output, caches)
     }
     pub(super) fn window<'ctx>(
         &mut self,
@@ -43,17 +38,10 @@ impl Shared<'_, '_, '_, '_, '_> {
         (source, spec): (TargetStepProduct, MtpWindowSpec),
         cancelled: impl FnMut() -> bool,
     ) -> std::result::Result<MtpVerifiedWindow, MtpWindowError> {
-        decoder.window(
-            self.binding,
-            source,
-            target,
-            self.output,
-            Some(&mut *self.kar),
-            cache,
-            self.dense,
-            spec,
-            cancelled,
-        )
+        let request = MtpWindowRequest { binding: self.binding, source, spec };
+        let (output, dense_cache) = (self.output, self.dense);
+        let owners = WindowOwners { target, output, kar_cache: Some(&mut *self.kar), cache, dense_cache };
+        decoder.window(request, owners, cancelled)
     }
 }
 

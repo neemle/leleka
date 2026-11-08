@@ -31,48 +31,37 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
     /// then `RetainedOriginalMtpWeights::from_rt_bank`); `rt_directory` is read
     /// again here only for the optional `draft_vocab.bin`, exactly where
     /// `bind` reads it.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn assemble_rt(
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        context: &'ctx Context<'ctx>,
+        target: DraftAttachmentTarget<'_, 'ctx>,
         retained: &RetainedOriginalMtpWeights<'ctx>,
-        embedding: &OriginalPromptEmbedding<'ctx>,
-        output: &OriginalNativeOutput<'ctx>,
-        request: &OriginalMtpRequest,
-        rt_directory: &Path,
+        tables: DraftAttachmentTables<'_, 'ctx>,
+        load: RtMtpLoad<'_>,
     ) -> std::result::Result<OriginalMtpFullAssembly<'ctx>, OriginalMtpLoadError> {
-        Self::assemble_core(binding, session, context, retained, embedding, output, request, Some(rt_directory))
+        Self::assemble_core(target, retained, tables, load.request, Some(load.directory))
     }
 
     /// Same assembly over the digest-pinned pack held by the MoE cache (no RT
     /// directory, hence no draft-vocab subset).
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn assemble(
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        context: &'ctx Context<'ctx>,
+        target: DraftAttachmentTarget<'_, 'ctx>,
         moe: &MoeWeightCache<'ctx>,
-        embedding: &OriginalPromptEmbedding<'ctx>,
-        output: &OriginalNativeOutput<'ctx>,
+        tables: DraftAttachmentTables<'_, 'ctx>,
         request: &OriginalMtpRequest,
     ) -> std::result::Result<OriginalMtpFullAssembly<'ctx>, OriginalMtpLoadError> {
         // Source keeps all MTP roles immutable for the life of cached graphs.
-        let retained = moe.retain_original_mtp_weights(binding, context)?;
-        Self::assemble_core(binding, session, context, &retained, embedding, output, request, None)
+        let retained = moe.retain_original_mtp_weights(target.binding, target.context)?;
+        Self::assemble_core(target, &retained, tables, request, None)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn assemble_core(
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        context: &'ctx Context<'ctx>,
+        target: DraftAttachmentTarget<'_, 'ctx>,
         retained: &RetainedOriginalMtpWeights<'ctx>,
-        embedding: &OriginalPromptEmbedding<'ctx>,
-        output: &OriginalNativeOutput<'ctx>,
+        tables: DraftAttachmentTables<'_, 'ctx>,
         request: &OriginalMtpRequest,
         rt_directory: Option<&Path>,
     ) -> std::result::Result<OriginalMtpFullAssembly<'ctx>, OriginalMtpLoadError> {
+        let DraftAttachmentTarget { binding, session, context } = target;
+        let DraftAttachmentTables { embedding, output } = tables;
         Self::admit_core(binding, session, context, request)?;
         let prepared = Self::prepare_load(binding, context, (retained, output), (request, rt_directory))?;
         let weights = Self::retained_weights(binding, context, (retained, embedding), &prepared)?;
@@ -143,8 +132,8 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
         let head = &prepared.head;
         let scalar = retained.scalar_prefill_weights(binding, context, embedding)?;
         let prefix = Rc::new(OriginalMtpRetainedPrefix::from_scalar(scalar).map_err(driver_error)?);
-        let draft_head = prepared.draft_head.as_ref();
-        Ok(retained.full_forward_weights(binding, context, prefix, head, head.vocabulary(), draft_head)?)
+        let heads = MtpHeadSources { native: head, draft: prepared.draft_head.as_ref() };
+        Ok(retained.full_forward_weights(binding, context, prefix, heads)?)
     }
     pub(super) fn shared_drafter(
         context: &'ctx Context<'ctx>,

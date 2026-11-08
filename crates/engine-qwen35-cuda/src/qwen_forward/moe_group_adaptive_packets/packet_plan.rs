@@ -45,7 +45,8 @@ impl<'g> PacketPlan<'g> {
                     continue;
                 }
                 let pairs = groups[expert].as_slice();
-                validate_packet_pairs(run.actual, binding, rows, pairs, origins, &*run.packets)?;
+                let members = PacketGroupMembers { rows, pairs, origins };
+                validate_packet_pairs(run.actual, binding, members, &*run.packets)?;
                 self.classify_pairs(binding, rows, pairs, cache)?;
             }
         }

@@ -6,13 +6,12 @@ use super::*;
 
 pub(in super::super) fn step(
     binding: &ModelBinding,
-    session: &mut QwenSession<'_>,
-    draft: &mut MtpSession,
+    sessions: StepSessions<'_, '_, '_>,
     input: MtpInput,
     output: &super::super::output::OutputStage<'_, '_>,
     cache: &MoeWeightCache<'_>,
 ) -> Result<MtpStepProduct> {
-    step_core(binding, session, draft, input, Some(output), cache)?.ok_or(Error::IdentityMismatch)
+    step_core(binding, sessions, input, Some(output), cache)?.ok_or(Error::IdentityMismatch)
 }
 /// Known-next warm path publishes the real draft state, without an unused head.
 pub(in super::super) fn warm_step(
@@ -22,7 +21,7 @@ pub(in super::super) fn warm_step(
     input: MtpInput,
     cache: &MoeWeightCache<'_>,
 ) -> Result<()> {
-    if step_core(binding, session, draft, input, None, cache)?.is_some() {
+    if step_core(binding, StepSessions { target: session, draft }, input, None, cache)?.is_some() {
         return Err(Error::IdentityMismatch);
     }
     Ok(())
@@ -91,12 +90,12 @@ fn copy_streams(values: &[f32]) -> Result<(Vec<f32>, Vec<f32>)> {
 }
 fn step_run(
     binding: &ModelBinding,
-    session: &mut QwenSession<'_>,
-    draft: &mut MtpSession,
+    sessions: &mut StepSessions<'_, '_, '_>,
     input: MtpInput,
     output: Option<&super::super::output::OutputStage<'_, '_>>,
     (cache, transport_failed): (&MoeWeightCache<'_>, &Rc<Cell<bool>>),
 ) -> Result<Option<MtpStepProduct>> {
+    let (session, draft) = (&mut *sessions.target, &mut *sessions.draft);
     input.frame.validate(binding, session)?;
     draft.prior(&input.frame)?;
     let blocks = run_blocks(binding, &input, (session, draft), cache, transport_failed)?;
@@ -110,14 +109,14 @@ fn step_run(
 }
 pub(super) fn step_core(
     binding: &ModelBinding,
-    session: &mut QwenSession<'_>,
-    draft: &mut MtpSession,
+    mut sessions: StepSessions<'_, '_, '_>,
     input: MtpInput,
     output: Option<&super::super::output::OutputStage<'_, '_>>,
     cache: &MoeWeightCache<'_>,
 ) -> Result<Option<MtpStepProduct>> {
     let transport_failed = Rc::new(Cell::new(false));
-    let result = step_run(binding, session, draft, input, output, (cache, &transport_failed));
+    let result = step_run(binding, &mut sessions, input, output, (cache, &transport_failed));
+    let session = &mut *sessions.target;
     if transport_failed.get() {
         session.note_mtp_failure(&Error::CudaExecution);
     }
@@ -176,9 +175,9 @@ pub(super) fn norm(
     binding: &ModelBinding,
     role: MtpRole,
     values: &[f32],
-    hidden: bool,
     cache: &MoeWeightCache<'_>,
 ) -> Result<Box<[f32]>> {
+    let hidden = role == MtpRole::HiddenNorm;
     let gamma = f32_weights(binding, role, cache)?;
     let n = norm_width(hidden);
     validate_values(values, n)?;

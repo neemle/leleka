@@ -2,6 +2,7 @@
 use super::{
     BindingIdentity, Context, DeviceBuffer, Error, QsaMatrixRole, Result, admit_budget, driver_error, validate_values,
 };
+use crate::qwen_forward::gdn::LeaseClaim;
 use std::{
     cell::{Cell, RefMut},
     rc::Rc,
@@ -94,14 +95,8 @@ impl<'ctx> QsaInputScratch<'ctx> {
     }
 }
 impl<'ctx> QsaInputLease<'_, '_, 'ctx> {
-    pub(super) fn buffer(
-        &self,
-        binding: &BindingIdentity,
-        context: &Context<'_>,
-        layer: u32,
-        role: QsaMatrixRole,
-        source: &[f32],
-    ) -> Result<&DeviceBuffer<'ctx>> {
+    pub(super) fn buffer(&self, claim: &LeaseClaim<'_, '_>, role: QsaMatrixRole) -> Result<&DeviceBuffer<'ctx>> {
+        let LeaseClaim { binding, context, layer, source } = *claim;
         if !self.slot.binding.matches(binding)
             || !std::ptr::eq(self.slot.context, context)
             || self.layer != layer

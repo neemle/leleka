@@ -10,6 +10,29 @@ use std::rc::Rc;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) const ALLOCATED_BYTES: usize = 42_092;
 
+/// What a shared-tail compose is authenticated against: the cache's binding, MMQ owner token and device context.
+#[derive(Clone, Copy)]
+pub(super) struct WorkspaceOwner<'a, 'c> {
+    pub(super) binding: &'a ModelBinding,
+    pub(super) owner: &'a Rc<()>,
+    pub(super) context: &'a Context<'c>,
+}
+
+/// The row a shared tail belongs to and the four descriptors of its shared weights.
+#[derive(Clone, Copy)]
+pub(super) struct SharedTailKeys<'a> {
+    pub(super) identity: TokenLayer,
+    pub(super) keys: &'a [MoeWeightDescriptor; 4],
+}
+
+/// The activation, the packed routed output and the ten router weights the shared tail combines.
+#[derive(Clone, Copy)]
+pub(super) struct SharedTailInputs<'a, 'b> {
+    pub(super) activation: &'a DeviceBuffer<'b>,
+    pub(super) packed: &'a DeviceBuffer<'b>,
+    pub(super) route: &'a [f32; 10],
+}
+
 pub(super) struct TargetSharedWorkspace<'ctx> {
     binding: BindingIdentity,
     owner: Rc<()>,
@@ -116,19 +139,16 @@ impl<'ctx> TargetSharedWorkspace<'ctx> {
         }
         Ok(())
     }
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn compose(
         &mut self,
-        binding: &ModelBinding,
-        owner: &Rc<()>,
-        context: &Context<'_>,
-        identity: TokenLayer,
-        keys: &[MoeWeightDescriptor; 4],
+        authenticated: WorkspaceOwner<'_, '_>,
+        keyed: SharedTailKeys<'_>,
         buffers: [&DeviceBuffer<'ctx>; 4],
-        activation: &DeviceBuffer<'_>,
-        packed: &DeviceBuffer<'_>,
-        route: &[f32; 10],
+        inputs: SharedTailInputs<'_, '_>,
     ) -> Result<Box<[f32]>> {
+        let WorkspaceOwner { binding, owner, context } = authenticated;
+        let SharedTailKeys { identity, keys } = keyed;
+        let SharedTailInputs { activation, packed, route } = inputs;
         self.check_compose(binding, (owner, context), identity, (keys, &buffers))?;
         let weights = shared_weights(keys, buffers)?;
         let completion = self.workspace.compose(activation, weights, packed, route).map_err(driver_error)?;

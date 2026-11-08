@@ -1,6 +1,6 @@
 //! Explicit experimental adaptive MMQ chunk producer. Native T1 stays native.
 //! Real sealed rows, one source/Q8 layer batch, real group leases, one slotpack.
-use super::resident_slotpack::SlotPacks;
+use super::resident_slotpack::{SealedLayer, SlotPacks};
 use super::*;
 use leleka_cuda_driver::MmqWorkspace;
 #[path = "moe_mmq_chunk/admission_fns.rs"]
@@ -8,24 +8,20 @@ mod admission_fns;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "moe_mmq_adaptive.rs"]
 mod original_adaptive;
-#[path = "moe_mmq_chunk/resident_fns.rs"]
-mod resident_fns;
+#[path = "moe_mmq_chunk/resident_layer.rs"]
+mod resident_layer;
 use admission_fns::{mmq_triplets, rows_supported};
-use resident_fns::execute_resident;
+use resident_layer::{Resident, execute_resident};
 
 impl MoeExpertStage {
     pub(in crate::qwen_forward) fn execute_chunk_mmq<'ctx>(
-        binding: &ModelBinding,
-        layer: LayerId,
-        rows: &[ChunkFfnRow],
+        ffn: ChunkFfnLayer<'_>,
         chunk: &mut QwenChunkTxn<'_, 'ctx>,
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Vec<ExpertReady>> {
         Self::execute_chunk_mmq_with_finish(
-            binding,
-            layer,
-            rows,
+            ffn,
             chunk,
             cache,
             cancelled,
@@ -35,29 +31,16 @@ impl MoeExpertStage {
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn execute_chunk_mmq_native_prompt<'ctx>(
-        binding: &ModelBinding,
-        layer: LayerId,
-        rows: &[ChunkFfnRow],
+        ffn: ChunkFfnLayer<'_>,
         chunk: &mut QwenChunkTxn<'_, 'ctx>,
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
-        products: &mut super::super::super::moe_prefill_batch::MoeMicroProducts<'ctx>,
-        dense: &super::super::super::dense_weight_cache::DenseWeightCache<'_>,
+        finish: super::prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
     ) -> Result<Vec<ExpertReady>> {
-        Self::execute_chunk_mmq_with_finish(
-            binding,
-            layer,
-            rows,
-            chunk,
-            cache,
-            cancelled,
-            Some(super::prompt_finish::NativePromptFinish { products, dense }),
-        )
+        Self::execute_chunk_mmq_with_finish(ffn, chunk, cache, cancelled, Some(finish))
     }
     fn execute_chunk_mmq_with_finish<'ctx>(
-        binding: &ModelBinding,
-        layer: LayerId,
-        rows: &[ChunkFfnRow],
+        ffn: ChunkFfnLayer<'_>,
         chunk: &mut QwenChunkTxn<'_, 'ctx>,
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
@@ -65,6 +48,7 @@ impl MoeExpertStage {
             super::prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
         >,
     ) -> Result<Vec<ExpertReady>> {
+        let ChunkFfnLayer { binding, layer, rows } = ffn;
         if rows.len() != chunk.micro_len()? || !(1..=64).contains(&rows.len()) {
             return Err(Error::InvalidDimension);
         }
@@ -79,6 +63,12 @@ impl MoeExpertStage {
         }
         .run(chunk, cache, cancelled)
     }
+}
+
+/// The sealed chunk transaction a resident batch reads and the device context it runs on.
+pub(super) struct ActualChunk<'a, 'ctx> {
+    pub(super) txn: &'a QwenChunkTxn<'a, 'ctx>,
+    pub(super) context: &'ctx Context<'ctx>,
 }
 
 /// One MMQ layer batch: the rows plus the optional native prompt finish.
@@ -130,7 +120,11 @@ impl<'ctx> ChunkCall<'_, 'ctx, '_, '_> {
         } else {
             Vec::new()
         };
-        cache.admit_mmq_chunk(binding, chunk.context()?, rows.len(), &triplets, original_prompt)
+        cache.admit_mmq_chunk(
+            binding,
+            chunk.context()?,
+            MmqChunkRequest { row_count: rows.len(), triplets: &triplets, original_prompt },
+        )
     }
 
     /// Actual21/23, T1 and GU22 under the IQ3-only policy take native. This is an admission decision BEFORE MMQ
@@ -144,12 +138,10 @@ impl<'ctx> ChunkCall<'_, 'ctx, '_, '_> {
         let (binding, layer, rows) = (self.binding, self.layer, self.rows);
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(finish) = self.native {
-            let (products, dense) = (finish.products, finish.dense);
-            return MoeExpertStage::execute_chunk_native_prompt(
-                binding, layer, rows, chunk, cache, cancelled, products, dense,
-            );
+            let ffn = ChunkFfnLayer { binding, layer, rows };
+            return MoeExpertStage::execute_chunk_native_prompt(ffn, chunk, cache, cancelled, finish);
         }
-        let result = MoeExpertStage::execute_chunk(binding, layer, rows, chunk, cache, cancelled);
+        let result = MoeExpertStage::execute_chunk(ChunkFfnLayer { binding, layer, rows }, chunk, cache, cancelled);
         #[cfg(test)]
         if result.is_ok() {
             cache.note_test_mmq_dispatch(false, rows.len());
@@ -171,7 +163,7 @@ impl<'ctx> ChunkCall<'_, 'ctx, '_, '_> {
                 return Err(Error::IdentityMismatch);
             }
             cache.with_mmq_workspace(binding, context, admission, |cache, workspace| {
-                self.resident(actual, context, cache, workspace, cancelled)
+                self.resident(ActualChunk { txn: actual, context }, cache, workspace, cancelled)
             })
         });
         #[cfg(test)]
@@ -185,18 +177,20 @@ impl<'ctx> ChunkCall<'_, 'ctx, '_, '_> {
 
     fn resident(
         self,
-        actual: &QwenChunkTxn<'_, 'ctx>,
-        context: &'ctx Context<'ctx>,
+        actual: ActualChunk<'_, 'ctx>,
         cache: &mut MoeWeightCache<'ctx>,
         workspace: &mut MmqWorkspace<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Vec<ExpertReady>> {
+        let resident = Resident {
+            txn: actual.txn,
+            context: actual.context,
+            binding: self.binding,
+            layer: self.layer,
+            rows: self.rows,
+        };
         execute_resident(
-            actual,
-            context,
-            self.binding,
-            self.layer,
-            self.rows,
+            resident,
             cache,
             workspace,
             cancelled,

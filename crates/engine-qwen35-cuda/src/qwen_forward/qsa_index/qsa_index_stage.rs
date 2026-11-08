@@ -2,7 +2,9 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::prompt_device_rows::PromptWeights;
 use crate::qwen_forward::q6_attention_columns::{ColumnKey, RowAdmission};
+use crate::qwen_forward::qsa_prefill_batch::AttentionRow;
 
 impl QsaIndexStage {
     pub(in super::super) fn prepare(
@@ -84,7 +86,7 @@ impl QsaIndexStage {
         let _owner_wall_scope =
             crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Qsa);
         let QsaPrepareRequest { binding, layer, input, pos, prior } = request;
-        native.validate_fresh(binding, cache, txn, layer, input)?;
+        native.validate_fresh(PromptWeights::new(binding, cache), txn, AttentionRow { layer, input })?;
         let p = Self::admit(request, txn)?;
         let context = txn.cuda_context()?;
         admit_budget(context)?;
@@ -101,7 +103,8 @@ impl QsaIndexStage {
         native: &mut super::super::qsa_prefill_batch::NativeProjectionRow<'_, '_>,
     ) -> Result<QsaPrepared> {
         let (binding, layer, input) = (prep.binding, prep.layer, prep.input);
-        let mut take = |role| native.take(binding, cache, txn, layer, input, role);
+        let (weights, row) = (PromptWeights::new(binding, cache), AttentionRow { layer, input });
+        let mut take = |role| native.take(weights, txn, row, role);
         let raw = take(QsaMatrixRole::IndexK)?;
         let k = take(QsaMatrixRole::K)?;
         let v = take(QsaMatrixRole::V)?;

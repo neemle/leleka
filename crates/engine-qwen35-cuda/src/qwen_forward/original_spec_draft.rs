@@ -44,6 +44,14 @@ impl DraftBatch {
     }
 }
 
+/// The verified window row a draft is seeded from: the row, its cell `p + row` and the target output at that cell.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TargetSeedRow {
+    pub(crate) row: usize,
+    pub(crate) cell: i64,
+    pub(crate) token: i32,
+}
+
 /// Implemented only by Root's actual draft/cache/verification owner adapter.
 /// `Verified` retains ALL T real target residual rows and their actual target
 /// predictions. Neither an ID list nor this trait is a finite/origin certificate.
@@ -56,14 +64,7 @@ pub(crate) trait OriginalDraftEngine<Verified> {
     fn replay_target_kv(&mut self, verified: &Verified, p: i64, outputs: &[i32]) -> Result<()>;
     /// Select the real residual row a and target output a at cell p+a, run full
     /// draft layer, overwrite that KV cell identically, retain resulting R/token.
-    fn full_target_seed(
-        &mut self,
-        verified: &Verified,
-        row: usize,
-        cell: i64,
-        token: i32,
-        coupled: bool,
-    ) -> Result<DraftPick>;
+    fn full_target_seed(&mut self, verified: &Verified, seed: TargetSeedRow, coupled: bool) -> Result<DraftPick>;
     /// Consume the previous ACTUAL draft R/token held by this adapter. Cell is
     /// p+a+j; sampler counter is cell+1, not the current target window row.
     fn full_chain_step(&mut self, cell: i64, j: usize, previous_token: i32, coupled: bool) -> Result<DraftPick>;
@@ -156,7 +157,8 @@ impl DraftPreparation {
         engine.replay_target_kv(verified, p, outputs)?;
         let cell = p.checked_add(a as i64).ok_or(Error::Overflow)?;
         let mut batch = DraftBatch::empty();
-        batch.push(engine.full_target_seed(verified, a, cell, outputs[a], coupled)?, self.vocabulary)?;
+        let seed = TargetSeedRow { row: a, cell, token: outputs[a] };
+        batch.push(engine.full_target_seed(verified, seed, coupled)?, self.vocabulary)?;
         self.chain(&mut batch, cell, min_p, |next_cell, j, previous| {
             engine.full_chain_step(next_cell, j, previous, coupled)
         })?;

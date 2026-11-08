@@ -67,18 +67,25 @@ pub(super) fn plan(counts: &[f32], cache: &OriginalExpertCache<'_>, max_swaps: u
     choose_swaps(&usage, |layer, expert| cache.resident_slot(layer, expert).is_some(), max_swaps)
 }
 
+/// Where the source spans of the incoming experts come from: the binding, the weight cache, the CPU tier and the span
+/// cache that remembers spans already opened.
+pub(super) struct SwapSources<'a, 'ctx, 'p> {
+    pub(super) binding: &'a ModelBinding,
+    pub(super) moe: &'a MoeWeightCache<'ctx>,
+    pub(super) cpu: &'a mut CpuExpertPool<'p>,
+    pub(super) known: &'a mut SpanCache,
+}
+
 /// Queue `swaps` (any number, one expert per slot, distinct within a layer) on the tier's copy stream and arm the
 /// batch;
 /// the caller (or the next round's `apply_pending`) lands it. The source spans of a layer's incoming experts are opened
 /// under one fence (the direct CPU tier's admission when it is on).
 pub(super) fn queue_swaps<'ctx>(
-    binding: &ModelBinding,
-    moe: &MoeWeightCache<'ctx>,
+    sources: &mut SwapSources<'_, 'ctx, '_>,
     cache: &mut OriginalExpertCache<'ctx>,
-    cpu: &mut CpuExpertPool<'_>,
-    known: &mut SpanCache,
     swaps: &[Swap],
 ) -> Result<()> {
+    let (binding, moe) = (sources.binding, sources.moe);
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
     let mut layer_swaps: Vec<Vec<&Swap>> = vec![Vec::new(); LAYERS];
     for swap in swaps {
@@ -89,7 +96,8 @@ pub(super) fn queue_swaps<'ctx>(
             continue;
         }
         let incoming: Vec<u32> = group.iter().map(|s| s.incoming as u32).collect();
-        let spans: Vec<[ResidentExpertBankSpan; 3]> = source_spans(cpu, &bank, moe, binding, known, layer, &incoming)?;
+        let spans: Vec<[ResidentExpertBankSpan; 3]> =
+            source_spans(sources.cpu, &bank, moe, binding, sources.known, layer, &incoming)?;
         for (swap, spans) in group.iter().zip(spans) {
             let slot = cache.resident_slot(swap.layer, swap.outgoing).ok_or(Error::IdentityMismatch)?;
             cache.swap_slot_queued(slot, Rc::clone(&bank), spans).map_err(|e| driver_error(&e))?;
@@ -104,11 +112,8 @@ pub(super) fn queue_swaps<'ctx>(
 /// and a
 /// cycle is broken through one temporary expert. Returns the swaps made.
 pub(super) fn restore_placement<'ctx>(
-    binding: &ModelBinding,
-    moe: &MoeWeightCache<'ctx>,
+    sources: &mut SwapSources<'_, 'ctx, '_>,
     cache: &mut OriginalExpertCache<'ctx>,
-    cpu: &mut CpuExpertPool<'_>,
-    known: &mut SpanCache,
     initial: &[Option<(usize, usize)>],
 ) -> Result<usize> {
     let mut made = 0usize;
@@ -116,7 +121,7 @@ pub(super) fn restore_placement<'ctx>(
         cache.wait_swaps().map_err(|e| driver_error(&e))?;
         let Some(swaps) = restore_round(cache, initial)? else { return Ok(made) };
         made += swaps.len();
-        queue_swaps(binding, moe, cache, cpu, known, &swaps)?;
+        queue_swaps(sources, cache, &swaps)?;
     }
     Err(Error::IdentityMismatch)
 }

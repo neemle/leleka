@@ -30,8 +30,43 @@ pub(in crate::qwen_forward) struct ResidentQsaScalarReady<'source, 'ctx> {
     seal: ResidentQsaSeal<'ctx>,
 }
 /// The attention, transport and gate owners of one scalar row.
-type ScalarOwners<'a, 'ctx> =
-    (&'a mut QsaNativeDecode<'ctx>, &'a mut OriginalQsaResidentTransport<'ctx>, &'a mut QsaNativeGate<'ctx>);
+pub(in crate::qwen_forward) struct ScalarOwners<'a, 'ctx> {
+    attention: &'a mut QsaNativeDecode<'ctx>,
+    stage: &'a mut OriginalQsaResidentTransport<'ctx>,
+    gate_owner: &'a mut QsaNativeGate<'ctx>,
+}
+/// The checked step one scalar row is processed for: the model binding, the dense weight cache, the step transaction
+/// and the input residual.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct ScalarStep<'a, 'weights, 'source, 'ctx> {
+    binding: &'a ModelBinding,
+    cache: &'weights DenseWeightCache<'ctx>,
+    txn: &'a QwenStepTxn<'a, 'a>,
+    input: &'source ResidualReady,
+}
+/// The layer a scalar row continues and the prior lineage (index and KV prefix) it continues from.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct ScalarContinuation<'a, 'ctx> {
+    layer: LayerId,
+    prior: &'a ResidentQsaPrior<'ctx>,
+}
+/// The model binding and its dense weight cache, which a gate-and-Out launch reads weights through.
+#[derive(Clone, Copy)]
+struct BoundDense<'a, 'ctx> {
+    binding: &'a ModelBinding,
+    cache: &'a DenseWeightCache<'ctx>,
+}
+/// The attended values of a row and the head-gate slice they are gated with.
+#[derive(Clone, Copy)]
+struct GateRows<'a> {
+    attended: &'a [f32],
+    gate: &'a [f32],
+}
+/// The gate owner and the native batch workspace a gate-and-Out launch runs on.
+struct GateDevices<'a, 'ctx> {
+    owner: &'a mut QsaNativeGate<'ctx>,
+    workspace: &'a mut NativeBatchWorkspace<'ctx>,
+}
 /// The five host projections of one input row and the head-gate slice of the full Q.
 struct ScalarHost {
     raw: Box<[f32]>,
@@ -44,29 +79,29 @@ struct ScalarHost {
 /// The role buffers of one gate-and-Out run: attended, gate, gated, Out.
 type GateBuffers<'ctx> = [Option<DeviceBuffer<'ctx>>; 4];
 
-#[path = "qsa_resident_scalar/driver_fn.rs"]
-mod driver_fn;
+#[path = "qsa_resident_scalar/scalar_row_admission.rs"]
+mod scalar_row_admission;
 #[allow(unused_imports)]
-use driver_fn::check_scalar_shapes;
+use scalar_row_admission::check_scalar_shapes;
 #[allow(unused_imports)]
-use driver_fn::check_scalar_txn;
+use scalar_row_admission::check_scalar_txn;
 #[allow(unused_imports)]
-use driver_fn::check_txn_input;
+use scalar_row_admission::check_txn_input;
 #[allow(unused_imports)]
-use driver_fn::driver;
+use scalar_row_admission::driver;
 #[allow(unused_imports)]
-use driver_fn::scalar_gate;
-#[path = "qsa_resident_scalar/impl_residentqsascalar.rs"]
-mod impl_residentqsascalar;
+use scalar_row_admission::scalar_gate;
+#[path = "qsa_resident_scalar/scalar_row_run.rs"]
+mod scalar_row_run;
 #[allow(unused_imports)]
-use impl_residentqsascalar::apply_gate;
+use scalar_row_run::apply_gate;
 #[allow(unused_imports)]
-use impl_residentqsascalar::upload_gate_inputs;
-#[path = "qsa_resident_scalar/project_gated_out_fn.rs"]
-mod project_gated_out_fn;
+use scalar_row_run::upload_gate_inputs;
+#[path = "qsa_resident_scalar/gated_out_projection.rs"]
+mod gated_out_projection;
 #[allow(unused_imports)]
-use project_gated_out_fn::gate_and_out;
+use gated_out_projection::gate_and_out;
 #[allow(unused_imports)]
-use project_gated_out_fn::project_gated_out;
+use gated_out_projection::project_gated_out;
 #[allow(unused_imports)]
-use project_gated_out_fn::release_gate_buffers;
+use gated_out_projection::release_gate_buffers;

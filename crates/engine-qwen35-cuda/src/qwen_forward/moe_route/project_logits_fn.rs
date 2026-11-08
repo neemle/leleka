@@ -44,14 +44,21 @@ fn finish_logits(
     Ok(values)
 }
 
+/// The mixed residual of one layer that the router projects, with the layer whose router matrix applies to it.
+#[derive(Clone, Copy)]
+pub(super) struct RouterInput<'a> {
+    pub(super) layer: u32,
+    pub(super) activation: &'a [f32],
+}
+
 pub(super) fn project_logits(
     context: &Context<'_>,
     binding: &ModelBinding,
     weights: &MoeRouteWeights,
-    activation: &[f32],
-    layer: u32,
+    input: RouterInput<'_>,
     cache: Option<&DenseWeightCache<'_>>,
 ) -> Result<[f32; EXPERTS]> {
+    let RouterInput { layer, activation } = input;
     let input_bytes = activation_bytes(activation);
     let mut input = context.allocate(input_bytes.len()).map_err(map_driver_error)?;
     input.copy_from(&input_bytes).map_err(map_driver_error)?;

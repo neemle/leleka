@@ -179,35 +179,29 @@ fn load_moe<'ctx>(
 }
 
 /// The prompt executor with its MTP drafter: from the RT directory, or the full MTP owner over the pinned pack.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn open_executor<'a, 'ctx>(
     binding: &'a ModelBinding,
     context: &'ctx Context<'ctx>,
-    config: &StackConfig,
+    opening: &ExecutorOpening<'_>,
     weights: &Weights<'ctx>,
     session: &mut QwenSession<'ctx>,
-    verifier_max_t: usize,
-    coupled: bool,
 ) -> std::result::Result<(OriginalPromptExecutor<'ctx>, OriginalDraftSession<'ctx>), ServeFailure> {
     let Weights { output, embedding, dense, .. } = weights;
-    let request = OriginalMtpRequest::ring_int8(verifier_max_t, config.capacity, coupled, MTP_RESIDENT_CELLS);
+    let (config, request) = (opening.config, &opening.request);
     Ok(match &config.rt_directory {
-        Some(directory) => OriginalPromptExecutor::select_rt_mtp(
-            binding,
-            dense,
-            session,
-            context,
-            embedding,
-            output,
-            directory,
-            config.capacity,
-            true,
-            &request,
-        )
-        .map_err(|e| ServeFailure { error: e.error, detail: e.message })?,
-        None => {
-            open_full_mtp_executor(binding, context, session, weights, (config.capacity, verifier_max_t), &request)?
+        Some(directory) => {
+            let target = ExecutorTarget { weights: PromptWeights::new(binding, dense), session, context };
+            let load = RtMtpLoad { request, directory };
+            OriginalPromptExecutor::select_rt_mtp(
+                target,
+                DraftAttachmentTables { embedding, output },
+                load,
+                config.capacity,
+                true,
+            )
+            .map_err(|e| ServeFailure { error: e.error, detail: e.message })?
         }
+        None => open_full_mtp_executor(binding, context, session, weights, opening)?,
     })
 }
 
@@ -217,16 +211,18 @@ fn open_full_mtp_executor<'a, 'ctx>(
     context: &'ctx Context<'ctx>,
     session: &mut QwenSession<'ctx>,
     weights: &Weights<'ctx>,
-    sizes: (usize, usize),
-    request: &OriginalMtpRequest,
+    opening: &ExecutorOpening<'_>,
 ) -> std::result::Result<(OriginalPromptExecutor<'ctx>, OriginalDraftSession<'ctx>), ServeFailure> {
     let Weights { output, embedding, dense, moe, .. } = weights;
-    let (capacity, verifier_max_t) = sizes;
+    let (capacity, verifier_max_t, request) = (opening.config.capacity, opening.verifier_max_t, &opening.request);
+    let target = ExecutorTarget { weights: PromptWeights::new(binding, dense), session: &mut *session, context };
+    let sizing = ExecutorSizing { capacity, max_t: verifier_max_t, fused: true };
     let mut executor =
-        OriginalPromptExecutor::new(binding, dense, session, context, moe, embedding, capacity, verifier_max_t, true)
-            .map_err(at("OriginalPromptExecutor::new"))?;
-    let assembly = OriginalMtpFullOwner::assemble(binding, session, context, moe, embedding, output, request)
-        .map_err(|e| ServeFailure { error: e.error, detail: e.message })?;
+        OriginalPromptExecutor::new(target, moe, embedding, sizing).map_err(at("OriginalPromptExecutor::new"))?;
+    let draft_target = DraftAttachmentTarget { binding, session: &*session, context };
+    let assembly =
+        OriginalMtpFullOwner::assemble(draft_target, moe, DraftAttachmentTables { embedding, output }, request)
+            .map_err(|e| ServeFailure { error: e.error, detail: e.message })?;
     let draft = executor.install_full_mtp(binding, session, assembly).map_err(at("install_full_mtp"))?;
     Ok((executor, draft))
 }

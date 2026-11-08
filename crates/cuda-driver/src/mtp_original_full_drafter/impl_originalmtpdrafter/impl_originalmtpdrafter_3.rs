@@ -210,26 +210,18 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
     /// `original_mtp_scalar_prefill` owns another scratch bank and is refused with InvalidQwenShape. `Drafter::new`
     /// moved the owner's stream into the drafter, so it is lent back for the call (the Original's `mtp.prefill` runs on
     /// the drafter's `cs_`).
-    #[allow(clippy::too_many_arguments)]
     pub fn record_scalar_prefill<'arena, 'loan>(
         &mut self,
         residual: &mut crate::OriginalDeviceResidual<'arena, 'loan, 'ctx>,
-        workspace: &mut crate::NativeBatchWorkspace<'ctx>,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        tokens: &[i32],
-        cell0: usize,
-        first_needed: usize,
-        retained: Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
-        policy: &OriginalMtpScalarPolicy,
-        cancelled: impl FnMut() -> bool,
+        run: &mut RecordRun<'_, 'ctx, impl FnMut() -> bool>,
+        rows: PrefillRows<'_>,
+        sources: ScalarDraftKvSources<'_, 'ctx>,
     ) -> Result<DraftKvOutcome> {
         self.validate_context(self.context)?;
         let stream = self.stream.take().ok_or(Error::ContextPoisoned)?;
         let scalar = self.scalar.as_mut().ok_or(Error::ContextPoisoned)?;
         scalar.stream = Some(stream);
-        let result =
-            scalar.record(residual, workspace, ring, prior, tokens, cell0, first_needed, retained, policy, cancelled);
+        let result = scalar.record(residual, run, rows, sources);
         self.stream = scalar.stream.take();
         if self.stream.is_none() || result.is_err() && self.context.is_poisoned() {
             self.failed = true;

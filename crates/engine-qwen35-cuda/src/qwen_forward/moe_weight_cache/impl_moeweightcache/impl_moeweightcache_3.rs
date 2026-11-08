@@ -169,15 +169,14 @@ impl<'ctx> MoeWeightCache<'ctx> {
         &mut self,
         binding: &ModelBinding,
         context: &Context<'_>,
-        layer: super::super::super::contract::LayerId,
-        transient: usize,
+        request: SharedWeightsRequest,
         execute: impl FnOnce(
             &'ctx Context<'ctx>,
             super::super::super::moe_prefill_batch::SharedWeights<'_, 'ctx>,
             &mut super::super::super::moe_prefill_batch::MoePrefillResources<'ctx>,
         ) -> Result<T>,
     ) -> Result<T> {
-        let keys = self.admit_native_shared(binding, context, layer, transient)?;
+        let keys = self.admit_native_shared(binding, context, request.layer, request.transient_bytes)?;
         let buffers = raw_shared_buffers(&self.main, &keys)?;
         let mut owner = self.native_prefill_resources(binding, context)?;
         let result = execute(

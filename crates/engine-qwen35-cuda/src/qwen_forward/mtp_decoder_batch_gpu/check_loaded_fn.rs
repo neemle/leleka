@@ -9,27 +9,28 @@ use crate::qwen_forward::mtp_decode::MtpVerifiedWindow;
 macro_rules! prepare_window {
     ($flow:expr, $candidate:expr, ($source:expr, $proposals:expr, $eos:expr)) => {
         QwenForward::prepare_mtp_target_window(
-            $flow.shared.binding,
-            $source,
-            $proposals,
-            $eos,
+            $crate::qwen_forward::executor::VerificationChunk {
+                binding: $flow.shared.binding,
+                source: $crate::qwen_forward::executor::VerificationSource { product: $source, eos: $eos },
+                proposals: $proposals,
+                output: $flow.shared.output,
+                dense_cache: $flow.shared.dense,
+                host_remaining: TRANSACTION_CAP,
+            },
             &mut $flow.target,
-            $flow.shared.output,
             Some(&mut *$flow.shared.kar),
             $candidate,
-            $flow.shared.dense,
-            TRANSACTION_CAP,
             || false,
         )
     };
 }
 
 /// The loan of the loaded stages every scalar step, window preparation and decoder window runs against.
-struct Shared<'a, 'o, 'p, 'k, 'd> {
-    binding: &'a ModelBinding,
-    output: &'a OutputStage<'o, 'p>,
-    dense: &'a DenseWeightCache<'d>,
-    kar: &'a mut KarPleCache<'k>,
+pub(super) struct Shared<'a, 'o, 'p, 'k, 'd> {
+    pub(super) binding: &'a ModelBinding,
+    pub(super) output: &'a OutputStage<'o, 'p>,
+    pub(super) dense: &'a DenseWeightCache<'d>,
+    pub(super) kar: &'a mut KarPleCache<'k>,
 }
 
 /// The tokens and draft snapshots every later phase compares against.

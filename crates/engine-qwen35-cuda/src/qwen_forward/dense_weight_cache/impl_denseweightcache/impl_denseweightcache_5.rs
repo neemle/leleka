@@ -144,7 +144,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             .ok_or(Error::IdentityMismatch)?
             .try_borrow_mut()
             .map_err(|_| Error::IdentityMismatch)?
-            .select(&self.binding, context, request.candidate, request.index_query, request.position)
+            .select(&self.binding, context, request)
     }
     pub(in super::super::super) fn gdn_input<'slot, 'source>(
         &'slot self,

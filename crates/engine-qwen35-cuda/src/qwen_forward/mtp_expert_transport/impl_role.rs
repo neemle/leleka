@@ -224,14 +224,21 @@ fn routed_down(
     cleanup?;
     Ok(output)
 }
+/// One routed expert of a token: the slot it fills in the route and its expert id.
+#[derive(Clone, Copy)]
+pub(super) struct RoutedExpert {
+    pub(super) slot: usize,
+    pub(super) expert: u32,
+}
+
 pub(super) fn routed(
     transport: &mut Transport<'_>,
     bank: &DeviceBuffer<'_>,
-    slot: usize,
-    expert: u32,
+    selected: RoutedExpert,
     q: usize,
     scales: usize,
 ) -> Result<Finite> {
+    let RoutedExpert { slot, expert } = selected;
     if slot >= K || expert >= 512 {
         return Err(Error::InvalidExpert);
     }

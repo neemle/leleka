@@ -3,10 +3,16 @@
 #[allow(unused_imports)]
 use super::*;
 
-use crate::qwen_forward::mtp::MtpCheckpoint;
+use crate::qwen_forward::mtp::{MtpCheckpoint, RetainedFirstSeed};
 
 pub(super) type WindowResult<T> = std::result::Result<T, MtpWindowError>;
-pub(super) type FirstSeed = Option<(MtpCheckpoint, mtp::MtpFrame)>;
+pub(super) type FirstSeed = Option<RetainedFirstSeed>;
+
+/// The authoritative first prediction of a window and the number of draft steps its depth and the context allow.
+pub(super) struct WindowHead {
+    pub(super) first: TokenId,
+    pub(super) limit: usize,
+}
 
 /// The sizing of one batched window, fixed before any draft or canonical mutation.
 pub(super) struct BatchedPlan {
@@ -38,13 +44,12 @@ pub(super) struct BatchedCtx<'a, 'c, 'd, 'x> {
 
 impl<'a, 'c, 'd, 'x> BatchedCtx<'a, 'c, 'd, 'x> {
     pub(super) fn new(
-        binding: &'a ModelBinding,
-        source: &'a TargetStepProduct,
+        request: &'a MtpWindowRequest<'a>,
         output: &'a OutputStage<'c, 'd>,
         dense_cache: &'a DenseWeightCache<'x>,
-        spec: &MtpWindowSpec,
         plan: BatchedPlan,
     ) -> Self {
+        let (binding, source, spec) = (request.binding, &request.source, &request.spec);
         Self { binding, source, output, dense_cache, eos: spec.eos, remaining: spec.remaining, plan }
     }
 

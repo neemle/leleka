@@ -44,8 +44,8 @@ impl<'a, 'ctx> PrefixDevice for OriginalServeStack<'a, 'ctx> {
         let blocks: Vec<&ParkedBlock> = blocks.iter().map(|(_, block)| &block.0).collect();
         let _p = profile::span("prefix.import_session");
         // a refused import touches nothing; a failed physical one poisons the executor
-        let imported =
-            self.executor.import_session(self.binding, &self.dense, &mut self.session, &state.session, &blocks);
+        let weights = PromptWeights::new(self.binding, &self.dense);
+        let imported = self.executor.import_session(weights, &mut self.session, &state.session, &blocks);
         if let Err(error) = imported {
             self.mark_broken(error);
         }

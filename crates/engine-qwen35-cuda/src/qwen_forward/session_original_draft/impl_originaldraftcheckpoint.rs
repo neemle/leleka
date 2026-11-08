@@ -192,11 +192,10 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         &mut self,
         binding: &ModelBinding,
         session: &QwenSession<'ctx>,
-        before: &TargetStepOrigin,
-        committed: &TargetStepOrigin,
+        origins: WindowOrigins<'_>,
         execute: impl FnOnce(&mut MtpOriginalInt8<'ctx>, &MtpInt8Snapshot) -> Result<R>,
     ) -> Result<R> {
-        self.check_transition(binding, session, (before, committed))?;
+        self.check_transition(binding, session, (origins.before, origins.after))?;
         self.run_validated_ring(execute)
     }
     /// `with_mtp_transition_ring` for a draft LAUNCHED while the verifier's commit of `prospective` is enqueued and
@@ -207,10 +206,10 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         &mut self,
         binding: &ModelBinding,
         session: &QwenSession<'ctx>,
-        before: &TargetStepOrigin,
-        prospective: &TargetStepOrigin,
+        origins: WindowOrigins<'_>,
         execute: impl FnOnce(&mut MtpOriginalInt8<'ctx>, &MtpInt8Snapshot) -> Result<R>,
     ) -> Result<R> {
+        let WindowOrigins { before, after: prospective } = origins;
         if self.failed
             || !self.binding.matches(&binding.identity())
             || !self.origin.same_prefix(before)
@@ -232,10 +231,10 @@ impl<'ctx> OriginalDraftSession<'ctx> {
         &mut self,
         binding: &ModelBinding,
         session: &QwenSession<'ctx>,
-        before: &TargetStepOrigin,
-        committed: &TargetStepOrigin,
+        origins: WindowOrigins<'_>,
         completed: &CompletedOriginalMtpDraft<'ctx>,
     ) -> Result<()> {
+        let WindowOrigins { before, after: committed } = origins;
         // The preceding graph replaced `self.snapshot` with its completed
         // speculative snapshot, so this publication must validate that new
         // physical current state directly. Re-entering the pre-graph loan

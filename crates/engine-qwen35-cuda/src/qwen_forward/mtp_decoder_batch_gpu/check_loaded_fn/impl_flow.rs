@@ -2,6 +2,16 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::mtp::KnownNext;
+
+/// What the cancelled T3 window is compared with: the reference tokens, the two accepted row expectations and the tail
+/// product the cancelled publication must drop.
+struct CancelledWindow<'a> {
+    refs: &'a Refs,
+    expected0: &'a Expected,
+    expected1: &'a Expected,
+    expected_tail: Expected,
+}
 
 impl<'ctx> Flow<'_, 'ctx, '_, '_, '_, '_> {
     pub(super) fn step(&mut self, token: TokenId, position: u64) -> Result<TargetStepProduct> {
@@ -10,7 +20,7 @@ impl<'ctx> Flow<'_, 'ctx, '_, '_, '_, '_> {
     }
     pub(super) fn warm(&mut self, draft: &mut MtpDecoder, source: &TargetStepProduct, token: TokenId) -> Result<()> {
         let native = self.cache_slot.as_mut().unwrap();
-        draft.warm_retained(self.shared.binding, &mut self.target, source, token, native)
+        draft.warm_retained(self.shared.binding, &mut self.target, KnownNext { source, next_token: token }, native)
     }
     pub(super) fn observe(&self, source: &TargetStepProduct) -> Expected {
         observe(self.shared.binding, &self.target, self.shared.output, source)
@@ -117,11 +127,11 @@ impl<'ctx> Flow<'_, 'ctx, '_, '_, '_, '_> {
     pub(super) fn cancelled_publish(
         &mut self,
         source: &TargetStepProduct,
-        (refs, expected0, expected1): (&Refs, &Expected, &Expected),
-        expected_tail: Expected,
+        window: CancelledWindow<'_>,
         decoder: &mut MtpDecoder,
         (target_before, draft_before): (&ResetReplaySnapshot, &mtp::MtpChunkNumericSnapshot),
     ) {
+        let CancelledWindow { refs, expected0, expected1, expected_tail } = window;
         let collection = Collection::begin(3).unwrap();
         let candidate = self.cache_slot.as_mut().unwrap();
         let proposals = [refs.seed, refs.next, refs.wrong];
@@ -160,7 +170,8 @@ impl<'ctx> Flow<'_, 'ctx, '_, '_, '_, '_> {
         let draft_prior = decoder.draft.checkpoint().unwrap();
         self.refuse_windows(source, refs, &decoder, (&target_before, &draft_before));
         let before = (&target_before, &draft_before);
-        self.cancelled_publish(source, (refs, expected0, expected1), expected_tail, &mut decoder, before);
+        let window = CancelledWindow { refs, expected0, expected1, expected_tail };
+        self.cancelled_publish(source, window, &mut decoder, before);
         self.report.check(self.target.restore_checkpoint(&target_prior).is_ok());
         self.report.check(decoder.draft.restore(&draft_prior).is_ok());
         drop(target_prior);

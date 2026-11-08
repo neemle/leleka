@@ -18,6 +18,13 @@ pub(super) struct Stage<'c> {
     pub(super) failed: &'c Rc<Cell<bool>>,
 }
 
+// The expectations every handoff round is compared with: the weights and the allocation before the proof.
+#[derive(Clone, Copy)]
+struct HandoffBaseline<'m, 'c> {
+    weights: Weights<'m, 'c>,
+    allocated_bytes_before: usize,
+}
+
 impl<'c> Stage<'c> {
     fn weights<'m>(matrices: &'m [DeviceBuffer<'c>]) -> Result<Weights<'m, 'c>> {
         matrices.try_into().map_err(|_| Error::InvalidDimension)
@@ -312,7 +319,7 @@ impl<'c> Stage<'c> {
         let (expected, block) = self.refusal_phase(&mut lease, matrices, before, tally)?;
         let weights = Self::weights(matrices)?;
         self.lease_refusals(&mut lease, weights, (&expected, &block), tally)?;
-        self.handoff_rounds(cell, &mut lease, weights, before, tally)?;
+        self.handoff_rounds(cell, &mut lease, HandoffBaseline { weights, allocated_bytes_before: before }, tally)?;
         self.replace_refusals(&mut lease, tally)?;
         // Abort exposes no readiness capability. Next actual call fully
         // overwrites the failed candidate and all FFN read outputs.
@@ -331,13 +338,12 @@ impl<'c> Stage<'c> {
         &self,
         cell: &RefCell<GrScratch<'c>>,
         lease: &mut GrScratch<'c>,
-        weights: Weights<'_, 'c>,
-        before: usize,
+        baseline: HandoffBaseline<'_, 'c>,
         tally: &mut Tally,
     ) -> Result<()> {
         for pattern in [0, 1, 1, 2] {
-            self.handoff_check(lease, weights, pattern, tally)?;
-            if self.context.allocated_bytes() != before || cell.try_borrow_mut().is_ok() {
+            self.handoff_check(lease, baseline.weights, pattern, tally)?;
+            if self.context.allocated_bytes() != baseline.allocated_bytes_before || cell.try_borrow_mut().is_ok() {
                 tally.differences += 1;
             }
             tally.guards += 1;

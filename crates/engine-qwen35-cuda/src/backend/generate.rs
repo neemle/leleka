@@ -1,5 +1,6 @@
 //! The single-token generation step loop.
 use super::*;
+use crate::qwen_forward::executor::{StepCaches, StepRequest};
 
 pub(super) struct Generation<'a, 'context, 'driver, C: Clock = SystemClock> {
     pub(super) execution: EvaluationExecution,
@@ -68,14 +69,10 @@ impl<C: Clock> Generation<'_, '_, '_, C> {
         let token = TokenId::new(u64::from(token), vocabulary).map_err(|_| invalid("native token invalid"))?;
         let position = native_position(self.binding.input_constants(), self.context_tokens, position)?;
         let forwarded = QwenForward::step_cached(
-            self.binding,
-            token,
-            position,
+            StepRequest { binding: self.binding, token, position },
             self.session,
             self.output,
-            self.kar_cache.as_deref_mut(),
-            self.moe_cache,
-            self.dense_cache,
+            StepCaches { kar: self.kar_cache.as_deref_mut(), moe: Some(self.moe_cache), dense: Some(self.dense_cache) },
         );
         let token = forwarded.map_err(|failure| self.forward_failure(failure, position))?;
         if self.cancelled() {
@@ -104,14 +101,10 @@ impl<C: Clock> Generation<'_, '_, '_, C> {
             .map_err(|e| self.mtp_error(e))?;
         let position = native_position(self.binding.input_constants(), self.context_tokens, position)?;
         let result = QwenForward::step_for_mtp_cached(
-            self.binding,
-            token,
-            position,
+            StepRequest { binding: self.binding, token, position },
             self.session,
             self.output,
-            self.kar_cache.as_deref_mut(),
-            Some(self.moe_cache),
-            Some(self.dense_cache),
+            StepCaches { kar: self.kar_cache.as_deref_mut(), moe: Some(self.moe_cache), dense: Some(self.dense_cache) },
         );
         let product = result.map_err(|e| self.mtp_error(e))?;
         if self.cancelled() {

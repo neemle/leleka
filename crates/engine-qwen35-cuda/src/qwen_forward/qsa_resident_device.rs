@@ -108,6 +108,7 @@ pub(in crate::qwen_forward) use scalar::{ResidentQsaScalar, ResidentQsaScalarRea
 
 #[path = "qsa_resident_device/impl_residentqsacompleted.rs"]
 mod impl_residentqsacompleted;
+pub(in crate::qwen_forward) use impl_residentqsacompleted::ResidentSealOwners;
 #[path = "qsa_resident_device/impl_residentqsalayer.rs"]
 mod impl_residentqsalayer;
 #[path = "qsa_resident_device/impl_residentqsalayer_2.rs"]

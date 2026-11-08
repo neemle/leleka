@@ -1,24 +1,23 @@
 //! Moved out of the parent module by STRA-338: impl MoeWeightCache (4).
 
+use super::super::super::shared_expert_workspace::{SharedTailInputs, SharedTailKeys, WorkspaceOwner};
 use super::impl_moeweightcache_3::shared_keys_fn::{raw_shared_buffers, shared_descriptors};
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::mtp_experts::fixed_workspace::{ExpertInputs, FrameAnchor, WorkspaceClaim};
 
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Source-descriptor admission precedes all fills. Requested entries cannot
     /// evict one another; every actual weight remains immutably borrowed until
     /// the closed driver's completion/readback has consumed the result.
-    #[allow(clippy::too_many_arguments)]
     pub(in super::super::super) fn compose_target_shared_tail(
         &mut self,
         binding: &ModelBinding,
         context: &Context<'_>,
-        weights: &MoeExpertWeights,
-        identity: super::super::super::contract::TokenLayer,
-        activation: &DeviceBuffer<'_>,
-        packed: &DeviceBuffer<'_>,
-        route: &[f32; 10],
+        row: SharedTailRow<'_>,
+        inputs: SharedTailInputs<'_, '_>,
     ) -> Result<Box<[f32]>> {
+        let SharedTailRow { weights, identity } = row;
         self.validate(binding, context)?;
         if !weights.matches(&binding.identity(), identity.layer().get()) {
             return Err(Error::IdentityMismatch);
@@ -26,7 +25,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let keys = shared_descriptors(binding, weights)?;
         self.fill_shared_weights(binding, weights, &keys)?;
         self.validate(binding, context)?;
-        let result = self.compose_shared(binding, context, identity, &keys, (activation, packed, route));
+        let result = self.compose_shared(binding, context, SharedTailKeys { identity, keys: &keys }, inputs);
         if context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
             self.failed.set(true);
         }
@@ -40,54 +39,30 @@ impl<'ctx> MoeWeightCache<'ctx> {
         &mut self,
         binding: &ModelBinding,
         context: &Context<'_>,
-        identity: super::super::super::contract::TokenLayer,
-        keys: &[MoeWeightDescriptor; 4],
-        (activation, packed, route): (&DeviceBuffer<'_>, &DeviceBuffer<'_>, &[f32; 10]),
+        keyed: SharedTailKeys<'_>,
+        inputs: SharedTailInputs<'_, '_>,
     ) -> Result<Box<[f32]>> {
-        let buffers = raw_shared_buffers(&self.main, keys)?;
-        self.target_shared.as_mut().ok_or(Error::IdentityMismatch)?.compose(
-            binding,
-            &self.mmq_owner,
-            context,
-            identity,
-            keys,
-            buffers,
-            activation,
-            packed,
-            route,
-        )
+        let buffers = raw_shared_buffers(&self.main, keyed.keys)?;
+        let authenticated = WorkspaceOwner { binding, owner: &self.mmq_owner, context };
+        self.target_shared.as_mut().ok_or(Error::IdentityMismatch)?.compose(authenticated, keyed, buffers, inputs)
     }
-    #[allow(clippy::too_many_arguments)]
     pub(in super::super::super) fn compose_fixed_mtp_experts(
         &self,
-        binding: &ModelBinding,
-        context: &Context<'_>,
-        frame: &super::super::super::mtp::MtpFrame,
-        session: &super::super::super::session::QwenSession<'_>,
-        bank: &DeviceBuffer<'_>,
-        shared: [&DeviceBuffer<'_>; 4],
-        mixed: &[f32],
-        ids: [u32; 10],
-        weights: [f32; 10],
+        site: MtpStepSite<'_, '_, '_>,
+        weights: FixedMtpWeights<'_, '_>,
+        picks: MtpExpertPicks<'_>,
         failed: Rc<Cell<bool>>,
     ) -> Result<Box<[f32]>> {
-        self.admit_fixed_mtp(binding, context, frame, session, bank, shared)?;
-        let result =
-            self.compose_mtp_slot(binding, context, (frame, session), (bank, shared), (mixed, ids, weights), &failed);
-        if failed.get() || context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
+        self.admit_fixed_mtp(site, weights)?;
+        let result = self.compose_mtp_slot(site, weights, picks, &failed);
+        if failed.get() || site.context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
             self.failed.set(true);
         }
         result
     }
-    fn admit_fixed_mtp(
-        &self,
-        binding: &ModelBinding,
-        context: &Context<'_>,
-        frame: &super::super::super::mtp::MtpFrame,
-        session: &super::super::super::session::QwenSession<'_>,
-        bank: &DeviceBuffer<'_>,
-        shared: [&DeviceBuffer<'_>; 4],
-    ) -> Result<()> {
+    fn admit_fixed_mtp(&self, site: MtpStepSite<'_, '_, '_>, weights: FixedMtpWeights<'_, '_>) -> Result<()> {
+        let MtpStepSite { binding, context, session, frame } = site;
+        let FixedMtpWeights { bank, shared } = weights;
         self.validate(binding, context)?;
         frame.validate(binding, session)?;
         if !self.requires_iq3_mmq_admission() {
@@ -110,27 +85,19 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
     fn compose_mtp_slot(
         &self,
-        binding: &ModelBinding,
-        context: &Context<'_>,
-        (frame, session): (&super::super::super::mtp::MtpFrame, &super::super::super::session::QwenSession<'_>),
-        (bank, shared): (&DeviceBuffer<'_>, [&DeviceBuffer<'_>; 4]),
-        (mixed, ids, weights): (&[f32], [u32; 10], [f32; 10]),
+        site: MtpStepSite<'_, '_, '_>,
+        weights: FixedMtpWeights<'_, '_>,
+        picks: MtpExpertPicks<'_>,
         failed: &Rc<Cell<bool>>,
     ) -> Result<Box<[f32]>> {
+        let MtpStepSite { binding, context, session, frame } = site;
+        let FixedMtpWeights { bank, shared } = weights;
+        let MtpExpertPicks { mixed, ids, weights } = picks;
         let mut slot = self.mtp_experts.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
-        slot.as_mut().ok_or(Error::IdentityMismatch)?.compose(
-            binding,
-            &self.mmq_owner,
-            context,
-            frame,
-            session,
-            bank,
-            shared,
-            mixed,
-            ids,
-            weights,
-            Rc::clone(failed),
-        )
+        let anchor = FrameAnchor { binding, frame, session };
+        let claim = WorkspaceClaim { owner: &self.mmq_owner, context };
+        let inputs = ExpertInputs { bank, shared, mixed, ids, weights };
+        slot.as_mut().ok_or(Error::IdentityMismatch)?.compose(anchor, claim, inputs, Rc::clone(failed))
     }
     pub(in super::super::super) fn has_mtp_kv_ring(&self) -> Result<bool> {
         let slot = self.mtp_kv.try_borrow().map_err(|_| Error::IdentityMismatch)?;
@@ -145,8 +112,11 @@ impl<'ctx> MoeWeightCache<'ctx> {
     ) -> Result<()> {
         self.validate(binding, context)?;
         let mut slot = self.mtp_kv.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
-        let result =
-            slot.as_mut().ok_or(Error::IdentityMismatch)?.prepare(binding, context, &self.mmq_owner, next, frame);
+        let result = slot.as_mut().ok_or(Error::IdentityMismatch)?.prepare(
+            MtpKvClaim { binding, context, owner: &self.mmq_owner },
+            next,
+            frame,
+        );
         if context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
             self.failed.set(true);
         }
@@ -154,13 +124,11 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
     pub(in super::super::super) fn attend_mtp_kv(
         &self,
-        binding: &ModelBinding,
-        context: &Context<'_>,
-        next: &super::super::super::mtp::DenseKv,
-        frame: &super::super::super::mtp::MtpFrame,
+        step: PendingMtpKv<'_, '_>,
         query: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
+        let PendingMtpKv { binding, context, next, frame } = step;
         self.prepare_mtp_kv(binding, context, next, frame)?;
         let mut slot = self.mtp_kv.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         let result = slot.as_mut().ok_or(Error::IdentityMismatch)?.attend(

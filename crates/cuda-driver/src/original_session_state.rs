@@ -20,6 +20,14 @@ pub use conversation::{
 };
 use std::rc::Rc;
 
+/// The host blocks `[begin, end)` of a drafter ring and the number of ring slots they land in (`block % slots`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct OriginalRingBlocks {
+    pub begin: i64,
+    pub end: i64,
+    pub slots: i64,
+}
+
 const ALIGN: usize = 256;
 const PLE_HIST: usize = 9;
 const PLE_DIM: usize = 10240;

@@ -78,12 +78,12 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     /// the genuine MTP producer. No host reconstruction substitutes for it.
     pub(in crate::qwen_forward) fn with_final_residual<R>(
         &mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         txn: &OriginalPromptTxn<'_, '_>,
         completed: &PromptDeviceFinal,
         execute: impl FnOnce(&mut OriginalDeviceResidual<'arena, 'loan, 'ctx>) -> Result<R>,
     ) -> Result<R> {
+        let PromptWeights { binding, dense: cache } = weights;
         self.validate_preview(binding, cache, txn, completed)?;
         let value = execute(&mut self.device)?;
         self.validate_preview(binding, cache, txn, completed)?;
@@ -151,14 +151,14 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         })
     }
     pub(in crate::qwen_forward) fn initialize(
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         context: &Context<'_>,
         producer: &mut OriginalPromptDevice<'ctx>,
-        lease: OriginalPromptRows<'arena, 'loan, 'ctx>,
+        upload: RowsUpload<'_, 'arena, 'loan, 'ctx>,
         rows: Vec<PromptDeviceSource<'source, 'ctx>>,
-        stage: Option<leleka_cuda_driver::PromptInputStage<'_, 'ctx>>,
     ) -> Result<Self> {
+        let PromptWeights { binding, dense: cache } = weights;
+        let RowsUpload { lease, stage } = upload;
         let context = cache.retained_context(binding, context)?;
         if rows.is_empty() || rows.len() != lease.rows() {
             return Err(Error::InvalidDimension);
@@ -169,21 +169,20 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         // and PLE embeddings. Later layer phases retain this same device R.
         // The driver stages every row's streams and PLE embedding in place (one pass, same bytes and refusals).
         sources.check_staging(stage.is_some())?;
-        let device = Self::stage_rows(binding, cache, context, producer, lease, &sources, stage)?;
+        let device = Self::stage_rows(weights, context, producer, RowsUpload { lease, stage }, &sources)?;
         sources.finish_initialize(binding, cache)?;
         Ok(Self { sources, device })
     }
     fn stage_rows(
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         context: &Context<'_>,
         producer: &mut OriginalPromptDevice<'ctx>,
-        lease: OriginalPromptRows<'arena, 'loan, 'ctx>,
+        upload: RowsUpload<'_, 'arena, 'loan, 'ctx>,
         sources: &Sources<'source, 'ctx>,
-        stage: Option<leleka_cuda_driver::PromptInputStage<'_, 'ctx>>,
     ) -> Result<OriginalDeviceResidual<'arena, 'loan, 'ctx>> {
+        let RowsUpload { lease, stage } = upload;
         if let Some(stage) = stage {
-            return run_transfer(binding, cache, context, producer, (), |producer, workspace| {
+            return run_transfer(weights, context, producer, (), |producer, workspace| {
                 producer.initialize_staged(lease, workspace, stage).map_err(micro_driver_error)
             });
         }
@@ -192,7 +191,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         for s in &sources.rows {
             slices.push((s.input.streams().values(), s.input.ple_embedding()));
         }
-        run_transfer(binding, cache, context, producer, (), |producer, workspace| {
+        run_transfer(weights, context, producer, (), |producer, workspace| {
             producer.initialize_rows(lease, workspace, &slices).map_err(micro_driver_error)
         })
     }
@@ -205,8 +204,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     }
     pub(in crate::qwen_forward) fn validate_row(
         &mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
+        weights: PromptWeights<'_, '_>,
         txn: &QwenStepTxn<'_, '_>,
         index: usize,
         role: GrRole,
@@ -214,7 +212,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         if index != self.sources.validated {
             return Err(Error::IdentityMismatch);
         }
-        let id = self.sources.current(binding, cache, txn, index, role)?;
+        let id = self.sources.current(weights, txn, index, role)?;
         self.sources.validated += 1;
         Ok(id)
     }

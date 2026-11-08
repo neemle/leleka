@@ -37,17 +37,16 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// Ends the chunk's expert stream, then previews the conditioning row and takes its sample.
     pub(super) fn prepare_final_row<'arena, 'loan>(
         &self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
-        moe: &mut MoeWeightCache<'ctx>,
-        txn: &OriginalPromptTxn<'_, 'ctx>,
+        work: &mut ChunkWork<'_, '_, 'ctx>,
         carrier: Carrier<'_, 'arena, 'loan, 'ctx>,
     ) -> Result<(PromptDeviceRows<'static, 'arena, 'loan, 'ctx>, PromptDeviceFinal, OriginalPromptSample)> {
+        let PromptWeights { binding, dense } = work.weights;
+        let txn = work.txn;
         let Carrier::Plain(mut rows) = carrier else {
             return Err(Error::IdentityMismatch);
         };
         // the chunk's expert stream (if any) ended with the last MoE layer; never carried past the layers
-        moe.end_prompt_stream()?;
+        work.moe.end_prompt_stream()?;
         let final_span = prof::span(PStage::Final, Some(self.context as &dyn prof::Drain));
         trace_step("forward: all layers ok, final row");
         let preview = rows.preview_conditioning(binding, dense, txn);
@@ -75,8 +74,9 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         }
         let first = txn.start_position();
         let count = txn.len();
-        let hash =
-            rows.with_final_residual(binding, dense, txn, final_row, |residual| hash_final_rows(residual, count))?;
+        let hash = rows.with_final_residual(PromptWeights::new(binding, dense), txn, final_row, |residual| {
+            hash_final_rows(residual, count)
+        })?;
         eprintln!(
             "PREFILL-R first={first} rows={count} fnv1a64={:016x} first_row={:016x} last_row={:016x}",
             hash.0,

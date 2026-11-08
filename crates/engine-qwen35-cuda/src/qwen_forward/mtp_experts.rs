@@ -34,11 +34,7 @@ struct Bound<'a, 'c, 's, 'k> {
     session: &'a QwenSession<'s>,
     cache: &'a MoeWeightCache<'k>,
 }
-/// The device-side expert bank and the four dense shared-expert matrices.
-struct BoundWeights<'a, 'k> {
-    bank: &'a DeviceBuffer<'k>,
-    shared: [&'a DeviceBuffer<'k>; 4],
-}
+use mtp_expert_transport::ExpertWeights;
 /// Lossless byte layout only: Q2_0[half2,codes16] into separate source planes.
 struct S2Tile {
     codes: Vec<u8>,
@@ -47,42 +43,42 @@ struct S2Tile {
 #[cfg(test)]
 mod tests;
 
-mod impl_mtpblock;
+mod mtp_block;
 #[allow(unused_imports)]
-use impl_mtpblock::admit_input;
+use mtp_block::admit_input;
 #[allow(unused_imports)]
-use impl_mtpblock::compose_bound;
+use mtp_block::compose_bound;
 #[allow(unused_imports)]
-use impl_mtpblock::moe_driver_error;
+use mtp_block::moe_driver_error;
 #[allow(unused_imports)]
-use impl_mtpblock::route_mixed;
+use mtp_block::route_mixed;
 #[allow(unused_imports)]
-use impl_mtpblock::validate_route;
-mod route_fn;
+use mtp_block::validate_route;
+mod routed_and_shared_experts;
 #[allow(unused_imports)]
-use route_fn::combine_uploaded;
+use routed_and_shared_experts::combine_uploaded;
 #[allow(unused_imports)]
-use route_fn::compose;
+use routed_and_shared_experts::compose;
 #[allow(unused_imports)]
-use route_fn::down_tile;
+use routed_and_shared_experts::down_tile;
 #[allow(unused_imports)]
-use route_fn::gate_up_tile;
+use routed_and_shared_experts::gate_up_tile;
 #[allow(unused_imports)]
-use route_fn::route;
+use routed_and_shared_experts::route;
 #[allow(unused_imports)]
-use route_fn::routed;
+use routed_and_shared_experts::routed;
 #[allow(unused_imports)]
-use route_fn::routed_down;
+use routed_and_shared_experts::routed_down;
 #[allow(unused_imports)]
-use route_fn::routed_hidden;
+use routed_and_shared_experts::routed_hidden;
 #[allow(unused_imports)]
-use route_fn::routed_parts;
+use routed_and_shared_experts::routed_parts;
 #[allow(unused_imports)]
-use route_fn::scale_shared;
+use routed_and_shared_experts::scale_shared;
 #[allow(unused_imports)]
-use route_fn::shared;
+use routed_and_shared_experts::shared;
 #[allow(unused_imports)]
-use route_fn::shared_hidden;
+use routed_and_shared_experts::shared_hidden;
 mod append_row_fn;
 #[allow(unused_imports)]
 use append_row_fn::append_row;

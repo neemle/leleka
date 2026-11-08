@@ -1,6 +1,7 @@
 //! Physical Qwen stage registry. Declaring a stage does not implement it.
 //! The shared contract and explicit incomplete shells arrive in phase B.
 
+mod bound_expert;
 pub(crate) mod contract;
 pub(crate) mod dense_weight_cache;
 pub(crate) mod executor;
@@ -11,6 +12,8 @@ pub(crate) mod kar_ple_cache;
 pub(crate) mod moe_expert;
 pub(crate) mod moe_route;
 // Original Strata prefill MoE router + shared expert over a whole micro-window of genuine FFN reads.
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(crate) mod loaded_target_owners;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod moe_prefill_batch;
 pub(crate) mod moe_weight_cache;

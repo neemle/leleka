@@ -10,6 +10,8 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
 };
 
+use crate::qwen_forward::oracle_capture::Caches;
+
 fn required_path(name: &str) -> PathBuf {
     env::var_os(name).map(PathBuf::from).expect("missing operator-owned prefix test path")
 }
@@ -17,13 +19,12 @@ fn required_path(name: &str) -> PathBuf {
 /// Capture of two tokens on a fresh owner, then the observation cleanup.
 fn capture_two<'d>(binding: &ModelBinding, context: &Rc<leleka_cuda_driver::Context<'d>>, owners: &mut Owners<'d>) {
     let mut captured = QwenSession::for_binding_on_shared_device(binding, Rc::clone(context));
+    let caches = Caches { cache: &mut owners.kar, moe: &mut owners.moe, dense: &owners.dense };
     let capture = crate::qwen_forward::oracle_capture::check_on_loaded(
         binding,
         &mut captured,
         &owners.output,
-        &mut owners.kar,
-        &mut owners.moe,
-        &owners.dense,
+        caches,
         required_path("LELEKA_STRA169_CAPTURE_DIR"),
     );
     let disabled = crate::qwen_forward::oracle_capture::disable(&owners.output);

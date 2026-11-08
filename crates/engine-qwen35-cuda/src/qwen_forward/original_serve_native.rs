@@ -10,13 +10,21 @@
 //! callbacks, target/draft lineage checkpoints, the MTP ring and drafter, and the
 //! verified-window session publication; see `original_serve_host.rs`). Nothing here fabricates one of them.
 use super::contract::{Error, Result};
-use super::original_serve_engine::{DraftCompletion, OriginalServePort};
+use super::original_serve_engine::{CommittedWindow, DraftCompletion, DraftLimits, FirstDraftSeed, OriginalServePort};
 use super::original_serve_profile as profile;
 use leleka_cuda_driver::{
     NativeHeadSelection, OriginalGpuEvent, OriginalNativeHeadGraphResources, OriginalVerifier,
     OriginalVerifyGraphResources, OriginalVerifyWindow, OriginalVerifyWindowResult,
 };
 use std::cell::RefCell;
+
+/// A completed driver window to draft from: its head selection, where it starts and the accepted row.
+pub(in crate::qwen_forward) struct NativeCommittedWindow<'ctx> {
+    pub(in crate::qwen_forward) window: OriginalVerifyWindow<'ctx>,
+    pub(in crate::qwen_forward) selection: NativeHeadSelection,
+    pub(in crate::qwen_forward) position: i64,
+    pub(in crate::qwen_forward) accepted_row: usize,
+}
 
 /// What the serving owner must supply for the verified-window serve path.
 pub(in crate::qwen_forward) trait NativeServeHost<'ctx> {
@@ -61,42 +69,27 @@ pub(in crate::qwen_forward) trait NativeServeHost<'ctx> {
     fn join_adaptation(&mut self, work: Self::Adaptive) -> Result<()>;
     fn stage_draft_history(&mut self, consumed: &[i32], next: i32) -> Result<()>;
     /// Literal `OriginalMtpDrafter::draft_from_verifier` over the same ring/snapshot lineage.
-    #[allow(clippy::too_many_arguments)]
     fn draft_committed(
         &mut self,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        position: i64,
-        accepted_row: usize,
-        max_drafts: usize,
-        min_p: f32,
+        committed: NativeCommittedWindow<'ctx>,
+        limits: DraftLimits,
         coupled: bool,
     ) -> Result<DraftCompletion>;
     /// `draft_committed` in generate.cpp's order: launched while the commit is enqueued and NOT yet published (the
     /// draft stream waits `after`, the commit event, on the device), BEFORE `publish_committed`...
-    #[allow(clippy::too_many_arguments)]
     fn launch_draft(
         &mut self,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        position: i64,
-        accepted_row: usize,
-        max_drafts: usize,
-        min_p: f32,
+        committed: NativeCommittedWindow<'ctx>,
+        limits: DraftLimits,
         after: Option<&mut OriginalGpuEvent<'ctx>>,
     ) -> Result<()>;
     /// ...and completed AFTER it, over the published branch.
     fn finish_draft(&mut self) -> Result<DraftCompletion>;
     fn drain_draft(&mut self) -> Result<()>;
-    #[allow(clippy::too_many_arguments)]
     fn draft_first(
         &mut self,
-        seed: &Self::Seed,
-        t: usize,
-        cell: i64,
-        token: i32,
-        max_drafts: usize,
-        min_p: f32,
+        first: FirstDraftSeed<'_, Self::Seed>,
+        limits: DraftLimits,
         coupled: bool,
     ) -> Result<DraftCompletion>;
     fn drain_first(&mut self) -> Result<()>;

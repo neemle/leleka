@@ -91,10 +91,43 @@ pub(in crate::qwen_forward) struct MtpExpertWorkspace<'ctx> {
     owner: Rc<()>,
     storage: FixedBuffers<'ctx>,
 }
+/// The draft frame, checked against the model binding and the target session before and after a composition.
+pub(in crate::qwen_forward) struct FrameAnchor<'a, 'session> {
+    pub(in crate::qwen_forward) binding: &'a ModelBinding,
+    pub(in crate::qwen_forward) frame: &'a MtpFrame,
+    pub(in crate::qwen_forward) session: &'a QwenSession<'session>,
+}
+/// The cache owner token and the device context that must be the ones this workspace was created for.
+pub(in crate::qwen_forward) struct WorkspaceClaim<'a, 'ctx> {
+    pub(in crate::qwen_forward) owner: &'a Rc<()>,
+    pub(in crate::qwen_forward) context: &'a Context<'ctx>,
+}
+/// What one draft composition reads: the expert bank, the shared-expert matrices, the mixed hidden row and the
+/// ids and weights of the ten routed experts.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct ExpertInputs<'a, 'bank, 'shared> {
+    pub(in crate::qwen_forward) bank: &'a DeviceBuffer<'bank>,
+    pub(in crate::qwen_forward) shared: [&'a DeviceBuffer<'shared>; 4],
+    pub(in crate::qwen_forward) mixed: &'a [f32],
+    pub(in crate::qwen_forward) ids: [u32; K],
+    pub(in crate::qwen_forward) weights: [f32; K],
+}
+/// The slot a routed expert occupies in the ten-expert route and the expert it selects.
+#[derive(Clone, Copy)]
+struct RouteSlot {
+    slot: usize,
+    expert: u32,
+}
+/// The transport indices of the quantized input values and their scales.
+#[derive(Clone, Copy)]
+struct QuantizedIndices {
+    values: usize,
+    scales: usize,
+}
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod fixed_workspace_gpu {
-    use super::super::mtp_expert_transport::fixed_reference;
+    use super::super::mtp_expert_transport::{ExpertWeights, FixedReference, SelectedRoute, fixed_reference};
     use super::*;
     use leleka_cuda_driver::Driver;
     const BANK_BYTES: usize = 707_788_800;
@@ -198,7 +231,7 @@ mod fixed_workspace_gpu {
     ) -> Result<ObservedOutput> {
         let mut t = Transport::new(storage, Rc::new(Cell::new(false)))?;
         t.observations = Some(Vec::new());
-        let result = compose_inner(&mut t, bank, w, mixed, IDS, ROUTE);
+        let result = compose_inner(&mut t, ExpertInputs { bank, shared: w, mixed, ids: IDS, weights: ROUTE });
         let observed = t.observations.take().ok_or(Error::IdentityMismatch)?;
         t.finish(result.map(|output| (output, observed)))
     }
@@ -244,7 +277,7 @@ mod fixed_workspace_gpu {
         }
         fn compare_pattern(&self, storage: &mut FixedBuffers<'ctx>, mixed: &[f32]) -> usize {
             // Original allocation path and its direct unchanged quantizers FIRST.
-            let (expected, original) = fixed_reference(self.ctx, &self.bank, self.w(), mixed, IDS, ROUTE).unwrap();
+            let (expected, original) = self.reference(mixed).unwrap();
             let scales = reference_scale_sets(self.ctx, mixed, &original);
             assert_eq!(original.len(), 38);
             assert_eq!(scales.len(), 11);
@@ -294,21 +327,24 @@ mod fixed_workspace_gpu {
             let saved: [u8; 2] = corpus[at..at + 2].try_into().unwrap();
             corpus[at..at + 2].copy_from_slice(&0x7c00u16.to_le_bytes());
             self.bank.copy_from(corpus).unwrap();
-            assert_eq!(
-                fixed_reference(self.ctx, &self.bank, self.w(), mixed, IDS, ROUTE).err(),
-                Some(Error::NonFinite)
-            );
+            assert_eq!(self.reference(mixed).err(), Some(Error::NonFinite));
             assert_eq!(self.compose_with(storage, mixed, false).err(), Some(Error::NonFinite));
             storage.check().unwrap();
             corpus[at..at + 2].copy_from_slice(&saved);
             self.bank.copy_from(corpus).unwrap();
-            let (expected, _) = fixed_reference(self.ctx, &self.bank, self.w(), mixed, IDS, ROUTE).unwrap();
+            let (expected, _) = self.reference(mixed).unwrap();
             let actual = self.compose_with(storage, mixed, false).unwrap();
             exact(&expected, &actual);
             actual.len()
         }
+        /// The original-path reference composition over the bank and the fixed route.
+        fn reference(&self, mixed: &[f32]) -> Result<FixedReference> {
+            let weights = ExpertWeights { bank: &self.bank, shared: self.w() };
+            fixed_reference(self.ctx, weights, mixed, SelectedRoute { ids: IDS, weights: ROUTE })
+        }
         fn compose_with(&self, storage: &mut FixedBuffers<'ctx>, mixed: &[f32], failed: bool) -> Result<Box<[f32]>> {
-            compose(storage, &self.bank, self.w(), mixed, IDS, ROUTE, Rc::new(Cell::new(failed)))
+            let inputs = ExpertInputs { bank: &self.bank, shared: self.w(), mixed, ids: IDS, weights: ROUTE };
+            compose(storage, inputs, Rc::new(Cell::new(failed)))
         }
         fn refuse_bad_input_and_failed_flag(&self, storage: &mut FixedBuffers<'ctx>, mixed: &[f32]) {
             let mut bad = mixed.to_vec();

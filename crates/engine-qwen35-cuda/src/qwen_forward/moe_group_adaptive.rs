@@ -5,23 +5,22 @@ use super::*;
 mod adaptive_wave;
 use crate::model_binding::qwen4exp_input::{MoeRoutedSourceScope, MoeWeightDescriptor};
 use crate::qwen_forward::cpu_expert_miss::{CpuMissRows, CpuMissWorkspace, PreparedCpuMiss, runtime_error};
-use adaptive_wave::AdaptiveWavePlan;
-pub(super) use adaptive_wave::{AdaptiveRun, AdaptiveWave};
+pub(super) use adaptive_wave::{AdaptiveWave, WaveState};
 
 /// Run the adaptive producer over the expert groups of one chunk: resident groups on the GPU, misses on the CPU pool.
 pub(super) fn project_adaptive_groups<'ctx>(
-    wave: AdaptiveWave<'_, 'ctx>,
+    wave: AdaptiveWave<'_, 'ctx, '_, '_>,
     groups: &[Vec<Pair>],
-    cache: &mut MoeWeightCache<'_>,
-    mut run: AdaptiveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+    mut state: WaveState<'_, '_, 'ctx, impl FnMut() -> bool>,
 ) -> Result<()> {
     let (binding, rows) = (wave.binding, wave.rows);
-    cache.poll_strata_adaptive(binding, false)?;
+    state.cache.poll_strata_adaptive(binding, false)?;
     for row in rows {
-        cache.observe_strata_adaptive_row(binding, &row.row().weights)?;
+        state.cache.observe_strata_adaptive_row(binding, &row.row().weights)?;
     }
-    let plan = split_resident_misses(binding, rows, groups, cache)?;
-    wave.run(cache, &mut run, &plan)
+    let (residents, misses) = split_resident_misses(binding, rows, groups, state.cache)?;
+    let job_allowance = wave_job_allowance(residents.capacity(), misses.capacity())?;
+    wave.run(&mut state, &residents, &misses, job_allowance)
 }
 
 /// Actual outer wave directories coexist with owned jobs until join.
@@ -40,7 +39,7 @@ fn split_resident_misses<'g>(
     rows: &[ChunkFfnRow],
     groups: &'g [Vec<Pair>],
     cache: &mut MoeWeightCache<'_>,
-) -> Result<AdaptiveWavePlan<'g>> {
+) -> Result<(Vec<&'g [Pair]>, Vec<&'g [Pair]>)> {
     let mut residents = Vec::new();
     let mut misses = Vec::new();
     residents.try_reserve_exact(groups.len()).map_err(|_| Error::InputAllocation)?;
@@ -61,8 +60,7 @@ fn split_resident_misses<'g>(
             }
         }
     }
-    let job_allowance = wave_job_allowance(residents.capacity(), misses.capacity())?;
-    Ok(AdaptiveWavePlan { residents, misses, job_allowance })
+    Ok((residents, misses))
 }
 
 /// End of the next CPU batch: at most 16 miss groups with distinct experts.
@@ -188,12 +186,11 @@ fn source_raw_bytes(source: &MoeRoutedSourceScope<'_, '_>) -> Result<usize> {
     })
 }
 
-impl<'ctx> AdaptiveWave<'_, 'ctx> {
+impl<'ctx> AdaptiveWave<'_, 'ctx, '_, '_> {
     /// Validate one completed CPU batch member against its source descriptors and row origins.
     fn completed_keys(
         &self,
-        cache: &mut MoeWeightCache<'_>,
-        run: &AdaptiveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+        state: &WaveState<'_, '_, 'ctx, impl FnMut() -> bool>,
         pairs: &[Pair],
         values: &CpuMissRows,
     ) -> Result<[MoeWeightDescriptor; 3]> {
@@ -206,9 +203,9 @@ impl<'ctx> AdaptiveWave<'_, 'ctx> {
                 return Err(Error::IdentityMismatch);
             }
             source.finish().map_err(binding_error)?;
-            cache.validate(binding, context)?;
+            state.cache.validate(binding, context)?;
             for pair in pairs {
-                self.validate_completed_pair(run, pair)?;
+                self.validate_completed_pair(state, pair)?;
             }
             Ok(keys)
         })
@@ -216,11 +213,11 @@ impl<'ctx> AdaptiveWave<'_, 'ctx> {
 
     fn validate_completed_pair(
         &self,
-        run: &AdaptiveRun<'_, 'ctx, '_, '_, impl FnMut() -> bool>,
+        state: &WaveState<'_, '_, 'ctx, impl FnMut() -> bool>,
         pair: &Pair,
     ) -> Result<()> {
         let (binding, rows, origins) = (self.binding, self.rows, self.origins);
-        if let Some(actual) = run.actual {
+        if let Some(actual) = self.actual {
             actual.validate_ffn_row(
                 actual.micro_row_index(pair.row)?,
                 rows[pair.row].row().route.identity().layer(),
@@ -232,7 +229,7 @@ impl<'ctx> AdaptiveWave<'_, 'ctx> {
         row.validate(&binding.identity(), id.token(), id.position(), id.layer())?;
         if !origins[pair.row].binding.matches(&binding.identity())
             || origins[pair.row].identity != id
-            || run.down[pair.row][pair.slot].is_some()
+            || state.down[pair.row][pair.slot].is_some()
         {
             return Err(Error::IdentityMismatch);
         }

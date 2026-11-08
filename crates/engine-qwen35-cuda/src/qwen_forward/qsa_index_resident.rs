@@ -165,7 +165,8 @@ mod gpu {
             );
             let next = QsaPending::new(&prior, identity, &[0; KV * 2], &[0; KV * 2], &index).unwrap().into_prior();
             let expected = select(context, &next.score_keys().unwrap(), &next.0.dead, iq, p as u32).unwrap();
-            let actual = cache.select(binding, context, &next, iq, p as u32).unwrap();
+            let request = QsaSelectionRequest { candidate: &next, index_query: iq, position: p as u32 };
+            let actual = cache.select(binding, context, request).unwrap();
             assert_eq!(actual.as_ref(), expected.as_ref());
             total += actual.len();
             prior = next;
@@ -177,10 +178,11 @@ mod gpu {
         let (binding, context, iq) = (&rig.binding, rig.context, &rig.iq);
         let replacement = synthetic_late_prior_for(binding.clone(), 190004);
         let expected = select(context, &replacement.score_keys().unwrap(), &replacement.0.dead, iq, 190003).unwrap();
-        let actual = cache.select(binding, context, &replacement, iq, 190003).unwrap();
+        let request = QsaSelectionRequest { candidate: &replacement, index_query: iq, position: 190003 };
+        let actual = cache.select(binding, context, request).unwrap();
         assert_eq!(actual.as_ref(), expected.as_ref());
         let uploads = cache.uploads;
-        assert_eq!(cache.select(binding, context, &replacement, iq, 190003).unwrap().as_ref(), expected.as_ref());
+        assert_eq!(cache.select(binding, context, request).unwrap().as_ref(), expected.as_ref());
         assert_eq!(cache.uploads, uploads);
         (replacement, uploads)
     }
@@ -193,10 +195,12 @@ mod gpu {
         let (binding, context, iq) = (&rig.binding, rig.context, &rig.iq);
         let wrong = BindingIdentity::test_identity();
         // Bound position and malformed source must refuse before any transfer.
-        assert!(cache.select(&wrong, context, replacement, iq, 190002).is_err());
+        let wrong_position = QsaSelectionRequest { candidate: replacement, index_query: iq, position: 190002 };
+        assert!(cache.select(&wrong, context, wrong_position).is_err());
         let mut bad = *iq;
         bad[511] = f32::NAN;
-        assert!(cache.select(binding, context, replacement, &bad, 190003).is_err());
+        let malformed = QsaSelectionRequest { candidate: replacement, index_query: &bad, position: 190003 };
+        assert!(cache.select(binding, context, malformed).is_err());
         assert_eq!(cache.uploads, uploads);
     }
     #[test]
