@@ -115,7 +115,7 @@ use impl_context::i32_of;
 #[allow(unused_imports)]
 use impl_context::i64_of;
 pub use operands::*;
-mod impl_experimental;
+mod facade_launches;
 mod impl_streammap;
 #[allow(unused_imports)]
 use impl_streammap::failure;

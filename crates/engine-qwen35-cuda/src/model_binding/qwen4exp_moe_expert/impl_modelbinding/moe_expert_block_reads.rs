@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: impl ModelBinding (2).
+//! Reading the selected rows of one MoE expert matrix from the verified artifact: request checks, resident and
+//! streamed block reads.
 
 use super::super::routed_source_descriptor_fn::{check_matrix_tensor, selected_expert, validate_rows_finite};
 #[allow(unused_imports)]

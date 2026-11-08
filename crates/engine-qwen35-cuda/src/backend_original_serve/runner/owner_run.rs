@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: fn run.
+//! The owner loop of the Original serve stack: open it, answer the load, serve commands until unload.
 
 #[allow(unused_imports)]
 use super::*;
@@ -12,7 +12,7 @@ pub(in super::super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError
     // the settings can change at run time (`Command::Reconfigure`): this thread owns the current copy
     let mut options = options.clone();
     options.validate()?;
-    let model = ModelFiles { loaded: &loaded, files: &model_files };
+    let model = RecordedModel { artifact_digest: &loaded.descriptor.artifact_digest, files: &model_files };
     let (stack, mut workers) = open_run_stack(&binding, &context, &options, context_tokens, model)?;
     publish_open(&stack, shared, (&options, &model_files), (context_tokens, workers));
     let _telemetry = leleka_memory::telemetry::start(gpu_probe(gpu_ordinal), Duration::from_secs(1));

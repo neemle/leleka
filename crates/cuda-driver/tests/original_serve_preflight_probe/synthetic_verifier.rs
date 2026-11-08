@@ -1,4 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn synthetic_verifier.
+//! The synthetic verifier probe: window graphs and the commit graph recorded over uninitialised weights, then
+//! replayed request by request over the same MTP drafter.
 
 #[allow(unused_imports)]
 use super::*;
@@ -49,7 +50,7 @@ pub(super) struct Drafting<'a, 'ctx> {
     pub(super) reset_snapshot: &'a mut Option<MtpInt8Snapshot>,
 }
 /// What a request leaves for `take_apart`: the QSA journal and the checkpoint and mapped prefix its replay ended with.
-struct QsaEnd<'w, 'ctx> {
+struct QsaRequestEnd<'w, 'ctx> {
     journal: Rc<OriginalVerifyQsaJournal<'w, 'ctx>>,
     kept: Kept<'ctx>,
 }
@@ -245,7 +246,7 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
         } else {
             (None, None)
         };
-        self.take_apart(request, verifier, mtp, QsaEnd { journal: qsa_journal, kept })
+        self.take_apart(request, verifier, mtp, QsaRequestEnd { journal: qsa_journal, kept })
     }
     /// Records the window graphs T=1..=max_t and the commit graph; whether that worked.
     fn record<'w>(
@@ -274,9 +275,9 @@ impl<'a, 'ctx> Rig<'a, 'ctx> {
         request: usize,
         verifier: Verifier<'w, 'ctx>,
         mtp: &mut Option<Mtp<'ctx>>,
-        qsa: QsaEnd<'w, 'ctx>,
+        qsa: QsaRequestEnd<'w, 'ctx>,
     ) -> Option<()> {
-        let QsaEnd { journal: qsa_journal, kept: (last_checkpoint, last_prefix) } = qsa;
+        let QsaRequestEnd { journal: qsa_journal, kept: (last_checkpoint, last_prefix) } = qsa;
         if std::env::var_os("PROBE_NO_RELEASE").is_none() {
             if let Some((_, actor)) = mtp.as_mut() {
                 let _ = step!(

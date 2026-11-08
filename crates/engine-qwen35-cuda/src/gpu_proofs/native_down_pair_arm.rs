@@ -127,12 +127,6 @@ fn terminal_of(failure: GenerationFailure) -> GenerationTerminal {
         }
     }
 }
-/// What an arm started from: the cache counters before the request and the request's input ids.
-#[derive(Clone, Copy)]
-struct Baseline<'a> {
-    before: CacheCounts,
-    ids: &'a [u32],
-}
 impl<'ctx, 'driver> Inputs<'_, 'ctx, 'driver> {
     fn announce(&self, phase: &str, execution: EvaluationExecution) {
         eprintln!(
@@ -214,7 +208,10 @@ impl<'ctx, 'driver> Inputs<'_, 'ctx, 'driver> {
             Ok(value) => value,
             Err(failure) => self.fail(run, failure, phase, execution),
         };
-        self.finish(run, (reason, usage), (pending, session), Baseline { before, ids })
+        let arm = self.finish(run, (reason, usage), (pending, session), before);
+        assert_eq!(arm.measurement.input_token_ids, ids);
+        assert_eq!(arm.measurement.retained_prefix_tokens, 0);
+        arm
     }
     fn assert_ready(&self, cancel: &AtomicBool) {
         assert!(!cancel.load(Ordering::Acquire));
@@ -235,7 +232,11 @@ impl<'ctx, 'driver> Inputs<'_, 'ctx, 'driver> {
             .into_inner()
             .finish(
                 measurement::CacheSpan { before, after },
-                measurement::Ending { completed: true, stopped, published },
+                measurement::RequestEnding {
+                    is_completed: true,
+                    is_stopped: stopped,
+                    is_terminal_published: published,
+                },
                 usage_ids,
             )
             .expect("actual owner measurement refused")
@@ -245,9 +246,8 @@ impl<'ctx, 'driver> Inputs<'_, 'ctx, 'driver> {
         run: Running,
         (reason, usage): (FinishReason, Usage),
         (pending, session): (Option<MtpContinuation>, QwenSession<'ctx>),
-        baseline: Baseline<'_>,
+        before: CacheCounts,
     ) -> Arm {
-        let Baseline { before, ids } = baseline;
         let terminal = GenerationTerminal::Completed { reason: reason.clone(), usage: usage.clone() };
         let published = emit_terminal(&run.sink, terminal.clone(), &SystemClock).is_ok();
         drop(run.sink);
@@ -260,8 +260,6 @@ impl<'ctx, 'driver> Inputs<'_, 'ctx, 'driver> {
         drop(pending);
         drop(session);
         let measured = self.measure(run.recorder, before, (&reason, &usage), published);
-        assert_eq!(measured.input_token_ids, ids);
-        assert_eq!(measured.retained_prefix_tokens, 0);
         Arm { measurement: measured, text, usage, reason, request_wall, first_text }
     }
 }

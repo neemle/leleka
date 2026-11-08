@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn gpu_probe, fn stack_config, fn meta_facts, fn open_error, fn
-//! publish_prefix_summary, fn admission_error ....
+//! The stack configuration and the reports around it: GPU probe, start-up facts, error classes, the per-request
+//! log line and the offline capture of served requests.
 
 #[allow(unused_imports)]
 use super::*;
@@ -166,7 +166,7 @@ fn tier_shares_since_previous(now: leleka_memory::telemetry::TierCounters) -> (f
 
 /// The prefill and decode times of one request, in milliseconds.
 #[derive(Clone, Copy)]
-pub(super) struct PhaseMs {
+pub(super) struct PhaseDurations {
     pub(super) prefill_ms: f64,
     pub(super) decode_ms: f64,
 }
@@ -177,11 +177,11 @@ pub(super) struct PhaseMs {
 pub(super) fn log_request_end(
     request_id: &str,
     usage: &Usage,
-    timing: PhaseMs,
+    timing: PhaseDurations,
     outcome: crate::qwen_forward::original_serve_engine::ServeOutcome,
     tier: Option<leleka_memory::telemetry::TierCounters>,
 ) {
-    let PhaseMs { prefill_ms, decode_ms } = timing;
+    let PhaseDurations { prefill_ms, decode_ms } = timing;
     let (produced, rounds) = (outcome.produced as u64, outcome.rounds as u64);
     let shares = tier.map(tier_shares_since_previous);
     leleka_obs::emit_always(

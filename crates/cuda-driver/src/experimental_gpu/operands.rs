@@ -1,13 +1,13 @@
-//! The operand bundles of the public `Experimental` launches: buffers and geometry that travel together, grouped by
-//! meaning so that no facade call takes more than five parameters (lawbook 301).
+//! The domain groups of the public `Experimental` launches (K/V pairs, page-table and step records, gather indexes,
+//! streaming geometry, control-vector and attention operands), so that no facade call takes more than five parameters.
 
 #[allow(unused_imports)]
 use super::*;
 
 /// The K and V counterparts of one kind of operand (pools, current rows, scratch arrays).
 pub struct KvPair<T> {
-    pub k: T,
-    pub v: T,
+    pub keys: T,
+    pub values: T,
 }
 
 /// The page table and the device step record (position and page table of the cell) of a step append.
@@ -24,25 +24,26 @@ pub struct GatherIndex<'a, 'b> {
     pub max_ids: u64,
 }
 
-/// The `tokens` cells of a prefill append starting at position `pos0`; K and V are `[token][kv_head][head_dim]`.
+/// The `tokens` cells of a prefill append starting at position `first_position`; K and V rows are
+/// `[token][kv_head][head_dim]`.
 pub struct BatchRows<'a, 'b> {
-    pub pos0: i64,
+    pub first_position: i64,
     pub tokens: u64,
-    pub k: &'a DeviceBuffer<'b>,
-    pub v: &'a DeviceBuffer<'b>,
+    pub keys: &'a DeviceBuffer<'b>,
+    pub values: &'a DeviceBuffer<'b>,
 }
 
 /// The read side of one INT8 pool: the codes and their scales.
-pub struct Q8Stream<'a, 'b> {
-    pub q: &'a DeviceBuffer<'b>,
-    pub scale: &'a DeviceBuffer<'b>,
+pub struct Q8Pool<'a, 'b> {
+    pub codes: &'a DeviceBuffer<'b>,
+    pub scales: &'a DeviceBuffer<'b>,
 }
 
-/// The write side of one INT8 pool in a step append: the codes, their scales and the current cell row.
-pub struct Q8Append<'a, 'b> {
-    pub q: &'a mut DeviceBuffer<'b>,
-    pub scale: &'a mut DeviceBuffer<'b>,
-    pub cur: &'a DeviceBuffer<'b>,
+/// The write side of one INT8 pool in a step append: the codes, their scales and the current cell row to quantize.
+pub struct Q8PoolAppend<'a, 'b> {
+    pub codes: &'a mut DeviceBuffer<'b>,
+    pub scales: &'a mut DeviceBuffer<'b>,
+    pub current_row: &'a DeviceBuffer<'b>,
 }
 
 /// The block and slot counts of a streamed layer's residency map.
@@ -68,11 +69,15 @@ pub struct ResolveGeometry<'a> {
     pub dims: ResolveDims,
 }
 
-/// The buffers of a `stream_resolve`: the block ids and step records, then the host-tier and slot arrays in the
-/// order of `stream_runs`.
-pub struct ResolveBuffers<'a, 'm, 'b> {
+/// The device block ids a `stream_resolve` maps to slots and the step records of its queries.
+pub struct ResolveIndex<'a, 'b> {
     pub ids: &'a DeviceBuffer<'b>,
     pub steps: &'a DeviceBuffer<'b>,
+}
+
+/// The host-tier arrays a `stream_resolve` copies missed blocks from and the slot arrays it copies them into, in the
+/// order of `stream_runs`.
+pub struct StreamArrays<'a, 'm, 'b> {
     pub host: &'a [&'m DeviceBuffer<'b>],
     pub slots: &'a mut [&'m mut DeviceBuffer<'b>],
 }
@@ -87,27 +92,36 @@ pub struct CvecDims {
     pub r_ld: u64,
 }
 
-/// The device buffers of one `cvec_apply`: the residual (rewritten in place), the direction, the layer scales and
-/// the on-flag.
-pub struct CvecOperands<'a, 'b> {
-    pub r: &'a mut DeviceBuffer<'b>,
-    pub dir: &'a DeviceBuffer<'b>,
-    pub s_l: &'a DeviceBuffer<'b>,
-    pub on: &'a DeviceBuffer<'b>,
+/// A control vector as `cvec_apply` reads it: the direction, the per-layer scales, the on-flag and how it is applied.
+pub struct ControlVector<'a, 'b> {
+    pub direction: &'a DeviceBuffer<'b>,
+    pub layer_scales: &'a DeviceBuffer<'b>,
+    pub on_flag: &'a DeviceBuffer<'b>,
+    pub mode: leleka_experimental_ref::cvec::CvecMode,
 }
 
-/// The read side of one `attend`: the queries, the page table and id/step indexes, and the per-query id capacity.
-pub struct AttendInputs<'a, 'b> {
-    pub q: &'a DeviceBuffer<'b>,
+/// The paged KV an attention call reads: its geometry, the pool arrays of its mode and the page table.
+pub struct AttendKv<'a, 'b> {
+    pub paged: &'a Paged,
+    pub pools: &'a AttnPools<'a, 'b>,
     pub table: &'a DeviceBuffer<'b>,
+}
+
+/// The queries of an attention call: the query rows and how many queries they hold.
+pub struct QueryBatch<'a, 'b> {
+    pub rows: &'a DeviceBuffer<'b>,
+    pub count: u64,
+}
+
+/// The cells each query attends: up to `cap` ids per query and the step records of the queries.
+pub struct CellSelection<'a, 'b> {
     pub ids: &'a DeviceBuffer<'b>,
     pub steps: &'a DeviceBuffer<'b>,
     pub cap: u64,
-    pub n_q: u64,
 }
 
-/// The write side of one `attend`: the partial-result scratch and the attention output.
-pub struct AttendOutput<'a, 'b> {
+/// Where an attention call writes: the scratch that holds the chunk partials and the output rows.
+pub struct AttendDestination<'a, 'b> {
     pub scratch: &'a mut DeviceBuffer<'b>,
     pub out: &'a mut DeviceBuffer<'b>,
 }

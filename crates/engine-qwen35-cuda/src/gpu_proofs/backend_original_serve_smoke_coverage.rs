@@ -54,7 +54,7 @@ impl Cov<'_, '_> {
     fn greedy(&mut self, prompt: &[u32], what: &str) -> Served {
         let served = serve_once(
             &mut self.stack,
-            Ask { prompt, max_new: self.knobs.max_new, sampler: None, eos: self.eos },
+            PromptRequest { prompt, max_new: self.knobs.max_new, sampler: None, eos: self.eos },
             CancelAfter::default(),
         )
         .unwrap_or_else(|e| panic!("CONV {what} failed: {e:?} health={:?}", self.stack.health()));
@@ -147,7 +147,7 @@ impl Cov<'_, '_> {
         let mut q = unrelated.to_vec();
         q.extend(self.reply_ids(&u.tokens));
         q.extend(self.encode("<|im_end|>\n<|im_start|>user\nAnd of Hungary?<|im_end|>\n<|im_start|>assistant\n"));
-        let ask = Ask { prompt: &q, max_new, sampler: Some(&sampler), eos };
+        let ask = PromptRequest { prompt: &q, max_new, sampler: Some(&sampler), eos };
         let s_cached =
             serve_once(&mut self.stack, ask, CancelAfter::default()).expect("sampled resumed request failed");
         eprintln!("CONV S(sampled cache) n={} reused={} out={}", q.len(), s_cached.reused, ids(&s_cached.tokens));
@@ -165,7 +165,7 @@ impl Cov<'_, '_> {
         let mut q2 = q.to_vec();
         q2.extend(self.reply_ids(&s_full.tokens));
         q2.extend(self.encode("<|im_end|>\n<|im_start|>user\nAnd of Austria?<|im_end|>\n<|im_start|>assistant\n"));
-        let ask = Ask { prompt: &q2, max_new: self.knobs.max_new, sampler: None, eos: self.eos };
+        let ask = PromptRequest { prompt: &q2, max_new: self.knobs.max_new, sampler: None, eos: self.eos };
         let cancelled = serve_once(&mut self.stack, ask, CancelAfter { rounds: Some(1), probes: None });
         self.check("cancel_decode_reports_cancelled", matches!(cancelled, Err(ServeError::Cancelled)));
         self.check("cancel_decode_healthy", self.stack.health().is_none());
@@ -180,7 +180,7 @@ impl Cov<'_, '_> {
         let (max_new, eos, probes) = (self.knobs.max_new, self.eos, self.knobs.cancel_probes);
         let cancelled = serve_once(
             &mut self.stack,
-            Ask { prompt: a, max_new, sampler: None, eos },
+            PromptRequest { prompt: a, max_new, sampler: None, eos },
             CancelAfter { rounds: None, probes: Some(probes) },
         );
         self.check("cancel_prefill_reports_cancelled", matches!(cancelled, Err(ServeError::Cancelled)));

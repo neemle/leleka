@@ -91,7 +91,11 @@ fn finished_request(clock: &ManualClock, prefill_ms: u64, decode_ms: u64) -> Eva
     };
     let caches = measurement::CacheSpan { before: counts, after: counts };
     record
-        .finish(caches, measurement::Ending { completed: true, stopped: true, published: true }, Some((3, 1, 0)))
+        .finish(
+            caches,
+            measurement::RequestEnding { is_completed: true, is_stopped: true, is_terminal_published: true },
+            Some((3, 1, 0)),
+        )
         .expect("complete record")
 }
 

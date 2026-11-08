@@ -205,7 +205,7 @@ struct Long<'a, 'ctx> {
     repeat: usize,
 }
 /// What a finished long request produced: its tokens, the outcome (produced and round counts) and when it started.
-struct Finished<'t> {
+struct FinishedLongRequest<'t> {
     tokens: &'t [i32],
     started: Instant,
     outcome: crate::qwen_forward::original_serve_engine::ServeOutcome,
@@ -227,8 +227,8 @@ impl Long<'_, '_> {
             }
         }
     }
-    fn report(&self, pass: usize, prompt: &[u32], finished: Finished<'_>) {
-        let Finished { tokens, started, outcome } = finished;
+    fn report(&self, pass: usize, prompt: &[u32], finished: FinishedLongRequest<'_>) {
+        let FinishedLongRequest { tokens, started, outcome } = finished;
         let (prompt_ms, decode_ms) = self.stack.last_timing();
         eprintln!(
             "long-smoke prefill pass={pass} arm={} prompt={} prompt_ms={prompt_ms:.1} prefill_tok_s={:.1} \
@@ -279,7 +279,7 @@ impl Long<'_, '_> {
         assert!(outcome.rounds >= 1 && !tokens.is_empty(), "no committed round");
         assert!(tokens.iter().all(|&t| (0..248_320).contains(&t)));
         assert_eq!(self.stack.health(), None);
-        self.report(pass, prompt, Finished { tokens: &tokens, started, outcome });
+        self.report(pass, prompt, FinishedLongRequest { tokens: &tokens, started, outcome });
     }
     fn prompt(&mut self, prompt: &[u32]) {
         eprintln!(

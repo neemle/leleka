@@ -91,7 +91,7 @@ pub(super) fn spawn_backend_configured(
         .name("leleka-cuda-owner".into())
         .spawn(move || {
             let _guard = OwnerGuard(Arc::clone(&worker_shared));
-            owner(OwnerSetup { selection, observer, rx, config, instance }, &worker_shared);
+            OwnerThread { selection, observer, commands: rx, config, shared: &worker_shared, instance }.run();
         })
         .map_err(|_| unavailable("native owner thread unavailable"))?;
     Ok(Box::new(facts.into_proxy(tx, shared)))

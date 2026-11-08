@@ -236,7 +236,7 @@ fn candidate_observation<'ctx>(
 }
 
 /// The resumed and the fresh session a prefix comparison runs on.
-pub(super) struct Sessions<'a, 'ctx> {
+pub(super) struct PrefixSessions<'a, 'ctx> {
     pub(super) resumed: &'a mut QwenSession<'ctx>,
     pub(super) fresh: &'a mut QwenSession<'ctx>,
 }
@@ -250,12 +250,12 @@ pub(super) fn check_on_loaded<'ctx>(
     owners: &mut Owners<'ctx>,
     tokenizer: &Tokenizer,
     eos: u32,
-    sessions: Sessions<'_, 'ctx>,
+    sessions: PrefixSessions<'_, 'ctx>,
 ) {
     let Owners { output, kar, moe, dense } = owners;
     let output = &*output;
     let dense = &*dense;
-    let Sessions { resumed: resumed_session, fresh: fresh_session } = sessions;
+    let PrefixSessions { resumed: resumed_session, fresh: fresh_session } = sessions;
     assert_loaded_preconditions(binding, [&*resumed_session, &*fresh_session]);
     let shared = Shared { ready: AtomicBool::new(true), shutdown: AtomicBool::new(false), active: Mutex::new(None) };
     let mut inputs =

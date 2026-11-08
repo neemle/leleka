@@ -3,7 +3,7 @@
 const NATIVE_EPSILON: f32 = 1.0e-6;
 use super::{
     BindingIdentity, BoundLayerKind, InputBindingError as E, InputResult, LayerRole, ModelBinding, Qwen4ExpArtifact,
-    TensorFacts, TensorRole,
+    TensorRole, TensorSignature,
 };
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum GdnMatrixRole {
@@ -117,8 +117,8 @@ fn quantised_kind(kind: u32) -> Option<GdnMatrixKind> {
         _ => None,
     }
 }
-fn descriptor(tensor: TensorFacts<'_>, columns: usize, rows: usize, bf16_only: bool) -> InputResult<()> {
-    let TensorFacts { kind: kind_value, shape, bytes } = tensor;
+fn descriptor(tensor: TensorSignature<'_>, columns: usize, rows: usize, bf16_only: bool) -> InputResult<()> {
+    let TensorSignature { kind: kind_value, shape, bytes } = tensor;
     kind(kind_value, bf16_only)?;
     if shape != [columns as u64, rows as u64] {
         return Err(E::Geometry);
@@ -165,7 +165,7 @@ fn gdn_matrices(artifact: &mut Qwen4ExpArtifact, layer: u8) -> InputResult<[Matr
     for (i, (r, c, n)) in definitions.into_iter().enumerate() {
         let r = gdn_role(layer, r);
         let d = artifact.tensor(r).map_err(|_| E::Geometry)?;
-        descriptor(TensorFacts::of(d), c, n, i == 2 || i == 3)?;
+        descriptor(TensorSignature::of(d), c, n, i == 2 || i == 3)?;
         matrices[i] = Matrix { role: r, kind: d.kind(), columns: c, rows: n };
     }
     Ok(matrices)
@@ -229,7 +229,7 @@ fn admit_block_tensor(artifact: &mut Qwen4ExpArtifact, m: &Matrix, bf16_only: bo
     if d.kind() != m.kind {
         return Err(E::Geometry);
     }
-    descriptor(TensorFacts::of(d), m.columns, m.rows, bf16_only)
+    descriptor(TensorSignature::of(d), m.columns, m.rows, bf16_only)
 }
 impl ModelBinding {
     pub(crate) fn gdn_weights(&self, layer: u32) -> InputResult<GdnWeights> {

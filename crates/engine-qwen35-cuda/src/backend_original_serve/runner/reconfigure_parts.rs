@@ -1,5 +1,5 @@
-//! `Command::Reconfigure` of the Original owner loop, moved out of `run_parts` by STRA-338 (size): close the old stack,
-//! open one with the new settings, or reopen the previous ones.
+//! `Command::Reconfigure` of the Original owner loop, moved out of `owner_run_steps` by STRA-338 (size): close the
+//! old stack, open one with the new settings, or reopen the previous ones.
 
 #[allow(unused_imports)]
 use super::*;

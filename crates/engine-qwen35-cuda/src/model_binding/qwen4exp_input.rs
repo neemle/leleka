@@ -70,12 +70,12 @@ pub(crate) type InputResult<T> = Result<T, InputBindingError>;
 
 /// The kind, shape and byte length of a tensor: what the artifact publishes, or what a matrix must have.
 #[derive(Clone, Copy)]
-pub(crate) struct TensorFacts<'a> {
+pub(crate) struct TensorSignature<'a> {
     pub(crate) kind: u32,
     pub(crate) shape: &'a [u64],
     pub(crate) bytes: u64,
 }
-impl<'a> TensorFacts<'a> {
+impl<'a> TensorSignature<'a> {
     /// What the artifact publishes for `tensor`.
     pub(crate) fn of(tensor: &'a ResolvedTensor) -> Self {
         Self { kind: tensor.kind(), shape: tensor.dimensions(), bytes: tensor.byte_length() }

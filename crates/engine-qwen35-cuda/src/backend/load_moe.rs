@@ -5,22 +5,14 @@ use leleka_cuda_driver::Context;
 
 type Cache<'c> = Result<MoeWeightCache<'c>, ForwardError>;
 
-/// The policy flags of the Load and the pinned ranked expert profile that the optimized owners read.
-#[derive(Clone, Copy)]
-pub(super) struct RankedPolicy<'a> {
-    pub(super) flags: PolicyFlags,
-    pub(super) ranked_profile: Option<&'a [u8]>,
-}
-
 /// Build the MoE cache. On a refusal the optimized dense cache that was built first is closed.
 pub(super) fn load_moe<'c>(
     env: &LoadEnv<'_>,
-    binding: &ModelBinding,
+    bound: &Bound,
     context: &'c Context<'_>,
-    policy: RankedPolicy<'_>,
     optimized_dense: &mut Option<DenseWeightCache<'c>>,
 ) -> Result<MoeWeightCache<'c>, BackendError> {
-    let RankedPolicy { flags, ranked_profile } = policy;
+    let (binding, flags, ranked_profile) = (&bound.binding, bound.flags, bound.ranked_profile.as_deref());
     let built = if env.optimized.is_some() {
         optimized_moe(binding, context, flags, ranked_profile)?
     } else {

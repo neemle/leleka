@@ -1,5 +1,5 @@
-//! Moved out of the parent module by STRA-338: fn env_usize, fn budget, fn geometry, fn layout_options, fn
-//! embed_row_bytes, fn synthetic_mtp ....
+//! The probe knobs read from the environment and the synthetic MTP owner assembly (`synthetic_mtp`): sizes, layout
+//! options and the owner built over uninitialised, correctly sized weights.
 
 #[allow(unused_imports)]
 use super::*;

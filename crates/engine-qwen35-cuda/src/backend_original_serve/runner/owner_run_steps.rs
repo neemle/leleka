@@ -1,6 +1,5 @@
-//! Steps of the Original owner loop `run`, moved out of it by STRA-338 (size): each helper does one step of the loop
-//! in the
-//! order `run` did it; early exits of `run` stay in `run`.
+//! The steps of the Original owner loop `run`: open and report the stack, admit and serve a generate command,
+//! sweep idle sessions and close everything; early exits stay in `run`.
 
 #[allow(unused_imports)]
 use super::*;
@@ -10,10 +9,10 @@ use std::sync::Arc;
 
 type Stack<'a, 'ctx> = OriginalServeStack<'a, 'ctx>;
 
-/// The loaded model's handle and the files it was read from, as the start-up report names them.
+/// The model as the start-up report records it: the digest of its artifact and the files it was read from.
 #[derive(Clone, Copy)]
-pub(super) struct ModelFiles<'a> {
-    pub(super) loaded: &'a LoadedModel,
+pub(super) struct RecordedModel<'a> {
+    pub(super) artifact_digest: &'a str,
     pub(super) files: &'a [PathBuf],
 }
 
@@ -23,9 +22,9 @@ pub(super) fn open_run_stack<'a, 'ctx>(
     context: &'ctx Rc<Context<'ctx>>,
     options: &OriginalServeOptions,
     context_tokens: u32,
-    model: ModelFiles<'_>,
+    model: RecordedModel<'_>,
 ) -> Result<(Stack<'a, 'ctx>, i32), BackendError> {
-    let ModelFiles { loaded, files: model_files } = model;
+    let RecordedModel { artifact_digest, files: model_files } = model;
     let config = stack_config(options, context_tokens)?;
     let workers = config.cpu_workers;
     // STRA-325: build id, recorded model digest and effective tuning, once, before the stack opens (operator log only;
@@ -33,7 +32,7 @@ pub(super) fn open_run_stack<'a, 'ctx>(
     crate::serve_meta::emit(&crate::serve_meta::startup_lines(
         &crate::serve_meta::BuildInfo::current(),
         &crate::serve_meta::ProfileInfo::from_settings(crate::settings::process()),
-        &crate::serve_meta::ModelInfo::recorded(&loaded.descriptor.artifact_digest, model_files),
+        &crate::serve_meta::ModelInfo::recorded(artifact_digest, model_files),
         &meta_facts(&config, options, context_tokens),
     ));
     let stack = OriginalServeStack::open(binding, context.as_ref(), Rc::clone(context), config).map_err(|failure| {
@@ -125,17 +124,13 @@ pub(super) struct GenerateEnv<'r> {
 }
 
 impl<'r> GenerateEnv<'r> {
-    /// What one request reads besides the stack, over this environment and the request's stream and stop flag.
-    fn request_io<'x>(&'x self, sink: &'x GenerationSink, cancel: &'x AtomicBool) -> RequestIo<'x, SystemClock> {
-        RequestIo {
-            tokenizer: self.tokenizer,
-            sink,
-            cancel,
-            shared: self.shared,
-            eos: self.eos,
-            spec_min_p: self.spec_min_p,
-            clock: self.clock,
-        }
+    /// The client side of a request over this environment: its stream and stop flag, the shared flags and the clock.
+    fn client_link<'x>(&'x self, sink: &'x GenerationSink, cancel: &'x AtomicBool) -> ClientLink<'x, SystemClock> {
+        ClientLink { sink, cancel, shared: self.shared, clock: self.clock }
+    }
+    /// The token vocabulary of the loaded model: its tokenizer and end-of-reply id.
+    fn vocabulary(&self) -> TokenVocabulary<'_> {
+        TokenVocabulary { tokenizer: self.tokenizer, eos: self.eos }
     }
 }
 
@@ -226,7 +221,8 @@ fn run_generation(
 ) {
     let (sink, cancel) = channel;
     let (shared, clock) = (env.shared, env.clock);
-    let result = generate(owner, &env.request_io(sink, cancel), prompt, request);
+    let to_serve = RequestToServe { request, prompt, spec_min_p: env.spec_min_p };
+    let result = generate(owner, &env.client_link(sink, cancel), &env.vocabulary(), to_serve);
     let terminal = match result {
         Ok((reason, usage)) => GenerationTerminal::Completed { reason, usage },
         Err(GenerationFailure::Cancelled) => GenerationTerminal::Cancelled,

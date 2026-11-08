@@ -8,8 +8,9 @@ pub(super) struct Identity {
     pub(super) digest: String,
 }
 
-/// What a Load publishes about itself: its identity and the configuration the caller asked for.
-pub(super) struct Published<'a> {
+/// What a Load announces about itself: the identity it publishes and the configuration the caller asked for; together
+/// they make the `LoadedModel` the caller receives.
+pub(super) struct Announcement<'a> {
     pub(super) identity: Identity,
     pub(super) requested: &'a RuntimeConfig,
 }

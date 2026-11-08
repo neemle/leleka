@@ -1,23 +1,24 @@
-//! Moved out of the parent module by STRA-338: impl Experimental (2).
+//! The INT8 gather, KV streaming (reset, resolve, ring restore), keyless routing and control-vector launches.
 
 #[allow(unused_imports)]
 use super::*;
 
-mod gather_operands;
-use gather_operands::Q8Gather;
+mod q8_gather_and_resolve_launch;
+use q8_gather_and_resolve_launch::Q8Gather;
 
 impl<'c> Experimental<'c> {
     /// `kv_gather_q8_step`: dequantize the selected cells into fp16 scratch (K and V of the same pool).
     pub fn q8_gather_step(
         &self,
         p: &Paged,
-        pools: KvPair<Q8Stream<'_, '_>>,
+        pools: KvPair<Q8Pool<'_, '_>>,
         index: GatherIndex<'_, '_>,
         scratch: KvPair<&mut DeviceBuffer<'_>>,
     ) -> Result<()> {
-        let KvPair { k: Q8Stream { q: k_q, scale: k_scale }, v: Q8Stream { q: v_q, scale: v_scale } } = pools;
+        let KvPair { keys: Q8Pool { codes: k_q, scales: k_scale }, values: Q8Pool { codes: v_q, scales: v_scale } } =
+            pools;
         let GatherIndex { table, ids, step, max_ids } = index;
-        let KvPair { k: k_scratch, v: v_scratch } = scratch;
+        let KvPair { keys: k_scratch, values: v_scratch } = scratch;
         self.expect(Program::KvQ8)?;
         let grid = experimental::q8_gather_grid(max_ids, &p.shape)?;
         let (k_scratch, v_scratch) = (&*k_scratch, &*v_scratch);
@@ -45,11 +46,13 @@ impl<'c> Experimental<'c> {
         &self,
         map: &mut StreamMap<'_, '_>,
         geometry: ResolveGeometry<'_>,
-        buffers: ResolveBuffers<'_, '_, '_>,
+        index: ResolveIndex<'_, '_>,
+        arrays: StreamArrays<'_, '_, '_>,
     ) -> Result<()> {
         let ResolveGeometry { format, shape, dims } = geometry;
         let ResolveDims { stream, n_q, cap } = dims;
-        let ResolveBuffers { ids, steps, host, slots } = buffers;
+        let ResolveIndex { ids, steps } = index;
+        let StreamArrays { host, slots } = arrays;
         self.expect(Program::KvStream)?;
         experimental::check_stream_resolve(shape, stream.n_slots, n_q, cap)?;
         let runs = stream_runs(&shape.as_qsa(), format);
@@ -152,11 +155,11 @@ impl<'c> Experimental<'c> {
     // --------------------------------------------------------------------------------------- cvec
 
     /// `cvec_apply` on `tokens` residual rows of `hc` streams of `n_embd`: `mode` 0 projects the direction out,
-    /// 1 adds it; an optional pending FFN write `(bo, bo_ld, inj, inj_ld)` is folded in first.
+    /// 1 adds it (`vector.mode`); an optional pending FFN write `(bo, bo_ld, inj, inj_ld)` is folded in first.
     pub fn cvec_apply(
         &self,
-        operands: CvecOperands<'_, '_>,
-        mode: leleka_experimental_ref::cvec::CvecMode,
+        residual: &mut DeviceBuffer<'_>,
+        vector: ControlVector<'_, '_>,
         dims: CvecDims,
         pending: Option<(&DeviceBuffer<'_>, u64, &DeviceBuffer<'_>, u64)>,
     ) -> Result<()> {
@@ -165,7 +168,7 @@ impl<'c> Experimental<'c> {
         if dims.layer >= dims.n_layers || dims.r_ld < dims.hc * dims.n_embd {
             return invalid("control vector: layer or row stride out of range");
         }
-        let c = dims.head(self.call(CVEC_APPLY), &operands, mode)?;
+        let c = dims.head(self.call(CVEC_APPLY), residual, &vector)?;
         let launch = dims.pending(c, pending)?.i32(i32::from(pending.is_some())).finish(grid)?;
         self.run(vec![launch])
     }
@@ -181,14 +184,14 @@ impl CvecDims {
     fn head<'g, 'c>(
         &self,
         c: Call<'g, 'c>,
-        operands: &CvecOperands<'_, '_>,
-        mode: leleka_experimental_ref::cvec::CvecMode,
+        residual: &DeviceBuffer<'_>,
+        vector: &ControlVector<'_, '_>,
     ) -> Result<Call<'g, 'c>> {
-        Ok(c.rw(&*operands.r, self.rows(self.r_ld, self.hc * self.n_embd) * 4)?
-            .ro(operands.dir, self.n_layers * self.n_embd * 4)?
-            .ro(operands.s_l, self.n_layers * 4)?
-            .ro(operands.on, 4)?
-            .i32(mode as i32)
+        Ok(c.rw(residual, self.rows(self.r_ld, self.hc * self.n_embd) * 4)?
+            .ro(vector.direction, self.n_layers * self.n_embd * 4)?
+            .ro(vector.layer_scales, self.n_layers * 4)?
+            .ro(vector.on_flag, 4)?
+            .i32(vector.mode as i32)
             .i64(i64_of(self.layer)?)
             .i32(i32_of(self.n_embd)?)
             .i32(i32_of(self.hc)?)

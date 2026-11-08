@@ -177,12 +177,12 @@ fn conclude(
     let published = emit_terminal(&admitted.sink, terminal_of(outcome), &sv.env.clock).is_ok();
     let candidate = x.pending_prefix.take();
     let gates = TerminalGates {
-        completed: verdict.stopped,
-        published,
-        cancelled: job.cancel.load(Ordering::Acquire),
-        shutdown: shared.shutdown.load(Ordering::Acquire),
-        closed: admitted.sink.is_closed(),
-        ready: shared.ready.load(Ordering::Acquire),
+        is_completed: verdict.stopped,
+        is_published: published,
+        is_cancelled: job.cancel.load(Ordering::Acquire),
+        is_shutdown: shared.shutdown.load(Ordering::Acquire),
+        is_closed: admitted.sink.is_closed(),
+        is_ready: shared.ready.load(Ordering::Acquire),
     };
     let continuation = terminal_admit(candidate, gates);
     deliver_measurement(sv, x, &verdict, published);

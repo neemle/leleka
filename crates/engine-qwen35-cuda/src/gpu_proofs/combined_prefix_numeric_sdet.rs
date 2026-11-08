@@ -20,7 +20,7 @@ fn check_prefix<'d>(
     (tokenizer, eos): (&Tokenizer, u32),
     (resumed, fresh): (&mut QwenSession<'d>, &mut QwenSession<'d>),
 ) {
-    let sessions = super::combined_prefix_numeric::Sessions { resumed, fresh };
+    let sessions = super::combined_prefix_numeric::PrefixSessions { resumed, fresh };
     super::combined_prefix_numeric::check_on_loaded(binding, owners, tokenizer, eos, sessions);
 }
 

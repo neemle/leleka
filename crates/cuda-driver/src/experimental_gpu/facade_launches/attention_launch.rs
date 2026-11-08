@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: impl Experimental (3).
+//! The attention launch of the experimental KV modes: the chunk kernel of the pool mode, then the merge.
 
 #[allow(unused_imports)]
 use super::*;
@@ -14,13 +14,15 @@ impl<'c> Experimental<'c> {
     /// carved from it exactly as the Original's wrapper does.
     pub fn attend(
         &self,
-        p: &Paged,
-        pools: &AttnPools<'_, '_>,
-        inputs: AttendInputs<'_, '_>,
-        output: AttendOutput<'_, '_>,
+        kv: AttendKv<'_, '_>,
+        queries: QueryBatch<'_, '_>,
+        cells: CellSelection<'_, '_>,
+        destination: AttendDestination<'_, '_>,
     ) -> Result<()> {
-        let AttendInputs { q, table, ids, steps, cap, n_q } = inputs;
-        let AttendOutput { scratch, out } = output;
+        let AttendKv { paged: p, pools, table } = kv;
+        let QueryBatch { rows: q, count: n_q } = queries;
+        let CellSelection { ids, steps, cap } = cells;
+        let AttendDestination { scratch, out } = destination;
         self.expect(Program::QsaAttn)?;
         let chunk_grid = experimental::attn_chunk_grid(cap, &p.shape, n_q)?;
         let merge_grid = experimental::attn_merge_grid(&p.shape, n_q)?;

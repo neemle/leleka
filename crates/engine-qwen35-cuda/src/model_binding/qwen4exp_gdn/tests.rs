@@ -25,15 +25,15 @@ fn closed_projection_kinds_and_exact_containers() {
 #[test]
 fn fixed_shapes_and_bounded_rows_before_read() {
     assert_eq!(
-        descriptor(TensorFacts { kind: 30, shape: &[2560, 10240], bytes: 52428800 }, 2560, 10240, false),
+        descriptor(TensorSignature { kind: 30, shape: &[2560, 10240], bytes: 52428800 }, 2560, 10240, false),
         Ok(())
     );
     assert_eq!(
-        descriptor(TensorFacts { kind: 30, shape: &[10240, 2560], bytes: 52428800 }, 2560, 10240, false),
+        descriptor(TensorSignature { kind: 30, shape: &[10240, 2560], bytes: 52428800 }, 2560, 10240, false),
         Err(E::Geometry)
     );
     assert_eq!(
-        descriptor(TensorFacts { kind: 13, shape: &[2560, 48], bytes: 84480 }, 2560, 48, true),
+        descriptor(TensorSignature { kind: 13, shape: &[2560, 48], bytes: 84480 }, 2560, 48, true),
         Err(E::UnsupportedKind)
     );
     for (first, count) in [(0, 0), (0, 65), (usize::MAX, 1), (10239, 2)] {

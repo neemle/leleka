@@ -4,19 +4,20 @@
 use super::*;
 
 // The formulas the inventory classes of `register_memory_classes` carry (reported next to their bytes).
-const KV_HOST: &str =
+const KV_HOST_FORMULA: &str =
     "12 QSA layers x serving cells x 1056 B, pinned and device-mapped (the whole serving context, allocated at open)";
-const KV_WINDOW: &str = "12 layers x resident pages x 4244 B (+ page table + resolver state)";
-const KV_STAGE: &str = "one INT8 staging pool of the prompt path (identity layout)";
-const ARENA_BORROWED: &str =
+const KV_WINDOW_FORMULA: &str = "12 layers x resident pages x 4244 B (+ page table + resolver state)";
+const KV_STAGE_FORMULA: &str = "one INT8 staging pool of the prompt path (identity layout)";
+const ARENA_BORROWED_FORMULA: &str =
     "carve of the prefill arena, borrowed from the last slots of the expert cache (not additional)";
-const ARENA: &str = "carve of the prefill arena at the chunk capacity";
-const SLOTS: &str = "slots x slot bytes (VRAM expert tier)";
-const PLE: &str = "PLE history image + scratch";
-const TOTAL: &str = "sum of the context's budgeted allocations (not additive with the classes above; see the ledger \
-                     for the driver-seen total)";
-const STORE: &str = "blocks (14,208 B per token) + node states (~127 MiB each) under the governor-granted budget";
-const CHECKPOINTS: &str = "checkpoints x ~118 MiB (GDN/PLE images, draft ring, index tails)";
+const ARENA_FORMULA: &str = "carve of the prefill arena at the chunk capacity";
+const SLOTS_FORMULA: &str = "slots x slot bytes (VRAM expert tier)";
+const PLE_FORMULA: &str = "PLE history image + scratch";
+const TOTAL_FORMULA: &str = "sum of the context's budgeted allocations (not additive with the classes above; \
+                             see the ledger for the driver-seen total)";
+const STORE_FORMULA: &str =
+    "blocks (14,208 B per token) + node states (~127 MiB each) under the governor-granted budget";
+const CHECKPOINTS_FORMULA: &str = "checkpoints x ~118 MiB (GDN/PLE images, draft ring, index tails)";
 
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// `Some` once a physical owner was lost: the stack must be closed and rebuilt.
@@ -98,97 +99,101 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         self.register_elastic_classes();
     }
     fn register_kv_classes(&self) {
-        use crate::memory_governor::{Class, account};
+        use crate::memory_governor::{InventoryClass, account};
         use leleka_memory::{Space, When};
         if let Some(f) = self.config.kv_footprint() {
-            let host = Class {
+            let host_class = InventoryClass {
                 component: "kv",
                 class: "host_pinned",
                 space: Space::HostPinned,
                 when: When::Startup,
-                formula: KV_HOST,
+                formula: KV_HOST_FORMULA,
             };
-            account(host, f.pinned_host_bytes as u64);
-            let window = Class {
+            account(host_class, f.pinned_host_bytes as u64);
+            let window_class = InventoryClass {
                 component: "kv",
                 class: "vram_window",
                 space: Space::Device,
                 when: When::Startup,
-                formula: KV_WINDOW,
+                formula: KV_WINDOW_FORMULA,
             };
-            account(window, f.vram_bytes as u64);
-            let stage = Class {
+            account(window_class, f.vram_bytes as u64);
+            let stage_class = InventoryClass {
                 component: "kv",
                 class: "prompt_stage",
                 space: Space::Device,
                 when: When::Startup,
-                formula: KV_STAGE,
+                formula: KV_STAGE_FORMULA,
             };
-            account(stage, f.stage_bytes as u64);
+            account(stage_class, f.stage_bytes as u64);
         }
     }
     fn register_device_classes(&self) {
-        use crate::memory_governor::{Class, account};
+        use crate::memory_governor::{InventoryClass, account};
         use leleka_memory::{Space, When};
         if let Ok(bytes) = prefill_bytes(self.tier.layout) {
-            let (class, formula) =
-                if self.tier.loan.is_some() { ("arena_borrowed", ARENA_BORROWED) } else { ("arena", ARENA) };
-            let arena = Class { component: "prefill", class, space: Space::Device, when: When::Startup, formula };
-            account(arena, if self.tier.loan.is_some() { 0 } else { bytes as u64 });
+            let (class, formula) = if self.tier.loan.is_some() {
+                ("arena_borrowed", ARENA_BORROWED_FORMULA)
+            } else {
+                ("arena", ARENA_FORMULA)
+            };
+            let arena_class =
+                InventoryClass { component: "prefill", class, space: Space::Device, when: When::Startup, formula };
+            account(arena_class, if self.tier.loan.is_some() { 0 } else { bytes as u64 });
         }
     }
     fn register_tier_classes(&self) {
-        use crate::memory_governor::{Class, account};
+        use crate::memory_governor::{InventoryClass, account};
         use leleka_memory::{Space, When};
         if let Some(cache) = self.expert_cache.as_ref() {
-            let slots = Class {
+            let slots_class = InventoryClass {
                 component: "expert_cache",
                 class: "slots",
                 space: Space::Device,
                 when: When::Startup,
-                formula: SLOTS,
+                formula: SLOTS_FORMULA,
             };
-            account(slots, cache.bytes() as u64);
+            account(slots_class, cache.bytes() as u64);
         }
-        let ple = Class {
+        let ple_class = InventoryClass {
             component: "ple",
             class: "history_and_scratch",
             space: Space::Device,
             when: When::Startup,
-            formula: PLE,
+            formula: PLE_FORMULA,
         };
-        account(ple, (PLE_HISTORY_BYTES + PLE_SCRATCH_BYTES) as u64);
-        let total = Class {
+        account(ple_class, (PLE_HISTORY_BYTES + PLE_SCRATCH_BYTES) as u64);
+        let total_class = InventoryClass {
             component: "context",
             class: "accounted_total",
             space: Space::Device,
             when: When::Lazy,
-            formula: TOTAL,
+            formula: TOTAL_FORMULA,
         };
-        account(total, 0);
+        account(total_class, 0);
     }
     fn register_elastic_classes(&self) {
-        use crate::memory_governor::{Class, account};
+        use crate::memory_governor::{InventoryClass, account};
         use leleka_memory::{Space, When};
         if let Some(prefix) = self.prefix.as_ref() {
-            let store = Class {
+            let store_class = InventoryClass {
                 component: "prefix",
                 class: "store",
                 space: Space::HostPageable,
                 when: When::Elastic,
-                formula: STORE,
+                formula: STORE_FORMULA,
             };
-            account(store, prefix.bytes() as u64);
+            account(store_class, prefix.bytes() as u64);
         }
         if self.conversation.is_some() {
-            let checkpoints = Class {
+            let checkpoints_class = InventoryClass {
                 component: "conversation",
                 class: "checkpoints",
                 space: Space::HostPageable,
                 when: When::Elastic,
-                formula: CHECKPOINTS,
+                formula: CHECKPOINTS_FORMULA,
             };
-            account(checkpoints, 0);
+            account(checkpoints_class, 0);
         }
     }
 

@@ -41,7 +41,7 @@ impl Watch {
 
 /// The request `serve_once` serves: the prompt, the token budget, an optional sampler and the EOS token.
 #[derive(Clone, Copy)]
-pub(super) struct Ask<'a> {
+pub(super) struct PromptRequest<'a> {
     pub(super) prompt: &'a [u32],
     pub(super) max_new: usize,
     pub(super) sampler: Option<&'a leleka_sampler_ref::SamplerParams>,
@@ -59,10 +59,10 @@ pub(super) struct CancelAfter {
 /// One request with an optional sampler and cancellation.
 pub(super) fn serve_once(
     stack: &mut OriginalServeStack<'_, '_>,
-    ask: Ask<'_>,
+    ask: PromptRequest<'_>,
     cancel: CancelAfter,
 ) -> Result<Served, ServeError> {
-    let Ask { prompt, max_new, sampler, eos } = ask;
+    let PromptRequest { prompt, max_new, sampler, eos } = ask;
     let CancelAfter { rounds: cancel_rounds, probes: cancel_probes } = cancel;
     let watch = Watch::new();
     let mut tokens = Vec::new();

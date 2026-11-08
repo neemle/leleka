@@ -100,7 +100,7 @@ fn load_bank(binding: &mut ModelBinding, mapped: bool) {
         .expect("expert source load failed");
     crate::memory_governor::end(bank_stage, None);
     crate::memory_governor::account(
-        crate::memory_governor::Class {
+        crate::memory_governor::InventoryClass {
             component: "expert_bank",
             class: if mapped { "file_mapped" } else { "resident" },
             space: if mapped { leleka_memory::Space::HostMapped } else { leleka_memory::Space::HostPinned },

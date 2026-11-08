@@ -20,15 +20,14 @@ pub(super) struct Weights<'c, 'd> {
 // The ranked cache may preload only after every dense/router eager charge.
 pub(super) fn load_weights<'c, 'd>(
     env: &LoadEnv<'_>,
-    binding: &ModelBinding,
+    bound: &Bound,
     context: &'c Context<'d>,
-    flags: PolicyFlags,
-    ranked_profile: Option<&[u8]>,
 ) -> Result<Weights<'c, 'd>, BackendError> {
+    let (binding, flags) = (&bound.binding, bound.flags);
     let output = load_output(binding, context, flags.queued_owners)?;
     let kar_cache = load_kar_cache(binding, context)?;
     let mut optimized_dense = load_optimized_dense(env, binding, context, flags)?;
-    let moe_cache = load_moe(env, binding, context, RankedPolicy { flags, ranked_profile }, &mut optimized_dense)?;
+    let moe_cache = load_moe(env, bound, context, &mut optimized_dense)?;
     let mtp_resident_bytes = mtp_resident_bytes(&moe_cache)?;
     let dense_cache = staged_or_plain_dense(binding, context, &mut optimized_dense)?;
     // The optional staging owner is empty after take; end its Context borrow.

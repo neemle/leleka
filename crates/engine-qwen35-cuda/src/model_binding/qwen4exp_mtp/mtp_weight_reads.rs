@@ -1,4 +1,4 @@
-//! Moved out of the parent module by STRA-338: impl MtpWeights, fn validate_identity.
+//! The reads of the MTP weights: dense rows, expert rows and the binding identity check.
 
 #[allow(unused_imports)]
 use super::*;

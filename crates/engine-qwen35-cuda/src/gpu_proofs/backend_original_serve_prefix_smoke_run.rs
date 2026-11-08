@@ -161,7 +161,7 @@ impl Pfx<'_, '_> {
                 .unwrap_or_else(|e| panic!("PFX request {i} failed: {e:?} health={:?}", self.stack.health()));
             assert_eq!(self.stack.health(), None);
             self.account(i, s, &prompt, &served);
-            self.verify(RequestAt { i, s }, &prompt, &served, last_of[s]);
+            self.verify(RequestAt { index: i, session: s }, &prompt, &served, last_of[s]);
             if let Some(line) = self.stack.prefix_metrics() {
                 eprintln!("PFX-STATS after req={i}: {line}");
             }

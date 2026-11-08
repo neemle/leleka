@@ -273,7 +273,7 @@ pub(crate) fn end(stage: Stage, context: Option<&leleka_cuda_driver::Context<'_>
 
 /// One inventory class: the component and class names, where its bytes live, when they are paid and the formula.
 #[derive(Clone, Copy)]
-pub(crate) struct Class<'a> {
+pub(crate) struct InventoryClass<'a> {
     pub(crate) component: &'a str,
     pub(crate) class: &'a str,
     pub(crate) space: Space,
@@ -282,9 +282,9 @@ pub(crate) struct Class<'a> {
 }
 
 /// Register or update one inventory class (a no-op without a governor).
-pub(crate) fn account(class: Class<'_>, bytes: u64) {
+pub(crate) fn account(class: InventoryClass<'_>, bytes: u64) {
     if let Some(g) = Governor::global() {
-        let Class { component, class, space, when, formula } = class;
+        let InventoryClass { component, class, space, when, formula } = class;
         g.inventory().set(Entry::new(component, class, space, when, formula).bytes(bytes));
     }
 }

@@ -7,8 +7,8 @@
 //!   cargo test -p leleka-cuda-driver --features cuda-driver -- --ignored experimental_gpu
 use super::experimental::{KvShape, Mode, OptIn, Program};
 use super::experimental_gpu::{
-    Experimental, GatherIndex, KvPair, PageStep, Paged, ResolveBuffers, ResolveDims, ResolveGeometry, StreamDims,
-    StreamMap,
+    Experimental, GatherIndex, KvPair, PageStep, Paged, ResolveDims, ResolveGeometry, ResolveIndex, StreamArrays,
+    StreamDims, StreamMap,
 };
 use super::{Context, DeviceBuffer, Driver};
 use leleka_experimental_ref::{
@@ -110,9 +110,9 @@ fn append_cells<'c>(
         let (kb, vb) = (upload(ctx, &f32_bytes(&kc)), upload(ctx, &f32_bytes(&vc)));
         gpu.q4_append_step(
             p,
-            KvPair { k: &mut k_b, v: &mut v_b },
+            KvPair { keys: &mut k_b, values: &mut v_b },
             PageStep { table: table_b, step: &step },
-            KvPair { k: &kb, v: &vb },
+            KvPair { keys: &kb, values: &vb },
         )
         .unwrap();
         cells.push((pos, kc, vc));
@@ -155,7 +155,8 @@ fn assert_q4_gather<'c>(
     let scratch = p.shape.gather_scratch_bytes(6) as usize;
     let (mut ks, mut vs) = (zeroed(ctx, scratch), zeroed(ctx, scratch));
     let index = GatherIndex { table: table_b, ids: ids_b, step: &step, max_ids: 6 };
-    gpu.q4_gather_step(p, KvPair { k: k_b, v: v_b }, index, KvPair { k: &mut ks, v: &mut vs }).unwrap();
+    let (pools, scratch_pair) = (KvPair { keys: k_b, values: v_b }, KvPair { keys: &mut ks, values: &mut vs });
+    gpu.q4_gather_step(p, pools, index, scratch_pair).unwrap();
     let want_k = gather_q4(&cpu.0.k_q4, cpu.1, &ids, cpu.2).unwrap();
     let got: Vec<u16> = download(&ks, scratch).chunks(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
     assert_eq!(got, want_k, "gathered fp16 K bits");
@@ -265,7 +266,7 @@ fn resolve_inputs() -> (Vec<i32>, Vec<i32>) {
 }
 
 /// The host-tier arrays and the slot arrays of a streamed layer, in the order of `stream_runs`.
-struct StreamArrays<'a, 'c> {
+struct HostAndSlotBuffers<'a, 'c> {
     host: &'a [DeviceBuffer<'c>],
     slots: &'a mut [DeviceBuffer<'c>],
 }
@@ -275,10 +276,10 @@ fn resolve_on_device<'c>(
     ctx: &'c Context<'c>,
     gpu: &Experimental<'c>,
     buffers: &mut MapBuffers<'c>,
-    arrays: StreamArrays<'_, 'c>,
+    uploaded: HostAndSlotBuffers<'_, 'c>,
     inputs: (&[i32], &[i32]),
 ) {
-    let StreamArrays { host, slots } = arrays;
+    let HostAndSlotBuffers { host, slots } = uploaded;
     let (ids_b, steps_b) = (upload(ctx, &i32_bytes(inputs.0)), upload(ctx, &i32_bytes(inputs.1)));
     let host_refs: Vec<&DeviceBuffer<'_>> = host.iter().collect();
     let mut slot_refs: Vec<&mut DeviceBuffer<'_>> = slots.iter_mut().collect();
@@ -286,8 +287,9 @@ fn resolve_on_device<'c>(
     let dims = ResolveDims { stream, n_q: STREAM_QUERIES, cap: STREAM_CAP };
     let shape = KvShape::real();
     let geometry = ResolveGeometry { format: StreamFormat::F16, shape: &shape, dims };
-    let bufs = ResolveBuffers { ids: &ids_b, steps: &steps_b, host: &host_refs, slots: &mut slot_refs };
-    gpu.stream_resolve(&mut buffers.map(), geometry, bufs).unwrap();
+    let index = ResolveIndex { ids: &ids_b, steps: &steps_b };
+    let arrays = StreamArrays { host: &host_refs, slots: &mut slot_refs };
+    gpu.stream_resolve(&mut buffers.map(), geometry, index, arrays).unwrap();
 }
 
 /// Block `b` sits in slot `slot` of every array, byte for byte as in the host array.
@@ -352,7 +354,13 @@ fn experimental_gpu_stream_resolve_copies_missed_blocks() {
         let mut buffers = MapBuffers::new(&ctx);
         gpu.stream_reset(&mut buffers.map(), STREAM_BLOCKS, STREAM_SLOTS).unwrap();
         let (ids, steps) = resolve_inputs();
-        resolve_on_device(&ctx, &gpu, &mut buffers, StreamArrays { host: &host, slots: &mut slots }, (&ids, &steps));
+        resolve_on_device(
+            &ctx,
+            &gpu,
+            &mut buffers,
+            HostAndSlotBuffers { host: &host, slots: &mut slots },
+            (&ids, &steps),
+        );
         assert_resolved_like_cpu(&buffers, &slots, &host_bytes, &runs, (&ids, &steps));
         gpu.close().unwrap();
     }

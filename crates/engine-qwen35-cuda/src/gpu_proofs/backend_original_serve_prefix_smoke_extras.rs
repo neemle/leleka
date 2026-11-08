@@ -14,8 +14,8 @@ pub(super) struct Tally {
 /// Request `i` of the run, served for session `s`.
 #[derive(Clone, Copy)]
 pub(super) struct RequestAt {
-    pub(super) i: usize,
-    pub(super) s: usize,
+    pub(super) index: usize,
+    pub(super) session: usize,
 }
 /// The letter of session `s`.
 fn letter(s: usize) -> char {
@@ -49,13 +49,9 @@ impl Pfx<'_, '_> {
     }
     /// Reads the same prompt again with the cache bypassed (a full read on the same chunk grid): the greedy ids
     /// must be identical.
-    pub(super) fn verify(&mut self, RequestAt { i, s }: RequestAt, prompt: &[u32], served: &Served, last: usize) {
-        let wants_check = match self.plan.verify.as_str() {
-            "every" => served.reused > 0,
-            "last" => i == last,
-            _ => false,
-        };
-        if !(wants_check && self.plan.mode == "prefix") {
+    pub(super) fn verify(&mut self, request: RequestAt, prompt: &[u32], served: &Served, last: usize) {
+        let RequestAt { index: i, session: s } = request;
+        if !self.wants_verification(i, served, last) {
             return;
         }
         self.stack.prefix_bypass(true);
@@ -78,6 +74,15 @@ impl Pfx<'_, '_> {
             self.failed.push(format!("verify req {i}"));
             self.diagnose(i, prompt, served, &full);
         }
+    }
+    /// Whether request `index` is read again with the cache bypassed: by the `verify` mode, with the prefix cache on.
+    fn wants_verification(&self, index: usize, served: &Served, last: usize) -> bool {
+        let wants_check = match self.plan.verify.as_str() {
+            "every" => served.reused > 0,
+            "last" => index == last,
+            _ => false,
+        };
+        wants_check && self.plan.mode == "prefix"
     }
     /// Localises a mismatch: where the ids first differ, and whether each arm is repeatable on its own.
     fn diagnose(&mut self, i: usize, prompt: &[u32], served: &Served, full: &Served) {

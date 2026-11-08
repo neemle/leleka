@@ -119,7 +119,11 @@ pub(super) fn deliver_measurement(sv: &Serving<'_, '_, '_>, x: &mut Exchange<'_>
     };
     let after = Counters::of(sv.weights).counts();
     let caches = measurement::CacheSpan { before: x.before.counts(), after };
-    let ending = measurement::Ending { completed: verdict.ok, stopped: verdict.stopped, published };
+    let ending = measurement::RequestEnding {
+        is_completed: verdict.ok,
+        is_stopped: verdict.stopped,
+        is_terminal_published: published,
+    };
     let record = measured.into_inner().finish(caches, ending, verdict.usage);
     if !measurement::notify(observer, record) {
         use std::io::Write;
