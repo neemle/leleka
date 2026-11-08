@@ -23,7 +23,7 @@
 //! lists them). A partially bound window can therefore never be recorded or replayed.
 use super::chain;
 use super::gr::{self, GrConfig, OriginalVerifyGrBinding};
-use super::kernels::{A, AssetSpec, Launch};
+use super::kernels::{A, AssetSpec, Launch, LaunchExtent};
 use super::moe::{self, MoeLayerAddrs, OriginalVerifyExpertFormats, OriginalVerifyMoeBinding};
 use super::planner::{Planner, WindowWeights};
 use super::proj::{self, GdnProjectionAddrs, OriginalVerifyProjBinding, QsaProjectionAddrs};

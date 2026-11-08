@@ -22,7 +22,7 @@
 //! The Original selects the hc read variant per card (`fused_gr_check`, `STRATA_HC_SPLIT`) and
 //! the down kernel's tile and token chunking from the device attributes (`down_chunk`);
 //! `GrConfig` carries exactly those decisions and `GrConfig::from_device` replicates `down_chunk`.
-use super::kernels::{A, ArenaMap, AssetSpec, Launch};
+use super::kernels::{A, ArenaMap, AssetSpec, Launch, LaunchExtent};
 use super::layout::OriginalVerifyGeometry;
 use super::proj::{self, NativeWeight, plan_bf16_gemv, plan_mmvq, plan_quantize_q8_1, q8_1_row_bytes};
 use super::window_record::{HcHalf, Rows};

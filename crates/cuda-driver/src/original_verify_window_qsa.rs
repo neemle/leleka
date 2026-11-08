@@ -23,7 +23,7 @@
 //! * scores / top-k / resolve / attention: `qsa_decode_scores` (Original
 //!   `block_scores_multi_kernel`, the Original dispatch for 1..=8 queries), `qsa_topk_ref`,
 //!   `leleka_qsa_resolve` + `leleka_qsa_miss_copy`, `leleka_qsa_decode_chunk` / `_merge`.
-use super::kernels::{A, ArenaMap, AssetSpec, Launch};
+use super::kernels::{A, ArenaMap, AssetSpec, Launch, LaunchExtent};
 use super::proj::{self, plan_bf16_gemv};
 use super::window_record::Rows;
 use super::{OriginalVerifyGeometry, admit, handle};

@@ -126,6 +126,22 @@ impl A {
     }
 }
 
+/// The `<<<grid, block, shared>>>` extent of one window kernel launch: blocks per grid, threads per block and
+/// dynamic shared memory bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LaunchExtent {
+    pub grid: [u32; 3],
+    pub block: [u32; 3],
+    pub shared: u32,
+}
+impl LaunchExtent {
+    /// The extent of `grid` blocks of `block` threads with `shared` bytes of dynamic shared memory.
+    #[inline]
+    pub(crate) const fn new(grid: [u32; 3], block: [u32; 3], shared: u32) -> Self {
+        Self { grid, block, shared }
+    }
+}
+
 /// One `cuLaunchKernel`: `<<<grid, block, shared>>>` of `entry` in `asset`.
 #[derive(Clone, Debug)]
 pub(crate) struct Launch {
@@ -154,11 +170,10 @@ impl Launch {
     pub(crate) fn new(
         asset: &'static AssetSpec,
         entry: &'static str,
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
+        extent: LaunchExtent,
         args: Vec<A>,
     ) -> Result<Self> {
+        let LaunchExtent { grid, block, shared } = extent;
         if !asset.has_entry(entry) || grid.contains(&0) || block.contains(&0) {
             return Err(Error::InvalidQwenShape);
         }
@@ -246,10 +261,19 @@ mod tests {
 
     #[test]
     fn launch_refuses_foreign_entries_and_empty_geometry() {
-        assert!(Launch::new(&SPEC, "a", [1, 1, 1], [32, 1, 1], 0, vec![]).is_ok());
-        assert_eq!(Launch::new(&SPEC, "c", [1, 1, 1], [32, 1, 1], 0, vec![]).unwrap_err(), Error::InvalidQwenShape);
-        assert_eq!(Launch::new(&SPEC, "a", [0, 1, 1], [32, 1, 1], 0, vec![]).unwrap_err(), Error::InvalidQwenShape);
-        assert_eq!(Launch::new(&SPEC, "a", [1, 1, 1], [32, 0, 1], 0, vec![]).unwrap_err(), Error::InvalidQwenShape);
+        assert!(Launch::new(&SPEC, "a", LaunchExtent::new([1, 1, 1], [32, 1, 1], 0), vec![]).is_ok());
+        assert_eq!(
+            Launch::new(&SPEC, "c", LaunchExtent::new([1, 1, 1], [32, 1, 1], 0), vec![]).unwrap_err(),
+            Error::InvalidQwenShape
+        );
+        assert_eq!(
+            Launch::new(&SPEC, "a", LaunchExtent::new([0, 1, 1], [32, 1, 1], 0), vec![]).unwrap_err(),
+            Error::InvalidQwenShape
+        );
+        assert_eq!(
+            Launch::new(&SPEC, "a", LaunchExtent::new([1, 1, 1], [32, 0, 1], 0), vec![]).unwrap_err(),
+            Error::InvalidQwenShape
+        );
     }
 
     #[test]
@@ -281,7 +305,7 @@ mod tests {
 
     #[test]
     fn launch_label_names_asset_entry_and_geometry() {
-        let l = Launch::new(&SPEC, "b", [2, 3, 1], [32, 4, 1], 16, vec![A::I32(1)]).unwrap();
+        let l = Launch::new(&SPEC, "b", LaunchExtent::new([2, 3, 1], [32, 4, 1], 16), vec![A::I32(1)]).unwrap();
         assert_eq!(l.label(), "demo:b <<<[2, 3, 1],[32, 4, 1],16>>>");
     }
 }

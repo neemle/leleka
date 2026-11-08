@@ -308,7 +308,8 @@ fn expert_launches_load_when_sealed_and_are_refused_on_a_corrupted_pin() {
     // The same launch against a one-byte-corrupted copy of the asset (synthetic; the real PTX is untouched)
     // is refused with the asset's refusal text, exactly as the unsealed placeholder was.
     let bad = EXPERTS.derived(crate::sealed_ptx::test_support::one_byte_corrupted(EXPERTS.ptx), EXPERTS.sha);
-    let launch = Launch::new(bad, l[0].entry, l[0].grid, l[0].block, l[0].shared, l[0].args.clone()).unwrap();
+    let launch =
+        Launch::new(bad, l[0].entry, LaunchExtent::new(l[0].grid, l[0].block, l[0].shared), l[0].args.clone()).unwrap();
     assert_eq!(launch.asset.sealed().unwrap_err(), Error::InvalidDriverValue(EXPERTS.unsealed));
     assert!(launch.command().is_ok(), "the plan itself is pure data and unaffected");
 }

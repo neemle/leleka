@@ -107,7 +107,7 @@ fn plan_ple_key(
 
 fn ple_rms(input: u64, gamma: u64, output: u64) -> Result<Launch> {
     let args = vec![A::P(input), A::P(gamma), A::P(output)];
-    Launch::new(&PLE_BATCH, "ple_rms", [HC as u32, 1, 1], [1024, 1, 1], 0, args)
+    Launch::new(&PLE_BATCH, "ple_rms", LaunchExtent::new([HC as u32, 1, 1], [1024, 1, 1], 0), args)
 }
 
 /// native_ple_postops(d_key, hidden, d_value, hist, w, {key=d_query, query=d_norm, gate=d_gate,
@@ -116,17 +116,23 @@ fn plan_ple_postops(a: &PleAddrs, r: u64, s: &PleScratch) -> Result<[Launch; 7]>
     let rms_key = ple_rms(s.key, a.norm_key, s.query)?;
     let rms_hidden = ple_rms(r, a.norm_query, s.norm)?;
     let gate_args = vec![A::P(s.query), A::P(s.norm), A::P(s.gate), A::F32(1.0f32 / (N as f32).sqrt())];
-    let gate = Launch::new(&PLE_BATCH, "ple_gate", [HC as u32, 1, 1], [512, 1, 1], 0, gate_args)?;
+    let gate = Launch::new(&PLE_BATCH, "ple_gate", LaunchExtent::new([HC as u32, 1, 1], [512, 1, 1], 0), gate_args)?;
     let blocks = (D as u32) / THREADS;
     let broadcast_args = vec![A::P(s.value), A::P(s.gate), A::P(s.gated), A::I32(1)];
-    let broadcast = Launch::new(&PLE_BATCH, "ple_broadcast", [blocks, 1, 1], [THREADS, 1, 1], 0, broadcast_args)?;
+    let broadcast = Launch::new(
+        &PLE_BATCH,
+        "ple_broadcast",
+        LaunchExtent::new([blocks, 1, 1], [THREADS, 1, 1], 0),
+        broadcast_args,
+    )?;
     let rms_gated = ple_rms(s.gated, a.norm_conv, s.norm)?;
     let conv_args =
         vec![A::P(a.history), A::P(s.norm), A::P(a.conv1d), A::P(r), A::P(s.gated), A::P(s.conv), A::I32(1)];
-    let conv = Launch::new(&PLE_BATCH, "ple_conv", [blocks, 1, 1], [THREADS, 1, 1], 0, conv_args)?;
+    let conv = Launch::new(&PLE_BATCH, "ple_conv", LaunchExtent::new([blocks, 1, 1], [THREADS, 1, 1], 0), conv_args)?;
     // ple_history_advance(hist, normalized)
     let history_args = vec![A::P(a.history), A::P(s.norm), A::I32(1)];
-    let history = Launch::new(&PLE_BATCH, "ple_history", [blocks, 1, 1], [THREADS, 1, 1], 0, history_args)?;
+    let history =
+        Launch::new(&PLE_BATCH, "ple_history", LaunchExtent::new([blocks, 1, 1], [THREADS, 1, 1], 0), history_args)?;
     Ok([rms_key, rms_hidden, gate, broadcast, rms_gated, conv, history])
 }
 

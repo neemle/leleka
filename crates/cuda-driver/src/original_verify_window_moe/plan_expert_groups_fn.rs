@@ -117,13 +117,13 @@ impl GroupPlan {
         if tiny {
             let args = vec![A::P(gate), A::P(up), A::P(h), A::P(hq), A::I64(nh as i64)];
             let (chain, entry) = (&super::super::chain::CHAIN, super::super::chain::E_SWIGLU_QUANT);
-            return Ok(vec![Launch::new(chain, entry, grid, [256, 1, 1], 0, args)?]);
+            return Ok(vec![Launch::new(chain, entry, LaunchExtent::new(grid, [256, 1, 1], 0), args)?]);
         }
         let swiglu_args = vec![A::P(gate), A::P(up), A::P(h), A::I64(nh as i64)];
         let quant_args = vec![A::P(h), A::P(hq), A::I64(nh as i64)];
         Ok(vec![
-            Launch::new(&HEAD_IQ_EXPERT, E_SWIGLU_ENTRIES, grid, [256, 1, 1], 0, swiglu_args)?,
-            Launch::new(&HEAD_IQ_EXPERT, E_QUANTIZE_Q8_1, grid, [256, 1, 1], 0, quant_args)?,
+            Launch::new(&HEAD_IQ_EXPERT, E_SWIGLU_ENTRIES, LaunchExtent::new(grid, [256, 1, 1], 0), swiglu_args)?,
+            Launch::new(&HEAD_IQ_EXPERT, E_QUANTIZE_Q8_1, LaunchExtent::new(grid, [256, 1, 1], 0), quant_args)?,
         ])
     }
 
@@ -142,7 +142,7 @@ impl GroupPlan {
             A::P(self.hq),
         ];
         let grid = [(self.n_ff / 32) as u32, self.cap as u32, 1];
-        Launch::new(&super::super::sm120::GU_SWIGLU, entry, grid, [512, 1, 1], 0, args)
+        Launch::new(&super::super::sm120::GU_SWIGLU, entry, LaunchExtent::new(grid, [512, 1, 1], 0), args)
     }
 
     fn gate_up(&self, entry: &'static str, words: &[u64]) -> Result<Launch> {
@@ -157,7 +157,7 @@ impl GroupPlan {
             A::P(self.up),
         ];
         let grid = [(2 * self.n_ff).div_ceil(8) as u32, self.cap as u32, 1];
-        Launch::new(&EXPERTS, entry, grid, [256, 1, 1], 0, args)
+        Launch::new(&EXPERTS, entry, LaunchExtent::new(grid, [256, 1, 1], 0), args)
     }
 
     fn down(&self, entry: &'static str, words: Vec<u64>) -> Result<Launch> {
@@ -165,7 +165,7 @@ impl GroupPlan {
         let args =
             vec![A::P(ptr), A::P(start), A::P(groups), A::P(dst), A::P(self.hq), A::Words(words), A::P(self.out)];
         let grid = [self.n_embd.div_ceil(8) as u32, self.cap as u32, 1];
-        Launch::new(&EXPERTS, entry, grid, [256, 1, 1], 0, args)
+        Launch::new(&EXPERTS, entry, LaunchExtent::new(grid, [256, 1, 1], 0), args)
     }
 }
 
@@ -183,9 +183,7 @@ pub(crate) fn plan_hit_add(arena: Arena<'_>, g: &OriginalVerifyGeometry, rows: R
     Ok(vec![Launch::new(
         &S2_HITS,
         E_ADD_HITS,
-        [n_embd.div_ceil(256).min(8) as u32, cap as u32, 1],
-        [256, 1, 1],
-        0,
+        LaunchExtent::new([n_embd.div_ceil(256).min(8) as u32, cap as u32, 1], [256, 1, 1], 0),
         vec![A::P(parts), A::P(hit_out), A::P(dst), A::P(count), A::I32(n_embd as i32)],
     )?])
 }
@@ -229,14 +227,19 @@ fn combine_row(arena: Arena<'_>, g: &OriginalVerifyGeometry, knobs: &MoeKnobs, t
 fn combine_native(g: &OriginalVerifyGeometry, [parts, w, shared, bo]: [u64; 4], tokens: usize) -> Result<Launch> {
     let (n_embd, k) = (g.n, g.k);
     let args = vec![A::P(parts), A::P(w), A::P(shared), A::P(bo), A::I64(n_embd as i64), A::I32(k as i32)];
-    Launch::new(&COMBINE, E_COMBINE, [n_embd.div_ceil(256) as u32, tokens as u32, 1], [256, 1, 1], 0, args)
+    Launch::new(
+        &COMBINE,
+        E_COMBINE,
+        LaunchExtent::new([n_embd.div_ceil(256) as u32, tokens as u32, 1], [256, 1, 1], 0),
+        args,
+    )
 }
 
 /// The legacy double-precision `moe_combine` of one row.
 fn combine_legacy(g: &OriginalVerifyGeometry, [parts, w, shared, bo]: [u64; 4]) -> Result<Launch> {
     let (n_embd, k) = (g.n, g.k);
     let args = vec![A::P(parts), A::P(w), A::P(shared), A::P(bo), A::I32(n_embd as i32), A::I32(k as i32), A::I32(1)];
-    Launch::new(&SHARED, E_MOE_COMBINE, [n_embd.div_ceil(128) as u32, 1, 1], [128, 1, 1], 0, args)
+    Launch::new(&SHARED, E_MOE_COMBINE, LaunchExtent::new([n_embd.div_ceil(128) as u32, 1, 1], [128, 1, 1], 0), args)
 }
 
 /// ONE `native_moe_combine_multi` launch over all rows of the group.

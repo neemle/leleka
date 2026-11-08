@@ -34,9 +34,7 @@ impl<'a> QsaWindow<'a> {
         Launch::new(
             &DECODE_POSTOPS,
             "qsa_decode_rms",
-            [grid_u32(rows)?, 1, 1],
-            [256, 1, 1],
-            0,
+            LaunchExtent::new([grid_u32(rows)?, 1, 1], [256, 1, 1], 0),
             vec![A::P(data), A::P(gamma), A::P(data), A::I32(declared_i32(cols)?), A::F32(EPS)],
         )
     }
@@ -56,9 +54,7 @@ impl<'a> QsaWindow<'a> {
         Launch::new(
             &DECODE_POSTOPS,
             "qsa_decode_rope",
-            [grid_u32((width / 2).div_ceil(128))?, grid_u32(rows)?, 1],
-            [128, 1, 1],
-            0,
+            LaunchExtent::new([grid_u32((width / 2).div_ceil(128))?, grid_u32(rows)?, 1], [128, 1, 1], 0),
             args,
         )
     }
@@ -165,7 +161,7 @@ impl<'a> QsaWindow<'a> {
         let qcur = self.span("qcur", from * nh * hd * 4, count * nh * hd * 4)?;
         // `cudaMemcpy2DAsync(qcur, HD*4, qfull, HD*2*4, HD*4, count*NH)` as the sealed word copy
         let args = vec![A::P(qfull), A::P(qcur), A::I64(count as i64)];
-        Launch::new(&SPLIT, "qsa_split_q", [grid_u32(count * nh)?, 1, 1], [256, 1, 1], 0, args)
+        Launch::new(&SPLIT, "qsa_split_q", LaunchExtent::new([grid_u32(count * nh)?, 1, 1], [256, 1, 1], 0), args)
     }
 
     /// `qsa_q_path`: q/gate split, q RMS norm with `attn_q_norm.weight`, RoPE with the query positions.
@@ -238,5 +234,5 @@ fn append_launch(kv: &OriginalVerifyQsaKvBinding, [step, k, v]: [u64; 3], (nkv, 
     args.extend([A::P(kv.table), A::P(step), A::P(k), A::P(v)]);
     args.extend([A::I32(declared_i32(nkv)?), A::I32(declared_i32(hd)?), A::I32(PAGE_SIZE)]);
     args.extend(kv.host.iter().map(|&a| A::P(a)));
-    Launch::new(&KV_APPEND, "mtp_original_append", grid, [64, 1, 1], 0, args)
+    Launch::new(&KV_APPEND, "mtp_original_append", LaunchExtent::new(grid, [64, 1, 1], 0), args)
 }

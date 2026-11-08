@@ -11,7 +11,7 @@
 //! * bf16 gemv: `mtp_full_mmvf{B}` for one row, the `_multi_kernel<B, 4|8>` instantiation
 //!   for 2..=8 rows (the weight row read once, every row its single-row order).
 use super::OriginalVerifyGeometry;
-use super::kernels::{A, ArenaMap, AssetSpec, Launch};
+use super::kernels::{A, ArenaMap, AssetSpec, Launch, LaunchExtent};
 use super::window_plan::{gdn_index, qsa_index};
 use super::window_record::{Projection, QuantSource, Rows};
 use crate::native_head::native_head_row_bytes;

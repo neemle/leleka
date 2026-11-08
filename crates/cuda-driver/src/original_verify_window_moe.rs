@@ -30,7 +30,7 @@
 //! they live in the new source `original_verify_window_moe_experts.cu` (PTX compiled with nvcc 13.2.86 and sealed
 //! on 2026-10-15). An asset whose bytes stop matching its pin makes the expert producers fail closed with the
 //! asset's refusal text. GPU load is verified separately by the host smokes; no numerical claim.
-use super::kernels::{A, ArenaMap, AssetSpec, Launch};
+use super::kernels::{A, ArenaMap, AssetSpec, Launch, LaunchExtent};
 use super::proj::{self, NativeWeight, plan_bf16_gemv, plan_mmvq, plan_quantize_q8_1};
 use super::window_plan::{PlanLayout, WINDOW_LAYERS};
 use super::window_record::{ExpertTier, Rows};

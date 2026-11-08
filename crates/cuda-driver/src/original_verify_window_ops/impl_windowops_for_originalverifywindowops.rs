@@ -224,7 +224,12 @@ impl OriginalVerifyWindowOps<'_, '_, '_, '_> {
         let flag = self.mapped_flag(11)?;
         let (device, mapped) = self.plan_copy_addresses(rows)?;
         let args = vec![A::P(flag), A::I32(ring as i32), A::P(device), A::P(mapped), A::I32(words as i32)];
-        self.launch(vec![Launch::new(&chain::CHAIN, chain::E_WAIT_COPY_I32, [1, 1, 1], [704, 1, 1], 0, args)?])
+        self.launch(vec![Launch::new(
+            &chain::CHAIN,
+            chain::E_WAIT_COPY_I32,
+            LaunchExtent::new([1, 1, 1], [704, 1, 1], 0),
+            args,
+        )?])
     }
 
     /// The CPU-hit rows copied back with the plan's hit list, in the chain glue launch.
@@ -235,7 +240,12 @@ impl OriginalVerifyWindowOps<'_, '_, '_, '_> {
         let count = self.plan_word(rows.group, layout.counts + 1)?;
         let args = vec![A::P(parts), A::P(mapped), A::I64((g.n / 4) as i64), A::P(hit_rows), A::P(count)];
         let grid = [(rows.len() * g.k) as u32, 1, 1];
-        self.launch(vec![Launch::new(&chain::CHAIN, chain::E_COPY_ROWS, grid, [128, 1, 1], 0, args)?])
+        self.launch(vec![Launch::new(
+            &chain::CHAIN,
+            chain::E_COPY_ROWS,
+            LaunchExtent::new(grid, [128, 1, 1], 0),
+            args,
+        )?])
     }
 
     /// The CPU-hit rows copied back with the plan's hit list, as a plain kernel command.
@@ -267,9 +277,7 @@ fn pcie_fetch_launch(source: u64, count: u64, stage: u64, [gate, up, down]: [usi
     Launch::new(
         spec,
         entry,
-        grid,
-        block,
-        0,
+        LaunchExtent::new(grid, block, 0),
         vec![A::P(source), A::P(count), A::P(stage), words(gate), words(up), words(down)],
     )
 }

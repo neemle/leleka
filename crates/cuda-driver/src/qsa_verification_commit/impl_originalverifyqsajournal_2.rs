@@ -61,9 +61,7 @@ impl<'a, 'ctx> OriginalVerifyQsaJournal<'a, 'ctx> {
             vec![crate::original_verify::kernels::Launch::new(
                 &crate::original_verify::draft::DRAFT_COMMIT_QSA,
                 crate::original_verify::draft::E_QSA,
-                [12, 1, 1],
-                [128, 4, 1],
-                0,
+                crate::original_verify::kernels::LaunchExtent::new([12, 1, 1], [128, 4, 1], 0),
                 vec![crate::original_verify::kernels::A::Words(words)],
             )?],
         )?;

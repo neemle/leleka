@@ -9,9 +9,7 @@ pub(super) fn plan_f32_to_bf16(x: u64, y: u64, count: usize) -> Result<Launch> {
     Launch::new(
         &ELEMENT,
         E_TO_BF16,
-        [count.div_ceil(256) as u32, 1, 1],
-        [256, 1, 1],
-        0,
+        LaunchExtent::new([count.div_ceil(256) as u32, 1, 1], [256, 1, 1], 0),
         vec![A::P(x), A::P(y), A::I64(count as i64)],
     )
 }
@@ -22,7 +20,12 @@ pub(super) fn plan_f32_to_bf16(x: u64, y: u64, count: usize) -> Result<Launch> {
 
 /// `route<<<tokens, (32, 8)>>>(logits, ids, weights)` (`native_router_top10(_multi)`).
 pub(super) fn plan_route(logits: u64, ids: u64, weights: u64, tokens: usize) -> Result<Launch> {
-    Launch::new(&ROUTER, E_ROUTE, [tokens as u32, 1, 1], [32, 8, 1], 0, vec![A::P(logits), A::P(ids), A::P(weights)])
+    Launch::new(
+        &ROUTER,
+        E_ROUTE,
+        LaunchExtent::new([tokens as u32, 1, 1], [32, 8, 1], 0),
+        vec![A::P(logits), A::P(ids), A::P(weights)],
+    )
 }
 
 /// The router of a group: Router logits and top-10 for rows `[tb, te)`.
@@ -125,7 +128,7 @@ fn router_top10_generic(spans: &RouterSpans<'_>, y: u64, t: usize) -> Result<Lau
     let threads = ((ne.min(512) + 31) & !31) as u32;
     let (ids, weights) = (spans.ids(t, 1)?, spans.weights(t, 1)?);
     let args = vec![A::P(y), A::I32(1), A::I32(ne as i32), A::I32(k as i32), A::P(ids), A::P(weights)];
-    Launch::new(&ROUTER_LEGACY, E_ROUTER_TOP10, [1, 1, 1], [threads, 1, 1], smem as u32, args)
+    Launch::new(&ROUTER_LEGACY, E_ROUTER_TOP10, LaunchExtent::new([1, 1, 1], [threads, 1, 1], smem as u32), args)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -212,7 +215,12 @@ impl SharedExpert<'_> {
         let (n, n_embd, n_ff) = (self.n, self.n_embd, self.n_ff);
         let count = n_ff * n;
         let args = vec![A::P(gate), A::P(up), A::P(gate), A::I32(count as i32)];
-        out.push(Launch::new(&SHARED, E_NATIVE_SWIGLU, [count.div_ceil(128) as u32, 1, 1], [128, 1, 1], 0, args)?);
+        out.push(Launch::new(
+            &SHARED,
+            E_NATIVE_SWIGLU,
+            LaunchExtent::new([count.div_ceil(128) as u32, 1, 1], [128, 1, 1], 0),
+            args,
+        )?);
         out.push(plan_quantize_q8_1(gate, xq, n_ff, n)?);
         out.push(plan_mmvq(&self.w.down_shexp, xq, shared, n_ff, n_embd, n, self.knobs.dispatch)?);
         Ok(())
@@ -224,7 +232,12 @@ impl SharedExpert<'_> {
             // one GEMV for all rows (outputs identical), one sigmoid launch with thread t = token t
             out.push(plan_bf16_gemv(self.xm, n_embd, self.w.gate_inp_shexp, gscalar, 1, n_embd, 1, n)?);
             if !self.tiny {
-                out.push(Launch::new(&SHARED, E_SIGMOID_MULTI, [1, 1, 1], [n as u32, 1, 1], 0, vec![A::P(gscalar)])?);
+                out.push(Launch::new(
+                    &SHARED,
+                    E_SIGMOID_MULTI,
+                    LaunchExtent::new([1, 1, 1], [n as u32, 1, 1], 0),
+                    vec![A::P(gscalar)],
+                )?);
             }
             return Ok(());
         }
@@ -241,11 +254,11 @@ impl SharedExpert<'_> {
             let x_t = f32s(self.arena, "mixed", row * n_embd, n_embd)?;
             out.push(plan_bf16_gemv(x_t, n_embd, self.w.gate_inp_shexp, g_t, 1, n_embd, 1, 1)?);
             if !self.tiny {
-                out.push(Launch::new(&SHARED, E_SIGMOID, [1, 1, 1], [1, 1, 1], 0, vec![A::P(g_t)])?);
+                out.push(Launch::new(&SHARED, E_SIGMOID, LaunchExtent::new([1, 1, 1], [1, 1, 1], 0), vec![A::P(g_t)])?);
             }
         } else {
             let args = vec![A::P(self.bf16(row, 1)?), A::P(self.w.gate_inp_shexp), A::P(g_t), A::I32(n_embd as i32)];
-            out.push(Launch::new(&SHARED, E_SCALAR_GATE, [1, 1, 1], [256, 1, 1], 0, args)?);
+            out.push(Launch::new(&SHARED, E_SCALAR_GATE, LaunchExtent::new([1, 1, 1], [256, 1, 1], 0), args)?);
         }
         Ok(())
     }
@@ -257,9 +270,9 @@ impl SharedExpert<'_> {
         let args = vec![A::P(shared), A::P(gscalar), A::I32(self.n_embd as i32)];
         if self.tiny && self.knobs.native_bf16_extra {
             let (chain, entry) = (&super::super::chain::CHAIN, super::super::chain::E_SCALE_SIGMOID);
-            out.push(Launch::new(chain, entry, grid, [128, 1, 1], 0, args)?);
+            out.push(Launch::new(chain, entry, LaunchExtent::new(grid, [128, 1, 1], 0), args)?);
         } else {
-            out.push(Launch::new(&SHARED, E_SCALE_ROWS, grid, [128, 1, 1], 0, args)?);
+            out.push(Launch::new(&SHARED, E_SCALE_ROWS, LaunchExtent::new(grid, [128, 1, 1], 0), args)?);
         }
         Ok(())
     }
@@ -292,9 +305,7 @@ pub(crate) fn plan_quantize_expert_input(
     Ok(vec![Launch::new(
         &HEAD_IQ_EXPERT,
         E_QUANTIZE_Q8_1,
-        [total.div_ceil(256) as u32, 1, 1],
-        [256, 1, 1],
-        0,
+        LaunchExtent::new([total.div_ceil(256) as u32, 1, 1], [256, 1, 1], 0),
         vec![A::P(x), A::P(y), A::I64(total as i64)],
     )?])
 }

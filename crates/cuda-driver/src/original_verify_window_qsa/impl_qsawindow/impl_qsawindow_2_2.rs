@@ -35,11 +35,16 @@ impl<'a> QsaWindow<'a> {
                 A::I64(mb as i64),
                 A::P(scores),
             ];
-            return Launch::new(&SELECT, "qsa_decode_scores", [256, 1, 1], [256, 1, 1], 0, args);
+            return Launch::new(&SELECT, "qsa_decode_scores", LaunchExtent::new([256, 1, 1], [256, 1, 1], 0), args);
         }
         // block_scores_kernel<<<(ceil(max_blocks / 8), nq), 256>>>
         let args = vec![A::P(w.kv.pooled), A::P(w.kv.dead), A::P(qidx), A::P(steps), A::I64(mb as i64), A::P(scores)];
-        Launch::new(&SELECT, SCORE_SINGLE, [grid_u32(mb.div_ceil(8))?, grid_u32(n)?, 1], [256, 1, 1], 0, args)
+        Launch::new(
+            &SELECT,
+            SCORE_SINGLE,
+            LaunchExtent::new([grid_u32(mb.div_ceil(8))?, grid_u32(n)?, 1], [256, 1, 1], 0),
+            args,
+        )
     }
 
     /// The top-k of `n` queries over the block scores: the thread-block cluster kernel, or `qsa_topk_ref`.
@@ -50,10 +55,10 @@ impl<'a> QsaWindow<'a> {
             // the same ids
             let grid = [crate::qsa_cluster::CLUSTER_CTAS, grid_u32(n)?, 1];
             let (block, smem) = ([crate::qsa_cluster::BLOCK, 1, 1], crate::qsa_cluster::dynamic_smem(mb));
-            let launch = Launch::new(&CLUSTER, CLUSTER_ENTRIES[0], grid, block, smem, args)?;
+            let launch = Launch::new(&CLUSTER, CLUSTER_ENTRIES[0], LaunchExtent::new(grid, block, smem), args)?;
             return Ok(launch.clustered(crate::qsa_cluster::CLUSTER_CTAS));
         }
-        Launch::new(&SELECT, "qsa_topk_ref", [grid_u32(n)?, 1, 1], [256, 1, 1], 0, args)
+        Launch::new(&SELECT, "qsa_topk_ref", LaunchExtent::new([grid_u32(n)?, 1, 1], [256, 1, 1], 0), args)
     }
 
     /// `qsa_kv_resolve`: the selections' blocks resident, device side (`kv_stream_resolve`).
@@ -73,8 +78,8 @@ impl<'a> QsaWindow<'a> {
         let mut copy = vec![A::P(r[4]), A::P(r[5]), A::P(r[6])];
         copy.extend(w.kv.host.iter().chain(&w.kv.resident).map(|&a| A::P(a)));
         Ok(vec![
-            Launch::new(&RESOLVER, "leleka_qsa_resolve", [1, 1, 1], [1024, 1, 1], 0, resolve)?,
-            Launch::new(&RESOLVER, "leleka_qsa_miss_copy", [96, 1, 1], [128, 1, 1], 0, copy)?,
+            Launch::new(&RESOLVER, "leleka_qsa_resolve", LaunchExtent::new([1, 1, 1], [1024, 1, 1], 0), resolve)?,
+            Launch::new(&RESOLVER, "leleka_qsa_miss_copy", LaunchExtent::new([96, 1, 1], [128, 1, 1], 0), copy)?,
         ])
     }
 
@@ -119,7 +124,7 @@ impl<'a> QsaWindow<'a> {
         args.extend([A::P(w.kv.table), A::P(a.ids), A::P(a.steps), A::I32(declared_i32(d.nkv)?), A::I32(PAGE_SIZE)]);
         args.extend([A::F32(a.scale), A::P(a.acc), A::P(a.part_m), A::P(a.part_l)]);
         args.extend([A::I32(declared_i32(d.chunks)?), A::I32(declared_i32(d.cap)?), A::I64(d.stride as i64)]);
-        Launch::new(chunk_asset, chunk_entry, grid, [256, 1, 1], 0, args)
+        Launch::new(chunk_asset, chunk_entry, LaunchExtent::new(grid, [256, 1, 1], 0), args)
     }
 
     /// The merge kernel (`[n_head, n]` grid): the chunk accumulators combined into the attention output.
@@ -131,10 +136,10 @@ impl<'a> QsaWindow<'a> {
         if self.policy.attn_daily {
             let (asset, entry) = (&super::super::super::sm120::ATTN_DAILY, super::super::super::sm120::E_ATTN_MERGE_V2);
             let args = vec![A::P(a.acc), A::P(a.part_m), A::P(a.part_l), chunks, A::P(a.steps), A::P(a.attn), tail];
-            return Launch::new(asset, entry, grid, [256, 1, 1], 0, args);
+            return Launch::new(asset, entry, LaunchExtent::new(grid, [256, 1, 1], 0), args);
         }
         let args = vec![A::P(a.acc), A::P(a.part_m), A::P(a.part_l), chunks, A::P(a.attn), tail];
-        Launch::new(&ATTENTION, "leleka_qsa_decode_merge", grid, [256, 1, 1], 0, args)
+        Launch::new(&ATTENTION, "leleka_qsa_decode_merge", LaunchExtent::new(grid, [256, 1, 1], 0), args)
     }
 
     /// `qsa_gate`: `native_qsa_gate_apply(attn, qfull, attn32, heads, HD)`; batched = one launch over `n * NH` heads.
@@ -150,9 +155,7 @@ impl<'a> QsaWindow<'a> {
             Launch::new(
                 &GATE,
                 "verify_window_qsa_gate",
-                [grid_u32((heads * hd).div_ceil(256))?, 1, 1],
-                [256, 1, 1],
-                0,
+                LaunchExtent::new([grid_u32((heads * hd).div_ceil(256))?, 1, 1], [256, 1, 1], 0),
                 vec![A::P(attn), A::P(qfull), A::P(out), A::I32(declared_i32(heads)?), A::I32(declared_i32(hd)?)],
             )
         };
