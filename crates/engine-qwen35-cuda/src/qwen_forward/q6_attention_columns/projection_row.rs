@@ -59,25 +59,21 @@ impl<'ctx> ProjectionRow<'_, 'ctx> {
     }
     pub(in super::super) fn validate(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
-        txn: &QwenStepTxn<'_, '_>,
-        layer: LayerId,
+        admission: &RowAdmission<'_, '_, '_, '_>,
         input: &ResidualReady,
-        role: Role,
+        key: ColumnKey,
     ) -> Result<()> {
-        self.check_identity(binding, cache, txn, input, (layer, role))?;
-        self.check_provider(binding, cache, layer, role)?;
-        self.check_row(role)
+        self.check_identity(admission, input, key)?;
+        self.check_provider(admission.binding, admission.cache, key.layer, key.role)?;
+        self.check_row(key.role)
     }
     fn check_identity(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
-        txn: &QwenStepTxn<'_, '_>,
+        admission: &RowAdmission<'_, '_, '_, '_>,
         input: &ResidualReady,
-        key: (LayerId, Role),
+        key: ColumnKey,
     ) -> Result<()> {
+        let RowAdmission { binding, cache, txn } = *admission;
         txn.validate_projection_branch(&self.origin)?;
         txn.validate_input(input.identity().token(), input.identity().position())?;
         let context = txn.cuda_context()?;
@@ -85,20 +81,14 @@ impl<'ctx> ProjectionRow<'_, 'ctx> {
         if !self.same_row(binding, context, input, key) {
             return Err(Error::IdentityMismatch);
         }
-        input.validate_origin(&binding.identity(), GrRole::Attention(key.0.get()))?;
+        input.validate_origin(&binding.identity(), GrRole::Attention(key.layer.get()))?;
         Ok(())
     }
-    fn same_row(
-        &self,
-        binding: &ModelBinding,
-        context: &Context<'_>,
-        input: &ResidualReady,
-        (layer, role): (LayerId, Role),
-    ) -> bool {
+    fn same_row(&self, binding: &ModelBinding, context: &Context<'_>, input: &ResidualReady, key: ColumnKey) -> bool {
         self.binding.matches(&binding.identity())
             && std::ptr::eq(self.context, context)
-            && self.layer == layer
-            && self.role == role
+            && self.layer == key.layer
+            && self.role == key.role
             && std::ptr::eq(self.source, input)
             && self.source.identity() == input.identity()
     }
@@ -142,28 +132,22 @@ impl<'ctx> ProjectionRow<'_, 'ctx> {
     }
     pub(in super::super) fn take(
         &mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
-        txn: &QwenStepTxn<'_, '_>,
-        layer: LayerId,
+        admission: &RowAdmission<'_, '_, '_, '_>,
         input: &ResidualReady,
-        role: Role,
+        key: ColumnKey,
     ) -> Result<Box<[f32]>> {
-        self.validate(binding, cache, txn, layer, input, role)?;
+        self.validate(admission, input, key)?;
         self.values.take().ok_or(Error::IdentityMismatch)
     }
     /// One-use device lend of a retained QKV row. A host row refuses here and a
     /// retained row refuses `take`; there is no conversion between the two.
     pub(in super::super) fn take_retained(
         &mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
-        txn: &QwenStepTxn<'_, '_>,
-        layer: LayerId,
+        admission: &RowAdmission<'_, '_, '_, '_>,
         input: &ResidualReady,
-        role: Role,
+        key: ColumnKey,
     ) -> Result<RetainedRow<'ctx>> {
-        self.validate(binding, cache, txn, layer, input, role)?;
+        self.validate(admission, input, key)?;
         let (columns, row) = self.retained.take().ok_or(Error::IdentityMismatch)?;
         Ok(RetainedRow { columns, row })
     }
@@ -176,11 +160,10 @@ pub(in super::super) fn project<'source, 'ctx>(
     binding: &ModelBinding,
     cache: &DenseWeightCache<'ctx>,
     chunk: &QwenChunkTxn<'_, '_>,
-    layer: LayerId,
     inputs: &[&'source ResidualReady],
-    role: Role,
+    key: ColumnKey,
 ) -> Result<Vec<ProjectionRow<'source, 'ctx>>> {
-    project_impl(binding, cache, chunk, layer, inputs, role, false)
+    project_impl(binding, cache, chunk, inputs, ColumnTarget { key, is_retained: false })
 }
 /// Same batched Q6 projection, same admissions and same arithmetic, but the
 /// completed device output is RETAINED instead of downloaded: GDN QKV only.
@@ -192,5 +175,6 @@ pub(in super::super) fn project_retained<'source, 'ctx>(
     layer: LayerId,
     inputs: &[&'source ResidualReady],
 ) -> Result<Vec<ProjectionRow<'source, 'ctx>>> {
-    project_impl(binding, cache, chunk, layer, inputs, Role::GdnQkv, true)
+    let key = ColumnKey { layer, role: Role::GdnQkv };
+    project_impl(binding, cache, chunk, inputs, ColumnTarget { key, is_retained: true })
 }

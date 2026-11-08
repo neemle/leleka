@@ -90,7 +90,7 @@ fn q6_project<'source, 'ctx>(
     if retain_gdn_qkv && matches!(role, Role::GdnQkv) {
         q6_attention_columns::project_retained(binding, cache, chunk, layer, inputs)
     } else {
-        q6_attention_columns::project(binding, cache, chunk, layer, inputs, role)
+        q6_attention_columns::project(binding, cache, chunk, inputs, q6_attention_columns::ColumnKey { layer, role })
     }
 }
 
@@ -103,5 +103,5 @@ fn q6_project<'source, 'ctx>(
     (inputs, role): (&[&'source ResidualReady], Role),
     _retain_gdn_qkv: bool,
 ) -> Result<Vec<ProjectionRow<'source, 'ctx>>> {
-    q6_attention_columns::project(binding, cache, chunk, layer, inputs, role)
+    q6_attention_columns::project(binding, cache, chunk, inputs, q6_attention_columns::ColumnKey { layer, role })
 }

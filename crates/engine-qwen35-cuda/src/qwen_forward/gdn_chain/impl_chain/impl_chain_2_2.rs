@@ -295,14 +295,12 @@ impl<'ctx> Chain<'ctx> {
     ) -> Result<Product> {
         let GdnLayerInput { binding, layer, input } = layer_input;
         self.validate(txn.cuda_context()?, &binding.identity(), input.identity())?;
-        let values = projection.take(
-            binding,
-            cache,
-            txn,
+        let admission = super::super::super::super::q6_attention_columns::RowAdmission { binding, cache, txn };
+        let key = super::super::super::super::q6_attention_columns::ColumnKey {
             layer,
-            input,
-            super::super::super::super::q6_attention_columns::Role::GdnQkv,
-        )?;
+            role: super::super::super::super::q6_attention_columns::Role::GdnQkv,
+        };
+        let values = projection.take(&admission, input, key)?;
         self.upload_values(Role::Qkv, &values)
     }
 }

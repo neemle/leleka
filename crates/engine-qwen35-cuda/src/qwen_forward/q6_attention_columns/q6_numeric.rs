@@ -15,13 +15,13 @@ struct Q6Buffers<'ctx> {
 }
 
 /// One Q6 column projection: `tokens` columns of 2560 values through a `rows`-row matrix.
-#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-struct Q6Job<'a, 'ctx> {
-    context: &'ctx Context<'ctx>,
-    matrix: &'a DeviceBuffer<'a>,
-    columns: &'a [f32],
-    rows: usize,
-    tokens: usize,
+#[derive(Clone, Copy)]
+pub(super) struct Q6Job<'a, 'ctx> {
+    pub(super) context: &'ctx Context<'ctx>,
+    pub(super) matrix: &'a DeviceBuffer<'a>,
+    pub(super) columns: &'a [f32],
+    pub(super) rows: usize,
+    pub(super) tokens: usize,
 }
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> Q6Job<'_, 'ctx> {
@@ -127,20 +127,15 @@ impl<'ctx> Q6Job<'_, 'ctx> {
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn numeric<'ctx>(
-    context: &'ctx Context<'ctx>,
-    matrix: &DeviceBuffer<'_>,
-    columns: &[f32],
-    rows: usize,
-    tokens: usize,
+    job: Q6Job<'_, 'ctx>,
     modules: &super::super::chunk_modules::ChunkModules<'ctx>,
 ) -> Result<Box<[f32]>> {
-    let job = Q6Job { context, matrix, columns, rows, tokens };
     let failed = modules.failure_flag();
     if failed.get() {
         return Err(job.fence_refusal());
     }
     job.admit_budget()?;
-    let batch = modules.q6(context)?;
+    let batch = modules.q6(job.context)?;
     let mut buffers = Q6Buffers::default();
     let operation = job.download(&mut buffers, &batch, failed);
     if matches!(operation, Err(Error::CudaExecution)) {
@@ -151,14 +146,10 @@ pub(super) fn numeric<'ctx>(
 }
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 pub(super) fn numeric<'ctx>(
-    context: &'ctx Context<'ctx>,
-    matrix: &DeviceBuffer<'_>,
-    columns: &[f32],
-    rows: usize,
-    tokens: usize,
+    job: Q6Job<'_, 'ctx>,
     modules: &super::super::chunk_modules::ChunkModules<'ctx>,
 ) -> Result<Box<[f32]>> {
-    let _ = (context, matrix, columns, rows, tokens, modules);
+    let _ = (job, modules);
     Err(Error::Unsupported(Stage::Executor))
 }
 
@@ -168,20 +159,15 @@ pub(super) fn numeric<'ctx>(
 // input upload and the prepared activation are closed exactly as before.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn numeric_retained<'ctx>(
-    context: &'ctx Context<'ctx>,
-    matrix: &DeviceBuffer<'_>,
-    columns: &[f32],
-    rows: usize,
-    tokens: usize,
+    job: Q6Job<'_, 'ctx>,
     modules: &super::super::chunk_modules::ChunkModules<'ctx>,
 ) -> Result<DeviceBuffer<'ctx>> {
-    let job = Q6Job { context, matrix, columns, rows, tokens };
     let failed = modules.failure_flag();
     if failed.get() {
         return Err(Error::CudaExecution);
     }
     job.admit_budget()?;
-    let batch = modules.q6(context)?;
+    let batch = modules.q6(job.context)?;
     let mut buffers = Q6Buffers::default();
     let operation = job.project(&mut buffers, &batch, &mut |_stage| {});
     if matches!(operation, Err(Error::CudaExecution)) {
@@ -192,14 +178,10 @@ pub(super) fn numeric_retained<'ctx>(
 }
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 pub(super) fn numeric_retained<'ctx>(
-    context: &'ctx Context<'ctx>,
-    matrix: &DeviceBuffer<'_>,
-    columns: &[f32],
-    rows: usize,
-    tokens: usize,
+    job: Q6Job<'_, 'ctx>,
     modules: &super::super::chunk_modules::ChunkModules<'ctx>,
 ) -> Result<DeviceBuffer<'ctx>> {
-    let _ = (context, matrix, columns, rows, tokens, modules);
+    let _ = (job, modules);
     Err(Error::Unsupported(Stage::Executor))
 }
 

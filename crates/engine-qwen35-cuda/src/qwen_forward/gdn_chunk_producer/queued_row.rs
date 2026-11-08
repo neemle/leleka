@@ -87,12 +87,16 @@ impl<'a, 'ctx> RowEnv<'a, 'ctx> {
     ) -> Result<QueuedQkv<'ctx>> {
         Ok(match projection {
             Some(projection) if projection.is_retained() => QueuedQkv::Retained(projection.take_retained(
-                self.binding,
-                self.cache,
-                txn,
-                self.layer,
+                &super::super::super::q6_attention_columns::RowAdmission {
+                    binding: self.binding,
+                    cache: self.cache,
+                    txn,
+                },
                 self.input,
-                super::super::super::q6_attention_columns::Role::GdnQkv,
+                super::super::super::q6_attention_columns::ColumnKey {
+                    layer: self.layer,
+                    role: super::super::super::q6_attention_columns::Role::GdnQkv,
+                },
             )?),
             Some(projection) => {
                 QueuedQkv::Host(chain.import_projected_qkv(projection, self.layer_input(), self.cache, txn)?)

@@ -25,6 +25,29 @@ pub(super) enum Role {
     QsaK,
     QsaV,
 }
+/// Which attention input projection a row belongs to: its layer and the matrix role.
+#[derive(Clone, Copy)]
+pub(super) struct ColumnKey {
+    pub(super) layer: LayerId,
+    pub(super) role: Role,
+}
+
+/// What one projection produces and where its output stays: the row key, and whether the device output is retained
+/// instead of downloaded (GDN QKV only).
+#[derive(Clone, Copy)]
+struct ColumnTarget {
+    key: ColumnKey,
+    is_retained: bool,
+}
+
+/// The binding, weight cache and step transaction that admit a projection row.
+#[derive(Clone, Copy)]
+pub(super) struct RowAdmission<'a, 'x, 'step, 'driver> {
+    pub(super) binding: &'a ModelBinding,
+    pub(super) cache: &'a DenseWeightCache<'x>,
+    pub(super) txn: &'a QwenStepTxn<'step, 'driver>,
+}
+
 #[derive(Clone)]
 enum Provider {
     Gdn(Rc<GdnWeights>),
@@ -60,16 +83,18 @@ pub(super) struct ProjectionRow<'source, 'ctx> {
     retained: Option<(Rc<RetainedColumns<'ctx>>, usize)>,
 }
 
-mod impl_role;
+mod projection_row;
 #[allow(unused_imports)]
-pub(super) use impl_role::project;
+pub(super) use projection_row::project;
 #[allow(unused_imports)]
-pub(super) use impl_role::project_retained;
-mod project_impl_fn;
+pub(super) use projection_row::project_retained;
+mod column_projection;
 #[allow(unused_imports)]
-use project_impl_fn::project_impl;
-mod numeric_fn;
+use column_projection::project_impl;
+mod q6_numeric;
 #[allow(unused_imports)]
-use numeric_fn::numeric;
+use q6_numeric::Q6Job;
 #[allow(unused_imports)]
-use numeric_fn::numeric_retained;
+use q6_numeric::numeric;
+#[allow(unused_imports)]
+use q6_numeric::numeric_retained;

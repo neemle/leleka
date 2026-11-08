@@ -183,16 +183,14 @@ fn wall_scope(role: Role) -> crate::qwen_forward::owner_wall_profile::Scope {
 #[cfg(not(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 fn wall_scope(_role: Role) {}
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn project_impl<'source, 'ctx>(
     binding: &ModelBinding,
     cache: &DenseWeightCache<'ctx>,
     chunk: &QwenChunkTxn<'_, '_>,
-    layer: LayerId,
     inputs: &[&'source ResidualReady],
-    role: Role,
-    retain: bool,
+    target: ColumnTarget,
 ) -> Result<Vec<ProjectionRow<'source, 'ctx>>> {
+    let ColumnTarget { key: ColumnKey { layer, role }, is_retained: retain } = target;
     let _owner_wall_scope = wall_scope(role);
     if retain && role != Role::GdnQkv {
         return Err(Error::IdentityMismatch);
@@ -216,9 +214,10 @@ fn produce_rows<'source, 'ctx>(
     let (cache, matrix, columns) = work;
     let modules = cache.chunk_modules(factory.binding, factory.context)?;
     let (context, rows, tokens) = (factory.context, factory.role.rows(), inputs.len());
+    let job = Q6Job { context, matrix, columns, rows, tokens };
     if retain {
-        let output = numeric_retained(context, matrix, columns, rows, tokens, modules)?;
+        let output = numeric_retained(job, modules)?;
         return retained_rows(factory, inputs, (modules.failure_flag().clone(), output));
     }
-    host_rows(factory, inputs, &numeric(context, matrix, columns, rows, tokens, modules)?)
+    host_rows(factory, inputs, &numeric(job, modules)?)
 }
