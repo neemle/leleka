@@ -3,17 +3,23 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// A tensor to convert and the shard it is read from.
+#[derive(Clone, Copy)]
+pub(super) struct SourceTensor<'a> {
+    pub(super) shard: &'a Shard,
+    pub(super) tensor: &'a gguf::TensorInfo,
+}
+
 /// The pack form of one tensor the engine reads from `dense.bin` when it is stored otherwise. Mirrors
 /// `tools/iq_pack.py::convert` for every source kind: same accept/reject decision, same bytes, same record.
 pub(super) fn convert_tensor(
     input: &mut File,
-    shard: &Shard,
-    tensor: &gguf::TensorInfo,
+    source: SourceTensor<'_>,
     target: u32,
     compat_bf16: bool,
     dense: &mut File,
 ) -> Result<Converted> {
-    let mut conv = Conv::new(shard, tensor, target, compat_bf16);
+    let mut conv = Conv::new(source.shard, source.tensor, target, compat_bf16);
     match target {
         30 => conv.convert_bf16(input, dense),
         1 => conv.convert_f16(input, dense),

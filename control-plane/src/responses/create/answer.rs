@@ -221,17 +221,16 @@ fn assemble_trace(
     when: (u64, bool),
 ) -> Result<ResponseTrace, Response> {
     let (secs, length) = when;
-    ResponseTrace::build_with_terminal(request, items, usage, id, secs, secs, length).map_err(
-        |message| {
-            api_error(
-                StatusCode::BAD_GATEWAY,
-                "server_error",
-                "response_assembly_failed",
-                None,
-                &message,
-            )
-        },
-    )
+    let identity = ResponseIdentity::new(id, secs, secs);
+    ResponseTrace::build_with_terminal(request, items, usage, identity, length).map_err(|message| {
+        api_error(
+            StatusCode::BAD_GATEWAY,
+            "server_error",
+            "response_assembly_failed",
+            None,
+            &message,
+        )
+    })
 }
 
 /// Decode the events of a finished generation, store the response and answer with it.

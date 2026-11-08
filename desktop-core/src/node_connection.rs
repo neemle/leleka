@@ -211,9 +211,9 @@ async fn session(
     let first = hello(&mut client, token, timing).await?;
     let previous = tx.borrow().snapshot.clone();
     validate(&first, previous.as_ref())?;
-    let (stream, current) = open_watch_stream(&mut client, token, timing, &first).await?;
-    publish_ready(tx, &current, &client);
-    follow_updates(&mut client, stream, current, token, timing, tx).await
+    let feed = open_watch_stream(&mut client, token, timing, &first).await?;
+    publish_ready(tx, &feed.current, &client);
+    follow_updates(&mut client, feed, token, timing, tx).await
 }
 
 async fn connect_client(
@@ -226,6 +226,12 @@ async fn connect_client(
         .map_err(|_| Status::unavailable("node unavailable"))
 }
 
+/// An open watch subscription and the snapshot it supplied first.
+struct WatchFeed {
+    stream: tonic::Streaming<proto::Snapshot>,
+    current: proto::Snapshot,
+}
+
 /// Opens the watch from the handshake cursor and reads its first snapshot.
 /// Admission stays closed until the subscription itself supplies a full snapshot.
 async fn open_watch_stream(
@@ -233,7 +239,7 @@ async fn open_watch_stream(
     token: &str,
     timing: Timing,
     first: &proto::Snapshot,
-) -> Result<(tonic::Streaming<proto::Snapshot>, proto::Snapshot), Status> {
+) -> Result<WatchFeed, Status> {
     let cursor = proto::Cursor {
         agent_epoch: first.agent_epoch.clone(),
         sequence: first.sequence,
@@ -248,7 +254,7 @@ async fn open_watch_stream(
         .map_err(|_| Status::deadline_exceeded("node snapshot timeout"))??
         .ok_or_else(|| Status::unavailable("node subscription closed"))?;
     validate(&current, Some(first))?;
-    Ok((stream, current))
+    Ok(WatchFeed { stream, current })
 }
 
 fn publish_ready(
@@ -267,12 +273,15 @@ fn publish_ready(
 /// Applies watch events and heartbeat handshakes until the node misbehaves or the stream ends.
 async fn follow_updates(
     client: &mut NodeClient<Channel>,
-    mut stream: tonic::Streaming<proto::Snapshot>,
-    mut current: proto::Snapshot,
+    feed: WatchFeed,
     token: &str,
     timing: Timing,
     tx: &watch::Sender<State>,
 ) -> Result<(), Status> {
+    let WatchFeed {
+        mut stream,
+        mut current,
+    } = feed;
     let mut heartbeat = tokio::time::interval(timing.heartbeat);
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     heartbeat.tick().await;

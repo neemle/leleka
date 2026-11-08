@@ -255,12 +255,16 @@ impl Rebuild {
         if t.kind != bt.kind
             || t.dimensions != bt.dimensions
             || !same_bytes(
-                &mut self.new_file,
-                self.new_start + t.offset,
-                &mut self.old_file,
-                self.old_start + bt.offset,
-                t.bytes,
-                bt.bytes,
+                FileRun {
+                    file: &mut self.new_file,
+                    offset: self.new_start + t.offset,
+                    len: t.bytes,
+                },
+                FileRun {
+                    file: &mut self.old_file,
+                    offset: self.old_start + bt.offset,
+                    len: bt.bytes,
+                },
             )?
         {
             return Err(format!(

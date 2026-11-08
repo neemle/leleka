@@ -44,16 +44,38 @@ impl<'a> Stamp<'a> {
     }
 }
 
+/// The id of a response and the times it was created and completed (Unix seconds).
+#[derive(Clone, Copy, Debug)]
+pub struct ResponseIdentity<'a> {
+    pub id: &'a str,
+    pub created_at: u64,
+    pub completed_at: u64,
+}
+
+impl<'a> ResponseIdentity<'a> {
+    /// The identity of response `id`, created and completed at the given Unix seconds.
+    pub fn new(id: &'a str, created_at: u64, completed_at: u64) -> Self {
+        Self {
+            id,
+            created_at,
+            completed_at,
+        }
+    }
+}
+
 impl ResponseTrace {
     pub fn build_with_terminal(
         request: &CreateRequest,
         items: &[OutputItem],
         usage: Usage,
-        id: &str,
-        created_at: u64,
-        completed_at: u64,
+        identity: ResponseIdentity<'_>,
         incomplete: bool,
     ) -> Result<Self, String> {
+        let ResponseIdentity {
+            id,
+            created_at,
+            completed_at,
+        } = identity;
         let stamp = Stamp::new(id, created_at, completed_at, incomplete);
         validate_inputs(request, items, &usage, stamp)?;
         let mut response = initial_response(request, stamp)?;
@@ -234,11 +256,9 @@ impl ResponseTrace {
         request: &CreateRequest,
         items: &[OutputItem],
         usage: Usage,
-        id: &str,
-        created_at: u64,
-        completed_at: u64,
+        identity: ResponseIdentity<'_>,
     ) -> Result<Self, String> {
-        Self::build_with_terminal(request, items, usage, id, created_at, completed_at, false)
+        Self::build_with_terminal(request, items, usage, identity, false)
     }
 }
 

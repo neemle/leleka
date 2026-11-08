@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use strata_control::app::{AppState, EngineLink, ModelView, router};
-use strata_control::backend_worker::{BackendWorkerConfig, run_backend_worker};
+use strata_control::backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker};
 use strata_control::tokenizer::Tokenizer;
 use strata_control::worker::{WorkerState, WorkerStatus};
 use strata_desktop_core::runtime_rpc::RuntimeServer;
@@ -175,8 +175,10 @@ impl Stack {
             config,
             status.clone(),
             stop_rx,
-            requests_rx,
-            control_rx,
+            WorkerInbox {
+                requests: requests_rx,
+                control: control_rx,
+            },
         ));
         let state = app_state(&status, requests, control, tokenizer, prefix_view);
         let (base, server) = serve_router(state).await;

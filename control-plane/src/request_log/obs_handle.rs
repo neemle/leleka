@@ -60,11 +60,14 @@ impl ObsHandle {
 /// is recorded here.
 pub async fn observe(State(observe): State<Observe>, request: Request, next: Next) -> Response {
     let endpoint = endpoint_index(request.uri().path());
-    let ctx = Arc::new(ReqCtx::new(
-        uuid::Uuid::new_v4().to_string(),
+    let identity = ReqIdentity {
+        id: uuid::Uuid::new_v4().to_string(),
         endpoint,
-        session_tag(request.headers()),
-        observe.model.clone(),
+        sid: session_tag(request.headers()),
+        model: observe.model.clone(),
+    };
+    let ctx = Arc::new(ReqCtx::new(
+        identity,
         Some(observe.memory.clone()),
         observe.clock.clone(),
     ));

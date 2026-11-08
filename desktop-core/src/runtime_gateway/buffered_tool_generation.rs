@@ -101,10 +101,13 @@ pub(super) async fn validated_tool_generation(
     registry: Registry,
     index: usize,
     plan: crate::runtime_tools::ToolPlan,
-    initial_request: proto::GenerateRequest,
-    initial_stream: RuntimeGeneration,
-    mode_identity_digest: String,
+    dispatch: ToolDispatch,
 ) -> ToolOutcome {
+    let ToolDispatch {
+        request: initial_request,
+        stream: initial_stream,
+        mode_identity_digest,
+    } = dispatch;
     let mut stream = initial_stream;
     let mut actual_usage = proto::Usage::default();
     for attempt in 0..2 {
@@ -148,7 +151,7 @@ async fn retry_stream(
 }
 
 /// A tool request that the runtime accepted: the request as sent, its stream and the mode the model was loaded in.
-struct ToolDispatch {
+pub(super) struct ToolDispatch {
     request: proto::GenerateRequest,
     stream: RuntimeGeneration,
     mode_identity_digest: String,
@@ -192,13 +195,7 @@ pub(super) async fn tool_responses(registry: Registry, index: usize, value: Valu
         format!("resp_{}", dispatch.request.request_id.replace('-', "")),
         registry.0.peers[index].config.id.clone(),
     );
-    let ToolDispatch {
-        request,
-        stream,
-        mode_identity_digest,
-    } = dispatch;
-    let completion =
-        validated_tool_generation(registry, index, plan, request, stream, mode_identity_digest);
+    let completion = validated_tool_generation(registry, index, plan, dispatch);
     if value.get("stream") == Some(&Value::Bool(true)) {
         tool_event_stream(publisher, completion)
     } else {

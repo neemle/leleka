@@ -267,9 +267,20 @@ fn nested_geometry(
     let TensorData::Nested { group, nesting, planes_min, planes_max, scales, books, planes } =
         &tensor.data else { unreachable!() };
     let levels = u8::try_from(planes.len()).map_err(|_| "too many KAR planes")?;
-    #[rustfmt::skip]
-    let layout = nested_layout(cursor, n_elements, *group, *nesting, *planes_min, *planes_max, levels)?;
-    validate_nested_slices(tensor.name, &layout, *group, scales, books, planes)?;
+    let params = NestedGeometry {
+        group: *group,
+        nesting: *nesting,
+        planes_min: *planes_min,
+        planes_max: *planes_max,
+        levels,
+    };
+    let layout = nested_layout(cursor, n_elements, params)?;
+    let slices = NestedSlices {
+        scales,
+        books,
+        planes,
+    };
+    validate_nested_slices(tensor.name, &layout, *group, slices)?;
     totals.absorb(&layout, *planes_min, *planes_max)?;
     Ok(Geometry::from(&layout))
 }
@@ -283,8 +294,14 @@ fn nested_file_geometry(
     #[rustfmt::skip]
     let TensorData::NestedFile { group, nesting, planes_min, planes_max, levels, bytes, .. } =
         &tensor.data else { unreachable!() };
-    #[rustfmt::skip]
-    let layout = nested_layout(cursor, n_elements, *group, *nesting, *planes_min, *planes_max, *levels)?;
+    let params = NestedGeometry {
+        group: *group,
+        nesting: *nesting,
+        planes_min: *planes_min,
+        planes_max: *planes_max,
+        levels: *levels,
+    };
+    let layout = nested_layout(cursor, n_elements, params)?;
     if *bytes != layout.section_bytes {
         return Err(format!(
             "{}: nested file section size mismatch",

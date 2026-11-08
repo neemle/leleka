@@ -81,6 +81,12 @@ pub struct BackendWorkerConfig {
 
 type Engine = Arc<Mutex<Box<dyn api::Backend>>>;
 
+/// What reaches the worker from outside: the generation requests and the control messages.
+pub struct WorkerInbox {
+    pub requests: mpsc::Receiver<GenerationCommand>,
+    pub control: mpsc::Receiver<Control>,
+}
+
 enum Served {
     Done,
     /// The engine is gone or violated the contract; attach again.

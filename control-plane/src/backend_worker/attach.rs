@@ -56,16 +56,15 @@ impl AttachLoop {
         config: BackendWorkerConfig,
         status: Arc<RwLock<WorkerStatus>>,
         shutdown: watch::Receiver<bool>,
-        requests: mpsc::Receiver<GenerationCommand>,
-        control: mpsc::Receiver<Control>,
+        inbox: WorkerInbox,
     ) -> Self {
         Self {
             engine,
             config,
             status,
             shutdown,
-            requests,
-            control,
+            requests: inbox.requests,
+            control: inbox.control,
             waiting: Vec::new(),
             attached_before: false,
             requests_closed: false,
@@ -321,15 +320,12 @@ impl AttachLoop {
     ) -> Option<Flow> {
         self.status.write().await.last_activity = Some(command.request.obs.now());
         let _activity = command.activity.take();
-        let served = serve_one(
-            &self.engine,
-            &self.config,
-            &self.status,
-            &mut self.shutdown,
-            &mut command,
-            loaded,
-        )
-        .await;
+        let ctx = Context {
+            engine: &self.engine,
+            config: &self.config,
+            status: &self.status,
+        };
+        let served = serve_one(ctx, &mut self.shutdown, &mut command, loaded).await;
         self.after_request(served, &command).await
     }
 

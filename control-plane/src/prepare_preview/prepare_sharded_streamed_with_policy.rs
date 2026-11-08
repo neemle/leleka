@@ -8,8 +8,7 @@ pub(super) fn prepare_sharded_streamed_with_policy(
     source_dir: &Path,
     destination: &Path,
     levels: u8,
-    max_part_elements: u64,
-    ple_part_elements: Option<u64>,
+    limits: PartLimits,
 ) -> Result<PreviewSummary, String> {
     require_levels(
         levels,
@@ -17,8 +16,7 @@ pub(super) fn prepare_sharded_streamed_with_policy(
     )?;
     require_free_destination(destination)?;
     let identity = derived_mixed::fingerprint_shards(manifest, source_dir)?;
-    let archive_parts =
-        plan_stream_parts(&identity, source_dir, max_part_elements, ple_part_elements)?;
+    let archive_parts = plan_stream_parts(&identity, source_dir, limits)?;
     let archive_tensor_count = archive_parts.iter().map(Vec::len).sum::<usize>();
     require_stream_budget(&archive_parts, archive_tensor_count, destination, levels)?;
     let staging = staging_dir(destination, "stream-parts")?;
@@ -30,7 +28,7 @@ pub(super) fn prepare_sharded_streamed_with_policy(
         levels,
     };
     let encoding = run.encode(archive_tensor_count)?;
-    write_streamed_preview(destination, &run, ple_part_elements, encoding)
+    write_streamed_preview(destination, &run, limits.ple_part_elements, encoding)
 }
 
 fn require_free_destination(destination: &Path) -> Result<(), String> {
@@ -45,13 +43,12 @@ fn require_free_destination(destination: &Path) -> Result<(), String> {
 fn plan_stream_parts(
     identity: &derived_mixed::ShardedIdentity,
     source_dir: &Path,
-    max_part_elements: u64,
-    ple_part_elements: Option<u64>,
+    limits: PartLimits,
 ) -> Result<Vec<Vec<stream_parts::PartIdentity>>, String> {
-    if let Some(limit) = ple_part_elements {
+    if let Some(limit) = limits.ple_part_elements {
         stream_parts::plan_shards_with_ple_limit(identity, source_dir, limit)
     } else {
-        stream_parts::plan_shards_with_limit(identity, source_dir, max_part_elements)
+        stream_parts::plan_shards_with_limit(identity, source_dir, limits.max_part_elements)
     }
 }
 

@@ -3,19 +3,17 @@
 
 use std::io::{Read, Seek};
 
-use crate::{gguf_f32_stream, kar_codec};
+use crate::{gguf_f32_stream, gguf_f32_stream::TensorSpan, kar_codec};
 
 pub const MAX_SAMPLE_VALUES: usize = 65_536;
 
 pub fn sample_normalized<R: Read + Seek>(
     reader: &mut R,
-    absolute_offset: u64,
-    source_kind: u32,
-    source_bytes: u64,
-    elements: u64,
+    span: TensorSpan,
     source_digest: [u8; 32],
     max_samples: usize,
 ) -> Result<Vec<f32>, String> {
+    let elements = span.elements;
     if elements == 0 || max_samples == 0 || max_samples > MAX_SAMPLE_VALUES {
         return Err("invalid KAR sample size or tensor element count".into());
     }
@@ -24,43 +22,19 @@ pub fn sample_normalized<R: Read + Seek>(
         .checked_mul(32)
         .ok_or("KAR sampled tensor size overflow")?;
     let targets = sample_targets(padded, max_samples, source_digest);
-    sample_by_size(
-        reader,
-        absolute_offset,
-        source_kind,
-        source_bytes,
-        elements,
-        &targets,
-    )
+    sample_by_size(reader, span, &targets)
 }
 
 /// Large tensors are sampled sparsely, seeking to the sampled groups only.
 fn sample_by_size<R: Read + Seek>(
     reader: &mut R,
-    absolute_offset: u64,
-    source_kind: u32,
-    source_bytes: u64,
-    elements: u64,
+    span: TensorSpan,
     targets: &[u64],
 ) -> Result<Vec<f32>, String> {
-    if elements > 1_048_576 {
-        sample_sparse(
-            reader,
-            absolute_offset,
-            source_kind,
-            source_bytes,
-            elements,
-            targets,
-        )
+    if span.elements > 1_048_576 {
+        sample_sparse(reader, span, targets)
     } else {
-        sample_dense(
-            reader,
-            absolute_offset,
-            source_kind,
-            source_bytes,
-            elements,
-            targets,
-        )
+        sample_dense(reader, span, targets)
     }
 }
 
@@ -83,18 +57,16 @@ fn sample_targets(padded: u64, max_samples: usize, source_digest: [u8; 32]) -> V
 
 fn sample_dense<R: Read + Seek>(
     reader: &mut R,
-    absolute_offset: u64,
-    source_kind: u32,
-    source_bytes: u64,
-    elements: u64,
+    span: TensorSpan,
     targets: &[u64],
 ) -> Result<Vec<f32>, String> {
+    let elements = span.elements;
     let mut collector = Collector::new(targets);
     let decoded_bytes = gguf_f32_stream::visit(
         reader,
-        absolute_offset,
-        source_kind,
-        source_bytes,
+        span.absolute_offset,
+        span.source_kind,
+        span.source_bytes,
         |_, f32_bytes| collector.push_words(f32_bytes, elements),
     )?;
     if collector.seen != elements
@@ -169,12 +141,15 @@ impl<'a> Collector<'a> {
 
 fn sample_sparse<R: Read + Seek>(
     reader: &mut R,
-    absolute_offset: u64,
-    source_kind: u32,
-    source_bytes: u64,
-    elements: u64,
+    span: TensorSpan,
     targets: &[u64],
 ) -> Result<Vec<f32>, String> {
+    let TensorSpan {
+        absolute_offset,
+        source_kind,
+        source_bytes,
+        elements,
+    } = span;
     let geometry = checked_geometry(source_kind, elements, source_bytes)?;
     let mut sampled = Vec::with_capacity(targets.len());
     let mut normalized = [0.0f32; 32];
@@ -271,16 +246,13 @@ mod tests {
             .iter()
             .flat_map(|value| value.to_le_bytes())
             .collect::<Vec<_>>();
-        let sample = sample_normalized(
-            &mut Cursor::new(bytes.clone()),
-            0,
-            0,
-            bytes.len() as u64,
-            weights.len() as u64,
-            [7; 32],
-            64,
-        )
-        .unwrap();
+        let span = TensorSpan {
+            absolute_offset: 0,
+            source_kind: 0,
+            source_bytes: bytes.len() as u64,
+            elements: weights.len() as u64,
+        };
+        let sample = sample_normalized(&mut Cursor::new(bytes.clone()), span, [7; 32], 64).unwrap();
         assert_eq!(
             sample,
             kar_codec::normalize_for_calibration(&weights, 32)
@@ -298,18 +270,13 @@ mod tests {
             .iter()
             .flat_map(|value| value.to_le_bytes())
             .collect::<Vec<_>>();
-        let run = || {
-            sample_normalized(
-                &mut Cursor::new(&bytes),
-                0,
-                0,
-                bytes.len() as u64,
-                2048,
-                [3; 32],
-                32,
-            )
-            .unwrap()
+        let span = TensorSpan {
+            absolute_offset: 0,
+            source_kind: 0,
+            source_bytes: bytes.len() as u64,
+            elements: 2048,
         };
+        let run = || sample_normalized(&mut Cursor::new(&bytes), span, [3; 32], 32).unwrap();
         assert_eq!(run(), run());
         assert_eq!(run().len(), 32);
     }
@@ -319,16 +286,13 @@ mod tests {
         let mut block = [0u8; iq3_s::BLOCK_BYTES];
         block[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
         let source = block.repeat(257);
-        let sample = sample_normalized(
-            &mut Cursor::new(&source),
-            0,
-            21,
-            source.len() as u64,
-            (257 * iq3_s::BLOCK_ELEMENTS) as u64,
-            [9; 32],
-            64,
-        )
-        .unwrap();
+        let span = TensorSpan {
+            absolute_offset: 0,
+            source_kind: 21,
+            source_bytes: source.len() as u64,
+            elements: (257 * iq3_s::BLOCK_ELEMENTS) as u64,
+        };
+        let sample = sample_normalized(&mut Cursor::new(&source), span, [9; 32], 64).unwrap();
         assert_eq!(sample.len(), 64);
         assert!(sample.iter().all(|value| *value == 1.0));
     }
@@ -353,25 +317,14 @@ mod tests {
 
     fn assert_sparse_matches_full(kind: u32, bytes: &[u8], elements: u64) {
         let targets = sparse_targets(elements, 11);
-        let full = sample_normalized(
-            &mut Cursor::new(bytes),
-            0,
-            kind,
-            bytes.len() as u64,
+        let span = TensorSpan {
+            absolute_offset: 0,
+            source_kind: kind,
+            source_bytes: bytes.len() as u64,
             elements,
-            [11; 32],
-            64,
-        )
-        .unwrap();
-        let sparse = sample_sparse(
-            &mut Cursor::new(bytes),
-            0,
-            kind,
-            bytes.len() as u64,
-            elements,
-            &targets,
-        )
-        .unwrap();
+        };
+        let full = sample_normalized(&mut Cursor::new(bytes), span, [11; 32], 64).unwrap();
+        let sparse = sample_sparse(&mut Cursor::new(bytes), span, &targets).unwrap();
         assert_eq!(sparse, full);
     }
 

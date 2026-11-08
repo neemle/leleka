@@ -99,7 +99,7 @@ use tool_recovery::{at_end_plan, finish_generation, log_tool_notes, tool_call_re
 
 // The pure part of the protocol lives in `leleka-gateway-domain`; the old paths stay.
 pub use leleka_gateway_domain::responses::{
-    CreateRequest, OutputItem, ResponseTrace, TextFormat, TextOptions, Usage,
+    CreateRequest, OutputItem, ResponseIdentity, ResponseTrace, TextFormat, TextOptions, Usage,
 };
 #[allow(unused_imports)]
 use leleka_gateway_domain::responses::{

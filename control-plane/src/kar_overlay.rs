@@ -11,7 +11,10 @@ use std::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{gguf, kar, kar_codec, kar_sample, kar_stream_encode, kar_writer, model::Manifest};
+use crate::{
+    gguf, gguf_f32_stream, kar, kar_codec, kar_sample, kar_stream_encode, kar_writer,
+    model::Manifest,
+};
 
 #[derive(Deserialize)]
 struct Candidates {

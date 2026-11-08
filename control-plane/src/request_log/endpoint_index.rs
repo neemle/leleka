@@ -84,22 +84,27 @@ fn profile_from_env() -> Option<String> {
         .filter(|p| !p.is_empty())
 }
 
+/// Who a request is: its id, the endpoint it asked for, its session tag and the model it was sent to.
+pub struct ReqIdentity {
+    pub id: String,
+    pub endpoint: usize,
+    pub sid: Option<String>,
+    pub model: Option<String>,
+}
+
 impl ReqCtx {
     pub fn new(
-        id: String,
-        endpoint: usize,
-        sid: Option<String>,
-        model: Option<String>,
+        identity: ReqIdentity,
         memory: Option<Arc<crate::memory_view::MemoryView>>,
         clock: crate::ports::SharedClock,
     ) -> Self {
         Self {
             state: Mutex::new(Live {
-                id,
-                sid,
-                endpoint,
+                id: identity.id,
+                sid: identity.sid,
+                endpoint: identity.endpoint,
                 stream: None,
-                model,
+                model: identity.model,
                 profile: profile_from_env(),
                 admitted: clock.now(),
                 engine_start: None,

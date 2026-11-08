@@ -72,11 +72,11 @@ impl Quantized {
 
 /// Identity of the source tensor a section is derived from.
 #[derive(Clone, Copy)]
-struct SourceTensorRef<'a> {
-    name: &'a str,
-    dimensions: &'a [u64],
-    digest: [u8; 32],
-    offset: u64,
+pub(super) struct SourceTensorRef<'a> {
+    pub(super) name: &'a str,
+    pub(super) dimensions: &'a [u64],
+    pub(super) digest: [u8; 32],
+    pub(super) offset: u64,
 }
 
 fn relative_l2_error(weights: &[f32], decoded: &[f32]) -> f64 {
@@ -114,11 +114,8 @@ fn prepared_tensor(
 }
 
 pub(super) fn encode_preview_tensor(
-    name: &str,
-    dimensions: &[u64],
+    source: SourceTensorRef<'_>,
     weights: &[f32],
-    source_digest: [u8; 32],
-    source_offset: u64,
     section_path: &Path,
     levels: u8,
 ) -> Result<(PreparedTensor, f64), String> {
@@ -126,12 +123,6 @@ pub(super) fn encode_preview_tensor(
     let plane_refs = quantized.plane_refs();
     let relative_l2 = quantized.relative_l2(weights, &plane_refs)?;
     let books = quantized.book_refs();
-    let source = SourceTensorRef {
-        name,
-        dimensions,
-        digest: source_digest,
-        offset: source_offset,
-    };
     let coded_tensor = quantized.tensor(source, &books, &plane_refs);
     let section = kar_writer::write_nested_section(section_path, &coded_tensor)?;
     let prepared = prepared_tensor(source, section_path, &section);
@@ -151,14 +142,11 @@ pub fn verify_sharded(
     source_dir: &Path,
     archive_path: &Path,
 ) -> Result<kar::Summary, String> {
-    verify_sharded_inner(
-        manifest,
-        source_dir,
-        archive_path,
-        None,
-        stream_parts::MAX_PART_ELEMENTS,
-        None,
-    )
+    let limits = PartLimits {
+        max_part_elements: stream_parts::MAX_PART_ELEMENTS,
+        ple_part_elements: None,
+    };
+    verify_sharded_inner(manifest, source_dir, archive_path, None, limits)
 }
 
 pub fn verify_sharded_streamed(
@@ -170,14 +158,11 @@ pub fn verify_sharded_streamed(
     if !(1..=8).contains(&levels) {
         return Err("streamed sharded verification requires 1..=8 KAR levels".into());
     }
-    verify_sharded_inner(
-        manifest,
-        source_dir,
-        archive_path,
-        Some(levels),
-        stream_parts::MAX_PART_ELEMENTS,
-        None,
-    )
+    let limits = PartLimits {
+        max_part_elements: stream_parts::MAX_PART_ELEMENTS,
+        ple_part_elements: None,
+    };
+    verify_sharded_inner(manifest, source_dir, archive_path, Some(levels), limits)
 }
 
 pub fn verify_sharded_streamed_ple(
@@ -191,14 +176,11 @@ pub fn verify_sharded_streamed_ple(
     if !(1..=8).contains(&levels) {
         return Err("streamed sharded verification requires 1..=8 KAR levels".into());
     }
-    verify_sharded_inner(
-        manifest,
-        source_dir,
-        archive_path,
-        Some(levels),
-        stream_parts::MAX_PART_ELEMENTS,
-        Some(ple_part_elements),
-    )
+    let limits = PartLimits {
+        max_part_elements: stream_parts::MAX_PART_ELEMENTS,
+        ple_part_elements: Some(ple_part_elements),
+    };
+    verify_sharded_inner(manifest, source_dir, archive_path, Some(levels), limits)
 }
 
 pub(super) fn verify_sharded_inner(
@@ -206,12 +188,11 @@ pub(super) fn verify_sharded_inner(
     source_dir: &Path,
     archive_path: &Path,
     streamed_levels: Option<u8>,
-    max_part_elements: u64,
-    ple_part_elements: Option<u64>,
+    limits: PartLimits,
 ) -> Result<kar::Summary, String> {
     let identity = derived_mixed::fingerprint_shards(manifest, source_dir)?;
     let archive_parts = streamed_levels
-        .map(|_| plan_verified_parts(&identity, source_dir, max_part_elements, ple_part_elements))
+        .map(|_| plan_verified_parts(&identity, source_dir, limits))
         .transpose()?;
     let (summary, sources) = kar::verify_with_sources(archive_path)?;
     let parts = archive_parts.as_deref();
@@ -219,7 +200,7 @@ pub(super) fn verify_sharded_inner(
     require_sharded_sources(&identity, parts, &sources)?;
     let policy = StreamPolicy {
         levels: streamed_levels,
-        ple_part_elements,
+        ple_part_elements: limits.ple_part_elements,
     };
     require_sharded_provenance(&identity, parts, archive_path, &summary, policy)?;
     Ok(summary)

@@ -1,7 +1,7 @@
 //! Request validation: structured output, token budget, malformed calls, declarations and Codex hints.
 
 use super::super::*;
-use super::fixtures::{make_request, usage};
+use super::fixtures::{make_request, test_identity, usage};
 
 fn text_item(text: &str) -> OutputItem {
     OutputItem::Text {
@@ -21,10 +21,10 @@ fn structured_output_rejects_invalid_json_and_external_refs() {
         "type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]
     }));
     let item = text_item("{\"ok\":false}");
-    assert!(ResponseTrace::build(&request, &[item], usage(), "resp_valid", 1, 2).is_ok());
+    assert!(ResponseTrace::build(&request, &[item], usage(), test_identity("resp_valid")).is_ok());
     let item = text_item("{\"ok\":1}");
     assert!(
-        ResponseTrace::build(&request, &[item], usage(), "resp_invalid", 1, 2)
+        ResponseTrace::build(&request, &[item], usage(), test_identity("resp_invalid"))
             .unwrap_err()
             .contains("violates schema")
     );
@@ -32,7 +32,7 @@ fn structured_output_rejects_invalid_json_and_external_refs() {
         schema_request(json!({"type": "object", "$ref": "https://example.invalid/schema.json"}));
     let item = text_item("{}");
     assert!(
-        ResponseTrace::build(&request, &[item], usage(), "resp_remote", 1, 2)
+        ResponseTrace::build(&request, &[item], usage(), test_identity("resp_remote"))
             .unwrap_err()
             .contains("external $ref")
     );
@@ -47,9 +47,7 @@ fn token_budget_creates_incomplete_terminal_response() {
             deltas: vec!["partial".into()],
         }],
         usage(),
-        "resp_limited",
-        1,
-        2,
+        test_identity("resp_limited"),
         true,
     )
     .unwrap();
@@ -71,7 +69,7 @@ fn malformed_tool_calls_never_produce_a_completed_trace() {
         argument_deltas: vec!["{bad".into()],
     };
     assert!(
-        ResponseTrace::build(&request, &[call], usage(), "resp_bad", 1, 2)
+        ResponseTrace::build(&request, &[call], usage(), test_identity("resp_bad"))
             .unwrap_err()
             .contains("JSON object")
     );
@@ -86,7 +84,7 @@ fn malformed_tool_calls_never_produce_a_completed_trace() {
         argument_deltas: vec!["{\"n\":\"wrong\"}".into()],
     };
     assert!(
-        ResponseTrace::build(&request, &[call], usage(), "resp_bad_schema", 1, 2)
+        ResponseTrace::build(&request, &[call], usage(), test_identity("resp_bad_schema"))
             .unwrap_err()
             .contains("violate schema")
     );
@@ -118,7 +116,7 @@ fn tool_only_response_can_precede_structured_text() {
         call_id: "call_1".into(),
         argument_deltas: vec!["{}".into()],
     };
-    assert!(ResponseTrace::build(&request, &[call], usage(), "resp_tool", 1, 2).is_ok());
+    assert!(ResponseTrace::build(&request, &[call], usage(), test_identity("resp_tool")).is_ok());
 }
 
 /// Fields Codex sends that select nothing on a local single-model server.

@@ -228,8 +228,11 @@ fn streamed_sharded_archive_roundtrips_partitioned_tensor_records() {
         prepare_sharded_streamed_with_limit(&manifest, &directory, &archive, 2, 256).unwrap();
     assert_eq!(result.archive.tensor_count, 3);
     assert_distortions_match(&result);
-    let verified =
-        verify_sharded_inner(&manifest, &directory, &archive, Some(2), 256, None).unwrap();
+    let limits = PartLimits {
+        max_part_elements: 256,
+        ple_part_elements: None,
+    };
+    let verified = verify_sharded_inner(&manifest, &directory, &archive, Some(2), limits).unwrap();
     assert_eq!(verified, result.archive);
     assert!(verify_sharded_streamed(&manifest, &directory, &archive, 2).is_err());
     assert_partition_records(&archive, &dense, result.provenance_path.unwrap());

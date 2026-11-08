@@ -17,10 +17,13 @@ pub fn analyze(
         return Err("KAR source digest changed after verification".into());
     }
     let parts = stream_parts::plan_shards(&identity, source_dir)?;
+    let source = SourceShards {
+        dir: source_dir,
+        identity: &identity,
+        parts: &parts,
+    };
     sample_records(
-        source_dir,
-        &identity,
-        &parts,
+        source,
         VerifiedRangeDecoder::open(archive_path)?,
         levels,
         archive_sha256,
@@ -48,10 +51,13 @@ pub fn analyze_previously_verified(
     levels: u8,
 ) -> Result<Report, String> {
     let checked = previous::load(manifest, source_dir, archive_path, levels)?;
+    let source = SourceShards {
+        dir: source_dir,
+        identity: &checked.identity,
+        parts: &checked.parts,
+    };
     sample_records(
-        source_dir,
-        &checked.identity,
-        &checked.parts,
+        source,
         VerifiedRangeDecoder::open_previously_verified(archive_path)?,
         levels,
         checked.provenance.archive_sha256,

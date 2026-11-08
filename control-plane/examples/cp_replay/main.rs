@@ -54,7 +54,7 @@ use leleka_backend_api::{
 use serde_json::{Value, json};
 use strata_control::{
     app::{AppState, router},
-    backend_worker::{BackendWorkerConfig, run_backend_worker},
+    backend_worker::{BackendWorkerConfig, WorkerInbox, run_backend_worker},
     stage_trace,
     tokenizer::Tokenizer,
     worker::{WorkerState, WorkerStatus},

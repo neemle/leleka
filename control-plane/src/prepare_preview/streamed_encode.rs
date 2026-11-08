@@ -127,6 +127,16 @@ impl StreamedRun<'_> {
     }
 }
 
+/// Where the part's source bytes sit in the shard file, and how many elements they decode to.
+fn part_span(absolute: u64, part: &stream_parts::PartIdentity) -> gguf_f32_stream::TensorSpan {
+    gguf_f32_stream::TensorSpan {
+        absolute_offset: absolute,
+        source_kind: part.source_kind,
+        source_bytes: part.source_bytes,
+        elements: part.derived_bytes / 4,
+    }
+}
+
 fn encode_part(
     source: &mut File,
     absolute: u64,
@@ -134,12 +144,10 @@ fn encode_part(
     section_path: &Path,
     levels: u8,
 ) -> Result<EncodedPart, String> {
+    let span = part_span(absolute, part);
     let sample = kar_sample::sample_normalized(
         source,
-        absolute,
-        part.source_kind,
-        part.source_bytes,
-        part.derived_bytes / 4,
+        span,
         part.source_sha256,
         kar_sample::MAX_SAMPLE_VALUES,
     )?;
@@ -158,10 +166,7 @@ fn encode_nested_part(
 ) -> Result<EncodedPart, String> {
     let result = kar_stream_encode::encode_section(
         source,
-        absolute,
-        part.source_kind,
-        part.source_bytes,
-        part.derived_bytes / 4,
+        part_span(absolute, part),
         calibration,
         section_path,
     )?;

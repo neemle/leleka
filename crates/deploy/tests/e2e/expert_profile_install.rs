@@ -65,14 +65,12 @@ impl Scene {
 
     /// The plan of an `up` with these extra flags.
     async fn plan(&self, extra: &[&str]) -> (Context, Vec<Step>) {
-        let opts = up_options_with(
-            &self.fixture,
-            &self.bin_src,
-            &self.cublas,
-            &self.mtp,
-            &self.profile_file,
-            extra,
-        );
+        let sources = UpSources {
+            bin_src: &self.bin_src,
+            cublas: &self.cublas,
+            mtp: &self.mtp,
+        };
+        let opts = up_options_with(&self.fixture, sources, &self.profile_file, extra);
         let ctx = healthy_context(&opts);
         let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
         (ctx, steps)
@@ -177,14 +175,12 @@ async fn first_start_installs_the_embedded_expert_profile_without_a_network() {
     mtp_source(&mtp);
     // The real 3080 profile pins the upstream table; no --no-expert-tier, no --expert-profile-file, no network tool on
     // PATH.
-    let opts = up_options_with(
-        &fixture,
-        &bin_src,
-        &cublas,
-        &mtp,
-        "rtx3080-16g",
-        &["--no-fetch"],
-    );
+    let sources = UpSources {
+        bin_src: &bin_src,
+        cublas: &cublas,
+        mtp: &mtp,
+    };
+    let opts = up_options_with(&fixture, sources, "rtx3080-16g", &["--no-fetch"]);
     let mut ctx = healthy_context(&opts);
     ctx.facts.tools.insert("curl".into(), false);
     ctx.facts.tools.insert("wget".into(), false);

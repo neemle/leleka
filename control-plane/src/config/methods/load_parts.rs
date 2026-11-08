@@ -30,18 +30,20 @@ pub(super) struct Surface {
     pub(super) mcp_settings: crate::mcp::Settings,
 }
 
+/// The checked sections of the file, each read once before the `Config` is built.
+pub(super) struct CheckedSections {
+    pub(super) limits: Limits,
+    pub(super) engine: EngineSection,
+    pub(super) side: EngineSide,
+    pub(super) identity: Identity,
+    pub(super) surface: Surface,
+}
+
 impl Config {
     /// The `Config` of a checked file; every field is named once, in the order of the struct.
     #[rustfmt::skip]
-    pub(super) fn assemble(
-        file: FileConfig,
-        limits: Limits,
-        engine: EngineSection,
-        side: EngineSide,
-        identity: Identity,
-        surface: Surface,
-        tool_call_recovery: bool,
-    ) -> Self {
+    pub(super) fn assemble(file: FileConfig, sections: CheckedSections, tool_call_recovery: bool) -> Self {
+        let CheckedSections { limits, engine, side, identity, surface } = sections;
         Self {
             queue_timeout: limits.queue_timeout_s.map(Duration::from_secs),
             response_history_dir: identity.response_history_dir,

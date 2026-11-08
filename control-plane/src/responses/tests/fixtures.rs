@@ -25,6 +25,11 @@ pub(in super::super) fn usage() -> Usage {
     }
 }
 
+/// The identity every test response has: created at 1, completed at 2.
+pub(in super::super) fn test_identity(id: &str) -> ResponseIdentity<'_> {
+    ResponseIdentity::new(id, 1, 2)
+}
+
 /// The byte alphabet plus the four specials (ids 256..260) the tests use.
 fn test_vocabulary() -> Map<String, Value> {
     let mut vocabulary = Map::new();

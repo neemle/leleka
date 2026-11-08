@@ -12,16 +12,22 @@ pub(super) struct StreamPolicy {
     pub(super) ple_part_elements: Option<u64>,
 }
 
+/// How the tensors of a sharded source are split into parts: the general limit, and the PLE limit when one is set.
+#[derive(Clone, Copy)]
+pub(super) struct PartLimits {
+    pub(super) max_part_elements: u64,
+    pub(super) ple_part_elements: Option<u64>,
+}
+
 pub(super) fn plan_verified_parts(
     identity: &derived_mixed::ShardedIdentity,
     source_dir: &Path,
-    max_part_elements: u64,
-    ple_part_elements: Option<u64>,
+    limits: PartLimits,
 ) -> Result<Vec<Vec<stream_parts::PartIdentity>>, String> {
-    if let Some(limit) = ple_part_elements {
+    if let Some(limit) = limits.ple_part_elements {
         stream_parts::plan_shards_with_ple_limit(identity, source_dir, limit)
     } else {
-        stream_parts::plan_shards_with_limit(identity, source_dir, max_part_elements)
+        stream_parts::plan_shards_with_limit(identity, source_dir, limits.max_part_elements)
     }
 }
 

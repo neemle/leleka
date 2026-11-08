@@ -24,5 +24,5 @@ pub use render::render_request_with;
 pub use request::{CreateRequest, TextFormat, TextOptions};
 pub use schema::{reject_remote_refs, tool_schema_accepted};
 pub use tool_declarations::flat_tools;
-pub use trace::{ResponseTrace, text_part};
+pub use trace::{ResponseIdentity, ResponseTrace, text_part};
 pub use validate::{validate_live_subset, validate_text_format};

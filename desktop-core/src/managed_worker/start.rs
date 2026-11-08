@@ -40,15 +40,21 @@ fn worker_command(profile: &Profile, gateway: &Gateway) -> Command {
     command
 }
 
+/// The owned child process (cleared when it exits) and its pid.
+struct OwnedChild<'a> {
+    child: &'a mut Option<Child>,
+    pid: u32,
+}
+
 /// Polls until the worker is healthy and still alive, it exits, or the startup deadline passes.
 async fn await_ready(
     profile: &Profile,
     gateway: &Gateway,
     tx: &watch::Sender<WorkerState>,
-    child: &mut Option<Child>,
+    owned: OwnedChild<'_>,
     client: &reqwest::Client,
-    pid: u32,
 ) -> Result<(), &'static str> {
+    let OwnedChild { child, pid } = owned;
     let deadline = tokio::time::Instant::now() + Duration::from_millis(profile.startup_timeout_ms);
     while tokio::time::Instant::now() < deadline {
         if exited(child.as_mut().unwrap())? {
@@ -93,7 +99,8 @@ pub(super) async fn start(
     let pid = process.id().unwrap_or(0);
     *child = Some(process);
     state(tx, "starting", pid, "");
-    await_ready(profile, gateway, tx, child, client, pid).await
+    let owned = OwnedChild { child, pid };
+    await_ready(profile, gateway, tx, owned, client).await
 }
 
 /// Binding a temporary listener proves the endpoint was free before spawn.

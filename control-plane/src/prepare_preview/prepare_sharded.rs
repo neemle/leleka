@@ -102,8 +102,10 @@ pub fn prepare_sharded_streamed_ple(
         source_dir,
         destination,
         levels,
-        stream_parts::MAX_PART_ELEMENTS,
-        Some(ple_part_elements),
+        PartLimits {
+            max_part_elements: stream_parts::MAX_PART_ELEMENTS,
+            ple_part_elements: Some(ple_part_elements),
+        },
     )
 }
 
@@ -119,7 +121,9 @@ pub(super) fn prepare_sharded_streamed_with_limit(
         source_dir,
         destination,
         levels,
-        max_part_elements,
-        None,
+        PartLimits {
+            max_part_elements,
+            ple_part_elements: None,
+        },
     )
 }

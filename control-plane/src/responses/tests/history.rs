@@ -1,5 +1,6 @@
 //! Stored response history: durable round trip, eviction, counting and the bounded store.
 
+use super::super::history::Exchange;
 use super::super::*;
 
 /// Open the durable history again after a handle was dropped. `flock` belongs to the open file
@@ -190,15 +191,15 @@ fn history_counts_response_and_transcript_and_reclaims_deleted_entries() {
     assert_eq!(history.bytes, expected);
     assert_eq!(history.entries["resp_a"].response, first);
     let second = json!({"id":"resp_b", "model":"model","output":[],"metadata":{"tag":"kept"}});
-    assert!(
-        history
-            .insert_with_limit("resp_b", "model", &input, &second, expected - 1)
-            .is_err()
-    );
+    let exchange = Exchange {
+        id: "resp_b",
+        model: "model",
+        input: &input,
+        response: &second,
+    };
+    assert!(history.insert_with_limit(exchange, expected - 1).is_err());
     assert!(history.get("resp_a", "model").is_some());
-    history
-        .insert_with_limit("resp_b", "model", &input, &second, expected)
-        .unwrap();
+    history.insert_with_limit(exchange, expected).unwrap();
     assert!(history.get("resp_a", "model").is_none());
     assert!(history.remove("resp_b"));
     assert!(!history.remove("resp_b"));

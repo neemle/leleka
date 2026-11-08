@@ -22,7 +22,13 @@ pub async fn get(
     bearer: Option<&str>,
     limit: Duration,
 ) -> Result<Response, String> {
-    request(address, "GET", path, bearer, None, limit).await
+    let call = LoopbackRequest {
+        method: "GET",
+        path,
+        bearer,
+        body: None,
+    };
+    request(address, call, limit).await
 }
 
 /// `POST path` with a JSON body.
@@ -33,20 +39,33 @@ pub async fn post_json(
     body: &str,
     limit: Duration,
 ) -> Result<Response, String> {
-    request(address, "POST", path, bearer, Some(body), limit).await
+    let call = LoopbackRequest {
+        method: "POST",
+        path,
+        bearer,
+        body: Some(body),
+    };
+    request(address, call, limit).await
+}
+
+/// What one request says: the method and path, the bearer token and the JSON body when there are any.
+#[derive(Clone, Copy)]
+struct LoopbackRequest<'a> {
+    method: &'a str,
+    path: &'a str,
+    bearer: Option<&'a str>,
+    body: Option<&'a str>,
 }
 
 async fn request(
     address: SocketAddr,
-    method: &str,
-    path: &str,
-    bearer: Option<&str>,
-    body: Option<&str>,
+    call: LoopbackRequest<'_>,
     limit: Duration,
 ) -> Result<Response, String> {
     if !address.ip().is_loopback() {
         return Err("readiness probes talk to loopback addresses only".into());
     }
+    let path = call.path;
     if !path.starts_with('/') || path.bytes().any(|b| b <= b' ' || b == 0x7f) {
         return Err("invalid request path".into());
     }
@@ -54,7 +73,7 @@ async fn request(
         let mut stream = TcpStream::connect(address)
             .await
             .map_err(|e| e.to_string())?;
-        let request = request_text(address, (method, path), bearer, body);
+        let request = request_text(address, call);
         stream
             .write_all(request.as_bytes())
             .await
@@ -68,12 +87,13 @@ async fn request(
 }
 
 /// The request head (and the JSON body when there is one) as HTTP/1.1 text.
-fn request_text(
-    address: SocketAddr,
-    (method, path): (&str, &str),
-    bearer: Option<&str>,
-    body: Option<&str>,
-) -> String {
+fn request_text(address: SocketAddr, call: LoopbackRequest<'_>) -> String {
+    let LoopbackRequest {
+        method,
+        path,
+        bearer,
+        body,
+    } = call;
     let mut request = format!(
         "{method} {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nAccept: application/json\r\n"
     );

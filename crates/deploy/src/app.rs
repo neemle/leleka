@@ -46,7 +46,7 @@ use preflight_report::seal_probe;
 use preflight_report::{json_plan, preflight, print_report};
 use settings_change::reconfigure;
 pub use settings_change::{render_effective, render_settings, send_reconfigure};
-pub use status_report::{age_text, print_status, render_supervisor};
+pub use status_report::{StatusReport, age_text, print_status, render_supervisor};
 use status_report::{installed_scope, status, unix_now};
 use stop_flow::down;
 #[cfg(windows)]

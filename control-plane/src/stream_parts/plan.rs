@@ -98,21 +98,22 @@ impl<'a> Planner<'a> {
             return Err("GGUF tensor differs from virtual source".into());
         }
         let layouts = self.tensor_layouts(tensor, original.derived_offset)?;
-        let parts = self.plan_parts(index, tensor, original, layouts, source)?;
+        let parts = self.plan_parts(index, tensor, layouts, source)?;
         self.result.push(parts);
         self.number += 1;
         Ok(())
     }
 
     /// The identities of one tensor's parts; split tensors are re-read and their hashes must add up.
+    /// The tensor's identity in the virtual source is the one `plan_tensor` already matched at `self.number`.
     fn plan_parts(
         &mut self,
         index: &gguf::TensorIndex,
         tensor: &gguf::TensorInfo,
-        original: &derived_mixed::TensorIdentity,
         layouts: Vec<Layout>,
         source: &mut File,
     ) -> Result<Vec<PartIdentity>, String> {
+        let original = &self.identity.tensors[self.number];
         let split = layouts.len() > 1;
         let mut parent = ParentHashes::new();
         let mut parts = Vec::with_capacity(layouts.len());

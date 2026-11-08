@@ -4,6 +4,24 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The nesting parameters of one tensor: its group size, nesting flag, plane range and level count.
+#[derive(Clone, Copy)]
+pub(super) struct NestedGeometry {
+    pub(super) group: u16,
+    pub(super) nesting: u8,
+    pub(super) planes_min: u8,
+    pub(super) planes_max: u8,
+    pub(super) levels: u8,
+}
+
+/// The in-memory parts of a NESTED tensor: its scales, the books of its levels and its bit planes.
+#[derive(Clone, Copy)]
+pub(super) struct NestedSlices<'a> {
+    pub(super) scales: &'a [u16],
+    pub(super) books: &'a [&'a [u16]],
+    pub(super) planes: &'a [&'a [u32]],
+}
+
 /// Write one canonical NESTED section for later bounded-memory archive assembly.
 /// The destination must not exist and is meant to live in a private staging dir.
 pub fn write_nested_section(
@@ -42,9 +60,20 @@ fn spool_layout(tensor: &Tensor<'_>, n_elements: u64) -> Result<(NestedLayout, (
         return Err("KAR section spool requires in-memory NESTED tensor".into());
     };
     let levels = u8::try_from(planes.len()).map_err(|_| "too many KAR planes")?;
-    let (min, max) = (*planes_min, *planes_max);
-    let layout = nested_layout(0, n_elements, *group, *nesting, min, max, levels)?;
-    validate_nested_slices(tensor.name, &layout, *group, scales, books, planes)?;
+    let params = NestedGeometry {
+        group: *group,
+        nesting: *nesting,
+        planes_min: *planes_min,
+        planes_max: *planes_max,
+        levels,
+    };
+    let layout = nested_layout(0, n_elements, params)?;
+    let slices = NestedSlices {
+        scales,
+        books,
+        planes,
+    };
+    validate_nested_slices(tensor.name, &layout, *group, slices)?;
     Ok((layout, (*group, levels)))
 }
 
@@ -143,10 +172,13 @@ pub(super) fn validate_nested_slices(
     name: &str,
     layout: &NestedLayout,
     group: u16,
-    scales: &[u16],
-    books: &[&[u16]],
-    planes: &[&[u32]],
+    slices: NestedSlices<'_>,
 ) -> Result<(), String> {
+    let NestedSlices {
+        scales,
+        books,
+        planes,
+    } = slices;
     if books.len() != planes.len() {
         return Err(format!("{name}: level book count mismatch"));
     }
@@ -206,14 +238,12 @@ fn check_nested_parameters(
 pub(super) fn nested_layout(
     cursor: u64,
     n_elements: u64,
-    group: u16,
-    nesting: u8,
-    planes_min: u8,
-    planes_max: u8,
-    levels: u8,
+    params: NestedGeometry,
 ) -> Result<NestedLayout, String> {
-    let group = u64::from(group);
-    check_nested_parameters(group, nesting, (planes_min, planes_max), levels)?;
+    let levels = params.levels;
+    let group = u64::from(params.group);
+    let planes = (params.planes_min, params.planes_max);
+    check_nested_parameters(group, params.nesting, planes, levels)?;
     let n_padded = padded_elements(n_elements, group)?;
     let groups = n_padded / group;
     let scales_bytes = groups.checked_mul(2).ok_or("KAR scales overflow")?;

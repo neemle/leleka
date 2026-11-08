@@ -111,13 +111,11 @@ fn encode_sharded_tensor(
     )?;
     let raw = read_raw_tensor(source, absolute, tensor.bytes)?;
     let weights = decode_sharded_tensor(tensor, derived, &raw, elements)?;
-    encode_preview_tensor(
-        &tensor.name,
-        &tensor.dimensions,
-        &weights,
-        derived.f32_sha256,
-        derived.derived_offset,
-        section_path,
-        levels,
-    )
+    let source_tensor = SourceTensorRef {
+        name: &tensor.name,
+        dimensions: &tensor.dimensions,
+        digest: derived.f32_sha256,
+        offset: derived.derived_offset,
+    };
+    encode_preview_tensor(source_tensor, &weights, section_path, levels)
 }

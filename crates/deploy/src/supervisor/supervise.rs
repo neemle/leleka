@@ -124,18 +124,12 @@ impl ServiceSupervisor {
 
     fn spawn_gateway(&self) -> Result<Child, Flow> {
         let program = self.paths.bin("leleka-daemon");
-        self.spawn(
-            "gateway",
-            &program,
-            &self.daemon_args(),
-            &BTreeMap::new(),
-            None,
-        )
+        self.spawn("gateway", ChildSpec::plain(&program, &self.daemon_args()))
     }
 
     fn spawn_api(&self) -> Result<Child, Flow> {
         let program = self.paths.bin("strata-next");
-        self.spawn("api", &program, &self.api_args(), &BTreeMap::new(), None)
+        self.spawn("api", ChildSpec::plain(&program, &self.api_args()))
     }
 
     async fn start_children(&mut self) -> Result<Running, Flow> {

@@ -5,6 +5,12 @@ use super::*;
 
 pub(super) type EngineLines = tokio::io::Lines<BufReader<tokio::process::ChildStdout>>;
 
+/// The two pipes to the engine process: the stdin frames go into and the stdout lines come from.
+pub(super) struct EnginePipes<'a> {
+    pub(super) stdin: &'a mut Option<ChildStdin>,
+    pub(super) lines: &'a mut EngineLines,
+}
+
 /// `Err` when the supervisor is shutting down before the engine process exists.
 pub(super) async fn refuse_if_shutting_down(
     status: &RwLock<WorkerStatus>,
@@ -66,21 +72,13 @@ pub(super) async fn spawn_engine(
 
 /// Run one generation under the configured execution deadline; `true` when the deadline ended it.
 pub(super) async fn generate_within_deadline(
-    stdin: &mut Option<ChildStdin>,
-    lines: &mut EngineLines,
+    pipes: EnginePipes<'_>,
     command: &mut GenerationCommand,
     max_context: usize,
     status: &RwLock<WorkerStatus>,
     config: &WorkerConfig,
 ) -> (bool, Result<(), String>) {
-    let generation = generate(
-        stdin,
-        lines,
-        command,
-        max_context,
-        status,
-        config.stall_timeout,
-    );
+    let generation = generate(pipes, command, max_context, status, config.stall_timeout);
     match config.generation_timeout {
         Some(duration) => match timeout(duration, generation).await {
             Ok(result) => (false, result),

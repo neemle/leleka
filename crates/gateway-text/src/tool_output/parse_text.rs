@@ -65,7 +65,7 @@ fn read_call(
     notes: &mut Notes,
 ) -> Result<(Vec<Segment>, usize), String> {
     if is_bare {
-        let (call, used, _) = parse_call(body, tools, options, true, true, notes)?;
+        let (call, used, _) = parse_call(body, tools, options, Wrapping::bare(true), notes)?;
         notes.recovered_forms += 1;
         return Ok((vec![call], used));
     }
@@ -158,8 +158,8 @@ pub(super) fn read_wrapped(
     let mut calls = Vec::new();
     let mut at = 0;
     loop {
-        let (call, used, more) =
-            parse_call(&text[at..], tools, options, closes_call, false, notes)?;
+        let wrapping = Wrapping::wrapped(closes_call);
+        let (call, used, more) = parse_call(&text[at..], tools, options, wrapping, notes)?;
         calls.push(call);
         at += used;
         if !more {

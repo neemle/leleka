@@ -18,6 +18,15 @@ pub struct ResponseHistory {
     pub(super) store: Option<Arc<crate::history_store::Store>>,
 }
 
+/// A response to store: its id, the model it came from, the input that asked for it and its body.
+#[derive(Clone, Copy)]
+pub(super) struct Exchange<'a> {
+    pub(super) id: &'a str,
+    pub(super) model: &'a str,
+    pub(super) input: &'a Value,
+    pub(super) response: &'a Value,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct StoredResponse {
@@ -111,11 +120,17 @@ impl ResponseHistory {
         input: &Value,
         response: &Value,
     ) -> Result<(), &'static str> {
+        let exchange = Exchange {
+            id,
+            model,
+            input,
+            response,
+        };
         if self.store.is_none() {
-            return self.insert_with_limit(id, model, input, response, MAX_HISTORY_BYTES);
+            return self.insert_with_limit(exchange, MAX_HISTORY_BYTES);
         }
         let mut candidate = self.clone();
-        candidate.insert_with_limit(id, model, input, response, MAX_HISTORY_BYTES)?;
+        candidate.insert_with_limit(exchange, MAX_HISTORY_BYTES)?;
         candidate.persist()?;
         *self = candidate;
         Ok(())
@@ -123,12 +138,15 @@ impl ResponseHistory {
 
     pub(super) fn insert_with_limit(
         &mut self,
-        id: &str,
-        model: &str,
-        input: &Value,
-        response: &Value,
+        exchange: Exchange<'_>,
         limit: usize,
     ) -> Result<(), &'static str> {
+        let Exchange {
+            id,
+            model,
+            input,
+            response,
+        } = exchange;
         if response["id"] != id || response["model"] != model {
             return Err("stored response identity mismatch");
         }

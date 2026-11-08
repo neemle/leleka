@@ -123,7 +123,12 @@ impl ToolStream {
     ) -> Result<(), String> {
         request.validate_tool_count(self.call_count() + 1)?;
         let call_id = format!("call_{}_{}", &self.response_id[5..], self.items.len());
-        self.validate_call(request, &name, &call_id, &arguments, created_at)?;
+        let parts = CallText {
+            name: &name,
+            call_id: &call_id,
+            arguments: &arguments,
+        };
+        self.validate_call(request, parts, created_at)?;
         self.finish_text(false).await?;
         self.emit_call(request, &name, &call_id, &arguments).await?;
         self.items.push(OutputItem::FunctionCall {
@@ -138,24 +143,16 @@ impl ToolStream {
     fn validate_call(
         &self,
         request: &CreateRequest,
-        name: &str,
-        call_id: &str,
-        arguments: &str,
+        parts: CallText<'_>,
         created_at: u64,
     ) -> Result<(), String> {
         let item = OutputItem::FunctionCall {
-            name: name.to_owned(),
-            call_id: call_id.to_owned(),
-            argument_deltas: vec![arguments.to_owned()],
+            name: parts.name.to_owned(),
+            call_id: parts.call_id.to_owned(),
+            argument_deltas: vec![parts.arguments.to_owned()],
         };
-        ResponseTrace::build(
-            request,
-            &[item],
-            zero_usage(),
-            &self.response_id,
-            created_at,
-            created_at,
-        )?;
+        let identity = ResponseIdentity::new(&self.response_id, created_at, created_at);
+        ResponseTrace::build(request, &[item], zero_usage(), identity)?;
         Ok(())
     }
 
@@ -215,6 +212,14 @@ impl ToolStream {
         let item = json!({"response_id":self.response_id,"output_index":index,"item":completed});
         self.event("response.output_item.done", item).await
     }
+}
+
+/// The name, id and complete arguments of a call.
+#[derive(Clone, Copy)]
+struct CallText<'a> {
+    name: &'a str,
+    call_id: &'a str,
+    arguments: &'a str,
 }
 
 /// What the events of a call publish: where it sits, its id, whether it is a custom tool and its two forms.
