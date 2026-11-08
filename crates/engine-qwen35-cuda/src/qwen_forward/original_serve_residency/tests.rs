@@ -112,6 +112,10 @@ use super::*;
 fn row(ids: [i32; 10]) -> Vec<i32> {
     ids.to_vec()
 }
+/// The PCIe split policy of a test group.
+fn policy(pcie_num: u32, staging: usize, tail_rank: u32) -> PcieSplitPolicy {
+    PcieSplitPolicy { pcie_num, staging, tail_rank }
+}
 
 #[test]
 fn residents_are_vram_groups_in_routing_order_and_the_rest_is_the_cpus_without_pcie() {
@@ -156,57 +160,23 @@ fn the_pcie_share_is_the_last_misses_in_routing_order_capped_by_staging() {
 fn a_restricted_pcie_share_takes_only_eligible_misses_and_never_more_than_the_unrestricted_one() {
     // 10 misses, share 141/256 -> m = 5 of all misses; only 11, 14, 16, 17 may be staged
     let ids = row([10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    let group = RoutedGroup::new(&ids, 10, 40);
     let none = |_: u32| None;
     let ok = |e: u32| matches!(e, 11 | 14 | 16 | 17);
-    let s = split_group_pcie(
-        RoutedGroup::new(&ids, 10, 40),
-        none,
-        PcieSplitPolicy { pcie_num: 141, staging: 16, tail_rank: 0 },
-        ok,
-    )
-    .unwrap();
+    let s = split_group_pcie(group, none, policy(141, 16, 0), ok).unwrap();
     assert_eq!(s.pcie_experts, vec![11, 14, 16, 17], "capped by the eligible misses, routing order");
     assert_eq!(s.kinds, vec![-1, 1, -1, -1, 1, -1, 1, 1, -1, -1]);
     // a smaller share takes the last eligible misses
-    let s = split_group_pcie(
-        RoutedGroup::new(&ids, 10, 40),
-        none,
-        PcieSplitPolicy { pcie_num: 64, staging: 16, tail_rank: 0 },
-        ok,
-    )
-    .unwrap(); // m = 10 * 64 >> 8 = 2
+    let s = split_group_pcie(group, none, policy(64, 16, 0), ok).unwrap(); // m = 10 * 64 >> 8 = 2
     assert_eq!(s.pcie_experts, vec![16, 17]);
     // nothing eligible, nothing staged; and the unrestricted split is the old one
-    assert!(
-        split_group_pcie(
-            RoutedGroup::new(&ids, 10, 40),
-            none,
-            PcieSplitPolicy { pcie_num: 256, staging: 16, tail_rank: 0 },
-            |_| false
-        )
-        .unwrap()
-        .plan
-        .pcie()
-        .is_empty()
-    );
-    let all = split_group_pcie(
-        RoutedGroup::new(&ids, 10, 40),
-        none,
-        PcieSplitPolicy { pcie_num: 141, staging: 16, tail_rank: 0 },
-        |_| true,
-    )
-    .unwrap();
-    let old = split_group(RoutedGroup::new(&ids, 10, 40), none, 141, 16).unwrap();
+    assert!(split_group_pcie(group, none, policy(256, 16, 0), |_| false).unwrap().plan.pcie().is_empty());
+    let all = split_group_pcie(group, none, policy(141, 16, 0), |_| true).unwrap();
+    let old = split_group(group, none, 141, 16).unwrap();
     assert_eq!((all.pcie_experts, all.kinds), (old.pcie_experts, old.kinds));
     // residents and skipped experts are not eligible misses
     let resident = |e: u32| (e == 11).then_some(2usize);
-    let s = split_group_pcie(
-        RoutedGroup::new(&ids, 10, 40),
-        resident,
-        PcieSplitPolicy { pcie_num: 256, staging: 16, tail_rank: 0 },
-        ok,
-    )
-    .unwrap();
+    let s = split_group_pcie(group, resident, policy(256, 16, 0), ok).unwrap();
     assert_eq!(s.pcie_experts, vec![14, 16, 17]);
 }
 
@@ -227,41 +197,19 @@ fn the_tail_skip_drops_missed_experts_every_token_routes_at_or_below_the_rank() 
     let mut ids = row([1, 2, 3, 4, 5, 6, 12, 30, 31, 40]);
     ids.extend(row([7, 8, 9, 10, 11, 13, 14, 15, 12, 30]));
     let resident = |e: u32| (e == 40).then_some(3usize);
-    let off = split_group_tail(
-        RoutedGroup::new(&ids, 10, 20),
-        resident,
-        PcieSplitPolicy { pcie_num: 0, staging: 16, tail_rank: 0 },
-    )
-    .unwrap();
+    let off = split_group_tail(RoutedGroup::new(&ids, 10, 20), resident, policy(0, 16, 0)).unwrap();
     assert_eq!(off.skipped_experts, 0);
     assert!(off.kinds.iter().all(|&k| k != -2));
-    let on = split_group_tail(
-        RoutedGroup::new(&ids, 10, 20),
-        resident,
-        PcieSplitPolicy { pcie_num: 0, staging: 16, tail_rank: 7 },
-    )
-    .unwrap();
+    let on = split_group_tail(RoutedGroup::new(&ids, 10, 20), resident, policy(0, 16, 7)).unwrap();
     assert_tail_skip_at_rank_seven_keeps_the_rest(&on, &off);
     // rank 8: only expert 31 (rank 8 in its only row); rank 9: nothing (the rank-9 entries are resident 40 and 30,
     // best rank 7)
     assert_eq!(
-        split_group_tail(
-            RoutedGroup::new(&ids, 10, 20),
-            resident,
-            PcieSplitPolicy { pcie_num: 0, staging: 16, tail_rank: 8 }
-        )
-        .unwrap()
-        .skipped_experts,
+        split_group_tail(RoutedGroup::new(&ids, 10, 20), resident, policy(0, 16, 8)).unwrap().skipped_experts,
         1
     );
     assert_eq!(
-        split_group_tail(
-            RoutedGroup::new(&ids, 10, 20),
-            resident,
-            PcieSplitPolicy { pcie_num: 0, staging: 16, tail_rank: 9 }
-        )
-        .unwrap()
-        .skipped_experts,
+        split_group_tail(RoutedGroup::new(&ids, 10, 20), resident, policy(0, 16, 9)).unwrap().skipped_experts,
         0
     );
 }
@@ -292,34 +240,19 @@ fn the_tail_skip_shrinks_the_miss_count_before_the_pcie_share_is_taken() {
     // ten)
     let ids = row([10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
     let none = |_: u32| None;
-    let s = split_group_tail(
-        RoutedGroup::new(&ids, 10, 40),
-        none,
-        PcieSplitPolicy { pcie_num: 141, staging: 16, tail_rank: 7 },
-    )
-    .unwrap();
+    let s = split_group_tail(RoutedGroup::new(&ids, 10, 40), none, policy(141, 16, 7)).unwrap();
     assert_eq!(s.skipped_experts, 3);
     assert_eq!(s.kinds, vec![-1, -1, -1, -1, 1, 1, 1, -2, -2, -2]);
     assert_eq!(s.pcie_experts, vec![14, 15, 16]);
     // a rank past the last slot skips nothing
-    let off = split_group_tail(
-        RoutedGroup::new(&ids, 10, 40),
-        none,
-        PcieSplitPolicy { pcie_num: 141, staging: 16, tail_rank: 10 },
-    )
-    .unwrap();
+    let off = split_group_tail(RoutedGroup::new(&ids, 10, 40), none, policy(141, 16, 10)).unwrap();
     assert_eq!(off.skipped_experts, 0);
 }
 
 #[test]
 fn the_tail_skip_leaves_invalid_ids_to_the_cpu_check() {
     let ids = row([600, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    let s = split_group_tail(
-        RoutedGroup::new(&ids, 10, 40),
-        |_| None,
-        PcieSplitPolicy { pcie_num: 0, staging: 16, tail_rank: 1 },
-    )
-    .unwrap();
+    let s = split_group_tail(RoutedGroup::new(&ids, 10, 40), |_| None, policy(0, 16, 1)).unwrap();
     assert_eq!(s.kinds[0], -1, "an out-of-range id is never a skip: the CPU path reports it");
 }
 

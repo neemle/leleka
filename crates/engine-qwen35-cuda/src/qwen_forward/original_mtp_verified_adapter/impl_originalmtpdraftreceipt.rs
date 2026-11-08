@@ -42,10 +42,9 @@ impl<'ctx> OriginalVerifiedMtpReceipt<'ctx> {
         binding: &ModelBinding,
         session: &QwenSession<'ctx>,
         context: &'ctx Context<'ctx>,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        accepted_row: usize,
+        verified: VerifiedWindow<'ctx>,
     ) -> Result<Self> {
+        let VerifiedWindow { window, selection, accepted_row } = verified;
         let before = session.target_origin()?;
         window.validate_context(context).map_err(driver_error)?;
         window.validate_selection(&selection).map_err(driver_error)?;
@@ -112,11 +111,10 @@ impl<'ctx> OriginalCommittedMtpReceipt<'ctx> {
         binding: &ModelBinding,
         session: &QwenSession<'ctx>,
         context: &'ctx Context<'ctx>,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
+        verified: VerifiedWindow<'ctx>,
         before: TargetStepOrigin,
-        accepted_row: usize,
     ) -> Result<Self> {
+        let VerifiedWindow { window, selection, accepted_row } = verified;
         let committed = session.target_origin()?;
         check_window(&window, context, &selection)?;
         let (first, expected) = published_bounds(&window, accepted_row)?;

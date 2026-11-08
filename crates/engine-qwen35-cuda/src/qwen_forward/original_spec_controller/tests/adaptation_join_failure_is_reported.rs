@@ -133,7 +133,10 @@ fn check_shape(g: &Greedy, shape: Shape) {
     let mut e = Fake::new(&g.p[..g.p.len() - 1]);
     e.bad_draft = bad;
     e.probs = pr.to_vec();
-    let mut c = OriginalSpecController::new(SpecConfig::new(max_t, mtp, 4096, VOCAB, suffix, false).unwrap()).unwrap();
+    let mut c = OriginalSpecController::new(
+        SpecConfig::new(SpecWindow { max_t: max_t, mtp_max_t: mtp }, 4096, VOCAB, suffix, false).unwrap(),
+    )
+    .unwrap();
     c.begin_request(&g.p, max_new, min_p, &eos).unwrap();
     let out = drive(&mut c, &mut e, &mut || false).unwrap();
     c.finish_request(&mut e).unwrap();
@@ -229,11 +232,12 @@ impl OriginalFirstDraftEngine<u8> for First {
 #[test]
 fn draft_first_entry_is_a_separate_literal_path_and_drains() {
     let prep = DraftPreparation::new(4, 3, VOCAB).unwrap();
+    let (point, sampling) = (FirstSeedPoint { cell: 9, token: 5 }, DraftSampling { min_p: 0.0, coupled: false });
     let mut f = First { log: Vec::new(), fail: false };
-    let b = prep.from_committed_seed(&mut f, &0u8, 9, 5, 0.0, false).unwrap();
+    let b = prep.from_committed_seed(&mut f, &0u8, point, sampling).unwrap();
     assert_eq!(b.produced(), 3);
     assert_eq!(f.log, ["replay", "seed", "chain", "chain", "drain"]);
     let mut f = First { log: Vec::new(), fail: true };
-    assert_eq!(prep.from_committed_seed(&mut f, &0u8, 9, 5, 0.0, false).err(), Some(Error::CudaExecution));
+    assert_eq!(prep.from_committed_seed(&mut f, &0u8, point, sampling).err(), Some(Error::CudaExecution));
     assert_eq!(f.log.last(), Some(&"drain"));
 }

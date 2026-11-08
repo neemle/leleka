@@ -100,13 +100,13 @@ impl NanGuard {
 }
 impl SpecConfig {
     pub(crate) fn new(
-        max_t: usize,
-        mtp_max_t: usize,
+        window: SpecWindow,
         max_context: i64,
         vocabulary: u32,
         suffix_min_match: usize,
         coupled: bool,
     ) -> Result<Self> {
+        let SpecWindow { max_t, mtp_max_t } = window;
         if !(1..=MAX_T).contains(&max_t)
             || max_context < 1
             || max_context > crate::qwen_forward::contract::serving_cells() as i64

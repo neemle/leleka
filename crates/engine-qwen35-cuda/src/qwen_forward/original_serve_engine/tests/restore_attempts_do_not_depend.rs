@@ -113,7 +113,10 @@ fn controller_both_restores_run_when_the_verifier_fails() {
     let p = prompt_long();
     let (f, w) = Fake::new(&p);
     let mut e = OriginalServeEngine::new(f, VOCAB, 4, 3).unwrap();
-    let mut c = OriginalSpecController::new(SpecConfig::new(4, 0, 4096, VOCAB, 0, false).unwrap()).unwrap();
+    let mut c = OriginalSpecController::new(
+        SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 0 }, 4096, VOCAB, 0, false).unwrap(),
+    )
+    .unwrap();
     c.begin_request(&p, 8, 0.0, &[]).unwrap();
     w.borrow_mut().fail = Some("run");
     let err = c.verify_commit(&mut e, || false).err().unwrap();

@@ -112,13 +112,12 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     /// The pending prompt, the Final phase and the lease the draft conditioning reads must be one and the same.
     fn check_final_sources(
         &self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         txn: &OriginalPromptTxn<'_, '_>,
         preview: &PromptDeviceFinal,
         last_next: TokenId,
     ) -> Result<Rc<OriginalPromptPhase>> {
-        let phase = self.sources_phase(binding, dense, txn, preview, last_next)?;
+        let phase = self.sources_phase(weights, txn, preview, last_next)?;
         if !self.final_sources_agree(txn, &phase)? {
             return Err(Error::IdentityMismatch);
         }
@@ -129,13 +128,12 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     /// The sources, the pending prompt and the preview validate, and the sources name one Original phase.
     fn sources_phase(
         &self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         txn: &OriginalPromptTxn<'_, '_>,
         preview: &PromptDeviceFinal,
         last_next: TokenId,
     ) -> Result<Rc<OriginalPromptPhase>> {
-        self.sources.validate(binding, dense)?;
+        self.sources.validate(weights.binding, weights.dense)?;
         txn.validate_final(preview)?;
         preview.validate_conditioning(last_next)?;
         self.sources.original_phase()?.ok_or(Error::IdentityMismatch)
@@ -173,14 +171,13 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     /// After the producer: the sources and the phase are unchanged, and the outcome carries the pending receipt.
     fn finish_draft_kv(
         &self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
-        pending: (&OriginalPromptTxn<'_, '_>, &PromptDeviceFinal, TokenId),
-        phase: Rc<OriginalPromptPhase>,
+        weights: PromptWeights<'_, 'ctx>,
+        prompt: FinalPromptPhase<'_, 'ctx>,
         result: DraftKvOutcome,
         ring: &MtpOriginalInt8<'ctx>,
     ) -> Result<OriginalPromptDraftOutcome> {
-        let (txn, preview, last_next) = pending;
+        let PromptWeights { binding, dense } = weights;
+        let FinalPromptPhase { txn, preview, last_next, phase } = prompt;
         self.sources.validate(binding, dense)?;
         txn.validate_final(preview)?;
         if !phase.same(&txn.phase()) {
@@ -234,6 +231,14 @@ pub(in crate::qwen_forward) struct FinalPromptSources<'a, 'ctx> {
     pub(in crate::qwen_forward) preview: &'a PromptDeviceFinal,
     pub(in crate::qwen_forward) last_next: TokenId,
 }
+/// The prompt transaction with its final row and known next token, and the Original phase their sources name: what
+/// the outcome of a draft KV producer is checked against before it is handed on.
+pub(in crate::qwen_forward) struct FinalPromptPhase<'a, 'ctx> {
+    pub(in crate::qwen_forward) txn: &'a OriginalPromptTxn<'a, 'ctx>,
+    pub(in crate::qwen_forward) preview: &'a PromptDeviceFinal,
+    pub(in crate::qwen_forward) last_next: TokenId,
+    pub(in crate::qwen_forward) phase: Rc<OriginalPromptPhase>,
+}
 /// What the draft KV is computed from: the prior ring snapshot, the embedding table, the first prompt row that is
 /// still missing and the draft policy.
 pub(in crate::qwen_forward) struct DraftKvRequest<'a> {
@@ -255,7 +260,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     ) -> Result<OriginalPromptDraftOutcome> {
         let FinalPromptSources { binding, dense, mtp, txn, preview, last_next } = sources;
         let DraftKvRequest { prior, embedding, first_needed, policy } = request;
-        let phase = self.check_final_sources(binding, dense, txn, preview, last_next)?;
+        let phase = self.check_final_sources(PromptWeights::new(binding, dense), txn, preview, last_next)?;
         let next = self.shifted_next_ids(txn, last_next)?;
         let weights = self.prefill_weights(binding, mtp)?;
         let start = usize::try_from(txn.start_position()).map_err(|_| Error::Overflow)?;
@@ -264,7 +269,8 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
         let rows = PrefillRows { tokens: &next, cell0: start, first_needed };
         let sources = DraftKvSources { prior, policy, weights, embedding };
         let result = producer.record(&mut self.device, &mut run, rows, sources).map_err(micro_driver_error)?;
-        self.finish_draft_kv(binding, dense, (txn, preview, last_next), phase, result, run.ring)
+        let prompt = FinalPromptPhase { txn, preview, last_next, phase };
+        self.finish_draft_kv(PromptWeights::new(binding, dense), prompt, result, run.ring)
     }
 }
 

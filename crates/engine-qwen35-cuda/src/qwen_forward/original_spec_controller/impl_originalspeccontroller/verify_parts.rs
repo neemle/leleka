@@ -210,12 +210,11 @@ impl OriginalSpecController {
         round: &Round<'_, E>,
         cancel: &mut impl FnMut() -> bool,
     ) -> SpecResult<E::Verified> {
-        let guard = self.config.nan_guard;
         self.windows_checked = self.windows_checked.saturating_add(1);
         let mut attempt = 0u32;
         loop {
             let consumed = &self.request.as_ref().ok_or(Error::IdentityMismatch)?.consumed;
-            let checks = (self.config.vocabulary, guard, self.windows_checked, attempt);
+            let checks = (self.config.vocabulary, self.config.nan_guard, self.windows_checked, attempt);
             match run_window(engine, round, consumed, checks) {
                 Ok(v) => {
                     if attempt > 0 {
@@ -227,7 +226,8 @@ impl OriginalSpecController {
                     if let Some(v) = leftover {
                         let _ = engine.drain_verified(v);
                     }
-                    if let Some(refused) = self.window_failed(engine, round, e, &mut attempt, cancel) {
+                    let failure = WindowFailure { error: e, attempt: &mut attempt };
+                    if let Some(refused) = self.window_failed(engine, round, failure, cancel) {
                         return Err(refused);
                     }
                 }
@@ -247,10 +247,10 @@ impl OriginalSpecController {
         &mut self,
         engine: &mut E,
         round: &Round<'_, E>,
-        e: Error,
-        attempt: &mut u32,
+        failure: WindowFailure<'_>,
         cancel: &mut impl FnMut() -> bool,
     ) -> Option<SpecError> {
+        let WindowFailure { error: e, attempt } = failure;
         let (p, t) = (round.p, round.t);
         let guard = self.config.nan_guard;
         let what = format!("position {p}, {t} rows, attempt {} of {}: {e:?}", *attempt + 1, guard.retries);

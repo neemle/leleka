@@ -19,17 +19,12 @@ impl<'ctx> AdaptiveCache<'ctx> {
         }
         Ok(Reserved { buffers, transfers })
     }
-    pub(super) fn preload_slots(
-        &mut self,
-        binding: &ModelBinding,
-        spill_reserve: usize,
-        shared_bytes: usize,
-    ) -> Result<()> {
+    pub(super) fn preload_slots(&mut self, binding: &ModelBinding, reserve: UploadReserve) -> Result<()> {
         for slot in 0..self.buffers.len() {
             let keys = self.policy.slots[slot].keys;
             self.revalidate_keys(binding, keys)?;
             let mut loaded: [Option<DeviceBuffer<'ctx>>; 3] = std::array::from_fn(|_| None);
-            if let Err(primary) = self.load_slot(binding, keys, spill_reserve, shared_bytes, &mut loaded) {
+            if let Err(primary) = self.load_slot(binding, keys, reserve, &mut loaded) {
                 for buffer in loaded.into_iter().rev().flatten() {
                     if buffer.release().is_err() {
                         self.failed = true;
@@ -45,12 +40,11 @@ impl<'ctx> AdaptiveCache<'ctx> {
         &mut self,
         binding: &ModelBinding,
         keys: [MoeWeightDescriptor; 3],
-        spill_reserve: usize,
-        shared_bytes: usize,
+        reserve: UploadReserve,
         loaded: &mut [Option<DeviceBuffer<'ctx>>; 3],
     ) -> Result<()> {
         for (role, key) in keys.iter().copied().enumerate() {
-            self.admit_role_upload(&keys[role..], spill_reserve, shared_bytes)?;
+            self.admit_role_upload(&keys[role..], reserve)?;
             loaded[role] = Some(self.upload_role(binding, key)?);
             self.uploads = self.uploads.checked_add(key.bytes as u64).ok_or(Error::Overflow)?;
         }
@@ -61,9 +55,9 @@ impl<'ctx> AdaptiveCache<'ctx> {
     pub(super) fn admit_role_upload(
         &self,
         remaining_keys: &[MoeWeightDescriptor],
-        spill_reserve: usize,
-        shared_bytes: usize,
+        reserve: UploadReserve,
     ) -> Result<()> {
+        let UploadReserve { spill_reserve, shared_bytes } = reserve;
         let context = self.context;
         let remaining = remaining_keys.iter().try_fold(0usize, |n, k| n.checked_add(k.bytes).ok_or(Error::Overflow))?;
         let required =

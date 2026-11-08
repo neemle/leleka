@@ -1,6 +1,6 @@
 //! Unit tests of this module (moved out of the file by STRA-338; the test ids are unchanged).
 
-use super::super::original_spec_draft::{DraftPick, OriginalFirstDraftEngine, TargetSeedRow};
+use super::super::original_spec_draft::{DraftPick, FirstSeedPoint, OriginalFirstDraftEngine, TargetSeedRow};
 use super::*;
 
 mod golden;
@@ -186,7 +186,7 @@ impl Fake {
 }
 
 fn config(max_t: usize, mtp: usize, suffix: usize) -> SpecConfig {
-    SpecConfig::new(max_t, mtp, 4096, VOCAB, suffix, false).unwrap()
+    SpecConfig::new(SpecWindow { max_t: max_t, mtp_max_t: mtp }, 4096, VOCAB, suffix, false).unwrap()
 }
 fn prompt(n: usize) -> Vec<i32> {
     let mut v = vec![11];
@@ -221,22 +221,30 @@ fn begin(c: &mut OriginalSpecController, p: &[i32], max_new: usize, eos: &[i32])
     c.begin_request(p, max_new, 0.0, eos).unwrap();
 }
 
+/// The speculation setup of a run to the context's end: the verify width, the MTP chain cap, the suffix match and
+/// whether the adaptive window policy is on.
+#[derive(Clone, Copy)]
+struct EndRunSetup {
+    max_t: usize,
+    mtp: usize,
+    suffix: usize,
+    adaptive: bool,
+}
+
 /// Upstream 41cf05a0 `e85567b6`: the window and the MTP chain near the context's end must stay inside `max_context`
 /// cells (before: the whole request died with "ran out of context", or the draft wrote cells that do not exist).
 fn run_to_the_end(
     max_context: i64,
     prompt_len: usize,
     max_new: usize,
-    max_t: usize,
-    mtp: usize,
-    suffix: usize,
+    setup: EndRunSetup,
     min_p: f32,
-    adaptive: bool,
 ) -> (Fake, Vec<i32>, OriginalSpecController) {
     use super::super::original_spec_adaptive::AdaptiveConfig;
+    let EndRunSetup { max_t, mtp, suffix, adaptive } = setup;
     let p = prompt(prompt_len);
     let mut e = Fake::new(&p[..prompt_len - 1]);
-    let mut cfg = SpecConfig::new(max_t, mtp, 64, VOCAB, suffix, false).unwrap();
+    let mut cfg = SpecConfig::new(SpecWindow { max_t: max_t, mtp_max_t: mtp }, 64, VOCAB, suffix, false).unwrap();
     cfg.max_context = max_context;
     if adaptive {
         cfg = cfg.with_adaptive(Some(AdaptiveConfig::new(max_t, max_t - 1)));

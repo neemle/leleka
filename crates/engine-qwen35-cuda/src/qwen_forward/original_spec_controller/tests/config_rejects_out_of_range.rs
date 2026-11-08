@@ -8,14 +8,14 @@ use super::*;
 
 #[test]
 fn config_rejects_out_of_range_and_mtp_zero_means_max_t() {
-    assert!(SpecConfig::new(0, 0, 4096, VOCAB, 0, false).is_err());
-    assert!(SpecConfig::new(9, 0, 4096, VOCAB, 0, false).is_err());
-    assert!(SpecConfig::new(4, 0, 0, VOCAB, 0, false).is_err());
-    assert!(SpecConfig::new(4, 0, 262145, VOCAB, 0, false).is_err());
-    assert!(SpecConfig::new(4, 0, 4096, 0, 0, false).is_err());
-    assert_eq!(SpecConfig::new(4, 0, 4096, VOCAB, 0, false).unwrap().mtp_t, 4);
-    assert_eq!(SpecConfig::new(4, 9, 4096, VOCAB, 0, false).unwrap().mtp_t, 4);
-    assert_eq!(SpecConfig::new(4, 2, 4096, VOCAB, 0, false).unwrap().mtp_t, 2);
+    assert!(SpecConfig::new(SpecWindow { max_t: 0, mtp_max_t: 0 }, 4096, VOCAB, 0, false).is_err());
+    assert!(SpecConfig::new(SpecWindow { max_t: 9, mtp_max_t: 0 }, 4096, VOCAB, 0, false).is_err());
+    assert!(SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 0 }, 0, VOCAB, 0, false).is_err());
+    assert!(SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 0 }, 262145, VOCAB, 0, false).is_err());
+    assert!(SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 0 }, 4096, 0, 0, false).is_err());
+    assert_eq!(SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 0 }, 4096, VOCAB, 0, false).unwrap().mtp_t, 4);
+    assert_eq!(SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 9 }, 4096, VOCAB, 0, false).unwrap().mtp_t, 4);
+    assert_eq!(SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 2 }, 4096, VOCAB, 0, false).unwrap().mtp_t, 2);
 }
 
 #[test]
@@ -181,7 +181,7 @@ fn max_new_ends_inside_a_window_without_overshooting_output() {
 fn a_window_near_the_context_end_takes_only_the_rows_that_fit() {
     let p = prompt(4);
     let mut e = Fake::new(&p[..3]);
-    let mut cfg = SpecConfig::new(4, 4, 6, VOCAB, 0, false).unwrap();
+    let mut cfg = SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 4 }, 6, VOCAB, 0, false).unwrap();
     cfg.max_context = 6;
     let mut c = OriginalSpecController::new(cfg).unwrap();
     begin(&mut c, &p, 100, &[]);
@@ -204,7 +204,8 @@ fn spec_windows_and_drafts_never_pass_max_context_at_any_distance_from_the_end()
             {
                 let prompt_len = 10usize;
                 let max_context = prompt_len as i64 - 1 + k;
-                let (e, out, c) = run_to_the_end(max_context, prompt_len, 1000, max_t, max_t, suffix, min_p, adaptive);
+                let setup = EndRunSetup { max_t, mtp: max_t, suffix, adaptive };
+                let (e, out, c) = run_to_the_end(max_context, prompt_len, 1000, setup, min_p);
                 let tag = format!("max_t {max_t} k {k} suffix {suffix} min_p {min_p} adaptive {adaptive}");
                 assert!(e.max_end <= max_context, "{tag}: touched cell {} of {max_context}", e.max_end);
                 // the request ended because the context is full, with the greedy text of every row that fits
@@ -222,13 +223,13 @@ fn spec_windows_and_drafts_never_pass_max_context_at_any_distance_from_the_end()
 fn the_chain_is_shortened_near_the_end_and_restored_after_it() {
     // fixed window, perfect drafter: 4-wide windows, 3 drafts. The last round before the end drafts only the cells
     // left.
-    let (e, _, _) = run_to_the_end(30, 10, 1000, 4, 4, 0, 0.0, false);
+    let (e, _, _) = run_to_the_end(30, 10, 1000, EndRunSetup { max_t: 4, mtp: 4, suffix: 0, adaptive: false }, 0.0);
     assert!(e.max_end <= 30);
     // plans: a clamped chain is asked for explicitly, never longer than the cells left
     assert!(e.plans.iter().all(|&(n, _)| (1..=3).contains(&n)), "{:?}", e.plans);
     assert!(e.plans.iter().any(|&(n, _)| n < 3), "the last rounds draft fewer than the full chain: {:?}", e.plans);
     // a request that never gets near the end never sets a plan (the fixed chain needs none)
-    let (e, _, _) = run_to_the_end(4096, 10, 40, 4, 4, 0, 0.0, false);
+    let (e, _, _) = run_to_the_end(4096, 10, 40, EndRunSetup { max_t: 4, mtp: 4, suffix: 0, adaptive: false }, 0.0);
     assert!(e.plans.is_empty(), "{:?}", e.plans);
 }
 
@@ -236,7 +237,7 @@ fn the_chain_is_shortened_near_the_end_and_restored_after_it() {
 fn a_chain_clamped_by_one_request_is_restored_for_the_next() {
     let p = prompt(10);
     let mut e = Fake::new(&p[..9]);
-    let mut cfg = SpecConfig::new(4, 4, 64, VOCAB, 0, false).unwrap();
+    let mut cfg = SpecConfig::new(SpecWindow { max_t: 4, mtp_max_t: 4 }, 64, VOCAB, 0, false).unwrap();
     cfg.max_context = 20;
     let mut c = OriginalSpecController::new(cfg).unwrap();
     c.begin_request(&p, 1000, 0.0, &[]).unwrap();

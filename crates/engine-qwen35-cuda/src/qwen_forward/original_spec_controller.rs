@@ -64,6 +64,17 @@ pub(crate) struct NanGuard {
     inject_at: u64,
     inject_times: u32,
 }
+/// How wide the speculative windows are: the verify window and the cap of the MTP chain (0 means the verify width).
+#[derive(Clone, Copy)]
+pub(crate) struct SpecWindow {
+    pub(crate) max_t: usize,
+    pub(crate) mtp_max_t: usize,
+}
+/// A window that failed to verify: the error and the restart attempt counter that a restart advances.
+struct WindowFailure<'a> {
+    error: Error,
+    attempt: &'a mut u32,
+}
 pub(crate) struct SpecConfig {
     max_t: usize,
     mtp_t: usize,

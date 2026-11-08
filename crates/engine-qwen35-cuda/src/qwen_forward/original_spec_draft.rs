@@ -90,6 +90,13 @@ pub(crate) struct VerifiedWindow<'a> {
     pub(crate) vetted: &'a mut PrefixMemo,
 }
 
+/// Where a first draft seed sits: its cell and the target token there.
+#[derive(Clone, Copy)]
+pub(crate) struct FirstSeedPoint {
+    pub(crate) cell: i64,
+    pub(crate) token: i32,
+}
+
 /// How a draft samples: the confidence floor that cuts the chain, and whether sampling is coupled to the history.
 #[derive(Clone, Copy)]
 pub(crate) struct DraftSampling {
@@ -125,11 +132,11 @@ impl DraftPreparation {
         &self,
         engine: &mut E,
         verified: &V,
-        window: VerifiedWindow<'_>,
+        mut window: VerifiedWindow<'_>,
         sampling: DraftSampling,
     ) -> Result<DraftBatch> {
-        let VerifiedWindow { first_cell: p, accepted: a, outputs, consumed, vetted } = window;
-        self.check_verified(p, a, outputs, consumed, vetted, sampling.min_p)?;
+        self.check_verified(&mut window, sampling.min_p)?;
+        let VerifiedWindow { first_cell: p, accepted: a, outputs, consumed, .. } = window;
         let window = SeedWindow { first_cell: p, accepted: a, outputs, consumed };
         let result = self.seed_and_chain(engine, verified, window, sampling);
         let drain = engine.drain_draft();
@@ -137,15 +144,8 @@ impl DraftPreparation {
         // when an earlier finite/admission error is returned to the caller.
         drain_after(result, drain)
     }
-    fn check_verified(
-        &self,
-        p: i64,
-        a: usize,
-        outputs: &[i32],
-        consumed: &[i32],
-        vetted: &mut PrefixMemo,
-        min_p: f32,
-    ) -> Result<()> {
+    fn check_verified(&self, window: &mut VerifiedWindow<'_>, min_p: f32) -> Result<()> {
+        let VerifiedWindow { first_cell: p, accepted: a, outputs, consumed, ref mut vetted } = *window;
         if outputs.is_empty()
             || outputs.len() > self.max_t
             || a >= outputs.len()
@@ -216,7 +216,7 @@ fn drain_after(result: Result<DraftBatch>, drain: Result<()>) -> Result<DraftBat
 }
 
 mod prefill_records;
-pub(crate) use prefill_records::{PrefillGroups, PrefillRecords};
+pub(crate) use prefill_records::{PrefillGroups, PrefillRecords, PrefillSchedule};
 
 /// Literal draft_first for the CLI/current-residual entry. This is separate
 /// from serve's first T1 verify window; a prompt receipt never relabels a
@@ -234,22 +234,21 @@ impl DraftPreparation {
         &self,
         engine: &mut E,
         seed: &S,
-        cell: i64,
-        token: i32,
-        min_p: f32,
-        coupled: bool,
+        point: FirstSeedPoint,
+        sampling: DraftSampling,
     ) -> Result<DraftBatch> {
+        let FirstSeedPoint { cell, token } = point;
         if cell < 0
             || cell
                 .checked_add(self.max_t as i64)
                 .is_none_or(|end| end > (crate::qwen_forward::contract::serving_cells() as i64))
             || token < 0
             || token as u32 >= self.vocabulary
-            || !min_p.is_finite()
+            || !sampling.min_p.is_finite()
         {
             return Err(Error::InvalidDimension);
         }
-        let result = self.first_seed_and_chain(engine, seed, cell, token, min_p, coupled);
+        let result = self.first_seed_and_chain(engine, seed, point, sampling);
         let drain = engine.drain_first_seed();
         drain_after(result, drain)
     }
@@ -257,11 +256,11 @@ impl DraftPreparation {
         &self,
         engine: &mut E,
         seed: &S,
-        cell: i64,
-        token: i32,
-        min_p: f32,
-        coupled: bool,
+        point: FirstSeedPoint,
+        sampling: DraftSampling,
     ) -> Result<DraftBatch> {
+        let FirstSeedPoint { cell, token } = point;
+        let DraftSampling { min_p, coupled } = sampling;
         engine.replay_first_seed_kv(seed, self.max_t, cell, token)?;
         let mut batch = DraftBatch::empty();
         batch.push(engine.full_first_seed(seed, cell, token, coupled)?, self.vocabulary)?;
@@ -285,16 +284,14 @@ pub(crate) trait OriginalPrefillDraftEngine<Prompt> {
     ) -> Result<()>;
     fn drain_prefill(&mut self) -> Result<()>;
 }
+/// Runs the batched draft prefill of `prompt`: the records uploaded once, then every group of `schedule` appended.
 pub(crate) fn prefill_draft<P, E: OriginalPrefillDraftEngine<P>>(
     engine: &mut E,
     prompt: &P,
     records: &PrefillRecords,
-    max_t: usize,
-    cell0: i64,
-    window: i64,
-    prompt_len: i64,
+    schedule: PrefillSchedule,
 ) -> Result<()> {
-    let groups = records.groups(max_t, cell0, window, prompt_len)?;
+    let groups = records.groups(schedule)?;
     let result = (|| {
         engine.upload_prefill_records(prompt, records)?;
         for (first, rows) in groups {
