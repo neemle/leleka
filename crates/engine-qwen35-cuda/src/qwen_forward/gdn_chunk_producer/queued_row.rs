@@ -6,24 +6,21 @@ use super::*;
 // beta and Z are projected first (they depend only on the current input) and
 // stay on device; QKV keeps the scalar chain's import. Anything refused, at any
 // point, leaves the row refused exactly as the scalar chain would.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn step_chain_queued<'ctx>(
-    binding: &ModelBinding,
-    layer: LayerId,
-    input: &ResidualReady,
-    owner: &mut chunk_device::GdnChunkDevice<'ctx>,
-    row: super::super::super::session::chunk::GdnChunkRow,
-    current_context: &Context<'_>,
+    layer_input: GdnLayerInput<'_>,
+    mut device_row: DeviceChunkRow<'_, 'ctx>,
     cache: &DenseWeightCache<'ctx>,
-    txn: &QwenStepTxn<'_, '_>,
-    projection: Option<&mut super::super::super::q6_attention_columns::ProjectionRow<'_, 'ctx>>,
+    source: ProjectedQkvSource<'_, '_, '_, 'ctx>,
 ) -> Result<ChunkReady> {
-    let env = RowEnv::open(binding, layer, input, cache, current_context, owner, &row)?;
+    let GdnLayerInput { binding, input, .. } = layer_input;
+    let current_context = source.txn.cuda_context()?;
+    let env = RowEnv::open(layer_input, cache, current_context, &*device_row.owner, &device_row.row)?;
     let mut chain = env.new_chain()?;
     chain.set_qk_workspace(cache.gdn_qk_workspace(binding, env.context, input.identity())?)?;
-    let mut queue = owner.take_row_queue()?;
-    let operation = env.queued_row(&mut chain, owner, &mut queue, &row, txn, projection);
-    owner.put_row_queue(queue);
+    let mut queue = device_row.owner.take_row_queue()?;
+    let operation = env.queued_row(&mut chain, &mut device_row, &mut queue, source);
+    device_row.owner.put_row_queue(queue);
+    let DeviceChunkRow { owner, row } = device_row;
     settle_row(env, chain, operation, owner, row)
 }
 // Retained device rows (opt-in `project_retained`) never touch the host; host
@@ -55,17 +52,16 @@ impl<'a, 'ctx> RowEnv<'a, 'ctx> {
     fn queued_row(
         &self,
         chain: &mut chain::Chain<'ctx>,
-        owner: &mut chunk_device::GdnChunkDevice<'ctx>,
+        device_row: &mut DeviceChunkRow<'_, 'ctx>,
         queue: &mut GdnRowQueue<'ctx>,
-        row: &GdnChunkRow,
-        txn: &QwenStepTxn<'_, '_>,
-        projection: Option<&mut super::super::super::q6_attention_columns::ProjectionRow<'_, 'ctx>>,
+        source: ProjectedQkvSource<'_, '_, '_, 'ctx>,
     ) -> Result<CandidatePair> {
-        let operands = self.queued_operands(chain, owner, txn, projection)?;
-        let queued = self.queued_drain(chain, owner, queue, row, &operands)?;
+        let ProjectedQkvSource { txn, projection } = source;
+        let operands = self.queued_operands(chain, &*device_row.owner, txn, projection)?;
+        let queued = self.queued_drain(chain, device_row, queue, &operands)?;
         // The recurrence completed inside the clean drain; only now does the
         // row own an in-flight step that `finish_row` may seal.
-        owner.complete_queued_step(row)?;
+        device_row.owner.complete_queued_step(&device_row.row)?;
         let output = self.queued_output(chain, &queued.normalized)?;
         Ok((queued.next_history.into_values(), output))
     }
@@ -98,26 +94,20 @@ impl<'a, 'ctx> RowEnv<'a, 'ctx> {
                 self.input,
                 super::super::super::q6_attention_columns::Role::GdnQkv,
             )?),
-            Some(projection) => QueuedQkv::Host(chain.import_projected_qkv(
-                projection,
-                self.binding,
-                self.cache,
-                txn,
-                self.layer,
-                self.input,
-            )?),
+            Some(projection) => {
+                QueuedQkv::Host(chain.import_projected_qkv(projection, self.layer_input(), self.cache, txn)?)
+            }
             None => QueuedQkv::Host(self.project(chain, GdnMatrixRole::Qkv)?),
         })
     }
     fn queued_drain(
         &self,
         chain: &mut chain::Chain<'ctx>,
-        owner: &chunk_device::GdnChunkDevice<'ctx>,
+        device_row: &DeviceChunkRow<'_, 'ctx>,
         queue: &mut GdnRowQueue<'ctx>,
-        row: &GdnChunkRow,
         operands: &QueuedOperands<'ctx>,
     ) -> Result<chain::QueuedRow> {
-        let (state, next_state) = owner.queue_operands(row)?;
+        let (state, next_state) = device_row.owner.queue_operands(&device_row.row)?;
         let qkv = operands.qkv.as_input()?;
         chain.run_row_queue(
             queue,

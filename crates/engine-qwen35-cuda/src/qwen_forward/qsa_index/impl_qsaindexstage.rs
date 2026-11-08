@@ -232,7 +232,11 @@ impl QsaPrep<'_, '_, '_> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let cache = if combined_qsa_observer::bypass() { None } else { cache };
         let ids = if let Some(cache) = cache {
-            cache.qsa_select(self.binding, self.context, candidate, iq, self.p)?
+            cache.qsa_select(
+                self.binding,
+                self.context,
+                QsaSelectionRequest { candidate, index_query: iq, position: self.p },
+            )?
         } else {
             select(self.context, &candidate.score_keys()?, &candidate.0.dead, iq, self.p)?
         };

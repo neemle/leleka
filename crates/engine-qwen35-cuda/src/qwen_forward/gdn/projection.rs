@@ -7,28 +7,34 @@ use super::*;
 
 pub(super) fn project(
     context: &Context<'_>,
-    binding: &ModelBinding,
-    weights: &GdnWeights,
-    role: GdnMatrixRole,
-    activation: &[f32],
-    cache: Option<&DenseWeightCache<'_>>,
+    operands: ProjectionOperands<'_, '_>,
     source: Option<&GdnInputLease<'_, '_, '_>>,
 ) -> Result<Box<[f32]>> {
-    let (c, _) = weights.shape(role);
-    validate_values(activation, c)?;
-    let operands = ProjectionOperands { binding, weights, role, activation, cache };
+    let (c, _) = operands.weights.shape(operands.role);
+    validate_values(operands.activation, c)?;
     if let Some(source) = source {
         return project_leased(context, &operands, source);
     }
     project_uploaded(context, &operands)
 }
 /// What one GDN projection reads besides the context and the optional input lease.
-struct ProjectionOperands<'a, 'c> {
-    binding: &'a ModelBinding,
-    weights: &'a GdnWeights,
-    role: GdnMatrixRole,
-    activation: &'a [f32],
-    cache: Option<&'a DenseWeightCache<'c>>,
+pub(super) struct ProjectionOperands<'a, 'c> {
+    pub(super) binding: &'a ModelBinding,
+    pub(super) weights: &'a GdnWeights,
+    pub(super) role: GdnMatrixRole,
+    pub(super) activation: &'a [f32],
+    pub(super) cache: Option<&'a DenseWeightCache<'c>>,
+}
+impl<'a> ProjectionOperands<'a, '_> {
+    /// The operands of a projection that uploads its own matrix block because no resident cache is present.
+    pub(super) fn without_cache(
+        binding: &'a ModelBinding,
+        weights: &'a GdnWeights,
+        role: GdnMatrixRole,
+        activation: &'a [f32],
+    ) -> Self {
+        Self { binding, weights, role, activation, cache: None }
+    }
 }
 fn project_leased(
     context: &Context<'_>,
@@ -37,14 +43,15 @@ fn project_leased(
 ) -> Result<Box<[f32]>> {
     let ProjectionOperands { binding, weights, role, activation, cache } = *operands;
     let (c, r) = weights.shape(role);
-    source.buffer(&binding.identity(), context, weights.layer(), role, activation)?;
+    let claim = LeaseClaim { binding: &binding.identity(), context, layer: weights.layer(), source: activation };
+    source.buffer(&claim, role)?;
     let cache = cache.ok_or(Error::IdentityMismatch)?;
     let entry = cache.gdn(binding, weights.layer())?;
     if !std::ptr::eq(entry.weights.as_ref(), weights) {
         return Err(Error::IdentityMismatch);
     }
     let (matrix, kind) = cache.gdn_matrix(entry, role)?;
-    project_retained(context, matrix, kind, c, r, source)
+    project_retained(context, matrix, GdnMatrixLayout { kind, columns: c, rows: r }, source)
 }
 fn project_uploaded(context: &Context<'_>, operands: &ProjectionOperands<'_, '_>) -> Result<Box<[f32]>> {
     let ProjectionOperands { binding, weights, role, activation, cache } = *operands;
@@ -60,7 +67,8 @@ fn project_uploaded(context: &Context<'_>, operands: &ProjectionOperands<'_, '_>
         (owned.as_ref().ok_or(Error::IdentityMismatch)?, kind)
     };
     let mut output = allocate(context, r)?;
-    dispatch_projection(context, matrix, &a, &mut output, kind, c, r).map_err(driver_error)?;
+    dispatch_projection(context, matrix, &a, &mut output, GdnMatrixLayout { kind, columns: c, rows: r })
+        .map_err(driver_error)?;
     release_projection(output, owned, a, r)
 }
 fn upload_matrix_block<'a>(
@@ -95,10 +103,9 @@ pub(super) fn dispatch_projection(
     matrix: &DeviceBuffer<'_>,
     a: &DeviceBuffer<'_>,
     output: &mut DeviceBuffer<'_>,
-    kind: GdnMatrixKind,
-    c: usize,
-    r: usize,
+    layout: GdnMatrixLayout,
 ) -> std::result::Result<(), DriverError> {
+    let GdnMatrixLayout { kind, columns: c, rows: r } = layout;
     match kind {
         GdnMatrixKind::Bf16 => context.bf16_f32(matrix, a, output, Bf16ProjectionShape { rows: r, columns: c }),
         GdnMatrixKind::Q5K => context.q5_k_q8_1(matrix, a, output, Q5KProjectionShape { rows: r, columns: c }),
@@ -141,16 +148,15 @@ fn allocate_for_lease<'a>(
 pub(super) fn project_retained(
     context: &Context<'_>,
     matrix: &DeviceBuffer<'_>,
-    kind: GdnMatrixKind,
-    columns: usize,
-    rows: usize,
+    layout: GdnMatrixLayout,
     source: &GdnInputLease<'_, '_, '_>,
 ) -> Result<Box<[f32]>> {
+    let GdnMatrixLayout { columns, rows, .. } = layout;
     // The actual device input comes only from the lease, never an unrelated buffer.
     let activation = source.activation(context, columns)?;
     let mut output = allocate_for_lease(context, rows, source)?;
     let operation = (|| {
-        dispatch_projection(context, matrix, activation, &mut output, kind, columns, rows).map_err(driver_error)?;
+        dispatch_projection(context, matrix, activation, &mut output, layout).map_err(driver_error)?;
         download(&output, rows)
     })();
     let cleanup = output.release().map_err(driver_error);

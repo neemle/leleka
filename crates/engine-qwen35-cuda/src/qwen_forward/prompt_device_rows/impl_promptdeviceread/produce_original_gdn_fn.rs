@@ -4,8 +4,8 @@
 #[allow(unused_imports)]
 use super::*;
 
-use super::super::super::gdn::GdnPrior;
 use super::super::super::gdn::chunk_device::{ChunkEdge, GdnChunkDevice};
+use super::super::super::gdn::{GdnPrior, PromptLayer, PromptProgram, PromptSource};
 use super::super::super::qsa_index::prompt_device::resident_device::{
     ResidentQsaCompleted, ResidentQsaLayer, ResidentQsaPrior, ResidentQsaSelection,
 };
@@ -69,16 +69,13 @@ impl<'ctx> GdnLayer<'ctx> {
     ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, Vec<ChunkEdge>)> {
         let context = self.context;
         let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
+        let prompt = PromptLayer { binding, layer: self.layer, cache: dense, current: context };
+        let program = PromptProgram { producer: gdn, workspace: &mut workspace };
         super::super::super::gdn::GdnStage::produce_prompt_device(
-            binding,
-            self.layer,
-            dense,
-            context,
+            prompt,
             &mut self.owner,
-            rows,
-            read,
-            gdn,
-            &mut workspace,
+            PromptSource { rows, read },
+            program,
         )
     }
     pub(super) fn leave(

@@ -25,25 +25,41 @@ fn format(kind: GdnMatrixKind) -> Result<GdnNativeFormat> {
         GdnMatrixKind::Bf16 => return Err(Error::Unsupported(Stage::Gdn)),
     })
 }
+/// The GDN layer a prompt block is produced for: the model binding, the retained dense cache and the device context
+/// lent for this call.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct PromptLayer<'a, 'current, 'ctx> {
+    pub(in crate::qwen_forward) binding: &'a ModelBinding,
+    pub(in crate::qwen_forward) layer: LayerId,
+    pub(in crate::qwen_forward) cache: &'a DenseWeightCache<'ctx>,
+    pub(in crate::qwen_forward) current: &'a Context<'current>,
+}
+/// The chunk rows of a prompt block together with the device GR read their inputs come from.
+pub(in crate::qwen_forward) struct PromptSource<'arena, 'loan, 'ctx> {
+    pub(in crate::qwen_forward) rows: Vec<GdnChunkRow>,
+    pub(in crate::qwen_forward) read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
+}
+/// The closed prompt producer with the batch workspace it runs in.
+pub(in crate::qwen_forward) struct PromptProgram<'a, 'ctx> {
+    pub(in crate::qwen_forward) producer: &'a mut OriginalGdnPromptDevice<'ctx>,
+    pub(in crate::qwen_forward) workspace: &'a mut NativeBatchWorkspace<'ctx>,
+}
 impl GdnStage {
     /// Root first authenticates every actual PromptDeviceRead transaction/role
     /// and current chronological chunk phase. The genuine chunk rows below
     /// remain bound to the untouched chunk start and current owner cursor.
     /// Returned edges carry only true completed end-state causality, not
     /// fabricated intermediate recurrent state or host readout arrays.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn produce_prompt_device<'arena, 'loan, 'ctx>(
-        binding: &ModelBinding,
-        layer: LayerId,
-        cache: &DenseWeightCache<'ctx>,
-        current: &Context<'_>,
+        prompt: PromptLayer<'_, '_, 'ctx>,
         owner: &mut GdnChunkDevice<'ctx>,
-        rows: Vec<GdnChunkRow>,
-        read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
-        producer: &mut OriginalGdnPromptDevice<'ctx>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
+        source: PromptSource<'arena, 'loan, 'ctx>,
+        program: PromptProgram<'_, 'ctx>,
     ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, Vec<ChunkEdge>)> {
-        let context = Self::admit_prompt(binding, layer, cache, current, owner, (&rows, &read))?;
+        let PromptLayer { binding, layer, cache, current } = prompt;
+        let PromptSource { rows, read } = source;
+        let PromptProgram { producer, workspace } = program;
+        let context = Self::admit_prompt(prompt, owner, (&rows, &read))?;
         let failed = cache.transport_failure_flag(binding, context)?;
         let resident = cache.gdn(binding, layer.get())?;
         check_prompt_weights(&resident.weights)?;
@@ -61,13 +77,11 @@ impl GdnStage {
         Ok((block, edges))
     }
     fn admit_prompt<'arena, 'loan, 'ctx>(
-        binding: &ModelBinding,
-        layer: LayerId,
-        cache: &DenseWeightCache<'ctx>,
-        current: &Context<'_>,
+        prompt: PromptLayer<'_, '_, 'ctx>,
         owner: &GdnChunkDevice<'ctx>,
         (rows, read): (&[GdnChunkRow], &OriginalDeviceGrRead<'arena, 'loan, 'ctx>),
     ) -> Result<&'ctx Context<'ctx>> {
+        let PromptLayer { binding, layer, cache, current } = prompt;
         let context = cache.retained_context(binding, current)?;
         cache.validate(binding)?;
         if owner.is_verification() || rows.is_empty() || rows.len() != read.rows() || !read.context_matches(context) {

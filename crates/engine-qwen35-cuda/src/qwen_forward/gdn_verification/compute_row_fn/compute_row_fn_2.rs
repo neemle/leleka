@@ -5,17 +5,15 @@ use super::*;
 
 pub(in super::super::super) fn compute_row(
     context: &Context<'_>,
-    state: &DeviceBuffer<'_>,
-    operands: [&DeviceBuffer<'_>; 4],
-    next: &mut DeviceBuffer<'_>,
-    readout: &mut DeviceBuffer<'_>,
+    buffers: VerifiedRowBuffers<'_, '_>,
     guard: &mut GdnStateFiniteGuard<'_>,
 ) -> Result<Box<[f32]>> {
+    let VerifiedRowBuffers { state, products, next, readout } = buffers;
     context
         .gdn_step_from_products_f32(
             state,
-            leleka_cuda_driver::GdnStepProducts { qk_normalized: operands[0], conv_activated: operands[1] },
-            leleka_cuda_driver::GdnGates { gate: operands[2], beta: operands[3] },
+            leleka_cuda_driver::GdnStepProducts { qk_normalized: products[0], conv_activated: products[1] },
+            leleka_cuda_driver::GdnGates { gate: products[2], beta: products[3] },
             leleka_cuda_driver::GdnStepResult { next_state: next, output: readout },
         )
         .map_err(driver_error)?;

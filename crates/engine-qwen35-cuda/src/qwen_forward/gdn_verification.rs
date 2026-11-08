@@ -46,6 +46,15 @@ pub(in crate::qwen_forward) struct Workspace<'ctx> {
     native_fused: Option<(u64, Rc<RefCell<leleka_cuda_driver::GdnFusedT1<'ctx>>>)>,
 }
 
+/// The device buffers one verified row's recurrence step touches: the prior state and the four producer products it
+/// reads, the candidate state and the readout it writes.
+pub(in crate::qwen_forward) struct VerifiedRowBuffers<'a, 'ctx> {
+    pub(in crate::qwen_forward) state: &'a DeviceBuffer<'ctx>,
+    pub(in crate::qwen_forward) products: [&'a DeviceBuffer<'ctx>; 4],
+    pub(in crate::qwen_forward) next: &'a mut DeviceBuffer<'ctx>,
+    pub(in crate::qwen_forward) readout: &'a mut DeviceBuffer<'ctx>,
+}
+
 pub(super) struct ReplaySeal {
     lease: Rc<ActiveLease>,
     last: Rc<VerifiedRow>,

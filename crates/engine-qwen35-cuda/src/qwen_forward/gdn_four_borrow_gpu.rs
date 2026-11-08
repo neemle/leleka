@@ -138,13 +138,13 @@ fn compare(a: &Arm, b: &Arm) -> Result<(usize, usize)> {
     Ok((differences, words))
 }
 // The loaded caches and the session every arm of the proof runs against.
-struct Harness<'a, 'ctx, 'k> {
-    binding: &'a ModelBinding,
-    context: &'a Rc<Context<'ctx>>,
-    session: &'a mut QwenSession<'ctx>,
-    kar: &'a mut KarPleCache<'k>,
-    moe: &'a mut MoeWeightCache<'ctx>,
-    dense: &'a DenseWeightCache<'ctx>,
+pub(crate) struct Harness<'a, 'ctx, 'k> {
+    pub(crate) binding: &'a ModelBinding,
+    pub(crate) context: &'a Rc<Context<'ctx>>,
+    pub(crate) session: &'a mut QwenSession<'ctx>,
+    pub(crate) kar: &'a mut KarPleCache<'k>,
+    pub(crate) moe: &'a mut MoeWeightCache<'ctx>,
+    pub(crate) dense: &'a DenseWeightCache<'ctx>,
 }
 
 fn arm(
@@ -293,16 +293,8 @@ fn gdn_row(
 impl QwenForward {
     /// Callable after ONE genuine binding admission/eager cache load. It does
     /// not rehash/load the archive or construct a source witness.
-    pub(crate) fn test_gdn_four_borrow_on_loaded<'ctx>(
-        binding: &ModelBinding,
-        context: &Rc<Context<'ctx>>,
-        session: &mut QwenSession<'ctx>,
-        kar: &mut KarPleCache<'_>,
-        moe: &mut MoeWeightCache<'ctx>,
-        dense: &DenseWeightCache<'ctx>,
-    ) -> Result<FourBorrowReport> {
-        let (initial, allocated) = loaded_baseline(binding, context, session, moe, dense)?;
-        let mut h = Harness { binding, context, session, kar, moe, dense };
+    pub(crate) fn test_gdn_four_borrow_on_loaded(mut h: Harness<'_, '_, '_>) -> Result<FourBorrowReport> {
+        let (initial, allocated) = loaded_baseline(h.binding, h.context, &mut *h.session, &mut *h.moe, h.dense)?;
         let pair = reference_pair(&mut h, &initial)?;
         let (cancelled, cancelled_unchanged) = cancelled_arm(&mut h, &initial)?;
         let (reset_recovered, compared, recovery_foreign_refused) =
@@ -313,7 +305,7 @@ impl QwenForward {
             foreign_refused: pair.foreign_refused(recovery_foreign_refused),
             cancelled,
             original_unchanged: pair.unchanged && cancelled_unchanged,
-            allocated_unchanged: allocated == context.allocated_bytes(),
+            allocated_unchanged: allocated == h.context.allocated_bytes(),
             reset_recovered,
         })
     }

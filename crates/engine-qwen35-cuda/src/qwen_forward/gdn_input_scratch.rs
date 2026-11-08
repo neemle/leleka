@@ -1,6 +1,6 @@
 //! One actor-owned activation slot; every layer lease copies its immutable source.
 use super::{
-    BindingIdentity, Context, DeviceBuffer, Error, GdnMatrixRole, Result, driver_error, preflight_budget,
+    BindingIdentity, Context, DeviceBuffer, Error, GdnMatrixRole, LeaseClaim, Result, driver_error, preflight_budget,
     validate_values,
 };
 use std::{
@@ -109,14 +109,8 @@ impl<'ctx> GdnInputLease<'_, '_, 'ctx> {
         }
         Ok(&self.slot.buffer)
     }
-    pub(super) fn buffer(
-        &self,
-        binding: &BindingIdentity,
-        context: &Context<'_>,
-        layer: u32,
-        role: GdnMatrixRole,
-        source: &[f32],
-    ) -> Result<&DeviceBuffer<'ctx>> {
+    pub(super) fn buffer(&self, claim: &LeaseClaim<'_, '_>, role: GdnMatrixRole) -> Result<&DeviceBuffer<'ctx>> {
+        let LeaseClaim { binding, context, layer, source } = *claim;
         if self.slot.failed.get() {
             return Err(Error::CudaExecution);
         }

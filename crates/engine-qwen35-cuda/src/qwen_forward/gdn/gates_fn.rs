@@ -18,15 +18,20 @@ struct GateOutputs<'a> {
     gate_values: Box<[f32]>,
     sigmoid_values: Box<[f32]>,
 }
+/// The four host vectors the gate kernels read: the raw alpha and beta of the current token and the layer's dt and a.
+#[derive(Clone, Copy)]
+pub(super) struct GateHostOperands<'h> {
+    pub(super) alpha: &'h [f32],
+    pub(super) beta: &'h [f32],
+    pub(super) dt: &'h [f32],
+    pub(super) a: &'h [f32],
+}
 pub(super) fn gates(
     context: &Context<'_>,
-    alpha: &[f32],
-    beta: &[f32],
-    dt: &[f32],
-    a: &[f32],
+    host: GateHostOperands<'_>,
     resident: Option<[&DeviceBuffer<'_>; 2]>,
 ) -> Result<CandidatePair> {
-    let GateUploads { alpha, beta, dt_owned, a_owned } = upload_gate_inputs(context, alpha, beta, dt, a, resident)?;
+    let GateUploads { alpha, beta, dt_owned, a_owned } = upload_gate_inputs(context, host, resident)?;
     let dt = resident.map(|v| v[0]).or(dt_owned.as_ref()).ok_or(Error::IdentityMismatch)?;
     let a = resident.map(|v| v[1]).or(a_owned.as_ref()).ok_or(Error::IdentityMismatch)?;
     let GateOutputs { gate, sigmoid, gate_values, sigmoid_values } = run_gate_kernels(context, &alpha, &beta, dt, a)?;
@@ -37,19 +42,16 @@ pub(super) fn gates(
 }
 fn upload_gate_inputs<'a>(
     context: &'a Context<'_>,
-    alpha: &[f32],
-    beta: &[f32],
-    dt: &[f32],
-    a: &[f32],
+    host: GateHostOperands<'_>,
     resident: Option<[&DeviceBuffer<'_>; 2]>,
 ) -> Result<GateUploads<'a>> {
-    for values in [alpha, beta, dt, a] {
+    for values in [host.alpha, host.beta, host.dt, host.a] {
         validate_values(values, 48)?;
     }
-    let alpha = upload(context, alpha)?;
-    let beta = upload(context, beta)?;
-    let dt_owned = if resident.is_none() { Some(upload(context, dt)?) } else { None };
-    let a_owned = if resident.is_none() { Some(upload(context, a)?) } else { None };
+    let alpha = upload(context, host.alpha)?;
+    let beta = upload(context, host.beta)?;
+    let dt_owned = if resident.is_none() { Some(upload(context, host.dt)?) } else { None };
+    let a_owned = if resident.is_none() { Some(upload(context, host.a)?) } else { None };
     Ok(GateUploads { alpha, beta, dt_owned, a_owned })
 }
 fn run_gate_kernels<'a>(
@@ -107,16 +109,9 @@ impl RecurHost<'_> {
         Ok([state, q, k, v, gate, beta])
     }
 }
-#[allow(clippy::too_many_arguments)] // Source-defined immutable state and six operands.
-pub(super) fn recur(
-    context: &Context<'_>,
-    state: &[f32],
-    q: &[f32],
-    k: &[f32],
-    v: &[f32],
-    gate: &[f32],
-    beta: &[f32],
-) -> Result<CandidatePair> {
+// Source-defined immutable state and the five operands of one recurrence step.
+pub(super) fn recur(context: &Context<'_>, state: &[f32], operands: RecurrenceOperands<'_>) -> Result<CandidatePair> {
+    let RecurrenceOperands { q, k, v, gate, beta } = operands;
     let host = RecurHost { state, q, k, v, gate, beta };
     host.validate()?;
     let [state, q, k, v, gate, beta] = host.upload_all(context)?;
@@ -131,14 +126,21 @@ pub(super) fn recur(
     release([state, q, k, v, gate, beta, next, output])?;
     Ok((next_values, output_values))
 }
+/// The learned scale of the GDN output norm for one call: its host values, the resident device copy when one is lent,
+/// and the norm epsilon.
+#[derive(Clone, Copy)]
+pub(super) struct OutNormScale<'a, 'ctx> {
+    pub(super) gamma: &'a [f32],
+    pub(super) resident: Option<&'a DeviceBuffer<'ctx>>,
+    pub(super) epsilon: f32,
+}
 pub(super) fn out_norm(
     context: &Context<'_>,
     input: &[f32],
     z: &[f32],
-    gamma: &[f32],
-    epsilon: f32,
-    resident: Option<&DeviceBuffer<'_>>,
+    scale: OutNormScale<'_, '_>,
 ) -> Result<Box<[f32]>> {
+    let OutNormScale { gamma, resident, epsilon } = scale;
     let (input, z) = upload_out_norm_inputs(context, input, z, gamma)?;
     let owned = upload_unless_resident(context, resident, gamma)?;
     let gamma = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;

@@ -1,7 +1,8 @@
 //! Step-local actual CUDA products; canonical finite host readbacks stay intact.
 use super::{
-    BindingIdentity, CHANNELS, Context, DeviceBuffer, Error, GdnMatrixKind, HISTORY_ELEMENTS, Result, TokenLayer,
-    VALUES, allocate, dispatch_projection, download, driver_error, validate_values,
+    BindingIdentity, CHANNELS, Context, DeviceBuffer, Error, GdnLayerInput, GdnMatrixKind, GdnMatrixLayout,
+    HISTORY_ELEMENTS, MirrorAuthority, ReadoutClaim, Result, TokenLayer, VALUES, allocate, dispatch_projection,
+    download, driver_error, validate_values,
 };
 use leleka_cuda_driver::GdnRowQueue;
 use std::{

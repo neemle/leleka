@@ -1,7 +1,8 @@
 //! One latest device recurrence per layer; immutable host state remains canonical.
 use super::{
-    BindingIdentity, Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnStateKey, Result, STATE_ELEMENTS,
-    TokenLayer, VALUES, allocate, download, driver_error, preflight_budget, validate_values,
+    BindingIdentity, Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnStateKey, MirrorAuthority, ReadoutClaim,
+    RecurrenceOperands, Result, STATE_ELEMENTS, TokenLayer, VALUES, allocate, download, driver_error, preflight_budget,
+    validate_values,
 };
 use std::{cell::Cell, rc::Rc};
 // In-place fused T1 candidate (STRA-169): needs the private resident buffer, key and candidate constructor.
@@ -32,6 +33,29 @@ pub(super) struct MirrorNext<'ctx> {
     source: GdnPrior,
     buffer: DeviceBuffer<'ctx>,
     values: Box<[f32]>,
+}
+
+/// The device buffers one mirror step owns until it settles: transient uploads, the candidate state and the readout.
+pub(super) struct StepBuffers<'ctx> {
+    temporary: Vec<DeviceBuffer<'ctx>>,
+    next: Option<DeviceBuffer<'ctx>>,
+    output: Option<DeviceBuffer<'ctx>>,
+}
+impl StepBuffers<'_> {
+    /// Empty buffers with room for `temporary_count` transient uploads, reserved up front.
+    fn with_capacity(temporary_count: usize) -> Result<Self> {
+        let mut temporary = Vec::new();
+        temporary.try_reserve_exact(temporary_count).map_err(|_| Error::InputAllocation)?;
+        Ok(Self { temporary, next: None, output: None })
+    }
+}
+
+/// What a published candidate becomes: the token layer it was computed for and the state and history values the
+/// pending state is minted from.
+struct PendingContents {
+    identity: TokenLayer,
+    values: Box<[f32]>,
+    history: Box<[f32]>,
 }
 
 /// Only the recurrence producer can pair this buffer with its finite readback.

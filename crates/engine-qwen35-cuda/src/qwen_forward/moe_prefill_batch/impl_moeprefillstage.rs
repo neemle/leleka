@@ -30,7 +30,8 @@ impl MoePrefillStage {
         gemm: GemmRef<'_>,
     ) -> Result<MoeMicroProducts<'ctx>> {
         resources.validate_context(current)?;
-        let plan = validate_micro(binding, layer, reads, router, &weights, combine.as_ref())?;
+        let operands = WindowOperands { router, weights: &weights, combine: combine.as_ref() };
+        let plan = validate_micro(binding, layer, reads, operands)?;
         let profile = resources.profile;
         admit(current, device_bytes(plan.tokens, profile, plan.with_combine)?)?;
         let mixed_bytes = f32_bytes(&plan.host)?;
@@ -55,23 +56,21 @@ impl MoePrefillStage {
     /// whole `bo` output is scanned (which also covers every `dm` element) and is stored in `products` only after a
     /// clean complete drain. Single-use: a window whose `route_shared_micro` ran the combine, or that already
     /// combined, is refused.
-    #[allow(clippy::too_many_arguments)] // Genuine window, identities, context, loans.
     pub(in crate::qwen_forward) fn combine_micro<'ctx>(
-        binding: &ModelBinding,
-        layer: LayerId,
-        expected: &[TokenLayer],
-        current: &'ctx Context<'ctx>,
+        window: CombineWindow<'_>,
         products: &mut MoeMicroProducts<'ctx>,
         combine: CombineInput<'_, 'ctx>,
-        resources: &mut MoePrefillResources<'ctx>,
-        gemm: GemmRef<'_>,
+        loans: PrefillLoans<'_, 'ctx>,
     ) -> Result<()> {
+        let CombineWindow { binding, layer, expected } = window;
+        let PrefillLoans { current, resources, gemm } = loans;
         resources.validate_context(current)?;
         let tokens = check_combine_window(binding, layer, expected, products, &combine)?;
         let bytes = tokens * MIXED * 4;
         admit(current, bytes)?;
         let bo = current.allocate(bytes).map_err(driver_error)?;
-        let operation = combine_on_device(resources, products, tokens, gemm, &combine, &bo);
+        let operands = CombineOperands { combine: &combine, bo: &bo };
+        let operation = combine_on_device(resources, products, tokens, gemm, operands);
         if let Err(primary) = operation {
             let _ = bo.release();
             return Err(primary);

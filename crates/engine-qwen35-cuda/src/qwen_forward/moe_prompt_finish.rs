@@ -1,6 +1,8 @@
 //! Closed native prompt finish over actual complete, unweighted Down packets.
 use super::super::super::dense_weight_cache::DenseWeightCache;
-use super::super::super::moe_prefill_batch::{CombineInput, MoeMicroProducts, MoePrefillStage};
+use super::super::super::moe_prefill_batch::{
+    CombineInput, CombineWindow, MoeMicroProducts, MoePrefillStage, PrefillLoans,
+};
 use super::super::moe_down::ResidentPackedDown;
 use super::*;
 
@@ -120,16 +122,9 @@ impl<'ctx> PromptRows<'_, '_, 'ctx> {
         let mut resources = cache.native_prefill_resources(binding, context)?;
         let mut workspace = finish.dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
         let gemm = workspace.gdn_gemm().map_err(driver_error)?;
-        MoePrefillStage::combine_micro(
-            binding,
-            self.layer,
-            expected,
-            context,
-            finish.products,
-            CombineInput { dm: dm.buffer()?, slot: slots },
-            &mut resources,
-            &gemm,
-        )
+        let window = CombineWindow { binding, layer: self.layer, expected };
+        let loans = PrefillLoans { current: context, resources: &mut resources, gemm: &gemm };
+        MoePrefillStage::combine_micro(window, finish.products, CombineInput { dm: dm.buffer()?, slot: slots }, loans)
     }
     fn collect_outputs(
         &self,

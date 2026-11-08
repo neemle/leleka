@@ -4,6 +4,12 @@
 #[allow(unused_imports)]
 use super::*;
 
+impl Operands {
+    // The five recurrence operands of this row, with the value operand taken from the convolution output.
+    fn recurrence<'a>(&'a self, v: &'a [f32]) -> RecurrenceOperands<'a> {
+        RecurrenceOperands { q: &self.q, k: &self.k, v, gate: &self.gate, beta: &self.beta }
+    }
+}
 pub(super) fn operands(row: usize) -> Operands {
     Operands {
         q: (0..2048).map(|i| ((i + row * 3) % 17) as f32 / 128.0 - 0.0625).collect(),
@@ -44,7 +50,7 @@ pub(super) fn reference(context: &Context<'_>, prior: &GdnPrior) -> Result<Refer
         // Actual unchanged convolution and recurrence FIRST for every row.
         let (next_history, h) = convolve(context, &history, &convolution_input(row), &weights, None)?;
         let p = operands(row);
-        let (next, readout) = recur(context, &state, &p.q, &p.k, &h[4096..], &p.gate, &p.beta)?;
+        let (next, readout) = recur(context, &state, p.recurrence(&h[4096..]))?;
         state = next;
         history = next_history;
         readouts.push(readout);

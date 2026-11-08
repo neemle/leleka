@@ -1,8 +1,9 @@
 //! Moved out of the parent module by STRA-338: impl GdnStage.
 
 #[allow(unused_imports)]
-use super::step_batch_fns::{
-    check_gdn_window, gather_gdn_rows, gdn_operands, prepare_or_refuse, run_gdn_program, settle_gdn, window_bytes,
+use super::step_batch::{
+    check_gdn_window, gather_gdn_rows, gdn_operands, latch_cuda_failure, prepare_or_refuse, run_gdn_program,
+    settle_gdn, window_bytes,
 };
 use super::*;
 
@@ -40,6 +41,7 @@ impl GdnStage {
         prepare_or_refuse(resources, context, tokens, &failed, owner)?;
         let bytes = window_bytes(binding, micro, owner, &host)?;
         let operation = run_gdn_program(resources, gemm, tokens, &operands, &bytes);
-        settle_gdn(operation, &failed, owner, micro, binding, identities)
+        latch_cuda_failure(&operation, &failed);
+        settle_gdn(operation, owner, micro, binding, identities)
     }
 }

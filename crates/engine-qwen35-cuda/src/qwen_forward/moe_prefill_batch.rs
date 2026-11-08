@@ -92,6 +92,22 @@ pub(in crate::qwen_forward) struct MoeMicroProducts<'ctx> {
     route_weights: Option<DeviceBuffer<'ctx>>,
 }
 
+/// The window `combine_micro` completes: the binding and layer it belongs to and the identities of the rows it must
+/// hold, in order.
+pub(in crate::qwen_forward) struct CombineWindow<'a> {
+    pub(in crate::qwen_forward) binding: &'a ModelBinding,
+    pub(in crate::qwen_forward) layer: LayerId,
+    pub(in crate::qwen_forward) expected: &'a [TokenLayer],
+}
+
+/// What the genuine caller lends a window: the actual device context, the persistent prefill resources and the
+/// exclusively loaned shared GEMM workspace adapter.
+pub(in crate::qwen_forward) struct PrefillLoans<'a, 'ctx> {
+    pub(in crate::qwen_forward) current: &'ctx Context<'ctx>,
+    pub(in crate::qwen_forward) resources: &'a mut MoePrefillResources<'ctx>,
+    pub(in crate::qwen_forward) gemm: GemmRef<'a>,
+}
+
 /// Per-call device owners, released together unless handed to the caller.
 struct Buffers<'ctx> {
     mixed: DeviceBuffer<'ctx>,
@@ -114,10 +130,11 @@ pub(crate) struct MoePrefillStage;
 #[cfg(test)]
 mod tests;
 
-#[path = "moe_prefill_batch/route_micro_fns.rs"]
-mod route_micro_fns;
-use route_micro_fns::{
-    MicroInputs, assemble_products, check_combine_window, combine_on_device, route_on_device, validate_micro,
+#[path = "moe_prefill_batch/route_micro.rs"]
+mod route_micro;
+use route_micro::{
+    CombineOperands, MicroInputs, WindowOperands, assemble_products, check_combine_window, combine_on_device,
+    route_on_device, validate_micro,
 };
 #[path = "moe_prefill_batch/impl_moeprefillresources.rs"]
 mod impl_moeprefillresources;

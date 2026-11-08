@@ -2,7 +2,7 @@
 
 #[allow(unused_imports)]
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::profile_build_fns::ProfileKind;
+use super::profile_build::{ProfileFile, ProfileKind, ProfileRequest};
 use super::*;
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -16,7 +16,9 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let profile = RankedProfile::parse(bytes, PROFILE_SHA)?;
         let mut cache =
             Self::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_lru_with_prompt(binding, context, true)?;
-        if let Err(primary) = cache.build_profile(binding, context, &profile, bytes.len(), ProfileKind::Learned) {
+        let file = ProfileFile { profile: &profile, size_bytes: bytes.len() };
+        if let Err(primary) = cache.build_profile(binding, context, ProfileRequest { file, kind: ProfileKind::Learned })
+        {
             let _ = cache.close();
             return Err(primary);
         }

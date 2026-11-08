@@ -31,6 +31,14 @@ pub(in crate::qwen_forward::gdn) struct FusedRow {
     pub(in crate::qwen_forward::gdn) normalized: DeviceProduct,
 }
 
+/// The device state a fused row reads and updates: the bit-exact resident mirror of the prior state on a key hit, and
+/// the candidate state buffer, updated in place.
+#[derive(Clone, Copy)]
+struct FusedState<'a, 'ctx> {
+    resident: Option<&'a DeviceBuffer<'ctx>>,
+    next_state: &'a DeviceBuffer<'ctx>,
+}
+
 /// The five chain slots one fused row writes.
 struct FusedSlots {
     next: DeviceOperand,
@@ -71,7 +79,7 @@ impl<'ctx> Chain<'ctx> {
         // drain. The candidate history slot is seeded with the canonical prior (the Original updates it in place).
         let slots = self.reserve_fused_slots(Self::reserve_device)?;
         self.seed_fused_history(&slots.next, inputs.prior_history)?;
-        let drained = self.drain_fused_row(program, resident, next_state, &inputs, &slots);
+        let drained = self.drain_fused_row(program, FusedState { resident, next_state }, &inputs, &slots);
         let completion = self.note_err(drained)?;
         // A completed numerical refusal is the same NonFinite as the decomposed chain's full readback validation;
         // neither the candidate state nor the history is returned.
@@ -149,14 +157,13 @@ impl<'ctx> Chain<'ctx> {
     fn drain_fused_row(
         &self,
         program: &mut GdnFusedT1<'ctx>,
-        resident: Option<&DeviceBuffer<'ctx>>,
-        next_state: &DeviceBuffer<'ctx>,
+        state: FusedState<'_, 'ctx>,
         inputs: &FusedInputs<'_, 'ctx>,
         slots: &FusedSlots,
     ) -> Result<GdnFusedCompletion> {
         let bufs = self.fused_buffers(inputs, slots)?;
         let mut prefix = program.begin().map_err(driver_error)?;
-        let admitted = Self::admit_fused(&mut prefix, resident, next_state, inputs, &bufs)
+        let admitted = Self::admit_fused(&mut prefix, state.resident, state.next_state, inputs, &bufs)
             .and_then(|()| prefix.fetch_candidate().map_err(driver_error));
         // The driver's methods latch admission errors; drain every real
         // admitted command so earlier numerics remain primary.
@@ -215,7 +222,8 @@ impl<'ctx> Chain<'ctx> {
         // drain. The candidate history slot is seeded with the canonical prior (the Original updates it in place).
         let slots = self.reserve_fused_slots(Self::reserve_fused_verified)?;
         self.seed_fused_history(&slots.next, inputs.prior_history)?;
-        let drained = self.drain_fused_verification_row(program, resident, next_state, &inputs, &slots);
+        let state = FusedState { resident, next_state };
+        let drained = self.drain_fused_verification_row(program, state, &inputs, &slots);
         let completion = self.note_err(drained)?;
         if completion.is_some() {
             return Err(Error::NonFinite);
@@ -227,14 +235,13 @@ impl<'ctx> Chain<'ctx> {
     fn drain_fused_verification_row(
         &self,
         program: &mut GdnFusedT1<'ctx>,
-        resident: Option<&DeviceBuffer<'ctx>>,
-        next_state: &DeviceBuffer<'ctx>,
+        state: FusedState<'_, 'ctx>,
         inputs: &FusedInputs<'_, 'ctx>,
         slots: &FusedSlots,
     ) -> Result<Option<GdnFusedStage>> {
         let bufs = self.fused_buffers(inputs, slots)?;
         let mut prefix = program.begin().map_err(driver_error)?;
-        let admitted = Self::admit_fused(&mut prefix, resident, next_state, inputs, &bufs);
+        let admitted = Self::admit_fused(&mut prefix, state.resident, state.next_state, inputs, &bufs);
         let _ = admitted;
         prefix.finish_device().map_err(driver_error)
     }

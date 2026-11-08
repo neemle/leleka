@@ -10,6 +10,11 @@ struct PinnedLayouts {
     charges: [usize; 3],
     extra: usize,
 }
+/// The raw source blocks of one pinned triplet and the total number of bytes read for them.
+struct PinnedSource<'a> {
+    raw: &'a [Box<[u8]>; 3],
+    read_bytes: usize,
+}
 struct PinnedAdmission {
     layouts: [Option<(leleka_cuda_driver::MmqFormat, usize)>; 3],
     charges: [usize; 3],
@@ -37,7 +42,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
             self.discard_owned(owned);
             return Err(primary);
         }
-        self.commit_pinned_triplet(&admission, keys, owned, &raw, read_bytes);
+        self.commit_pinned_triplet(&admission, keys, owned, PinnedSource { raw: &raw, read_bytes });
         Ok(())
     }
     fn admit_pinned_triplet(&self, keys: &[MoeWeightDescriptor; 3]) -> Result<PinnedAdmission> {
@@ -153,9 +158,9 @@ impl<'ctx> MoeWeightCache<'ctx> {
         admission: &PinnedAdmission,
         keys: [MoeWeightDescriptor; 3],
         owned: [Option<EncodedWeight<'ctx>>; 3],
-        raw: &[Box<[u8]>; 3],
-        read_bytes: usize,
+        source: PinnedSource<'_>,
     ) {
+        let PinnedSource { raw, read_bytes } = source;
         let PinnedAdmission { layouts, charges, extra, next_bytes, next_age, next_loaded } = *admission;
         // Capacity, complete ownership, byte/age/count arithmetic checked above.
         // No fallible work or allocation follows the first triplet insertion.

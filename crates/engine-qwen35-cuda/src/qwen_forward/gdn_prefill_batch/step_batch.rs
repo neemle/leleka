@@ -197,20 +197,23 @@ fn launch_program<'l, 'ctx>(
     prefix.project_out(out_format, ops.out, scratch, &buffers.bo)
 }
 
+/// Latches the actor-wide failure flag when CUDA execution refused the batched program.
+pub(super) fn latch_cuda_failure(operation: &Result<(Box<[f32]>, Box<[f32]>)>, failed: &Cell<bool>) {
+    if matches!(operation, Err(Error::CudaExecution)) {
+        failed.set(true);
+    }
+}
+
 /// Clean completion leaves this exact-T bank reusable by the next layer/micro. On uncertainty it stays owned until
 /// poisoned-context cleanup; nothing is freed or reissued ahead of the driver's drain. All edges are minted only
 /// after the whole batch drained finite and the chunk device adopted the final state.
 pub(super) fn settle_gdn<'ctx>(
     operation: Result<(Box<[f32]>, Box<[f32]>)>,
-    failed: &Cell<bool>,
     owner: &mut GdnChunkDevice<'ctx>,
     micro: &GdnChunkMicro,
     binding: &ModelBinding,
     identities: Vec<TokenLayer>,
 ) -> Result<Vec<ChunkReady>> {
-    if matches!(operation, Err(Error::CudaExecution)) {
-        failed.set(true);
-    }
     let (history, output) = match operation {
         Ok(values) => values,
         Err(primary) => {

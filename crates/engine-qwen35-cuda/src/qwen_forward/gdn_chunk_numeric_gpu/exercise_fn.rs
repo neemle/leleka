@@ -16,6 +16,15 @@ struct Fixture {
     rival: TestGdnComponentRows,
 }
 
+// One row whose recurrence just ran: its position in the chunk, the row and chain scope, and the readout still to be
+// compared with the reference.
+struct ComputedRow<'a, 'c> {
+    index: usize,
+    row: &'a GdnChunkRow,
+    scope: &'a Rc<()>,
+    readout: ChunkReadout<'c>,
+}
+
 impl Fixture {
     fn new(context: &Context<'_>) -> Result<Self> {
         let binding = BindingIdentity::test_identity(); // Tag only; never a fake pinned ModelBinding.
@@ -80,7 +89,8 @@ impl Fixture {
         let row = self.rows.row(index)?;
         let scope = Rc::new(());
         let readout = owner.compute(&row, scope.clone(), [&p.q, &p.k, &h[4096..], &p.gate, &p.beta])?;
-        self.check_readout(context, owner, (index, &row, &scope), readout, counts)?;
+        let computed = ComputedRow { index, row: &row, scope: &scope, readout };
+        self.check_readout(context, owner, computed, counts)?;
         Ok((row, history))
     }
 
@@ -89,10 +99,10 @@ impl Fixture {
         &self,
         context: &'c Context<'c>,
         owner: &mut GdnChunkDevice<'c>,
-        (index, row, scope): (usize, &GdnChunkRow, &Rc<()>),
-        readout: ChunkReadout<'c>,
+        computed: ComputedRow<'_, 'c>,
         counts: &mut Counts,
     ) -> Result<()> {
+        let ComputedRow { index, row, scope, readout } = computed;
         require(owner.cursor == index && owner.inflight)?;
         require(
             owner.validate_row(&self.rows.row(index)?, &self.binding, context).err() == Some(Error::IdentityMismatch),

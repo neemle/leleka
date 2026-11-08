@@ -65,10 +65,10 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         &self,
         row: &GdnChunkRow,
         scope: Rc<()>,
-        buffer: Option<DeviceBuffer<'ctx>>,
-        values: Box<[f32]>,
+        download: ReadoutDownload<'ctx>,
         verification: Option<Rc<std::cell::RefCell<super::super::super::verification::Workspace<'ctx>>>>,
     ) -> ChunkReadout<'ctx> {
+        let ReadoutDownload { buffer, values } = download;
         ChunkReadout {
             context: self.context,
             failed: self.failed.clone(),
@@ -97,7 +97,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         match result {
             Ok(values) => {
                 self.inflight = true;
-                Ok(self.minted_readout(row, scope, output.take(), values, None))
+                Ok(self.minted_readout(row, scope, ReadoutDownload { buffer: output.take(), values }, None))
             }
             Err(primary) => {
                 self.note(primary);
@@ -168,7 +168,8 @@ impl<'ctx> GdnChunkDevice<'ctx> {
             Ok(values) => {
                 self.inflight = true;
                 let verification = self.verification.as_ref().map(|(workspace, _)| workspace.clone());
-                Ok(self.minted_readout(row, scope, output.take(), values, verification))
+                let download = ReadoutDownload { buffer: output.take(), values };
+                Ok(self.minted_readout(row, scope, download, verification))
             }
             Err(primary) => {
                 self.note(primary);
@@ -216,12 +217,15 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         products: [&DeviceBuffer<'ctx>; 4],
         output: &mut Option<DeviceBuffer<'ctx>>,
     ) -> Result<Box<[f32]>> {
+        let buffers = super::super::super::verification::VerifiedRowBuffers {
+            state: Self::step_source(&self.initial, self.cursor, &self.state)?,
+            products,
+            next: self.next.as_mut().ok_or(Error::IdentityMismatch)?,
+            readout: output.as_mut().ok_or(Error::IdentityMismatch)?,
+        };
         super::super::super::verification::compute_row(
             self.context,
-            Self::step_source(&self.initial, self.cursor, &self.state)?,
-            products,
-            self.next.as_mut().ok_or(Error::IdentityMismatch)?,
-            output.as_mut().ok_or(Error::IdentityMismatch)?,
+            buffers,
             self.guard.as_mut().ok_or(Error::IdentityMismatch)?,
         )
     }

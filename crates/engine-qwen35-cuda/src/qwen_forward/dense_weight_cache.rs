@@ -38,6 +38,13 @@ pub(crate) struct DenseCacheCounters {
     pub read_bytes: u64,
     pub upload_bytes: u64,
 }
+/// What a resident-key selection scores: the candidate prior whose keys are searched, the index query vector and the
+/// token position being selected for.
+pub(super) struct QsaSelectionRequest<'a> {
+    pub(super) candidate: &'a QsaPrior,
+    pub(super) index_query: &'a [f32],
+    pub(super) position: u32,
+}
 pub(super) struct GdnResident {
     owner: Rc<()>,
     pub weights: Rc<GdnWeights>,

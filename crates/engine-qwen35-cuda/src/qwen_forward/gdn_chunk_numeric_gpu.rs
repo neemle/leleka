@@ -2,7 +2,7 @@
 //! Tagged cfg(test) rows below deliberately do not attest production all48 seals.
 use super::super::super::contract::{Dimension, LayerId};
 use super::super::super::session::chunk::TestGdnComponentRows;
-use super::super::{convolve, recur};
+use super::super::{RecurrenceOperands, convolve, recur};
 use super::*;
 use leleka_cuda_driver::Driver;
 

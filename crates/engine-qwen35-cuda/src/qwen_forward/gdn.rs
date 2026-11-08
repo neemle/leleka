@@ -218,28 +218,33 @@ mod four_borrow_gpu;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_prompt_device.rs"]
 mod prompt_device;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(in crate::qwen_forward) use prompt_device::{PromptLayer, PromptProgram, PromptSource};
 
+mod cached_step;
 mod impl_gdnready;
-mod impl_gdnstage;
-mod step_cached_fn;
+mod stage_steps;
 #[allow(unused_imports)]
-use step_cached_fn::preflight_budget;
+use cached_step::preflight_budget;
 #[allow(unused_imports)]
-use step_cached_fn::project_chain_input;
+use cached_step::project_chain_input;
 #[allow(unused_imports)]
-use step_cached_fn::step_cached;
-mod project_fn;
+use cached_step::step_cached;
+mod projection;
 #[allow(unused_imports)]
-use project_fn::convolve;
+use projection::convolve;
 #[allow(unused_imports)]
-use project_fn::dispatch_projection;
+use projection::dispatch_projection;
 #[allow(unused_imports)]
-use project_fn::normalize_qk;
+use projection::normalize_qk;
 #[allow(unused_imports)]
-use project_fn::project;
+use projection::project_retained;
 #[allow(unused_imports)]
-use project_fn::project_retained;
+use projection::{ProjectionOperands, project};
 mod gates_fn;
+#[allow(unused_imports)]
+use gates_fn::{GateHostOperands, OutNormScale};
+mod step_operands;
 #[allow(unused_imports)]
 use gates_fn::all_finite;
 #[allow(unused_imports)]
@@ -268,6 +273,13 @@ use gates_fn::upload;
 use gates_fn::validate_values;
 #[allow(unused_imports)]
 use gates_fn::zeros;
+#[allow(unused_imports)]
+use step_operands::MirrorStep;
+#[allow(unused_imports)]
+pub(in crate::qwen_forward) use step_operands::{
+    DeviceChunkRow, GdnLayerInput, GdnMatrixLayout, LeaseClaim, LeasedProjection, MirrorAuthority, ProjectedQkvSource,
+    ReadoutClaim, RecurrenceOperands,
+};
 mod driver_error_fn;
 #[allow(unused_imports)]
 pub(super) use driver_error_fn::driver_error;
