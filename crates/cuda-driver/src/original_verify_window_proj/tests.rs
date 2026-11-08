@@ -32,29 +32,29 @@ fn quantize_is_one_launch_over_all_rows() {
 fn mmvq_follows_the_native_head_dispatch() {
     let d = NativeHeadDispatch::default();
     let q8 = NativeWeight { ty: 8, data: 0x1000 };
-    let one = plan_mmvq(&q8, 0x2000, 0x3000, 2560, 12288, 1, d).unwrap();
+    let one = plan_mmvq(&q8, 0x2000, 0x3000, MmvqExtents::new(2560, 12288, 1), d).unwrap();
     assert_eq!((one.entry, one.grid, one.block), ("head_n8_s0", [12288, 1, 1], [32, 4, 1]));
     assert_eq!(one.args, vec![A::P(0x1000), A::P(0x2000), A::P(0x3000), A::I32(2560), A::I32(12288)]);
-    let four = plan_mmvq(&q8, 0x2000, 0x3000, 2560, 12288, 4, d).unwrap();
+    let four = plan_mmvq(&q8, 0x2000, 0x3000, MmvqExtents::new(2560, 12288, 4), d).unwrap();
     assert_eq!((four.entry, four.grid), ("head_n8_t4_large", [12288, 1, 1]));
     // 256-wide K quants, 3 rows
     let q6 = NativeWeight { ty: 14, data: 0x1000 };
-    assert_eq!(plan_mmvq(&q6, 1, 2, 6144, 2560, 3, d).unwrap().entry, "head_n14_t3_large");
+    assert_eq!(plan_mmvq(&q6, 1, 2, MmvqExtents::new(6144, 2560, 3), d).unwrap().entry, "head_n14_t3_large");
     // not exact: the upstream layout
     let up = NativeHeadDispatch { multi_exact: false, old_iq: false };
-    assert_eq!(plan_mmvq(&q8, 1, 2, 2560, 640, 3, up).unwrap().entry, "head_n8_t3_upstream");
+    assert_eq!(plan_mmvq(&q8, 1, 2, MmvqExtents::new(2560, 640, 3), up).unwrap().entry, "head_n8_t3_upstream");
     assert_eq!(
-        plan_mmvq(&NativeWeight { ty: 99, data: 0 }, 1, 2, 2560, 64, 1, d).unwrap_err(),
+        plan_mmvq(&NativeWeight { ty: 99, data: 0 }, 1, 2, MmvqExtents::new(2560, 64, 1), d).unwrap_err(),
         Error::UnsupportedQwenOperation
     );
-    assert_eq!(plan_mmvq(&q8, 1, 2, 2560, 0, 1, d).unwrap_err(), Error::InvalidQwenShape);
+    assert_eq!(plan_mmvq(&q8, 1, 2, MmvqExtents::new(2560, 0, 1), d).unwrap_err(), Error::InvalidQwenShape);
 }
 
 #[test]
 fn iq_kinds_use_the_iq_asset_with_row_bytes_and_columns() {
     assert!(is_iq_kind(16) && !is_iq_kind(8) && !is_iq_kind(23));
     let w = NativeWeight { ty: 16, data: 0x10 };
-    let l = plan_mmvq(&w, 0x20, 0x30, 2560, 1280, 3, NativeHeadDispatch::default()).unwrap();
+    let l = plan_mmvq(&w, 0x20, 0x30, MmvqExtents::new(2560, 1280, 3), NativeHeadDispatch::default()).unwrap();
     assert!(std::ptr::eq(l.asset, &HEAD_IQ));
     assert_eq!(l.entry, "head_i16_c4");
     assert_eq!(l.args[1], A::U64(2560 / 256 * 66));
@@ -75,20 +75,54 @@ fn mmvf_block_matches_the_original_search() {
 
 #[test]
 fn bf16_gemv_is_single_for_one_row_and_multi_otherwise() {
-    let s = plan_bf16_gemv(0x1000, 2560, 0x2000, 0x3000, 128, 2560, 128, 1).unwrap();
+    let s = plan_bf16_gemv(
+        StridedRows::new(0x1000, 2560),
+        0x2000,
+        StridedRows::new(0x3000, 128),
+        Bf16GemvExtents::new(2560, 128, 1),
+    )
+    .unwrap();
     assert_eq!((s.entry, s.grid, s.block), ("mtp_full_mmvf256", [128, 1, 1], [256, 1, 1]));
     assert_eq!(s.args, vec![A::P(0x1000), A::P(0x2000), A::P(0x3000), A::I32(2560)]);
-    let m = plan_bf16_gemv(0x1000, 2560, 0x2000, 0x3000, 512, 2560, 512, 4).unwrap();
+    let m = plan_bf16_gemv(
+        StridedRows::new(0x1000, 2560),
+        0x2000,
+        StridedRows::new(0x3000, 512),
+        Bf16GemvExtents::new(2560, 512, 4),
+    )
+    .unwrap();
     assert!(m.entry.contains("ILi256ELi4EE"));
     assert_eq!(m.args[1], A::I64(2560));
     assert_eq!(m.args[4], A::I64(512));
     assert_eq!(m.args[6], A::I32(4));
-    assert!(plan_bf16_gemv(0x1000, 2560, 2, 3, 512, 2560, 512, 5).unwrap().entry.contains("ILi256ELi8EE"));
+    assert!(
+        plan_bf16_gemv(StridedRows::new(0x1000, 2560), 2, StridedRows::new(3, 512), Bf16GemvExtents::new(2560, 512, 5))
+            .unwrap()
+            .entry
+            .contains("ILi256ELi8EE")
+    );
     // one row whose output stride is narrower than the row goes through the multi kernel
-    assert!(plan_bf16_gemv(0x1000, 2560, 2, 3, 64, 2560, 512, 1).unwrap().entry.contains("ILi256ELi4EE"));
-    assert_eq!(plan_bf16_gemv(0x1004, 2560, 2, 3, 512, 2560, 512, 2).unwrap_err(), Error::InvalidQwenShape);
-    assert_eq!(plan_bf16_gemv(0x1000, 2560, 2, 3, 512, 2561, 512, 2).unwrap_err(), Error::InvalidQwenShape);
-    assert_eq!(plan_bf16_gemv(0x1000, 2560, 2, 3, 512, 2560, 512, 9).unwrap_err(), Error::InvalidQwenShape);
+    assert!(
+        plan_bf16_gemv(StridedRows::new(0x1000, 2560), 2, StridedRows::new(3, 64), Bf16GemvExtents::new(2560, 512, 1))
+            .unwrap()
+            .entry
+            .contains("ILi256ELi4EE")
+    );
+    assert_eq!(
+        plan_bf16_gemv(StridedRows::new(0x1004, 2560), 2, StridedRows::new(3, 512), Bf16GemvExtents::new(2560, 512, 2))
+            .unwrap_err(),
+        Error::InvalidQwenShape
+    );
+    assert_eq!(
+        plan_bf16_gemv(StridedRows::new(0x1000, 2560), 2, StridedRows::new(3, 512), Bf16GemvExtents::new(2561, 512, 2))
+            .unwrap_err(),
+        Error::InvalidQwenShape
+    );
+    assert_eq!(
+        plan_bf16_gemv(StridedRows::new(0x1000, 2560), 2, StridedRows::new(3, 512), Bf16GemvExtents::new(2560, 512, 9))
+            .unwrap_err(),
+        Error::InvalidQwenShape
+    );
 }
 
 use super::super::kernels::{LayoutMap, test_geometry};
@@ -140,7 +174,13 @@ impl MmvqFixture {
 
     fn plan(&self, layer: usize, projection: Projection, r: Rows) -> Result<Launch> {
         let d = NativeHeadDispatch::default();
-        plan_window_mmvq(&self.m, &self.geo, layer, projection, &self.w, r, d)
+        plan_window_mmvq(
+            &self.m,
+            &self.geo,
+            WindowProjectionSite { layer: layer, projection: projection, rows: r },
+            &self.w,
+            d,
+        )
     }
 }
 

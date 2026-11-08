@@ -31,7 +31,9 @@
 //! on 2026-10-15). An asset whose bytes stop matching its pin makes the expert producers fail closed with the
 //! asset's refusal text. GPU load is verified separately by the host smokes; no numerical claim.
 use super::kernels::{A, ArenaMap, AssetSpec, Launch, LaunchExtent};
-use super::proj::{self, NativeWeight, plan_bf16_gemv, plan_mmvq, plan_quantize_q8_1};
+use super::proj::{
+    self, Bf16GemvExtents, MmvqExtents, NativeWeight, StridedRows, plan_bf16_gemv, plan_mmvq, plan_quantize_q8_1,
+};
 use super::window_plan::{PlanLayout, WINDOW_LAYERS};
 use super::window_record::{ExpertTier, Rows};
 use super::{OriginalVerifyGeometry, admit, handle};

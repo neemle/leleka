@@ -41,7 +41,12 @@ pub(crate) fn plan_ple_row(
 
     plan_ple_key(arena, ple, a, emb, scratch.key, &mut out)?;
     // value = ple_value @ emb
-    out.push(plan_bf16_gemv(emb, N, a.value, scratch.value, N, N, N, 1)?);
+    out.push(plan_bf16_gemv(
+        StridedRows::new(emb, N),
+        a.value,
+        StridedRows::new(scratch.value, N),
+        Bf16GemvExtents::new(N, N, 1),
+    )?);
     out.extend(plan_ple_postops(a, r, &scratch)?);
     Ok(out)
 }
@@ -92,14 +97,19 @@ fn plan_ple_key(
     out: &mut Vec<Launch>,
 ) -> Result<()> {
     match a.key {
-        PleKey::Bf16(w) => out.push(plan_bf16_gemv(emb, N, w, key, D, N, D, 1)?),
+        PleKey::Bf16(w) => out.push(plan_bf16_gemv(
+            StridedRows::new(emb, N),
+            w,
+            StridedRows::new(key, D),
+            Bf16GemvExtents::new(N, D, 1),
+        )?),
         PleKey::Native { ty, data } => {
             if !matches!(ty, 42 | 18 | 23 | 8) {
                 return Err(Error::UnsupportedQwenOperation);
             }
             let q8 = arena.span("xq", 0, q8_1_row_bytes(N))?;
             out.push(plan_quantize_q8_1(emb, q8, N, 1)?);
-            out.push(plan_mmvq(&NativeWeight { ty, data }, q8, key, N, D, 1, ple.dispatch)?);
+            out.push(plan_mmvq(&NativeWeight { ty, data }, q8, key, MmvqExtents::new(N, D, 1), ple.dispatch)?);
         }
     }
     Ok(())

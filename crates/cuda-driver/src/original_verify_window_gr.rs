@@ -24,7 +24,10 @@
 //! `GrConfig` carries exactly those decisions and `GrConfig::from_device` replicates `down_chunk`.
 use super::kernels::{A, ArenaMap, AssetSpec, Launch, LaunchExtent};
 use super::layout::OriginalVerifyGeometry;
-use super::proj::{self, NativeWeight, plan_bf16_gemv, plan_mmvq, plan_quantize_q8_1, q8_1_row_bytes};
+use super::proj::{
+    self, Bf16GemvExtents, MmvqExtents, NativeWeight, StridedRows, plan_bf16_gemv, plan_mmvq, plan_quantize_q8_1,
+    q8_1_row_bytes,
+};
 use super::window_record::{HcHalf, Rows};
 use super::{OriginalVerifyGdnJournal, admit, handle};
 use crate::native_head::native_head_row_bytes;

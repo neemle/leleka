@@ -101,7 +101,12 @@ fn router_batched(
     let (n_embd, ne) = (spans.n_embd, spans.ne);
     let (x, y) = (spans.mixed(tb, n)?, spans.logits(tb, n)?);
     Ok(vec![
-        plan_bf16_gemv(x, n_embd, router, y, ne, n_embd, ne, n)?,
+        plan_bf16_gemv(
+            StridedRows::new(x, n_embd),
+            router,
+            StridedRows::new(y, ne),
+            Bf16GemvExtents::new(n_embd, ne, n),
+        )?,
         plan_route(y, spans.ids(tb, n)?, spans.weights(tb, n)?, n)?,
     ])
 }
@@ -110,7 +115,12 @@ fn router_batched(
 fn router_row(spans: &RouterSpans<'_>, knobs: &MoeKnobs, router: u64, t: usize, out: &mut Vec<Launch>) -> Result<()> {
     let (n_embd, ne) = (spans.n_embd, spans.ne);
     let (x, y) = (spans.mixed(t, 1)?, spans.logits(t, 1)?);
-    out.push(plan_bf16_gemv(x, n_embd, router, y, ne, n_embd, ne, 1)?);
+    out.push(plan_bf16_gemv(
+        StridedRows::new(x, n_embd),
+        router,
+        StridedRows::new(y, ne),
+        Bf16GemvExtents::new(n_embd, ne, 1),
+    )?);
     if knobs.native_router {
         out.push(plan_route(y, spans.ids(t, 1)?, spans.weights(t, 1)?, 1)?);
     } else {
@@ -204,8 +214,8 @@ impl SharedExpert<'_> {
         let gscalar = f32s(arena, "sh_g", tb, n)?;
         let shared = f32s(arena, "shared", tb * n_embd, n * n_embd)?;
         out.push(plan_quantize_q8_1(self.xm, xq, n_embd, n)?);
-        out.push(plan_mmvq(&w.gate_shexp, xq, gate, n_embd, n_ff, n, dispatch)?);
-        out.push(plan_mmvq(&w.up_shexp, xq, up, n_embd, n_ff, n, dispatch)?);
+        out.push(plan_mmvq(&w.gate_shexp, xq, gate, MmvqExtents::new(n_embd, n_ff, n), dispatch)?);
+        out.push(plan_mmvq(&w.up_shexp, xq, up, MmvqExtents::new(n_embd, n_ff, n), dispatch)?);
         self.swiglu_down([gate, up, xq, shared], out)?;
         Ok((gscalar, shared))
     }
@@ -222,7 +232,7 @@ impl SharedExpert<'_> {
             args,
         )?);
         out.push(plan_quantize_q8_1(gate, xq, n_ff, n)?);
-        out.push(plan_mmvq(&self.w.down_shexp, xq, shared, n_ff, n_embd, n, self.knobs.dispatch)?);
+        out.push(plan_mmvq(&self.w.down_shexp, xq, shared, MmvqExtents::new(n_ff, n_embd, n), self.knobs.dispatch)?);
         Ok(())
     }
 
@@ -230,7 +240,12 @@ impl SharedExpert<'_> {
         let (n, n_embd) = (self.n, self.n_embd);
         if self.knobs.native_bf16_extra && self.dec_batch && n > 1 {
             // one GEMV for all rows (outputs identical), one sigmoid launch with thread t = token t
-            out.push(plan_bf16_gemv(self.xm, n_embd, self.w.gate_inp_shexp, gscalar, 1, n_embd, 1, n)?);
+            out.push(plan_bf16_gemv(
+                StridedRows::new(self.xm, n_embd),
+                self.w.gate_inp_shexp,
+                StridedRows::new(gscalar, 1),
+                Bf16GemvExtents::new(n_embd, 1, n),
+            )?);
             if !self.tiny {
                 out.push(Launch::new(
                     &SHARED,
@@ -252,7 +267,12 @@ impl SharedExpert<'_> {
         let g_t = f32s(self.arena, "sh_g", row, 1)?;
         if self.knobs.native_bf16_extra {
             let x_t = f32s(self.arena, "mixed", row * n_embd, n_embd)?;
-            out.push(plan_bf16_gemv(x_t, n_embd, self.w.gate_inp_shexp, g_t, 1, n_embd, 1, 1)?);
+            out.push(plan_bf16_gemv(
+                StridedRows::new(x_t, n_embd),
+                self.w.gate_inp_shexp,
+                StridedRows::new(g_t, 1),
+                Bf16GemvExtents::new(n_embd, 1, 1),
+            )?);
             if !self.tiny {
                 out.push(Launch::new(&SHARED, E_SIGMOID, LaunchExtent::new([1, 1, 1], [1, 1, 1], 0), vec![A::P(g_t)])?);
             }

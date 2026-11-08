@@ -36,17 +36,68 @@ pub(crate) fn plan_quantize_q8_1(x: u64, xq: u64, n_in: usize, rows: usize) -> R
     )
 }
 
+/// A device row-major operand: the address of its first row and the distance between consecutive rows, in elements.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StridedRows {
+    pub address: u64,
+    pub stride: usize,
+}
+impl StridedRows {
+    /// The operand at `address` whose rows are `stride` elements apart.
+    #[inline]
+    pub(crate) const fn new(address: u64, stride: usize) -> Self {
+        Self { address, stride }
+    }
+}
+
+/// The extents of one BF16 GEMV: input width, output width and the number of token rows (1..=8).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Bf16GemvExtents {
+    pub n_in: usize,
+    pub n_out: usize,
+    pub n_tok: usize,
+}
+impl Bf16GemvExtents {
+    /// A GEMV of `n_tok` rows from `n_in` inputs to `n_out` outputs.
+    #[inline]
+    pub(crate) const fn new(n_in: usize, n_out: usize, n_tok: usize) -> Self {
+        Self { n_in, n_out, n_tok }
+    }
+}
+
+/// The extents of one native MMVQ: input width, output width and the number of activation rows (1..=8).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MmvqExtents {
+    pub n_in: usize,
+    pub n_out: usize,
+    pub rows: usize,
+}
+impl MmvqExtents {
+    /// An MMVQ of `rows` activation rows from `n_in` inputs to `n_out` outputs.
+    #[inline]
+    pub(crate) const fn new(n_in: usize, n_out: usize, rows: usize) -> Self {
+        Self { n_in, n_out, rows }
+    }
+}
+
+/// The window projection to plan: which projection of which layer, over which rows.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WindowProjectionSite {
+    pub layer: usize,
+    pub projection: Projection,
+    pub rows: Rows,
+}
+
 /// `native_mmvq(type, w, xq, y, n_in, n_out, rows)`. `y` rows are `n_out` floats apart, `xq` rows
 /// `q8_1_row_bytes(n_in)` apart (the layout `plan_quantize_q8_1` writes).
 pub(crate) fn plan_mmvq(
     w: &NativeWeight,
     xq: u64,
     y: u64,
-    n_in: usize,
-    n_out: usize,
-    rows: usize,
+    extents: MmvqExtents,
     dispatch: NativeHeadDispatch,
 ) -> Result<Launch> {
+    let MmvqExtents { n_in, n_out, rows } = extents;
     let (n_in32, n_out32) = mmvq_extents(n_in, n_out, rows)?;
     let (entry, grid, block, iq) = head_dispatch::head_dispatch(w.ty, n_in, n_out, rows, dispatch)?;
     let mut args = vec![A::P(w.data)];
@@ -98,17 +149,9 @@ fn bf16_gemv_shape_ok(x: u64, ldx: usize, (n_in, n_out): (usize, usize), n_tok: 
 
 /// `bf16_gemv_fp32_mmvf_multi(x, ldx, w, y, ldy, n_in, n_out, n_tok)` (1..=8 rows; one row with
 /// `ldy >= n_out` is `bf16_gemv_fp32_mmvf`). Strides are in elements.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn plan_bf16_gemv(
-    x: u64,
-    ldx: usize,
-    w: u64,
-    y: u64,
-    ldy: usize,
-    n_in: usize,
-    n_out: usize,
-    n_tok: usize,
-) -> Result<Launch> {
+pub(crate) fn plan_bf16_gemv(x: StridedRows, w: u64, y: StridedRows, extents: Bf16GemvExtents) -> Result<Launch> {
+    let (StridedRows { address: x, stride: ldx }, StridedRows { address: y, stride: ldy }) = (x, y);
+    let Bf16GemvExtents { n_in, n_out, n_tok } = extents;
     if !bf16_gemv_shape_ok(x, ldx, (n_in, n_out), n_tok) {
         return Err(Error::InvalidQwenShape);
     }
@@ -228,12 +271,11 @@ pub(super) fn projection_first_row(
 pub(crate) fn plan_window_mmvq(
     arena: &dyn ArenaMap,
     geo: &OriginalVerifyGeometry,
-    layer: usize,
-    projection: Projection,
+    site: WindowProjectionSite,
     weight: &NativeWeight,
-    rows: Rows,
     dispatch: NativeHeadDispatch,
 ) -> Result<Launch> {
+    let WindowProjectionSite { layer, projection, rows } = site;
     let (n_in, n_out, y_span, stride) = projection_shape(geo, projection, layer)?;
     let n = rows.len();
     if rows.is_empty() || rows.end > geo.max_t {
@@ -242,7 +284,7 @@ pub(crate) fn plan_window_mmvq(
     let first = projection_first_row(geo, projection, layer, rows.begin);
     let y = arena.span(y_span, first * stride * 4, n * n_out * 4)?;
     let xq = arena.span("xq", 0, n * q8_1_row_bytes(n_in))?;
-    plan_mmvq(weight, xq, y, n_in, n_out, n, dispatch)
+    plan_mmvq(weight, xq, y, MmvqExtents::new(n_in, n_out, n), dispatch)
 }
 impl GdnProjectionAddrs {
     pub(crate) fn get(&self, projection: Projection) -> Result<NativeWeight> {

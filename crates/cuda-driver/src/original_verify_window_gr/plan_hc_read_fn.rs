@@ -249,12 +249,14 @@ fn head_mix_row(
     let norm_args = vec![A::P(r), A::P(w.norm), A::P(xn), A::I32(N as i32), A::F32(EPS)];
     let norm =
         Launch::new(&GR_NORM, "mtp_full_gr_norm", LaunchExtent::new([HC as u32, 1, 1], [1024, 1, 1], 0), norm_args)?;
-    let down = plan_bf16_gemv(xn, D, w.down, lo, LR, D, LR, 1)?;
+    let down =
+        plan_bf16_gemv(StridedRows::new(xn, D), w.down, StridedRows::new(lo, LR), Bf16GemvExtents::new(D, LR, 1))?;
     let silu_grid = [(LR as u32).div_ceil(THREADS), 1, 1];
     let silu_args = vec![A::P(lo), A::I32(LR as i32), A::F32(QUARTER)];
     let silu =
         Launch::new(&GR_POST, "mtp_full_down_silu", LaunchExtent::new(silu_grid, [THREADS, 1, 1], 0), silu_args)?;
-    let up = plan_bf16_gemv(lo, LR, w.up, gated, D, LR, D, 1)?;
+    let up =
+        plan_bf16_gemv(StridedRows::new(lo, LR), w.up, StridedRows::new(gated, D), Bf16GemvExtents::new(LR, D, 1))?;
     let pre_grid = [(N as u32).div_ceil(THREADS), 1, 1];
     let pre_args = vec![A::P(xn), A::P(gated), A::P(mixed), A::I32(N as i32), A::I32(HC as i32), A::F32(QUARTER)];
     let pre = Launch::new(&GR_POST, "mtp_full_pre_final", LaunchExtent::new(pre_grid, [THREADS, 1, 1], 0), pre_args)?;

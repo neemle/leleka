@@ -112,7 +112,13 @@ impl<'p> Planner<'p> {
                 self.weights.qsa_projections(q)?.get(projection)?
             }
         };
-        Ok(vec![proj::plan_window_mmvq(self.arena, &self.geo, layer, projection, &weight, rows, self.policy.dispatch)?])
+        Ok(vec![proj::plan_window_mmvq(
+            self.arena,
+            &self.geo,
+            proj::WindowProjectionSite { layer, projection, rows },
+            &weight,
+            self.policy.dispatch,
+        )?])
     }
 
     // ---- QSA (all take the QSA layer index)

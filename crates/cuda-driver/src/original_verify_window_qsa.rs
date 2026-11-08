@@ -24,7 +24,7 @@
 //!   `block_scores_multi_kernel`, the Original dispatch for 1..=8 queries), `qsa_topk_ref`,
 //!   `leleka_qsa_resolve` + `leleka_qsa_miss_copy`, `leleka_qsa_decode_chunk` / `_merge`.
 use super::kernels::{A, ArenaMap, AssetSpec, Launch, LaunchExtent};
-use super::proj::{self, plan_bf16_gemv};
+use super::proj::{self, Bf16GemvExtents, StridedRows, plan_bf16_gemv};
 use super::window_record::Rows;
 use super::{OriginalVerifyGeometry, admit, handle};
 use crate::qsa_index_ffi::{RopeAbi, rope_abi};

@@ -107,7 +107,12 @@ impl<'a> QsaWindow<'a> {
         let gemv = |from: usize, count: usize| -> Result<Launch> {
             let x = self.span("mixed", from * n_in * 4, count * n_in * 4)?;
             let y = self.span("idx_raw_L", (q * g.max_t + from) * id * 4, count * id * 4)?;
-            plan_bf16_gemv(x, n_in, w.weights.index_k_proj, y, id, n_in, id, count)
+            plan_bf16_gemv(
+                StridedRows::new(x, n_in),
+                w.weights.index_k_proj,
+                StridedRows::new(y, id),
+                Bf16GemvExtents::new(n_in, id, count),
+            )
         };
         if batched {
             return Ok(vec![gemv(s.tb, s.n)?]);
@@ -219,7 +224,12 @@ impl<'a> QsaWindow<'a> {
         let (n_in, iq, id) = (g.n, g.index_heads, g.index_dim);
         let x = self.span("mixed", from * n_in * 4, count * n_in * 4)?;
         let y = self.span("qidx", from * iq * id * 4, count * iq * id * 4)?;
-        out.push(plan_bf16_gemv(x, n_in, w.weights.index_q_proj, y, iq * id, n_in, iq * id, count)?);
+        out.push(plan_bf16_gemv(
+            StridedRows::new(x, n_in),
+            w.weights.index_q_proj,
+            StridedRows::new(y, iq * id),
+            Bf16GemvExtents::new(n_in, iq * id, count),
+        )?);
         let data = self.span("qidx", from * iq * id * 4, count * iq * id * 4)?;
         let pos = self.span("pos", pos.0, pos.1)?;
         out.extend(self.norm_rope(data, w.weights.index_q_norm, count * iq, id, pos)?);

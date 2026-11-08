@@ -61,6 +61,8 @@ use q8_1_row_bytes_fn::quant_source_span;
 pub(crate) use q8_1_row_bytes_fn::quant_source_width;
 #[allow(unused_imports)]
 use q8_1_row_bytes_fn::single_entry;
+#[allow(unused_imports)]
+pub(crate) use q8_1_row_bytes_fn::{Bf16GemvExtents, MmvqExtents, StridedRows, WindowProjectionSite};
 #[path = "original_verify_window_proj/admit_matrix_fn.rs"]
 mod admit_matrix_fn;
 #[allow(unused_imports)]
