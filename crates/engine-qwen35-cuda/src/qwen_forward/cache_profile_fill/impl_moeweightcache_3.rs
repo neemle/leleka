@@ -2,7 +2,7 @@
 
 #[allow(unused_imports)]
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::profile_build_fns::{ProfileFile, ProfileKind, ProfileRequest};
+use super::profile_build::{ProfileFile, ProfileKind, ProfileRequest};
 use super::*;
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

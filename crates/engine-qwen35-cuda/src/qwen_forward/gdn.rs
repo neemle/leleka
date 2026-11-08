@@ -221,26 +221,26 @@ mod prompt_device;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use prompt_device::{PromptLayer, PromptProgram, PromptSource};
 
+mod cached_step;
 mod impl_gdnready;
-mod impl_gdnstage;
-mod step_cached_fn;
+mod stage_steps;
 #[allow(unused_imports)]
-use step_cached_fn::preflight_budget;
+use cached_step::preflight_budget;
 #[allow(unused_imports)]
-use step_cached_fn::project_chain_input;
+use cached_step::project_chain_input;
 #[allow(unused_imports)]
-use step_cached_fn::step_cached;
-mod project_fn;
+use cached_step::step_cached;
+mod projection;
 #[allow(unused_imports)]
-use project_fn::convolve;
+use projection::convolve;
 #[allow(unused_imports)]
-use project_fn::dispatch_projection;
+use projection::dispatch_projection;
 #[allow(unused_imports)]
-use project_fn::normalize_qk;
+use projection::normalize_qk;
 #[allow(unused_imports)]
-use project_fn::project_retained;
+use projection::project_retained;
 #[allow(unused_imports)]
-use project_fn::{ProjectionOperands, project};
+use projection::{ProjectionOperands, project};
 mod gates_fn;
 #[allow(unused_imports)]
 use gates_fn::{GateHostOperands, OutNormScale};

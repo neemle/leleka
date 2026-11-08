@@ -1,7 +1,7 @@
 //! Moved out of the parent module by STRA-338: impl MoeWeightCache.
 
 #[allow(unused_imports)]
-use super::profile_build_fns::ProfileFile;
+use super::profile_build::ProfileFile;
 use super::*;
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
