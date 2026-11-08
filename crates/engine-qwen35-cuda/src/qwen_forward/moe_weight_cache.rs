@@ -12,7 +12,7 @@ use leleka_cuda_driver::{
 use std::cell::{Cell, RefCell};
 #[path = "mtp_kv_resident.rs"]
 mod mtp_kv_resident;
-use mtp_kv_resident::MtpKvResident;
+use mtp_kv_resident::{MtpKvClaim, MtpKvResident};
 #[path = "cache_lru_index.rs"]
 mod cache_lru_index;
 use cache_lru_index::{LruIndex, PreparedUpdates};

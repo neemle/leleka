@@ -3,7 +3,6 @@
 
 #[allow(unused_imports)]
 use super::*;
-use crate::qwen_forward::executor::original_prompt::{DraftRecording, PromptAdmission, PromptResources};
 
 impl<'ctx> PromptChunk<'_, 'ctx> {
     pub(super) fn run(
@@ -12,21 +11,14 @@ impl<'ctx> PromptChunk<'_, 'ctx> {
         arena: &mut OriginalPrefillArena<'_, 'ctx>,
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
-        let resources = PromptResources {
-            binding: self.binding,
-            dense: self.dense,
-            kar: self.kar.as_deref_mut(),
-            moe: &mut *self.moe,
-            arena: &mut *arena,
+        let target = PromptChunkTarget {
+            weights: PromptWeights::new(self.binding, self.dense),
+            session: &mut *self.session,
+            tokens: PromptChunkSource { source: self.source, count },
         };
-        let admission = PromptAdmission { session: &mut *self.session, source: self.source, count };
-        let recording = DraftRecording {
-            session: &mut *self.draft,
-            embedding: self.embedding,
-            policy: self.scalar_policy,
-            cancelled: || cancel(),
-        };
-        let pending = self.executor.forward(resources, admission, recording);
+        let caches = ChunkCaches { kar: self.kar.as_deref_mut(), moe: &mut *self.moe, arena: &mut *arena };
+        let draft = ChunkDraft { session: &mut *self.draft, embedding: self.embedding, policy: self.scalar_policy };
+        let pending = self.executor.forward(target, caches, draft, || cancel());
         let pending = forward_outcome(pending, cancel)?;
         crate::bringup_trace!("DBG[{:.0}s] forward ok, publishing", dbg_el());
         let _span = super::super::prefill_profile::span(super::super::prefill_profile::Stage::Publish, None);

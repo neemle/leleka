@@ -60,21 +60,14 @@ impl crate::backend::original_prompt::PromptRunner for OriginalPromptComposer<'_
         if self.session.target_origin()?.next_position() != action.first as u64 {
             return Err(Error::IdentityMismatch);
         }
-        let resources = PromptResources {
-            binding: self.binding,
-            dense: self.dense,
-            kar: self.kar.as_deref_mut(),
-            moe: &mut *self.moe,
-            arena: &mut *self.arena,
+        let target = PromptChunkTarget {
+            weights: PromptWeights::new(self.binding, self.dense),
+            session: &mut *self.session,
+            tokens: PromptChunkSource { source: self.source, count: action.count },
         };
-        let admission = PromptAdmission { session: &mut *self.session, source: self.source, count: action.count };
-        let recording = DraftRecording {
-            session: &mut *self.draft,
-            embedding: self.embedding,
-            policy: self.policy,
-            cancelled: &mut *self.cancel,
-        };
-        let pending = self.executor.forward(resources, admission, recording)?;
+        let caches = ChunkCaches { kar: self.kar.as_deref_mut(), moe: &mut *self.moe, arena: &mut *self.arena };
+        let draft = ChunkDraft { session: &mut *self.draft, embedding: self.embedding, policy: self.policy };
+        let pending = self.executor.forward(target, caches, draft, &mut *self.cancel)?;
         self.last_published = Some(pending.publish()?);
         Ok(())
     }

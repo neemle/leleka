@@ -61,15 +61,21 @@ fn witness_delta(before: (u64, u64, u64), after: (u64, u64, u64)) -> Result<[u64
         after.2.checked_sub(before.2).ok_or(Error::Overflow)?,
     ])
 }
+/// The layer-0 FFN rows of a chunk with the binding and layer they belong to.
+#[derive(Clone, Copy)]
+struct Layer0Rows<'a> {
+    binding: &'a ModelBinding,
+    layer: LayerId,
+    rows: &'a [ChunkFfnRow],
+}
 impl MoeExpertStage {
     fn test_layer0_arm<'ctx>(
-        binding: &ModelBinding,
-        layer: LayerId,
-        rows: &[ChunkFfnRow],
+        layer0: Layer0Rows<'_>,
         chunk: &mut QwenChunkTxn<'_, 'ctx>,
         cache: &mut MoeWeightCache<'ctx>,
         arm: usize,
     ) -> Result<()> {
+        let Layer0Rows { binding, layer, rows } = layer0;
         let _arm = observation::arm(arm)?;
         let products = if arm == 0 {
             Self::execute_chunk(ChunkFfnLayer { binding, layer, rows }, chunk, cache, &mut || false)?
@@ -93,7 +99,7 @@ impl MoeExpertStage {
         observation::cache(0, counters(cache))?;
         let before = cache.test_mmq_dispatch_witness();
         for arm in 0..2 {
-            Self::test_layer0_arm(binding, layer, rows, chunk, cache, arm)?;
+            Self::test_layer0_arm(Layer0Rows { binding, layer, rows }, chunk, cache, arm)?;
         }
         observation::complete(witness_delta(before, cache.test_mmq_dispatch_witness())?)
     }

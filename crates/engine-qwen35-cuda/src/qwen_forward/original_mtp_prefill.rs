@@ -225,12 +225,11 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     }
 }
 /// The binding, the weight caches and the prompt transaction with its final row that the draft KV of a finished
-/// prompt is checked against and derived from; `last_next` is the prompt's known next token. `Mtp` is the owner of
-/// the MTP weights: the MoE cache for the batched producer, the retained weights for the scalar one.
-pub(in crate::qwen_forward) struct FinalPromptSources<'a, 'ctx, Mtp = MoeWeightCache<'ctx>> {
+/// prompt is checked against and derived from; `last_next` is the prompt's known next token.
+pub(in crate::qwen_forward) struct FinalPromptSources<'a, 'ctx> {
     pub(in crate::qwen_forward) binding: &'a ModelBinding,
     pub(in crate::qwen_forward) dense: &'a DenseWeightCache<'ctx>,
-    pub(in crate::qwen_forward) mtp: &'a Mtp,
+    pub(in crate::qwen_forward) mtp: &'a MoeWeightCache<'ctx>,
     pub(in crate::qwen_forward) txn: &'a OriginalPromptTxn<'a, 'ctx>,
     pub(in crate::qwen_forward) preview: &'a PromptDeviceFinal,
     pub(in crate::qwen_forward) last_next: TokenId,
@@ -271,4 +270,3 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRows<'source, 'arena, 'loan, 'ctx
 
 #[path = "original_mtp_scalar_prefill.rs"]
 mod scalar;
-pub(in crate::qwen_forward) use scalar::ScalarDraftKvRequest;

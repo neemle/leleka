@@ -1,9 +1,9 @@
 //! Moved out of the parent module by STRA-338: impl GrStage.
 
 #[allow(unused_imports)]
-use super::inject_batch_fns::{device_inject, gather_batch};
+use super::batch_inject::{device_inject, gather_batch};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::inject_batch_fns::{finish_queued, queued_inject};
+use super::batch_inject::{finish_queued, queued_inject};
 use super::*;
 
 impl GrStage {
@@ -68,7 +68,7 @@ impl GrStage {
         if let Some(values) = queued_inject(binding, context, cache, &failed, &operands)? {
             return finish_queued(binding, context, cache, rows, values);
         }
-        device_inject(binding, context, cache, &failed, rows, &operands)
+        device_inject(GrBatchScope { binding, cache, context }, &failed, rows, &operands)
     }
 }
 

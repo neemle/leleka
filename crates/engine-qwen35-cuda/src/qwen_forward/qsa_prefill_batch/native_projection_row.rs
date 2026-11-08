@@ -22,12 +22,12 @@ pub(super) fn native(kind: QsaMatrixKind) -> Result<QsaNativeKind> {
 impl<'source> NativeProjectionRow<'source, '_> {
     pub(in super::super) fn validate(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
+        weights: PromptWeights<'_, '_>,
         txn: &QwenStepTxn<'_, '_>,
-        layer: LayerId,
-        input: &ResidualReady,
+        row: AttentionRow<'_>,
     ) -> Result<()> {
+        let PromptWeights { binding, dense: cache } = weights;
+        let AttentionRow { layer, input } = row;
         txn.validate_projection_branch(&self.origin)?;
         txn.validate_input(input.identity().token(), input.identity().position())?;
         let context = txn.cuda_context()?;
@@ -64,13 +64,11 @@ impl<'source> NativeProjectionRow<'source, '_> {
     }
     pub(in super::super) fn validate_fresh(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
+        weights: PromptWeights<'_, '_>,
         txn: &QwenStepTxn<'_, '_>,
-        layer: LayerId,
-        input: &ResidualReady,
+        row: AttentionRow<'_>,
     ) -> Result<()> {
-        self.validate(binding, cache, txn, layer, input)?;
+        self.validate(weights, txn, row)?;
         if self.values.iter().any(Option::is_none) {
             return Err(Error::IdentityMismatch);
         }
@@ -81,13 +79,12 @@ impl<'source> NativeProjectionRow<'source, '_> {
     }
     pub(in super::super) fn attend_origin(
         &self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
+        weights: PromptWeights<'_, '_>,
         txn: &QwenStepTxn<'_, '_>,
         layer: LayerId,
         identity: super::super::contract::TokenLayer,
     ) -> Result<TargetStepOrigin> {
-        self.validate(binding, cache, txn, layer, self.source)?;
+        self.validate(weights, txn, AttentionRow { layer, input: self.source })?;
         if identity != self.source.identity() {
             return Err(Error::IdentityMismatch);
         }
@@ -95,13 +92,13 @@ impl<'source> NativeProjectionRow<'source, '_> {
     }
     pub(in super::super) fn take_prompt(
         &mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
+        weights: PromptWeights<'_, '_>,
         chunk: &QwenChunkTxn<'_, '_>,
-        layer: LayerId,
-        local: usize,
+        slot: ChunkAttentionSlot,
         role: QsaMatrixRole,
     ) -> Result<Box<[f32]>> {
+        let PromptWeights { binding, dense: cache } = weights;
+        let ChunkAttentionSlot { layer, local } = slot;
         self.origin.validate(chunk.original_session()?)?;
         let context = cache.retained_context(binding, chunk.context()?)?;
         let entry = cache.qsa(binding, layer.get())?;
@@ -144,28 +141,26 @@ impl<'source> NativeProjectionRow<'source, '_> {
     }
     pub(in super::super) fn take(
         &mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
+        weights: PromptWeights<'_, '_>,
         txn: &QwenStepTxn<'_, '_>,
-        layer: LayerId,
-        input: &ResidualReady,
+        row: AttentionRow<'_>,
         role: QsaMatrixRole,
     ) -> Result<Box<[f32]>> {
-        self.validate(binding, cache, txn, layer, input)?;
+        self.validate(weights, txn, row)?;
         let i = ROLES.iter().position(|r| *r == role).ok_or(Error::IdentityMismatch)?;
         self.values[i].take().ok_or(Error::IdentityMismatch)
     }
 }
-#[allow(clippy::too_many_arguments)] // Genuine chunk and separately admitted fixed native owners.
+/// Genuine chunk and separately admitted fixed native owners.
 pub(in super::super) fn project<'source, 'ctx>(
-    binding: &ModelBinding,
-    cache: &DenseWeightCache<'ctx>,
+    weights: PromptWeights<'_, 'ctx>,
     chunk: &QwenChunkTxn<'_, '_>,
     layer: LayerId,
     inputs: &[&'source ResidualReady],
-    owner: &mut QsaNativeBatchWorkspace<'ctx>,
-    workspace: &mut NativeBatchWorkspace<'ctx>,
+    devices: NativeQsaDevices<'_, 'ctx>,
 ) -> Result<Vec<NativeProjectionRow<'source, 'ctx>>> {
+    let PromptWeights { binding, dense: cache } = weights;
+    let NativeQsaDevices { owner, workspace } = devices;
     let (context, origin) = chunk_owners(binding, cache, chunk)?;
     check_batch(inputs.len(), owner.capacity(), chunk)?;
     check_inputs(binding, chunk, layer, inputs)?;

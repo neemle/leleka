@@ -1,5 +1,9 @@
 //! Closed prepared producer for the actual chunk FFN injection.
 use super::*;
+#[path = "gr_batch_chunk/gr_batch_operands.rs"]
+mod gr_batch_operands;
+pub(in crate::qwen_forward) use gr_batch_operands::{GrBatchScope, MicroBlockRequest};
+
 /// An immutable current-row input minted only by one of the three original
 /// producer paths, within the caller's authentic chunk phase fence.
 pub(in crate::qwen_forward) struct GrMicroInput {
@@ -49,9 +53,9 @@ mod impl_grmicroinput;
 pub(super) use impl_grmicroinput::micro_driver_error;
 #[allow(unused_imports)]
 pub(super) use impl_grmicroinput::save_micro_values;
+#[path = "gr_batch_chunk/batch_inject.rs"]
+mod batch_inject;
 #[path = "gr_batch_chunk/impl_grstage.rs"]
 mod impl_grstage;
 #[path = "gr_batch_chunk/impl_grstage_2.rs"]
 mod impl_grstage_2;
-#[path = "gr_batch_chunk/inject_batch_fns.rs"]
-mod inject_batch_fns;

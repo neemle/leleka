@@ -38,14 +38,6 @@ pub(in crate::qwen_forward) struct PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     sources: Sources<'source, 'ctx>,
     device: OriginalDeviceResidual<'arena, 'loan, 'ctx>,
 }
-/// The model binding, the dense weights and the prompt transaction every layer of one original prompt chunk runs
-/// against; no layer replaces them.
-#[derive(Clone, Copy)]
-pub(in crate::qwen_forward) struct PromptLayerEnv<'a, 'weight, 'txn, 'ctx> {
-    pub(in crate::qwen_forward) binding: &'a ModelBinding,
-    pub(in crate::qwen_forward) dense: &'weight DenseWeightCache<'ctx>,
-    pub(in crate::qwen_forward) txn: &'a OriginalPromptTxn<'txn, 'ctx>,
-}
 pub(in crate::qwen_forward) struct PromptDeviceNormedRows<'weight, 'source, 'arena, 'loan, 'ctx> {
     sources: Sources<'source, 'ctx>,
     device: OriginalDeviceNormedResidual<'weight, 'arena, 'loan, 'ctx>,
@@ -83,15 +75,22 @@ pub(in crate::qwen_forward) struct PromptPleHistory<'ctx> {
 #[path = "original_mtp_prefill.rs"]
 mod mtp_prefill;
 pub(in crate::qwen_forward) use mtp_prefill::{
-    DraftKvRequest, FinalPromptSources, OriginalDraftKvPending, OriginalPromptDraftOutcome, ScalarDraftKvRequest,
+    DraftKvRequest, FinalPromptSources, OriginalDraftKvPending, OriginalPromptDraftOutcome,
 };
 
 mod impl_promptdeviceread;
 mod impl_std_ops_deref;
+pub(in crate::qwen_forward) use impl_promptdeviceread::QsaLayerDevices;
 #[allow(unused_imports)]
 use impl_promptdeviceread::produce_original_gdn;
 #[allow(unused_imports)]
 use impl_promptdeviceread::produce_original_qsa;
 mod impl_promptplehistory;
+mod prompt_weights;
+pub(in crate::qwen_forward) use prompt_weights::PromptWeights;
+mod rows_upload;
+mod scalar_draft_kv_operands;
 #[allow(unused_imports)]
 use impl_promptplehistory::{micro_driver_error, run_transfer};
+pub(in crate::qwen_forward) use rows_upload::RowsUpload;
+pub(in crate::qwen_forward) use scalar_draft_kv_operands::{ScalarDraftKvRequest, ScalarPromptSources};

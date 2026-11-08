@@ -3,7 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-#[path = "impl_originalpromptexecutor_2_2/impl_originalpromptexecutor.rs"]
-mod impl_originalpromptexecutor;
 #[path = "impl_originalpromptexecutor_2_2/impl_originalpromptexecutor_2.rs"]
 mod impl_originalpromptexecutor_2;
+#[path = "impl_originalpromptexecutor_2_2/prompt_chunk_forward.rs"]
+mod prompt_chunk_forward;

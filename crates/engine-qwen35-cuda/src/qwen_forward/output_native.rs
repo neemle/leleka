@@ -66,6 +66,12 @@ fn driver(e: leleka_cuda_driver::Error) -> Error {
         _ => Error::CudaExecution,
     }
 }
+/// A native-head graph and the GPU stream it was launched on, finished together.
+pub(in crate::qwen_forward) struct NativeHeadGraphRun<'a, 'ctx, R: OriginalNativeHeadGraphResources<'ctx>> {
+    pub(in crate::qwen_forward) graph: &'a mut OriginalGpuGraph<'ctx, R>,
+    pub(in crate::qwen_forward) stream: &'a mut OriginalGpuStream<'ctx>,
+}
+
 impl<'ctx> OriginalNativeOutput<'ctx> {
     pub(in crate::qwen_forward) fn load(
         binding: &ModelBinding,
@@ -165,11 +171,11 @@ impl<'ctx> OriginalNativeOutput<'ctx> {
     pub(in crate::qwen_forward) fn finish_verification<R: OriginalNativeHeadGraphResources<'ctx>>(
         &self,
         binding: &ModelBinding,
-        graph: &mut OriginalGpuGraph<'ctx, R>,
-        stream: &mut OriginalGpuStream<'ctx>,
+        launch: NativeHeadGraphRun<'_, 'ctx, R>,
         sampling: NativeHeadSampling<'_, 'ctx>,
         mut authenticate: impl FnMut() -> Result<()>,
     ) -> Result<NativeHeadSelection> {
+        let NativeHeadGraphRun { graph, stream } = launch;
         self.validate(binding, self.context)?;
         authenticate()?;
         graph.validate_native_head(self.head.as_ref().ok_or(Error::IdentityMismatch)?).map_err(driver)?;

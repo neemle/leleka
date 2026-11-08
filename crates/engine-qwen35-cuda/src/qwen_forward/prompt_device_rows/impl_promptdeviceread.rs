@@ -4,8 +4,9 @@
 #[allow(unused_imports)]
 use super::*;
 
-mod impl_promptdeviceread_2;
 mod produce_original_gdn_fn;
+mod read_completion;
+pub(in crate::qwen_forward) use produce_original_gdn_fn::QsaLayerDevices;
 #[allow(unused_imports)]
 pub(super) use produce_original_gdn_fn::produce_original_gdn;
 #[allow(unused_imports)]

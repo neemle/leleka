@@ -91,16 +91,24 @@ impl<'ctx> GdnLayer<'ctx> {
     }
 }
 
+/// Which layer of the prompt a GDN producer runs and the device context it runs on.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct PromptLayerSite<'ctx> {
+    pub(in crate::qwen_forward) layer: LayerId,
+    pub(in crate::qwen_forward) context: &'ctx Context<'ctx>,
+}
+
 /// End-state is staged only from the same completed whole-layer producer.
 pub(in super::super) fn produce_original_gdn<'arena, 'loan, 'ctx>(
-    env: PromptLayerEnv<'_, '_, '_, 'ctx>,
-    context: &'ctx Context<'ctx>,
-    layer: LayerId,
+    weights: PromptWeights<'_, 'ctx>,
+    txn: &OriginalPromptTxn<'_, '_>,
+    site: PromptLayerSite<'ctx>,
     read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
     gdn: &mut leleka_cuda_driver::OriginalGdnPromptDevice<'ctx>,
 ) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>> {
     use super::super::super::prefill_profile::{Drain, Stage as P, span};
-    let PromptLayerEnv { binding, dense, txn } = env;
+    let PromptWeights { binding, dense } = weights;
+    let PromptLayerSite { layer, context } = site;
     let drain = Some(context as &dyn Drain);
     let mut lap = Lap::new("gdn-host");
     let state_in = span(P::GdnStateIn, drain);
@@ -116,11 +124,11 @@ pub(in super::super) fn produce_original_gdn<'arena, 'loan, 'ctx>(
 }
 
 /// The devices of one resident QSA layer: its index/KV owner, the prompt producer, the transport and the attention.
-pub(in super::super) struct QsaLayerDevices<'a, 'ctx> {
-    pub(in super::super) layer_owner: &'a mut ResidentQsaLayer<'ctx>,
-    pub(in super::super) qsa: &'a mut leleka_cuda_driver::OriginalQsaResidentPromptDevice<'ctx>,
-    pub(in super::super) transport: &'a mut leleka_cuda_driver::OriginalQsaResidentTransport<'ctx>,
-    pub(in super::super) attention: &'a mut leleka_cuda_driver::OriginalQsaResidentAttention<'ctx>,
+pub(in crate::qwen_forward) struct QsaLayerDevices<'a, 'ctx> {
+    pub(in crate::qwen_forward) layer_owner: &'a mut ResidentQsaLayer<'ctx>,
+    pub(in crate::qwen_forward) qsa: &'a mut leleka_cuda_driver::OriginalQsaResidentPromptDevice<'ctx>,
+    pub(in crate::qwen_forward) transport: &'a mut leleka_cuda_driver::OriginalQsaResidentTransport<'ctx>,
+    pub(in crate::qwen_forward) attention: &'a mut leleka_cuda_driver::OriginalQsaResidentAttention<'ctx>,
 }
 
 /// One prompt QSA layer between its host setup and its stage: inputs, prior and the batch workspace.
@@ -239,7 +247,7 @@ impl<'weight, 'source, 'arena, 'loan, 'ctx> PromptDeviceNormedRows<'weight, 'sou
         if index != self.sources.validated {
             return Err(Error::IdentityMismatch);
         }
-        let id = self.sources.current(binding, cache, txn, index, role)?;
+        let id = self.sources.current(PromptWeights::new(binding, cache), txn, index, role)?;
         self.sources.validated += 1;
         Ok(id)
     }
@@ -273,7 +281,7 @@ impl<'weight, 'source, 'arena, 'loan, 'ctx> PromptDeviceNormedRows<'weight, 'sou
             return Err(Error::IdentityMismatch);
         }
         let [gamma, down, up, inject] = cache.gr_buffers(resident)?.map(|w| w.ok_or(Error::IdentityMismatch));
-        run_transfer(binding, cache, context, producer, (), |producer, workspace| {
+        run_transfer(PromptWeights::new(binding, cache), context, producer, (), |producer, workspace| {
             producer
                 .read_gr_normed(device, workspace, [gamma?, down?, up?, inject?], resident.weights.epsilon())
                 .map_err(micro_driver_error)
@@ -298,9 +306,10 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         self.sources.validate(binding, cache)?;
         let context = self.sources.context;
         let span = inject_span(context);
-        let device = run_transfer(binding, cache, context, producer, span, |producer, workspace| {
-            producer.inject_gr_fused(block, workspace, gamma, epsilon).map_err(micro_driver_error)
-        })?;
+        let device =
+            run_transfer(PromptWeights::new(binding, cache), context, producer, span, |producer, workspace| {
+                producer.inject_gr_fused(block, workspace, gamma, epsilon).map_err(micro_driver_error)
+            })?;
         self.sources.validate(binding, cache)?;
         if let Some(phase) = self.sources.original_phase()? {
             phase.inject(self.sources.role, next_role)?;

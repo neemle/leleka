@@ -54,7 +54,7 @@ pub(in crate::qwen_forward) fn check_native_mmq_on_loaded(
     owners: LoadedTargetOwners<'_, '_, '_, '_, '_, '_>,
 ) -> NativeMmqReport {
     let LoadedTargetOwners { binding, session, output, kar, moe, dense } = owners;
-    let mut run = MmqRun::new(binding, session, output, kar, moe, dense);
+    let mut run = MmqRun::new(LoadedTargetOwners { binding, session, output, kar, moe, dense });
     let fresh = run.session.test_reset_replay_snapshot(binding).expect("fresh snapshot refused");
     assert!(fresh.has_prefix(0, [-1, -1]), "fresh target required");
     let mut scalar_draft = MtpDecoder::new(binding).expect("baseline draft refused");

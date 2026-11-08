@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::gdn::LeaseClaim;
 
 pub(super) fn dispatch_projection(
     context: &Context<'_>,
@@ -78,7 +79,7 @@ pub(super) fn project_input(
     };
     let (columns, rows) = weights.shape(role);
     validate_values(x, columns)?;
-    source.buffer(&binding.identity(), context, weights.layer(), role, x)?;
+    source.buffer(&LeaseClaim { binding: &binding.identity(), context, layer: weights.layer(), source: x }, role)?;
     let cache = cache.ok_or(Error::IdentityMismatch)?;
     let entry = cache.qsa(binding, weights.layer())?;
     if !weights.matches(&binding.identity(), weights.layer()) || !std::ptr::eq(entry.weights.as_ref(), weights) {

@@ -9,32 +9,26 @@ use leleka_cuda_driver::{MmqWorkspace, OriginalMmqLayer};
 mod gather_fns;
 #[path = "moe_mmq_adaptive/walk_fns.rs"]
 mod walk_fns;
+use super::resident_layer::{LayerResources, Resident, RoutedGroups};
 use walk_fns::{SlotState, Walk};
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn execute_adaptive_groups<'ctx>(
-    txn: &QwenChunkTxn<'_, 'ctx>,
-    context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    layer: LayerId,
-    rows: &[ChunkFfnRow],
-    groups: &[Vec<Pair>],
-    cache: &mut MoeWeightCache<'ctx>,
-    workspace: &mut MmqWorkspace<'ctx>,
-    inputs: &[f32],
+    resident: &Resident<'_, '_, 'ctx>,
+    resources: &mut LayerResources<'_, 'ctx, impl FnMut() -> bool>,
+    routed: RoutedGroups<'_>,
     packets: &mut SlotPacks<'_, '_, 'ctx>,
-    cancelled: &mut impl FnMut() -> bool,
 ) -> Result<()> {
-    cache.validate(binding, context)?;
-    check_adaptive_request(txn, cache, workspace, rows, groups)?;
-    let ephemeral = cache.ephemeral_routed_owner(binding, context)?;
-    let operation =
-        execute_inner(txn, context, binding, layer, rows, groups, cache, workspace, inputs, packets, cancelled);
+    let Resident { txn, context, binding, layer, rows } = *resident;
+    resources.cache.validate(binding, context)?;
+    check_adaptive_request(txn, resources.cache, resources.workspace, rows, routed.groups)?;
+    let ephemeral = resources.cache.ephemeral_routed_owner(binding, context)?;
+    let walk = Walk { txn, context, binding, layer, rows, groups: routed.groups };
+    let operation = execute_inner(&walk, resources, routed.inputs, packets);
     // Even an identity, numeric, copy, or cancellation refusal drains all real
     // pending events. Healthy idle allocations remain owned for the next layer.
     let cleanup = ephemeral.try_borrow_mut().map_err(|_| Error::IdentityMismatch).and_then(|mut owner| owner.drain());
     if context.is_poisoned() || matches!(&cleanup, Err(Error::CudaExecution)) {
-        cache.note_transport_failure();
+        resources.cache.note_transport_failure();
     }
     operation.and(cleanup)
 }
@@ -70,24 +64,17 @@ fn check_adaptive_rows(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn execute_inner<'ctx>(
-    txn: &QwenChunkTxn<'_, 'ctx>,
-    context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    layer: LayerId,
-    rows: &[ChunkFfnRow],
-    groups: &[Vec<Pair>],
-    cache: &mut MoeWeightCache<'ctx>,
-    workspace: &mut MmqWorkspace<'ctx>,
+    walk: &Walk<'_, '_, 'ctx>,
+    resources: &mut LayerResources<'_, 'ctx, impl FnMut() -> bool>,
     inputs: &[f32],
     packets: &mut SlotPacks<'_, '_, 'ctx>,
-    cancelled: &mut impl FnMut() -> bool,
 ) -> Result<()> {
-    let (counts, sorted_rows) = count_groups(rows, groups)?;
-    let walk = Walk { txn, context, binding, layer, rows, groups };
+    let (cache, workspace) = (&mut *resources.cache, &mut *resources.workspace);
+    let cancelled = &mut *resources.cancelled;
+    let (counts, sorted_rows) = count_groups(walk.rows, walk.groups)?;
     walk.authenticate(packets)?;
-    let tokens = u32::try_from(rows.len()).map_err(|_| Error::Overflow)?;
+    let tokens = u32::try_from(walk.rows.len()).map_err(|_| Error::Overflow)?;
     let mut source =
         workspace.prepare_original_expert_layer(inputs, tokens, &counts, &sorted_rows).map_err(mmq_error)?;
     walk.observe_rows(cache)?;

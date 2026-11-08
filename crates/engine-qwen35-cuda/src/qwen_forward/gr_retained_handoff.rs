@@ -84,6 +84,10 @@ struct FfnInjection<'a, 'ctx> {
     failed: &'a Rc<Cell<bool>>,
 }
 impl<'a, 'ctx> FfnInjection<'a, 'ctx> {
+    /// The binding, dense cache and context this injection runs in.
+    fn scope(&self) -> batch_chunk::GrBatchScope<'a, 'ctx> {
+        batch_chunk::GrBatchScope { binding: self.binding, cache: self.cache, context: self.context }
+    }
     fn inject_and_read(
         &self,
         device: &mut batch_chunk::GrMicroDevice<'ctx>,
@@ -101,7 +105,7 @@ impl<'a, 'ctx> FfnInjection<'a, 'ctx> {
     }
     fn inject_streams(&self, device: &mut batch_chunk::GrMicroDevice<'ctx>, values: &[f32]) -> Result<Box<[f32]>> {
         if matches!(&*device, batch_chunk::GrMicroDevice::Native(_)) {
-            device.inject_native(self.binding, self.cache, self.context, values)
+            device.inject_native(self.scope(), values)
         } else {
             device.inject(values).map_err(batch_chunk::micro_driver_error)
         }
@@ -113,7 +117,7 @@ impl<'a, 'ctx> FfnInjection<'a, 'ctx> {
         epsilon: f32,
     ) -> Result<leleka_cuda_driver::GrMicroValues> {
         if matches!(&*device, batch_chunk::GrMicroDevice::Native(_)) {
-            device.read_native(self.binding, self.cache, self.context, [gamma?, down?, up?, inject?], epsilon)
+            device.read_native(self.scope(), [gamma?, down?, up?, inject?], epsilon)
         } else {
             device.read([gamma?, down?, up?, inject?], epsilon).map_err(batch_chunk::micro_driver_error)
         }
