@@ -11,11 +11,10 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         stage: OriginalVerifyGdnStage,
         capture: &mut OriginalCapture<'_, 'ctx>,
         layer: usize,
-        begin: usize,
-        end: usize,
+        rows: std::ops::Range<usize>,
     ) -> Result<()> {
         self.validate_context(self.physical.context)?;
-        let op = self.stage_operands(layer, begin, end)?;
+        let op = self.stage_operands(layer, rows.start, rows.end)?;
         let mut commands = self.stage_commands(&op)?;
         if chain::flags().ab && matches!(stage, OriginalVerifyGdnStage::AlphaBeta) {
             return self.submit_launches(capture, vec![self.stage_ab_launch(&op)?]);
