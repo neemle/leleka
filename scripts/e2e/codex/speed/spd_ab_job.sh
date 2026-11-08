@@ -35,6 +35,10 @@ CUBLAS=$HOME/cuda-toolkits/cublas-12.9.1.4/lib
 FD=${LELEKA_STRA169_KAR_FD:-}
 mkdir -p "$RUN"
 exec > >(tee -a "$RUN/job-$(date -u +%H%M%S).log") 2>&1
+DRT=/data/leleka-e2e/draft-round; WIN_S=${SPD_WIN_S:-15}; TRIG_AT=${SPD_TRIG_AT:-28}
+# fire one CUPTI window as soon as the replay output file has $4 lines (the next request starts at once)
+spd_watch() { for _ in $(seq 1 30000); do n=$(wc -l <"$1" 2>/dev/null || echo 0); if [ "${n:-0}" -ge "$4" ]; then printf '{"seconds": %s, "out": "%s/win-r%s", "label": "r%s"}
+' "$WIN_S" "$3" "$((n+1))" "$((n+1))" >"$2.tmp" && mv "$2.tmp" "$2"; return; fi; sleep 0.2; done; }
 log() { echo "[spd $(date -u +%T)] $*"; }
 note() { echo "[$(date -u +%FT%TZ)] [DEV spd-gap] $*" >>/data/leleka-e2e/decode/notes.md; }
 readlink "/proc/self/fd/$FD" 2>/dev/null | grep -q '^/memfd:' || { echo "needs the holder's sealed memfd"; exit 3; }
@@ -54,7 +58,7 @@ COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $
 for v in $VARS; do
   D=$RUN/$v; mkdir -p "$D"; vb=${v%%.*}
   [ -f "$D/replay.jsonl" ] && { log "variant $v already done: skipped"; continue; }
-  unset LELEKA_ADAPT_TIE_SPREAD LELEKA_ADAPT_DECAY LELEKA_ADAPT_MARGIN LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS LELEKA_REFILL_DEFER LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB LELEKA_ORIGINAL_SERVE_VRAM_RESERVE_MIB LELEKA_BRINGUP_TRACE LELEKA_PREFILL_PROFILE_SYNC LELEKA_ORIGINAL_SERVE_ADAPT_EVERY LELEKA_SM120_ATTN_DAILY LELEKA_SM120_GU_SWIGLU LELEKA_SM120_SIDE_MIXER LELEKA_ORIGINAL_SERVE_PCIE_FRAC LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_ROUTE_TAIL_SKIP LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED LELEKA_SPEC LELEKA_SPEC_ADAPTIVE LELEKA_SPEC_FLOOR_CEILING LELEKA_SPEC_STATS
+  unset CUDA_INJECTION64_PATH LELEKA_CUPTI_TRIGGER LCT_MAX_SECONDS LELEKA_ADAPT_TIE_SPREAD LELEKA_ADAPT_DECAY LELEKA_ADAPT_MARGIN LELEKA_ORIGINAL_SERVE_ADAPT_SWAPS LELEKA_REFILL_DEFER LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB LELEKA_ORIGINAL_SERVE_VRAM_RESERVE_MIB LELEKA_BRINGUP_TRACE LELEKA_PREFILL_PROFILE_SYNC LELEKA_ORIGINAL_SERVE_ADAPT_EVERY LELEKA_SM120_ATTN_DAILY LELEKA_SM120_GU_SWIGLU LELEKA_SM120_SIDE_MIXER LELEKA_ORIGINAL_SERVE_PCIE_FRAC LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_ROUTE_TAIL_SKIP LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED LELEKA_SPEC LELEKA_SPEC_ADAPTIVE LELEKA_SPEC_FLOOR_CEILING LELEKA_SPEC_STATS
   FLOOR=""; UPX=""
   case $vb in
     A) ;;
@@ -71,6 +75,7 @@ for v in $VARS; do
     W3) export LELEKA_ADAPT_DECAY=0.85;;                  # longer memory of the routing counts (default 0.7)
     W4) export LELEKA_ADAPT_MARGIN=1.0;;                  # swap on a smaller count lead (default 1.5)
     X) export LELEKA_ADAPT_TIE_SPREAD=on;;   # equal-gain swaps share the 96-swap cap across layers (needs a binary with the switch: SPD_BIN)
+    C|CL) [ "$vb" = CL ] && export LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1; export CUDA_INJECTION64_PATH=$DRT/tools/libleleka_cupti_trace.so LELEKA_CUPTI_TRIGGER=$D/cupti.trigger LCT_MAX_SECONDS=60 LD_LIBRARY_PATH=$DRT/cupti/lib:$LD_LIBRARY_PATH;;   # one CUPTI kernel window (WIN_S seconds) over request SPD_TRIG_AT of the replay; a profiling run, never an A/B arm
     P) export LELEKA_SERVE_PROFILE=1 STRATA_VERIFY_PROFILE=1;;
     Q) export LELEKA_SERVE_PROFILE=1 LELEKA_BRINGUP_TRACE=1 LELEKA_PREFILL_PROFILE_SYNC=1;;   # per-stage prefill timing (not for A/B pairs: the sync drains change timings)
     R) export LELEKA_REFILL_DEFER=on;;   # lever 5: the lent-slot refill queued inside the decode phase's assembly (same copies, other time)
@@ -105,8 +110,10 @@ for v in $VARS; do
     done
     touch "$D/replay.jsonl"
   else
+  if [ "$vb" = C ] || [ "$vb" = CL ]; then spd_watch "$D/replay.jsonl" "$D/cupti.trigger" "$D" "$TRIG_AT" & WATCH_PID=$!; fi
   python3 -I "$SPD/tools/replay_hash.py" "${args[@]}" --url http://127.0.0.1:8081 --model qwen-iq3 --key-file "$ST/api-key" --out "$D/replay.jsonl" --max-requests "$MAXR" >"$D/replay.out" 2>&1
   log "replay rc=$? $(wc -l <"$D/replay.jsonl") requests"
+  if [ "$vb" = C ] || [ "$vb" = CL ]; then for _ in $(seq 1 60); do [ -e "$D/cupti.trigger.done" ] && break; sleep 1; done; kill "$WATCH_PID" 2>/dev/null; fi
   fi
   cp "$ST/logs/engine.log" "$D/engine.log" 2>/dev/null; cp "$ST/logs/requests.log" "$D/requests.log" 2>/dev/null
   stop_stack; kill "$MON_PID" 2>/dev/null; MON_PID=
