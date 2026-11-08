@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Prefill fixed-latency A/B driver (docs/prefill-throughput.md, "Prefill fixed latency per request"): a copy of the speed program's spd_ab_job.sh
+# (scripts/e2e/codex/speed) that runs against its own package, state and prefix directories, so it never touches the codex-compare release state.
+# The SAME recorded Codex prompts are replayed through the packaged stack; a variant is named NAME or NAME.BLOCK (A.1 L.1 L.2 A.2 ...), BLOCK only names the output directory.
+# replay_hash.py (next to this file in the server tools dir) records the sha256 of each request's output.
+# HOLDER JOB (inherits the sealed KAR memfd). Test tooling, never in serving.
+#   PF_VARIANTS  space separated variant names (default "A L")
+#   PF_CELLS     recorded cells to replay, in order (default VANL/nestng-crm-r2 of the codex-compare run)
+#   PF_OUT       result directory (default $PL/runs/main)
+#   PF_MAX       requests per cell (default all)
+#   PF_ROOT      the task directory (default /data/leleka-e2e/prefill-latency): pkg/bin (binaries under test), state/, prefix/, tools/
+# Variants (engine environment of the `leleka up` process):
+#   A   shipped (the prompt loan is the full 8192-row loan for every chunk)
+#   L   the prompt loan ladder: LELEKA_PREFILL_LOAN_TIERS=1 (a chunk of at most 512 / 2048 rows borrows and refills a smaller loan)
+#   AR  as A with LELEKA_TRACE_PREFILL_R=1: one PREFILL-R line (FNV-1a of every bit of the chunk's final residual) per chunk, the identity record
+#   LR  as L with LELEKA_TRACE_PREFILL_R=1
+#   P   as A with the step profile (LELEKA_SERVE_PROFILE=1: one `DBG profile request` line of host spans per request)
+#   LP  as L with the step profile
+set -uo pipefail
+PL=${PF_ROOT:-/data/leleka-e2e/prefill-latency}
+CMP=/data/leleka-e2e/codex-compare
+RUN=${PF_OUT:-$PL/runs/main}
+VARS=${PF_VARIANTS:-"A L"}
+MAXR=${PF_MAX:-0}
+CELLS=${PF_CELLS:-"$CMP/runs/main/VANL/nestng-crm-r2"}
+LOCK=/data/leleka-e2e/gpu.lock
+G=$HOME/work/gpu-runs
+CUBLAS=$HOME/cuda-toolkits/cublas-12.9.1.4/lib
+FD=${LELEKA_STRA169_KAR_FD:-}
+mkdir -p "$RUN"
+exec > >(tee -a "$RUN/job-$(date -u +%H%M%S).log") 2>&1
+log() { echo "[pf $(date -u +%T)] $*"; }
+note() { echo "[$(date -u +%FT%TZ)] [DEV prefill-latency] $*" >>/data/leleka-e2e/decode/notes.md; }
+readlink "/proc/self/fd/$FD" 2>/dev/null | grep -q '^/memfd:' || { echo "needs the holder's sealed memfd"; exit 3; }
+[ -d "$G/MODEL.lock" ] || { echo "MODEL.lock is not held"; exit 3; }
+AS=$CMP/ours-assets; ST=$PL/state; PFX=$PL/prefix; BIN=$PL/pkg/bin
+[ -x "$BIN/leleka" ] && [ -f "$ST/leleka.json" ] || { echo "the prefill-latency package or state is not prepared"; exit 3; }
+sha256sum -c "$PL/pkg/SHA256SUMS" >/dev/null 2>&1 || { echo "the package binaries do not match $PL/pkg/SHA256SUMS"; exit 3; }
+got=0; for _ in $(seq 1 4320); do if mkdir "$LOCK" 2>/dev/null; then echo "prefill-latency $(date -u +%FT%TZ) $RUN" >"$LOCK/owner"; got=1; break; fi; sleep 5; done
+[ $got = 1 ] || { echo "GPU lock held by: $(cat $LOCK/owner 2>/dev/null)"; exit 3; }
+SUP_PID=; MON_PID=
+stop_stack() { if [ -n "$SUP_PID" ] && kill -0 "$SUP_PID" 2>/dev/null; then kill -TERM "$SUP_PID" 2>/dev/null; for _ in $(seq 1 120); do kill -0 "$SUP_PID" 2>/dev/null || break; sleep 2; done; fi; SUP_PID=; }
+cleanup() { stop_stack; [ -n "$MON_PID" ] && kill "$MON_PID" 2>/dev/null; pkill -KILL -f "$PFX/bin/" 2>/dev/null; sleep 3; rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null; note "prefill-latency job ended: $RUN"; }
+trap cleanup EXIT
+note "prefill-latency job started: variants [$VARS] cells [$CELLS] out $RUN"
+[ -z "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)" ] || { echo "something uses the GPU"; exit 3; }
+export LD_LIBRARY_PATH=$CUBLAS:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
+COMMON="--assets $AS --state-dir $ST --prefix $PFX --bin-src $BIN --cublas-dir $CUBLAS --trust-archive --kar-fd $FD"
+for v in $VARS; do
+  D=$RUN/$v; mkdir -p "$D"; vb=${v%%.*}
+  [ -f "$D/replay.jsonl" ] && { log "variant $v already done: skipped"; continue; }
+  unset LELEKA_PREFILL_LOAN_TIERS LELEKA_TRACE_PREFILL_R LELEKA_SERVE_PROFILE STRATA_VERIFY_PROFILE LELEKA_REFILL_DEFER LELEKA_BRINGUP_TRACE
+  case $vb in
+    A) ;;
+    L) export LELEKA_PREFILL_LOAN_TIERS=1;;
+    AR) export LELEKA_TRACE_PREFILL_R=1;;
+    LR) export LELEKA_PREFILL_LOAN_TIERS=1 LELEKA_TRACE_PREFILL_R=1;;
+    P) export LELEKA_SERVE_PROFILE=1;;
+    LP) export LELEKA_PREFILL_LOAN_TIERS=1 LELEKA_SERVE_PROFILE=1;;
+    *) echo "unknown variant $v"; continue;;
+  esac
+  export LELEKA_SPEC_STATS=1
+  : >"$ST/logs/engine.log" 2>/dev/null
+  nvidia-smi --query-gpu=timestamp,temperature.gpu,clocks.sm,clocks.mem,power.draw,utilization.gpu --format=csv -l 10 >"$D/mon.csv" 2>/dev/null & MON_PID=$!
+  log "variant $v: leleka up --foreground"
+  t0=$(date +%s)
+  setsid "$BIN/leleka" up --foreground $COMMON --timeout-s 1800 >"$D/up-foreground.txt" 2>&1 &
+  SUP_PID=$!
+  ready=0
+  for _ in $(seq 1 700); do "$PFX/bin/leleka" status --state-dir "$ST" >/dev/null 2>&1 && { ready=1; break; }; kill -0 "$SUP_PID" 2>/dev/null || break; sleep 3; done
+  [ $ready = 1 ] || { log "variant $v NOT READY"; tail -20 "$D/up-foreground.txt" | cut -c1-240; stop_stack; kill "$MON_PID" 2>/dev/null; continue; }
+  log "ready after $(( $(date +%s) - t0 )) s"
+  "$PFX/bin/leleka" status --state-dir "$ST" --json >"$D/status.json" 2>&1
+  args=(); for c in $CELLS; do args+=(--cell "$c"); done
+  python3 -I "$PL/tools/replay_hash.py" "${args[@]}" --url http://127.0.0.1:8081 --model qwen-iq3 --key-file "$ST/api-key" --out "$D/replay.jsonl" --max-requests "$MAXR" >"$D/replay.out" 2>&1
+  log "replay rc=$? $(wc -l <"$D/replay.jsonl") requests"
+  cp "$ST/logs/engine.log" "$D/engine.log" 2>/dev/null; cp "$ST/logs/requests.log" "$D/requests.log" 2>/dev/null
+  stop_stack; kill "$MON_PID" 2>/dev/null; MON_PID=
+  sleep 5
+done
+log "done"
