@@ -19,6 +19,13 @@ impl Streamed<'_> {
     }
 }
 
+/// A layer of a stream-all walk and the end of its entries in the job list.
+#[derive(Clone, Copy)]
+struct WalkedLayer {
+    layer: u8,
+    end: usize,
+}
+
 /// One expert of a sorted layer list and its place in the 16-wide gather groups.
 pub(crate) struct GroupStep<'a> {
     expert: u32,
@@ -104,7 +111,7 @@ impl<'s, 'arena, 'loan, 'ctx> OriginalStreamAll<'s, 'arena, 'loan, 'ctx> {
     ) -> Result<()> {
         let layer_end = self.layer_start[layer as usize + 1];
         for &e in experts {
-            self.walk_expert(layer, layer_end, e, &mut producer, &mut resident)?;
+            self.walk_expert(WalkedLayer { layer, end: layer_end }, e, &mut producer, &mut resident)?;
         }
         self.release_unused(512, layer_end)?;
         self.next_layer += 1;
@@ -112,12 +119,12 @@ impl<'s, 'arena, 'loan, 'ctx> OriginalStreamAll<'s, 'arena, 'loan, 'ctx> {
     }
     fn walk_expert(
         &mut self,
-        layer: u8,
-        layer_end: usize,
+        walked: WalkedLayer,
         e: u32,
         producer: &mut impl FnMut(u32, BufferHandle, usize, &mut OriginalGpuStream<'ctx>) -> Result<()>,
         resident: &mut impl FnMut(&Self, u8, u32) -> Result<(BufferHandle, usize)>,
     ) -> Result<()> {
+        let WalkedLayer { layer, end: layer_end } = walked;
         self.release_unused(e, layer_end)?;
         self.healthy()?;
         if self.streams_next(e, layer_end) {
@@ -146,7 +153,7 @@ impl<'s, 'arena, 'loan, 'ctx> OriginalStreamAll<'s, 'arena, 'loan, 'ctx> {
             group_ids[slot] = expert;
             let last = slot + 1 == ORIGINAL_MMQ_GROUP || j + 1 == experts.len();
             let step = GroupStep { expert, ids: &group_ids[..slot + 1], j, slot, last };
-            self.group_step(layer, layer_end, &step, producer, &mut resident)?;
+            self.group_step(WalkedLayer { layer, end: layer_end }, &step, producer, &mut resident)?;
         }
         self.release_unused(512, layer_end)?;
         self.next_layer += 1;
@@ -154,12 +161,12 @@ impl<'s, 'arena, 'loan, 'ctx> OriginalStreamAll<'s, 'arena, 'loan, 'ctx> {
     }
     fn group_step<P: OriginalStreamAllGroupProducer<'ctx>>(
         &mut self,
-        layer: u8,
-        layer_end: usize,
+        walked: WalkedLayer,
         step: &GroupStep<'_>,
         producer: &mut P,
         resident: &mut impl FnMut(&Self, u8, u32) -> Result<(BufferHandle, usize)>,
     ) -> Result<()> {
+        let WalkedLayer { layer, end: layer_end } = walked;
         let context = self.stager.context;
         if self.streams_next(step.expert, layer_end) {
             return self.consume_streamed(layer, |st, compute| {

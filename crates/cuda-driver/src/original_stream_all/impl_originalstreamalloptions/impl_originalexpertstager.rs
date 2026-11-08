@@ -11,14 +11,12 @@ impl<'ctx> OriginalExpertStager<'ctx> {
     pub fn run_stream_all<'arena, 'loan, T>(
         &mut self,
         rows: OriginalPromptRows<'arena, 'loan, 'ctx>,
-        copy: OriginalGpuStream<'ctx>,
-        compute: OriginalGpuStream<'ctx>,
-        first: u8,
-        end: u8,
-        options: OriginalStreamAllOptions,
-        host_allowance: usize,
+        streams: OriginalStreamPair<'ctx>,
+        pass: OriginalStreamAllPass,
         consumer: impl FnOnce(&mut OriginalStreamAll<'_, 'arena, 'loan, 'ctx>) -> Result<T>,
     ) -> Result<(T, OriginalStreamAllCompleted<'arena, 'loan, 'ctx>)> {
+        let OriginalStreamPair { copy, compute } = streams;
+        let OriginalStreamAllPass { first, end, options, host_allowance } = pass;
         let ring = self.stream_preflight(&rows, (&copy, &compute), (first, end), options)?;
         self.check_stream_budget(options, host_allowance)?;
         let (mut entries, targets) = self.reserve_stream_targets(&rows, ring)?;

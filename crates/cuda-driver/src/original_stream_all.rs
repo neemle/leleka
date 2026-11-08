@@ -10,6 +10,19 @@ pub struct OriginalStreamAllOptions {
     pub minimum_rows: usize,
     pub issuer: bool,
 }
+/// The copy stream that moves expert blobs and the compute stream that consumes them in one stream-all pass.
+pub struct OriginalStreamPair<'ctx> {
+    pub copy: OriginalGpuStream<'ctx>,
+    pub compute: OriginalGpuStream<'ctx>,
+}
+/// The layers `first..end` a stream-all pass covers, its options and the host bytes it may use.
+#[derive(Clone, Copy)]
+pub struct OriginalStreamAllPass {
+    pub first: u8,
+    pub end: u8,
+    pub options: OriginalStreamAllOptions,
+    pub host_allowance: usize,
+}
 #[derive(Clone, Copy)]
 struct Entry {
     layer: u8,
