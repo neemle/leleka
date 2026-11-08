@@ -6,6 +6,7 @@ use crate::qwen_forward::gdn::chunk_device::{ChunkEdge, GdnChunkDevice};
 use crate::qwen_forward::gdn::{DeviceChunkRow, GdnLayerInput};
 use crate::qwen_forward::gr::DetachedGrRead;
 use crate::qwen_forward::moe_expert::PreparedMoeRow;
+use crate::qwen_forward::prompt_device_rows::PromptWeights;
 use crate::qwen_forward::q6_attention_columns::ProjectionRow;
 use crate::qwen_forward::session::chunk::{ChunkAttentionRow, ChunkFfnRow};
 
@@ -64,7 +65,8 @@ impl QwenForward {
             return Ok((0..count).map(|_| Vec::new()).collect());
         }
         let retain = env.micro_gr && retain_gdn && !env.verifying;
-        let columns = prepare_q6_layer_columns(env.binding, env.dense, chunk, layer, kind, attention, retain);
+        let weights = PromptWeights::new(env.binding, env.dense);
+        let columns = prepare_q6_layer_columns(weights, chunk, (layer, kind), attention, retain);
         chunk_diagnostic("q6-columns", Some(layer.get()), first, count, columns)
     }
 
@@ -221,7 +223,8 @@ impl QwenForward {
         attention.validate_origin(&binding.identity())?;
         attention.identity().validate(token, pos, layer)?;
         let (output, identity) = (attention.output(), attention.identity());
-        let ffn = read_chunk_attention_ffn(binding, residual, output, identity, txn, dense, true)?;
+        let handoff = AttentionHandoff::new(residual, output, identity);
+        let ffn = read_chunk_attention_ffn(binding, handoff, txn, dense, true)?;
         let routed = MoeRouteStage::route_from_ffn(binding, layer, ffn.ready(), txn, Some(dense));
         let route = diagnose(ForwardPhase::MoeRoute, layer.get(), pos, routed)?;
         let prepared = MoeExpertStage::prepare_chunk_row(binding, layer, ffn, route, txn)?;

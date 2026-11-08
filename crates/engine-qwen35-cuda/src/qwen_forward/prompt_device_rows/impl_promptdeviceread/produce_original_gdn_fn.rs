@@ -239,8 +239,7 @@ impl<'weight, 'source, 'arena, 'loan, 'ctx> PromptDeviceNormedRows<'weight, 'sou
     }
     pub(in crate::qwen_forward) fn validate_row(
         &mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
+        weights: PromptWeights<'_, '_>,
         txn: &QwenStepTxn<'_, '_>,
         index: usize,
         role: GrRole,
@@ -248,7 +247,7 @@ impl<'weight, 'source, 'arena, 'loan, 'ctx> PromptDeviceNormedRows<'weight, 'sou
         if index != self.sources.validated {
             return Err(Error::IdentityMismatch);
         }
-        let id = self.sources.current(PromptWeights::new(binding, cache), txn, index, role)?;
+        let id = self.sources.current(weights, txn, index, role)?;
         self.sources.validated += 1;
         Ok(id)
     }
@@ -260,7 +259,8 @@ impl<'weight, 'source, 'arena, 'loan, 'ctx> PromptDeviceNormedRows<'weight, 'sou
     ) -> Result<PromptDeviceRead<'source, 'arena, 'loan, 'ctx>> {
         self.sources.begin_read(binding, cache, self.sources.role)?;
         let context = self.sources.context;
-        let device = Self::read_device(self.device, binding, cache, context, producer, self.sources.role)?;
+        let weights = PromptWeights::new(binding, cache);
+        let device = Self::read_device(self.device, weights, context, producer, self.sources.role)?;
         self.sources.validate(binding, cache)?;
         if let Some(phase) = self.sources.original_phase()? {
             phase.read(self.sources.role)?;
@@ -271,18 +271,18 @@ impl<'weight, 'source, 'arena, 'loan, 'ctx> PromptDeviceNormedRows<'weight, 'sou
     }
     fn read_device(
         device: OriginalDeviceNormedResidual<'weight, 'arena, 'loan, 'ctx>,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         context: &Context<'_>,
         producer: &mut OriginalPromptDevice<'ctx>,
         role: GrRole,
     ) -> Result<OriginalDeviceGrRead<'arena, 'loan, 'ctx>> {
+        let PromptWeights { binding, dense: cache } = weights;
         let resident = cache.gr(binding, role)?;
         if !resident.weights.matches(&binding.identity(), role) {
             return Err(Error::IdentityMismatch);
         }
         let [gamma, down, up, inject] = cache.gr_buffers(resident)?.map(|w| w.ok_or(Error::IdentityMismatch));
-        run_transfer(PromptWeights::new(binding, cache), context, producer, (), |producer, workspace| {
+        run_transfer(weights, context, producer, (), |producer, workspace| {
             producer
                 .read_gr_normed(device, workspace, [gamma?, down?, up?, inject?], resident.weights.epsilon())
                 .map_err(micro_driver_error)
@@ -295,22 +295,21 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
     /// boundary or final layer. Those use complete_with and plain next read.
     pub(in crate::qwen_forward) fn complete_with_normed<'weight>(
         self,
-        binding: &ModelBinding,
-        cache: &'weight DenseWeightCache<'ctx>,
+        weights: PromptWeights<'weight, 'ctx>,
         producer: &mut OriginalPromptDevice<'ctx>,
         next_role: GrRole,
         produce: impl FnOnce(OriginalDeviceGrRead<'arena, 'loan, 'ctx>) -> DeviceBlockResult<'arena, 'loan, 'ctx>,
     ) -> Result<PromptDeviceNormedRows<'weight, 'source, 'arena, 'loan, 'ctx>> {
+        let PromptWeights { binding, dense: cache } = weights;
         self.check_normed_step(binding, cache, next_role)?;
         let (gamma, epsilon) = normed_gamma(binding, cache, next_role)?;
         let block = produce_block(self.device, produce)?;
         self.sources.validate(binding, cache)?;
         let context = self.sources.context;
         let span = inject_span(context);
-        let device =
-            run_transfer(PromptWeights::new(binding, cache), context, producer, span, |producer, workspace| {
-                producer.inject_gr_fused(block, workspace, gamma, epsilon).map_err(micro_driver_error)
-            })?;
+        let device = run_transfer(weights, context, producer, span, |producer, workspace| {
+            producer.inject_gr_fused(block, workspace, gamma, epsilon).map_err(micro_driver_error)
+        })?;
         self.sources.validate(binding, cache)?;
         if let Some(phase) = self.sources.original_phase()? {
             phase.inject(self.sources.role, next_role)?;

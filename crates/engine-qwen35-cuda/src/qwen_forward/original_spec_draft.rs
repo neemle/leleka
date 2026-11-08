@@ -80,6 +80,33 @@ pub(crate) trait OriginalDraftEngine<Verified> {
     }
 }
 
+/// The verified target window a draft is seeded from: the first cell, the accepted row, the target outputs, the
+/// controller's consumed tokens and the part of them already range-checked.
+pub(crate) struct VerifiedWindow<'a> {
+    pub(crate) first_cell: i64,
+    pub(crate) accepted: usize,
+    pub(crate) outputs: &'a [i32],
+    pub(crate) consumed: &'a [i32],
+    pub(crate) vetted: &'a mut PrefixMemo,
+}
+
+/// How a draft samples: the confidence floor that cuts the chain, and whether sampling is coupled to the history.
+#[derive(Clone, Copy)]
+pub(crate) struct DraftSampling {
+    pub(crate) min_p: f32,
+    pub(crate) coupled: bool,
+}
+
+/// The part of a verified window the seed and chain read: the first cell, the accepted row, the target outputs and
+/// the consumed tokens.
+#[derive(Clone, Copy)]
+struct SeedWindow<'a> {
+    first_cell: i64,
+    accepted: usize,
+    outputs: &'a [i32],
+    consumed: &'a [i32],
+}
+
 pub(crate) struct DraftPreparation {
     max_t: usize,
     max_drafts: usize,
@@ -98,16 +125,13 @@ impl DraftPreparation {
         &self,
         engine: &mut E,
         verified: &V,
-        p: i64,
-        a: usize,
-        outputs: &[i32],
-        consumed: &[i32],
-        vetted: &mut PrefixMemo,
-        min_p: f32,
-        coupled: bool,
+        window: VerifiedWindow<'_>,
+        sampling: DraftSampling,
     ) -> Result<DraftBatch> {
-        self.check_verified(p, a, outputs, consumed, vetted, min_p)?;
-        let result = self.seed_and_chain(engine, verified, p, a, outputs, consumed, min_p, coupled);
+        let VerifiedWindow { first_cell: p, accepted: a, outputs, consumed, vetted } = window;
+        self.check_verified(p, a, outputs, consumed, vetted, sampling.min_p)?;
+        let window = SeedWindow { first_cell: p, accepted: a, outputs, consumed };
+        let result = self.seed_and_chain(engine, verified, window, sampling);
         let drain = engine.drain_draft();
         // Preserves stage primary; adapter must retain/poison uncertainty even
         // when an earlier finite/admission error is returned to the caller.
@@ -144,13 +168,11 @@ impl DraftPreparation {
         &self,
         engine: &mut E,
         verified: &V,
-        p: i64,
-        a: usize,
-        outputs: &[i32],
-        consumed: &[i32],
-        min_p: f32,
-        coupled: bool,
+        window: SeedWindow<'_>,
+        sampling: DraftSampling,
     ) -> Result<DraftBatch> {
+        let SeedWindow { first_cell: p, accepted: a, outputs, consumed } = window;
+        let DraftSampling { min_p, coupled } = sampling;
         if coupled {
             engine.stage_coupled_history(consumed, outputs[a])?;
         }

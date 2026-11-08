@@ -6,15 +6,32 @@ use crate::qwen_forward::gr::AttentionBlockOutput;
 
 // Explicit private entry selects the retained path. Normal serving enters
 // prepare_prefill_chunk_cached(false) and keeps its original host transport.
+/// The detached attention residual and the attention block output that is injected into it.
+#[derive(Clone, Copy)]
+pub(super) struct AttentionHandoff<'a> {
+    residual: &'a super::super::super::gr::DetachedGrRead,
+    block: AttentionBlockOutput<'a>,
+}
+
+impl<'a> AttentionHandoff<'a> {
+    /// The handoff of `block` (the output computed for `identity`) into `residual`.
+    pub(super) fn new(
+        residual: &'a super::super::super::gr::DetachedGrRead,
+        block: &'a [f32],
+        identity: super::super::super::contract::TokenLayer,
+    ) -> Self {
+        Self { residual, block: AttentionBlockOutput { values: block, identity } }
+    }
+}
+
 pub(super) fn read_chunk_attention_ffn<'cache, 'ctx>(
     binding: &ModelBinding,
-    residual: &super::super::super::gr::DetachedGrRead,
-    block: &[f32],
-    identity: super::super::super::contract::TokenLayer,
+    handoff: AttentionHandoff<'_>,
     txn: &mut super::super::super::session::QwenStepTxn,
     cache: &'cache DenseWeightCache<'ctx>,
     retained: bool,
 ) -> Result<super::super::super::gr::GrRead<'cache, 'ctx>> {
+    let AttentionHandoff { residual, block: AttentionBlockOutput { values: block, identity } } = handoff;
     let layer = identity.layer();
     let pos = identity.position();
     if retained {
@@ -22,7 +39,7 @@ pub(super) fn read_chunk_attention_ffn<'cache, 'ctx>(
             ForwardPhase::GrAttentionInject,
             layer.get(),
             pos,
-            GrStage::inject_retained(binding, residual, AttentionBlockOutput { values: block, identity }, txn, cache),
+            GrStage::inject_retained(binding, residual, handoff.block, txn, cache),
         )?;
         diagnose(ForwardPhase::GrFfn, layer.get(), pos, GrStage::read_retained_ffn(binding, owner, txn, cache))
     } else {

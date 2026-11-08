@@ -136,13 +136,14 @@ fn preparation_drives_the_engine_through_after_verified() {
         .after_verified(
             &mut e,
             &v,
-            2,
-            0,
-            &outs,
-            &p[..3],
-            &mut crate::qwen_forward::token_memo::PrefixMemo::new(),
-            0.0,
-            false,
+            VerifiedWindow {
+                first_cell: 2,
+                accepted: 0,
+                outputs: &outs,
+                consumed: &p[..3],
+                vetted: &mut crate::qwen_forward::token_memo::PrefixMemo::new(),
+            },
+            DraftSampling { min_p: 0.0, coupled: false },
         )
         .unwrap();
     assert_eq!(batch.produced(), 3);

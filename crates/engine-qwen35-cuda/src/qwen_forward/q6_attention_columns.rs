@@ -35,9 +35,9 @@ pub(super) struct ColumnKey {
 /// What one projection produces and where its output stays: the row key, and whether the device output is retained
 /// instead of downloaded (GDN QKV only).
 #[derive(Clone, Copy)]
-struct ColumnTarget {
-    key: ColumnKey,
-    is_retained: bool,
+pub(super) struct ColumnTarget {
+    pub(super) key: ColumnKey,
+    pub(super) is_retained: bool,
 }
 
 /// The binding, weight cache and step transaction that admit a projection row.

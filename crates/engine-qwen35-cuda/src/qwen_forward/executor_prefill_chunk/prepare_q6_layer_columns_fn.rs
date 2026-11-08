@@ -4,24 +4,25 @@
 use super::*;
 use crate::model_binding::qwen4exp_input::{GdnMatrixKind, GdnMatrixRole, QsaMatrixKind, QsaMatrixRole};
 use crate::qwen_forward::gr::ResidualReady;
-use crate::qwen_forward::q6_attention_columns::{self, ProjectionRow, Role};
+use crate::qwen_forward::prompt_device_rows::PromptWeights;
+use crate::qwen_forward::q6_attention_columns::{self, ColumnKey, ColumnTarget, ProjectionRow, Role};
 use crate::qwen_forward::session::chunk::ChunkAttentionRow;
 
 pub(super) fn prepare_q6_layer_columns<'source, 'ctx>(
-    binding: &ModelBinding,
-    cache: &DenseWeightCache<'ctx>,
+    weights: PromptWeights<'_, 'ctx>,
     chunk: &QwenChunkTxn<'_, '_>,
-    layer: LayerId,
-    kind: BoundLayerKind,
+    (layer, kind): (LayerId, BoundLayerKind),
     attention: &'source [ChunkAttentionRow],
     retain_gdn_qkv: bool,
 ) -> Result<Vec<Vec<ProjectionRow<'source, 'ctx>>>> {
+    let PromptWeights { binding, dense: cache } = weights;
     let mut columns = Vec::new();
     columns.try_reserve_exact(attention.len()).map_err(|_| Error::InputAllocation)?;
     columns.resize_with(attention.len(), Vec::new);
     let inputs = q6_inputs(chunk, layer, attention)?;
     for role in q6_roles(binding, cache, layer, kind)? {
-        let rows = q6_project(binding, cache, chunk, layer, (&inputs, role), retain_gdn_qkv)?;
+        let target = ColumnTarget { key: ColumnKey { layer, role }, is_retained: retain_gdn_qkv };
+        let rows = q6_project(binding, cache, chunk, &inputs, target)?;
         if rows.len() != attention.len() {
             return Err(Error::IdentityMismatch);
         }
@@ -83,14 +84,14 @@ fn q6_project<'source, 'ctx>(
     binding: &ModelBinding,
     cache: &DenseWeightCache<'ctx>,
     chunk: &QwenChunkTxn<'_, '_>,
-    layer: LayerId,
-    (inputs, role): (&[&'source ResidualReady], Role),
-    retain_gdn_qkv: bool,
+    inputs: &[&'source ResidualReady],
+    target: ColumnTarget,
 ) -> Result<Vec<ProjectionRow<'source, 'ctx>>> {
-    if retain_gdn_qkv && matches!(role, Role::GdnQkv) {
-        q6_attention_columns::project_retained(binding, cache, chunk, layer, inputs)
+    let ColumnTarget { key, is_retained } = target;
+    if is_retained && matches!(key.role, Role::GdnQkv) {
+        q6_attention_columns::project_retained(binding, cache, chunk, key.layer, inputs)
     } else {
-        q6_attention_columns::project(binding, cache, chunk, inputs, q6_attention_columns::ColumnKey { layer, role })
+        q6_attention_columns::project(binding, cache, chunk, inputs, key)
     }
 }
 
@@ -99,9 +100,8 @@ fn q6_project<'source, 'ctx>(
     binding: &ModelBinding,
     cache: &DenseWeightCache<'ctx>,
     chunk: &QwenChunkTxn<'_, '_>,
-    layer: LayerId,
-    (inputs, role): (&[&'source ResidualReady], Role),
-    _retain_gdn_qkv: bool,
+    inputs: &[&'source ResidualReady],
+    target: ColumnTarget,
 ) -> Result<Vec<ProjectionRow<'source, 'ctx>>> {
-    q6_attention_columns::project(binding, cache, chunk, inputs, q6_attention_columns::ColumnKey { layer, role })
+    q6_attention_columns::project(binding, cache, chunk, inputs, target.key)
 }

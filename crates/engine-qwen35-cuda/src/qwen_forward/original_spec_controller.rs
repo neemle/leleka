@@ -2,7 +2,7 @@
 //! actual target/draft capabilities; scheduling metadata never certifies math.
 use super::contract::{Error, Result};
 use super::original_spec_adaptive::{AdaptiveConfig, AdaptivePolicy, Choice, DraftPlan, Offer, Origin, SpecStats};
-use super::original_spec_draft::{DraftBatch, DraftPreparation, OriginalDraftEngine};
+use super::original_spec_draft::{DraftBatch, DraftPreparation, DraftSampling, OriginalDraftEngine, VerifiedWindow};
 use super::original_spec_policy::{DraftPolicy, MAX_T};
 use super::original_spec_suffix::SuffixDrafter;
 use super::token_memo::PrefixMemo;

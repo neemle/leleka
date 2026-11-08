@@ -48,7 +48,7 @@ mod check_chunk_on_loaded_fn;
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
 pub(in crate::qwen_forward) use check_chunk_on_loaded_fn::check_chunk_on_loaded;
-#[path = "executor_prefill_chunk/read_chunk_attention_ffn_fn.rs"]
-mod read_chunk_attention_ffn_fn;
+#[path = "executor_prefill_chunk/read_chunk_attention_ffn.rs"]
+mod read_chunk_attention_ffn;
 #[allow(unused_imports)]
-use read_chunk_attention_ffn_fn::read_chunk_attention_ffn;
+use read_chunk_attention_ffn::{AttentionHandoff, read_chunk_attention_ffn};

@@ -122,13 +122,14 @@ fn draft_batch<E: OriginalSpecEngine>(
         .after_verified(
             engine,
             &round.verified,
-            round.position,
-            round.accepted,
-            &round.outputs[..round.t],
-            &r.consumed,
-            &mut r.vetted,
-            floor,
-            coupled,
+            VerifiedWindow {
+                first_cell: round.position,
+                accepted: round.accepted,
+                outputs: &round.outputs[..round.t],
+                consumed: &r.consumed,
+                vetted: &mut r.vetted,
+            },
+            DraftSampling { min_p: floor, coupled },
         )
         .map(Some)
         .map_err(Into::into)

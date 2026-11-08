@@ -1,9 +1,9 @@
 //! Expert-group plan of one adaptive packet wave (STRA-338 size: extract-method only).
 
 use super::super::direct_packets_fns::PacketRun;
+use super::packet_wave::PacketWave;
 #[allow(unused_imports)]
 use super::*;
-use super::packet_wave::PacketWave;
 /// The expert groups of one wave split into resident GPU groups, CPU miss batches and the GPU miss queue.
 pub(super) struct PacketPlan<'g> {
     pub(super) residents: Vec<&'g [Pair]>,

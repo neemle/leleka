@@ -19,6 +19,13 @@ fn release_native_moe(_native_moe: &mut Option<NativeMoe<'_>>) -> Result<()> {
     Ok(())
 }
 
+/// The weight cache, the cancellation poll and the native products one window of routed experts runs with.
+pub(super) struct ExpertRun<'a, 'driver, F> {
+    pub(super) moe_cache: &'a mut MoeWeightCache<'driver>,
+    pub(super) cancelled: &'a mut F,
+    pub(super) native_moe: &'a mut Option<NativeMoe<'driver>>,
+}
+
 impl QwenForward {
     /// Test policy: the layer-0 rows are compared and the unpublished chunk is dropped before injection.
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -43,20 +50,19 @@ impl QwenForward {
     /// Runs the routed experts of the window and releases the native products, one expert result per FFN row.
     pub(super) fn run_window_experts<'driver>(
         env: ChunkEnv<'_, '_, 'driver>,
-        layer: LayerId,
+        ffn: ChunkFfnLayer<'_>,
         chunk: &mut QwenChunkTxn<'_, 'driver>,
-        (moe_cache, cancelled): (&mut MoeWeightCache<'driver>, &mut impl FnMut() -> bool),
-        (ffn_rows, native_moe): (&[ChunkFfnRow], &mut Option<NativeMoe<'driver>>),
+        run: &mut ExpertRun<'_, 'driver, impl FnMut() -> bool>,
         (first, count): (usize, usize),
     ) -> Result<Vec<ExpertReady>> {
-        let ran = Self::execute_window_experts(env, layer, chunk, moe_cache, cancelled, (ffn_rows, &mut *native_moe));
-        let experts = chunk_diagnostic("moe-experts", Some(layer.get()), first, count, ran);
-        let cleanup = release_native_moe(native_moe);
+        let ran = Self::execute_window_experts(env, ffn, chunk, run);
+        let experts = chunk_diagnostic("moe-experts", Some(ffn.layer.get()), first, count, ran);
+        let cleanup = release_native_moe(run.native_moe);
         if cleanup.is_err() {
-            moe_cache.note_transport_failure();
+            run.moe_cache.note_transport_failure();
         }
         let experts = experts.and_then(|values| cleanup.map(|()| values))?;
-        if experts.len() != ffn_rows.len() {
+        if experts.len() != ffn.rows.len() {
             return Err(Error::IdentityMismatch);
         }
         Ok(experts)
@@ -65,31 +71,25 @@ impl QwenForward {
     /// The expert program the policy selects: native prompt MMQ, scalar experts, or resident/retained MMQ.
     fn execute_window_experts<'driver>(
         env: ChunkEnv<'_, '_, 'driver>,
-        layer: LayerId,
+        ffn: ChunkFfnLayer<'_>,
         chunk: &mut QwenChunkTxn<'_, 'driver>,
-        moe_cache: &mut MoeWeightCache<'driver>,
-        cancelled: &mut impl FnMut() -> bool,
-        rows: (&[ChunkFfnRow], &mut Option<NativeMoe<'driver>>),
+        run: &mut ExpertRun<'_, 'driver, impl FnMut() -> bool>,
     ) -> Result<Vec<ExpertReady>> {
-        let (binding, ffn_rows) = (env.binding, rows.0);
-        if let Some(native) = Self::native_prompt_experts(env, layer, chunk, moe_cache, cancelled, rows) {
+        if let Some(native) = Self::native_prompt_experts(env, ffn, chunk, run) {
             return native;
         }
+        let (moe_cache, cancelled) = (&mut *run.moe_cache, &mut *run.cancelled);
         match env.policy {
             #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             ChunkMoePolicy::Layer0Diagnostic => Err(Error::IdentityMismatch),
             ChunkMoePolicy::Native | ChunkMoePolicy::ExperimentalRetainedGr => {
-                let ffn = ChunkFfnLayer { binding, layer, rows: ffn_rows };
                 MoeExpertStage::execute_chunk(ffn, chunk, moe_cache, cancelled)
             }
             ChunkMoePolicy::ExperimentalResidentMmq
             | ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr
-            | ChunkMoePolicy::ExperimentalMtpVerification => MoeExpertStage::execute_chunk_mmq(
-                ChunkFfnLayer { binding, layer, rows: ffn_rows },
-                chunk,
-                moe_cache,
-                cancelled,
-            ),
+            | ChunkMoePolicy::ExperimentalMtpVerification => {
+                MoeExpertStage::execute_chunk_mmq(ffn, chunk, moe_cache, cancelled)
+            }
         }
     }
 
@@ -97,32 +97,32 @@ impl QwenForward {
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn native_prompt_experts<'driver>(
         env: ChunkEnv<'_, '_, 'driver>,
-        layer: LayerId,
+        ffn: ChunkFfnLayer<'_>,
         chunk: &mut QwenChunkTxn<'_, 'driver>,
-        moe_cache: &mut MoeWeightCache<'driver>,
-        cancelled: &mut impl FnMut() -> bool,
-        (ffn_rows, native_moe): (&[ChunkFfnRow], &mut Option<NativeMoe<'driver>>),
+        run: &mut ExpertRun<'_, 'driver, impl FnMut() -> bool>,
     ) -> Option<Result<Vec<ExpertReady>>> {
         if !env.native_prompt() {
             return None;
         }
-        let products = native_moe.as_mut().ok_or(Error::IdentityMismatch);
+        let products = run.native_moe.as_mut().ok_or(Error::IdentityMismatch);
         Some(products.and_then(|products| {
-            let binding = env.binding;
-            let ffn = ChunkFfnLayer { binding, layer, rows: ffn_rows };
             let finish = NativePromptFinish { products, dense: env.dense };
-            MoeExpertStage::execute_chunk_mmq_native_prompt(ffn, chunk, moe_cache, cancelled, finish)
+            MoeExpertStage::execute_chunk_mmq_native_prompt(
+                ffn,
+                chunk,
+                &mut *run.moe_cache,
+                &mut *run.cancelled,
+                finish,
+            )
         }))
     }
 
     #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     fn native_prompt_experts<'driver>(
         _env: ChunkEnv<'_, '_, 'driver>,
-        _layer: LayerId,
+        _ffn: ChunkFfnLayer<'_>,
         _chunk: &mut QwenChunkTxn<'_, 'driver>,
-        _moe_cache: &mut MoeWeightCache<'driver>,
-        _cancelled: &mut impl FnMut() -> bool,
-        _rows: (&[ChunkFfnRow], &mut Option<NativeMoe<'driver>>),
+        _run: &mut ExpertRun<'_, 'driver, impl FnMut() -> bool>,
     ) -> Option<Result<Vec<ExpertReady>>> {
         None
     }

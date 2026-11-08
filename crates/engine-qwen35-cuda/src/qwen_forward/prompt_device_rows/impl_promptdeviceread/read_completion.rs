@@ -77,9 +77,8 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         producer: &mut OriginalPromptDevice<'ctx>,
         gdn: &mut leleka_cuda_driver::OriginalGdnPromptDevice<'ctx>,
     ) -> Result<PromptDeviceNormedRows<'weight, 'source, 'arena, 'loan, 'ctx>> {
-        let PromptWeights { binding, dense } = weights;
         let (layer, context) = self.attention_layer(|phase| phase.same(&txn.phase()))?;
-        self.complete_with_normed(binding, dense, producer, GrRole::Ffn(layer.get()), |read| {
+        self.complete_with_normed(weights, producer, GrRole::Ffn(layer.get()), |read| {
             produce_original_gdn(weights, txn, PromptLayerSite { layer, context }, read, gdn)
         })
     }
@@ -105,7 +104,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
     ) -> Result<PromptDeviceNormedRows<'weight, 'source, 'arena, 'loan, 'ctx>> {
         let PromptWeights { binding, dense } = weights;
         let (layer, context) = self.attention_layer(|phase| phase.same(&txn.phase()))?;
-        self.complete_with_normed(binding, dense, producer, GrRole::Ffn(layer.get()), |read| {
+        self.complete_with_normed(weights, producer, GrRole::Ffn(layer.get()), |read| {
             produce_original_qsa(binding, dense, txn, context, layer, read, devices)
         })
     }
@@ -138,7 +137,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn complete_original_moe_normed<'weight>(
         self,
-        binding: &ModelBinding,
+        binding: &'weight ModelBinding,
         dense: &'weight DenseWeightCache<'ctx>,
         cache: &mut super::super::super::moe_weight_cache::MoeWeightCache<'ctx>,
         producer: &mut OriginalPromptDevice<'ctx>,
@@ -150,7 +149,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         let id = LayerId::new(u64::from(layer), Dimension::new(u64::from(binding.layer_count()))?)?;
         let next = layer.checked_add(1).ok_or(Error::Overflow)?;
         let context = self.sources.context;
-        self.complete_with_normed(binding, dense, producer, GrRole::Attention(next), |read| {
+        self.complete_with_normed(PromptWeights::new(binding, dense), producer, GrRole::Attention(next), |read| {
             let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
             cache.original_prompt_moe(PromptWeightOwners { binding, dense }, id, read, &mut workspace)
         })

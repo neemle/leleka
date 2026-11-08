@@ -54,14 +54,14 @@ impl QwenForward {
                     (txn, residual),
                     projected.first_mut(),
                 )?;
-                let (output, identity) = (attention.output(), attention.identity());
-                read_chunk_attention_ffn(env.binding, residual, output, identity, txn, env.dense, true)
+                let handoff = AttentionHandoff::new(residual, attention.output(), attention.identity());
+                read_chunk_attention_ffn(env.binding, handoff, txn, env.dense, true)
             }
             BoundLayerKind::Qsa => {
                 let attention =
                     Self::qsa_host_attention((env.binding, env.dense), layer, ids, (txn, residual), projected)?;
-                let (output, identity) = (attention.output(), attention.identity());
-                read_chunk_attention_ffn(env.binding, residual, output, identity, txn, env.dense, true)
+                let handoff = AttentionHandoff::new(residual, attention.output(), attention.identity());
+                read_chunk_attention_ffn(env.binding, handoff, txn, env.dense, true)
             }
         }
     }

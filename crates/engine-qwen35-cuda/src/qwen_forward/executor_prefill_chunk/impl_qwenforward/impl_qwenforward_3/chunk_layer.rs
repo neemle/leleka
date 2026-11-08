@@ -1,9 +1,11 @@
 //! STRA-338 size: one layer of the prefill chunk, its GDN device owner and its windows.
 
+use super::window_experts::ExpertRun;
 use super::window_ffn::WindowOwners;
 #[allow(unused_imports)]
 use super::*;
 use crate::qwen_forward::gdn::chunk_device::GdnChunkDevice;
+use crate::qwen_forward::moe_expert::ChunkFfnLayer;
 use crate::qwen_forward::session::chunk::{ChunkFfnRow, ChunkMicroWindow};
 
 impl QwenForward {
@@ -147,8 +149,7 @@ impl QwenForward {
         }
         let target = (layer, kind);
         let rows = Self::prepare_window_rows(env, target, run, gdn_device, (first, end))?;
-        let window_previous = &mut run.previous[first..end];
-        Self::finish_window(env, layer, run.chunk, (window_previous, run.moe_cache), run.cancelled, (rows, first))?;
+        Self::finish_window(env, layer, &mut run.window(first, end), (rows, first))?;
         // All temporaries/projection borrows were consumed or dropped.
         // Consuming this actual capability is the sole window transition.
         if let Some(window) = window {
@@ -161,17 +162,21 @@ impl QwenForward {
     fn finish_window<'driver>(
         env: ChunkEnv<'_, '_, 'driver>,
         layer: LayerId,
-        chunk: &mut QwenChunkTxn<'_, 'driver>,
-        (window_previous, moe_cache): (&mut [Option<InjectedResidual>], &mut MoeWeightCache<'driver>),
-        cancelled: &mut impl FnMut() -> bool,
+        window: &mut ChunkRun<'_, '_, 'driver, impl FnMut() -> bool>,
         ((ffn_rows, mut native_moe), first): ((Vec<ChunkFfnRow>, Option<NativeMoe<'driver>>), usize),
     ) -> Result<()> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        Self::test_layer0_stop(env, layer, &ffn_rows, chunk, moe_cache)?;
-        let count = window_previous.len();
-        let ran = (ffn_rows.as_slice(), &mut native_moe);
-        let experts = Self::run_window_experts(env, layer, chunk, (moe_cache, cancelled), ran, (first, count))?;
-        Self::inject_window_ffn(env, layer, chunk, window_previous, cancelled, (ffn_rows, experts), first)
+        Self::test_layer0_stop(env, layer, &ffn_rows, window.chunk, window.moe_cache)?;
+        let count = window.previous.len();
+        let ffn = ChunkFfnLayer { binding: env.binding, layer, rows: &ffn_rows };
+        let mut experts_run = ExpertRun {
+            moe_cache: &mut *window.moe_cache,
+            cancelled: &mut *window.cancelled,
+            native_moe: &mut native_moe,
+        };
+        let experts = Self::run_window_experts(env, ffn, window.chunk, &mut experts_run, (first, count))?;
+        let (chunk, previous, cancelled) = (&mut *window.chunk, &mut *window.previous, &mut *window.cancelled);
+        Self::inject_window_ffn(env, layer, chunk, previous, cancelled, (ffn_rows, experts), first)
     }
 
     /// The attention reads, projected columns and prepared FFN rows of the window rows `first..end`.

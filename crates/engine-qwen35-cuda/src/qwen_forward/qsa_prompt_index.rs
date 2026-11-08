@@ -84,12 +84,10 @@ impl PromptHost {
     fn take_rows<'source, 'ctx>(
         &mut self,
         rows: &mut [NativeProjectionRow<'source, 'ctx>],
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         chunk: &QwenChunkTxn<'_, '_>,
         layer: LayerId,
     ) -> Result<()> {
-        let weights = PromptWeights::new(binding, cache);
         for (local, row) in rows.iter_mut().enumerate() {
             let slot = ChunkAttentionSlot { layer, local };
             self.k.extend_from_slice(&row.take_prompt(weights, chunk, slot, QsaMatrixRole::K)?);
@@ -222,7 +220,7 @@ fn gather_prompt<'source, 'ctx>(
     sources.try_reserve_exact(t).map_err(|_| Error::InputAllocation)?;
     let mut host = PromptHost::reserve(t)?;
     collect_sources(&mut sources, rows, binding, chunk, layer, first)?;
-    host.take_rows(rows, binding, cache, chunk, layer)?;
+    host.take_rows(rows, PromptWeights::new(binding, cache), chunk, layer)?;
     host.validate(t)?;
     Ok((sources, host))
 }
