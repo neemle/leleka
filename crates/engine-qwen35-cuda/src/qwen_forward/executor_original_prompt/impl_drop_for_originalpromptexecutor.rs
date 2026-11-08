@@ -60,20 +60,21 @@ impl crate::backend::original_prompt::PromptRunner for OriginalPromptComposer<'_
         if self.session.target_origin()?.next_position() != action.first as u64 {
             return Err(Error::IdentityMismatch);
         }
-        let pending = self.executor.forward(
-            self.binding,
-            self.dense,
-            &mut *self.session,
-            self.source,
-            action.count,
-            self.kar.as_deref_mut(),
-            &mut *self.moe,
-            &mut *self.arena,
-            &mut *self.draft,
-            self.embedding,
-            self.policy,
-            &mut *self.cancel,
-        )?;
+        let resources = PromptResources {
+            binding: self.binding,
+            dense: self.dense,
+            kar: self.kar.as_deref_mut(),
+            moe: &mut *self.moe,
+            arena: &mut *self.arena,
+        };
+        let admission = PromptAdmission { session: &mut *self.session, source: self.source, count: action.count };
+        let recording = DraftRecording {
+            session: &mut *self.draft,
+            embedding: self.embedding,
+            policy: self.policy,
+            cancelled: &mut *self.cancel,
+        };
+        let pending = self.executor.forward(resources, admission, recording)?;
         self.last_published = Some(pending.publish()?);
         Ok(())
     }

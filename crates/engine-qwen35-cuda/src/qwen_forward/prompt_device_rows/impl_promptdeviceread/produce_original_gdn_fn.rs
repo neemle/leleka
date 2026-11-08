@@ -64,20 +64,14 @@ impl<'ctx> GdnLayer<'ctx> {
         &mut self,
         binding: &ModelBinding,
         dense: &DenseWeightCache<'ctx>,
-        rows: Vec<GdnChunkRow>,
-        read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
+        source: PromptSource<'arena, 'loan, 'ctx>,
         gdn: &mut leleka_cuda_driver::OriginalGdnPromptDevice<'ctx>,
     ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, Vec<ChunkEdge>)> {
         let context = self.context;
         let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
         let prompt = PromptLayer { binding, layer: self.layer, cache: dense, current: context };
         let program = PromptProgram { producer: gdn, workspace: &mut workspace };
-        super::super::super::gdn::GdnStage::produce_prompt_device(
-            prompt,
-            &mut self.owner,
-            PromptSource { rows, read },
-            program,
-        )
+        super::super::super::gdn::GdnStage::produce_prompt_device(prompt, &mut self.owner, source, program)
     }
     pub(super) fn leave(
         self,
@@ -99,22 +93,21 @@ impl<'ctx> GdnLayer<'ctx> {
 
 /// End-state is staged only from the same completed whole-layer producer.
 pub(in super::super) fn produce_original_gdn<'arena, 'loan, 'ctx>(
-    binding: &ModelBinding,
-    dense: &DenseWeightCache<'ctx>,
-    txn: &OriginalPromptTxn<'_, '_>,
+    env: PromptLayerEnv<'_, '_, '_, 'ctx>,
     context: &'ctx Context<'ctx>,
     layer: LayerId,
     read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
     gdn: &mut leleka_cuda_driver::OriginalGdnPromptDevice<'ctx>,
 ) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>> {
     use super::super::super::prefill_profile::{Drain, Stage as P, span};
+    let PromptLayerEnv { binding, dense, txn } = env;
     let drain = Some(context as &dyn Drain);
     let mut lap = Lap::new("gdn-host");
     let state_in = span(P::GdnStateIn, drain);
     let (mut state, rows) = GdnLayer::enter(binding, dense, txn, context, layer, &mut lap)?;
     drop(state_in);
     let compute = span(P::GdnCompute, drain);
-    let (block, edges) = state.compute(binding, dense, rows, read, gdn)?;
+    let (block, edges) = state.compute(binding, dense, PromptSource { rows, read }, gdn)?;
     drop(compute);
     lap.at(4, "compute: produce_prompt_device");
     let _state_out = span(P::GdnStateOut, drain);

@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::prompt_device_rows::PromptLayerEnv;
 
 #[path = "impl_originalpromptexecutor/forward_draft.rs"]
 mod forward_draft;
@@ -41,35 +42,28 @@ fn trace_error(step: &str, error: Error) -> Error {
 impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// No target position is advanced here. Every read is actual GR arithmetic;
     /// recurrent/KV/PLE seals belong to the same still-private source transaction.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn forward<'session, 'program, 'loan>(
         &'program mut self,
-        binding: &'program ModelBinding,
-        dense: &'program DenseWeightCache<'ctx>,
-        session: &'session mut QwenSession<'ctx>,
-        source: &std::rc::Rc<OriginalPromptInput>,
-        count: usize,
-        kar: Option<&mut KarPleCache<'ctx>>,
-        moe: &mut MoeWeightCache<'ctx>,
-        arena: &mut OriginalPrefillArena<'loan, 'ctx>,
-        draft: &'program mut OriginalDraftSession<'ctx>,
-        embedding: &OriginalPromptEmbedding<'ctx>,
-        policy: &OriginalMtpScalarPolicy,
-        mut cancelled: impl FnMut() -> bool,
+        mut resources: PromptResources<'program, '_, 'loan, 'ctx>,
+        admission: PromptAdmission<'session, '_, 'ctx>,
+        recording: DraftRecording<'program, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<OriginalPromptPending<'session, 'program, 'ctx>> {
-        let (tokens, first_position) = self.admit_window(binding, dense, session, source, count, arena.capacity())?;
+        let (binding, dense) = (resources.binding, resources.dense);
+        let PromptAdmission { session, source, count } = admission;
+        let DraftRecording { session: draft, embedding, policy, cancelled } = recording;
+        let arena_capacity = resources.arena.capacity();
+        let (tokens, first_position) = self.admit_window(binding, dense, session, source, count, arena_capacity)?;
         let _launch_sync = leleka_cuda_driver::PromptSyncTrace::enter();
-        if tokens.is_empty() || tokens.len() > self.capacity || arena.capacity() != self.capacity {
+        if tokens.is_empty() || tokens.len() > self.capacity || arena_capacity != self.capacity {
             return Err(Error::InvalidDimension);
         }
         let checkpoint = session.original_checkpoint(binding)?;
         let draft_checkpoint = draft.checkpoint(binding, session)?;
         let mut txn = OriginalPromptTxn::begin(session, binding, source, count)?;
-        let (window, draft_args) = ((tokens, first_position), (&mut *draft, embedding, policy));
-        let owners = (kar, (&mut *moe, arena));
-        let operation =
-            self.forward_operation((binding, dense), &mut txn, (window, source), owners, draft_args, &mut cancelled);
-        self.finish_forward(operation, (binding, dense), (txn, moe), (draft, checkpoint, draft_checkpoint))
+        let window = PromptWindow { tokens, first_position, source };
+        let recording = DraftRecording { session: &mut *draft, embedding, policy, cancelled };
+        let operation = self.forward_operation(&mut resources, &mut txn, window, recording);
+        self.finish_forward(operation, (binding, dense), (txn, resources.moe), (draft, checkpoint, draft_checkpoint))
     }
 
     /// The prompt window of the chunk and its first position, after the executor accepted the session.
@@ -127,24 +121,25 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// the draft KV. Its error is rolled back by `forward`.
     fn forward_operation<'loan>(
         &mut self,
-        (binding, dense): (&ModelBinding, &DenseWeightCache<'ctx>),
+        resources: &mut PromptResources<'_, '_, 'loan, 'ctx>,
         txn: &mut OriginalPromptTxn<'_, 'ctx>,
-        (window, source): ((&[TokenId], u64), &std::rc::Rc<OriginalPromptInput>),
-        (mut kar, (moe, arena)): (
-            Option<&mut KarPleCache<'ctx>>,
-            (&mut MoeWeightCache<'ctx>, &mut OriginalPrefillArena<'loan, 'ctx>),
-        ),
-        draft_args: DraftArgs<'_, 'ctx>,
-        cancelled: &mut impl FnMut() -> bool,
+        window: PromptWindow<'_>,
+        recording: DraftRecording<'_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<ForwardDone> {
+        let (binding, dense) = (resources.binding, resources.dense);
+        let (moe, arena) = (&mut *resources.moe, &mut *resources.arena);
+        let DraftRecording { session, embedding, policy, mut cancelled } = recording;
         // The last prompt seed belongs to Original Verifier. Every row
         // admitted here must have its authentic next token in the source.
         txn.known_prompt_next()?.ok_or(Error::IdentityMismatch)?;
         let (rows, first_predecessors, _staged) =
-            self.stage_prompt_rows((binding, dense), txn, window.0, (&mut kar, arena))?;
-        self.read_ahead_next_chunk(binding, source, window, &mut kar, first_predecessors);
-        let carrier = self.run_layers(binding, dense, moe, txn, Carrier::Plain(rows))?;
-        self.finish_chunk_rows((binding, dense), (moe, txn), carrier, (draft_args, cancelled))
+            self.stage_prompt_rows((binding, dense), txn, window.tokens, (&mut resources.kar, arena))?;
+        let read_ahead = (window.tokens, window.first_position);
+        self.read_ahead_next_chunk(binding, window.source, read_ahead, &mut resources.kar, first_predecessors);
+        let layer_env = PromptLayerEnv { binding, dense, txn: &*txn };
+        let carrier = self.run_layers(layer_env, moe, Carrier::Plain(rows))?;
+        let draft_args = (session, embedding, policy);
+        self.finish_chunk_rows((binding, dense), (moe, txn), carrier, (draft_args, &mut cancelled))
     }
 
     /// Stages the inputs of the chunk and initializes its rows on the device; the staged host input is returned

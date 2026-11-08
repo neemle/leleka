@@ -4,7 +4,7 @@
 use super::*;
 use crate::model_binding::qwen4exp_input::BoundLayer;
 use crate::qwen_forward::gr::GrRole;
-use crate::qwen_forward::prompt_device_rows::PromptDeviceRead;
+use crate::qwen_forward::prompt_device_rows::{PromptDeviceRead, PromptLayerEnv};
 
 /// One validation of the current row state, timed on its own.
 fn validated<R>(check: impl FnOnce() -> Result<R>) -> Result<R> {
@@ -16,14 +16,12 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// Layer-major order: every layer completes all rows of the chunk before the next starts.
     pub(super) fn run_layers<'w, 'arena, 'loan>(
         &mut self,
-        binding: &ModelBinding,
-        dense: &'w DenseWeightCache<'ctx>,
+        env: PromptLayerEnv<'_, 'w, '_, 'ctx>,
         moe: &mut MoeWeightCache<'ctx>,
-        txn: &OriginalPromptTxn<'_, 'ctx>,
         mut carrier: Carrier<'w, 'arena, 'loan, 'ctx>,
     ) -> Result<Carrier<'w, 'arena, 'loan, 'ctx>> {
-        for layer in binding.ordered_layers() {
-            carrier = self.run_layer(layer, binding, dense, moe, txn, carrier)?;
+        for layer in env.binding.ordered_layers() {
+            carrier = self.run_layer(layer, env, moe, carrier)?;
         }
         Ok(carrier)
     }
@@ -31,12 +29,11 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     fn run_layer<'w, 'arena, 'loan>(
         &mut self,
         layer: &BoundLayer,
-        binding: &ModelBinding,
-        dense: &'w DenseWeightCache<'ctx>,
+        env: PromptLayerEnv<'_, 'w, '_, 'ctx>,
         moe: &mut MoeWeightCache<'ctx>,
-        txn: &OriginalPromptTxn<'_, 'ctx>,
         carrier: Carrier<'w, 'arena, 'loan, 'ctx>,
     ) -> Result<Carrier<'w, 'arena, 'loan, 'ctx>> {
+        let PromptLayerEnv { binding, dense, txn } = env;
         let index = layer.index();
         crate::bringup_trace!(
             "DBG[{:.0}s] forward layer {index} {:?} begin",
@@ -47,7 +44,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         let mut read = self.read_attention(binding, dense, carrier, index)?;
         crate::bringup_trace!("DBG[{:.0}s] L{index} attn-read ok", crate::qwen_forward::original_serve_stack::dbg_el());
         validated(|| read.validate_original_rows(binding, dense))?;
-        let ffn = self.complete_mixer(binding, dense, txn, read, layer)?;
+        let ffn = self.complete_mixer(env, read, layer)?;
         crate::bringup_trace!("DBG[{:.0}s] L{index} mixer ok", crate::qwen_forward::original_serve_stack::dbg_el());
         let read = self.read_ffn(binding, dense, ffn, index)?;
         let carrier = self.complete_moe(binding, dense, moe, read, index)?;
@@ -105,9 +102,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// The token mixer (GDN or QSA) of the layer, fused with the next norm when `fused`.
     fn complete_mixer<'w, 'arena, 'loan>(
         &mut self,
-        binding: &ModelBinding,
-        dense: &'w DenseWeightCache<'ctx>,
-        txn: &OriginalPromptTxn<'_, 'ctx>,
+        env: PromptLayerEnv<'_, 'w, '_, 'ctx>,
         read: PromptDeviceRead<'static, 'arena, 'loan, 'ctx>,
         layer: &BoundLayer,
     ) -> Result<Carrier<'w, 'arena, 'loan, 'ctx>> {
@@ -120,9 +115,9 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
             drain,
         );
         let ffn = if self.fused {
-            Carrier::Normed(self.mixer_normed(binding, dense, txn, read, layer)?)
+            Carrier::Normed(self.mixer_normed(env, read, layer)?)
         } else {
-            Carrier::Plain(self.mixer_plain(binding, dense, txn, read, layer)?)
+            Carrier::Plain(self.mixer_plain(env, read, layer)?)
         };
         drop(mixer_span);
         Ok(ffn)
@@ -130,21 +125,16 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
 
     fn mixer_normed<'w, 'arena, 'loan>(
         &mut self,
-        binding: &ModelBinding,
-        dense: &'w DenseWeightCache<'ctx>,
-        txn: &OriginalPromptTxn<'_, 'ctx>,
+        env: PromptLayerEnv<'_, 'w, '_, 'ctx>,
         read: PromptDeviceRead<'static, 'arena, 'loan, 'ctx>,
         layer: &BoundLayer,
     ) -> Result<PromptDeviceNormedRows<'w, 'static, 'arena, 'loan, 'ctx>> {
         let prompt = self.prompt.as_mut().ok_or(Error::IdentityMismatch)?;
+        let PromptLayerEnv { binding, dense, txn } = env;
         match layer.kind() {
-            BoundLayerKind::Gdn => read.complete_original_gdn_normed(
-                binding,
-                dense,
-                txn,
-                prompt,
-                self.gdn.as_mut().ok_or(Error::IdentityMismatch)?,
-            ),
+            BoundLayerKind::Gdn => {
+                read.complete_original_gdn_normed(env, prompt, self.gdn.as_mut().ok_or(Error::IdentityMismatch)?)
+            }
             BoundLayerKind::Qsa => read.complete_original_qsa_normed(
                 binding,
                 dense,
@@ -160,21 +150,16 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
 
     fn mixer_plain<'arena, 'loan>(
         &mut self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
-        txn: &OriginalPromptTxn<'_, 'ctx>,
+        env: PromptLayerEnv<'_, '_, '_, 'ctx>,
         read: PromptDeviceRead<'static, 'arena, 'loan, 'ctx>,
         layer: &BoundLayer,
     ) -> Result<PromptDeviceRows<'static, 'arena, 'loan, 'ctx>> {
         let prompt = self.prompt.as_mut().ok_or(Error::IdentityMismatch)?;
+        let PromptLayerEnv { binding, dense, txn } = env;
         match layer.kind() {
-            BoundLayerKind::Gdn => read.complete_original_gdn(
-                binding,
-                dense,
-                txn,
-                prompt,
-                self.gdn.as_mut().ok_or(Error::IdentityMismatch)?,
-            ),
+            BoundLayerKind::Gdn => {
+                read.complete_original_gdn(env, prompt, self.gdn.as_mut().ok_or(Error::IdentityMismatch)?)
+            }
             BoundLayerKind::Qsa => read.complete_original_qsa(
                 binding,
                 dense,

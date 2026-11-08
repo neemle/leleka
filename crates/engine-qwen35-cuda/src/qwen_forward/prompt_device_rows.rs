@@ -38,6 +38,14 @@ pub(in crate::qwen_forward) struct PromptDeviceRows<'source, 'arena, 'loan, 'ctx
     sources: Sources<'source, 'ctx>,
     device: OriginalDeviceResidual<'arena, 'loan, 'ctx>,
 }
+/// The model binding, the dense weights and the prompt transaction every layer of one original prompt chunk runs
+/// against; no layer replaces them.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct PromptLayerEnv<'a, 'weight, 'txn, 'ctx> {
+    pub(in crate::qwen_forward) binding: &'a ModelBinding,
+    pub(in crate::qwen_forward) dense: &'weight DenseWeightCache<'ctx>,
+    pub(in crate::qwen_forward) txn: &'a OriginalPromptTxn<'txn, 'ctx>,
+}
 pub(in crate::qwen_forward) struct PromptDeviceNormedRows<'weight, 'source, 'arena, 'loan, 'ctx> {
     sources: Sources<'source, 'ctx>,
     device: OriginalDeviceNormedResidual<'weight, 'arena, 'loan, 'ctx>,

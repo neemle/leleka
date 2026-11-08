@@ -1,5 +1,6 @@
 //! Moved out of the parent module by STRA-338: impl PromptDeviceRead.
 
+use super::super::super::gdn::PromptSource;
 use super::produce_original_gdn_fn::{DeviceBlockResult, GdnLayer, Lap, QsaLayerDevices, inject_span, produce_block};
 #[allow(unused_imports)]
 use super::*;
@@ -53,32 +54,29 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
     /// Only its genuine completed end recurrence/history enters the journal.
     pub(in crate::qwen_forward) fn complete_original_gdn(
         self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
-        txn: &OriginalPromptTxn<'_, '_>,
+        env: PromptLayerEnv<'_, '_, '_, 'ctx>,
         producer: &mut OriginalPromptDevice<'ctx>,
         gdn: &mut leleka_cuda_driver::OriginalGdnPromptDevice<'ctx>,
     ) -> Result<PromptDeviceRows<'source, 'arena, 'loan, 'ctx>> {
+        let PromptLayerEnv { binding, dense, txn } = env;
         let (layer, context) = self.attention_layer(|phase| phase.same(&txn.phase()))?;
         self.complete_with(binding, dense, producer, GrRole::Ffn(layer.get()), |read| {
             let mut lap = Lap::off();
             let (mut state, rows) = GdnLayer::enter(binding, dense, txn, context, layer, &mut lap)?;
-            let (block, edges) = state.compute(binding, dense, rows, read, gdn)?;
+            let (block, edges) = state.compute(binding, dense, PromptSource { rows, read }, gdn)?;
             state.leave(binding, dense, txn, edges, &mut lap)?;
             Ok(block)
         })
     }
     pub(in crate::qwen_forward) fn complete_original_gdn_normed<'weight>(
         self,
-        binding: &ModelBinding,
-        dense: &'weight DenseWeightCache<'ctx>,
-        txn: &OriginalPromptTxn<'_, '_>,
+        env: PromptLayerEnv<'_, 'weight, '_, 'ctx>,
         producer: &mut OriginalPromptDevice<'ctx>,
         gdn: &mut leleka_cuda_driver::OriginalGdnPromptDevice<'ctx>,
     ) -> Result<PromptDeviceNormedRows<'weight, 'source, 'arena, 'loan, 'ctx>> {
-        let (layer, context) = self.attention_layer(|phase| phase.same(&txn.phase()))?;
-        self.complete_with_normed(binding, dense, producer, GrRole::Ffn(layer.get()), |read| {
-            produce_original_gdn(binding, dense, txn, context, layer, read, gdn)
+        let (layer, context) = self.attention_layer(|phase| phase.same(&env.txn.phase()))?;
+        self.complete_with_normed(env.binding, env.dense, producer, GrRole::Ffn(layer.get()), |read| {
+            produce_original_gdn(env, context, layer, read, gdn)
         })
     }
     pub(in crate::qwen_forward) fn complete_original_qsa(

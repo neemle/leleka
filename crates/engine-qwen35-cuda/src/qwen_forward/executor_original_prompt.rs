@@ -72,6 +72,35 @@ pub(in crate::qwen_forward) struct OriginalPromptPending<'session, 'program, 'ct
     draft: &'program mut OriginalDraftSession<'ctx>,
     draft_checkpoint: OriginalDraftCheckpoint,
 }
+/// What one prompt chunk reads and fills outside its transaction: the model binding and dense weights, the KAR PLE
+/// cache, the MoE weight cache and the prefill arena.
+pub(in crate::qwen_forward) struct PromptResources<'program, 'stores, 'loan, 'ctx> {
+    pub(in crate::qwen_forward) binding: &'program ModelBinding,
+    pub(in crate::qwen_forward) dense: &'program DenseWeightCache<'ctx>,
+    pub(in crate::qwen_forward) kar: Option<&'stores mut KarPleCache<'ctx>>,
+    pub(in crate::qwen_forward) moe: &'stores mut MoeWeightCache<'ctx>,
+    pub(in crate::qwen_forward) arena: &'stores mut OriginalPrefillArena<'loan, 'ctx>,
+}
+/// The session a prompt chunk is admitted into and the rows it takes: the prompt input and how many rows of it.
+pub(in crate::qwen_forward) struct PromptAdmission<'session, 'source, 'ctx> {
+    pub(in crate::qwen_forward) session: &'session mut QwenSession<'ctx>,
+    pub(in crate::qwen_forward) source: &'source std::rc::Rc<OriginalPromptInput>,
+    pub(in crate::qwen_forward) count: usize,
+}
+/// How the draft KV of a chunk is recorded: the draft session, the embedding and scalar policy it uses, and the probe
+/// that cancels the recording.
+pub(in crate::qwen_forward) struct DraftRecording<'program, 'inputs, 'ctx, Cancel: FnMut() -> bool> {
+    pub(in crate::qwen_forward) session: &'program mut OriginalDraftSession<'ctx>,
+    pub(in crate::qwen_forward) embedding: &'inputs OriginalPromptEmbedding<'ctx>,
+    pub(in crate::qwen_forward) policy: &'inputs OriginalMtpScalarPolicy,
+    pub(in crate::qwen_forward) cancelled: Cancel,
+}
+/// The prompt rows one chunk covers: their tokens, the position of the first and the input they come from.
+struct PromptWindow<'a> {
+    tokens: &'a [TokenId],
+    first_position: u64,
+    source: &'a std::rc::Rc<OriginalPromptInput>,
+}
 /// The three prompt actions the batched path does not own (verifier windows, the final seed, session checkpoints).
 /// Defaults refuse: those belong to the Original Verifier / serving owner, which hands its own implementation in.
 pub(in crate::qwen_forward) trait OriginalPromptHooks {
