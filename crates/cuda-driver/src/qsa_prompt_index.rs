@@ -46,17 +46,27 @@ pub struct QsaPromptSelection<'lease, 'ctx> {
     state: QsaPromptIndexState,
 }
 
+mod index_rows;
+#[allow(unused_imports)]
+use index_rows::SelectRequest;
+pub(crate) use index_rows::{ArenaRows, IndexProgramSpans};
+pub use index_rows::{QsaChunkRows, QsaIndexPrior};
+
 #[path = "qsa_prompt_device_index.rs"]
 mod device_index;
 
 #[path = "qsa_prompt_device.rs"]
 mod prompt_device;
 pub(crate) use prompt_device::kv_stage_spans_of;
-pub use prompt_device::{OriginalQsaDeviceSelection, OriginalQsaPromptDevice, OriginalQsaPromptWeights};
+pub use prompt_device::{
+    OriginalQsaDeviceSelection, OriginalQsaPromptDevice, OriginalQsaPromptWeights, QsaChunkPrior, QsaKvAppendTarget,
+};
 
 #[path = "qsa_resident_index.rs"]
 mod resident_index;
-pub use resident_index::{OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex};
+pub use resident_index::{
+    OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex, ResidentContinuation,
+};
 #[path = "qsa_resident_index_program.rs"]
 mod resident_program;
 
@@ -64,10 +74,12 @@ mod resident_program;
 #[allow(unsafe_code)]
 pub(crate) mod resident_transfer;
 
-pub use prompt_device::{OriginalQsaResidentPromptDevice, OriginalQsaResidentSelection};
+pub use prompt_device::{
+    OriginalQsaResidentAppendTarget, OriginalQsaResidentPromptDevice, OriginalQsaResidentSelection,
+};
 #[path = "qsa_resident_scalar_index.rs"]
 mod resident_scalar_index;
-pub use resident_scalar_index::{OriginalQsaResidentScalarIndex, OriginalQsaResidentScalarSelection};
+pub use resident_scalar_index::{OriginalQsaResidentScalarIndex, OriginalQsaResidentScalarSelection, ScalarStepRows};
 
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use resident_index::verification_commit::{OriginalVerifyQsaJournal, OriginalVerifyRope};

@@ -30,6 +30,21 @@ pub struct QsaNativeProjections {
     pub index_k: Box<[f32]>,
     pub index_q: Box<[f32]>,
 }
+/// The five input-projection weights (K, V, Q, index-K, index-Q) and the quantization of the first three.
+pub struct QsaInputWeights<'a, 'b> {
+    pub weights: [&'a DeviceBuffer<'b>; 5],
+    pub kinds: [QsaNativeKind; 3],
+}
+/// The Out projection input: the attended rows and their gates, `t * 6144` values each.
+pub struct QsaGatedAttention<'a> {
+    pub attended: &'a [f32],
+    pub gates: &'a [f32],
+}
+/// A weight buffer and its quantization.
+pub struct QsaNativeWeight<'a, 'b> {
+    pub buffer: &'a DeviceBuffer<'b>,
+    pub kind: QsaNativeKind,
+}
 pub struct QsaNativeBatchWorkspace<'ctx> {
     capacity: usize,
     sizes: [usize; 8],

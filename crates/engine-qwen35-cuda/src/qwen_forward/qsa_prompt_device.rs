@@ -6,8 +6,8 @@ use super::super::session::{TargetStepOrigin, chunk::QwenChunkTxn};
 use super::*;
 use leleka_cuda_driver::{
     CompletedQsaKvAppend, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalQsaDeviceSelection,
-    OriginalQsaPromptDevice, OriginalQsaPromptWeights, QsaNativeKind, QsaPromptAttention, QsaPromptIndexState,
-    QsaPromptKv, QsaPromptStage,
+    OriginalQsaPromptDevice, OriginalQsaPromptWeights, QsaChunkPrior, QsaIndexPrior, QsaKvAppendTarget, QsaNativeKind,
+    QsaNativeWeight, QsaPromptAttention, QsaPromptIndexState, QsaPromptKv, QsaPromptStage,
 };
 const ROLES: [QsaMatrixRole; 6] = [
     QsaMatrixRole::K,
@@ -151,8 +151,14 @@ fn prompt_select<'lease, 'arena, 'loan, 'ctx>(
     let norms = cache.qsa_norms(entry)?;
     let start = u32::try_from(first).map_err(|_| Error::InvalidPosition)?;
     let kinds = [native(kk)?, native(vk)?, native(qk)?, native(ok)?];
+    let image = QsaIndexPrior { pooled: &pooled, tail: &tail, dead: &dead };
     producer
-        .prepare(read, workspace, start, &pooled, &tail, &dead, OriginalQsaPromptWeights { projections, kinds, norms })
+        .prepare(
+            read,
+            workspace,
+            QsaChunkPrior { first_position: start, image },
+            OriginalQsaPromptWeights { projections, kinds, norms },
+        )
         .map_err(device_error)
 }
 #[allow(clippy::too_many_arguments)]
@@ -231,8 +237,9 @@ impl<'lease, 'arena, 'loan, 'ctx> PromptDeviceQsaSelection<'lease, 'arena, 'loan
         let (ctx, out, kind) = self.check_inputs(model, cache, chunk)?;
         let Self { binding, origin, context, layer, prior, provider, identities, selected } = self;
         let snapshot = prior.native_snapshot(kv)?;
-        let (block, index, appended) =
-            selected.complete(workspace, kv, stage, snapshot, attention, out, native(kind)?).map_err(device_error)?;
+        let target = QsaKvAppendTarget { kv, stage, prior: snapshot };
+        let out = QsaNativeWeight { buffer: out, kind: native(kind)? };
+        let (block, index, appended) = selected.complete(workspace, target, attention, out).map_err(device_error)?;
         let state =
             PromptDeviceQsaState { binding, origin, context, layer, prior, provider, identities, index, kv: appended };
         state.recheck(model, cache, chunk, ctx)?;

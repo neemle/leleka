@@ -107,24 +107,24 @@ impl<'ctx> QsaPromptStage<'ctx> {
     fn launch_pass(
         &self,
         w: &NativeBatchWorkspace<'ctx>,
-        (index, grid, block): (usize, [u32; 3], u32),
+        (index, geometry): (usize, LaunchGeometry),
         a: &mut Arguments,
     ) -> Result<()> {
-        self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(index, grid, block, 0, w.blas()?.stream(), a)
+        self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(index, geometry, w.blas()?.stream(), a)
     }
+    /// Runs kernel `index` of the stage module on the workspace stream; any failure marks the owners failed.
     pub(super) fn run(
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
         index: usize,
-        grid: [u32; 3],
-        block: u32,
+        geometry: LaunchGeometry,
         mut a: Arguments,
     ) -> Result<()> {
         self.validate(self.context)?;
         w.validate_context(self.context)?;
         let g = self.context.enter()?;
         let dependency = self.context.driver.api.synchronize();
-        let op = dependency.and_then(|()| self.launch_pass(w, (index, grid, block), &mut a));
+        let op = dependency.and_then(|()| self.launch_pass(w, (index, geometry), &mut a));
         let sync = w.blas()?.synchronize();
         let pop = g.finish();
         if sync.is_err() || pop.is_err() {

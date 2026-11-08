@@ -14,8 +14,8 @@ use super::{
 };
 use crate::model_binding::qwen4exp_input::{BindingIdentity, GrRole, ModelBinding, QsaMatrixRole, QsaWeights};
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, NativeBatchWorkspace, QsaPromptIndexPrefix, QsaPromptIndexState, QsaPromptIndexWorkspace,
-    QsaPromptSelection,
+    Context, DeviceBuffer, NativeBatchWorkspace, QsaChunkRows, QsaIndexPrior, QsaPromptIndexPrefix,
+    QsaPromptIndexState, QsaPromptIndexWorkspace, QsaPromptSelection,
 };
 use std::rc::Rc;
 fn driver(e: leleka_cuda_driver::Error) -> Error {
@@ -105,22 +105,17 @@ impl PromptHost {
     ) -> Result<QsaPromptSelection<'lease, 'ctx>> {
         let (pooled, tail, dead) = prior.native_index_image()?;
         let gamma = cache.qsa_norms(entry)?;
-        owner
-            .append_select(
-                u32::try_from(first).map_err(|_| Error::InvalidPosition)?,
-                t as u32,
-                &pooled,
-                &tail,
-                &dead,
-                &self.raw,
-                &self.k,
-                &self.v,
-                &self.qfull,
-                &self.iq,
-                gamma,
-                workspace,
-            )
-            .map_err(driver)
+        let prior = QsaIndexPrior { pooled: &pooled, tail: &tail, dead: &dead };
+        let rows = QsaChunkRows {
+            first_position: u32::try_from(first).map_err(|_| Error::InvalidPosition)?,
+            row_count: t as u32,
+            raw_scores: &self.raw,
+            keys: &self.k,
+            values: &self.v,
+            full_query: &self.qfull,
+            index_query: &self.iq,
+        };
+        owner.append_select(prior, rows, gamma, workspace).map_err(driver)
     }
 }
 /// All original producer/row guards precede role consumption or CUDA writes.

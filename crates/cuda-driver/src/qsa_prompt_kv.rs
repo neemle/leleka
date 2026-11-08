@@ -1,8 +1,8 @@
 //! Genuine Original INT8 KV: page4, two heads, 256 dimensions, four F16 scales.
 //! Immutable snapshots are completed byte ownership, never a runtime causal certificate.
-use crate::qsa_prompt_attention_ffi::{Arg, Arguments, Module};
+use crate::qsa_prompt_attention_ffi::{Arg, Arguments, LaunchGeometry, Module};
 use crate::qsa_prompt_host_ffi::MappedAllocation;
-use crate::qsa_prompt_resolver::Resolver;
+use crate::qsa_prompt_resolver::{PoolAddresses, Resolver, SelectedRows};
 use crate::serving_context::geometry;
 use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
 use std::rc::Rc;

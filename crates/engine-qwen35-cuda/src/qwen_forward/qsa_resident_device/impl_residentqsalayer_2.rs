@@ -192,8 +192,9 @@ impl<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>
     ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, ResidentQsaCompleted<'index, 'weights, 'ctx>)> {
         let (ctx, out, kind) = self.check_inputs(model, cache, session)?;
         let Self { binding, origin, context, layer, prior, provider, identities, selected, kv } = self;
+        let target = OriginalQsaResidentAppendTarget { kv, stage, prior: &prior.0.kv };
         let (block, index, appended) =
-            selected.complete(ws, kv, stage, &prior.0.kv, attention, out, kind).map_err(device_error)?;
+            selected.complete(ws, target, attention, QsaNativeWeight { buffer: out, kind }).map_err(device_error)?;
         origin.validate(session)?;
         cache.validate(model)?;
         cache.retained_context(model, ctx)?;

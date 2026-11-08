@@ -4,20 +4,24 @@
 use super::*;
 
 impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
-    #[allow(clippy::too_many_arguments)]
+    /// Runs the index program over device rows already in the arena (`is_decode`: the T1 decode step).
     pub(in super::super) fn run_resident_arena(
         &mut self,
-        p0: u32,
-        t: u32,
-        raw_h: ffi::BufferHandle,
-        qfull_h: ffi::BufferHandle,
-        iq_h: ffi::BufferHandle,
-        gamma: [ffi::BufferHandle; 4],
-        out: [ffi::BufferHandle; 5],
+        rows: ArenaRows,
+        spans: IndexProgramSpans,
         ws: &mut NativeBatchWorkspace<'ctx>,
-        decode: bool,
+        is_decode: bool,
     ) -> Result<()> {
-        let call = ArenaCall { p0, t, raw: raw_h, qfull: qfull_h, iq: iq_h, gamma, out, decode };
+        let call = ArenaCall {
+            p0: rows.first_position,
+            t: rows.row_count,
+            raw: rows.raw_scores,
+            qfull: rows.full_query,
+            iq: rows.index_query,
+            gamma: spans.norm_weights,
+            out: spans.outputs,
+            decode: is_decode,
+        };
         self.run_arena(call, ws)
     }
     fn run_arena(&mut self, call: ArenaCall, ws: &mut NativeBatchWorkspace<'ctx>) -> Result<()> {
@@ -113,9 +117,9 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         let timed = crate::command_profile::enabled();
         self.ensure_late(!plan.late.is_empty())?;
         let module = self.module.as_ref().ok_or(Error::ContextPoisoned)?;
-        let mut next = 0usize;
+        let mut late = LateQueue { launches: &mut plan.late, next: 0 };
         for (i, (shape, args)) in plan.commands.iter_mut().enumerate() {
-            self.run_late(blas, &mut plan.late, &mut next, i, timed)?;
+            self.run_late(blas, &mut late, i, timed)?;
             let started = std::time::Instant::now();
             module.launch(*shape, blas.stream(), args)?;
             if timed {
@@ -124,7 +128,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
                 crate::command_profile::add("qsa-index", i, l, started.elapsed());
             }
         }
-        self.run_late(blas, &mut plan.late, &mut next, usize::MAX, timed)
+        self.run_late(blas, &mut late, usize::MAX, timed)
     }
     fn upload_arena(&self, io: &ArenaIo, uploads: [&[u8]; 3]) -> Result<()> {
         let [zero, steps, decode_positions] = uploads;
@@ -147,14 +151,13 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
     fn run_late(
         &self,
         blas: &crate::ple_batch_ffi::Blas,
-        late: &mut [LateLaunch],
-        next: &mut usize,
+        late: &mut LateQueue<'_>,
         upto: usize,
         timed: bool,
     ) -> Result<()> {
-        while *next < late.len() && late[*next].0 <= upto {
+        while late.next < late.launches.len() && late.launches[late.next].0 <= upto {
             let started = std::time::Instant::now();
-            let (_, grid, entry, block, args) = &mut late[*next];
+            let (_, grid, entry, block, args) = &mut late.launches[late.next];
             self.late.as_ref().ok_or(Error::ContextPoisoned)?.launch(*entry, *grid, *block, blas.stream(), args)?;
             if timed {
                 blas.synchronize()?;
@@ -162,7 +165,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
                 let label = late_label(*entry, topk);
                 crate::command_profile::add("qsa-index", if topk { 22 } else { 21 }, label, started.elapsed());
             }
-            *next += 1;
+            late.next += 1;
         }
         Ok(())
     }

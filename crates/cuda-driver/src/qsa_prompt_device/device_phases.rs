@@ -273,7 +273,8 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx> {
         for (i, name, n) in [(0, "Kc", 512), (1, "Vc", 512), (2, "Qf", 12288), (3, "idx_raw", 128), (4, "q_idx", 512)] {
             let kind = if i < 3 { Some(kinds[i]) } else { None };
             let out = arena_span(read, name, n * 4)?;
-            self.project(read, ws, w[i], kind, n, 2560, if i < 3 { half } else { high }, out)?;
+            let weight = ProjectionWeight { handle: w[i], kind, output_width: n, input_width: 2560 };
+            self.project(read, ws, weight, ProjectionSpans { input: if i < 3 { half } else { high }, output: out })?;
         }
         Ok(())
     }
@@ -353,6 +354,7 @@ impl<'lease, 'arena, 'loan, 'ctx> OriginalQsaDeviceSelection<'lease, 'arena, 'lo
         (kind, half): (QsaNativeKind, ffi::BufferHandle),
     ) -> Result<()> {
         let block = common(&self.read, S::Block, 10240)?;
-        self.owner.project(&self.read, ws, weight, Some(kind), 2560, 6144, half, block)
+        let weight = ProjectionWeight { handle: weight, kind: Some(kind), output_width: 2560, input_width: 6144 };
+        self.owner.project(&self.read, ws, weight, ProjectionSpans { input: half, output: block })
     }
 }

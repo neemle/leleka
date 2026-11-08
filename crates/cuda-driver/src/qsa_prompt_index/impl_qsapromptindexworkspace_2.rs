@@ -6,20 +6,21 @@ use super::*;
 impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
     pub(super) fn append_select_inner<'lease>(
         &'lease mut self,
-        (p0, t): (u32, u32),
-        inputs: [&[f32]; 8],
+        request: SelectRequest<'_>,
         weights: [&DeviceBuffer<'_>; 4],
         ws: &mut NativeBatchWorkspace<'ctx>,
-        decode: bool,
     ) -> Result<QsaPromptSelection<'lease, 'ctx>> {
-        self.check_select_inputs((p0, t, decode), inputs)?;
+        let (p0, t) = (request.rows.first_position, request.rows.row_count);
+        self.check_select_inputs(&request)?;
         let gamma = self.weights(weights, ws)?;
         let (outputs, handles) = self.admit_outputs(t as usize, gamma, ws)?;
-        let operation = self.run_selected((p0, t, decode), inputs, (gamma, handles), ws);
-        self.finish_select(operation, outputs, (p0, t), inputs[1])
+        let operation = self.run(&request, IndexProgramSpans { norm_weights: gamma, outputs: handles }, ws);
+        self.finish_select(operation, outputs, (p0, t), request.prior.tail)
     }
     /// Checks the geometry, the lengths of the prior image and rows and that every input value is finite.
-    fn check_select_inputs(&self, (p0, t, decode): (u32, u32, bool), inputs: [&[f32]; 8]) -> Result<()> {
+    fn check_select_inputs(&self, request: &SelectRequest<'_>) -> Result<()> {
+        let (p0, t, decode) = (request.rows.first_position, request.rows.row_count, request.is_decode);
+        let inputs = request.inputs();
         if decode && t != 1 {
             return Err(Error::InvalidQwenShape);
         }
@@ -119,17 +120,6 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
             }
         }
         Ok(())
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn run_selected(
-        &mut self,
-        (p0, t, decode): (u32, u32, bool),
-        inputs: [&[f32]; 8],
-        (gamma, handles): ([ffi::BufferHandle; 4], [ffi::BufferHandle; 5]),
-        ws: &mut NativeBatchWorkspace<'ctx>,
-    ) -> Result<()> {
-        let [pooled, tail, dead, raw, k, v, qfull, index_q] = inputs;
-        self.run(p0, t, pooled, tail, dead, raw, k, v, qfull, index_q, gamma, handles, ws, decode)
     }
     /// Reads the final state back; any failure releases (or, on a poisoned context, leaks) the outputs.
     fn finish_select<'lease>(

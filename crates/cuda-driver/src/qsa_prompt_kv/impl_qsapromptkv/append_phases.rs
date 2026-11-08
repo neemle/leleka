@@ -153,7 +153,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
     ) -> Result<()> {
         let (sa, rp, sp, hp) = self.append_addresses(stage)?;
         let guard = Arguments::new(vec![Arg::U64(k), Arg::U64(v), Arg::I32((t * 512) as i32), Arg::U64(sa)])?;
-        stage.run(workspace, 0, [(t * 512).div_ceil(256) as u32, 1, 1], 256, guard)?;
+        stage.run(workspace, 0, LaunchGeometry::new([(t * 512).div_ceil(256) as u32, 1, 1], 256, 0), guard)?;
         if stage.flags()? != 0 {
             return Err(Error::InvalidQ8Activation);
         }
@@ -188,8 +188,8 @@ impl<'ctx> QsaPromptKv<'ctx> {
         stage.current = None;
         self.current = None;
         self.mapped_current = None;
-        stage.run(workspace, 1, [t as u32, 2, 8], 64, args)?;
-        stage.run(workspace, 2, [1, 1, 1], 256, scales)?;
+        stage.run(workspace, 1, LaunchGeometry::new([t as u32, 2, 8], 64, 0), args)?;
+        stage.run(workspace, 2, LaunchGeometry::new([1, 1, 1], 256, 0), scales)?;
         if stage.flags()? != 0 {
             return Err(Error::InvalidQ8Activation);
         }

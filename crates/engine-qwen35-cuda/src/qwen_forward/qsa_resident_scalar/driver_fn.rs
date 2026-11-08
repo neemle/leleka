@@ -34,7 +34,12 @@ impl ScalarHost {
         workspace: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<OriginalQsaResidentScalarSelection<'lease, 'index, 'weights, 'ctx>> {
         owner
-            .prepare(resident, prior, &self.raw, &self.k, &self.v, &self.qfull, &self.iq, norms, workspace)
+            .prepare(
+                ResidentContinuation { resident, prior },
+                ScalarStepRows { raw: &self.raw, k: &self.k, v: &self.v, qfull: &self.qfull, index_q: &self.iq },
+                norms,
+                workspace,
+            )
             .map_err(driver)
     }
 }

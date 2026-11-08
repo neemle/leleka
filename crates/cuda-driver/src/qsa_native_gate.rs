@@ -1,6 +1,6 @@
 //! Literal selected Original decode F32 sigmoid/multiply, not the DOUBLE fallback
 //! or prompt FP16 gate. The caller retains actual full finite readbacks.
-use crate::qsa_prompt_attention_ffi::{Arg, Arguments, Module};
+use crate::qsa_prompt_attention_ffi::{Arg, Arguments, LaunchGeometry, Module};
 use crate::qsa_prompt_kv::checked;
 use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
 
@@ -72,7 +72,12 @@ impl<'ctx> QsaNativeGate<'ctx> {
         self.settle_launch(workspace, (launch, sync, pop), arguments)
     }
     fn launch_gate(&self, stream: usize, arguments: &mut Arguments) -> Result<()> {
-        self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(0, [24, 1, 1], 256, 0, stream, arguments)
+        self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
+            0,
+            LaunchGeometry::new([24, 1, 1], 256, 0),
+            stream,
+            arguments,
+        )
     }
     /// All three operands are this context's whole 6144-word owners and none aliases the workspace or another operand.
     fn admit_operands(

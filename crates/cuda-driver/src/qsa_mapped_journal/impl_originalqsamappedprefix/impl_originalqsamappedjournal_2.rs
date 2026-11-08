@@ -127,10 +127,9 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
         prefix: &OriginalQsaMappedPrefix,
-        ids: &DeviceBuffer<'_>,
-        steps: &DeviceBuffer<'_>,
-        t: usize,
+        inputs: &crate::QsaAttentionInputs<'_, '_>,
     ) -> Result<([u64; 4], u64, usize)> {
+        let (ids, steps, t) = (inputs.ids, inputs.steps, inputs.t);
         self.validate_prefix(prefix)?;
         w.validate_context(self.owner.context)?;
         if !(1..=3).contains(&t) {
@@ -156,7 +155,8 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx> {
             self.resolver_ready = true;
         }
         let resolver = self.owner.resolver.as_mut().ok_or(Error::ContextPoisoned)?;
-        let result = resolver.resolve(w, table, ids, steps, t, host, resident);
+        let result =
+            resolver.resolve(w, table, SelectedRows { ids, steps, row_count: t }, PoolAddresses { host, resident });
         if result.is_err() && self.owner.context.is_poisoned() {
             self.failed = true;
         }

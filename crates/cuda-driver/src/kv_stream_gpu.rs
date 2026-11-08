@@ -17,7 +17,7 @@
 //! `cargo test -p leleka-cuda-driver --features cuda-driver --lib -- --ignored kv_stream_gpu`
 use crate::qsa_prompt_attention_ffi::{Arg, Arguments, Module};
 use crate::qsa_prompt_host_ffi::MappedAllocation;
-use crate::qsa_prompt_resolver::Resolver;
+use crate::qsa_prompt_resolver::{PoolAddresses, Resolver, SelectedRows};
 use crate::{Context, DeviceBuffer, Driver, NativeBatchWorkspace, Result, combine};
 use leleka_experimental_ref::{f16::f16_from_f32, kv_q8};
 

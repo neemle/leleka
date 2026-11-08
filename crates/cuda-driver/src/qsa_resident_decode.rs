@@ -16,14 +16,14 @@ impl<'ctx> QsaNativeDecode<'ctx> {
         snapshot: &'loan OriginalQsaMappedPrefix,
         inputs: &QsaAttentionInputs<'_, '_>,
     ) -> Result<OriginalQsaResidentDecodeCompletion<'loan, 'ctx>> {
-        let (ids, steps, t) = (inputs.ids, inputs.steps, inputs.t);
+        let t = inputs.t;
         self.validate()?;
         w.validate_context(self.context)?;
         kv.validate_context(self.context)?;
         kv.validate_prefix(snapshot)?;
         let handles = self.admit_inputs(w, inputs, |b| kv.reject_alias(b))?;
         let (status, out) = self.guard_pass(w, handles, (t, snapshot.next_position()))?;
-        let (pools, table, _) = kv.resolved_addresses(w, snapshot, ids, steps, t)?;
+        let (pools, table, _) = kv.resolved_addresses(w, snapshot, inputs)?;
         self.attention_passes(w, (pools, table), handles, (status, out, t))?;
         Ok(OriginalQsaResidentDecodeCompletion { owner: self, _kv: kv, _snapshot: snapshot, t })
     }

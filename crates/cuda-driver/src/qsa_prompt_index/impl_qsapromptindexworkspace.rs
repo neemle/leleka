@@ -142,43 +142,26 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx> {
         }
         Ok(())
     }
-    #[allow(clippy::too_many_arguments)] // Closed original fixed QSA geometry and genuine prior image.
+    /// Appends `rows` to the index after the closed original fixed QSA geometry and the genuine `prior` image, and
+    /// selects the blocks of every row.
     pub fn append_select<'lease>(
         &'lease mut self,
-        p0: u32,
-        t: u32,
-        prior_pooled: &[f32],
-        prior_tail: &[f32],
-        prior_dead: &[f32],
-        raw: &[f32],
-        k: &[f32],
-        v: &[f32],
-        qfull: &[f32],
-        index_q: &[f32],
+        prior: QsaIndexPrior<'_>,
+        rows: QsaChunkRows<'_>,
         weights: [&DeviceBuffer<'_>; 4],
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<QsaPromptSelection<'lease, 'ctx>> {
-        let inputs = [prior_pooled, prior_tail, prior_dead, raw, k, v, qfull, index_q];
-        self.append_select_inner((p0, t), inputs, weights, ws, false)
+        self.append_select_inner(SelectRequest { prior, rows, is_decode: false }, weights, ws)
     }
-    /// T1 Original decode index: scalar native append and FP32 warp scores.
-    #[allow(clippy::too_many_arguments)]
+    /// T1 Original decode index: scalar native append and FP32 warp scores; `rows` must hold exactly one row.
     pub fn append_select_decode<'lease>(
         &'lease mut self,
-        p0: u32,
-        prior_pooled: &[f32],
-        prior_tail: &[f32],
-        prior_dead: &[f32],
-        raw: &[f32],
-        k: &[f32],
-        v: &[f32],
-        qfull: &[f32],
-        index_q: &[f32],
+        prior: QsaIndexPrior<'_>,
+        rows: QsaChunkRows<'_>,
         weights: [&DeviceBuffer<'_>; 4],
         ws: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<QsaPromptSelection<'lease, 'ctx>> {
-        let inputs = [prior_pooled, prior_tail, prior_dead, raw, k, v, qfull, index_q];
-        self.append_select_inner((p0, 1), inputs, weights, ws, true)
+        self.append_select_inner(SelectRequest { prior, rows, is_decode: true }, weights, ws)
     }
 }
 

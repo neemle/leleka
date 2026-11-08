@@ -236,7 +236,8 @@ pub(super) fn project_batches<'ctx>(
     let (weights, kinds) = retained_matrices(cache, entry)?;
     let mixed = concat_mixed(inputs)?;
     let kinds = [native(kinds[0])?, native(kinds[1])?, native(kinds[2])?];
-    let output = owner.project_inputs(t, &mixed, weights, kinds, workspace).map_err(native_error)?;
+    let output =
+        owner.project_inputs(t, &mixed, QsaInputWeights { weights, kinds }, workspace).map_err(native_error)?;
     let batches = [output.k, output.v, output.q, output.index_k, output.index_q];
     check_batches(&batches, t)?;
     Ok(batches)

@@ -82,36 +82,27 @@ impl<'ctx> QsaPromptAttention<'ctx> {
     /// Launches one entry of the default module, or of the variants module, on the workspace's stream.
     pub(in super::super) fn launch_variant(
         &self,
-        variants: bool,
+        entry: KernelEntry,
         w: &NativeBatchWorkspace<'ctx>,
-        (index, grid, block, shared): (usize, [u32; 3], u32, u32),
+        geometry: LaunchGeometry,
         a: &mut Arguments,
     ) -> Result<()> {
-        (if variants { self.variants.as_ref() } else { self.module.as_ref() }).ok_or(Error::ContextPoisoned)?.launch(
-            index,
-            grid,
-            block,
-            shared,
-            w.blas()?.stream(),
-            a,
-        )
+        let module = if entry.is_variants_module { self.variants.as_ref() } else { self.module.as_ref() };
+        module.ok_or(Error::ContextPoisoned)?.launch(entry.index, geometry, w.blas()?.stream(), a)
     }
-    #[allow(clippy::too_many_arguments)]
+    /// Runs one launch of the attention module under the failure bookkeeping of the prompt (non-resident) owner.
     pub(in super::super) fn run_in(
         &mut self,
-        variants: bool,
+        entry: KernelEntry,
         w: &mut NativeBatchWorkspace<'ctx>,
-        index: usize,
-        grid: [u32; 3],
-        block: u32,
-        shared: u32,
+        geometry: LaunchGeometry,
         mut a: Arguments,
     ) -> Result<()> {
         self.validate()?;
         w.validate_context(self.context)?;
         let g = self.context.enter()?;
         let dependency = self.context.driver.api.synchronize();
-        let op = dependency.and_then(|()| self.launch_variant(variants, w, (index, grid, block, shared), &mut a));
+        let op = dependency.and_then(|()| self.launch_variant(entry, w, geometry, &mut a));
         let sync = w.blas()?.synchronize();
         let pop = g.finish();
         if sync.is_err() || pop.is_err() {
@@ -130,12 +121,10 @@ impl<'ctx> QsaPromptAttention<'ctx> {
     pub fn attend<'loan>(
         &'loan mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
-        stage: &'loan QsaPromptStage<'ctx>,
-        kv: &QsaPromptKv<'ctx>,
-        snapshot: &'loan QsaKvSnapshot,
+        kv: QsaAttendedKv<'loan, '_, 'ctx>,
         inputs: &QsaAttentionInputs<'_, '_>,
     ) -> Result<QsaPromptAttentionCompletion<'loan, 'ctx>> {
-        self.attend_kernel(PromptAttnKernel::Int8V2, w, stage, kv, snapshot, inputs)
+        self.attend_kernel(PromptAttnKernel::Int8V2, w, kv, inputs)
     }
     /// The Original's `qsa_prompt_attn_batch` kernel choice over these INT8 pools (v2 cp.async by default; the v1
     /// kernel on a pre-sm_80 card or with `STRATA_PROMPT_ATTN_V1`), decided by [`select`] from the actual device.
@@ -143,9 +132,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
     pub fn attend_selected<'loan>(
         &'loan mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
-        stage: &'loan QsaPromptStage<'ctx>,
-        kv: &QsaPromptKv<'ctx>,
-        snapshot: &'loan QsaKvSnapshot,
+        kv: QsaAttendedKv<'loan, '_, 'ctx>,
         inputs: &QsaAttentionInputs<'_, '_>,
         switches: SelectSwitches,
     ) -> Result<QsaPromptAttentionCompletion<'loan, 'ctx>> {
@@ -153,7 +140,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         let device = DeviceCaps { cc_major: caps[0], cc_minor: caps[1], max_shared_optin: caps[2] };
         let kernel = select(PoolPresence::int8(), Shapes::QWEN, 2051, true, device, switches)
             .ok_or(Error::UnsupportedQwenOperation)?;
-        self.attend_kernel(kernel, w, stage, kv, snapshot, inputs)
+        self.attend_kernel(kernel, w, kv, inputs)
     }
     /// Explicit replacement of the Original's `STRATA_QSA_WARP` / `STRATA_PROMPT_ATTN_V1` environment reads; the
     /// library never reads the environment on its own. The default keeps the v2 kernel on every admitted card.

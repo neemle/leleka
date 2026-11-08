@@ -4,7 +4,10 @@
 //! stores all twelve actual seals before joint target/draft publication.
 use super::super::super::{input::InputReady, session::QwenSession};
 use super::*;
-use leleka_cuda_driver::{OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex};
+use leleka_cuda_driver::{
+    OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaResidentAppendTarget, OriginalQsaResidentIndex,
+    QsaNativeWeight, ResidentContinuation,
+};
 use leleka_cuda_driver::{
     OriginalQsaMappedAppend, OriginalQsaMappedJournal, OriginalQsaMappedPrefix, OriginalQsaResidentTransport,
 };

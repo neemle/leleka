@@ -45,7 +45,12 @@ pub(super) fn launch(
 ) -> Result<()> {
     let mut a = Arguments::new(args)?;
     let g = c.enter()?;
-    let op = m.launch(index, grid, block, 0, w.blas()?.stream(), &mut a);
+    let op = m.launch(
+        index,
+        crate::qsa_prompt_attention_ffi::LaunchGeometry::new(grid, block, 0),
+        w.blas()?.stream(),
+        &mut a,
+    );
     let sync = w.blas()?.synchronize();
     combine(combine(op, sync), g.finish())
 }

@@ -4,7 +4,7 @@ use super::impl_residentqsalayer::mint;
 use super::*;
 use leleka_cuda_driver::{
     OriginalQsaResidentScalarIndex, OriginalQsaResidentScalarSelection, QsaAttentionInputs, QsaNativeDecode,
-    QsaNativeGate,
+    QsaNativeGate, ResidentContinuation, ScalarStepRows,
 };
 use std::cell::Cell;
 pub(in crate::qwen_forward) struct ResidentQsaScalar<'source, 'lease, 'index, 'weights, 'ctx> {

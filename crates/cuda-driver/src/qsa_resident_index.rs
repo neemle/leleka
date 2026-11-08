@@ -37,6 +37,11 @@ pub struct OriginalQsaResidentIndex<'ctx> {
     pub(super) unpublished: bool,
     pool: Rc<RefCell<Vec<DeviceBuffer<'ctx>>>>,
 }
+/// What one resident chunk continues from: the live index and the checkpoint it must stand at.
+pub struct ResidentContinuation<'index, 'prior, 'ctx> {
+    pub resident: &'index mut OriginalQsaResidentIndex<'ctx>,
+    pub prior: &'prior OriginalQsaIndexCheckpoint<'ctx>,
+}
 /// Actual pending index batch. Forgetting it leaves owner in-flight/refusing new
 /// use; dropping without an explicit replay likewise refuses publication.
 pub struct OriginalQsaIndexBatch<'index, 'weights, 'ctx> {

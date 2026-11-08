@@ -8,11 +8,10 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         &'loan mut self,
         kernel: PromptAttnKernel,
         w: &mut NativeBatchWorkspace<'ctx>,
-        stage: &'loan QsaPromptStage<'ctx>,
-        kv: &QsaPromptKv<'ctx>,
-        snapshot: &'loan QsaKvSnapshot,
+        attended: QsaAttendedKv<'loan, '_, 'ctx>,
         inputs: &QsaAttentionInputs<'_, '_>,
     ) -> Result<QsaPromptAttentionCompletion<'loan, 'ctx>> {
+        let QsaAttendedKv { stage, kv, snapshot } = attended;
         let plan = self.ensure_plan(kernel)?;
         let t = inputs.t;
         self.validate_stage(w, stage)?;
@@ -128,15 +127,16 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         run: Runner<'ctx>,
     ) -> Result<()> {
         let [qh, ih, sh, out, status] = p.addrs;
-        let (v, t) = (plan.variants, p.t);
+        let t = p.t;
         self.guard_pass(w, plan, p, run)?;
         let mut args = vec![Arg::U64(qh)];
         args.extend(p.pools.map(Arg::U64));
         args.extend([Arg::U64(p.table), Arg::U64(ih), Arg::U64(sh), Arg::I32(2), Arg::I32(4)]);
         args.extend([Arg::F32(1.442_695_0_f32 / 16.0), Arg::U64(out), Arg::I32(2051)]);
-        run(self, v, w, plan.attn_ix, [t as u32, 2, 1], 128, plan.shared, Arguments::new(args)?)?;
+        let attention = LaunchGeometry::new([t as u32, 2, 1], 128, plan.shared);
+        run(self, plan.entry(plan.attn_ix), w, attention, Arguments::new(args)?)?;
         let scan = Arguments::new(vec![Arg::U64(out), Arg::I32((t * 6144) as i32), Arg::U64(status)])?;
-        run(self, v, w, plan.scan_ix, [guard_grid(t), 1, 1], 256, 0, scan)?;
+        run(self, plan.entry(plan.scan_ix), w, LaunchGeometry::new([guard_grid(t), 1, 1], 256, 0), scan)?;
         if self.flags()? != 0 {
             return Err(Error::NonFiniteMmqOutput("qsa-prompt-attention"));
         }
@@ -162,7 +162,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
             end,
             Arg::U64(status),
         ])?;
-        run(self, plan.variants, w, plan.guard_ix, [guard_grid(t), 1, 1], 256, 0, guard)?;
+        run(self, plan.entry(plan.guard_ix), w, LaunchGeometry::new([guard_grid(t), 1, 1], 256, 0), guard)?;
         let flags = self.flags()?;
         if flags & 2 != 0 {
             return Err(Error::InvalidQwenShape);

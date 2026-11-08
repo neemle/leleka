@@ -103,12 +103,12 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
         }
         Ok(())
     }
+    /// Runs kernel `index` of the transport module on the workspace stream; any failure marks the owners failed.
     pub(crate) fn run(
         &mut self,
         w: &mut NativeBatchWorkspace<'ctx>,
         index: usize,
-        grid: [u32; 3],
-        block: u32,
+        geometry: LaunchGeometry,
         mut a: Arguments,
     ) -> Result<()> {
         self.validate(self.context)?;
@@ -118,7 +118,7 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
             self.fail_run(w);
             e
         })?;
-        let op = c.driver.api.synchronize().and_then(|()| self.launch_run(w, (index, grid, block), &mut a));
+        let op = c.driver.api.synchronize().and_then(|()| self.launch_run(w, (index, geometry), &mut a));
         let sync = w.blas()?.synchronize();
         let pop = g.finish();
         if op.is_err() || sync.is_err() || pop.is_err() {
@@ -132,10 +132,10 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx> {
     fn launch_run(
         &self,
         w: &mut NativeBatchWorkspace<'ctx>,
-        (index, grid, block): (usize, [u32; 3], u32),
+        (index, geometry): (usize, LaunchGeometry),
         a: &mut Arguments,
     ) -> Result<()> {
-        self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(index, grid, block, 0, w.blas()?.stream(), a)
+        self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(index, geometry, w.blas()?.stream(), a)
     }
     fn fail_run(&mut self, w: &mut NativeBatchWorkspace<'ctx>) {
         self.failed = true;
