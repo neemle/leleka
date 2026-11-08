@@ -124,17 +124,15 @@ pub(super) fn finish_queued(
 
 /// The generic device path: upload, inject, download and release every owner whatever the outcome.
 pub(super) fn device_inject<'c>(
-    binding: &ModelBinding,
-    context: &'c Context<'c>,
-    cache: &DenseWeightCache<'_>,
+    scope: GrBatchScope<'_, 'c>,
     failed: &Cell<bool>,
     rows: Vec<GrBatchRow>,
     operands: &BatchOperands,
 ) -> Result<Vec<InjectedResidual>> {
-    admit_budget(context, rows.len() * (2 * 40960 + 10240 + 16))?;
+    admit_budget(scope.context, rows.len() * (2 * 40960 + 10240 + 16))?;
     let (mut residual, mut output, mut injection, mut candidate) = (None, None, None, None);
     let mut owners = [&mut residual, &mut output, &mut injection, &mut candidate];
-    let result = inject_on_device(binding, context, cache, rows, operands, &mut owners);
+    let result = inject_on_device(scope, rows, operands, &mut owners);
     // Attempt every owned release even after a CUDA or finite refusal.
     let mut cleanup = Ok(());
     for buffer in [candidate, injection, output, residual].into_iter().flatten() {
@@ -152,13 +150,12 @@ pub(super) fn device_inject<'c>(
 type Owners<'a, 'c> = [&'a mut Option<DeviceBuffer<'c>>; 4];
 
 fn inject_on_device<'c>(
-    binding: &ModelBinding,
-    context: &'c Context<'c>,
-    cache: &DenseWeightCache<'_>,
+    scope: GrBatchScope<'_, 'c>,
     rows: Vec<GrBatchRow>,
     operands: &BatchOperands,
     owners: &mut Owners<'_, 'c>,
 ) -> Result<Vec<InjectedResidual>> {
+    let GrBatchScope { binding, cache, context } = scope;
     let [residual, output, injection, candidate] = owners;
     **residual = Some(upload_f32(context, &operands.streams)?);
     **output = Some(upload_f32(context, &operands.blocks)?);

@@ -68,7 +68,7 @@ impl GrStage {
         if let Some(values) = queued_inject(binding, context, cache, &failed, &operands)? {
             return finish_queued(binding, context, cache, rows, values);
         }
-        device_inject(binding, context, cache, &failed, rows, &operands)
+        device_inject(GrBatchScope { binding, cache, context }, &failed, rows, &operands)
     }
 }
 

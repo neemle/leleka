@@ -60,6 +60,7 @@ fn gdn_micro_block(
     result.validate_origin(&env.binding.identity())?;
     result.identity().validate(txn.token(), txn.position(), env.layer)?;
     let (output, identity) = (result.output(), result.identity());
-    let block = GrStage::prepare_micro_attention_block(env.binding, bank, local, read, output, identity, txn)?;
+    let request = MicroBlockRequest { index: local, read, block: output, identity };
+    let block = GrStage::prepare_micro_attention_block(env.binding, bank, request, txn)?;
     Ok((block, result.into_edge()))
 }
