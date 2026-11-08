@@ -49,8 +49,11 @@ pub use diag::{
     write_original_verify_diagnostics,
 };
 pub use layout::{OriginalVerifyGeometry, OriginalVerifyLayout, OriginalVerifySpan};
-pub use logits::{RowLogprob, analyse_row, logpos_topk_from_environment, top_k, write_row_line, write_window_logprobs};
-use mapped::MappedAllocation;
+pub use logits::{
+    LogitRows, LogprobReadout, RowLogprob, analyse_row, logpos_topk_from_environment, top_k, write_row_line,
+    write_window_logprobs,
+};
+use mapped::{MappedAllocation, MappedRouteOperands, RouteRowSpan};
 pub use profile::{OriginalVerifyProfile, PROFILE_STAMPS_PER_LAYER, profile_stamp_slot, profile_stamp_words};
 use std::{
     cell::{Cell, RefCell},
@@ -219,7 +222,10 @@ pub use gpu_plan::{MAX_PCIE_FETCHES, OriginalVerifyGpuPlan, OriginalVerifyPcieSo
 mod expert_probe;
 #[cfg(any(test, feature = "expert-tier-probe"))]
 pub use expert_probe::{OriginalExpertTierProbe, expert_probe_geometry};
-pub use schedule::{OriginalVerifier, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyWindowResult};
+pub use schedule::{
+    OriginalVerifier, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyWindowResult,
+    OriginalVerifyWindowTokens,
+};
 #[path = "original_verify_window_ops.rs"]
 mod window_ops;
 pub use gr::{

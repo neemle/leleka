@@ -23,8 +23,8 @@
 //! * scores / top-k / resolve / attention: `qsa_decode_scores` (Original
 //!   `block_scores_multi_kernel`, the Original dispatch for 1..=8 queries), `qsa_topk_ref`,
 //!   `leleka_qsa_resolve` + `leleka_qsa_miss_copy`, `leleka_qsa_decode_chunk` / `_merge`.
-use super::kernels::{A, ArenaMap, AssetSpec, Launch};
-use super::proj::{self, plan_bf16_gemv};
+use super::kernels::{A, ArenaMap, AssetSpec, Launch, LaunchExtent};
+use super::proj::{self, Bf16GemvExtents, StridedRows, plan_bf16_gemv};
 use super::window_record::Rows;
 use super::{OriginalVerifyGeometry, admit, handle};
 use crate::qsa_index_ffi::{RopeAbi, rope_abi};
@@ -192,6 +192,21 @@ pub struct QsaRope {
     pub corr_high: f32,
     pub ext_factor: f32,
     pub mscale: f32,
+}
+
+/// The RoPE correction dimension range `[low, high]` of the scaling (`corr_low`, `corr_high` of `rope_scaling()`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RopeCorrectionRange {
+    pub low: f32,
+    pub high: f32,
+}
+
+/// The rows of `width` floats at device address `data` that one in-place RoPE rotates (and the RMS norm before it).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RopeRows {
+    pub data: u64,
+    pub rows: usize,
+    pub width: usize,
 }
 
 /// Fixed device addresses of one layer's streamed INT8 KV and index keys (what Original reads from `QsaState`):

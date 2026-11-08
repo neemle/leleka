@@ -164,18 +164,19 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
         &self,
         plan: &OriginalVerifyGpuPlan,
         layout: &PlanLayout,
-        cap: usize,
         (vram, aliases): (&[(u64, &[u16])], &[[u64; 3]]),
         (kernel, staging, stride): (bool, u64, usize),
     ) -> Result<Vec<u8>> {
-        let k = self.bank.geometry().k;
+        let g = self.bank.geometry();
+        let (cap, k) = (g.max_t * g.k, g.k);
         let pcie_ptrs: Vec<(u64, &[u16])> = plan
             .pcie
             .iter()
             .enumerate()
             .map(|(q, e)| (if kernel { aliases[q][0] } else { staging + (q * stride) as u64 }, e.as_slice()))
             .collect();
-        let mut block = encode_plan_block(layout, cap, k, self.rows * k, vram, &pcie_ptrs)?;
+        let mut block =
+            encode_plan_block(layout, PlanEntryShape { cap, k, n_entries: self.rows * k }, vram, &pcie_ptrs)?;
         for (q, a) in aliases.iter().enumerate() {
             for (r, &alias) in a.iter().enumerate() {
                 let at = (layout.ptr2 + 2 * (3 * q + r)) * 4;

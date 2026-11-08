@@ -11,7 +11,7 @@
 //! * bf16 gemv: `mtp_full_mmvf{B}` for one row, the `_multi_kernel<B, 4|8>` instantiation
 //!   for 2..=8 rows (the weight row read once, every row its single-row order).
 use super::OriginalVerifyGeometry;
-use super::kernels::{A, ArenaMap, AssetSpec, Launch};
+use super::kernels::{A, ArenaMap, AssetSpec, Launch, LaunchExtent};
 use super::window_plan::{gdn_index, qsa_index};
 use super::window_record::{Projection, QuantSource, Rows};
 use crate::native_head::native_head_row_bytes;
@@ -61,6 +61,8 @@ use q8_1_row_bytes_fn::quant_source_span;
 pub(crate) use q8_1_row_bytes_fn::quant_source_width;
 #[allow(unused_imports)]
 use q8_1_row_bytes_fn::single_entry;
+#[allow(unused_imports)]
+pub(crate) use q8_1_row_bytes_fn::{Bf16GemvExtents, MmvqExtents, StridedRows, WindowProjectionSite};
 #[path = "original_verify_window_proj/admit_matrix_fn.rs"]
 mod admit_matrix_fn;
 #[allow(unused_imports)]

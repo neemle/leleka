@@ -32,6 +32,14 @@ pub struct OriginalVerifyCpuSink<'a, 'ctx> {
     pub(super) groups: usize,
     pub(super) ring: u32,
 }
+/// The draft window `OriginalVerifier::run` verifies: its tokens, the position of the first token, and the
+/// per-layer-embedding rows (`ple`, `tokens.len() * 2560` floats) when the model has a PLE block.
+#[derive(Clone, Copy, Debug)]
+pub struct OriginalVerifyWindowTokens<'a> {
+    pub tokens: &'a [i32],
+    pub position: usize,
+    pub ple: Option<&'a [f32]>,
+}
 pub struct OriginalVerifyWindowResult {
     pub selection: NativeHeadSelection,
     pub generation: u64,

@@ -23,14 +23,8 @@ use super::*;
 /// from the workspace and performs the identical shift-and-append (pure data movement, same
 /// 40x256 launch), so the memcpy node is not recorded. `native_ple_postops_batch`'s kernels at
 /// `T = 1` have the single-token kernels' launch geometry and per-element arithmetic.
-pub(crate) fn plan_ple_row(
-    arena: &dyn ArenaMap,
-    geo: &OriginalVerifyGeometry,
-    cfg: &GrConfig,
-    ple: &PleConfig,
-    a: &PleAddrs,
-    row: usize,
-) -> Result<Vec<Launch>> {
+pub(crate) fn plan_ple_row(window: GrWindow<'_>, ple: &PleConfig, a: &PleAddrs, row: usize) -> Result<Vec<Launch>> {
+    let GrWindow { arena, geo, cfg } = window;
     check_ple_row(geo, ple, row)?;
     let mut out = Vec::with_capacity(14);
     out.push(write_row(arena, cfg, row, "ple_layer1")?);
@@ -39,9 +33,14 @@ pub(crate) fn plan_ple_row(
     let emb = row_span(arena, "ple", row, N * 4)?;
     let scratch = PleScratch::at(a.scratch);
 
-    plan_ple_key(arena, ple, a, emb, scratch.key, &mut out)?;
+    plan_ple_key(arena, ple, a, emb, &mut out)?;
     // value = ple_value @ emb
-    out.push(plan_bf16_gemv(emb, N, a.value, scratch.value, N, N, N, 1)?);
+    out.push(plan_bf16_gemv(
+        StridedRows::new(emb, N),
+        a.value,
+        StridedRows::new(scratch.value, N),
+        Bf16GemvExtents::new(N, N, 1),
+    )?);
     out.extend(plan_ple_postops(a, r, &scratch)?);
     Ok(out)
 }
@@ -83,23 +82,22 @@ impl PleScratch {
 }
 
 /// key = ple_key @ emb (BF16 MMVF, or q8_1 quantize + MMVQ for a native key).
-fn plan_ple_key(
-    arena: &dyn ArenaMap,
-    ple: &PleConfig,
-    a: &PleAddrs,
-    emb: u64,
-    key: u64,
-    out: &mut Vec<Launch>,
-) -> Result<()> {
+fn plan_ple_key(arena: &dyn ArenaMap, ple: &PleConfig, a: &PleAddrs, emb: u64, out: &mut Vec<Launch>) -> Result<()> {
+    let key = PleScratch::at(a.scratch).key;
     match a.key {
-        PleKey::Bf16(w) => out.push(plan_bf16_gemv(emb, N, w, key, D, N, D, 1)?),
+        PleKey::Bf16(w) => out.push(plan_bf16_gemv(
+            StridedRows::new(emb, N),
+            w,
+            StridedRows::new(key, D),
+            Bf16GemvExtents::new(N, D, 1),
+        )?),
         PleKey::Native { ty, data } => {
             if !matches!(ty, 42 | 18 | 23 | 8) {
                 return Err(Error::UnsupportedQwenOperation);
             }
             let q8 = arena.span("xq", 0, q8_1_row_bytes(N))?;
             out.push(plan_quantize_q8_1(emb, q8, N, 1)?);
-            out.push(plan_mmvq(&NativeWeight { ty, data }, q8, key, N, D, 1, ple.dispatch)?);
+            out.push(plan_mmvq(&NativeWeight { ty, data }, q8, key, MmvqExtents::new(N, D, 1), ple.dispatch)?);
         }
     }
     Ok(())
@@ -107,7 +105,7 @@ fn plan_ple_key(
 
 fn ple_rms(input: u64, gamma: u64, output: u64) -> Result<Launch> {
     let args = vec![A::P(input), A::P(gamma), A::P(output)];
-    Launch::new(&PLE_BATCH, "ple_rms", [HC as u32, 1, 1], [1024, 1, 1], 0, args)
+    Launch::new(&PLE_BATCH, "ple_rms", LaunchExtent::new([HC as u32, 1, 1], [1024, 1, 1], 0), args)
 }
 
 /// native_ple_postops(d_key, hidden, d_value, hist, w, {key=d_query, query=d_norm, gate=d_gate,
@@ -116,32 +114,36 @@ fn plan_ple_postops(a: &PleAddrs, r: u64, s: &PleScratch) -> Result<[Launch; 7]>
     let rms_key = ple_rms(s.key, a.norm_key, s.query)?;
     let rms_hidden = ple_rms(r, a.norm_query, s.norm)?;
     let gate_args = vec![A::P(s.query), A::P(s.norm), A::P(s.gate), A::F32(1.0f32 / (N as f32).sqrt())];
-    let gate = Launch::new(&PLE_BATCH, "ple_gate", [HC as u32, 1, 1], [512, 1, 1], 0, gate_args)?;
+    let gate = Launch::new(&PLE_BATCH, "ple_gate", LaunchExtent::new([HC as u32, 1, 1], [512, 1, 1], 0), gate_args)?;
     let blocks = (D as u32) / THREADS;
     let broadcast_args = vec![A::P(s.value), A::P(s.gate), A::P(s.gated), A::I32(1)];
-    let broadcast = Launch::new(&PLE_BATCH, "ple_broadcast", [blocks, 1, 1], [THREADS, 1, 1], 0, broadcast_args)?;
+    let broadcast = Launch::new(
+        &PLE_BATCH,
+        "ple_broadcast",
+        LaunchExtent::new([blocks, 1, 1], [THREADS, 1, 1], 0),
+        broadcast_args,
+    )?;
     let rms_gated = ple_rms(s.gated, a.norm_conv, s.norm)?;
     let conv_args =
         vec![A::P(a.history), A::P(s.norm), A::P(a.conv1d), A::P(r), A::P(s.gated), A::P(s.conv), A::I32(1)];
-    let conv = Launch::new(&PLE_BATCH, "ple_conv", [blocks, 1, 1], [THREADS, 1, 1], 0, conv_args)?;
+    let conv = Launch::new(&PLE_BATCH, "ple_conv", LaunchExtent::new([blocks, 1, 1], [THREADS, 1, 1], 0), conv_args)?;
     // ple_history_advance(hist, normalized)
     let history_args = vec![A::P(a.history), A::P(s.norm), A::I32(1)];
-    let history = Launch::new(&PLE_BATCH, "ple_history", [blocks, 1, 1], [THREADS, 1, 1], 0, history_args)?;
+    let history =
+        Launch::new(&PLE_BATCH, "ple_history", LaunchExtent::new([blocks, 1, 1], [THREADS, 1, 1], 0), history_args)?;
     Ok([rms_key, rms_hidden, gate, broadcast, rms_gated, conv, history])
 }
 
 /// `pre(1, group)`'s PLE loop for the rows `[tb, te)`: one `(row, launches)` entry per row, to be
 /// submitted in order, each followed by `capture_ple_snapshot(row)`.
 pub(crate) fn plan_ple_layer1(
-    arena: &dyn ArenaMap,
-    geo: &OriginalVerifyGeometry,
-    cfg: &GrConfig,
+    window: GrWindow<'_>,
     ple: &PleConfig,
     a: &PleAddrs,
     rows: Rows,
 ) -> Result<Vec<(usize, Vec<Launch>)>> {
-    check_rows(geo, rows)?;
-    (rows.begin..rows.end).map(|t| Ok((t, plan_ple_row(arena, geo, cfg, ple, a, t)?))).collect()
+    check_rows(window.geo, rows)?;
+    (rows.begin..rows.end).map(|t| Ok((t, plan_ple_row(window, ple, a, t)?))).collect()
 }
 impl<'a, 'ctx> OriginalVerifyGrBinding<'a, 'ctx> {
     pub fn new(

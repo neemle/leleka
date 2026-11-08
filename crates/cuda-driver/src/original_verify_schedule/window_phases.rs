@@ -190,13 +190,12 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         let ids = physical.mapped[7].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
         let w = physical.mapped[8].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
         MappedAllocation::with_cpu_rows(
-            x.as_ref().ok_or(Error::ContextPoisoned)?,
-            ids.as_ref().ok_or(Error::ContextPoisoned)?,
-            w.as_ref().ok_or(Error::ContextPoisoned)?,
-            begin,
-            rows,
-            g.n,
-            g.k,
+            MappedRouteOperands {
+                activation: x.as_ref().ok_or(Error::ContextPoisoned)?,
+                ids: ids.as_ref().ok_or(Error::ContextPoisoned)?,
+                weights: w.as_ref().ok_or(Error::ContextPoisoned)?,
+            },
+            RouteRowSpan { first: begin, rows, hidden_width: g.n, top_k: g.k },
             |activation, ids, route_weights| {
                 let cpu = OriginalVerifyCpuRows { layer, group, first_row: begin, activation, ids, route_weights };
                 self.invoke_pool(pool, cpu, (begin, rows, groups, want))

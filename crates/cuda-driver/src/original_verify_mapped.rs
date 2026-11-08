@@ -30,6 +30,23 @@ mod enabled {
             unsafe { std::mem::transmute::<*mut c_void, $t>(p) }
         }};
     }
+    /// The three mapped buffers of one verify group read by the CPU pool: activations, routed expert ids and route
+    /// weights; they are borrowed together because they are published by the same doorbell.
+    #[derive(Clone, Copy)]
+    pub(crate) struct MappedRouteOperands<'a> {
+        pub(crate) activation: &'a MappedAllocation,
+        pub(crate) ids: &'a MappedAllocation,
+        pub(crate) weights: &'a MappedAllocation,
+    }
+    /// The rows `first..first + rows` of a group and the widths of one row (hidden size and routed experts per
+    /// row) that `with_cpu_rows` maps to slices.
+    #[derive(Clone, Copy)]
+    pub(crate) struct RouteRowSpan {
+        pub(crate) first: usize,
+        pub(crate) rows: usize,
+        pub(crate) hidden_width: usize,
+        pub(crate) top_k: usize,
+    }
     /// Every value finite (no infinity, no NaN): the same predicate as `!any(|v| !v.is_finite())`, written as a
     /// branch-free fold over the exponent bits so it vectorizes (the per-element early exit of `any` does not); it
     /// runs over a whole verify group's CPU output (rows x top-10 x hidden floats) once per layer on the decode
@@ -178,17 +195,13 @@ mod enabled {
             atomic.fetch_max(value, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         }
-        #[allow(clippy::too_many_arguments)] // Exact borrowed mapped operand boundary.
         pub(crate) fn with_cpu_rows<R>(
-            activation: &Self,
-            ids: &Self,
-            weights: &Self,
-            first: usize,
-            rows: usize,
-            n: usize,
-            k: usize,
+            operands: MappedRouteOperands<'_>,
+            span: RouteRowSpan,
             consume: impl FnOnce(&[f32], &[i32], &[f32]) -> Result<R>,
         ) -> Result<R> {
+            let MappedRouteOperands { activation, ids, weights } = operands;
+            let RouteRowSpan { first, rows, hidden_width: n, top_k: k } = span;
             let x = activation.rows_range(first, rows, n)?;
             let i = ids.rows_range(first, rows, k)?;
             let w = weights.rows_range(first, rows, k)?;
@@ -251,7 +264,7 @@ mod enabled {
     }
 }
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-pub(crate) use enabled::MappedAllocation;
+pub(crate) use enabled::{MappedAllocation, MappedRouteOperands, RouteRowSpan};
 #[cfg(not(all(
     feature = "cuda-driver",
     any(target_os = "linux", target_os = "windows"),

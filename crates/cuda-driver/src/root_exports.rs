@@ -228,6 +228,7 @@ pub use original_verify::{
     OriginalVerifyGdnStage, OriginalVerifyGdnWeights, OriginalVerifyGeometry, OriginalVerifyGpuPlan,
     OriginalVerifyGraphResources, OriginalVerifyLayout, OriginalVerifyPcieSource, OriginalVerifyResources,
     OriginalVerifyRow, OriginalVerifySpan, OriginalVerifyWindow, OriginalVerifyWindowResult,
+    OriginalVerifyWindowTokens,
 };
 // Live verifier release/diagnostic owner, profile report and completed-logit readout.
 #[allow(unused_imports)]
@@ -257,11 +258,12 @@ pub use original_serve_assets::{
 };
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use original_verify::{
-    ExpertTier, HcHalf, OriginalVerifyDiag, OriginalVerifyExpertLayout, OriginalVerifyProfile,
-    OriginalVerifyWindowResources, PROFILE_STAMPS_PER_LAYER, PlanLayout, Projection, QuantSource, RowLogprob,
-    Rows as OriginalVerifyRows, UNBOUND_PRODUCERS, WINDOW_LAYERS, WindowOps as OriginalVerifyWindowOps,
-    WindowPolicy as OriginalVerifyWindowPolicy, analyse_row, logpos_topk_from_environment, original_verify_diagnostics,
-    original_verify_live_count, original_verify_release_live, profile_stamp_slot, profile_stamp_words,
+    ExpertTier, HcHalf, LogitRows, LogprobReadout, OriginalVerifyDiag, OriginalVerifyExpertLayout,
+    OriginalVerifyProfile, OriginalVerifyWindowResources, PROFILE_STAMPS_PER_LAYER, PlanLayout, Projection,
+    QuantSource, RowLogprob, Rows as OriginalVerifyRows, UNBOUND_PRODUCERS, WINDOW_LAYERS,
+    WindowOps as OriginalVerifyWindowOps, WindowPolicy as OriginalVerifyWindowPolicy, analyse_row,
+    logpos_topk_from_environment, original_verify_diagnostics, original_verify_live_count,
+    original_verify_release_live, profile_stamp_slot, profile_stamp_words,
     record_window as record_original_verify_window, top_k, write_original_verify_diagnostics, write_row_line,
     write_window_logprobs,
 };

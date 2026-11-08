@@ -112,9 +112,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         kernels::Launch::new(
             &chain::CHAIN,
             chain::E_GDN_AB,
-            [96, 1, 1],
-            [32, 1, 1],
-            0,
+            kernels::LaunchExtent::new([96, 1, 1], [32, 1, 1], 0),
             vec![
                 kernels::A::P(x),
                 kernels::A::P(admit(c, w.alpha, 48 * 2560 * 2)?),
@@ -245,9 +243,7 @@ impl FusedSpans {
         kernels::Launch::new(
             &draft::DRAFT_COMMIT,
             draft::E_GDN,
-            [48 + 20, 36, 1],
-            [128, 4, 1],
-            0,
+            kernels::LaunchExtent::new([48 + 20, 36, 1], [128, 4, 1], 0),
             vec![kernels::A::Words(vec![
                 self.state0,
                 LAYER_BYTES as u64,

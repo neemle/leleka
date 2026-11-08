@@ -9,9 +9,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
     /// releases every wait and drains both streams before preserving that primary.
     pub fn run(
         &mut self,
-        tokens: &[i32],
-        position: usize,
-        ple: Option<&[f32]>,
+        window: OriginalVerifyWindowTokens<'_>,
         sampling: NativeHeadSampling<'_, 'ctx>,
         mut pool: impl FnMut(
             OriginalVerifyCpuRows<'_>,
@@ -19,6 +17,7 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
             &mut OriginalGpuStream<'ctx>,
         ) -> Result<()>,
     ) -> Result<OriginalVerifyWindowResult> {
+        let OriginalVerifyWindowTokens { tokens, position, ple } = window;
         self.check_run_inputs(tokens, position, ple, sampling.position)?;
         let t = tokens.len();
         let generation = self.stage_window(tokens, position, ple)?;

@@ -37,7 +37,7 @@ fn the_block_is_the_literal_gpu_plan_sink_carve() {
     let layout = PlanLayout::new(40);
     let vram: Vec<(u64, &[u16])> = vec![(0x1000, &[0, 13]), (0x2000, &[5])];
     let pcie: Vec<(u64, &[u16])> = vec![(0x9000, &[2, 21, 27]), (0x9800, &[29])];
-    let w = words(&encode_plan_block(&layout, 40, 10, 30, &vram, &pcie).unwrap());
+    let w = words(&encode_plan_block(&layout, PlanEntryShape { cap: 40, k: 10, n_entries: 30 }, &vram, &pcie).unwrap());
     assert_eq!(w.len(), layout.words);
     assert_eq!(&w[..4], &[2, 7, 2, 0], "vram groups, gpu entries, pcie groups");
     assert_eq!(&w[layout.start..layout.start + 3], &[0, 2, 3]);
@@ -52,7 +52,7 @@ fn the_block_is_the_literal_gpu_plan_sink_carve() {
 #[test]
 fn an_empty_plan_is_the_run_loops_empty_plan() {
     let layout = PlanLayout::new(80);
-    let w = words(&encode_plan_block(&layout, 80, 10, 80, &[], &[]).unwrap());
+    let w = words(&encode_plan_block(&layout, PlanEntryShape { cap: 80, k: 10, n_entries: 80 }, &[], &[]).unwrap());
     assert!(w.iter().all(|&x| x == 0));
 }
 
@@ -61,11 +61,13 @@ fn a_corrupt_plan_is_refused_not_repaired() {
     let layout = PlanLayout::new(40);
     let one = |e: &'static [u16]| vec![(0x1000u64, e)];
     // entry outside the group's rows, repeated within and across groups, empty group, null pointer
-    assert!(encode_plan_block(&layout, 40, 10, 20, &one(&[20]), &[]).is_err());
-    assert!(encode_plan_block(&layout, 40, 10, 20, &one(&[3, 3]), &[]).is_err());
-    assert!(encode_plan_block(&layout, 40, 10, 20, &one(&[3]), &one(&[3])).is_err());
-    assert!(encode_plan_block(&layout, 40, 10, 20, &one(&[]), &[]).is_err());
-    assert!(encode_plan_block(&layout, 40, 10, 20, &[(0, &[1])], &[]).is_err());
+    assert!(encode_plan_block(&layout, PlanEntryShape { cap: 40, k: 10, n_entries: 20 }, &one(&[20]), &[]).is_err());
+    assert!(encode_plan_block(&layout, PlanEntryShape { cap: 40, k: 10, n_entries: 20 }, &one(&[3, 3]), &[]).is_err());
+    assert!(
+        encode_plan_block(&layout, PlanEntryShape { cap: 40, k: 10, n_entries: 20 }, &one(&[3]), &one(&[3])).is_err()
+    );
+    assert!(encode_plan_block(&layout, PlanEntryShape { cap: 40, k: 10, n_entries: 20 }, &one(&[]), &[]).is_err());
+    assert!(encode_plan_block(&layout, PlanEntryShape { cap: 40, k: 10, n_entries: 20 }, &[(0, &[1])], &[]).is_err());
     // more entries than the block holds
-    assert!(encode_plan_block(&layout, 40, 10, 50, &[], &[]).is_err());
+    assert!(encode_plan_block(&layout, PlanEntryShape { cap: 40, k: 10, n_entries: 50 }, &[], &[]).is_err());
 }

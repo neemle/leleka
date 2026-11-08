@@ -49,7 +49,7 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
         let staging = self.staging_base(plan)?;
         let kernel = self.bank.pcie_mode == 2;
         let aliases = self.kernel_aliases(plan, pcie.as_ref(), cap, kernel)?;
-        let block = self.build_plan_block(plan, &layout, cap, (&vram, &aliases), (kernel, staging, stride))?;
+        let block = self.build_plan_block(plan, &layout, (&vram, &aliases), (kernel, staging, stride))?;
         self.publish_plan_block(&layout, &block)?;
         self.raise_after_staging(plan, pcie, copy, (kernel, staging, stride))
     }

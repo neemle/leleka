@@ -112,7 +112,7 @@ fn with_qsa_moe<'a, 'ctx>(
     let (binding, weights, geometry) = (env.binding, env.weights, &env.geometry);
     let dense = weights.dense;
     let window = window.with_qsa(dense.original_verify_qsa(binding, geometry)?)?;
-    let moe = weights.moe.original_verify_moe(binding, dense, geometry, weights.shared, weights.formats.clone())?;
+    let moe = weights.original_verify_moe(binding, geometry)?;
     Ok(window.with_moe(moe)?)
 }
 

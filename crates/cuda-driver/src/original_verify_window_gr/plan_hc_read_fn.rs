@@ -10,14 +10,13 @@ use super::*;
 /// `rs = rs_ + t*HC`, `mixed = mixed_ + t*N`; the attention half reads `inj2_` and writes `inj_`, the
 /// FFN half the reverse.
 pub(crate) fn plan_hc_read(
-    arena: &dyn ArenaMap,
-    geo: &OriginalVerifyGeometry,
+    window: GrWindow<'_>,
     w: &HcAddrs,
-    cfg: &GrConfig,
     half: HcHalf,
     apply: bool,
     rows: Rows,
 ) -> Result<HcReadPlan> {
+    let GrWindow { arena, geo, cfg } = window;
     check_rows(geo, rows)?;
     let n = rows.len();
     let per_row = hc_read_rows(arena, half, rows)?;
@@ -59,15 +58,23 @@ fn hc_read_norm(cfg: &GrConfig, chain_gr: bool, n: usize, full: &[u64]) -> Resul
         Launch::new(
             &super::super::chain::CHAIN,
             super::super::chain::E_GR_SPLIT,
-            [n as u32, HC as u32, 1],
-            [THREADS, 1, 1],
-            0,
+            LaunchExtent::new([n as u32, HC as u32, 1], [THREADS, 1, 1], 0),
             vec![A::Words(full.to_vec())],
         )
     } else if cfg.variant == GrVariant::Plain {
-        Launch::new(&GR_FUSED, E_NORM, [n as u32, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full.to_vec())])
+        Launch::new(
+            &GR_FUSED,
+            E_NORM,
+            LaunchExtent::new([n as u32, 1, 1], [THREADS, 1, 1], 0),
+            vec![A::Words(full.to_vec())],
+        )
     } else {
-        Launch::new(&GR_FUSED, E_SPLIT, [n as u32, HC as u32, 1], [THREADS, 1, 1], 0, vec![A::Words(full.to_vec())])
+        Launch::new(
+            &GR_FUSED,
+            E_SPLIT,
+            LaunchExtent::new([n as u32, HC as u32, 1], [THREADS, 1, 1], 0),
+            vec![A::Words(full.to_vec())],
+        )
     }
 }
 
@@ -102,29 +109,39 @@ fn hc_read_down_chunk(
     (ct, shared): (usize, u32),
     words: impl FnOnce() -> Vec<u64>,
 ) -> Result<Launch> {
-    use super::super::chain;
-    if chain_staged && chain::down_tiled() {
-        // same arithmetic as the staged kernel; blocks of 8 rows x 2 tokens (grid.y = ceil(ct / 2)) spread the work
-        // over the SMs, the whole weight row in registers, four tile buffers of two tokens in flight
-        let (grid, shared) = tiled_down_geometry(ct);
-        if shared > cfg.usable_shared {
-            return Err(Error::InvalidProjectionShape);
-        }
-        let entry = chain::E_GR_DOWN_T2W8;
-        return Launch::new(&chain::CHAIN, entry, grid, [THREADS, 1, 1], shared, vec![A::Words(words())]);
+    if chain_staged && super::super::chain::down_tiled() {
+        return hc_read_down_tiled(cfg, ct, words);
     }
     if chain_staged {
-        // same arithmetic as the staged kernel; the whole weight row in registers and three (two above six tokens)
-        // tile buffers in flight
-        let (entry, buffers) = if ct <= 6 { (chain::E_GR_DOWN_NB3, 3) } else { (chain::E_GR_DOWN_NB2, 2) };
-        let shared = buffers * ct as u32 * (STAGED_TILE * 4);
-        if shared > cfg.usable_shared {
-            return Err(Error::InvalidProjectionShape);
-        }
-        let blocks = [DOWN_BLOCKS, 1, 1];
-        return Launch::new(&chain::CHAIN, entry, blocks, [THREADS, 1, 1], shared, vec![A::Words(words())]);
+        return hc_read_down_buffered(cfg, ct, words);
     }
-    Launch::new(&GR_FUSED, cfg.down_entry(), [DOWN_BLOCKS, 1, 1], [THREADS, 1, 1], shared, vec![A::Words(words())])
+    let extent = LaunchExtent::new([DOWN_BLOCKS, 1, 1], [THREADS, 1, 1], shared);
+    Launch::new(&GR_FUSED, cfg.down_entry(), extent, vec![A::Words(words())])
+}
+
+/// The tiled chain down kernel. Same arithmetic as the staged kernel; blocks of 8 rows x 2 tokens (grid.y = ceil(ct /
+/// 2)) spread the work over the SMs, the whole weight row in registers, four tile buffers of two tokens in flight.
+fn hc_read_down_tiled(cfg: &GrConfig, ct: usize, words: impl FnOnce() -> Vec<u64>) -> Result<Launch> {
+    use super::super::chain;
+    let (grid, shared) = tiled_down_geometry(ct);
+    if shared > cfg.usable_shared {
+        return Err(Error::InvalidProjectionShape);
+    }
+    let entry = chain::E_GR_DOWN_T2W8;
+    Launch::new(&chain::CHAIN, entry, LaunchExtent::new(grid, [THREADS, 1, 1], shared), vec![A::Words(words())])
+}
+
+/// The two/three-buffer chain down kernel. Same arithmetic as the staged kernel; the whole weight row in registers and
+/// three (two above six tokens) tile buffers in flight.
+fn hc_read_down_buffered(cfg: &GrConfig, ct: usize, words: impl FnOnce() -> Vec<u64>) -> Result<Launch> {
+    use super::super::chain;
+    let (entry, buffers) = if ct <= 6 { (chain::E_GR_DOWN_NB3, 3) } else { (chain::E_GR_DOWN_NB2, 2) };
+    let shared = buffers * ct as u32 * (STAGED_TILE * 4);
+    if shared > cfg.usable_shared {
+        return Err(Error::InvalidProjectionShape);
+    }
+    let blocks = [DOWN_BLOCKS, 1, 1];
+    Launch::new(&chain::CHAIN, entry, LaunchExtent::new(blocks, [THREADS, 1, 1], shared), vec![A::Words(words())])
 }
 
 fn hc_read_up(chain_gr: bool, full: Vec<u64>) -> Result<Launch> {
@@ -136,9 +153,14 @@ fn hc_read_up(chain_gr: bool, full: Vec<u64>) -> Result<Launch> {
         } else {
             (super::super::chain::E_GR_UP16, UP_BLOCKS)
         };
-        Launch::new(&super::super::chain::CHAIN, entry, [blocks, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])
+        Launch::new(
+            &super::super::chain::CHAIN,
+            entry,
+            LaunchExtent::new([blocks, 1, 1], [THREADS, 1, 1], 0),
+            vec![A::Words(full)],
+        )
     } else {
-        Launch::new(&GR_FUSED, E_UP, [UP_BLOCKS, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])
+        Launch::new(&GR_FUSED, E_UP, LaunchExtent::new([UP_BLOCKS, 1, 1], [THREADS, 1, 1], 0), vec![A::Words(full)])
     }
 }
 
@@ -157,9 +179,7 @@ pub(super) fn write_row(arena: &dyn ArenaMap, cfg: &GrConfig, row: usize, produc
     Launch::new(
         &GR_POST,
         "mtp_full_native_write",
-        [(D as u32).div_ceil(THREADS), 1, 1],
-        [THREADS, 1, 1],
-        0,
+        LaunchExtent::new([(D as u32).div_ceil(THREADS), 1, 1], [THREADS, 1, 1], 0),
         vec![A::P(r), A::P(bo), A::P(inject), A::P(r), A::I32(N as i32), A::I32(HC as i32), A::F32(QUARTER)],
     )
 }
@@ -190,13 +210,12 @@ pub(crate) fn plan_final_write(
 /// (xn, gated, lo) is carved from arena spans that are dead after the layers: `xn` slot `t`, `lo`
 /// slot `t` and the first `HC*N` floats of `parts` slot `t`.
 pub(crate) fn plan_head_mix(
-    arena: &dyn ArenaMap,
-    geo: &OriginalVerifyGeometry,
+    window: GrWindow<'_>,
     w: &HeadAddrs,
-    cfg: &GrConfig,
     mixed_out_base: u64,
     rows: usize,
 ) -> Result<Vec<Launch>> {
+    let GrWindow { arena, geo, cfg } = window;
     check_geometry(geo)?;
     if !(1..=geo.max_t).contains(&rows) {
         return Err(Error::InvalidQwenShape);
@@ -226,14 +245,18 @@ fn head_mix_row(
     let mixed = mixed_base + (t * N * 4) as u64;
     // native_gr_rms_norm_weighted(R, w_norm, xn, n_embd, hc, eps): n_cols >= 1024 -> <1024>, hc blocks
     let norm_args = vec![A::P(r), A::P(w.norm), A::P(xn), A::I32(N as i32), A::F32(EPS)];
-    let norm = Launch::new(&GR_NORM, "mtp_full_gr_norm", [HC as u32, 1, 1], [1024, 1, 1], 0, norm_args)?;
-    let down = plan_bf16_gemv(xn, D, w.down, lo, LR, D, LR, 1)?;
+    let norm =
+        Launch::new(&GR_NORM, "mtp_full_gr_norm", LaunchExtent::new([HC as u32, 1, 1], [1024, 1, 1], 0), norm_args)?;
+    let down =
+        plan_bf16_gemv(StridedRows::new(xn, D), w.down, StridedRows::new(lo, LR), Bf16GemvExtents::new(D, LR, 1))?;
     let silu_grid = [(LR as u32).div_ceil(THREADS), 1, 1];
     let silu_args = vec![A::P(lo), A::I32(LR as i32), A::F32(QUARTER)];
-    let silu = Launch::new(&GR_POST, "mtp_full_down_silu", silu_grid, [THREADS, 1, 1], 0, silu_args)?;
-    let up = plan_bf16_gemv(lo, LR, w.up, gated, D, LR, D, 1)?;
+    let silu =
+        Launch::new(&GR_POST, "mtp_full_down_silu", LaunchExtent::new(silu_grid, [THREADS, 1, 1], 0), silu_args)?;
+    let up =
+        plan_bf16_gemv(StridedRows::new(lo, LR), w.up, StridedRows::new(gated, D), Bf16GemvExtents::new(LR, D, 1))?;
     let pre_grid = [(N as u32).div_ceil(THREADS), 1, 1];
     let pre_args = vec![A::P(xn), A::P(gated), A::P(mixed), A::I32(N as i32), A::I32(HC as i32), A::F32(QUARTER)];
-    let pre = Launch::new(&GR_POST, "mtp_full_pre_final", pre_grid, [THREADS, 1, 1], 0, pre_args)?;
+    let pre = Launch::new(&GR_POST, "mtp_full_pre_final", LaunchExtent::new(pre_grid, [THREADS, 1, 1], 0), pre_args)?;
     Ok([norm, down, silu, up, pre])
 }

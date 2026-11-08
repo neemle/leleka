@@ -44,6 +44,12 @@ pub(crate) struct WorkerSlot {
     bytes: usize,
     pub(crate) event: usize,
 }
+/// A stream handle and the event recorded on it right after the copy it carries.
+#[derive(Clone, Copy)]
+pub(crate) struct StreamEvent {
+    pub(crate) stream: usize,
+    pub(crate) event: usize,
+}
 #[derive(Clone, Copy)]
 pub(crate) struct CopyJob {
     source: [(usize, usize); 3],

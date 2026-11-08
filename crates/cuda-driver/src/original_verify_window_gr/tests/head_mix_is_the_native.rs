@@ -34,13 +34,13 @@ fn assert_head_mix_row(m: &LayoutMap, k: &[Launch], t: usize, mixed_base: u64) {
 /// The whole window: 1..=8 rows; none beyond max_t; the non-native mmvf refuses.
 fn assert_head_mix_row_bounds(m: &LayoutMap, w: &HeadAddrs, mixed_base: u64) {
     let g = test_geometry();
-    assert!(plan_head_mix(m, &g, w, &sm120(GrVariant::Staged), mixed_base, 8).is_ok());
-    assert!(plan_head_mix(m, &g, w, &sm120(GrVariant::Staged), mixed_base, 9).is_err());
-    assert!(plan_head_mix(m, &g, w, &sm120(GrVariant::Staged), mixed_base, 0).is_err());
+    assert!(plan_head_mix(window(m, &g, &sm120(GrVariant::Staged)), w, mixed_base, 8).is_ok());
+    assert!(plan_head_mix(window(m, &g, &sm120(GrVariant::Staged)), w, mixed_base, 9).is_err());
+    assert!(plan_head_mix(window(m, &g, &sm120(GrVariant::Staged)), w, mixed_base, 0).is_err());
     let mut non_native = sm120(GrVariant::Staged);
     non_native.native_mmvf = false;
     assert!(matches!(
-        plan_head_mix(m, &g, w, &non_native, mixed_base, 1),
+        plan_head_mix(window(m, &g, &non_native), w, mixed_base, 1),
         Err(Error::InvalidDriverValue(s)) if s.contains("head")
     ));
 }
@@ -51,7 +51,7 @@ fn head_mix_is_the_native_unfused_gr_read_per_token() {
     let g = test_geometry();
     let w = HeadAddrs { norm: 0xA000, down: 0xB000, up: 0xC000 };
     let mixed_base = 0x9999_0000u64;
-    let l = plan_head_mix(&m, &g, &w, &sm120(GrVariant::Staged), mixed_base, 3).unwrap();
+    let l = plan_head_mix(window(&m, &g, &sm120(GrVariant::Staged)), &w, mixed_base, 3).unwrap();
     assert_eq!(l.len(), 15);
     for t in 0..3usize {
         assert_head_mix_row(&m, &l[t * 5..t * 5 + 5], t, mixed_base);
@@ -141,7 +141,7 @@ fn ple_row_with_a_bf16_key_follows_ple_block_native_order() {
     let m = arena();
     let g = test_geometry();
     let a = ple_addrs(PleKey::Bf16(0x7000_0000));
-    let l = plan_ple_row(&m, &g, &sm120(GrVariant::Staged), &PleConfig::mode17(), &a, 2).unwrap();
+    let l = plan_ple_row(window(&m, &g, &sm120(GrVariant::Staged)), &PleConfig::mode17(), &a, 2).unwrap();
     assert_ple_bf16_row_names(&l);
     let r = at(&m, "R", 2 * 40_960);
     let emb = at(&m, "ple", 2 * 10_240);
@@ -157,7 +157,7 @@ fn ple_row_with_a_native_key_quantizes_into_the_arena_and_runs_mmvq() {
     let m = arena();
     let g = test_geometry();
     let a = ple_addrs(PleKey::Native { ty: 42, data: 0x7100_0000 });
-    let l = plan_ple_row(&m, &g, &sm120(GrVariant::Staged), &PleConfig::mode17(), &a, 0).unwrap();
+    let l = plan_ple_row(window(&m, &g, &sm120(GrVariant::Staged)), &PleConfig::mode17(), &a, 0).unwrap();
     let names: Vec<&str> = l.iter().map(|x| x.entry).collect();
     assert_eq!(&names[..4], &["mtp_full_native_write", "head_quant", "head_n42_s1", "mtp_full_mmvf256"]);
     assert_eq!(l.len(), 11);
@@ -170,7 +170,7 @@ fn ple_row_with_a_native_key_quantizes_into_the_arena_and_runs_mmvq() {
     // an unsupported native key type fails closed
     let bad = ple_addrs(PleKey::Native { ty: 14, data: 1 });
     assert_eq!(
-        plan_ple_row(&m, &g, &sm120(GrVariant::Staged), &PleConfig::mode17(), &bad, 0).unwrap_err(),
+        plan_ple_row(window(&m, &g, &sm120(GrVariant::Staged)), &PleConfig::mode17(), &bad, 0).unwrap_err(),
         Error::UnsupportedQwenOperation
     );
 }
@@ -181,19 +181,19 @@ fn ple_layer1_walks_the_group_rows_in_order_and_fails_closed_on_policy() {
     let g = test_geometry();
     let a = ple_addrs(PleKey::Bf16(0x7000_0000));
     let c = sm120(GrVariant::Staged);
-    let out = plan_ple_layer1(&m, &g, &c, &PleConfig::mode17(), &a, rows(4, 7, 1)).unwrap();
+    let out = plan_ple_layer1(window(&m, &g, &c), &PleConfig::mode17(), &a, rows(4, 7, 1)).unwrap();
     assert_eq!(out.iter().map(|(t, _)| *t).collect::<Vec<_>>(), [4, 5, 6]);
     assert!(out.iter().all(|(_, l)| l.len() == 10));
     let mut legacy = PleConfig::mode17();
     legacy.native_postops = false;
     assert!(matches!(
-        plan_ple_layer1(&m, &g, &c, &legacy, &a, rows(0, 1, 0)),
+        plan_ple_layer1(window(&m, &g, &c), &legacy, &a, rows(0, 1, 0)),
         Err(Error::InvalidDriverValue(s)) if s.contains("ple_layer1")
     ));
     legacy = PleConfig::mode17();
     legacy.native_value_bf16 = false;
-    assert!(plan_ple_row(&m, &g, &c, &legacy, &a, 0).is_err());
-    assert!(plan_ple_row(&m, &g, &c, &PleConfig::mode17(), &a, 8).is_err());
+    assert!(plan_ple_row(window(&m, &g, &c), &legacy, &a, 0).is_err());
+    assert!(plan_ple_row(window(&m, &g, &c), &PleConfig::mode17(), &a, 8).is_err());
 }
 
 // ---------------------------------------------------------------------------- byte sizes

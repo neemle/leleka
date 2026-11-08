@@ -30,8 +30,10 @@
 //! they live in the new source `original_verify_window_moe_experts.cu` (PTX compiled with nvcc 13.2.86 and sealed
 //! on 2026-10-15). An asset whose bytes stop matching its pin makes the expert producers fail closed with the
 //! asset's refusal text. GPU load is verified separately by the host smokes; no numerical claim.
-use super::kernels::{A, ArenaMap, AssetSpec, Launch};
-use super::proj::{self, NativeWeight, plan_bf16_gemv, plan_mmvq, plan_quantize_q8_1};
+use super::kernels::{A, ArenaMap, AssetSpec, Launch, LaunchExtent};
+use super::proj::{
+    self, Bf16GemvExtents, MmvqExtents, NativeWeight, StridedRows, plan_bf16_gemv, plan_mmvq, plan_quantize_q8_1,
+};
 use super::window_plan::{PlanLayout, WINDOW_LAYERS};
 use super::window_record::{ExpertTier, Rows};
 use super::{OriginalVerifyGeometry, admit, handle};
@@ -373,6 +375,8 @@ pub(crate) use pcie_fast_kernel_fn::shared_attributes;
 #[path = "original_verify_window_moe/plan_f32_to_bf16_fn.rs"]
 mod plan_f32_to_bf16_fn;
 #[allow(unused_imports)]
+pub(crate) use plan_f32_to_bf16_fn::BatchedRows;
+#[allow(unused_imports)]
 pub(crate) use plan_f32_to_bf16_fn::expert_scratch;
 #[allow(unused_imports)]
 use plan_f32_to_bf16_fn::plan_f32_to_bf16;
@@ -386,6 +390,8 @@ pub(crate) use plan_f32_to_bf16_fn::plan_router;
 pub(crate) use plan_f32_to_bf16_fn::plan_shared_expert;
 #[path = "original_verify_window_moe/plan_expert_groups_fn.rs"]
 mod plan_expert_groups_fn;
+#[allow(unused_imports)]
+pub(crate) use plan_expert_groups_fn::ExpertGroupSite;
 #[allow(unused_imports)]
 pub(crate) use plan_expert_groups_fn::plan_combine;
 #[allow(unused_imports)]

@@ -179,9 +179,7 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx> {
         kernels::Launch::new(
             &chain::CHAIN,
             chain::E_DOORBELL,
-            [1, 1, 1],
-            [1024, 1, 1],
-            0,
+            kernels::LaunchExtent::new([1, 1, 1], [1024, 1, 1], 0),
             vec![
                 kernels::A::P(a("mixed", begin * g.n * 4, n * g.n * 4)?),
                 kernels::A::P(a("ids", begin * g.k * 4, n * g.k * 4)?),

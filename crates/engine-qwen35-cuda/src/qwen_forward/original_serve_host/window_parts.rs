@@ -6,7 +6,9 @@ use super::super::original_serve_pool::window_trace;
 use super::super::output_native::{HeadSamplerChoice, SamplingWindow};
 #[allow(unused_imports)]
 use super::*;
-use leleka_cuda_driver::{NativeHeadSampling, OriginalGpuStream, OriginalVerifyCpuRows, OriginalVerifyCpuSink};
+use leleka_cuda_driver::{
+    NativeHeadSampling, OriginalGpuStream, OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyWindowTokens,
+};
 use std::time::Instant;
 
 /// One layer group through the expert pool, with the pool's wall time in the window trace. A pool refusal is kept in
@@ -67,9 +69,11 @@ where
     let (sampling, pool) = staged;
     let _p = profile::span("window.verifier");
     let verifier_clock = window_trace::now();
-    let ran = verifier.run(inputs, first, ple, sampling, |rows, sink, copy| {
-        run_pool_group(&mut *pool, (rows, sink, copy), &mut *cells.pool_error)
-    });
+    let ran = verifier.run(
+        OriginalVerifyWindowTokens { tokens: inputs, position: first, ple },
+        sampling,
+        |rows, sink, copy| run_pool_group(&mut *pool, (rows, sink, copy), &mut *cells.pool_error),
+    );
     if let Some(c) = verifier_clock {
         *cells.verifier_ms = c.elapsed().as_secs_f64() * 1e3;
     }

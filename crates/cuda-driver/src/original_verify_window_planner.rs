@@ -72,6 +72,10 @@ impl<'p> Planner<'p> {
             dispatch: self.policy.dispatch,
         }
     }
+    /// The arena, geometry and GR configuration the GR planners read.
+    fn gr_window(&self) -> gr::GrWindow<'_> {
+        gr::GrWindow { arena: self.arena, geo: &self.geo, cfg: &self.gr }
+    }
     fn qsa_window(&self) -> Result<QsaWindow<'p>> {
         QsaWindow::new(self.arena, self.geo, self.policy.qsa, self.weights.rope()?)
     }
@@ -79,7 +83,7 @@ impl<'p> Planner<'p> {
     // ---- GR
     pub(crate) fn hc_read(&self, layer: usize, half: HcHalf, apply: bool, rows: Rows) -> Result<Vec<Launch>> {
         let w = self.weights.hc(layer, half)?;
-        Ok(gr::plan_hc_read(self.arena, &self.geo, &w, &self.gr, half, apply, rows)?.launches())
+        Ok(gr::plan_hc_read(self.gr_window(), &w, half, apply, rows)?.launches())
     }
     pub(crate) fn final_write(&self, rows: Rows) -> Result<Vec<Launch>> {
         gr::plan_final_write(self.arena, &self.geo, &self.gr, rows)
@@ -87,14 +91,14 @@ impl<'p> Planner<'p> {
     /// The per-token `lm_head_mix` launches writing the head rows' `mixed` buffer at `mixed_out_base`.
     pub(crate) fn head_mix(&self, mixed_out_base: u64, rows: usize) -> Result<Vec<Launch>> {
         let w = self.weights.head()?;
-        gr::plan_head_mix(self.arena, &self.geo, &w, &self.gr, mixed_out_base, rows)
+        gr::plan_head_mix(self.gr_window(), &w, mixed_out_base, rows)
     }
     /// One entry per window row: that row's launches, to be followed by the PLE history snapshot copy of the row.
     pub(crate) fn ple_layer1(&self, rows: Rows) -> Result<Vec<(usize, Vec<Launch>)>> {
         let ple = self.weights.ple()?.ok_or(Error::InvalidDriverValue(
             "Original verifier producer unbound: ple_layer1: the model has a PLE block but no PLE weights are attached",
         ))?;
-        gr::plan_ple_layer1(self.arena, &self.geo, &self.gr, &self.ple_config(), &ple, rows)
+        gr::plan_ple_layer1(self.gr_window(), &self.ple_config(), &ple, rows)
     }
 
     // ---- projections
@@ -112,7 +116,13 @@ impl<'p> Planner<'p> {
                 self.weights.qsa_projections(q)?.get(projection)?
             }
         };
-        Ok(vec![proj::plan_window_mmvq(self.arena, &self.geo, layer, projection, &weight, rows, self.policy.dispatch)?])
+        Ok(vec![proj::plan_window_mmvq(
+            self.arena,
+            &self.geo,
+            proj::WindowProjectionSite { layer, projection, rows },
+            &weight,
+            self.policy.dispatch,
+        )?])
     }
 
     // ---- QSA (all take the QSA layer index)
@@ -147,11 +157,11 @@ impl<'p> Planner<'p> {
     // ---- FFN
     pub(crate) fn router(&self, layer: usize, rows: Rows, batched: bool) -> Result<Vec<Launch>> {
         let w = self.weights.moe(layer)?;
-        moe::plan_router(self.arena, &self.geo, &self.moe_knobs(), w.router, rows, batched)
+        moe::plan_router(self.arena, &self.geo, &self.moe_knobs(), w.router, moe::BatchedRows::new(rows, batched))
     }
     pub(crate) fn shared_expert(&self, layer: usize, rows: Rows, dec_batch: bool) -> Result<Vec<Launch>> {
         let w = self.weights.moe(layer)?;
-        moe::plan_shared_expert(self.arena, &self.geo, &self.moe_knobs(), &w, rows, dec_batch)
+        moe::plan_shared_expert(self.arena, &self.geo, &self.moe_knobs(), &w, moe::BatchedRows::new(rows, dec_batch))
     }
     pub(crate) fn quantize_expert_input(&self, rows: Rows) -> Result<Vec<Launch>> {
         moe::plan_quantize_expert_input(self.arena, &self.geo, &self.moe_knobs(), rows)
@@ -162,9 +172,7 @@ impl<'p> Planner<'p> {
             &self.geo,
             &self.moe_knobs(),
             self.weights.expert_formats()?,
-            layer,
-            rows,
-            tier,
+            moe::ExpertGroupSite { layer, rows, tier },
         )
     }
     pub(crate) fn hit_add(&self, rows: Rows) -> Result<Vec<Launch>> {

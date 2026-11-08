@@ -3,7 +3,7 @@
 use super::super::kernels::{LayoutMap, test_geometry};
 use super::super::moe::MoeLayerAddrs;
 use super::super::proj::NativeWeight;
-use super::super::qsa::{OriginalVerifyQsaKvBinding, QsaWeightAddrs};
+use super::super::qsa::{OriginalVerifyQsaKvBinding, QsaWeightAddrs, RopeCorrectionRange};
 use super::super::window_plan::WINDOW_LAYERS;
 use super::super::window_record::{WindowOps, record_window};
 use super::*;
@@ -92,7 +92,7 @@ impl WindowWeights for Fake {
         Ok(QsaLayerAddrs { weights: fake_qsa_weights(b), kv: fake_qsa_kv(b) })
     }
     fn rope(&self) -> Result<QsaRope> {
-        QsaRope::new(0.7498942, 1.0, 0.0, 0.0, 0.0, 1.0)
+        QsaRope::new(0.7498942, 1.0, RopeCorrectionRange { low: 0.0, high: 0.0 }, 0.0, 1.0)
     }
     fn moe(&self, layer: usize) -> Result<MoeLayerAddrs> {
         let b = 0x60_0000_0000u64 + layer as u64 * 0x1_0000_0000;
@@ -294,7 +294,11 @@ fn geometry_and_fake(ple: bool) -> (LayoutMap, Fake) {
     (m, Fake { formats, ple })
 }
 fn sm120() -> GrConfig {
-    GrConfig::from_device(gr::GrVariant::Staged, true, 12, 0, 99 * 1024, 48 * 1024)
+    GrConfig::from_device(
+        gr::GrVariant::Staged,
+        true,
+        gr::GrDeviceAttributes { cc_major: 12, cc_minor: 0, optin: 99 * 1024, per_block: 48 * 1024 },
+    )
 }
 fn record(t: usize, groups: usize, ple: bool) -> Vec<String> {
     let (m, fake) = geometry_and_fake(ple);

@@ -198,8 +198,20 @@ impl<'ctx> OriginalExpertTierProbe<'ctx> {
         let arena = ProbeArena(&self.bank()?.physical);
         Ok(GroupPlans {
             quantize: moe::plan_quantize_expert_input(&arena, g, &knobs, group)?,
-            vram: moe::plan_expert_groups(&arena, g, &knobs, &self.formats, layer, group, ExpertTier::Vram)?,
-            pcie: moe::plan_expert_groups(&arena, g, &knobs, &self.formats, layer, group, ExpertTier::Pcie)?,
+            vram: moe::plan_expert_groups(
+                &arena,
+                g,
+                &knobs,
+                &self.formats,
+                moe::ExpertGroupSite { layer, rows: group, tier: ExpertTier::Vram },
+            )?,
+            pcie: moe::plan_expert_groups(
+                &arena,
+                g,
+                &knobs,
+                &self.formats,
+                moe::ExpertGroupSite { layer, rows: group, tier: ExpertTier::Pcie },
+            )?,
             hit_add: moe::plan_hit_add(&arena, g, group)?,
         })
     }
@@ -235,13 +247,12 @@ impl<'ctx> OriginalExpertTierProbe<'ctx> {
         let (bank, copy) = self.bank_and_copy()?;
         let (x, ids_m, w) = mapped_rows(physical)?;
         MappedAllocation::with_cpu_rows(
-            x.as_ref().ok_or(Error::ContextPoisoned)?,
-            ids_m.as_ref().ok_or(Error::ContextPoisoned)?,
-            w.as_ref().ok_or(Error::ContextPoisoned)?,
-            0,
-            rows,
-            g.n,
-            g.k,
+            MappedRouteOperands {
+                activation: x.as_ref().ok_or(Error::ContextPoisoned)?,
+                ids: ids_m.as_ref().ok_or(Error::ContextPoisoned)?,
+                weights: w.as_ref().ok_or(Error::ContextPoisoned)?,
+            },
+            RouteRowSpan { first: 0, rows, hidden_width: g.n, top_k: g.k },
             |activation, ids, route_weights| {
                 pool(
                     OriginalVerifyCpuRows { layer, group: 0, first_row: 0, activation, ids, route_weights },

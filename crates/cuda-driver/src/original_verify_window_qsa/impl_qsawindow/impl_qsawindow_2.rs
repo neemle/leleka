@@ -34,36 +34,27 @@ impl<'a> QsaWindow<'a> {
         Launch::new(
             &DECODE_POSTOPS,
             "qsa_decode_rms",
-            [grid_u32(rows)?, 1, 1],
-            [256, 1, 1],
-            0,
+            LaunchExtent::new([grid_u32(rows)?, 1, 1], [256, 1, 1], 0),
             vec![A::P(data), A::P(gamma), A::P(data), A::I32(declared_i32(cols)?), A::F32(EPS)],
         )
     }
-    pub(in super::super) fn rope_with(
-        &self,
-        abi: RopeAbi,
-        data: u64,
-        rows: usize,
-        width: usize,
-        positions: u64,
-    ) -> Result<Launch> {
+    pub(in super::super) fn rope_with(&self, abi: RopeAbi, target: RopeRows, positions: u64) -> Result<Launch> {
+        let RopeRows { data, rows, width } = target;
         if positions % 4 != 0 || rows == 0 || rows > 65535 || (width != 128 && width != 256) {
             return Err(Error::InvalidQwenShape);
         }
-        let args = self.rope_args(abi, data, rows, width, positions)?;
+        let args = self.rope_args(abi, target, positions)?;
         // native_rope_apply: dim3 grid((head_dim / 2 + 127) / 128, rows), 128 threads
         Launch::new(
             &DECODE_POSTOPS,
             "qsa_decode_rope",
-            [grid_u32((width / 2).div_ceil(128))?, grid_u32(rows)?, 1],
-            [128, 1, 1],
-            0,
+            LaunchExtent::new([grid_u32((width / 2).div_ceil(128))?, grid_u32(rows)?, 1], [128, 1, 1], 0),
             args,
         )
     }
     /// The kernel arguments of one RoPE launch; the frozen ABI refuses a scaled RoPE, the extended one appends it.
-    fn rope_args(&self, abi: RopeAbi, data: u64, rows: usize, width: usize, positions: u64) -> Result<Vec<A>> {
+    fn rope_args(&self, abi: RopeAbi, target: RopeRows, positions: u64) -> Result<Vec<A>> {
+        let RopeRows { data, rows, width } = target;
         let r = &self.rope;
         let mut args = vec![
             A::P(data),
@@ -89,17 +80,11 @@ impl<'a> QsaWindow<'a> {
         Ok(args)
     }
     pub(in super::super) fn rope(&self, data: u64, rows: usize, width: usize, positions: u64) -> Result<Launch> {
-        self.rope_with(rope_abi()?, data, rows, width, positions)
+        self.rope_with(rope_abi()?, RopeRows { data, rows, width }, positions)
     }
     /// `norm_rope` of verify.cpp: native RMS norm (in place) then native RoPE (in place).
-    pub(in super::super) fn norm_rope(
-        &self,
-        data: u64,
-        gamma: u64,
-        rows: usize,
-        cols: usize,
-        positions: u64,
-    ) -> Result<[Launch; 2]> {
+    pub(in super::super) fn norm_rope(&self, target: RopeRows, gamma: u64, positions: u64) -> Result<[Launch; 2]> {
+        let RopeRows { data, rows, width: cols } = target;
         Ok([self.rms(data, gamma, rows, cols)?, self.rope(data, rows, cols, positions)?])
     }
 
@@ -111,7 +96,12 @@ impl<'a> QsaWindow<'a> {
         let gemv = |from: usize, count: usize| -> Result<Launch> {
             let x = self.span("mixed", from * n_in * 4, count * n_in * 4)?;
             let y = self.span("idx_raw_L", (q * g.max_t + from) * id * 4, count * id * 4)?;
-            plan_bf16_gemv(x, n_in, w.weights.index_k_proj, y, id, n_in, id, count)
+            plan_bf16_gemv(
+                StridedRows::new(x, n_in),
+                w.weights.index_k_proj,
+                StridedRows::new(y, id),
+                Bf16GemvExtents::new(n_in, id, count),
+            )
         };
         if batched {
             return Ok(vec![gemv(s.tb, s.n)?]);
@@ -129,12 +119,12 @@ impl<'a> QsaWindow<'a> {
             let data = self.span("kcur", s.tb * nkv * hd * 4, s.n * nkv * hd * 4)?;
             // pos_k = pos_ + MT * NH; rows [t][NKV]
             let pos = self.span("pos", (g.max_t * g.heads + s.tb * nkv) * 4, s.n * nkv * 4)?;
-            out.extend(self.norm_rope(data, w.weights.k_norm, s.n * nkv, hd, pos)?);
+            out.extend(self.norm_rope(RopeRows { data, rows: s.n * nkv, width: hd }, w.weights.k_norm, pos)?);
         } else {
             for t in s.tb..s.tb + s.n {
                 let data = self.span("kcur", t * nkv * hd * 4, nkv * hd * 4)?;
                 let pos = self.span("pos", t * g.heads * 4, nkv * 4)?;
-                out.extend(self.norm_rope(data, w.weights.k_norm, nkv, hd, pos)?);
+                out.extend(self.norm_rope(RopeRows { data, rows: nkv, width: hd }, w.weights.k_norm, pos)?);
             }
         }
         Ok(out)
@@ -165,7 +155,7 @@ impl<'a> QsaWindow<'a> {
         let qcur = self.span("qcur", from * nh * hd * 4, count * nh * hd * 4)?;
         // `cudaMemcpy2DAsync(qcur, HD*4, qfull, HD*2*4, HD*4, count*NH)` as the sealed word copy
         let args = vec![A::P(qfull), A::P(qcur), A::I64(count as i64)];
-        Launch::new(&SPLIT, "qsa_split_q", [grid_u32(count * nh)?, 1, 1], [256, 1, 1], 0, args)
+        Launch::new(&SPLIT, "qsa_split_q", LaunchExtent::new([grid_u32(count * nh)?, 1, 1], [256, 1, 1], 0), args)
     }
 
     /// `qsa_q_path`: q/gate split, q RMS norm with `attn_q_norm.weight`, RoPE with the query positions.
@@ -188,7 +178,7 @@ impl<'a> QsaWindow<'a> {
         out.push(self.split_q(from, count)?);
         let data = self.span("qcur", from * nh * hd * 4, count * nh * hd * 4)?;
         let pos = self.span("pos", from * nh * 4, count * nh * 4)?;
-        out.extend(self.norm_rope(data, w.weights.q_norm, count * nh, hd, pos)?);
+        out.extend(self.norm_rope(RopeRows { data, rows: count * nh, width: hd }, w.weights.q_norm, pos)?);
         Ok(())
     }
 
@@ -223,10 +213,15 @@ impl<'a> QsaWindow<'a> {
         let (n_in, iq, id) = (g.n, g.index_heads, g.index_dim);
         let x = self.span("mixed", from * n_in * 4, count * n_in * 4)?;
         let y = self.span("qidx", from * iq * id * 4, count * iq * id * 4)?;
-        out.push(plan_bf16_gemv(x, n_in, w.weights.index_q_proj, y, iq * id, n_in, iq * id, count)?);
+        out.push(plan_bf16_gemv(
+            StridedRows::new(x, n_in),
+            w.weights.index_q_proj,
+            StridedRows::new(y, iq * id),
+            Bf16GemvExtents::new(n_in, iq * id, count),
+        )?);
         let data = self.span("qidx", from * iq * id * 4, count * iq * id * 4)?;
         let pos = self.span("pos", pos.0, pos.1)?;
-        out.extend(self.norm_rope(data, w.weights.index_q_norm, count * iq, id, pos)?);
+        out.extend(self.norm_rope(RopeRows { data, rows: count * iq, width: id }, w.weights.index_q_norm, pos)?);
         Ok(())
     }
 }
@@ -238,5 +233,5 @@ fn append_launch(kv: &OriginalVerifyQsaKvBinding, [step, k, v]: [u64; 3], (nkv, 
     args.extend([A::P(kv.table), A::P(step), A::P(k), A::P(v)]);
     args.extend([A::I32(declared_i32(nkv)?), A::I32(declared_i32(hd)?), A::I32(PAGE_SIZE)]);
     args.extend(kv.host.iter().map(|&a| A::P(a)));
-    Launch::new(&KV_APPEND, "mtp_original_append", grid, [64, 1, 1], 0, args)
+    Launch::new(&KV_APPEND, "mtp_original_append", LaunchExtent::new(grid, [64, 1, 1], 0), args)
 }

@@ -68,7 +68,7 @@ fn down_chunk_on_big_cards_runs_the_2560_tile_with_all_eight_tokens() {
 #[test]
 fn down_chunk_on_turing_slices_staged_tokens_and_uses_the_1280_tile() {
     // sm_75: 64 KiB opt-in
-    let c = GrConfig::from_device(GrVariant::Staged, true, 7, 5, 65_536, 49_152);
+    let c = from_card(GrVariant::Staged, (7, 5), 65_536, 49_152);
     assert_eq!(c.tile, 1280);
     assert_eq!(c.attr_down, Some(8 * 1280 * 4)); // 40960 fits
     assert_eq!(c.attr_staged, Some(65_536)); // 81920 > opt-in -> opt-in
@@ -79,21 +79,22 @@ fn down_chunk_on_turing_slices_staged_tokens_and_uses_the_1280_tile() {
 #[test]
 fn down_chunk_below_volta_uses_the_per_block_limit_and_never_less_than_one_token() {
     // sm_61 reports no usable opt-in: per-block limit 48 KiB
-    let c = GrConfig::from_device(GrVariant::Plain, true, 6, 1, 0, 49_152);
+    let c = from_card(GrVariant::Plain, (6, 1), 0, 49_152);
     assert_eq!(c.tile, 2560);
     assert_eq!((c.chunk_plain, c.chunk_staged), (4, 4)); // 49152 / 10240
     assert_eq!((c.attr_down, c.attr_staged), (None, None));
     // sm_60 answers a 64 KiB opt-in it does not keep: the limit is still per block
-    let c60 = GrConfig::from_device(GrVariant::Plain, true, 6, 0, 65_536, 49_152);
+    let c60 = from_card(GrVariant::Plain, (6, 0), 65_536, 49_152);
     assert_eq!(c60.usable_shared, 49_152);
     assert_eq!(c60.chunk_plain, 4);
     assert_eq!((c60.attr_down, c60.attr_staged), (None, None));
     // a card that cannot hold one token still reports a chunk of 1 (the launch is then refused)
-    let tiny = GrConfig::from_device(GrVariant::Plain, true, 6, 1, 0, 4096);
+    let tiny = from_card(GrVariant::Plain, (6, 1), 0, 4096);
     assert_eq!((tiny.chunk_plain, tiny.chunk_staged), (1, 1));
     let m = arena();
     assert_eq!(
-        plan_hc_read(&m, &test_geometry(), &weights(), &tiny, HcHalf::Attention, false, rows(0, 2, 0)).unwrap_err(),
+        plan_hc_read(window(&m, &test_geometry(), &tiny), &weights(), HcHalf::Attention, false, rows(0, 2, 0))
+            .unwrap_err(),
         Error::InvalidProjectionShape
     );
 }
@@ -105,7 +106,7 @@ fn shared_attributes_name_the_tile_kernel_of_the_card_and_the_staged_kernel() {
     assert_eq!((big[0].1, big[0].2), (E_DOWN2560, 81_920));
     assert_eq!((big[1].1, big[1].2), (E_STAGED, 81_920));
     assert!(big.iter().all(|a| std::ptr::eq(a.0, &GR_FUSED)));
-    let turing = shared_attributes(&GrConfig::from_device(GrVariant::Staged, true, 7, 5, 65_536, 49_152));
+    let turing = shared_attributes(&from_card(GrVariant::Staged, (7, 5), 65_536, 49_152));
     assert_eq!((turing[0].1, turing[0].2), (E_DOWN1280, 40_960));
     assert_eq!((turing[1].1, turing[1].2), (E_STAGED, 65_536));
 }
@@ -144,7 +145,8 @@ fn staged_read_of_eight_rows_is_three_launch_kinds_with_the_multi_struct() {
     let m = arena();
     let g = test_geometry();
     let w = weights();
-    let plan = plan_hc_read(&m, &g, &w, &sm120(GrVariant::Staged), HcHalf::Attention, true, rows(0, 8, 0)).unwrap();
+    let plan =
+        plan_hc_read(window(&m, &g, &sm120(GrVariant::Staged)), &w, HcHalf::Attention, true, rows(0, 8, 0)).unwrap();
     let full = assert_staged_read_launch_kinds(&plan);
     assert_eq!(full.len(), 114);
     // trailer: xn = xn_ + tb*HC*N*4, T = 8
@@ -171,7 +173,8 @@ fn staged_read_of_eight_rows_is_three_launch_kinds_with_the_multi_struct() {
 fn ffn_half_swaps_the_injection_buffers_and_apply_is_carried() {
     let m = arena();
     let g = test_geometry();
-    let plan = plan_hc_read(&m, &g, &weights(), &sm120(GrVariant::Staged), HcHalf::Ffn, false, rows(0, 1, 0)).unwrap();
+    let plan =
+        plan_hc_read(window(&m, &g, &sm120(GrVariant::Staged)), &weights(), HcHalf::Ffn, false, rows(0, 1, 0)).unwrap();
     let a = &words(&plan.norm)[..14];
     assert_eq!(a[2], 0);
     assert_eq!(a[4], at(&m, "inj", 0));
@@ -187,7 +190,8 @@ fn split_windows_read_their_own_rows_and_offset_the_scratch() {
     let m = arena();
     let g = test_geometry();
     // T = 7 -> groups [0,4) and [4,7): (T+1)/2 = 4
-    let g1 = plan_hc_read(&m, &g, &weights(), &sm120(GrVariant::Staged), HcHalf::Ffn, true, rows(4, 7, 1)).unwrap();
+    let g1 =
+        plan_hc_read(window(&m, &g, &sm120(GrVariant::Staged)), &weights(), HcHalf::Ffn, true, rows(4, 7, 1)).unwrap();
     let w1 = words(&g1.norm);
     assert_eq!(w1[112], at(&m, "xn", 4 * 40_960));
     assert_eq!(w1[113], 3);
@@ -204,15 +208,17 @@ fn plain_and_split_variants_pick_the_norm_and_the_tile_kernel() {
     let m = arena();
     let g = test_geometry();
     let plain =
-        plan_hc_read(&m, &g, &weights(), &sm120(GrVariant::Plain), HcHalf::Attention, false, rows(0, 5, 0)).unwrap();
+        plan_hc_read(window(&m, &g, &sm120(GrVariant::Plain)), &weights(), HcHalf::Attention, false, rows(0, 5, 0))
+            .unwrap();
     assert_eq!((plain.norm.entry, plain.norm.grid), (E_NORM, [5, 1, 1]));
     assert_eq!((plain.down[0].entry, plain.down[0].shared), (E_DOWN2560, 5 * 2560 * 4));
     let split =
-        plan_hc_read(&m, &g, &weights(), &sm120(GrVariant::Split), HcHalf::Attention, false, rows(0, 5, 0)).unwrap();
+        plan_hc_read(window(&m, &g, &sm120(GrVariant::Split)), &weights(), HcHalf::Attention, false, rows(0, 5, 0))
+            .unwrap();
     assert_eq!((split.norm.entry, split.norm.grid), (E_SPLIT, [5, 4, 1]));
     assert_eq!(split.down[0].entry, E_DOWN2560);
-    let turing = GrConfig::from_device(GrVariant::Plain, true, 7, 5, 65_536, 49_152);
-    let t = plan_hc_read(&m, &g, &weights(), &turing, HcHalf::Attention, false, rows(0, 8, 0)).unwrap();
+    let turing = from_card(GrVariant::Plain, (7, 5), 65_536, 49_152);
+    let t = plan_hc_read(window(&m, &g, &turing), &weights(), HcHalf::Attention, false, rows(0, 8, 0)).unwrap();
     assert_eq!((t.down[0].entry, t.down[0].shared), (E_DOWN1280, 8 * 1280 * 4));
 }
 
@@ -220,8 +226,8 @@ fn plain_and_split_variants_pick_the_norm_and_the_tile_kernel() {
 fn down_projection_is_chunked_by_the_card_capacity() {
     let m = arena();
     let g = test_geometry();
-    let turing = GrConfig::from_device(GrVariant::Staged, true, 7, 5, 65_536, 49_152);
-    let plan = plan_hc_read(&m, &g, &weights(), &turing, HcHalf::Attention, true, rows(0, 8, 0)).unwrap();
+    let turing = from_card(GrVariant::Staged, (7, 5), 65_536, 49_152);
+    let plan = plan_hc_read(window(&m, &g, &turing), &weights(), HcHalf::Attention, true, rows(0, 8, 0)).unwrap();
     // 8 tokens, 6 per launch -> 6 + 2
     assert_eq!(plan.down.len(), 2);
     assert_eq!((plan.down[0].shared, plan.down[1].shared), (61_440, 20_480));
@@ -253,13 +259,13 @@ fn hc_read_validates_rows_and_geometry() {
     let g = test_geometry();
     let c = sm120(GrVariant::Staged);
     let w = weights();
-    assert!(plan_hc_read(&m, &g, &w, &c, HcHalf::Attention, false, rows(3, 3, 0)).is_err());
-    assert!(plan_hc_read(&m, &g, &w, &c, HcHalf::Attention, false, rows(0, 9, 0)).is_err());
-    assert!(plan_hc_read(&m, &g, &w, &c, HcHalf::Attention, false, rows(7, 9, 1)).is_err());
+    assert!(plan_hc_read(window(&m, &g, &c), &w, HcHalf::Attention, false, rows(3, 3, 0)).is_err());
+    assert!(plan_hc_read(window(&m, &g, &c), &w, HcHalf::Attention, false, rows(0, 9, 0)).is_err());
+    assert!(plan_hc_read(window(&m, &g, &c), &w, HcHalf::Attention, false, rows(7, 9, 1)).is_err());
     let mut odd = g;
     odd.hc = 8;
     assert_eq!(
-        plan_hc_read(&m, &odd, &w, &c, HcHalf::Attention, false, rows(0, 1, 0)).unwrap_err(),
+        plan_hc_read(window(&m, &odd, &c), &w, HcHalf::Attention, false, rows(0, 1, 0)).unwrap_err(),
         Error::InvalidQwenShape
     );
     // every T = 1..=8 and both groups of the split window plan
@@ -267,7 +273,7 @@ fn hc_read_validates_rows_and_geometry() {
         let first = (t + 1) / 2;
         let groups = if t >= 2 { vec![(0, first), (first, t)] } else { vec![(0, t)] };
         for (gi, (b, e)) in groups.into_iter().enumerate() {
-            let plan = plan_hc_read(&m, &g, &w, &c, HcHalf::Attention, true, rows(b, e, gi)).unwrap();
+            let plan = plan_hc_read(window(&m, &g, &c), &w, HcHalf::Attention, true, rows(b, e, gi)).unwrap();
             assert_eq!(words(&plan.up)[113], (e - b) as u64);
             assert_eq!(plan.norm.grid[0], (e - b) as u32);
         }

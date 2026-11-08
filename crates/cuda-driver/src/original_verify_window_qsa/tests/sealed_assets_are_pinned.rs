@@ -105,11 +105,11 @@ fn policy_refuses_every_variant_without_a_sealed_owner() {
 
 #[test]
 fn rope_constants_refuse_tables_and_non_finite_values() {
-    assert!(QsaRope::new(f32::NAN, 1.0, 0.0, 0.0, 0.0, 1.0).is_err());
-    assert!(QsaRope::new(0.7, 0.0, 0.0, 0.0, 0.0, 1.0).is_err());
-    assert!(QsaRope::new(0.7, 1.0, 0.0, 0.0, -1.0, 1.0).is_err());
+    assert!(QsaRope::new(f32::NAN, 1.0, RopeCorrectionRange { low: 0.0, high: 0.0 }, 0.0, 1.0).is_err());
+    assert!(QsaRope::new(0.7, 0.0, RopeCorrectionRange { low: 0.0, high: 0.0 }, 0.0, 1.0).is_err());
+    assert!(QsaRope::new(0.7, 1.0, RopeCorrectionRange { low: 0.0, high: 0.0 }, -1.0, 1.0).is_err());
     assert!(identity().is_identity());
-    assert!(!QsaRope::new(0.7, 0.5, 0.0, 0.0, 1.0, 1.1).unwrap().is_identity());
+    assert!(!QsaRope::new(0.7, 0.5, RopeCorrectionRange { low: 0.0, high: 0.0 }, 1.0, 1.1).unwrap().is_identity());
 }
 
 /// One multi-token gemv of `n` rows: x = mixed, ldx = 2560, w, y = idx_raw layer 2 row 0, ldy = 128, n_in = 2560,
@@ -214,21 +214,24 @@ fn k_norm_rope_per_token_uses_the_pos_rows_of_the_query_layout() {
 #[test]
 fn the_rope_entry_follows_the_declared_abi_and_refuses_scaling_on_frozen_ptx() {
     let (m, g) = setup();
-    let scaled = QsaRope::new(0.7498942, 0.5, 1.0, 20.0, 1.0, 1.1).unwrap();
+    let scaled = QsaRope::new(0.7498942, 0.5, RopeCorrectionRange { low: 1.0, high: 20.0 }, 1.0, 1.1).unwrap();
     let w = QsaWindow::new(&m, g, OriginalVerifyQsaPolicy::mode17(), scaled).unwrap();
-    let frozen = w.rope_with(RopeAbi::Frozen, 0x1000, 4, 256, 0x2000).unwrap_err();
+    let frozen = w.rope_with(RopeAbi::Frozen, RopeRows { data: 0x1000, rows: 4, width: 256 }, 0x2000).unwrap_err();
     assert!(matches!(frozen, Error::InvalidDriverValue(msg) if msg.contains("ROPE-ARGS ABI 1")));
-    let ext = w.rope_with(RopeAbi::Extended, 0x1000, 4, 256, 0x2000).unwrap();
+    let ext = w.rope_with(RopeAbi::Extended, RopeRows { data: 0x1000, rows: 4, width: 256 }, 0x2000).unwrap();
     assert_eq!(ext.args.len(), 11);
     assert_eq!(ext.args[6..], [A::F32(0.5), A::F32(1.0), A::F32(20.0), A::F32(1.0), A::F32(1.1)]);
     let id = window(&m, g);
-    let fro = id.rope_with(RopeAbi::Frozen, 0x1000, 128, 128, 0x2000).unwrap();
+    let fro = id.rope_with(RopeAbi::Frozen, RopeRows { data: 0x1000, rows: 128, width: 128 }, 0x2000).unwrap();
     assert_eq!(fro.args.len(), 6);
     assert_eq!(fro.grid, [1, 128, 1]);
-    assert_eq!(id.rope_with(RopeAbi::Extended, 0x1000, 4, 256, 0x2000).unwrap().args.len(), 11);
+    assert_eq!(
+        id.rope_with(RopeAbi::Extended, RopeRows { data: 0x1000, rows: 4, width: 256 }, 0x2000).unwrap().args.len(),
+        11
+    );
     // positions are 4-byte aligned, widths 128/256 only
-    assert!(id.rope_with(RopeAbi::Frozen, 0x1000, 4, 256, 0x2002).is_err());
-    assert!(id.rope_with(RopeAbi::Frozen, 0x1000, 4, 64, 0x2000).is_err());
+    assert!(id.rope_with(RopeAbi::Frozen, RopeRows { data: 0x1000, rows: 4, width: 256 }, 0x2002).is_err());
+    assert!(id.rope_with(RopeAbi::Frozen, RopeRows { data: 0x1000, rows: 4, width: 64 }, 0x2000).is_err());
 }
 
 /// Row `1 + i` of the window appends through one launch driven by its own step word, with the host mirror.

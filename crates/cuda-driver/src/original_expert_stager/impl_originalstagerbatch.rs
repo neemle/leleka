@@ -24,7 +24,9 @@ impl<'ctx> OriginalStagerBatch<'_, 'ctx> {
         let event = self.stager.slots[slot].event;
         let api = &self.stager.api;
         let flight = self.stager.flight.as_mut().ok_or(Error::InvalidSize)?;
-        let result = flight.stream.with_enqueue(|stream| api.issue(target, host, raw.bytes(), stream, event));
+        let result = flight
+            .stream
+            .with_enqueue(|stream| api.issue(target, host, raw.bytes(), abi::StreamEvent { stream, event }));
         if result.is_err() {
             self.stager.shared.failed.store(true, Ordering::Release);
             self.stager.context.poison();
