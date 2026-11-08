@@ -39,7 +39,7 @@ log() { echo "[spd $(date -u +%T)] $*"; }
 note() { echo "[$(date -u +%FT%TZ)] [DEV spd-gap] $*" >>/data/leleka-e2e/decode/notes.md; }
 readlink "/proc/self/fd/$FD" 2>/dev/null | grep -q '^/memfd:' || { echo "needs the holder's sealed memfd"; exit 3; }
 [ -d "$G/MODEL.lock" ] || { echo "MODEL.lock is not held"; exit 3; }
-P=$CMP/ours-pkg; AS=$CMP/ours-assets; ST=$CMP/ours-state; PFX=$CMP/ours-prefix; BIN=$P/bin
+P=$CMP/ours-pkg; AS=$CMP/ours-assets; ST=$CMP/ours-state; PFX=$CMP/ours-prefix; BIN=${SPD_BIN:-$P/bin}
 [ -x "$BIN/leleka" ] && [ -f "$ST/leleka.json" ] || { echo "the codex-compare release state is not prepared"; exit 3; }
 got=0; for _ in $(seq 1 4320); do if mkdir "$LOCK" 2>/dev/null; then echo "spd-gap $(date -u +%FT%TZ) $RUN" >"$LOCK/owner"; got=1; break; fi; sleep 5; done
 [ $got = 1 ] || { echo "GPU lock held by: $(cat $LOCK/owner 2>/dev/null)"; exit 3; }
