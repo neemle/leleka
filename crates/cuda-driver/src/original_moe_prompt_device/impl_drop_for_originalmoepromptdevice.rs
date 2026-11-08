@@ -32,11 +32,10 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         &mut self,
         workspace: &mut MmqWorkspace<'ctx>,
         schedule: &mut crate::OriginalMmqCopySchedule<'ctx>,
-        layer: usize,
         bank: std::rc::Rc<MappedExpertBank<'ctx>>,
-        formats: [MmqFormat; 3],
-        sources: &[[ResidentExpertBankSpan; 3]],
+        layer_sources: OriginalLayerExpertSources<'_>,
     ) -> Result<()> {
+        let OriginalLayerExpertSources { layer, formats, sources } = layer_sources;
         self.check_sources(&bank, layer, sources)?;
         self.upload_slot_table()?;
         let mut program =
@@ -49,17 +48,16 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
     pub fn execute_mmq(
         &mut self,
         workspace: &mut MmqWorkspace<'ctx>,
-        layer: usize,
         bank: &MappedExpertBank<'ctx>,
-        formats: [MmqFormat; 3],
-        sources: &[[ResidentExpertBankSpan; 3]],
+        layer_sources: OriginalLayerExpertSources<'_>,
     ) -> Result<()> {
+        let OriginalLayerExpertSources { layer, sources, .. } = layer_sources;
         self.check_sources(bank, layer, sources)?;
         let mut program =
             workspace.prepare_original_expert_layer_device(&self.read, &self.counts, &self.source_rows)?;
         for group in (0..self.order.len()).step_by(16) {
             let end = (group + 16).min(self.order.len());
-            self.mmq_group(&mut program, group..end, layer, bank, formats, sources)?;
+            self.mmq_group(&mut program, group..end, bank, layer_sources)?;
             program.finish_group()?;
         }
         program.finish()?;
@@ -89,11 +87,10 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         &self,
         program: &mut crate::OriginalMmqLayer<'_, 'ctx>,
         experts: std::ops::Range<usize>,
-        layer: usize,
         bank: &MappedExpertBank<'ctx>,
-        formats: [MmqFormat; 3],
-        sources: &[[ResidentExpertBankSpan; 3]],
+        layer_sources: OriginalLayerExpertSources<'_>,
     ) -> Result<()> {
+        let OriginalLayerExpertSources { layer, formats, sources } = layer_sources;
         for index in experts {
             if !program.stage_expert_from_prompt_cache(&self.read, layer, self.order[index] as usize, formats)? {
                 program.stage_expert_retained(formats, bank, &sources[index])?;
@@ -140,7 +137,7 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         }
         self.upload_slot_table()?;
         let (mut commands, bo, t) = self.combine_commands()?;
-        self.program.scan(&mut commands, bo, t * 2560, false, 0)?;
+        self.program.scan(&mut commands, ScanTarget::float32(bo, t * 2560), 0)?;
         self.program.run(workspace, commands, &["MoE combine"])?;
         Ok(self.read.from_completed_block())
     }
@@ -178,10 +175,9 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
         &mut self,
         workspace: &mut MmqWorkspace<'ctx>,
         forward: &mut crate::OriginalStreamAllForward<'_, '_, '_, '_, 'ctx>,
-        layer: u8,
-        formats: [MmqFormat; 3],
-        host_allowance: usize,
+        stream_layer: ExpertStreamLayer,
     ) -> Result<()> {
+        let ExpertStreamLayer { layer, formats, host_allowance } = stream_layer;
         if self.completed_experts != 0 {
             return Err(Error::InvalidQwenShape);
         }

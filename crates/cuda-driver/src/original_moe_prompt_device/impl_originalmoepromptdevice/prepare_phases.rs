@@ -41,6 +41,30 @@ fn shared_spans(rows: &OriginalPromptRows<'_, '_, '_>) -> Result<([BufferHandle;
     Ok(([gate, up, down], h, phase(rows, "sg", 4)?))
 }
 
+/// The BF16 GEMM of the mixed high half into `output` (beta 0) and, when the spans keep a low half, the low-half GEMM
+/// accumulated into the same output (beta 1).
+fn push_mixed_gemm(
+    commands: &mut Vec<Command>,
+    sp: &MoeSpans,
+    weight: BufferHandle,
+    (output, size): (BufferHandle, GemmSize),
+) -> Result<()> {
+    gemm(commands, true, GemmOperands { x: sp.high, w: weight, y: output }, size, 0.0)?;
+    if let Some(lo) = sp.low {
+        gemm(commands, true, GemmOperands { x: lo, w: weight, y: output }, size, 1.0)?;
+    }
+    Ok(())
+}
+
+/// One shared expert stage: its index (gate, up, down), the format of its weight and the scratch span the weight is
+/// dequantized into.
+#[derive(Clone, Copy)]
+pub(super) struct SharedStage {
+    index: usize,
+    format: GdnNativeFormat,
+    scratch: BufferHandle,
+}
+
 /// The router, scalar gate and three shared native weights.
 pub(super) struct MoeWeights {
     router: BufferHandle,
@@ -100,23 +124,17 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         commands.try_reserve_exact(32).map_err(|_| Error::HostAllocation)?;
         self.push_route(&mut commands, (sp, mw), t)?;
         for index in 0..3 {
-            self.push_shared(&mut commands, (sp, mw), (index, formats[index]), scratch, t)?;
+            self.push_shared(&mut commands, (sp, mw), SharedStage { index, format: formats[index], scratch }, t)?;
         }
-        gemm(&mut commands, true, sp.high, mw.scalar, sp.sg, t, 1, 2560, 0.0)?;
-        if let Some(lo) = sp.low {
-            gemm(&mut commands, true, lo, mw.scalar, sp.sg, t, 1, 2560, 1.0)?;
-        }
-        self.scan(&mut commands, sp.sg, t, false, 7)?;
+        push_mixed_gemm(&mut commands, sp, mw.scalar, (sp.sg, GemmSize { tokens: t, outputs: 1, depth: 2560 }))?;
+        self.scan(&mut commands, ScanTarget::float32(sp.sg, t), 7)?;
         Ok(commands)
     }
 
     fn push_route(&self, commands: &mut Vec<Command>, (sp, mw): (&MoeSpans, &MoeWeights), t: usize) -> Result<()> {
-        self.scan(commands, sp.half, t * 2560, true, 0)?;
-        gemm(commands, true, sp.high, mw.router, sp.logits, t, 512, 2560, 0.0)?;
-        if let Some(lo) = sp.low {
-            gemm(commands, true, lo, mw.router, sp.logits, t, 512, 2560, 1.0)?;
-        }
-        self.scan(commands, sp.logits, t * 512, false, 1)?;
+        self.scan(commands, ScanTarget::float16(sp.half, t * 2560), 0)?;
+        push_mixed_gemm(commands, sp, mw.router, (sp.logits, GemmSize { tokens: t, outputs: 512, depth: 2560 }))?;
+        self.scan(commands, ScanTarget::float32(sp.logits, t * 512), 1)?;
         // route_kernel<16>: one warp/token, eight token rows per256-thread CTA.
         commands.push(Command::Kernel {
             dequant: false,
@@ -129,7 +147,7 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
                 A::I64(t as i64),
             ]),
         });
-        self.scan(commands, sp.w, t * 10, false, 2)
+        self.scan(commands, ScanTarget::float32(sp.w, t * 10), 2)
     }
 
     /// Shared expert stage `index` (gate, up, down): dequantize the weight, multiply, guard; SwiGLU after up.
@@ -137,10 +155,10 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         &self,
         commands: &mut Vec<Command>,
         (sp, mw): (&MoeSpans, &MoeWeights),
-        (index, format): (usize, GdnNativeFormat),
-        scratch: BufferHandle,
+        stage: SharedStage,
         t: usize,
     ) -> Result<()> {
+        let SharedStage { index, format, scratch } = stage;
         let (n, k) = DIMS[index];
         let destination = sp.shared[index];
         let dequant = vec![
@@ -152,12 +170,13 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
             A::Address(scratch),
         ];
         kernel(commands, true, dequant_index(format), n * (k / 32), dequant)?;
-        gemm(commands, false, if index == 2 { sp.h } else { sp.half }, scratch, destination, t, n, k, 0.0)?;
-        self.scan(commands, destination, t * n, false, [3, 4, 6][index])?;
+        let operands = GemmOperands { x: if index == 2 { sp.h } else { sp.half }, w: scratch, y: destination };
+        gemm(commands, false, operands, GemmSize { tokens: t, outputs: n, depth: k }, 0.0)?;
+        self.scan(commands, ScanTarget::float32(destination, t * n), [3, 4, 6][index])?;
         if index == 1 {
             let swiglu = vec![A::Address(sp.shared[0]), A::Address(sp.shared[1]), A::Address(sp.h), A::I64(t as i64)];
             kernel(commands, false, 5, t * 640, swiglu)?;
-            self.scan(commands, sp.h, t * 640, true, 5)?;
+            self.scan(commands, ScanTarget::float16(sp.h, t * 640), 5)?;
         }
         Ok(())
     }

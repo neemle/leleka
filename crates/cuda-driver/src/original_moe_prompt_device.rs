@@ -5,7 +5,7 @@
 //! until every routed expert and the complete final finite scan have drained.
 use crate::ffi::BufferHandle;
 use crate::original_prefill_arena::OriginalPromptSpan as S;
-use crate::ple_batch_ffi::{BatchArg as A, KernelArguments, KernelModule};
+use crate::ple_batch_ffi::{BatchArg as A, GemmOperands, KernelArguments, KernelModule};
 use crate::{
     Context, DeviceBuffer, Error, GdnNativeFormat, MappedExpertBank, MmqFormat, MmqWorkspace, NativeBatchWorkspace,
     OriginalDeviceBlock, OriginalDeviceGrRead, OriginalPromptRows, PrefillPhase, Result, combine,
@@ -69,6 +69,55 @@ enum Command {
         k: i32,
         beta: f32,
     },
+}
+
+/// The expert sources of one layer's routed experts: the layer, the formats of the three matrices and one resident
+/// source triple per routed expert, in order.
+#[derive(Clone, Copy)]
+pub struct OriginalLayerExpertSources<'a> {
+    pub layer: usize,
+    pub formats: [MmqFormat; 3],
+    pub sources: &'a [[ResidentExpertBankSpan; 3]],
+}
+
+/// The layer a stream-all pass covers, the formats of its three matrices and the host bytes it may stage.
+#[derive(Clone, Copy)]
+pub struct ExpertStreamLayer {
+    pub layer: u8,
+    pub formats: [MmqFormat; 3],
+    pub host_allowance: usize,
+}
+
+/// A tensor the finite scan covers: its span, the element count and whether the elements are F16 (else F32).
+#[derive(Clone, Copy)]
+struct ScanTarget {
+    source: BufferHandle,
+    elements: usize,
+    is_half: bool,
+}
+impl ScanTarget {
+    /// A scan over `elements` F32 values at `source`.
+    const fn float32(source: BufferHandle, elements: usize) -> Self {
+        Self { source, elements, is_half: false }
+    }
+    /// A scan over `elements` F16 values at `source`.
+    const fn float16(source: BufferHandle, elements: usize) -> Self {
+        Self { source, elements, is_half: true }
+    }
+}
+
+/// The host buffers of one status run: the zeroed words uploaded first and the readback that receives the result.
+struct StatusStaging<'a> {
+    zero: &'a [u8],
+    readback: &'a mut [u8],
+}
+
+/// Rows, output columns and depth of one prompt GEMM `y[tokens][outputs] = x[tokens][depth] * w[outputs][depth]^T`.
+#[derive(Clone, Copy)]
+struct GemmSize {
+    tokens: usize,
+    outputs: usize,
+    depth: usize,
 }
 
 mod blank_fn;

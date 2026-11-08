@@ -92,14 +92,8 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         }
         Ok(())
     }
-    pub(in super::super) fn scan(
-        &self,
-        commands: &mut Vec<Command>,
-        source: BufferHandle,
-        elements: usize,
-        half: bool,
-        slot: usize,
-    ) -> Result<()> {
+    pub(in super::super) fn scan(&self, commands: &mut Vec<Command>, target: ScanTarget, slot: usize) -> Result<()> {
+        let ScanTarget { source, elements, is_half: half } = target;
         let status = self.handle(&self.status, STATUS)?.checked_subspan(STATUS, slot * 4, 4)?;
         kernel(
             commands,
@@ -123,7 +117,8 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         let status = self.handle(&self.status, STATUS)?;
         let zero = blank(STATUS)?;
         let mut got = blank(STATUS)?;
-        let (outcome, retain) = self.run_device(workspace, status, &mut commands, &zero, &mut got)?;
+        let staging = StatusStaging { zero: &zero, readback: &mut got };
+        let (outcome, retain) = self.run_device(workspace, status, &mut commands, staging)?;
         if retain {
             std::mem::forget((commands, zero, got));
             self.context.retain_driver();
@@ -140,9 +135,9 @@ impl<'ctx> OriginalMoePromptDevice<'ctx> {
         workspace: &mut NativeBatchWorkspace<'ctx>,
         status: BufferHandle,
         commands: &mut [Command],
-        zero: &[u8],
-        got: &mut [u8],
+        staging: StatusStaging<'_>,
     ) -> Result<(Result<()>, bool)> {
+        let StatusStaging { zero, readback: got } = staging;
         let blas = workspace.blas()?;
         let guard = self.context.enter()?;
         let mut operation = self.issue(blas, status, zero, commands);

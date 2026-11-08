@@ -28,14 +28,12 @@ pub(super) fn kernel(
 pub(super) fn gemm(
     commands: &mut Vec<Command>,
     bf16: bool,
-    input: BufferHandle,
-    weight: BufferHandle,
-    output: BufferHandle,
-    t: usize,
-    n: usize,
-    k: usize,
+    operands: GemmOperands,
+    size: GemmSize,
     beta: f32,
 ) -> Result<()> {
+    let GemmOperands { x: input, w: weight, y: output } = operands;
+    let GemmSize { tokens: t, outputs: n, depth: k } = size;
     commands.try_reserve(1).map_err(|_| Error::HostAllocation)?;
     commands.push(Command::Gemm {
         bf16,

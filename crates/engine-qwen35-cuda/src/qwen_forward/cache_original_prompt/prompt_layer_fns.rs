@@ -114,8 +114,9 @@ fn copy_ring<'program, 'arena, 'loan, 'ctx>(
 ) -> Result<()> {
     let formats = routed.ok_or(Error::IdentityMismatch)?;
     let layer = ring.layer.get() as usize;
+    let layer_sources = leleka_cuda_driver::OriginalLayerExpertSources { layer, formats, sources };
     layer_program
-        .execute_original_copy_ring(ring.mmq, ring.schedule, layer, Rc::clone(ring.bank), formats, sources)
+        .execute_original_copy_ring(ring.mmq, ring.schedule, Rc::clone(ring.bank), layer_sources)
         .map_err(driver_error)
 }
 
