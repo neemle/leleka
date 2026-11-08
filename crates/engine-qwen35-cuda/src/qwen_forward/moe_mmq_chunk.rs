@@ -15,17 +15,13 @@ use resident_fns::execute_resident;
 
 impl MoeExpertStage {
     pub(in crate::qwen_forward) fn execute_chunk_mmq<'ctx>(
-        binding: &ModelBinding,
-        layer: LayerId,
-        rows: &[ChunkFfnRow],
+        ffn: ChunkFfnLayer<'_>,
         chunk: &mut QwenChunkTxn<'_, 'ctx>,
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Vec<ExpertReady>> {
         Self::execute_chunk_mmq_with_finish(
-            binding,
-            layer,
-            rows,
+            ffn,
             chunk,
             cache,
             cancelled,
@@ -35,29 +31,16 @@ impl MoeExpertStage {
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn execute_chunk_mmq_native_prompt<'ctx>(
-        binding: &ModelBinding,
-        layer: LayerId,
-        rows: &[ChunkFfnRow],
+        ffn: ChunkFfnLayer<'_>,
         chunk: &mut QwenChunkTxn<'_, 'ctx>,
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
-        products: &mut super::super::super::moe_prefill_batch::MoeMicroProducts<'ctx>,
-        dense: &super::super::super::dense_weight_cache::DenseWeightCache<'_>,
+        finish: super::prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
     ) -> Result<Vec<ExpertReady>> {
-        Self::execute_chunk_mmq_with_finish(
-            binding,
-            layer,
-            rows,
-            chunk,
-            cache,
-            cancelled,
-            Some(super::prompt_finish::NativePromptFinish { products, dense }),
-        )
+        Self::execute_chunk_mmq_with_finish(ffn, chunk, cache, cancelled, Some(finish))
     }
     fn execute_chunk_mmq_with_finish<'ctx>(
-        binding: &ModelBinding,
-        layer: LayerId,
-        rows: &[ChunkFfnRow],
+        ffn: ChunkFfnLayer<'_>,
         chunk: &mut QwenChunkTxn<'_, 'ctx>,
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
@@ -65,6 +48,7 @@ impl MoeExpertStage {
             super::prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
         >,
     ) -> Result<Vec<ExpertReady>> {
+        let ChunkFfnLayer { binding, layer, rows } = ffn;
         if rows.len() != chunk.micro_len()? || !(1..=64).contains(&rows.len()) {
             return Err(Error::InvalidDimension);
         }
@@ -79,6 +63,12 @@ impl MoeExpertStage {
         }
         .run(chunk, cache, cancelled)
     }
+}
+
+/// The sealed chunk transaction a resident batch reads and the device context it runs on.
+pub(super) struct ActualChunk<'a, 'ctx> {
+    pub(super) txn: &'a QwenChunkTxn<'a, 'ctx>,
+    pub(super) context: &'ctx Context<'ctx>,
 }
 
 /// One MMQ layer batch: the rows plus the optional native prompt finish.
@@ -171,7 +161,7 @@ impl<'ctx> ChunkCall<'_, 'ctx, '_, '_> {
                 return Err(Error::IdentityMismatch);
             }
             cache.with_mmq_workspace(binding, context, admission, |cache, workspace| {
-                self.resident(actual, context, cache, workspace, cancelled)
+                self.resident(ActualChunk { txn: actual, context }, cache, workspace, cancelled)
             })
         });
         #[cfg(test)]
@@ -185,15 +175,14 @@ impl<'ctx> ChunkCall<'_, 'ctx, '_, '_> {
 
     fn resident(
         self,
-        actual: &QwenChunkTxn<'_, 'ctx>,
-        context: &'ctx Context<'ctx>,
+        actual: ActualChunk<'_, 'ctx>,
         cache: &mut MoeWeightCache<'ctx>,
         workspace: &mut MmqWorkspace<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Vec<ExpertReady>> {
         execute_resident(
-            actual,
-            context,
+            actual.txn,
+            actual.context,
             self.binding,
             self.layer,
             self.rows,

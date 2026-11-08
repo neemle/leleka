@@ -3,6 +3,14 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The FFN rows of one chunk layer together with the binding they were sealed against.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct ChunkFfnLayer<'a> {
+    pub(in crate::qwen_forward) binding: &'a ModelBinding,
+    pub(in crate::qwen_forward) layer: LayerId,
+    pub(in crate::qwen_forward) rows: &'a [ChunkFfnRow],
+}
+
 impl PreparedMoeRow {
     pub(in crate::qwen_forward) fn validate(
         &self,

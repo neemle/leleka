@@ -7,24 +7,22 @@ use super::*;
 
 pub(super) fn expert_mlp(
     context: &Context<'_>,
-    binding: &ModelBinding,
-    weights: &MoeExpertWeights,
-    selection: MoeExpertSelection,
-    activation: &DeviceBuffer<'_>,
+    expert: BoundExpert<'_>,
+    activation: ExpertActivation<'_, '_>,
     mut cache: Option<&mut MoeWeightCache<'_>>,
-    prepared: Option<&RoutedGateUpQ8<'_>>,
 ) -> Result<Box<[f32]>> {
     if let Some(cache) = cache.as_deref_mut() {
-        return cached_expert_mlp(context, binding, weights, selection, activation, cache, prepared);
+        return cached_expert_mlp(context, expert, activation, cache);
     }
     // Genuine uncached diagnostic: keep its original download/reupload chain.
     let project = |role, cache: Option<&mut MoeWeightCache<'_>>| {
-        project_matrix(context, binding, weights, selection, role, activation, cache, prepared)
+        project_matrix(context, ExpertMatrix { expert, role }, activation, cache)
     };
     let gate = project(MoeMatrixRole::Gate, cache.as_deref_mut())?;
     let up = project(MoeMatrixRole::Up, cache.as_deref_mut())?;
     let hidden = uncached_hidden(context, gate, up)?;
-    let result = project_matrix(context, binding, weights, selection, MoeMatrixRole::Down, &hidden, cache, None);
+    let down = ExpertMatrix { expert, role: MoeMatrixRole::Down };
+    let result = project_matrix(context, down, ExpertActivation { buffer: &hidden, prepared: None }, cache);
     let release = hidden.release().map_err(driver_error);
     match result {
         Err(error) => Err(error),
@@ -36,15 +34,12 @@ pub(super) fn expert_mlp(
 }
 fn cached_expert_mlp(
     context: &Context<'_>,
-    binding: &ModelBinding,
-    weights: &MoeExpertWeights,
-    selection: MoeExpertSelection,
-    activation: &DeviceBuffer<'_>,
+    expert: BoundExpert<'_>,
+    activation: ExpertActivation<'_, '_>,
     cache: &mut MoeWeightCache<'_>,
-    prepared: Option<&RoutedGateUpQ8<'_>>,
 ) -> Result<Box<[f32]>> {
     let project = |role, cache: &mut MoeWeightCache<'_>| {
-        project_cached_gate_up(context, binding, weights, selection, role, activation, cache, prepared)
+        project_cached_gate_up(context, ExpertMatrix { expert, role }, activation, cache)
     };
     let gate = project(MoeMatrixRole::Gate, cache)?;
     let up = match project(MoeMatrixRole::Up, cache) {
@@ -55,7 +50,8 @@ fn cached_expert_mlp(
         }
     };
     finish_cached_mlp(context, gate, up, |hidden| {
-        project_matrix(context, binding, weights, selection, MoeMatrixRole::Down, hidden, Some(cache), None)
+        let down = ExpertMatrix { expert, role: MoeMatrixRole::Down };
+        project_matrix(context, down, ExpertActivation { buffer: hidden, prepared: None }, Some(cache))
     })
 }
 /// Re-uploads the host Gate/Up of the uncached diagnostic and returns the checked SwiGLU hidden buffer.
@@ -69,26 +65,22 @@ fn uncached_hidden<'ctx>(context: &'ctx Context<'_>, gate: Box<[f32]>, up: Box<[
     up.release().map_err(driver_error)?;
     Ok(hidden)
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) fn project_cached_gate_up<'ctx>(
     context: &'ctx Context<'_>,
-    binding: &ModelBinding,
-    weights: &MoeExpertWeights,
-    selection: MoeExpertSelection,
-    role: MoeMatrixRole,
-    activation: &DeviceBuffer<'_>,
+    requested: ExpertMatrix<'_>,
+    activation: ExpertActivation<'_, '_>,
     cache: &mut MoeWeightCache<'_>,
-    prepared: Option<&RoutedGateUpQ8<'_>>,
 ) -> Result<DeviceBuffer<'ctx>> {
+    let ExpertMatrix { expert: BoundExpert { binding, weights, selection }, role } = requested;
     let dims = gate_up_dims(weights, selection, role)?;
     cache.validate(binding, context)?;
     let matrix = cache.matrix(binding, weights, selection, role)?;
-    project_retained_gate_up(context, |output| match prepared {
+    project_retained_gate_up(context, |output| match activation.prepared {
         Some(prepared) => {
             let format = gate_up_prepared_format(selection, dims.kind)?;
             launch_cached_prepared(context, matrix, prepared, output, format)
         }
-        None => launch_cached_projection(context, dims.kind, matrix, activation, output, dims.rows, dims.columns),
+        None => launch_cached_projection(context, dims, matrix, activation.buffer, output),
     })
 }
 // Fixed 640-value projection lifecycle shared by the cached artifact path and

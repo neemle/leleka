@@ -29,15 +29,21 @@ fn swiglu_hidden(
     Ok(())
 }
 
+/// The step-local scope that records a Down computation and the origin its results are minted under.
+#[derive(Clone, Copy)]
+pub(super) struct DownProvenance<'a, 'ctx> {
+    pub(super) scope: &'a DownScope<'ctx>,
+    pub(super) origin: &'a Rc<DownOrigin>,
+}
+
 fn project_down<'ctx>(
     context: &Context<'_>,
-    binding: &ModelBinding,
-    weights: &MoeExpertWeights,
-    selection: MoeExpertSelection,
+    expert: BoundExpert<'_>,
     cache: &mut MoeWeightCache<'_>,
     scope: &DownScope<'ctx>,
     hidden: &TransportBuffer<'_>,
 ) -> Result<RetainedDown<'ctx>> {
+    let BoundExpert { binding, weights, selection } = expert;
     cache.validate(binding, context)?;
     let (columns, rows) = weights.shape(selection, MoeMatrixRole::Down).map_err(binding_error)?;
     let kind = weights.kind(selection, MoeMatrixRole::Down).map_err(binding_error)?;
@@ -50,7 +56,7 @@ fn project_down<'ctx>(
         MoeExpertSelection::Shared => DownSelection::Shared,
     };
     scope.project(numeric_selection, |output| {
-        launch_cached_projection(context, kind, matrix, hidden.buffer()?, output, rows, columns)
+        launch_cached_projection(context, MatrixDims { kind, rows, columns }, matrix, hidden.buffer()?, output)
     })
 }
 
@@ -76,15 +82,13 @@ fn close_down_parts<'ctx>(
 /// Gate and Up of one expert plus the hidden buffer they feed; a failure closes every owner already made.
 fn gate_up_hidden<'ctx>(
     context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    weights: &MoeExpertWeights,
-    selection: MoeExpertSelection,
-    (activation, prepared): (&DeviceBuffer<'_>, Option<&RoutedGateUpQ8<'_>>),
+    expert: BoundExpert<'_>,
+    activation: ExpertActivation<'_, '_>,
     cache: &mut MoeWeightCache<'_>,
     scope: &DownScope<'ctx>,
 ) -> Result<(TransportBuffer<'ctx>, TransportBuffer<'ctx>, TransportBuffer<'ctx>)> {
     let scoped = |cache: &mut MoeWeightCache<'_>, role| {
-        cached_gate_up_scoped(context, binding, weights, selection, role, activation, cache, prepared, scope)
+        cached_gate_up_scoped(context, ExpertMatrix { expert, role }, activation, cache, scope)
     };
     let gate = scoped(cache, MoeMatrixRole::Gate)?;
     let up = match scoped(cache, MoeMatrixRole::Up) {
@@ -104,75 +108,58 @@ fn gate_up_hidden<'ctx>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn cached_mlp_down<'ctx>(
     context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    weights: &MoeExpertWeights,
-    selection: MoeExpertSelection,
-    activation: &DeviceBuffer<'_>,
+    expert: BoundExpert<'_>,
+    activation: ExpertActivation<'_, '_>,
     cache: &mut MoeWeightCache<'_>,
-    prepared: Option<&RoutedGateUpQ8<'_>>,
-    scope: &DownScope<'ctx>,
-    origin: &Rc<DownOrigin>,
+    provenance: DownProvenance<'_, 'ctx>,
 ) -> Result<ActualDown<'ctx>> {
-    check_origin(origin, binding, weights)?;
-    let inputs = (activation, prepared);
-    let (gate, up, mut hidden) = gate_up_hidden(context, binding, weights, selection, inputs, cache, scope)?;
+    let DownProvenance { scope, origin } = provenance;
+    check_origin(origin, expert.binding, expert.weights)?;
+    let (gate, up, mut hidden) = gate_up_hidden(context, expert, activation, cache, scope)?;
     let result = swiglu_hidden(context, scope, &gate, &up, &mut hidden)
-        .and_then(|()| project_down(context, binding, weights, selection, cache, scope, &hidden));
+        .and_then(|()| project_down(context, expert, cache, scope, &hidden));
     close_down_parts(scope, result, gate, up, hidden).map(|output| ActualDown {
         origin: Rc::clone(origin),
-        selection,
+        selection: expert.selection,
         output,
     })
 }
 fn launch_scoped_gate_up(
     context: &Context<'_>,
     matrix: CachedMoeMatrix<'_, '_>,
-    dims: MatrixDims,
-    selection: MoeExpertSelection,
-    prepared: Option<&RoutedGateUpQ8<'_>>,
-    activation: &DeviceBuffer<'_>,
+    declared: DeclaredMatrix,
+    activation: ExpertActivation<'_, '_>,
     output: &mut TransportBuffer<'_>,
 ) -> Result<()> {
-    match prepared {
+    let DeclaredMatrix { selection, dims, .. } = declared;
+    match activation.prepared {
         Some(prepared) => {
             let format = gate_up_prepared_format(selection, dims.kind)?;
             launch_cached_prepared(context, matrix, prepared, output.buffer_mut()?, format)?;
         }
         None => {
-            launch_cached_projection(
-                context,
-                dims.kind,
-                matrix,
-                activation,
-                output.buffer_mut()?,
-                dims.rows,
-                dims.columns,
-            )?;
+            launch_cached_projection(context, dims, matrix, activation.buffer, output.buffer_mut()?)?;
         }
     }
     download_f32(output.buffer()?, FF).map(|_| ())
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn cached_gate_up_scoped<'ctx>(
     context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    weights: &MoeExpertWeights,
-    selection: MoeExpertSelection,
-    role: MoeMatrixRole,
-    activation: &DeviceBuffer<'_>,
+    requested: ExpertMatrix<'_>,
+    activation: ExpertActivation<'_, '_>,
     cache: &mut MoeWeightCache<'_>,
-    prepared: Option<&RoutedGateUpQ8<'_>>,
     scope: &DownScope<'ctx>,
 ) -> Result<TransportBuffer<'ctx>> {
+    let ExpertMatrix { expert: BoundExpert { binding, weights, selection }, role } = requested;
     let dims = gate_up_dims(weights, selection, role)?;
     cache.validate(binding, context)?;
     let matrix = cache.matrix(binding, weights, selection, role)?;
     let mut output = scope.allocate(FF * 4)?;
-    let result = launch_scoped_gate_up(context, matrix, dims, selection, prepared, activation, &mut output);
+    let declared = DeclaredMatrix { selection, role, dims };
+    let result = launch_scoped_gate_up(context, matrix, declared, activation, &mut output);
     scope.record(&result);
     if let Err(primary) = result {
         let _ = output.close();

@@ -67,15 +67,14 @@ impl<'a, 'ctx> BoundRows<'a, 'ctx> {
 
     fn ungrouped_row(&self, cache: &mut MoeWeightCache<'ctx>, i: usize) -> Result<ExpertReady> {
         let row = self.rows[i].row();
-        let values = execute_cuda_cached(
-            self.context,
-            self.binding,
-            &row.weights,
-            self.activations[i].buffer()?,
-            &row.route,
-            cache,
-            Some(&self.prepared[i]),
-        )?;
+        let step = StepCuda {
+            context: self.context,
+            binding: self.binding,
+            weights: &row.weights,
+            activation: self.activations[i].buffer()?,
+            route: &row.route,
+        };
+        let values = execute_cuda_cached(&step, cache, Some(&self.prepared[i]))?;
         ExpertReady::from_completed(self.binding.identity(), row.route.identity(), values)
     }
 

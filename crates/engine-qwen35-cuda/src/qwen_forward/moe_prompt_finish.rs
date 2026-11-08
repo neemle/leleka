@@ -6,9 +6,9 @@ use super::super::super::moe_prefill_batch::{
 use super::super::moe_down::ResidentPackedDown;
 use super::*;
 
-pub(super) struct NativePromptFinish<'loan, 'ctx, 'dense> {
-    pub(super) products: &'loan mut MoeMicroProducts<'ctx>,
-    pub(super) dense: &'loan DenseWeightCache<'dense>,
+pub(in crate::qwen_forward) struct NativePromptFinish<'loan, 'ctx, 'dense> {
+    pub(in crate::qwen_forward) products: &'loan mut MoeMicroProducts<'ctx>,
+    pub(in crate::qwen_forward) dense: &'loan DenseWeightCache<'dense>,
 }
 
 /// The sealed window rows one native prompt finish is checked against.

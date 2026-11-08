@@ -74,7 +74,7 @@ impl MoeExpertStage {
         let products = if arm == 0 {
             Self::execute_chunk(binding, layer, rows, chunk, cache, &mut || false)?
         } else {
-            Self::execute_chunk_mmq(binding, layer, rows, chunk, cache, &mut || false)?
+            Self::execute_chunk_mmq(ChunkFfnLayer { binding, layer, rows }, chunk, cache, &mut || false)?
         };
         check_products(binding, rows, &products)?;
         validate_sources(binding, layer, rows, chunk, false)?;

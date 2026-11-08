@@ -22,11 +22,16 @@ impl<'ctx> SharedOwners<'ctx> {
         (scope, origin): (&DownScope<'ctx>, &Rc<DownOrigin>),
     ) -> Result<()> {
         let selection = MoeExpertSelection::Shared;
-        self.shared =
-            Some(
-                cached_mlp_down(context, binding, &row.weights, selection, activation, cache, None, scope, origin)?
-                    .take(origin, binding, row.route.identity(), selection)?,
-            );
+        self.shared = Some(
+            cached_mlp_down(
+                context,
+                BoundExpert { binding, weights: &row.weights, selection },
+                ExpertActivation { buffer: activation, prepared: None },
+                cache,
+                DownProvenance { scope, origin },
+            )?
+            .take(origin, binding, row.route.identity(), selection)?,
+        );
         let scalar_weights = cache.shared_scalar(binding, &row.weights)?;
         self.scalar = Some(scope.shared_scalar(activation, scalar_weights)?);
         self.scaled = Some(

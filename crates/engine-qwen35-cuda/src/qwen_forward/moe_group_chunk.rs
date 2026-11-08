@@ -10,6 +10,8 @@ mod adaptive_packets;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "moe_prompt_finish.rs"]
 mod prompt_finish;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(in crate::qwen_forward) use prompt_finish::NativePromptFinish;
 #[path = "moe_mmq_chunk.rs"]
 mod resident;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -69,6 +71,7 @@ mod adaptive;
 
 #[path = "moe_group_chunk/impl_preparedmoerow.rs"]
 mod impl_preparedmoerow;
+pub(in crate::qwen_forward) use impl_preparedmoerow::ChunkFfnLayer;
 #[allow(unused_imports)]
 use impl_preparedmoerow::grouped_pairs;
 #[path = "moe_group_chunk/bound_rows_fn.rs"]

@@ -181,10 +181,10 @@ pub(super) fn format_case(context: &Context<'_>, kind: MoeMatrixKind, routed: bo
     let gate_matrix = upload_bytes(context, &gate_bytes).unwrap();
     let up_matrix = upload_bytes(context, &up_bytes).unwrap();
     let down_matrix = upload_bytes(context, &down_bytes).unwrap();
-    let gate = project_retained_gate_up(context, |out| launch_projection(context, kind, &gate_matrix, &x, out, FF, N))
-        .unwrap();
-    let up =
-        project_retained_gate_up(context, |out| launch_projection(context, kind, &up_matrix, &x, out, FF, N)).unwrap();
+    let dims = MatrixDims { kind, rows: FF, columns: N };
+    let gate =
+        project_retained_gate_up(context, |out| launch_projection(context, dims, &gate_matrix, &x, out)).unwrap();
+    let up = project_retained_gate_up(context, |out| launch_projection(context, dims, &up_matrix, &x, out)).unwrap();
     for buffer in [&gate, &up] {
         for value in download_f32(buffer, FF).unwrap().iter() {
             assert!(value.abs() < 20., "fixture exceeds predeclared Gate/Up bound");

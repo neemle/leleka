@@ -340,7 +340,12 @@ fn moe_ffn_inject(
         ForwardPhase::MoeExpert,
         layer.get(),
         pos,
-        MoeExpertStage::execute(binding, layer, route, ffn.ready(), txn, moe_cache),
+        MoeExpertStage::execute(
+            binding,
+            crate::qwen_forward::moe_expert::ExpertRowRequest { layer, route, input: ffn.ready() },
+            txn,
+            moe_cache,
+        ),
     )?;
     experts.validate_origin(&binding.identity())?;
     experts.identity().validate(token, pos, layer)?;

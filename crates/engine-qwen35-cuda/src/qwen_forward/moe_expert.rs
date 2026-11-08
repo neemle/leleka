@@ -1,5 +1,6 @@
 //! Artifact-bound selected experts and one independent shared expert.
 #![allow(dead_code)]
+use super::bound_expert::BoundExpert;
 use super::contract::{Error, LayerId, Result, Stage, TokenLayer};
 use super::gr::ResidualReady;
 use super::moe_route::RoutedExperts;
@@ -20,7 +21,9 @@ mod moe_down;
 use moe_down::{DownScope, DownSelection, PackedDown, RetainedDown, TransportBuffer};
 #[path = "moe_group_chunk.rs"]
 mod grouped;
-pub(in crate::qwen_forward) use grouped::PreparedMoeRow;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(in crate::qwen_forward) use grouped::NativePromptFinish;
+pub(in crate::qwen_forward) use grouped::{ChunkFfnLayer, PreparedMoeRow};
 const N: usize = 2560;
 const FF: usize = 640;
 const K: usize = 10;
@@ -62,6 +65,9 @@ mod moe_activation_reuse_gpu;
 mod tests;
 
 mod impl_expertready;
+pub(in crate::qwen_forward) use impl_expertready::ExpertRowRequest;
+#[allow(unused_imports)]
+use impl_expertready::StepCuda;
 #[allow(unused_imports)]
 use impl_expertready::execute_cuda;
 #[allow(unused_imports)]
@@ -74,6 +80,8 @@ use finish_with_parts_fn::execute_cuda_cached;
 #[allow(unused_imports)]
 use finish_with_parts_fn::finish_with_parts;
 mod cached_mlp_down_fn;
+#[allow(unused_imports)]
+use cached_mlp_down_fn::DownProvenance;
 #[allow(unused_imports)]
 use cached_mlp_down_fn::cached_gate_up_scoped;
 #[allow(unused_imports)]
@@ -105,6 +113,8 @@ use project_matrix_fn::launch_cached_projection;
 use project_matrix_fn::launch_projection;
 #[allow(unused_imports)]
 use project_matrix_fn::project_matrix;
+#[allow(unused_imports)]
+use project_matrix_fn::{DeclaredMatrix, ExpertActivation, ExpertMatrix, MatrixDims};
 mod validate_values_fn;
 #[allow(unused_imports)]
 use validate_values_fn::binding_error;

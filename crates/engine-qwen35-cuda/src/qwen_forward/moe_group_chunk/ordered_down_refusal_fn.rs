@@ -37,8 +37,9 @@ fn replay_selection(
     scope: &DownScope<'_>,
 ) -> Result<()> {
     let activation = scope.upload(values)?;
-    let result = scope
-        .project(selection, |out| launch_cached_projection(context, kind, matrix, activation.buffer()?, out, N, FF));
+    let result = scope.project(selection, |out| {
+        launch_cached_projection(context, MatrixDims { kind, rows: N, columns: FF }, matrix, activation.buffer()?, out)
+    });
     let close_activation = activation.close();
     match result {
         Err(primary) => {
