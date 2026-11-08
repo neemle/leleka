@@ -4,6 +4,12 @@
 use super::*;
 use leleka_cuda_driver::MmqChunkActivation;
 
+/// The weight cache and the MMQ workspace a resident layer batch projects its experts on.
+struct MmqOwners<'a, 'ctx> {
+    cache: &'a mut MoeWeightCache<'ctx>,
+    workspace: &'a mut MmqWorkspace<'ctx>,
+}
+
 /// The sealed rows of one resident MMQ layer batch.
 struct Resident<'a, 't, 'ctx> {
     txn: &'a QwenChunkTxn<'t, 'ctx>,
@@ -61,8 +67,7 @@ impl<'ctx> Resident<'_, '_, 'ctx> {
         let scope = DownScope::new(self.context, Rc::clone(&failed));
         let result = self.run(
             &scope,
-            cache,
-            workspace,
+            MmqOwners { cache, workspace },
             cancelled,
             #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             native,
@@ -149,13 +154,13 @@ impl<'ctx> Resident<'_, '_, 'ctx> {
     fn run(
         &self,
         scope: &DownScope<'ctx>,
-        cache: &mut MoeWeightCache<'ctx>,
-        workspace: &mut MmqWorkspace<'ctx>,
+        owners: MmqOwners<'_, 'ctx>,
         cancelled: &mut impl FnMut() -> bool,
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] native: Option<
             super::super::prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
         >,
     ) -> Result<Vec<ExpertReady>> {
+        let MmqOwners { cache, workspace } = owners;
         let (inputs, ids) = self.gather_rows()?;
         let groups = grouped_pairs(&ids)?;
         let mut packets = SlotPacks::new(self.sealed_layer(), self.rows, self.context, scope)?;

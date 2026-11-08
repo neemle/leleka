@@ -1,6 +1,7 @@
 //! GPU queue and CPU miss batches of one adaptive packet wave (STRA-338 size: extract-method only).
 
 use super::super::adaptive::{miss_batch_end, prepare_cpu_jobs, source_keys};
+use super::super::project_group_direct_fn::DirectRun;
 use super::packet_plan_fn::PacketPlan;
 #[allow(unused_imports)]
 use super::*;
@@ -19,15 +20,21 @@ pub(super) struct GpuWave<'a, 'g> {
     pub(super) done: bool,
 }
 
+/// One CPU miss batch and the workspace its jobs run in.
+pub(super) struct CpuMissBatch<'a, 'g> {
+    pub(super) cpu: &'a mut CpuMissWorkspace,
+    pub(super) batch: &'a [&'g [Pair]],
+}
+
 /// The shared inputs of one packet wave.
 #[derive(Clone, Copy)]
-pub(super) struct PacketWave<'a, 'ctx> {
-    pub(super) context: &'ctx Context<'ctx>,
-    pub(super) binding: &'a ModelBinding,
-    pub(super) rows: &'a [ChunkFfnRow],
-    pub(super) prepared: &'a [RoutedGateUpQ8<'a>],
-    pub(super) scope: &'a DownScope<'ctx>,
-    pub(super) origins: &'a [Rc<DownOrigin>],
+pub(in super::super) struct PacketWave<'a, 'ctx> {
+    pub(in super::super) context: &'ctx Context<'ctx>,
+    pub(in super::super) binding: &'a ModelBinding,
+    pub(in super::super) rows: &'a [ChunkFfnRow],
+    pub(in super::super) prepared: &'a [RoutedGateUpQ8<'a>],
+    pub(in super::super) scope: &'a DownScope<'ctx>,
+    pub(in super::super) origins: &'a [Rc<DownOrigin>],
 }
 
 impl<'a, 'ctx> PacketWave<'a, 'ctx> {
@@ -46,21 +53,19 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
         &self,
         gpu: &mut GpuWave<'_, '_>,
         cache: &mut MoeWeightCache<'_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
-        cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, '_>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<()> {
         for (slot, directory) in gpu.slots.iter_mut().enumerate() {
             let Some(index) = *directory else {
                 continue;
             };
-            if cancelled() {
+            if (run.cancelled)() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
             let owner = cache.ephemeral_routed_owner(self.binding, self.context)?;
             owner.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.wait(slot, self.binding)?;
             let pairs = gpu.misses.get(index).ok_or(Error::IdentityMismatch)?;
-            self.project_one(pairs, Some(slot), cache, packets, cancelled, actual)?;
+            self.project_one(pairs, Some(slot), cache, run)?;
             *directory = None;
         }
         Ok(())
@@ -70,15 +75,13 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
         &self,
         gpu: &GpuWave<'_, '_>,
         cache: &mut MoeWeightCache<'_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
-        cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, '_>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<()> {
         for pairs in gpu.residents {
-            if cancelled() {
+            if (run.cancelled)() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            self.project_one(pairs, None, cache, packets, cancelled, actual)?;
+            self.project_one(pairs, None, cache, run)?;
         }
         Ok(())
     }
@@ -88,15 +91,10 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
         pairs: &[Pair],
         slot: Option<usize>,
         cache: &mut MoeWeightCache<'_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
-        cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, '_>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<()> {
-        let (context, binding, rows) = (self.context, self.binding, self.rows);
-        let (prepared, scope, origins) = (self.prepared, self.scope, self.origins);
-        resident_queue::project_group_packets(
-            context, binding, rows, pairs, cache, prepared, scope, origins, packets, cancelled, actual, slot,
-        )
+        let direct = DirectRun { actual: run.actual, packets: &mut *run.packets, cancelled: &mut *run.cancelled };
+        resident_queue::project_group_packets(*self, pairs, cache, direct, slot)
     }
 
     /// Residents (once), then the staged GPU misses, then the next stage of the queue.
@@ -104,16 +102,14 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
         &self,
         gpu: &mut GpuWave<'_, '_>,
         cache: &mut MoeWeightCache<'_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
-        cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, '_>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<()> {
         if !gpu.done {
-            self.project_residents(gpu, cache, packets, cancelled, actual)?;
+            self.project_residents(gpu, cache, run)?;
             gpu.done = true;
         }
-        self.consume(gpu, cache, packets, cancelled, actual)?;
-        self.stage(gpu, cache, cancelled)?;
+        self.consume(gpu, cache, run)?;
+        self.stage(gpu, cache, &mut *run.cancelled)?;
         Ok(())
     }
 
@@ -121,16 +117,14 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
         &self,
         gpu: &mut GpuWave<'_, '_>,
         cache: &mut MoeWeightCache<'_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
-        cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, '_>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<()> {
         if !gpu.done {
-            self.project_residents(gpu, cache, packets, cancelled, actual)?;
+            self.project_residents(gpu, cache, run)?;
         }
         while gpu.slots.iter().any(Option::is_some) {
-            self.consume(gpu, cache, packets, cancelled, actual)?;
-            self.stage(gpu, cache, cancelled)?;
+            self.consume(gpu, cache, run)?;
+            self.stage(gpu, cache, &mut *run.cancelled)?;
         }
         Ok(())
     }
@@ -139,9 +133,7 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
         &self,
         gpu: &mut GpuWave<'_, '_>,
         cache: &mut MoeWeightCache<'_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
-        cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, '_>,
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
     ) -> Result<()> {
         let cpu_owner = cache.cpu_miss_owner(self.binding)?;
         let mut cpu = cpu_owner.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
@@ -151,7 +143,7 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
             let end = miss_batch_end(self.rows, misses, offset)?;
             let batch = &misses[offset..end];
             offset = end;
-            self.run_batch(gpu, cache, packets, cancelled, actual, &mut cpu, batch)?;
+            self.run_batch(gpu, cache, run, CpuMissBatch { cpu: &mut cpu, batch })?;
         }
         Ok(())
     }
@@ -161,23 +153,20 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
     /// <=48MiB INCLUDING actual directory, preparation and start/join metadata/capacities. Callees measure their own
     /// retained capacities against this remaining allowance before send. Always drain actual CPU consumers,
     /// including GPU failure/cancellation; preserve the primary GPU failure; no source allocation outlives join.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn run_batch(
         &self,
         gpu: &mut GpuWave<'_, '_>,
         cache: &mut MoeWeightCache<'_>,
-        packets: &mut [ActualSlotPacket<'ctx>],
-        cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, '_>,
-        cpu: &mut CpuMissWorkspace,
-        batch: &[&[Pair]],
+        run: &mut DirectRun<'_, '_, '_, 'ctx, impl FnMut() -> bool>,
+        misses: CpuMissBatch<'_, '_>,
     ) -> Result<()> {
-        if cancelled() {
+        let CpuMissBatch { cpu, batch } = misses;
+        if (run.cancelled)() {
             return Err(Error::Unsupported(Stage::Executor));
         }
         let jobs = prepare_cpu_jobs(self.binding, self.rows, batch, cpu, gpu.job_allowance)?;
         let pending = cpu.start(jobs, gpu.job_allowance).map_err(runtime_error)?;
-        let gpu_result = self.gpu_phase(gpu, cache, packets, cancelled, actual);
+        let gpu_result = self.gpu_phase(gpu, cache, run);
         let completed = pending.join().map_err(runtime_error);
         gpu_result?;
         let completed = completed?;
@@ -185,10 +174,10 @@ impl<'a, 'ctx> PacketWave<'a, 'ctx> {
             return Err(Error::IdentityMismatch);
         }
         for (values, pairs) in completed.into_iter().zip(batch) {
-            if cancelled() {
+            if (run.cancelled)() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            self.finish_member(cache, packets, cancelled, actual, pairs, values)?;
+            self.finish_member(cache, run.packets, &mut *run.cancelled, run.actual, pairs, values)?;
         }
         Ok(())
     }

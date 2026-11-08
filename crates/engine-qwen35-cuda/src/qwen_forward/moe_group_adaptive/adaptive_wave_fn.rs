@@ -107,19 +107,15 @@ impl<'a, 'ctx> AdaptiveWave<'a, 'ctx> {
         down: &mut [[Option<ActualDown<'ctx>>; K]],
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<()> {
-        let (context, binding, rows) = (self.context, self.binding, self.rows);
-        project_residents(
-            context,
-            binding,
-            rows,
-            residents,
-            cache,
-            self.prepared,
-            self.scope,
-            self.origins,
-            down,
-            cancelled,
-        )
+        for pairs in residents {
+            if cancelled() {
+                return Err(Error::Unsupported(Stage::Executor));
+            }
+            let (context, binding, rows) = (self.context, self.binding, self.rows);
+            let group = ExpertGroup { context, binding, rows, pairs, scope: self.scope, origins: self.origins };
+            project_group(group, cache, self.prepared, down, cancelled)?;
+        }
+        Ok(())
     }
 
     fn finish_member(

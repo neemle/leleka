@@ -1,5 +1,6 @@
 //! Expert-group plan of one adaptive packet wave (STRA-338 size: extract-method only).
 
+use super::super::direct_packets_fns::PacketRun;
 #[allow(unused_imports)]
 use super::*;
 /// The expert groups of one wave split into resident GPU groups, CPU miss batches and the GPU miss queue.
@@ -25,17 +26,14 @@ impl<'g> PacketPlan<'g> {
 
     /// Literal Strata row-major first occurrence. Group storage remains indexed
     /// by expert; packet combine keeps its original ten-slot f64 ordering.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn classify(
         &mut self,
-        binding: &ModelBinding,
-        rows: &[ChunkFfnRow],
-        groups: &'g [Vec<Pair>],
+        batch: &PacketRun<'g, '_, '_, '_, '_, '_>,
         cache: &mut MoeWeightCache<'_>,
-        origins: &[Rc<DownOrigin>],
         packets: &[ActualSlotPacket<'_>],
-        actual: &QwenChunkTxn<'_, '_>,
     ) -> Result<()> {
+        let (binding, rows, groups, origins, actual) =
+            (batch.binding, batch.rows, batch.groups, batch.origins, batch.actual);
         let mut seen = [false; 512];
         for row in rows {
             for selected in row.row().route.experts() {

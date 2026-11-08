@@ -11,6 +11,7 @@ pub(super) use project_adaptive_packets_fn::project_adaptive_packets;
 mod packet_plan_fn;
 #[path = "moe_group_adaptive_packets/packet_wave_fn.rs"]
 mod packet_wave_fn;
+pub(super) use packet_wave_fn::PacketWave;
 #[path = "moe_group_adaptive_packets/project_inner_fn.rs"]
 mod project_inner_fn;
 #[allow(unused_imports)]

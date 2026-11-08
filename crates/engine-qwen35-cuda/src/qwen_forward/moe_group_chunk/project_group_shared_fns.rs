@@ -150,9 +150,9 @@ pub(super) fn launch_down_in_workspace<'ctx>(
     matrix: CachedMoeMatrix<'_, '_>,
     input: &DeviceBuffer<'ctx>,
     out: &mut DeviceBuffer<'ctx>,
-    columns: usize,
-    format: RoutedFormat,
+    columns: DownColumns,
 ) -> Result<std::result::Result<(), DriverError>> {
+    let DownColumns { total: columns, format } = columns;
     Ok(match matrix {
         CachedMoeMatrix::Raw(raw) => {
             workspace.project_down_columns(raw, input, out, leleka_cuda_driver::RoutedDownShape { columns, format })

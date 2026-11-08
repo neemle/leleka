@@ -259,7 +259,8 @@ impl<'a, 'ctx> ResidentGroup<'a, 'ctx> {
     ) -> Result<()> {
         let (context, pairs, scope) = (self.context, self.pairs, self.scope);
         scope.with_workspace(|workspace| {
-            let result = launch_down_in_workspace(workspace, matrix, args.input, out, pairs.len(), args.format)?;
+            let columns = DownColumns { total: pairs.len(), format: args.format };
+            let result = launch_down_in_workspace(workspace, matrix, args.input, out, columns)?;
             down_outcome(result, || {
                 let hidden_values = args.refusal_values(pairs.len())?;
                 let projection = DownProjection { kind: args.kind, format: args.format, matrix };

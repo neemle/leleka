@@ -93,29 +93,6 @@ pub(super) fn miss_batch_end(rows: &[ChunkFfnRow], misses: &[&[Pair]], offset: u
     Ok(end)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn project_residents<'ctx>(
-    context: &'ctx Context<'ctx>,
-    binding: &ModelBinding,
-    rows: &[ChunkFfnRow],
-    residents: &[&[Pair]],
-    cache: &mut MoeWeightCache<'_>,
-    prepared: &[RoutedGateUpQ8<'_>],
-    scope: &DownScope<'ctx>,
-    origins: &[Rc<DownOrigin>],
-    down: &mut [[Option<ActualDown<'ctx>>; K]],
-    cancelled: &mut impl FnMut() -> bool,
-) -> Result<()> {
-    for pairs in residents {
-        if cancelled() {
-            return Err(Error::Unsupported(Stage::Executor));
-        }
-        let group = ExpertGroup { context, binding, rows, pairs, scope, origins };
-        project_group(group, cache, prepared, down, cancelled)?;
-    }
-    Ok(())
-}
-
 /// Prepare the owned CPU jobs of one batch under the 48MiB wave allowance.
 pub(super) fn prepare_cpu_jobs(
     binding: &ModelBinding,
