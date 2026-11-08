@@ -46,6 +46,11 @@ impl<'ctx> OriginalMtpNativeHead<'ctx> {
         leleka_cuda_driver::OriginalMainHead { weights, kind, columns, vocabulary }
     }
 }
+/// The native-head graph and the GPU stream it is launched on; they are always used together.
+pub(in crate::qwen_forward) struct NativeHeadLaunch<'a, 'ctx, R: OriginalNativeHeadGraphResources<'ctx>> {
+    pub(in crate::qwen_forward) graph: &'a mut OriginalGpuGraph<'ctx, R>,
+    pub(in crate::qwen_forward) stream: &'a mut OriginalGpuStream<'ctx>,
+}
 pub(in crate::qwen_forward) struct OriginalNativeOutput<'ctx> {
     binding: BindingIdentity,
     context: &'ctx Context<'ctx>,
@@ -106,12 +111,10 @@ impl<'ctx> OriginalNativeOutput<'ctx> {
             vocabulary: weights.vocabulary(),
             bytes: weights.bytes(),
         };
-        context
-            .original_native_head(head, dispatch)
-            .map_err(|e| {
-                eprintln!("OriginalNativeOutput::load: native head refused: {e:?}");
-                driver(e)
-            })
+        context.original_native_head(head, dispatch).map_err(|e| {
+            eprintln!("OriginalNativeOutput::load: native head refused: {e:?}");
+            driver(e)
+        })
     }
     fn load_embedding(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<OriginalNativeEmbed<'ctx>> {
         let embedding = binding.native_output_block(NativeOutputRole::Embedding).map_err(|e| {
@@ -165,11 +168,11 @@ impl<'ctx> OriginalNativeOutput<'ctx> {
     pub(in crate::qwen_forward) fn finish_verification<R: OriginalNativeHeadGraphResources<'ctx>>(
         &self,
         binding: &ModelBinding,
-        graph: &mut OriginalGpuGraph<'ctx, R>,
-        stream: &mut OriginalGpuStream<'ctx>,
+        launch: NativeHeadLaunch<'_, 'ctx, R>,
         sampling: NativeHeadSampling<'_, 'ctx>,
         mut authenticate: impl FnMut() -> Result<()>,
     ) -> Result<NativeHeadSelection> {
+        let NativeHeadLaunch { graph, stream } = launch;
         self.validate(binding, self.context)?;
         authenticate()?;
         graph.validate_native_head(self.head.as_ref().ok_or(Error::IdentityMismatch)?).map_err(driver)?;

@@ -34,11 +34,13 @@ mod impl_targetstepproduct;
 use impl_targetstepproduct::chunk_diagnostic;
 #[path = "executor_prefill_chunk/impl_qwenforward.rs"]
 mod impl_qwenforward;
+pub(crate) use impl_qwenforward::PrefillChunkInputs;
+use impl_qwenforward::PrefillChunkPlan;
 #[path = "executor_prefill_chunk/prepare_micro_ffn_rows_fn.rs"]
 mod prepare_micro_ffn_rows_fn;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]
-use prepare_micro_ffn_rows_fn::prepare_micro_ffn_rows;
+use prepare_micro_ffn_rows_fn::{MicroEnv, prepare_micro_ffn_rows};
 #[path = "executor_prefill_chunk/prepare_q6_layer_columns_fn.rs"]
 mod prepare_q6_layer_columns_fn;
 #[allow(unused_imports)]

@@ -34,6 +34,14 @@ type NativeMoe<'driver> = crate::qwen_forward::moe_prefill_batch::MoeMicroProduc
 #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 type NativeMoe<'driver> = std::marker::PhantomData<&'driver ()>;
 
+/// The rows a chunk transaction opens with: their tokens, the known next token and the host byte budget.
+#[derive(Clone, Copy)]
+struct ChunkOpening<'a> {
+    tokens: &'a [TokenId],
+    known_next: Option<TokenId>,
+    host_remaining: usize,
+}
+
 /// What every phase of one prefill chunk reads and no phase changes.
 #[derive(Clone, Copy)]
 struct ChunkEnv<'a, 'ctx, 'driver> {
@@ -118,43 +126,19 @@ struct Admitted<'e, 'ctx, 'driver> {
 }
 
 impl QwenForward {
-    #[allow(clippy::too_many_arguments)]
-    pub(in super::super) fn prepare_prefill_chunk_with_policy_windowed<'session, 'driver>(
-        binding: &ModelBinding,
-        tokens: &[TokenId],
-        known_next: Option<TokenId>,
-        session: &'session mut QwenSession<'driver>,
-        output: &OutputStage<'_, '_>,
-        kar_cache: Option<&mut KarPleCache<'_>>,
-        moe_cache: &mut MoeWeightCache<'driver>,
-        dense_cache: &DenseWeightCache<'_>,
-        host_remaining: usize,
-        cancelled: impl FnMut() -> bool,
-        policy: ChunkMoePolicy,
-        windowed: bool,
-        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] boundary: Option<
-            window_numeric::BoundaryPlan,
-        >,
-    ) -> Result<QwenChunkTxn<'session, 'driver>> {
-        let inputs = Chunk { binding, tokens, known_next, output, kar_cache, dense_cache, host_remaining };
-        let plan = Plan::new(policy, windowed);
-        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        let plan = plan.with_boundary(boundary);
-        Self::prefill_chunk_planned(inputs, session, moe_cache, cancelled, plan)
-    }
-
     /// The batched prefill of one chunk: admission, input rows, every layer, then the output head.
-    pub(super) fn prefill_chunk_planned<'session, 'driver>(
-        inputs: Chunk<'_, '_, '_, '_, '_>,
+    pub(in crate::qwen_forward::executor::prefill_chunk) fn prefill_chunk_planned<'session, 'driver>(
+        inputs: PrefillChunkInputs<'_, '_, '_, '_, '_>,
         session: &'session mut QwenSession<'driver>,
         moe_cache: &mut MoeWeightCache<'driver>,
         mut cancelled: impl FnMut() -> bool,
-        plan: Plan,
+        plan: PrefillChunkPlan,
     ) -> Result<QwenChunkTxn<'session, 'driver>> {
         let Admitted { env, mut gdn, layer_bound, host_remaining } =
             Self::admit_chunk(&inputs, session, moe_cache, &plan)?;
-        let Chunk { tokens, known_next, output, kar_cache, .. } = inputs;
-        let opened = Self::open_chunk(env, session, (tokens, known_next), host_remaining, kar_cache, &mut cancelled)?;
+        let PrefillChunkInputs { tokens, known_next, output, kar_cache, .. } = inputs;
+        let opening = ChunkOpening { tokens, known_next, host_remaining };
+        let opened = Self::open_chunk(env, session, opening, kar_cache, &mut cancelled)?;
         let (mut chunk, mut previous, lease) = opened;
         gdn.lease = lease;
         let mut run = ChunkRun { chunk: &mut chunk, previous: &mut previous, moe_cache, cancelled: &mut cancelled };
@@ -167,10 +151,10 @@ impl QwenForward {
 
     /// Validates the layer plan and the caches and builds the environment every phase of the chunk reads.
     fn admit_chunk<'e, 'ctx, 'driver>(
-        inputs: &Chunk<'e, '_, '_, '_, 'ctx>,
+        inputs: &PrefillChunkInputs<'e, '_, '_, '_, 'ctx>,
         session: &QwenSession<'driver>,
         moe_cache: &mut MoeWeightCache<'driver>,
-        plan: &'e Plan,
+        plan: &'e PrefillChunkPlan,
     ) -> Result<Admitted<'e, 'ctx, 'driver>> {
         let (binding, dense_cache, rows) = (inputs.binding, inputs.dense_cache, inputs.tokens.len());
         let host_remaining = Self::reserve_cpu_wave(moe_cache, inputs.host_remaining)?;
@@ -179,7 +163,7 @@ impl QwenForward {
             return Err(Error::Unsupported(Stage::Executor));
         }
         let policy = (plan.policy, plan.windowed);
-        let contexts = Self::admit_chunk_contexts(binding, rows, session, moe_cache, dense_cache, policy)?;
+        let contexts = Self::admit_chunk_contexts(inputs, session, moe_cache, plan)?;
         let (context, recurrence, verification) = contexts;
         let host_remaining = Self::reserve_native_prefill_host(plan.policy, host_remaining, rows)?;
         let env = ChunkEnv::new(binding, dense_cache, context, policy, verification.is_some());

@@ -18,24 +18,17 @@ impl QwenForward {
     pub(super) fn read_window_attention<'ctx, 'driver>(
         env: ChunkEnv<'_, 'ctx, 'driver>,
         layer: LayerId,
-        chunk: &mut QwenChunkTxn<'_, 'driver>,
-        previous: &[Option<InjectedResidual>],
-        #[cfg_attr(
-            not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")),
-            allow(unused_variables)
-        )]
-        moe_cache: &mut MoeWeightCache<'driver>,
-        cancelled: &mut impl FnMut() -> bool,
+        run: &mut ChunkRun<'_, '_, 'driver, impl FnMut() -> bool>,
         (first, end): (usize, usize),
     ) -> Result<WindowAttention<'ctx>> {
         let mut attention = Vec::new();
         attention.try_reserve_exact(end - first).map_err(|_| Error::InputAllocation)?;
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if env.micro_gr {
-            return Self::read_micro_attention(env, layer, chunk, previous, moe_cache, cancelled, (first, end));
+            return Self::read_micro_attention(env, layer, run, (first, end));
         }
         if !env.micro_gr {
-            Self::read_causal_attention(env, layer, chunk, &previous[first..end], cancelled, &mut attention)?;
+            Self::read_causal_attention(env, layer, &mut run.window(first, end), &mut attention)?;
         }
         Ok((attention, None))
     }
@@ -45,13 +38,11 @@ impl QwenForward {
     fn read_micro_attention<'ctx, 'driver>(
         env: ChunkEnv<'_, 'ctx, 'driver>,
         layer: LayerId,
-        chunk: &mut QwenChunkTxn<'_, 'driver>,
-        previous: &[Option<InjectedResidual>],
-        moe_cache: &mut MoeWeightCache<'driver>,
-        cancelled: &mut impl FnMut() -> bool,
+        run: &mut ChunkRun<'_, '_, 'driver, impl FnMut() -> bool>,
         (first, end): (usize, usize),
     ) -> Result<WindowAttention<'ctx>> {
         let count = end - first;
+        let ChunkRun { chunk, previous, moe_cache, cancelled } = run;
         let mut gr_micro_bank = None;
         let mut ple_micro = Self::apply_window_ple(env, layer, chunk, previous, cancelled)?;
         let retained_bytes = count.checked_mul(227888).ok_or(Error::Overflow)?;
@@ -142,14 +133,13 @@ impl QwenForward {
     }
 
     /// One causal attention column per row of the window; `window_previous` holds the rows' previous residuals.
-    fn read_causal_attention(
+    fn read_causal_attention<'driver>(
         env: ChunkEnv<'_, '_, '_>,
         layer: LayerId,
-        chunk: &mut QwenChunkTxn<'_, '_>,
-        window_previous: &[Option<InjectedResidual>],
-        cancelled: &mut impl FnMut() -> bool,
+        window: &mut ChunkRun<'_, '_, 'driver, impl FnMut() -> bool>,
         attention: &mut Vec<ChunkAttentionRow>,
     ) -> Result<()> {
+        let ChunkRun { chunk, previous: window_previous, cancelled, .. } = window;
         for (local, prior) in window_previous.iter().enumerate() {
             let index = chunk.micro_row_index(local)?;
             #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

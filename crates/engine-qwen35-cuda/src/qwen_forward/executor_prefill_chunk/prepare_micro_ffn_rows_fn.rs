@@ -24,16 +24,24 @@ mod qsa_native;
 
 /// What every phase of the micro FFN preparation reads and none changes.
 #[derive(Clone, Copy)]
-struct MicroEnv<'a, 'ctx> {
-    binding: &'a ModelBinding,
-    cache: &'a DenseWeightCache<'ctx>,
-    layer: LayerId,
-    kind: BoundLayerKind,
-    native_prompt: bool,
+pub(super) struct MicroEnv<'a, 'ctx> {
+    pub(super) binding: &'a ModelBinding,
+    pub(super) cache: &'a DenseWeightCache<'ctx>,
+    pub(super) layer: LayerId,
+    pub(super) kind: BoundLayerKind,
+    pub(super) native_prompt: bool,
 }
 
 /// The attention rows of the window and the projections computed for them.
 type MicroSources<'source, 'm, 'ctx> = (&'source [ChunkAttentionRow], &'m mut [Vec<ProjectionRow<'source, 'ctx>>]);
+
+/// What the attention blocks of a micro window are built from: the attention rows with their projected columns, the
+/// retained GR bank that reads them and the device GDN owner of the layer (when it has one).
+struct MicroBlockSources<'a, 'source, 'ctx> {
+    rows: MicroSources<'source, 'a, 'ctx>,
+    bank: &'a GrMicroAttentionBank<'ctx>,
+    device_gdn: Option<&'a mut GdnChunkDevice<'ctx>>,
+}
 
 /// The FFN rows and, for the native prompt, the routed shared products of the window.
 type MicroFfn<'driver> = (Vec<ChunkFfnRow>, Option<MoeMicroProducts<'driver>>);
@@ -63,10 +71,10 @@ impl MicroRows {
         &mut self,
         env: MicroEnv<'_, 'ctx>,
         chunk: &mut QwenChunkTxn<'_, 'driver>,
-        rows: MicroSources<'source, '_, 'ctx>,
-        (bank, device_gdn): (&GrMicroAttentionBank<'ctx>, Option<&mut GdnChunkDevice<'ctx>>),
+        sources: MicroBlockSources<'_, 'source, 'ctx>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<()> {
+        let MicroBlockSources { rows, bank, device_gdn } = sources;
         match (env.native_prompt, env.kind) {
             (true, BoundLayerKind::Gdn) => {
                 gdn_native::gdn_native_blocks(env, chunk, rows.0, (bank, device_gdn), (cancelled, self))
@@ -102,20 +110,18 @@ impl MicroRows {
 /// FFN read before actual per-row routing. No detached row is reconstructed.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
-    (binding, layer, kind): (&ModelBinding, LayerId, BoundLayerKind),
+    env: MicroEnv<'_, 'ctx>,
     chunk: &mut QwenChunkTxn<'_, 'driver>,
     rows: MicroSources<'source, '_, 'ctx>,
     (bank, device_gdn): (GrMicroAttentionBank<'ctx>, Option<&mut GdnChunkDevice<'ctx>>),
-    (cache, moe_cache): (&DenseWeightCache<'ctx>, &mut MoeWeightCache<'driver>),
-    (native_prompt, cancelled): (bool, &mut impl FnMut() -> bool),
+    (moe_cache, cancelled): (&mut MoeWeightCache<'driver>, &mut impl FnMut() -> bool),
 ) -> Result<MicroFfn<'driver>> {
-    let env = MicroEnv { binding, cache, layer, kind, native_prompt };
     let count = chunk.micro_len()?;
     if rows.0.len() != count || rows.1.len() != count || !(1..=64).contains(&count) {
         return Err(Error::IdentityMismatch);
     }
     let mut micro = MicroRows::reserve(count)?;
-    micro.collect(env, chunk, rows, (&bank, device_gdn), cancelled)?;
+    micro.collect(env, chunk, MicroBlockSources { rows, bank: &bank, device_gdn }, cancelled)?;
     let (proofs, reads) = micro.inject(env, chunk, bank, cancelled)?;
     let products = ffn_rows::route_native_products(env, chunk, (&proofs, &reads), moe_cache)?;
     let rows = ffn_rows::prepare_ffn_rows(env, chunk, (proofs, reads), (products.as_ref(), cancelled))?;
