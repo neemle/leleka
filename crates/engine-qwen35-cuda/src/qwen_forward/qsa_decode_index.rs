@@ -5,12 +5,12 @@ use super::{
     dense_weight_cache::{DenseWeightCache, QsaResident},
     gr::ResidualReady,
     qsa_index::{QsaPrior, driver_error, project, validate_values},
+    qsa_prompt_index::PromptIndexDevices,
     session::QwenStepTxn,
 };
 use crate::model_binding::qwen4exp_input::{BindingIdentity, GrRole, ModelBinding, QsaMatrixRole, QsaWeights};
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, NativeBatchWorkspace, QsaChunkRows, QsaIndexPrior, QsaPromptIndexPrefix,
-    QsaPromptIndexWorkspace, QsaPromptSelection,
+    Context, DeviceBuffer, QsaChunkRows, QsaIndexPrior, QsaPromptIndexPrefix, QsaPromptSelection,
 };
 use std::rc::Rc;
 fn driver(error: leleka_cuda_driver::Error) -> Error {
@@ -18,6 +18,13 @@ fn driver(error: leleka_cuda_driver::Error) -> Error {
         leleka_cuda_driver::Error::NonFiniteMmqOutput(_) => Error::NonFinite,
         other => driver_error(other),
     }
+}
+/// The model binding, dense weight cache and step transaction a decode index is built and checked against.
+#[derive(Clone, Copy)]
+pub(super) struct DecodeStepOwners<'a, 'ctx, 'session, 'driver> {
+    pub(super) binding: &'a ModelBinding,
+    pub(super) cache: &'a DenseWeightCache<'ctx>,
+    pub(super) txn: &'a QwenStepTxn<'session, 'driver>,
 }
 pub(super) struct QsaDecodeIndex<'source, 'lease, 'ctx> {
     binding: BindingIdentity,
@@ -31,24 +38,21 @@ pub(super) struct QsaDecodeIndex<'source, 'lease, 'ctx> {
     selected: QsaPromptSelection<'lease, 'ctx>,
 }
 impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
-    #[allow(clippy::too_many_arguments)] // Actual current transaction, immutable prior and two model owners.
     pub(super) fn prepare(
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        txn: &QwenStepTxn<'_, '_>,
+        owners: DecodeStepOwners<'_, 'ctx, '_, '_>,
         layer: LayerId,
         input: &'source ResidualReady,
         prior: &QsaPrior,
-        owner: &'lease mut QsaPromptIndexWorkspace<'ctx>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
+        devices: PromptIndexDevices<'lease, '_, 'ctx>,
     ) -> Result<Self> {
+        let DecodeStepOwners { binding, cache, txn } = owners;
         Self::admit_step(binding, txn, layer, input, prior)?;
         let context = cache.retained_context(binding, txn.cuda_context()?)?;
         let entry = Self::checked_entry(cache, binding, layer)?;
         let txn_owner = txn.residual_handoff_owner()?;
         let rows = DecodeRows::project(context, binding, entry, input, cache)?;
         let gate = rows.gate()?;
-        let selected = Self::select(owner, workspace, (txn, prior), cache, entry, &rows)?;
+        let selected = Self::select(devices, (txn, prior), cache, entry, &rows)?;
         let result = Self {
             binding: binding.identity(),
             context,
@@ -106,13 +110,13 @@ impl<'source, 'lease, 'ctx> QsaDecodeIndex<'source, 'lease, 'ctx> {
     }
     /// The index append and the block selection of the step's position on the prompt index workspace.
     fn select(
-        owner: &'lease mut QsaPromptIndexWorkspace<'ctx>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
+        devices: PromptIndexDevices<'lease, '_, 'ctx>,
         (txn, prior): (&QwenStepTxn<'_, '_>, &QsaPrior),
         cache: &DenseWeightCache<'ctx>,
         entry: &QsaResident,
         rows: &DecodeRows,
     ) -> Result<QsaPromptSelection<'lease, 'ctx>> {
+        let PromptIndexDevices { owner, workspace } = devices;
         let (pooled, tail, dead) = prior.native_index_image()?;
         let p = u32::try_from(txn.position().get()).map_err(|_| Error::InvalidPosition)?;
         let gamma = cache.qsa_norms(entry)?;

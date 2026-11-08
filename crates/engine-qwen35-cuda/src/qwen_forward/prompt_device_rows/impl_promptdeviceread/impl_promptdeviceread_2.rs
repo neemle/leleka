@@ -3,6 +3,8 @@
 use super::produce_original_gdn_fn::{DeviceBlockResult, GdnLayer, Lap, QsaLayerDevices, inject_span, produce_block};
 #[allow(unused_imports)]
 use super::*;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+use crate::qwen_forward::moe_weight_cache::PromptWeightOwners;
 
 impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx> {
     pub(in crate::qwen_forward) fn validate_original_rows(
@@ -134,7 +136,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         let context = self.sources.context;
         self.complete_with(binding, dense, producer, role, |read| {
             let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-            cache.original_prompt_moe(binding, dense, id, read, &mut workspace)
+            cache.original_prompt_moe(PromptWeightOwners { binding, dense }, id, read, &mut workspace)
         })
     }
     /// Original fused injection carries the next gamma norm on device. PLE
@@ -156,7 +158,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         let context = self.sources.context;
         self.complete_with_normed(binding, dense, producer, GrRole::Attention(next), |read| {
             let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
-            cache.original_prompt_moe(binding, dense, id, read, &mut workspace)
+            cache.original_prompt_moe(PromptWeightOwners { binding, dense }, id, read, &mut workspace)
         })
     }
     /// Actual producer must consume `device` and return its affine completed

@@ -7,7 +7,8 @@ use super::*;
 use super::super::super::gdn::chunk_device::{ChunkEdge, GdnChunkDevice};
 use super::super::super::gdn::{GdnPrior, PromptLayer, PromptProgram, PromptSource};
 use super::super::super::qsa_index::prompt_device::resident_device::{
-    ResidentQsaCompleted, ResidentQsaLayer, ResidentQsaPrior, ResidentQsaSelection,
+    ResidentCompleteDevices, ResidentPrepareDevices, ResidentQsaCompleted, ResidentQsaLayer, ResidentQsaOwners,
+    ResidentQsaPrior, ResidentQsaSelection,
 };
 use super::super::super::session::chunk::{GdnChunkRow, GdnChunkSeal, GdnChunkStart};
 use std::cell::RefMut;
@@ -166,16 +167,9 @@ impl<'a, 's, 'ctx> QsaLayerRun<'a, 's, 'ctx> {
     ) -> Result<ResidentQsaSelection<'lease, 'index, 'a, 'arena, 'loan, 'ctx>> {
         layer_owner.begin_prefix(&mut self.workspace, transport, &self.prior, &read)?;
         let session = self.txn.original_session();
-        let prepared = layer_owner.prepare(
-            self.binding,
-            self.dense,
-            session,
-            &self.inputs,
-            &self.prior,
-            qsa,
-            read,
-            &mut self.workspace,
-        );
+        let owners = ResidentQsaOwners { binding: self.binding, cache: self.dense, session };
+        let devices = ResidentPrepareDevices { producer: qsa, read, workspace: &mut self.workspace };
+        let prepared = layer_owner.prepare(owners, &self.inputs, &self.prior, devices);
         let selected = match prepared {
             Ok(selected) => selected,
             Err(error) => {
@@ -193,7 +187,9 @@ impl<'a, 's, 'ctx> QsaLayerRun<'a, 's, 'ctx> {
         attention: &mut leleka_cuda_driver::OriginalQsaResidentAttention<'ctx>,
     ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, ResidentQsaCompleted<'index, 'a, 'ctx>)> {
         let session = self.txn.original_session();
-        let done = selected.complete(self.binding, self.dense, session, &mut self.workspace, transport, attention)?;
+        let owners = ResidentQsaOwners { binding: self.binding, cache: self.dense, session };
+        let devices = ResidentCompleteDevices { workspace: &mut self.workspace, stage: transport, attention };
+        let done = selected.complete(owners, devices)?;
         self.lap.at(3, "complete (kv, attention, out)");
         Ok(done)
     }

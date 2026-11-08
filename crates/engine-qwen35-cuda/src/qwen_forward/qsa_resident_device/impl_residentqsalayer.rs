@@ -115,15 +115,13 @@ impl<'ctx> ResidentQsaLayer<'ctx> {
     }
     pub(in crate::qwen_forward) fn prepare<'lease, 'index, 'weights, 'arena, 'loan>(
         &'index mut self,
-        binding: &ModelBinding,
-        cache: &'weights DenseWeightCache<'ctx>,
-        session: &QwenSession<'ctx>,
+        owners: ResidentQsaOwners<'_, 'weights, 'ctx>,
         inputs: &[&InputReady],
         prior: &ResidentQsaPrior<'ctx>,
-        producer: &'lease mut OriginalQsaResidentPromptDevice<'ctx>,
-        read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
-        ws: &mut NativeBatchWorkspace<'ctx>,
+        devices: ResidentPrepareDevices<'lease, '_, 'arena, 'loan, 'ctx>,
     ) -> Result<ResidentQsaSelection<'lease, 'index, 'weights, 'arena, 'loan, 'ctx>> {
+        let ResidentQsaOwners { binding, cache, session } = owners;
+        let ResidentPrepareDevices { producer, read, workspace: ws } = devices;
         let (origin, layer, identities) = self.begin_prepare(binding, cache, session, inputs, prior, &read)?;
         let entry = cache.qsa(binding, layer.get())?;
         let weights = resident_weights(cache, entry)?;

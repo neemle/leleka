@@ -27,3 +27,4 @@ mod impl_moeweightcache;
 mod impl_moeweightcache_2;
 #[path = "cache_original_prompt/prompt_layer_fns.rs"]
 mod prompt_layer_fns;
+pub(in crate::qwen_forward) use prompt_layer_fns::PromptWeightOwners;

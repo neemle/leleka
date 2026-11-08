@@ -14,7 +14,8 @@ pub(super) fn decode_selected_cached(
     let context = cache.retained_context(binding, context)?;
     let failed = cache.transport_failure_flag(binding, context)?;
     let (mut q, mut y) = (None, None);
-    let result = attend_selected(binding, prepared, context, selected, &failed, (&mut q, &mut y));
+    let retained = RetainedAttend { query: &mut q, output: &mut y, failed: &failed };
+    let result = attend_selected(binding, prepared, context, selected, retained);
     let cleanup = release_retained([q]);
     let values = settle_retained(result, cleanup, &mut y, &failed)?;
     let attended = QsaAttended { context, buffer: y, values, failed };
@@ -26,20 +27,27 @@ pub(super) fn decode_selected_cached(
     validate_values(&output, 2560)?;
     Ok(QsaReady { identity: prepared.identity(), binding: binding.identity(), output })
 }
+/// The retained query and output buffers of one selected-cache attend pass and the shared failure fence they settle
+/// against.
+struct RetainedAttend<'a, 'ctx> {
+    query: &'a mut Option<DeviceBuffer<'ctx>>,
+    output: &'a mut Option<DeviceBuffer<'ctx>>,
+    failed: &'a Cell<bool>,
+}
 /// The selected cache attends the uploaded query into `y`; the output is read back whole.
 fn attend_selected<'ctx>(
     binding: &ModelBinding,
     prepared: &QsaPrepared,
     context: &'ctx Context<'ctx>,
     selected: &mut QsaSelectedCache<'_>,
-    failed: &Cell<bool>,
-    (q, y): (&mut Option<DeviceBuffer<'ctx>>, &mut Option<DeviceBuffer<'ctx>>),
+    retained: RetainedAttend<'_, 'ctx>,
 ) -> Result<Box<[f32]>> {
+    let RetainedAttend { query: q, output: y, failed } = retained;
     validate_values(prepared.q(), Q)?;
     *q = Some(upload_retained_f32(context, prepared.q(), failed)?);
     *y = Some(allocate(context, Q)?);
     let (query, output) = (q.as_ref().ok_or(Error::CudaExecution)?, y.as_mut().ok_or(Error::CudaExecution)?);
-    selected.attend(&binding.identity(), context, prepared, query, output)?;
+    selected.attend(&binding.identity(), context, prepared, QsaAttendBuffers { query, output })?;
     // Full original finite boundary remains before gating can mask an invalid value.
     download(y.as_ref().ok_or(Error::CudaExecution)?, Q)
 }
@@ -62,6 +70,13 @@ fn settle_retained<T>(
     cleanup?;
     output_cleanup?;
     Err(Error::CudaExecution)
+}
+/// The canonical FP16 key and value bytes of the `width` selected cells one QSA attention pass reads.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct SelectedKvBytes<'a> {
+    pub(in crate::qwen_forward) keys: &'a [u8],
+    pub(in crate::qwen_forward) values: &'a [u8],
+    pub(in crate::qwen_forward) width: u32,
 }
 #[derive(Default)]
 struct AttendBuffers<'ctx> {
@@ -89,10 +104,10 @@ impl<'ctx> AttendBuffers<'ctx> {
         &mut self,
         context: &'ctx Context<'ctx>,
         query: &[f32],
-        (keys, values): (&[u8], &[u8]),
-        width: u32,
+        kv: SelectedKvBytes<'_>,
         failed: &Cell<bool>,
     ) -> Result<Box<[f32]>> {
+        let SelectedKvBytes { keys, values, width } = kv;
         self.upload(context, query, (keys, values), failed)?;
         let (q, k, v) = (self.q.as_ref(), self.k.as_ref(), self.v.as_ref());
         let (q, k, v) =
@@ -108,17 +123,15 @@ impl<'ctx> AttendBuffers<'ctx> {
 pub(super) fn attend_retained<'ctx>(
     context: &'ctx Context<'ctx>,
     query: &[f32],
-    keys: &[u8],
-    values: &[u8],
-    width: u32,
+    kv: SelectedKvBytes<'_>,
     failed: Rc<Cell<bool>>,
 ) -> Result<QsaAttended<'ctx>> {
     if failed.get() {
         return Err(Error::CudaExecution);
     }
-    check_attend(query, keys, values, width)?;
+    check_attend(query, kv.keys, kv.values, kv.width)?;
     let mut buffers = AttendBuffers::default();
-    let result = buffers.launch(context, query, (keys, values), width, &failed);
+    let result = buffers.launch(context, query, kv, &failed);
     let cleanup = release_retained([buffers.q.take(), buffers.k.take(), buffers.v.take()]);
     let read = settle_retained(result, cleanup, &mut buffers.y, &failed)?;
     Ok(QsaAttended { context, buffer: buffers.y, values: read, failed })

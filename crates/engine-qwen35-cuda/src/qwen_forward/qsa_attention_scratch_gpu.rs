@@ -11,19 +11,16 @@ fn bits(a: &[f32], b: &[f32]) {
     }
 }
 type Products = (Box<[f32]>, Box<[f32]>, Box<[f32]>);
-#[allow(clippy::too_many_arguments)] // Literal original-first component input tuple.
 fn original(
     context: &Context<'_>,
     query: &[f32],
-    keys: &[u8],
-    values: &[u8],
+    kv: SelectedKvBytes<'_>,
     gate: &[f32],
-    width: u32,
     matrix: &DeviceBuffer<'_>,
 ) -> Result<Products> {
     // Exact pre-existing retained producer FIRST, including original finite boundaries.
     let failed = Rc::new(Cell::new(false));
-    let attended = attend_retained(context, query, keys, values, width, failed.clone())?;
+    let attended = attend_retained(context, query, kv, failed.clone())?;
     let a = attended.values.clone();
     let gated = gate_retained(context, attended, gate)?;
     let g = gated.values().to_vec().into_boxed_slice();
@@ -123,7 +120,8 @@ impl<'a, 'c> Rig<'a, 'c> {
     }
     fn prove_case(&self, case: &Case) -> usize {
         let (context, matrix) = (self.context, self.matrix);
-        let old = original(context, &case.query, &case.keys, &case.values, &case.gate, case.width, matrix).unwrap();
+        let kv = SelectedKvBytes { keys: &case.keys, values: &case.values, width: case.width };
+        let old = original(context, &case.query, kv, &case.gate, matrix).unwrap();
         let k = upload_bytes(context, &case.keys).unwrap();
         let v = upload_bytes(context, &case.values).unwrap();
         let mut slot = self.buffers.borrow_mut();
@@ -162,7 +160,8 @@ impl<'a, 'c> Rig<'a, 'c> {
         let (query, keys, values) = (&case.query, &case.keys, &case.values);
         let mut bad_gate = case.gate.clone();
         bad_gate[Q - 1] = invalid;
-        assert!(matches!(original(context, query, keys, values, &bad_gate, width, matrix), Err(Error::NonFinite)));
+        let kv = SelectedKvBytes { keys, values, width };
+        assert!(matches!(original(context, query, kv, &bad_gate, matrix), Err(Error::NonFinite)));
         assert!(matches!(slot.gate(&bad_gate), Err(Error::NonFinite)));
         slot.reset();
     }
@@ -172,10 +171,8 @@ impl<'a, 'c> Rig<'a, 'c> {
         let (query, keys, values) = (&case.query, &case.keys, &case.values);
         let mut bad_query = query.clone();
         bad_query[Q - 1] = invalid;
-        assert!(matches!(
-            original(context, &bad_query, keys, values, &case.gate, width, matrix),
-            Err(Error::NonFinite)
-        ));
+        let kv = SelectedKvBytes { keys, values, width };
+        assert!(matches!(original(context, &bad_query, kv, &case.gate, matrix), Err(Error::NonFinite)));
         assert!(matches!(
             slot.attend_by(&bad_query, |_, _| panic!("query must refuse before CUDA callback")),
             Err(Error::NonFinite)

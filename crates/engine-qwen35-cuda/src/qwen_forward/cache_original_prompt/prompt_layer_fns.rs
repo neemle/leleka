@@ -11,6 +11,13 @@ type SpanCache = (usize, Vec<Option<([ResidentExpertBankSpan; 3], [MmqFormat; 3]
 type Spans = [ResidentExpertBankSpan; 3];
 const BITS: usize = 48 * 512;
 
+/// The model binding and the dense weight cache one original prompt layer reads its non-expert weights from.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct PromptWeightOwners<'a, 'ctx> {
+    pub(in crate::qwen_forward) binding: &'a ModelBinding,
+    pub(in crate::qwen_forward) dense: &'a DenseWeightCache<'ctx>,
+}
+
 /// The owners one layer drives through the copy ring (disjoint cache fields).
 pub(super) struct PromptIo<'a, 'ctx> {
     pub(super) context: &'ctx Context<'ctx>,
@@ -51,13 +58,13 @@ struct Resolved {
 
 /// Genuine device FFN read -> router/shared -> ascending groups of16 -> weighted combine.
 pub(super) fn run_prompt_layer<'arena, 'loan, 'ctx>(
-    io: &mut PromptIo<'_, 'ctx>,
-    scan: &mut SpanScan<'_, 'ctx>,
+    parts: &mut PromptParts<'_, 'ctx>,
     read: OriginalDeviceGrRead<'arena, 'loan, 'ctx>,
     shared: &mut NativeBatchWorkspace<'ctx>,
-    weights: [&DeviceBuffer<'ctx>; 5],
     formats: [GdnNativeFormat; 3],
 ) -> Result<OriginalDeviceBlock<'arena, 'loan, 'ctx>> {
+    let PromptParts { io, scan, weights } = parts;
+    let weights = *weights;
     let drain = Some(io.context as &dyn prof::Drain);
     begin_stream(io.schedule, scan.bank, io.layer, &read)?;
     // High-only is the selected literal Original mixed BF16 policy.
