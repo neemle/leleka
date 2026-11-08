@@ -145,8 +145,11 @@ impl<'ctx> MoeWeightCache<'ctx> {
     ) -> Result<()> {
         self.validate(binding, context)?;
         let mut slot = self.mtp_kv.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
-        let result =
-            slot.as_mut().ok_or(Error::IdentityMismatch)?.prepare(binding, context, &self.mmq_owner, next, frame);
+        let result = slot.as_mut().ok_or(Error::IdentityMismatch)?.prepare(
+            MtpKvClaim { binding, context, owner: &self.mmq_owner },
+            next,
+            frame,
+        );
         if context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
             self.failed.set(true);
         }

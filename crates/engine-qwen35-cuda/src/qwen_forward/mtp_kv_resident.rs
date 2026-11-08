@@ -8,6 +8,13 @@ use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding};
 use leleka_cuda_driver::{Context, DeviceBuffer, MtpDenseKvRing};
 use std::rc::Rc;
 const RING_BYTES: usize = 128 * 1024 * 1024;
+/// The binding, device context and cache owner token a caller claims the mirror for; the mirror refuses any other.
+#[derive(Clone, Copy)]
+pub(super) struct MtpKvClaim<'a, 'c> {
+    pub(super) binding: &'a ModelBinding,
+    pub(super) context: &'a Context<'c>,
+    pub(super) owner: &'a Rc<()>,
+}
 /// A cache entry is a numerical mirror, never a checkpoint or host publication.
 pub(super) struct MtpKvResident<'ctx> {
     binding: BindingIdentity,
@@ -29,15 +36,8 @@ impl<'ctx> MtpKvResident<'ctx> {
         }
         Ok(Self { binding, context, owner, ring, prior: None })
     }
-    pub(super) fn prepare(
-        &mut self,
-        binding: &ModelBinding,
-        context: &Context<'_>,
-        owner: &Rc<()>,
-        next: &DenseKv,
-        frame: &MtpFrame,
-    ) -> Result<()> {
-        self.admit(binding, context, owner)?;
+    pub(super) fn prepare(&mut self, claim: MtpKvClaim<'_, '_>, next: &DenseKv, frame: &MtpFrame) -> Result<()> {
+        self.admit(claim.binding, claim.context, claim.owner)?;
         next.ring_validate(frame)?;
         let position = u32::try_from(frame.position().get()).map_err(|_| Error::Overflow)?;
         if self.prior.as_ref().map(|old| next.ring_same(old, frame)).transpose()?.unwrap_or(false) {
