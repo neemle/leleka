@@ -73,6 +73,14 @@ pub(in crate::qwen_forward) struct RouteRow {
     _sealed: (),
 }
 
+/// The genuine FFN reads of the consecutive rows of one window of one layer, with the binding they must belong to.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct WindowReads<'a> {
+    pub(in crate::qwen_forward) binding: &'a ModelBinding,
+    pub(in crate::qwen_forward) layer: LayerId,
+    pub(in crate::qwen_forward) reads: &'a [&'a ResidualReady],
+}
+
 /// Optional Original combine inputs: the exact `[10 * T][2560]` f32 routed-down matrix and the HOST row map (a
 /// permutation of `0..10 * T`; checked by the driver, which also owns the device copy).
 pub(in crate::qwen_forward) struct CombineInput<'a, 'ctx> {
@@ -132,9 +140,10 @@ mod tests;
 
 #[path = "moe_prefill_batch/route_micro.rs"]
 mod route_micro;
+pub(in crate::qwen_forward) use route_micro::WindowOperands;
 use route_micro::{
-    CombineOperands, MicroInputs, WindowOperands, assemble_products, check_combine_window, combine_on_device,
-    route_on_device, validate_micro,
+    CombineOperands, MicroInputs, assemble_products, check_combine_window, combine_on_device, route_on_device,
+    validate_micro,
 };
 #[path = "moe_prefill_batch/impl_moeprefillresources.rs"]
 mod impl_moeprefillresources;

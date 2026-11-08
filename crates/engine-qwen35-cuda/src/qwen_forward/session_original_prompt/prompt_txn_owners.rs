@@ -3,13 +3,6 @@
 use super::draft::{OriginalDraftCheckpoint, OriginalDraftSession};
 use super::*;
 
-/// The model binding and the dense weight cache a prompt transaction validates and restores against.
-#[derive(Clone, Copy)]
-pub(in crate::qwen_forward) struct PromptWeights<'a, 'driver> {
-    pub(in crate::qwen_forward) binding: &'a ModelBinding,
-    pub(in crate::qwen_forward) dense: &'a DenseWeightCache<'driver>,
-}
-
 /// The draft session of a prompt transaction and the checkpoint a failed prompt restores it to.
 pub(in crate::qwen_forward) struct DraftRollback<'a, 'driver> {
     pub(in crate::qwen_forward) draft: &'a mut OriginalDraftSession<'driver>,

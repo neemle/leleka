@@ -7,7 +7,7 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::qwen_forward::gdn::chunk_device::GdnChunkDevice;
-use crate::qwen_forward::gr::{DetachedGrRead, GrMicroAttentionBank, GrMicroAttentionBlock};
+use crate::qwen_forward::gr::{DetachedGrRead, GrMicroAttentionBank, GrMicroAttentionBlock, MicroBlockRequest};
 use crate::qwen_forward::moe_prefill_batch::MoeMicroProducts;
 use crate::qwen_forward::q6_attention_columns::ProjectionRow;
 use crate::qwen_forward::session::chunk::{ChunkAttentionRow, ChunkFfnRow, PreparedLayerRow};

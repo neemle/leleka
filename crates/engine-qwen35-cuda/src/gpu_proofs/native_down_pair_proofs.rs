@@ -1,6 +1,7 @@
 //! The four PUBLIC candidate proofs: they differ in the caches they load, in what they generate and in what
 //! they conclude; the owner, the teardown and the artifacts are shared (`native_down_pair_run.rs`).
 use super::*;
+use crate::qwen_forward::moe_expert::LoadedArms;
 use crate::qwen_forward::moe_weight_cache::LearnedMainWitness;
 use fivecase_runtime::FiveCaseReport;
 
@@ -107,15 +108,16 @@ impl Proof for DirectDown {
         // Only the changed direct Down proof shares this model load.
         // The unchanged, previously qualified GDN helper is not repeated.
         let mut session = QwenSession::for_binding_on_shared_device(run.binding, Rc::clone(run.context));
-        let down = QwenForward::test_direct_down_on_loaded(
-            run.binding,
-            run.context,
-            &mut session,
-            &mut owner.kar,
-            &mut owner.moe,
-            &owner.dense,
-        )
-        .expect("actual original-first direct Down packet proof failed");
+        let arms = LoadedArms {
+            binding: run.binding,
+            context: run.context,
+            session: &mut session,
+            kar: &mut owner.kar,
+            cache: &mut owner.moe,
+            dense: &owner.dense,
+        };
+        let down = QwenForward::test_direct_down_on_loaded(arms)
+            .expect("actual original-first direct Down packet proof failed");
         drop(session);
         let execution = EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr;
         let arm = owner.armed_inputs(run).arm(&run.case.req, &run.case.ids, execution, DIRECT_PHASE);

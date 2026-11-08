@@ -91,6 +91,39 @@ pub(in crate::qwen_forward) struct MtpExpertWorkspace<'ctx> {
     owner: Rc<()>,
     storage: FixedBuffers<'ctx>,
 }
+/// The draft frame, checked against the model binding and the target session before and after a composition.
+pub(in crate::qwen_forward) struct FrameAnchor<'a, 'session> {
+    pub(in crate::qwen_forward) binding: &'a ModelBinding,
+    pub(in crate::qwen_forward) frame: &'a MtpFrame,
+    pub(in crate::qwen_forward) session: &'a QwenSession<'session>,
+}
+/// The cache owner token and the device context that must be the ones this workspace was created for.
+pub(in crate::qwen_forward) struct WorkspaceClaim<'a, 'ctx> {
+    pub(in crate::qwen_forward) owner: &'a Rc<()>,
+    pub(in crate::qwen_forward) context: &'a Context<'ctx>,
+}
+/// What one draft composition reads: the expert bank, the shared-expert matrices, the mixed hidden row and the
+/// ids and weights of the ten routed experts.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct ExpertInputs<'a, 'bank, 'shared> {
+    pub(in crate::qwen_forward) bank: &'a DeviceBuffer<'bank>,
+    pub(in crate::qwen_forward) shared: [&'a DeviceBuffer<'shared>; 4],
+    pub(in crate::qwen_forward) mixed: &'a [f32],
+    pub(in crate::qwen_forward) ids: [u32; K],
+    pub(in crate::qwen_forward) weights: [f32; K],
+}
+/// The slot a routed expert occupies in the ten-expert route and the expert it selects.
+#[derive(Clone, Copy)]
+struct RouteSlot {
+    slot: usize,
+    expert: u32,
+}
+/// The transport indices of the quantized input values and their scales.
+#[derive(Clone, Copy)]
+struct QuantizedIndices {
+    values: usize,
+    scales: usize,
+}
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod fixed_workspace_gpu {
@@ -198,7 +231,7 @@ mod fixed_workspace_gpu {
     ) -> Result<ObservedOutput> {
         let mut t = Transport::new(storage, Rc::new(Cell::new(false)))?;
         t.observations = Some(Vec::new());
-        let result = compose_inner(&mut t, bank, w, mixed, IDS, ROUTE);
+        let result = compose_inner(&mut t, ExpertInputs { bank, shared: w, mixed, ids: IDS, weights: ROUTE });
         let observed = t.observations.take().ok_or(Error::IdentityMismatch)?;
         t.finish(result.map(|output| (output, observed)))
     }
@@ -310,7 +343,8 @@ mod fixed_workspace_gpu {
             fixed_reference(self.ctx, weights, mixed, SelectedRoute { ids: IDS, weights: ROUTE })
         }
         fn compose_with(&self, storage: &mut FixedBuffers<'ctx>, mixed: &[f32], failed: bool) -> Result<Box<[f32]>> {
-            compose(storage, &self.bank, self.w(), mixed, IDS, ROUTE, Rc::new(Cell::new(failed)))
+            let inputs = ExpertInputs { bank: &self.bank, shared: self.w(), mixed, ids: IDS, weights: ROUTE };
+            compose(storage, inputs, Rc::new(Cell::new(failed)))
         }
         fn refuse_bad_input_and_failed_flag(&self, storage: &mut FixedBuffers<'ctx>, mixed: &[f32]) {
             let mut bad = mixed.to_vec();

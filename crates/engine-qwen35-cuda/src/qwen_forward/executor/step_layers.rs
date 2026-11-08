@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::gdn::GdnLayerInput;
 use crate::qwen_forward::qsa_attention::QsaReady;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -174,7 +175,7 @@ fn gdn_attention_inject(
         ForwardPhase::Gdn,
         layer.get(),
         pos,
-        GdnStage::step(binding, layer, residual.ready(), &prior, txn, ctx.dense),
+        GdnStage::step(GdnLayerInput { binding, layer, input: residual.ready() }, &prior, txn, ctx.dense),
     )?;
     attention.validate_origin(&binding.identity())?;
     attention.identity().validate(token, pos, layer)?;

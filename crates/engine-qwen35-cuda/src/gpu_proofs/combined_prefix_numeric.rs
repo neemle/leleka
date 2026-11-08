@@ -2,7 +2,8 @@
 //! Forced inputs are public IDs; no expected model tensors or invented state.
 use super::combined_changed_boundary_proof::rig::Owners;
 use super::*;
-use crate::qwen_forward::mtp_decode::{DraftHeadOwners, KnownNextEdge};
+use crate::qwen_forward::mtp::KnownNext;
+use crate::qwen_forward::mtp_decode::DraftHeadOwners;
 use crate::qwen_forward::{mtp::PrefixDraftSnapshot, session::ResetReplaySnapshot};
 
 const PREFIX: [u32; 3] = [0, 1, 0];
@@ -95,7 +96,7 @@ fn reference_pass<'ctx, 'driver>(
         };
         if let Some(&next) = COMPLETE.get(position + 1) {
             let next = TokenId::new(u64::from(next), vocabulary).expect("reference known-next refused");
-            let edge = KnownNextEdge { source: &product, known_next: next };
+            let edge = KnownNext { source: &product, next_token: next };
             decoder
                 .warm(run.binding, run.session, edge, DraftHeadOwners { output: run.output, cache: run.moe_cache })
                 .expect("reference actual full draft step failed");

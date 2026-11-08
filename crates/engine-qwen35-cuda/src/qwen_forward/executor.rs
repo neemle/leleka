@@ -25,6 +25,7 @@ type StepCoreResult = (Option<TokenId>, Option<Box<[f32]>>);
 pub(in crate::qwen_forward) mod original_prompt;
 #[path = "executor_prefill_chunk.rs"]
 mod prefill_chunk;
+pub(in crate::qwen_forward) use prefill_chunk::mtp_window::{VerificationChunk, VerificationSource, WindowCaches};
 
 /// MTP input from one fully committed target step. No public constructor.
 pub(crate) struct TargetStepProduct {
@@ -95,6 +96,4 @@ use read_layer_attention::read_layer_attention;
 use read_layer_attention::validate_descriptors;
 #[allow(unused_imports)]
 use read_layer_attention::validate_layer_plan;
-#[cfg(test)]
-pub(crate) use step_request::{LoadedCaches, LoadedOwners};
 pub(crate) use step_request::{StepCaches, StepPurpose, StepRequest};

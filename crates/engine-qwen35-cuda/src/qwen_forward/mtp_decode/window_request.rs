@@ -4,7 +4,6 @@ use super::{
     DenseWeightCache, KarPleCache, ModelBinding, MoeWeightCache, MtpWindowSpec, OutputStage, QwenSession,
     TargetStepProduct,
 };
-use crate::qwen_forward::contract::TokenId;
 
 /// One MTP window to verify: the model, the authoritative target product it extends and its depth, remaining and
 /// EOS bounds.
@@ -28,10 +27,4 @@ pub(crate) struct WindowOwners<'a, 'driver, 'out, 'head, 'kar, 'dense> {
 pub(crate) struct DraftHeadOwners<'a, 'out, 'head, 'moe> {
     pub(crate) output: &'a OutputStage<'out, 'head>,
     pub(crate) cache: &'a MoeWeightCache<'moe>,
-}
-
-/// A known-next prompt edge: the target product the draft is warmed from and the authoritative token that follows it.
-pub(crate) struct KnownNextEdge<'a, Source> {
-    pub(crate) source: &'a Source,
-    pub(crate) known_next: TokenId,
 }

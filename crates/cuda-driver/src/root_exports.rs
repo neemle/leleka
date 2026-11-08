@@ -47,7 +47,7 @@ pub use original_prefill_layout::{
 };
 pub use original_session_state::{
     OriginalGeometryFacts, OriginalHostKv, OriginalIdxKind, OriginalKvLayer, OriginalKvPool, OriginalQsaFacts,
-    OriginalRegion, OriginalSessionBytes, OriginalSessionControl, OriginalSessionFacts,
+    OriginalRegion, OriginalRingBlocks, OriginalSessionBytes, OriginalSessionControl, OriginalSessionFacts,
 };
 pub use qsa_selected_kv::{QsaKvMisses, QsaSelectedKvProducts, QsaSelectedKvWorkspace};
 pub use qwen_dispatch::fixed_operands::{
@@ -199,6 +199,7 @@ pub use original_expert_stager::{
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use mtp_dense_kv::{
     OriginalMtpGrVariant, OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill,
+    ScalarDraftKvSources,
 };
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use native_head::{
@@ -215,6 +216,8 @@ pub use original_file_expert_source::{
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use original_gpu_schedule::OriginalStreamDrained;
 pub use original_gpu_schedule::capture_timing as original_capture_timing;
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+pub use original_mtp_draft_round::{AcceptedWindow, DraftOutput, DraftSampling, DraftTarget, RepeatRowWindow};
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub use original_verify::chain::set_down_override as set_chain_down_override;
 pub use original_verify::sm120::set_overrides as set_sm120_overrides;

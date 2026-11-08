@@ -93,17 +93,17 @@ impl NativeOutRow<'_> {
         Ok(self.values)
     }
 }
-#[allow(clippy::too_many_arguments)] // Actual attention producers and current chunk fence.
+/// Actual attention producers and current chunk fence.
 pub(in super::super) fn project_out<'ctx>(
-    binding: &ModelBinding,
-    cache: &DenseWeightCache<'ctx>,
+    weights: PromptWeights<'_, 'ctx>,
     chunk: &QwenChunkTxn<'_, '_>,
     layer: LayerId,
-    rows: &[super::super::qsa_attention::NativeAttended<'_, 'ctx>],
-    proofs: &[super::super::session::chunk::PreparedLayerRow],
-    owner: &mut QsaNativeBatchWorkspace<'ctx>,
-    workspace: &mut NativeBatchWorkspace<'ctx>,
+    attended: AttendedRows<'_, 'ctx>,
+    devices: NativeQsaDevices<'_, 'ctx>,
 ) -> Result<Vec<super::super::qsa_attention::QsaReady>> {
+    let PromptWeights { binding, dense: cache } = weights;
+    let AttendedRows { rows, proofs } = attended;
+    let NativeQsaDevices { owner, workspace } = devices;
     let context = cache.retained_context(binding, chunk.context()?)?;
     check_batch(rows.len(), owner.capacity(), chunk)?;
     if proofs.len() != rows.len() {

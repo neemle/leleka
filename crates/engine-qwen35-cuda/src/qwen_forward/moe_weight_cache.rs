@@ -12,7 +12,7 @@ use leleka_cuda_driver::{
 use std::cell::{Cell, RefCell};
 #[path = "mtp_kv_resident.rs"]
 mod mtp_kv_resident;
-use mtp_kv_resident::MtpKvResident;
+use mtp_kv_resident::{MtpKvClaim, MtpKvResident};
 #[path = "cache_lru_index.rs"]
 mod cache_lru_index;
 use cache_lru_index::{LruIndex, PreparedUpdates};
@@ -34,6 +34,8 @@ mod cache_routed_outputs;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "cache_strata_adaptive.rs"]
 mod cache_strata_adaptive;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(in crate::qwen_forward) use cache_original_prompt::PromptWeightOwners;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use cache_original_prompt::{PREFILL_STREAM_OVERRIDE, set_span_cache_override};
 pub(crate) use cache_profile::{LearnedMainWitness, SharedPermanentWitness};
@@ -337,7 +339,7 @@ pub(super) struct RoutedSourceHealth<'cache, 'ctx> {
 #[path = "cache_original_mtp_weights.rs"]
 mod original_mtp_weights;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(in crate::qwen_forward) use original_mtp_weights::RetainedOriginalMtpWeights;
+pub(in crate::qwen_forward) use original_mtp_weights::{MtpHeadSources, RetainedOriginalMtpWeights};
 
 mod validate_ranked_profile_fn;
 #[allow(unused_imports)]

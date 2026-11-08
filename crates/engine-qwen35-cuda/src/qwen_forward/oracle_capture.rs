@@ -185,10 +185,10 @@ fn finish_position() -> Result<()> {
     })
 }
 /// The three weight caches one captured forward step reads and fills.
-struct Caches<'a, 'k, 'm, 'd> {
-    cache: &'a mut KarPleCache<'k>,
-    moe: &'a mut MoeWeightCache<'m>,
-    dense: &'a DenseWeightCache<'d>,
+pub(crate) struct Caches<'a, 'k, 'm, 'd> {
+    pub(crate) cache: &'a mut KarPleCache<'k>,
+    pub(crate) moe: &'a mut MoeWeightCache<'m>,
+    pub(crate) dense: &'a DenseWeightCache<'d>,
 }
 fn admit_capture(binding: &ModelBinding, session: &QwenSession<'_>) -> Result<()> {
     if binding.layer_count() != 48 || binding.kar_ple_binding().is_none() {
@@ -217,14 +217,23 @@ fn emit_logits(output: &OutputStage<'_, '_>, greedy: u32) -> Result<()> {
     file_words("logits.f32", &logits)?;
     file_words("greedy.i32", &[greedy])
 }
+/// One captured forward step: its position and token, with the vocabulary and context dimensions they are checked
+/// against.
+#[derive(Clone, Copy)]
+struct CaptureStep {
+    position: u64,
+    token: u64,
+    vocabulary: Dimension,
+    context: Dimension,
+}
 fn capture_position(
     binding: &ModelBinding,
     session: &mut QwenSession<'_>,
     output: &OutputStage<'_, '_>,
     caches: &mut Caches<'_, '_, '_, '_>,
-    (vocabulary, context): (Dimension, Dimension),
-    (position, token): (u64, u64),
+    step: CaptureStep,
 ) -> Result<()> {
+    let CaptureStep { position, token, vocabulary, context } = step;
     if position >= CONFIGURED_CONTEXT {
         return Err(Error::InvalidPosition);
     }
@@ -238,23 +247,20 @@ fn capture_position(
     session.oracle_capture_committed(binding, position)?;
     finish_position()
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn check_on_loaded(
     binding: &ModelBinding,
     session: &mut QwenSession<'_>,
     output: &OutputStage<'_, '_>,
-    cache: &mut KarPleCache<'_>,
-    moe_cache: &mut MoeWeightCache<'_>,
-    dense_cache: &DenseWeightCache<'_>,
+    mut caches: Caches<'_, '_, '_, '_>,
     directory: PathBuf,
 ) -> Result<()> {
     admit_capture(binding, session)?;
     initialize(directory)?;
     output.test_reset_replay_record(true)?;
-    let dimensions = capture_dimensions(binding)?;
-    let mut caches = Caches { cache, moe: moe_cache, dense: dense_cache };
+    let (vocabulary, context) = capture_dimensions(binding)?;
     for (position, token) in [0u64, 1].into_iter().enumerate() {
-        capture_position(binding, session, output, &mut caches, dimensions, (position as u64, token))?;
+        let step = CaptureStep { position: position as u64, token, vocabulary, context };
+        capture_position(binding, session, output, &mut caches, step)?;
     }
     output.test_reset_replay_record(false)?;
     with(|c| write(c, "CAPTURE-COMPLETE.txt", b"candidate_capture_complete=2\ncomparison_performed=false\n"))?;
@@ -312,7 +318,8 @@ fn run_capture(binding: &ModelBinding, context: &Rc<leleka_cuda_driver::Context<
     let dense_cache = DenseWeightCache::new(binding, context.as_ref()).expect("dense cache");
     let mut session = QwenSession::for_binding_on_shared_device(binding, Rc::clone(context));
     let directory = operator_path("LELEKA_STRA169_CANDIDATE_CAPTURE");
-    let captured = check_on_loaded(binding, &mut session, &output, &mut cache, &mut moe_cache, &dense_cache, directory);
+    let caches = Caches { cache: &mut cache, moe: &mut moe_cache, dense: &dense_cache };
+    let captured = check_on_loaded(binding, &mut session, &output, caches, directory);
     drop(session);
     let moe_closed = moe_cache.close();
     let dense_closed = dense_cache.close();

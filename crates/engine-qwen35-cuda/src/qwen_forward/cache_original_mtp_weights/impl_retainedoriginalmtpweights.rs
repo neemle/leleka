@@ -186,20 +186,20 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
     /// Exact full MTP forward role order. The caller lends the model-affine
     /// native-head allocation from `OriginalNativeOutput::mtp_head`; this
     /// cache never fabricates a replacement head buffer or dispatch profile.
-    #[allow(clippy::too_many_arguments)]
+    /// The id vocabulary is the native head's own vocabulary.
     pub(in crate::qwen_forward) fn full_forward_weights(
         &self,
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
         prefix: Rc<leleka_cuda_driver::OriginalMtpRetainedPrefix<'ctx>>,
-        head: &OriginalMtpNativeHead<'ctx>,
-        id_vocab: usize,
-        draft_head: Option<&leleka_cuda_driver::OriginalMtpDraftHead<'ctx>>,
+        heads: MtpHeadSources<'_, 'ctx>,
     ) -> Result<Rc<leleka_cuda_driver::OriginalMtpRetainedFullWeights<'ctx>>> {
+        let head = heads.native;
+        let id_vocab = head.vocabulary();
         self.admit_full_forward(binding, context, head, id_vocab)?;
         let roles = self.acquire_roles(binding, context, FULL_FORWARD_ROLES)?;
         let experts = self.expert_bank(binding, context)?;
-        let (head_weights, head_rows, subset) = Self::select_head(head, draft_head);
+        let (head_weights, head_rows, subset) = Self::select_head(heads);
         let weights = FullWeights::retain(
             context,
             prefix,
@@ -231,13 +231,10 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
         }
         Ok(())
     }
-    fn select_head(
-        head: &OriginalMtpNativeHead<'ctx>,
-        draft_head: Option<&leleka_cuda_driver::OriginalMtpDraftHead<'ctx>>,
-    ) -> HeadBinding<'ctx> {
-        match draft_head {
+    fn select_head(heads: MtpHeadSources<'_, 'ctx>) -> HeadBinding<'ctx> {
+        match heads.draft {
             Some(draft) => (draft.rows(), draft.count(), Some(draft.subset_pair())),
-            None => (head.weights(), head.vocabulary(), None),
+            None => (heads.native.weights(), heads.native.vocabulary(), None),
         }
     }
     pub(in crate::qwen_forward) fn metadata_bytes(&self) -> Result<usize> {

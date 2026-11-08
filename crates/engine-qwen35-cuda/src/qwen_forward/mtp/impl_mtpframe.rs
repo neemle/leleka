@@ -37,6 +37,11 @@ impl MtpFrame {
             && self.origin.same_prefix(&other.origin)
     }
 }
+/// The hidden residual streams of the source row and the embedding row of the next token.
+struct InputRows<'a> {
+    streams: &'a [f32],
+    embedding: &'a [f32],
+}
 impl MtpInput {
     pub(in super::super) fn from_previous(
         binding: &ModelBinding,
@@ -67,10 +72,10 @@ impl MtpInput {
         binding: &ModelBinding,
         session: &QwenSession<'_>,
         draft: &MtpSession,
-        source: &TargetStepProduct,
-        next_token: TokenId,
+        next: KnownNext<'_, TargetStepProduct>,
         cache: &MoeWeightCache<'_>,
     ) -> Result<Self> {
+        let KnownNext { source, next_token } = next;
         let (_, position, streams, origin) = source.mtp_source(binding, session)?;
         let frame = draft.frame(binding, position, next_token, origin)?;
         frame.validate(binding, session)?;
@@ -80,10 +85,10 @@ impl MtpInput {
         binding: &ModelBinding,
         session: &QwenSession<'_>,
         draft: &MtpSession,
-        source: &PrefillStepProduct,
-        next_token: TokenId,
+        next: KnownNext<'_, PrefillStepProduct>,
         cache: &MoeWeightCache<'_>,
     ) -> Result<Self> {
+        let KnownNext { source, next_token } = next;
         let (_, position, streams, origin) = source.mtp_source(binding, session)?;
         let frame = draft.frame(binding, position, next_token, origin)?;
         frame.validate(binding, session)?;
@@ -106,7 +111,7 @@ impl MtpInput {
         preflight(context, 2 * 40960 + 5 * 10240 + 2 * 1310720 + 10000)?;
         let embedding = binding.embedding_row(frame.token.get()).map_err(binding_error)?;
         if cache.has_mtp_input_workspace() {
-            return Self::compute_queued(binding, session, frame, streams, &embedding, cache);
+            return Self::compute_queued(binding, session, frame, InputRows { streams, embedding: &embedding }, cache);
         }
         Self::compute_host(binding, session, frame, (streams, &embedding), (context, cache))
     }
@@ -117,9 +122,9 @@ impl MtpInput {
         (streams, embedding): (&[f32], &[f32]),
         (context, cache): (&Context<'_>, &MoeWeightCache<'_>),
     ) -> Result<Self> {
-        let en = norm(context, binding, MtpRole::EmbeddingNorm, embedding, false, cache)?;
+        let en = norm(context, binding, MtpRole::EmbeddingNorm, embedding, cache)?;
         let e2 = project(context, binding, MtpRole::FcEmbedding, &en, cache)?;
-        let hn = norm(context, binding, MtpRole::HiddenNorm, streams, true, cache)?;
+        let hn = norm(context, binding, MtpRole::HiddenNorm, streams, cache)?;
         let h2 = project_hidden_chunks(context, binding, &hn, cache)?;
         let result = broadcast_streams(context, &h2, &e2)?;
         frame.validate(binding, session)?;
@@ -130,10 +135,10 @@ impl MtpInput {
         binding: &ModelBinding,
         session: &QwenSession<'_>,
         frame: MtpFrame,
-        streams: &[f32],
-        embedding: &[f32],
+        rows: InputRows<'_>,
         cache: &MoeWeightCache<'_>,
     ) -> Result<Self> {
+        let InputRows { streams, embedding } = rows;
         let context = session.mtp_context()?;
         let en_gamma = f32_weights(binding, MtpRole::EmbeddingNorm, cache)?;
         validate_values(embedding, 2560)?;

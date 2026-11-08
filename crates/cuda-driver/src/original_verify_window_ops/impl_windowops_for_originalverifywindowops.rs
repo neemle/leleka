@@ -50,8 +50,7 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
             OriginalVerifyGdnStage::Conv,
             self.capture,
             layer,
-            rows.begin,
-            rows.end,
+            rows.begin..rows.end,
         )
     }
     fn gdn_alpha_beta(&mut self, layer: usize, rows: Rows) -> Result<()> {
@@ -62,8 +61,7 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
             OriginalVerifyGdnStage::AlphaBeta,
             self.capture,
             layer,
-            rows.begin,
-            rows.end,
+            rows.begin..rows.end,
         )
     }
     fn gdn_recurrence(&mut self, layer: usize, rows: Rows) -> Result<()> {
@@ -76,8 +74,7 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
             OriginalVerifyGdnStage::Recurrence,
             self.capture,
             layer,
-            rows.begin,
-            rows.end,
+            rows.begin..rows.end,
         )
     }
     fn qsa_index_k(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
@@ -95,7 +92,7 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
     }
     fn qsa_indexer_append(&mut self, layer: usize, rows: Rows) -> Result<()> {
         let base = &self.resources.base;
-        base.qsa.capture_append_rows(&base.journal, self.capture, layer, rows.begin, rows.end)
+        base.qsa.capture_append_rows(&base.journal, self.capture, layer, rows.begin..rows.end)
     }
     fn qsa_q_path(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
         self.plan_launch(|p| p.qsa_q_path(q, rows, batched))

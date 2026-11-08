@@ -6,8 +6,9 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::qwen_forward::executor::{PrefillStepProduct, StepCaches, StepRequest, TargetStepProduct};
+use crate::qwen_forward::mtp::KnownNext;
 use crate::qwen_forward::mtp::MtpChunkNumericSnapshot;
-use crate::qwen_forward::mtp_decode::{KnownNextEdge, MtpDecoder};
+use crate::qwen_forward::mtp_decode::MtpDecoder;
 use crate::qwen_forward::session::ResetReplaySnapshot;
 
 const HOST_REMAINING: usize = 512 * 1024 * 1024;
@@ -113,7 +114,7 @@ impl Rig<'_, '_, '_, '_, '_, '_> {
                 .warm_prefill(
                     self.binding,
                     self.session,
-                    KnownNextEdge { source: &source, known_next: successor },
+                    KnownNext { source: &source, next_token: successor },
                     self.moe,
                 )
                 .expect("scalar known-next warm refused");
@@ -138,16 +139,11 @@ impl Rig<'_, '_, '_, '_, '_, '_> {
     ) -> (ResetReplaySnapshot, MtpChunkNumericSnapshot) {
         let (binding, next) = (self.binding, ids.next);
         draft
-            .warm_retained(binding, self.session, KnownNextEdge { source, known_next: next }, self.moe)
+            .warm_retained(binding, self.session, KnownNext { source, next_token: next }, self.moe)
             .expect("scalar retained edge refused");
         let continuation = self.prefill(ids, (next, 4), "scalar continuation refused");
         draft
-            .warm_prefill(
-                binding,
-                self.session,
-                KnownNextEdge { source: &continuation, known_next: ids.follow },
-                self.moe,
-            )
+            .warm_prefill(binding, self.session, KnownNext { source: &continuation, next_token: ids.follow }, self.moe)
             .expect("scalar continuation warm refused");
         let state = self.snapshot("scalar continuation state invalid");
         (state, draft.test_chunk_snapshot())
@@ -235,7 +231,7 @@ impl Rig<'_, '_, '_, '_, '_, '_> {
         let (binding, next) = (self.binding, ids.next);
         candidate.validate_resume(binding, self.session, &actual, &[0, 1, 0, 1]).expect("chunk resume fence refused");
         candidate
-            .warm_retained(binding, self.session, KnownNextEdge { source: &actual, known_next: next }, self.moe)
+            .warm_retained(binding, self.session, KnownNext { source: &actual, next_token: next }, self.moe)
             .expect("chunk retained edge refused");
     }
 
@@ -245,7 +241,7 @@ impl Rig<'_, '_, '_, '_, '_, '_> {
         let warm = candidate.warm_prefill(
             self.binding,
             self.session,
-            KnownNextEdge { source: &continuation, known_next: ids.follow },
+            KnownNext { source: &continuation, next_token: ids.follow },
             self.moe,
         );
         warm.expect("chunk continuation warm refused");

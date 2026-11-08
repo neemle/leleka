@@ -2,12 +2,14 @@
 //! snapshots/index prefixes are the actual completed driver products; no host
 //! residual or query/selection certificate is fabricated.
 use super::super::dense_weight_cache::QsaResident;
+use super::super::qsa_attention::PromptDevices;
+use super::super::qsa_prompt_index::PromptChunkOwners;
 use super::super::session::{TargetStepOrigin, chunk::QwenChunkTxn};
 use super::*;
 use leleka_cuda_driver::{
     CompletedQsaKvAppend, NativeBatchWorkspace, OriginalDeviceBlock, OriginalDeviceGrRead, OriginalQsaDeviceSelection,
     OriginalQsaPromptDevice, OriginalQsaPromptWeights, QsaChunkPrior, QsaIndexPrior, QsaKvAppendTarget, QsaNativeKind,
-    QsaNativeWeight, QsaPromptAttention, QsaPromptIndexState, QsaPromptKv, QsaPromptStage,
+    QsaNativeWeight, QsaPromptIndexState, QsaPromptKv,
 };
 const ROLES: [QsaMatrixRole; 6] = [
     QsaMatrixRole::K,
@@ -223,17 +225,13 @@ impl<'lease, 'arena, 'loan, 'ctx> PromptDeviceQsaSelection<'lease, 'arena, 'loan
         let (out, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
         Ok((context, out, kind))
     }
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn complete(
         self,
-        model: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
-        chunk: &QwenChunkTxn<'_, '_>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        kv: &mut QsaPromptKv<'ctx>,
-        stage: &mut QsaPromptStage<'ctx>,
-        attention: &mut QsaPromptAttention<'ctx>,
+        owners: PromptChunkOwners<'_, 'ctx, '_, '_>,
+        devices: PromptDevices<'_, 'ctx>,
     ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, PromptDeviceQsaState<'ctx>)> {
+        let PromptChunkOwners { binding: model, cache, chunk } = owners;
+        let PromptDevices { kv, stage, attention, workspace } = devices;
         let (ctx, out, kind) = self.check_inputs(model, cache, chunk)?;
         let Self { binding, origin, context, layer, prior, provider, identities, selected } = self;
         let snapshot = prior.native_snapshot(kv)?;

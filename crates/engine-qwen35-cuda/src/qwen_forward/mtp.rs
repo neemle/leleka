@@ -38,6 +38,16 @@ pub(super) struct MtpInput {
     frame: MtpFrame,
     streams: Box<[f32]>,
 }
+/// The target step product a draft input extends together with the known next token it is conditioned on.
+pub(crate) struct KnownNext<'a, P> {
+    pub(crate) source: &'a P,
+    pub(crate) next_token: TokenId,
+}
+/// The target session and the draft session that one MTP draft step advances together.
+pub(super) struct StepSessions<'a, 'driver, 'draft> {
+    pub(super) target: &'a mut QwenSession<'driver>,
+    pub(super) draft: &'draft mut MtpSession,
+}
 /// A completed draft with its exact post-MLP residual. Only this composer can
 /// publish draft state after the reused main output head finishes successfully.
 pub(super) struct MtpStepProduct {

@@ -7,7 +7,8 @@ use super::*;
 use super::super::super::gdn::chunk_device::{ChunkEdge, GdnChunkDevice};
 use super::super::super::gdn::{GdnPrior, PromptLayer, PromptProgram, PromptSource};
 use super::super::super::qsa_index::prompt_device::resident_device::{
-    ResidentQsaCompleted, ResidentQsaLayer, ResidentQsaPrior, ResidentQsaSelection, ResidentSealOwners,
+    ResidentCompleteDevices, ResidentPrepareDevices, ResidentQsaCompleted, ResidentQsaLayer, ResidentQsaOwners,
+    ResidentQsaPrior, ResidentQsaSelection, ResidentSealOwners,
 };
 use super::super::super::session::chunk::{GdnChunkRow, GdnChunkSeal, GdnChunkStart};
 use std::cell::RefMut;
@@ -122,11 +123,11 @@ pub(in super::super) fn produce_original_gdn<'arena, 'loan, 'ctx>(
 }
 
 /// The devices of one resident QSA layer: its index/KV owner, the prompt producer, the transport and the attention.
-pub(in super::super) struct QsaLayerDevices<'a, 'ctx> {
-    pub(in super::super) layer_owner: &'a mut ResidentQsaLayer<'ctx>,
-    pub(in super::super) qsa: &'a mut leleka_cuda_driver::OriginalQsaResidentPromptDevice<'ctx>,
-    pub(in super::super) transport: &'a mut leleka_cuda_driver::OriginalQsaResidentTransport<'ctx>,
-    pub(in super::super) attention: &'a mut leleka_cuda_driver::OriginalQsaResidentAttention<'ctx>,
+pub(in crate::qwen_forward) struct QsaLayerDevices<'a, 'ctx> {
+    pub(in crate::qwen_forward) layer_owner: &'a mut ResidentQsaLayer<'ctx>,
+    pub(in crate::qwen_forward) qsa: &'a mut leleka_cuda_driver::OriginalQsaResidentPromptDevice<'ctx>,
+    pub(in crate::qwen_forward) transport: &'a mut leleka_cuda_driver::OriginalQsaResidentTransport<'ctx>,
+    pub(in crate::qwen_forward) attention: &'a mut leleka_cuda_driver::OriginalQsaResidentAttention<'ctx>,
 }
 
 /// One prompt QSA layer between its host setup and its stage: inputs, prior and the batch workspace.
@@ -166,16 +167,9 @@ impl<'a, 's, 'ctx> QsaLayerRun<'a, 's, 'ctx> {
     ) -> Result<ResidentQsaSelection<'lease, 'index, 'a, 'arena, 'loan, 'ctx>> {
         layer_owner.begin_prefix(&mut self.workspace, transport, &self.prior, &read)?;
         let session = self.txn.original_session();
-        let prepared = layer_owner.prepare(
-            self.binding,
-            self.dense,
-            session,
-            &self.inputs,
-            &self.prior,
-            qsa,
-            read,
-            &mut self.workspace,
-        );
+        let owners = ResidentQsaOwners { binding: self.binding, cache: self.dense, session };
+        let devices = ResidentPrepareDevices { producer: qsa, read, workspace: &mut self.workspace };
+        let prepared = layer_owner.prepare(owners, &self.inputs, &self.prior, devices);
         let selected = match prepared {
             Ok(selected) => selected,
             Err(error) => {
@@ -193,7 +187,9 @@ impl<'a, 's, 'ctx> QsaLayerRun<'a, 's, 'ctx> {
         attention: &mut leleka_cuda_driver::OriginalQsaResidentAttention<'ctx>,
     ) -> Result<(OriginalDeviceBlock<'arena, 'loan, 'ctx>, ResidentQsaCompleted<'index, 'a, 'ctx>)> {
         let session = self.txn.original_session();
-        let done = selected.complete(self.binding, self.dense, session, &mut self.workspace, transport, attention)?;
+        let owners = ResidentQsaOwners { binding: self.binding, cache: self.dense, session };
+        let devices = ResidentCompleteDevices { workspace: &mut self.workspace, stage: transport, attention };
+        let done = selected.complete(owners, devices)?;
         self.lap.at(3, "complete (kv, attention, out)");
         Ok(done)
     }
@@ -251,7 +247,7 @@ impl<'weight, 'source, 'arena, 'loan, 'ctx> PromptDeviceNormedRows<'weight, 'sou
         if index != self.sources.validated {
             return Err(Error::IdentityMismatch);
         }
-        let id = self.sources.current(binding, cache, txn, index, role)?;
+        let id = self.sources.current(PromptWeights::new(binding, cache), txn, index, role)?;
         self.sources.validated += 1;
         Ok(id)
     }
@@ -285,7 +281,7 @@ impl<'weight, 'source, 'arena, 'loan, 'ctx> PromptDeviceNormedRows<'weight, 'sou
             return Err(Error::IdentityMismatch);
         }
         let [gamma, down, up, inject] = cache.gr_buffers(resident)?.map(|w| w.ok_or(Error::IdentityMismatch));
-        run_transfer(binding, cache, context, producer, (), |producer, workspace| {
+        run_transfer(PromptWeights::new(binding, cache), context, producer, (), |producer, workspace| {
             producer
                 .read_gr_normed(device, workspace, [gamma?, down?, up?, inject?], resident.weights.epsilon())
                 .map_err(micro_driver_error)
@@ -310,9 +306,10 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         self.sources.validate(binding, cache)?;
         let context = self.sources.context;
         let span = inject_span(context);
-        let device = run_transfer(binding, cache, context, producer, span, |producer, workspace| {
-            producer.inject_gr_fused(block, workspace, gamma, epsilon).map_err(micro_driver_error)
-        })?;
+        let device =
+            run_transfer(PromptWeights::new(binding, cache), context, producer, span, |producer, workspace| {
+                producer.inject_gr_fused(block, workspace, gamma, epsilon).map_err(micro_driver_error)
+            })?;
         self.sources.validate(binding, cache)?;
         if let Some(phase) = self.sources.original_phase()? {
             phase.inject(self.sources.role, next_role)?;

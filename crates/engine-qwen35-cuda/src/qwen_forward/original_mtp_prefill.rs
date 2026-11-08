@@ -7,7 +7,7 @@ use super::*;
 use crate::model_binding::qwen4exp_input::{MtpKind, MtpRole};
 use leleka_cuda_driver::{
     CompletedDraftKv, DraftKvOutcome, DraftKvPolicy, DraftKvSources, MtpInt8Snapshot, MtpOriginalInt8,
-    NativeBatchWorkspace, OriginalMtpEmbedding, OriginalMtpPrefill, OriginalMtpPrefillWeights, PrefillRows, RecordRun,
+    OriginalMtpEmbedding, OriginalMtpPrefill, OriginalMtpPrefillWeights, PrefillRows, RecordRun,
 };
 
 /// Affine runtime handoff. Does not publish either canonical target or draft.

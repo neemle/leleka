@@ -2,6 +2,7 @@
 //! host inputs; the R payload then stays in one affine device arena. End-only
 //! state is never relabelled as an earlier causal row or scalar transaction.
 use super::super::dense_weight_cache::DenseWeightCache;
+use super::super::prompt_device_rows::PromptWeights;
 use super::super::qsa_index::prompt_device::resident_device::{
     ParkedLayerSpan, ResidentQsaLayer, ResidentQsaPrior, ResidentQsaSeal,
 };
@@ -11,7 +12,7 @@ use std::cell::{Cell, RefCell};
 pub(in crate::qwen_forward) mod draft;
 #[path = "session_original_prompt/prompt_txn_owners.rs"]
 mod prompt_txn_owners;
-pub(in crate::qwen_forward) use prompt_txn_owners::{DraftRollback, PromptPublication, PromptWeights};
+pub(in crate::qwen_forward) use prompt_txn_owners::{DraftRollback, PromptPublication};
 
 /// Actual tokenized request owner. Known-next conditioning IDs are read from
 /// this same immutable input, never from a sampled or caller-labelled token.

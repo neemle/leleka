@@ -3,9 +3,11 @@
 
 use super::{
     contract::{Dimension, Error, Position, Result, TokenId},
-    executor::{PrefillStepProduct, QwenForward, TargetStepProduct},
+    executor::{
+        PrefillStepProduct, QwenForward, TargetStepProduct, VerificationChunk, VerificationSource, WindowCaches,
+    },
     kar_ple_cache::KarPleCache,
-    mtp::{self, MtpInput, MtpSession, reserve},
+    mtp::{self, KnownNext, MtpInput, MtpSession, StepSessions, reserve},
     output::OutputStage,
     session::QwenSession,
 };
@@ -192,4 +194,4 @@ use first_seed_reuse_enabled_fn::needed_draft_predictions;
 use first_seed_reuse_enabled_fn::window_limit;
 #[allow(unused_imports)]
 use first_seed_reuse_enabled_fn::window_stage_error;
-pub(crate) use window_request::{DraftHeadOwners, KnownNextEdge, MtpWindowRequest, WindowOwners};
+pub(crate) use window_request::{DraftHeadOwners, MtpWindowRequest, WindowOwners};

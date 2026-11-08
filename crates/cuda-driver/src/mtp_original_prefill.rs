@@ -162,7 +162,7 @@ pub use scalar::{
     CompletedOriginalMtpDraft, OriginalMtpDraftProgram, OriginalMtpDrafter, OriginalMtpForwardProgram,
     OriginalMtpFullForward, OriginalMtpFullPolicy, OriginalMtpGrVariant, OriginalMtpRetainedFullWeights,
     OriginalMtpRetainedPrefix, OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill,
-    OriginalMtpStepOutput,
+    OriginalMtpStepOutput, ScalarDraftKvSources,
 };
 
 #[path = "mtp_original_prefill/impl_completeddraftkv.rs"]

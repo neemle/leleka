@@ -12,8 +12,8 @@ use super::model::{
     StateRegion, StreamMap,
 };
 use leleka_cuda_driver::{
-    OriginalIdxKind, OriginalKvLayer, OriginalKvPool, OriginalQsaFacts, OriginalRegion, OriginalSessionBytes,
-    OriginalSessionControl, OriginalSessionFacts,
+    OriginalIdxKind, OriginalKvLayer, OriginalKvPool, OriginalQsaFacts, OriginalRegion, OriginalRingBlocks,
+    OriginalSessionBytes, OriginalSessionControl, OriginalSessionFacts,
 };
 
 fn layer(l: KvLayer) -> OriginalKvLayer {
@@ -198,7 +198,8 @@ impl<T: OriginalSessionBytes> StateMemory for OriginalDevice<T> {
     }
 
     fn restore_ring(&mut self, l: KvLayer, format: i32, blocks: RingBlocks) -> Result<(), String> {
-        self.session.restore_ring(layer(l), format, blocks.begin, blocks.end, blocks.slots).map_err(text)
+        let blocks = OriginalRingBlocks { begin: blocks.begin, end: blocks.end, slots: blocks.slots };
+        self.session.restore_ring(layer(l), format, blocks).map_err(text)
     }
 }
 

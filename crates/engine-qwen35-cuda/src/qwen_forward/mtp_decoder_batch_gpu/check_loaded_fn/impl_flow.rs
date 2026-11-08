@@ -2,7 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
-use crate::qwen_forward::mtp_decode::KnownNextEdge;
+use crate::qwen_forward::mtp::KnownNext;
 
 impl<'ctx> Flow<'_, 'ctx, '_, '_, '_, '_> {
     pub(super) fn step(&mut self, token: TokenId, position: u64) -> Result<TargetStepProduct> {
@@ -11,7 +11,7 @@ impl<'ctx> Flow<'_, 'ctx, '_, '_, '_, '_> {
     }
     pub(super) fn warm(&mut self, draft: &mut MtpDecoder, source: &TargetStepProduct, token: TokenId) -> Result<()> {
         let native = self.cache_slot.as_mut().unwrap();
-        draft.warm_retained(self.shared.binding, &mut self.target, KnownNextEdge { source, known_next: token }, native)
+        draft.warm_retained(self.shared.binding, &mut self.target, KnownNext { source, next_token: token }, native)
     }
     pub(super) fn observe(&self, source: &TargetStepProduct) -> Expected {
         observe(self.shared.binding, &self.target, self.shared.output, source)

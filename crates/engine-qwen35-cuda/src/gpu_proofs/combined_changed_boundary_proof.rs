@@ -1,6 +1,6 @@
 //! Private sole new changed-path model gate; actual source identity/load preserved.
 use super::*;
-use crate::qwen_forward::executor::{LoadedCaches, LoadedOwners};
+use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners as LoadedTarget;
 use std::env;
 #[path = "combined_changed_boundary_proof/rig.rs"]
 pub(super) mod rig;
@@ -37,8 +37,7 @@ fn pinned_single_load_layer0_and_window_boundaries() {
     let layer0 = owners.run(&binding, &context, QwenForward::test_layer0_pair_on_loaded);
     let window = matches!(&layer0, Ok(Ok(_))).then(|| {
         owners.run(&binding, &context, |binding, session, output, kar, moe, dense| {
-            let caches = LoadedCaches { kar, moe, dense };
-            QwenForward::test_window_boundaries_on_loaded(binding, session, LoadedOwners { output, caches })
+            QwenForward::test_window_boundaries_on_loaded(LoadedTarget { binding, session, output, kar, moe, dense })
         })
     });
     let mut teardown = owners.close(true);

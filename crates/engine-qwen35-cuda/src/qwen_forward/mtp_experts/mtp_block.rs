@@ -1,6 +1,6 @@
 //! Moved out of the parent module by STRA-338.
 
-use super::mtp_expert_transport::{ExpertWeights, SelectedRoute};
+use super::mtp_expert_transport::SelectedRoute;
 #[allow(unused_imports)]
 use super::*;
 
@@ -46,7 +46,8 @@ impl MtpExpertStage {
         let context = session.mtp_context()?;
         preflight(context, DEVICE_PEAK)?;
         let (ids, weights) = route_mixed(context, binding, input, cache)?;
-        let output = compose_bound(context, binding, input, session, ids, weights, cache, Rc::clone(failed))?;
+        let call = Bound { context, binding, session, cache };
+        let output = compose_bound(call, input, ids, weights, Rc::clone(failed))?;
         validate_values(&output, N)?;
         input.frame().validate(binding, session)?;
         Ok(MtpBlock { frame: input.frame().clone(), output })
@@ -97,7 +98,7 @@ impl<'a, 'k> Bound<'a, '_, '_, 'k> {
         }
         Ok(weights)
     }
-    pub(super) fn weights(&self) -> Result<BoundWeights<'a, 'k>> {
+    pub(super) fn weights(&self) -> Result<ExpertWeights<'a, 'k>> {
         self.cache.validate(self.binding, self.context)?;
         let bank = self.cache.mtp_bank(self.binding, self.context)?;
         let shared = [
@@ -106,18 +107,18 @@ impl<'a, 'k> Bound<'a, '_, '_, 'k> {
             self.matrix(MtpRole::SharedDown, (MtpKind::Q8_0, N, FF))?,
             self.matrix(MtpRole::SharedScalar, (MtpKind::Bf16, 1, N))?,
         ];
-        Ok(BoundWeights { bank, shared })
+        Ok(ExpertWeights { bank, shared })
     }
     pub(super) fn compose(
         &self,
-        frame: &MtpFrame,
         input: &MtpMlpReady,
-        weights: BoundWeights<'_, '_>,
+        weights: ExpertWeights<'_, '_>,
         picks: ([u32; K], [f32; K]),
         failed: Rc<Cell<bool>>,
     ) -> Result<Box<[f32]>> {
+        let frame = input.frame();
         let (ids, route_weights) = picks;
-        let BoundWeights { bank, shared } = weights;
+        let ExpertWeights { bank, shared } = weights;
         if self.cache.requires_iq3_mmq_admission() {
             let (binding, context, session) = (self.binding, self.context, self.session);
             let cache = self.cache;
@@ -139,23 +140,19 @@ impl<'a, 'k> Bound<'a, '_, '_, 'k> {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) fn compose_bound(
-    context: &Context<'_>,
-    binding: &ModelBinding,
+    call: Bound<'_, '_, '_, '_>,
     input: &MtpMlpReady,
-    session: &QwenSession<'_>,
     ids: [u32; K],
     weights: [f32; K],
-    cache: &MoeWeightCache<'_>,
     failed: Rc<Cell<bool>>,
 ) -> Result<Box<[f32]>> {
     // Only this current frame-bound invocation can supply the numeric helper.
     // No device product escapes to a later draft position or rollback epoch.
-    let call = Bound { context, binding, session, cache };
+    let (binding, session) = (call.binding, call.session);
     let frame = input.frame().clone();
     call.admit(&frame)?;
-    let values = call.compose(&frame, input, call.weights()?, (ids, weights), failed)?;
+    let values = call.compose(input, call.weights()?, (ids, weights), failed)?;
     frame.validate(binding, session)?;
     if !frame.same(input.frame()) {
         return Err(Error::IdentityMismatch);

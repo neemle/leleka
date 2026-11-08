@@ -3,6 +3,7 @@
 use super::impl_moeweightcache_3::shared_keys_fn::{raw_shared_buffers, shared_descriptors};
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::mtp_experts::fixed_workspace::{ExpertInputs, FrameAnchor, WorkspaceClaim};
 
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Source-descriptor admission precedes all fills. Requested entries cannot
@@ -118,19 +119,10 @@ impl<'ctx> MoeWeightCache<'ctx> {
         failed: &Rc<Cell<bool>>,
     ) -> Result<Box<[f32]>> {
         let mut slot = self.mtp_experts.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
-        slot.as_mut().ok_or(Error::IdentityMismatch)?.compose(
-            binding,
-            &self.mmq_owner,
-            context,
-            frame,
-            session,
-            bank,
-            shared,
-            mixed,
-            ids,
-            weights,
-            Rc::clone(failed),
-        )
+        let anchor = FrameAnchor { binding, frame, session };
+        let claim = WorkspaceClaim { owner: &self.mmq_owner, context };
+        let inputs = ExpertInputs { bank, shared, mixed, ids, weights };
+        slot.as_mut().ok_or(Error::IdentityMismatch)?.compose(anchor, claim, inputs, Rc::clone(failed))
     }
     pub(in super::super::super) fn has_mtp_kv_ring(&self) -> Result<bool> {
         let slot = self.mtp_kv.try_borrow().map_err(|_| Error::IdentityMismatch)?;
@@ -145,8 +137,11 @@ impl<'ctx> MoeWeightCache<'ctx> {
     ) -> Result<()> {
         self.validate(binding, context)?;
         let mut slot = self.mtp_kv.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
-        let result =
-            slot.as_mut().ok_or(Error::IdentityMismatch)?.prepare(binding, context, &self.mmq_owner, next, frame);
+        let result = slot.as_mut().ok_or(Error::IdentityMismatch)?.prepare(
+            MtpKvClaim { binding, context, owner: &self.mmq_owner },
+            next,
+            frame,
+        );
         if context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) {
             self.failed.set(true);
         }

@@ -40,6 +40,7 @@ pub(crate) struct DenseCacheCounters {
 }
 /// What a resident-key selection scores: the candidate prior whose keys are searched, the index query vector and the
 /// token position being selected for.
+#[derive(Clone, Copy)]
 pub(super) struct QsaSelectionRequest<'a> {
     pub(super) candidate: &'a QsaPrior,
     pub(super) index_query: &'a [f32],

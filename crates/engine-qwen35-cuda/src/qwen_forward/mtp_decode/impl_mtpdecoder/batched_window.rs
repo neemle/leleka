@@ -81,7 +81,8 @@ impl MtpDecoder {
         };
         // Pure complete-state admission before any draft/canonical mutation.
         let budget = capacity_budget(cache, host_remaining)?;
-        let capacity = QwenForward::mtp_target_window_capacity(binding, source, eos, target, limit, budget)?;
+        let source = VerificationSource { product: source, eos };
+        let capacity = QwenForward::mtp_target_window_capacity(binding, source, target, limit, budget)?;
         Ok(BatchedPlan { first, limit, reuse_first_seed, seed_host_charge, host_remaining, capacity })
     }
 
@@ -132,7 +133,8 @@ impl MtpDecoder {
             };
             let input = self.batched_chain_input(cx, owners, previous.as_ref(), candidate)?;
             let seed_frame = plan.seed_frame(previous.is_none(), &input);
-            let product = mtp::step(binding, owners.target, &mut self.draft, input, cx.output, owners.cache)?;
+            let sessions = StepSessions { target: &mut *owners.target, draft: &mut self.draft };
+            let product = mtp::step(binding, sessions, input, cx.output, owners.cache)?;
             first_seed = self.capture_seed(plan, seed_frame)?.or(first_seed);
             st.candidates.push(product.predicted(binding, owners.target)?);
             previous = Some(product);
@@ -158,7 +160,10 @@ impl MtpDecoder {
         let (target, cache) = (&*owners.target, &*owners.cache);
         match previous {
             Some(product) => MtpInput::from_previous(cx.binding, target, &self.draft, product, cache),
-            None => MtpInput::from_target(cx.binding, target, &self.draft, cx.source, candidate, cache),
+            None => {
+                let next = KnownNext { source: cx.source, next_token: candidate };
+                MtpInput::from_target(cx.binding, target, &self.draft, next, cache)
+            }
         }
     }
 
@@ -197,7 +202,8 @@ impl MtpDecoder {
         if cancelled() {
             return Err(MtpWindowError::Cancelled);
         }
-        let input = MtpInput::from_target(binding, owners.target, &self.draft, source, cx.plan.first, owners.cache)?;
+        let next = KnownNext { source, next_token: cx.plan.first };
+        let input = MtpInput::from_target(binding, owners.target, &self.draft, next, owners.cache)?;
         mtp::warm_step(binding, owners.target, &mut self.draft, input, owners.cache)?;
         Ok(())
     }
@@ -221,15 +227,16 @@ impl MtpDecoder {
         let (source, eos, output, dense) = (cx.source, cx.eos, cx.output, cx.dense_cache);
         let (kar, proposals, host) = (kar_cache.as_deref_mut(), &st.candidates[..rows], plan.host_remaining);
         let observer = observe_cancel(cancelled, &mut fired);
-        let prepared = QwenForward::prepare_mtp_target_window(
-            binding, source, proposals, eos, target, output, kar, cache, dense, host, observer,
-        );
+        let source = VerificationSource { product: source, eos };
+        let chunk = VerificationChunk { binding, source, proposals, output, dense_cache: dense, host_remaining: host };
+        let prepared = QwenForward::prepare_mtp_target_window(chunk, target, kar, cache, observer);
         let pending = prepared.map_err(|error| window_stage_error(error, fired))?;
         cx.check_accepted(pending.accepted_rows(), rows)?;
         st.tokens.extend_from_slice(&st.candidates[..pending.accepted_rows()]);
         let mut fired = false;
         let observer = observe_cancel(cancelled, &mut fired);
-        let published = pending.publish_joint_with_gdn_replay(binding, &mut self.draft, cache, Some(dense), observer);
+        let caches = WindowCaches { moe: cache, dense: Some(dense) };
+        let published = pending.publish_joint_with_gdn_replay(binding, &mut self.draft, caches, observer);
         published.map_err(|error| window_stage_error(error, fired))
     }
 

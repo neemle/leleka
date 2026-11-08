@@ -41,12 +41,11 @@ type Legacy = (Box<[f32]>, Box<[f32]>, Box<[f32]>);
 fn original_transfer_chain(
     context: &Context<'_>,
     query: &[f32],
-    keys: &[u8],
-    values: &[u8],
+    kv: SelectedKvBytes<'_>,
     gate: &[f32],
-    width: u32,
     matrix: &DeviceBuffer<'_>,
 ) -> Legacy {
+    let SelectedKvBytes { keys, values, width } = kv;
     let q = upload(context, query).unwrap();
     let k = upload_bytes(context, keys).unwrap();
     let v = upload_bytes(context, values).unwrap();
@@ -107,9 +106,10 @@ fn prove_pair(context: &Context<'_>, matrix: &DeviceBuffer<'_>, failed: &Rc<Cell
     let query_bits: Vec<u32> = query.iter().map(|v| v.to_bits()).collect();
     let gate_bits: Vec<u32> = gate.iter().map(|v| v.to_bits()).collect();
     let (keys, values) = half_kv(width as usize, zero);
-    let legacy = original_transfer_chain(context, &query, &keys, &values, &gate, width, matrix);
+    let kv = SelectedKvBytes { keys: &keys, values: &values, width };
+    let legacy = original_transfer_chain(context, &query, kv, &gate, matrix);
     let charged = context.allocated_bytes();
-    let attended = attend_retained(context, &query, &keys, &values, width, failed.clone()).unwrap();
+    let attended = attend_retained(context, &query, kv, failed.clone()).unwrap();
     exact(&attended.values, &legacy.0);
     assert_eq!(context.allocated_bytes(), charged + Q * 4);
     let gated = gate_retained(context, attended, &gate).unwrap();
@@ -126,6 +126,17 @@ fn prove_pair(context: &Context<'_>, matrix: &DeviceBuffer<'_>, failed: &Rc<Cell
     assert_eq!(query.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), query_bits);
     assert_eq!(gate.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), gate_bits);
     println!("QSA_RETAINED PAIR width={width} zero={zero} exact_words=14848");
+}
+
+/// The retained attend of one selected cell; the refusal cases share this call shape.
+fn attend_one_cell<'ctx>(
+    context: &'ctx Context<'ctx>,
+    query: &[f32],
+    keys: &[u8],
+    values: &[u8],
+    failed: &Rc<Cell<bool>>,
+) -> Result<QsaAttended<'ctx>> {
+    attend_retained(context, query, SelectedKvBytes { keys, values, width: 1 }, failed.clone())
 }
 
 /// The finite one-cell inputs the refusal cases start from.
@@ -146,14 +157,11 @@ fn prove_attend_refusals(context: &Context<'_>, failed: &Rc<Cell<bool>>, inputs:
     let RefusalInputs { query, keys, values, .. } = inputs;
     for width in [0, 2052] {
         assert_eq!(
-            attend_retained(context, query, keys, values, width, failed.clone()).err(),
+            attend_retained(context, query, SelectedKvBytes { keys, values, width }, failed.clone()).err(),
             Some(Error::InvalidDimension)
         );
     }
-    assert_eq!(
-        attend_retained(context, &query[..Q - 1], keys, values, 1, failed.clone()).err(),
-        Some(Error::InvalidDimension)
-    );
+    assert_eq!(attend_one_cell(context, &query[..Q - 1], keys, values, failed).err(), Some(Error::InvalidDimension));
     prove_finite_refusals(context, failed, inputs);
 }
 
@@ -162,22 +170,19 @@ fn prove_finite_refusals(context: &Context<'_>, failed: &Rc<Cell<bool>>, inputs:
     let RefusalInputs { query, keys, values, .. } = inputs;
     let mut bad_query = query.clone();
     bad_query[Q - 1] = f32::from_bits(0x7fc00001);
-    assert_eq!(attend_retained(context, &bad_query, keys, values, 1, failed.clone()).err(), Some(Error::NonFinite));
-    assert_eq!(
-        attend_retained(context, query, &keys[..1022], values, 1, failed.clone()).err(),
-        Some(Error::InvalidDimension)
-    );
+    assert_eq!(attend_one_cell(context, &bad_query, keys, values, failed).err(), Some(Error::NonFinite));
+    assert_eq!(attend_one_cell(context, query, &keys[..1022], values, failed).err(), Some(Error::InvalidDimension));
     let mut bad_keys = keys.clone();
     bad_keys[1022..].copy_from_slice(&0x7c00u16.to_le_bytes());
-    assert_eq!(attend_retained(context, query, &bad_keys, values, 1, failed.clone()).err(), Some(Error::NonFinite));
+    assert_eq!(attend_one_cell(context, query, &bad_keys, values, failed).err(), Some(Error::NonFinite));
     let mut bad_values = values.clone();
     bad_values[1022..].copy_from_slice(&0x7e01u16.to_le_bytes());
-    assert_eq!(attend_retained(context, query, keys, &bad_values, 1, failed.clone()).err(), Some(Error::NonFinite));
+    assert_eq!(attend_one_cell(context, query, keys, &bad_values, failed).err(), Some(Error::NonFinite));
     // All operands are finite, but the original F32 dot overflows. The actual
     // retained attention's full D2H rejects before a gate can mask the failure.
+    let overflowing_keys = 0x7bffu16.to_le_bytes().repeat(512);
     assert_eq!(
-        attend_retained(context, &vec![f32::MAX; Q], &0x7bffu16.to_le_bytes().repeat(512), values, 1, failed.clone())
-            .err(),
+        attend_one_cell(context, &vec![f32::MAX; Q], &overflowing_keys, values, failed).err(),
         Some(Error::NonFinite)
     );
     assert_eq!(context.allocated_bytes(), 0);
@@ -190,11 +195,11 @@ fn prove_gate_refusals(context: &Context<'_>, foreign: &Context<'_>, failed: &Rc
     bad_gate[Q - 1] = f32::NAN;
     for malformed in [&bad_gate[..], &gate[..Q - 1]] {
         let expected = if malformed.len() == Q { Error::NonFinite } else { Error::InvalidDimension };
-        let attended = attend_retained(context, query, keys, values, 1, failed.clone()).unwrap();
+        let attended = attend_one_cell(context, query, keys, values, failed).unwrap();
         assert_eq!(gate_retained(context, attended, malformed).err(), Some(expected));
         assert_eq!(context.allocated_bytes(), 0);
     }
-    let attended = attend_retained(context, query, keys, values, 1, failed.clone()).unwrap();
+    let attended = attend_one_cell(context, query, keys, values, failed).unwrap();
     assert_eq!(gate_retained(foreign, attended, gate).err(), Some(Error::IdentityMismatch));
     assert_eq!(context.allocated_bytes(), 0);
     assert_eq!(foreign.allocated_bytes(), 0);
@@ -202,7 +207,7 @@ fn prove_gate_refusals(context: &Context<'_>, foreign: &Context<'_>, failed: &Rc
 
 fn prove_out_refusals(context: &Context<'_>, foreign: &Context<'_>, failed: &Rc<Cell<bool>>, inputs: &RefusalInputs) {
     let RefusalInputs { query, gate, keys, values } = inputs;
-    let attended = attend_retained(context, query, keys, values, 1, failed.clone()).unwrap();
+    let attended = attend_one_cell(context, query, keys, values, failed).unwrap();
     let gated = gate_retained(context, attended, gate).unwrap();
     assert_eq!(gated.buffer(foreign).err(), Some(Error::IdentityMismatch));
     let malformed = upload_bytes(context, &[0; 2]).unwrap();
@@ -238,7 +243,7 @@ fn prove_sticky_failure(
 ) {
     let RefusalInputs { query, keys, values, .. } = inputs;
     failed.set(true);
-    assert_eq!(attend_retained(context, query, keys, values, 1, failed.clone()).err(), Some(Error::CudaExecution));
+    assert_eq!(attend_one_cell(context, query, keys, values, failed).err(), Some(Error::CudaExecution));
     assert_eq!(gated.buffer(context).err(), Some(Error::CudaExecution));
     assert_eq!(
         super::super::qsa_index::project_out_numeric(context, &matrix, QsaMatrixKind::Bf16, &gated, failed).err(),
