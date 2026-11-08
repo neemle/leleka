@@ -20,4 +20,7 @@ mod impl_originalmtpscalarprefill_7;
 #[path = "impl_originalmtpscalarprefill/impl_originalmtpscalarprefill_8.rs"]
 mod impl_originalmtpscalarprefill_8;
 #[allow(unused_imports)]
-use impl_originalmtpscalarprefill_6::{Cap, ExternalOwners, GrRows, GroupIo, ScalarCall, ScalarStaged};
+use impl_originalmtpscalarprefill_6::{
+    Cap, ExternalOwners, GrRows, GroupIo, GroupSpan, PagePublication, ScalarCall, ScalarGroupSources, ScalarOperands,
+    ScalarStaged,
+};

@@ -34,9 +34,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             cmds,
             1,
             0,
-            [10, t as u32, 1],
-            [32, 1, 1],
-            0,
+            LaunchShape::new([10, t as u32, 1], [32, 1, 1], 0),
             vec![
                 Arg::I32(kind),
                 Arg::U64(table),
@@ -59,9 +57,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             cmds,
             0,
             5,
-            [10, t as u32, 1],
-            [256, 1, 1],
-            0,
+            LaunchShape::new([10, t as u32, 1], [256, 1, 1], 0),
             vec![
                 Arg::U64(table),
                 Arg::U64(table + codes as u64),
@@ -101,20 +97,17 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         a: &PrefixAddrs,
         (kv, wh, kc, vc, row): (&DraftKvPolicy, &[BufferHandle; 11], u64, u64, usize),
     ) -> Result<()> {
-        let group = 0usize;
         let k = kc + (row * 2048) as u64;
         OriginalMtpScalarPrefill::kernel(
             cmds,
             2,
             9,
-            [2, 1, 1],
-            [256, 1, 1],
-            0,
+            LaunchShape::new([2, 1, 1], [256, 1, 1], 0),
             vec![Arg::U64(k), Arg::U64(wh[9].qwen_address()), Arg::U64(k), Arg::I32(256), Arg::F32(1e-6)],
         )?;
-        scalar.finite(cmds, k, 512, group, 12)?;
+        scalar.finite(cmds, k, 512, 12)?;
         Self::prefix_row_rope(cmds, kv, k, a.pos + (row * 96) as u64)?;
-        scalar.finite(cmds, k, 512, group, 13)?;
+        scalar.finite(cmds, k, 512, 13)?;
         Self::prefix_step_append(cmds, ring, (a.step + (row * 16) as u64, k, vc + (row * 2048) as u64))
     }
 
@@ -131,7 +124,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         }
         values.extend([Arg::U64(step), Arg::U64(k), Arg::U64(v), Arg::I32(2), Arg::I32(256), Arg::I32(4)]);
         values.extend(host.map(Arg::U64));
-        OriginalMtpScalarPrefill::kernel(cmds, 5, 0, [2, 4, 2], [64, 1, 1], 0, values)
+        OriginalMtpScalarPrefill::kernel(cmds, 5, 0, LaunchShape::new([2, 4, 2], [64, 1, 1], 0), values)
     }
 
     fn prefix_row_rope(cmds: &mut Vec<ScalarCommand>, kv: &DraftKvPolicy, k: u64, position: u64) -> Result<()> {
@@ -139,9 +132,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             cmds,
             3,
             1,
-            [4, 2, 1],
-            [32, 1, 1],
-            0,
+            LaunchShape::new([4, 2, 1], [32, 1, 1], 0),
             vec![
                 Arg::U64(k),
                 Arg::U64(k),
@@ -172,9 +163,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             cmds,
             3,
             3,
-            [64, 1, 1],
-            [256, 1, 1],
-            0,
+            LaunchShape::new([64, 1, 1], [256, 1, 1], 0),
             vec![
                 Arg::U64(ring.address(2)?),
                 Arg::U64(ring.address(3)?),

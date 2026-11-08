@@ -23,45 +23,39 @@ const SCALAR_EXTENTS: [usize; 11] = [
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     /// Literal cached device-input or mapped-input per-T graph scheduling.
     /// Unsupported storage/math branches return explicit fallback, never completion.
-    #[allow(clippy::too_many_arguments)]
     pub(in super::super) fn record_impl<'arena, 'loan>(
         &mut self,
         residual: &mut OriginalDeviceResidual<'arena, 'loan, 'ctx>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        tokens: &[i32],
-        cell0: usize,
-        first_needed: usize,
-        retained: Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
-        policy: &OriginalMtpScalarPolicy,
-        mut cancelled: impl FnMut() -> bool,
+        run: &mut RecordRun<'_, 'ctx, impl FnMut() -> bool>,
+        rows: PrefillRows<'_>,
+        sources: ScalarDraftKvSources<'_, 'ctx>,
     ) -> Result<DraftKvOutcome> {
+        let PrefillRows { tokens, cell0, first_needed } = rows;
+        let ScalarDraftKvSources { prior, retained, policy } = sources;
         let call = ScalarCall { prior, tokens, cell0, first_needed, policy };
-        self.record_scalar(residual, workspace, ring, &call, retained, &mut cancelled)
+        self.record_scalar(residual, run, &call, retained)
     }
     fn record_scalar(
         &mut self,
         residual: &mut OriginalDeviceResidual<'_, '_, 'ctx>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        ring: &mut MtpOriginalInt8<'ctx>,
+        run: &mut RecordRun<'_, 'ctx, impl FnMut() -> bool>,
         call: &ScalarCall<'_>,
         retained: Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
-        cancelled: &mut impl FnMut() -> bool,
     ) -> Result<DraftKvOutcome> {
         if let Some(outcome) = Self::early_outcome(call.policy, call.tokens)? {
             return Ok(outcome);
         }
         let (weights, embedding) = retained.loans(self.context)?;
-        self.validate_scalar(residual, workspace, ring, call, &embedding)?;
+        self.validate_owners(run.workspace, run.ring, call.prior)?;
+        self.validate_prompt(residual, run.ring, call, &embedding)?;
         let Some(first_group) = self.first_group(call) else {
             return Ok(DraftKvOutcome::Skipped);
         };
         let rows = residual.lease_mut();
-        let staged = self.stage_scalar(rows, workspace, ring, (&weights, &embedding))?;
+        let staged = self.stage_scalar(rows, run.workspace, run.ring, (&weights, &embedding))?;
         self.claim_policy(&retained, call.prior, call.policy)?;
-        let operands = (&staged, &retained, &embedding);
-        self.record_groups(rows, workspace, ring, (call, first_group), operands, cancelled)
+        let operands = ScalarOperands { staged: &staged, retained: &retained, embedding: &embedding };
+        self.record_groups(rows, run, (call, first_group), operands)
     }
     fn early_outcome(policy: &OriginalMtpScalarPolicy, tokens: &[i32]) -> Result<Option<DraftKvOutcome>> {
         if let Some(fallback) = OriginalMtpPrefill::fallback_for(&policy.kv, tokens) {
@@ -70,19 +64,27 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         OriginalMtpPrefill::reject_bad_rope(&policy.kv)?;
         Ok(None)
     }
-    fn validate_scalar(
+    /// The owner, the draft ring, its prior snapshot and the batch workspace must all belong to this context.
+    fn validate_owners(
+        &self,
+        workspace: &NativeBatchWorkspace<'ctx>,
+        ring: &MtpOriginalInt8<'ctx>,
+        prior: &MtpInt8Snapshot,
+    ) -> Result<()> {
+        self.validate()?;
+        ring.validate_original_main(self.scratch.as_ref().ok_or(Error::ContextPoisoned)?)?;
+        ring.validate_snapshot(prior)?;
+        workspace.validate_context(self.context)?;
+        ring.validate_context(self.context)
+    }
+    /// The prompt must fit the residual rows, the ring and the owner, and every token must index the embedding table.
+    fn validate_prompt(
         &self,
         residual: &OriginalDeviceResidual<'_, '_, 'ctx>,
-        workspace: &NativeBatchWorkspace<'ctx>,
         ring: &MtpOriginalInt8<'ctx>,
         call: &ScalarCall<'_>,
         embedding: &OriginalMtpEmbedding<'_, 'ctx>,
     ) -> Result<()> {
-        self.validate()?;
-        ring.validate_original_main(self.scratch.as_ref().ok_or(Error::ContextPoisoned)?)?;
-        ring.validate_snapshot(call.prior)?;
-        workspace.validate_context(self.context)?;
-        ring.validate_context(self.context)?;
         if self.shape_rejected(residual, ring, call) {
             return Err(Error::InvalidProjectionShape);
         }

@@ -6,6 +6,7 @@ use super::*;
 #[path = "mtp_original_scalar_ffi.rs"]
 mod scalar_abi;
 use crate::{OriginalGpuStream, OriginalGraphKey, OriginalGraphRegistry, OriginalGraphResources, OriginalStreamKind};
+use abi::LaunchShape;
 use scalar_abi::{Arg, Arguments, Module};
 #[path = "mtp_original_scalar_weights.rs"]
 mod retained_weights;
@@ -78,8 +79,22 @@ pub use full_forward::{
     OriginalMtpStepOutput,
 };
 enum ScalarCommand {
-    Kernel { asset: usize, index: usize, grid: [u32; 3], block: [u32; 3], shared: u32, args: Arguments },
+    Kernel { asset: usize, index: usize, shape: LaunchShape, args: Arguments },
     Copy { dst: u64, src: u64, bytes: usize },
+}
+/// The device addresses of one Q8 projection: the weight, the quantised activations and the output.
+#[derive(Clone, Copy)]
+struct ProjectionBuffers {
+    weight: u64,
+    quantised: u64,
+    output: u64,
+}
+/// What the scalar draft K/V of a prompt is computed from: the ring snapshot it continues, the retained weights and
+/// the policy (the scalar counterpart of `DraftKvSources`).
+pub struct ScalarDraftKvSources<'a, 'ctx> {
+    pub prior: &'a MtpInt8Snapshot,
+    pub retained: Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
+    pub policy: &'a OriginalMtpScalarPolicy,
 }
 /// Real affine scalar producer. Cached Original capture must retain this owner
 /// AND genuine model-lifetime whole weights (see the explicit graph handoff).

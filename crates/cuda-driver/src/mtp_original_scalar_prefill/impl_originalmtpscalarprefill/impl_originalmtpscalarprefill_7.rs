@@ -1,6 +1,7 @@
 //! The group loop of `OriginalMtpScalarPrefill::record_impl` (STRA-338): the page and record staging, the per-group
 //! graph capture and enqueue, and the publication of the completed range.
 
+use super::super::graph::GroupSubmission;
 #[allow(unused_imports)]
 use super::*;
 
@@ -23,36 +24,32 @@ fn fill_records(rec: &mut [u8], tokens: &[i32], cell0: usize) {
 
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     /// Stages the pages and records, restores the ring and records every group; publishes the completed range.
-    #[allow(clippy::too_many_arguments)]
     pub(in super::super) fn record_groups(
         &mut self,
         rows: &mut OriginalPromptRows<'_, '_, '_>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        ring: &mut MtpOriginalInt8<'ctx>,
+        run: &mut RecordRun<'_, 'ctx, impl FnMut() -> bool>,
         at: (&ScalarCall<'_>, usize),
-        operands: (&ScalarStaged, &Rc<OriginalMtpRetainedScalarWeights<'ctx>>, &OriginalMtpEmbedding<'_, 'ctx>),
-        cancelled: &mut impl FnMut() -> bool,
+        operands: ScalarOperands<'_, 'ctx>,
     ) -> Result<DraftKvOutcome> {
         let (call, first_group) = at;
-        let generation = ring.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
+        let generation = run.ring.generation.checked_add(1).ok_or(Error::InvalidQwenShape)?;
         let (first, end) = (call.cell0 + first_group, call.cell0 + call.tokens.len());
         let first_page = first / 4;
         let (pages, changed) = OriginalMtpPrefill::prepare_pages(call.prior, end, first_page)?;
         // Literal prefill records [tokens n][steps4*n][positions24*n], one upload.
-        let (rec_h, rec) = self.build_records(call)?;
-        let mut staging = vec![(rec_h, rec)];
+        let (records, rec) = self.build_records(call)?;
+        let mut staging = vec![(records, rec)];
         let mut cmds = Vec::new();
         cmds.try_reserve(128).map_err(|_| Error::HostAllocation)?;
-        if cancelled() {
+        if (run.cancelled)() {
             return Ok(DraftKvOutcome::Cancelled);
         }
-        self.restore_and_upload(workspace, ring, call, &mut staging)?;
-        if let Some(outcome) =
-            self.run_groups(rows, workspace, ring, (call, operands), (rec_h, &mut cmds), cancelled)?
-        {
+        self.restore_and_upload(run.workspace, run.ring, call, &mut staging)?;
+        let sources = ScalarGroupSources { call, operands, records };
+        if let Some(outcome) = self.run_groups(rows, run, &sources, &mut cmds)? {
             return Ok(outcome);
         }
-        self.complete(rows, workspace, ring, call, (pages, changed), (first_page, first, end, generation), cancelled)
+        self.complete(rows, run, call, PagePublication { pages, changed, first_page, first, end, generation })
     }
     fn build_records(&self, call: &ScalarCall<'_>) -> Result<(BufferHandle, Vec<u8>)> {
         let mut rec = zero_bytes(call.tokens.len() * 29 * 4)?;
@@ -79,64 +76,64 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         staging.clear();
         Ok(())
     }
-    #[allow(clippy::too_many_arguments)]
+    /// Stages, cancellation-checks and submits every group of the prompt that the ring does not hold yet.
     fn run_groups(
         &mut self,
         rows: &mut OriginalPromptRows<'_, '_, '_>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        ring: &MtpOriginalInt8<'ctx>,
-        ctx: (
-            &ScalarCall<'_>,
-            (&ScalarStaged, &Rc<OriginalMtpRetainedScalarWeights<'ctx>>, &OriginalMtpEmbedding<'_, 'ctx>),
-        ),
-        buf: (BufferHandle, &mut Vec<ScalarCommand>),
-        cancelled: &mut impl FnMut() -> bool,
+        run: &mut RecordRun<'_, 'ctx, impl FnMut() -> bool>,
+        sources: &ScalarGroupSources<'_, 'ctx>,
+        commands: &mut Vec<ScalarCommand>,
     ) -> Result<Option<DraftKvOutcome>> {
-        let (call, operands) = ctx;
-        let (rec_h, cmds) = buf;
+        let call = sources.call;
         let n = call.tokens.len();
-        for (group, c) in (0..n).step_by(self.max_t).enumerate() {
-            let t = self.max_t.min(n - c);
-            if call.cell0 + c + t <= call.first_needed {
+        for (index, first_row) in (0..n).step_by(self.max_t).enumerate() {
+            let row_count = self.max_t.min(n - first_row);
+            if call.cell0 + first_row + row_count <= call.first_needed {
                 continue;
             }
-            let at = (group, c, t);
-            if let Some(o) =
-                self.run_group(rows, workspace, ring, (call, operands), (at, rec_h, &mut *cmds), cancelled)?
-            {
-                return Ok(Some(o));
+            let span = GroupSpan { index, first_row, row_count };
+            let mut copies = self.stage_group(sources, run.ring, span, &mut *commands)?;
+            if (run.cancelled)() {
+                self.drain_graphs(rows, run.workspace)?;
+                return Ok(Some(DraftKvOutcome::Cancelled));
             }
+            let submission = Self::submission(call, span, &mut *commands, &mut copies);
+            self.submit_group(rows, run, sources.operands.retained, submission)?;
         }
         Ok(None)
     }
-    #[allow(clippy::too_many_arguments)]
-    fn run_group(
+    /// The scratch addresses and staging copies of one group, and its captured commands when no graph is cached.
+    fn stage_group(
         &mut self,
-        rows: &mut OriginalPromptRows<'_, '_, '_>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
+        sources: &ScalarGroupSources<'_, 'ctx>,
         ring: &MtpOriginalInt8<'ctx>,
-        ctx: (
-            &ScalarCall<'_>,
-            (&ScalarStaged, &Rc<OriginalMtpRetainedScalarWeights<'ctx>>, &OriginalMtpEmbedding<'_, 'ctx>),
-        ),
-        buf: ((usize, usize, usize), BufferHandle, &mut Vec<ScalarCommand>),
-        cancelled: &mut impl FnMut() -> bool,
-    ) -> Result<Option<DraftKvOutcome>> {
-        let (call, (st, retained, embedding)) = ctx;
-        let (at, rec_h, cmds) = buf;
-        let (group, c, t) = at;
-        let io = self.group_io(t)?;
-        let mut copies = Self::group_copies(&io, rec_h, (st.rh, st.rbytes), (call.tokens.len(), c, t))?;
-        if self.needs_capture(t, call.policy.per_group_sync)? {
-            let cap = Cap { io, wh: &st.wh, eh: st.eh, t, group, policy: call.policy, ring, embedding };
-            self.capture_group(cmds, &cap)?;
+        span: GroupSpan,
+        commands: &mut Vec<ScalarCommand>,
+    ) -> Result<[ScalarCommand; 4]> {
+        let ScalarGroupSources { call, operands, records } = *sources;
+        let ScalarOperands { staged, embedding, .. } = operands;
+        let io = self.group_io(span.row_count)?;
+        let at = (call.tokens.len(), span.first_row, span.row_count);
+        let copies = Self::group_copies(&io, records, (staged.rh, staged.rbytes), at)?;
+        if self.needs_capture(span.row_count, call.policy.per_group_sync)? {
+            let wh = &staged.wh;
+            let cap = Cap { io, wh, eh: staged.eh, t: span.row_count, policy: call.policy, ring, embedding };
+            self.capture_group(commands, &cap)?;
         }
-        if cancelled() {
-            self.drain_graphs(rows, workspace)?;
-            return Ok(Some(DraftKvOutcome::Cancelled));
-        }
-        self.submit_group(rows, workspace, ring, (call, retained), (at, cmds, &mut copies))?;
-        Ok(None)
+        Ok(copies)
+    }
+    /// The rows, cells and commands of one group; a mapped-input group needs only the residual copy.
+    fn submission<'a>(
+        call: &'a ScalarCall<'_>,
+        span: GroupSpan,
+        kernels: &'a mut Vec<ScalarCommand>,
+        copies: &'a mut [ScalarCommand; 4],
+    ) -> GroupSubmission<'a> {
+        let has_mapped_inputs = call.policy.per_group_sync;
+        let copies = if has_mapped_inputs { &mut copies[3..] } else { &mut copies[..] };
+        let tokens = &call.tokens[span.first_row..span.first_row + span.row_count];
+        let first_cell = call.cell0 + span.first_row;
+        GroupSubmission { index: span.index, tokens, first_cell, has_mapped_inputs, kernels, copies }
     }
     fn needs_capture(&mut self, t: usize, per_group_sync: bool) -> Result<bool> {
         let key = OriginalGraphKey::MtpPrefill { rows: t as u8, device_inputs: !per_group_sync };
@@ -145,48 +142,38 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     fn submit_group(
         &mut self,
         rows: &mut OriginalPromptRows<'_, '_, '_>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        ring: &MtpOriginalInt8<'ctx>,
-        ctx: (&ScalarCall<'_>, &Rc<OriginalMtpRetainedScalarWeights<'ctx>>),
-        run: ((usize, usize, usize), &mut Vec<ScalarCommand>, &mut [ScalarCommand; 4]),
+        run: &mut RecordRun<'_, 'ctx, impl FnMut() -> bool>,
+        retained: &Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
+        mut submission: GroupSubmission<'_>,
     ) -> Result<()> {
-        let (call, retained) = ctx;
-        let ((group, c, t), cmds, copies) = run;
-        let sync = call.policy.per_group_sync;
-        let copies = if sync { &mut copies[3..] } else { &mut copies[..] };
-        let tokens = &call.tokens[c..c + t];
-        if let Err(primary) = self.enqueue_group(t, group, sync, retained, ring, cmds, copies, tokens, call.cell0 + c) {
-            let drained = self.drain_graphs(rows, workspace);
+        if let Err(primary) = self.enqueue_group(&mut submission, retained, run.ring) {
+            let drained = self.drain_graphs(rows, run.workspace);
             return combine(Err(primary), drained);
         }
-        cmds.clear();
-        if sync {
-            self.drain_graphs(rows, workspace)?;
+        submission.kernels.clear();
+        if submission.has_mapped_inputs {
+            self.drain_graphs(rows, run.workspace)?;
         }
         Ok(())
     }
     /// Drains the last graphs, reads the encoded pages back and publishes the completed range.
-    #[allow(clippy::too_many_arguments)]
     fn complete(
         &mut self,
         rows: &mut OriginalPromptRows<'_, '_, '_>,
-        workspace: &mut NativeBatchWorkspace<'ctx>,
-        ring: &mut MtpOriginalInt8<'ctx>,
+        run: &mut RecordRun<'_, 'ctx, impl FnMut() -> bool>,
         call: &ScalarCall<'_>,
-        pages: (Vec<Rc<Page>>, Vec<[Vec<u8>; 4]>),
-        range: (usize, usize, usize, u64),
-        cancelled: &mut impl FnMut() -> bool,
+        publication: PagePublication,
     ) -> Result<DraftKvOutcome> {
-        let ((pages, mut changed), (first_page, first, end, generation)) = (pages, range);
+        let PagePublication { pages, mut changed, first_page, first, end, generation } = publication;
         if !call.policy.per_group_sync {
-            self.drain_graphs(rows, workspace)?;
+            self.drain_graphs(rows, run.workspace)?;
         }
-        if cancelled() {
+        if (run.cancelled)() {
             return Ok(DraftKvOutcome::Cancelled);
         }
         for (p, runs) in changed.iter_mut().enumerate() {
-            ring.read_encoded_page(first_page + p, runs)?;
+            run.ring.read_encoded_page(first_page + p, runs)?;
         }
-        Ok(OriginalMtpPrefill::finish(ring, pages, changed, (first, end, generation)))
+        Ok(OriginalMtpPrefill::finish(run.ring, pages, changed, (first, end, generation)))
     }
 }

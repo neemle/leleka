@@ -1,6 +1,17 @@
 //! Literal cached MtpDrafter prefill graph scheduling. All kernel ABI arguments
 //! and real physical input/scratch/weight owners survive capture and replay.
 use super::*;
+
+/// One group of prompt rows handed to the stream: its rows and cells, and the kernel and copy commands that run for it.
+pub(super) struct GroupSubmission<'a> {
+    pub(super) index: usize,
+    pub(super) tokens: &'a [i32],
+    pub(super) first_cell: usize,
+    pub(super) has_mapped_inputs: bool,
+    pub(super) kernels: &'a mut Vec<ScalarCommand>,
+    pub(super) copies: &'a mut [ScalarCommand],
+}
+
 impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
     pub(super) fn upload_records(&mut self, staging: &mut Vec<(BufferHandle, Vec<u8>)>) -> Result<()> {
         self.pending_host.try_reserve(staging.len() + 1).map_err(|_| Error::HostAllocation)?;
@@ -53,33 +64,27 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         }
         Ok(())
     }
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn enqueue_group(
         &mut self,
-        t: usize,
-        group: usize,
-        mapped: bool,
+        submission: &mut GroupSubmission<'_>,
         weights: &Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
         ring: &MtpOriginalInt8<'ctx>,
-        commands: &mut Vec<ScalarCommand>,
-        copies: &mut [ScalarCommand],
-        tokens: &[i32],
-        cell0: usize,
     ) -> Result<()> {
-        let key = OriginalGraphKey::MtpPrefill { rows: t as u8, device_inputs: !mapped };
+        let mapped = submission.has_mapped_inputs;
+        let key = OriginalGraphKey::MtpPrefill { rows: submission.tokens.len() as u8, device_inputs: !mapped };
         let found = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?.find_mut(key)?.is_some();
         if !found {
-            self.record_new_graph(key, weights, ring, commands)?;
+            self.record_new_graph(key, weights, ring, submission.kernels)?;
         }
         if mapped {
-            self.write_mapped(tokens, cell0)?;
+            self.write_mapped(submission.tokens, submission.first_cell)?;
         }
         self.has_pending = true;
         // These are the four literal Original copies before each device-input graph;
         // mapped mode keeps only the actual Rin copy outside the captured copy kernels.
         let module = Rc::clone(self.modules[0].as_ref().ok_or(Error::ContextPoisoned)?);
-        self.enqueue_copies(&module, copies)?;
-        self.replay_group(key, group, &module)
+        self.enqueue_copies(&module, submission.copies)?;
+        self.replay_group(key, submission.index, &module)
     }
     fn record_new_graph(
         &mut self,
@@ -107,8 +112,8 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         let handle = capture.stream_handle(r.context)?;
         for command in &mut r.commands {
             match command {
-                ScalarCommand::Kernel { asset, index, grid, block, shared, args } => {
-                    r.modules[*asset].launch(*index, *grid, *block, *shared, handle, args)?
+                ScalarCommand::Kernel { asset, index, shape, args } => {
+                    r.modules[*asset].launch(*index, *shape, handle, args)?
                 }
                 ScalarCommand::Copy { .. } => return Err(Error::InvalidQwenShape),
             }
