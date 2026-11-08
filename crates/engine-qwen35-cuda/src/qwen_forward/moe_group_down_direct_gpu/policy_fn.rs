@@ -139,7 +139,9 @@ pub(super) fn arm_prepare_row<'ctx>(
     attention.validate_origin(&binding.identity())?;
     let pending = attention.take_pending()?;
     txn.stage_gdn(&prior, pending)?;
-    let retained = GrStage::inject_retained(binding, residual, attention.output(), attention.identity(), txn, dense)?;
+    let block =
+        crate::qwen_forward::gr::AttentionBlockOutput { values: attention.output(), identity: attention.identity() };
+    let retained = GrStage::inject_retained(binding, residual, block, txn, dense)?;
     let ffn = GrStage::read_retained_ffn(binding, retained, txn, dense)?;
     let route = MoeRouteStage::route_from_ffn(binding, layer, ffn.ready(), txn, Some(dense))?;
     MoeExpertStage::prepare_chunk_row(binding, layer, ffn, route, txn)

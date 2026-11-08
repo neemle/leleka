@@ -106,6 +106,7 @@ pub(in crate::qwen_forward) use attention_chunk::DetachedGrRead;
 
 #[path = "gr_retained_handoff.rs"]
 mod retained_handoff;
+pub(in crate::qwen_forward) use retained_handoff::AttentionBlockOutput;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod output_workspace_gpu;

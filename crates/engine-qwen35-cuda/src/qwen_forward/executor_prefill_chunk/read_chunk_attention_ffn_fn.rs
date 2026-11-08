@@ -2,6 +2,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::qwen_forward::gr::AttentionBlockOutput;
 
 // Explicit private entry selects the retained path. Normal serving enters
 // prepare_prefill_chunk_cached(false) and keeps its original host transport.
@@ -21,7 +22,7 @@ pub(super) fn read_chunk_attention_ffn<'cache, 'ctx>(
             ForwardPhase::GrAttentionInject,
             layer.get(),
             pos,
-            GrStage::inject_retained(binding, residual, block, identity, txn, cache),
+            GrStage::inject_retained(binding, residual, AttentionBlockOutput { values: block, identity }, txn, cache),
         )?;
         diagnose(ForwardPhase::GrFfn, layer.get(), pos, GrStage::read_retained_ffn(binding, owner, txn, cache))
     } else {

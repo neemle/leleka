@@ -3,6 +3,13 @@
 //! is removed. No device-only host proof or changed arithmetic is introduced.
 use super::read_cached_cuda_fn::borrow_injection;
 use super::*;
+/// The attention block output an attention residual is injected with, and the token and layer it was computed for.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct AttentionBlockOutput<'a> {
+    pub(in crate::qwen_forward) values: &'a [f32],
+    pub(in crate::qwen_forward) identity: TokenLayer,
+}
+
 impl GrStage {
     /// Root's genuine attention row proofs have all completed before this
     /// call. Blocks carry the actual same-bank row coupling; device candidate
@@ -238,23 +245,22 @@ impl GrStage {
     pub(in crate::qwen_forward) fn inject_detached_read_ffn<'cache, 'ctx>(
         binding: &ModelBinding,
         read: &DetachedGrRead,
-        block: &[f32],
-        block_identity: TokenLayer,
+        block: AttentionBlockOutput<'_>,
         txn: &mut QwenStepTxn,
         cache: &'cache DenseWeightCache<'ctx>,
     ) -> Result<GrRead<'cache, 'ctx>> {
-        let retained = Self::inject_retained(binding, read, block, block_identity, txn, cache)?;
+        let retained = Self::inject_retained(binding, read, block, txn, cache)?;
         Self::read_retained_ffn(binding, retained, txn, cache)
     }
 
     pub(in crate::qwen_forward) fn inject_retained<'cache, 'ctx>(
         binding: &ModelBinding,
         read: &DetachedGrRead,
-        block: &[f32],
-        block_identity: TokenLayer,
+        block: AttentionBlockOutput<'_>,
         txn: &mut QwenStepTxn,
         cache: &'cache DenseWeightCache<'ctx>,
     ) -> Result<RetainedAttentionInjection<'cache, 'ctx>> {
+        let AttentionBlockOutput { values: block, identity: block_identity } = block;
         read.retained_handoff_available()?;
         let ready = read.ready();
         check_retained_origin(binding, ready, (block, block_identity), txn)?;
