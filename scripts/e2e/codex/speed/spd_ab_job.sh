@@ -66,6 +66,8 @@ for v in $VARS; do
     D) FLOOR=0.5;;
     G) UPX="--gpu-budget-gib 31";;
     P) export LELEKA_SERVE_PROFILE=1 STRATA_VERIFY_PROFILE=1;;
+    Q) export LELEKA_SERVE_PROFILE=1 LELEKA_BRINGUP_TRACE=1 LELEKA_PREFILL_PROFILE_SYNC=1;;   # per-stage prefill timing (not for A/B pairs: the sync drains change timings)
+    R) export LELEKA_REFILL_DEFER=on;;   # lever 5: the lent-slot refill queued inside the decode phase's assembly (same copies, other time)
     S) export LELEKA_ROUTE_TAIL_SKIP=7 LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100;;
     T*) export LELEKA_ROUTE_TAIL_SKIP=7 LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100; p=${vb#T}; p=${p%[a-z]}; [ "$p" != 45 ] && export LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.$p;;
     KA*) export LELEKA_ROUTE_TAIL_SKIP=7 LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED=100 LELEKA_SM120_ATTN_DAILY=1 LELEKA_SM120_GU_SWIGLU=1;;

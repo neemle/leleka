@@ -261,3 +261,29 @@ Where the decode time goes (ms per round, phase 1): LEL 18.1-18.8, VANL 13.5-13.
 Prefill: +295 ms per request at equal uncached tokens (726 against 431); by size: < 64 tokens 430 against 268 ms, 64-256 530 against 292, >= 4096 4,405 against 2,184 (4 % of requests, 19 % of the prefill time). The known cause is old code work, not a switch: `docs/prefill-throughput.md` "Remaining gap" (8192-token chunks 2,830-2,930 tok/s against the Original's 5,400-5,900; tails of <= 64 tokens read through verify windows in the Original).
 
 What is available without lossy (E, none measured as an A/B yet beyond lever 1): lever 1 done (+1.85 % decode); lever 3 upper bound queued (`spd-l3a/b`: +190 slots); lever 4 (draft + commit, up to -1.3 ms of 18 = up to +7 % decode if all of it went, but the fused-commit graph measured neutral and the draft-vocabulary route is prompt-dependent and not bitwise); lever 5 (prefill: up to 16 % of the gap, code-level, placement-class numerics for the window tails). Nothing identified so far closes the 18 % without the lossy tail skip (+12.6 % decode, gate not passed).
+
+## Levers 4 and 5 after the base moved to hexagonal-finish (b686f6ab7), 2026-11-08
+
+### Lever 4, draft head 248k against 106k: the premise was wrong for the shipped product
+
+* What the Original does: a **static** subset file, not a prompt-dependent or frequency-ranked choice at run time. `rt/draft_vocab.bin` (106,299 int32 ids, 425,196 bytes, sha256 `b1e1d3a7…cb91`) is copied by setup from `data/draft_vocab*.bin`, built offline by `tools/draft_vocab.py` (base list + whole scripts `--add han,kana,hangul,cjk_punct,cyrillic` or a language corpus by token frequency `--corpus --coverage 0.99`). The engine computes draft logits over those rows only (`MtpDrafter::bind`, `src/core/mtp.cpp`).
+* What the product does: `leleka-deploy` always passes `--mtp-rt-dir <mtp pack>` (`crates/deploy/src/config/engine_launch.rs`), so the engine drafts over the same file. Checked on the running 5090 engine: argv has `--mtp-rt-dir /data/leleka-e2e/codex-compare/ours-assets/data/mtp-rt`, and that directory's `draft_vocab.bin` has sha256 `b1e1d3a7a9e4bf862dcd5923ce661fb59bbd07907e594df5cf86a62ac235cb91`, the Original's default. The "248,320-row head" in section 2 and in the ledger (section 5) described the model-free smokes and the daemon without `--mtp-rt-dir`, **not** the release package that the A/B and the Codex cells ran. There is no subset sub-lever to take: ours already equals vanilla there. (The opt-in `LELEKA_DRAFT_VOCAB=en|cyrillic|fr` exists, is not bitwise and is prompt-dependent: unchanged, see `2026-10-30-draft-vocab-en.md`.)
+* What is left of "draft + commit +1.3 ms/round": `draft.finish` 1.7 against vanilla's `draft` 1.17, `apply_pending` 0.6 and commit 0.4. The ledger's own split of the chain step with the subset bound is 0.466 ms against 0.421 (about 0.2 ms per round over 3.9 chain steps) plus launch calls of 100-200 us against 55-125 us. That is at most about 0.5 ms of 18.5 (2.7 %), spread over many small items; no single switch, nothing started.
+
+### Lever 5, prefill: the fixed cost per request, from the product's own profile lines (`runs/main/P/engine.log`, 30 replayed requests, `LELEKA_SERVE_PROFILE=1`)
+
+Per request, ms: `prefill.read` (the batched read of the uncached tokens), `prefill.refill` (the lent expert slots refilled after the read: 2,226 copy spans, constant), `decode.assemble` (host assembly and re-recording the window graphs: capture 54-62, instantiate 27-30, charged to the decode time).
+
+| uncached tokens | prefill.read | prefill.refill | decode.assemble |
+| ---: | ---: | ---: | ---: |
+| 239 | 485 | 139 | 109 |
+| 266 | 486 | 136 | 106 |
+| 536 | 582 | 140 | 104 |
+| 1223 | 668 | 140 | 105 |
+| 2453 | 1013 | 140 | 101 |
+| 5440 | 1229 | 136 | 108 |
+
+A least-squares line through the 29 post-warm-up requests gives about 450 ms fixed plus 0.145 ms per token for the read, so a 239-token tail costs 485 ms of read where vanilla's whole prefill for the same size class is 292 ms. Fixed per request: about 450 (read) + 139 (refill) + 100 (assemble, inside decode) = about 690 ms, 8 % of a 8.3 s request. Two of the three have a known non-lossy handle:
+
+* `prefill.refill` (139 ms): `LELEKA_REFILL_DEFER=on` (opt-in, never measured: "no GPU result yet (job 904)") queues the same copies inside the decode assembly, after its uploads and before the graph capture. Same bytes, other time; `spd-l5a/b` run it as variant R against A, 10 pairs.
+* the read's 450 ms fixed part: no per-stage split of a small tail exists for the 5090 (`docs/prefill-throughput.md` only has 8192-token chunks and an 80-token laptop run: GDN 1.3 s). `spd-l5q` is a single profiled replay (variant Q: `LELEKA_BRINGUP_TRACE=1`, `LELEKA_PREFILL_PROFILE_SYNC=1`) to get `PREFILL-PROFILE` lines per chunk; its sync drains make it a diagnosis run, never an A/B arm.
