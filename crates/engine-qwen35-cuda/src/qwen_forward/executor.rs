@@ -83,6 +83,7 @@ use impl_prefillstepproduct::diagnose;
 mod impl_qwenforward;
 mod read_layer_attention;
 mod step_layers;
+mod step_residual_capture;
 mod step_request;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unused_imports)]

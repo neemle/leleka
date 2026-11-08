@@ -8,6 +8,9 @@ use crate::qwen_forward::qsa_attention::QsaReady;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use crate::qwen_forward::oracle_capture;
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+use super::step_residual_capture::capture_input;
+pub(super) use super::step_residual_capture::capture_streams;
 
 /// The per-step identity every layer phase validates against.
 #[derive(Clone, Copy)]
@@ -80,19 +83,6 @@ pub(super) fn stage_input_row(
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     capture_input(&input)?;
     txn.stage_input(input)?;
-    Ok(())
-}
-
-#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-fn capture_input(input: &crate::qwen_forward::input::InputReady) -> Result<()> {
-    if oracle_capture::enabled() {
-        oracle_capture::stage_f32(-1, "input_residual", input.streams().values())?;
-        oracle_capture::stage_f32(
-            -1,
-            "embedding",
-            input.streams().values().get(..2560).ok_or(Error::InvalidDimension)?,
-        )?;
-    }
     Ok(())
 }
 
@@ -391,12 +381,4 @@ pub(super) fn finish_step(
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     output.test_reset_replay_capture(&logits)?;
     Ok(Some(txn.finish_forward(logits)?))
-}
-
-/// Copy the pre-output four-stream residual for an explicit MTP caller.
-pub(super) fn capture_streams(final_residual: &InjectedResidual) -> Result<Box<[f32]>> {
-    let mut owned = Vec::new();
-    owned.try_reserve_exact(10240).map_err(|_| Error::InputAllocation)?;
-    owned.extend_from_slice(final_residual.streams());
-    Ok(owned.into_boxed_slice())
 }
