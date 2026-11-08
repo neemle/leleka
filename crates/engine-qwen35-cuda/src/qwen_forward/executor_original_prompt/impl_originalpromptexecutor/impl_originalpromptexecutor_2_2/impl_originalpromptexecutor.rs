@@ -11,17 +11,11 @@ mod forward_final;
 mod forward_input;
 #[path = "impl_originalpromptexecutor/forward_layers.rs"]
 mod forward_layers;
-
-/// The draft session, its embedding and the scalar policy that record the draft KV of a chunk.
-type DraftArgs<'a, 'ctx> =
-    (&'a mut OriginalDraftSession<'ctx>, &'a OriginalPromptEmbedding<'ctx>, &'a OriginalMtpScalarPolicy);
+use forward_draft::DraftKvInputs;
+use forward_input::StagedChunkInput;
 
 /// What a completed chunk leaves for the publisher: the final row, its sample and the draft KV.
 type ForwardDone = (PromptDeviceFinal, OriginalPromptSample, OriginalDraftKvPending);
-
-/// The draft session and the two checkpoints a failed chunk is rolled back to.
-type ForwardRollback<'program, 'ctx> =
-    (&'program mut OriginalDraftSession<'ctx>, OriginalSessionCheckpoint<'ctx>, OriginalDraftCheckpoint);
 
 /// The initialized rows of a chunk, the two tokens before it and the staged host input that must outlive the chunk.
 type StagedRows<'arena, 'loan, 'ctx> =
@@ -41,50 +35,44 @@ fn trace_error(step: &str, error: Error) -> Error {
 impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// No target position is advanced here. Every read is actual GR arithmetic;
     /// recurrent/KV/PLE seals belong to the same still-private source transaction.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn forward<'session, 'program, 'loan>(
         &'program mut self,
-        binding: &'program ModelBinding,
-        dense: &'program DenseWeightCache<'ctx>,
-        session: &'session mut QwenSession<'ctx>,
-        source: &std::rc::Rc<OriginalPromptInput>,
-        count: usize,
-        kar: Option<&mut KarPleCache<'ctx>>,
-        moe: &mut MoeWeightCache<'ctx>,
-        arena: &mut OriginalPrefillArena<'loan, 'ctx>,
-        draft: &'program mut OriginalDraftSession<'ctx>,
-        embedding: &OriginalPromptEmbedding<'ctx>,
-        policy: &OriginalMtpScalarPolicy,
+        target: PromptChunkTarget<'session, 'program, 'ctx>,
+        caches: ChunkCaches<'_, 'loan, 'ctx>,
+        mut draft: ChunkDraft<'program, 'ctx>,
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<OriginalPromptPending<'session, 'program, 'ctx>> {
-        let (tokens, first_position) = self.admit_window(binding, dense, session, source, count, arena.capacity())?;
+        let PromptChunkTarget { weights, session, tokens: chunk_source } = target;
+        let binding = weights.binding;
+        let ChunkCaches { kar, moe, arena } = caches;
+        let (window, first_position) = self.admit_window(weights, session, chunk_source, arena.capacity())?;
         let _launch_sync = leleka_cuda_driver::PromptSyncTrace::enter();
-        if tokens.is_empty() || tokens.len() > self.capacity || arena.capacity() != self.capacity {
+        if window.is_empty() || window.len() > self.capacity || arena.capacity() != self.capacity {
             return Err(Error::InvalidDimension);
         }
         let checkpoint = session.original_checkpoint(binding)?;
-        let draft_checkpoint = draft.checkpoint(binding, session)?;
+        let draft_checkpoint = draft.session.checkpoint(binding, session)?;
+        let PromptChunkSource { source, count } = chunk_source;
         let mut txn = OriginalPromptTxn::begin(session, binding, source, count)?;
-        let (window, draft_args) = ((tokens, first_position), (&mut *draft, embedding, policy));
-        let owners = (kar, (&mut *moe, arena));
-        let operation =
-            self.forward_operation((binding, dense), &mut txn, (window, source), owners, draft_args, &mut cancelled);
-        self.finish_forward(operation, (binding, dense), (txn, moe), (draft, checkpoint, draft_checkpoint))
+        let chunk = ChunkInFlight { weights, txn: &mut txn, window, first_position, source };
+        let caches = ChunkCaches { kar, moe: &mut *moe, arena };
+        let operation = self.forward_operation(chunk, caches, draft.reborrow(), &mut cancelled);
+        let rollback = ChunkRollback { draft: draft.session, checkpoint, draft_checkpoint };
+        self.finish_forward(operation, weights, OpenChunk { txn, moe }, rollback)
     }
 
     /// The prompt window of the chunk and its first position, after the executor accepted the session.
     fn admit_window<'src>(
         &self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         session: &mut QwenSession<'ctx>,
-        source: &'src std::rc::Rc<OriginalPromptInput>,
-        count: usize,
+        chunk_source: PromptChunkSource<'src>,
         arena_capacity: usize,
     ) -> Result<(&'src [TokenId], u64)> {
-        self.validate(binding, dense, session)?;
+        let PromptChunkSource { source, count } = chunk_source;
+        self.validate(weights.binding, weights.dense, session)?;
         let first_position = session.target_origin()?.next_position();
-        let tokens = source.window(binding, first_position, count)?;
+        let tokens = source.window(weights.binding, first_position, count)?;
         crate::bringup_trace!(
             "DBG[{:.0}s] forward: tokens={} self.capacity={} arena.capacity={arena_capacity} count={count}",
             crate::qwen_forward::original_serve_stack::dbg_el(),
@@ -98,28 +86,31 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     fn finish_forward<'session, 'program>(
         &'program mut self,
         operation: Result<ForwardDone>,
-        (binding, dense): (&'program ModelBinding, &'program DenseWeightCache<'ctx>),
-        (txn, moe): (OriginalPromptTxn<'session, 'ctx>, &mut MoeWeightCache<'ctx>),
-        (draft, checkpoint, draft_checkpoint): ForwardRollback<'program, 'ctx>,
+        weights: PromptWeights<'program, 'ctx>,
+        open: OpenChunk<'session, '_, 'ctx>,
+        mut rollback: ChunkRollback<'program, 'ctx>,
     ) -> Result<OriginalPromptPending<'session, 'program, 'ctx>> {
         match operation {
             Err(primary) => {
-                self.forward_failed(binding, dense, txn, moe, (&checkpoint, draft, &draft_checkpoint), &primary);
+                self.forward_failed(weights, open, &mut rollback, &primary);
                 Err(primary)
             }
-            Ok((completed, sample, draft_kv)) => Ok(OriginalPromptPending {
-                txn: Some(txn),
-                binding,
-                dense,
-                layers: &mut self.layers,
-                failed: &mut self.failed,
-                checkpoint,
-                completed,
-                sample,
-                draft_kv,
-                draft,
-                draft_checkpoint,
-            }),
+            Ok((completed, sample, draft_kv)) => {
+                let ChunkRollback { draft, checkpoint, draft_checkpoint } = rollback;
+                Ok(OriginalPromptPending {
+                    txn: Some(open.txn),
+                    binding: weights.binding,
+                    dense: weights.dense,
+                    layers: &mut self.layers,
+                    failed: &mut self.failed,
+                    checkpoint,
+                    completed,
+                    sample,
+                    draft_kv,
+                    draft,
+                    draft_checkpoint,
+                })
+            }
         }
     }
 
@@ -127,57 +118,61 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// the draft KV. Its error is rolled back by `forward`.
     fn forward_operation<'loan>(
         &mut self,
-        (binding, dense): (&ModelBinding, &DenseWeightCache<'ctx>),
-        txn: &mut OriginalPromptTxn<'_, 'ctx>,
-        (window, source): ((&[TokenId], u64), &std::rc::Rc<OriginalPromptInput>),
-        (mut kar, (moe, arena)): (
-            Option<&mut KarPleCache<'ctx>>,
-            (&mut MoeWeightCache<'ctx>, &mut OriginalPrefillArena<'loan, 'ctx>),
-        ),
-        draft_args: DraftArgs<'_, 'ctx>,
+        mut chunk: ChunkInFlight<'_, '_, 'ctx>,
+        caches: ChunkCaches<'_, 'loan, 'ctx>,
+        draft: ChunkDraft<'_, 'ctx>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<ForwardDone> {
         // The last prompt seed belongs to Original Verifier. Every row
         // admitted here must have its authentic next token in the source.
-        txn.known_prompt_next()?.ok_or(Error::IdentityMismatch)?;
-        let (rows, first_predecessors, _staged) =
-            self.stage_prompt_rows((binding, dense), txn, window.0, (&mut kar, arena))?;
-        self.read_ahead_next_chunk(binding, source, window, &mut kar, first_predecessors);
-        let carrier = self.run_layers(binding, dense, moe, txn, Carrier::Plain(rows))?;
-        self.finish_chunk_rows((binding, dense), (moe, txn), carrier, (draft_args, cancelled))
+        chunk.txn.known_prompt_next()?.ok_or(Error::IdentityMismatch)?;
+        let ChunkCaches { mut kar, moe, arena } = caches;
+        let (rows, first_predecessors, _staged) = self.stage_prompt_rows(&mut chunk, &mut kar, arena)?;
+        self.read_ahead_next_chunk(&chunk, &mut kar, first_predecessors);
+        let mut work = ChunkWork { weights: chunk.weights, moe, txn: &*chunk.txn };
+        let carrier = self.run_layers(&mut work, Carrier::Plain(rows))?;
+        self.finish_chunk_rows(work, carrier, draft, cancelled)
     }
 
     /// Stages the inputs of the chunk and initializes its rows on the device; the staged host input is returned
     /// because the chunk keeps it until the end.
     fn stage_prompt_rows<'arena, 'loan>(
         &mut self,
-        (binding, dense): (&ModelBinding, &DenseWeightCache<'ctx>),
-        txn: &mut OriginalPromptTxn<'_, 'ctx>,
-        tokens: &[TokenId],
-        (kar, arena): (&mut Option<&mut KarPleCache<'ctx>>, &'arena mut OriginalPrefillArena<'loan, 'ctx>),
+        chunk: &mut ChunkInFlight<'_, '_, 'ctx>,
+        kar: &mut Option<&mut KarPleCache<'ctx>>,
+        arena: &'arena mut OriginalPrefillArena<'loan, 'ctx>,
     ) -> Result<StagedRows<'arena, 'loan, 'ctx>> {
-        let (staged_input, staged_ple, first_predecessors) = Self::stage_prompt_inputs(binding, txn, tokens, kar)?;
-        let staged = (staged_input.as_ref(), staged_ple);
-        let rows = self.initialize_prompt_rows(binding, dense, txn, tokens, kar, arena, staged)?;
+        let binding = chunk.weights.binding;
+        let (staged_input, staged_ple, first_predecessors) =
+            Self::stage_prompt_inputs(binding, &mut *chunk.txn, chunk.window, kar)?;
+        let staged = StagedChunkInput { input: staged_input.as_ref(), ple: staged_ple };
+        let rows = self.initialize_prompt_rows(chunk, kar, arena, staged)?;
         Ok((rows, first_predecessors, staged_input))
     }
 
     /// The final row of the last layer, its sample, the draft KV and the end of the preview.
     fn finish_chunk_rows(
         &mut self,
-        (binding, dense): (&ModelBinding, &DenseWeightCache<'ctx>),
-        (moe, txn): (&mut MoeWeightCache<'ctx>, &mut OriginalPromptTxn<'_, 'ctx>),
+        mut work: ChunkWork<'_, '_, 'ctx>,
         carrier: Carrier<'_, '_, '_, 'ctx>,
-        (draft_args, cancelled): (DraftArgs<'_, 'ctx>, &mut impl FnMut() -> bool),
+        draft: ChunkDraft<'_, 'ctx>,
+        cancelled: &mut impl FnMut() -> bool,
     ) -> Result<ForwardDone> {
-        let (mut rows, final_row, sample) = self.prepare_final_row(binding, dense, moe, txn, carrier)?;
-        let chunk = (&mut rows, &final_row, &sample);
-        let draft_kv = self.record_draft_kv(binding, dense, moe, txn, chunk, draft_args, cancelled)?;
+        let (mut rows, final_row, sample) = self.prepare_final_row(&mut work, carrier)?;
+        let inputs = DraftKvInputs {
+            weights: work.weights,
+            moe: &*work.moe,
+            txn: work.txn,
+            final_row: &final_row,
+            sample: &sample,
+            context: self.context,
+        };
+        let draft_kv = self.record_draft_kv(inputs, &mut rows, draft, cancelled)?;
         if cancelled() {
             return Err(Error::Unsupported(Stage::Session));
         }
         let _span = prof::span(PStage::FinishPreview, Some(self.context as &dyn prof::Drain));
-        rows.finish_after_preview(binding, dense, txn, &final_row)
+        rows.finish_after_preview(work.weights.binding, work.weights.dense, work.txn, &final_row)
             .map_err(|error| trace_error("finish_after_preview", error))?;
         Ok((final_row, sample, draft_kv))
     }
@@ -185,17 +180,12 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// Roll back after a failed chunk: stop the expert stream, then abort the transaction and the draft.
     fn forward_failed(
         &mut self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
-        txn: OriginalPromptTxn<'_, 'ctx>,
-        moe: &mut MoeWeightCache<'ctx>,
-        (checkpoint, draft, draft_checkpoint): (
-            &OriginalSessionCheckpoint<'ctx>,
-            &mut OriginalDraftSession<'ctx>,
-            &OriginalDraftCheckpoint,
-        ),
+        weights: PromptWeights<'_, 'ctx>,
+        open: OpenChunk<'_, '_, 'ctx>,
+        rollback: &mut ChunkRollback<'_, 'ctx>,
         primary: &Error,
     ) {
+        let OpenChunk { txn, moe } = open;
         crate::bringup_trace!(
             "DBG[{:.0}s] forward operation failed: {primary:?}",
             crate::qwen_forward::original_serve_stack::dbg_el()
@@ -204,7 +194,9 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         if moe.end_prompt_stream().is_err() {
             self.failed = true;
         }
-        let cleanup = txn.abort_with_draft(binding, dense, &mut self.layers, checkpoint, draft, draft_checkpoint);
+        let ChunkRollback { draft, checkpoint, draft_checkpoint } = rollback;
+        let cleanup =
+            txn.abort_with_draft(weights.binding, weights.dense, &mut self.layers, checkpoint, draft, draft_checkpoint);
         if cleanup.is_err() || self.context.is_poisoned() {
             self.failed = true;
         }

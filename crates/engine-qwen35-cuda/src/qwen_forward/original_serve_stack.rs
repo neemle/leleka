@@ -21,7 +21,10 @@
 use super::{
     contract::{Error, Result},
     dense_weight_cache::DenseWeightCache,
-    executor::original_prompt::{OriginalPromptExecutor, embedding::OriginalPromptEmbedding},
+    executor::original_prompt::{
+        ChunkCaches, ChunkDraft, OriginalPromptExecutor, PromptChunkSource, PromptChunkTarget,
+        embedding::OriginalPromptEmbedding,
+    },
     kar_ple_cache::KarPleCache,
     moe_weight_cache::MoeWeightCache,
     original_mtp_full_owner::{OriginalMtpFullOwner, OriginalMtpRequest},
@@ -42,6 +45,7 @@ use super::{
     },
     original_spec_controller::{OriginalSpecController, SpecError},
     output_native::{OriginalNativeOutput, OriginalNativePenaltyHistory},
+    prompt_device_rows::PromptWeights,
     session::{
         QwenSession,
         original_prompt::{

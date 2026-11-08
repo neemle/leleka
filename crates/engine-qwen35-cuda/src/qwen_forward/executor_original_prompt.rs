@@ -6,7 +6,9 @@ use super::super::original_mtp_full_owner::{
 };
 use super::super::output::OriginalPromptSample;
 use super::super::output_native::OriginalNativeOutput;
-use super::super::prompt_device_rows::{OriginalDraftKvPending, OriginalPromptDraftOutcome};
+use super::super::prompt_device_rows::{
+    OriginalDraftKvPending, OriginalPromptDraftOutcome, PromptWeights, QsaLayerDevices, RowsUpload,
+};
 use super::super::prompt_device_rows::{
     PromptDeviceFinal, PromptDeviceNormedRows, PromptDeviceRows, PromptDeviceSource,
 };
@@ -110,6 +112,13 @@ pub(in crate::qwen_forward) struct OriginalPromptComposer<'a, 'arena, 'ctx> {
     pub last_published: Option<(TargetStepOrigin, Option<TokenId>)>,
 }
 
+#[path = "executor_original_prompt/prompt_chunk_operands.rs"]
+mod prompt_chunk_operands;
+pub(in crate::qwen_forward) use prompt_chunk_operands::{
+    ChunkCaches, ChunkDraft, PromptChunkSource, PromptChunkTarget,
+};
+#[allow(unused_imports)]
+use prompt_chunk_operands::{ChunkInFlight, ChunkRollback, ChunkWork, OpenChunk};
 #[path = "executor_original_prompt/staged_input_enabled_fn.rs"]
 mod staged_input_enabled_fn;
 #[allow(unused_imports)]

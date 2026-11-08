@@ -144,8 +144,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
     /// the executor, as for `restore_session`.
     pub(in crate::qwen_forward) fn import_session(
         &mut self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         session: &mut QwenSession<'ctx>,
         parked: &ParkedSession,
         blocks: &[&ParkedBlock],
@@ -153,6 +152,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx> {
         if self.failed || self.context.is_poisoned() {
             return Err(Error::CudaExecution);
         }
+        let PromptWeights { binding, dense } = weights;
         let imported = session.import_parked(binding, dense, &mut self.layers, parked, blocks);
         if imported.is_err() {
             self.failed = true;

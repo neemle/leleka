@@ -14,8 +14,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
     }
     pub(in crate::qwen_forward) fn validate_row(
         &mut self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'_>,
+        weights: PromptWeights<'_, '_>,
         txn: &QwenStepTxn<'_, '_>,
         index: usize,
         role: GrRole,
@@ -23,7 +22,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         if index != self.sources.validated {
             return Err(Error::IdentityMismatch);
         }
-        let id = self.sources.current(binding, cache, txn, index, role)?;
+        let id = self.sources.current(weights, txn, index, role)?;
         self.sources.validated += 1;
         Ok(id)
     }
@@ -51,14 +50,14 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
     /// Only its genuine completed end recurrence/history enters the journal.
     pub(in crate::qwen_forward) fn complete_original_gdn(
         self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         txn: &OriginalPromptTxn<'_, '_>,
         producer: &mut OriginalPromptDevice<'ctx>,
         gdn: &mut leleka_cuda_driver::OriginalGdnPromptDevice<'ctx>,
     ) -> Result<PromptDeviceRows<'source, 'arena, 'loan, 'ctx>> {
+        let PromptWeights { binding, dense } = weights;
         let (layer, context) = self.attention_layer(|phase| phase.same(&txn.phase()))?;
-        self.complete_with(binding, dense, producer, GrRole::Ffn(layer.get()), |read| {
+        self.complete_with(weights, producer, GrRole::Ffn(layer.get()), |read| {
             let mut lap = Lap::off();
             let (mut state, rows) = GdnLayer::enter(binding, dense, txn, context, layer, &mut lap)?;
             let (block, edges) = state.compute(binding, dense, rows, read, gdn)?;
@@ -68,12 +67,12 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
     }
     pub(in crate::qwen_forward) fn complete_original_gdn_normed<'weight>(
         self,
-        binding: &ModelBinding,
-        dense: &'weight DenseWeightCache<'ctx>,
+        weights: PromptWeights<'weight, 'ctx>,
         txn: &OriginalPromptTxn<'_, '_>,
         producer: &mut OriginalPromptDevice<'ctx>,
         gdn: &mut leleka_cuda_driver::OriginalGdnPromptDevice<'ctx>,
     ) -> Result<PromptDeviceNormedRows<'weight, 'source, 'arena, 'loan, 'ctx>> {
+        let PromptWeights { binding, dense } = weights;
         let (layer, context) = self.attention_layer(|phase| phase.same(&txn.phase()))?;
         self.complete_with_normed(binding, dense, producer, GrRole::Ffn(layer.get()), |read| {
             produce_original_gdn(binding, dense, txn, context, layer, read, gdn)
@@ -81,35 +80,27 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
     }
     pub(in crate::qwen_forward) fn complete_original_qsa(
         self,
-        binding: &ModelBinding,
-        dense: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         txn: &OriginalPromptTxn<'_, 'ctx>,
         producer: &mut OriginalPromptDevice<'ctx>,
-        layer_owner: &mut super::super::super::qsa_index::prompt_device::resident_device::ResidentQsaLayer<'ctx>,
-        qsa: &mut leleka_cuda_driver::OriginalQsaResidentPromptDevice<'ctx>,
-        transport: &mut leleka_cuda_driver::OriginalQsaResidentTransport<'ctx>,
-        attention: &mut leleka_cuda_driver::OriginalQsaResidentAttention<'ctx>,
+        devices: QsaLayerDevices<'_, 'ctx>,
     ) -> Result<PromptDeviceRows<'source, 'arena, 'loan, 'ctx>> {
+        let PromptWeights { binding, dense } = weights;
         let (layer, context) = self.attention_layer(|phase| phase.same(&txn.phase()))?;
-        self.complete_with(binding, dense, producer, GrRole::Ffn(layer.get()), |read| {
-            let devices = QsaLayerDevices { layer_owner, qsa, transport, attention };
+        self.complete_with(weights, producer, GrRole::Ffn(layer.get()), |read| {
             produce_original_qsa(binding, dense, txn, context, layer, read, devices)
         })
     }
     pub(in crate::qwen_forward) fn complete_original_qsa_normed<'weight>(
         self,
-        binding: &ModelBinding,
-        dense: &'weight DenseWeightCache<'ctx>,
+        weights: PromptWeights<'weight, 'ctx>,
         txn: &OriginalPromptTxn<'_, 'ctx>,
         producer: &mut OriginalPromptDevice<'ctx>,
-        layer_owner: &mut super::super::super::qsa_index::prompt_device::resident_device::ResidentQsaLayer<'ctx>,
-        qsa: &mut leleka_cuda_driver::OriginalQsaResidentPromptDevice<'ctx>,
-        transport: &mut leleka_cuda_driver::OriginalQsaResidentTransport<'ctx>,
-        attention: &mut leleka_cuda_driver::OriginalQsaResidentAttention<'ctx>,
+        devices: QsaLayerDevices<'_, 'ctx>,
     ) -> Result<PromptDeviceNormedRows<'weight, 'source, 'arena, 'loan, 'ctx>> {
+        let PromptWeights { binding, dense } = weights;
         let (layer, context) = self.attention_layer(|phase| phase.same(&txn.phase()))?;
         self.complete_with_normed(binding, dense, producer, GrRole::Ffn(layer.get()), |read| {
-            let devices = QsaLayerDevices { layer_owner, qsa, transport, attention };
             produce_original_qsa(binding, dense, txn, context, layer, read, devices)
         })
     }
@@ -132,7 +123,7 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
         let next = layer.checked_add(1).ok_or(Error::Overflow)?;
         let role = if next == binding.layer_count() { GrRole::Final } else { GrRole::Attention(next) };
         let context = self.sources.context;
-        self.complete_with(binding, dense, producer, role, |read| {
+        self.complete_with(PromptWeights::new(binding, dense), producer, role, |read| {
             let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
             cache.original_prompt_moe(binding, dense, id, read, &mut workspace)
         })
@@ -163,18 +154,18 @@ impl<'source, 'arena, 'loan, 'ctx> PromptDeviceRead<'source, 'arena, 'loan, 'ctx
     /// Block. Root retains chronological source proof and all causal journals.
     pub(in crate::qwen_forward) fn complete_with(
         self,
-        binding: &ModelBinding,
-        cache: &DenseWeightCache<'ctx>,
+        weights: PromptWeights<'_, 'ctx>,
         producer: &mut OriginalPromptDevice<'ctx>,
         next_role: GrRole,
         produce: impl FnOnce(OriginalDeviceGrRead<'arena, 'loan, 'ctx>) -> DeviceBlockResult<'arena, 'loan, 'ctx>,
     ) -> Result<PromptDeviceRows<'source, 'arena, 'loan, 'ctx>> {
+        let PromptWeights { binding, dense: cache } = weights;
         self.check_next_role(binding, cache, next_role)?;
         let block = produce_block(self.device, produce)?;
         self.sources.validate(binding, cache)?;
         let context = self.sources.context;
         let span = inject_span(context);
-        let device = run_transfer(binding, cache, context, producer, span, |producer, workspace| {
+        let device = run_transfer(weights, context, producer, span, |producer, workspace| {
             producer.inject_gr(block, workspace).map_err(micro_driver_error)
         })?;
         self.sources.validate(binding, cache)?;
