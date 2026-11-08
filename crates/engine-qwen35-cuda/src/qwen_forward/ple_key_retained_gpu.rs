@@ -2,7 +2,7 @@
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::{ple_upload, ple_upload_f32};
 use super::*;
-use leleka_cuda_driver::Driver;
+use leleka_cuda_driver::{Driver, PleClosedWeights};
 struct Matrices<'ctx> {
     key: DeviceBuffer<'ctx>,
     value: DeviceBuffer<'ctx>,
@@ -17,7 +17,8 @@ fn refused(
     (key, value, aux): (&DeviceBuffer<'_>, &DeviceBuffer<'_>, [&DeviceBuffer<'_>; 4]),
     (embedding, streams, history): (&[f32], &[f32], &[f32]),
 ) -> Result<PleCandidate> {
-    compose(ctx, key, value, aux, embedding, streams, history, Rc::new(Cell::new(false)))
+    let rows = PleRows { embedding, streams, history };
+    compose(ctx, PleClosedWeights { key, value, aux }, rows, Rc::new(Cell::new(false)))
 }
 
 #[test]
@@ -55,17 +56,9 @@ fn prove_trace(ctx: &Context<'_>, matrices: &Matrices<'_>, charged: usize, zero:
     let expected = original(ctx, matrices, &embedding, &streams, &history);
     assert_eq!(ctx.allocated_bytes(), charged);
     let failed = Rc::new(Cell::new(false));
-    let observed = compose_observed(
-        ctx,
-        &matrices.key,
-        &matrices.value,
-        matrices.aux(),
-        &embedding,
-        &streams,
-        &history,
-        failed.clone(),
-    )
-    .unwrap();
+    let weights = PleClosedWeights { key: &matrices.key, value: &matrices.value, aux: matrices.aux() };
+    let rows = PleRows { embedding: &embedding, streams: &streams, history: &history };
+    let observed = compose_observed(ctx, weights, rows, failed.clone()).unwrap();
     check_trace(observed, &expected);
     assert_eq!(embedding.iter().chain(&streams).chain(&history).map(|x| x.to_bits()).collect::<Vec<_>>(), snapshot);
     assert!(!failed.get());
