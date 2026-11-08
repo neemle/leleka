@@ -25,7 +25,7 @@
 #[path = "original_mtp_actor_loaded.rs"]
 mod loaded;
 #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
-pub use loaded::{OriginalMtpActor, OriginalMtpLoadEvidence, OriginalMtpLoadMeter};
+pub use loaded::{OriginalMtpActor, OriginalMtpLoadEvidence, OriginalMtpLoadMeter, OriginalMtpLoadedParts};
 
 /// Original `load` default. It becomes an effective window only after actual
 /// geometry/KV admission; storing this number does not select a ring.

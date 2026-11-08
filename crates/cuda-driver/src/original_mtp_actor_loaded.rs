@@ -44,6 +44,21 @@ pub struct OriginalMtpLoadEvidence {
     draft_vocabulary: Option<usize>,
 }
 
+/// What `OriginalMtpActor::adopt` takes over from load and bind: the assembled drafter, the draft ring it was bound to
+/// (only inspected) and the retained weights it reads.
+pub struct OriginalMtpLoadedParts<'a, 'ctx> {
+    pub drafter: OriginalMtpDrafter<'ctx>,
+    pub ring: &'a MtpOriginalInt8<'ctx>,
+    pub weights: Rc<OriginalMtpRetainedFullWeights<'ctx>>,
+}
+
+/// The loaded owners `admit` checks against each other: the drafter (checked through `&mut`), the ring and weights.
+struct LoadedOwners<'a, 'ctx> {
+    drafter: &'a mut OriginalMtpDrafter<'ctx>,
+    ring: &'a MtpOriginalInt8<'ctx>,
+    weights: &'a OriginalMtpRetainedFullWeights<'ctx>,
+}
+
 pub struct OriginalMtpActor<'ctx> {
     // Field order is destructor order: the drafter (stream drain, graphs,
     // scratch and mapped owners) goes before the weights it reads.

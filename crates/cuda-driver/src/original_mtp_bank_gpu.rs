@@ -4,6 +4,7 @@
 //! loader's placement/ordering/refusal behaviour, not model quality.
 use super::*;
 use crate::Driver;
+use crate::original_mtp_draft_head::OriginalMainHead;
 use crate::original_mtp_rt::fixtures::{self as fx, TempDir};
 
 const ENABLE: &str = "LELEKA_MTP_RT_BANK_GPU";
@@ -30,21 +31,27 @@ fn rt_bank_places_every_tensor_and_the_expert_chunks_exactly() {
     fx::write(&dir, "experts.bin", &experts);
     let baseline = context.allocated_bytes();
 
-    bank_places_tensors_and_chunks(&context, &dir, &text, &blob, &experts, baseline);
+    bank_places_tensors_and_chunks(
+        &context,
+        BankFixture { dir: &dir, text: &text, blob: &blob, experts: &experts },
+        baseline,
+    );
     bank_refusals_leave_no_allocation(&context, &dir, &text, &experts, baseline);
     // the budget refusal plays cudaMalloc's: Original text plus the sizes
     let tight = device.create_context(blob.len() + 16).expect("tight context");
     bank_budget_refusal(&tight, &dir, &experts);
 }
 
-fn bank_places_tensors_and_chunks(
-    context: &Context<'_>,
-    dir: &TempDir,
-    text: &str,
-    blob: &[u8],
-    experts: &[u8],
-    baseline: usize,
-) {
+/// The files of the fixture bank: its directory, the dense index text, the dense blob and the expert bytes.
+struct BankFixture<'a> {
+    dir: &'a TempDir,
+    text: &'a str,
+    blob: &'a [u8],
+    experts: &'a [u8],
+}
+
+fn bank_places_tensors_and_chunks(context: &Context<'_>, fixture: BankFixture<'_>, baseline: usize) {
+    let BankFixture { dir, text, blob, experts } = fixture;
     let bank = context.original_mtp_rt_bank(&dir.0, 3).expect("bank");
     assert_eq!(bank.device(), 0);
     assert_eq!(bank.vram_bytes(), (blob.len() + experts.len()) as u64);
@@ -141,9 +148,10 @@ fn gather_width_matches<'c>(
     let mut head = context.allocate(host.len()).unwrap();
     head.copy_from(&host).unwrap();
     // absent file: Original ignores it
-    assert!(context.original_mtp_draft_head(&dir.0, &head, 8, columns, vocabulary).unwrap().is_none());
+    let main = OriginalMainHead { weights: &head, kind: 8, columns, vocabulary };
+    assert!(context.original_mtp_draft_head(&dir.0, main).unwrap().is_none());
     fx::write(dir, "draft_vocab.bin", &ids.iter().flat_map(|i| i.to_le_bytes()).collect::<Vec<_>>());
-    let draft = context.original_mtp_draft_head(&dir.0, &head, 8, columns, vocabulary).unwrap().expect("subset head");
+    let draft = context.original_mtp_draft_head(&dir.0, main).unwrap().expect("subset head");
     assert_eq!((draft.count(), draft.row_bytes()), (ids.len(), row_bytes));
     let expected: Vec<u8> =
         ids.iter().flat_map(|&id| host[id as usize * row_bytes..(id as usize + 1) * row_bytes].to_vec()).collect();
@@ -168,7 +176,8 @@ fn gather_rejects_ids_outside_the_vocabulary(
 ) {
     // an id outside the vocabulary never reaches the kernel
     fx::write(dir, "draft_vocab.bin", &50i32.to_le_bytes());
-    let error = context.original_mtp_draft_head(&dir.0, head, 8, columns, vocabulary).err().expect("range");
+    let main = OriginalMainHead { weights: head, kind: 8, columns, vocabulary };
+    let error = context.original_mtp_draft_head(&dir.0, main).err().expect("range");
     assert!(error.message().contains("outside the vocabulary"));
     std::fs::remove_file(dir.0.join("draft_vocab.bin")).unwrap();
 }

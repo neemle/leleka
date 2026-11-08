@@ -37,6 +37,14 @@ impl<'ctx> OriginalMtpNativeHead<'ctx> {
     pub(in crate::qwen_forward) fn dispatch(&self) -> NativeHeadDispatch {
         self.dispatch
     }
+    /// This head as the main head the draft head is gathered from, over its own `weights` allocation.
+    pub(in crate::qwen_forward) fn main_head<'a>(
+        &self,
+        weights: &'a DeviceBuffer<'ctx>,
+    ) -> leleka_cuda_driver::OriginalMainHead<'a, 'ctx> {
+        let (kind, columns, vocabulary) = (self.kind, self.columns, self.vocabulary);
+        leleka_cuda_driver::OriginalMainHead { weights, kind, columns, vocabulary }
+    }
 }
 pub(in crate::qwen_forward) struct OriginalNativeOutput<'ctx> {
     binding: BindingIdentity,

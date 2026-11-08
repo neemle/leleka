@@ -290,10 +290,10 @@ fn adopt_actor<'ctx>(
         let _ = ring.close();
         return None;
     };
+    let parts = OriginalMtpLoadedParts { drafter, ring: &ring, weights: std::rc::Rc::clone(&weights) };
     let actor = step!(
         "OriginalMtpActor::adopt",
-        OriginalMtpActor::adopt(context, plan, drafter, &ring, std::rc::Rc::clone(&weights), evidence)
-            .map_err(|e| e.message().to_owned())
+        OriginalMtpActor::adopt(context, plan, parts, evidence).map_err(|e| e.message().to_owned())
     );
     let Some(actor) = actor else {
         let _ = ring.close();

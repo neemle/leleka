@@ -126,7 +126,7 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
         let draft_head: Option<OriginalMtpDraftHead<'ctx>> = match rt_directory {
             Some(directory) => {
                 let weights = head.weights();
-                context.original_mtp_draft_head(directory, &weights, head.kind(), head.columns(), head.vocabulary())?
+                context.original_mtp_draft_head(directory, head.main_head(&weights))?
             }
             None => None,
         };
@@ -183,7 +183,8 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
                 return Err(primary.into());
             }
         };
-        match OriginalMtpActor::adopt(context, plan, drafter, &ring, weights, evidence) {
+        let parts = leleka_cuda_driver::OriginalMtpLoadedParts { drafter, ring: &ring, weights };
+        match OriginalMtpActor::adopt(context, plan, parts, evidence) {
             Ok(actor) => Ok((actor, ring)),
             Err(primary) => {
                 let _ = ring.close();
