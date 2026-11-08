@@ -18,7 +18,7 @@ pub(super) fn project_group_direct<'ctx>(
     cancelled: &mut impl FnMut() -> bool,
     actual: &QwenChunkTxn<'_, '_>,
 ) -> Result<()> {
-    validate_packet_pairs(actual, binding, rows, pairs, origins, packets)?;
+    validate_packet_pairs(actual, binding, PacketGroupMembers { rows, pairs, origins }, packets)?;
     let first = pairs[0];
     let weights = &rows[first.row].row().weights;
     let selection = MoeExpertSelection::Routed { slot: first.slot };
@@ -33,23 +33,23 @@ pub(super) fn project_group_direct<'ctx>(
 
 /// The Down matrix of a group: its kind, the routed format it is stored in and the cached matrix itself.
 #[derive(Clone, Copy)]
-struct DownProjection<'a> {
-    kind: MoeMatrixKind,
-    format: RoutedFormat,
-    matrix: CachedMoeMatrix<'a, 'a>,
+pub(super) struct DownProjection<'a> {
+    pub(super) kind: MoeMatrixKind,
+    pub(super) format: RoutedFormat,
+    pub(super) matrix: CachedMoeMatrix<'a, 'a>,
 }
 /// The chunk transaction, the slot packets a group fills and the cancellation poll of one direct run.
-struct DirectRun<'a, 'session, 'driver, 'ctx, C> {
-    actual: &'a QwenChunkTxn<'session, 'driver>,
-    packets: &'a mut [ActualSlotPacket<'ctx>],
-    cancelled: &'a mut C,
+pub(super) struct DirectRun<'a, 'session, 'driver, 'ctx, C> {
+    pub(super) actual: &'a QwenChunkTxn<'session, 'driver>,
+    pub(super) packets: &'a mut [ActualSlotPacket<'ctx>],
+    pub(super) cancelled: &'a mut C,
 }
 /// The transport buffers a direct group allocates in turn: Gate, Up and the activated hidden rows.
 #[derive(Default)]
-struct GroupBuffers<'ctx> {
-    gate: Option<TransportBuffer<'ctx>>,
-    up: Option<TransportBuffer<'ctx>>,
-    hidden: Option<TransportBuffer<'ctx>>,
+pub(super) struct GroupBuffers<'ctx> {
+    pub(super) gate: Option<TransportBuffer<'ctx>>,
+    pub(super) up: Option<TransportBuffer<'ctx>>,
+    pub(super) hidden: Option<TransportBuffer<'ctx>>,
 }
 /// The activated hidden rows of a group: the device transport buffer and its finite host copy.
 struct SwigluHidden<'a, 'ctx> {
@@ -57,15 +57,15 @@ struct SwigluHidden<'a, 'ctx> {
     values: &'a [f32],
 }
 /// The device buffers of one grouped Down launch: the hidden activations read and the output written.
-struct DownBuffers<'a, 'ctx> {
-    input: &'a DeviceBuffer<'ctx>,
-    out: &'a mut DeviceBuffer<'ctx>,
+pub(super) struct DownBuffers<'a, 'ctx> {
+    pub(super) input: &'a DeviceBuffer<'ctx>,
+    pub(super) out: &'a mut DeviceBuffer<'ctx>,
 }
 /// What the ordered replay of a numerical Q8 refusal reads: the finite hidden values and the Down selections.
 #[derive(Clone, Copy)]
-struct RefusalReplay<'a> {
-    hidden_values: &'a [f32],
-    selections: &'a [DownSelection],
+pub(super) struct RefusalReplay<'a> {
+    pub(super) hidden_values: &'a [f32],
+    pub(super) selections: &'a [DownSelection],
 }
 
 /// The identity of one direct group: one expert, its row/slot pairs and the actual row origins.
@@ -192,14 +192,11 @@ impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
         replay: RefusalReplay<'_>,
         cancel: &mut impl FnMut() -> bool,
     ) -> Result<()> {
-        let DownProjection { kind, format, matrix } = projection;
+        let DownProjection { format, matrix, .. } = projection;
         let DownBuffers { input, out } = buffers;
-        let RefusalReplay { hidden_values, selections } = replay;
         let columns = DownColumns { total: self.pairs.len(), format };
         let result = launch_down_plain(self.context, matrix, input, out, columns)?;
-        down_outcome(result, || {
-            ordered_down_refusal(self.context, kind, matrix, hidden_values, selections, self.scope, cancel)
-        })
+        down_outcome(result, || ordered_down_refusal(self.context, projection, replay, self.scope, cancel))
     }
 
     /// Private grouping has one pair per actual row, in ascending row order. Validate all row origins before
@@ -212,7 +209,8 @@ impl<'a, 'ctx> DirectGroup<'a, 'ctx> {
         cancel: &mut impl FnMut() -> bool,
     ) -> Result<()> {
         let (context, binding, pairs) = (self.context, self.binding, self.pairs);
-        validate_packet_pairs(actual, binding, self.rows, pairs, self.origins, packets)?;
+        let members = PacketGroupMembers { rows: self.rows, pairs, origins: self.origins };
+        validate_packet_pairs(actual, binding, members, packets)?;
         let mut targets = packet_targets(pairs, packets)?;
         super::super::moe_down::ResidentPackedDown::copy_group_with(self.scope, &mut targets, |copies| {
             context.copy_routed_down_columns_to_slots(source, pairs.len(), copies).map_err(driver_error)?;

@@ -5,7 +5,7 @@ use super::*;
 
 impl LoadedArms<'_, '_, '_> {
     pub(super) fn arm(&mut self, old: bool, cancel_after_copy: bool) -> Result<ObservedArm> {
-        arm(self.binding, self.context, self.session, self.kar, self.cache, self.dense, old, cancel_after_copy)
+        arm(self, old, cancel_after_copy)
     }
     pub(super) fn matches_snapshot(&self, initial: &ResetReplaySnapshot) -> Result<bool> {
         Ok(initial.numeric_eq(&self.session.test_reset_replay_snapshot(self.binding)?))
@@ -64,15 +64,8 @@ impl LoadedArms<'_, '_, '_> {
 impl QwenForward {
     /// ONE genuine loaded binding/fresh session. Every arm independently mints
     /// real three-row chunk/FFN proofs; canceled chunks are dropped unchanged.
-    pub(crate) fn test_direct_down_on_loaded<'ctx>(
-        binding: &ModelBinding,
-        context: &Rc<Context<'ctx>>,
-        session: &mut QwenSession<'ctx>,
-        kar: &mut KarPleCache<'_>,
-        cache: &mut MoeWeightCache<'ctx>,
-        dense: &DenseWeightCache<'ctx>,
-    ) -> Result<DirectDownReport> {
-        let mut arms = LoadedArms { binding, context, session, kar, cache, dense };
+    pub(crate) fn test_direct_down_on_loaded<'ctx>(mut arms: LoadedArms<'_, '_, 'ctx>) -> Result<DirectDownReport> {
+        let context = arms.context;
         let initial = arms.precheck()?;
         let mut run = arms.reference_and_candidate(&initial)?;
         let (cancelled_after_copy, reset_exact) = arms.cancel_and_recover(&initial, &mut run)?;

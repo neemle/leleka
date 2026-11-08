@@ -1,37 +1,42 @@
-//! Phases of `execute_direct_packets` (STRA-338 size: extract-method only).
+//! Phases of the direct-packet layer batch (STRA-338 size: extract-method only).
 
-#[allow(unused_imports)]
+use super::finish_shared_with_fn::RowTail;
 use super::ordered_down_refusal_fn::close_packets;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+use super::project_group_direct_fn::DirectRun;
 use super::*;
 
-/// The sealed rows, their origins and shared activations of one direct-packet layer batch.
-pub(super) struct PacketRun<'a, 'ctx, 'l, 'd> {
+/// The sealed rows, their origins, expert groups and shared activations of one direct-packet layer batch.
+pub(super) struct PacketRun<'a, 'session, 'ctx, 'l, 'd, 'q> {
     pub(super) context: &'ctx Context<'ctx>,
     pub(super) binding: &'a ModelBinding,
     pub(super) rows: &'a [ChunkFfnRow],
     pub(super) scope: &'a DownScope<'ctx>,
     pub(super) origins: &'a [Rc<DownOrigin>],
     pub(super) activations: &'a [TransportBuffer<'ctx>],
+    /// The expert groups of the rows, in ascending expert order.
+    pub(super) groups: &'a [Vec<Pair>],
+    /// The Q8 owner of every uploaded activation.
+    pub(super) prepared: &'a [RoutedGateUpQ8<'q>],
+    /// The sealed chunk transaction every packet is validated against.
+    pub(super) actual: &'a QwenChunkTxn<'session, 'ctx>,
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) native: Option<prompt_finish::NativePromptFinish<'l, 'ctx, 'd>>,
     #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     pub(super) marker: std::marker::PhantomData<(&'l (), &'d ())>,
 }
 
-impl<'ctx> PacketRun<'_, 'ctx, '_, '_> {
+impl<'ctx> PacketRun<'_, '_, 'ctx, '_, '_, '_> {
     /// Reserve the packets, run the batch and close every packet whatever the outcome.
     pub(super) fn execute(
         self,
-        groups: &[Vec<Pair>],
         cache: &mut MoeWeightCache<'ctx>,
-        prepared: &[RoutedGateUpQ8<'_>],
         cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, 'ctx>,
     ) -> Result<Vec<ExpertReady>> {
         let mut packets = Vec::new();
         packets.try_reserve_exact(self.rows.len()).map_err(|_| Error::InputAllocation)?;
         let scope = self.scope;
-        let operation = self.operate(&mut packets, groups, cache, prepared, cancelled, actual);
+        let operation = self.operate(&mut packets, cache, cancelled);
         scope.record(&operation);
         let cleanup = close_packets(packets);
         operation.and_then(|values| cleanup.map(|()| values))
@@ -41,19 +46,16 @@ impl<'ctx> PacketRun<'_, 'ctx, '_, '_> {
     fn operate(
         mut self,
         packets: &mut Vec<ActualSlotPacket<'ctx>>,
-        groups: &[Vec<Pair>],
         cache: &mut MoeWeightCache<'ctx>,
-        prepared: &[RoutedGateUpQ8<'_>],
         cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, 'ctx>,
     ) -> Result<Vec<ExpertReady>> {
         self.init_packets(packets)?;
-        self.project_groups(packets, groups, cache, prepared, cancelled, actual)?;
+        self.project_groups(packets, cache, cancelled)?;
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(mut finish) = self.native.take() {
-            return self.finish_native(packets, cache, &mut finish, cancelled, actual);
+            return self.finish_native(packets, cache, &mut finish, cancelled);
         }
-        self.finish_rows(packets, cache, cancelled, actual)
+        self.finish_rows(packets, cache, cancelled)
     }
 
     /// One empty packet per authenticated row.
@@ -70,45 +72,39 @@ impl<'ctx> PacketRun<'_, 'ctx, '_, '_> {
     }
 
     /// The adaptive producer (when selected) or every non-empty expert group, one at a time.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn project_groups(
         &self,
         packets: &mut [ActualSlotPacket<'ctx>],
-        groups: &[Vec<Pair>],
         cache: &mut MoeWeightCache<'ctx>,
-        prepared: &[RoutedGateUpQ8<'_>],
         cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, 'ctx>,
     ) -> Result<()> {
         let adaptive = uses_adaptive(cache);
-        self.project_adaptive(adaptive, packets, groups, cache, prepared, cancelled, actual)?;
-        for pairs in groups.iter().filter(|group| !group.is_empty() && !adaptive) {
+        if adaptive {
+            self.project_adaptive(packets, cache, cancelled)?;
+        }
+        for pairs in self.groups.iter().filter(|group| !group.is_empty() && !adaptive) {
             if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            self.project_one(pairs, packets, cache, prepared, cancelled, actual)?;
+            self.project_one(pairs, packets, cache, cancelled)?;
         }
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     #[cfg_attr(
         not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")),
         allow(unused_variables)
     )]
     fn project_adaptive(
         &self,
-        adaptive: bool,
         packets: &mut [ActualSlotPacket<'ctx>],
-        groups: &[Vec<Pair>],
         cache: &mut MoeWeightCache<'ctx>,
-        prepared: &[RoutedGateUpQ8<'_>],
         cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, 'ctx>,
     ) -> Result<()> {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if adaptive {
+        {
             let (context, binding, rows, scope) = (self.context, self.binding, self.rows, self.scope);
+            let (groups, prepared, actual) = (self.groups, self.prepared, self.actual);
             adaptive_packets::project_adaptive_packets(
                 context,
                 binding,
@@ -126,26 +122,24 @@ impl<'ctx> PacketRun<'_, 'ctx, '_, '_> {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn project_one(
         &self,
         pairs: &[Pair],
         packets: &mut [ActualSlotPacket<'ctx>],
         cache: &mut MoeWeightCache<'ctx>,
-        prepared: &[RoutedGateUpQ8<'_>],
         cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, 'ctx>,
     ) -> Result<()> {
-        let (context, binding, rows, scope, origins) =
-            (self.context, self.binding, self.rows, self.scope, self.origins);
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        return project_group_source_fenced(
-            context, binding, rows, pairs, cache, prepared, scope, origins, packets, cancelled, actual,
-        );
+        return self.project_group_fenced(pairs, cache, DirectRun { actual: self.actual, packets, cancelled });
         #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
-        return project_group_direct(
-            context, binding, rows, pairs, cache, prepared, scope, origins, packets, cancelled, actual,
-        );
+        {
+            let (context, binding, rows, scope, origins) =
+                (self.context, self.binding, self.rows, self.scope, self.origins);
+            let (prepared, actual) = (self.prepared, self.actual);
+            return project_group_direct(
+                context, binding, rows, pairs, cache, prepared, scope, origins, packets, cancelled, actual,
+            );
+        }
     }
 
     /// The native prompt finish consumes the completed packets of every row.
@@ -156,9 +150,8 @@ impl<'ctx> PacketRun<'_, 'ctx, '_, '_> {
         cache: &mut MoeWeightCache<'ctx>,
         finish: &mut prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
         cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, 'ctx>,
     ) -> Result<Vec<ExpertReady>> {
-        let (rows, binding) = (self.rows, self.binding);
+        let (rows, binding, actual) = (self.rows, self.binding, self.actual);
         let layer = rows[0].row().route.identity().layer();
         let mut refs = Vec::new();
         refs.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
@@ -176,8 +169,8 @@ impl<'ctx> PacketRun<'_, 'ctx, '_, '_> {
         packets: &[ActualSlotPacket<'ctx>],
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
-        actual: &QwenChunkTxn<'_, 'ctx>,
     ) -> Result<Vec<ExpertReady>> {
+        let actual = self.actual;
         let mut outputs = Vec::new();
         outputs.try_reserve_exact(self.rows.len()).map_err(|_| Error::InputAllocation)?;
         for (index, row) in self.rows.iter().enumerate() {
@@ -207,13 +200,10 @@ impl<'ctx> PacketRun<'_, 'ctx, '_, '_> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         packet.packet.with_completed(scope, |packet| direct_gpu::observe_packet(packet))?;
         let activation = self.activations[index].buffer()?;
+        let tail = RowTail { context, binding, row, activation, scope, origin };
         if use_shared_tail(cache) {
-            return packet.packet.with_completed(scope, |completed| {
-                finish_shared_queued(context, binding, row, activation, cache, scope, origin, completed)
-            });
+            return packet.packet.with_completed(scope, |completed| finish_shared_queued(tail, cache, completed));
         }
-        finish_shared_with(context, binding, row, activation, cache, scope, origin, |weights, scaled| {
-            packet.packet.combine(scope, weights, scaled)
-        })
+        finish_shared_with(tail, cache, |weights, scaled| packet.packet.combine(scope, weights, scaled))
     }
 }

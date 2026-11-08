@@ -72,7 +72,7 @@ impl MoeExpertStage {
     ) -> Result<()> {
         let _arm = observation::arm(arm)?;
         let products = if arm == 0 {
-            Self::execute_chunk(binding, layer, rows, chunk, cache, &mut || false)?
+            Self::execute_chunk(ChunkFfnLayer { binding, layer, rows }, chunk, cache, &mut || false)?
         } else {
             Self::execute_chunk_mmq(binding, layer, rows, chunk, cache, &mut || false)?
         };

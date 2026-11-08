@@ -1,5 +1,7 @@
 //! The uploaded rows of one chunk and their ungrouped/grouped execution (STRA-338 size: extract-method only).
 
+use super::direct_packets_fns::PacketRun;
+use super::finish_shared_with_fn::RowTail;
 #[allow(unused_imports)]
 use super::*;
 
@@ -11,46 +13,55 @@ pub(super) struct BoundRows<'a, 'ctx> {
     pub(super) scope: &'a DownScope<'ctx>,
     pub(super) activations: &'a [TransportBuffer<'ctx>],
     pub(super) prepared: &'a [RoutedGateUpQ8<'a>],
+    /// Whether the rows run as sorted expert groups instead of row by row.
+    pub(super) grouped: bool,
+}
+
+/// The inputs only the direct-packet path consumes: the sealed chunk transaction its packets are validated
+/// against (absent on the ordinary path) and the optional native prompt finish.
+pub(super) struct DirectPacketInputs<'a, 'session, 'ctx, 'dense> {
+    pub(super) actual: Option<&'a QwenChunkTxn<'session, 'ctx>>,
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    pub(super) native: Option<prompt_finish::NativePromptFinish<'a, 'ctx, 'dense>>,
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+    pub(super) marker: std::marker::PhantomData<&'dense ()>,
+}
+
+/// The expert groups of the chunk rows, in ascending expert order, and the Down origin of every row.
+#[derive(Clone, Copy)]
+pub(super) struct ExpertGroupPlan<'a> {
+    pub(super) groups: &'a [Vec<Pair>],
+    pub(super) origins: &'a [Rc<DownOrigin>],
+}
+
+/// What the scalar-Down path projects the expert groups into: the per-row Down cells, following the plan.
+struct GroupProjection<'a, 'session, 'ctx> {
+    plan: ExpertGroupPlan<'a>,
+    actual: Option<&'a QwenChunkTxn<'session, 'ctx>>,
+    down: &'a mut [[Option<ActualDown<'ctx>>; K]],
 }
 
 impl<'a, 'ctx> BoundRows<'a, 'ctx> {
     pub(super) fn execute(
         &self,
-        grouped: bool,
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
-        actual: Option<&QwenChunkTxn<'_, 'ctx>>,
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] native: Option<
-            prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
-        >,
+        direct: DirectPacketInputs<'_, '_, 'ctx, '_>,
     ) -> Result<Vec<ExpertReady>> {
-        if !grouped {
-            return self.execute_ungrouped(
-                cache,
-                cancelled,
-                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-                native,
-            );
+        if !self.grouped {
+            return self.execute_ungrouped(cache, cancelled, direct);
         }
-        self.execute_grouped(
-            cache,
-            cancelled,
-            actual,
-            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-            native,
-        )
+        self.execute_grouped(cache, cancelled, direct)
     }
 
     fn execute_ungrouped(
         &self,
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] native: Option<
-            prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
-        >,
+        direct: DirectPacketInputs<'_, '_, 'ctx, '_>,
     ) -> Result<Vec<ExpertReady>> {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-        if native.is_some() {
+        if direct.native.is_some() {
             return Err(Error::IdentityMismatch);
         }
         let rows = self.rows;
@@ -83,31 +94,30 @@ impl<'a, 'ctx> BoundRows<'a, 'ctx> {
         &self,
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
-        actual: Option<&QwenChunkTxn<'_, 'ctx>>,
-        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] native: Option<
-            prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
-        >,
+        direct: DirectPacketInputs<'_, '_, 'ctx, '_>,
     ) -> Result<Vec<ExpertReady>> {
         let groups = route_groups(self.rows)?;
         let origins = down_origins(self.binding, self.rows)?;
         if use_direct_packets(cache) {
-            return execute_direct_packets(
-                self.context,
-                self.binding,
-                self.rows,
-                &groups,
-                cache,
-                self.prepared,
-                self.activations,
-                self.scope,
-                &origins,
-                cancelled,
-                actual.ok_or(Error::IdentityMismatch)?,
+            let run = PacketRun {
+                context: self.context,
+                binding: self.binding,
+                rows: self.rows,
+                scope: self.scope,
+                origins: &origins,
+                activations: self.activations,
+                groups: &groups,
+                prepared: self.prepared,
+                actual: direct.actual.ok_or(Error::IdentityMismatch)?,
                 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-                native,
-            );
+                native: direct.native,
+                #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
+                marker: std::marker::PhantomData,
+            };
+            return run.execute(cache, cancelled);
         }
-        self.execute_scalar_down(cache, cancelled, actual, &groups, &origins)
+        let plan = ExpertGroupPlan { groups: &groups, origins: &origins };
+        self.execute_scalar_down(cache, cancelled, direct.actual, plan)
     }
 
     fn execute_scalar_down(
@@ -115,13 +125,13 @@ impl<'a, 'ctx> BoundRows<'a, 'ctx> {
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
         actual: Option<&QwenChunkTxn<'_, 'ctx>>,
-        groups: &[Vec<Pair>],
-        origins: &[Rc<DownOrigin>],
+        plan: ExpertGroupPlan<'_>,
     ) -> Result<Vec<ExpertReady>> {
         let mut down = Vec::new();
         down.try_reserve_exact(self.rows.len()).map_err(|_| Error::InputAllocation)?;
         down.resize_with(self.rows.len(), || std::array::from_fn::<_, K, _>(|_| None));
-        let operation = self.project_and_combine(cache, cancelled, actual, groups, origins, &mut down);
+        let mut projection = GroupProjection { plan, actual, down: &mut down };
+        let operation = self.project_and_combine(cache, cancelled, &mut projection);
         let mut close = Ok(());
         for actual in down.into_iter().flatten().flatten() {
             let next = actual.output.close();
@@ -137,12 +147,9 @@ impl<'a, 'ctx> BoundRows<'a, 'ctx> {
         &self,
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
-        actual: Option<&QwenChunkTxn<'_, 'ctx>>,
-        groups: &[Vec<Pair>],
-        origins: &[Rc<DownOrigin>],
-        down: &mut Vec<[Option<ActualDown<'ctx>>; K]>,
+        projection: &mut GroupProjection<'_, '_, 'ctx>,
     ) -> Result<Vec<ExpertReady>> {
-        self.project_groups(cache, cancelled, actual, groups, origins, down)?;
+        self.project_groups(cache, cancelled, projection)?;
         let rows = self.rows;
         let mut outputs = Vec::new();
         outputs.try_reserve_exact(rows.len()).map_err(|_| Error::InputAllocation)?;
@@ -152,7 +159,7 @@ impl<'a, 'ctx> BoundRows<'a, 'ctx> {
             if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            outputs.push(self.combine_row(cache, i, &mut down[i], &origins[i])?);
+            outputs.push(self.combine_row(cache, i, &mut projection.down[i], &projection.plan.origins[i])?);
         }
         Ok(outputs)
     }
@@ -161,19 +168,18 @@ impl<'a, 'ctx> BoundRows<'a, 'ctx> {
         &self,
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
-        actual: Option<&QwenChunkTxn<'_, 'ctx>>,
-        groups: &[Vec<Pair>],
-        origins: &[Rc<DownOrigin>],
-        down: &mut [[Option<ActualDown<'ctx>>; K]],
+        projection: &mut GroupProjection<'_, '_, 'ctx>,
     ) -> Result<()> {
-        self.project_adaptive(cache, cancelled, actual, groups, origins, down)?;
+        self.project_adaptive(cache, cancelled, projection)?;
         let (context, binding, rows, scope) = (self.context, self.binding, self.rows, self.scope);
+        let ExpertGroupPlan { groups, origins } = projection.plan;
         let adaptive_done = uses_adaptive(cache);
         for pairs in groups.iter().filter(|group| !group.is_empty() && !adaptive_done) {
             if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            project_group(context, binding, rows, pairs, cache, self.prepared, scope, origins, down, cancelled)?;
+            let group = ExpertGroup { context, binding, rows, pairs, scope, origins };
+            project_group(group, cache, self.prepared, &mut *projection.down, cancelled)?;
         }
         Ok(())
     }
@@ -187,15 +193,14 @@ impl<'a, 'ctx> BoundRows<'a, 'ctx> {
         &self,
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
-        actual: Option<&QwenChunkTxn<'_, 'ctx>>,
-        groups: &[Vec<Pair>],
-        origins: &[Rc<DownOrigin>],
-        down: &mut [[Option<ActualDown<'ctx>>; K]],
+        projection: &mut GroupProjection<'_, '_, 'ctx>,
     ) -> Result<()> {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if cache.uses_strata_adaptive_experts() {
             let (context, binding, rows, scope) = (self.context, self.binding, self.rows, self.scope);
             let prepared = self.prepared;
+            let ExpertGroupPlan { groups, origins } = projection.plan;
+            let (actual, down) = (projection.actual, &mut *projection.down);
             adaptive::project_adaptive_groups(
                 context, binding, rows, groups, cache, prepared, scope, origins, down, cancelled, actual,
             )?;
@@ -223,7 +228,8 @@ impl<'a, 'ctx> BoundRows<'a, 'ctx> {
             }
             #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             packed.with_completed(scope, |packet| direct_gpu::observe_packet(packet))?;
-            finish_shared(context, binding, row, self.activations[i].buffer()?, cache, scope, origin, &packed)
+            let activation = self.activations[i].buffer()?;
+            finish_shared(RowTail { context, binding, row, activation, scope, origin }, cache, &packed)
         })();
         let close = packed.close();
         let values = output?;

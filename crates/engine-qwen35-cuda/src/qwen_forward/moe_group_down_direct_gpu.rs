@@ -50,13 +50,13 @@ struct DirectRun {
     words: usize,
 }
 /// The loaded direct-Down inputs of one fresh session; every arm is run against the same snapshot.
-struct LoadedArms<'a, 'k, 'ctx> {
-    binding: &'a ModelBinding,
-    context: &'a Rc<Context<'ctx>>,
-    session: &'a mut QwenSession<'ctx>,
-    kar: &'a mut KarPleCache<'k>,
-    cache: &'a mut MoeWeightCache<'ctx>,
-    dense: &'a DenseWeightCache<'ctx>,
+pub(crate) struct LoadedArms<'a, 'k, 'ctx> {
+    pub(crate) binding: &'a ModelBinding,
+    pub(crate) context: &'a Rc<Context<'ctx>>,
+    pub(crate) session: &'a mut QwenSession<'ctx>,
+    pub(crate) kar: &'a mut KarPleCache<'k>,
+    pub(crate) cache: &'a mut MoeWeightCache<'ctx>,
+    pub(crate) dense: &'a DenseWeightCache<'ctx>,
 }
 
 #[path = "moe_group_down_direct_gpu/policy_fn.rs"]

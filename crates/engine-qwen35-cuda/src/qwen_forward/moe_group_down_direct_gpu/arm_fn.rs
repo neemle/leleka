@@ -3,26 +3,21 @@
 #[allow(unused_imports)]
 use super::*;
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn arm<'ctx>(
-    binding: &ModelBinding,
-    context: &Rc<Context<'ctx>>,
-    session: &mut QwenSession<'ctx>,
-    kar: &mut KarPleCache<'_>,
-    cache: &mut MoeWeightCache<'ctx>,
-    dense: &DenseWeightCache<'ctx>,
+    arms: &mut LoadedArms<'_, '_, 'ctx>,
     old: bool,
     cancel_after_copy: bool,
 ) -> Result<ObservedArm> {
+    let (binding, context, dense) = (arms.binding, arms.context, arms.dense);
+    let (session, kar, cache) = (&mut *arms.session, &mut *arms.kar, &mut *arms.cache);
     let observation = Observation::begin(old)?;
     let (layer, tokens) = arm_tokens()?;
     let transient = 3 * (K * N * 4 + 10240 + 2884 + 3 * FF * 4 + N * 4 + 720) + DEVICE_PEAK;
     cache.reserve_mmq_transient(binding, context, transient)?;
     let mut chunk = QwenChunkTxn::begin(session, binding, &tokens, None, 512 * 1024 * 1024)?;
     let rows = arm_chunk_rows(binding, kar, dense, layer, &mut chunk)?;
-    let values = MoeExpertStage::execute_chunk(binding, layer, &rows, &mut chunk, cache, &mut || {
-        cancel_probe(cancel_after_copy)
-    })?;
+    let ffn = ChunkFfnLayer { binding, layer, rows: &rows };
+    let values = MoeExpertStage::execute_chunk(ffn, &mut chunk, cache, &mut || cancel_probe(cancel_after_copy))?;
     let packets = observation.take()?;
     // Completed layer0 FFN products remain private: no injection/head/all48 or
     // joint target publication. A canceled real chunk is dropped, not repaired.
