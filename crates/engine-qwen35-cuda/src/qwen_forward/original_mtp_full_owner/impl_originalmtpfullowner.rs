@@ -31,48 +31,37 @@ impl<'ctx> OriginalMtpFullOwner<'ctx> {
     /// then `RetainedOriginalMtpWeights::from_rt_bank`); `rt_directory` is read
     /// again here only for the optional `draft_vocab.bin`, exactly where
     /// `bind` reads it.
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn assemble_rt(
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        context: &'ctx Context<'ctx>,
+        target: DraftTarget<'_, 'ctx>,
         retained: &RetainedOriginalMtpWeights<'ctx>,
-        embedding: &OriginalPromptEmbedding<'ctx>,
-        output: &OriginalNativeOutput<'ctx>,
-        request: &OriginalMtpRequest,
-        rt_directory: &Path,
+        tables: DraftTargetTables<'_, 'ctx>,
+        load: RtMtpLoad<'_>,
     ) -> std::result::Result<OriginalMtpFullAssembly<'ctx>, OriginalMtpLoadError> {
-        Self::assemble_core(binding, session, context, retained, embedding, output, request, Some(rt_directory))
+        Self::assemble_core(target, retained, tables, load.request, Some(load.directory))
     }
 
     /// Same assembly over the digest-pinned pack held by the MoE cache (no RT
     /// directory, hence no draft-vocab subset).
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn assemble(
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        context: &'ctx Context<'ctx>,
+        target: DraftTarget<'_, 'ctx>,
         moe: &MoeWeightCache<'ctx>,
-        embedding: &OriginalPromptEmbedding<'ctx>,
-        output: &OriginalNativeOutput<'ctx>,
+        tables: DraftTargetTables<'_, 'ctx>,
         request: &OriginalMtpRequest,
     ) -> std::result::Result<OriginalMtpFullAssembly<'ctx>, OriginalMtpLoadError> {
         // Source keeps all MTP roles immutable for the life of cached graphs.
-        let retained = moe.retain_original_mtp_weights(binding, context)?;
-        Self::assemble_core(binding, session, context, &retained, embedding, output, request, None)
+        let retained = moe.retain_original_mtp_weights(target.binding, target.context)?;
+        Self::assemble_core(target, &retained, tables, request, None)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn assemble_core(
-        binding: &ModelBinding,
-        session: &QwenSession<'ctx>,
-        context: &'ctx Context<'ctx>,
+        target: DraftTarget<'_, 'ctx>,
         retained: &RetainedOriginalMtpWeights<'ctx>,
-        embedding: &OriginalPromptEmbedding<'ctx>,
-        output: &OriginalNativeOutput<'ctx>,
+        tables: DraftTargetTables<'_, 'ctx>,
         request: &OriginalMtpRequest,
         rt_directory: Option<&Path>,
     ) -> std::result::Result<OriginalMtpFullAssembly<'ctx>, OriginalMtpLoadError> {
+        let DraftTarget { binding, session, context } = target;
+        let DraftTargetTables { embedding, output } = tables;
         Self::admit_core(binding, session, context, request)?;
         let prepared = Self::prepare_load(binding, context, (retained, output), (request, rt_directory))?;
         let weights = Self::retained_weights(binding, context, (retained, embedding), &prepared)?;

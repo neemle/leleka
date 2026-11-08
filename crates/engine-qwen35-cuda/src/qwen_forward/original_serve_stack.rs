@@ -22,12 +22,12 @@ use super::{
     contract::{Error, Result},
     dense_weight_cache::DenseWeightCache,
     executor::original_prompt::{
-        ChunkCaches, ChunkDraft, OriginalPromptExecutor, PromptChunkSource, PromptChunkTarget,
-        embedding::OriginalPromptEmbedding,
+        ChunkCaches, ChunkDraft, ExecutorSizing, ExecutorTarget, OriginalPromptExecutor, PromptChunkSource,
+        PromptChunkTarget, embedding::OriginalPromptEmbedding,
     },
     kar_ple_cache::KarPleCache,
     moe_weight_cache::MoeWeightCache,
-    original_mtp_full_owner::{OriginalMtpFullOwner, OriginalMtpRequest},
+    original_mtp_full_owner::{DraftTarget, DraftTargetTables, OriginalMtpFullOwner, OriginalMtpRequest, RtMtpLoad},
     original_serve_config::{
         ExpertBlobSizes, RopeConstants, expert_formats, mtp_full_policy, mtp_scalar_policy, prefill_layout_options,
     },
