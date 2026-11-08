@@ -23,14 +23,8 @@ use super::*;
 /// from the workspace and performs the identical shift-and-append (pure data movement, same
 /// 40x256 launch), so the memcpy node is not recorded. `native_ple_postops_batch`'s kernels at
 /// `T = 1` have the single-token kernels' launch geometry and per-element arithmetic.
-pub(crate) fn plan_ple_row(
-    arena: &dyn ArenaMap,
-    geo: &OriginalVerifyGeometry,
-    cfg: &GrConfig,
-    ple: &PleConfig,
-    a: &PleAddrs,
-    row: usize,
-) -> Result<Vec<Launch>> {
+pub(crate) fn plan_ple_row(window: GrWindow<'_>, ple: &PleConfig, a: &PleAddrs, row: usize) -> Result<Vec<Launch>> {
+    let GrWindow { arena, geo, cfg } = window;
     check_ple_row(geo, ple, row)?;
     let mut out = Vec::with_capacity(14);
     out.push(write_row(arena, cfg, row, "ple_layer1")?);
@@ -39,7 +33,7 @@ pub(crate) fn plan_ple_row(
     let emb = row_span(arena, "ple", row, N * 4)?;
     let scratch = PleScratch::at(a.scratch);
 
-    plan_ple_key(arena, ple, a, emb, scratch.key, &mut out)?;
+    plan_ple_key(arena, ple, a, emb, &mut out)?;
     // value = ple_value @ emb
     out.push(plan_bf16_gemv(
         StridedRows::new(emb, N),
@@ -88,14 +82,8 @@ impl PleScratch {
 }
 
 /// key = ple_key @ emb (BF16 MMVF, or q8_1 quantize + MMVQ for a native key).
-fn plan_ple_key(
-    arena: &dyn ArenaMap,
-    ple: &PleConfig,
-    a: &PleAddrs,
-    emb: u64,
-    key: u64,
-    out: &mut Vec<Launch>,
-) -> Result<()> {
+fn plan_ple_key(arena: &dyn ArenaMap, ple: &PleConfig, a: &PleAddrs, emb: u64, out: &mut Vec<Launch>) -> Result<()> {
+    let key = PleScratch::at(a.scratch).key;
     match a.key {
         PleKey::Bf16(w) => out.push(plan_bf16_gemv(
             StridedRows::new(emb, N),
@@ -149,15 +137,13 @@ fn plan_ple_postops(a: &PleAddrs, r: u64, s: &PleScratch) -> Result<[Launch; 7]>
 /// `pre(1, group)`'s PLE loop for the rows `[tb, te)`: one `(row, launches)` entry per row, to be
 /// submitted in order, each followed by `capture_ple_snapshot(row)`.
 pub(crate) fn plan_ple_layer1(
-    arena: &dyn ArenaMap,
-    geo: &OriginalVerifyGeometry,
-    cfg: &GrConfig,
+    window: GrWindow<'_>,
     ple: &PleConfig,
     a: &PleAddrs,
     rows: Rows,
 ) -> Result<Vec<(usize, Vec<Launch>)>> {
-    check_rows(geo, rows)?;
-    (rows.begin..rows.end).map(|t| Ok((t, plan_ple_row(arena, geo, cfg, ple, a, t)?))).collect()
+    check_rows(window.geo, rows)?;
+    (rows.begin..rows.end).map(|t| Ok((t, plan_ple_row(window, ple, a, t)?))).collect()
 }
 impl<'a, 'ctx> OriginalVerifyGrBinding<'a, 'ctx> {
     pub fn new(

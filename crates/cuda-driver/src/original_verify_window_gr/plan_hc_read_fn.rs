@@ -10,14 +10,13 @@ use super::*;
 /// `rs = rs_ + t*HC`, `mixed = mixed_ + t*N`; the attention half reads `inj2_` and writes `inj_`, the
 /// FFN half the reverse.
 pub(crate) fn plan_hc_read(
-    arena: &dyn ArenaMap,
-    geo: &OriginalVerifyGeometry,
+    window: GrWindow<'_>,
     w: &HcAddrs,
-    cfg: &GrConfig,
     half: HcHalf,
     apply: bool,
     rows: Rows,
 ) -> Result<HcReadPlan> {
+    let GrWindow { arena, geo, cfg } = window;
     check_rows(geo, rows)?;
     let n = rows.len();
     let per_row = hc_read_rows(arena, half, rows)?;
@@ -211,13 +210,12 @@ pub(crate) fn plan_final_write(
 /// (xn, gated, lo) is carved from arena spans that are dead after the layers: `xn` slot `t`, `lo`
 /// slot `t` and the first `HC*N` floats of `parts` slot `t`.
 pub(crate) fn plan_head_mix(
-    arena: &dyn ArenaMap,
-    geo: &OriginalVerifyGeometry,
+    window: GrWindow<'_>,
     w: &HeadAddrs,
-    cfg: &GrConfig,
     mixed_out_base: u64,
     rows: usize,
 ) -> Result<Vec<Launch>> {
+    let GrWindow { arena, geo, cfg } = window;
     check_geometry(geo)?;
     if !(1..=geo.max_t).contains(&rows) {
         return Err(Error::InvalidQwenShape);

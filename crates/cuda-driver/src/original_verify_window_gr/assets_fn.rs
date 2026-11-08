@@ -29,14 +29,8 @@ impl GrConfig {
     /// Replicates the one-time per-device block of `down_chunk` from the four device attributes
     /// (`ATTR_*`). An attribute call is only emitted when the card reports an opt-in (Original
     /// issues it unconditionally but ignores its failure and drops the error).
-    pub(crate) fn from_device(
-        variant: GrVariant,
-        native_mmvf: bool,
-        cc_major: i32,
-        cc_minor: i32,
-        optin: i32,
-        per_block: i32,
-    ) -> Self {
+    pub(crate) fn from_device(variant: GrVariant, native_mmvf: bool, attributes: GrDeviceAttributes) -> Self {
+        let GrDeviceAttributes { cc_major, cc_minor, optin, per_block } = attributes;
         let optin = optin.max(0) as u32;
         let per_block = per_block.max(0) as u32;
         let tile: u32 = if cc_major * 10 + cc_minor == 75 { 1280 } else { 2560 };
@@ -68,10 +62,12 @@ impl GrConfig {
         Ok(Self::from_device(
             variant,
             native_mmvf,
-            journal.window_device_attribute(ATTR_COMPUTE_CAPABILITY_MAJOR)?,
-            journal.window_device_attribute(ATTR_COMPUTE_CAPABILITY_MINOR)?,
-            journal.window_device_attribute(ATTR_MAX_SHARED_PER_BLOCK_OPTIN)?,
-            journal.window_device_attribute(ATTR_MAX_SHARED_PER_BLOCK)?,
+            GrDeviceAttributes {
+                cc_major: journal.window_device_attribute(ATTR_COMPUTE_CAPABILITY_MAJOR)?,
+                cc_minor: journal.window_device_attribute(ATTR_COMPUTE_CAPABILITY_MINOR)?,
+                optin: journal.window_device_attribute(ATTR_MAX_SHARED_PER_BLOCK_OPTIN)?,
+                per_block: journal.window_device_attribute(ATTR_MAX_SHARED_PER_BLOCK)?,
+            },
         ))
     }
 

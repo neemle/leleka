@@ -134,6 +134,16 @@ pub(crate) const ATTR_COMPUTE_CAPABILITY_MAJOR: i32 = 75;
 pub(crate) const ATTR_COMPUTE_CAPABILITY_MINOR: i32 = 76;
 pub(crate) const ATTR_MAX_SHARED_PER_BLOCK_OPTIN: i32 = 97;
 
+/// The four `cuDeviceGetAttribute` values `down_chunk` reads: the compute capability and the dynamic shared memory
+/// limits (opt-in and per block, in bytes).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct GrDeviceAttributes {
+    pub cc_major: i32,
+    pub cc_minor: i32,
+    pub optin: i32,
+    pub per_block: i32,
+}
+
 /// The hc-read decisions: `fused_gr_variant()` plus the result of `down_chunk` on this card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct GrConfig {
@@ -153,6 +163,15 @@ pub(crate) struct GrConfig {
     pub attr_down: Option<u32>,
     /// The same for `gr_down_staged_kernel`.
     pub attr_staged: Option<u32>,
+}
+
+/// What every gated-residual (GR) planner reads: the arena the spans come from, the window geometry and the
+/// device-derived GR configuration.
+#[derive(Clone, Copy)]
+pub(crate) struct GrWindow<'a> {
+    pub arena: &'a dyn ArenaMap,
+    pub geo: &'a OriginalVerifyGeometry,
+    pub cfg: &'a GrConfig,
 }
 
 /// PLE settings of the Original (`--native`: `ple_set_native_bf16` + `ple_set_native_postops`).
