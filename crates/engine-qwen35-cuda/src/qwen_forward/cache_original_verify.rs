@@ -7,13 +7,12 @@
 //! evicted an earlier one), and `original_verify_moe` lends them. Nothing is copied or re-encoded: the
 //! routed experts are not here (the verifier's expert tier is the pool callback).
 use super::*;
+use crate::qwen_forward::original_serve_verifier::VerifyWeights;
 use crate::qwen_forward::{
     contract::{Dimension, LayerId},
     dense_weight_cache::DenseWeightCache,
 };
-use leleka_cuda_driver::{
-    OriginalVerifyExpertFormats, OriginalVerifyGeometry, OriginalVerifyMoeBinding, OriginalVerifyMoeLayerWeights,
-};
+use leleka_cuda_driver::{OriginalVerifyGeometry, OriginalVerifyMoeBinding, OriginalVerifyMoeLayerWeights};
 
 /// Descriptors of one layer's shared gate, up, down and the shared scalar, in that order.
 pub(in crate::qwen_forward) type SharedKeys = Vec<[MoeWeightDescriptor; 4]>;
@@ -71,25 +70,25 @@ impl<'ctx> MoeWeightCache<'ctx> {
             down_shexp_type: keys[2].raw_kind,
         })
     }
+}
 
+impl<'a, 'ctx> VerifyWeights<'a, 'ctx> {
     /// The router and shared-expert operands of the 48 layers plus the routed experts' formats.
-    pub(in crate::qwen_forward) fn original_verify_moe<'a>(
-        &'a self,
+    pub(in crate::qwen_forward) fn original_verify_moe(
+        &self,
         binding: &ModelBinding,
-        dense: &'a DenseWeightCache<'ctx>,
         geometry: &OriginalVerifyGeometry,
-        shared: &SharedKeys,
-        formats: OriginalVerifyExpertFormats,
     ) -> Result<OriginalVerifyMoeBinding<'a, 'ctx>> {
-        self.validate(binding, self.context)?;
+        let (moe, dense, shared) = (self.moe, self.dense, self.shared);
+        moe.validate(binding, moe.context)?;
         if shared.len() != 48 {
             return Err(Error::InvalidLayer);
         }
         let mut layers = Vec::new();
         layers.try_reserve_exact(48).map_err(|_| Error::InputAllocation)?;
         for (layer, keys) in shared.iter().enumerate() {
-            layers.push(self.verify_moe_layer(binding, dense, layer, keys)?);
+            layers.push(moe.verify_moe_layer(binding, dense, layer, keys)?);
         }
-        OriginalVerifyMoeBinding::new(self.context, geometry, layers, formats).map_err(driver_error)
+        OriginalVerifyMoeBinding::new(moe.context, geometry, layers, self.formats.clone()).map_err(driver_error)
     }
 }

@@ -95,34 +95,18 @@ fn bf16_gemv_is_single_for_one_row_and_multi_otherwise() {
     assert_eq!(m.args[1], A::I64(2560));
     assert_eq!(m.args[4], A::I64(512));
     assert_eq!(m.args[6], A::I32(4));
-    assert!(
-        plan_bf16_gemv(StridedRows::new(0x1000, 2560), 2, StridedRows::new(3, 512), Bf16GemvExtents::new(2560, 512, 5))
-            .unwrap()
-            .entry
-            .contains("ILi256ELi8EE")
-    );
+    assert!(gemv_at(0x1000, 512, Bf16GemvExtents::new(2560, 512, 5)).unwrap().entry.contains("ILi256ELi8EE"));
     // one row whose output stride is narrower than the row goes through the multi kernel
-    assert!(
-        plan_bf16_gemv(StridedRows::new(0x1000, 2560), 2, StridedRows::new(3, 64), Bf16GemvExtents::new(2560, 512, 1))
-            .unwrap()
-            .entry
-            .contains("ILi256ELi4EE")
-    );
-    assert_eq!(
-        plan_bf16_gemv(StridedRows::new(0x1004, 2560), 2, StridedRows::new(3, 512), Bf16GemvExtents::new(2560, 512, 2))
-            .unwrap_err(),
-        Error::InvalidQwenShape
-    );
-    assert_eq!(
-        plan_bf16_gemv(StridedRows::new(0x1000, 2560), 2, StridedRows::new(3, 512), Bf16GemvExtents::new(2561, 512, 2))
-            .unwrap_err(),
-        Error::InvalidQwenShape
-    );
-    assert_eq!(
-        plan_bf16_gemv(StridedRows::new(0x1000, 2560), 2, StridedRows::new(3, 512), Bf16GemvExtents::new(2560, 512, 9))
-            .unwrap_err(),
-        Error::InvalidQwenShape
-    );
+    assert!(gemv_at(0x1000, 64, Bf16GemvExtents::new(2560, 512, 1)).unwrap().entry.contains("ILi256ELi4EE"));
+    assert_eq!(gemv_at(0x1004, 512, Bf16GemvExtents::new(2560, 512, 2)).unwrap_err(), Error::InvalidQwenShape);
+    assert_eq!(gemv_at(0x1000, 512, Bf16GemvExtents::new(2561, 512, 2)).unwrap_err(), Error::InvalidQwenShape);
+    assert_eq!(gemv_at(0x1000, 512, Bf16GemvExtents::new(2560, 512, 9)).unwrap_err(), Error::InvalidQwenShape);
+}
+
+/// `plan_bf16_gemv` of an activation at `x_address` (rows 2560 apart) into an output at address 3 whose rows are
+/// `y_stride` apart, with weight address 2.
+fn gemv_at(x_address: u64, y_stride: usize, extents: Bf16GemvExtents) -> Result<Launch> {
+    plan_bf16_gemv(StridedRows::new(x_address, 2560), 2, StridedRows::new(3, y_stride), extents)
 }
 
 use super::super::kernels::{LayoutMap, test_geometry};
