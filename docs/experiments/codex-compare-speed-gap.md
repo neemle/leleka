@@ -351,3 +351,16 @@ Vanilla `sm120_series.hpp` turns five bitwise switches on for a 12.0 card (`SIDE
 | `GR_UP75` delta, batched K/V and indexer append, float4 combine, fused norm+rope | 0.05-0.10 each | S-M, seal | bitwise |
 
 Their sum is 1.0-1.4 ms per round, i.e. the "+1.3 ms in quiet windows" of the step profile; none is a single big defect. `spd-cuo` (ours, shipped package with the lever 1 switches) and `spd-cuv` (vanilla VANL) take one 15 s CUPTI window each over request 29 of the replay (67k context, 4,741 output tokens), `decode_rounds.py --tsv` per arm gives the measured per-kernel table.
+
+## Lever 5, variant R (`LELEKA_REFILL_DEFER=on`), clean paired result, 10 blocks (2026-11-08)
+
+Run `ab-l5v2` (server `/data/leleka-e2e/spd-gap/runs/`), A = release package, R = A + refill deferred into the decode assembly, 27 requests per block after the 3-request warm-up, 10 block pairs, `ab_report.py`:
+
+| metric | A | R | diff | 95 % CI |
+|---|---:|---:|---:|---|
+| decode tok/s | 180.19 | 178.53 | -0.92 % | -1.63..-0.21 % |
+| end-to-end tok/s | 162.93 | 163.84 | +0.56 % | -0.15..+1.27 % |
+| ms/round | 19.95 | 20.31 | +1.80 % | -1.26..+4.87 % |
+| tokens/round | 3.59 | 3.63 | +0.87 % | -2.69..+4.43 % |
+
+Reading: the deferred refill moves prefill time into decode (decode slower by about 0.9 %, significant), the end-to-end gain is +0.56 % and not significant. Not a lever by itself; stays an opt-in, off by default. `out_sha` identity is not usable in live replay (A/A floor about 10/30), so no identity claim from this run.
