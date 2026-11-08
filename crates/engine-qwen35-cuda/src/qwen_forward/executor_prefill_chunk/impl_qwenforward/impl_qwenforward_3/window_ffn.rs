@@ -144,13 +144,14 @@ impl QwenForward {
             let _ = slot.take();
         }
         let MicroOwners { bank, gdn_device } = owners;
+        let micro_env =
+            MicroEnv { binding: env.binding, cache: env.dense, layer, kind, native_prompt: env.native_prompt() };
         prepare_micro_ffn_rows(
-            (env.binding, layer, kind),
+            micro_env,
             &mut *window.chunk,
             (attention, projected),
             (bank, gdn_device.as_mut()),
-            (env.dense, &mut *window.moe_cache),
-            (env.native_prompt(), &mut *window.cancelled),
+            (&mut *window.moe_cache, &mut *window.cancelled),
         )
     }
 

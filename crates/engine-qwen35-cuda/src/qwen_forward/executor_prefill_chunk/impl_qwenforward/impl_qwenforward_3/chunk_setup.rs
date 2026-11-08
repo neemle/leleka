@@ -33,13 +33,13 @@ impl QwenForward {
 
     /// Validates the dense and MoE caches against the binding and returns the contexts the chunk runs on.
     pub(super) fn admit_chunk_contexts<'ctx, 'driver>(
-        binding: &ModelBinding,
-        rows: usize,
+        inputs: &PrefillChunkInputs<'_, '_, '_, '_, 'ctx>,
         session: &QwenSession<'driver>,
         moe_cache: &mut MoeWeightCache<'driver>,
-        dense_cache: &DenseWeightCache<'ctx>,
-        (policy, windowed): (ChunkMoePolicy, bool),
+        plan: &PrefillChunkPlan,
     ) -> Result<ChunkContexts<'ctx, 'driver>> {
+        let (binding, dense_cache, rows) = (inputs.binding, inputs.dense_cache, inputs.tokens.len());
+        let (policy, windowed) = (plan.policy, plan.windowed);
         let native = matches!(policy, ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr);
         let context = Self::admit_mmq_context(binding, rows, session, moe_cache, (dense_cache, native))?;
         // Only the existing explicit experimental windowed256 policy opts in.
@@ -119,13 +119,12 @@ impl QwenForward {
 
     /// Opens the chunk transaction; the policy selects the verification, windowed or plain flavour.
     pub(super) fn begin_chunk<'session, 'driver>(
+        env: ChunkEnv<'_, '_, '_>,
         session: &'session mut QwenSession<'driver>,
-        binding: &ModelBinding,
-        tokens: &[TokenId],
-        known_next: Option<TokenId>,
-        host_remaining: usize,
-        (policy, windowed): (ChunkMoePolicy, bool),
+        opening: ChunkOpening<'_>,
     ) -> Result<QwenChunkTxn<'session, 'driver>> {
+        let ChunkOpening { tokens, known_next, host_remaining } = opening;
+        let (binding, policy, windowed) = (env.binding, env.policy, env.windowed);
         let begun = if matches!(policy, ChunkMoePolicy::ExperimentalMtpVerification) {
             if !windowed || known_next.is_some() {
                 return Err(Error::IdentityMismatch);
@@ -144,13 +143,12 @@ impl QwenForward {
     pub(super) fn open_chunk<'session, 'driver>(
         env: ChunkEnv<'_, '_, 'driver>,
         session: &'session mut QwenSession<'driver>,
-        (tokens, known_next): (&[TokenId], Option<TokenId>),
-        host_remaining: usize,
+        opening: ChunkOpening<'_>,
         kar_cache: Option<&mut KarPleCache<'_>>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<OpenChunk<'session, 'driver>> {
-        let policy = (env.policy, env.windowed);
-        let mut chunk = Self::begin_chunk(session, env.binding, tokens, known_next, host_remaining, policy)?;
+        let host_remaining = opening.host_remaining;
+        let mut chunk = Self::begin_chunk(env, session, opening)?;
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if matches!(env.boundary, Some(window_numeric::BoundaryPlan::FullMicro2)) {
             chunk.test_use_micro2()?;

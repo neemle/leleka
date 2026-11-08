@@ -5,6 +5,7 @@ use super::combined_changed_boundary_proof::rig::{
     DEVICE_BUDGET, MOE_REFUSAL, Owners, PinnedTokenizer, bind_pinned, bind_pinned_with_tokenizer, require_opt_in,
 };
 use super::*;
+use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use std::{
     env,
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
@@ -61,7 +62,14 @@ fn capture_prefix_and_chunk<'d>(
     combined_prefix(binding, context, owners, tokenizer);
     let mut chunk = QwenSession::for_binding_on_shared_device(binding, Rc::clone(context));
     let o = owners;
-    QwenForward::test_chunk_on_loaded(binding, &mut chunk, &o.output, &mut o.kar, &mut o.moe, &o.dense);
+    QwenForward::test_chunk_on_loaded(LoadedTargetOwners {
+        binding,
+        session: &mut chunk,
+        output: &o.output,
+        kar: &mut o.kar,
+        moe: &mut o.moe,
+        dense: &o.dense,
+    });
     drop(chunk);
 }
 
@@ -97,7 +105,9 @@ fn pinned_single_load_grouped_certified_chunk_numeric() {
     let device = driver.device(0).expect("prefix CUDA device0 unavailable");
     let context = Rc::new(device.create_context(DEVICE_BUDGET).expect("bounded prefix Context unavailable"));
     let mut owners = Owners::load(&binding, context.as_ref(), (MoeWeightCache::new, MOE_REFUSAL));
-    let numerical = owners.run(&binding, &context, QwenForward::test_chunk_on_loaded);
+    let numerical = owners.run(&binding, &context, |binding, session, output, kar, moe, dense| {
+        QwenForward::test_chunk_on_loaded(LoadedTargetOwners { binding, session, output, kar, moe, dense })
+    });
     let mut teardown = owners.close(true);
     teardown.close_context(context);
     drop((binding, inherited));

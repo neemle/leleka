@@ -175,8 +175,7 @@ impl QwenForward {
             native_moe: &mut native_moe,
         };
         let experts = Self::run_window_experts(env, ffn, window.chunk, &mut experts_run, (first, count))?;
-        let (chunk, previous, cancelled) = (&mut *window.chunk, &mut *window.previous, &mut *window.cancelled);
-        Self::inject_window_ffn(env, layer, chunk, previous, cancelled, (ffn_rows, experts), first)
+        Self::inject_window_ffn(env, layer, window, (ffn_rows, experts), first)
     }
 
     /// The attention reads, projected columns and prepared FFN rows of the window rows `first..end`.
@@ -187,9 +186,7 @@ impl QwenForward {
         gdn_device: &mut Option<GdnChunkDevice<'ctx>>,
         (first, end): (usize, usize),
     ) -> Result<(Vec<ChunkFfnRow>, Option<NativeMoe<'driver>>)> {
-        let (chunk, previous, moe_cache) = (&mut *run.chunk, &*run.previous, &mut *run.moe_cache);
-        let (attention, bank) =
-            Self::read_window_attention(env, layer, chunk, previous, moe_cache, &mut *run.cancelled, (first, end))?;
+        let (attention, bank) = Self::read_window_attention(env, layer, run, (first, end))?;
         let retain_gdn = gdn_device.is_some();
         let mut projected =
             Self::project_window(env, (layer, kind), run.chunk, &attention, (retain_gdn, (first, end - first)))?;

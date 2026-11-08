@@ -6,6 +6,7 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::qwen_forward::executor::{PrefillStepProduct, StepCaches, StepRequest, TargetStepProduct};
+use crate::qwen_forward::loaded_target_owners::LoadedTargetOwners;
 use crate::qwen_forward::mtp::KnownNext;
 use crate::qwen_forward::mtp::MtpChunkNumericSnapshot;
 use crate::qwen_forward::mtp_decode::MtpDecoder;
@@ -84,21 +85,16 @@ impl Rig<'_, '_, '_, '_, '_, '_> {
         draft: &mut MtpDecoder,
         cancelled: impl FnMut() -> bool,
     ) -> Result<Option<TargetStepProduct>> {
-        let kar = Some(&mut *self.kar);
-        let (binding, output, dense) = (self.binding, self.output, self.dense);
-        QwenForward::prefill_chunk_cached_joint(
-            binding,
-            &ids.ids,
-            None,
-            self.session,
-            draft,
-            output,
-            kar,
-            self.moe,
-            dense,
-            HOST_REMAINING,
-            cancelled,
-        )
+        let inputs = PrefillChunkInputs {
+            binding: self.binding,
+            tokens: &ids.ids,
+            known_next: None,
+            output: self.output,
+            kar_cache: Some(&mut *self.kar),
+            dense_cache: self.dense,
+            host_remaining: HOST_REMAINING,
+        };
+        QwenForward::prefill_chunk_cached_joint(inputs, self.session, draft, self.moe, cancelled)
     }
 
     /// The scalar known-next path over the first three rows and the final row, with its draft warm-ups.
@@ -192,20 +188,17 @@ impl Rig<'_, '_, '_, '_, '_, '_> {
     /// A pending chunk whose second MTP callback cancels: the attempt always ends in an error.
     fn mtp_aborted_attempt(&mut self, ids: &Ids, draft: &mut MtpDecoder) -> Result<()> {
         let mut mtp_callbacks = 0;
-        let (binding, output, dense) = (self.binding, self.output, self.dense);
-        let kar = Some(&mut *self.kar);
-        let mut pending = QwenForward::prepare_prefill_chunk_cached(
+        let binding = self.binding;
+        let inputs = PrefillChunkInputs {
             binding,
-            &ids.ids,
-            None,
-            self.session,
-            output,
-            kar,
-            self.moe,
-            dense,
-            HOST_REMAINING,
-            || false,
-        )?;
+            tokens: &ids.ids,
+            known_next: None,
+            output: self.output,
+            kar_cache: Some(&mut *self.kar),
+            dense_cache: self.dense,
+            host_remaining: HOST_REMAINING,
+        };
+        let mut pending = QwenForward::prepare_prefill_chunk_cached(inputs, self.session, self.moe, || false)?;
         let _ready = draft.stage_prefill_chunk(binding, &mut pending, self.moe, &mut || {
             mtp_callbacks += 1;
             mtp_callbacks == 2
@@ -253,14 +246,8 @@ impl Rig<'_, '_, '_, '_, '_, '_> {
 
 /// Root-only observer entry on the already loaded pinned operator. No model
 /// opening or second serving process; exact words/counts only, never tensors.
-pub(in crate::qwen_forward) fn check_chunk_on_loaded<'driver>(
-    binding: &ModelBinding,
-    session: &mut QwenSession<'driver>,
-    output: &OutputStage<'_, '_>,
-    kar: &mut KarPleCache<'_>,
-    moe: &mut MoeWeightCache<'driver>,
-    dense: &DenseWeightCache<'_>,
-) {
+pub(in crate::qwen_forward) fn check_chunk_on_loaded(owners: LoadedTargetOwners<'_, '_, '_, '_, '_, '_>) {
+    let LoadedTargetOwners { binding, session, output, kar, moe, dense } = owners;
     let ids = Ids::new();
     let mut rig = Rig { binding, session, output, kar, moe, dense };
     let baseline = rig.scalar_baseline(&ids);
