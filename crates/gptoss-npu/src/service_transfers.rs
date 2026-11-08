@@ -28,15 +28,14 @@ impl NpuPrefill {
 
     pub(super) fn product(
         &mut self,
-        name: &str,
-        expert: Option<usize>,
+        tensor: ServiceTensor,
         rows: usize,
         (k, n): (usize, usize),
-        input: Region,
-        out: Region,
+        io: ProductRegions,
     ) -> Result<(), ModelError> {
+        let ProductRegions { input, out } = io;
         let started = Instant::now();
-        let shifts = self.client.product(name, expert, rows, n, input, out).map_err(fail)?;
+        let shifts = self.client.product(tensor, rows, n, io).map_err(fail)?;
         match shifts {
             Some(s) => {
                 self.shifts.insert(out.offset, s);
@@ -47,6 +46,7 @@ impl NpuPrefill {
         }
         self.timings.npu += started.elapsed();
         if let Some(mut shadow) = self.shadow.take() {
+            let ServiceTensor { name, expert } = tensor;
             self.compare_with_shadow(&mut shadow, (name, expert), (rows, k, n), (input, out))?;
             self.shadow = Some(shadow);
         }
@@ -65,9 +65,8 @@ impl NpuPrefill {
         let ours = self.fetch(out, rows, n)?;
         let sl = shadow.layout;
         shadow.put(sl.input_a, &x).map_err(fail)?;
-        let their_shifts = shadow
-            .product(name, expert, rows, n, sl.input_a, sl.out[0])
-            .map_err(fail)?;
+        let io = ProductRegions { input: sl.input_a, out: sl.out[0] };
+        let their_shifts = shadow.product(ServiceTensor { name, expert }, rows, n, io).map_err(fail)?;
         let halves = shadow.get(sl.out[0], rows * n).map_err(fail)?;
         let mut theirs = vec![0.0f32; rows * n];
         half::to_f32(&halves, &mut theirs);

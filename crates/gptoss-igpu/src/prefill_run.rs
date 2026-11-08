@@ -7,6 +7,14 @@ use leleka_gptoss::Config;
 use leleka_igpu::Recorder;
 use std::sync::mpsc::{Receiver, SyncSender};
 
+/// One batch of the chunk: its index, its first row and its rows.
+#[derive(Clone, Copy)]
+struct BatchSpan {
+    batch_index: usize,
+    first_row: usize,
+    row_count: usize,
+}
+
 /// The batches of the chunk (first row, rows) with their embeddings and rotation tables on the GPU.
 pub(super) struct Inputs {
     batches: Vec<(usize, usize)>,
@@ -184,7 +192,7 @@ impl<'a> PrefillRun<'a> {
         let mut rec = gpu.recorder();
         self.record_projections(&mut rec, lw, bi, m)?;
         self.record_rope_and_cache(&mut rec, bi, (b0, m))?;
-        self.record_attention(&mut rec, lw, bi, (b0, m), window)?;
+        self.record_attention(&mut rec, lw, BatchSpan { batch_index: bi, first_row: b0, row_count: m }, window)?;
         rec.submit().map_err(gpu_error)?;
         gpu.read_u32_at(&self.s.ids, 0, m * self.c.n_expert_used)
             .map_err(gpu_error)
@@ -193,15 +201,27 @@ impl<'a> PrefillRun<'a> {
     /// Attention norm and the Q, K and V projections.
     fn record_projections(&self, rec: &mut Recorder, lw: &GpuLayer, bi: usize, m: usize) -> Result<(), ModelError> {
         let (c, s) = (self.c, &self.s);
-        let x = &self.inputs.xs[bi];
-        rec.rmsnorm_quant(x, &lw.attn_norm, c.rms_eps, m, c.n_embd, &s.h, &s.act)
-            .map_err(gpu_error)?;
-        rec.matmul_rows(&lw.wq, &s.act, m, &s.q, Some(&lw.bq), false)
-            .map_err(gpu_error)?;
-        rec.matmul_rows(&lw.wk, &s.act, m, &s.k, Some(&lw.bk), false)
-            .map_err(gpu_error)?;
-        rec.matmul_rows(&lw.wv, &s.act, m, &s.v, Some(&lw.bv), false)
-            .map_err(gpu_error)
+        let norm = NormBufs { x: &self.inputs.xs[bi], weight: &lw.attn_norm, normalized: &s.h, act: &s.act };
+        let shape = NormShape { epsilon: c.rms_eps, row_count: m, width: c.n_embd };
+        rec.rmsnorm_quant(norm, shape).map_err(gpu_error)?;
+        let q = ProductOutput { out: &s.q, bias: Some(&lw.bq) };
+        self.record_projection(rec, &lw.wq, q, m)?;
+        let k = ProductOutput { out: &s.k, bias: Some(&lw.bk) };
+        self.record_projection(rec, &lw.wk, k, m)?;
+        let v = ProductOutput { out: &s.v, bias: Some(&lw.bv) };
+        self.record_projection(rec, &lw.wv, v, m)
+    }
+
+    /// The first `row_count` rows of the normalized activations times `weights`, with bias, into `output`.
+    fn record_projection(
+        &self,
+        rec: &mut Recorder,
+        weights: &GpuMatrix,
+        output: ProductOutput,
+        row_count: usize,
+    ) -> Result<(), ModelError> {
+        let operands = Operands { w: weights, a: &self.s.act };
+        rec.matmul_rows(operands, row_count, output, false).map_err(gpu_error)
     }
 
     /// RoPE on Q and K, then K and V into the caches.
@@ -209,12 +229,12 @@ impl<'a> PrefillRun<'a> {
         let (c, s) = (self.c, &self.s);
         let (hd, kw) = (c.head_dim, c.kv_width());
         let rot = &self.inputs.rots[bi];
-        rec.rope(&s.q, rot, m, c.n_head, hd).map_err(gpu_error)?;
-        rec.rope(&s.k, rot, m, c.n_head_kv, hd).map_err(gpu_error)?;
-        rec.kv_store(&s.k, &self.kcache, m, kw, self.pos0 + b0)
-            .map_err(gpu_error)?;
-        rec.kv_store(&s.v, &self.vcache, m, kw, self.pos0 + b0)
-            .map_err(gpu_error)
+        let rope_shape = |head_count| RopeShape { token_count: m, head_count, head_dim: hd };
+        rec.rope(&s.q, rot, rope_shape(c.n_head)).map_err(gpu_error)?;
+        rec.rope(&s.k, rot, rope_shape(c.n_head_kv)).map_err(gpu_error)?;
+        let store = KvStoreShape { row_count: m, kv_width: kw, first_position: self.pos0 + b0 };
+        rec.kv_store(&s.k, &self.kcache, store).map_err(gpu_error)?;
+        rec.kv_store(&s.v, &self.vcache, store).map_err(gpu_error)
     }
 
     /// Attention over the caches, the output projection (added to the residual) and the router.
@@ -222,13 +242,12 @@ impl<'a> PrefillRun<'a> {
         &self,
         rec: &mut Recorder,
         lw: &GpuLayer,
-        bi: usize,
-        (b0, m): (usize, usize),
+        batch: BatchSpan,
         window: usize,
     ) -> Result<(), ModelError> {
+        let BatchSpan { batch_index: bi, first_row: b0, row_count: m } = batch;
         let (c, s) = (self.c, &self.s);
         let (qw, kw) = (c.q_width(), c.kv_width());
-        let x = &self.inputs.xs[bi];
         let shape = AttentionShape {
             m,
             pos0: self.pos0 + b0,
@@ -237,39 +256,73 @@ impl<'a> PrefillRun<'a> {
             q_width: qw,
             scale: 1.0 / (c.head_dim as f32).sqrt(),
         };
-        rec.attention(shape, &s.q, &self.kcache, &self.vcache, &lw.sinks, &s.attn)
-            .map_err(gpu_error)?;
+        let bufs = AttentionBufs {
+            queries: &s.q,
+            keys: &self.kcache,
+            values: &self.vcache,
+            sinks: &lw.sinks,
+            out: &s.attn,
+        };
+        rec.attention(shape, bufs).map_err(gpu_error)?;
         rec.quantize(&s.attn, m, qw, &s.act_attn).map_err(gpu_error)?;
-        rec.matmul_rows(&lw.wo, &s.act_attn, m, x, Some(&lw.bo), true)
-            .map_err(gpu_error)?;
-        rec.rmsnorm_quant(x, &lw.post_norm, c.rms_eps, m, c.n_embd, &s.h, &s.act)
-            .map_err(gpu_error)?;
-        rec.router(&s.h, &lw.router_w, &lw.router_b, m, c.n_embd, &s.ids, &s.weights)
-            .map_err(gpu_error)
+        self.record_output_and_router(rec, lw, (bi, m))
+    }
+
+    /// The output projection added to the residual, the post-attention norm of the residual and the router.
+    fn record_output_and_router(
+        &self,
+        rec: &mut Recorder,
+        lw: &GpuLayer,
+        (bi, m): (usize, usize),
+    ) -> Result<(), ModelError> {
+        let (c, s) = (self.c, &self.s);
+        let x = &self.inputs.xs[bi];
+        let ops = Operands { w: &lw.wo, a: &s.act_attn };
+        let io = ProductOutput { out: x, bias: Some(&lw.bo) };
+        rec.matmul_rows(ops, m, io, true).map_err(gpu_error)?;
+        let norm = NormBufs { x, weight: &lw.post_norm, normalized: &s.h, act: &s.act };
+        let shape = NormShape { epsilon: c.rms_eps, row_count: m, width: c.n_embd };
+        rec.rmsnorm_quant(norm, shape).map_err(gpu_error)?;
+        let bufs = RouterBufs {
+            h: &s.h,
+            weights: &lw.router_w,
+            bias: &lw.router_b,
+            ids: &s.ids,
+            expert_weights: &s.weights,
+        };
+        rec.router(bufs, m, c.n_embd).map_err(gpu_error)
     }
 
     /// The expert products of one batch for the experts `chosen`, combined into the residual.
     fn run_experts(&self, lw: &GpuLayer, bi: usize, chosen: &[u32]) -> Result<(), ModelError> {
         let (gpu, c, s) = (self.gpu, self.c, &self.s);
-        let (e, ff) = (c.n_embd, c.n_ff);
+        let plan = gpu.plan_moe(chosen, c.n_expert_used, c.n_expert).map_err(gpu_error)?;
+        let mut rec = gpu.recorder();
+        self.record_expert_products(&mut rec, lw, &plan)?;
+        let bufs = CombineBufs { down: &s.down, expert_weights: &s.weights, x: &self.inputs.xs[bi] };
+        rec.moe_combine(&plan, bufs, c.n_embd).map_err(gpu_error)?;
+        rec.submit().map_err(gpu_error)
+    }
+
+    /// The gate and up products, the activation and the down product of the experts of `plan`.
+    fn record_expert_products(&self, rec: &mut Recorder, lw: &GpuLayer, plan: &MoePlan) -> Result<(), ModelError> {
+        let (s, ff) = (&self.s, self.c.n_ff);
         let activation = SwigluParams {
             alpha: SWIGLU_ALPHA,
             limit: SWIGLU_LIMIT,
         };
-        let plan = gpu.plan_moe(chosen, c.n_expert_used, c.n_expert).map_err(gpu_error)?;
-        let entries = plan.entries();
-        let mut rec = gpu.recorder();
-        rec.moe_matmul(&lw.gate, &s.act, &plan, true, Some(&lw.gate_b), &s.gate)
+        let gate = ProductOutput { out: &s.gate, bias: Some(&lw.gate_b) };
+        let ops = Operands { w: &lw.gate, a: &s.act };
+        rec.moe_matmul(ops, plan, true, gate).map_err(gpu_error)?;
+        let up = ProductOutput { out: &s.up, bias: Some(&lw.up_b) };
+        let ops = Operands { w: &lw.up, a: &s.act };
+        rec.moe_matmul(ops, plan, true, up).map_err(gpu_error)?;
+        let bufs = SwigluBufs { gate: &s.gate, up: &s.up, act: &s.act_ff };
+        rec.swiglu_quant(bufs, plan.entries(), ff, activation)
             .map_err(gpu_error)?;
-        rec.moe_matmul(&lw.up, &s.act, &plan, true, Some(&lw.up_b), &s.up)
-            .map_err(gpu_error)?;
-        rec.swiglu_quant(&s.gate, &s.up, entries, ff, activation, &s.act_ff)
-            .map_err(gpu_error)?;
-        rec.moe_matmul(&lw.down, &s.act_ff, &plan, false, Some(&lw.down_b), &s.down)
-            .map_err(gpu_error)?;
-        rec.moe_combine(&s.down, &plan, &s.weights, &self.inputs.xs[bi], e)
-            .map_err(gpu_error)?;
-        rec.submit().map_err(gpu_error)
+        let down = ProductOutput { out: &s.down, bias: Some(&lw.down_b) };
+        let ops = Operands { w: &lw.down, a: &s.act_ff };
+        rec.moe_matmul(ops, plan, false, down).map_err(gpu_error)
     }
 
     /// The hidden state of the last token, or of every token.

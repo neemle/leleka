@@ -59,21 +59,20 @@ fn run_gpu_part(
     (npu_done, stop): (&AtomicU64, &AtomicBool),
 ) -> PartOutcome {
     let t = Instant::now();
-    let result = gpu.prefill_part(
-        job.model,
-        second,
-        &job.tokens[job.split..],
-        job.pos0 + job.split,
-        &mut |fraction| {
-            let npu_fraction = npu_done.load(Ordering::Relaxed) as f64 / 1e6;
-            let go_on = progress(fraction.min(npu_fraction));
-            if !go_on {
-                stop.store(true, Ordering::Relaxed);
-            }
-            go_on
-        },
-        job.all_hidden,
-    );
+    let part = PrefillJob {
+        model: job.model,
+        cache: second,
+        span: PrefillSpan { tokens: &job.tokens[job.split..], pos0: job.pos0 + job.split },
+        all_hidden: job.all_hidden,
+    };
+    let result = gpu.prefill_part(part, &mut |fraction| {
+        let npu_fraction = npu_done.load(Ordering::Relaxed) as f64 / 1e6;
+        let go_on = progress(fraction.min(npu_fraction));
+        if !go_on {
+            stop.store(true, Ordering::Relaxed);
+        }
+        go_on
+    });
     let time = t.elapsed();
     if !matches!(result, Ok(Some(_))) {
         stop.store(true, Ordering::Relaxed);
@@ -90,17 +89,16 @@ fn run_npu_part(
     stop: &AtomicBool,
 ) -> PartOutcome {
     let t = Instant::now();
-    let result = npu.prefill_part(
-        job.model,
-        first,
-        &job.tokens[..job.split],
-        job.pos0,
-        &mut |fraction| {
-            npu_done.store((fraction * 1e6) as u64, Ordering::Relaxed);
-            !stop.load(Ordering::Relaxed)
-        },
-        job.all_hidden,
-    );
+    let part = PrefillJob {
+        model: job.model,
+        cache: first,
+        span: PrefillSpan { tokens: &job.tokens[..job.split], pos0: job.pos0 },
+        all_hidden: job.all_hidden,
+    };
+    let result = npu.prefill_part(part, &mut |fraction| {
+        npu_done.store((fraction * 1e6) as u64, Ordering::Relaxed);
+        !stop.load(Ordering::Relaxed)
+    });
     if !matches!(result, Ok(Some(_))) {
         first.handoff.abandon();
     }

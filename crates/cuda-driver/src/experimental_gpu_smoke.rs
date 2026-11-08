@@ -124,7 +124,7 @@ fn matching_model(
         let mut m = PoolSet::new(KvFormat::Q4_0, q, p.shape.rows(p.pages)).unwrap();
         for (pos, kc, vc) in cells {
             let target = PoolTarget { pools: &mut m, host: None };
-            let at = CellAt { table, pos: i64::from(*pos), shapes: q };
+            let at = CellAt { page_table: table, position: i64::from(*pos), shapes: q };
             append_cell(KvFormat::Q4_0, target, at, CellKv { k: kc, v: vc }, c).unwrap();
         }
         if m.k_q4 == got.0 && m.v_q4 == got.1 {
@@ -313,8 +313,8 @@ fn assert_resolved_like_cpu(
             leleka_experimental_ref::kv_stream::ResolveBatch {
                 ids: inputs.0,
                 steps: inputs.1,
-                n_q: STREAM_QUERIES as usize,
-                cap: STREAM_CAP as usize,
+                query_count: STREAM_QUERIES as usize,
+                capacity: STREAM_CAP as usize,
                 page_size: 4,
             },
             &leleka_experimental_ref::kv_stream::MissOrder::Canonical,

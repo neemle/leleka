@@ -49,7 +49,7 @@ fn replay_calls(f: &serde_json::Value, map: &mut StreamMap, (slots, host): (&mut
     for (call, rec) in recorded.iter().enumerate() {
         let (ids, steps) = call_queries(&mut g, call);
         let order = recorded_i32s(&rec["order"]);
-        let batch = kv_stream::ResolveBatch { ids: &ids, steps: &steps, n_q: N_Q, cap: CAP, page_size: 4 };
+        let batch = kv_stream::ResolveBatch { ids: &ids, steps: &steps, query_count: N_Q, capacity: CAP, page_size: 4 };
         let report = map.resolve(batch, &MissOrder::Observed(order.clone())).unwrap();
         assert_eq!(report.placed, order.len(), "call {call}");
         map.copy_missed(slots, host, &S, StreamFormat::Int8);

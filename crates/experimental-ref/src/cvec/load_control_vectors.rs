@@ -262,9 +262,9 @@ fn block_dot(dots: &[f32; THREADS]) -> f32 {
 
 /// The residual rows of one `cvec_apply` batch: `t_count` rows of `r_ld` floats.
 pub struct CvecRows<'a> {
-    pub r: &'a mut [f32],
-    pub t_count: usize,
-    pub r_ld: usize,
+    pub residual: &'a mut [f32],
+    pub row_count: usize,
+    pub row_stride: usize,
 }
 
 /// One `cvec_apply` over a batch: `R` is `T` rows of `r_ld` floats, each holding `hc` streams of `n`. With
@@ -278,7 +278,7 @@ pub fn apply(
     layer: usize,
     pending: Option<(&[f32], usize, &[f32], usize)>,
 ) {
-    let CvecRows { r, t_count, r_ld } = rows;
+    let CvecRows { residual: r, row_count: t_count, row_stride: r_ld } = rows;
     let (n, hc) = (tables.n_embd as usize, tables.hc as usize);
     let write = pending.is_some();
     let s = tables.s[layer];

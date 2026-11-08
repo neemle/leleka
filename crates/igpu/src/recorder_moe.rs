@@ -58,13 +58,13 @@ impl Recorder<'_> {
     /// else row `i` of `a`, times the rows of its expert; plus the expert's slice of `bias` when given.
     pub fn moe_matmul(
         &mut self,
-        w: &GpuMatrix,
-        a: &GpuActivations,
+        ops: Operands,
         plan: &MoePlan,
         gather: bool,
-        bias: Option<&Buf>,
-        out: &Buf,
+        io: ProductOutput,
     ) -> Result<(), GpuError> {
+        let Operands { w, a } = ops;
+        let ProductOutput { out, bias } = io;
         let n = check_moe_matmul(w, a, plan, gather, (bias, out))?;
         if plan.entries == 0 {
             return Ok(());
@@ -85,14 +85,8 @@ impl Recorder<'_> {
 
     /// Add each token's weighted expert outputs (`down`, compact `[entries][e]`) to its residual row of `x`,
     /// in slot order.
-    pub fn moe_combine(
-        &mut self,
-        down: &Buf,
-        plan: &MoePlan,
-        expert_weights: &Buf,
-        x: &Buf,
-        e: usize,
-    ) -> Result<(), GpuError> {
+    pub fn moe_combine(&mut self, plan: &MoePlan, bufs: CombineBufs, e: usize) -> Result<(), GpuError> {
+        let CombineBufs { down, expert_weights, x } = bufs;
         let m = plan.tokens;
         if down.len < plan.entries * e || expert_weights.len < m * plan.used || x.len < m * e {
             return Err(GpuError::Shape(format!("moe combine of {m} x {e}")));

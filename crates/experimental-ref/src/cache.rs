@@ -118,16 +118,17 @@ fn write_q4(pool: &mut [u8], row: u64, b: usize, blk: &q4_0::BlockQ4_0, blocks_p
 pub struct Q8Slabs<'a> {
     codes: &'a mut [u8],
     scales: &'a mut [u8],
-    hd: usize,
+    head_dim: usize,
 }
 
 impl<'a> Q8Slabs<'a> {
+    /// The code and scale arrays of one half, strided by the head dimension of `s`.
     pub fn new(codes: &'a mut [u8], scales: &'a mut [u8], s: &QsaShapes) -> Self {
-        Self { codes, scales, hd: s.head_dim as usize }
+        Self { codes, scales, head_dim: s.head_dim as usize }
     }
 
     fn write(&mut self, row: u64, g: usize, group: &[i8; KV_Q8_GROUP], sbits: u16) {
-        let hd = self.hd;
+        let hd = self.head_dim;
         let at = row as usize * hd + g * KV_Q8_GROUP;
         for (i, c) in group.iter().enumerate() {
             self.codes[at + i] = *c as u8;
@@ -140,8 +141,8 @@ impl<'a> Q8Slabs<'a> {
 /// Where one cell append lands: the page table, the cell position and the pool geometry.
 #[derive(Clone, Copy)]
 pub struct CellAt<'a> {
-    pub table: &'a [i32],
-    pub pos: i64,
+    pub page_table: &'a [i32],
+    pub position: i64,
     pub shapes: &'a QsaShapes,
 }
 
@@ -182,7 +183,7 @@ pub fn append_q4_half(
     x: &[f32],
     c: Contraction,
 ) -> Result<(), CacheError> {
-    let CellAt { table, pos, shapes: s } = at;
+    let CellAt { page_table: table, position: pos, shapes: s } = at;
     let (hd, kvh, ps) = (s.head_dim as usize, s.n_head_kv as u64, s.page_size);
     if hd != 256 || x.len() != kvh as usize * hd {
         return Err(CacheError::Geometry);
@@ -208,7 +209,7 @@ pub fn append_q4_half(
 /// `kv_append_q8_kernel` for one cell and one half. `k_q`/`k_scale` of a value-only cache are simply never
 /// passed (the Original passes null pointers and launches z = 1 only).
 pub fn append_q8_half(mut slabs: Q8Slabs, host: Option<Q8Slabs>, at: CellAt, x: &[f32]) -> Result<(), CacheError> {
-    let CellAt { table, pos, shapes: s } = at;
+    let CellAt { page_table: table, position: pos, shapes: s } = at;
     let (hd, kvh, ps) = (s.head_dim as usize, s.n_head_kv as u64, s.page_size);
     if hd % KV_Q8_GROUP != 0 || x.len() != kvh as usize * hd {
         return Err(CacheError::Geometry);

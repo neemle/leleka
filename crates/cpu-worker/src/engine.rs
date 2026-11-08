@@ -247,13 +247,11 @@ impl Decoder for GptOssEngine {
         self.select_slot(prompt);
         let state = &mut self.slots[self.active].state;
         if let Some(accelerator) = self.accelerator.as_mut() {
-            match self.model.prefill_reuse_accelerated(
-                state,
-                prompt,
-                accelerator.as_mut(),
-                self.accelerate_from,
-                progress,
-            ) {
+            let accelerate = leleka_gptoss::PrefillOffload {
+                accelerator: accelerator.as_mut(),
+                min_tokens: self.accelerate_from,
+            };
+            match self.model.prefill_reuse_accelerated(state, prompt, accelerate, progress) {
                 Ok(done) => return Ok(done.map(|r| r.reused)),
                 Err(e) => {
                     eprintln!(

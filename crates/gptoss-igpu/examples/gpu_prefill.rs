@@ -59,8 +59,12 @@ fn load_model(path: &Path) -> Model {
 fn gpu_prefill(model: &Model, accel: &mut GpuPrefill, prompt: &[u32], capacity: usize) -> (State, u32, f64) {
     let mut state = State::new(&model.config, capacity);
     let t = Instant::now();
+    let accelerate = leleka_gptoss::PrefillOffload {
+        accelerator: accel,
+        min_tokens: 1,
+    };
     let reuse = model
-        .prefill_reuse_accelerated(&mut state, prompt, accel, 1, &mut |_, _| true)
+        .prefill_reuse_accelerated(&mut state, prompt, accelerate, &mut |_, _| true)
         .expect("gpu prefill")
         .expect("not cancelled");
     (state, reuse.next, t.elapsed().as_secs_f64())

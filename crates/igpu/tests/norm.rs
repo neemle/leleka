@@ -10,7 +10,7 @@
 use leleka_cpu_kernels::Dispatch;
 use leleka_cpu_sys::simd::f16_to_f32;
 use leleka_gptoss::ops::rms_norm;
-use leleka_igpu::Gpu;
+use leleka_igpu::{Gpu, NormBufs, NormShape};
 
 struct Rng(u64);
 
@@ -38,8 +38,8 @@ fn run_gpu_norm(gpu: &Gpu, x: &[f32], w: &[f32], (rows, e): (usize, usize), eps:
     let normalized = gpu.zeros(rows * e);
     let act = gpu.new_activations(rows, e).unwrap();
     let mut rec = gpu.recorder();
-    rec.rmsnorm_quant(&xb, &wb, eps, rows, e, &normalized, &act)
-        .unwrap();
+    let bufs = NormBufs { x: &xb, weight: &wb, normalized: &normalized, act: &act };
+    rec.rmsnorm_quant(bufs, NormShape { epsilon: eps, row_count: rows, width: e }).unwrap();
     rec.submit().unwrap();
     let h = gpu.read_f32(&normalized).unwrap();
     let (words, scales) = gpu.read_activations(&act).unwrap();
@@ -128,8 +128,9 @@ fn zero_rows_quantize_to_zero_without_nan() {
     let normalized = gpu.zeros(e);
     let act = gpu.new_activations(1, e).unwrap();
     let mut rec = gpu.recorder();
-    rec.rmsnorm_quant(&xb, &wb, 1e-5, 1, e, &normalized, &act)
-        .unwrap();
+    let bufs = NormBufs { x: &xb, weight: &wb, normalized: &normalized, act: &act };
+    let shape = NormShape { epsilon: 1e-5, row_count: 1, width: e };
+    rec.rmsnorm_quant(bufs, shape).unwrap();
     rec.submit().unwrap();
     assert!(gpu.read_f32(&normalized).unwrap().iter().all(|v| *v == 0.0));
     let (words, scales) = gpu.read_activations(&act).unwrap();

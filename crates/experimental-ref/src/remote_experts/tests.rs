@@ -2,15 +2,18 @@
 
 use super::*;
 
-fn dev(device: i32, device_count: i32, free_bytes: u64) -> HelperDevice {
-    HelperDevice { device, device_count, free_bytes }
+/// The remote device of a test: its index, the visible device count and its free memory.
+fn remote_device(device: i32, device_count: i32, free_bytes: u64) -> RemoteDevice {
+    RemoteDevice { device, device_count, free_bytes }
 }
 
-fn shape(slots: i32, layers: i64, experts: i64) -> OpenShape {
+/// The slot count and table size of a test tier.
+fn open_shape(slots: i32, layers: i64, experts: i64) -> OpenShape {
     OpenShape { slots, layers, experts }
 }
 
-fn cand<'a>(
+/// The ranked experts, the primary's residency test and the claim table of a test tier.
+fn candidates<'a>(
     ranked: &'a [(i32, i32)],
     primary_has: &'a dyn Fn(i32, i32) -> bool,
     claimed: &'a mut [u8],
@@ -18,10 +21,12 @@ fn cand<'a>(
     Candidates { ranked, primary_has, claimed }
 }
 
-fn route(n_tok: i64, k: i64) -> RouteShape {
-    RouteShape { n_tok, k }
+/// The routing width of a test dispatch.
+fn route_shape(token_count: i64, experts_per_token: i64) -> RouteShape {
+    RouteShape { token_count, experts_per_token }
 }
 
+/// A primary verifier that knows nothing: every routed expert is a candidate for the helper.
 const NO_PRIMARY: PrimaryView<'static> = PrimaryView { kind: None, res: None };
 
 fn canonical() -> ExpertSizes {
@@ -45,7 +50,12 @@ fn selection_skips_primary_claimed_duplicates_and_out_of_range() {
     claimed[2 * 8 + 3] = 1; // (2,3) taken by another tier
     let primary = |l: i32, e: i32| (l, e) == (1, 2);
     let sizes = canonical();
-    let plan = plan_open(dev(1, 2, 24 << 30), shape(3, 4, 8), cand(&ranked, &primary, &mut claimed), &sizes).unwrap();
+    let plan = plan_open(
+        remote_device(1, 2, 24 << 30),
+        open_shape(3, 4, 8),
+        candidates(&ranked, &primary, &mut claimed),
+        &sizes,
+    ).unwrap();
     assert_eq!(plan.selected, [(0, 1), (1, 5), (3, 3)]);
     assert_eq!(plan.slot_of(1, 5), 1);
     assert_eq!(plan.slot_of(1, 2), -1);
@@ -73,29 +83,35 @@ fn open_failures_leave_claimed_untouched() {
     // the boundary is inclusive
     let none = |_: i32, _: i32| false;
     let need = 2 * 1_382_400 + RESERVE_BYTES;
-    assert!(plan_open(dev(1, 2, need), shape(2, 4, 8), cand(&[(0, 0), (0, 1)], &none, &mut claimed), &sizes).is_ok());
+    let ranked = [(0, 0), (0, 1)];
+    let candidates = candidates(&ranked, &none, &mut claimed);
+    assert!(plan_open(remote_device(1, 2, need), open_shape(2, 4, 8), candidates, &sizes).is_ok());
 }
 
 fn assert_bad_arguments_refused(claimed: &mut [u8], sizes: &ExpertSizes) {
     let none = |_: i32, _: i32| false;
     let bad = Err(RemoteError::BadArguments);
-    assert_eq!(plan_open(dev(0, 2, 1 << 40), shape(2, 4, 8), cand(&[(0, 0)], &none, claimed), sizes), bad);
-    assert_eq!(plan_open(dev(2, 2, 1 << 40), shape(2, 4, 8), cand(&[(0, 0)], &none, claimed), sizes), bad);
-    assert_eq!(plan_open(dev(1, 2, 1 << 40), shape(0, 4, 8), cand(&[(0, 0)], &none, claimed), sizes), bad);
-    assert_eq!(plan_open(dev(1, 2, 1 << 40), shape(2, 4, 8), cand(&[], &none, claimed), sizes), bad);
-    assert_eq!(plan_open(dev(1, 2, 1 << 40), shape(2, 4, 7), cand(&[(0, 0)], &none, claimed), sizes), bad);
+    let mut open = |device: RemoteDevice, size: OpenShape, ranked: &[(i32, i32)]| {
+        plan_open(device, size, candidates(ranked, &none, claimed), sizes)
+    };
+    assert_eq!(open(remote_device(0, 2, 1 << 40), open_shape(2, 4, 8), &[(0, 0)]), bad);
+    assert_eq!(open(remote_device(2, 2, 1 << 40), open_shape(2, 4, 8), &[(0, 0)]), bad);
+    assert_eq!(open(remote_device(1, 2, 1 << 40), open_shape(0, 4, 8), &[(0, 0)]), bad);
+    assert_eq!(open(remote_device(1, 2, 1 << 40), open_shape(2, 4, 8), &[]), bad);
+    assert_eq!(open(remote_device(1, 2, 1 << 40), open_shape(2, 4, 7), &[(0, 0)]), bad);
 }
 
 fn assert_resource_failures(claimed: &mut [u8], sizes: &ExpertSizes) {
     let none = |_: i32, _: i32| false;
     let all = |_: i32, _: i32| true;
+    let plan = candidates(&[(0, 0)], &all, claimed);
     assert_eq!(
-        plan_open(dev(1, 2, 1 << 40), shape(2, 4, 8), cand(&[(0, 0)], &all, claimed), sizes),
+        plan_open(remote_device(1, 2, 1 << 40), open_shape(2, 4, 8), plan, sizes),
         Err(RemoteError::NoUnclaimedExperts)
     );
     // 2 slots of 1.38 MB plus 512 MiB do not fit in 512 MiB
-    let e =
-        plan_open(dev(1, 2, 512 << 20), shape(2, 4, 8), cand(&[(0, 0), (0, 1)], &none, claimed), sizes).unwrap_err();
+    let two = candidates(&[(0, 0), (0, 1)], &none, claimed);
+    let e = plan_open(remote_device(1, 2, 512 << 20), open_shape(2, 4, 8), two, sizes).unwrap_err();
     assert!(matches!(e, RemoteError::SlotsLeaveLessThanReserve { .. }));
     assert_eq!(
         e.message(1),
@@ -110,9 +126,9 @@ fn native_packs_round_slots_up_to_256_and_keep_each_layers_size() {
     assert_eq!(sizes.slot_cost(1), 1280);
     let mut claimed = vec![0u8; 4 * 2];
     let none = |_: i32, _: i32| false;
-    let plan =
-        plan_open(dev(1, 2, 1 << 30), shape(3, 4, 2), cand(&[(1, 0), (3, 1), (0, 0)], &none, &mut claimed), &sizes)
-            .unwrap();
+    let ranked = [(1, 0), (3, 1), (0, 0)];
+    let candidates = candidates(&ranked, &none, &mut claimed);
+    let plan = plan_open(remote_device(1, 2, 1 << 30), open_shape(3, 4, 2), candidates, &sizes).unwrap();
     assert_eq!(plan.slot_sizes, [1025, 513, 1000]);
     assert_eq!(plan.needed_bytes, 1280 + 768 + 1024);
 }
@@ -122,9 +138,9 @@ fn plan_for_dispatch() -> RemotePlan {
     let none = |_: i32, _: i32| false;
     // layer 1 holds experts 4, 9, 2 (slots 0, 1, 2); layer 0 holds expert 7 (slot 3)
     plan_open(
-        dev(1, 2, 1 << 40),
-        shape(4, 3, 16),
-        cand(&[(1, 4), (1, 9), (1, 2), (0, 7)], &none, &mut claimed),
+        remote_device(1, 2, 1 << 40),
+        open_shape(4, 3, 16),
+        candidates(&[(1, 4), (1, 9), (1, 2), (0, 7)], &none, &mut claimed),
         &canonical(),
     )
     .unwrap()
@@ -137,7 +153,7 @@ fn dispatch_groups_by_expert_in_first_appearance_order() {
     let mut ids = vec![0i32; 20];
     ids[..10].copy_from_slice(&[4, 3, 9, 5, 6, 8, 10, 11, 12, 13]);
     ids[10..].copy_from_slice(&[9, 4, 1, 2, 0, 3, 5, 6, 7, 8]);
-    let d = dispatch(&plan, 1, &ids, route(2, 10), NO_PRIMARY).unwrap();
+    let d = dispatch(&plan, 1, &ids, route_shape(2, 10), NO_PRIMARY).unwrap();
     assert_eq!(d.groups, [Group { expert: 4, slot: 0 }, Group { expert: 9, slot: 1 }, Group { expert: 2, slot: 2 }]);
     assert_eq!(d.start, [0, 2, 4, 5]);
     assert_eq!(d.original_row, [0, 11, 2, 10, 13]);
@@ -155,19 +171,19 @@ fn dispatch_respects_kind_primary_residency_and_missing_layers() {
     let ids: Vec<i32> = vec![4, 9, 2, 0, 1, 3, 5, 6, 8, 10];
     let mut kind = vec![-1i32; 10];
     kind[1] = 2; // expert 9 was already served on the primary
-    let d = dispatch(&plan, 1, &ids, route(1, 10), PrimaryView { kind: Some(&kind), res: None }).unwrap();
+    let d = dispatch(&plan, 1, &ids, route_shape(1, 10), PrimaryView { kind: Some(&kind), res: None }).unwrap();
     assert_eq!(d.original_row, [0, 2]);
     // the primary holds expert 4 of layer 1
     let mut res = vec![-1i32; 3 * 16];
     res[16 + 4] = 5;
-    let d = dispatch(&plan, 1, &ids, route(1, 10), PrimaryView { kind: None, res: Some(&res) }).unwrap();
+    let d = dispatch(&plan, 1, &ids, route_shape(1, 10), PrimaryView { kind: None, res: Some(&res) }).unwrap();
     assert_eq!(d.original_row, [1, 2]);
     // a layer the helper holds nothing of
-    let d = dispatch(&plan, 2, &ids, route(1, 10), NO_PRIMARY).unwrap();
+    let d = dispatch(&plan, 2, &ids, route_shape(1, 10), NO_PRIMARY).unwrap();
     assert!(d.is_empty() && d.owned.iter().all(|o| *o == 0));
     assert!(d.start.is_empty());
     // out-of-range experts are ignored
-    let d = dispatch(&plan, 1, &[-3, 99, 4, 4, 4, 4, 4, 4, 4, 4], route(1, 10), NO_PRIMARY).unwrap();
+    let d = dispatch(&plan, 1, &[-3, 99, 4, 4, 4, 4, 4, 4, 4, 4], route_shape(1, 10), NO_PRIMARY).unwrap();
     assert_eq!(d.groups.len(), 1);
     assert_eq!(d.original_row.len(), 8);
 }
@@ -178,19 +194,19 @@ fn dispatch_validation() {
     let ids = vec![0i32; 100];
     for (layer, n_tok, k) in [(1, 0, 10), (1, 9, 10), (1, 1, 9), (-1, 1, 10), (3, 1, 10)] {
         assert_eq!(
-            dispatch(&plan, layer, &ids, route(n_tok, k), NO_PRIMARY),
+            dispatch(&plan, layer, &ids, route_shape(n_tok, k), NO_PRIMARY),
             Err(RemoteError::InvalidDispatch),
             "{layer} {n_tok} {k}"
         );
     }
-    assert!(dispatch(&plan, 1, &ids, route(8, 10), NO_PRIMARY).is_ok());
+    assert!(dispatch(&plan, 1, &ids, route_shape(8, 10), NO_PRIMARY).is_ok());
 }
 
 #[test]
 fn meta_image_and_scatter() {
     let plan = plan_for_dispatch();
     let ids: Vec<i32> = vec![4, 9, 4, 0, 1, 3, 5, 6, 8, 10];
-    let d = dispatch(&plan, 1, &ids, route(1, 10), NO_PRIMARY).unwrap();
+    let d = dispatch(&plan, 1, &ids, route_shape(1, 10), NO_PRIMARY).unwrap();
     let img = RemoteMeta::to_bytes(&d, &|slot| 0x1000_0000 + slot as u64 * 0x10_0000);
     assert_eq!(u64::from_le_bytes(img[0..8].try_into().unwrap()), 0x1000_0000);
     assert_eq!(u64::from_le_bytes(img[8..16].try_into().unwrap()), 0x1010_0000);
@@ -215,7 +231,7 @@ fn device_buffers_fit_a_small_budget() {
     assert_eq!(moe_hit_grouped_scratch_bytes(0, 2560, 640), 0);
     assert_eq!(native_expert_scratch_bytes(80, 640), 3 * 204_800 + ((80 * 20 * 36 + 255) & !255));
     let mut t = Totals::default();
-    let d = dispatch(&plan_for_dispatch(), 1, &[4; 10], route(1, 10), NO_PRIMARY).unwrap();
+    let d = dispatch(&plan_for_dispatch(), 1, &[4; 10], route_shape(1, 10), NO_PRIMARY).unwrap();
     t.record(&d);
     assert_eq!((t.computed, t.launched_layers), (10, 1));
 }

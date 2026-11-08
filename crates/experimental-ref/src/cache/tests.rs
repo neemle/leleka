@@ -35,7 +35,7 @@ fn q4_round_trip_stays_within_half_a_step_in_the_rotated_domain() {
     append_cell(
         KvFormat::Q4_0,
         target,
-        CellAt { table: &table, pos: 5, shapes: &S },
+        CellAt { page_table: &table, position: 5, shapes: &S },
         CellKv { k: &k, v: &v },
         Contraction::Separate,
     )
@@ -64,7 +64,7 @@ fn streaming_write_rule_host_always_vram_only_when_resident() {
     let v = cell(4, 2.0);
     for pos in 0..16 {
         let target = PoolTarget { pools: &mut pools, host: Some(&mut host) };
-        let at = CellAt { table: &table, pos, shapes: &S };
+        let at = CellAt { page_table: &table, position: pos, shapes: &S };
         append_cell(KvFormat::Int8, target, at, CellKv { k: &k, v: &v }, Contraction::Fused).unwrap();
     }
     assert!(host.k_q.iter().any(|b| *b != 0));
@@ -89,7 +89,7 @@ fn k8v4_composition_writes_int8_k_and_q4_v_only() {
     append_cell(
         KvFormat::K8V4,
         target,
-        CellAt { table: &table, pos: 0, shapes: &S },
+        CellAt { page_table: &table, position: 0, shapes: &S },
         CellKv { k: &k, v: &v },
         Contraction::Fused,
     )
@@ -109,7 +109,7 @@ fn fp16_is_refused_and_geometry_is_checked() {
     bad.head_dim = 128;
     let mut p = PoolSet::new(KvFormat::Q4_0, &S, 8).unwrap();
     let target = PoolTarget { pools: &mut p, host: None };
-    let at = CellAt { table: &[0, 1], pos: 0, shapes: &bad };
+    let at = CellAt { page_table: &[0, 1], position: 0, shapes: &bad };
     let kv = CellKv { k: &[0.0; 256], v: &[0.0; 256] };
     assert_eq!(append_cell(KvFormat::Q4_0, target, at, kv, Contraction::Fused), Err(CacheError::Geometry));
 }

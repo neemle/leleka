@@ -110,8 +110,12 @@ fn run_cpu(model: &Model, prompt: &[u32]) -> (f64, u32) {
 fn run_gpu(model: &Model, accel: &mut GpuPrefill, prompt: &[u32]) -> (f64, u32) {
     let mut state = State::new(&model.config, prompt.len() + 1);
     let t = Instant::now();
+    let accelerate = leleka_gptoss::PrefillOffload {
+        accelerator: accel,
+        min_tokens: 1,
+    };
     let r = model
-        .prefill_reuse_accelerated(&mut state, prompt, accel, 1, &mut |_, _| true)
+        .prefill_reuse_accelerated(&mut state, prompt, accelerate, &mut |_, _| true)
         .expect("gpu prefill")
         .expect("not cancelled");
     (t.elapsed().as_secs_f64(), r.next)
@@ -124,8 +128,12 @@ fn warm_up(model: &Model, accel: &mut GpuPrefill, prompt: &[u32]) {
     let p = &prompt[..warm_n];
     let _ = model.prefill_reuse(&mut state, p).expect("warm cpu");
     let mut state = State::new(&model.config, warm_n + 1);
+    let accelerate = leleka_gptoss::PrefillOffload {
+        accelerator: accel,
+        min_tokens: 1,
+    };
     let _ = model
-        .prefill_reuse_accelerated(&mut state, p, accel, 1, &mut |_, _| true)
+        .prefill_reuse_accelerated(&mut state, p, accelerate, &mut |_, _| true)
         .expect("warm gpu");
 }
 

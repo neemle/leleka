@@ -90,16 +90,16 @@ fn gqa_tensors(ids: &[i32], deq: &dyn Fn(&[i32]) -> Vec<f32>) -> Vec<f32> {
 }
 
 /// The dequantizers of one attention case: the K and V values at the selected cells.
-struct Dequant<'a> {
+struct KvDequantizers<'a> {
     k: &'a dyn Fn(&[i32]) -> Vec<f32>,
     v: &'a dyn Fn(&[i32]) -> Vec<f32>,
 }
 
-fn check_attention(name: &str, got: &[f32], q: &[Vec<f32>], selections: &[Vec<i32>], deq: Dequant) {
+fn check_attention(name: &str, got: &[f32], q: &[Vec<f32>], selections: &[Vec<i32>], deq: KvDequantizers) {
     assert_eq!(got.len(), NQ * NH * 256);
     for b in 0..NQ {
         let ids = &selections[b];
-        let shape = attn::AttnShape { n_head: NH, n_head_kv: 2, n_ids: ids.len() };
+        let shape = attn::ReferenceAttentionShape { head_count: NH, kv_head_count: 2, attended_count: ids.len() };
         let want = attn::reference(&q[b], &gqa_tensors(ids, deq.k), &gqa_tensors(ids, deq.v), shape);
         let (l2, max) = attn::errors(&got[b * NH * 256..(b + 1) * NH * 256], &want);
         eprintln!("{name} query {b}: relative L2 {l2:e}, max abs {max:e}");

@@ -139,13 +139,14 @@ fn rejections() {
 /// The size of a test table: `l` layers of `n` values, `hc` streams, the steered layer `layer`.
 #[derive(Clone, Copy)]
 struct TableShape {
-    n: usize,
-    hc: usize,
-    layer: usize,
-    l: usize,
+    embedding_width: usize,
+    stream_count: usize,
+    steered_layer: usize,
+    layer_count: usize,
 }
 
-fn tables(mode: CvecMode, TableShape { n, hc, layer, l }: TableShape, scale: f32) -> CvecTables {
+fn tables(mode: CvecMode, shape: TableShape, scale: f32) -> CvecTables {
+    let TableShape { embedding_width: n, stream_count: hc, steered_layer: layer, layer_count: l } = shape;
     let mut dir = vec![0.0f32; l * n];
     let mut s = vec![0.0f32; l];
     let v = vec_of(n, 3.0);
@@ -163,17 +164,8 @@ fn tables(mode: CvecMode, TableShape { n, hc, layer, l }: TableShape, scale: f32
         }
     }
     let steered = s.iter().map(|x| *x != 0.0).collect();
-    CvecTables {
-        dir,
-        s,
-        mode,
-        first: 1,
-        last: l as i64 - 1,
-        n_embd: n as i64,
-        hc: hc as i64,
-        steered,
-        summary: String::new(),
-    }
+    let (last, n_embd, hc) = (l as i64 - 1, n as i64, hc as i64);
+    CvecTables { dir, s, mode, first: 1, last, n_embd, hc, steered, summary: String::new() }
 }
 
 #[test]
@@ -181,24 +173,25 @@ fn project_removes_the_component_and_add_adds() {
     let (n, hc, t_count) = (600usize, 3usize, 2usize);
     let r_ld = hc * n;
     let r0: Vec<f32> = (0..t_count * r_ld).map(|i| ((i * 7 % 13) as f32 - 6.0) * 0.3).collect();
-    let tp = tables(CvecMode::Project, TableShape { n, hc, layer: 2, l: 4 }, 1.0);
+    let shape = TableShape { embedding_width: n, stream_count: hc, steered_layer: 2, layer_count: 4 };
+    let tp = tables(CvecMode::Project, shape, 1.0);
     assert_projection_removes_the_component(&tp, &r0, (n, hc, t_count));
     // off: unchanged
     let mut r = r0.clone();
-    apply(CvecRows { r: &mut r, t_count, r_ld }, &tp, false, 2, None);
+    apply(CvecRows { residual: &mut r, row_count: t_count, row_stride: r_ld }, &tp, false, 2, None);
     assert_eq!(r, r0);
     // a layer without a direction is untouched
-    apply(CvecRows { r: &mut r, t_count, r_ld }, &tp, true, 1, None);
+    apply(CvecRows { residual: &mut r, row_count: t_count, row_stride: r_ld }, &tp, true, 1, None);
     assert_eq!(r, r0);
     // add
-    let ta = tables(CvecMode::Add, TableShape { n, hc, layer: 2, l: 4 }, 1.0);
+    let ta = tables(CvecMode::Add, shape, 1.0);
     assert_add_adds_the_direction(&ta, &r0, (n, hc, t_count));
 }
 
 fn assert_projection_removes_the_component(tp: &CvecTables, r0: &[f32], (n, hc, t_count): (usize, usize, usize)) {
     let r_ld = hc * n;
     let mut r = r0.to_vec();
-    apply(CvecRows { r: &mut r, t_count, r_ld }, tp, true, 2, None);
+    apply(CvecRows { residual: &mut r, row_count: t_count, row_stride: r_ld }, tp, true, 2, None);
     for t in 0..t_count {
         for c in 0..hc {
             let after: f64 = (0..n)
@@ -212,7 +205,7 @@ fn assert_projection_removes_the_component(tp: &CvecTables, r0: &[f32], (n, hc, 
 fn assert_add_adds_the_direction(ta: &CvecTables, r0: &[f32], (n, hc, t_count): (usize, usize, usize)) {
     let r_ld = hc * n;
     let mut r = r0.to_vec();
-    apply(CvecRows { r: &mut r, t_count, r_ld }, ta, true, 2, None);
+    apply(CvecRows { residual: &mut r, row_count: t_count, row_stride: r_ld }, ta, true, 2, None);
     for t in 0..t_count {
         for c in 0..hc {
             for j in 0..n {
@@ -228,9 +221,10 @@ fn pending_write_is_applied_even_when_the_vector_is_off() {
     let r0: Vec<f32> = (0..hc * n).map(|i| (i % 11) as f32 * 0.1).collect();
     let bo: Vec<f32> = (0..n).map(|i| (i % 5) as f32 - 2.0).collect();
     let inj = vec![0.5f32, -1.0];
-    let tp = tables(CvecMode::Project, TableShape { n, hc, layer: 2, l: 4 }, 1.0);
+    let shape = TableShape { embedding_width: n, stream_count: hc, steered_layer: 2, layer_count: 4 };
+    let tp = tables(CvecMode::Project, shape, 1.0);
     let mut r = r0.clone();
-    apply(CvecRows { r: &mut r, t_count: 1, r_ld: hc * n }, &tp, false, 2, Some((&bo, n, &inj, hc)));
+    apply(CvecRows { residual: &mut r, row_count: 1, row_stride: hc * n }, &tp, false, 2, Some((&bo, n, &inj, hc)));
     for c in 0..hc {
         let w = 2.0 * sigmoid(inj[c] / hc as f32);
         for j in 0..n {

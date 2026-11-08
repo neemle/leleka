@@ -230,7 +230,16 @@ fn read_output(svc: &mut Service, out_off: usize, (rows, n): (usize, usize), shi
     (out, shifts)
 }
 
-fn compare(env: &Env, svc: &mut Service, name: &str, expert: Option<usize>, rows: usize, seed: u64) {
+/// One product to check: the tensor (and expert of a stacked one), the activation rows and the seed that makes them.
+struct ProductCheck<'a> {
+    name: &'a str,
+    expert: Option<usize>,
+    rows: usize,
+    seed: u64,
+}
+
+fn compare(env: &Env, svc: &mut Service, case: ProductCheck) {
+    let ProductCheck { name, expert, rows, seed } = case;
     let info_dims = tensor_dims(env, name);
     let (n, first) = match expert {
         None => (info_dims[1..].iter().product::<u64>() as usize, 0),
@@ -266,13 +275,13 @@ fn products_match_the_dequantized_reference() {
     let mut svc = Service::start(&env);
     assert_eq!(svc.ask("PING"), "PONG");
     // Q8_0 attention weights, a row count that is not a bucket
-    compare(&env, &mut svc, "blk.0.attn_k.weight", None, 37, 1);
-    compare(&env, &mut svc, "blk.0.attn_q.weight", None, 37, 5);
-    compare(&env, &mut svc, "blk.0.attn_output.weight", None, 37, 6);
+    compare(&env, &mut svc, ProductCheck { name: "blk.0.attn_k.weight", expert: None, rows: 37, seed: 1 });
+    compare(&env, &mut svc, ProductCheck { name: "blk.0.attn_q.weight", expert: None, rows: 37, seed: 5 });
+    compare(&env, &mut svc, ProductCheck { name: "blk.0.attn_output.weight", expert: None, rows: 37, seed: 6 });
     // MXFP4 experts: two different experts, then the first again (reload), another row count
-    compare(&env, &mut svc, "blk.2.ffn_down_exps.weight", Some(5), 70, 2);
-    compare(&env, &mut svc, "blk.2.ffn_down_exps.weight", Some(9), 70, 3);
-    compare(&env, &mut svc, "blk.2.ffn_down_exps.weight", Some(5), 33, 4);
+    compare(&env, &mut svc, ProductCheck { name: "blk.2.ffn_down_exps.weight", expert: Some(5), rows: 70, seed: 2 });
+    compare(&env, &mut svc, ProductCheck { name: "blk.2.ffn_down_exps.weight", expert: Some(9), rows: 70, seed: 3 });
+    compare(&env, &mut svc, ProductCheck { name: "blk.2.ffn_down_exps.weight", expert: Some(5), rows: 33, seed: 4 });
     // errors are replies, not crashes
     assert!(svc.ask("MM blk.0.nope.weight - 4 0 8").starts_with("ERR"));
     assert!(svc.ask("MM blk.0.attn_k.weight - 5000 0 8").starts_with("ERR"));

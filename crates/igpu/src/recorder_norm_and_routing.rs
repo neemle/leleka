@@ -54,17 +54,9 @@ fn check_router(
 impl Recorder<'_> {
     /// RMSNorm of `x` (`rows` rows of `e` floats) with `weight`, written to `normalized` and quantized to
     /// Q8_0 into `act` (which must have at least `rows` rows and `e` columns).
-    #[allow(clippy::too_many_arguments)] // mirrors the kernel's bindings
-    pub fn rmsnorm_quant(
-        &mut self,
-        x: &Buf,
-        weight: &Buf,
-        eps: f32,
-        rows: usize,
-        e: usize,
-        normalized: &Buf,
-        act: &GpuActivations,
-    ) -> Result<(), GpuError> {
+    pub fn rmsnorm_quant(&mut self, bufs: NormBufs, shape: NormShape) -> Result<(), GpuError> {
+        let NormBufs { x, weight, normalized, act } = bufs;
+        let NormShape { epsilon: eps, row_count: rows, width: e } = shape;
         check_norm((x, weight, normalized), rows, e, act)?;
         let params = self.uniform(&NormParams {
             m: rows as u32,
@@ -111,13 +103,12 @@ impl Recorder<'_> {
     /// The expert activation of `gate` and `up` (`rows` x `n` each) quantized to Q8_0 into `act`.
     pub fn swiglu_quant(
         &mut self,
-        gate: &Buf,
-        up: &Buf,
+        bufs: SwigluBufs,
         rows: usize,
         n: usize,
         activation: SwigluParams,
-        act: &GpuActivations,
     ) -> Result<(), GpuError> {
+        let SwigluBufs { gate, up, act } = bufs;
         check_swiglu((gate, up), rows, n, act)?;
         let gpu = self.gpu;
         self.run_simple(
@@ -137,17 +128,8 @@ impl Recorder<'_> {
     }
 
     /// Router logits and top-4 selection for 32 experts: `ids` and `weights` receive `[m][4]` entries.
-    #[allow(clippy::too_many_arguments)] // mirrors the kernel's bindings
-    pub fn router(
-        &mut self,
-        h: &Buf,
-        weights: &Buf,
-        bias: &Buf,
-        m: usize,
-        e: usize,
-        ids: &Buf,
-        expert_weights: &Buf,
-    ) -> Result<(), GpuError> {
+    pub fn router(&mut self, bufs: RouterBufs, m: usize, e: usize) -> Result<(), GpuError> {
+        let RouterBufs { h, weights, bias, ids, expert_weights } = bufs;
         check_router((h, weights, bias), (m, e), (ids, expert_weights))?;
         let gpu = self.gpu;
         self.run_simple(

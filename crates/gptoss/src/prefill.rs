@@ -81,17 +81,18 @@ impl Model {
         &self,
         state: &mut State,
         prompt: &[u32],
-        accelerator: &mut dyn PrefillAccelerator,
-        min_tokens: usize,
+        accelerate: PrefillOffload,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<Option<Reuse>, ModelError> {
+        let PrefillOffload { accelerator, min_tokens } = accelerate;
         let reused = Self::reusable_prefix(state, prompt)?;
         if prompt.len() - reused < min_tokens || !accelerator.admit(self, prompt.len() - reused) {
             return self.prefill_reuse_with(state, prompt, progress);
         }
         state.truncate(reused);
         let total = prompt.len();
-        let hidden = accelerator.prefill(self, state, &prompt[reused..], reused, &mut |fraction| {
+        let span = PrefillSpan { tokens: &prompt[reused..], pos0: reused };
+        let hidden = accelerator.prefill(self, state, span, &mut |fraction| {
             progress(reused + ((total - reused) as f64 * fraction) as usize, total)
         })?;
         let Some(hidden) = hidden else {

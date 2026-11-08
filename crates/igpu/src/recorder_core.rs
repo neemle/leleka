@@ -92,28 +92,21 @@ impl Recorder<'_> {
 
     /// `out[m][n] = a x w^T`, plus `bias[n]` when given, plus the previous contents of `out` when
     /// `accumulate` is set (the residual add of a projection).
-    pub fn matmul(
-        &mut self,
-        w: &GpuMatrix,
-        a: &GpuActivations,
-        out: &Buf,
-        bias: Option<&Buf>,
-        accumulate: bool,
-    ) -> Result<(), GpuError> {
-        self.matmul_rows(w, a, a.m, out, bias, accumulate)
+    pub fn matmul(&mut self, ops: Operands, out: ProductOutput, accumulate: bool) -> Result<(), GpuError> {
+        self.matmul_rows(ops, ops.a.m, out, accumulate)
     }
 
     /// As [`Recorder::matmul`] for the first `m` rows of `a` (scratch activations are sized for the largest
     /// batch).
     pub fn matmul_rows(
         &mut self,
-        w: &GpuMatrix,
-        a: &GpuActivations,
+        ops: Operands,
         m: usize,
-        out: &Buf,
-        bias: Option<&Buf>,
+        io: ProductOutput,
         accumulate: bool,
     ) -> Result<(), GpuError> {
+        let Operands { w, a } = ops;
+        let ProductOutput { out, bias } = io;
         check_matmul(w, a, m, out, bias)?;
         let n = w.rows;
         let flags = u32::from(bias.is_some()) | (u32::from(accumulate) << 1);

@@ -90,17 +90,17 @@ pub enum MissOrder {
 pub struct ResolveBatch<'a> {
     pub ids: &'a [i32],
     pub steps: &'a [i32],
-    pub n_q: usize,
-    pub cap: usize,
+    pub query_count: usize,
+    pub capacity: usize,
     pub page_size: i32,
 }
 
 /// The blocks `[b0, b1)` a ring restore copies, and the ring's slot count.
 #[derive(Clone, Copy, Debug)]
 pub struct RingSpan {
-    pub b0: usize,
-    pub b1: usize,
-    pub n_slots: usize,
+    pub first_block: usize,
+    pub end_block: usize,
+    pub slot_count: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -141,6 +141,6 @@ mod tests;
 mod map_bytes;
 #[allow(unused_imports)]
 pub use map_bytes::*;
-mod impl_streammap;
+mod residency_map;
 #[allow(unused_imports)]
-pub use impl_streammap::*;
+pub use residency_map::*;

@@ -122,17 +122,40 @@ impl LayerCache for State {
     }
 }
 
-/// A prefill that runs on other hardware (the integrated GPU). It runs `tokens` at positions `pos0..`
-/// through all layers, stores their keys and values into `state` (it must not change the cached token list),
-/// and returns the hidden state of the last token, or `None` when `progress` (given the finished fraction
-/// of the work, in 0..=1) asked to stop.
+/// An accelerator and the number of prompt tokens to compute from which it is used (see
+/// [`Model::prefill_reuse_accelerated`]).
+pub struct PrefillOffload<'a> {
+    pub accelerator: &'a mut dyn PrefillAccelerator,
+    pub min_tokens: usize,
+}
+
+/// A chunk of prompt tokens and where it starts: `tokens` run at positions `pos0..`.
+#[derive(Clone, Copy, Debug)]
+pub struct PrefillSpan<'a> {
+    pub tokens: &'a [u32],
+    pub pos0: usize,
+}
+
+/// One accelerator pass over a [`PrefillSpan`]: the model, the cache the pass reads earlier rows from and stores
+/// its own into, and whether the result is the hidden state of every token (else of the last one only).
+#[derive(Clone, Copy)]
+pub struct PrefillJob<'a> {
+    pub model: &'a Model,
+    pub cache: &'a dyn LayerCache,
+    pub span: PrefillSpan<'a>,
+    pub all_hidden: bool,
+}
+
+/// A prefill that runs on other hardware (the integrated GPU). It runs `span.tokens` at positions
+/// `span.pos0..` through all layers, stores their keys and values into `state` (it must not change the cached
+/// token list), and returns the hidden state of the last token, or `None` when `progress` (given the finished
+/// fraction of the work, in 0..=1) asked to stop.
 pub trait PrefillAccelerator {
     fn prefill(
         &mut self,
         model: &Model,
         state: &mut State,
-        tokens: &[u32],
-        pos0: usize,
+        span: PrefillSpan,
         progress: &mut dyn FnMut(f64) -> bool,
     ) -> Result<Option<Vec<f32>>, ModelError>;
 

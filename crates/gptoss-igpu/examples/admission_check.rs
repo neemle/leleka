@@ -35,8 +35,12 @@ fn run_with_memory(label: &str, available: u64, model: &Model, prompt: &[u32]) {
         .with_memory_probe(Box::new(move || Some(available)));
     let admitted = accel.admit(model, prompt.len());
     let mut state = State::new(&model.config, 64);
+    let accelerate = leleka_gptoss::PrefillOffload {
+        accelerator: &mut accel,
+        min_tokens: 1,
+    };
     let reuse = model
-        .prefill_reuse_accelerated(&mut state, prompt, &mut accel, 1, &mut |_, _| true)
+        .prefill_reuse_accelerated(&mut state, prompt, accelerate, &mut |_, _| true)
         .expect("prefill")
         .expect("not cancelled");
     println!(

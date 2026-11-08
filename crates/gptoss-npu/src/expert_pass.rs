@@ -1,5 +1,6 @@
 //! The expert products of one layer through the service and reading their results.
 
+use super::prefill_part_pass::LayerCtx;
 #[allow(unused_imports)]
 use super::*;
 
@@ -84,17 +85,15 @@ impl NpuPrefill {
     /// the activation runs on all cores, then the down products go as another batch. Because the service sees the
     /// whole list it prepares each product's weights while the device runs the one before it. Returns the
     /// weighted expert outputs per token (`m * e`).
-    #[allow(clippy::too_many_arguments)] // the pieces of one layer step, passed explicitly
     pub(super) fn experts(
         &mut self,
-        dispatch: &Dispatch,
-        view: &LayerView<'_>,
-        layer: usize,
+        ctx: &LayerCtx,
         per_expert: &[Vec<(usize, f32)>],
         h2f: &[u16],
         m: usize,
-        (e, ff): (usize, usize),
     ) -> Result<Vec<f32>, ModelError> {
+        let (dispatch, view, layer) = (&ctx.dispatch, &ctx.view, ctx.l);
+        let (e, ff) = (ctx.c.n_embd, ctx.c.n_ff);
         let layout = self.client.layout;
         let t0 = Instant::now();
         let plan = ExpertPlan::new(per_expert, m);
@@ -104,7 +103,7 @@ impl NpuPrefill {
         self.timings.part(5, t0.elapsed());
         let shifts = self.timed_products(&specs)?;
         let t2 = Instant::now();
-        let act = self.activation(dispatch, view, &plan, (&at.gate, &at.up), &shifts, ff)?;
+        let act = self.activation(ctx, &plan, (&at.gate, &at.up), &shifts)?;
         self.put_activations(dispatch, &act)?;
         let down_specs = down_specs(&layout, layer, &plan.chunks, &at.down, (e, ff));
         self.timings.part(6, t2.elapsed());
@@ -159,13 +158,12 @@ impl NpuPrefill {
     /// The gated activation of every entry from the gate and up results at the given offsets.
     fn activation(
         &self,
-        dispatch: &Dispatch,
-        view: &LayerView<'_>,
+        ctx: &LayerCtx,
         plan: &ExpertPlan,
         (gate_at, up_at): (&[usize], &[usize]),
         shifts: &[Option<Vec<u8>>],
-        ff: usize,
     ) -> Result<Vec<f32>, ModelError> {
+        let (dispatch, view, ff) = (&ctx.dispatch, &ctx.view, ctx.c.n_ff);
         let gate_shifts: Vec<_> = shifts.iter().step_by(2).collect();
         let up_shifts: Vec<_> = shifts.iter().skip(1).step_by(2).collect();
         let mut gate = self.read_results(&plan.chunks, gate_at, ff, &gate_shifts)?;

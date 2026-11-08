@@ -162,7 +162,7 @@ impl Gpu {
         }
         let out = self.zeros(a.m * w.rows);
         let mut rec = self.recorder();
-        rec.matmul(w, a, &out, None, false)?;
+        rec.matmul(Operands { w, a }, ProductOutput { out: &out, bias: None }, false)?;
         rec.submit()?;
         self.read_f32(&out)
     }
@@ -177,7 +177,7 @@ impl Gpu {
         let run = |count: usize| -> Result<(), GpuError> {
             let mut rec = self.recorder();
             for _ in 0..count {
-                rec.matmul(w, a, &out, None, false)?;
+                rec.matmul(Operands { w, a }, ProductOutput { out: &out, bias: None }, false)?;
             }
             rec.submit()
         };

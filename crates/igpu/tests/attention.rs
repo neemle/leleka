@@ -8,7 +8,7 @@
 
 use leleka_cpu_kernels::Dispatch;
 use leleka_gptoss::ops::{self, Group, KvRows, Yarn};
-use leleka_igpu::{AttentionShape, Gpu};
+use leleka_igpu::{AttentionBufs, AttentionShape, Gpu, KvStoreShape, RopeShape};
 
 struct Rng(u64);
 
@@ -65,7 +65,7 @@ fn rope_matches_the_decoders_rotation() {
     let flat: Vec<f32> = table.iter().flat_map(|(c, s)| [*c, *s]).collect();
     let (xb, rb) = (gpu.buf_f32(&x), gpu.buf_f32(&flat));
     let mut rec = gpu.recorder();
-    rec.rope(&xb, &rb, m, heads, hd).unwrap();
+    rec.rope(&xb, &rb, RopeShape { token_count: m, head_count: heads, head_dim: hd }).unwrap();
     rec.submit().unwrap();
     let got = gpu.read_f32(&xb).unwrap();
     let mut want = x.clone();
@@ -94,7 +94,7 @@ fn kv_store_rounds_to_half_like_the_cpu() {
     let cache = gpu.zeros((pos0 + m + 2) * kw / 2);
     let src = gpu.buf_f32(&x);
     let mut rec = gpu.recorder();
-    rec.kv_store(&src, &cache, m, kw, pos0).unwrap();
+    rec.kv_store(&src, &cache, KvStoreShape { row_count: m, kv_width: kw, first_position: pos0 }).unwrap();
     rec.submit().unwrap();
     let words = gpu.read_u32(&cache).unwrap();
     assert!(words[..pos0 * kw / 2].iter().all(|w| *w == 0));
@@ -166,7 +166,8 @@ fn gpu_attention(gpu: &Gpu, data: &AttnData, (pos0, m, window): (usize, usize, u
         q_width: QW,
         scale,
     };
-    rec.attention(shape, &qb, &kb, &vb, &sb, &out).unwrap();
+    let bufs = AttentionBufs { queries: &qb, keys: &kb, values: &vb, sinks: &sb, out: &out };
+    rec.attention(shape, bufs).unwrap();
     rec.submit().unwrap();
     gpu.read_f32(&out).unwrap()
 }
@@ -193,8 +194,9 @@ fn cpu_head(d: &Dispatch, data: &AttnData, window: usize, pos: usize, kvh: usize
         keys: &data.kh[start..],
         values: &data.vh[start..],
         stride: KW,
+        n: attended,
     };
-    ops::attend_group_with_sink(queries, kv, attended, d, &mut scores, &mut want).unwrap();
+    ops::attend_group_with_sink(queries, kv, d, &mut scores, &mut want).unwrap();
     want
 }
 
@@ -252,8 +254,9 @@ fn attention_refuses_shapes_it_does_not_implement() {
         q_width,
         scale: 0.125,
     };
-    assert!(rec.attention(shape(64, 512), &q, &c, &c, &s, &o).is_ok());
-    assert!(rec.attention(shape(64, 256), &q, &c, &c, &s, &o).is_err()); // group is not 8
-    assert!(rec.attention(shape(60, 480), &q, &c, &c, &s, &o).is_err()); // head dim is not 64
+    let bufs = AttentionBufs { queries: &q, keys: &c, values: &c, sinks: &s, out: &o };
+    assert!(rec.attention(shape(64, 512), bufs).is_ok());
+    assert!(rec.attention(shape(64, 256), bufs).is_err()); // group is not 8
+    assert!(rec.attention(shape(60, 480), bufs).is_err()); // head dim is not 64
     rec.submit().unwrap();
 }

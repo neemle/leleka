@@ -48,13 +48,11 @@ impl NpuPrefill {
     /// when `progress` asked to stop. [`PrefillAccelerator::prefill`] is this with the decoder's own cache.
     pub fn prefill_part(
         &mut self,
-        model: &Model,
-        cache: &dyn LayerCache,
-        tokens: &[u32],
-        pos0: usize,
+        job: PrefillJob,
         progress: &mut dyn FnMut(f64) -> bool,
-        all_hidden: bool,
     ) -> Result<Option<Vec<f32>>, ModelError> {
+        let PrefillJob { model, cache, span, all_hidden } = job;
+        let PrefillSpan { tokens, pos0 } = span;
         let started = Instant::now();
         self.timings = Timings::starting(tokens.len());
         let c = &model.config;
@@ -66,7 +64,7 @@ impl NpuPrefill {
         }
         let rotations = rotation_table(c, n, pos0);
         for l in 0..c.blocks {
-            self.prefill_layer(model, cache, l, (pos0, &rotations), &mut xs)?;
+            self.prefill_layer(&job, l, &rotations, &mut xs)?;
             if !progress((l + 1) as f64 / c.blocks as f64) {
                 self.timings.total = started.elapsed();
                 return Ok(None);
@@ -104,12 +102,12 @@ impl NpuPrefill {
     /// One layer for the whole chunk, in batches of rows; the layer's new keys and values go to `cache`.
     fn prefill_layer(
         &mut self,
-        model: &Model,
-        cache: &(impl LayerCache + ?Sized),
+        job: &PrefillJob,
         l: usize,
-        (pos0, rotations): (usize, &[(f32, f32)]),
+        rotations: &[(f32, f32)],
         xs: &mut [f32],
     ) -> Result<(), ModelError> {
+        let PrefillJob { model, cache, span: PrefillSpan { pos0, .. }, .. } = *job;
         let c = &model.config;
         let (kw, n) = (c.kv_width(), xs.len() / c.n_embd);
         let ctx = LayerCtx {

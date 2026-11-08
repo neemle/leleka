@@ -14,9 +14,13 @@ impl GpuPrefill {
         tokens: &[u32],
         pos0: usize,
     ) -> Result<Vec<f32>, ModelError> {
-        Ok(self
-            .prefill_part(model, state, tokens, pos0, &mut |_| true, true)?
-            .expect("not cancelled"))
+        let job = PrefillJob {
+            model,
+            cache: state,
+            span: PrefillSpan { tokens, pos0 },
+            all_hidden: true,
+        };
+        Ok(self.prefill_part(job, &mut |_| true)?.expect("not cancelled"))
     }
 
     /// Prefill `tokens` at positions `pos0..` reading the earlier rows from and storing this run's rows into `cache`
@@ -24,13 +28,11 @@ impl GpuPrefill {
     /// when `progress` asked to stop. [`PrefillAccelerator::prefill`] is this with the decoder's own cache.
     pub fn prefill_part(
         &mut self,
-        model: &Model,
-        cache: &dyn LayerCache,
-        tokens: &[u32],
-        pos0: usize,
+        job: PrefillJob,
         mut progress: &mut dyn FnMut(f64) -> bool,
-        all_hidden: bool,
     ) -> Result<Option<Vec<f32>>, ModelError> {
+        let PrefillJob { model, cache, span, all_hidden } = job;
+        let PrefillSpan { tokens, pos0 } = span;
         Self::check(model)?;
         let started = Instant::now();
         self.timings = Timings {

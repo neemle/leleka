@@ -78,7 +78,7 @@ impl StreamMap {
     /// Step 1: hits take this epoch and their reference bit; a missing block is claimed exactly once (-1 -> -2).
     /// Returns the number of lookups and the claimed blocks in lookup order.
     fn claim_misses(&mut self, batch: &ResolveBatch, epoch: i32) -> Result<(usize, Vec<i32>), StreamError> {
-        let ResolveBatch { ids, steps, n_q, cap, page_size } = *batch;
+        let ResolveBatch { ids, steps, query_count: n_q, capacity: cap, page_size } = *batch;
         let mut lookups = 0usize;
         let mut misses: Vec<i32> = Vec::new();
         for q in 0..n_q {
@@ -217,7 +217,7 @@ pub fn ring_table(n_blocks: usize, n_slots: usize) -> Vec<i32> {
 /// `kv_ring_restore`: blocks `[b0, b1)` of the host copy into the ring slots `b % n_slots`, in runs up to the
 /// ring's end (the Original issues one copy per run per array).
 pub fn ring_restore(slots: &mut PoolSet, host: &PoolSet, s: &QsaShapes, fmt: StreamFormat, span: RingSpan) {
-    let RingSpan { b0, b1, n_slots } = span;
+    let RingSpan { first_block: b0, end_block: b1, slot_count: n_slots } = span;
     for (name, len) in stream_runs(s, fmt) {
         let len = len as usize;
         let src = host.array(name).expect("host array");

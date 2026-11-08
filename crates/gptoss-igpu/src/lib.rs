@@ -13,11 +13,13 @@
 //! passes (`benchmarks/quality`).
 
 use leleka_gptoss::{
-    Kind, LayerCache, LayerView, Model, ModelError, PrefillAccelerator, SWIGLU_ALPHA, SWIGLU_LIMIT,
-    State, WeightView,
+    Kind, LayerCache, LayerView, Model, ModelError, PrefillAccelerator, PrefillJob, PrefillSpan,
+    SWIGLU_ALPHA, SWIGLU_LIMIT, State, WeightView,
 };
 use leleka_igpu::{
-    AttentionShape, Buf, Gpu, GpuActivations, GpuError, GpuMatrix, SwigluParams, WeightKind,
+    AttentionBufs, AttentionShape, Buf, CombineBufs, Gpu, GpuActivations, GpuError, GpuMatrix, KvStoreShape,
+    MoePlan, NormBufs, NormShape, Operands, ProductOutput, RopeShape, RouterBufs, SwigluBufs, SwigluParams,
+    WeightKind,
 };
 use std::time::{Duration, Instant};
 
@@ -261,11 +263,11 @@ impl PrefillAccelerator for GpuPrefill {
         &mut self,
         model: &Model,
         state: &mut State,
-        tokens: &[u32],
-        pos0: usize,
+        span: PrefillSpan,
         progress: &mut dyn FnMut(f64) -> bool,
     ) -> Result<Option<Vec<f32>>, ModelError> {
-        self.prefill_part(model, state, tokens, pos0, progress, false)
+        let job = PrefillJob { model, cache: state, span, all_hidden: false };
+        self.prefill_part(job, progress)
     }
     fn admit(&mut self, model: &Model, tokens: usize) -> bool {
         let Some(probe) = self.memory_probe.as_ref() else {

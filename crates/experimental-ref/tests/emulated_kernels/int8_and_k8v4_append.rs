@@ -25,7 +25,7 @@ impl Cells {
             let v = value(&self.vs[pos]);
             let host = host.as_deref_mut();
             let target = PoolTarget { pools: &mut *pools, host };
-            let at = CellAt { table, pos: pos as i64, shapes: &S };
+            let at = CellAt { page_table: table, position: pos as i64, shapes: &S };
             cache::append_cell(format, target, at, CellKv { k: &self.ks[pos], v: &v }, C).unwrap();
         }
     }

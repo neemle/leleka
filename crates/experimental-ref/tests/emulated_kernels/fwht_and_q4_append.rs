@@ -34,7 +34,7 @@ fn append_cells_one_by_one(f: &serde_json::Value, ks: &[Vec<f32>], vs: &[Vec<f32
     for pos in 0..12 {
         let (k, v) = (rotate(&ks[pos]), rotate(&vs[pos]));
         let target = PoolTarget { pools: &mut pools, host: Some(&mut host) };
-        let at = CellAt { table: &Q4_TABLE, pos: pos as i64, shapes: &S };
+        let at = CellAt { page_table: &Q4_TABLE, position: pos as i64, shapes: &S };
         cache::append_cell(KvFormat::Q4_0, target, at, CellKv { k: &k, v: &v }, C).unwrap();
     }
     (pools, host)
@@ -52,7 +52,7 @@ fn check_batch_path(f: &serde_json::Value) {
     for t in 0..6 {
         let (k, v) = (&kr[t * 512..(t + 1) * 512], &vr[t * 512..(t + 1) * 512]);
         let target = PoolTarget { pools: &mut batch, host: Some(&mut bhost) };
-        let at = CellAt { table: &Q4_TABLE, pos: 3 + t as i64, shapes: &S };
+        let at = CellAt { page_table: &Q4_TABLE, position: 3 + t as i64, shapes: &S };
         cache::append_cell(KvFormat::Q4_0, target, at, CellKv { k, v }, C).unwrap();
     }
     assert_hex_eq("batch_k", &batch.k_q4, &f["batch_k"]);

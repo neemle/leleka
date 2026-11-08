@@ -127,9 +127,9 @@ impl RemotePlan {
     }
 }
 
-/// The helper device of `plan_open`: its index, the visible device count and its free memory.
+/// The remote device of `plan_open`: its index, the visible device count and its free memory.
 #[derive(Clone, Copy, Debug)]
-pub struct HelperDevice {
+pub struct RemoteDevice {
     pub device: i32,
     pub device_count: i32,
     pub free_bytes: u64,
@@ -154,12 +154,12 @@ pub struct Candidates<'a> {
 /// Everything `RemoteExperts::open` decides before it touches the helper device (`preflight` and the checks of
 /// `open`). On success `claimed` marks the helper's experts (only then: a failed open leaves it untouched).
 pub fn plan_open(
-    helper: HelperDevice,
+    helper: RemoteDevice,
     shape: OpenShape,
     candidates: Candidates,
     sizes: &ExpertSizes,
 ) -> Result<RemotePlan, RemoteError> {
-    let HelperDevice { device, device_count, free_bytes } = helper;
+    let RemoteDevice { device, device_count, free_bytes } = helper;
     let OpenShape { slots, layers, experts } = shape;
     let Candidates { ranked, primary_has, claimed } = candidates;
     if !valid_open_arguments((device, device_count), (slots, layers, experts), ranked.len(), claimed.len()) {
@@ -313,8 +313,8 @@ impl Dispatch {
 /// The routing width of a dispatch: `n_tok` tokens of `k` routed experts each.
 #[derive(Clone, Copy, Debug)]
 pub struct RouteShape {
-    pub n_tok: i64,
-    pub k: i64,
+    pub token_count: i64,
+    pub experts_per_token: i64,
 }
 
 /// What the primary verifier knows: `kind` is its classification (-1 = CPU candidate, null on the one-token
@@ -333,7 +333,7 @@ pub fn dispatch(
     route: RouteShape,
     primary: PrimaryView,
 ) -> Result<Dispatch, RemoteError> {
-    let RouteShape { n_tok, k } = route;
+    let RouteShape { token_count: n_tok, experts_per_token: k } = route;
     let (kind, primary_res) = (primary.kind, primary.res);
     let n = dispatch_entries(plan, layer, (n_tok, k))?;
     let mut d = Dispatch::empty(n);

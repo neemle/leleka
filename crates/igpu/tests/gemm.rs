@@ -6,7 +6,7 @@
 
 use leleka_cpu_kernels::Dispatch;
 use leleka_cpu_sys::simd::{e8m0_half, f16_to_f32};
-use leleka_igpu::{Gpu, WeightKind};
+use leleka_igpu::{Gpu, Operands, ProductOutput, WeightKind};
 
 struct Rng(u64);
 
@@ -94,7 +94,15 @@ fn exact_output(
     (exact, magnitude)
 }
 
-fn check(gpu: &Gpu, kind: WeightKind, m: usize, n: usize, blocks: usize, seed: u64) {
+/// The size of a product: `m` activation rows, `n` weight rows, `blocks` blocks per row.
+struct ProductSize {
+    activation_rows: usize,
+    weight_rows: usize,
+    blocks: usize,
+}
+
+fn check(gpu: &Gpu, kind: WeightKind, shape: ProductSize, seed: u64) {
+    let ProductSize { activation_rows: m, weight_rows: n, blocks } = shape;
     let d = Dispatch::best();
     let mut rng = Rng(seed);
     let (w, block_bytes) = match kind {
@@ -134,14 +142,8 @@ fn q8_0_products_match_the_cpu_kernels_on_awkward_shapes() {
         (65, 129, 3),
         (7, 200, 11),
     ] {
-        check(
-            &gpu,
-            WeightKind::Q8_0,
-            m,
-            n,
-            blocks,
-            1000 + (m * 31 + n) as u64,
-        );
+        let shape = ProductSize { activation_rows: m, weight_rows: n, blocks };
+        check(&gpu, WeightKind::Q8_0, shape, 1000 + (m * 31 + n) as u64);
     }
 }
 
@@ -156,14 +158,8 @@ fn mxfp4_products_match_the_cpu_kernels_on_awkward_shapes() {
         (65, 129, 3),
         (7, 200, 11),
     ] {
-        check(
-            &gpu,
-            WeightKind::Mxfp4,
-            m,
-            n,
-            blocks,
-            2000 + (m * 31 + n) as u64,
-        );
+        let shape = ProductSize { activation_rows: m, weight_rows: n, blocks };
+        check(&gpu, WeightKind::Mxfp4, shape, 2000 + (m * 31 + n) as u64);
     }
 }
 
@@ -233,8 +229,8 @@ fn run_epilogue(
     let bias_buf = gpu.buf_f32(bias);
     let out = gpu.buf_f32(start);
     let mut rec = gpu.recorder();
-    rec.matmul(wm, am, &out, use_bias.then_some(&bias_buf), accumulate)
-        .unwrap();
+    let io = ProductOutput { out: &out, bias: use_bias.then_some(&bias_buf) };
+    rec.matmul(Operands { w: wm, a: am }, io, accumulate).unwrap();
     rec.submit().unwrap();
     gpu.read_f32(&out).unwrap()
 }

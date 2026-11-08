@@ -31,37 +31,44 @@ pub const SCALE: f32 = 0.0625;
 
 /// The head counts and the number of attended cells of one reference attention.
 #[derive(Clone, Copy, Debug)]
-pub struct AttnShape {
-    pub n_head: usize,
-    pub n_head_kv: usize,
-    pub n_ids: usize,
+pub struct ReferenceAttentionShape {
+    pub head_count: usize,
+    pub kv_head_count: usize,
+    pub attended_count: usize,
 }
 
-/// Softmax GQA attention in f64. `q` is `[n_head][256]`; `k` and `v` are `[n_ids][n_head_kv][256]`
-/// (dequantized, already in the domain the kernel sees); `n_ids` cells are attended. Returns `[n_head][256]`.
-pub fn reference(q: &[f32], k: &[f32], v: &[f32], AttnShape { n_head, n_head_kv, n_ids }: AttnShape) -> Vec<f64> {
-    assert_eq!(n_head % n_head_kv, 0);
-    assert_eq!(q.len(), n_head * HD);
-    assert_eq!(k.len(), n_ids * n_head_kv * HD);
+/// The scaled dot products of one query head with the keys of `kv_head` over every attended cell, in f64.
+fn head_scores(query_head: &[f32], keys: &[f32], kv_head_count: usize, kv_head: usize) -> Vec<f64> {
+    keys.chunks_exact(kv_head_count * HD)
+        .map(|cell| {
+            let key = &cell[kv_head * HD..][..HD];
+            query_head.iter().zip(key).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum::<f64>() * f64::from(SCALE)
+        })
+        .collect()
+}
+
+/// Softmax GQA attention in f64. `q` is `[head_count][256]`; `k` and `v` are
+/// `[attended_count][kv_head_count][256]` (dequantized, already in the domain the kernel sees). Returns
+/// `[head_count][256]`.
+pub fn reference(q: &[f32], k: &[f32], v: &[f32], shape: ReferenceAttentionShape) -> Vec<f64> {
+    let ReferenceAttentionShape { head_count, kv_head_count, attended_count } = shape;
+    assert_eq!(head_count % kv_head_count, 0);
+    assert_eq!(q.len(), head_count * HD);
+    assert_eq!(k.len(), attended_count * kv_head_count * HD);
     assert_eq!(v.len(), k.len());
-    let group = n_head / n_head_kv;
-    let mut out = vec![0f64; n_head * HD];
-    if n_ids == 0 {
+    let group = head_count / kv_head_count;
+    let mut out = vec![0f64; head_count * HD];
+    if attended_count == 0 {
         return out;
     }
-    for h in 0..n_head {
+    for h in 0..head_count {
         let kvh = h / group;
-        let mut scores = vec![0f64; n_ids];
-        for (j, sc) in scores.iter_mut().enumerate() {
-            let kr = &k[(j * n_head_kv + kvh) * HD..][..HD];
-            let qr = &q[h * HD..][..HD];
-            *sc = qr.iter().zip(kr).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum::<f64>() * f64::from(SCALE);
-        }
+        let scores = head_scores(&q[h * HD..][..HD], k, kv_head_count, kvh);
         let max = scores.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
         let weights: Vec<f64> = scores.iter().map(|s| (s - max).exp()).collect();
         let total: f64 = weights.iter().sum();
         for (j, w) in weights.iter().enumerate() {
-            let vr = &v[(j * n_head_kv + kvh) * HD..][..HD];
+            let vr = &v[(j * kv_head_count + kvh) * HD..][..HD];
             for d in 0..HD {
                 out[h * HD + d] += w / total * f64::from(vr[d]);
             }
@@ -104,7 +111,8 @@ mod tests {
         for j in 0..n {
             v[j * HD] = (j + 1) as f32; // 1, 2, 3
         }
-        let out = reference(&q, &k, &v, AttnShape { n_head: nh, n_head_kv: nkv, n_ids: n });
+        let shape = ReferenceAttentionShape { head_count: nh, kv_head_count: nkv, attended_count: n };
+        let out = reference(&q, &k, &v, shape);
         assert!((out[0] - 2.0).abs() < 1e-12 && (out[HD] - 2.0).abs() < 1e-12);
     }
 
@@ -118,7 +126,8 @@ mod tests {
         let mut v = vec![0.0f32; n * HD];
         v[0] = 5.0;
         v[HD] = -7.0;
-        let out = reference(&q, &k, &v, AttnShape { n_head: nh, n_head_kv: nkv, n_ids: n });
+        let shape = ReferenceAttentionShape { head_count: nh, kv_head_count: nkv, attended_count: n };
+        let out = reference(&q, &k, &v, shape);
         assert!((out[0] - 5.0).abs() < 1e-3);
     }
 }

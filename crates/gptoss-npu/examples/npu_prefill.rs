@@ -76,8 +76,12 @@ fn start_accelerator(a: &[String], path: &Path, batch: usize) -> NpuPrefill {
 fn npu_prefill(model: &Model, accel: &mut NpuPrefill, prompt: &[u32], capacity: usize) -> (State, u32) {
     let mut npu_state = State::new(&model.config, capacity);
     let t = Instant::now();
+    let accelerate = leleka_gptoss::PrefillOffload {
+        accelerator: accel,
+        min_tokens: 1,
+    };
     let npu = model
-        .prefill_reuse_accelerated(&mut npu_state, prompt, accel, 1, &mut |_, _| true)
+        .prefill_reuse_accelerated(&mut npu_state, prompt, accelerate, &mut |_, _| true)
         .expect("npu prefill")
         .expect("not cancelled");
     let s = t.elapsed().as_secs_f64();

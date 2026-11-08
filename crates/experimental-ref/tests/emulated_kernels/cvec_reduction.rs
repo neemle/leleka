@@ -72,7 +72,7 @@ impl CvecCase {
         let t = self.table(spec.table.mode, dirv, spec.table.scale);
         let mut r = self.r0.clone();
         let pending = if spec.write { Some((&self.bo[..], self.n, &self.inj[..], self.hc)) } else { None };
-        let rows = cvec::CvecRows { r: &mut r, t_count: self.t_count, r_ld: self.hc * self.n };
+        let rows = cvec::CvecRows { residual: &mut r, row_count: self.t_count, row_stride: self.hc * self.n };
         cvec::apply(rows, &t, spec.on, layer_used, pending);
         r
     }
@@ -93,10 +93,12 @@ struct TableSpec {
     scale: f32,
 }
 
-const fn tab(mode: CvecMode, unit: bool, scale: f32) -> TableSpec {
+/// The table of a test case from its mode, direction and scale.
+const fn table_spec(mode: CvecMode, unit: bool, scale: f32) -> TableSpec {
     TableSpec { mode, unit, scale }
 }
 
+/// One case of the fixture from its name, table, steering flag and pending-write flag.
 const fn spec(name: &'static str, table: TableSpec, on: bool, write: bool) -> CaseSpec {
     CaseSpec { name, table, on, write }
 }
@@ -104,14 +106,14 @@ const fn spec(name: &'static str, table: TableSpec, on: bool, write: bool) -> Ca
 /// The eight cases of the fixture; the last one runs on layer 1, which has no direction.
 fn case_specs() -> [CaseSpec; 8] {
     [
-        spec("project_s1", tab(CvecMode::Project, true, 1.0), true, false),
-        spec("project_s2", tab(CvecMode::Project, true, 2.0), true, false),
-        spec("add", tab(CvecMode::Add, false, 1.0), true, false),
-        spec("off", tab(CvecMode::Project, true, 1.0), false, false),
-        spec("off_write", tab(CvecMode::Project, true, 1.0), false, true),
-        spec("project_write", tab(CvecMode::Project, true, 1.0), true, true),
-        spec("add_write", tab(CvecMode::Add, false, 1.0), true, true),
-        spec("no_direction_layer", tab(CvecMode::Project, true, 1.0), true, false),
+        spec("project_s1", table_spec(CvecMode::Project, true, 1.0), true, false),
+        spec("project_s2", table_spec(CvecMode::Project, true, 2.0), true, false),
+        spec("add", table_spec(CvecMode::Add, false, 1.0), true, false),
+        spec("off", table_spec(CvecMode::Project, true, 1.0), false, false),
+        spec("off_write", table_spec(CvecMode::Project, true, 1.0), false, true),
+        spec("project_write", table_spec(CvecMode::Project, true, 1.0), true, true),
+        spec("add_write", table_spec(CvecMode::Add, false, 1.0), true, true),
+        spec("no_direction_layer", table_spec(CvecMode::Project, true, 1.0), true, false),
     ]
 }
 

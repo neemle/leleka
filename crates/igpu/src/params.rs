@@ -35,6 +35,90 @@ pub struct AttentionShape {
     pub scale: f32,
 }
 
+/// The buffers of an attention call (see [`Recorder::attention`]).
+#[derive(Clone, Copy)]
+pub struct AttentionBufs<'a> {
+    pub queries: &'a Buf,
+    pub keys: &'a Buf,
+    pub values: &'a Buf,
+    pub sinks: &'a Buf,
+    pub out: &'a Buf,
+}
+
+/// A weight matrix and the quantized activations it multiplies.
+#[derive(Clone, Copy)]
+pub struct Operands<'a> {
+    pub w: &'a GpuMatrix,
+    pub a: &'a GpuActivations,
+}
+
+/// The output buffer of a product with its optional bias.
+#[derive(Clone, Copy)]
+pub struct ProductOutput<'a> {
+    pub out: &'a Buf,
+    pub bias: Option<&'a Buf>,
+}
+
+/// The shape of a RoPE pass: `token_count` tokens of `head_count` heads of `head_dim` floats each.
+#[derive(Clone, Copy, Debug)]
+pub struct RopeShape {
+    pub token_count: usize,
+    pub head_count: usize,
+    pub head_dim: usize,
+}
+
+/// The shape of a KV store: `row_count` rows of `kv_width` floats into the cache at positions `first_position..`.
+#[derive(Clone, Copy, Debug)]
+pub struct KvStoreShape {
+    pub row_count: usize,
+    pub kv_width: usize,
+    pub first_position: usize,
+}
+
+/// The buffers of the weighted combine of expert outputs: the compact `down` rows, the experts' weights and the
+/// residual `x` they are added to.
+#[derive(Clone, Copy)]
+pub struct CombineBufs<'a> {
+    pub down: &'a Buf,
+    pub expert_weights: &'a Buf,
+    pub x: &'a Buf,
+}
+
+/// The buffers of an RMSNorm-and-quantize pass.
+#[derive(Clone, Copy)]
+pub struct NormBufs<'a> {
+    pub x: &'a Buf,
+    pub weight: &'a Buf,
+    pub normalized: &'a Buf,
+    pub act: &'a GpuActivations,
+}
+
+/// The shape of an RMSNorm-and-quantize pass: `row_count` rows of `width` floats, with the `epsilon`.
+#[derive(Clone, Copy, Debug)]
+pub struct NormShape {
+    pub epsilon: f32,
+    pub row_count: usize,
+    pub width: usize,
+}
+
+/// The buffers of a SwiGLU-and-quantize pass.
+#[derive(Clone, Copy)]
+pub struct SwigluBufs<'a> {
+    pub gate: &'a Buf,
+    pub up: &'a Buf,
+    pub act: &'a GpuActivations,
+}
+
+/// The buffers of a router pass: the input rows, the router weights and bias, and the chosen ids and weights.
+#[derive(Clone, Copy)]
+pub struct RouterBufs<'a> {
+    pub h: &'a Buf,
+    pub weights: &'a Buf,
+    pub bias: &'a Buf,
+    pub ids: &'a Buf,
+    pub expert_weights: &'a Buf,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct AttentionParams {
