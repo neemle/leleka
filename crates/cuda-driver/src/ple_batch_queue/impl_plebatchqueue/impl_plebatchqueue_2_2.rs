@@ -12,10 +12,9 @@ impl<'ctx> PleBatchQueue<'ctx> {
         &'loan mut self,
         workspace: &mut NativeBatchWorkspace<'_>,
         weights: PleClosedWeights<'_, '_>,
-        embedding: &[f32],
-        streams: &[f32],
-        history: &[f32],
+        sources: PleBatchSources<'_>,
     ) -> Result<PleBatchCompletion<'loan, 'ctx>> {
+        let PleBatchSources { embedding, streams, history } = sources;
         workspace.validate_context(self.context)?;
         let h = self.handles()?;
         let (rows, mut commands, mut host) = self.stage_batch(workspace, &weights, h, (embedding, streams, history))?;

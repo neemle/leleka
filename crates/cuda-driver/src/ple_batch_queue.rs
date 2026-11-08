@@ -58,6 +58,13 @@ pub struct PleBatchQueue<'ctx> {
     mode: PleBf16Mode,
     failed: bool,
 }
+/// The three host sources of one PLE batch: the per-row embeddings, the residual streams and the committed history.
+#[derive(Clone, Copy)]
+pub struct PleBatchSources<'a> {
+    pub embedding: &'a [f32],
+    pub streams: &'a [f32],
+    pub history: &'a [f32],
+}
 pub struct PleBatchRow {
     pub streams: Box<[f32]>,
     pub history: Box<[f32]>,
@@ -78,6 +85,8 @@ mod assets_fn;
 use assets_fn::assets;
 mod impl_drop_for_plebatchqueue;
 mod impl_plebatchqueue;
+#[allow(unused_imports)]
+use impl_drop_for_plebatchqueue::ScanExtent;
 #[allow(unused_imports)]
 use impl_drop_for_plebatchqueue::decode;
 #[allow(unused_imports)]

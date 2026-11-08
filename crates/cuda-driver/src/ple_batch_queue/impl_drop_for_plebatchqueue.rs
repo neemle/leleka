@@ -34,14 +34,26 @@ impl Command {
 pub(super) fn push(commands: &mut Vec<Command>, index: usize, grid: u32, block: u32, args: Vec<A>) {
     commands.push(Command::Kernel { index, grid, block, args: Box::new(KernelArguments::new(args)) });
 }
+/// The tensor a finite scan covers: `words` values per row over `rows` rows.
+#[derive(Clone, Copy)]
+pub(super) struct ScanExtent {
+    words: i32,
+    rows: i32,
+}
+impl ScanExtent {
+    /// A scan over `rows` rows of `words` values.
+    pub(super) const fn new(words: i32, rows: i32) -> Self {
+        Self { words, rows }
+    }
+}
 pub(super) fn scan(
     commands: &mut Vec<Command>,
     data: BufferHandle,
     status: BufferHandle,
-    words: i32,
-    rows: i32,
+    extent: ScanExtent,
     role: i32,
 ) {
+    let ScanExtent { words, rows } = extent;
     push(
         commands,
         7,

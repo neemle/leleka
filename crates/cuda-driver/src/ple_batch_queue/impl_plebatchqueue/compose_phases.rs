@@ -141,7 +141,7 @@ impl<'ctx> PleBatchQueue<'ctx> {
                     beta: 1.0,
                 });
             }
-            scan(commands, h[out], h[14], n, t, if out == 3 { 0 } else { 1 });
+            scan(commands, h[out], h[14], ScanExtent::new(n, t), if out == 3 { 0 } else { 1 });
         }
     }
 
@@ -230,16 +230,16 @@ fn push_norms_and_mix(commands: &mut Vec<Command>, plan: &BatchPlan) {
     let (h, rows, aux) = (&plan.h, plan.rows, &plan.aux);
     let t = rows as i32;
     push(commands, 1, (rows * 4) as u32, 1024, vec![A::Address(h[3]), A::Address(aux[0]), A::Address(h[5])]);
-    scan(commands, h[5], h[14], 10240, t, 2);
+    scan(commands, h[5], h[14], ScanExtent::new(10240, t), 2);
     push(commands, 1, (rows * 4) as u32, 1024, vec![A::Address(h[1]), A::Address(aux[1]), A::Address(h[6])]);
-    scan(commands, h[6], h[14], 10240, t, 3);
+    scan(commands, h[6], h[14], ScanExtent::new(10240, t), 3);
     let gate = vec![A::Address(h[5]), A::Address(h[6]), A::Address(h[7]), A::F32(1.0 / 2560.0f32.sqrt())];
     push(commands, 2, (rows * 4) as u32, 512, gate);
-    scan(commands, h[7], h[14], 4, t, 4);
+    scan(commands, h[7], h[14], ScanExtent::new(4, t), 4);
     push(commands, 3, (rows * 40) as u32, 256, vec![A::Address(h[4]), A::Address(h[7]), A::Address(h[8]), A::I32(t)]);
-    scan(commands, h[8], h[14], 10240, t, 5);
+    scan(commands, h[8], h[14], ScanExtent::new(10240, t), 5);
     push(commands, 1, (rows * 4) as u32, 1024, vec![A::Address(h[8]), A::Address(aux[2]), A::Address(h[9])]);
-    scan(commands, h[9], h[14], 10240, t, 6);
+    scan(commands, h[9], h[14], ScanExtent::new(10240, t), 6);
 }
 
 fn push_conv_and_history(commands: &mut Vec<Command>, plan: &BatchPlan) {
@@ -255,9 +255,9 @@ fn push_conv_and_history(commands: &mut Vec<Command>, plan: &BatchPlan) {
         A::I32(t),
     ];
     push(commands, 4, (rows * 40) as u32, 256, conv);
-    scan(commands, h[10], h[14], 10240, t, 7);
+    scan(commands, h[10], h[14], ScanExtent::new(10240, t), 7);
     push(commands, 6, (rows * 360) as u32, 256, vec![A::Address(h[2]), A::Address(h[9]), A::Address(h[11]), A::I32(t)]);
-    scan(commands, h[11], h[14], 92160, t, 8);
+    scan(commands, h[11], h[14], ScanExtent::new(92160, t), 8);
     push(commands, 5, 40, 256, vec![A::Address(h[2]), A::Address(h[9]), A::I32(t)]);
-    scan(commands, h[1], h[14], 10240, t, 9);
+    scan(commands, h[1], h[14], ScanExtent::new(10240, t), 9);
 }
