@@ -6,26 +6,27 @@ use crate::qwen_forward::mtp_decode::MtpDecoder;
 use leleka_cuda_driver::Context;
 
 /// The borrowed inputs of one prefill chunk (the session and the MoE cache travel beside them).
-pub(super) struct Chunk<'a, 'x, 'y, 'k, 'd> {
-    pub(super) binding: &'a ModelBinding,
-    pub(super) tokens: &'a [TokenId],
-    pub(super) known_next: Option<TokenId>,
-    pub(super) output: &'a OutputStage<'x, 'y>,
-    pub(super) kar_cache: Option<&'a mut KarPleCache<'k>>,
-    pub(super) dense_cache: &'a DenseWeightCache<'d>,
-    pub(super) host_remaining: usize,
+pub(crate) struct PrefillChunkInputs<'a, 'x, 'y, 'k, 'd> {
+    pub(crate) binding: &'a ModelBinding,
+    pub(crate) tokens: &'a [TokenId],
+    pub(crate) known_next: Option<TokenId>,
+    pub(crate) output: &'a OutputStage<'x, 'y>,
+    pub(crate) kar_cache: Option<&'a mut KarPleCache<'k>>,
+    pub(crate) dense_cache: &'a DenseWeightCache<'d>,
+    pub(crate) host_remaining: usize,
 }
 
 /// How the chunk runs: the MoE policy, the outer256 window, and the test boundary.
-pub(super) struct Plan {
+pub(in crate::qwen_forward::executor::prefill_chunk) struct PrefillChunkPlan {
     pub(super) policy: ChunkMoePolicy,
     pub(super) windowed: bool,
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) boundary: Option<window_numeric::BoundaryPlan>,
 }
 
-impl Plan {
-    pub(super) fn new(policy: ChunkMoePolicy, windowed: bool) -> Self {
+impl PrefillChunkPlan {
+    /// The plan of a chunk under `policy`; `windowed` selects the outer256 window.
+    pub(in crate::qwen_forward::executor::prefill_chunk) fn new(policy: ChunkMoePolicy, windowed: bool) -> Self {
         Self {
             policy,
             windowed,
@@ -35,7 +36,10 @@ impl Plan {
     }
 
     #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-    pub(super) fn with_boundary(self, boundary: Option<window_numeric::BoundaryPlan>) -> Self {
+    pub(in crate::qwen_forward::executor::prefill_chunk) fn with_boundary(
+        self,
+        boundary: Option<window_numeric::BoundaryPlan>,
+    ) -> Self {
         Self { boundary, ..self }
     }
 }
@@ -43,11 +47,11 @@ impl Plan {
 impl QwenForward {
     /// Prepares the chunk, warms the one private draft branch and publishes target and draft together.
     pub(super) fn joint_chunk<'driver>(
-        inputs: Chunk<'_, '_, '_, '_, '_>,
+        inputs: PrefillChunkInputs<'_, '_, '_, '_, '_>,
         session: &mut QwenSession<'driver>,
         (draft, moe_cache): (&mut MtpDecoder, &mut MoeWeightCache<'driver>),
         mut cancelled: impl FnMut() -> bool,
-        plan: Plan,
+        plan: PrefillChunkPlan,
     ) -> Result<Option<TargetStepProduct>> {
         let binding = inputs.binding;
         let mut txn = Self::prefill_chunk_planned(inputs, session, moe_cache, &mut cancelled, plan)?;

@@ -34,7 +34,9 @@ fn pinned_single_load_layer0_and_window_boundaries() {
     let context = Rc::new(device.create_context(DEVICE_BUDGET).expect("bounded prefix Context unavailable"));
     let mut owners = Owners::load(&binding, context.as_ref(), (native_resident_mmq, NATIVE_MOE_REFUSAL));
     // Both helpers use genuine fresh target owners on the one admitted binding/context/cache: no second load.
-    let layer0 = owners.run(&binding, &context, QwenForward::test_layer0_pair_on_loaded);
+    let layer0 = owners.run(&binding, &context, |binding, session, output, kar, moe, dense| {
+        QwenForward::test_layer0_pair_on_loaded(LoadedTarget { binding, session, output, kar, moe, dense })
+    });
     let window = matches!(&layer0, Ok(Ok(_))).then(|| {
         owners.run(&binding, &context, |binding, session, output, kar, moe, dense| {
             QwenForward::test_window_boundaries_on_loaded(LoadedTarget { binding, session, output, kar, moe, dense })

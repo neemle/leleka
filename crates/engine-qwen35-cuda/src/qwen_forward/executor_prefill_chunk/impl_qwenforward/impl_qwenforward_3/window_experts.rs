@@ -128,18 +128,17 @@ impl QwenForward {
     }
 
     /// Injects the experts into the window's FFN rows with one batched launch and completes the layer rows.
-    pub(super) fn inject_window_ffn(
-        env: ChunkEnv<'_, '_, '_>,
+    pub(super) fn inject_window_ffn<'driver>(
+        env: ChunkEnv<'_, '_, 'driver>,
         layer: LayerId,
-        chunk: &mut QwenChunkTxn<'_, '_>,
-        window_previous: &mut [Option<InjectedResidual>],
-        cancelled: &mut impl FnMut() -> bool,
+        window: &mut ChunkRun<'_, '_, 'driver, impl FnMut() -> bool>,
         (ffn_rows, experts): (Vec<ChunkFfnRow>, Vec<ExpertReady>),
         first: usize,
     ) -> Result<()> {
-        let window = (first, window_previous.len());
+        let ChunkRun { chunk, previous: window_previous, cancelled, .. } = window;
+        let window_rows = (first, window_previous.len());
         let (batch_rows, proofs) = Self::prepare_injection_rows(env, layer, chunk, cancelled, (ffn_rows, experts))?;
-        let completed = Self::inject_batch_rows(env, layer, chunk, batch_rows, window)?;
+        let completed = Self::inject_batch_rows(env, layer, chunk, batch_rows, window_rows)?;
         if completed.len() != proofs.len() {
             return Err(Error::IdentityMismatch);
         }

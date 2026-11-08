@@ -1,6 +1,6 @@
 //! The single-token generation step loop.
 use super::*;
-use crate::qwen_forward::executor::{StepCaches, StepRequest};
+use crate::qwen_forward::executor::{PrefillChunkInputs, StepCaches, StepRequest};
 
 pub(super) struct Generation<'a, 'context, 'driver, C: Clock = SystemClock> {
     pub(super) execution: EvaluationExecution,
@@ -161,19 +161,16 @@ impl<C: Clock> Generation<'_, '_, '_, C> {
         let stopped = stop_check(self.cancel, self.shared, self.sink, &self.clock, started);
         let forward = prefill_forward(self.execution);
         let host_remaining = draft.prefill_host_remaining(512 * 1024 * 1024).map_err(|e| self.mtp_error(e))?;
-        let result = forward(
-            self.binding,
-            &typed,
-            next,
-            self.session,
-            draft,
-            self.output,
-            self.kar_cache.as_deref_mut(),
-            self.moe_cache,
-            self.dense_cache,
+        let inputs = PrefillChunkInputs {
+            binding: self.binding,
+            tokens: &typed,
+            known_next: next,
+            output: self.output,
+            kar_cache: self.kar_cache.as_deref_mut(),
+            dense_cache: self.dense_cache,
             host_remaining,
-            stopped,
-        );
+        };
+        let result = forward(inputs, self.session, draft, self.moe_cache, stopped);
         self.finish_prefill(result, started, stopped)
     }
     fn typed_tile_and_next(
@@ -243,16 +240,10 @@ fn stop_check<'a, C: Clock>(
 }
 
 type PrefillForward<F> = for<'d> fn(
-    &ModelBinding,
-    &[TokenId],
-    Option<TokenId>,
+    PrefillChunkInputs<'_, '_, '_, '_, '_>,
     &mut QwenSession<'d>,
     &mut MtpDecoder,
-    &OutputStage<'_, '_>,
-    Option<&mut KarPleCache<'_>>,
     &mut MoeWeightCache<'d>,
-    &DenseWeightCache<'_>,
-    usize,
     F,
 ) -> crate::qwen_forward::contract::Result<Option<TargetStepProduct>>;
 
