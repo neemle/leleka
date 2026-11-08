@@ -47,7 +47,7 @@ pub use original_prefill_layout::{
 };
 pub use original_session_state::{
     OriginalGeometryFacts, OriginalHostKv, OriginalIdxKind, OriginalKvLayer, OriginalKvPool, OriginalQsaFacts,
-    OriginalRegion, OriginalSessionBytes, OriginalSessionControl, OriginalSessionFacts,
+    OriginalRegion, OriginalRingBlocks, OriginalSessionBytes, OriginalSessionControl, OriginalSessionFacts,
 };
 pub use qsa_selected_kv::{QsaKvMisses, QsaSelectedKvProducts, QsaSelectedKvWorkspace};
 pub use qwen_dispatch::fixed_operands::{

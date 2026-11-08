@@ -16,7 +16,7 @@ pub(crate) use conversation::OriginalConversationAccess;
 #[allow(unused_imports)]
 pub use conversation::{
     OriginalGeometryFacts, OriginalHostKv, OriginalIdxKind, OriginalKvLayer, OriginalKvPool, OriginalQsaFacts,
-    OriginalRegion, OriginalSessionBytes, OriginalSessionControl, OriginalSessionFacts,
+    OriginalRegion, OriginalRingBlocks, OriginalSessionBytes, OriginalSessionControl, OriginalSessionFacts,
 };
 use std::rc::Rc;
 

@@ -46,6 +46,14 @@ pub enum OriginalKvLayer {
     Draft,
 }
 
+/// The host blocks `[begin, end)` of a drafter ring and the number of ring slots they land in (`block % slots`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct OriginalRingBlocks {
+    pub begin: i64,
+    pub end: i64,
+    pub slots: i64,
+}
+
 /// A byte range of session state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OriginalRegion {
@@ -153,7 +161,7 @@ pub trait OriginalHostKv {
     /// `kv_stream_reset` on a streamed layer's device map.
     fn reset_stream_map(&mut self, owned: usize) -> Result<()>;
     /// `kv_ring_restore` of host blocks `[begin, end)` into a ring's slots.
-    fn restore_ring(&mut self, layer: OriginalKvLayer, format: i32, begin: i64, end: i64, slots: i64) -> Result<()>;
+    fn restore_ring(&mut self, layer: OriginalKvLayer, format: i32, blocks: OriginalRingBlocks) -> Result<()>;
 }
 
 /// Byte access to one session's state, in the runtime's vocabulary.
@@ -163,7 +171,7 @@ pub trait OriginalSessionBytes {
     fn synchronize(&mut self) -> Result<()>;
     fn set_ple_prev(&mut self, prev: [i32; 2]);
     fn reset_stream_map(&mut self, owned: usize) -> Result<()>;
-    fn restore_ring(&mut self, layer: OriginalKvLayer, format: i32, begin: i64, end: i64, slots: i64) -> Result<()>;
+    fn restore_ring(&mut self, layer: OriginalKvLayer, format: i32, blocks: OriginalRingBlocks) -> Result<()>;
 }
 
 /// Session lifecycle operations beyond raw bytes, supplied by the serving owner.
@@ -373,9 +381,9 @@ impl<H: OriginalHostKv> OriginalSessionBytes for OriginalConversationAccess<'_, 
         self.host.reset_stream_map(owned)
     }
 
-    fn restore_ring(&mut self, layer: OriginalKvLayer, format: i32, begin: i64, end: i64, slots: i64) -> Result<()> {
+    fn restore_ring(&mut self, layer: OriginalKvLayer, format: i32, blocks: OriginalRingBlocks) -> Result<()> {
         self.state.validate_context(self.context)?;
-        self.host.restore_ring(layer, format, begin, end, slots)
+        self.host.restore_ring(layer, format, blocks)
     }
 }
 
