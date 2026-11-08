@@ -1,7 +1,7 @@
 //! Artifact-bound QSA preparation. Immutable candidates publish only at token commit.
 #![allow(dead_code)]
 use super::contract::{Error, LayerId, Position, Result, Stage, TokenLayer};
-use super::dense_weight_cache::DenseWeightCache;
+use super::dense_weight_cache::{DenseWeightCache, QsaSelectionRequest};
 use super::gr::ResidualReady;
 use super::qsa_attention::QsaGated;
 use super::session::QwenStepTxn;

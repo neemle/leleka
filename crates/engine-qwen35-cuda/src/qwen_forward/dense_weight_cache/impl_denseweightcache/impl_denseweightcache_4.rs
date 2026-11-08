@@ -3,6 +3,13 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The role, row count and byte size a retained PLE matrix must have; any other matrix is refused.
+struct ExpectedPleMatrix {
+    role: PleMatrixRole,
+    rows: usize,
+    size_bytes: usize,
+}
+
 impl<'ctx> DenseWeightCache<'ctx> {
     pub(in super::super) fn add(&mut self, bytes: &[u8], source_bytes: usize) -> Result<usize> {
         if self
@@ -83,12 +90,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
         &mut self,
         binding: &ModelBinding,
         weights: &PleWeights,
-        role: PleMatrixRole,
-        rows: usize,
-        bytes: usize,
+        expected: ExpectedPleMatrix,
     ) -> Result<usize> {
+        let ExpectedPleMatrix { role, rows, size_bytes } = expected;
         let matrix = binding.ple_matrix_full(weights, role).map_err(binding_error)?;
-        if matrix.rows() != rows || matrix.bytes().len() != bytes {
+        if matrix.rows() != rows || matrix.bytes().len() != size_bytes {
             return Err(Error::InvalidDimension);
         }
         let index = self.add(matrix.bytes(), matrix.bytes().len())?;
@@ -99,9 +105,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
         let weights = Rc::new(binding.ple_weights().map_err(binding_error)?);
         // Key retains one complete immutable matrix with the same total byte
         // charge as its former 160 tiles; per-row projection math is unchanged.
-        let key = self.add_ple_matrix(binding, &weights, PleMatrixRole::Key, 10240, 52_428_800)?;
+        let key_matrix = ExpectedPleMatrix { role: PleMatrixRole::Key, rows: 10240, size_bytes: 52_428_800 };
+        let key = self.add_ple_matrix(binding, &weights, key_matrix)?;
         // Value retains one whole immutable matrix; forty CTAs keep the original row arithmetic.
-        let value = self.add_ple_matrix(binding, &weights, PleMatrixRole::Value, 2560, 2560 * 2560 * 2)?;
+        let value_matrix = ExpectedPleMatrix { role: PleMatrixRole::Value, rows: 2560, size_bytes: 2560 * 2560 * 2 };
+        let value = self.add_ple_matrix(binding, &weights, value_matrix)?;
         let conv = Self::ple_conv_bytes(&weights)?;
         let aux = [
             self.add_f32(weights.norm_key())?,
