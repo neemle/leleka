@@ -26,7 +26,7 @@ impl<'a> Case<'a> {
         Ok(case)
     }
     fn gate_up(&mut self) -> Fail<()> {
-        numerical(cpu::native_gu_rows(self.f, self.blob, &refs(&self.act), &mut outputs(&mut self.ff, FF), 0, FF))
+        numerical(cpu::native_gu_rows(self.f, self.blob, &refs(&self.act), &mut outputs(&mut self.ff, FF), 0..FF))
     }
     /// Quantizes `ff` (as left by the throughput loops) into `hq`, runs down, then re-runs GU for width invariance.
     fn down(&mut self) -> Fail<Vec<f32>> {
@@ -34,7 +34,7 @@ impl<'a> Case<'a> {
         // re-running GU for width invariance. Do not quantize hq again afterwards.
         quantize_acts(&mut self.hq, self.f.down, &self.ff, FF)?;
         let mut got = numerical(zeros::<f32>(NT * H))?;
-        numerical(cpu::native_down_rows(self.f, self.blob, &refs(&self.hq), &mut outputs(&mut got, H), 0, H))?;
+        numerical(cpu::native_down_rows(self.f, self.blob, &refs(&self.hq), &mut outputs(&mut got, H), 0..H))?;
         self.gate_up()?;
         Ok(got)
     }
@@ -122,7 +122,8 @@ fn iq_gate_check(c: &Case, gref: &[f32], tag: &CStr, is512: bool) -> Fail<usize>
     let (f, gn) = (c.f, name(c.f.gu));
     let mut g = numerical(zeros::<f32>(NT * FF))?;
     let weights = &c.blob[..f.up_offset];
-    numerical(cpu::iq_rows(f.gu, weights, H, &refs(&c.act), &mut outputs(&mut g, FF), 0, FF, is512))?;
+    let matrix = cpu::EncodedRows { kind: f.gu, weights, width: H };
+    numerical(cpu::iq_rows(matrix, &refs(&c.act), &mut outputs(&mut g, FF), 0..FF, is512))?;
     let rg = rel(&g, gref)?;
     report!("          %s %s gate rows vs ggml vec_dot: rel %.2e\n", gn.as_ptr(), tag.as_ptr(), rg);
     if rg <= 1e-5 {
@@ -139,14 +140,14 @@ fn time_iq_gu(c: &mut Case, is512: bool) -> Fail<(f64, f64)> {
     let mut f1 = [&mut c.ff[..FF]];
     let start = Instant::now();
     for _ in 0..50 {
-        numerical(cpu::iq_gu_rows(f, blob, &a1, &mut f1, 0, FF, is512))?;
+        numerical(cpu::iq_gu_rows(cpu::GateUpBlob { format: f, bytes: blob }, &a1, &mut f1, 0..FF, is512))?;
     }
     let us1 = elapsed(start, 50);
     let aa = [&c.act[0], &c.act[1], &c.act[2]];
     let mut views = outputs(&mut c.ff, FF);
     let start = Instant::now();
     for _ in 0..50 {
-        numerical(cpu::iq_gu_rows(f, blob, &aa, &mut views, 0, FF, is512))?;
+        numerical(cpu::iq_gu_rows(cpu::GateUpBlob { format: f, bytes: blob }, &aa, &mut views, 0..FF, is512))?;
     }
     Ok((us1, elapsed(start, 50)))
 }
@@ -170,9 +171,9 @@ fn width_diffs(c: &Case, got: &[f32]) -> Fail<(usize, usize)> {
     let mut one_ff = numerical(zeros::<f32>(FF))?;
     let mut one_out = numerical(zeros::<f32>(H))?;
     for k in 0..NT {
-        numerical(cpu::native_gu_rows(f, blob, &[&c.act[k]], &mut [&mut one_ff], 0, FF))?;
+        numerical(cpu::native_gu_rows(f, blob, &[&c.act[k]], &mut [&mut one_ff], 0..FF))?;
         gu_diff += bits(&one_ff, &c.ff[k * FF..(k + 1) * FF])?;
-        numerical(cpu::native_down_rows(f, blob, &[&c.hq[k]], &mut [&mut one_out], 0, H))?;
+        numerical(cpu::native_down_rows(f, blob, &[&c.hq[k]], &mut [&mut one_out], 0..H))?;
         dn_diff += bits(&one_out, &got[k * H..(k + 1) * H])?;
     }
     Ok((gu_diff, dn_diff))
@@ -252,7 +253,8 @@ fn kq_differ(k: &KqCase, acts: &[NativeActivation; 8], reference: &[f32], values
     let mut differ = 0usize;
     for nt in 1..=8 {
         let mut views = outputs(&mut values[..nt * rows], rows);
-        numerical(cpu::kq_rows(k.kind, k.w, k.width, &refs(&acts[..nt]), &mut views, 0, rows))?;
+        let matrix = cpu::EncodedRows { kind: k.kind, weights: k.w, width: k.width };
+        numerical(cpu::kq_rows(matrix, &refs(&acts[..nt]), &mut views, 0..rows))?;
         for t in 0..nt {
             let (got, want) = (&values[t * rows..(t + 1) * rows], &reference[t * rows..(t + 1) * rows]);
             differ += usize::from(bits(got, want)? != 0);
@@ -268,7 +270,8 @@ fn kq_times(k: &KqCase, acts: &[NativeActivation; 8], values: &mut [f32]) -> Fai
     let mut views = outputs(&mut values[..4 * rows], rows);
     let start = Instant::now();
     for _ in 0..30 {
-        numerical(cpu::kq_rows(k.kind, k.w, k.width, &aa, &mut views, 0, rows))?;
+        let matrix = cpu::EncodedRows { kind: k.kind, weights: k.w, width: k.width };
+        numerical(cpu::kq_rows(matrix, &aa, &mut views, 0..rows))?;
     }
     let usk = elapsed(start, 30);
     drop(views);
@@ -305,7 +308,7 @@ fn q2_report(c: &Case, got: &[f32]) -> Fail<()> {
     }
     let mut alt = numerical(zeros::<f32>(NT * H))?;
     let aa: Vec<_> = a.iter().collect();
-    numerical(cpu::q2_rows(&c.blob[c.f.down_offset..], FF, &aa, &mut outputs(&mut alt, H), 0, H))?;
+    numerical(cpu::q2_rows(&c.blob[c.f.down_offset..], FF, &aa, &mut outputs(&mut alt, H), 0..H))?;
     let tag = if cpu::cpu_avx512_ok() { c"AVX-512" } else { c"AVX-2" };
     report!("          q2_0 %s down vs ggml down: rel %.2e\n", tag.as_ptr(), rel(&alt, got)?);
     Ok(())

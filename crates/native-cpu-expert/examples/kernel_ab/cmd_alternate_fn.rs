@@ -90,7 +90,8 @@ fn alt_paths(a: &AltArgs) -> Result<AltPaths, String> {
 fn write_schedule(a: &AltArgs, out: &Path, procs: &[Proc]) -> Result<Planned, String> {
     let first_round = (a.batch - 1) * a.rounds + 1;
     let planned = make_schedule(a.seed, a.batch, a.rounds, procs);
-    let text = schedule_text(a.seed, a.batch, a.rounds, &a.case, a.pin, first_round, &planned);
+    let header = ScheduleHeader { seed: a.seed, batch: a.batch, rounds: a.rounds, case: &a.case, pin: a.pin };
+    let text = schedule_text(header, first_round, &planned);
     fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     if let Some(parent) = a.schedule.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;

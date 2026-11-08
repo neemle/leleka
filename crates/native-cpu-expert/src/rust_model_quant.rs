@@ -50,11 +50,16 @@ fn check_chunk_args(kind: Kind, start: usize, n_per_row: usize, imatrix: Option<
     }
     Ok(())
 }
-/// Source end, destination start and end, and the byte count of `nrows` rows of `n_per_row` weights from `start`.
-fn chunk_extents(
-    (start, nrows, n_per_row): (usize, usize, usize),
-    rowbytes: usize,
-) -> Result<(usize, usize, usize, usize)> {
+/// Which part of a weight matrix a chunk quantization covers: `nrows` rows of `n_per_row` weights from `start`.
+#[derive(Clone, Copy)]
+pub struct ChunkSpan {
+    pub start: usize,
+    pub nrows: usize,
+    pub n_per_row: usize,
+}
+/// Source end, destination start and end, and the byte count of the rows `span` covers.
+fn chunk_extents(span: ChunkSpan, rowbytes: usize) -> Result<(usize, usize, usize, usize)> {
+    let ChunkSpan { start, nrows, n_per_row } = span;
     let n = nrows.checked_mul(n_per_row).ok_or(Error::Shape)?;
     let end = start.checked_add(n).ok_or(Error::Shape)?;
     let at = (start / n_per_row).checked_mul(rowbytes).ok_or(Error::Shape)?;
@@ -66,14 +71,13 @@ pub fn quantize_chunk(
     kind: Kind,
     src: &[f32],
     dst: &mut [u8],
-    start: usize,
-    nrows: usize,
-    n_per_row: usize,
+    span: ChunkSpan,
     imatrix: Option<&[f32]>,
 ) -> Result<usize> {
+    let ChunkSpan { start, n_per_row, .. } = span;
     check_chunk_args(kind, start, n_per_row, imatrix)?;
     let rowbytes = kind.row_bytes(n_per_row)?;
-    let (end, at, outend, bytes) = chunk_extents((start, nrows, n_per_row), rowbytes)?;
+    let (end, at, outend, bytes) = chunk_extents(span, rowbytes)?;
     if end > src.len() || outend > dst.len() {
         return Err(Error::Shape);
     }

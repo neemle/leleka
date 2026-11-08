@@ -4,15 +4,11 @@
 use super::*;
 
 #[target_feature(enable = "avx2,fma,f16c")]
-pub unsafe fn attn_scores_f16_avx2(
-    q: &[f32],
-    heads: usize,
-    keys: &[u16],
-    stride: usize,
-    n: usize,
-    scale: f32,
-    out: &mut [f32],
-) {
+pub unsafe fn attn_scores_f16_avx2(q: &[f32], keys: &[u16], spec: ScoreSpec, out: &mut [f32]) {
+    let ScoreSpec {
+        shape: AttnShape { heads, n, stride },
+        scale,
+    } = spec;
     let hd = q.len() / heads;
     let mut first = 0;
     while first < n {
@@ -92,12 +88,11 @@ unsafe fn weighted_sum_f16_column_chunk(
 #[target_feature(enable = "avx2,fma,f16c")]
 pub unsafe fn attn_weighted_sum_f16_avx2(
     weights: &[f32],
-    heads: usize,
-    n: usize,
     values: &[u16],
-    stride: usize,
+    shape: AttnShape,
     out: &mut [f32],
 ) {
+    let AttnShape { heads, n, stride } = shape;
     let hd = out.len() / heads;
     out.fill(0.0);
     let ws = WeightedSum {

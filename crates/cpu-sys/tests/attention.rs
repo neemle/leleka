@@ -75,11 +75,13 @@ fn scores_match_an_f64_reference_for_groups_of_heads() {
         let q: Vec<f32> = (0..heads * hd).map(|_| rng.f32(2.0)).collect();
         let keys: Vec<f32> = (0..shape.extent()).map(|_| rng.f32(2.0)).collect();
         let mut out_s = vec![0f32; heads * n];
-        sys::attn_scores_scalar(&q, heads, &keys, stride, n, 0.125, &mut out_s).unwrap();
+        sys::attn_scores_scalar(&q, &keys, score_spec(heads, n, stride, 0.125), &mut out_s)
+            .unwrap();
         let mut out_v = out_s.clone();
         if sys::avx2_available() {
             out_v.fill(f32::NAN);
-            sys::attn_scores_avx2(&q, heads, &keys, stride, n, 0.125, &mut out_v).unwrap();
+            sys::attn_scores_avx2(&q, &keys, score_spec(heads, n, stride, 0.125), &mut out_v)
+                .unwrap();
         }
         check_scores(shape, &q, &keys, [&out_s, &out_v]);
     }
@@ -116,11 +118,18 @@ fn weighted_sums_match_an_f64_reference_for_groups_of_heads() {
         let weights: Vec<f32> = (0..heads * n).map(|_| rng.f32(1.0).abs()).collect();
         let values: Vec<f32> = (0..shape.extent()).map(|_| rng.f32(3.0)).collect();
         let mut out_s = vec![7f32; heads * hd];
-        sys::attn_weighted_sum_scalar(&weights, heads, n, &values, stride, &mut out_s).unwrap();
+        sys::attn_weighted_sum_scalar(&weights, &values, attn_shape(heads, n, stride), &mut out_s)
+            .unwrap();
         let mut out_v = out_s.clone();
         if sys::avx2_available() {
             out_v.fill(f32::NAN);
-            sys::attn_weighted_sum_avx2(&weights, heads, n, &values, stride, &mut out_v).unwrap();
+            sys::attn_weighted_sum_avx2(
+                &weights,
+                &values,
+                attn_shape(heads, n, stride),
+                &mut out_v,
+            )
+            .unwrap();
         }
         check_weighted_sums(shape, &weights, &values, [&out_s, &out_v]);
     }
@@ -257,21 +266,21 @@ fn half_precision_kernels_refuse_short_buffers() {
     let keys = [0u16; 20];
     let mut out = [0.0f32; 6];
     assert_eq!(
-        sys::attn_scores_f16_scalar(&q, 2, &keys, 8, 3, 1.0, &mut out),
+        sys::attn_scores_f16_scalar(&q, &keys, score_spec(2, 3, 8, 1.0), &mut out),
         Err(sys::KernelError::LengthMismatch)
     );
     let mut o = [0.0f32; 16];
     assert_eq!(
-        sys::attn_weighted_sum_f16_scalar(&[1.0; 6], 2, 3, &keys[..10], 8, &mut o),
+        sys::attn_weighted_sum_f16_scalar(&[1.0; 6], &keys[..10], attn_shape(2, 3, 8), &mut o),
         Err(sys::KernelError::LengthMismatch)
     );
     if sys::avx2_available() {
         assert_eq!(
-            sys::attn_scores_f16_avx2(&q, 2, &keys, 8, 3, 1.0, &mut out),
+            sys::attn_scores_f16_avx2(&q, &keys, score_spec(2, 3, 8, 1.0), &mut out),
             Err(sys::KernelError::LengthMismatch)
         );
         assert_eq!(
-            sys::attn_weighted_sum_f16_avx2(&[1.0; 6], 2, 3, &keys[..10], 8, &mut o),
+            sys::attn_weighted_sum_f16_avx2(&[1.0; 6], &keys[..10], attn_shape(2, 3, 8), &mut o),
             Err(sys::KernelError::LengthMismatch)
         );
     }

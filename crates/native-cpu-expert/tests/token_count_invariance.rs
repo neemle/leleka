@@ -6,7 +6,7 @@
 //! reason for the rule). Rust only: no C++ reference, no GPU. Synthetic blobs: random codes, finite FP16 scales.
 //!
 //!   cargo test -p leleka-native-cpu-expert --test token_count_invariance
-use leleka_native_cpu_expert::{CpuPool, DownFormat, GateUpFormat, PreparedJob};
+use leleka_native_cpu_expert::{CpuPool, DownFormat, ExpertBytes, ExpertFormats, GateUpFormat, PreparedJob};
 
 const H: usize = 2560;
 const FF: usize = 640;
@@ -56,16 +56,13 @@ fn run(
     tokens: &[f32],
     n: usize,
 ) -> Vec<f32> {
-    let job = PreparedJob::new(
-        gu,
-        down,
-        blobs[0].clone().into_boxed_slice(),
-        blobs[1].clone().into_boxed_slice(),
-        blobs[2].clone().into_boxed_slice(),
-        tokens[..n * H].to_vec().into_boxed_slice(),
-        n,
-    )
-    .expect("job");
+    let bytes = ExpertBytes {
+        gate: blobs[0].clone().into_boxed_slice(),
+        up: blobs[1].clone().into_boxed_slice(),
+        down: blobs[2].clone().into_boxed_slice(),
+    };
+    let job = PreparedJob::new(ExpertFormats { gu, down }, bytes, tokens[..n * H].to_vec().into_boxed_slice(), n)
+        .expect("job");
     let done = pool
         .start(vec![job], 48 << 20)
         .expect("start")

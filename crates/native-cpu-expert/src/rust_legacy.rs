@@ -56,7 +56,7 @@ pub use set_oracle_q8_zero_fn::set_oracle_q8_zero;
 use set_oracle_q8_zero_fn::unpack32;
 mod pair_rows_fn;
 #[allow(unused_imports)]
-use pair_rows_fn::{act_refs, down_row, gate_up_pair};
+use pair_rows_fn::{GateUpOut, act_refs, down_row, gate_up_pair};
 mod admit_fn;
 #[allow(unused_imports)]
 use admit_fn::admit;

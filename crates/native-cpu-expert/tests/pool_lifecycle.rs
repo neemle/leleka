@@ -188,11 +188,12 @@ fn owned_pool() -> Option<leleka_native_cpu_expert::CpuPool> {
 /// The first expert of `bank` as one owned job over a single token row.
 fn prepared_job(bank: &[Expert]) -> leleka_native_cpu_expert::PreparedJob {
     leleka_native_cpu_expert::PreparedJob::new(
-        GU,
-        DOWN,
-        bank[0].gate.clone().into_boxed_slice(),
-        bank[0].up.clone().into_boxed_slice(),
-        bank[0].down.clone().into_boxed_slice(),
+        leleka_native_cpu_expert::ExpertFormats { gu: GU, down: DOWN },
+        leleka_native_cpu_expert::ExpertBytes {
+            gate: bank[0].gate.clone().into_boxed_slice(),
+            up: bank[0].up.clone().into_boxed_slice(),
+            down: bank[0].down.clone().into_boxed_slice(),
+        },
         tokens(1).into_boxed_slice(),
         1,
     )

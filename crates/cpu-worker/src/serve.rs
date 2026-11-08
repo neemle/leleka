@@ -185,7 +185,7 @@ fn run_request<D: Decoder, W: Write>(
 ) -> io::Result<()> {
     control.stop.store(false, Ordering::SeqCst);
     control.active.store(true, Ordering::SeqCst);
-    let outcome = generate(decoder, request, stop_tokens, seed, control, output);
+    let outcome = generate(decoder, request, (stop_tokens, seed), control, output);
     control.active.store(false, Ordering::SeqCst);
     match outcome {
         Ok(()) => Ok(()),
@@ -216,8 +216,7 @@ fn write_line<W: Write>(output: &Mutex<W>, line: &str) -> io::Result<()> {
 fn generate<D: Decoder, W: Write>(
     decoder: &mut D,
     request: &Generate,
-    stop_tokens: &[u32],
-    seed: u64,
+    (stop_tokens, seed): (&[u32], u64),
     control: &Control,
     output: &Mutex<W>,
 ) -> Result<(), GenerationError> {

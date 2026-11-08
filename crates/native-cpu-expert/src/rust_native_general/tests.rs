@@ -81,7 +81,7 @@ fn gate_up_output(f: &NativeFormat, blob: &[u8], acts: &[NativeActivation], n_ff
     let refs: Vec<&NativeActivation> = acts.iter().collect();
     let mut ff = vec![vec![0.0f32; n_ff]; acts.len()];
     let mut outs: Vec<&mut [f32]> = ff.iter_mut().map(|v| v.as_mut_slice()).collect();
-    native_gu_rows(f, blob, &refs, &mut outs, 0, n_ff).unwrap();
+    native_gu_rows(f, blob, &refs, &mut outs, 0..n_ff).unwrap();
     ff
 }
 

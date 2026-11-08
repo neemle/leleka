@@ -2,6 +2,17 @@
 
 use super::*;
 
+pub(super) fn attn_shape(heads: usize, n: usize, stride: usize) -> sys::AttnShape {
+    sys::AttnShape { heads, n, stride }
+}
+
+pub(super) fn score_spec(heads: usize, n: usize, stride: usize, scale: f32) -> sys::ScoreSpec {
+    sys::ScoreSpec {
+        shape: attn_shape(heads, n, stride),
+        scale,
+    }
+}
+
 pub(super) fn expect_mismatch(name: &str, result: Result<(), sys::KernelError>) {
     assert_eq!(result, Err(sys::KernelError::LengthMismatch), "{name}");
 }
@@ -12,27 +23,27 @@ pub(super) fn refuse_score_shapes(q: &[f32; 16], keys: &[f32; 20]) {
     // three positions at stride 8 need 8 * 2 + 8 = 24 floats
     check(
         "keys too short",
-        sys::attn_scores_scalar(q, 2, keys, 8, 3, 1.0, &mut out),
+        sys::attn_scores_scalar(q, keys, score_spec(2, 3, 8, 1.0), &mut out),
     );
     check(
         "output too short",
-        sys::attn_scores_scalar(q, 2, keys, 8, 2, 1.0, &mut out[..3]),
+        sys::attn_scores_scalar(q, keys, score_spec(2, 2, 8, 1.0), &mut out[..3]),
     );
     check(
         "no heads",
-        sys::attn_scores_scalar(q, 0, keys, 8, 2, 1.0, &mut out),
+        sys::attn_scores_scalar(q, keys, score_spec(0, 2, 8, 1.0), &mut out),
     );
     check(
         "heads do not divide q",
-        sys::attn_scores_scalar(q, 3, keys, 8, 2, 1.0, &mut out),
+        sys::attn_scores_scalar(q, keys, score_spec(3, 2, 8, 1.0), &mut out),
     );
     check(
         "empty q",
-        sys::attn_scores_scalar(&[], 1, keys, 8, 2, 1.0, &mut out),
+        sys::attn_scores_scalar(&[], keys, score_spec(1, 2, 8, 1.0), &mut out),
     );
     check(
         "stride overflow",
-        sys::attn_scores_scalar(q, 2, keys, usize::MAX, 3, 1.0, &mut out),
+        sys::attn_scores_scalar(q, keys, score_spec(2, 3, usize::MAX, 1.0), &mut out),
     );
     refuse_avx2_score_shape(q, keys);
 }
@@ -43,7 +54,7 @@ pub(super) fn refuse_avx2_score_shape(q: &[f32; 16], keys: &[f32; 20]) {
     if sys::avx2_available() {
         check(
             "avx2 keys too short",
-            sys::attn_scores_avx2(q, 2, keys, 8, 3, 1.0, &mut out),
+            sys::attn_scores_avx2(q, keys, score_spec(2, 3, 8, 1.0), &mut out),
         );
     }
 }
@@ -53,20 +64,20 @@ pub(super) fn refuse_weighted_sum_shapes(keys: &[f32; 20]) {
     let check = expect_mismatch;
     check(
         "weights too short",
-        sys::attn_weighted_sum_scalar(&[1.0; 5], 2, 3, keys, 4, &mut o),
+        sys::attn_weighted_sum_scalar(&[1.0; 5], keys, attn_shape(2, 3, 4), &mut o),
     );
     check(
         "values too short",
-        sys::attn_weighted_sum_scalar(&[1.0; 6], 2, 3, &keys[..10], 8, &mut o),
+        sys::attn_weighted_sum_scalar(&[1.0; 6], &keys[..10], attn_shape(2, 3, 8), &mut o),
     );
     check(
         "no heads",
-        sys::attn_weighted_sum_scalar(&[1.0; 6], 0, 3, keys, 4, &mut o),
+        sys::attn_weighted_sum_scalar(&[1.0; 6], keys, attn_shape(0, 3, 4), &mut o),
     );
     if sys::avx2_available() {
         check(
             "avx2 values too short",
-            sys::attn_weighted_sum_avx2(&[1.0; 6], 2, 3, &keys[..10], 8, &mut o),
+            sys::attn_weighted_sum_avx2(&[1.0; 6], &keys[..10], attn_shape(2, 3, 8), &mut o),
         );
     }
 }
@@ -83,11 +94,23 @@ pub(super) fn to_half(values: &[f32]) -> (Vec<u16>, Vec<f32>) {
 pub(super) fn half_scores(shape: Shape, q: &[f32], keys16: &[u16]) -> [Vec<f32>; 2] {
     let (heads, _hd, stride, n) = shape.parts();
     let mut scores_s = vec![0f32; heads * n];
-    sys::attn_scores_f16_scalar(q, heads, keys16, stride, n, 0.125, &mut scores_s).unwrap();
+    sys::attn_scores_f16_scalar(
+        q,
+        keys16,
+        score_spec(heads, n, stride, 0.125),
+        &mut scores_s,
+    )
+    .unwrap();
     let mut scores_v = scores_s.clone();
     if sys::avx2_available() {
         scores_v.fill(f32::NAN);
-        sys::attn_scores_f16_avx2(q, heads, keys16, stride, n, 0.125, &mut scores_v).unwrap();
+        sys::attn_scores_f16_avx2(
+            q,
+            keys16,
+            score_spec(heads, n, stride, 0.125),
+            &mut scores_v,
+        )
+        .unwrap();
     }
     [scores_s, scores_v]
 }
@@ -96,11 +119,18 @@ pub(super) fn half_scores(shape: Shape, q: &[f32], keys16: &[u16]) -> [Vec<f32>;
 pub(super) fn half_sums(shape: Shape, weights: &[f32], values16: &[u16]) -> [Vec<f32>; 2] {
     let (heads, hd, stride, n) = shape.parts();
     let mut sums_s = vec![0f32; heads * hd];
-    sys::attn_weighted_sum_f16_scalar(weights, heads, n, values16, stride, &mut sums_s).unwrap();
+    sys::attn_weighted_sum_f16_scalar(weights, values16, attn_shape(heads, n, stride), &mut sums_s)
+        .unwrap();
     let mut sums_v = sums_s.clone();
     if sys::avx2_available() {
         sums_v.fill(f32::NAN);
-        sys::attn_weighted_sum_f16_avx2(weights, heads, n, values16, stride, &mut sums_v).unwrap();
+        sys::attn_weighted_sum_f16_avx2(
+            weights,
+            values16,
+            attn_shape(heads, n, stride),
+            &mut sums_v,
+        )
+        .unwrap();
     }
     [sums_s, sums_v]
 }

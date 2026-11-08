@@ -104,10 +104,7 @@ mod tests {
     fn a_line_is_one_json_object_with_the_fixed_prefix() {
         let line = format_line(
             &JSON,
-            1_793_613_072_345,
-            Level::Warn,
-            "supervisor",
-            "engine_exit",
+            EventHead { ts_ms: 1_793_613_072_345, level: Level::Warn, comp: "supervisor", ev: "engine_exit" },
             &[
                 ("code", 137u32.into()),
                 ("reason", "signal 9".into()),
@@ -129,10 +126,7 @@ mod tests {
     fn strings_are_escaped_and_non_finite_numbers_become_null() {
         let line = format_line(
             &JSON,
-            0,
-            Level::Info,
-            "api",
-            "x",
+            EventHead { ts_ms: 0, level: Level::Info, comp: "api", ev: "x" },
             &[("msg", "a\"b\\c\nd\u{1}".into()), ("nan", f64::NAN.into())],
             0,
         );
@@ -145,10 +139,7 @@ mod tests {
     fn the_text_format_is_key_value() {
         let line = format_line(
             &TEXT,
-            0,
-            Level::Info,
-            "api",
-            "request",
+            EventHead { ts_ms: 0, level: Level::Info, comp: "api", ev: "request" },
             &[("rid", "req-1".into()), ("msg", "two words".into()), ("n", 5u64.into())],
             3,
         );
@@ -160,10 +151,7 @@ mod tests {
         let secret_prompt = "please refactor the payment module for customer 4417-XYZ";
         let line = format_line(
             &JSON,
-            0,
-            Level::Info,
-            "api",
-            "request",
+            EventHead { ts_ms: 0, level: Level::Info, comp: "api", ev: "request" },
             &[
                 ("prompt", secret_prompt.into()),
                 ("completion", "sure, here is the code".into()),
@@ -183,7 +171,12 @@ mod tests {
 
     #[test]
     fn the_debug_opt_in_adds_lengths_only() {
-        let line = format_line(&DEBUG, 0, Level::Debug, "api", "x", &[("prompt", "0123456789".into())], 0);
+        let line = format_line(
+            &DEBUG,
+            EventHead { ts_ms: 0, level: Level::Debug, comp: "api", ev: "x" },
+            &[("prompt", "0123456789".into())],
+            0,
+        );
         assert!(
             line.contains("\"prompt_len\":10")
                 && line.contains("\"prompt\":\"[redacted]\"")
@@ -197,10 +190,7 @@ mod tests {
         register_secret("sk-live-0123456789abcdefghijklmnop");
         let line = format_line(
             &JSON,
-            0,
-            Level::Error,
-            "api",
-            "auth",
+            EventHead { ts_ms: 0, level: Level::Error, comp: "api", ev: "auth" },
             &[
                 ("api_key", "sk-live-0123456789abcdefghijklmnop".into()),
                 ("authorization", "Bearer abc".into()),
@@ -218,13 +208,17 @@ mod tests {
     #[test]
     fn values_and_lines_are_bounded() {
         let long = "x ".repeat(2000);
-        let line =
-            format_line(&JSON, 0, Level::Info, "api", "x", &[("msg", long.as_str().into()), ("a", 1u64.into())], 0);
+        let line = format_line(
+            &JSON,
+            EventHead { ts_ms: 0, level: Level::Info, comp: "api", ev: "x" },
+            &[("msg", long.as_str().into()), ("a", 1u64.into())],
+            0,
+        );
         assert!(line.len() < MAX_LINE, "{}", line.len());
         assert!(line.contains('~'));
         let many: Vec<(String, u64)> = (0..400).map(|i| (format!("f{i}"), u64::MAX)).collect();
         let fields: Vec<Field<'_>> = many.iter().map(|(k, v)| (k.as_str(), V::UInt(*v))).collect();
-        let line = format_line(&JSON, 0, Level::Info, "api", "x", &fields, 0);
+        let line = format_line(&JSON, EventHead { ts_ms: 0, level: Level::Info, comp: "api", ev: "x" }, &fields, 0);
         assert!(line.len() <= MAX_LINE && line.contains("\"trunc\":true"), "{}", line.len());
     }
 
@@ -278,8 +272,6 @@ use impl_level::clean_key;
 #[allow(unused_imports)]
 use impl_level::clean_key_dash;
 #[allow(unused_imports)]
-pub use impl_level::format_line;
-#[allow(unused_imports)]
 use impl_level::json_line;
 #[allow(unused_imports)]
 use impl_level::json_string;
@@ -289,6 +281,8 @@ use impl_level::render_fields;
 pub use impl_level::settings;
 #[allow(unused_imports)]
 use impl_level::text_line;
+#[allow(unused_imports)]
+pub use impl_level::{EventHead, format_line};
 mod write_stderr_fn;
 #[allow(unused_imports)]
 pub use write_stderr_fn::debug;

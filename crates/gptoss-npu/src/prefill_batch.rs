@@ -193,7 +193,15 @@ fn route_row(ctx: &LayerCtx, h: &[f32]) -> Vec<(usize, f32)> {
     let c = ctx.c;
     let mut logits = vec![0.0f32; c.n_expert];
     ctx.dispatch
-        .rows_dot(h, ctx.view.router_w, c.n_embd, c.n_expert, &mut logits)
+        .rows_dot(
+            h,
+            ctx.view.router_w,
+            leleka_cpu_kernels::RowsShape {
+                stride: c.n_embd,
+                n: c.n_expert,
+            },
+            &mut logits,
+        )
         .expect("router kernel");
     for (l, b) in logits.iter_mut().zip(ctx.view.router_b) {
         *l += b;

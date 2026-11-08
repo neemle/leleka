@@ -151,7 +151,7 @@ unsafe fn native_row(sp: &Span, f: &NativeFormat, r: usize) {
         if kind.original_id() == 42 {
             q2_row(sp, row, &up, &mut g, &mut u);
         } else if gate {
-            gate_up_row(sp, kind, row, &sp.blob[up], &mut g, &mut u);
+            gate_up_row(sp, kind, GateUpRows { gate: row, up: &sp.blob[up] }, &mut g, &mut u);
         } else {
             down_row(sp, kind, row, &mut g);
         }
@@ -186,19 +186,27 @@ unsafe fn q2_row(sp: &Span, row: &[u8], up: &std::ops::Range<usize>, g: &mut [f3
     }
 }
 
+/// The encoded gate row and up row of one hidden unit.
+#[derive(Clone, Copy)]
+struct GateUpRows<'a> {
+    gate: &'a [u8],
+    up: &'a [u8],
+}
+
 /// Non-Q2 gate/up row pair against the per-token native activations.
 ///
 /// # Safety
 /// As `native_row`.
-unsafe fn gate_up_row(sp: &Span, kind: Kind, row: &[u8], up: &[u8], g: &mut [f32; 8], u: &mut [f32; 8]) {
+unsafe fn gate_up_row(sp: &Span, kind: Kind, rows: GateUpRows, g: &mut [f32; 8], u: &mut [f32; 8]) {
     unsafe {
         let n = sp.n;
         let mut a = [&*sp.j.na[0]; 8];
         for t in 0..n {
             a[t] = &*sp.j.na[t];
         }
-        rust_native_general::group_dot(kind, row, &a[..n], &mut g[..n], rust_simd::dispatch(), true);
-        rust_native_general::group_dot(kind, up, &a[..n], &mut u[..n], rust_simd::dispatch(), true);
+        let route = || rust_native_general::DotRoute { d: rust_simd::dispatch(), gu: true };
+        rust_native_general::group_dot(kind, rows.gate, &a[..n], &mut g[..n], route());
+        rust_native_general::group_dot(kind, rows.up, &a[..n], &mut u[..n], route());
     }
 }
 
@@ -214,6 +222,8 @@ unsafe fn down_row(sp: &Span, kind: Kind, row: &[u8], g: &mut [f32; 8]) {
         for t in 0..n {
             a[t] = &*base.add(t);
         }
-        rust_native_general::group_dot_bytes(kind, row, FF, &a[..n], &mut g[..n], rust_simd::dispatch(), false);
+        let route = rust_native_general::DotRoute { d: rust_simd::dispatch(), gu: false };
+        let encoded = rust_native_general::EncodedRow { kind, bytes: row, n: FF };
+        rust_native_general::group_dot_bytes(encoded, &a[..n], &mut g[..n], route);
     }
 }

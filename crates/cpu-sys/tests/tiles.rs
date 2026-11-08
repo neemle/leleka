@@ -111,6 +111,13 @@ fn abs_prepared_acts(acts: &[sys::PreparedAct]) -> Vec<sys::PreparedAct> {
         .collect()
 }
 
+/// The level under test, the portable reference it is compared with, and the name used in failure messages.
+struct TileKernels<'a> {
+    kernel: TileFn,
+    reference: TileFn,
+    label: &'a str,
+}
+
 /// What `check_level` compares for every tile shape.
 struct Level<'a> {
     blocks: usize,
@@ -124,14 +131,12 @@ struct Level<'a> {
 }
 
 /// Run `kernel` for every shape and compare with the 1x1 tile and the portable reference.
-fn check_level(
-    d: &Data,
-    rows: &[Vec<u8>],
-    abs_row: fn(&[u8]) -> Vec<u8>,
-    kernel: TileFn,
-    reference: TileFn,
-    label: &str,
-) {
+fn check_level(d: &Data, rows: &[Vec<u8>], abs_row: fn(&[u8]) -> Vec<u8>, kernels: TileKernels) {
+    let TileKernels {
+        kernel,
+        reference,
+        label,
+    } = kernels;
     let abs_rows: Vec<Vec<u8>> = rows.iter().map(|r| abs_row(r)).collect();
     let abs_prepared = abs_prepared_acts(&d.acts);
     let abs_acts: Vec<sys::ActRef> = abs_prepared.iter().map(|a| a.view()).collect();
@@ -285,17 +290,21 @@ fn check_avx2_levels(d: &Data) {
         d,
         &d.mx_rows,
         abs_mx,
-        sys::mxfp4_q8r_tile_avx2,
-        sys::mxfp4_q8r_tile_scalar,
-        "mxfp4 avx2",
+        TileKernels {
+            kernel: sys::mxfp4_q8r_tile_avx2,
+            reference: sys::mxfp4_q8r_tile_scalar,
+            label: "mxfp4 avx2",
+        },
     );
     check_level(
         d,
         &d.q8_rows,
         abs_q8,
-        sys::q8_q8r_tile_avx2,
-        sys::q8_q8r_tile_scalar,
-        "q8 avx2",
+        TileKernels {
+            kernel: sys::q8_q8r_tile_avx2,
+            reference: sys::q8_q8r_tile_scalar,
+            label: "q8 avx2",
+        },
     );
 }
 
@@ -305,16 +314,20 @@ fn check_avxvnni_levels(d: &Data) {
         d,
         &d.mx_rows,
         abs_mx,
-        sys::mxfp4_q8r_tile_avxvnni,
-        sys::mxfp4_q8r_tile_scalar,
-        "mxfp4 vnni",
+        TileKernels {
+            kernel: sys::mxfp4_q8r_tile_avxvnni,
+            reference: sys::mxfp4_q8r_tile_scalar,
+            label: "mxfp4 vnni",
+        },
     );
     check_level(
         d,
         &d.q8_rows,
         abs_q8,
-        sys::q8_q8r_tile_avxvnni,
-        sys::q8_q8r_tile_scalar,
-        "q8 vnni",
+        TileKernels {
+            kernel: sys::q8_q8r_tile_avxvnni,
+            reference: sys::q8_q8r_tile_scalar,
+            label: "q8 vnni",
+        },
     );
 }

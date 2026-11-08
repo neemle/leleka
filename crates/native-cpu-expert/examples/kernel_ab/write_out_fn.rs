@@ -25,11 +25,8 @@ pub(super) fn compute_case(pool: &mut DirectCpuPool, case: &CaseIn) -> Result<Ve
         (gate_up_row(case.header.gu).ok_or("gate/up type")?.1, down_row(case.header.down).ok_or("down type")?.1);
     let input = case.input();
     PreparedJob::new(
-        gu,
-        down,
-        case.gate().into(),
-        case.up().into(),
-        case.down().into(),
+        ExpertFormats { gu, down },
+        ExpertBytes { gate: case.gate().into(), up: case.up().into(), down: case.down().into() },
         input.clone().into(),
         case.header.rows,
     )

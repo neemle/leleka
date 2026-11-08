@@ -89,7 +89,8 @@ fn swiglu_quant_matches_the_cpu_activation() {
     let up: Vec<f32> = (0..rows * n).map(|_| rng.unit() * 12.0).collect();
     let (alpha, limit) = (1.702f32, 7.0f32);
     let mut act = vec![0.0f32; rows * n];
-    d.swiglu_oai(&gate, &up, alpha, limit, &mut act).unwrap();
+    d.swiglu_oai(&gate, &up, leleka_cpu_kernels::SwigluOaiParams { alpha, limit }, &mut act)
+        .unwrap();
     // the CPU kernel against the scalar definition, so a GPU/CPU gap can be attributed
     for i in (0..act.len()).step_by(997) {
         let want = ops::swiglu_oai(gate[i], up[i], alpha, limit);
@@ -123,8 +124,13 @@ fn router_picks_the_cpu_experts_and_weights() {
     let (got_ids, got_w) = (gpu.read_u32(&ids).unwrap(), gpu.read_f32(&weights).unwrap());
     for t in 0..m {
         let mut logits = vec![0.0f32; 32];
-        d.rows_dot(&h[t * e..(t + 1) * e], &w, e, 32, &mut logits)
-            .unwrap();
+        d.rows_dot(
+            &h[t * e..(t + 1) * e],
+            &w,
+            leleka_cpu_kernels::RowsShape { stride: e, n: 32 },
+            &mut logits,
+        )
+        .unwrap();
         for (l, b) in logits.iter_mut().zip(&bias) {
             *l += b;
         }

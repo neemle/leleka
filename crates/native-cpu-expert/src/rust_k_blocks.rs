@@ -119,9 +119,16 @@ unsafe fn decode_q6(x: &[u8], y: &Q8K, q: &mut [u8; 256]) -> ([i16; 16], f32) {
     }
     (std::array::from_fn(|j| x[192 + j] as i8 as i16), y.d * h(x, 208))
 }
+/// The unpacked quants of one block and, for Q3_K, the high bits that go with them.
+#[derive(Clone, Copy)]
+struct BlockQuants<'a> {
+    q: &'a [u8; 256],
+    hi: &'a [u8; 256],
+}
 /// The four 32-lane products of one 128-quant group starting at `at`.
 #[target_feature(enable = "avx2,fma,f16c")]
-unsafe fn group_products(kind: i32, q: &[u8; 256], hi: &[u8; 256], y: &Q8K, sc: &[i16; 16], at: usize) -> [__m256i; 4] {
+unsafe fn group_products(kind: i32, quants: BlockQuants, y: &Q8K, sc: &[i16; 16], at: usize) -> [__m256i; 4] {
+    let BlockQuants { q, hi } = quants;
     unsafe {
         let mut p = [_mm256_setzero_si256(); 4];
         for j in 0..4 {
@@ -142,7 +149,7 @@ unsafe fn block_sum(kind: i32, q: &[u8; 256], hi: &[u8; 256], y: &Q8K, sc: &[i16
     unsafe {
         let mut sum = _mm256_setzero_si256();
         for group in 0..2 {
-            let p = group_products(kind, q, hi, y, sc, group * 128);
+            let p = group_products(kind, BlockQuants { q, hi }, y, sc, group * 128);
             if kind == 14 {
                 sum = _mm256_add_epi32(sum, _mm256_add_epi32(p[0], p[1]));
                 sum = _mm256_add_epi32(sum, _mm256_add_epi32(p[2], p[3]));

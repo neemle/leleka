@@ -2,6 +2,7 @@
 //! GPU comparisons, CLI/model loaders and measurements are supplied by the
 //! caller. These arrays are numerical values, never authenticated model owners.
 use super::rust_ggml::{Kind, NativeFormat};
+use super::rust_model_quant::ChunkSpan;
 use super::{Error, Result};
 
 fn zeros<T: Default>(n: usize) -> Result<Vec<T>> {
@@ -215,7 +216,8 @@ fn quantize_part(kind: Kind, w: &[f32], dest: &mut [u8], dims: (usize, usize)) -
         None
     };
     let bytes = kind.row_bytes(cols)?.checked_mul(rows).ok_or(Error::Shape)?;
-    super::rust_model_quant::quantize_chunk(kind, w, &mut dest[..bytes], 0, rows, cols, imatrix.as_deref())?;
+    let span = ChunkSpan { start: 0, nrows: rows, n_per_row: cols };
+    super::rust_model_quant::quantize_chunk(kind, w, &mut dest[..bytes], span, imatrix.as_deref())?;
     Ok(())
 }
 pub fn check_inputs(seed: u32, rows: usize, width: usize) -> Result<Vec<f32>> {
@@ -246,6 +248,7 @@ pub fn q5_one_min_case() -> Result<Q5OneMinCase> {
         *x = 0.01 * (rng.signed_100() as f32 + 0.45);
     }
     let mut weights = zeros(rows * Kind::Q5One.row_bytes(width)?)?;
-    super::rust_model_quant::quantize_chunk(Kind::Q5One, &w, &mut weights, 0, rows, width, None)?;
+    let span = ChunkSpan { start: 0, nrows: rows, n_per_row: width };
+    super::rust_model_quant::quantize_chunk(Kind::Q5One, &w, &mut weights, span, None)?;
     Ok(Q5OneMinCase { weights, input: x, width, rows })
 }

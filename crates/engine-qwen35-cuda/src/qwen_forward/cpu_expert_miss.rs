@@ -3,7 +3,9 @@
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, InputBindingError, ModelBinding, MoeMatrixRole, MoeRoutedSourceScope, MoeWeightDescriptor,
 };
-use leleka_native_cpu_expert::{CpuPool, DownFormat, GateUpFormat, PendingBatch, PreparedJob};
+use leleka_native_cpu_expert::{
+    CpuPool, DownFormat, ExpertBytes, ExpertFormats, GateUpFormat, PendingBatch, PreparedJob,
+};
 const H: usize = 2560;
 const FF: usize = 640;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -82,8 +84,9 @@ impl CpuMissWorkspace {
         let (gu, dt) = validate_triplet([gate, up, down])?;
         let [gate_bytes, up_bytes, down_bytes] = read_triplet_bytes(source, member, [gate, up, down])?;
         let input = flatten_activations(activations)?;
-        let job = PreparedJob::new(gu, dt, gate_bytes, up_bytes, down_bytes, input, activations.len())
-            .map_err(native_error)?;
+        let formats = ExpertFormats { gu, down: dt };
+        let bytes = ExpertBytes { gate: gate_bytes, up: up_bytes, down: down_bytes };
+        let job = PreparedJob::new(formats, bytes, input, activations.len()).map_err(native_error)?;
         source.validate_binding(binding).map_err(CpuMissError::Source)?;
         Ok(PreparedCpuMiss { binding: binding.identity(), descriptors: [gate, up, down], job })
     }

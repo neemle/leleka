@@ -4,15 +4,21 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The output width of a legacy row-range entry point and the chunk count its activations must have.
+#[derive(Clone, Copy)]
+pub(super) struct RowSpace {
+    pub(super) width: usize,
+    pub(super) chunks: i32,
+}
 pub(super) fn admit(
     blob: &[u8],
     a: &[&PlanarActivation],
     out: &[&mut [f32]],
-    width: usize,
-    chunks: i32,
-    r0: usize,
-    r1: usize,
+    space: RowSpace,
+    rows: std::ops::Range<usize>,
 ) -> Result<()> {
+    let RowSpace { width, chunks } = space;
+    let (r0, r1) = (rows.start, rows.end);
     if blob.len() != BLOB
         || a.is_empty()
         || a.len() > MAX_ROWS
@@ -30,7 +36,7 @@ pub(super) fn admit(
     Ok(())
 }
 pub fn gate_up_rows(blob: &[u8], a: &[&PlanarActivation], out: &mut [&mut [f32]], r0: usize, r1: usize) -> Result<()> {
-    admit(blob, a, out, FF, 80, r0, r1)?;
+    admit(blob, a, out, RowSpace { width: FF, chunks: 80 }, r0..r1)?;
     let empty = ActQ::default();
     let aa = act_refs(a, &empty);
     let n = a.len();
@@ -38,7 +44,7 @@ pub fn gate_up_rows(blob: &[u8], a: &[&PlanarActivation], out: &mut [&mut [f32]]
     let mut u = [0.0; MAX_ROWS];
     // Original row-range APIs always use row_dot, even in oracle activation mode.
     for r in r0..r1 {
-        gate_up_pair(blob, r, &aa[..n], &mut g[..n], &mut u[..n], false);
+        gate_up_pair(blob, r, &aa[..n], GateUpOut { g: &mut g[..n], u: &mut u[..n] }, false);
         for t in 0..n {
             out[t][r] = silu(g[t], u[t]);
         }
@@ -46,7 +52,7 @@ pub fn gate_up_rows(blob: &[u8], a: &[&PlanarActivation], out: &mut [&mut [f32]]
     Ok(())
 }
 pub fn down_rows(blob: &[u8], a: &[&PlanarActivation], out: &mut [&mut [f32]], r0: usize, r1: usize) -> Result<()> {
-    admit(blob, a, out, H, 20, r0, r1)?;
+    admit(blob, a, out, RowSpace { width: H, chunks: 20 }, r0..r1)?;
     let empty = ActQ::default();
     let aa = act_refs(a, &empty);
     let n = a.len();
@@ -81,7 +87,7 @@ fn hidden_rows(blob: &[u8], aa: &[&ActQ], scratch: &mut PlanarScratch, oracle: b
     let mut g = [0.0; MAX_ROWS];
     let mut u = [0.0; MAX_ROWS];
     for r in 0..FF {
-        gate_up_pair(blob, r, aa, &mut g[..n], &mut u[..n], oracle);
+        gate_up_pair(blob, r, aa, GateUpOut { g: &mut g[..n], u: &mut u[..n] }, oracle);
         for t in 0..n {
             scratch.ff[t][r] = silu(g[t], u[t]);
         }

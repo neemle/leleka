@@ -169,12 +169,12 @@ pub(super) unsafe fn row256(codes: &[u8], scales: &[u8], a: &[&ActQ], out: &mut 
 unsafe fn row512_blocks(
     codes: &[u8],
     a: &[&ActQ],
-    b0: usize,
-    n: usize,
+    blocks: std::ops::Range<usize>,
     p: &[__m512; MAX_ROWS],
     acc: &mut [__m512; MAX_ROWS],
 ) {
     unsafe {
+        let (b0, n) = (blocks.start, blocks.len());
         let base = _mm512_setr_epi32(0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1);
         for i in 0..n {
             let b = b0 + i;
@@ -215,7 +215,7 @@ pub(super) unsafe fn row512(codes: &[u8], scales: &[u8], a: &[&ActQ], out: &mut 
                 p[t] = _mm512_mul_ps(dd, _mm512_maskz_loadu_ps(m16, a[t].scale.as_ptr().add(b0 * 2)));
                 corr[t] = _mm512_fmadd_ps(dd, _mm512_maskz_loadu_ps(m16, a[t].hx.as_ptr().add(b0 * 2)), corr[t]);
             }
-            row512_blocks(codes, a, b0, n, &p, &mut acc);
+            row512_blocks(codes, a, b0..b0 + n, &p, &mut acc);
         }
         for t in 0..a.len() {
             out[t] = _mm512_reduce_add_ps(acc[t]) - _mm512_reduce_add_ps(corr[t]);

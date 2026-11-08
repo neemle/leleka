@@ -6,7 +6,8 @@
 //!   cargo test --release -p leleka-native-cpu-expert --test borrowed_group_parity
 //!   (the ignored `group_path_cost` prints the model-free cost of both paths)
 use leleka_native_cpu_expert::{
-    BorrowedExpert, BorrowedGroup, CpuPool, DirectCpuPool, DownFormat, GateUpFormat, PreparedJob,
+    BorrowedExpert, BorrowedGroup, CpuPool, DirectCpuPool, DownFormat, ExpertBytes, ExpertFormats, GateUpFormat,
+    PreparedJob,
 };
 
 const H: usize = 2560;
@@ -144,11 +145,12 @@ fn prepare_owned(w: &Work, e: usize, pairs: &[(usize, usize)]) -> PreparedJob {
     let x = &w.bank[e];
     let input = gather_input(w.tokens, pairs);
     PreparedJob::new(
-        w.gu,
-        w.down,
-        x.gate.clone().into_boxed_slice(),
-        x.up.clone().into_boxed_slice(),
-        x.down.clone().into_boxed_slice(),
+        ExpertFormats { gu: w.gu, down: w.down },
+        ExpertBytes {
+            gate: x.gate.clone().into_boxed_slice(),
+            up: x.up.clone().into_boxed_slice(),
+            down: x.down.clone().into_boxed_slice(),
+        },
         input.into_boxed_slice(),
         pairs.len(),
     )
@@ -374,7 +376,9 @@ fn prepare_source_copy(w: &Work, e: usize, pairs: &[(usize, usize)]) -> Prepared
         (x.gate.clone().into_boxed_slice(), x.up.clone().into_boxed_slice(), x.down.clone().into_boxed_slice());
     assert!(scan(&g, gb) && scan(&u, gb) && scan(&d, db));
     let input = gather_input(w.tokens, pairs);
-    PreparedJob::new(w.gu, w.down, g, u, d, input.into_boxed_slice(), pairs.len()).expect("owned job")
+    let formats = ExpertFormats { gu: w.gu, down: w.down };
+    PreparedJob::new(formats, ExpertBytes { gate: g, up: u, down: d }, input.into_boxed_slice(), pairs.len())
+        .expect("owned job")
 }
 
 fn owned_path_with_source_copy(pool: &mut CpuPool, w: &Work, out: &mut [f32]) {

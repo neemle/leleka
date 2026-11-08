@@ -35,15 +35,11 @@ pub(super) unsafe fn attn_dot(q: *const f32, k: *const f32, hd: usize) -> f32 {
 }
 
 #[target_feature(enable = "avx2,fma")]
-pub unsafe fn attn_scores_avx2(
-    q: &[f32],
-    heads: usize,
-    keys: &[f32],
-    stride: usize,
-    n: usize,
-    scale: f32,
-    out: &mut [f32],
-) {
+pub unsafe fn attn_scores_avx2(q: &[f32], keys: &[f32], spec: ScoreSpec, out: &mut [f32]) {
+    let ScoreSpec {
+        shape: AttnShape { heads, n, stride },
+        scale,
+    } = spec;
     let hd = q.len() / heads;
     let mut first = 0;
     while first < n {
@@ -131,12 +127,11 @@ unsafe fn weighted_sum_column_chunk(
 #[target_feature(enable = "avx2,fma")]
 pub unsafe fn attn_weighted_sum_avx2(
     weights: &[f32],
-    heads: usize,
-    n: usize,
     values: &[f32],
-    stride: usize,
+    shape: AttnShape,
     out: &mut [f32],
 ) {
+    let AttnShape { heads, n, stride } = shape;
     let hd = out.len() / heads;
     out.fill(0.0);
     let ws = WeightedSum {

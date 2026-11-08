@@ -67,7 +67,7 @@ pub fn emit_keyed(level: Level, comp: &str, ev: &str, key: &str, fields: &[Field
             return;
         }
         let text = Settings { format: Format::Text, ..*settings };
-        write_stderr(&format_line(&text, now_ms(), level, comp, ev, fields, 0));
+        write_stderr(&format_line(&text, EventHead { ts_ms: now_ms(), level, comp, ev }, fields, 0));
         return;
     }
     let now = now_ms();
@@ -75,14 +75,14 @@ pub fn emit_keyed(level: Level, comp: &str, ev: &str, key: &str, fields: &[Field
         rate::Verdict::Allow { suppressed } => suppressed,
         rate::Verdict::Drop => return,
     };
-    write_stderr(&format_line(settings, now, level, comp, ev, fields, suppressed));
+    write_stderr(&format_line(settings, EventHead { ts_ms: now, level, comp, ev }, fields, suppressed));
 }
 
 /// Log an event that is never sampled: lifecycle transitions, which are rare by nature.
 pub fn emit_always(level: Level, comp: &str, ev: &str, fields: &[Field<'_>]) {
     let settings = settings();
     if level >= settings.min_level {
-        write_stderr(&format_line(settings, now_ms(), level, comp, ev, fields, 0));
+        write_stderr(&format_line(settings, EventHead { ts_ms: now_ms(), level, comp, ev }, fields, 0));
     }
 }
 
@@ -97,7 +97,12 @@ pub fn trace_msg(comp: &str, msg: &str) {
     if settings.legacy {
         write_stderr(&redact::scrub(msg));
     } else {
-        write_stderr(&format_line(settings, now_ms(), Level::Info, comp, "trace", &[("msg", V::Str(msg))], 0));
+        write_stderr(&format_line(
+            settings,
+            EventHead { ts_ms: now_ms(), level: Level::Info, comp, ev: "trace" },
+            &[("msg", V::Str(msg))],
+            0,
+        ));
     }
 }
 
@@ -113,7 +118,7 @@ pub fn legacy_line(msg: &str) {
 /// (so it is rotated with the other logs and outlives the noisy ones), else to stderr. Returns the line length.
 pub fn record(comp: &str, ev: &str, fields: &[Field<'_>]) -> usize {
     let settings = settings();
-    let line = format_line(settings, now_ms(), Level::Info, comp, ev, fields, 0);
+    let line = format_line(settings, EventHead { ts_ms: now_ms(), level: Level::Info, comp, ev }, fields, 0);
     match request_sink() {
         Some(sink) => {
             sink.write_line(&line);

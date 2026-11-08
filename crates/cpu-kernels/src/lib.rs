@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-pub use leleka_cpu_sys::{KernelError, MAX_DOT_LEN, MULTI_MAX, Q8rRef};
+pub use leleka_cpu_sys::{AttnShape, KernelError, MAX_DOT_LEN, MULTI_MAX, Q8rRef, ScoreSpec};
 
 #[cfg(test)]
 mod tests;
@@ -15,4 +15,4 @@ mod tests;
 mod isa;
 pub use isa::{DispatchError, ISA_ENV, Isa};
 mod dispatch;
-pub use dispatch::Dispatch;
+pub use dispatch::{Dispatch, RowsShape, SwigluOaiParams};

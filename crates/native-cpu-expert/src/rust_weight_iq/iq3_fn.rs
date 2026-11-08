@@ -10,10 +10,16 @@ struct Iq3Out {
     flags: [u32; 8],
     q3: [u8; 104],
 }
+/// The fitted levels and sign bytes of block `ib`.
+struct BlockFit<'a> {
+    ib: usize,
+    l: &'a [i8; 32],
+    sign: &'a [u8; 4],
+}
 impl Iq3Out {
-    /// Stores the grid indices and signs of block `ib`; `fit` is (levels, sign bytes).
-    fn store(&mut self, g: &Grid, full: bool, y: &mut [u8], ib: usize, fit: (&[i8; 32], &[u8; 4])) -> Result<()> {
-        let (l, sign) = fit;
+    /// Stores the grid indices and signs of the block `fit` describes.
+    fn store(&mut self, g: &Grid, full: bool, y: &mut [u8], fit: BlockFit) -> Result<()> {
+        let BlockFit { ib, l, sign } = fit;
         for k in 0..8 {
             let index = g.index(&l[k * 4..k * 4 + 4])?;
             self.q3[ib * 8 + k] = index as u8;
@@ -60,7 +66,7 @@ pub(super) fn iq3(g: &Grid, kind: Kind, x: &[f32], y: &mut [u8], qw: Option<&[f3
         let at = ib * 32;
         let qb = qw.map(|q| &q[at..at + 32]);
         let Some((scale, l, sign)) = iq3_block(g, full, (&x[at..at + 32], qb), sigma) else { continue };
-        out.store(g, full, y, ib, (&l, &sign))?;
+        out.store(g, full, y, BlockFit { ib, l: &l, sign: &sign })?;
         out.scales[ib] = scale;
         if scale > maxs {
             maxs = scale;
