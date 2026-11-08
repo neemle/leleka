@@ -53,6 +53,34 @@ struct DenseGeometry {
     scratch: usize,
     device_bytes: usize,
 }
+/// The half-precision key and value bytes of one dense attention window.
+#[derive(Clone, Copy)]
+struct KvWindow<'a> {
+    keys: &'a [u8],
+    values: &'a [u8],
+}
+/// What the actor's bounded K/V ring transport reads instead of an uploaded window: the binding, the weight cache,
+/// the pending dense K/V of the candidate and its frame.
+#[derive(Clone, Copy)]
+struct RingSource<'a, 'x> {
+    binding: &'a ModelBinding,
+    cache: &'a MoeWeightCache<'x>,
+    pending: &'a DenseKv,
+    frame: &'a MtpFrame,
+}
+/// A norm weight: its host values and the resident device copy of them.
+#[derive(Clone, Copy)]
+struct NormGamma<'a, 'd> {
+    host: &'a [f32],
+    device: &'a DeviceBuffer<'d>,
+}
+/// The model binding, target session and weight cache one MTP draft step reads.
+#[derive(Clone, Copy)]
+pub(super) struct MtpStepOwners<'a, 'd, 'x> {
+    pub(super) binding: &'a ModelBinding,
+    pub(super) session: &'a QwenSession<'d>,
+    pub(super) cache: &'a MoeWeightCache<'x>,
+}
 type PackedKv = (Box<[u8]>, Box<[u8]>);
 type QGate = (Box<[f32]>, Box<[f32]>);
 #[cfg(test)]
@@ -62,40 +90,40 @@ mod reuse_gpu_tests;
 #[cfg(test)]
 mod tests;
 
-mod impl_mtpattentionready;
+mod attention_stage;
 #[allow(unused_imports)]
-pub(super) use impl_mtpattentionready::produce_kv_cell;
-mod release_transport_fn;
+pub(super) use attention_stage::produce_kv_cell;
+mod attention_transport;
 #[allow(unused_imports)]
-use release_transport_fn::attend_retained;
+use attention_transport::attend_retained;
 #[allow(unused_imports)]
-use release_transport_fn::attend_ring_retained;
+use attention_transport::attend_ring_retained;
 #[allow(unused_imports)]
-use release_transport_fn::attention_driver_error;
+use attention_transport::attention_driver_error;
 #[allow(unused_imports)]
-use release_transport_fn::close_transport;
+use attention_transport::close_transport;
 #[allow(unused_imports)]
-use release_transport_fn::gate_retained;
+use attention_transport::gate_retained;
 #[allow(unused_imports)]
-use release_transport_fn::note_transport;
+use attention_transport::note_transport;
 #[allow(unused_imports)]
-use release_transport_fn::release_transport;
+use attention_transport::release_transport;
 #[allow(unused_imports)]
-use release_transport_fn::upload_transport;
+use attention_transport::upload_transport;
 #[allow(unused_imports)]
-use release_transport_fn::upload_transport_f32;
-mod geometry_fn;
+use attention_transport::upload_transport_f32;
+mod dense_geometry;
 #[allow(unused_imports)]
-use geometry_fn::apply_gate;
+use dense_geometry::apply_gate;
 #[allow(unused_imports)]
-use geometry_fn::attend;
+use dense_geometry::attend;
 #[allow(unused_imports)]
-use geometry_fn::geometry;
+use dense_geometry::geometry;
 #[allow(unused_imports)]
-use geometry_fn::norm_rope;
+use dense_geometry::norm_rope;
 #[allow(unused_imports)]
-use geometry_fn::pack_kv;
+use dense_geometry::pack_kv;
 #[allow(unused_imports)]
-use geometry_fn::split;
+use dense_geometry::split;
 #[allow(unused_imports)]
-use geometry_fn::validate_window;
+use dense_geometry::validate_window;

@@ -97,7 +97,8 @@ fn compare_kv_cell_inner(
 ) -> Result<usize> {
     use super::super::{mtp_attention, mtp_gr};
     let read = mtp_gr::attention_read(binding, input, target, cache)?;
-    let reference = mtp_attention::MtpAttentionStage::run(binding, &read, draft, target, cache, Rc::clone(failed))?;
+    let owners = mtp_attention::MtpStepOwners { binding, session: target, cache };
+    let reference = mtp_attention::MtpAttentionStage::run(owners, &read, draft, Rc::clone(failed))?;
     let (expected_k, expected_v) = reference.pending_kv().ring_last(input.frame())?;
     let read = mtp_gr::attention_read(binding, input, target, cache)?;
     let (actual_k, actual_v) = mtp_attention::produce_kv_cell(binding, &read, target, cache)?;

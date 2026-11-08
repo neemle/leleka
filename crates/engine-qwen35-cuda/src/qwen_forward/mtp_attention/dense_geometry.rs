@@ -57,18 +57,17 @@ fn norm_rope_launch(
 pub(super) fn norm_rope(
     context: &Context<'_>,
     values: &[f32],
-    gamma: &[f32],
-    gamma_device: &DeviceBuffer<'_>,
+    gamma: NormGamma<'_, '_>,
     position: u32,
     query: bool,
 ) -> Result<Box<[f32]>> {
     let count = if query { Q } else { KV };
     validate_values(values, count)?;
-    validate_values(gamma, 256)?;
+    validate_values(gamma.host, 256)?;
     let x = upload(context, values)?;
     let mut norm = allocate(context, count)?;
     let mut rope = allocate(context, count)?;
-    let result = norm_rope_launch(context, (&x, gamma_device), (&mut norm, &mut rope), (position, query));
+    let result = norm_rope_launch(context, (&x, gamma.device), (&mut norm, &mut rope), (position, query));
     let cleanup = release([x, norm, rope]);
     let result = result?;
     cleanup?;

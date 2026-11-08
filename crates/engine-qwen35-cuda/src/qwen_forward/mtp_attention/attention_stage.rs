@@ -51,7 +51,7 @@ fn packed_kv(
     let v = project(context, binding, MtpRole::ValueProjection, input.mixed(), cache)?;
     let kgamma = f32_weights(binding, MtpRole::KeyNorm, cache)?;
     let (_, _, _, kw) = cache.mtp_matrix(binding, context, MtpRole::KeyNorm)?;
-    let k = norm_rope(context, &k, &kgamma, kw, position, false)?;
+    let k = norm_rope(context, &k, NormGamma { host: &kgamma, device: kw }, position, false)?;
     pack_kv(context, &k, &v)
 }
 /// Q and its gate: the query projection split, then the Q norm/rope.
@@ -65,7 +65,7 @@ fn query_gate(
     let (q, gate) = split(context, &full)?;
     let qgamma = f32_weights(binding, MtpRole::QueryNorm, cache)?;
     let (_, _, _, qw) = cache.mtp_matrix(binding, context, MtpRole::QueryNorm)?;
-    Ok((norm_rope(context, &q, &qgamma, qw, position, true)?, gate))
+    Ok((norm_rope(context, &q, NormGamma { host: &qgamma, device: qw }, position, true)?, gate))
 }
 /// Frame, prior and descriptor admission, then the context and the budget of the temporary buffers.
 fn admit_run<'a, 'd>(
@@ -135,11 +135,13 @@ fn attend_selected<'ctx>(
     q: &[f32],
     window: Option<PackedKv>,
     (geometry, failed): (&DenseGeometry, Rc<Cell<bool>>),
-    (binding, cache, pending, frame): (&ModelBinding, &MoeWeightCache<'_>, &DenseKv, &MtpFrame),
+    ring: RingSource<'_, '_>,
 ) -> Result<RetainedAttended<'ctx>> {
     match window {
-        Some((keys, values)) => attend_retained(context, q, &keys, &values, geometry, failed),
-        None => attend_ring_retained(context, q, geometry, failed, binding, cache, pending, frame),
+        Some((keys, values)) => {
+            attend_retained(context, q, KvWindow { keys: &keys, values: &values }, geometry, failed)
+        }
+        None => attend_ring_retained(context, q, geometry, failed, ring),
     }
 }
 fn revalidate(
@@ -159,20 +161,20 @@ fn ready(input: &MtpAttentionRead, output: Box<[f32]>, pending: DenseKv) -> Resu
 }
 impl MtpAttentionStage {
     pub(in super::super) fn run(
-        binding: &ModelBinding,
+        owners: MtpStepOwners<'_, '_, '_>,
         input: &MtpAttentionRead,
         draft: &MtpSession,
-        session: &QwenSession<'_>,
-        cache: &MoeWeightCache<'_>,
         failed: Rc<Cell<bool>>,
     ) -> Result<MtpAttentionReady> {
+        let MtpStepOwners { binding, session, cache } = owners;
         let (prior, geometry, context, ring_enabled) = admit_run(binding, input, (draft, session), cache)?;
         let (key, value) = packed_kv(context, binding, input, (geometry.position, cache))?;
         let pending = prior.append(input.frame(), key, value)?;
         let window = host_window((binding, context, cache), (&pending, input.frame(), &geometry), ring_enabled)?;
         let (q, gate) = query_gate(context, binding, input, (geometry.position, cache))?;
         let attended = (&geometry, failed);
-        let attention = attend_selected(context, &q, window, attended, (binding, cache, &pending, input.frame()))?;
+        let ring = RingSource { binding, cache, pending: &pending, frame: input.frame() };
+        let attention = attend_selected(context, &q, window, attended, ring)?;
         let output = gated_output(context, (binding, session, cache), input.frame(), (attention, &gate))?;
         revalidate(binding, input, (draft, session))?;
         ready(input, output, pending)

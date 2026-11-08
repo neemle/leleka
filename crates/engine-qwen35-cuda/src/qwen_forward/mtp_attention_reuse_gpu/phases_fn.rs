@@ -23,6 +23,10 @@ impl Tiny {
         let (keys, values) = half_kv(1, false);
         Self { query: vec![0.125; Q], gate: vec![0.25; Q], keys, values, shape: geometry(0).unwrap() }
     }
+    /// The one-cell key and value window.
+    fn window(&self) -> KvWindow<'_> {
+        KvWindow { keys: &self.keys, values: &self.values }
+    }
 }
 
 fn bits(values: &[f32]) -> Vec<u32> {
@@ -48,7 +52,8 @@ impl<'c> Env<'c> {
         let attend = AttendInput { query: &query, keys: &keys, values: &values, position };
         let legacy = original_transfer_chain(context, attend, &gate, matrix);
         let charged = context.allocated_bytes();
-        let attended = attend_retained(context, &query, &keys, &values, &shape, self.failed.clone()).unwrap();
+        let window = KvWindow { keys: &keys, values: &values };
+        let attended = attend_retained(context, &query, window, &shape, self.failed.clone()).unwrap();
         exact(attended.values(), &legacy.0);
         assert_eq!(context.allocated_bytes(), charged + Q * 4);
         let gated = gate_retained(context, attended, &gate).unwrap();
@@ -80,7 +85,7 @@ impl<'c> Env<'c> {
     pub(super) fn attend_shape_refusals(&self, t: &Tiny) {
         let (context, shape, failed) = (self.context, &t.shape, &self.failed);
         let attend = |query: &[f32], keys: &[u8], values: &[u8]| {
-            attend_retained(context, query, keys, values, shape, failed.clone()).err()
+            attend_retained(context, query, KvWindow { keys, values }, shape, failed.clone()).err()
         };
         assert_eq!(attend(&t.query[..Q - 1], &t.keys, &t.values), Some(Error::InvalidDimension));
         let mut bad_query = t.query.clone();
@@ -101,8 +106,7 @@ impl<'c> Env<'c> {
             attend_retained(
                 self.context,
                 &vec![f32::MAX; Q],
-                &0x7bffu16.to_le_bytes().repeat(512),
-                &t.values,
+                KvWindow { keys: &0x7bffu16.to_le_bytes().repeat(512), values: &t.values },
                 &t.shape,
                 self.failed.clone()
             )
@@ -113,7 +117,7 @@ impl<'c> Env<'c> {
         assert!(!self.failed.get());
     }
     fn attended(&self, t: &Tiny) -> RetainedAttended<'c> {
-        attend_retained(self.context, &t.query, &t.keys, &t.values, &t.shape, self.failed.clone()).unwrap()
+        attend_retained(self.context, &t.query, t.window(), &t.shape, self.failed.clone()).unwrap()
     }
     pub(super) fn abandoned_owners(&self, t: &Tiny) {
         // Successful abandoned owners exercise the new Drop fallback. This is
@@ -170,7 +174,7 @@ impl<'c> Env<'c> {
         let charged = context.allocated_bytes();
         self.failed.set(true);
         assert_eq!(
-            attend_retained(context, &t.query, &t.keys, &t.values, &t.shape, self.failed.clone()).err(),
+            attend_retained(context, &t.query, t.window(), &t.shape, self.failed.clone()).err(),
             Some(Error::CudaExecution)
         );
         assert_eq!(gated.buffer(context).err(), Some(Error::CudaExecution));

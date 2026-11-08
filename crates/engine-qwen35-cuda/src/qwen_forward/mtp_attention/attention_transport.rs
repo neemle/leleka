@@ -95,15 +95,15 @@ impl<'ctx> AttendBuffers<'ctx> {
         context: &'ctx Context<'ctx>,
         query: &[f32],
         failed: &Cell<bool>,
-        (binding, cache, pending, frame): (&ModelBinding, &MoeWeightCache<'_>, &DenseKv, &MtpFrame),
+        ring: RingSource<'_, '_>,
     ) -> Result<Box<[f32]>> {
         self.q = Some(upload_transport_f32(context, query, failed)?);
         self.y = Some(allocate(context, Q)?);
-        cache.attend_mtp_kv(
-            binding,
+        ring.cache.attend_mtp_kv(
+            ring.binding,
             context,
-            pending,
-            frame,
+            ring.pending,
+            ring.frame,
             self.q.as_ref().ok_or(Error::CudaExecution)?,
             self.y.as_mut().ok_or(Error::CudaExecution)?,
         )?;
@@ -129,11 +129,11 @@ fn finish_retained<'ctx>(
 pub(super) fn attend_retained<'ctx>(
     context: &'ctx Context<'ctx>,
     query: &[f32],
-    keys: &[u8],
-    values: &[u8],
+    window: KvWindow<'_>,
     geometry: &DenseGeometry,
     failed: Rc<Cell<bool>>,
 ) -> Result<RetainedAttended<'ctx>> {
+    let KvWindow { keys, values } = window;
     if failed.get() {
         return Err(Error::CudaExecution);
     }
@@ -150,16 +150,12 @@ pub(super) fn attend_retained<'ctx>(
 }
 // Numeric query/attend/gate/output remains the existing sequence. Only the
 // canonical K/V ownership moves to the actor's bounded transport mirror.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn attend_ring_retained<'ctx>(
     context: &'ctx Context<'ctx>,
     query: &[f32],
     geometry: &DenseGeometry,
     failed: Rc<Cell<bool>>,
-    binding: &ModelBinding,
-    cache: &MoeWeightCache<'_>,
-    pending: &DenseKv,
-    frame: &MtpFrame,
+    ring: RingSource<'_, '_>,
 ) -> Result<RetainedAttended<'ctx>> {
     if failed.get() {
         return Err(Error::CudaExecution);
@@ -167,7 +163,7 @@ pub(super) fn attend_ring_retained<'ctx>(
     validate_values(query, Q)?;
     preflight(context, geometry.device_bytes.checked_sub(2 * geometry.half_bytes).ok_or(Error::Overflow)?)?;
     let mut buffers = AttendBuffers::default();
-    let result = buffers.attend_ring(context, query, &failed, (binding, cache, pending, frame));
+    let result = buffers.attend_ring(context, query, &failed, ring);
     note_transport(&result, &failed);
     let cleanup = release_transport([buffers.q], &failed);
     finish_retained(context, (result, cleanup), buffers.y, failed)

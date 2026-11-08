@@ -70,14 +70,9 @@ fn run_blocks(
     transport_failed: &Rc<Cell<bool>>,
 ) -> Result<MtpBlocks> {
     let read = super::super::mtp_gr::attention_read(binding, input, session, cache)?;
-    let attention = super::super::mtp_attention::MtpAttentionStage::run(
-        binding,
-        &read,
-        draft,
-        session,
-        cache,
-        Rc::clone(transport_failed),
-    )?;
+    let owners = super::super::mtp_attention::MtpStepOwners { binding, session, cache };
+    let attention =
+        super::super::mtp_attention::MtpAttentionStage::run(owners, &read, draft, Rc::clone(transport_failed))?;
     let mlp = super::super::mtp_gr::mlp_read(binding, &attention, session, cache)?;
     let block =
         super::super::mtp_experts::MtpExpertStage::run(binding, &mlp, session, cache, Rc::clone(transport_failed))?;
