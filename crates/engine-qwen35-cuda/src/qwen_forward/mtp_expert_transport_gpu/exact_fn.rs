@@ -219,28 +219,30 @@ fn shared_observed<'a>(i: usize, expected: &'a Original, parts: &'a [f32]) -> (R
         _ => (Role::Combined, &expected.combined),
     }
 }
-pub(super) fn compare_observed(
-    ctx: &Context<'_>,
-    bank: &DeviceBuffer<'_>,
-    w: [&DeviceBuffer<'_>; 4],
-    mixed: &[f32],
-    expected: &Original,
-    failed: Rc<Cell<bool>>,
-) {
-    let (output, observed) = compose_observed(ctx, bank, w, mixed, IDS, ROUTE, failed).unwrap();
-    assert_eq!(observed.len(), 38);
-    let parts: Vec<f32> = expected.routed.iter().flat_map(|v| v.iter().copied()).collect();
-    let mut words = 0;
-    for (i, (role, value)) in observed.iter().enumerate() {
-        let (expected_role, original) =
-            if i < 30 { routed_stage(i, expected) } else { shared_observed(i - 30, expected, &parts) };
-        assert!(*role == expected_role);
-        exact(value, original);
-        words += value.len();
+impl Env<'_> {
+    /// Every observed stage of the composed block equals the original baseline, bit for bit.
+    pub(super) fn compare_observed(
+        &self,
+        bank: &DeviceBuffer<'_>,
+        w: [&DeviceBuffer<'_>; 4],
+        mixed: &[f32],
+        expected: &Original,
+    ) {
+        let (output, observed) = compose_observed(self.ctx, bank, w, mixed, IDS, ROUTE, self.failed.clone()).unwrap();
+        assert_eq!(observed.len(), 38);
+        let parts: Vec<f32> = expected.routed.iter().flat_map(|v| v.iter().copied()).collect();
+        let mut words = 0;
+        for (i, (role, value)) in observed.iter().enumerate() {
+            let (expected_role, original) =
+                if i < 30 { routed_stage(i, expected) } else { shared_observed(i - 30, expected, &parts) };
+            assert!(*role == expected_role);
+            exact(value, original);
+            words += value.len();
+        }
+        assert_eq!(words, 80_001);
+        // Also bind the externally returned finite block to the original baseline.
+        exact(&output, &expected.combined);
     }
-    assert_eq!(words, 80_001);
-    // Also bind the externally returned finite block to the original baseline.
-    exact(&output, &expected.combined);
 }
 pub(super) fn refusal<T>(result: Result<T>, error: Error, ctx: &Context<'_>, charge: usize, count: &Cell<usize>) {
     assert_eq!(result.err(), Some(error));

@@ -38,7 +38,7 @@ fn retained_mtp_experts_match_original_s2_shared_and_combine_and_clean_abort() {
     env.corrupt_shared(&fixture.bank, (w, 2), (&mixed, fixture.shared_bytes[2].clone()), (34, 0x7c00u16.to_le_bytes()));
     env.corrupt_shared(&fixture.bank, (w, 3), (&mixed, fixture.shared_bytes[3].clone()), (2, 0x7fc0u16.to_le_bytes()));
     assert!(!env.failed.get());
-    private_owner_guards(&ctx, &fixture.bank, w, &mixed, env.failed.clone(), &env.refusals);
+    env.private_owner_guards(&fixture.bank, w, &mixed);
     assert_eq!(ctx.allocated_bytes(), fixture.charge);
     env.foreign_and_low(&device, &fixture.bank, w, &mixed);
     let refusals = env.conclude(fixture, &mixed);
@@ -81,8 +81,6 @@ use exact_fn::bank_fixture;
 #[allow(unused_imports)]
 use exact_fn::bytes;
 #[allow(unused_imports)]
-use exact_fn::compare_observed;
-#[allow(unused_imports)]
 use exact_fn::exact;
 #[allow(unused_imports)]
 use exact_fn::matrix;
@@ -96,7 +94,5 @@ use exact_fn::refusal;
 use exact_fn::scalar_matrix;
 #[allow(unused_imports)]
 use exact_fn::unchanged;
-#[path = "mtp_expert_transport_gpu/private_owner_guards_fn.rs"]
-mod private_owner_guards_fn;
-#[allow(unused_imports)]
-use private_owner_guards_fn::private_owner_guards;
+#[path = "mtp_expert_transport_gpu/owner_guards.rs"]
+mod owner_guards;

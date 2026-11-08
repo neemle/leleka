@@ -37,29 +37,26 @@ fn slot_guards(
     let charge = ctx.allocated_bytes();
     refusal(packed.combine(t, weights, &scaled), Error::IdentityMismatch, ctx, charge, count);
 }
-pub(super) fn private_owner_guards(
-    ctx: &Context<'_>,
-    bank: &DeviceBuffer<'_>,
-    w: [&DeviceBuffer<'_>; 4],
-    mixed: &[f32],
-    failed: Rc<Cell<bool>>,
-    count: &Cell<usize>,
-) {
-    let starting = ctx.allocated_bytes();
-    let mut t = Transport::new(ctx, failed.clone()).unwrap();
-    let mut rival = Transport::new(ctx, failed).unwrap();
-    let input = t.upload(mixed).unwrap();
-    let mut packed = Packed::new(&mut t, IDS).unwrap();
-    gate_guards(ctx, (&mut t, &mut rival), (w[0], input), count);
-    slot_guards(ctx, &mut t, &mut packed, (bank, w, input), count);
-    let rival_input = rival.upload(mixed).unwrap();
-    let (rq, rs) = rival.quantize(rival_input, false).unwrap();
-    let foreign_invocation = routed(&mut rival, bank, 0, IDS[0], rq, rs).unwrap();
-    let charge = ctx.allocated_bytes();
-    refusal(packed.pack(&mut t, foreign_invocation), Error::IdentityMismatch, ctx, charge, count);
-    assert_eq!(packed.next, 0);
-    // Abort both actual partially completed invocations; no detached constructor.
-    assert_eq!(t.finish::<()>(Err(Error::IdentityMismatch)), Err(Error::IdentityMismatch));
-    rival.finish(Ok(())).unwrap();
-    assert_eq!(ctx.allocated_bytes(), starting);
+impl Env<'_> {
+    /// Private-owner guards: a foreign, released or wrong-slot product is never accepted by another transport.
+    pub(super) fn private_owner_guards(&self, bank: &DeviceBuffer<'_>, w: [&DeviceBuffer<'_>; 4], mixed: &[f32]) {
+        let (ctx, count) = (self.ctx, &self.refusals);
+        let starting = ctx.allocated_bytes();
+        let mut t = Transport::new(ctx, self.failed.clone()).unwrap();
+        let mut rival = Transport::new(ctx, self.failed.clone()).unwrap();
+        let input = t.upload(mixed).unwrap();
+        let mut packed = Packed::new(&mut t, IDS).unwrap();
+        gate_guards(ctx, (&mut t, &mut rival), (w[0], input), count);
+        slot_guards(ctx, &mut t, &mut packed, (bank, w, input), count);
+        let rival_input = rival.upload(mixed).unwrap();
+        let (rq, rs) = rival.quantize(rival_input, false).unwrap();
+        let foreign_invocation = routed(&mut rival, bank, 0, IDS[0], rq, rs).unwrap();
+        let charge = ctx.allocated_bytes();
+        refusal(packed.pack(&mut t, foreign_invocation), Error::IdentityMismatch, ctx, charge, count);
+        assert_eq!(packed.next, 0);
+        // Abort both actual partially completed invocations; no detached constructor.
+        assert_eq!(t.finish::<()>(Err(Error::IdentityMismatch)), Err(Error::IdentityMismatch));
+        rival.finish(Ok(())).unwrap();
+        assert_eq!(ctx.allocated_bytes(), starting);
+    }
 }

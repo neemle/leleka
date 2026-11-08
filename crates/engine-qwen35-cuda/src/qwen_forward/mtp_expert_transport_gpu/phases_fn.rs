@@ -38,7 +38,7 @@ impl<'c> Env<'c> {
             assert_eq!(ctx.allocated_bytes(), self.charge);
             // DEV provides test-only observation of actual serving-produced finite
             // witnesses; no unverified host/device pair enters the serving path.
-            compare_observed(ctx, bank, w, &mixed, &expected, self.failed.clone());
+            self.compare_observed(bank, w, &mixed, &expected);
             assert_eq!(ctx.allocated_bytes(), self.charge);
             assert!(!self.failed.get());
             println!(

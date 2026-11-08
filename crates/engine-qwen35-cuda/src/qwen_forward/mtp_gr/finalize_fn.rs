@@ -29,6 +29,13 @@ fn admit_final_inputs(
     Ok(())
 }
 
+/// The MTP block output and the MLP-ready streams the final chain composes into the draft's final mixed row.
+#[derive(Clone, Copy)]
+struct FinalStageInputs<'a> {
+    block: &'a MtpBlock,
+    input: &'a MtpMlpReady,
+}
+
 pub(in super::super) fn finalize(
     binding: &ModelBinding,
     block: &MtpBlock,
@@ -40,7 +47,7 @@ pub(in super::super) fn finalize(
     let _owner_wall_scope =
         crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gr);
     let failed = Rc::new(Cell::new(false));
-    let result = finalize_checked(binding, block, input, session, cache, &failed);
+    let result = finalize_checked(binding, FinalStageInputs { block, input }, session, cache, &failed);
     if matches!(result, Err(Error::CudaExecution)) {
         failed.set(true);
     }
@@ -51,17 +58,17 @@ pub(in super::super) fn finalize(
 }
 fn finalize_checked(
     binding: &ModelBinding,
-    block: &MtpBlock,
-    input: &MtpMlpReady,
+    stage: FinalStageInputs<'_>,
     session: &QwenSession<'_>,
     cache: &MoeWeightCache<'_>,
     failed: &Rc<Cell<bool>>,
 ) -> Result<MtpDraftFinal> {
+    let FinalStageInputs { block, input } = stage;
     let frame = input.frame().clone();
     admit_final_inputs(binding, block, input, session)?;
     let context = session.mtp_context()?;
     cache.validate(binding, context)?;
-    let candidate = final_chain(context, binding, cache, (block, input), failed)?;
+    let candidate = final_chain(context, binding, cache, stage, failed)?;
     frame.validate(binding, session)?;
     cache.validate(binding, context)?;
     if !frame.same(input.frame()) || !frame.same(block.frame()) {
@@ -86,9 +93,10 @@ fn final_chain(
     context: &Context<'_>,
     binding: &ModelBinding,
     cache: &MoeWeightCache<'_>,
-    (block, input): (&MtpBlock, &MtpMlpReady),
+    stage: FinalStageInputs<'_>,
     failed: &Rc<Cell<bool>>,
 ) -> Result<mtp_final_transport::Candidate> {
+    let FinalStageInputs { block, input } = stage;
     let gamma = f32_weights(binding, MtpRole::FinalNorm, cache)?;
     let matrices = [
         final_matrix(cache, binding, context, MtpRole::FinalNorm, (MtpKind::F32, 1, STREAMS))?,
