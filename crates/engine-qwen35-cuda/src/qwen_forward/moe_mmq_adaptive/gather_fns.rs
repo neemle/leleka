@@ -61,9 +61,12 @@ impl<'ctx> Walk<'_, '_, 'ctx> {
                 self.after_gather(activation, formats, raw, health, source, &mut observed_cancel, pairs)
             };
         match ephemeral_slot {
-            Some(slot) => {
-                cache.with_ephemeral_triplet_routed_source(binding, source, 0, slot, &cancel_observed, consume)
-            }
+            Some(slot) => cache.with_ephemeral_triplet_routed_source(
+                crate::qwen_forward::moe_weight_cache::TripletLoanRequest { binding, member: 0, slot },
+                source,
+                &cancel_observed,
+                consume,
+            ),
             None => cache.with_adaptive_triplet_routed_source(binding, source, 0, consume),
         }
     }

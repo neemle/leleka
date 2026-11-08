@@ -30,16 +30,15 @@ impl<'ctx> EphemeralRoutedOwner<'ctx> {
     }
     pub(in super::super) fn with_triplet_inner<'source, 'group, T>(
         &mut self,
-        slot: usize,
-        binding: &ModelBinding,
+        request: TripletLoanRequest<'_>,
         source: &mut MoeRoutedSourceScope<'source, 'group>,
-        member: usize,
         consume: impl FnOnce(
             [&DeviceBuffer<'ctx>; 3],
             [MoeWeightDescriptor; 3],
             &mut MoeRoutedSourceScope<'source, 'group>,
         ) -> Result<T>,
     ) -> Result<T> {
+        let TripletLoanRequest { binding, member, slot } = request;
         self.validate_slot(binding, slot)?;
         let fresh = Self::keys(binding, source, member)?;
         let (keys, buffers) = self.loan_completed(slot, &fresh)?;

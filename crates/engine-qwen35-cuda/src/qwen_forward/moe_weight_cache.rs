@@ -42,7 +42,7 @@ pub(crate) use cache_strata_adaptive::AdaptiveWitness;
 #[path = "cache_original_verify.rs"]
 mod cache_original_verify;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(in crate::qwen_forward) use cache_ephemeral_routed::observe_cancel;
+pub(in crate::qwen_forward) use cache_ephemeral_routed::{TripletLoanRequest, observe_cancel};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use cache_original_verify::SharedKeys;
 use std::collections::HashMap;
