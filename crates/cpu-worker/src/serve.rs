@@ -226,7 +226,8 @@ fn generate<D: Decoder, W: Write>(
     let prompt_ms = started.elapsed().as_secs_f64() * 1000.0;
     let prompt_tokens = request.prompt.len() as u64;
     let Some(reused) = reused else {
-        let cancelled = protocol::done_line(0, prompt_tokens, prompt_ms, 0.0, Finish::Cancel, 0);
+        let phases = protocol::PhaseMs { prompt_ms, decode_ms: 0.0 };
+        let cancelled = protocol::done_line(0, prompt_tokens, phases, Finish::Cancel, 0);
         return Ok(write_line(output, &cancelled)?);
     };
     write_line(output, &protocol::reused_line(reused))?;
@@ -259,7 +260,8 @@ fn decode_and_finish<D: Decoder, W: Write>(
     decoding.log(decode_started);
     let decode_ms = decode_started.elapsed().as_secs_f64() * 1000.0;
     let (generated, reused) = (decoding.generated, prompt.reused as u64);
-    let done = protocol::done_line(generated, prompt.tokens, prompt.ms, decode_ms, finish, reused);
+    let phases = protocol::PhaseMs { prompt_ms: prompt.ms, decode_ms };
+    let done = protocol::done_line(generated, prompt.tokens, phases, finish, reused);
     write_line(output, &done)?;
     Ok(())
 }

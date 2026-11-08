@@ -94,7 +94,8 @@ fn random_request(
     let stop = (rng.below(8) == 0).then(|| rng.below(3) as usize);
     let generated = gen_tokens(step, 1 + rng.below(8) as usize);
     let ctx = format!("seed {seed} step {step}");
-    let run = w.request(&ids, &[], cvec, &generated, stop, 8).unwrap_or_else(|e| panic!("{ctx}: {e}"));
+    let run =
+        w.request(ReplayedRequest::new(&ids, &[], cvec), &generated, stop, 8).unwrap_or_else(|e| panic!("{ctx}: {e}"));
     cov.paths[resume_path(&run.start)] += 1;
     cov.parks += w.mgr.take_events().iter().filter(|e| e.contains("parked ")).count();
     let live = !run.consumed.is_empty();

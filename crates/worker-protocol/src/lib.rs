@@ -48,7 +48,11 @@ thing"
     }
 
     fn assert_done_line_round_trips(finish: Finish) {
-        let line = lines::done_line(12, 300, 45.12, 88.26, finish, 200);
+        let phases = lines::PhaseMs {
+            prompt_ms: 45.12,
+            decode_ms: 88.26,
+        };
+        let line = lines::done_line(12, 300, phases, finish, 200);
         let Some(Event::Done(done)) = parse_line(&line).unwrap() else {
             panic!("{line}")
         };

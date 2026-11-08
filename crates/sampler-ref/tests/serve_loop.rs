@@ -11,7 +11,7 @@
 
 use leleka_sampler_ref::{
     chain::{SamplerParams, sample_row},
-    coupled::{COUPLED_HIST_CAP, coupled_draft_cell, coupled_draft_sample},
+    coupled::{COUPLED_HIST_CAP, DraftHead, RingSlot, coupled_draft_cell, coupled_draft_sample},
     serve::{ServeSampling, settle_window, window_rows},
 };
 
@@ -184,7 +184,8 @@ impl<'a> SpecLoop<'a> {
     }
 
     /// One coupled draft: the subset head sees only the ids of its subset.
-    fn coupled(&self, params: &SamplerParams, ring: &mut [i32], logits: Vec<f32>, j: usize, cell: i64) -> (i32, f32) {
+    fn coupled(&self, ring: &mut [i32], logits: Vec<f32>, j: usize, cell: i64) -> (i32, f32) {
+        let params = self.sampling.draft_params().expect("a coupled draft has sampling parameters");
         let (mut l, map): (Vec<f32>, Option<&[i32]>) = if self.spec.subset {
             let picked = self.sub_to_id.iter().map(|&id| logits[id as usize]).collect();
             (picked, Some(&self.sub_to_id[..]))
@@ -192,8 +193,8 @@ impl<'a> SpecLoop<'a> {
             (logits, None)
         };
         let inv = self.spec.subset.then_some(&self.id_to_sub[..]);
-        let (cap, j, step) = (COUPLED_HIST_CAP, j as i32, cell as i32);
-        let d = coupled_draft_sample(&mut l, map, inv, V, params, ring, cap, j, step);
+        let head = DraftHead { sub_to_id: map, id_to_sub: inv, id_vocab: V, params };
+        let d = coupled_draft_sample(&mut l, &head, ring, RingSlot { cap: COUPLED_HIST_CAP, j: j as i32 }, cell as i32);
         (d.id, d.prob)
     }
 
@@ -201,7 +202,7 @@ impl<'a> SpecLoop<'a> {
         let cell = coupled_draft_cell(self.p, a as i32, j as i32);
         let logits = draft_logits(ctx, cell, self.spec.noise);
         match self.sampling.draft_params() {
-            Some(params) => self.coupled(params, ring, logits, j, cell),
+            Some(_) => self.coupled(ring, logits, j, cell),
             None => argmax_draft(&logits),
         }
     }

@@ -152,12 +152,12 @@ pub const fn smem2_bytes() -> u32 {
 
 /// The Q4 K pool, a head dimension or head ratio other than the Qwen one, an empty selection and a missing page table
 /// are refused before any kernel is chosen.
-fn pools_admitted(pools: &PoolPresence, shapes: &Shapes, cap: i64, have_ids_and_steps: bool) -> bool {
+fn pools_admitted(pools: &PoolPresence, shapes: &Shapes, cap: i64, has_ids_and_steps: bool) -> bool {
     !(pools.k_q4
         || shapes.head_dim != HD
         || shapes.n_head != G * shapes.n_head_kv
         || cap <= 0
-        || !have_ids_and_steps
+        || !has_ids_and_steps
         || !pools.page_table)
 }
 
@@ -182,20 +182,20 @@ fn int8_kernel(pools: &PoolPresence, switches: &SelectSwitches, turing: bool) ->
 }
 
 /// Literal port of `qsa_prompt_attn_batch`'s decision tree for CUDA. `cap` is the selection stride
-/// (`ids [n_q, cap]`), `have_ids_and_steps` the null test of the two selection arrays.
+/// (`ids [n_q, cap]`), `has_ids_and_steps` the null test of the two selection arrays.
 pub fn select(
     pools: PoolPresence,
     shapes: Shapes,
-    cap: i64,
-    have_ids_and_steps: bool,
+    selection: SelectionArrays,
     device: DeviceCaps,
     switches: SelectSwitches,
 ) -> Option<PromptAttnKernel> {
+    let SelectionArrays { cap, has_ids_and_steps } = selection;
     let cc = if switches.qsa_warp_arm { 75 } else { 10 * device.cc_major + device.cc_minor };
     if cc < 75 {
         return None;
     }
-    if !pools_admitted(&pools, &shapes, cap, have_ids_and_steps) {
+    if !pools_admitted(&pools, &shapes, cap, has_ids_and_steps) {
         return None;
     }
     let kernel = kernel_for_pools(&pools, &switches, cc < 80)?;

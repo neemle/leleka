@@ -5,5 +5,5 @@
 pub use leleka_worker_protocol::command::{Command, Generate, parse_command};
 pub use leleka_worker_protocol::events::Finish;
 pub use leleka_worker_protocol::lines::{
-    done_line, error_line, progress_line, ready_line, reused_line, token_line,
+    PhaseMs, done_line, error_line, progress_line, ready_line, reused_line, token_line,
 };

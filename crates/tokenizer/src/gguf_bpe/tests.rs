@@ -29,7 +29,7 @@ fn tiny() -> GgufBpe {
     ];
     let t: Vec<&str> = tokens.iter().map(String::as_str).collect();
     let m: Vec<&str> = merges.iter().map(String::as_str).collect();
-    GgufBpe::from_parts(&t, &types, &m, None, None, None).unwrap()
+    GgufBpe::from_parts(&t, &types, &m, SpecialIds::default()).unwrap()
 }
 
 #[test]
@@ -140,10 +140,10 @@ fn bad_vocabularies_are_refused() {
     let all: Vec<String> = chars.iter().map(|c| c.to_string()).collect();
     let t: Vec<&str> = all.iter().map(String::as_str).collect();
     let ok_types = vec![1i64; t.len()];
-    assert!(GgufBpe::from_parts(&t, &ok_types, &[], None, None, None).is_ok());
-    assert!(GgufBpe::from_parts(&t[1..], &ok_types[1..], &[], None, None, None).is_err());
-    assert!(GgufBpe::from_parts(&t, &ok_types[1..], &[], None, None, None).is_err());
-    assert!(GgufBpe::from_parts(&t, &ok_types, &["nospace"], None, None, None).is_err());
-    assert!(GgufBpe::from_parts(&t, &ok_types, &["zz yy"], None, None, None).is_err());
-    assert!(GgufBpe::from_parts(&t, &ok_types, &[], Some(9999), None, None).is_err());
+    assert!(GgufBpe::from_parts(&t, &ok_types, &[], SpecialIds::default()).is_ok());
+    assert!(GgufBpe::from_parts(&t[1..], &ok_types[1..], &[], SpecialIds::default()).is_err());
+    assert!(GgufBpe::from_parts(&t, &ok_types[1..], &[], SpecialIds::default()).is_err());
+    assert!(GgufBpe::from_parts(&t, &ok_types, &["nospace"], SpecialIds::default()).is_err());
+    assert!(GgufBpe::from_parts(&t, &ok_types, &["zz yy"], SpecialIds::default()).is_err());
+    assert!(GgufBpe::from_parts(&t, &ok_types, &[], SpecialIds { bos: Some(9999), ..SpecialIds::default() }).is_err());
 }

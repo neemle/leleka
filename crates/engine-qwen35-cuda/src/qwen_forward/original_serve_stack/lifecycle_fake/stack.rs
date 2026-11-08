@@ -1,7 +1,7 @@
 //! `FakeStack`: the request-level seams of the stack over the scripted device.
 use super::super::{
-    PrefixConfig, PrefixServe, PromptOptions, PromptPath, PromptPlan, RequestOwners, ServeDevice, ServeError,
-    ServeRequest, original_serve_residency, plan_error, run_request,
+    PlanLimits, PrefixConfig, PrefixServe, PromptOptions, PromptPath, PromptPlan, RequestOwners, ResumePoint,
+    ServeDevice, ServeError, ServeRequest, original_serve_residency, plan_error, run_request,
 };
 use super::{FakeBlock, FakeDevice, FakeState, GRID, VOCAB};
 use crate::backend::original_prompt::PromptAction;
@@ -107,11 +107,9 @@ impl FakeStack {
         let plan = PromptPlan::new_in_context(
             crate::qwen_forward::contract::serving_cells(),
             tokens,
-            resume,
+            ResumePoint::at(resume),
             None,
-            None,
-            options,
-            self.capacity,
+            PlanLimits::new(options, self.capacity),
         );
         plan.map_err(plan_error).map_err(SpecError::Forward)
     }

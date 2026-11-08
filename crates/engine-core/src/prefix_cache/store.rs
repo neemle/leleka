@@ -155,6 +155,19 @@ pub struct Candidate {
     frontier: bool,
 }
 
+/// The payloads of a node being inserted: its recurrent state and the blocks the store did not hold yet.
+pub struct NodePayload<N, B> {
+    pub state: N,
+    pub blocks: Vec<(usize, B)>,
+}
+
+/// The tail of a tail node: the cells after the last full block, and the end (in tokens) of the tail node that must
+/// stay standing when this one supersedes the others of its history (`None`: none is kept).
+pub struct KeptTail<B> {
+    pub tail: B,
+    pub keep_end: Option<usize>,
+}
+
 struct Scored {
     key: u64,
     /// Expected tokens saved per byte freed (the order victims are taken in).

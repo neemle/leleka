@@ -3,7 +3,7 @@
 use super::*;
 
 fn cuts(tokens: &[u32], resume: usize, o: PromptOptions, capacity: usize) -> Vec<(usize, usize)> {
-    PromptPlan::new(tokens, resume, None, None, o, capacity)
+    PromptPlan::new(tokens, ResumePoint::at(resume), None, PlanLimits::new(o, capacity))
         .unwrap()
         .filter(|a| a.path != PromptPath::FinalSeed)
         .map(|a| (a.first, a.count))
@@ -60,7 +60,11 @@ fn a_grid_must_be_a_multiple_of_256_within_the_admitted_capacity() {
         (512, 256, false),
     ] {
         let o = PromptOptions { grid, force_batched: true, ..PromptOptions::original_mode17(262144) };
-        assert_eq!(PromptPlan::new(&tokens, 0, None, None, o, capacity).is_ok(), ok, "grid {grid} capacity {capacity}");
+        assert_eq!(
+            PromptPlan::new(&tokens, ResumePoint::START, None, PlanLimits::new(o, capacity)).is_ok(),
+            ok,
+            "grid {grid} capacity {capacity}"
+        );
     }
 }
 

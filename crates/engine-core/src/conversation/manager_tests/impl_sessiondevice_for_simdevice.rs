@@ -73,8 +73,9 @@ pub(super) fn world(options: ConversationOptions, ple: bool) -> World {
     let g = world_geometry();
     let mut mem = HostMemory::new();
     let pages = (MAX_CELLS / PAGE) as i64;
-    let main = Fixture::with_geometry(&mut mem, KvLayer::Main(0), 0, 0, g, pages);
-    let draft = Fixture::with_geometry(&mut mem, KvLayer::Draft, 0, 2, g, pages);
+    let geometry = FixtureGeometry { g, n_pages: pages };
+    let main = Fixture::with_geometry(&mut mem, KvLayer::Main(0), 0, 0, geometry);
+    let draft = Fixture::with_geometry(&mut mem, KvLayer::Draft, 0, 2, geometry);
     let z = state_sizes(&g).unwrap();
     mem.put(StateRegion::Gdn, vec![0; z.gdn]);
     mem.put(StateRegion::PleHist, vec![0; if ple { z.ple } else { 0 }]);
@@ -114,6 +115,21 @@ pub(super) fn chat(salt: i32, system: usize, turns: &[usize]) -> Vec<i32> {
     ids
 }
 
+/// A request to replay: its prompt ids, image keys and whether the control-vector steering is on.
+#[derive(Clone, Copy)]
+pub(super) struct ReplayedRequest<'a> {
+    ids: &'a [i32],
+    image_keys: &'a [ConversationImageKey],
+    steering_enabled: bool,
+}
+
+impl<'a> ReplayedRequest<'a> {
+    /// The request that sends `ids` with the image keys `image_keys`; `steering_enabled` turns the steering on.
+    pub(super) fn new(ids: &'a [i32], image_keys: &'a [ConversationImageKey], steering_enabled: bool) -> Self {
+        Self { ids, image_keys, steering_enabled }
+    }
+}
+
 impl World {
     /// Read the prompt per the plan with the manager's checkpoints; the position reached, or `None` when the request
     /// was cancelled after `stop_after` actions.
@@ -147,20 +163,20 @@ impl World {
     /// finish. `stop_after` cancels after that many prompt actions.
     pub(super) fn request(
         &mut self,
-        ids: &[i32],
-        imgs: &[ConversationImageKey],
-        cvec: bool,
+        req: ReplayedRequest<'_>,
         gen_tokens: &[i32],
         stop_after: Option<usize>,
         root_min: usize,
     ) -> Result<Run, String> {
+        let ReplayedRequest { ids, image_keys: imgs, steering_enabled: cvec } = req;
         let mut engine =
             DeviceEngine { device: &mut self.dev, geometry: &self.g, session: &self.ss, draft: &self.draft };
         let start = self.mgr.begin_request(&mut engine, ids, imgs, cvec).map_err(|e| e.0)?;
         let resume = if start.reread_to.is_some() { 0 } else { start.resume };
         self.dev.assert_prefix_state(ids, resume, "state after begin_request");
         let prompt: Vec<u32> = ids.iter().map(|&i| i as u32).collect();
-        let plan = PromptPlan::new(&prompt, start.resume, start.reread_to, None, prompt_options(root_min), 256)
+        let resume = ResumePoint { resume: start.resume, reread_to: start.reread_to };
+        let plan = PromptPlan::new(&prompt, resume, None, PlanLimits::new(prompt_options(root_min), 256))
             .map_err(|e| format!("{e:?}"))?;
         let Some(at) = self.read_plan(ids, imgs, plan, (start.read_from, stop_after))? else {
             self.mgr.finish_request(Vec::new(), imgs, true);

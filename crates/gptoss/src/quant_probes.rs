@@ -165,7 +165,8 @@ fn kar_reconstruct(
     let encoded = kar::encode_with_boundaries(values, BLOCK as u16, boundaries, levels).map_err(&invalid)?;
     let planes: Vec<&[u32]> = encoded.planes.iter().map(Vec::as_slice).collect();
     let mut decoded = vec![0.0f32; values.len()];
-    kar::decode_range(&encoded.scales, book, &planes, BLOCK as u16, 0, &mut decoded).map_err(&invalid)?;
+    let prefix = kar::KarPrefix { scales: &encoded.scales, book, planes: &planes, group: BLOCK as u16 };
+    kar::decode_range(&prefix, 0, &mut decoded).map_err(&invalid)?;
     Ok(decoded)
 }
 

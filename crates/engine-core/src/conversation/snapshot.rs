@@ -10,7 +10,7 @@ use super::cache::{
     ConversationCheckpoint, ConversationImageKey, ConversationKv, ConversationKvReuse, SavedConversation,
 };
 use super::checked::{add, product};
-use super::kv::{kv_bytes, kv_capture_bytes, kv_restore, kv_save, kv_validate};
+use super::kv::{KvTarget, kv_bytes, kv_capture_bytes, kv_restore, kv_save, kv_validate};
 use super::model::{ConvError, ConvResult, KvLayer, ModelGeometry, QsaDesc, SessionSpec, StateMemory, fail};
 use super::state::{
     StateSizes, checkpoint_restore, checkpoint_save, checkpoint_targets, checkpoint_validate, image_keys, session_sizes,
@@ -25,6 +25,14 @@ pub struct ConversationView<'a> {
     pub images: &'a [ConversationImageKey],
     pub checkpoints: &'a [ConversationCheckpoint],
     pub cvec: bool,
+}
+
+/// The session a snapshot is captured from: its carve, the model geometry and the draft's QSA state.
+#[derive(Clone, Copy)]
+pub struct SnapshotSession<'a> {
+    pub ss: &'a SessionSpec,
+    pub g: &'a ModelGeometry,
+    pub draft: &'a QsaDesc,
 }
 
 /// Outcome of [`snapshot_restore`].
@@ -236,22 +244,25 @@ fn begin_capture(
 fn capture_kv(
     captured: &mut SavedConversation,
     view: &ConversationView<'_>,
-    (ss, g, draft): (&SessionSpec, &ModelGeometry, &QsaDesc),
+    session: SnapshotSession<'_>,
     mem: &mut dyn StateMemory,
     unchanged: i64,
 ) -> ConvResult<usize> {
+    let SnapshotSession { ss, g, draft } = session;
     let layers = ss.owned_qsa();
     let upto = view.ids.len() as i64;
     let mut reused = 0usize;
     for j in 0..layers {
         let st = ss.owned(j).ok_or_else(|| ConvError("conversation snapshot: missing QSA state".into()))?;
-        kv_save(&mut captured.kv[j], KvLayer::Main(j), st, g, upto, true, unchanged, mem, Some(&mut reused))?;
+        let target = KvTarget { layer: KvLayer::Main(j), st, g, upto, has_index_rows: true };
+        kv_save(&mut captured.kv[j], target, unchanged, mem, Some(&mut reused))?;
     }
     // The draft's final cell may not have been computed when the output cap was
     // reached. Refresh that page even when the main prefix continued unchanged.
     let draft_unchanged = (unchanged - 1).max(0);
     let draft_kv = &mut captured.kv[layers];
-    kv_save(draft_kv, KvLayer::Draft, draft, g, upto, false, draft_unchanged, mem, Some(&mut reused))?;
+    let target = KvTarget { layer: KvLayer::Draft, st: draft, g, upto, has_index_rows: false };
+    kv_save(draft_kv, target, draft_unchanged, mem, Some(&mut reused))?;
     Ok(reused)
 }
 
@@ -259,21 +270,19 @@ fn capture_kv(
 /// Builds into a new object so a failure cannot publish a partial snapshot.
 /// `reuse` is consumed, including on failure. The caller admits the estimate
 /// first; the active session is never modified by capture.
-#[allow(clippy::too_many_arguments)]
 pub fn snapshot_save(
     view: &ConversationView<'_>,
-    ss: &SessionSpec,
-    g: &ModelGeometry,
-    draft: &QsaDesc,
+    session: SnapshotSession<'_>,
     mem: &mut dyn StateMemory,
     reuse: ConversationKvReuse,
     reused_bytes: Option<&mut usize>,
 ) -> ConvResult<SavedConversation> {
+    let SnapshotSession { ss, g, draft } = session;
     snapshot_capture_bytes(&reuse, view, ss, g, draft)?;
     synchronize(mem)?;
     let (mut captured, unchanged) = begin_capture(view, ss, g, reuse)?;
     checkpoint_save(&mut captured.live, ss, g, mem)?;
-    let reused = capture_kv(&mut captured, view, (ss, g, draft), mem, unchanged)?;
+    let reused = capture_kv(&mut captured, view, session, mem, unchanged)?;
     if let Some(total) = reused_bytes {
         *total += reused;
     }
@@ -343,9 +352,10 @@ pub fn snapshot_restore(
     let restore = |mem: &mut dyn StateMemory| -> ConvResult<()> {
         for j in 0..ss.owned_qsa() {
             let st = ss.owned(j).ok_or_else(|| ConvError("conversation snapshot: missing QSA state".into()))?;
-            kv_restore(&image.kv[j], KvLayer::Main(j), st, g, upto, true, mem)?;
+            kv_restore(&image.kv[j], KvTarget { layer: KvLayer::Main(j), st, g, upto, has_index_rows: true }, mem)?;
         }
-        kv_restore(&image.kv[ss.owned_qsa()], KvLayer::Draft, draft, g, upto, false, mem)?;
+        let target = KvTarget { layer: KvLayer::Draft, st: draft, g, upto, has_index_rows: false };
+        kv_restore(&image.kv[ss.owned_qsa()], target, mem)?;
         checkpoint_restore(&image.live, ss, g, mem)
     };
     match restore(mem) {

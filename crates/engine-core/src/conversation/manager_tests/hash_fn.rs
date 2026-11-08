@@ -191,7 +191,7 @@ impl StateMemory for SimDevice {
     fn reset_streaming_residency(&mut self, layer: KvLayer) -> Result<(), String> {
         self.mem.reset_streaming_residency(layer)
     }
-    fn restore_ring(&mut self, layer: KvLayer, format: i32, b0: i64, b1: i64, slots: i64) -> Result<(), String> {
-        self.mem.restore_ring(layer, format, b0, b1, slots)
+    fn restore_ring(&mut self, layer: KvLayer, format: i32, blocks: RingBlocks) -> Result<(), String> {
+        self.mem.restore_ring(layer, format, blocks)
     }
 }

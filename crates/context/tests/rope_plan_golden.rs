@@ -147,15 +147,7 @@ fn check_kernel_args(c: &Value, name: &str, a: &RopeKernelArgs) {
 fn check_analytic_path(c: &Value, name: &str, a: &RopeKernelArgs) {
     // analytic float32 path
     for s in c["analytic"].as_array().unwrap() {
-        let (co, si) = rope_scaled_angle(
-            bits32(&s["theta_extrap"]),
-            a.freq_scale,
-            a.corr_low,
-            a.corr_high,
-            a.ext_factor,
-            a.attn_factor,
-            s["pair"].as_i64().unwrap() as i32,
-        );
+        let (co, si) = rope_scaled_angle(bits32(&s["theta_extrap"]), a, s["pair"].as_i64().unwrap() as i32);
         assert_close(&format!("{name}: analytic cos"), co, bits32(&s["cos"]), 2);
         assert_close(&format!("{name}: analytic sin"), si, bits32(&s["sin"]), 2);
     }

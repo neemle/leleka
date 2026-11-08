@@ -4,7 +4,7 @@
 use super::super::routed_source_descriptor_fn::{check_matrix_tensor, selected_expert, validate_rows_finite};
 #[allow(unused_imports)]
 use super::*;
-use leleka_model_format::qwen4exp::Qwen4ExpArtifact;
+use leleka_model_format::qwen4exp::{Qwen4ExpArtifact, RowRange};
 
 /// A selected expert's rows from the resident bank, finite-checked by the proven encoded validators.
 fn read_resident_block(
@@ -17,7 +17,12 @@ fn read_resident_block(
     // The same final owner, full finite loop and later H2D still apply.
     bytes.resize(limit, 0);
     let bytes = artifact
-        .read_expert_rows_owned(matrix.role, u64::from(id), first as u64, count as u64, bytes.into_boxed_slice())
+        .read_expert_rows_owned(
+            matrix.role,
+            u64::from(id),
+            RowRange { first: first as u64, count: count as u64 },
+            bytes.into_boxed_slice(),
+        )
         .map_err(|_| E::Read)?;
     if bytes.len() != limit {
         return Err(E::Read);
@@ -42,7 +47,12 @@ fn stream_block(
         Ok(())
     };
     match expert {
-        Some(id) => artifact.stream_expert_rows(matrix.role, u64::from(id), first as u64, count as u64, consume),
+        Some(id) => artifact.stream_expert_rows(
+            matrix.role,
+            u64::from(id),
+            RowRange { first: first as u64, count: count as u64 },
+            consume,
+        ),
         None => artifact.stream_rows(matrix.role, first as u64, count as u64, consume),
     }
     .map_err(|_| E::Read)?;

@@ -67,14 +67,8 @@ impl MetadataFields {
         Ok(())
     }
 
-    fn into_summary(
-        self,
-        tensors: u64,
-        metadata: u64,
-        data_start: u64,
-        size: u64,
-        types: BTreeMap<u32, u64>,
-    ) -> Summary {
+    fn into_summary(self, counts: HeaderCounts, data_start: u64, size: u64, types: BTreeMap<u32, u64>) -> Summary {
+        let HeaderCounts { tensors, metadata } = counts;
         Summary {
             tensors,
             metadata,
@@ -98,6 +92,13 @@ impl MetadataFields {
     }
 }
 
+/// The tensor and metadata entry counts of the header.
+#[derive(Clone, Copy)]
+struct HeaderCounts {
+    tensors: u64,
+    metadata: u64,
+}
+
 pub(super) fn parse_index<R: Read + Seek>(
     cursor: &mut Cursor<R>,
     size: u64,
@@ -113,7 +114,7 @@ pub(super) fn parse_index<R: Read + Seek>(
         assign_byte_counts(&mut tensor_index, size, data_start, fields.alignment)?;
     }
     fields.check_split()?;
-    let summary = fields.into_summary(tensors, metadata, data_start, size, types);
+    let summary = fields.into_summary(HeaderCounts { tensors, metadata }, data_start, size, types);
     Ok(TensorIndex { summary, tensors: tensor_index })
 }
 

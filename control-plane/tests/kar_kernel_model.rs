@@ -6,7 +6,7 @@
 //! This is a CPU-only check of the addressing specification; no CUDA is used.
 use leleka_model_format::kar::{KarInspection, KarNestedRecord};
 use leleka_model_format::kar_kernel_model::{
-    MAX_LEVEL, MIN_LEVEL, expert_rows, f16_to_f32, kernel_decode, kernel_multiply, plan_rows,
+    MAX_LEVEL, MIN_LEVEL, MultiplyDims, expert_rows, f16_to_f32, kernel_decode, kernel_multiply, plan_rows,
     plan_window, stage_packet,
 };
 use sha2::{Digest, Sha256};
@@ -305,8 +305,8 @@ fn check_expert_rows(archive: (&PathBuf, &[u8]), experts: &KarNestedRecord) {
             .unwrap();
             let mut got = vec![0f32; 7];
             let mut want = vec![0f32; 7];
-            assert_eq!(kernel_multiply(&weights, &x, 20, 7, 1, &mut got), 0);
-            assert_eq!(kernel_multiply(&oracle, &x, 20, 7, 1, &mut want), 0);
+            assert_eq!(kernel_multiply(&weights, &x, MultiplyDims::new(20, 7, 1), &mut got), 0);
+            assert_eq!(kernel_multiply(&oracle, &x, MultiplyDims::new(20, 7, 1), &mut want), 0);
             assert_eq!(bits(&got), bits(&want));
         }
     }

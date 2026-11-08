@@ -5,18 +5,11 @@ use super::*;
 
 /// `load_experts`: `layers` uniform ranges of `blobs_per_layer * blob_bytes`.
 #[cfg(unix)]
-pub fn load_experts(
-    path: &std::path::Path,
-    dst: &mut [u8],
-    blob_bytes: u64,
-    blobs_per_layer: u64,
-    layers: u64,
-    threads: usize,
-    chunk: u64,
-) -> LoadStats {
+pub fn load_experts(path: &std::path::Path, dst: &mut [u8], layout: ExpertLayout, plan: ReadPlan) -> LoadStats {
+    let ExpertLayout { blob_bytes, blobs_per_layer, layers } = layout;
     let n = (blobs_per_layer * blob_bytes) as u64;
     let off: Vec<u64> = (0..layers).map(|l| l * blobs_per_layer * blob_bytes).collect();
-    load_experts_ranges(path, dst, &off, &vec![n; layers as usize], threads, chunk)
+    load_experts_ranges(path, dst, &off, &vec![n; layers as usize], plan)
 }
 /// `load_experts_ranges`: reads layer `L` (`layer_bytes[L]` bytes at file offset `layer_off[L]`) into
 /// `dst[layer_off[L]..]`
@@ -28,9 +21,9 @@ pub fn load_experts_ranges(
     dst: &mut [u8],
     layer_off: &[u64],
     layer_bytes: &[u64],
-    threads: usize,
-    chunk: u64,
+    plan: ReadPlan,
 ) -> LoadStats {
+    let ReadPlan { threads, chunk_bytes: chunk } = plan;
     let mut st =
         LoadStats { ok: true, layers: layer_off.len() as u64, bytes: layer_bytes.iter().sum(), ..Default::default() };
     let t0 = std::time::Instant::now();

@@ -7,10 +7,10 @@ pub(super) fn decode_record_range(
     file: &mut File,
     record: &[u8; RECORD_BYTES],
     level: u8,
-    start: usize,
-    count: usize,
+    range: ElementRange,
     decoder: ScalarDecoder,
 ) -> Result<Vec<f32>, String> {
+    let ElementRange { start, count } = range;
     let elements = usize::try_from(u64_at(record, 48)).map_err(|_| "KAR tensor is too large")?;
     let end = start.checked_add(count).ok_or("KAR decode range overflow")?;
     if count == 0 || count > 1_000_000 || end > elements {
@@ -80,7 +80,8 @@ fn decode_nested(
     let mut output = Vec::new();
     output.try_reserve_exact(count).map_err(|_| "KAR allocation failed")?;
     output.resize(count, 0.0);
-    decoder(&scales, &book, &plane_refs, window.group, start - window.base_element, &mut output)?;
+    let source = DecodeSource { scales: &scales, book: &book, planes: &plane_refs, group: window.group };
+    decoder(&source, start - window.base_element, &mut output)?;
     Ok(output)
 }
 

@@ -51,13 +51,17 @@ mod tests {
     const BOOK1: [u16; 2] = [0xb800, 0x3800];
     const BOOK2: [u16; 4] = [0xba00, 0xb400, 0x3400, 0x3a00];
 
+    fn prefix<'a>(encoded: &'a EncodedPlanes, book: &'a [u16], planes: &'a [&'a [u32]]) -> KarPrefix<'a> {
+        KarPrefix { scales: &encoded.scales, book, planes, group: 32 }
+    }
+
     fn assert_planes_decode_in_koference_order(encoded: &EncodedPlanes, planes: &[&[u32]]) {
         let mut decoded = [0.0f32; 5];
-        decode_range(&encoded.scales, &BOOK2, planes, 32, 3, &mut decoded).unwrap();
+        decode_range(&prefix(&encoded, &BOOK2, planes), 3, &mut decoded).unwrap();
         assert_eq!(decoded, [0.75, -0.75, -0.25, 0.25, 0.75]);
-        decode_range(&encoded.scales, &BOOK1, &planes[..1], 32, 3, &mut decoded).unwrap();
+        decode_range(&prefix(&encoded, &BOOK1, &planes[..1]), 3, &mut decoded).unwrap();
         assert_eq!(decoded, [0.5, -0.5, -0.5, 0.5, 0.5]);
-        assert!(decode_range(&encoded.scales, &BOOK2, planes, 32, 31, &mut decoded).is_err());
+        assert!(decode_range(&prefix(&encoded, &BOOK2, planes), 31, &mut decoded).is_err());
     }
 
     fn write_synthetic_archive(encoded: &EncodedPlanes, planes: &[&[u32]], path: &std::path::Path) {

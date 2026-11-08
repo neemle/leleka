@@ -92,7 +92,7 @@ pub(super) fn serve_once(
 /// on how the prompt is split (a root boundary is only cut when reading from 0, a resume point is a boundary the
 /// full read does not have), so different chunks may flip a near tie, with or without the cache.
 pub(super) fn same_chunks(prompt: &[u32], resume: usize, reread_to: Option<usize>, every: usize, cache: bool) -> bool {
-    use crate::backend::original_prompt::{PromptOptions, PromptPath, PromptPlan};
+    use crate::backend::original_prompt::{PlanLimits, PromptOptions, PromptPath, PromptPlan, ResumePoint};
     let options = PromptOptions { short_read: 64, force_batched: true, ..PromptOptions::original_mode17(16_384) };
     let options = if cache {
         crate::qwen_forward::original_serve_stack::ConversationConfig {
@@ -105,7 +105,7 @@ pub(super) fn same_chunks(prompt: &[u32], resume: usize, reread_to: Option<usize
     };
     let capacity = env_or("LELEKA_ORIGINAL_SERVE_CAPACITY", 1024);
     let cuts = |resume: usize, reread_to: Option<usize>| -> Vec<(usize, usize)> {
-        PromptPlan::new(prompt, resume, reread_to, None, options, capacity)
+        PromptPlan::new(prompt, ResumePoint { resume, reread_to }, None, PlanLimits::new(options, capacity))
             .map(|plan| plan.filter(|a| a.path != PromptPath::FinalSeed).map(|a| (a.first, a.count)).collect())
             .unwrap_or_default()
     };

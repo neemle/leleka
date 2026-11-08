@@ -40,6 +40,14 @@ pub enum TokenizerError {
     Unsupported(String),
 }
 
+/// The ids of the special tokens the model declares (`None`: the file declares none).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpecialIds {
+    pub bos: Option<u32>,
+    pub eos: Option<u32>,
+    pub pad: Option<u32>,
+}
+
 pub struct GgufBpe {
     /// Token text in the byte-as-character form, indexed by id.
     tokens: Vec<String>,

@@ -6,19 +6,26 @@
 use super::cache::{
     ConversationCheckpoint, ConversationImageKey, ConversationKv, ConversationKvReuse, SavedConversation,
 };
-use super::kv::{kv_bytes, kv_restore, kv_save, kv_verify};
+use super::kv::{KvTarget, kv_bytes, kv_restore, kv_save, kv_verify};
 use super::model::{
     IDX_BLOCK, IdxKind, KV_F16, KV_INT8, KV_Q4, KV_VALUE_INT8, KvLayer, KvPool, ModelGeometry, QsaDesc, SessionShape,
     SessionSpec, StateRegion, StreamMap,
 };
 use super::snapshot::{
-    ConversationView, RestoreOutcome, snapshot_bytes, snapshot_capture_bytes, snapshot_restore, snapshot_save,
-    snapshot_validate,
+    ConversationView, RestoreOutcome, SnapshotSession, snapshot_bytes, snapshot_capture_bytes, snapshot_restore,
+    snapshot_save, snapshot_validate,
 };
 use super::state::{checkpoint_restore, checkpoint_save, checkpoint_validate, session_sizes, state_sizes};
 use super::testing::HostMemory;
 
 pub(super) const HYBRID: i32 = 3;
+
+/// The model geometry of a fixture and the number of four-cell pages of its layer (`max_cells = 4 * n_pages`).
+#[derive(Clone, Copy)]
+pub(super) struct FixtureGeometry {
+    pub(super) g: ModelGeometry,
+    pub(super) n_pages: i64,
+}
 
 /// The C++ `Fixture`: one layer's pools (device slots plus host pools for a
 /// streamed layer) registered in a [`HostMemory`].

@@ -214,18 +214,17 @@ pub fn pin_sliced(bounds: &[u64], limit: Option<u64>, mut register: impl FnMut(u
 pub fn sliced_note(
     decision: &PinDecision,
     refusal: &str,
-    limited: bool,
-    limit: u64,
-    limit_why: &str,
+    slice_limit: SliceLimit<'_>,
     pinned: &SlicedPin,
     previous_note: &str,
 ) -> String {
+    let SliceLimit { is_limited, limit, why: limit_why } = slice_limit;
     let mut note = String::new();
     if decision.capped {
         let _ = write!(note, "cudaHostRegister limited to {} GiB {}; ", decision.cap >> 30, decision.cap_why);
     } else {
         let _ = write!(note, "cudaHostRegister of the whole arena FAILED ({refusal}); ");
-        if limited {
+        if is_limited {
             let _ = write!(
                 note,
                 "slices capped at {:.1} GiB ({limit_why}; STRATA_ARENA_PIN_GIB=auto; N sets a cap; #243); ",

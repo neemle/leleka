@@ -32,7 +32,8 @@ fn record_layout(dims: &[u64], group: u32, stored: u8, section_offset: u64) -> R
     RecordLayout { n_elements, n_padded, scales_bytes, books_offset, books_bytes, planes_offset, stride, end }
 }
 
-fn record(name: &str, dims: &[u64], group: u32, stored: u8, min: u8, max: u8, section_offset: u64) -> KarNestedRecord {
+fn record(spec: Spec<'_>, section_offset: u64) -> KarNestedRecord {
+    let (name, dims, group, stored, min, max) = spec;
     let l = record_layout(dims, group, stored, section_offset);
     let record = KarNestedRecord {
         name: name.into(),
@@ -64,8 +65,8 @@ type Spec<'a> = (&'a str, &'a [u64], u32, u8, u8, u8);
 pub(super) fn archive(sha: u8, specs: &[Spec]) -> ArchiveView {
     let mut offset = 1024u64;
     let mut records = Vec::new();
-    for (name, dims, group, stored, min, max) in specs {
-        let r = record(name, dims, *group, *stored, *min, *max, offset);
+    for spec in specs {
+        let r = record(*spec, offset);
         offset = (offset + r.section_bytes).div_ceil(256) * 256;
         records.push(r);
     }

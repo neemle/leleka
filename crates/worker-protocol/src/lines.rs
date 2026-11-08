@@ -24,15 +24,25 @@ pub fn error_line(message: &str) -> String {
     format!("ERR {}\n", message.replace(['\r', '\n'], " "))
 }
 
+/// The milliseconds a request spent reading its prompt and decoding.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PhaseMs {
+    pub prompt_ms: f64,
+    pub decode_ms: f64,
+}
+
 /// The terminal line of a request. The draft and expert counters are zero: this worker has neither.
 pub fn done_line(
     generated: u64,
     prompt_tokens: u64,
-    prompt_ms: f64,
-    decode_ms: f64,
+    phases: PhaseMs,
     finish: Finish,
     reused: u64,
 ) -> String {
+    let PhaseMs {
+        prompt_ms,
+        decode_ms,
+    } = phases;
     let mut line = String::new();
     write!(
         line,
@@ -54,7 +64,11 @@ mod tests {
         assert_eq!(token_line(42), "T 42\n");
         assert_eq!(progress_line(64, 4096), "PP 64 4096\n");
         assert_eq!(error_line("bad\nthing"), "ERR bad thing\n");
-        let done = done_line(12, 300, 45.12, 88.26, Finish::Stop, 200);
+        let phases = PhaseMs {
+            prompt_ms: 45.12,
+            decode_ms: 88.26,
+        };
+        let done = done_line(12, 300, phases, Finish::Stop, 200);
         assert_eq!(done, "DONE 12 300 45.1 88.3 stop 0 0 200 0 0\n");
         // at least five fields; reused is the field the control plane reads at index 7
         let fields: Vec<&str> = done.split_whitespace().skip(1).collect();

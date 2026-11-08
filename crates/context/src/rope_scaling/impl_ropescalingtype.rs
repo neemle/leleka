@@ -156,15 +156,8 @@ pub fn rope_yarn_ramp(low: f32, high: f32, pair: i32) -> f32 {
 }
 
 /// `rope_scaled_angle`: the analytic paths' float32 contract. Returns `(cos, sin)` with mscale folded in.
-pub fn rope_scaled_angle(
-    theta_extrap: f32,
-    freq_scale: f32,
-    corr_low: f32,
-    corr_high: f32,
-    ext_factor: f32,
-    mscale_in: f32,
-    pair: i32,
-) -> (f32, f32) {
+pub fn rope_scaled_angle(theta_extrap: f32, args: &RopeKernelArgs, pair: i32) -> (f32, f32) {
+    let RopeKernelArgs { freq_scale, corr_low, corr_high, ext_factor, attn_factor: mscale_in } = *args;
     let mut theta = freq_scale * theta_extrap;
     let mut mscale = mscale_in;
     if ext_factor != 0.0 {

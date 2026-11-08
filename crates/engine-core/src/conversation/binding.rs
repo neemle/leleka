@@ -8,8 +8,8 @@ use super::cache::{ConversationCheckpoint, ConversationKvReuse, SavedConversatio
 use super::manager::SessionEngine;
 use super::model::{ConvError, ConvResult, ModelGeometry, QsaDesc, SessionSpec, StateMemory};
 use super::snapshot::{
-    ConversationView, RestoreOutcome, snapshot_bytes, snapshot_capture_bytes, snapshot_restore, snapshot_save,
-    snapshot_validate,
+    ConversationView, RestoreOutcome, SnapshotSession, snapshot_bytes, snapshot_capture_bytes, snapshot_restore,
+    snapshot_save, snapshot_validate,
 };
 use super::state::{checkpoint_restore, checkpoint_save};
 
@@ -57,7 +57,8 @@ impl<D: SessionDevice> SessionEngine for DeviceEngine<'_, D> {
         reuse: ConversationKvReuse,
         reused_bytes: &mut usize,
     ) -> ConvResult<SavedConversation> {
-        snapshot_save(view, self.session, self.geometry, self.draft, self.device, reuse, Some(reused_bytes))
+        let session = SnapshotSession { ss: self.session, g: self.geometry, draft: self.draft };
+        snapshot_save(view, session, self.device, reuse, Some(reused_bytes))
     }
 
     fn snapshot_validate(&mut self, image: &SavedConversation) -> ConvResult<()> {

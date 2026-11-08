@@ -61,7 +61,9 @@ fn plan_golden_scenario(sc: &Value, name: &str) -> Planner {
     let cfg = golden_stream_config(p);
     let mut planner = Planner::new();
     for chunk in 0..u(&p["chunks"]) {
-        planner.plan_chunk(chunk, &cfg, &view, lb, le, &orders).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        planner
+            .plan_chunk(chunk, ChunkStreaming { cfg: &cfg, src: &view }, lb..le, &orders)
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
     }
     planner
 }
@@ -107,15 +109,23 @@ fn golden_fuse_rule_matches_the_extracted_original() {
     for row in table {
         let r: Vec<usize> = row.as_array().unwrap().iter().map(u).collect();
         let (le, ple_on, unfused, cvec, l, half, want) = (r[0], r[1] != 0, r[2] != 0, r[3] != 0, r[4], r[5], r[6] != 0);
-        assert_eq!(fuse_after_half(l, half, le, ple_on, unfused, cvec), want, "{r:?}");
+        assert_eq!(
+            fuse_after_half(l, half, le, FuseFlags { ple_on, gr_unfused: unfused, cvec_covers: cvec }),
+            want,
+            "{r:?}"
+        );
         fused += usize::from(want);
     }
     assert!(fused > 0 && fused < table.len());
     // the Rust executor's selection: `fused && index != 0 && index != 47` for the FFN half, always for the attention
     // half
     for l in 0..48 {
-        assert!(fuse_after_half(l, 0, 48, true, false, false));
-        assert_eq!(fuse_after_half(l, 1, 48, true, false, false), l != 0 && l != 47, "layer {l}");
+        assert!(fuse_after_half(l, 0, 48, FuseFlags { ple_on: true, gr_unfused: false, cvec_covers: false }));
+        assert_eq!(
+            fuse_after_half(l, 1, 48, FuseFlags { ple_on: true, gr_unfused: false, cvec_covers: false }),
+            l != 0 && l != 47,
+            "layer {l}"
+        );
     }
 }
 
@@ -211,7 +221,7 @@ fn safe_trace() -> Vec<SchedOp> {
     let cfg = StreamConfig { ring: 16, stager_ring: 16, rows: 2048, stream_all_min: 1024 };
     let orders = vec![(0..40).collect::<Vec<_>>(), (0..40).collect::<Vec<_>>()];
     let mut planner = Planner::new();
-    planner.plan_chunk(0, &cfg, &view, 0, 2, &orders).unwrap();
+    planner.plan_chunk(0, ChunkStreaming { cfg: &cfg, src: &view }, 0..2, &orders).unwrap();
     planner.ops.clone()
 }
 
@@ -270,7 +280,7 @@ fn staged_path_never_uses_more_than_eight_slots_and_keeps_the_lookahead() {
     let cfg = StreamConfig { ring: 384, stager_ring: 16, rows: 100, stream_all_min: 1024 };
     let order: Vec<usize> = (0..64).collect();
     let mut planner = Planner::new();
-    planner.plan_chunk(0, &cfg, &view, 0, 3, &vec![order.clone(); 3]).unwrap();
+    planner.plan_chunk(0, ChunkStreaming { cfg: &cfg, src: &view }, 0..3, &vec![order.clone(); 3]).unwrap();
     assert!(planner.ops.iter().all(|o| match o {
         SchedOp::H2d { slot, .. } | SchedOp::RecordCopied(slot) | SchedOp::ComputeWaitCopied(slot) => *slot < STAGE,
         _ => true,
@@ -290,8 +300,17 @@ fn rejects_unsorted_or_out_of_range_routing() {
     let view =
         SourceView { n_layers: 1, n_expert: 4, cache_present: false, resident: &none, pinned: &none, transient: &none };
     let cfg = StreamConfig { ring: 8, stager_ring: 16, rows: 10, stream_all_min: 1024 };
-    assert_eq!(Planner::new().plan_chunk(0, &cfg, &view, 0, 1, &[vec![2, 1]]), Err(PlanError::OrderNotAscending));
-    assert_eq!(Planner::new().plan_chunk(0, &cfg, &view, 0, 1, &[vec![0, 4]]), Err(PlanError::RoutedIdOutOfRange));
+    assert_eq!(
+        Planner::new().plan_chunk(0, ChunkStreaming { cfg: &cfg, src: &view }, 0..1, &[vec![2, 1]]),
+        Err(PlanError::OrderNotAscending)
+    );
+    assert_eq!(
+        Planner::new().plan_chunk(0, ChunkStreaming { cfg: &cfg, src: &view }, 0..1, &[vec![0, 4]]),
+        Err(PlanError::RoutedIdOutOfRange)
+    );
     let big = StreamConfig { ring: 513, ..cfg };
-    assert_eq!(Planner::new().plan_chunk(0, &big, &view, 0, 1, &[vec![]]), Err(PlanError::RingTooLarge));
+    assert_eq!(
+        Planner::new().plan_chunk(0, ChunkStreaming { cfg: &big, src: &view }, 0..1, &[vec![]]),
+        Err(PlanError::RingTooLarge)
+    );
 }

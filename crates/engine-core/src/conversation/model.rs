@@ -307,6 +307,14 @@ pub fn fail<T>(message: &str) -> ConvResult<T> {
     Err(ConvError(format!("conversation snapshot: {message}")))
 }
 
+/// The host blocks `[begin, end)` of a drafter ring and the number of ring slots they land in (`block % slots`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RingBlocks {
+    pub begin: i64,
+    pub end: i64,
+    pub slots: i64,
+}
+
 /// The abstract device. Every method that can fail returns the backend's
 /// message, which the snapshot code wraps with the original's prefix.
 pub trait StateMemory {
@@ -323,12 +331,5 @@ pub trait StateMemory {
     fn reset_streaming_residency(&mut self, layer: KvLayer) -> Result<(), String>;
     /// `kv_ring_restore`: copy host blocks `[begin, end)` into the ring slots
     /// (`block % n_slots`) of a drafter ring.
-    fn restore_ring(
-        &mut self,
-        layer: KvLayer,
-        format: i32,
-        begin_block: i64,
-        end_block: i64,
-        n_slots: i64,
-    ) -> Result<(), String>;
+    fn restore_ring(&mut self, layer: KvLayer, format: i32, blocks: RingBlocks) -> Result<(), String>;
 }

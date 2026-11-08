@@ -11,6 +11,15 @@ pub struct Pick {
     pub lookup: bool,
     pub t: usize,
 }
+/// What a verified round did, as `observe` learns from it: drawn from the lookup drafter or not, the rows verified
+/// (`t`), the drafts accepted and the lookup match length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RoundOutcome {
+    pub from_lookup: bool,
+    pub t: usize,
+    pub accepted: usize,
+    pub matched: usize,
+}
 #[derive(Clone)]
 pub struct DraftPolicy {
     max_t: usize,
@@ -98,7 +107,8 @@ impl DraftPolicy {
         }
         p
     }
-    pub fn observe(&mut self, lookup: bool, t: usize, accepted: usize, matched: usize, round_ms: f64) -> Result<()> {
+    pub fn observe(&mut self, round: RoundOutcome, round_ms: f64) -> Result<()> {
+        let RoundOutcome { from_lookup: lookup, t, accepted, matched } = round;
         if !(1..=MAX_T).contains(&t) || accepted >= t || !round_ms.is_finite() {
             return Err(Error::InvalidDimension);
         }

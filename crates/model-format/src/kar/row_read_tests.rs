@@ -73,28 +73,43 @@ fn check_probe_paths(
     // the file is in the page cache: the probe takes the single-thread path (or, on a loaded machine, falls
     // back to threads; the packets are the same either way)
     COLD_SKIP.store(0, Ordering::Relaxed);
-    let probed = read_rows_parallel(files, parts, total, None, rows, 8, 2, true).unwrap();
+    let probed = read_rows_parallel(view(files, parts, total, None), rows, fan(true)).unwrap();
     assert!(same(&probed, reference), "case {case}: probing read");
     // after a cold verdict the next calls skip the probe and read in parallel
     COLD_SKIP.store(3, Ordering::Relaxed);
-    let parallel = read_rows_parallel(files, parts, total, None, rows, 8, 2, true).unwrap();
+    let parallel = read_rows_parallel(view(files, parts, total, None), rows, fan(true)).unwrap();
     assert!(same(&parallel, reference), "case {case}: parallel read after a cold verdict");
     assert_eq!(COLD_SKIP.load(Ordering::Relaxed), 2, "a skipped probe uses up one of the skip calls");
-    let unprobed = read_rows_parallel(files, parts, total, None, rows, 8, 2, false).unwrap();
+    let unprobed = read_rows_parallel(view(files, parts, total, None), rows, fan(false)).unwrap();
     assert!(same(&unprobed, reference), "case {case}: no probe");
+}
+
+/// The archive a test reads rows from.
+fn view<'a>(
+    files: &'a [File],
+    parts: &'a [VerifiedPart],
+    archive_bytes: u64,
+    identity: Option<&'a crate::verify_stamp::FileIdentity>,
+) -> ArchiveView<'a> {
+    ArchiveView { files, parts, archive_bytes, identity }
+}
+
+/// The fan-out the tests use: up to 8 threads, 2 rows per thread.
+fn fan(probes_warm_file: bool) -> FanOut {
+    FanOut { max_threads: 8, min_rows_per_thread: 2, probes_warm_file }
 }
 
 /// The refusals are the same as before: a row outside the table, a changed archive length.
 fn check_refusals(files: &[File], parts: &[VerifiedPart], total: u64) {
     let bad = vec![PLE_ROWS; 16];
-    assert!(matches!(read_rows_parallel(files, parts, total, None, &bad, 8, 2, true), Err(KarError::Range(_))));
+    assert!(matches!(read_rows_parallel(view(files, parts, total, None), &bad, fan(true)), Err(KarError::Range(_))));
     assert!(matches!(
-        read_rows_parallel(files, parts, total + 1, None, &[1, 2], 8, 2, true),
+        read_rows_parallel(view(files, parts, total + 1, None), &[1, 2], fan(true)),
         Err(KarError::Integrity(_))
     ));
     // a row beyond the partitions' last row is a range error on the probe path as well
     let beyond: Vec<u64> = (0..16).map(|i| 1500 + i).collect();
-    assert!(read_rows_parallel(files, parts, total, None, &beyond, 8, 2, true).is_err());
+    assert!(read_rows_parallel(view(files, parts, total, None), &beyond, fan(true)).is_err());
 }
 
 #[cfg(unix)]
@@ -104,15 +119,15 @@ fn an_ordinary_archive_file_must_still_be_in_the_state_that_was_verified() {
     let id = crate::verify_stamp::FileIdentity::of(&file.metadata().unwrap()).unwrap();
     let files = vec![file.try_clone().unwrap()];
     let rows: Vec<u64> = vec![3, 999, 1000, 1400];
-    let ok = read_rows_parallel(&files, &parts, total, Some(&id), &rows, 8, 2, false).unwrap();
-    let reference = read_rows_parallel(&files, &parts, total, None, &rows, 8, 2, false).unwrap();
+    let ok = read_rows_parallel(view(&files, &parts, total, Some(&id)), &rows, fan(false)).unwrap();
+    let reference = read_rows_parallel(view(&files, &parts, total, None), &rows, fan(false)).unwrap();
     assert!(same(&ok, &reference), "the check changes no byte that is returned");
     // a sealed memfd has no identity to compare: the length check alone
     assert!(check_archive_state(&file, total, None).is_ok());
     assert!(
         matches!(check_archive_state(&file, total + 1, Some(&id)), Err(KarError::Integrity(m)) if m.contains("length"))
     );
-    let id2 = check_touched_file(&file, &files, (&parts, total), &rows, &path, &id);
+    let id2 = check_touched_file(&file, view(&files, &parts, total, None), &rows, &path, &id);
     check_chmod_and_reader(&file, files, (parts, total), (&rows, &path), (id2, &reference));
     let _ = std::fs::remove_file(path);
 }
@@ -122,22 +137,22 @@ fn an_ordinary_archive_file_must_still_be_in_the_state_that_was_verified() {
 #[cfg(unix)]
 fn check_touched_file(
     file: &File,
-    files: &[File],
-    (parts, total): (&[VerifiedPart], u64),
+    archive: ArchiveView<'_>,
     rows: &[u64],
     path: &std::path::Path,
     id: &crate::verify_stamp::FileIdentity,
 ) -> crate::verify_stamp::FileIdentity {
+    let total = archive.archive_bytes;
     std::thread::sleep(std::time::Duration::from_millis(30));
     let handle = std::fs::OpenOptions::new().write(true).open(path).unwrap();
     handle.set_modified(std::time::SystemTime::now()).unwrap();
     drop(handle);
-    let refused = read_rows_parallel(files, parts, total, Some(id), rows, 8, 2, false);
+    let refused = read_rows_parallel(ArchiveView { identity: Some(id), ..archive }, rows, fan(false));
     assert!(matches!(refused, Err(KarError::Integrity(m)) if m.contains("changed since it was verified")));
     assert!(matches!(check_archive_state(file, total, Some(id)), Err(KarError::Integrity(_))));
     let id2 = crate::verify_stamp::FileIdentity::of(&file.metadata().unwrap()).unwrap();
     assert_ne!(*id, id2);
-    assert!(read_rows_parallel(files, parts, total, Some(&id2), rows, 8, 2, false).is_ok());
+    assert!(read_rows_parallel(ArchiveView { identity: Some(&id2), ..archive }, rows, fan(false)).is_ok());
     id2
 }
 

@@ -199,7 +199,8 @@ fn golden_layer_layouts_and_payload_hashes_match_the_original() {
         let ctx = format!("fmt {fmt} mode {mode} rot {rot} upto {upto}");
         assert_eq!(kv_bytes(&f.st, &f.g, upto, index) as u64, case["bytes"].as_u64().unwrap(), "{ctx}: kv_bytes");
         let mut image = ConversationKv::default();
-        let saved = kv_save(&mut image, f.layer, &f.st, &f.g, upto, index, 0, mem, None);
+        let target = KvTarget { layer: f.layer, st: &f.st, g: &f.g, upto, has_index_rows: index };
+        let saved = kv_save(&mut image, target, 0, mem, None);
         assert_eq!(saved.is_ok(), case["ok"].as_bool().unwrap(), "{ctx}: save outcome");
         if saved.is_ok() {
             assert_kv(&case["image"], &image, &ctx);

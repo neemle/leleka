@@ -16,7 +16,9 @@ fn literal_rows_and_partition_books_decode_exactly_in_requested_order() {
     assert_eq!(inspected.summary().archive_bytes, 1280);
     assert_eq!(inspected.tensor_sources()[0].dimensions, [160, 2]);
     for part in [1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 0, 1, 1] {
-        let row = inspected.decode_range(&format!("fixture.part{part}"), 2, 0, 160, scalar).unwrap();
+        let row = inspected
+            .decode_range(&format!("fixture.part{part}"), 2, ElementRange { start: 0, count: 160 }, scalar)
+            .unwrap();
         let expected: Vec<u32> = (0..160)
             .map(|i| {
                 let bits = EXPECTED[i / 32][i % 4];
@@ -28,17 +30,17 @@ fn literal_rows_and_partition_books_decode_exactly_in_requested_order() {
 }
 #[test]
 fn literal_scale_plane_packet_fields_and_cross_group_range_are_preserved() {
-    fn fields(s: &[u16], b: &[u16], p: &[&[u32]], g: u16, start: usize, o: &mut [f32]) -> Result<(), String> {
-        assert_eq!(s, SCALES);
-        assert_eq!(b, BOOKS[0]);
-        assert_eq!(p[0], [0xcccc_cccc; 5]);
-        assert_eq!(p[1], [0xaaaa_aaaa; 5]);
-        scalar(s, b, p, g, start, o)
+    fn fields(source: &DecodeSource<'_>, start: usize, o: &mut [f32]) -> Result<(), String> {
+        assert_eq!(source.scales, SCALES);
+        assert_eq!(source.book, BOOKS[0]);
+        assert_eq!(source.planes[0], [0xcccc_cccc; 5]);
+        assert_eq!(source.planes[1], [0xaaaa_aaaa; 5]);
+        scalar(source, start, o)
     }
     let f = Fixture::new(&tiny_archive());
     let mut reader = f.inspect();
-    reader.decode_range("fixture.part0", 2, 0, 160, fields).unwrap();
-    let got = reader.decode_range("fixture.part0", 2, 31, 3, scalar).unwrap();
+    reader.decode_range("fixture.part0", 2, ElementRange { start: 0, count: 160 }, fields).unwrap();
+    let got = reader.decode_range("fixture.part0", 2, ElementRange { start: 31, count: 3 }, scalar).unwrap();
     assert_eq!(got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), [0x40000000, 0xc0800000, 0xbf800000]);
 }
 
@@ -50,7 +52,7 @@ fn asymmetric_plane_bytes_low_high_bits_and_negative_zero_scale_are_exact() {
     put16(&mut b, 770, 0x8000);
     payload_integrity(&mut b);
     let fixture = Fixture::new(&b);
-    let got = fixture.inspect().decode_range("fixture.part0", 2, 0, 64, scalar).unwrap();
+    let got = fixture.inspect().decode_range("fixture.part0", 2, ElementRange { start: 0, count: 64 }, scalar).unwrap();
     let mut wanted = [0xc000_0000u32; 64];
     wanted[0] = 0x3f00_0000;
     wanted[15] = 0xbf00_0000;
@@ -73,7 +75,7 @@ fn range_overflow_empty_huge_unknown_and_unstored_level_refuse_before_decoder() 
         ("fixture.part0", 0, 0, 1),
         ("fixture.part0", 3, 0, 1),
     ] {
-        assert!(r.decode_range(name, level, start, count, unexpected_decoder).is_err());
+        assert!(r.decode_range(name, level, ElementRange { start, count }, unexpected_decoder).is_err());
     }
 }
 #[test]
@@ -84,7 +86,7 @@ fn retained_descriptor_reads_original_after_path_replacement() {
     std::fs::rename(&f.path, f.directory.join("retained.kar")).unwrap();
     std::fs::write(&f.path, b"different object").unwrap();
     r.verify_payloads().unwrap();
-    let got = r.decode_range("fixture.part0", 2, 0, 4, scalar).unwrap();
+    let got = r.decode_range("fixture.part0", 2, ElementRange { start: 0, count: 4 }, scalar).unwrap();
     assert_eq!(got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), EXPECTED[0]);
     // This proves same-descriptor reads, not protection against same-inode writes.
 }
@@ -179,7 +181,7 @@ fn selected_nonfinite_scale_and_any_book_entry_refuse_scalar_publication() {
             let f = Fixture::new(&b);
             let mut r = f.inspect();
             r.verify_payloads().unwrap();
-            assert!(r.decode_range("fixture.part0", 2, 0, 160, scalar).is_err());
+            assert!(r.decode_range("fixture.part0", 2, ElementRange { start: 0, count: 160 }, scalar).is_err());
         }
     }
 }

@@ -235,11 +235,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let plan = PromptPlan::new_in_context(
             crate::qwen_forward::contract::serving_cells(),
             tokens,
-            resume,
-            reread_to,
+            ResumePoint { resume, reread_to },
             None,
-            options,
-            capacity,
+            PlanLimits::new(options, capacity),
         )
         .map_err(|e| {
             crate::bringup_trace!("DBG[{:.0}s] PromptPlan::new err {e:?} (n={n} capacity={capacity})", dbg_el());

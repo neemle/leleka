@@ -72,7 +72,7 @@ fn every_expert_first_tail_and_last_span_stays_in_its_own_encoded_plane() {
         for (first, count) in SPANS {
             let mut actual = Vec::new();
             artifact
-                .stream_expert_rows(EXPERT, expert, first, count, |chunk| {
+                .stream_expert_rows(EXPERT, expert, RowRange { first, count }, |chunk| {
                     assert!(!chunk.is_empty() && chunk.len() <= 65536);
                     actual.extend_from_slice(chunk);
                     Ok(())
@@ -132,7 +132,7 @@ fn assert_expert_rows_refused(
 ) {
     assert!(
         artifact
-            .stream_expert_rows(role, expert, span.0, span.1, |_| {
+            .stream_expert_rows(role, expert, RowRange { first: span.0, count: span.1 }, |_| {
                 *calls += 1;
                 Ok(())
             })

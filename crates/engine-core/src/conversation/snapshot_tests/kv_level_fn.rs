@@ -16,12 +16,14 @@ struct Level {
 impl Level {
     fn save(&mut self, upto: i64, what: &str) -> ConversationKv {
         let mut kv = ConversationKv::default();
-        kv_save(&mut kv, self.f.layer, &self.f.st, &self.f.g, upto, self.index, 0, &mut self.mem, None).expect(what);
+        let target = KvTarget { layer: self.f.layer, st: &self.f.st, g: &self.f.g, upto, has_index_rows: self.index };
+        kv_save(&mut kv, target, 0, &mut self.mem, None).expect(what);
         kv
     }
 
     fn restore(&mut self, image: &ConversationKv, upto: i64) -> ConvResult<()> {
-        kv_restore(image, self.f.layer, &self.f.st, &self.f.g, upto, self.index, &mut self.mem)
+        let target = KvTarget { layer: self.f.layer, st: &self.f.st, g: &self.f.g, upto, has_index_rows: self.index };
+        kv_restore(image, target, &mut self.mem)
     }
 
     fn reject_hybrid_streaming(&mut self) {
@@ -31,8 +33,9 @@ impl Level {
             let bytes = kv_bytes(&self.f.st, &self.f.g, 9, true);
             assert_eq!(bytes, 0, "hybrid streaming/ring rejected without block-mover abort");
             let mut invalid = ConversationKv::default();
+            let target = KvTarget { layer, st: &self.f.st, g: &self.f.g, upto: 9, has_index_rows: true };
             assert!(
-                kv_save(&mut invalid, layer, &self.f.st, &self.f.g, 9, true, 0, &mut self.mem, None).is_err(),
+                kv_save(&mut invalid, target, 0, &mut self.mem, None).is_err(),
                 "hybrid streaming/ring capture fails closed"
             );
         }
@@ -43,8 +46,9 @@ impl Level {
         let (layer, index) = (self.f.layer, self.index);
         for bad in [-1i64, 97, i64::MAX] {
             let mut invalid = ConversationKv::default();
+            let target = KvTarget { layer, st: &self.f.st, g: &self.f.g, upto: bad, has_index_rows: index };
             assert!(
-                kv_save(&mut invalid, layer, &self.f.st, &self.f.g, bad, index, 0, &mut self.mem, None).is_err(),
+                kv_save(&mut invalid, target, 0, &mut self.mem, None).is_err(),
                 "reject invalid save extent before allocation"
             );
             assert!(self.restore(&invalid, bad).is_err(), "reject invalid restore extent before copying");
@@ -116,7 +120,8 @@ impl Level {
     fn cycle(&mut self, upto: i64) {
         let a = self.restore_round_trip(upto);
         let (layer, index) = (self.f.layer, self.index);
-        kv_verify(&a, layer, &self.f.st, &self.f.g, upto, index, &mut self.mem)
+        let target = KvTarget { layer, st: &self.f.st, g: &self.f.g, upto, has_index_rows: index };
+        kv_verify(&a, target, &mut self.mem)
             .expect("verify restored authoritative and resident bytes without rewriting them");
         if self.mode == 1 {
             assert!(self.mem.page_tables[&layer].iter().all(|&x| x == -1), "stale VRAM pages invalidated");

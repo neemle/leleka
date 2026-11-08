@@ -7,8 +7,8 @@ use leleka_sampler_ref::chain::{
     SamplerParams, penalised_logits, penalty_window, sample_row, sampled_k, select_topk,
 };
 use leleka_sampler_ref::coupled::{
-    coupled_draft_cell, coupled_draft_counter, coupled_draft_sample, coupled_hist_base,
-    coupled_hist_len, coupled_hist_start, penalty_rows,
+    DraftHead, RingSlot, coupled_draft_cell, coupled_draft_counter, coupled_draft_sample,
+    coupled_hist_base, coupled_hist_len, coupled_hist_start, penalty_rows,
 };
 use leleka_sampler_ref::philox::philox_uniform;
 use serde_json::Value;
@@ -193,17 +193,13 @@ fn check_coupled_case(case: &Value) -> bool {
     let sub_to_id = ints(&case["sub_to_id"]);
     let id_to_sub = ints(&case["id_to_sub"]);
     let mut ring = ints(&case["ring"]);
-    let got = coupled_draft_sample(
-        &mut logits,
-        (!sub_to_id.is_empty()).then_some(&sub_to_id[..]),
-        (!id_to_sub.is_empty()).then_some(&id_to_sub[..]),
+    let head = DraftHead {
+        sub_to_id: (!sub_to_id.is_empty()).then_some(&sub_to_id[..]),
+        id_to_sub: (!id_to_sub.is_empty()).then_some(&id_to_sub[..]),
         id_vocab,
-        &p,
-        &mut ring,
-        cap,
-        j,
-        step0,
-    );
+        params: &p,
+    };
+    let got = coupled_draft_sample(&mut logits, &head, &mut ring, RingSlot { cap, j }, step0);
     let e = &case["expect"];
     assert_eq!(got.id, e["id"].as_i64().unwrap() as i32);
     assert_eq!(got.sub_index, e["sub"].as_i64().unwrap() as i32);

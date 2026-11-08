@@ -151,7 +151,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
     ) -> Result<QsaPromptAttentionCompletion<'loan, 'ctx>> {
         let caps = self.module.as_ref().ok_or(Error::ContextPoisoned)?.caps();
         let device = DeviceCaps { cc_major: caps[0], cc_minor: caps[1], max_shared_optin: caps[2] };
-        let kernel = select(PoolPresence::int8(), Shapes::QWEN, 2051, true, device, switches)
+        let kernel = select(PoolPresence::int8(), Shapes::QWEN, QWEN_SELECTION, device, switches)
             .ok_or(Error::UnsupportedQwenOperation)?;
         self.attend_kernel(kernel, w, stage, kv, snapshot, inputs)
     }
@@ -163,7 +163,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
     pub(crate) fn selected_kernel(&self) -> Result<PromptAttnKernel> {
         let caps = self.module.as_ref().ok_or(Error::ContextPoisoned)?.caps();
         let device = DeviceCaps { cc_major: caps[0], cc_minor: caps[1], max_shared_optin: caps[2] };
-        select(PoolPresence::int8(), Shapes::QWEN, 2051, true, device, self.switches)
+        select(PoolPresence::int8(), Shapes::QWEN, QWEN_SELECTION, device, self.switches)
             .ok_or(Error::UnsupportedQwenOperation)
     }
     pub(in super::super) fn ensure_variants(&mut self) -> Result<()> {

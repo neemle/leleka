@@ -96,8 +96,8 @@ fn a_trace_is_reproducible() {
 #[test]
 fn stats_line_reports_the_histograms() {
     let mut s = SpecStats::default();
-    s.record(4, 3, false, false, 50.0);
-    s.record(6, 0, true, true, 60.0);
+    s.record(4, 3, RoundFlags { from_lookup: false, was_explored: false }, 50.0);
+    s.record(6, 0, RoundFlags { from_lookup: true, was_explored: true }, 60.0);
     let l = s.line();
     assert!(l.contains("rounds=2 tokens=5 tok_per_round=2.500") && l.contains("lookup_rounds=1 explored=1"), "{l}");
     assert!(l.contains("accepted=3/8"), "{l}");

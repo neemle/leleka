@@ -1,6 +1,7 @@
 //! Unit tests of this module (moved out of the file by STRA-338; the test ids are unchanged).
 
 use super::*;
+use leleka_tokenizer::gguf_bpe::SpecialIds;
 
 /// A tiny vocabulary: the byte tokens, a few merges, and the Harmony markers as control tokens.
 fn codec() -> GptOssCodec {
@@ -21,7 +22,7 @@ fn codec() -> GptOssCodec {
         types.push(3);
     }
     let t: Vec<&str> = tokens.iter().map(String::as_str).collect();
-    GptOssCodec::new(GgufBpe::from_parts(&t, &types, &[], None, None, None).unwrap()).unwrap()
+    GptOssCodec::new(GgufBpe::from_parts(&t, &types, &[], SpecialIds::default()).unwrap()).unwrap()
 }
 
 /// Token ids for a script of text and markers.

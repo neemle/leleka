@@ -52,7 +52,8 @@ fn put_tail(s: &mut PrefixStore<Payload, Payload>, t: &[i32], len: usize) -> Con
     match s.consider_tail(prefix, true, STATE, BLOCK) {
         Consider::Admit(c) => {
             let blocks_in: Vec<(usize, Payload)> = c.missing.iter().map(|j| (*j, Payload(BLOCK))).collect();
-            s.commit_tail(c, prefix, Payload(STATE), blocks_in, Payload(BLOCK / 2)).unwrap();
+            s.commit_tail(c, prefix, NodePayload { state: Payload(STATE), blocks: blocks_in }, Payload(BLOCK / 2))
+                .unwrap();
             s.check_invariants();
             Consider::Exists
         }
@@ -66,7 +67,9 @@ fn put_tail_keeping(s: &mut PrefixStore<Payload, Payload>, t: &[i32], len: usize
     match s.consider_tail(prefix, true, STATE, BLOCK) {
         Consider::Admit(c) => {
             let blocks_in: Vec<(usize, Payload)> = c.missing.iter().map(|j| (*j, Payload(BLOCK))).collect();
-            s.commit_tail_keeping(c, prefix, Payload(STATE), blocks_in, Payload(BLOCK / 2), Some(keep)).unwrap();
+            let payload = NodePayload { state: Payload(STATE), blocks: blocks_in };
+            let tail = KeptTail { tail: Payload(BLOCK / 2), keep_end: Some(keep) };
+            s.commit_tail_keeping(c, prefix, payload, tail).unwrap();
             s.check_invariants();
         }
         other => panic!("not admitted: {other:?}"),

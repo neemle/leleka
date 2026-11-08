@@ -1,7 +1,7 @@
 //! Unit tests of this module (moved out of the file by STRA-338; the test ids are unchanged).
 
 use super::*;
-use crate::backend::original_prompt::{PromptPath, PromptPlan};
+use crate::backend::original_prompt::{PlanLimits, PromptPath, PromptPlan, ResumePoint};
 
 /// A device whose state is the token list it holds; points are copies of it. A restore is only possible
 /// to a point that is a prefix of what the device holds (the positional-cell rule).
@@ -87,7 +87,13 @@ fn read_batched_chunks(
     let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
     let options =
         c.config().plan_options(PromptOptions { force_batched: true, ..PromptOptions::original_mode17(1 << 16) });
-    let plan = PromptPlan::new(&tokens, start.resume, start.reread_to, None, options, 256).unwrap();
+    let plan = PromptPlan::new(
+        &tokens,
+        ResumePoint { resume: start.resume, reread_to: start.reread_to },
+        None,
+        PlanLimits::new(options, 256),
+    )
+    .unwrap();
     for action in plan {
         if action.path == PromptPath::FinalSeed {
             break;
@@ -172,7 +178,13 @@ fn read_chunks(
     let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
     let options =
         c.config().plan_options(PromptOptions { force_batched: true, ..PromptOptions::original_mode17(1 << 16) });
-    let plan = PromptPlan::new(&tokens, start.resume, start.reread_to, None, options, 256).unwrap();
+    let plan = PromptPlan::new(
+        &tokens,
+        ResumePoint { resume: start.resume, reread_to: start.reread_to },
+        None,
+        PlanLimits::new(options, 256),
+    )
+    .unwrap();
     for action in plan.take(chunks) {
         assert_eq!(d.held.len(), action.first);
         d.held.extend_from_slice(&prompt[action.first..action.first + action.count]);
@@ -287,7 +299,7 @@ fn a_one_token_prompt_starts_empty_reads_nothing_and_checkpoints_nothing() {
     let tokens = [first[0] as u32];
     let options =
         c.config().plan_options(PromptOptions { force_batched: true, ..PromptOptions::original_mode17(1 << 16) });
-    let plan = PromptPlan::new(&tokens, 0, None, None, options, 256).unwrap();
+    let plan = PromptPlan::new(&tokens, ResumePoint::START, None, PlanLimits::new(options, 256)).unwrap();
     assert!(plan.into_iter().all(|a| a.path == PromptPath::FinalSeed));
     c.finish(true);
     // the buffer was zeroed for it, so the displaced conversation's checkpoints (cells that are gone) are dropped

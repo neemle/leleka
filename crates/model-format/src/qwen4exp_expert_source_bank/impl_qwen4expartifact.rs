@@ -4,6 +4,13 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The memory the admission saw: `MemAvailable` bytes observed and the headroom kept for the future.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MemoryReading {
+    observed: usize,
+    headroom: u64,
+}
+
 impl Qwen4ExpArtifact {
     /// Explicit fresh-owner load; called before publishing a selected binding.
     /// No tensor finite admission is performed on unused expert banks.
@@ -18,7 +25,8 @@ impl Qwen4ExpArtifact {
         let observed = admit_plan(source_bytes, metadata)?;
         let (charged, remaining) = self.load_banks(plan, &mut banks, metadata, source_bytes)?;
         self.verify_loaded_banks(&banks, remaining)?;
-        let report = self.bank_report(source_bytes, charged, observed, FUTURE_HEADROOM, false);
+        let report =
+            self.bank_report(source_bytes, charged, MemoryReading { observed, headroom: FUTURE_HEADROOM }, false);
         Ok(self.publish_banks(banks, report))
     }
 
@@ -92,10 +100,10 @@ impl Qwen4ExpArtifact {
         &self,
         source_bytes: usize,
         charged: usize,
-        observed: usize,
-        headroom: u64,
+        memory: MemoryReading,
         file_mapped: bool,
     ) -> ResidentExpertSourceReport {
+        let MemoryReading { observed, headroom } = memory;
         ResidentExpertSourceReport {
             source_bytes: source_bytes as u64,
             charged_bytes: charged as u64,
@@ -147,7 +155,7 @@ impl Qwen4ExpArtifact {
         if banks.len() != BANKS {
             return Err(ResidentExpertSourceError::Geometry);
         }
-        let report = self.bank_report(source_bytes, source_bytes, 0, 0, true);
+        let report = self.bank_report(source_bytes, source_bytes, MemoryReading { observed: 0, headroom: 0 }, true);
         Ok(self.publish_banks(banks, report))
     }
 

@@ -120,7 +120,24 @@ fn nested_record(name: &str, dims: &[u64], g: &Geometry) -> KarNestedRecord {
 
 /// Build a section laid out exactly as the inspector's formulas require, with
 /// random finite scales/books/planes and random garbage in every padding gap.
-fn fixture(rng: &mut Rng, name: &str, dims: &[u64], group: u32, stored: u8, min: u8, max: u8) -> Fixture {
+/// The nested shape of a fixture: the group size, the planes stored and the dial range (`min..=max` planes).
+#[derive(Clone, Copy)]
+struct Nesting {
+    group: u32,
+    stored: u8,
+    min: u8,
+    max: u8,
+}
+
+impl Nesting {
+    /// The nested shape: group size, planes stored and the dial range.
+    fn new(group: u32, stored: u8, min: u8, max: u8) -> Self {
+        Self { group, stored, min, max }
+    }
+}
+
+fn fixture(rng: &mut Rng, name: &str, dims: &[u64], nesting: Nesting) -> Fixture {
+    let Nesting { group, stored, min, max } = nesting;
     let g = geometry(dims, group, stored, (min, max));
     let archive = random_archive(rng, &g);
     // Plane words stay random, padding bytes after them stay garbage.
@@ -145,13 +162,11 @@ fn oracle_has_nonfinite(scales: &[u16], book: &[u16], group: usize, span: std::o
 // --------------------------------------------------------------- oracle
 /// `control-plane/src/kar_codec.rs::decode_range`, transcribed.
 fn oracle_decode_range(
-    scales: &[u16],
-    book: &[u16],
-    planes: &[&[u32]],
-    group: u16,
+    source: &crate::kar::DecodeSource<'_>,
     start: usize,
     output: &mut [f32],
 ) -> std::result::Result<(), String> {
+    let crate::kar::DecodeSource { scales, book, planes, group } = *source;
     let group = usize::from(group);
     if !oracle_geometry_is_valid(group, planes, book) {
         return Err("invalid KAR decoder geometry or book".into());
@@ -240,7 +255,8 @@ fn oracle(
     let planes = oracle_planes(archive, r, level, &w);
     let refs: Vec<&[u32]> = planes.iter().map(Vec::as_slice).collect();
     let mut out = vec![0f32; count];
-    oracle_decode_range(&scales, &book, &refs, r.group as u16, start - w.base_element, &mut out)?;
+    let source = crate::kar::DecodeSource { scales: &scales, book: &book, planes: &refs, group: r.group as u16 };
+    oracle_decode_range(&source, start - w.base_element, &mut out)?;
     Ok(out)
 }
 

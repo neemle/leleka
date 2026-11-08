@@ -200,18 +200,30 @@ fn pair_sums<T: Copy + std::ops::Add<Output = T>>(values: &[T]) -> Vec<T> {
     values.as_chunks::<2>().0.iter().map(|pair| pair[0] + pair[1]).collect()
 }
 
-/// Decode a bounded range from a selected KAR prefix. `book` is the f16 table
-/// for exactly `planes.len()` levels; `start` is a flat element index.
+/// A selected KAR prefix as the decoder reads it: the f16 group scales, the f16 `book` for exactly `planes.len()`
+/// levels, the bit planes and the group size.
+#[derive(Clone, Copy)]
+pub struct KarPrefix<'a> {
+    pub scales: &'a [u16],
+    pub book: &'a [u16],
+    pub planes: &'a [&'a [u32]],
+    pub group: u16,
+}
+
+/// Decode a bounded range from a selected KAR prefix; `start` is a flat element index.
 pub fn decode_range(
-    scales: &[u16],
-    book: &[u16],
-    planes: &[&[u32]],
-    group: u16,
+    prefix: &KarPrefix<'_>,
     start: usize,
     output: &mut [f32],
 ) -> Result<(), String> {
+    let KarPrefix {
+        scales,
+        book,
+        planes,
+        group,
+    } = *prefix;
     let group = usize::from(group);
-    check_decoder_input(scales, book, planes, group, start, output.len())?;
+    check_decoder_input(prefix, start, output.len())?;
     for (relative, value) in output.iter_mut().enumerate() {
         let position = start + relative;
         let mut index = 0usize;
@@ -225,14 +237,14 @@ pub fn decode_range(
 }
 
 /// The geometry, range and finiteness checks of `decode_range`, in its order.
-fn check_decoder_input(
-    scales: &[u16],
-    book: &[u16],
-    planes: &[&[u32]],
-    group: usize,
-    start: usize,
-    len: usize,
-) -> Result<(), String> {
+fn check_decoder_input(prefix: &KarPrefix<'_>, start: usize, len: usize) -> Result<(), String> {
+    let KarPrefix {
+        scales,
+        book,
+        planes,
+        group,
+    } = *prefix;
+    let group = usize::from(group);
     if !decoder_geometry_ok(book, planes, group) {
         return Err("invalid KAR decoder geometry or book".into());
     }

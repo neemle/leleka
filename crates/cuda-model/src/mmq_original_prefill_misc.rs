@@ -39,17 +39,19 @@ pub enum GatherNative {
     /// `copy1_kernel` over bytes.
     Copy1 { na: i64, nc: i64, blocks: u32 },
 }
+/// The five device addresses of one `gather_native`: the three sources and the two destinations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GatherAddrs {
+    pub gate: u64,
+    pub up: u64,
+    pub down: u64,
+    pub gu_dst: u64,
+    pub d_dst: u64,
+}
 /// `gather_native(gate, up, gu_half_bytes, down, d_bytes, gu_dst, d_dst)`: every address and both byte counts
 /// 16-aligned selects the `uint4` copy, otherwise the byte copy; grid `blocks(2 * na + nc)`.
-pub fn gather_native_plan(
-    gate: u64,
-    up: u64,
-    gu_half_bytes: u64,
-    down: u64,
-    d_bytes: u64,
-    gu_dst: u64,
-    d_dst: u64,
-) -> GatherNative {
+pub fn gather_native_plan(addrs: GatherAddrs, gu_half_bytes: u64, d_bytes: u64) -> GatherNative {
+    let GatherAddrs { gate, up, down, gu_dst, d_dst } = addrs;
     let a16 = (gate | up | down | gu_dst | d_dst | gu_half_bytes | d_bytes) % 16 == 0;
     if a16 {
         let (na, nc) = ((gu_half_bytes / 16) as i64, (d_bytes / 16) as i64);
@@ -152,7 +154,9 @@ mod tests {
 
     #[test]
     fn gather_native_picks_the_copy_width_like_the_original() {
-        let g = |gate, up, half, down, d, gu_dst, d_dst| gather_native_plan(gate, up, half, down, d, gu_dst, d_dst);
+        let g = |gate, up, half, down, d, gu_dst, d_dst| {
+            gather_native_plan(GatherAddrs { gate, up, down, gu_dst, d_dst }, half, d)
+        };
         // Q2_0 expert of the IQ packs: gate/up half 1280/2 rows... aligned everywhere: uint4 copy
         assert_eq!(
             g(0x1000, 0x2000, 640 * 1280, 0x3000, 2560 * 160, 0x4000, 0x5000),

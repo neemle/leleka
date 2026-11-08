@@ -4,7 +4,7 @@ use super::super::routed_source_descriptor_fn::validate_rows_finite;
 use super::super::routed_source_descriptor_fn::{check_matrix_tensor, check_moe_metadata, selected_expert};
 #[allow(unused_imports)]
 use super::*;
-use leleka_model_format::qwen4exp::Qwen4ExpArtifact;
+use leleka_model_format::qwen4exp::{Qwen4ExpArtifact, RowRange};
 
 /// One expert matrix of a layer, admitted against its expected kind, shape and extent.
 fn moe_matrix(
@@ -143,7 +143,12 @@ impl ModelBinding {
         bytes.resize(key.bytes, 0);
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         let bytes = artifact
-            .read_expert_rows_owned(tensor_role, u64::from(expert), 0, key.rows as u64, bytes.into_boxed_slice())
+            .read_expert_rows_owned(
+                tensor_role,
+                u64::from(expert),
+                RowRange { first: 0, count: key.rows as u64 },
+                bytes.into_boxed_slice(),
+            )
             .map_err(|_| E::Read)?;
         if bytes.len() != key.bytes {
             return Err(E::Read);

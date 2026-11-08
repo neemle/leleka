@@ -148,7 +148,7 @@ fn inconsistent_overlays_are_rejected_before_any_selection() {
     let same = archive(1, &[(EXPERT, &[64, 32, 4], 32, 4, 3, 4)]);
     assert!(KarLevelSelector::new(base(), Some(same), policy).is_err());
     // Duplicate names and sections that run past the archive are refused.
-    let r = record(EXPERT, &[64, 32], 32, 2, 2, 2, 1024);
+    let r = record((EXPERT, &[64, 32], 32, 2, 2, 2), 1024);
     assert!(ArchiveView::from_records([1; 32], 1 << 20, vec![r.clone(), r.clone()]).is_err());
     assert!(ArchiveView::from_records([1; 32], 1100, vec![r]).is_err());
 }

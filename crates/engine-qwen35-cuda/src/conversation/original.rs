@@ -8,8 +8,8 @@
 
 use super::binding::SessionDevice;
 use super::model::{
-    HostPools, IdxKind, KvLayer, KvPool, ModelGeometry, QsaDesc, SessionShape, SessionSpec, StateMemory, StateRegion,
-    StreamMap,
+    HostPools, IdxKind, KvLayer, KvPool, ModelGeometry, QsaDesc, RingBlocks, SessionShape, SessionSpec, StateMemory,
+    StateRegion, StreamMap,
 };
 use leleka_cuda_driver::{
     OriginalIdxKind, OriginalKvLayer, OriginalKvPool, OriginalQsaFacts, OriginalRegion, OriginalSessionBytes,
@@ -197,8 +197,8 @@ impl<T: OriginalSessionBytes> StateMemory for OriginalDevice<T> {
         }
     }
 
-    fn restore_ring(&mut self, l: KvLayer, format: i32, begin: i64, end: i64, slots: i64) -> Result<(), String> {
-        self.session.restore_ring(layer(l), format, begin, end, slots).map_err(text)
+    fn restore_ring(&mut self, l: KvLayer, format: i32, blocks: RingBlocks) -> Result<(), String> {
+        self.session.restore_ring(layer(l), format, blocks.begin, blocks.end, blocks.slots).map_err(text)
     }
 }
 

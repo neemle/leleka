@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{kar_codec, model::Manifest};
 
-use leleka_model_format::kar::KarInspection;
+use leleka_model_format::kar::{DecodeSource, ElementRange, KarInspection};
 pub use leleka_model_format::kar::KarSummary as Summary;
 #[derive(Debug)]
 pub struct TensorSource {
@@ -97,6 +97,17 @@ impl From<leleka_model_format::kar::KarTensorSource> for TensorSource {
 
 pub(crate) use leleka_model_format::kar::{crc32, crc32_step};
 
+/// The shared KAR scalar decoder behind the inspector's callback shape.
+fn scalar_decode(source: &DecodeSource<'_>, start: usize, output: &mut [f32]) -> Result<(), String> {
+    let prefix = kar_codec::KarPrefix {
+        scales: source.scales,
+        book: source.book,
+        planes: source.planes,
+        group: source.group,
+    };
+    kar_codec::decode_range(&prefix, start, output)
+}
+
 pub struct VerifiedRangeDecoder {
     reader: KarInspection,
 }
@@ -119,9 +130,7 @@ impl VerifiedRangeDecoder {
         start: usize,
         count: usize,
     ) -> Result<Vec<f32>, String> {
-        self.reader
-            .decode_range(name, level, start, count, kar_codec::decode_range)
-            .map_err(|e| e.to_string())
+        self.reader.decode_range(name, level, ElementRange { start, count }, scalar_decode).map_err(|e| e.to_string())
     }
     pub fn element_count(&self, name: &str) -> Result<usize, String> {
         let n = self

@@ -185,14 +185,8 @@ fn f16(bits: u16) -> f32 {
     }
     f32::from_bits(sign | ((u32::from(exponent) + 112) << 23) | (fraction << 13))
 }
-fn scalar(
-    scales: &[u16],
-    book: &[u16],
-    planes: &[&[u32]],
-    group: u16,
-    start: usize,
-    out: &mut [f32],
-) -> Result<(), String> {
+fn scalar(source: &DecodeSource<'_>, start: usize, out: &mut [f32]) -> Result<(), String> {
+    let DecodeSource { scales, book, planes, group } = *source;
     if group != 32 || planes.len() != 2 || book.len() != 4 || scales.iter().chain(book).any(|w| w & 0x7c00 == 0x7c00) {
         return Err("independent finite L2 oracle domain".into());
     }
@@ -204,7 +198,7 @@ fn scalar(
     }
     Ok(())
 }
-fn unexpected_decoder(_: &[u16], _: &[u16], _: &[&[u32]], _: u16, _: usize, _: &mut [f32]) -> Result<(), String> {
+fn unexpected_decoder(_: &DecodeSource<'_>, _: usize, _: &mut [f32]) -> Result<(), String> {
     panic!("invalid range reached scalar decoder")
 }
 fn profile(bytes: &[u8]) -> KarPleProfileSpec {
@@ -239,7 +233,7 @@ impl KarInspection {
         let record: [u8; RECORD_BYTES] =
             self.directory[index * RECORD_BYTES..(index + 1) * RECORD_BYTES].try_into().ok()?;
         let mut file = self.file.try_clone().ok()?;
-        decode_record_range(&mut file, &record, level, start, count, scalar).ok()
+        decode_record_range(&mut file, &record, level, ElementRange { start, count }, scalar).ok()
     }
 }
 

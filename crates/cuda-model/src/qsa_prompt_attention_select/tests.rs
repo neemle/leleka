@@ -8,8 +8,12 @@ const TURING: DeviceCaps = DeviceCaps { cc_major: 7, cc_minor: 5, max_shared_opt
 const VOLTA: DeviceCaps = DeviceCaps { cc_major: 7, cc_minor: 0, max_shared_optin: 98_304 };
 const NONE: SelectSwitches = SelectSwitches { qsa_warp_arm: false, prompt_attn_v1: false };
 
+fn sel(cap: i64, has_ids_and_steps: bool) -> SelectionArrays {
+    SelectionArrays { cap, has_ids_and_steps }
+}
+
 fn pick(p: PoolPresence, d: DeviceCaps, s: SelectSwitches) -> Option<PromptAttnKernel> {
-    select(p, Shapes::QWEN, 2051, true, d, s)
+    select(p, Shapes::QWEN, sel(2051, true), d, s)
 }
 
 #[test]
@@ -73,11 +77,11 @@ fn assert_geometry_and_shared_arms() {
     use PromptAttnKernel::*;
     // geometry and selection arrays
     let bad = Shapes { n_head: 24, n_head_kv: 4, head_dim: 256 };
-    assert_eq!(select(PoolPresence::int8(), bad, 2051, true, BLACKWELL, NONE), None);
+    assert_eq!(select(PoolPresence::int8(), bad, sel(2051, true), BLACKWELL, NONE), None);
     let bad = Shapes { head_dim: 128, ..Shapes::QWEN };
-    assert_eq!(select(PoolPresence::int8(), bad, 2051, true, BLACKWELL, NONE), None);
-    assert_eq!(select(PoolPresence::int8(), Shapes::QWEN, 0, true, BLACKWELL, NONE), None);
-    assert_eq!(select(PoolPresence::int8(), Shapes::QWEN, 2051, false, BLACKWELL, NONE), None);
+    assert_eq!(select(PoolPresence::int8(), bad, sel(2051, true), BLACKWELL, NONE), None);
+    assert_eq!(select(PoolPresence::int8(), Shapes::QWEN, sel(0, true), BLACKWELL, NONE), None);
+    assert_eq!(select(PoolPresence::int8(), Shapes::QWEN, sel(2051, false), BLACKWELL, NONE), None);
     // the dynamic shared memory opt-in must cover the FP16 kernel's 54288 bytes
     let small = DeviceCaps { max_shared_optin: 49_152, ..BLACKWELL };
     assert_eq!(pick(PoolPresence::fp16(), small, NONE), None);

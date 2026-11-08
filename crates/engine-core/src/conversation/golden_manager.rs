@@ -10,7 +10,7 @@ use super::cache::{ConversationCheckpoint, ConversationImageKey, ConversationKvR
 use super::manager::{ConversationManager, ConversationOptions, RequestStart, SessionEngine};
 use super::model::{ConvError, ConvResult};
 use super::snapshot::{ConversationView, RestoreOutcome};
-use crate::prompt::{PromptOptions, PromptPath, PromptPlan};
+use crate::prompt::{PlanLimits, PromptOptions, PromptPath, PromptPlan, ResumePoint};
 use serde_json::Value;
 
 const PAYLOAD: usize = 100;
@@ -117,10 +117,11 @@ fn assert_start(start: &RequestStart, want: &Value, ctx: &str) -> Option<(i64, b
     restored
 }
 
-/// The request being replayed: its prompt ids and image keys.
+/// The request being replayed: its prompt ids and image keys, and the action it is cancelled at (negative: never).
 struct Replay<'a> {
     ids: &'a [i32],
     images: &'a [ConversationImageKey],
+    stop_after: i64,
 }
 
 /// Run the prompt plan; true when the request was cancelled part way.
@@ -129,9 +130,9 @@ fn run_plan(
     engine: &mut Synthetic,
     replay: &Replay<'_>,
     plan: PromptPlan,
-    stop_after: i64,
     ctx: &str,
 ) -> bool {
+    let stop_after = replay.stop_after;
     for (actions, action) in plan.enumerate() {
         if action.path == PromptPath::FinalSeed {
             break;
@@ -201,6 +202,12 @@ fn synthetic_of(req: &Value) -> Synthetic {
     }
 }
 
+/// The prompt plan of a request that starts as `start` says.
+fn plan_of<'a>(prompt: &'a [u32], start: &RequestStart, options: PromptOptions, ctx: &str) -> PromptPlan<'a> {
+    let resume = ResumePoint { resume: start.resume, reread_to: start.reread_to };
+    PromptPlan::new(prompt, resume, None, PlanLimits::new(options, 256)).unwrap_or_else(|e| panic!("{ctx}: {e:?}"))
+}
+
 /// Replay one request of a trace; returns its path index and whether it was cancelled.
 fn replay_request(
     mgr: &mut ConversationManager,
@@ -218,10 +225,9 @@ fn replay_request(
         .unwrap_or_else(|e| panic!("{ctx}: {e}"));
     let restored = assert_start(&start, want, ctx);
     let prompt: Vec<u32> = ids.iter().map(|&i| i as u32).collect();
-    let plan = PromptPlan::new(&prompt, start.resume, start.reread_to, None, plan_options, 256)
-        .unwrap_or_else(|e| panic!("{ctx}: {e:?}"));
-    let replay = Replay { ids: &ids, images: &images };
-    let cancelled = run_plan(mgr, &mut engine, &replay, plan, req["stop_after"].as_i64().unwrap(), ctx);
+    let plan = plan_of(&prompt, &start, plan_options, ctx);
+    let replay = Replay { ids: &ids, images: &images, stop_after: req["stop_after"].as_i64().unwrap() };
+    let cancelled = run_plan(mgr, &mut engine, &replay, plan, ctx);
     let generated = req["gen"].as_i64().unwrap() as usize;
     let consumed_len = if cancelled { 0 } else { ids.len() + generated - 1 };
     finish_replay(mgr, &replay, cancelled, generated);

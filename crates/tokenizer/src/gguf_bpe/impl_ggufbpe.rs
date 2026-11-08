@@ -11,14 +11,12 @@ impl GgufBpe {
         let merges = build::string_list(g, "tokenizer.ggml.merges")?;
         let types = build::token_types(g, tokens.len())?;
         let special_id = |key: &str| g.get_u64(key).and_then(|v| u32::try_from(v).ok());
-        Self::from_parts(
-            &tokens,
-            &types,
-            &merges,
-            special_id("tokenizer.ggml.bos_token_id"),
-            special_id("tokenizer.ggml.eos_token_id"),
-            special_id("tokenizer.ggml.padding_token_id"),
-        )
+        let specials = SpecialIds {
+            bos: special_id("tokenizer.ggml.bos_token_id"),
+            eos: special_id("tokenizer.ggml.eos_token_id"),
+            pad: special_id("tokenizer.ggml.padding_token_id"),
+        };
+        Self::from_parts(&tokens, &types, &merges, specials)
     }
 
     /// Build from the vocabulary pieces (`merges` are `"left right"` strings).
@@ -26,10 +24,9 @@ impl GgufBpe {
         tokens: &[&str],
         types: &[i64],
         merges: &[&str],
-        bos: Option<u32>,
-        eos: Option<u32>,
-        pad: Option<u32>,
+        special_ids: SpecialIds,
     ) -> Result<Self, TokenizerError> {
+        let SpecialIds { bos, eos, pad } = special_ids;
         let vocabulary = build::vocabulary(tokens, types, merges)?;
         let is_special = build::special_flags(types);
         let specials = build::special_matcher(tokens, types)?;
