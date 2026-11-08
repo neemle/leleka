@@ -158,8 +158,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         stream: &mut OriginalGpuStream<'ctx>,
         sampling: NativeHeadSampling<'_, 'ctx>,
     ) -> Result<NativeHeadSelection> {
-        let NativeHeadSampling { position: pos0, params, history, history_len, path, enabled: head_sampling } =
-            sampling;
+        let NativeHeadSampling { position: pos0, params, history, history_len, enabled: head_sampling, .. } = sampling;
         self.check_sampling_request(stream, &params, history_len, pos0)?;
         self.commands.borrow_mut().clear();
         if head_sampling && sampling_needed(&params, history.is_some()) {
