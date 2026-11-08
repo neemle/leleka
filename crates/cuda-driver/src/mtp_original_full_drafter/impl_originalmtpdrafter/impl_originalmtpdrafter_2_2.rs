@@ -4,51 +4,44 @@
 use super::*;
 
 impl<'ctx> OriginalMtpDrafter<'ctx> {
-    #[allow(clippy::too_many_arguments)]
+    /// Admits the request, records the round graph and enqueues it; the draft is finished by `finish_inner`.
     pub(in super::super) fn launch_inner(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        a: usize,
-        max_drafts: i32,
-        min_p: f32,
-        policy: &OriginalMtpFullPolicy,
-        coupled: Option<(SamplerParams, &[i32; 4096])>,
-        first_rows: Option<usize>,
-        direct_window: bool,
+        mut target: DraftTarget<'_, 'ctx>,
+        request: DraftRoundRequest<'_, 'ctx>,
         after: Option<&mut OriginalGpuEvent<'ctx>>,
     ) -> Result<()> {
+        let DraftRoundRequest { window, sampling, first_rows, is_direct_window: direct_window } = request;
+        let DraftSampling { min_probability: min_p, max_drafts, coupled } = sampling;
+        let a = window.accepted_row;
         let cp = coupled.is_some();
-        let (window, mut selection, (rows, first, policy_key)) =
-            self.launch_prepare(ring, prior, (window, selection), (a, first_rows, direct_window, cp), policy)?;
+        let mode = RoundMode { first_rows, is_direct_window: direct_window, is_coupled: cp };
+        let (window, mut selection, admitted) = self.launch_prepare(&mut target, window, mode)?;
+        let AdmittedRound { rows, first, policy_key } = admitted;
         let key = OriginalGraphKey::MtpRound { rows: rows as u8, coupled: cp };
-        let pol = policy.for_capture(0, cp);
-        self.launch_record(ring, key, (&window, rows, cp), (first_rows.is_some(), direct_window, &pol))?;
+        let pol = target.policy.for_capture(0, cp);
+        self.launch_record(&mut *target.ring, key, (&window, rows, cp), (first_rows.is_some(), direct_window, &pol))?;
         let stage = (&window, &mut selection, a);
-        let generation = self.launch_enqueue(ring, prior, key, stage, (first_rows.is_some(), coupled, after))?;
+        let flow = (first_rows.is_some(), coupled, after);
+        let generation = self.launch_enqueue(&mut target, key, stage, flow)?;
         self.in_flight =
             Some(InFlightDraft { window, key, generation, a, rows, first, max_drafts, min_p, coupled: cp, policy_key });
         Ok(())
     }
 
     /// Admits the request, shares the window and stages the first residual of a one-row first draft.
-    #[allow(clippy::type_complexity)]
     fn launch_prepare(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        (window, selection): (OriginalVerifyWindow<'ctx>, NativeHeadSelection),
-        request: (usize, Option<usize>, bool, bool),
-        policy: &OriginalMtpFullPolicy,
-    ) -> Result<(Rc<OriginalVerifyWindow<'ctx>>, Option<NativeHeadSelection>, (usize, usize, [u32; 23]))> {
-        let (_, first_rows, direct_window, _) = request;
-        let admitted = self.launch_admit(ring, prior, (&window, &selection), request, policy)?;
+        target: &mut DraftTarget<'_, 'ctx>,
+        window: AcceptedWindow<'ctx>,
+        mode: RoundMode,
+    ) -> Result<(Rc<OriginalVerifyWindow<'ctx>>, Option<NativeHeadSelection>, AdmittedRound)> {
+        let admitted = self.launch_admit(target, &window, mode)?;
+        let AcceptedWindow { window, selection, .. } = window;
         let window = Rc::new(window);
         let mut selection = Some(selection);
-        if first_rows.is_some() {
-            self.launch_stage_first(&window, &mut selection, admitted.0, direct_window)?;
+        if mode.first_rows.is_some() {
+            self.launch_stage_first(&window, &mut selection, admitted.rows, mode.is_direct_window)?;
         }
         Ok((window, selection, admitted))
     }
@@ -81,8 +74,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
     /// returns the ring generation.
     fn launch_enqueue(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
+        target: &mut DraftTarget<'_, 'ctx>,
         key: OriginalGraphKey,
         stage: (&Rc<OriginalVerifyWindow<'ctx>>, &mut Option<NativeHeadSelection>, usize),
         flow: (bool, Option<(SamplerParams, &[i32; 4096])>, Option<&mut OriginalGpuEvent<'ctx>>),
@@ -92,7 +84,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         let graph = graphs.find_mut(key)?.ok_or(Error::InvalidQwenShape)?;
         let _span_stage = crate::host_profile::span("mtp.launch_stage_enqueue");
         Self::launch_stage_graph(graph, stream, stage, flow)?;
-        let generation = ring.begin_original_graph_mutation(prior)?;
+        let generation = target.ring.begin_original_graph_mutation(target.prior)?;
         Self::enqueue_round(self.context, &mut self.failed, graph, stream)?;
         Ok(generation)
     }
@@ -127,26 +119,25 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
     }
 
     /// Validates the draft request against the ring, window and prior state; latches the owner, policy and window
-    /// mode. Returns `(rows, first position, policy key)`.
+    /// mode. Returns the admitted row count, first position and policy key.
     fn launch_admit(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        (window, selection): (&OriginalVerifyWindow<'ctx>, &NativeHeadSelection),
-        (a, first_rows, direct_window, cp): (usize, Option<usize>, bool, bool),
-        policy: &OriginalMtpFullPolicy,
-    ) -> Result<(usize, usize, [u32; 23])> {
-        self.launch_validate(ring, prior, (window, selection), policy)?;
-        let (rows, first) = self.launch_shape(prior, window, (a, first_rows))?;
-        if self.direct_window_mode.is_some_and(|old| old != direct_window) {
+        target: &mut DraftTarget<'_, 'ctx>,
+        window: &AcceptedWindow<'ctx>,
+        mode: RoundMode,
+    ) -> Result<AdmittedRound> {
+        let (ring, prior, policy) = (&mut *target.ring, target.prior, target.policy);
+        self.launch_validate(ring, prior, (&window.window, &window.selection), policy)?;
+        let (rows, first) = self.launch_shape(prior, &window.window, (window.accepted_row, mode.first_rows))?;
+        if self.direct_window_mode.is_some_and(|old| old != mode.is_direct_window) {
             return Err(Error::InvalidQwenShape);
         }
-        self.direct_window_mode = Some(direct_window);
+        self.direct_window_mode = Some(mode.is_direct_window);
         let policy_key = self.launch_latch(prior, policy)?;
-        if cp && !self.full.as_ref().ok_or(Error::ContextPoisoned)?.inner.coupled {
+        if mode.is_coupled && !self.full.as_ref().ok_or(Error::ContextPoisoned)?.inner.coupled {
             return Err(Error::InvalidQwenShape);
         }
-        Ok((rows, first, policy_key))
+        Ok(AdmittedRound { rows, first, policy_key })
     }
 
     fn launch_validate(
@@ -236,7 +227,8 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         pol: &OriginalMtpFullPolicy,
     ) -> Result<OriginalMtpDraftProgram<'ctx>> {
         if direct_window {
-            full.prepare_round_from_verifier_rows(scalar, ring, Rc::clone(window), rows, first_rows, pol)
+            let source = DirectVerifierRows { window: Rc::clone(window), rows, first_repeat: first_rows };
+            full.prepare_round_from_verifier_rows(scalar, ring, source, pol)
         } else {
             full.prepare_round(scalar, ring, rows, pol)
         }

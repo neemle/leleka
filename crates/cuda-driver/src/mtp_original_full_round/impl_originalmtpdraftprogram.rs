@@ -8,14 +8,7 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
         let stream = c.stream_handle(self.program.context)?;
         let commands = if which { &mut self.before } else { &mut self.after };
         for command in commands {
-            self.program.tail.modules[command.asset].launch(
-                command.index,
-                command.grid,
-                command.block,
-                command.shared,
-                stream,
-                &mut command.args,
-            )?;
+            self.program.tail.modules[command.asset].launch(command.index, command.shape, stream, &mut command.args)?;
         }
         Ok(())
     }
@@ -39,7 +32,7 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
     /// program and the post commands, in capture order.
     fn capture_all(&mut self, c: &mut OriginalCapture<'_, '_>, stream: usize) -> Result<()> {
         if let Some(stage) = &mut self.coupled_stage {
-            self.program.tail.modules[20].launch(1, [1, 1, 1], [256, 1, 1], 0, stream, stage)?;
+            self.program.tail.modules[20].launch(1, LaunchShape::new([1, 1, 1], [256, 1, 1], 0), stream, stage)?;
         }
         self.enqueue_commands(c, true)?;
         self.capture_catchup(c, stream)?;
@@ -47,14 +40,7 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx> {
         self.program.capture(c)?;
         let p = &self.program;
         for command in &mut self.post {
-            p.tail.modules[command.asset].launch(
-                command.index,
-                command.grid,
-                command.block,
-                command.shared,
-                stream,
-                &mut command.args,
-            )?;
+            p.tail.modules[command.asset].launch(command.index, command.shape, stream, &mut command.args)?;
         }
         Ok(())
     }

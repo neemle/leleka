@@ -53,14 +53,9 @@ impl OriginalMtpSessionRopePlan<'_> {
         };
         let grid = if index == 2 { [self.heads.div_ceil(128) as u32, 1, 1] } else { [1, self.heads as u32, 1] };
         let entry = if index == 2 { 0 } else { index };
-        let op = self.session.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
-            entry,
-            grid,
-            [128, 1, 1],
-            0,
-            stream,
-            &mut self.args,
-        );
+        let shape = LaunchShape::new(grid, [128, 1, 1], 0);
+        let op =
+            self.session.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(entry, shape, stream, &mut self.args);
         if op.is_err() {
             self.session.failed.set(true);
             self.session.context.poison();

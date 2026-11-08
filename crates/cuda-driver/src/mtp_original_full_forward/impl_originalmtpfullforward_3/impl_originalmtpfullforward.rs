@@ -15,9 +15,9 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         scalar: &OriginalMtpScalarPrefill<'ctx>,
         ring: &MtpOriginalInt8<'ctx>,
         policy: &OriginalMtpFullPolicy,
-        t: usize,
-        step_row: usize,
-    ) -> Result<(Vec<ScalarCommand>, Option<OriginalMtpNativeGather<'ctx>>)> {
+        covered: PrefixRows,
+    ) -> Result<ScalarPrefixPlan<'ctx>> {
+        let PrefixRows { rows: t, step_row } = covered;
         self.prefix_preflight(scalar, ring, policy)?;
         let retained = Rc::clone(&self.inner.weights.prefix);
         let (wh, embedding) = Self::prefix_roles(scalar, ring, &retained)?;
@@ -29,6 +29,6 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         let q = Self::prefix_embedding_branch(scalar, &mut cmds, &a, &wh, t)?;
         Self::prefix_mix_inputs(scalar, &mut cmds, (&a, &wh), (q, t, &prefix_policy))?;
         Self::prefix_tail(scalar, ring, &mut cmds, &a, (&policy.kv, &wh, q, t))?;
-        Ok((cmds, native_embedding))
+        Ok(ScalarPrefixPlan { commands: cmds, native_embedding, step_row })
     }
 }

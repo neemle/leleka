@@ -3,6 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
+use leleka_cuda_driver::FullForwardHead;
 use leleka_cuda_driver::OriginalMtpRetainedFullWeights as FullWeights;
 
 /// Head rows, their count and the optional draft-vocabulary subset pair, as the full forward binds them.
@@ -200,19 +201,15 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx> {
         let roles = self.acquire_roles(binding, context, FULL_FORWARD_ROLES)?;
         let experts = self.expert_bank(binding, context)?;
         let (head_weights, head_rows, subset) = Self::select_head(heads);
-        let weights = FullWeights::retain(
-            context,
-            prefix,
-            roles,
-            experts,
-            head_weights,
-            head.kind(),
-            head_rows,
-            id_vocab,
+        let full_head = FullForwardHead {
+            weights: head_weights,
+            kind: head.kind(),
+            rows: head_rows,
+            id_vocabulary: id_vocab,
             subset,
-            head.dispatch(),
-        )
-        .map_err(driver_error)?;
+            dispatch: head.dispatch(),
+        };
+        let weights = FullWeights::retain(context, prefix, roles, experts, full_head).map_err(driver_error)?;
         self.validate(binding, context)?;
         Ok(Rc::new(weights))
     }

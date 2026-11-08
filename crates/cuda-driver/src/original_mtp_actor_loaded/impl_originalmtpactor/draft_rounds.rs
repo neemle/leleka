@@ -20,19 +20,8 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         let staged = self.staged_coupled();
         let coupled = staged.as_ref().map(|(p, h)| (*p, &**h));
         let max_drafts = self.settings.max_drafts();
-        let DraftTarget { ring, prior, policy } = target;
-        let AcceptedWindow { window, selection, accepted_row } = window;
-        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.draft_from_verifier(
-            ring,
-            prior,
-            window,
-            selection,
-            accepted_row,
-            max_drafts,
-            min_probability,
-            policy,
-            coupled,
-        )
+        let sampling = DraftSampling { min_probability, max_drafts, coupled };
+        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.draft_from_verifier(target, window, sampling)
     }
 
     /// `draft_from_verifier` split around the host's work (`OriginalMtpDrafter::launch_from_verifier`); `after` is the
@@ -47,20 +36,8 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         let staged = self.staged_coupled();
         let coupled = staged.as_ref().map(|(p, h)| (*p, &**h));
         let max_drafts = self.settings.max_drafts();
-        let DraftTarget { ring, prior, policy } = target;
-        let AcceptedWindow { window, selection, accepted_row } = window;
-        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.launch_from_verifier(
-            ring,
-            prior,
-            window,
-            selection,
-            accepted_row,
-            max_drafts,
-            min_probability,
-            policy,
-            coupled,
-            after,
-        )
+        let sampling = DraftSampling { min_probability, max_drafts, coupled };
+        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.launch_from_verifier(target, window, sampling, after)
     }
     /// The read-back half of `launch_draft_from_verifier`.
     pub fn finish_draft_from_verifier(
@@ -82,19 +59,8 @@ impl<'ctx> OriginalMtpActor<'ctx> {
         let staged = self.staged_coupled();
         let coupled = staged.as_ref().map(|(p, h)| (*p, &**h));
         let max_drafts = self.settings.max_drafts();
-        let DraftTarget { ring, prior, policy } = target;
-        let RepeatRowWindow { window, selection, rows } = window;
-        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.draft_first_from_verifier(
-            ring,
-            prior,
-            window,
-            selection,
-            rows,
-            max_drafts,
-            min_probability,
-            policy,
-            coupled,
-        )
+        let sampling = DraftSampling { min_probability, max_drafts, coupled };
+        self.drafter.as_mut().ok_or(Error::ContextPoisoned)?.draft_first_from_verifier(target, window, sampling)
     }
 
     /// Public array form of `draft` (`drafts`/`probs` out-arguments).

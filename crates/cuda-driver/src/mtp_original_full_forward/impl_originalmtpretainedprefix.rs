@@ -51,19 +51,15 @@ impl<'ctx> OriginalMtpRetainedPrefix<'ctx> {
     }
 }
 impl<'ctx> OriginalMtpRetainedFullWeights<'ctx> {
-    #[allow(clippy::too_many_arguments)]
     pub fn retain(
         c: &'ctx Context<'ctx>,
         prefix: Rc<OriginalMtpRetainedPrefix<'ctx>>,
         roles: [Rc<DeviceBuffer<'ctx>>; 15],
         experts: Rc<DeviceBuffer<'ctx>>,
-        head: Rc<DeviceBuffer<'ctx>>,
-        head_kind: u32,
-        vocab: usize,
-        id_vocab: usize,
-        subset: Option<(Rc<DeviceBuffer<'ctx>>, Rc<DeviceBuffer<'ctx>>)>,
-        dispatch: NativeHeadDispatch,
+        head: FullForwardHead<'ctx>,
     ) -> Result<Self> {
+        let FullForwardHead { weights: head, kind: head_kind, rows: vocab, id_vocabulary: id_vocab, subset, dispatch } =
+            head;
         prefix.validate_context(c)?;
         if vocab == 0
             || vocab > 262144

@@ -74,13 +74,13 @@ impl OriginalMtpFullForward<'_> {
         let qweight = self.role_address(0)?;
         let qentry = fixed_entry(13, "head_n8_s0")?;
         let q = vec![F::U64(qweight), F::U64(p.q), F::U64(qfull), F::I32(2560), F::I32(12288)];
-        push(v, 13, qentry, [12288, 1, 1], [32, 4, 1], 0, q)?;
+        push(v, 13, qentry, LaunchShape::new([12288, 1, 1], [32, 4, 1], 0), q)?;
         self.finite_tail(v, qfull, 12288, 0)?;
         // Copy commands remain distinct byte transports (24 literal rows); their
         // execution is interleaved in ForwardProgram immediately before Q norm.
         let norm_entry = 0;
         let norm = vec![F::U64(qcur), F::U64(self.role_address(1)?), F::U64(qcur), F::I32(256), F::F32(1e-6)];
-        push(v, 16, norm_entry, [24, 1, 1], [256, 1, 1], 0, norm)?;
+        push(v, 16, norm_entry, LaunchShape::new([24, 1, 1], [256, 1, 1], 0), norm)?;
         self.finite_tail(v, qcur, 6144, 1)?;
         Ok(b)
     }
@@ -117,7 +117,7 @@ impl OriginalMtpFullForward<'_> {
             F::U64(0),
             F::Words3([0; 3]),
         ];
-        push(v, 16, 1, [4, 24, 1], [32, 1, 1], 0, rope)?;
+        push(v, 16, 1, LaunchShape::new([4, 24, 1], [32, 1, 1], 0), rope)?;
         self.finite_tail(v, qcur, 6144, 2)
     }
     /// Original window_ids on actual private step, followed by same INT8 decode chunk and merge entries. Ring owns
@@ -157,7 +157,7 @@ impl OriginalMtpFullForward<'_> {
             F::I64(SCRATCH_FLOATS as i64),
         ];
         let (asset, index) = if daily { (symbols::DAILY_ASSET, symbols::DAILY_CHUNK) } else { (19, 0) };
-        push(v, asset, index, [CHUNKS as u32, 2, 1], [256, 1, 1], 0, args)
+        push(v, asset, index, LaunchShape::new([CHUNKS as u32, 2, 1], [256, 1, 1], 0), args)
     }
     fn push_merge(v: &mut Vec<FullCommand>, step: u64, attn: u64, window: [u64; 3], flags: (bool, bool)) -> Result<()> {
         let (daily, chain_mtp) = flags;
@@ -168,7 +168,7 @@ impl OriginalMtpFullForward<'_> {
         } else {
             (19, 1)
         };
-        push(v, asset, index, [24, 1, 1], [256, 1, 1], 0, Self::merge_args(step, attn, window, flags))
+        push(v, asset, index, LaunchShape::new([24, 1, 1], [256, 1, 1], 0), Self::merge_args(step, attn, window, flags))
     }
     fn merge_args(step: u64, attn: u64, window: [u64; 3], flags: (bool, bool)) -> Vec<F> {
         let [pa, pm, pl] = window;
@@ -185,11 +185,15 @@ impl OriginalMtpFullForward<'_> {
     }
     fn plan_gate_out(&self, v: &mut Vec<FullCommand>, p: &ForwardPrefix<'_, '_>, b: &PlanBufs) -> Result<()> {
         let gate = vec![F::U64(b.attn), F::U64(b.qfull), F::U64(b.gated), F::I32(24), F::I32(256)];
-        push(v, 11, 0, [24, 1, 1], [256, 1, 1], 0, gate)?;
+        push(v, 11, 0, LaunchShape::new([24, 1, 1], [256, 1, 1], 0), gate)?;
         self.finite_tail(v, b.gated, 6144, 4)?;
         self.quant(v, b.gated, p.q, 6144)?;
         self.q8_tail(v, p.q, 6144, 5)?;
-        self.mmvq(v, self.role_address(2)?, p.q, b.bo, 6144, 2560)?;
+        self.mmvq(
+            v,
+            MatVecBuffers { weights: self.role_address(2)?, input: p.q, output: b.bo },
+            MatVecShape { columns: 6144, rows: 2560 },
+        )?;
         self.finite_tail(v, b.bo, 2560, 6)
     }
     fn plan_residual(

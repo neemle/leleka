@@ -110,57 +110,31 @@ fn gr_variant_code(gr: OriginalMtpGrVariant) -> u32 {
 }
 
 impl<'ctx> OriginalMtpDrafter<'ctx> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn draft_inner(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        a: usize,
-        max_drafts: i32,
-        min_p: f32,
-        policy: &OriginalMtpFullPolicy,
-        coupled: Option<(SamplerParams, &[i32; 4096])>,
-        first_rows: Option<usize>,
-        direct_window: bool,
+        target: DraftTarget<'_, 'ctx>,
+        request: DraftRoundRequest<'_, 'ctx>,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
         self.launch_inner(
-            ring,
-            prior,
-            window,
-            selection,
-            a,
-            max_drafts,
-            min_p,
-            policy,
-            coupled,
-            first_rows,
-            direct_window,
+            DraftTarget { ring: &mut *target.ring, prior: target.prior, policy: target.policy },
+            request,
             None,
         )?;
-        self.finish_inner(ring, prior, policy)
+        self.finish_inner(target.ring, target.prior, target.policy)
     }
     /// `draft_from_verifier` in two halves, so the host can work while the first draft graph runs (generate.cpp:
     /// the draft follows the commit on one stream and the host waits only for its tokens). `after` is the
     /// verifier's pending commit event: the draft stream waits it on the device. Nothing else may use the drafter,
     /// the ring or the prior until `finish_from_verifier`; a launched draft is always finished or released
     /// (`release_verifier_bindings`).
-    #[allow(clippy::too_many_arguments)]
     pub fn launch_from_verifier(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        a: usize,
-        max_drafts: i32,
-        min_p: f32,
-        policy: &OriginalMtpFullPolicy,
-        coupled: Option<(SamplerParams, &[i32; 4096])>,
+        target: DraftTarget<'_, 'ctx>,
+        window: AcceptedWindow<'ctx>,
+        sampling: DraftSampling<'_>,
         after: Option<&mut OriginalGpuEvent<'ctx>>,
     ) -> Result<()> {
-        self.launch_inner(ring, prior, window, selection, a, max_drafts, min_p, policy, coupled, None, true, after)
+        self.launch_inner(target, DraftRoundRequest::accepted(window, sampling, true), after)
     }
     /// The read-back half of `launch_from_verifier`: the same completed draft `draft_from_verifier` returns.
     pub fn finish_from_verifier(
@@ -178,37 +152,24 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
     /// Explicit actual SessionState/Verifier coupling. Root must supply the real
     /// completed window and matching genuine head selection from the same txn.
     /// Initial draft_first remains the separate Original repeat-row path.
-    #[allow(clippy::too_many_arguments)]
     pub fn draft_from_verifier(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        a: usize,
-        max_drafts: i32,
-        min_p: f32,
-        policy: &OriginalMtpFullPolicy,
-        coupled: Option<(SamplerParams, &[i32; 4096])>,
+        target: DraftTarget<'_, 'ctx>,
+        window: AcceptedWindow<'ctx>,
+        sampling: DraftSampling<'_>,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
-        self.draft_inner(ring, prior, window, selection, a, max_drafts, min_p, policy, coupled, None, true)
+        self.draft_inner(target, DraftRoundRequest::accepted(window, sampling, true))
     }
 }
 
 impl<'ctx> OriginalMtpDrafter<'ctx> {
-    #[allow(clippy::too_many_arguments)]
+    /// The Original repeat-row first draft over the verifier window (`draft_first`), from a direct window.
     pub fn draft_first_from_verifier(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        rows: usize,
-        max_drafts: i32,
-        min_p: f32,
-        policy: &OriginalMtpFullPolicy,
-        coupled: Option<(SamplerParams, &[i32; 4096])>,
+        target: DraftTarget<'_, 'ctx>,
+        window: RepeatRowWindow<'ctx>,
+        sampling: DraftSampling<'_>,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
-        self.draft_inner(ring, prior, window, selection, 0, max_drafts, min_p, policy, coupled, Some(rows), true)
+        self.draft_inner(target, DraftRoundRequest::repeat_row(window, sampling, true))
     }
 }

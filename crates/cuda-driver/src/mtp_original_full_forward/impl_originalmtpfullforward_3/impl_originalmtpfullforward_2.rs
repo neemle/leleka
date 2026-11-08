@@ -10,11 +10,10 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
         &self,
         scalar: &OriginalMtpScalarPrefill<'ctx>,
         ring: &MtpOriginalInt8<'ctx>,
-        prefix: Vec<ScalarCommand>,
+        plan: ScalarPrefixPlan<'ctx>,
         policy: &OriginalMtpFullPolicy,
-        native_embedding: Option<OriginalMtpNativeGather<'ctx>>,
-        step_row: usize,
     ) -> Result<OriginalMtpForwardProgram<'ctx>> {
+        let ScalarPrefixPlan { commands: prefix, native_embedding, step_row } = plan;
         self.program_reject_aliases(scalar, ring)?;
         let p = self.program_prefix(scalar, ring, step_row)?;
         let commands = self.plan(&p, policy)?;

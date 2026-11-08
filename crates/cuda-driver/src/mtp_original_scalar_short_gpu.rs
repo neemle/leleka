@@ -3,7 +3,7 @@
 //! sizes; nothing is compared numerically. Enable with `LELEKA_MTP_SCALAR_SHORT_GPU=yes`.
 use super::*;
 use crate::original_prefill_arena::OriginalPrefillArena;
-use crate::{Driver, NativeHeadDispatch, PrefillKvStage, PrefillLayoutOptions};
+use crate::{Driver, FullForwardHead, NativeHeadDispatch, PrefillKvStage, PrefillLayoutOptions};
 use std::rc::Rc;
 
 const ENABLE: &str = "LELEKA_MTP_SCALAR_SHORT_GPU";
@@ -97,12 +97,14 @@ fn full_weights<'c>(
             prefix,
             full_roles,
             alloc(context, 512 * 1_382_400),
-            alloc(context, 1100 * vocab),
-            21,
-            vocab,
-            vocab,
-            None,
-            NativeHeadDispatch::default(),
+            FullForwardHead {
+                weights: alloc(context, 1100 * vocab),
+                kind: 21,
+                rows: vocab,
+                id_vocabulary: vocab,
+                subset: None,
+                dispatch: NativeHeadDispatch::default(),
+            },
         )
         .expect("full bank"),
     )

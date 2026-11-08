@@ -13,9 +13,10 @@ mod full_mapped;
 mod head_dispatch;
 #[path = "mtp_original_full_symbols.rs"]
 mod symbols;
+use crate::mtp_dense_kv::original_int8::abi::LaunchShape;
 use crate::native_head::OriginalMtpNativeEmbedding;
 use crate::native_head::mtp_embedding::OriginalMtpNativeGather;
-use crate::{NativeHeadDispatch, OriginalCapture, SamplerParams};
+use crate::{FullForwardHead, NativeHeadDispatch, OriginalCapture, SamplerParams};
 use std::cell::Cell;
 const TAIL_FLAGS: usize = 64;
 const FULL_EXTENTS: [usize; 15] = [
@@ -101,11 +102,25 @@ pub struct OriginalMtpFullForward<'ctx> {
 struct FullCommand {
     asset: usize,
     index: usize,
-    grid: [u32; 3],
-    block: [u32; 3],
-    shared: u32,
+    shape: LaunchShape,
     args: FA,
 }
+/// The scalar prefix of one draft round: its commands, the optional native embedding capture that runs before the
+/// second command, and the row of the step and position tables the round's records live at.
+pub(super) struct ScalarPrefixPlan<'ctx> {
+    commands: Vec<ScalarCommand>,
+    native_embedding: Option<OriginalMtpNativeGather<'ctx>>,
+    step_row: usize,
+}
+
+/// The rows a scalar prefix covers: how many token rows it embeds and the row of the step and position tables it
+/// records at.
+#[derive(Clone, Copy)]
+struct PrefixRows {
+    rows: usize,
+    step_row: usize,
+}
+
 /// Private exact prefix loan. Only capture_prefix (below) creates it after all
 /// current whole-owner/Context/alias admission and actual prefix kernels enqueue.
 struct ForwardPrefix<'a, 'ctx> {

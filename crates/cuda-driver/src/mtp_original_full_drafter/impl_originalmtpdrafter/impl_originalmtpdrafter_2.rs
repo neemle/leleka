@@ -64,34 +64,21 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
     }
     /// Original source does not clamp min_p or turn max_drafts==0 into no work:
     /// draft0 always runs; continuation uses the literal comparison below.
-    #[allow(clippy::too_many_arguments)]
     pub fn draft(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        a: usize,
-        max_drafts: i32,
-        min_p: f32,
-        policy: &OriginalMtpFullPolicy,
-        coupled: Option<(SamplerParams, &[i32; 4096])>,
+        target: DraftTarget<'_, 'ctx>,
+        window: AcceptedWindow<'ctx>,
+        sampling: DraftSampling<'_>,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
-        self.draft_inner(ring, prior, window, selection, a, max_drafts, min_p, policy, coupled, None, false)
+        self.draft_inner(target, DraftRoundRequest::accepted(window, sampling, false))
     }
-    #[allow(clippy::too_many_arguments)]
+    /// The Original repeat-row first draft (`draft_first`), from the drafter's own window rather than a direct one.
     pub fn draft_first(
         &mut self,
-        ring: &mut MtpOriginalInt8<'ctx>,
-        prior: &MtpInt8Snapshot,
-        window: OriginalVerifyWindow<'ctx>,
-        selection: NativeHeadSelection,
-        rows: usize,
-        max_drafts: i32,
-        min_p: f32,
-        policy: &OriginalMtpFullPolicy,
-        coupled: Option<(SamplerParams, &[i32; 4096])>,
+        target: DraftTarget<'_, 'ctx>,
+        window: RepeatRowWindow<'ctx>,
+        sampling: DraftSampling<'_>,
     ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
-        self.draft_inner(ring, prior, window, selection, 0, max_drafts, min_p, policy, coupled, Some(rows), false)
+        self.draft_inner(target, DraftRoundRequest::repeat_row(window, sampling, false))
     }
 }

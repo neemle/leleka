@@ -28,6 +28,36 @@ pub struct OriginalMtpDraftProgram<'ctx> {
     direct_window: Option<Rc<OriginalVerifyWindow<'ctx>>>,
 }
 
+/// The tables the MTP selection kernel reads: the window residual rows, their token ids and the selected-row index.
+struct SelectionSource {
+    residual_rows: u64,
+    token_ids: u64,
+    row_index: u64,
+}
+
+/// Where the selection kernel copies the chosen row to: the one-row residual and the token the draft step reads.
+struct SelectionTarget {
+    residual: u64,
+    token: u64,
+}
+
+/// What the selection kernel reports for draft step `step`: the mapped token, the probability scratch and the mapped
+/// probability the host reads back.
+struct SelectionReadback {
+    mapped_token: u64,
+    step: usize,
+    probability: u64,
+    mapped_probability: u64,
+}
+
+/// The verifier-window rows a direct round copies its residual from: the window, the row count and whether this is
+/// the staged single-row first repeat.
+pub(super) struct DirectVerifierRows<'ctx> {
+    pub(super) window: Rc<OriginalVerifyWindow<'ctx>>,
+    pub(super) rows: usize,
+    pub(super) first_repeat: bool,
+}
+
 /// Bytes of one verifier residual row (10240 f32).
 const RESIDUAL_ROW_BYTES: usize = 40960;
 

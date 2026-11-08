@@ -21,7 +21,7 @@ use crate::original_verify::{
     abi::{Arg, Command},
     gather_rows_module,
 };
-use crate::{Context, DeviceBuffer, Error, Result, combine};
+use crate::{Context, DeviceBuffer, Error, NativeHeadDispatch, Result, combine};
 use std::{path::Path, rc::Rc};
 
 const GRID: u32 = 48 * 8;
@@ -73,6 +73,17 @@ pub struct OriginalMainHead<'a, 'ctx> {
     pub kind: u32,
     pub columns: usize,
     pub vocabulary: usize,
+}
+
+/// The draft head the retained full-forward weights bind: the head allocation with its quantisation kind, the head
+/// rows and the token-id vocabulary, the optional (forward, inverse) vocabulary subset and the dispatch profile.
+pub struct FullForwardHead<'ctx> {
+    pub weights: Rc<DeviceBuffer<'ctx>>,
+    pub kind: u32,
+    pub rows: usize,
+    pub id_vocabulary: usize,
+    pub subset: Option<(Rc<DeviceBuffer<'ctx>>, Rc<DeviceBuffer<'ctx>>)>,
+    pub dispatch: NativeHeadDispatch,
 }
 
 /// The three device buffers of one row gather: the source rows, the row ids and the destination rows.

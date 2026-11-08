@@ -23,17 +23,16 @@ pub(super) fn validate_scalar_prefix(s: &OriginalMtpScalarPrefill<'_>) -> Result
     }
     Ok(())
 }
+/// Appends the launch of kernel `index` of module `asset` with `shape` and `args` to the command list `v`.
 pub(super) fn push(
     v: &mut Vec<FullCommand>,
     asset: usize,
     index: usize,
-    grid: [u32; 3],
-    block: [u32; 3],
-    shared: u32,
+    shape: LaunchShape,
     args: Vec<F>,
 ) -> Result<()> {
     v.try_reserve(1).map_err(|_| Error::HostAllocation)?;
-    v.push(FullCommand { asset, index, grid, block, shared, args: FA::new(args)? });
+    v.push(FullCommand { asset, index, shape, args: FA::new(args)? });
     Ok(())
 }
 /// `LELEKA_SM120_ATTN_DAILY_MTP=1` (opt-in, default off, untested on the real model): the MTP draft step's attention

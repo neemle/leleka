@@ -1,6 +1,7 @@
 //! Moved out of the parent file by STRA-338 (same module path as before).
 
 use super::*;
+use crate::mtp_dense_kv::original_int8::abi::LaunchDims;
 type Load = unsafe extern "C" fn(*mut *mut c_void, *const c_void) -> i32;
 type Function = unsafe extern "C" fn(*mut *mut c_void, *mut c_void, *const libc::c_char) -> i32;
 type FunctionAttr = unsafe extern "C" fn(*mut c_void, i32, i32) -> i32;
@@ -55,7 +56,6 @@ macro_rules! sym {
         unsafe { std::mem::transmute::<*mut c_void, $t>(p) }
     }};
 }
-type Dims = ([u32; 3], [u32; 3]);
 fn open_libcuda() -> Library {
     // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and
     // null-checked next.
@@ -226,22 +226,15 @@ impl Module {
         let per_block = device_attribute(attr, d, 8, "cuDeviceGetAttribute(GR)")?;
         Ok([optin, major, minor, per_block])
     }
-    pub(crate) fn launch(
-        &self,
-        index: usize,
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-        stream: usize,
-        args: &mut Arguments,
-    ) -> Result<()> {
+    pub(crate) fn launch(&self, index: usize, shape: LaunchShape, stream: usize, args: &mut Arguments) -> Result<()> {
+        let LaunchShape { dims: LaunchDims { grid, block }, shared } = shape;
         check_launch_geometry(grid, block, shared, stream)?;
         let f = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
         rebuild_pointers(args);
-        self.launch_raw(f, (grid, block), shared, stream, args)
+        self.launch_raw(f, shape, stream, args)
     }
-    fn launch_raw(&self, f: usize, dims: Dims, shared: u32, stream: usize, args: &mut Arguments) -> Result<()> {
-        let (grid, block) = dims;
+    fn launch_raw(&self, f: usize, shape: LaunchShape, stream: usize, args: &mut Arguments) -> Result<()> {
+        let LaunchShape { dims: LaunchDims { grid, block }, shared } = shape;
         // SAFETY: the function belongs to the module this owner still holds (unloaded only by close_inner/Drop);
         // `stream` is a handle of a live stream owner that is synchronized before it is destroyed; every pointer
         // in `pointers` was rebuilt just above to point into the boxed, never-resized argument storage with the
