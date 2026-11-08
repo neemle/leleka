@@ -20,6 +20,13 @@ enum WeightSource {
     Pinned,
     RtDirectory,
 }
+/// The native MTP head and the optional gathered draft-vocabulary head that the full forward chooses between.
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct MtpHeadSources<'a, 'ctx> {
+    pub(in crate::qwen_forward) native: &'a OriginalMtpNativeHead<'ctx>,
+    pub(in crate::qwen_forward) draft: Option<&'a leleka_cuda_driver::OriginalMtpDraftHead<'ctx>>,
+}
+
 /// Clones share the same device allocations (`Rc`); no buffer is duplicated.
 #[derive(Clone)]
 pub(in crate::qwen_forward) struct RetainedOriginalMtpWeights<'ctx> {
