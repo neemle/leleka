@@ -77,11 +77,11 @@ impl Model {
     /// returns the hidden state of the last token after storing every layer's keys and values; the output
     /// projection and the greedy choice run here ([`Model::next_from_hidden`]). `progress` receives the
     /// number of prompt tokens finished (reused ones included) and the total.
-    pub fn prefill_reuse_accelerated(
+    pub fn prefill_reuse_accelerated<A: PrefillAccelerator + ?Sized>(
         &self,
         state: &mut State,
         prompt: &[u32],
-        accelerate: PrefillOffload,
+        accelerate: PrefillOffload<A>,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<Option<Reuse>, ModelError> {
         let PrefillOffload { accelerator, min_tokens } = accelerate;
