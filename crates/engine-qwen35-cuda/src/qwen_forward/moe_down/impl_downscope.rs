@@ -303,9 +303,9 @@ struct GroupedColumn {
 }
 
 /// The producer that fills a grouped Down allocation and the packet copy that consumes it once it is finite.
-struct GroupedHandoff<Project, Copy> {
-    project: Project,
-    copy: Copy,
+struct GroupedHandoff<Producer, Consumer> {
+    project: Producer,
+    copy: Consumer,
 }
 
 fn check_grouped_selections(selections: &[DownSelection]) -> Result<()> {
