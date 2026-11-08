@@ -2,7 +2,8 @@
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::mirror::{MirrorNext, MirrorReadout};
 use super::super::{
-    GdnOwner, GdnPrior, GdnStateMirror, convolve, gates, normalize_qk, out_norm, recur, release, upload,
+    GateHostOperands, GdnOwner, GdnPrior, GdnStateMirror, OutNormScale, RecurrenceOperands, convolve, gates,
+    normalize_qk, out_norm, recur, release, upload,
 };
 use super::*;
 use crate::qwen_forward::contract::{Dimension, LayerId, Position, TokenId};
@@ -163,8 +164,13 @@ impl<'c> Case<'c> {
         let (alpha, expected_alpha) = pair_projection(&mut self.chain, &self.source, &self.input, Role::Alpha, 1);
         let (beta_raw, expected_beta_raw) =
             pair_projection(&mut self.chain, &self.source, &self.input, Role::BetaRaw, 2);
-        let expected_gates =
-            gates(ctx, &expected_alpha, &expected_beta_raw, &self.params.dt, &self.params.a, None).unwrap();
+        let gate_host = GateHostOperands {
+            alpha: &expected_alpha,
+            beta: &expected_beta_raw,
+            dt: &self.params.dt,
+            a: &self.params.a,
+        };
+        let expected_gates = gates(ctx, gate_host, None).unwrap();
         let (gate, beta) = self.chain.gates(&alpha, &beta_raw, &self.params.dt_buffer, &self.params.a_buffer).unwrap();
         exact(gate.values(), &expected_gates.0);
         exact(beta.values(), &expected_gates.1);
@@ -192,16 +198,14 @@ impl<'c> Case<'c> {
     }
 
     fn recurrence_oracle(&self, fw: &Forward) -> (Box<[f32]>, Box<[f32]>) {
-        recur(
-            self.ctx,
-            self.prior.values(),
-            &fw.expected_qk[..2048],
-            &fw.expected_qk[2048..4096],
-            &fw.expected_conv.1[4096..],
-            &fw.expected_gates.0,
-            &fw.expected_gates.1,
-        )
-        .unwrap()
+        let operands = RecurrenceOperands {
+            q: &fw.expected_qk[..2048],
+            k: &fw.expected_qk[2048..4096],
+            v: &fw.expected_conv.1[4096..],
+            gate: &fw.expected_gates.0,
+            beta: &fw.expected_gates.1,
+        };
+        recur(self.ctx, self.prior.values(), operands).unwrap()
     }
 
     // The retained recurrence candidate for `scope`, from the actual recurrence kernel.
@@ -241,8 +245,8 @@ impl<'c> Case<'c> {
 
     fn normalized(&mut self, readout: &Product, expected_recur: &(Box<[f32]>, Box<[f32]>)) -> (Product, Box<[f32]>) {
         let (z, expected_z) = pair_projection(&mut self.chain, &self.source, &self.input, Role::Z, 3);
-        let expected_normalized =
-            out_norm(self.ctx, &expected_recur.1, &expected_z, &self.params.gamma, 1e-6, None).unwrap();
+        let scale = OutNormScale { gamma: &self.params.gamma, resident: None, epsilon: 1e-6 };
+        let expected_normalized = out_norm(self.ctx, &expected_recur.1, &expected_z, scale).unwrap();
         let normalized = self.chain.out_norm(readout, &z, &self.params.gamma_buffer, 1e-6).unwrap();
         exact(normalized.values(), &expected_normalized);
         (normalized, expected_normalized)

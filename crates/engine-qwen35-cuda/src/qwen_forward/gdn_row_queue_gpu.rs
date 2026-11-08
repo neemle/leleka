@@ -3,7 +3,10 @@
 //! original projections) FIRST. Synthetic Context and tag identity only: this
 //! is not a Binding, Session, row or model certificate.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::super::{STATE_ELEMENTS, convolve, gates, normalize_qk, out_norm, recur, release, upload};
+use super::super::{
+    GateHostOperands, OutNormScale, RecurrenceOperands, STATE_ELEMENTS, convolve, gates, normalize_qk, out_norm, recur,
+    release, upload,
+};
 use super::*;
 use crate::qwen_forward::contract::{Dimension, LayerId, Position, TokenId};
 use leleka_cuda_driver::{Bf16ProjectionShape, Driver};
@@ -171,12 +174,19 @@ impl<'ctx> Rig<'ctx> {
         let z = original_projection(ctx, &weights.z, input, VALUES);
         let conv = convolve(ctx, &data.history, &qkv, &weights.conv_host, None).unwrap();
         let qk = normalize_qk(ctx, &conv.1, 1e-6).unwrap();
-        let gate_beta = gates(ctx, &alpha, &beta_raw, &self.host.dt, &self.host.a, None).unwrap();
-        let step =
-            recur(ctx, &data.state_values, &qk[..2048], &qk[2048..4096], &conv.1[4096..], &gate_beta.0, &gate_beta.1)
-                .unwrap();
+        let gate_host = GateHostOperands { alpha: &alpha, beta: &beta_raw, dt: &self.host.dt, a: &self.host.a };
+        let gate_beta = gates(ctx, gate_host, None).unwrap();
+        let operands = RecurrenceOperands {
+            q: &qk[..2048],
+            k: &qk[2048..4096],
+            v: &conv.1[4096..],
+            gate: &gate_beta.0,
+            beta: &gate_beta.1,
+        };
+        let step = recur(ctx, &data.state_values, operands).unwrap();
         let readout = step.1.clone();
-        let normalized = out_norm(ctx, &readout, &z, &self.host.gamma, 1e-6, None).unwrap();
+        let scale = OutNormScale { gamma: &self.host.gamma, resident: None, epsilon: 1e-6 };
+        let normalized = out_norm(ctx, &readout, &z, scale).unwrap();
         let out = original_projection(ctx, &weights.out, &normalized, 2560);
         (conv.0, step.0, normalized, out)
     }

@@ -44,13 +44,9 @@ impl<'ctx> GdnStateMirror<'ctx> {
     pub(in super::super::super) fn compute(
         &mut self,
         prior: &GdnPrior,
-        q: &[f32],
-        k: &[f32],
-        v: &[f32],
-        gate: &[f32],
-        beta: &[f32],
+        operands: RecurrenceOperands<'_>,
     ) -> Result<(Box<[f32]>, MirrorNext<'ctx>)> {
-        let (readout, next) = self.compute_inner(prior, q, k, v, gate, beta)?;
+        let (readout, next) = self.compute_inner(prior, operands)?;
         match readout.into_host() {
             Ok(values) => Ok((values, next)),
             Err(primary) => {
@@ -70,7 +66,8 @@ impl<'ctx> GdnStateMirror<'ctx> {
         if identity.layer() != prior.layer() || identity.position().get() != prior.next_position() {
             return Err(Error::IdentityMismatch);
         }
-        let (mut readout, next) = self.compute_inner(prior, inputs[0], inputs[1], inputs[2], inputs[3], inputs[4])?;
+        let [q, k, v, gate, beta] = inputs;
+        let (mut readout, next) = self.compute_inner(prior, RecurrenceOperands { q, k, v, gate, beta })?;
         readout.identity = Some(identity);
         readout.scope = Some(scope);
         Ok((readout, next))
@@ -79,12 +76,9 @@ impl<'ctx> GdnStateMirror<'ctx> {
     pub(in super::super) fn compute_inner(
         &mut self,
         prior: &GdnPrior,
-        q: &[f32],
-        k: &[f32],
-        v: &[f32],
-        gate: &[f32],
-        beta: &[f32],
+        operands: RecurrenceOperands<'_>,
     ) -> Result<(MirrorReadout<'ctx>, MirrorNext<'ctx>)> {
+        let RecurrenceOperands { q, k, v, gate, beta } = operands;
         self.admit_prior(prior)?;
         for (values, count) in
             [(prior.values(), STATE_ELEMENTS), (q, 2048), (k, 2048), (v, VALUES), (gate, 48), (beta, 48)]
@@ -92,12 +86,9 @@ impl<'ctx> GdnStateMirror<'ctx> {
             validate_values(values, count)?;
         }
         let hit = self.admit_resident(prior)?;
-        let mut temporary = Vec::new();
-        temporary.try_reserve_exact(7).map_err(|_| Error::InputAllocation)?;
-        let mut next = None;
-        let mut output = None;
-        let operation = self.step_uploaded(prior, hit, [q, k, v, gate, beta], &mut temporary, (&mut next, &mut output));
-        self.settle_step(prior, (None, None), operation, temporary, next, output)
+        let mut buffers = StepBuffers::with_capacity(7)?;
+        let operation = self.step_uploaded(prior, hit, [q, k, v, gate, beta], &mut buffers);
+        self.settle_step(prior, (None, None), operation, buffers)
     }
     // The failed flag and the prior's mirror admission, checked before anything else.
     pub(in super::super) fn admit_prior(&self, prior: &GdnPrior) -> Result<()> {
@@ -161,9 +152,9 @@ impl<'ctx> GdnStateMirror<'ctx> {
         prior: &GdnPrior,
         hit: bool,
         inputs: [&[f32]; 5],
-        temporary: &mut Vec<DeviceBuffer<'ctx>>,
-        (next, output): (&mut Option<DeviceBuffer<'ctx>>, &mut Option<DeviceBuffer<'ctx>>),
+        buffers: &mut StepBuffers<'ctx>,
     ) -> Result<super::super::super::CandidatePair> {
+        let StepBuffers { temporary, next, output } = buffers;
         let first = self.upload_step_inputs(prior, hit, inputs, temporary)?;
         *next = Some(allocate(self.context, STATE_ELEMENTS)?);
         *output = Some(allocate(self.context, VALUES)?);
@@ -197,10 +188,9 @@ impl<'ctx> GdnStateMirror<'ctx> {
         prior: &GdnPrior,
         (identity, scope): (Option<TokenLayer>, Option<Rc<()>>),
         operation: Result<super::super::super::CandidatePair>,
-        temporary: Vec<DeviceBuffer<'ctx>>,
-        mut next: Option<DeviceBuffer<'ctx>>,
-        mut output: Option<DeviceBuffer<'ctx>>,
+        buffers: StepBuffers<'ctx>,
     ) -> Result<(MirrorReadout<'ctx>, MirrorNext<'ctx>)> {
+        let StepBuffers { temporary, mut next, mut output } = buffers;
         let cleanup = self.release_temporaries(temporary);
         match operation.and_then(|values| cleanup.map_or(Ok(values), Err)) {
             Ok((state, readout)) => Ok((

@@ -57,14 +57,13 @@ impl<'ctx> Numerical<'ctx> {
         }
         .ok_or(Error::IdentityMismatch)?;
         let row = self.operands.get(index).ok_or(Error::IdentityMismatch)?;
-        compute_row(
-            context,
+        let buffers = VerifiedRowBuffers {
             state,
-            operand_refs(row)?,
+            products: operand_refs(row)?,
             next,
-            self.readout.as_mut().ok_or(Error::IdentityMismatch)?,
-            self.guard.as_mut().ok_or(Error::IdentityMismatch)?,
-        )
+            readout: self.readout.as_mut().ok_or(Error::IdentityMismatch)?,
+        };
+        compute_row(context, buffers, self.guard.as_mut().ok_or(Error::IdentityMismatch)?)
     }
     fn close(&mut self) -> Result<()> {
         let mut primary = None;

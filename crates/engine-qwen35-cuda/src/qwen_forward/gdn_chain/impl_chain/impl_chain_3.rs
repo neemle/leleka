@@ -112,8 +112,8 @@ impl<'ctx> Chain<'ctx> {
             _ => return Err(Error::IdentityMismatch),
         };
         let [product] = self.produce([role], |chain, out| {
-            dispatch_projection(chain.context, matrix, source, &mut out[0], kind, columns, role.count())
-                .map_err(driver_error)?;
+            let layout = GdnMatrixLayout { kind, columns, rows: role.count() };
+            dispatch_projection(chain.context, matrix, source, &mut out[0], layout).map_err(driver_error)?;
             Ok([download(&out[0], role.count())?])
         })?;
         Ok(product)
@@ -130,9 +130,7 @@ impl<'ctx> Chain<'ctx> {
                 matrix,
                 chain.buffer(normalized, Role::Normalized)?,
                 &mut out[0],
-                kind,
-                VALUES,
-                2560,
+                GdnMatrixLayout { kind, columns: VALUES, rows: 2560 },
             )
             .map_err(driver_error)?;
             Ok([download(&out[0], 2560)?])
@@ -232,7 +230,14 @@ impl<'ctx> Chain<'ctx> {
             return Err(Error::IdentityMismatch);
         }
         self.buffers.try_reserve(1).map_err(|_| Error::InputAllocation)?;
-        let (buffer, values) = readout.into_parts(self.context, &self.failed, prior, self.identity, &self.epoch)?;
+        let claim = ReadoutClaim {
+            context: self.context,
+            failed: &self.failed,
+            prior,
+            identity: self.identity,
+            scope: &self.epoch,
+        };
+        let (buffer, values) = readout.into_parts(claim)?;
         Ok(self.track(Role::Readout, buffer, values))
     }
 }

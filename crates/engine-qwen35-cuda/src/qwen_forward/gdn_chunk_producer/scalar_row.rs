@@ -1,44 +1,41 @@
 //! The scalar (decomposed) chunk row of the GDN producer: one chain, host readbacks between the stages.
 use super::*;
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn step_chain<'ctx>(
-    binding: &ModelBinding,
-    layer: LayerId,
-    input: &ResidualReady,
-    owner: &mut chunk_device::GdnChunkDevice<'ctx>,
-    row: super::super::super::session::chunk::GdnChunkRow,
-    current_context: &Context<'_>,
+    layer_input: GdnLayerInput<'_>,
+    mut device_row: DeviceChunkRow<'_, 'ctx>,
     cache: &DenseWeightCache<'ctx>,
-    txn: &QwenStepTxn<'_, '_>,
-    projection: Option<&mut super::super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
+    source: ProjectedQkvSource<'_, '_, '_, '_>,
 ) -> Result<ChunkReady> {
-    let env = RowEnv::open(binding, layer, input, cache, current_context, owner, &row)?;
+    let GdnLayerInput { binding, input, .. } = layer_input;
+    let current_context = source.txn.cuda_context()?;
+    let env = RowEnv::open(layer_input, cache, current_context, &*device_row.owner, &device_row.row)?;
     let mut chain = env.new_chain()?;
-    if let Some(pool) = owner.verification_pool(&row)? {
+    if let Some(pool) = device_row.owner.verification_pool(&device_row.row)? {
         chain.set_verification_pool(pool)?;
     } else if cache.has_gdn_qk_workspace() {
         chain.set_qk_workspace(cache.gdn_qk_workspace(binding, env.context, input.identity())?)?;
     }
-    let operation = env.scalar_row(&mut chain, owner, &row, txn, projection);
+    let operation = env.scalar_row(&mut chain, &mut device_row, source);
+    let DeviceChunkRow { owner, row } = device_row;
     settle_row(env, chain, operation, owner, row)
 }
 impl<'a, 'ctx> RowEnv<'a, 'ctx> {
     fn scalar_row(
         &self,
         chain: &mut chain::Chain<'ctx>,
-        owner: &mut chunk_device::GdnChunkDevice<'ctx>,
-        row: &GdnChunkRow,
-        txn: &QwenStepTxn<'_, '_>,
-        projection: Option<&mut super::super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
+        device_row: &mut DeviceChunkRow<'_, 'ctx>,
+        source: ProjectedQkvSource<'_, '_, '_, '_>,
     ) -> Result<CandidatePair> {
-        let (next_history, h, qk) = self.scalar_convolution(chain, owner, txn, projection)?;
+        let ProjectedQkvSource { txn, projection } = source;
+        let (next_history, h, qk) = self.scalar_convolution(chain, &*device_row.owner, txn, projection)?;
         let (gate, beta) = self.scalar_gates(chain)?;
         let history = next_history.into_values();
         // Keep the genuine completed producers and every original full finite
         // host witness. This consuming borrow cannot outlive/reuse its chain,
         // row or epoch; it replaces only five redundant recurrence H2D copies.
-        let readout = self.scalar_recurrence(chain, owner, row, [&qk, &h, &gate, &beta])?;
+        let readout =
+            self.scalar_recurrence(chain, &mut *device_row.owner, &device_row.row, [&qk, &h, &gate, &beta])?;
         let output = self.scalar_output(chain, &readout)?;
         Ok((history, output))
     }
@@ -52,7 +49,7 @@ impl<'a, 'ctx> RowEnv<'a, 'ctx> {
         let qkv = if let Some(projection) = projection {
             // Closed actual producer import; extra H2D remains explicit.
             // Raw upload still rejects every computed output role.
-            chain.import_projected_qkv(projection, self.binding, self.cache, txn, self.layer, self.input)?
+            chain.import_projected_qkv(projection, self.layer_input(), self.cache, txn)?
         } else {
             self.project(chain, GdnMatrixRole::Qkv)?
         };

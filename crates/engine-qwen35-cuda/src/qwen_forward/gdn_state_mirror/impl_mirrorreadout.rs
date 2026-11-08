@@ -11,16 +11,12 @@ impl<'ctx> MirrorReadout<'ctx> {
 
     pub(in super::super) fn into_parts(
         mut self,
-        context: &Context<'_>,
-        failed: &Rc<Cell<bool>>,
-        prior: &GdnPrior,
-        identity: TokenLayer,
-        scope: &Rc<()>,
+        claim: ReadoutClaim<'_, '_>,
     ) -> Result<(DeviceBuffer<'ctx>, Box<[f32]>)> {
         if self.failed.get() {
             return Err(Error::CudaExecution);
         }
-        if !self.same_owner(context, failed, prior, (identity, scope)) {
+        if !self.same_owner(claim) {
             return Err(Error::IdentityMismatch);
         }
         if self.buffer.as_ref().is_none_or(|b| b.len() != VALUES * 4) {
@@ -29,13 +25,8 @@ impl<'ctx> MirrorReadout<'ctx> {
         validate_values(self.values.as_deref().ok_or(Error::IdentityMismatch)?, VALUES)?;
         Ok((self.buffer.take().ok_or(Error::IdentityMismatch)?, self.values.take().ok_or(Error::IdentityMismatch)?))
     }
-    fn same_owner(
-        &self,
-        context: &Context<'_>,
-        failed: &Rc<Cell<bool>>,
-        prior: &GdnPrior,
-        (identity, scope): (TokenLayer, &Rc<()>),
-    ) -> bool {
+    fn same_owner(&self, claim: ReadoutClaim<'_, '_>) -> bool {
+        let ReadoutClaim { context, failed, prior, identity, scope } = claim;
         std::ptr::eq(self.context, context)
             && Rc::ptr_eq(&self.failed, failed)
             && self.source.same_state(prior)

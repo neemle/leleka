@@ -1,6 +1,6 @@
 //! New device mirror against the actual uncached recurrence, not a model oracle.
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-use super::super::{GdnOwner, HISTORY_ELEMENTS, recur};
+use super::super::{GdnOwner, HISTORY_ELEMENTS, RecurrenceOperands, recur};
 use super::*;
 use crate::qwen_forward::contract::{Dimension, LayerId, Position, TokenId, TokenLayer};
 use leleka_cuda_driver::Driver;
@@ -11,6 +11,13 @@ struct Inputs {
     v: Vec<f32>,
     gate: [f32; 48],
     beta: [f32; 48],
+}
+
+impl Inputs {
+    // The five recurrence operands of this fixture, borrowed.
+    fn operands(&self) -> RecurrenceOperands<'_> {
+        RecurrenceOperands { q: &self.q, k: &self.k, v: &self.v, gate: &self.gate, beta: &self.beta }
+    }
 }
 
 fn inputs(seed: usize) -> Inputs {
@@ -49,11 +56,11 @@ fn pair<'ctx>(
     let initial = context.allocated_bytes();
     // Existing uncached CUDA producer is the reference. Its original input
     // upload/release, arithmetic and finite readbacks remain unchanged.
-    let (expected_state, expected_readout) =
-        recur(context, prior.values(), &inputs.q, &inputs.k, &inputs.v, &inputs.gate, &inputs.beta).unwrap();
+    let operands = inputs.operands();
+    let (expected_state, expected_readout) = recur(context, prior.values(), operands).unwrap();
     assert_eq!(context.allocated_bytes(), initial);
     let source_bits: Vec<u32> = prior.values().iter().map(|v| v.to_bits()).collect();
-    let (readout, next) = mirror.compute(prior, &inputs.q, &inputs.k, &inputs.v, &inputs.gate, &inputs.beta).unwrap();
+    let (readout, next) = mirror.compute(prior, operands).unwrap();
     exact(&next.values, &expected_state);
     exact(&readout, &expected_readout);
     assert_eq!(context.allocated_bytes(), initial + MIRROR_BYTES);
@@ -151,19 +158,17 @@ impl<'c> Run<'c> {
         let initial = self.context.allocated_bytes();
         let mut malformed = ordinary.q.clone();
         malformed[2047] = f32::from_bits(0x7fc00001);
-        assert_eq!(
-            self.mirror.compute(reset, &malformed, &ordinary.k, &ordinary.v, &ordinary.gate, &ordinary.beta).err(),
-            Some(Error::NonFinite)
-        );
+        let malformed_operands = RecurrenceOperands { q: &malformed, ..ordinary.operands() };
+        assert_eq!(self.mirror.compute(reset, malformed_operands).err(), Some(Error::NonFinite));
         assert_eq!(self.context.allocated_bytes(), initial);
         assert_eq!((self.mirror.hits, self.mirror.misses), (3, 3));
         let wrong_layer =
             GdnPrior::zero(self.binding.clone(), &self.owner, LayerId::new(1, Dimension::new(48).unwrap()).unwrap())
                 .unwrap();
-        let (q, k, v, gate, beta) = (&ordinary.q, &ordinary.k, &ordinary.v, &ordinary.gate, &ordinary.beta);
-        assert_eq!(self.mirror.compute(&wrong_layer, q, k, v, gate, beta).err(), Some(Error::IdentityMismatch));
+        let operands = ordinary.operands();
+        assert_eq!(self.mirror.compute(&wrong_layer, operands).err(), Some(Error::IdentityMismatch));
         let wrong_binding = GdnPrior::zero(BindingIdentity::test_identity(), &self.owner, self.layer).unwrap();
-        assert_eq!(self.mirror.compute(&wrong_binding, q, k, v, gate, beta).err(), Some(Error::IdentityMismatch));
+        assert_eq!(self.mirror.compute(&wrong_binding, operands).err(), Some(Error::IdentityMismatch));
         assert_eq!(self.context.allocated_bytes(), initial);
         assert!(!self.failed.get());
         initial
@@ -178,12 +183,7 @@ impl<'c> Run<'c> {
         let mut overflow = inputs(6);
         overflow.v.fill(f32::MAX);
         overflow.beta.fill(f32::MAX);
-        assert_eq!(
-            self.mirror
-                .compute(accepted_restored, &overflow.q, &overflow.k, &overflow.v, &overflow.gate, &overflow.beta)
-                .err(),
-            Some(Error::NonFinite)
-        );
+        assert_eq!(self.mirror.compute(accepted_restored, overflow.operands()).err(), Some(Error::NonFinite));
         assert_eq!(self.context.allocated_bytes(), initial);
         assert!(self.mirror.key.as_ref().is_some_and(|key| key.matches(accepted_restored)));
         let mut after = vec![0; MIRROR_BYTES];
@@ -198,8 +198,7 @@ impl<'c> Run<'c> {
     fn discard_lifecycle(&mut self, accepted_restored: &GdnPrior, initial: usize, preserved: &[u8]) {
         let mut after = vec![0; MIRROR_BYTES];
         let valid = inputs(7);
-        let (readout, next) =
-            self.mirror.compute(accepted_restored, &valid.q, &valid.k, &valid.v, &valid.gate, &valid.beta).unwrap();
+        let (readout, next) = self.mirror.compute(accepted_restored, valid.operands()).unwrap();
         assert!(readout.iter().chain(next.values.iter()).all(|v| v.is_finite()));
         assert_eq!(self.context.allocated_bytes(), initial + MIRROR_BYTES);
         self.mirror.discard(next).unwrap();

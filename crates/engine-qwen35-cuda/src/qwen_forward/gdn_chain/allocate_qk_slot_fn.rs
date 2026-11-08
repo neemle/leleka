@@ -160,13 +160,12 @@ impl<'chain, 'ctx> RecurrenceBorrow<'chain, 'ctx> {
 impl<'chain, 'ctx> ScalarRecurrenceBorrow<'chain, 'ctx> {
     fn validate_borrow(
         &self,
-        context: &Context<'_>,
-        binding: &BindingIdentity,
-        failed: &Rc<Cell<bool>>,
+        authority: MirrorAuthority<'_, '_>,
         prior: &super::super::GdnPrior,
         identity: TokenLayer,
         txn: &super::super::QwenStepTxn<'_, '_>,
     ) -> Result<()> {
+        let MirrorAuthority { context, binding, failed } = authority;
         txn.validate_binding(binding)?;
         txn.validate_input(identity.token(), identity.position())?;
         txn.validate_gdn_prior(prior, identity.layer())?;
@@ -182,14 +181,12 @@ impl<'chain, 'ctx> ScalarRecurrenceBorrow<'chain, 'ctx> {
     }
     pub(in super::super) fn into_parts(
         self,
-        context: &Context<'_>,
-        binding: &BindingIdentity,
-        failed: &Rc<Cell<bool>>,
+        authority: MirrorAuthority<'_, '_>,
         prior: &super::super::GdnPrior,
         identity: TokenLayer,
         txn: &super::super::QwenStepTxn<'_, '_>,
     ) -> Result<RecurrenceParts<'chain, 'ctx>> {
-        self.validate_borrow(context, binding, failed, prior, identity, txn)?;
+        self.validate_borrow(authority, prior, identity, txn)?;
         let [qk, h, gate, beta] = self.products;
         Ok((
             self.scope,

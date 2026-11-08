@@ -18,12 +18,16 @@ impl GdnStage {
         row: super::super::session::chunk::GdnChunkRow,
         projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, 'ctx>>,
     ) -> Result<chunk_producer::ChunkReady> {
+        let layer_input = GdnLayerInput { binding, layer, input };
+        let device_row = DeviceChunkRow { owner, row };
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if cache.has_native_qsa() {
             let program = cache.native_gdn_fused(binding, txn.cuda_context()?)?;
-            return Self::step_chunk_fused(binding, layer, input, txn, cache, owner, row, program, projection);
+            let source = ProjectedQkvSource { txn: &*txn, projection };
+            return Self::step_chunk_fused(layer_input, device_row, cache, program, source);
         }
-        Self::step_chunk(binding, layer, input, txn, cache, owner, row, projection)
+        let source = ProjectedQkvSource { txn: &*txn, projection };
+        Self::step_chunk(layer_input, device_row, cache, source)
     }
     pub(in super::super) fn step(
         binding: &ModelBinding,
@@ -33,7 +37,7 @@ impl GdnStage {
         txn: &mut QwenStepTxn,
         cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<GdnReady> {
-        Self::step_impl(binding, layer, input, prior, txn, cache, None)
+        Self::step_impl(GdnLayerInput { binding, layer, input }, prior, txn, cache, None)
     }
     pub(in super::super) fn step_projected(
         binding: &ModelBinding,
@@ -44,22 +48,22 @@ impl GdnStage {
         cache: &DenseWeightCache<'_>,
         projection: &mut super::super::q6_attention_columns::ProjectionRow<'_, '_>,
     ) -> Result<GdnReady> {
-        Self::step_impl(binding, layer, input, prior, txn, Some(cache), Some(projection))
+        Self::step_impl(GdnLayerInput { binding, layer, input }, prior, txn, Some(cache), Some(projection))
     }
     pub(super) fn step_impl(
-        binding: &ModelBinding,
-        layer: LayerId,
-        input: &ResidualReady,
+        layer_input: GdnLayerInput<'_>,
         prior: &GdnPrior,
         txn: &mut QwenStepTxn,
         cache: Option<&DenseWeightCache<'_>>,
         projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
     ) -> Result<GdnReady> {
+        let GdnLayerInput { binding, layer, input } = layer_input;
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(cache) = cache.filter(|cache| cache.has_native_qsa()) {
             let owner = cache.native_gdn_fused(binding, txn.cuda_context()?)?;
             let mut fused = owner.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
-            return Self::step_fused(binding, layer, input, prior, txn, cache, &mut fused, projection);
+            let source = ProjectedQkvSource { txn: &*txn, projection };
+            return Self::step_fused(layer_input, prior, cache, &mut fused, source);
         }
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope =
@@ -68,7 +72,7 @@ impl GdnStage {
         let context = txn.cuda_context()?;
         preflight_budget(context.budget_bytes(), context.allocated_bytes())?;
         if let Some(cache) = cache {
-            return step_cached(binding, layer, input, prior, context, cache, txn, projection);
+            return step_cached(layer_input, prior, cache, ProjectedQkvSource { txn: &*txn, projection });
         }
         if projection.is_some() {
             return Err(Error::IdentityMismatch);
@@ -108,13 +112,19 @@ impl GdnStage {
         prior: &GdnPrior,
         context: &Context<'_>,
     ) -> Result<(Box<[f32]>, CandidatePair)> {
-        let qkv = project(context, binding, weights, GdnMatrixRole::Qkv, mixed, None, None)?;
+        let qkv =
+            project(context, ProjectionOperands::without_cache(binding, weights, GdnMatrixRole::Qkv, mixed), None)?;
         let (history, h) = convolve(context, prior.history(), &qkv, weights.conv(), None)?;
         let qk = normalize_qk(context, &h, weights.epsilon())?;
-        let alpha = project(context, binding, weights, GdnMatrixRole::Alpha, mixed, None, None)?;
-        let beta_raw = project(context, binding, weights, GdnMatrixRole::Beta, mixed, None, None)?;
-        let (gate, beta) = gates(context, &alpha, &beta_raw, weights.dt(), weights.a(), None)?;
-        let pair = recur(context, prior.values(), &qk[..2048], &qk[2048..4096], &h[4096..], &gate, &beta)?;
+        let alpha =
+            project(context, ProjectionOperands::without_cache(binding, weights, GdnMatrixRole::Alpha, mixed), None)?;
+        let beta_raw =
+            project(context, ProjectionOperands::without_cache(binding, weights, GdnMatrixRole::Beta, mixed), None)?;
+        let gate_host = GateHostOperands { alpha: &alpha, beta: &beta_raw, dt: weights.dt(), a: weights.a() };
+        let (gate, beta) = gates(context, gate_host, None)?;
+        let operands =
+            RecurrenceOperands { q: &qk[..2048], k: &qk[2048..4096], v: &h[4096..], gate: &gate, beta: &beta };
+        let pair = recur(context, prior.values(), operands)?;
         Ok((history, pair))
     }
     fn step_uncached(
@@ -127,9 +137,11 @@ impl GdnStage {
         let weights = std::rc::Rc::new(binding.gdn_weights(layer.get()).map_err(binding_error)?);
         let mixed = input.mixed();
         let (history, (state, readout)) = Self::uncached_recurrence(binding, &weights, mixed, prior, context)?;
-        let z = project(context, binding, &weights, GdnMatrixRole::Z, mixed, None, None)?;
-        let normalized = out_norm(context, &readout, &z, weights.norm(), weights.epsilon(), None)?;
-        let output = project(context, binding, &weights, GdnMatrixRole::Out, &normalized, None, None)?;
+        let z = project(context, ProjectionOperands::without_cache(binding, &weights, GdnMatrixRole::Z, mixed), None)?;
+        let scale = OutNormScale { gamma: weights.norm(), resident: None, epsilon: weights.epsilon() };
+        let normalized = out_norm(context, &readout, &z, scale)?;
+        let out_operands = ProjectionOperands::without_cache(binding, &weights, GdnMatrixRole::Out, &normalized);
+        let output = project(context, out_operands, None)?;
         validate_values(&output, 2560)?;
         let pending = GdnPending::new(prior, input.identity(), state, history)?;
         Ok(GdnReady { identity: input.identity(), binding: binding.identity(), output, pending: Some(pending) })

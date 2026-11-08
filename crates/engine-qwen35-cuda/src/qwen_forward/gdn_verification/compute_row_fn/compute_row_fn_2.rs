@@ -5,14 +5,12 @@ use super::*;
 
 pub(in super::super::super) fn compute_row(
     context: &Context<'_>,
-    state: &DeviceBuffer<'_>,
-    operands: [&DeviceBuffer<'_>; 4],
-    next: &mut DeviceBuffer<'_>,
-    readout: &mut DeviceBuffer<'_>,
+    buffers: VerifiedRowBuffers<'_, '_>,
     guard: &mut GdnStateFiniteGuard<'_>,
 ) -> Result<Box<[f32]>> {
+    let VerifiedRowBuffers { state, products, next, readout } = buffers;
     context
-        .gdn_step_from_products_f32(state, operands[0], operands[1], operands[2], operands[3], next, readout)
+        .gdn_step_from_products_f32(state, products[0], products[1], products[2], products[3], next, readout)
         .map_err(driver_error)?;
     if !guard.check_next_state(next).map_err(driver_error)? {
         return Err(Error::NonFinite);

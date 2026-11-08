@@ -104,19 +104,18 @@ impl<'ctx> Workspace<'ctx> {
     }
     fn replay_composed(&mut self, slot: usize, input: usize, out: &mut DeviceBuffer<'ctx>) -> Result<()> {
         let operands = &self.operands[slot];
-        let _ = compute_row(
-            self.context,
-            self.states[input].as_ref().ok_or(Error::IdentityMismatch)?,
-            [
+        let buffers = VerifiedRowBuffers {
+            state: self.states[input].as_ref().ok_or(Error::IdentityMismatch)?,
+            products: [
                 operands[0].as_ref().ok_or(Error::IdentityMismatch)?,
                 operands[1].as_ref().ok_or(Error::IdentityMismatch)?,
                 operands[2].as_ref().ok_or(Error::IdentityMismatch)?,
                 operands[3].as_ref().ok_or(Error::IdentityMismatch)?,
             ],
-            out,
-            self.readout.as_mut().ok_or(Error::IdentityMismatch)?,
-            self.guard.as_mut().ok_or(Error::IdentityMismatch)?,
-        )?;
+            next: out,
+            readout: self.readout.as_mut().ok_or(Error::IdentityMismatch)?,
+        };
+        let _ = compute_row(self.context, buffers, self.guard.as_mut().ok_or(Error::IdentityMismatch)?)?;
         Ok(())
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]

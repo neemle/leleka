@@ -5,17 +5,15 @@ use super::*;
 use crate::qwen_forward::dense_weight_cache::GdnResident;
 use std::{cell::Cell, rc::Rc};
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn step_cached<'ctx>(
-    binding: &ModelBinding,
-    layer: LayerId,
-    input: &ResidualReady,
+    layer_input: GdnLayerInput<'_>,
     prior: &GdnPrior,
-    current_context: &Context<'_>,
     cache: &DenseWeightCache<'ctx>,
-    txn: &QwenStepTxn<'_, '_>,
-    projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
+    source: ProjectedQkvSource<'_, '_, '_, '_>,
 ) -> Result<GdnReady> {
+    let GdnLayerInput { binding, layer, input } = layer_input;
+    let ProjectedQkvSource { txn, projection } = source;
+    let current_context = txn.cuda_context()?;
     let context = cache.retained_context(binding, current_context)?;
     let failed = cache.transport_failure_flag(binding, context)?;
     let resident = cache.gdn(binding, layer.get())?;
@@ -24,16 +22,15 @@ pub(super) fn step_cached<'ctx>(
     let mut mirror = cache.gdn_mirror(binding, layer.get(), context)?;
     let input_lease = cache.gdn_input(binding, layer.get(), context, input.mixed())?;
     let mut chain = open_chain(binding, input, context, cache, &failed)?;
-    let step =
-        CachedGdn { binding, input, prior, context, cache, weights: &weights, resident, aux, lease: &input_lease };
-    let mut mirror_next = None;
-    let operation = step.run(&mut chain, &mut mirror, &mut mirror_next, txn, layer, projection);
+    let step = CachedGdn { layer_input, prior, context, cache, weights: &weights, resident, aux, lease: &input_lease };
+    let mut mirror_step = MirrorStep { mirror: &mut mirror, prior, candidate: None };
+    let operation = step.run(&mut chain, &mut mirror_step, txn, projection);
     if matches!(operation, Err(Error::CudaExecution)) {
         failed.set(true);
     }
     let cleanup = chain.finish();
     drop(input_lease);
-    settle_cached(operation, cleanup, &mut mirror, mirror_next, binding, input)
+    settle_cached(operation, cleanup, mirror_step, layer_input)
 }
 
 fn open_chain<'ctx>(
@@ -55,11 +52,11 @@ fn open_chain<'ctx>(
 fn settle_cached<'ctx>(
     operation: Result<CandidatePair>,
     cleanup: Result<()>,
-    mirror: &mut GdnStateMirror<'ctx>,
-    mut mirror_next: Option<mirror::MirrorNext<'ctx>>,
-    binding: &ModelBinding,
-    input: &ResidualReady,
+    step: MirrorStep<'_, 'ctx>,
+    layer_input: GdnLayerInput<'_>,
 ) -> Result<GdnReady> {
+    let MirrorStep { mirror, candidate: mut mirror_next, .. } = step;
+    let GdnLayerInput { binding, input, .. } = layer_input;
     let result = operation.and_then(|values| cleanup.map(|()| values));
     let (history, output) = match result {
         Ok(values) => values,
@@ -84,8 +81,7 @@ struct RecurrenceInputs {
 
 /// Everything one cached GDN step reads besides the chain, the mirror and the transaction.
 struct CachedGdn<'a, 's, 'src, 'ctx> {
-    binding: &'a ModelBinding,
-    input: &'a ResidualReady,
+    layer_input: GdnLayerInput<'a>,
     prior: &'a GdnPrior,
     context: &'ctx Context<'ctx>,
     cache: &'a DenseWeightCache<'ctx>,
@@ -97,21 +93,25 @@ struct CachedGdn<'a, 's, 'src, 'ctx> {
 
 impl<'ctx> CachedGdn<'_, '_, '_, 'ctx> {
     fn project(&self, chain: &mut chain::Chain<'ctx>, role: GdnMatrixRole) -> Result<chain::Product> {
-        let activation = self.input.mixed();
-        project_chain_input(chain, self.context, self.binding, self.weights, role, self.lease, activation, self.cache)
+        let operands = LeasedProjection {
+            binding: self.layer_input.binding,
+            weights: self.weights,
+            activation: self.layer_input.input.mixed(),
+            lease: self.lease,
+            cache: self.cache,
+        };
+        project_chain_input(chain, self.context, &operands, role)
     }
     fn run(
         &self,
         chain: &mut chain::Chain<'ctx>,
-        mirror: &mut GdnStateMirror<'ctx>,
-        mirror_next: &mut Option<mirror::MirrorNext<'ctx>>,
+        step: &mut MirrorStep<'_, 'ctx>,
         txn: &QwenStepTxn<'_, '_>,
-        layer: LayerId,
         projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
     ) -> Result<CandidatePair> {
-        let (history, products) = self.leading_products(chain, txn, layer, projection)?;
-        let (readout, next) = self.recurrence(chain, mirror, txn, products)?;
-        *mirror_next = Some(next);
+        let (history, products) = self.leading_products(chain, txn, projection)?;
+        let (readout, next) = self.recurrence(chain, &mut *step.mirror, txn, products)?;
+        step.candidate = Some(next);
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         four_borrow_gpu::observe_readout(readout.test_values()?)?;
         let output = self.finish(chain, readout)?;
@@ -122,13 +122,12 @@ impl<'ctx> CachedGdn<'_, '_, '_, 'ctx> {
         &self,
         chain: &mut chain::Chain<'ctx>,
         txn: &QwenStepTxn<'_, '_>,
-        layer: LayerId,
         projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
     ) -> Result<(Box<[f32]>, RecurrenceInputs)> {
         let qkv = if let Some(projection) = projection {
             // Closed actual producer import; extra H2D remains explicit.
             // Raw upload still rejects every computed output role.
-            chain.import_projected_qkv(projection, self.binding, self.cache, txn, layer, self.input)?
+            chain.import_projected_qkv(projection, self.layer_input, self.cache, txn)?
         } else {
             self.project(chain, GdnMatrixRole::Qkv)?
         };
@@ -147,7 +146,7 @@ impl<'ctx> CachedGdn<'_, '_, '_, 'ctx> {
         txn: &QwenStepTxn<'_, '_>,
         inputs: RecurrenceInputs,
     ) -> Result<(mirror::MirrorReadout<'ctx>, mirror::MirrorNext<'ctx>)> {
-        let four_borrow = self.cache.gdn_four_borrow(self.binding, self.context)?;
+        let four_borrow = self.cache.gdn_four_borrow(self.layer_input.binding, self.context)?;
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let four_borrow = four_borrow_gpu::policy(four_borrow)?;
         if four_borrow {
@@ -165,7 +164,7 @@ impl<'ctx> CachedGdn<'_, '_, '_, 'ctx> {
     ) -> Result<(mirror::MirrorReadout<'ctx>, mirror::MirrorNext<'ctx>)> {
         let products = [&inputs.qk, &inputs.h, &inputs.gate, &inputs.beta];
         let borrowed = chain.borrow_scalar_recurrence(self.prior, txn, products)?;
-        let recurrence = mirror.compute_borrowed(self.prior, self.input.identity(), txn, borrowed);
+        let recurrence = mirror.compute_borrowed(self.prior, self.layer_input.input.identity(), txn, borrowed);
         // Attempt all retained-source frees even on recurrence refusal.
         // Keep primary failure and the shared sticky cleanup fence.
         let cleanup = chain.release_chunk_sources();
@@ -188,7 +187,7 @@ impl<'ctx> CachedGdn<'_, '_, '_, 'ctx> {
         chain.drain()?;
         mirror.compute_retained(
             self.prior,
-            self.input.identity(),
+            self.layer_input.input.identity(),
             chain.scope_key(),
             [&qk[..2048], &qk[2048..4096], &h[4096..], &gate, &beta],
         )
@@ -225,21 +224,19 @@ fn checked_gdn_matrix<'c, 'ctx>(
     }
     cache.gdn_matrix(resident, role)
 }
-#[allow(clippy::too_many_arguments)] // Explicit closed provider and current input-lease checks.
 pub(super) fn project_chain_input<'ctx>(
     chain: &mut chain::Chain<'ctx>,
     context: &Context<'_>,
-    binding: &ModelBinding,
-    weights: &GdnWeights,
+    operands: &LeasedProjection<'_, '_, '_, 'ctx>,
     role: GdnMatrixRole,
-    source: &GdnInputLease<'_, '_, 'ctx>,
-    activation: &[f32],
-    cache: &DenseWeightCache<'ctx>,
 ) -> Result<chain::Product> {
+    // Explicit closed provider and current input-lease checks.
+    let LeasedProjection { binding, weights, activation, lease: source, cache } = *operands;
     let output_role = chain_output_role(role)?;
     let (columns, rows) = weights.shape(role);
     validate_values(activation, columns)?;
-    let activation = source.buffer(&binding.identity(), context, weights.layer(), role, activation)?;
+    let claim = LeaseClaim { binding: &binding.identity(), context, layer: weights.layer(), source: activation };
+    let activation = source.buffer(&claim, role)?;
     let (matrix, kind) = checked_gdn_matrix(cache, binding, weights, role)?;
     let product = chain.project(matrix, kind, activation, output_role)?;
     validate_values(product.values(), rows)?;

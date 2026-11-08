@@ -8,31 +8,28 @@ use leleka_cuda_driver::GdnFusedT1;
 use std::{cell::RefCell, rc::Rc};
 
 impl GdnStage {
-    #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn step_chunk_fused<'ctx>(
-        binding: &ModelBinding,
-        layer: LayerId,
-        input: &ResidualReady,
-        txn: &mut QwenStepTxn,
+        layer_input: GdnLayerInput<'_>,
+        mut device_row: DeviceChunkRow<'_, 'ctx>,
         cache: &DenseWeightCache<'ctx>,
-        owner: &mut chunk_device::GdnChunkDevice<'ctx>,
-        row: GdnChunkRow,
         program: Rc<RefCell<GdnFusedT1<'ctx>>>,
-        projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
+        source: ProjectedQkvSource<'_, '_, '_, '_>,
     ) -> Result<ChunkReady> {
         #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope =
             crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Gdn);
-        check_fused_step(binding, layer, input, txn, &row)?;
-        let current = txn.cuda_context()?;
+        let GdnLayerInput { binding, layer, input } = layer_input;
+        check_fused_step(binding, layer, input, source.txn, &device_row.row)?;
+        let current = source.txn.cuda_context()?;
         preflight_budget(current.budget_bytes(), current.allocated_bytes())?;
-        let context = prepare_fused_owner(binding, cache, current, owner, &row, &program)?;
+        let context = prepare_fused_owner(binding, cache, current, &mut device_row, &program)?;
         let env = open_fused_env(binding, layer, input, cache, context)?;
         let mut chain = env.new_chain()?;
-        if let Some(pool) = owner.verification_pool(&row)? {
+        if let Some(pool) = device_row.owner.verification_pool(&device_row.row)? {
             chain.set_verification_pool(pool)?;
         }
-        let operation = env.fused_row(&mut chain, owner, &row, &program, txn, projection);
+        let operation = env.fused_row(&mut chain, &mut device_row, &program, source);
+        let DeviceChunkRow { owner, row } = device_row;
         settle_row(env, chain, operation, owner, row)
     }
 }
@@ -53,14 +50,13 @@ fn prepare_fused_owner<'ctx>(
     binding: &ModelBinding,
     cache: &DenseWeightCache<'ctx>,
     current: &Context<'_>,
-    owner: &mut chunk_device::GdnChunkDevice<'ctx>,
-    row: &GdnChunkRow,
+    device_row: &mut DeviceChunkRow<'_, 'ctx>,
     program: &Rc<RefCell<GdnFusedT1<'ctx>>>,
 ) -> Result<&'ctx Context<'ctx>> {
     let context = cache.retained_context(binding, current)?;
-    owner.validate_row(row, &binding.identity(), context)?;
-    if owner.is_verification() {
-        owner.bind_native_fused(row, program.clone())?;
+    device_row.owner.validate_row(&device_row.row, &binding.identity(), context)?;
+    if device_row.owner.is_verification() {
+        device_row.owner.bind_native_fused(&device_row.row, program.clone())?;
     }
     Ok(context)
 }
@@ -90,21 +86,20 @@ impl<'a, 'ctx> RowEnv<'a, 'ctx> {
     fn fused_row(
         &self,
         chain: &mut chain::Chain<'ctx>,
-        owner: &mut chunk_device::GdnChunkDevice<'ctx>,
-        row: &GdnChunkRow,
+        device_row: &mut DeviceChunkRow<'_, 'ctx>,
         program: &Rc<RefCell<GdnFusedT1<'ctx>>>,
-        txn: &QwenStepTxn<'_, '_>,
-        projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
+        source: ProjectedQkvSource<'_, '_, '_, '_>,
     ) -> Result<CandidatePair> {
+        let ProjectedQkvSource { txn, projection } = source;
         let operands = self.fused_operands(chain, txn, projection)?;
-        let (next_history, normalized) = self.fused_drain(chain, owner, row, program, &operands)?;
+        let (next_history, normalized) = self.fused_drain(chain, device_row, program, &operands)?;
         let (matrix, kind) = self.cache.gdn_matrix(self.resident, GdnMatrixRole::Out)?;
         let output = chain.project_out_device(matrix, kind, &normalized)?.into_values();
         validate_values(&output, 2560)?;
         // Repeat actual row/current transaction before marking its real
         // completed candidate in-flight. No host values mint row authority.
         self.recheck_fused_step(txn)?;
-        owner.complete_native_fused_step(row)?;
+        device_row.owner.complete_native_fused_step(&device_row.row)?;
         Ok((next_history.into_values(), output))
     }
     fn recheck_fused_step(&self, txn: &QwenStepTxn<'_, '_>) -> Result<()> {
@@ -129,19 +124,13 @@ impl<'a, 'ctx> RowEnv<'a, 'ctx> {
         projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
     ) -> Result<FusedOperands<'_, 'ctx>> {
         let qkv = if let Some(projection) = projection {
-            chain.import_projected_qkv(projection, self.binding, self.cache, txn, self.layer, self.input)?
+            chain.import_projected_qkv(projection, self.layer_input(), self.cache, txn)?
         } else {
             self.project(chain, GdnMatrixRole::Qkv)?
         };
         let w_alpha = self.bf16_matrix(GdnMatrixRole::Alpha)?;
         let w_beta = self.bf16_matrix(GdnMatrixRole::Beta)?;
-        let mixed = self.input_lease.buffer(
-            &self.binding.identity(),
-            self.context,
-            self.layer.get(),
-            GdnMatrixRole::Z,
-            self.input.mixed(),
-        )?;
+        let mixed = self.leased_activation(GdnMatrixRole::Z)?;
         let (z_matrix, z_kind) = self.cache.gdn_matrix(self.resident, GdnMatrixRole::Z)?;
         let z = chain.project_device(z_matrix, z_kind, mixed, chain::Role::Z)?;
         Ok(FusedOperands { qkv, z, w_alpha, w_beta, mixed })
@@ -149,11 +138,11 @@ impl<'a, 'ctx> RowEnv<'a, 'ctx> {
     fn fused_drain(
         &self,
         chain: &mut chain::Chain<'ctx>,
-        owner: &chunk_device::GdnChunkDevice<'ctx>,
-        row: &GdnChunkRow,
+        device_row: &DeviceChunkRow<'_, 'ctx>,
         program: &Rc<RefCell<GdnFusedT1<'ctx>>>,
         operands: &FusedOperands<'_, 'ctx>,
     ) -> Result<(chain::Product, chain::DeviceProduct)> {
+        let (owner, row) = (&*device_row.owner, &device_row.row);
         let (state, next) = owner.native_fused_operands(row)?;
         let mut program = program.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         program.validate_context(self.context).map_err(driver_error)?;

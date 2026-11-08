@@ -260,16 +260,14 @@ impl<'ctx> Chain<'ctx> {
     }
     // Only this importer can admit computed QKV: the real sealed producer
     // must pass all original branch/source/provider/one-use checks first.
-    #[allow(clippy::too_many_arguments)]
     pub(in super::super::super) fn import_projected_qkv(
         &mut self,
         projection: &mut super::super::super::super::q6_attention_columns::ProjectionRow<'_, '_>,
-        binding: &super::super::super::ModelBinding,
+        layer_input: GdnLayerInput<'_>,
         cache: &super::super::super::DenseWeightCache<'_>,
         txn: &super::super::super::QwenStepTxn<'_, '_>,
-        layer: super::super::super::LayerId,
-        input: &super::super::super::ResidualReady,
     ) -> Result<Product> {
+        let GdnLayerInput { binding, layer, input } = layer_input;
         self.validate(txn.cuda_context()?, &binding.identity(), input.identity())?;
         let values = projection.take(
             binding,

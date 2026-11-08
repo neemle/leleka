@@ -69,16 +69,17 @@ fn projection_pair<'c>(
     let matrix = bytes_upload(context, &bytes);
     let fresh = upload(context, input).unwrap();
     let mut output = allocate(context, rows).unwrap();
-    dispatch_projection(context, &matrix, &fresh, &mut output, GdnMatrixKind::Bf16, 2560, rows).unwrap();
+    let layout = GdnMatrixLayout { kind: GdnMatrixKind::Bf16, columns: 2560, rows };
+    dispatch_projection(context, &matrix, &fresh, &mut output, layout).unwrap();
     let expected = download(&output, rows).unwrap();
     output.release().unwrap();
     fresh.release().unwrap();
     let charged = context.allocated_bytes();
-    let admitted = lease.buffer(binding, context, 0, role, input).unwrap();
+    let admitted = lease.buffer(&LeaseClaim { binding, context, layer: 0, source: input }, role).unwrap();
     let mut retained_input = vec![0; INPUT_BYTES];
     admitted.copy_to(&mut retained_input).unwrap();
     assert_eq!(retained_input, input.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
-    let actual = project_retained(context, &matrix, GdnMatrixKind::Bf16, 2560, rows, lease).unwrap();
+    let actual = project_retained(context, &matrix, layout, lease).unwrap();
     exact(&actual, &expected);
     assert_eq!(context.allocated_bytes(), charged);
     let mut unchanged = vec![0; bytes.len()];
@@ -131,7 +132,8 @@ fn buffer_refusals<'c>(
         (binding, context, 0, GdnMatrixRole::Qkv, copy.as_slice(), Error::IdentityMismatch),
         (binding, context, 0, GdnMatrixRole::Out, input, Error::InvalidDimension),
     ] {
-        assert_eq!(lease.buffer(candidate_binding, candidate_context, layer, role, source).err(), Some(expected));
+        let claim = LeaseClaim { binding: candidate_binding, context: candidate_context, layer, source };
+        assert_eq!(lease.buffer(&claim, role).err(), Some(expected));
     }
     assert_eq!(lease.activation(context, 6144).err(), Some(Error::InvalidDimension));
 }
@@ -144,16 +146,14 @@ fn projection_refusals<'c>(context: &'c Context<'c>, lease: &GdnInputLease<'_, '
     bytes[end - 2..].copy_from_slice(&0x7fc1u16.to_le_bytes());
     let matrix = bytes_upload(context, &bytes);
     let charged = context.allocated_bytes();
-    assert_eq!(project_retained(context, &matrix, GdnMatrixKind::Bf16, 2560, 48, lease).err(), Some(Error::NonFinite));
+    let layout = GdnMatrixLayout { kind: GdnMatrixKind::Bf16, columns: 2560, rows: 48 };
+    assert_eq!(project_retained(context, &matrix, layout, lease).err(), Some(Error::NonFinite));
     assert_eq!(context.allocated_bytes(), charged);
     assert!(!failed.get());
     matrix.release().unwrap();
     let matrix = bytes_upload(context, &[0; 2]);
     let charged = context.allocated_bytes();
-    assert_eq!(
-        project_retained(context, &matrix, GdnMatrixKind::Bf16, 2560, 48, lease).err(),
-        Some(Error::InvalidDimension)
-    );
+    assert_eq!(project_retained(context, &matrix, layout, lease).err(), Some(Error::InvalidDimension));
     assert_eq!(context.allocated_bytes(), charged);
     matrix.release().unwrap();
 }
@@ -166,7 +166,7 @@ fn sticky_policy<'c>(
     input: &[f32],
 ) {
     let lease = GdnInputScratch::lease(scratch.borrow_mut(), binding, context, 1, input).unwrap();
-    assert!(lease.buffer(binding, context, 1, GdnMatrixRole::Z, input).is_ok());
+    assert!(lease.buffer(&LeaseClaim { binding, context, layer: 1, source: input }, GdnMatrixRole::Z).is_ok());
     lease.poison(); // Exercise explicit sticky policy, not an injected CUDA fault.
     assert_eq!(lease.activation(context, 2560).err(), Some(Error::CudaExecution));
     drop(lease);

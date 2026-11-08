@@ -218,6 +218,8 @@ mod four_borrow_gpu;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_prompt_device.rs"]
 mod prompt_device;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(in crate::qwen_forward) use prompt_device::{PromptLayer, PromptProgram, PromptSource};
 
 mod impl_gdnready;
 mod impl_gdnstage;
@@ -236,10 +238,13 @@ use project_fn::dispatch_projection;
 #[allow(unused_imports)]
 use project_fn::normalize_qk;
 #[allow(unused_imports)]
-use project_fn::project;
-#[allow(unused_imports)]
 use project_fn::project_retained;
+#[allow(unused_imports)]
+use project_fn::{ProjectionOperands, project};
 mod gates_fn;
+#[allow(unused_imports)]
+use gates_fn::{GateHostOperands, OutNormScale};
+mod step_operands;
 #[allow(unused_imports)]
 use gates_fn::all_finite;
 #[allow(unused_imports)]
@@ -268,6 +273,13 @@ use gates_fn::upload;
 use gates_fn::validate_values;
 #[allow(unused_imports)]
 use gates_fn::zeros;
+#[allow(unused_imports)]
+use step_operands::MirrorStep;
+#[allow(unused_imports)]
+pub(in crate::qwen_forward) use step_operands::{
+    DeviceChunkRow, GdnLayerInput, GdnMatrixLayout, LeaseClaim, LeasedProjection, MirrorAuthority, ProjectedQkvSource,
+    ReadoutClaim, RecurrenceOperands,
+};
 mod driver_error_fn;
 #[allow(unused_imports)]
 pub(super) use driver_error_fn::driver_error;

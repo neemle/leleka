@@ -12,6 +12,12 @@ pub(in crate::qwen_forward) struct ChunkEdge {
     verified: Option<Rc<super::verification::VerifiedRow>>,
 }
 
+/// The device buffer a recurrence step wrote its readout to, with the finite values read back from it.
+struct ReadoutDownload<'ctx> {
+    buffer: Option<DeviceBuffer<'ctx>>,
+    values: Box<[f32]>,
+}
+
 pub(super) struct ChunkReadout<'ctx> {
     context: &'ctx Context<'ctx>,
     failed: Rc<Cell<bool>>,

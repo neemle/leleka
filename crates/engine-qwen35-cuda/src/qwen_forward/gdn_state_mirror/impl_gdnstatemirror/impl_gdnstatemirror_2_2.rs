@@ -11,16 +11,14 @@ impl<'ctx> GdnStateMirror<'ctx> {
         txn: &super::super::super::QwenStepTxn<'_, '_>,
         inputs: super::super::super::chain::ScalarRecurrenceBorrow<'_, 'ctx>,
     ) -> Result<(MirrorReadout<'ctx>, MirrorNext<'ctx>)> {
-        let (scope, products) = inputs.into_parts(self.context, &self.binding, &self.failed, prior, identity, txn)?;
+        let authority = MirrorAuthority { context: self.context, binding: &self.binding, failed: &self.failed };
+        let (scope, products) = inputs.into_parts(authority, prior, identity, txn)?;
         self.admit_prior(prior)?;
         validate_values(prior.values(), STATE_ELEMENTS)?;
         let hit = self.admit_resident(prior)?;
-        let mut temporary = Vec::new();
-        temporary.try_reserve_exact(1).map_err(|_| Error::InputAllocation)?;
-        let mut next = None;
-        let mut output = None;
-        let operation = self.step_products(prior, hit, products, &mut temporary, (&mut next, &mut output));
-        self.settle_step(prior, (Some(identity), Some(scope)), operation, temporary, next, output)
+        let mut buffers = StepBuffers::with_capacity(1)?;
+        let operation = self.step_products(prior, hit, products, &mut buffers);
+        self.settle_step(prior, (Some(identity), Some(scope)), operation, buffers)
     }
 
     fn step_products(
@@ -28,9 +26,9 @@ impl<'ctx> GdnStateMirror<'ctx> {
         prior: &GdnPrior,
         hit: bool,
         [qk, h, gate, beta]: [&DeviceBuffer<'ctx>; 4],
-        temporary: &mut Vec<DeviceBuffer<'ctx>>,
-        (next, output): (&mut Option<DeviceBuffer<'ctx>>, &mut Option<DeviceBuffer<'ctx>>),
+        buffers: &mut StepBuffers<'ctx>,
     ) -> Result<super::super::super::CandidatePair> {
+        let StepBuffers { temporary, next, output } = buffers;
         self.upload_prior_on_miss(prior, hit, temporary)?;
         *next = Some(allocate(self.context, STATE_ELEMENTS)?);
         *output = Some(allocate(self.context, VALUES)?);
@@ -56,7 +54,8 @@ impl<'ctx> GdnStateMirror<'ctx> {
         history: Box<[f32]>,
     ) -> Result<GdnPending> {
         let MirrorNext { context, source, buffer, values } = next;
-        let admitted = self.admit_publish(context, &buffer, &source, identity, (values, history));
+        let contents = PendingContents { identity, values, history };
+        let admitted = self.admit_publish(context, &buffer, &source, contents);
         let (key, pending) = match admitted {
             Ok(value) => value,
             Err(primary) => {
@@ -73,9 +72,9 @@ impl<'ctx> GdnStateMirror<'ctx> {
         context: &Context<'_>,
         buffer: &DeviceBuffer<'ctx>,
         source: &GdnPrior,
-        identity: TokenLayer,
-        (values, history): (Box<[f32]>, Box<[f32]>),
+        contents: PendingContents,
     ) -> Result<(GdnStateKey, GdnPending)> {
+        let PendingContents { identity, values, history } = contents;
         if self.failed.get() {
             return Err(Error::CudaExecution);
         }

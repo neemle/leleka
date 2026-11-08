@@ -192,7 +192,8 @@ impl<'ctx> Chain<'ctx> {
         let product = self.reserve_device(role)?;
         let operation = {
             let output = self.buffers.get_mut(product.slot).and_then(Option::as_mut).ok_or(Error::IdentityMismatch)?;
-            dispatch_projection(self.context, matrix, source, output, kind, 2560, role.count()).map_err(driver_error)
+            let layout = GdnMatrixLayout { kind, columns: 2560, rows: role.count() };
+            dispatch_projection(self.context, matrix, source, output, layout).map_err(driver_error)
         };
         if let Err(primary) = operation {
             self.note(primary);
@@ -212,9 +213,7 @@ impl<'ctx> Chain<'ctx> {
                 matrix,
                 chain.device_buffer(normalized, Role::Normalized)?,
                 &mut out[0],
-                kind,
-                VALUES,
-                2560,
+                GdnMatrixLayout { kind, columns: VALUES, rows: 2560 },
             )
             .map_err(driver_error)?;
             Ok([download(&out[0], 2560)?])
