@@ -312,7 +312,8 @@ impl<'ctx> Resident<'_, '_, 'ctx> {
         let indices = self.group_indices(row, first, pairs)?;
         let group = source.gather_gate_up(&indices).map_err(mmq_error)?;
         let selection = MoeExpertSelection::Routed { slot: first.slot };
-        cache.with_mmq_triplet(self.binding, &row.row().weights, selection, original_prompt, |gate, up, down| {
+        let expert = BoundExpert { binding: self.binding, weights: &row.row().weights, selection };
+        cache.with_mmq_triplet(expert, original_prompt, |gate, up, down| {
             let hidden = group.gate_up(gate, up).map_err(mmq_error)?;
             if cancelled() {
                 return Err(Error::Unsupported(Stage::Executor));

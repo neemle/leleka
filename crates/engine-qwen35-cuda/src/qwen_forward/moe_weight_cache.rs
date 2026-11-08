@@ -10,8 +10,16 @@ use leleka_cuda_driver::{
     RoutedGroupWorkspace, RoutedStageFiniteGuard,
 };
 use std::cell::{Cell, RefCell};
+#[path = "moe_weight_cache/cache_requests.rs"]
+mod cache_requests;
 #[path = "mtp_kv_resident.rs"]
 mod mtp_kv_resident;
+pub(in crate::qwen_forward) use super::bound_expert::BoundExpert;
+pub(in crate::qwen_forward) use cache_requests::{
+    FixedMtpWeights, MmqChunkRequest, MtpExpertPicks, MtpStepSite, PendingMtpKv, SharedTailRow,
+};
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(in crate::qwen_forward) use cache_requests::{SharedWeightsRequest, SourceMatrix};
 use mtp_kv_resident::MtpKvResident;
 #[path = "cache_lru_index.rs"]
 mod cache_lru_index;

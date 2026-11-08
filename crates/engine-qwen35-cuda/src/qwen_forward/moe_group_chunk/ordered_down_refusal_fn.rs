@@ -191,7 +191,12 @@ pub(super) fn finish_shared_queued(
         return Err(Error::IdentityMismatch);
     }
     let route = std::array::from_fn(|i| row.route.weights()[i].get());
-    let result = cache.compose_target_shared_tail(binding, context, &row.weights, identity, activation, packet, &route);
+    let result = cache.compose_target_shared_tail(
+        binding,
+        context,
+        SharedTailRow { weights: &row.weights, identity },
+        crate::qwen_forward::shared_expert_workspace::SharedTailInputs { activation, packed: packet, route: &route },
+    );
     scope.record(&result);
     let values = result?;
     row.validate(&binding.identity(), identity.token(), identity.position(), identity.layer())?;

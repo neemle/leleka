@@ -141,7 +141,7 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
         format: RoutedFormat,
         stage: leleka_cuda_driver::RoutedFiniteStage,
     ) -> Result<()> {
-        cache.with_matrix_routed_source(self.binding, source, 0, role, |matrix, _, _| {
+        cache.with_matrix_routed_source(self.binding, source, SourceMatrix { member: 0, role }, |matrix, _, _| {
             match matrix {
                 CachedMoeMatrix::Raw(raw) => columns.project_gate_up(raw, grouped.buffer_mut()?, format),
                 CachedMoeMatrix::Dual(actual, owner) => {
@@ -184,17 +184,24 @@ impl<'ctx> DirectGroup<'_, 'ctx> {
             return Err(Error::Unsupported(Stage::Executor));
         }
         scope.with_workspace(|workspace| {
-            cache.with_matrix_routed_source(binding, source, 0, MoeMatrixRole::Down, |matrix, health, source| {
-                scope.project_columns_direct(
-                    &selections,
-                    |out, cancel| {
-                        let input = hidden_buffer(hidden)?;
-                        self.source_down_columns(workspace, matrix, kind, format, input, out, &selections, cancel)
-                    },
-                    |down_source, cancel| self.source_copy_down(actual, packets, health, source, down_source, cancel),
-                    cancelled,
-                )
-            })
+            cache.with_matrix_routed_source(
+                binding,
+                source,
+                SourceMatrix { member: 0, role: MoeMatrixRole::Down },
+                |matrix, health, source| {
+                    scope.project_columns_direct(
+                        &selections,
+                        |out, cancel| {
+                            let input = hidden_buffer(hidden)?;
+                            self.source_down_columns(workspace, matrix, kind, format, input, out, &selections, cancel)
+                        },
+                        |down_source, cancel| {
+                            self.source_copy_down(actual, packets, health, source, down_source, cancel)
+                        },
+                        cancelled,
+                    )
+                },
+            )
         })?;
         Ok(())
     }

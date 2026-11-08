@@ -5,6 +5,14 @@ use super::*;
 
 const TRIPLET_ROLES: [MoeMatrixRole; 3] = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
 
+/// The cache totals a published triplet leaves behind: bytes held in the main set, the next LRU age and the bytes read
+/// from the source to produce it.
+struct TripletAccounting {
+    main_bytes: usize,
+    next_age: u64,
+    read_bytes: usize,
+}
+
 /// The Gate/Up/Down identity of one requested triplet and how much of it is missing from the cache.
 struct TripletPlan {
     keys: [MoeWeightDescriptor; 3],
@@ -19,16 +27,15 @@ impl<'ctx> MoeWeightCache<'ctx> {
     // Every requested owner stays resident while missing roles are admitted.
     pub(in super::super) fn with_integer_mmq_triplet<T>(
         &mut self,
-        binding: &ModelBinding,
-        weights: &MoeExpertWeights,
-        selection: MoeExpertSelection,
+        expert: BoundExpert<'_>,
         original_prompt: bool,
         execute: impl FnOnce(&MmqWeights<'ctx>, &MmqWeights<'ctx>, &MmqWeights<'ctx>) -> Result<T>,
     ) -> Result<T> {
+        let BoundExpert { binding, weights, selection } = expert;
         self.validate(binding, self.context)?;
         let plan = self.triplet_plan(binding, weights, selection, original_prompt)?;
         let next_age = self.triplet_admit(&plan)?;
-        self.triplet_fill(binding, weights, selection, original_prompt, &plan, next_age)?;
+        self.triplet_fill(expert, original_prompt, &plan, next_age)?;
         self.triplet_note_hits(&plan);
         self.validate(binding, self.context)?;
         let [gate, up, down] = self.triplet_owners(&plan.keys)?;
@@ -37,15 +44,14 @@ impl<'ctx> MoeWeightCache<'ctx> {
 
     fn triplet_fill(
         &mut self,
-        binding: &ModelBinding,
-        weights: &MoeExpertWeights,
-        selection: MoeExpertSelection,
+        expert: BoundExpert<'_>,
         original_prompt: bool,
         plan: &TripletPlan,
         next_age: u64,
     ) -> Result<()> {
+        let BoundExpert { binding, weights, selection } = expert;
         match plan.missing {
-            3 => self.triplet_full_miss(binding, weights, selection, original_prompt, plan, next_age),
+            3 => self.triplet_full_miss(expert, original_prompt, plan, next_age),
             0 => self.triplet_hit(plan, next_age),
             _ => self.triplet_partial(binding, weights, selection, plan),
         }
@@ -135,13 +141,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
 
     fn triplet_full_miss(
         &mut self,
-        binding: &ModelBinding,
-        weights: &MoeExpertWeights,
-        selection: MoeExpertSelection,
+        expert: BoundExpert<'_>,
         original_prompt: bool,
         plan: &TripletPlan,
         next_age: u64,
     ) -> Result<()> {
+        let BoundExpert { binding, weights, selection } = expert;
         let update = self.prepare_lru_updates(&self.triplet_ages(plan, next_age))?;
         // Read actual bound spans before any upload. The driver owns its
         // padded staging until all attempted copies have completed.
@@ -156,7 +161,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
             self.close_triplet_owners(owners);
             return Err(primary);
         }
-        self.publish_triplet(plan, owners, main_bytes, next_age, read_bytes);
+        self.publish_triplet(plan, owners, TripletAccounting { main_bytes, next_age, read_bytes });
         Ok(())
     }
 
@@ -191,14 +196,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
 
     /// No fallible allocation/validation follows the first insertion.
     /// Publish the complete triplet only after driver completion.
-    fn publish_triplet(
-        &mut self,
-        plan: &TripletPlan,
-        owners: [MmqWeights<'ctx>; 3],
-        main_bytes: usize,
-        next_age: u64,
-        read_bytes: usize,
-    ) {
+    fn publish_triplet(&mut self, plan: &TripletPlan, owners: [MmqWeights<'ctx>; 3], accounting: TripletAccounting) {
+        let TripletAccounting { main_bytes, next_age, read_bytes } = accounting;
         for (index, owner) in owners.into_iter().enumerate() {
             let weight = EncodedWeight::Dual(plan.formats[index], owner);
             let age = self.age + index as u64 + 1;

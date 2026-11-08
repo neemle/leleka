@@ -4,7 +4,12 @@ use super::bound_expert::BoundExpert;
 use super::contract::{Error, LayerId, Result, Stage, TokenLayer};
 use super::gr::ResidualReady;
 use super::moe_route::RoutedExperts;
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+#[allow(unused_imports)]
+use super::moe_weight_cache::SourceMatrix;
 use super::moe_weight_cache::{CachedMoeMatrix, MoeWeightCache};
+#[allow(unused_imports)]
+use super::moe_weight_cache::{MmqChunkRequest, SharedTailRow};
 use super::session::QwenStepTxn;
 use crate::model_binding::kar_expert_source::{KarExpertSource, KarSourceError};
 use crate::model_binding::qwen4exp_input::{

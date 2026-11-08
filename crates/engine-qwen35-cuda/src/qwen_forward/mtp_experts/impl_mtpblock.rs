@@ -121,18 +121,10 @@ impl<'a, 'k> Bound<'a, '_, '_, 'k> {
             let (binding, context, session) = (self.binding, self.context, self.session);
             let mixed = input.mixed();
             let cache = self.cache;
-            cache.compose_fixed_mtp_experts(
-                binding,
-                context,
-                frame,
-                session,
-                bank,
-                shared,
-                mixed,
-                ids,
-                route_weights,
-                failed,
-            )
+            let site = crate::qwen_forward::moe_weight_cache::MtpStepSite { binding, context, session, frame };
+            let weights = crate::qwen_forward::moe_weight_cache::FixedMtpWeights { bank, shared };
+            let picks = crate::qwen_forward::moe_weight_cache::MtpExpertPicks { mixed, ids, weights: route_weights };
+            cache.compose_fixed_mtp_experts(site, weights, picks, failed)
         } else {
             mtp_expert_transport::compose(self.context, bank, shared, input.mixed(), ids, route_weights, failed)
         }

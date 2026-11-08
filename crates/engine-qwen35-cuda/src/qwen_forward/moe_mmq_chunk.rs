@@ -120,7 +120,11 @@ impl<'ctx> ChunkCall<'_, 'ctx, '_, '_> {
         } else {
             Vec::new()
         };
-        cache.admit_mmq_chunk(binding, chunk.context()?, rows.len(), &triplets, original_prompt)
+        cache.admit_mmq_chunk(
+            binding,
+            chunk.context()?,
+            MmqChunkRequest { row_count: rows.len(), triplets: &triplets, original_prompt },
+        )
     }
 
     /// Actual21/23, T1 and GU22 under the IQ3-only policy take native. This is an admission decision BEFORE MMQ
