@@ -124,8 +124,8 @@ impl LayerCache for State {
 
 /// An accelerator and the number of prompt tokens to compute from which it is used (see
 /// [`Model::prefill_reuse_accelerated`]).
-pub struct PrefillOffload<'a> {
-    pub accelerator: &'a mut dyn PrefillAccelerator,
+pub struct PrefillOffload<'a, A: PrefillAccelerator + ?Sized> {
+    pub accelerator: &'a mut A,
     pub min_tokens: usize,
 }
 
