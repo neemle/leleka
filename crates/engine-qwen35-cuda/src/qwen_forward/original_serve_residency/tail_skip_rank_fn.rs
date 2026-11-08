@@ -244,14 +244,12 @@ fn read_number(env: &impl EnvSource, name: &str, into: &mut usize) -> Result<()>
 /// PCIe), `staging` the group's staging blobs. `cap` is the window's plan capacity (`max_t * k`).
 #[cfg(test)]
 pub(in crate::qwen_forward) fn split_group(
-    ids: &[i32],
-    k: usize,
-    cap: usize,
+    group: RoutedGroup<'_>,
     resident: impl Fn(u32) -> Option<usize>,
     pcie_num: u32,
     staging: usize,
 ) -> Result<GroupSplit> {
-    split_group_tail(ids, k, cap, resident, pcie_num, staging, 0)
+    split_group_tail(group, resident, PcieSplitPolicy { pcie_num, staging, tail_rank: 0 })
 }
 
 /// `split_group` with the route tail skip: `tail_rank > 0` (1..k) leaves out every missed expert whose best rank over
@@ -260,13 +258,9 @@ pub(in crate::qwen_forward) fn split_group(
 /// -2: not
 /// in the plan, not staged, not computed. They are taken out of the miss count before the PCIe share is rounded.
 pub(in crate::qwen_forward) fn split_group_tail(
-    ids: &[i32],
-    k: usize,
-    cap: usize,
+    group: RoutedGroup<'_>,
     resident: impl Fn(u32) -> Option<usize>,
-    pcie_num: u32,
-    staging: usize,
-    tail_rank: u32,
+    policy: PcieSplitPolicy,
 ) -> Result<GroupSplit> {
-    split_group_pcie(ids, k, cap, resident, pcie_num, staging, tail_rank, |_| true)
+    split_group_pcie(group, resident, policy, |_| true)
 }

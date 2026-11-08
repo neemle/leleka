@@ -13,7 +13,7 @@
 //!
 //! Not proven here (needs the registered model bank): the PCIe DMA share and the adaptive slot swaps on the
 //! device; their policies are unit-tested in `original_serve_residency`.
-use super::original_serve_residency::{GroupSplit, split_group};
+use super::original_serve_residency::{GroupSplit, RoutedGroup, split_group};
 use leleka_cuda_driver::{
     Driver, OriginalExpertCache, OriginalExpertTierProbe, OriginalVerifyCpuRows, OriginalVerifyCpuSink,
     OriginalVerifyExpertFormats, OriginalVerifyGpuPlan,
@@ -174,7 +174,8 @@ fn tier_split(
     sink: &OriginalVerifyCpuSink<'_, '_>,
     cache: &OriginalExpertCache<'_>,
 ) -> leleka_cuda_driver::Result<GroupSplit> {
-    split_group(ids, K, sink.plan_capacity(), |e| cache.resident_slot(LAYER, e as usize), 0, sink.staging_capacity())
+    let group = RoutedGroup::new(ids, K, sink.plan_capacity());
+    split_group(group, |e| cache.resident_slot(LAYER, e as usize), 0, sink.staging_capacity())
         .map_err(|_| leleka_cuda_driver::Error::InvalidQwenShape)
 }
 /// The tier's split: the resident experts on the GPU plan, every other entry on the CPU.

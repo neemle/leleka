@@ -13,17 +13,14 @@ use super::*;
 /// whose pages are page-locked (`LELEKA_PCIE_LOCKED_ONLY`): a copy out of pageable pages is staged by the driver on
 /// the calling
 /// thread, which is the thread that drives the whole window.
-#[allow(clippy::too_many_arguments)]
 pub(in crate::qwen_forward) fn split_group_pcie(
-    ids: &[i32],
-    k: usize,
-    cap: usize,
+    group: RoutedGroup<'_>,
     resident: impl Fn(u32) -> Option<usize>,
-    pcie_num: u32,
-    staging: usize,
-    tail_rank: u32,
+    policy: PcieSplitPolicy,
     pcie_ok: impl Fn(u32) -> bool,
 ) -> Result<GroupSplit> {
+    let RoutedGroup { ids, k, cap } = group;
+    let PcieSplitPolicy { pcie_num, staging, tail_rank } = policy;
     let n = ids.len();
     if k == 0 || n == 0 || n % k != 0 || n > MAX_WINDOW_ENTRIES || n > cap || pcie_num > 256 {
         return Err(Error::InvalidDimension);
@@ -36,6 +33,30 @@ pub(in crate::qwen_forward) fn split_group_pcie(
     let share = PcieShare { eligible, m: m.min(eligible), staging, rank: 0 };
     let (kinds, plan, pcie_experts) = assign_kinds(ids, (&firsts, &skip), (&resident, &pcie_ok), share);
     Ok(GroupSplit { plan, kinds, pcie_experts, skipped_experts })
+}
+
+/// The routed ids of one expert group and the shape they are split under: `k` experts per row, `cap` the window's
+/// plan capacity (`max_t * k`).
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct RoutedGroup<'a> {
+    pub(in crate::qwen_forward) ids: &'a [i32],
+    pub(in crate::qwen_forward) k: usize,
+    pub(in crate::qwen_forward) cap: usize,
+}
+impl<'a> RoutedGroup<'a> {
+    /// A group of `ids` with `k` experts per row under plan capacity `cap`.
+    pub(in crate::qwen_forward) fn new(ids: &'a [i32], k: usize, cap: usize) -> Self {
+        Self { ids, k, cap }
+    }
+}
+
+/// How a group's misses are shared out: the PCIe share in 256ths (`pcie_num`, 0: no PCIe), the group's staging blobs
+/// and the route tail skip rank (`tail_rank`, 0: no skip).
+#[derive(Clone, Copy)]
+pub(in crate::qwen_forward) struct PcieSplitPolicy {
+    pub(in crate::qwen_forward) pcie_num: u32,
+    pub(in crate::qwen_forward) staging: usize,
+    pub(in crate::qwen_forward) tail_rank: u32,
 }
 
 /// First-use bookkeeping of a group's ids: the first entry with the same id, the distinct first entries in routing

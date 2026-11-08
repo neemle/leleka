@@ -6,31 +6,28 @@ use super::*;
 /// The source spans of `experts` of `layer`, in order: from the cache when seen before, else through the CPU
 /// tier's admission (or the binding's own scan on the legacy path) and remembered.
 pub(in super::super) fn source_spans(
-    cpu: &mut CpuExpertPool<'_>,
+    sources: &mut SwapSources<'_, '_, '_>,
     bank: &MappedExpertBank<'_>,
-    moe: &MoeWeightCache<'_>,
-    binding: &ModelBinding,
-    known: &mut SpanCache,
     layer: usize,
     experts: &[u32],
 ) -> Result<Vec<[ResidentExpertBankSpan; 3]>> {
     let cached = span_cache_enabled();
-    let fetch = experts_to_fetch(known, layer, experts, cached);
+    let fetch = experts_to_fetch(sources.known, layer, experts, cached);
     let mut fetched: Vec<[ResidentExpertBankSpan; 3]> = Vec::new();
     fetched.try_reserve_exact(fetch.len()).map_err(|_| Error::InputAllocation)?;
     if !fetch.is_empty() {
-        fetch_spans(&mut fetched, (cpu, bank), (moe, binding), (layer, &fetch))?;
+        fetch_spans(&mut fetched, (&mut *sources.cpu, bank), (sources.moe, sources.binding), (layer, &fetch))?;
     }
     if !cached {
         return Ok(fetched);
     }
     for (&e, spans_of) in fetch.iter().zip(fetched) {
-        known.insert(layer, e, spans_of);
+        sources.known.insert(layer, e, spans_of);
     }
     let mut spans = Vec::new();
     spans.try_reserve_exact(experts.len()).map_err(|_| Error::InputAllocation)?;
     for &e in experts {
-        spans.push(known.get(layer, e).ok_or(Error::IdentityMismatch)?);
+        spans.push(sources.known.get(layer, e).ok_or(Error::IdentityMismatch)?);
     }
     Ok(spans)
 }
@@ -168,13 +165,13 @@ impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
         let cache = &*self.cache;
         let locked = &self.pcie_locked;
         let split = split_group_pcie(
-            rows.ids,
-            TOP_K,
-            sink.plan_capacity(),
+            RoutedGroup::new(rows.ids, TOP_K, sink.plan_capacity()),
             |e| cache.resident_slot(layer, e as usize),
-            self.current_pcie_num(),
-            sink.staging_capacity(),
-            self.tail_rank,
+            PcieSplitPolicy {
+                pcie_num: self.current_pcie_num(),
+                staging: sink.staging_capacity(),
+                tail_rank: self.tail_rank,
+            },
             |e| locked.is_empty() || locked.get(layer * EXPERTS + e as usize).copied().unwrap_or(false),
         )?;
         if let Some(auto) = self.state.pcie_auto.as_mut() {
@@ -203,15 +200,7 @@ impl<'ctx> GpuExpertPool<'_, '_, 'ctx> {
         clock: &mut Option<std::time::Instant>,
     ) -> Result<Vec<[ResidentExpertBankSpan; 3]>> {
         let profile_spans = super::super::original_serve_profile::span("pool.spans");
-        let spans = source_spans(
-            &mut *self.cpu,
-            &self.bank,
-            self.moe,
-            self.binding,
-            &mut self.state.spans,
-            layer,
-            &split.pcie_experts,
-        )?;
+        let spans = self.source_spans(layer, &split.pcie_experts)?;
         super::super::original_serve_pool::window_trace::lap(
             super::super::original_serve_pool::window_trace::PCIE_SPANS,
             clock,

@@ -217,6 +217,8 @@ impl ResidencyState {
 }
 impl GpuExpertPool<'_, '_, '_> {
     pub(super) fn source_spans(&mut self, layer: usize, experts: &[u32]) -> Result<Vec<[ResidentExpertBankSpan; 3]>> {
-        source_spans(&mut *self.cpu, &self.bank, self.moe, self.binding, &mut self.state.spans, layer, experts)
+        let mut sources =
+            SwapSources { binding: self.binding, moe: self.moe, cpu: &mut *self.cpu, known: &mut self.state.spans };
+        source_spans(&mut sources, &self.bank, layer, experts)
     }
 }
